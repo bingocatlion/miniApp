@@ -170,3 +170,4 @@
 | 2026-11-27 | BF-20261127-21 | Wire2 取件位置超前时缺少权威设备队列头 | Wire2 服务端同步 | 设备仓储将范围错误降为字符串 | PG17 请求与服务端十进制位置、认证设备投递上限 | [详情](docs/bugfix/BugFix-20261127-wire2-inbox-position-ahead.md) |
 | 2026-11-27 | BF-20261127-22 | Wire2 账号差量报告 QTS 超前后 SDK 无法续拉 | SDK 设备游标 | 差量只处理 PTS、SEQ 的复位 | Noise 同范围原子复位与回滚、Redb 和 WASM 重开 | [详情](docs/bugfix/BugFix-20261127-sdk-wire2-inbox-reset.md) |
 | 2026-11-27 | BF-20261127-23 | Wire2 实时取件在设备队列头回退后停止 | SDK 实时收件箱 | 取件缺少对已验证低位的处理 | Noise 取件复位、同包 PTS、原请求边界 | [详情](docs/bugfix/BugFix-20261127-sdk-wire2-live-inbox-reset.md) |
+| 2026-11-27 | BF-20261127-24 | Wire2 确认修复取件报告 QTS 超前时位置仍停在旧值 | SDK 设备确认 | 确认修复没有复用设备复位事务 | Noise 两种守卫连续返回、保留 PTS 和单次设备复位 | [详情](docs/bugfix/BugFix-20261127-sdk-wire2-ack-repair-reset.md) |

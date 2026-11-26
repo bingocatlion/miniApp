@@ -159,6 +159,7 @@ enum InboxBatchSource {
 enum InboxResetSource {
     Difference,
     LiveRead,
+    Acknowledgment,
 }
 
 /// Authorizes direct inbox application only on the link with a completed first difference.
@@ -289,14 +290,18 @@ impl AccountWakeupHandler for UpdatesSyncManager {
             return;
         };
         crate::time::sleep(due_at.saturating_duration_since(Instant::now())).await;
-        let _run = self.inbox_confirmation_run.lock().await;
+        let run = self.inbox_confirmation_run.lock().await;
         let Some(pending) = self.pending_inbox_confirmation.lock().take() else {
             return;
         };
         if pending.due_at > Instant::now() {
             self.defer_inbox_confirmation(pending);
         } else {
-            self.confirm_or_retry_inbox(pending).await;
+            let update = self.confirm_or_retry_inbox(pending).await;
+            drop(run);
+            if let Some(update) = update {
+                self.emit_update(update);
+            }
         }
     }
 
@@ -1479,7 +1484,7 @@ impl UpdatesSyncManager {
         batch: CommittedInboxBatch,
         source: InboxBatchSource,
     ) {
-        let _run = self.inbox_confirmation_run.lock().await;
+        let run = self.inbox_confirmation_run.lock().await;
         let batch_size = self.config.qts_confirm_batch_size.max(1);
         let Some(session) = session else {
             if batch.items >= batch_size {
@@ -1516,7 +1521,11 @@ impl UpdatesSyncManager {
             }
         }
         if pending.items >= batch_size || pending.due_at <= Instant::now() {
-            self.confirm_or_retry_inbox(pending).await;
+            let update = self.confirm_or_retry_inbox(pending).await;
+            drop(run);
+            if let Some(update) = update {
+                self.emit_update(update);
+            }
         } else {
             self.defer_inbox_confirmation(pending);
         }
@@ -1537,18 +1546,20 @@ impl UpdatesSyncManager {
         self.rpc.schedule_inbox_confirmation();
     }
 
-    /// Retries one transient failure without modifying persisted progress.
-    async fn confirm_or_retry_inbox(&self, mut pending: PendingInboxConfirmation) {
+    /// Retries transient confirmation failures or reports a device correction made during recovery.
+    async fn confirm_or_retry_inbox(
+        &self,
+        mut pending: PendingInboxConfirmation,
+    ) -> Option<SdkUpdate> {
         if !self.can_confirm_inbox(&pending.session) {
-            return;
+            return None;
         }
         if let Err(error) = self
             .confirm_wire2_device_inbox(&pending.scope, Some(&pending.session), pending.max_qts)
             .await
         {
             if envelope_sync::inbox_ack_beyond_delivered(&error) {
-                self.recover_inbox_delivery(&pending).await;
-                return;
+                return self.recover_inbox_delivery(&pending).await;
             }
             warn!(%error, "could not confirm the committed Wire2 device inbox");
             if pending.retry_allowed
@@ -1567,6 +1578,7 @@ impl UpdatesSyncManager {
                 self.defer_inbox_confirmation(pending);
             }
         }
+        None
     }
 
     /// Resets the verified device position once per link while preserving PTS and SEQ.
@@ -1577,7 +1589,26 @@ impl UpdatesSyncManager {
         server_qts: i64,
         source: InboxResetSource,
     ) -> Result<bool, SdkError> {
-        let confirmation = self.inbox_confirmation_run.lock().await;
+        let update = {
+            let _confirmation = self.inbox_confirmation_run.lock().await;
+            self.write_inbox_position_reset(scope, session, server_qts, source)
+                .await?
+        };
+        if let Some(update) = update {
+            self.emit_update(update);
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
+    /// Commits the device correction under the caller's confirmation lock.
+    async fn write_inbox_position_reset(
+        &self,
+        scope: &EnvelopeSyncScope,
+        session: &SessionHandle,
+        server_qts: i64,
+        source: InboxResetSource,
+    ) -> Result<Option<SdkUpdate>, SdkError> {
         let account_commit = self.account_commit.lock().await;
         self.check_transport_scope(Some(scope))?;
         if !self.is_inbox_session_current(session)
@@ -1587,11 +1618,11 @@ impl UpdatesSyncManager {
                 .as_ref()
                 .is_some_and(|link| Arc::ptr_eq(link, &session.send_lock))
         {
-            return Ok(false);
+            return Ok(None);
         }
         let before = self.state_machine.lock().state();
         if !(0..before.qts).contains(&server_qts) {
-            return Ok(false);
+            return Ok(None);
         }
         let cursor = UpdatesStateSnapshot {
             qts: server_qts,
@@ -1632,14 +1663,12 @@ impl UpdatesSyncManager {
             server_qts, "reset scoped Wire2 inbox position"
         );
         drop(account_commit);
-        drop(confirmation);
-        self.emit_update(SdkUpdate::EncryptedSessionGap {
+        Ok(Some(SdkUpdate::EncryptedSessionGap {
             chat_id: 0,
             from_qts: server_qts,
             to_qts: before.qts,
             reason: "position_reset".into(),
-        });
-        Ok(true)
+        }))
     }
 
     /// Reissues a live device request after committing an authoritative position correction.
@@ -1705,18 +1734,55 @@ impl UpdatesSyncManager {
         retry_allowed
     }
 
-    /// Replays one page from the confirmed position and ACKs only its covered, applied prefix.
-    async fn recover_inbox_delivery(&self, pending: &PendingInboxConfirmation) {
+    /// Replays delivered coverage, applying a verified device correction under the confirmation lock.
+    async fn recover_inbox_delivery(
+        &self,
+        pending: &PendingInboxConfirmation,
+    ) -> Option<SdkUpdate> {
         if !self.record_inbox_delivery_rejection(&pending.session) {
-            return;
+            return None;
         }
+        let mut reset_update = None;
         let result = async {
             let Some(acked) = self.storage.get_envelope_acked_qts(&pending.scope).await? else {
                 return Ok(());
             };
-            let page = self
+            let page = match self
                 .request_wire2_inbox_page(&pending.scope, &pending.session, acked)
-                .await?;
+                .await
+            {
+                Ok(page) => page,
+                Err(error) => {
+                    let Some(server_qts) = envelope_sync::inbox_position_ahead(&error, acked)
+                    else {
+                        return Err(error);
+                    };
+                    reset_update = self
+                        .write_inbox_position_reset(
+                            &pending.scope,
+                            &pending.session,
+                            server_qts,
+                            InboxResetSource::Acknowledgment,
+                        )
+                        .await?;
+                    if reset_update.is_none() {
+                        return Err(error);
+                    }
+                    let page = self
+                        .request_wire2_inbox_page(&pending.scope, &pending.session, server_qts)
+                        .await?;
+                    if page.head_qts > server_qts {
+                        self.schedule_inbox_gap(PendingInboxGap {
+                            scope: pending.scope.clone(),
+                            session: pending.session.clone(),
+                            target_qts: page.head_qts,
+                            due_at: Instant::now(),
+                            retry_index: 0,
+                        });
+                    }
+                    return Ok(());
+                }
+            };
             let max_qts = page.covered_qts.min(pending.max_qts);
             self.confirm_wire2_device_inbox(&pending.scope, Some(&pending.session), max_qts)
                 .await
@@ -1728,6 +1794,7 @@ impl UpdatesSyncManager {
             }
             warn!(%error, "could not restore the Wire2 inbox delivery watermark");
         }
+        reset_update
     }
 
     /// Requests a validated device inbox page on the account sync network slot.

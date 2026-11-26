@@ -68,6 +68,7 @@ enum FixturePage {
     DeviceInboxAck { reject: bool },
     DeviceInboxTimedAck { reject_first: bool },
     DeviceInboxDeliveryGuard { reject_retry: bool },
+    DeviceInboxRecoveryAhead,
     DeviceInboxLivePush { fail_commit: bool },
     DeviceInboxLiveGap,
     DeviceInboxLiveInFlight,
@@ -559,7 +560,8 @@ fn response_for(method: i32, baseline: &SyncState, negotiated: bool, page: Fixtu
         FixturePage::DeviceInboxSlice
         | FixturePage::DeviceInboxAck { .. }
         | FixturePage::DeviceInboxTimedAck { .. }
-        | FixturePage::DeviceInboxDeliveryGuard { .. } => {
+        | FixturePage::DeviceInboxDeliveryGuard { .. }
+        | FixturePage::DeviceInboxRecoveryAhead => {
             updates_difference::Kind::UpdatesDifferenceSlice(UpdatesDifferenceSliceCtor {
                 other_updates: vec![plain_dm_update(baseline.pts + 1)],
                 intermediate_state: Some(legacy_projection()),
@@ -658,7 +660,8 @@ fn response_for(method: i32, baseline: &SyncState, negotiated: bool, page: Fixtu
                         | FixturePage::DeviceInboxSlice
                         | FixturePage::DeviceInboxAck { .. }
                         | FixturePage::DeviceInboxTimedAck { .. }
-                        | FixturePage::DeviceInboxDeliveryGuard { .. } => 3,
+                        | FixturePage::DeviceInboxDeliveryGuard { .. }
+                        | FixturePage::DeviceInboxRecoveryAhead => 3,
                         FixturePage::DeviceInboxRemainder => 1,
                         _ => 0,
                     },
@@ -828,6 +831,7 @@ async fn serve_ws_with_continuation(
                                 | FixturePage::DeviceInboxAck { .. }
                                 | FixturePage::DeviceInboxTimedAck { .. }
                                 | FixturePage::DeviceInboxDeliveryGuard { .. }
+                                | FixturePage::DeviceInboxRecoveryAhead
                                     if difference_requests == 2 =>
                                 {
                                     response_cursor.pts += 1;
@@ -985,8 +989,11 @@ async fn serve_ws_with_continuation(
                                     key_counts: None,
                                 }
                             }
-                            FixturePage::DeviceInboxLiveAhead => {
-                                assert_eq!(inbox_ack_requests, 0);
+                            FixturePage::DeviceInboxLiveAhead
+                            | FixturePage::DeviceInboxRecoveryAhead => {
+                                let during_confirmation =
+                                    matches!(page, FixturePage::DeviceInboxRecoveryAhead);
+                                assert_eq!(inbox_ack_requests, i64::from(during_confirmation));
                                 let corrected_qts = baseline.qts - 2;
                                 if inbox_reads == 1 {
                                     assert_eq!(request.after_qts, baseline.qts);
@@ -994,9 +1001,10 @@ async fn serve_ws_with_continuation(
                                 } else {
                                     assert_eq!(inbox_reads, 2);
                                     assert_eq!(request.after_qts, corrected_qts);
-                                    let (requested, respond) = continuation.as_ref().unwrap();
-                                    requested.notify_one();
-                                    respond.notified().await;
+                                    if let Some((requested, respond)) = &continuation {
+                                        requested.notify_one();
+                                        respond.notified().await;
+                                    }
                                 }
                                 MessagesGetInboxResponse {
                                     entries: Vec::new(),
@@ -1052,6 +1060,14 @@ async fn serve_ws_with_continuation(
                                 };
                                 assert_eq!(ack.max_qts, baseline.qts + target);
                                 (inbox_ack_requests == 1 || reject_retry).then_some(400)
+                            }
+                            FixturePage::DeviceInboxRecoveryAhead => {
+                                assert_eq!(
+                                    (difference_requests, inbox_reads, inbox_ack_requests),
+                                    (2, 0, 1)
+                                );
+                                assert_eq!(ack.max_qts, baseline.qts + 4);
+                                Some(400)
                             }
                             FixturePage::DeviceInboxLivePush { fail_commit: false } => {
                                 assert_eq!((difference_requests, inbox_ack_requests), (1, 1));
@@ -3856,6 +3872,70 @@ async fn should_resume_wire2_device_inbox_read_after_server_head_moves_back() {
         !server.is_finished(),
         "the reset must discard pending work from the old device head"
     );
+    assert!(events.try_recv().is_err());
+    runtime.disconnect().await.unwrap();
+    server.abort();
+}
+
+/// Recovers the device position when re-reading an ACK's delivery watermark discovers a reset.
+#[tokio::test]
+async fn should_reset_wire2_qts_if_confirmation_recovery_reports_an_ahead_position() {
+    let baseline = wide_baseline();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("ws://{}", listener.local_addr().unwrap());
+    let (tx, first_difference) = oneshot::channel();
+    let server = tokio::spawn(serve_ws(
+        listener,
+        true,
+        FixturePage::DeviceInboxRecoveryAhead,
+        baseline.clone(),
+        tx,
+    ));
+    let runtime = connect_fixture_client(url, DEVICE_KEY).await;
+    let rpc = Arc::new(ProtocolClientRpcTransport::from_runtime(&runtime));
+    let scope = rpc.envelope_sync_scope().unwrap();
+    let storage = Arc::new(RusqliteUpdatesStorage::open_with_app_id(":memory:", 91).unwrap());
+    let api = SdkApi::with_updates_runtime(
+        storage.clone(),
+        rpc,
+        &UpdatesConfig {
+            max_difference_recursion: 2,
+            qts_confirm_batch_size: 1,
+            ..Default::default()
+        },
+    )
+    .with_app_id(91);
+    let (reset_events, mut events) = tokio::sync::mpsc::unbounded_channel();
+    api.register_update_listener(Arc::new(InboxResets(reset_events)))
+        .unwrap();
+    runtime.start_receive_loop();
+    tokio::time::timeout(Duration::from_secs(3), api.trigger_updates_sync_once())
+        .await
+        .expect("confirmation recovery must finish on the current connection")
+        .unwrap();
+    assert_eq!(
+        first_difference.await.unwrap().from_state,
+        Some(baseline.clone())
+    );
+    let qts = baseline.qts - 2;
+    let corrected = storage
+        .get_envelope_sync_state(&scope)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (corrected.pts, corrected.seq, corrected.qts),
+        (baseline.pts + 1, baseline.seq, qts)
+    );
+    assert_eq!(
+        storage.get_envelope_acked_qts(&scope).await.unwrap(),
+        Some(qts)
+    );
+    assert!(storage
+        .message_exists(1, 3301, WIDE_CONVERSATION_SEQ)
+        .await
+        .unwrap());
+    assert_eq!(events.try_recv().unwrap(), (qts, baseline.qts + 4));
     assert!(events.try_recv().is_err());
     runtime.disconnect().await.unwrap();
     server.abort();
