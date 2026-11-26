@@ -27,6 +27,8 @@ fn local_app_id_from_config() -> i64 {
     crate::config::get_default_app_id()
 }
 
+#[cfg(all(feature = "im", feature = "diesel-backend"))]
+mod envelope_activity;
 /// Optional P2P runtime wiring (handlers, call-state cleanup worker); compiled only with feature `p2p`.
 #[cfg(feature = "im")]
 mod p2p_runtime;
@@ -552,6 +554,9 @@ pub struct ProtocolServer {
     p2p_runtime_tasks: Arc<parking_lot::Mutex<Vec<tokio::task::JoinHandle<()>>>>,
     #[cfg(feature = "im")]
     p2p_call_cleanup_stats: Arc<parking_lot::RwLock<P2pCallCleanupStats>>,
+    /// Node-local scan of pushable envelope connections.
+    #[cfg(all(feature = "im", feature = "diesel-backend"))]
+    online_envelope_activity_task: parking_lot::Mutex<Option<tokio::task::JoinHandle<()>>>,
     /// 外部 push retry worker 句柄；必须持有到服务关闭，避免后台任务失控。
     external_push_retry_handle: Arc<parking_lot::Mutex<Option<ExternalPushRuntimeHandle>>>,
     /// Dead letter replay worker 关闭句柄；必须持有到服务关闭。
@@ -711,6 +716,8 @@ impl ProtocolServer {
             p2p_call_cleanup_stats: Arc::new(parking_lot::RwLock::new(
                 P2pCallCleanupStats::default(),
             )),
+            #[cfg(all(feature = "im", feature = "diesel-backend"))]
+            online_envelope_activity_task: parking_lot::Mutex::new(None),
             external_push_retry_handle: Arc::new(parking_lot::Mutex::new(None)),
             dead_letter_replay_shutdown: Arc::new(parking_lot::Mutex::new(None)),
             updates_cleanup_shutdown: Arc::new(parking_lot::Mutex::new(None)),
@@ -1673,6 +1680,8 @@ impl ProtocolServer {
         self.start_scylla_authorization_policy_repair_dispatcher();
         self.start_moderation_report_outbox_dispatcher();
         self.start_device_token_endpoint_outbox_dispatcher();
+        #[cfg(all(feature = "im", feature = "diesel-backend"))]
+        self.start_online_envelope_activity();
 
         debug!("Background tasks started");
         Ok(())
@@ -2038,6 +2047,8 @@ impl ProtocolServer {
         if let Some(shutdown) = self.updates_cleanup_shutdown.lock().take() {
             let _ = shutdown.send(());
         }
+        #[cfg(all(feature = "im", feature = "diesel-backend"))]
+        self.drain_online_envelope_activity().await;
         #[cfg(feature = "im")]
         self.drain_p2p_runtime_tasks().await;
 

@@ -491,6 +491,56 @@ fn refresh_activity(
     })
 }
 
+/// The account, device and authorization UUID within a known tenant and app.
+#[cfg(feature = "im")]
+pub(crate) type SyncSessionKey = (i64, i64, uuid::Uuid);
+
+/// Refreshes the stale online sessions in one tenant-scoped batch.
+#[cfg(feature = "im")]
+pub(crate) fn refresh_online_sync_activity(
+    conn: &mut PgConnection,
+    tenant_id: uuid::Uuid,
+    app_id: i64,
+    keys: &[SyncSessionKey],
+) -> Result<(), RepositoryError> {
+    use diesel::sql_types::Array;
+
+    let mut users = Vec::with_capacity(keys.len());
+    let mut devices = Vec::with_capacity(keys.len());
+    let mut authorizations = Vec::with_capacity(keys.len());
+    for &(user_id, device_id, auth_session_id) in keys {
+        users.push(user_id);
+        devices.push(device_id);
+        authorizations.push(auth_session_id);
+    }
+    TenantTx::run_for_app(conn, app_id, |tx, mapped_tenant| {
+        if mapped_tenant != tenant_id {
+            return Err(RepositoryError::Validation("IM app scope mismatch".into()));
+        }
+        let refreshed = diesel::sql_query(
+            "UPDATE ab_im.im_sync_sessions AS s SET last_seen_at = now()
+             FROM unnest($3::bigint[], $4::bigint[], $5::uuid[]) AS k(user_id, device_id, auth_session_id)
+             WHERE s.tenant_id = $1 AND s.app_id = $2
+               AND s.user_id = k.user_id AND s.device_id = k.device_id
+               AND s.auth_session_id = k.auth_session_id
+               AND s.last_seen_at < now() - interval '1 day'",
+        )
+        .bind::<Uuid, _>(tenant_id)
+        .bind::<BigInt, _>(app_id)
+        .bind::<Array<BigInt>, _>(users)
+        .bind::<Array<BigInt>, _>(devices)
+        .bind::<Array<Uuid>, _>(authorizations)
+        .execute(tx)?;
+        tracing::debug!(
+            app_id,
+            candidates = keys.len(),
+            refreshed,
+            "checked online IM sync activity"
+        );
+        Ok(())
+    })
+}
+
 /// Checks whether the authorization established a baseline inside its tenant scope.
 pub(super) fn has_sync_baseline_in_scope(
     tx: &mut PgConnection,

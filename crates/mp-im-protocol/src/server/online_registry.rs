@@ -621,6 +621,16 @@ impl OnlineDeviceRegistry {
         self.connection_contexts.read().get(connection_id).cloned()
     }
 
+    /// Snapshots the node-local v2 connections that can currently receive live updates.
+    pub fn pushable_envelope_connections(&self) -> Vec<ConnectionContext> {
+        self.connection_contexts
+            .read()
+            .values()
+            .filter(|context| context.message_envelope_v2() && context.accepts_updates())
+            .cloned()
+            .collect()
+    }
+
     pub fn connection_metadata(&self, connection_id: &str) -> Option<ConnectionMetadata> {
         self.get_connection_context(connection_id)
             .map(|context| ConnectionMetadata {

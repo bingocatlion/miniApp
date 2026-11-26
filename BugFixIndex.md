@@ -103,3 +103,4 @@
 | 2026-11-26 | BF-20261126-27 | v2 媒体连接在认证时被固定为主连接 | wire2 WebSocket RPC | 绑定提前选定角色，流式分发缺少角色检查 | 实际 WebSocket 验证媒体与主连接首次选择、流拒绝和旧连接兼容 | [详情](docs/bugfix/BugFix-20261126-im-wire2-role-selection.md) |
 | 2026-11-26 | BF-20261126-28 | v2 恢复令牌丢失原连接的角色与闸门 | wire2 WebSocket 恢复 | 恢复条目只保存身份和推送帧 | 同节点恢复重建角色和闸门，独立计算新连接已投递位置 | [详情](docs/bugfix/BugFix-20261126-im-wire2-resume-gate.md) |
 | 2026-11-26 | BF-20261126-29 | v2 授权在首次同步前没有活跃记录 | IM 同步会话 | WebSocket 认证及首次主连接分类缺少同步会话写入 | 受限 PG17 与真实 WebSocket 验证补齐会话、媒体隔离、两个主连接入口和按授权刷新 | [详情](docs/bugfix/BugFix-20261126-im-wire2-auth-activity.md) |
+| 2026-11-26 | BF-20261126-30 | 持续在线的 v2 主连接没有定时刷新活跃记录 | IM 同步会话 | 协议服务缺少节点内的在线授权扫描 | 协议启停、Noise 登记、跨租户 502 条授权、每日阈值和停机验证 | [详情](docs/bugfix/BugFix-20261126-im-online-sync-refresh.md) |

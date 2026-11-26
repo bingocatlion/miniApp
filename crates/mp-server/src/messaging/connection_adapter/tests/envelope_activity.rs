@@ -46,6 +46,256 @@ fn sync_times(conn: &mut PgConnection, scope: &AuthSessionScope) -> Option<SyncT
     .unwrap()
 }
 
+/// Creates an IM app mapping for a fresh tenant within the PostgreSQL fixture.
+fn create_activity_app(conn: &mut PgConnection) -> (Uuid, i64) {
+    let tenant_id = Uuid::new_v4();
+    let app_id = i64::try_from(tenant_id.as_u128() & 0x0000_ffff_ffff_ffff).unwrap();
+    conn.batch_execute(&format!(
+        "INSERT INTO public.tenants (id, name, domain)
+             VALUES ('{tenant_id}', 'WebSocket activity', '{tenant_id}.example');
+         INSERT INTO ab_im.tenant_app_id_mappings (tenant_id, app_id, ab_app_id, environment)
+             VALUES ('{tenant_id}', {app_id}, mp_platform.uuid_v7(), 'sandbox');",
+    ))
+    .unwrap();
+    (tenant_id, app_id)
+}
+
+/// Negotiates a transport and binds an authorization using the real online registry.
+async fn bind_activity_connection(
+    server: &ProtocolServer,
+    scope: &AuthSessionScope,
+    name: String,
+    negotiated: bool,
+    gate: Option<ResumeGate>,
+) {
+    let server = server.message_server().read().await;
+    let keys = server.key_manager();
+    let mut config = wire2_compat::client_config(TEST_CLIENT_STATIC_KEY);
+    config.server_key = keys.pinned_key().unwrap();
+    if negotiated {
+        config.offer.capabilities = vec![MESSAGE_ENVELOPE_V2.to_owned()];
+    }
+    let (mut client, init) = ClientEndpoint::connect(config, ClientAuth::default()).unwrap();
+    let mut endpoint = keys.endpoint(TransportKind::Wss);
+    let now = now_us();
+    let (_, response) = endpoint.on_frame(&init, now).unwrap();
+    let (_, finish) = client.on_frame(&response[0]).unwrap();
+    endpoint.on_frame(&finish[0], now).unwrap();
+    let session = endpoint.session().unwrap();
+    assert_eq!(session.has_capability(MESSAGE_ENVELOPE_V2), negotiated);
+    let (tx, _rx) = mpsc::unbounded_channel();
+    server
+        .register_device_connection(
+            scope.device_id,
+            SealingConnection::new(WsOutboundConnection::new(name.clone(), None, tx), session),
+        )
+        .await
+        .unwrap();
+    server
+        .bind_authenticated_connection(
+            &name,
+            scope.device_id,
+            scope.protocol_session_id,
+            scope.user_id,
+            scope.app_id,
+            scope.auth_session_id.to_string(),
+            scope.tenant_id.to_string(),
+        )
+        .unwrap();
+    let registry = server.online_registry();
+    if let Some(gate) = gate {
+        assert!(registry.restore_resume_gate(&name, gate));
+    } else {
+        registry
+            .mark_connection_role(&name, im_protocol::server::ConnectionRole::Normal)
+            .unwrap();
+    }
+}
+
+/// Seeds a synchronized authorization with an activity time set by the PostgreSQL clock.
+fn seed_online_activity(
+    conn: &mut PgConnection,
+    scope: &AuthSessionScope,
+    age_hours: i32,
+) -> SyncTimes {
+    use diesel::sql_types::{BigInt, Integer};
+
+    diesel::sql_query(
+        "INSERT INTO ab_im.im_sync_sessions
+             (tenant_id, app_id, user_id, device_id, auth_session_id, created_at, first_state_at, last_seen_at)
+         VALUES ($1, $2, $3, $4, $5, now() - interval '4 days', now() - interval '3 days',
+                 now() - make_interval(hours => $6))
+         RETURNING created_at, first_state_at, last_seen_at",
+    )
+    .bind::<SqlUuid, _>(scope.tenant_id)
+    .bind::<BigInt, _>(scope.app_id)
+    .bind::<BigInt, _>(scope.user_id)
+    .bind::<BigInt, _>(scope.device_id)
+    .bind::<SqlUuid, _>(scope.auth_session_id)
+    .bind::<Integer, _>(age_hours)
+    .get_result(conn)
+    .unwrap()
+}
+
+/// Waits for a real PostgreSQL write while the async timer uses the test clock.
+async fn wait_for_online_refresh(
+    conn: &mut PgConnection,
+    scope: &AuthSessionScope,
+    before: &SyncTimes,
+) {
+    let deadline = std::time::Instant::now() + Duration::from_secs(3);
+    loop {
+        if sync_times(conn, scope).unwrap().last_seen_at > before.last_seen_at {
+            return;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "hourly scan must refresh the stale authorization of a pushable v2 connection"
+        );
+        tokio::task::yield_now().await;
+    }
+}
+
+/// Exercises the real server lifecycle, multi-batch writes, and the daily database threshold.
+#[actix_rt::test]
+async fn should_refresh_only_pushable_v2_authorizations_until_server_shutdown() {
+    let _guard = connection_adapter_test_lock();
+    let url = crate::test_support::database_url("online v2 sync activity");
+    let mut conn = PgConnection::establish(&url).unwrap();
+    let scope = |(tenant_id, app_id)| AuthSessionScope {
+        tenant_id,
+        app_id,
+        user_id: 9753,
+        device_id: ws_test_device_id(),
+        protocol_session_id: 9853,
+        auth_session_id: Uuid::new_v4(),
+    };
+    let app = create_activity_app(&mut conn);
+    let other_app = create_activity_app(&mut conn);
+    let pool = Pool::builder()
+        .connection_customizer(Box::new(ImAppRole))
+        .max_size(2)
+        .build(DieselConnectionManager::new(url))
+        .unwrap();
+    let storage = Arc::new(SharedServerStorage::new(Arc::new(
+        InMemoryServerStorage::new(),
+    )));
+    let mut server = ProtocolServer::new_with_storage(ProtocolServerConfig::default(), storage)
+        .await
+        .unwrap();
+    server.set_device_profile_pool(pool);
+    server
+        .message_server()
+        .read()
+        .await
+        .key_manager()
+        .set_accept_policy(Arc::new(DefaultAcceptPolicy {
+            capabilities: vec![MESSAGE_ENVELOPE_V2.to_owned()],
+            ..Default::default()
+        }));
+    let mut refreshable = Vec::new();
+    for index in 0..=501 {
+        let login = scope(if index == 501 { other_app } else { app });
+        let times = seed_online_activity(&mut conn, &login, 48);
+        bind_activity_connection(
+            &server,
+            &login,
+            format!("main-{index}"),
+            true,
+            Some(ResumeGate::Synchronized),
+        )
+        .await;
+        refreshable.push((login, times));
+    }
+    bind_activity_connection(
+        &server,
+        &refreshable[0].0,
+        "same-login".into(),
+        true,
+        Some(ResumeGate::Synchronized),
+    )
+    .await;
+
+    let mut untouched = Vec::new();
+    for (index, negotiated, gate, age_hours) in [
+        (0, true, Some(ResumeGate::FileTransferOnly), 48),
+        (1, true, Some(ResumeGate::Pending), 48),
+        (2, true, None, 48),
+        (3, false, None, 48),
+        (4, true, Some(ResumeGate::Synchronized), 23),
+    ] {
+        let login = scope(app);
+        let times = seed_online_activity(&mut conn, &login, age_hours);
+        bind_activity_connection(
+            &server,
+            &login,
+            format!("excluded-{index}"),
+            negotiated,
+            gate,
+        )
+        .await;
+        untouched.push((login, times));
+    }
+    let later = scope(app);
+    let later_before = seed_online_activity(&mut conn, &later, 48);
+    tokio::time::pause();
+    server.start().await.unwrap();
+    tokio::task::yield_now().await;
+    tokio::time::advance(Duration::from_secs(3599)).await;
+    assert_eq!(
+        sync_times(&mut conn, &refreshable[0].0).unwrap(),
+        refreshable[0].1
+    );
+    tokio::time::advance(Duration::from_secs(1)).await;
+    // Drive the timer wheel past its millisecond rounding of the exact deadline.
+    tokio::time::sleep(Duration::from_millis(2)).await;
+    for (login, before) in &refreshable {
+        wait_for_online_refresh(&mut conn, login, before).await;
+        let current = sync_times(&mut conn, login).unwrap();
+        assert_eq!(current.created_at, before.created_at);
+        assert_eq!(current.first_state_at, before.first_state_at);
+    }
+    for (login, before) in &untouched {
+        assert_eq!(sync_times(&mut conn, login).as_ref(), Some(before));
+    }
+    assert_eq!(sync_times(&mut conn, &later).unwrap(), later_before);
+    let refreshed = sync_times(&mut conn, &refreshable[0].0).unwrap();
+    bind_activity_connection(
+        &server,
+        &later,
+        "later".into(),
+        true,
+        Some(ResumeGate::Synchronized),
+    )
+    .await;
+    tokio::time::advance(Duration::from_secs(3600)).await;
+    tokio::time::sleep(Duration::from_millis(2)).await;
+    wait_for_online_refresh(&mut conn, &later, &later_before).await;
+    assert_eq!(sync_times(&mut conn, &refreshable[0].0).unwrap(), refreshed);
+
+    server.request_shutdown().await.unwrap();
+    assert!(!server.is_running().await);
+    let after_stop = scope(app);
+    let after_stop_before = seed_online_activity(&mut conn, &after_stop, 48);
+    bind_activity_connection(
+        &server,
+        &after_stop,
+        "after-stop".into(),
+        true,
+        Some(ResumeGate::Synchronized),
+    )
+    .await;
+    tokio::time::advance(Duration::from_secs(7200)).await;
+    tokio::time::sleep(Duration::from_millis(2)).await;
+    tokio::task::spawn_blocking(|| std::thread::sleep(Duration::from_millis(50)))
+        .await
+        .unwrap();
+    assert_eq!(
+        sync_times(&mut conn, &after_stop).unwrap(),
+        after_stop_before
+    );
+}
+
 struct ActivityProbe(i32);
 
 impl im_protocol::server::RpcHandler for ActivityProbe {
@@ -92,8 +342,7 @@ async fn should_record_sync_activity_only_for_the_verified_login_and_main_role()
     let _jwt_secret = EnvVarGuard::set("JWT_SECRET", Some("default-secret"));
     let url = crate::test_support::database_url("WebSocket v2 sync activity");
     let mut conn = PgConnection::establish(&url).unwrap();
-    let tenant_id = Uuid::new_v4();
-    let app_id = i64::try_from(tenant_id.as_u128() & 0x0000_ffff_ffff_ffff).unwrap();
+    let (tenant_id, app_id) = create_activity_app(&mut conn);
     let scope = AuthSessionScope {
         tenant_id,
         app_id,
@@ -107,15 +356,6 @@ async fn should_record_sync_activity_only_for_the_verified_login_and_main_role()
         protocol_session_id: 9853,
         ..scope.clone()
     };
-    let domain = format!("{tenant_id}.example");
-    conn.batch_execute(&format!(
-        "INSERT INTO public.tenants (id, name, domain)
-             VALUES ('{tenant_id}', 'WebSocket activity', '{domain}');
-         INSERT INTO ab_im.tenant_app_id_mappings (tenant_id, app_id, ab_app_id, environment)
-             VALUES ('{tenant_id}', {app_id}, mp_platform.uuid_v7(), 'sandbox');",
-    ))
-    .unwrap();
-
     let pool = Pool::builder()
         .connection_customizer(Box::new(ImAppRole))
         .max_size(3)
