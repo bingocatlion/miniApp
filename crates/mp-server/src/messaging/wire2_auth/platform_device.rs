@@ -2,7 +2,9 @@
 
 use std::{sync::Arc, time::Duration};
 
-use im_protocol::server::session_auth::{AuthenticatedIdentity, PlatformChannelBinding};
+use im_protocol::server::session_auth::{
+    AuthFuture, AuthenticatedIdentity, PlatformChannelBinding, SessionAuthenticator,
+};
 use im_protocol::wire2::{auth::credentials_rejected, control::Status};
 use jsonwebtoken::{decode, Algorithm, DecodingKey, Validation};
 
@@ -12,17 +14,21 @@ use crate::{
         diesel_impl::device_session::{DeviceSessionRepository, PlatformWire2DeviceAuthority},
         RepositoryError,
     },
-    services::im_credentials::{PlatformImClaims, DEFAULT_IM_CREDENTIAL_TTL, IM_AUDIENCE},
+    services::im_credentials::{
+        PlatformImClaims, DEFAULT_IM_CREDENTIAL_TTL, IM_AUDIENCE, IM_JWT_TYPE,
+    },
     worker::Clock,
 };
 
-use super::{auth_unavailable, scope_of};
+use super::{auth_unavailable, scope_of, Wire2EnvelopePolicy};
 
 /// Validates independently signed IM JWTs and checks their live platform sessions.
+#[derive(Clone)]
 pub struct PlatformSessionAuthenticator {
     pool: DbPool,
-    decoding_key: DecodingKey,
+    decoding_key: Arc<DecodingKey>,
     clock: Arc<dyn Clock>,
+    application_policy: Option<Arc<Wire2EnvelopePolicy>>,
 }
 
 impl std::fmt::Debug for PlatformSessionAuthenticator {
@@ -37,20 +43,32 @@ impl PlatformSessionAuthenticator {
     pub fn new(pool: DbPool, secret: &[u8; 32], clock: Arc<dyn Clock>) -> Self {
         Self {
             pool,
-            decoding_key: DecodingKey::from_secret(secret),
+            decoding_key: Arc::new(DecodingKey::from_secret(secret)),
             clock,
+            application_policy: None,
+        }
+    }
+
+    /// Shares the verifier with the exact host scopes configured for one Wire2 gateway.
+    pub(super) fn with_application_policy(&self, policy: Option<Arc<Wire2EnvelopePolicy>>) -> Self {
+        Self {
+            application_policy: policy,
+            ..self.clone()
         }
     }
 
     /// Verifies the signature, audience, signed Noise binding and current device authority.
-    pub(super) async fn verify(&self, token: &str) -> Result<AuthenticatedIdentity, Status> {
+    async fn verify(&self, token: &str) -> Result<AuthenticatedIdentity, Status> {
         let mut validation = Validation::new(Algorithm::HS256);
         validation.set_audience(&[IM_AUDIENCE]);
         // The gateway validates the token against its injected UTC clock with no expiry grace.
         validation.validate_exp = false;
-        let claims = decode::<PlatformImClaims>(token, &self.decoding_key, &validation)
-            .map_err(|_| credentials_rejected())?
-            .claims;
+        let data = decode::<PlatformImClaims>(token, &self.decoding_key, &validation)
+            .map_err(|_| credentials_rejected())?;
+        if data.header.typ.as_deref() != Some(IM_JWT_TYPE) {
+            return Err(credentials_rejected());
+        }
+        let claims = data.claims;
         let now = self.clock.now().timestamp();
         if claims.exp <= now
             || claims.iat > now.saturating_add(5)
@@ -104,11 +122,6 @@ impl PlatformSessionAuthenticator {
         Ok(identity)
     }
 
-    /// Revalidates the exact authorization scope before a detached connection resumes.
-    pub(super) async fn revalidate(&self, identity: &AuthenticatedIdentity) -> Result<(), Status> {
-        self.read_authority(identity).await.map(|_| ())
-    }
-
     /// Bounds the database check and maps failures to the retryable Wire2 status.
     async fn read_authority(
         &self,
@@ -139,5 +152,31 @@ impl PlatformSessionAuthenticator {
             .map_err(|_| auth_unavailable())?
             .map_err(|_| auth_unavailable())?
             .ok_or_else(credentials_rejected)
+    }
+}
+
+impl SessionAuthenticator for PlatformSessionAuthenticator {
+    /// Verifies only independently issued platform IM tokens on a configured gateway.
+    fn verify_access_token<'a>(&'a self, token: &'a str) -> AuthFuture<'a, AuthenticatedIdentity> {
+        Box::pin(self.verify(token))
+    }
+
+    /// Validates the host scope even if the client omitted the envelope capability.
+    fn verify_application_binding(
+        &self,
+        app_ref: &str,
+        identity: &AuthenticatedIdentity,
+        _envelope_v2: bool,
+    ) -> Result<(), Status> {
+        self.application_policy
+            .as_ref()
+            .filter(|policy| policy.matches_identity(app_ref, identity))
+            .map(|_| ())
+            .ok_or_else(credentials_rejected)
+    }
+
+    /// Revalidates the exact platform authorization held by a detached connection.
+    fn revalidate<'a>(&'a self, identity: &'a AuthenticatedIdentity) -> AuthFuture<'a, ()> {
+        Box::pin(async move { self.read_authority(identity).await.map(|_| ()) })
     }
 }

@@ -74,6 +74,8 @@ mod property_tests {
                     debug_logging: debug,
                     updates_state_store_path: Some(isolated_updates_state_store_path()),
                     wire2_envelope_hosts: Vec::new(),
+                    #[cfg(feature = "diesel-backend")]
+                    platform_session_authenticator: None,
                 }
             })
     }

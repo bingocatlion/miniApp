@@ -635,7 +635,11 @@ impl Actor for WsConnectionHandler {
                 while let Some(data) = rx.recv().await {
                     if data.is_empty() {
                         // sentinel (never a valid wire2 frame): close after every frame queued before it
-                        addr.do_send(CloseAfterProtocolResponse);
+                        addr.do_send(CloseAfterProtocolResponse::Administrative);
+                        continue;
+                    }
+                    if data == CLOSE_AFTER_CREDENTIAL_REJECTION {
+                        addr.do_send(CloseAfterProtocolResponse::CredentialsRejected);
                         continue;
                     }
                     // Send wire2 frames to the WebSocket client in production (= nonce) order
@@ -865,9 +869,16 @@ impl ProtocolMessage {
     }
 }
 
+/// Queue marker ordered after the Wire2 credential rejection frame. A Wire2 frame is longer.
+const CLOSE_AFTER_CREDENTIAL_REJECTION: [u8; 1] = [0];
+
+/// Close notifications queued after the final protocol response.
 #[derive(actix::Message)]
 #[rtype(result = "()")]
-struct CloseAfterProtocolResponse;
+enum CloseAfterProtocolResponse {
+    Administrative,
+    CredentialsRejected,
+}
 
 /// Whether a logout request succeeded (the socket is closed after the response is written).
 fn is_successful_logout_api_response(
@@ -1190,6 +1201,13 @@ async fn handle_wire2_binary(
                 addr.do_send(Wire2AuthOutcome {
                     authenticated: false,
                 });
+                if rejection.code == im_protocol::wire2::control::error_code::AUTH_REQUIRED
+                    && protocol_server.requires_platform_wire2_credentials()
+                {
+                    link.session = None;
+                    let _ = tx.send(CLOSE_AFTER_CREDENTIAL_REJECTION.to_vec());
+                    return;
+                }
             }
             if let Some(identity) = step.identity.clone() {
                 if let Err(message) =
@@ -1537,7 +1555,7 @@ impl Handler<ProtocolMessage> for WsConnectionHandler {
         if msg.policy_close_after_write {
             // The close is processed in the next actor turn, after this binary
             // response has been appended to the WebSocket context output queue.
-            ctx.notify(CloseAfterProtocolResponse);
+            ctx.notify(CloseAfterProtocolResponse::Administrative);
         }
     }
 }
@@ -1545,10 +1563,14 @@ impl Handler<ProtocolMessage> for WsConnectionHandler {
 impl Handler<CloseAfterProtocolResponse> for WsConnectionHandler {
     type Result = ();
 
-    fn handle(&mut self, _msg: CloseAfterProtocolResponse, ctx: &mut Self::Context) {
+    fn handle(&mut self, msg: CloseAfterProtocolResponse, ctx: &mut Self::Context) {
+        let description = match msg {
+            CloseAfterProtocolResponse::Administrative => "admin_disconnect",
+            CloseAfterProtocolResponse::CredentialsRejected => "credentials_rejected",
+        };
         ctx.close(Some(ws::CloseReason {
             code: ws::CloseCode::Policy,
-            description: Some("admin_disconnect".to_string()),
+            description: Some(description.to_string()),
         }));
         self.record_ws_frame("out", "close", 0);
         self.record_ws_connection_close("client_close");

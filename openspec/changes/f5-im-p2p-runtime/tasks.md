@@ -47,8 +47,8 @@
   - Bearer 与设备会话配对签发。受限 PG17 测试覆盖成功、缺 scope、账号不匹配及小程序无宿主授权。实际 Auth 进程返回 HTTP 200，0129 回滚和重放通过。见 [签发与认证记录](../../../docs/bugfix/BugFix-20261127-im-oauth-user-credentials.md)。
 - [x] 3.6 实现失败关闭条件：未绑定用户 3801 `account_not_bound`、设备 / 会话吊销 3414、宿主未开通 3800 `host_not_enabled`、租户禁用 `im.session` 3801 `tenant_disabled`、租户封禁 1301；验证 `rstest` 表驱动 5 个 case 全绿且失败时 `user_map` 无新行
   - 受限 PostgreSQL 17.12 下五种 HTTP 拒绝均通过，未分配用户、设备或会话引用。0128 往返验证通过。见 [验收记录](../../../docs/bugfix/BugFix-20261127-im-credential-tenant-suspension.md)。
-- [ ] 3.7 以 `PlatformSessionAuthenticator` 替换 `BackendSessionAuthenticator`（design D4）：认证与 resume 均检查 `device_session` / `access_token` 未吊销未过期，存储故障返回 `UNAVAILABLE` 1000ms；验证 `wire2_auth` 单测与握手集成测试（Noise_XK、过期 token 被拒）通过
-  - 两种平台授权均通过 Noise_XK 首连、重认证、持久化恢复、过期和撤销验证。平台网关的认证器切换和 `wire2_auth` 单元验收仍由 3.7 跟踪。见 [设备路径验收](../../../docs/bugfix/BugFix-20261127-im-platform-wire2-device-proof.md)与 [用户路径验收](../../../docs/bugfix/BugFix-20261127-im-oauth-user-credentials.md)。
+- [x] 3.7 以 `PlatformSessionAuthenticator` 替换 `BackendSessionAuthenticator`（design D4）：认证与 resume 均检查 `device_session` / `access_token` 未吊销未过期，存储故障返回 `UNAVAILABLE` 1000ms；验证 `wire2_auth` 单测与握手集成测试（Noise_XK、过期 token 被拒）通过
+  - 已配置平台密钥的网关通过两种平台授权的首连、重认证、持久化恢复、过期后关闭和撤销验证。旧 JWT 与旧节点保存的恢复令牌均被拒绝。存储故障返回 1000ms 重试提示。36 项单测与集成回归通过。见 [切换验收](../../../docs/bugfix/BugFix-20261128-im-wire2-platform-authority-cutover.md)。
 - [ ] 3.8 从 `MethodRegistry` 移除上游注册 / 登录 / 验证码 / passkey / Web token 入口，更新 `rpc_stub_inventory_contract_test` 清单快照；验证 `auth.signUp` 返回 `METHOD_NOT_SUPPORTED` 且平台终端用户及 IM 映射行数不变
 - [ ] 3.9 在 `docs/` 运维手册补 `enable-host`、`IM_CREDENTIAL_TTL_SECS`、`JWT_SECRET_IM` 配置说明；验证文档中的命令在本地 compose `--profile im` 下按原样执行成功
 

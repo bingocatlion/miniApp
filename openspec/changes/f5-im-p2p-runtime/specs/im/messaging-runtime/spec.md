@@ -135,6 +135,10 @@
 - **WHEN** 认证会话存储不可达时有客户端认证
 - **THEN** 返回 `UNAVAILABLE`（8），`retryable=true`、`retry_after_ms=1000`
 
+#### Scenario: 启用平台认证后拒绝旧身份
+- **WHEN** 网关配置平台 IM 密钥后，客户端出示有效的旧网关 JWT 或切换前持久化的恢复令牌
+- **THEN** 拒绝旧 JWT 和旧会话恢复，两者均无法进入已认证状态
+
 ### Requirement: 同一协议 app 内的单聊消息收发与幂等
 已认证用户 SHALL 能向同一 `im_app_id` 内的其他用户发送单聊文本消息；服务端 MUST 以 `(sender, client_message_id)` 去重，重复发送返回首次的 `message_id`。消息对象 `encryption_mode` 非 0 MUST 被拒（E2EE 仅预留）。
 

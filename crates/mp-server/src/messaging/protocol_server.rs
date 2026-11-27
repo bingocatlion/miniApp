@@ -1208,10 +1208,17 @@ impl ProtocolServer {
         self.auth_service = Some(auth_service);
     }
 
-    /// wire2 session authentication orchestrator of this node (bound to the gateway auth service on first use;
-    /// call after [`Self::set_auth_service`]).
+    /// Wire2 session orchestrator using the node's configured credential authority.
     pub fn wire2_session_auth(&self) -> Arc<im_protocol::server::session_auth::Wire2SessionAuth> {
         self.wire2_gateway.session_auth(self.auth_service.clone())
+    }
+
+    /// Reports whether this gateway requires platform IM credentials.
+    pub(super) fn requires_platform_wire2_credentials(&self) -> bool {
+        #[cfg(feature = "diesel-backend")]
+        return self.wire2_gateway.platform.is_some();
+        #[cfg(not(feature = "diesel-backend"))]
+        false
     }
 
     /// Build Account Security with the node-local cache owned by UpdatesManager.

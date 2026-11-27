@@ -284,6 +284,169 @@ fn owner(conn: &mut PgConnection, device_id: i64) -> Option<Uuid> {
         .device_key_id
 }
 
+/// Platform activation rejects both fresh legacy authentication and old shared resume tokens.
+#[actix_web::test]
+async fn should_reject_legacy_wire2_identity_when_platform_authority_is_configured() {
+    use std::sync::Arc;
+
+    use awc::ws::Message as WsMessage;
+    use diesel::r2d2::{ConnectionManager, Pool};
+    use futures_util::SinkExt;
+    use im_protocol::wire2::{
+        control::{session_state, ClientAuth, ClientOffer, MESSAGE_ENVELOPE_V2},
+        prologue::TransportKind,
+        ClientHandshakeConfig,
+    };
+    use mp_server::{
+        messaging::{
+            protocol_server::{ProtocolServer, ProtocolServerConfig},
+            protocol_storage::SharedServerStorage,
+            wire2_auth::{PlatformSessionAuthenticator, Wire2EnvelopeHost},
+        },
+        repository::{AuthSessionScope, DatabaseManager},
+        worker::SystemClock,
+    };
+
+    // given
+    let url = pg_test_db::fresh_database_url("im_platform_gateway_cutover");
+    let mut seed = PgConnection::establish(&url).unwrap();
+    let tenant = Uuid::now_v7();
+    let host = Uuid::now_v7();
+    let app_ref = "platform-cutover";
+    seed.batch_execute(&format!(
+        "INSERT INTO public.tenants (id, name, domain) VALUES ('{tenant}', 'Cutover', 'cutover.example');
+         INSERT INTO mp_identity.host_app (id, tenant_id, host_ref, name, platforms)
+         VALUES ('{host}', '{tenant}', 'hosts_platform_cutover', 'Cutover host', ARRAY['web']);
+         INSERT INTO ab_im.tenant_app_id_mappings (tenant_id, app_id, ab_app_id, environment)
+         VALUES ('{tenant}', 814, '{host}', 'production');"
+    )).unwrap();
+    let gateway_pool = Pool::builder()
+        .max_size(3)
+        .build(ConnectionManager::new(format!(
+            "{url}&options=-c%20role%3Dab_im_app"
+        )))
+        .unwrap();
+    let services = Arc::new(DatabaseManager::with_diesel_pool(
+        Pool::builder()
+            .max_size(2)
+            .build(ConnectionManager::new(url))
+            .unwrap(),
+    ));
+    let start = async |platform_session_authenticator| {
+        let mut protocol = ProtocolServer::new_with_storage(
+            ProtocolServerConfig {
+                wire2_envelope_hosts: vec![Wire2EnvelopeHost {
+                    app_ref: app_ref.to_owned(),
+                    app_id: 814,
+                    tenant_id: tenant,
+                }],
+                platform_session_authenticator,
+                ..Default::default()
+            },
+            Arc::new(SharedServerStorage::new(Arc::new(
+                im_protocol::server::InMemoryServerStorage::new(),
+            ))),
+        )
+        .await
+        .unwrap();
+        protocol.set_device_profile_pool(gateway_pool.clone());
+        wire2_socket::register_public_gateway(&mut protocol, services.clone()).await;
+        let pinned = protocol
+            .message_server()
+            .read()
+            .await
+            .key_manager()
+            .pinned_key()
+            .unwrap();
+        (
+            wire2_socket::start_socket_server(Arc::new(protocol)).await,
+            pinned,
+        )
+    };
+    let noise_private = [0x39; 32];
+    let scope = AuthSessionScope {
+        tenant_id: tenant,
+        app_id: 814,
+        user_id: 10,
+        device_id: im_protocol::wire2::device_id_for_static_key(
+            &im_protocol::wire2::keys::x25519_public(&noise_private),
+        ),
+        protocol_session_id: 20,
+        auth_session_id: Uuid::now_v7(),
+    };
+    let token =
+        wire2_socket::issue_test_login(services.auth_refresh_session_repository().as_ref(), &scope)
+            .await;
+    let handshake = |server_key| ClientHandshakeConfig {
+        server_key,
+        app_ref: app_ref.to_owned(),
+        client_build: "platform-cutover-test".to_owned(),
+        transport: TransportKind::Wss,
+        client_static_private: noise_private,
+        offer: ClientOffer {
+            capabilities: vec![MESSAGE_ENVELOPE_V2.to_owned()],
+            ..Default::default()
+        },
+        rekey: Default::default(),
+    };
+    let (old_gateway, old_key) = start(None).await;
+    let (_, mut socket) = awc::Client::new()
+        .ws(old_gateway.url("/ws"))
+        .connect()
+        .await
+        .unwrap();
+    let credential = ClientAuth {
+        access_token: token,
+        ..Default::default()
+    };
+    let (status, session, _) =
+        wire2_socket::open_wire_with_state(&mut socket, handshake(old_key), credential.clone())
+            .await;
+    assert_eq!(status, session_state::AUTHENTICATED, "{:?}", session.reason);
+    assert!(!session.resume_token.is_empty());
+    socket.send(WsMessage::Close(None)).await.unwrap();
+    drop(socket);
+    wait_for_platform_resume(&mut seed, scope.auth_session_id).await;
+    old_gateway.stop().await;
+
+    // when
+    let authority = Arc::new(PlatformSessionAuthenticator::new(
+        gateway_pool.clone(),
+        &[0x36; 32],
+        Arc::new(SystemClock),
+    ));
+    let (platform_gateway, platform_key) = start(Some(authority)).await;
+    let connect = || awc::Client::new().ws(platform_gateway.url("/ws")).connect();
+    let (_, mut socket) = connect().await.unwrap();
+    let (fresh_status, fresh, _) = wire2_socket::open_wire_with_state(
+        &mut socket,
+        handshake(platform_key.clone()),
+        credential,
+    )
+    .await;
+    drop(socket);
+    let (_, mut socket) = connect().await.unwrap();
+    let (resume_status, resumed, _) = wire2_socket::open_wire_with_state(
+        &mut socket,
+        handshake(platform_key),
+        ClientAuth {
+            resume_token: session.resume_token,
+            ..Default::default()
+        },
+    )
+    .await;
+
+    // then
+    assert_eq!(
+        (fresh_status, resume_status),
+        (session_state::PENDING_AUTH, session_state::RESUME_REJECTED),
+    );
+    assert_eq!(fresh.reason.unwrap().safe_message, "CREDENTIALS_REJECTED");
+    assert_eq!(resumed.reason.unwrap().safe_message, "RESUME_TOKEN_UNKNOWN");
+    drop(socket);
+    platform_gateway.stop().await;
+}
+
 /// Exercises the generated OAuth route with an actual bound device, certificate and IM JWT.
 #[rstest::rstest]
 #[case::device_session(false)]
@@ -297,7 +460,7 @@ async fn should_issue_im_credentials_when_device_session_bound(#[case] user_acce
     use chrono::{DateTime, Duration, Utc};
     use diesel::r2d2::{ConnectionManager as PoolManager, Pool};
     use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
-    use futures_util::SinkExt;
+    use futures_util::{SinkExt, StreamExt};
     use im_protocol::wire2::{
         self,
         control::{session_state, ClientAuth, ClientOffer, MESSAGE_ENVELOPE_V2},
@@ -786,6 +949,27 @@ async fn should_issue_im_credentials_when_device_session_bound(#[case] user_acce
     drop(socket);
     let session_reference: Uuid = claims["auth_session_id"].as_str().unwrap().parse().unwrap();
     wait_for_platform_resume(&mut seed, session_reference).await;
+    let held_connections: Vec<_> = (0..gateway_pool.max_size())
+        .map(|_| gateway_pool.get().unwrap())
+        .collect();
+    let (_, mut unavailable_resume) = connect().await.unwrap();
+    let (status, denied, _) = wire2_socket::open_wire_with_state(
+        &mut unavailable_resume,
+        handshake.clone(),
+        ClientAuth {
+            resume_token: refreshed_resume.clone(),
+            ..Default::default()
+        },
+    )
+    .await;
+    assert_eq!(status, session_state::RESUME_REJECTED);
+    let error = denied.reason.unwrap();
+    assert_eq!(error.code, wire2::control::error_code::UNAVAILABLE);
+    assert!(error.retryable);
+    assert_eq!(error.retry_after_ms, 1_000);
+    drop(unavailable_resume);
+    drop(held_connections);
+
     let (_, mut resumed_socket) = connect().await.unwrap();
     let (status, resumed_body, _) = wire2_socket::open_wire_with_state(
         &mut resumed_socket,
@@ -821,6 +1005,13 @@ async fn should_issue_im_credentials_when_device_session_bound(#[case] user_acce
     .await;
     assert_eq!(status, session_state::PENDING_AUTH);
     assert_eq!(denied.reason.unwrap().safe_message, "CREDENTIALS_REJECTED");
+    let close = tokio::time::timeout(std::time::Duration::from_secs(2), expired_socket.next())
+        .await
+        .expect("the expired credential closes the transport")
+        .expect("the peer sent a WebSocket close")
+        .unwrap();
+    assert!(matches!(close, awc::ws::Frame::Close(Some(reason))
+        if reason.code == awc::ws::CloseCode::Policy));
     drop(expired_socket);
 
     let host_expiry = now + Duration::seconds(45);

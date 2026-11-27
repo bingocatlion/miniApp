@@ -100,6 +100,8 @@ curl --request POST "${OAUTH_BASE_URL}/oauth2/im:credentials" \
 
 平台 Wire2 网关配置同一 IM JWT 密钥，通过 `MP_WIRE2_ENVELOPE_V2_HOSTS` 将握手 `app_ref` 映射到对应的租户及 `im_app_id`。首连、重认证及恢复均核对原 Noise 公钥，并通过 0127 授予 `ab_im_app` 的受限查询读取当前设备会话、宿主会话与用户映射。平台 `im_device_id` 保持租户 HMAC 派生规则。
 
+配置 `JWT_SECRET_IM` 的网关只接受平台签发的 `mp-im+jwt`。该网关也会拒绝切换前保存的旧授权恢复令牌。平台凭据首连被拒时，客户端先收到 Wire2 拒绝状态，再收到 WebSocket 策略关闭帧。存储暂时不可用时，客户端会收到 `UNAVAILABLE`，建议 1000 毫秒后重试。
+
 IM 换凭据拒绝未绑定用户、已吊销设备或会话、未开通 IM 的宿主和禁用 `im.session` 的租户。租户暂停时，0128 仅按提交的未到期设备令牌识别其租户，返回 HTTP 403 与 1301。五类拒绝均无新增 IM 用户、设备与授权引用。
 
 ### 3.2 用户令牌换取 IM 凭据
