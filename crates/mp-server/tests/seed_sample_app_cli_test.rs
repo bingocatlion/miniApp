@@ -59,8 +59,8 @@ fn inventory(conn: &mut PgConnection) -> Inventory {
     .unwrap()
 }
 
-/// Invoke the real binary using only the fixture's local dependencies.
-fn seed(url: &str, cwd: &Path, mode: Option<&str>, cli_mode: Option<&str>) -> Output {
+/// Build a command with only the fixture's local dependencies.
+fn seed_command(url: &str, cwd: &Path, mode: Option<&str>, cli_mode: Option<&str>) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_mp-server"));
     command
         .current_dir(cwd)
@@ -76,7 +76,80 @@ fn seed(url: &str, cwd: &Path, mode: Option<&str>, cli_mode: Option<&str>) -> Ou
     if let Some(mode) = cli_mode {
         command.args(["--env", mode]);
     }
-    command.args(["seed", "sample-app"]).output().unwrap()
+    command.args(["seed", "sample-app"]);
+    command
+}
+
+/// Invoke the real binary without enrolling the host for IM.
+fn seed(url: &str, cwd: &Path, mode: Option<&str>, cli_mode: Option<&str>) -> Output {
+    seed_command(url, cwd, mode, cli_mode).output().unwrap()
+}
+
+/// The IM option reuses the sample host and returns two durable host account references.
+#[cfg(feature = "im")]
+#[test]
+fn sample_im_enrollment_reuses_host_and_demo_users() {
+    use diesel::sql_types::Uuid as SqlUuid;
+    use mp_kernel::ids::PublicIdKind;
+    use uuid::Uuid;
+
+    #[derive(QueryableByName)]
+    struct ImInventory {
+        #[diesel(sql_type = BigInt)]
+        mappings: i64,
+        #[diesel(sql_type = BigInt)]
+        users: i64,
+        #[diesel(sql_type = BigInt)]
+        sessions: i64,
+    }
+
+    let url = pg_test_db::fresh_database_url("seed_im");
+    let cwd = tempfile::tempdir().unwrap();
+    std::fs::write(cwd.path().join("wrapper.key"), [42_u8; 32]).unwrap();
+    let base = receipt(seed(&url, cwd.path(), Some("development"), None));
+    assert!(base.get("im").is_none());
+    let seed_im = || {
+        receipt(
+            seed_command(&url, cwd.path(), Some("development"), None)
+                .arg("--with-im")
+                .output()
+                .unwrap(),
+        )
+    };
+    let first = seed_im();
+    let repeated = seed_im();
+    assert!(first.get("host_key_secret").is_none());
+    assert!(repeated.get("host_key_secret").is_none());
+    assert_eq!(first, repeated);
+    assert_eq!(first["host_ref"], base["host_ref"]);
+    assert_eq!(first["host_key"], base["host_key"]);
+    let im = &first["im"];
+    assert!(im["app_id"].as_i64().is_some_and(|id| id > 0));
+    let users = im["users"].as_array().expect("missing demo user receipts");
+    assert_eq!(users.len(), 2);
+    assert_ne!(users[0]["user_ref"], users[1]["user_ref"]);
+    assert_ne!(users[0]["host_user_id"], users[1]["host_user_id"]);
+    for user in users {
+        assert!(PublicIdKind::EndUser
+            .decode(user["user_ref"].as_str().unwrap())
+            .is_some());
+    }
+    let host = Uuid::from_u128(
+        PublicIdKind::Host
+            .decode(first["host_ref"].as_str().unwrap())
+            .unwrap(),
+    );
+    let mut db = PgConnection::establish(&url).unwrap();
+    let rows: ImInventory = sql_query(
+        "SELECT
+           (SELECT count(*) FROM ab_im.tenant_app_id_mappings WHERE ab_app_id = $1) AS mappings,
+           (SELECT count(*) FROM mp_auth.mp_user WHERE host_app_id = $1 AND source = 'host') AS users,
+           (SELECT count(*) FROM mp_dist.host_session WHERE host_app_id = $1) AS sessions",
+    )
+    .bind::<SqlUuid, _>(host)
+    .get_result(&mut db)
+    .unwrap();
+    assert_eq!((rows.mappings, rows.users, rows.sessions), (1, 2, 0));
 }
 
 /// Require a successful receipt without dumping its one-time secret on failure.

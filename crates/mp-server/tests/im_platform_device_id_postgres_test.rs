@@ -612,10 +612,15 @@ async fn should_reject_legacy_wire2_identity_when_platform_authority_is_configur
 
 /// Exercises the generated OAuth route with an actual bound device, certificate and IM JWT.
 #[rstest::rstest]
-#[case::device_session(false)]
-#[case::user_access_token(true)]
+#[case::device_session(false, None)]
+#[case::user_access_token(true, None)]
+#[case::demo_alice(false, Some("sample-alice"))]
+#[case::demo_bob(false, Some("sample-bob"))]
 #[actix_web::test]
-async fn should_issue_im_credentials_when_device_session_bound(#[case] user_access: bool) {
+async fn should_issue_im_credentials_when_device_session_bound(
+    #[case] user_access: bool,
+    #[case] demo_user: Option<&str>,
+) {
     use std::{collections::BTreeSet, sync::Arc};
 
     use actix_web::{http::header, test, web, App};
@@ -671,19 +676,30 @@ async fn should_issue_im_credentials_when_device_session_bound(#[case] user_acce
 
     let url = pg_test_db::fresh_database_url("im_credentials_oauth");
     let mut seed = PgConnection::establish(&url).unwrap();
-    let tenant = Uuid::now_v7();
-    let host = Uuid::now_v7();
+    let keys = tempfile::tempdir().unwrap();
+    let envelope_file = keys.path().join("wrapper");
+    std::fs::write(&envelope_file, [0x17; 32]).unwrap();
+    let (tenant, host, app_id, seeded_user) = if let Some(host_user_id) = demo_user {
+        let (tenant, host, app_id, user) = seed_im_demo(&url, keys.path(), host_user_id);
+        (tenant, host, app_id, Some(user))
+    } else {
+        let tenant = Uuid::now_v7();
+        let host = Uuid::now_v7();
+        seed.batch_execute(&format!(
+            "INSERT INTO public.tenants(id,name,domain) VALUES ('{tenant}','IM OAuth','im-credentials.example');
+             INSERT INTO mp_identity.host_app(id,tenant_id,host_ref,name,platforms) VALUES
+               ('{host}','{tenant}','hosts_im_credentials','Credential host',ARRAY['web']);
+             INSERT INTO ab_im.tenant_app_id_mappings (tenant_id, app_id, ab_app_id, environment)
+             VALUES ('{tenant}', 714, '{host}', 'production'), ('{tenant}', 715, '{host}', 'sandbox');"
+        )).unwrap();
+        (tenant, host, 714, None)
+    };
     let device = Uuid::now_v7();
     let device_signer = SigningKey::from_bytes(&[0x42; 32]);
     let public_key = device_signer.verifying_key().to_bytes();
     let device_public = hex::encode(public_key);
     seed.batch_execute(&format!(
-        "INSERT INTO public.tenants(id,name,domain) VALUES ('{tenant}','IM OAuth','im-credentials.example');
-         INSERT INTO mp_identity.host_app(id,tenant_id,host_ref,name,platforms) VALUES
-           ('{host}','{tenant}','hosts_im_credentials','Credential host',ARRAY['web']);
-         INSERT INTO ab_im.tenant_app_id_mappings (tenant_id, app_id, ab_app_id, environment)
-         VALUES ('{tenant}', 714, '{host}', 'production'), ('{tenant}', 715, '{host}', 'sandbox');
-         INSERT INTO mp_auth.device_key (id,tenant_id,host_app_id,device_hash,public_key)
+        "INSERT INTO mp_auth.device_key (id,tenant_id,host_app_id,device_hash,public_key)
          VALUES ('{device}','{tenant}','{host}',decode(repeat('01',32),'hex'),decode('{device_public}','hex'));"
     )).unwrap();
     let restricted = format!("{url}&options=-c%20role%3Dmp_auth_app");
@@ -714,7 +730,7 @@ async fn should_issue_im_credentials_when_device_session_bound(#[case] user_acce
         &mut auth,
         scope,
         HostSessionRequest {
-            host_user_id: "test-im-account",
+            host_user_id: demo_user.unwrap_or("test-im-account"),
             profile: None,
             ttl_secs: None,
         },
@@ -731,16 +747,16 @@ async fn should_issue_im_credentials_when_device_session_bound(#[case] user_acce
     )
     .unwrap();
     let user = session.user_id.unwrap();
+    if let Some(expected) = seeded_user {
+        assert_eq!(user, expected);
+    }
     let miniapp = Uuid::now_v7();
     let access = user_access.then(|| {
         seed_im_oauth_client(&mut seed, tenant, host, user, miniapp);
         seed_im_oauth_access(&mut seed, tenant, user, true, now + Duration::seconds(900))
     });
 
-    let keys = tempfile::tempdir().unwrap();
-    let envelope_file = keys.path().join("wrapper");
     let cert_file = keys.path().join("certificate");
-    std::fs::write(&envelope_file, [0x17; 32]).unwrap();
     std::fs::write(&cert_file, [0x31; 32]).unwrap();
     let kms = Arc::new(LocalKmsEnvelope::from_file("development", &envelope_file).unwrap());
     let config = AppConfig::load_from(
@@ -774,12 +790,12 @@ async fn should_issue_im_credentials_when_device_session_bound(#[case] user_acce
             "{url}&options=-c%20role%3Dab_im_app"
         )))
         .unwrap();
-    let app_ref = "test-platform-im-714";
+    let app_ref = format!("test-platform-im-{app_id}");
     let mut protocol = ProtocolServer::new_with_storage(
         ProtocolServerConfig {
             wire2_envelope_hosts: vec![Wire2EnvelopeHost {
                 app_ref: app_ref.to_owned(),
-                app_id: 714,
+                app_id,
                 tenant_id: tenant,
             }],
             platform_session_authenticator: Some(Arc::new(PlatformSessionAuthenticator::new(
@@ -947,7 +963,7 @@ async fn should_issue_im_credentials_when_device_session_bound(#[case] user_acce
     assert_eq!(response["endpoint"], "wss://im.example.test/ws");
     assert_eq!(response["server_static_key"], hex::encode(pinned.public));
     assert_eq!(response["wire_major"], "2");
-    assert_eq!(response["im_app_id"], "714");
+    assert_eq!(response["im_app_id"], app_id.to_string());
     assert_eq!(response["expires_in"], 900);
 
     let mut validation = Validation::new(Algorithm::HS256);
@@ -1256,6 +1272,51 @@ async fn should_issue_im_credentials_when_device_session_bound(#[case] user_acce
 struct AllocationCount {
     #[diesel(sql_type = BigInt)]
     total: i64,
+}
+
+/// Provisions the real demo host and returns the selected account's durable identifiers.
+fn seed_im_demo(
+    url: &str,
+    key_dir: &std::path::Path,
+    host_user_id: &str,
+) -> (Uuid, Uuid, i64, Uuid) {
+    use mp_kernel::ids::PublicIdKind;
+
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_mp-server"))
+        .current_dir(key_dir)
+        .env_clear()
+        .env("RUN_MODE", "development")
+        .env("DATABASE_URL", url)
+        .env("KMS_BACKEND", "local")
+        .env("KMS_LOCAL_KEY_FILE", key_dir.join("wrapper"))
+        .env("KMS_TENANT_KEY_WRAP_REF", "tenant-test-wrap")
+        .env("KMS_HOST_KEY_WRAP_REF", "host-test-wrap")
+        .args(["seed", "sample-app", "--with-im"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "could not seed the IM demo host: {}",
+        String::from_utf8_lossy(&output.stderr),
+    );
+    let receipt: serde_json::Value =
+        serde_json::from_slice(&output.stdout).expect("invalid IM demo receipt");
+    let im = &receipt["im"];
+    let user = im["users"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|user| user["host_user_id"] == host_user_id)
+        .expect("demo host account missing");
+    let decode = |kind: PublicIdKind, value: &serde_json::Value| {
+        Uuid::from_u128(kind.decode(value.as_str().unwrap()).unwrap())
+    };
+    (
+        decode(PublicIdKind::Tenant, &receipt["tenant_ref"]),
+        decode(PublicIdKind::Host, &receipt["host_ref"]),
+        im["app_id"].as_i64().unwrap(),
+        decode(PublicIdKind::EndUser, &user["user_ref"]),
+    )
 }
 
 /// Registers a test mini-app and its current user consent and host authorization.

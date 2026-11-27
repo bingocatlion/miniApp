@@ -71,7 +71,15 @@ RUN_MODE=development mp-server seed sample-app
 
 标准输出是一行 JSON，包含 `tenant_ref`、`tenant_domain`、`host_ref`、`host_key`、`developer_org_ref`。演示宿主用 `host_key` 与首次签发时的 `host_key_secret` 构造 production 环境的宿主签名。将密钥直接存入演示宿主后端的秘密配置。重复执行沿用原宿主及密钥，回执省略 `host_key_secret`。种子组织的归属账号处于禁用状态。
 
-示例包上传、稳定发布与宿主设备启动验收由 F3 13.3 跟踪。IM 开通和两名演示宿主用户由 F5 8.6 跟踪。
+启用 `im` feature 时，可在同一条命令中开通 production IM 并初始化演示用户。数据库应已应用 IM 迁移。操作员登录须能使用 `mp_identity_worker` 与 `ab_im_app`，和 `im enable-host` 的要求一致。
+
+```sh
+RUN_MODE=development mp-server seed sample-app --with-im
+```
+
+回执增加 `im.app_id` 和 `im.users`。演示后端使用 `sample-alice`、`sample-bob` 作为宿主账号，按正常流程发起宿主签名会话请求并绑定设备。回执中每名用户包含 `host_user_id` 和 `user_ref`。IM 会话和协议凭据由设备登录时签发。配置 IM OAuth 服务时，选用 `production` 宿主环境。
+
+示例包上传、稳定发布与宿主设备启动验收由 F3 13.3 跟踪。
 
 ## 4. `MP_ROLE` 与启动项
 

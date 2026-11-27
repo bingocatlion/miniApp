@@ -26,6 +26,11 @@ use crate::{
     },
 };
 
+#[cfg(feature = "im")]
+use crate::repository::diesel_impl::{
+    device_key::DeviceScope, enable_host_im, host_session::HostSessionRepository,
+};
+
 const DOMAIN: &str = "sample-app.demo.invalid";
 const HOST_NAME: &str = "Dimina sample host";
 
@@ -91,6 +96,23 @@ struct Receipt<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     host_key_secret: Option<&'a str>,
     developer_org_ref: &'a str,
+    #[cfg(feature = "im")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    im: Option<ImReceipt>,
+}
+
+#[cfg(feature = "im")]
+#[derive(Serialize)]
+struct ImReceipt {
+    app_id: i64,
+    users: Vec<DemoUser>,
+}
+
+#[cfg(feature = "im")]
+#[derive(Serialize)]
+struct DemoUser {
+    host_user_id: &'static str,
+    user_ref: String,
 }
 
 /// Validate the runtime before opening the KMS or any database connection.
@@ -98,7 +120,10 @@ pub(super) async fn execute(
     command: &SeedCommands,
     cli_mode: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let SeedCommands::SampleApp = command;
+    let SeedCommands::SampleApp {
+        #[cfg(feature = "im")]
+        with_im,
+    } = command;
     let mode = seed_mode(cli_mode, std::env::var_os("RUN_MODE").as_deref())?;
     let config = &get_config().kms;
     let kms = Arc::new(config.open(mode)?.ok_or(SeedError::Setup(
@@ -136,6 +161,22 @@ pub(super) async fn execute(
     TenantKeyService::new(pool.clone(), kms.clone(), tenant_key_ref)
         .get_or_init(tenant.id)
         .await?;
+    #[cfg(feature = "im")]
+    let (lock, im) = if *with_im {
+        let host_ref = host.host_ref.clone();
+        let scope = DeviceScope {
+            tenant_id: tenant.id,
+            host_app_id: host.id,
+        };
+        tokio::task::spawn_blocking(move || {
+            let mut lock = lock;
+            let im = provision_im(&mut lock, scope, &host_ref)?;
+            Ok::<_, SeedError>((lock, Some(im)))
+        })
+        .await??
+    } else {
+        (lock, None)
+    };
     let (host_key, secret) = match key {
         Some(key) => (key.host_key, None),
         None => {
@@ -158,12 +199,37 @@ pub(super) async fn execute(
             host_key: &host_key,
             host_key_secret: secret.as_ref().map(|secret| secret.expose().as_str()),
             developer_org_ref: &org.org_ref,
+            #[cfg(feature = "im")]
+            im,
         },
     )?;
     writeln!(stdout)?;
     stdout.flush()?;
     drop(lock);
     Ok(())
+}
+
+/// Enroll the same host as the IM operator command and provision its two ordinary users.
+#[cfg(feature = "im")]
+fn provision_im(
+    conn: &mut PgConnection,
+    scope: DeviceScope,
+    host_ref: &str,
+) -> Result<ImReceipt, SeedError> {
+    const HOST_USERS: [&str; 2] = ["sample-alice", "sample-bob"];
+    let app_id = enable_host_im(conn, host_ref, "production")?;
+    let user_ids = HostSessionRepository::ensure_users(conn, scope, &HOST_USERS)
+        .map_err(|_| SeedError::Setup("could not provision the IM demo accounts"))?;
+    let users = HOST_USERS
+        .into_iter()
+        .zip(user_ids)
+        .map(|(host_user_id, id)| DemoUser {
+            host_user_id,
+            user_ref: PublicIdKind::EndUser.encode(id.as_u128()),
+        })
+        .collect();
+    tracing::debug!(%host_ref, app_id, "seeded IM demo host");
+    Ok(ImReceipt { app_id, users })
 }
 
 /// An explicit CLI mode cannot override a more restrictive deployment environment.

@@ -109,7 +109,12 @@ pub enum Commands {
 #[derive(Subcommand, Clone)]
 pub enum SeedCommands {
     /// Provision the Dimina sample app's tenant and host.
-    SampleApp,
+    SampleApp {
+        /// Enroll the production host in IM and provision two demo users.
+        #[cfg(feature = "im")]
+        #[arg(long)]
+        with_im: bool,
+    },
 }
 
 /// IM 运维子命令

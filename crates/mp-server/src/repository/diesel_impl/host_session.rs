@@ -116,6 +116,25 @@ struct WebhookRecipient {
 }
 
 impl HostSessionRepository {
+    /// Provision host-mapped identities in one transaction without issuing bearer credentials.
+    #[cfg(feature = "im")]
+    pub(crate) fn ensure_users(
+        conn: &mut PgConnection,
+        scope: DeviceScope,
+        host_user_ids: &[&str],
+    ) -> Result<Vec<Uuid>, HostSessionError> {
+        TenantTx::run_with(conn, scope.tenant_id, |conn| {
+            require_mapped_host(conn, scope)?;
+            host_user_ids
+                .iter()
+                .map(|host_user_id| {
+                    validate_host_user(host_user_id)?;
+                    save_user(conn, scope, host_user_id, None, None).map(|(id, _)| id)
+                })
+                .collect()
+        })
+    }
+
     /// Maps the host-side identity and issues a token in the same transaction.
     pub fn issue(
         conn: &mut PgConnection,
@@ -141,7 +160,13 @@ impl HostSessionRepository {
             require_mapped_host(conn, scope)?;
             let tier = host_auth_tier(conn, scope.tenant_id)?;
             let phone = profile_phone(&tier, request.profile.as_ref())?;
-            let (user_id, fields) = save_user(conn, scope, &request, phone)?;
+            let (user_id, fields) = save_user(
+                conn,
+                scope,
+                request.host_user_id,
+                request.profile.as_ref(),
+                phone,
+            )?;
             let written = diesel::sql_query(
                 "SELECT mp_auth.issue_host_user_session($1, $2, $3, $4, $5, $6) AS written",
             )
@@ -278,19 +303,14 @@ fn profile_phone<'a>(
 fn save_user(
     conn: &mut PgConnection,
     scope: DeviceScope,
-    request: &HostSessionRequest<'_>,
+    host_user_id: &str,
+    profile: Option<&HostUserProfile<'_>>,
     phone: Option<&str>,
 ) -> Result<(Uuid, Vec<&'static str>), HostSessionError> {
     let candidate = Uuid::now_v7();
     let user_ref = PublicIdKind::EndUser.encode(candidate.as_u128());
-    let nickname = request
-        .profile
-        .as_ref()
-        .map(|profile| RedactedBind(profile.nickname));
-    let avatar_url = request
-        .profile
-        .as_ref()
-        .map(|profile| RedactedBind(profile.avatar_url));
+    let nickname = profile.map(|profile| RedactedBind(profile.nickname));
+    let avatar_url = profile.map(|profile| RedactedBind(profile.avatar_url));
     let row = diesel::sql_query(
         "INSERT INTO mp_auth.mp_user
            (id, tenant_id, user_ref, source, host_app_id, host_user_id, nickname, avatar_url, phone_e164)
@@ -301,7 +321,7 @@ fn save_user(
     .bind::<SqlUuid, _>(scope.tenant_id)
     .bind::<Text, _>(&user_ref)
     .bind::<SqlUuid, _>(scope.host_app_id)
-    .bind::<Text, _>(RedactedBind(request.host_user_id))
+    .bind::<Text, _>(RedactedBind(host_user_id))
     .bind::<Nullable<Text>, _>(nickname)
     .bind::<Nullable<Text>, _>(avatar_url)
     .bind::<Nullable<Text>, _>(phone.map(RedactedBind))
@@ -318,13 +338,13 @@ fn save_user(
     )
     .bind::<SqlUuid, _>(scope.tenant_id)
     .bind::<SqlUuid, _>(scope.host_app_id)
-    .bind::<Text, _>(RedactedBind(request.host_user_id))
+    .bind::<Text, _>(RedactedBind(host_user_id))
     .get_result::<ExistingUser>(conn)?;
     if previous.state != "active" {
         return Err(HostSessionError::UserDisabled);
     }
     let id = previous.user.id;
-    let Some(profile) = &request.profile else {
+    let Some(profile) = profile else {
         return Ok((id, Vec::new()));
     };
     let fields: Vec<_> = [
