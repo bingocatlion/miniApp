@@ -6,6 +6,7 @@ use crate::errors::{Result, SdkError};
 use crate::im_protocol_adapter::ProtocolClientRuntime;
 use im_protocol::{
     client::WireClientConfig,
+    time::Instant,
     wire2::{
         control::MESSAGE_ENVELOPE_V2,
         keys::{x25519_public, PinnedServerKey},
@@ -16,13 +17,24 @@ use mp_kernel::{
     ids::{OpaqueToken, TokenPrefix},
     im_device_proof::signing_input,
 };
+use tokio::sync::watch;
 use url::{Host, Url};
 use zeroize::Zeroizing;
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 const RENEWAL_LEAD_SECONDS: u64 = 120;
+const MAX_CREDENTIAL_LIFETIME_SECONDS: u64 = 900;
+
+/// Signs a fresh proof with the platform device key held by the host.
+#[cfg_attr(target_arch = "wasm32", async_trait::async_trait(?Send))]
+#[cfg_attr(not(target_arch = "wasm32"), async_trait::async_trait)]
+pub trait ImDeviceSigner: Send + Sync {
+    /// Signs the canonical proof without exporting the device private key.
+    async fn sign(&self, input: &[u8]) -> Result<[u8; 64]>;
+}
 
 /// Coordinates credential exchange with the platform Auth endpoint.
+#[derive(Clone)]
 pub struct ImCredentialProvider {
     endpoint: Url,
     #[cfg(not(target_arch = "wasm32"))]
@@ -42,6 +54,7 @@ pub struct ImCredentials {
     /// Optional certificate for the platform device where P2P is enabled.
     pub device_certificate: Option<String>,
     lifetime: Duration,
+    requested_at: Instant,
     server_key: PinnedServerKey,
     noise_private_key: Zeroizing<[u8; 32]>,
     protocol_token: Zeroizing<String>,
@@ -54,6 +67,43 @@ struct Envelope {
 }
 
 impl ImCredentialProvider {
+    /// Starts the authenticated runtime reader and its credential renewal task.
+    ///
+    /// Call this once after the first authenticated handshake, before starting a reader.
+    /// The receiver publishes the confirmed Wire2 expiry in UTC microseconds on each renewal.
+    /// The task retains the original platform authorization for this channel and stops on disconnect.
+    pub fn start_renewal(
+        &self,
+        runtime: &ProtocolClientRuntime,
+        initial: ImCredentials,
+        device_session: String,
+        access_token: Option<String>,
+        signer: impl ImDeviceSigner + 'static,
+    ) -> Result<watch::Receiver<Option<i64>>> {
+        let device_session = Zeroizing::new(device_session);
+        let access_token = access_token.map(Zeroizing::new);
+        initial.require_connected_identity(runtime)?;
+        let noise_key = Zeroizing::new(*initial.noise_private_key);
+        let provider = self.clone();
+        let connection = runtime.clone();
+        let (confirmed, observer) = watch::channel(None);
+        runtime.start_receive_loop_with(Box::pin(async move {
+            let exchange = || {
+                provider.exchange(
+                    &device_session,
+                    access_token.as_ref().map(|token| token.as_str()),
+                    &noise_key,
+                    |proof| {
+                        let signer = &signer;
+                        async move { signer.sign(&proof).await }
+                    },
+                )
+            };
+            drive_renewal(&connection, initial, exchange, confirmed).await;
+        }))?;
+        Ok(observer)
+    }
+
     /// Creates a provider for the trusted platform Auth origin.
     pub fn new(origin: &str) -> Result<Self> {
         let mut endpoint = Url::parse(origin).map_err(|_| invalid_origin())?;
@@ -133,6 +183,7 @@ impl ImCredentialProvider {
             user_access = access_token.is_some(),
             "exchanging platform IM credentials"
         );
+        let requested_at = Instant::now();
         let (status, bytes) = self.post(&headers).await?;
         let body = Zeroizing::new(bytes);
         let envelope: Envelope = serde_json::from_slice(&body).map_err(|_| {
@@ -154,6 +205,7 @@ impl ImCredentialProvider {
         let credentials = ImCredentials::from_response(
             envelope.data.ok_or_else(invalid_credentials)?,
             noise_private_key,
+            requested_at,
         )?;
         tracing::debug!(
             app_id = credentials.app_id,
@@ -236,6 +288,22 @@ impl ImCredentials {
     /// The runtime must already be receiving messages. Returns the confirmed session expiry
     /// in UTC microseconds.
     pub async fn reauthenticate(&self, runtime: &ProtocolClientRuntime) -> Result<i64> {
+        self.require_connected_identity(runtime)?;
+        tracing::debug!(app_id = self.app_id, "refreshing the platform IM session");
+        runtime
+            .client()
+            .reauthenticate(&self.protocol_token)
+            .await
+            .map_err(|error| match error {
+                im_protocol::ProtocolError::RpcError { code, message } => {
+                    SdkError::Api { code, message }
+                }
+                other => SdkError::ConnectionError(other.to_string()),
+            })
+    }
+
+    /// Ensures the credential belongs to the App, account, device and Noise key of this channel.
+    fn require_connected_identity(&self, runtime: &ProtocolClientRuntime) -> Result<()> {
         let client = runtime.client();
         let identity = (
             format!("acct_{}", self.user_id),
@@ -249,22 +317,14 @@ impl ImCredentials {
                 "refreshed IM credential differs from the connected identity".into(),
             ));
         }
-        tracing::debug!(app_id = self.app_id, "refreshing the platform IM session");
-        client
-            .reauthenticate(&self.protocol_token)
-            .await
-            .map_err(|error| match error {
-                im_protocol::ProtocolError::RpcError { code, message } => {
-                    SdkError::Api { code, message }
-                }
-                other => SdkError::ConnectionError(other.to_string()),
-            })
+        Ok(())
     }
 
     /// Validates the public routing parameters and retains the one proven device key.
     fn from_response(
         dto: OauthImCredentialsResponse,
         noise_private_key: &[u8; 32],
+        requested_at: Instant,
     ) -> Result<Self> {
         let protocol_token = Zeroizing::new(dto.protocol_token);
         let lifetime = u64::try_from(dto.expires_in).map_err(|_| invalid_credentials())?;
@@ -276,7 +336,7 @@ impl ImCredentials {
             || endpoint.scheme() != "wss"
             || dto.wire_major != "2"
             || server_key == [0; 32]
-            || lifetime == 0
+            || !(1..=MAX_CREDENTIAL_LIFETIME_SECONDS).contains(&lifetime)
             || protocol_token.trim().is_empty()
         {
             return Err(invalid_credentials());
@@ -295,6 +355,7 @@ impl ImCredentials {
             device_id: id(&dto.im_device_id)?,
             device_certificate: dto.device_certificate,
             lifetime: Duration::from_secs(lifetime),
+            requested_at,
             server_key: PinnedServerKey::from_public(server_key),
             noise_private_key: Zeroizing::new(*noise_private_key),
             protocol_token,
@@ -307,6 +368,22 @@ impl ImCredentials {
             .saturating_sub(Duration::from_secs(RENEWAL_LEAD_SECONDS))
     }
 
+    /// Schedules a short-lived credential halfway through its lifetime to avoid immediate loops.
+    fn renewal_delay(&self) -> Duration {
+        let normal = self.refresh_after();
+        let offset = if normal.is_zero() {
+            self.lifetime / 2
+        } else {
+            normal
+        };
+        offset.saturating_sub(self.requested_at.elapsed())
+    }
+
+    /// Returns the conservative time left on the currently authenticated credential.
+    fn remaining(&self) -> Duration {
+        self.lifetime.saturating_sub(self.requested_at.elapsed())
+    }
+
     /// Builds the Wire2 client configuration using the key covered by the proof.
     pub fn wire_client_config(&self, app_ref: &str) -> WireClientConfig {
         let mut config = WireClientConfig::new(self.server_key, app_ref);
@@ -315,6 +392,77 @@ impl ImCredentials {
         config.capabilities.push(MESSAGE_ENVELOPE_V2.into());
         config
     }
+}
+
+/// Renews while the reader is active and keeps transient retries inside the current lifetime.
+async fn drive_renewal<F>(
+    runtime: &ProtocolClientRuntime,
+    mut current: ImCredentials,
+    exchange: impl Fn() -> F,
+    confirmed: watch::Sender<Option<i64>>,
+) where
+    F: Future<Output = Result<ImCredentials>>,
+{
+    const INITIAL_RETRY: Duration = Duration::from_secs(1);
+    const MAX_RETRY: Duration = Duration::from_secs(15);
+    let mut delay = current.renewal_delay();
+    let mut retry = INITIAL_RETRY;
+    loop {
+        crate::time::sleep(delay).await;
+        let remaining = current.remaining();
+        if remaining.is_zero() {
+            tracing::debug!(
+                app_id = current.app_id,
+                "platform IM renewal reached expiry"
+            );
+            return;
+        }
+        let attempt = crate::time::timeout(remaining, async {
+            let next = exchange().await?;
+            let expires_at = next.reauthenticate(runtime).await?;
+            Ok::<_, SdkError>((next, expires_at))
+        })
+        .await;
+        match attempt {
+            Ok(Ok((next, expires_at))) => {
+                current = next;
+                delay = current.renewal_delay();
+                retry = INITIAL_RETRY;
+                confirmed.send_replace(Some(expires_at));
+            }
+            Ok(Err(error)) if is_transient(&error) && retry < current.remaining() => {
+                delay = retry;
+                retry = (retry * 2).min(MAX_RETRY);
+                tracing::debug!(
+                    app_id = current.app_id,
+                    ?delay,
+                    "retrying platform IM renewal"
+                );
+            }
+            _ => {
+                tracing::debug!(app_id = current.app_id, "platform IM renewal stopped");
+                return;
+            }
+        }
+    }
+}
+
+/// Limits attempts to transport failures, service unavailability, and rate limiting.
+fn is_transient(error: &SdkError) -> bool {
+    use im_protocol::wire2::control::error_code;
+    const AUTH_UNAVAILABLE: i32 = 1003;
+    const AUTH_RATE_LIMITED: i32 = 1005;
+    matches!(error, SdkError::Network(_) | SdkError::ConnectionError(_))
+        || matches!(
+            error,
+            SdkError::Api {
+                code: AUTH_UNAVAILABLE
+                    | AUTH_RATE_LIMITED
+                    | error_code::UNAVAILABLE
+                    | error_code::RATE_LIMITED,
+                ..
+            }
+        )
 }
 
 /// Rejects credentials and URL components that are outside the endpoint contract.

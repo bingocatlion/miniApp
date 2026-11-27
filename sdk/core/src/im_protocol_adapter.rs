@@ -5,9 +5,11 @@ use std::sync::{
 };
 use std::time::Duration as StdDuration;
 use std::time::Instant;
+use std::{future::Future, pin::Pin};
 
 use async_trait::async_trait;
 use tokio::sync::{mpsc, watch, Mutex, Notify};
+use tokio_util::sync::CancellationToken;
 
 use im_protocol::client::{
     ClientConfig, EnvelopePushHandler, InMemoryClientStorage, InMemoryStateManager, MessageClient,
@@ -198,7 +200,14 @@ pub struct ProtocolClientRuntime {
     inbox_gap_wakeup: Arc<Notify>,
     envelope_pushes: Arc<Mutex<mpsc::Receiver<AccountPush>>>,
     envelope_push_overflow: Arc<AtomicBool>,
+    reader_started: Arc<AtomicBool>,
+    reader_stop: CancellationToken,
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) type ReaderTask = Pin<Box<dyn Future<Output = ()> + Send + 'static>>;
+#[cfg(target_arch = "wasm32")]
+pub(crate) type ReaderTask = Pin<Box<dyn Future<Output = ()> + 'static>>;
 
 /// Runs account catch-up alongside the wire reader when the server signals durable changes.
 #[async_trait(?Send)]
@@ -336,6 +345,8 @@ impl ProtocolClientRuntime {
             inbox_gap_wakeup: Arc::new(Notify::new()),
             envelope_pushes: Arc::new(Mutex::new(push_receiver)),
             envelope_push_overflow,
+            reader_started: Arc::new(AtomicBool::new(false)),
+            reader_stop: CancellationToken::new(),
         })
     }
 
@@ -405,13 +416,33 @@ impl ProtocolClientRuntime {
     }
 
     pub async fn disconnect(&self) -> Result<()> {
+        self.reader_stop.cancel();
         self.client.close_envelope_cache();
         let mut manager = self.transport_manager.lock().await;
         manager.disconnect().await
     }
 
     pub fn start_receive_loop(&self) {
-        spawn_receive_loop(self.clone());
+        self.start_reader(None);
+    }
+
+    /// Starts one reader and an attached task which ends with this connection.
+    pub(crate) fn start_receive_loop_with(&self, task: ReaderTask) -> Result<()> {
+        if !self.start_reader(Some(task)) {
+            return Err(SdkError::Config(
+                "IM reader has already started or disconnected".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    /// Claims the single reader before handing network events to the receive executor.
+    fn start_reader(&self, task: Option<ReaderTask>) -> bool {
+        if self.reader_stop.is_cancelled() || self.reader_started.swap(true, Ordering::AcqRel) {
+            return false;
+        }
+        spawn_receive_loop(self.clone(), task);
+        true
     }
 
     /// Gives the RPC transport access to the catch-up registration used by the reader.
@@ -437,18 +468,34 @@ impl ProtocolClientRuntime {
     }
 
     /// Polls the wire reader and SDK catch-up together on the runtime's local executor.
-    async fn receive_with_account_sync(&self) {
-        tokio::select! {
-            result = self.client.receive_loop() => {
-                if let Err(error) = result {
-                    tracing::warn!(%error, "receive_loop stopped");
-                }
+    async fn receive_with_account_sync(&self, task: Option<ReaderTask>) {
+        let companion = async {
+            if let Some(task) = task {
+                task.await;
             }
-            () = self.drive_account_sync() => {}
-            () = self.drive_dialog_snapshots() => {}
-            () = self.drive_inbox_task(&self.inbox_confirmation_wakeup, InboxTask::Confirm) => {}
-            () = self.drive_inbox_task(&self.inbox_gap_wakeup, InboxTask::FillGap) => {}
+            // A finished companion must not stop a reader that is still authenticated.
+            std::future::pending::<()>().await;
+        };
+        let active = async {
+            tokio::select! {
+                result = self.client.receive_loop() => {
+                    if let Err(error) = result {
+                        tracing::warn!(%error, "receive_loop stopped");
+                    }
+                }
+                () = self.drive_account_sync() => {}
+                () = self.drive_dialog_snapshots() => {}
+                () = self.drive_inbox_task(&self.inbox_confirmation_wakeup, InboxTask::Confirm) => {}
+                () = self.drive_inbox_task(&self.inbox_gap_wakeup, InboxTask::FillGap) => {}
+                () = companion => {}
+            }
+        };
+        tokio::select! {
+            biased;
+            () = self.reader_stop.cancelled() => {}
+            () = active => {}
         }
+        self.reader_started.store(false, Ordering::Release);
     }
 
     /// Lets snapshot RPCs run while the wire reader and account stream remain responsive.
@@ -891,21 +938,21 @@ fn file_runtime_disposition(messages: &[WireMessage]) -> std::result::Result<(),
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn spawn_receive_loop(client_runtime: ProtocolClientRuntime) {
+fn spawn_receive_loop(client_runtime: ProtocolClientRuntime, task: Option<ReaderTask>) {
     std::thread::spawn(move || {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
             .expect("failed to build local runtime for receive_loop");
         let local = tokio::task::LocalSet::new();
-        runtime.block_on(local.run_until(client_runtime.receive_with_account_sync()));
+        runtime.block_on(local.run_until(client_runtime.receive_with_account_sync(task)));
     });
 }
 
 #[cfg(target_arch = "wasm32")]
-fn spawn_receive_loop(client_runtime: ProtocolClientRuntime) {
+fn spawn_receive_loop(client_runtime: ProtocolClientRuntime, task: Option<ReaderTask>) {
     wasm_bindgen_futures::spawn_local(async move {
-        client_runtime.receive_with_account_sync().await;
+        client_runtime.receive_with_account_sync(task).await;
     });
 }
 

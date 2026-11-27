@@ -340,7 +340,17 @@ let expires_at_us = refreshed.reauthenticate(&runtime).await?;
 
 SDK 核对协议 App、账号、设备号和 Noise 公钥。连接内的 `wire.Authenticate` 由现有接收循环处理，收到同一身份和有效期的 `SESSION` 后返回确认的到期时间，并保存新凭据和恢复令牌。拒绝刷新时沿用当前连接和凭据。
 
-浏览器宿主通过同源入口转发 `/oauth2/im:credentials`，遵循 OAuth 面的 CORS 约束。SDK 拒绝跟随重定向。后台自动续期与 `AppSession.im()` 装配继续由 F6 9.2、9.3 跟踪。
+宿主也可以在首个握手成功后，用 `start_renewal` 同时启动接收与续期任务。此时由运行时持有授权和实现了 `ImDeviceSigner` 的宿主签名器。
+
+```rust
+let renewals = provider.start_renewal(
+    &runtime, credentials, device_session, app_access_token, device_signer,
+)?;
+```
+
+`renewals` 在每次重认证确认后发布到期时间。普通凭据提前 120 秒续期，寿命不足一个续期窗口的凭据在半程尝试。临时错误从 1 秒开始退避，最长 15 秒，且重试限定在已有凭据有效期内。断开连接时结束续期任务。
+
+浏览器宿主通过同源入口转发 `/oauth2/im:credentials`，遵循 OAuth 面的 CORS 约束。SDK 拒绝跟随重定向。`AppSession.im()` 装配与预发验收继续由 F6 跟踪。
 
 ## 9. 错误类型与 error-codes.md 映射
 

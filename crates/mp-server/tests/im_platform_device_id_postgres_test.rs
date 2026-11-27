@@ -641,8 +641,10 @@ async fn should_issue_im_credentials_when_device_session_bound(
         ids::{OpaqueToken, PublicIdKind, TokenPrefix},
     };
     use mp_sdk_core::{
-        im::credentials::ImCredentialProvider, im_protocol_adapter::ProtocolClientRuntime,
-        platform_adapter::TransportType, transport_manager::TransportConfig,
+        im::credentials::{ImCredentialProvider, ImDeviceSigner},
+        im_protocol_adapter::ProtocolClientRuntime,
+        platform_adapter::TransportType,
+        transport_manager::TransportConfig,
     };
     use mp_server::{
         config::AppConfig,
@@ -675,6 +677,28 @@ async fn should_issue_im_credentials_when_device_session_bound(
     impl Clock for FixedClock {
         fn now(&self) -> DateTime<Utc> {
             self.0
+        }
+    }
+
+    struct RenewalSigner {
+        key: SigningKey,
+        attempts: Arc<std::sync::atomic::AtomicUsize>,
+        transient_first: bool,
+    }
+
+    #[async_trait::async_trait]
+    impl ImDeviceSigner for RenewalSigner {
+        /// Simulates one hosted signer outage before producing a valid device proof.
+        async fn sign(&self, input: &[u8]) -> mp_sdk_core::errors::Result<[u8; 64]> {
+            let previous = self
+                .attempts
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            if self.transient_first && previous == 0 {
+                return Err(mp_sdk_core::errors::SdkError::Network(
+                    "test signer unavailable".into(),
+                ));
+            }
+            Ok(self.key.sign(input).to_bytes())
         }
     }
 
@@ -1248,14 +1272,14 @@ async fn should_issue_im_credentials_when_device_session_bound(
         if reason.code == awc::ws::CloseCode::Policy));
     drop(expired_socket);
 
-    let host_expiry = now + Duration::seconds(45);
+    let host_expiry = now + Duration::seconds(if demo_user.is_some() { 121 } else { 45 });
     seed.batch_execute(&format!(
         "UPDATE mp_dist.host_session SET expires_at = '{host_expiry}'
          WHERE tenant_id = '{tenant}' AND user_id = '{user}';"
     ))
     .unwrap();
     let expires_at = if let Some(access) = &access {
-        let expires_at = now + Duration::seconds(30);
+        let expires_at = now + Duration::seconds(if demo_user.is_some() { 121 } else { 30 });
         let digest = hex::encode(access.hash());
         seed.batch_execute(&format!(
             "UPDATE mp_auth.access_token SET expires_at = '{expires_at}'
@@ -1277,6 +1301,8 @@ async fn should_issue_im_credentials_when_device_session_bound(
         read_jwt(&short["data"])["exp"].as_i64(),
         Some(expires_at.timestamp())
     );
+    let credential_request_started = std::time::Instant::now();
+    let current = exchange().await.unwrap();
     let runtime = ProtocolClientRuntime::connect_with_client_config(
         TransportConfig {
             server_url: socket_server.url("/ws").replacen("http://", "ws://", 1),
@@ -1284,7 +1310,7 @@ async fn should_issue_im_credentials_when_device_session_bound(
             ..Default::default()
         },
         im_protocol::client::ClientConfig {
-            wire: Some(credentials.wire_client_config(&app_ref)),
+            wire: Some(current.wire_client_config(&app_ref)),
             ..Default::default()
         },
     )
@@ -1293,8 +1319,47 @@ async fn should_issue_im_credentials_when_device_session_bound(
     runtime.set_app_id(app_id).unwrap();
     let sdk_client = runtime.client();
     sdk_client.start().await.unwrap();
-    runtime.start_receive_loop();
     let initial_channel = sdk_client.session_handle().unwrap();
+    let scheduled_signatures = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let expected_attempts = if user_access { 2 } else { 1 };
+    let mut automatic_renewal = if demo_user.is_some() {
+        assert_eq!(current.refresh_after().as_secs(), 1);
+        let mut renewed = provider
+            .start_renewal(
+                &runtime,
+                current,
+                session.token.expose().to_owned(),
+                access.as_ref().map(|token| token.expose().to_owned()),
+                RenewalSigner {
+                    key: device_signer.clone(),
+                    attempts: scheduled_signatures.clone(),
+                    transient_first: user_access,
+                },
+            )
+            .unwrap();
+        assert_eq!(*renewed.borrow(), None);
+        let expiry = tokio::time::timeout(
+            std::time::Duration::from_secs(4),
+            renewed.wait_for(Option::is_some),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!(*expiry, Some(expires_at.timestamp_micros()));
+        assert!(
+            credential_request_started.elapsed()
+                >= std::time::Duration::from_millis(if user_access { 1900 } else { 900 })
+        );
+        drop(expiry);
+        assert_eq!(
+            scheduled_signatures.load(std::sync::atomic::Ordering::SeqCst),
+            expected_attempts
+        );
+        Some(renewed)
+    } else {
+        runtime.start_receive_loop();
+        None
+    };
     assert!(matches!(
         sdk_client.reauthenticate("invalid-credential").await,
         Err(im_protocol::ProtocolError::RpcError { .. })
@@ -1320,6 +1385,18 @@ async fn should_issue_im_credentials_when_device_session_bound(
         im_protocol::client::ConnectionState::Authenticated,
     );
     runtime.disconnect().await.unwrap();
+    if let Some(renewal) = automatic_renewal.as_mut() {
+        assert!(
+            tokio::time::timeout(std::time::Duration::from_millis(500), renewal.changed())
+                .await
+                .unwrap()
+                .is_err()
+        );
+        assert_eq!(
+            scheduled_signatures.load(std::sync::atomic::Ordering::SeqCst),
+            expected_attempts
+        );
+    }
     if let Some(access) = &access {
         let digest = hex::encode(access.hash());
         seed.batch_execute(&format!(
