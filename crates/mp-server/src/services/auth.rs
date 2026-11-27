@@ -23,10 +23,12 @@ use crate::errors::ErrorCode;
 use crate::models::{LoginRequest, LoginResponse, RefreshTokenResponse, UserInfo};
 use crate::repository::{
     AuthRefreshSessionRepository, AuthSessionOutboxRepository, AuthSessionScope,
-    AuthorizationPolicyRepository, AuthorizationPolicyScope, DevicePushTokenScope,
-    DeviceTokenEndpointRepository, NewAuthRefreshSessionEntity, RepositoryError, UserEntity,
-    UserRepository,
+    AuthorizationPolicyRepository, AuthorizationPolicyScope, NewAuthRefreshSessionEntity,
+    RepositoryError, UserEntity, UserRepository,
 };
+#[cfg(feature = "im")]
+use crate::repository::{DevicePushTokenScope, DeviceTokenEndpointRepository};
+#[cfg(feature = "im")]
 use crate::services::device_token_registration::DeviceTokenRegistrationService;
 
 #[cfg(feature = "diesel-backend")]
@@ -109,6 +111,7 @@ pub struct AuthService {
     refresh_session_repository: Option<Arc<dyn AuthRefreshSessionRepository>>,
     authorization_policy_repository: Option<Arc<dyn AuthorizationPolicyRepository>>,
     auth_session_outbox_repository: Option<Arc<dyn AuthSessionOutboxRepository>>,
+    #[cfg(feature = "im")]
     device_token_endpoint_cleanup: Option<Arc<dyn DeviceTokenEndpointRepository>>,
     audit: Option<Arc<AuditLogManager>>,
     analytics: Option<Arc<AnalyticsManager>>,
@@ -140,6 +143,7 @@ impl AuthService {
             refresh_session_repository: None,
             authorization_policy_repository: None,
             auth_session_outbox_repository: None,
+            #[cfg(feature = "im")]
             device_token_endpoint_cleanup: None,
             audit: None,
             analytics: None,
@@ -182,6 +186,7 @@ impl AuthService {
     }
 
     /// Attaches the scoped IM endpoint store for cleanup after logout revocation.
+    #[cfg(feature = "im")]
     pub fn with_device_token_endpoint_cleanup(
         mut self,
         endpoints: Arc<dyn DeviceTokenEndpointRepository>,
@@ -707,6 +712,7 @@ impl AuthService {
         let revoked = self
             .revoke_current_session_with_outbox(scope, "self_logout")
             .await?;
+        #[cfg(feature = "im")]
         if let Some(endpoints) = self
             .device_token_endpoint_cleanup
             .as_ref()

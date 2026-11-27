@@ -21,7 +21,7 @@ pub type DbConnection = PgConnection;
 pub type DbPool = Pool<ConnectionManager<DbConnection>>;
 
 /// Detects the platform IM migration namespace even when the caller's search path omits it.
-#[cfg(feature = "diesel-backend")]
+#[cfg(all(feature = "diesel-backend", feature = "im"))]
 pub(crate) fn im_schema_installed(conn: &mut PgConnection) -> diesel::QueryResult<bool> {
     use diesel::{sql_types::Bool, RunQueryDsl};
 
