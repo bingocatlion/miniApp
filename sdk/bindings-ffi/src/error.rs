@@ -131,7 +131,9 @@ impl From<CoreSdkError> for SdkError {
             CoreSdkError::Timeout => SdkError::Timeout,
             CoreSdkError::PermissionDenied(_) => SdkError::PermissionDenied,
             CoreSdkError::NotFound(_) => SdkError::NotFound,
-            CoreSdkError::AlreadyExists(_) => SdkError::AlreadyExists,
+            CoreSdkError::AlreadyExists(_) | CoreSdkError::AlreadyInitialized => {
+                SdkError::AlreadyExists
+            }
             CoreSdkError::Internal(_) => SdkError::Internal,
             CoreSdkError::Unknown(_) => SdkError::Unknown,
         }

@@ -68,6 +68,7 @@ pub mod data_models;
 pub mod dialog_id;
 pub mod error;
 pub mod errors;
+pub mod facade;
 pub mod file;
 pub mod file_client;
 pub mod file_client_enhanced;
@@ -163,6 +164,7 @@ pub use conversations::{
 #[cfg(feature = "im")]
 pub use dialog_id::{DialogId, PeerType as DialogPeerType};
 pub use error::{SdkError, SdkResult};
+pub use facade::{MpConfig, MpSdk, MpSdkBuilder};
 pub use file::{FileClient, FileManager, FileSendRecord, ProgressCallback, ProgressHandler};
 #[cfg(not(target_arch = "wasm32"))]
 pub use file_client_enhanced::{CancellationToken, EnhancedFileClient};

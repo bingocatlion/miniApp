@@ -42,6 +42,10 @@ pub enum SdkError {
     #[error("SDK not initialized")]
     NotInitialized,
 
+    /// A live platform SDK already holds the requested storage root.
+    #[error("SDK already initialized with different configuration")]
+    AlreadyInitialized,
+
     /// Configuration error
     #[error("Configuration error: {0}")]
     ConfigurationError(String),
@@ -201,6 +205,7 @@ impl SdkError {
             SdkError::OperationCancelled => 5000,
             SdkError::StorageError(_) => 6000,
             SdkError::NotInitialized => 7000,
+            SdkError::AlreadyInitialized => 9021,
             SdkError::ConfigurationError(_) => 8000,
             SdkError::SerializationError(_) => 9000,
             SdkError::Parse(_) => 9001,
@@ -224,7 +229,7 @@ impl SdkError {
             SdkError::Validation(_) => "validation",
             SdkError::OperationCancelled => "cancelled",
             SdkError::StorageError(_) => "storage",
-            SdkError::NotInitialized => "initialization",
+            SdkError::NotInitialized | SdkError::AlreadyInitialized => "initialization",
             SdkError::ConfigurationError(_) => "config",
             SdkError::SerializationError(_) => "serialization",
             SdkError::Parse(_) => "parse",
@@ -259,6 +264,7 @@ impl SdkError {
             SdkError::NotInitialized => {
                 "SDK not initialized. Please initialize the SDK first.".to_string()
             }
+            SdkError::AlreadyInitialized => self.to_string(),
             SdkError::ConfigurationError(_) => {
                 "Configuration error. Please check your settings.".to_string()
             }

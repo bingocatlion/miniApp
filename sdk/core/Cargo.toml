@@ -22,7 +22,7 @@ management-ops = ["dep:mp-contract"]
 management = ["management-dev", "management-tenant", "management-ops"]
 # Customer-service / notification conversations (D9): the only feature that links mp-im-protocol.
 im = [
-    "dep:im-protocol", "dep:mp-contract", "dep:mp-kernel", "dep:send_wrapper",
+    "dep:im-protocol", "dep:mp-contract", "dep:send_wrapper",
     "tokio-tungstenite/rustls-tls-native-roots", "tokio-tungstenite/rustls-tls-webpki-roots", "store",
 ]
 im-group = ["im"]
@@ -75,7 +75,7 @@ bincode = "1.3"
 
 # Generated management and platform IM APIs.
 mp-contract = { path = "../../crates/mp-contract", optional = true }
-mp-kernel = { path = "../../crates/mp-kernel", optional = true }
+mp-kernel = { path = "../../crates/mp-kernel" }
 
 # Storage
 im-protocol = { package = "mp-im-protocol", path = "../../crates/mp-im-protocol", default-features = false, features = ["client"], optional = true }
@@ -102,6 +102,7 @@ libc = "0.2"
 
 # Cryptography
 zeroize = { workspace = true }
+subtle = "2"
 hex = { workspace = true }
 sha2 = { workspace = true }
 pbkdf2 = "0.12"
@@ -158,6 +159,7 @@ name = "sync_example"
 required-features = ["im"]
 
 [dev-dependencies]
+data-encoding = "2"
 wasm-bindgen-test = "0.3"
 tokio-test = "0.4"
 

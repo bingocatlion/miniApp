@@ -199,6 +199,31 @@ impl MpSdk {
 }
 ```
 
+### Rust Foundation 接入示例
+
+当前 Rust 入口接收 Host Key、配对密钥、平台 origin 和专用存储根。原生宿主可通过 `MpSdkBuilder::runtime` 注入已有 Tokio 执行器。构建期间只解析目录标识，按实例装配执行器和签名密钥。存储根由存活实例持有，同一根目录上的凭据、origin 或执行器配置冲突返回 `AlreadyInitialized`（本地码 9021）。采用不同存储根的实例可以同时运行。
+
+```rust,no_run
+use std::{path::PathBuf, sync::Arc};
+use mp_sdk_core::{MpConfig, MpSdk, MpSdkBuilder, SdkResult};
+use zeroize::Zeroizing;
+
+async fn foundation(
+    host_key: String,
+    host_secret: Zeroizing<String>,
+    storage_root: PathBuf,
+) -> SdkResult<Arc<MpSdk>> {
+    MpSdkBuilder::new(MpConfig {
+        host_key,
+        host_secret,
+        base_url: "https://dist.example.com".into(),
+        storage_root,
+    })
+    .build()
+    .await
+}
+```
+
 `AppSession` 是每个 appId 的句柄，所有模块 facade 从它派生，天然带 namespace：
 
 ```rust

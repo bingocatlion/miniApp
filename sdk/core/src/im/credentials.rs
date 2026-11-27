@@ -20,7 +20,7 @@ use mp_kernel::{
     im_device_proof::signing_input,
 };
 use tokio::sync::watch;
-use url::{Host, Url};
+use url::Url;
 use zeroize::Zeroizing;
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
@@ -194,19 +194,7 @@ impl ImCredentialProvider {
 
     /// Creates a provider for the trusted platform Auth origin.
     pub fn new(origin: &str) -> Result<Self> {
-        let mut endpoint = Url::parse(origin).map_err(|_| invalid_origin())?;
-        let loopback = match endpoint.host() {
-            Some(Host::Domain("localhost")) => true,
-            Some(Host::Ipv4(ip)) => ip.is_loopback(),
-            Some(Host::Ipv6(ip)) => ip.is_loopback(),
-            _ => false,
-        };
-        if !is_endpoint(&endpoint)
-            || endpoint.path() != "/"
-            || !(endpoint.scheme() == "https" || endpoint.scheme() == "http" && loopback)
-        {
-            return Err(invalid_origin());
-        }
+        let mut endpoint = crate::facade::parse_origin(origin).map_err(|_| invalid_origin())?;
         endpoint.set_path(OauthImCredentials::PATH);
         #[cfg(not(target_arch = "wasm32"))]
         let http = {

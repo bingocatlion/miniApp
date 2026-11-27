@@ -52,6 +52,10 @@ fn map_core_sdk_error(error: CoreSdkError) -> SdkError {
         CoreSdkError::PermissionDenied(message) => SdkError::Auth(message),
         CoreSdkError::NotFound(message) => SdkError::InvalidInput(message),
         CoreSdkError::AlreadyExists(message) => SdkError::InvalidInput(message),
+        CoreSdkError::AlreadyInitialized => SdkError::Api {
+            code: 9021,
+            message: error.to_string(),
+        },
         CoreSdkError::Internal(message) => SdkError::InternalError(message),
         CoreSdkError::Unknown(message) => SdkError::Unknown(message),
         CoreSdkError::NotInitialized => SdkError::NotConnected("SDK not initialized".to_string()),

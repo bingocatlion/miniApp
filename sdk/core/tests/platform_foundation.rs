@@ -1,0 +1,130 @@
+//! Foundation contracts for the Rust platform SDK entry point.
+
+#![cfg(not(target_arch = "wasm32"))]
+
+use std::sync::Arc;
+
+use mp_kernel::host_key::GeneratedHostKey;
+use mp_sdk_core::{MpConfig, MpSdkBuilder, SdkError};
+use zeroize::Zeroizing;
+
+/// Concurrent builds reuse one SDK without opening a connection or creating storage.
+#[tokio::test(flavor = "multi_thread")]
+async fn should_reuse_the_foundation_without_network_or_disk_io() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let base_url = format!("http://{}", listener.local_addr().unwrap());
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("sdk");
+    let credentials = GeneratedHostKey::generate().unwrap();
+    let build = |secret: &str| {
+        tokio::spawn(
+            MpSdkBuilder::new(MpConfig {
+                host_key: credentials.host_key.clone(),
+                host_secret: Zeroizing::new(secret.to_owned()),
+                base_url: base_url.clone(),
+                storage_root: root.clone(),
+            })
+            .build(),
+        )
+    };
+
+    let builds: Vec<_> = (0..5).map(|_| build(&credentials.secret)).collect();
+    let instances = futures::future::join_all(builds).await;
+    let mut instances = instances
+        .into_iter()
+        .map(|instance| instance.unwrap().unwrap());
+    let first = instances.next().unwrap();
+    assert!(instances.all(|instance| Arc::ptr_eq(&first, &instance)));
+    let other_credentials = GeneratedHostKey::generate().unwrap();
+    let conflict = build(&other_credentials.secret).await.unwrap();
+    assert!(matches!(conflict, Err(SdkError::AlreadyInitialized)));
+    assert!(matches!(listener.accept(), Err(e) if e.kind() == std::io::ErrorKind::WouldBlock));
+    assert!(!root.exists());
+}
+
+/// Different deployments coexist under separate roots and cannot reserve the same root.
+#[cfg(unix)]
+#[tokio::test]
+async fn should_isolate_deployments_and_resolve_storage_root_aliases() {
+    let temp = tempfile::tempdir().unwrap();
+    let real_parent = temp.path().join("real");
+    std::fs::create_dir(&real_parent).unwrap();
+    let alias_parent = temp.path().join("alias");
+    std::os::unix::fs::symlink(&real_parent, &alias_parent).unwrap();
+    let root = real_parent.join("sdk");
+    let credentials = GeneratedHostKey::generate().unwrap();
+    let build = |base_url: &str, storage_root: std::path::PathBuf| {
+        MpSdkBuilder::new(MpConfig {
+            host_key: credentials.host_key.clone(),
+            host_secret: credentials.secret.clone(),
+            base_url: base_url.into(),
+            storage_root,
+        })
+        .build()
+    };
+    let base_url = "https://one.example.test";
+    let other_url = "https://two.example.test";
+
+    let first = build(base_url, root.clone()).await.unwrap();
+    let alias = build("https://one.example.test:443/", alias_parent.join("sdk"))
+        .await
+        .unwrap();
+    assert!(Arc::ptr_eq(&first, &alias));
+    assert_eq!(first.base_url().as_str(), "https://one.example.test/");
+    assert_eq!(
+        first.storage_root(),
+        real_parent.canonicalize().unwrap().join("sdk")
+    );
+    let conflict = build(other_url, root.clone()).await;
+    assert!(matches!(conflict, Err(SdkError::AlreadyInitialized)));
+    let other = build(other_url, temp.path().join("other")).await.unwrap();
+    assert!(!Arc::ptr_eq(&first, &other));
+    assert_ne!(first.storage_root(), other.storage_root());
+    drop(first);
+    drop(alias);
+    assert!(build(other_url, root).await.is_ok());
+}
+
+/// Interleaved initialization does not reuse the host runtime or poison it on drop.
+#[tokio::test]
+async fn should_hold_the_requested_runtime_for_each_foundation() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let temp = tempfile::tempdir().unwrap();
+    let credentials = GeneratedHostKey::generate().unwrap();
+    let config = |name: &str| MpConfig {
+        host_key: credentials.host_key.clone(),
+        host_secret: credentials.secret.clone(),
+        base_url: "https://platform.example.test".into(),
+        storage_root: temp.path().join(name),
+    };
+    let owned = MpSdkBuilder::new(config("owned")).build().await.unwrap();
+    let host = tokio::runtime::Handle::current();
+    assert_ne!(owned.runtime().id(), host.id());
+    assert!(matches!(
+        MpSdkBuilder::new(config("owned"))
+            .runtime(host.clone())
+            .build()
+            .await,
+        Err(SdkError::AlreadyInitialized)
+    ));
+    let ran = Arc::new(AtomicBool::new(false));
+    let marker = Arc::clone(&ran);
+    owned
+        .runtime()
+        .spawn(async move { marker.store(true, Ordering::Release) })
+        .await
+        .unwrap();
+    assert!(ran.load(Ordering::Acquire));
+    drop(owned);
+
+    let borrowed = MpSdkBuilder::new(config("borrowed"))
+        .runtime(host.clone())
+        .build()
+        .await
+        .unwrap();
+    assert_eq!(borrowed.runtime().id(), host.id());
+    drop(borrowed);
+    assert_eq!(host.spawn(async { 42 }).await.unwrap(), 42);
+}

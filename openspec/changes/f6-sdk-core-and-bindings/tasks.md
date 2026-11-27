@@ -51,7 +51,9 @@
 ## 4. 两阶段初始化、命名空间与凭据提供者（第 5–9 周，C1）
 
 - [ ] 4.1 实现 `MpConfig`、`MpSdkBuilder`、`build()` 幂等注册表与 `AlreadyInitialized`；验证 SC-01 与“Foundation 不发起 `/oauth2`、`/v1/dist` 请求”用例通过
-- [ ] 4.2 `host_secret` 经 HKDF 派生 `sign_key` 后 `zeroize`；验证内存快照测试中 `host_secret` 原值不可见
+  - 进展（2026-11-28）：Rust Foundation 通过五路并发复用、同存储根冲突、跨环境根目录隔离、零 HTTP 请求和零存储写入合同。支持原生独立或宿主注入执行器，WASM 核心编译通过。平台 HTTP、存储工厂、模块配置和宿主端口还需接入。
+- [x] 4.2 `host_secret` 经 HKDF 派生 `sign_key` 后 `zeroize`；验证内存快照测试中 `host_secret` 原值不可见
+  - 证据（2026-11-28）：`should_clear_the_original_host_secret_buffer_after_hkdf` 使用共享签名密钥向量，在释放分配前检查实际原始口令缓冲区的 43 个字节全部为零。解码暂存、派生密钥与错误路径的原始口令均由 `Zeroizing` 持有。
 - [ ] 4.3 实现 `ReadinessVector` 与 `EventKind::Readiness` 推送，`im=Disabled` 返回 9012、`ReauthRequired` 只放行 auth；验证 3 个就绪用例通过
 - [ ] 4.4 实现 `bind_app` 单飞、`AppSession{ns, epoch}`、`unbind_app`，1206 → `account=Unbound`；验证并发 5 次只发一次 `oauth.device.session` 与 1206 用例通过（mock 服务端）
 - [ ] 4.5 实现 `AppNamespace`（kv 前缀、文件目录、IM 域、token 键）与跨实例隔离；验证 SC-02 与 `P-ENV-ISO` 双实例用例通过
