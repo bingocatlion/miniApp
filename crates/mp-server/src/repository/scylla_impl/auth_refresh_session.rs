@@ -2,9 +2,13 @@
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
+use futures_util::TryStreamExt;
 use scylla::client::session::Session;
+use scylla::statement::{unprepared::Statement, Consistency};
 use scylla::SerializeRow;
+use std::collections::BTreeSet;
 use std::sync::Arc;
+use tokio::sync::OnceCell;
 use uuid::Uuid;
 
 use super::authorization_policy::{
@@ -139,11 +143,15 @@ struct AggregateSessionRow<'a> {
 /// ScyllaDB-backed auth refresh session repository.
 pub struct ScyllaAuthRefreshSessionRepository {
     session: Arc<Session>,
+    device_owner_view_ready: OnceCell<()>,
 }
 
 impl ScyllaAuthRefreshSessionRepository {
     pub fn new(session: Arc<Session>) -> Self {
-        Self { session }
+        Self {
+            session,
+            device_owner_view_ready: OnceCell::new(),
+        }
     }
 
     async fn observe_slow_query<T>(
@@ -287,6 +295,131 @@ impl ScyllaAuthRefreshSessionRepository {
             .map_err(|err| RepositoryError::Query(err.to_string()))?
             .map(row_to_entity)
             .transpose()
+    }
+
+    /// Check the same activity and policy fences for both the caller and sibling accounts.
+    async fn load_active_by_scope(
+        &self,
+        scope: &AuthSessionScope,
+    ) -> Result<Option<AuthRefreshSessionEntity>, RepositoryError> {
+        let Some(session) = self.load_by_scope(scope).await? else {
+            return Ok(None);
+        };
+        let now = Utc::now();
+        if session.revoked_at.is_some()
+            || session.expires_at <= now
+            || authorization_policy_denies_session(
+                self.session.as_ref(),
+                scope,
+                session.last_seen_at,
+                now,
+            )
+            .await?
+        {
+            return Ok(None);
+        }
+        Ok(Some(session))
+    }
+
+    /// Accept owner proofs once the device view has finished rebuilding on the known replicas.
+    async fn check_device_owner_view(&self) -> Result<(), RepositoryError> {
+        let keyspace = self.session.get_keyspace().ok_or_else(|| {
+            RepositoryError::Configuration("Scylla device owner lookup requires a keyspace".into())
+        })?;
+        let topology = self.session.get_cluster_state();
+        let mut status_query = Statement::new(
+            "SELECT host_id, status FROM system_distributed.view_build_status \
+             WHERE keyspace_name = ? AND view_name = ?",
+        );
+        // The system keyspace has RF 3 even on a supported single-node cluster.
+        // The host IDs below still require a positive readiness record for every node.
+        status_query.set_consistency(Consistency::LocalOne);
+        let result = self
+            .session
+            .query_unpaged(
+                status_query,
+                (keyspace.as_str(), "auth_session_aggregate_by_device"),
+            )
+            .await?
+            .into_rows_result()
+            .map_err(|error| RepositoryError::Query(error.to_string()))?;
+        let mut ready = BTreeSet::new();
+        for row in result
+            .rows::<(Uuid, String)>()
+            .map_err(|error| RepositoryError::Query(error.to_string()))?
+        {
+            let (host_id, status) =
+                row.map_err(|error| RepositoryError::Query(error.to_string()))?;
+            if status == "SUCCESS" {
+                ready.insert(host_id);
+            }
+        }
+        let nodes = topology.get_nodes_info();
+        if nodes.is_empty() || nodes.iter().any(|node| !ready.contains(&node.host_id)) {
+            return Err(RepositoryError::Configuration(
+                "Scylla device owner index is still building".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    /// Issue active sibling IDs from one tenant, app and device partition.
+    pub(crate) async fn active_device_push_owner_ids(
+        &self,
+        caller: &AuthSessionScope,
+    ) -> Result<Option<Vec<i64>>, RepositoryError> {
+        self.observe_slow_query(
+            "auth_refresh_session_repository.scylladb.active_device_push_owner_ids",
+            async {
+                caller.validate().map_err(RepositoryError::Validation)?;
+                self.init_schema().await?;
+                if self.load_active_by_scope(caller).await?.is_none() {
+                    return Ok(None);
+                }
+                self.device_owner_view_ready
+                    .get_or_try_init(|| self.check_device_owner_view())
+                    .await?;
+                let mut candidates = self
+                    .session
+                    .query_iter(
+                        "SELECT user_id, protocol_session_id, auth_session_id \
+                     FROM auth_session_aggregate_by_device \
+                     WHERE tenant_id = ? AND app_id = ? AND device_id = ? AND row_kind = ?",
+                        (
+                            caller.tenant_id,
+                            caller.app_id,
+                            caller.device_id,
+                            SESSION_ROW_KIND,
+                        ),
+                    )
+                    .await
+                    .map_err(|error| RepositoryError::Query(error.to_string()))?
+                    .rows_stream::<(i64, i64, Uuid)>()
+                    .map_err(|error| RepositoryError::Query(error.to_string()))?;
+
+                let mut owners = BTreeSet::new();
+                while let Some((user_id, protocol_session_id, auth_session_id)) = candidates
+                    .try_next()
+                    .await
+                    .map_err(|error| RepositoryError::Query(error.to_string()))?
+                {
+                    if user_id == caller.user_id || owners.contains(&user_id) {
+                        continue;
+                    }
+                    let scope = AuthSessionScope {
+                        user_id,
+                        protocol_session_id,
+                        auth_session_id,
+                        ..caller.clone()
+                    };
+                    if self.load_active_by_scope(&scope).await?.is_some() {
+                        owners.insert(user_id);
+                    }
+                }
+                Ok(Some(owners.into_iter().collect()))
+            },
+        )
+        .await
     }
 
     async fn load_all(&self) -> Result<Vec<AuthRefreshSessionEntity>, RepositoryError> {
@@ -533,23 +666,7 @@ impl AuthRefreshSessionRepository for ScyllaAuthRefreshSessionRepository {
             async move {
                 scope.validate().map_err(RepositoryError::Validation)?;
                 self.init_schema().await?;
-                let Some(session) = self.load_by_scope(scope).await? else {
-                    return Ok(None);
-                };
-                let now = Utc::now();
-                if session.revoked_at.is_some()
-                    || session.expires_at <= now
-                    || authorization_policy_denies_session(
-                        self.session.as_ref(),
-                        scope,
-                        session.last_seen_at,
-                        now,
-                    )
-                    .await?
-                {
-                    return Ok(None);
-                }
-                Ok(Some(session))
+                self.load_active_by_scope(scope).await
             },
         )
         .await

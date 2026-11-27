@@ -13,6 +13,9 @@ mod pg_test_db;
 #[path = "support/send_fixture.rs"]
 mod send_fixture;
 
+#[path = "support/wire2_socket.rs"]
+mod wire2_socket;
+
 #[path = "support/welcome_acceptance.rs"]
 mod welcome_acceptance;
 

@@ -1,0 +1,455 @@
+//! Production Wire2 socket and native Scylla device-token, tenant and session repositories.
+#![cfg(feature = "scylla-backend")]
+
+#[path = "support/wire2_socket.rs"]
+mod wire2_socket;
+
+use awc::ws::{Frame, Message as WsMessage};
+use futures_util::{Sink, SinkExt, Stream, StreamExt};
+use im_protocol::protocol::{
+    api_response, AccountRegisterDeviceRequest, AccountRegisterDeviceResponse,
+    AccountUnregisterDeviceRequest, AccountUnregisterDeviceResponse, ApiMethodId, ApiRequest,
+};
+use im_protocol::server::InMemoryServerStorage;
+use im_protocol::wire2::{
+    self,
+    control::{error_code, session_state, ClientAuth, ClientOffer, MESSAGE_ENVELOPE_V2},
+    uk, ClientHandshakeConfig, Fields, SessionHandle, TransportKind, WireMessage,
+};
+use mp_server::messaging::{
+    device_token_handlers::register_scylla_device_token_handlers,
+    gateway::{rate_limiter::RateLimitConfig, GatewayAuditLogger, MethodRegistry, RateLimiter},
+    protocol_server::{ProtocolServer, ProtocolServerConfig},
+    protocol_storage::SharedServerStorage,
+    wire2_auth::Wire2EnvelopeHost,
+};
+use mp_server::repository::{
+    scylla_impl::{
+        self, ScyllaAuthRefreshSessionRepository, ScyllaDeviceTokenEndpointRepository,
+        ScyllaTenantAppMappingRepository, ScyllaTenantRepository,
+    },
+    AuthRefreshSessionRepository, AuthSessionScope, DeviceTokenEndpointOutboxKind,
+    DeviceTokenEndpointOwnerScope, DeviceTokenEndpointRepository, DeviceTokenOwnerRelation,
+    NewTenantEntity, TenantAppMappingRepository, TenantRepository,
+};
+use mp_server::services::{
+    auth::AuthService,
+    device_token_envelope::{DeviceTokenEnvelopeKeyError, DeviceTokenEnvelopeKeyProvider},
+};
+use prost::Message;
+use scylla::client::{session::Session, session_builder::SessionBuilder};
+use std::sync::Arc;
+use std::time::Duration;
+use uuid::Uuid;
+use wire2_socket::{issue_test_login, open_wire, read_binary, start_socket_server};
+
+struct FixtureKey;
+
+impl DeviceTokenEnvelopeKeyProvider for FixtureKey {
+    /// Seals the acceptance fixture's endpoint at key version one.
+    fn current_key(&self) -> Result<(u32, [u8; 32]), DeviceTokenEnvelopeKeyError> {
+        Ok((1, [0x61; 32]))
+    }
+
+    /// Opens key version one for the idempotent Wire2 retry.
+    fn resolve_key(&self, version: u32) -> Result<[u8; 32], DeviceTokenEnvelopeKeyError> {
+        (version == 1)
+            .then_some([0x61; 32])
+            .ok_or(DeviceTokenEnvelopeKeyError::Unavailable)
+    }
+}
+
+/// Opens the required disposable Scylla keyspace.
+async fn scylla_session() -> Arc<Session> {
+    let points = std::env::var("SCYLLA_CONTACT_POINTS").expect("requires SCYLLA_CONTACT_POINTS");
+    let keyspace = std::env::var("SCYLLA_KEYSPACE").expect("requires SCYLLA_KEYSPACE");
+    Arc::new(
+        SessionBuilder::new()
+            .known_nodes(&points.split(',').collect::<Vec<_>>())
+            .use_keyspace(keyspace, true)
+            .build()
+            .await
+            .unwrap(),
+    )
+}
+
+/// Exchanges one encrypted request and checks the correlation on the sealed reply.
+async fn call<S, E>(socket: &mut S, channel: &SessionHandle, request: ApiRequest) -> WireMessage
+where
+    S: Sink<WsMessage> + Stream<Item = Result<Frame, E>> + Unpin,
+    S::Error: std::fmt::Debug,
+    E: std::fmt::Debug,
+{
+    let request_id = request.request_id as u64;
+    let method_id = request.method_id as u32;
+    for frame in channel
+        .seal(&uk::request_message(request_id, &request, 10_000))
+        .unwrap()
+    {
+        socket.send(WsMessage::Binary(frame.into())).await.unwrap();
+    }
+    loop {
+        let opened = channel.open(&read_binary(socket).await).unwrap();
+        for frame in opened.outbound {
+            socket.send(WsMessage::Binary(frame.into())).await.unwrap();
+        }
+        for reply in opened.messages {
+            match reply.fields {
+                Fields::Response {
+                    request_id: id,
+                    method_id: method,
+                    ..
+                }
+                | Fields::Error {
+                    request_id: id,
+                    method_id: method,
+                } => {
+                    assert_eq!((id, method), (request_id, method_id));
+                    return reply;
+                }
+                _ => panic!("unexpected Wire2 message {reply:?}"),
+            }
+        }
+    }
+}
+
+/// Close a WebSocket while the server reactor can still detach its Wire2 session.
+async fn close_socket<S, E>(socket: &mut S)
+where
+    S: Sink<WsMessage> + Stream<Item = Result<Frame, E>> + Unpin,
+    S::Error: std::fmt::Debug,
+    E: std::fmt::Debug,
+{
+    socket.send(WsMessage::Close(None)).await.unwrap();
+    let frame = tokio::time::timeout(Duration::from_secs(4), socket.next())
+        .await
+        .expect("server must complete WebSocket shutdown");
+    assert!(
+        matches!(frame, None | Some(Ok(Frame::Close(_)))),
+        "unexpected post-close frame {frame:?}"
+    );
+}
+
+/// Decodes a successful typed device-token RPC reply.
+fn payload<T: Message + Default>(reply: &WireMessage) -> T {
+    let response = uk::decode_response(reply).unwrap();
+    let Some(api_response::Result::Data(bytes)) = response.result else {
+        panic!("expected a successful device-token response: {response:?}");
+    };
+    T::decode(bytes.as_slice()).unwrap()
+}
+
+/// Verifies active same-device proof and registration/removal through a live encrypted socket.
+#[actix_rt::test]
+async fn should_verify_scylla_device_tokens_over_wire2() {
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "warn".into()),
+        )
+        .with_test_writer()
+        .init();
+    let session = scylla_session().await;
+    scylla_impl::init_schema(&session).await.unwrap();
+    let tenant_id = Uuid::new_v4();
+    let app_id = (tenant_id.as_u128() % 1_000_000_000_000_000) as i64 + 100;
+    ScyllaTenantRepository::new(session.clone())
+        .create(NewTenantEntity {
+            id: tenant_id,
+            name: "Wire2 device token".into(),
+            domain: format!("device-token-{tenant_id}.example"),
+            config: None,
+            status: Some("active".into()),
+        })
+        .await
+        .unwrap();
+    ScyllaTenantAppMappingRepository::new(session.clone())
+        .upsert(tenant_id, app_id, None)
+        .await
+        .unwrap();
+
+    let refresh = Arc::new(ScyllaAuthRefreshSessionRepository::new(session.clone()));
+    let endpoints = ScyllaDeviceTokenEndpointRepository::new(session.clone());
+    let app_ref = "app_wire2_device_token";
+    let mut protocol = ProtocolServer::new_with_storage(
+        ProtocolServerConfig {
+            wire2_envelope_hosts: vec![Wire2EnvelopeHost {
+                app_ref: app_ref.into(),
+                app_id,
+                tenant_id,
+            }],
+            ..Default::default()
+        },
+        Arc::new(SharedServerStorage::new(Arc::new(
+            InMemoryServerStorage::new(),
+        ))),
+    )
+    .await
+    .unwrap();
+    protocol.set_auth_service(Arc::new(
+        AuthService::new().with_refresh_session_repository(refresh.clone()),
+    ));
+    let mut registry = MethodRegistry::new(
+        Arc::new(RateLimiter::new(RateLimitConfig::default())),
+        Arc::new(GatewayAuditLogger::new()),
+    );
+    assert!(register_scylla_device_token_handlers(
+        &mut registry,
+        session.clone(),
+        Arc::new(FixtureKey)
+    ));
+    let pinned = {
+        let mut server = protocol.message_server().write().await;
+        let pinned = server.key_manager().pinned_key().unwrap();
+        for handler in registry.take_handlers() {
+            server.rpc_server_mut().register_handler(handler);
+        }
+        pinned
+    };
+    let listener = start_socket_server(Arc::new(protocol)).await;
+    let private = [0x52; 32];
+    let device_id = wire2::device_id_for_static_key(&wire2::keys::x25519_public(&private));
+    let config = ClientHandshakeConfig {
+        server_key: pinned,
+        app_ref: app_ref.into(),
+        client_build: "scylla-wire2-device-token".into(),
+        transport: TransportKind::Wss,
+        client_static_private: private,
+        offer: ClientOffer {
+            capabilities: vec![MESSAGE_ENVELOPE_V2.into()],
+            ..Default::default()
+        },
+        rekey: Default::default(),
+    };
+    let caller = AuthSessionScope {
+        tenant_id,
+        app_id,
+        user_id: 101,
+        device_id,
+        protocol_session_id: 201,
+        auth_session_id: Uuid::new_v4(),
+    };
+    let sibling = AuthSessionScope {
+        user_id: 102,
+        protocol_session_id: 202,
+        auth_session_id: Uuid::new_v4(),
+        ..caller.clone()
+    };
+    let owner = |scope: &AuthSessionScope| DeviceTokenEndpointOwnerScope {
+        tenant_id,
+        app_id,
+        owner: DeviceTokenOwnerRelation {
+            user_id: scope.user_id,
+            device_id,
+        },
+    };
+    let register = |id, token: &str, other_uids| ApiRequest {
+        request_id: id,
+        method_id: ApiMethodId::ApiAccountRegisterdevice as i32,
+        app_id,
+        params: AccountRegisterDeviceRequest {
+            token_type: 2,
+            token: token.into(),
+            other_uids,
+            ..Default::default()
+        }
+        .encode_to_vec(),
+        ..Default::default()
+    };
+    let unregister = |id, other_uids, expected_version| ApiRequest {
+        request_id: id,
+        method_id: ApiMethodId::ApiAccountUnregisterdevice as i32,
+        app_id,
+        params: AccountUnregisterDeviceRequest {
+            token_type: 2,
+            token: "second-scylla-wire2-token".into(),
+            other_uids,
+            expected_version,
+            ..Default::default()
+        }
+        .encode_to_vec(),
+        ..Default::default()
+    };
+
+    let (_, mut guest) = awc::Client::new()
+        .ws(listener.url("/ws"))
+        .connect()
+        .await
+        .unwrap();
+    let (state, anonymous) = open_wire(&mut guest, config.clone(), ClientAuth::default()).await;
+    assert_eq!(state, session_state::PENDING_AUTH);
+    let first_token = "first-scylla-wire2-token";
+    for request in [
+        register(1, first_token, vec![]),
+        unregister(2, vec![sibling.user_id], None),
+    ] {
+        let rejected = call(&mut guest, &anonymous, request).await;
+        assert!(matches!(rejected.fields, Fields::Error { .. }));
+        let status = uk::decode_status(&rejected).unwrap();
+        assert_eq!(
+            (status.code, status.safe_message.as_str()),
+            (error_code::AUTH_REQUIRED, "REQ_AUTH_REQUIRED")
+        );
+    }
+    assert!(endpoints
+        .list_for_owner(&owner(&caller))
+        .await
+        .unwrap()
+        .is_empty());
+    close_socket(&mut guest).await;
+
+    let (_, mut socket) = awc::Client::new()
+        .ws(listener.url("/ws"))
+        .connect()
+        .await
+        .unwrap();
+    let access_token = issue_test_login(refresh.as_ref(), &caller).await;
+    let (state, channel) = open_wire(
+        &mut socket,
+        config.clone(),
+        ClientAuth {
+            access_token,
+            ..Default::default()
+        },
+    )
+    .await;
+    assert_eq!(state, session_state::AUTHENTICATED);
+    assert!(channel.has_capability(MESSAGE_ENVELOPE_V2));
+    let first: AccountRegisterDeviceResponse =
+        payload(&call(&mut socket, &channel, register(1, first_token, vec![])).await);
+    assert!(first.result);
+    let retry: AccountRegisterDeviceResponse =
+        payload(&call(&mut socket, &channel, register(2, first_token, vec![])).await);
+    assert_eq!(retry, first);
+    let old = endpoints
+        .list_for_owner(&owner(&caller))
+        .await
+        .unwrap()
+        .pop()
+        .unwrap();
+    assert_eq!(first.endpoint_version, Some(old.version));
+    assert_eq!(old.token_key_version, 1);
+    assert!(!old
+        .encrypted_token
+        .windows(first_token.len())
+        .any(|window| window == first_token.as_bytes()));
+
+    let sibling_token = issue_test_login(refresh.as_ref(), &sibling).await;
+    let foreign = AuthSessionScope {
+        app_id: app_id + 1,
+        user_id: 103,
+        protocol_session_id: 203,
+        auth_session_id: Uuid::new_v4(),
+        ..caller.clone()
+    };
+    issue_test_login(refresh.as_ref(), &foreign).await;
+    // The admin listing index is independent of the device authorization projection.
+    session
+        .query_unpaged(
+            "DELETE FROM auth_refresh_sessions_all WHERE bucket = ? AND token_hash = ?",
+            (0_i8, sibling.auth_session_id.simple().to_string()),
+        )
+        .await
+        .unwrap();
+    let new_token = "second-scylla-wire2-token";
+    let denied = call(
+        &mut socket,
+        &channel,
+        register(3, new_token, vec![foreign.user_id]),
+    )
+    .await;
+    assert!(matches!(uk::decode_response(&denied).unwrap().result,
+        Some(api_response::Result::Error(error)) if error.code == 403 && error.message.contains("DEVICE_TOKEN_OWNER_PROOF_INVALID")));
+    assert_eq!(endpoints.find(&old.key).await.unwrap(), Some(old.clone()));
+
+    let rotated: AccountRegisterDeviceResponse = payload(
+        &call(
+            &mut socket,
+            &channel,
+            register(4, new_token, vec![sibling.user_id]),
+        )
+        .await,
+    );
+    let current = endpoints.list_for_owner(&owner(&caller)).await.unwrap();
+    let [current] = current.as_slice() else {
+        panic!("one current Scylla endpoint");
+    };
+    assert_eq!(rotated.endpoint_version, Some(current.version));
+    assert_eq!(
+        current.owner_snapshot,
+        [owner(&caller).owner, owner(&sibling).owner].into()
+    );
+    assert!(endpoints.find(&old.key).await.unwrap().is_none());
+    assert_eq!(
+        endpoints
+            .list_outbox(&old.key)
+            .await
+            .unwrap()
+            .last()
+            .unwrap()
+            .kind,
+        DeviceTokenEndpointOutboxKind::EndpointRemoved
+    );
+
+    let removed: AccountUnregisterDeviceResponse = payload(
+        &call(
+            &mut socket,
+            &channel,
+            unregister(5, vec![sibling.user_id], rotated.endpoint_version),
+        )
+        .await,
+    );
+    assert!(removed.result);
+    assert!(endpoints
+        .list_for_owner(&owner(&caller))
+        .await
+        .unwrap()
+        .is_empty());
+    let remaining = endpoints.find(&current.key).await.unwrap().unwrap();
+    assert_eq!(remaining.owner_snapshot, [owner(&sibling).owner].into());
+
+    assert!(refresh
+        .revoke_current_session(&caller, "wire2-contract")
+        .await
+        .unwrap());
+    let denied = call(
+        &mut socket,
+        &channel,
+        register(6, new_token, vec![sibling.user_id]),
+    )
+    .await;
+    assert!(matches!(uk::decode_response(&denied).unwrap().result,
+        Some(api_response::Result::Error(error)) if error.message.contains("authorization session inactive")));
+    assert_eq!(
+        endpoints.find(&current.key).await.unwrap(),
+        Some(remaining.clone())
+    );
+
+    close_socket(&mut socket).await;
+    let (_, mut socket) = awc::Client::new()
+        .ws(listener.url("/ws"))
+        .connect()
+        .await
+        .unwrap();
+    let (state, channel) = open_wire(
+        &mut socket,
+        config,
+        ClientAuth {
+            access_token: sibling_token,
+            ..Default::default()
+        },
+    )
+    .await;
+    assert_eq!(state, session_state::AUTHENTICATED);
+    let last: AccountUnregisterDeviceResponse = payload(
+        &call(
+            &mut socket,
+            &channel,
+            unregister(1, vec![], Some(remaining.version)),
+        )
+        .await,
+    );
+    assert!(last.result);
+    assert!(endpoints.find(&current.key).await.unwrap().is_none());
+    close_socket(&mut socket).await;
+    listener.stop().await;
+}

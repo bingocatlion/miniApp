@@ -203,3 +203,4 @@
 | 2026-11-27 | BF-20261127-54 | Scylla 令牌重新登记后接受旧解绑版本 | ScyllaDB 设备令牌 | 最终解绑删除端点行，重新登记把版本重置为 1 | 真库同令牌重新登记、历史失效事件恢复、旧版本解绑拒绝 | [详情](docs/bugfix/BugFix-20261127-im-scylla-endpoint-retirement-version.md) |
 | 2026-11-27 | BF-20261127-55 | Scylla 同设备换令牌时拒绝登记 | ScyllaDB 设备令牌 | 物理分区无法在同一条件批次跨令牌更新 | 真库旧账号清理、并发换绑、重登版本和投递引用合同 | [详情](docs/bugfix/BugFix-20261127-im-scylla-device-token-rotation.md) |
 | 2026-11-27 | BF-20261127-56 | Scylla 换绑中断后旧密钥引用阻止退役 | ScyllaDB 设备令牌 | 失效事件缺少旧密钥版本且引用清理缺少版本保护 | 真库槽位恢复、旧索引兼容及新引用保留 | [详情](docs/bugfix/BugFix-20261127-im-scylla-key-reference-repair.md) |
+| 2026-11-27 | BF-20261127-57 | Scylla Wire2 设备令牌缺少原生授权装配 | IM Wire2 与 ScyllaDB | 设备会话缺少按租户和应用限定的设备查询 | 真实 WebSocket、Noise XK、双账号换绑和吊销拒绝 | [详情](docs/bugfix/BugFix-20261127-im-scylla-device-token-wire2.md) |

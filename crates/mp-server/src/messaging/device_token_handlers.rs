@@ -1741,3 +1741,59 @@ pub fn register_postgres_device_token_handlers(
         Arc::new(PostgresDevicePushOwnerAuthority { pool }),
     )
 }
+
+/// Derives same-device owner evidence from active Scylla authorization scopes.
+#[cfg(feature = "scylla-backend")]
+struct ScyllaDevicePushOwnerAuthority {
+    sessions: crate::repository::scylla_impl::ScyllaAuthRefreshSessionRepository,
+}
+
+#[cfg(feature = "scylla-backend")]
+#[async_trait]
+impl DevicePushOwnerAuthority for ScyllaDevicePushOwnerAuthority {
+    /// Resolve the caller and sibling accounts without using the management session listing.
+    async fn issue_scope(
+        &self,
+        context: &RpcContext,
+    ) -> ProtocolResult<ServerIssuedDevicePushOwnerScope> {
+        let scope = auth_session_scope_from_context(context)?;
+        let owners = self
+            .sessions
+            .active_device_push_owner_ids(&scope)
+            .await
+            .map_err(map_owner_authority_repository_error)?
+            .ok_or_else(|| {
+                ProtocolError::AuthenticationFailed("authorization session inactive".into())
+            })?;
+        ServerIssuedDevicePushOwnerScope::from_server(
+            scope.tenant_id,
+            scope.app_id,
+            scope.user_id,
+            scope.device_id,
+            owners,
+        )
+        .map_err(map_registration_validation_error)
+    }
+}
+
+/// Assembles native Scylla device-token handlers for Wire2 acceptance.
+#[cfg(feature = "scylla-backend")]
+pub fn register_scylla_device_token_handlers(
+    registry: &mut MethodRegistry,
+    session: Arc<scylla::client::session::Session>,
+    key_provider: Arc<dyn DeviceTokenEnvelopeKeyProvider>,
+) -> bool {
+    use crate::repository::scylla_impl::{
+        ScyllaAuthRefreshSessionRepository, ScyllaDeviceTokenEndpointRepository,
+        ScyllaTenantAppMappingRepository,
+    };
+    register_device_token_handlers(
+        registry,
+        Arc::new(ScyllaDeviceTokenEndpointRepository::new(session.clone())),
+        key_provider,
+        Arc::new(ScyllaTenantAppMappingRepository::new(session.clone())),
+        Arc::new(ScyllaDevicePushOwnerAuthority {
+            sessions: ScyllaAuthRefreshSessionRepository::new(session),
+        }),
+    )
+}

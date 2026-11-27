@@ -11,9 +11,9 @@
           "verification": "Restricted PostgreSQL 17 Wire2 fixture verified authenticated registration, idempotent retry, atomic rotation, per-account removal, anonymous denial and denial after revocation."
         },
         "scylladb": {
-          "status": "pending",
-          "source": "crates/mp-server/tests/device_token_endpoint_repository_scylla_contract_test.rs",
-          "reason": "The ScyllaDB repository passed same-device replacement and interrupted key-reference repair. Verify authenticated registration and removal over Wire2."
+          "status": "passed",
+          "source": "crates/mp-server/tests/device_token_wire2_scylla_contract_test.rs",
+          "verification": "ScyllaDB 5.4.9 and a real Wire2 v2 WebSocket verified persisted session authorization, registration and retry, scoped multi-account rotation, per-account and final removal, and rejection of anonymous, foreign-owner and revoked requests."
         },
         "native_sdk": {
           "status": "pending",

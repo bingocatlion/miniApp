@@ -2,14 +2,15 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { imContractTargets, summarizeImContracts } from './run-im-contracts.mjs';
 
-test('the complete matrix includes all 24 IM contracts exactly once', () => {
+test('the complete matrix includes all 25 IM contracts exactly once', () => {
   const native = imContractTargets('native');
   const full = imContractTargets('all');
   assert.equal(native.length, 21);
-  assert.equal(full.length, 24);
+  assert.equal(full.length, 25);
   assert.equal(new Set(full).size, full.length);
   assert.ok(native.every((name) => full.includes(name)));
   assert.ok(full.includes('updates_scylla_runtime_test'));
+  assert.ok(full.includes('device_token_wire2_scylla_contract_test'));
   assert.ok(full.includes('updates_store_parity_contract_test'));
 });
 

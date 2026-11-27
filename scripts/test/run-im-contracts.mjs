@@ -29,6 +29,7 @@ const scyllaTargets = [
   'im_message_visibility_scylla_contract_test',
   'updates_scylla_runtime_test',
   'device_token_endpoint_repository_scylla_contract_test',
+  'device_token_wire2_scylla_contract_test',
 ];
 
 /** Selects the f5 migration inventory for the supplied test services. */

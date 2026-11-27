@@ -1,13 +1,12 @@
 //! T-P2-02 server acceptance through PostgreSQL, the leased worker and an actual Wire2 WebSocket.
 
+pub(super) use super::wire2_socket::{issue_test_login, start_socket_server};
+use super::wire2_socket::{open_wire, read_binary};
 use super::{pg_test_db, send_with, Base, RECIPIENT, SENDER};
-use actix_web::{web, App, HttpRequest};
-use actix_web_actors::ws;
 use awc::ws::{Frame, Message as WsMessage};
-use chrono::{Duration as TimeDelta, Utc};
 use diesel::r2d2::{ConnectionManager as PgManager, Pool};
 use diesel::PgConnection;
-use futures_util::{Sink, SinkExt, Stream, StreamExt};
+use futures_util::{Sink, SinkExt, Stream};
 use im_protocol::protocol::{
     api_response, dialog, input_dialog_peer, messages_dialogs, messages_messages,
     messages_peer_dialogs, uk_message, uk_update, uk_updates, updates_difference, ApiMethodId,
@@ -18,12 +17,10 @@ use im_protocol::protocol::{
 };
 use im_protocol::server::InMemoryServerStorage;
 use im_protocol::wire2::{
-    self, control::MESSAGE_ENVELOPE_V2, uk, ClientEndpoint, ClientEvent, ClientHandshakeConfig,
-    DefaultAcceptPolicy, Fields, SessionHandle, TransportKind, WireMessage,
+    self, control::MESSAGE_ENVELOPE_V2, uk, ClientHandshakeConfig, DefaultAcceptPolicy, Fields,
+    SessionHandle, TransportKind, WireMessage,
 };
-use jsonwebtoken::{encode, EncodingKey, Header};
 use mp_server::messaging::{
-    connection_adapter::{ConnectionAdapterConfig, WsConnectionHandler},
     connection_manager::ConnectionManager,
     device_ready::{DeviceReady, DeviceReadyHook, DeviceReadyHooks},
     message_ops_handlers::{
@@ -40,18 +37,12 @@ use mp_server::repository::diesel_impl::{
     DieselChannelRepository, DieselChatParticipantRepository, DieselChatRepository,
     DieselDialogRepository, DieselMessageRepository, DieselTenantAppMappingRepository,
 };
-use mp_server::repository::{
-    AuthRefreshSessionRepository, AuthSessionScope, NewAuthRefreshSessionEntity,
-};
-use mp_server::services::{
-    auth::{AuthService, Claims},
-    message_auth::MessageAuthService,
-};
+use mp_server::repository::AuthSessionScope;
+use mp_server::services::auth::AuthService;
 use mp_server::worker::{lease, Worker, WorkerCtx};
 use prost::Message;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -92,105 +83,7 @@ impl DeviceReadyHook for WelcomeHook {
     }
 }
 
-/// Creates a real access credential backed by a persisted refresh authorization.
-pub(super) async fn issue_test_login(
-    repository: &DieselAuthRefreshSessionRepository,
-    scope: &AuthSessionScope,
-) -> String {
-    let now = Utc::now();
-    let expiry = now + TimeDelta::hours(1);
-    repository
-        .upsert(NewAuthRefreshSessionEntity {
-            tenant_id: scope.tenant_id,
-            app_id: scope.app_id,
-            user_id: scope.user_id,
-            device_id: scope.device_id,
-            protocol_session_id: scope.protocol_session_id,
-            auth_session_id: scope.auth_session_id,
-            token_hash: scope.auth_session_id.simple().to_string(),
-            token_prefix: "test-login".into(),
-            user_agent: None,
-            platform_id: None,
-            ip: None,
-            expires_at: expiry,
-        })
-        .await
-        .unwrap();
-    let secret = std::env::var("JWT_SECRET").unwrap_or_else(|_| "default-secret".into());
-    encode(
-        &Header::default(),
-        &Claims {
-            sub: scope.user_id.to_string(),
-            tenant_id: scope.tenant_id.to_string(),
-            app_id: scope.app_id,
-            device_id: scope.device_id,
-            protocol_session_id: scope.protocol_session_id,
-            auth_session_id: scope.auth_session_id.to_string(),
-            exp: expiry.timestamp(),
-            iat: now.timestamp(),
-            token_type: "access".into(),
-        },
-        &EncodingKey::from_secret(secret.as_bytes()),
-    )
-    .unwrap()
-}
-
-/// Starts the production WebSocket adapter on a test listener.
-pub(super) async fn start_socket_server(protocol: Arc<ProtocolServer>) -> actix_test::TestServer {
-    use casbin::CoreApi;
-
-    let policy = casbin::DefaultModel::from_str(
-        "[request_definition]\nr = sub, obj\n[policy_definition]\np = sub, obj\n\
-         [policy_effect]\ne = some(where (p.eft == allow))\n[matchers]\nm = r.sub == p.sub && r.obj == p.obj",
-    )
-    .await
-    .unwrap();
-    let authorizer = Arc::new(MessageAuthService::new(Arc::new(
-        casbin::Enforcer::new(policy, casbin::MemoryAdapter::default())
-            .await
-            .unwrap(),
-    )));
-    let connections = Arc::new(ConnectionManager::new());
-    actix_test::start(move || {
-        let protocol = Arc::clone(&protocol);
-        let connections = Arc::clone(&connections);
-        let authorizer = Arc::clone(&authorizer);
-        App::new().route(
-            "/ws",
-            web::get().to(move |req: HttpRequest, payload: web::Payload| {
-                let handler = WsConnectionHandler::new(
-                    None,
-                    ConnectionAdapterConfig::default(),
-                    Arc::clone(&protocol),
-                    Arc::clone(&connections),
-                    Arc::clone(&authorizer),
-                );
-                async move { ws::start(handler, &req, payload) }
-            }),
-        )
-    })
-}
-
-/// Reads a binary frame while allowing transport-level WebSocket control frames.
-async fn read_binary<S, E>(socket: &mut S) -> actix_web::web::Bytes
-where
-    S: Stream<Item = Result<Frame, E>> + Unpin,
-    E: std::fmt::Debug,
-{
-    timeout(Duration::from_secs(4), async {
-        loop {
-            match socket.next().await.expect("connected WebSocket").unwrap() {
-                Frame::Binary(bytes) => return bytes,
-                Frame::Ping(_) | Frame::Pong(_) => {}
-                other => panic!("unexpected WebSocket frame {other:?}"),
-            }
-        }
-    })
-    .await
-    .expect("Wire2 frame in time")
-}
-
-/// Completes Noise XK and waits for the server's authenticated session frame.
+/// Completes Noise XK and verifies the persisted access credential was accepted.
 async fn authenticate_wire<S, E>(
     socket: &mut S,
     config: ClientHandshakeConfig,
@@ -201,29 +94,17 @@ where
     S::Error: std::fmt::Debug,
     E: std::fmt::Debug,
 {
-    use wire2::control::{session_state, ClientAuth};
-
-    let (mut endpoint, init) = ClientEndpoint::connect(
+    let (status, session) = open_wire(
+        socket,
         config,
-        ClientAuth {
+        wire2::control::ClientAuth {
             access_token,
             ..Default::default()
         },
     )
-    .unwrap();
-    socket.send(WsMessage::Binary(init.into())).await.unwrap();
-    loop {
-        let (event, outbound) = endpoint.on_frame(&read_binary(socket).await).unwrap();
-        for frame in outbound {
-            socket.send(WsMessage::Binary(frame.into())).await.unwrap();
-        }
-        if let ClientEvent::Messages(messages) = event {
-            if let Some((status, _)) = messages.iter().find_map(wire2::auth::decode_session_state) {
-                assert_eq!(status, session_state::AUTHENTICATED);
-                return endpoint.session().expect("verified Noise session");
-            }
-        }
-    }
+    .await;
+    assert_eq!(status, wire2::control::session_state::AUTHENTICATED);
+    session
 }
 
 /// Sends an RPC and returns its response together with any live pushes received before it.
@@ -539,7 +420,7 @@ async fn should_publish_the_same_welcome_through_push_and_difference_once_per_lo
             protocol_session_id: login,
             auth_session_id: Uuid::new_v4(),
         };
-        let token = issue_test_login(&refresh, &scope).await;
+        let token = issue_test_login(refresh.as_ref(), &scope).await;
         let (_, mut socket) = awc::Client::new()
             .ws(socket_server.url("/ws"))
             .connect()

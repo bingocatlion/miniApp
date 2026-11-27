@@ -898,8 +898,8 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
     let recipient_key = [0x62; 32];
     let sender_scope = make_scope(SENDER, sender_key);
     let recipient_scope = make_scope(RECIPIENT, recipient_key);
-    let sender_token = issue_test_login(&refresh, &sender_scope).await;
-    let recipient_token = issue_test_login(&refresh, &recipient_scope).await;
+    let sender_token = issue_test_login(refresh.as_ref(), &sender_scope).await;
+    let recipient_token = issue_test_login(refresh.as_ref(), &recipient_scope).await;
     let other_app = app_id + 1;
     pg_test_db::bind_test_apps(&fixture.pool, &[other_app]);
     let other_scope = AuthSessionScope {
@@ -907,7 +907,7 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
         auth_session_id: Uuid::now_v7(),
         ..recipient_scope.clone()
     };
-    let other_token = issue_test_login(&refresh, &other_scope).await;
+    let other_token = issue_test_login(refresh.as_ref(), &other_scope).await;
 
     let unlisted = wire_offer(pinned, "app_unlisted", recipient_key, other_token.clone());
     expect_legacy_state(&address, other_app, unlisted).await;
@@ -1353,7 +1353,7 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
          WHERE {account}"
     ));
     let fresh_scope = make_scope(RECIPIENT, fresh_key);
-    let token = issue_test_login(&refresh, &fresh_scope).await;
+    let token = issue_test_login(refresh.as_ref(), &fresh_scope).await;
     let fresh = connect_sdk(
         &address,
         pinned,
@@ -2279,7 +2279,7 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
         pinned,
         &sender_scope,
         sender_key,
-        issue_test_login(&refresh, &sender_scope).await,
+        issue_test_login(refresh.as_ref(), &sender_scope).await,
         &dir.path().join("sender.sqlite"),
     )
     .await;
@@ -2311,7 +2311,7 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
         pinned,
         &recipient_scope,
         recipient_key,
-        issue_test_login(&refresh, &recipient_scope).await,
+        issue_test_login(refresh.as_ref(), &recipient_scope).await,
         &recipient_path,
     )
     .await;
@@ -2417,7 +2417,7 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
             peer_key,
             &recipient_scope,
             recipient_key,
-            issue_test_login(&refresh, &recipient_scope).await,
+            issue_test_login(refresh.as_ref(), &recipient_scope).await,
             &recipient_path,
         )
         .await;
@@ -2507,7 +2507,7 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
     };
     let disabled = start_socket_server(Arc::new(disabled)).await;
     let disabled_url = disabled.url("/ws").replacen("http://", "ws://", 1);
-    let token = issue_test_login(&refresh, &recipient_scope).await;
+    let token = issue_test_login(refresh.as_ref(), &recipient_scope).await;
     expect_legacy_state(
         &disabled_url,
         app_id,
@@ -2732,7 +2732,7 @@ async fn should_unregister_rotated_push_token_via_sdk_before_wire2_logout() {
         protocol_session_id: RECIPIENT,
         auth_session_id: Uuid::now_v7(),
     };
-    let token = issue_test_login(&refresh, &scope).await;
+    let token = issue_test_login(refresh.as_ref(), &scope).await;
     let dir = tempfile::tempdir().unwrap();
     let connected = connect_sdk(
         &server.url("/ws").replacen("http://", "ws://", 1),
