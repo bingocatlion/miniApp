@@ -29,13 +29,14 @@ use mp_server::repository::{
         ScyllaDeviceTokenEndpointRepository, ScyllaTenantAppMappingRepository,
         ScyllaTenantRepository,
     },
-    AuthSessionScope, DeviceTokenEndpointOutboxKind, DeviceTokenEndpointOwnerScope,
-    DeviceTokenEndpointRepository, DeviceTokenOwnerRelation, NewTenantEntity,
-    TenantAppMappingRepository, TenantRepository,
+    AuthSessionOutboxRepository, AuthSessionScope, DeviceTokenEndpointOutboxKind,
+    DeviceTokenEndpointOwnerScope, DeviceTokenEndpointRepository, DeviceTokenOwnerRelation,
+    NewTenantEntity, TenantAppMappingRepository, TenantRepository,
 };
 use mp_server::services::{
     auth::AuthService,
     device_token_envelope::{DeviceTokenEnvelopeKeyError, DeviceTokenEnvelopeKeyProvider},
+    AuthSessionOutboxDispatcher,
 };
 use prost::Message;
 use scylla::client::{session::Session, session_builder::SessionBuilder};
@@ -182,6 +183,7 @@ async fn should_verify_scylla_device_tokens_over_wire2() {
 
     let refresh = Arc::new(ScyllaAuthRefreshSessionRepository::new(session.clone()));
     let endpoints = Arc::new(ScyllaDeviceTokenEndpointRepository::new(session.clone()));
+    let outbox = Arc::new(ScyllaAuthSessionOutboxRepository::new(session.clone()));
     let app_ref = "app_wire2_device_token";
     let mut protocol = ProtocolServer::new_with_storage(
         ProtocolServerConfig {
@@ -201,9 +203,7 @@ async fn should_verify_scylla_device_tokens_over_wire2() {
     let auth = Arc::new(
         AuthService::new()
             .with_refresh_session_repository(refresh.clone())
-            .with_auth_session_outbox_repository(Arc::new(ScyllaAuthSessionOutboxRepository::new(
-                session.clone(),
-            )))
+            .with_auth_session_outbox_repository(outbox.clone())
             .with_device_token_endpoint_cleanup(endpoints.clone()),
     );
     protocol.set_auth_service(auth.clone());
@@ -225,6 +225,7 @@ async fn should_verify_scylla_device_tokens_over_wire2() {
         }
         pinned
     };
+    let updates = Arc::clone(protocol.updates_manager());
     let listener = start_socket_server(Arc::new(protocol)).await;
     let private = [0x52; 32];
     let device_id = wire2::device_id_for_static_key(&wire2::keys::x25519_public(&private));
@@ -589,6 +590,45 @@ async fn should_verify_scylla_device_tokens_over_wire2() {
         .unwrap()
         .is_none());
     assert!(endpoints.find(&sandbox.key).await.unwrap().is_none());
+
+    let registered: AccountRegisterDeviceResponse = payload(
+        &call(
+            &mut sibling_socket,
+            &sibling_channel,
+            register_host(3, "scylla-deferred-cleanup"),
+        )
+        .await,
+    );
+    assert!(registered.result);
+    let replacement = AuthSessionScope {
+        protocol_session_id: sibling.protocol_session_id + 1,
+        auth_session_id: Uuid::now_v7(),
+        ..sibling
+    };
+    issue_test_login(refresh.as_ref(), &replacement).await;
+    assert!(outbox
+        .revoke_current_session_with_outbox(&sibling, "self_logout")
+        .await
+        .unwrap());
+    let dispatcher = AuthSessionOutboxDispatcher::new(outbox.clone(), updates)
+        .with_device_token_logout_cleanup(endpoints.clone(), refresh.clone());
+    let now = chrono::Utc::now() + chrono::Duration::seconds(1);
+    assert_eq!(dispatcher.dispatch_due(now, 8).await.unwrap(), 4);
+    let scope = owner(&replacement);
+    let retained = endpoints.list_for_owner(&scope).await.unwrap();
+    assert_eq!(retained.len(), 1);
+    assert_eq!(registered.endpoint_version, Some(retained[0].version));
+    assert!(outbox
+        .revoke_current_session_with_outbox(&replacement, "self_logout")
+        .await
+        .unwrap());
+    let after_revocation = chrono::Utc::now() + chrono::Duration::seconds(1);
+    assert_eq!(
+        dispatcher.dispatch_due(after_revocation, 8).await.unwrap(),
+        2
+    );
+    assert!(endpoints.list_for_owner(&scope).await.unwrap().is_empty());
+
     close_socket(&mut sibling_socket).await;
     listener.stop().await;
 }

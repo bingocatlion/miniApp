@@ -893,11 +893,23 @@ impl ProtocolServer {
             .clone();
         let refresh_sessions = db_manager.auth_refresh_session_repository();
         let auth_session_outbox = db_manager.auth_session_outbox_repository();
+        let device_token_cleanup = if cfg!(feature = "im") {
+            db_manager.device_token_endpoint_repository().ok()
+        } else {
+            None
+        };
         if supports_auth_session_outbox_recovery(db_manager.backend()) {
-            self.auth_session_outbox_dispatcher = Some(Arc::new(AuthSessionOutboxDispatcher::new(
+            let mut dispatcher = AuthSessionOutboxDispatcher::new(
                 Arc::clone(&auth_session_outbox),
                 Arc::clone(&self.updates_manager),
-            )));
+            );
+            if let Some(endpoints) = &device_token_cleanup {
+                dispatcher = dispatcher.with_device_token_logout_cleanup(
+                    Arc::clone(endpoints),
+                    Arc::clone(&refresh_sessions),
+                );
+            }
+            self.auth_session_outbox_dispatcher = Some(Arc::new(dispatcher));
         }
         if let Some(repository) = db_manager.authorization_policy_event_outbox_repository() {
             self.set_authorization_policy_event_outbox_repository(repository);
@@ -927,10 +939,8 @@ impl ProtocolServer {
             .with_refresh_session_repository(Arc::clone(&refresh_sessions))
             .with_authorization_policy_repository(db_manager.authorization_policy_repository())
             .with_auth_session_outbox_repository(Arc::clone(&auth_session_outbox));
-        if cfg!(feature = "im") {
-            if let Ok(endpoints) = db_manager.device_token_endpoint_repository() {
-                auth_service = auth_service.with_device_token_endpoint_cleanup(endpoints);
-            }
+        if let Some(endpoints) = device_token_cleanup {
+            auth_service = auth_service.with_device_token_endpoint_cleanup(endpoints);
         }
         let auth_service = Arc::new(auth_service);
         self.auth_service = Some(Arc::clone(&auth_service));

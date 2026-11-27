@@ -3483,3 +3483,166 @@ async fn should_remove_owner_when_wire2_rotation_finishes_before_revocation() {
     other_server.stop().await;
     fixture.server.stop().await;
 }
+
+/// Recovers the device relation after an interruption directly after durable revocation.
+#[actix_rt::test]
+async fn should_recover_push_unbind_from_pending_session_logout() {
+    use mp_sdk_ffi::ImPushTokenProvider;
+    use mp_server::repository::{
+        AuthSessionOutboxEventKind, AuthSessionOutboxRepository, AuthSessionOutboxStatus,
+        DeviceTokenEndpointOwnerScope, DeviceTokenEndpointRepository, DeviceTokenOwnerRelation,
+    };
+    use mp_server::services::AuthSessionOutboxDispatcher;
+
+    let fixture = push_lifecycle_fixture("sdk_push_logout_recovery").await;
+    let (departing_scope, departing) = fixture
+        .open_native(&fixture.server, RECIPIENT, [0x70; 32])
+        .await;
+    let (_, keeping) = fixture
+        .open_native(&fixture.server, SENDER, [0x70; 32])
+        .await;
+    let owner = |user_id| DeviceTokenEndpointOwnerScope {
+        tenant_id: departing_scope.tenant_id,
+        app_id: departing_scope.app_id,
+        owner: DeviceTokenOwnerRelation {
+            user_id,
+            device_id: departing_scope.device_id,
+        },
+    };
+    let keeping = tokio::task::spawn_blocking(move || {
+        keeping
+            .register_push_token(ImPushTokenProvider::Fcm, "shared-pending-cleanup".into())
+            .unwrap();
+        keeping
+    })
+    .await
+    .unwrap();
+
+    // This is the same transaction as a host logout. A process interrupted at
+    // its return has persisted revocation and has yet to unbind the endpoint.
+    assert!(fixture
+        .refresh
+        .revoke_current_session_with_outbox(&departing_scope, "self_logout")
+        .await
+        .unwrap());
+    let events = fixture
+        .refresh
+        .list_by_authorization_session(departing_scope.app_id, departing_scope.auth_session_id)
+        .await
+        .unwrap();
+    assert!(events.iter().any(|event| event.event_kind
+        == AuthSessionOutboxEventKind::DeviceLogout
+        && event.status == AuthSessionOutboxStatus::Pending));
+    assert_eq!(
+        fixture
+            .endpoints
+            .list_for_owner(&owner(RECIPIENT))
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+
+    let dispatcher =
+        AuthSessionOutboxDispatcher::new(fixture.refresh.clone(), fixture.db.manager.clone())
+            .with_device_token_logout_cleanup(fixture.endpoints.clone(), fixture.refresh.clone());
+    let now = chrono::Utc::now() + chrono::Duration::seconds(1);
+    fixture
+        .db
+        .exec("REVOKE SELECT ON ab_im.device_token_endpoint_owners FROM ab_im_app");
+    assert_eq!(dispatcher.dispatch_due(now, 8).await.unwrap(), 1);
+    let retry = fixture
+        .refresh
+        .list_by_authorization_session(departing_scope.app_id, departing_scope.auth_session_id)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|event| event.event_kind == AuthSessionOutboxEventKind::DeviceLogout)
+        .unwrap();
+    assert_eq!(retry.status, AuthSessionOutboxStatus::Pending);
+    assert_eq!(retry.retry_count, 1);
+    fixture
+        .db
+        .exec("GRANT SELECT ON ab_im.device_token_endpoint_owners TO ab_im_app");
+    assert_eq!(dispatcher.dispatch_due(now, 8).await.unwrap(), 0);
+    let retry_at = now + chrono::Duration::seconds(6);
+    assert_eq!(dispatcher.dispatch_due(retry_at, 8).await.unwrap(), 1);
+    assert!(
+        fixture.endpoints.list_for_owner(&owner(RECIPIENT)).await.unwrap().is_empty(),
+        "the restarted dispatcher must detach the revoked account before acknowledging device logout"
+    );
+    let owners = fixture
+        .endpoints
+        .list_for_owner(&owner(SENDER))
+        .await
+        .unwrap();
+    assert_eq!(owners.len(), 1);
+    assert_eq!(owners[0].owner_snapshot, [owner(SENDER).owner].into());
+    assert_eq!(dispatcher.dispatch_due(retry_at, 8).await.unwrap(), 0);
+    drop(departing);
+    tokio::task::spawn_blocking(move || keeping.on_host_logout().unwrap())
+        .await
+        .unwrap();
+    fixture.server.stop().await;
+}
+
+/// A pending historical logout must preserve an endpoint used by a new login.
+#[actix_rt::test]
+async fn should_preserve_replacement_login_when_replaying_device_logout() {
+    use mp_sdk_ffi::ImPushTokenProvider;
+    use mp_server::repository::{
+        AuthSessionOutboxRepository, DeviceTokenEndpointOwnerScope, DeviceTokenEndpointRepository,
+        DeviceTokenOwnerRelation,
+    };
+    use mp_server::services::AuthSessionOutboxDispatcher;
+
+    let fixture = push_lifecycle_fixture("sdk_push_replacement_login").await;
+    let key = [0x71; 32];
+    let (old_scope, old_client) = fixture.open_native(&fixture.server, RECIPIENT, key).await;
+    tokio::task::spawn_blocking(move || {
+        old_client
+            .register_push_token(ImPushTokenProvider::Fcm, "before-relogin".into())
+            .unwrap();
+    })
+    .await
+    .unwrap();
+    assert!(fixture
+        .refresh
+        .revoke_current_session_with_outbox(&old_scope, "self_logout")
+        .await
+        .unwrap());
+    let (replacement_scope, replacement) =
+        fixture.open_native(&fixture.server, RECIPIENT, key).await;
+    assert_ne!(old_scope.auth_session_id, replacement_scope.auth_session_id);
+    let replacement = tokio::task::spawn_blocking(move || {
+        replacement
+            .register_push_token(ImPushTokenProvider::Fcm, "replacement-login".into())
+            .unwrap();
+        replacement
+    })
+    .await
+    .unwrap();
+    let owner = DeviceTokenEndpointOwnerScope {
+        tenant_id: replacement_scope.tenant_id,
+        app_id: replacement_scope.app_id,
+        owner: DeviceTokenOwnerRelation {
+            user_id: replacement_scope.user_id,
+            device_id: replacement_scope.device_id,
+        },
+    };
+    let before_replay = fixture.endpoints.list_for_owner(&owner).await.unwrap();
+    assert_eq!(before_replay.len(), 1);
+    let dispatcher =
+        AuthSessionOutboxDispatcher::new(fixture.refresh.clone(), fixture.db.manager.clone())
+            .with_device_token_logout_cleanup(fixture.endpoints.clone(), fixture.refresh.clone());
+    let now = chrono::Utc::now() + chrono::Duration::seconds(1);
+    assert_eq!(dispatcher.dispatch_due(now, 8).await.unwrap(), 2);
+    assert_eq!(
+        fixture.endpoints.list_for_owner(&owner).await.unwrap(),
+        before_replay
+    );
+    tokio::task::spawn_blocking(move || replacement.on_host_logout().unwrap())
+        .await
+        .unwrap();
+    fixture.server.stop().await;
+}

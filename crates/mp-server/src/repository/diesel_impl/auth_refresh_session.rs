@@ -10,8 +10,8 @@ use crate::repository::{
     log_auth_refresh_session_repository_slow_operation, AuthRefreshSessionEntity,
     AuthRefreshSessionFilter, AuthRefreshSessionRepository, AuthSessionOutboxEntity,
     AuthSessionOutboxEventKind, AuthSessionOutboxPayload, AuthSessionOutboxRepository,
-    AuthSessionOutboxStatus, AuthSessionScope, NewAuthRefreshSessionEntity, PagedResult,
-    Pagination, RepositoryError,
+    AuthSessionOutboxStatus, AuthSessionScope, DevicePushTokenScope, NewAuthRefreshSessionEntity,
+    PagedResult, Pagination, RepositoryError,
 };
 
 #[derive(Debug, diesel::QueryableByName)]
@@ -225,6 +225,45 @@ impl AuthRefreshSessionRepository for DieselAuthRefreshSessionRepository {
     }
     async fn validate_active(&self, scope: &AuthSessionScope) -> Result<bool, RepositoryError> {
         Ok(self.find_active_by_scope(scope).await?.is_some())
+    }
+
+    /// Checks the active-device index without loading other accounts' refresh sessions.
+    async fn has_active_device_owner(
+        &self,
+        scope: &DevicePushTokenScope,
+    ) -> Result<bool, RepositoryError> {
+        use diesel::sql_types::{BigInt, Bool, Text};
+
+        #[derive(QueryableByName)]
+        struct DeviceOwnerStatus {
+            #[diesel(sql_type = Bool)]
+            active: bool,
+        }
+
+        scope.validate().map_err(RepositoryError::Validation)?;
+        if self.dialect != AuthRefreshSessionSqlDialect::Postgres {
+            return Err(RepositoryError::Configuration(
+                "active device owner SQL lookup requires PostgreSQL".into(),
+            ));
+        }
+        let pool = self.pool.clone();
+        let scope = scope.clone();
+        tokio::task::spawn_blocking(move || {
+            let mut connection = pool.get()?;
+            let status: DeviceOwnerStatus = diesel::sql_query(
+                "SELECT EXISTS(SELECT 1 FROM public.auth_refresh_sessions
+                 WHERE tenant_id = $1::uuid AND app_id = $2 AND device_id = $3 AND user_id = $4
+                   AND revoked_at IS NULL AND expires_at > now()) AS active",
+            )
+            .bind::<Text, _>(scope.tenant_id.to_string())
+            .bind::<BigInt, _>(scope.app_id)
+            .bind::<BigInt, _>(scope.device_id)
+            .bind::<BigInt, _>(scope.user_id)
+            .get_result(&mut connection)?;
+            Ok(status.active)
+        })
+        .await
+        .map_err(join_error)?
     }
     async fn revoke_current_session(
         &self,

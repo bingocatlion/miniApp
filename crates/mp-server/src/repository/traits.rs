@@ -505,6 +505,16 @@ pub trait AuthRefreshSessionRepository: Send + Sync {
     /// Return whether the exact authorization session remains active.
     async fn validate_active(&self, scope: &AuthSessionScope) -> Result<bool, RepositoryError>;
 
+    /// Checks for any replacement login on the exact app, account and device.
+    async fn has_active_device_owner(
+        &self,
+        _scope: &DevicePushTokenScope,
+    ) -> Result<bool, RepositoryError> {
+        Err(RepositoryError::Configuration(
+            "scoped active device owner lookup is unavailable".into(),
+        ))
+    }
+
     /// Atomically revoke only the exact authorization session.
     ///
     /// A repeated call returns `false`; callers use that to suppress duplicate

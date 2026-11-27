@@ -2559,6 +2559,15 @@ impl AuthRefreshSessionRepository for ObservedAuthRefreshSessionRepository {
             .await
     }
 
+    /// Preserves the native active-session lookup through the metrics wrapper.
+    async fn has_active_device_owner(
+        &self,
+        scope: &super::DevicePushTokenScope,
+    ) -> Result<bool, RepositoryError> {
+        self.observe("read", self.inner.has_active_device_owner(scope))
+            .await
+    }
+
     async fn revoke_current_session(
         &self,
         scope: &AuthSessionScope,

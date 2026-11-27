@@ -1,9 +1,9 @@
 //! Device-token provider policy shared by future registration and delivery paths.
 
 use crate::repository::{
-    DevicePushProvider, DevicePushTokenScope, DeviceTokenEndpoint, DeviceTokenEndpointKey,
-    DeviceTokenEndpointOwnerScope, DeviceTokenEndpointRepository, DeviceTokenOwnerRelation,
-    RegisterDeviceTokenEndpoint, RepositoryError,
+    AuthRefreshSessionRepository, DevicePushProvider, DevicePushTokenScope, DeviceTokenEndpoint,
+    DeviceTokenEndpointKey, DeviceTokenEndpointOwnerScope, DeviceTokenEndpointRepository,
+    DeviceTokenOwnerRelation, RegisterDeviceTokenEndpoint, RepositoryError,
 };
 use crate::services::device_token_envelope::{
     self, DeviceTokenEnvelopeContext, DeviceTokenEnvelopeError, DeviceTokenEnvelopeKeyProvider,
@@ -524,6 +524,31 @@ impl DeviceTokenRegistrationService {
     where
         R: DeviceTokenEndpointRepository + ?Sized,
     {
+        self.unregister_device_relations(repository, None, scope)
+            .await
+    }
+
+    /// Replays deferred cleanup only while the logged-out account still has no active device session.
+    pub(crate) async fn recover_device_logout(
+        &self,
+        repository: &dyn DeviceTokenEndpointRepository,
+        sessions: &dyn AuthRefreshSessionRepository,
+        scope: DevicePushTokenScope,
+    ) -> Result<bool, DevicePushUnregistrationError> {
+        self.unregister_device_relations(repository, Some(sessions), scope)
+            .await
+    }
+
+    /// Uses the endpoint version read before the replacement-login check to fence the removal.
+    async fn unregister_device_relations<R>(
+        &self,
+        repository: &R,
+        sessions: Option<&dyn AuthRefreshSessionRepository>,
+        scope: DevicePushTokenScope,
+    ) -> Result<bool, DevicePushUnregistrationError>
+    where
+        R: DeviceTokenEndpointRepository + ?Sized,
+    {
         scope.validate().map_err(|error| {
             DevicePushUnregistrationError::Validation(DevicePushRegistrationError::InvalidScope(
                 error,
@@ -547,6 +572,11 @@ impl DeviceTokenRegistrationService {
                     "device-token owner index scope mismatch".into(),
                 )
                 .into());
+            }
+            if let Some(sessions) = sessions {
+                if sessions.has_active_device_owner(&scope).await? {
+                    break;
+                }
             }
             removed |= repository
                 .unregister(

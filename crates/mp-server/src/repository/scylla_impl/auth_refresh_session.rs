@@ -21,8 +21,8 @@ use crate::repository::{
     auth_refresh_session_repository_slow_query_threshold,
     log_auth_refresh_session_repository_slow_operation, AuthRefreshSessionEntity,
     AuthRefreshSessionFilter, AuthRefreshSessionRepository, AuthSessionScope,
-    AuthorizationPolicyScope, NewAuthRefreshSessionEntity, PagedResult, Pagination,
-    RepositoryError,
+    AuthorizationPolicyScope, DevicePushTokenScope, NewAuthRefreshSessionEntity, PagedResult,
+    Pagination, RepositoryError,
 };
 
 pub(crate) const SESSION_ROW_KIND: &str = "session";
@@ -674,6 +674,47 @@ impl AuthRefreshSessionRepository for ScyllaAuthRefreshSessionRepository {
 
     async fn validate_active(&self, scope: &AuthSessionScope) -> Result<bool, RepositoryError> {
         Ok(self.find_active_by_scope(scope).await?.is_some())
+    }
+
+    /// Resolves replacement sessions through the scoped device view and rechecks the primary row.
+    async fn has_active_device_owner(
+        &self,
+        scope: &DevicePushTokenScope,
+    ) -> Result<bool, RepositoryError> {
+        scope.validate().map_err(RepositoryError::Validation)?;
+        self.init_schema().await?;
+        self.device_owner_view_ready
+            .get_or_try_init(|| self.check_device_owner_view())
+            .await?;
+        let mut candidates = self.session
+            .query_iter(
+                "SELECT protocol_session_id, auth_session_id
+                 FROM auth_session_aggregate_by_device
+                 WHERE tenant_id = ? AND app_id = ? AND device_id = ? AND row_kind = ? AND user_id = ?",
+                (scope.tenant_id, scope.app_id, scope.device_id, SESSION_ROW_KIND, scope.user_id),
+            )
+            .await
+            .map_err(|error| RepositoryError::Query(error.to_string()))?
+            .rows_stream::<(i64, Uuid)>()
+            .map_err(|error| RepositoryError::Query(error.to_string()))?;
+        while let Some((protocol_session_id, auth_session_id)) = candidates
+            .try_next()
+            .await
+            .map_err(|error| RepositoryError::Query(error.to_string()))?
+        {
+            let candidate = AuthSessionScope {
+                tenant_id: scope.tenant_id,
+                app_id: scope.app_id,
+                user_id: scope.user_id,
+                device_id: scope.device_id,
+                protocol_session_id,
+                auth_session_id,
+            };
+            if self.load_active_by_scope(&candidate).await?.is_some() {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     async fn revoke_current_session(

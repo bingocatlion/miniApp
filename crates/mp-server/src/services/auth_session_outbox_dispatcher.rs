@@ -9,9 +9,11 @@ use tracing::warn;
 
 use crate::monitoring::SystemMetrics;
 use crate::repository::{
-    AuthSessionOutboxEntity, AuthSessionOutboxEventKind, AuthSessionOutboxRepository,
+    AuthRefreshSessionRepository, AuthSessionOutboxEntity, AuthSessionOutboxEventKind,
+    AuthSessionOutboxRepository, DevicePushTokenScope, DeviceTokenEndpointRepository,
     RepositoryError,
 };
+use crate::services::device_token_registration::DeviceTokenRegistrationService;
 use crate::updates::manager::UpdatesManager;
 use crate::updates::types::UpdatesEvent;
 
@@ -22,7 +24,13 @@ pub struct AuthSessionOutboxDispatcher {
     lease_owner: String,
     lease_duration: Duration,
     retry_delay: Duration,
+    device_token_cleanup: Option<DeviceTokenLogoutCleanup>,
     system_metrics: parking_lot::RwLock<Option<Arc<SystemMetrics>>>,
+}
+
+struct DeviceTokenLogoutCleanup {
+    endpoints: Arc<dyn DeviceTokenEndpointRepository>,
+    sessions: Arc<dyn AuthRefreshSessionRepository>,
 }
 
 impl AuthSessionOutboxDispatcher {
@@ -41,8 +49,22 @@ impl AuthSessionOutboxDispatcher {
             lease_owner,
             lease_duration: Duration::from_secs(30),
             retry_delay: Duration::from_secs(5),
+            device_token_cleanup: None,
             system_metrics: parking_lot::RwLock::new(None),
         }
+    }
+
+    /// Recovers the current device's push relations as part of durable self-logout delivery.
+    pub fn with_device_token_logout_cleanup(
+        mut self,
+        endpoints: Arc<dyn DeviceTokenEndpointRepository>,
+        sessions: Arc<dyn AuthRefreshSessionRepository>,
+    ) -> Self {
+        self.device_token_cleanup = Some(DeviceTokenLogoutCleanup {
+            endpoints,
+            sessions,
+        });
+        self
     }
 
     /// Attach process-wide low-cardinality metrics after runtime composition.
@@ -139,11 +161,7 @@ impl AuthSessionOutboxDispatcher {
             }
         };
 
-        match self
-            .updates_manager
-            .publish_auth_session_outbox_event(updates_event)
-            .await
-        {
+        match self.deliver_event(&event, updates_event).await {
             Ok(()) => {
                 self.repository
                     .mark_delivered(
@@ -166,7 +184,7 @@ impl AuthSessionOutboxDispatcher {
                         event.event_id,
                         &self.lease_owner,
                         &lease_token.to_string(),
-                        &error.to_string(),
+                        &error,
                         now + chrono::Duration::from_std(self.retry_delay).unwrap_or_default(),
                     )
                     .await?;
@@ -176,6 +194,42 @@ impl AuthSessionOutboxDispatcher {
                 Ok(false)
             }
         }
+    }
+
+    /// Acknowledges self-logout only once deferred cleanup and event publication both succeed.
+    async fn deliver_event(
+        &self,
+        event: &AuthSessionOutboxEntity,
+        updates_event: UpdatesEvent,
+    ) -> Result<(), String> {
+        if event.event_kind == AuthSessionOutboxEventKind::DeviceLogout
+            && event.payload.reason() == "self_logout"
+        {
+            if let Some(cleanup) = self.device_token_cleanup.as_ref() {
+                let removed = DeviceTokenRegistrationService::new()
+                    .recover_device_logout(
+                        cleanup.endpoints.as_ref(),
+                        cleanup.sessions.as_ref(),
+                        DevicePushTokenScope {
+                            tenant_id: event.tenant_id,
+                            app_id: event.app_id,
+                            user_id: event.user_id,
+                            device_id: event.device_id,
+                        },
+                    )
+                    .await
+                    .map_err(|error| error.to_string())?;
+                tracing::debug!(
+                    app_id = event.app_id,
+                    removed,
+                    "device-token logout recovery completed"
+                );
+            }
+        }
+        self.updates_manager
+            .publish_auth_session_outbox_event(updates_event)
+            .await
+            .map_err(|error| error.to_string())
     }
 }
 
