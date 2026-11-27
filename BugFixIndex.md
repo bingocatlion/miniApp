@@ -180,3 +180,4 @@
 | 2026-11-27 | BF-20261127-31 | 受限 IM 角色按协议消息 ID 查询为空 | IM 消息仓储 | 旧入口未设置事务租户 | PG17 合同覆盖 ID、元数据、双向历史与另一租户同 ID | [详情](docs/bugfix/BugFix-20261127-im-message-tenant-scope.md) |
 | 2026-11-27 | BF-20261127-32 | 客户端消息对象接受保留加密模式 | IM 协议校验 | `MessageObject` 校验未检查客户端 `encryption_mode` | 协议模式边界与 PG17 明文网关批次拒绝 | [详情](docs/bugfix/BugFix-20261127-im-client-message-encryption-mode.md) |
 | 2026-11-27 | BF-20261127-33 | 宿主推送凭据入口缺失及必填字段未校验 | IM 租户控制台 | 写入和删除尚未接线，初始实现仅检查对象形状 | PG17 HTTP、KMS 解封、遮盖日志、事务审计和迁移往返 | [详情](docs/bugfix/BugFix-20261127-im-host-push-credentials.md) |
+| 2026-11-27 | BF-20261127-34 | IM 应用角色缺少宿主凭据读取入口 | IM 推送凭据 | 旧通道只加载进程级凭据 | PG17 宿主映射、跨租户、暂停状态和迁移往返 | [详情](docs/bugfix/BugFix-20261127-im-host-push-credential-lookup.md) |

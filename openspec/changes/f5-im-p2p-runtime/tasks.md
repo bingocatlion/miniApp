@@ -74,6 +74,7 @@
 - [x] 5.2 按通道校验凭据字段且任何响应、日志、审计不回显明文；验证缺字段 1001 用例与 `MP_SENTINEL_` 泄漏扫描零命中
   - APNs、FCM 与 Harmony NEXT 服务账号的必填字段验证通过。成功与错误响应、脱敏审计、实际 TRACE 日志没有测试哨兵。Harmony 实际投递由 5.5 跟踪。
 - [ ] 5.3 `push/provider.rs` 增加 `CredentialSource`，从 `push_credential` 解密读取并按 `revision` 缓存 5 分钟（design D9），APNs / FCM 改用该来源；验证 `push_bridge_delivery_test` 仍绿并新增 revision 失效用例
+  - 2026-11-27 迁移 0120 提供按 IM 应用角色执行的窄查询。PG17 验证跨租户和无租户零行、暂停宿主无密文、禁止表直读，并完成 IM 迁移回滚和重放。解封、缓存和提供者接线继续跟踪。
 - [ ] 5.4 `account.registerDevice` / `unregisterDevice` 绑定 `im_user_id`、`im_device_id`、租户并覆盖旧 token；验证覆盖与未认证拒绝两用例通过
 - [ ] 5.5 新写 `push/harmony.rs`（Push Kit REST，OAuth 客户端凭据换 token 并缓存），以录制样本做契约测试；验证 `harmony_push_contract_test` 覆盖成功、401 刷新、token 失效三种响应
 - [ ] 5.6 离线判定只对无在线连接的设备生成推送任务，载荷 `{type:"im", session_ref, unread}` 不含正文；验证“一在线一离线”用例与载荷断言通过

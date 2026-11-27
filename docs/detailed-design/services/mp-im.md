@@ -331,6 +331,8 @@ pub enum ModerationVerdict { Allow, Block { reason: String }, Review }
 - 推送凭据（APNs key、FCM service account、Harmony）按宿主 App 配置：`mp_identity.push_credential(host_app_id, provider, credential_enc)`，经 `tenant.host_apps.push_credentials.put/delete` 配置（属主 `mp-identity.md` §11）。
 - wire2 版本：`wire_major` 当前与上一主版并存 18 个月（api-conventions §8）。
 
+IM 的凭据查找调用 `mp_im.read_host_push_credential(tenant_id, app_id, provider)`。例如宿主 740 的 APNs 查找先进入宿主所属租户事务，再使用该宿主的协议映射读取密文和版本。宿主或租户暂停时，函数只返回停用状态。未设置租户、跨租户或无对应宿主映射时返回零行。`ab_im_app` 的访问权限限于该函数。
+
 集群节点默认每 30 秒更新心跳。连续缺少心跳满 90 秒时进入 `Suspect`，原有分片归属在观察期保留。满 150 秒时进入 `Dead` 并按现有最少负载策略将分片交给活跃节点。测试以可推进的单调时钟验证心跳和状态转换。
 
 编译 `redis-cache` 的 IM 集群默认使用 Redis 注册表。节点和分片分别使用逻辑键 `mp:im:cluster:nodes` 和 `mp:im:cluster:shards`，由平台 `REDIS_KEY_PREFIX` 映射到部署空间。例如 `REDIS_KEY_PREFIX=mp:staging:` 映射为 `mp:staging:im:cluster:nodes` 和 `mp:staging:im:cluster:shards`。需要使用进程内注册表时可设置 `CLUSTER_REGISTRY_BACKEND=inmemory`。显式设置 `CLUSTER_REDIS_PREFIX` 的部署继续用该物理前缀。

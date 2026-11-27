@@ -10,13 +10,14 @@ use actix_web::{test, web, App};
 use diesel::{
     connection::SimpleConnection,
     r2d2::{ConnectionManager, Pool},
-    sql_types::{BigInt, Binary, Bool, Jsonb},
+    sql_types::{BigInt, Binary, Bool, Jsonb, Nullable, Uuid as SqlUuid},
     Connection, PgConnection, QueryableByName, RunQueryDsl,
 };
 use mp_contract::{
     MethodSpec, TenantHostAppsPushCredentialsDelete, TenantHostAppsPushCredentialsPut,
 };
 use mp_server::{
+    repository::diesel_impl::TenantTx,
     roles::Surface,
     security::kms::{KmsEnvelope, LocalKmsEnvelope},
     surfaces::{self, push_credentials::PushCredentialRuntime},
@@ -53,6 +54,18 @@ struct RevisionRow {
 struct RowCount {
     #[diesel(sql_type = BigInt)]
     count: i64,
+}
+
+#[derive(QueryableByName)]
+struct ImCredentialView {
+    #[diesel(sql_type = Nullable<SqlUuid>)]
+    host_app_id: Option<uuid::Uuid>,
+    #[diesel(sql_type = Bool)]
+    active: bool,
+    #[diesel(sql_type = Nullable<BigInt>)]
+    revision: Option<i64>,
+    #[diesel(sql_type = Nullable<Binary>)]
+    credential_enc: Option<Vec<u8>>,
 }
 
 struct Fixture {
@@ -354,4 +367,89 @@ async fn should_require_provider_specific_strings_when_host_credentials_are_uplo
         assert_eq!(accepted["data"], json!({"revision": 1}), "{provider}");
         assert!(!accepted.to_string().contains("MP_SENTINEL_"));
     }
+}
+
+/// IM can resolve a credential only through the app binding in its tenant transaction.
+#[actix_web::test]
+async fn should_limit_push_credential_lookup_to_the_authenticated_im_app() {
+    let mut fixture = Fixture::new();
+    let tenant = console_doubles::TENANT;
+    let foreign = uuid::Uuid::now_v7();
+    assert_eq!(
+        fixture.send(put("fixture-push-host", "apns")).await["code"],
+        0
+    );
+    fixture
+        .owner
+        .batch_execute(&format!(
+            "INSERT INTO public.tenants (id, name, domain, state)
+         VALUES ('{foreign}', 'Other tenant', 'other-push.test', 'active');
+         WITH foreign_host AS (
+             INSERT INTO mp_identity.host_app (tenant_id, host_ref, name, platforms)
+             VALUES ('{foreign}', 'fixture-foreign-host', 'Foreign host', ARRAY['ios'])
+             RETURNING id, tenant_id
+         )
+         INSERT INTO ab_im.tenant_app_id_mappings (tenant_id, app_id, ab_app_id, environment)
+         SELECT tenant_id, 741, id, 'production' FROM foreign_host;
+         INSERT INTO ab_im.tenant_app_id_mappings (tenant_id, app_id, ab_app_id, environment)
+         SELECT tenant_id, 740, id, 'production' FROM mp_identity.host_app
+         WHERE host_ref = 'fixture-push-host';
+         INSERT INTO ab_im.tenant_app_id_mappings (tenant_id, app_id, ab_app_id, environment)
+         VALUES ('{tenant}', 742, ab_im.legacy_ab_app_id('{tenant}', 742), 'production');
+         SET ROLE ab_im_app;"
+        ))
+        .unwrap();
+    assert!(fixture
+        .owner
+        .batch_execute("SELECT * FROM mp_identity.push_credential")
+        .is_err());
+    let read = |db: &mut PgConnection, tenant, app, provider| {
+        diesel::sql_query("SELECT * FROM mp_im.read_host_push_credential($1, $2, $3)")
+            .bind::<SqlUuid, _>(tenant)
+            .bind::<BigInt, _>(app)
+            .bind::<diesel::sql_types::Text, _>(provider)
+            .load::<ImCredentialView>(db)
+    };
+    assert!(read(&mut fixture.owner, tenant, 740, "apns")
+        .unwrap()
+        .is_empty());
+    TenantTx::run_for_app(&mut fixture.owner, 740, |db, tenant| {
+        let own = read(db, tenant, 740, "apns")?;
+        assert_eq!(own.len(), 1);
+        assert!(own[0].host_app_id.is_some() && own[0].active);
+        assert_eq!(own[0].revision, Some(1));
+        assert!(own[0].credential_enc.is_some());
+        let missing = read(db, tenant, 740, "fcm")?;
+        assert_eq!(missing.len(), 1);
+        assert!(missing[0].revision.is_none() && missing[0].credential_enc.is_none());
+        assert!(read(db, foreign, 741, "apns")?.is_empty());
+        assert!(read(db, tenant, 741, "apns")?.is_empty());
+        assert!(read(db, tenant, 740, "unknown")?.is_empty());
+        Ok(())
+    })
+    .unwrap();
+    TenantTx::run_for_app(&mut fixture.owner, 742, |db, tenant| {
+        let legacy = read(db, tenant, 742, "apns")?;
+        assert_eq!(legacy.len(), 1);
+        assert!(legacy[0].host_app_id.is_none() && !legacy[0].active);
+        assert!(legacy[0].revision.is_none() && legacy[0].credential_enc.is_none());
+        Ok(())
+    })
+    .unwrap();
+    fixture
+        .owner
+        .batch_execute(
+            "RESET ROLE;
+         UPDATE mp_identity.host_app SET state = 'suspended' WHERE host_ref = 'fixture-push-host';
+         SET ROLE ab_im_app;",
+        )
+        .unwrap();
+    TenantTx::run_for_app(&mut fixture.owner, 740, |db, tenant| {
+        let suspended = read(db, tenant, 740, "apns")?;
+        assert_eq!(suspended.len(), 1);
+        assert!(suspended[0].host_app_id.is_some() && !suspended[0].active);
+        assert!(suspended[0].revision.is_none() && suspended[0].credential_enc.is_none());
+        Ok(())
+    })
+    .unwrap();
 }

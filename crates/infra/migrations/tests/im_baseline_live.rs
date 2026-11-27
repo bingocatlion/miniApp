@@ -64,6 +64,9 @@ fn should_run_core_then_im_and_keep_core_tables_out_of_ab_im() {
         "NOT has_function_privilege('mp_ops_readonly', 'mp_im.plain_dm_allowed(uuid,bigint,bigint,bigint)', 'EXECUTE')",
         "has_function_privilege('ab_im_app', 'mp_im.peer_certificate_binding(uuid,bigint,bigint,bigint)', 'EXECUTE')",
         "has_function_privilege('ab_im_app', 'mp_im.peer_scope_is_enabled(uuid,bigint)', 'EXECUTE')",
+        "has_function_privilege('ab_im_app', 'mp_im.read_host_push_credential(uuid,bigint,text)', 'EXECUTE')",
+        "NOT has_function_privilege('mp_dist_app', 'mp_im.read_host_push_credential(uuid,bigint,text)', 'EXECUTE')",
+        "NOT has_table_privilege('ab_im_app', 'mp_identity.push_credential', 'SELECT')",
         "has_function_privilege('ab_im_app', 'mp_auth.device_certificate_public_keys(timestamptz,text)', 'EXECUTE')",
         "has_function_privilege('ab_im_app', 'mp_auth.read_device_certificate_status(uuid,uuid,uuid,uuid,bytea,timestamptz,timestamptz)', 'EXECUTE')",
         "NOT has_table_privilege('ab_im_app', 'mp_auth.signing_key', 'SELECT')",
@@ -127,6 +130,7 @@ fn should_run_core_then_im_and_keep_core_tables_out_of_ab_im() {
     assert_all(&[
         "to_regnamespace('ab_im') IS NULL",
         "NOT has_schema_privilege('ab_im_app', 'mp_auth', 'USAGE')",
+        "to_regprocedure('mp_im.read_host_push_credential(uuid,bigint,text)') IS NULL",
         "NOT has_function_privilege('ab_im_app', 'mp_auth.device_certificate_public_keys(timestamptz,text)', 'EXECUTE')",
         &exists("public.users"),
         "(SELECT count(*) FROM public.tenants) = 1",
