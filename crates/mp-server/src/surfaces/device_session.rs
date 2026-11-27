@@ -42,6 +42,20 @@ impl DeviceSessionVerifier {
     pub fn new(pool: DbPool, clock: Arc<dyn Clock>) -> Self {
         Self { pool, clock }
     }
+
+    /// Checks an exact presented session for IM's tenant suspension response.
+    #[cfg(feature = "im")]
+    pub(super) async fn im_tenant_suspended(&self, digest: [u8; 32]) -> Result<bool, JsonApiError> {
+        let pool = self.pool.clone();
+        let now = self.clock.now();
+        web::block(move || {
+            let mut conn = pool.get()?;
+            DeviceSessionRepository::im_tenant_suspended(&mut conn, &digest, now)
+        })
+        .await
+        .map_err(|_| JsonApiError::new(dependency_failure("IM tenant status task")))?
+        .map_err(|_: RepositoryError| JsonApiError::new(dependency_failure("IM tenant status")))
+    }
 }
 
 impl CredentialVerifier for DeviceSessionVerifier {

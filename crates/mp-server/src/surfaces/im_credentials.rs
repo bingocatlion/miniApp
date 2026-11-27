@@ -52,9 +52,18 @@ impl Handle<OauthImCredentials> for DeviceEndpoint {
             .app_data::<web::Data<DeviceSessionVerifier>>()
             .cloned()
             .ok_or_else(|| JsonApiError::new(ErrorCode::ServiceUnavailable))?;
-        WithCredential::new(Issue, verifier.into_inner())
+        let digest = session_digest(&request);
+        let result = WithCredential::new(Issue, verifier.clone().into_inner())
             .handle(request, path, body)
-            .await
+            .await;
+        if let (Err(error), Some(digest)) = (&result, digest) {
+            if error.code == ErrorCode::OAuthTokenRevoked
+                && verifier.im_tenant_suspended(digest).await?
+            {
+                return Err(JsonApiError::new(ErrorCode::TenantSuspended));
+            }
+        }
+        result
     }
 }
 

@@ -165,6 +165,8 @@
     "im/2026-11-27-000126_0126_im_device_credentials/down.sql": "cd13742cfa70cc57ac89e5aa56b9a9900db51bfaebf79834345ad2f720d28cf3",
     "im/2026-11-27-000126_0126_im_device_credentials/up.sql": "48e55c29fe220afa09479d51e62d0a903ed1bd1368ae8c916e10b20a57f9d95a",
     "im/2026-11-27-000127_0127_platform_wire2_device_authority/down.sql": "cf2849f72fc79b3420cfc45436c2b56022d93b1f661a95f6750ce7e555a6b715",
-    "im/2026-11-27-000127_0127_platform_wire2_device_authority/up.sql": "e1a4f1f5383b56f8c9223a3f1ea868d8679de9ee2dbcaf7749b67a885b81782d"
+    "im/2026-11-27-000127_0127_platform_wire2_device_authority/up.sql": "e1a4f1f5383b56f8c9223a3f1ea868d8679de9ee2dbcaf7749b67a885b81782d",
+    "im/2026-11-27-000128_0128_im_credential_tenant_suspension/down.sql": "9f5fed7739b9baed90457cfe129ee8c37ff3f04d60f4bb51e2ccf5e3931ef276",
+    "im/2026-11-27-000128_0128_im_credential_tenant_suspension/up.sql": "6c5ed8cd0e6771041b289318cfdbd6441040309799d5bb8c9f955874285db4ac"
   }
 }

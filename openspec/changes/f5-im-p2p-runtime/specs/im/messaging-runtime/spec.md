@@ -55,8 +55,16 @@
 - **THEN** 两次返回的 `im_user_id` 与 `im_device_id` 相同，`protocol_token` 不同
 
 #### Scenario: 用户 token 缺少 im.session
-- **WHEN** 调用方使用 scope 不含 `im.session` 的 `mpat_` 调用 `oauth.im.credentials`
+- **WHEN** 调用方使用 scope 不含 `im.session` 的 `mpat_`，并附有效设备会话调用 `oauth.im.credentials`
 - **THEN** 返回 HTTP 403、`code=3801`
+
+#### Scenario: 用户 token 换取与设备绑定的 IM 凭据
+- **WHEN** `Bearer mpat_` 持有 `im.session`，`X-Device-Session` 属于同一租户和账号，小程序在该设备宿主的运行授权有效，且设备公钥签名证明有效
+- **THEN** 签发绑定该设备和宿主的 IM 凭据，原访问令牌与设备会话都能使 IM 授权失效
+
+#### Scenario: 拒绝其他账号或宿主的设备会话
+- **WHEN** `Bearer mpat_` 和 `X-Device-Session` 指向不同租户或账号，或小程序在该设备宿主没有运行授权
+- **THEN** 拒绝签发，且不分配 IM 标识
 
 ### Requirement: 设备会话签名绑定 Noise 公钥
 设备会话路径 SHALL 要求 `X-Wire2-Device-Key` 携带 32 字节 X25519 公钥和 `X-Wire2-Device-Proof` 携带 64 字节 Ed25519 签名，两者均为十六进制。签名密钥 MUST 为当前设备会话已登记的设备密钥。签名输入按顺序连接 `mp-im:wire2-device-key:v1` ASCII 字节、一个零字节、完整 `mpdv_` 的 SHA-256 摘要和原始 X25519 公钥。
@@ -79,6 +87,14 @@
 #### Scenario: 宿主 App 未启用 IM
 - **WHEN** 设备所属宿主 App 在 `ab_im.tenant_app_id_mappings` 中无当前环境的映射
 - **THEN** 返回 `code=3800`、`details.reason=host_not_enabled`
+
+#### Scenario: 租户关闭 IM scope
+- **WHEN** 租户禁用 `im.session`，其用户携带有效设备会话换取凭据
+- **THEN** 返回 HTTP 403、`code=3801`、`details.reason=tenant_disabled`，IM 标识无新增
+
+#### Scenario: 所属租户暂停
+- **WHEN** 用户凭所属租户尚未到期的设备令牌换取凭据，而租户当前处于暂停状态
+- **THEN** 返回 HTTP 403、`code=1301`，IM 标识无新增
 
 ### Requirement: IM 账号由 mp_user 派生且不可另行注册
 每个 `mp_user` 在 IM 中 SHALL 至多对应一个协议用户。首次签发凭据时分配 `im_user_id`，写入 `mp_im.user_map(mp_user_id, im_user_id, tenant_id)`。IM 展示资料 SHALL 按请求从该映射关联的 `mp_auth.mp_user` 读取，并受当前租户和宿主限制。协议 `device_id` SHALL 由 `device_key` 确定性派生。并发首次请求 MUST 只产生一个映射。

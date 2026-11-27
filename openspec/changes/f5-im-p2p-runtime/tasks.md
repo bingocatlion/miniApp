@@ -44,7 +44,8 @@
 - [x] 3.4 实现 `oauth.im.credentials` 设备会话路径：校验 `mpdv_` 已绑定 `mp_user`，签发 `aud=mp-im`、TTL 900s 的 `protocol_token`，返回 spec 所列字段；验证 L2 `should_issue_im_credentials_when_device_session_bound` 通过。依赖：f3 任务 6.1（租户密钥）、7.6、7.7（设备会话）、8.1、8.2（终端用户映射）；任务 1.3、3.3
   - 2026-11-27 使用 PG17.12 和实际 Auth 进程验证签发、短期会话、稳定 ID、JWT 验签和证书条件返回。用户确认关闭 P2P 时省略设备证书。见 [签发验收](../../../docs/bugfix/BugFix-20261127-im-device-credential-issuance.md)。
 - [ ] 3.5 实现用户 token 路径（`mpat_` 且 scope 含 `im.session`，缺 scope 返回 3801）；验证 L2 两个用例通过（测试用 token 由 `test_support` 直接写 `mp_auth.access_token`）
-- [ ] 3.6 实现失败关闭条件：未绑定用户 3801 `account_not_bound`、设备 / 会话吊销 3414、宿主未开通 3800 `host_not_enabled`、租户禁用 `im.session` 3801 `tenant_disabled`、租户封禁 1301；验证 `rstest` 表驱动 5 个 case 全绿且失败时 `user_map` 无新行
+- [x] 3.6 实现失败关闭条件：未绑定用户 3801 `account_not_bound`、设备 / 会话吊销 3414、宿主未开通 3800 `host_not_enabled`、租户禁用 `im.session` 3801 `tenant_disabled`、租户封禁 1301；验证 `rstest` 表驱动 5 个 case 全绿且失败时 `user_map` 无新行
+  - 受限 PostgreSQL 17.12 下五种 HTTP 拒绝均通过，未分配用户、设备或会话引用。0128 往返验证通过。见 [验收记录](../../../docs/bugfix/BugFix-20261127-im-credential-tenant-suspension.md)。
 - [ ] 3.7 以 `PlatformSessionAuthenticator` 替换 `BackendSessionAuthenticator`（design D4）：认证与 resume 均检查 `device_session` / `access_token` 未吊销未过期，存储故障返回 `UNAVAILABLE` 1000ms；验证 `wire2_auth` 单测与握手集成测试（Noise_XK、过期 token 被拒）通过
   - 设备会话已完成签名绑定和实时授权校验。用户确认用登记的 Ed25519 设备密钥签署独立的 X25519 Noise 公钥，并保留租户 HMAC 设备号。`mpat_` 底层授权待 3.5 接入。见 [设备路径验收](../../../docs/bugfix/BugFix-20261127-im-platform-wire2-device-proof.md)。
 - [ ] 3.8 从 `MethodRegistry` 移除上游注册 / 登录 / 验证码 / passkey / Web token 入口，更新 `rpc_stub_inventory_contract_test` 清单快照；验证 `auth.signUp` 返回 `METHOD_NOT_SUPPORTED` 且平台终端用户及 IM 映射行数不变

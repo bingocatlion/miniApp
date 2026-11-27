@@ -283,6 +283,32 @@ impl DeviceSessionRepository {
         .get_result(conn)?)
     }
 
+    /// Distinguishes tenant suspension for a known bearer denied by IM credential issuance.
+    #[cfg(feature = "im")]
+    pub(crate) fn im_tenant_suspended(
+        conn: &mut PgConnection,
+        digest: &[u8; 32],
+        now: DateTime<Utc>,
+    ) -> Result<bool, RepositoryError> {
+        #[derive(QueryableByName)]
+        struct Status {
+            #[diesel(sql_type = Bool)]
+            suspended: bool,
+        }
+
+        let status: Status = diesel::sql_query(
+            "SELECT mp_im.is_device_credential_tenant_suspended($1, $2) AS suspended",
+        )
+        .bind::<Binary, _>(RedactedBind(digest.as_slice()))
+        .bind::<Timestamptz, _>(now)
+        .get_result(conn)?;
+        tracing::debug!(
+            suspended = status.suspended,
+            "checked IM credential tenant suspension"
+        );
+        Ok(status.suspended)
+    }
+
     /// Reuses live device authority and loads the public key and current P2P policy.
     pub(crate) fn certificate_authority(
         conn: &mut PgConnection,

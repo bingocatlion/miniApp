@@ -820,6 +820,186 @@ async fn wait_for_platform_resume(conn: &mut PgConnection, session: Uuid) {
     }).await.expect("persist the authorization scope for Wire2 resume");
 }
 
+/// Confirms a denied OAuth exchange leaves the IM identity registry untouched.
+#[rstest::rstest]
+#[case::tenant_suspended(
+    "UPDATE public.tenants SET state = 'suspended' WHERE domain = 'im-denials.example';",
+    403,
+    1301,
+    None
+)]
+#[case::account_not_bound(
+    "UPDATE mp_auth.device_session SET user_id = NULL;",
+    403,
+    3801,
+    Some("account_not_bound")
+)]
+#[case::device_revoked("UPDATE mp_auth.device_key SET state = 'revoked';", 401, 3414, None)]
+#[case::host_not_enabled(
+    "DELETE FROM ab_im.tenant_app_id_mappings WHERE app_id = 714;",
+    404,
+    3800,
+    Some("host_not_enabled")
+)]
+#[case::tenant_disabled(
+    "INSERT INTO mp_saas.tenant_settings (tenant_id, auth_policy)
+      SELECT id, '{\"disabled_scopes\":[\"im.session\"]}'::jsonb
+      FROM public.tenants WHERE domain = 'im-denials.example';",
+    403,
+    3801,
+    Some("tenant_disabled")
+)]
+#[actix_web::test]
+async fn should_deny_im_credentials_without_allocating_identity_when_authority_rejected(
+    #[case] reject_authority: &str,
+    #[case] expected_status: u16,
+    #[case] expected_code: i64,
+    #[case] expected_reason: Option<&str>,
+) {
+    use std::{collections::BTreeSet, sync::Arc};
+
+    use actix_web::{http::header, test, web, App};
+    use chrono::Utc;
+    use diesel::r2d2::{ConnectionManager, Pool};
+    use ed25519_dalek::{Signer, SigningKey};
+    use mp_kernel::ids::{OpaqueToken, TokenPrefix};
+    use mp_server::{
+        config::AppConfig,
+        roles::Surface,
+        security::kms::LocalKmsEnvelope,
+        services::{
+            device_certificate::DeviceCertificateService,
+            im_credentials::{ImCredentialService, ImCredentialSettings},
+            tenant_key::TenantKeyService,
+        },
+        surfaces::{self, device_session::DeviceSessionVerifier, SurfaceChains},
+        worker::SystemClock,
+    };
+
+    // given
+    let url = pg_test_db::fresh_database_url("im_credential_denials");
+    let mut seed = PgConnection::establish(&url).unwrap();
+    let tenant = Uuid::now_v7();
+    let host = Uuid::now_v7();
+    let device = Uuid::now_v7();
+    let user = Uuid::now_v7();
+    let token = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+    let digest = token.hash();
+    let digest_hex = hex::encode(digest);
+    let device_signer = SigningKey::from_bytes(&[0x42; 32]);
+    let public_key = hex::encode(device_signer.verifying_key().to_bytes());
+    let now = Utc::now();
+    seed.batch_execute(&format!(
+        "INSERT INTO public.tenants (id, name, domain) VALUES ('{tenant}', 'IM OAuth', 'im-denials.example');
+         INSERT INTO mp_identity.host_app (id, tenant_id, host_ref, name, platforms, user_source)
+         VALUES ('{host}', '{tenant}', 'hosts_im_denials', 'IM denial host', ARRAY['web'], 'native');
+         INSERT INTO mp_auth.mp_user (id, tenant_id, user_ref, source)
+         VALUES ('{user}', '{tenant}', 'im-denial-user', 'native');
+         INSERT INTO mp_auth.device_key (id, tenant_id, host_app_id, user_id, device_hash, public_key)
+         VALUES ('{device}', '{tenant}', '{host}', '{user}', decode(repeat('01', 32), 'hex'), decode('{public_key}', 'hex'));
+         INSERT INTO mp_auth.device_session (token_hash, tenant_id, device_key_id, user_id, created_at, expires_at)
+         VALUES (decode('{digest_hex}', 'hex'), '{tenant}', '{device}', '{user}', '{now}', '{now}'::timestamptz + interval '1 hour');
+         INSERT INTO ab_im.tenant_app_id_mappings (tenant_id, app_id, ab_app_id, environment)
+         VALUES ('{tenant}', 714, '{host}', 'production');
+         {reject_authority}"
+    )).unwrap();
+
+    let pool = Pool::builder()
+        .max_size(2)
+        .build(ConnectionManager::new(format!(
+            "{url}&options=-c%20role%3Dmp_auth_app"
+        )))
+        .unwrap();
+    let keys = tempfile::tempdir().unwrap();
+    let key_file = keys.path().join("key");
+    std::fs::write(&key_file, [0x17; 32]).unwrap();
+    let kms = Arc::new(LocalKmsEnvelope::from_file("development", &key_file).unwrap());
+    let config = AppConfig::load_from(
+        keys.path(),
+        &[
+            ("KMS_BACKEND".into(), "local".into()),
+            (
+                "DEVICE_CERT_SIGNING_KEY_REF".into(),
+                format!("local:{}", key_file.display()),
+            ),
+        ]
+        .into_iter()
+        .collect(),
+    )
+    .unwrap();
+    let signer = Arc::new(
+        config
+            .kms
+            .open_device_certificate_key("development")
+            .unwrap()
+            .unwrap(),
+    );
+    let settings = ImCredentialSettings::new(
+        "wss://im.example.test/ws".into(),
+        [0x53; 32],
+        "production",
+        900,
+    )
+    .unwrap();
+    let clock = Arc::new(SystemClock);
+    let service = ImCredentialService::new(
+        pool.clone(),
+        TenantKeyService::new(pool.clone(), kms, "im-test-wrap"),
+        DeviceCertificateService::new(pool.clone(), signer, clock.clone()),
+        &[0x31; 32],
+        settings,
+        clock.clone(),
+    );
+    let mut chains = SurfaceChains::offline();
+    chains.features.im = true;
+    let served = BTreeSet::from([Surface::OAuth]);
+    let app = test::init_service(
+        App::new()
+            .app_data(web::Data::new(DeviceSessionVerifier::new(pool, clock)))
+            .app_data(web::Data::new(service))
+            .configure(|cfg| surfaces::configure(cfg, &served, &chains, surfaces::mount_all)),
+    )
+    .await;
+    let noise_key = im_protocol::wire2::keys::x25519_public(&[0x7a; 32]);
+    let input = mp_kernel::im_device_proof::signing_input(&digest, &noise_key);
+    let request = test::TestRequest::post()
+        .uri("/oauth2/im:credentials")
+        .insert_header((header::AUTHORIZATION, format!("Device {}", token.expose())))
+        .insert_header(("X-Wire2-Device-Key", hex::encode(noise_key)))
+        .insert_header((
+            "X-Wire2-Device-Proof",
+            hex::encode(device_signer.sign(&input).to_bytes()),
+        ))
+        .set_json(serde_json::json!({}))
+        .to_request();
+
+    // when
+    let response = test::call_service(&app, request).await;
+
+    // then
+    let status = response.status().as_u16();
+    let body: serde_json::Value = test::read_body_json(response).await;
+    assert_eq!(
+        (status, body["code"].as_i64()),
+        (expected_status, Some(expected_code))
+    );
+    assert_eq!(body["details"]["reason"].as_str(), expected_reason);
+
+    #[derive(QueryableByName)]
+    struct AllocationCount {
+        #[diesel(sql_type = BigInt)]
+        total: i64,
+    }
+    let rows = diesel::sql_query(
+        "SELECT (SELECT count(*) FROM mp_im.user_map)
+              + (SELECT count(*) FROM ab_im.device_ids WHERE device_key_id IS NOT NULL)
+              + (SELECT count(*) FROM mp_auth.device_session WHERE im_session_id IS NOT NULL) AS total",
+    )
+    .get_result::<AllocationCount>(&mut seed)
+    .unwrap();
+    assert_eq!(rows.total, 0);
+}
+
 /// Confirms stable key bindings and preserves a prior legacy reservation at a colliding ID.
 #[test]
 fn should_derive_same_device_id_when_same_device_key() {
