@@ -345,6 +345,14 @@ HarmonyOS NEXT/5.x 使用 Push Kit v3。`token_type=13` 选择 Harmony，设备�
 
 首次投递遇到 503 等暂时故障时，消费者按宿主租户写入待重试记录。默认等 60 秒执行第一次重试，后续分别等 120 和 240 秒。第三次仍暂时失败时立即记终态。重放同一消息和设备端点只保留原记录，已认领或已结束的任务保持原状态。原生端点重试时仍核对原端点版本。PostgreSQL 写入可用 `ab_im_app`，全局轮询使用具备 `ab_im_worker` 权限的连接。`EXTERNAL_PUSH_RETRY_WORKER_ENABLED` 默认有效，已有关闭配置可暂停消费。
 
+PostgreSQL IM 部署先应用 `im` 迁移，再启动连接数据库的 Updates 运行时。运行时要求 `search_path` 将 Updates 表解析到 `ab_im`，并校验迁移安装的表。服务登录继承 `ab_im_app`，仅在重试扫描、认领和状态更新的事务内切换到 `ab_im_worker`。例如以下 PostgreSQL 17 命令使用 `im_service_login` 表示实际服务登录。
+
+```sql
+GRANT ab_im_app TO im_service_login;
+GRANT ab_im_worker TO im_service_login WITH INHERIT FALSE, SET TRUE;
+ALTER ROLE im_service_login SET search_path = ab_im, public;
+```
+
 集群节点默认每 30 秒更新心跳。连续缺少心跳满 90 秒时进入 `Suspect`，原有分片归属在观察期保留。满 150 秒时进入 `Dead` 并按现有最少负载策略将分片交给活跃节点。测试以可推进的单调时钟验证心跳和状态转换。
 
 编译 `redis-cache` 的 IM 集群默认使用 Redis 注册表。节点和分片分别使用逻辑键 `mp:im:cluster:nodes` 和 `mp:im:cluster:shards`，由平台 `REDIS_KEY_PREFIX` 映射到部署空间。例如 `REDIS_KEY_PREFIX=mp:staging:` 映射为 `mp:staging:im:cluster:nodes` 和 `mp:staging:im:cluster:shards`。需要使用进程内注册表时可设置 `CLUSTER_REGISTRY_BACKEND=inmemory`。显式设置 `CLUSTER_REDIS_PREFIX` 的部署继续用该物理前缀。

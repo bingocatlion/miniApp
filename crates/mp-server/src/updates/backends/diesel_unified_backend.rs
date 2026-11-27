@@ -11,9 +11,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 #[cfg(feature = "diesel")]
 use diesel::r2d2::{ConnectionManager, Pool, PooledConnection};
 #[cfg(feature = "diesel")]
-use diesel::sql_types::{BigInt, Int4, Nullable, Text};
+use diesel::sql_types::{Array, BigInt, Bool, Int4, Nullable, Text};
 #[cfg(feature = "diesel")]
-use diesel::{sql_query, QueryableByName, RunQueryDsl};
+use diesel::{sql_query, Connection, QueryableByName, RunQueryDsl};
 #[cfg(feature = "diesel")]
 use im_protocol::protocol::UkUpdate;
 #[cfg(feature = "diesel")]
@@ -26,6 +26,8 @@ use diesel::connection::SimpleConnection;
 use crate::db::DbConnection;
 #[cfg(feature = "diesel")]
 use crate::repository::diesel_impl::tenant_tx::TenantTx;
+#[cfg(feature = "diesel")]
+use crate::repository::RepositoryError;
 #[cfg(feature = "diesel")]
 use crate::updates::config::UpdatesPoolConfig;
 #[cfg(feature = "diesel")]
@@ -574,12 +576,15 @@ impl DieselUpdatesBackend {
         )
     }
 
-    /// 自动创建所有 Updates 需要的表（`CREATE TABLE IF NOT EXISTS`）。
+    /// Validates the migrated IM schema or initializes a legacy standalone schema.
     fn ensure_schema(&self) -> Result<(), String> {
         let mut conn = self
             .pool
             .get()
             .map_err(|e| format!("ensure_schema connection: {e}"))?;
+        if Self::validate_migrated_schema(&mut conn)? {
+            return Ok(());
+        }
         #[cfg(feature = "diesel-backend")]
         {
             conn.batch_execute("BEGIN")
@@ -638,6 +643,50 @@ impl DieselUpdatesBackend {
         Ok(())
     }
 
+    /// Validates that every unqualified Updates relation resolves to its migrated IM table.
+    fn validate_migrated_schema(conn: &mut DbConnection) -> Result<bool, String> {
+        #[derive(QueryableByName)]
+        struct MigrationCheck {
+            #[diesel(sql_type = Nullable<Array<Text>>)]
+            unavailable_tables: Option<Vec<String>>,
+        }
+
+        let tables = vec![
+            "pts_counters",
+            LEGACY_SEQ_COUNTERS_TABLE,
+            ACCOUNT_SEQ_COUNTERS_TABLE,
+            DELIVERY_SEQ_COUNTERS_TABLE,
+            "qts_counters",
+            "pts_messages",
+            "qts_messages",
+            "channel_pts_messages",
+            "seq_queue",
+            "cleanup_tasks",
+            "push_progress",
+            "delivery_msg_id_map",
+            "event_dedup",
+            "external_push_failures",
+        ];
+        let check: MigrationCheck = sql_query(
+            "SELECT CASE WHEN to_regnamespace('ab_im') IS NOT NULL THEN ARRAY(
+                SELECT name FROM unnest($1::text[]) AS names(name)
+                WHERE to_regclass(format('ab_im.%I', name)) IS NULL
+                   OR to_regclass(name) IS DISTINCT FROM to_regclass(format('ab_im.%I', name))
+             ) END AS unavailable_tables",
+        )
+        .bind::<Array<Text>, _>(&tables)
+        .get_result(conn)
+        .map_err(|error| format!("check migrated Updates schema: {error}"))?;
+        match check.unavailable_tables {
+            None => Ok(false),
+            Some(names) if names.is_empty() => Ok(true),
+            Some(names) => Err(format!(
+                "Updates requires the migrated ab_im tables in search_path; unavailable: {}",
+                names.join(", ")
+            )),
+        }
+    }
+
     fn connection(&self) -> Result<UnifiedPooledConn, UpdatesStorageError> {
         let mut conn = self
             .pool
@@ -658,6 +707,32 @@ impl DieselUpdatesBackend {
         }
     }
 
+    /// Limits cross-tenant push queue access to transactions that scan or update retry jobs.
+    fn with_push_retry_conn<T, F>(&self, op: &str, f: F) -> Result<T, UpdatesStorageError>
+    where
+        F: FnOnce(&mut DbConnection) -> Result<T, diesel::result::Error>,
+    {
+        #[derive(QueryableByName)]
+        struct RetryTableScope {
+            #[diesel(sql_type = Bool)]
+            platform: bool,
+        }
+
+        let mut conn = self.connection()?;
+        conn.transaction::<_, RepositoryError, _>(|conn| {
+            let scope: RetryTableScope = sql_query(
+                "SELECT coalesce(to_regclass('external_push_failures')
+                    = to_regclass('ab_im.external_push_failures'), false) AS platform",
+            )
+            .get_result(conn)?;
+            if scope.platform {
+                TenantTx::enter_worker_role(conn, "ab_im")?;
+            }
+            Ok(f(conn)?)
+        })
+        .map_err(|error| UpdatesStorageError::QueryFailed(format!("{op}: {error}")))
+    }
+
     fn update_external_push_failure_terminal_state(
         &self,
         failure_key: &str,
@@ -671,7 +746,7 @@ impl DieselUpdatesBackend {
             SET status = $1, next_retry_at = NULL, last_error = $2, next_retry_at_or_status = $3 \
             WHERE failure_id = $4";
 
-        self.with_conn("update_external_push_failure_terminal_state", |conn| {
+        self.with_push_retry_conn("update_external_push_failure_terminal_state", |conn| {
             sql_query(sql)
                 .bind::<Text, _>(status_text)
                 .bind::<Nullable<Text>, _>(last_error)
@@ -2246,7 +2321,7 @@ impl ExternalPushFailureStore for DieselUpdatesBackend {
                 OR (status = 'retrying' AND next_retry_at <= $1) \
             ORDER BY COALESCE(next_retry_at, first_failed_at) ASC LIMIT $2";
 
-        let rows = self.with_conn("list_due_external_push_failures", |conn| {
+        let rows = self.with_push_retry_conn("list_due_external_push_failures", |conn| {
             let query = sql_query(sql)
                 .bind::<BigInt, _>(now_unix_seconds)
                 .bind::<BigInt, _>(limit);
@@ -2269,7 +2344,7 @@ impl ExternalPushFailureStore for DieselUpdatesBackend {
             SET status = $1, attempt_count = $2, next_retry_at = $3, next_retry_at_or_status = $4 \
             WHERE failure_id = $5";
 
-        self.with_conn("mark_external_push_failure_retrying", |conn| {
+        self.with_push_retry_conn("mark_external_push_failure_retrying", |conn| {
             sql_query(sql)
                 .bind::<Text, _>(status_text)
                 .bind::<Int4, _>(attempt)
@@ -2298,7 +2373,7 @@ impl ExternalPushFailureStore for DieselUpdatesBackend {
             SET status = $1, attempt_count = $2, next_retry_at = $3, next_retry_at_or_status = $4 \
             WHERE failure_id = $5 AND status = $6 AND attempt_count = $7";
 
-        self.with_conn("claim_external_push_failure_retrying", |conn| {
+        self.with_push_retry_conn("claim_external_push_failure_retrying", |conn| {
             let affected = sql_query(sql)
                 .bind::<Text, _>(status_text)
                 .bind::<Int4, _>(attempt)
@@ -2327,7 +2402,7 @@ impl ExternalPushFailureStore for DieselUpdatesBackend {
             SET status = $1, next_retry_at = $2, next_retry_at_or_status = $3 \
             WHERE failure_id = $4 AND status = $5 AND attempt_count = $6 AND next_retry_at <= $7";
 
-        self.with_conn("recover_expired_external_push_failure_retry", |conn| {
+        self.with_push_retry_conn("recover_expired_external_push_failure_retry", |conn| {
             let affected = sql_query(sql)
                 .bind::<Text, _>(pending_text)
                 .bind::<BigInt, _>(now_unix_seconds)
@@ -2357,7 +2432,7 @@ impl ExternalPushFailureStore for DieselUpdatesBackend {
                 last_error = $5, provider_error = $6, next_retry_at_or_status = $7 \
             WHERE failure_id = $8";
 
-        self.with_conn("reschedule_external_push_failure_pending", |conn| {
+        self.with_push_retry_conn("reschedule_external_push_failure_pending", |conn| {
             sql_query(sql)
                 .bind::<Text, _>(status_text)
                 .bind::<Int4, _>(attempt)

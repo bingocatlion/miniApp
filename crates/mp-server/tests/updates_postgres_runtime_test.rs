@@ -8,7 +8,9 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use async_trait::async_trait;
+use diesel::connection::SimpleConnection;
 use diesel::r2d2::{ConnectionManager, Pool};
+use diesel::Connection;
 use im_protocol::protocol::{
     peer, uk_message, uk_update, MessageZymixCtor, Peer, PeerUserCtor, UkMessage, UkUpdate,
     UpdateNewMessageCtor,
@@ -634,6 +636,91 @@ async fn postgres_transient_push_queues_three_retries_with_exponential_backoff()
     queue.enqueue_retry(first).unwrap();
     assert_eq!(worker.run_once(first_due + 1_000).await.unwrap().due, 0);
     assert_eq!(queue.list_failures(10).unwrap(), records);
+}
+
+/// Uses the deployed constructor with a PostgreSQL login that has no DDL or inherited worker rights.
+#[tokio::test]
+async fn postgres_retry_worker_uses_transaction_role_from_restricted_startup() {
+    let url = fresh_updates_postgres_url("push_worker_role");
+    let role = format!("im_push_{}", uuid::Uuid::new_v4().simple());
+    let password = uuid::Uuid::new_v4().simple().to_string();
+    let mut admin = mp_server::db::DbConnection::establish(&url).unwrap();
+    admin
+        .batch_execute(&format!(
+            "CREATE ROLE {role} LOGIN PASSWORD '{password}';
+         GRANT ab_im_app TO {role};
+         GRANT ab_im_worker TO {role} WITH INHERIT FALSE, SET TRUE;"
+        ))
+        .unwrap();
+    let mut restricted = url::Url::parse(&url).unwrap();
+    restricted.set_username(&role).unwrap();
+    restricted.set_password(Some(&password)).unwrap();
+    let config = UpdatesPoolConfig {
+        max_size: 1,
+        min_idle: None,
+        ..Default::default()
+    };
+    let backend = Arc::new(
+        DieselUpdatesBackend::from_url_with_config(
+            restricted.as_str(),
+            Duration::from_secs(300),
+            &config,
+        )
+        .expect("startup should use the existing migrated IM schema"),
+    );
+    let wrong_path = format!("{restricted}&options=-c%20search_path%3Dpublic");
+    let startup_error =
+        DieselUpdatesBackend::from_url_with_config(&wrong_path, Duration::from_secs(300), &config)
+            .err()
+            .expect("the configured search path must resolve the IM tables");
+    assert!(startup_error.contains("requires the migrated ab_im tables in search_path"));
+
+    let suffix = unique_suffix("push_worker_role");
+    let record = external_push_failure_record(&suffix, 100);
+    let device_id = record.device_id.unwrap();
+    let user_id = record.user_id;
+    backend.enqueue_retry(record.clone()).unwrap();
+    assert!(backend.list_failures(10).unwrap().is_empty());
+
+    let resolver = Arc::new(InMemoryExternalPushTokenResolver::new());
+    resolver.insert(test_resolved_device_push_token(
+        record.app_id,
+        user_id,
+        device_id,
+        DevicePushProvider::Fcm,
+        "worker-role-device",
+    ));
+    let provider = Arc::new(RecordingProvider {
+        calls: AtomicUsize::new(0),
+        result: PushResult::Sent,
+    });
+    let worker = ExternalPushRetryWorker::new(
+        backend.clone(),
+        resolver,
+        vec![provider.clone()],
+        ExternalPushRetryWorkerConfig::default(),
+    );
+    assert_eq!(worker.run_once(99).await.unwrap().due, 0);
+    let report = worker.run_once(100).await.unwrap();
+    assert_eq!(report.retrying, 1);
+    assert_eq!(report.succeeded, 1);
+    assert_eq!(provider.calls.load(Ordering::Relaxed), 1);
+    assert!(backend.list_failures(10).unwrap().is_empty());
+
+    let rows = open_postgres_backend(&url).list_failures(10).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].failure_key(), record.failure_key());
+    assert_eq!(rows[0].status, ExternalPushFailureStatus::Succeeded);
+
+    admin
+        .batch_execute(&format!("REVOKE ab_im_worker FROM {role}"))
+        .unwrap();
+    let error = worker
+        .run_once(101)
+        .await
+        .expect_err("worker requires an explicit role grant");
+    assert!(error.to_string().contains("permission denied to set role"));
+    assert!(backend.list_failures(10).unwrap().is_empty());
 }
 
 #[test]
