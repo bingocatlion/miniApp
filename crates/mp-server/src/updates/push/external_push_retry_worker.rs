@@ -13,6 +13,7 @@ use crate::updates::push::external_push_failure_store::{
 use crate::updates::push::external_push_token_resolver::visible_endpoints;
 use crate::updates::push::provider::{ExternalPushProvider, PushPayload, PushResult};
 use crate::updates::push::{ExternalPushTokenResolver, ResolvedExternalPushTarget};
+use crate::updates::traits::push_delivery::PushDeliveryBridge;
 use crate::updates::types::UpdatesStorageError;
 
 /// 外部 push 重试 worker 配置。
@@ -109,6 +110,7 @@ pub struct ExternalPushRetryWorker {
     providers: Vec<Arc<dyn ExternalPushProvider>>,
     config: ExternalPushRetryWorkerConfig,
     metrics: Option<Arc<dyn ExternalPushRetryMetricsSink>>,
+    push_delivery: Option<Arc<dyn PushDeliveryBridge>>,
     #[cfg(feature = "diesel-backend")]
     plain_dm_push_pool: Option<crate::db::DbPool>,
 }
@@ -145,9 +147,16 @@ impl ExternalPushRetryWorker {
             providers,
             config,
             metrics,
+            push_delivery: None,
             #[cfg(feature = "diesel-backend")]
             plain_dm_push_pool: None,
         }
+    }
+
+    /// Shares the live delivery bridge used by first-attempt device selection.
+    pub(crate) fn with_push_delivery(mut self, bridge: Arc<dyn PushDeliveryBridge>) -> Self {
+        self.push_delivery = Some(bridge);
+        self
     }
 
     /// Resolves v2 jobs from canonical account PTS and current dialog state.
@@ -333,6 +342,34 @@ impl ExternalPushRetryWorker {
             return Ok(());
         };
 
+        if let Some(bridge) = &self.push_delivery {
+            match bridge
+                .online_update_devices(record.app_id, record.user_id)
+                .await
+            {
+                Ok(Some(online)) if online.contains(&device_id) => {
+                    self.store.mark_terminal(&failure_key, "device_online")?;
+                    report.terminal += 1;
+                    tracing::debug!(
+                        app_id = record.app_id,
+                        "skipped IM push retry for an online device"
+                    );
+                    return Ok(());
+                }
+                Ok(Some(_)) => {}
+                Ok(None) | Err(_) => {
+                    self.retry_transient(
+                        &failure_key,
+                        attempt,
+                        now_unix_seconds,
+                        "device_presence_unavailable",
+                        report,
+                    )?;
+                    return Ok(());
+                }
+            }
+        }
+
         match target.send(provider.as_ref(), &payload).await {
             PushResult::Sent => {
                 self.store.mark_succeeded(&failure_key)?;
@@ -355,20 +392,8 @@ impl ExternalPushRetryWorker {
                 }
                 report.terminal += 1;
             }
-            PushResult::Transient(_) if attempt >= self.config.max_attempts => {
-                self.store
-                    .mark_terminal(&failure_key, "retry_attempts_exhausted")?;
-                report.terminal += 1;
-            }
             PushResult::Transient(error) => {
-                let due = next_retry_at(
-                    now_unix_seconds,
-                    self.config.base_backoff_seconds,
-                    attempt.saturating_add(1),
-                );
-                self.store
-                    .reschedule_pending(&failure_key, attempt, due, &error)?;
-                report.rescheduled += 1;
+                self.retry_transient(&failure_key, attempt, now_unix_seconds, &error, report)?;
             }
             PushResult::Unavailable(_) => {
                 self.store
@@ -377,6 +402,32 @@ impl ExternalPushRetryWorker {
             }
         }
 
+        Ok(())
+    }
+
+    /// Applies the same bounded backoff to a supplier failure or an inconclusive presence check.
+    fn retry_transient(
+        &self,
+        failure_key: &str,
+        attempt: u32,
+        now_unix_seconds: i64,
+        error: &str,
+        report: &mut ExternalPushRetryWorkerReport,
+    ) -> Result<(), UpdatesStorageError> {
+        if attempt >= self.config.max_attempts {
+            self.store
+                .mark_terminal(failure_key, "retry_attempts_exhausted")?;
+            report.terminal += 1;
+        } else {
+            let due = next_retry_at(
+                now_unix_seconds,
+                self.config.base_backoff_seconds,
+                attempt.saturating_add(1),
+            );
+            self.store
+                .reschedule_pending(failure_key, attempt, due, error)?;
+            report.rescheduled += 1;
+        }
         Ok(())
     }
 
@@ -599,6 +650,57 @@ mod tests {
             "token-7",
         ));
         resolver
+    }
+
+    struct UnconfirmedPresence;
+
+    #[async_trait::async_trait]
+    impl PushDeliveryBridge for UnconfirmedPresence {
+        /// Simulates a registered peer that cannot confirm its online devices.
+        async fn online_update_devices(
+            &self,
+            _app_id: i64,
+            _user_id: i64,
+        ) -> Result<Option<std::collections::HashSet<i64>>, &'static str> {
+            Err("peer presence timeout")
+        }
+    }
+
+    /// An unavailable membership view cannot send a retry or leave a permanently due job.
+    #[tokio::test]
+    async fn should_back_off_when_device_presence_cannot_be_confirmed() {
+        // given
+        let store = Arc::new(InMemoryExternalPushFailureStore::new(10));
+        store.save_failure(pending_record(0, 100)).unwrap();
+        let provider = Arc::new(StaticProvider {
+            name: "fcm",
+            result: PushResult::Sent,
+            calls: AtomicUsize::new(0),
+            expected_token: Some("token-7"),
+        });
+        let worker = ExternalPushRetryWorker::new(
+            store.clone(),
+            token_resolver(),
+            vec![provider.clone()],
+            ExternalPushRetryWorkerConfig::default(),
+        )
+        .with_push_delivery(Arc::new(UnconfirmedPresence));
+
+        // when / then
+        for (attempt, now, next_due) in [(1, 100, 220), (2, 220, 460)] {
+            assert_eq!(worker.run_once(now).await.unwrap().rescheduled, 1);
+            let record = store.list_failures(1).unwrap().pop().unwrap();
+            assert_eq!(record.attempt_count, attempt);
+            assert_eq!(record.next_retry_at, Some(next_due));
+            assert_eq!(
+                record.last_error.as_deref(),
+                Some("device_presence_unavailable")
+            );
+            assert_eq!(worker.run_once(next_due - 1).await.unwrap().due, 0);
+        }
+        assert_eq!(worker.run_once(460).await.unwrap().terminal, 1);
+        assert_eq!(worker.run_once(i64::MAX).await.unwrap().due, 0);
+        assert_eq!(provider.calls.load(Ordering::Acquire), 0);
     }
 
     #[derive(Debug)]

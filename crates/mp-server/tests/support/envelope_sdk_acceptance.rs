@@ -2236,6 +2236,7 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
     #[cfg(feature = "redis-cache")]
     {
         use mp_infra::cache::{CacheClient, CacheKeyspace};
+        use mp_server::cluster::InMemoryClusterRegistry;
         use mp_server::updates::types::UpdatesEvent;
 
         let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
@@ -2254,7 +2255,8 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
         });
         let cache =
             CacheClient::open(&unavailable_url, CacheKeyspace::new("test", None).unwrap()).unwrap();
-        protocol.set_redis_cluster_push(10, cache.clone());
+        let source_registry = Arc::new(InMemoryClusterRegistry::new(10, "source".into(), 2));
+        protocol.set_redis_cluster_push(10, cache.clone(), source_registry);
         protocol.start_shared().await.unwrap();
 
         let storage = Arc::new(SharedServerStorage::new(Arc::new(
@@ -2290,7 +2292,8 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
             ));
             server.key_manager().pinned_key().unwrap()
         };
-        peer.set_redis_cluster_push(11, cache);
+        let peer_registry = Arc::new(InMemoryClusterRegistry::new(11, "peer".into(), 2));
+        peer.set_redis_cluster_push(11, cache, peer_registry);
         let peer = Arc::new(peer);
         peer.start_shared().await.unwrap();
         let peer_socket = start_socket_server(peer.clone()).await;

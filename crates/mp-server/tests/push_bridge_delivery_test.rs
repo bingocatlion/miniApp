@@ -31,7 +31,7 @@ use mp_server::updates::types::{PushNotification, PushType, UpdateMessage, Updat
 const APP_ID: i64 = 9;
 
 #[derive(Debug)]
-struct RecordedExternalPush(tokio::sync::mpsc::UnboundedSender<String>);
+struct RecordedExternalPush(tokio::sync::mpsc::UnboundedSender<String>, PushResult);
 
 #[async_trait]
 impl ExternalPushProvider for RecordedExternalPush {
@@ -43,7 +43,7 @@ impl ExternalPushProvider for RecordedExternalPush {
     /// Captures the selected endpoint without making a supplier request.
     async fn send(&self, device_token: &str, _payload: &PushPayload) -> PushResult {
         self.0.send(device_token.to_owned()).unwrap();
-        PushResult::Sent
+        self.1.clone()
     }
 
     /// The local fixture is ready as soon as it has a recorder.
@@ -95,7 +95,10 @@ async fn should_dispatch_external_push_only_to_the_offline_device(
     .with_push_delivery(Arc::new(
         ConnectionManagerPushBridge::new_with_updates_manager(server, manager),
     ))
-    .with_external_push(vec![Arc::new(RecordedExternalPush(tx))], binding);
+    .with_external_push(
+        vec![Arc::new(RecordedExternalPush(tx, PushResult::Sent))],
+        binding,
+    );
     let visible = notification_with_update(
         42,
         device_ids,
@@ -517,11 +520,15 @@ async fn should_route_message_when_recipient_on_other_node() {
 /// Verifies the production Redis bridge checks the remote device before selecting a push token.
 #[cfg(all(feature = "redis-cache", feature = "diesel-backend"))]
 #[rstest::rstest]
-#[case::both_nodes_respond(false)]
-#[case::missing_member_response(true)]
-#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+#[case::both_nodes_respond(false, false)]
+#[case::missing_member_response(true, false)]
+#[case::reconnected_before_retry(false, true)]
+#[tokio::test]
 #[ignore = "requires an isolated MP_TEST_REDIS_URL"]
-async fn should_push_only_to_confirmed_offline_devices(#[case] unresponsive_member: bool) {
+async fn should_push_only_to_confirmed_offline_devices(
+    #[case] unresponsive_member: bool,
+    #[case] reconnect_before_retry: bool,
+) {
     use mp_infra::cache::{CacheClient, CacheKeyspace};
     use mp_infra::redis_state::RedisStateClient;
     use mp_server::cluster::{ClusterNodeInfo, ClusterRegistry, RedisClusterRegistry};
@@ -529,7 +536,9 @@ async fn should_push_only_to_confirmed_offline_devices(#[case] unresponsive_memb
     use mp_server::updates::push::provider::{
         CredentialSource, CredentialSourceError, HostPushCredentialScope, HostPushProvider,
     };
-    use mp_server::updates::push::InMemoryExternalPushFailureStore;
+    use mp_server::updates::push::{
+        ExternalPushFailureStatus, ExternalPushFailureStore, InMemoryExternalPushFailureStore,
+    };
     use std::time::Duration;
 
     struct FixtureCredential(Arc<RecordedExternalPush>);
@@ -594,12 +603,18 @@ async fn should_push_only_to_confirmed_offline_devices(#[case] unresponsive_memb
     }
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
     source.set_external_push_token_resolver(binding);
+    let result = if reconnect_before_retry {
+        PushResult::Transient("HTTP 503".into())
+    } else {
+        PushResult::Sent
+    };
     source.set_host_push_credentials(Arc::new(FixtureCredential(Arc::new(RecordedExternalPush(
-        tx,
+        tx, result,
     )))));
+    let failures = Arc::new(InMemoryExternalPushFailureStore::new(10));
     source
         .updates_manager()
-        .set_external_push_failure_store(Arc::new(InMemoryExternalPushFailureStore::new(10)));
+        .set_external_push_failure_store(failures.clone());
     let registry_key = format!("{prefix}mp:im:cluster");
     let source_registry =
         RedisClusterRegistry::new(&url, &registry_key, 10, "source".into(), 2).unwrap();
@@ -684,6 +699,50 @@ async fn should_push_only_to_confirmed_offline_devices(#[case] unresponsive_memb
     })
     .await
     .expect("online device must receive WebSocket update");
+    if reconnect_before_retry {
+        let pending = tokio::time::timeout(Duration::from_secs(3), async {
+            loop {
+                if let Some(record) = failures.list_due(i64::MAX, 1).unwrap().pop() {
+                    break record;
+                }
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("the first supplier failure must queue a retry");
+        assert_eq!(pending.device_id, Some(1002));
+        register_online_device(
+            receiver.message_server(),
+            &receiver_store,
+            42,
+            1002,
+            Arc::default(),
+        )
+        .await;
+        failures
+            .reschedule_pending(&pending.failure_key(), 0, 0, "HTTP 503")
+            .unwrap();
+        tokio::time::pause();
+        tokio::time::advance(Duration::from_secs(31)).await;
+        tokio::time::resume();
+        let processed = tokio::time::timeout(Duration::from_secs(3), async {
+            loop {
+                let record = failures.list_failures(1).unwrap().pop().unwrap();
+                if record.attempt_count > 0 && record.status != ExternalPushFailureStatus::Retrying
+                {
+                    break record;
+                }
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("the started retry worker must process the due job");
+        assert_eq!(
+            processed.next_retry_at_or_status, "terminal:device_online",
+            "the already reconnected device must not reach the supplier again"
+        );
+        assert!(rx.try_recv().is_err());
+    }
     source.request_shutdown().await.unwrap();
     receiver.request_shutdown().await.unwrap();
     assert_eq!(delivered.load(Ordering::Acquire), 1);

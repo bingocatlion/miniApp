@@ -1683,7 +1683,7 @@ impl ProtocolServer {
         let bridge = self.start_push_delivery();
         // Start event bus consumer task
         if let Some(consumer) = self.updates_manager.build_event_consumer() {
-            let mut consumer = consumer.with_push_delivery(bridge);
+            let mut consumer = consumer.with_push_delivery(bridge.clone());
             if let Some(connection_manager) = &self.connection_manager {
                 consumer = consumer.with_connection_manager(Arc::clone(connection_manager));
             }
@@ -1739,7 +1739,7 @@ impl ProtocolServer {
             debug!("No event bus available, skipping event bus consumer task");
         }
 
-        self.start_external_push_retry_worker(external_push_runtime_parts);
+        self.start_external_push_retry_worker(external_push_runtime_parts, bridge);
         self.start_dead_letter_replay_worker();
         self.start_updates_cleanup_coordinator();
         self.start_auth_session_outbox_dispatcher();
@@ -2015,7 +2015,11 @@ impl ProtocolServer {
         }
     }
 
-    fn start_external_push_retry_worker(&self, parts: Option<ExternalPushRuntimeParts>) {
+    fn start_external_push_retry_worker(
+        &self,
+        parts: Option<ExternalPushRuntimeParts>,
+        bridge: Arc<dyn PushDeliveryBridge>,
+    ) {
         if self.external_push_retry_handle.lock().is_some() {
             warn!("external push retry worker already started; skipping duplicate start");
             return;
@@ -2028,7 +2032,7 @@ impl ProtocolServer {
             });
         let result = match parts {
             Some(parts) => {
-                let worker = parts.worker_parts();
+                let worker = parts.worker_parts().with_push_delivery(bridge);
                 #[cfg(feature = "diesel-backend")]
                 let worker = worker.with_plain_dm_push_pool(self.device_profile_pool.clone());
                 worker.start_retry_worker_with_metrics(

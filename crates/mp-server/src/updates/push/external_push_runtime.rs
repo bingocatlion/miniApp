@@ -13,6 +13,7 @@ use crate::updates::push::provider::ExternalPushProvider;
 use crate::updates::push::provider::SharedExternalPushProvider;
 use crate::updates::push::ExternalPushTokenResolver;
 use crate::updates::push::{ApnsProvider, FcmProvider};
+use crate::updates::traits::push_delivery::PushDeliveryBridge;
 
 /// 从环境变量构建可用的外部 push provider 列表。
 ///
@@ -97,6 +98,7 @@ pub struct ExternalPushRuntimeWorkerParts {
     failure_store: Option<Arc<dyn ExternalPushFailureStore>>,
     token_resolver: Option<Arc<dyn ExternalPushTokenResolver>>,
     providers: Vec<Arc<dyn ExternalPushProvider>>,
+    push_delivery: Option<Arc<dyn PushDeliveryBridge>>,
     #[cfg(feature = "diesel-backend")]
     plain_dm_push_pool: Option<crate::db::DbPool>,
 }
@@ -121,6 +123,7 @@ impl ExternalPushRuntimeWorkerParts {
             failure_store,
             token_resolver,
             providers,
+            push_delivery: None,
             #[cfg(feature = "diesel-backend")]
             plain_dm_push_pool: None,
         }
@@ -131,9 +134,16 @@ impl ExternalPushRuntimeWorkerParts {
             failure_store: None,
             token_resolver: None,
             providers: Vec::new(),
+            push_delivery: None,
             #[cfg(feature = "diesel-backend")]
             plain_dm_push_pool: None,
         }
+    }
+
+    /// Reuses the server's device-presence source before invoking a supplier.
+    pub(crate) fn with_push_delivery(mut self, bridge: Arc<dyn PushDeliveryBridge>) -> Self {
+        self.push_delivery = Some(bridge);
+        self
     }
 
     /// Supplies the canonical timeline database to the retry worker.
@@ -191,6 +201,10 @@ impl ExternalPushRuntimeWorkerParts {
             worker_config,
             metrics,
         );
+        let worker = match self.push_delivery {
+            Some(bridge) => worker.with_push_delivery(bridge),
+            None => worker,
+        };
         #[cfg(feature = "diesel-backend")]
         let worker = match self.plain_dm_push_pool {
             Some(pool) => worker.with_plain_dm_push_pool(pool),
