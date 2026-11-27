@@ -82,6 +82,15 @@ fn validate_peer_record(peer: &P2pPeerRecord) -> P2pPeerResult<()> {
 pub trait P2pPeerStore: Clone + Send + Sync + 'static {
     async fn upsert_peer(&self, peer: P2pPeerRecord) -> P2pPeerResult<()>;
 
+    /// Persists a peer and its verified platform certificate together in a durable store.
+    async fn upsert_certified_peer(
+        &self,
+        peer: P2pPeerRecord,
+        _certificate: String,
+    ) -> P2pPeerResult<()> {
+        self.upsert_peer(peer).await
+    }
+
     async fn unregister_peer(
         &self,
         app_id: i64,
@@ -127,8 +136,28 @@ where
     /// Register an online peer and normalize its expiration from ttl seconds.
     pub async fn register_peer(
         &self,
+        peer: P2pPeerRecord,
+        ttl_seconds: i64,
+    ) -> P2pPeerResult<P2pPeerRecord> {
+        self.register(peer, ttl_seconds, None).await
+    }
+
+    /// Registers a peer after the gateway authenticates its certificate and endpoint proof.
+    pub async fn register_certified_peer(
+        &self,
+        peer: P2pPeerRecord,
+        ttl_seconds: i64,
+        certificate: String,
+    ) -> P2pPeerResult<P2pPeerRecord> {
+        self.register(peer, ttl_seconds, Some(certificate)).await
+    }
+
+    /// Normalizes discovery expiry and saves the required registration data.
+    async fn register(
+        &self,
         mut peer: P2pPeerRecord,
         ttl_seconds: i64,
+        certificate: Option<String>,
     ) -> P2pPeerResult<P2pPeerRecord> {
         if ttl_seconds <= 0 {
             return Err(P2pPeerError::InvalidPeer(
@@ -141,7 +170,14 @@ where
         peer.expires_at = peer.updated_at.checked_add(ttl_ms).ok_or_else(|| {
             P2pPeerError::InvalidPeer("peer expiration timestamp overflowed".to_string())
         })?;
-        self.store.upsert_peer(peer.clone()).await?;
+        match certificate {
+            Some(certificate) => {
+                self.store
+                    .upsert_certified_peer(peer.clone(), certificate)
+                    .await?;
+            }
+            None => self.store.upsert_peer(peer.clone()).await?,
+        }
         Ok(peer)
     }
 
@@ -366,21 +402,55 @@ impl DieselP2pPeerStore {
             .await
             .map_err(|err| P2pPeerError::Storage(format!("{op} join failed: {err}")))?
     }
+
+    /// Saves the endpoint and certificate within one scoped transaction.
+    async fn save_peer(
+        &self,
+        peer: P2pPeerRecord,
+        certificate: Option<String>,
+    ) -> P2pPeerResult<()> {
+        validate_peer_record(&peer)?;
+        self.run_blocking("upsert p2p peer", move |store| {
+            let direct_addrs_json = serde_json::to_string(&peer.direct_addrs)
+                .map_err(|err| P2pPeerError::Storage(format!("encode peer direct_addrs: {err}")))?;
+            store.run_for_app(peer.app_id, "upsert p2p peer", |conn, tenant| {
+                execute_peer_upsert(conn, &peer, &direct_addrs_json)?;
+                if let Some(certificate) = certificate {
+                    sql_query(
+                        "INSERT INTO ab_im.p2p_call_certificates
+                         (tenant_id, app_id, account_id, device_id, certificate)
+                         VALUES ($1,$2,$3,$4,$5)
+                         ON CONFLICT (app_id, account_id, device_id) DO UPDATE
+                         SET certificate = EXCLUDED.certificate",
+                    )
+                    .bind::<SqlUuid, _>(tenant)
+                    .bind::<BigInt, _>(peer.app_id)
+                    .bind::<BigInt, _>(peer.account_id)
+                    .bind::<BigInt, _>(peer.device_id)
+                    .bind::<Text, _>(certificate)
+                    .execute(conn)?;
+                }
+                Ok(())
+            })
+        })
+        .await
+    }
 }
 
 #[cfg(feature = "diesel-backend")]
 #[async_trait]
 impl P2pPeerStore for DieselP2pPeerStore {
     async fn upsert_peer(&self, peer: P2pPeerRecord) -> P2pPeerResult<()> {
-        validate_peer_record(&peer)?;
-        self.run_blocking("upsert p2p peer", move |store| {
-            let direct_addrs_json = serde_json::to_string(&peer.direct_addrs)
-                .map_err(|err| P2pPeerError::Storage(format!("encode peer direct_addrs: {err}")))?;
-            store.run_for_app(peer.app_id, "upsert p2p peer", |conn, _| {
-                execute_peer_upsert(conn, &peer, &direct_addrs_json).map(|_| ())
-            })
-        })
-        .await
+        self.save_peer(peer, None).await
+    }
+
+    /// Persists both records before reporting registration success.
+    async fn upsert_certified_peer(
+        &self,
+        peer: P2pPeerRecord,
+        certificate: String,
+    ) -> P2pPeerResult<()> {
+        self.save_peer(peer, Some(certificate)).await
     }
 
     async fn unregister_peer(

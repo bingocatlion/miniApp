@@ -1263,7 +1263,11 @@ async fn p2p_call_rpc_sends_encrypted_signal_to_target_mailbox() {
         P2pPayloadTypeValue::P2pPayloadCallSignal as i32
     );
     assert_eq!(items[0].route, P2pRouteValue::P2pRouteMailbox as i32);
-    assert_eq!(items[0].encrypted_payload, b"encrypted-offer");
+    let signal = P2pCallSignal::decode(items[0].encrypted_payload.as_slice())
+        .expect("the SDK expects a typed signal envelope in the mailbox");
+    assert_eq!(signal.encrypted_signal, b"encrypted-offer");
+    assert_eq!((signal.app_id, signal.target_device_id), (600, 3001));
+    assert_eq!(signal.created_at, ack.acked_at);
     assert_eq!(items[0].created_at, ack.acked_at);
     assert_eq!(items[0].expires_at, ack.acked_at + 60_000);
     assert!(mailbox_store
@@ -1476,11 +1480,25 @@ async fn p2p_platform_call_declines_a_foreign_app_before_delivery() {
         now_ms: chrono::Utc::now().timestamp_millis(),
     };
     assert!(mailbox.pull(query).await.unwrap().is_empty());
-    let bytes = registry
-        .handle_request(&context, method, &payload(0))
-        .unwrap();
-    let response = P2pCallSendSignalResponse::decode(bytes.as_slice()).unwrap();
-    assert_eq!(response.ack.unwrap().app_id, 600);
+    let declined = registry.handle_request(&context, method, &payload(0));
+    assert!(
+        matches!(
+            declined,
+            Err(ProtocolError::RpcError {
+                code: error_code::UNAVAILABLE,
+                ..
+            })
+        ),
+        "{declined:?}"
+    );
+    assert!(mailbox
+        .pull(P2pMailboxPullQuery {
+            app_id: 600,
+            ..query
+        })
+        .await
+        .unwrap()
+        .is_empty());
 }
 
 #[tokio::test]

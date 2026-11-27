@@ -234,7 +234,19 @@ impl DeviceCertificateStatusService {
         &self,
         certificate: &VerifiedDeviceCertificate<'_>,
     ) -> Result<DeviceCertificateStatus, JsonApiError> {
-        let status = self.read_status(certificate.claims()).await?;
+        let status = self.read_status(certificate.claims(), false).await?;
+        if status == DeviceCertificateStatus::Revoked {
+            device_certificate_metrics::record_revoked_hit();
+        }
+        Ok(status)
+    }
+
+    /// Checks the primary for exact signed claims before forwarding a call signal.
+    pub async fn status_from_primary(
+        &self,
+        certificate: &VerifiedDeviceCertificate<'_>,
+    ) -> Result<DeviceCertificateStatus, JsonApiError> {
+        let status = self.read_status(certificate.claims(), true).await?;
         if status == DeviceCertificateStatus::Revoked {
             device_certificate_metrics::record_revoked_hit();
         }
@@ -245,20 +257,27 @@ impl DeviceCertificateStatusService {
     async fn read_status(
         &self,
         claims: &DeviceCertificateClaims,
+        primary_only: bool,
     ) -> Result<DeviceCertificateStatus, JsonApiError> {
         let now = self.clock.now();
         if now.timestamp() > claims.not_after {
             return Ok(DeviceCertificateStatus::Revoked);
         }
-        if let Some(hit) = self.cache.get(claims).filter(|hit| hit.is_fresh(now)) {
-            return Ok(hit.status);
+        if !primary_only {
+            if let Some(hit) = self.cache.get(claims).filter(|hit| hit.is_fresh(now)) {
+                return Ok(hit.status);
+            }
         }
         let started = Instant::now();
         let subject = certificate_subject(claims).ok_or_else(|| unavailable("subject"))?;
         let not_before = DateTime::from_timestamp(claims.not_before, 0)
             .ok_or_else(|| unavailable("certificate time"))?;
         let pool = self.pool.clone();
-        let replica = self.replica.clone();
+        let replica = if primary_only {
+            None
+        } else {
+            self.replica.clone()
+        };
         let state = tokio::task::spawn_blocking(move || {
             device_certificate_status::read_with_replica(
                 &pool,
@@ -286,6 +305,9 @@ impl DeviceCertificateStatusService {
         };
         if !observation.is_fresh(finished) {
             return Err(unavailable("status freshness"));
+        }
+        if primary_only {
+            return Ok(observation.status);
         }
         let entry = self.cache.entry(claims.clone()).or_insert_with_if(
             || observation,

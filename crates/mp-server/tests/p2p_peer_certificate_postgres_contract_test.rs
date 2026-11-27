@@ -3,7 +3,10 @@
 #[path = "support/pg_test_db.rs"]
 mod pg_test_db;
 
-use std::sync::Arc;
+use std::sync::{
+    atomic::{AtomicI64, Ordering},
+    Arc,
+};
 
 use chrono::{DateTime, Utc};
 use diesel::{
@@ -15,11 +18,12 @@ use diesel::{
 use ed25519_dalek::{Signer, SigningKey};
 use im_protocol::{
     protocol::{
-        uk_update, uk_updates, ApiMethodId, P2pDevicePeer, P2pEndpointInfo,
+        uk_update, uk_updates, ApiMethodId, P2pCallSendSignalRequest, P2pCallSendSignalResponse,
+        P2pCallSignal, P2pCallSignalTypeValue, P2pDevicePeer, P2pEndpointInfo,
         P2pMailboxGetStateRequest, P2pMailboxGetStateResponse, P2pMailboxItem,
         P2pMailboxPutBatchRequest, P2pMailboxPutBatchResponse, P2pPeerGetEndpointRequest,
         P2pPeerGetEndpointResponse, P2pPeerListRequest, P2pPeerListResponse,
-        P2pPeerRegisterRequest, P2pPeerRegisterResponse,
+        P2pPeerRegisterRequest, P2pPeerRegisterResponse, P2pRouteValue,
     },
     rpc_context::RpcContext,
     wire2::{control::error_code, uk},
@@ -39,10 +43,12 @@ use mp_server::{
             method_registry::MethodRegistry,
             rate_limiter::{RateLimitConfig, RateLimiter},
         },
+        p2p_call_handlers::register_p2p_call_handlers_with_authority,
         p2p_mailbox_handlers::register_p2p_mailbox_handlers,
         p2p_peer_handlers::register_p2p_peer_handlers,
     },
     p2p::{
+        call::{P2pCallIceServerConfig, P2pCallService},
         mailbox::{DieselP2pMailboxStore, P2pMailboxService},
         peer::{DieselP2pPeerStore, P2pPeerService},
         peer_certificate::PostgresPeerRegistrationAuthority,
@@ -61,12 +67,12 @@ use std::time::{Duration, Instant};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-struct FixedClock(DateTime<Utc>);
+struct AdjustableClock(AtomicI64);
 
-impl Clock for FixedClock {
+impl Clock for AdjustableClock {
     /// Keeps signed and online status checks in the same deterministic window.
     fn now(&self) -> DateTime<Utc> {
-        self.0
+        DateTime::from_timestamp(self.0.load(Ordering::SeqCst), 0).unwrap()
     }
 }
 
@@ -230,6 +236,7 @@ fn should_require_live_platform_proof_before_writing_the_peer() {
             .unwrap(),
     );
     let now = DateTime::from_timestamp(vectors.verify_at, 0).unwrap();
+    let active_device = Uuid::new_v4();
     let role = format!("p2p_cert_{}", Uuid::new_v4().simple());
     let user_ref = &claims.user_ref;
     let device_public = hex::encode(claims.public_key);
@@ -242,11 +249,12 @@ fn should_require_live_platform_proof_before_writing_the_peer() {
          INSERT INTO mp_auth.mp_user(id,tenant_id,user_ref,source)
             VALUES ('{user}','{tenant}','{user_ref}','native');
          INSERT INTO mp_auth.device_key(id,tenant_id,host_app_id,device_hash,public_key,user_id)
-            VALUES ('{device}','{tenant}','{host}',decode(repeat('02',32),'hex'),decode('{device_public}','hex'),'{user}');
+            VALUES ('{device}','{tenant}','{host}',decode(repeat('02',32),'hex'),decode('{device_public}','hex'),'{user}'),
+                   ('{active_device}','{tenant}','{host}',decode(repeat('03',32),'hex'),decode('{device_public}','hex'),'{user}');
          INSERT INTO ab_im.tenant_app_id_mappings(tenant_id,app_id,ab_app_id,environment)
             VALUES ('{tenant}',401,'{host}','production');
          INSERT INTO mp_im.user_map(mp_user_id,tenant_id,im_user_id) VALUES ('{user}','{tenant}',501);
-         INSERT INTO ab_im.device_ids(device_id,created_at,updated_at,device_key_id) VALUES (601,0,0,'{device}');"
+         INSERT INTO ab_im.device_ids(device_id,created_at,updated_at,device_key_id) VALUES (601,0,0,'{device}'), (603,0,0,'{active_device}');"
     )).unwrap();
     let signer = SigningKey::from_bytes(&[0x32; 32]);
     let kid = DeviceCertificateKeyRepository::activate(
@@ -286,28 +294,29 @@ fn should_require_live_platform_proof_before_writing_the_peer() {
         Arc::new(RateLimiter::new(RateLimitConfig::default())),
         Arc::new(GatewayAuditLogger::new()),
     );
-    register_p2p_mailbox_handlers(
+    let mailbox = Arc::new(P2pMailboxService::new(
+        DieselP2pMailboxStore::new(pool.clone()).unwrap(),
+    ));
+    let clock = Arc::new(AdjustableClock(AtomicI64::new(vectors.verify_at)));
+    let authority = Arc::new(PostgresPeerRegistrationAuthority::new(pool, clock.clone()));
+    register_p2p_call_handlers_with_authority(
         &mut registry,
-        Arc::new(P2pMailboxService::new(
-            DieselP2pMailboxStore::new(pool.clone()).unwrap(),
+        Arc::new(P2pCallService::new(
+            mailbox.clone(),
+            P2pCallIceServerConfig::default(),
         )),
+        Some(authority.clone()),
     );
-    register_p2p_peer_handlers(
-        &mut registry,
-        store,
-        Some(Arc::new(PostgresPeerRegistrationAuthority::new(
-            pool,
-            Arc::new(FixedClock(now)),
-        ))),
-    );
+    register_p2p_mailbox_handlers(&mut registry, mailbox);
+    register_p2p_peer_handlers(&mut registry, store, Some(authority));
     let register_method = ApiMethodId::ApiP2pPeerregister as i32;
     let list_method = ApiMethodId::ApiP2pPeerlist as i32;
     let get_endpoint_method = ApiMethodId::ApiP2pPeergetendpoint as i32;
-    let context = |method_id, tenant: Uuid| {
+    let device_context = |method_id, tenant: Uuid, device_id| {
         RpcContext::builder()
             .connection_id("platform-peer-fixture".into())
             .session_id(1)
-            .device_id(601)
+            .device_id(device_id)
             .user_id(Some(501))
             .app_id(Some(401))
             .tenant_id(Some(tenant.to_string()))
@@ -315,8 +324,41 @@ fn should_require_live_platform_proof_before_writing_the_peer() {
             .method_id(method_id)
             .build()
     };
+    let context = |method_id, tenant| device_context(method_id, tenant, 601);
     let put_method = ApiMethodId::ApiP2pMailboxputbatch as i32;
-    let mailbox_put = |item_id: &str, sender_tenant| {
+    let signal_method = ApiMethodId::ApiP2pCallsendsignal as i32;
+    let send_signal = |call_id: &str, sender_device_id, target_device_id| {
+        registry.handle_request(
+            &device_context(signal_method, tenant, sender_device_id),
+            signal_method,
+            &P2pCallSendSignalRequest {
+                signal: Some(P2pCallSignal {
+                    call_id: call_id.into(),
+                    app_id: 401,
+                    sender_account_id: 501,
+                    sender_device_id,
+                    target_account_id: 501,
+                    target_device_id,
+                    signal_type: P2pCallSignalTypeValue::P2pCallSignalOffer as i32,
+                    encrypted_signal: vec![1],
+                    created_at: 0,
+                }),
+            }
+            .encode_to_vec(),
+        )
+    };
+    let result = send_signal("without-certificate", 601, 601);
+    assert!(
+        matches!(
+            result,
+            Err(ProtocolError::RpcError {
+                code: error_code::PERMISSION_DENIED,
+                ..
+            })
+        ),
+        "unregistered certificate: {result:?}"
+    );
+    let mailbox_put_with_payload = |item_id: &str, sender_tenant, payload_type| {
         registry.handle_request(
             &context(put_method, sender_tenant),
             put_method,
@@ -328,6 +370,7 @@ fn should_require_live_platform_proof_before_writing_the_peer() {
                     sender_device_id: 601,
                     target_account_id: 501,
                     target_device_id: 601,
+                    payload_type,
                     created_at: 10,
                     expires_at: 2_000_000_000_000,
                     encrypted_payload: vec![1],
@@ -337,14 +380,31 @@ fn should_require_live_platform_proof_before_writing_the_peer() {
             .encode_to_vec(),
         )
     };
+    let mailbox_put =
+        |item_id: &str, sender_tenant| mailbox_put_with_payload(item_id, sender_tenant, 0);
+    let bypass = mailbox_put_with_payload(
+        "unverified-call",
+        tenant,
+        im_protocol::protocol::P2pPayloadTypeValue::P2pPayloadCallSignal as i32,
+    );
+    assert!(
+        matches!(
+            bypass,
+            Err(ProtocolError::RpcError {
+                code: error_code::PERMISSION_DENIED,
+                ..
+            })
+        ),
+        "generic mailbox call signal: {bypass:?}"
+    );
     let endpoint = vectors.endpoint_id.as_str();
     let signature = hex::decode(vectors.endpoint_signature_hex).unwrap();
-    let request = |device_cert, endpoint_sig: &[u8], app_id| {
+    let register_device = |device_cert, endpoint_sig: &[u8], app_id, device_id| {
         P2pPeerRegisterRequest {
             peer: Some(P2pDevicePeer {
                 app_id,
                 account_id: 501,
-                device_id: 601,
+                device_id,
                 endpoint: Some(P2pEndpointInfo {
                     endpoint_id: endpoint.into(),
                     endpoint_ticket: "fixture-ticket".into(),
@@ -358,6 +418,9 @@ fn should_require_live_platform_proof_before_writing_the_peer() {
             endpoint_sig: endpoint_sig.to_vec(),
         }
         .encode_to_vec()
+    };
+    let request = |device_cert, endpoint_sig: &[u8], app_id| {
+        register_device(device_cert, endpoint_sig, app_id, 601)
     };
     let other_device = sign_certificate(
         &signer,
@@ -465,6 +528,53 @@ fn should_require_live_platform_proof_before_writing_the_peer() {
         registered[0].endpoint.as_ref().unwrap().endpoint_id,
         endpoint
     );
+    assert!(matches!(
+        send_signal("target-without-certificate", 601, 603),
+        Err(ProtocolError::RpcError {
+            code: error_code::PERMISSION_DENIED,
+            ..
+        })
+    ));
+    let second_certificate = sign_certificate(
+        &signer,
+        DeviceCertificateClaims {
+            serial: [0x61; 16],
+            device_key_ref: PublicIdKind::DeviceKey.encode(active_device.as_u128()),
+            not_after: claims.not_after - 1,
+            ..claims.clone()
+        },
+    )
+    .encode()
+    .unwrap();
+    registry
+        .handle_request(
+            &device_context(register_method, tenant, 603),
+            register_method,
+            &register_device(second_certificate, &signature, 401, 603),
+        )
+        .unwrap();
+    owner
+        .batch_execute("UPDATE ab_im.p2p_peers SET expires_at = 1 WHERE device_id = 603")
+        .unwrap();
+    let offline_bytes = send_signal("certified-offline", 601, 603).unwrap();
+    let offline = P2pCallSendSignalResponse::decode(offline_bytes.as_slice()).unwrap();
+    assert_eq!(
+        offline.ack.unwrap().route,
+        P2pRouteValue::P2pRouteMailbox as i32
+    );
+    clock.0.store(claims.not_after, Ordering::SeqCst);
+    let expired_target = send_signal("expired-certificate", 601, 603);
+    assert!(
+        matches!(
+            expired_target,
+            Err(ProtocolError::RpcError {
+                code: error_code::PERMISSION_DENIED,
+                ..
+            })
+        ),
+        "{expired_target:?}"
+    );
+    clock.0.store(vectors.verify_at, Ordering::SeqCst);
     owner
         .batch_execute(&format!(
             "INSERT INTO mp_saas.tenant_settings(tenant_id,auth_policy)
@@ -589,6 +699,20 @@ fn should_require_live_platform_proof_before_writing_the_peer() {
         .state
         .unwrap();
     assert_eq!(state.pending_count, 1);
+    assert!(matches!(
+        send_signal("revoked-certificate", 601, 603),
+        Err(ProtocolError::RpcError {
+            code: error_code::PERMISSION_DENIED,
+            ..
+        })
+    ));
+    assert!(matches!(
+        send_signal("revoked-target-certificate", 603, 601),
+        Err(ProtocolError::RpcError {
+            code: error_code::PERMISSION_DENIED,
+            ..
+        })
+    ));
     let revoked = sign_certificate(
         &signer,
         DeviceCertificateClaims {
@@ -620,21 +744,17 @@ fn should_require_live_platform_proof_before_writing_the_peer() {
     }
     assert_eq!(list().len(), 1);
 
-    let active_device = Uuid::new_v4();
     let other_host = Uuid::new_v4();
     let worker_login = format!("p2p_cleanup_{}", Uuid::now_v7().simple());
     owner.batch_execute(&format!(
-        "INSERT INTO mp_auth.device_key (id,tenant_id,host_app_id,device_hash,public_key,user_id)
-           VALUES ('{active_device}','{tenant}','{host}',decode(repeat('03',32),'hex'),decode('{device_public}','hex'),'{user}');
-         INSERT INTO ab_im.device_ids (device_id,created_at,updated_at,device_key_id) VALUES (603,0,0,'{active_device}');
-         INSERT INTO mp_identity.host_app(id,tenant_id,host_ref,name,platforms,user_source)
+        "INSERT INTO mp_identity.host_app(id,tenant_id,host_ref,name,platforms,user_source)
            VALUES ('{other_host}','{tenant}','other-peer-host','Other host',ARRAY['web'],'native');
          INSERT INTO ab_im.tenant_app_id_mappings(tenant_id,app_id,ab_app_id,environment)
            VALUES ('{tenant}',402,'{other_host}','production');
+         UPDATE ab_im.p2p_peers SET expires_at = 9223372036854775807 WHERE device_id = 603;
          INSERT INTO ab_im.p2p_peers (app_id,account_id,device_id,endpoint_id,endpoint_ticket,relay_url,
             device_name,platform,updated_at,expires_at)
-           VALUES (401,501,603,'other-device','fixture-ticket','','','',0,9223372036854775807),
-                  (402,501,601,'other-host','fixture-ticket','','','',0,9223372036854775807);
+           VALUES (402,501,601,'other-host','fixture-ticket','','','',0,9223372036854775807);
          INSERT INTO ab_im.p2p_peer_revocation_events (tenant_id,app_id,account_id,device_id,created_at)
            VALUES ('{tenant}',401,501,999, now() - interval '10 minutes');
          CREATE ROLE {worker_login} LOGIN NOSUPERUSER NOBYPASSRLS;

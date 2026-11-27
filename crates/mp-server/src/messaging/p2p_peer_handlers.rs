@@ -212,7 +212,7 @@ where
                 .authorize(context, &record, &request.device_cert, signature)
                 .await?;
             self.service
-                .register_peer(record, request.ttl_seconds.max(0))
+                .register_certified_peer(record, request.ttl_seconds.max(0), request.device_cert)
                 .await
                 .map_err(ProtocolError::from)
         })?;

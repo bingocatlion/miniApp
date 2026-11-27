@@ -646,6 +646,7 @@ where
         now_ms: i64,
     ) -> P2pCallResult<(P2pMailboxItem, P2pDeliveryAck)> {
         signal.app_id = app_id;
+        signal.created_at = now_ms;
         validate_call_signal(&signal)?;
         let expires_at = now_ms
             .checked_add(self.signal_ttl_seconds * 1_000)
@@ -653,7 +654,8 @@ where
                 P2pCallError::InvalidRequest("call signal expiration overflow".into())
             })?;
         let trace_id = call_signal_trace_id(&signal);
-        let size_bytes = signal.encrypted_signal.len() as u64;
+        let encrypted_payload = signal.encode_to_vec();
+        let size_bytes = encrypted_payload.len() as u64;
         let item = P2pMailboxItem {
             app_id: signal.app_id,
             item_id: call_signal_item_id(&signal),
@@ -662,7 +664,7 @@ where
             target_account_id: signal.target_account_id,
             target_device_id: signal.target_device_id,
             payload_type: P2pPayloadTypeValue::P2pPayloadCallSignal as i32,
-            encrypted_payload: signal.encrypted_signal,
+            encrypted_payload,
             encrypted_file_refs: Vec::new(),
             size_bytes,
             route: P2pRouteValue::P2pRouteMailbox as i32,
@@ -1403,7 +1405,8 @@ fn normalize_targets(
         .collect()
 }
 
-fn target_identity(target: &P2pCallDeviceTarget) -> P2pCallResult<(i64, i64)> {
+/// Returns the account and device represented by a call target.
+pub(crate) fn target_identity(target: &P2pCallDeviceTarget) -> P2pCallResult<(i64, i64)> {
     let peer = target
         .peer
         .as_ref()

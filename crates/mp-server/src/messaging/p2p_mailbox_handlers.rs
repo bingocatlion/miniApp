@@ -14,7 +14,7 @@ use im_protocol::protocol::{
     P2pMailboxClearExpiredRequest, P2pMailboxClearExpiredResponse, P2pMailboxGetStateRequest,
     P2pMailboxGetStateResponse, P2pMailboxItem as ProtoP2pMailboxItem, P2pMailboxPullCursor,
     P2pMailboxPullRequest, P2pMailboxPullResponse, P2pMailboxPutBatchRequest,
-    P2pMailboxPutBatchResponse, P2pMailboxState as ProtoP2pMailboxState,
+    P2pMailboxPutBatchResponse, P2pMailboxState as ProtoP2pMailboxState, P2pPayloadTypeValue,
 };
 use im_protocol::rpc_context::RpcContext;
 use im_protocol::server::rpc::RpcHandler;
@@ -212,6 +212,12 @@ where
             item.app_id = context_app_id(context, item.app_id)?;
             if tenant.is_some() {
                 authorize_mailbox_device(context, item.sender_account_id, item.sender_device_id)?;
+                if item.payload_type == P2pPayloadTypeValue::P2pPayloadCallSignal as i32 {
+                    return Err(ProtocolError::RpcError {
+                        code: error_code::PERMISSION_DENIED,
+                        message: "CALL_SIGNAL_REQUIRES_CALL_RPC".into(),
+                    });
+                }
             }
             if item.item_id.trim().is_empty() {
                 return Err(ProtocolError::RpcError {

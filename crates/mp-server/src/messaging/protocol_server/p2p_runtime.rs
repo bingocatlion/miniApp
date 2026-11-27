@@ -14,6 +14,8 @@ use tracing::{debug, info, warn};
 
 use super::ProtocolServer;
 use crate::messaging::p2p_call_handlers::register_p2p_call_handlers;
+#[cfg(feature = "diesel-backend")]
+use crate::messaging::p2p_call_handlers::register_p2p_call_handlers_with_authority;
 use crate::messaging::p2p_mailbox_handlers::register_p2p_mailbox_handlers;
 use crate::messaging::p2p_peer_handlers::register_p2p_peer_handlers;
 use crate::messaging::{
@@ -232,16 +234,21 @@ impl ProtocolServer {
                             db_manager.tenant_app_mapping_repository(),
                         ),
                     );
+                    let authority = Arc::new(PostgresPeerRegistrationAuthority::new(
+                        pool.clone(),
+                        Arc::new(crate::worker::SystemClock),
+                    ));
                     self.register_p2p_peer_revocation_delivery(pool, _connection_manager);
                     let service = Arc::new(P2pMailboxService::new(store));
                     register_p2p_mailbox_handlers(registry, Arc::clone(&service));
-                    register_p2p_call_handlers(
+                    register_p2p_call_handlers_with_authority(
                         registry,
                         Arc::new(P2pCallService::with_state_store(
                             service,
                             P2pCallIceServerConfig::from_env(),
                             call_state_store,
                         )),
+                        Some(authority),
                     );
                 } else {
                     warn!("P2P mailbox SQL pool unavailable; using non-persistent memory store");

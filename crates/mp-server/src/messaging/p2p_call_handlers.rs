@@ -13,7 +13,7 @@ use im_protocol::protocol::{
     P2pCallGetIceServersResponse, P2pCallGetStateRequest, P2pCallGetStateResponse,
     P2pCallHangupRequest, P2pCallHangupResponse, P2pCallRejectRequest, P2pCallRejectResponse,
     P2pCallRequestRequest, P2pCallRequestResponse, P2pCallSendSignalRequest,
-    P2pCallSendSignalResponse,
+    P2pCallSendSignalResponse, P2pCallSignal,
 };
 use im_protocol::rpc_context::RpcContext;
 use im_protocol::server::rpc::RpcHandler;
@@ -21,8 +21,9 @@ use prost::Message;
 use tracing::debug;
 
 use crate::messaging::gateway::method_registry::{MethodMeta, MethodRegistry};
-use crate::p2p::call::{P2pCallError, P2pCallService, P2pCallStateStore};
+use crate::p2p::call::{target_identity, P2pCallError, P2pCallService, P2pCallStateStore};
 use crate::p2p::mailbox::P2pMailboxStore;
+use crate::p2p::peer_certificate::{self, P2pCallCertificateAuthority};
 
 fn now_ms() -> i64 {
     chrono::Utc::now().timestamp_millis()
@@ -33,13 +34,22 @@ where
     F: Future<Output = Result<T, P2pCallError>> + Send,
     T: Send,
 {
+    block_on_call_protocol(async { future.await.map_err(map_call_error) })
+}
+
+/// Bridges the synchronous RPC registry to async signaling dependencies.
+fn block_on_call_protocol<F, T>(future: F) -> ProtocolResult<T>
+where
+    F: Future<Output = ProtocolResult<T>> + Send,
+    T: Send,
+{
     let run = || {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
             .map_err(|e| ProtocolError::InternalError(format!("runtime build failed: {}", e)))?;
 
-        runtime.block_on(future).map_err(map_call_error)
+        runtime.block_on(future)
     };
 
     if tokio::runtime::Handle::try_current().is_ok() {
@@ -124,6 +134,7 @@ where
 {
     method_id: i32,
     service: Arc<P2pCallService<S, C>>,
+    certificate_authority: Option<Arc<dyn P2pCallCertificateAuthority>>,
 }
 
 impl<S, C> P2pCallMethodHandler<S, C>
@@ -132,7 +143,59 @@ where
     C: P2pCallStateStore,
 {
     pub fn new(method_id: i32, service: Arc<P2pCallService<S, C>>) -> Self {
-        Self { method_id, service }
+        Self {
+            method_id,
+            service,
+            certificate_authority: None,
+        }
+    }
+
+    /// Checks the sender and every recipient before making any delivery side effect.
+    fn authorize_devices(
+        &self,
+        context: &RpcContext,
+        app_id: i64,
+        sender: (i64, i64),
+        targets: impl IntoIterator<Item = (i64, i64)>,
+    ) -> ProtocolResult<()> {
+        let Some(authority) = &self.certificate_authority else {
+            return if context.tenant_id().is_some() {
+                Err(peer_certificate::unavailable("call certificate authority"))
+            } else {
+                Ok(())
+            };
+        };
+        let mut seen = std::collections::HashSet::from([sender]);
+        let targets: Vec<_> = targets
+            .into_iter()
+            .filter(|target| seen.insert(*target))
+            .collect();
+        block_on_call_protocol(async {
+            authority
+                .authorize_device(context, app_id, sender.0, sender.1)
+                .await?;
+            for (account, device) in targets {
+                authority
+                    .authorize_device(context, app_id, account, device)
+                    .await?;
+            }
+            Ok(())
+        })
+    }
+
+    /// Authorizes the exact sender and recipient of an encrypted signal.
+    fn authorize_signal(
+        &self,
+        context: &RpcContext,
+        app_id: i64,
+        signal: &P2pCallSignal,
+    ) -> ProtocolResult<()> {
+        self.authorize_devices(
+            context,
+            app_id,
+            (signal.sender_account_id, signal.sender_device_id),
+            [(signal.target_account_id, signal.target_device_id)],
+        )
     }
 
     fn handle_get_ice_servers(
@@ -166,6 +229,7 @@ where
         })?;
         let app_id = context_app_id(context, signal.app_id)?;
         authorize_sender_device(context, signal.sender_account_id, signal.sender_device_id)?;
+        self.authorize_signal(context, app_id, &signal)?;
         let ack = block_on_call(self.service.send_signal(signal, app_id, now_ms()))?;
         debug!(
             app_id = ack.app_id,
@@ -187,6 +251,18 @@ where
         let request = decode_request::<P2pCallRequestRequest>(params)?;
         let app_id = context_app_id(context, request.app_id)?;
         authorize_sender_device(context, request.caller_account_id, request.caller_device_id)?;
+        let targets = request
+            .targets
+            .iter()
+            .map(target_identity)
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(map_call_error)?;
+        self.authorize_devices(
+            context,
+            app_id,
+            (request.caller_account_id, request.caller_device_id),
+            targets,
+        )?;
         let (record, delivery_acks) = block_on_call(self.service.request_call(
             request.call_id,
             app_id,
@@ -222,6 +298,7 @@ where
             })?;
         let app_id = context_app_id(context, signal.app_id)?;
         authorize_sender_device(context, signal.sender_account_id, signal.sender_device_id)?;
+        self.authorize_signal(context, app_id, &signal)?;
         block_on_call(
             self.service
                 .accept_call(&request.call_id, signal, app_id, now_ms()),
@@ -318,6 +395,18 @@ pub fn register_p2p_call_handlers<S, C>(
     S: P2pMailboxStore,
     C: P2pCallStateStore,
 {
+    register_p2p_call_handlers_with_authority(registry, service, None);
+}
+
+/// Registers call RPCs with the live device certificate authority.
+pub fn register_p2p_call_handlers_with_authority<S, C>(
+    registry: &mut MethodRegistry,
+    service: Arc<P2pCallService<S, C>>,
+    certificate_authority: Option<Arc<dyn P2pCallCertificateAuthority>>,
+) where
+    S: P2pMailboxStore,
+    C: P2pCallStateStore,
+{
     let methods = [
         (
             ApiMethodId::ApiP2pCallrequest as i32,
@@ -353,7 +442,11 @@ pub fn register_p2p_call_handlers<S, C>(
                 requires_auth: true,
                 revoke_time_limit: None,
             },
-            Box::new(P2pCallMethodHandler::new(method_id, Arc::clone(&service))),
+            Box::new(P2pCallMethodHandler {
+                method_id,
+                service: Arc::clone(&service),
+                certificate_authority: certificate_authority.clone(),
+            }),
         );
     }
 }
