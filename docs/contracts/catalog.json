@@ -1,5 +1,5 @@
 {
-  "contract_hash": "bda0a640",
+  "contract_hash": "6bb4f86c",
   "methods": [
     {
       "http": {
@@ -6237,10 +6237,56 @@
       "idempotent": true,
       "paginated": false,
       "request_schema": {
-        "x-loose": true
+        "properties": {
+          "client_id": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "code_verifier": {
+            "type": "string"
+          },
+          "grant_type": {
+            "const": "authorization_code",
+            "type": "string"
+          },
+          "redirect_uri": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "client_id",
+          "grant_type"
+        ],
+        "type": "object"
       },
       "response_schema": {
-        "x-loose": true
+        "properties": {
+          "access_token": {
+            "type": "string"
+          },
+          "expires_in": {
+            "type": "integer"
+          },
+          "refresh_token": {
+            "type": "string"
+          },
+          "scope": {
+            "type": "string"
+          },
+          "token_type": {
+            "const": "Bearer",
+            "type": "string"
+          }
+        },
+        "required": [
+          "access_token",
+          "token_type",
+          "expires_in",
+          "scope"
+        ],
+        "type": "object"
       },
       "revisioned": false,
       "roles": [

@@ -64,7 +64,7 @@
 - [x] 4.6 实现 `DeviceSessionProvider` 与 `ManifestTokenProvider`（过期前 1h 或 3414 重做挑战；`mpmt_` 到期前 7 天轮换）；验证 SC-08 续期用例（可推进时钟）通过。依赖：f3 任务 7.5、7.6、7.7（设备挑战与设备会话）
   - 证据（2026-11-28）：SDK 通过签名 HTTP 合同验证登记、独立 Auth origin 的 Ed25519 证明、五路并发复用、时钟推进至 23 小时和 3414 触发的续期，以及清单令牌进入 7 天窗口后的单次轮换。实际清单轮换路由见 F3 11.7。应用绑定及 1206 就绪状态由 4.4 跟踪。
 - [ ] 4.7 实现 `HostMappedProvider` / `NativeAccountProvider` 接口与 `AppTokenProvider` 单飞刷新；验证 SC-03（10 并发 1101 只刷新一次）通过
-  - 认证服务已挂载 `oauth.authorize` 的 SDK 静默授权路径。PG17 受限 Auth 角色验证独立 `.sdk` 授权码、S256、设备和应用约束，以及现有同意。设备端授权码兑换、刷新单飞及交互式授权继续跟踪。
+  - 认证服务已挂载 `oauth.authorize` 的 SDK 静默授权与 `oauth.token.device` 授权码兑换。PG17 受限 Auth 角色验证 S256、设备和应用约束、现有同意、首次签发 `mpat_` 与可选 `mprt_`、并发消费及重放吊销。刷新端点、客户端配额、SDK 刷新单飞及交互式授权继续跟踪。
 - [ ] 4.8 实现 `ManagementCredentialProvider`（Bearer JWT、`auth.refresh` 单飞，wasm）；验证 wasm 单测 `should_refresh_once_when_concurrent_401` 通过
 - [ ] 4.9 实现 `update_host_user_token`、`on_host_logout`（清全部 appId 的 `.sdk` token 与 `mpdv_`）；验证登出后各 namespace token 为空
 - [ ] 4.10 导出 `prepare_launch`、`verify_launch_ticket`、`bridge_invoke`、`bridge_subscribe` 签名与返回 9012 的占位实现供 f7 填充；验证四个入口在 Kotlin / Swift / wasm 生成代码中可调用。交付给：f7 任务 5.1–5.6、6.2（由其填充实现）

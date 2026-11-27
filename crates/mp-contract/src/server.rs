@@ -73,6 +73,63 @@ fn actix_method(m: HttpMethod) -> Method {
     }
 }
 
+/// Registers the catalog identity and creates the relative resource for either body codec.
+fn scoped_resource<M: MethodSpec>(scope_prefix: &str) -> actix_web::Resource {
+    let full = format!("{}{}", M::SURFACE.prefix(), M::PATH);
+    let path = full
+        .strip_prefix(scope_prefix)
+        .unwrap_or_else(|| panic!("{} ({full}) is outside scope {scope_prefix}", M::ID))
+        .to_owned();
+    registry()
+        .lock()
+        .expect("route registry poisoned")
+        .insert((M::SURFACE, M::ID));
+    web::resource(path).guard(guard::Method(actix_method(M::METHOD)))
+}
+
+/// Mounts a catalog resource for a bounded, URL-encoded form.
+pub fn mount_scoped_form<M, H, W, R>(
+    cfg: &mut web::ServiceConfig,
+    scope_prefix: &str,
+    handler: H,
+    wrap: W,
+    limit: usize,
+    configure: impl FnOnce(actix_web::Resource) -> R,
+) where
+    M: MethodSpec + 'static,
+    M::Req: 'static,
+    H: Handle<M>,
+    W: Wrap,
+    R: HttpServiceFactory + 'static,
+{
+    let resource = scoped_resource::<M>(scope_prefix)
+        .app_data(web::FormConfig::default().limit(limit))
+        .route(web::route().to(
+            move |req: HttpRequest, body: Result<web::Form<M::Req>, actix_web::Error>| {
+                let handler = handler.clone();
+                let wrap = wrap.clone();
+                async move {
+                    req.extensions_mut().insert(MountedMethod(M::ID));
+                    let Ok(body) = body else {
+                        return wrap.invalid_input("invalid form".into());
+                    };
+                    let path_args = M::PATH_PARAMS
+                        .iter()
+                        .map(|p| req.match_info().get(p).unwrap_or_default().to_owned())
+                        .collect();
+                    match handler
+                        .handle(req.clone(), path_args, body.into_inner())
+                        .await
+                    {
+                        Ok(resp) => wrap.wrap(resp),
+                        Err(e) => e.error_response().respond_to(&req).map_into_boxed_body(),
+                    }
+                }
+            },
+        ));
+    cfg.service(configure(resource));
+}
+
 /// Method id of the matched route, inserted into the request extensions before the handler runs
 /// (Casbin `obj`, idempotency and logs read it).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -128,19 +185,9 @@ pub fn mount_scoped_resource<M, H, W, R>(
     W: Wrap,
     R: HttpServiceFactory + 'static,
 {
-    let full = format!("{}{}", M::SURFACE.prefix(), M::PATH);
-    let path = full
-        .strip_prefix(scope_prefix)
-        .unwrap_or_else(|| panic!("{} ({full}) is outside scope {scope_prefix}", M::ID))
-        .to_owned();
-    registry()
-        .lock()
-        .expect("route registry poisoned")
-        .insert((M::SURFACE, M::ID));
     let has_body = !matches!(M::METHOD, HttpMethod::Get | HttpMethod::Delete);
-    let resource = web::resource(path)
-        .guard(guard::Method(actix_method(M::METHOD)))
-        .route(web::route().to(move |req: HttpRequest, body: web::Bytes| {
+    let resource = scoped_resource::<M>(scope_prefix).route(web::route().to(
+        move |req: HttpRequest, body: web::Bytes| {
             let handler = handler.clone();
             let wrap = wrap.clone();
             async move {
@@ -175,6 +222,7 @@ pub fn mount_scoped_resource<M, H, W, R>(
                     Err(e) => e.error_response().respond_to(&req).map_into_boxed_body(),
                 }
             }
-        }));
+        },
+    ));
     cfg.service(configure(resource));
 }

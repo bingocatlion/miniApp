@@ -162,6 +162,7 @@ serde_urlencoded = "0.7"
 url.workspace = true
 hmac = "0.12"
 sha2 = "0.10"
+subtle = "2"
 # wire2 signed key-set (dev-only signing with MP_WIRE2_DEV_KEYSET_ROOT_SEED; production documents are signed offline)
 ed25519-dalek = { version = "2.2", optional = true }
 tracing-subscriber = { version = "0.3.22", features = ["env-filter", "json"] }

@@ -66,7 +66,7 @@ impl Handle<OauthAuthorize> for Authorize {
         let verifier = request
             .app_data::<web::Data<DeviceSessionVerifier>>()
             .ok_or_else(unavailable)?;
-        let (pool, now) = verifier.authority();
+        let (pool, clock) = verifier.authority();
         let scopes = requested_scopes(&body)?;
         let code =
             OpaqueToken::generate(TokenPrefix::AuthorizationCode).map_err(|_| unavailable())?;
@@ -74,6 +74,7 @@ impl Handle<OauthAuthorize> for Authorize {
         let state = body.state;
         let decision = web::block(move || {
             let mut conn = pool.get().map_err(RepositoryError::from)?;
+            let now = clock.now();
             let Some(binding) = DeviceSessionRepository::lookup_digest(&mut conn, &session, now)?
             else {
                 return Ok(None);
@@ -140,14 +141,7 @@ impl Handle<OauthAuthorize> for Authorize {
 
 /// Validates the derived SDK client, S256 proof and the bounded request.
 fn requested_scopes(request: &OauthAuthorizeRequest) -> Result<Vec<String>, JsonApiError> {
-    if request
-        .client_id
-        .strip_suffix(".sdk")
-        .and_then(|app| PublicIdKind::MiniApp.decode(app))
-        .is_none()
-    {
-        return Err(JsonApiError::new(ErrorCode::OAuthInvalidClient));
-    }
+    sdk_app_id(&request.client_id)?;
     if request.code_challenge_method.as_deref() != Some("S256") {
         return Err(oauth_error(ErrorCode::OAuthInvalidGrant, "pkce_method"));
     }
@@ -201,6 +195,14 @@ fn requested_scopes(request: &OauthAuthorizeRequest) -> Result<Vec<String>, Json
         return Err(JsonApiError::new(ErrorCode::OAuthInvalidScope));
     }
     Ok(scopes.into_iter().map(str::to_owned).collect())
+}
+
+/// Returns the canonical mini-app ID represented by a public SDK client.
+pub(super) fn sdk_app_id(client_id: &str) -> Result<&str, JsonApiError> {
+    client_id
+        .strip_suffix(".sdk")
+        .filter(|app| PublicIdKind::MiniApp.decode(app).is_some())
+        .ok_or_else(|| JsonApiError::new(ErrorCode::OAuthInvalidClient))
 }
 
 /// Supplies a stable OAuth denial reason without reflecting credential material.

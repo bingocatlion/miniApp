@@ -45,17 +45,51 @@ pub(crate) fn issue_sdk_code(
 ) -> Result<SdkCodeDecision, RepositoryError> {
     TenantTx::run(conn, input.tenant_id, |conn| {
         diesel::sql_query(
-            r"WITH device_rows AS MATERIALIZED (
-                SELECT * FROM mp_auth.resolve_device_session($2, $8)
+            format!(
+                r"{SDK_POLICY_CTE}, issued AS (
+                INSERT INTO mp_auth.authorization_code
+                    (code_hash, tenant_id, user_id, client_id, device_key_id, scopes,
+                     code_challenge, nonce, created_at, expires_at)
+                SELECT $6, $1, p.user_id, $3 || '.sdk', p.device_key_id, $5,
+                       $7, $8, $4, $4 + interval '60 seconds'
+                FROM policy p
+                WHERE p.user_id IS NOT NULL
+                  AND NOT EXISTS (SELECT 1 FROM decisions WHERE invalid OR needs_consent)
+                RETURNING id
+            )
+            SELECT EXISTS (SELECT 1 FROM device) AS session_active,
+                   EXISTS (SELECT 1 FROM device WHERE user_id IS NOT NULL) AS account_bound,
+                   (SELECT user_source FROM policy) AS user_source,
+                   ARRAY(SELECT scope FROM decisions WHERE invalid ORDER BY scope) AS invalid,
+                   ARRAY(SELECT scope FROM decisions WHERE needs_consent ORDER BY scope) AS needs_consent,
+                   EXISTS (SELECT 1 FROM issued) AS issued"
+            ),
+        )
+        .bind::<SqlUuid, _>(input.tenant_id)
+        .bind::<Binary, _>(RedactedBind(input.session.as_slice()))
+        .bind::<Text, _>(input.app_id)
+        .bind::<Timestamptz, _>(input.now)
+        .bind::<Array<Text>, _>(input.scopes)
+        .bind::<Binary, _>(RedactedBind(input.code.as_slice()))
+        .bind::<Text, _>(input.challenge)
+        .bind::<Nullable<Text>, _>(input.nonce)
+        .get_result(conn)
+        .map_err(RepositoryError::from)
+    })
+}
+
+/// Live device, app and scope policy shared by authorization and token issuance.
+pub(super) const SDK_POLICY_CTE: &str = r"WITH device_rows AS MATERIALIZED (
+                SELECT * FROM mp_auth.resolve_device_session($2, $4)
             ), device AS (
                 SELECT * FROM device_rows
                 WHERE tenant_id = $1 AND (SELECT count(*) FROM device_rows) = 1
             ), policy AS (
-                SELECT m.approved_scopes, h.user_source, d.user_id, d.device_key_id,
+                SELECT m.id AS miniapp_id, m.approved_scopes, h.user_source, d.user_id, d.device_key_id,
                        c.scopes AS consented, settings.auth_policy,
                        CASE plan.auth_tier WHEN 'enterprise' THEN 3 WHEN 'standard' THEN 2 ELSE 1 END AS tier
                 FROM device d
-                JOIN mp_miniapp.miniapp m ON m.tenant_id = d.tenant_id AND m.app_id = $4
+                JOIN mp_miniapp.miniapp m ON m.tenant_id = d.tenant_id AND m.app_id = $3
                     AND m.state = 'active' AND m.listing NOT IN ('tenant_offline', 'platform_offline', 'delisted')
                 JOIN mp_release.miniapp_host_binding b ON b.tenant_id = d.tenant_id
                     AND b.miniapp_id = m.id AND b.host_app_id = d.host_app_id AND b.state = 'approved'
@@ -80,34 +114,4 @@ pub(crate) fn issue_sdk_code(
                            AND NOT coalesce(req.scope = ANY(p.consented), false)) AS needs_consent
                 FROM policy p
                 CROSS JOIN unnest($5::text[]) req(scope)
-                LEFT JOIN mp_auth.scope_catalog sc ON sc.scope = req.scope
-            ), issued AS (
-                INSERT INTO mp_auth.authorization_code
-                    (code_hash, tenant_id, user_id, client_id, device_key_id, scopes,
-                     code_challenge, nonce, created_at, expires_at)
-                SELECT $3, $1, p.user_id, $4 || '.sdk', p.device_key_id, $5,
-                       $6, $7, $8, $8 + interval '60 seconds'
-                FROM policy p
-                WHERE p.user_id IS NOT NULL
-                  AND NOT EXISTS (SELECT 1 FROM decisions WHERE invalid OR needs_consent)
-                RETURNING id
-            )
-            SELECT EXISTS (SELECT 1 FROM device) AS session_active,
-                   EXISTS (SELECT 1 FROM device WHERE user_id IS NOT NULL) AS account_bound,
-                   (SELECT user_source FROM policy) AS user_source,
-                   ARRAY(SELECT scope FROM decisions WHERE invalid ORDER BY scope) AS invalid,
-                   ARRAY(SELECT scope FROM decisions WHERE needs_consent ORDER BY scope) AS needs_consent,
-                   EXISTS (SELECT 1 FROM issued) AS issued",
-        )
-        .bind::<SqlUuid, _>(input.tenant_id)
-        .bind::<Binary, _>(RedactedBind(input.session.as_slice()))
-        .bind::<Binary, _>(RedactedBind(input.code.as_slice()))
-        .bind::<Text, _>(input.app_id)
-        .bind::<Array<Text>, _>(input.scopes)
-        .bind::<Text, _>(input.challenge)
-        .bind::<Nullable<Text>, _>(input.nonce)
-        .bind::<Timestamptz, _>(input.now)
-        .get_result(conn)
-        .map_err(RepositoryError::from)
-    })
-}
+                LEFT JOIN mp_auth.scope_catalog sc ON sc.scope = req.scope)";

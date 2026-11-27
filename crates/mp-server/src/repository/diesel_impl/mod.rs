@@ -97,6 +97,7 @@ mod report;
 #[cfg(feature = "diesel-backend")]
 mod revocation;
 pub(crate) mod sdk_authorize;
+pub(crate) mod sdk_token;
 #[cfg(feature = "tenant-audit")]
 pub mod sql_audit;
 #[cfg(feature = "diesel-backend")]

@@ -304,8 +304,13 @@ CREATE TABLE mp_auth.refresh_family (id uuid PRIMARY KEY DEFAULT mp_platform.uui
 CREATE TABLE mp_auth.access_token (   -- [搬: 0017]
   token_hash mp_platform.sha256 PRIMARY KEY, tenant_id uuid NOT NULL, kind text NOT NULL CHECK (kind IN ('user','client')),   -- 设备会话在 device_session
   user_id uuid, client_id text NOT NULL, scopes text[] NOT NULL, refresh_family_id uuid, generation int,
-  expires_at timestamptz NOT NULL, revoked_at timestamptz, created_at timestamptz NOT NULL DEFAULT now());
+  expires_at timestamptz NOT NULL, revoked_at timestamptz, created_at timestamptz NOT NULL DEFAULT now(),
+  origin_code_id uuid);  -- SDK 兑换来源，允许吊销未产生刷新族的访问令牌
 CREATE INDEX ix_access_token_family ON mp_auth.access_token(refresh_family_id);
+CREATE INDEX ix_access_token_live_code_origin ON mp_auth.access_token(tenant_id, origin_code_id)
+  WHERE origin_code_id IS NOT NULL AND revoked_at IS NULL;
+CREATE INDEX ix_refresh_family_live_code_origin ON mp_auth.refresh_family(tenant_id, origin_code_id)
+  WHERE origin_code_id IS NOT NULL AND state = 'active';
 -- ADR-0002：分区表主键含分区键。access_token / device_session 实际主键 (token_hash, created_at) + 索引 (token_hash)；
 -- audit_log、release_event 主键 (id, created_at)；webhook_delivery 唯一 (event_id, created_at)；analytics_outbox 去重唯一 (dedup_key, created_at)。
 CREATE TABLE mp_auth.refresh_token (token_hash mp_platform.sha256 PRIMARY KEY, family_id uuid NOT NULL REFERENCES mp_auth.refresh_family(id), generation int NOT NULL,

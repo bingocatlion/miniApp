@@ -23,6 +23,28 @@ fn contract(seq: usize, present: &[&str], gone: &[&str]) {
     runner::check(&service_url()).expect("ready after up → down → up");
 }
 
+/// Locates SDK access tokens and refresh families by the code that originally authorized them.
+#[test]
+#[ignore = "slow: needs the throwaway PG of scripts/migrate/test-env.sh"]
+fn migration_0055_sdk_code_access_origin_contract() {
+    let column = "EXISTS (SELECT 1 FROM pg_attribute
+        WHERE attrelid = 'mp_auth.access_token'::regclass
+          AND attname = 'origin_code_id' AND atttypid = 'uuid'::regtype AND NOT attisdropped)";
+    contract(
+        55,
+        &[
+            column,
+            "to_regclass('mp_auth.ix_access_token_live_code_origin') IS NOT NULL",
+            "to_regclass('mp_auth.ix_refresh_family_live_code_origin') IS NOT NULL",
+        ],
+        &[
+            &format!("NOT ({column})"),
+            "to_regclass('mp_auth.ix_access_token_live_code_origin') IS NULL",
+            "to_regclass('mp_auth.ix_refresh_family_live_code_origin') IS NULL",
+        ],
+    );
+}
+
 /// Distribution alone can lock a scoped public key without table privileges.
 #[test]
 #[ignore = "slow: needs the throwaway PG of scripts/migrate/test-env.sh"]

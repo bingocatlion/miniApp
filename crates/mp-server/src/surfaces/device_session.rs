@@ -44,8 +44,8 @@ impl DeviceSessionVerifier {
     }
 
     /// Shares the Auth role's pool and clock with device-authorized routes.
-    pub(super) fn authority(&self) -> (DbPool, chrono::DateTime<chrono::Utc>) {
-        (self.pool.clone(), self.clock.now())
+    pub(super) fn authority(&self) -> (DbPool, Arc<dyn Clock>) {
+        (self.pool.clone(), self.clock.clone())
     }
 
     /// Resolves an already parsed device session presented alongside a user access token.

@@ -46,9 +46,21 @@ macro_rules! authorize {
     }};
 }
 
-/// The Auth role issues an independent code for the app's approved SDK sub-client.
-#[actix_web::test]
-async fn should_issue_hash_only_sdk_code_for_a_consented_device() {
+/// PostgreSQL authority and fixtures for the production OAuth route chain.
+struct Fixture {
+    owner: PgConnection,
+    tenant: Uuid,
+    host: Uuid,
+    user: Uuid,
+    device: Uuid,
+    miniapp: Uuid,
+    client_id: String,
+    session: OpaqueToken,
+    verifier: DeviceSessionVerifier,
+}
+
+/// Builds the restricted Auth connection and a consented mini-app on a native host.
+fn fixture() -> Fixture {
     let url = pg_test_db::fresh_database_url("sdk_authorize");
     let mut owner = PgConnection::establish(&url).unwrap();
     let tenant = Uuid::now_v7();
@@ -101,23 +113,76 @@ async fn should_issue_hash_only_sdk_code_for_a_consented_device() {
         .max_size(2)
         .build(ConnectionManager::new(restricted.as_str()))
         .unwrap();
-    let app = test::init_service(
-        App::new()
-            .app_data(web::Data::new(DeviceSessionVerifier::new(
-                pool,
-                Arc::new(SystemClock),
-            )))
-            .configure(|cfg| {
-                surfaces::configure(
-                    cfg,
-                    &BTreeSet::from([Surface::OAuth]),
-                    &surfaces::SurfaceChains::offline(),
-                    surfaces::mount_all,
-                );
-            }),
-    )
-    .await;
-    let challenge = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
+    Fixture {
+        owner,
+        tenant,
+        host,
+        user,
+        device,
+        miniapp,
+        client_id,
+        session,
+        verifier: DeviceSessionVerifier::new(pool, Arc::new(SystemClock)),
+    }
+}
+
+/// Exercises the same catalog route assembly as the Auth serving process.
+macro_rules! oauth_app {
+    ($verifier:expr) => {{
+        test::init_service(
+            App::new()
+                .app_data(web::Data::new($verifier))
+                .configure(|cfg| {
+                    surfaces::configure(
+                        cfg,
+                        &BTreeSet::from([Surface::OAuth]),
+                        &surfaces::SurfaceChains::offline(),
+                        surfaces::mount_all,
+                    );
+                }),
+        )
+        .await
+    }};
+}
+
+const VERIFIER: &str = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
+const CHALLENGE: &str = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
+
+/// Creates an OAuth wire form with an independent PKCE verifier.
+fn token_request(
+    session: &OpaqueToken,
+    client: &str,
+    code: &str,
+    verifier: &str,
+) -> actix_http::Request {
+    test::TestRequest::post()
+        .uri("/oauth2/token")
+        .insert_header(("Authorization", format!("Device {}", session.expose())))
+        .set_form([
+            ("client_id", client),
+            ("grant_type", "authorization_code"),
+            ("code", code),
+            ("code_verifier", verifier),
+        ])
+        .to_request()
+}
+
+/// The Auth role issues an independent code for the app's approved SDK sub-client.
+#[actix_web::test]
+async fn should_issue_hash_only_sdk_code_for_a_consented_device() {
+    let Fixture {
+        mut owner,
+        tenant,
+        user,
+        device,
+        miniapp,
+        client_id,
+        session,
+        verifier,
+        ..
+    } = fixture();
+    let app = oauth_app!(verifier);
+    let challenge = CHALLENGE;
     let request = json!({
         "client_id": client_id, "scope": "im.session im.session",
         "code_challenge": challenge, "code_challenge_method": "S256", "prompt": "none",
@@ -155,6 +220,36 @@ async fn should_issue_hash_only_sdk_code_for_a_consented_device() {
     .get_result::<Check>(&mut owner)
     .unwrap();
     assert!(check.ok);
+
+    let exchange =
+        test::call_service(&app, token_request(&session, &client_id, code, VERIFIER)).await;
+    assert_eq!(exchange.status().as_u16(), 200);
+    assert_eq!(exchange.headers().get("Cache-Control").unwrap(), "no-store");
+    assert_eq!(exchange.headers().get("Pragma").unwrap(), "no-cache");
+    let exchange: Value = test::read_body_json(exchange).await;
+    assert_eq!(exchange["token_type"], "Bearer");
+    assert_eq!(exchange["expires_in"], 900);
+    assert_eq!(exchange["scope"], "im.session");
+    assert!(exchange.get("refresh_token").is_none());
+    assert!(exchange.get("id_token").is_none());
+    let access = exchange["access_token"].as_str().unwrap();
+    assert!(OpaqueToken::presented_hash(TokenPrefix::AccessToken, access).is_some());
+    let stored = diesel::sql_query(format!(
+        "SELECT EXISTS (
+           SELECT 1 FROM mp_auth.access_token a
+           JOIN mp_auth.authorization_code c ON c.tenant_id = a.tenant_id AND c.user_id = a.user_id
+           WHERE a.tenant_id = '{tenant}' AND a.user_id = '{user}' AND a.client_id = '{client_id}'
+             AND a.kind = 'user' AND a.scopes = ARRAY['im.session'] AND a.refresh_family_id IS NULL
+             AND a.token_hash = sha256(convert_to($1, 'UTF8'))
+             AND a.expires_at - a.created_at = interval '900 seconds'
+             AND c.code_hash = sha256(convert_to($2, 'UTF8')) AND c.state = 'consumed'
+        ) AS ok"
+    ))
+    .bind::<diesel::sql_types::Text, _>(access)
+    .bind::<diesel::sql_types::Text, _>(code)
+    .get_result::<Check>(&mut owner)
+    .unwrap();
+    assert!(stored.ok);
 
     let mut malformed = request.clone();
     malformed["code_challenge_method"] = json!("plain");
@@ -224,4 +319,141 @@ async fn should_issue_hash_only_sdk_code_for_a_consented_device() {
     .get_result::<Check>(&mut owner)
     .unwrap();
     assert!(unchanged.ok);
+}
+
+/// Rejects a different device and PKCE proof, and revokes the token chain on a real replay.
+#[actix_web::test]
+async fn should_enforce_single_use_and_revoke_origin_tokens_on_sdk_code_replay() {
+    let Fixture {
+        mut owner,
+        tenant,
+        host,
+        user,
+        device,
+        miniapp,
+        client_id,
+        session,
+        verifier,
+    } = fixture();
+    let app = oauth_app!(verifier);
+    let other_session = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+    let other_device = Uuid::now_v7();
+    let plan = Uuid::now_v7();
+    let other_digest = hex::encode(other_session.hash());
+    owner.batch_execute(&format!(
+        "INSERT INTO mp_auth.device_key (id, tenant_id, host_app_id, device_hash, public_key, user_id)
+             VALUES ('{other_device}', '{tenant}', '{host}', decode(repeat('03',32),'hex'),
+                     decode(repeat('04',32),'hex'), '{user}');
+         INSERT INTO mp_auth.device_session (token_hash, tenant_id, device_key_id, user_id, expires_at)
+             VALUES (decode('{other_digest}','hex'), '{tenant}', '{other_device}', '{user}', now() + interval '1 hour');
+         INSERT INTO mp_saas.tenant_plan (id, name, auth_tier) VALUES ('{plan}', 'SDK Offline', 'standard');
+         UPDATE public.tenants SET plan_id = '{plan}' WHERE id = '{tenant}';
+         UPDATE mp_miniapp.miniapp SET approved_scopes = ARRAY['im.session','offline_access'] WHERE id = '{miniapp}';
+         UPDATE mp_auth.consent SET scopes = ARRAY['im.session','offline_access'] WHERE miniapp_id = '{miniapp}';
+         INSERT INTO mp_auth.scope_catalog
+            (scope, title_i18n, description_i18n, consent_required, tenant_disableable, min_auth_tier)
+             VALUES ('offline_access', '{{}}', '{{}}', true, true, 'standard') ON CONFLICT (scope) DO NOTHING;"
+    )).unwrap();
+
+    let mut payload = json!({
+        "client_id":client_id, "scope":"im.session",
+        "code_challenge":CHALLENGE, "code_challenge_method":"S256", "prompt":"none"
+    });
+    let (_, response) = authorize!(&app, session, payload);
+    let code = response["data"]["code"].as_str().unwrap();
+    let denied = test::call_service(
+        &app,
+        token_request(&other_session, &client_id, code, VERIFIER),
+    )
+    .await;
+    let denied: Value = test::read_body_json(denied).await;
+    assert_eq!(denied["details"]["reason"], "invalid_code");
+    let other_client = format!(
+        "{}.sdk",
+        PublicIdKind::MiniApp.encode(Uuid::now_v7().as_u128())
+    );
+    let denied =
+        test::call_service(&app, token_request(&session, &other_client, code, VERIFIER)).await;
+    let denied: Value = test::read_body_json(denied).await;
+    assert_eq!(denied["details"]["reason"], "invalid_code");
+
+    let accepted =
+        test::call_service(&app, token_request(&session, &client_id, code, VERIFIER)).await;
+    assert_eq!(accepted.status().as_u16(), 200);
+    let accepted: Value = test::read_body_json(accepted).await;
+    let access = accepted["access_token"].as_str().unwrap();
+    let replay =
+        test::call_service(&app, token_request(&session, &client_id, code, VERIFIER)).await;
+    let replay: Value = test::read_body_json(replay).await;
+    assert_eq!(replay["code"], 3411);
+    assert_eq!(replay["error"], "invalid_grant");
+    assert_eq!(replay["details"]["reason"], "code_reused");
+    let single_revoked = diesel::sql_query(
+        "SELECT revoked_at IS NOT NULL AND refresh_family_id IS NULL AS ok
+         FROM mp_auth.access_token WHERE token_hash = sha256(convert_to($1, 'UTF8'))",
+    )
+    .bind::<diesel::sql_types::Text, _>(access)
+    .get_result::<Check>(&mut owner)
+    .unwrap();
+    assert!(single_revoked.ok);
+
+    let (_, response) = authorize!(&app, session, payload);
+    let code = response["data"]["code"].as_str().unwrap();
+    let bad_proof = "A".repeat(43);
+    let refused =
+        test::call_service(&app, token_request(&session, &client_id, code, &bad_proof)).await;
+    let refused: Value = test::read_body_json(refused).await;
+    assert_eq!(refused["details"]["reason"], "pkce_mismatch");
+    let burned =
+        test::call_service(&app, token_request(&session, &client_id, code, VERIFIER)).await;
+    let burned: Value = test::read_body_json(burned).await;
+    assert_eq!(burned["details"]["reason"], "code_reused");
+
+    payload["scope"] = json!("im.session offline_access");
+    let (_, response) = authorize!(&app, session, payload);
+    let code = response["data"]["code"].as_str().unwrap();
+    let request = || token_request(&session, &client_id, code, VERIFIER);
+    let (a, b) = futures_util::join!(
+        test::call_service(&app, request()),
+        test::call_service(&app, request())
+    );
+    let (success, failure) = if a.status().is_success() {
+        (a, b)
+    } else {
+        (b, a)
+    };
+    assert_eq!(success.status().as_u16(), 200);
+    assert_eq!(failure.status().as_u16(), 400);
+    let failure: Value = test::read_body_json(failure).await;
+    assert_eq!(failure["details"]["reason"], "code_reused");
+    let success: Value = test::read_body_json(success).await;
+    let refresh = success["refresh_token"].as_str().unwrap();
+    assert!(refresh.starts_with("mprt_"));
+    let revoked = diesel::sql_query(format!(
+        "SELECT EXISTS (
+            SELECT 1 FROM mp_auth.refresh_family f
+            JOIN mp_auth.refresh_token r ON r.family_id = f.id
+            JOIN mp_auth.access_token a ON a.refresh_family_id = f.id
+            JOIN mp_auth.authorization_code c ON c.id = f.origin_code_id
+            WHERE f.tenant_id = '{tenant}' AND f.device_key_id = '{device}' AND f.generation = 0
+              AND c.code_hash = sha256(convert_to($1, 'UTF8')) AND f.state = 'revoked'
+              AND f.revoked_reason = 'code_reuse' AND a.revoked_at IS NOT NULL
+              AND f.absolute_expires_at - f.created_at = interval '2160 hours'
+              AND r.expires_at - r.created_at = interval '720 hours'
+              AND r.token_hash = sha256(convert_to($2, 'UTF8'))
+              AND a.origin_code_id = c.id
+         ) AS ok"
+    ))
+    .bind::<diesel::sql_types::Text, _>(code)
+    .bind::<diesel::sql_types::Text, _>(refresh)
+    .get_result::<Check>(&mut owner)
+    .unwrap();
+    assert!(revoked.ok);
+    let counted = diesel::sql_query(format!(
+        "SELECT count(*) = 2 AS ok FROM mp_analytics.analytics_outbox
+         WHERE tenant_id = '{tenant}' AND event = 'TokenIssued'
+           AND payload ->> 'grant' = 'authorization_code'
+           AND NOT (payload ?| ARRAY['token','access_token','refresh_token','code','verifier','user_id'])"
+    )).get_result::<Check>(&mut owner).unwrap();
+    assert!(counted.ok);
 }

@@ -358,6 +358,7 @@ pub mod mp_auth {
             expires_at -> Timestamptz,
             revoked_at -> Nullable<Timestamptz>,
             created_at -> Timestamptz,
+            origin_code_id -> Nullable<Uuid>,
         }
     }
 

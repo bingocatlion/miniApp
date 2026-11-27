@@ -26,6 +26,9 @@ export function renderOpenApi(doc, errors) {
       const params = [...r.path.matchAll(/\{([A-Za-z_]+)\}/g)].map((x) => ({ name: x[1], in: 'path', required: true, schema: { type: 'string' } }));
       for (const q of m.http.query) params.push({ name: q, in: 'query', required: false, schema: { type: 'string' } });
       const data = resp ? { $ref: `#/components/schemas/${base}Response` } : {};
+      const isToken = r.path === '/oauth2/token';
+      const media = isToken ? 'application/x-www-form-urlencoded' : 'application/json';
+      const success = isToken ? data : { allOf: [{ $ref: '#/components/schemas/Envelope' }, { type: 'object', properties: { data } }] };
       const op = {
         operationId: opId,
         summary: m.id,
@@ -34,9 +37,9 @@ export function renderOpenApi(doc, errors) {
         'x-idempotent': m.idempotent,
         'x-paginated': m.paginated,
         ...(params.length ? { parameters: params } : {}),
-        ...(req && !['GET', 'DELETE'].includes(r.method) ? { requestBody: { required: true, content: { 'application/json': { schema: { $ref: `#/components/schemas/${base}Request` } } } } } : {}),
+        ...(req && !['GET', 'DELETE'].includes(r.method) ? { requestBody: { required: true, content: { [media]: { schema: { $ref: `#/components/schemas/${base}Request` } } } } } : {}),
         responses: {
-          200: { description: 'OK', content: { 'application/json': { schema: { allOf: [{ $ref: '#/components/schemas/Envelope' }, { type: 'object', properties: { data } }] } } } },
+          200: { description: 'OK', content: { 'application/json': { schema: success } } },
           default: { description: 'Error envelope (_conventions/error-codes.md)', content: { 'application/json': { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } } },
         },
       };
@@ -47,9 +50,13 @@ export function renderOpenApi(doc, errors) {
         // ADR-0005: only oauth.* may share a route (oauth.token / oauth.token.device, told apart by client_id).
         if (!m.id.startsWith('oauth.') || !existing.operationId.startsWith('oauth.')) throw new Error(`duplicate operation ${r.method} ${key} (${opId})`);
         existing['x-shared-methods'] = [...(existing['x-shared-methods'] ?? []), opId];
-        const bodies = [existing.requestBody?.content['application/json'].schema, op.requestBody?.content['application/json'].schema].filter(Boolean);
-        if (bodies.length > 1) existing.requestBody.content['application/json'].schema = { oneOf: bodies };
+        const bodies = [existing.requestBody?.content[media]?.schema, op.requestBody?.content[media]?.schema].filter(Boolean);
+        if (bodies.length > 1) existing.requestBody.content[media].schema = { anyOf: bodies };
         else if (bodies.length === 1 && !existing.requestBody) existing.requestBody = op.requestBody;
+        if (isToken) {
+          const response = existing.responses[200].content['application/json'];
+          response.schema = { anyOf: [response.schema, success] };
+        }
         continue;
       }
       paths[key][r.method.toLowerCase()] = op;

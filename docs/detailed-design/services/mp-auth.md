@@ -194,6 +194,16 @@ SDK 为每次授权生成独立的 PKCE verifier，在兑换时提交 verifier �
 3. 签发用户 `mpat_`（scope ⊆ 同意范围，`access_token.client_id = <app_id>.sdk`）；refresh family 绑定 `device_key_id`；不签发 id_token。SDK 只把该 token 附在发往 `allowed_domains.request` 白名单的请求上（`OAuthDomainNotAllowed` 3416 由 SDK 本地拦截）。
 4. 与开发者服务器的机密客户端 token 族互相独立；撤销链按 `miniapp_id` 同时覆盖两者（`client_id ∈ {app_id, app_id.sandbox, app_id.sdk}`）。
 
+```http
+POST /oauth2/token HTTP/1.1
+Authorization: Device <current-device-session>
+Content-Type: application/x-www-form-urlencoded
+
+client_id=mp_app_01K99YKXYVF3ER0CQ2VP4SH0ZZ.sdk&grant_type=authorization_code&code=<code>&code_verifier=<verifier>
+```
+
+设备兑换的成功体直接包含 `access_token`、`token_type`、`expires_in` 和 `scope`。批准的 scope 含 `offline_access` 时，同时签发 `refresh_token`。兑换持有授权码行锁，检查时钟和当前设备、宿主、同意与 scope 政策。只有同一设备、用户和 SDK 客户端的重放会触发原授权码关联令牌的吊销，访问令牌通过迁移 0055 保存授权码引用。
+
 **client_credentials**：`scope`
 1. 只允许机密客户端；`oauth_client.ip_allowlist` 非空时来源 IP 必须命中（`X-Forwarded-For` 仅在 `TRUSTED_PROXIES` 配置的代理后取）。
 2. scope ⊆ `approved_scopes ∩ CLIENT_GRANTABLE`；`CLIENT_GRANTABLE` 为代码常量 `{openid, phone, file.read, file.write, im.session}`（分别服务 `open.users.get`、`open.users.phone`、`open.files.*`、`open.im.messages.send` / `open.notify.send`；不在 `scope_catalog` 加列）；签发 `access_token(kind=client, user_id=NULL, 1h)`；无 refresh、无 id_token。
