@@ -16,6 +16,7 @@ use serde::Deserialize;
 use uuid::Uuid;
 
 use super::{
+    harmony::{HarmonyCredential, HarmonyProvider},
     provider::{
         CredentialSource, CredentialSourceError, ExternalPushProvider, HostPushProvider,
         PushPayload, PushResult, SharedExternalPushProvider,
@@ -192,6 +193,14 @@ fn make_provider(
                 data.client_email,
                 data.private_key,
             )))
+        }
+        DevicePushProvider::Harmony => {
+            let data: HarmonyCredential =
+                serde_json::from_slice(credential).map_err(|_| CREDENTIAL_FORMAT)?;
+            let provider =
+                HarmonyProvider::from_host_credential(data, Arc::new(crate::worker::SystemClock))
+                    .map_err(CredentialSourceError)?;
+            Ok(Arc::new(provider))
         }
     }
 }

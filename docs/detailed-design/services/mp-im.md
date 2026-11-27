@@ -337,6 +337,8 @@ PostgreSQL IM 节点的首次外推与重试共用 `PostgresCredentialSource`。
 
 例如已配置凭据的宿主收到新消息提醒，供应商请求只带固定通知标题、`type=im` 及已提供的 `session_ref`、`unread` 路由字段。调用前剔除消息预览、发件人、会话名称与其他自定义字段。APNs 主机选择使用发送范围对应的环境，已登记端点采用其沙箱标志。
 
+HarmonyOS NEXT/5.x 使用 Push Kit v3。`token_type=13` 选择 Harmony，设备登记时 `app_sandbox=false` 且 `secret` 为空。服务端从宿主凭据取得 RSA 服务账号，签发有效期一小时的 PS256 JWT，到期前五分钟刷新。Push Kit 返回 401 或拒绝 JWT 时重新签发一次，设备令牌业务码 `80300007` 进入既有端点失效清理。 [华为签名规范](https://developer.huawei.com/consumer/en/doc/harmonyos-guides/push-jwt-token/) · [华为通知请求](https://developer.huawei.com/consumer/en/doc/harmonyos-guides/push-send-alert/) · [华为响应码](https://developer.huawei.com/consumer/en/doc/harmonyos-references/push-scenariozed-api-response/) · [协议推送令牌类型](https://core.telegram.org/api/push-updates)
+
 集群节点默认每 30 秒更新心跳。连续缺少心跳满 90 秒时进入 `Suspect`，原有分片归属在观察期保留。满 150 秒时进入 `Dead` 并按现有最少负载策略将分片交给活跃节点。测试以可推进的单调时钟验证心跳和状态转换。
 
 编译 `redis-cache` 的 IM 集群默认使用 Redis 注册表。节点和分片分别使用逻辑键 `mp:im:cluster:nodes` 和 `mp:im:cluster:shards`，由平台 `REDIS_KEY_PREFIX` 映射到部署空间。例如 `REDIS_KEY_PREFIX=mp:staging:` 映射为 `mp:staging:im:cluster:nodes` 和 `mp:staging:im:cluster:shards`。需要使用进程内注册表时可设置 `CLUSTER_REGISTRY_BACKEND=inmemory`。显式设置 `CLUSTER_REDIS_PREFIX` 的部署继续用该物理前缀。

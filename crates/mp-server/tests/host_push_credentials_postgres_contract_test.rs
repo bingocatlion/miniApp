@@ -20,6 +20,7 @@ use mp_server::{
     repository::{diesel_impl::TenantTx, DevicePushProvider, DevicePushTokenScope},
     roles::Surface,
     security::kms::{KmsEnvelope, LocalKmsEnvelope},
+    services::device_token_registration::resolve_device_push_registration_mode,
     surfaces::{self, push_credentials::PushCredentialRuntime},
     updates::push::{
         credential_source::{HostScopedPushProvider, PostgresCredentialSource},
@@ -47,6 +48,17 @@ const CREDENTIAL_SENTINEL: &str = "MP_SENTINEL_PUSH_CREDENTIAL";
 struct StoredCredential {
     #[diesel(sql_type = Binary)]
     credential_enc: Vec<u8>,
+}
+
+/// A Huawei registration uses the defined Huawei token number with no sandbox or payload secret.
+#[actix_web::test]
+async fn should_resolve_harmony_when_the_protocol_uses_huawei_token_type() {
+    let mode = resolve_device_push_registration_mode(13, false, &[], true).unwrap();
+    assert_eq!(mode.provider.as_str(), "harmony");
+    assert!(mode.no_muted);
+    assert!(!mode.app_sandbox && !mode.accepts_secret && !mode.apns_voip);
+    assert!(resolve_device_push_registration_mode(13, true, &[], false).is_err());
+    assert!(resolve_device_push_registration_mode(13, false, &[7], false).is_err());
 }
 
 #[derive(QueryableByName)]
@@ -692,4 +704,46 @@ async fn should_deliver_only_im_metadata_when_a_host_provider_is_configured() {
     assert_eq!(sent.title.as_deref(), Some("New message"));
     assert_eq!(sent.body, None);
     assert_eq!(sent.badge, Some(4));
+}
+
+/// The IM role builds Harmony delivery from the store's encrypted host service account.
+#[actix_web::test]
+async fn should_load_harmony_provider_from_the_host_service_account() {
+    use aws_lc_rs::{
+        encoding::AsDer,
+        rsa::{KeyPair, KeySize},
+    };
+    use base64::{engine::general_purpose::STANDARD, Engine};
+
+    let mut fixture = Fixture::new();
+    fixture
+        .owner
+        .batch_execute(
+            "INSERT INTO ab_im.tenant_app_id_mappings (tenant_id, app_id, ab_app_id, environment)
+         SELECT tenant_id, 740, id, 'production' FROM mp_identity.host_app
+         WHERE host_ref = 'fixture-push-host'",
+        )
+        .unwrap();
+    let key = KeyPair::generate(KeySize::Rsa2048).unwrap();
+    let der: aws_lc_rs::encoding::Pkcs8V1Der = key.as_der().unwrap();
+    let key_pem = format!(
+        "-----BEGIN PRIVATE KEY-----\n{}\n-----END PRIVATE KEY-----\n",
+        STANDARD.encode(der.as_ref())
+    );
+    let put = test::TestRequest::put().uri("/api/v1/tenant/host-apps/fixture-push-host/push/harmony")
+        .set_json(json!({"project_id":"123456789", "sub_account":"fixture-account", "key_id":"fixture-key-id", "private_key":key_pem}));
+    assert_eq!(fixture.send(put).await["data"]["revision"], 1);
+    let pool = Pool::builder()
+        .max_size(1)
+        .build(ConnectionManager::new(format!(
+            "{}&options=-c%20role%3Dab_im_app",
+            fixture.database_url
+        )))
+        .unwrap();
+    let source = PostgresCredentialSource::new(pool, Some((fixture.kms, WRAPPING_KEY_REF.into())));
+    let loaded = source
+        .resolve(console_doubles::TENANT, 740, DevicePushProvider::Harmony)
+        .await
+        .unwrap();
+    assert_eq!(configured(loaded).name(), "harmony");
 }

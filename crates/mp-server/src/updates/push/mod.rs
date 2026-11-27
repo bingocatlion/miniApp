@@ -19,6 +19,7 @@ pub mod external_push_retry_worker;
 pub mod external_push_runtime;
 pub mod external_push_token_resolver;
 pub mod fcm;
+pub mod harmony;
 pub mod provider;
 pub mod token_store;
 
@@ -60,6 +61,15 @@ pub(crate) mod test_http {
         }
         pem.push_str("-----END PRIVATE KEY-----\n");
         pem
+    }
+
+    /// Creates a disposable RSA signing key for provider HTTP contracts.
+    pub(crate) fn test_rsa_private_key() -> String {
+        use aws_lc_rs::encoding::AsDer;
+        use aws_lc_rs::rsa::{KeyPair, KeySize};
+        let key = KeyPair::generate(KeySize::Rsa2048).expect("generate RSA key");
+        let der: aws_lc_rs::encoding::Pkcs8V1Der = key.as_der().expect("encode PKCS#8");
+        pkcs8_pem(der.as_ref())
     }
 
     use std::io::{Read, Write};

@@ -16,6 +16,9 @@ use std::collections::HashSet;
 use thiserror::Error;
 use uuid::Uuid;
 
+/// `account.registerDevice` token type for Huawei Push Kit.
+pub const HARMONY_TOKEN_TYPE: i32 = 13;
+
 /// Normalized provider mode for a supported device-token registration.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DevicePushRegistrationMode {
@@ -38,6 +41,7 @@ pub enum DevicePushRegistrationError {
     ExpectedVersionRequired,
     InvalidFcmSandbox,
     InvalidSecretForApns,
+    InvalidHarmonyEndpoint,
     SecretKeyUnavailable,
     UnsupportedTokenType(i32),
 }
@@ -377,7 +381,7 @@ impl DeviceTokenRegistrationService {
                 DevicePushRegistrationError::EmptyToken,
             ));
         }
-        if !matches!(request.token_type, 1 | 2 | 9) {
+        if !matches!(request.token_type, 1 | 2 | 9 | HARMONY_TOKEN_TYPE) {
             return Err(DevicePushUnregistrationError::Validation(
                 DevicePushRegistrationError::UnsupportedTokenType(request.token_type),
             ));
@@ -504,6 +508,18 @@ pub fn resolve_device_push_registration_mode(
     secret: &[u8],
     no_muted: bool,
 ) -> Result<DevicePushRegistrationMode, DevicePushRegistrationError> {
+    if token_type == HARMONY_TOKEN_TYPE {
+        if app_sandbox || !secret.is_empty() {
+            return Err(DevicePushRegistrationError::InvalidHarmonyEndpoint);
+        }
+        return Ok(DevicePushRegistrationMode {
+            provider: DevicePushProvider::Harmony,
+            app_sandbox,
+            no_muted,
+            accepts_secret: false,
+            apns_voip: false,
+        });
+    }
     if token_type == 2 && app_sandbox {
         return Err(DevicePushRegistrationError::InvalidFcmSandbox);
     }

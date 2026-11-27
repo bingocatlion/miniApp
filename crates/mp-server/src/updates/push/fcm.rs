@@ -700,13 +700,7 @@ mod tests {
 
     /// Generates a throwaway RS256 (RSA-2048) PKCS#8 PEM key at test runtime.
     /// Replaces the PEM literal that was embedded in the source (license report R6).
-    fn test_rsa_private_key() -> String {
-        use aws_lc_rs::encoding::AsDer;
-        use aws_lc_rs::rsa::{KeyPair, KeySize};
-        let key = KeyPair::generate(KeySize::Rsa2048).expect("generate RSA key");
-        let der: aws_lc_rs::encoding::Pkcs8V1Der = key.as_der().expect("encode PKCS#8");
-        crate::updates::push::test_http::pkcs8_pem(der.as_ref())
-    }
+    use crate::updates::push::test_http::test_rsa_private_key;
 
     #[test]
     fn fcm_config_not_configured_by_default() {

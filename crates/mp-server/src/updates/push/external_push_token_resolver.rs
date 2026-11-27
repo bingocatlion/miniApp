@@ -141,6 +141,9 @@ impl ResolvedDeviceTokenEndpoint {
             token_type: match provider {
                 DevicePushProvider::Fcm => 2,
                 DevicePushProvider::Apns => 1,
+                DevicePushProvider::Harmony => {
+                    crate::services::device_token_registration::HARMONY_TOKEN_TYPE
+                }
             },
             app_sandbox: false,
             token_hash: token_hash.to_string(),

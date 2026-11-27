@@ -397,6 +397,7 @@ impl DevicePushTokenUserScope {
 pub enum DevicePushProvider {
     Fcm,
     Apns,
+    Harmony,
 }
 
 impl DevicePushProvider {
@@ -404,6 +405,7 @@ impl DevicePushProvider {
         match self {
             Self::Fcm => "fcm",
             Self::Apns => "apns",
+            Self::Harmony => "harmony",
         }
     }
 }

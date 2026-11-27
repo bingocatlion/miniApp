@@ -452,6 +452,7 @@ fn map_registration_validation_error(error: DevicePushRegistrationError) -> Prot
         },
         DevicePushRegistrationError::EmptyToken
         | DevicePushRegistrationError::InvalidFcmSandbox
+        | DevicePushRegistrationError::InvalidHarmonyEndpoint
         | DevicePushRegistrationError::InvalidSecretForApns => ProtocolError::RpcError {
             code: 400,
             message: "DEVICE_TOKEN_REQUEST_INVALID".into(),

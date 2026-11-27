@@ -1959,17 +1959,21 @@ impl ProtocolServer {
                 use crate::repository::DevicePushProvider;
                 use crate::updates::push::SharedExternalPushProvider;
 
-                [DevicePushProvider::Fcm, DevicePushProvider::Apns]
-                    .into_iter()
-                    .map(|kind| {
-                        let legacy = providers
-                            .iter()
-                            .find(|candidate| candidate.name() == kind.as_str())
-                            .cloned();
-                        Arc::new(HostScopedPushProvider::new(kind, source.clone(), legacy))
-                            as SharedExternalPushProvider
-                    })
-                    .collect()
+                [
+                    DevicePushProvider::Fcm,
+                    DevicePushProvider::Apns,
+                    DevicePushProvider::Harmony,
+                ]
+                .into_iter()
+                .map(|kind| {
+                    let legacy = providers
+                        .iter()
+                        .find(|candidate| candidate.name() == kind.as_str())
+                        .cloned();
+                    Arc::new(HostScopedPushProvider::new(kind, source.clone(), legacy))
+                        as SharedExternalPushProvider
+                })
+                .collect()
             }
             None => providers,
         };
