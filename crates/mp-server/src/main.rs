@@ -1259,6 +1259,7 @@ async fn main() -> std::io::Result<()> {
                 pool,
                 snapshots,
                 Arc::new(worker::SystemClock),
+                system_metrics.clone(),
             );
             #[cfg(feature = "redis-cache")]
             let runtime = if let Some(cache) = surface_cache.clone() {
@@ -1299,7 +1300,7 @@ async fn main() -> std::io::Result<()> {
         None
     };
     #[cfg(feature = "diesel-backend")]
-    let manifest_quota = manifest_runtime
+    let dist_quota = manifest_runtime
         .as_ref()
         .map(|_| {
             middleware::rate_limit::dist_rate_limit::DistRateLimit::from_env(
@@ -1415,7 +1416,7 @@ async fn main() -> std::io::Result<()> {
             app = app.app_data(runtime.clone());
         }
         #[cfg(feature = "diesel-backend")]
-        if let Some(quota) = &manifest_quota {
+        if let Some(quota) = &dist_quota {
             app = app.app_data(quota.clone());
         }
 

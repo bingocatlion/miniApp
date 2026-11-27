@@ -1,4 +1,4 @@
-//! Quotas for the catalog manifest route, sharing the configured HTTP limiter backend.
+//! Distribution route quotas using the configured HTTP limiter backend.
 
 use std::{
     net::IpAddr,
@@ -18,20 +18,22 @@ use crate::{
 };
 
 use super::{
-    add_rate_limit_headers, add_retry_after_header, http_rate_limit_backend_from_env,
-    CredentialKind, HttpRateLimitBackend, HttpRateLimitConfig, RateLimitBackendResult,
-    RateLimitCredential, RateLimitDecision,
+    add_rate_limit_headers, add_retry_after_header, credential_rate_limit_policy,
+    http_rate_limit_backend_from_env, CredentialKind, CredentialRateLimitRule,
+    HttpRateLimitBackend, HttpRateLimitConfig, RateLimitBackendResult, RateLimitCredential,
+    RateLimitDecision,
 };
 
 const WINDOW: Duration = Duration::from_secs(60);
 
-/// One process-wide limiter for manifest IPs, verified tokens and verified hosts.
+/// One process-wide limiter for manifest and launch routes.
 pub struct DistRateLimit {
     backend: Arc<dyn HttpRateLimitBackend>,
     metrics: Arc<SystemMetrics>,
     ip_limit: HttpRateLimitConfig,
     token_limit: HttpRateLimitConfig,
     host_limit: HttpRateLimitConfig,
+    launch_device_limit: HttpRateLimitConfig,
     trusted_proxies: Vec<IpAddr>,
     last_cleanup: Mutex<Instant>,
 }
@@ -69,12 +71,17 @@ impl DistRateLimit {
             window: WINDOW,
             max_requests,
         });
+        let launch = credential_rate_limit_policy(CredentialRateLimitRule::LaunchCheckDevice);
         Ok(Self {
             backend: http_rate_limit_backend_from_env(),
             metrics,
             ip_limit,
             token_limit,
             host_limit,
+            launch_device_limit: HttpRateLimitConfig {
+                window: launch.window,
+                max_requests: launch.max_requests,
+            },
             trusted_proxies,
             last_cleanup: Mutex::new(Instant::now()),
         })
@@ -134,6 +141,25 @@ impl DistRateLimit {
         store_decision(req, decision)
     }
 
+    /// Count launch requests only after the request device has been authenticated.
+    pub(crate) async fn check_launch(
+        limiter: web::Data<Self>,
+        req: &HttpRequest,
+        device: Uuid,
+    ) -> Result<(), JsonApiError> {
+        let decision = tokio::task::spawn_blocking(move || {
+            limiter.cleanup_if_due();
+            limiter.check(
+                &format!("dist:launch:device:{device}"),
+                &limiter.launch_device_limit,
+                "device",
+            )
+        })
+        .await
+        .map_err(|_| unavailable())??;
+        store_decision(req, decision)
+    }
+
     /// Resolve the nearest untrusted address in the chain reported by a known proxy.
     fn source_ip(&self, req: &HttpRequest) -> Option<IpAddr> {
         let peer = req.peer_addr()?.ip().to_canonical();
@@ -174,7 +200,7 @@ impl DistRateLimit {
             .record_rate_limit_check_duration_us(start.elapsed().as_micros() as u64);
         match result {
             RateLimitBackendResult::Allowed { remaining, limit } => {
-                tracing::debug!(dimension, limit, remaining, "manifest quota allowed");
+                tracing::debug!(dimension, limit, remaining, "distribution quota allowed");
                 Ok(RateLimitDecision {
                     result: Ok(remaining),
                     limit,
@@ -182,7 +208,7 @@ impl DistRateLimit {
             }
             RateLimitBackendResult::Limited { retry_after, limit } => {
                 self.metrics.record_rate_limit_blocked();
-                tracing::debug!(dimension, limit, "manifest quota exceeded");
+                tracing::debug!(dimension, limit, "distribution quota exceeded");
                 Ok(RateLimitDecision {
                     result: Err(retry_after),
                     limit,
@@ -216,14 +242,14 @@ pub(crate) fn has_manifest_quota(req: &HttpRequest) -> bool {
             .is_some_and(|path| mp_contract::server::path_matches(DistManifestGet::PATH, path))
 }
 
-/// Preserve the most restrictive checked quota on the final response.
-pub(crate) fn apply_manifest_headers<B>(response: &mut ServiceResponse<B>) {
+/// Apply the distribution quota when this response has a route-level report.
+pub(crate) fn apply_dist_headers<B>(response: &mut ServiceResponse<B>) -> bool {
     let report = response
         .request()
         .extensions()
-        .get::<ManifestQuotaReport>()
+        .get::<DistQuotaReport>()
         .copied();
-    if let Some(ManifestQuotaReport(decision)) = report {
+    if let Some(DistQuotaReport(decision)) = report {
         let headers = response.headers_mut();
         add_rate_limit_headers(
             headers,
@@ -237,11 +263,13 @@ pub(crate) fn apply_manifest_headers<B>(response: &mut ServiceResponse<B>) {
                 delay.as_secs() + u64::from(delay.subsec_nanos() > 0),
             );
         }
+        return true;
     }
+    false
 }
 
 #[derive(Clone, Copy)]
-struct ManifestQuotaReport(RateLimitDecision);
+struct DistQuotaReport(RateLimitDecision);
 
 /// Keep any denial, or the allowance with the fewest remaining requests.
 fn more_restrictive(a: RateLimitDecision, b: RateLimitDecision) -> RateLimitDecision {
@@ -256,9 +284,9 @@ fn more_restrictive(a: RateLimitDecision, b: RateLimitDecision) -> RateLimitDeci
 fn store_decision(req: &HttpRequest, decision: RateLimitDecision) -> Result<(), JsonApiError> {
     let mut extensions = req.extensions_mut();
     let report = extensions
-        .get::<ManifestQuotaReport>()
+        .get::<DistQuotaReport>()
         .map_or(decision, |report| more_restrictive(report.0, decision));
-    extensions.insert(ManifestQuotaReport(report));
+    extensions.insert(DistQuotaReport(report));
     decision
         .result
         .map(|_| ())
@@ -267,6 +295,6 @@ fn store_decision(req: &HttpRequest, decision: RateLimitDecision) -> Result<(), 
 
 /// Report unavailable quota state without disclosing the key or proxy address.
 fn unavailable() -> JsonApiError {
-    tracing::warn!("manifest quota unavailable");
+    tracing::warn!("distribution quota unavailable");
     JsonApiError::new(ErrorCode::ServiceUnavailable)
 }

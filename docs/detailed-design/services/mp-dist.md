@@ -141,6 +141,8 @@ Dimina 版本缓存以设备 UUID 写入逻辑键 `mp:dimina:{device_key_id}`，
 
 正式 HTTP 入口使用 Host Key 验签、当前设备归属、共享发布快照、所选版本的包入口及签名环境的白名单完成启动检查。版本未命中发布槽位时返回 3302，所选包缺少有效入口时返回 1003，两个错误都在票据签发前返回。响应携带 `Cache-Control: no-store`。 [启动检查路由](../../../crates/mp-server/src/surfaces/launch.rs)
 
+设备归属校验通过后按设备 UUID 消耗每分钟 30 次的分发额度。第 31 次返回 429、1005 和 `Retry-After`。启动判定指标使用固定的 `allowed`、`suspended`、`delisted`、`host_not_bound` 和 `dimina_too_old` 原因标签。
+
 签发入口 `issue_for_device` 在同一 PostgreSQL 事务中依次锁定租户、宿主、设备并核对实时状态，然后写入票据。租户已暂停时返回暂停判定，宿主或设备失效时返回设备不可用，两种情况均没有本次票据。
 
 `dist_credential_cleanup` 按 `expires_at` 较早者优先清理清单令牌和启动票据。两个表共用 1,000 条批次限额，满批后继续下一批，空闲间隔一小时。清理只处理已经过期满 24 小时的记录，写事务使用分发领域 worker 权限与 PostgreSQL 租约。

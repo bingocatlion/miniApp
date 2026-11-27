@@ -154,7 +154,8 @@
 - [x] 12.3 `allowed=true` 时签发 `mplt_` 24h 并返回规范 `app_id`、`path`、`capabilities`、`scopes`、`allowed_domains`（按 Host Key 环境取 `oauth_client`）；验证：L2 别名启动归一与运行期配置用例通过
   - 2026-11-26 受限 PG17 分发角色读回规范 app ID、指定版本的包入口和按签名环境选择的域名白名单。旧包用页面列表首项，外部租户和外部版本读不到入口。正式 HTTP 装配继续跟踪。
   - 0052 在同一租户事务内锁定并复核租户、宿主和设备后签发。真实 PG17 双连接验证签发等待设备吊销提交，随后拒绝创建票据。2026-11-28 真实 API 进程验证别名归一、候选入口与稳定回退、按签名环境选择的白名单，以及票据与数据库期限一致。
-- [ ] 12.4 每设备 30 rpm 限流（依赖：f2 任务 12.4）与 `mp_launch_check_total{allowed,reason}` 指标；验证：L2 第 31 次 1005，`/metrics` 计数正确；MF-15（±300s 外 3401）通过
+- [x] 12.4 每设备 30 rpm 限流（依赖：f2 任务 12.4）与 `mp_launch_check_total{allowed,reason}` 指标；验证：L2 第 31 次 1005，`/metrics` 计数正确；MF-15（±300s 外 3401）通过
+  - 2026-11-28 生产进程在本地和 Redis 后端均通过 30/31 边界、`Retry-After`、同宿主另一设备的独立额度。实抓 `/metrics` 对照五类业务结果。过期 Host 签名返回 3401。
 - [ ] 12.5 为 f6 / f7 导出 `launch.check` 与清单的契约 fixture（请求、响应、错误信封）到 `docs/contracts/fixtures/dist/`；验证：f7 任务 6.2 的 mock-dist 测试读取该 fixture 通过
 
 ## 13. 开发种子工具（第 10 周，BE2）

@@ -840,7 +840,7 @@ where
             let fut = self.service.call(req);
             return Box::pin(async move {
                 let mut response = fut.await?;
-                dist_rate_limit::apply_manifest_headers(&mut response);
+                dist_rate_limit::apply_dist_headers(&mut response);
                 Ok(response.map_into_left_body())
             });
         }
@@ -866,6 +866,10 @@ where
                 let window = self.limiter.config.window.as_secs();
                 Box::pin(async move {
                     let mut res = fut.await?;
+                    #[cfg(feature = "diesel-backend")]
+                    if dist_rate_limit::apply_dist_headers(&mut res) {
+                        return Ok(res.map_into_left_body());
+                    }
                     add_rate_limit_headers(res.headers_mut(), max, remaining, window);
                     Ok(res.map_into_left_body())
                 })

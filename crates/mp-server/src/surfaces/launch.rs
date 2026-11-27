@@ -20,7 +20,8 @@ use uuid::Uuid;
 use crate::{
     db::DbPool,
     errors::{ErrorCode, JsonApiError},
-    middleware::TenantContext,
+    middleware::{rate_limit::dist_rate_limit::DistRateLimit, TenantContext},
+    monitoring::SystemMetrics,
     repository::diesel_impl::{
         device_key::{DeviceKeyRepository, DeviceScope},
         launch_ticket::{LaunchTicketIssuance, LaunchTicketRepository},
@@ -45,17 +46,24 @@ pub struct LaunchRuntime {
     pool: DbPool,
     snapshots: SnapshotReader,
     clock: Arc<dyn Clock>,
+    metrics: Arc<SystemMetrics>,
     #[cfg(feature = "redis-cache")]
     versions: Option<crate::services::dimina_version::DiminaVersionCache>,
 }
 
 impl LaunchRuntime {
     /// Bind launch authorization to the distribution pool and release reader.
-    pub fn new(pool: DbPool, snapshots: SnapshotReader, clock: Arc<dyn Clock>) -> Self {
+    pub fn new(
+        pool: DbPool,
+        snapshots: SnapshotReader,
+        clock: Arc<dyn Clock>,
+        metrics: Arc<SystemMetrics>,
+    ) -> Self {
         Self {
             pool,
             snapshots,
             clock,
+            metrics,
             #[cfg(feature = "redis-cache")]
             versions: None,
         }
@@ -80,6 +88,13 @@ impl LaunchRuntime {
         }
         #[cfg(not(feature = "redis-cache"))]
         let _ = (device, version);
+    }
+
+    /// Report the denied launch and its treatment of the local installation.
+    fn deny(&self, reason: LaunchDenialReason, action: LaunchAction) -> DistLaunchCheckResponse {
+        self.metrics
+            .record_launch_check(LaunchDecision::Denied { reason, action });
+        json!({"allowed": false, "reason": reason, "action": action, "launch_ticket": null})
     }
 }
 
@@ -130,8 +145,11 @@ impl Handle<DistLaunchCheck> for LaunchCheck {
             .app_data::<web::Data<LaunchRuntime>>()
             .ok_or_else(|| unavailable("runtime"))?;
         let hash = verified_hash(&runtime.pool, scope, device).await?;
+        if let Some(limiter) = request.app_data::<web::Data<DistRateLimit>>().cloned() {
+            DistRateLimit::check_launch(limiter, &request, device).await?;
+        }
         if tenant.tenant_status == "suspended" {
-            return Ok(denied(LaunchDenialReason::Suspended, LaunchAction::Keep));
+            return Ok(runtime.deny(LaunchDenialReason::Suspended, LaunchAction::Keep));
         }
         let version = dimina_version(&request)?;
         runtime.remember_version(device, version.as_ref()).await;
@@ -148,7 +166,7 @@ impl Handle<DistLaunchCheck> for LaunchCheck {
             &hash,
             version.as_ref(),
         ) {
-            return Ok(denied(reason, action));
+            return Ok(runtime.deny(reason, action));
         }
         let snapshot = snapshot.ok_or_else(|| unavailable("allowed release missing"))?;
         let selected = select_manifest_slot(&snapshot, &hash)?;
@@ -187,10 +205,11 @@ impl Handle<DistLaunchCheck> for LaunchCheck {
         let ticket = match issuance {
             LaunchTicketIssuance::Issued(ticket) => ticket,
             LaunchTicketIssuance::TenantSuspended => {
-                return Ok(denied(LaunchDenialReason::Suspended, LaunchAction::Keep));
+                return Ok(runtime.deny(LaunchDenialReason::Suspended, LaunchAction::Keep));
             }
             LaunchTicketIssuance::DeviceUnknown => return Err(unknown_device()),
         };
+        runtime.metrics.record_launch_check(LaunchDecision::Allowed);
         Ok(json!({
             "allowed": true,
             "launch_ticket": ticket.token.expose(),
@@ -237,11 +256,6 @@ fn dimina_version(request: &HttpRequest) -> Result<Option<DiminaVersion>, JsonAp
         .and_then(|value| value.parse().ok())
         .map(Some)
         .ok_or_else(invalid)
-}
-
-/// Build the business denial expected by a host loading a local installation.
-fn denied(reason: LaunchDenialReason, action: LaunchAction) -> DistLaunchCheckResponse {
-    json!({"allowed": false, "reason": reason, "action": action, "launch_ticket": null})
 }
 
 /// Report a device outside the active authenticated host scope.

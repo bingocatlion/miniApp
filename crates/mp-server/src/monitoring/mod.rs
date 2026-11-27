@@ -10,6 +10,8 @@ pub mod file_metrics;
 pub mod http_metrics;
 #[cfg(feature = "im")]
 pub mod im_metrics;
+#[cfg(feature = "diesel-backend")]
+mod launch_metrics;
 pub mod mq_metrics;
 pub mod redis_metrics;
 #[cfg(feature = "im")]
@@ -108,6 +110,8 @@ pub struct SystemMetrics {
     pub mq: MqObservabilityMetrics,
     pub redis: RedisMetrics,
     dimina_version_missing_total: AtomicU64,
+    #[cfg(feature = "diesel-backend")]
+    launch: launch_metrics::LaunchMetrics,
     host_sig_replay_skipped_total: AtomicU64,
     #[cfg(feature = "im")]
     pub rpc: RpcMetrics,
@@ -182,6 +186,8 @@ impl Default for SystemMetrics {
             mq: MqObservabilityMetrics::default(),
             redis: RedisMetrics::default(),
             dimina_version_missing_total: AtomicU64::new(0),
+            #[cfg(feature = "diesel-backend")]
+            launch: launch_metrics::LaunchMetrics::default(),
             host_sig_replay_skipped_total: AtomicU64::new(0),
             #[cfg(feature = "im")]
             rpc: RpcMetrics::default(),
@@ -281,6 +287,15 @@ impl SystemMetrics {
     pub fn record_dimina_version_missing(&self) {
         self.dimina_version_missing_total
             .fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Count a completed launch decision.
+    #[cfg(feature = "diesel-backend")]
+    pub(crate) fn record_launch_check(
+        &self,
+        decision: crate::services::launch_check::LaunchDecision,
+    ) {
+        self.launch.record(decision);
     }
 
     /// Count verified host requests whose Redis replay reservation could not be confirmed.
@@ -982,6 +997,8 @@ impl SystemMetrics {
     }
 
     fn append_prometheus_metrics(&self, output: &mut String) {
+        #[cfg(feature = "diesel-backend")]
+        self.launch.append(output);
         write_prometheus_metric(
             output,
             "mp_host_sig_replay_check_skipped_total",

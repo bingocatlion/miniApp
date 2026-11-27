@@ -171,6 +171,7 @@ async fn should_authorize_alias_launch_with_ticket_and_runtime_settings() {
     database.set_password(None).unwrap();
     let tenant = seed_device(&mut admin, "launch-process");
     let foreign = seed_device(&mut admin, "launch-foreign-device");
+    let quota_device = seed_peer(&mut admin, &tenant);
     let app_id = Uuid::new_v4();
     let public_id = PublicIdKind::MiniApp.encode(app_id.as_u128());
     seed_manifest_release(&mut admin, &tenant, app_id, "stable", 4700, "1.8.0");
@@ -276,6 +277,7 @@ async fn should_authorize_alias_launch_with_ticket_and_runtime_settings() {
         ("MANIFEST_CDN_BASE", "https://cdn.example.test/dist"),
         ("CDN_SIGN_KEY_REF", cdn_key_ref),
         ("CDN_SIGN_KEY_ENVELOPE_FILE", cdn_envelope.to_str().unwrap()),
+        ("MONITORING_ENABLED", "true"),
     ];
     #[cfg(feature = "redis-cache")]
     let redis_url = std::env::var("MP_TEST_REDIS_URL").expect("isolated Redis fixture");
@@ -288,6 +290,8 @@ async fn should_authorize_alias_launch_with_ticket_and_runtime_settings() {
             ("CACHE_BACKEND", "redis"),
             ("REDIS_URL", redis_url.as_str()),
             ("REDIS_KEY_PREFIX", namespace.as_str()),
+            ("HTTP_RATE_LIMIT_BACKEND", "redis"),
+            ("HTTP_RATE_LIMIT_REDIS_URL", redis_url.as_str()),
         ]);
         settings
     };
@@ -436,6 +440,35 @@ async fn should_authorize_alias_launch_with_ticket_and_runtime_settings() {
             assert_eq!(body["details"]["reason"], reason);
         }
     }
+    for index in 0..30 {
+        let response = send("missing_alias", quota_device, "1.8.0", 0)
+            .await
+            .unwrap();
+        assert_eq!(response.status().as_u16(), 200, "quota request {index}");
+        assert!(!response.json::<Value>().await.unwrap()["data"]["allowed"]
+            .as_bool()
+            .unwrap());
+    }
+    let limited = send("missing_alias", quota_device, "1.8.0", 0)
+        .await
+        .unwrap();
+    assert_eq!(limited.status().as_u16(), 429);
+    assert_eq!(limited.headers()["ratelimit-limit"], "30");
+    let retry_after: u64 = limited.headers()["retry-after"]
+        .to_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!((1..=60).contains(&retry_after));
+    assert_eq!(limited.json::<Value>().await.unwrap()["code"], 1005);
+    assert_eq!(
+        send("alias_4716", tenant.id, "1.8.0", 0)
+            .await
+            .unwrap()
+            .status()
+            .as_u16(),
+        200,
+    );
     admin
         .batch_execute(&format!(
             "UPDATE public.tenants SET state='suspended' WHERE id='{tenant_id}'"
@@ -448,6 +481,27 @@ async fn should_authorize_alias_launch_with_ticket_and_runtime_settings() {
         body["data"],
         json!({"allowed":false,"reason":"suspended","action":"keep","launch_ticket":null})
     );
+    let metrics = client
+        .get(format!("{origin}/metrics"))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    for (allowed, reason, count) in [
+        (true, "allowed", 2),
+        (false, "delisted", 36),
+        (false, "suspended", 2),
+        (false, "host_not_bound", 2),
+        (false, "dimina_too_old", 1),
+    ] {
+        let line =
+            format!("mp_launch_check_total{{allowed=\"{allowed}\",reason=\"{reason}\"}} {count}");
+        assert!(metrics.lines().any(|sample| sample == line), "{line}");
+    }
     server.kill().await.unwrap();
 }
 
