@@ -382,7 +382,7 @@ impl DeviceTokenHandlers {
         }
         let use_verified_device_owners = request.use_verified_device_owners;
         let request = Self::registration_request(request);
-        let endpoint = if use_verified_device_owners {
+        let mut endpoint = if use_verified_device_owners {
             self.service
                 .register_for_verified_host(
                     &*self.endpoint_repository,
@@ -404,6 +404,21 @@ impl DeviceTokenHandlers {
                 .await
         }
         .map_err(map_registration_persistence_error)?;
+        if endpoint.owner_snapshot.len() > 1 {
+            // The owner proof was captured before persistence. Check it again
+            // before acknowledging a shared endpoint, including legacy claims.
+            let (scope, current_owners) = self.scope_and_owners(context).await?;
+            endpoint = self
+                .service
+                .prune_inactive_siblings(
+                    &*self.endpoint_repository,
+                    endpoint,
+                    scope,
+                    &current_owners,
+                )
+                .await
+                .map_err(map_repository_error)?;
+        }
         tracing::debug!(
             method = "account.registerDevice",
             user_id = endpoint

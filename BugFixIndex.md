@@ -206,3 +206,4 @@
 | 2026-11-27 | BF-20261127-57 | Scylla Wire2 设备令牌缺少原生授权装配 | IM Wire2 与 ScyllaDB | 设备会话缺少按租户和应用限定的设备查询 | 真实 WebSocket、Noise XK、双账号换绑和吊销拒绝 | [详情](docs/bugfix/BugFix-20261127-im-scylla-device-token-wire2.md) |
 | 2026-11-27 | BF-20261127-58 | 原生宿主无法调用设备令牌登记与退出解绑 | IM SDK 原生绑定 | Rust 内核缺少持续 Wire2 会话的宿主入口 | 真库原生和 Dart 宿主换绑退出、Swift 与 Kotlin 编译 | [详情](docs/bugfix/BugFix-20261127-im-native-host-push-token.md) |
 | 2026-11-27 | BF-20261127-59 | 同设备多账号登记被拒，退出依赖旧令牌记录 | IM 设备令牌与原生 SDK | 宿主缺少同设备账号证明，账号本地版本随跨账号换绑过期 | 真库 Wire2 多账号登记、换绑和逐账号退出 | [详情](docs/bugfix/BugFix-20261127-im-multi-account-host-push-token.md) |
+| 2026-11-27 | BF-20261127-60 | 并发换绑恢复已退出账号的旧令牌关系 | IM 设备令牌与 Wire2 | 等待仓储写入期间的活跃账号快照过期 | PostgreSQL 槽锁与 ScyllaDB 密钥封装边界的受控并发合同 | [详情](docs/bugfix/BugFix-20261127-im-device-token-owner-recheck.md) |

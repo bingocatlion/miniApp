@@ -38,16 +38,28 @@ use mp_server::services::{
 };
 use prost::Message;
 use scylla::client::{session::Session, session_builder::SessionBuilder};
-use std::sync::Arc;
+use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
+use tokio::sync::oneshot;
 use uuid::Uuid;
 use wire2_socket::{issue_test_login, open_wire, read_binary, start_socket_server};
 
-struct FixtureKey;
+struct SealBarrier {
+    verified: oneshot::Sender<()>,
+    resume: mpsc::Receiver<()>,
+}
+
+#[derive(Default)]
+struct FixtureKey(Mutex<Option<SealBarrier>>);
 
 impl DeviceTokenEnvelopeKeyProvider for FixtureKey {
     /// Seals the acceptance fixture's endpoint at key version one.
     fn current_key(&self) -> Result<(u32, [u8; 32]), DeviceTokenEnvelopeKeyError> {
+        let barrier = self.0.lock().unwrap().take();
+        if let Some(barrier) = barrier {
+            barrier.verified.send(()).unwrap();
+            barrier.resume.recv_timeout(Duration::from_secs(4)).unwrap();
+        }
         Ok((1, [0x61; 32]))
     }
 
@@ -192,10 +204,11 @@ async fn should_verify_scylla_device_tokens_over_wire2() {
         Arc::new(RateLimiter::new(RateLimitConfig::default())),
         Arc::new(GatewayAuditLogger::new()),
     );
+    let key_provider = Arc::new(FixtureKey::default());
     assert!(register_scylla_device_token_handlers(
         &mut registry,
         session.clone(),
-        Arc::new(FixtureKey)
+        key_provider.clone()
     ));
     let pinned = {
         let mut server = protocol.message_server().write().await;
@@ -447,10 +460,62 @@ async fn should_verify_scylla_device_tokens_over_wire2() {
     let remaining = endpoints.find(&current.key).await.unwrap().unwrap();
     assert_eq!(remaining.owner_snapshot, [owner(&sibling).owner].into());
 
-    assert!(refresh
-        .revoke_current_session(&caller, "wire2-contract")
+    let (_, mut sibling_socket) = awc::Client::new()
+        .ws(listener.url("/ws"))
+        .connect()
         .await
-        .unwrap());
+        .unwrap();
+    let (state, sibling_channel) = open_wire(
+        &mut sibling_socket,
+        config,
+        ClientAuth {
+            access_token: sibling_token,
+            ..Default::default()
+        },
+    )
+    .await;
+    assert_eq!(state, session_state::AUTHENTICATED);
+    let (verified, verification) = oneshot::channel();
+    let (resume, wait_to_resume) = mpsc::channel();
+    *key_provider.0.lock().unwrap() = Some(SealBarrier {
+        verified,
+        resume: wait_to_resume,
+    });
+    let (response, ()) = tokio::join!(
+        call(
+            &mut sibling_socket,
+            &sibling_channel,
+            register_host(1, "scylla-rotation-after-owner-revocation"),
+        ),
+        async {
+            tokio::time::timeout(Duration::from_secs(3), verification)
+                .await
+                .expect("the rotation captured the owner proof before sealing")
+                .unwrap();
+            assert!(refresh
+                .revoke_current_session(&caller, "wire2-contract")
+                .await
+                .unwrap());
+            resume.send(()).unwrap();
+        },
+    );
+    let response: AccountRegisterDeviceResponse = payload(&response);
+    let rotated_rows = endpoints.list_for_owner(&owner(&sibling)).await.unwrap();
+    let [after_revocation] = rotated_rows.as_slice() else {
+        panic!("one current endpoint after racing rotation");
+    };
+    assert_eq!(response.endpoint_version, Some(after_revocation.version));
+    assert_eq!(
+        after_revocation.owner_snapshot,
+        [owner(&sibling).owner].into()
+    );
+    assert!(endpoints.find(&remaining.key).await.unwrap().is_none());
+    assert!(endpoints
+        .list_for_owner(&owner(&caller))
+        .await
+        .unwrap()
+        .is_empty());
+
     let denied = call(
         &mut socket,
         &channel,
@@ -463,30 +528,23 @@ async fn should_verify_scylla_device_tokens_over_wire2() {
     assert!(matches!(uk::decode_response(&denied).unwrap().result,
         Some(api_response::Result::Error(error)) if error.message.contains("authorization session inactive")));
     assert_eq!(
-        endpoints.find(&current.key).await.unwrap(),
-        Some(remaining.clone())
+        endpoints
+            .find(&after_revocation.key)
+            .await
+            .unwrap()
+            .as_ref(),
+        Some(after_revocation)
     );
 
     close_socket(&mut socket).await;
-    let (_, mut socket) = awc::Client::new()
-        .ws(listener.url("/ws"))
-        .connect()
-        .await
-        .unwrap();
-    let (state, channel) = open_wire(
-        &mut socket,
-        config,
-        ClientAuth {
-            access_token: sibling_token,
-            ..Default::default()
-        },
-    )
-    .await;
-    assert_eq!(state, session_state::AUTHENTICATED);
     let last: AccountUnregisterDeviceResponse =
-        payload(&call(&mut socket, &channel, unregister_host(1)).await);
+        payload(&call(&mut sibling_socket, &sibling_channel, unregister_host(2)).await);
     assert!(last.result);
-    assert!(endpoints.find(&current.key).await.unwrap().is_none());
-    close_socket(&mut socket).await;
+    assert!(endpoints
+        .find(&after_revocation.key)
+        .await
+        .unwrap()
+        .is_none());
+    close_socket(&mut sibling_socket).await;
     listener.stop().await;
 }

@@ -470,6 +470,50 @@ impl DeviceTokenRegistrationService {
         Ok(endpoint)
     }
 
+    /// Removes sibling relationships that ceased to be authorized during registration.
+    /// Uses the committed endpoint version so a concurrent slot mutation remains authoritative.
+    pub(crate) async fn prune_inactive_siblings<R>(
+        &self,
+        repository: &R,
+        mut endpoint: DeviceTokenEndpoint,
+        scope: DevicePushTokenScope,
+        current_owners: &ServerVerifiedDevicePushOwners,
+    ) -> Result<DeviceTokenEndpoint, RepositoryError>
+    where
+        R: DeviceTokenEndpointRepository + ?Sized,
+    {
+        let stale: Vec<_> = endpoint
+            .owner_snapshot
+            .iter()
+            .copied()
+            .filter(|owner| {
+                owner.device_id == scope.device_id
+                    && owner.user_id != scope.user_id
+                    && current_owners
+                        .user_ids
+                        .binary_search(&owner.user_id)
+                        .is_err()
+            })
+            .collect();
+        for owner in stale {
+            if !endpoint.owner_snapshot.contains(&owner) {
+                continue;
+            }
+            repository
+                .unregister(
+                    &endpoint.key,
+                    owner,
+                    endpoint.owner_snapshot,
+                    Some(endpoint.version),
+                )
+                .await?;
+            endpoint = repository.find(&endpoint.key).await?.ok_or_else(|| {
+                RepositoryError::Validation("device-token registration was superseded".into())
+            })?;
+        }
+        Ok(endpoint)
+    }
+
     /// Removes each current endpoint relation for the authenticated account/device.
     /// Each write is fenced against rotations. A retry lists the remaining relations again.
     pub(crate) async fn unregister_current_device<R>(

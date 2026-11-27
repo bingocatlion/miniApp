@@ -111,6 +111,7 @@
 - [ ] 9.7 `ImClient.register_push_token(provider, token)` 与 `on_host_logout` 注销，Kotlin / Swift / Dart 暴露该接口；验证登记后服务端设备 token 存在、登出后删除。依赖：f5 任务 5.4
   - Rust `SdkApi` 已实现标准推送通道登记、按当前 Wire2 身份和端点版本解绑，覆盖受限 PostgreSQL 的单账号换绑与登出回归。Swift、Kotlin 和 Dart 已导出 `ImClient` 的设备令牌登记与宿主退出方法。原生 `ImClient` 和实际 Dart FFI 在受限 PostgreSQL 与 Wire2 验证单账号登记、换绑及退出后解绑。宿主多账号、平台 `AppSession.im()` 和公开 RPC 继续按本项验收。
   - 原生两个账号与 Dart 搭配原生账号均完成顺序登记、换绑和逐账号退出。退出时按服务端当前设备状态解绑，即使本账号缺少登记记录。继续验证并发登记与退出，接入平台 `AppSession.im()` 和公开 RPC。
+  - 已覆盖旧授权快照先读、退出后落库的并发顺序。宿主解绑与授权撤销之间的收敛、平台 `AppSession.im()` 和公开 RPC 继续跟踪。
 
 ## 10. P2P 客户端运行态（第 10–13 周，C1）
 

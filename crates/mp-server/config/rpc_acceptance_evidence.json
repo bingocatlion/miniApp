@@ -13,12 +13,12 @@
         "scylladb": {
           "status": "passed",
           "source": "crates/mp-server/tests/device_token_wire2_scylla_contract_test.rs",
-          "verification": "ScyllaDB 5.4.9 and a real Wire2 v2 WebSocket verified persisted session authorization, registration and retry, scoped multi-account rotation, host-mode owner refresh and scoped removal, and rejection of anonymous, foreign-owner and revoked requests."
+          "verification": "ScyllaDB 5.4.9 and a real Wire2 v2 WebSocket verified persisted session authorization, idempotent multi-account rotation, in-flight registration finishing after sibling revocation, host-mode scoped removal and rejection of anonymous, foreign-owner and revoked requests."
         },
         "native_sdk": {
           "status": "pending",
           "source": "crates/mp-server/tests/support/envelope_sdk_acceptance.rs",
-          "reason": "PostgreSQL Wire2 passed single-account and sequential multi-account registration, rotation and per-account logout through native ImClient and Dart FFI. Verify registration racing with sibling logout before enabling the public RPCs."
+          "reason": "PostgreSQL Wire2 passed single-account and sequential multi-account lifecycle through native ImClient and Dart FFI. Registration started before sibling logout and committed after revocation also passes. Verify rotation finishing between cleanup and revocation, and interrupted cleanup recovery."
         },
         "wasm_sdk": {
           "status": "pending",
