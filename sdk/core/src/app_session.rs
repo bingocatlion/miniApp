@@ -88,6 +88,29 @@ impl AppSession {
             |_| (),
         )
     }
+
+    /// Rechecks the current binding and the ticket's scope approval before using OAuth.
+    pub(crate) fn oauth_context(&self, scopes: &[String]) -> SdkResult<(Arc<MpSdk>, String)> {
+        let sdk = self.sdk.upgrade().ok_or_else(inactive_session)?;
+        let user = sdk.bindings.user(&self.namespace, self.epoch)?;
+        let approved = sdk.tickets.with_digest(
+            &self.ticket,
+            self.namespace.app_id(),
+            crate::time::utc_now(),
+            |policy| {
+                scopes
+                    .iter()
+                    .all(|scope| scope == "openid" || policy.scopes.contains(scope))
+            },
+        )?;
+        if !approved {
+            return Err(SdkError::Api {
+                code: 3412,
+                message: "application scope not approved for this launch".into(),
+            });
+        }
+        Ok((sdk, user))
+    }
 }
 
 #[derive(Default)]
@@ -101,8 +124,13 @@ pub(crate) struct ApplicationBindings {
 struct BindingState {
     account: Option<String>,
     next_epoch: u64,
-    epochs: HashMap<AppNamespace, u64>,
+    epochs: HashMap<AppNamespace, BoundApp>,
     flights: HashMap<BindKey, Weak<BindFlight>>,
+}
+
+struct BoundApp {
+    epoch: u64,
+    tokens: HashMap<Vec<String>, Arc<crate::app_token::TokenSlot>>,
 }
 
 #[derive(Clone, Eq, Hash, PartialEq)]
@@ -171,25 +199,46 @@ impl ApplicationBindings {
             state.epochs.clear();
             state.account = Some(account.to_owned());
         }
-        if let Some(epoch) = state.epochs.get(app) {
-            return Ok(*epoch);
+        if let Some(binding) = state.epochs.get(app) {
+            return Ok(binding.epoch);
         }
         let epoch = state
             .next_epoch
             .checked_add(1)
             .ok_or_else(registry_unavailable)?;
         state.next_epoch = epoch;
-        state.epochs.insert(app.clone(), epoch);
+        state.epochs.insert(
+            app.clone(),
+            BoundApp {
+                epoch,
+                tokens: HashMap::new(),
+            },
+        );
         Ok(epoch)
     }
 
     /// Return the bound user only if this application's generation is current.
     fn user(&self, app: &AppNamespace, epoch: u64) -> SdkResult<String> {
         let state = self.state.lock().map_err(|_| registry_unavailable())?;
-        if state.epochs.get(app) != Some(&epoch) {
+        if state.epochs.get(app).map(|binding| binding.epoch) != Some(epoch) {
             return Err(inactive_session());
         }
         state.account.clone().ok_or_else(inactive_session)
+    }
+
+    /// Share one token slot for the same application generation and scope set.
+    pub(crate) fn token_slot(
+        &self,
+        session: &AppSession,
+        scopes: Vec<String>,
+    ) -> SdkResult<Weak<crate::app_token::TokenSlot>> {
+        let mut state = self.state.lock().map_err(|_| registry_unavailable())?;
+        let binding = state
+            .epochs
+            .get_mut(&session.namespace)
+            .filter(|binding| binding.epoch == session.epoch)
+            .ok_or_else(inactive_session)?;
+        Ok(Arc::downgrade(binding.tokens.entry(scopes).or_default()))
     }
 
     /// Remove exactly the requested application; report whether the account still has bindings.

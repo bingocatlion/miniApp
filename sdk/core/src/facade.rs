@@ -79,7 +79,7 @@ impl MpSdk {
     }
 
     /// Choose the configured Auth client without accepting a URL from an application.
-    fn auth(&self) -> &PlatformOrigin {
+    pub(crate) fn auth(&self) -> &PlatformOrigin {
         self.auth.as_ref().unwrap_or(&self.dist)
     }
 

@@ -59,6 +59,8 @@ pub mod app_kv;
 pub mod app_namespace;
 #[cfg(feature = "updates")]
 pub mod app_session;
+#[cfg(feature = "updates")]
+pub mod app_token;
 pub mod auth;
 pub mod cache;
 pub mod callbacks;

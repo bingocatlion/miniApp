@@ -238,6 +238,29 @@ impl DeviceSessionProvider {
         self.session(host_user_token, None).await
     }
 
+    /// Borrow or renew the currently bound account without taking a new host identity.
+    #[cfg(feature = "updates")]
+    pub(crate) async fn current_bound(&self, user_ref: &str) -> SdkResult<Arc<DeviceSession>> {
+        let sdk = self.sdk.upgrade().ok_or(SdkError::NotInitialized)?;
+        let mut state = self.state.lock().await;
+        let (host_user, session) = state.session.as_ref().ok_or_else(missing_binding)?;
+        if session.user_ref() != Some(user_ref) {
+            return Err(missing_binding());
+        }
+        if Instant::now() < session.renew_at {
+            return Ok(session.clone());
+        }
+        let host_user = *host_user;
+        state.session = None;
+        let enrollment = self.enrollment(&sdk, &mut state).await?;
+        let receipt = self.issue(&sdk, &enrollment.device_key_ref, None).await?;
+        if receipt.user_ref() != Some(user_ref) {
+            return Err(missing_binding());
+        }
+        state.session = Some((host_user, receipt.clone()));
+        Ok(receipt)
+    }
+
     /// Replace a device session rejected with OAuth error 3414.
     pub async fn refresh_revoked(
         &self,
@@ -404,4 +427,13 @@ impl Drop for ProofRequest {
 /// Report a protocol error without embedding the server's credential material.
 fn invalid_receipt(stage: &'static str) -> SdkError {
     SdkError::SerializationError(format!("invalid platform {stage} receipt"))
+}
+
+/// Reject an operation whose app account no longer matches the device binding.
+#[cfg(feature = "updates")]
+fn missing_binding() -> SdkError {
+    SdkError::Api {
+        code: 9011,
+        message: "application account is no longer bound to the device".into(),
+    }
 }

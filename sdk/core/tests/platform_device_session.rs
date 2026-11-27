@@ -69,25 +69,7 @@ async fn exchange_envelope(
     status: &str,
     response: Value,
 ) -> CapturedRequest {
-    let (socket, _) = listener.accept().await.unwrap();
-    let mut stream = BufReader::new(socket);
-    let mut line = String::new();
-    stream.read_line(&mut line).await.unwrap();
-    assert_eq!(line, format!("POST {path} HTTP/1.1\r\n"));
-    let mut headers = HashMap::new();
-    loop {
-        line.clear();
-        assert!(stream.read_line(&mut line).await.unwrap() > 0);
-        if line == "\r\n" {
-            break;
-        }
-        let (name, value) = line.trim_end().split_once(": ").unwrap();
-        assert!(headers
-            .insert(name.to_ascii_lowercase(), value.to_owned())
-            .is_none());
-    }
-    let mut bytes = vec![0; headers["content-length"].parse().unwrap()];
-    stream.read_exact(&mut bytes).await.unwrap();
+    let (mut stream, headers, bytes) = read_request(listener, path).await;
     assert_eq!(headers["x-host-key"], host);
     let timestamp: i64 = headers["x-host-ts"].parse().unwrap();
     assert!(timestamp.abs_diff(chrono::Utc::now().timestamp()) < 15);
@@ -107,6 +89,45 @@ async fn exchange_envelope(
         uuid::Uuid::parse_str(request_id).unwrap().get_version_num(),
         7
     );
+    reply(&mut stream, status, response).await;
+    let body: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(body["request_id"], request_id.as_str());
+    CapturedRequest { body, headers }
+}
+
+/// Capture one request without assuming an authentication scheme or body encoding.
+async fn read_request(
+    listener: &TcpListener,
+    path: &str,
+) -> (
+    BufReader<tokio::net::TcpStream>,
+    HashMap<String, String>,
+    Vec<u8>,
+) {
+    let (socket, _) = listener.accept().await.unwrap();
+    let mut stream = BufReader::new(socket);
+    let mut line = String::new();
+    stream.read_line(&mut line).await.unwrap();
+    assert_eq!(line, format!("POST {path} HTTP/1.1\r\n"));
+    let mut headers = HashMap::new();
+    loop {
+        line.clear();
+        assert!(stream.read_line(&mut line).await.unwrap() > 0);
+        if line == "\r\n" {
+            break;
+        }
+        let (name, value) = line.trim_end().split_once(": ").unwrap();
+        assert!(headers
+            .insert(name.to_ascii_lowercase(), value.to_owned())
+            .is_none());
+    }
+    let mut bytes = vec![0; headers["content-length"].parse().unwrap()];
+    stream.read_exact(&mut bytes).await.unwrap();
+    (stream, headers, bytes)
+}
+
+/// Answer a request with a JSON envelope or OAuth receipt.
+async fn reply(stream: &mut BufReader<tokio::net::TcpStream>, status: &str, response: Value) {
     let response = response.to_string();
     stream
         .write_all(
@@ -118,9 +139,6 @@ async fn exchange_envelope(
         )
         .await
         .unwrap();
-    let body: Value = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(body["request_id"], request_id.as_str());
-    CapturedRequest { body, headers }
 }
 
 #[cfg(feature = "updates")]
@@ -186,7 +204,7 @@ impl AppBindingFixture {
                 "allowed": true, "app_id": self.app_id, "path": "pages/index",
                 "launch_ticket": ticket.expose(),
                 "ticket_expires_at": (chrono::Utc::now() + chrono::Duration::hours(24)).to_rfc3339(),
-                "capabilities": ["im"], "scopes": ["openid"],
+                "capabilities": ["im"], "scopes": ["openid", "im.session", "offline_access"],
                 "allowed_domains": {"request": [], "download": [], "upload": [], "socket": []}
             })).await;
         };
@@ -831,4 +849,196 @@ async fn should_renew_a_due_or_revoked_session_without_reenrolling() {
     assert_eq!(hash(&first), expected[2]);
     assert!(Arc::ptr_eq(&first, &second.unwrap()));
     peer.await.unwrap();
+}
+
+/// Ten rejected access receipts share one device-authorized refresh without reusing the old token.
+#[cfg(feature = "updates")]
+#[tokio::test]
+async fn should_make_one_sdk_refresh_for_ten_expired_access_receipts() {
+    use mp_sdk_core::app_session::BindOptions;
+
+    let fixture = AppBindingFixture::new().await;
+    let ticket = fixture.authorize(true).await;
+    let device = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+    let mapping = Some(fixture.host_user.expose());
+    let ((), session) = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(
+            fixture.reply_to_binding("200 OK", json!({"code":0,"data":{
+                "device_session":device.expose(), "expires_in":86400, "user_ref":fixture.user_ref
+            }})),
+            fixture.sdk.bind_app(&fixture.app_id, BindOptions {
+                launch_ticket: &ticket,
+                host_user_token: mapping,
+            })
+        )
+    })
+    .await
+    .unwrap();
+    let session = session.unwrap();
+    let provider = session
+        .token_provider(&["im.session", "offline_access"])
+        .unwrap();
+    let client = format!("{}.sdk", fixture.app_id);
+    let authorization = format!("Device {}", device.expose());
+    let code = OpaqueToken::generate(TokenPrefix::AuthorizationCode).unwrap();
+    let access = OpaqueToken::generate(TokenPrefix::AccessToken).unwrap();
+    let refresh = OpaqueToken::generate(TokenPrefix::RefreshToken).unwrap();
+    let serve_initial = async {
+        let (mut stream, headers, bytes) = read_request(&fixture.server, "/oauth2/authorize").await;
+        assert_eq!(headers["authorization"], authorization);
+        assert_eq!(headers["content-type"], "application/json");
+        let body: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(body["client_id"], client);
+        assert_eq!(body["code_challenge_method"], "S256");
+        assert_eq!(body["prompt"], "none");
+        assert_eq!(body["scope"], "im.session offline_access");
+        let challenge = body["code_challenge"].as_str().unwrap();
+        reply(
+            &mut stream,
+            "200 OK",
+            json!({"code":0,"data":{
+                "status":"code", "code":code.expose(), "expires_in":60
+            }}),
+        )
+        .await;
+        let (mut stream, headers, bytes) = read_request(&fixture.server, "/oauth2/token").await;
+        assert_eq!(headers["authorization"], authorization);
+        assert_eq!(headers["content-type"], "application/x-www-form-urlencoded");
+        let form: HashMap<_, _> = url::form_urlencoded::parse(&bytes).into_owned().collect();
+        assert_eq!(form["client_id"], client);
+        assert_eq!(form["grant_type"], "authorization_code");
+        assert!(form["code"] == code.expose());
+        assert_eq!(
+            challenge,
+            URL_SAFE_NO_PAD.encode(Sha256::digest(&form["code_verifier"]))
+        );
+        reply(
+            &mut stream,
+            "200 OK",
+            json!({
+                "access_token": access.expose(), "refresh_token": refresh.expose(),
+                "token_type": "Bearer", "scope": "im.session offline_access", "expires_in": 900
+            }),
+        )
+        .await;
+    };
+    let ((), first) = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(serve_initial, provider.current())
+    })
+    .await
+    .unwrap();
+    let first = first.unwrap();
+    assert!(first.access_token() == access.expose());
+
+    let next_access = OpaqueToken::generate(TokenPrefix::AccessToken).unwrap();
+    let next_refresh = OpaqueToken::generate(TokenPrefix::RefreshToken).unwrap();
+    let serve_refresh = async {
+        let (mut stream, headers, bytes) = read_request(&fixture.server, "/oauth2/token").await;
+        assert_eq!(headers["authorization"], authorization);
+        let form: HashMap<_, _> = url::form_urlencoded::parse(&bytes).into_owned().collect();
+        assert_eq!(form["client_id"], client);
+        assert_eq!(form["grant_type"], "refresh_token");
+        assert!(form["refresh_token"] == refresh.expose());
+        reply(
+            &mut stream,
+            "200 OK",
+            json!({
+                "access_token": next_access.expose(), "refresh_token": next_refresh.expose(),
+                "token_type": "Bearer", "scope": "im.session offline_access", "expires_in": 900
+            }),
+        )
+        .await;
+    };
+    let all_rejected = tokio::sync::Barrier::new(10);
+    let callers = futures::future::join_all((0..10).map(|_| {
+        let all_rejected = &all_rejected;
+        let first = &first;
+        provider.with_access(async |receipt| {
+            if std::ptr::eq(receipt, first.as_ref()) {
+                all_rejected.wait().await;
+                return Err(mp_sdk_core::SdkError::Api {
+                    code: 1101,
+                    message: "fixture access token expired".into(),
+                });
+            }
+            Ok(receipt.access_token() == next_access.expose())
+        })
+    }));
+    let ((), refreshed) = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(serve_refresh, callers)
+    })
+    .await
+    .unwrap();
+    assert!(refreshed.into_iter().all(Result::unwrap));
+    let shared = session
+        .token_provider(&["offline_access", "im.session"])
+        .unwrap();
+    let replaced = provider.current().await.unwrap();
+    assert!(Arc::ptr_eq(&shared.current().await.unwrap(), &replaced));
+    assert!(Arc::ptr_eq(
+        &provider.refresh_expired(&first).await.unwrap(),
+        &replaced
+    ));
+    let different_scope = session.token_provider(&["openid"]).unwrap();
+    assert_eq!(
+        different_scope
+            .refresh_expired(&first)
+            .await
+            .unwrap_err()
+            .error_code(),
+        9010
+    );
+    assert_eq!(
+        session
+            .token_provider(&["unknown.scope"])
+            .err()
+            .unwrap()
+            .error_code(),
+        3412
+    );
+
+    let serve_ambiguous_failure = async {
+        let (mut stream, headers, bytes) = read_request(&fixture.server, "/oauth2/token").await;
+        assert_eq!(headers["authorization"], authorization);
+        let form: HashMap<_, _> = url::form_urlencoded::parse(&bytes).into_owned().collect();
+        assert_eq!(form["grant_type"], "refresh_token");
+        assert!(form["refresh_token"] == next_refresh.expose());
+        reply(
+            &mut stream,
+            "503 Service Unavailable",
+            json!({"code": 1003}),
+        )
+        .await;
+    };
+    let callers = futures::future::join_all((0..10).map(|_| provider.refresh_expired(&replaced)));
+    let ((), failures) = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(serve_ambiguous_failure, callers)
+    })
+    .await
+    .unwrap();
+    assert!(failures
+        .into_iter()
+        .all(|result| result.unwrap_err().error_code() == 1003));
+    assert_eq!(
+        provider
+            .refresh_expired(&replaced)
+            .await
+            .unwrap_err()
+            .error_code(),
+        1003
+    );
+
+    let serve_new_authorization = async {
+        let (mut stream, headers, _) = read_request(&fixture.server, "/oauth2/authorize").await;
+        assert_eq!(headers["authorization"], authorization);
+        reply(&mut stream, "403 Forbidden", json!({"code": 3413})).await;
+    };
+    let ((), restarted) = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(serve_new_authorization, provider.current())
+    })
+    .await
+    .unwrap();
+    assert_eq!(restarted.unwrap_err().error_code(), 3413);
+    fixture.sdk.unbind_app(&fixture.app_id, true).await.unwrap();
+    assert_eq!(provider.current().await.unwrap_err().error_code(), 9010);
 }

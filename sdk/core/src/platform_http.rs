@@ -45,7 +45,7 @@ impl PlatformOrigin {
         &self.url
     }
 
-    /// Send one signed POST on the native SDK runtime.
+    /// Send one authenticated platform POST on the native SDK runtime.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) async fn post(
         &self,
@@ -62,7 +62,11 @@ impl PlatformOrigin {
             let mut value = HeaderValue::from_str(value).map_err(|_| transport_error())?;
             value.set_sensitive(matches!(
                 name,
-                "x-host-sign" | "x-host-key" | "x-device-sign"
+                "x-host-sign"
+                    | "x-host-key"
+                    | "x-device-sign"
+                    | "authorization"
+                    | "x-device-session"
             ));
             request = request.header(name, value);
         }
@@ -76,7 +80,7 @@ impl PlatformOrigin {
         .map_err(|_| transport_error())?
     }
 
-    /// Send a signed browser POST without ambient cookies or redirect forwarding.
+    /// Send an authenticated browser POST without ambient cookies or redirect forwarding.
     #[cfg(target_arch = "wasm32")]
     pub(crate) async fn post(
         &self,

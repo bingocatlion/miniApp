@@ -70,3 +70,10 @@
 - HTTP 刷新 RED 是 400。客户端额度 RED 是第 301 次仍返回 grant 错误。受限 PG17 契约覆盖同意撤销、scope 扩大拒绝、期限裁剪和并发轮换。一方轮换成功，一方返回 3415，家族和访问令牌均被吊销，同事务写入一条订阅 webhook。
 - 0056 恢复首代刷新族的 scope，回滚时吊销已轮换的 SDK 刷新族及关联访问令牌。SDK 刷新单飞与应用 IM 运行态由 F6 后续任务跟踪。
 - 服务端库与相关合同共通过 439 项。0056 的回填、回滚及重应用通过。真实 Redis 验证同一客户端 300 次入窗，第 301 次返回 429、OAuth `slow_down` 和 `Retry-After`。
+
+## 2026-11-28 · Rust SDK 应用令牌刷新单飞
+
+- `AppTokenProvider` 通过签名装配后的应用会话使用当前 `mpdv_`，对指定的已批准 scope 执行 PKCE、子客户端兑换和刷新。共享状态随应用绑定释放，调用方只能使用这一应用代数及 scope 集合的凭据。
+- RED 先后触发空白令牌入口和空白 1101 重试入口。GREEN 的真实 HTTP 合同核对设备头、PKCE verifier、表单字段和十路请求共享一次刷新，以及结果不确定时退役旧凭据。
+- 轻量原生 SDK 回归通过 285 项，带 IM 的 SDK 库与重点合同通过 1073 项。最小 feature 及带 IM、管理端和更新模块的 WASM 编译通过。
+- F6 4.7 的 SDK 刷新单飞已验证。宿主安全存储、交互式账户流程和 `AppSession.im()` 继续跟踪。 [Rust OAuth 示例](../detailed-design/sdk/mp-sdk-core.md#rust-应用-oauth-令牌)

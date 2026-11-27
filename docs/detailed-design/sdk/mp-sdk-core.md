@@ -407,6 +407,19 @@ if let (Some(ticket), Some(app_id)) = (&plan.ticket, &plan.app_id) {
 
 解绑作废该应用的句柄和票据。原生宿主传入 `keep_data=false` 会清理该应用在专用存储根下的文件目录。交互式登录、应用 Store 与 IM 生命周期由相应模块接入。
 
+### Rust 应用 OAuth 令牌
+
+宿主 Rust 代码调用 `AppSession::token_provider` 选择启动票据批准的 scope。SDK 以当前已绑定的设备会话发起 `<app_id>.sdk` 静默 PKCE 授权，并在配置的 Auth origin 兑换凭据。需要刷新族时同时请求已批准且已同意的 `offline_access`。
+
+```rust,ignore
+let tokens = session.token_provider(&["im.session", "offline_access"])?;
+let response = tokens
+    .with_access(async |receipt| trusted_request(receipt.access_token()).await)
+    .await?;
+```
+
+调用方在业务端点返回 1101 时交给 `with_access` 重试一次。同一应用绑定和 scope 集合共享刷新结果。刷新发出后，SDK 即退役旧刷新凭据。若结果无法确认，下一次主动取凭据通过新 PKCE 授权恢复。凭据暂存在 SDK 实例内的应用绑定中。Native 和浏览器宿主代码应通过受控接口使用凭据。
+
 ### IM 凭据交换
 
 `ImCredentialProvider` 接收受信任的 Auth origin。使用当前的 `mpdv_` 设备会话。若同时传入小程序 `mpat_`，请求使用 `Authorization: Bearer` 和 `X-Device-Session`。两种方式都会委托宿主使用登记的 Ed25519 设备密钥签名，绑定当前设备会话摘要和独立持久化的 X25519 公钥。
