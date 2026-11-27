@@ -1,15 +1,17 @@
 //! ScyllaDB Updates 后端实现（P5-3-1 / P5-3-2）。
 
 use std::future::Future;
-use std::sync::Arc;
+use std::sync::{mpsc, Arc};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use chrono::{DateTime, Utc};
 use im_protocol::protocol::UkUpdate;
 use prost::Message as ProstMessage;
 use scylla::client::session::Session;
+use scylla::client::session_builder::SessionBuilder;
 use scylla::value::{CqlValue, Row};
 use scylla::{DeserializeRow, SerializeRow};
+use tokio::runtime::{Handle, Runtime, RuntimeFlavor};
 
 use crate::updates::push::external_push_failure_store::{
     ExternalPushEndpointIdentity, ExternalPushFailureRecord, ExternalPushFailureStatus,
@@ -46,10 +48,63 @@ const EXTERNAL_PUSH_FAILURE_SHARD_COUNT: i8 = 16;
 /// Updates Scylla keyspace 默认值。
 pub const DEFAULT_UPDATES_SCYLLA_KEYSPACE: &str = "uak_updates";
 
+/// Owns the reactor on which a factory-created Scylla session runs its driver tasks.
+struct ScyllaDriverRuntime(Option<Runtime>);
+
+impl ScyllaDriverRuntime {
+    /// Starts a worker independent of the runtime that constructs the protocol server.
+    fn new() -> Result<Self, String> {
+        tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .thread_name("im-scylla-updates")
+            .enable_all()
+            .build()
+            .map(|runtime| Self(Some(runtime)))
+            .map_err(|error| format!("build Scylla Updates runtime failed: {error}"))
+    }
+
+    /// Runs a driver future for a synchronous storage trait caller.
+    fn run<F, T>(&self, future: F) -> Result<T, String>
+    where
+        F: Future<Output = Result<T, String>> + Send + 'static,
+        T: Send + 'static,
+    {
+        let (sender, receiver) = mpsc::sync_channel(1);
+        self.0
+            .as_ref()
+            .expect("Scylla driver runtime is present until drop")
+            .spawn(async move {
+                let _ = sender.send(future.await);
+            });
+        let receive = || {
+            receiver.recv().map_err(|_| {
+                "Scylla Updates worker stopped before returning a result".to_string()
+            })?
+        };
+        if Handle::try_current()
+            .is_ok_and(|handle| handle.runtime_flavor() == RuntimeFlavor::MultiThread)
+        {
+            tokio::task::block_in_place(receive)
+        } else {
+            receive()
+        }
+    }
+}
+
+impl Drop for ScyllaDriverRuntime {
+    /// Allows the last backend handle to be dropped from inside Tokio.
+    fn drop(&mut self) {
+        if let Some(runtime) = self.0.take() {
+            runtime.shutdown_background();
+        }
+    }
+}
+
 /// Scylla Updates 后端。
 #[derive(Clone)]
 pub struct ScyllaUpdatesBackend {
     session: Arc<Session>,
+    driver_runtime: Option<Arc<ScyllaDriverRuntime>>,
     keyspace: String,
     seq_queue_ttl: Duration,
     lwt_max_retries: usize,
@@ -217,6 +272,40 @@ impl CounterColumn {
 }
 
 impl ScyllaUpdatesBackend {
+    /// Opens and retains a factory-owned driver for the synchronous storage API.
+    pub(super) fn connect(
+        contact_points: String,
+        keyspace: String,
+        init_schema: bool,
+    ) -> Result<Self, String> {
+        let runtime = Arc::new(ScyllaDriverRuntime::new()?);
+        let mut backend = runtime.run(async move {
+            let nodes: Vec<&str> = contact_points
+                .split(',')
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .collect();
+            if nodes.is_empty() {
+                return Err("UPDATES_SCYLLA_CONTACT_POINTS is empty".to_string());
+            }
+            let session = Arc::new(
+                SessionBuilder::new()
+                    .known_nodes(&nodes)
+                    .build()
+                    .await
+                    .map_err(|error| format!("create scylla session failed: {error}"))?,
+            );
+            if init_schema {
+                Self::new_with_schema(session, keyspace).await
+            } else {
+                Self::new(session, keyspace)
+            }
+        })?;
+        backend.driver_runtime = Some(runtime);
+        tracing::debug!(keyspace = %backend.keyspace, "Scylla Updates driver initialized");
+        Ok(backend)
+    }
+
     /// 创建后端实例（默认 TTL=300s，LWT 重试 32 次）。
     pub fn new(session: Arc<Session>, keyspace: impl Into<String>) -> Result<Self, String> {
         Self::new_with_options(session, keyspace, Duration::from_secs(300), 32)
@@ -235,6 +324,7 @@ impl ScyllaUpdatesBackend {
         }
         Ok(Self {
             session,
+            driver_runtime: None,
             keyspace,
             seq_queue_ttl,
             lwt_max_retries: lwt_max_retries.max(1),
@@ -377,7 +467,10 @@ impl ScyllaUpdatesBackend {
         F: Future<Output = Result<T, String>> + Send + 'static,
         T: Send + 'static,
     {
-        if let Ok(handle) = tokio::runtime::Handle::try_current() {
+        if let Some(runtime) = &self.driver_runtime {
+            return runtime.run(future);
+        }
+        if let Ok(handle) = Handle::try_current() {
             tokio::task::block_in_place(|| handle.block_on(future))
         } else {
             let runtime = tokio::runtime::Builder::new_current_thread()

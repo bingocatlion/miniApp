@@ -54,9 +54,7 @@ use diesel_unified_backend::{
 };
 
 #[cfg(feature = "scylla-backend")]
-use scylla_backend::{
-    ensure_updates_schema, ScyllaUpdatesBackend, DEFAULT_UPDATES_SCYLLA_KEYSPACE,
-};
+use scylla_backend::{ScyllaUpdatesBackend, DEFAULT_UPDATES_SCYLLA_KEYSPACE};
 
 /// 存储后端运行时选择结果（当前阶段以可观测、可配置为主）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -791,37 +789,8 @@ fn create_scylla_updates_instance() -> Result<UpdatesStorageInstance, String> {
         .unwrap_or_else(|_| DEFAULT_UPDATES_SCYLLA_KEYSPACE.to_string());
     let init_schema = parse_env_bool_with_default("UPDATES_SCYLLA_INIT_SCHEMA", true);
 
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(|err| format!("build tokio runtime failed: {err}"))?;
-
-    runtime.block_on(async move {
-        let nodes: Vec<&str> = contact_points
-            .split(',')
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-            .collect();
-        if nodes.is_empty() {
-            return Err("UPDATES_SCYLLA_CONTACT_POINTS is empty".to_string());
-        }
-
-        let session = scylla::client::session_builder::SessionBuilder::new()
-            .known_nodes(&nodes)
-            .build()
-            .await
-            .map_err(|err| format!("create scylla session failed: {err}"))?;
-
-        if init_schema {
-            ensure_updates_schema(&session, &keyspace)
-                .await
-                .map_err(|err| format!("ensure updates scylla schema failed: {err}"))?;
-        }
-
-        let backend = ScyllaUpdatesBackend::new(Arc::new(session), keyspace)
-            .map_err(|err| format!("create scylla updates backend failed: {err}"))?;
-        Ok(UpdatesStorageInstance::Scylla(Arc::new(backend)))
-    })
+    let backend = ScyllaUpdatesBackend::connect(contact_points, keyspace, init_schema)?;
+    Ok(UpdatesStorageInstance::Scylla(Arc::new(backend)))
 }
 
 /// 默认 MQ topic 名称。

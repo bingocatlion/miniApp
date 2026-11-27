@@ -20,6 +20,7 @@
 - [ ] 2.2 移植 updates 7 个测试（`updates_async_difference_test`、`updates_postgres_migration_contract_test`、`updates_postgres_runtime_test`、`updates_redis_seq_queue_lifecycle_test`、`updates_scylla_runtime_test`、`updates_shared_mq_two_node_test`、`updates_store_parity_contract_test`）；验证对应 job 全绿
   - 2026-11-24 本地 PostgreSQL、Redis 7、NATS JetStream 组合验证六个目标共 41 例。Scylla updates runtime 和 parity 的 Scylla 侧待验证。
   - 2026-11-27 四种服务组合下七个本地目标共 59 例通过，包括真实 Scylla runtime 与 PostgreSQL/Scylla 两侧的 parity。远端 `rust.yml` 仍为 `disabled_manually`，对应 CI job 尚待验收。
+  - 2026-11-27 真实 `ProtocolServer` 工厂已验证在 Tokio 中启动 ScyllaDB，并在服务对象释放后继续读写。Scylla runtime、NATS 双节点和双库 parity 复核 34 例通过。
 - [x] 2.3 移植推送 3 个测试（`push_bridge_delivery_test`、`push_observability_runtime_test`、`external_push_native_repository_contract_test`）；验证全绿
   - 2026-11-24 本地带 `im` feature 按严格脚本执行，三个目标分别通过 6、9、1 例，无失败或跳过。证据见 `docs/gates/G4-f2.md`。
 - [x] 2.4 移植设备 token 7 个测试（`admin_device_token_repository_contract_test`、`device_token_endpoint_{outbox_postgres_nats,repository_factory,repository_postgres,repository_scylla,sql_schema}_contract_test`、`device_token_repository_factory_contract_test`）；验证全绿

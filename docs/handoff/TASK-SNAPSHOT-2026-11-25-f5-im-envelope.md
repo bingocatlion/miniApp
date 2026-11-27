@@ -1082,3 +1082,8 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 修复 Scylla 令牌租约队列串扰、回环地址翻译和双节点夹具的隐式后端回退。NATS 管理路由合同等待流消息数与 lag 同时达到预期。 [BF-20261127-52](../bugfix/BugFix-20261127-im-scylla-contract-fixtures.md)
 - PostgreSQL 17.12、ScyllaDB 5.4.9、Redis 7.4.2 和 NATS JetStream 2.10.26 验证 `24/24 passed`，159 例、零失败和跳过。F5 完成 2.1、2.4、2.5，总计 31/58，剩余 27 项。 [验收记录](../gates/G4-f2.md)
 - 2.2 的七个本地 Updates 目标通过 59 例。远端 Rust workflow 为 `disabled_manually`，对应 CI 尚待验收。5.4 的 Scylla 同设备换绑、原生宿主生命周期和 WASM 运行时继续推进。
+
+## 2026-11-27 · Scylla Updates 正式工厂启动
+
+- 真实数据库上的 RED 在工厂入口触发 Tokio 嵌套运行时 panic。Scylla 后端现在拥有专用驱动 runtime，服务对象释放后，存活的计数器引用仍可读写。重新打开回读计数，普通线程和两种 Tokio runtime 下验证同步调用。 [BF-20261127-53](../bugfix/BugFix-20261127-im-scylla-updates-driver-runtime.md)
+- ScyllaDB 5.4.9 runtime 11 例、NATS JetStream 双节点 11 例及 PostgreSQL/ScyllaDB 对照 12 例通过，零失败和跳过。F5 完成 31/58。Scylla 设备令牌换绑与两种 SDK 生命周期仍按 5.4 验收。

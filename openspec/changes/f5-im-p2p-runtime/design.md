@@ -64,6 +64,7 @@
 - Redis 转发复用 `CacheKeyspace` 下的 `mp:im:cluster:push`。已有事件消费者把同一 `PushNotification` 交给本机桥接和有界的异步发送队列。订阅端跳过来源节点，仅调用本机 WebSocket 桥接。连接失败时本机投递继续，协议节点停止时取消转发任务。
 - Redis 路径下，外推先核对设备端点，再按协议应用和账号查询节点在线设备。发起节点以共享注册表为准，收齐仍可能持有连接的节点响应后合并设备集合。确认离线后才选择推送端点。注册表读取失败或一秒内缺少响应时，本次外推暂不发送，消息仍可通过 WebSocket 或补差取得。
 - Redis 不可达：`redis` 检查 `degraded` 不阻塞就绪（`mp-server.md` §9），注册表退回进程内，跨实例消息只靠补差。
+- ScyllaDB Updates 工厂让后端持有独立驱动 runtime。协议服务在 Tokio 中初始化时，会话与后续同步存储调用复用该驱动 runtime。后端克隆共享驱动生命周期，最后一个引用释放时异步关闭运行时。
 - 备选：强制 NATS——拒绝，F 起 Redis 已是必选组件，NATS 为可选（`ops/deployment.md` §7）。
 
 ### D8. 撤销联动

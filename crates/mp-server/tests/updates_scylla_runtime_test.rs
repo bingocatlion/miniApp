@@ -651,6 +651,81 @@ async fn scylla_account_seq_and_delivery_seq_are_independent_counters_requires_r
     assert_scylla_account_and_delivery_seq_are_independent(&backend);
 }
 
+/// Runs the protocol server's real factory inside an isolated current-thread runtime.
+#[tokio::test(flavor = "current_thread")]
+async fn scylla_updates_factory_keeps_the_driver_running_after_startup() {
+    use im_protocol::server::InMemoryServerStorage;
+    use mp_server::messaging::protocol_server::{ProtocolServer, ProtocolServerConfig};
+    use mp_server::messaging::protocol_storage::SharedServerStorage;
+    use mp_server::updates::backends::UpdatesStorageRuntime;
+
+    updates_scylla_contact_points().expect("the Scylla factory requires a live test server");
+    const CHILD_ENV: &str = "MP_TEST_SCYLLA_UPDATES_FACTORY_CHILD";
+    if std::env::var_os(CHILD_ENV).is_none() {
+        let result = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "scylla_updates_factory_keeps_the_driver_running_after_startup",
+                "--nocapture",
+            ])
+            .env(CHILD_ENV, "1")
+            .env("UPDATES_STORAGE_BACKEND", "scylladb")
+            .env("UPDATES_EVENT_BUS_BACKEND", "basu")
+            .output()
+            .expect("start protocol server fixture process");
+        assert!(
+            result.status.success(),
+            "protocol server fixture failed: {}\n{}",
+            String::from_utf8_lossy(&result.stdout),
+            String::from_utf8_lossy(&result.stderr),
+        );
+        return;
+    }
+    let partition = UpdatePartitionKey::User {
+        app_id: 98_002,
+        user_id: unique_i64(),
+    };
+    let open = || async {
+        let storage = Arc::new(SharedServerStorage::new(Arc::new(
+            InMemoryServerStorage::new(),
+        )));
+        let server = ProtocolServer::new_with_storage(ProtocolServerConfig::default(), storage)
+            .await
+            .expect("start the Scylla protocol server");
+        let updates = server.updates_manager();
+        assert_eq!(
+            updates.backend_selection().storage,
+            UpdatesStorageRuntime::ScyllaDb
+        );
+        updates
+            .trait_bundle()
+            .expect("Scylla factory must expose the persisted Updates backend")
+            .account_seq_counter
+    };
+
+    let counter = open().await;
+    assert_eq!(counter.next_account_seq(partition).unwrap(), 1);
+    drop(counter);
+
+    let reopened = open().await;
+    assert_eq!(reopened.current_account_seq(partition).unwrap(), 1);
+    assert_eq!(reopened.next_account_seq(partition).unwrap(), 2);
+    std::thread::spawn(move || {
+        assert_eq!(reopened.current_account_seq(partition).unwrap(), 2);
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async move {
+            assert_eq!(reopened.next_account_seq(partition).unwrap(), 3);
+            drop(reopened);
+        });
+    })
+    .join()
+    .unwrap();
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn scylla_external_push_failure_store_round_trips_requires_runtime() {
     let backend = scylla_backend().await.expect(

@@ -199,3 +199,4 @@
 | 2026-11-27 | BF-20261127-50 | 设备令牌 RPC 缺少有界授权与受限角色解绑 | IM Wire2 设备令牌 | 占位处理器、刷新会话查询及旧仓储缺少租户事务 | 受限 PG17 真实 Wire2 登记、匿名拒绝、换绑、解绑与吊销合同 | [详情](docs/bugfix/BugFix-20261127-im-device-token-wire-authorization.md) |
 | 2026-11-27 | BF-20261127-51 | SDK 标准令牌登记被拒且 Wire2 登出回执丢失 | IM SDK、Wire2 登出 | 客户端要求通道密钥，传输在关闭时跳过缓冲帧，UK 登出回执为空 | 标准通道编码、SDK 账号隔离、关闭缓冲及受限 PG17 的实际 SDK 登出 | [详情](docs/bugfix/BugFix-20261127-im-sdk-push-logout.md) |
 | 2026-11-27 | BF-20261127-52 | IM 全适配器合同夹具发生队列串扰和连接错误 | ScyllaDB、NATS 验收 | Scylla 租约共用队列，地址翻译缺少回环映射，双节点夹具依赖未编译后端的隐式回退 | 真实 Scylla 队列租约与同步合同、NATS 双节点及 24 个 IM 合同目标 | [详情](docs/bugfix/BugFix-20261127-im-scylla-contract-fixtures.md) |
+| 2026-11-27 | BF-20261127-53 | Scylla Updates 工厂在异步启动时触发嵌套运行时 panic | ScyllaDB Updates | 工厂同步进入临时 Tokio runtime，driver 后台任务也依赖该 runtime 的生命周期 | 真实 Scylla 单线程环境初始化、运行后回读与重新打开 | [详情](docs/bugfix/BugFix-20261127-im-scylla-updates-driver-runtime.md) |
