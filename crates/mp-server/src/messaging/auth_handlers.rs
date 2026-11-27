@@ -1,64 +1,68 @@
 //! Auth RPC handlers
 //!
-//! 为 `API_AUTH_*` 提供网关 handler，实现注册、登录、登出、刷新令牌与设备校验。
+//! IM 网关的会话管理与账号安全方法。
 
-use std::collections::{hash_map::DefaultHasher, HashMap};
 use std::future::Future;
-use std::hash::{Hash, Hasher};
-use std::sync::{Arc, Mutex, OnceLock};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::sync::Arc;
+use std::time::Duration;
+
+#[cfg(test)]
+use std::{
+    collections::{hash_map::DefaultHasher, HashMap},
+    hash::{Hash, Hasher},
+    sync::{Mutex, OnceLock},
+    time::{Instant, SystemTime, UNIX_EPOCH},
+};
 
 use im_protocol::error::{ProtocolError, ProtocolResult};
+#[cfg(test)]
 use im_protocol::protocol::{
-    auth_authorization, auth_code_type, auth_logged_out, auth_login_token,
-    auth_passkey_login_options, auth_sent_code, auth_sent_code_type, authorization, data_json,
-    input_passkey_credential, input_passkey_response, user, AccountSetAuthorizationTtlRequest,
-    AccountSetAuthorizationTtlResponse, ApiMethodId, AuthAcceptLoginTokenRequest,
-    AuthAcceptLoginTokenResponse, AuthAuthorization, AuthAuthorizationCtor,
-    AuthAuthorizationSignUpRequiredCtor, AuthBindTempAuthKeyRequest, AuthBindTempAuthKeyResponse,
-    AuthCancelCodeRequest, AuthCancelCodeResponse, AuthCheckPaidAuthRequest,
-    AuthCheckPaidAuthResponse, AuthCheckPasswordRequest, AuthCheckRecoveryPasswordRequest,
-    AuthCheckRecoveryPasswordResponse, AuthCodeType, AuthCodeTypeSmsCtor,
-    AuthDropTempAuthKeysRequest, AuthDropTempAuthKeysResponse, AuthExportAuthorizationRequest,
+    auth_authorization, auth_code_type, auth_login_token, auth_passkey_login_options,
+    auth_sent_code, auth_sent_code_type, authorization, data_json, input_passkey_credential,
+    input_passkey_response, user, AuthAcceptLoginTokenRequest, AuthAcceptLoginTokenResponse,
+    AuthAuthorization, AuthAuthorizationCtor, AuthAuthorizationSignUpRequiredCtor,
+    AuthBindTempAuthKeyRequest, AuthBindTempAuthKeyResponse, AuthCancelCodeRequest,
+    AuthCancelCodeResponse, AuthCheckPaidAuthRequest, AuthCheckPaidAuthResponse,
+    AuthCheckPasswordRequest, AuthCheckRecoveryPasswordRequest, AuthCheckRecoveryPasswordResponse,
+    AuthCodeType, AuthCodeTypeSmsCtor, AuthDropTempAuthKeysRequest, AuthDropTempAuthKeysResponse,
     AuthExportLoginTokenRequest, AuthExportLoginTokenResponse, AuthFinishPasskeyLoginRequest,
     AuthFinishPasskeyLoginResponse, AuthImportAuthorizationRequest,
     AuthImportBotAuthorizationRequest, AuthImportBotAuthorizationResponse,
     AuthImportLoginTokenRequest, AuthImportLoginTokenResponse,
     AuthImportWebTokenAuthorizationRequest, AuthImportWebTokenAuthorizationResponse,
-    AuthInitPasskeyLoginRequest, AuthInitPasskeyLoginResponse, AuthLogOutResponse, AuthLoggedOut,
-    AuthLoggedOutCtor, AuthLoginToken, AuthLoginTokenCtor, AuthLoginTokenSuccessCtor,
-    AuthPasskeyLoginOptions, AuthPasskeyLoginOptionsCtor, AuthRecoverPasswordRequest,
-    AuthReportMissingCodeRequest, AuthReportMissingCodeResponse, AuthRequestFirebaseSmsRequest,
-    AuthRequestFirebaseSmsResponse, AuthRequestPasswordRecoveryRequest, AuthResendCodeRequest,
-    AuthResendCodeResponse, AuthResetAuthorizationsRequest, AuthResetLoginEmailRequest,
-    AuthResetLoginEmailResponse, AuthSendCodeRequest, AuthSendCodeResponse, AuthSentCode,
-    AuthSentCodeCtor, AuthSentCodeType, AuthSentCodeTypeSmsCtor, AuthSignInRequest,
-    AuthSignInResponse, AuthSignUpRequest, AuthSignUpResponse, Authorization, AuthorizationCtor,
-    DataJson, DataJsonCtor, InputPasskeyCredentialPublicKeyCtor, InputPasskeyResponseLoginCtor,
-    LoginRequest as ProtocolLoginRequest, LoginResponse as ProtocolLoginResponse,
-    RefreshTokenRequest as ProtocolRefreshTokenRequest,
-    RefreshTokenResponse as ProtocolRefreshTokenResponse,
-    RegisterRequest as ProtocolRegisterRequest, RegisterResponse as ProtocolRegisterResponse, User,
-    UserCtor, VerifyDeviceRequest, VerifyDeviceResponse,
+    AuthInitPasskeyLoginRequest, AuthInitPasskeyLoginResponse, AuthLoginToken, AuthLoginTokenCtor,
+    AuthLoginTokenSuccessCtor, AuthPasskeyLoginOptions, AuthPasskeyLoginOptionsCtor,
+    AuthRecoverPasswordRequest, AuthReportMissingCodeRequest, AuthReportMissingCodeResponse,
+    AuthRequestFirebaseSmsRequest, AuthRequestFirebaseSmsResponse,
+    AuthRequestPasswordRecoveryRequest, AuthResendCodeRequest, AuthResendCodeResponse,
+    AuthResetLoginEmailRequest, AuthResetLoginEmailResponse, AuthSendCodeRequest,
+    AuthSendCodeResponse, AuthSentCode, AuthSentCodeCtor, AuthSentCodeType,
+    AuthSentCodeTypeSmsCtor, Authorization, AuthorizationCtor, DataJson, DataJsonCtor,
+    InputPasskeyCredentialPublicKeyCtor, InputPasskeyResponseLoginCtor, User, UserCtor,
+};
+use im_protocol::protocol::{
+    auth_logged_out, AccountSetAuthorizationTtlRequest, AccountSetAuthorizationTtlResponse,
+    ApiMethodId, AuthExportAuthorizationRequest, AuthLogOutResponse, AuthLoggedOut,
+    AuthLoggedOutCtor, AuthResetAuthorizationsRequest,
 };
 use im_protocol::rpc_context::RpcContext;
-use im_protocol::server::{rpc::RpcHandler, MessageServer};
+use im_protocol::server::rpc::RpcHandler;
+#[cfg(test)]
+use im_protocol::server::MessageServer;
 use prost::Message;
 use uuid::Uuid;
 
 use crate::errors::ErrorCode;
-use crate::messaging::connection_manager::ConnectionManager;
 use crate::messaging::gateway::method_registry::{MethodMeta, MethodRegistry};
-use crate::messaging::protocol_id_allocator::ProtocolIdAllocator;
+#[cfg(test)]
 use crate::messaging::protocol_storage::SharedServerStorage;
 use crate::messaging::tenant_app_scope::require_tenant_app_scope;
-use crate::models::LoginRequest as ModelLoginRequest;
 use crate::repository::{
-    AuthSessionScope, AuthorizationPolicyScope, NewUserEntity, RepositoryError,
-    TenantAppMappingRepository, UserRepository,
+    AuthSessionScope, AuthorizationPolicyScope, RepositoryError, TenantAppMappingRepository,
 };
 use crate::services::{account_security::AccountSecurityService, AuthService};
 
+#[cfg(test)]
 fn default_tenant_id() -> Uuid {
     Uuid::parse_str("00000000-0000-0000-0000-000000000001")
         .expect("default tenant uuid must be valid")
@@ -71,27 +75,20 @@ fn account_security_dependencies_pending(method: &'static str) -> ProtocolError 
     }
 }
 
-fn generate_business_user_id() -> i64 {
-    let ts = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_micros() as i64)
-        .unwrap_or(0);
-    let entropy = (Uuid::new_v4().as_u128() & 0xffff) as i64;
-    ts.saturating_mul(100_000).saturating_add(entropy).max(1)
-}
-
+#[cfg(test)]
 #[derive(Debug, Clone)]
 struct PendingPhoneCode {
     phone_number: String,
-    phone_code: String,
     expires_at: Instant,
 }
 
+#[cfg(test)]
 #[derive(Debug, Clone)]
 struct PendingPasskeyChallenge {
     expires_at: Instant,
 }
 
+#[cfg(test)]
 #[derive(Debug, Clone)]
 struct PendingLoginToken {
     protocol_user_id: i64,
@@ -99,21 +96,25 @@ struct PendingLoginToken {
     expires_at: Instant,
 }
 
+#[cfg(test)]
 fn pending_phone_codes() -> &'static Mutex<HashMap<String, PendingPhoneCode>> {
     static STORE: OnceLock<Mutex<HashMap<String, PendingPhoneCode>>> = OnceLock::new();
     STORE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
+#[cfg(test)]
 fn pending_passkey_challenges() -> &'static Mutex<HashMap<String, PendingPasskeyChallenge>> {
     static STORE: OnceLock<Mutex<HashMap<String, PendingPasskeyChallenge>>> = OnceLock::new();
     STORE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
+#[cfg(test)]
 fn pending_login_tokens() -> &'static Mutex<HashMap<String, PendingLoginToken>> {
     static STORE: OnceLock<Mutex<HashMap<String, PendingLoginToken>>> = OnceLock::new();
     STORE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
+#[cfg(test)]
 fn normalize_phone_number(value: &str) -> ProtocolResult<String> {
     let normalized = value.trim();
     if normalized.len() < 5 || normalized.len() > 20 {
@@ -135,34 +136,12 @@ fn normalize_phone_number(value: &str) -> ProtocolResult<String> {
     Ok(normalized.to_string())
 }
 
-fn derive_phone_username(phone_number: &str) -> String {
-    let mut digits: String = phone_number
-        .chars()
-        .filter(|ch| ch.is_ascii_digit())
-        .collect();
-    if digits.is_empty() {
-        digits = Uuid::new_v4().simple().to_string();
-    }
-    let suffix: String = digits
-        .chars()
-        .rev()
-        .take(30)
-        .collect::<Vec<_>>()
-        .into_iter()
-        .rev()
-        .collect();
-    format!("u{suffix}")
-}
-
-fn generate_phone_code() -> String {
-    let value = (Uuid::new_v4().as_u128() % 1_000_000) as u32;
-    format!("{value:06}")
-}
-
+#[cfg(test)]
 fn generate_phone_code_hash() -> String {
     format!("pch_{}", Uuid::new_v4().simple())
 }
 
+#[cfg(test)]
 fn build_auth_sent_code(phone_code_hash: String, timeout_secs: i32) -> AuthSentCode {
     AuthSentCode {
         kind: Some(auth_sent_code::Kind::AuthSentCode(AuthSentCodeCtor {
@@ -182,86 +161,7 @@ fn build_auth_sent_code(phone_code_hash: String, timeout_secs: i32) -> AuthSentC
     }
 }
 
-fn resolve_signup_username(
-    user_repo: &Arc<dyn UserRepository>,
-    tenant_id: Uuid,
-    first_name: &str,
-    last_name: &str,
-    phone_number: &str,
-) -> ProtocolResult<String> {
-    let mut seed = format!("{first_name}_{last_name}")
-        .chars()
-        .map(|ch| {
-            if ch.is_ascii_alphanumeric() {
-                ch.to_ascii_lowercase()
-            } else {
-                '_'
-            }
-        })
-        .collect::<String>()
-        .split('_')
-        .filter(|part| !part.is_empty())
-        .collect::<Vec<_>>()
-        .join("_");
-    if seed.is_empty() {
-        seed = derive_phone_username(phone_number);
-    }
-    if !seed
-        .chars()
-        .next()
-        .map(|ch| ch.is_ascii_alphabetic())
-        .unwrap_or(false)
-    {
-        seed = format!("u_{seed}");
-    }
-    if seed.len() > 24 {
-        seed = seed.chars().take(24).collect();
-    }
-    if seed.len() < 3 {
-        seed = derive_phone_username(phone_number);
-    }
-
-    if !block_on_repo(user_repo.username_exists(tenant_id, &seed))? {
-        return Ok(seed);
-    }
-
-    for index in 1..=999 {
-        let suffix = format!("{index}");
-        let max_base_len = 32usize.saturating_sub(suffix.len());
-        let mut candidate: String = seed.chars().take(max_base_len).collect();
-        candidate.push_str(&suffix);
-        if !block_on_repo(user_repo.username_exists(tenant_id, &candidate))? {
-            return Ok(candidate);
-        }
-    }
-
-    Err(ProtocolError::InternalError(
-        "unable to allocate unique username".to_string(),
-    ))
-}
-
-fn resolve_signup_email(
-    user_repo: &Arc<dyn UserRepository>,
-    tenant_id: Uuid,
-    username: &str,
-) -> ProtocolResult<String> {
-    let mut candidate = format!("{username}@im.local");
-    if !block_on_repo(user_repo.email_exists(tenant_id, &candidate))? {
-        return Ok(candidate);
-    }
-
-    for index in 1..=999 {
-        candidate = format!("{username}+{index}@im.local");
-        if !block_on_repo(user_repo.email_exists(tenant_id, &candidate))? {
-            return Ok(candidate);
-        }
-    }
-
-    Err(ProtocolError::InternalError(
-        "unable to allocate unique email".to_string(),
-    ))
-}
-
+#[cfg(test)]
 fn normalize_required(field: &str, value: &str) -> ProtocolResult<String> {
     let normalized = value.trim();
     if normalized.is_empty() {
@@ -271,15 +171,6 @@ fn normalize_required(field: &str, value: &str) -> ProtocolResult<String> {
         });
     }
     Ok(normalized.to_string())
-}
-
-fn map_repository_error(err: RepositoryError) -> ProtocolError {
-    match err {
-        RepositoryError::NotFound(message) => ProtocolError::RpcError { code: 404, message },
-        RepositoryError::AlreadyExists(message) => ProtocolError::RpcError { code: 409, message },
-        RepositoryError::Validation(message) => ProtocolError::RpcError { code: 400, message },
-        other => ProtocolError::InternalError(other.to_string()),
-    }
 }
 
 fn map_authorization_policy_error(err: RepositoryError) -> ProtocolError {
@@ -397,32 +288,6 @@ fn authorization_policy_scope_from_context(
     ))
 }
 
-fn block_on_repo<F, T>(future: F) -> ProtocolResult<T>
-where
-    F: Future<Output = Result<T, RepositoryError>> + Send,
-    T: Send,
-{
-    let run = || {
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .map_err(|e| ProtocolError::InternalError(format!("runtime build failed: {e}")))?;
-        runtime.block_on(future).map_err(map_repository_error)
-    };
-
-    if tokio::runtime::Handle::try_current().is_ok() {
-        let joined = std::thread::scope(|scope| scope.spawn(run).join());
-        match joined {
-            Ok(result) => result,
-            Err(_) => Err(ProtocolError::InternalError(
-                "repo runtime bridge thread panicked".to_string(),
-            )),
-        }
-    } else {
-        run()
-    }
-}
-
 fn block_on_authorization_policy<F, T>(future: F) -> ProtocolResult<T>
 where
     F: Future<Output = Result<T, RepositoryError>> + Send,
@@ -481,6 +346,7 @@ where
     }
 }
 
+#[cfg(test)]
 fn block_on_protocol<F, T>(future: F) -> ProtocolResult<T>
 where
     F: Future<Output = ProtocolResult<T>> + Send,
@@ -507,6 +373,7 @@ where
     }
 }
 
+#[cfg(test)]
 fn split_real_name(real_name: Option<&str>) -> (Option<String>, Option<String>) {
     let Some(name) = real_name.map(str::trim).filter(|value| !value.is_empty()) else {
         return (None, None);
@@ -522,6 +389,7 @@ fn split_real_name(real_name: Option<&str>) -> (Option<String>, Option<String>) 
     (first, last)
 }
 
+#[cfg(test)]
 fn build_protocol_user(
     protocol_user_id: i64,
     username: Option<&str>,
@@ -541,6 +409,7 @@ fn build_protocol_user(
     }
 }
 
+#[cfg(test)]
 fn build_auth_authorization(user: User) -> AuthAuthorization {
     AuthAuthorization {
         kind: Some(auth_authorization::Kind::AuthAuthorization(
@@ -552,6 +421,7 @@ fn build_auth_authorization(user: User) -> AuthAuthorization {
     }
 }
 
+#[cfg(test)]
 fn build_auth_signup_required() -> AuthAuthorization {
     AuthAuthorization {
         kind: Some(auth_authorization::Kind::AuthAuthorizationSignUpRequired(
@@ -562,6 +432,7 @@ fn build_auth_signup_required() -> AuthAuthorization {
     }
 }
 
+#[cfg(test)]
 fn data_json_text(raw: &str) -> DataJson {
     DataJson {
         kind: Some(data_json::Kind::DataJson(DataJsonCtor {
@@ -570,6 +441,7 @@ fn data_json_text(raw: &str) -> DataJson {
     }
 }
 
+#[cfg(test)]
 fn extract_data_json_text(value: Option<DataJson>, field: &str) -> ProtocolResult<String> {
     value
         .and_then(|raw| raw.kind)
@@ -584,6 +456,7 @@ fn extract_data_json_text(value: Option<DataJson>, field: &str) -> ProtocolResul
         })
 }
 
+#[cfg(test)]
 fn extract_passkey_challenge(client_data_json: &str) -> Option<String> {
     serde_json::from_str::<serde_json::Value>(client_data_json)
         .ok()
@@ -597,6 +470,7 @@ fn extract_passkey_challenge(client_data_json: &str) -> Option<String> {
         })
 }
 
+#[cfg(test)]
 fn consume_passkey_challenge(challenge: &str) -> ProtocolResult<()> {
     let mut store = pending_passkey_challenges().lock().map_err(|_| {
         ProtocolError::InternalError("passkey challenge store lock poisoned".to_string())
@@ -613,6 +487,7 @@ fn consume_passkey_challenge(challenge: &str) -> ProtocolResult<()> {
     Ok(())
 }
 
+#[cfg(test)]
 fn protocol_user_id_from_handle(handle: &str) -> i64 {
     if let Ok(parsed) = handle.trim().parse::<i64>() {
         if parsed > 0 {
@@ -629,6 +504,7 @@ fn protocol_user_id_from_handle(handle: &str) -> i64 {
     }
 }
 
+#[cfg(test)]
 fn login_token_store_key(token: &[u8]) -> String {
     token.iter().map(|byte| format!("{byte:02x}")).collect()
 }
@@ -710,6 +586,7 @@ pub fn register_account_security_handlers(
     );
 }
 
+#[cfg(test)]
 fn build_account_authorization(protocol_user_id: i64, api_id: i32) -> Authorization {
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -739,48 +616,7 @@ fn build_account_authorization(protocol_user_id: i64, api_id: i32) -> Authorizat
     }
 }
 
-fn verify_phone_code_hash(
-    phone_number: &str,
-    phone_code_hash: &str,
-    phone_code: Option<&str>,
-    consume: bool,
-) -> ProtocolResult<()> {
-    let mut store = pending_phone_codes()
-        .lock()
-        .map_err(|_| ProtocolError::InternalError("phone code store lock poisoned".to_string()))?;
-    let now = Instant::now();
-    store.retain(|_, item| item.expires_at > now);
-
-    let entry = store
-        .get(phone_code_hash)
-        .ok_or_else(|| ProtocolError::RpcError {
-            code: 400,
-            message: "PHONE_CODE_HASH_INVALID".to_string(),
-        })?;
-
-    if entry.phone_number != phone_number {
-        return Err(ProtocolError::RpcError {
-            code: 400,
-            message: "PHONE_NUMBER_MISMATCH".to_string(),
-        });
-    }
-
-    if let Some(expected_code) = phone_code {
-        if entry.phone_code != expected_code.trim() {
-            return Err(ProtocolError::RpcError {
-                code: 400,
-                message: "PHONE_CODE_INVALID".to_string(),
-            });
-        }
-    }
-
-    if consume {
-        store.remove(phone_code_hash);
-    }
-
-    Ok(())
-}
-
+#[cfg(test)]
 fn get_pending_phone_code_timeout(
     phone_number: &str,
     phone_code_hash: &str,
@@ -838,14 +674,17 @@ impl RpcHandler for AuthExportAuthorizationHandler {
     }
 }
 
+#[cfg(test)]
 struct AuthImportAuthorizationHandler;
 
+#[cfg(test)]
 impl AuthImportAuthorizationHandler {
     fn new() -> Self {
         Self
     }
 }
 
+#[cfg(test)]
 impl RpcHandler for AuthImportAuthorizationHandler {
     fn handle(&self, _context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
         let _ = AuthImportAuthorizationRequest::decode(params)
@@ -864,14 +703,17 @@ impl RpcHandler for AuthImportAuthorizationHandler {
     }
 }
 
+#[cfg(test)]
 struct AuthBindTempAuthKeyHandler;
 
+#[cfg(test)]
 impl AuthBindTempAuthKeyHandler {
     fn new() -> Self {
         Self
     }
 }
 
+#[cfg(test)]
 impl RpcHandler for AuthBindTempAuthKeyHandler {
     fn handle(&self, _context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
         let req = AuthBindTempAuthKeyRequest::decode(params)
@@ -913,14 +755,17 @@ impl RpcHandler for AuthBindTempAuthKeyHandler {
     }
 }
 
+#[cfg(test)]
 struct AuthImportBotAuthorizationHandler;
 
+#[cfg(test)]
 impl AuthImportBotAuthorizationHandler {
     fn new() -> Self {
         Self
     }
 }
 
+#[cfg(test)]
 impl RpcHandler for AuthImportBotAuthorizationHandler {
     fn handle(&self, _context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
         let req = AuthImportBotAuthorizationRequest::decode(params)
@@ -960,14 +805,17 @@ impl RpcHandler for AuthImportBotAuthorizationHandler {
     }
 }
 
+#[cfg(test)]
 struct AuthExportLoginTokenHandler;
 
+#[cfg(test)]
 impl AuthExportLoginTokenHandler {
     fn new() -> Self {
         Self
     }
 }
 
+#[cfg(test)]
 impl RpcHandler for AuthExportLoginTokenHandler {
     fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
         let req = AuthExportLoginTokenRequest::decode(params)
@@ -1028,14 +876,17 @@ impl RpcHandler for AuthExportLoginTokenHandler {
     }
 }
 
+#[cfg(test)]
 struct AuthImportLoginTokenHandler;
 
+#[cfg(test)]
 impl AuthImportLoginTokenHandler {
     fn new() -> Self {
         Self
     }
 }
 
+#[cfg(test)]
 impl RpcHandler for AuthImportLoginTokenHandler {
     fn handle(&self, _context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
         let req = AuthImportLoginTokenRequest::decode(params)
@@ -1084,14 +935,17 @@ impl RpcHandler for AuthImportLoginTokenHandler {
     }
 }
 
+#[cfg(test)]
 struct AuthAcceptLoginTokenHandler;
 
+#[cfg(test)]
 impl AuthAcceptLoginTokenHandler {
     fn new() -> Self {
         Self
     }
 }
 
+#[cfg(test)]
 impl RpcHandler for AuthAcceptLoginTokenHandler {
     fn handle(&self, _context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
         let req = AuthAcceptLoginTokenRequest::decode(params)
@@ -1130,14 +984,17 @@ impl RpcHandler for AuthAcceptLoginTokenHandler {
         Duration::from_secs(5)
     }
 }
+#[cfg(test)]
 struct AuthCheckRecoveryPasswordHandler;
 
+#[cfg(test)]
 impl AuthCheckRecoveryPasswordHandler {
     fn new() -> Self {
         Self
     }
 }
 
+#[cfg(test)]
 impl RpcHandler for AuthCheckRecoveryPasswordHandler {
     fn handle(&self, _context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
         let req = AuthCheckRecoveryPasswordRequest::decode(params)
@@ -1156,16 +1013,19 @@ impl RpcHandler for AuthCheckRecoveryPasswordHandler {
     }
 }
 
+#[cfg(test)]
 struct AuthImportWebTokenAuthorizationHandler {
     message_server: Arc<tokio::sync::RwLock<MessageServer<SharedServerStorage>>>,
 }
 
+#[cfg(test)]
 impl AuthImportWebTokenAuthorizationHandler {
     fn new(message_server: Arc<tokio::sync::RwLock<MessageServer<SharedServerStorage>>>) -> Self {
         Self { message_server }
     }
 }
 
+#[cfg(test)]
 impl RpcHandler for AuthImportWebTokenAuthorizationHandler {
     fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
         let req = AuthImportWebTokenAuthorizationRequest::decode(params)
@@ -1277,16 +1137,19 @@ impl RpcHandler for AuthImportWebTokenAuthorizationHandler {
     }
 }
 
+#[cfg(test)]
 struct AuthInitPasskeyLoginHandler {
     message_server: Arc<tokio::sync::RwLock<MessageServer<SharedServerStorage>>>,
 }
 
+#[cfg(test)]
 impl AuthInitPasskeyLoginHandler {
     fn new(message_server: Arc<tokio::sync::RwLock<MessageServer<SharedServerStorage>>>) -> Self {
         Self { message_server }
     }
 }
 
+#[cfg(test)]
 impl RpcHandler for AuthInitPasskeyLoginHandler {
     fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
         let req = AuthInitPasskeyLoginRequest::decode(params)
@@ -1358,14 +1221,17 @@ impl RpcHandler for AuthInitPasskeyLoginHandler {
     }
 }
 
+#[cfg(test)]
 struct AuthFinishPasskeyLoginHandler;
 
+#[cfg(test)]
 impl AuthFinishPasskeyLoginHandler {
     fn new() -> Self {
         Self
     }
 }
 
+#[cfg(test)]
 impl RpcHandler for AuthFinishPasskeyLoginHandler {
     fn handle(&self, _context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
         let req = AuthFinishPasskeyLoginRequest::decode(params)
@@ -1439,177 +1305,17 @@ impl RpcHandler for AuthFinishPasskeyLoginHandler {
     }
 }
 
-struct AuthRegisterHandler {
-    user_repo: Arc<dyn UserRepository>,
-    auth_service: Arc<AuthService>,
-    connection_manager: Arc<ConnectionManager>,
-}
-
-impl AuthRegisterHandler {
-    fn new(
-        user_repo: Arc<dyn UserRepository>,
-        auth_service: Arc<AuthService>,
-        connection_manager: Arc<ConnectionManager>,
-        _protocol_id_allocator: Arc<ProtocolIdAllocator>,
-    ) -> Self {
-        Self {
-            user_repo,
-            auth_service,
-            connection_manager,
-        }
-    }
-}
-
-impl RpcHandler for AuthRegisterHandler {
-    fn handle(&self, _context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        let req = ProtocolRegisterRequest::decode(params)
-            .map_err(|e| ProtocolError::DecodingError(e.to_string()))?;
-
-        let username = normalize_required("username", &req.username)?;
-        let password = normalize_required("password", &req.password)?;
-        let email = normalize_required("email", &req.email)?;
-        if password.len() < 6 {
-            return Err(ProtocolError::RpcError {
-                code: 400,
-                message: "password length must be at least 6".to_string(),
-            });
-        }
-
-        let tenant_id = default_tenant_id();
-
-        if block_on_repo(self.user_repo.username_exists(tenant_id, &username))? {
-            return Err(ProtocolError::RpcError {
-                code: 409,
-                message: "USER_EXISTS".to_string(),
-            });
-        }
-        if block_on_repo(self.user_repo.email_exists(tenant_id, &email))? {
-            return Err(ProtocolError::RpcError {
-                code: 409,
-                message: "USER_EXISTS".to_string(),
-            });
-        }
-
-        let password_hash = self
-            .auth_service
-            .hash_password(&password)
-            .map_err(map_error_code)?;
-        let created = block_on_repo(self.user_repo.create(NewUserEntity {
-            id: generate_business_user_id(),
-            tenant_id,
-            username: username.clone(),
-            email: email.clone(),
-            password_hash,
-            real_name: None,
-            avatar: None,
-            phone: Some(req.phone).filter(|value| !value.trim().is_empty()),
-            is_active: true,
-        }))?;
-
-        let login = block_on_auth(self.auth_service.login(
-            &ModelLoginRequest { username, password },
-            None,
-            None,
-            None,
-        ))?;
-
-        let protocol_user_id = created.id;
-        self.connection_manager
-            .set_protocol_user_id(created.id, protocol_user_id);
-
-        let response = ProtocolRegisterResponse {
-            user_id: protocol_user_id,
-            access_token: login.access_token,
-            refresh_token: login.refresh_token,
-            expires_in: login.expires_in,
-            user: Some(build_protocol_user(
-                protocol_user_id,
-                Some(&login.user.username),
-                login.user.real_name.as_deref(),
-                created.phone.as_deref(),
-            )),
-        };
-
-        Ok(response.encode_to_vec())
-    }
-
-    fn method_id(&self) -> i32 {
-        ApiMethodId::ApiAuthRegister as i32
-    }
-
-    fn timeout(&self) -> Duration {
-        Duration::from_secs(10)
-    }
-}
-
-struct AuthLoginHandler {
-    auth_service: Arc<AuthService>,
-    connection_manager: Arc<ConnectionManager>,
-}
-
-impl AuthLoginHandler {
-    fn new(
-        auth_service: Arc<AuthService>,
-        connection_manager: Arc<ConnectionManager>,
-        _protocol_id_allocator: Arc<ProtocolIdAllocator>,
-    ) -> Self {
-        Self {
-            auth_service,
-            connection_manager,
-        }
-    }
-}
-
-impl RpcHandler for AuthLoginHandler {
-    fn handle(&self, _context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        let req = ProtocolLoginRequest::decode(params)
-            .map_err(|e| ProtocolError::DecodingError(e.to_string()))?;
-        let username = normalize_required("username", &req.username)?;
-        let password = normalize_required("password", &req.password)?;
-
-        let login = block_on_auth(self.auth_service.login(
-            &ModelLoginRequest { username, password },
-            None,
-            None,
-            None,
-        ))?;
-
-        let protocol_user_id = login.user.id;
-        self.connection_manager
-            .set_protocol_user_id(login.user.id, protocol_user_id);
-
-        let response = ProtocolLoginResponse {
-            user_id: protocol_user_id,
-            access_token: login.access_token,
-            refresh_token: login.refresh_token,
-            expires_in: login.expires_in,
-            user: Some(build_protocol_user(
-                protocol_user_id,
-                Some(&login.user.username),
-                login.user.real_name.as_deref(),
-                None,
-            )),
-        };
-        Ok(response.encode_to_vec())
-    }
-
-    fn method_id(&self) -> i32 {
-        ApiMethodId::ApiAuthLogin as i32
-    }
-
-    fn timeout(&self) -> Duration {
-        Duration::from_secs(10)
-    }
-}
-
+#[cfg(test)]
 struct AuthSendCodeHandler;
 
+#[cfg(test)]
 impl AuthSendCodeHandler {
     fn new() -> Self {
         Self
     }
 }
 
+#[cfg(test)]
 impl RpcHandler for AuthSendCodeHandler {
     fn handle(&self, _context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
         let req = AuthSendCodeRequest::decode(params)
@@ -1617,7 +1323,6 @@ impl RpcHandler for AuthSendCodeHandler {
         let phone_number = normalize_phone_number(&req.phone_number)?;
 
         let phone_code_hash = generate_phone_code_hash();
-        let phone_code = generate_phone_code();
         let timeout_secs = 300i32;
         let expires_at = Instant::now() + Duration::from_secs(timeout_secs as u64);
 
@@ -1628,7 +1333,6 @@ impl RpcHandler for AuthSendCodeHandler {
             phone_code_hash.clone(),
             PendingPhoneCode {
                 phone_number,
-                phone_code,
                 expires_at,
             },
         );
@@ -1648,14 +1352,17 @@ impl RpcHandler for AuthSendCodeHandler {
     }
 }
 
+#[cfg(test)]
 struct AuthResendCodeHandler;
 
+#[cfg(test)]
 impl AuthResendCodeHandler {
     fn new() -> Self {
         Self
     }
 }
 
+#[cfg(test)]
 impl RpcHandler for AuthResendCodeHandler {
     fn handle(&self, _context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
         let req = AuthResendCodeRequest::decode(params)
@@ -1684,7 +1391,6 @@ impl RpcHandler for AuthResendCodeHandler {
             });
         }
 
-        entry.phone_code = generate_phone_code();
         entry.expires_at = expires_at;
 
         let response = AuthResendCodeResponse {
@@ -1702,14 +1408,17 @@ impl RpcHandler for AuthResendCodeHandler {
     }
 }
 
+#[cfg(test)]
 struct AuthCancelCodeHandler;
 
+#[cfg(test)]
 impl AuthCancelCodeHandler {
     fn new() -> Self {
         Self
     }
 }
 
+#[cfg(test)]
 impl RpcHandler for AuthCancelCodeHandler {
     fn handle(&self, _context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
         let req = AuthCancelCodeRequest::decode(params)
@@ -1740,169 +1449,6 @@ impl RpcHandler for AuthCancelCodeHandler {
 
     fn timeout(&self) -> Duration {
         Duration::from_secs(5)
-    }
-}
-
-struct AuthSignInHandler {
-    user_repo: Arc<dyn UserRepository>,
-    connection_manager: Arc<ConnectionManager>,
-}
-
-impl AuthSignInHandler {
-    fn new(
-        user_repo: Arc<dyn UserRepository>,
-        connection_manager: Arc<ConnectionManager>,
-        _protocol_id_allocator: Arc<ProtocolIdAllocator>,
-    ) -> Self {
-        Self {
-            user_repo,
-            connection_manager,
-        }
-    }
-}
-
-impl RpcHandler for AuthSignInHandler {
-    fn handle(&self, _context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        let req = AuthSignInRequest::decode(params)
-            .map_err(|e| ProtocolError::DecodingError(e.to_string()))?;
-        let phone_number = normalize_phone_number(&req.phone_number)?;
-        let phone_code_hash = normalize_required("phone_code_hash", &req.phone_code_hash)?;
-        let phone_code = req
-            .phone_code
-            .as_deref()
-            .ok_or_else(|| ProtocolError::RpcError {
-                code: 400,
-                message: "PHONE_CODE_REQUIRED".to_string(),
-            })?;
-
-        verify_phone_code_hash(&phone_number, &phone_code_hash, Some(phone_code), false)?;
-
-        let username = derive_phone_username(&phone_number);
-        let user = block_on_repo(self.user_repo.find_by_username_global(&username))?;
-        let Some(user) = user else {
-            let response = AuthSignInResponse {
-                result: Some(AuthAuthorization {
-                    kind: Some(auth_authorization::Kind::AuthAuthorizationSignUpRequired(
-                        AuthAuthorizationSignUpRequiredCtor {
-                            terms_of_service: None,
-                        },
-                    )),
-                }),
-            };
-            return Ok(response.encode_to_vec());
-        };
-
-        if !user.is_active {
-            return Err(ProtocolError::RpcError {
-                code: 403,
-                message: "USER_DISABLED".to_string(),
-            });
-        }
-
-        let protocol_user_id = user.id;
-        self.connection_manager
-            .set_protocol_user_id(user.id, protocol_user_id);
-
-        let response = AuthSignInResponse {
-            result: Some(build_auth_authorization(build_protocol_user(
-                protocol_user_id,
-                Some(&user.username),
-                user.real_name.as_deref(),
-                user.phone.as_deref(),
-            ))),
-        };
-        Ok(response.encode_to_vec())
-    }
-
-    fn method_id(&self) -> i32 {
-        ApiMethodId::ApiAuthSignin as i32
-    }
-
-    fn timeout(&self) -> Duration {
-        Duration::from_secs(10)
-    }
-}
-
-struct AuthSignUpHandler {
-    user_repo: Arc<dyn UserRepository>,
-    auth_service: Arc<AuthService>,
-    connection_manager: Arc<ConnectionManager>,
-}
-
-impl AuthSignUpHandler {
-    fn new(
-        user_repo: Arc<dyn UserRepository>,
-        auth_service: Arc<AuthService>,
-        connection_manager: Arc<ConnectionManager>,
-        _protocol_id_allocator: Arc<ProtocolIdAllocator>,
-    ) -> Self {
-        Self {
-            user_repo,
-            auth_service,
-            connection_manager,
-        }
-    }
-}
-
-impl RpcHandler for AuthSignUpHandler {
-    fn handle(&self, _context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        let req = AuthSignUpRequest::decode(params)
-            .map_err(|e| ProtocolError::DecodingError(e.to_string()))?;
-        let phone_number = normalize_phone_number(&req.phone_number)?;
-        let phone_code_hash = normalize_required("phone_code_hash", &req.phone_code_hash)?;
-        let first_name = normalize_required("first_name", &req.first_name)?;
-        let last_name = req.last_name.trim().to_string();
-
-        verify_phone_code_hash(&phone_number, &phone_code_hash, None, true)?;
-
-        let tenant_id = default_tenant_id();
-        let username = resolve_signup_username(
-            &self.user_repo,
-            tenant_id,
-            &first_name,
-            &last_name,
-            &phone_number,
-        )?;
-        let email = resolve_signup_email(&self.user_repo, tenant_id, &username)?;
-        let password_hash = self
-            .auth_service
-            .hash_password(&format!("phone-auth:{}", Uuid::new_v4()))
-            .map_err(map_error_code)?;
-
-        let created = block_on_repo(self.user_repo.create(NewUserEntity {
-            id: generate_business_user_id(),
-            tenant_id,
-            username: username.clone(),
-            email,
-            password_hash,
-            real_name: Some(format!("{first_name} {last_name}").trim().to_string()),
-            avatar: None,
-            phone: Some(phone_number),
-            is_active: true,
-        }))?;
-
-        let protocol_user_id = created.id;
-        self.connection_manager
-            .set_protocol_user_id(created.id, protocol_user_id);
-
-        let response = AuthSignUpResponse {
-            result: Some(build_auth_authorization(build_protocol_user(
-                protocol_user_id,
-                Some(&created.username),
-                created.real_name.as_deref(),
-                created.phone.as_deref(),
-            ))),
-        };
-
-        Ok(response.encode_to_vec())
-    }
-
-    fn method_id(&self) -> i32 {
-        ApiMethodId::ApiAuthSignup as i32
-    }
-
-    fn timeout(&self) -> Duration {
-        Duration::from_secs(10)
     }
 }
 
@@ -1975,53 +1521,17 @@ impl RpcHandler for UkAuthLogoutHandler {
     }
 }
 
-struct AuthRefreshTokenHandler {
-    auth_service: Arc<AuthService>,
-}
-
-impl AuthRefreshTokenHandler {
-    fn new(auth_service: Arc<AuthService>) -> Self {
-        Self { auth_service }
-    }
-}
-
-impl RpcHandler for AuthRefreshTokenHandler {
-    fn handle(&self, _context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        let req = ProtocolRefreshTokenRequest::decode(params)
-            .map_err(|e| ProtocolError::DecodingError(e.to_string()))?;
-        if req.refresh_token.trim().is_empty() {
-            return Err(ProtocolError::RpcError {
-                code: 400,
-                message: "refresh_token must not be empty".to_string(),
-            });
-        }
-
-        let refreshed = block_on_auth(self.auth_service.refresh_token(&req.refresh_token))?;
-        Ok(ProtocolRefreshTokenResponse {
-            access_token: refreshed.access_token,
-            refresh_token: req.refresh_token,
-            expires_in: refreshed.expires_in,
-        }
-        .encode_to_vec())
-    }
-
-    fn method_id(&self) -> i32 {
-        ApiMethodId::ApiAuthRefreshToken as i32
-    }
-
-    fn timeout(&self) -> Duration {
-        Duration::from_secs(10)
-    }
-}
-
+#[cfg(test)]
 struct AuthCheckPasswordHandler;
 
+#[cfg(test)]
 impl AuthCheckPasswordHandler {
     fn new() -> Self {
         Self
     }
 }
 
+#[cfg(test)]
 impl RpcHandler for AuthCheckPasswordHandler {
     fn handle(&self, _context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
         let _ = AuthCheckPasswordRequest::decode(params)
@@ -2038,14 +1548,17 @@ impl RpcHandler for AuthCheckPasswordHandler {
     }
 }
 
+#[cfg(test)]
 struct AuthRequestPasswordRecoveryHandler;
 
+#[cfg(test)]
 impl AuthRequestPasswordRecoveryHandler {
     fn new() -> Self {
         Self
     }
 }
 
+#[cfg(test)]
 impl RpcHandler for AuthRequestPasswordRecoveryHandler {
     fn handle(&self, _context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
         let _ = AuthRequestPasswordRecoveryRequest::decode(params)
@@ -2064,14 +1577,17 @@ impl RpcHandler for AuthRequestPasswordRecoveryHandler {
     }
 }
 
+#[cfg(test)]
 struct AuthRecoverPasswordHandler;
 
+#[cfg(test)]
 impl AuthRecoverPasswordHandler {
     fn new() -> Self {
         Self
     }
 }
 
+#[cfg(test)]
 impl RpcHandler for AuthRecoverPasswordHandler {
     fn handle(&self, _context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
         let _ = AuthRecoverPasswordRequest::decode(params)
@@ -2090,14 +1606,17 @@ impl RpcHandler for AuthRecoverPasswordHandler {
     }
 }
 
+#[cfg(test)]
 struct AuthRequestFirebaseSmsHandler;
 
+#[cfg(test)]
 impl AuthRequestFirebaseSmsHandler {
     fn new() -> Self {
         Self
     }
 }
 
+#[cfg(test)]
 impl RpcHandler for AuthRequestFirebaseSmsHandler {
     fn handle(&self, _context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
         let req = AuthRequestFirebaseSmsRequest::decode(params)
@@ -2117,14 +1636,17 @@ impl RpcHandler for AuthRequestFirebaseSmsHandler {
     }
 }
 
+#[cfg(test)]
 struct AuthResetLoginEmailHandler;
 
+#[cfg(test)]
 impl AuthResetLoginEmailHandler {
     fn new() -> Self {
         Self
     }
 }
 
+#[cfg(test)]
 impl RpcHandler for AuthResetLoginEmailHandler {
     fn handle(&self, _context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
         let req = AuthResetLoginEmailRequest::decode(params)
@@ -2147,14 +1669,17 @@ impl RpcHandler for AuthResetLoginEmailHandler {
     }
 }
 
+#[cfg(test)]
 struct AuthReportMissingCodeHandler;
 
+#[cfg(test)]
 impl AuthReportMissingCodeHandler {
     fn new() -> Self {
         Self
     }
 }
 
+#[cfg(test)]
 impl RpcHandler for AuthReportMissingCodeHandler {
     fn handle(&self, _context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
         let req = AuthReportMissingCodeRequest::decode(params)
@@ -2174,14 +1699,17 @@ impl RpcHandler for AuthReportMissingCodeHandler {
     }
 }
 
+#[cfg(test)]
 struct AuthCheckPaidAuthHandler;
 
+#[cfg(test)]
 impl AuthCheckPaidAuthHandler {
     fn new() -> Self {
         Self
     }
 }
 
+#[cfg(test)]
 impl RpcHandler for AuthCheckPaidAuthHandler {
     fn handle(&self, _context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
         let req = AuthCheckPaidAuthRequest::decode(params)
@@ -2230,14 +1758,17 @@ impl RpcHandler for AuthResetAuthorizationsHandler {
     }
 }
 
+#[cfg(test)]
 struct AuthDropTempAuthKeysHandler;
 
+#[cfg(test)]
 impl AuthDropTempAuthKeysHandler {
     fn new() -> Self {
         Self
     }
 }
 
+#[cfg(test)]
 impl RpcHandler for AuthDropTempAuthKeysHandler {
     fn handle(&self, _context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
         let _ = AuthDropTempAuthKeysRequest::decode(params)
@@ -2254,87 +1785,39 @@ impl RpcHandler for AuthDropTempAuthKeysHandler {
     }
 }
 
-struct AuthVerifyDeviceHandler;
+/// Wire IDs of independent IM auth methods retired in favor of platform credentials.
+pub(super) const RETIRED_AUTH_METHODS: &[u32] = &[
+    ApiMethodId::ApiAuthRegister as i32 as u32, // auth.register
+    ApiMethodId::ApiAuthLogin as i32 as u32,    // auth.login
+    ApiMethodId::ApiAuthImportauthorization as i32 as u32, // auth.importAuthorization
+    ApiMethodId::ApiAuthBindtempauthkey as i32 as u32, // auth.bindTempAuthKey
+    ApiMethodId::ApiAuthImportbotauthorization as i32 as u32, // auth.importBotAuthorization
+    ApiMethodId::ApiAuthExportlogintoken as i32 as u32, // auth.exportLoginToken
+    ApiMethodId::ApiAuthImportlogintoken as i32 as u32, // auth.importLoginToken
+    ApiMethodId::ApiAuthAcceptlogintoken as i32 as u32, // auth.acceptLoginToken
+    ApiMethodId::ApiAuthCheckrecoverypassword as i32 as u32, // auth.checkRecoveryPassword
+    ApiMethodId::ApiAuthImportwebtokenauthorization as i32 as u32, // auth.importWebTokenAuthorization
+    ApiMethodId::ApiAuthInitpasskeylogin as i32 as u32,            // auth.initPasskeyLogin
+    ApiMethodId::ApiAuthFinishpasskeylogin as i32 as u32,          // auth.finishPasskeyLogin
+    ApiMethodId::ApiAuthSendcode as i32 as u32,                    // auth.sendCode
+    ApiMethodId::ApiAuthResendcode as i32 as u32,                  // auth.resendCode
+    ApiMethodId::ApiAuthCancelcode as i32 as u32,                  // auth.cancelCode
+    ApiMethodId::ApiAuthSignin as i32 as u32,                      // auth.signIn
+    ApiMethodId::ApiAuthSignup as i32 as u32,                      // auth.signUp
+    ApiMethodId::ApiAuthRefreshToken as i32 as u32,                // auth.refreshToken
+    ApiMethodId::ApiAuthCheckpassword as i32 as u32,               // auth.checkPassword
+    ApiMethodId::ApiAuthRequestpasswordrecovery as i32 as u32,     // auth.requestPasswordRecovery
+    ApiMethodId::ApiAuthRecoverpassword as i32 as u32,             // auth.recoverPassword
+    ApiMethodId::ApiAuthRequestfirebasesms as i32 as u32,          // auth.requestFirebaseSms
+    ApiMethodId::ApiAuthResetloginemail as i32 as u32,             // auth.resetLoginEmail
+    ApiMethodId::ApiAuthReportmissingcode as i32 as u32,           // auth.reportMissingCode
+    ApiMethodId::ApiAuthCheckpaidauth as i32 as u32,               // auth.checkPaidAuth
+    ApiMethodId::ApiAuthDroptempauthkeys as i32 as u32,            // auth.dropTempAuthKeys
+    ApiMethodId::ApiAuthVerifyDevice as i32 as u32,                // auth.verifyDevice
+];
 
-impl AuthVerifyDeviceHandler {
-    fn new() -> Self {
-        Self
-    }
-}
-
-impl RpcHandler for AuthVerifyDeviceHandler {
-    fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        let req = VerifyDeviceRequest::decode(params)
-            .map_err(|e| ProtocolError::DecodingError(e.to_string()))?;
-        let request_device_id = normalize_required("device_id", &req.device_id)?;
-        let context_device_id = context.device_id().to_string();
-        let verified = request_device_id == context_device_id;
-        let session_key = if verified {
-            format!(
-                "session-{}-{}",
-                context.session_id(),
-                Uuid::new_v4().simple()
-            )
-        } else {
-            String::new()
-        };
-
-        Ok(VerifyDeviceResponse {
-            verified,
-            device_id: request_device_id,
-            session_key,
-        }
-        .encode_to_vec())
-    }
-
-    fn method_id(&self) -> i32 {
-        ApiMethodId::ApiAuthVerifyDevice as i32
-    }
-
-    fn timeout(&self) -> Duration {
-        Duration::from_secs(5)
-    }
-}
-
-pub fn register_auth_handlers(
-    registry: &mut MethodRegistry,
-    user_repo: Arc<dyn UserRepository>,
-    auth_service: Arc<AuthService>,
-    connection_manager: Arc<ConnectionManager>,
-    message_server: Arc<tokio::sync::RwLock<MessageServer<SharedServerStorage>>>,
-    protocol_id_allocator: Arc<ProtocolIdAllocator>,
-) {
-    registry.register(
-        MethodMeta {
-            method_id: ApiMethodId::ApiAuthRegister as i32,
-            name: "auth.register".to_string(),
-            mutating: true,
-            requires_auth: false,
-            revoke_time_limit: None,
-        },
-        Box::new(AuthRegisterHandler::new(
-            user_repo.clone(),
-            auth_service.clone(),
-            connection_manager.clone(),
-            protocol_id_allocator.clone(),
-        )),
-    );
-
-    registry.register(
-        MethodMeta {
-            method_id: ApiMethodId::ApiAuthLogin as i32,
-            name: "auth.login".to_string(),
-            mutating: true,
-            requires_auth: false,
-            revoke_time_limit: None,
-        },
-        Box::new(AuthLoginHandler::new(
-            auth_service.clone(),
-            connection_manager.clone(),
-            protocol_id_allocator.clone(),
-        )),
-    );
-
+/// Registers the remaining account and session operations.
+pub fn register_auth_handlers(registry: &mut MethodRegistry, auth_service: Arc<AuthService>) {
     registry.register(
         MethodMeta {
             method_id: ApiMethodId::ApiAuthExportauthorization as i32,
@@ -2344,184 +1827,6 @@ pub fn register_auth_handlers(
             revoke_time_limit: None,
         },
         Box::new(AuthExportAuthorizationHandler::new()),
-    );
-
-    registry.register(
-        MethodMeta {
-            method_id: ApiMethodId::ApiAuthImportauthorization as i32,
-            name: "auth.importAuthorization".to_string(),
-            mutating: true,
-            requires_auth: false,
-            revoke_time_limit: None,
-        },
-        Box::new(AuthImportAuthorizationHandler::new()),
-    );
-
-    registry.register(
-        MethodMeta {
-            method_id: ApiMethodId::ApiAuthBindtempauthkey as i32,
-            name: "auth.bindTempAuthKey".to_string(),
-            mutating: true,
-            requires_auth: false,
-            revoke_time_limit: None,
-        },
-        Box::new(AuthBindTempAuthKeyHandler::new()),
-    );
-
-    registry.register(
-        MethodMeta {
-            method_id: ApiMethodId::ApiAuthImportbotauthorization as i32,
-            name: "auth.importBotAuthorization".to_string(),
-            mutating: true,
-            requires_auth: false,
-            revoke_time_limit: None,
-        },
-        Box::new(AuthImportBotAuthorizationHandler::new()),
-    );
-
-    registry.register(
-        MethodMeta {
-            method_id: ApiMethodId::ApiAuthExportlogintoken as i32,
-            name: "auth.exportLoginToken".to_string(),
-            mutating: false,
-            requires_auth: false,
-            revoke_time_limit: None,
-        },
-        Box::new(AuthExportLoginTokenHandler::new()),
-    );
-
-    registry.register(
-        MethodMeta {
-            method_id: ApiMethodId::ApiAuthImportlogintoken as i32,
-            name: "auth.importLoginToken".to_string(),
-            mutating: true,
-            requires_auth: false,
-            revoke_time_limit: None,
-        },
-        Box::new(AuthImportLoginTokenHandler::new()),
-    );
-
-    registry.register(
-        MethodMeta {
-            method_id: ApiMethodId::ApiAuthAcceptlogintoken as i32,
-            name: "auth.acceptLoginToken".to_string(),
-            mutating: true,
-            requires_auth: false,
-            revoke_time_limit: None,
-        },
-        Box::new(AuthAcceptLoginTokenHandler::new()),
-    );
-
-    registry.register(
-        MethodMeta {
-            method_id: ApiMethodId::ApiAuthCheckrecoverypassword as i32,
-            name: "auth.checkRecoveryPassword".to_string(),
-            mutating: false,
-            requires_auth: false,
-            revoke_time_limit: None,
-        },
-        Box::new(AuthCheckRecoveryPasswordHandler::new()),
-    );
-
-    registry.register(
-        MethodMeta {
-            method_id: ApiMethodId::ApiAuthImportwebtokenauthorization as i32,
-            name: "auth.importWebTokenAuthorization".to_string(),
-            mutating: true,
-            requires_auth: false,
-            revoke_time_limit: None,
-        },
-        Box::new(AuthImportWebTokenAuthorizationHandler::new(Arc::clone(
-            &message_server,
-        ))),
-    );
-
-    registry.register(
-        MethodMeta {
-            method_id: ApiMethodId::ApiAuthInitpasskeylogin as i32,
-            name: "auth.initPasskeyLogin".to_string(),
-            mutating: false,
-            requires_auth: false,
-            revoke_time_limit: None,
-        },
-        Box::new(AuthInitPasskeyLoginHandler::new(Arc::clone(
-            &message_server,
-        ))),
-    );
-
-    registry.register(
-        MethodMeta {
-            method_id: ApiMethodId::ApiAuthFinishpasskeylogin as i32,
-            name: "auth.finishPasskeyLogin".to_string(),
-            mutating: true,
-            requires_auth: false,
-            revoke_time_limit: None,
-        },
-        Box::new(AuthFinishPasskeyLoginHandler::new()),
-    );
-
-    registry.register(
-        MethodMeta {
-            method_id: ApiMethodId::ApiAuthSendcode as i32,
-            name: "auth.sendCode".to_string(),
-            mutating: true,
-            requires_auth: false,
-            revoke_time_limit: None,
-        },
-        Box::new(AuthSendCodeHandler::new()),
-    );
-
-    registry.register(
-        MethodMeta {
-            method_id: ApiMethodId::ApiAuthResendcode as i32,
-            name: "auth.resendCode".to_string(),
-            mutating: true,
-            requires_auth: false,
-            revoke_time_limit: None,
-        },
-        Box::new(AuthResendCodeHandler::new()),
-    );
-
-    registry.register(
-        MethodMeta {
-            method_id: ApiMethodId::ApiAuthCancelcode as i32,
-            name: "auth.cancelCode".to_string(),
-            mutating: true,
-            requires_auth: false,
-            revoke_time_limit: None,
-        },
-        Box::new(AuthCancelCodeHandler::new()),
-    );
-
-    registry.register(
-        MethodMeta {
-            method_id: ApiMethodId::ApiAuthSignin as i32,
-            name: "auth.signIn".to_string(),
-            mutating: true,
-            requires_auth: false,
-            revoke_time_limit: None,
-        },
-        Box::new(AuthSignInHandler::new(
-            user_repo.clone(),
-            connection_manager.clone(),
-            protocol_id_allocator.clone(),
-        )),
-    );
-
-    registry.register(
-        MethodMeta {
-            method_id: ApiMethodId::ApiAuthSignup as i32,
-            name: "auth.signUp".to_string(),
-            mutating: true,
-            requires_auth: false,
-            revoke_time_limit: None,
-        },
-        Box::new(AuthSignUpHandler::new(
-            user_repo.clone(),
-            auth_service.clone(),
-            connection_manager.clone(),
-            protocol_id_allocator.clone(),
-        )),
     );
 
     registry.register(
@@ -2549,94 +1854,6 @@ pub fn register_auth_handlers(
 
     registry.register(
         MethodMeta {
-            method_id: ApiMethodId::ApiAuthRefreshToken as i32,
-            name: "auth.refreshToken".to_string(),
-            mutating: true,
-            requires_auth: false,
-            revoke_time_limit: None,
-        },
-        Box::new(AuthRefreshTokenHandler::new(auth_service.clone())),
-    );
-
-    registry.register(
-        MethodMeta {
-            method_id: ApiMethodId::ApiAuthCheckpassword as i32,
-            name: "auth.checkPassword".to_string(),
-            mutating: true,
-            requires_auth: false,
-            revoke_time_limit: None,
-        },
-        Box::new(AuthCheckPasswordHandler::new()),
-    );
-
-    registry.register(
-        MethodMeta {
-            method_id: ApiMethodId::ApiAuthRequestpasswordrecovery as i32,
-            name: "auth.requestPasswordRecovery".to_string(),
-            mutating: false,
-            requires_auth: false,
-            revoke_time_limit: None,
-        },
-        Box::new(AuthRequestPasswordRecoveryHandler::new()),
-    );
-
-    registry.register(
-        MethodMeta {
-            method_id: ApiMethodId::ApiAuthRecoverpassword as i32,
-            name: "auth.recoverPassword".to_string(),
-            mutating: true,
-            requires_auth: false,
-            revoke_time_limit: None,
-        },
-        Box::new(AuthRecoverPasswordHandler::new()),
-    );
-
-    registry.register(
-        MethodMeta {
-            method_id: ApiMethodId::ApiAuthRequestfirebasesms as i32,
-            name: "auth.requestFirebaseSms".to_string(),
-            mutating: true,
-            requires_auth: false,
-            revoke_time_limit: None,
-        },
-        Box::new(AuthRequestFirebaseSmsHandler::new()),
-    );
-
-    registry.register(
-        MethodMeta {
-            method_id: ApiMethodId::ApiAuthResetloginemail as i32,
-            name: "auth.resetLoginEmail".to_string(),
-            mutating: true,
-            requires_auth: false,
-            revoke_time_limit: None,
-        },
-        Box::new(AuthResetLoginEmailHandler::new()),
-    );
-
-    registry.register(
-        MethodMeta {
-            method_id: ApiMethodId::ApiAuthReportmissingcode as i32,
-            name: "auth.reportMissingCode".to_string(),
-            mutating: true,
-            requires_auth: false,
-            revoke_time_limit: None,
-        },
-        Box::new(AuthReportMissingCodeHandler::new()),
-    );
-
-    registry.register(
-        MethodMeta {
-            method_id: ApiMethodId::ApiAuthCheckpaidauth as i32,
-            name: "auth.checkPaidAuth".to_string(),
-            mutating: true,
-            requires_auth: false,
-            revoke_time_limit: None,
-        },
-        Box::new(AuthCheckPaidAuthHandler::new()),
-    );
-
-    registry.register(
-        MethodMeta {
             method_id: ApiMethodId::ApiAuthResetauthorizations as i32,
             name: "auth.resetAuthorizations".to_string(),
             mutating: true,
@@ -2644,28 +1861,6 @@ pub fn register_auth_handlers(
             revoke_time_limit: None,
         },
         Box::new(AuthResetAuthorizationsHandler::new()),
-    );
-
-    registry.register(
-        MethodMeta {
-            method_id: ApiMethodId::ApiAuthDroptempauthkeys as i32,
-            name: "auth.dropTempAuthKeys".to_string(),
-            mutating: true,
-            requires_auth: false,
-            revoke_time_limit: None,
-        },
-        Box::new(AuthDropTempAuthKeysHandler::new()),
-    );
-
-    registry.register(
-        MethodMeta {
-            method_id: ApiMethodId::ApiAuthVerifyDevice as i32,
-            name: "auth.verifyDevice".to_string(),
-            mutating: false,
-            requires_auth: false,
-            revoke_time_limit: None,
-        },
-        Box::new(AuthVerifyDeviceHandler::new()),
     );
 }
 

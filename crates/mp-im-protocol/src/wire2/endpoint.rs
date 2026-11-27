@@ -96,6 +96,11 @@ impl SessionHandle {
         self.session.lock().set_authenticated(authenticated);
     }
 
+    /// Marks methods that the serving gateway does not offer on this channel.
+    pub fn set_unavailable_methods(&self, methods: &'static [u32]) {
+        self.session.lock().set_unavailable_methods(methods);
+    }
+
     /// Whether the capability was selected for this connection's wire2 handshake.
     pub fn has_capability(&self, name: &str) -> bool {
         self.session.lock().has_capability(name)

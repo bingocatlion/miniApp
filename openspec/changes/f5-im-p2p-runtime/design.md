@@ -91,7 +91,7 @@
 - `tenant.host_apps.push_credentials.put/delete` 的路由归属 `mp-identity`（`mp-server.md` §12），f3 未包含，由 BE3 在本 change 中实现于 `mp-identity` crate；`mp-im` 只读该表。
 
 ### D10. 上游独立账号入口的处理
-- `auth_handlers.rs` 中注册 / 登录 / 验证码 / passkey / Web token / bot 导入方法从 `MethodRegistry` 移除（不是返回空实现），未知方法由协议层统一返回 `METHOD_NOT_SUPPORTED`；保留 `auth.logout`、`auth.exportAuthorization` 之外的会话管理方法需逐个审查，以 `rpc_stub_inventory_contract_test` 的清单快照锁定。
+- 网关从 `MethodRegistry` 移除 27 个独立账号凭据方法，包括注册、登录、验证码、passkey、Web token、bot 导入及旧令牌续期。Wire2 在认证检查前为这些方法返回 `METHOD_NOT_SUPPORTED`。协议编号保留，退役项写入 RPC 清单快照。`auth.logout` 和 `auth.logOut` 继续使用已认证的会话范围。`auth.exportAuthorization` 与 `auth.resetAuthorizations` 沿用现有账号安全拒绝行为。
 - 超出 D9 范围的 `channel_*`、`matchmaking_*`、`feed_handlers`、`bot_assistant_handlers`、`contacts_users_handlers`、`*stickers_handlers`、`saved_gifs_handlers`、`legacy_secret_chat_handlers`、`e2ee_handlers` 按 `mp-im.md` §2 删除或 `cfg(any())`；代码迁移完整性以 git 历史为准。
 
 ### D11. P2P 证书认证接入

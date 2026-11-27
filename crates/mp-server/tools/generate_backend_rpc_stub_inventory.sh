@@ -8,6 +8,8 @@ JSON_OUT="${ROOT}/docs/Backend_RPC_Stub方法清单_2026-07-14.json"
 MD_OUT="${ROOT}/docs/Backend_RPC_Stub方法Checklist明细_2026-07-14.md"
 MANIFEST_OUT="${ROOT}/config/rpc_method_manifest.json"
 EVIDENCE="${ROOT}/config/rpc_acceptance_evidence.json"
+API_PROTO="${ROOT}/../mp-im-protocol/proto/api.proto"
+AUTH_REGISTRY="${ROOT}/src/messaging/auth_handlers.rs"
 
 # The migrated workspace retains the reviewed SDK-reference counts in its inventory.
 if [[ ! -f "${CATALOG}" ]]; then
@@ -19,7 +21,34 @@ if [[ ! -f "${CATALOG}" || ! -f "${BASELINE}" || ! -f "${EVIDENCE}" ]]; then
   exit 1
 fi
 
-inventory="$(jq --slurpfile baseline "${BASELINE}" --slurpfile evidence "${EVIDENCE}" '
+retired_auth_methods="$(
+  awk '
+    FNR == NR {
+      if ($1 ~ /^API_AUTH_/ && $2 == "=") {
+        name = tolower($1)
+        gsub(/_/, "", name)
+        sub(/;$/, "", $3)
+        ids[name] = $3
+      }
+      next
+    }
+    /^pub\(super\) const RETIRED_AUTH_METHODS:/ { retired = 1; next }
+    retired && /^];/ { exit }
+    retired && $1 ~ /^ApiMethodId::/ {
+      name = tolower($1)
+      sub(/^apimethodid::/, "", name)
+      if (!(name in ids)) {
+        print "missing protocol ID for " $1 > "/dev/stderr"
+        exit 1
+      }
+      print $NF "\t" ids[name]
+    }
+  ' "${API_PROTO}" "${AUTH_REGISTRY}" |
+    jq -Rn '[inputs | split("\t") | { wire_name: .[0], method_id: (.[1] | tonumber) }] | sort_by(.wire_name)'
+)"
+
+inventory="$(jq --slurpfile baseline "${BASELINE}" --slurpfile evidence "${EVIDENCE}" \
+  --argjson retired_auth_methods "${retired_auth_methods}" '
   def device_platform:
     ($evidence[0].platform.im_device_token // {});
   def is_device_token:
@@ -160,6 +189,7 @@ inventory="$(jq --slurpfile baseline "${BASELINE}" --slurpfile evidence "${EVIDE
     source_catalog: "graphify-out/mp-codegraph/api-method-catalog.json",
     remediation_baseline: "backend/config/rpc_stub_remediation_baseline.json",
     scope: "Fixed historical RPC stub remediation scope with current CodeGraph implementation evidence",
+    retired_auth_methods: $retired_auth_methods,
     accounting: {
       stub_catalog_members: ($final_items | length),
       effective_runtime_soft_success_stubs: 0,

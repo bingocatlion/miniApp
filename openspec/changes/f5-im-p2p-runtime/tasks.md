@@ -49,7 +49,8 @@
   - 受限 PostgreSQL 17.12 下五种 HTTP 拒绝均通过，未分配用户、设备或会话引用。0128 往返验证通过。见 [验收记录](../../../docs/bugfix/BugFix-20261127-im-credential-tenant-suspension.md)。
 - [x] 3.7 以 `PlatformSessionAuthenticator` 替换 `BackendSessionAuthenticator`（design D4）：认证与 resume 均检查 `device_session` / `access_token` 未吊销未过期，存储故障返回 `UNAVAILABLE` 1000ms；验证 `wire2_auth` 单测与握手集成测试（Noise_XK、过期 token 被拒）通过
   - 已配置平台密钥的网关通过两种平台授权的首连、重认证、持久化恢复、过期后关闭和撤销验证。旧 JWT 与旧节点保存的恢复令牌均被拒绝。存储故障返回 1000ms 重试提示。36 项单测与集成回归通过。见 [切换验收](../../../docs/bugfix/BugFix-20261128-im-wire2-platform-authority-cutover.md)。
-- [ ] 3.8 从 `MethodRegistry` 移除上游注册 / 登录 / 验证码 / passkey / Web token 入口，更新 `rpc_stub_inventory_contract_test` 清单快照；验证 `auth.signUp` 返回 `METHOD_NOT_SUPPORTED` 且平台终端用户及 IM 映射行数不变
+- [x] 3.8 从 `MethodRegistry` 移除上游注册 / 登录 / 验证码 / passkey / Web token 入口，更新 `rpc_stub_inventory_contract_test` 清单快照；验证 `auth.signUp` 返回 `METHOD_NOT_SUPPORTED` 且平台终端用户及 IM 映射行数不变
+  - 真库网关的 27 个退役编号全部返回 12，三个账号表行数保持原值。认证单测、清单、消息同步、路由和原生 SDK 登出共 80 项通过。见 [退役验收](../../../docs/bugfix/BugFix-20261128-im-retired-auth-rpcs.md)。
 - [ ] 3.9 在 `docs/` 运维手册补 `enable-host`、`IM_CREDENTIAL_TTL_SECS`、`JWT_SECRET_IM` 配置说明；验证文档中的命令在本地 compose `--profile im` 下按原样执行成功
 
 ## 4. 收发、同步与集群（第 6–10 周，BE3）

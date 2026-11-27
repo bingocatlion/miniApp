@@ -218,3 +218,4 @@
 | 2026-11-27 | BF-20261127-69 | 租户暂停时 IM 换凭据返回设备令牌吊销 | IM 平台授权 | 平台设备验证器拒绝所有非活跃租户，IM 缺少暂停识别 | 受限 PostgreSQL 五种拒绝、零标识分配及 0128 迁移往返 | [详情](docs/bugfix/BugFix-20261127-im-credential-tenant-suspension.md) |
 | 2026-11-27 | BF-20261127-70 | 小程序用户令牌无法换取 IM 凭据 | IM OAuth 和 Wire2 | 签发路由缺少访问令牌与设备会话配对 | 实际 Auth 进程、受限 PG17、证书及 Noise 首连和恢复 | [详情](docs/bugfix/BugFix-20261127-im-oauth-user-credentials.md) |
 | 2026-11-28 | BF-20261128-01 | 启用平台认证后旧 Wire2 会话仍可用 | IM 网关授权 | 认证器逐令牌选择旧服务，已过期凭据拒绝后连接仍开放 | 两节点 Noise 切换、过期关闭与存储故障重试 | [详情](docs/bugfix/BugFix-20261128-im-wire2-platform-authority-cutover.md) |
+| 2026-11-28 | BF-20261128-02 | IM 网关仍注册旧账号入口 | IM 协议注册 | 旧 handler 仍挂载，待认证检查先返回 1 | RPC 清单、Noise 调用的 12 错误与 PG17 账号零写入 | [详情](docs/bugfix/BugFix-20261128-im-retired-auth-rpcs.md) |

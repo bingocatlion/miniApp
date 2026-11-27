@@ -964,14 +964,7 @@ impl ProtocolServer {
             self.build_account_security_service(db_manager.authorization_policy_repository()),
         );
         self.account_security_service = Some(Arc::clone(&account_security_service));
-        register_auth_handlers(
-            &mut registry,
-            Arc::clone(&user_repo),
-            Arc::clone(&auth_service),
-            Arc::clone(&connection_manager),
-            Arc::clone(&self.message_server),
-            Arc::clone(&protocol_id_allocator),
-        );
+        register_auth_handlers(&mut registry, Arc::clone(&auth_service));
         register_account_security_handlers(
             &mut registry,
             account_security_service,

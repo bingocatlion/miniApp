@@ -1144,6 +1144,7 @@ async fn handle_wire2_binary(
                 hex::encode(&im_protocol::wire2::endpoint::static_key_hash(&client_static)[..8]),
                 !auth.access_token.is_empty() || !auth.resume_token.is_empty()
             );
+            session.set_unavailable_methods(super::auth_handlers::RETIRED_AUTH_METHODS);
             link.session = Some(session.clone());
             link.client_static = client_static;
             link.app_ref = app_ref;

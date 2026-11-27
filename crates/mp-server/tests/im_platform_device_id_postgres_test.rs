@@ -284,6 +284,169 @@ fn owner(conn: &mut PgConnection, device_id: i64) -> Option<Uuid> {
         .device_key_id
 }
 
+/// A pending Wire2 connection cannot create a platform or legacy identity through auth.signUp.
+#[actix_web::test]
+async fn should_report_method_not_supported_when_pending_wire2_calls_legacy_signup() {
+    use std::sync::Arc;
+
+    use awc::ws::Message as WsMessage;
+    use diesel::r2d2::{ConnectionManager, Pool};
+    use futures_util::SinkExt;
+    use im_protocol::{
+        protocol::{ApiMethodId, ApiRequest, AuthSignUpRequest},
+        wire2::{
+            control::{error_code, session_state, ClientAuth},
+            prologue::TransportKind,
+            uk, ClientHandshakeConfig, Fields,
+        },
+    };
+    use mp_server::{
+        messaging::{
+            protocol_server::{ProtocolServer, ProtocolServerConfig},
+            protocol_storage::SharedServerStorage,
+        },
+        repository::DatabaseManager,
+    };
+    use prost::Message as _;
+
+    #[derive(Debug, PartialEq, Eq, QueryableByName)]
+    struct IdentityCounts {
+        #[diesel(sql_type = BigInt)]
+        terminal_users: i64,
+        #[diesel(sql_type = BigInt)]
+        im_mappings: i64,
+        #[diesel(sql_type = BigInt)]
+        core_users: i64,
+    }
+
+    /// Captures all three account stores before and after the request.
+    fn identity_counts(conn: &mut PgConnection) -> IdentityCounts {
+        diesel::sql_query(
+            "SELECT (SELECT count(*) FROM mp_auth.mp_user) AS terminal_users,
+                    (SELECT count(*) FROM mp_im.user_map) AS im_mappings,
+                    (SELECT count(*) FROM public.users) AS core_users",
+        )
+        .get_result(conn)
+        .unwrap()
+    }
+
+    let url = pg_test_db::fresh_database_url("im_retired_signup");
+    let mut observer = PgConnection::establish(&url).unwrap();
+    let pool = Pool::builder()
+        .max_size(2)
+        .build(ConnectionManager::new(url))
+        .unwrap();
+    let mut protocol = ProtocolServer::new_with_storage(
+        ProtocolServerConfig::default(),
+        Arc::new(SharedServerStorage::new(Arc::new(
+            im_protocol::server::InMemoryServerStorage::new(),
+        ))),
+    )
+    .await
+    .unwrap();
+    wire2_socket::register_public_gateway(
+        &mut protocol,
+        Arc::new(DatabaseManager::with_diesel_pool(pool)),
+    )
+    .await;
+    let inventory: serde_json::Value = serde_json::from_str(include_str!(
+        "../docs/Backend_RPC_Stub方法清单_2026-07-14.json"
+    ))
+    .unwrap();
+    let methods = inventory["retired_auth_methods"].as_array().unwrap();
+    assert_eq!(methods.len(), 27);
+    let pinned = {
+        let server = protocol.message_server().read().await;
+        for method in methods {
+            let id = i32::try_from(method["method_id"].as_i64().unwrap()).unwrap();
+            assert!(
+                !server.rpc_server().has_handler(id),
+                "{method} is still registered"
+            );
+            assert!(
+                !server.rpc_server().has_stream_handler(id),
+                "{method} is still registered as a stream"
+            );
+        }
+        for method in [ApiMethodId::ApiAuthLogout, ApiMethodId::ApiUkAuthLogout] {
+            assert!(server.rpc_server().has_handler(method as i32));
+        }
+        server.key_manager().pinned_key().unwrap()
+    };
+    let before = identity_counts(&mut observer);
+    let server = wire2_socket::start_socket_server(Arc::new(protocol)).await;
+    let (_, mut socket) = awc::Client::new()
+        .ws(server.url("/ws"))
+        .connect()
+        .await
+        .unwrap();
+    let (state, session) = wire2_socket::open_wire(
+        &mut socket,
+        ClientHandshakeConfig {
+            server_key: pinned,
+            app_ref: "im-retired-signup".into(),
+            client_build: "retired-signup-contract".into(),
+            transport: TransportKind::Wss,
+            client_static_private: [0x73; 32],
+            offer: Default::default(),
+            rekey: Default::default(),
+        },
+        ClientAuth::default(),
+    )
+    .await;
+    assert_eq!(state, session_state::PENDING_AUTH);
+
+    for (index, method) in methods.iter().enumerate() {
+        let method_id = i32::try_from(method["method_id"].as_i64().unwrap()).unwrap();
+        let request_id = (index + 1) as u64;
+        let params = if method_id == ApiMethodId::ApiAuthSignup as i32 {
+            AuthSignUpRequest {
+                phone_number: "+15550100000".into(),
+                phone_code_hash: "retired-signup-fixture".into(),
+                first_name: "Retired".into(),
+                last_name: "Signup".into(),
+                ..Default::default()
+            }
+            .encode_to_vec()
+        } else {
+            Vec::new()
+        };
+        let request = uk::request_message(
+            request_id,
+            &ApiRequest {
+                request_id: request_id as i64,
+                method_id,
+                params,
+                ..Default::default()
+            },
+            5_000,
+        );
+        for frame in session.seal(&request).unwrap() {
+            socket.send(WsMessage::Binary(frame.into())).await.unwrap();
+        }
+        let received = session
+            .open(&wire2_socket::read_binary(&mut socket).await)
+            .unwrap();
+        let reply = received
+            .messages
+            .iter()
+            .find(|message| {
+                matches!(message.fields, Fields::Error {
+                request_id: id, method_id: wire_method_id
+            } if id == request_id && wire_method_id == uk::wire_id(method_id))
+            })
+            .unwrap_or_else(|| panic!("{method} must have a Wire2 error"));
+        assert_eq!(
+            uk::decode_status(reply).unwrap().code,
+            error_code::METHOD_NOT_SUPPORTED,
+            "{method}"
+        );
+    }
+    assert_eq!(identity_counts(&mut observer), before);
+    socket.send(WsMessage::Close(None)).await.unwrap();
+    server.stop().await;
+}
+
 /// Platform activation rejects both fresh legacy authentication and old shared resume tokens.
 #[actix_web::test]
 async fn should_reject_legacy_wire2_identity_when_platform_authority_is_configured() {

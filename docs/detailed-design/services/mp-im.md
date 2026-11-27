@@ -119,6 +119,12 @@ curl --request POST "${OAUTH_BASE_URL}/oauth2/im:credentials" \
 
 迁移 0129 为访问令牌分配独立的不透明授权引用。JWT 用 `auth_session_id` 指向该访问令牌，并用 `device_auth_session_id` 指向提交的设备会话。令牌的有效期受两份凭据及相关授权的最早到期时间约束。首连、重认证和恢复会重新读取两份凭据及当前小程序授权。撤销其中任何一份都会使后续认证失败。
 
+### 3.3 Wire2 旧账号入口退役
+
+网关已移除旧注册、登录、验证码、passkey、Web token 导入、bot 登录和旧令牌续期等 27 个方法的注册。客户端调用这些旧编号时，Wire2 返回 `METHOD_NOT_SUPPORTED`（12）。未认证连接也收到同一错误，调用不会进入业务处理器。
+
+SDK 通过 OAuth 换取平台 IM 凭据，再通过握手或 `wire.Authenticate` 认证。已认证的 `auth.logout` 和 `auth.logOut` 继续处理会话退出。
+
 ## 4. 授权与配额
 
 - 用户侧：SDK 进入小程序客服页前，小程序必须已获 `im.session` scope（consent）；无 → `ImSessionNotAllowed`（3801）。用户撤销 consent → 撤销链 R1 附加动作：关闭该会话（不删历史，用户端隐藏）。

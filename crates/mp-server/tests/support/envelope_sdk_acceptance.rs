@@ -2677,9 +2677,7 @@ async fn push_lifecycle_fixture_with_gateway(
 ) -> PushLifecycleFixture {
     use mp_server::messaging::{
         auth_handlers::register_auth_handlers,
-        connection_manager::ConnectionManager as ImConnections,
         device_token_handlers::register_postgres_device_token_handlers,
-        protocol_id_allocator::ProtocolIdAllocator,
     };
     use mp_server::repository::diesel_impl::DieselDialogRepository;
     use mp_server::services::device_token_envelope::{
@@ -2817,14 +2815,7 @@ async fn push_lifecycle_fixture_with_gateway(
             im_pool.clone(),
             Arc::new(FixturePushKey),
         ));
-        register_auth_handlers(
-            &mut registry,
-            db.user_repository(),
-            auth,
-            Arc::new(ImConnections::new()),
-            Arc::clone(protocol.message_server()),
-            Arc::new(ProtocolIdAllocator::from_database_manager(&db).unwrap()),
-        );
+        register_auth_handlers(&mut registry, auth);
         let mut server = protocol.message_server().write().await;
         let pinned = server.key_manager().pinned_key().unwrap();
         for handler in registry.take_handlers() {

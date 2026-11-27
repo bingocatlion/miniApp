@@ -4,6 +4,116 @@
   "source_catalog": "graphify-out/mp-codegraph/api-method-catalog.json",
   "remediation_baseline": "backend/config/rpc_stub_remediation_baseline.json",
   "scope": "Fixed historical RPC stub remediation scope with current CodeGraph implementation evidence",
+  "retired_auth_methods": [
+    {
+      "wire_name": "auth.acceptLoginToken",
+      "method_id": -392909491
+    },
+    {
+      "wire_name": "auth.bindTempAuthKey",
+      "method_id": -841733627
+    },
+    {
+      "wire_name": "auth.cancelCode",
+      "method_id": 520357240
+    },
+    {
+      "wire_name": "auth.checkPaidAuth",
+      "method_id": 1457889180
+    },
+    {
+      "wire_name": "auth.checkPassword",
+      "method_id": -779399914
+    },
+    {
+      "wire_name": "auth.checkRecoveryPassword",
+      "method_id": 221691769
+    },
+    {
+      "wire_name": "auth.dropTempAuthKeys",
+      "method_id": -1907842680
+    },
+    {
+      "wire_name": "auth.exportLoginToken",
+      "method_id": -1210022402
+    },
+    {
+      "wire_name": "auth.finishPasskeyLogin",
+      "method_id": -1739084537
+    },
+    {
+      "wire_name": "auth.importAuthorization",
+      "method_id": -1518699091
+    },
+    {
+      "wire_name": "auth.importBotAuthorization",
+      "method_id": 1738800940
+    },
+    {
+      "wire_name": "auth.importLoginToken",
+      "method_id": -1783866140
+    },
+    {
+      "wire_name": "auth.importWebTokenAuthorization",
+      "method_id": 767062953
+    },
+    {
+      "wire_name": "auth.initPasskeyLogin",
+      "method_id": 1368051895
+    },
+    {
+      "wire_name": "auth.login",
+      "method_id": 101
+    },
+    {
+      "wire_name": "auth.recoverPassword",
+      "method_id": 923364464
+    },
+    {
+      "wire_name": "auth.refreshToken",
+      "method_id": 103
+    },
+    {
+      "wire_name": "auth.register",
+      "method_id": 100
+    },
+    {
+      "wire_name": "auth.reportMissingCode",
+      "method_id": -878841866
+    },
+    {
+      "wire_name": "auth.requestFirebaseSms",
+      "method_id": -1908857314
+    },
+    {
+      "wire_name": "auth.requestPasswordRecovery",
+      "method_id": -661144474
+    },
+    {
+      "wire_name": "auth.resendCode",
+      "method_id": -890997469
+    },
+    {
+      "wire_name": "auth.resetLoginEmail",
+      "method_id": 2123760019
+    },
+    {
+      "wire_name": "auth.sendCode",
+      "method_id": -1502141361
+    },
+    {
+      "wire_name": "auth.signIn",
+      "method_id": -1923962543
+    },
+    {
+      "wire_name": "auth.signUp",
+      "method_id": -1429752041
+    },
+    {
+      "wire_name": "auth.verifyDevice",
+      "method_id": 104
+    }
+  ],
   "accounting": {
     "stub_catalog_members": 204,
     "effective_runtime_soft_success_stubs": 0,

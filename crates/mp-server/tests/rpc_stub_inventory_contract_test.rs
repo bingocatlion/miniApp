@@ -155,6 +155,56 @@ fn init_connection_must_not_retain_a_sql_only_device_metadata_bypass() {
     );
 }
 
+/// Locks the removed account entry points while keeping their protocol IDs reserved.
+#[test]
+fn retired_auth_inventory_matches_the_platform_rpc_surface() {
+    let inventory: Value =
+        serde_json::from_str(&read("docs/Backend_RPC_Stub方法清单_2026-07-14.json")).unwrap();
+    let retired = inventory["retired_auth_methods"].as_array().unwrap();
+    let names: Vec<_> = retired
+        .iter()
+        .map(|method| method["wire_name"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "auth.acceptLoginToken",
+            "auth.bindTempAuthKey",
+            "auth.cancelCode",
+            "auth.checkPaidAuth",
+            "auth.checkPassword",
+            "auth.checkRecoveryPassword",
+            "auth.dropTempAuthKeys",
+            "auth.exportLoginToken",
+            "auth.finishPasskeyLogin",
+            "auth.importAuthorization",
+            "auth.importBotAuthorization",
+            "auth.importLoginToken",
+            "auth.importWebTokenAuthorization",
+            "auth.initPasskeyLogin",
+            "auth.login",
+            "auth.recoverPassword",
+            "auth.refreshToken",
+            "auth.register",
+            "auth.reportMissingCode",
+            "auth.requestFirebaseSms",
+            "auth.requestPasswordRecovery",
+            "auth.resendCode",
+            "auth.resetLoginEmail",
+            "auth.sendCode",
+            "auth.signIn",
+            "auth.signUp",
+            "auth.verifyDevice",
+        ]
+    );
+    let ids: std::collections::BTreeSet<_> = retired
+        .iter()
+        .map(|method| method["method_id"].as_i64().unwrap())
+        .collect();
+    assert_eq!(ids.len(), names.len(), "each removed route has its own ID");
+    assert!(ids.contains(&-1_429_752_041), "auth.signUp keeps its ID");
+}
+
 #[test]
 fn rpc_stub_inventory_tracks_implemented_account_security_routes() {
     let inventory_path = backend_root().join("docs/Backend_RPC_Stub方法清单_2026-07-14.json");
@@ -939,7 +989,7 @@ fn production_stub_registrars_cannot_restore_soft_success_or_secret_chat_duplica
         .split("struct AuthLogoutHandler")
         .nth(1)
         .expect("auth.logout handler must exist")
-        .split("struct AuthRefreshTokenHandler")
+        .split("struct AuthCheckPasswordHandler")
         .next()
         .expect("auth.logout handler boundary must exist");
     assert!(
@@ -951,23 +1001,35 @@ fn production_stub_registrars_cannot_restore_soft_success_or_secret_chat_duplica
         "auth.logout must report success only after the durable coordinator completes"
     );
 
-    // These production-registered account-security routes used process-local
-    // credentials or fabricated success responses. Keep them fail-closed until
-    // their durable, scoped implementations and acceptance evidence exist.
-    for (handler, method) in [
-        ("AuthExportAuthorizationHandler", "auth.exportAuthorization"),
-        ("AuthImportAuthorizationHandler", "auth.importAuthorization"),
-        ("AuthCheckPasswordHandler", "auth.checkPassword"),
+    // Keep account administration fail-closed and leave retired credential routes unregistered.
+    for (handler, method, registered) in [
+        (
+            "AuthExportAuthorizationHandler",
+            "auth.exportAuthorization",
+            true,
+        ),
+        (
+            "AuthImportAuthorizationHandler",
+            "auth.importAuthorization",
+            false,
+        ),
+        ("AuthCheckPasswordHandler", "auth.checkPassword", false),
         (
             "AuthRequestPasswordRecoveryHandler",
             "auth.requestPasswordRecovery",
+            false,
         ),
-        ("AuthRecoverPasswordHandler", "auth.recoverPassword"),
-        ("AuthResetAuthorizationsHandler", "auth.resetAuthorizations"),
+        ("AuthRecoverPasswordHandler", "auth.recoverPassword", false),
+        (
+            "AuthResetAuthorizationsHandler",
+            "auth.resetAuthorizations",
+            true,
+        ),
     ] {
-        assert!(
+        assert_eq!(
             auth_registrar.contains(&format!("Box::new({handler}::new())")),
-            "{handler} must remain explicitly registered so it cannot fall through to an unknown route"
+            registered,
+            "registration for {method} must follow the platform auth surface"
         );
         let handler_body = auth
             .split(&format!("struct {handler}"))

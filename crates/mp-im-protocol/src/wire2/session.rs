@@ -119,6 +119,7 @@ pub struct EstablishedSession {
     acked_push_seq_sent: u64,
     first_unacked_at: Option<Instant>,
     // server side
+    unavailable_methods: &'static [u32],
     last_request_id: u64,
     inflight: BTreeSet<u64>,
     cancelled: BTreeSet<u64>,
@@ -167,6 +168,7 @@ impl EstablishedSession {
             highest_push_seq: 0,
             acked_push_seq_sent: 0,
             first_unacked_at: None,
+            unavailable_methods: &[],
             last_request_id: 0,
             inflight: BTreeSet::new(),
             cancelled: BTreeSet::new(),
@@ -193,6 +195,11 @@ impl EstablishedSession {
     /// Mark the channel authenticated (raises the message limit to 1 MiB and the concurrency limit).
     pub fn set_authenticated(&mut self, authenticated: bool) {
         self.authenticated = authenticated;
+    }
+
+    /// Records the server's unavailable request methods before it admits application frames.
+    pub(super) fn set_unavailable_methods(&mut self, methods: &'static [u32]) {
+        self.unavailable_methods = methods;
     }
 
     /// Whether zstd was negotiated.
@@ -529,7 +536,12 @@ impl EstablishedSession {
                 } else {
                     self.pending_max_concurrent
                 };
-                if !self.authenticated && !super::auth::pending_auth_allows(method_id) {
+                if self.unavailable_methods.contains(&method_id) {
+                    let error =
+                        request_error(request_id, method_id, WireReason::ReqMethodUnknown, 0)
+                            .encode()?;
+                    opened.outbound.extend(self.seal_encoded(&error, now)?);
+                } else if !self.authenticated && !super::auth::pending_auth_allows(method_id) {
                     // wire2-spec §11: a PENDING_AUTH channel only reaches the allowlisted methods
                     tracing::debug!(target: "im_protocol::wire2", request_id, method_id, "REQ_AUTH_REQUIRED on a pending channel");
                     let e = request_error(request_id, method_id, WireReason::ReqAuthRequired, 0)
