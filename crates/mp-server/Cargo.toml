@@ -554,6 +554,10 @@ name = "im_platform_online_delivery_postgres_test"
 required-features = ["im", "diesel-backend"]
 
 [[test]]
+name = "im_runtime_readiness_postgres_contract_test"
+required-features = ["im", "diesel-backend", "protocol-storage-postgres"]
+
+[[test]]
 name = "updates_postgres_migration_contract_test"
 required-features = ["im"]
 

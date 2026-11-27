@@ -140,6 +140,20 @@ kill "$im_auth_pid"
 docker compose -f deploy/local/docker-compose.yml --profile im down
 ```
 
+### 2.2 本地 IM 网关就绪检查
+
+沿用上一节尚在运行的 Compose 项目和临时密钥。PostgreSQL 服务登录需要 `ab_im_app` 成员资格。配置连接的 `search_path=ab_im,public` 让 Updates 启动时校验并使用迁移表。协议设备存储和编号分配器直接选择 `ab_im` 中的迁移表，服务登录可保持无 schema `CREATE` 权限。
+
+```sh
+export DATABASE_URL='postgres://mp_service_local:local_dev_only@127.0.0.1:25432/mp_platform?sslmode=disable&options=-c%20search_path%3Dab_im%2Cpublic'
+export REDIS_URL=redis://127.0.0.1:26379
+export MP_WIRE2_SERVER_STATIC_KEYS="$(cat "$im_local/wire2-private.hex")"
+export UPDATES_STORAGE_BACKEND=diesel PROTOCOL_STORAGE_BACKEND=postgres
+(cd "$im_local" && MP_ROLE=im "$repo_root/target/debug/mp-server" serve --host 127.0.0.1 --port 8081)
+```
+
+在另一个终端检查 `curl -fsS http://127.0.0.1:8081/api/v1/health/ready | jq -e '.checks.im.status == "ok"'`。启用 `APP_TLS_ENABLED=true` 并提供 `TLS_CERT_PATH`、`TLS_KEY_PATH` 后，同一监听端口提供 HTTPS 及 `/ws/integrated` 的 WSS 升级。使用信任该证书的客户端检查。Updates 初始化失败时 `checks.im` 为 `down`，服务返回 503。
+
 ## 3. 生产拓扑
 
 ```mermaid
@@ -185,6 +199,18 @@ flowchart TB
 ```
 
 域名默认值：`api.<domain>`（三控制台 API，按 Host 路由到 `/api/v1/{dev,tenant,admin}`）、`dist.<domain>`（`/v1/dist`）、`auth.<tenant-slug>.<domain>`（`/oauth2`、`/.well-known`、`/v1/open`）、`cdn.<domain>`（包与静态）、`dev.<domain>` / `tenant.<domain>` / `ops.<domain>`（前端）、`account.<domain>`（账户 H5）。`ops.<domain>` 只允许企业网 / 零信任来源。
+
+### 3.1 预发 IM 部署清单
+
+该清单为 `mp-im` 定义两副本、8081 服务端口、HTTP 就绪探针和 `/ws/integrated` TLS 入口。渲染后，部署环境须提供 `mp` 命名空间、已发布的 `mp-server` 镜像（含 `im,redis-cache`）、实际域名及 TLS Secret。入口控制器须允许 WebSocket 升级。容器在 8081 接收 TLS 入口转发的请求。 [Kustomize 清单](../../../deploy/staging/im/kustomization.yaml)
+
+```sh
+kubectl kustomize deploy/staging/im
+```
+
+`mp-im-runtime` Secret 提供 `DATABASE_URL`、`REDIS_URL`、`JWT_SECRET_IM` 和 `MP_WIRE2_SERVER_STATIC_KEYS`。数据库连接使用受限登录及 `search_path=ab_im,public`。`mp-im-config` ConfigMap 配置 `MP_WIRE2_ENVELOPE_V2_HOSTS`、`IM_JWT_WRAP_KEY_REF`、环境 Redis 命名空间和部署需要的其他运行参数。Auth 与两副本使用相同的 IM 签名信封和引用。发布时通过环境覆盖实际镜像、域名和入口类。
+
+预发的 `RUN_MODE=staging` 需要已接入的非本地 KMS 实现。开发文件 KMS 只供本地验收。预发验收逐一检查两 Pod 的 `/api/v1/health/ready` 返回 200 且 `checks.im=ok`，再验证入口域名的 WSS 升级。
 
 ## 4. mp-server 角色、扩缩与规格
 

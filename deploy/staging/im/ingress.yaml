@@ -1,0 +1,19 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: mp-im
+spec:
+  tls:
+    - hosts: [im.staging.example.invalid]
+      secretName: mp-im-ingress-tls
+  rules:
+    - host: im.staging.example.invalid
+      http:
+        paths:
+          - path: /ws/integrated
+            pathType: Exact
+            backend:
+              service:
+                name: mp-im
+                port:
+                  name: http-wire2

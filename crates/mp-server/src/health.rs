@@ -15,7 +15,7 @@ use std::time::Duration;
 pub const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// Probes whose failure makes the service not ready (spec list).
-pub const BLOCKING_PROBES: &[&str] = &["db", "migrations", "audit", "storage"];
+pub const BLOCKING_PROBES: &[&str] = &["db", "migrations", "audit", "storage", "im"];
 
 /// Paths of the health surface (no business middleware applies to them).
 pub fn is_health_path(path: &str) -> bool {

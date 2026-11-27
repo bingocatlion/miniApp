@@ -8,7 +8,7 @@ use diesel::pg::PgConnection;
 #[cfg(feature = "protocol-storage-postgres")]
 use diesel::prelude::*;
 #[cfg(feature = "protocol-storage-postgres")]
-use diesel::r2d2::{ConnectionManager, Pool};
+use diesel::r2d2::{ConnectionManager, CustomizeConnection, Pool};
 #[cfg(feature = "protocol-storage-postgres")]
 use diesel::QueryableByName;
 use im_protocol::error::{ProtocolError, ProtocolResult};
@@ -274,18 +274,74 @@ struct PostgresServerStorageAdapter {
     pool: Arc<Pool<ConnectionManager<PgConnection>>>,
 }
 
+/// Pins all checkouts of the dedicated protocol pool to the migrated relations.
+#[cfg(feature = "protocol-storage-postgres")]
+#[derive(Debug)]
+struct ImProtocolSearchPath;
+
+#[cfg(feature = "protocol-storage-postgres")]
+impl CustomizeConnection<PgConnection, diesel::r2d2::Error> for ImProtocolSearchPath {
+    fn on_acquire(&self, conn: &mut PgConnection) -> Result<(), diesel::r2d2::Error> {
+        use diesel::connection::SimpleConnection;
+
+        conn.batch_execute("SET search_path = pg_catalog, ab_im")
+            .map_err(diesel::r2d2::Error::QueryError)
+    }
+}
+
 #[cfg(feature = "protocol-storage-postgres")]
 impl PostgresServerStorageAdapter {
+    /// Opens PostgreSQL protocol storage and initializes legacy standalone databases only.
     fn new(database_url: &str) -> ProtocolResult<Self> {
+        #[cfg(feature = "diesel-backend")]
+        let migrated = {
+            let mut probe = PgConnection::establish(database_url)
+                .map_err(|error| ProtocolError::InternalError(error.to_string()))?;
+            crate::db::im_schema_installed(&mut probe)
+                .map_err(|error| ProtocolError::InternalError(error.to_string()))?
+        };
+        #[cfg(not(feature = "diesel-backend"))]
+        let migrated = false;
         let manager = ConnectionManager::<PgConnection>::new(database_url.to_string());
-        let pool = Pool::builder()
-            .max_size(10)
-            .min_idle(Some(1))
+        let mut builder = Pool::builder().max_size(10).min_idle(Some(1));
+        if migrated {
+            builder = builder.connection_customizer(Box::new(ImProtocolSearchPath));
+        }
+        let pool = builder
             .build(manager)
             .map_err(|e| ProtocolError::InternalError(e.to_string()))?;
-        Ok(Self {
+        let storage = Self {
             pool: Arc::new(pool),
-        })
+        };
+        if migrated {
+            storage.validate_migrated_schema()?;
+        } else {
+            storage.init()?;
+        }
+        tracing::debug!(migrated, "PostgreSQL IM protocol storage ready");
+        Ok(storage)
+    }
+
+    /// Checks the migrated relations with the same restricted connection used by runtime operations.
+    fn validate_migrated_schema(&self) -> ProtocolResult<()> {
+        let mut conn = self
+            .pool
+            .get()
+            .map_err(|error| ProtocolError::InternalError(error.to_string()))?;
+        for statement in [
+            "SELECT device_id, created_at, updated_at FROM ab_im.device_ids LIMIT 0",
+            "SELECT device_id, symmetric_key, expires_at FROM ab_im.device_records LIMIT 0",
+            "SELECT random_key, random_value, expires_at FROM ab_im.randoms LIMIT 0",
+        ] {
+            diesel::sql_query(statement)
+                .execute(&mut conn)
+                .map_err(|error| {
+                    ProtocolError::InternalError(format!(
+                        "migrated IM protocol storage unavailable: {error}"
+                    ))
+                })?;
+        }
+        Ok(())
     }
 
     fn init(&self) -> ProtocolResult<()> {
@@ -729,7 +785,6 @@ pub fn build_protocol_storage(
                 )
             })?;
             let storage = PostgresServerStorageAdapter::new(&database_url)?;
-            storage.init()?;
             Ok(SharedServerStorage::new(Arc::new(storage)))
         }
     }
@@ -1171,26 +1226,16 @@ mod tests {
             return None;
         };
 
-        let storage = match PostgresServerStorageAdapter::new(&database_url) {
-            Ok(storage) => storage,
+        match PostgresServerStorageAdapter::new(&database_url) {
+            Ok(storage) => Some(storage),
             Err(error) => {
                 println!(
-                    "⚠️ Skipping protocol postgres storage tests: init pool failed: {}",
+                    "⚠️ Skipping protocol postgres storage tests: initialization failed: {}",
                     error
                 );
-                return None;
+                None
             }
-        };
-
-        if let Err(error) = storage.init() {
-            println!(
-                "⚠️ Skipping protocol postgres storage tests: init schema failed: {}",
-                error
-            );
-            return None;
         }
-
-        Some(storage)
     }
 
     #[cfg(feature = "protocol-storage-postgres")]

@@ -102,7 +102,7 @@ impl ProtocolIdAllocator {
             })?;
             tokio::task::spawn_blocking(move || {
                 let mut conn = pool.get()?;
-                Self::ensure_schema_with_conn(&mut conn, app_id)
+                Self::ensure_schema_with_conn(&mut conn, app_id).map(|_| ())
             })
             .await
             .map_err(|e| RepositoryError::Internal(e.to_string()))?
@@ -131,11 +131,11 @@ impl ProtocolIdAllocator {
             })?;
             tokio::task::spawn_blocking(move || {
                 let mut conn = pool.get()?;
-                Self::ensure_schema_with_conn(&mut conn, app_id)?;
+                let table = Self::ensure_schema_with_conn(&mut conn, app_id)?;
 
                 for _ in 0..MAX_ALLOCATE_RETRIES {
                     let (candidate, _min_id, _max_id) =
-                        Self::select_allocator_with_conn(&mut conn, app_id, PEER_TYPE_USER)?;
+                        Self::select_allocator_with_conn(&mut conn, table, app_id, PEER_TYPE_USER)?;
                     if !(USER_MIN_ID..=USER_MAX_ID).contains(&candidate) {
                         return Err(RepositoryError::Validation(format!(
                             "user id allocator exhausted: next_id={} range=[{}, {}]",
@@ -145,6 +145,7 @@ impl ProtocolIdAllocator {
 
                     let bumped = Self::bump_allocator_with_conn(
                         &mut conn,
+                        table,
                         app_id,
                         PEER_TYPE_USER,
                         candidate,
@@ -332,16 +333,35 @@ mod sql_impl {
     impl super::ProtocolIdAllocator {
         /// Ensures allocator and user-mapping tables exist with app_id-partitioned schema,
         /// and seeds the four peer-type rows for the given app_id.
+        /// Seeds missing allocation ranges in the authoritative table without changing existing counters.
         pub(super) fn ensure_schema_with_conn(
             conn: &mut crate::db::DbConnection,
             app_id: i64,
-        ) -> Result<(), RepositoryError> {
-            diesel::sql_query(Self::create_allocator_table_sql()).execute(conn)?;
+        ) -> Result<&'static str, RepositoryError> {
+            let table = Self::allocator_table(conn)?;
+            if table == "protocol_id_allocators" {
+                diesel::sql_query(Self::create_allocator_table_sql()).execute(conn)?;
+            }
 
-            Self::seed_allocator_row(conn, app_id, PEER_TYPE_USER, USER_MIN_ID, USER_MAX_ID)?;
-            Self::seed_allocator_row(conn, app_id, PEER_TYPE_CHAT, CHAT_MIN_ID, CHAT_MAX_ID)?;
             Self::seed_allocator_row(
                 conn,
+                table,
+                app_id,
+                PEER_TYPE_USER,
+                USER_MIN_ID,
+                USER_MAX_ID,
+            )?;
+            Self::seed_allocator_row(
+                conn,
+                table,
+                app_id,
+                PEER_TYPE_CHAT,
+                CHAT_MIN_ID,
+                CHAT_MAX_ID,
+            )?;
+            Self::seed_allocator_row(
+                conn,
+                table,
                 app_id,
                 PEER_TYPE_CHANNEL,
                 CHANNEL_MIN_ID,
@@ -349,20 +369,34 @@ mod sql_impl {
             )?;
             Self::seed_allocator_row(
                 conn,
+                table,
                 app_id,
                 PEER_TYPE_SECRET_CHAT,
                 SECRET_CHAT_MIN_ID,
                 SECRET_CHAT_MAX_ID,
             )?;
-            Ok(())
+            tracing::debug!(table, app_id, "protocol ID allocator ranges ready");
+            Ok(table)
+        }
+
+        /// Selects one of two fixed identifiers and keeps shared connection search paths intact.
+        fn allocator_table(
+            conn: &mut crate::db::DbConnection,
+        ) -> Result<&'static str, RepositoryError> {
+            Ok(if crate::db::im_schema_installed(conn)? {
+                "ab_im.protocol_id_allocators"
+            } else {
+                "protocol_id_allocators"
+            })
         }
 
         pub(super) fn select_allocator_with_conn(
             conn: &mut crate::db::DbConnection,
+            table: &'static str,
             app_id: i64,
             peer_type: &str,
         ) -> Result<(i64, i64, i64), RepositoryError> {
-            let row = diesel::sql_query(Self::select_allocator_sql())
+            let row = diesel::sql_query(Self::select_allocator_sql(table))
                 .bind::<BigInt, _>(app_id)
                 .bind::<Text, _>(peer_type)
                 .get_result::<AllocatorRow>(conn)?;
@@ -383,13 +417,14 @@ mod sql_impl {
 
         pub(super) fn bump_allocator_with_conn(
             conn: &mut crate::db::DbConnection,
+            table: &'static str,
             app_id: i64,
             peer_type: &str,
             current_next: i64,
             new_next: i64,
         ) -> Result<usize, RepositoryError> {
             #[cfg(feature = "diesel-backend")]
-            let affected = diesel::sql_query(Self::update_allocator_next_sql())
+            let affected = diesel::sql_query(Self::update_allocator_next_sql(table))
                 .bind::<BigInt, _>(app_id)
                 .bind::<Text, _>(peer_type)
                 .bind::<BigInt, _>(current_next)
@@ -406,23 +441,26 @@ mod sql_impl {
             floor_next: i64,
         ) -> Result<usize, RepositoryError> {
             #[cfg(feature = "diesel-backend")]
-            let affected = diesel::sql_query(Self::advance_allocator_floor_sql())
-                .bind::<BigInt, _>(floor_next)
-                .bind::<BigInt, _>(app_id)
-                .bind::<Text, _>(peer_type)
-                .execute(conn)?;
+            let affected = diesel::sql_query(Self::advance_allocator_floor_sql(
+                Self::allocator_table(conn)?,
+            ))
+            .bind::<BigInt, _>(floor_next)
+            .bind::<BigInt, _>(app_id)
+            .bind::<Text, _>(peer_type)
+            .execute(conn)?;
 
             Ok(affected)
         }
 
         fn seed_allocator_row(
             conn: &mut crate::db::DbConnection,
+            table: &'static str,
             app_id: i64,
             peer_type: &str,
             min_id: i64,
             max_id: i64,
         ) -> Result<(), RepositoryError> {
-            diesel::sql_query(Self::insert_allocator_seed_sql())
+            diesel::sql_query(Self::insert_allocator_seed_sql(table))
                 .bind::<BigInt, _>(app_id)
                 .bind::<Text, _>(peer_type)
                 .bind::<BigInt, _>(min_id)
@@ -451,37 +489,45 @@ mod sql_impl {
         // ── INSERT seed row ─────────────────────────────────────────────
 
         #[cfg(feature = "diesel-backend")]
-        fn insert_allocator_seed_sql() -> &'static str {
-            "INSERT INTO protocol_id_allocators (app_id, peer_type, next_id, min_id, max_id, updated_at) \
+        fn insert_allocator_seed_sql(table: &'static str) -> String {
+            format!(
+                "INSERT INTO {table} (app_id, peer_type, next_id, min_id, max_id, updated_at) \
              VALUES ($1, $2, $3, $4, $5, NOW()) \
              ON CONFLICT (app_id, peer_type) DO NOTHING"
+            )
         }
 
         // ── SELECT allocator ────────────────────────────────────────────
 
         #[cfg(feature = "diesel-backend")]
-        fn select_allocator_sql() -> &'static str {
-            "SELECT peer_type, next_id, min_id, max_id \
-             FROM protocol_id_allocators \
+        fn select_allocator_sql(table: &'static str) -> String {
+            format!(
+                "SELECT peer_type, next_id, min_id, max_id \
+             FROM {table} \
              WHERE app_id = $1 AND peer_type = $2"
+            )
         }
 
         // ── UPDATE allocator next_id (CAS bump) ────────────────────────
 
         #[cfg(feature = "diesel-backend")]
-        fn update_allocator_next_sql() -> &'static str {
-            "UPDATE protocol_id_allocators \
+        fn update_allocator_next_sql(table: &'static str) -> String {
+            format!(
+                "UPDATE {table} \
              SET next_id = $4, updated_at = NOW() \
              WHERE app_id = $1 AND peer_type = $2 AND next_id = $3"
+            )
         }
 
         // ── ADVANCE allocator floor ─────────────────────────────────────
 
         #[cfg(feature = "diesel-backend")]
-        fn advance_allocator_floor_sql() -> &'static str {
-            "UPDATE protocol_id_allocators \
+        fn advance_allocator_floor_sql(table: &'static str) -> String {
+            format!(
+                "UPDATE {table} \
              SET next_id = GREATEST(next_id, $1), updated_at = NOW() \
              WHERE app_id = $2 AND peer_type = $3"
+            )
         }
     }
 }

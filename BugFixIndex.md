@@ -221,3 +221,4 @@
 | 2026-11-28 | BF-20261128-02 | IM 网关仍注册旧账号入口 | IM 协议注册 | 旧 handler 仍挂载，待认证检查先返回 1 | RPC 清单、Noise 调用的 12 错误与 PG17 账号零写入 | [详情](docs/bugfix/BugFix-20261128-im-retired-auth-rpcs.md) |
 | 2026-11-28 | BF-20261128-03 | 本地 IM Compose profile 缺少 NATS | IM 部署手册 | 已文档化的 profile 没有服务定义 | Compose 实际启动、迁移、重复开通和 Auth HTTP 200 | [详情](docs/bugfix/BugFix-20261128-im-local-compose-profile.md) |
 | 2026-11-28 | BF-20261128-04 | 撤销宿主会话后 Wire2 在线连接仍可用 | IM 平台授权 | 在线连接缺少撤销通知和定时复核 | PG17、Redis、真实 Noise 的即时断连和兜底扫描 | [详情](docs/bugfix/BugFix-20261128-im-platform-online-revocation.md) |
+| 2026-11-28 | BF-20261128-05 | 受限 IM 进程启动和 WSS 就绪失败 | IM 启动与部署 | 遗留 DDL、Updates 存储初始化状态和 TLS 提供者选择 | PG17 迁移及真实进程启动合同 | [详情](docs/bugfix/BugFix-20261128-im-migrated-gateway-startup.md) |

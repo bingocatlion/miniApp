@@ -324,9 +324,17 @@ impl BillingService {
     }
 
     #[cfg(feature = "diesel-backend")]
+    /// Uses SQL quota persistence when the standalone or existing platform table permits it.
     pub fn set_sql_pool(&self, pool: crate::db::DbPool) -> Result<(), String> {
         let store = SqlBillingQuotaStore::new(pool);
-        store.ensure_schema()?;
+        if !store.ensure_schema()? {
+            *self
+                .sql_store
+                .lock()
+                .map_err(|err| format!("billing sql store lock poisoned: {err}"))? = None;
+            tracing::debug!("legacy billing quota table absent from migrated IM database");
+            return Ok(());
+        }
         let rows = store.load_quotas()?;
         for (app_id, quota) in rows {
             self.quotas.insert(app_id, quota);
@@ -721,16 +729,33 @@ impl SqlBillingQuotaStore {
         Self { pool }
     }
 
-    fn ensure_schema(&self) -> Result<(), String> {
-        use diesel::RunQueryDsl;
+    /// Validates an existing platform quota table or installs the legacy standalone schema.
+    fn ensure_schema(&self) -> Result<bool, String> {
+        use diesel::{sql_types::Bool, RunQueryDsl};
+
+        #[derive(diesel::QueryableByName)]
+        struct QuotasPresent {
+            #[diesel(sql_type = Bool)]
+            present: bool,
+        }
         let mut conn = self
             .pool
             .get()
             .map_err(|err| format!("get billing sql connection failed: {err}"))?;
+        if crate::db::im_schema_installed(&mut conn)
+            .map_err(|err| format!("check IM schema: {err}"))?
+        {
+            return diesel::sql_query(
+                "SELECT pg_catalog.to_regclass('public.billing_quotas') IS NOT NULL AS present",
+            )
+            .get_result::<QuotasPresent>(&mut conn)
+            .map(|row| row.present)
+            .map_err(|err| format!("check legacy billing_quotas table: {err}"));
+        }
         diesel::sql_query(Self::create_table_sql())
             .execute(&mut conn)
             .map_err(|err| format!("create billing_quotas table failed: {err}"))?;
-        Ok(())
+        Ok(true)
     }
 
     fn load_quotas(&self) -> Result<Vec<(i64, BillingQuotaConfig)>, String> {
@@ -810,7 +835,7 @@ impl SqlBillingQuotaStore {
 
     #[cfg(feature = "diesel-backend")]
     fn upsert_sql() -> &'static str {
-        "INSERT INTO billing_quotas (app_id, message_per_minute, upload_bytes_per_day, supergroup_total, disabled_features, updated_at) \
+        "INSERT INTO public.billing_quotas (app_id, message_per_minute, upload_bytes_per_day, supergroup_total, disabled_features, updated_at) \
          VALUES ($1, $2, $3, $4, $5, NOW()) \
          ON CONFLICT (app_id) DO UPDATE SET \
              message_per_minute = EXCLUDED.message_per_minute,\
@@ -821,7 +846,7 @@ impl SqlBillingQuotaStore {
     }
 
     fn select_all_sql() -> &'static str {
-        "SELECT app_id, message_per_minute, upload_bytes_per_day, supergroup_total, disabled_features FROM billing_quotas"
+        "SELECT app_id, message_per_minute, upload_bytes_per_day, supergroup_total, disabled_features FROM public.billing_quotas"
     }
 }
 

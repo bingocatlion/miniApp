@@ -121,6 +121,7 @@
 
 - [ ] 6.1 staging 部署 `MP_ROLE=im` 2 副本（compose `--profile im` 与 k8s Deployment），8081 经 WSS 暴露，就绪检查含 `im`；验证 `/api/v1/health/ready` 200 且 `checks.im` 通过
   - 2026-11-28 使用受限 PostgreSQL 登录启动完整 IM 网关时，`device_ids` 和 `protocol_id_allocators` 的旧启动 DDL 尝试写入 `public` 并被拒绝。切换内存协议存储后，分配器 DDL 仍阻止启动，日志也记录了 `public.billing_quotas` 的 DDL 权限错误。预发前须完成基于迁移的受限启动，并以真实进程验证。
+  - 2026-11-28 修复迁移后启动和 Rustls 提供者选择。Compose 中两真实网关用无 schema `CREATE` 权限的 PG17 登录启动，HTTPS 就绪 200 且 `checks.im=ok`，两端均完成 WSS 101。错误 Updates `search_path` 返回 503。两副本、8081 Service 和 TLS Ingress 的 Kubernetes 清单已渲染校验。实际预发仍待 Kubernetes 上下文、镜像与非本地 KMS。
 - [ ] 6.2 G3 检查：在 staging 以种子宿主的设备会话调用 `oauth.im.credentials`，用协议客户端完成 Noise_XK 握手、认证并收发一条消息；验证检查脚本 `scripts/gates/g3-im.sh` 退出码 0 并附运行记录。依赖：f3 任务 12.2、12.3、13.3（启动检查与种子，G3 同期交付）
 
 ## 7. P2P 服务端（第 9–12 周，BE3）

@@ -1,0 +1,94 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mp-im
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: mp-im
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: mp-im
+    spec:
+      containers:
+        - name: gateway
+          image: mp-server:staging-placeholder
+          args: [serve, --host, 0.0.0.0, --port, "8081"]
+          ports:
+            - name: http-wire2
+              containerPort: 8081
+          envFrom:
+            - configMapRef:
+                name: mp-im-config
+          env:
+            - name: MP_ROLE
+              value: im
+            - name: RUN_MODE
+              value: staging
+            - name: APP_TLS_ENABLED
+              value: "false"
+            - name: LOG_FILE_ENABLED
+              value: "false"
+            - name: MP_INSTANCE_COUNT
+              value: "2"
+            - name: CACHE_BACKEND
+              value: redis
+            - name: UPDATES_STORAGE_BACKEND
+              value: diesel
+            - name: PROTOCOL_STORAGE_BACKEND
+              value: postgres
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: mp-im-runtime
+                  key: DATABASE_URL
+            - name: REDIS_URL
+              valueFrom:
+                secretKeyRef:
+                  name: mp-im-runtime
+                  key: REDIS_URL
+            - name: JWT_SECRET_IM
+              valueFrom:
+                secretKeyRef:
+                  name: mp-im-runtime
+                  key: JWT_SECRET_IM
+            - name: MP_WIRE2_SERVER_STATIC_KEYS
+              valueFrom:
+                secretKeyRef:
+                  name: mp-im-runtime
+                  key: MP_WIRE2_SERVER_STATIC_KEYS
+          startupProbe:
+            httpGet:
+              path: /api/v1/health/live
+              port: http-wire2
+            periodSeconds: 5
+            failureThreshold: 24
+          readinessProbe:
+            httpGet:
+              path: /api/v1/health/ready
+              port: http-wire2
+            periodSeconds: 5
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet:
+              path: /api/v1/health/live
+              port: http-wire2
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: "2"
+              memory: 2Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mp-im
+spec:
+  selector:
+    app.kubernetes.io/name: mp-im
+  ports:
+    - name: http-wire2
+      port: 8081
+      targetPort: http-wire2

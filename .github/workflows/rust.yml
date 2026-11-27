@@ -158,7 +158,8 @@ jobs:
           scripts/migrate/test-env.sh run -- scripts/test/run-cargo-test-strict.sh --label im-p2p-postgres -- \
             cargo test --locked -p mp-server --features im,redis-cache \
             --test p2p_peer_certificate_postgres_contract_test --test p2p_mailbox_postgres_test \
-            --test im_platform_online_delivery_postgres_test -- --nocapture --test-threads=1
+            --test im_platform_online_delivery_postgres_test --test im_runtime_readiness_postgres_contract_test \
+            -- --nocapture --test-threads=1
       - name: Lint the full mp-server feature combination
         if: matrix.name == 'all'
         run: cargo clippy --locked -p mp-server --all-features -- -D warnings

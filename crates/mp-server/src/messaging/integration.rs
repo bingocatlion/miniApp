@@ -222,7 +222,7 @@ impl IntegratedMessagingService {
                 if let Err(err) = configure_global_billing_sql_pool(pool) {
                     warn!("billing sql persistence initialization failed: {}", err);
                 } else {
-                    info!("Billing SQL quota persistence enabled");
+                    tracing::debug!("Billing SQL quota persistence checked");
                 }
             } else {
                 info!("Billing SQL quota persistence skipped: diesel pool unavailable");
@@ -1077,6 +1077,17 @@ impl IntegratedMessagingService {
         let queued_messages = self.message_router.get_total_queue_size().await;
 
         (protocol_running, total_connections, queued_messages)
+    }
+
+    /// Reports whether the protocol server and its configured Updates storage can serve traffic.
+    pub async fn readiness(&self) -> Result<(), &'static str> {
+        if !self.protocol_server.is_running().await {
+            return Err("protocol server not running");
+        }
+        if !self.protocol_server.updates_manager().storage_ready() {
+            return Err("IM Updates storage unavailable");
+        }
+        Ok(())
     }
 
     /// Gets comprehensive service statistics

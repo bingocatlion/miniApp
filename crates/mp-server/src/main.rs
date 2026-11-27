@@ -288,6 +288,7 @@ fn build_addr_in_use_error(host: &str, port: u16) -> std::io::Error {
     std::io::Error::new(ErrorKind::AddrInUse, message)
 }
 
+/// Loads the gateway's TLS identity with an explicit provider, independent of dependency features.
 fn load_tls_config(cert_path: &str, key_path: &str) -> std::io::Result<rustls::ServerConfig> {
     let cert_file = File::open(cert_path)?;
     let key_file = File::open(key_path)?;
@@ -320,7 +321,10 @@ fn load_tls_config(cert_path: &str, key_path: &str) -> std::io::Result<rustls::S
         }
     };
 
-    rustls::ServerConfig::builder()
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    rustls::ServerConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .map_err(|error| std::io::Error::new(ErrorKind::InvalidInput, error))?
         .with_no_client_auth()
         .with_single_cert(cert_chain, key)
         .map_err(|e| {
@@ -1030,7 +1034,7 @@ async fn main() -> std::io::Result<()> {
     });
     let served_surfaces = role_set.surfaces();
     let min_sdk_version = version::min_sdk_version_from_env();
-    // 就绪探针（http-surface spec「健康与就绪」）：db / migrations / audit / storage 阻塞，其余降级
+    // db / migrations / audit / storage and an enabled IM runtime block readiness.
     let health_probes = {
         let mut probes: Vec<Arc<dyn health::ReadinessProbe>> = Vec::new();
         #[cfg(feature = "diesel-backend")]
@@ -1058,11 +1062,9 @@ async fn main() -> std::io::Result<()> {
             Some(im) => probes.push(Arc::new(health::FnProbe::new("im", move || {
                 let im = im.clone();
                 Box::pin(async move {
-                    let (running, _, _) = im.integrated_messaging.get_health_status().await;
-                    if running {
-                        health::ProbeState::Ok
-                    } else {
-                        health::ProbeState::Down("protocol server not running".into())
+                    match im.integrated_messaging.readiness().await {
+                        Ok(()) => health::ProbeState::Ok,
+                        Err(reason) => health::ProbeState::Down(reason.into()),
                     }
                 })
             }))),

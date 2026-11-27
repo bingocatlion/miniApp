@@ -20,6 +20,24 @@ pub type DbConnection = PgConnection;
 /// 数据库连接池类型
 pub type DbPool = Pool<ConnectionManager<DbConnection>>;
 
+/// Detects the platform IM migration namespace even when the caller's search path omits it.
+#[cfg(feature = "diesel-backend")]
+pub(crate) fn im_schema_installed(conn: &mut PgConnection) -> diesel::QueryResult<bool> {
+    use diesel::{sql_types::Bool, RunQueryDsl};
+
+    #[derive(diesel::QueryableByName)]
+    struct SchemaPresent {
+        #[diesel(sql_type = Bool)]
+        present: bool,
+    }
+
+    Ok(
+        diesel::sql_query("SELECT pg_catalog.to_regnamespace('ab_im') IS NOT NULL AS present")
+            .get_result::<SchemaPresent>(conn)?
+            .present,
+    )
+}
+
 #[derive(Debug, Default, Clone, Copy)]
 struct SqlPoolGaugeSnapshot {
     open: u64,

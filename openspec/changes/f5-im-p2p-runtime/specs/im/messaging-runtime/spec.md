@@ -34,8 +34,12 @@
 - **THEN** 8081 端口无监听，`/api/v1/health/ready` 的 `checks` 不含 `im` 失败项
 
 #### Scenario: im 角色就绪检查
-- **WHEN** `--features im` 构建的实例以 `MP_ROLE=im` 启动且协议服务已监听 8081
+- **WHEN** `--features im` 构建的实例以 `MP_ROLE=im` 启动，协议服务已监听 8081，配置的 Updates 存储与其他必需依赖均就绪
 - **THEN** `/api/v1/health/ready` 返回 200，`checks.im` 为通过
+
+#### Scenario: im 存储未就绪
+- **WHEN** 启用 `im` 角色且配置的 Updates 存储初始化失败
+- **THEN** `/api/v1/health/ready` 返回 503，`checks.im.status` 为 `down`
 
 #### Scenario: feature 关闭时 IM 接口返回 3800
 - **WHEN** 默认构建的实例收到 `POST /oauth2/im:credentials`

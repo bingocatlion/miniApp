@@ -1218,3 +1218,9 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - RED 在真实 Wire2 上等待 35 秒超时。GREEN 验证无 Redis 时 30 秒扫描送达 `SESSION(REVOKED)` 后关闭。启用 Redis 时实际 OAuth worker 读取已提交的撤销任务，网关在 5 秒测试窗口内发送相同结果。
 - Redis 通知触发 PostgreSQL 批量复核。未提交撤销的通知不会改变仍有效的连接，同宿主另一用户可继续调用 RPC。通知、兜底、在线收发与 OAuth worker 联合 6 项通过。 [复现与验收](../bugfix/BugFix-20261128-im-platform-online-revocation.md)
 - F5 完成 41/58，剩余 17 项。收发、同步与集群 8 项完成。完整 IM 进程的受限 PostgreSQL 启动仍在 6.1 跟踪。
+
+### 2026-11-28 · 6.1 本地双网关启动与预发清单
+
+- 使用现有 `ab_im` 迁移表启动 PostgreSQL 协议存储和编号分配器。就绪检查将无法初始化的 Updates 存储标为 `down`。TLS 显式选择 AWS-LC，解决同时启用两个提供者的启动故障。
+- Compose 的 PG17 确认 84 个迁移通过。两网关使用无 schema `CREATE` 权限的登录。两端 HTTPS 就绪 200 和 WSS 101，受限启动、迁移数据保留、Updates 错误返回 503 与 MinIO 等就绪合同共 8 项通过。 [验收记录](../bugfix/BugFix-20261128-im-migrated-gateway-startup.md)
+- 两副本、8081 Service 与 TLS Ingress 的预发 Kustomize 清单通过客户端验证。当前无 Kubernetes 上下文，staging 仍需要发布镜像和非本地 KMS。F5 维持 41/58，6.1 保持未勾选。下一项本地开发为 7.4 的双端证书复核与在线信令转发。

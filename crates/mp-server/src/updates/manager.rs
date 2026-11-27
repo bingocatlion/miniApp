@@ -2525,6 +2525,11 @@ impl UpdatesManager {
         self.runtime.has_memory_storage()
     }
 
+    /// Reports whether the configured Updates backend initialized successfully.
+    pub(crate) fn storage_ready(&self) -> bool {
+        self.new_backend.is_some() || self.has_memory_storage()
+    }
+
     fn publish_event_best_effort(&self, event: UpdatesEvent) {
         if let UpdatesEvent::PushNotification(notification) = &event {
             let update_kind = notification
