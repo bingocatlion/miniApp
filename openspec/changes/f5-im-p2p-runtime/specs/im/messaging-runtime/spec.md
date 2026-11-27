@@ -127,6 +127,14 @@
 - **WHEN** 发送消息时 `encryption_mode=1`
 - **THEN** 返回 `VALIDATION_FAILED`（4），消息不入库
 
+#### Scenario: 规范 Wire2 私聊的宿主范围
+- **WHEN** 已协商 v2 的连接调用 `messages.send` 并指定另一宿主，或在当前宿主发送给仅属于另一宿主的账号
+- **THEN** 前者返回 `403 APP_ID_MISMATCH`，后者按 D13 返回 `400 CONVERSATION_NOT_ALLOWED`，两者均不写入消息
+
+#### Scenario: 规范 Wire2 私聊拒绝密封批次
+- **WHEN** 已协商 v2 的连接向明文私聊发送含 `sealed` 信封的 `messages.send` 批次，或请求附带 `e2ee` 上下文
+- **THEN** 整批返回 `400 E2EE_CONVERSATION_NOT_ENCRYPTED`，消息、回执和 PTS 均保持原值
+
 ### Requirement: 离线消息与增量同步无缺口
 用户离线期间收到的消息 MUST 持久化在 `ab_im` 协议存储；重连后客户端按本地 `pts` 拉取差量 SHALL 得到全部遗漏消息且顺序与服务端 `pts` 一致、无缺口无重复。
 

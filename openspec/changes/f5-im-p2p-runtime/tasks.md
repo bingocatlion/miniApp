@@ -45,7 +45,8 @@
 ## 4. 收发、同步与集群（第 6–10 周，BE3）
 
 - [ ] 4.1 用 `mp-im-protocol` 客户端编写集成测试夹具（两个宿主用户各自换凭据并连接）；验证 `should_deliver_text_when_both_users_online` 通过
-- [ ] 4.2 补 `client_message_id` 幂等、跨 `im_app_id` 发送拒绝、`encryption_mode≠0` 拒绝三条用例；验证全绿
+- [x] 4.2 补 `client_message_id` 幂等、跨 `im_app_id` 发送拒绝、`encryption_mode≠0` 拒绝三条用例；验证全绿
+  - 2026-11-27 PG17 验证旧版 `client_message_id` 在同事务去重并写 outbox。真实 Noise 网关验证 v2 重放返回原回执、显式跨宿主及仅属于其他宿主的账号均被拒。客户端消息对象拒绝模式 1、未知正值和负值。规范发送拒绝含 sealed 的混合批次及带 E2EE 上下文的请求，原 ID 可继续提交明文且 PTS 连续。协议 196 项、PG17 23 项通过。
 - [x] 4.3 离线消息与 `pts` 差量：离线 5 条重连补齐、实时推送丢失后缺口补差；验证 `should_catch_up_all_messages_when_reconnect_with_old_pts` 等 2 个用例通过
   - 2026-11-27 真实 Wire2 网关、受限 PG17 和 SQLite 在同一集成夹具执行两个独立场景。重连从原 PTS 补齐五条，重复同步保持五条未读。在线阶段仅省略一条已持久化的接收端推送，下一条触发 SDK 自动补差，PTS 推进两格，公开会话视图显示七条未读。PG17 收发回归 13 项通过。
 - [x] 4.4 `ClusterRuntime` 接 `RedisClusterRegistry` 与 Redis pub/sub 节点总线（design D7），键经 `REDIS_KEY_PREFIX` 改写；验证双实例测试 `should_route_message_when_recipient_on_other_node` 通过

@@ -1,7 +1,7 @@
 //! IM message object with `sender_kind` and the Bot chain envelope (wire2-spec §18, `im.v1.MessageObject`).
 //!
 //! Field numbers equal the frozen lock entries (`im.v1.MessageObject`, `common.v1.BotChain`).
-//! [`validate_message_object`] mirrors `scripts/dd/wire-ref/pb.mjs validateMessageObject()`.
+//! [`validate_message_object`] enforces the message shape and the F5 client submission rules.
 
 /// `google.protobuf.Timestamp`.
 #[derive(Clone, PartialEq, prost::Message)]
@@ -125,6 +125,9 @@ pub fn validate_message_object(
     if ctx.origin == Origin::Client && kind != SENDER_HUMAN {
         return Some("PERMISSION_DENIED");
     }
+    if ctx.origin == Origin::Client && object.encryption_mode != 0 {
+        return Some(VALIDATION_FAILED);
+    }
     if !is_ref(&object.message_ref, &["msg"])
         || !is_ref(&object.conversation_ref, &["conv"])
         || object.seq <= 0
@@ -236,6 +239,31 @@ mod bot_unified_tests {
             None,
             "sample is valid at hop 0"
         );
+    }
+
+    #[test]
+    fn client_message_rejects_reserved_and_unknown_encryption_modes() {
+        let mut message = MessageObject {
+            message_ref: "msg_01m5tr3g00e4z946vyhb2ynp2f".into(),
+            conversation_ref: "conv_01m5tr3g00fqht19cn7xhh24er".into(),
+            seq: 1,
+            sender_kind: SENDER_HUMAN,
+            sender_ref: "acct_01m5tr3g00e9v8sc4294vzza8c".into(),
+            ..Default::default()
+        };
+        let context = ValidationContext {
+            origin: Origin::Client,
+            ..Default::default()
+        };
+        assert_eq!(validate_message_object(&message, &context), None);
+        for mode in [1, 2, -1] {
+            message.encryption_mode = mode;
+            assert_eq!(
+                validate_message_object(&message, &context),
+                Some("VALIDATION_FAILED"),
+                "unsupported encryption mode {mode}"
+            );
+        }
     }
 
     #[test]

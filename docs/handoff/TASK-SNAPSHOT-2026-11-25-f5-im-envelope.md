@@ -942,3 +942,9 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 
 - 两个租户的测试宿主使用同一账号与设备编号。`ab_im_app` 连接上的 Diesel Instrumentation 验证了 Wire2 首次同步、差量、设备队列读取与确认的租户谓词。各租户的 QTS 独立，一侧确认只清理自身收件箱，宿主与租户绑定不符时拒绝，未设置租户时队列读为零行。
 - 真实 PostgreSQL 17 通过隔离 8 项、信封同步 12 项、设备收件箱 2 项和 P2P 邮箱 9 项。F5 完成 20/58。
+
+## 2026-11-27 · 4.2 私聊发送重试与明文范围
+
+- 客户端 `MessageObject` 校验拒绝保留或未知的非零加密模式。实际 Noise 网关拒绝规范 PLAIN 私聊的混合 sealed 批次及带 E2EE 上下文的请求。用原 ID 重发为明文后生成新消息，双方 PTS 连续。 [BF-20261127-32](../bugfix/BugFix-20261127-im-client-message-encryption-mode.md)
+- 规范发送重试返回原消息回执，显式跨宿主和另一宿主独有账号的请求均拒绝。后者沿用补充设计的 `400 CONVERSATION_NOT_ALLOWED`。原 `client_message_id` 去重及 outbox 事务通过真实 PostgreSQL 17 复验。
+- 协议库 196 项、IM 仓储与信封同步 PG17 23 项通过。F5 完成 21/58。

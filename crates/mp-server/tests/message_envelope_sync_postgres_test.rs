@@ -1678,9 +1678,9 @@ async fn v2_get_state_enqueues_device_ready_atomically_once_per_login() {
 async fn should_commit_plain_dm_batch_and_read_it_for_both_participants() {
     use im_protocol::protocol::{
         api_response, message_content, message_envelope, ApiMethodId, ApiRequest, ConversationKind,
-        ConversationRef, MessageContent, MessageEnvelope, MessagesSendRequest,
-        MessagesSendResponse, TextContent, UkUpdates, UpdatesCtor, UpdatesGetDifferenceRequest,
-        UpdatesGetDifferenceResponse,
+        ConversationRef, E2eeSendContext, MessageContent, MessageEnvelope, MessagesSendRequest,
+        MessagesSendResponse, SealedPayload, TextContent, UkUpdates, UpdatesCtor,
+        UpdatesGetDifferenceRequest, UpdatesGetDifferenceResponse,
     };
     use mp_server::messaging::{
         gateway::{rate_limiter::RateLimitConfig, GatewayAuditLogger, MethodRegistry, RateLimiter},
@@ -1852,6 +1852,41 @@ async fn should_commit_plain_dm_batch_and_read_it_for_both_participants() {
         rejected_host.result,
         Some(api_response::Result::Error(error)) if error.code == 403 && error.message.contains("APP_ID_MISMATCH")
     ));
+    let sealed = MessageEnvelope {
+        payload: Some(message_envelope::Payload::Sealed(SealedPayload {
+            algorithm: "zymi.megolm.v1.aes-sha2".into(),
+            sender_key: "fixture-key".into(),
+            session_id: "fixture-session".into(),
+            ciphertext: vec![1, 2, 3],
+        })),
+        ..envelope(52, "second")
+    };
+    for (request_id, envelopes, e2ee) in [
+        (8, vec![envelope(51, "first"), sealed.clone()], None),
+        (9, vec![sealed], Some(E2eeSendContext::default())),
+    ] {
+        let rejected = server
+            .dispatch_connection_request(
+                connection,
+                device_id,
+                scope.protocol_session_id,
+                ApiRequest {
+                    request_id,
+                    params: MessagesSendRequest { envelopes, e2ee }.encode_to_vec(),
+                    ..request.clone()
+                },
+            )
+            .await;
+        assert!(
+            matches!(
+                rejected.result.as_ref(),
+                Some(api_response::Result::Error(error))
+                    if error.code == 400 && error.message.contains("E2EE_CONVERSATION_NOT_ENCRYPTED")
+            ),
+            "{rejected:?}"
+        );
+    }
+    // The original IDs must still produce new messages and contiguous PTS after either rejection.
     let decode = |response: im_protocol::protocol::ApiResponse| {
         assert!(response.success, "v2 send response: {response:?}");
         let Some(api_response::Result::Data(body)) = response.result else {

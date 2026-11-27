@@ -279,6 +279,8 @@ Web 监听到 `dialog_updated` 后，可从解析过的 `payloadJson` 的 `posit
 
 `messages.send` 也接收静态位置的 PLAIN 私聊信封。`MessageContent.kind` 使用 `Media`，媒体类型为 `LOCATION`，`geo` 使用带经纬度的 `GeoPoint`。经度范围为 −180 至 180，纬度范围为 −90 至 90，说明最多 1,024 个字符。客户端可在说明中使用现有消息实体。无坐标、无效坐标和不匹配的媒体字段返回 `ENVELOPE_INVALID`。位置消息沿用发送幂等、双方 PTS 与推送提交顺序。SDK 本地消息将其投影为 `MessageMediaGeo`，规范历史保留原始 `MediaContent`。
 
+F5 的客户端 `MessageObject` 校验只接受 `encryption_mode=0`。例如模式 1 返回 `VALIDATION_FAILED`。在规范 `messages.send` 中，只要批次含 `sealed` 信封或请求附带 `e2ee` 上下文，整个批次返回 `400 E2EE_CONVERSATION_NOT_ENCRYPTED`。客户端可用原 `random_id` 重新提交符合规则的明文批次。
+
 ```rust
 let location = MessageContent {
     kind: Some(message_content::Kind::Media(MediaContent {
