@@ -43,6 +43,8 @@ pub struct VisibleMessagePushSummary {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ExternalPushDecision {
     AllowVisibleMessage(VisibleMessagePushSummary),
+    /// A canonical v2 recipient update identified by its full-width account PTS.
+    AllowPlainDm(i64),
     Skip(&'static str),
 }
 
@@ -58,6 +60,21 @@ pub fn evaluate_external_push(notification: &PushNotification) -> ExternalPushDe
     let Some(update_kind) = update_message.update.kind.as_ref() else {
         return ExternalPushDecision::Skip("missing_update_kind");
     };
+    if matches!(update_kind, uk_update::Kind::UpdateMessage(_)) {
+        if notification.push_type == PushType::PtsUpdate
+            && update_message.app_id == notification.app_id
+            && update_message.user_id == notification.user_id
+            && super::plain_dm::incoming(
+                &update_message.update,
+                notification.user_id,
+                update_message.pts,
+            )
+            .is_some()
+        {
+            return ExternalPushDecision::AllowPlainDm(update_message.pts);
+        }
+        return ExternalPushDecision::Skip("unsupported_v2_push");
+    }
 
     // 临时状态更新，不允许外推。
     if matches!(

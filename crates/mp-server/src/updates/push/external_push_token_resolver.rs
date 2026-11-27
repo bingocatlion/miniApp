@@ -71,6 +71,14 @@ impl ResolvedExternalPushTarget {
         }
     }
 
+    /// Keeps non-native resolvers from widening a verified tenant scope.
+    pub(crate) fn tenant_id(&self) -> Uuid {
+        match self {
+            Self::Legacy(token) => token.scope.tenant_id,
+            Self::Endpoint(endpoint) => endpoint.key.tenant_id,
+        }
+    }
+
     /// Return the physical endpoint key/version needed to fence durable retries.
     pub(crate) fn endpoint_identity(&self) -> Option<ExternalPushEndpointIdentity> {
         match self {
@@ -106,6 +114,35 @@ impl ResolvedExternalPushTarget {
             Self::Endpoint(endpoint) => resolver.remove_invalid_endpoint(endpoint).await,
         }
     }
+}
+
+/// Uses the verified owner scope when available, leaving legacy delivery through its existing path.
+pub(crate) async fn visible_endpoints(
+    resolver: &dyn ExternalPushTokenResolver,
+    tenant: Option<Uuid>,
+    app_id: i64,
+    user_id: i64,
+    devices: &[i64],
+) -> Result<Option<Vec<ResolvedDeviceTokenEndpoint>>, RepositoryError> {
+    if let Some(tenant) = tenant {
+        return resolver
+            .list_endpoints_for_verified_account(
+                tenant,
+                app_id,
+                user_id,
+                devices,
+                PushDeliveryClass::Visible,
+            )
+            .await;
+    }
+    resolver
+        .list_endpoints_for_notification_with_class(
+            app_id,
+            user_id,
+            devices,
+            PushDeliveryClass::Visible,
+        )
+        .await
 }
 
 impl std::fmt::Debug for ResolvedDeviceTokenEndpoint {
@@ -393,6 +430,19 @@ pub trait ExternalPushTokenResolver: Send + Sync + std::fmt::Debug {
         }))
     }
 
+    /// Resolves explicit device IDs for an account whose tenant and app are already verified.
+    async fn list_endpoints_for_verified_account(
+        &self,
+        _tenant_id: Uuid,
+        app_id: i64,
+        user_id: i64,
+        device_ids: &[i64],
+        class: PushDeliveryClass,
+    ) -> Result<Option<Vec<ResolvedDeviceTokenEndpoint>>, RepositoryError> {
+        self.list_endpoints_for_notification_with_class(app_id, user_id, device_ids, class)
+            .await
+    }
+
     async fn remove_invalid(
         &self,
         scope: &DevicePushTokenScope,
@@ -517,6 +567,19 @@ impl ExternalPushTokenResolver for EndpointExternalPushTokenResolver {
         let Some((tenant_id, app_id, user_id)) = self.resolve_scope(app_id, user_id).await? else {
             return Ok(Some(Vec::new()));
         };
+        self.list_endpoints_for_verified_account(tenant_id, app_id, user_id, device_ids, class)
+            .await
+    }
+
+    /// Uses a committed application mapping rather than the legacy public user directory.
+    async fn list_endpoints_for_verified_account(
+        &self,
+        tenant_id: Uuid,
+        app_id: i64,
+        user_id: i64,
+        device_ids: &[i64],
+        class: PushDeliveryClass,
+    ) -> Result<Option<Vec<ResolvedDeviceTokenEndpoint>>, RepositoryError> {
         if device_ids.is_empty() || device_ids.iter().any(|device_id| *device_id <= 0) {
             return Ok(Some(Vec::new()));
         }

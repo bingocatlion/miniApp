@@ -1688,13 +1688,70 @@ async fn should_commit_plain_dm_batch_and_read_it_for_both_participants() {
         update_state::UpdateStateManager,
         updates_handlers::{UpdatesGetDifferenceHandler, UpdatesGetStateHandler},
     };
-    use mp_server::updates::manager::UpdatesManager;
+    use mp_server::repository::{
+        DatabaseManager, DevicePushTokenScope, DeviceTokenEndpointKey, DeviceTokenOwnerRelation,
+        RegisterDeviceTokenEndpoint,
+    };
+    use mp_server::services::device_token_envelope::{
+        seal_with_key_version, DeviceTokenEnvelopeContext, DeviceTokenEnvelopeKeyError,
+        DeviceTokenEnvelopeKeyProvider, DeviceTokenMaterialKind,
+    };
+    use mp_server::updates::{
+        backends::diesel_unified_backend::DieselUpdatesBackend,
+        manager::UpdatesManager,
+        push::{
+            EndpointExternalPushTokenResolver, ExternalPushFailureStore, ExternalPushProvider,
+            ExternalPushRetryWorker, ExternalPushRetryWorkerConfig, PushPayload, PushResult,
+        },
+    };
+    use sha2::{Digest, Sha256};
+    use std::time::Duration;
+
+    struct FixtureKey;
+    impl DeviceTokenEnvelopeKeyProvider for FixtureKey {
+        /// Provides an ephemeral fixture key for sealed test endpoints.
+        fn current_key(&self) -> Result<(u32, [u8; 32]), DeviceTokenEnvelopeKeyError> {
+            Ok((1, [43; 32]))
+        }
+
+        /// Resolves only the version used by the fixture.
+        fn resolve_key(&self, version: u32) -> Result<[u8; 32], DeviceTokenEnvelopeKeyError> {
+            (version == 1)
+                .then_some([43; 32])
+                .ok_or(DeviceTokenEnvelopeKeyError::Unavailable)
+        }
+    }
+
+    #[derive(Debug)]
+    struct FixtureVendor {
+        capture: tokio::sync::mpsc::UnboundedSender<(String, PushPayload)>,
+        response: PushResult,
+    }
+
+    #[async_trait::async_trait]
+    impl ExternalPushProvider for FixtureVendor {
+        /// Uses the channel registered by the fixture devices.
+        fn name(&self) -> &str {
+            "fcm"
+        }
+
+        /// Captures what would leave the server without calling a vendor.
+        async fn send(&self, token: &str, payload: &PushPayload) -> PushResult {
+            self.capture.send((token.into(), payload.clone())).unwrap();
+            self.response.clone()
+        }
+
+        /// Makes the fixture available immediately.
+        fn is_available(&self) -> bool {
+            true
+        }
+    }
 
     let client_key = [0x56; 32];
     let device_id = im_protocol::wire2::device_id_for_static_key(
         &im_protocol::wire2::keys::x25519_public(&client_key),
     );
-    let (url, tenant_id, _) = first_sync_fixture("envelope_send_batch", device_id);
+    let (url, tenant_id, foreign_tenant) = first_sync_fixture("envelope_send_batch", device_id);
     let mut setup = PgConnection::establish(&url).unwrap();
     setup
         .batch_execute(&format!(
@@ -1724,6 +1781,87 @@ async fn should_commit_plain_dm_batch_and_read_it_for_both_participants() {
     let manager = Arc::new(UpdatesManager::in_memory_legacy(Arc::new(
         UpdateStateManager::new(),
     )));
+    let owner_pool = diesel::r2d2::Pool::builder()
+        .max_size(1)
+        .build(diesel::r2d2::ConnectionManager::<PgConnection>::new(
+            url.clone(),
+        ))
+        .unwrap();
+    let owner_store = DatabaseManager::with_diesel_pool(owner_pool)
+        .device_token_endpoint_repository()
+        .unwrap();
+    for (tenant_id, app_id, user_id, token) in [
+        (tenant_id, 7, 10, "sender"),
+        (tenant_id, 7, 20, "recipient"),
+        (tenant_id, 9, 20, "wrong-host"),
+        (foreign_tenant, 8, 20, "wrong-tenant"),
+    ] {
+        let caller = DeviceTokenOwnerRelation {
+            user_id,
+            device_id: 801,
+        };
+        let key = DeviceTokenEndpointKey {
+            tenant_id,
+            app_id,
+            token_type: 2,
+            app_sandbox: false,
+            token_hash: format!("{:x}", Sha256::digest(token.as_bytes())),
+        };
+        let sealed = seal_with_key_version(
+            &FixtureKey,
+            &DeviceTokenEnvelopeContext {
+                scope: DevicePushTokenScope {
+                    tenant_id,
+                    app_id,
+                    user_id,
+                    device_id: caller.device_id,
+                },
+                token_type: key.token_type,
+                app_sandbox: false,
+                token_hash: key.token_hash.clone(),
+            },
+            DeviceTokenMaterialKind::Token,
+            token.as_bytes(),
+        )
+        .unwrap();
+        owner_store
+            .register(RegisterDeviceTokenEndpoint {
+                key,
+                encrypted_token: sealed.envelope,
+                token_key_version: sealed.key_version,
+                encrypted_secret: None,
+                secret_key_version: None,
+                no_muted: false,
+                caller,
+                owner_snapshot: [caller].into(),
+                expected_version: None,
+            })
+            .await
+            .unwrap();
+    }
+    let runtime_db = DatabaseManager::with_diesel_pool(pool.clone());
+    let tokens = Arc::new(EndpointExternalPushTokenResolver::new(
+        runtime_db.user_repository(),
+        runtime_db.tenant_app_mapping_repository(),
+        runtime_db.device_token_endpoint_repository().unwrap(),
+        Arc::new(FixtureKey),
+    ));
+    let (vendor, mut captured) = tokio::sync::mpsc::unbounded_channel();
+    let push_consumer = manager
+        .build_event_consumer()
+        .unwrap()
+        .with_external_push(
+            vec![Arc::new(FixtureVendor {
+                capture: vendor.clone(),
+                response: PushResult::Transient("HTTP 503".into()),
+            })],
+            tokens.clone(),
+        )
+        .with_external_push_failure_store(Arc::new(DieselUpdatesBackend::new(
+            pool.clone(),
+            Duration::from_secs(300),
+        )))
+        .with_plain_dm_push_pool(pool.clone());
     register_messages_with_envelope_runtime(
         &mut registry,
         pool.clone(),
@@ -1897,6 +2035,83 @@ async fn should_commit_plain_dm_batch_and_read_it_for_both_participants() {
             .results
     };
     let sent = decode(send().await);
+    assert!(push_consumer.consume_once_async(100).await >= 4);
+    let mut reference = None;
+    for _ in 0..2 {
+        let (token, payload) =
+            tokio::time::timeout(std::time::Duration::from_secs(1), captured.recv())
+                .await
+                .expect("committed incoming v2 message must reach the vendor fixture")
+                .unwrap();
+        assert_eq!(token, "recipient");
+        assert_eq!(payload.data.len(), 3);
+        assert_eq!(payload.data["type"], "im");
+        assert_eq!(payload.data["unread"], "2");
+        assert_eq!(payload.body.as_deref(), Some("New message"));
+        let ref_text = &payload.data["session_ref"];
+        assert!(ref_text.starts_with("conv_"));
+        assert_eq!(ref_text.len(), 31);
+        assert_eq!(reference.get_or_insert_with(|| ref_text.clone()), ref_text);
+    }
+    let worker_pool = diesel::r2d2::Pool::builder()
+        .max_size(1)
+        .build(diesel::r2d2::ConnectionManager::<PgConnection>::new(
+            format!("{url}&options=-c%20role%3Dab_im_worker"),
+        ))
+        .unwrap();
+    let worker_store = Arc::new(DieselUpdatesBackend::new(
+        worker_pool,
+        Duration::from_secs(300),
+    ));
+    let due_at = tokio::time::timeout(Duration::from_secs(1), async {
+        loop {
+            let pending = worker_store.list_due(i64::MAX, 3).unwrap();
+            if pending.len() == 2 {
+                break pending
+                    .into_iter()
+                    .map(|job| {
+                        assert_eq!(job.user_id, 20);
+                        assert!(job
+                            .event_id_or_msg_id
+                            .as_deref()
+                            .unwrap()
+                            .starts_with("v2-dm:pts:"));
+                        job.next_retry_at.unwrap()
+                    })
+                    .max()
+                    .unwrap();
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("both failed vendor requests must be durable");
+    setup
+        .batch_execute(&format!(
+        "UPDATE ab_im.im_dialogs SET read_inbox_max_conv_seq=1, unread_count=1
+          WHERE tenant_id='{tenant_id}' AND app_id=7 AND user_id=20 AND conversation_id='dm:10:20';"
+    ))
+        .unwrap();
+    let worker = ExternalPushRetryWorker::new(
+        worker_store,
+        tokens,
+        vec![Arc::new(FixtureVendor {
+            capture: vendor,
+            response: PushResult::Sent,
+        })],
+        ExternalPushRetryWorkerConfig::default(),
+    )
+    .with_plain_dm_push_pool(envelope_test_pool(&url));
+    let retry = worker.run_once(due_at).await.unwrap();
+    assert_eq!((retry.succeeded, retry.terminal), (1, 1));
+    let (token, payload) = captured.try_recv().unwrap();
+    assert_eq!(token, "recipient");
+    assert_eq!(payload.data.len(), 3);
+    assert_eq!(payload.data["type"], "im");
+    assert_eq!(payload.data["unread"], "1");
+    assert_eq!(payload.data["session_ref"], reference.unwrap());
+    assert_eq!(payload.body.as_deref(), Some("New message"));
+    assert!(captured.try_recv().is_err());
     let first_pts = (1_i64 << 32) + 34;
     assert_eq!(
         sent.iter()

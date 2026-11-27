@@ -348,32 +348,13 @@ impl DeviceTokenEndpointRepository for DieselDeviceTokenEndpointRepository {
         tokio::task::spawn_blocking(move || {
             let mut connection = pool.get()?;
             ensure_schema(&mut connection, dialect)?;
-            diesel::sql_query(format!(
-                "SELECT {}, app_id, token_type, app_sandbox, token_hash \
-                 FROM device_token_endpoint_owners \
-                 WHERE tenant_id = {} AND app_id = {} AND user_id = {} AND device_id = {} \
-                 ORDER BY token_type, app_sandbox, token_hash",
-                tenant_id_text_select(dialect),
-                tenant_id_placeholder(dialect, 1),
-                placeholder(dialect, 2),
-                placeholder(dialect, 3),
-                placeholder(dialect, 4),
-            ))
-            .bind::<Text, _>(scope.tenant_id.to_string())
-            .bind::<BigInt, _>(scope.app_id)
-            .bind::<BigInt, _>(scope.owner.user_id)
-            .bind::<BigInt, _>(scope.owner.device_id)
-            .load::<EndpointKeyRow>(&mut connection)?
-            .into_iter()
-            .map(|row| {
-                let key = endpoint_key_row(row)?;
-                load_endpoint(&mut connection, dialect, &key)?.ok_or_else(|| {
-                    RepositoryError::Serialization(
-                        "owner lookup references a missing endpoint".into(),
-                    )
-                })
-            })
-            .collect()
+            #[cfg(feature = "diesel-backend")]
+            if dialect == DeviceTokenEndpointSqlDialect::Postgres {
+                return super::TenantTx::run(&mut connection, scope.tenant_id, |tx| {
+                    load_owner_endpoints(tx, dialect, scope)
+                });
+            }
+            load_owner_endpoints(&mut connection, dialect, scope)
         })
         .await
         .map_err(join_error)?
@@ -714,6 +695,38 @@ impl DeviceTokenEndpointRepository for DieselDeviceTokenEndpointRepository {
         )
         .await
     }
+}
+
+/// Reads the physical endpoints for exactly one tenant, app, account and device.
+fn load_owner_endpoints(
+    conn: &mut crate::db::DbConnection,
+    dialect: DeviceTokenEndpointSqlDialect,
+    scope: DeviceTokenEndpointOwnerScope,
+) -> Result<Vec<DeviceTokenEndpoint>, RepositoryError> {
+    diesel::sql_query(format!(
+        "SELECT {}, app_id, token_type, app_sandbox, token_hash \
+         FROM device_token_endpoint_owners \
+         WHERE tenant_id = {} AND app_id = {} AND user_id = {} AND device_id = {} \
+         ORDER BY token_type, app_sandbox, token_hash",
+        tenant_id_text_select(dialect),
+        tenant_id_placeholder(dialect, 1),
+        placeholder(dialect, 2),
+        placeholder(dialect, 3),
+        placeholder(dialect, 4),
+    ))
+    .bind::<Text, _>(scope.tenant_id.to_string())
+    .bind::<BigInt, _>(scope.app_id)
+    .bind::<BigInt, _>(scope.owner.user_id)
+    .bind::<BigInt, _>(scope.owner.device_id)
+    .load::<EndpointKeyRow>(conn)?
+    .into_iter()
+    .map(|row| {
+        let key = endpoint_key_row(row)?;
+        load_endpoint(conn, dialect, &key)?.ok_or_else(|| {
+            RepositoryError::Serialization("owner lookup references a missing endpoint".into())
+        })
+    })
+    .collect()
 }
 
 fn claim_due_in_transaction(

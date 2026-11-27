@@ -237,7 +237,7 @@ impl EditTarget {
         };
         let invalid = required
             .iter()
-            .find(|&&field| !body[field].as_str().is_some_and(|s| !s.trim().is_empty()));
+            .find(|&&field| body[field].as_str().is_none_or(|s| s.trim().is_empty()));
         if let Some(field) = invalid {
             return Err(JsonApiError::invalid_fields(&[(field, "required")]));
         }

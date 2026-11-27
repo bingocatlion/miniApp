@@ -4,11 +4,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::sync::watch;
+use uuid::Uuid;
 
 use crate::repository::DevicePushProvider;
 use crate::updates::push::external_push_failure_store::{
     ExternalPushFailureRecord, ExternalPushFailureStore,
 };
+use crate::updates::push::external_push_token_resolver::visible_endpoints;
 use crate::updates::push::provider::{ExternalPushProvider, PushPayload, PushResult};
 use crate::updates::push::{ExternalPushTokenResolver, ResolvedExternalPushTarget};
 use crate::updates::types::UpdatesStorageError;
@@ -107,6 +109,8 @@ pub struct ExternalPushRetryWorker {
     providers: Vec<Arc<dyn ExternalPushProvider>>,
     config: ExternalPushRetryWorkerConfig,
     metrics: Option<Arc<dyn ExternalPushRetryMetricsSink>>,
+    #[cfg(feature = "diesel-backend")]
+    plain_dm_push_pool: Option<crate::db::DbPool>,
 }
 
 impl std::fmt::Debug for ExternalPushRetryWorker {
@@ -141,7 +145,16 @@ impl ExternalPushRetryWorker {
             providers,
             config,
             metrics,
+            #[cfg(feature = "diesel-backend")]
+            plain_dm_push_pool: None,
         }
+    }
+
+    /// Resolves v2 jobs from canonical account PTS and current dialog state.
+    #[cfg(feature = "diesel-backend")]
+    pub fn with_plain_dm_push_pool(mut self, pool: crate::db::DbPool) -> Self {
+        self.plain_dm_push_pool = Some(pool);
+        self
     }
 
     pub fn spawn(
@@ -251,16 +264,21 @@ impl ExternalPushRetryWorker {
             return Ok(());
         };
 
-        let endpoint_candidates = self
-            .token_resolver
-            .list_endpoints_for_notification_with_class(
-                record.app_id,
-                record.user_id,
-                &[device_id],
-                crate::updates::push::PushDeliveryClass::Visible,
-            )
-            .await
-            .map_err(|error| UpdatesStorageError::Unavailable(error.to_string()))?;
+        let Some((payload, tenant)) = self.retry_payload(&record).await? else {
+            self.store
+                .mark_terminal(&failure_key, "no_unread_im_message")?;
+            report.terminal += 1;
+            return Ok(());
+        };
+        let endpoint_candidates = visible_endpoints(
+            self.token_resolver.as_ref(),
+            tenant,
+            record.app_id,
+            record.user_id,
+            &[device_id],
+        )
+        .await
+        .map_err(|error| UpdatesStorageError::Unavailable(error.to_string()))?;
         let target = match endpoint_candidates {
             Some(endpoints) => {
                 let provider_endpoint_exists = endpoints
@@ -295,7 +313,9 @@ impl ExternalPushRetryWorker {
                 .next()
                 .map(ResolvedExternalPushTarget::Legacy),
         };
-        let Some(target) = target else {
+        let Some(target) =
+            target.filter(|target| tenant.is_none_or(|tenant| target.tenant_id() == tenant))
+        else {
             self.store
                 .mark_terminal(&failure_key, "missing_device_token")?;
             report.terminal += 1;
@@ -311,14 +331,6 @@ impl ExternalPushRetryWorker {
             report.terminal += 1;
             report.missing_provider += 1;
             return Ok(());
-        };
-
-        let payload = PushPayload {
-            title: None,
-            body: Some("New message".to_string()),
-            data: retry_payload_data(&record),
-            badge: Some(1),
-            sound: Some("default".to_string()),
         };
 
         match target.send(provider.as_ref(), &payload).await {
@@ -366,6 +378,51 @@ impl ExternalPushRetryWorker {
         }
 
         Ok(())
+    }
+
+    /// Recomputes v2 routing from persisted state while old queued jobs keep their format.
+    async fn retry_payload(
+        &self,
+        record: &ExternalPushFailureRecord,
+    ) -> Result<Option<(PushPayload, Option<Uuid>)>, UpdatesStorageError> {
+        if let Some(pts) = record
+            .event_id_or_msg_id
+            .as_deref()
+            .and_then(super::plain_dm::retry_position)
+        {
+            #[cfg(feature = "diesel-backend")]
+            {
+                let Some(pts) = pts else {
+                    return Ok(None);
+                };
+                let pool = self.plain_dm_push_pool.clone().ok_or_else(|| {
+                    UpdatesStorageError::Unavailable("IM push route pool unavailable".into())
+                })?;
+                return super::plain_dm::read_route(pool, record.app_id, record.user_id, pts)
+                    .await
+                    .map(|route| route.map(|route| (route.payload, Some(route.tenant_id))))
+                    .map_err(|_| {
+                        UpdatesStorageError::Unavailable("IM push route unavailable".into())
+                    });
+            }
+            #[cfg(not(feature = "diesel-backend"))]
+            {
+                let _ = pts;
+                return Err(UpdatesStorageError::Unavailable(
+                    "IM push route pool unavailable".into(),
+                ));
+            }
+        }
+        Ok(Some((
+            PushPayload {
+                title: None,
+                body: Some("New message".into()),
+                data: retry_payload_data(record),
+                badge: Some(1),
+                sound: Some("default".into()),
+            },
+            None,
+        )))
     }
 }
 

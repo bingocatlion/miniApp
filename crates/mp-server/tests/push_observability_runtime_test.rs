@@ -101,6 +101,77 @@ fn visible_message_notification(user_id: i64, device_id: i64) -> PushNotificatio
     notification
 }
 
+/// Only incoming, non-silent plain v2 messages enter the account push path.
+#[rstest::rstest]
+#[case::incoming(false, false, false, true)]
+#[case::outgoing(true, false, false, false)]
+#[case::silent(false, true, false, false)]
+#[case::sealed(false, false, true, false)]
+#[actix_web::test]
+async fn should_filter_canonical_message_before_external_push(
+    #[case] out: bool,
+    #[case] silent: bool,
+    #[case] sealed: bool,
+    #[case] eligible: bool,
+) {
+    use im_protocol::protocol::{
+        message_content, message_envelope, ConversationKind, ConversationRef, MessageContent,
+        MessageEnvelope, MessageKey, SealedPayload, SendOptions, StoredMessage, TextContent,
+        UpdateMessageCtor,
+    };
+    use mp_server::updates::push::external_push_policy::{
+        evaluate_external_push, ExternalPushDecision,
+    };
+
+    let mut notification = push_notification(42, 7, PushType::PtsUpdate);
+    let message = notification.update_message.as_mut().unwrap();
+    let payload = if sealed {
+        message_envelope::Payload::Sealed(SealedPayload::default())
+    } else {
+        message_envelope::Payload::Plain(MessageContent {
+            kind: Some(message_content::Kind::Text(TextContent {
+                text: "fixture-only message".into(),
+                ..Default::default()
+            })),
+            ..Default::default()
+        })
+    };
+    message.update.kind = Some(uk_update::Kind::UpdateMessage(UpdateMessageCtor {
+        pts: message.pts,
+        pts_count: 1,
+        message: Some(StoredMessage {
+            out,
+            key: Some(MessageKey {
+                conv_seq: 12,
+                author_user_id: 41,
+                random_id: 25,
+            }),
+            envelope: Some(MessageEnvelope {
+                version: 1,
+                conversation: Some(ConversationRef {
+                    kind: ConversationKind::Dm as i32,
+                    user_lo: 41,
+                    user_hi: 42,
+                    ..Default::default()
+                }),
+                random_id: 25,
+                sender_user_id: 41,
+                options: Some(SendOptions { silent }),
+                payload: Some(payload),
+                ..Default::default()
+            }),
+            ..Default::default()
+        }),
+    }));
+    assert_eq!(
+        matches!(
+            evaluate_external_push(&notification),
+            ExternalPushDecision::AllowPlainDm(11)
+        ),
+        eligible
+    );
+}
+
 fn retry_failure_record(
     attempt_count: u32,
     next_retry_at: i64,

@@ -1691,6 +1691,10 @@ impl ProtocolServer {
                 consumer = consumer
                     .with_external_push(parts.consumer_providers(), parts.consumer_token_resolver())
                     .with_external_push_failure_store(parts.consumer_failure_store());
+                #[cfg(feature = "diesel-backend")]
+                if let Some(pool) = self.device_profile_pool.clone() {
+                    consumer = consumer.with_plain_dm_push_pool(pool);
+                }
             }
             let system_metrics = self.system_metrics.read().clone();
             if let Some(metrics) = &system_metrics {
@@ -2023,11 +2027,16 @@ impl ProtocolServer {
                 sink
             });
         let result = match parts {
-            Some(parts) => parts.worker_parts().start_retry_worker_with_metrics(
-                ExternalPushRetryRuntimeConfig::from_env(),
-                ExternalPushRetryWorkerConfig::from_env(),
-                metrics,
-            ),
+            Some(parts) => {
+                let worker = parts.worker_parts();
+                #[cfg(feature = "diesel-backend")]
+                let worker = worker.with_plain_dm_push_pool(self.device_profile_pool.clone());
+                worker.start_retry_worker_with_metrics(
+                    ExternalPushRetryRuntimeConfig::from_env(),
+                    ExternalPushRetryWorkerConfig::from_env(),
+                    metrics,
+                )
+            }
             None => crate::updates::push::ExternalPushRuntimeWorkerParts::missing()
                 .start_retry_worker(
                     ExternalPushRetryRuntimeConfig::from_env(),

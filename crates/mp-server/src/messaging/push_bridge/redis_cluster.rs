@@ -54,7 +54,7 @@ enum PresenceEvent {
 }
 
 enum Outgoing {
-    Push(PushNotification),
+    Push(Box<PushNotification>),
     Presence(PresenceEvent),
 }
 
@@ -86,7 +86,7 @@ impl PushDeliveryBridge for RedisClusterPushBridge {
     fn deliver_push(&self, notification: &PushNotification) -> Result<(), String> {
         if self
             .publish
-            .try_send(Outgoing::Push(notification.clone()))
+            .try_send(Outgoing::Push(Box::new(notification.clone())))
             .is_err()
         {
             debug!(

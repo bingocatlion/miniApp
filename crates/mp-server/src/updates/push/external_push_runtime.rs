@@ -97,6 +97,8 @@ pub struct ExternalPushRuntimeWorkerParts {
     failure_store: Option<Arc<dyn ExternalPushFailureStore>>,
     token_resolver: Option<Arc<dyn ExternalPushTokenResolver>>,
     providers: Vec<Arc<dyn ExternalPushProvider>>,
+    #[cfg(feature = "diesel-backend")]
+    plain_dm_push_pool: Option<crate::db::DbPool>,
 }
 
 impl std::fmt::Debug for ExternalPushRuntimeWorkerParts {
@@ -119,6 +121,8 @@ impl ExternalPushRuntimeWorkerParts {
             failure_store,
             token_resolver,
             providers,
+            #[cfg(feature = "diesel-backend")]
+            plain_dm_push_pool: None,
         }
     }
 
@@ -127,7 +131,16 @@ impl ExternalPushRuntimeWorkerParts {
             failure_store: None,
             token_resolver: None,
             providers: Vec::new(),
+            #[cfg(feature = "diesel-backend")]
+            plain_dm_push_pool: None,
         }
+    }
+
+    /// Supplies the canonical timeline database to the retry worker.
+    #[cfg(feature = "diesel-backend")]
+    pub(crate) fn with_plain_dm_push_pool(mut self, pool: Option<crate::db::DbPool>) -> Self {
+        self.plain_dm_push_pool = pool;
+        self
     }
 
     pub fn start_retry_worker(
@@ -171,14 +184,19 @@ impl ExternalPushRuntimeWorkerParts {
             );
         }
 
-        let worker = Arc::new(ExternalPushRetryWorker::new_with_metrics(
+        let worker = ExternalPushRetryWorker::new_with_metrics(
             failure_store,
             token_resolver,
             self.providers,
             worker_config,
             metrics,
-        ));
-        let shutdown = worker.spawn(runtime_config);
+        );
+        #[cfg(feature = "diesel-backend")]
+        let worker = match self.plain_dm_push_pool {
+            Some(pool) => worker.with_plain_dm_push_pool(pool),
+            None => worker,
+        };
+        let shutdown = Arc::new(worker).spawn(runtime_config);
         ExternalPushRuntimeStartResult::Started(ExternalPushRuntimeHandle { shutdown })
     }
 }

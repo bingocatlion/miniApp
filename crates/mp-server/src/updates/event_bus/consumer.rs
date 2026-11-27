@@ -29,6 +29,7 @@ use crate::updates::push::external_push_failure_store::{
 use crate::updates::push::external_push_policy::{
     evaluate_external_push, ExternalPushDecision, VisibleMessagePushSummary,
 };
+use crate::updates::push::external_push_token_resolver::visible_endpoints;
 use crate::updates::push::provider::{ExternalPushProvider, PushPayload, PushResult};
 use crate::updates::push::{ExternalPushTokenResolver, ResolvedExternalPushTarget};
 use crate::updates::traits::cleanup::CleanupTaskStore;
@@ -87,6 +88,35 @@ impl EventClaimStatus {
 /// (tenant, app, user) scope key for accepted authorization policy versions.
 type PolicyVersionScope = (String, i64, i64);
 
+enum ExternalPushWork {
+    Legacy {
+        payload: PushPayload,
+        event_id: String,
+    },
+    PlainDm(i64),
+}
+
+impl ExternalPushWork {
+    /// Preserves the historical payload and retry identity for legacy message events.
+    fn legacy(notification: &PushNotification, summary: &VisibleMessagePushSummary) -> Self {
+        let event_id = notification
+            .update_message
+            .as_ref()
+            .and_then(|update| update.event_id.clone())
+            .unwrap_or_else(|| {
+                let pts = notification
+                    .update_message
+                    .as_ref()
+                    .map_or(0, |message| message.pts);
+                format!("message:{}:pts:{pts}", summary.message_id)
+            });
+        Self::Legacy {
+            payload: PushPayload::from_visible_message_summary(notification, summary),
+            event_id,
+        }
+    }
+}
+
 /// Basu 事件消费者（消费写入与确认事件并落入当前内存后端）。
 #[derive(Clone)]
 pub struct WriteEventConsumer<EC> {
@@ -108,6 +138,8 @@ pub struct WriteEventConsumer<EC> {
     external_push_token_resolver: Option<Arc<dyn ExternalPushTokenResolver>>,
     /// 外部推送失败记录存储。
     external_push_failure_store: Option<Arc<dyn ExternalPushFailureStore>>,
+    #[cfg(feature = "diesel-backend")]
+    plain_dm_push_pool: Option<crate::db::DbPool>,
     /// 集群分片总数（单机模式为 1）。
     total_shards: usize,
     max_retries: usize,
@@ -141,6 +173,8 @@ where
             external_push_providers: Vec::new(),
             external_push_token_resolver: None,
             external_push_failure_store: None,
+            #[cfg(feature = "diesel-backend")]
+            plain_dm_push_pool: None,
             total_shards: 1,
             max_retries: 3,
             dead_letter_store: default_dead_letter_store(),
@@ -170,6 +204,8 @@ where
             external_push_providers: Vec::new(),
             external_push_token_resolver: None,
             external_push_failure_store: None,
+            #[cfg(feature = "diesel-backend")]
+            plain_dm_push_pool: None,
             total_shards: 1,
             max_retries: 3,
             dead_letter_store: default_dead_letter_store(),
@@ -208,6 +244,13 @@ where
         store: Arc<dyn ExternalPushFailureStore>,
     ) -> Self {
         self.external_push_failure_store = Some(store);
+        self
+    }
+
+    /// Reads canonical v2 push routing from the same database as the message timeline.
+    #[cfg(feature = "diesel-backend")]
+    pub fn with_plain_dm_push_pool(mut self, pool: crate::db::DbPool) -> Self {
+        self.plain_dm_push_pool = Some(pool);
         self
     }
 
@@ -893,7 +936,14 @@ where
 
         match evaluate_external_push(notification) {
             ExternalPushDecision::AllowVisibleMessage(summary) => {
-                self.try_external_push(notification, &summary, delivered);
+                self.try_external_push(
+                    notification,
+                    ExternalPushWork::legacy(notification, &summary),
+                    delivered,
+                );
+            }
+            ExternalPushDecision::AllowPlainDm(pts) => {
+                self.try_external_push(notification, ExternalPushWork::PlainDm(pts), delivered);
             }
             ExternalPushDecision::Skip(_reason) if !delivered => {
                 log::info!(
@@ -912,7 +962,7 @@ where
     fn try_external_push(
         &self,
         notification: &PushNotification,
-        summary: &VisibleMessagePushSummary,
+        work: ExternalPushWork,
         websocket_delivered: bool,
     ) {
         let token_resolver = match &self.external_push_token_resolver {
@@ -922,18 +972,8 @@ where
         if self.external_push_providers.is_empty() {
             return;
         }
-        let payload = PushPayload::from_visible_message_summary(notification, summary);
-        let event_id = notification
-            .update_message
-            .as_ref()
-            .and_then(|update| update.event_id.clone())
-            .unwrap_or_else(|| {
-                let pts = notification
-                    .update_message
-                    .as_ref()
-                    .map_or(0, |message| message.pts);
-                format!("message:{}:pts:{pts}", summary.message_id)
-            });
+        #[cfg(feature = "diesel-backend")]
+        let plain_dm_pool = self.plain_dm_push_pool.clone();
         let providers = self.external_push_providers.clone();
         let notification = notification.clone();
         let bridge = self.push_delivery.clone();
@@ -941,25 +981,72 @@ where
         let metrics = self.metrics.clone();
 
         tokio::spawn(async move {
-            let targets: Vec<ResolvedExternalPushTarget> = match token_resolver
-                .list_endpoints_for_notification_with_class(
-                    notification.app_id,
-                    notification.user_id,
-                    &notification.device_ids,
-                    crate::updates::push::PushDeliveryClass::Visible,
-                )
-                .await
+            let (payload, event_id, tenant, device_ids) = match work {
+                ExternalPushWork::Legacy { payload, event_id } => {
+                    (payload, event_id, None, notification.device_ids.clone())
+                }
+                #[cfg(feature = "diesel-backend")]
+                ExternalPushWork::PlainDm(pts) => {
+                    let Some(pool) = plain_dm_pool else {
+                        return;
+                    };
+                    use crate::updates::push::plain_dm;
+                    let route = match plain_dm::read_route(
+                        pool,
+                        notification.app_id,
+                        notification.user_id,
+                        pts,
+                    )
+                    .await
+                    {
+                        Ok(Some(route)) => route,
+                        Ok(None) => return,
+                        Err(_) => {
+                            tracing::warn!(
+                                app_id = notification.app_id,
+                                pts,
+                                "could not read IM push route"
+                            );
+                            return;
+                        }
+                    };
+                    let requested = &notification.device_ids;
+                    let devices = if requested.is_empty() || requested.iter().any(|id| *id <= 0) {
+                        route.device_ids
+                    } else {
+                        requested.clone()
+                    };
+                    if devices.is_empty() {
+                        return;
+                    }
+                    (
+                        route.payload,
+                        plain_dm::retry_event_id(pts),
+                        Some(route.tenant_id),
+                        devices,
+                    )
+                }
+                #[cfg(not(feature = "diesel-backend"))]
+                ExternalPushWork::PlainDm(pts) => {
+                    tracing::debug!(pts, "canonical IM push route requires PostgreSQL");
+                    return;
+                }
+            };
+            let mut targets: Vec<ResolvedExternalPushTarget> = match visible_endpoints(
+                token_resolver.as_ref(),
+                tenant,
+                notification.app_id,
+                notification.user_id,
+                &device_ids,
+            )
+            .await
             {
                 Ok(Some(endpoints)) => endpoints
                     .into_iter()
                     .map(ResolvedExternalPushTarget::Endpoint)
                     .collect(),
                 Ok(None) => match token_resolver
-                    .list_for_notification(
-                        notification.app_id,
-                        notification.user_id,
-                        &notification.device_ids,
-                    )
+                    .list_for_notification(notification.app_id, notification.user_id, &device_ids)
                     .await
                 {
                     Ok(tokens) => tokens
@@ -986,6 +1073,9 @@ where
                     return;
                 }
             };
+            if let Some(tenant) = tenant {
+                targets.retain(|target| target.tenant_id() == tenant);
+            }
             if targets.is_empty() {
                 log::debug!(
                     "external push skipped: no device tokens for app_id={}, user_id={}",
@@ -1014,13 +1104,13 @@ where
                     return;
                 }
             };
-            for target in targets {
-                if online_devices
-                    .as_ref()
-                    .is_some_and(|devices| devices.contains(&target.device_id()))
-                {
-                    continue;
+            if let Some(devices) = online_devices {
+                targets.retain(|target| !devices.contains(&target.device_id()));
+                if targets.is_empty() {
+                    return;
                 }
+            }
+            for target in targets {
                 let platform_name = target.provider().as_str();
 
                 // 查找匹配的提供者
@@ -1487,7 +1577,7 @@ where
 fn should_attempt_external_push(notification: &PushNotification) -> bool {
     matches!(
         evaluate_external_push(notification),
-        ExternalPushDecision::AllowVisibleMessage(_)
+        ExternalPushDecision::AllowVisibleMessage(_) | ExternalPushDecision::AllowPlainDm(_)
     )
 }
 
