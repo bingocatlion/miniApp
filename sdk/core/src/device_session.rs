@@ -157,22 +157,58 @@ impl DeviceSessionProvider {
         platform: &str,
         signer: Arc<dyn DeviceSigner>,
     ) -> SdkResult<Self> {
+        let metadata = Self::registration(device, platform, signer.as_ref())?;
+        Ok(Self::configured(Arc::downgrade(sdk), metadata, signer))
+    }
+
+    /// Validate and construct the non-secret device registration metadata.
+    pub(crate) fn registration(
+        device: &str,
+        platform: &str,
+        signer: &dyn DeviceSigner,
+    ) -> SdkResult<DistDeviceRegisterRequest> {
         if device.trim().is_empty() || !matches!(platform, "android" | "ios" | "harmony" | "web") {
             return Err(SdkError::InvalidInput(
                 "invalid host device metadata".into(),
             ));
         }
-        Ok(Self {
-            sdk: Arc::downgrade(sdk),
-            metadata: DistDeviceRegisterRequest {
-                device: device.to_owned(),
-                platform: platform.to_owned(),
-                public_key: URL_SAFE_NO_PAD.encode(signer.public_key()),
-                sdk: env!("CARGO_PKG_VERSION").into(),
-            },
+        Ok(DistDeviceRegisterRequest {
+            device: device.to_owned(),
+            platform: platform.to_owned(),
+            public_key: URL_SAFE_NO_PAD.encode(signer.public_key()),
+            sdk: env!("CARGO_PKG_VERSION").into(),
+        })
+    }
+
+    /// Attach an already validated device to an SDK foundation.
+    pub(crate) fn configured(
+        sdk: Weak<MpSdk>,
+        metadata: DistDeviceRegisterRequest,
+        signer: Arc<dyn DeviceSigner>,
+    ) -> Self {
+        Self {
+            sdk,
+            metadata,
             signer,
             state: Mutex::default(),
-        })
+        }
+    }
+
+    /// Return the identity used to determine whether a repeated build matches.
+    pub(crate) fn metadata(&self) -> &DistDeviceRegisterRequest {
+        &self.metadata
+    }
+
+    /// Return the enrolled device reference used by distribution launches.
+    #[cfg(feature = "updates")]
+    pub(crate) async fn enrolled_ref(&self) -> SdkResult<String> {
+        let sdk = self.sdk.upgrade().ok_or(SdkError::NotInitialized)?;
+        let mut state = self.state.lock().await;
+        Ok(self
+            .enrollment(&sdk, &mut state)
+            .await?
+            .device_key_ref
+            .clone())
     }
 
     /// Return a current session, enrolling the device if needed.

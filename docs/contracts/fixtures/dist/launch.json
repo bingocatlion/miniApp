@@ -1,0 +1,41 @@
+{
+  "launch_request": {
+    "app_id": "demo_app",
+    "device_key_ref": "mp_dk_0000000000000000000000000V",
+    "installed_version_code": 12
+  },
+  "allowed_response": {
+    "code": 0,
+    "message": "ok",
+    "data": {
+      "allowed": true,
+      "app_id": "mp_app_01K99YKXYVF3ER0CQ2VP4SH0ZZ",
+      "path": "pages/index",
+      "launch_ticket": "${launch_ticket}",
+      "ticket_expires_at": "${ticket_expires_at}",
+      "capabilities": ["file", "im"],
+      "scopes": ["openid"],
+      "allowed_domains": {
+        "request": ["api.example.test"],
+        "upload": [],
+        "download": [],
+        "socket": []
+      }
+    }
+  },
+  "refused_response": {
+    "code": 0,
+    "message": "ok",
+    "data": {
+      "allowed": false,
+      "reason": "delisted",
+      "action": "uninstall",
+      "launch_ticket": null
+    }
+  },
+  "foreign_device_response": {
+    "code": 3400,
+    "message": "Invalid host key",
+    "details": { "reason": "device_unknown" }
+  }
+}

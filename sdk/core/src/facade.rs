@@ -18,6 +18,7 @@ use url::Url;
 use zeroize::{Zeroize, Zeroizing};
 
 use crate::{
+    device_session::{DeviceSessionProvider, DeviceSigner},
     platform_http::{parse_origin, PlatformOrigin},
     SdkError, SdkResult,
 };
@@ -47,11 +48,23 @@ pub struct MpSdk {
     auth: Option<PlatformOrigin>,
     storage_root: PathBuf,
     sign_key: Zeroizing<[u8; 32]>,
+    device: Option<DeviceSessionProvider>,
+    #[cfg(feature = "updates")]
+    pub(crate) tickets: crate::mini_updates::launch::TicketBook,
+    #[cfg(feature = "updates")]
+    pub(crate) launch_gate: tokio::sync::Mutex<()>,
     #[cfg(not(target_arch = "wasm32"))]
     runtime: NativeRuntime,
 }
 
 impl MpSdk {
+    /// The SDK's device provider configured by the host.
+    pub fn device_sessions(&self) -> SdkResult<&DeviceSessionProvider> {
+        self.device.as_ref().ok_or_else(|| {
+            SdkError::ConfigurationError("platform device signing port is not configured".into())
+        })
+    }
+
     /// Platform origin to which the instance is bound.
     pub fn base_url(&self) -> &Url {
         self.dist.url()
@@ -182,8 +195,15 @@ impl MpSdk {
 pub struct MpSdkBuilder {
     config: MpConfig,
     auth_issuer: Option<String>,
+    device: Option<DeviceConfig>,
     #[cfg(not(target_arch = "wasm32"))]
     runtime: Option<Handle>,
+}
+
+struct DeviceConfig {
+    device: String,
+    platform: String,
+    signer: Arc<dyn DeviceSigner>,
 }
 
 impl MpSdkBuilder {
@@ -192,9 +212,20 @@ impl MpSdkBuilder {
         Self {
             config,
             auth_issuer: None,
+            device: None,
             #[cfg(not(target_arch = "wasm32"))]
             runtime: None,
         }
+    }
+
+    /// Supply the stable device ID, platform label and enrolled signing port.
+    pub fn device(mut self, device: &str, platform: &str, signer: Arc<dyn DeviceSigner>) -> Self {
+        self.device = Some(DeviceConfig {
+            device: device.to_owned(),
+            platform: platform.to_owned(),
+            signer,
+        });
+        self
     }
 
     /// Configure the trusted origin of the platform Auth service.
@@ -224,6 +255,17 @@ impl MpSdkBuilder {
         let storage_root = normalize_storage_root(&storage_root)?;
         let sign_key = derive_and_clear_host_secret(&host_key, &mut host_secret);
         drop(host_secret);
+        let device = self
+            .device
+            .map(|device| {
+                let metadata = DeviceSessionProvider::registration(
+                    &device.device,
+                    &device.platform,
+                    device.signer.as_ref(),
+                )?;
+                Ok::<_, SdkError>((metadata, device.signer))
+            })
+            .transpose()?;
 
         let mut instances = INSTANCES
             .lock()
@@ -238,6 +280,11 @@ impl MpSdkBuilder {
                 && host_key == instance.host_key
                 && &base_url == instance.base_url()
                 && issuer.as_ref().unwrap_or(&base_url) == instance.auth_issuer()
+                && device.as_ref().map(|(metadata, _)| metadata)
+                    == instance
+                        .device
+                        .as_ref()
+                        .map(DeviceSessionProvider::metadata)
                 && bool::from(sign_key.as_slice().ct_eq(instance.sign_key.as_slice()))
             {
                 tracing::debug!("reused platform SDK foundation");
@@ -250,14 +297,24 @@ impl MpSdkBuilder {
             .filter(|issuer| issuer != &base_url)
             .map(PlatformOrigin::new)
             .transpose()?;
-        let instance = Arc::new(MpSdk {
+        let dist = PlatformOrigin::new(base_url)?;
+        #[cfg(not(target_arch = "wasm32"))]
+        let runtime = NativeRuntime::new(self.runtime)?;
+        let instance = Arc::new_cyclic(|weak| MpSdk {
             host_key,
-            dist: PlatformOrigin::new(base_url)?,
+            dist,
             auth,
             storage_root: storage_root.clone(),
             sign_key,
+            device: device.map(|(metadata, signer)| {
+                DeviceSessionProvider::configured(weak.clone(), metadata, signer)
+            }),
+            #[cfg(feature = "updates")]
+            tickets: Default::default(),
+            #[cfg(feature = "updates")]
+            launch_gate: Default::default(),
             #[cfg(not(target_arch = "wasm32"))]
-            runtime: NativeRuntime::new(self.runtime)?,
+            runtime,
         });
         instances.insert(storage_root, Arc::downgrade(&instance));
         tracing::debug!("initialized platform SDK foundation");

@@ -366,6 +366,21 @@ if let Err(error) = call_platform(device.token()).await {
 
 `provider.manifest_tokens().current().await?` 在清单令牌剩余七天或更短时执行签名轮换，并发请求共享成功回执。轮换与设备登记使用同一个 Ed25519 密钥端口，完成后更新实例内的令牌缓存。
 
+### Rust 在线启动
+
+用 `MpSdkBuilder::device(device_id, "ios", device_signer)` 为实例配置设备身份。启动流程在第一次使用时登记设备，按 `prepare_launch_with` 提供的宿主版本和 locale 请求分发服务。成功回执中的 `LaunchPlan.app_id` 是规范 ID，宿主用它打开对应容器。发布清单 URL 只有 `mt` 与 `lang` 两个参数。
+
+```rust,ignore
+let plan = sdk.prepare_launch("demo_app").await?;
+if let (Some(ticket), Some(app_id)) = (&plan.ticket, &plan.app_id) {
+    sdk.verify_launch_ticket(ticket, app_id)?;
+    let authz = sdk.launch_policy(ticket, app_id)?;
+    // 宿主在容器关闭时调用 sdk.close_launch_ticket(ticket, app_id)。
+}
+```
+
+SDK 本地票据索引以 SHA-256 摘要记录应用归属、过期时间、审批能力、scope 和域名。在线拒绝时透传 reason 和 action，撤销该 SDK 已识别的应用票据。票据验证失败返回 1302 并记录脱敏信息。在线启动所用的样本含请求、成功和错误信封。 [启动检查样本](../../contracts/fixtures/dist/launch.json) [清单样本](../../contracts/fixtures/dist/manifest.json)
+
 ### IM 凭据交换
 
 `ImCredentialProvider` 接收受信任的 Auth origin。使用当前的 `mpdv_` 设备会话。若同时传入小程序 `mpat_`，请求使用 `Authorization: Bearer` 和 `X-Device-Session`。两种方式都会委托宿主使用登记的 Ed25519 设备密钥签名，绑定当前设备会话摘要和独立持久化的 X25519 公钥。

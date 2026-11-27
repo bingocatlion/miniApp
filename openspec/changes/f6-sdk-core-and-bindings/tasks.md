@@ -64,6 +64,7 @@
 - [ ] 4.8 实现 `ManagementCredentialProvider`（Bearer JWT、`auth.refresh` 单飞，wasm）；验证 wasm 单测 `should_refresh_once_when_concurrent_401` 通过
 - [ ] 4.9 实现 `update_host_user_token`、`on_host_logout`（清全部 appId 的 `.sdk` token 与 `mpdv_`）；验证登出后各 namespace token 为空
 - [ ] 4.10 导出 `prepare_launch`、`verify_launch_ticket`、`bridge_invoke`、`bridge_subscribe` 签名与返回 9012 的占位实现供 f7 填充；验证四个入口在 Kotlin / Swift / wasm 生成代码中可调用。交付给：f7 任务 5.1–5.6、6.2（由其填充实现）
+  - 2026-11-28 Rust `MpSdk` 已接通 `prepare_launch` 和 `verify_launch_ticket`，由实例级设备签名端口提供注册与清单令牌。桥接口和跨语言导出继续跟踪。
 
 ## 5. 错误映射（第 6–8 周，C1）
 

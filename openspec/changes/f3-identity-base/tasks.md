@@ -156,7 +156,8 @@
   - 0052 在同一租户事务内锁定并复核租户、宿主和设备后签发。真实 PG17 双连接验证签发等待设备吊销提交，随后拒绝创建票据。2026-11-28 真实 API 进程验证别名归一、候选入口与稳定回退、按签名环境选择的白名单，以及票据与数据库期限一致。
 - [x] 12.4 每设备 30 rpm 限流（依赖：f2 任务 12.4）与 `mp_launch_check_total{allowed,reason}` 指标；验证：L2 第 31 次 1005，`/metrics` 计数正确；MF-15（±300s 外 3401）通过
   - 2026-11-28 生产进程在本地和 Redis 后端均通过 30/31 边界、`Retry-After`、同宿主另一设备的独立额度。实抓 `/metrics` 对照五类业务结果。过期 Host 签名返回 3401。
-- [ ] 12.5 为 f6 / f7 导出 `launch.check` 与清单的契约 fixture（请求、响应、错误信封）到 `docs/contracts/fixtures/dist/`；验证：f7 任务 6.2 的 mock-dist 测试读取该 fixture 通过
+- [x] 12.5 为 f6 / f7 导出 `launch.check` 与清单的契约 fixture（请求、响应、错误信封）到 `docs/contracts/fixtures/dist/`；验证：f7 任务 6.2 的 mock-dist 测试读取该 fixture 通过
+  - 2026-11-28 导出 `launch.json` 与 `manifest.json`。SDK 签名 HTTP 集成测试用样本核对请求、成功回执、拒绝回执和清单 URL，测试令牌与时钟在运行时生成。
 
 ## 13. 开发种子工具（第 10 周，BE2）
 - [x] 13.1 新增 `mp-server seed sample-app` 子命令骨架，加载数据库前检查 `RUN_MODE ∈ {development, staging}`；验证：集成测试 `RUN_MODE=production` 时非零退出且库内无新增行

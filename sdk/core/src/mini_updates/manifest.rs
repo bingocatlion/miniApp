@@ -29,7 +29,12 @@ impl ManifestToken {
 
 /// Builds `{manifest_endpoint}?mt={token}&lang={lang}` with query values percent-encoded.
 pub fn manifest_url(manifest_endpoint: &str, token: &ManifestToken, lang: &str) -> String {
-    let mut url = String::with_capacity(manifest_endpoint.len() + token.token.len() + 16);
+    manifest_url_with_token(manifest_endpoint, &token.token, lang)
+}
+
+/// Assemble a URL while borrowing the enrolled device's opaque token.
+pub(crate) fn manifest_url_with_token(manifest_endpoint: &str, token: &str, lang: &str) -> String {
+    let mut url = String::with_capacity(manifest_endpoint.len() + token.len() + 16);
     url.push_str(manifest_endpoint);
     url.push(if manifest_endpoint.contains('?') {
         '&'
@@ -37,7 +42,7 @@ pub fn manifest_url(manifest_endpoint: &str, token: &ManifestToken, lang: &str) 
         '?'
     });
     url.push_str("mt=");
-    url.extend(url::form_urlencoded::byte_serialize(token.token.as_bytes()));
+    url.extend(url::form_urlencoded::byte_serialize(token.as_bytes()));
     url.push_str("&lang=");
     url.extend(url::form_urlencoded::byte_serialize(lang.as_bytes()));
     tracing::debug!(endpoint = manifest_endpoint, lang, "manifest_url");

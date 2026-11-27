@@ -50,6 +50,7 @@
 
 - [ ] 5.1 在 `mp-sdk-core/src/bridge/` 实现信封解析（`__mp` 必填、snake_case、512 KB 上限 → 1001 payload_too_large）；依赖：f6 任务 4.10、7.2（MpSdk 导出骨架与 `bridge_invoke` 签名）；验证：`cargo test bridge::envelope` 覆盖缺票据、超限、非法 JSON
 - [ ] 5.2 实现本地票据表 `TicketBook`（登记、过期、容器作废、按 appId 反查）与 `verify_launch_ticket`（1302 ticket_mismatch + 安全日志，脱敏）；验证：单测 BR-02 的票据部分与“日志无 `mplt_` 明文”断言通过
+  - 2026-11-28 Rust 票据表以摘要索引，同步校验规范 app ID、过期和实例所有权。容器关闭只撤销该票据，在线拒绝移除已知应用票据。覆盖 1302 和 `LaunchPlan` 调试格式脱敏，桥错误 `details.reason` 与安全日志合同仍待接入。
 - [ ] 5.3 实现交叉校验入口：`bridge_invoke` 接受可选平台 appId，与票据 / `__mp.appId` 不一致 → 1302；验证：单测覆盖三方一致、平台 appId 不一致、`__mp.appId` 不一致
 - [ ] 5.4 实现校验顺序（信封 → 票据 → feature 9012 → 能力 3004 → 处理器）与 `not_implemented` 占位（9012）；验证：fixture 驱动测试对所有未实现事件返回 9012 且 `details.reason="not_implemented"`
 - [ ] 5.5 实现 `__hello`（bridge_version / min_bridge_version / modules / capabilities / platform / contract_release_id）与 `MPUpdate.getLaunchInfo`；验证：fixture 成功样本逐字段相等
@@ -60,7 +61,8 @@
 ## 6. 启动前置（第 7–9 周，C2）
 
 - [ ] 6.1 实现 `updates/manifest.rs`：清单 URL 只含 `mt`、`lang`；`ManifestTokenProvider` 到期前 7 天 `dist.manifest_token.rotate`，失败沿用旧令牌；依赖：f6 任务 4.6、4.7（CredentialProvider 框架）；验证：单测 BR-11（URL query 恰为两个参数）与轮换时间点用例通过
-- [ ] 6.2 实现 `updates/launch.rs` `prepare_launch`：设备登记检查 → `dist.launch.check` → 规范 app_id → 票据登记 → 能力 / scopes / allowed_domains 按票据缓存 → `LaunchPlan`；依赖：f3 任务 12.2、12.5（`launch.check` 实现与契约 fixture）；验证：对 mock-dist 的集成测试 SC-10 通过
+- [x] 6.2 实现 `updates/launch.rs` `prepare_launch`：设备登记检查 → `dist.launch.check` → 规范 app_id → 票据登记 → 能力 / scopes / allowed_domains 按票据缓存 → `LaunchPlan`；依赖：f3 任务 12.2、12.5（`launch.check` 实现与契约 fixture）；验证：对 mock-dist 的集成测试 SC-10 通过
+  - 2026-11-28 SDK 使用契约样本通过签名 HTTP 的启动与拒绝用例。对 `allowed=false` 透传操作且无票据或清单 URL。离线持久化与宿主 9018 映射分别由 6.3、6.4 跟踪。
 - [ ] 6.3 实现离线缓存：`allowed=true` 24h、`delisted` / `suspended` 不过期直至在线改写、无缓存时 9001；验证：用可注入时钟的单测覆盖 20h 放行、25h 拒绝、30 天 delisted 仍拒（BR-09）
 - [ ] 6.4 `allowed=false` 时返回 `9018 LaunchRefused`（`details.reason`、`details.action`），不签票据；验证：单测断言 9018 不进入桥事件表
 - [ ] 6.5 在 `docs/` 下补充宿主接入说明（启动入口、离线行为、卸载语义）；验证：文档中的示例代码在 desktop 宿主编译通过

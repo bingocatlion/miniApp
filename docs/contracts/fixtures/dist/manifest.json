@@ -1,0 +1,30 @@
+{
+  "request": {
+    "app_id": "mp_app_01K99YKXYVF3ER0CQ2VP4SH0ZZ",
+    "query": { "mt": "${manifest_token}", "lang": "zh-CN" }
+  },
+  "response": {
+    "code": 0,
+    "message": "ok",
+    "data": {
+      "schema_version": 1,
+      "appId": "mp_app_01K99YKXYVF3ER0CQ2VP4SH0ZZ",
+      "name": "示例小程序",
+      "path": "",
+      "versionCode": 12,
+      "versionName": "1.2.0",
+      "packageUrl": "https://cdn.example.test/packages/demo.zip",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "size": 4096,
+      "minDimina": "1.8.0",
+      "capabilities": ["file", "im"],
+      "scopes": ["openid"],
+      "webBaseUrl": "https://cdn.example.test/packages/demo/web/"
+    }
+  },
+  "expired_response": {
+    "code": 3404,
+    "message": "Invalid manifest token",
+    "details": { "reason": "expired" }
+  }
+}

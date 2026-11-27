@@ -103,6 +103,141 @@ async fn exchange(
     CapturedRequest { body, headers }
 }
 
+/// The launch result binds an alias to its canonical app and retains authority by ticket.
+#[cfg(feature = "updates")]
+#[tokio::test]
+async fn should_prepare_a_signed_launch_with_a_canonical_ticket_and_policy() {
+    use mp_sdk_core::mini_updates::launch::LaunchOptions;
+
+    let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin = format!("http://{}", server.local_addr().unwrap());
+    let host = GeneratedHostKey::generate().unwrap();
+    let sign_key = derive_sign_key(&host.host_key, &host.secret);
+    let temp = tempfile::tempdir().unwrap();
+    let sdk = MpSdkBuilder::new(MpConfig {
+        host_key: host.host_key.clone(),
+        host_secret: host.secret,
+        base_url: origin.clone(),
+        storage_root: temp.path().join("instance"),
+    })
+    .device(
+        "launch-host-device",
+        "ios",
+        Arc::new(TestSigner(SigningKey::from_bytes(&[31; 32]))),
+    )
+    .build()
+    .await
+    .unwrap();
+    let sample: Value = serde_json::from_str(include_str!(
+        "../../../docs/contracts/fixtures/dist/launch.json"
+    ))
+    .unwrap();
+    let manifest = OpaqueToken::generate(TokenPrefix::Manifest).unwrap();
+    let ticket = OpaqueToken::generate(TokenPrefix::LaunchTicket).unwrap();
+    let app_id = sample["allowed_response"]["data"]["app_id"]
+        .as_str()
+        .unwrap();
+    let manifest_sample: Value = serde_json::from_str(include_str!(
+        "../../../docs/contracts/fixtures/dist/manifest.json"
+    ))
+    .unwrap();
+    assert_eq!(manifest_sample["request"]["app_id"], app_id);
+    let locale = manifest_sample["request"]["query"]["lang"]
+        .as_str()
+        .unwrap();
+    let launch = async {
+        exchange(&server, "/v1/dist/device:register", &host.host_key, &sign_key, json!({
+            "device_key_ref": sample["launch_request"]["device_key_ref"],
+            "manifest_token": manifest.expose(),
+            "manifest_token_expires_at": (chrono::Utc::now() + chrono::Duration::days(30)).to_rfc3339()
+        })).await;
+        let mut result = sample["allowed_response"]["data"].clone();
+        result["launch_ticket"] = json!(ticket.expose());
+        result["ticket_expires_at"] =
+            json!((chrono::Utc::now() + chrono::Duration::hours(24)).to_rfc3339());
+        let receipt = exchange(
+            &server,
+            "/v1/dist/launch:check",
+            &host.host_key,
+            &sign_key,
+            result,
+        )
+        .await;
+        for (key, value) in sample["launch_request"].as_object().unwrap() {
+            assert_eq!(&receipt.body[key], value);
+        }
+        assert_eq!(receipt.headers["x-dimina-version"], "1.8.1");
+    };
+    let plan = sdk.prepare_launch_with(
+        "demo_app",
+        LaunchOptions {
+            locale,
+            dimina_version: Some("1.8.1"),
+            installed_version_code: Some(12),
+        },
+    );
+    let ((), plan) =
+        tokio::time::timeout(Duration::from_secs(5), async { tokio::join!(launch, plan) })
+            .await
+            .unwrap();
+    let plan = plan.unwrap();
+    assert!(plan.allowed);
+    assert_eq!(plan.app_id.as_deref(), Some(app_id));
+    assert_eq!(plan.entry_path.as_deref(), Some("pages/index"));
+    assert!(plan.ticket.as_deref() == Some(ticket.expose()));
+    let manifest_url = url::Url::parse(plan.manifest_url.as_deref().unwrap()).unwrap();
+    assert_eq!(
+        manifest_url.path(),
+        format!("/v1/dist/apps/{app_id}/manifest")
+    );
+    let query: Vec<_> = manifest_url.query_pairs().collect();
+    assert_eq!(query.len(), 2);
+    assert!(query
+        .iter()
+        .any(|(key, value)| key == "mt" && value == manifest.expose()));
+    assert!(query
+        .iter()
+        .any(|(key, value)| key == "lang" && value == locale));
+    sdk.verify_launch_ticket(ticket.expose(), app_id).unwrap();
+    assert_eq!(
+        sdk.verify_launch_ticket(ticket.expose(), "demo_app")
+            .unwrap_err()
+            .error_code(),
+        1302
+    );
+    let policy = sdk.launch_policy(ticket.expose(), app_id).unwrap();
+    assert_eq!(policy.capabilities, ["file", "im"]);
+    assert_eq!(policy.scopes, ["openid"]);
+    assert_eq!(policy.allowed_domains.request, ["api.example.test"]);
+    assert!(!format!("{plan:?}").contains(ticket.expose()));
+    assert!(!format!("{plan:?}").contains(manifest.expose()));
+
+    let refused_receipt = exchange(
+        &server,
+        "/v1/dist/launch:check",
+        &host.host_key,
+        &sign_key,
+        sample["refused_response"]["data"].clone(),
+    );
+    let (request, refused) = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(refused_receipt, sdk.prepare_launch("demo_app"))
+    })
+    .await
+    .unwrap();
+    assert_eq!(request.body["app_id"], "demo_app");
+    let refused = refused.unwrap();
+    assert!(!refused.allowed);
+    assert_eq!(refused.reason.as_deref(), Some("delisted"));
+    assert_eq!(refused.action.as_deref(), Some("uninstall"));
+    assert!(refused.ticket.is_none() && refused.manifest_url.is_none());
+    assert_eq!(
+        sdk.verify_launch_ticket(ticket.expose(), app_id)
+            .unwrap_err()
+            .error_code(),
+        1302
+    );
+}
+
 /// Five callers share one enrollment and challenge exchange across the two platform origins.
 #[tokio::test]
 async fn should_enroll_and_prove_the_device_once_for_concurrent_callers() {
