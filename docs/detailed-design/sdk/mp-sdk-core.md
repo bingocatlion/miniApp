@@ -319,6 +319,18 @@ impl AuthClient {
 
 `ImCredentialProvider` 接收受信任的 Auth origin。使用当前的 `mpdv_` 设备会话。若同时传入小程序 `mpat_`，请求使用 `Authorization: Bearer` 和 `X-Device-Session`。两种方式都会委托宿主使用登记的 Ed25519 设备密钥签名，绑定当前设备会话摘要和独立持久化的 X25519 公钥。
 
+宿主可以直接打开已认证的 IM 运行时。该入口使用 Auth 回执中的 WSS 地址、服务端公钥和协议 App ID，要求网关协商 `im.envelope.v2`。原生 WebSocket 使用系统信任与内置公开根校验证书。
+
+```rust
+let (runtime, renewals) = provider
+    .connect(wire_app_ref, device_session, app_access_token, noise_private_key, device_signer)
+    .await?;
+// 使用 runtime 构建 IM 客户端，与宿主会话一同管理生命周期。
+runtime.disconnect().await?;
+```
+
+需要自行管理连接的调用方可以使用凭据交换和续期接口。
+
 ```rust
 let provider = ImCredentialProvider::new(auth_origin)?;
 let credentials = provider

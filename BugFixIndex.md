@@ -229,3 +229,4 @@
 | 2026-11-28 | BF-20261128-10 | 设备更换公钥后旧证书继续保留发现记录 | IM P2P 证书 | 清理依据设备行状态，邮箱仅核对设备会话 | 受限 PG17 worker 与同宿主 Wire2 连接 | [详情](docs/bugfix/BugFix-20261128-p2p-certificate-revocation.md) |
 | 2026-11-28 | BF-20261128-11 | 默认构建引用 IM 类型导致编译失败 | 宿主服务 feature 门控 | 登出协调器与 IM schema 探针缺少 feature 约束 | 严格 Clippy、默认种子和登出测试 | [详情](docs/bugfix/BugFix-20261128-im-logout-feature-gate.md) |
 | 2026-11-28 | BF-20261128-12 | 原生 SDK 遇到网关 WebSocket 心跳时断开 | IM WebSocket | 传输控制帧被当作非法 Wire2 应用帧 | TCP 夹具验证 Pong 回执和后续二进制读取 | [详情](docs/bugfix/BugFix-20261128-im-websocket-keepalive.md) |
+| 2026-11-28 | BF-20261128-13 | 原生 SDK 无法连接平台签发的 WSS 地址 | IM WebSocket TLS | TLS feature 仅覆盖 HTTP 客户端 | TLS 首包、真实 WSS 首连和续期 | [详情](docs/bugfix/BugFix-20261128-im-platform-wss.md) |

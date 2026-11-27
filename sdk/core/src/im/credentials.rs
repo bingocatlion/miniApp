@@ -4,8 +4,10 @@ use std::{future::Future, time::Duration};
 
 use crate::errors::{Result, SdkError};
 use crate::im_protocol_adapter::ProtocolClientRuntime;
+use crate::platform_adapter::TransportType;
+use crate::transport_manager::TransportConfig;
 use im_protocol::{
-    client::WireClientConfig,
+    client::{ClientConfig, WireClientConfig},
     time::Instant,
     wire2::{
         control::MESSAGE_ENVELOPE_V2,
@@ -67,6 +69,92 @@ struct Envelope {
 }
 
 impl ImCredentialProvider {
+    /// Opens a platform-authorized Wire2 session and starts automatic renewal.
+    ///
+    /// The host supplies the gateway App reference, bound device session and enrolled device
+    /// signer. The WSS endpoint, fixed server key and protocol scope come from Auth. The returned
+    /// runtime owns its reader and renewal task, which stop when the host disconnects.
+    pub async fn connect(
+        &self,
+        app_ref: &str,
+        device_session: String,
+        access_token: Option<String>,
+        noise_private_key: [u8; 32],
+        signer: impl ImDeviceSigner + 'static,
+    ) -> Result<(ProtocolClientRuntime, watch::Receiver<Option<i64>>)> {
+        let mut device_session = Zeroizing::new(device_session);
+        let mut access_token = access_token.map(Zeroizing::new);
+        let noise_key = Zeroizing::new(noise_private_key);
+        if app_ref.trim().is_empty() {
+            return Err(SdkError::Config(
+                "platform Wire2 App reference is required".into(),
+            ));
+        }
+        let initial = self
+            .exchange(
+                &device_session,
+                access_token.as_ref().map(|token| token.as_str()),
+                &noise_key,
+                |proof| {
+                    let signer = &signer;
+                    async move { signer.sign(&proof).await }
+                },
+            )
+            .await?;
+        let app_id = initial.app_id;
+        let runtime = ProtocolClientRuntime::connect_with_client_config(
+            TransportConfig {
+                server_url: initial.endpoint.to_string(),
+                preferred_transport: Some(TransportType::WebSocket),
+                enable_fallback: false,
+                ..Default::default()
+            },
+            ClientConfig {
+                wire: Some(initial.wire_client_config(app_ref)),
+                ..Default::default()
+            },
+        )
+        .await?;
+        let started = async {
+            runtime.set_app_id(app_id)?;
+            let client = runtime.client();
+            client
+                .start()
+                .await
+                .map_err(|error| SdkError::ConnectionError(error.to_string()))?;
+            if !client
+                .session_handle()
+                .is_some_and(|session| session.has_capability(MESSAGE_ENVELOPE_V2))
+            {
+                return Err(SdkError::Auth(
+                    "gateway did not negotiate IM envelope v2".into(),
+                ));
+            }
+            self.start_renewal(
+                &runtime,
+                initial,
+                std::mem::take(&mut *device_session),
+                access_token
+                    .as_mut()
+                    .map(|token| std::mem::take(&mut **token)),
+                signer,
+            )
+        }
+        .await;
+        match started {
+            Ok(renewals) => {
+                tracing::debug!(app_id, "platform IM runtime authenticated");
+                Ok((runtime, renewals))
+            }
+            Err(error) => {
+                if runtime.disconnect().await.is_err() {
+                    tracing::debug!(app_id, "failed platform IM connection already closing");
+                }
+                Err(error)
+            }
+        }
+    }
+
     /// Starts the authenticated runtime reader and its credential renewal task.
     ///
     /// Call this once after the first authenticated handshake, before starting a reader.

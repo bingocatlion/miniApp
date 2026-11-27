@@ -159,6 +159,45 @@ pub(super) async fn start_socket_server_with_connections(
     })
 }
 
+/// Serves the actual Wire2 WebSocket route behind a certificate trusted by the SDK test process.
+pub(super) async fn start_tls_socket_server(
+    protocol: Arc<ProtocolServer>,
+    tls: rustls::ServerConfig,
+) -> (
+    String,
+    actix_web::dev::ServerHandle,
+    tokio::task::JoinHandle<std::io::Result<()>>,
+) {
+    let authorizer = socket_authorizer().await;
+    let connections = Arc::new(ConnectionManager::new());
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let endpoint = format!("wss://{}/ws", listener.local_addr().unwrap());
+    let server = actix_web::HttpServer::new(move || {
+        let protocol = protocol.clone();
+        let connections = connections.clone();
+        let authorizer = authorizer.clone();
+        App::new().route(
+            "/ws",
+            web::get().to(move |req: HttpRequest, payload: web::Payload| {
+                let handler = WsConnectionHandler::new(
+                    None,
+                    ConnectionAdapterConfig::default(),
+                    protocol.clone(),
+                    connections.clone(),
+                    authorizer.clone(),
+                );
+                async move { ws::start(handler, &req, payload) }
+            }),
+        )
+    })
+    .workers(1)
+    .listen_rustls_0_23(listener, tls)
+    .unwrap()
+    .run();
+    let handle = server.handle();
+    (endpoint, handle, actix_web::rt::spawn(server))
+}
+
 /// Reads a binary frame while allowing transport-level WebSocket control frames.
 pub(super) async fn read_binary<S, E>(socket: &mut S) -> actix_web::web::Bytes
 where

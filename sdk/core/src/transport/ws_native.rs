@@ -211,6 +211,27 @@ mod tests {
     use tokio::io::AsyncReadExt;
     use tokio::time::{timeout, Duration};
 
+    /// A platform WSS address must use TLS before sending the WebSocket upgrade.
+    #[tokio::test]
+    #[cfg(feature = "im")]
+    async fn should_start_tls_for_platform_websocket_address() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = format!("wss://{}", listener.local_addr().unwrap());
+        let peer = async {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut header = [0_u8; 5];
+            socket.read_exact(&mut header).await.unwrap();
+            assert_eq!(header[0], 22, "expected a TLS handshake record");
+            assert_eq!(header[1], 3, "expected a TLS record version");
+        };
+        let ((), rejected) = timeout(Duration::from_secs(5), async {
+            tokio::join!(peer, NetStream::connect(&address))
+        })
+        .await
+        .unwrap();
+        assert!(rejected.is_err(), "fixture has no trusted TLS identity");
+    }
+
     /// Reads application data after replying to WebSocket keepalive without forwarding it to Wire2.
     #[tokio::test]
     async fn should_answer_websocket_ping_and_keep_reading_binary_data() {

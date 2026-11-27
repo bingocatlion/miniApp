@@ -21,7 +21,10 @@ management-tenant = ["dep:mp-contract"]
 management-ops = ["dep:mp-contract"]
 management = ["management-dev", "management-tenant", "management-ops"]
 # Customer-service / notification conversations (D9): the only feature that links mp-im-protocol.
-im = ["dep:im-protocol", "dep:mp-contract", "dep:mp-kernel", "dep:send_wrapper", "store"]
+im = [
+    "dep:im-protocol", "dep:mp-contract", "dep:mp-kernel", "dep:send_wrapper",
+    "tokio-tungstenite/rustls-tls-native-roots", "tokio-tungstenite/rustls-tls-webpki-roots", "store",
+]
 im-group = ["im"]
 # SDK peer-to-peer messaging: kept but off by default (user decision 2026-10-27); implies im.
 p2p = ["im"]

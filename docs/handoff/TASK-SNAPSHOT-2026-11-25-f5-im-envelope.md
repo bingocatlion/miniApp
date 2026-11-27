@@ -1288,3 +1288,9 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 
 - 20 分钟实时时钟测试在约 30 秒复现网关 Ping 使原生 SDK 断开。新增 TCP 回归确认收到了正确的 Pong，SDK 随后继续读取二进制应用帧。 [复现及长连命令](../bugfix/BugFix-20261128-im-websocket-keepalive.md)
 - 长连用例单独执行，使用 900 秒 TTL 与真实 OAuth、PG17、Noise 网关。验收须确认完整 20 分钟、原通道自动续期及心跳连续。F6 9.3 保持待验收。
+
+### 2026-11-28 · F6 9.2 SDK WSS 直连接入
+
+- `ImCredentialProvider::connect` 由同一宿主签名器完成凭据交换和连接续期，使用 Auth 指定的 WSS、Noise 公钥与协议范围。
+- 原生 WebSocket 此前未启用 TLS。TCP RED 在 TLS 首包前收到 EOF，启用 IM 的 Rustls 后读到 TLS ClientHello。完整 RED 命中 SDK 入口桩，GREEN 用独立进程的测试信任证书通过实际 OAuth、WSS、Noise、信封 v2 与同连接续期。PG17 目标 16 项通过，WASM IM 编译通过。
+- F5 保持 44/58。F6 的统一 `AppSession.im()`、语言绑定与预发验收仍待完成。 [Rust 宿主入口](../detailed-design/sdk/mp-sdk-core.md#im-凭据交换)

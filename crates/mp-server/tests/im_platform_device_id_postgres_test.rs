@@ -621,14 +621,68 @@ async fn should_issue_im_credentials_when_device_session_bound(
     #[case] user_access: bool,
     #[case] demo_user: Option<&str>,
 ) {
-    exercise_bound_platform_credentials(user_access, demo_user, false).await;
+    exercise_bound_platform_credentials(user_access, demo_user, false, None).await;
 }
 
 /// Exercises the release-length connection with a real clock and standard 900-second credentials.
 #[actix_web::test]
 #[ignore = "20-minute platform IM soak test"]
 async fn should_keep_platform_im_online_for_twenty_minutes() {
-    exercise_bound_platform_credentials(false, Some("sample-alice"), true).await;
+    exercise_bound_platform_credentials(false, Some("sample-alice"), true, None).await;
+}
+
+/// An SDK host connects to the exact trusted WSS address returned by the real Auth service.
+#[actix_web::test]
+async fn should_open_platform_im_at_issued_wss_endpoint() {
+    const TLS_DIR_ENV: &str = "MP_TEST_IM_WSS_TLS_DIR";
+    if let Some(dir) = std::env::var_os(TLS_DIR_ENV) {
+        let directory = std::path::PathBuf::from(dir);
+        exercise_bound_platform_credentials(true, Some("sample-bob"), false, Some(&directory))
+            .await;
+        return;
+    }
+    let directory = tempfile::tempdir().unwrap();
+    let config = directory.path().join("tls.conf");
+    std::fs::write(
+        &config,
+        "[req]\nprompt = no\ndistinguished_name = dn\nx509_extensions = ext\n[dn]\nCN = localhost\n[ext]\nsubjectAltName = IP:127.0.0.1\nbasicConstraints = critical,CA:FALSE\n",
+    ).unwrap();
+    let cert = directory.path().join("cert.pem");
+    let key = directory.path().join("tls.key");
+    let generated = tokio::process::Command::new("openssl")
+        .args([
+            "req", "-new", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-config",
+        ])
+        .arg(config)
+        .arg("-out")
+        .arg(&cert)
+        .arg("-keyout")
+        .arg(key)
+        .output()
+        .await
+        .unwrap();
+    assert!(
+        generated.status.success(),
+        "{}",
+        String::from_utf8_lossy(&generated.stderr)
+    );
+    let test = tokio::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "should_open_platform_im_at_issued_wss_endpoint",
+            "--nocapture",
+        ])
+        .env(TLS_DIR_ENV, directory.path())
+        .env("SSL_CERT_FILE", cert)
+        .output()
+        .await
+        .unwrap();
+    assert!(
+        test.status.success(),
+        "{}\n{}",
+        String::from_utf8_lossy(&test.stdout),
+        String::from_utf8_lossy(&test.stderr)
+    );
 }
 
 /// Builds the same isolated identity, Auth service and Wire2 gateway for both acceptance paths.
@@ -636,6 +690,7 @@ async fn exercise_bound_platform_credentials(
     user_access: bool,
     demo_user: Option<&str>,
     soak: bool,
+    wss: Option<&std::path::Path>,
 ) {
     use std::{collections::BTreeSet, sync::Arc};
 
@@ -877,12 +932,38 @@ async fn exercise_bound_platform_credentials(
         .key_manager()
         .pinned_key()
         .unwrap();
-    let socket_server = wire2_socket::start_socket_server(Arc::new(protocol)).await;
+    let protocol = Arc::new(protocol);
+    let socket_server = wire2_socket::start_socket_server(protocol.clone()).await;
+    let tls_gateway = if let Some(directory) = wss {
+        let mut cert =
+            std::io::BufReader::new(std::fs::File::open(directory.join("cert.pem")).unwrap());
+        let mut key =
+            std::io::BufReader::new(std::fs::File::open(directory.join("tls.key")).unwrap());
+        let tls = rustls::ServerConfig::builder_with_provider(Arc::new(
+            rustls::crypto::ring::default_provider(),
+        ))
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(
+            rustls_pemfile::certs(&mut cert)
+                .collect::<Result<_, _>>()
+                .unwrap(),
+            rustls_pemfile::private_key(&mut key).unwrap().unwrap(),
+        )
+        .unwrap();
+        Some(wire2_socket::start_tls_socket_server(protocol, tls).await)
+    } else {
+        None
+    };
     let settings = ImCredentialSettings::new(
-        "wss://im.example.test/ws".to_string(),
+        tls_gateway
+            .as_ref()
+            .map(|(endpoint, _, _)| endpoint.clone())
+            .unwrap_or_else(|| "wss://im.example.test/ws".to_string()),
         pinned.public,
         "production",
-        900,
+        if wss.is_some() { 121 } else { 900 },
     )
     .unwrap();
     let issuer = ImCredentialService::new(
@@ -936,6 +1017,52 @@ async fn exercise_bound_platform_credentials(
             |payload| std::future::ready(Ok(device_signer.sign(&payload).to_bytes())),
         )
     };
+    if let Some((_, gateway, gateway_task)) = tls_gateway {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let signatures = Arc::new(AtomicUsize::new(0));
+        let (runtime, mut renewals) = provider
+            .connect(
+                &app_ref,
+                session.token.expose().to_owned(),
+                access.as_ref().map(|token| token.expose().to_owned()),
+                noise_private,
+                RenewalSigner {
+                    key: device_signer,
+                    attempts: signatures.clone(),
+                    transient_first: false,
+                },
+            )
+            .await
+            .unwrap();
+        let client = runtime.client();
+        assert_eq!(runtime.app_id().unwrap(), app_id);
+        assert_eq!(
+            client.get_connection_state(),
+            im_protocol::client::ConnectionState::Authenticated
+        );
+        let initial_channel = client.session_handle().unwrap();
+        let expiry = tokio::time::timeout(
+            std::time::Duration::from_secs(4),
+            renewals.wait_for(Option::is_some),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert!(expiry.is_some_and(|value| value > Utc::now().timestamp_micros()));
+        drop(expiry);
+        assert!(Arc::ptr_eq(
+            &initial_channel.session,
+            &client.session_handle().unwrap().session
+        ));
+        assert_eq!(signatures.load(Ordering::SeqCst), 2);
+        runtime.disconnect().await.unwrap();
+        gateway.stop(false).await;
+        gateway_task.await.unwrap().unwrap();
+        socket_server.stop().await;
+        http_handle.stop(false).await;
+        http_task.await.unwrap().unwrap();
+        return;
+    }
     if soak {
         use std::{
             sync::atomic::{AtomicUsize, Ordering},
