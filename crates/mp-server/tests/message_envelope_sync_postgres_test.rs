@@ -2465,10 +2465,41 @@ async fn bind_envelope_test_transport(
     client_key: [u8; 32],
     v2: bool,
 ) {
+    use im_protocol::wire2::SealingConnection;
+
+    let (_, session) = envelope_test_handshake(server, client_key, v2);
+    let connection_id = transport.0;
+    let sink = SealingConnection::new(transport, session.clone());
+    server
+        .register_device_connection(scope.device_id, sink)
+        .await
+        .unwrap();
+
+    server
+        .bind_authenticated_connection(
+            connection_id,
+            scope.device_id,
+            scope.protocol_session_id,
+            scope.user_id,
+            scope.app_id,
+            scope.auth_session_id.to_string(),
+            scope.tenant_id.to_string(),
+        )
+        .unwrap();
+    session.set_authenticated(true);
+}
+
+/// Opens the same Noise session used by the test connection before attaching login facts.
+fn envelope_test_handshake(
+    server: &im_protocol::server::MessageServer<im_protocol::server::InMemoryServerStorage>,
+    client_key: [u8; 32],
+    v2: bool,
+) -> (
+    im_protocol::wire2::SessionHandle,
+    im_protocol::wire2::SessionHandle,
+) {
     use im_protocol::wire2::control::{ClientAuth, ClientOffer, MESSAGE_ENVELOPE_V2};
-    use im_protocol::wire2::{
-        ClientEndpoint, ClientHandshakeConfig, SealingConnection, TransportKind,
-    };
+    use im_protocol::wire2::{ClientEndpoint, ClientHandshakeConfig, TransportKind};
 
     let now = im_protocol::wire2::channel::now_us();
     let key_manager = server.key_manager();
@@ -2496,26 +2527,7 @@ async fn bind_envelope_test_transport(
     let (_, response) = endpoint.on_frame(&init, now).unwrap();
     let (_, finish) = client.on_frame(&response[0]).unwrap();
     endpoint.on_frame(&finish[0], now).unwrap();
-    let connection_id = transport.0;
-    let session = endpoint.session().unwrap();
-    let sink = SealingConnection::new(transport, session.clone());
-    server
-        .register_device_connection(scope.device_id, sink)
-        .await
-        .unwrap();
-
-    server
-        .bind_authenticated_connection(
-            connection_id,
-            scope.device_id,
-            scope.protocol_session_id,
-            scope.user_id,
-            scope.app_id,
-            scope.auth_session_id.to_string(),
-            scope.tenant_id.to_string(),
-        )
-        .unwrap();
-    session.set_authenticated(true);
+    (client.session().unwrap(), endpoint.session().unwrap())
 }
 
 /// Bearer used by the test's actual Noise session and authenticated request dispatcher.
@@ -2788,4 +2800,310 @@ fn account_state_difference_checks_floor_and_positions() {
                 if covered_seq == bound && entries.len() == bound as usize
         ));
     }
+}
+
+/// Exercises typed registration on an authenticated Wire2 connection with a restricted IM pool.
+#[tokio::test]
+async fn should_register_current_push_token_over_postgres_wire2() {
+    use diesel::RunQueryDsl;
+    use im_protocol::protocol::{
+        api_response, AccountRegisterDeviceRequest, AccountRegisterDeviceResponse,
+        AccountUnregisterDeviceRequest, AccountUnregisterDeviceResponse, ApiMethodId, ApiRequest,
+    };
+    use im_protocol::wire2::{
+        control::{error_code, Status},
+        Fields, WireMessage,
+    };
+    use mp_server::messaging::{
+        device_token_handlers::register_postgres_device_token_handlers,
+        gateway::{rate_limiter::RateLimitConfig, GatewayAuditLogger, MethodRegistry, RateLimiter},
+    };
+    use mp_server::repository::{
+        diesel_impl::DieselDeviceTokenEndpointRepository, DeviceTokenEndpointOwnerScope,
+        DeviceTokenEndpointRepository, DeviceTokenOwnerRelation,
+    };
+    use mp_server::services::device_token_envelope::{
+        DeviceTokenEnvelopeKeyError, DeviceTokenEnvelopeKeyProvider,
+    };
+
+    struct FixtureKey;
+
+    impl DeviceTokenEnvelopeKeyProvider for FixtureKey {
+        /// Returns an ephemeral key for encrypted test endpoints.
+        fn current_key(&self) -> Result<(u32, [u8; 32]), DeviceTokenEnvelopeKeyError> {
+            Ok((1, [91; 32]))
+        }
+
+        /// Opens version one for idempotent registration.
+        fn resolve_key(&self, version: u32) -> Result<[u8; 32], DeviceTokenEnvelopeKeyError> {
+            (version == 1)
+                .then_some([91; 32])
+                .ok_or(DeviceTokenEnvelopeKeyError::Unavailable)
+        }
+    }
+
+    let static_key = [0x5d; 32];
+    let device_id = im_protocol::wire2::device_id_for_static_key(
+        &im_protocol::wire2::keys::x25519_public(&static_key),
+    );
+    let (url, tenant_id, _) = first_sync_fixture("wire2_device_token", device_id);
+    let scope = AuthSessionScope {
+        tenant_id,
+        app_id: 7,
+        user_id: 10,
+        device_id,
+        protocol_session_id: 417,
+        auth_session_id: Uuid::now_v7(),
+    };
+    let mut admin = PgConnection::establish(&url).unwrap();
+    admin.batch_execute(&format!(
+        "INSERT INTO public.auth_refresh_sessions
+          (token_hash, token_prefix, tenant_id, app_id, user_id, device_id,
+           protocol_session_id, auth_session_id, expires_at)
+         VALUES ('push-fixture', 'push-fixture', '{}', {}, {}, {}, {}, '{}', now() + interval '1 hour')",
+        scope.tenant_id, scope.app_id, scope.user_id, scope.device_id, scope.protocol_session_id, scope.auth_session_id,
+    )).unwrap();
+    let pool = envelope_test_pool(&url);
+    let mut registry = MethodRegistry::new(
+        Arc::new(RateLimiter::new(RateLimitConfig::default())),
+        Arc::new(GatewayAuditLogger::new()),
+    );
+    assert!(register_postgres_device_token_handlers(
+        &mut registry,
+        pool.clone(),
+        Arc::new(FixtureKey),
+    ));
+    assert!(
+        diesel::sql_query("SELECT token_hash FROM public.auth_refresh_sessions")
+            .execute(&mut pool.get().unwrap())
+            .is_err(),
+        "scoped authorization must not grant direct access to refresh session material",
+    );
+    let endpoints = DieselDeviceTokenEndpointRepository::new(pool);
+    let owner = |user_id| DeviceTokenEndpointOwnerScope {
+        tenant_id,
+        app_id: scope.app_id,
+        owner: DeviceTokenOwnerRelation { user_id, device_id },
+    };
+    let method = ApiMethodId::ApiAccountRegisterdevice as i32;
+    assert!(registry.get_meta(method).unwrap().requires_auth);
+    let mut server = envelope_test_server();
+    for handler in registry.take_handlers() {
+        server.rpc_server_mut().register_handler(handler);
+    }
+    let connection = "device-token-wire2";
+    bind_envelope_test_connection(&server, &scope, connection, static_key, true).await;
+    let request = ApiRequest {
+        request_id: 1,
+        method_id: method,
+        app_id: scope.app_id,
+        params: AccountRegisterDeviceRequest {
+            token_type: 2,
+            token: "first-push-token".into(),
+            ..Default::default()
+        }
+        .encode_to_vec(),
+        ..Default::default()
+    };
+    let (guest, pending) = envelope_test_handshake(&server, [0x5e; 32], true);
+    let guest_request = WireMessage::new(
+        Fields::Request {
+            request_id: 1,
+            method_id: method as u32,
+            deadline_ms: 10_000,
+        },
+        request.params.clone(),
+    );
+    let frames = guest.seal(&guest_request).unwrap();
+    let blocked = pending.open(&frames[0]).unwrap();
+    assert!(
+        blocked.messages.is_empty(),
+        "pending Wire2 frames never reach the registrar"
+    );
+    let refusal = guest.open(&blocked.outbound[0]).unwrap();
+    assert_eq!(refusal.messages.len(), 1);
+    assert_eq!(
+        refusal.messages[0].fields,
+        Fields::Error {
+            request_id: 1,
+            method_id: method as u32
+        }
+    );
+    let status = Status::decode(refusal.messages[0].body.as_slice()).unwrap();
+    assert_eq!(
+        (status.code, status.safe_message.as_str()),
+        (error_code::AUTH_REQUIRED, "REQ_AUTH_REQUIRED")
+    );
+    assert!(endpoints
+        .list_for_owner(&owner(scope.user_id))
+        .await
+        .unwrap()
+        .is_empty());
+    let dispatch = |request| {
+        server.dispatch_connection_request(
+            connection,
+            scope.device_id,
+            scope.protocol_session_id,
+            request,
+        )
+    };
+    let retry = ApiRequest {
+        request_id: 2,
+        ..request.clone()
+    };
+    let response = server
+        .dispatch_connection_request(
+            connection,
+            scope.device_id,
+            scope.protocol_session_id,
+            request,
+        )
+        .await;
+    let Some(api_response::Result::Data(bytes)) = response.result else {
+        panic!("a verified Wire2 login should register the current endpoint: {response:?}");
+    };
+    let result = AccountRegisterDeviceResponse::decode(bytes.as_slice()).unwrap();
+    assert!(result.result);
+    assert_eq!(result.endpoint_version, Some(1));
+    let first = endpoints
+        .list_for_owner(&owner(scope.user_id))
+        .await
+        .unwrap()
+        .pop()
+        .unwrap();
+    assert_eq!(first.owner_snapshot, [owner(scope.user_id).owner].into());
+    assert_eq!(first.token_key_version, 1);
+    assert!(!first
+        .encrypted_token
+        .windows("first-push-token".len())
+        .any(|bytes| bytes == b"first-push-token"));
+
+    let repeated = dispatch(retry).await;
+    let Some(api_response::Result::Data(bytes)) = repeated.result else {
+        panic!("same plaintext reuses the registered version: {repeated:?}");
+    };
+    assert_eq!(
+        AccountRegisterDeviceResponse::decode(bytes.as_slice())
+            .unwrap()
+            .endpoint_version,
+        Some(1)
+    );
+
+    let sibling = AuthSessionScope {
+        user_id: 20,
+        protocol_session_id: 418,
+        auth_session_id: Uuid::now_v7(),
+        ..scope.clone()
+    };
+    admin.batch_execute(&format!(
+        "INSERT INTO public.auth_refresh_sessions
+          (token_hash, token_prefix, tenant_id, app_id, user_id, device_id,
+           protocol_session_id, auth_session_id, expires_at)
+         VALUES ('push-sibling', 'push-sibling', '{}', {}, {}, {}, {}, '{}', now() + interval '1 hour')",
+        sibling.tenant_id, sibling.app_id, sibling.user_id, sibling.device_id, sibling.protocol_session_id, sibling.auth_session_id,
+    )).unwrap();
+
+    let register_current = |request_id, claimed_owner| ApiRequest {
+        request_id,
+        method_id: method,
+        app_id: scope.app_id,
+        params: AccountRegisterDeviceRequest {
+            token_type: 2,
+            token: "second-push-token".into(),
+            other_uids: vec![claimed_owner],
+            ..Default::default()
+        }
+        .encode_to_vec(),
+        ..Default::default()
+    };
+    let forbidden = dispatch(register_current(3, 999)).await;
+    assert!(matches!(
+        forbidden.result, Some(api_response::Result::Error(error))
+            if error.code == 403 && error.message.ends_with("DEVICE_TOKEN_OWNER_PROOF_INVALID")
+    ));
+    assert!(endpoints.find(&first.key).await.unwrap().is_some());
+
+    let rotated = dispatch(register_current(4, sibling.user_id)).await;
+    let Some(api_response::Result::Data(bytes)) = rotated.result else {
+        panic!("rotation must accept a server-verified sibling: {rotated:?}");
+    };
+    let rotated = AccountRegisterDeviceResponse::decode(bytes.as_slice()).unwrap();
+    assert!(endpoints.find(&first.key).await.unwrap().is_none());
+    let current = endpoints
+        .list_for_owner(&owner(scope.user_id))
+        .await
+        .unwrap();
+    let [current] = current.as_slice() else {
+        panic!("exactly one current token");
+    };
+    assert_eq!(
+        current.owner_snapshot,
+        [owner(scope.user_id).owner, owner(sibling.user_id).owner].into()
+    );
+    assert_eq!(rotated.endpoint_version, Some(current.version));
+
+    let unregister = |request_id, other_uid, expected_version| ApiRequest {
+        request_id,
+        method_id: ApiMethodId::ApiAccountUnregisterdevice as i32,
+        app_id: scope.app_id,
+        params: AccountUnregisterDeviceRequest {
+            token_type: 2,
+            token: "second-push-token".into(),
+            other_uids: vec![other_uid],
+            expected_version,
+        }
+        .encode_to_vec(),
+        ..Default::default()
+    };
+    let removed = dispatch(unregister(5, sibling.user_id, rotated.endpoint_version)).await;
+    let Some(api_response::Result::Data(bytes)) = removed.result else {
+        panic!("restricted removal must delete the caller owner relation: {removed:?}");
+    };
+    assert!(
+        AccountUnregisterDeviceResponse::decode(bytes.as_slice())
+            .unwrap()
+            .result
+    );
+    assert!(endpoints
+        .list_for_owner(&owner(scope.user_id))
+        .await
+        .unwrap()
+        .is_empty());
+    let remaining = endpoints.find(&current.key).await.unwrap().unwrap();
+    assert_eq!(
+        remaining.owner_snapshot,
+        [owner(sibling.user_id).owner].into()
+    );
+    let sibling_connection = "device-token-wire2-sibling";
+    bind_envelope_test_connection(&server, &sibling, sibling_connection, static_key, true).await;
+    let removed = server
+        .dispatch_connection_request(
+            sibling_connection,
+            sibling.device_id,
+            sibling.protocol_session_id,
+            unregister(6, scope.user_id, Some(remaining.version)),
+        )
+        .await;
+    let Some(api_response::Result::Data(bytes)) = removed.result else {
+        panic!("last authorized owner removes the endpoint: {removed:?}");
+    };
+    assert!(
+        AccountUnregisterDeviceResponse::decode(bytes.as_slice())
+            .unwrap()
+            .result
+    );
+    assert!(endpoints.find(&current.key).await.unwrap().is_none());
+
+    admin
+        .batch_execute(&format!(
+        "UPDATE public.auth_refresh_sessions SET revoked_at = now() WHERE auth_session_id = '{}'",
+        scope.auth_session_id
+    ))
+        .unwrap();
+    let revoked = dispatch(register_current(7, sibling.user_id)).await;
+    assert!(matches!(
+        revoked.result, Some(api_response::Result::Error(error))
+            if error.message.contains("authorization session inactive")
+    ));
+    assert!(endpoints.find(&current.key).await.unwrap().is_none());
 }

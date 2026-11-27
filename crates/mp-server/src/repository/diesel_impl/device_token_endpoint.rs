@@ -212,7 +212,7 @@ impl DeviceTokenEndpointRepository for DieselDeviceTokenEndpointRepository {
         tokio::task::spawn_blocking(move || {
             let mut connection = pool.get()?;
             ensure_schema(&mut connection, dialect)?;
-            transaction(&mut connection, dialect, |connection| {
+            let unregister = |connection: &mut crate::db::DbConnection| {
                 acquire_endpoint_lock(connection, dialect, &key)?;
                 let Some(current) = load_endpoint(connection, dialect, &key)? else {
                     return Ok(false);
@@ -234,7 +234,12 @@ impl DeviceTokenEndpointRepository for DieselDeviceTokenEndpointRepository {
                 remaining.remove(&caller);
                 persist_owner_reduction(connection, dialect, &key, current.version, &remaining)?;
                 Ok(true)
-            })
+            };
+            #[cfg(feature = "diesel-backend")]
+            if dialect == DeviceTokenEndpointSqlDialect::Postgres {
+                return super::TenantTx::run(&mut connection, key.tenant_id, unregister);
+            }
+            transaction(&mut connection, dialect, unregister)
         })
         .await
         .map_err(join_error)?
@@ -251,6 +256,12 @@ impl DeviceTokenEndpointRepository for DieselDeviceTokenEndpointRepository {
         tokio::task::spawn_blocking(move || {
             let mut connection = pool.get()?;
             ensure_schema(&mut connection, dialect)?;
+            #[cfg(feature = "diesel-backend")]
+            if dialect == DeviceTokenEndpointSqlDialect::Postgres {
+                return super::TenantTx::run(&mut connection, key.tenant_id, |tx| {
+                    load_endpoint(tx, dialect, &key)
+                });
+            }
             load_endpoint(&mut connection, dialect, &key)
         })
         .await

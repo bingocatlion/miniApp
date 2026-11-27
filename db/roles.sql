@@ -299,6 +299,10 @@ BEGIN
     GRANT USAGE ON SCHEMA mp_im TO ab_im_app;
     GRANT EXECUTE ON FUNCTION mp_im.plain_dm_allowed(uuid,bigint,bigint,bigint) TO ab_im_app;
   END IF;
+  IF to_regprocedure('mp_im.read_device_push_owners(uuid,bigint,bigint,bigint,bigint,uuid)') IS NOT NULL THEN
+    GRANT USAGE ON SCHEMA mp_im TO ab_im_app;
+    GRANT EXECUTE ON FUNCTION mp_im.read_device_push_owners(uuid,bigint,bigint,bigint,bigint,uuid) TO ab_im_app;
+  END IF;
   IF to_regprocedure('mp_im.read_host_push_credential(uuid,bigint,text)') IS NOT NULL THEN
     GRANT USAGE ON SCHEMA mp_im TO ab_im_app;
     GRANT EXECUTE ON FUNCTION mp_im.read_host_push_credential(uuid,bigint,text) TO ab_im_app;

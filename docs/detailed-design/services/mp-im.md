@@ -335,6 +335,8 @@ IM 的凭据查找调用 `mp_im.read_host_push_credential(tenant_id, app_id, pro
 
 PostgreSQL 原生换绑入口按租户、宿主、设备、令牌类型和沙箱环境串行。新端点登记、旧端点的该设备关系移除和失效 outbox 记录在同一租户事务提交。旧令牌仍属于另一设备时保留该关系。再次使用已删除的物理令牌时，从既有失效记录继续递增版本。迁移 0123 用复合索引查找该设备的历史端点。
 
+在 PostgreSQL 的 Wire2 验收装配中，`account.registerDevice` 和 `account.unregisterDevice` 使用连接中已经验证的租户、宿主、账号与设备。0124 的 `mp_im.read_device_push_owners` 只在当前授权有效时返回该设备的活跃账号 ID，客户端 `other_uids` 必须与服务器结果一致。解绑请求携带登记返回的 `endpoint_version`，在租户事务中移除当前账号的绑定。公开路由由 RPC 清单中的数据库及 SDK 验收门禁控制。
+
 PostgreSQL IM 节点的首次外推与重试共用 `PostgresCredentialSource`。每次交付先读取已提交版本，按宿主、通道、版本和协议环境缓存 APNs 或 FCM 实例五分钟。版本 2 替换版本 1 后，下一次交付立即用版本 2。删除或停用使宿主进入无凭据状态。历史映射可使用进程级通道配置。
 
 例如已配置凭据的宿主收到新消息提醒，供应商请求只带固定通知标题、`type=im` 及已提供的 `session_ref`、`unread` 路由字段。调用前剔除消息预览、发件人、会话名称与其他自定义字段。APNs 主机选择使用发送范围对应的环境，已登记端点采用其沙箱标志。

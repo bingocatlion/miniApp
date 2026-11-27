@@ -4,7 +4,7 @@
 //! being available. The authentication-owned owner authority supplies the
 //! server-verified same-device proof for `other_uids`.
 
-// Staged adapter: not registered until the owner-authority wiring lands; only unit tests drive it today.
+// The production gateway remains gated by the public device-token acceptance inventory.
 #![cfg_attr(not(test), allow(dead_code))]
 
 use async_trait::async_trait;
@@ -22,8 +22,8 @@ use im_protocol::server::rpc::{RpcCancellationToken, RpcHandler, RpcHandlerFutur
 use prost::Message;
 use uuid::Uuid;
 
+use crate::messaging::auth_handlers::auth_session_scope_from_context;
 use crate::messaging::gateway::method_registry::{MethodMeta, MethodRegistry};
-use crate::messaging::tenant_app_scope::require_tenant_app_scope;
 use crate::repository::{
     AuthRefreshSessionFilter, AuthRefreshSessionRepository, AuthSessionScope, DevicePushTokenScope,
     DeviceTokenEndpointRepository, Pagination, RepositoryError, TenantAppMappingRepository,
@@ -40,8 +40,7 @@ use crate::services::device_token_registration::{
 /// Authentication-owned source of same-device owner evidence.
 ///
 /// Implementations must derive the scope from the authenticated session, not
-/// from the request payload. No production implementation is supplied until
-/// that authority exists in the authentication service.
+/// from the request payload.
 #[async_trait]
 pub(crate) trait DevicePushOwnerAuthority: Send + Sync {
     async fn issue_scope(
@@ -158,7 +157,73 @@ impl DevicePushOwnerAuthority for AuthSessionDevicePushOwnerAuthority {
     }
 }
 
-/// Typed Account device-token handlers waiting for owner-authority wiring.
+/// Reads only the active owner IDs for a verified device from the restricted IM pool.
+#[cfg(feature = "diesel-backend")]
+struct PostgresDevicePushOwnerAuthority {
+    pool: crate::db::DbPool,
+}
+
+#[cfg(feature = "diesel-backend")]
+#[async_trait]
+impl DevicePushOwnerAuthority for PostgresDevicePushOwnerAuthority {
+    async fn issue_scope(
+        &self,
+        context: &RpcContext,
+    ) -> ProtocolResult<ServerIssuedDevicePushOwnerScope> {
+        use crate::repository::diesel_impl::TenantTx;
+        use diesel::prelude::*;
+        use diesel::sql_types::{BigInt, Uuid as SqlUuid};
+
+        #[derive(QueryableByName)]
+        struct Owner {
+            #[diesel(sql_type = BigInt)]
+            user_id: i64,
+        }
+
+        let scope = auth_session_scope_from_context(context)?;
+        let pool = self.pool.clone();
+        let checked = scope.clone();
+        let owners = tokio::task::spawn_blocking(move || {
+            let mut conn = pool.get()?;
+            TenantTx::run(&mut conn, checked.tenant_id, |tx| {
+                Ok(diesel::sql_query(
+                    "SELECT user_id FROM mp_im.read_device_push_owners($1,$2,$3,$4,$5,$6)",
+                )
+                .bind::<SqlUuid, _>(checked.tenant_id)
+                .bind::<BigInt, _>(checked.app_id)
+                .bind::<BigInt, _>(checked.user_id)
+                .bind::<BigInt, _>(checked.device_id)
+                .bind::<BigInt, _>(checked.protocol_session_id)
+                .bind::<SqlUuid, _>(checked.auth_session_id)
+                .load::<Owner>(tx)?)
+            })
+        })
+        .await
+        .map_err(|error| {
+            map_owner_authority_repository_error(RepositoryError::Internal(error.to_string()))
+        })?
+        .map_err(map_owner_authority_repository_error)?;
+        if owners.is_empty() {
+            return Err(ProtocolError::AuthenticationFailed(
+                "authorization session inactive".into(),
+            ));
+        }
+        ServerIssuedDevicePushOwnerScope::from_server(
+            scope.tenant_id,
+            scope.app_id,
+            scope.user_id,
+            scope.device_id,
+            owners
+                .into_iter()
+                .map(|owner| owner.user_id)
+                .filter(|&user_id| user_id != scope.user_id)
+                .collect(),
+        )
+        .map_err(map_registration_validation_error)
+    }
+}
+
+/// Typed Account device-token handlers backed by verified owner evidence.
 pub(crate) struct DeviceTokenHandlers {
     method: DeviceTokenRpcMethod,
     service: DeviceTokenRegistrationService,
@@ -267,26 +332,27 @@ impl DeviceTokenHandlers {
         &self,
         context: &RpcContext,
     ) -> ProtocolResult<(DevicePushTokenScope, ServerVerifiedDevicePushOwners)> {
-        let app_id = require_tenant_app_scope(context, &*self.tenant_app_mappings)?;
-        let tenant_id = context
-            .tenant_id()
-            .ok_or_else(|| ProtocolError::AuthenticationFailed("tenant scope required".into()))?
-            .parse::<Uuid>()
-            .map_err(|_| ProtocolError::AuthenticationFailed("tenant scope invalid".into()))?;
-        let user_id = context.user_id().ok_or_else(|| ProtocolError::RpcError {
-            code: 401,
-            message: "AUTH_KEY_UNREGISTERED".into(),
-        })?;
+        let scope = auth_session_scope_from_context(context)?;
+        if !self
+            .tenant_app_mappings
+            .is_bound_to_tenant(scope.tenant_id, scope.app_id)
+            .await
+            .map_err(map_owner_authority_repository_error)?
+        {
+            return Err(ProtocolError::AuthenticationFailed(
+                "TENANT_APP_SCOPE_MISMATCH".into(),
+            ));
+        }
         let issued_scope = self.owner_authority.issue_scope(context).await?;
         let owners =
             ServerVerifiedDevicePushOwners::from_authenticated_context(context, &issued_scope)
                 .map_err(map_registration_validation_error)?;
         Ok((
             DevicePushTokenScope {
-                tenant_id,
-                app_id,
-                user_id,
-                device_id: context.device_id(),
+                tenant_id: scope.tenant_id,
+                app_id: scope.app_id,
+                user_id: scope.user_id,
+                device_id: scope.device_id,
             },
             owners,
         ))
@@ -317,7 +383,7 @@ impl DeviceTokenHandlers {
         let request = Self::registration_request(request);
         let endpoint = self
             .service
-            .register(
+            .register_for_device(
                 &*self.endpoint_repository,
                 &*self.key_provider,
                 scope,
@@ -568,6 +634,13 @@ mod tests {
                 created_at: Utc::now(),
                 updated_at: Utc::now(),
             })
+        }
+
+        async fn register_for_device(
+            &self,
+            request: RegisterDeviceTokenEndpoint,
+        ) -> Result<DeviceTokenEndpoint, RepositoryError> {
+            self.register(request).await
         }
 
         async fn unregister(
@@ -1647,4 +1720,24 @@ mod tests {
                 if message == "DEVICE_TOKEN_ENDPOINT_STORE_UNAVAILABLE"
         ));
     }
+}
+
+/// Assembles scoped PostgreSQL token handlers for acceptance of the native RPC path.
+#[cfg(feature = "diesel-backend")]
+pub fn register_postgres_device_token_handlers(
+    registry: &mut MethodRegistry,
+    pool: crate::db::DbPool,
+    key_provider: Arc<dyn DeviceTokenEnvelopeKeyProvider>,
+) -> bool {
+    use crate::repository::diesel_impl::{
+        DieselDeviceTokenEndpointRepository, DieselTenantAppMappingRepository,
+    };
+
+    register_device_token_handlers(
+        registry,
+        Arc::new(DieselDeviceTokenEndpointRepository::new(pool.clone())),
+        key_provider,
+        Arc::new(DieselTenantAppMappingRepository::new(pool.clone())),
+        Arc::new(PostgresDevicePushOwnerAuthority { pool }),
+    )
 }

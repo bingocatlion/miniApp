@@ -253,6 +253,55 @@ impl DeviceTokenRegistrationService {
         R: DeviceTokenEndpointRepository + ?Sized,
         K: DeviceTokenEnvelopeKeyProvider + ?Sized,
     {
+        self.register_with_replacement(
+            repository,
+            key_provider,
+            scope,
+            request,
+            verified_owners,
+            false,
+        )
+        .await
+    }
+
+    /// Persists a registration and retires older bindings in the authenticated device slot.
+    pub async fn register_for_device<R, K>(
+        &self,
+        repository: &R,
+        key_provider: &K,
+        scope: DevicePushTokenScope,
+        request: DevicePushRegistrationRequest,
+        verified_owners: Option<&ServerVerifiedDevicePushOwners>,
+    ) -> Result<DeviceTokenEndpoint, DevicePushRegistrationPersistenceError>
+    where
+        R: DeviceTokenEndpointRepository + ?Sized,
+        K: DeviceTokenEnvelopeKeyProvider + ?Sized,
+    {
+        self.register_with_replacement(
+            repository,
+            key_provider,
+            scope,
+            request,
+            verified_owners,
+            true,
+        )
+        .await
+    }
+
+    /// Reuses encrypted endpoint material and CAS across both registration paths.
+    async fn register_with_replacement<R, K>(
+        &self,
+        repository: &R,
+        key_provider: &K,
+        scope: DevicePushTokenScope,
+        request: DevicePushRegistrationRequest,
+        verified_owners: Option<&ServerVerifiedDevicePushOwners>,
+        replace_for_device: bool,
+    ) -> Result<DeviceTokenEndpoint, DevicePushRegistrationPersistenceError>
+    where
+        R: DeviceTokenEndpointRepository + ?Sized,
+        K: DeviceTokenEnvelopeKeyProvider + ?Sized,
+    {
         let prepared = self
             .prepare_internal(scope.clone(), request.clone(), verified_owners, false)
             .map_err(DevicePushRegistrationPersistenceError::Validation)?;
@@ -311,7 +360,22 @@ impl DeviceTokenRegistrationService {
                     && stored_secret.as_deref()
                         == (!request.secret.is_empty()).then_some(request.secret.as_slice())
                 {
-                    return Ok(existing);
+                    if !replace_for_device {
+                        return Ok(existing);
+                    }
+                    return Ok(repository
+                        .register_for_device(RegisterDeviceTokenEndpoint {
+                            key: existing.key,
+                            encrypted_token: existing.encrypted_token,
+                            token_key_version: existing.token_key_version,
+                            encrypted_secret: existing.encrypted_secret,
+                            secret_key_version: existing.secret_key_version,
+                            no_muted: existing.no_muted,
+                            caller,
+                            owner_snapshot,
+                            expected_version: Some(existing.version),
+                        })
+                        .await?);
                 }
             }
             if request.expected_version.is_none() {
@@ -340,20 +404,23 @@ impl DeviceTokenRegistrationService {
             Some(sealed) => (Some(sealed.envelope), Some(sealed.key_version)),
             None => (None, None),
         };
-        repository
-            .register(RegisterDeviceTokenEndpoint {
-                key,
-                encrypted_token: sealed_token.envelope,
-                token_key_version: sealed_token.key_version,
-                encrypted_secret,
-                secret_key_version,
-                no_muted: prepared.mode.no_muted,
-                caller,
-                owner_snapshot,
-                expected_version: request.expected_version,
-            })
-            .await
-            .map_err(DevicePushRegistrationPersistenceError::Repository)
+        let registration = RegisterDeviceTokenEndpoint {
+            key,
+            encrypted_token: sealed_token.envelope,
+            token_key_version: sealed_token.key_version,
+            encrypted_secret,
+            secret_key_version,
+            no_muted: prepared.mode.no_muted,
+            caller,
+            owner_snapshot,
+            expected_version: request.expected_version,
+        };
+        let endpoint = if replace_for_device {
+            repository.register_for_device(registration).await?
+        } else {
+            repository.register(registration).await?
+        };
+        Ok(endpoint)
     }
 
     /// Remove only the authenticated caller relation from one physical endpoint.
