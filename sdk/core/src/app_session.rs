@@ -73,10 +73,13 @@ impl AppSession {
             crate::time::utc_now(),
             |policy| policy.capabilities.clone(),
         )?;
-        Ok(ReadinessVector {
+        let readiness = ReadinessVector {
             capabilities,
             ..sdk.readiness()
-        })
+        };
+        #[cfg(feature = "im")]
+        let readiness = sdk.bindings.apply_im_readiness(self, readiness)?;
+        Ok(readiness)
     }
 
     /// Verify that the container is still allowed to use the bound application.
@@ -111,6 +114,25 @@ impl AppSession {
         }
         Ok((sdk, user))
     }
+
+    /// Gets a single Wire2 slot for this account generation and admitted container.
+    #[cfg(feature = "im")]
+    pub(crate) fn im_context(
+        &self,
+    ) -> SdkResult<(Arc<MpSdk>, Arc<crate::im::app_runtime::ImSlot>)> {
+        let (sdk, _) = self.oauth_context(&[])?;
+        if sdk.app_im.is_none() {
+            return Err(SdkError::Api {
+                code: 9012,
+                message: "application IM is not configured".into(),
+            });
+        }
+        let (ticket, expires) = sdk
+            .tickets
+            .im_ticket(&self.ticket, self.namespace.app_id())?;
+        let slot = sdk.bindings.im_slot(self, ticket, expires)?;
+        Ok((sdk, slot))
+    }
 }
 
 #[derive(Default)]
@@ -131,6 +153,18 @@ struct BindingState {
 struct BoundApp {
     epoch: u64,
     tokens: HashMap<Vec<String>, Arc<crate::app_token::TokenSlot>>,
+    #[cfg(feature = "im")]
+    closed: tokio_util::sync::CancellationToken,
+    #[cfg(feature = "im")]
+    im: HashMap<[u8; 32], Arc<crate::im::app_runtime::ImSlot>>,
+}
+
+#[cfg(feature = "im")]
+impl Drop for BoundApp {
+    /// Stops every IM connection when the account switches or the app is unbound.
+    fn drop(&mut self) {
+        self.closed.cancel();
+    }
 }
 
 #[derive(Clone, Eq, Hash, PartialEq)]
@@ -212,6 +246,10 @@ impl ApplicationBindings {
             BoundApp {
                 epoch,
                 tokens: HashMap::new(),
+                #[cfg(feature = "im")]
+                closed: Default::default(),
+                #[cfg(feature = "im")]
+                im: HashMap::new(),
             },
         );
         Ok(epoch)
@@ -239,6 +277,52 @@ impl ApplicationBindings {
             .filter(|binding| binding.epoch == session.epoch)
             .ok_or_else(inactive_session)?;
         Ok(Arc::downgrade(binding.tokens.entry(scopes).or_default()))
+    }
+
+    /// Reuses one slot per live launch ticket and prunes expired containers.
+    #[cfg(feature = "im")]
+    fn im_slot(
+        &self,
+        session: &AppSession,
+        ticket: tokio_util::sync::CancellationToken,
+        expires: chrono::DateTime<chrono::Utc>,
+    ) -> SdkResult<Arc<crate::im::app_runtime::ImSlot>> {
+        let mut state = self.state.lock().map_err(|_| registry_unavailable())?;
+        let binding = state
+            .epochs
+            .get_mut(&session.namespace)
+            .filter(|binding| binding.epoch == session.epoch)
+            .ok_or_else(inactive_session)?;
+        binding.im.retain(|_, slot| slot.is_admitted());
+        let lifetime = binding.closed.clone();
+        Ok(binding
+            .im
+            .entry(session.ticket)
+            .or_insert_with(|| {
+                Arc::new(crate::im::app_runtime::ImSlot::new(
+                    lifetime, ticket, expires,
+                ))
+            })
+            .clone())
+    }
+
+    /// Reports the connection associated with the requested container.
+    #[cfg(feature = "im")]
+    fn apply_im_readiness(
+        &self,
+        session: &AppSession,
+        mut value: ReadinessVector,
+    ) -> SdkResult<ReadinessVector> {
+        let state = self.state.lock().map_err(|_| registry_unavailable())?;
+        let binding = state
+            .epochs
+            .get(&session.namespace)
+            .filter(|binding| binding.epoch == session.epoch)
+            .ok_or_else(inactive_session)?;
+        if let Some(slot) = binding.im.get(&session.ticket) {
+            (value.connection, value.im) = slot.readiness();
+        }
+        Ok(value)
     }
 
     /// Remove exactly the requested application; report whether the account still has bindings.

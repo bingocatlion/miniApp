@@ -197,6 +197,42 @@ impl DeviceSessionRepository {
         })
     }
 
+    /// Confirms two live access/session pairs belong to the same SDK OAuth client and device.
+    #[cfg(feature = "im")]
+    pub(crate) fn can_rotate_wire2_user_session(
+        conn: &mut PgConnection,
+        next: &crate::repository::AuthSessionScope,
+        old_access: Uuid,
+        old_device: Uuid,
+        next_device: Uuid,
+        now: DateTime<Utc>,
+    ) -> Result<bool, RepositoryError> {
+        use diesel::sql_types::BigInt;
+
+        #[derive(QueryableByName)]
+        struct Rotation {
+            #[diesel(sql_type = Bool)]
+            allowed: bool,
+        }
+        TenantTx::run(conn, next.tenant_id, |conn| {
+            diesel::sql_query(
+                "SELECT mp_im.can_rotate_wire2_user_session($1,$2,$3,$4,$5,$6,$7,$8,$9) AS allowed",
+            )
+            .bind::<SqlUuid, _>(next.tenant_id)
+            .bind::<BigInt, _>(next.app_id)
+            .bind::<BigInt, _>(next.user_id)
+            .bind::<BigInt, _>(next.device_id)
+            .bind::<SqlUuid, _>(old_access)
+            .bind::<SqlUuid, _>(old_device)
+            .bind::<SqlUuid, _>(next.auth_session_id)
+            .bind::<SqlUuid, _>(next_device)
+            .bind::<Timestamptz, _>(now)
+            .get_result::<Rotation>(conn)
+            .map(|row| row.allowed)
+            .map_err(RepositoryError::from)
+        })
+    }
+
     /// Reads the proof key and active issuer domains inside the authenticated tenant and host.
     pub fn proof_authority(
         conn: &mut PgConnection,

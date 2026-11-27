@@ -118,9 +118,11 @@
   - 2026-11-28 SDK 接收运行时自动在 120 秒续期窗口换取凭据。两个真实种子账号用 121 秒 TTL 验证定时触发、同连接确认与断开终止，Bearer 账号额外验证签名器短暂失败后退避重试。宿主 `AppSession.im()` 装配和 staging 验收继续跟踪。
   - 2026-11-28 Rust 宿主入口 `ImCredentialProvider::connect` 直接走 Auth → WSS → Noise XK → 自动续期。受限 PG17、实际 OAuth 与可信本地证书的 WSS 夹具验证 Bearer 账号首连、信封 v2 与同通道续期。预发和统一宿主 API 继续跟踪。
   - 2026-11-28 UniFFI `ImClient.fromPlatform` 接入上述运行时。实际 WSS 夹具验证原生入口首次调用宿主签名，并在自动续期时再次调用。Kotlin 与 Swift 生成产物均包含构造器和签名接口。
+  - Rust `AppSession.im()` 已接入当前设备和应用的真实 OAuth 凭据。受限 PG17 与 WSS 合同覆盖 v2 首连、同票据复用、替换 `mpat_` 后的同通道重认证、其他客户端拒绝及解绑关连接。预发和各宿主绑定入口继续验收。
 - [ ] 9.3 wire2 连接：Noise_XK 握手、`ClientAuth`、连接内重认证与 resume；验证 20 分钟长连测试中 `connection` 轴保持 `Online`。依赖：f5 任务 6.2
   - 2026-11-28 SDK 接收循环处理 `wire.Authenticate` 控制响应，并等待对应身份和到期时间的 `SESSION`。PG17 和实际网关验证两个种子账号经 SDK 刷新后仍持有同一 Noise 会话；无效令牌被拒绝后正常刷新成功。协议测试覆盖并发刷新、等待 `SESSION` 和更新恢复令牌。20 分钟长连与自动续期验收继续跟踪。
   - 2026-11-28 本地真实 OAuth、PG17 与 Wire2 长连用例耗时 1,202.98 秒并通过。900 秒凭据自动续期一次，其间每 5 秒检查会话对象、认证状态与心跳。公开 `ReadinessVector.connection` 接线和 staging 环境依赖继续跟踪。
+  - 应用会话的 `readiness().connection` 已通过实际 WSS 首连验证为 `Online`。宿主事件桥、消息追平及以应用会话为入口的预发长连继续跟踪。
 - [ ] 9.4 `ImClient.send` 持久发件箱 `imq::v1::{app_id}` 与 `client_message_id` 复用；验证断网发送 3 条恢复后各送达一次
 - [ ] 9.5 `pts` 缺口检测与差量补齐、`im` / `connection` 就绪轴与事件；验证离线 5 条重连补齐用例通过（对 f5 staging）
 - [ ] 9.6 `encryption=e2ee` 返回 9012；验证单测通过

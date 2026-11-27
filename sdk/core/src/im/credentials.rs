@@ -1,9 +1,9 @@
 //! Platform OAuth credential exchange for the Wire2 client.
 
-use std::{future::Future, time::Duration};
+use std::{future::Future, pin::Pin, sync::Arc, time::Duration};
 
 use crate::errors::{Result, SdkError};
-use crate::im_protocol_adapter::ProtocolClientRuntime;
+use crate::im_protocol_adapter::{ProtocolClientRuntime, ReaderTask};
 use crate::platform_adapter::TransportType;
 use crate::transport_manager::TransportConfig;
 use im_protocol::{
@@ -62,6 +62,11 @@ pub struct ImCredentials {
     protocol_token: Zeroizing<String>,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) type CredentialExchange = Pin<Box<dyn Future<Output = Result<ImCredentials>> + Send>>;
+#[cfg(target_arch = "wasm32")]
+pub(crate) type CredentialExchange = Pin<Box<dyn Future<Output = Result<ImCredentials>>>>;
+
 #[derive(serde::Deserialize)]
 struct Envelope {
     code: i32,
@@ -82,25 +87,23 @@ impl ImCredentialProvider {
         noise_private_key: [u8; 32],
         signer: impl ImDeviceSigner + 'static,
     ) -> Result<(ProtocolClientRuntime, watch::Receiver<Option<i64>>)> {
-        let mut device_session = Zeroizing::new(device_session);
-        let mut access_token = access_token.map(Zeroizing::new);
-        let noise_key = Zeroizing::new(noise_private_key);
+        let exchange = self.fixed_exchange(device_session, access_token, noise_private_key, signer);
+        self.connect_with_exchange(app_ref, exchange, None).await
+    }
+
+    /// Opens a channel using the same credential source for the first handshake and renewals.
+    pub(crate) async fn connect_with_exchange(
+        &self,
+        app_ref: &str,
+        exchange: impl Fn() -> CredentialExchange + Send + Sync + 'static,
+        lifetime: Option<ReaderTask>,
+    ) -> Result<(ProtocolClientRuntime, watch::Receiver<Option<i64>>)> {
         if app_ref.trim().is_empty() {
             return Err(SdkError::Config(
                 "platform Wire2 App reference is required".into(),
             ));
         }
-        let initial = self
-            .exchange(
-                &device_session,
-                access_token.as_ref().map(|token| token.as_str()),
-                &noise_key,
-                |proof| {
-                    let signer = &signer;
-                    async move { signer.sign(&proof).await }
-                },
-            )
-            .await?;
+        let initial = exchange().await?;
         let app_id = initial.app_id;
         let runtime = ProtocolClientRuntime::connect_with_client_config(
             TransportConfig {
@@ -130,15 +133,7 @@ impl ImCredentialProvider {
                     "gateway did not negotiate IM envelope v2".into(),
                 ));
             }
-            self.start_renewal(
-                &runtime,
-                initial,
-                std::mem::take(&mut *device_session),
-                access_token
-                    .as_mut()
-                    .map(|token| std::mem::take(&mut **token)),
-                signer,
-            )
+            Self::start_exchange_renewal(&runtime, initial, exchange, lifetime)
         }
         .await;
         match started {
@@ -168,27 +163,63 @@ impl ImCredentialProvider {
         access_token: Option<String>,
         signer: impl ImDeviceSigner + 'static,
     ) -> Result<watch::Receiver<Option<i64>>> {
-        let device_session = Zeroizing::new(device_session);
-        let access_token = access_token.map(Zeroizing::new);
-        initial.require_connected_identity(runtime)?;
-        let noise_key = Zeroizing::new(*initial.noise_private_key);
+        let exchange = self.fixed_exchange(
+            device_session,
+            access_token,
+            *initial.noise_private_key,
+            signer,
+        );
+        Self::start_exchange_renewal(runtime, initial, exchange, None)
+    }
+
+    /// Retains the host-provided credentials for callers who manage the platform account externally.
+    fn fixed_exchange(
+        &self,
+        device_session: String,
+        access_token: Option<String>,
+        noise_private_key: [u8; 32],
+        signer: impl ImDeviceSigner + 'static,
+    ) -> impl Fn() -> CredentialExchange + Send + Sync + 'static {
         let provider = self.clone();
+        let inputs = Arc::new((
+            Zeroizing::new(device_session),
+            access_token.map(Zeroizing::new),
+            Zeroizing::new(noise_private_key),
+            signer,
+        ));
+        move || {
+            let provider = provider.clone();
+            let inputs = inputs.clone();
+            Box::pin(async move {
+                let (device, access, noise_key, signer) = &*inputs;
+                provider
+                    .exchange(
+                        device,
+                        access.as_ref().map(|token| token.as_str()),
+                        noise_key,
+                        |proof| async move { signer.sign(&proof).await },
+                    )
+                    .await
+            })
+        }
+    }
+
+    /// Starts one reader and hands each refresh to its original credential source.
+    fn start_exchange_renewal(
+        runtime: &ProtocolClientRuntime,
+        initial: ImCredentials,
+        exchange: impl Fn() -> CredentialExchange + Send + Sync + 'static,
+        lifetime: Option<ReaderTask>,
+    ) -> Result<watch::Receiver<Option<i64>>> {
+        initial.require_connected_identity(runtime)?;
         let connection = runtime.clone();
         let (confirmed, observer) = watch::channel(None);
-        runtime.start_receive_loop_with(Box::pin(async move {
-            let exchange = || {
-                provider.exchange(
-                    &device_session,
-                    access_token.as_ref().map(|token| token.as_str()),
-                    &noise_key,
-                    |proof| {
-                        let signer = &signer;
-                        async move { signer.sign(&proof).await }
-                    },
-                )
-            };
-            drive_renewal(&connection, initial, exchange, confirmed).await;
-        }))?;
+        runtime.start_receive_loop_with(
+            Box::pin(async move {
+                drive_renewal(&connection, initial, exchange, confirmed).await;
+            }),
+            lifetime,
+        )?;
         Ok(observer)
     }
 

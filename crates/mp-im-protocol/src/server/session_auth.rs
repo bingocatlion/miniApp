@@ -121,6 +121,24 @@ pub trait SessionAuthenticator: Send + Sync {
         let _ = identity;
         Box::pin(async { Ok(()) })
     }
+
+    /// Checks an authorization rotation for an otherwise identical authenticated principal.
+    fn verify_platform_rotation<'a>(
+        &'a self,
+        _bound: &'a AuthenticatedIdentity,
+        _candidate: &'a AuthenticatedIdentity,
+    ) -> AuthFuture<'a, ()> {
+        Box::pin(async { Err(account_switch_forbidden()) })
+    }
+}
+
+/// The current Noise channel is never used to change accounts.
+fn account_switch_forbidden() -> Status {
+    Status {
+        code: error_code::PERMISSION_DENIED,
+        safe_message: "ACCOUNT_SWITCH_FORBIDDEN".into(),
+        ..Default::default()
+    }
 }
 
 /// Detached v2 connection state that can be resumed on another node.
@@ -498,20 +516,24 @@ impl Wire2SessionAuth {
             }
         };
         if let Some(bound) = current {
-            if bound.user_id != identity.user_id
+            let changes_principal = bound.user_id != identity.user_id
                 || bound.app_id != identity.app_id
                 || bound.tenant_id != identity.tenant_id
-                || bound.device_id != identity.device_id
-                || bound.platform_binding != identity.platform_binding
+                || bound.device_id != identity.device_id;
+            let changes_authority = bound.platform_binding != identity.platform_binding
                 || (bound.platform_binding.is_some()
-                    && bound.auth_session_id != identity.auth_session_id)
-            {
-                // wire2-spec §11: one Noise channel never switches accounts (new connection instead)
-                let status = Status {
-                    code: error_code::PERMISSION_DENIED,
-                    safe_message: "ACCOUNT_SWITCH_FORBIDDEN".into(),
-                    ..Default::default()
-                };
+                    && bound.auth_session_id != identity.auth_session_id);
+            let refusal = if changes_principal {
+                Some(account_switch_forbidden())
+            } else if changes_authority {
+                self.authenticator
+                    .verify_platform_rotation(bound, &identity)
+                    .await
+                    .err()
+            } else {
+                None
+            };
+            if let Some(status) = refusal {
                 let frames = session.seal(&authenticate_error_message(wire_request_id, &status))?;
                 return Ok(AuthStep {
                     frames,

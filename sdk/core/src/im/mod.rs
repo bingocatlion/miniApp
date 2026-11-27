@@ -5,5 +5,7 @@
 //! (`messaging_client`, `im_protocol_adapter`, `transport/`, ...) are still at the crate root
 //! behind `im` and move here with f6 group 9.
 
+#[cfg(feature = "updates")]
+pub mod app_runtime;
 pub mod credentials;
 pub mod sync;

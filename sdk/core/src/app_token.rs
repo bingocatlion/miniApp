@@ -87,7 +87,17 @@ impl AppSession {
 impl AppTokenProvider {
     /// Acquires the SDK sub-client's access receipt, reusing a current grant if available.
     pub async fn current(&self) -> SdkResult<Arc<AppAccessToken>> {
-        self.get(None).await
+        self.get(None, Duration::ZERO).await
+    }
+
+    /// Renews before the access receipt would shorten an IM credential's renewal window.
+    #[cfg(feature = "im")]
+    pub(crate) async fn current_for(&self, minimum: Duration) -> SdkResult<Arc<AppAccessToken>> {
+        let receipt = self.get(None, minimum).await?;
+        if receipt.expires.saturating_duration_since(Instant::now()) <= minimum {
+            return Err(auth_rejected(1101));
+        }
+        Ok(receipt)
     }
 
     /// Runs a trusted request with an access receipt, retrying once after code 1101.
@@ -113,14 +123,18 @@ impl AppTokenProvider {
         if !Weak::ptr_eq(&self.slot, &rejected.slot) {
             return Err(inactive());
         }
-        self.get(Some(rejected)).await
+        self.get(Some(rejected), Duration::ZERO).await
     }
 
     /// Checks app authority before using the cache or performing a grant request.
-    async fn get(&self, rejected: Option<&AppAccessToken>) -> SdkResult<Arc<AppAccessToken>> {
+    async fn get(
+        &self,
+        rejected: Option<&AppAccessToken>,
+        minimum: Duration,
+    ) -> SdkResult<Arc<AppAccessToken>> {
         let (sdk, user) = self.app.oauth_context(&self.scopes)?;
         let slot = self.slot.upgrade().ok_or_else(inactive)?;
-        let receipt = match slot.acquire(rejected)? {
+        let receipt = match slot.acquire(rejected, minimum)? {
             Acquisition::Cached(receipt) => receipt,
             Acquisition::Wait(mut changes) => changes
                 .wait_for(Option::is_some)
@@ -375,13 +389,21 @@ enum Acquisition {
 
 impl TokenSlot {
     /// Moves the refresh secret out of the cache before the network outcome is known.
-    fn acquire(self: &Arc<Self>, rejected: Option<&AppAccessToken>) -> SdkResult<Acquisition> {
+    fn acquire(
+        self: &Arc<Self>,
+        rejected: Option<&AppAccessToken>,
+        minimum: Duration,
+    ) -> SdkResult<Acquisition> {
         let mut state = self.0.lock().map_err(|_| inactive())?;
         if let Some(flight) = &state.flight {
             return Ok(Acquisition::Wait(flight.0.subscribe()));
         }
         if let Some(grant) = &state.ready {
-            if Instant::now() < grant.receipt.expires
+            if grant
+                .receipt
+                .expires
+                .saturating_duration_since(Instant::now())
+                > minimum
                 && !rejected.is_some_and(|old| std::ptr::eq(old, grant.receipt.as_ref()))
             {
                 return Ok(Acquisition::Cached(grant.receipt.clone()));

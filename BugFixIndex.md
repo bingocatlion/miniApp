@@ -232,3 +232,4 @@
 | 2026-11-28 | BF-20261128-13 | 原生 SDK 无法连接平台签发的 WSS 地址 | IM WebSocket TLS | TLS feature 仅覆盖 HTTP 客户端 | TLS 首包、真实 WSS 首连和续期 | [详情](docs/bugfix/BugFix-20261128-im-platform-wss.md) |
 | 2026-11-28 | BF-20261128-14 | 无默认 feature 构建缺少宿主签名库 | mp-server 宿主签名 | 公共签名模块已共享内核，依赖仍由数据库 feature 激活 | 最小构建及共享签名向量 | [详情](docs/bugfix/BugFix-20261128-host-signature-feature-dependency.md) |
 | 2026-11-28 | BF-20261128-15 | 清单令牌轮换暂时失败导致启动中断 | Rust SDK 分发凭据 | 轮换入口直接返回依赖错误，未检查旧令牌的有效期 | 签名 HTTP 的 1003 回退与 3400 拒绝 | [详情](docs/bugfix/BugFix-20261128-manifest-rotation-fallback.md) |
+| 2026-11-28 | BF-20261128-16 | 应用 OAuth 轮换后 Wire2 原连接拒绝续期 | IM Wire2、Rust SDK | 重认证把访问令牌记录视为不可更换的通道身份 | 受限 PG17、真实 WSS 同通道更新及跨客户端拒绝 | [详情](docs/bugfix/BugFix-20261128-im-app-wire2-oauth-rotation.md) |

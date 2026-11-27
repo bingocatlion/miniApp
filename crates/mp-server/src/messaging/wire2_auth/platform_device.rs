@@ -233,4 +233,58 @@ impl SessionAuthenticator for PlatformSessionAuthenticator {
     fn revalidate<'a>(&'a self, identity: &'a AuthenticatedIdentity) -> AuthFuture<'a, ()> {
         Box::pin(async move { self.read_authority(identity).await.map(|_| ()) })
     }
+
+    /// Allows a new bearer only for the same live OAuth client, device and Noise key.
+    fn verify_platform_rotation<'a>(
+        &'a self,
+        bound: &'a AuthenticatedIdentity,
+        candidate: &'a AuthenticatedIdentity,
+    ) -> AuthFuture<'a, ()> {
+        Box::pin(async move {
+            let previous = scope_of(bound).ok_or_else(credentials_rejected)?;
+            let next = scope_of(candidate).ok_or_else(credentials_rejected)?;
+            let (Some(old_binding), Some(next_binding)) =
+                (bound.platform_binding, candidate.platform_binding)
+            else {
+                return Err(credentials_rejected());
+            };
+            let (Some(old_device), Some(next_device)) = (
+                old_binding.device_auth_session_id,
+                next_binding.device_auth_session_id,
+            ) else {
+                return Err(credentials_rejected());
+            };
+            let now = self.clock.now();
+            if old_binding.noise_key_hash != next_binding.noise_key_hash
+                || bound.session_expires_at_us <= now.timestamp_micros()
+                || candidate.session_expires_at_us <= now.timestamp_micros()
+            {
+                return Err(credentials_rejected());
+            }
+            let pool = self.pool.clone();
+            let task = tokio::task::spawn_blocking(move || {
+                let mut conn = pool
+                    .get_timeout(Duration::from_secs(1))
+                    .map_err(RepositoryError::from)?;
+                DeviceSessionRepository::can_rotate_wire2_user_session(
+                    &mut conn,
+                    &next,
+                    previous.auth_session_id,
+                    old_device,
+                    next_device,
+                    now,
+                )
+            });
+            let allowed = tokio::time::timeout(Duration::from_secs(1), task)
+                .await
+                .map_err(|_| auth_unavailable())?
+                .map_err(|_| auth_unavailable())?
+                .map_err(|_| auth_unavailable())?;
+            if allowed {
+                Ok(())
+            } else {
+                Err(credentials_rejected())
+            }
+        })
+    }
 }

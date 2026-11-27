@@ -238,6 +238,12 @@ impl DeviceSessionProvider {
         self.session(host_user_token, None).await
     }
 
+    /// Shares the registered signing port with the platform IM proof exchange.
+    #[cfg(all(feature = "updates", feature = "im"))]
+    pub(crate) fn signer(&self) -> Arc<dyn DeviceSigner> {
+        self.signer.clone()
+    }
+
     /// Borrow or renew the currently bound account without taking a new host identity.
     #[cfg(feature = "updates")]
     pub(crate) async fn current_bound(&self, user_ref: &str) -> SdkResult<Arc<DeviceSession>> {

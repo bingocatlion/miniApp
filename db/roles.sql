@@ -332,6 +332,12 @@ BEGIN
     GRANT EXECUTE ON FUNCTION mp_im.prepare_user_credentials(uuid,bytea,bytea,uuid,mp_platform.environment,bigint,timestamptz) TO mp_auth_app;
     GRANT EXECUTE ON FUNCTION mp_im.read_platform_wire2_user_session(uuid,uuid,uuid,bigint,bigint,bigint,timestamptz) TO ab_im_app;
   END IF;
+  IF to_regprocedure('mp_im.can_rotate_wire2_user_session(uuid,bigint,bigint,bigint,uuid,uuid,uuid,uuid,timestamptz)') IS NOT NULL THEN
+    REVOKE EXECUTE ON FUNCTION mp_im.can_rotate_wire2_user_session(
+      uuid,bigint,bigint,bigint,uuid,uuid,uuid,uuid,timestamptz) FROM mp_im_app;
+    GRANT EXECUTE ON FUNCTION mp_im.can_rotate_wire2_user_session(
+      uuid,bigint,bigint,bigint,uuid,uuid,uuid,uuid,timestamptz) TO ab_im_app;
+  END IF;
   IF to_regprocedure('mp_im.read_protocol_user_profile(uuid,bigint,bigint)') IS NOT NULL THEN
     GRANT USAGE ON SCHEMA mp_im TO ab_im_app;
     GRANT EXECUTE ON FUNCTION mp_im.read_protocol_user_profile(uuid,bigint,bigint) TO ab_im_app;

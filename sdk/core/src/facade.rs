@@ -49,6 +49,8 @@ pub struct MpSdk {
     storage_root: PathBuf,
     sign_key: Zeroizing<[u8; 32]>,
     device: Option<DeviceSessionProvider>,
+    #[cfg(all(feature = "im", feature = "updates"))]
+    pub(crate) app_im: Option<Arc<crate::im::app_runtime::AppImConfig>>,
     #[cfg(feature = "updates")]
     pub(crate) tickets: crate::mini_updates::launch::TicketBook,
     #[cfg(feature = "updates")]
@@ -199,6 +201,8 @@ pub struct MpSdkBuilder {
     config: MpConfig,
     auth_issuer: Option<String>,
     device: Option<DeviceConfig>,
+    #[cfg(all(feature = "im", feature = "updates"))]
+    app_im: Option<Arc<crate::im::app_runtime::AppImConfig>>,
     #[cfg(not(target_arch = "wasm32"))]
     runtime: Option<Handle>,
 }
@@ -216,6 +220,8 @@ impl MpSdkBuilder {
             config,
             auth_issuer: None,
             device: None,
+            #[cfg(all(feature = "im", feature = "updates"))]
+            app_im: None,
             #[cfg(not(target_arch = "wasm32"))]
             runtime: None,
         }
@@ -237,6 +243,15 @@ impl MpSdkBuilder {
         self
     }
 
+    /// Configures the host's Wire2 app reference and persistent, independent Noise device key.
+    #[cfg(all(feature = "im", feature = "updates"))]
+    pub fn im_wire2(mut self, app_ref: &str, noise_key: [u8; 32]) -> Self {
+        self.app_im = Some(Arc::new(crate::im::app_runtime::AppImConfig::new(
+            app_ref, noise_key,
+        )));
+        self
+    }
+
     /// Use a host executor in place of an SDK-owned native runtime.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn runtime(mut self, runtime: Handle) -> Self {
@@ -254,6 +269,10 @@ impl MpSdkBuilder {
         } = self.config;
         let base_url = parse_origin(&base_url)?;
         let issuer = self.auth_issuer.as_deref().map(parse_origin).transpose()?;
+        #[cfg(all(feature = "im", feature = "updates"))]
+        if let Some(im) = &self.app_im {
+            im.validate()?;
+        }
         validate_host_credentials(&host_key, &host_secret)?;
         let storage_root = normalize_storage_root(&storage_root)?;
         let sign_key = derive_and_clear_host_secret(&host_key, &mut host_secret);
@@ -279,7 +298,12 @@ impl MpSdkBuilder {
                 self.runtime.as_ref().map(Handle::id) == instance.runtime.borrowed_id();
             #[cfg(target_arch = "wasm32")]
             let same_runtime = true;
+            #[cfg(all(feature = "im", feature = "updates"))]
+            let same_im = self.app_im.as_deref() == instance.app_im.as_deref();
+            #[cfg(not(all(feature = "im", feature = "updates")))]
+            let same_im = true;
             if same_runtime
+                && same_im
                 && host_key == instance.host_key
                 && &base_url == instance.base_url()
                 && issuer.as_ref().unwrap_or(&base_url) == instance.auth_issuer()
@@ -312,6 +336,8 @@ impl MpSdkBuilder {
             device: device.map(|(metadata, signer)| {
                 DeviceSessionProvider::configured(weak.clone(), metadata, signer)
             }),
+            #[cfg(all(feature = "im", feature = "updates"))]
+            app_im: self.app_im,
             #[cfg(feature = "updates")]
             tickets: Default::default(),
             #[cfg(feature = "updates")]

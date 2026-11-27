@@ -422,6 +422,18 @@ let response = tokens
 
 ### IM 凭据交换
 
+宿主通过 `MpSdkBuilder::im_wire2` 提供 Wire2 宿主应用引用和独立、持久的 X25519 私钥。已绑定应用调用 `AppSession::im()`，SDK 检查启动票据的 IM 能力及 `im.session` scope，复用登记的设备签名端口。成功后在 `AppSession::readiness()` 报告连接为 `Online`。
+
+```rust,ignore
+let sdk = builder.im_wire2(wire_app_ref, noise_private_key).build().await?;
+let session = sdk.bind_app(app_id, bind_options).await?;
+let im = session.im().await?;
+let runtime = im.runtime()?;
+let renewals = im.subscribe_renewals();
+```
+
+同一应用绑定及容器票据共享连接。续期重新取得适用的 `mpat_` 和设备会话，仍沿用 Noise 通道。网关重查新旧授权，要求同一租户、账号、已登记设备及 OAuth 客户端。关闭票据、票据到期或解绑会停止读取、续期和底层传输。运行时就绪目前报告 `Syncing`，等待消息同步模块提供追平状态。
+
 `ImCredentialProvider` 接收受信任的 Auth origin。使用当前的 `mpdv_` 设备会话。若同时传入小程序 `mpat_`，请求使用 `Authorization: Bearer` 和 `X-Device-Session`。两种方式都会委托宿主使用登记的 Ed25519 设备密钥签名，绑定当前设备会话摘要和独立持久化的 X25519 公钥。
 
 宿主可以直接打开已认证的 IM 运行时。该入口使用 Auth 回执中的 WSS 地址、服务端公钥和协议 App ID，要求网关协商 `im.envelope.v2`。原生 WebSocket 使用系统信任与内置公开根校验证书。
@@ -469,7 +481,7 @@ let renewals = provider.start_renewal(
 
 `renewals` 在每次重认证确认后发布到期时间。普通凭据提前 120 秒续期，寿命不足一个续期窗口的凭据在半程尝试。临时错误从 1 秒开始退避，最长 15 秒，且重试限定在已有凭据有效期内。断开连接时结束续期任务。
 
-浏览器宿主通过同源入口转发 `/oauth2/im:credentials`，遵循 OAuth 面的 CORS 约束。SDK 拒绝跟随重定向。`AppSession.im()` 装配与预发验收继续由 F6 跟踪。
+浏览器宿主通过同源入口转发 `/oauth2/im:credentials`，遵循 OAuth 面的 CORS 约束。SDK 拒绝跟随重定向。F6 继续跟踪浏览器运行时与预发的应用会话验收。
 
 ## 9. 错误类型与 error-codes.md 映射
 

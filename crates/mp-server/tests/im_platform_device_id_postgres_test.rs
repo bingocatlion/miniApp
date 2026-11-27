@@ -621,24 +621,41 @@ async fn should_issue_im_credentials_when_device_session_bound(
     #[case] user_access: bool,
     #[case] demo_user: Option<&str>,
 ) {
-    exercise_bound_platform_credentials(user_access, demo_user, false, None).await;
+    exercise_bound_platform_credentials(user_access, demo_user, false, None, false).await;
 }
 
 /// Exercises the release-length connection with a real clock and standard 900-second credentials.
 #[actix_web::test]
 #[ignore = "20-minute platform IM soak test"]
 async fn should_keep_platform_im_online_for_twenty_minutes() {
-    exercise_bound_platform_credentials(false, Some("sample-alice"), true, None).await;
+    exercise_bound_platform_credentials(false, Some("sample-alice"), true, None, false).await;
 }
 
 /// An SDK host connects to the exact trusted WSS address returned by the real Auth service.
 #[actix_web::test]
 async fn should_open_platform_im_at_issued_wss_endpoint() {
+    run_platform_wss_case("should_open_platform_im_at_issued_wss_endpoint", false).await;
+}
+
+/// The app session obtains its own OAuth bearer and closes the authenticated socket on unbind.
+#[actix_web::test]
+async fn should_open_and_close_bound_app_session_im_over_wss() {
+    run_platform_wss_case("should_open_and_close_bound_app_session_im_over_wss", true).await;
+}
+
+/// Trusts the generated fixture certificate only in the test process.
+async fn run_platform_wss_case(case: &str, app_session: bool) {
     const TLS_DIR_ENV: &str = "MP_TEST_IM_WSS_TLS_DIR";
     if let Some(dir) = std::env::var_os(TLS_DIR_ENV) {
         let directory = std::path::PathBuf::from(dir);
-        exercise_bound_platform_credentials(true, Some("sample-bob"), false, Some(&directory))
-            .await;
+        exercise_bound_platform_credentials(
+            true,
+            Some("sample-bob"),
+            false,
+            Some(&directory),
+            app_session,
+        )
+        .await;
         return;
     }
     let directory = tempfile::tempdir().unwrap();
@@ -667,11 +684,7 @@ async fn should_open_platform_im_at_issued_wss_endpoint() {
         String::from_utf8_lossy(&generated.stderr)
     );
     let test = tokio::process::Command::new(std::env::current_exe().unwrap())
-        .args([
-            "--exact",
-            "should_open_platform_im_at_issued_wss_endpoint",
-            "--nocapture",
-        ])
+        .args(["--exact", case, "--nocapture"])
         .env(TLS_DIR_ENV, directory.path())
         .env("SSL_CERT_FILE", cert)
         .output()
@@ -691,6 +704,7 @@ async fn exercise_bound_platform_credentials(
     demo_user: Option<&str>,
     soak: bool,
     wss: Option<&std::path::Path>,
+    app_session: bool,
 ) {
     use std::{collections::BTreeSet, sync::Arc};
 
@@ -864,10 +878,19 @@ async fn exercise_bound_platform_credentials(
         assert_eq!(user, expected);
     }
     let miniapp = Uuid::now_v7();
-    let access = user_access.then(|| {
+    let miniapp_id = PublicIdKind::MiniApp.encode(miniapp.as_u128());
+    if user_access {
         seed_im_oauth_client(&mut seed, tenant, host, user, miniapp);
-        seed_im_oauth_access(&mut seed, tenant, user, true, now + Duration::seconds(900))
-    });
+    }
+    if app_session {
+        seed.batch_execute(&format!(
+            "UPDATE mp_miniapp.miniapp SET app_id = '{miniapp_id}' WHERE id = '{miniapp}';
+             INSERT INTO mp_auth.scope_catalog (scope, title_i18n, description_i18n, consent_required, tenant_disableable)
+                VALUES ('im.session', '{{}}', '{{}}', true, true) ON CONFLICT (scope) DO NOTHING;"
+        )).unwrap();
+    }
+    let access = (user_access && !app_session)
+        .then(|| seed_im_oauth_access(&mut seed, tenant, user, true, now + Duration::seconds(900)));
 
     let cert_file = keys.path().join("certificate");
     std::fs::write(&cert_file, [0x31; 32]).unwrap();
@@ -990,16 +1013,37 @@ async fn exercise_bound_platform_credentials(
     let issuer = web::Data::new(issuer);
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let origin = format!("http://{}", listener.local_addr().unwrap());
+    let binding_fixture = app_session.then(|| AppImBindingFixture {
+        app_id: miniapp_id.clone(),
+        user_ref: PublicIdKind::EndUser.encode(user.as_u128()),
+        device_ref: PublicIdKind::DeviceKey.encode(device.as_u128()),
+        session: session.token.expose().to_owned(),
+        manifest: OpaqueToken::generate(TokenPrefix::Manifest)
+            .unwrap()
+            .expose()
+            .to_owned(),
+        ticket: OpaqueToken::generate(TokenPrefix::LaunchTicket)
+            .unwrap()
+            .expose()
+            .to_owned(),
+        verifying_key: device_signer.verifying_key(),
+    });
     let http = {
         let verifier = verifier.clone();
         let issuer = issuer.clone();
         let chains = chains.clone();
         let served = served.clone();
+        let binding_fixture = binding_fixture.clone();
         actix_web::HttpServer::new(move || {
             App::new()
                 .app_data(verifier.clone())
                 .app_data(issuer.clone())
-                .configure(|cfg| surfaces::configure(cfg, &served, &chains, surfaces::mount_all))
+                .configure(|cfg| {
+                    if let Some(binding) = &binding_fixture {
+                        binding.mount(cfg);
+                    }
+                    surfaces::configure(cfg, &served, &chains, surfaces::mount_all);
+                })
         })
         .workers(1)
         .listen(listener)
@@ -1027,6 +1071,113 @@ async fn exercise_bound_platform_credentials(
         )
     };
     if let Some((_, gateway, gateway_task)) = tls_gateway {
+        if app_session {
+            let config_secret = mp_kernel::host_key::GeneratedHostKey::generate().unwrap();
+            let sdk = mp_sdk_core::MpSdkBuilder::new(mp_sdk_core::MpConfig {
+                host_key: config_secret.host_key,
+                host_secret: config_secret.secret,
+                base_url: origin.clone(),
+                storage_root: keys.path().join("bound-sdk"),
+            })
+            .device(
+                "bound-device",
+                "ios",
+                Arc::new(AppImSigner(device_signer.clone())),
+            )
+            .im_wire2(&app_ref, noise_private)
+            .build()
+            .await
+            .unwrap();
+            let plan = sdk.prepare_launch(&miniapp_id).await.unwrap();
+            let bound = sdk
+                .bind_app(
+                    &miniapp_id,
+                    mp_sdk_core::app_session::BindOptions {
+                        launch_ticket: plan.ticket.as_deref().unwrap(),
+                        host_user_token: Some(host_token.token.expose()),
+                    },
+                )
+                .await
+                .unwrap();
+            let im = bound.im().await.unwrap();
+            let second = bound.im().await.unwrap();
+            assert!(Arc::ptr_eq(&im, &second));
+            let runtime = im.runtime().unwrap().clone();
+            assert_eq!(runtime.app_id().unwrap(), app_id);
+            assert_eq!(
+                bound.readiness().unwrap().connection,
+                mp_sdk_core::readiness::ConnectionState::Online
+            );
+            let client = runtime.client();
+            let channel = client.session_handle().unwrap();
+            let other = OpaqueToken::generate(TokenPrefix::AccessToken).unwrap();
+            let other_digest = hex::encode(other.hash());
+            let other_until = now + Duration::minutes(10);
+            seed.batch_execute(&format!(
+                "INSERT INTO mp_auth.oauth_client(tenant_id, miniapp_id, environment, client_id)
+                 VALUES ('{tenant}', '{miniapp}', 'production', '{miniapp_id}');
+                 INSERT INTO mp_auth.access_token
+                   (token_hash, tenant_id, kind, user_id, client_id, scopes, expires_at)
+                 VALUES (decode('{other_digest}', 'hex'), '{tenant}', 'user', '{user}',
+                         '{miniapp_id}', ARRAY['im.session'], '{other_until}');"
+            ))
+            .unwrap();
+            let other = provider
+                .exchange(
+                    session.token.expose(),
+                    Some(other.expose()),
+                    &noise_private,
+                    |input| std::future::ready(Ok(device_signer.sign(&input).to_bytes())),
+                )
+                .await
+                .unwrap();
+            assert!(other.reauthenticate(&runtime).await.is_err());
+            assert!(Arc::ptr_eq(
+                &channel.session,
+                &client.session_handle().unwrap().session
+            ));
+            let mut renewed = im.subscribe_renewals();
+            let tokens = bound.token_provider(&["im.session"]).unwrap();
+            let prior = tokens.current().await.unwrap();
+            let next = tokens.refresh_expired(&prior).await.unwrap();
+            assert!(prior.access_token() != next.access_token());
+            tokio::time::timeout(
+                std::time::Duration::from_secs(5),
+                renewed.wait_for(Option::is_some),
+            )
+            .await
+            .unwrap()
+            .unwrap();
+            assert!(Arc::ptr_eq(
+                &channel.session,
+                &client.session_handle().unwrap().session
+            ));
+            let accessed = diesel::sql_query(format!(
+                "SELECT count(*) AS total FROM mp_auth.access_token WHERE tenant_id = '{tenant}'
+                   AND origin_code_id IS NOT NULL AND im_session_id IS NOT NULL"
+            ))
+            .get_result::<AllocationCount>(&mut seed)
+            .unwrap();
+            assert_eq!(accessed.total, 2);
+
+            sdk.unbind_app(&miniapp_id, true).await.unwrap();
+            assert_eq!(im.runtime().err().unwrap().error_code(), 9010);
+            tokio::time::timeout(std::time::Duration::from_secs(3), async {
+                while runtime.connection_state().await
+                    != mp_sdk_core::transport_manager::TransportState::Disconnected
+                {
+                    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+                }
+            })
+            .await
+            .unwrap();
+            gateway.stop(false).await;
+            gateway_task.await.unwrap().unwrap();
+            socket_server.stop().await;
+            http_handle.stop(false).await;
+            http_task.await.unwrap().unwrap();
+            return;
+        }
         use std::sync::atomic::{AtomicUsize, Ordering};
         let signatures = Arc::new(AtomicUsize::new(0));
         let (runtime, mut renewals) = provider
@@ -2074,4 +2225,97 @@ fn should_derive_same_device_id_when_same_device_key() {
     ))
     .unwrap();
     assert_eq!(owner(&mut conn, expected), None);
+}
+
+/// Supplies the same registered host key to launch binding and IM credential proof.
+struct AppImSigner(ed25519_dalek::SigningKey);
+
+#[async_trait::async_trait]
+impl mp_sdk_core::device_session::DeviceSigner for AppImSigner {
+    fn public_key(&self) -> [u8; 32] {
+        self.0.verifying_key().to_bytes()
+    }
+
+    async fn sign(&self, input: &[u8]) -> mp_sdk_core::SdkResult<[u8; 64]> {
+        use ed25519_dalek::Signer;
+        Ok(self.0.sign(input).to_bytes())
+    }
+}
+
+/// Admits the SDK to the PostgreSQL device seeded by the IM gateway fixture.
+#[derive(Clone)]
+struct AppImBindingFixture {
+    app_id: String,
+    user_ref: String,
+    device_ref: String,
+    session: String,
+    manifest: String,
+    ticket: String,
+    verifying_key: ed25519_dalek::VerifyingKey,
+}
+
+impl AppImBindingFixture {
+    /// Provides distribution and device-signing responses before the real OAuth scope.
+    fn mount(&self, cfg: &mut actix_web::web::ServiceConfig) {
+        use actix_web::{web, HttpResponse};
+        use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+        use chrono::{Duration, Utc};
+        use serde_json::{json, Value};
+
+        let encoded = URL_SAFE_NO_PAD.encode([0x77; 32]);
+        for (path, data) in [
+            (
+                "/v1/dist/device:register",
+                json!({
+                    "device_key_ref": self.device_ref, "manifest_token": self.manifest,
+                    "manifest_token_expires_at": (Utc::now() + Duration::days(30)).to_rfc3339()
+                }),
+            ),
+            (
+                "/v1/dist/launch:check",
+                json!({
+                    "allowed": true, "app_id": self.app_id, "launch_ticket": self.ticket,
+                    "ticket_expires_at": (Utc::now() + Duration::hours(1)).to_rfc3339(),
+                    "path": "pages/index", "capabilities": ["im"], "scopes": ["im.session"],
+                    "allowed_domains": {"request": [], "upload": [], "download": [], "socket": []}
+                }),
+            ),
+            (
+                "/oauth2/device:challenge",
+                json!({"challenge":encoded, "expires_in":60}),
+            ),
+        ] {
+            cfg.route(
+                path,
+                web::post().to(move || {
+                    let data = data.clone();
+                    async move { HttpResponse::Ok().json(json!({"code": 0, "data": data})) }
+                }),
+            );
+        }
+        let device = self.clone();
+        cfg.route(
+            "/oauth2/device:session",
+            web::post().to(move |request: web::Json<Value>| {
+                let device = device.clone();
+                async move {
+                    let mut input = vec![0x77; 32];
+                    input.extend_from_slice(b"https://127.0.0.1");
+                    let proof = URL_SAFE_NO_PAD
+                        .decode(request["signature"].as_str().unwrap())
+                        .unwrap();
+                    device
+                        .verifying_key
+                        .verify_strict(
+                            &input,
+                            &ed25519_dalek::Signature::from_slice(&proof).unwrap(),
+                        )
+                        .unwrap();
+                    HttpResponse::Ok().json(json!({"code":0, "data":{
+                    "device_session":device.session, "user_ref":device.user_ref, "expires_in":86400
+                }}))
+                }
+            }),
+        );
+    }
 }

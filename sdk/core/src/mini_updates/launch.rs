@@ -155,6 +155,16 @@ struct TicketRecord {
     selector: String,
     expires_at: DateTime<Utc>,
     policy: LaunchPolicy,
+    #[cfg(feature = "im")]
+    closed: tokio_util::sync::CancellationToken,
+}
+
+#[cfg(feature = "im")]
+impl Drop for TicketRecord {
+    /// Cancels work owned by the container whenever its ticket leaves the registry.
+    fn drop(&mut self) {
+        self.closed.cancel();
+    }
 }
 
 impl TicketRecord {
@@ -216,12 +226,46 @@ impl TicketBook {
         now: DateTime<Utc>,
         read: impl FnOnce(&LaunchPolicy) -> T,
     ) -> SdkResult<T> {
+        self.with_record(digest, app_id, now, |record| read(&record.policy))
+    }
+
+    /// Validates and borrows the exact ticket record for the named application.
+    fn with_record<T>(
+        &self,
+        digest: &[u8; 32],
+        app_id: &str,
+        now: DateTime<Utc>,
+        read: impl FnOnce(&TicketRecord) -> T,
+    ) -> SdkResult<T> {
         let tickets = self.0.lock().map_err(|_| unavailable_ticket_book())?;
         let record = tickets
             .get(digest)
             .filter(|record| record.applies(app_id, now))
             .ok_or_else(ticket_mismatch)?;
-        Ok(read(&record.policy))
+        Ok(read(record))
+    }
+
+    /// Grants IM only to the admitted container and returns its revocation signal.
+    #[cfg(feature = "im")]
+    pub(crate) fn im_ticket(
+        &self,
+        digest: &[u8; 32],
+        app_id: &str,
+    ) -> SdkResult<(tokio_util::sync::CancellationToken, DateTime<Utc>)> {
+        self.with_record(digest, app_id, crate::time::utc_now(), |record| {
+            if !record
+                .policy
+                .capabilities
+                .iter()
+                .any(|value| matches!(value.as_str(), "im" | "im.session"))
+            {
+                return Err(SdkError::Api {
+                    code: 3004,
+                    message: "IM capability not approved".into(),
+                });
+            }
+            Ok((record.closed.clone(), record.expires_at))
+        })?
     }
 
     /// Invalidate only the receipt for the named container.
@@ -310,6 +354,8 @@ impl MpSdk {
         self.tickets.insert(
             digest,
             TicketRecord {
+                #[cfg(feature = "im")]
+                closed: Default::default(),
                 selector: app_id.to_owned(),
                 expires_at: receipt.ticket_expires_at,
                 policy: LaunchPolicy {
@@ -444,6 +490,8 @@ mod tests {
                 book.insert(
                     token.hash(),
                     TicketRecord {
+                        #[cfg(feature = "im")]
+                        closed: Default::default(),
                         selector: app.clone(),
                         expires_at: expiry,
                         policy: LaunchPolicy {

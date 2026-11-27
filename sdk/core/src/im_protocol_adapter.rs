@@ -422,13 +422,23 @@ impl ProtocolClientRuntime {
         manager.disconnect().await
     }
 
+    /// Reports explicit teardown to the owning application lifecycle.
+    #[cfg(feature = "updates")]
+    pub(crate) fn reader_shutdown(&self) -> CancellationToken {
+        self.reader_stop.clone()
+    }
+
     pub fn start_receive_loop(&self) {
-        self.start_reader(None);
+        self.start_reader(None, None);
     }
 
     /// Starts one reader and an attached task which ends with this connection.
-    pub(crate) fn start_receive_loop_with(&self, task: ReaderTask) -> Result<()> {
-        if !self.start_reader(Some(task)) {
+    pub(crate) fn start_receive_loop_with(
+        &self,
+        task: ReaderTask,
+        lifetime: Option<ReaderTask>,
+    ) -> Result<()> {
+        if !self.start_reader(Some(task), lifetime) {
             return Err(SdkError::Config(
                 "IM reader has already started or disconnected".into(),
             ));
@@ -437,11 +447,11 @@ impl ProtocolClientRuntime {
     }
 
     /// Claims the single reader before handing network events to the receive executor.
-    fn start_reader(&self, task: Option<ReaderTask>) -> bool {
+    fn start_reader(&self, task: Option<ReaderTask>, lifetime: Option<ReaderTask>) -> bool {
         if self.reader_stop.is_cancelled() || self.reader_started.swap(true, Ordering::AcqRel) {
             return false;
         }
-        spawn_receive_loop(self.clone(), task);
+        spawn_receive_loop(self.clone(), task, lifetime);
         true
     }
 
@@ -468,13 +478,26 @@ impl ProtocolClientRuntime {
     }
 
     /// Polls the wire reader and SDK catch-up together on the runtime's local executor.
-    async fn receive_with_account_sync(&self, task: Option<ReaderTask>) {
+    async fn receive_with_account_sync(
+        &self,
+        task: Option<ReaderTask>,
+        lifetime: Option<ReaderTask>,
+    ) {
+        let guarded = lifetime.is_some();
+        let lifetime = async {
+            match lifetime {
+                Some(closed) => closed.await,
+                None => std::future::pending::<()>().await,
+            }
+        };
         let companion = async {
             if let Some(task) = task {
                 task.await;
             }
-            // A finished companion must not stop a reader that is still authenticated.
-            std::future::pending::<()>().await;
+            if !guarded {
+                // External hosts retain responsibility for their own connection.
+                std::future::pending::<()>().await;
+            }
         };
         let active = async {
             tokio::select! {
@@ -490,10 +513,14 @@ impl ProtocolClientRuntime {
                 () = companion => {}
             }
         };
-        tokio::select! {
+        let close = tokio::select! {
             biased;
-            () = self.reader_stop.cancelled() => {}
-            () = active => {}
+            () = self.reader_stop.cancelled() => false,
+            () = lifetime => true,
+            () = active => guarded,
+        };
+        if close && self.disconnect().await.is_err() {
+            tracing::debug!("application IM transport already closing");
         }
         self.reader_started.store(false, Ordering::Release);
     }
@@ -938,21 +965,31 @@ fn file_runtime_disposition(messages: &[WireMessage]) -> std::result::Result<(),
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn spawn_receive_loop(client_runtime: ProtocolClientRuntime, task: Option<ReaderTask>) {
+fn spawn_receive_loop(
+    client_runtime: ProtocolClientRuntime,
+    task: Option<ReaderTask>,
+    lifetime: Option<ReaderTask>,
+) {
     std::thread::spawn(move || {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
             .expect("failed to build local runtime for receive_loop");
         let local = tokio::task::LocalSet::new();
-        runtime.block_on(local.run_until(client_runtime.receive_with_account_sync(task)));
+        runtime.block_on(local.run_until(client_runtime.receive_with_account_sync(task, lifetime)));
     });
 }
 
 #[cfg(target_arch = "wasm32")]
-fn spawn_receive_loop(client_runtime: ProtocolClientRuntime, task: Option<ReaderTask>) {
+fn spawn_receive_loop(
+    client_runtime: ProtocolClientRuntime,
+    task: Option<ReaderTask>,
+    lifetime: Option<ReaderTask>,
+) {
     wasm_bindgen_futures::spawn_local(async move {
-        client_runtime.receive_with_account_sync(task).await;
+        client_runtime
+            .receive_with_account_sync(task, lifetime)
+            .await;
     });
 }
 
