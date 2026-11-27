@@ -69,8 +69,10 @@
 
 ## 5. 离线推送（第 7–11 周，BE3）
 
-- [ ] 5.1 在 `mp-identity` 实现 `tenant.host_apps.push_credentials.put/delete`（TenantHostAdmin+ 限名下、KMS 信封、`revision`、审计）；验证 L2 写入 / 非名下 1103 / 非法 provider 1001 三用例通过。依赖：f3 任务 4.1（宿主 App）；f1 任务 4.2（生成的 handler trait）
-- [ ] 5.2 按通道校验凭据字段且任何响应、日志、审计不回显明文；验证缺字段 1001 用例与 `MP_SENTINEL_` 泄漏扫描零命中
+- [x] 5.1 在 `mp-identity` 实现 `tenant.host_apps.push_credentials.put/delete`（TenantHostAdmin+ 限名下、KMS 信封、`revision`、审计）；验证 L2 写入 / 非名下 1103 / 非法 provider 1001 三用例通过。依赖：f3 任务 4.1（宿主 App）；f1 任务 4.2（生成的 handler trait）
+  - 2026-11-27 正式控制台资源使用现有鉴权链和受限 identity PostgreSQL 角色。授权验证包含已分配宿主、同租户管理员、其他宿主 1103、未知通道 1001。开发 KMS 往返、删除后版本连续及审计写入故障回滚已通过。L2 注入控制台令牌验证器，正式控制台登录依赖 F3。
+- [x] 5.2 按通道校验凭据字段且任何响应、日志、审计不回显明文；验证缺字段 1001 用例与 `MP_SENTINEL_` 泄漏扫描零命中
+  - APNs、FCM 与 Harmony NEXT 服务账号的必填字段验证通过。成功与错误响应、脱敏审计、实际 TRACE 日志没有测试哨兵。Harmony 实际投递由 5.5 跟踪。
 - [ ] 5.3 `push/provider.rs` 增加 `CredentialSource`，从 `push_credential` 解密读取并按 `revision` 缓存 5 分钟（design D9），APNs / FCM 改用该来源；验证 `push_bridge_delivery_test` 仍绿并新增 revision 失效用例
 - [ ] 5.4 `account.registerDevice` / `unregisterDevice` 绑定 `im_user_id`、`im_device_id`、租户并覆盖旧 token；验证覆盖与未认证拒绝两用例通过
 - [ ] 5.5 新写 `push/harmony.rs`（Push Kit REST，OAuth 客户端凭据换 token 并缓存），以录制样本做契约测试；验证 `harmony_push_contract_test` 覆盖成功、401 刷新、token 失效三种响应

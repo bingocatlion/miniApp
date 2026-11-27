@@ -28,6 +28,8 @@ pub mod manifest_token;
 pub mod oauth;
 #[cfg(feature = "diesel-backend")]
 pub mod oauth_jwks;
+#[cfg(all(feature = "diesel-backend", feature = "im"))]
+pub mod push_credentials;
 pub mod state;
 pub mod tenancy;
 
@@ -140,6 +142,10 @@ pub fn configure(
         let scope = web::scope(prefix)
             .configure(|c| {
                 disabled::mount(*surface, prefix, c, &chains.features);
+                #[cfg(all(feature = "diesel-backend", feature = "im"))]
+                if *surface == Surface::Tenant && chains.features.im {
+                    push_credentials::mount(c, prefix, chains.console.permissions.clone());
+                }
                 mount(*surface, prefix, c)
             })
             .default_service(web::to(not_mounted));

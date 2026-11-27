@@ -1,0 +1,357 @@
+//! F5 host-push credential contracts through the tenant HTTP surface and real PostgreSQL.
+#![cfg(all(feature = "im", feature = "diesel-backend"))]
+
+#[path = "support/console_doubles.rs"]
+mod console_doubles;
+#[path = "support/pg_test_db.rs"]
+mod pg_test_db;
+
+use actix_web::{test, web, App};
+use diesel::{
+    connection::SimpleConnection,
+    r2d2::{ConnectionManager, Pool},
+    sql_types::{BigInt, Binary, Bool, Jsonb},
+    Connection, PgConnection, QueryableByName, RunQueryDsl,
+};
+use mp_contract::{
+    MethodSpec, TenantHostAppsPushCredentialsDelete, TenantHostAppsPushCredentialsPut,
+};
+use mp_server::{
+    roles::Surface,
+    security::kms::{KmsEnvelope, LocalKmsEnvelope},
+    surfaces::{self, push_credentials::PushCredentialRuntime},
+    worker::SystemClock,
+};
+use serde_json::{json, Value};
+use std::{collections::BTreeSet, sync::Arc};
+use tracing::instrument::WithSubscriber;
+
+const WRAPPING_KEY_REF: &str = "local:test-push-provider";
+const CREDENTIAL_SENTINEL: &str = "MP_SENTINEL_PUSH_CREDENTIAL";
+
+#[derive(QueryableByName)]
+struct StoredCredential {
+    #[diesel(sql_type = Binary)]
+    credential_enc: Vec<u8>,
+}
+
+#[derive(QueryableByName)]
+struct AuditedMetadata {
+    #[diesel(sql_type = Jsonb)]
+    after: Value,
+}
+
+#[derive(QueryableByName)]
+struct RevisionRow {
+    #[diesel(sql_type = BigInt)]
+    revision: i64,
+    #[diesel(sql_type = Bool)]
+    has_credential: bool,
+}
+
+#[derive(QueryableByName)]
+struct RowCount {
+    #[diesel(sql_type = BigInt)]
+    count: i64,
+}
+
+struct Fixture {
+    owner: PgConnection,
+    chains: surfaces::SurfaceChains,
+    kms: Arc<LocalKmsEnvelope>,
+    runtime: web::Data<PushCredentialRuntime>,
+}
+
+impl Fixture {
+    /// Creates a migrated database, tenant console scope and restricted identity pool.
+    fn new() -> Self {
+        let url = pg_test_db::fresh_database_url("host_push_credentials");
+        let mut owner = PgConnection::establish(&url).unwrap();
+        let tenant = console_doubles::TENANT;
+        owner
+            .batch_execute(&format!(
+                "INSERT INTO public.tenants(id, name, domain, state)
+                 VALUES ('{tenant}', 'Push fixture', 'push-fixture.test', 'active');
+             INSERT INTO public.users(id, tenant_id, username, email, password_hash)
+                 VALUES (1, '{tenant}', 'fixture-host-admin', 'push@fixture.test', 'fixture');
+             WITH host AS (
+                 INSERT INTO mp_identity.host_app (tenant_id, host_ref, name, platforms)
+                 VALUES ('{tenant}', 'fixture-push-host', 'Push host', ARRAY['ios']) RETURNING id
+             )
+             INSERT INTO mp_identity.host_app_admin (host_app_id, user_id)
+             SELECT id, 1 FROM host;
+             INSERT INTO mp_identity.host_app (tenant_id, host_ref, name, platforms)
+             VALUES ('{tenant}', 'fixture-other-host', 'Another host', ARRAY['ios']);"
+            ))
+            .unwrap();
+        let chains = console_doubles::chains(Arc::new(console_doubles::RecordingChecker {
+            allow: [
+                TenantHostAppsPushCredentialsPut::ID,
+                TenantHostAppsPushCredentialsDelete::ID,
+            ]
+            .into_iter()
+            .map(|method| ("u:1".into(), tenant.to_string(), method.into()))
+            .collect(),
+            ..Default::default()
+        }));
+        let key = tempfile::NamedTempFile::new().unwrap();
+        std::fs::write(key.path(), [82; 32]).unwrap();
+        let kms = Arc::new(LocalKmsEnvelope::from_file("development", key.path()).unwrap());
+        let role_url = format!("{url}&options=-c%20role%3Dmp_identity_app");
+        let pool = Pool::builder()
+            .max_size(1)
+            .build(ConnectionManager::new(role_url))
+            .unwrap();
+        let runtime =
+            PushCredentialRuntime::new(pool, kms.clone(), WRAPPING_KEY_REF, Arc::new(SystemClock));
+        Self {
+            owner,
+            chains,
+            kms,
+            runtime: web::Data::new(runtime),
+        }
+    }
+
+    /// Sends a credential operation through the normal tenant surface middleware.
+    async fn send(&self, request: test::TestRequest) -> Value {
+        let app = test::init_service(App::new().app_data(self.runtime.clone()).configure(|cfg| {
+            surfaces::configure(
+                cfg,
+                &BTreeSet::from([Surface::Console]),
+                &self.chains,
+                surfaces::mount_all,
+            )
+        }))
+        .await;
+        test::call_and_read_body_json(
+            &app,
+            request
+                .insert_header(("Authorization", "Bearer tenant-admin"))
+                .to_request(),
+        )
+        .await
+    }
+}
+
+/// Builds an APNs fixture request without putting credential material in the URL.
+fn put(host: &str, provider: &str) -> test::TestRequest {
+    test::TestRequest::put()
+        .uri(&format!("/api/v1/tenant/host-apps/{host}/push/{provider}"))
+        .set_json(json!({
+            "team_id": "FIXTURE123",
+            "key_id": "KEYFIXTURE",
+            "topic": "test.example.ios",
+            "private_key": CREDENTIAL_SENTINEL
+        }))
+}
+
+/// Persists a host administrator's credential and returns only its revision.
+#[actix_web::test]
+async fn should_store_encrypted_credential_for_assigned_host_admin() {
+    let mut fixture = Fixture::new();
+    let log = tempfile::NamedTempFile::new().unwrap();
+    let log_path = log.path().to_owned();
+    let trace = tracing_subscriber::fmt()
+        .with_ansi(false)
+        .with_max_level(tracing::Level::TRACE)
+        .with_writer(move || {
+            std::fs::OpenOptions::new()
+                .append(true)
+                .open(&log_path)
+                .unwrap()
+        })
+        .finish();
+    let body = fixture
+        .send(put("fixture-push-host", "apns"))
+        .with_subscriber(trace)
+        .await;
+    assert_eq!(body["code"], 0);
+    assert_eq!(body["data"], json!({"revision": 1}));
+    assert!(!body.to_string().contains(CREDENTIAL_SENTINEL));
+    let stored = diesel::sql_query("SELECT credential_enc FROM mp_identity.push_credential")
+        .get_result::<StoredCredential>(&mut fixture.owner)
+        .unwrap();
+    assert!(!stored
+        .credential_enc
+        .windows(CREDENTIAL_SENTINEL.len())
+        .any(|window| window == CREDENTIAL_SENTINEL.as_bytes()));
+    let opened = fixture
+        .kms
+        .unwrap(WRAPPING_KEY_REF, &stored.credential_enc)
+        .await
+        .unwrap();
+    let original: Value = serde_json::from_slice(&opened).unwrap();
+    assert_eq!(original["private_key"], CREDENTIAL_SENTINEL);
+    let audit = diesel::sql_query(
+        "SELECT after FROM mp_audit.audit_log WHERE action = 'push_credential.put'",
+    )
+    .get_result::<AuditedMetadata>(&mut fixture.owner)
+    .unwrap();
+    assert_eq!(audit.after["key_id"], "apns");
+    assert!(!audit.after.to_string().contains(CREDENTIAL_SENTINEL));
+    let observed = std::fs::read_to_string(log.path()).unwrap();
+    assert!(observed.contains("wrapped secret with development KMS"));
+    assert!(!observed.contains("MP_SENTINEL_"));
+}
+
+/// Deletes the key material while advancing the cache revision across reconfiguration.
+#[actix_web::test]
+async fn should_remove_material_and_advance_revision_when_host_credential_is_deleted() {
+    let mut fixture = Fixture::new();
+    assert_eq!(
+        fixture.send(put("fixture-push-host", "apns")).await["data"]["revision"],
+        1
+    );
+    assert_eq!(
+        fixture.send(put("fixture-push-host", "apns")).await["data"]["revision"],
+        2
+    );
+    for expected in [true, false] {
+        let deleted = fixture
+            .send(
+                test::TestRequest::delete()
+                    .uri("/api/v1/tenant/host-apps/fixture-push-host/push/apns"),
+            )
+            .await;
+        assert_eq!(deleted["code"], 0);
+        assert_eq!(deleted["data"], json!({"deleted": expected}));
+    }
+    let tombstone = diesel::sql_query(
+        "SELECT revision, credential_enc IS NOT NULL AS has_credential FROM mp_identity.push_credential",
+    )
+    .get_result::<RevisionRow>(&mut fixture.owner)
+    .unwrap();
+    assert_eq!(tombstone.revision, 3);
+    assert!(!tombstone.has_credential);
+    assert_eq!(
+        fixture.send(put("fixture-push-host", "apns")).await["data"]["revision"],
+        4
+    );
+    let audit = diesel::sql_query(
+        "SELECT after FROM mp_audit.audit_log WHERE action = 'push_credential.delete'",
+    )
+    .get_result::<AuditedMetadata>(&mut fixture.owner)
+    .unwrap();
+    assert_eq!(audit.after["key_id"], "apns");
+    assert!(!audit.after.to_string().contains(CREDENTIAL_SENTINEL));
+}
+
+/// A permitted host administrator still needs the selected host in their assignment.
+#[actix_web::test]
+async fn should_reject_credential_write_when_host_is_not_assigned() {
+    let mut fixture = Fixture::new();
+    let body = fixture.send(put("fixture-other-host", "apns")).await;
+    assert_eq!(body["code"], 1103);
+    let rows = diesel::sql_query("SELECT count(*) AS count FROM mp_identity.push_credential")
+        .get_result::<RowCount>(&mut fixture.owner)
+        .unwrap();
+    assert_eq!(rows.count, 0);
+}
+
+/// Tenant-wide administration permits another host within the caller's own tenant.
+#[actix_web::test]
+async fn should_allow_credential_write_when_host_is_in_the_admins_tenant() {
+    let mut fixture = Fixture::new();
+    fixture
+        .owner
+        .batch_execute(&format!(
+            "INSERT INTO public.casbin_rule (ptype, v0, v1, v2)
+         VALUES ('g', 'u:1', 'tenant_admin', '{}')",
+            console_doubles::TENANT
+        ))
+        .unwrap();
+    let body = fixture.send(put("fixture-other-host", "apns")).await;
+    assert_eq!(body["code"], 0);
+    assert_eq!(body["data"], json!({"revision": 1}));
+}
+
+/// A failed transactional audit insert leaves no new credential material.
+#[actix_web::test]
+async fn should_roll_back_credential_when_its_audit_write_fails() {
+    let mut fixture = Fixture::new();
+    fixture
+        .owner
+        .batch_execute(
+            "CREATE FUNCTION public.reject_test_push_credential_audit() RETURNS trigger
+         LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'fixture audit unavailable'; END; $$;
+         CREATE TRIGGER reject_test_push_credential_audit BEFORE INSERT ON mp_audit.audit_log
+         FOR EACH ROW WHEN (NEW.action = 'push_credential.put')
+         EXECUTE FUNCTION public.reject_test_push_credential_audit();",
+        )
+        .unwrap();
+    let body = fixture.send(put("fixture-push-host", "apns")).await;
+    assert_eq!(body["code"], 1003);
+    assert!(!body.to_string().contains(CREDENTIAL_SENTINEL));
+    let rows = diesel::sql_query("SELECT count(*) AS count FROM mp_identity.push_credential")
+        .get_result::<RowCount>(&mut fixture.owner)
+        .unwrap();
+    assert_eq!(rows.count, 0);
+}
+
+/// Provider names outside the published set are invalid even on an assigned host.
+#[actix_web::test]
+async fn should_reject_credential_write_when_provider_is_unknown() {
+    let fixture = Fixture::new();
+    let body = fixture.send(put("fixture-push-host", "unknown")).await;
+    assert_eq!(body["code"], 1001);
+    assert!(!body.to_string().contains(CREDENTIAL_SENTINEL));
+}
+
+/// Missing provider fields fail before a credential or audit record can be written.
+#[actix_web::test]
+async fn should_reject_apns_credential_when_required_fields_are_missing() {
+    let mut fixture = Fixture::new();
+    let body = fixture
+        .send(
+            test::TestRequest::put()
+                .uri("/api/v1/tenant/host-apps/fixture-push-host/push/apns")
+                .set_json(json!({"private_key": CREDENTIAL_SENTINEL})),
+        )
+        .await;
+    assert_eq!(body["code"], 1001);
+    assert!(!body.to_string().contains(CREDENTIAL_SENTINEL));
+    let rows = diesel::sql_query("SELECT count(*) AS count FROM mp_identity.push_credential")
+        .get_result::<RowCount>(&mut fixture.owner)
+        .unwrap();
+    assert_eq!(rows.count, 0);
+    let audit = diesel::sql_query("SELECT count(*) AS count FROM mp_audit.audit_log")
+        .get_result::<RowCount>(&mut fixture.owner)
+        .unwrap();
+    assert_eq!(audit.count, 0);
+}
+
+/// FCM and Harmony validate their own identity fields alongside the private key.
+#[actix_web::test]
+async fn should_require_provider_specific_strings_when_host_credentials_are_uploaded() {
+    let fixture = Fixture::new();
+    for (provider, field, valid) in [
+        (
+            "fcm",
+            "client_email",
+            json!({
+                "client_email": "fixture@example.test", "project_id": "test-project", "private_key": CREDENTIAL_SENTINEL
+            }),
+        ),
+        (
+            "harmony",
+            "sub_account",
+            json!({
+                "sub_account": "fixture-account", "project_id": "123456789", "key_id": "fixture-key", "private_key": CREDENTIAL_SENTINEL
+            }),
+        ),
+    ] {
+        let uri = format!("/api/v1/tenant/host-apps/fixture-push-host/push/{provider}");
+        let mut invalid = valid.clone();
+        invalid[field] = json!("   ");
+        let rejected = fixture
+            .send(test::TestRequest::put().uri(&uri).set_json(invalid))
+            .await;
+        assert_eq!(rejected["code"], 1001, "{provider} missing {field}");
+        assert!(!rejected.to_string().contains("MP_SENTINEL_"));
+        let accepted = fixture
+            .send(test::TestRequest::put().uri(&uri).set_json(valid))
+            .await;
+        assert_eq!(accepted["data"], json!({"revision": 1}), "{provider}");
+        assert!(!accepted.to_string().contains("MP_SENTINEL_"));
+    }
+}

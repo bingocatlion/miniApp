@@ -836,7 +836,7 @@ pub mod mp_identity {
         mp_identity.push_credential (host_app_id, provider) {
             host_app_id -> Uuid,
             provider -> Text,
-            credential_enc -> Bytea,
+            credential_enc -> Nullable<Bytea>,
             revision -> Int8,
             created_at -> Timestamptz,
             updated_at -> Timestamptz,

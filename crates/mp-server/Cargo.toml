@@ -396,6 +396,10 @@ name = "file_v5_protocol_rpc_test"
 required-features = ["im"]
 
 [[test]]
+name = "host_push_credentials_postgres_contract_test"
+required-features = ["im", "diesel-backend"]
+
+[[test]]
 name = "im_alignment_repository_postgres_contract_test"
 required-features = ["im"]
 

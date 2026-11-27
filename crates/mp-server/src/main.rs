@@ -1063,6 +1063,21 @@ async fn main() -> std::io::Result<()> {
         features: surfaces::disabled::FeatureSwitches::from_config(&app_config),
         idempotency: idempotency_deps,
     };
+    #[cfg(all(feature = "diesel-backend", feature = "im"))]
+    let push_credential_runtime = db_pool
+        .clone()
+        .filter(|_| served_surfaces.contains(&roles::Surface::Console))
+        .zip(_kms_envelope.clone())
+        .zip(app_config.kms.push_credential_wrap_ref.as_deref())
+        .filter(|(_, key_ref)| !key_ref.trim().is_empty())
+        .map(|((pool, kms), key_ref)| {
+            web::Data::new(surfaces::push_credentials::PushCredentialRuntime::new(
+                pool,
+                kms,
+                key_ref,
+                Arc::new(worker::SystemClock),
+            ))
+        });
     #[cfg(feature = "diesel-backend")]
     let serves_dist = served_surfaces.contains(&roles::Surface::Dist);
     #[cfg(feature = "diesel-backend")]
@@ -1243,6 +1258,10 @@ async fn main() -> std::io::Result<()> {
         #[cfg(feature = "diesel-backend")]
         if let Some(registration) = &registration_runtime {
             app = app.app_data(registration.clone());
+        }
+        #[cfg(all(feature = "diesel-backend", feature = "im"))]
+        if let Some(runtime) = &push_credential_runtime {
+            app = app.app_data(runtime.clone());
         }
         #[cfg(all(feature = "diesel-backend", feature = "redis-cache"))]
         if let Some(challenge) = &device_challenge_runtime {

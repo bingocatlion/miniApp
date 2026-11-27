@@ -236,6 +236,10 @@ web::resource("/launch:check")
 
 推送凭据（由 `mp-im` 实现，ADR-0001；本节仅描述存储与加密约定）`tenant.host_apps.push_credentials.put/delete`（TenantHostAdmin+，feature `im`）：凭据 KMS 信封加密写 `mp_identity.push_credential.credential_enc`，`revision += 1`；明文永不返回。登录分析 outbox 使用 `ConsoleLogin{tenant_id, aud, uid_hash}`。通知：`host_key.rotated`（邮件给 TenantHostAdmin）、`host_key.expiring`（到期前 1 天）。
 
+`PUT /api/v1/tenant/host-apps/{host}/push/{provider}` 使用通道的 JSON 凭据对象。APNs 要求 `team_id`、`key_id`、`topic` 和 `private_key`。FCM 要求 `project_id`、`client_email` 和 `private_key`。Harmony NEXT 服务账号格式要求 `project_id`、`key_id`、`sub_account` 和 `private_key`。必填字段应为非空字符串，缺失返回 1001。宿主管理员只能管理登记在 `host_app_admin` 中的宿主，租户管理员和所有者限本租户，越权统一返回 1103。 [华为服务账号凭据](https://developer.huawei.com/consumer/en/doc/harmonyos-guides/push-jwt-token/)
+
+例如首次写入 APNs 返回 `data={"revision":1}`，替换后返回 `data={"revision":2}`。同路径 `DELETE` 清空密文并推进版本，返回 `data={"deleted":true}`。重复删除返回 `data={"deleted":false}`。每次实际变更与凭据审计同事务写入，审计只写宿主、通道与遮盖标记。
+
 ## 12. 配置
 
 `JWT_SECRET_DEV/TENANT/OPS`（必填，≥ 32 字节）、`JWT_ACCESS_TTL_*`、`HOST_SIGN_WINDOW_SECS`（300）、`HOST_SIG_REPLAY_TTL_SECS`（600）、`MFA_ISSUER`（`Owl`，ADR-0008）、`LOGIN_LOCK_MINUTES`（15）、`KMS_HOST_KEY_WRAP_REF`。

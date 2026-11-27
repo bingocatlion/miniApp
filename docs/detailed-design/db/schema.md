@@ -119,11 +119,13 @@ CREATE TABLE mp_identity.host_app_key (
   environment mp_platform.environment NOT NULL DEFAULT 'production',
   state text NOT NULL DEFAULT 'active' CHECK (state IN ('active','rotating','revoked')), expires_at timestamptz, last_used_at timestamptz);
 CREATE TABLE mp_identity.host_app_admin (host_app_id uuid NOT NULL REFERENCES mp_identity.host_app(id), user_id bigint NOT NULL REFERENCES users(id), PRIMARY KEY (host_app_id, user_id));  -- TenantHostAdmin 的 App 范围
-CREATE TABLE mp_identity.push_credential (host_app_id uuid NOT NULL, provider text NOT NULL CHECK (provider IN ('apns','fcm','harmony')), credential_enc bytea NOT NULL, revision bigint NOT NULL DEFAULT 1, PRIMARY KEY (host_app_id, provider));  -- feature im
+CREATE TABLE mp_identity.push_credential (host_app_id uuid NOT NULL, provider text NOT NULL CHECK (provider IN ('apns','fcm','harmony')), credential_enc bytea, revision bigint NOT NULL DEFAULT 1, PRIMARY KEY (host_app_id, provider));  -- feature im
 CREATE INDEX ix_host_key_lookup ON mp_identity.host_app_key(host_key) WHERE state <> 'revoked';
 ```
 
 轮换：新建 key 为 `active`，旧 key 置 `rotating`（宽限 7 天仍可用），到期自动 `revoked`。
+
+迁移 0053 允许推送凭据的密文为空。删除时清空密文并推进 `revision`，保留版本以区分同一宿主和通道的重配；读取可投递凭据时筛选 `credential_enc IS NOT NULL`。
 
 ## 5. mp_developer
 

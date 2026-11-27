@@ -113,6 +113,10 @@ pub const ENV_ALIASES: &[(&str, &str)] = &[
     ("KMS_HOST_KEY_WRAP_REF", "kms.host_key_wrap_ref"),
     ("KMS_TENANT_KEY_WRAP_REF", "kms.tenant_key_wrap_ref"),
     (
+        "KMS_PUSH_CREDENTIAL_WRAP_REF",
+        "kms.push_credential_wrap_ref",
+    ),
+    (
         "PLATFORM_AUTH_BASE_DOMAIN",
         "oauth.platform_auth_base_domain",
     ),
@@ -259,6 +263,8 @@ pub struct KmsConfig {
     pub host_key_wrap_ref: Option<String>,
     /// KMS reference used to protect stable tenant derivation keys.
     pub tenant_key_wrap_ref: Option<String>,
+    /// KMS reference used to protect host push provider credentials.
+    pub push_credential_wrap_ref: Option<String>,
     /// Reference of the key used to sign platform device certificates.
     pub device_cert_signing_key_ref: Option<String>,
 }

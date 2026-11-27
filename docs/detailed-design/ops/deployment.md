@@ -219,6 +219,8 @@ CDN：源站 `mp-packages`；签名算法以 `services/mp-dist.md` §6 为准：
 
 设备注册使用 `KMS_HOST_KEY_WRAP_REF` 解封宿主签名密钥，并用 `KMS_TENANT_KEY_WRAP_REF` 封装租户派生密钥。开发环境可分别用 `local:host-signing` 和 `local:tenant-derivation`，宿主签发方须用同一个宿主引用。两个字段也支持 `[kms]` 及 `APP__KMS__` 配置层。引用和相应密钥须保留，供服务重启后解封。
 
+宿主推送凭据使用 `KMS_PUSH_CREDENTIAL_WRAP_REF`，也可设置 `[kms]` 的 `push_credential_wrap_ref` 或 `APP__KMS__PUSH_CREDENTIAL_WRAP_REF`。开发环境示例为 `local:push-credential`。缺少 KMS 提供者或引用时，凭据管理返回 1003。
+
 服务通过 `security::kms::KmsEnvelope` 注入 KMS。调用 `kms.wrap("local:host-wrap", &secret).await?` 后持久化返回的密文，读取时调用 `kms.unwrap("local:host-wrap", &ciphertext).await?`。解封要求同一密钥引用，明文缓冲区在释放时清零。开发信封由版本、随机 nonce 和 AES-256-GCM 认证密文组成。
 
 ## 11. 升级与回滚

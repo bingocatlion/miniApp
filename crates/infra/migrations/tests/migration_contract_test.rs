@@ -23,6 +23,32 @@ fn contract(seq: usize, present: &[&str], gone: &[&str]) {
     runner::check(&service_url()).expect("ready after up → down → up");
 }
 
+/// Reverting removes only deletion markers and preserves active encrypted credentials.
+#[test]
+#[ignore = "slow: needs the throwaway PG of scripts/migrate/test-env.sh"]
+fn migration_0053_push_credential_revision_preserves_active_material_on_revert() {
+    let not_null = "(SELECT attnotnull FROM pg_attribute
+                     WHERE attrelid = 'mp_identity.push_credential'::regclass
+                       AND attname = 'credential_enc')";
+    fresh_up();
+    assert_all(&[&format!("NOT {not_null}")]);
+    exec(
+        "INSERT INTO mp_identity.push_credential (host_app_id, provider, credential_enc, revision)
+         VALUES ('00000000-0000-0000-0000-000000000053', 'apns', decode('1234', 'hex'), 2),
+                ('00000000-0000-0000-0000-000000000053', 'harmony', NULL, 3)",
+    );
+    revert_to(53);
+    assert_all(&[
+        not_null,
+        "(SELECT count(*) = 1 AND bool_and(provider = 'apns' AND revision = 2
+                 AND credential_enc = decode('1234', 'hex')) FROM mp_identity.push_credential)",
+    ]);
+    let up = runner::up(&migrator_url(), MigrationSet::Core).expect("reapply credential revision");
+    assert_eq!(up.applied, migration_versions("core")[53..]);
+    assert_all(&[&format!("NOT {not_null}")]);
+    runner::check(&service_url()).expect("ready after credential revision migration reapply");
+}
+
 /// Publishes only eligible device certificate public keys and reverts the capability cleanly.
 #[test]
 #[ignore = "slow: needs the throwaway PG of scripts/migrate/test-env.sh"]
