@@ -31,6 +31,15 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 
+/// Platform proof and the additional device session required by a user access token.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PlatformChannelBinding {
+    /// Digest of the registered Noise static public key.
+    pub noise_key_hash: [u8; 32],
+    /// Device session reference when the primary authorization is an OAuth access token.
+    pub device_auth_session_id: Option<uuid::Uuid>,
+}
+
 /// Identity proven by a verified credential (the Uk dispatch layer keeps numeric ids).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct AuthenticatedIdentity {
@@ -38,8 +47,8 @@ pub struct AuthenticatedIdentity {
     pub user_id: i64,
     /// Device id named by the credential.
     pub device_id: i64,
-    /// Signed Noise static public-key digest for a platform-issued device ID.
-    pub platform_noise_key_hash: Option<[u8; 32]>,
+    /// Proof and session binding for a platform-issued device ID.
+    pub platform_binding: Option<PlatformChannelBinding>,
     /// Uk session id.
     pub session_id: i64,
     /// App id the credential is scoped to.
@@ -62,11 +71,12 @@ fn verify_identity_device(
     identity: &AuthenticatedIdentity,
     client_static: &[u8; 32],
 ) -> Result<(), Status> {
-    match identity.platform_noise_key_hash {
+    match identity.platform_binding {
         None => check_device_binding(identity.device_id, client_static),
-        Some(hash)
+        Some(binding)
             if identity.device_id > 0
-                && hash == crate::wire2::endpoint::static_key_hash(client_static) =>
+                && binding.noise_key_hash
+                    == crate::wire2::endpoint::static_key_hash(client_static) =>
         {
             Ok(())
         }
@@ -492,8 +502,8 @@ impl Wire2SessionAuth {
                 || bound.app_id != identity.app_id
                 || bound.tenant_id != identity.tenant_id
                 || bound.device_id != identity.device_id
-                || bound.platform_noise_key_hash != identity.platform_noise_key_hash
-                || (bound.platform_noise_key_hash.is_some()
+                || bound.platform_binding != identity.platform_binding
+                || (bound.platform_binding.is_some()
                     && bound.auth_session_id != identity.auth_session_id)
             {
                 // wire2-spec §11: one Noise channel never switches accounts (new connection instead)
@@ -633,7 +643,7 @@ mod tests {
                     ["tok", user, device] => Ok(AuthenticatedIdentity {
                         user_id: user.parse().unwrap(),
                         device_id: device.parse().unwrap(),
-                        platform_noise_key_hash: None,
+                        platform_binding: None,
                         session_id: 7,
                         app_id: 1,
                         auth_session_id: "as-1".into(),

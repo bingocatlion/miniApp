@@ -1,4 +1,4 @@
-//! Exchanges an authoritative platform device session for a short-lived Wire2 credential.
+//! Exchanges authoritative platform sessions for short-lived Wire2 credentials.
 
 use std::sync::Arc;
 
@@ -96,6 +96,8 @@ pub(crate) struct PlatformImClaims {
     pub device_id: i64,
     pub noise_key_hash: [u8; 32],
     pub auth_session_id: Uuid,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device_auth_session_id: Option<Uuid>,
     pub jti: Uuid,
     pub iat: i64,
     pub exp: i64,
@@ -194,11 +196,12 @@ impl ImCredentialService {
         )))
     }
 
-    /// Issues a token only after the device authority and all bindings commit.
+    /// Issues a token only after the device and any bearer access authority are checked.
     pub async fn issue(
         &self,
         binding: DeviceSessionBinding,
         digest: [u8; 32],
+        access_digest: Option<[u8; 32]>,
         proof: Option<Wire2DeviceProof>,
     ) -> Result<OauthImCredentialsResponse, JsonApiError> {
         if binding.user_id.is_none() {
@@ -235,6 +238,7 @@ impl ImCredentialService {
                     conn,
                     &binding,
                     &digest,
+                    access_digest,
                     settings.environment,
                     candidate,
                     now,
@@ -366,6 +370,7 @@ fn build_response(
         return Err(match reason {
             "account_not_bound" => denied(ErrorCode::ImSessionNotAllowed, "account_not_bound"),
             "tenant_disabled" => denied(ErrorCode::ImSessionNotAllowed, "tenant_disabled"),
+            "scope_required" => denied(ErrorCode::ImSessionNotAllowed, "scope_required"),
             "host_not_enabled" => denied(ErrorCode::ImDisabled, "host_not_enabled"),
             _ => JsonApiError::new(ErrorCode::OAuthTokenRevoked),
         });
@@ -394,6 +399,7 @@ fn build_response(
         device_id,
         noise_key_hash,
         auth_session_id,
+        device_auth_session_id: prepared.device_auth_session_id,
         jti: Uuid::now_v7(),
         iat,
         exp,

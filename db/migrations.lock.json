@@ -167,6 +167,8 @@
     "im/2026-11-27-000127_0127_platform_wire2_device_authority/down.sql": "cf2849f72fc79b3420cfc45436c2b56022d93b1f661a95f6750ce7e555a6b715",
     "im/2026-11-27-000127_0127_platform_wire2_device_authority/up.sql": "e1a4f1f5383b56f8c9223a3f1ea868d8679de9ee2dbcaf7749b67a885b81782d",
     "im/2026-11-27-000128_0128_im_credential_tenant_suspension/down.sql": "9f5fed7739b9baed90457cfe129ee8c37ff3f04d60f4bb51e2ccf5e3931ef276",
-    "im/2026-11-27-000128_0128_im_credential_tenant_suspension/up.sql": "6c5ed8cd0e6771041b289318cfdbd6441040309799d5bb8c9f955874285db4ac"
+    "im/2026-11-27-000128_0128_im_credential_tenant_suspension/up.sql": "6c5ed8cd0e6771041b289318cfdbd6441040309799d5bb8c9f955874285db4ac",
+    "im/2026-11-27-000129_0129_im_user_token_authority/down.sql": "e69d1bc4408548de19fbef804df968d85456918b480056cd23de297c4b13a1d4",
+    "im/2026-11-27-000129_0129_im_user_token_authority/up.sql": "f96b2a1b6bc26e48daba5b4af41d5be915384cf25ac8ae2687f8deb19d96beb0"
   }
 }

@@ -321,6 +321,10 @@ BEGIN
     GRANT USAGE ON SCHEMA mp_im TO mp_auth_app;
     GRANT EXECUTE ON FUNCTION mp_im.is_device_credential_tenant_suspended(bytea,timestamptz) TO mp_auth_app;
   END IF;
+  IF to_regprocedure('mp_im.prepare_user_credentials(uuid,bytea,bytea,uuid,mp_platform.environment,bigint,timestamptz)') IS NOT NULL THEN
+    GRANT EXECUTE ON FUNCTION mp_im.prepare_user_credentials(uuid,bytea,bytea,uuid,mp_platform.environment,bigint,timestamptz) TO mp_auth_app;
+    GRANT EXECUTE ON FUNCTION mp_im.read_platform_wire2_user_session(uuid,uuid,uuid,bigint,bigint,bigint,timestamptz) TO ab_im_app;
+  END IF;
   IF to_regprocedure('mp_im.read_protocol_user_profile(uuid,bigint,bigint)') IS NOT NULL THEN
     GRANT USAGE ON SCHEMA mp_im TO ab_im_app;
     GRANT EXECUTE ON FUNCTION mp_im.read_protocol_user_profile(uuid,bigint,bigint) TO ab_im_app;

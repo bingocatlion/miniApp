@@ -141,7 +141,7 @@ pub fn identity_from_claims(
     Some(AuthenticatedIdentity {
         user_id,
         device_id: claims.device_id,
-        platform_noise_key_hash: None,
+        platform_binding: None,
         session_id: claims.protocol_session_id,
         app_id: claims.app_id,
         auth_session_id: claims.auth_session_id.clone(),
@@ -225,7 +225,7 @@ impl SessionAuthenticator for BackendSessionAuthenticator {
         identity: &AuthenticatedIdentity,
         envelope_v2: bool,
     ) -> Result<(), Status> {
-        if identity.platform_noise_key_hash.is_some() {
+        if identity.platform_binding.is_some() {
             return self
                 .envelope_policy
                 .as_ref()
@@ -246,7 +246,7 @@ impl SessionAuthenticator for BackendSessionAuthenticator {
 
     fn revalidate<'a>(&'a self, identity: &'a AuthenticatedIdentity) -> AuthFuture<'a, ()> {
         Box::pin(async move {
-            if identity.platform_noise_key_hash.is_some() {
+            if identity.platform_binding.is_some() {
                 #[cfg(feature = "diesel-backend")]
                 return self
                     .platform

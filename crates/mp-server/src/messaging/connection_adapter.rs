@@ -965,7 +965,7 @@ async fn apply_wire2_identity(
     cx: &Wire2Ctx<'_>,
     resume_gate: Option<ResumeGate>,
 ) -> Result<(), String> {
-    let protocol_user_id = if identity.platform_noise_key_hash.is_some() {
+    let protocol_user_id = if identity.platform_binding.is_some() {
         identity.user_id
     } else {
         cx.connection_manager
@@ -1281,7 +1281,7 @@ async fn wire2_authenticate(
     drop(order);
     if let Some(identity) = step.identity {
         if was_authenticated {
-            if identity.platform_noise_key_hash.is_some() {
+            if identity.platform_binding.is_some() {
                 link.identity = Some(identity);
             }
         } else {

@@ -55,7 +55,7 @@
 - **THEN** 两次返回的 `im_user_id` 与 `im_device_id` 相同，`protocol_token` 不同
 
 #### Scenario: 用户 token 缺少 im.session
-- **WHEN** 调用方使用 scope 不含 `im.session` 的 `mpat_`，并附有效设备会话调用 `oauth.im.credentials`
+- **WHEN** 调用方使用 scope 不含 `im.session` 的 `mpat_`，并附有效设备会话和签名证明调用 `oauth.im.credentials`
 - **THEN** 返回 HTTP 403、`code=3801`
 
 #### Scenario: 用户 token 换取与设备绑定的 IM 凭据
@@ -67,7 +67,7 @@
 - **THEN** 拒绝签发，且不分配 IM 标识
 
 ### Requirement: 设备会话签名绑定 Noise 公钥
-设备会话路径 SHALL 要求 `X-Wire2-Device-Key` 携带 32 字节 X25519 公钥和 `X-Wire2-Device-Proof` 携带 64 字节 Ed25519 签名，两者均为十六进制。签名密钥 MUST 为当前设备会话已登记的设备密钥。签名输入按顺序连接 `mp-im:wire2-device-key:v1` ASCII 字节、一个零字节、完整 `mpdv_` 的 SHA-256 摘要和原始 X25519 公钥。
+两种签发路径 SHALL 要求 `X-Wire2-Device-Key` 携带 32 字节 X25519 公钥和 `X-Wire2-Device-Proof` 携带 64 字节 Ed25519 签名，两者均为十六进制。签名密钥 MUST 为当前设备会话已登记的设备密钥。签名输入按顺序连接 `mp-im:wire2-device-key:v1` ASCII 字节、一个零字节、完整 `mpdv_` 的 SHA-256 摘要和原始 X25519 公钥。
 
 #### Scenario: Noise 公钥证明不通过
 - **WHEN** 已绑定用户的设备会话使用缺失或无效的 Noise 公钥证明换取 IM 凭据

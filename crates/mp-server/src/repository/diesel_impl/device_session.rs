@@ -72,6 +72,8 @@ pub(crate) struct PreparedImDeviceCredentials {
     pub im_device_id: Option<i64>,
     #[diesel(sql_type = Nullable<Timestamptz>)]
     pub expires_at: Option<DateTime<Utc>>,
+    #[diesel(sql_type = Nullable<SqlUuid>)]
+    pub device_auth_session_id: Option<Uuid>,
 }
 
 /// Live platform authority that matches the gateway's exact IM scope.
@@ -114,21 +116,29 @@ impl DeviceSessionRepository {
     pub(crate) fn read_platform_wire2_authority(
         conn: &mut PgConnection,
         scope: &crate::repository::AuthSessionScope,
+        device_auth_session_id: Option<Uuid>,
         now: DateTime<Utc>,
     ) -> Result<Option<PlatformWire2DeviceAuthority>, RepositoryError> {
         use diesel::sql_types::BigInt;
 
         TenantTx::run(conn, scope.tenant_id, |conn| {
-            let mut rows = diesel::sql_query(
-                "SELECT * FROM mp_im.read_platform_wire2_device_session($1, $2, $3, $4, $5, $6)",
-            )
-            .bind::<SqlUuid, _>(scope.tenant_id)
-            .bind::<SqlUuid, _>(scope.auth_session_id)
-            .bind::<BigInt, _>(scope.app_id)
-            .bind::<BigInt, _>(scope.user_id)
-            .bind::<BigInt, _>(scope.device_id)
-            .bind::<Timestamptz, _>(now)
-            .load(conn)?;
+            let query = if device_auth_session_id.is_some() {
+                "SELECT * FROM mp_im.read_platform_wire2_user_session($1, $2, $7, $3, $4, $5, $6)"
+            } else {
+                "SELECT * FROM mp_im.read_platform_wire2_device_session($1, $2, $3, $4, $5, $6)"
+            };
+            let mut statement = diesel::sql_query(query)
+                .into_boxed()
+                .bind::<SqlUuid, _>(scope.tenant_id)
+                .bind::<SqlUuid, _>(scope.auth_session_id)
+                .bind::<BigInt, _>(scope.app_id)
+                .bind::<BigInt, _>(scope.user_id)
+                .bind::<BigInt, _>(scope.device_id)
+                .bind::<Timestamptz, _>(now);
+            if let Some(device_auth_session_id) = device_auth_session_id {
+                statement = statement.bind::<SqlUuid, _>(device_auth_session_id);
+            }
+            let mut rows = statement.load(conn)?;
             let active = rows.len() == 1;
             tracing::debug!(tenant_id = %scope.tenant_id, app_id = scope.app_id, active, "resolved platform Wire2 device authority");
             Ok(if active { rows.pop() } else { None })
@@ -266,21 +276,30 @@ impl DeviceSessionRepository {
         conn: &mut PgConnection,
         binding: &DeviceSessionBinding,
         digest: &[u8; 32],
+        access_digest: Option<[u8; 32]>,
         environment: &str,
         candidate: i64,
         now: DateTime<Utc>,
     ) -> Result<PreparedImDeviceCredentials, RepositoryError> {
         use diesel::sql_types::BigInt;
-        Ok(diesel::sql_query(
-            "SELECT * FROM mp_im.prepare_device_credentials($1, $2, $3, $4::mp_platform.environment, $5, $6)",
-        )
-        .bind::<SqlUuid, _>(binding.tenant_id)
-        .bind::<Binary, _>(RedactedBind(digest.as_slice()))
-        .bind::<SqlUuid, _>(binding.device_key_id)
-        .bind::<Text, _>(environment)
-        .bind::<BigInt, _>(candidate)
-        .bind::<Timestamptz, _>(now)
-        .get_result(conn)?)
+        let query = if access_digest.is_some() {
+            "SELECT * FROM mp_im.prepare_user_credentials($1, $7, $2, $3, $4::mp_platform.environment, $5, $6)"
+        } else {
+            "SELECT prepared.*, NULL::uuid AS device_auth_session_id
+             FROM mp_im.prepare_device_credentials($1, $2, $3, $4::mp_platform.environment, $5, $6) prepared"
+        };
+        let mut statement = diesel::sql_query(query)
+            .into_boxed()
+            .bind::<SqlUuid, _>(binding.tenant_id)
+            .bind::<Binary, _>(RedactedBind(digest.as_slice()))
+            .bind::<SqlUuid, _>(binding.device_key_id)
+            .bind::<Text, _>(environment)
+            .bind::<BigInt, _>(candidate)
+            .bind::<Timestamptz, _>(now);
+        if let Some(access_digest) = access_digest.as_ref() {
+            statement = statement.bind::<Binary, _>(RedactedBind(access_digest.as_slice()));
+        }
+        Ok(statement.get_result(conn)?)
     }
 
     /// Distinguishes tenant suspension for a known bearer denied by IM credential issuance.

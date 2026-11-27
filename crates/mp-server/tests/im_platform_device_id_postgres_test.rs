@@ -285,8 +285,11 @@ fn owner(conn: &mut PgConnection, device_id: i64) -> Option<Uuid> {
 }
 
 /// Exercises the generated OAuth route with an actual bound device, certificate and IM JWT.
+#[rstest::rstest]
+#[case::device_session(false)]
+#[case::user_access_token(true)]
 #[actix_web::test]
-async fn should_issue_im_credentials_when_device_session_bound() {
+async fn should_issue_im_credentials_when_device_session_bound(#[case] user_access: bool) {
     use std::{collections::BTreeSet, sync::Arc};
 
     use actix_web::{http::header, test, web, App};
@@ -402,6 +405,11 @@ async fn should_issue_im_credentials_when_device_session_bound() {
     )
     .unwrap();
     let user = session.user_id.unwrap();
+    let miniapp = Uuid::now_v7();
+    let access = user_access.then(|| {
+        seed_im_oauth_client(&mut seed, tenant, host, user, miniapp);
+        seed_im_oauth_access(&mut seed, tenant, user, true, now + Duration::seconds(900))
+    });
 
     let keys = tempfile::tempdir().unwrap();
     let envelope_file = keys.path().join("wrapper");
@@ -506,12 +514,18 @@ async fn should_issue_im_credentials_when_device_session_bound() {
     .await;
     let noise_private = [0x7a; 32];
     let noise_public = im_protocol::wire2::keys::x25519_public(&noise_private);
-    let request = |bearer: &str| {
+    let request_with = |bearer: &str, access: Option<&OpaqueToken>| {
         let digest = OpaqueToken::presented_hash(TokenPrefix::DeviceSession, bearer).unwrap();
         let input = mp_kernel::im_device_proof::signing_input(&digest, &noise_public);
-        test::TestRequest::post()
-            .uri("/oauth2/im:credentials")
-            .insert_header((header::AUTHORIZATION, format!("Device {bearer}")))
+        let request = test::TestRequest::post().uri("/oauth2/im:credentials");
+        let request = if let Some(access) = access {
+            request
+                .insert_header((header::AUTHORIZATION, format!("Bearer {}", access.expose())))
+                .insert_header(("X-Device-Session", bearer))
+        } else {
+            request.insert_header((header::AUTHORIZATION, format!("Device {bearer}")))
+        };
+        request
             .insert_header(("X-Wire2-Device-Key", hex::encode(noise_public)))
             .insert_header((
                 "X-Wire2-Device-Proof",
@@ -520,6 +534,7 @@ async fn should_issue_im_credentials_when_device_session_bound() {
             .set_json(serde_json::json!({}))
             .to_request()
     };
+    let request = |bearer: &str| request_with(bearer, access.as_ref());
     let denied = test::call_service(&app, request(guest.token.expose())).await;
     assert_eq!(denied.status().as_u16(), 403);
     let denied: serde_json::Value = test::read_body_json(denied).await;
@@ -538,6 +553,50 @@ async fn should_issue_im_credentials_when_device_session_bound() {
     assert_eq!(invalid.status().as_u16(), 400);
     let invalid: serde_json::Value = test::read_body_json(invalid).await;
     assert_eq!(invalid["details"]["reason"], "device_proof_invalid");
+
+    if let Some(access) = &access {
+        let narrow =
+            seed_im_oauth_access(&mut seed, tenant, user, false, now + Duration::seconds(900));
+        let narrowed =
+            test::call_service(&app, request_with(session.token.expose(), Some(&narrow))).await;
+        assert_eq!(narrowed.status().as_u16(), 403);
+        let narrowed: serde_json::Value = test::read_body_json(narrowed).await;
+        assert_eq!(narrowed["code"], 3801);
+        assert_eq!(narrowed["details"]["reason"], "scope_required");
+
+        let other_user = Uuid::now_v7();
+        let unrelated = seed_im_oauth_access(
+            &mut seed,
+            tenant,
+            other_user,
+            true,
+            now + Duration::seconds(900),
+        );
+        let unrelated =
+            test::call_service(&app, request_with(session.token.expose(), Some(&unrelated))).await;
+        assert_eq!(unrelated.status().as_u16(), 401);
+
+        seed.batch_execute(&format!(
+            "UPDATE mp_release.miniapp_host_binding SET state = 'revoked' WHERE miniapp_id = '{miniapp}';"
+        )).unwrap();
+        let denied =
+            test::call_service(&app, request_with(session.token.expose(), Some(access))).await;
+        assert_eq!(denied.status().as_u16(), 401);
+        let denied: serde_json::Value = test::read_body_json(denied).await;
+        assert_eq!(denied["code"], 3414);
+
+        let count = diesel::sql_query(
+            "SELECT (SELECT count(*) FROM mp_im.user_map)
+                 + (SELECT count(*) FROM mp_auth.access_token WHERE im_session_id IS NOT NULL)
+                 + (SELECT count(*) FROM mp_auth.device_session WHERE im_session_id IS NOT NULL) AS total",
+        )
+        .get_result::<AllocationCount>(&mut seed)
+        .unwrap();
+        assert_eq!(count.total, 0);
+        seed.batch_execute(&format!(
+            "UPDATE mp_release.miniapp_host_binding SET state = 'approved' WHERE miniapp_id = '{miniapp}';"
+        )).unwrap();
+    }
 
     let mut wrong_proof = request(session.token.expose());
     wrong_proof.headers_mut().insert(
@@ -577,6 +636,10 @@ async fn should_issue_im_credentials_when_device_session_bound() {
         .claims
     };
     let claims = read_jwt(response);
+    assert_eq!(claims.get("device_auth_session_id").is_some(), user_access);
+    if user_access {
+        assert_ne!(claims["device_auth_session_id"], claims["auth_session_id"]);
+    }
     assert_eq!(claims["aud"], "mp-im");
     assert_eq!(
         claims["exp"].as_i64().unwrap() - claims["iat"].as_i64().unwrap(),
@@ -766,23 +829,58 @@ async fn should_issue_im_credentials_when_device_session_bound() {
          WHERE tenant_id = '{tenant}' AND user_id = '{user}';"
     ))
     .unwrap();
+    let expires_at = if let Some(access) = &access {
+        let expires_at = now + Duration::seconds(30);
+        let digest = hex::encode(access.hash());
+        seed.batch_execute(&format!(
+            "UPDATE mp_auth.access_token SET expires_at = '{expires_at}'
+             WHERE token_hash = decode('{digest}', 'hex');"
+        ))
+        .unwrap();
+        expires_at
+    } else {
+        host_expiry
+    };
     let short = test::call_service(&app, request(session.token.expose())).await;
     assert_eq!(short.status().as_u16(), 200);
     let short: serde_json::Value = test::read_body_json(short).await;
-    assert_eq!(short["data"]["expires_in"], 45);
+    assert_eq!(
+        short["data"]["expires_in"],
+        (expires_at - now).num_seconds()
+    );
     assert_eq!(
         read_jwt(&short["data"])["exp"].as_i64(),
-        Some(host_expiry.timestamp())
+        Some(expires_at.timestamp())
     );
-    seed.batch_execute(&format!(
-        "UPDATE mp_auth.device_session SET revoked_at = '{now}'
-         WHERE tenant_id = '{tenant}' AND device_key_id = '{device}' AND user_id = '{user}';"
-    ))
-    .unwrap();
+    if let Some(access) = &access {
+        let digest = hex::encode(access.hash());
+        seed.batch_execute(&format!(
+            "UPDATE mp_auth.access_token SET revoked_at = '{now}'
+             WHERE token_hash = decode('{digest}', 'hex');"
+        ))
+        .unwrap();
+    } else {
+        seed.batch_execute(&format!(
+            "UPDATE mp_auth.device_session SET revoked_at = '{now}'
+             WHERE tenant_id = '{tenant}' AND device_key_id = '{device}' AND user_id = '{user}';"
+        ))
+        .unwrap();
+    }
     let revoked = test::call_service(&app, request(session.token.expose())).await;
     assert_eq!(revoked.status().as_u16(), 401);
     let revoked: serde_json::Value = test::read_body_json(revoked).await;
     assert_eq!(revoked["code"], 3414);
+
+    let (_, mut revoked_initial) = connect().await.unwrap();
+    let (status, denied, _) = wire2_socket::open_wire_with_state(
+        &mut revoked_initial,
+        handshake.clone(),
+        auth_payload(jwt),
+    )
+    .await;
+    assert_eq!(status, session_state::PENDING_AUTH);
+    assert_eq!(denied.reason.unwrap().safe_message, "CREDENTIALS_REJECTED");
+    drop(revoked_initial);
 
     let (_, mut revoked_socket) = connect().await.unwrap();
     let (status, denied, _) = wire2_socket::open_wire_with_state(
@@ -798,6 +896,55 @@ async fn should_issue_im_credentials_when_device_session_bound() {
     assert_eq!(denied.reason.unwrap().safe_message, "RESUME_TOKEN_UNKNOWN");
     drop(revoked_socket);
     socket_server.stop().await;
+}
+
+#[derive(QueryableByName)]
+struct AllocationCount {
+    #[diesel(sql_type = BigInt)]
+    total: i64,
+}
+
+/// Registers a test mini-app and its current user consent and host authorization.
+fn seed_im_oauth_client(
+    conn: &mut PgConnection,
+    tenant: Uuid,
+    host: Uuid,
+    user: Uuid,
+    miniapp: Uuid,
+) {
+    let org = Uuid::now_v7();
+    conn.batch_execute(&format!(
+        "INSERT INTO public.users (id, tenant_id, username, email, password_hash)
+           VALUES (842, '{tenant}', 'im-oauth-dev', 'im-oauth@example.test', 'fixture');
+         INSERT INTO mp_developer.developer_org (id, tenant_id, org_ref, name, owner_user_id, state)
+           VALUES ('{org}', '{tenant}', 'im-oauth-org', 'OAuth demo org', 842, 'active');
+         INSERT INTO mp_miniapp.miniapp (id, tenant_id, org_id, app_id, name, state, approved_scopes)
+           VALUES ('{miniapp}', '{tenant}', '{org}', 'mp_app_imtest', 'IM OAuth demo', 'active', ARRAY['im.session']);
+         INSERT INTO mp_release.miniapp_host_binding (tenant_id, miniapp_id, host_app_id, state)
+           VALUES ('{tenant}', '{miniapp}', '{host}', 'approved');
+         INSERT INTO mp_auth.consent (tenant_id, user_id, miniapp_id, scopes)
+           VALUES ('{tenant}', '{user}', '{miniapp}', ARRAY['im.session']);"
+    )).unwrap();
+}
+
+/// Issues an isolated access-token fixture without requiring the upstream OAuth code flow.
+fn seed_im_oauth_access(
+    conn: &mut PgConnection,
+    tenant: Uuid,
+    user: Uuid,
+    im_scope: bool,
+    expires_at: chrono::DateTime<chrono::Utc>,
+) -> mp_kernel::ids::OpaqueToken {
+    use mp_kernel::ids::{OpaqueToken, TokenPrefix};
+
+    let access = OpaqueToken::generate(TokenPrefix::AccessToken).unwrap();
+    let digest = hex::encode(access.hash());
+    let scope = if im_scope { "im.session" } else { "openid" };
+    conn.batch_execute(&format!(
+        "INSERT INTO mp_auth.access_token (token_hash, tenant_id, kind, user_id, client_id, scopes, expires_at)
+         VALUES (decode('{digest}', 'hex'), '{tenant}', 'user', '{user}', 'mp_app_imtest.sdk', ARRAY['{scope}'], '{expires_at}');"
+    )).unwrap();
+    access
 }
 
 /// Waits for the WebSocket adapter to persist its detached envelope session.
@@ -985,11 +1132,6 @@ async fn should_deny_im_credentials_without_allocating_identity_when_authority_r
     );
     assert_eq!(body["details"]["reason"].as_str(), expected_reason);
 
-    #[derive(QueryableByName)]
-    struct AllocationCount {
-        #[diesel(sql_type = BigInt)]
-        total: i64,
-    }
     let rows = diesel::sql_query(
         "SELECT (SELECT count(*) FROM mp_im.user_map)
               + (SELECT count(*) FROM ab_im.device_ids WHERE device_key_id IS NOT NULL)

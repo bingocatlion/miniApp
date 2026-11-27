@@ -1,8 +1,8 @@
-//! Verifies platform device credentials against the shared OAuth authority.
+//! Verifies platform IM credentials against the shared OAuth authority.
 
 use std::{sync::Arc, time::Duration};
 
-use im_protocol::server::session_auth::AuthenticatedIdentity;
+use im_protocol::server::session_auth::{AuthenticatedIdentity, PlatformChannelBinding};
 use im_protocol::wire2::{auth::credentials_rejected, control::Status};
 use jsonwebtoken::{decode, Algorithm, DecodingKey, Validation};
 
@@ -18,7 +18,7 @@ use crate::{
 
 use super::{auth_unavailable, scope_of};
 
-/// Validates independently signed IM JWTs and checks their live platform device sessions.
+/// Validates independently signed IM JWTs and checks their live platform sessions.
 pub struct PlatformSessionAuthenticator {
     pool: DbPool,
     decoding_key: DecodingKey,
@@ -58,6 +58,9 @@ impl PlatformSessionAuthenticator {
             || claims.exp.saturating_sub(claims.iat) > DEFAULT_IM_CREDENTIAL_TTL
             || claims.jti.is_nil()
             || claims.auth_session_id.is_nil()
+            || claims
+                .device_auth_session_id
+                .is_some_and(|id| id.is_nil() || id == claims.auth_session_id)
             || claims.tenant_id.is_nil()
             || claims.host_app_id.is_nil()
             || claims.device_key_id.is_nil()
@@ -78,7 +81,10 @@ impl PlatformSessionAuthenticator {
         let mut identity = AuthenticatedIdentity {
             user_id,
             device_id: claims.device_id,
-            platform_noise_key_hash: Some(claims.noise_key_hash),
+            platform_binding: Some(PlatformChannelBinding {
+                noise_key_hash: claims.noise_key_hash,
+                device_auth_session_id: claims.device_auth_session_id,
+            }),
             session_id,
             app_id: claims.app_id,
             auth_session_id: claims.auth_session_id.to_string(),
@@ -114,12 +120,18 @@ impl PlatformSessionAuthenticator {
         }
         let scope = scope_of(identity).ok_or_else(credentials_rejected)?;
         scope.validate().map_err(|_| credentials_rejected())?;
+        let binding = identity.platform_binding.ok_or_else(credentials_rejected)?;
         let pool = self.pool.clone();
         let task = tokio::task::spawn_blocking(move || {
             let mut conn = pool
                 .get_timeout(Duration::from_secs(1))
                 .map_err(RepositoryError::from)?;
-            DeviceSessionRepository::read_platform_wire2_authority(&mut conn, &scope, now)
+            DeviceSessionRepository::read_platform_wire2_authority(
+                &mut conn,
+                &scope,
+                binding.device_auth_session_id,
+                now,
+            )
         });
         tokio::time::timeout(Duration::from_secs(1), task)
             .await

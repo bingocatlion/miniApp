@@ -43,6 +43,15 @@ impl DeviceSessionVerifier {
         Self { pool, clock }
     }
 
+    /// Resolves an already parsed device session presented alongside a user access token.
+    #[cfg(feature = "im")]
+    pub(super) async fn verify_digest(
+        &self,
+        digest: [u8; 32],
+    ) -> Result<DeviceSessionBinding, ErrorCode> {
+        resolve_binding(self.pool.clone(), digest, self.clock.now()).await
+    }
+
     /// Checks an exact presented session for IM's tenant suspension response.
     #[cfg(feature = "im")]
     pub(super) async fn im_tenant_suspended(&self, digest: [u8; 32]) -> Result<bool, JsonApiError> {
@@ -75,14 +84,7 @@ impl CredentialVerifier for DeviceSessionVerifier {
         let now = self.clock.now();
         Box::pin(async move {
             let digest = digest.ok_or(ErrorCode::OAuthTokenRevoked)?;
-            let binding = web::block(move || {
-                let mut connection = pool.get()?;
-                DeviceSessionRepository::lookup_digest(&mut connection, &digest, now)
-            })
-            .await
-            .map_err(|_| dependency_failure("database task"))?
-            .map_err(|_: RepositoryError| dependency_failure("database"))?
-            .ok_or(ErrorCode::OAuthTokenRevoked)?;
+            let binding = resolve_binding(pool, digest, now).await?;
             request.extensions_mut().insert(binding);
             Ok(Credential {
                 kind: CredentialKind::DeviceSession,
@@ -92,6 +94,22 @@ impl CredentialVerifier for DeviceSessionVerifier {
             })
         })
     }
+}
+
+/// Reads the current binding through the shared device-session authority.
+async fn resolve_binding(
+    pool: DbPool,
+    digest: [u8; 32],
+    now: chrono::DateTime<chrono::Utc>,
+) -> Result<DeviceSessionBinding, ErrorCode> {
+    web::block(move || {
+        let mut connection = pool.get()?;
+        DeviceSessionRepository::lookup_digest(&mut connection, &digest, now)
+    })
+    .await
+    .map_err(|_| dependency_failure("database task"))?
+    .map_err(|_: RepositoryError| dependency_failure("database"))?
+    .ok_or(ErrorCode::OAuthTokenRevoked)
 }
 
 /// Mounts session inspection using the generated OAuth catalog entry.

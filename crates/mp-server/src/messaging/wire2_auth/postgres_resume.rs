@@ -3,7 +3,8 @@
 use diesel::sql_types::{BigInt, Binary, Bool, Integer, SmallInt, Text, Uuid as SqlUuid};
 use diesel::{OptionalExtension, QueryableByName, RunQueryDsl};
 use im_protocol::server::session_auth::{
-    AuthFuture, AuthenticatedIdentity, SharedResumeEntry, SharedResumeStore, SharedResumeTake,
+    AuthFuture, AuthenticatedIdentity, PlatformChannelBinding, SharedResumeEntry,
+    SharedResumeStore, SharedResumeTake,
 };
 use im_protocol::wire2::control::{error_code, Status};
 use im_protocol::wire2::resume::{Redeemed, ResumeGate};
@@ -65,11 +66,13 @@ struct StoredPushState {
     buffered: Vec<Vec<u8>>,
     #[prost(bytes = "vec", optional, tag = "5")]
     platform_noise_key_hash: Option<Vec<u8>>,
+    #[prost(bytes = "vec", optional, tag = "6")]
+    device_auth_session_id: Option<Vec<u8>>,
 }
 
 impl StoredPushState {
     /// Encodes all retained push frames without serializing traffic keys or cursor state.
-    fn encode_state(state: PushResumeState, platform_noise_key_hash: Option<[u8; 32]>) -> Vec<u8> {
+    fn encode_state(state: PushResumeState, binding: Option<PlatformChannelBinding>) -> Vec<u8> {
         Self {
             next_push_seq: state.next_push_seq,
             peer_acked_push_seq: state.peer_acked_push_seq,
@@ -79,13 +82,16 @@ impl StoredPushState {
                 .map(|(sequence, message)| StoredPush { sequence, message })
                 .collect(),
             buffered: state.buffered,
-            platform_noise_key_hash: platform_noise_key_hash.map(|hash| hash.to_vec()),
+            platform_noise_key_hash: binding.map(|binding| binding.noise_key_hash.to_vec()),
+            device_auth_session_id: binding
+                .and_then(|binding| binding.device_auth_session_id)
+                .map(|id| id.as_bytes().to_vec()),
         }
         .encode_to_vec()
     }
 
     /// Rejects persisted counters or replay lists that could not describe a real link.
-    fn decode_state(bytes: &[u8]) -> Option<(PushResumeState, Option<[u8; 32]>)> {
+    fn decode_state(bytes: &[u8]) -> Option<(PushResumeState, Option<PlatformChannelBinding>)> {
         let stored = Self::decode(bytes).ok()?;
         let outstanding = stored
             .next_push_seq
@@ -100,9 +106,19 @@ impl StoredPushState {
         {
             return None;
         }
-        let platform_noise_key_hash = match stored.platform_noise_key_hash {
-            Some(hash) => Some(hash.try_into().ok()?),
-            None => None,
+        let binding = match (
+            stored.platform_noise_key_hash,
+            stored.device_auth_session_id,
+        ) {
+            (Some(hash), device_id) => Some(PlatformChannelBinding {
+                noise_key_hash: hash.try_into().ok()?,
+                device_auth_session_id: match device_id {
+                    Some(id) => Some(Uuid::from_slice(&id).ok().filter(|id| !id.is_nil())?),
+                    None => None,
+                },
+            }),
+            (None, None) => None,
+            (None, Some(_)) => return None,
         };
         Some((
             PushResumeState {
@@ -115,7 +131,7 @@ impl StoredPushState {
                     .collect(),
                 buffered: stored.buffered,
             },
-            platform_noise_key_hash,
+            binding,
         ))
     }
 }
@@ -132,8 +148,7 @@ impl TakenResume {
             2 => ResumeGate::FileTransferOnly,
             _ => return SharedResumeTake::Missing,
         };
-        let Some((push, platform_noise_key_hash)) = StoredPushState::decode_state(&self.push_state)
-        else {
+        let Some((push, platform_binding)) = StoredPushState::decode_state(&self.push_state) else {
             tracing::warn!("invalid persisted Wire2 push state");
             return SharedResumeTake::Missing;
         };
@@ -143,7 +158,7 @@ impl TakenResume {
                 app_id: self.app_id,
                 user_id: self.user_id,
                 device_id: self.device_id,
-                platform_noise_key_hash,
+                platform_binding,
                 session_id: self.protocol_session_id,
                 auth_session_id: self.auth_session_id.to_string(),
                 account_ref: self.account_ref,
@@ -207,7 +222,7 @@ impl SharedResumeStore for PostgresResumeStore {
                     .bind::<BigInt, _>(entry.identity.session_expires_at_us)
                     .bind::<SmallInt, _>(gate)
                     .bind::<Binary, _>(StoredPushState::encode_state(
-                        entry.push, entry.identity.platform_noise_key_hash,
+                        entry.push, entry.identity.platform_binding,
                     ))
                     .bind::<Integer, _>(ttl)
                     .execute(tx)?;

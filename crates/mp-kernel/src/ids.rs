@@ -72,6 +72,7 @@ impl PublicIdKind {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TokenPrefix {
     ConsoleRefresh,
+    AccessToken,
     DeviceSession,
     Manifest,
     LaunchTicket,
@@ -83,6 +84,7 @@ impl TokenPrefix {
     const fn as_str(self) -> &'static str {
         match self {
             Self::ConsoleRefresh => "mpcr_",
+            Self::AccessToken => "mpat_",
             Self::DeviceSession => "mpdv_",
             Self::Manifest => "mpmt_",
             Self::LaunchTicket => "mplt_",

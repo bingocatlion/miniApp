@@ -102,6 +102,21 @@ curl --request POST "${OAUTH_BASE_URL}/oauth2/im:credentials" \
 
 IM 换凭据拒绝未绑定用户、已吊销设备或会话、未开通 IM 的宿主和禁用 `im.session` 的租户。租户暂停时，0128 仅按提交的未到期设备令牌识别其租户，返回 HTTP 403 与 1301。五类拒绝均无新增 IM 用户、设备与授权引用。
 
+### 3.2 用户令牌换取 IM 凭据
+
+`Bearer mpat_…` 与 `X-Device-Session: mpdv_…` 必须属于同一租户和终端账号。设备公钥证明沿用 §3.1 的签名输入。小程序须获准在该设备对应的宿主运行，且用户同意、访问令牌和小程序批准范围均须包含 `im.session`。有效令牌缺少范围返回 HTTP 403、3801 `scope_required`。
+
+```sh
+curl --request POST "${OAUTH_BASE_URL}/oauth2/im:credentials" \
+  --header "Authorization: Bearer ${ACCESS_TOKEN}" \
+  --header "X-Device-Session: ${DEVICE_SESSION}" \
+  --header "X-Wire2-Device-Key: ${WIRE2_DEVICE_KEY_HEX}" \
+  --header "X-Wire2-Device-Proof: ${WIRE2_DEVICE_PROOF_HEX}" \
+  --header 'Content-Type: application/json' --data '{}'
+```
+
+迁移 0129 为访问令牌分配独立的不透明授权引用。JWT 用 `auth_session_id` 指向该访问令牌，并用 `device_auth_session_id` 指向提交的设备会话。令牌的有效期受两份凭据及相关授权的最早到期时间约束。首连、重认证和恢复会重新读取两份凭据及当前小程序授权。撤销其中任何一份都会使后续认证失败。
+
 ## 4. 授权与配额
 
 - 用户侧：SDK 进入小程序客服页前，小程序必须已获 `im.session` scope（consent）；无 → `ImSessionNotAllowed`（3801）。用户撤销 consent → 撤销链 R1 附加动作：关闭该会话（不删历史，用户端隐藏）。
