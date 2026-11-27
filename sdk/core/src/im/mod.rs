@@ -5,4 +5,5 @@
 //! (`messaging_client`, `im_protocol_adapter`, `transport/`, ...) are still at the crate root
 //! behind `im` and move here with f6 group 9.
 
+pub mod credentials;
 pub mod sync;

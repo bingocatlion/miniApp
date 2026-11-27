@@ -5294,6 +5294,7 @@ dependencies = [
  "md5 0.7.0",
  "mp-contract",
  "mp-im-protocol",
+ "mp-kernel",
  "num-bigint 0.4.8",
  "parking_lot 0.12.5",
  "pbkdf2",

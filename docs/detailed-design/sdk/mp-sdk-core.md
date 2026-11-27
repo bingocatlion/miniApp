@@ -68,6 +68,7 @@ mp-sdk-core/
     │   ├── adapter.rs             [搬: im_protocol_adapter.rs]
     │   ├── transport/             [搬: transport/{ws,ws_native,tcp}.rs, transport_manager.rs]
     │   ├── dialog.rs              [搬: dialog_id.rs, conversations.rs]
+    │   ├── credentials.rs         [新] OAuth IM 凭据、设备签名证明与 Wire2 首连配置
     │   ├── session.rs             [新] 客服 / 通知会话（D9）
     │   └── group/                 feature `im-group` [搬: group_channel_session/]
     ├── p2p/                       feature `p2p` [搬: p2p/*]；`p2p-iroh` 启 iroh endpoint
@@ -313,6 +314,22 @@ impl AuthClient {
     pub async fn session(&self) -> SdkResult<SessionSnapshot>;      // {openid, unionid?, scopes[], account_state}
 }
 ```
+
+### IM 凭据交换
+
+`ImCredentialProvider` 接收受信任的 Auth origin。使用当前的 `mpdv_` 设备会话。若同时传入小程序 `mpat_`，请求使用 `Authorization: Bearer` 和 `X-Device-Session`。两种方式都会委托宿主使用登记的 Ed25519 设备密钥签名，绑定当前设备会话摘要和独立持久化的 X25519 公钥。
+
+```rust
+let provider = ImCredentialProvider::new(auth_origin)?;
+let credentials = provider
+    .exchange(device_session, app_access_token, &noise_private_key, sign_device)
+    .await?;
+let wire = credentials.wire_client_config(wire_app_ref);
+```
+
+`sign_device` 接收待签名字节并返回 64 字节签名。用回执的 `endpoint` 建立 WSS，`wire` 以 Auth 返回的服务端公钥固定 Noise XK，并协商 `im.envelope.v2`。宿主配置的 `wire_app_ref` 必须与该 IM App ID 在网关的绑定一致。关闭 P2P 时设备证书可省略。`refresh_after()` 给出从发起交换算起的续期时间，900 秒的凭据在第 780 秒进入续期窗口。
+
+浏览器宿主通过同源入口转发 `/oauth2/im:credentials`，遵循 OAuth 面的 CORS 约束。SDK 拒绝跟随重定向。后台自动续期与 `AppSession.im()` 装配继续由 F6 9.2、9.3 跟踪。
 
 ## 9. 错误类型与 error-codes.md 映射
 

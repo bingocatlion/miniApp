@@ -104,6 +104,7 @@
 
 - [ ] 9.1 按 design D8 组织 `im/` 模块并迁移上游 IM 测试（`messaging_client_property_tests`、`message_callback_property_tests`、`connection_*_property_tests`、`cross_device_sync_property_tests`）；验证 `cargo test -p mp-sdk-core --features im` 全绿
 - [ ] 9.2 实现 `ImCredentialProvider`：设备会话调用 `oauth.im.credentials`，过期前 120s 续期；验证针对 f5 staging 的契约测试拿到含 `im_user_id`、`server_static_key` 的凭据。依赖：f5 任务 3.4
+  - 2026-11-28 Rust SDK 已通过实际 HTTP 调用 Auth。Device 与 Bearer 配对路径复用共享设备签名契约，回执提供固定服务端公钥、协议身份和提前 120 秒的续期时间。两个 CLI 种子账号分别通过真实 PG17 OAuth 和 Wire2 认证，并在同一连接上使用 SDK 再次取得的凭据成功重认证。WASM IM 构建通过。后台自动续期、宿主运行态接入及预发验收继续跟踪。
 - [ ] 9.3 wire2 连接：Noise_XK 握手、`ClientAuth`、连接内重认证与 resume；验证 20 分钟长连测试中 `connection` 轴保持 `Online`。依赖：f5 任务 6.2
 - [ ] 9.4 `ImClient.send` 持久发件箱 `imq::v1::{app_id}` 与 `client_message_id` 复用；验证断网发送 3 条恢复后各送达一次
 - [ ] 9.5 `pts` 缺口检测与差量补齐、`im` / `connection` 就绪轴与事件；验证离线 5 条重连补齐用例通过（对 f5 staging）

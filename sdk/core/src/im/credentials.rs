@@ -1,0 +1,318 @@
+//! Platform OAuth credential exchange for the Wire2 client.
+
+use std::{future::Future, time::Duration};
+
+use crate::errors::{Result, SdkError};
+use im_protocol::{
+    client::WireClientConfig,
+    wire2::{
+        control::MESSAGE_ENVELOPE_V2,
+        keys::{x25519_public, PinnedServerKey},
+    },
+};
+use mp_contract::{MethodSpec, OauthImCredentials, OauthImCredentialsResponse};
+use mp_kernel::{
+    ids::{OpaqueToken, TokenPrefix},
+    im_device_proof::signing_input,
+};
+use url::{Host, Url};
+use zeroize::Zeroizing;
+
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
+const RENEWAL_LEAD_SECONDS: u64 = 120;
+
+/// Coordinates credential exchange with the platform Auth endpoint.
+pub struct ImCredentialProvider {
+    endpoint: Url,
+    #[cfg(not(target_arch = "wasm32"))]
+    http: reqwest::Client,
+}
+
+/// Server-issued credentials paired with the device's proven Noise key.
+pub struct ImCredentials {
+    /// Public WSS endpoint announced by Auth.
+    pub endpoint: Url,
+    /// Protocol application selected by the platform session.
+    pub app_id: i64,
+    /// Protocol account selected by the platform session.
+    pub user_id: i64,
+    /// Platform-derived protocol device ID.
+    pub device_id: i64,
+    /// Optional certificate for the platform device where P2P is enabled.
+    pub device_certificate: Option<String>,
+    lifetime: Duration,
+    server_key: PinnedServerKey,
+    noise_private_key: Zeroizing<[u8; 32]>,
+    protocol_token: Zeroizing<String>,
+}
+
+#[derive(serde::Deserialize)]
+struct Envelope {
+    code: i32,
+    data: Option<OauthImCredentialsResponse>,
+}
+
+impl ImCredentialProvider {
+    /// Creates a provider for the trusted platform Auth origin.
+    pub fn new(origin: &str) -> Result<Self> {
+        let mut endpoint = Url::parse(origin).map_err(|_| invalid_origin())?;
+        let loopback = match endpoint.host() {
+            Some(Host::Domain("localhost")) => true,
+            Some(Host::Ipv4(ip)) => ip.is_loopback(),
+            Some(Host::Ipv6(ip)) => ip.is_loopback(),
+            _ => false,
+        };
+        if !is_endpoint(&endpoint)
+            || endpoint.path() != "/"
+            || !(endpoint.scheme() == "https" || endpoint.scheme() == "http" && loopback)
+        {
+            return Err(invalid_origin());
+        }
+        endpoint.set_path(OauthImCredentials::PATH);
+        #[cfg(not(target_arch = "wasm32"))]
+        let http = {
+            let builder = reqwest::Client::builder()
+                .redirect(reqwest::redirect::Policy::none())
+                .timeout(REQUEST_TIMEOUT);
+            // Loopback HTTP is for local development. Keep its credentials off HTTP proxies.
+            let builder = if endpoint.scheme() == "http" {
+                builder.no_proxy()
+            } else {
+                builder
+            };
+            builder
+                .build()
+                .map_err(|_| SdkError::Config("could not initialize platform Auth HTTP".into()))?
+        };
+        Ok(Self {
+            endpoint,
+            #[cfg(not(target_arch = "wasm32"))]
+            http,
+        })
+    }
+
+    /// Exchanges a bound device session, optionally paired with a mini-app access token.
+    ///
+    /// `sign` delegates the Ed25519 proof to the host's enrolled device key. The Noise
+    /// private key is used locally to derive the separate X25519 public key.
+    pub async fn exchange<F>(
+        &self,
+        device_session: &str,
+        access_token: Option<&str>,
+        noise_private_key: &[u8; 32],
+        sign: impl FnOnce(Vec<u8>) -> F,
+    ) -> Result<ImCredentials>
+    where
+        F: Future<Output = Result<[u8; 64]>>,
+    {
+        let digest = OpaqueToken::presented_hash(TokenPrefix::DeviceSession, device_session)
+            .ok_or_else(|| SdkError::Auth("invalid platform device session".into()))?;
+        let authorization = if let Some(token) = access_token {
+            OpaqueToken::presented_hash(TokenPrefix::AccessToken, token)
+                .ok_or_else(|| SdkError::Auth("invalid mini-app access token".into()))?;
+            Zeroizing::new(format!("Bearer {token}"))
+        } else {
+            Zeroizing::new(format!("Device {device_session}"))
+        };
+        let noise_public_key = x25519_public(noise_private_key);
+        let proof = sign(signing_input(&digest, &noise_public_key)).await?;
+        let noise_public_key = hex::encode(noise_public_key);
+        let proof = hex::encode(proof);
+        let mut headers = vec![
+            ("authorization", authorization.as_str()),
+            ("content-type", "application/json"),
+            ("x-sdk-version", env!("CARGO_PKG_VERSION")),
+            ("x-wire2-device-key", noise_public_key.as_str()),
+            ("x-wire2-device-proof", proof.as_str()),
+        ];
+        if access_token.is_some() {
+            headers.push(("x-device-session", device_session));
+        }
+        tracing::debug!(
+            user_access = access_token.is_some(),
+            "exchanging platform IM credentials"
+        );
+        let (status, bytes) = self.post(&headers).await?;
+        let body = Zeroizing::new(bytes);
+        let envelope: Envelope = serde_json::from_slice(&body).map_err(|_| {
+            if status == 200 {
+                SdkError::Serialization("invalid platform IM credential response".into())
+            } else {
+                exchange_http_error(status)
+            }
+        })?;
+        if envelope.code != 0 {
+            return Err(SdkError::Api {
+                code: envelope.code,
+                message: "platform IM credential exchange rejected".into(),
+            });
+        }
+        if status != 200 {
+            return Err(exchange_http_error(status));
+        }
+        let credentials = ImCredentials::from_response(
+            envelope.data.ok_or_else(invalid_credentials)?,
+            noise_private_key,
+        )?;
+        tracing::debug!(
+            app_id = credentials.app_id,
+            "received platform IM credentials"
+        );
+        Ok(credentials)
+    }
+
+    /// Posts a credential exchange without forwarding credentials through redirects.
+    #[cfg(not(target_arch = "wasm32"))]
+    async fn post(&self, headers: &[(&str, &str)]) -> Result<(u16, Vec<u8>)> {
+        let mut request = self.http.post(self.endpoint.clone()).body("{}");
+        for &(name, value) in headers {
+            let mut value = reqwest::header::HeaderValue::from_str(value)
+                .map_err(|_| SdkError::Auth("invalid credential request header".into()))?;
+            value.set_sensitive(matches!(
+                name,
+                "authorization" | "x-device-session" | "x-wire2-device-proof"
+            ));
+            request = request.header(name, value);
+        }
+        let response = request
+            .send()
+            .await
+            .map_err(|_| exchange_transport_error())?;
+        let status = response.status().as_u16();
+        let bytes = response
+            .bytes()
+            .await
+            .map_err(|_| exchange_transport_error())?;
+        Ok((status, bytes.to_vec()))
+    }
+
+    /// Sends the same explicitly scoped request from a browser host.
+    #[cfg(target_arch = "wasm32")]
+    async fn post(&self, headers: &[(&str, &str)]) -> Result<(u16, Vec<u8>)> {
+        use wasm_bindgen::{JsCast, JsValue};
+        use wasm_bindgen_futures::JsFuture;
+        use web_sys::{
+            Request, RequestCredentials, RequestInit, RequestMode, RequestRedirect, Response,
+        };
+
+        let options = RequestInit::new();
+        options.set_method("POST");
+        options.set_body(&JsValue::from_str("{}"));
+        options.set_mode(RequestMode::Cors);
+        options.set_redirect(RequestRedirect::Error);
+        options.set_credentials(RequestCredentials::Omit);
+        let request = Request::new_with_str_and_init(self.endpoint.as_str(), &options)
+            .map_err(|_| exchange_transport_error())?;
+        for &(name, value) in headers {
+            request
+                .headers()
+                .set(name, value)
+                .map_err(|_| exchange_transport_error())?;
+        }
+        let window = web_sys::window().ok_or_else(exchange_transport_error)?;
+        crate::time::timeout(REQUEST_TIMEOUT, async {
+            let response = JsFuture::from(window.fetch_with_request(&request))
+                .await
+                .map_err(|_| exchange_transport_error())?
+                .dyn_into::<Response>()
+                .map_err(|_| exchange_transport_error())?;
+            let bytes = JsFuture::from(
+                response
+                    .array_buffer()
+                    .map_err(|_| exchange_transport_error())?,
+            )
+            .await
+            .map_err(|_| exchange_transport_error())?;
+            Ok((response.status(), js_sys::Uint8Array::new(&bytes).to_vec()))
+        })
+        .await?
+    }
+}
+
+impl ImCredentials {
+    /// Validates the public routing parameters and retains the one proven device key.
+    fn from_response(
+        dto: OauthImCredentialsResponse,
+        noise_private_key: &[u8; 32],
+    ) -> Result<Self> {
+        let protocol_token = Zeroizing::new(dto.protocol_token);
+        let lifetime = u64::try_from(dto.expires_in).map_err(|_| invalid_credentials())?;
+        let endpoint = Url::parse(&dto.endpoint).map_err(|_| invalid_credentials())?;
+        let mut server_key = [0_u8; 32];
+        hex::decode_to_slice(dto.server_static_key, &mut server_key)
+            .map_err(|_| invalid_credentials())?;
+        if !is_endpoint(&endpoint)
+            || endpoint.scheme() != "wss"
+            || dto.wire_major != "2"
+            || server_key == [0; 32]
+            || lifetime == 0
+            || protocol_token.trim().is_empty()
+        {
+            return Err(invalid_credentials());
+        }
+        let id = |value: &str| {
+            value
+                .parse::<i64>()
+                .ok()
+                .filter(|id| *id > 0)
+                .ok_or_else(invalid_credentials)
+        };
+        Ok(Self {
+            endpoint,
+            app_id: id(&dto.im_app_id)?,
+            user_id: id(&dto.im_user_id)?,
+            device_id: id(&dto.im_device_id)?,
+            device_certificate: dto.device_certificate,
+            lifetime: Duration::from_secs(lifetime),
+            server_key: PinnedServerKey::from_public(server_key),
+            noise_private_key: Zeroizing::new(*noise_private_key),
+            protocol_token,
+        })
+    }
+
+    /// Returns the delay from request start before renewal should begin.
+    pub fn refresh_after(&self) -> Duration {
+        self.lifetime
+            .saturating_sub(Duration::from_secs(RENEWAL_LEAD_SECONDS))
+    }
+
+    /// Builds the Wire2 client configuration using the key covered by the proof.
+    pub fn wire_client_config(&self, app_ref: &str) -> WireClientConfig {
+        let mut config = WireClientConfig::new(self.server_key, app_ref);
+        config.static_private_key = Some(*self.noise_private_key);
+        config.access_token = Some(self.protocol_token.to_string());
+        config.capabilities.push(MESSAGE_ENVELOPE_V2.into());
+        config
+    }
+}
+
+/// Rejects credentials and URL components that are outside the endpoint contract.
+fn is_endpoint(url: &Url) -> bool {
+    url.host().is_some()
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.query().is_none()
+        && url.fragment().is_none()
+}
+
+/// Identifies bad Auth configuration without including the supplied URL.
+fn invalid_origin() -> SdkError {
+    SdkError::Config("platform IM credentials require an HTTPS Auth origin or loopback HTTP".into())
+}
+
+/// Identifies an invalid successful receipt without including any field values.
+fn invalid_credentials() -> SdkError {
+    SdkError::Serialization("invalid platform IM credential fields".into())
+}
+
+/// Reports only the public status for errors outside the platform envelope.
+fn exchange_http_error(status: u16) -> SdkError {
+    SdkError::Network(format!(
+        "platform IM credential exchange returned HTTP {status}"
+    ))
+}
+
+/// Reports a failed exchange without including URL, headers or response content.
+fn exchange_transport_error() -> SdkError {
+    SdkError::Network("platform IM credential exchange failed".into())
+}

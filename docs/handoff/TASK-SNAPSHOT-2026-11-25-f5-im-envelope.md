@@ -1265,3 +1265,9 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - `--with-im` 沿用 production 宿主的协议 App ID。复跑保留 `sample-alice` 和 `sample-bob` 的公开用户引用。实库仍为一条映射、两个用户、零条预签发的宿主会话。
 - 两个账号均从 CLI 种子进入正式宿主会话仓储、设备绑定和 OAuth 路由，用 Ed25519 证明绑定的 X25519 密钥完成真实 Wire2 认证。PG17 种子、宿主会话、开通和资格回归共 21 项通过。
 - F5 完成 44/58，剩余 14 项。原生 SDK 与预发验收继续由 8.1–8.5 跟踪。 [启动方式](../detailed-design/services/mp-server.md#非生产示例宿主初始化)
+
+### 2026-11-28 · F6 9.2 SDK 平台凭据交换
+
+- SDK 复用生成的 OAuth DTO 及平台共用的设备证明。原生和浏览器实现拒绝跟随 Auth 重定向。回执校验 Wire2 版本、WSS 地址、服务端静态公钥和正数协议标识，证书字段随 P2P 配置可省略。
+- RED 命中凭据交换桩。SDK HTTP、库及 Wire2 同步回归通过。两名种子账号从真实 HTTP 和 PG17 获得凭据，通过 Noise XK 首连。测试再换一份凭据，并经 `wire.Authenticate` 在原连接内重认证。WASM IM 编译通过。
+- F5 保持 44/58。F6 9.2 剩余后台自动续期和预发证据，完整宿主联调继续由 F5 8.1 跟踪。 [SDK 接入](../detailed-design/sdk/mp-sdk-core.md#im-凭据交换)

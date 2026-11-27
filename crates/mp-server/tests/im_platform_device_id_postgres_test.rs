@@ -615,7 +615,7 @@ async fn should_reject_legacy_wire2_identity_when_platform_authority_is_configur
 #[case::device_session(false, None)]
 #[case::user_access_token(true, None)]
 #[case::demo_alice(false, Some("sample-alice"))]
-#[case::demo_bob(false, Some("sample-bob"))]
+#[case::demo_bob(true, Some("sample-bob"))]
 #[actix_web::test]
 async fn should_issue_im_credentials_when_device_session_bound(
     #[case] user_access: bool,
@@ -640,6 +640,7 @@ async fn should_issue_im_credentials_when_device_session_bound(
         device_certificate::SignedDeviceCertificate,
         ids::{OpaqueToken, PublicIdKind, TokenPrefix},
     };
+    use mp_sdk_core::im::credentials::ImCredentialProvider;
     use mp_server::{
         config::AppConfig,
         messaging::{
@@ -847,15 +848,46 @@ async fn should_issue_im_credentials_when_device_session_bound(
     let mut chains = SurfaceChains::offline();
     chains.features.im = true;
     let served = BTreeSet::from([Surface::OAuth]);
+    let verifier = web::Data::new(DeviceSessionVerifier::new(pool, clock));
+    let issuer = web::Data::new(issuer);
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    let http = {
+        let verifier = verifier.clone();
+        let issuer = issuer.clone();
+        let chains = chains.clone();
+        let served = served.clone();
+        actix_web::HttpServer::new(move || {
+            App::new()
+                .app_data(verifier.clone())
+                .app_data(issuer.clone())
+                .configure(|cfg| surfaces::configure(cfg, &served, &chains, surfaces::mount_all))
+        })
+        .workers(1)
+        .listen(listener)
+        .unwrap()
+        .run()
+    };
+    let http_handle = http.handle();
+    let http_task = actix_web::rt::spawn(http);
     let app = test::init_service(
         App::new()
-            .app_data(web::Data::new(DeviceSessionVerifier::new(pool, clock)))
-            .app_data(web::Data::new(issuer))
+            .app_data(verifier)
+            .app_data(issuer)
             .configure(|cfg| surfaces::configure(cfg, &served, &chains, surfaces::mount_all)),
     )
     .await;
     let noise_private = [0x7a; 32];
     let noise_public = im_protocol::wire2::keys::x25519_public(&noise_private);
+    let provider = ImCredentialProvider::new(&origin).unwrap();
+    let exchange = || {
+        provider.exchange(
+            session.token.expose(),
+            access.as_ref().map(OpaqueToken::expose),
+            &noise_private,
+            |payload| std::future::ready(Ok(device_signer.sign(&payload).to_bytes())),
+        )
+    };
     let request_with = |bearer: &str, access: Option<&OpaqueToken>| {
         let digest = OpaqueToken::presented_hash(TokenPrefix::DeviceSession, bearer).unwrap();
         let input = mp_kernel::im_device_proof::signing_input(&digest, &noise_public);
@@ -1054,9 +1086,18 @@ async fn should_issue_im_credentials_when_device_session_bound(
     assert_eq!(denied.reason.unwrap().safe_message, "CREDENTIALS_REJECTED");
     drop(wrong_app_socket);
 
+    let credentials = exchange().await.unwrap();
+    assert_eq!(credentials.app_id, app_id);
+    assert_eq!(credentials.user_id.to_string(), response["im_user_id"]);
+    assert_eq!(credentials.device_id.to_string(), response["im_device_id"]);
+    assert_eq!(credentials.endpoint.as_str(), "wss://im.example.test/ws");
+    assert!(credentials.device_certificate.is_some());
+    assert_eq!(credentials.refresh_after().as_secs(), 780);
+    let sdk_wire = credentials.wire_client_config(&app_ref);
+    let (sdk_handshake, sdk_auth) = sdk_wire.handshake_config(sdk_wire.static_private_key.unwrap());
     let (_, mut socket) = connect().await.unwrap();
     let (status, session_state_body, channel) =
-        wire2_socket::open_wire_with_state(&mut socket, handshake.clone(), auth_payload(jwt)).await;
+        wire2_socket::open_wire_with_state(&mut socket, sdk_handshake, sdk_auth).await;
     assert_eq!(
         status,
         session_state::AUTHENTICATED,
@@ -1090,7 +1131,18 @@ async fn should_issue_im_credentials_when_device_session_bound(
     for field in ["im_app_id", "im_user_id", "im_device_id"] {
         assert_eq!(response[field], repeated[field]);
     }
-    let refreshed_token = repeated["protocol_token"].as_str().unwrap();
+    let refreshed = exchange().await.unwrap();
+    assert!(refreshed.device_certificate.is_none());
+    assert_eq!(
+        (refreshed.app_id, refreshed.user_id, refreshed.device_id),
+        (
+            credentials.app_id,
+            credentials.user_id,
+            credentials.device_id
+        ),
+    );
+    let refreshed_wire = refreshed.wire_client_config(&app_ref);
+    let refreshed_token = refreshed_wire.access_token.as_deref().unwrap();
     let repeated_claims = read_jwt(repeated);
     assert_eq!(
         claims["auth_session_id"],
@@ -1266,6 +1318,8 @@ async fn should_issue_im_credentials_when_device_session_bound(
     assert_eq!(denied.reason.unwrap().safe_message, "RESUME_TOKEN_UNKNOWN");
     drop(revoked_socket);
     socket_server.stop().await;
+    http_handle.stop(false).await;
+    http_task.await.unwrap().unwrap();
 }
 
 #[derive(QueryableByName)]
