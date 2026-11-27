@@ -35,6 +35,28 @@ impl RpcHandler for UsersGetFullUserHandler {
             .filter(|uid| *uid > 0)
             .unwrap_or(caller_id);
 
+        if let Some((tenant_id, app_id)) = context
+            .tenant_id()
+            .and_then(|tenant| tenant.parse::<uuid::Uuid>().ok())
+            .zip(context.app_id())
+        {
+            if let Some(profile) = block_on_repo(self.user_repo.find_platform_im_profile(
+                tenant_id,
+                app_id,
+                target_protocol_user_id,
+            ))? {
+                return Ok(UsersGetFullUserResponse {
+                    result: Some(build_users_user_full_result(
+                        target_protocol_user_id,
+                        None,
+                        profile.nickname.as_deref(),
+                        is_protocol_user_online(&self.connection_manager, target_protocol_user_id),
+                    )),
+                }
+                .encode_to_vec());
+            }
+        }
+
         let target_business_user_id =
             resolve_business_user_id(&self.connection_manager, target_protocol_user_id)?;
         let target_user = block_on_repo(self.user_repo.find_by_id(target_business_user_id))?

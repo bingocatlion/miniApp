@@ -30,6 +30,13 @@ pub struct UserEntity {
     pub deleted_at: Option<DateTime<Utc>>,
 }
 
+/// Display fields read from an active platform user within a verified IM application.
+#[cfg(feature = "im")]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlatformImUserProfile {
+    pub nickname: Option<String>,
+}
+
 /// 新建用户实体
 #[derive(Debug, Clone)]
 pub struct NewUserEntity {

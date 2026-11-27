@@ -71,6 +71,12 @@ fn should_run_core_then_im_and_keep_core_tables_out_of_ab_im() {
         "has_function_privilege('ab_im_app', 'mp_auth.read_device_certificate_status(uuid,uuid,uuid,uuid,bytea,timestamptz,timestamptz)', 'EXECUTE')",
         "NOT has_table_privilege('ab_im_app', 'mp_auth.signing_key', 'SELECT')",
         "NOT has_table_privilege('ab_im_app', 'mp_im.user_map', 'SELECT')",
+        "has_function_privilege('mp_auth_app', 'mp_im.allocate_protocol_user(uuid,uuid)', 'EXECUTE')",
+        "NOT has_function_privilege('ab_im_app', 'mp_im.allocate_protocol_user(uuid,uuid)', 'EXECUTE')",
+        "NOT has_table_privilege('mp_auth_app', 'mp_im.user_map', 'INSERT')",
+        "has_function_privilege('ab_im_app', 'mp_im.read_protocol_user_profile(uuid,bigint,bigint)', 'EXECUTE')",
+        "NOT has_function_privilege('mp_auth_app', 'mp_im.read_protocol_user_profile(uuid,bigint,bigint)', 'EXECUTE')",
+        "NOT has_table_privilege('ab_im_app', 'mp_auth.mp_user', 'SELECT')",
         "NOT has_table_privilege('ab_im_app', 'mp_saas.tenant_settings', 'SELECT')",
         // ADR-0002 im group and the IM tables upstream left in public
         &exists("ab_im.admin_logs"),

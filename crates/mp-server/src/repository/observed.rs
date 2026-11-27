@@ -96,6 +96,21 @@ impl UserRepository for ObservedUserRepository {
         self.observe("read", self.inner.find_by_id(id)).await
     }
 
+    #[cfg(feature = "im")]
+    async fn find_platform_im_profile(
+        &self,
+        tenant_id: uuid::Uuid,
+        app_id: i64,
+        user_id: i64,
+    ) -> Result<Option<super::PlatformImUserProfile>, RepositoryError> {
+        self.observe(
+            "read",
+            self.inner
+                .find_platform_im_profile(tenant_id, app_id, user_id),
+        )
+        .await
+    }
+
     async fn find_by_username_global(
         &self,
         username: &str,

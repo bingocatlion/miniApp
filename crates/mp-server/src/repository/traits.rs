@@ -71,6 +71,17 @@ pub trait UserRepository: Send + Sync {
     /// 根据 ID 查找用户
     async fn find_by_id(&self, id: i64) -> Result<Option<UserEntity>, RepositoryError>;
 
+    /// Reads a platform display profile within the verified tenant and protocol application.
+    #[cfg(feature = "im")]
+    async fn find_platform_im_profile(
+        &self,
+        _tenant_id: Uuid,
+        _app_id: i64,
+        _user_id: i64,
+    ) -> Result<Option<PlatformImUserProfile>, RepositoryError> {
+        Ok(None)
+    }
+
     /// 根据用户名查找用户（全局查找，主要用于登录）
     async fn find_by_username_global(
         &self,

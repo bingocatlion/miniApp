@@ -72,22 +72,22 @@
 - **THEN** 返回 `code=3800`、`details.reason=host_not_enabled`
 
 ### Requirement: IM 账号由 mp_user 派生且不可另行注册
-每个 `mp_user` 在 IM 中 SHALL 至多对应一个协议用户：首次签发凭据时分配 `im_user_id`，写入 `mp_im.user_map(mp_user_id, im_user_id, tenant_id)` 并创建 `ab_im.users` 行（`subject_id = mp_user.id`）；协议 `device_id` SHALL 由 `device_key` 确定性派生。并发首次请求 MUST 只产生一个映射。
+每个 `mp_user` 在 IM 中 SHALL 至多对应一个协议用户。首次签发凭据时分配 `im_user_id`，写入 `mp_im.user_map(mp_user_id, im_user_id, tenant_id)`。IM 展示资料 SHALL 按请求从该映射关联的 `mp_auth.mp_user` 读取，并受当前租户和宿主限制。协议 `device_id` SHALL 由 `device_key` 确定性派生。并发首次请求 MUST 只产生一个映射。
 
 #### Scenario: 并发首次换取只分配一个 IM 用户
 - **WHEN** 同一 `mp_user` 的两台设备并发首次调用 `oauth.im.credentials`
 - **THEN** `mp_im.user_map` 中该 `mp_user_id` 只有一行，两次响应的 `im_user_id` 相同、`im_device_id` 不同
 
-#### Scenario: ab_im.users 指向平台用户
-- **WHEN** 首次签发凭据完成
-- **THEN** `ab_im.users` 存在 `subject_id` 等于该 `mp_user.id`、`tenant_id` 等于其租户的行
+#### Scenario: IM 资料反映平台用户的当前状态
+- **WHEN** 已映射的平台用户更新资料后，同租户和同宿主内的认证连接查询该协议用户
+- **THEN** 返回平台用户的最新可展示资料，其他宿主或租户的连接无法用该协议用户 ID 读取资料
 
 ### Requirement: 上游独立注册与登录入口关闭
 协议服务 MUST NOT 提供任何创建账号或以口令、验证码、Web token、passkey 登录的方法；`auth.register`、`auth.login`、`auth.signUp`、`auth.signIn`、`auth.sendCode`、`auth.importWebTokenAuthorization`、`auth.initPasskeyLogin` 等上游入口 SHALL 返回协议错误 `METHOD_NOT_SUPPORTED`，且不产生数据库写入。
 
 #### Scenario: 调用上游注册方法
 - **WHEN** 已完成握手但未认证的连接发送 `auth.signUp` 请求
-- **THEN** 返回 `METHOD_NOT_SUPPORTED`（12），`ab_im.users` 行数不变
+- **THEN** 返回 `METHOD_NOT_SUPPORTED`（12），平台终端用户与 IM 用户映射行数不变
 
 #### Scenario: 方法清单不含独立登录入口
 - **WHEN** 运行 `rpc_stub_inventory_contract_test`

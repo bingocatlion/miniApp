@@ -49,7 +49,8 @@
 - 备选：保留上游 `auth.login` 并在 SDK 内代填账号——拒绝，违背“最终平台身份”决策并留下第二套账号。
 
 ### D5. IM 标识派生
-- `im_user_id`：`ProtocolIdAllocator`（[搬: `messaging/protocol_id_allocator.rs`]）分配，`INSERT … ON CONFLICT (mp_user_id) DO NOTHING RETURNING` 后回读，保证并发只有一行 `mp_im.user_map`；同事务创建 `ab_im.users(subject_id = mp_user.id)`。
+- `im_user_id`：复用协议 ID 分配器表，用全局平台用户计数器分配。首次请求校验有效租户与 `mp_auth.mp_user`，同一用户的并发请求串行后复用 `mp_im.user_map` 的已提交映射。已有协议 ID 保持稳定。
+- 2026-11-27 确认 IM 资料按需读取 `mp_auth.mp_user`。沿用 ADR-0007 的核心账号表布局。IM 只通过受限查询读取当前租户和宿主内的协议用户资料，资料变更不需要重复投影。
 - `im_device_id` 按 ADR-0001 使用 `HMAC-SHA256(tenant_key, "imdev\0" ‖ device_key.id)`。UUID 使用 16 字节网络序，取 MAC 前 8 字节按大端解释，清最高位，为 0 时取 1。凭据服务通过 f3 的 `TenantKeyService` 获取已认证设备所属租户的 32 字节密钥。
 - 现有设备表的可空 `device_key_id` 标记平台来源。同一 UUID 重复登记读取原绑定，兼容初期已登记的设备 ID。空占位或其他来源占用派生 ID 时拒绝写入。删除平台设备密钥会清除来源字段，保留协议 ID 占位。
 - 备选：新增 `mp_im.device_map` 表——拒绝，增加 schema 契约改动；碰撞概率在单 app 内可忽略，且 `ab_im.device_ids` 主键冲突时启用失败关闭并告警。
@@ -155,7 +156,7 @@
 ## Risks / Trade-offs
 
 - [上游测试依赖已删除的 channel / contacts 代码，如 `im_send_media_channel_postgres_test`] → 先跑全量找出依赖链；被依赖的仓储与 handler 保留编译但不注册 RPC；严禁改测试断言求绿（AI-TDD）。
-- [删除独立登录入口后上游测试用这些入口造用户] → 测试夹具改用 `test_support` 直接写 `ab_im.users` + `user_map`，并在 `PlatformSessionAuthenticator` 前签发测试 token。
+- [删除独立登录入口后上游测试用这些入口造用户] → 测试夹具改用 `test_support` 写平台终端用户和 IM 映射，并在 `PlatformSessionAuthenticator` 前签发测试 token。
 - [Harmony Push 无上游实现、需外部账号] → G3 前备齐开发者账号与真机（proposal 前置条件）；第 8 周先以录制样本做契约测试，真机验证放第 12–13 周。
 - [确定性 `im_device_id` 碰撞] → `ab_im.device_ids` 主键冲突即拒绝并告警，不覆盖。
 - [依赖 iroh 公共中继，网络受限地区不可达] → 直连失败自动转邮箱（at-least-once），G4 演示在同一局域网与蜂窝网各验证一次。

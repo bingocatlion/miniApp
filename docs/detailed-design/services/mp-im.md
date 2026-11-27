@@ -66,7 +66,7 @@ IM 协议世界的主键是 `(app_id: i64, user_id: i64, device_id: i64)`。映�
 | 平台对象 | IM 对象 | 映射 |
 |---|---|---|
 | 宿主 App `host_app` | 协议 `app_id`（i64） | `ab_im.tenant_app_id_mappings(tenant_id, app_id, ab_app_id = host_app.id, environment)`：每个启用 IM 的宿主 App（按环境）分配一个协议 app_id（序列分配，正数）；`TenantTx::run_for_app` 据此解析租户 |
-| 终端用户 `mp_user` | 协议 user_id | `mp_im.user_map(mp_user_id uuid PK, im_user_id bigint UNIQUE, tenant_id)`（新表，0100+）；首次建会话时分配（`ProtocolIdAllocator` [搬: `messaging/protocol_id_allocator.rs`]） |
+| 终端用户 `mp_user` | 协议 user_id | `mp_im.user_map(mp_user_id uuid PK, im_user_id bigint UNIQUE, tenant_id)`。首次签发时分配，资料按请求从 `mp_auth.mp_user` 读取 |
 | 小程序 `miniapp`（客服 / 通知身份） | 协议"机器人用户" | 每个启用 `im.session` 的小程序在每个宿主协议 app 下有一个 bot user：`mp_im.miniapp_bot(miniapp_id, im_app_id, im_user_id)` |
 | 设备 `device_key` | 协议 `device_id` | SDK 建连前通过 `POST /oauth2/im:credentials` 换取协议凭据。认证接受已绑定用户的设备会话 `Device mpdv_…`，或包含 `im.session` scope 的用户 token `mpat_`。 |
 
@@ -75,6 +75,10 @@ IM 协议世界的主键是 `(app_id: i64, user_id: i64, device_id: i64)`。映�
 操作账号使用 `DATABASE_URL`，需要 `mp_identity_worker` 与 `ab_im_app` 两个角色。启用沙箱宿主时运行 `mp-server im enable-host host_example --env sandbox`，成功回执类似 `host_example:sandbox:42`。重复执行会得到已有映射及同一个 ID。`production` 独立分配。
 
 `register_platform_device_id` 接受已验证的设备键 UUID 和对应租户的 32 字节密钥，按 ADR-0001 对 `"imdev\0"` 与 UUID 网络序字节做 HMAC-SHA256。MAC 前 8 字节按大端解释并清最高位，0 映射为 1。测试密钥由 32 个 `0x31` 字节组成，设备键 `00000000-0000-0000-0000-000000000001` 派生出 `2331334919312116945`。已登记设备继续使用原绑定，并发首次登记使用同一个 ID。
+
+迁移 0125 将全局平台用户计数器保存在 `ab_im.protocol_id_allocators`，分配时跳过已用的旧版账号、机器人和平台 ID。认证服务在租户事务内调用 `ProtocolIdAllocator::allocate_platform_user_id_in_tx`。指定有效租户与有效平台主体后，返回同一映射的 IM 用户 ID。主体不存在、停用或属于其他租户时无分配结果。
+
+例如，宿主 701 的平台用户将昵称从“旧昵称”改为“新昵称”后，认证连接用原 IM 用户 ID 调用 `users.getFullUser`，即可读取新昵称。查询根据连接的租户和宿主进行核验，宿主型账号必须属于该宿主，原生账号必须有该宿主内的活跃设备。IM 角色只执行限界查询，返回字段为展示昵称。核心账号表位置沿用 ADR-0007。
 
 ## 4. 授权与配额
 

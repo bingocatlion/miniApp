@@ -1159,3 +1159,9 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 正式网关按四项平台门禁注册 `account.registerDevice` 与 `account.unregisterDevice`。两个受支持后端使用各自原生仓储。Vault 密钥故障时登记返回 503，设备令牌解绑和退出复验成功。
 - PostgreSQL 17.12 共 43 例、ScyllaDB 5.4.9 Wire2 合同 1 例、RPC 清单 14 例，共 58 例通过。原生 SDK、Dart FFI 与 Chrome WASM 实际访问正式网关装配。会话和 outbox 都定位到公共身份表，并验证身份连接和网关的不同搜索路径。 [修复与验收](../bugfix/BugFix-20261127-im-public-device-token-rpcs.md)
 - F5 完成 32/58，离线推送小节 8/8。下一阶段推进平台身份换凭据、正式平台 Wire2 认证与 F6 `AppSession.im()`，之后进入预发与真机交付验收。
+
+### 2026-11-27 · 3.3 平台用户与设备映射
+
+- 用户确认按需读取平台资料。0125 复用全局协议 ID 分配器并保持已有映射。IM 查询按认证连接租户和宿主实时读取 `mp_auth.mp_user` 的昵称。设备 ID 继续按 ADR-0001 的租户 HMAC 派生。
+- PostgreSQL 17.12 通过 4 条身份合同，其中十个并发首次请求只写入一个映射。`users.getFullUser` 返回最新昵称，并拒绝跨宿主、跨租户及停用宿主的资料读取。旧版用户仓储 6 例、RPC 清单 14 例、正式 IM 迁移器 2 例通过。 [验收与迁移](../bugfix/BugFix-20261127-im-platform-user-mapping.md)
+- F5 完成 33/58，剩余 25 项。继续接入 `oauth.im.credentials` 设备会话签发，然后验证平台 Wire2 认证。

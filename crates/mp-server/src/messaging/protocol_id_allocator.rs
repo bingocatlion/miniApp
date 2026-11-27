@@ -29,6 +29,30 @@ pub struct ProtocolIdAllocator {
 }
 
 impl ProtocolIdAllocator {
+    /// Reserves or reads the verified platform subject's global ID inside the caller's tenant transaction.
+    #[cfg(feature = "diesel-backend")]
+    pub fn allocate_platform_user_id_in_tx(
+        conn: &mut crate::db::DbConnection,
+        tenant_id: uuid::Uuid,
+        subject_id: uuid::Uuid,
+    ) -> Result<Option<i64>, RepositoryError> {
+        use diesel::sql_types::{BigInt, Nullable, Uuid as SqlUuid};
+        use diesel::RunQueryDsl;
+
+        #[derive(diesel::QueryableByName)]
+        struct UserId {
+            #[diesel(sql_type = Nullable<BigInt>)]
+            im_user_id: Option<i64>,
+        }
+
+        let row = diesel::sql_query("SELECT mp_im.allocate_protocol_user($1, $2) AS im_user_id")
+            .bind::<SqlUuid, _>(tenant_id)
+            .bind::<SqlUuid, _>(subject_id)
+            .get_result::<UserId>(conn)?;
+        tracing::debug!(%tenant_id, allocated = row.im_user_id.is_some(), "resolved platform IM user ID");
+        Ok(row.im_user_id)
+    }
+
     pub fn from_database_manager(db_manager: &DatabaseManager) -> Result<Self, RepositoryError> {
         match db_manager.backend() {
             #[cfg(feature = "diesel-backend")]
