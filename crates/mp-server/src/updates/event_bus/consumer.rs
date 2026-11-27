@@ -923,6 +923,17 @@ where
             return;
         }
         let payload = PushPayload::from_visible_message_summary(notification, summary);
+        let event_id = notification
+            .update_message
+            .as_ref()
+            .and_then(|update| update.event_id.clone())
+            .unwrap_or_else(|| {
+                let pts = notification
+                    .update_message
+                    .as_ref()
+                    .map_or(0, |message| message.pts);
+                format!("message:{}:pts:{pts}", summary.message_id)
+            });
         let providers = self.external_push_providers.clone();
         let notification = notification.clone();
         let bridge = self.push_delivery.clone();
@@ -1021,6 +1032,7 @@ where
                     let failure_store = failure_store.clone();
                     let metrics = metrics.clone();
                     let resolved_target = target.clone();
+                    let event_id = event_id.clone();
 
                     tokio::spawn(async move {
                         let external_span = tracing::info_span!(
@@ -1032,162 +1044,83 @@ where
                             error.type = tracing::field::Empty
                         );
                         let _external_guard = external_span.enter();
-                        let max_push_retries: usize = 3;
-                        let base_delay_ms: u64 = 500;
-                        let mut attempt: usize = 0;
-                        let first_failed_at = now_unix_ts();
-
-                        loop {
-                            let result = resolved_target
-                                .send(provider.as_ref(), &payload_clone)
-                                .await;
-                            let (reason, error) = match result {
-                                PushResult::Sent => {
-                                    external_span.record(
-                                        "status",
-                                        tracing::field::display(normalize_im_status("delivered")),
-                                    );
-                                    external_span
-                                        .record("error.type", tracing::field::display("none"));
-                                    log::info!(
-                                    "external push sent: provider={}, app_id={}, user_id={}, device_id={}, attempt={}",
-                                    provider.name(),
-                                    app_id,
-                                    user_id,
-                                    device_id,
-                                    attempt,
-                                );
-                                    break;
-                                }
-                                PushResult::InvalidToken => {
-                                    external_span.record(
-                                        "status",
-                                        tracing::field::display(normalize_im_status("error")),
-                                    );
-                                    external_span.record(
-                                        "error.type",
-                                        tracing::field::display("invalid_token"),
-                                    );
+                        let result = resolved_target
+                            .send(provider.as_ref(), &payload_clone)
+                            .await;
+                        let transient = matches!(result, PushResult::Transient(_));
+                        let (reason, error) = match result {
+                            PushResult::Sent => {
+                                external_span.record("status", "delivered");
+                                external_span.record("error.type", "none");
+                                return;
+                            }
+                            PushResult::InvalidToken => {
+                                external_span.record("status", "error");
+                                external_span.record("error.type", "invalid_token");
+                                if let Err(error) = resolved_target
+                                    .remove_invalid(token_resolver_clone.as_ref())
+                                    .await
+                                {
                                     log::warn!(
-                                    "external push invalid token: provider={}, app_id={}, user_id={}, device_id={} — removing invalid token",
-                                    provider.name(),
-                                    app_id,
-                                    user_id,
-                                    device_id,
-                                );
-                                    if let Err(error) = resolved_target
-                                        .remove_invalid(token_resolver_clone.as_ref())
-                                        .await
-                                    {
-                                        log::warn!(
-                                        "external push invalid-token cleanup failed: app_id={}, user_id={}, device_id={}, error={}",
-                                        app_id,
-                                        user_id,
-                                        device_id,
-                                        error,
+                                        "external push invalid-token cleanup failed: app_id={app_id}, error={error}",
                                     );
-                                    }
-                                    break;
                                 }
-                                PushResult::Transient(ref err) => {
-                                    attempt += 1;
-                                    if attempt > max_push_retries {
-                                        external_span.record(
-                                            "status",
-                                            tracing::field::display(normalize_im_status("error")),
-                                        );
-                                        external_span.record(
-                                            "error.type",
-                                            tracing::field::display("retry_exhausted"),
-                                        );
-                                        let context = format_external_push_failure_context(
-                                            app_id,
-                                            user_id,
-                                            &device_ids,
-                                            push_type,
-                                            provider.name(),
-                                            err,
-                                            first_failed_at,
-                                            "terminal:retry_exhausted",
-                                        );
-                                        log::error!(
-                                        "external push exhausted retries: {}, device_id={}, attempts={}",
-                                        context,
-                                        device_id,
-                                        attempt,
+                                return;
+                            }
+                            PushResult::Transient(error) => ("transient", error),
+                            PushResult::Unavailable(error) => ("provider_unavailable", error),
+                            PushResult::CredentialRejected => (
+                                "credential_rejected",
+                                "upstream credentials rejected".into(),
+                            ),
+                        };
+                        let observed_at = now_unix_ts();
+                        let mut failure = ExternalPushFailureRecord::terminal(
+                            app_id,
+                            user_id,
+                            device_ids,
+                            Some(device_id),
+                            push_type,
+                            provider.name(),
+                            error,
+                            observed_at,
+                            reason,
+                        );
+                        failure.endpoint_identity = resolved_target.endpoint_identity();
+                        if transient {
+                            let config =
+                                crate::updates::push::ExternalPushRetryWorkerConfig::from_env();
+                            let due =
+                                observed_at.saturating_add(config.base_backoff_seconds.max(1));
+                            let outcome = failure_store.as_deref().map(|store| {
+                                store.enqueue_retry(failure.schedule_retry(event_id, due))
+                            });
+                            match outcome {
+                                Some(Ok(())) => {
+                                    log::debug!(
+                                        "external push retry queued: app_id={app_id}, provider={}",
+                                        provider.name()
                                     );
-                                        let mut failure = ExternalPushFailureRecord::terminal(
-                                            app_id,
-                                            user_id,
-                                            device_ids.clone(),
-                                            Some(device_id),
-                                            push_type,
-                                            provider.name(),
-                                            err.clone(),
-                                            first_failed_at,
-                                            "retry_exhausted",
-                                        );
-                                        failure.endpoint_identity =
-                                            resolved_target.endpoint_identity();
-                                        record_external_push_failure(
-                                            failure_store.as_deref(),
-                                            failure,
-                                        );
-                                        record_push_terminal_failure_span(
-                                            push_type,
-                                            provider.name(),
-                                            "retry_exhausted",
-                                        );
-                                        break;
-                                    }
-                                    let delay = base_delay_ms * 4u64.pow((attempt - 1) as u32);
-                                    log::warn!(
-                                    "external push transient error, retrying: provider={}, app_id={}, user_id={}, device_id={}, attempt={}, delay_ms={}, error={}",
-                                    provider.name(),
-                                    app_id,
-                                    user_id,
-                                    device_id,
-                                    attempt,
-                                    delay,
-                                    err,
-                                );
-                                    tokio::time::sleep(std::time::Duration::from_millis(delay))
-                                        .await;
-                                    continue;
+                                    external_span.record("status", "pending");
+                                    external_span.record("error.type", reason);
                                 }
-                                PushResult::Unavailable(error) => ("provider_unavailable", error),
-                                PushResult::CredentialRejected => (
-                                    "credential_rejected",
-                                    "upstream credentials rejected".into(),
-                                ),
-                            };
-                            log::debug!(
-                                "external push stopped: provider={}, app_id={app_id}, reason={reason}",
-                                provider.name(),
-                            );
-                            let mut failure = ExternalPushFailureRecord::terminal(
-                                app_id,
-                                user_id,
-                                device_ids.clone(),
-                                Some(device_id),
-                                push_type,
-                                provider.name(),
-                                error,
-                                first_failed_at,
-                                reason,
-                            );
-                            failure.endpoint_identity = resolved_target.endpoint_identity();
-                            record_external_push_failure(failure_store.as_deref(), failure);
-                            if reason == "credential_rejected" {
-                                if let Some(metrics) = &metrics {
-                                    metrics
-                                        .im
-                                        .record_push_credential_invalid(resolved_target.provider());
+                                _ => {
+                                    log::warn!("external push retry queue unavailable: app_id={app_id}, provider={}", provider.name());
+                                    external_span.record("status", "error");
+                                    external_span.record("error.type", "retry_queue_unavailable");
                                 }
                             }
-                            record_push_terminal_failure_span(push_type, provider.name(), reason);
-                            break;
+                            return;
                         }
+                        record_external_push_failure(failure_store.as_deref(), failure);
+                        if reason == "credential_rejected" {
+                            if let Some(metrics) = &metrics {
+                                metrics
+                                    .im
+                                    .record_push_credential_invalid(resolved_target.provider());
+                            }
+                        }
+                        record_push_terminal_failure_span(push_type, provider.name(), reason);
                     });
                 } else {
                     let context = format_external_push_failure_context(

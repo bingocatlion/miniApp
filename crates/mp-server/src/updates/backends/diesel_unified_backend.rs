@@ -25,6 +25,8 @@ use diesel::connection::SimpleConnection;
 #[cfg(feature = "diesel")]
 use crate::db::DbConnection;
 #[cfg(feature = "diesel")]
+use crate::repository::diesel_impl::tenant_tx::TenantTx;
+#[cfg(feature = "diesel")]
 use crate::updates::config::UpdatesPoolConfig;
 #[cfg(feature = "diesel")]
 use crate::updates::push::{
@@ -2131,12 +2133,13 @@ impl EventDedupStore for DieselUpdatesBackend {
 }
 
 #[cfg(feature = "diesel")]
-impl ExternalPushFailureStore for DieselUpdatesBackend {
-    fn supports_retry_worker_claim_cas(&self) -> bool {
-        true
-    }
-
-    fn save_failure(&self, record: ExternalPushFailureRecord) -> Result<(), UpdatesStorageError> {
+impl DieselUpdatesBackend {
+    /// Persists failures in the protocol app's tenant scope, optionally retaining an existing job.
+    fn write_external_push_failure(
+        &self,
+        record: ExternalPushFailureRecord,
+        insert_only: bool,
+    ) -> Result<(), UpdatesStorageError> {
         let failure_id = record.failure_key();
         let device_ids = encode_external_push_device_ids(&record.device_ids);
         let endpoint_identity = record
@@ -2164,9 +2167,10 @@ impl ExternalPushFailureStore for DieselUpdatesBackend {
                 status = EXCLUDED.status, \
                 last_error = EXCLUDED.last_error, \
                 next_retry_at_or_status = EXCLUDED.next_retry_at_or_status, \
-                endpoint_identity = EXCLUDED.endpoint_identity";
+                endpoint_identity = EXCLUDED.endpoint_identity WHERE NOT $18";
 
-        self.with_conn("save_external_push_failure", |conn| {
+        let mut conn = self.connection()?;
+        TenantTx::run_for_app(&mut conn, record.app_id, |conn, _| {
             sql_query(sql)
                 .bind::<Text, _>(&failure_id)
                 .bind::<BigInt, _>(record.app_id)
@@ -2185,9 +2189,29 @@ impl ExternalPushFailureStore for DieselUpdatesBackend {
                 .bind::<Nullable<Text>, _>(record.last_error.as_deref())
                 .bind::<Text, _>(&record.next_retry_at_or_status)
                 .bind::<Nullable<Text>, _>(endpoint_identity.as_deref())
+                .bind::<diesel::sql_types::Bool, _>(insert_only)
                 .execute(conn)?;
             Ok(())
         })
+        .map_err(|error| {
+            UpdatesStorageError::QueryFailed(format!("save_external_push_failure: {error}"))
+        })
+    }
+}
+
+#[cfg(feature = "diesel")]
+impl ExternalPushFailureStore for DieselUpdatesBackend {
+    fn supports_retry_worker_claim_cas(&self) -> bool {
+        true
+    }
+
+    fn save_failure(&self, record: ExternalPushFailureRecord) -> Result<(), UpdatesStorageError> {
+        self.write_external_push_failure(record, false)
+    }
+
+    /// Atomically enqueues one job per delivery and preserves an existing retry outcome.
+    fn enqueue_retry(&self, record: ExternalPushFailureRecord) -> Result<(), UpdatesStorageError> {
+        self.write_external_push_failure(record, true)
     }
 
     fn list_failures(

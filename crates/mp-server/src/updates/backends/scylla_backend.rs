@@ -2486,6 +2486,26 @@ impl ExternalPushFailureStore for ScyllaUpdatesBackend {
         true
     }
 
+    /// Uses the existing conditional insert without overwriting a claimed or terminal job.
+    fn enqueue_retry(&self, record: ExternalPushFailureRecord) -> Result<(), UpdatesStorageError> {
+        let (insert_values, _) = external_push_failure_values(&record);
+        let session = Arc::clone(&self.session);
+        let table = self.table_name(EXTERNAL_PUSH_FAILURES_TABLE);
+        self.run_async(async move {
+            session
+                .query_unpaged(
+                    scylla_external_push_failure_insert_cql(&table),
+                    insert_values,
+                )
+                .await
+                .map_err(|error| error.to_string())?;
+            Ok(())
+        })
+        .map_err(|error| {
+            UpdatesStorageError::QueryFailed(format!("enqueue external push retry failed: {error}"))
+        })
+    }
+
     fn save_failure(&self, record: ExternalPushFailureRecord) -> Result<(), UpdatesStorageError> {
         let (insert_values, update_values) = external_push_failure_values(&record);
         let session = Arc::clone(&self.session);

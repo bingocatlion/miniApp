@@ -41,7 +41,7 @@ pub struct ExternalPushRetryRuntimeConfig {
 impl Default for ExternalPushRetryRuntimeConfig {
     fn default() -> Self {
         Self {
-            enabled: false,
+            enabled: true,
             interval: Duration::from_secs(30),
         }
     }
@@ -226,12 +226,12 @@ impl ExternalPushRetryWorker {
             return Ok(());
         }
         let attempt = record.attempt_count.saturating_add(1);
-        let next_retry_at =
+        let lease_until =
             next_retry_at(now_unix_seconds, self.config.base_backoff_seconds, attempt);
 
         if !self
             .store
-            .claim_retrying(&failure_key, record.attempt_count, attempt, next_retry_at)?
+            .claim_retrying(&failure_key, record.attempt_count, attempt, lease_until)?
         {
             return Ok(());
         }
@@ -343,14 +343,25 @@ impl ExternalPushRetryWorker {
                 }
                 report.terminal += 1;
             }
-            PushResult::Transient(error) | PushResult::Unavailable(error) => {
-                self.store.reschedule_pending(
-                    &failure_key,
-                    attempt,
-                    next_retry_at,
-                    error.as_str(),
-                )?;
+            PushResult::Transient(_) if attempt >= self.config.max_attempts => {
+                self.store
+                    .mark_terminal(&failure_key, "retry_attempts_exhausted")?;
+                report.terminal += 1;
+            }
+            PushResult::Transient(error) => {
+                let due = next_retry_at(
+                    now_unix_seconds,
+                    self.config.base_backoff_seconds,
+                    attempt.saturating_add(1),
+                );
+                self.store
+                    .reschedule_pending(&failure_key, attempt, due, &error)?;
                 report.rescheduled += 1;
+            }
+            PushResult::Unavailable(_) => {
+                self.store
+                    .mark_terminal(&failure_key, "provider_unavailable")?;
+                report.terminal += 1;
             }
         }
 
@@ -376,7 +387,7 @@ fn select_provider(
 fn next_retry_at(now_unix_seconds: i64, base_backoff_seconds: i64, attempt: u32) -> i64 {
     let exponent = attempt.saturating_sub(1).min(10);
     let multiplier = 2_i64.saturating_pow(exponent);
-    now_unix_seconds + base_backoff_seconds.max(1).saturating_mul(multiplier)
+    now_unix_seconds.saturating_add(base_backoff_seconds.max(1).saturating_mul(multiplier))
 }
 
 fn retry_payload_data(
@@ -387,7 +398,11 @@ fn retry_payload_data(
     data.insert("user_id".to_string(), record.user_id.to_string());
     data.insert("push_type".to_string(), format!("{:?}", record.push_type));
     data.insert("push_retry".to_string(), "true".to_string());
-    if let Some(event_id_or_msg_id) = &record.event_id_or_msg_id {
+    if let Some(event_id_or_msg_id) = record
+        .event_id_or_msg_id
+        .as_ref()
+        .filter(|_| record.endpoint_identity.is_none())
+    {
         data.insert("event_id_or_msg_id".to_string(), event_id_or_msg_id.clone());
     }
     data
@@ -826,8 +841,8 @@ mod tests {
         assert_eq!(report.due, 1);
         assert_eq!(report.rescheduled, 1);
         assert_eq!(provider.calls.load(Ordering::Relaxed), 1);
-        assert!(store.list_due(159, 10).unwrap().is_empty());
-        let due = store.list_due(160, 10).unwrap();
+        assert!(store.list_due(219, 10).unwrap().is_empty());
+        let due = store.list_due(220, 10).unwrap();
         assert_eq!(due.len(), 1);
         assert_eq!(due[0].status, ExternalPushFailureStatus::Pending);
         assert_eq!(due[0].attempt_count, 1);

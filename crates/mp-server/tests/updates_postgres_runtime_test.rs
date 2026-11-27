@@ -9,15 +9,21 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use async_trait::async_trait;
 use diesel::r2d2::{ConnectionManager, Pool};
-use im_protocol::protocol::UkUpdate;
+use im_protocol::protocol::{
+    peer, uk_message, uk_update, MessageZymixCtor, Peer, PeerUserCtor, UkMessage, UkUpdate,
+    UpdateNewMessageCtor,
+};
+use mp_server::messaging::update_state::UpdateStateManager;
 use mp_server::repository::DevicePushProvider;
 use mp_server::updates::backends::diesel_unified_backend::{
     DieselCountersFacade, DieselUpdatesBackend,
 };
+use mp_server::updates::backends::memory::{MemoryCleanupTaskStore, MemoryQtsCounter};
 use mp_server::updates::config::UpdatesPoolConfig;
 use mp_server::updates::event_bus::dead_letter_store::{
     new_sql_store, DeadLetterRecord, DeadLetterStatus, DeadLetterStore,
 };
+use mp_server::updates::event_bus::{consumer::WriteEventConsumer, InMemoryBasuEventBus};
 use mp_server::updates::push::{
     test_resolved_device_push_token, ExternalPushFailureRecord, ExternalPushFailureStatus,
     ExternalPushFailureStore, ExternalPushProvider, ExternalPushRetryWorker,
@@ -28,13 +34,16 @@ use mp_server::updates::traits::counters::{PtsCounter, QtsCounter};
 use mp_server::updates::traits::delivery_msg_id_map::{
     DeliveryMsgIdMapStore, DeliveryMsgIdMapping,
 };
+use mp_server::updates::traits::event_bus::UpdatesEventProducer;
 use mp_server::updates::traits::event_dedup::EventDedupStore;
 use mp_server::updates::traits::message_stores::{
     ChannelMessageStore, PtsMessageStore, QtsMessageStore,
 };
 use mp_server::updates::traits::push_progress::DevicePushProgress;
 use mp_server::updates::traits::seq_queue::SeqQueueStore;
-use mp_server::updates::types::{PushType, UpdateMessage, UpdatePartitionKey};
+use mp_server::updates::types::{
+    PushNotification, PushType, UpdateMessage, UpdatePartitionKey, UpdatesEvent,
+};
 
 /// Protocol apps the cases below write under; IM rows need a tenant-bound app (S4-C02).
 const TEST_APPS: [i64; 5] = [90_000, 91_000, 92_000, 93_000, 94_000];
@@ -94,6 +103,7 @@ fn open_postgres_backend(url: &str) -> DieselUpdatesBackend {
 #[derive(Debug)]
 struct RecordingProvider {
     calls: AtomicUsize,
+    result: PushResult,
 }
 
 #[async_trait]
@@ -104,7 +114,7 @@ impl ExternalPushProvider for RecordingProvider {
 
     async fn send(&self, _device_token: &str, _payload: &PushPayload) -> PushResult {
         self.calls.fetch_add(1, Ordering::Relaxed);
-        PushResult::Sent
+        self.result.clone()
     }
 
     fn is_available(&self) -> bool {
@@ -445,6 +455,7 @@ async fn postgres_external_push_retry_worker_persists_success_after_backend_reop
     ));
     let provider = Arc::new(RecordingProvider {
         calls: AtomicUsize::new(0),
+        result: PushResult::Sent,
     });
     let worker = ExternalPushRetryWorker::new(
         backend.clone() as Arc<dyn ExternalPushFailureStore>,
@@ -484,6 +495,145 @@ async fn postgres_external_push_retry_worker_persists_success_after_backend_reop
         .expect("list due after reopen")
         .into_iter()
         .all(|stored| stored.failure_key() != failure_key));
+}
+
+/// Drives an initial 503 through the real consumer and a reopened PostgreSQL retry queue.
+#[tokio::test]
+async fn postgres_transient_push_queues_three_retries_with_exponential_backoff() {
+    let url = fresh_updates_postgres_url("transient_push");
+    let app_url = format!("{url}&options=-c%20role%3Dab_im_app");
+    let worker_url = format!("{url}&options=-c%20role%3Dab_im_worker");
+    let app_pool = Pool::builder()
+        .max_size(1)
+        .build(ConnectionManager::<mp_server::db::DbConnection>::new(
+            app_url,
+        ))
+        .unwrap();
+    let store = Arc::new(DieselUpdatesBackend::new(
+        app_pool,
+        Duration::from_secs(300),
+    ));
+    let resolver = Arc::new(InMemoryExternalPushTokenResolver::new());
+    resolver.insert(test_resolved_device_push_token(
+        93_000,
+        42,
+        7,
+        DevicePushProvider::Fcm,
+        "fixture-device",
+    ));
+    let provider = Arc::new(RecordingProvider {
+        calls: AtomicUsize::new(0),
+        result: PushResult::Transient("HTTP 503".into()),
+    });
+    let bus = Arc::new(InMemoryBasuEventBus::new());
+    let consumer = WriteEventConsumer::new(
+        bus.clone(),
+        Arc::new(UpdateStateManager::new()),
+        Arc::new(MemoryQtsCounter::default()),
+        Arc::new(MemoryCleanupTaskStore::default()),
+    )
+    .with_external_push(vec![provider.clone()], resolver.clone())
+    .with_external_push_failure_store(store.clone());
+    let mut update = runtime_message(
+        93_000,
+        None,
+        42,
+        7,
+        1,
+        0,
+        1,
+        1,
+        0,
+        None,
+        None,
+        None,
+        "push-503-fixture",
+    );
+    update.update.kind = Some(uk_update::Kind::UpdateNewMessage(UpdateNewMessageCtor {
+        message: Some(UkMessage {
+            kind: Some(uk_message::Kind::MessageZymix(MessageZymixCtor {
+                id: 17,
+                date: 1,
+                peer_id: Some(Peer {
+                    kind: Some(peer::Kind::PeerUser(PeerUserCtor {
+                        user_id: 42,
+                        app_id: Some(93_000),
+                    })),
+                }),
+                payload: "fixture message".into(),
+                ..Default::default()
+            })),
+        }),
+        pts: 1,
+        pts_count: 1,
+    }));
+    bus.publish(UpdatesEvent::PushNotification(PushNotification {
+        app_id: 93_000,
+        user_id: 42,
+        device_ids: vec![7],
+        update_message: Some(update),
+        push_type: PushType::PtsUpdate,
+        seq: None,
+    }))
+    .unwrap();
+    assert_eq!(consumer.consume_once(10), 1);
+
+    // A different connection role reopens the durable queue and advances its clock explicitly.
+    let worker_pool = Pool::builder()
+        .max_size(1)
+        .build(ConnectionManager::<mp_server::db::DbConnection>::new(
+            worker_url,
+        ))
+        .unwrap();
+    let queue = Arc::new(DieselUpdatesBackend::new(
+        worker_pool,
+        Duration::from_secs(300),
+    ));
+    let first = tokio::time::timeout(Duration::from_secs(1), async {
+        loop {
+            if let Some(first) = queue.list_due(i64::MAX, 10).unwrap().pop() {
+                break first;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("first 503 should enqueue a durable retry");
+    assert_eq!(provider.calls.load(Ordering::Relaxed), 1);
+    assert_eq!(first.attempt_count, 0);
+    assert_eq!(
+        first.event_id_or_msg_id.as_deref(),
+        Some("push-503-fixture")
+    );
+    let first_due = first.next_retry_at.unwrap();
+    assert_eq!(first_due, first.first_failed_at + 60);
+    drop(consumer);
+    drop(store);
+
+    let worker = ExternalPushRetryWorker::new(
+        queue.clone(),
+        resolver,
+        vec![provider.clone()],
+        ExternalPushRetryWorkerConfig::default(),
+    );
+    for (index, due) in [first_due, first_due + 120, first_due + 360]
+        .into_iter()
+        .enumerate()
+    {
+        assert_eq!(worker.run_once(due - 1).await.unwrap().due, 0);
+        let report = worker.run_once(due).await.unwrap();
+        let final_attempt = index == 2;
+        assert_eq!(report.rescheduled, usize::from(!final_attempt));
+        assert_eq!(report.terminal, usize::from(final_attempt));
+        assert_eq!(provider.calls.load(Ordering::Relaxed), index + 2);
+    }
+    let records = queue.list_failures(10).unwrap();
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0].status, ExternalPushFailureStatus::Terminal);
+    assert_eq!(records[0].attempt_count, 3);
+    queue.enqueue_retry(first).unwrap();
+    assert_eq!(worker.run_once(first_due + 1_000).await.unwrap().due, 0);
+    assert_eq!(queue.list_failures(10).unwrap(), records);
 }
 
 #[test]

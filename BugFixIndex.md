@@ -185,3 +185,4 @@
 | 2026-11-27 | BF-20261127-36 | Harmony NEXT 缺少推送提供者及设备令牌类型 | IM Harmony 推送 | 缺少 Push Kit v3 签名与响应映射 | HTTP 回放、可推进时钟、PG17 凭据解封及通道回归 | [详情](docs/bugfix/BugFix-20261127-im-harmony-push-v3.md) |
 | 2026-11-27 | BF-20261127-37 | 同账号在线设备抑制离线设备提醒 | IM 单实例推送 | 事件消费者只读取账号级实时投递结果 | 定向、广播两种混合在线场景和既有推送回归 | [详情](docs/bugfix/BugFix-20261127-im-mixed-device-push.md) |
 | 2026-11-27 | BF-20261127-38 | 推送凭据拒绝混入通道故障，FCM 404 可能清理有效令牌 | IM 通道反馈和指标 | 缺少独立凭据结果，FCM 只按 HTTP 状态判断令牌 | 三通道 HTTP 回放、首次投递与重试指标合同 | [详情](docs/bugfix/BugFix-20261127-im-push-credential-rejection.md) |
+| 2026-11-27 | BF-20261127-39 | 暂时推送失败只在内存重发 | IM 推送重试 | 消费者未将首次故障写入重试队列 | PG17 角色隔离、独立连接、时间边界和终态重放 | [详情](docs/bugfix/BugFix-20261127-im-durable-push-retry.md) |

@@ -119,6 +119,29 @@ impl ExternalPushFailureRecord {
         }
     }
 
+    /// Schedules the first retry under a stable message and endpoint identity.
+    pub(crate) fn schedule_retry(mut self, mut event_id: String, due: i64) -> Self {
+        if let Some(endpoint) = &self.endpoint_identity {
+            use sha2::{Digest, Sha256};
+            let key = &endpoint.key;
+            let scope = format!("{}:{}:{}", key.token_type, key.app_sandbox, key.token_hash);
+            event_id.push_str(&format!(":endpoint:{:x}", Sha256::digest(scope)));
+        }
+        self.event_id_or_msg_id = Some(event_id);
+        self.failure_id = build_failure_id(
+            self.app_id,
+            self.user_id,
+            self.device_id,
+            self.push_type,
+            self.event_id_or_msg_id.as_deref(),
+            &self.provider,
+        );
+        self.status = ExternalPushFailureStatus::Pending;
+        self.next_retry_at = Some(due);
+        self.next_retry_at_or_status = format!("pending:{due}");
+        self
+    }
+
     /// Build the durable failure idempotency key from the event scope.
     pub fn failure_key(&self) -> String {
         format!(
@@ -166,6 +189,11 @@ pub trait ExternalPushFailureStore: Send + Sync + std::fmt::Debug {
     }
 
     fn save_failure(&self, record: ExternalPushFailureRecord) -> Result<(), UpdatesStorageError>;
+
+    /// Adds one retry without resetting an existing job for the same delivery.
+    fn enqueue_retry(&self, record: ExternalPushFailureRecord) -> Result<(), UpdatesStorageError> {
+        self.save_failure(record)
+    }
     fn list_failures(
         &self,
         limit: usize,
@@ -226,6 +254,29 @@ impl InMemoryExternalPushFailureStore {
             records: Mutex::new(VecDeque::new()),
         }
     }
+    /// Inserts a bounded record and checks duplicate queue jobs under the same lock.
+    fn insert(
+        &self,
+        record: ExternalPushFailureRecord,
+        once: bool,
+    ) -> Result<(), UpdatesStorageError> {
+        let mut guard = self.records.lock().map_err(|_| {
+            UpdatesStorageError::Unavailable(
+                "external push failure store lock poisoned".to_string(),
+            )
+        })?;
+        if once {
+            let key = record.failure_key();
+            if guard.iter().any(|existing| existing.failure_key() == key) {
+                return Ok(());
+            }
+        }
+        guard.push_back(record);
+        while guard.len() > self.max_records {
+            guard.pop_front();
+        }
+        Ok(())
+    }
 }
 
 impl ExternalPushFailureStore for InMemoryExternalPushFailureStore {
@@ -234,16 +285,12 @@ impl ExternalPushFailureStore for InMemoryExternalPushFailureStore {
     }
 
     fn save_failure(&self, record: ExternalPushFailureRecord) -> Result<(), UpdatesStorageError> {
-        let mut guard = self.records.lock().map_err(|_| {
-            UpdatesStorageError::Unavailable(
-                "external push failure store lock poisoned".to_string(),
-            )
-        })?;
-        guard.push_back(record);
-        while guard.len() > self.max_records {
-            guard.pop_front();
-        }
-        Ok(())
+        self.insert(record, false)
+    }
+
+    /// Keeps the original retry schedule when another event copy queues the same job.
+    fn enqueue_retry(&self, record: ExternalPushFailureRecord) -> Result<(), UpdatesStorageError> {
+        self.insert(record, true)
     }
 
     fn list_failures(
