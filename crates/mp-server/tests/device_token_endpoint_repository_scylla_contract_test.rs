@@ -651,6 +651,190 @@ async fn scylla_recreated_endpoint_rejects_an_unbind_from_its_retired_generation
 }
 
 #[tokio::test]
+async fn scylla_device_rotation_replaces_legacy_owners_without_removing_another_device() {
+    use mp_server::repository::DeviceTokenEndpointOwnerScope;
+
+    let repository = ScyllaDeviceTokenEndpointRepository::new(scylla_session().await);
+    let caller = DeviceTokenOwnerRelation {
+        user_id: 11,
+        device_id: 21,
+    };
+    let prior_account = DeviceTokenOwnerRelation {
+        user_id: 12,
+        device_id: 21,
+    };
+    let sibling = DeviceTokenOwnerRelation {
+        user_id: 13,
+        device_id: 22,
+    };
+    let old = DeviceTokenEndpointKey {
+        tenant_id: Uuid::new_v4(),
+        app_id: 7,
+        token_type: 2,
+        app_sandbox: false,
+        token_hash: "scylla-previous-token".into(),
+    };
+    let new = DeviceTokenEndpointKey {
+        token_hash: "scylla-current-token".into(),
+        ..old.clone()
+    };
+    repository
+        .register(request(
+            old.clone(),
+            caller,
+            &[caller, prior_account, sibling],
+            &[1],
+            None,
+        ))
+        .await
+        .unwrap();
+    let prior_only = DeviceTokenEndpointKey {
+        token_hash: "scylla-prior-account-only".into(),
+        ..old.clone()
+    };
+    repository
+        .register(request(
+            prior_only.clone(),
+            prior_account,
+            &[prior_account],
+            &[3],
+            None,
+        ))
+        .await
+        .unwrap();
+    let current = repository
+        .register_for_device(request(new, caller, &[caller], &[2], None))
+        .await
+        .unwrap();
+    let scope = |owner| DeviceTokenEndpointOwnerScope {
+        tenant_id: old.tenant_id,
+        app_id: old.app_id,
+        owner,
+    };
+    let reopened = ScyllaDeviceTokenEndpointRepository::new(scylla_session().await);
+    assert_eq!(
+        reopened.list_for_owner(&scope(caller)).await.unwrap(),
+        [current.clone()]
+    );
+    assert!(reopened
+        .list_for_owner(&scope(prior_account))
+        .await
+        .unwrap()
+        .is_empty());
+    assert!(reopened.find(&prior_only).await.unwrap().is_none());
+    let retired = reopened.list_outbox(&prior_only).await.unwrap();
+    assert_eq!(retired.len(), 2);
+    assert_eq!(
+        retired[1].kind,
+        DeviceTokenEndpointOutboxKind::EndpointRemoved
+    );
+    let old = reopened.find(&old).await.unwrap().unwrap();
+    assert_eq!(old.owner_snapshot, BTreeSet::from([sibling]));
+    assert_eq!(
+        reopened.list_for_owner(&scope(sibling)).await.unwrap(),
+        [old.clone()]
+    );
+    let events = reopened.list_outbox(&old.key).await.unwrap();
+    assert_eq!(
+        events.last().unwrap().kind,
+        DeviceTokenEndpointOutboxKind::OwnerRemoved
+    );
+    assert_eq!(events.last().unwrap().version, old.version);
+
+    // Recreate the retired aggregate through the legacy path to model an uncleaned lookup.
+    reopened
+        .register(request(prior_only, caller, &[caller], &[3], None))
+        .await
+        .unwrap();
+    assert_eq!(
+        reopened.list_for_owner(&scope(caller)).await.unwrap(),
+        [current]
+    );
+}
+
+/// Independent writers share one current publication, even when rotating between different hashes.
+#[tokio::test]
+async fn scylla_device_rotation_serializes_competing_tokens_and_preserves_other_slots() {
+    use mp_server::repository::DeviceTokenEndpointOwnerScope;
+
+    let left_repository = ScyllaDeviceTokenEndpointRepository::new(scylla_session().await);
+    let right_repository = ScyllaDeviceTokenEndpointRepository::new(scylla_session().await);
+    let owner = DeviceTokenOwnerRelation {
+        user_id: 51,
+        device_id: 61,
+    };
+    let left = DeviceTokenEndpointKey {
+        tenant_id: Uuid::new_v4(),
+        app_id: 17,
+        token_type: 2,
+        app_sandbox: false,
+        token_hash: "scylla-competing-left".into(),
+    };
+    let right = DeviceTokenEndpointKey {
+        token_hash: "scylla-competing-right".into(),
+        ..left.clone()
+    };
+    let sandbox = DeviceTokenEndpointKey {
+        app_sandbox: true,
+        ..left.clone()
+    };
+    let unaffected = left_repository
+        .register_for_device(request(sandbox, owner, &[owner], &[3], None))
+        .await
+        .unwrap();
+    let (a, b) = tokio::join!(
+        left_repository.register_for_device(request(left.clone(), owner, &[owner], &[1], None)),
+        right_repository.register_for_device(request(right.clone(), owner, &[owner], &[2], None)),
+    );
+    let a = a.unwrap();
+    let b = b.unwrap();
+    let scope = DeviceTokenEndpointOwnerScope {
+        tenant_id: left.tenant_id,
+        app_id: left.app_id,
+        owner,
+    };
+    let endpoints = right_repository.list_for_owner(&scope).await.unwrap();
+    assert_eq!(endpoints.len(), 2);
+    assert!(endpoints.contains(&unaffected));
+    let current = endpoints
+        .into_iter()
+        .find(|endpoint| !endpoint.key.app_sandbox)
+        .unwrap();
+    let (retired, material) = if current == a {
+        (b, [1])
+    } else {
+        assert_eq!(current, b);
+        (a, [2])
+    };
+    assert!(right_repository.find(&retired.key).await.unwrap().is_none());
+    let retry = right_repository
+        .register_for_device(request(
+            current.key.clone(),
+            owner,
+            &[owner],
+            &material,
+            None,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(retry, current);
+    let reissued = left_repository
+        .register_for_device(request(retired.key.clone(), owner, &[owner], &[4], None))
+        .await
+        .unwrap();
+    assert!(reissued.version > retired.version);
+    assert!(left_repository.find(&current.key).await.unwrap().is_none());
+    assert_eq!(
+        left_repository
+            .list_outbox(&reissued.key)
+            .await
+            .unwrap()
+            .len(),
+        3
+    );
+}
+
+#[tokio::test]
 async fn scylla_endpoint_repository_serializes_concurrent_same_endpoint_versions() {
     let repository = Arc::new(ScyllaDeviceTokenEndpointRepository::new(
         scylla_session().await,
