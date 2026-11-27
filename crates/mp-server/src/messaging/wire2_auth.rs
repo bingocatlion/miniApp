@@ -24,8 +24,12 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};
 use uuid::Uuid;
 
+#[cfg(feature = "diesel-backend")]
+mod platform_device;
 #[cfg(all(feature = "im", feature = "diesel-backend"))]
 pub(super) mod postgres_resume;
+#[cfg(feature = "diesel-backend")]
+pub use platform_device::PlatformSessionAuthenticator;
 
 /// An exact Noise application reference and its authenticated host scope.
 #[derive(Debug, Clone, serde::Deserialize)]
@@ -99,6 +103,8 @@ impl AcceptPolicy for Wire2EnvelopePolicy {
 pub struct BackendSessionAuthenticator {
     auth_service: Option<Arc<AuthService>>,
     envelope_policy: Option<Arc<Wire2EnvelopePolicy>>,
+    #[cfg(feature = "diesel-backend")]
+    platform: Option<Arc<PlatformSessionAuthenticator>>,
 }
 
 impl BackendSessionAuthenticator {
@@ -107,6 +113,8 @@ impl BackendSessionAuthenticator {
         Self {
             auth_service,
             envelope_policy: None,
+            #[cfg(feature = "diesel-backend")]
+            platform: None,
         }
     }
 }
@@ -133,6 +141,7 @@ pub fn identity_from_claims(
     Some(AuthenticatedIdentity {
         user_id,
         device_id: claims.device_id,
+        platform_noise_key_hash: None,
         session_id: claims.protocol_session_id,
         app_id: claims.app_id,
         auth_session_id: claims.auth_session_id.clone(),
@@ -178,6 +187,17 @@ impl SessionAuthenticator for BackendSessionAuthenticator {
         access_token: &'a str,
     ) -> AuthFuture<'a, AuthenticatedIdentity> {
         Box::pin(async move {
+            #[cfg(feature = "diesel-backend")]
+            if jsonwebtoken::decode_header(access_token).is_ok_and(|header| {
+                header.typ.as_deref() == Some(crate::services::im_credentials::IM_JWT_TYPE)
+            }) {
+                return self
+                    .platform
+                    .as_ref()
+                    .ok_or_else(auth_unavailable)?
+                    .verify(access_token)
+                    .await;
+            }
             let Some(auth_service) = &self.auth_service else {
                 tracing::warn!(
                     "wire2 credential presented before the gateway auth service was initialized"
@@ -205,6 +225,14 @@ impl SessionAuthenticator for BackendSessionAuthenticator {
         identity: &AuthenticatedIdentity,
         envelope_v2: bool,
     ) -> Result<(), Status> {
+        if identity.platform_noise_key_hash.is_some() {
+            return self
+                .envelope_policy
+                .as_ref()
+                .filter(|policy| policy.matches_identity(app_ref, identity))
+                .map(|_| ())
+                .ok_or_else(credentials_rejected);
+        }
         if envelope_v2
             && self
                 .envelope_policy
@@ -218,6 +246,17 @@ impl SessionAuthenticator for BackendSessionAuthenticator {
 
     fn revalidate<'a>(&'a self, identity: &'a AuthenticatedIdentity) -> AuthFuture<'a, ()> {
         Box::pin(async move {
+            if identity.platform_noise_key_hash.is_some() {
+                #[cfg(feature = "diesel-backend")]
+                return self
+                    .platform
+                    .as_ref()
+                    .ok_or_else(auth_unavailable)?
+                    .revalidate(identity)
+                    .await;
+                #[cfg(not(feature = "diesel-backend"))]
+                return Err(auth_unavailable());
+            }
             let (Some(auth_service), Some(scope)) = (&self.auth_service, scope_of(identity)) else {
                 return Err(credentials_rejected());
             };
@@ -235,6 +274,8 @@ impl SessionAuthenticator for BackendSessionAuthenticator {
 pub struct Wire2Gateway {
     auth: OnceLock<Arc<Wire2SessionAuth>>,
     envelope_policy: Option<Arc<Wire2EnvelopePolicy>>,
+    #[cfg(feature = "diesel-backend")]
+    pub(super) platform: Option<Arc<PlatformSessionAuthenticator>>,
     #[cfg(all(feature = "im", feature = "diesel-backend"))]
     shared_resume: Option<Arc<postgres_resume::PostgresResumeStore>>,
 }
@@ -266,6 +307,8 @@ impl Wire2Gateway {
             let auth = Wire2SessionAuth::new(Arc::new(BackendSessionAuthenticator {
                 auth_service,
                 envelope_policy: self.envelope_policy.clone(),
+                #[cfg(feature = "diesel-backend")]
+                platform: self.platform.clone(),
             }));
             #[cfg(all(feature = "im", feature = "diesel-backend"))]
             let auth = if let Some(store) = &self.shared_resume {

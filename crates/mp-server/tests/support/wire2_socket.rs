@@ -175,6 +175,21 @@ where
     S::Error: std::fmt::Debug,
     E: std::fmt::Debug,
 {
+    let (status, _, session) = open_wire_with_state(socket, config, auth).await;
+    (status, session)
+}
+
+/// Completes Noise XK and returns the full first session response for resume and denial checks.
+pub(super) async fn open_wire_with_state<S, E>(
+    socket: &mut S,
+    config: ClientHandshakeConfig,
+    auth: wire2::control::ClientAuth,
+) -> (u8, wire2::control::SessionState, SessionHandle)
+where
+    S: Sink<WsMessage> + Stream<Item = Result<Frame, E>> + Unpin,
+    S::Error: std::fmt::Debug,
+    E: std::fmt::Debug,
+{
     let (mut endpoint, init) = ClientEndpoint::connect(config, auth).unwrap();
     socket.send(WsMessage::Binary(init.into())).await.unwrap();
     loop {
@@ -183,9 +198,12 @@ where
             socket.send(WsMessage::Binary(frame.into())).await.unwrap();
         }
         if let ClientEvent::Messages(messages) = event {
-            if let Some((status, _)) = messages.iter().find_map(wire2::auth::decode_session_state) {
+            if let Some((status, state)) =
+                messages.iter().find_map(wire2::auth::decode_session_state)
+            {
                 return (
                     status,
+                    state,
                     endpoint.session().expect("negotiated Noise session"),
                 );
             }

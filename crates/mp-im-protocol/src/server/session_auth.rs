@@ -36,8 +36,10 @@ use std::sync::Arc;
 pub struct AuthenticatedIdentity {
     /// Protocol user id (account).
     pub user_id: i64,
-    /// Device id named by the credential (must equal the Noise static key device id).
+    /// Device id named by the credential.
     pub device_id: i64,
+    /// Signed Noise static public-key digest for a platform-issued device ID.
+    pub platform_noise_key_hash: Option<[u8; 32]>,
     /// Uk session id.
     pub session_id: i64,
     /// App id the credential is scoped to.
@@ -54,6 +56,36 @@ pub struct AuthenticatedIdentity {
 
 /// Boxed future returned by [`SessionAuthenticator`] methods.
 pub type AuthFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, Status>> + Send + 'a>>;
+
+/// Verifies the exact Noise key for platform identities and the derived ID for legacy credentials.
+fn verify_identity_device(
+    identity: &AuthenticatedIdentity,
+    client_static: &[u8; 32],
+) -> Result<(), Status> {
+    match identity.platform_noise_key_hash {
+        None => check_device_binding(identity.device_id, client_static),
+        Some(hash)
+            if identity.device_id > 0
+                && hash == crate::wire2::endpoint::static_key_hash(client_static) =>
+        {
+            Ok(())
+        }
+        Some(_) => Err(Status {
+            code: error_code::PERMISSION_DENIED,
+            safe_message: crate::wire2::auth::DEVICE_KEY_MISMATCH.to_owned(),
+            ..Default::default()
+        }),
+    }
+}
+
+/// Maps transport resume rejection to its existing stable authentication status.
+fn resume_rejected(reason: ResumeRejection) -> Status {
+    Status {
+        code: error_code::AUTH_REQUIRED,
+        safe_message: reason.safe_message().to_string(),
+        ..Default::default()
+    }
+}
 
 /// Credential verifier plugged into [`Wire2SessionAuth`].
 pub trait SessionAuthenticator: Send + Sync {
@@ -207,7 +239,7 @@ impl Wire2SessionAuth {
             let resumed = match self.try_resume(facts, auth, session).await {
                 Ok(redeemed) => match redeemed.push.replay_from(auth.last_acked_push_seq) {
                     Some(replay_from) => Ok((redeemed, replay_from)),
-                    None => Err(ResumeRejection::Unknown),
+                    None => Err(resume_rejected(ResumeRejection::Unknown)),
                 },
                 Err(reason) => Err(reason),
             };
@@ -243,17 +275,12 @@ impl Wire2SessionAuth {
                         rejection: None,
                     });
                 }
-                Err(reason) => {
+                Err(status) => {
                     tracing::info!(
                         connection_id = facts.connection_id,
-                        reason = reason.safe_message(),
+                        reason = %status.safe_message,
                         "resume token rejected"
                     );
-                    let status = Status {
-                        code: error_code::AUTH_REQUIRED,
-                        safe_message: reason.safe_message().to_string(),
-                        ..Default::default()
-                    };
                     frames.extend(session.seal(&session_message(
                         session_state::RESUME_REJECTED,
                         &SessionState {
@@ -295,7 +322,7 @@ impl Wire2SessionAuth {
         facts: ChannelFacts<'_>,
         auth: &ClientAuth,
         session: &SessionHandle,
-    ) -> Result<Redeemed<AuthenticatedIdentity>, ResumeRejection> {
+    ) -> Result<Redeemed<AuthenticatedIdentity>, Status> {
         let redeemed = match self.resume.redeem(
             &auth.resume_token,
             facts.app_ref,
@@ -304,26 +331,30 @@ impl Wire2SessionAuth {
         ) {
             Ok(redeemed) => redeemed,
             Err(ResumeRejection::Unknown) => self.redeem_shared(facts, &auth.resume_token).await?,
-            Err(reason) => return Err(reason),
+            Err(reason) => return Err(resume_rejected(reason)),
         };
-        if check_device_binding(redeemed.identity.device_id, facts.client_static).is_err() {
-            return Err(ResumeRejection::BindingMismatch);
+        if verify_identity_device(&redeemed.identity, facts.client_static).is_err() {
+            return Err(resume_rejected(ResumeRejection::BindingMismatch));
         }
         if redeemed.gate.is_some() != session.has_capability(MESSAGE_ENVELOPE_V2) {
-            return Err(ResumeRejection::BindingMismatch);
+            return Err(resume_rejected(ResumeRejection::BindingMismatch));
         }
         self.verify_application_binding(facts, &redeemed.identity, session)
-            .map_err(|_| ResumeRejection::BindingMismatch)?;
+            .map_err(|_| resume_rejected(ResumeRejection::BindingMismatch))?;
         if matches!(
             redeemed.gate,
             Some(ResumeGate::Pending | ResumeGate::FileTransferOnly)
         ) && (!redeemed.push.unacked.is_empty() || !redeemed.push.buffered.is_empty())
         {
-            return Err(ResumeRejection::BindingMismatch);
+            return Err(resume_rejected(ResumeRejection::BindingMismatch));
         }
         if let Err(status) = self.authenticator.revalidate(&redeemed.identity).await {
             tracing::info!(connection_id = facts.connection_id, reason = %status.safe_message, "resumed identity no longer valid");
-            return Err(ResumeRejection::Unknown);
+            return Err(if status.code == error_code::UNAVAILABLE {
+                status
+            } else {
+                resume_rejected(ResumeRejection::Unknown)
+            });
         }
         Ok(redeemed)
     }
@@ -333,9 +364,9 @@ impl Wire2SessionAuth {
         &self,
         facts: ChannelFacts<'_>,
         token: &[u8],
-    ) -> Result<Redeemed<AuthenticatedIdentity>, ResumeRejection> {
+    ) -> Result<Redeemed<AuthenticatedIdentity>, Status> {
         let Some(store) = &self.shared_resume else {
-            return Err(ResumeRejection::Unknown);
+            return Err(resume_rejected(ResumeRejection::Unknown));
         };
         match store
             .take(
@@ -346,11 +377,11 @@ impl Wire2SessionAuth {
             .await
         {
             Ok(SharedResumeTake::Found(entry)) => Ok(entry),
-            Ok(SharedResumeTake::Expired) => Err(ResumeRejection::Expired),
-            Ok(SharedResumeTake::Missing) => Err(ResumeRejection::Unknown),
+            Ok(SharedResumeTake::Expired) => Err(resume_rejected(ResumeRejection::Expired)),
+            Ok(SharedResumeTake::Missing) => Err(resume_rejected(ResumeRejection::Unknown)),
             Err(status) => {
                 tracing::warn!(connection_id = facts.connection_id, reason = %status.safe_message, "shared resume lookup failed");
-                Err(ResumeRejection::Unknown)
+                Err(status)
             }
         }
     }
@@ -365,7 +396,7 @@ impl Wire2SessionAuth {
         let identity = self.authenticator.verify_access_token(token).await.inspect_err(|status| {
             tracing::info!(connection_id = facts.connection_id, reason = %status.safe_message, "access token rejected");
         })?;
-        check_device_binding(identity.device_id, facts.client_static)?;
+        verify_identity_device(&identity, facts.client_static)?;
         self.verify_application_binding(facts, &identity, session)?;
         Ok(identity)
     }
@@ -457,7 +488,14 @@ impl Wire2SessionAuth {
             }
         };
         if let Some(bound) = current {
-            if bound.user_id != identity.user_id || bound.app_id != identity.app_id {
+            if bound.user_id != identity.user_id
+                || bound.app_id != identity.app_id
+                || bound.tenant_id != identity.tenant_id
+                || bound.device_id != identity.device_id
+                || bound.platform_noise_key_hash != identity.platform_noise_key_hash
+                || (bound.platform_noise_key_hash.is_some()
+                    && bound.auth_session_id != identity.auth_session_id)
+            {
                 // wire2-spec §11: one Noise channel never switches accounts (new connection instead)
                 let status = Status {
                     code: error_code::PERMISSION_DENIED,
@@ -595,6 +633,7 @@ mod tests {
                     ["tok", user, device] => Ok(AuthenticatedIdentity {
                         user_id: user.parse().unwrap(),
                         device_id: device.parse().unwrap(),
+                        platform_noise_key_hash: None,
                         session_id: 7,
                         app_id: 1,
                         auth_session_id: "as-1".into(),

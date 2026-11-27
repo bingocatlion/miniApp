@@ -63,11 +63,13 @@ struct StoredPushState {
     unacked: Vec<StoredPush>,
     #[prost(bytes = "vec", repeated, tag = "4")]
     buffered: Vec<Vec<u8>>,
+    #[prost(bytes = "vec", optional, tag = "5")]
+    platform_noise_key_hash: Option<Vec<u8>>,
 }
 
 impl StoredPushState {
     /// Encodes all retained push frames without serializing traffic keys or cursor state.
-    fn encode_state(state: PushResumeState) -> Vec<u8> {
+    fn encode_state(state: PushResumeState, platform_noise_key_hash: Option<[u8; 32]>) -> Vec<u8> {
         Self {
             next_push_seq: state.next_push_seq,
             peer_acked_push_seq: state.peer_acked_push_seq,
@@ -77,12 +79,13 @@ impl StoredPushState {
                 .map(|(sequence, message)| StoredPush { sequence, message })
                 .collect(),
             buffered: state.buffered,
+            platform_noise_key_hash: platform_noise_key_hash.map(|hash| hash.to_vec()),
         }
         .encode_to_vec()
     }
 
     /// Rejects persisted counters or replay lists that could not describe a real link.
-    fn decode_state(bytes: &[u8]) -> Option<PushResumeState> {
+    fn decode_state(bytes: &[u8]) -> Option<(PushResumeState, Option<[u8; 32]>)> {
         let stored = Self::decode(bytes).ok()?;
         let outstanding = stored
             .next_push_seq
@@ -97,16 +100,23 @@ impl StoredPushState {
         {
             return None;
         }
-        Some(PushResumeState {
-            next_push_seq: stored.next_push_seq,
-            peer_acked_push_seq: stored.peer_acked_push_seq,
-            unacked: stored
-                .unacked
-                .into_iter()
-                .map(|push| (push.sequence, push.message))
-                .collect(),
-            buffered: stored.buffered,
-        })
+        let platform_noise_key_hash = match stored.platform_noise_key_hash {
+            Some(hash) => Some(hash.try_into().ok()?),
+            None => None,
+        };
+        Some((
+            PushResumeState {
+                next_push_seq: stored.next_push_seq,
+                peer_acked_push_seq: stored.peer_acked_push_seq,
+                unacked: stored
+                    .unacked
+                    .into_iter()
+                    .map(|push| (push.sequence, push.message))
+                    .collect(),
+                buffered: stored.buffered,
+            },
+            platform_noise_key_hash,
+        ))
     }
 }
 
@@ -122,7 +132,8 @@ impl TakenResume {
             2 => ResumeGate::FileTransferOnly,
             _ => return SharedResumeTake::Missing,
         };
-        let Some(push) = StoredPushState::decode_state(&self.push_state) else {
+        let Some((push, platform_noise_key_hash)) = StoredPushState::decode_state(&self.push_state)
+        else {
             tracing::warn!("invalid persisted Wire2 push state");
             return SharedResumeTake::Missing;
         };
@@ -132,6 +143,7 @@ impl TakenResume {
                 app_id: self.app_id,
                 user_id: self.user_id,
                 device_id: self.device_id,
+                platform_noise_key_hash,
                 session_id: self.protocol_session_id,
                 auth_session_id: self.auth_session_id.to_string(),
                 account_ref: self.account_ref,
@@ -149,6 +161,7 @@ fn unavailable() -> Status {
         code: error_code::UNAVAILABLE,
         safe_message: "RESUME_STORE_UNAVAILABLE".into(),
         retryable: true,
+        retry_after_ms: 1_000,
         ..Default::default()
     }
 }
@@ -193,7 +206,9 @@ impl SharedResumeStore for PostgresResumeStore {
                     .bind::<Text, _>(entry.identity.account_ref)
                     .bind::<BigInt, _>(entry.identity.session_expires_at_us)
                     .bind::<SmallInt, _>(gate)
-                    .bind::<Binary, _>(StoredPushState::encode_state(entry.push))
+                    .bind::<Binary, _>(StoredPushState::encode_state(
+                        entry.push, entry.identity.platform_noise_key_hash,
+                    ))
                     .bind::<Integer, _>(ttl)
                     .execute(tx)?;
                     Ok(())
@@ -216,7 +231,9 @@ impl SharedResumeStore for PostgresResumeStore {
         let app_ref = app_ref.to_owned();
         Box::pin(async move {
             tokio::task::spawn_blocking(move || {
-                let mut conn = pool.get().map_err(|_| unavailable())?;
+                let mut conn = pool
+                    .get_timeout(std::time::Duration::from_secs(1))
+                    .map_err(|_| unavailable())?;
                 let row: Option<TakenResume> =
                     diesel::sql_query("SELECT * FROM ab_im.take_wire2_resume($1, $2, $3)")
                         .bind::<Binary, _>(token_hash.as_slice())

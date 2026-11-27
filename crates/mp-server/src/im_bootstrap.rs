@@ -78,6 +78,9 @@ pub async fn bootstrap_im(
     system_metrics: Arc<SystemMetrics>,
     file_service: Arc<RwLock<FileService>>,
     audit_manager: Option<Arc<AuditLogManager>>,
+    #[cfg(feature = "diesel-backend")] platform_session_authenticator: Option<
+        Arc<crate::messaging::wire2_auth::PlatformSessionAuthenticator>,
+    >,
     #[cfg(feature = "diesel-backend")] push_credentials: Option<
         Arc<dyn crate::updates::push::provider::CredentialSource>,
     >,
@@ -109,6 +112,8 @@ pub async fn bootstrap_im(
         updates_state_store_path: env::var("UPDATES_STATE_STORE_PATH").ok(),
         wire2_envelope_hosts: wire2_envelope_hosts()
             .expect("Invalid IM envelope host configuration"),
+        #[cfg(feature = "diesel-backend")]
+        platform_session_authenticator,
     };
 
     let router_config = MessageRouterConfig::default();

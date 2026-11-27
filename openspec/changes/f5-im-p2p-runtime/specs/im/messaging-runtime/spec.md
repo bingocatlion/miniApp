@@ -47,7 +47,7 @@
 租户关闭 P2P 时，签发普通 IM 连接凭据并省略 `device_certificate`。
 
 #### Scenario: 设备会话换取凭据
-- **WHEN** 宿主用户 A 的设备会话 `mpdv_`（已经 `dist.host_sessions.issue` 绑定 `mp_user`）调用 `oauth.im.credentials`
+- **WHEN** 宿主用户 A 的设备会话 `mpdv_`（已经 `dist.host_sessions.issue` 绑定 `mp_user`）携带有效的 Noise 公钥签名调用 `oauth.im.credentials`
 - **THEN** 返回 200，`data` 含 `protocol_token`、`expires_in=900`、正数 `im_app_id`、`im_user_id`、`im_device_id`，`endpoint` 以 `wss://` 开头
 
 #### Scenario: 同一用户重复换取凭据时 IM 身份稳定
@@ -57,6 +57,13 @@
 #### Scenario: 用户 token 缺少 im.session
 - **WHEN** 调用方使用 scope 不含 `im.session` 的 `mpat_` 调用 `oauth.im.credentials`
 - **THEN** 返回 HTTP 403、`code=3801`
+
+### Requirement: 设备会话签名绑定 Noise 公钥
+设备会话路径 SHALL 要求 `X-Wire2-Device-Key` 携带 32 字节 X25519 公钥和 `X-Wire2-Device-Proof` 携带 64 字节 Ed25519 签名，两者均为十六进制。签名密钥 MUST 为当前设备会话已登记的设备密钥。签名输入按顺序连接 `mp-im:wire2-device-key:v1` ASCII 字节、一个零字节、完整 `mpdv_` 的 SHA-256 摘要和原始 X25519 公钥。
+
+#### Scenario: Noise 公钥证明不通过
+- **WHEN** 已绑定用户的设备会话使用缺失或无效的 Noise 公钥证明换取 IM 凭据
+- **THEN** 返回 3411 `device_proof_invalid`，不分配 IM 标识
 
 ### Requirement: 凭据签发在身份失效时失败关闭
 `oauth.im.credentials` MUST 在以下情况拒绝签发且不分配任何 IM 标识：设备会话未绑定用户（3801，`details.reason=account_not_bound`）、设备会话或设备密钥已吊销（3414）、宿主 App 未启用 IM（3800，`details.reason=host_not_enabled`）、租户在 `auth_policy.disabled_scopes` 禁用 `im.session`（3801，`details.reason=tenant_disabled`）、租户封禁（1301）。
@@ -97,6 +104,8 @@
 
 ### Requirement: wire2 连接使用 Noise_XK 握手并以协议 token 认证
 客户端 SHALL 以 `Noise_XK_25519_ChaChaPoly_SHA256` 与凭据中的 `server_static_key` 完成握手，并在 `ClientAuth` 中出示 `protocol_token`；服务端 MUST 校验签名、过期时间与底层设备会话未吊销。认证存储不可用时 MUST 失败关闭并返回可重试的 `UNAVAILABLE`。
+
+设备 JWT 的 Noise 公钥摘要和租户应用范围 MUST 与通道绑定。重认证 SHALL 保持已认证的底层设备会话。恢复 SHALL 重新校验当前授权和原 Noise 公钥。
 
 #### Scenario: 有效 token 认证成功
 - **WHEN** 客户端用 `oauth.im.credentials` 返回的凭据握手并认证

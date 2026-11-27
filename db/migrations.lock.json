@@ -163,6 +163,8 @@
     "im/2026-11-27-000125_0125_platform_im_user_mapping/down.sql": "40c03bc99371ccd29b7dd38af1b81a04b86c8d0122cc117fdc90cf5f2af95283",
     "im/2026-11-27-000125_0125_platform_im_user_mapping/up.sql": "a40c8d7270d85443b160281a05d559c3e11a807fd12de7ee590b4e1222c18bb8",
     "im/2026-11-27-000126_0126_im_device_credentials/down.sql": "cd13742cfa70cc57ac89e5aa56b9a9900db51bfaebf79834345ad2f720d28cf3",
-    "im/2026-11-27-000126_0126_im_device_credentials/up.sql": "48e55c29fe220afa09479d51e62d0a903ed1bd1368ae8c916e10b20a57f9d95a"
+    "im/2026-11-27-000126_0126_im_device_credentials/up.sql": "48e55c29fe220afa09479d51e62d0a903ed1bd1368ae8c916e10b20a57f9d95a",
+    "im/2026-11-27-000127_0127_platform_wire2_device_authority/down.sql": "cf2849f72fc79b3420cfc45436c2b56022d93b1f661a95f6750ce7e555a6b715",
+    "im/2026-11-27-000127_0127_platform_wire2_device_authority/up.sql": "e1a4f1f5383b56f8c9223a3f1ea868d8679de9ee2dbcaf7749b67a885b81782d"
   }
 }

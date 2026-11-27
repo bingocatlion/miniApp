@@ -3715,6 +3715,7 @@ mod tests {
                     ["tok", user, device] => Ok(crate::server::AuthenticatedIdentity {
                         user_id: user.parse().unwrap(),
                         device_id: device.parse().unwrap(),
+                        platform_noise_key_hash: None,
                         session_id: 1,
                         app_id: 1,
                         auth_session_id: "as-harness".into(),

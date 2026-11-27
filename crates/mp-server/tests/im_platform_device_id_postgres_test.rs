@@ -5,6 +5,10 @@ use std::sync::Barrier;
 #[path = "support/pg_test_db.rs"]
 mod pg_test_db;
 
+#[allow(dead_code)]
+#[path = "support/wire2_socket.rs"]
+mod wire2_socket;
+
 use diesel::connection::SimpleConnection;
 use diesel::sql_types::{BigInt, Nullable, Text, Uuid as SqlUuid};
 use diesel::{Connection, OptionalExtension, PgConnection, QueryableByName, RunQueryDsl};
@@ -286,18 +290,37 @@ async fn should_issue_im_credentials_when_device_session_bound() {
     use std::{collections::BTreeSet, sync::Arc};
 
     use actix_web::{http::header, test, web, App};
+    use awc::ws::Message as WsMessage;
     use chrono::{DateTime, Duration, Utc};
     use diesel::r2d2::{ConnectionManager as PoolManager, Pool};
-    use ed25519_dalek::{Signature, SigningKey, VerifyingKey};
+    use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
+    use futures_util::SinkExt;
+    use im_protocol::wire2::{
+        self,
+        control::{session_state, ClientAuth, ClientOffer, MESSAGE_ENVELOPE_V2},
+        prologue::TransportKind,
+        ClientHandshakeConfig,
+    };
     use jsonwebtoken::{decode, Algorithm, DecodingKey, Validation};
-    use mp_kernel::{device_certificate::SignedDeviceCertificate, ids::PublicIdKind};
+    use mp_kernel::{
+        device_certificate::SignedDeviceCertificate,
+        ids::{OpaqueToken, PublicIdKind, TokenPrefix},
+    };
     use mp_server::{
         config::AppConfig,
-        repository::diesel_impl::{
-            device_binding::DeviceBindingRepository,
-            device_key::DeviceScope,
-            device_session::{DeviceSessionProof, DeviceSessionRepository},
-            host_session::{HostSessionRepository, HostSessionRequest},
+        messaging::{
+            protocol_server::{ProtocolServer, ProtocolServerConfig},
+            protocol_storage::SharedServerStorage,
+            wire2_auth::{PlatformSessionAuthenticator, Wire2EnvelopeHost},
+        },
+        repository::{
+            diesel_impl::{
+                device_binding::DeviceBindingRepository,
+                device_key::DeviceScope,
+                device_session::{DeviceSessionProof, DeviceSessionRepository},
+                host_session::{HostSessionRepository, HostSessionRequest},
+            },
+            DatabaseManager,
         },
         roles::Surface,
         security::kms::LocalKmsEnvelope,
@@ -322,9 +345,8 @@ async fn should_issue_im_credentials_when_device_session_bound() {
     let tenant = Uuid::now_v7();
     let host = Uuid::now_v7();
     let device = Uuid::now_v7();
-    let public_key = SigningKey::from_bytes(&[0x42; 32])
-        .verifying_key()
-        .to_bytes();
+    let device_signer = SigningKey::from_bytes(&[0x42; 32]);
+    let public_key = device_signer.verifying_key().to_bytes();
     let device_public = hex::encode(public_key);
     seed.batch_execute(&format!(
         "INSERT INTO public.tenants(id,name,domain) VALUES ('{tenant}','IM OAuth','im-credentials.example');
@@ -411,14 +433,59 @@ async fn should_issue_im_credentials_when_device_session_bound() {
         &mp_server::security::kms::DeviceCertificateSigningKey::public_key(signer.as_ref()),
     )
     .unwrap();
+    let secret = [0x29; 32];
+    let gateway_pool = Pool::builder()
+        .max_size(4)
+        .build(PoolManager::new(format!(
+            "{url}&options=-c%20role%3Dab_im_app"
+        )))
+        .unwrap();
+    let app_ref = "test-platform-im-714";
+    let mut protocol = ProtocolServer::new_with_storage(
+        ProtocolServerConfig {
+            wire2_envelope_hosts: vec![Wire2EnvelopeHost {
+                app_ref: app_ref.to_owned(),
+                app_id: 714,
+                tenant_id: tenant,
+            }],
+            platform_session_authenticator: Some(Arc::new(PlatformSessionAuthenticator::new(
+                gateway_pool.clone(),
+                &secret,
+                clock.clone(),
+            ))),
+            ..Default::default()
+        },
+        Arc::new(SharedServerStorage::new(Arc::new(
+            im_protocol::server::InMemoryServerStorage::new(),
+        ))),
+    )
+    .await
+    .unwrap();
+    protocol.set_device_profile_pool(gateway_pool.clone());
+    let service_pool = Pool::builder()
+        .max_size(2)
+        .build(PoolManager::new(url.clone()))
+        .unwrap();
+    wire2_socket::register_public_gateway(
+        &mut protocol,
+        Arc::new(DatabaseManager::with_diesel_pool(service_pool)),
+    )
+    .await;
+    let pinned = protocol
+        .message_server()
+        .read()
+        .await
+        .key_manager()
+        .pinned_key()
+        .unwrap();
+    let socket_server = wire2_socket::start_socket_server(Arc::new(protocol)).await;
     let settings = ImCredentialSettings::new(
         "wss://im.example.test/ws".to_string(),
-        [0x61; 32],
+        pinned.public,
         "production",
         900,
     )
     .unwrap();
-    let secret = [0x29; 32];
     let issuer = ImCredentialService::new(
         pool.clone(),
         TenantKeyService::new(pool.clone(), kms, "tenant-test-wrap"),
@@ -437,10 +504,19 @@ async fn should_issue_im_credentials_when_device_session_bound() {
             .configure(|cfg| surfaces::configure(cfg, &served, &chains, surfaces::mount_all)),
     )
     .await;
+    let noise_private = [0x7a; 32];
+    let noise_public = im_protocol::wire2::keys::x25519_public(&noise_private);
     let request = |bearer: &str| {
+        let digest = OpaqueToken::presented_hash(TokenPrefix::DeviceSession, bearer).unwrap();
+        let input = mp_kernel::im_device_proof::signing_input(&digest, &noise_public);
         test::TestRequest::post()
             .uri("/oauth2/im:credentials")
             .insert_header((header::AUTHORIZATION, format!("Device {bearer}")))
+            .insert_header(("X-Wire2-Device-Key", hex::encode(noise_public)))
+            .insert_header((
+                "X-Wire2-Device-Proof",
+                hex::encode(device_signer.sign(&input).to_bytes()),
+            ))
             .set_json(serde_json::json!({}))
             .to_request()
     };
@@ -449,6 +525,30 @@ async fn should_issue_im_credentials_when_device_session_bound() {
     let denied: serde_json::Value = test::read_body_json(denied).await;
     assert_eq!(denied["code"], 3801);
     assert_eq!(denied["details"]["reason"], "account_not_bound");
+
+    let without_proof = test::TestRequest::post()
+        .uri("/oauth2/im:credentials")
+        .insert_header((
+            header::AUTHORIZATION,
+            format!("Device {}", session.token.expose()),
+        ))
+        .set_json(serde_json::json!({}))
+        .to_request();
+    let invalid = test::call_service(&app, without_proof).await;
+    assert_eq!(invalid.status().as_u16(), 400);
+    let invalid: serde_json::Value = test::read_body_json(invalid).await;
+    assert_eq!(invalid["details"]["reason"], "device_proof_invalid");
+
+    let mut wrong_proof = request(session.token.expose());
+    wrong_proof.headers_mut().insert(
+        header::HeaderName::from_static("x-wire2-device-proof"),
+        header::HeaderValue::from_str(&hex::encode([0x80; 64])).unwrap(),
+    );
+    let invalid = test::call_service(&app, wrong_proof).await;
+    assert_eq!(invalid.status().as_u16(), 400);
+    let invalid: serde_json::Value = test::read_body_json(invalid).await;
+    assert_eq!(invalid["code"], 3411);
+    assert_eq!(invalid["details"]["reason"], "device_proof_invalid");
 
     let response = test::call_service(&app, request(session.token.expose())).await;
     let status = response.status().as_u16();
@@ -460,7 +560,7 @@ async fn should_issue_im_credentials_when_device_session_bound() {
     assert_eq!(status, 200, "{}", response["error_key"]);
     let response = &response["data"];
     assert_eq!(response["endpoint"], "wss://im.example.test/ws");
-    assert_eq!(response["server_static_key"], hex::encode([0x61; 32]));
+    assert_eq!(response["server_static_key"], hex::encode(pinned.public));
     assert_eq!(response["wire_major"], "2");
     assert_eq!(response["im_app_id"], "714");
     assert_eq!(response["expires_in"], 900);
@@ -490,6 +590,78 @@ async fn should_issue_im_credentials_when_device_session_bound() {
         response["im_device_id"]
     );
     assert!(!claims.to_string().contains("token_hash"));
+    let jwt = response["protocol_token"].as_str().unwrap();
+    let handshake = ClientHandshakeConfig {
+        server_key: pinned,
+        app_ref: app_ref.to_owned(),
+        client_build: "platform-credential-test".to_owned(),
+        transport: TransportKind::Wss,
+        client_static_private: noise_private,
+        offer: ClientOffer {
+            capabilities: vec![MESSAGE_ENVELOPE_V2.to_owned()],
+            ..Default::default()
+        },
+        rekey: Default::default(),
+    };
+    let connect = || awc::Client::new().ws(socket_server.url("/ws")).connect();
+    let auth_payload = |token: &str| ClientAuth {
+        access_token: token.to_owned(),
+        ..Default::default()
+    };
+    let held_connections: Vec<_> = (0..gateway_pool.max_size())
+        .map(|_| gateway_pool.get().unwrap())
+        .collect();
+    let (_, mut unavailable_socket) = connect().await.unwrap();
+    let (status, denied, _) = wire2_socket::open_wire_with_state(
+        &mut unavailable_socket,
+        handshake.clone(),
+        auth_payload(jwt),
+    )
+    .await;
+    assert_eq!(status, session_state::PENDING_AUTH);
+    let error = denied.reason.unwrap();
+    assert_eq!(error.code, wire2::control::error_code::UNAVAILABLE);
+    assert!(error.retryable);
+    assert_eq!(error.retry_after_ms, 1_000);
+    drop(unavailable_socket);
+    drop(held_connections);
+
+    let (_, mut wrong_socket) = connect().await.unwrap();
+    let mut wrong_handshake = handshake.clone();
+    wrong_handshake.client_static_private = [0x21; 32];
+    let (status, denied, _) =
+        wire2_socket::open_wire_with_state(&mut wrong_socket, wrong_handshake, auth_payload(jwt))
+            .await;
+    assert_eq!(status, session_state::PENDING_AUTH);
+    assert_eq!(denied.reason.unwrap().safe_message, "DEVICE_KEY_MISMATCH");
+    drop(wrong_socket);
+
+    let (_, mut wrong_app_socket) = connect().await.unwrap();
+    let mut wrong_app_handshake = handshake.clone();
+    wrong_app_handshake.app_ref = "unexpected-app".to_owned();
+    let (status, denied, _) = wire2_socket::open_wire_with_state(
+        &mut wrong_app_socket,
+        wrong_app_handshake,
+        auth_payload(jwt),
+    )
+    .await;
+    assert_eq!(status, session_state::PENDING_AUTH);
+    assert_eq!(denied.reason.unwrap().safe_message, "CREDENTIALS_REJECTED");
+    drop(wrong_app_socket);
+
+    let (_, mut socket) = connect().await.unwrap();
+    let (status, session_state_body, channel) =
+        wire2_socket::open_wire_with_state(&mut socket, handshake.clone(), auth_payload(jwt)).await;
+    assert_eq!(
+        status,
+        session_state::AUTHENTICATED,
+        "{:?}",
+        session_state_body.reason
+    );
+    assert_eq!(
+        session_state_body.device_ref,
+        wire2::auth::device_ref(response["im_device_id"].as_str().unwrap().parse().unwrap())
+    );
     let certificate =
         SignedDeviceCertificate::decode(response["device_certificate"].as_str().unwrap()).unwrap();
     certificate_key
@@ -513,9 +685,80 @@ async fn should_issue_im_credentials_when_device_session_bound() {
     for field in ["im_app_id", "im_user_id", "im_device_id"] {
         assert_eq!(response[field], repeated[field]);
     }
-    let repeated = read_jwt(repeated);
-    assert_eq!(claims["auth_session_id"], repeated["auth_session_id"]);
-    assert_ne!(claims["jti"], repeated["jti"]);
+    let refreshed_token = repeated["protocol_token"].as_str().unwrap();
+    let repeated_claims = read_jwt(repeated);
+    assert_eq!(
+        claims["auth_session_id"],
+        repeated_claims["auth_session_id"]
+    );
+    assert_ne!(claims["jti"], repeated_claims["jti"]);
+
+    let refresh = wire2::auth::authenticate_request_message(
+        902,
+        refreshed_token,
+        &session_state_body.device_ref,
+        5_000,
+    );
+    for frame in channel.seal(&refresh).unwrap() {
+        socket.send(WsMessage::Binary(frame.into())).await.unwrap();
+    }
+    let refreshed_resume = loop {
+        let step = channel
+            .open(&wire2_socket::read_binary(&mut socket).await)
+            .unwrap();
+        for frame in step.outbound {
+            socket.send(WsMessage::Binary(frame.into())).await.unwrap();
+        }
+        if let Some((state, body)) = step
+            .messages
+            .iter()
+            .find_map(wire2::auth::decode_session_state)
+        {
+            assert_eq!(state, session_state::AUTHENTICATED);
+            break body.resume_token;
+        }
+    };
+    assert_ne!(refreshed_resume, session_state_body.resume_token);
+    socket.send(WsMessage::Close(None)).await.unwrap();
+    drop(socket);
+    let session_reference: Uuid = claims["auth_session_id"].as_str().unwrap().parse().unwrap();
+    wait_for_platform_resume(&mut seed, session_reference).await;
+    let (_, mut resumed_socket) = connect().await.unwrap();
+    let (status, resumed_body, _) = wire2_socket::open_wire_with_state(
+        &mut resumed_socket,
+        handshake.clone(),
+        ClientAuth {
+            resume_token: refreshed_resume,
+            ..Default::default()
+        },
+    )
+    .await;
+    assert_eq!(status, session_state::RESUMED, "{:?}", resumed_body.reason);
+    resumed_socket.send(WsMessage::Close(None)).await.unwrap();
+    drop(resumed_socket);
+    wait_for_platform_resume(&mut seed, session_reference).await;
+
+    let mut expired_claims = claims.clone();
+    expired_claims["iat"] = (now.timestamp() - 60).into();
+    expired_claims["exp"] = (now.timestamp() - 1).into();
+    let mut expiring_header = jsonwebtoken::Header::new(Algorithm::HS256);
+    expiring_header.typ = Some("mp-im+jwt".to_owned());
+    let expired = jsonwebtoken::encode(
+        &expiring_header,
+        &expired_claims,
+        &jsonwebtoken::EncodingKey::from_secret(&secret),
+    )
+    .unwrap();
+    let (_, mut expired_socket) = connect().await.unwrap();
+    let (status, denied, _) = wire2_socket::open_wire_with_state(
+        &mut expired_socket,
+        handshake.clone(),
+        auth_payload(&expired),
+    )
+    .await;
+    assert_eq!(status, session_state::PENDING_AUTH);
+    assert_eq!(denied.reason.unwrap().safe_message, "CREDENTIALS_REJECTED");
+    drop(expired_socket);
 
     let host_expiry = now + Duration::seconds(45);
     seed.batch_execute(&format!(
@@ -540,6 +783,41 @@ async fn should_issue_im_credentials_when_device_session_bound() {
     assert_eq!(revoked.status().as_u16(), 401);
     let revoked: serde_json::Value = test::read_body_json(revoked).await;
     assert_eq!(revoked["code"], 3414);
+
+    let (_, mut revoked_socket) = connect().await.unwrap();
+    let (status, denied, _) = wire2_socket::open_wire_with_state(
+        &mut revoked_socket,
+        handshake,
+        ClientAuth {
+            resume_token: resumed_body.resume_token,
+            ..Default::default()
+        },
+    )
+    .await;
+    assert_eq!(status, session_state::RESUME_REJECTED);
+    assert_eq!(denied.reason.unwrap().safe_message, "RESUME_TOKEN_UNKNOWN");
+    drop(revoked_socket);
+    socket_server.stop().await;
+}
+
+/// Waits for the WebSocket adapter to persist its detached envelope session.
+async fn wait_for_platform_resume(conn: &mut PgConnection, session: Uuid) {
+    #[derive(QueryableByName)]
+    struct PendingResume {
+        #[diesel(sql_type = diesel::sql_types::Bool)]
+        saved: bool,
+    }
+    tokio::time::timeout(std::time::Duration::from_secs(3), async {
+        loop {
+            let row = diesel::sql_query(
+                "SELECT EXISTS (SELECT 1 FROM ab_im.wire2_resume_sessions WHERE auth_session_id = $1) AS saved",
+            ).bind::<SqlUuid, _>(session).get_result::<PendingResume>(conn).unwrap();
+            if row.saved {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    }).await.expect("persist the authorization scope for Wire2 resume");
 }
 
 /// Confirms stable key bindings and preserves a prior legacy reservation at a colliding ID.

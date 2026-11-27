@@ -170,6 +170,8 @@
 | `oauth.native.register`、`oauth.native.login`、`oauth.native.otp` | `POST /oauth2/native:register`、`POST /oauth2/native:login`、`POST /oauth2/native:otp` | 设备会话 | 平台原生账号（source=native）；`{login_id, password \| otp}` → 设备用户绑定 |
 | `oauth.session.me`、`oauth.session.logout` | `GET /oauth2/session`、`POST /oauth2/session:logout` | 设备会话 | SDK 用户会话 |
 
+`oauth.im.credentials` 的设备会话请求须携带 `X-Wire2-Device-Key` 和 `X-Wire2-Device-Proof`。签名输入、编码和请求示例见 [IM 凭据](../services/mp-im.md#31-设备会话换取-im-凭据)。
+
 ## 8. 开放 API `/v1/open`（开发者服务器 / 用户 token）
 
 | 方法 ID | HTTP | token | scope | 载荷 |

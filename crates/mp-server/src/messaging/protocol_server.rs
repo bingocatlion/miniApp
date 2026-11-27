@@ -414,6 +414,10 @@ pub struct ProtocolServerConfig {
 
     /// Host scopes permitted to negotiate message envelope v2 on this node.
     pub wire2_envelope_hosts: Vec<super::wire2_auth::Wire2EnvelopeHost>,
+    /// Platform credential authority, installed before any wire connection is accepted.
+    #[cfg(feature = "diesel-backend")]
+    pub platform_session_authenticator:
+        Option<Arc<super::wire2_auth::PlatformSessionAuthenticator>>,
 }
 
 impl Default for ProtocolServerConfig {
@@ -426,6 +430,8 @@ impl Default for ProtocolServerConfig {
             debug_logging: false,
             updates_state_store_path: None,
             wire2_envelope_hosts: Vec::new(),
+            #[cfg(feature = "diesel-backend")]
+            platform_session_authenticator: None,
         }
     }
 }
@@ -622,6 +628,10 @@ impl ProtocolServer {
         // Create the underlying MessageServer
         let message_server = MessageServer::new(storage.clone(), server_config);
         let mut wire2_gateway = super::wire2_auth::Wire2Gateway::default();
+        #[cfg(feature = "diesel-backend")]
+        {
+            wire2_gateway.platform = config.platform_session_authenticator.clone();
+        }
         wire2_gateway
             .install_envelope_policy(&config.wire2_envelope_hosts, message_server.key_manager())?;
         let message_server = Arc::new(RwLock::new(message_server));

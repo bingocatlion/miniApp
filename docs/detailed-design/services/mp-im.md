@@ -86,13 +86,19 @@ IM 协议世界的主键是 `(app_id: i64, user_id: i64, device_id: i64)`。映�
 
 返回包括 WSS 地址、十六进制 Noise 静态公钥和协议版本 `"2"`。设备证书在 P2P 启用时随响应下发。P2P 停用时继续签发 IM JWT，响应省略证书。
 
+生成 SDK 自身的 X25519 Noise 静态密钥，并用已登记的 Ed25519 设备密钥签署 `mp-kernel::im_device_proof::signing_input` 定义的字节。依次拼接 `mp-im:wire2-device-key:v1`、一个零字节、完整 `mpdv_` 的 SHA-256 摘要和原始 X25519 公钥。请求头使用十六进制编码，公钥 64 字符，签名 128 字符。缺失或无效证明返回 3411 `device_proof_invalid`。
+
 ```sh
 curl --request POST "${OAUTH_BASE_URL}/oauth2/im:credentials" \
   --header "Authorization: Device ${DEVICE_SESSION}" \
+  --header "X-Wire2-Device-Key: ${WIRE2_DEVICE_KEY_HEX}" \
+  --header "X-Wire2-Device-Proof: ${WIRE2_DEVICE_PROOF_HEX}" \
   --header 'Content-Type: application/json' --data '{}'
 ```
 
 授权中心进程用 `IM_WIRE2_ENDPOINT` 启用签发服务。设置 `IM_WIRE2_SERVER_PUBLIC_KEY` 为目标网关当前公钥并用 `IM_CREDENTIAL_ENVIRONMENT` 指定环境，默认 `production`。同进程运行 Wire2 时会核对公钥一致。将 32 字节独立签名密钥的 KMS 信封编码为 Base64 后写入 `JWT_SECRET_IM`，并通过 `IM_JWT_WRAP_KEY_REF` 选择解封密钥。租户派生与设备证书继续使用 `KMS_TENANT_KEY_WRAP_REF` 和 `DEVICE_CERT_SIGNING_KEY_REF`。返回设置 `Cache-Control: no-store`。
+
+平台 Wire2 网关配置同一 IM JWT 密钥，通过 `MP_WIRE2_ENVELOPE_V2_HOSTS` 将握手 `app_ref` 映射到对应的租户及 `im_app_id`。首连、重认证及恢复均核对原 Noise 公钥，并通过 0127 授予 `ab_im_app` 的受限查询读取当前设备会话、宿主会话与用户映射。平台 `im_device_id` 保持租户 HMAC 派生规则。
 
 ## 4. 授权与配额
 

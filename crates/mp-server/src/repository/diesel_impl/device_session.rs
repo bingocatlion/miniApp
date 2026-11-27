@@ -74,6 +74,18 @@ pub(crate) struct PreparedImDeviceCredentials {
     pub expires_at: Option<DateTime<Utc>>,
 }
 
+/// Live platform authority that matches the gateway's exact IM scope.
+#[cfg(feature = "im")]
+#[derive(QueryableByName)]
+pub(crate) struct PlatformWire2DeviceAuthority {
+    #[diesel(sql_type = SqlUuid)]
+    pub host_app_id: Uuid,
+    #[diesel(sql_type = SqlUuid)]
+    pub device_key_id: Uuid,
+    #[diesel(sql_type = Timestamptz)]
+    pub expires_at: DateTime<Utc>,
+}
+
 /// Current device proof key and the tenant's authority for a requested issuer hostname.
 #[derive(QueryableByName)]
 pub struct DeviceProofAuthority {
@@ -97,6 +109,32 @@ struct IssuedBinding {
 }
 
 impl DeviceSessionRepository {
+    /// Resolves only the live device session bound to this tenant, host application and IM identity.
+    #[cfg(feature = "im")]
+    pub(crate) fn read_platform_wire2_authority(
+        conn: &mut PgConnection,
+        scope: &crate::repository::AuthSessionScope,
+        now: DateTime<Utc>,
+    ) -> Result<Option<PlatformWire2DeviceAuthority>, RepositoryError> {
+        use diesel::sql_types::BigInt;
+
+        TenantTx::run(conn, scope.tenant_id, |conn| {
+            let mut rows = diesel::sql_query(
+                "SELECT * FROM mp_im.read_platform_wire2_device_session($1, $2, $3, $4, $5, $6)",
+            )
+            .bind::<SqlUuid, _>(scope.tenant_id)
+            .bind::<SqlUuid, _>(scope.auth_session_id)
+            .bind::<BigInt, _>(scope.app_id)
+            .bind::<BigInt, _>(scope.user_id)
+            .bind::<BigInt, _>(scope.device_id)
+            .bind::<Timestamptz, _>(now)
+            .load(conn)?;
+            let active = rows.len() == 1;
+            tracing::debug!(tenant_id = %scope.tenant_id, app_id = scope.app_id, active, "resolved platform Wire2 device authority");
+            Ok(if active { rows.pop() } else { None })
+        })
+    }
+
     /// Reads the proof key and active issuer domains inside the authenticated tenant and host.
     pub fn proof_authority(
         conn: &mut PgConnection,

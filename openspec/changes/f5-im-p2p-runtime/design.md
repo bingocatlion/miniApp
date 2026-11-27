@@ -45,7 +45,8 @@
 ### D4. IM 凭据：两种调用方认证、JWT 协议 token
 - 认证：`Authorization: Device mpdv_…`（已绑定用户的设备会话，F 的主路径）或 `Bearer mpat_`（scope 含 `im.session`，MVP3 起小程序路径）。该路径与响应字段已由 ADR-0001 登记进 catalog §7，证书字段见 ADR-0003。
 - 响应包含 `protocol_token`、`expires_in`、`im_app_id`、`im_user_id`、`im_device_id`、`endpoint`、`wire_major`、`server_static_key`。启用 P2P 时按 ADR-0003 返回 `device_certificate`。IM JWT 使用独立的 `JWT_SECRET_IM`（KMS 信封），`aud=mp-im`，默认有效期 900 秒并受设备会话和宿主会话的过期时间约束。每次签发使用不同的 `jti`，同一底层设备会话复用其不透明 `auth_session_id`。
-- 认证器：`BackendSessionAuthenticator` 换成 `PlatformSessionAuthenticator`：JWT 的 `auth_session_id` 指向 `mp_auth.device_session`（或 `access_token`）行；每次认证与 resume 都检查 `revoked_at IS NULL AND expires_at > now()`，存储不可达返回 `UNAVAILABLE`（重试 1000ms）。
+- 设备换凭据时，已登记的 Ed25519 密钥对独立的 X25519 Noise 公钥签名。签名输入绑定本次 `mpdv_`，签发时将 Noise 公钥摘要写入 JWT。网关核对握手静态公钥、宿主应用范围和当前授权，协议设备号继续使用 D5 规则。同一连接重认证沿用底层授权引用及原公钥。
+- `PlatformSessionAuthenticator` 通过 JWT 的 `auth_session_id` 定位 `mp_auth.device_session` 或 `access_token`。首连、重认证和恢复都检查实时授权，认证存储不可达返回 `UNAVAILABLE` 并建议 1000ms 后重试。平台设备 JWT 使用独立的签名密钥和 `mp-im+jwt` 类型。
 - 备选：保留上游 `auth.login` 并在 SDK 内代填账号——拒绝，违背“最终平台身份”决策并留下第二套账号。
 
 ### D5. IM 标识派生

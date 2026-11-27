@@ -11,7 +11,7 @@ use mp_contract::{
 use crate::{
     errors::{ErrorCode, JsonApiError},
     repository::diesel_impl::device_session::DeviceSessionBinding,
-    services::im_credentials::ImCredentialService,
+    services::im_credentials::{ImCredentialService, Wire2DeviceProof},
 };
 
 use super::{
@@ -81,6 +81,24 @@ impl Handle<OauthImCredentials> for Issue {
         let service = request
             .app_data::<web::Data<ImCredentialService>>()
             .ok_or_else(|| JsonApiError::new(ErrorCode::ServiceUnavailable))?;
-        service.issue(binding, digest).await
+        let proof = read_hex_header::<32>(&request, crate::api::auth::WIRE2_DEVICE_KEY_HEADER)
+            .zip(read_hex_header::<64>(&request, "X-Wire2-Device-Proof"))
+            .map(|(public_key, signature)| Wire2DeviceProof {
+                public_key,
+                signature,
+            });
+        service.issue(binding, digest, proof).await
     }
+}
+
+/// Accepts one fixed-length hexadecimal header, rejecting duplicated or oversized input.
+fn read_hex_header<const N: usize>(request: &HttpRequest, name: &'static str) -> Option<[u8; N]> {
+    let mut values = request.headers().get_all(name);
+    let value = values.next()?.to_str().ok()?;
+    if values.next().is_some() || value.len() != N * 2 {
+        return None;
+    }
+    let mut bytes = [0; N];
+    hex::decode_to_slice(value, &mut bytes).ok()?;
+    Some(bytes)
 }

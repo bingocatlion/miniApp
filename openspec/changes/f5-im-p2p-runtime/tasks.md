@@ -46,6 +46,7 @@
 - [ ] 3.5 实现用户 token 路径（`mpat_` 且 scope 含 `im.session`，缺 scope 返回 3801）；验证 L2 两个用例通过（测试用 token 由 `test_support` 直接写 `mp_auth.access_token`）
 - [ ] 3.6 实现失败关闭条件：未绑定用户 3801 `account_not_bound`、设备 / 会话吊销 3414、宿主未开通 3800 `host_not_enabled`、租户禁用 `im.session` 3801 `tenant_disabled`、租户封禁 1301；验证 `rstest` 表驱动 5 个 case 全绿且失败时 `user_map` 无新行
 - [ ] 3.7 以 `PlatformSessionAuthenticator` 替换 `BackendSessionAuthenticator`（design D4）：认证与 resume 均检查 `device_session` / `access_token` 未吊销未过期，存储故障返回 `UNAVAILABLE` 1000ms；验证 `wire2_auth` 单测与握手集成测试（Noise_XK、过期 token 被拒）通过
+  - 设备会话已完成签名绑定和实时授权校验。用户确认用登记的 Ed25519 设备密钥签署独立的 X25519 Noise 公钥，并保留租户 HMAC 设备号。`mpat_` 底层授权待 3.5 接入。见 [设备路径验收](../../../docs/bugfix/BugFix-20261127-im-platform-wire2-device-proof.md)。
 - [ ] 3.8 从 `MethodRegistry` 移除上游注册 / 登录 / 验证码 / passkey / Web token 入口，更新 `rpc_stub_inventory_contract_test` 清单快照；验证 `auth.signUp` 返回 `METHOD_NOT_SUPPORTED` 且平台终端用户及 IM 映射行数不变
 - [ ] 3.9 在 `docs/` 运维手册补 `enable-host`、`IM_CREDENTIAL_TTL_SECS`、`JWT_SECRET_IM` 配置说明；验证文档中的命令在本地 compose `--profile im` 下按原样执行成功
 

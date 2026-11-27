@@ -965,10 +965,13 @@ async fn apply_wire2_identity(
     cx: &Wire2Ctx<'_>,
     resume_gate: Option<ResumeGate>,
 ) -> Result<(), String> {
-    let protocol_user_id = cx
-        .connection_manager
-        .get_protocol_user_id(&identity.user_id)
-        .unwrap_or(identity.user_id);
+    let protocol_user_id = if identity.platform_noise_key_hash.is_some() {
+        identity.user_id
+    } else {
+        cx.connection_manager
+            .get_protocol_user_id(&identity.user_id)
+            .unwrap_or(identity.user_id)
+    };
     let auth_session_uuid = Uuid::parse_str(&identity.auth_session_id)
         .ok()
         .filter(|id| !id.is_nil())
@@ -1276,8 +1279,12 @@ async fn wire2_authenticate(
     };
     enqueue_frames(cx.tx, step.frames);
     drop(order);
-    if !was_authenticated {
-        if let Some(identity) = step.identity {
+    if let Some(identity) = step.identity {
+        if was_authenticated {
+            if identity.platform_noise_key_hash.is_some() {
+                link.identity = Some(identity);
+            }
+        } else {
             if let Err(message) = apply_wire2_identity(link, &identity, cx, step.resume_gate).await
             {
                 warn!(

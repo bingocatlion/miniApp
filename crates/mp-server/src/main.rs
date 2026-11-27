@@ -734,6 +734,31 @@ async fn main() -> std::io::Result<()> {
     #[cfg(feature = "im")]
     let im_runtime = if role_set.runs_im() {
         #[cfg(feature = "diesel-backend")]
+        let platform_session_authenticator = if env::var_os("JWT_SECRET_IM").is_some() {
+            let kms = _kms_envelope.as_deref().ok_or_else(|| {
+                std::io::Error::new(
+                    ErrorKind::InvalidInput,
+                    "platform Wire2 credentials require KMS",
+                )
+            })?;
+            let pool = db_pool.clone().ok_or_else(|| {
+                std::io::Error::new(
+                    ErrorKind::InvalidInput,
+                    "platform Wire2 credentials require PostgreSQL authority",
+                )
+            })?;
+            let secret = services::im_credentials::load_im_jwt_secret(kms).await?;
+            Some(Arc::new(
+                messaging::wire2_auth::PlatformSessionAuthenticator::new(
+                    pool,
+                    &secret,
+                    Arc::new(worker::SystemClock),
+                ),
+            ))
+        } else {
+            None
+        };
+        #[cfg(feature = "diesel-backend")]
         let push_credentials = db_manager.diesel_pool().map(|pool| {
             let wrapping = _kms_envelope
                 .clone()
@@ -759,6 +784,8 @@ async fn main() -> std::io::Result<()> {
             system_metrics.clone(),
             file_service.clone(),
             audit_manager.clone(),
+            #[cfg(feature = "diesel-backend")]
+            platform_session_authenticator,
             #[cfg(feature = "diesel-backend")]
             push_credentials,
         )

@@ -2,6 +2,7 @@
 
 pub mod device_certificate;
 pub mod ids;
+pub mod im_device_proof;
 
 pub mod host_key;
 pub mod identity_derivation;

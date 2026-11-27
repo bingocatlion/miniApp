@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use base64::Engine as _;
 use chrono::{DateTime, Utc};
+use ed25519_dalek::{Signature, VerifyingKey};
 use jsonwebtoken::{encode, Algorithm, EncodingKey, Header};
 use mp_contract::OauthImCredentialsResponse;
 use serde::{Deserialize, Serialize};
@@ -30,7 +31,14 @@ use crate::{
 use super::{device_certificate::DeviceCertificateService, tenant_key::TenantKeyService};
 
 pub const IM_AUDIENCE: &str = "mp-im";
+pub(crate) const IM_JWT_TYPE: &str = "mp-im+jwt";
 pub const DEFAULT_IM_CREDENTIAL_TTL: i64 = 900;
+
+/// Proof that the enrolled platform device authorized this Noise static key.
+pub struct Wire2DeviceProof {
+    pub public_key: [u8; 32],
+    pub signature: [u8; 64],
+}
 
 /// Public routing parameters for one authorized deployment environment.
 #[derive(Clone)]
@@ -86,6 +94,7 @@ pub(crate) struct PlatformImClaims {
     pub device_key_id: Uuid,
     pub app_id: i64,
     pub device_id: i64,
+    pub noise_key_hash: [u8; 32],
     pub auth_session_id: Uuid,
     pub jti: Uuid,
     pub iat: i64,
@@ -158,18 +167,7 @@ impl ImCredentialService {
         let settings = ImCredentialSettings::new(endpoint, public_key, &environment, ttl)
             .map_err(config_error)?;
         let kms = kms.ok_or_else(|| config_error("IM credentials require a configured KMS"))?;
-        let envelope = base64::engine::general_purpose::STANDARD
-            .decode(required_setting("JWT_SECRET_IM")?)
-            .map_err(|_| config_error("JWT_SECRET_IM must contain a base64 KMS envelope"))?;
-        let key_ref = required_setting("IM_JWT_WRAP_KEY_REF")?;
-        let secret = kms
-            .unwrap(&key_ref, &envelope)
-            .await
-            .map_err(|_| config_error("IM JWT signing key unavailable"))?;
-        let secret: &[u8; 32] = secret
-            .as_slice()
-            .try_into()
-            .map_err(|_| config_error("IM JWT signing key must be 32 bytes"))?;
+        let secret = load_im_jwt_secret(kms.as_ref()).await?;
         let tenant_ref = config
             .tenant_key_wrap_ref
             .as_deref()
@@ -190,7 +188,7 @@ impl ImCredentialService {
             pool,
             tenant_keys,
             certificates,
-            secret,
+            &secret,
             settings,
             clock,
         )))
@@ -201,10 +199,13 @@ impl ImCredentialService {
         &self,
         binding: DeviceSessionBinding,
         digest: [u8; 32],
+        proof: Option<Wire2DeviceProof>,
     ) -> Result<OauthImCredentialsResponse, JsonApiError> {
         if binding.user_id.is_none() {
             return Err(denied(ErrorCode::ImSessionNotAllowed, "account_not_bound"));
         }
+        let proof = proof.ok_or_else(invalid_proof)?;
+        let noise_key_hash = self.verify_noise_key(binding, digest, proof).await?;
         let certificate = match self.certificates.issue_from_digest(digest).await {
             Ok(certificate) => Some(certificate),
             Err(error)
@@ -238,8 +239,16 @@ impl ImCredentialService {
                     candidate,
                     now,
                 )?;
-                build_response(prepared, binding, now, &settings, &key, certificate)
-                    .map_err(IssueError::Rejected)
+                build_response(
+                    prepared,
+                    binding,
+                    now,
+                    &settings,
+                    &key,
+                    certificate,
+                    noise_key_hash,
+                )
+                .map_err(IssueError::Rejected)
             })
         })
         .await
@@ -249,6 +258,68 @@ impl ImCredentialService {
             IssueError::Rejected(error) => error,
         })
     }
+
+    /// Checks the Ed25519 signature over this bearer and the exact X25519 public key.
+    async fn verify_noise_key(
+        &self,
+        binding: DeviceSessionBinding,
+        digest: [u8; 32],
+        proof: Wire2DeviceProof,
+    ) -> Result<[u8; 32], JsonApiError> {
+        let pool = self.pool.clone();
+        let now = self.clock.now();
+        let authority = tokio::task::spawn_blocking(move || {
+            let mut conn = pool.get()?;
+            DeviceSessionRepository::certificate_authority(&mut conn, &digest, now)
+        })
+        .await
+        .map_err(|_| unavailable("device proof task"))?
+        .map_err(|_: RepositoryError| unavailable("device proof authority"))?
+        .ok_or_else(|| JsonApiError::new(ErrorCode::OAuthTokenRevoked))?;
+        let current = authority.binding;
+        if current.tenant_id != binding.tenant_id
+            || current.host_app_id != binding.host_app_id
+            || current.user_id != binding.user_id
+            || current.device_key_id != binding.device_key_id
+            || current.created_at != binding.created_at
+        {
+            return Err(JsonApiError::new(ErrorCode::OAuthTokenRevoked));
+        }
+        let enrolled_key = authority
+            .public_key
+            .as_slice()
+            .try_into()
+            .map_err(|_| invalid_proof())?;
+        let key = VerifyingKey::from_bytes(enrolled_key).map_err(|_| invalid_proof())?;
+        if proof.public_key == [0; 32] {
+            return Err(invalid_proof());
+        }
+        let input = mp_kernel::im_device_proof::signing_input(&digest, &proof.public_key);
+        key.verify_strict(&input, &Signature::from_bytes(&proof.signature))
+            .map_err(|_| invalid_proof())?;
+        Ok(im_protocol::wire2::endpoint::static_key_hash(
+            &proof.public_key,
+        ))
+    }
+}
+
+/// Opens the same independent key on the issuer and the Wire2 gateway.
+pub(crate) async fn load_im_jwt_secret(
+    kms: &dyn KmsEnvelope,
+) -> std::io::Result<zeroize::Zeroizing<[u8; 32]>> {
+    let envelope = base64::engine::general_purpose::STANDARD
+        .decode(required_setting("JWT_SECRET_IM")?)
+        .map_err(|_| config_error("JWT_SECRET_IM must contain a base64 KMS envelope"))?;
+    let key_ref = required_setting("IM_JWT_WRAP_KEY_REF")?;
+    let secret = kms
+        .unwrap(&key_ref, &envelope)
+        .await
+        .map_err(|_| config_error("IM JWT signing key unavailable"))?;
+    let bytes = secret
+        .as_slice()
+        .try_into()
+        .map_err(|_| config_error("IM JWT signing key must be 32 bytes"))?;
+    Ok(zeroize::Zeroizing::new(bytes))
 }
 
 /// Reports a configuration problem without rendering configured values.
@@ -289,6 +360,7 @@ fn build_response(
     settings: &ImCredentialSettings,
     key: &EncodingKey,
     device_certificate: Option<String>,
+    noise_key_hash: [u8; 32],
 ) -> Result<OauthImCredentialsResponse, JsonApiError> {
     if let Some(reason) = prepared.denial.as_deref() {
         return Err(match reason {
@@ -320,13 +392,16 @@ fn build_response(
         device_key_id: binding.device_key_id,
         app_id,
         device_id,
+        noise_key_hash,
         auth_session_id,
         jti: Uuid::now_v7(),
         iat,
         exp,
     };
-    let protocol_token = encode(&Header::new(Algorithm::HS256), &claims, key)
-        .map_err(|_| unavailable("protocol signing"))?;
+    let mut header = Header::new(Algorithm::HS256);
+    header.typ = Some(IM_JWT_TYPE.to_owned());
+    let protocol_token =
+        encode(&header, &claims, key).map_err(|_| unavailable("protocol signing"))?;
     tracing::debug!(tenant_id = %binding.tenant_id, app_id, "IM credentials allocated");
     Ok(OauthImCredentialsResponse {
         protocol_token,
@@ -339,6 +414,11 @@ fn build_response(
         server_static_key: settings.server_public_key.clone(),
         device_certificate,
     })
+}
+
+/// Uses one safe reason for absent, malformed or invalid device proof.
+fn invalid_proof() -> JsonApiError {
+    denied(ErrorCode::OAuthInvalidGrant, "device_proof_invalid")
 }
 
 /// Includes the stable OAuth denial reason without reporting internal state.
