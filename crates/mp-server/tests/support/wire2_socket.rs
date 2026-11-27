@@ -83,18 +83,19 @@ pub(super) async fn start_socket_server(protocol: Arc<ProtocolServer>) -> actix_
         let protocol = Arc::clone(&protocol);
         let connections = Arc::clone(&connections);
         let authorizer = Arc::clone(&authorizer);
-        App::new().route(
-            "/ws",
-            web::get().to(move |req: HttpRequest, payload: web::Payload| {
-                let handler = WsConnectionHandler::new(
-                    None,
-                    ConnectionAdapterConfig::default(),
-                    Arc::clone(&protocol),
-                    Arc::clone(&connections),
-                    Arc::clone(&authorizer),
-                );
-                async move { ws::start(handler, &req, payload) }
-            }),
+        App::new().service(
+            web::resource(vec!["/ws", "/ws/integrated"]).route(web::get().to(
+                move |req: HttpRequest, payload: web::Payload| {
+                    let handler = WsConnectionHandler::new(
+                        None,
+                        ConnectionAdapterConfig::default(),
+                        Arc::clone(&protocol),
+                        Arc::clone(&connections),
+                        Arc::clone(&authorizer),
+                    );
+                    async move { ws::start(handler, &req, payload) }
+                },
+            )),
         )
     })
 }

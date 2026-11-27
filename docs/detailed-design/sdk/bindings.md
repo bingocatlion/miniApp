@@ -308,6 +308,17 @@ for (const m of sdk.readiness().modules) container.registerExtModule(m, ({ event
 for (const name of BRIDGE_EVENTS) container.registerApi(name, function (this: { appId: string }, data: any) { return dispatchWithAppId(this.appId, name, data) })
 ```
 
+Web IM 宿主为每个账号配置一个 `MessagingClient` 实例。使用宿主签发的 Wire2 授权后，调用 `registerPushToken` 登记或替换系统令牌。宿主退出调用 `onHostLogout`，先解绑当前账号再撤销授权。另一个账号继续使用自己的 Wire2 连接。
+
+```ts
+import { AuthManager, ImPushTokenProvider, MessagingClient } from '@mp/sdk-wasm/web'
+
+const im = new MessagingClient(endpoint, new AuthManager(endpoint))
+await im.configure_protocol_runtime_with_app_id(userId, authJson, endpoint, appId)
+await im.registerPushToken(ImPushTokenProvider.Fcm, deviceToken)
+await im.onHostLogout()
+```
+
 ## 6. Harmony（C ABI → NAPI → ArkTS）
 
 ```

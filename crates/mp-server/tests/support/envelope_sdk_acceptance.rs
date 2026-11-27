@@ -2671,6 +2671,7 @@ async fn push_lifecycle_fixture(label: &str) -> PushLifecycleFixture {
         device_token_handlers::register_postgres_device_token_handlers,
         protocol_id_allocator::ProtocolIdAllocator,
     };
+    use mp_server::repository::diesel_impl::DieselDialogRepository;
     use mp_server::services::device_token_envelope::{
         DeviceTokenEnvelopeKeyError, DeviceTokenEnvelopeKeyProvider,
     };
@@ -2764,6 +2765,24 @@ async fn push_lifecycle_fixture(label: &str) -> PushLifecycleFixture {
         for handler in registry.take_handlers() {
             server.rpc_server_mut().register_handler(handler);
         }
+        server.rpc_server_mut().register_handler(Box::new(
+            UpdatesGetStateHandler::new(fixture.manager.clone())
+                .with_envelope_pool(im_pool.clone()),
+        ));
+        server.rpc_server_mut().register_handler(Box::new(
+            UpdatesGetDifferenceHandler::new(fixture.manager.clone())
+                .with_envelope_pool(im_pool.clone()),
+        ));
+        server
+            .rpc_server_mut()
+            .register_handler(Box::new(MessagesGetDialogsHandler::new(
+                Arc::new(DieselDialogRepository::new(im_pool.clone())),
+                Arc::new(DieselChatRepository::new(im_pool.clone())),
+                Arc::new(DieselChannelRepository::new(im_pool.clone())),
+                Arc::new(DieselChannelParticipantRepository::new(im_pool.clone())),
+                Arc::new(DieselMessageRepository::new(im_pool.clone())),
+                Arc::new(DieselTenantAppMappingRepository::new(im_pool)),
+            )));
         pinned
     };
     let protocol = Arc::new(protocol);
@@ -3209,7 +3228,199 @@ async fn should_unregister_rotated_push_token_via_sdk_before_wire2_logout() {
             .unwrap();
         assert!(repository.find(&current.key).await.unwrap().is_none());
     }
+    if let Some(package) = std::env::var_os("MP_TEST_WASM_IM_WEB_PKG") {
+        verify_browser_push_lifecycle(
+            &server,
+            pinned,
+            &refresh,
+            repository.as_ref(),
+            tenant_id,
+            app_id,
+            &package,
+        )
+        .await;
+    }
     server.stop().await;
+}
+
+/// Drives the browser exports against Wire2 and inspects the database after every action.
+async fn verify_browser_push_lifecycle(
+    server: &actix_test::TestServer,
+    pinned: PinnedServerKey,
+    refresh: &DieselAuthRefreshSessionRepository,
+    endpoints: &dyn mp_server::repository::DeviceTokenEndpointRepository,
+    tenant_id: Uuid,
+    app_id: i64,
+    package: &std::ffi::OsStr,
+) {
+    use mp_server::repository::{
+        AuthRefreshSessionRepository, DeviceTokenEndpointOwnerScope, DeviceTokenOwnerRelation,
+    };
+    use sha2::{Digest, Sha256};
+    use std::process::Stdio;
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    use tokio::process::{ChildStdin, ChildStdout, Command};
+
+    /// Checks a single browser result while keeping the fixture alive on the same Wire2 server.
+    async fn expect_step(output: &mut tokio::io::Lines<BufReader<ChildStdout>>, step: &str) {
+        let line = timeout(Duration::from_secs(30), output.next_line())
+            .await
+            .expect("browser scenario timed out")
+            .unwrap()
+            .expect("browser exited without replying");
+        let result: serde_json::Value = serde_json::from_str(
+            line.strip_prefix("WASM_PUSH_RESULT ")
+                .expect("browser result prefix"),
+        )
+        .unwrap();
+        assert_eq!(result["step"], step, "browser operation result {result}");
+    }
+
+    /// Sends a single action after checking the previous action's database effects.
+    async fn send(input: &mut ChildStdin, request: serde_json::Value) {
+        input
+            .write_all(format!("{request}\n").as_bytes())
+            .await
+            .unwrap();
+    }
+
+    let key = [0x73; 32];
+    let device_id = wire2::device_id_for_static_key(&wire2::keys::x25519_public(&key));
+    let scope = |user_id| AuthSessionScope {
+        tenant_id,
+        app_id,
+        user_id,
+        device_id,
+        protocol_session_id: user_id + 100,
+        auth_session_id: Uuid::now_v7(),
+    };
+    let scopes = [scope(RECIPIENT), scope(SENDER)];
+    let mut accounts = Vec::with_capacity(scopes.len());
+    for scope in &scopes {
+        let auth = serde_json::json!({
+            "token": issue_test_login(refresh, scope).await,
+            "wire2_app_ref": ENVELOPE_APP_REF,
+            "wire2_device_key": hex::encode(key),
+            "wire2_server_public_key": hex::encode(pinned.public),
+            "wire2_message_envelope_v2": true,
+            "device_id": scope.device_id,
+            "session_id": scope.protocol_session_id,
+            "protocol_user_id": scope.user_id,
+            "app_id": scope.app_id,
+        });
+        accounts.push(serde_json::json!({
+            "userId": scope.user_id.to_string(),
+            "auth": format!("AUTH_JSON:{auth}"),
+        }));
+    }
+    let harness = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../sdk/bindings-wasm/tests/im-push-token-browser.mjs");
+    let mut child = Command::new("node")
+        .arg(harness)
+        .env("MP_TEST_WASM_IM_WEB_PKG", package)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .expect("start Web SDK harness");
+    let mut input = child.stdin.take().unwrap();
+    let mut output = BufReader::new(child.stdout.take().unwrap()).lines();
+    send(
+        &mut input,
+        serde_json::json!({
+            "appId": app_id.to_string(),
+            "serverUrl": server.url("/"),
+            "accounts": accounts,
+        }),
+    )
+    .await;
+    expect_step(&mut output, "ready").await;
+
+    let owners = scopes
+        .each_ref()
+        .map(|scope| DeviceTokenEndpointOwnerScope {
+            tenant_id,
+            app_id,
+            owner: DeviceTokenOwnerRelation {
+                user_id: scope.user_id,
+                device_id,
+            },
+        });
+    send(
+        &mut input,
+        serde_json::json!({"account":0,"action":"register","token":"browser-push-first"}),
+    )
+    .await;
+    expect_step(&mut output, "registered").await;
+    let first = endpoints
+        .list_for_owner(&owners[0])
+        .await
+        .unwrap()
+        .pop()
+        .unwrap();
+    assert_eq!(
+        first.owner_snapshot,
+        [owners[0].owner, owners[1].owner].into()
+    );
+
+    send(
+        &mut input,
+        serde_json::json!({"account":1,"action":"register","token":"browser-push-current"}),
+    )
+    .await;
+    expect_step(&mut output, "registered").await;
+    let active = endpoints.list_for_owner(&owners[1]).await.unwrap();
+    let [current] = active.as_slice() else {
+        panic!("one current browser endpoint");
+    };
+    assert_eq!(
+        current.key.token_hash,
+        format!("{:x}", Sha256::digest(b"browser-push-current"))
+    );
+    assert!(endpoints.find(&first.key).await.unwrap().is_none());
+
+    send(
+        &mut input,
+        serde_json::json!({"account":0,"action":"logout"}),
+    )
+    .await;
+    expect_step(&mut output, "logged-out").await;
+    assert!(endpoints
+        .list_for_owner(&owners[0])
+        .await
+        .unwrap()
+        .is_empty());
+    let surviving = endpoints.find(&current.key).await.unwrap().unwrap();
+    assert_eq!(surviving.owner_snapshot, [owners[1].owner].into());
+    assert!(refresh
+        .find_active_by_scope(&scopes[0])
+        .await
+        .unwrap()
+        .is_none());
+    assert!(refresh
+        .find_active_by_scope(&scopes[1])
+        .await
+        .unwrap()
+        .is_some());
+    send(
+        &mut input,
+        serde_json::json!({"account":1,"action":"logout"}),
+    )
+    .await;
+    expect_step(&mut output, "logged-out").await;
+    assert!(endpoints.find(&current.key).await.unwrap().is_none());
+    assert!(refresh
+        .find_active_by_scope(&scopes[1])
+        .await
+        .unwrap()
+        .is_none());
+    drop(input);
+    expect_step(&mut output, "finished").await;
+    assert!(timeout(Duration::from_secs(10), child.wait())
+        .await
+        .unwrap()
+        .unwrap()
+        .success());
 }
 
 /// Holds the replacement after owner verification while the sibling logs out through Wire2.

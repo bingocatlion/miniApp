@@ -496,12 +496,21 @@ export class FileManager {
   compress_cached_image(file_id: string, quality: number): Promise<string>;
 }
 
+export enum ImPushTokenProvider {
+  Apns = 0,
+  ApnsSandbox = 1,
+  Fcm = 2,
+  Harmony = 3,
+}
+
 export class MessagingClient {
   constructor(api_endpoint: string, auth_manager: AuthManager);
   /** Configure protocol runtime for authenticated requests. */
   configure_protocol_runtime(user_id: string, access_token: string, server_url?: string | null): Promise<any>;
   /** Configure protocol runtime with explicit backend app_id for multi-tenant deployments. */
   configure_protocol_runtime_with_app_id(user_id: string, access_token: string, server_url: string | null | undefined, app_id: bigint): Promise<any>;
+  registerPushToken(provider: ImPushTokenProvider, token: string): Promise<void>;
+  onHostLogout(): Promise<void>;
   set_message_listener(callback?: MessageCallback): void;
   set_raw_history_diagnostic_enabled(enabled: boolean): void;
   set_connection_state_listener(callback?: ConnectionStateCallback): void;

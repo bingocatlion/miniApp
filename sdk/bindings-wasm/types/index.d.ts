@@ -859,6 +859,16 @@ export declare class FileManager {
 }
 
 /**
+ * Notification token providers accepted by the authenticated IM host.
+ */
+export enum ImPushTokenProvider {
+  Apns = 0,
+  ApnsSandbox = 1,
+  Fcm = 2,
+  Harmony = 3,
+}
+
+/**
  * Messaging Client
  * Real-time messaging with WebSocket connectivity
  */
@@ -873,6 +883,10 @@ export declare class MessagingClient {
   configure_protocol_runtime(user_id: string, access_token: string, server_url?: string | null): Promise<any>;
   /** Configure protocol runtime with explicit backend app_id for multi-tenant deployments. */
   configure_protocol_runtime_with_app_id(user_id: string, access_token: string, server_url: string | null | undefined, app_id: bigint): Promise<any>;
+  /** Register or replace the host's token using this client's authenticated Wire2 session. */
+  registerPushToken(provider: ImPushTokenProvider, token: string): Promise<void>;
+  /** Remove this account's device binding and revoke its authorization. */
+  onHostLogout(): Promise<void>;
 
   /**
    * Set message listener callback

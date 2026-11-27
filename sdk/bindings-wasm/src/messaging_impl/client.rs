@@ -1,5 +1,27 @@
 type ProtocolSdkApi = Arc<Mutex<Option<Rc<SdkApi>>>>;
 
+/// Notification token providers supported by the authenticated IM host.
+#[wasm_bindgen]
+#[derive(Clone, Copy)]
+pub enum ImPushTokenProvider {
+    Apns,
+    ApnsSandbox,
+    Fcm,
+    Harmony,
+}
+
+impl From<ImPushTokenProvider> for mp_sdk_core::PushTokenProvider {
+    /// Passes Web host notification channels through the same core mapping as native hosts.
+    fn from(provider: ImPushTokenProvider) -> Self {
+        match provider {
+            ImPushTokenProvider::Apns => Self::Apns,
+            ImPushTokenProvider::ApnsSandbox => Self::ApnsSandbox,
+            ImPushTokenProvider::Fcm => Self::Fcm,
+            ImPushTokenProvider::Harmony => Self::Harmony,
+        }
+    }
+}
+
 /// Messaging Client for WASM
 #[wasm_bindgen]
 pub struct MessagingClient {
@@ -54,6 +76,37 @@ impl MessagingClient {
         app_id: i64,
     ) -> Promise {
         self.configure_protocol_runtime_internal(user_id, access_token, server_url, Some(app_id))
+    }
+
+    /// Registers or replaces the host's push token using this client's Wire2 identity.
+    #[wasm_bindgen(js_name = registerPushToken, unchecked_return_type = "Promise<void>")]
+    pub fn register_push_token(&self, provider: ImPushTokenProvider, token: String) -> Promise {
+        let instance_api = self.protocol_sdk_api.clone();
+        let configure_lock = protocol_runtime_configure_lock();
+        wasm_bindgen_futures::future_to_promise(async move {
+            let _configure_guard = configure_lock.lock().await;
+            let api = instance_api.lock().await.clone().ok_or_else(|| {
+                to_js_sdk_error("NotReady", "configure the authenticated Wire2 runtime first")
+            })?;
+            api.register_host_push_token(provider.into(), token)
+                .await
+                .map_err(map_core_error)?;
+            Ok(JsValue::UNDEFINED)
+        })
+    }
+
+    /// Detaches the current account's device relations and revokes its authorization.
+    #[wasm_bindgen(js_name = onHostLogout)]
+    pub async fn on_host_logout(&mut self) -> Result<(), JsValue> {
+        let configure_lock = protocol_runtime_configure_lock();
+        let _configure_guard = configure_lock.lock().await;
+        let api = self.protocol_sdk_api.lock().await.clone();
+        if let Some(api) = api {
+            api.logout_host_account().await.map_err(map_core_error)?;
+        }
+        Self::detach_instance_runtime(&self.protocol_runtime, &self.protocol_sdk_api).await;
+        self.update_connection_state(ConnectionState::Disconnected);
+        Ok(())
     }
 
     fn configure_protocol_runtime_internal(
@@ -2816,44 +2869,52 @@ impl MessagingClient {
     /// Disconnect from the messaging service
     #[wasm_bindgen]
     pub fn disconnect(&mut self) -> Promise {
-        self.connection_state = ConnectionState::Disconnected;
-
-        // Notify connection state change
-        if let Some(callback) = clone_shared_callback(&self.connection_callback) {
-            if let Ok(state_value) = to_js_value(&self.connection_state) {
-                let _ = callback.call1(&JsValue::NULL, &state_value);
-            }
-        }
-
-        let runtime_state = protocol_runtime_state();
+        self.update_connection_state(ConnectionState::Disconnected);
         let instance_runtime_state = self.protocol_runtime.clone();
         let instance_sdk_api = self.protocol_sdk_api.clone();
         let configure_lock = protocol_runtime_configure_lock();
         wasm_bindgen_futures::future_to_promise(async move {
             let _configure_guard = configure_lock.lock().await;
-            *instance_sdk_api.lock().await = None;
-            let previous = instance_runtime_state.lock().await.take();
-            if let Some(state) = previous {
-                log_messaging_step("disconnect: closing instance protocol runtime");
-                let mut guard = runtime_state.lock().await;
-                if guard.as_ref().is_some_and(|global_state| {
-                    global_state.app_id == state.app_id
-                        && global_state.protocol_user_id == state.protocol_user_id
-                        && global_state.server_url == state.server_url
-                }) {
-                    guard.take();
-                    set_protocol_runtime_sdk_api(None);
-                }
-                let _ = state.runtime.disconnect().await;
-            } else {
-                log_messaging_step("disconnect: instance protocol runtime already empty");
-            }
+            Self::detach_instance_runtime(&instance_runtime_state, &instance_sdk_api).await;
             Ok(JsValue::UNDEFINED)
         })
     }
 }
 
 impl MessagingClient {
+    /// Updates the local state and reports it to the optional JavaScript listener.
+    fn update_connection_state(&mut self, state: ConnectionState) {
+        self.connection_state = state;
+        if let Some(callback) = clone_shared_callback(&self.connection_callback) {
+            if let Ok(state_value) = to_js_value(&self.connection_state) {
+                let _ = callback.call1(&JsValue::NULL, &state_value);
+            }
+        }
+    }
+
+    /// Closes one instance under the configuration lock and clears its own compatibility runtime.
+    async fn detach_instance_runtime(
+        instance_runtime: &Mutex<Option<ProtocolRuntimeState>>,
+        instance_api: &ProtocolSdkApi,
+    ) {
+        let api = instance_api.lock().await.take();
+        let previous = instance_runtime.lock().await.take();
+        let owns_global = api.as_ref().is_some_and(|api| {
+            PROTOCOL_RUNTIME_SDK_API.with(|cell| {
+                cell.borrow().as_ref().is_some_and(|global| Rc::ptr_eq(global, api))
+            })
+        });
+        if owns_global {
+            protocol_runtime_state().lock().await.take();
+            set_protocol_runtime_sdk_api(None);
+        }
+        if let Some(state) = previous {
+            if let Err(error) = state.runtime.disconnect().await {
+                tracing::debug!(app_id = state.app_id, %error, "browser Wire2 runtime close completed with an error");
+            }
+        }
+    }
+
     pub(crate) fn duplicate(&self) -> Self {
         Self {
             api_endpoint: self.api_endpoint.clone(),

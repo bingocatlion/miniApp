@@ -21,9 +21,9 @@
           "verification": "PostgreSQL Wire2 verified the native ImClient and Dart FFI registration, replacement and logout lifecycle. Deterministic database contracts verified both orderings of concurrent rotation, interrupted logout and registration recovery, retry, and preservation of replacement logins."
         },
         "wasm_sdk": {
-          "status": "pending",
-          "source": "sdk/bindings-wasm/tests/web_integration_test.rs",
-          "reason": "The SDK compiles for wasm32. Exercise registration, replacement and logout in the supported WASM runtime."
+          "status": "passed",
+          "source": "crates/mp-server/tests/support/envelope_sdk_acceptance.rs",
+          "verification": "Headless Chrome loaded the generated wasm-bindgen Web package, negotiated Wire2 MessageEnvelope v2 for two accounts on one device, and ran registration, replacement, and repeated per-account logout. Restricted PostgreSQL verified shared ownership, versioned replacement, sibling retention, final removal and revocation. Both browser handles required new authentication after logout."
         }
       }
     }
