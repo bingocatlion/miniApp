@@ -110,6 +110,8 @@
     "core/2026-11-26-000052_0052_launch_ticket_authority/up.sql": "4131115ae0915234197516f676cd4daaac37651af7771e816686a029e4a3d909",
     "core/2026-11-27-000053_0053_push_credential_revision/down.sql": "480e61eb3b477c48a8357b60aca85c26a6953061c3a77db0f70e8053c2c5c09e",
     "core/2026-11-27-000053_0053_push_credential_revision/up.sql": "b034dadbe3651323903086704543df875bc0c7c9fbdb4af9f6696f24f595395b",
+    "core/2026-11-28-000054_0054_manifest_rotation_authority/down.sql": "21a237524e1b45ac3a12688b2f882feb1daafa637ce79ab6eeb2d66c84ef03a7",
+    "core/2026-11-28-000054_0054_manifest_rotation_authority/up.sql": "f46b25a71b5e1b1d7fafb1dc942653b868e2963963dc616c1facdbf614d183cf",
     "im/2026-10-30-000100_0100_ab_im_baseline/down.sql": "8416ce127473c4aba624741bbc16f9429a66700787af179f9489c4b782e1ab0e",
     "im/2026-10-30-000100_0100_ab_im_baseline/up.sql": "ef18d6e987d7844a5dd4c8bce8d4ba3da676aede8aa60a9cff2ae7e1ef97a18b",
     "im/2026-11-25-000101_0101_im_envelope_sync/down.sql": "f267bef9552cbde76070ca0f0591d06fc94a425cc06313eccf13adb01ccbbdf6",

@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 use crate::repository::RepositoryError;
 
-use super::TenantTx;
+use super::{device_key::DeviceScope, TenantTx};
 
 /// A credential issued to the authenticated device and its exact expiry.
 #[derive(Debug)]
@@ -55,6 +55,30 @@ pub struct ManifestAuthContext {
 
 /// PostgreSQL persistence for manifest credentials.
 pub struct ManifestTokenRepository;
+
+/// A rotation could not authorize the presented device proof.
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum ManifestRotationError {
+    #[error("no active device in the host scope")]
+    UnknownDevice,
+    #[error("device proof is invalid")]
+    InvalidProof,
+    #[error(transparent)]
+    Repository(#[from] RepositoryError),
+}
+
+impl From<diesel::result::Error> for ManifestRotationError {
+    /// Preserve the database error for failure classification within the server.
+    fn from(value: diesel::result::Error) -> Self {
+        Self::Repository(value.into())
+    }
+}
+
+#[derive(QueryableByName)]
+struct RotationKey {
+    #[diesel(sql_type = Nullable<Binary>)]
+    public_key: Option<Vec<u8>>,
+}
 
 #[derive(QueryableByName)]
 struct Issuance {
@@ -245,6 +269,40 @@ impl ManifestTokenRepository {
             now,
             "SELECT mp_dist.rotate_manifest_token($1, $2, $3, $4, $5) AS expires_at",
         )
+    }
+
+    /// Verify the current public key under the same locks that protect rotation.
+    pub(crate) fn rotate_verified(
+        conn: &mut PgConnection,
+        scope: DeviceScope,
+        device_key_id: Uuid,
+        now: DateTime<Utc>,
+        verify: impl FnOnce(&[u8; 32]) -> bool,
+    ) -> Result<IssuedManifestToken, ManifestRotationError> {
+        TenantTx::run_with(conn, scope.tenant_id, |conn| {
+            let key = diesel::sql_query(
+                "SELECT mp_dist.lock_manifest_rotation_device($1, $2, $3) AS public_key",
+            )
+            .bind::<SqlUuid, _>(scope.tenant_id)
+            .bind::<SqlUuid, _>(scope.host_app_id)
+            .bind::<SqlUuid, _>(device_key_id)
+            .get_result::<RotationKey>(conn)?
+            .public_key
+            .ok_or(ManifestRotationError::UnknownDevice)?;
+            let key = key.try_into().map_err(|_| {
+                RepositoryError::Internal("invalid manifest rotation key length".into())
+            })?;
+            if !verify(&key) {
+                return Err(ManifestRotationError::InvalidProof);
+            }
+            Ok(Self::rotate(
+                conn,
+                scope.tenant_id,
+                scope.host_app_id,
+                device_key_id,
+                now,
+            )?)
+        })
     }
 
     /// Issue a 30-day credential for an active device bound to the given host and tenant.

@@ -97,6 +97,8 @@ let issued = ManifestTokenRepository::issue(conn, tenant_id, host_app_id, device
 
 `rotate` 保留新令牌和上一枚最新令牌。上一枚的期限最多为 168 小时，原期限更早时仍沿用原期限。`lookup` 按摘要点查，先判定已撤销和已过期，再校验设备和宿主。令牌在到期时刻立即失效。宿主暂停会使原先有效的令牌立即被点查拒绝，撤销链通过 `revoke_for_host` 持久化撤销时间。`revoke_for_device` 配合设备状态或公钥的事务更新，仅撤销该设备的令牌。
 
+正式轮换路由先校验 Host 签名，再解析唯一的设备时间戳和签名。迁移 0054 提供分发角色的租户内公钥锁，按租户、宿主、设备次序锁定当前有效的绑定。同事务验证 Ed25519 证明并签发新令牌。旧设备公钥在换钥后无法轮换。成功与业务错误响应使用 `Cache-Control: no-store`。 [轮换路由](../../../crates/mp-server/src/surfaces/manifest_rotation.rs)
+
 `ManifestTokenVerifier` 通过已有 `WithCredential` 装饰器为生成的清单方法鉴权。它验证唯一且格式规范的 `mt`，在 PG 点查后注入 `TenantContext`、宿主与设备属性和按令牌划分的限流标识。`last_used_at` 由后台任务尽力更新，数据库条件在多个服务实例之间限制频率。Redis 正缓存及相应失效继续在 F3 11.1 跟踪。 [清单令牌验证器](../../../crates/mp-server/src/surfaces/manifest_token.rs)
 
 ```rust

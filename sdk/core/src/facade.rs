@@ -95,6 +95,15 @@ struct Envelope<T> {
 impl MpSdk {
     /// Send one cataloged host-signed POST to its configured service origin.
     pub(crate) async fn post_host<M: MethodSpec>(&self, request: &M::Req) -> SdkResult<M::Resp> {
+        self.post_host_with::<M>(request, &[]).await
+    }
+
+    /// Send a host-signed request with the method's additional device proof headers.
+    pub(crate) async fn post_host_with<M: MethodSpec>(
+        &self,
+        request: &M::Req,
+        device_proof: &[(&'static str, &str)],
+    ) -> SdkResult<M::Resp> {
         let origin = match (M::METHOD, M::SURFACE, M::PATH_PARAMS.is_empty()) {
             (HttpMethod::Post, Surface::Dist, true) => &self.dist,
             (HttpMethod::Post, Surface::Oauth, true) => self.auth(),
@@ -125,7 +134,7 @@ impl MpSdk {
             )
             .map_err(|_| SdkError::Internal("could not sign platform request".into()))?,
         );
-        let headers = [
+        let mut headers = vec![
             ("content-type", "application/json"),
             ("x-host-key", self.host_key.as_str()),
             ("x-host-ts", timestamp.as_str()),
@@ -133,6 +142,7 @@ impl MpSdk {
             ("x-sdk-version", env!("CARGO_PKG_VERSION")),
             ("x-request-id", request_id.as_str()),
         ];
+        headers.extend_from_slice(device_proof);
         tracing::debug!(method = M::ID, "sending signed platform request");
         #[cfg(not(target_arch = "wasm32"))]
         let response = origin.post(endpoint, &headers, body, self.runtime()).await;

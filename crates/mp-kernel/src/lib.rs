@@ -7,3 +7,4 @@ pub mod im_device_proof;
 pub mod host_key;
 pub mod host_signature;
 pub mod identity_derivation;
+pub mod manifest_rotation;

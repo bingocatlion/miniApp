@@ -36,6 +36,11 @@ impl DeviceSigner for TestSigner {
     }
 }
 
+struct CapturedRequest {
+    body: Value,
+    headers: HashMap<String, String>,
+}
+
 /// Capture and verify a signed request before replying with a platform envelope.
 async fn exchange(
     listener: &TcpListener,
@@ -43,7 +48,7 @@ async fn exchange(
     host: &str,
     sign_key: &[u8; 32],
     data: Value,
-) -> Value {
+) -> CapturedRequest {
     let (socket, _) = listener.accept().await.unwrap();
     let mut stream = BufReader::new(socket);
     let mut line = String::new();
@@ -95,7 +100,7 @@ async fn exchange(
         .unwrap();
     let body: Value = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(body["request_id"], request_id.as_str());
-    body
+    CapturedRequest { body, headers }
 }
 
 /// Five callers share one enrollment and challenge exchange across the two platform origins.
@@ -141,7 +146,8 @@ async fn should_enroll_and_prove_the_device_once_for_concurrent_callers() {
                 "manifest_token_expires_at": (chrono::Utc::now() + chrono::Duration::days(30)).to_rfc3339(),
             }),
         )
-        .await;
+        .await
+        .body;
         assert_eq!(registration["device"], "device-fixture");
         assert_eq!(registration["platform"], "ios");
         assert_eq!(
@@ -155,7 +161,8 @@ async fn should_enroll_and_prove_the_device_once_for_concurrent_callers() {
             &sign_key,
             json!({"challenge": encoded, "expires_in": 60}),
         )
-        .await;
+        .await
+        .body;
         assert_eq!(request["device_key_ref"], device_key_ref);
         let session = exchange(
             &auth,
@@ -164,7 +171,8 @@ async fn should_enroll_and_prove_the_device_once_for_concurrent_callers() {
             &sign_key,
             json!({"device_session": device_token.expose(), "expires_in": 86400, "user_ref": account}),
         )
-        .await;
+        .await
+        .body;
         assert_eq!(session["device_key_ref"], device_key_ref);
         assert_eq!(session["challenge"], encoded);
         assert!(session["host_user_token"] == host_user.expose());
@@ -195,6 +203,82 @@ async fn should_enroll_and_prove_the_device_once_for_concurrent_callers() {
     let registered = provider.initial_manifest().await.unwrap();
     assert!(registered.token() == manifest_token.expose());
     assert!(registered.expires_at() > chrono::Utc::now() + chrono::Duration::days(29));
+}
+
+/// A token inside the renewal window is replaced once with proof from the enrolled key.
+#[tokio::test]
+async fn should_rotate_a_manifest_once_inside_its_renewal_window() {
+    let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let host = GeneratedHostKey::generate().unwrap();
+    let sign_key = derive_sign_key(&host.host_key, &host.secret);
+    let temp = tempfile::tempdir().unwrap();
+    let sdk = MpSdkBuilder::new(MpConfig {
+        host_key: host.host_key.clone(),
+        host_secret: host.secret,
+        base_url: format!("http://{}", server.local_addr().unwrap()),
+        storage_root: temp.path().join("instance"),
+    })
+    .build()
+    .await
+    .unwrap();
+    let signer = Arc::new(TestSigner(SigningKey::from_bytes(&[36; 32])));
+    let verifier = signer.0.verifying_key();
+    let provider = DeviceSessionProvider::new(&sdk, "manifest-fixture", "web", signer).unwrap();
+    let old = OpaqueToken::generate(TokenPrefix::Manifest).unwrap();
+    let new = OpaqueToken::generate(TokenPrefix::Manifest).unwrap();
+    let old_expiry = chrono::Utc::now() + chrono::Duration::days(6);
+    let new_expiry = chrono::Utc::now() + chrono::Duration::days(30);
+    let expected = new.hash();
+    let device_key = PublicIdKind::DeviceKey.encode(77);
+    let peer = tokio::spawn(async move {
+        exchange(
+            &server,
+            "/v1/dist/device:register",
+            &host.host_key,
+            &sign_key,
+            json!({
+                "device_key_ref": device_key,
+                "manifest_token": old.expose(),
+                "manifest_token_expires_at": old_expiry.to_rfc3339()
+            }),
+        )
+        .await;
+        let rotation = exchange(
+            &server,
+            "/v1/dist/manifest-token:rotate",
+            &host.host_key,
+            &sign_key,
+            json!({
+                "manifest_token": new.expose(),
+                "expires_at": new_expiry.to_rfc3339()
+            }),
+        )
+        .await;
+        assert_eq!(rotation.body["device_key_ref"], device_key);
+        let time: i64 = rotation.headers["x-device-ts"].parse().unwrap();
+        assert!(time.abs_diff(chrono::Utc::now().timestamp()) < 15);
+        let proof = format!("mp-mt-rotate\n{device_key}\n{time}");
+        let signature = URL_SAFE_NO_PAD
+            .decode(&rotation.headers["x-device-sign"])
+            .unwrap();
+        verifier
+            .verify_strict(
+                proof.as_bytes(),
+                &Signature::from_slice(&signature).unwrap(),
+            )
+            .unwrap();
+    });
+    let manifests = provider.manifest_tokens();
+    let (first, second) = tokio::join!(manifests.current(), manifests.current());
+    let first = first.unwrap();
+    assert_eq!(first.expires_at(), new_expiry);
+    assert_eq!(
+        OpaqueToken::presented_hash(TokenPrefix::Manifest, first.token()),
+        Some(expected)
+    );
+    assert!(Arc::ptr_eq(&first, &second.unwrap()));
+    assert!(Arc::ptr_eq(&first, &manifests.current().await.unwrap()));
+    peer.await.unwrap();
 }
 
 /// The 23-hour threshold and a revoked receipt each renew once without enrolling again.

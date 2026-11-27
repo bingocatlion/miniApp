@@ -34,6 +34,7 @@ const PATH: &str = "/v1/dist/device:register";
 const HOST_WRAP_REF: &str = "local:device-registration-host";
 const TENANT_WRAP_REF: &str = "local:device-registration-tenant";
 const HOST_SESSION: &str = "/v1/dist/host-sessions:issue";
+const ROTATE: &str = "/v1/dist/manifest-token:rotate";
 
 #[derive(QueryableByName)]
 struct Check {
@@ -161,6 +162,165 @@ async fn start_server(
     .await
     .expect("start the real serving process");
     (server, origin)
+}
+
+/// A distribution-only process rotates the scoped device token and preserves one predecessor.
+#[tokio::test]
+async fn should_rotate_manifest_token_within_7_days_of_expiry() {
+    use ed25519_dalek::{Signer, SigningKey};
+    use mp_kernel::ids::{OpaqueToken, TokenPrefix};
+    use mp_server::repository::diesel_impl::manifest_token::ManifestTokenRepository;
+
+    let initialized = adapter_startup::serving_database("manifest_rotation_process");
+    let mut database = reqwest::Url::parse(&initialized).unwrap();
+    let admin_url = reqwest::Url::parse(&pg_test_db::server_url()).unwrap();
+    database.set_username(admin_url.username()).unwrap();
+    database.set_password(admin_url.password()).unwrap();
+    let mut owner = PgConnection::establish(database.as_str()).unwrap();
+    let role = format!("manifest_rotation_{}", Uuid::new_v4().simple());
+    let tenant = Uuid::now_v7();
+    let host = Uuid::now_v7();
+    let device = Uuid::now_v7();
+    let device_ref = PublicIdKind::DeviceKey.encode(device.as_u128());
+    let device_signer = SigningKey::from_bytes(&[0x47; 32]);
+    owner.batch_execute(&format!(
+        "CREATE ROLE {role} LOGIN NOSUPERUSER NOBYPASSRLS;
+         GRANT mp_dist_app, mp_identity_readonly TO {role};
+         GRANT SELECT ON public.__diesel_schema_migrations TO {role};
+         INSERT INTO public.tenants (id,name,domain) VALUES ('{tenant}', 'Rotation', 'rotation.example');
+         INSERT INTO mp_identity.host_app (id,tenant_id,host_ref,name,platforms)
+           VALUES ('{host}','{tenant}','manifest-rotation','Rotation',ARRAY['web']);"
+    )).unwrap();
+    diesel::sql_query(
+        "INSERT INTO mp_auth.device_key (tenant_id, host_app_id, id, device_hash, public_key)
+             VALUES ($1,$2,$3,$4,$5)",
+    )
+    .bind::<SqlUuid, _>(tenant)
+    .bind::<SqlUuid, _>(host)
+    .bind::<SqlUuid, _>(device)
+    .bind::<Binary, _>([0x76; 32].as_slice())
+    .bind::<Binary, _>(device_signer.verifying_key().as_bytes())
+    .execute(&mut owner)
+    .unwrap();
+    let original = ManifestTokenRepository::issue(
+        &mut owner,
+        tenant,
+        host,
+        device,
+        Utc::now() - chrono::Duration::days(24),
+    )
+    .unwrap();
+    database.set_username(&role).unwrap();
+    database.set_password(None).unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let kms_key = directory.path().join("kms.key");
+    std::fs::write(&kms_key, [0x53; 32]).unwrap();
+    let kms = LocalKmsEnvelope::from_file("development", &kms_key).unwrap();
+    let (host_key, sign_key) = seed_host_key(&mut owner, &kms, host).await;
+    let client = reqwest::Client::new();
+    let (mut server, origin) = start_server(
+        &client,
+        directory.path(),
+        database.as_str(),
+        &[
+            ("KMS_BACKEND", "local"),
+            ("KMS_LOCAL_KEY_FILE", kms_key.to_str().unwrap()),
+            ("KMS_HOST_KEY_WRAP_REF", HOST_WRAP_REF),
+        ],
+    )
+    .await;
+
+    let timestamp = Utc::now().timestamp();
+    let send = |offset: i64, elapsed: i64, signer: &SigningKey| {
+        let device_ts = timestamp + elapsed;
+        let proof = format!("mp-mt-rotate\n{device_ref}\n{device_ts}");
+        let signature = URL_SAFE_NO_PAD.encode(signer.sign(proof.as_bytes()).to_bytes());
+        signed_at(
+            &client,
+            &origin,
+            ROTATE,
+            &host_key.host_key,
+            &sign_key,
+            &json!({"device_key_ref": device_ref}),
+            timestamp + offset,
+        )
+        .header("X-Device-Ts", device_ts.to_string())
+        .header("X-Device-Sign", signature)
+    };
+    let first = send(0, 0, &device_signer).send().await.unwrap();
+    assert_eq!(first.status().as_u16(), 200);
+    assert_eq!(first.headers()["Cache-Control"], "no-store");
+    let first: Value = first.json().await.unwrap();
+    let first_digest = OpaqueToken::presented_hash(
+        TokenPrefix::Manifest,
+        first["data"]["manifest_token"].as_str().unwrap(),
+    )
+    .unwrap();
+    let expiry =
+        chrono::DateTime::parse_from_rfc3339(first["data"]["expires_at"].as_str().unwrap())
+            .unwrap();
+    assert!(expiry > Utc::now() + chrono::Duration::days(29));
+    let clock = Utc::now();
+    let status = |conn: &mut PgConnection, digest| {
+        ManifestTokenRepository::lookup(conn, &digest, clock).unwrap()
+    };
+    use mp_server::repository::diesel_impl::manifest_token::ManifestTokenStatus;
+    assert!(
+        matches!(status(&mut owner, original.token.hash()), ManifestTokenStatus::Active(binding) if binding.expires_at == original.expires_at)
+    );
+
+    for (offset, elapsed, signer) in [
+        (1, -600, &device_signer),
+        (2, 2, &SigningKey::from_bytes(&[0x48; 32])),
+    ] {
+        let invalid = send(offset, elapsed, signer).send().await.unwrap();
+        assert_eq!(invalid.status().as_u16(), 401);
+        let invalid: Value = invalid.json().await.unwrap();
+        assert_eq!(invalid["code"], 3401);
+    }
+    let second = send(3, 3, &device_signer).send().await.unwrap();
+    assert_eq!(second.status().as_u16(), 200);
+    let second: Value = second.json().await.unwrap();
+    let second_digest = OpaqueToken::presented_hash(
+        TokenPrefix::Manifest,
+        second["data"]["manifest_token"].as_str().unwrap(),
+    )
+    .unwrap();
+    assert!(matches!(
+        status(&mut owner, original.token.hash()),
+        ManifestTokenStatus::Revoked
+    ));
+    assert!(
+        matches!(status(&mut owner, first_digest), ManifestTokenStatus::Active(binding) if binding.expires_at <= Utc::now() + chrono::Duration::days(7))
+    );
+    assert!(matches!(
+        status(&mut owner, second_digest),
+        ManifestTokenStatus::Active(_)
+    ));
+    let replacement = SigningKey::from_bytes(&[0x49; 32]);
+    diesel::sql_query("UPDATE mp_auth.device_key SET public_key = $1 WHERE id = $2")
+        .bind::<Binary, _>(replacement.verifying_key().as_bytes())
+        .bind::<SqlUuid, _>(device)
+        .execute(&mut owner)
+        .unwrap();
+    let replaced = send(4, 4, &device_signer).send().await.unwrap();
+    assert_eq!(replaced.status().as_u16(), 401);
+    let replaced: Value = replaced.json().await.unwrap();
+    assert_eq!(replaced["code"], 3401);
+    assert!(matches!(
+        status(&mut owner, first_digest),
+        ManifestTokenStatus::Active(_)
+    ));
+    assert_eq!(
+        send(5, 5, &replacement)
+            .send()
+            .await
+            .unwrap()
+            .status()
+            .as_u16(),
+        200
+    );
+    server.kill().await.unwrap();
 }
 
 /// Issues a signed host token and verifies the public error for an invalid user identifier.

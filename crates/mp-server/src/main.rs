@@ -1222,6 +1222,16 @@ async fn main() -> std::io::Result<()> {
     } else {
         None
     };
+    #[cfg(feature = "diesel-backend")]
+    let manifest_rotation_runtime = db_pool
+        .clone()
+        .filter(|_| serves_dist && host_signature_verifier.is_some())
+        .map(|pool| {
+            web::Data::new(surfaces::manifest_rotation::ManifestRotationRuntime::new(
+                pool,
+                Arc::new(worker::SystemClock),
+            ))
+        });
     #[cfg(all(feature = "diesel-backend", feature = "redis-cache"))]
     let device_challenge_runtime = db_pool
         .clone()
@@ -1351,6 +1361,10 @@ async fn main() -> std::io::Result<()> {
         #[cfg(feature = "diesel-backend")]
         if let Some(registration) = &registration_runtime {
             app = app.app_data(registration.clone());
+        }
+        #[cfg(feature = "diesel-backend")]
+        if let Some(rotation) = &manifest_rotation_runtime {
+            app = app.app_data(rotation.clone());
         }
         #[cfg(all(feature = "diesel-backend", feature = "im"))]
         if let Some(runtime) = &push_credential_runtime {

@@ -60,7 +60,10 @@ impl PlatformOrigin {
         let mut request = self.client.post(url).body(bytes::Bytes::from_owner(body));
         for &(name, value) in headers {
             let mut value = HeaderValue::from_str(value).map_err(|_| transport_error())?;
-            value.set_sensitive(matches!(name, "x-host-sign" | "x-host-key"));
+            value.set_sensitive(matches!(
+                name,
+                "x-host-sign" | "x-host-key" | "x-device-sign"
+            ));
             request = request.header(name, value);
         }
         AbortOnDropHandle::new(runtime.spawn(async move {

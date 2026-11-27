@@ -23,6 +23,28 @@ fn contract(seq: usize, present: &[&str], gone: &[&str]) {
     runner::check(&service_url()).expect("ready after up → down → up");
 }
 
+/// Distribution alone can lock a scoped public key without table privileges.
+#[test]
+#[ignore = "slow: needs the throwaway PG of scripts/migrate/test-env.sh"]
+fn migration_0054_manifest_rotation_authority_contract() {
+    let function = "mp_dist.lock_manifest_rotation_device(uuid,uuid,uuid)";
+    contract(
+        54,
+        &[
+            &format!("(SELECT prosecdef AND proconfig @> ARRAY['search_path=pg_catalog'] FROM pg_proc WHERE oid = '{function}'::regprocedure)"),
+            &format!("has_function_privilege('mp_dist_app', '{function}', 'EXECUTE')"),
+            &format!("NOT has_function_privilege('mp_dist_readonly', '{function}', 'EXECUTE')"),
+            &format!("NOT has_function_privilege('mp_auth_app', '{function}', 'EXECUTE')"),
+            "NOT has_column_privilege('mp_dist_app', 'mp_auth.device_key', 'public_key', 'SELECT')",
+            &format!("mp_dist.lock_manifest_rotation_device('00000000-0000-0000-0000-000000000054', '00000000-0000-0000-0000-000000000054', '00000000-0000-0000-0000-000000000054') IS NULL"),
+        ],
+        &[
+            &format!("to_regprocedure('{function}') IS NULL"),
+            "to_regprocedure('mp_dist.rotate_manifest_token(uuid,uuid,uuid,bytea,timestamptz)') IS NOT NULL",
+        ],
+    );
+}
+
 /// Reverting removes only deletion markers and preserves active encrypted credentials.
 #[test]
 #[ignore = "slow: needs the throwaway PG of scripts/migrate/test-env.sh"]

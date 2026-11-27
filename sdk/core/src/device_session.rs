@@ -6,12 +6,16 @@ use std::{
 };
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, TimeDelta, Utc};
 use mp_contract::{
-    DistDeviceRegister, DistDeviceRegisterRequest, OauthDeviceChallenge,
-    OauthDeviceChallengeRequest, OauthDeviceSession, OauthDeviceSessionRequest,
+    DistDeviceRegister, DistDeviceRegisterRequest, DistManifestTokenRotate,
+    DistManifestTokenRotateRequest, OauthDeviceChallenge, OauthDeviceChallengeRequest,
+    OauthDeviceSession, OauthDeviceSessionRequest,
 };
-use mp_kernel::ids::{OpaqueToken, PublicIdKind, TokenPrefix};
+use mp_kernel::{
+    ids::{OpaqueToken, PublicIdKind, TokenPrefix},
+    manifest_rotation,
+};
 use tokio::sync::Mutex;
 #[cfg(not(target_arch = "wasm32"))]
 use tokio::time::Instant;
@@ -24,6 +28,7 @@ use crate::{MpSdk, SdkError, SdkResult};
 const SESSION_TTL: u64 = 24 * 3600;
 const SESSION_RENEWAL_LEAD: u64 = 3600;
 const CHALLENGE_TTL: u64 = 60;
+const MANIFEST_RENEWAL_LEAD: TimeDelta = TimeDelta::days(7);
 
 /// An enrolled device's Ed25519 operations, implemented by the host.
 #[cfg_attr(target_arch = "wasm32", async_trait::async_trait(?Send))]
@@ -62,6 +67,20 @@ pub struct ManifestCredential {
 }
 
 impl ManifestCredential {
+    /// Retain only a canonical token with a future issuer expiry.
+    fn parse(token: String, expiry: &str) -> SdkResult<Arc<Self>> {
+        let token = Zeroizing::new(token);
+        let expires_at = DateTime::parse_from_rfc3339(expiry)
+            .map_err(|_| invalid_receipt("manifest token"))?
+            .with_timezone(&Utc);
+        if OpaqueToken::presented_hash(TokenPrefix::Manifest, &token).is_none()
+            || expires_at <= crate::time::utc_now()
+        {
+            return Err(invalid_receipt("manifest token"));
+        }
+        Ok(Arc::new(Self { token, expires_at }))
+    }
+
     /// Borrow the token when constructing a manifest URL.
     pub fn token(&self) -> &str {
         &self.token
@@ -90,6 +109,44 @@ pub struct DeviceSessionProvider {
     metadata: DistDeviceRegisterRequest,
     signer: Arc<dyn DeviceSigner>,
     state: Mutex<State>,
+}
+
+/// Obtains the manifest token associated with this device enrollment.
+pub struct ManifestTokenProvider<'a> {
+    device: &'a DeviceSessionProvider,
+}
+
+impl ManifestTokenProvider<'_> {
+    /// Return the current manifest token, rotating it when it nears expiry.
+    pub async fn current(&self) -> SdkResult<Arc<ManifestCredential>> {
+        let sdk = self.device.sdk.upgrade().ok_or(SdkError::NotInitialized)?;
+        let mut state = self.device.state.lock().await;
+        let enrollment = self.device.enrollment(&sdk, &mut state).await?;
+        let now = crate::time::utc_now();
+        if enrollment.manifest.expires_at() - now > MANIFEST_RENEWAL_LEAD {
+            return Ok(Arc::clone(&enrollment.manifest));
+        }
+        let timestamp = now.timestamp();
+        let proof = manifest_rotation::signing_input(&enrollment.device_key_ref, timestamp);
+        let signature = Zeroizing::new(
+            URL_SAFE_NO_PAD.encode(self.device.signer.sign(proof.as_bytes()).await?),
+        );
+        let timestamp = timestamp.to_string();
+        let response = sdk
+            .post_host_with::<DistManifestTokenRotate>(
+                &DistManifestTokenRotateRequest {
+                    device_key_ref: enrollment.device_key_ref.clone(),
+                },
+                &[
+                    ("x-device-ts", timestamp.as_str()),
+                    ("x-device-sign", signature.as_str()),
+                ],
+            )
+            .await?;
+        let updated = ManifestCredential::parse(response.manifest_token, &response.expires_at)?;
+        enrollment.manifest = Arc::clone(&updated);
+        Ok(updated)
+    }
 }
 
 impl DeviceSessionProvider {
@@ -166,7 +223,7 @@ impl DeviceSessionProvider {
         Ok(session)
     }
 
-    /// Return the first manifest credential, enrolling the device if needed.
+    /// Return the cached manifest credential, enrolling the device if needed.
     pub async fn initial_manifest(&self) -> SdkResult<Arc<ManifestCredential>> {
         let sdk = self.sdk.upgrade().ok_or(SdkError::NotInitialized)?;
         let mut state = self.state.lock().await;
@@ -174,28 +231,35 @@ impl DeviceSessionProvider {
         Ok(Arc::clone(&enrollment.manifest))
     }
 
+    /// Get the manifest token provider for the same Ed25519 device.
+    pub fn manifest_tokens(&self) -> ManifestTokenProvider<'_> {
+        ManifestTokenProvider { device: self }
+    }
+
     /// Publish one registration receipt after validating the public reference and token.
-    async fn enrollment<'a>(&self, sdk: &MpSdk, state: &'a mut State) -> SdkResult<&'a Enrollment> {
+    async fn enrollment<'a>(
+        &self,
+        sdk: &MpSdk,
+        state: &'a mut State,
+    ) -> SdkResult<&'a mut Enrollment> {
         if state.enrollment.is_none() {
             let receipt = sdk.post_host::<DistDeviceRegister>(&self.metadata).await?;
-            let token = Zeroizing::new(receipt.manifest_token);
-            let expires_at = DateTime::parse_from_rfc3339(&receipt.manifest_token_expires_at)
-                .map_err(|_| invalid_receipt("device registration"))?
-                .with_timezone(&Utc);
+            let manifest = ManifestCredential::parse(
+                receipt.manifest_token,
+                &receipt.manifest_token_expires_at,
+            )?;
             if PublicIdKind::DeviceKey
                 .decode(&receipt.device_key_ref)
                 .is_none()
-                || OpaqueToken::presented_hash(TokenPrefix::Manifest, &token).is_none()
-                || expires_at <= crate::time::utc_now()
             {
                 return Err(invalid_receipt("device registration"));
             }
             state.enrollment = Some(Enrollment {
                 device_key_ref: receipt.device_key_ref,
-                manifest: Arc::new(ManifestCredential { token, expires_at }),
+                manifest,
             });
         }
-        Ok(state.enrollment.as_ref().expect("registration was cached"))
+        Ok(state.enrollment.as_mut().expect("registration was cached"))
     }
 
     /// Sign the raw challenge with the HTTPS issuer authority used by the server.
