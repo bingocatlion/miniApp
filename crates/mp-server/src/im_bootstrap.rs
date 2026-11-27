@@ -177,10 +177,7 @@ pub async fn bootstrap_im(
     }
     #[cfg(feature = "redis-cache")]
     if let Some(cluster) = cluster_runtime.as_ref() {
-        configure_cluster_push(
-            integrated_messaging.protocol_server(),
-            cluster.local_node_id,
-        );
+        configure_cluster_push(integrated_messaging.protocol_server(), cluster);
     }
 
     // Start the integrated messaging service
@@ -202,7 +199,7 @@ pub async fn bootstrap_im(
 #[cfg(feature = "redis-cache")]
 fn configure_cluster_push(
     server: &crate::messaging::protocol_server::ProtocolServer,
-    node_id: u64,
+    cluster: &ClusterRuntime,
 ) {
     use mp_infra::{cache::CacheClient, redis_runtime::RedisConfig};
 
@@ -219,7 +216,7 @@ fn configure_cluster_push(
         .zip(RedisConfig::from_platform_env().ok())
         .and_then(|(keys, topology)| CacheClient::from_topology(topology, keys).ok());
     if let Some(cache) = cache {
-        server.set_redis_cluster_push(node_id, cache);
+        server.set_redis_cluster_push(cluster.local_node_id, cache, cluster.registry.clone());
     } else {
         log::warn!("IM cluster push Redis configuration is unavailable");
     }

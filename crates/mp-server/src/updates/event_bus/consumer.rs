@@ -941,17 +941,6 @@ where
         let metrics = self.metrics.clone();
 
         tokio::spawn(async move {
-            let online_devices = match bridge {
-                Some(bridge) => {
-                    bridge
-                        .online_update_devices(notification.app_id, notification.user_id)
-                        .await
-                }
-                None => None,
-            };
-            if online_devices.is_none() && websocket_delivered {
-                return;
-            }
             let targets: Vec<ResolvedExternalPushTarget> = match token_resolver
                 .list_endpoints_for_notification_with_class(
                     notification.app_id,
@@ -1005,6 +994,26 @@ where
                 );
                 return;
             }
+            let presence = match bridge {
+                Some(bridge) => {
+                    bridge
+                        .online_update_devices(notification.app_id, notification.user_id)
+                        .await
+                }
+                None => Ok(None),
+            };
+            let online_devices = match presence {
+                Ok(None) if websocket_delivered => return,
+                Ok(devices) => devices,
+                Err(stage) => {
+                    tracing::debug!(
+                        app_id = notification.app_id,
+                        stage,
+                        "IM device presence unavailable"
+                    );
+                    return;
+                }
+            };
             for target in targets {
                 if online_devices
                     .as_ref()

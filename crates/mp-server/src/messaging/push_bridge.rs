@@ -63,15 +63,9 @@ impl ConnectionManagerPushBridge {
                 && config.event_bus.backend == EventBusBackend::Basu,
         }
     }
-}
 
-#[async_trait]
-impl PushDeliveryBridge for ConnectionManagerPushBridge {
-    /// Returns the devices with a normal, update-ready connection in this application.
-    async fn online_update_devices(&self, app_id: i64, user_id: i64) -> Option<HashSet<i64>> {
-        if !self.local_presence_complete {
-            return None;
-        }
+    /// Returns the devices accepting updates on this node for one application and account.
+    async fn local_online_update_devices(&self, app_id: i64, user_id: i64) -> HashSet<i64> {
         let server = self.message_server.read().await;
         let devices: HashSet<_> = server
             .online_registry()
@@ -84,7 +78,25 @@ impl PushDeliveryBridge for ConnectionManagerPushBridge {
             online_devices = devices.len(),
             "checked IM device presence"
         );
-        Some(devices)
+        devices
+    }
+}
+
+#[async_trait]
+impl PushDeliveryBridge for ConnectionManagerPushBridge {
+    /// Uses local presence for single-node delivery.
+    async fn online_update_devices(
+        &self,
+        app_id: i64,
+        user_id: i64,
+    ) -> Result<Option<HashSet<i64>>, &'static str> {
+        if self.local_presence_complete {
+            Ok(Some(
+                self.local_online_update_devices(app_id, user_id).await,
+            ))
+        } else {
+            Ok(None)
+        }
     }
 
     /// Delivers updates to the connections matching the requested app, user and devices.

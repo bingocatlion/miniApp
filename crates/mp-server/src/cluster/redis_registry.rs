@@ -4,7 +4,7 @@
 //!
 //! 通过 Redis Hash 存储节点信息与分片映射，实现多节点共享视图。
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -384,6 +384,23 @@ impl ClusterRegistry for RedisClusterRegistry {
                 record.to_node(shards)
             })
             .collect()
+    }
+
+    /// Uses a single Redis snapshot and rejects unreadable membership.
+    fn push_presence_members(&self) -> Option<HashSet<u64>> {
+        let entries: HashMap<String, String> =
+            self.conn.lock().ok()?.hash_entries(&self.nodes_key).ok()?;
+        let mut members = HashSet::with_capacity(entries.len());
+        for (key, value) in entries {
+            let record: RedisNodeRecord = serde_json::from_str(&value).ok()?;
+            if key.parse::<u64>().ok()? != record.node_id {
+                return None;
+            }
+            if record.status() != NodeStatus::Dead {
+                members.insert(record.node_id);
+            }
+        }
+        Some(members)
     }
 
     fn get_node_for_shard(&self, shard_id: u32) -> Option<u64> {

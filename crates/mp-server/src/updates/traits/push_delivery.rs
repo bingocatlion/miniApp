@@ -28,9 +28,13 @@ pub trait PushDeliveryBridge: Send + Sync {
     }
 
     /// Returns devices accepting live updates when the bridge covers the entire delivery scope.
-    /// A bridge without a complete presence view returns `None`.
-    async fn online_update_devices(&self, _app_id: i64, _user_id: i64) -> Option<HashSet<i64>> {
-        None
+    /// `Ok(None)` uses account-level delivery. An incomplete membership query returns an error.
+    async fn online_update_devices(
+        &self,
+        _app_id: i64,
+        _user_id: i64,
+    ) -> Result<Option<HashSet<i64>>, &'static str> {
+        Ok(None)
     }
 }
 

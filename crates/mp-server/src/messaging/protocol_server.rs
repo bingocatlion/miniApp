@@ -465,7 +465,7 @@ pub struct ProtocolServer {
 
     /// Redis namespace and identity for forwarding push to peers in this cluster.
     #[cfg(feature = "redis-cache")]
-    redis_cluster_push: parking_lot::RwLock<Option<(u64, mp_infra::cache::CacheClient)>>,
+    redis_cluster_push: parking_lot::RwLock<Option<redis_cluster::RedisPushConfig>>,
     #[cfg(feature = "redis-cache")]
     redis_push_tasks: parking_lot::Mutex<Option<redis_cluster::RedisPushTasks>>,
 
@@ -1389,8 +1389,17 @@ impl ProtocolServer {
 
     /// Configures the cluster push transport before the protocol server starts.
     #[cfg(feature = "redis-cache")]
-    pub fn set_redis_cluster_push(&self, node_id: u64, cache: mp_infra::cache::CacheClient) {
-        *self.redis_cluster_push.write() = Some((node_id, cache));
+    pub fn set_redis_cluster_push(
+        &self,
+        node_id: u64,
+        cache: mp_infra::cache::CacheClient,
+        registry: crate::cluster::SharedClusterRegistry,
+    ) {
+        *self.redis_cluster_push.write() = Some(redis_cluster::RedisPushConfig {
+            node_id,
+            cache,
+            registry,
+        });
     }
 
     #[cfg(test)]
@@ -1745,14 +1754,13 @@ impl ProtocolServer {
 
     /// Installs a local bridge and optional Redis peer forwarding for this start cycle.
     fn start_push_delivery(&self) -> Arc<dyn PushDeliveryBridge> {
-        let local: Arc<dyn PushDeliveryBridge> =
-            Arc::new(ConnectionManagerPushBridge::new_with_updates_manager(
-                Arc::clone(&self.message_server),
-                Arc::clone(&self.updates_manager),
-            ));
+        let local = Arc::new(ConnectionManagerPushBridge::new_with_updates_manager(
+            Arc::clone(&self.message_server),
+            Arc::clone(&self.updates_manager),
+        ));
         #[cfg(feature = "redis-cache")]
-        if let Some((node_id, cache)) = self.redis_cluster_push.read().clone() {
-            let (bridge, tasks) = redis_cluster::attach(node_id, cache, local);
+        if let Some(config) = self.redis_cluster_push.read().clone() {
+            let (bridge, tasks) = redis_cluster::attach(config, local);
             *self.redis_push_tasks.lock() = Some(tasks);
             return bridge;
         }

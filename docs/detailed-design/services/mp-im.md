@@ -339,7 +339,7 @@ PostgreSQL IM 节点的首次外推与重试共用 `PostgresCredentialSource`。
 
 HarmonyOS NEXT/5.x 使用 Push Kit v3。`token_type=13` 选择 Harmony，设备登记时 `app_sandbox=false` 且 `secret` 为空。服务端从宿主凭据取得 RSA 服务账号，签发有效期一小时的 PS256 JWT，到期前五分钟刷新。Push Kit 返回 401 或拒绝 JWT 时重新签发一次，设备令牌业务码 `80300007` 进入既有端点失效清理。 [华为签名规范](https://developer.huawei.com/consumer/en/doc/harmonyos-guides/push-jwt-token/) · [华为通知请求](https://developer.huawei.com/consumer/en/doc/harmonyos-guides/push-send-alert/) · [华为响应码](https://developer.huawei.com/consumer/en/doc/harmonyos-references/push-scenariozed-api-response/) · [协议推送令牌类型](https://core.telegram.org/api/push-updates)
 
-单实例 IM 在可见消息外推前按宿主和账号查询可接收实时更新的设备。若设备 A 在线且 B 离线，定向到 A、B 或向账号广播时，A 收到 WebSocket 更新，外推只使用 B 的已登记端点。配置多分片、共享事件总线或 Redis 转发的部署沿用原外推判断。跨节点在线判定及 `session_ref`、`unread` 入队字段由 5.6 跟踪。
+单实例及 Redis 集群在可见消息外推前按宿主和账号查询可接收实时更新的设备。若设备 A 在线且 B 离线，定向到 A、B 或向账号广播时，A 收到 WebSocket 更新，外推只使用 B 的已登记端点。Redis 集群从共享注册表获取可能持有连接的节点，每个节点从本机在线连接表返回设备集合。例如 A 在线于节点 11，发送发生在节点 10，节点 10 收到节点 11 的响应后排除 A。共享注册表不可读或一秒内有节点未答复时，本次外推跳过，WebSocket 投递和离线补差仍可用。NATS 路径及 `session_ref`、`unread` 入队字段由 5.6 继续跟踪。
 
 供应商拒绝凭据后，首次投递和重试均记录 `terminal:credential_rejected`，保留设备令牌及宿主凭据。例如 APNs 拒绝签名时，`mp_im_push_credential_invalid_total{provider="apns"}` 加 1。FCM 的 404 仅在明确返回 `UNREGISTERED` 时清理令牌。Harmony 在 JWT 刷新后仍被拒时计入同一指标。终态和指标仅记录分类，不传递供应商正文。 [Apple APNs 响应](https://developer.apple.com/documentation/usernotifications/handling-notification-responses-from-apns) · [FCM v1 错误码](https://firebase.google.com/docs/cloud-messaging/error-codes) · [华为 Push Kit 响应](https://developer.huawei.com/consumer/en/doc/harmonyos-references-V5/push-scenariozed-api-response-V5/)
 

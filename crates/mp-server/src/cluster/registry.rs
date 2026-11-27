@@ -3,7 +3,7 @@
 //! 定义 `ClusterRegistry` trait 以及内存实现 `InMemoryClusterRegistry`。
 //! 每个节点启动时向注册中心注册自己，并通过定期心跳保持活跃状态。
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -161,6 +161,11 @@ pub trait ClusterRegistry: Send + Sync + std::fmt::Debug {
 
     /// 列出所有已注册的节点。
     fn list_nodes(&self) -> Vec<ClusterNodeInfo>;
+
+    /// Nodes that might still own an update connection, from a shared membership view.
+    fn push_presence_members(&self) -> Option<HashSet<u64>> {
+        None
+    }
 
     /// 列出所有 Alive 状态的节点。
     fn list_alive_nodes(&self) -> Vec<ClusterNodeInfo> {

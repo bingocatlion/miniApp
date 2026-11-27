@@ -375,6 +375,7 @@ async fn should_route_message_when_recipient_on_other_node() {
     use im_protocol::protocol::{uk_message, MessageCtor, UkMessage, UpdateNewMessageCtor};
     use mp_infra::cache::{CacheClient, CacheKeyspace};
     use mp_infra::redis_state::RedisStateClient;
+    use mp_server::cluster::RedisClusterRegistry;
     use mp_server::messaging::protocol_server::{ProtocolServer, ProtocolServerConfig};
     use std::time::Duration;
 
@@ -416,8 +417,13 @@ async fn should_route_message_when_recipient_on_other_node() {
         unrelated.clone(),
     )
     .await;
-    source.set_redis_cluster_push(10, cache.clone());
-    receiver.set_redis_cluster_push(11, cache);
+    let registry_key = format!("{prefix}mp:im:cluster");
+    let source_registry =
+        RedisClusterRegistry::new(&url, &registry_key, 10, "source".into(), 2).unwrap();
+    let receiver_registry =
+        RedisClusterRegistry::new(&url, &registry_key, 11, "receiver".into(), 2).unwrap();
+    source.set_redis_cluster_push(10, cache.clone(), Arc::new(source_registry));
+    receiver.set_redis_cluster_push(11, cache, Arc::new(receiver_registry));
     source.start_shared().await.unwrap();
     receiver.start_shared().await.unwrap();
 
@@ -506,6 +512,181 @@ async fn should_route_message_when_recipient_on_other_node() {
         "do not replay this node's own Redis push"
     );
     assert_eq!(unrelated.load(Ordering::Acquire), 0);
+}
+
+/// Verifies the production Redis bridge checks the remote device before selecting a push token.
+#[cfg(all(feature = "redis-cache", feature = "diesel-backend"))]
+#[rstest::rstest]
+#[case::both_nodes_respond(false)]
+#[case::missing_member_response(true)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+#[ignore = "requires an isolated MP_TEST_REDIS_URL"]
+async fn should_push_only_to_confirmed_offline_devices(#[case] unresponsive_member: bool) {
+    use mp_infra::cache::{CacheClient, CacheKeyspace};
+    use mp_infra::redis_state::RedisStateClient;
+    use mp_server::cluster::{ClusterNodeInfo, ClusterRegistry, RedisClusterRegistry};
+    use mp_server::messaging::protocol_server::{ProtocolServer, ProtocolServerConfig};
+    use mp_server::updates::push::provider::{
+        CredentialSource, CredentialSourceError, HostPushCredentialScope, HostPushProvider,
+    };
+    use mp_server::updates::push::InMemoryExternalPushFailureStore;
+    use std::time::Duration;
+
+    struct FixtureCredential(Arc<RecordedExternalPush>);
+
+    #[async_trait]
+    impl CredentialSource for FixtureCredential {
+        /// Supplies a local recorder through the normal host-scoped provider.
+        async fn resolve(
+            &self,
+            tenant_id: uuid::Uuid,
+            app_id: i64,
+            provider: DevicePushProvider,
+        ) -> Result<HostPushProvider, CredentialSourceError> {
+            Ok(HostPushProvider::Configured {
+                provider: self.0.clone(),
+                credential: HostPushCredentialScope {
+                    tenant_id,
+                    app_id,
+                    host_app_id: uuid::Uuid::nil(),
+                    provider,
+                    revision: 1,
+                },
+            })
+        }
+    }
+
+    // given
+    let url = std::env::var("MP_TEST_REDIS_URL").expect("start the isolated Redis fixture");
+    let prefix = format!("mp-test-{}:", uuid::Uuid::now_v7());
+    let keys = CacheKeyspace::new("test", Some(&prefix)).unwrap();
+    let channel = keys.key("mp:im:cluster:push").unwrap();
+    let cache = CacheClient::open(&url, keys).unwrap();
+    let (_, source_store) = test_message_server();
+    let mut source =
+        ProtocolServer::new_with_storage(ProtocolServerConfig::default(), source_store)
+            .await
+            .unwrap();
+    let (_, receiver_store) = test_message_server();
+    let receiver =
+        ProtocolServer::new_with_storage(ProtocolServerConfig::default(), receiver_store.clone())
+            .await
+            .unwrap();
+    let delivered = Arc::new(AtomicUsize::new(0));
+    register_online_device(
+        receiver.message_server(),
+        &receiver_store,
+        42,
+        1001,
+        delivered.clone(),
+    )
+    .await;
+
+    let binding = Arc::new(InMemoryExternalPushTokenResolver::new());
+    for (device_id, token) in [(1001, "fixture-online"), (1002, "fixture-offline")] {
+        binding.insert(test_resolved_device_push_token(
+            APP_ID,
+            42,
+            device_id,
+            DevicePushProvider::Fcm,
+            token,
+        ));
+    }
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    source.set_external_push_token_resolver(binding);
+    source.set_host_push_credentials(Arc::new(FixtureCredential(Arc::new(RecordedExternalPush(
+        tx,
+    )))));
+    source
+        .updates_manager()
+        .set_external_push_failure_store(Arc::new(InMemoryExternalPushFailureStore::new(10)));
+    let registry_key = format!("{prefix}mp:im:cluster");
+    let source_registry =
+        RedisClusterRegistry::new(&url, &registry_key, 10, "source".into(), 2).unwrap();
+    let receiver_registry =
+        RedisClusterRegistry::new(&url, &registry_key, 11, "receiver".into(), 2).unwrap();
+    if unresponsive_member {
+        source_registry.register_node(ClusterNodeInfo::new(12, "missing-reply".into()));
+    }
+    source.set_redis_cluster_push(10, cache.clone(), Arc::new(source_registry));
+    receiver.set_redis_cluster_push(11, cache, Arc::new(receiver_registry));
+    source.start_shared().await.unwrap();
+    receiver.start_shared().await.unwrap();
+    let mut redis = RedisStateClient::open(&url).unwrap().connect().unwrap();
+    tokio::time::timeout(Duration::from_secs(3), async {
+        while redis.publish(channel.as_str(), b"").unwrap() != 2 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("both nodes must listen");
+
+    // when
+    let visible = notification_with_update(
+        42,
+        Vec::new(),
+        PushType::PtsUpdate,
+        21,
+        0,
+        0,
+        UkUpdate {
+            kind: Some(uk_update::Kind::UpdateNewMessage(UpdateNewMessageCtor {
+                message: Some(UkMessage {
+                    kind: Some(uk_message::Kind::MessageZymix(MessageZymixCtor {
+                        id: 77,
+                        peer_id: Some(Peer {
+                            kind: Some(peer::Kind::PeerUser(PeerUserCtor {
+                                user_id: 42,
+                                app_id: Some(APP_ID),
+                            })),
+                        }),
+                        payload: "fixture message".into(),
+                        ..Default::default()
+                    })),
+                }),
+                pts: 21,
+                pts_count: 1,
+            })),
+        },
+    );
+    source
+        .updates_manager()
+        .publish_pts_push(visible.update_message.as_ref().unwrap())
+        .unwrap();
+
+    // then
+    if unresponsive_member {
+        assert!(
+            tokio::time::timeout(Duration::from_millis(1_250), rx.recv())
+                .await
+                .is_err(),
+            "incomplete membership cannot confirm any device is offline"
+        );
+    } else {
+        let first = tokio::time::timeout(Duration::from_secs(3), rx.recv())
+            .await
+            .expect("offline notification sent")
+            .expect("captured push target");
+        let mut tokens = vec![first];
+        if let Ok(Some(extra)) = tokio::time::timeout(Duration::from_millis(250), rx.recv()).await {
+            tokens.push(extra);
+        }
+        assert_eq!(
+            tokens,
+            ["fixture-offline"],
+            "an online device on the other node must not receive a vendor push"
+        );
+    }
+    tokio::time::timeout(Duration::from_secs(3), async {
+        while delivered.load(Ordering::Acquire) == 0 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("online device must receive WebSocket update");
+    source.request_shutdown().await.unwrap();
+    receiver.request_shutdown().await.unwrap();
+    assert_eq!(delivered.load(Ordering::Acquire), 1);
 }
 
 #[test]
