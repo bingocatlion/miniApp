@@ -829,6 +829,33 @@ impl RpcHandler for MessagesGetPeerDialogsHandler {
         let envelope_scope = dialog_snapshot_scope(context)?;
         let req = MessagesGetPeerDialogsRequest::decode(params)
             .map_err(|e| ProtocolError::DecodingError(e.to_string()))?;
+        if let Some(session_ref) = req.session_ref.as_deref() {
+            if !req.peers.is_empty() {
+                return Err(ProtocolError::RpcError {
+                    code: 400,
+                    message: "DIALOG_SELECTOR_CONFLICT".into(),
+                });
+            }
+            let scope = envelope_scope.ok_or_else(|| ProtocolError::RpcError {
+                code: 501,
+                message: "MESSAGE_ENVELOPE_V2_REQUIRED".into(),
+            })?;
+            let push_ref = mp_kernel::ids::PublicIdKind::ImConversation
+                .decode(session_ref)
+                .map(uuid::Uuid::from_u128)
+                .ok_or_else(|| ProtocolError::RpcError {
+                    code: 400,
+                    message: "SESSION_REF_INVALID".into(),
+                })?;
+            let response = self
+                .dialog_repo
+                .read_envelope_peer_dialogs(&scope, &[], Some(push_ref))?
+                .ok_or_else(|| ProtocolError::RpcError {
+                    code: 501,
+                    message: "IM_DIALOG_SNAPSHOT_UNAVAILABLE".into(),
+                })?;
+            return Ok(response.encode_to_vec());
+        }
         if req.peers.is_empty() {
             return Err(ProtocolError::RpcError {
                 code: 400,
@@ -1001,7 +1028,7 @@ impl RpcHandler for MessagesGetPeerDialogsHandler {
         let legacy = get_peer_dialogs_response(dialogs, messages, chats, vec![]);
         let mut response = if let Some(scope) = envelope_scope {
             self.dialog_repo
-                .read_envelope_peer_dialogs(&scope, &envelope_peer_ids)?
+                .read_envelope_peer_dialogs(&scope, &envelope_peer_ids, None)?
                 .unwrap_or_default()
         } else {
             MessagesGetPeerDialogsResponse::default()

@@ -289,11 +289,14 @@ impl DialogRepository for DieselDialogRepository {
         &self,
         scope: &AuthSessionScope,
         peer_ids: &[i64],
+        push_ref: Option<Uuid>,
     ) -> ProtocolResult<Option<MessagesGetPeerDialogsResponse>> {
         self.pool
             .get()
             .map_err(RepositoryError::from)
-            .and_then(|mut conn| envelope_dialogs::read_peer_dialogs(&mut conn, scope, peer_ids))
+            .and_then(|mut conn| {
+                envelope_dialogs::read_peer_dialogs(&mut conn, scope, peer_ids, push_ref)
+            })
             .map(Some)
             .map_err(|error| envelope_snapshot_error(scope, error))
     }

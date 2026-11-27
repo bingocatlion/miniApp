@@ -345,6 +345,17 @@ HarmonyOS NEXT/5.x 使用 Push Kit v3。`token_type=13` 选择 Harmony，设备�
 
 普通 PLAIN V2 私聊使用迁移 0122 保存的会话 UUID，按 `conv_` 加 26 位 Crockford Base32 编码，通过 `session_ref` 下发。外推从已提交的接收方 PTS 读取当前会话未读数。在租户和宿主内从令牌所有者索引查找已登记设备。静默消息、发给自己的消息及已读消息不会触发外推。供应商自定义数据例如 `{"type":"im","session_ref":"conv_01K99YKXYVF3ER0CQ2VP4SH0ZZ","unread":"2"}`。客服和通知会话继续使用 §3 的 `mp_ses_` 规则。
 
+宿主点击普通私聊通知后先恢复已认证的 Wire2 主连接并完成 `updates.getState`。再调用 `messages.getPeerDialogs`，请求只带字段 10 的 `session_ref`。服务端在同一个租户事务中验证当前应用和账号对私聊的可见性，并返回一个包含历史位置的 `DialogItem`。未知引用与无权访问的引用均返回空列表。格式错误或同时指定 `peers` 返回 400。
+
+Rust SDK 可用 `AccountSession::resolve_push_dialog` 把通知引用转为当前宿主的 `DialogId`。拿到会话坐标后，宿主可打开现有聊天页并按正常会话历史流程补齐消息。
+
+```rust
+let dialog = account.resolve_push_dialog(&notification.session_ref).await?;
+if let Some(dialog_id) = dialog {
+    host.open_dialog(dialog_id).await?;
+}
+```
+
 若供应商首次响应 503，重试任务保存接收方的 64 位账号 PTS 作为事件标识。重试重新读取持久会话和已读位置。例如一批两条消息首次外推时未读数为 2，重试前读掉第一条后只外推第二条，未读数为 1，会话引用保持相同。消息正文不会进入供应商载荷或重试任务。
 
 重试发送前使用与首次投递相同的设备在线查询。若设备 1002 在首次 503 后连上另一 Redis 节点，任务以 `device_online` 结束。在线视图不可确认时，本轮按原有指数退避处理，默认最多三轮。在线复核不影响已提交消息的实时投递或补差。

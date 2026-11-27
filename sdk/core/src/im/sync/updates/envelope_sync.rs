@@ -495,7 +495,7 @@ fn decode_canonical_message(
 }
 
 /// Returns the other participant for a private conversation with a canonical identity.
-pub(super) fn private_peer(conversation: &ConversationRef, owner_id: i64) -> Option<i64> {
+pub(crate) fn private_peer(conversation: &ConversationRef, owner_id: i64) -> Option<i64> {
     if conversation.kind != ConversationKind::Dm as i32
         || conversation.id != 0
         || conversation.user_lo <= 0

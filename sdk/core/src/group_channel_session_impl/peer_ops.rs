@@ -1893,6 +1893,7 @@ mod tests {
         let session = AccountSession::with_transport(42, transport.clone());
         let response = session
             .messages_get_peer_dialogs(protocol::MessagesGetPeerDialogsRequest {
+                session_ref: None,
                 peers: vec![protocol::InputDialogPeer {
                     kind: Some(protocol::input_dialog_peer::Kind::InputDialogPeer(
                         protocol::InputDialogPeerCtor {

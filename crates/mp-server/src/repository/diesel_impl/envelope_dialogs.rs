@@ -117,6 +117,7 @@ pub(super) fn read_dialog_page(
             cursor.as_ref(),
             i64::from(limit) + 1,
             None,
+            None,
         )
     })?;
     let has_more = rows.len() > limit as usize;
@@ -150,11 +151,12 @@ pub(super) fn read_dialog_page(
     })
 }
 
-/// Reads the requested private dialogs with the same owner visibility and position as a list page.
+/// Reads private dialogs by peers or push reference using the same owner scope as a list page.
 pub(super) fn read_peer_dialogs(
     conn: &mut PgConnection,
     scope: &AuthSessionScope,
     peer_ids: &[i64],
+    push_ref: Option<uuid::Uuid>,
 ) -> Result<MessagesGetPeerDialogsResponse, RepositoryError> {
     let conversation_ids = peer_ids
         .iter()
@@ -166,8 +168,13 @@ pub(super) fn read_peer_dialogs(
             scope,
             false,
             None,
-            peer_ids.len() as i64,
-            Some(&conversation_ids),
+            if push_ref.is_some() {
+                1
+            } else {
+                peer_ids.len() as i64
+            },
+            push_ref.is_none().then_some(conversation_ids.as_slice()),
+            push_ref,
         )
     })?;
     let items = project_dialog_rows(rows, scope.user_id)?;
@@ -176,6 +183,7 @@ pub(super) fn read_peer_dialogs(
         user_id = scope.user_id,
         seq = state.seq,
         peer_count = peer_ids.len(),
+        by_push_ref = push_ref.is_some(),
         item_count = items.len(),
         "read Wire2 peer dialog snapshot"
     );
@@ -228,6 +236,7 @@ fn load_dialog_rows(
     cursor: Option<&(DateTime<Utc>, String)>,
     limit: i64,
     conversation_ids: Option<&[String]>,
+    push_ref: Option<uuid::Uuid>,
 ) -> QueryResult<Vec<DialogSnapshotRow>> {
     diesel::sql_query(
         "WITH visible AS (
@@ -242,6 +251,7 @@ fn load_dialog_rows(
                AND c.policy = 1 AND $3 IN (c.user_lo, c.user_hi)
                AND (NOT $4 OR d.pinned_order IS NULL)
                AND ($8::text[] IS NULL OR d.conversation_id = ANY($8))
+               AND ($9::uuid IS NULL OR c.push_ref = $9)
          ), page AS (
             SELECT * FROM visible
              WHERE $5::timestamptz IS NULL OR (sort_key, conversation_id) < ($5, $6)
@@ -265,6 +275,7 @@ fn load_dialog_rows(
     .bind::<Nullable<Text>, _>(cursor.map(|(_, id)| id.as_str()))
     .bind::<BigInt, _>(limit)
     .bind::<Nullable<Array<Text>>, _>(conversation_ids)
+    .bind::<Nullable<Uuid>, _>(push_ref)
     .load(tx)
 }
 

@@ -1373,6 +1373,7 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
     };
     let early_peer = fresh_account
         .messages_get_peer_dialogs(MessagesGetPeerDialogsRequest {
+            session_ref: None,
             peers: vec![dialog_peer(SENDER)],
         })
         .await
@@ -1441,8 +1442,118 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
             if matches!(body.kind.as_ref(), Some(message_content::Kind::Text(text)) if text.text == "while disconnected")
     ));
 
+    #[derive(diesel::QueryableByName)]
+    struct PushDialogRef {
+        #[diesel(sql_type = diesel::sql_types::Uuid)]
+        push_ref: Uuid,
+    }
+    let conversation_ref = |peer_id: i64| {
+        use diesel::RunQueryDsl;
+        let row: PushDialogRef = diesel::sql_query(
+            "SELECT push_ref FROM ab_im.im_conversations
+             WHERE tenant_id = $1 AND app_id = $2 AND user_lo = $3 AND user_hi = $4",
+        )
+        .bind::<diesel::sql_types::Uuid, _>(tenant_id)
+        .bind::<diesel::sql_types::BigInt, _>(app_id)
+        .bind::<diesel::sql_types::BigInt, _>(peer_id.min(RECIPIENT))
+        .bind::<diesel::sql_types::BigInt, _>(peer_id.max(RECIPIENT))
+        .get_result(&mut fixture.pool.get().unwrap())
+        .unwrap();
+        row.push_ref
+    };
+    let push_ref = conversation_ref(SENDER);
+    let opaque = |id: Uuid| mp_kernel::ids::PublicIdKind::ImConversation.encode(id.as_u128());
+    let request = MessagesGetPeerDialogsRequest {
+        peers: Vec::new(),
+        session_ref: Some(opaque(push_ref)),
+    };
+    let reply = fresh
+        .rpc
+        .call_with_response(
+            ApiMethodId::ApiMessagesGetpeerdialogs as i32,
+            request.encode_to_vec(),
+        )
+        .await
+        .expect(
+            "the receiver must be able to open the notified private dialog by opaque reference",
+        );
+    let resolved = im_protocol::protocol::MessagesGetPeerDialogsResponse::decode(reply.as_slice())
+        .expect("canonical dialog response");
+    assert_eq!(
+        resolved.items.as_slice(),
+        std::slice::from_ref(with_message)
+    );
+    assert!(resolved.result.is_none());
+    assert_eq!(
+        fresh_account
+            .resolve_push_dialog(&opaque(push_ref))
+            .await
+            .unwrap(),
+        Some(mp_sdk_core::DialogId::new(
+            app_id,
+            mp_sdk_core::DialogPeerType::User,
+            SENDER
+        ))
+    );
+    let sender_account = AccountSession::from_runtime(SENDER, &sender.runtime);
+    assert_eq!(
+        sender_account
+            .resolve_push_dialog(&opaque(conversation_ref(OTHER_SENDER)))
+            .await
+            .unwrap(),
+        None,
+        "an authenticated account must not resolve another participant's dialog"
+    );
+    assert_eq!(
+        fresh_account
+            .resolve_push_dialog(&opaque(Uuid::now_v7()))
+            .await
+            .unwrap(),
+        None
+    );
+    let foreign_tenant = Uuid::now_v7();
+    let foreign_app = other_app + 1;
+    fixture.exec(&format!(
+        "INSERT INTO public.tenants (id, name, domain)
+         VALUES ('{foreign_tenant}', 'Foreign push fixture', 'foreign-push.example');
+         INSERT INTO ab_im.tenant_app_id_mappings (tenant_id, app_id, ab_app_id, environment)
+         VALUES ('{foreign_tenant}', {foreign_app}, mp_platform.uuid_v7(), 'sandbox');"
+    ));
+    for (tenant_id, app_id) in [(tenant_id, other_app), (foreign_tenant, foreign_app)] {
+        let scoped = AuthSessionScope {
+            tenant_id,
+            app_id,
+            ..fresh_scope.clone()
+        };
+        assert!(db
+            .dialog_repository()
+            .read_envelope_peer_dialogs(&scoped, &[], Some(push_ref))
+            .unwrap()
+            .unwrap()
+            .items
+            .is_empty());
+    }
+    let malformed = fresh_account
+        .resolve_push_dialog("mp_ses_wrong_kind")
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(malformed, SdkError::Api { code: 400, ref message } if message.ends_with("SESSION_REF_INVALID"))
+    );
+    let conflicting = fresh_account
+        .messages_get_peer_dialogs(MessagesGetPeerDialogsRequest {
+            peers: vec![dialog_peer(SENDER)],
+            ..request
+        })
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(conflicting, SdkError::Api { code: 400, ref message } if message.ends_with("DIALOG_SELECTOR_CONFLICT"))
+    );
+
     let selected = fresh_account
         .messages_get_peer_dialogs(MessagesGetPeerDialogsRequest {
+            session_ref: None,
             peers: vec![
                 dialog_peer(SENDER),
                 dialog_peer(SENDER),
@@ -1469,6 +1580,7 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
     );
     let allowed = fresh_account
         .messages_get_peer_dialogs(MessagesGetPeerDialogsRequest {
+            session_ref: None,
             peers: vec![dialog_peer(SENDER); 100],
         })
         .await
@@ -1476,6 +1588,7 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
     assert_eq!(allowed.items, std::slice::from_ref(with_message));
     let too_many = fresh_account
         .messages_get_peer_dialogs(MessagesGetPeerDialogsRequest {
+            session_ref: None,
             peers: vec![dialog_peer(SENDER); 101],
         })
         .await
@@ -1498,6 +1611,7 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
     };
     let foreign = fresh_account
         .messages_get_peer_dialogs(MessagesGetPeerDialogsRequest {
+            session_ref: None,
             peers: vec![foreign_peer],
         })
         .await

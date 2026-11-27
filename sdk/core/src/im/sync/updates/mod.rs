@@ -38,6 +38,7 @@ pub mod wasm_storage;
 // Re-exports
 pub use backend::UpdatesStorageBackend;
 pub use config::UpdatesConfig;
+pub(crate) use envelope_sync::private_peer;
 pub use factory::UpdatesStorageFactory;
 pub use storage::UpdatesStorage;
 pub use sync_manager::{RpcTimeoutChecker, UpdatesSyncManager};

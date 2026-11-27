@@ -158,7 +158,7 @@ fn envelope_v2_dialog_list_preserves_the_legacy_result_tag() {
     );
 }
 
-/// Locks the targeted dialog tags without changing the legacy response or peer request.
+/// Locks the targeted dialog tags and the additive Wire2 notification selector.
 #[test]
 fn envelope_v2_peer_dialogs_preserve_the_legacy_result_tag() {
     let schema = FileDescriptorSet::decode(SCHEMA).unwrap();
@@ -166,6 +166,7 @@ fn envelope_v2_peer_dialogs_preserve_the_legacy_result_tag() {
     let peers = field(request, "peers", 1, Type::Message);
     assert_eq!(peers.type_name(), ".im.protocol.InputDialogPeer");
     assert_eq!(peers.label(), Label::Repeated);
+    assert!(field(request, "session_ref", 10, Type::String).proto3_optional());
     let response = message(&schema, "MessagesGetPeerDialogsResponse");
     assert_eq!(
         field(response, "result", 1, Type::Message).type_name(),

@@ -2168,6 +2168,7 @@ fn messages_get_peer_dialogs_returns_payload() {
         mapped_tenant_app_mappings(),
     );
     let req = MessagesGetPeerDialogsRequest {
+        session_ref: None,
         peers: vec![im_protocol::protocol::InputDialogPeer {
             kind: Some(input_dialog_peer::Kind::InputDialogPeer(
                 im_protocol::protocol::InputDialogPeerCtor {
@@ -2274,6 +2275,7 @@ fn messages_get_peer_dialogs_rejects_cross_app_peer() {
         mapped_tenant_app_mappings(),
     );
     let request = MessagesGetPeerDialogsRequest {
+        session_ref: None,
         peers: vec![im_protocol::protocol::InputDialogPeer {
             kind: Some(input_dialog_peer::Kind::InputDialogPeer(
                 im_protocol::protocol::InputDialogPeerCtor {
@@ -2345,6 +2347,7 @@ fn messages_get_peer_dialogs_rejects_same_id_chat_from_another_app() {
         mapped_tenant_app_mappings(),
     );
     let request = MessagesGetPeerDialogsRequest {
+        session_ref: None,
         peers: vec![im_protocol::protocol::InputDialogPeer {
             kind: Some(input_dialog_peer::Kind::InputDialogPeer(
                 im_protocol::protocol::InputDialogPeerCtor {
@@ -2436,6 +2439,7 @@ fn messages_get_peer_dialogs_returns_chat_dialog_with_top_message() {
         mapped_tenant_app_mappings(),
     );
     let req = MessagesGetPeerDialogsRequest {
+        session_ref: None,
         peers: vec![im_protocol::protocol::InputDialogPeer {
             kind: Some(input_dialog_peer::Kind::InputDialogPeer(
                 im_protocol::protocol::InputDialogPeerCtor {

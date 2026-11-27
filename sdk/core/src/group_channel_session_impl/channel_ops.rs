@@ -1323,6 +1323,7 @@ impl ChannelSession {
     /// 映射: `messages.getPeerDialogs`
     pub async fn get_peer_dialogs_count(&self) -> Result<i32> {
         let request = MessagesGetPeerDialogsRequest {
+            session_ref: None,
             peers: vec![InputDialogPeer {
                 kind: Some(protocol::input_dialog_peer::Kind::InputDialogPeer(
                     InputDialogPeerCtor {
@@ -1346,6 +1347,7 @@ impl ChannelSession {
     /// 映射: `messages.getPeerDialogs`
     pub async fn get_peer_dialogs_summary(&self) -> Result<Vec<PeerDialogSummary>> {
         let request = MessagesGetPeerDialogsRequest {
+            session_ref: None,
             peers: vec![InputDialogPeer {
                 kind: Some(protocol::input_dialog_peer::Kind::InputDialogPeer(
                     InputDialogPeerCtor {

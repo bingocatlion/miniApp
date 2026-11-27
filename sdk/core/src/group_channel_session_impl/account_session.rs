@@ -5652,7 +5652,7 @@ impl AccountSession {
         &self,
         request: protocol::MessagesGetPeerDialogsRequest,
     ) -> Result<protocol::MessagesGetPeerDialogsResponse> {
-        if request.peers.is_empty() {
+        if request.peers.is_empty() && request.session_ref.is_none() {
             return Err(SdkError::InternalError(
                 "messages.getPeerDialogs peers must not be empty".into(),
             ));
@@ -5661,9 +5661,48 @@ impl AccountSession {
             .await
     }
 
+    /// Resolves a V2 DM notification after the authenticated connection has opened its sync gate.
+    pub async fn resolve_push_dialog(&self, session_ref: &str) -> Result<Option<crate::DialogId>> {
+        let scope = self.rpc_transport.envelope_sync_scope().ok_or_else(|| {
+            SdkError::Config("push dialog resolution requires an authenticated Wire2 account".into())
+        })?;
+        let response = self
+            .messages_get_peer_dialogs(MessagesGetPeerDialogsRequest {
+                peers: Vec::new(),
+                session_ref: Some(session_ref.to_owned()),
+            })
+            .await?;
+        if self.rpc_transport.envelope_sync_scope().as_ref() != Some(&scope) {
+            return Err(SdkError::Config(
+                "authenticated Wire2 account changed during push dialog resolution".into(),
+            ));
+        }
+        let invalid = || SdkError::Serialization("invalid Wire2 push dialog response".into());
+        if response.state.is_none() || response.has_more {
+            return Err(invalid());
+        }
+        match response.items.as_slice() {
+            [] => Ok(None),
+            [item] if item.policy == protocol::ConversationPolicy::Plain as i32 => {
+                let peer_id = item
+                    .conversation
+                    .as_ref()
+                    .and_then(|conversation| crate::updates::private_peer(conversation, self.user_id))
+                    .ok_or_else(invalid)?;
+                Ok(Some(crate::DialogId::new(
+                    scope.app_id,
+                    crate::DialogPeerType::User,
+                    peer_id,
+                )))
+            }
+            _ => Err(invalid()),
+        }
+    }
+
     pub async fn messages_get_peer_dialogs_count_for_peer(&self, peer: InputPeer) -> Result<i32> {
         let response = self
             .messages_get_peer_dialogs(MessagesGetPeerDialogsRequest {
+                session_ref: None,
                 peers: vec![InputDialogPeer {
                     kind: Some(protocol::input_dialog_peer::Kind::InputDialogPeer(
                         InputDialogPeerCtor { peer: Some(peer) },
@@ -5680,6 +5719,7 @@ impl AccountSession {
     ) -> Result<Vec<PeerDialogSummary>> {
         let response = self
             .messages_get_peer_dialogs(MessagesGetPeerDialogsRequest {
+                session_ref: None,
                 peers: vec![InputDialogPeer {
                     kind: Some(protocol::input_dialog_peer::Kind::InputDialogPeer(
                         InputDialogPeerCtor { peer: Some(peer) },

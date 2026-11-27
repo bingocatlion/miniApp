@@ -1301,6 +1301,7 @@ impl SdkApi {
     ) -> std::result::Result<Option<SdkDraftMessage>, SdkError> {
         validate_peer(peer_type, peer_id)?;
         let request = MessagesGetPeerDialogsRequest {
+            session_ref: None,
             peers: vec![self.input_dialog_peer_from_coords(peer_type, peer_id)?],
         };
         let response: MessagesGetPeerDialogsResponse = self

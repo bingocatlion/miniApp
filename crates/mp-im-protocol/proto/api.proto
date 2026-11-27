@@ -2543,6 +2543,7 @@ message MessagesSetBotCallbackAnswerResponse {
 // 中文说明：MessagesGetPeerDialogsRequest消息。
 message MessagesGetPeerDialogsRequest {
   repeated InputDialogPeer peers = 1; // 中文说明：字段 peers。
+  optional string session_ref = 10; // Wire2 V2 opaque DM notification reference, exclusive of peers.
 }
 
 // 中文说明：MessagesGetPeerDialogsResponse消息。

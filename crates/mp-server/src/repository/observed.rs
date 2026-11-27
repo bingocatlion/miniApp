@@ -2868,9 +2868,11 @@ impl DialogRepository for ObservedDialogRepository {
         &self,
         scope: &AuthSessionScope,
         peer_ids: &[i64],
+        push_ref: Option<uuid::Uuid>,
     ) -> ProtocolResult<Option<MessagesGetPeerDialogsResponse>> {
         self.observe("read", || {
-            self.inner.read_envelope_peer_dialogs(scope, peer_ids)
+            self.inner
+                .read_envelope_peer_dialogs(scope, peer_ids, push_ref)
         })
     }
 

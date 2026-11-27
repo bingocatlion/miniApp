@@ -1678,12 +1678,14 @@ async fn v2_get_state_enqueues_device_ready_atomically_once_per_login() {
 async fn should_commit_plain_dm_batch_and_read_it_for_both_participants() {
     use im_protocol::protocol::{
         api_response, message_content, message_envelope, ApiMethodId, ApiRequest, ConversationKind,
-        ConversationRef, E2eeSendContext, MessageContent, MessageEnvelope, MessagesSendRequest,
+        ConversationRef, E2eeSendContext, MessageContent, MessageEnvelope,
+        MessagesGetPeerDialogsRequest, MessagesGetPeerDialogsResponse, MessagesSendRequest,
         MessagesSendResponse, SealedPayload, TextContent, UkUpdates, UpdatesCtor,
         UpdatesGetDifferenceRequest, UpdatesGetDifferenceResponse,
     };
     use mp_server::messaging::{
         gateway::{rate_limiter::RateLimitConfig, GatewayAuditLogger, MethodRegistry, RateLimiter},
+        message_ops_handlers::MessagesGetPeerDialogsHandler,
         messages_stub_handlers::register_messages_with_envelope_runtime,
         update_state::UpdateStateManager,
         updates_handlers::{UpdatesGetDifferenceHandler, UpdatesGetStateHandler},
@@ -1872,6 +1874,17 @@ async fn should_commit_plain_dm_batch_and_read_it_for_both_participants() {
     let meta = registry.get_meta(method).unwrap();
     assert!(meta.mutating && meta.requires_auth);
     let mut server = envelope_test_server();
+    server
+        .rpc_server_mut()
+        .register_handler(Box::new(MessagesGetPeerDialogsHandler::new(
+            runtime_db.dialog_repository(),
+            runtime_db.chat_repository(),
+            runtime_db.chat_participant_repository(),
+            runtime_db.channel_repository(),
+            runtime_db.channel_participant_repository(),
+            runtime_db.message_repository(),
+            runtime_db.tenant_app_mapping_repository(),
+        )));
     server.rpc_server_mut().register_handler(Box::new(
         UpdatesGetStateHandler::new(manager.clone()).with_envelope_pool(pool.clone()),
     ));
@@ -2109,9 +2122,71 @@ async fn should_commit_plain_dm_batch_and_read_it_for_both_participants() {
     assert_eq!(payload.data.len(), 3);
     assert_eq!(payload.data["type"], "im");
     assert_eq!(payload.data["unread"], "1");
-    assert_eq!(payload.data["session_ref"], reference.unwrap());
+    let reference = reference.unwrap();
+    assert_eq!(payload.data["session_ref"], reference);
     assert_eq!(payload.body.as_deref(), Some("New message"));
     assert!(captured.try_recv().is_err());
+    // Open the exact reference observed in the supplier payload through the recipient's own Wire2 login.
+    let reader_key = [0x57; 32];
+    let reader_scope = AuthSessionScope {
+        user_id: 20,
+        device_id: im_protocol::wire2::device_id_for_static_key(
+            &im_protocol::wire2::keys::x25519_public(&reader_key),
+        ),
+        protocol_session_id: 31,
+        auth_session_id: Uuid::now_v7(),
+        ..scope.clone()
+    };
+    let reader_connection = "open-push-dialog-v2";
+    bind_envelope_test_connection(&server, &reader_scope, reader_connection, reader_key, true)
+        .await;
+    let open_request = ApiRequest {
+        request_id: 11,
+        app_id: reader_scope.app_id,
+        method_id: ApiMethodId::ApiMessagesGetpeerdialogs as i32,
+        params: MessagesGetPeerDialogsRequest {
+            peers: Vec::new(),
+            session_ref: Some(reference),
+        }
+        .encode_to_vec(),
+        ..Default::default()
+    };
+    let open = |request| {
+        server.dispatch_connection_request(
+            reader_connection,
+            reader_scope.device_id,
+            reader_scope.protocol_session_id,
+            request,
+        )
+    };
+    let before_sync = open(open_request.clone()).await;
+    assert!(matches!(
+        before_sync.result,
+        Some(api_response::Result::Error(error))
+            if error.code == 428 && error.message.ends_with("SYNC_BASELINE_REQUIRED")
+    ));
+    let ready = open(ApiRequest {
+        request_id: 12,
+        app_id: reader_scope.app_id,
+        method_id: ApiMethodId::ApiUpdatesGetstate as i32,
+        ..Default::default()
+    })
+    .await;
+    assert!(ready.success, "{ready:?}");
+    let opened = open(ApiRequest {
+        request_id: 13,
+        ..open_request
+    })
+    .await;
+    let Some(api_response::Result::Data(bytes)) = opened.result else {
+        panic!("click must return the notified private conversation: {opened:?}");
+    };
+    let opened = MessagesGetPeerDialogsResponse::decode(bytes.as_slice()).unwrap();
+    let [dialog] = opened.items.as_slice() else {
+        panic!("exactly one notified conversation: {opened:?}");
+    };
+    assert_eq!(dialog.conversation.as_ref(), Some(&conversation));
+    assert_eq!((dialog.top_conv_seq, dialog.unread_count), (2, 1));
     let first_pts = (1_i64 << 32) + 34;
     assert_eq!(
         sent.iter()

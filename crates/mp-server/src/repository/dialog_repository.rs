@@ -157,11 +157,12 @@ pub trait DialogRepository: Send + Sync {
         Ok(None)
     }
 
-    /// Reads the owner's canonical dialogs for the requested user peers when supported.
+    /// Reads the owner's canonical dialogs selected by user peers or one opaque push reference.
     fn read_envelope_peer_dialogs(
         &self,
         _scope: &AuthSessionScope,
         _peer_ids: &[i64],
+        _push_ref: Option<uuid::Uuid>,
     ) -> ProtocolResult<Option<MessagesGetPeerDialogsResponse>> {
         Ok(None)
     }

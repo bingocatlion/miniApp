@@ -1044,3 +1044,9 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - RED 中两个节点各重复投递一次在线 WebSocket，离线端点触发两次供应商调用。实际 NATS 广播由各节点直接投递，JetStream 共享组只向同组 Redis 节点补发。外推确认离线后按消息和端点原子领取，记录保留七天。 [BF-20261127-47](../bugfix/BugFix-20261127-im-nats-push-delivery.md)
 - 真实 NATS 2.10、Redis 7.4 和 PG17 验证重投、独立组、适配器覆盖及无共享在线视图。推送桥 14 项、NATS 合同 11 项、推送运行时 17 项、Wire2 与同步合同 12 项通过。其中 NATS 合同包含经身份认证的 Actix WebSocket。严格 Clippy、SDK 单源、OpenSpec 和迁移锁均通过。
 - F5 保持 27/58。5.6 的宿主通知跳转继续验收，真实设备供应商送达由 8.2 和 F7 跟踪。
+
+## 2026-11-27 · 5.6 普通私聊通知打开会话
+
+- RED 中已同步的 Wire2 客户端只带通知引用时收到 `400 peers must not be empty`。现通过 `messages.getPeerDialogs` 的可选字段 10 查到当前账号可见的 `DialogItem`。 [BF-20261127-48](../bugfix/BugFix-20261127-im-push-dialog-lookup.md)
+- 真实 PG17 和 Wire2 从供应商夹具捕获 `conv_…`，收件人完成同步后打开同一会话并读到当前未读位置。SDK 新设备验证 `DialogId`。另一个账号、宿主或租户不能用该引用读取会话。36 项测试通过，其中发送与 SDK 13 项、同步与投递 12 项、协议描述符 11 项。服务端严格 Clippy 和 SDK 单源通过。SDK 全量严格 Clippy 报出的 52 条均位于本阶段未修改的文件。
+- 5.6 本地验收完成。F5 完成 28/58，剩余 30 项。iOS、Android 和 Harmony 真机通知点击、送达与延迟仍待 8.2 验收。

@@ -75,6 +75,7 @@
 - APNs 和 FCM 复用上游实现。2026-11-27 用户确认 Harmony 面向 NEXT/5.x。`push/harmony.rs` 调用 Push Kit v3，以宿主服务账号的 RSA 私钥签发 PS256 JWT。JWT 有效期 3600 秒并缓存至到期前 5 分钟。HTTP 401 或 JWT 过期时刷新一次，单个设备令牌失效走既有清理路径。 [华为 Push Kit 签名规范](https://developer.huawei.com/consumer/en/doc/harmonyos-guides/push-jwt-token/)
 - 载荷：`{type:"im", session_ref, unread}`，不带正文（隐私默认值，正文预览是 MVP5 产品选项）。
 - 2026-11-27 用户确认普通 PLAIN V2 私聊使用独立 `conv_…` 引用，经 `session_ref` 下发。引用来自会话 UUID，首次发送和重试按已提交的账号 PTS 读取未读数。客服和通知会话的 `mp_ses_…` 格式见服务设计 §3。
+- 通知点击路径使用已认证的 Wire2 连接。完成同步基线后，`messages.getPeerDialogs` 以独立的 `session_ref` 选择单个普通私聊，按当前租户、宿主和账号限制结果。Rust SDK 返回可直接导航的 `DialogId`。
 - NATS 集群共用 Redis 在线视图，并按消息事件与推送端点原子领取首次供应商调用。领取记录保留七天。
 - 外推重试复用首次投递的设备在线视图。已重新在线的端点结束重试。在线视图未确认时，本轮沿用有限次数的指数退避。
 - `tenant.host_apps.push_credentials.put/delete` 的路由归属 `mp-identity`（`mp-server.md` §12），f3 未包含，由 BE3 在本 change 中实现于 `mp-identity` crate；`mp-im` 只读该表。

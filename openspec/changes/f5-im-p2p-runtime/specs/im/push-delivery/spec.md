@@ -54,6 +54,10 @@
 - **WHEN** 检查发往推送通道桩的请求体
 - **THEN** 载荷不含消息文本，含会话引用与未读数
 
+#### Scenario: 普通私聊通知引用只可由会话成员解析
+- **WHEN** 支持消息信封的设备重连并建立同步基线后，仅使用推送的 `conv_…` 调用 `messages.getPeerDialogs`
+- **THEN** 当前租户和宿主内属于该私聊的账号收到唯一的 `DialogItem`，同一引用对其他账号、宿主或租户返回空列表
+
 ### Requirement: 推送通道按设备 token 的 provider 选择凭据
 推送任务 SHALL 使用设备所属宿主 App 在 `push_credential` 中对应 `provider` 的凭据发往 APNs、FCM 或 Harmony Push。宿主 App 缺少该通道凭据时 MUST 跳过推送并计数，消息仍可在用户下次连接时拉取。
 

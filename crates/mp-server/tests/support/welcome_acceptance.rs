@@ -367,6 +367,7 @@ async fn check_historical_welcome<S, E>(
             app_id,
             method_id: ApiMethodId::ApiMessagesGetpeerdialogs as i32,
             params: MessagesGetPeerDialogsRequest {
+                session_ref: None,
                 peers: vec![InputDialogPeer {
                     kind: Some(input_dialog_peer::Kind::InputDialogPeer(
                         InputDialogPeerCtor {
