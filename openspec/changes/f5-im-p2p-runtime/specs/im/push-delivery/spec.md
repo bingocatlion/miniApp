@@ -43,6 +43,13 @@
 - **WHEN** 未认证连接调用 `account.registerDevice`
 - **THEN** 返回 `AUTH_REQUIRED`（1），不写入
 
+### Requirement: 平台设备推送 RPC 公开验收
+平台公开注册 `account.registerDevice` 与 `account.unregisterDevice` 前 MUST 验证 PostgreSQL 和 ScyllaDB 的登记、换绑和解绑，并使用原生 SDK 和 WASM 运行时验证推送令牌生命周期。两个方法共用一套版本化验收记录。
+
+#### Scenario: 验收仍有待验证项
+- **WHEN** 任一数据库或 SDK 运行时缺少通过的验收记录
+- **THEN** 两个 RPC 保持显式 unsupported，且不会在生产网关接入验收装配
+
 ### Requirement: 仅对无在线连接的设备触发离线推送
 消息写入后，接收用户的每个已登记 token 的设备若在全部 `im` 实例上均无在线连接，系统 SHALL 为其生成一次推送任务；有在线连接的设备 MUST NOT 收到推送。推送载荷 MUST 只含通知类型、会话引用与未读数，不含消息正文。
 

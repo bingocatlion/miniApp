@@ -1071,3 +1071,8 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 真实 WebSocket 先复现对端关闭时丢弃回执，再复现空的 `auth.logOut` 成功体。传输层现在先消费缓冲帧，服务端在持久撤销后回送 `AuthLoggedOut`。受限 PG17 验证 FCM 换绑后的唯一密文、解绑、刷新授权撤销与 SDK 待发清理。
 - Rust SDK 1054 项通过、7 项原有忽略。PG17、Redis 和 Wire2 集成 14 项、RPC 清单 13 项通过。WASM 编译通过，有 1 条现有 `js-sys` 弃用警告。OpenSpec、详细设计引用、SDK 单源和迁移锁通过。
 - F5 保持 28/58。F6 9.7 完成 Rust 单账号运行时路径。多账号证明、宿主登出、平台绑定、WASM 运行时及 F5 5.4 的其他数据库和公开激活继续推进。
+
+## 2026-11-27 · 5.4 平台公开验收范围
+
+- 已确认按 PostgreSQL、ScyllaDB、原生 SDK 和 WASM 运行时验收。两个 RPC 共用 `config/rpc_acceptance_evidence.json` 的平台记录。历史上游清单继续保留原证据。
+- 新合同在 RED 中读到空平台记录。补齐四个运行目标及版本化证据后，14 项 RPC 清单测试均通过。受限 PostgreSQL Wire2 已通过，ScyllaDB 换绑、原生宿主生命周期和 WASM 运行时仍待验收。两个生产路由当前返回显式 unsupported。

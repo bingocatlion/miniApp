@@ -1091,6 +1091,47 @@ fn production_stub_registrars_cannot_restore_soft_success_or_secret_chat_duplica
 }
 
 #[test]
+fn device_token_public_acceptance_covers_each_supported_runtime() {
+    let evidence: Value = serde_json::from_str(&read("config/rpc_acceptance_evidence.json"))
+        .expect("RPC acceptance evidence must be valid JSON");
+    let acceptance = &evidence["platform"]["im_device_token"];
+    assert_eq!(
+        acceptance["methods"],
+        serde_json::json!(["API_ACCOUNT_REGISTERDEVICE", "API_ACCOUNT_UNREGISTERDEVICE"]),
+        "the platform gate must cover both push-token methods"
+    );
+    let gates = acceptance["gates"]
+        .as_object()
+        .expect("the platform device-token gate must declare verification targets");
+    assert_eq!(
+        gates
+            .keys()
+            .map(String::as_str)
+            .collect::<std::collections::BTreeSet<_>>(),
+        ["postgresql", "scylladb", "native_sdk", "wasm_sdk"]
+            .into_iter()
+            .collect(),
+        "verify PostgreSQL, ScyllaDB, Native SDK and WASM runtime"
+    );
+    let root = backend_root().join("../..");
+    for (gate, record) in gates {
+        let detail = match record["status"].as_str() {
+            Some("passed") => "verification",
+            Some("pending") => "reason",
+            _ => panic!("{gate} must have a passed or pending status"),
+        };
+        assert!(record[detail]
+            .as_str()
+            .is_some_and(|value| !value.trim().is_empty()));
+        let source = record["source"].as_str().expect("evidence source path");
+        assert!(
+            root.join(source).is_file(),
+            "missing {gate} source {source}"
+        );
+    }
+}
+
+#[test]
 fn device_token_rpcs_remain_inventory_unsupported_until_public_acceptance() {
     let inventory: Value = serde_json::from_str(
         &fs::read_to_string(backend_root().join("docs/Backend_RPC_Stub方法清单_2026-07-14.json"))
@@ -1116,10 +1157,6 @@ fn device_token_rpcs_remain_inventory_unsupported_until_public_acceptance() {
         assert_eq!(method["checklist"]["real_business_handler"], false);
         assert_eq!(
             method["checklist"]["repository_side_effect_verified"],
-            false
-        );
-        assert_eq!(
-            method["checklist"]["six_native_database_backends_verified"],
             false
         );
         assert_eq!(method["checklist"]["native_sdk_verified"], false);

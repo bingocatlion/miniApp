@@ -1,6 +1,33 @@
 {
   "schema_version": 1,
   "evidence_date": "2026-08-13",
+  "platform": {
+    "im_device_token": {
+      "methods": ["API_ACCOUNT_REGISTERDEVICE", "API_ACCOUNT_UNREGISTERDEVICE"],
+      "gates": {
+        "postgresql": {
+          "status": "passed",
+          "source": "crates/mp-server/tests/message_envelope_sync_postgres_test.rs",
+          "verification": "Restricted PostgreSQL 17 Wire2 fixture verified authenticated registration, idempotent retry, atomic rotation, per-account removal, anonymous denial and denial after revocation."
+        },
+        "scylladb": {
+          "status": "pending",
+          "source": "crates/mp-server/tests/device_token_endpoint_repository_scylla_contract_test.rs",
+          "reason": "Verify same-device replacement and authenticated registration and removal against the ScyllaDB adapter."
+        },
+        "native_sdk": {
+          "status": "pending",
+          "source": "crates/mp-server/tests/support/envelope_sdk_acceptance.rs",
+          "reason": "The native Rust runtime passes single-account rotation and logout on PostgreSQL. Verify the assembled native host lifecycle with the platform SDK."
+        },
+        "wasm_sdk": {
+          "status": "pending",
+          "source": "sdk/bindings-wasm/tests/web_integration_test.rs",
+          "reason": "The SDK compiles for wasm32. Exercise registration, replacement and logout in the supported WASM runtime."
+        }
+      }
+    }
+  },
   "methods": {
     "API_ACCOUNT_SETAUTHORIZATIONTTL": {
       "gates": {
