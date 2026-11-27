@@ -348,6 +348,7 @@ where
         sender: (i64, i64),
         termination: CallTermination,
     ) -> ProtocolResult<()> {
+        let received_at = now_ms();
         authorize_sender_device(context, sender.0, sender.1)?;
         let record = block_on_call(self.service.require_participant(
             app_id,
@@ -359,7 +360,7 @@ where
         self.authorize_devices(context, app_id, sender, targets)?;
         block_on_call(
             self.service
-                .finish_call(record, sender, termination, now_ms()),
+                .finish_call(record, sender, termination, received_at),
         )
     }
 

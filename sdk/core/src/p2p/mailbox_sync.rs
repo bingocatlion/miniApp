@@ -3,15 +3,17 @@ use std::sync::Arc;
 use im_protocol::protocol::{
     ApiMethodId, P2pCallSignalTypeValue, P2pMailboxAckDeleteRequest, P2pMailboxAckDeleteResponse,
     P2pMailboxItem, P2pMailboxPullRequest, P2pMailboxPullResponse, P2pPayloadTypeValue,
+    UpdateP2pCallStateCtor,
 };
 use prost::Message;
 
 use crate::errors::{Result, SdkError};
 use crate::group_channel_session::SessionRpcTransport;
+use crate::p2p::protocol::map_protocol_call_targets;
 use crate::p2p::storage::{P2pCallStore, P2pMailboxCursorStore, P2pMessageStore};
 use crate::p2p::{
-    P2pCallSignalRecord, P2pCallSignalType, P2pConversationSummary, P2pMailboxCursor,
-    P2pMessageRecord, P2pPeerType,
+    P2pCallSignalRecord, P2pCallSignalType, P2pCallState, P2pCallStateRecord,
+    P2pConversationSummary, P2pMailboxCursor, P2pMessageRecord, P2pPeerType,
 };
 
 /// Device-scoped mailbox pull configuration.
@@ -122,6 +124,7 @@ where
             device_id: self.config.device_id,
             cursor,
             limit: self.config.limit,
+            include_call_state: true,
         };
         let raw = self
             .rpc
@@ -169,6 +172,9 @@ where
         self.validate_mailbox_item(item)?;
         if item.payload_type == P2pPayloadTypeValue::P2pPayloadCallSignal as i32 {
             return self.persist_call_signal_item(item).await;
+        }
+        if item.payload_type == P2pPayloadTypeValue::P2pPayloadCallState as i32 {
+            return self.persist_call_state_item(item).await;
         }
 
         let peer_account_id = if item.sender_account_id == self.config.account_id {
@@ -231,6 +237,55 @@ where
                 signal_type: call_signal_type_from_protocol(signal.signal_type),
                 encrypted_signal: signal.encrypted_signal,
                 created_at: signal.created_at.min(i64::MAX) as u64,
+            })
+            .await
+    }
+
+    /// Applies a terminal notice to call storage before the normal mailbox acknowledgement.
+    async fn persist_call_state_item(&self, item: &P2pMailboxItem) -> Result<()> {
+        let update = UpdateP2pCallStateCtor::decode(item.encrypted_payload.as_slice())
+            .map_err(|err| SdkError::Serialization(format!("decode mailbox call state: {err}")))?;
+        let state = match update.state.as_str() {
+            "rejected" => P2pCallState::Rejected,
+            "ended" => P2pCallState::Ended,
+            _ => {
+                return Err(SdkError::invalid_input(
+                    "mailbox call state must be terminal",
+                ))
+            }
+        };
+        if update.call_id.trim().is_empty()
+            || update.date < 0
+            || update.date != item.created_at
+            || update.targets.iter().any(|target| {
+                target.call_id != update.call_id
+                    || target.peer.as_ref().is_none_or(|peer| {
+                        peer.app_id != item.app_id || peer.account_id <= 0 || peer.device_id <= 0
+                    })
+            })
+        {
+            return Err(SdkError::invalid_input("invalid mailbox call state scope"));
+        }
+        let updated_at = update.date as u64;
+        if self
+            .storage
+            .get_call_state(&update.call_id)
+            .await?
+            .is_some_and(|current| {
+                current.updated_at > updated_at
+                    || (current.updated_at == updated_at && current.state == state)
+            })
+        {
+            return Ok(());
+        }
+        let targets = map_protocol_call_targets(&update.call_id, item.app_id, &update.targets);
+        self.storage
+            .upsert_call_state(P2pCallStateRecord {
+                app_id: item.app_id,
+                call_id: update.call_id,
+                state,
+                targets,
+                updated_at,
             })
             .await
     }

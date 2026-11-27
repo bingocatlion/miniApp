@@ -113,6 +113,10 @@ impl P2pMailboxStore for MemoryP2pMailboxStore {
                     && item.target_account_id == query.target_account_id
                     && item.target_device_id == query.target_device_id
                     && item.expires_at > query.now_ms
+                    && (query.include_call_state
+                        || item.payload_type
+                            != im_protocol::protocol::P2pPayloadTypeValue::P2pPayloadCallState
+                                as i32)
             })
             .cloned()
             .collect();

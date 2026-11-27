@@ -125,6 +125,8 @@ fn peer_to_protocol(peer: &P2pDiscoveryPeer) -> P2pDevicePeer {
         endpoint: peer.advertisement.endpoint.clone(),
         device_name: peer.advertisement.device_name.clone(),
         platform: peer.advertisement.platform.clone(),
+        // LAN observation alone cannot establish an authenticated account match.
+        same_user: false,
     }
 }
 

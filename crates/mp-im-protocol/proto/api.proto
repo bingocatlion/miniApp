@@ -1447,6 +1447,8 @@ message P2pMailboxPullRequest {
   int64 device_id = 3;
   string cursor = 4;
   int32 limit = 5;
+  // 仅支持通话终态载荷的客户端启用。
+  bool include_call_state = 6;
 }
 message P2pMailboxPullResponse {
   repeated P2pMailboxItem items = 1;

@@ -40,6 +40,7 @@ async fn p2p_mailbox_memory_put_pull_and_ack_delete_are_scoped_by_device() {
             target_account_id: 42,
             target_device_id: 1001,
             limit: 10,
+            include_call_state: true,
             now_ms: 20,
         })
         .await
@@ -63,6 +64,7 @@ async fn p2p_mailbox_memory_put_pull_and_ack_delete_are_scoped_by_device() {
             target_account_id: 42,
             target_device_id: 1001,
             limit: 10,
+            include_call_state: true,
             now_ms: 20,
         })
         .await
@@ -93,6 +95,7 @@ async fn p2p_mailbox_memory_clear_expired_removes_only_expired_items() {
             target_account_id: 42,
             target_device_id: 1001,
             limit: 10,
+            include_call_state: true,
             now_ms: 200,
         })
         .await

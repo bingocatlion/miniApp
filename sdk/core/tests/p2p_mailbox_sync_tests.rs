@@ -7,14 +7,15 @@ use async_trait::async_trait;
 use im_protocol::protocol::{
     ApiMethodId, P2pCallSignal, P2pCallSignalTypeValue, P2pMailboxAckDeleteRequest,
     P2pMailboxAckDeleteResponse, P2pMailboxItem, P2pMailboxPullRequest, P2pMailboxPullResponse,
-    P2pPayloadTypeValue,
+    P2pPayloadTypeValue, UpdateP2pCallStateCtor,
 };
 use mp_sdk_core::errors::{Result, SdkError};
 use mp_sdk_core::group_channel_session::SessionRpcTransport;
 use mp_sdk_core::p2p::{
     MemoryP2pStorage, MockP2pE2eeBridge, MockP2pTransport, P2pCallSignalCodec, P2pCallSignalKind,
-    P2pCallSignalPayload, P2pCallSignalType, P2pConfig, P2pLocalIdentity, P2pMailboxSyncConfig,
-    P2pMailboxSyncService, P2pPeerId, P2pPeerType, P2pService, P2pStorage, P2pTransport,
+    P2pCallSignalPayload, P2pCallSignalType, P2pCallState, P2pCallStateRecord, P2pConfig,
+    P2pLocalIdentity, P2pMailboxSyncConfig, P2pMailboxSyncService, P2pPeerId, P2pPeerType,
+    P2pService, P2pStorage, P2pTransport,
 };
 use mp_sdk_core::sdk_api::SdkApi;
 use mp_sdk_core::updates::{UpdatesConfig, UpdatesStorageBackend, UpdatesStorageFactory};
@@ -254,6 +255,132 @@ async fn mailbox_sync_dispatches_call_signal_payload_into_call_store_then_acks()
     assert_eq!(calls.len(), 2);
     assert_eq!(calls[0].0, ApiMethodId::ApiP2pMailboxpull as i32);
     assert_eq!(calls[1].0, ApiMethodId::ApiP2pMailboxackdelete as i32);
+}
+
+#[tokio::test]
+async fn mailbox_sync_applies_and_acks_server_terminal_call_state() {
+    let rpc = Arc::new(RecordingMailboxRpc::default());
+    let state = UpdateP2pCallStateCtor {
+        call_id: "offline-rejection".into(),
+        state: "rejected".into(),
+        date: 100,
+        ..Default::default()
+    };
+    rpc.push_response(Ok(P2pMailboxPullResponse {
+        items: vec![P2pMailboxItem {
+            payload_type: P2pPayloadTypeValue::P2pPayloadCallState as i32,
+            encrypted_payload: state.encode_to_vec(),
+            ..mailbox_item("terminal-1", "terminal-trace")
+        }],
+        next_cursor: None,
+    }
+    .encode_to_vec()));
+    rpc.push_response(Ok(P2pMailboxAckDeleteResponse {
+        deleted_item_ids: vec!["terminal-1".into()],
+        missing_item_ids: Vec::new(),
+    }
+    .encode_to_vec()));
+    let storage = MemoryP2pStorage::new(7);
+    storage
+        .upsert_call_state(P2pCallStateRecord {
+            app_id: 7,
+            call_id: "offline-rejection".into(),
+            state: P2pCallState::Ringing,
+            targets: Vec::new(),
+            updated_at: 100,
+        })
+        .await
+        .unwrap();
+    let service = P2pMailboxSyncService::new(
+        Arc::clone(&rpc) as Arc<dyn SessionRpcTransport>,
+        storage.clone(),
+        P2pMailboxSyncConfig {
+            app_id: 7,
+            account_id: 42,
+            device_id: 1001,
+            limit: 100,
+            now_ms: 200,
+        },
+    );
+    assert_eq!(
+        service.sync_once().await.unwrap().deleted_item_ids,
+        ["terminal-1"]
+    );
+    let terminal = storage
+        .get_call_state("offline-rejection")
+        .await
+        .unwrap()
+        .expect("terminal payload belongs to the SDK call store");
+    assert_eq!(
+        (terminal.state, terminal.updated_at),
+        (P2pCallState::Rejected, 100)
+    );
+    let requests = rpc.calls();
+    let pull = P2pMailboxPullRequest::decode(requests[0].1.as_slice()).unwrap();
+    assert!(pull.include_call_state);
+    assert!(storage
+        .list_p2p_messages_by_conversation(42, "p2p:private:9", 10)
+        .await
+        .unwrap()
+        .is_empty());
+}
+
+/// Older inbox replay cannot overwrite an already observed newer call state.
+#[tokio::test]
+async fn mailbox_sync_acks_stale_terminal_state_without_regressing_the_call() {
+    let rpc = Arc::new(RecordingMailboxRpc::default());
+    rpc.push_response(Ok(P2pMailboxPullResponse {
+        items: vec![P2pMailboxItem {
+            payload_type: P2pPayloadTypeValue::P2pPayloadCallState as i32,
+            encrypted_payload: UpdateP2pCallStateCtor {
+                call_id: "call-replay".into(),
+                state: "rejected".into(),
+                date: 100,
+                ..Default::default()
+            }
+            .encode_to_vec(),
+            ..mailbox_item("stale-terminal", "stale-trace")
+        }],
+        next_cursor: None,
+    }
+    .encode_to_vec()));
+    rpc.push_response(Ok(P2pMailboxAckDeleteResponse {
+        deleted_item_ids: vec!["stale-terminal".into()],
+        missing_item_ids: Vec::new(),
+    }
+    .encode_to_vec()));
+    let storage = MemoryP2pStorage::new(7);
+    storage
+        .upsert_call_state(P2pCallStateRecord {
+            app_id: 7,
+            call_id: "call-replay".into(),
+            state: P2pCallState::Ended,
+            targets: Vec::new(),
+            updated_at: 150,
+        })
+        .await
+        .unwrap();
+    let service = P2pMailboxSyncService::new(
+        rpc,
+        storage.clone(),
+        P2pMailboxSyncConfig {
+            app_id: 7,
+            account_id: 42,
+            device_id: 1001,
+            limit: 10,
+            now_ms: 200,
+        },
+    );
+    assert_eq!(service.sync_once().await.unwrap().acked_count, 1);
+    let terminal = storage
+        .get_call_state("call-replay")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (terminal.state, terminal.updated_at),
+        (P2pCallState::Ended, 150)
+    );
 }
 
 #[tokio::test]

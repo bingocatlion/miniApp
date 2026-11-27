@@ -668,11 +668,15 @@ scripts/migrate/test-env.sh run -- cargo test --locked -p mp-server --features i
 
 `p2p.callRequest`、`p2p.callAccept`、`p2p.callSendSignal`、`p2p.callReject` 和 `p2p.callHangup` 在产生投递前，从 PostgreSQL 主库验证发送设备和所有目标设备的当前证书状态。任一证书缺失、到期、吊销或与映射不符，返回 `PERMISSION_DENIED`（2）。证书依赖出错返回 `UNAVAILABLE`（8）。旧的对等端记录通过再次调用 `p2p.peerRegister` 获得信令所需证书。
 
-同网关的在线设备通过当前宿主、账号和设备匹配的 Wire2 连接接收 `UpdateP2pCallSignal`。连接进入接收业务更新状态后才参与投递。发起邀请先持久化 `ringing`，成功推送的设备获得 `P2P_ROUTE_RELAY` 回执。连接在推送时关闭，信令转入邮箱。终态提交后，同网关的在线其他参与设备收到 `UpdateP2pCallState`，离线设备可用 `p2p.callGetState` 查询。
+同网关的在线设备通过当前宿主、账号和设备匹配的 Wire2 连接接收 `UpdateP2pCallSignal`。连接进入接收业务更新状态后才参与投递。发起邀请先持久化 `ringing`，成功推送的设备获得 `P2P_ROUTE_RELAY` 回执。连接在推送时关闭，信令转入邮箱。
 
 配置 Redis 集群推送时，本地没有目标连接的节点通过同一部署命名空间按宿主、账号和设备查找在线连接。节点仅在目标的 Wire2 推送已入队后确认本次投递。发送端在 700 毫秒内等待确认，同时受信令原始 60 秒有效期限制。超时时将加密信令写入邮箱。接收端按原信令标识去重，可处理在线入队成功但网关回执丢失后的邮箱重投。
 
 例如 A 通过 `p2p.callSendSignal` 向离线的 B 发送 ICE 候选。A 与 B 都须已登记有效证书。服务器把 `P2pCallSignal` 的协议编码写入 B 的邮箱 `encrypted_payload`，内部 `encrypted_signal` 保持设备提交的密文。服务器按接收时间设置 60 秒有效期。平台 `p2p.mailboxPutBatch` 拒绝通话保留类型。
+
+拒绝、挂断在同一个租户事务中更新通话状态并写入每个其他参与设备的邮箱。事务提交后，在线设备也收到 `UpdateP2pCallState`。单个邮箱通知保留 60 秒，通话状态可由 `p2p.callGetState` 查询 24 小时。配额不足时终态和邮箱批次一并回滚。
+
+例如设备 B 离线时，设备 A 挂断。B 重连后用 `p2p.mailboxPull` 设置 `include_call_state=true`，取得类型 `P2P_PAYLOAD_CALL_STATE` 的通知。SDK 解析 `UpdateP2pCallStateCtor`，保存 `ended` 后再调用 `p2p.mailboxAckDelete`。旧客户端省略该字段，仍可拉取原有信令和消息。服务端从邮箱分页中提前排除这类通知，并拒绝客户端通过 `p2p.mailboxPutBatch` 提交它。
 
 ### ICE 配置
 

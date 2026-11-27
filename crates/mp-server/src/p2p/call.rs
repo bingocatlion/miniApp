@@ -13,6 +13,7 @@ use im_protocol::protocol::{
 };
 use parking_lot::Mutex;
 use prost::Message;
+use sha2::{Digest, Sha256};
 use tokio::sync::broadcast;
 
 use super::mailbox::{P2pMailboxError, P2pMailboxItem, P2pMailboxService, P2pMailboxStore};
@@ -20,7 +21,10 @@ use super::mailbox::{P2pMailboxError, P2pMailboxItem, P2pMailboxService, P2pMail
 #[cfg(feature = "diesel-backend")]
 use crate::db::{DbConnection, DbPool};
 #[cfg(feature = "diesel-backend")]
-use crate::repository::{diesel_impl::TenantTx, RepositoryError};
+use crate::repository::{
+    diesel_impl::{tenant_tx::resolve_app_tenant, TenantTx},
+    RepositoryError,
+};
 #[cfg(feature = "diesel-backend")]
 use diesel::r2d2::{ConnectionManager, PooledConnection};
 #[cfg(feature = "diesel-backend")]
@@ -109,6 +113,14 @@ pub enum P2pCallError {
     Storage(String),
 }
 
+#[cfg(feature = "diesel-backend")]
+impl From<diesel::result::Error> for P2pCallError {
+    /// Preserves the call transaction failure for internal diagnostics.
+    fn from(error: diesel::result::Error) -> Self {
+        Self::Storage(format!("call terminal transaction: {error}"))
+    }
+}
+
 /// Server-side call lifecycle record for authenticated control-plane APIs.
 #[derive(Debug, Clone, PartialEq)]
 pub struct P2pCallStateRecord {
@@ -158,6 +170,15 @@ pub trait P2pCallStateStore: Clone + Send + Sync + 'static {
         now_ms: i64,
     ) -> P2pCallResult<P2pCallStateRecord>;
 
+    /// Atomically advances the verified call revision and stores its device notifications.
+    async fn commit_terminal<M: P2pMailboxStore>(
+        &self,
+        expected: P2pCallStateRecord,
+        next: P2pCallStateRecord,
+        mailbox: &P2pMailboxService<M>,
+        items: Vec<P2pMailboxItem>,
+    ) -> P2pCallResult<()>;
+
     async fn clear_expired_call_states(
         &self,
         app_id: i64,
@@ -168,14 +189,14 @@ pub trait P2pCallStateStore: Clone + Send + Sync + 'static {
 /// In-memory call lifecycle store for tests and non-persistent deployments.
 #[derive(Clone, Default)]
 pub struct MemoryP2pCallStateStore {
-    calls: Arc<Mutex<HashMap<CallKey, P2pCallStateRecord>>>,
+    calls: Arc<tokio::sync::Mutex<HashMap<CallKey, P2pCallStateRecord>>>,
 }
 
 #[async_trait]
 impl P2pCallStateStore for MemoryP2pCallStateStore {
     async fn upsert_call_state(&self, record: P2pCallStateRecord) -> P2pCallResult<()> {
         validate_call_state_record(&record)?;
-        self.calls.lock().insert(call_key(&record), record);
+        self.calls.lock().await.insert(call_key(&record), record);
         Ok(())
     }
 
@@ -187,6 +208,7 @@ impl P2pCallStateStore for MemoryP2pCallStateStore {
         Ok(self
             .calls
             .lock()
+            .await
             .get(&(app_id, call_id.to_string()))
             .cloned())
     }
@@ -200,7 +222,7 @@ impl P2pCallStateStore for MemoryP2pCallStateStore {
         now_ms: i64,
     ) -> P2pCallResult<P2pCallStateRecord> {
         validate_call_state_transition(app_id, call_id, expected_state, next_state)?;
-        let mut calls = self.calls.lock();
+        let mut calls = self.calls.lock().await;
         let key = (app_id, call_id.to_string());
         let Some(record) = calls.get_mut(&key) else {
             return Err(P2pCallError::NotFound(call_id.to_string()));
@@ -217,6 +239,22 @@ impl P2pCallStateStore for MemoryP2pCallStateStore {
         Ok(record.clone())
     }
 
+    /// Holds the same call revision through the in-memory mailbox batch write.
+    async fn commit_terminal<M: P2pMailboxStore>(
+        &self,
+        expected: P2pCallStateRecord,
+        next: P2pCallStateRecord,
+        mailbox: &P2pMailboxService<M>,
+        items: Vec<P2pMailboxItem>,
+    ) -> P2pCallResult<()> {
+        let mut calls = self.calls.lock().await;
+        let key = call_key(&expected);
+        ensure_call_revision(calls.get(&key), &expected)?;
+        mailbox.put_batch(items).await.map_err(map_mailbox_error)?;
+        calls.insert(key, next);
+        Ok(())
+    }
+
     async fn clear_expired_call_states(
         &self,
         app_id: i64,
@@ -227,7 +265,7 @@ impl P2pCallStateStore for MemoryP2pCallStateStore {
                 "app_id must be non-zero".to_string(),
             ));
         }
-        let mut calls = self.calls.lock();
+        let mut calls = self.calls.lock().await;
         let before = calls.len();
         calls.retain(|(record_app_id, _), record| {
             *record_app_id != app_id || record.updated_at >= updated_before_ms
@@ -959,7 +997,7 @@ where
         .await
     }
 
-    /// Commits a terminal lifecycle transition and notifies its other online participants.
+    /// Commits the terminal state and mailbox notices before notifying online participants.
     pub(crate) async fn finish_call(
         &self,
         record: P2pCallStateRecord,
@@ -975,45 +1013,54 @@ where
             )));
         }
         let app_id = record.app_id;
-        let committed = self
-            .transition_state(app_id, &record.call_id, &record.state, state, now_ms)
-            .await?;
-        if committed.caller_account_id != record.caller_account_id
-            || committed.caller_device_id != record.caller_device_id
-            || committed.targets != record.targets
-        {
+        let expires_at = now_ms
+            .checked_add(self.signal_ttl_seconds * 1_000)
+            .ok_or_else(|| P2pCallError::InvalidRequest("call state expiration overflow".into()))?;
+        // A request may be received before the state it later observes commits.
+        let event_at = now_ms.max(record.updated_at);
+        if event_at >= expires_at {
             return Err(P2pCallError::InvalidRequest(
-                "call participants changed".into(),
+                "terminal notice expired before the current call state".into(),
             ));
         }
-        if let Some(relay) = &self.relay {
-            let targets: Vec<_> = record
-                .targets
-                .iter()
-                .map(|target| {
-                    let (account_id, device_id) = target_identity(target)?;
-                    Ok(P2pCallDeviceTarget {
-                        call_id: record.call_id.clone(),
-                        peer: Some(P2pDevicePeer {
-                            app_id,
-                            account_id,
-                            device_id,
-                            ..Default::default()
-                        }),
-                        route: target.route,
-                    })
+        let targets = record
+            .targets
+            .iter()
+            .map(|target| {
+                let (account_id, device_id) = target_identity(target)?;
+                Ok(P2pCallDeviceTarget {
+                    call_id: record.call_id.clone(),
+                    peer: Some(P2pDevicePeer {
+                        app_id,
+                        account_id,
+                        device_id,
+                        ..Default::default()
+                    }),
+                    route: target.route,
                 })
-                .collect::<P2pCallResult<_>>()?;
-            let update = uk_update::Kind::UpdateP2pCallState(UpdateP2pCallStateCtor {
-                call_id: record.call_id.clone(),
-                state: committed.state,
-                targets,
-                date: committed.updated_at,
-            });
-            let expires_at = now_ms.saturating_add(self.signal_ttl_seconds * 1_000);
-            join_all(call_counterpart_devices(&record, sender)?.into_iter().map(
-                |(account, device)| relay.send(app_id, account, device, expires_at, update.clone()),
-            ))
+            })
+            .collect::<P2pCallResult<_>>()?;
+        let update = UpdateP2pCallStateCtor {
+            call_id: record.call_id.clone(),
+            state: state.into(),
+            targets,
+            date: event_at,
+        };
+        let counterparts = call_counterpart_devices(&record, sender)?;
+        let items = terminal_mailbox_items(app_id, sender, &counterparts, &update, expires_at);
+        let next = P2pCallStateRecord {
+            state: state.into(),
+            updated_at: event_at,
+            ..record.clone()
+        };
+        self.call_state_store
+            .commit_terminal(record, next, &self.mailbox, items)
+            .await?;
+        if let Some(relay) = &self.relay {
+            let update = uk_update::Kind::UpdateP2pCallState(update);
+            join_all(counterparts.into_iter().map(|(account, device)| {
+                relay.send(app_id, account, device, expires_at, update.clone())
+            }))
             .await;
         }
         Ok(())
@@ -1080,6 +1127,52 @@ where
             .transition_call_state(app_id, call_id, expected_state, next_state, now_ms)
             .await
     }
+}
+
+/// Rejects stale participant and lifecycle snapshots before any terminal side effect.
+fn ensure_call_revision(
+    current: Option<&P2pCallStateRecord>,
+    expected: &P2pCallStateRecord,
+) -> P2pCallResult<()> {
+    match current {
+        Some(record) if record == expected => Ok(()),
+        Some(_) => Err(P2pCallError::InvalidRequest(
+            "call changed before terminal transition".into(),
+        )),
+        None => Err(P2pCallError::NotFound(expected.call_id.clone())),
+    }
+}
+
+/// Prepares one server-generated, device-scoped record per counterpart.
+fn terminal_mailbox_items(
+    app_id: i64,
+    sender: (i64, i64),
+    counterparts: &[(i64, i64)],
+    update: &UpdateP2pCallStateCtor,
+    expires_at: i64,
+) -> Vec<P2pMailboxItem> {
+    let payload = update.encode_to_vec();
+    let item_id = format!("call-state:{:x}", Sha256::digest(&payload));
+    counterparts
+        .iter()
+        .map(|&(target_account_id, target_device_id)| P2pMailboxItem {
+            app_id,
+            item_id: item_id.clone(),
+            sender_account_id: sender.0,
+            sender_device_id: sender.1,
+            target_account_id,
+            target_device_id,
+            payload_type: P2pPayloadTypeValue::P2pPayloadCallState as i32,
+            encrypted_payload: payload.clone(),
+            encrypted_file_refs: Vec::new(),
+            size_bytes: payload.len() as u64,
+            route: P2pRouteValue::P2pRouteMailbox as i32,
+            delivery_state: P2pMailboxItemStateValue::P2pMailboxItemPending as i32,
+            trace_id: item_id.clone(),
+            created_at: update.date,
+            expires_at,
+        })
+        .collect()
 }
 
 /// ICE server config with an absolute server-side expiration timestamp.
@@ -1251,6 +1344,48 @@ impl P2pCallStateStore for DieselP2pCallStateStore {
                 )));
             }
             Ok(record)
+        })
+        .await
+    }
+
+    /// Shares one tenant transaction between the exact call revision and its mailbox rows.
+    async fn commit_terminal<M: P2pMailboxStore>(
+        &self,
+        expected: P2pCallStateRecord,
+        next: P2pCallStateRecord,
+        _mailbox: &P2pMailboxService<M>,
+        mut items: Vec<P2pMailboxItem>,
+    ) -> P2pCallResult<()> {
+        self.run_blocking("commit terminal call", move |store| {
+            let app_id = expected.app_id;
+            let mut conn = store.connection()?;
+            let tenant = resolve_app_tenant(&mut conn, app_id)
+                .map_err(|err| P2pCallError::Storage(err.to_string()))?
+                .ok_or_else(|| P2pCallError::Storage("call app is not bound to a tenant".into()))?;
+            TenantTx::run_with(&mut conn, tenant, |conn| {
+                let current = sql_query(format!("{} FOR UPDATE", select_call_state_sql()))
+                    .bind::<BigInt, _>(app_id)
+                    .bind::<Text, _>(&expected.call_id)
+                    .bind::<SqlUuid, _>(tenant)
+                    .get_result::<CallStateRow>(conn)
+                    .optional()?
+                    .map(CallStateRow::into_record)
+                    .transpose()?;
+                ensure_call_revision(current.as_ref(), &expected)?;
+                super::mailbox::diesel::write_terminal_batch(conn, tenant, app_id, &mut items)
+                    .map_err(map_mailbox_error)?;
+                execute_call_state_transition(
+                    conn,
+                    app_id,
+                    &expected.call_id,
+                    &expected.state,
+                    &next.state,
+                    next.updated_at,
+                    tenant,
+                )?
+                .ok_or_else(|| P2pCallError::InvalidRequest("call changed before write".into()))?;
+                Ok(())
+            })
         })
         .await
     }

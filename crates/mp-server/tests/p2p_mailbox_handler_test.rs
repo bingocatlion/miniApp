@@ -4,7 +4,7 @@ use im_protocol::protocol::{
     ApiMethodId, P2pMailboxAckDeleteRequest, P2pMailboxAckDeleteResponse,
     P2pMailboxClearExpiredRequest, P2pMailboxClearExpiredResponse,
     P2pMailboxItem as ProtoP2pMailboxItem, P2pMailboxPullRequest, P2pMailboxPullResponse,
-    P2pMailboxPutBatchRequest, P2pMailboxPutBatchResponse,
+    P2pMailboxPutBatchRequest, P2pMailboxPutBatchResponse, P2pPayloadTypeValue,
 };
 use im_protocol::rpc_context::RpcContext;
 use im_protocol::{wire2::control::error_code, ProtocolError};
@@ -74,6 +74,32 @@ fn mailbox_item(item_id: &str, target_device_id: i64) -> ProtoP2pMailboxItem {
     }
 }
 
+/// Only the call lifecycle may put a server-generated terminal notice into the mailbox.
+#[test]
+fn p2p_mailbox_refuses_client_supplied_terminal_state() {
+    let registry = registry();
+    let method = ApiMethodId::ApiP2pMailboxputbatch as i32;
+    let request = P2pMailboxPutBatchRequest {
+        items: vec![ProtoP2pMailboxItem {
+            payload_type: P2pPayloadTypeValue::P2pPayloadCallState as i32,
+            ..mailbox_item("fake-terminal", 2001)
+        }],
+    }
+    .encode_to_vec();
+    for context in [
+        context(10, 1001, method),
+        platform_context(10, 1001, method),
+    ] {
+        assert!(matches!(
+            registry.handle_request(&context, method, &request),
+            Err(ProtocolError::RpcError {
+                code: error_code::PERMISSION_DENIED,
+                ..
+            })
+        ));
+    }
+}
+
 #[test]
 fn p2p_mailbox_rpc_put_pull_and_ack_are_scoped_to_authenticated_device() {
     let registry = registry();
@@ -101,6 +127,7 @@ fn p2p_mailbox_rpc_put_pull_and_ack_are_scoped_to_authenticated_device() {
                 device_id: 2001,
                 cursor: String::new(),
                 limit: 100,
+                include_call_state: false,
             }
             .encode_to_vec(),
         )
@@ -124,6 +151,7 @@ fn p2p_mailbox_rpc_put_pull_and_ack_are_scoped_to_authenticated_device() {
             device_id: 2001,
             cursor: String::new(),
             limit: 100,
+            include_call_state: false,
         }
         .encode_to_vec(),
     );
@@ -216,6 +244,7 @@ fn p2p_mailbox_platform_rpc_rejects_foreign_app_and_sender() {
             device_id: 2001,
             cursor: String::new(),
             limit: 10,
+            include_call_state: false,
         }
         .encode_to_vec()
     };
@@ -299,6 +328,7 @@ fn p2p_mailbox_rpc_applies_limits_and_redelivers_unacknowledged_items() {
                     device_id: 2001,
                     cursor: String::new(),
                     limit,
+                    include_call_state: false,
                 }
                 .encode_to_vec(),
             )

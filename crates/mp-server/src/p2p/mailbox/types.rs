@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-/// End-to-end encrypted mailbox item stored for an offline target device.
+/// Mailbox item with device ciphertext or server-generated terminal-state metadata.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct P2pMailboxItem {
     pub app_id: i64,
@@ -28,6 +28,8 @@ pub struct P2pMailboxPullQuery {
     pub target_device_id: i64,
     pub limit: usize,
     pub now_ms: i64,
+    /// Whether the client can apply server-generated terminal state notices.
+    pub include_call_state: bool,
 }
 
 /// Mailbox state for one target device.

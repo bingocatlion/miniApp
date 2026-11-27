@@ -210,6 +210,12 @@ where
         for proto_item in request.items {
             let mut item = proto_to_domain(proto_item)?;
             item.app_id = context_app_id(context, item.app_id)?;
+            if item.payload_type == P2pPayloadTypeValue::P2pPayloadCallState as i32 {
+                return Err(ProtocolError::RpcError {
+                    code: error_code::PERMISSION_DENIED,
+                    message: "CALL_STATE_REQUIRES_CALL_RPC".into(),
+                });
+            }
             if tenant.is_some() {
                 authorize_mailbox_device(context, item.sender_account_id, item.sender_device_id)?;
                 if item.payload_type == P2pPayloadTypeValue::P2pPayloadCallSignal as i32 {
@@ -278,6 +284,7 @@ where
             target_device_id: request.device_id,
             limit,
             now_ms: now_ms(),
+            include_call_state: request.include_call_state,
         }))?;
         let updated_at = now_ms();
         Ok(P2pMailboxPullResponse {

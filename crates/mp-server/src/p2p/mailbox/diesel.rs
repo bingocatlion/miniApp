@@ -172,6 +172,39 @@ impl DieselP2pMailboxStore {
     }
 }
 
+/// Enqueues server-generated notices inside the caller's already scoped transaction.
+pub(crate) fn write_terminal_batch(
+    conn: &mut DbConnection,
+    tenant: Uuid,
+    app_id: i64,
+    items: &mut [P2pMailboxItem],
+) -> P2pMailboxResult<()> {
+    let policy = DieselP2pMailboxStore::prepare_batch(items)?;
+    let Some(sender) = items
+        .first()
+        .map(|item| (item.sender_account_id, item.sender_device_id))
+    else {
+        return Ok(());
+    };
+    if items.iter().any(|item| {
+        item.app_id != app_id || (item.sender_account_id, item.sender_device_id) != sender
+    }) {
+        return Err(P2pMailboxError::SenderDenied);
+    }
+    authorize_platform_sender(conn, tenant, app_id, sender.0, sender.1)?;
+    for group in items.chunk_by(|left, right| left.target_account_id == right.target_account_id) {
+        write_account_batch(
+            conn,
+            tenant,
+            app_id,
+            group[0].target_account_id,
+            group,
+            policy,
+        )?;
+    }
+    Ok(())
+}
+
 #[async_trait]
 impl P2pMailboxStore for DieselP2pMailboxStore {
     /// Checks committed usage under an account lock and rolls back the whole batch on overage.
@@ -271,6 +304,10 @@ impl P2pMailboxStore for DieselP2pMailboxStore {
                     .bind::<BigInt, _>(query.target_device_id)
                     .bind::<BigInt, _>(query.now_ms)
                     .bind::<SqlUuid, _>(tenant_id)
+                    .bind::<Bool, _>(query.include_call_state)
+                    .bind::<Integer, _>(
+                        im_protocol::protocol::P2pPayloadTypeValue::P2pPayloadCallState as i32,
+                    )
                     .load::<MailboxItemRow>(conn)
                     .map(|rows| rows.into_iter().map(row_to_item).collect())
             })
@@ -530,6 +567,7 @@ fn select_pull_sql(limit: usize) -> diesel::query_builder::SqlQuery {
             created_at, expires_at \
          FROM ab_im.p2p_mailbox_items \
          WHERE app_id = $1 AND target_account_id = $2 AND target_device_id = $3 AND expires_at > $4 AND tenant_id = $5 \
+            AND ($6 OR payload_type <> $7) \
          ORDER BY created_at ASC, item_id ASC LIMIT {}",
         limit.max(1)
     );

@@ -17076,6 +17076,8 @@ enum P2pPayloadTypeValue {
   P2P_PAYLOAD_CALL_SIGNAL = 6;
   P2P_PAYLOAD_PREKEY_BUNDLE_REQUEST = 7;
   P2P_PAYLOAD_PREKEY_BUNDLE_RESPONSE = 8;
+  // 服务端生成的 UpdateP2pCallStateCtor，客户端保存终态后确认删除。
+  P2P_PAYLOAD_CALL_STATE = 9;
 }
 
 // P2P mailbox item 状态。

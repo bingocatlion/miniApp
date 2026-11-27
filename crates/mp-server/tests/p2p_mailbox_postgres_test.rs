@@ -168,6 +168,7 @@ async fn p2p_repositories_emit_tenant_predicates_for_app_scoped_operations() {
                 target_account_id: 42,
                 target_device_id: 1001,
                 limit: 10,
+                include_call_state: true,
                 now_ms: 12,
             })
             .await
@@ -530,6 +531,7 @@ async fn p2p_mailbox_worker_deletes_expired_items_across_tenants() {
                 target_account_id: 42,
                 target_device_id: 1001,
                 limit: 10,
+                include_call_state: true,
                 now_ms: 0,
             })
             .await
@@ -596,6 +598,7 @@ async fn p2p_mailbox_postgres_persists_upserts_and_deletes_by_device() {
             target_account_id: 42,
             target_device_id: 1001,
             limit: 10,
+            include_call_state: true,
             now_ms: 20,
         })
         .await
@@ -636,6 +639,7 @@ async fn p2p_mailbox_postgres_persists_upserts_and_deletes_by_device() {
             target_account_id: 42,
             target_device_id: 1001,
             limit: 10,
+            include_call_state: true,
             now_ms: 20,
         })
         .await
@@ -673,6 +677,7 @@ async fn p2p_mailbox_postgres_persists_upserts_and_deletes_by_device() {
             target_account_id: 42,
             target_device_id: 1001,
             limit: 10,
+            include_call_state: true,
             now_ms: 20,
         })
         .await

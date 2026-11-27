@@ -1080,6 +1080,7 @@ fn protocol_call_target(
             endpoint: None,
             device_name: "iPhone".to_string(),
             platform: "ios".to_string(),
+            same_user: false,
         }),
         route: ProtocolP2pRouteValue::P2pRouteDirect as i32,
     }

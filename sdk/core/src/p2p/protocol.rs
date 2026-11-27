@@ -590,7 +590,8 @@ fn call_signal_type_from_protocol(signal_type: i32) -> P2pCallSignalType {
     }
 }
 
-fn map_protocol_call_targets(
+/// Converts wire device targets into the local call store's model.
+pub(super) fn map_protocol_call_targets(
     call_id: &str,
     fallback_app_id: i64,
     targets: &[ProtocolP2pCallDeviceTarget],

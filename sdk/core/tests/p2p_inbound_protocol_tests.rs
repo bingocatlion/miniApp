@@ -197,6 +197,7 @@ fn protocol_peer() -> ProtocolP2pDevicePeer {
         endpoint: None,
         device_name: "iPhone".to_string(),
         platform: "ios".to_string(),
+        same_user: false,
     }
 }
 

@@ -24,7 +24,8 @@ use im_protocol::protocol::{
     MessagesSendRequest, MessagesSendResponse, P2pCallDeviceTarget, P2pCallGetStateRequest,
     P2pCallGetStateResponse, P2pCallHangupRequest, P2pCallRejectRequest, P2pCallRequestRequest,
     P2pCallRequestResponse, P2pDevicePeer, P2pEndpointInfo, P2pMailboxGetStateRequest,
-    P2pMailboxGetStateResponse, P2pPeerRegisterRequest, P2pRouteValue, TextContent,
+    P2pMailboxGetStateResponse, P2pMailboxPullRequest, P2pMailboxPullResponse, P2pPayloadTypeValue,
+    P2pPeerRegisterRequest, P2pRouteValue, TextContent,
 };
 use im_protocol::wire2::{
     control::{session_state, ClientAuth, ClientOffer, MESSAGE_ENVELOPE_V2},
@@ -33,6 +34,10 @@ use im_protocol::wire2::{
     uk, ClientHandshakeConfig, Fields, SessionHandle, WireMessage,
 };
 use mp_kernel::ids::OpaqueToken;
+use mp_sdk_core::group_channel_session::SessionRpcTransport;
+use mp_sdk_core::p2p::{
+    MemoryP2pStorage, P2pCallState, P2pMailboxSyncConfig, P2pMailboxSyncService,
+};
 use mp_server::config::AppConfig;
 use mp_server::messaging::{
     protocol_server::{ProtocolServer, ProtocolServerConfig},
@@ -206,6 +211,24 @@ where
     S::Error: std::fmt::Debug,
     E: std::fmt::Debug,
 {
+    call_result(socket, session, id, method, params)
+        .await
+        .unwrap_or_else(|code| panic!("{method:?} rejected with code {code}"))
+}
+
+/// Sends an authenticated request and preserves a rejection for negative cases.
+async fn call_result<S, E>(
+    socket: &mut S,
+    session: &SessionHandle,
+    id: u64,
+    method: ApiMethodId,
+    params: Vec<u8>,
+) -> Result<Vec<u8>, i32>
+where
+    S: Sink<WsMessage> + Stream<Item = Result<Frame, E>> + Unpin,
+    S::Error: std::fmt::Debug,
+    E: std::fmt::Debug,
+{
     let request = uk::request_message(
         id,
         &ApiRequest {
@@ -231,17 +254,14 @@ where
             match message.fields {
                 Fields::Response { request_id, .. } if request_id == id => {
                     let response = uk::decode_response(&message).unwrap();
-                    let Some(api_response::Result::Data(data)) = response.result else {
-                        panic!("{method:?}: {response:?}");
+                    return match response.result {
+                        Some(api_response::Result::Data(data)) if response.success => Ok(data),
+                        Some(api_response::Result::Error(error)) => Err(error.code),
+                        _ => panic!("{method:?}: {response:?}"),
                     };
-                    assert!(response.success, "{method:?}");
-                    return data;
                 }
                 Fields::Error { request_id, .. } if request_id == id => {
-                    panic!(
-                        "{method:?} rejected: {:?}",
-                        uk::decode_status(&message).unwrap()
-                    );
+                    return Err(uk::decode_status(&message).unwrap().code as i32);
                 }
                 _ => {}
             }
@@ -258,6 +278,47 @@ fn push_updates(push: &WireMessage) -> Option<Vec<im_protocol::protocol::UkUpdat
         uk_updates::Kind::UpdateShort(batch) => batch.update.into_iter().collect(),
         _ => return None,
     })
+}
+
+/// Runs the SDK mailbox service against an authenticated Wire2 socket.
+struct Wire2MailboxRpc {
+    requests: tokio::sync::mpsc::Sender<MailboxRpcRequest>,
+}
+
+struct MailboxRpcRequest {
+    method: ApiMethodId,
+    payload: Vec<u8>,
+    reply: tokio::sync::oneshot::Sender<Vec<u8>>,
+}
+
+#[async_trait::async_trait(?Send)]
+impl SessionRpcTransport for Wire2MailboxRpc {
+    /// This fixture uses the request/response path for every SDK mailbox method.
+    async fn call(&self, _method_id: i32, _payload: Vec<u8>) -> mp_sdk_core::errors::Result<i64> {
+        unreachable!("mailbox RPCs require a response")
+    }
+
+    /// Sends the SDK request to the test worker that owns the real socket.
+    async fn call_with_response(
+        &self,
+        method_id: i32,
+        payload: Vec<u8>,
+    ) -> mp_sdk_core::errors::Result<Vec<u8>> {
+        let (reply, receive) = tokio::sync::oneshot::channel();
+        self.requests
+            .send(MailboxRpcRequest {
+                method: ApiMethodId::try_from(method_id).unwrap(),
+                payload,
+                reply,
+            })
+            .await
+            .map_err(|_| {
+                mp_sdk_core::errors::SdkError::InternalError("mailbox fixture stopped".into())
+            })?;
+        receive.await.map_err(|_| {
+            mp_sdk_core::errors::SdkError::InternalError("mailbox response missing".into())
+        })
+    }
 }
 
 /// Extracts the stored plaintext envelope from an online PTS notification.
@@ -387,7 +448,11 @@ async fn exercise_two_host_users(scenario: Scenario) {
     let create_gateway = || {
         let config = gateway_config.clone();
         let im_pool = im_pool.clone();
-        let service_pool = service_pool.clone();
+        let gateway_pool = if scenario.call_signaling() {
+            im_pool.clone()
+        } else {
+            service_pool.clone()
+        };
         async move {
             let mut protocol = ProtocolServer::new_with_storage(
                 config,
@@ -400,7 +465,7 @@ async fn exercise_two_host_users(scenario: Scenario) {
             protocol.set_device_profile_pool(im_pool);
             wire2_socket::register_public_gateway(
                 &mut protocol,
-                Arc::new(DatabaseManager::with_diesel_pool(service_pool)),
+                Arc::new(DatabaseManager::with_diesel_pool(gateway_pool)),
             )
             .await;
             Arc::new(protocol)
@@ -600,29 +665,28 @@ async fn exercise_two_host_users(scenario: Scenario) {
             .map_or((&gateway, pinned), |(_, gateway, key)| (gateway, *key));
         #[cfg(not(feature = "redis-cache"))]
         let (socket_server, server_key) = (&gateway, pinned);
-        let (_, mut socket) = awc::Client::new()
-            .ws(socket_server.url("/ws"))
-            .connect()
-            .await
-            .unwrap();
-        let (status, state, session) = wire2_socket::open_wire_with_state(
-            &mut socket,
-            ClientHandshakeConfig {
-                server_key,
-                app_ref: HOST_REF.into(),
-                client_build: "platform-online-delivery-test".into(),
-                transport: TransportKind::Wss,
-                client_static_private: noise_private,
-                offer: ClientOffer {
-                    capabilities: vec![MESSAGE_ENVELOPE_V2.into()],
-                    ..Default::default()
-                },
-                rekey: Default::default(),
-            },
-            ClientAuth {
-                access_token: credentials["protocol_token"].as_str().unwrap().into(),
+        let socket_url = socket_server.url("/ws");
+        let (_, mut socket) = awc::Client::new().ws(&socket_url).connect().await.unwrap();
+        let handshake = ClientHandshakeConfig {
+            server_key,
+            app_ref: HOST_REF.into(),
+            client_build: "platform-online-delivery-test".into(),
+            transport: TransportKind::Wss,
+            client_static_private: noise_private,
+            offer: ClientOffer {
+                capabilities: vec![MESSAGE_ENVELOPE_V2.into()],
                 ..Default::default()
             },
+            rekey: Default::default(),
+        };
+        let authentication = ClientAuth {
+            access_token: credentials["protocol_token"].as_str().unwrap().into(),
+            ..Default::default()
+        };
+        let (status, state, session) = wire2_socket::open_wire_with_state(
+            &mut socket,
+            handshake.clone(),
+            authentication.clone(),
         )
         .await;
         assert_eq!(
@@ -667,9 +731,15 @@ async fn exercise_two_host_users(scenario: Scenario) {
             )
             .await;
         }
-        users.push((user_id, device_id, socket, session));
+        users.push((
+            user_id,
+            device_id,
+            socket,
+            session,
+            (socket_url, handshake, authentication),
+        ));
     }
-    let [(sender, sender_device, sender_socket, sender_session), (recipient, recipient_device, recipient_socket, recipient_session)] =
+    let [(sender, sender_device, sender_socket, sender_session, _), (recipient, recipient_device, recipient_socket, recipient_session, reconnect)] =
         users.as_mut_slice()
     else {
         panic!("two users connected")
@@ -829,6 +899,149 @@ async fn exercise_two_host_users(scenario: Scenario) {
         };
         assert!(ack.success);
         assert_eq!(ack.route, P2pRouteValue::P2pRouteMailbox as i32);
+        let offline_call_id = "offline-certified-call";
+        let end_offline_call = P2pCallHangupRequest {
+            call_id: offline_call_id.into(),
+            app_id: APP_ID,
+            account_id: *sender,
+            device_id: *sender_device,
+            ..Default::default()
+        }
+        .encode_to_vec();
+        // Charge the existing offer at the quota so the additional terminal write fails atomically.
+        let offer_match = format!(
+            "app_id = {APP_ID} AND target_account_id = {recipient} AND target_device_id = {recipient_device}
+             AND item_id LIKE 'call:offline-certified-call:%'"
+        );
+        seed.batch_execute(&format!(
+            "UPDATE ab_im.p2p_mailbox_items
+            SET size_bytes = 104857600 WHERE {offer_match}"
+        ))
+        .unwrap();
+        assert_eq!(
+            call_result(
+                sender_socket,
+                sender_session,
+                13,
+                ApiMethodId::ApiP2pCallhangup,
+                end_offline_call.clone()
+            )
+            .await,
+            Err(400)
+        );
+        let state = call(
+            sender_socket,
+            sender_session,
+            14,
+            ApiMethodId::ApiP2pCallgetstate,
+            P2pCallGetStateRequest {
+                call_id: offline_call_id.into(),
+                app_id: APP_ID,
+                account_id: *sender,
+            }
+            .encode_to_vec(),
+        )
+        .await;
+        assert_eq!(
+            P2pCallGetStateResponse::decode(state.as_slice())
+                .unwrap()
+                .state,
+            "ringing"
+        );
+        seed.batch_execute(&format!(
+            "UPDATE ab_im.p2p_mailbox_items
+            SET size_bytes = octet_length(encrypted_payload) WHERE {offer_match}"
+        ))
+        .unwrap();
+        call(
+            sender_socket,
+            sender_session,
+            15,
+            ApiMethodId::ApiP2pCallhangup,
+            end_offline_call,
+        )
+        .await;
+
+        let (url, handshake, auth) = reconnect;
+        let (_, mut reconnected) = awc::Client::new().ws(url.as_str()).connect().await.unwrap();
+        let (status, session) =
+            wire2_socket::open_wire(&mut reconnected, handshake.clone(), auth.clone()).await;
+        assert_eq!(status, session_state::AUTHENTICATED);
+        call(
+            &mut reconnected,
+            &session,
+            1,
+            ApiMethodId::ApiUpdatesGetstate,
+            Vec::new(),
+        )
+        .await;
+        let legacy = call(
+            &mut reconnected,
+            &session,
+            2,
+            ApiMethodId::ApiP2pMailboxpull,
+            P2pMailboxPullRequest {
+                app_id: APP_ID,
+                account_id: *recipient,
+                device_id: *recipient_device,
+                limit: 1,
+                ..Default::default()
+            }
+            .encode_to_vec(),
+        )
+        .await;
+        let legacy = P2pMailboxPullResponse::decode(legacy.as_slice()).unwrap();
+        assert_eq!(legacy.items.len(), 1);
+        assert_eq!(
+            legacy.items[0].payload_type,
+            P2pPayloadTypeValue::P2pPayloadCallSignal as i32
+        );
+
+        let (requests, mut pending) = tokio::sync::mpsc::channel::<MailboxRpcRequest>(1);
+        let socket_worker = actix_web::rt::spawn(async move {
+            let mut id = 3;
+            while let Some(request) = pending.recv().await {
+                let reply = call(
+                    &mut reconnected,
+                    &session,
+                    id,
+                    request.method,
+                    request.payload,
+                )
+                .await;
+                request
+                    .reply
+                    .send(reply)
+                    .expect("SDK awaits mailbox response");
+                id += 1;
+            }
+            close_socket(&mut reconnected).await;
+        });
+        let rpc = Arc::new(Wire2MailboxRpc { requests });
+        let storage = MemoryP2pStorage::new(APP_ID);
+        let sdk = P2pMailboxSyncService::new(
+            rpc.clone(),
+            storage.clone(),
+            P2pMailboxSyncConfig {
+                app_id: APP_ID,
+                account_id: *recipient,
+                device_id: *recipient_device,
+                limit: 10,
+                now_ms: Utc::now().timestamp_millis() as u64,
+            },
+        );
+        let sync = sdk.sync_once().await.unwrap();
+        assert_eq!(sync.acked_count, 3);
+        let terminal = storage
+            .get_call_state(offline_call_id)
+            .await
+            .unwrap()
+            .expect("reconnected SDK received terminal state");
+        assert_eq!(terminal.state, P2pCallState::Ended);
+        assert_eq!(sdk.sync_once().await.unwrap().pulled_count, 0);
+        drop(sdk);
+        drop(rpc);
+        socket_worker.await.unwrap();
         close_socket(sender_socket).await;
         gateway.stop().await;
         #[cfg(feature = "redis-cache")]

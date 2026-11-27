@@ -9,7 +9,7 @@ use im_protocol::protocol::{
     P2pCallGetStateResponse, P2pCallHangupRequest, P2pCallHangupResponse, P2pCallRejectRequest,
     P2pCallRequestRequest, P2pCallRequestResponse, P2pCallSendSignalRequest,
     P2pCallSendSignalResponse, P2pCallSignal, P2pCallSignalTypeValue, P2pDevicePeer,
-    P2pEndpointInfo, P2pPayloadTypeValue, P2pRouteValue,
+    P2pEndpointInfo, P2pPayloadTypeValue, P2pRouteValue, UpdateP2pCallStateCtor,
 };
 use im_protocol::rpc_context::RpcContext;
 use im_protocol::{wire2::control::error_code, ProtocolError};
@@ -167,6 +167,19 @@ impl P2pCallStateStore for FailFirstCleanupCallStateStore {
     ) -> mp_server::p2p::call::P2pCallResult<P2pCallStateRecord> {
         self.inner
             .transition_call_state(app_id, call_id, expected_state, next_state, now_ms)
+            .await
+    }
+
+    /// Delegates terminal commits while retaining the cleanup-only failure fixture.
+    async fn commit_terminal<M: P2pMailboxStore>(
+        &self,
+        expected: P2pCallStateRecord,
+        next: P2pCallStateRecord,
+        mailbox: &P2pMailboxService<M>,
+        items: Vec<P2pMailboxItem>,
+    ) -> mp_server::p2p::call::P2pCallResult<()> {
+        self.inner
+            .commit_terminal(expected, next, mailbox, items)
             .await
     }
 
@@ -958,6 +971,79 @@ async fn p2p_call_cleanup_worker_handles_dynamic_scope_after_transient_error() {
 }
 
 #[tokio::test]
+async fn p2p_call_terminal_events_reach_the_offline_counterpart_until_60_seconds() {
+    for (call_id, reject, expected, ringing_at, expected_event_at) in [
+        ("offline-rejection", true, "rejected", 1_000, 2_000),
+        ("offline-hangup", false, "ended", 3_000, 3_000),
+    ] {
+        let mailbox = MemoryP2pMailboxStore::default();
+        let service = P2pCallService::new(
+            Arc::new(P2pMailboxService::new(mailbox.clone())),
+            P2pCallIceServerConfig::default(),
+        );
+        service
+            .request_call(
+                call_id.into(),
+                600,
+                20,
+                2001,
+                vec![P2pCallDeviceTarget {
+                    call_id: call_id.into(),
+                    ..target(30, 3001)
+                }],
+                b"encrypted-offer".to_vec(),
+                ringing_at,
+            )
+            .await
+            .unwrap();
+        if reject {
+            service
+                .reject_call(call_id, 600, 30, 3001, 2_000)
+                .await
+                .unwrap();
+        } else {
+            service
+                .hangup_call(call_id, 600, 30, 3001, 2_000)
+                .await
+                .unwrap();
+        }
+        let query = P2pMailboxPullQuery {
+            app_id: 600,
+            target_account_id: 20,
+            target_device_id: 2001,
+            limit: 10,
+            include_call_state: true,
+            now_ms: 61_999,
+        };
+        let items = mailbox.pull(query).await.unwrap();
+        let [item] = items.as_slice() else {
+            panic!(
+                "offline caller must receive one terminal event, found {}",
+                items.len()
+            );
+        };
+        assert_eq!(
+            item.payload_type,
+            P2pPayloadTypeValue::P2pPayloadCallState as i32
+        );
+        assert_eq!((item.sender_account_id, item.sender_device_id), (30, 3001));
+        let state = UpdateP2pCallStateCtor::decode(item.encrypted_payload.as_slice()).unwrap();
+        assert_eq!(
+            (state.call_id.as_str(), state.state.as_str(), state.date),
+            (call_id, expected, expected_event_at)
+        );
+        assert!(mailbox
+            .pull(P2pMailboxPullQuery {
+                now_ms: 62_000,
+                ..query
+            })
+            .await
+            .unwrap()
+            .is_empty());
+    }
+}
+
+#[tokio::test]
 async fn p2p_call_hangup_does_not_rewrite_rejected_terminal_state() {
     let store = MemoryP2pCallStateStore::default();
     let service = P2pCallService::with_state_store(
@@ -1250,6 +1336,7 @@ async fn p2p_call_rpc_sends_encrypted_signal_to_target_mailbox() {
         target_account_id: 30,
         target_device_id: 3001,
         limit: 10,
+        include_call_state: true,
         now_ms: ack.acked_at + 59_999,
     };
     let items = mailbox_store
@@ -1332,6 +1419,7 @@ async fn p2p_call_signal_rejects_expiration_overflow() {
             target_account_id: 30,
             target_device_id: 3001,
             limit: 10,
+            include_call_state: true,
             now_ms: 1,
         })
         .await
@@ -1477,6 +1565,7 @@ async fn p2p_platform_call_declines_a_foreign_app_before_delivery() {
         target_account_id: 30,
         target_device_id: 3001,
         limit: 10,
+        include_call_state: true,
         now_ms: chrono::Utc::now().timestamp_millis(),
     };
     assert!(mailbox.pull(query).await.unwrap().is_empty());
