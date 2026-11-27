@@ -234,6 +234,16 @@ pub trait ExternalPushProvider: Send + Sync + std::fmt::Debug {
     /// 向指定设备 token 发送推送通知
     async fn send(&self, device_token: &str, payload: &PushPayload) -> PushResult;
 
+    /// Sends a native device token with the authenticated app scope available to the provider.
+    async fn send_scoped(
+        &self,
+        _scope: &crate::repository::DevicePushTokenScope,
+        device_token: &str,
+        payload: &PushPayload,
+    ) -> PushResult {
+        self.send(device_token, payload).await
+    }
+
     /// Deliver an encrypted endpoint without exposing its material to the
     /// resolver or consumer. Decryption is intentionally owned by this
     /// provider-boundary adapter.
@@ -265,3 +275,31 @@ fn endpoint_error(error: DeviceTokenEnvelopeError) -> PushResult {
 }
 
 pub type SharedExternalPushProvider = std::sync::Arc<dyn ExternalPushProvider>;
+
+/// Result of looking up a provider for a verified tenant and protocol app.
+#[derive(Debug)]
+pub enum HostPushProvider {
+    /// Historical app mapping without a platform host.
+    Legacy,
+    /// Platform host has no active credential for this provider.
+    Unconfigured,
+    /// Provider made from the host's current credential revision.
+    Configured(SharedExternalPushProvider),
+}
+
+/// Scoped provider lookup failure with a diagnostic stage only.
+#[derive(Debug, thiserror::Error)]
+#[error("host push credential unavailable: {0}")]
+pub struct CredentialSourceError(pub(crate) &'static str);
+
+/// Resolves the provider for the current credential revision from the authoritative app mapping.
+#[async_trait::async_trait]
+pub trait CredentialSource: Send + Sync {
+    /// Looks up the current provider for one authenticated app scope.
+    async fn resolve(
+        &self,
+        tenant_id: uuid::Uuid,
+        app_id: i64,
+        provider: crate::repository::DevicePushProvider,
+    ) -> Result<HostPushProvider, CredentialSourceError>;
+}

@@ -88,7 +88,11 @@ impl ResolvedExternalPushTarget {
         payload: &super::provider::PushPayload,
     ) -> super::provider::PushResult {
         match self {
-            Self::Legacy(token) => provider.send(token.token.as_str(), payload).await,
+            Self::Legacy(token) => {
+                provider
+                    .send_scoped(&token.scope, token.token.as_str(), payload)
+                    .await
+            }
             Self::Endpoint(endpoint) => provider.send_endpoint(endpoint, payload).await,
         }
     }

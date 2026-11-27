@@ -73,11 +73,13 @@
   - 2026-11-27 正式控制台资源使用现有鉴权链和受限 identity PostgreSQL 角色。授权验证包含已分配宿主、同租户管理员、其他宿主 1103、未知通道 1001。开发 KMS 往返、删除后版本连续及审计写入故障回滚已通过。L2 注入控制台令牌验证器，正式控制台登录依赖 F3。
 - [x] 5.2 按通道校验凭据字段且任何响应、日志、审计不回显明文；验证缺字段 1001 用例与 `MP_SENTINEL_` 泄漏扫描零命中
   - APNs、FCM 与 Harmony NEXT 服务账号的必填字段验证通过。成功与错误响应、脱敏审计、实际 TRACE 日志没有测试哨兵。Harmony 实际投递由 5.5 跟踪。
-- [ ] 5.3 `push/provider.rs` 增加 `CredentialSource`，从 `push_credential` 解密读取并按 `revision` 缓存 5 分钟（design D9），APNs / FCM 改用该来源；验证 `push_bridge_delivery_test` 仍绿并新增 revision 失效用例
+- [x] 5.3 `push/provider.rs` 增加 `CredentialSource`，从 `push_credential` 解密读取并按 `revision` 缓存 5 分钟（design D9），APNs / FCM 改用该来源；验证 `push_bridge_delivery_test` 仍绿并新增 revision 失效用例
   - 2026-11-27 迁移 0120 提供按 IM 应用角色执行的窄查询。PG17 验证跨租户和无租户零行、暂停宿主无密文、禁止表直读，并完成 IM 迁移回滚和重放。解封、缓存和提供者接线继续跟踪。
+  - PostgreSQL IM 节点的首次投递和重试接入真实 KMS 解封与提供者缓存。同版本复用，替换、删除和重配立即切换。APNs 和 FCM 使用宿主凭据，历史映射可通过进程配置投递。宿主供应商调用前过滤正文、发件人和会话名称。凭据合同 11 项、Redis 推送桥 7 项、指标和重试 9 项、装配合同 1 项通过。
 - [ ] 5.4 `account.registerDevice` / `unregisterDevice` 绑定 `im_user_id`、`im_device_id`、租户并覆盖旧 token；验证覆盖与未认证拒绝两用例通过
 - [ ] 5.5 新写 `push/harmony.rs`（Push Kit REST，OAuth 客户端凭据换 token 并缓存），以录制样本做契约测试；验证 `harmony_push_contract_test` 覆盖成功、401 刷新、token 失效三种响应
 - [ ] 5.6 离线判定只对无在线连接的设备生成推送任务，载荷 `{type:"im", session_ref, unread}` 不含正文；验证“一在线一离线”用例与载荷断言通过
+  - 5.3 已在已配置宿主的供应商入口过滤为允许的路由字段和通用标题。5.6 继续验证按设备离线判定及入队前生成会话引用与未读数。
 - [ ] 5.7 失败分类：暂时性失败重试 3 次（基数 60s 指数退避）、token 失效删除、凭据被拒计数 `mp_im_push_credential_invalid_total{provider}` 并站内信通知 TenantHostAdmin；验证三条用例通过（可推进时钟）
 - [x] 5.8 设备推送 token 租户隔离共有用例；验证跨租户 0 行
   - 2026-11-27 通过正式仓储给两个已映射宿主写入相同测试 token 摘要和账号、设备号。受限 PG17 角色在两侧验证令牌、设备绑定、锁及 outbox 的本租户可见性，跨租户读和删除均为零行，无租户时读为零行。隔离与仓储重启合同共 10 项通过。

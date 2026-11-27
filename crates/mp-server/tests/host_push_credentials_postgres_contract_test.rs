@@ -17,14 +17,27 @@ use mp_contract::{
     MethodSpec, TenantHostAppsPushCredentialsDelete, TenantHostAppsPushCredentialsPut,
 };
 use mp_server::{
-    repository::diesel_impl::TenantTx,
+    repository::{diesel_impl::TenantTx, DevicePushProvider, DevicePushTokenScope},
     roles::Surface,
     security::kms::{KmsEnvelope, LocalKmsEnvelope},
     surfaces::{self, push_credentials::PushCredentialRuntime},
+    updates::push::{
+        credential_source::{HostScopedPushProvider, PostgresCredentialSource},
+        provider::{
+            CredentialSource, ExternalPushProvider, HostPushProvider, PushPayload, PushResult,
+            SharedExternalPushProvider,
+        },
+    },
     worker::SystemClock,
 };
 use serde_json::{json, Value};
-use std::{collections::BTreeSet, sync::Arc};
+use std::{
+    collections::BTreeSet,
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc, Mutex,
+    },
+};
 use tracing::instrument::WithSubscriber;
 
 const WRAPPING_KEY_REF: &str = "local:test-push-provider";
@@ -70,6 +83,7 @@ struct ImCredentialView {
 
 struct Fixture {
     owner: PgConnection,
+    database_url: String,
     chains: surfaces::SurfaceChains,
     kms: Arc<LocalKmsEnvelope>,
     runtime: web::Data<PushCredentialRuntime>,
@@ -119,6 +133,7 @@ impl Fixture {
             PushCredentialRuntime::new(pool, kms.clone(), WRAPPING_KEY_REF, Arc::new(SystemClock));
         Self {
             owner,
+            database_url: url,
             chains,
             kms,
             runtime: web::Data::new(runtime),
@@ -143,6 +158,67 @@ impl Fixture {
                 .to_request(),
         )
         .await
+    }
+}
+
+/// Extracts a provider created from a real host credential for identity comparisons.
+fn configured(result: HostPushProvider) -> SharedExternalPushProvider {
+    let HostPushProvider::Configured(provider) = result else {
+        panic!("active host credential should configure its provider");
+    };
+    assert!(provider.is_available());
+    provider
+}
+
+#[derive(Debug, Default)]
+struct LegacyPushCounter(AtomicUsize);
+
+#[async_trait::async_trait]
+impl ExternalPushProvider for LegacyPushCounter {
+    fn name(&self) -> &str {
+        "apns"
+    }
+
+    async fn send(&self, _token: &str, _payload: &PushPayload) -> PushResult {
+        self.0.fetch_add(1, Ordering::Relaxed);
+        PushResult::Sent
+    }
+
+    fn is_available(&self) -> bool {
+        true
+    }
+}
+
+#[derive(Debug, Default)]
+struct RecordedHostPush(Mutex<Option<PushPayload>>);
+
+#[async_trait::async_trait]
+impl ExternalPushProvider for RecordedHostPush {
+    fn name(&self) -> &str {
+        "apns"
+    }
+
+    async fn send(&self, _token: &str, payload: &PushPayload) -> PushResult {
+        *self.0.lock().unwrap() = Some(payload.clone());
+        PushResult::Sent
+    }
+
+    fn is_available(&self) -> bool {
+        true
+    }
+}
+
+struct ConfiguredHostFixture(Arc<RecordedHostPush>);
+
+#[async_trait::async_trait]
+impl CredentialSource for ConfiguredHostFixture {
+    async fn resolve(
+        &self,
+        _tenant: uuid::Uuid,
+        _app: i64,
+        _provider: DevicePushProvider,
+    ) -> Result<HostPushProvider, mp_server::updates::push::provider::CredentialSourceError> {
+        Ok(HostPushProvider::Configured(self.0.clone()))
     }
 }
 
@@ -452,4 +528,168 @@ async fn should_limit_push_credential_lookup_to_the_authenticated_im_app() {
         Ok(())
     })
     .unwrap();
+}
+
+/// Provider reuse follows the durable credential revision and deletion marker.
+#[actix_web::test]
+async fn should_replace_cached_provider_when_the_host_revises_its_credential() {
+    let mut fixture = Fixture::new();
+    let tenant = console_doubles::TENANT;
+    fixture
+        .owner
+        .batch_execute(
+            "INSERT INTO ab_im.tenant_app_id_mappings (tenant_id, app_id, ab_app_id, environment)
+         SELECT tenant_id, 740, id, 'production' FROM mp_identity.host_app
+         WHERE host_ref = 'fixture-push-host';
+         INSERT INTO ab_im.tenant_app_id_mappings (tenant_id, app_id, ab_app_id, environment)
+         SELECT tenant_id, 742, ab_im.legacy_ab_app_id(tenant_id, 742), 'production'
+         FROM mp_identity.host_app WHERE host_ref = 'fixture-push-host'",
+        )
+        .unwrap();
+    let pool = Pool::builder()
+        .max_size(1)
+        .build(ConnectionManager::new(format!(
+            "{}&options=-c%20role%3Dab_im_app",
+            fixture.database_url
+        )))
+        .unwrap();
+    let source = Arc::new(PostgresCredentialSource::new(
+        pool,
+        Some((fixture.kms.clone(), WRAPPING_KEY_REF.into())),
+    ));
+    let current = || source.resolve(tenant, 740, DevicePushProvider::Apns);
+    assert!(matches!(
+        current().await.unwrap(),
+        HostPushProvider::Unconfigured
+    ));
+    assert!(matches!(
+        source
+            .resolve(tenant, 742, DevicePushProvider::Apns)
+            .await
+            .unwrap(),
+        HostPushProvider::Legacy
+    ));
+    let legacy = Arc::new(LegacyPushCounter::default());
+    let dispatch = HostScopedPushProvider::new(
+        DevicePushProvider::Apns,
+        source.clone(),
+        Some(legacy.clone()),
+    );
+    let scope = DevicePushTokenScope {
+        tenant_id: tenant,
+        app_id: 740,
+        user_id: 11,
+        device_id: 12,
+    };
+    let payload = PushPayload {
+        title: None,
+        body: None,
+        data: Default::default(),
+        badge: None,
+        sound: None,
+    };
+    assert!(matches!(
+        dispatch
+            .send_scoped(&scope, "fixture-device", &payload)
+            .await,
+        PushResult::Unavailable(_)
+    ));
+    assert!(matches!(
+        dispatch
+            .send_scoped(
+                &DevicePushTokenScope {
+                    app_id: 742,
+                    ..scope
+                },
+                "fixture-device",
+                &payload
+            )
+            .await,
+        PushResult::Sent
+    ));
+    assert_eq!(legacy.0.load(Ordering::Relaxed), 1);
+    assert!(source
+        .resolve(uuid::Uuid::now_v7(), 740, DevicePushProvider::Apns)
+        .await
+        .is_err());
+    assert_eq!(
+        fixture.send(put("fixture-push-host", "apns")).await["data"]["revision"],
+        1
+    );
+    let first = configured(current().await.unwrap());
+    assert!(Arc::ptr_eq(&first, &configured(current().await.unwrap())));
+    assert_eq!(
+        fixture.send(put("fixture-push-host", "apns")).await["data"]["revision"],
+        2
+    );
+    let replaced = configured(current().await.unwrap());
+    assert!(!Arc::ptr_eq(&first, &replaced));
+    assert!(Arc::ptr_eq(
+        &replaced,
+        &configured(current().await.unwrap())
+    ));
+
+    let deleted = fixture
+        .send(
+            test::TestRequest::delete().uri("/api/v1/tenant/host-apps/fixture-push-host/push/apns"),
+        )
+        .await;
+    assert_eq!(deleted["data"]["deleted"], true);
+    assert!(matches!(
+        current().await.unwrap(),
+        HostPushProvider::Unconfigured
+    ));
+    assert_eq!(
+        fixture.send(put("fixture-push-host", "apns")).await["data"]["revision"],
+        4
+    );
+    assert!(!Arc::ptr_eq(
+        &replaced,
+        &configured(current().await.unwrap())
+    ));
+}
+
+/// A platform host receives IM routing data and a content-free notification.
+#[tokio::test]
+async fn should_deliver_only_im_metadata_when_a_host_provider_is_configured() {
+    let recorded = Arc::new(RecordedHostPush::default());
+    let source = Arc::new(ConfiguredHostFixture(recorded.clone()));
+    let dispatch = HostScopedPushProvider::new(DevicePushProvider::Apns, source, None);
+    let scope = DevicePushTokenScope {
+        tenant_id: console_doubles::TENANT,
+        app_id: 740,
+        user_id: 11,
+        device_id: 12,
+    };
+    let original = PushPayload {
+        title: Some("Private chat name".into()),
+        body: Some("Private message text".into()),
+        data: [
+            ("session_ref".into(), "fixture-session".into()),
+            ("unread".into(), "4".into()),
+            ("sender_id".into(), "91".into()),
+        ]
+        .into(),
+        badge: Some(4),
+        sound: Some("default".into()),
+    };
+    assert!(matches!(
+        dispatch
+            .send_scoped(&scope, "fixture-device", &original)
+            .await,
+        PushResult::Sent
+    ));
+    let sent = recorded.0.lock().unwrap().take().unwrap();
+    assert_eq!(
+        sent.data,
+        [
+            ("type".into(), "im".into()),
+            ("session_ref".into(), "fixture-session".into()),
+            ("unread".into(), "4".into())
+        ]
+        .into()
+    );
+    assert_eq!(sent.title.as_deref(), Some("New message"));
+    assert_eq!(sent.body, None);
+    assert_eq!(sent.badge, Some(4));
 }

@@ -190,6 +190,33 @@ impl FcmProvider {
                 config.api_version,
             );
         }
+        Self::with_service_account(config, service_account)
+    }
+
+    /// Builds the host's FCM v1 provider using the standard Google OAuth service.
+    #[cfg(feature = "diesel-backend")]
+    pub(super) fn from_host_credential(
+        project_id: String,
+        client_email: String,
+        private_key: String,
+    ) -> Self {
+        Self::with_service_account(
+            FcmConfig {
+                api_version: FcmApiVersion::V1,
+                server_key: None,
+                project_id: Some(project_id),
+                service_account_key_path: None,
+            },
+            Some(ServiceAccountKey {
+                client_email,
+                private_key,
+                token_uri: None,
+            }),
+        )
+    }
+
+    /// Shares transport and token caching across credential sources.
+    fn with_service_account(config: FcmConfig, service_account: Option<ServiceAccountKey>) -> Self {
         let client_builder = reqwest::Client::builder().timeout(std::time::Duration::from_secs(10));
         #[cfg(test)]
         let client_builder = client_builder.no_proxy();
@@ -658,7 +685,7 @@ impl ExternalPushProvider for FcmProvider {
 
     fn is_available(&self) -> bool {
         match self.config.api_version {
-            FcmApiVersion::V1 => self.config.is_configured() && self.service_account.is_some(),
+            FcmApiVersion::V1 => self.config.project_id.is_some() && self.service_account.is_some(),
             FcmApiVersion::Legacy => self.config.is_configured(),
         }
     }

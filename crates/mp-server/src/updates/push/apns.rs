@@ -146,6 +146,33 @@ impl ApnsProvider {
             log::warn!("APNS push provider created but not fully configured");
         }
 
+        Self::with_private_key(config, private_key_pem)
+    }
+
+    /// Builds an APNs provider from one host's decrypted credential without reading a file.
+    #[cfg(feature = "diesel-backend")]
+    pub(super) fn from_host_credential(
+        team_id: String,
+        key_id: String,
+        topic: String,
+        private_key_pem: Vec<u8>,
+        production: bool,
+    ) -> Self {
+        Self::with_private_key(
+            ApnsConfig {
+                key_id: Some(key_id),
+                team_id: Some(team_id),
+                private_key_path: None,
+                topic: Some(topic),
+                certificate_path: None,
+                production,
+            },
+            Some(private_key_pem),
+        )
+    }
+
+    /// Shares transport and JWT setup between file and host credential sources.
+    fn with_private_key(config: ApnsConfig, private_key_pem: Option<Vec<u8>>) -> Self {
         let client_builder = reqwest::Client::builder().timeout(std::time::Duration::from_secs(10));
         #[cfg(test)]
         let client_builder = client_builder.no_proxy();
@@ -439,7 +466,7 @@ impl ExternalPushProvider for ApnsProvider {
     }
 
     async fn send(&self, device_token: &str, payload: &PushPayload) -> PushResult {
-        self.send_with_endpoint_options(device_token, payload, self.config.production, false)
+        self.send_with_endpoint_options(device_token, payload, !self.config.production, false)
             .await
     }
 
@@ -490,7 +517,10 @@ impl ExternalPushProvider for ApnsProvider {
     }
 
     fn is_available(&self) -> bool {
-        self.config.is_configured() && self.private_key_pem.is_some()
+        self.config.key_id.is_some()
+            && self.config.team_id.is_some()
+            && self.config.topic.is_some()
+            && self.private_key_pem.is_some()
     }
 }
 

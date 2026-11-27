@@ -141,6 +141,8 @@ use crate::updates::push::{
     ExternalPushRetryWorkerConfig, ExternalPushRuntimeHandle, ExternalPushRuntimeParts,
     ExternalPushRuntimeStartResult, ExternalPushTokenResolver,
 };
+#[cfg(feature = "diesel-backend")]
+use crate::updates::push::{credential_source::HostScopedPushProvider, provider::CredentialSource};
 use crate::updates::traits::push_delivery::PushDeliveryBridge;
 
 /// Only backends with a native durable auth-session outbox may run recovery.
@@ -518,6 +520,9 @@ pub struct ProtocolServer {
 
     /// Native scoped token resolver for external push delivery.
     external_push_token_resolver: Option<Arc<dyn ExternalPushTokenResolver>>,
+    /// Host credential source shared by live delivery and durable retries.
+    #[cfg(feature = "diesel-backend")]
+    host_push_credentials: parking_lot::RwLock<Option<Arc<dyn CredentialSource>>>,
 
     /// SQL device profile writer for admin/user device lifecycle read model
     #[cfg(feature = "diesel-backend")]
@@ -703,6 +708,8 @@ impl ProtocolServer {
             device_token_endpoint_outbox_dispatcher: None,
             device_token_endpoint_outbox_worker_started: Arc::new(parking_lot::Mutex::new(false)),
             external_push_token_resolver: None,
+            #[cfg(feature = "diesel-backend")]
+            host_push_credentials: parking_lot::RwLock::new(None),
             #[cfg(feature = "diesel-backend")]
             device_profile_pool: None,
             security_isolation,
@@ -1296,6 +1303,12 @@ impl ProtocolServer {
         resolver: Arc<dyn ExternalPushTokenResolver>,
     ) {
         self.external_push_token_resolver = Some(resolver);
+    }
+
+    /// Installs scoped host credentials before the delivery runtime starts.
+    #[cfg(feature = "diesel-backend")]
+    pub fn set_host_push_credentials(&self, source: Arc<dyn CredentialSource>) {
+        *self.host_push_credentials.write() = Some(source);
     }
 
     /// 注入 updates 系统监控指标。
@@ -1940,6 +1953,26 @@ impl ProtocolServer {
         // integration from the active DatabaseManager. Never reconstruct a
         // SQL cache here: this path must remain native-backend scoped.
         let providers = build_external_push_providers_from_env();
+        #[cfg(feature = "diesel-backend")]
+        let providers = match self.host_push_credentials.read().clone() {
+            Some(source) => {
+                use crate::repository::DevicePushProvider;
+                use crate::updates::push::SharedExternalPushProvider;
+
+                [DevicePushProvider::Fcm, DevicePushProvider::Apns]
+                    .into_iter()
+                    .map(|kind| {
+                        let legacy = providers
+                            .iter()
+                            .find(|candidate| candidate.name() == kind.as_str())
+                            .cloned();
+                        Arc::new(HostScopedPushProvider::new(kind, source.clone(), legacy))
+                            as SharedExternalPushProvider
+                    })
+                    .collect()
+            }
+            None => providers,
+        };
         let failure_store = self.updates_manager.external_push_failure_store();
 
         let token_resolver: Option<Arc<dyn ExternalPushTokenResolver>> =

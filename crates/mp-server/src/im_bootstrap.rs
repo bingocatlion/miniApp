@@ -78,6 +78,9 @@ pub async fn bootstrap_im(
     system_metrics: Arc<SystemMetrics>,
     file_service: Arc<RwLock<FileService>>,
     audit_manager: Option<Arc<AuditLogManager>>,
+    #[cfg(feature = "diesel-backend")] push_credentials: Option<
+        Arc<dyn crate::updates::push::provider::CredentialSource>,
+    >,
 ) -> Option<ImRuntime> {
     let updates_config = crate::updates::config::UpdatesConfig::from_env();
     let cluster_runtime = if updates_config.cluster_total_shards > 1 {
@@ -166,6 +169,12 @@ pub async fn bootstrap_im(
     integrated_messaging
         .protocol_server()
         .set_updates_system_metrics(system_metrics);
+    #[cfg(feature = "diesel-backend")]
+    if let Some(source) = push_credentials {
+        integrated_messaging
+            .protocol_server()
+            .set_host_push_credentials(source);
+    }
     #[cfg(feature = "redis-cache")]
     if let Some(cluster) = cluster_runtime.as_ref() {
         configure_cluster_push(

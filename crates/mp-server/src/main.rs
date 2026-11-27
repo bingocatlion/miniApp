@@ -733,6 +733,25 @@ async fn main() -> std::io::Result<()> {
     // feature `im` 下只在角色含 `im`（或 `all`）时启动（mp-server.md §3 step 16）
     #[cfg(feature = "im")]
     let im_runtime = if role_set.runs_im() {
+        #[cfg(feature = "diesel-backend")]
+        let push_credentials = db_manager.diesel_pool().map(|pool| {
+            let wrapping = _kms_envelope
+                .clone()
+                .map(|kms| kms as Arc<dyn security::kms::KmsEnvelope>)
+                .zip(
+                    app_config
+                        .kms
+                        .push_credential_wrap_ref
+                        .clone()
+                        .filter(|key_ref| !key_ref.trim().is_empty()),
+                );
+            Arc::new(
+                crate::updates::push::credential_source::PostgresCredentialSource::new(
+                    pool.clone(),
+                    wrapping,
+                ),
+            ) as Arc<dyn crate::updates::push::provider::CredentialSource>
+        });
         im_bootstrap::bootstrap_im(
             db_manager,
             &host,
@@ -740,6 +759,8 @@ async fn main() -> std::io::Result<()> {
             system_metrics.clone(),
             file_service.clone(),
             audit_manager.clone(),
+            #[cfg(feature = "diesel-backend")]
+            push_credentials,
         )
         .await
         .map(Arc::new)

@@ -11,6 +11,8 @@
 //! - [`ExternalPushService`] — 编排推送投递的服务层
 
 pub mod apns;
+#[cfg(feature = "diesel-backend")]
+pub mod credential_source;
 pub mod external_push_failure_store;
 pub mod external_push_policy;
 pub mod external_push_retry_worker;
