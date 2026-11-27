@@ -286,6 +286,9 @@ fn should_require_live_platform_proof_before_writing_the_peer() {
         .unwrap()
         .batch_execute("SELECT mp_im.purge_revoked_p2p_peers(1)")
         .is_err());
+    assert!(pool.get().unwrap().batch_execute(
+        "SELECT mp_im.invalidate_p2p_peer_proof('00000000-0000-0000-0000-000000000001',401,501,601,'proof')",
+    ).is_err());
     let store = Arc::new(P2pPeerService::new(
         DieselP2pPeerStore::new(pool.clone()).unwrap(),
     ));
@@ -294,10 +297,12 @@ fn should_require_live_platform_proof_before_writing_the_peer() {
         Arc::new(RateLimiter::new(RateLimitConfig::default())),
         Arc::new(GatewayAuditLogger::new()),
     );
-    let mailbox = Arc::new(P2pMailboxService::new(
-        DieselP2pMailboxStore::new(pool.clone()).unwrap(),
-    ));
     let clock = Arc::new(AdjustableClock(AtomicI64::new(vectors.verify_at)));
+    let mailbox = Arc::new(P2pMailboxService::new(
+        DieselP2pMailboxStore::new(pool.clone())
+            .unwrap()
+            .with_clock(clock.clone()),
+    ));
     let authority = Arc::new(PostgresPeerRegistrationAuthority::new(pool, clock.clone()));
     register_p2p_call_handlers_with_authority(
         &mut registry,
@@ -774,7 +779,7 @@ fn should_require_live_platform_proof_before_writing_the_peer() {
         .build()
         .unwrap();
     let cleaned = runtime.block_on(async {
-        let worker: Arc<dyn Worker> = Arc::new(P2pPeerRevocationWorker);
+        let worker: Arc<dyn Worker> = Arc::new(P2pPeerRevocationWorker::with_clock(clock.clone()));
         assert_eq!(worker.interval(), Duration::from_secs(30));
         let shutdown = CancellationToken::new();
         let tasks = start_for_roles(

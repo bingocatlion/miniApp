@@ -85,6 +85,16 @@ pub(super) async fn register_public_gateway(
     protocol: &mut ProtocolServer,
     db: Arc<DatabaseManager>,
 ) {
+    register_public_gateway_with_connections(protocol, db, Arc::new(ConnectionManager::new()))
+        .await;
+}
+
+/// Registers the gateway with the same connection manager used by the WebSocket fixture.
+pub(super) async fn register_public_gateway_with_connections(
+    protocol: &mut ProtocolServer,
+    db: Arc<DatabaseManager>,
+    connections: Arc<ConnectionManager>,
+) {
     let config = mp_server::config::AppConfig::default();
     let files = Arc::new(tokio::sync::RwLock::new(
         mp_server::services::FileService::new(
@@ -95,10 +105,7 @@ pub(super) async fn register_public_gateway(
         ),
     ));
     protocol.initialize().await.unwrap();
-    protocol.integrate_with_actix_state(
-        Arc::new(ConnectionManager::new()),
-        socket_authorizer().await,
-    );
+    protocol.integrate_with_actix_state(connections, socket_authorizer().await);
     protocol
         .register_gateway_handlers(
             db.clone(),
@@ -122,8 +129,15 @@ pub(super) async fn register_public_gateway(
 
 /// Starts the production WebSocket adapter on a test listener.
 pub(super) async fn start_socket_server(protocol: Arc<ProtocolServer>) -> actix_test::TestServer {
+    start_socket_server_with_connections(protocol, Arc::new(ConnectionManager::new())).await
+}
+
+/// Starts the production WebSocket adapter with the gateway's online connection view.
+pub(super) async fn start_socket_server_with_connections(
+    protocol: Arc<ProtocolServer>,
+    connections: Arc<ConnectionManager>,
+) -> actix_test::TestServer {
     let authorizer = socket_authorizer().await;
-    let connections = Arc::new(ConnectionManager::new());
     actix_test::start(move || {
         let protocol = Arc::clone(&protocol);
         let connections = Arc::clone(&connections);

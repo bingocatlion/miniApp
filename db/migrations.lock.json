@@ -171,6 +171,8 @@
     "im/2026-11-27-000129_0129_im_user_token_authority/down.sql": "e69d1bc4408548de19fbef804df968d85456918b480056cd23de297c4b13a1d4",
     "im/2026-11-27-000129_0129_im_user_token_authority/up.sql": "f96b2a1b6bc26e48daba5b4af41d5be915384cf25ac8ae2687f8deb19d96beb0",
     "im/2026-11-28-000130_0130_p2p_call_certificates/down.sql": "d99b1936a6f66a903371e7a15cf3473068804823f66d9b922d9a574d25b120af",
-    "im/2026-11-28-000130_0130_p2p_call_certificates/up.sql": "3380aa0cec517deb43306768ada0d5a735a8196342bcaea387dd43bc2245284f"
+    "im/2026-11-28-000130_0130_p2p_call_certificates/up.sql": "3380aa0cec517deb43306768ada0d5a735a8196342bcaea387dd43bc2245284f",
+    "im/2026-11-28-000131_0131_p2p_certificate_revocation/down.sql": "d58476a44177e06dee802b45476a902b3293b41f9ac1f1f4d5267869f82d5b5d",
+    "im/2026-11-28-000131_0131_p2p_certificate_revocation/up.sql": "6bac18dd62ad2da8cac45a59ed644a7e84171515456f8a518a4f8a1030cdb45f"
   }
 }

@@ -318,7 +318,7 @@ impl DeviceCertificateStatusService {
 }
 
 /// Decodes the canonical public identifiers authenticated by the certificate signature.
-fn certificate_subject(claims: &DeviceCertificateClaims) -> Option<CertificateSubject> {
+pub(crate) fn certificate_subject(claims: &DeviceCertificateClaims) -> Option<CertificateSubject> {
     let tenant = PublicIdKind::Tenant.decode(&claims.tenant_ref)?;
     let host = PublicIdKind::Host.decode(&claims.host_ref)?;
     let device = PublicIdKind::DeviceKey.decode(&claims.device_key_ref)?;

@@ -20,6 +20,13 @@ use crate::repository::{
     diesel_impl::{tenant_tx::resolve_app_tenant, TenantTx},
     RepositoryError,
 };
+use crate::{
+    p2p::peer_certificate::{
+        read_registered_certificate, registered_certificate_is_active, PeerCertificateScope,
+    },
+    worker::{Clock, SystemClock},
+};
+use std::sync::Arc;
 
 type PooledConn = PooledConnection<ConnectionManager<DbConnection>>;
 
@@ -97,16 +104,26 @@ impl From<diesel::result::Error> for P2pMailboxError {
 #[derive(Clone)]
 pub struct DieselP2pMailboxStore {
     pool: DbPool,
+    clock: Arc<dyn Clock>,
 }
 
 impl DieselP2pMailboxStore {
     /// Connect a mailbox store to the migrated IM schema without running DDL.
     pub fn new(pool: DbPool) -> P2pMailboxResult<Self> {
-        let store = Self { pool };
+        let store = Self {
+            pool,
+            clock: Arc::new(SystemClock),
+        };
         sql_query("SELECT 1 FROM ab_im.p2p_mailbox_items LIMIT 0")
             .execute(&mut store.connection()?)
             .map_err(|err| P2pMailboxError::Storage(format!("check mailbox migration: {err}")))?;
         Ok(store)
+    }
+
+    /// Checks platform sender certificates using the supplied authority clock.
+    pub fn with_clock(mut self, clock: Arc<dyn Clock>) -> Self {
+        self.clock = clock;
+        self
     }
 
     /// Borrows one PostgreSQL connection from the mailbox pool.
@@ -191,7 +208,7 @@ pub(crate) fn write_terminal_batch(
     }) {
         return Err(P2pMailboxError::SenderDenied);
     }
-    authorize_platform_sender(conn, tenant, app_id, sender.0, sender.1)?;
+    authorize_platform_sender(conn, tenant, app_id, sender.0, sender.1, &SystemClock)?;
     for group in items.chunk_by(|left, right| left.target_account_id == right.target_account_id) {
         write_account_batch(
             conn,
@@ -257,7 +274,14 @@ impl P2pMailboxStore for DieselP2pMailboxStore {
             let mut conn = store.connection()?;
             conn.build_transaction().read_committed().run(|conn| {
                 TenantTx::run_with(conn, tenant_id, |conn| {
-                    authorize_platform_sender(conn, tenant_id, app_id, account_id, device_id)?;
+                    authorize_platform_sender(
+                        conn,
+                        tenant_id,
+                        app_id,
+                        account_id,
+                        device_id,
+                        store.clock.as_ref(),
+                    )?;
                     for group in items
                         .chunk_by(|left, right| left.target_account_id == right.target_account_id)
                     {
@@ -434,6 +458,7 @@ fn authorize_platform_sender(
     app: i64,
     account: i64,
     device: i64,
+    clock: &dyn Clock,
 ) -> P2pMailboxResult<()> {
     let authority = sql_query("SELECT mp_im.authorize_mailbox_sender($1,$2,$3,$4) AS allowed")
         .bind::<SqlUuid, _>(tenant)
@@ -449,10 +474,30 @@ fn authorize_platform_sender(
         allowed = authority.allowed,
         "platform mailbox sender checked"
     );
-    authority
-        .allowed
-        .then_some(())
-        .ok_or(P2pMailboxError::SenderDenied)
+    if !authority.allowed {
+        return Err(P2pMailboxError::SenderDenied);
+    }
+    let scope = PeerCertificateScope {
+        tenant,
+        app,
+        account,
+        device,
+    };
+    let proof = read_registered_certificate(conn, scope).map_err(|_| {
+        tracing::warn!("mailbox sender proof lookup failed");
+        P2pMailboxError::SenderAuthorityUnavailable
+    })?;
+    if let Some(proof) = proof {
+        let live =
+            registered_certificate_is_active(conn, scope, &proof, clock.now()).map_err(|_| {
+                tracing::warn!("mailbox sender proof status unavailable");
+                P2pMailboxError::SenderAuthorityUnavailable
+            })?;
+        if !live {
+            return Err(P2pMailboxError::SenderDenied);
+        }
+    }
+    Ok(())
 }
 
 /// Serializes writes for one account, then checks the resulting usage before releasing its lock.

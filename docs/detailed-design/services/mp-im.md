@@ -607,7 +607,7 @@ PostgreSQL 的旧版会话接口按宿主映射进入 `TenantTx::run_for_app`。
 
 `p2p.peerRegister` 在持久化前核对连接对应的平台租户、宿主、用户和设备，验证平台证书签名、设备端点签名及在线状态。无效证明返回 `PERMISSION_DENIED`（2）。授权依赖不可用时返回 `UNAVAILABLE`（8）。使用证书原文和设备签名构造请求。
 
-`0112_peer_active_device_binding` 在读取证书状态缓存前从 PostgreSQL 检查当前设备密钥。R4 提交后，即使同一证书已有缓存的有效状态，新注册仍返回 `PERMISSION_DENIED`（2）。
+`0112_peer_active_device_binding` 从 PostgreSQL 检查当前设备密钥。注册从主库复核证书状态，R4 吊销或设备公钥更换提交后，旧证书返回 `PERMISSION_DENIED`（2）。
 
 ```rust
 let request = P2pPeerRegisterRequest {
@@ -624,9 +624,11 @@ let request = P2pPeerRegisterRequest {
 
 `p2p.peerList` 的 `account_id` 省略或为 0 时返回当前 app 的在线对等端。正数可限定到该 app 内的一个账号。`p2p.peerList` 和 `p2p.peerGetEndpoint` 均由服务端比较调用账号与目标账号后返回 `same_user`。已到期的记录从列表移除，端点查询返回 `online=false`。注册给出非正数或溢出的 TTL 时返回 `VALIDATION_FAILED`（4）。
 
-启用 `im` 后，`worker` 和 `all` 角色通过 `p2p_peer_revocation` 每 30 秒清理已吊销设备的对等端。任务按同一租户和宿主关联设备记录，使用已有 PostgreSQL 租约，每事务最多删除 1,000 条。跨租户清理函数随 `0110_p2p_peer_revocation` 安装，仅 IM worker 角色获执行权限。
+启用 `im` 后，`worker` 和 `all` 角色通过 `p2p_peer_revocation` 在空闲时每 30 秒检查已吊销设备和已登记证书。任务按租户和宿主读取当前 F3 证书状态，使用已有 PostgreSQL 租约，每事务最多处理 1,000 条，满批后立即继续。跨租户设备清理函数随 `0110_p2p_peer_revocation` 安装。`0131` 增加精确证书版本的删除能力，仅 IM worker 角色获执行权限。
 
 `0111_p2p_peer_revocation_delivery` 在删除事务内记录无端点凭据的失效事件，保留 5 分钟供各节点读取。IM 节点只读取当前有认证业务连接的 app，常规每秒拉取一次，单 app 每批 256 条。收到满批后立即轮询。节点以连接的 app 身份发送 Wire2 `UpdateP2pPeerExpired`，其中 `reason=device_revoked`。其他 app 与文件传输连接不接收该事件。节点短时失去数据库连接时可续读尚在保留期内的记录。
+
+例如设备更换 Ed25519 公钥后，worker 用现有证书核对新公钥并删除失效的发现记录。同宿主在线设备收到失效事件。设备重新换取证书并完成注册后，节点跳过排队中的旧失效事件。
 
 进入离线邮箱的通话信令使用服务端接收时间，60 秒后查询即隐藏该条信令。下发确认的 `acked_at` 与该记录的创建时间一致。
 
@@ -643,6 +645,8 @@ let request = P2pPeerRegisterRequest {
 `p2p.mailboxAckDelete` 按首次出现的次序处理请求 ID。`deleted_item_ids` 来自当次删除结果，其余请求 ID 进入 `missing_item_ids`。PostgreSQL 使用一条 `DELETE … RETURNING`，内存用同一互斥区删除并收集结果。
 
 PostgreSQL 的 `p2p.mailboxPutBatch` 在写事务内调用 `0109_p2p_mailbox_sender` 提供的租户范围检查。发送方需绑定活跃设备和活跃账号，宿主和租户均须活跃且允许 `p2p`。设备行共享锁覆盖整批写入，与吊销同一设备的更新互斥。失效身份返回 `PERMISSION_DENIED`（2），授权查询故障返回 `UNAVAILABLE`（8）。
+
+发送设备已有登记证书时，邮箱写入在持有设备行共享锁期间查主库复核该证书。发现记录清理后保留证书，以继续拒绝旧证明。新证书验证通过后替换同一设备的原证明。
 
 每个 app 下的接收账号共享 100 MiB 邮箱密文配额。单设备、单条密文及单条文件引用各采用同一上限。RPC 使用实际密文字节计费，仓储兼容旧数据并采用历史记账和实际大小中的较大值。PostgreSQL 按 app 与账号稳定排序并取得事务级锁，在同一读已提交事务中写入并检查替换后的配额，任一超额回滚整批。内存仓储在同一互斥区检查并提交整个批次。
 

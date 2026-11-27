@@ -55,14 +55,19 @@ pub(crate) fn unavailable(stage: &'static str) -> ProtocolError {
 
 #[cfg(feature = "diesel-backend")]
 pub use postgres::PostgresPeerRegistrationAuthority;
+#[cfg(feature = "diesel-backend")]
+pub(crate) use postgres::{
+    read_registered_certificate, registered_certificate_is_active, PeerCertificateScope,
+};
 
 #[cfg(feature = "diesel-backend")]
 mod postgres {
     use std::sync::Arc;
 
+    use chrono::{DateTime, Utc};
     use diesel::{
         sql_types::{BigInt, Text, Uuid as SqlUuid},
-        OptionalExtension, QueryableByName, RunQueryDsl,
+        OptionalExtension, PgConnection, QueryableByName, RunQueryDsl,
     };
     use mp_kernel::{
         device_certificate::{SignedDeviceCertificate, VerifiedDeviceCertificate},
@@ -75,12 +80,16 @@ mod postgres {
         db::DbPool,
         repository::{
             diesel_impl::{
-                device_certificate_keys::DeviceCertificateKeyRepository, peer_certificate_binding,
+                device_certificate_keys::{DeviceCertificateKey, DeviceCertificateKeyRepository},
+                device_certificate_status::{self, CertificateAuthorityState},
+                peer_certificate_binding,
                 tenant_tx::TenantTx,
             },
             RepositoryError,
         },
-        services::device_certificate::{DeviceCertificateStatus, DeviceCertificateStatusService},
+        services::device_certificate::{
+            certificate_subject, DeviceCertificateStatus, DeviceCertificateStatusService,
+        },
         worker::Clock,
     };
 
@@ -95,6 +104,110 @@ mod postgres {
     struct CertificateRow {
         #[diesel(sql_type = Text)]
         certificate: String,
+    }
+
+    /// Exact platform certificate binding on an IM application.
+    #[derive(Clone, Copy)]
+    pub(crate) struct PeerCertificateScope {
+        pub tenant: Uuid,
+        pub app: i64,
+        pub account: i64,
+        pub device: i64,
+    }
+
+    /// Reads only the proof for the verified tenant, app and IM device.
+    pub(crate) fn read_registered_certificate(
+        connection: &mut PgConnection,
+        scope: PeerCertificateScope,
+    ) -> Result<Option<String>, RepositoryError> {
+        TenantTx::run(connection, scope.tenant, |connection| {
+            Ok(diesel::sql_query(
+                "SELECT certificate FROM ab_im.p2p_call_certificates
+                 WHERE tenant_id=$1 AND app_id=$2 AND account_id=$3 AND device_id=$4",
+            )
+            .bind::<SqlUuid, _>(scope.tenant)
+            .bind::<BigInt, _>(scope.app)
+            .bind::<BigInt, _>(scope.account)
+            .bind::<BigInt, _>(scope.device)
+            .get_result::<CertificateRow>(connection)
+            .optional()?
+            .map(|row| row.certificate))
+        })
+    }
+
+    /// Rechecks an already stored proof against the current primary authority.
+    pub(crate) fn registered_certificate_is_active(
+        connection: &mut PgConnection,
+        scope: PeerCertificateScope,
+        raw: &str,
+        now: DateTime<Utc>,
+    ) -> Result<bool, RepositoryError> {
+        let Ok(certificate) = SignedDeviceCertificate::decode(raw) else {
+            return Ok(false);
+        };
+        let kid = &certificate.payload.claims().kid;
+        let Some((binding, key)) = read_trust(connection, scope, kid, now)? else {
+            return Ok(false);
+        };
+        let Some(verified) = verify_claims(&certificate, scope, &binding, &key, now) else {
+            return Ok(false);
+        };
+        let claims = verified.claims();
+        let subject = certificate_subject(claims)
+            .ok_or_else(|| RepositoryError::Validation("registered certificate subject".into()))?;
+        let not_before = DateTime::from_timestamp(claims.not_before, 0)
+            .ok_or_else(|| RepositoryError::Validation("registered certificate start".into()))?;
+        Ok(
+            device_certificate_status::read(connection, &subject, not_before, now)?
+                == CertificateAuthorityState::Active,
+        )
+    }
+
+    /// Loads the host/device binding and currently eligible issuer from the primary.
+    fn read_trust(
+        connection: &mut PgConnection,
+        scope: PeerCertificateScope,
+        kid: &str,
+        now: DateTime<Utc>,
+    ) -> Result<
+        Option<(
+            peer_certificate_binding::PeerCertificateBinding,
+            DeviceCertificateKey,
+        )>,
+        RepositoryError,
+    > {
+        let Some(binding) = peer_certificate_binding::read(
+            connection,
+            scope.tenant,
+            scope.app,
+            scope.account,
+            scope.device,
+        )?
+        else {
+            return Ok(None);
+        };
+        let key = DeviceCertificateKeyRepository::verification_key(connection, now, kid)?;
+        Ok(key.map(|key| (binding, key)))
+    }
+
+    /// Verifies issuer, tenant, host, account and device using the current mapping.
+    fn verify_claims<'a>(
+        certificate: &'a SignedDeviceCertificate,
+        scope: PeerCertificateScope,
+        binding: &peer_certificate_binding::PeerCertificateBinding,
+        key: &DeviceCertificateKey,
+        now: DateTime<Utc>,
+    ) -> Option<VerifiedDeviceCertificate<'a>> {
+        let tenant_ref = PublicIdKind::Tenant.encode(scope.tenant.as_u128());
+        let host_ref = PublicIdKind::Host.encode(binding.host_app_id.as_u128());
+        let verified = certificate
+            .verify(&key.public_key, &tenant_ref, &host_ref, now.timestamp())
+            .ok()?;
+        let claims = verified.claims();
+        (claims.user_ref == PublicIdKind::EndUser.encode(binding.user_id.as_u128())
+            && claims.device_key_ref
+                == PublicIdKind::DeviceKey.encode(binding.device_key_id.as_u128()))
+        .then_some(verified)
     }
 
     impl PostgresPeerRegistrationAuthority {
@@ -117,37 +230,24 @@ mod postgres {
             certificate: &'a SignedDeviceCertificate,
         ) -> ProtocolResult<VerifiedDeviceCertificate<'a>> {
             let kid = certificate.payload.claims().kid.clone();
+            let scope = PeerCertificateScope {
+                tenant,
+                app,
+                account,
+                device,
+            };
             let pool = self.pool.clone();
             let now = self.clock.now();
             let authority = tokio::task::spawn_blocking(move || {
                 let mut connection = pool.get()?;
-                let Some(binding) =
-                    peer_certificate_binding::read(&mut connection, tenant, app, account, device)?
-                else {
-                    return Ok(None);
-                };
-                let key =
-                    DeviceCertificateKeyRepository::verification_key(&mut connection, now, &kid)?;
-                Ok(key.map(|key| (binding, key)))
+                read_trust(&mut connection, scope, &kid, now)
             })
             .await
             .map_err(|_| unavailable("database task"))?
             .map_err(|_: RepositoryError| unavailable("certificate binding"))?
             .ok_or_else(denied)?;
             let (binding, key) = authority;
-            let tenant_ref = PublicIdKind::Tenant.encode(tenant.as_u128());
-            let host_ref = PublicIdKind::Host.encode(binding.host_app_id.as_u128());
-            let verified = certificate
-                .verify(&key.public_key, &tenant_ref, &host_ref, now.timestamp())
-                .map_err(|_| denied())?;
-            let claims = verified.claims();
-            if claims.user_ref != PublicIdKind::EndUser.encode(binding.user_id.as_u128())
-                || claims.device_key_ref
-                    != PublicIdKind::DeviceKey.encode(binding.device_key_id.as_u128())
-            {
-                return Err(denied());
-            }
-            Ok(verified)
+            verify_claims(certificate, scope, &binding, &key, now).ok_or_else(denied)
         }
     }
 
@@ -180,7 +280,7 @@ mod postgres {
                 .map_err(|_| denied())?;
             if self
                 .status
-                .status(&verified)
+                .status_from_primary(&verified)
                 .await
                 .map_err(|_| unavailable("online status"))?
                 != DeviceCertificateStatus::Valid
@@ -225,28 +325,22 @@ mod postgres {
             device_id: i64,
         ) -> ProtocolResult<()> {
             let tenant = tenant_for_app(context, app_id)?;
+            let scope = PeerCertificateScope {
+                tenant,
+                app: app_id,
+                account: account_id,
+                device: device_id,
+            };
             let pool = self.pool.clone();
             let stored = tokio::task::spawn_blocking(move || {
                 let mut connection = pool.get()?;
-                TenantTx::run(&mut connection, tenant, |connection| {
-                    Ok(diesel::sql_query(
-                        "SELECT certificate FROM ab_im.p2p_call_certificates
-                         WHERE tenant_id=$1 AND app_id=$2 AND account_id=$3 AND device_id=$4",
-                    )
-                    .bind::<SqlUuid, _>(tenant)
-                    .bind::<BigInt, _>(app_id)
-                    .bind::<BigInt, _>(account_id)
-                    .bind::<BigInt, _>(device_id)
-                    .get_result::<CertificateRow>(connection)
-                    .optional()?)
-                })
+                read_registered_certificate(&mut connection, scope)
             })
             .await
             .map_err(|_| unavailable("call certificate task"))?
             .map_err(|_: RepositoryError| unavailable("call certificate lookup"))?
             .ok_or_else(denied)?;
-            let certificate =
-                SignedDeviceCertificate::decode(&stored.certificate).map_err(|_| denied())?;
+            let certificate = SignedDeviceCertificate::decode(&stored).map_err(|_| denied())?;
             let verified = self
                 .verify_binding(tenant, app_id, account_id, device_id, &certificate)
                 .await?;

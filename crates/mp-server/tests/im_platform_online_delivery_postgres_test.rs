@@ -15,7 +15,7 @@ use awc::ws::{Frame, Message as WsMessage};
 use chrono::Utc;
 use diesel::connection::SimpleConnection;
 use diesel::r2d2::{ConnectionManager, Pool};
-use diesel::{Connection, PgConnection};
+use diesel::{Connection, PgConnection, RunQueryDsl};
 use ed25519_dalek::{Signer, SigningKey};
 use futures_util::{Sink, SinkExt, Stream, StreamExt};
 use im_protocol::protocol::{
@@ -24,11 +24,12 @@ use im_protocol::protocol::{
     MessagesSendRequest, MessagesSendResponse, P2pCallDeviceTarget, P2pCallGetStateRequest,
     P2pCallGetStateResponse, P2pCallHangupRequest, P2pCallRejectRequest, P2pCallRequestRequest,
     P2pCallRequestResponse, P2pDevicePeer, P2pEndpointInfo, P2pMailboxGetStateRequest,
-    P2pMailboxGetStateResponse, P2pMailboxPullRequest, P2pMailboxPullResponse, P2pPayloadTypeValue,
+    P2pMailboxGetStateResponse, P2pMailboxItem, P2pMailboxPullRequest, P2pMailboxPullResponse,
+    P2pMailboxPutBatchRequest, P2pPayloadTypeValue, P2pPeerListRequest, P2pPeerListResponse,
     P2pPeerRegisterRequest, P2pRouteValue, TextContent,
 };
 use im_protocol::wire2::{
-    control::{session_state, ClientAuth, ClientOffer, MESSAGE_ENVELOPE_V2},
+    control::{error_code, session_state, ClientAuth, ClientOffer, MESSAGE_ENVELOPE_V2},
     keys::x25519_public,
     prologue::TransportKind,
     uk, ClientHandshakeConfig, Fields, SessionHandle, WireMessage,
@@ -40,6 +41,7 @@ use mp_sdk_core::p2p::{
 };
 use mp_server::config::AppConfig;
 use mp_server::messaging::{
+    connection_manager::ConnectionManager as OnlineConnectionManager,
     protocol_server::{ProtocolServer, ProtocolServerConfig},
     protocol_storage::SharedServerStorage,
     push_bridge::ConnectionManagerPushBridge,
@@ -76,6 +78,7 @@ static UPDATES_ENV: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 enum Scenario {
     Delivery,
     CallSignaling,
+    PeerCertificateRevocation,
     #[cfg(feature = "redis-cache")]
     CrossGatewayCall,
     RevocationSweep,
@@ -92,6 +95,11 @@ impl Scenario {
             Self::CrossGatewayCall => true,
             _ => false,
         }
+    }
+
+    /// The call and revocation contracts both start with registered, signed peers.
+    fn requires_peers(self) -> bool {
+        self.call_signaling() || self == Self::PeerCertificateRevocation
     }
 }
 
@@ -335,6 +343,7 @@ fn message_envelope(push: &WireMessage) -> Option<MessageEnvelope> {
 async fn read_update<S, E, T>(
     socket: &mut S,
     session: &SessionHandle,
+    deadline: Duration,
     decode: impl Fn(uk_update::Kind) -> Option<T>,
 ) -> T
 where
@@ -342,11 +351,14 @@ where
     S::Error: std::fmt::Debug,
     E: std::fmt::Debug,
 {
-    tokio::time::timeout(Duration::from_secs(3), async {
+    tokio::time::timeout(deadline, async {
         loop {
-            let opened = session
-                .open(&wire2_socket::read_binary(socket).await)
-                .unwrap();
+            let frame = match socket.next().await.expect("connected WebSocket").unwrap() {
+                Frame::Binary(frame) => frame,
+                Frame::Ping(_) | Frame::Pong(_) => continue,
+                other => panic!("unexpected WebSocket frame {other:?}"),
+            };
+            let opened = session.open(&frame).unwrap();
             for frame in opened.outbound {
                 socket.send(WsMessage::Binary(frame.into())).await.unwrap();
             }
@@ -363,7 +375,7 @@ where
         }
     })
     .await
-    .expect("online device receives the call update")
+    .expect("online device receives the requested Wire2 update")
 }
 
 /// Starts both platform sessions through OAuth and receives a committed DM on a live Noise connection.
@@ -376,6 +388,12 @@ async fn should_deliver_text_when_both_users_online() {
 #[actix_web::test]
 async fn should_relay_call_signaling_to_the_online_device() {
     exercise_two_host_users(Scenario::CallSignaling).await;
+}
+
+/// Removes the old proof after rotation while the device key row stays active.
+#[actix_web::test]
+async fn should_remove_peer_within_60s_when_cert_revoked() {
+    exercise_two_host_users(Scenario::PeerCertificateRevocation).await;
 }
 
 /// Delivers call updates across two real Redis-connected Wire2 gateways.
@@ -448,7 +466,7 @@ async fn exercise_two_host_users(scenario: Scenario) {
     let create_gateway = || {
         let config = gateway_config.clone();
         let im_pool = im_pool.clone();
-        let gateway_pool = if scenario.call_signaling() {
+        let gateway_pool = if scenario.requires_peers() {
             im_pool.clone()
         } else {
             service_pool.clone()
@@ -463,15 +481,17 @@ async fn exercise_two_host_users(scenario: Scenario) {
             .await
             .unwrap();
             protocol.set_device_profile_pool(im_pool);
-            wire2_socket::register_public_gateway(
+            let connections = Arc::new(OnlineConnectionManager::new());
+            wire2_socket::register_public_gateway_with_connections(
                 &mut protocol,
                 Arc::new(DatabaseManager::with_diesel_pool(gateway_pool)),
+                connections.clone(),
             )
             .await;
-            Arc::new(protocol)
+            (Arc::new(protocol), connections)
         }
     };
-    let protocol = create_gateway().await;
+    let (protocol, connections) = create_gateway().await;
     let message_server = Arc::clone(protocol.message_server());
     let pinned = message_server
         .read()
@@ -509,7 +529,7 @@ async fn exercise_two_host_users(scenario: Scenario) {
         let keys = CacheKeyspace::new("test", Some(&prefix)).unwrap();
         let channel = keys.key("mp:im:cluster:push").unwrap();
         let cache = CacheClient::open(&endpoint, keys).unwrap();
-        let remote = create_gateway().await;
+        let (remote, remote_connections) = create_gateway().await;
         for (node, protocol) in [(10, &protocol), (11, &remote)] {
             let registry = RedisClusterRegistry::new(
                 &endpoint,
@@ -540,15 +560,19 @@ async fn exercise_two_host_users(scenario: Scenario) {
             .key_manager()
             .pinned_key()
             .unwrap();
-        let socket_server = wire2_socket::start_socket_server(remote.clone()).await;
+        let socket_server =
+            wire2_socket::start_socket_server_with_connections(remote.clone(), remote_connections)
+                .await;
         Some((remote, socket_server, server_key))
     } else {
         None
     };
-    if scenario != Scenario::Delivery && !scenario.call_signaling() {
+    if scenario != Scenario::Delivery && !scenario.requires_peers() {
         protocol.start_shared().await.unwrap();
     }
-    let gateway = wire2_socket::start_socket_server(Arc::clone(&protocol)).await;
+    let gateway =
+        wire2_socket::start_socket_server_with_connections(Arc::clone(&protocol), connections)
+            .await;
 
     let keys = tempfile::tempdir().unwrap();
     let wrap_file = keys.path().join("wrapper");
@@ -576,7 +600,7 @@ async fn exercise_two_host_users(scenario: Scenario) {
             .unwrap()
             .unwrap(),
     );
-    if scenario.call_signaling() {
+    if scenario.requires_peers() {
         DeviceCertificateKeyRepository::activate(
             &mut seed,
             "fixture:call-signaling",
@@ -611,6 +635,8 @@ async fn exercise_two_host_users(scenario: Scenario) {
     .await;
 
     let mut users = Vec::new();
+    let mut registrations = Vec::new();
+    let mut device_tokens = Vec::new();
     for (index, name) in ["sender", "recipient"].into_iter().enumerate() {
         let signer = SigningKey::from_bytes(&[index as u8 + 31; 32]);
         let device = bind_user(
@@ -703,33 +729,36 @@ async fn exercise_two_host_users(scenario: Scenario) {
             Vec::new(),
         )
         .await;
-        if scenario.call_signaling() {
+        if scenario.requires_peers() {
             let endpoint_id = format!("call-endpoint-{index}");
             let endpoint_sig = signer.sign(endpoint_id.as_bytes()).to_bytes().to_vec();
+            let registration = P2pPeerRegisterRequest {
+                peer: Some(P2pDevicePeer {
+                    app_id: APP_ID,
+                    account_id: user_id,
+                    device_id,
+                    endpoint: Some(P2pEndpointInfo {
+                        endpoint_id,
+                        endpoint_ticket: "fixture-ticket".into(),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                }),
+                ttl_seconds: 60,
+                device_cert: credentials["device_certificate"].as_str().unwrap().into(),
+                endpoint_sig,
+            }
+            .encode_to_vec();
             call(
                 &mut socket,
                 &session,
                 7,
                 ApiMethodId::ApiP2pPeerregister,
-                P2pPeerRegisterRequest {
-                    peer: Some(P2pDevicePeer {
-                        app_id: APP_ID,
-                        account_id: user_id,
-                        device_id,
-                        endpoint: Some(P2pEndpointInfo {
-                            endpoint_id,
-                            endpoint_ticket: "fixture-ticket".into(),
-                            ..Default::default()
-                        }),
-                        ..Default::default()
-                    }),
-                    ttl_seconds: 60,
-                    device_cert: credentials["device_certificate"].as_str().unwrap().into(),
-                    endpoint_sig,
-                }
-                .encode_to_vec(),
+                registration.clone(),
             )
             .await;
+            registrations.push(registration);
+            device_tokens.push(device);
         }
         users.push((
             user_id,
@@ -739,13 +768,254 @@ async fn exercise_two_host_users(scenario: Scenario) {
             (socket_url, handshake, authentication),
         ));
     }
-    let [(sender, sender_device, sender_socket, sender_session, _), (recipient, recipient_device, recipient_socket, recipient_session, reconnect)] =
+    let [(sender, sender_device, sender_socket, sender_session, sender_reconnect), (recipient, recipient_device, recipient_socket, recipient_session, reconnect)] =
         users.as_mut_slice()
     else {
         panic!("two users connected")
     };
     assert_ne!(sender, recipient);
     assert_ne!(sender_device, recipient_device);
+
+    if scenario == Scenario::PeerCertificateRevocation {
+        use mp_server::p2p::peer_revocation::{
+            recent_revocations_for_app, P2pPeerRevocationWorker,
+        };
+        use mp_server::roles::RoleSet;
+        use mp_server::worker::{start_for_roles, Worker, WorkerCtx, WorkerError};
+        use tokio_util::sync::CancellationToken;
+
+        let list_request = P2pPeerListRequest {
+            app_id: APP_ID,
+            account_id: 0,
+            online_only: true,
+        }
+        .encode_to_vec();
+        let before = call(
+            recipient_socket,
+            recipient_session,
+            8,
+            ApiMethodId::ApiP2pPeerlist,
+            list_request.clone(),
+        )
+        .await;
+        assert_eq!(
+            P2pPeerListResponse::decode(before.as_slice())
+                .unwrap()
+                .peers
+                .len(),
+            2
+        );
+
+        let worker_login = format!("p2p_peer_worker_{}", Uuid::now_v7().simple());
+        seed.batch_execute(&format!(
+            "CREATE ROLE {worker_login} LOGIN NOSUPERUSER NOBYPASSRLS;
+             GRANT mp_platform_app TO {worker_login};
+             GRANT ab_im_worker TO {worker_login} WITH INHERIT FALSE, SET TRUE;"
+        ))
+        .unwrap();
+        let mut worker_url = url::Url::parse(&url).unwrap();
+        worker_url.set_username(&worker_login).unwrap();
+        worker_url.set_password(None).unwrap();
+        let worker_pool = Pool::builder()
+            .max_size(2)
+            .build(ConnectionManager::new(worker_url.as_str()))
+            .unwrap();
+        // Observe the first completed tick so rotation exercises the next scheduled sweep.
+        struct ObservedWorker {
+            inner: P2pPeerRevocationWorker,
+            completed: tokio::sync::mpsc::UnboundedSender<usize>,
+        }
+        #[async_trait::async_trait]
+        impl Worker for ObservedWorker {
+            fn name(&self) -> &'static str {
+                self.inner.name()
+            }
+            fn domain(&self) -> &'static str {
+                self.inner.domain()
+            }
+            fn interval(&self) -> Duration {
+                self.inner.interval()
+            }
+            async fn tick(&self, context: &WorkerCtx) -> Result<usize, WorkerError> {
+                let handled = self.inner.tick(context).await?;
+                let _ = self.completed.send(handled);
+                Ok(handled)
+            }
+        }
+        let (completed, mut ticks) = tokio::sync::mpsc::unbounded_channel();
+        let worker: Arc<dyn Worker> = Arc::new(ObservedWorker {
+            inner: P2pPeerRevocationWorker::default(),
+            completed,
+        });
+        let cancel = CancellationToken::new();
+        let _cancel_on_exit = cancel.clone().drop_guard();
+        let tasks = start_for_roles(
+            &RoleSet::parse("worker").unwrap(),
+            &[worker],
+            worker_pool,
+            cancel.clone(),
+        );
+        tokio::time::timeout(Duration::from_secs(3), ticks.recv())
+            .await
+            .expect("first scheduled worker tick")
+            .unwrap();
+        let replacement = SigningKey::from_bytes(&[0x6c; 32]);
+        let changed = diesel::sql_query(format!(
+            "UPDATE mp_auth.device_key SET public_key=decode('{}','hex')
+             WHERE state='active' AND id=(SELECT device_key_id FROM ab_im.device_ids WHERE device_id={sender_device})",
+            hex::encode(replacement.verifying_key().to_bytes())
+        )).execute(&mut seed).unwrap();
+        assert_eq!(
+            changed, 1,
+            "the device key remains active but its old certificate is invalid"
+        );
+        let started = std::time::Instant::now();
+        assert_eq!(
+            call_result(
+                sender_socket,
+                sender_session,
+                8,
+                ApiMethodId::ApiP2pPeerregister,
+                registrations[0].clone()
+            )
+            .await,
+            Err(error_code::PERMISSION_DENIED as i32)
+        );
+        let now = Utc::now().timestamp_millis();
+        let put = P2pMailboxPutBatchRequest {
+            items: vec![P2pMailboxItem {
+                app_id: APP_ID,
+                item_id: "rotated-proof-test".into(),
+                sender_account_id: *sender,
+                sender_device_id: *sender_device,
+                target_account_id: *recipient,
+                target_device_id: *recipient_device,
+                payload_type: P2pPayloadTypeValue::P2pPayloadEncryptedMessage as i32,
+                encrypted_payload: vec![1],
+                created_at: now,
+                expires_at: now + 60_000,
+                ..Default::default()
+            }],
+        }
+        .encode_to_vec();
+        assert_eq!(
+            call_result(
+                sender_socket,
+                sender_session,
+                9,
+                ApiMethodId::ApiP2pMailboxputbatch,
+                put.clone()
+            )
+            .await,
+            Err(error_code::PERMISSION_DENIED as i32)
+        );
+        let invalidated = read_update(
+            recipient_socket,
+            recipient_session,
+            Duration::from_secs(58),
+            |kind| match kind {
+                uk_update::Kind::UpdateP2pPeerExpired(update) => Some(update),
+                _ => None,
+            },
+        )
+        .await;
+        let elapsed = started.elapsed();
+        assert!(
+            elapsed < Duration::from_secs(60),
+            "invalidation took {elapsed:?}"
+        );
+        eprintln!("same-host peer invalidation received after {elapsed:.2?}");
+        let invalidated = invalidated.peer.unwrap();
+        assert_eq!(
+            (
+                invalidated.app_id,
+                invalidated.account_id,
+                invalidated.device_id
+            ),
+            (APP_ID, *sender, *sender_device)
+        );
+        let after = call(
+            recipient_socket,
+            recipient_session,
+            9,
+            ApiMethodId::ApiP2pPeerlist,
+            list_request,
+        )
+        .await;
+        let peers = P2pPeerListResponse::decode(after.as_slice()).unwrap().peers;
+        assert_eq!(
+            peers.iter().map(|peer| peer.device_id).collect::<Vec<_>>(),
+            [*recipient_device]
+        );
+        let device_token = &device_tokens[0];
+        let (_, handshake, _) = sender_reconnect;
+        let x25519 = x25519_public(&handshake.client_static_private);
+        let proof = mp_kernel::im_device_proof::signing_input(&device_token.hash(), &x25519);
+        let renewed = test::call_service(
+            &oauth,
+            test::TestRequest::post()
+                .uri("/oauth2/im:credentials")
+                .insert_header((
+                    header::AUTHORIZATION,
+                    format!("Device {}", device_token.expose()),
+                ))
+                .insert_header(("X-Wire2-Device-Key", hex::encode(x25519)))
+                .insert_header((
+                    "X-Wire2-Device-Proof",
+                    hex::encode(replacement.sign(&proof).to_bytes()),
+                ))
+                .set_json(serde_json::json!({}))
+                .to_request(),
+        )
+        .await;
+        assert_eq!(renewed.status().as_u16(), 200);
+        let renewed: Value = test::read_body_json(renewed).await;
+        let mut registration = P2pPeerRegisterRequest::decode(registrations[0].as_slice()).unwrap();
+        registration.device_cert = renewed["data"]["device_certificate"]
+            .as_str()
+            .unwrap()
+            .into();
+        let endpoint = &registration
+            .peer
+            .as_ref()
+            .unwrap()
+            .endpoint
+            .as_ref()
+            .unwrap()
+            .endpoint_id;
+        registration.endpoint_sig = replacement.sign(endpoint.as_bytes()).to_bytes().to_vec();
+        call(
+            sender_socket,
+            sender_session,
+            10,
+            ApiMethodId::ApiP2pPeerregister,
+            registration.encode_to_vec(),
+        )
+        .await;
+        call(
+            sender_socket,
+            sender_session,
+            11,
+            ApiMethodId::ApiP2pMailboxputbatch,
+            put,
+        )
+        .await;
+        assert!(
+            recent_revocations_for_app(&im_pool, APP_ID, 0)
+                .await
+                .unwrap()
+                .is_empty(),
+            "a queued invalidation must not hide an already renewed peer"
+        );
+        cancel.cancel();
+        for task in tasks {
+            task.await.unwrap();
+        }
+        close_socket(sender_socket).await;
+        close_socket(recipient_socket).await;
+        gateway.stop().await;
+        return;
+    }
 
     if scenario.call_signaling() {
         let call_id = "online-certified-call";
@@ -782,10 +1052,15 @@ async fn exercise_two_host_users(scenario: Scenario) {
             panic!("one target receipt")
         };
         assert_eq!(ack.route, P2pRouteValue::P2pRouteRelay as i32);
-        let signal = read_update(recipient_socket, recipient_session, |kind| match kind {
-            uk_update::Kind::UpdateP2pCallSignal(update) => update.signal,
-            _ => None,
-        })
+        let signal = read_update(
+            recipient_socket,
+            recipient_session,
+            Duration::from_secs(3),
+            |kind| match kind {
+                uk_update::Kind::UpdateP2pCallSignal(update) => update.signal,
+                _ => None,
+            },
+        )
         .await;
         assert_eq!(signal.call_id, call_id);
         assert_eq!(signal.encrypted_signal, offer);
@@ -842,10 +1117,15 @@ async fn exercise_two_host_users(scenario: Scenario) {
             .encode_to_vec(),
         )
         .await;
-        let rejected = read_update(sender_socket, sender_session, |kind| match kind {
-            uk_update::Kind::UpdateP2pCallState(update) => Some(update),
-            _ => None,
-        })
+        let rejected = read_update(
+            sender_socket,
+            sender_session,
+            Duration::from_secs(3),
+            |kind| match kind {
+                uk_update::Kind::UpdateP2pCallState(update) => Some(update),
+                _ => None,
+            },
+        )
         .await;
         assert_eq!(
             (rejected.call_id.as_str(), rejected.state.as_str()),
@@ -875,10 +1155,15 @@ async fn exercise_two_host_users(scenario: Scenario) {
             .encode_to_vec(),
         )
         .await;
-        let ended = read_update(recipient_socket, recipient_session, |kind| match kind {
-            uk_update::Kind::UpdateP2pCallState(update) => Some(update),
-            _ => None,
-        })
+        let ended = read_update(
+            recipient_socket,
+            recipient_session,
+            Duration::from_secs(3),
+            |kind| match kind {
+                uk_update::Kind::UpdateP2pCallState(update) => Some(update),
+                _ => None,
+            },
+        )
         .await;
         assert_eq!(
             (ended.call_id.as_str(), ended.state.as_str()),

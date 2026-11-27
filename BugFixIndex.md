@@ -226,3 +226,4 @@
 | 2026-11-28 | BF-20261128-07 | 在线通话邀请只入邮箱且拒绝缺少通知 | IM P2P 通话 | 通话服务未接入已认证 Wire2 连接 | 两个 OAuth 凭据与真实 Noise 会话验证在线和离线分支 | [详情](docs/bugfix/BugFix-20261128-p2p-call-local-relay.md) |
 | 2026-11-28 | BF-20261128-08 | 跨网关在线的设备仍走离线邮箱 | IM P2P 通话 | 通话路由仅查询本节点连接 | 双网关 Redis、OAuth、Noise 合同 | [详情](docs/bugfix/BugFix-20261128-p2p-call-cluster-relay.md) |
 | 2026-11-28 | BF-20261128-09 | 离线设备收不到通话拒绝或挂断终态 | IM P2P 通话 | 终态只写状态表并尝试在线推送，SDK 缺少邮箱终态处理 | PG17、真实 Wire2 重连、SDK 入库与确认删除 | [详情](docs/bugfix/BugFix-20261128-p2p-offline-terminal.md) |
+| 2026-11-28 | BF-20261128-10 | 设备更换公钥后旧证书继续保留发现记录 | IM P2P 证书 | 清理依据设备行状态，邮箱仅核对设备会话 | 受限 PG17 worker 与同宿主 Wire2 连接 | [详情](docs/bugfix/BugFix-20261128-p2p-certificate-revocation.md) |

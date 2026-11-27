@@ -868,7 +868,9 @@ async fn main() -> std::io::Result<()> {
             available.push(Arc::new(cleaner));
         }
         #[cfg(feature = "im")]
-        available.push(Arc::new(p2p::peer_revocation::P2pPeerRevocationWorker));
+        available.push(Arc::new(
+            p2p::peer_revocation::P2pPeerRevocationWorker::default(),
+        ));
         #[cfg(feature = "im")]
         available.push(Arc::new(
             messaging::device_ready::DeviceReadyHooks::default().into_worker(),
