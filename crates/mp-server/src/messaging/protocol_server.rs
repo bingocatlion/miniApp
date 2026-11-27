@@ -117,7 +117,7 @@ use crate::repository::UserRepository;
 use crate::repository::{
     AuthSessionOutboxRepository, AuthorizationPolicyEventOutboxRepository,
     AuthorizationPolicyExpiryRepository, DatabaseBackend, DatabaseManager,
-    DeviceTokenEndpointRepository, ModerationReportOutboxRepository, RepositoryError,
+    ModerationReportOutboxRepository, RepositoryError,
 };
 use crate::security::{SecurityIsolationConfig, SecurityIsolationManager, SecurityViolation};
 use crate::services::account_security::AccountSecurityService;
@@ -128,8 +128,8 @@ use crate::services::message_auth::MessageAuthService;
 use crate::services::ScyllaAuthorizationPolicyRepairDispatcher;
 use crate::services::{
     AuthService, AuthSessionOutboxDispatcher, AuthorizationPolicyEventOutboxDispatcher,
-    AuthorizationPolicyExpiryDispatcher, DeviceTokenEndpointInvalidationPublisher,
-    DeviceTokenEndpointOutboxDispatcher, ModerationReportOutboxDispatcher,
+    AuthorizationPolicyExpiryDispatcher, DeviceTokenEndpointOutboxDispatcher,
+    ModerationReportOutboxDispatcher,
 };
 use crate::updates::config::UpdatesConfig;
 use crate::updates::event_bus::dead_letter_replay_worker::{
@@ -1293,12 +1293,9 @@ impl ProtocolServer {
     /// Configure the durable device-token endpoint invalidation worker.
     pub fn set_device_token_endpoint_outbox_dispatcher(
         &mut self,
-        repository: Arc<dyn DeviceTokenEndpointRepository>,
-        publisher: Arc<dyn DeviceTokenEndpointInvalidationPublisher>,
+        dispatcher: DeviceTokenEndpointOutboxDispatcher,
     ) {
-        self.device_token_endpoint_outbox_dispatcher = Some(Arc::new(
-            DeviceTokenEndpointOutboxDispatcher::new(repository, publisher),
-        ));
+        self.device_token_endpoint_outbox_dispatcher = Some(Arc::new(dispatcher));
     }
 
     /// 注入配额/计费检查器（默认 NoOp，不拦截请求）。

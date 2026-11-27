@@ -209,3 +209,4 @@
 | 2026-11-27 | BF-20261127-60 | 并发换绑恢复已退出账号的旧令牌关系 | IM 设备令牌与 Wire2 | 等待仓储写入期间的活跃账号快照过期 | PostgreSQL 槽锁与 ScyllaDB 密钥封装边界的受控并发合同 | [详情](docs/bugfix/BugFix-20261127-im-device-token-owner-recheck.md) |
 | 2026-11-27 | BF-20261127-61 | 解绑与撤销授权之间完成换绑，退出回执后仍有关联 | IM 宿主退出 | 解绑后到撤销授权前仍可从活跃集合恢复该账号 | 真实 Wire2 两个监听器及受限 PostgreSQL 授权行锁合同 | [详情](docs/bugfix/BugFix-20261127-im-device-token-post-revocation.md) |
 | 2026-11-27 | BF-20261127-62 | 授权撤销后中断导致退出账号留有推送绑定 | IM 会话 outbox | 原派发器直接确认退出事件 | 真库中断恢复、退避重试和重新登录保留 | [详情](docs/bugfix/BugFix-20261127-im-device-token-logout-recovery.md) |
+| 2026-11-27 | BF-20261127-63 | 登记进程中断后端点事件确认了旧账号集合 | IM 端点 outbox | 事件派发前缺少对端点当前所有者的复核 | 两种真库的登记恢复、角色边界和共享总线退避 | [详情](docs/bugfix/BugFix-20261127-im-device-token-registration-recovery.md) |

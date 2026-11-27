@@ -3646,3 +3646,120 @@ async fn should_preserve_replacement_login_when_replaying_device_logout() {
         .unwrap();
     fixture.server.stop().await;
 }
+
+/// Replays a registration that committed after its owner proof became stale.
+#[actix_rt::test]
+async fn should_recover_stale_registration_from_endpoint_outbox() {
+    use mp_sdk_ffi::ImPushTokenProvider;
+    use mp_server::repository::{
+        AuthSessionOutboxRepository, DeviceTokenEndpointOwnerScope, DeviceTokenEndpointRepository,
+        DeviceTokenOwnerRelation, RegisterDeviceTokenEndpoint,
+    };
+    use mp_server::services::{
+        AuthSessionOutboxDispatcher, DeviceTokenEndpointInvalidation,
+        DeviceTokenEndpointInvalidationPublisher, DeviceTokenEndpointOutboxDispatcher,
+    };
+
+    struct TestInvalidationPublisher;
+    #[async_trait::async_trait]
+    impl DeviceTokenEndpointInvalidationPublisher for TestInvalidationPublisher {
+        /// Acknowledges the test invalidation after its durable preparation.
+        async fn publish(&self, _event: DeviceTokenEndpointInvalidation) -> Result<(), String> {
+            Ok(())
+        }
+    }
+
+    let fixture = push_lifecycle_fixture("sdk_push_register_recovery").await;
+    let (departing_scope, departing) = fixture
+        .open_native(&fixture.server, RECIPIENT, [0x72; 32])
+        .await;
+    let (_, keeping) = fixture
+        .open_native(&fixture.server, SENDER, [0x72; 32])
+        .await;
+    let owner = |user_id| DeviceTokenEndpointOwnerScope {
+        tenant_id: departing_scope.tenant_id,
+        app_id: departing_scope.app_id,
+        owner: DeviceTokenOwnerRelation {
+            user_id,
+            device_id: departing_scope.device_id,
+        },
+    };
+    let keeping = tokio::task::spawn_blocking(move || {
+        keeping
+            .register_push_token(
+                ImPushTokenProvider::Fcm,
+                "shared-before-registration-interruption".into(),
+            )
+            .unwrap();
+        keeping
+    })
+    .await
+    .unwrap();
+    let captured = fixture
+        .endpoints
+        .list_for_owner(&owner(SENDER))
+        .await
+        .unwrap()
+        .pop()
+        .unwrap();
+    assert_eq!(captured.owner_snapshot.len(), 2);
+
+    assert!(fixture
+        .refresh
+        .revoke_current_session_with_outbox(&departing_scope, "self_logout")
+        .await
+        .unwrap());
+    let auth_dispatcher =
+        AuthSessionOutboxDispatcher::new(fixture.refresh.clone(), fixture.db.manager.clone())
+            .with_device_token_logout_cleanup(fixture.endpoints.clone(), fixture.refresh.clone());
+    let dispatcher = DeviceTokenEndpointOutboxDispatcher::new_for_registration_recovery(
+        fixture.endpoints.clone(),
+        fixture.refresh.clone(),
+        Ok(Some(Arc::new(TestInvalidationPublisher))),
+    );
+    let now = chrono::Utc::now() + chrono::Duration::seconds(1);
+    assert_eq!(auth_dispatcher.dispatch_due(now, 8).await.unwrap(), 2);
+    assert_eq!(dispatcher.dispatch_due(now, 8).await.unwrap(), 2);
+    let current = fixture
+        .endpoints
+        .find(&captured.key)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(current.owner_snapshot, [owner(SENDER).owner].into());
+
+    // The native register transaction publishes the old proof after logout has
+    // been fully dispatched. Simulate interruption before the RPC's recheck.
+    let stale = fixture
+        .endpoints
+        .register_for_device(RegisterDeviceTokenEndpoint {
+            key: current.key.clone(),
+            encrypted_token: current.encrypted_token,
+            token_key_version: current.token_key_version,
+            encrypted_secret: current.encrypted_secret,
+            secret_key_version: current.secret_key_version,
+            no_muted: current.no_muted,
+            caller: owner(SENDER).owner,
+            owner_snapshot: captured.owner_snapshot,
+            expected_version: Some(current.version),
+        })
+        .await
+        .unwrap();
+    assert!(stale.owner_snapshot.contains(&owner(RECIPIENT).owner));
+
+    let now = chrono::Utc::now() + chrono::Duration::seconds(1);
+    assert_eq!(dispatcher.dispatch_due(now, 8).await.unwrap(), 1);
+    let reconciled = fixture.endpoints.find(&stale.key).await.unwrap().unwrap();
+    assert_eq!(
+        reconciled.owner_snapshot,
+        [owner(SENDER).owner].into(),
+        "a committed registration must remove any owner revoked before its interrupted recheck"
+    );
+    assert!(reconciled.version > stale.version);
+    assert_eq!(auth_dispatcher.dispatch_due(now, 8).await.unwrap(), 0);
+    drop(departing);
+    tokio::task::spawn_blocking(move || keeping.on_host_logout().unwrap())
+        .await
+        .unwrap();
+    fixture.server.stop().await;
+}

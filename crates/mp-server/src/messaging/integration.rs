@@ -51,13 +51,39 @@ use crate::repository::traits::{PagedResult, Pagination};
 #[cfg(feature = "diesel-backend")]
 use crate::services::configure_global_billing_sql_pool;
 use crate::services::{
-    global_billing_service, message_auth::MessageAuthService, InMemoryBillingChecker,
+    global_billing_service, message_auth::MessageAuthService,
+    DeviceTokenEndpointInvalidationPublisher, DeviceTokenEndpointOutboxDispatcher,
+    InMemoryBillingChecker,
 };
 #[cfg(feature = "mq-nats")]
 use crate::services::{
     MqDeviceTokenEndpointInvalidationPublisher, DEVICE_TOKEN_ENDPOINT_INVALIDATION_MQ_TOPIC,
 };
-use crate::updates::manager::UpdatesManager;
+use crate::updates::{config::EventBusBackend, manager::UpdatesManager};
+
+/// Resolves optional fan-out without disabling durable endpoint recovery.
+async fn device_token_invalidation_publisher(
+    updates: &UpdatesManager,
+) -> Result<Option<Arc<dyn DeviceTokenEndpointInvalidationPublisher>>, String> {
+    if updates.config().event_bus.backend == EventBusBackend::Basu {
+        return Ok(None);
+    }
+    #[cfg(feature = "mq-nats")]
+    {
+        let producer = updates
+            .mq_event_bus_producer_for_internal_topic(DEVICE_TOKEN_ENDPOINT_INVALIDATION_MQ_TOPIC)
+            .await
+            .map_err(|error| error.to_string())?
+            .ok_or_else(|| {
+                "configured shared device-token invalidation transport is unavailable".to_owned()
+            })?;
+        Ok(Some(Arc::new(
+            MqDeviceTokenEndpointInvalidationPublisher::from_producer(producer),
+        )))
+    }
+    #[cfg(not(feature = "mq-nats"))]
+    Err("shared device-token invalidations require the MQ runtime".into())
+}
 
 fn billing_enforcement_enabled() -> bool {
     matches!(
@@ -221,26 +247,18 @@ impl IntegratedMessagingService {
                         crate::services::device_token_envelope::configured_device_token_envelope_key_provider(),
                     ),
                 ));
-                #[cfg(feature = "mq-nats")]
-                match protocol_server
-                    .updates_manager()
-                    .mq_event_bus_producer_for_internal_topic(
-                        DEVICE_TOKEN_ENDPOINT_INVALIDATION_MQ_TOPIC,
-                    )
-                    .await
-                {
-                    Ok(Some(producer)) => protocol_server.set_device_token_endpoint_outbox_dispatcher(
-                        endpoints,
-                        Arc::new(MqDeviceTokenEndpointInvalidationPublisher::from_producer(producer)),
-                    ),
-                    Ok(None) => warn!(
-                        "device-token endpoint invalidation dispatcher disabled: shared MQ runtime unavailable"
-                    ),
-                    Err(error) => warn!(
-                        "device-token endpoint invalidation dispatcher disabled: dedicated MQ topic unavailable: {}",
-                        error
-                    ),
+                let publisher =
+                    device_token_invalidation_publisher(protocol_server.updates_manager()).await;
+                if let Err(error) = &publisher {
+                    warn!("device-token invalidation fan-out unavailable: {error}");
                 }
+                protocol_server.set_device_token_endpoint_outbox_dispatcher(
+                    DeviceTokenEndpointOutboxDispatcher::new_for_registration_recovery(
+                        endpoints,
+                        db_manager.auth_refresh_session_repository(),
+                        publisher,
+                    ),
+                );
             }
             Err(error) => warn!(
                 "external push endpoint resolver unavailable; external delivery is disabled: {}",

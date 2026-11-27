@@ -1141,3 +1141,9 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 会话 outbox 从授权撤销已提交、推送解绑尚未执行的状态恢复。重放时按版本清理，并保护同设备上已经重新登录的账号。 [BF-20261127-62](../bugfix/BugFix-20261127-im-device-token-logout-recovery.md)
 - 受限 PostgreSQL 回归 31 例、ScyllaDB 真库 Wire2 合同 1 例与 RPC 清单合同 14 例通过。Docker 引擎恢复后，上一轮的退出增强合同和本轮的重放及重新登录保护均已真库验证。
 - F5 当前 31/58。登记提交后的复核恢复、WASM 运行时及公开 RPC 装配待验收。
+
+### 2026-11-27 · 登记中断恢复与原生 SDK 门禁
+
+- 端点 outbox 能补做登记提交后的账号复核，覆盖退出事件已经确认、登记进程随后写入旧所有者的情况。本地总线和共享总线均运行清理。 [BF-20261127-63](../bugfix/BugFix-20261127-im-device-token-registration-recovery.md)
+- PostgreSQL Wire2 回归 32 例、ScyllaDB Wire2 真库合同 1 例、JetStream 合同 2 例和 RPC 清单合同 14 例通过。PostgreSQL、ScyllaDB 和原生 SDK 的平台门禁均通过。
+- F5 当前 31/58。设备令牌两个 RPC 仍待 WASM 实际运行和公开装配。F6 的平台 `AppSession.im()` 待接入。

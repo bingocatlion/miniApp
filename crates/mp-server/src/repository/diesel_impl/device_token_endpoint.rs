@@ -581,7 +581,7 @@ impl DeviceTokenEndpointRepository for DieselDeviceTokenEndpointRepository {
         tokio::task::spawn_blocking(move || {
             let mut connection = pool.get()?;
             ensure_schema(&mut connection, dialect)?;
-            transaction(&mut connection, dialect, |connection| {
+            outbox_worker_transaction(&mut connection, dialect, |connection| {
                 claim_due_in_transaction(connection, dialect, &owner, now, lease_duration, limit)
             })
         })
@@ -1012,30 +1012,31 @@ async fn update_outbox_lease(
     tokio::task::spawn_blocking(move || {
         let mut connection = pool.get()?;
         ensure_schema(&mut connection, dialect)?;
-        let affected = if delivered {
-            diesel::sql_query(outbox_mark_delivered_sql(dialect))
-                .bind::<Text, _>(Utc::now().to_rfc3339())
-                .bind::<Text, _>(event_id.to_string())
-                .bind::<Text, _>(&owner)
-                .bind::<Text, _>(&token)
-                .execute(&mut connection)?
-        } else {
-            let (error, next_attempt_at) = failure.expect("failure payload");
-            diesel::sql_query(outbox_mark_failed_sql(dialect))
-                .bind::<Text, _>(next_attempt_at.to_rfc3339())
-                .bind::<Nullable<Text>, _>(Some(error))
-                .bind::<Text, _>(event_id.to_string())
-                .bind::<Text, _>(&owner)
-                .bind::<Text, _>(&token)
-                .execute(&mut connection)?
-        };
-        if affected == 1 {
+        outbox_worker_transaction(&mut connection, dialect, |connection| {
+            let affected = if delivered {
+                diesel::sql_query(outbox_mark_delivered_sql(dialect))
+                    .bind::<Text, _>(Utc::now().to_rfc3339())
+                    .bind::<Text, _>(event_id.to_string())
+                    .bind::<Text, _>(&owner)
+                    .bind::<Text, _>(&token)
+                    .execute(connection)?
+            } else {
+                let (error, next_attempt_at) = failure.expect("failure payload");
+                diesel::sql_query(outbox_mark_failed_sql(dialect))
+                    .bind::<Text, _>(next_attempt_at.to_rfc3339())
+                    .bind::<Nullable<Text>, _>(Some(error))
+                    .bind::<Text, _>(event_id.to_string())
+                    .bind::<Text, _>(&owner)
+                    .bind::<Text, _>(&token)
+                    .execute(connection)?
+            };
+            if affected != 1 {
+                return Err(RepositoryError::NotFound(
+                    "leased device-token endpoint outbox event was not found".into(),
+                ));
+            }
             Ok(())
-        } else {
-            Err(RepositoryError::NotFound(
-                "leased device-token endpoint outbox event was not found".into(),
-            ))
-        }
+        })
     })
     .await
     .map_err(join_error)?
@@ -1229,6 +1230,21 @@ fn ensure_schema_statements(
         diesel::sql_query(create_retirement_audit_index_sql(dialect)).execute(connection)?;
     }
     Ok(())
+}
+
+/// Runs global outbox leasing and acknowledgement with a transaction-local worker role.
+fn outbox_worker_transaction<T>(
+    conn: &mut crate::db::DbConnection,
+    dialect: DeviceTokenEndpointSqlDialect,
+    operation: impl FnOnce(&mut crate::db::DbConnection) -> Result<T, RepositoryError>,
+) -> Result<T, RepositoryError> {
+    transaction(conn, dialect, |conn| {
+        #[cfg(feature = "im")]
+        if dialect == DeviceTokenEndpointSqlDialect::Postgres {
+            conn.batch_execute("SET LOCAL ROLE ab_im_worker")?;
+        }
+        operation(conn)
+    })
 }
 
 fn transaction<T>(

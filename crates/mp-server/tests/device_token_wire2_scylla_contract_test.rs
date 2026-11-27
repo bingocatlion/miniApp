@@ -30,13 +30,14 @@ use mp_server::repository::{
         ScyllaTenantRepository,
     },
     AuthSessionOutboxRepository, AuthSessionScope, DeviceTokenEndpointOutboxKind,
-    DeviceTokenEndpointOwnerScope, DeviceTokenEndpointRepository, DeviceTokenOwnerRelation,
-    NewTenantEntity, TenantAppMappingRepository, TenantRepository,
+    DeviceTokenEndpointOutboxStatus, DeviceTokenEndpointOwnerScope, DeviceTokenEndpointRepository,
+    DeviceTokenOwnerRelation, NewTenantEntity, RegisterDeviceTokenEndpoint,
+    TenantAppMappingRepository, TenantRepository,
 };
 use mp_server::services::{
     auth::AuthService,
     device_token_envelope::{DeviceTokenEnvelopeKeyError, DeviceTokenEnvelopeKeyProvider},
-    AuthSessionOutboxDispatcher,
+    AuthSessionOutboxDispatcher, DeviceTokenEndpointOutboxDispatcher,
 };
 use prost::Message;
 use scylla::client::{session::Session, session_builder::SessionBuilder};
@@ -628,6 +629,61 @@ async fn should_verify_scylla_device_tokens_over_wire2() {
         2
     );
     assert!(endpoints.list_for_owner(&scope).await.unwrap().is_empty());
+
+    let local_recovery = DeviceTokenEndpointOutboxDispatcher::new_for_registration_recovery(
+        endpoints.clone(),
+        refresh.clone(),
+        Ok(None),
+    );
+    local_recovery
+        .dispatch_due(chrono::Utc::now() + chrono::Duration::seconds(1), 64)
+        .await
+        .unwrap();
+    let new_login = AuthSessionScope {
+        protocol_session_id: caller.protocol_session_id + 10,
+        auth_session_id: Uuid::now_v7(),
+        ..caller
+    };
+    issue_test_login(refresh.as_ref(), &new_login).await;
+    let [before_revocation] = retained.as_slice() else {
+        panic!("one registered endpoint before the simulated interruption");
+    };
+    let stale = endpoints
+        .register_for_device(RegisterDeviceTokenEndpoint {
+            key: before_revocation.key.clone(),
+            encrypted_token: before_revocation.encrypted_token.clone(),
+            token_key_version: before_revocation.token_key_version,
+            encrypted_secret: before_revocation.encrypted_secret.clone(),
+            secret_key_version: before_revocation.secret_key_version,
+            no_muted: before_revocation.no_muted,
+            caller: owner(&new_login).owner,
+            owner_snapshot: [owner(&new_login).owner, scope.owner].into(),
+            expected_version: None,
+        })
+        .await
+        .unwrap();
+    let without_broker = DeviceTokenEndpointOutboxDispatcher::new_for_registration_recovery(
+        endpoints.clone(),
+        refresh.clone(),
+        Err("fixture broker unavailable".into()),
+    );
+    let now = chrono::Utc::now() + chrono::Duration::seconds(1);
+    assert_eq!(without_broker.dispatch_due(now, 8).await.unwrap(), 0);
+    let recovered = endpoints.find(&stale.key).await.unwrap().unwrap();
+    assert_eq!(recovered.owner_snapshot, [owner(&new_login).owner].into());
+    assert!(endpoints.list_for_owner(&scope).await.unwrap().is_empty());
+    let pending = endpoints.list_outbox(&stale.key).await.unwrap();
+    assert!(pending.iter().any(|event| event.version == stale.version
+        && event.status == DeviceTokenEndpointOutboxStatus::Pending
+        && event.retry_count == 1));
+    assert!(
+        local_recovery
+            .dispatch_due(now + chrono::Duration::seconds(6), 8)
+            .await
+            .unwrap()
+            >= 1
+    );
+    assert_eq!(endpoints.find(&stale.key).await.unwrap(), Some(recovered));
 
     close_socket(&mut sibling_socket).await;
     listener.stop().await;
