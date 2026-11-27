@@ -228,3 +228,4 @@
 | 2026-11-28 | BF-20261128-09 | 离线设备收不到通话拒绝或挂断终态 | IM P2P 通话 | 终态只写状态表并尝试在线推送，SDK 缺少邮箱终态处理 | PG17、真实 Wire2 重连、SDK 入库与确认删除 | [详情](docs/bugfix/BugFix-20261128-p2p-offline-terminal.md) |
 | 2026-11-28 | BF-20261128-10 | 设备更换公钥后旧证书继续保留发现记录 | IM P2P 证书 | 清理依据设备行状态，邮箱仅核对设备会话 | 受限 PG17 worker 与同宿主 Wire2 连接 | [详情](docs/bugfix/BugFix-20261128-p2p-certificate-revocation.md) |
 | 2026-11-28 | BF-20261128-11 | 默认构建引用 IM 类型导致编译失败 | 宿主服务 feature 门控 | 登出协调器与 IM schema 探针缺少 feature 约束 | 严格 Clippy、默认种子和登出测试 | [详情](docs/bugfix/BugFix-20261128-im-logout-feature-gate.md) |
+| 2026-11-28 | BF-20261128-12 | 原生 SDK 遇到网关 WebSocket 心跳时断开 | IM WebSocket | 传输控制帧被当作非法 Wire2 应用帧 | TCP 夹具验证 Pong 回执和后续二进制读取 | [详情](docs/bugfix/BugFix-20261128-im-websocket-keepalive.md) |

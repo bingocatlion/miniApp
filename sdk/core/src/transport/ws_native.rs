@@ -48,6 +48,7 @@ impl WsIo {
     }
 }
 
+/// Exposes binary payloads while the underlying WebSocket replies to transport keepalive.
 fn poll_ws_read(
     socket: &mut WsIo,
     cx: &mut Context<'_>,
@@ -60,21 +61,24 @@ fn poll_ws_read(
         return Poll::Ready(Ok(()));
     }
 
-    match Pin::new(socket.ws_stream()).poll_next(cx) {
-        Poll::Ready(Some(Ok(Message::Binary(data)))) => process_ws_data(socket, &data, buf),
-        // wire2-spec §2: only binary wire2 frames; text is a protocol violation (WIRE_UNEXPECTED_FRAME)
-        Poll::Ready(Some(Ok(Message::Text(_)))) => Poll::Ready(Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "WIRE_UNEXPECTED_FRAME: text frame on a wire2 channel",
-        ))),
-        Poll::Ready(Some(Ok(Message::Close(_)))) => Poll::Ready(Ok(())),
-        Poll::Ready(Some(Ok(_))) => Poll::Ready(Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "Only binary wire2 frames are supported",
-        ))),
-        Poll::Ready(Some(Err(e))) => Poll::Ready(Err(io::Error::new(io::ErrorKind::Other, e))),
-        Poll::Ready(None) => Poll::Ready(Ok(())),
-        Poll::Pending => Poll::Pending,
+    loop {
+        return match Pin::new(socket.ws_stream()).poll_next(cx) {
+            Poll::Ready(Some(Ok(Message::Binary(data)))) => process_ws_data(socket, &data, buf),
+            // Polling again drives tungstenite's queued Pong and keeps control frames out of Wire2.
+            Poll::Ready(Some(Ok(Message::Ping(_) | Message::Pong(_)))) => continue,
+            // Wire2-spec §2 restricts application messages to binary frames.
+            Poll::Ready(Some(Ok(Message::Text(_)))) => Poll::Ready(Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "WIRE_UNEXPECTED_FRAME: text frame on a wire2 channel",
+            ))),
+            Poll::Ready(Some(Ok(Message::Close(_)))) | Poll::Ready(None) => Poll::Ready(Ok(())),
+            Poll::Ready(Some(Ok(_))) => Poll::Ready(Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "Only binary wire2 frames are supported",
+            ))),
+            Poll::Ready(Some(Err(e))) => Poll::Ready(Err(io::Error::new(io::ErrorKind::Other, e))),
+            Poll::Pending => Poll::Pending,
+        };
     }
 }
 
@@ -197,5 +201,37 @@ impl AsyncWrite for NetStream {
 
     fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
         Pin::new(&mut self.0).poll_shutdown(cx)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use futures_util::{SinkExt, StreamExt};
+    use tokio::io::AsyncReadExt;
+    use tokio::time::{timeout, Duration};
+
+    /// Reads application data after replying to WebSocket keepalive without forwarding it to Wire2.
+    #[tokio::test]
+    async fn should_answer_websocket_ping_and_keep_reading_binary_data() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = format!("ws://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            let (tcp, _) = listener.accept().await.unwrap();
+            let mut ws = tokio_tungstenite::accept_async(tcp).await.unwrap();
+            ws.send(Message::Ping(vec![1, 2, 3])).await.unwrap();
+            let pong = timeout(Duration::from_secs(3), ws.next()).await.unwrap();
+            assert!(matches!(pong, Some(Ok(Message::Pong(body))) if body == [1, 2, 3]));
+            ws.send(Message::Pong(vec![])).await.unwrap();
+            ws.send(Message::Binary(vec![6, 7, 8])).await.unwrap();
+        });
+        let mut sdk = NetStream::connect(&address).await.unwrap();
+        let mut message = [0; 3];
+        timeout(Duration::from_secs(3), sdk.read_exact(&mut message))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(message, [6, 7, 8]);
+        server.await.unwrap();
     }
 }

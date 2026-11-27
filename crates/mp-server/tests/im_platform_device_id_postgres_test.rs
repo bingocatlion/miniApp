@@ -621,6 +621,22 @@ async fn should_issue_im_credentials_when_device_session_bound(
     #[case] user_access: bool,
     #[case] demo_user: Option<&str>,
 ) {
+    exercise_bound_platform_credentials(user_access, demo_user, false).await;
+}
+
+/// Exercises the release-length connection with a real clock and standard 900-second credentials.
+#[actix_web::test]
+#[ignore = "20-minute platform IM soak test"]
+async fn should_keep_platform_im_online_for_twenty_minutes() {
+    exercise_bound_platform_credentials(false, Some("sample-alice"), true).await;
+}
+
+/// Builds the same isolated identity, Auth service and Wire2 gateway for both acceptance paths.
+async fn exercise_bound_platform_credentials(
+    user_access: bool,
+    demo_user: Option<&str>,
+    soak: bool,
+) {
     use std::{collections::BTreeSet, sync::Arc};
 
     use actix_web::{http::header, test, web, App};
@@ -670,7 +686,7 @@ async fn should_issue_im_credentials_when_device_session_bound(
             tenant_key::TenantKeyService,
         },
         surfaces::{self, device_session::DeviceSessionVerifier, SurfaceChains},
-        worker::Clock,
+        worker::{Clock, SystemClock},
     };
 
     struct FixedClock(DateTime<Utc>);
@@ -736,9 +752,14 @@ async fn should_issue_im_credentials_when_device_session_bound(
         .max_size(3)
         .build(PoolManager::new(restricted))
         .unwrap();
-    let now = DateTime::from_timestamp(Utc::now().timestamp() + 5, 0).unwrap();
+    let now =
+        DateTime::from_timestamp(Utc::now().timestamp() + if soak { 0 } else { 5 }, 0).unwrap();
     let started = now - Duration::seconds(2);
-    let clock = Arc::new(FixedClock(now));
+    let clock: Arc<dyn Clock> = if soak {
+        Arc::new(SystemClock)
+    } else {
+        Arc::new(FixedClock(now))
+    };
     let scope = DeviceScope {
         tenant_id: tenant,
         host_app_id: host,
@@ -915,6 +936,79 @@ async fn should_issue_im_credentials_when_device_session_bound(
             |payload| std::future::ready(Ok(device_signer.sign(&payload).to_bytes())),
         )
     };
+    if soak {
+        use std::{
+            sync::atomic::{AtomicUsize, Ordering},
+            time::Duration as RealDuration,
+        };
+
+        let started = std::time::Instant::now();
+        let initial = exchange().await.unwrap();
+        assert_eq!(initial.refresh_after(), RealDuration::from_secs(780));
+        let runtime = ProtocolClientRuntime::connect_with_client_config(
+            TransportConfig {
+                server_url: socket_server.url("/ws").replacen("http://", "ws://", 1),
+                preferred_transport: Some(TransportType::WebSocket),
+                ..Default::default()
+            },
+            im_protocol::client::ClientConfig {
+                wire: Some(initial.wire_client_config(&app_ref)),
+                pong_timeout: RealDuration::from_secs(3),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        runtime.set_app_id(app_id).unwrap();
+        let client = runtime.client();
+        client.start().await.unwrap();
+        let channel = client.session_handle().unwrap();
+        let attempts = Arc::new(AtomicUsize::new(0));
+        let mut renewals = provider
+            .start_renewal(
+                &runtime,
+                initial,
+                session.token.expose().to_owned(),
+                None,
+                RenewalSigner {
+                    key: device_signer,
+                    attempts: attempts.clone(),
+                    transient_first: false,
+                },
+            )
+            .unwrap();
+        let mut cadence = tokio::time::interval(RealDuration::from_secs(5));
+        cadence.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let deadline = tokio::time::Instant::now() + RealDuration::from_secs(20 * 60);
+        let mut confirmed_expiry = None;
+        loop {
+            tokio::select! {
+                _ = tokio::time::sleep_until(deadline) => break,
+                _ = cadence.tick() => {
+                    assert_eq!(client.get_connection_state(), im_protocol::client::ConnectionState::Authenticated);
+                    assert!(Arc::ptr_eq(&channel.session, &client.session_handle().unwrap().session));
+                    assert!(!client.is_pong_timeout(), "Wire2 heartbeat was not answered");
+                    client.send_ping().await.unwrap();
+                }
+                changed = renewals.changed() => {
+                    changed.expect("automatic renewal stopped during the soak");
+                    assert!(started.elapsed() >= RealDuration::from_secs(779));
+                    confirmed_expiry = *renewals.borrow_and_update();
+                }
+            }
+        }
+        assert_eq!(
+            client.get_connection_state(),
+            im_protocol::client::ConnectionState::Authenticated
+        );
+        assert!(confirmed_expiry.is_some_and(|expiry| expiry > Utc::now().timestamp_micros()));
+        assert_eq!(attempts.load(Ordering::SeqCst), 1);
+        runtime.disconnect().await.unwrap();
+        socket_server.stop().await;
+        http_handle.stop(false).await;
+        http_task.await.unwrap().unwrap();
+        return;
+    }
     let request_with = |bearer: &str, access: Option<&OpaqueToken>| {
         let digest = OpaqueToken::presented_hash(TokenPrefix::DeviceSession, bearer).unwrap();
         let input = mp_kernel::im_device_proof::signing_input(&digest, &noise_public);
