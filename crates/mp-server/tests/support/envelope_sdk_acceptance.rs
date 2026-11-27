@@ -2802,5 +2802,184 @@ async fn should_unregister_rotated_push_token_via_sdk_before_wire2_logout() {
         .unwrap()
         .is_none());
     connected.runtime.disconnect().await.unwrap();
+    // Drive the exported native host object on the same WebSocket gateway with a new login.
+    let host_key = [0x6d; 32];
+    let host_scope = AuthSessionScope {
+        device_id: wire2::device_id_for_static_key(&wire2::keys::x25519_public(&host_key)),
+        protocol_session_id: RECIPIENT + 1,
+        auth_session_id: Uuid::now_v7(),
+        ..scope
+    };
+    let credentials = serde_json::json!({
+        "token": issue_test_login(refresh.as_ref(), &host_scope).await,
+        "wire2_app_ref": ENVELOPE_APP_REF,
+        "wire2_device_key": hex::encode(host_key),
+        "wire2_server_public_key": hex::encode(pinned.public),
+    })
+    .to_string();
+    let address = server.url("/ws");
+    let host = tokio::task::spawn_blocking(move || {
+        mp_sdk_ffi::ImClient::new(app_id, address, credentials).unwrap()
+    })
+    .await
+    .unwrap();
+    let host = Arc::new(host);
+    let owner = DeviceTokenEndpointOwnerScope {
+        tenant_id,
+        app_id,
+        owner: DeviceTokenOwnerRelation {
+            user_id: host_scope.user_id,
+            device_id: host_scope.device_id,
+        },
+    };
+    let register = |token: &'static str| {
+        let host = host.clone();
+        tokio::task::spawn_blocking(move || {
+            host.register_push_token(mp_sdk_ffi::ImPushTokenProvider::Fcm, token.into())
+                .unwrap();
+        })
+    };
+    register("native-host-first-token").await.unwrap();
+    let first = repository
+        .list_for_owner(&owner)
+        .await
+        .unwrap()
+        .pop()
+        .unwrap();
+    register("native-host-current-token").await.unwrap();
+    let rows = repository.list_for_owner(&owner).await.unwrap();
+    let [current] = rows.as_slice() else {
+        panic!("one current native host token");
+    };
+    assert_eq!(
+        current.key.token_hash,
+        format!("{:x}", Sha256::digest(b"native-host-current-token"))
+    );
+    assert!(repository.find(&first.key).await.unwrap().is_none());
+    tokio::task::spawn_blocking(move || {
+        host.on_host_logout().unwrap();
+        host.on_host_logout().unwrap();
+        assert!(matches!(
+            host.register_push_token(mp_sdk_ffi::ImPushTokenProvider::Fcm, "after-logout".into()),
+            Err(mp_sdk_ffi::SdkError::NotInitialized)
+        ));
+    })
+    .await
+    .unwrap();
+    assert!(repository.list_for_owner(&owner).await.unwrap().is_empty());
+    assert!(refresh
+        .find_active_by_scope(&host_scope)
+        .await
+        .unwrap()
+        .is_none());
+    if let Some(dart) = std::env::var_os("MP_TEST_NATIVE_IM_DART") {
+        use std::{path::Path, process::Stdio};
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+        use tokio::process::{ChildStdin, ChildStdout, Command};
+
+        async fn exchange(
+            input: &mut ChildStdin,
+            output: &mut tokio::io::Lines<BufReader<ChildStdout>>,
+            request: serde_json::Value,
+            expected: &str,
+        ) {
+            input
+                .write_all(format!("{request}\n").as_bytes())
+                .await
+                .unwrap();
+            let line = tokio::time::timeout(std::time::Duration::from_secs(20), async {
+                while let Some(line) = output.next_line().await.unwrap() {
+                    if let Some(result) = line.strip_prefix("IM_HOST_RESULT ") {
+                        return Some(result.to_owned());
+                    }
+                }
+                None
+            })
+            .await
+            .expect("Dart host must answer before the timeout");
+            assert_eq!(line.as_deref(), Some(expected));
+        }
+
+        let dart_scope = AuthSessionScope {
+            protocol_session_id: host_scope.protocol_session_id + 1,
+            auth_session_id: Uuid::now_v7(),
+            ..host_scope
+        };
+        let config = serde_json::json!({
+            "appId": app_id,
+            "serverUrl": server.url("/ws"),
+            "credentials": {
+                "token": issue_test_login(refresh.as_ref(), &dart_scope).await,
+                "wire2_app_ref": ENVELOPE_APP_REF,
+                "wire2_device_key": hex::encode(host_key),
+                "wire2_server_public_key": hex::encode(pinned.public),
+            },
+        });
+        let package = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sdk/bindings-dart");
+        let mut child = Command::new(dart)
+            .current_dir(package)
+            .args([
+                "--packages=.dart_tool/package_config.json",
+                "tool/im_push_token_smoke.dart",
+            ])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
+            .expect("start the real Dart SDK host");
+        let mut input = child.stdin.take().unwrap();
+        let mut output = BufReader::new(child.stdout.take().unwrap()).lines();
+        exchange(&mut input, &mut output, config, "ready").await;
+        exchange(
+            &mut input,
+            &mut output,
+            serde_json::json!({"action":"register","token":"dart-host-original"}),
+            "registered",
+        )
+        .await;
+        let first = repository
+            .list_for_owner(&owner)
+            .await
+            .unwrap()
+            .pop()
+            .unwrap();
+        exchange(
+            &mut input,
+            &mut output,
+            serde_json::json!({"action":"register","token":"dart-host-replacement"}),
+            "registered",
+        )
+        .await;
+        let endpoints = repository.list_for_owner(&owner).await.unwrap();
+        let [current] = endpoints.as_slice() else {
+            panic!("one current Dart host endpoint");
+        };
+        assert_eq!(
+            current.key.token_hash,
+            format!("{:x}", Sha256::digest(b"dart-host-replacement"))
+        );
+        assert!(repository.find(&first.key).await.unwrap().is_none());
+        exchange(
+            &mut input,
+            &mut output,
+            serde_json::json!({"action":"logout"}),
+            "logged-out",
+        )
+        .await;
+        drop(input);
+        assert!(
+            tokio::time::timeout(std::time::Duration::from_secs(10), child.wait())
+                .await
+                .unwrap()
+                .unwrap()
+                .success()
+        );
+        assert!(repository.list_for_owner(&owner).await.unwrap().is_empty());
+        assert!(refresh
+            .find_active_by_scope(&dart_scope)
+            .await
+            .unwrap()
+            .is_none());
+    }
     server.stop().await;
 }

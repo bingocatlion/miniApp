@@ -1350,6 +1350,24 @@ interface FileManager {
 
 // Enhanced Messaging Client with comprehensive messaging features
 // @feature(im) begin
+enum ImPushTokenProvider {
+    "Apns",
+    "ApnsSandbox",
+    "Fcm",
+    "Harmony"
+};
+
+interface ImClient {
+    [Throws=SdkError]
+    constructor(i64 app_id, string server_url, string credentials_json);
+
+    [Throws=SdkError]
+    void register_push_token(ImPushTokenProvider provider, string token);
+
+    [Throws=SdkError]
+    void on_host_logout();
+};
+
 interface MessagingClient {
     [Throws=SdkError]
     constructor(string api_endpoint, AuthManager auth_manager);

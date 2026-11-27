@@ -1111,3 +1111,9 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - Scylla 原生租户映射、会话授权和端点仓储接入两条类型化 RPC。授权通过按设备投影和精确会话复核完成，管理索引缺少账号记录时也能获得正确证明。 [BF-20261127-57](../bugfix/BugFix-20261127-im-scylla-device-token-wire2.md)
 - 真实 WebSocket、Noise XK 和已协商 Wire2 v2 覆盖登记、密文、幂等、换绑、双账号解绑、匿名拒绝、跨应用账号拒绝和已撤销会话拒绝。ScyllaDB 5.4.9 共 21 例、PostgreSQL 17.12 共 14 例通过。all 矩阵纳入新增合同。
 - 版本化验收状态中 PostgreSQL 和 ScyllaDB 已通过。F5 当前 31/58，继续完成原生 SDK 宿主和 WASM 运行时验收。
+
+## 2026-11-27 · 5.4 与 F6 9.7 原生宿主推送令牌
+
+- 新增单应用原生 `ImClient`，持有经过认证的 Wire2 会话。Swift、Kotlin 和 Dart 暴露登记与宿主退出，实际 Dart VM 通过 C ABI 调用同一入口。 [BF-20261127-58](../bugfix/BugFix-20261127-im-native-host-push-token.md)
+- PostgreSQL 17.12 的真实 Wire2 验证原生及 Dart 宿主登记、换绑、退出删除服务端令牌和撤销授权。端到端 14 例通过。Rust FFI 145 例通过及 2 项既有忽略。Swift 类型检查、Kotlin 编译、Dart 静态分析通过。
+- F5 当前 31/58。5.4 与 F6 9.7 继续验证宿主多账号生命周期，5.4 同时继续验证 WASM 运行时。

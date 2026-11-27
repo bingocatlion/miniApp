@@ -1595,6 +1595,31 @@ void uniffi_mp_sdk_ffi_fn_method_fileoperationlistener_on_operation_progress(voi
 void uniffi_mp_sdk_ffi_fn_method_fileoperationlistener_on_operation_started(void*_Nonnull ptr, RustBuffer operation, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_IMCLIENT
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_IMCLIENT
+void*_Nonnull uniffi_mp_sdk_ffi_fn_clone_imclient(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FREE_IMCLIENT
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FREE_IMCLIENT
+void uniffi_mp_sdk_ffi_fn_free_imclient(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CONSTRUCTOR_IMCLIENT_NEW
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CONSTRUCTOR_IMCLIENT_NEW
+void*_Nonnull uniffi_mp_sdk_ffi_fn_constructor_imclient_new(int64_t app_id, RustBuffer server_url, RustBuffer credentials_json, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_IMCLIENT_ON_HOST_LOGOUT
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_IMCLIENT_ON_HOST_LOGOUT
+void uniffi_mp_sdk_ffi_fn_method_imclient_on_host_logout(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_IMCLIENT_REGISTER_PUSH_TOKEN
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_IMCLIENT_REGISTER_PUSH_TOKEN
+void uniffi_mp_sdk_ffi_fn_method_imclient_register_push_token(void*_Nonnull ptr, RustBuffer provider, RustBuffer token, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_MESSAGELISTENER
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_MESSAGELISTENER
 void*_Nonnull uniffi_mp_sdk_ffi_fn_clone_messagelistener(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
@@ -4433,6 +4458,18 @@ uint16_t uniffi_mp_sdk_ffi_checksum_method_fileoperationlistener_on_operation_st
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_IMCLIENT_ON_HOST_LOGOUT
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_IMCLIENT_ON_HOST_LOGOUT
+uint16_t uniffi_mp_sdk_ffi_checksum_method_imclient_on_host_logout(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_IMCLIENT_REGISTER_PUSH_TOKEN
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_IMCLIENT_REGISTER_PUSH_TOKEN
+uint16_t uniffi_mp_sdk_ffi_checksum_method_imclient_register_push_token(void
+
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGELISTENER_ON_MESSAGE
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_MESSAGELISTENER_ON_MESSAGE
 uint16_t uniffi_mp_sdk_ffi_checksum_method_messagelistener_on_message(void
@@ -6033,6 +6070,12 @@ uint16_t uniffi_mp_sdk_ffi_checksum_constructor_fileclient_new(void
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_CONSTRUCTOR_FILEMANAGER_NEW
 uint16_t uniffi_mp_sdk_ffi_checksum_constructor_filemanager_new(void
     
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_CONSTRUCTOR_IMCLIENT_NEW
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_CONSTRUCTOR_IMCLIENT_NEW
+uint16_t uniffi_mp_sdk_ffi_checksum_constructor_imclient_new(void
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_CONSTRUCTOR_MESSAGINGCLIENT_NEW

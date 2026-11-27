@@ -14,6 +14,7 @@ typedef struct SdkClient SdkClient;
 typedef struct AuthManager AuthManager;
 typedef struct FileManager FileManager;
 typedef struct MessagingClient MessagingClient;
+typedef struct ImClient ImClient;
 typedef struct FileClient FileClient;
 
 // Configuration structure
@@ -157,6 +158,19 @@ SdkError mp_sdk_ffi_file_client_upload_with_progress(FileClient* client, const u
 SdkError mp_sdk_ffi_file_client_download_with_progress(FileClient* client, const char* file_id, uint8_t** result, size_t* result_len);
 SdkError mp_sdk_ffi_file_client_cancel_operation(FileClient* client, const char* operation_id);
 SdkError mp_sdk_ffi_file_client_drain_file_runtime_diagnostics_json(FileClient* client, char** result);
+
+// Host-owned Wire2 IM session
+typedef enum {
+    IM_PUSH_PROVIDER_APNS = 1,
+    IM_PUSH_PROVIDER_APNS_SANDBOX = 2,
+    IM_PUSH_PROVIDER_FCM = 3,
+    IM_PUSH_PROVIDER_HARMONY = 4,
+} ImPushTokenProvider;
+
+SdkError mp_sdk_ffi_im_client_new(int64_t app_id, const char* server_url, const char* credentials_json, ImClient** out);
+void mp_sdk_ffi_im_client_free(ImClient* client);
+SdkError mp_sdk_ffi_im_client_register_push_token(const ImClient* client, int32_t provider, const char* token);
+SdkError mp_sdk_ffi_im_client_on_host_logout(const ImClient* client);
 
 // Messaging Client functions
 MessagingClient* mp_sdk_ffi_messaging_client_new(const char* api_endpoint, AuthManager* auth_manager);

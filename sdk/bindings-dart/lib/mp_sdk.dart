@@ -7,6 +7,7 @@ library mp_sdk;
 export 'src/sdk_client.dart';
 export 'src/auth.dart' show AuthManager;
 export 'src/error.dart';
+export 'src/im_client.dart' show ImClient, ImPushTokenProvider;
 export 'src/file.dart'
     show
         FileClient,

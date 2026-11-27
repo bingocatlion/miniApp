@@ -1305,7 +1305,7 @@ pub trait ConnectionStateListener: Send + Sync {
     fn on_network_quality_changed(&self, quality_score: f64);
 }
 
-fn map_channel_session_error(error: CoreSessionError) -> crate::error::SdkError {
+pub(crate) fn map_channel_session_error(error: CoreSessionError) -> crate::error::SdkError {
     let detail = error.to_string();
     eprintln!("[mp-sdk-ffi] channel session error: {detail}");
     crate::error::set_last_error_detail(detail);

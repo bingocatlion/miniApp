@@ -26,6 +26,8 @@ mod error;
 mod file;
 mod helpers;
 #[cfg(feature = "im")]
+mod im_client;
+#[cfg(feature = "im")]
 mod messaging;
 #[cfg(feature = "p2p")]
 mod p2p;
@@ -72,6 +74,8 @@ pub use helpers::{
     SdkClient, SdkConfig, SdkUpdateEvent, SdkUpdateListener, SessionInfo, StorageBackendType,
     StorageStats,
 };
+#[cfg(feature = "im")]
+pub use im_client::{ImClient, ImPushTokenProvider};
 #[cfg(feature = "im")]
 pub use messaging::{
     ConnectionState, ConnectionStateListener, E2eeMetricsSnapshot, HoleMetricsSnapshot, Message,

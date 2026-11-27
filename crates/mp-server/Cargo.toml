@@ -181,6 +181,7 @@ yaml-rust = "0.4"
 mp-server = { path = ".", default-features = false, features = ["tenant-audit"] }
 # The Wire2 IM acceptance test runs the production SDK against the serving adapter.
 mp-sdk-core = { path = "../../sdk/core", default-features = false, features = ["im"] }
+mp-sdk-ffi = { path = "../../sdk/bindings-ffi", default-features = false, features = ["im", "rustls-tls"] }
 # AB-H-26: lib unit tests hide database env vars at start (src/test_support); test-only, never in release builds
 ctor = "0.4"
 # Runtime-generated throwaway keys for push-provider tests (replaces embedded PEM literals, license report R6).

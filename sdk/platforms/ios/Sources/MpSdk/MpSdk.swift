@@ -3660,6 +3660,145 @@ public func FfiConverterTypeFileOperationListener_lower(_ value: FileOperationLi
 
 
 
+public protocol ImClientProtocol : AnyObject {
+
+    func onHostLogout() throws
+
+    func registerPushToken(provider: ImPushTokenProvider, token: String) throws
+
+}
+
+open class ImClient:
+    ImClientProtocol {
+    fileprivate let pointer: UnsafeMutableRawPointer!
+
+    /// Used to instantiate a [FFIObject] without an actual pointer, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoPointer {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+    required public init(unsafeFromRawPointer pointer: UnsafeMutableRawPointer) {
+        self.pointer = pointer
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noPointer: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing [Pointer] the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noPointer: NoPointer) {
+        self.pointer = nil
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiClonePointer() -> UnsafeMutableRawPointer {
+        return try! rustCall { uniffi_mp_sdk_ffi_fn_clone_imclient(self.pointer, $0) }
+    }
+public convenience init(appId: Int64, serverUrl: String, credentialsJson: String)throws  {
+    let pointer =
+        try rustCallWithError(FfiConverterTypeSdkError.lift) {
+    uniffi_mp_sdk_ffi_fn_constructor_imclient_new(
+        FfiConverterInt64.lower(appId),
+        FfiConverterString.lower(serverUrl),
+        FfiConverterString.lower(credentialsJson),$0
+    )
+}
+    self.init(unsafeFromRawPointer: pointer)
+}
+
+    deinit {
+        guard let pointer = pointer else {
+            return
+        }
+
+        try! rustCall { uniffi_mp_sdk_ffi_fn_free_imclient(pointer, $0) }
+    }
+
+
+
+
+open func onHostLogout()throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
+    uniffi_mp_sdk_ffi_fn_method_imclient_on_host_logout(self.uniffiClonePointer(),$0
+    )
+}
+}
+
+open func registerPushToken(provider: ImPushTokenProvider, token: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
+    uniffi_mp_sdk_ffi_fn_method_imclient_register_push_token(self.uniffiClonePointer(),
+        FfiConverterTypeImPushTokenProvider.lower(provider),
+        FfiConverterString.lower(token),$0
+    )
+}
+}
+
+
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeImClient: FfiConverter {
+
+    typealias FfiType = UnsafeMutableRawPointer
+    typealias SwiftType = ImClient
+
+    public static func lift(_ pointer: UnsafeMutableRawPointer) throws -> ImClient {
+        return ImClient(unsafeFromRawPointer: pointer)
+    }
+
+    public static func lower(_ value: ImClient) -> UnsafeMutableRawPointer {
+        return value.uniffiClonePointer()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ImClient {
+        let v: UInt64 = try readInt(&buf)
+        // The Rust code won't compile if a pointer won't fit in a UInt64.
+        // We have to go via `UInt` because that's the thing that's the size of a pointer.
+        let ptr = UnsafeMutableRawPointer(bitPattern: UInt(truncatingIfNeeded: v))
+        if (ptr == nil) {
+            throw UniffiInternalError.unexpectedNullPointer
+        }
+        return try lift(ptr!)
+    }
+
+    public static func write(_ value: ImClient, into buf: inout [UInt8]) {
+        // This fiddling is because `Int` is the thing that's the same size as a pointer.
+        // The Rust code won't compile if a pointer won't fit in a `UInt64`.
+        writeInt(&buf, UInt64(bitPattern: Int64(Int(bitPattern: lower(value)))))
+    }
+}
+
+
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeImClient_lift(_ pointer: UnsafeMutableRawPointer) throws -> ImClient {
+    return try FfiConverterTypeImClient.lift(pointer)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeImClient_lower(_ value: ImClient) -> UnsafeMutableRawPointer {
+    return FfiConverterTypeImClient.lower(value)
+}
+
+
+
+
 public protocol MessageListener : AnyObject {
     
     func onMessage(message: Message) 
@@ -10958,6 +11097,84 @@ extension FileTransportMode: Equatable, Hashable {}
 // Note that we don't yet support `indirect` for enums.
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
 
+public enum ImPushTokenProvider {
+
+    case apns
+    case apnsSandbox
+    case fcm
+    case harmony
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeImPushTokenProvider: FfiConverterRustBuffer {
+    typealias SwiftType = ImPushTokenProvider
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ImPushTokenProvider {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        case 1: return .apns
+
+        case 2: return .apnsSandbox
+
+        case 3: return .fcm
+
+        case 4: return .harmony
+
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: ImPushTokenProvider, into buf: inout [UInt8]) {
+        switch value {
+
+
+        case .apns:
+            writeInt(&buf, Int32(1))
+
+
+        case .apnsSandbox:
+            writeInt(&buf, Int32(2))
+
+
+        case .fcm:
+            writeInt(&buf, Int32(3))
+
+
+        case .harmony:
+            writeInt(&buf, Int32(4))
+
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeImPushTokenProvider_lift(_ buf: RustBuffer) throws -> ImPushTokenProvider {
+    return try FfiConverterTypeImPushTokenProvider.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeImPushTokenProvider_lower(_ value: ImPushTokenProvider) -> RustBuffer {
+    return FfiConverterTypeImPushTokenProvider.lower(value)
+}
+
+
+
+extension ImPushTokenProvider: Equatable, Hashable {}
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
 public enum LogLevel {
     
     case trace
@@ -13103,6 +13320,12 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_fileoperationlistener_on_operation_started() != 14817) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_mp_sdk_ffi_checksum_method_imclient_on_host_logout() != 29876) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_method_imclient_register_push_token() != 60386) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_mp_sdk_ffi_checksum_method_messagelistener_on_message() != 60022) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -13902,6 +14125,9 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_constructor_filemanager_new() != 38920) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_constructor_imclient_new() != 2145) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_constructor_messagingclient_new() != 12243) {

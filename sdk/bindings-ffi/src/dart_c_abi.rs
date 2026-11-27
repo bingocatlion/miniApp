@@ -12,6 +12,7 @@ use crate::helpers::{
     FileTransferTask, SdkClient, SdkConfig, SdkUpdateEvent, SdkUpdateListener,
 };
 use crate::helpers::{PeerId as FfiPeerId, PeerType as FfiPeerType};
+use crate::im_client::{ImClient, ImPushTokenProvider};
 use crate::messaging::{Message, MessagingClient};
 use std::cell::RefCell;
 use std::ffi::{c_void, CStr, CString};
@@ -130,6 +131,85 @@ pub unsafe extern "C" fn mp_sdk_ffi_last_error_message() -> *mut c_char {
         .and_then(|message| CString::new(message).ok())
         .map(CString::into_raw)
         .unwrap_or(ptr::null_mut())
+}
+
+/// Create one host-owned Wire2 session. On success the caller owns the output handle.
+#[no_mangle]
+pub unsafe extern "C" fn mp_sdk_ffi_im_client_new(
+    app_id: i64,
+    server_url: *const c_char,
+    credentials_json: *const c_char,
+    out: *mut *mut ImClient,
+) -> i32 {
+    clear_last_error();
+    let Some(out) = out.as_mut() else {
+        return SDK_ERROR_INVALID_INPUT;
+    };
+    *out = ptr::null_mut();
+    let server_url = match cstr_to_string(server_url) {
+        Ok(value) => value,
+        Err(code) => return code,
+    };
+    let credentials_json = match cstr_to_string(credentials_json) {
+        Ok(value) => value,
+        Err(code) => return code,
+    };
+    match ImClient::new(app_id, server_url, credentials_json) {
+        Ok(client) => {
+            *out = Box::into_raw(Box::new(client));
+            SDK_ERROR_NONE
+        }
+        Err(error) => map_error(error),
+    }
+}
+
+/// Release the single owned handle created by the native IM constructor.
+#[no_mangle]
+pub unsafe extern "C" fn mp_sdk_ffi_im_client_free(client: *mut ImClient) {
+    if !client.is_null() {
+        drop(Box::from_raw(client));
+    }
+}
+
+/// Register a token using a provider value declared in the C header.
+#[no_mangle]
+pub unsafe extern "C" fn mp_sdk_ffi_im_client_register_push_token(
+    client: *const ImClient,
+    provider: i32,
+    token: *const c_char,
+) -> i32 {
+    clear_last_error();
+    let Some(client) = client.as_ref() else {
+        return SDK_ERROR_INVALID_INPUT;
+    };
+    let provider = match provider {
+        1 => ImPushTokenProvider::Apns,
+        2 => ImPushTokenProvider::ApnsSandbox,
+        3 => ImPushTokenProvider::Fcm,
+        4 => ImPushTokenProvider::Harmony,
+        _ => return SDK_ERROR_INVALID_INPUT,
+    };
+    let token = match cstr_to_string(token) {
+        Ok(value) => value,
+        Err(code) => return code,
+    };
+    client
+        .register_push_token(provider, token)
+        .map(|_| SDK_ERROR_NONE)
+        .unwrap_or_else(map_error)
+}
+
+/// Unbind the session's current token before invalidating its authorization.
+#[no_mangle]
+pub unsafe extern "C" fn mp_sdk_ffi_im_client_on_host_logout(client: *const ImClient) -> i32 {
+    clear_last_error();
+    let Some(client) = client.as_ref() else {
+        return SDK_ERROR_INVALID_INPUT;
+    };
+    client
+        .on_host_logout()
+        .map(|_| SDK_ERROR_NONE)
+        .unwrap_or_else(map_error)
 }
 
 fn transfer_kind_to_json(kind: FileTransferKind) -> &'static str {

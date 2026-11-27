@@ -55,6 +55,8 @@ final class FileManager extends ffi.Opaque {}
 
 final class MessagingClient extends ffi.Opaque {}
 
+final class ImClient extends ffi.Opaque {}
+
 final class FileClient extends ffi.Opaque {}
 
 typedef DartUpdateCallbackNative = ffi.Void Function(
@@ -93,6 +95,26 @@ class MpSdkBindings {
   MpSdkBindings(this._library);
 
   final ffi.DynamicLibrary _library;
+
+  late final mp_sdk_ffi_im_client_new = _library.lookupFunction<
+      ffi.Int32 Function(ffi.Int64, ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Char>, ffi.Pointer<ffi.Pointer<ImClient>>),
+      int Function(int, ffi.Pointer<ffi.Char>, ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Pointer<ImClient>>)>('mp_sdk_ffi_im_client_new');
+
+  late final mp_sdk_ffi_im_client_free = _library.lookupFunction<
+      ffi.Void Function(ffi.Pointer<ImClient>),
+      void Function(ffi.Pointer<ImClient>)>('mp_sdk_ffi_im_client_free');
+
+  late final mp_sdk_ffi_im_client_register_push_token = _library.lookupFunction<
+      ffi.Int32 Function(ffi.Pointer<ImClient>, ffi.Int32, ffi.Pointer<ffi.Char>),
+      int Function(ffi.Pointer<ImClient>, int, ffi.Pointer<ffi.Char>)>(
+    'mp_sdk_ffi_im_client_register_push_token',
+  );
+
+  late final mp_sdk_ffi_im_client_on_host_logout = _library.lookupFunction<
+      ffi.Int32 Function(ffi.Pointer<ImClient>),
+      int Function(ffi.Pointer<ImClient>)>('mp_sdk_ffi_im_client_on_host_logout');
 
   late final mp_sdk_ffi_create_client = _library.lookupFunction<
       ffi.Pointer<SdkClient> Function(SdkConfig),

@@ -18,7 +18,7 @@
         "native_sdk": {
           "status": "pending",
           "source": "crates/mp-server/tests/support/envelope_sdk_acceptance.rs",
-          "reason": "The native Rust runtime passes single-account rotation and logout on PostgreSQL. Verify the assembled native host lifecycle with the platform SDK."
+          "reason": "Single-account registration, rotation and logout passed through the native ImClient and Dart FFI with PostgreSQL Wire2. Verify the multi-account host lifecycle before enabling the public RPCs."
         },
         "wasm_sdk": {
           "status": "pending",
