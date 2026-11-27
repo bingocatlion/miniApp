@@ -1206,3 +1206,9 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 修复缺失的本地 Compose `im` profile 服务。逐条运行部署手册的命令，PG17、Redis 和 NATS 健康，84 个 core/IM 迁移通过，两次开通均返回 `hosts_im_runbook:sandbox:2`。Auth 在 600 秒 TTL、开发 KMS 封装签名密钥及沙箱配置下返回 HTTP 200。 [复现与验收](../bugfix/BugFix-20261128-im-local-compose-profile.md)
 - 受限 PG17 账号启动完整 IM 网关时仍遇到旧存储 DDL 权限错误，已记录到 F5 6.1。下一阶段 4.1 从两个平台用户换凭据、建连和文本送达的自动夹具入手。
 - F5 完成 39/58，剩余 19 项。平台身份 3.1 至 3.9 完成。
+
+### 2026-11-28 · 4.1 两名平台用户实时私聊
+
+- PG17 夹具经正式 OAuth 路由为同一宿主的两名用户签发绑定各自 Noise 公钥的凭据。完成 Noise_XK 认证及首次同步后，发送端获得 `messages.send` 回执，接收端从现场 WebSocket 启封推送并校验正文、发送用户及设备号。测试已纳入 IM PostgreSQL CI 作业。
+- 合同使用测试网关装配和实际事件消费者。完整网关进程的受限角色启动另在 Compose 复现，`device_ids`、`protocol_id_allocators` 和 `public.billing_quotas` 的启动 DDL 均出现权限错误，继续由 6.1 跟踪。
+- F5 完成 40/58，剩余 18 项。收发、同步与集群下一项为 4.7 宿主会话撤销后的在线连接关闭。

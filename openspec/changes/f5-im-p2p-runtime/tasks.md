@@ -56,7 +56,8 @@
 
 ## 4. 收发、同步与集群（第 6–10 周，BE3）
 
-- [ ] 4.1 用 `mp-im-protocol` 客户端编写集成测试夹具（两个宿主用户各自换凭据并连接）；验证 `should_deliver_text_when_both_users_online` 通过
+- [x] 4.1 用 `mp-im-protocol` 客户端编写集成测试夹具（两个宿主用户各自换凭据并连接）；验证 `should_deliver_text_when_both_users_online` 通过
+  - 2026-11-28 PG17 夹具经正式 OAuth 路由给同一宿主的两名用户分别签发设备证明绑定凭据。两个真实 Noise_XK 会话完成首次同步后发送明文私聊，生产事件消费者通过 Wire2 推送给接收端。校验两个账号和设备 ID 不同、发送回执有效、接收端的正文及发送方标识一致。加入 CI 的 IM PostgreSQL 合同。
 - [x] 4.2 补 `client_message_id` 幂等、跨 `im_app_id` 发送拒绝、`encryption_mode≠0` 拒绝三条用例；验证全绿
   - 2026-11-27 PG17 验证旧版 `client_message_id` 在同事务去重并写 outbox。真实 Noise 网关验证 v2 重放返回原回执、显式跨宿主及仅属于其他宿主的账号均被拒。客户端消息对象拒绝模式 1、未知正值和负值。规范发送拒绝含 sealed 的混合批次及带 E2EE 上下文的请求，原 ID 可继续提交明文且 PTS 连续。协议 196 项、PG17 23 项通过。
 - [x] 4.3 离线消息与 `pts` 差量：离线 5 条重连补齐、实时推送丢失后缺口补差；验证 `should_catch_up_all_messages_when_reconnect_with_old_pts` 等 2 个用例通过
@@ -118,7 +119,7 @@
 ## 6. G3 闸口：协议服务可连（第 9–10 周，BE3）
 
 - [ ] 6.1 staging 部署 `MP_ROLE=im` 2 副本（compose `--profile im` 与 k8s Deployment），8081 经 WSS 暴露，就绪检查含 `im`；验证 `/api/v1/health/ready` 200 且 `checks.im` 通过
-  - 2026-11-28 使用受限 PostgreSQL 登录启动完整 IM 网关时，旧协议存储初始化尝试在 `public` 执行 DDL 并被拒绝。切换内存协议存储后，集成 IM 初始化仍遇到同类权限错误。预发前须完成基于迁移的受限启动，并以真实进程验证。
+  - 2026-11-28 使用受限 PostgreSQL 登录启动完整 IM 网关时，`device_ids` 和 `protocol_id_allocators` 的旧启动 DDL 尝试写入 `public` 并被拒绝。切换内存协议存储后，分配器 DDL 仍阻止启动，日志也记录了 `public.billing_quotas` 的 DDL 权限错误。预发前须完成基于迁移的受限启动，并以真实进程验证。
 - [ ] 6.2 G3 检查：在 staging 以种子宿主的设备会话调用 `oauth.im.credentials`，用协议客户端完成 Noise_XK 握手、认证并收发一条消息；验证检查脚本 `scripts/gates/g3-im.sh` 退出码 0 并附运行记录。依赖：f3 任务 12.2、12.3、13.3（启动检查与种子，G3 同期交付）
 
 ## 7. P2P 服务端（第 9–12 周，BE3）

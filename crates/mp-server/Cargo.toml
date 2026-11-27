@@ -550,6 +550,10 @@ name = "im_platform_device_id_postgres_test"
 required-features = ["im", "diesel-backend"]
 
 [[test]]
+name = "im_platform_online_delivery_postgres_test"
+required-features = ["im", "diesel-backend"]
+
+[[test]]
 name = "updates_postgres_migration_contract_test"
 required-features = ["im"]
 
