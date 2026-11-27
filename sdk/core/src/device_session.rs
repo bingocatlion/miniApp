@@ -132,7 +132,7 @@ impl ManifestTokenProvider<'_> {
             URL_SAFE_NO_PAD.encode(self.device.signer.sign(proof.as_bytes()).await?),
         );
         let timestamp = timestamp.to_string();
-        let response = sdk
+        let rotation = sdk
             .post_host_with::<DistManifestTokenRotate>(
                 &DistManifestTokenRotateRequest {
                     device_key_ref: enrollment.device_key_ref.clone(),
@@ -142,7 +142,29 @@ impl ManifestTokenProvider<'_> {
                     ("x-device-sign", signature.as_str()),
                 ],
             )
-            .await?;
+            .await;
+        let response = match rotation {
+            Ok(response) => response,
+            Err(error)
+                if enrollment.manifest.expires_at() > crate::time::utc_now()
+                    && matches!(
+                        error,
+                        SdkError::NetworkError(_)
+                            | SdkError::Timeout
+                            | SdkError::Api {
+                                code: 1003 | 1005,
+                                ..
+                            }
+                    ) =>
+            {
+                tracing::debug!(
+                    code = error.error_code(),
+                    "using unexpired manifest credential after temporary rotation failure"
+                );
+                return Ok(Arc::clone(&enrollment.manifest));
+            }
+            Err(error) => return Err(error),
+        };
         let updated = ManifestCredential::parse(response.manifest_token, &response.expires_at)?;
         enrollment.manifest = Arc::clone(&updated);
         Ok(updated)

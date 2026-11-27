@@ -60,7 +60,8 @@
 
 ## 6. 启动前置（第 7–9 周，C2）
 
-- [ ] 6.1 实现 `updates/manifest.rs`：清单 URL 只含 `mt`、`lang`；`ManifestTokenProvider` 到期前 7 天 `dist.manifest_token.rotate`，失败沿用旧令牌；依赖：f6 任务 4.6、4.7（CredentialProvider 框架）；验证：单测 BR-11（URL query 恰为两个参数）与轮换时间点用例通过
+- [x] 6.1 实现 `updates/manifest.rs`：清单 URL 只含 `mt`、`lang`；`ManifestTokenProvider` 到期前 7 天 `dist.manifest_token.rotate`，失败沿用旧令牌；依赖：f6 任务 4.6、4.7（CredentialProvider 框架）；验证：单测 BR-11（URL query 恰为两个参数）与轮换时间点用例通过
+  - 2026-11-28 BR-11 校验清单 URL 的两个查询参数。签名 HTTP 覆盖七天窗口内并发轮换，1003 暂时不可用时复用未过期旧令牌，以及 3400 设备拒绝继续返回错误。
 - [x] 6.2 实现 `updates/launch.rs` `prepare_launch`：设备登记检查 → `dist.launch.check` → 规范 app_id → 票据登记 → 能力 / scopes / allowed_domains 按票据缓存 → `LaunchPlan`；依赖：f3 任务 12.2、12.5（`launch.check` 实现与契约 fixture）；验证：对 mock-dist 的集成测试 SC-10 通过
   - 2026-11-28 SDK 使用契约样本通过签名 HTTP 的启动与拒绝用例。对 `allowed=false` 透传操作且无票据或清单 URL。离线持久化与宿主 9018 映射分别由 6.3、6.4 跟踪。
 - [ ] 6.3 实现离线缓存：`allowed=true` 24h、`delisted` / `suspended` 不过期直至在线改写、无缓存时 9001；验证：用可注入时钟的单测覆盖 20h 放行、25h 拒绝、30 天 delisted 仍拒（BR-09）

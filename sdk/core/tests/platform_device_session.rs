@@ -49,6 +49,26 @@ async fn exchange(
     sign_key: &[u8; 32],
     data: Value,
 ) -> CapturedRequest {
+    exchange_envelope(
+        listener,
+        path,
+        host,
+        sign_key,
+        "200 OK",
+        json!({"code": 0, "data": data}),
+    )
+    .await
+}
+
+/// Capture the wire request and return a specified status and catalog envelope.
+async fn exchange_envelope(
+    listener: &TcpListener,
+    path: &str,
+    host: &str,
+    sign_key: &[u8; 32],
+    status: &str,
+    response: Value,
+) -> CapturedRequest {
     let (socket, _) = listener.accept().await.unwrap();
     let mut stream = BufReader::new(socket);
     let mut line = String::new();
@@ -87,11 +107,11 @@ async fn exchange(
         uuid::Uuid::parse_str(request_id).unwrap().get_version_num(),
         7
     );
-    let response = json!({"code": 0, "data": data}).to_string();
+    let response = response.to_string();
     stream
         .write_all(
             format!(
-                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response}",
+                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response}",
                 response.len()
             )
             .as_bytes(),
@@ -101,6 +121,69 @@ async fn exchange(
     let body: Value = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(body["request_id"], request_id.as_str());
     CapturedRequest { body, headers }
+}
+
+/// A transient rotation failure keeps the unexpired receipt; revoked devices fail closed.
+#[tokio::test]
+async fn should_keep_a_valid_manifest_during_a_temporary_rotation_failure() {
+    let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let host = GeneratedHostKey::generate().unwrap();
+    let sign_key = derive_sign_key(&host.host_key, &host.secret);
+    let temp = tempfile::tempdir().unwrap();
+    let sdk = MpSdkBuilder::new(MpConfig {
+        host_key: host.host_key.clone(),
+        host_secret: host.secret,
+        base_url: format!("http://{}", server.local_addr().unwrap()),
+        storage_root: temp.path().join("instance"),
+    })
+    .device(
+        "manifest-fixture",
+        "ios",
+        Arc::new(TestSigner(SigningKey::from_bytes(&[32; 32]))),
+    )
+    .build()
+    .await
+    .unwrap();
+    let device = sdk.device_sessions().unwrap();
+    let old = OpaqueToken::generate(TokenPrefix::Manifest).unwrap();
+    let old_digest = old.hash();
+    let expiry = chrono::Utc::now() + chrono::Duration::days(6);
+    let peer = tokio::spawn(async move {
+        exchange(
+            &server,
+            "/v1/dist/device:register",
+            &host.host_key,
+            &sign_key,
+            json!({
+                "device_key_ref": PublicIdKind::DeviceKey.encode(22),
+                "manifest_token": old.expose(),
+                "manifest_token_expires_at": expiry.to_rfc3339()
+            }),
+        )
+        .await;
+        exchange_envelope(
+            &server,
+            "/v1/dist/manifest-token:rotate",
+            &host.host_key,
+            &sign_key,
+            "503 Service Unavailable",
+            json!({"code": 1003, "message": "unavailable"}),
+        )
+        .await;
+        exchange_envelope(&server, "/v1/dist/manifest-token:rotate", &host.host_key, &sign_key,
+            "401 Unauthorized", json!({"code": 3400, "message": "invalid key", "details": {"reason": "device_unknown"}})).await;
+    });
+    let original = device.initial_manifest().await.unwrap();
+    let provider = device.manifest_tokens();
+    let reused = provider.current().await.unwrap();
+    assert!(Arc::ptr_eq(&original, &reused));
+    assert_eq!(
+        OpaqueToken::presented_hash(TokenPrefix::Manifest, reused.token()),
+        Some(old_digest)
+    );
+    assert_eq!(reused.expires_at(), expiry);
+    assert_eq!(provider.current().await.err().unwrap().error_code(), 3400);
+    peer.await.unwrap();
 }
 
 /// The launch result binds an alias to its canonical app and retains authority by ticket.

@@ -366,6 +366,8 @@ if let Err(error) = call_platform(device.token()).await {
 
 `provider.manifest_tokens().current().await?` 在清单令牌剩余七天或更短时执行签名轮换，并发请求共享成功回执。轮换与设备登记使用同一个 Ed25519 密钥端口，完成后更新实例内的令牌缓存。
 
+轮换遇到网络错误、超时、1003 或 1005 时，SDK 可以继续使用尚未过期的现有清单令牌。设备或验签被明确拒绝时，调用返回对应平台错误码。
+
 ### Rust 在线启动
 
 用 `MpSdkBuilder::device(device_id, "ios", device_signer)` 为实例配置设备身份。启动流程在第一次使用时登记设备，按 `prepare_launch_with` 提供的宿主版本和 locale 请求分发服务。成功回执中的 `LaunchPlan.app_id` 是规范 ID，宿主用它打开对应容器。发布清单 URL 只有 `mt` 与 `lang` 两个参数。
