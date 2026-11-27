@@ -6,8 +6,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use async_trait::async_trait;
 use im_protocol::protocol::{
-    P2pCallDeviceTarget, P2pCallSignal, P2pCallSignalTypeValue, P2pDeliveryAck,
-    P2pMailboxItemStateValue, P2pPayloadTypeValue, P2pRouteValue,
+    uk_update, P2pCallDeviceTarget, P2pCallSignal, P2pCallSignalTypeValue, P2pDeliveryAck,
+    P2pDevicePeer, P2pMailboxItemStateValue, P2pPayloadTypeValue, P2pRouteValue,
+    UpdateP2pCallSignalCtor, UpdateP2pCallStateCtor,
 };
 use parking_lot::Mutex;
 use prost::Message;
@@ -117,6 +118,23 @@ pub struct P2pCallStateRecord {
     pub targets: Vec<P2pCallDeviceTarget>,
     pub state: String,
     pub updated_at: i64,
+}
+
+/// Server-authoritative terminal transitions supported by the call RPCs.
+#[derive(Clone, Copy)]
+pub(crate) enum CallTermination {
+    Rejected,
+    Ended,
+}
+
+impl CallTermination {
+    /// Maps a terminal transition to its durable protocol state.
+    fn state(self) -> &'static str {
+        match self {
+            Self::Rejected => CALL_STATE_REJECTED,
+            Self::Ended => CALL_STATE_ENDED,
+        }
+    }
 }
 
 /// Store boundary for Backend P2P call lifecycle state.
@@ -559,6 +577,23 @@ where
     ice_config: P2pCallIceServerConfig,
     signal_ttl_seconds: i64,
     call_state_store: C,
+    relay: Option<Arc<dyn P2pCallRelay>>,
+}
+
+/// Delivers call events to authenticated Wire2 connections for an exact app and device.
+#[async_trait]
+pub(crate) trait P2pCallRelay: Send + Sync {
+    /// Checks whether a target has a connection eligible to receive business updates.
+    async fn is_online(&self, app_id: i64, account_id: i64, device_id: i64) -> bool;
+
+    /// Returns true after at least one eligible connection accepts the update.
+    async fn send(
+        &self,
+        app_id: i64,
+        account_id: i64,
+        device_id: i64,
+        update: uk_update::Kind,
+    ) -> bool;
 }
 
 impl<S> P2pCallService<S, MemoryP2pCallStateStore>
@@ -587,7 +622,14 @@ where
             ice_config,
             signal_ttl_seconds: DEFAULT_CALL_SIGNAL_TTL_SECONDS,
             call_state_store,
+            relay: None,
         }
+    }
+
+    /// Connects the call service to the active Wire2 gateway for live delivery.
+    pub(crate) fn with_relay(mut self, relay: Arc<dyn P2pCallRelay>) -> Self {
+        self.relay = Some(relay);
+        self
     }
 
     /// Return ICE servers for the requested app/account with a representable expiration.
@@ -623,19 +665,47 @@ where
         })
     }
 
-    /// Store one encrypted call signal in the target device mailbox.
+    /// Relays an encrypted signal to the live target or puts it in the offline mailbox.
     pub async fn send_signal(
         &self,
         signal: P2pCallSignal,
         app_id: i64,
         now_ms: i64,
     ) -> P2pCallResult<P2pDeliveryAck> {
-        let (item, ack) = self.prepare_mailbox_signal(signal, app_id, now_ms)?;
+        let (signal, item, mut ack) = self.prepare_mailbox_signal(signal, app_id, now_ms)?;
+        if self.relay_signal(signal, item.expires_at).await {
+            ack.route = P2pRouteValue::P2pRouteRelay as i32;
+            return Ok(ack);
+        }
         self.mailbox
             .put_batch(vec![item])
             .await
             .map_err(map_mailbox_error)?;
         Ok(ack)
+    }
+
+    /// Forwards the already scoped and normalized encrypted signal.
+    async fn relay_signal(&self, signal: P2pCallSignal, expires_at: i64) -> bool {
+        let Some(relay) = &self.relay else {
+            return false;
+        };
+        let remaining_ms = expires_at.saturating_sub(chrono::Utc::now().timestamp_millis());
+        if remaining_ms <= 0 {
+            return false;
+        }
+        tokio::time::timeout(
+            Duration::from_millis(remaining_ms as u64),
+            relay.send(
+                signal.app_id,
+                signal.target_account_id,
+                signal.target_device_id,
+                uk_update::Kind::UpdateP2pCallSignal(UpdateP2pCallSignalCtor {
+                    signal: Some(signal),
+                }),
+            ),
+        )
+        .await
+        .unwrap_or(false)
     }
 
     /// Builds an encrypted mailbox item and its prospective receipt with one server expiry.
@@ -644,7 +714,7 @@ where
         mut signal: P2pCallSignal,
         app_id: i64,
         now_ms: i64,
-    ) -> P2pCallResult<(P2pMailboxItem, P2pDeliveryAck)> {
+    ) -> P2pCallResult<(P2pCallSignal, P2pMailboxItem, P2pDeliveryAck)> {
         signal.app_id = app_id;
         signal.created_at = now_ms;
         validate_call_signal(&signal)?;
@@ -685,7 +755,7 @@ where
             error_code: String::new(),
             acked_at: now_ms,
         };
-        Ok((item, ack))
+        Ok((signal, item, ack))
     }
 
     /// Create a call lifecycle record and deliver the encrypted offer to targets.
@@ -715,6 +785,7 @@ where
 
         let targets = normalize_targets(&call_id, app_id, targets)?;
         let mut offers = Vec::with_capacity(targets.len());
+        let mut online_offers = Vec::new();
         let mut delivery_acks = Vec::with_capacity(targets.len());
         for target in &targets {
             let (target_account_id, target_device_id) = target_identity(target)?;
@@ -729,14 +800,28 @@ where
                 encrypted_signal: encrypted_offer.clone(),
                 created_at: now_ms,
             };
-            let (offer, ack) = self.prepare_mailbox_signal(signal, app_id, now_ms)?;
-            offers.push(offer);
+            let (signal, offer, ack) = self.prepare_mailbox_signal(signal, app_id, now_ms)?;
+            let target_online = match &self.relay {
+                Some(relay) => {
+                    relay
+                        .is_online(app_id, target_account_id, target_device_id)
+                        .await
+                }
+                None => false,
+            };
+            if target_online {
+                online_offers.push((delivery_acks.len(), signal, offer));
+            } else {
+                offers.push(offer);
+            }
             delivery_acks.push(ack);
         }
-        self.mailbox
-            .put_batch(offers)
-            .await
-            .map_err(map_mailbox_error)?;
+        if !offers.is_empty() {
+            self.mailbox
+                .put_batch(offers)
+                .await
+                .map_err(map_mailbox_error)?;
+        }
 
         let record = P2pCallStateRecord {
             call_id,
@@ -750,6 +835,27 @@ where
         self.call_state_store
             .upsert_call_state(record.clone())
             .await?;
+        let mut fallback = Vec::new();
+        let mut fallback_indexes = Vec::new();
+        for (index, signal, offer) in online_offers {
+            if self.relay_signal(signal, offer.expires_at).await {
+                delivery_acks[index].route = P2pRouteValue::P2pRouteRelay as i32;
+            } else {
+                fallback.push(offer);
+                fallback_indexes.push(index);
+            }
+        }
+        if !fallback.is_empty() && self.mailbox.put_batch(fallback).await.is_err() {
+            tracing::warn!(
+                app_id,
+                count = fallback_indexes.len(),
+                "call relay fallback failed"
+            );
+            for index in fallback_indexes {
+                delivery_acks[index].success = false;
+                delivery_acks[index].error_code = "CALL_SIGNAL_DELIVERY_FAILED".into();
+            }
+        }
         Ok((record, delivery_acks))
     }
 
@@ -809,15 +915,13 @@ where
         let record = self
             .require_participant(app_id, call_id, account_id, Some(device_id))
             .await?;
-        if record.state == CALL_STATE_ENDED || record.state == CALL_STATE_REJECTED {
-            return Err(P2pCallError::InvalidRequest(format!(
-                "call cannot be rejected from {} state",
-                record.state
-            )));
-        }
-        self.transition_state(app_id, call_id, &record.state, CALL_STATE_REJECTED, now_ms)
-            .await
-            .map(|_| ())
+        self.finish_call(
+            record,
+            (account_id, device_id),
+            CallTermination::Rejected,
+            now_ms,
+        )
+        .await
     }
 
     /// Mark a participant-visible call as ended.
@@ -832,15 +936,78 @@ where
         let record = self
             .require_participant(app_id, call_id, account_id, Some(device_id))
             .await?;
+        self.finish_call(
+            record,
+            (account_id, device_id),
+            CallTermination::Ended,
+            now_ms,
+        )
+        .await
+    }
+
+    /// Commits a terminal lifecycle transition and notifies its other online participants.
+    pub(crate) async fn finish_call(
+        &self,
+        record: P2pCallStateRecord,
+        sender: (i64, i64),
+        termination: CallTermination,
+        now_ms: i64,
+    ) -> P2pCallResult<()> {
+        let state = termination.state();
         if record.state == CALL_STATE_ENDED || record.state == CALL_STATE_REJECTED {
             return Err(P2pCallError::InvalidRequest(format!(
-                "call cannot be hung up from {} state",
-                record.state
+                "call cannot transition from {} to {state}",
+                record.state,
             )));
         }
-        self.transition_state(app_id, call_id, &record.state, CALL_STATE_ENDED, now_ms)
-            .await
-            .map(|_| ())
+        let app_id = record.app_id;
+        let committed = self
+            .transition_state(app_id, &record.call_id, &record.state, state, now_ms)
+            .await?;
+        if committed.caller_account_id != record.caller_account_id
+            || committed.caller_device_id != record.caller_device_id
+            || committed.targets != record.targets
+        {
+            return Err(P2pCallError::InvalidRequest(
+                "call participants changed".into(),
+            ));
+        }
+        if let Some(relay) = &self.relay {
+            let targets: Vec<_> = record
+                .targets
+                .iter()
+                .map(|target| {
+                    let (account_id, device_id) = target_identity(target)?;
+                    Ok(P2pCallDeviceTarget {
+                        call_id: record.call_id.clone(),
+                        peer: Some(P2pDevicePeer {
+                            app_id,
+                            account_id,
+                            device_id,
+                            ..Default::default()
+                        }),
+                        route: target.route,
+                    })
+                })
+                .collect::<P2pCallResult<_>>()?;
+            for (account, device) in call_counterpart_devices(&record, sender)? {
+                let update = UpdateP2pCallStateCtor {
+                    call_id: record.call_id.clone(),
+                    state: committed.state.clone(),
+                    targets: targets.clone(),
+                    date: committed.updated_at,
+                };
+                relay
+                    .send(
+                        app_id,
+                        account,
+                        device,
+                        uk_update::Kind::UpdateP2pCallState(update),
+                    )
+                    .await;
+            }
+        }
+        Ok(())
     }
 
     /// Return call lifecycle state for an authenticated participant account.
@@ -865,7 +1032,8 @@ where
             .await
     }
 
-    async fn require_participant(
+    /// Loads the call only for an authenticated account and, when provided, its exact device.
+    pub(crate) async fn require_participant(
         &self,
         app_id: i64,
         call_id: &str,
@@ -1414,18 +1582,42 @@ pub(crate) fn target_identity(target: &P2pCallDeviceTarget) -> P2pCallResult<(i6
     Ok((peer.account_id, peer.device_id))
 }
 
+/// Filters out the actor and returns each other participating device at most once.
+pub(crate) fn call_counterpart_devices(
+    record: &P2pCallStateRecord,
+    sender: (i64, i64),
+) -> P2pCallResult<Vec<(i64, i64)>> {
+    let mut seen = std::collections::HashSet::from([sender]);
+    let caller = (record.caller_account_id, record.caller_device_id);
+    let mut devices = Vec::new();
+    if seen.insert(caller) {
+        devices.push(caller);
+    }
+    for target in &record.targets {
+        let device = target_identity(target)?;
+        if seen.insert(device) {
+            devices.push(device);
+        }
+    }
+    Ok(devices)
+}
+
 fn participant_matches(
     record: &P2pCallStateRecord,
     account_id: i64,
     device_id: Option<i64>,
 ) -> P2pCallResult<bool> {
-    if record.caller_account_id == account_id {
-        return Ok(device_id.is_none_or(|value| value == record.caller_device_id));
+    if record.caller_account_id == account_id
+        && device_id.is_none_or(|value| value == record.caller_device_id)
+    {
+        return Ok(true);
     }
     for target in &record.targets {
         let (target_account_id, target_device_id) = target_identity(target)?;
-        if target_account_id == account_id {
-            return Ok(device_id.is_none_or(|value| value == target_device_id));
+        if target_account_id == account_id
+            && device_id.is_none_or(|value| value == target_device_id)
+        {
+            return Ok(true);
         }
     }
     Ok(false)

@@ -21,7 +21,10 @@ use futures_util::{Sink, SinkExt, Stream, StreamExt};
 use im_protocol::protocol::{
     api_response, message_content, message_envelope, uk_update, uk_updates, ApiMethodId,
     ApiRequest, ConversationKind, ConversationRef, MessageContent, MessageEnvelope,
-    MessagesSendRequest, MessagesSendResponse, TextContent,
+    MessagesSendRequest, MessagesSendResponse, P2pCallDeviceTarget, P2pCallGetStateRequest,
+    P2pCallGetStateResponse, P2pCallHangupRequest, P2pCallRejectRequest, P2pCallRequestRequest,
+    P2pCallRequestResponse, P2pDevicePeer, P2pEndpointInfo, P2pMailboxGetStateRequest,
+    P2pMailboxGetStateResponse, P2pPeerRegisterRequest, P2pRouteValue, TextContent,
 };
 use im_protocol::wire2::{
     control::{session_state, ClientAuth, ClientOffer, MESSAGE_ENVELOPE_V2},
@@ -40,13 +43,14 @@ use mp_server::messaging::{
 use mp_server::repository::{
     diesel_impl::{
         device_binding::DeviceBindingRepository,
+        device_certificate_keys::DeviceCertificateKeyRepository,
         device_key::DeviceScope,
         host_session::{HostSessionRepository, HostSessionRequest},
     },
     DatabaseManager,
 };
 use mp_server::roles::Surface;
-use mp_server::security::kms::LocalKmsEnvelope;
+use mp_server::security::kms::{DeviceCertificateSigningKey, LocalKmsEnvelope};
 use mp_server::services::{
     device_certificate::DeviceCertificateService,
     im_credentials::{ImCredentialService, ImCredentialSettings},
@@ -66,6 +70,7 @@ static UPDATES_ENV: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Scenario {
     Delivery,
+    CallSignaling,
     RevocationSweep,
     #[cfg(feature = "redis-cache")]
     RevocationNotification,
@@ -230,25 +235,72 @@ where
     }
 }
 
-/// Extracts the stored plaintext envelope from an online PTS notification.
-fn message_envelope(push: &WireMessage) -> Option<MessageEnvelope> {
+/// Decodes PUSH updates using the same envelopes as the SDK.
+fn push_updates(push: &WireMessage) -> Option<Vec<im_protocol::protocol::UkUpdate>> {
     let batch = uk::decode_push(push).ok()?;
-    let updates = match batch.kind? {
+    Some(match batch.kind? {
         uk_updates::Kind::Updates(batch) => batch.updates,
         uk_updates::Kind::UpdatesCombined(batch) => batch.updates,
         uk_updates::Kind::UpdateShort(batch) => batch.update.into_iter().collect(),
         _ => return None,
-    };
-    updates.into_iter().find_map(|update| match update.kind? {
-        uk_update::Kind::UpdateMessage(update) => update.message?.envelope,
-        _ => None,
     })
+}
+
+/// Extracts the stored plaintext envelope from an online PTS notification.
+fn message_envelope(push: &WireMessage) -> Option<MessageEnvelope> {
+    push_updates(push)?
+        .into_iter()
+        .find_map(|update| match update.kind? {
+            uk_update::Kind::UpdateMessage(update) => update.message?.envelope,
+            _ => None,
+        })
+}
+
+/// Reads a typed business update from a real Noise session within a bounded deadline.
+async fn read_update<S, E, T>(
+    socket: &mut S,
+    session: &SessionHandle,
+    decode: impl Fn(uk_update::Kind) -> Option<T>,
+) -> T
+where
+    S: Sink<WsMessage> + Stream<Item = Result<Frame, E>> + Unpin,
+    S::Error: std::fmt::Debug,
+    E: std::fmt::Debug,
+{
+    tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            let opened = session
+                .open(&wire2_socket::read_binary(socket).await)
+                .unwrap();
+            for frame in opened.outbound {
+                socket.send(WsMessage::Binary(frame.into())).await.unwrap();
+            }
+            if let Some(item) = opened
+                .messages
+                .iter()
+                .filter_map(push_updates)
+                .flatten()
+                .filter_map(|update| update.kind)
+                .find_map(&decode)
+            {
+                return item;
+            }
+        }
+    })
+    .await
+    .expect("online device receives the call update")
 }
 
 /// Starts both platform sessions through OAuth and receives a committed DM on a live Noise connection.
 #[actix_web::test]
 async fn should_deliver_text_when_both_users_online() {
     exercise_two_host_users(Scenario::Delivery).await;
+}
+
+/// Exchanges an offer and a rejection between two authenticated P2P call participants.
+#[actix_web::test]
+async fn should_relay_call_signaling_to_the_online_device() {
+    exercise_two_host_users(Scenario::CallSignaling).await;
 }
 
 /// Revokes one bound host user while both platform connections remain online.
@@ -351,7 +403,7 @@ async fn exercise_two_host_users(scenario: Scenario) {
     } else {
         None
     };
-    if scenario != Scenario::Delivery {
+    if !matches!(scenario, Scenario::Delivery | Scenario::CallSignaling) {
         protocol.start_shared().await.unwrap();
     }
     let gateway = wire2_socket::start_socket_server(Arc::clone(&protocol)).await;
@@ -382,6 +434,15 @@ async fn exercise_two_host_users(scenario: Scenario) {
             .unwrap()
             .unwrap(),
     );
+    if scenario == Scenario::CallSignaling {
+        DeviceCertificateKeyRepository::activate(
+            &mut seed,
+            "fixture:call-signaling",
+            &signer.public_key(),
+            Utc::now(),
+        )
+        .unwrap();
+    }
     let issuer = ImCredentialService::new(
         auth_pool.clone(),
         TenantKeyService::new(auth_pool.clone(), kms, "local:test-wrap"),
@@ -494,6 +555,34 @@ async fn exercise_two_host_users(scenario: Scenario) {
             Vec::new(),
         )
         .await;
+        if scenario == Scenario::CallSignaling {
+            let endpoint_id = format!("call-endpoint-{index}");
+            let endpoint_sig = signer.sign(endpoint_id.as_bytes()).to_bytes().to_vec();
+            call(
+                &mut socket,
+                &session,
+                7,
+                ApiMethodId::ApiP2pPeerregister,
+                P2pPeerRegisterRequest {
+                    peer: Some(P2pDevicePeer {
+                        app_id: APP_ID,
+                        account_id: user_id,
+                        device_id,
+                        endpoint: Some(P2pEndpointInfo {
+                            endpoint_id,
+                            endpoint_ticket: "fixture-ticket".into(),
+                            ..Default::default()
+                        }),
+                        ..Default::default()
+                    }),
+                    ttl_seconds: 60,
+                    device_cert: credentials["device_certificate"].as_str().unwrap().into(),
+                    endpoint_sig,
+                }
+                .encode_to_vec(),
+            )
+            .await;
+        }
         users.push((user_id, device_id, socket, session));
     }
     let [(sender, sender_device, sender_socket, sender_session), (recipient, recipient_device, recipient_socket, recipient_session)] =
@@ -503,6 +592,163 @@ async fn exercise_two_host_users(scenario: Scenario) {
     };
     assert_ne!(sender, recipient);
     assert_ne!(sender_device, recipient_device);
+
+    if scenario == Scenario::CallSignaling {
+        let call_id = "online-certified-call";
+        let offer = b"opaque-encrypted-offer".to_vec();
+        let request = |call_id: &str| {
+            P2pCallRequestRequest {
+                app_id: APP_ID,
+                call_id: call_id.into(),
+                caller_account_id: *sender,
+                caller_device_id: *sender_device,
+                targets: vec![P2pCallDeviceTarget {
+                    peer: Some(P2pDevicePeer {
+                        app_id: APP_ID,
+                        account_id: *recipient,
+                        device_id: *recipient_device,
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                }],
+                encrypted_offer: offer.clone(),
+            }
+            .encode_to_vec()
+        };
+        let response = call(
+            sender_socket,
+            sender_session,
+            8,
+            ApiMethodId::ApiP2pCallrequest,
+            request(call_id),
+        )
+        .await;
+        let response = P2pCallRequestResponse::decode(response.as_slice()).unwrap();
+        let [ack] = response.delivery_acks.as_slice() else {
+            panic!("one target receipt")
+        };
+        assert_eq!(ack.route, P2pRouteValue::P2pRouteRelay as i32);
+        let signal = read_update(recipient_socket, recipient_session, |kind| match kind {
+            uk_update::Kind::UpdateP2pCallSignal(update) => update.signal,
+            _ => None,
+        })
+        .await;
+        assert_eq!(signal.call_id, call_id);
+        assert_eq!(signal.encrypted_signal, offer);
+        assert_eq!(
+            (signal.target_account_id, signal.target_device_id),
+            (*recipient, *recipient_device)
+        );
+        let mailbox = call(
+            recipient_socket,
+            recipient_session,
+            8,
+            ApiMethodId::ApiP2pMailboxgetstate,
+            P2pMailboxGetStateRequest {
+                app_id: APP_ID,
+                account_id: *recipient,
+                device_id: *recipient_device,
+            }
+            .encode_to_vec(),
+        )
+        .await;
+        let mailbox = P2pMailboxGetStateResponse::decode(mailbox.as_slice()).unwrap();
+        assert_eq!(mailbox.state.unwrap().pending_count, 0);
+        let state = call(
+            recipient_socket,
+            recipient_session,
+            9,
+            ApiMethodId::ApiP2pCallgetstate,
+            P2pCallGetStateRequest {
+                call_id: call_id.into(),
+                app_id: APP_ID,
+                account_id: *recipient,
+            }
+            .encode_to_vec(),
+        )
+        .await;
+        assert_eq!(
+            P2pCallGetStateResponse::decode(state.as_slice())
+                .unwrap()
+                .state,
+            "ringing"
+        );
+        call(
+            recipient_socket,
+            recipient_session,
+            10,
+            ApiMethodId::ApiP2pCallreject,
+            P2pCallRejectRequest {
+                call_id: call_id.into(),
+                app_id: APP_ID,
+                account_id: *recipient,
+                device_id: *recipient_device,
+                ..Default::default()
+            }
+            .encode_to_vec(),
+        )
+        .await;
+        let rejected = read_update(sender_socket, sender_session, |kind| match kind {
+            uk_update::Kind::UpdateP2pCallState(update) => Some(update),
+            _ => None,
+        })
+        .await;
+        assert_eq!(
+            (rejected.call_id.as_str(), rejected.state.as_str()),
+            (call_id, "rejected")
+        );
+        let hangup_call_id = "online-hangup-call";
+        call(
+            sender_socket,
+            sender_session,
+            9,
+            ApiMethodId::ApiP2pCallrequest,
+            request(hangup_call_id),
+        )
+        .await;
+        call(
+            sender_socket,
+            sender_session,
+            10,
+            ApiMethodId::ApiP2pCallhangup,
+            P2pCallHangupRequest {
+                call_id: hangup_call_id.into(),
+                app_id: APP_ID,
+                account_id: *sender,
+                device_id: *sender_device,
+                ..Default::default()
+            }
+            .encode_to_vec(),
+        )
+        .await;
+        let ended = read_update(recipient_socket, recipient_session, |kind| match kind {
+            uk_update::Kind::UpdateP2pCallState(update) => Some(update),
+            _ => None,
+        })
+        .await;
+        assert_eq!(
+            (ended.call_id.as_str(), ended.state.as_str()),
+            (hangup_call_id, "ended")
+        );
+        close_socket(recipient_socket).await;
+        let response = call(
+            sender_socket,
+            sender_session,
+            12,
+            ApiMethodId::ApiP2pCallrequest,
+            request("offline-certified-call"),
+        )
+        .await;
+        let response = P2pCallRequestResponse::decode(response.as_slice()).unwrap();
+        let [ack] = response.delivery_acks.as_slice() else {
+            panic!("one offline receipt")
+        };
+        assert!(ack.success);
+        assert_eq!(ack.route, P2pRouteValue::P2pRouteMailbox as i32);
+        close_socket(sender_socket).await;
+        gateway.stop().await;
+        return;
+    }
 
     if scenario != Scenario::Delivery {
         let scope = DeviceScope {

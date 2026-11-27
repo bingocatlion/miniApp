@@ -223,3 +223,4 @@
 | 2026-11-28 | BF-20261128-04 | 撤销宿主会话后 Wire2 在线连接仍可用 | IM 平台授权 | 在线连接缺少撤销通知和定时复核 | PG17、Redis、真实 Noise 的即时断连和兜底扫描 | [详情](docs/bugfix/BugFix-20261128-im-platform-online-revocation.md) |
 | 2026-11-28 | BF-20261128-05 | 受限 IM 进程启动和 WSS 就绪失败 | IM 启动与部署 | 遗留 DDL、Updates 存储初始化状态和 TLS 提供者选择 | PG17 迁移及真实进程启动合同 | [详情](docs/bugfix/BugFix-20261128-im-migrated-gateway-startup.md) |
 | 2026-11-28 | BF-20261128-06 | 离线信令可绕过证书复核且 SDK 无法解码 | IM P2P 通话 | 调用路径缺少证书查询，邮箱缺少协议信令封装 | 受限 PG17 双设备证书和 SDK 兼容性合同 | [详情](docs/bugfix/BugFix-20261128-p2p-call-certificates.md) |
+| 2026-11-28 | BF-20261128-07 | 在线通话邀请只入邮箱且拒绝缺少通知 | IM P2P 通话 | 通话服务未接入已认证 Wire2 连接 | 两个 OAuth 凭据与真实 Noise 会话验证在线和离线分支 | [详情](docs/bugfix/BugFix-20261128-p2p-call-local-relay.md) |

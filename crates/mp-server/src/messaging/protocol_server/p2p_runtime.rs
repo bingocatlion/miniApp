@@ -22,7 +22,7 @@ use crate::messaging::{
     connection_manager::ConnectionManager, gateway::method_registry::MethodRegistry,
 };
 #[cfg(feature = "diesel-backend")]
-use crate::p2p::call::DieselP2pCallStateStore;
+use crate::p2p::call::{DieselP2pCallStateStore, P2pCallRelay};
 use crate::p2p::call::{
     P2pCallCleanupService, P2pCallCleanupWorker, P2pCallCleanupWorkerConfig,
     P2pCallIceServerConfig, P2pCallService, P2pCallStateStore,
@@ -41,6 +41,71 @@ use crate::p2p::peer_revocation::{
 };
 use crate::repository::traits::TenantAppMappingRepository;
 use crate::repository::{DatabaseBackend, DatabaseManager};
+
+/// Routes P2P signaling through the active Wire2 connections of this gateway.
+#[cfg(feature = "diesel-backend")]
+struct LocalCallRelay<S: ServerStorage>(Arc<tokio::sync::RwLock<MessageServer<S>>>);
+
+#[cfg(feature = "diesel-backend")]
+impl<S: ServerStorage> LocalCallRelay<S> {
+    /// Returns only authenticated, ready connections under the canonical app binding.
+    fn connection_ids(
+        server: &MessageServer<S>,
+        app_id: i64,
+        account_id: i64,
+        device_id: i64,
+    ) -> impl Iterator<Item = String> {
+        server
+            .online_registry()
+            .normal_connections_for_device(device_id)
+            .into_iter()
+            .filter(move |connection| {
+                connection.app_id == Some(app_id)
+                    && connection.user_id == Some(account_id)
+                    && connection.tenant_id.is_some()
+                    && connection.auth_session_id.is_some()
+            })
+            .map(|connection| connection.connection_id)
+    }
+}
+
+#[cfg(feature = "diesel-backend")]
+#[async_trait::async_trait]
+impl<S: ServerStorage + 'static> P2pCallRelay for LocalCallRelay<S> {
+    async fn is_online(&self, app_id: i64, account_id: i64, device_id: i64) -> bool {
+        let server = self.0.read().await;
+        Self::connection_ids(&server, app_id, account_id, device_id)
+            .next()
+            .is_some()
+    }
+
+    async fn send(
+        &self,
+        app_id: i64,
+        account_id: i64,
+        device_id: i64,
+        update: im_protocol::protocol::uk_update::Kind,
+    ) -> bool {
+        use im_protocol::protocol::{uk_updates, UkUpdate, UkUpdates, UpdateShortCtor};
+
+        let server = self.0.read().await;
+        let updates = UkUpdates {
+            kind: Some(uk_updates::Kind::UpdateShort(UpdateShortCtor {
+                update: Some(UkUpdate { kind: Some(update) }),
+                date: i32::try_from(chrono::Utc::now().timestamp()).unwrap_or(i32::MAX),
+            })),
+        };
+        let mut delivered = false;
+        for connection_id in Self::connection_ids(&server, app_id, account_id, device_id) {
+            delivered |= server
+                .send_update_to_connection(account_id, &connection_id, updates.clone())
+                .await
+                .is_ok();
+        }
+        debug!(app_id, delivered, "p2p call update routed to device");
+        delivered
+    }
+}
 
 /// Delivers a peer revocation using connection-level app isolation.
 #[cfg(feature = "diesel-backend")]
@@ -243,11 +308,14 @@ impl ProtocolServer {
                     register_p2p_mailbox_handlers(registry, Arc::clone(&service));
                     register_p2p_call_handlers_with_authority(
                         registry,
-                        Arc::new(P2pCallService::with_state_store(
-                            service,
-                            P2pCallIceServerConfig::from_env(),
-                            call_state_store,
-                        )),
+                        Arc::new(
+                            P2pCallService::with_state_store(
+                                service,
+                                P2pCallIceServerConfig::from_env(),
+                                call_state_store,
+                            )
+                            .with_relay(Arc::new(LocalCallRelay(self.message_server.clone()))),
+                        ),
                         Some(authority),
                     );
                 } else {

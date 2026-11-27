@@ -21,7 +21,10 @@ use prost::Message;
 use tracing::debug;
 
 use crate::messaging::gateway::method_registry::{MethodMeta, MethodRegistry};
-use crate::p2p::call::{target_identity, P2pCallError, P2pCallService, P2pCallStateStore};
+use crate::p2p::call::{
+    call_counterpart_devices, target_identity, CallTermination, P2pCallError, P2pCallService,
+    P2pCallStateStore,
+};
 use crate::p2p::mailbox::P2pMailboxStore;
 use crate::p2p::peer_certificate::{self, P2pCallCertificateAuthority};
 
@@ -229,8 +232,9 @@ where
         })?;
         let app_id = context_app_id(context, signal.app_id)?;
         authorize_sender_device(context, signal.sender_account_id, signal.sender_device_id)?;
+        let received_at = now_ms();
         self.authorize_signal(context, app_id, &signal)?;
-        let ack = block_on_call(self.service.send_signal(signal, app_id, now_ms()))?;
+        let ack = block_on_call(self.service.send_signal(signal, app_id, received_at))?;
         debug!(
             app_id = ack.app_id,
             sender_account_id = ack.sender_account_id,
@@ -238,7 +242,8 @@ where
             target_account_id = ack.target_account_id,
             target_device_id = ack.target_device_id,
             request_id = context.request_id(),
-            "p2p call signal stored in mailbox"
+            route = ack.route,
+            "p2p call signal delivered"
         );
         Ok(P2pCallSendSignalResponse {
             success: true,
@@ -251,6 +256,7 @@ where
         let request = decode_request::<P2pCallRequestRequest>(params)?;
         let app_id = context_app_id(context, request.app_id)?;
         authorize_sender_device(context, request.caller_account_id, request.caller_device_id)?;
+        let received_at = now_ms();
         let targets = request
             .targets
             .iter()
@@ -270,7 +276,7 @@ where
             request.caller_device_id,
             request.targets,
             request.encrypted_offer,
-            now_ms(),
+            received_at,
         ))?;
         debug!(
             app_id = record.app_id,
@@ -298,10 +304,11 @@ where
             })?;
         let app_id = context_app_id(context, signal.app_id)?;
         authorize_sender_device(context, signal.sender_account_id, signal.sender_device_id)?;
+        let received_at = now_ms();
         self.authorize_signal(context, app_id, &signal)?;
         block_on_call(
             self.service
-                .accept_call(&request.call_id, signal, app_id, now_ms()),
+                .accept_call(&request.call_id, signal, app_id, received_at),
         )?;
         Ok(P2pCallAcceptResponse { success: true }.encode_to_vec())
     }
@@ -309,29 +316,51 @@ where
     fn handle_reject(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
         let request = decode_request::<P2pCallRejectRequest>(params)?;
         let app_id = context_app_id(context, request.app_id)?;
-        authorize_sender_device(context, request.account_id, request.device_id)?;
-        block_on_call(self.service.reject_call(
-            &request.call_id,
+        self.finish_call(
+            context,
             app_id,
-            request.account_id,
-            request.device_id,
-            now_ms(),
-        ))?;
+            &request.call_id,
+            (request.account_id, request.device_id),
+            CallTermination::Rejected,
+        )?;
         Ok(P2pCallRejectResponse { success: true }.encode_to_vec())
     }
 
     fn handle_hangup(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
         let request = decode_request::<P2pCallHangupRequest>(params)?;
         let app_id = context_app_id(context, request.app_id)?;
-        authorize_sender_device(context, request.account_id, request.device_id)?;
-        block_on_call(self.service.hangup_call(
-            &request.call_id,
+        self.finish_call(
+            context,
             app_id,
-            request.account_id,
-            request.device_id,
-            now_ms(),
-        ))?;
+            &request.call_id,
+            (request.account_id, request.device_id),
+            CallTermination::Ended,
+        )?;
         Ok(P2pCallHangupResponse { success: true }.encode_to_vec())
+    }
+
+    /// Authorizes the participants in a terminal transition before committing or notifying anyone.
+    fn finish_call(
+        &self,
+        context: &RpcContext,
+        app_id: i64,
+        call_id: &str,
+        sender: (i64, i64),
+        termination: CallTermination,
+    ) -> ProtocolResult<()> {
+        authorize_sender_device(context, sender.0, sender.1)?;
+        let record = block_on_call(self.service.require_participant(
+            app_id,
+            call_id,
+            sender.0,
+            Some(sender.1),
+        ))?;
+        let targets = call_counterpart_devices(&record, sender).map_err(map_call_error)?;
+        self.authorize_devices(context, app_id, sender, targets)?;
+        block_on_call(
+            self.service
+                .finish_call(record, sender, termination, now_ms()),
+        )
     }
 
     fn handle_get_state(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {

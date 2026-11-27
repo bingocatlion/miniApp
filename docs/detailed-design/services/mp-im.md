@@ -666,7 +666,9 @@ scripts/migrate/test-env.sh run -- cargo test --locked -p mp-server --features i
 
 平台设备以 `p2p.peerRegister` 登记证明。迁移 `0130` 为每个租户、宿主、账号和设备保存对应的签名证书。证书与对等端注册在同一事务写入。对等端发现 TTL 到期或设备注销发现，不改变证书自身有效期。
 
-`p2p.callRequest`、`p2p.callAccept` 和 `p2p.callSendSignal` 在产生投递前，从 PostgreSQL 主库验证发送设备和所有目标设备的当前证书状态。任一证书缺失、到期、吊销或与映射不符，返回 `PERMISSION_DENIED`（2）。证书依赖出错返回 `UNAVAILABLE`（8）。旧的对等端记录通过再次调用 `p2p.peerRegister` 获得信令所需证书。
+`p2p.callRequest`、`p2p.callAccept`、`p2p.callSendSignal`、`p2p.callReject` 和 `p2p.callHangup` 在产生投递前，从 PostgreSQL 主库验证发送设备和所有目标设备的当前证书状态。任一证书缺失、到期、吊销或与映射不符，返回 `PERMISSION_DENIED`（2）。证书依赖出错返回 `UNAVAILABLE`（8）。旧的对等端记录通过再次调用 `p2p.peerRegister` 获得信令所需证书。
+
+同网关的在线设备通过当前宿主、账号和设备匹配的 Wire2 连接接收 `UpdateP2pCallSignal`。连接进入接收业务更新状态后才参与投递。发起邀请先持久化 `ringing`，成功推送的设备获得 `P2P_ROUTE_RELAY` 回执。连接在推送时关闭，信令转入邮箱。终态提交后，同网关的在线其他参与设备收到 `UpdateP2pCallState`，离线设备可用 `p2p.callGetState` 查询。
 
 例如 A 通过 `p2p.callSendSignal` 向离线的 B 发送 ICE 候选。A 与 B 都须已登记有效证书。服务器把 `P2pCallSignal` 的协议编码写入 B 的邮箱 `encrypted_payload`，内部 `encrypted_signal` 保持设备提交的密文。服务器按接收时间设置 60 秒有效期。平台 `p2p.mailboxPutBatch` 拒绝通话保留类型。
 
