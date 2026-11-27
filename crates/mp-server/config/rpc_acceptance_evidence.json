@@ -13,7 +13,7 @@
         "scylladb": {
           "status": "pending",
           "source": "crates/mp-server/tests/device_token_endpoint_repository_scylla_contract_test.rs",
-          "reason": "The ScyllaDB repository passed same-device replacement. Verify interrupted index repair and authenticated registration and removal over Wire2."
+          "reason": "The ScyllaDB repository passed same-device replacement and interrupted key-reference repair. Verify authenticated registration and removal over Wire2."
         },
         "native_sdk": {
           "status": "pending",

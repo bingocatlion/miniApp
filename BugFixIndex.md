@@ -202,3 +202,4 @@
 | 2026-11-27 | BF-20261127-53 | Scylla Updates 工厂在异步启动时触发嵌套运行时 panic | ScyllaDB Updates | 工厂同步进入临时 Tokio runtime，driver 后台任务也依赖该 runtime 的生命周期 | 真实 Scylla 单线程环境初始化、运行后回读与重新打开 | [详情](docs/bugfix/BugFix-20261127-im-scylla-updates-driver-runtime.md) |
 | 2026-11-27 | BF-20261127-54 | Scylla 令牌重新登记后接受旧解绑版本 | ScyllaDB 设备令牌 | 最终解绑删除端点行，重新登记把版本重置为 1 | 真库同令牌重新登记、历史失效事件恢复、旧版本解绑拒绝 | [详情](docs/bugfix/BugFix-20261127-im-scylla-endpoint-retirement-version.md) |
 | 2026-11-27 | BF-20261127-55 | Scylla 同设备换令牌时拒绝登记 | ScyllaDB 设备令牌 | 物理分区无法在同一条件批次跨令牌更新 | 真库旧账号清理、并发换绑、重登版本和投递引用合同 | [详情](docs/bugfix/BugFix-20261127-im-scylla-device-token-rotation.md) |
+| 2026-11-27 | BF-20261127-56 | Scylla 换绑中断后旧密钥引用阻止退役 | ScyllaDB 设备令牌 | 失效事件缺少旧密钥版本且引用清理缺少版本保护 | 真库槽位恢复、旧索引兼容及新引用保留 | [详情](docs/bugfix/BugFix-20261127-im-scylla-key-reference-repair.md) |

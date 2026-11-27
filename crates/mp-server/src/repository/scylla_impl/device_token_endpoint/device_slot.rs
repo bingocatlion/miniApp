@@ -1,11 +1,11 @@
 //! Durable current-token publication and repair for one Scylla device slot.
 
 use super::{
-    endpoint_from_row, endpoint_matches_owner_scope, lwt_backoff, query, scylla_timestamp,
-    DeviceTokenEndpoint, DeviceTokenEndpointKey, DeviceTokenEndpointOwnerScope,
-    EndpointMutationIntent, LwtOutcome, ReadyIntentExecution, RegisterDeviceTokenEndpoint,
-    RepositoryError, ScyllaDeviceTokenEndpointRepository, INTENT_CANCELLED, INTENT_COMPLETED,
-    LWT_MAX_ATTEMPTS, OUTBOX_ROW_KIND,
+    endpoint_from_row, endpoint_matches_owner_scope, lwt_backoff, outbox_kind_name, query,
+    scylla_timestamp, DeviceTokenEndpoint, DeviceTokenEndpointKey, DeviceTokenEndpointOutboxKind,
+    DeviceTokenEndpointOwnerScope, EndpointMutationIntent, LwtOutcome, ReadyIntentExecution,
+    RegisterDeviceTokenEndpoint, RepositoryError, ScyllaDeviceTokenEndpointRepository,
+    INTENT_CANCELLED, INTENT_COMPLETED, LWT_MAX_ATTEMPTS, OUTBOX_ROW_KIND,
 };
 use chrono::{DateTime, Utc};
 use scylla::statement::{unprepared::Statement, Consistency};
@@ -351,6 +351,85 @@ impl ScyllaDeviceTokenEndpointRepository {
         Ok(None)
     }
 
+    /// Follow the physical partition's write order for events without retired key versions.
+    async fn legacy_retired_key_versions(
+        &self,
+        key: &DeviceTokenEndpointKey,
+        removed_at: i64,
+    ) -> Result<Option<(u32, Option<u32>)>, RepositoryError> {
+        let result = self.session.query_unpaged(
+            "SELECT event_id, event_kind, event_version, writetime(event_version) \
+             FROM device_token_endpoint_aggregate \
+             WHERE tenant_id = ? AND app_id = ? AND token_type = ? AND app_sandbox = ? AND token_hash = ? AND row_kind = ?",
+            (key.tenant_id, key.app_id, key.token_type, key.app_sandbox, key.token_hash.as_str(), OUTBOX_ROW_KIND),
+        ).await?.into_rows_result().map_err(query)?;
+        let material_kinds = [
+            DeviceTokenEndpointOutboxKind::Registered,
+            DeviceTokenEndpointOutboxKind::OwnerSetReplaced,
+            DeviceTokenEndpointOutboxKind::Reencrypted,
+        ]
+        .map(outbox_kind_name);
+        let mut previous = None;
+        for row in result.rows::<(Uuid, String, i64, i64)>().map_err(query)? {
+            let (event_id, kind, version, written_at) = row.map_err(query)?;
+            if written_at < removed_at
+                && material_kinds.contains(&kind.as_str())
+                && previous.is_none_or(|(_, _, latest)| written_at > latest)
+            {
+                previous = Some((event_id, version, written_at));
+            }
+        }
+        let Some((event_id, version, _)) = previous else {
+            return Ok(None);
+        };
+        if self.mutation_intent_payload(event_id).await?.is_none() {
+            return Ok(None);
+        }
+        let (_, intent) = self.load_mutation_intent(event_id).await?;
+        if &intent.target.key != key || i64::try_from(intent.target.version).ok() != Some(version) {
+            return Err(RepositoryError::Serialization(
+                "retired endpoint intent does not match its history".into(),
+            ));
+        }
+        Ok(Some((
+            intent.target.token_key_version,
+            intent.target.secret_key_version,
+        )))
+    }
+
+    /// Replay a removal's key-reference cleanup using its durable physical version.
+    async fn repair_retired_key_references(
+        &self,
+        key: &DeviceTokenEndpointKey,
+        event_version: i64,
+        written_at: i64,
+        token_version: Option<i64>,
+        secret_version: Option<i64>,
+    ) -> Result<(), RepositoryError> {
+        let version = u64::try_from(event_version).map_err(|_| {
+            RepositoryError::Serialization("invalid endpoint retirement version".into())
+        })?;
+        let parse = |value| {
+            u32::try_from(value).map_err(|_| {
+                RepositoryError::Serialization("invalid retired endpoint key version".into())
+            })
+        };
+        let keys = match token_version {
+            Some(token) => Some((parse(token)?, secret_version.map(parse).transpose()?)),
+            None => self.legacy_retired_key_versions(key, written_at).await?,
+        };
+        if let Some((token, secret)) = keys {
+            self.remove_retired_key_references(key, version, token, secret)
+                .await?;
+            tracing::debug!(
+                app_id = key.app_id,
+                version,
+                "reconciled retired Scylla device-token references"
+            );
+        }
+        Ok(())
+    }
+
     /// Finish a published removal, including a crash after the physical LWT and before projection.
     async fn repair_slot_cleanup(
         &self,
@@ -360,13 +439,26 @@ impl ScyllaDeviceTokenEndpointRepository {
     ) -> Result<(), RepositoryError> {
         let key = slot.endpoint_key(prior.hash.clone());
         let event = self.session.query_unpaged(
-            "SELECT due_at FROM device_token_endpoint_aggregate \
+            "SELECT due_at, event_kind, event_version, writetime(event_version), token_key_version, secret_key_version \
+             FROM device_token_endpoint_aggregate \
              WHERE tenant_id = ? AND app_id = ? AND token_type = ? AND app_sandbox = ? AND token_hash = ? \
              AND row_kind = ? AND row_id = ?",
             (key.tenant_id, key.app_id, key.token_type, key.app_sandbox, key.token_hash.as_str(), OUTBOX_ROW_KIND, prior.event_id),
         ).await?.into_rows_result().map_err(query)?
-            .maybe_first_row::<(Option<DateTime<Utc>>,)>().map_err(query)?;
-        if let Some((due_at,)) = event {
+            .maybe_first_row::<(Option<DateTime<Utc>>, String, i64, i64, Option<i64>, Option<i64>)>().map_err(query)?;
+        if let Some((due_at, kind, version, written_at, token_key_version, secret_key_version)) =
+            event
+        {
+            if kind == outbox_kind_name(DeviceTokenEndpointOutboxKind::EndpointRemoved) {
+                self.repair_retired_key_references(
+                    &key,
+                    version,
+                    written_at,
+                    token_key_version,
+                    secret_key_version,
+                )
+                .await?;
+            }
             if let Some(due_at) = due_at {
                 self.write_outbox_locators(&key, prior.event_id, due_at)
                     .await?;

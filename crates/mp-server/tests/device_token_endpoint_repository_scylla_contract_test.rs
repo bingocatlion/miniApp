@@ -752,6 +752,230 @@ async fn scylla_device_rotation_replaces_legacy_owners_without_removing_another_
     );
 }
 
+/// Replays the database state left when the retirement LWT commits before its lookup cleanup.
+#[rstest::rstest]
+#[case::recorded_versions(false, false, false)]
+#[case::legacy_event_and_lookup(true, false, false)]
+#[case::newer_live_reference(false, true, false)]
+#[case::legacy_reissue(true, true, false)]
+#[case::legacy_clock_skew(true, false, true)]
+#[tokio::test]
+async fn scylla_device_rotation_repairs_interrupted_key_version_cleanup(
+    #[case] legacy: bool,
+    #[case] reissue: bool,
+    #[case] skewed_timestamp: bool,
+) {
+    let session = scylla_session().await;
+    let repository = ScyllaDeviceTokenEndpointRepository::new(session.clone());
+    let owner = DeviceTokenOwnerRelation {
+        user_id: 51,
+        device_id: 61,
+    };
+    let old = DeviceTokenEndpointKey {
+        tenant_id: Uuid::new_v4(),
+        app_id: 17,
+        token_type: 2,
+        app_sandbox: false,
+        token_hash: "scylla-interrupted-old".into(),
+    };
+    let new = DeviceTokenEndpointKey {
+        token_hash: "scylla-interrupted-new".into(),
+        ..old.clone()
+    };
+    let mut original = request(old.clone(), owner, &[owner], &[1], None);
+    if skewed_timestamp {
+        original.token_key_version = 13;
+        original.secret_key_version = Some(14);
+    }
+    let original = repository.register_for_device(original).await.unwrap();
+    if skewed_timestamp {
+        repository
+            .reencrypt(ReencryptDeviceTokenEndpoint {
+                key: old.clone(),
+                expected_version: original.version,
+                expected_token_key_version: 13,
+                expected_secret_key_version: Some(14),
+                encrypted_token: vec![15],
+                token_key_version: 7,
+                encrypted_secret: Some(vec![16]),
+                secret_key_version: Some(8),
+            })
+            .await
+            .unwrap();
+        let creation = repository.list_outbox(&old).await.unwrap().remove(0);
+        let future = scylla_timestamp(Utc::now() + ChronoDuration::hours(1));
+        session.query_unpaged(
+            "UPDATE device_token_endpoint_aggregate SET event_created_at = ? \
+             WHERE tenant_id = ? AND app_id = ? AND token_type = ? AND app_sandbox = ? AND token_hash = ? \
+             AND row_kind = 'outbox' AND row_id = ?",
+            (future, old.tenant_id, old.app_id, old.token_type, old.app_sandbox, old.token_hash.as_str(), creation.event_id),
+        ).await.unwrap();
+    }
+    let mut index_rows = Vec::new();
+    for (key_version, kind) in [(7_i64, "token"), (8_i64, "secret")] {
+        let (row,) = session
+            .query_unpaged(
+                "SELECT JSON * FROM device_token_endpoint_key_version_lookup \
+                 WHERE tenant_id = ? AND app_id = ? AND key_version = ? AND material_kind = ? \
+                 AND token_type = ? AND app_sandbox = ? AND token_hash = ?",
+                (
+                    old.tenant_id,
+                    old.app_id,
+                    key_version,
+                    kind,
+                    old.token_type,
+                    old.app_sandbox,
+                    old.token_hash.as_str(),
+                ),
+            )
+            .await
+            .unwrap()
+            .into_rows_result()
+            .unwrap()
+            .first_row::<(String,)>()
+            .unwrap();
+        let row = if legacy {
+            let mut legacy_row: serde_json::Value = serde_json::from_str(&row).unwrap();
+            legacy_row
+                .as_object_mut()
+                .unwrap()
+                .remove("endpoint_version");
+            legacy_row.to_string()
+        } else {
+            row
+        };
+        index_rows.push(row);
+    }
+    let mut replacement = request(new.clone(), owner, &[owner], &[2], None);
+    replacement.token_key_version = 9;
+    replacement.secret_key_version = Some(10);
+    let current = repository
+        .register_for_device(replacement.clone())
+        .await
+        .unwrap();
+    let removed = repository
+        .list_outbox(&old)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|event| event.kind == DeviceTokenEndpointOutboxKind::EndpointRemoved)
+        .unwrap();
+    assert!(repository.find(&old).await.unwrap().is_none());
+
+    // Restore only writes that would still be pending after the aggregate commit.
+    for row in index_rows {
+        session
+            .query_unpaged(
+                "INSERT INTO device_token_endpoint_key_version_lookup JSON ?",
+                (row,),
+            )
+            .await
+            .unwrap();
+    }
+    if legacy {
+        session
+            .query_unpaged(
+                "DELETE token_key_version, secret_key_version FROM device_token_endpoint_aggregate \
+                 WHERE tenant_id = ? AND app_id = ? AND token_type = ? AND app_sandbox = ? AND token_hash = ? \
+                 AND row_kind = 'outbox' AND row_id = ?",
+                (old.tenant_id, old.app_id, old.token_type, old.app_sandbox, old.token_hash.as_str(), removed.event_id),
+            )
+            .await
+            .unwrap();
+    }
+    let state = bincode::serialize(&(
+        Some(&new.token_hash),
+        Option::<()>::None,
+        vec![(&old.token_hash, removed.event_id)],
+    ))
+    .unwrap();
+    session
+        .query_unpaged(
+            "UPDATE device_token_endpoint_device_slot SET revision = ?, state = ? \
+             WHERE tenant_id = ? AND app_id = ? AND device_id = ? AND token_type = ? AND app_sandbox = ?",
+            (Uuid::new_v4(), state, old.tenant_id, old.app_id, owner.device_id, old.token_type, old.app_sandbox),
+        )
+        .await
+        .unwrap();
+
+    let mut live = None;
+    if reissue {
+        let sibling = DeviceTokenOwnerRelation {
+            user_id: 52,
+            device_id: 62,
+        };
+        let reissued = repository
+            .register_for_device(request(old.clone(), sibling, &[sibling], &[3], None))
+            .await
+            .unwrap();
+        assert!(reissued.version > removed.version);
+        if legacy {
+            for (key_version, material_kind) in [(7_i64, "token"), (8_i64, "secret")] {
+                session
+                    .query_unpaged(
+                        "DELETE endpoint_version FROM device_token_endpoint_key_version_lookup \
+                     WHERE tenant_id = ? AND app_id = ? AND key_version = ? AND material_kind = ? \
+                     AND token_type = ? AND app_sandbox = ? AND token_hash = ?",
+                        (
+                            old.tenant_id,
+                            old.app_id,
+                            key_version,
+                            material_kind,
+                            old.token_type,
+                            old.app_sandbox,
+                            old.token_hash.as_str(),
+                        ),
+                    )
+                    .await
+                    .unwrap();
+            }
+        }
+        live = Some(reissued);
+    }
+    let reopened = ScyllaDeviceTokenEndpointRepository::new(scylla_session().await);
+    assert_eq!(
+        reopened.register_for_device(replacement).await.unwrap(),
+        current
+    );
+    for key_version in [7, 8] {
+        let scope = DeviceTokenEndpointKeyVersionScope {
+            tenant_id: old.tenant_id,
+            app_id: old.app_id,
+            key_version,
+        };
+        let freeze = reopened
+            .acquire_key_retirement_freeze(&scope, "interrupted-rotation", Utc::now())
+            .await
+            .unwrap();
+        let proof = reopened
+            .record_empty_key_version_proof(&scope, Utc::now())
+            .await;
+        if let Some(live) = live.as_ref() {
+            assert!(matches!(proof, Err(RepositoryError::Validation(message))
+                if message == "device-token key version still has endpoint references"));
+            assert_eq!(
+                reopened.list_for_key_version(&scope).await.unwrap(),
+                [live.clone()]
+            );
+        } else {
+            assert_eq!(
+                proof
+                    .expect("retry must remove the retired generation's key reference")
+                    .reference_count,
+                0
+            );
+        }
+        assert!(reopened
+            .release_key_retirement_freeze(&freeze)
+            .await
+            .unwrap());
+    }
+    assert_eq!(
+        reopened.list_outbox(&old).await.unwrap().len(),
+        2 + usize::from(reissue) + usize::from(skewed_timestamp)
+    );
+}
+
 /// Independent writers share one current publication, even when rotating between different hashes.
 #[tokio::test]
 async fn scylla_device_rotation_serializes_competing_tokens_and_preserves_other_slots() {

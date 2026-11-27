@@ -454,6 +454,8 @@ struct DeleteValues {
     outbox_next_attempt_at: DateTime<Utc>,
     outbox_due_shard: i8,
     outbox_due_at: DateTime<Utc>,
+    retired_token_key_version: i64,
+    retired_secret_key_version: Option<i64>,
     retirement_tenant_id: Uuid,
     retirement_app_id: i64,
     retirement_token_type: i32,
@@ -562,12 +564,13 @@ impl ScyllaDeviceTokenEndpointRepository {
             .query_unpaged(
                 "CREATE TABLE IF NOT EXISTS device_token_endpoint_key_version_lookup (\
                  tenant_id uuid, app_id bigint, key_version bigint, material_kind text,\
-                 token_type int, app_sandbox boolean, token_hash text,\
+                 token_type int, app_sandbox boolean, token_hash text, endpoint_version bigint,\
                  PRIMARY KEY ((tenant_id, app_id, key_version), material_kind, token_type, app_sandbox, token_hash)\
                 )",
                 &[],
             )
             .await?;
+        self.ensure_key_reference_version_column().await?;
         self.session
             .query_unpaged(
                 "CREATE TABLE IF NOT EXISTS device_token_endpoint_outbox_by_event (\
@@ -1479,76 +1482,218 @@ impl ScyllaDeviceTokenEndpointRepository {
         Ok(())
     }
 
-    async fn clear_key_version_lookup(
+    /// Upgrade a repository-managed legacy keyspace before writing versioned references.
+    async fn ensure_key_reference_version_column(&self) -> Result<(), RepositoryError> {
+        let keyspace = self.session.get_keyspace().ok_or_else(|| {
+            RepositoryError::Configuration("Scylla device-token schema requires a keyspace".into())
+        })?;
+        if self
+            .has_key_reference_version_column(keyspace.as_str())
+            .await?
+        {
+            return Ok(());
+        }
+        let migration = include_str!(
+            "../../../scylla/migrations/2026-11-27-000037_fence_device_token_key_references/up.scylla.cql"
+        );
+        if let Err(error) = self.session.query_unpaged(migration, &[]).await {
+            // Another repository may have applied the same additive upgrade.
+            if !self
+                .has_key_reference_version_column(keyspace.as_str())
+                .await?
+            {
+                return Err(error.into());
+            }
+        }
+        Ok(())
+    }
+
+    /// Check the additive column without requiring Scylla 5.4 to support ALTER IF NOT EXISTS.
+    async fn has_key_reference_version_column(
+        &self,
+        keyspace: &str,
+    ) -> Result<bool, RepositoryError> {
+        Ok(self
+            .session
+            .query_unpaged(
+                "SELECT column_name FROM system_schema.columns \
+             WHERE keyspace_name = ? AND table_name = ? AND column_name = ?",
+                (
+                    keyspace,
+                    "device_token_endpoint_key_version_lookup",
+                    "endpoint_version",
+                ),
+            )
+            .await?
+            .into_rows_result()
+            .map_err(query)?
+            .maybe_first_row::<(String,)>()
+            .map_err(query)?
+            .is_some())
+    }
+
+    /// Project a live material reference or remove references through the given endpoint version.
+    async fn project_key_version(
         &self,
         key: &DeviceTokenEndpointKey,
         key_version: u32,
         material_kind: &str,
+        endpoint_version: u64,
+        live: bool,
     ) -> Result<(), RepositoryError> {
-        self.session
-            .query_unpaged(
-                "DELETE FROM device_token_endpoint_key_version_lookup \
+        let version = i64::try_from(endpoint_version)
+            .map_err(|_| RepositoryError::Serialization("endpoint version overflow".into()))?;
+        let values = (
+            key.tenant_id,
+            key.app_id,
+            i64::from(key_version),
+            material_kind,
+            key.token_type,
+            key.app_sandbox,
+            key.token_hash.as_str(),
+        );
+        for attempt in 0..LWT_MAX_ATTEMPTS {
+            lwt_backoff(attempt).await;
+            let current = self
+                .session
+                .query_unpaged(
+                    "SELECT endpoint_version FROM device_token_endpoint_key_version_lookup \
                  WHERE tenant_id = ? AND app_id = ? AND key_version = ? AND material_kind = ? \
                  AND token_type = ? AND app_sandbox = ? AND token_hash = ?",
-                (
-                    key.tenant_id,
-                    key.app_id,
-                    i64::from(key_version),
-                    material_kind,
-                    key.token_type,
-                    key.app_sandbox,
-                    key.token_hash.as_str(),
-                ),
-            )
-            .await?;
-        Ok(())
+                    values,
+                )
+                .await?
+                .into_rows_result()
+                .map_err(query)?
+                .maybe_first_row::<(Option<i64>,)>()
+                .map_err(query)?;
+            if current
+                .and_then(|(generation,)| generation)
+                .is_some_and(|current| current > version || (live && current == version))
+            {
+                return Ok(());
+            }
+            if !live && current == Some((None,)) {
+                // A pre-upgrade row can also belong to a reissued endpoint. A missing
+                // projection version is insufficient evidence to delete that live reference.
+                let endpoint = self
+                    .endpoint_row(key)
+                    .await?
+                    .map(endpoint_from_row)
+                    .transpose()?;
+                if endpoint
+                    .as_ref()
+                    .is_some_and(|endpoint| match material_kind {
+                        TOKEN_MATERIAL_KIND => endpoint.token_key_version == key_version,
+                        SECRET_MATERIAL_KIND => endpoint.secret_key_version == Some(key_version),
+                        _ => false,
+                    })
+                {
+                    return Ok(());
+                }
+            }
+            let (tenant_id, app_id, key_version, kind, token_type, sandbox, hash) = values;
+            let outcome = match (live, current) {
+                (false, None) => return Ok(()),
+                (false, Some((previous,))) => self.try_lwt(
+                    "DELETE FROM device_token_endpoint_key_version_lookup \
+                     WHERE tenant_id = ? AND app_id = ? AND key_version = ? AND material_kind = ? \
+                     AND token_type = ? AND app_sandbox = ? AND token_hash = ? IF endpoint_version = ?",
+                    (tenant_id, app_id, key_version, kind, token_type, sandbox, hash, previous),
+                ).await?,
+                (true, None) => self.try_lwt(
+                    "INSERT INTO device_token_endpoint_key_version_lookup \
+                     (tenant_id, app_id, key_version, material_kind, token_type, app_sandbox, token_hash, endpoint_version) \
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?) IF NOT EXISTS",
+                    (tenant_id, app_id, key_version, kind, token_type, sandbox, hash, version),
+                ).await?,
+                (true, Some((previous,))) => self.try_lwt(
+                    "UPDATE device_token_endpoint_key_version_lookup SET endpoint_version = ? \
+                     WHERE tenant_id = ? AND app_id = ? AND key_version = ? AND material_kind = ? \
+                     AND token_type = ? AND app_sandbox = ? AND token_hash = ? IF endpoint_version = ?",
+                    (version, tenant_id, app_id, key_version, kind, token_type, sandbox, hash, previous),
+                ).await?,
+            };
+            if outcome == LwtOutcome::Applied {
+                return Ok(());
+            }
+        }
+        Err(RepositoryError::Query(
+            "device-token key reference projection is contended".into(),
+        ))
     }
 
-    async fn insert_key_version_lookup(
+    /// Remove only material retired by this generation, even if the hash has been registered again.
+    async fn remove_retired_key_references(
         &self,
         key: &DeviceTokenEndpointKey,
-        key_version: u32,
-        material_kind: &str,
-    ) -> Result<(), RepositoryError> {
-        self.session
-            .query_unpaged(
-                "INSERT INTO device_token_endpoint_key_version_lookup \
-                 (tenant_id, app_id, key_version, material_kind, token_type, app_sandbox, token_hash) \
-                 VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (
-                    key.tenant_id,
-                    key.app_id,
-                    i64::from(key_version),
-                    material_kind,
-                    key.token_type,
-                    key.app_sandbox,
-                    key.token_hash.as_str(),
-                ),
-            )
-            .await?;
-        Ok(())
-    }
-
-    async fn replace_key_version_lookups(
-        &self,
-        key: &DeviceTokenEndpointKey,
-        previous: Option<&DeviceTokenEndpoint>,
+        retirement_version: u64,
         token_key_version: u32,
         secret_key_version: Option<u32>,
     ) -> Result<(), RepositoryError> {
-        if let Some(previous) = previous {
-            self.clear_key_version_lookup(key, previous.token_key_version, TOKEN_MATERIAL_KIND)
-                .await?;
-            if let Some(secret_key_version) = previous.secret_key_version {
-                self.clear_key_version_lookup(key, secret_key_version, SECRET_MATERIAL_KIND)
-                    .await?;
-            }
-        }
-        self.insert_key_version_lookup(key, token_key_version, TOKEN_MATERIAL_KIND)
-            .await?;
+        self.project_key_version(
+            key,
+            token_key_version,
+            TOKEN_MATERIAL_KIND,
+            retirement_version,
+            false,
+        )
+        .await?;
         if let Some(secret_key_version) = secret_key_version {
-            self.insert_key_version_lookup(key, secret_key_version, SECRET_MATERIAL_KIND)
+            self.project_key_version(
+                key,
+                secret_key_version,
+                SECRET_MATERIAL_KIND,
+                retirement_version,
+                false,
+            )
+            .await?;
+        }
+        Ok(())
+    }
+
+    /// Add the new generation before removing references it has superseded.
+    async fn replace_key_version_lookups(
+        &self,
+        previous: Option<&DeviceTokenEndpoint>,
+        current: &DeviceTokenEndpoint,
+    ) -> Result<(), RepositoryError> {
+        let key = &current.key;
+        self.project_key_version(
+            key,
+            current.token_key_version,
+            TOKEN_MATERIAL_KIND,
+            current.version,
+            true,
+        )
+        .await?;
+        if let Some(secret) = current.secret_key_version {
+            self.project_key_version(key, secret, SECRET_MATERIAL_KIND, current.version, true)
                 .await?;
+        }
+        if let Some(previous) = previous {
+            if previous.token_key_version != current.token_key_version {
+                self.project_key_version(
+                    key,
+                    previous.token_key_version,
+                    TOKEN_MATERIAL_KIND,
+                    previous.version,
+                    false,
+                )
+                .await?;
+            }
+            if previous.secret_key_version != current.secret_key_version {
+                if let Some(secret) = previous.secret_key_version {
+                    self.project_key_version(
+                        key,
+                        secret,
+                        SECRET_MATERIAL_KIND,
+                        previous.version,
+                        false,
+                    )
+                    .await?;
+                }
+            }
         }
         Ok(())
     }
@@ -1742,13 +1887,8 @@ impl ScyllaDeviceTokenEndpointRepository {
         )
         .await?;
         if project_target {
-            self.replace_key_version_lookups(
-                &intent.target.key,
-                intent.previous.as_ref(),
-                intent.target.token_key_version,
-                intent.target.secret_key_version,
-            )
-            .await?;
+            self.replace_key_version_lookups(intent.previous.as_ref(), &intent.target)
+                .await?;
             self.replace_owner_lookups(
                 &intent.target.key,
                 &intent
@@ -1965,13 +2105,7 @@ impl ScyllaDeviceTokenEndpointRepository {
                     &endpoint.owner_snapshot,
                 )
                 .await?;
-                self.replace_key_version_lookups(
-                    &key,
-                    Some(endpoint),
-                    endpoint.token_key_version,
-                    endpoint.secret_key_version,
-                )
-                .await?;
+                self.replace_key_version_lookups(None, endpoint).await?;
                 return Ok(endpoint.clone());
             }
         }
@@ -2052,8 +2186,8 @@ impl ScyllaDeviceTokenEndpointRepository {
                 "BEGIN UNLOGGED BATCH \
                  DELETE FROM device_token_endpoint_aggregate \
                    WHERE tenant_id = ? AND app_id = ? AND token_type = ? AND app_sandbox = ? AND token_hash = ? AND row_kind = ? AND row_id = ? IF version = ?; \
-                 INSERT INTO device_token_endpoint_aggregate (tenant_id, app_id, token_type, app_sandbox, token_hash, row_kind, row_id, event_id, event_kind, event_version, event_created_at, status, retry_count, next_attempt_at, due_shard, due_at) \
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?); \
+                 INSERT INTO device_token_endpoint_aggregate (tenant_id, app_id, token_type, app_sandbox, token_hash, row_kind, row_id, event_id, event_kind, event_version, event_created_at, status, retry_count, next_attempt_at, due_shard, due_at, token_key_version, secret_key_version) \
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?); \
                  INSERT INTO device_token_endpoint_aggregate (tenant_id, app_id, token_type, app_sandbox, token_hash, row_kind, row_id, version) \
                    VALUES (?, ?, ?, ?, ?, ?, ?, ?); \
                  APPLY BATCH",
@@ -2084,6 +2218,8 @@ impl ScyllaDeviceTokenEndpointRepository {
                     outbox_next_attempt_at: now,
                     outbox_due_shard: Self::due_shard(event_id),
                     outbox_due_at: now,
+                    retired_token_key_version: i64::from(current.token_key_version),
+                    retired_secret_key_version: current.secret_key_version.map(i64::from),
                     retirement_tenant_id: key.tenant_id,
                     retirement_app_id: key.app_id,
                     retirement_token_type: key.token_type,
@@ -2145,12 +2281,13 @@ impl ScyllaDeviceTokenEndpointRepository {
         }
         self.write_outbox_locators(key, event_id, now).await?;
         if remaining.is_empty() {
-            self.clear_key_version_lookup(key, current.token_key_version, TOKEN_MATERIAL_KIND)
-                .await?;
-            if let Some(secret_key_version) = current.secret_key_version {
-                self.clear_key_version_lookup(key, secret_key_version, SECRET_MATERIAL_KIND)
-                    .await?;
-            }
+            self.remove_retired_key_references(
+                key,
+                version,
+                current.token_key_version,
+                current.secret_key_version,
+            )
+            .await?;
         }
         self.replace_owner_lookups(key, &current.owner_snapshot, remaining)
             .await?;
