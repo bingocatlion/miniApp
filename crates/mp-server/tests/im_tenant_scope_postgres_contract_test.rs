@@ -445,3 +445,102 @@ async fn should_scope_legacy_message_ids_and_history_mutations_to_the_apps_tenan
             .is_err());
     });
 }
+
+/// Audits the actual Wire2 baseline, differential read and inbox statements under RLS.
+#[test]
+fn should_scope_wire2_baseline_difference_and_inbox_statements_to_the_apps_tenant() {
+    use im_protocol::protocol::SyncState;
+    use mp_server::repository::diesel_impl::envelope_difference::{
+        read_envelope_difference, EnvelopeDifferenceLimits, EnvelopeDifferenceRead,
+    };
+    use mp_server::repository::diesel_impl::envelope_inbox::{ack_device_inbox, read_device_inbox};
+    use mp_server::repository::diesel_impl::envelope_sync::begin_envelope_sync;
+    use mp_server::repository::AuthSessionScope;
+    use mp_server::updates::config::UpdatesConfig;
+
+    let url = pg_test_db::fresh_database_url("wire2_sql_scope");
+    let pool = Pool::builder()
+        .max_size(1)
+        .build(ConnectionManager::<PgConnection>::new(url))
+        .unwrap();
+    let first_tenant = Uuid::now_v7();
+    let other_tenant = Uuid::now_v7();
+    {
+        let mut connection = pool.get().unwrap();
+        bind_app(&mut connection, first_tenant, 501);
+        bind_app(&mut connection, other_tenant, 502);
+        connection.batch_execute(&format!(
+            "INSERT INTO ab_im.im_device_qts (tenant_id, app_id, user_id, device_id, last_qts)
+             VALUES ('{first_tenant}', 501, 60, 61, 5), ('{other_tenant}', 502, 60, 61, 7);
+             INSERT INTO ab_im.im_qts_entries
+                 (tenant_id, app_id, user_id, device_id, qts, kind, gap, date_ms, expires_at)
+             VALUES ('{first_tenant}', 501, 60, 61, 5, 3, decode('0801', 'hex'), 100, now() + interval '1 day'),
+                    ('{other_tenant}', 502, 60, 61, 7, 3, decode('0801', 'hex'), 101, now() + interval '1 day');
+             SET ROLE ab_im_app;"
+        )).unwrap();
+        assert_eq!(
+            count(
+                &mut connection,
+                "SELECT count(*)::bigint AS n FROM ab_im.im_qts_entries"
+            ),
+            0
+        );
+    }
+    let first = AuthSessionScope {
+        tenant_id: first_tenant,
+        app_id: 501,
+        user_id: 60,
+        device_id: 61,
+        auth_session_id: Uuid::now_v7(),
+        protocol_session_id: 62,
+    };
+    let other = AuthSessionScope {
+        tenant_id: other_tenant,
+        app_id: 502,
+        auth_session_id: Uuid::now_v7(),
+        ..first.clone()
+    };
+
+    mp_server::assert_tenant_predicate!(pool, {
+        let mut connection = pool.get().unwrap();
+        let baseline = begin_envelope_sync(&mut connection, &first).unwrap();
+        assert!(baseline.established_baseline);
+        assert_eq!(baseline.acked_qts, 0);
+        let difference = read_envelope_difference(
+            &mut connection,
+            &first,
+            &SyncState::default(),
+            EnvelopeDifferenceLimits::default(),
+            &UpdatesConfig::default(),
+        )
+        .unwrap();
+        let EnvelopeDifferenceRead::Page {
+            positions,
+            inbox_entries,
+            ..
+        } = difference
+        else {
+            panic!("expected scoped difference page, got {difference:?}");
+        };
+        assert_eq!(positions.qts, 5);
+        assert_eq!(inbox_entries.len(), 1);
+        assert_eq!(inbox_entries[0].qts, 5);
+        assert_eq!(
+            ack_device_inbox(&mut connection, &first, 5, Some(5)).unwrap(),
+            1
+        );
+        assert!(read_device_inbox(&mut connection, &first, 5, 0)
+            .unwrap()
+            .entries
+            .is_empty());
+        let untouched = read_device_inbox(&mut connection, &other, 0, 0).unwrap();
+        assert_eq!(untouched.head_qts, 7);
+        assert_eq!(untouched.entries.len(), 1);
+        assert_eq!(untouched.entries[0].qts, 7);
+        let conflicting = AuthSessionScope {
+            tenant_id: first_tenant,
+            ..other
+        };
+        assert!(begin_envelope_sync(&mut connection, &conflicting).is_err());
+    });
+}
