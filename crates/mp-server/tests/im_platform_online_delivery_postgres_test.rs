@@ -71,9 +71,23 @@ static UPDATES_ENV: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 enum Scenario {
     Delivery,
     CallSignaling,
+    #[cfg(feature = "redis-cache")]
+    CrossGatewayCall,
     RevocationSweep,
     #[cfg(feature = "redis-cache")]
     RevocationNotification,
+}
+
+impl Scenario {
+    /// Selects the call contract with either one or two gateways.
+    fn call_signaling(self) -> bool {
+        match self {
+            Self::CallSignaling => true,
+            #[cfg(feature = "redis-cache")]
+            Self::CrossGatewayCall => true,
+            _ => false,
+        }
+    }
 }
 
 /// Closes the connection while the socket actor's runtime is still available.
@@ -303,6 +317,13 @@ async fn should_relay_call_signaling_to_the_online_device() {
     exercise_two_host_users(Scenario::CallSignaling).await;
 }
 
+/// Delivers call updates across two real Redis-connected Wire2 gateways.
+#[cfg(feature = "redis-cache")]
+#[actix_web::test]
+async fn should_relay_call_signaling_between_gateways() {
+    exercise_two_host_users(Scenario::CrossGatewayCall).await;
+}
+
 /// Revokes one bound host user while both platform connections remain online.
 #[actix_web::test]
 async fn should_close_connection_within_60s_when_host_session_revoked() {
@@ -350,32 +371,42 @@ async fn exercise_two_host_users(scenario: Scenario) {
     )).unwrap();
     let secret = [0x29; 32];
     let clock = Arc::new(SystemClock);
-    let mut protocol = ProtocolServer::new_with_storage(
-        ProtocolServerConfig {
-            wire2_envelope_hosts: vec![Wire2EnvelopeHost {
-                app_ref: HOST_REF.into(),
-                app_id: APP_ID,
-                tenant_id,
-            }],
-            platform_session_authenticator: Some(Arc::new(PlatformSessionAuthenticator::new(
-                im_pool.clone(),
-                &secret,
-                clock.clone(),
-            ))),
-            ..Default::default()
-        },
-        Arc::new(SharedServerStorage::new(Arc::new(
-            im_protocol::server::InMemoryServerStorage::new(),
+    let gateway_config = ProtocolServerConfig {
+        wire2_envelope_hosts: vec![Wire2EnvelopeHost {
+            app_ref: HOST_REF.into(),
+            app_id: APP_ID,
+            tenant_id,
+        }],
+        platform_session_authenticator: Some(Arc::new(PlatformSessionAuthenticator::new(
+            im_pool.clone(),
+            &secret,
+            clock.clone(),
         ))),
-    )
-    .await
-    .unwrap();
-    protocol.set_device_profile_pool(im_pool);
-    wire2_socket::register_public_gateway(
-        &mut protocol,
-        Arc::new(DatabaseManager::with_diesel_pool(service_pool.clone())),
-    )
-    .await;
+        ..Default::default()
+    };
+    let create_gateway = || {
+        let config = gateway_config.clone();
+        let im_pool = im_pool.clone();
+        let service_pool = service_pool.clone();
+        async move {
+            let mut protocol = ProtocolServer::new_with_storage(
+                config,
+                Arc::new(SharedServerStorage::new(Arc::new(
+                    im_protocol::server::InMemoryServerStorage::new(),
+                ))),
+            )
+            .await
+            .unwrap();
+            protocol.set_device_profile_pool(im_pool);
+            wire2_socket::register_public_gateway(
+                &mut protocol,
+                Arc::new(DatabaseManager::with_diesel_pool(service_pool)),
+            )
+            .await;
+            Arc::new(protocol)
+        }
+    };
+    let protocol = create_gateway().await;
     let message_server = Arc::clone(protocol.message_server());
     let pinned = message_server
         .read()
@@ -388,7 +419,6 @@ async fn exercise_two_host_users(scenario: Scenario) {
         .build_event_consumer()
         .unwrap()
         .with_push_delivery(Arc::new(ConnectionManagerPushBridge::new(message_server)));
-    let protocol = Arc::new(protocol);
     #[cfg(feature = "redis-cache")]
     let mut bridge = if scenario == Scenario::RevocationNotification {
         use mp_infra::cache::{CacheClient, CacheKeyspace};
@@ -403,7 +433,54 @@ async fn exercise_two_host_users(scenario: Scenario) {
     } else {
         None
     };
-    if !matches!(scenario, Scenario::Delivery | Scenario::CallSignaling) {
+    #[cfg(feature = "redis-cache")]
+    let remote = if scenario == Scenario::CrossGatewayCall {
+        use mp_infra::cache::{CacheClient, CacheKeyspace};
+        use mp_infra::redis_state::RedisStateClient;
+        use mp_server::cluster::RedisClusterRegistry;
+
+        let endpoint = std::env::var("MP_TEST_REDIS_URL").expect("isolated Redis fixture");
+        let prefix = format!("call-{}:", Uuid::new_v4().simple());
+        let keys = CacheKeyspace::new("test", Some(&prefix)).unwrap();
+        let channel = keys.key("mp:im:cluster:push").unwrap();
+        let cache = CacheClient::open(&endpoint, keys).unwrap();
+        let remote = create_gateway().await;
+        for (node, protocol) in [(10, &protocol), (11, &remote)] {
+            let registry = RedisClusterRegistry::new(
+                &endpoint,
+                &format!("{prefix}mp:im:cluster"),
+                node,
+                format!("node-{node}"),
+                2,
+            )
+            .unwrap();
+            protocol.set_redis_cluster_push(node, cache.clone(), Arc::new(registry));
+            protocol.start_shared().await.unwrap();
+        }
+        let mut redis = RedisStateClient::open(&endpoint)
+            .unwrap()
+            .connect()
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(3), async {
+            while redis.publish(channel.as_str(), b"").unwrap() != 2 {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("both gateways subscribe before calls");
+        let server_key = remote
+            .message_server()
+            .read()
+            .await
+            .key_manager()
+            .pinned_key()
+            .unwrap();
+        let socket_server = wire2_socket::start_socket_server(remote.clone()).await;
+        Some((remote, socket_server, server_key))
+    } else {
+        None
+    };
+    if scenario != Scenario::Delivery && !scenario.call_signaling() {
         protocol.start_shared().await.unwrap();
     }
     let gateway = wire2_socket::start_socket_server(Arc::clone(&protocol)).await;
@@ -434,7 +511,7 @@ async fn exercise_two_host_users(scenario: Scenario) {
             .unwrap()
             .unwrap(),
     );
-    if scenario == Scenario::CallSignaling {
+    if scenario.call_signaling() {
         DeviceCertificateKeyRepository::activate(
             &mut seed,
             "fixture:call-signaling",
@@ -516,15 +593,22 @@ async fn exercise_two_host_users(scenario: Scenario) {
             .unwrap()
             .parse::<i64>()
             .unwrap();
+        #[cfg(feature = "redis-cache")]
+        let (socket_server, server_key) = remote
+            .as_ref()
+            .filter(|_| index == 1)
+            .map_or((&gateway, pinned), |(_, gateway, key)| (gateway, *key));
+        #[cfg(not(feature = "redis-cache"))]
+        let (socket_server, server_key) = (&gateway, pinned);
         let (_, mut socket) = awc::Client::new()
-            .ws(gateway.url("/ws"))
+            .ws(socket_server.url("/ws"))
             .connect()
             .await
             .unwrap();
         let (status, state, session) = wire2_socket::open_wire_with_state(
             &mut socket,
             ClientHandshakeConfig {
-                server_key: pinned,
+                server_key,
                 app_ref: HOST_REF.into(),
                 client_build: "platform-online-delivery-test".into(),
                 transport: TransportKind::Wss,
@@ -555,7 +639,7 @@ async fn exercise_two_host_users(scenario: Scenario) {
             Vec::new(),
         )
         .await;
-        if scenario == Scenario::CallSignaling {
+        if scenario.call_signaling() {
             let endpoint_id = format!("call-endpoint-{index}");
             let endpoint_sig = signer.sign(endpoint_id.as_bytes()).to_bytes().to_vec();
             call(
@@ -593,7 +677,7 @@ async fn exercise_two_host_users(scenario: Scenario) {
     assert_ne!(sender, recipient);
     assert_ne!(sender_device, recipient_device);
 
-    if scenario == Scenario::CallSignaling {
+    if scenario.call_signaling() {
         let call_id = "online-certified-call";
         let offer = b"opaque-encrypted-offer".to_vec();
         let request = |call_id: &str| {
@@ -747,6 +831,12 @@ async fn exercise_two_host_users(scenario: Scenario) {
         assert_eq!(ack.route, P2pRouteValue::P2pRouteMailbox as i32);
         close_socket(sender_socket).await;
         gateway.stop().await;
+        #[cfg(feature = "redis-cache")]
+        if let Some((remote, socket_server, _)) = remote {
+            socket_server.stop().await;
+            remote.request_shutdown().await.unwrap();
+            protocol.request_shutdown().await.unwrap();
+        }
         return;
     }
 

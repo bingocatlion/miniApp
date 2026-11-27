@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use async_trait::async_trait;
+use futures_util::future::join_all;
 use im_protocol::protocol::{
     uk_update, P2pCallDeviceTarget, P2pCallSignal, P2pCallSignalTypeValue, P2pDeliveryAck,
     P2pDevicePeer, P2pMailboxItemStateValue, P2pPayloadTypeValue, P2pRouteValue,
@@ -592,6 +593,7 @@ pub(crate) trait P2pCallRelay: Send + Sync {
         app_id: i64,
         account_id: i64,
         device_id: i64,
+        expires_at: i64,
         update: uk_update::Kind,
     ) -> bool;
 }
@@ -699,6 +701,7 @@ where
                 signal.app_id,
                 signal.target_account_id,
                 signal.target_device_id,
+                expires_at,
                 uk_update::Kind::UpdateP2pCallSignal(UpdateP2pCallSignalCtor {
                     signal: Some(signal),
                 }),
@@ -784,9 +787,7 @@ where
         }
 
         let targets = normalize_targets(&call_id, app_id, targets)?;
-        let mut offers = Vec::with_capacity(targets.len());
-        let mut online_offers = Vec::new();
-        let mut delivery_acks = Vec::with_capacity(targets.len());
+        let mut prepared = Vec::with_capacity(targets.len());
         for target in &targets {
             let (target_account_id, target_device_id) = target_identity(target)?;
             let signal = P2pCallSignal {
@@ -800,15 +801,21 @@ where
                 encrypted_signal: encrypted_offer.clone(),
                 created_at: now_ms,
             };
-            let (signal, offer, ack) = self.prepare_mailbox_signal(signal, app_id, now_ms)?;
-            let target_online = match &self.relay {
-                Some(relay) => {
-                    relay
-                        .is_online(app_id, target_account_id, target_device_id)
-                        .await
-                }
-                None => false,
-            };
+            prepared.push(self.prepare_mailbox_signal(signal, app_id, now_ms)?);
+        }
+        let online = match &self.relay {
+            Some(relay) => {
+                join_all(prepared.iter().map(|(_, offer, _)| {
+                    relay.is_online(app_id, offer.target_account_id, offer.target_device_id)
+                }))
+                .await
+            }
+            None => vec![false; prepared.len()],
+        };
+        let mut offers = Vec::with_capacity(targets.len());
+        let mut online_offers = Vec::new();
+        let mut delivery_acks = Vec::with_capacity(targets.len());
+        for ((signal, offer, ack), target_online) in prepared.into_iter().zip(online) {
             if target_online {
                 online_offers.push((delivery_acks.len(), signal, offer));
             } else {
@@ -837,8 +844,15 @@ where
             .await?;
         let mut fallback = Vec::new();
         let mut fallback_indexes = Vec::new();
-        for (index, signal, offer) in online_offers {
-            if self.relay_signal(signal, offer.expires_at).await {
+        let deliveries = join_all(online_offers.into_iter().map(
+            |(index, signal, offer)| async move {
+                let delivered = self.relay_signal(signal, offer.expires_at).await;
+                (index, offer, delivered)
+            },
+        ))
+        .await;
+        for (index, offer, delivered) in deliveries {
+            if delivered {
                 delivery_acks[index].route = P2pRouteValue::P2pRouteRelay as i32;
             } else {
                 fallback.push(offer);
@@ -990,22 +1004,17 @@ where
                     })
                 })
                 .collect::<P2pCallResult<_>>()?;
-            for (account, device) in call_counterpart_devices(&record, sender)? {
-                let update = UpdateP2pCallStateCtor {
-                    call_id: record.call_id.clone(),
-                    state: committed.state.clone(),
-                    targets: targets.clone(),
-                    date: committed.updated_at,
-                };
-                relay
-                    .send(
-                        app_id,
-                        account,
-                        device,
-                        uk_update::Kind::UpdateP2pCallState(update),
-                    )
-                    .await;
-            }
+            let update = uk_update::Kind::UpdateP2pCallState(UpdateP2pCallStateCtor {
+                call_id: record.call_id.clone(),
+                state: committed.state,
+                targets,
+                date: committed.updated_at,
+            });
+            let expires_at = now_ms.saturating_add(self.signal_ttl_seconds * 1_000);
+            join_all(call_counterpart_devices(&record, sender)?.into_iter().map(
+                |(account, device)| relay.send(app_id, account, device, expires_at, update.clone()),
+            ))
+            .await;
         }
         Ok(())
     }

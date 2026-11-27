@@ -7,7 +7,6 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-#[cfg(feature = "diesel-backend")]
 use im_protocol::server::{MessageServer, ServerStorage};
 use im_protocol::{ProtocolError, ProtocolResult};
 use tracing::{debug, info, warn};
@@ -22,10 +21,10 @@ use crate::messaging::{
     connection_manager::ConnectionManager, gateway::method_registry::MethodRegistry,
 };
 #[cfg(feature = "diesel-backend")]
-use crate::p2p::call::{DieselP2pCallStateStore, P2pCallRelay};
+use crate::p2p::call::DieselP2pCallStateStore;
 use crate::p2p::call::{
     P2pCallCleanupService, P2pCallCleanupWorker, P2pCallCleanupWorkerConfig,
-    P2pCallIceServerConfig, P2pCallService, P2pCallStateStore,
+    P2pCallIceServerConfig, P2pCallRelay, P2pCallService, P2pCallStateStore,
 };
 #[cfg(feature = "diesel-backend")]
 use crate::p2p::mailbox::DieselP2pMailboxStore;
@@ -43,10 +42,8 @@ use crate::repository::traits::TenantAppMappingRepository;
 use crate::repository::{DatabaseBackend, DatabaseManager};
 
 /// Routes P2P signaling through the active Wire2 connections of this gateway.
-#[cfg(feature = "diesel-backend")]
 struct LocalCallRelay<S: ServerStorage>(Arc<tokio::sync::RwLock<MessageServer<S>>>);
 
-#[cfg(feature = "diesel-backend")]
 impl<S: ServerStorage> LocalCallRelay<S> {
     /// Returns only authenticated, ready connections under the canonical app binding.
     fn connection_ids(
@@ -69,7 +66,6 @@ impl<S: ServerStorage> LocalCallRelay<S> {
     }
 }
 
-#[cfg(feature = "diesel-backend")]
 #[async_trait::async_trait]
 impl<S: ServerStorage + 'static> P2pCallRelay for LocalCallRelay<S> {
     async fn is_online(&self, app_id: i64, account_id: i64, device_id: i64) -> bool {
@@ -84,6 +80,7 @@ impl<S: ServerStorage + 'static> P2pCallRelay for LocalCallRelay<S> {
         app_id: i64,
         account_id: i64,
         device_id: i64,
+        expires_at: i64,
         update: im_protocol::protocol::uk_update::Kind,
     ) -> bool {
         use im_protocol::protocol::{uk_updates, UkUpdate, UkUpdates, UpdateShortCtor};
@@ -97,13 +94,86 @@ impl<S: ServerStorage + 'static> P2pCallRelay for LocalCallRelay<S> {
         };
         let mut delivered = false;
         for connection_id in Self::connection_ids(&server, app_id, account_id, device_id) {
-            delivered |= server
-                .send_update_to_connection(account_id, &connection_id, updates.clone())
-                .await
-                .is_ok();
+            let remaining = expires_at.saturating_sub(chrono::Utc::now().timestamp_millis());
+            if remaining <= 0 {
+                break;
+            }
+            delivered |= matches!(
+                tokio::time::timeout(
+                    Duration::from_millis(remaining as u64),
+                    server.send_update_to_connection(account_id, &connection_id, updates.clone()),
+                )
+                .await,
+                Ok(Ok(()))
+            );
         }
         debug!(app_id, delivered, "p2p call update routed to device");
         delivered
+    }
+}
+
+/// Keeps handlers linked to the active relay through gateway startup and shutdown.
+pub(super) struct GatewayCallRelay {
+    local: Arc<dyn P2pCallRelay>,
+    #[cfg(feature = "redis-cache")]
+    cluster: parking_lot::RwLock<Option<Arc<dyn P2pCallRelay>>>,
+}
+
+impl GatewayCallRelay {
+    /// Builds the local relay before RPC registration or cluster startup.
+    pub(super) fn new(
+        server: Arc<
+            tokio::sync::RwLock<
+                MessageServer<crate::messaging::protocol_storage::SharedServerStorage>,
+            >,
+        >,
+    ) -> Self {
+        Self {
+            local: Arc::new(LocalCallRelay(server)),
+            #[cfg(feature = "redis-cache")]
+            cluster: parking_lot::RwLock::new(None),
+        }
+    }
+
+    /// Provides the local-only destination for cluster subscribers.
+    #[cfg(feature = "redis-cache")]
+    pub(super) fn local(&self) -> Arc<dyn P2pCallRelay> {
+        self.local.clone()
+    }
+
+    /// Changes the active transport with the existing Redis push lifecycle.
+    #[cfg(feature = "redis-cache")]
+    pub(super) fn set_cluster(&self, cluster: Option<Arc<dyn P2pCallRelay>>) {
+        *self.cluster.write() = cluster;
+    }
+
+    /// Clones the active relay before touching any async dependencies.
+    fn active(&self) -> Arc<dyn P2pCallRelay> {
+        #[cfg(feature = "redis-cache")]
+        if let Some(cluster) = self.cluster.read().clone() {
+            return cluster;
+        }
+        self.local.clone()
+    }
+}
+
+#[async_trait::async_trait]
+impl P2pCallRelay for GatewayCallRelay {
+    async fn is_online(&self, app_id: i64, account_id: i64, device_id: i64) -> bool {
+        self.active().is_online(app_id, account_id, device_id).await
+    }
+
+    async fn send(
+        &self,
+        app_id: i64,
+        account_id: i64,
+        device_id: i64,
+        expires_at: i64,
+        update: im_protocol::protocol::uk_update::Kind,
+    ) -> bool {
+        self.active()
+            .send(app_id, account_id, device_id, expires_at, update)
+            .await
     }
 }
 
@@ -314,7 +384,7 @@ impl ProtocolServer {
                                 P2pCallIceServerConfig::from_env(),
                                 call_state_store,
                             )
-                            .with_relay(Arc::new(LocalCallRelay(self.message_server.clone()))),
+                            .with_relay(self.p2p_call_relay.clone()),
                         ),
                         Some(authority),
                     );

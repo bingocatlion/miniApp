@@ -486,6 +486,7 @@ pub struct ProtocolServer {
     redis_cluster_push: parking_lot::RwLock<Option<redis_cluster::RedisPushConfig>>,
     #[cfg(feature = "redis-cache")]
     redis_push_tasks: parking_lot::Mutex<Option<redis_cluster::RedisPushTasks>>,
+    p2p_call_relay: Arc<p2p_runtime::GatewayCallRelay>,
 
     /// Shared protocol storage (used by gateway handlers that require durable key-value state)
     storage: Arc<SharedServerStorage>,
@@ -711,6 +712,7 @@ impl ProtocolServer {
             #[cfg(feature = "diesel-backend")]
             platform_revocation_tasks: parking_lot::Mutex::new(Vec::new()),
             config,
+            p2p_call_relay: Arc::new(p2p_runtime::GatewayCallRelay::new(message_server.clone())),
             message_server,
             storage,
             connection_manager: None,
@@ -1825,7 +1827,8 @@ impl ProtocolServer {
         ));
         #[cfg(feature = "redis-cache")]
         if let Some(config) = self.redis_cluster_push.read().clone() {
-            let (bridge, tasks) = redis_cluster::attach(config, local);
+            let (bridge, tasks) = redis_cluster::attach(config, local, self.p2p_call_relay.local());
+            self.p2p_call_relay.set_cluster(Some(bridge.clone()));
             *self.redis_push_tasks.lock() = Some(tasks);
             return bridge;
         }
@@ -2226,7 +2229,10 @@ impl ProtocolServer {
             let _ = shutdown.send(());
         }
         #[cfg(feature = "redis-cache")]
-        drop(self.redis_push_tasks.lock().take());
+        {
+            self.p2p_call_relay.set_cluster(None);
+            drop(self.redis_push_tasks.lock().take());
+        }
         #[cfg(all(feature = "im", feature = "diesel-backend"))]
         self.drain_online_envelope_activity().await;
         #[cfg(feature = "diesel-backend")]

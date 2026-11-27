@@ -670,6 +670,8 @@ scripts/migrate/test-env.sh run -- cargo test --locked -p mp-server --features i
 
 同网关的在线设备通过当前宿主、账号和设备匹配的 Wire2 连接接收 `UpdateP2pCallSignal`。连接进入接收业务更新状态后才参与投递。发起邀请先持久化 `ringing`，成功推送的设备获得 `P2P_ROUTE_RELAY` 回执。连接在推送时关闭，信令转入邮箱。终态提交后，同网关的在线其他参与设备收到 `UpdateP2pCallState`，离线设备可用 `p2p.callGetState` 查询。
 
+配置 Redis 集群推送时，本地没有目标连接的节点通过同一部署命名空间按宿主、账号和设备查找在线连接。节点仅在目标的 Wire2 推送已入队后确认本次投递。发送端在 700 毫秒内等待确认，同时受信令原始 60 秒有效期限制。超时时将加密信令写入邮箱。接收端按原信令标识去重，可处理在线入队成功但网关回执丢失后的邮箱重投。
+
 例如 A 通过 `p2p.callSendSignal` 向离线的 B 发送 ICE 候选。A 与 B 都须已登记有效证书。服务器把 `P2pCallSignal` 的协议编码写入 B 的邮箱 `encrypted_payload`，内部 `encrypted_signal` 保持设备提交的密文。服务器按接收时间设置 60 秒有效期。平台 `p2p.mailboxPutBatch` 拒绝通话保留类型。
 
 ### ICE 配置

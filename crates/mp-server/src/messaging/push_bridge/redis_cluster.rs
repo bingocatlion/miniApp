@@ -14,10 +14,14 @@ use tracing::{debug, warn};
 use uuid::Uuid;
 
 use crate::cluster::SharedClusterRegistry;
+use crate::p2p::call::P2pCallRelay;
 use crate::updates::traits::push_delivery::PushDeliveryBridge;
 use crate::updates::types::{PushNotification, WirePushNotification};
 
 use super::ConnectionManagerPushBridge;
+
+mod calls;
+use calls::{CallRelayEvent, CallRelayState};
 
 const CHANNEL: &str = "mp:im:cluster:push";
 const QUEUE_CAPACITY: usize = 256;
@@ -57,6 +61,7 @@ impl PeerPushRouting {
 enum ClusterEvent {
     Push(ClusterPush),
     Presence(PresenceEvent),
+    CallRelay(CallRelayEvent),
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -78,6 +83,7 @@ enum PresenceEvent {
 enum Outgoing {
     Push(Box<PushNotification>),
     Presence(PresenceEvent),
+    CallRelay(CallRelayEvent),
 }
 
 type PresenceReplies = Mutex<HashMap<Uuid, mpsc::UnboundedSender<(u64, HashSet<i64>)>>>;
@@ -94,7 +100,7 @@ impl Drop for PendingPresence<'_> {
     }
 }
 
-struct RedisClusterPushBridge {
+pub(crate) struct RedisClusterPushBridge {
     node_id: u64,
     registry: Arc<AsyncMutex<SharedClusterRegistry>>,
     local: Arc<ConnectionManagerPushBridge>,
@@ -102,6 +108,7 @@ struct RedisClusterPushBridge {
     replies: Arc<PresenceReplies>,
     routing: PeerPushRouting,
     cache: CacheClient,
+    calls: Arc<CallRelayState>,
 }
 
 #[async_trait]
@@ -245,9 +252,11 @@ pub(crate) fn attach(
         routing,
     }: RedisPushConfig,
     local: Arc<ConnectionManagerPushBridge>,
-) -> (Arc<dyn PushDeliveryBridge>, RedisPushTasks) {
+    local_calls: Arc<dyn P2pCallRelay>,
+) -> (Arc<RedisClusterPushBridge>, RedisPushTasks) {
     let (publish, pending) = mpsc::channel(QUEUE_CAPACITY);
     let replies = Arc::new(PresenceReplies::default());
+    let calls = Arc::new(CallRelayState::new(local_calls));
     let nats_group = match &routing {
         PeerPushRouting::Nats(group) => group.clone(),
         PeerPushRouting::Redis => None,
@@ -265,6 +274,7 @@ pub(crate) fn attach(
         publish.clone(),
         replies.clone(),
         routing.clone(),
+        calls.clone(),
     ));
     (
         Arc::new(RedisClusterPushBridge {
@@ -275,6 +285,7 @@ pub(crate) fn attach(
             replies,
             routing,
             cache,
+            calls,
         }),
         RedisPushTasks([writer, reader]),
     )
@@ -296,6 +307,7 @@ async fn publish_notifications(
                 notification: WirePushNotification::from_domain(&notification),
             }),
             Outgoing::Presence(presence) => ClusterEvent::Presence(presence),
+            Outgoing::CallRelay(event) => ClusterEvent::CallRelay(event),
         };
         let Ok(payload) = serde_json::to_vec(&event) else {
             warn!(origin, "could not encode IM cluster event");
@@ -328,6 +340,7 @@ async fn deliver_peer_notifications(
     publish: mpsc::Sender<Outgoing>,
     replies: Arc<PresenceReplies>,
     routing: PeerPushRouting,
+    calls: Arc<CallRelayState>,
 ) {
     loop {
         if let Ok(mut subscription) = cache.subscribe(CHANNEL).await {
@@ -384,6 +397,9 @@ async fn deliver_peer_notifications(
                                 debug!(node_id, "IM presence query already ended");
                             }
                         }
+                    }
+                    ClusterEvent::CallRelay(event) => {
+                        calls.receive(node_id, event, &publish).await;
                     }
                     _ => {}
                 }
