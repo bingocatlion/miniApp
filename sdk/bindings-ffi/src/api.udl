@@ -1357,9 +1357,25 @@ enum ImPushTokenProvider {
     "Harmony"
 };
 
+[Trait, WithForeign]
+interface PlatformImDeviceSigner {
+    [Throws=SdkError]
+    bytes sign_im_device_proof(bytes input);
+};
+
 interface ImClient {
     [Throws=SdkError]
     constructor(i64 app_id, string server_url, string credentials_json);
+
+    [Name=from_platform, Throws=SdkError]
+    constructor(
+        string auth_origin,
+        string wire_app_ref,
+        string device_session,
+        string? app_access_token,
+        bytes noise_private_key,
+        PlatformImDeviceSigner device_signer
+    );
 
     [Throws=SdkError]
     void register_push_token(ImPushTokenProvider provider, string token);

@@ -329,6 +329,8 @@ let (runtime, renewals) = provider
 runtime.disconnect().await?;
 ```
 
+Kotlin 和 Swift 宿主可用 UniFFI 的 `ImClient.fromPlatform`。传入已绑定设备会话、可选小程序令牌、持久化的 32 字节 Noise 私钥和 `PlatformImDeviceSigner`。签名接口接收待签名字节，返回宿主密钥库生成的 64 字节 Ed25519 签名。宿主在后台调用同步构造器，SDK 的阻塞工作线程调用签名器。释放 IM 句柄时断开连接并结束续期。
+
 需要自行管理连接的调用方可以使用凭据交换和续期接口。
 
 ```rust

@@ -13,3 +13,5 @@ cargo test --locked -p mp-server --features im \
   --test im_platform_device_id_postgres_test should_keep_platform_im_online_for_twenty_minutes \
   -- --ignored --exact --nocapture
 ```
+
+2026-11-28 本地完整重跑通过，耗时 1,202.98 秒。标准 900 秒凭据续期一次，原 Noise 会话、认证状态和心跳在整个测试窗口内保持正常。

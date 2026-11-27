@@ -1294,3 +1294,14 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - `ImCredentialProvider::connect` 由同一宿主签名器完成凭据交换和连接续期，使用 Auth 指定的 WSS、Noise 公钥与协议范围。
 - 原生 WebSocket 此前未启用 TLS。TCP RED 在 TLS 首包前收到 EOF，启用 IM 的 Rustls 后读到 TLS ClientHello。完整 RED 命中 SDK 入口桩，GREEN 用独立进程的测试信任证书通过实际 OAuth、WSS、Noise、信封 v2 与同连接续期。PG17 目标 16 项通过，WASM IM 编译通过。
 - F5 保持 44/58。F6 的统一 `AppSession.im()`、语言绑定与预发验收仍待完成。 [Rust 宿主入口](../detailed-design/sdk/mp-sdk-core.md#im-凭据交换)
+
+### 2026-11-28 · F6 9.2 原生 IM 宿主入口
+
+- 现有 `ImClient` 增加平台授权构造器。Swift 和 Kotlin 宿主提供已绑定设备会话、独立 Noise Key 和密钥库的签名回调，SDK 完成 WSS 和后台续期。
+- RED 命中原生平台入口桩。真实 OAuth、PG17 与 WSS 目标 16 项通过，验证原生入口首次和续期均调用宿主签名端口。FFI 145 项通过，Kotlin 和 Swift 生成产物核对构造器及签名接口，Swift 生成源码通过类型检查。
+- 统一 `AppSession.im()`、Dart、Harmony、Web 宿主接入和 staging 验收继续跟踪。 [宿主接口说明](../detailed-design/sdk/mp-sdk-core.md#im-凭据交换)
+
+### 2026-11-28 · F6 9.3 本地 20 分钟长连通过
+
+- 实际系统时钟、PG17、OAuth 和 Wire2 网关连续运行 1,202.98 秒。测试在每 5 秒检查认证状态、同一 Noise 会话和 Pong。标准 900 秒令牌自动续期一次，并在结束时仍有效。
+- 目前的证据覆盖本地 SDK 运行时。预发和公开就绪向量的验证仍在 F6 9.3 跟踪。关闭 IM 的 FFI 构建仍受现有 `MpSdk` 门控约束，待 F6 4.1 和第 7 组接入。 [长连验收](../bugfix/BugFix-20261128-im-websocket-keepalive.md)

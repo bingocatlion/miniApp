@@ -773,6 +773,15 @@ async fn exercise_bound_platform_credentials(
         }
     }
 
+    impl mp_sdk_ffi::PlatformImDeviceSigner for RenewalSigner {
+        /// Signs through the same native port used by UniFFI host callbacks.
+        fn sign_im_device_proof(&self, input: Vec<u8>) -> Result<Vec<u8>, mp_sdk_ffi::SdkError> {
+            self.attempts
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(self.key.sign(&input).to_bytes().to_vec())
+        }
+    }
+
     let url = pg_test_db::fresh_database_url("im_credentials_oauth");
     let mut seed = PgConnection::establish(&url).unwrap();
     let keys = tempfile::tempdir().unwrap();
@@ -1027,7 +1036,7 @@ async fn exercise_bound_platform_credentials(
                 access.as_ref().map(|token| token.expose().to_owned()),
                 noise_private,
                 RenewalSigner {
-                    key: device_signer,
+                    key: device_signer.clone(),
                     attempts: signatures.clone(),
                     transient_first: false,
                 },
@@ -1056,6 +1065,36 @@ async fn exercise_bound_platform_credentials(
         ));
         assert_eq!(signatures.load(Ordering::SeqCst), 2);
         runtime.disconnect().await.unwrap();
+        let ffi_signatures = Arc::new(AtomicUsize::new(0));
+        let ffi_signer = Arc::new(RenewalSigner {
+            key: device_signer,
+            attempts: ffi_signatures.clone(),
+            transient_first: false,
+        });
+        let ffi_device_session = session.token.expose().to_owned();
+        let ffi_access_token = access.as_ref().map(|token| token.expose().to_owned());
+        let ffi = tokio::task::spawn_blocking(move || {
+            mp_sdk_ffi::ImClient::from_platform(
+                origin,
+                app_ref,
+                ffi_device_session,
+                ffi_access_token,
+                noise_private.to_vec(),
+                ffi_signer,
+            )
+        })
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!(ffi_signatures.load(Ordering::SeqCst), 1);
+        tokio::time::timeout(std::time::Duration::from_secs(4), async {
+            while ffi_signatures.load(Ordering::SeqCst) < 2 {
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .unwrap();
+        drop(ffi);
         gateway.stop(false).await;
         gateway_task.await.unwrap().unwrap();
         socket_server.stop().await;
