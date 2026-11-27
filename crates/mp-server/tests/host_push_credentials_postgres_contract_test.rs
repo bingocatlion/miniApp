@@ -25,10 +25,14 @@ use mp_server::{
     updates::push::{
         credential_source::{HostScopedPushProvider, PostgresCredentialSource},
         provider::{
-            CredentialSource, ExternalPushProvider, HostPushProvider, PushPayload, PushResult,
-            SharedExternalPushProvider,
+            CredentialSource, CredentialSourceError, ExternalPushProvider, HostPushCredentialScope,
+            HostPushProvider, PushPayload, PushResult, SharedExternalPushProvider,
         },
+        test_resolved_device_push_token, ExternalPushFailureRecord, ExternalPushFailureStatus,
+        ExternalPushFailureStore, ExternalPushRetryWorker, ExternalPushRetryWorkerConfig,
+        InMemoryExternalPushFailureStore, InMemoryExternalPushTokenResolver,
     },
+    updates::types::PushType,
     worker::SystemClock,
 };
 use serde_json::{json, Value};
@@ -191,7 +195,7 @@ impl Fixture {
 
 /// Extracts a provider created from a real host credential for identity comparisons.
 fn configured(result: HostPushProvider) -> SharedExternalPushProvider {
-    let HostPushProvider::Configured(provider) = result else {
+    let HostPushProvider::Configured { provider, .. } = result else {
         panic!("active host credential should configure its provider");
     };
     assert!(provider.is_available());
@@ -242,12 +246,213 @@ struct ConfiguredHostFixture(Arc<RecordedHostPush>);
 impl CredentialSource for ConfiguredHostFixture {
     async fn resolve(
         &self,
-        _tenant: uuid::Uuid,
-        _app: i64,
-        _provider: DevicePushProvider,
+        tenant_id: uuid::Uuid,
+        app_id: i64,
+        provider: DevicePushProvider,
     ) -> Result<HostPushProvider, mp_server::updates::push::provider::CredentialSourceError> {
-        Ok(HostPushProvider::Configured(self.0.clone()))
+        Ok(HostPushProvider::Configured {
+            provider: self.0.clone(),
+            credential: HostPushCredentialScope {
+                tenant_id,
+                app_id,
+                provider,
+                host_app_id: uuid::Uuid::nil(),
+                revision: 1,
+            },
+        })
     }
+}
+
+#[derive(Debug, Default)]
+struct ReplayedApnsRejection(AtomicUsize);
+
+#[async_trait::async_trait]
+impl ExternalPushProvider for ReplayedApnsRejection {
+    /// Selects the same vendor as the credential fixture and the retry record.
+    fn name(&self) -> &str {
+        "apns"
+    }
+
+    /// Replays the typed outcome of APNs InvalidProviderToken without contacting APNs.
+    async fn send(&self, _token: &str, _payload: &PushPayload) -> PushResult {
+        self.0.fetch_add(1, Ordering::Relaxed);
+        PushResult::CredentialRejected
+    }
+
+    /// The replay will always respond to valid scoped delivery requests.
+    fn is_available(&self) -> bool {
+        true
+    }
+}
+
+struct ReplayedCredentialSource {
+    postgres: PostgresCredentialSource,
+    vendor: Arc<ReplayedApnsRejection>,
+}
+
+#[async_trait::async_trait]
+impl CredentialSource for ReplayedCredentialSource {
+    /// Keeps the real credential scope, revision and cache while substituting the remote response.
+    async fn resolve(
+        &self,
+        tenant_id: uuid::Uuid,
+        app_id: i64,
+        provider: DevicePushProvider,
+    ) -> Result<HostPushProvider, CredentialSourceError> {
+        Ok(
+            match self.postgres.resolve(tenant_id, app_id, provider).await? {
+                HostPushProvider::Configured { credential, .. } => HostPushProvider::Configured {
+                    provider: self.vendor.clone(),
+                    credential,
+                },
+                other => other,
+            },
+        )
+    }
+
+    /// Writes through the restricted PostgreSQL connection used in the deployed source.
+    async fn notify_credential_rejected(
+        &self,
+        credential: HostPushCredentialScope,
+    ) -> Result<(), CredentialSourceError> {
+        self.postgres.notify_credential_rejected(credential).await
+    }
+}
+
+/// First delivery and the retry worker notify the host admin for their respective credential revisions.
+#[actix_web::test]
+async fn should_notify_host_admin_on_initial_delivery_and_retry_rejection() {
+    let mut fixture = Fixture::new();
+    assert_eq!(
+        fixture.send(put("fixture-push-host", "apns")).await["data"]["revision"],
+        1
+    );
+    fixture
+        .owner
+        .batch_execute(
+            "INSERT INTO ab_im.tenant_app_id_mappings (tenant_id, app_id, ab_app_id, environment)
+             SELECT tenant_id, 740, id, 'production' FROM mp_identity.host_app
+             WHERE host_ref = 'fixture-push-host';
+         INSERT INTO ab_im.tenant_app_id_mappings (tenant_id, app_id, ab_app_id, environment)
+             SELECT tenant_id, 742, ab_im.legacy_ab_app_id(tenant_id, 742), 'production'
+             FROM mp_identity.host_app WHERE host_ref = 'fixture-push-host';",
+        )
+        .unwrap();
+    let role_url = format!("{}&options=-c%20role%3Dab_im_app", fixture.database_url);
+    let pool = Pool::builder()
+        .max_size(1)
+        .build(ConnectionManager::new(role_url))
+        .unwrap();
+    let vendor = Arc::new(ReplayedApnsRejection::default());
+    let source = Arc::new(ReplayedCredentialSource {
+        postgres: PostgresCredentialSource::new(
+            pool,
+            Some((fixture.kms.clone(), WRAPPING_KEY_REF.into())),
+        ),
+        vendor: vendor.clone(),
+    });
+    let dispatch = Arc::new(HostScopedPushProvider::new(
+        DevicePushProvider::Apns,
+        source,
+        Some(vendor.clone()),
+    ));
+    let scope = DevicePushTokenScope {
+        tenant_id: console_doubles::TENANT,
+        app_id: 740,
+        user_id: 11,
+        device_id: 12,
+    };
+    let payload = PushPayload {
+        title: None,
+        body: None,
+        data: Default::default(),
+        badge: None,
+        sound: None,
+    };
+    let notices = |db: &mut PgConnection| {
+        diesel::sql_query("SELECT recipient_user_id, title_key, params FROM mp_notify.inbox_item
+                            WHERE surface = 'tenant' AND kind = 'im.push_credential_rejected' ORDER BY id")
+            .load::<CredentialAlert>(db).unwrap()
+    };
+
+    assert!(matches!(
+        dispatch
+            .send_scoped(&scope, "fixture-device", &payload)
+            .await,
+        PushResult::CredentialRejected
+    ));
+    let initial = notices(&mut fixture.owner);
+    assert_eq!(
+        initial.len(),
+        1,
+        "initial rejection should create an administrator notice"
+    );
+    assert_eq!(initial[0].recipient_user_id, 1);
+    assert_eq!(initial[0].params["revision"], 1);
+
+    assert_eq!(
+        fixture.send(put("fixture-push-host", "apns")).await["data"]["revision"],
+        2
+    );
+    let store = Arc::new(InMemoryExternalPushFailureStore::new(10));
+    let mut pending = ExternalPushFailureRecord::terminal(
+        740,
+        11,
+        vec![12],
+        Some(12),
+        PushType::PtsUpdate,
+        "apns",
+        "first attempt 503",
+        0,
+        "temporary",
+    );
+    pending.status = ExternalPushFailureStatus::Pending;
+    pending.next_retry_at = Some(60);
+    store.enqueue_retry(pending).unwrap();
+    let resolver = Arc::new(InMemoryExternalPushTokenResolver::new());
+    let mut token =
+        test_resolved_device_push_token(740, 11, 12, DevicePushProvider::Apns, "fixture-device");
+    token.scope.tenant_id = scope.tenant_id;
+    resolver.insert(token);
+    let retry = ExternalPushRetryWorker::new(
+        store,
+        resolver,
+        vec![dispatch.clone()],
+        ExternalPushRetryWorkerConfig::default(),
+    );
+    assert_eq!(retry.run_once(60).await.unwrap().terminal, 1);
+    assert!(matches!(
+        dispatch
+            .send_scoped(
+                &DevicePushTokenScope {
+                    app_id: 742,
+                    ..scope
+                },
+                "fixture-device",
+                &payload
+            )
+            .await,
+        PushResult::CredentialRejected
+    ));
+    let all = notices(&mut fixture.owner);
+    assert_eq!(all.len(), 2, "retry should notify for the new revision and the legacy rejection should have no recipient");
+    assert_eq!(all[1].recipient_user_id, 1);
+    assert_eq!(
+        all[1].params,
+        json!({"host_ref":"fixture-push-host", "provider":"apns", "revision":2})
+    );
+    assert_eq!(vendor.0.load(Ordering::Relaxed), 3);
+
+    fixture.owner.batch_execute(
+        "REVOKE EXECUTE ON FUNCTION mp_im.enqueue_host_push_credential_alert(uuid,bigint,uuid,text,bigint) FROM ab_im_app",
+    ).unwrap();
+    assert!(matches!(
+        dispatch
+            .send_scoped(&scope, "fixture-device", &payload)
+            .await,
+        PushResult::CredentialRejected
+    ));
+    assert_eq!(notices(&mut fixture.owner).len(), 2);
 }
 
 /// Builds an APNs fixture request without putting credential material in the URL.

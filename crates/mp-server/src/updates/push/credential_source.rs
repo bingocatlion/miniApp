@@ -18,8 +18,8 @@ use uuid::Uuid;
 use super::{
     harmony::{HarmonyCredential, HarmonyProvider},
     provider::{
-        CredentialSource, CredentialSourceError, ExternalPushProvider, HostPushProvider,
-        PushPayload, PushResult, SharedExternalPushProvider,
+        CredentialSource, CredentialSourceError, ExternalPushProvider, HostPushCredentialScope,
+        HostPushProvider, PushPayload, PushResult, SharedExternalPushProvider,
     },
     ApnsProvider, FcmProvider, ResolvedDeviceTokenEndpoint,
 };
@@ -47,6 +47,12 @@ struct CredentialRow {
     credential_enc: Option<Vec<u8>>,
     #[diesel(sql_type = Bool)]
     sandbox: bool,
+}
+
+#[derive(QueryableByName)]
+struct NoticeCount {
+    #[diesel(sql_type = BigInt)]
+    count: i64,
 }
 
 #[derive(Deserialize)]
@@ -140,8 +146,18 @@ impl CredentialSource for PostgresCredentialSource {
             revision,
             sandbox: row.sandbox,
         };
+        let scope = HostPushCredentialScope {
+            tenant_id,
+            app_id,
+            host_app_id,
+            provider,
+            revision,
+        };
         if let Some(cached) = self.providers.get(&key) {
-            return Ok(HostPushProvider::Configured(cached));
+            return Ok(HostPushProvider::Configured {
+                provider: cached,
+                credential: scope,
+            });
         }
         let (kms, wrapping_key_ref) = self
             .wrapping
@@ -154,7 +170,43 @@ impl CredentialSource for PostgresCredentialSource {
         let configured = make_provider(provider, row.sandbox, &credential)?;
         self.providers.insert(key, configured.clone());
         tracing::debug!(%host_app_id, provider = provider.as_str(), revision, "loaded host push credential revision");
-        Ok(HostPushProvider::Configured(configured))
+        Ok(HostPushProvider::Configured {
+            provider: configured,
+            credential: scope,
+        })
+    }
+
+    /// Records a vendor rejection against the credential that signed the request.
+    async fn notify_credential_rejected(
+        &self,
+        credential: HostPushCredentialScope,
+    ) -> Result<(), CredentialSourceError> {
+        let pool = self.pool.clone();
+        let row = tokio::task::spawn_blocking(move || {
+            let mut conn = pool.get()?;
+            TenantTx::run(&mut conn, credential.tenant_id, |db| {
+                Ok(diesel::sql_query(
+                    "SELECT mp_im.enqueue_host_push_credential_alert($1, $2, $3, $4, $5) AS count",
+                )
+                .bind::<SqlUuid, _>(credential.tenant_id)
+                .bind::<BigInt, _>(credential.app_id)
+                .bind::<SqlUuid, _>(credential.host_app_id)
+                .bind::<Text, _>(credential.provider.as_str())
+                .bind::<BigInt, _>(credential.revision)
+                .get_result::<NoticeCount>(db)?)
+            })
+        })
+        .await
+        .map_err(|_| CredentialSourceError("notice database task"))?
+        .map_err(|_| CredentialSourceError("notice database"))?;
+        tracing::debug!(
+            app_id = credential.app_id,
+            provider = credential.provider.as_str(),
+            revision = credential.revision,
+            recipients = row.count,
+            "recorded credential rejection notice"
+        );
+        Ok(())
     }
 }
 
@@ -212,6 +264,12 @@ pub struct HostScopedPushProvider {
     legacy: Option<SharedExternalPushProvider>,
 }
 
+struct SelectedPushProvider<'a> {
+    provider: SharedExternalPushProvider,
+    payload: Cow<'a, PushPayload>,
+    credential: Option<HostPushCredentialScope>,
+}
+
 impl HostScopedPushProvider {
     /// Shares the credential source and optionally preserves a configured legacy provider.
     pub fn new(
@@ -232,15 +290,24 @@ impl HostScopedPushProvider {
         tenant_id: Uuid,
         app_id: i64,
         payload: &'a PushPayload,
-    ) -> Result<(SharedExternalPushProvider, Cow<'a, PushPayload>), PushResult> {
+    ) -> Result<SelectedPushProvider<'a>, PushResult> {
         match self.source.resolve(tenant_id, app_id, self.kind).await {
-            Ok(HostPushProvider::Configured(provider)) => {
-                Ok((provider, Cow::Owned(host_alert(payload))))
-            }
+            Ok(HostPushProvider::Configured {
+                provider,
+                credential,
+            }) => Ok(SelectedPushProvider {
+                provider,
+                payload: Cow::Owned(host_alert(payload)),
+                credential: Some(credential),
+            }),
             Ok(HostPushProvider::Legacy) => self
                 .legacy
                 .clone()
-                .map(|provider| (provider, Cow::Borrowed(payload)))
+                .map(|provider| SelectedPushProvider {
+                    provider,
+                    payload: Cow::Borrowed(payload),
+                    credential: None,
+                })
                 .ok_or_else(|| PushResult::Unavailable("legacy push provider unconfigured".into())),
             Ok(HostPushProvider::Unconfigured) => Err(PushResult::Unavailable(
                 "host push provider unconfigured".into(),
@@ -250,6 +317,21 @@ impl HostScopedPushProvider {
                 Err(PushResult::Unavailable(error.to_string()))
             }
         }
+    }
+
+    /// Preserves the provider outcome when notification recording is unavailable.
+    async fn finish_delivery(
+        &self,
+        credential: Option<HostPushCredentialScope>,
+        result: PushResult,
+    ) -> PushResult {
+        if let (Some(credential), PushResult::CredentialRejected) = (credential, &result) {
+            if let Err(error) = self.source.notify_credential_rejected(credential).await {
+                tracing::warn!(app_id = credential.app_id, provider = self.kind.as_str(), %error,
+                    "credential rejection notice failed");
+            }
+        }
+        result
     }
 }
 
@@ -303,7 +385,13 @@ impl ExternalPushProvider for HostScopedPushProvider {
         payload: &PushPayload,
     ) -> PushResult {
         match self.choose(scope.tenant_id, scope.app_id, payload).await {
-            Ok((provider, filtered)) => provider.send_scoped(scope, device_token, &filtered).await,
+            Ok(selected) => {
+                let result = selected
+                    .provider
+                    .send_scoped(scope, device_token, &selected.payload)
+                    .await;
+                self.finish_delivery(selected.credential, result).await
+            }
             Err(result) => result,
         }
     }
@@ -321,7 +409,13 @@ impl ExternalPushProvider for HostScopedPushProvider {
             .choose(endpoint.key.tenant_id, endpoint.key.app_id, payload)
             .await
         {
-            Ok((provider, filtered)) => provider.send_endpoint(endpoint, &filtered).await,
+            Ok(selected) => {
+                let result = selected
+                    .provider
+                    .send_endpoint(endpoint, &selected.payload)
+                    .await;
+                self.finish_delivery(selected.credential, result).await
+            }
             Err(result) => result,
         }
     }

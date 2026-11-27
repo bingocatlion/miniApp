@@ -286,7 +286,20 @@ pub enum HostPushProvider {
     /// Platform host has no active credential for this provider.
     Unconfigured,
     /// Provider made from the host's current credential revision.
-    Configured(SharedExternalPushProvider),
+    Configured {
+        provider: SharedExternalPushProvider,
+        credential: HostPushCredentialScope,
+    },
+}
+
+/// Identifies the credential selected before a vendor request, without carrying any key material.
+#[derive(Debug, Clone, Copy)]
+pub struct HostPushCredentialScope {
+    pub tenant_id: uuid::Uuid,
+    pub app_id: i64,
+    pub host_app_id: uuid::Uuid,
+    pub provider: crate::repository::DevicePushProvider,
+    pub revision: i64,
 }
 
 /// Scoped provider lookup failure with a diagnostic stage only.
@@ -304,4 +317,12 @@ pub trait CredentialSource: Send + Sync {
         app_id: i64,
         provider: crate::repository::DevicePushProvider,
     ) -> Result<HostPushProvider, CredentialSourceError>;
+
+    /// Enqueues a scoped notice for the revision used by a rejected vendor request.
+    async fn notify_credential_rejected(
+        &self,
+        _credential: HostPushCredentialScope,
+    ) -> Result<(), CredentialSourceError> {
+        Ok(())
+    }
 }
