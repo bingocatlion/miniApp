@@ -3,15 +3,18 @@
 //! 将 updates 模块的 `PushNotification` 事件转换为标准 `UkUpdates`，
 //! 通过 im-protocol MessageServer 直接投递到目标用户在线设备。
 
+use std::collections::HashSet;
 use std::future::Future;
 use std::sync::Arc;
 
+use async_trait::async_trait;
 use im_protocol::protocol::{uk_updates, UkUpdate, UkUpdates, UpdateShortCtor, UpdatesCtor};
 
 use crate::messaging::protocol_storage::SharedServerStorage;
 use crate::observability::tracing::{
     normalize_im_status, normalize_push_type, WEBSOCKET_DELIVER_SPAN,
 };
+use crate::updates::config::EventBusBackend;
 use crate::updates::manager::{normalize_app_id, UpdatesManager};
 use crate::updates::traits::push_delivery::PushDeliveryBridge;
 use crate::updates::types::{PushNotification, PushType, UpdateMessage};
@@ -28,9 +31,11 @@ pub struct ConnectionManagerPushBridge {
     message_server:
         Arc<tokio::sync::RwLock<im_protocol::server::MessageServer<SharedServerStorage>>>,
     updates_manager: Option<Arc<UpdatesManager>>,
+    local_presence_complete: bool,
 }
 
 impl ConnectionManagerPushBridge {
+    /// Constructs a standalone delivery bridge for a single protocol server.
     pub fn new(
         message_server: Arc<
             tokio::sync::RwLock<im_protocol::server::MessageServer<SharedServerStorage>>,
@@ -39,23 +44,50 @@ impl ConnectionManagerPushBridge {
         Self {
             message_server,
             updates_manager: None,
+            local_presence_complete: true,
         }
     }
 
+    /// Adds durable SEQ receipts and honors the configured event-bus delivery scope.
     pub fn new_with_updates_manager(
         message_server: Arc<
             tokio::sync::RwLock<im_protocol::server::MessageServer<SharedServerStorage>>,
         >,
         updates_manager: Arc<UpdatesManager>,
     ) -> Self {
+        let config = updates_manager.config();
         Self {
             message_server,
             updates_manager: Some(updates_manager),
+            local_presence_complete: config.cluster_total_shards == 1
+                && config.event_bus.backend == EventBusBackend::Basu,
         }
     }
 }
 
+#[async_trait]
 impl PushDeliveryBridge for ConnectionManagerPushBridge {
+    /// Returns the devices with a normal, update-ready connection in this application.
+    async fn online_update_devices(&self, app_id: i64, user_id: i64) -> Option<HashSet<i64>> {
+        if !self.local_presence_complete {
+            return None;
+        }
+        let server = self.message_server.read().await;
+        let devices: HashSet<_> = server
+            .online_registry()
+            .normal_connections_for_user_for_app(user_id, normalize_app_id(app_id))
+            .into_iter()
+            .map(|connection| connection.device_id)
+            .collect();
+        tracing::debug!(
+            app_id,
+            online_devices = devices.len(),
+            "checked IM device presence"
+        );
+        Some(devices)
+    }
+
+    /// Delivers updates to the connections matching the requested app, user and devices.
     fn deliver_push(&self, notification: &PushNotification) -> Result<(), String> {
         let deliver_span = tracing::info_span!(
             WEBSOCKET_DELIVER_SPAN,

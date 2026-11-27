@@ -891,19 +891,17 @@ where
             push_span.record("error.type", tracing::field::display("bridge_missing"));
         }
 
-        // 用户离线时，仅白名单“可见消息”允许外推
-        if !delivered {
-            match evaluate_external_push(notification) {
-                ExternalPushDecision::AllowVisibleMessage(summary) => {
-                    self.try_external_push(notification, &summary);
-                }
-                ExternalPushDecision::Skip(_reason) => {
-                    log::info!(
-                        "external push skipped by policy: push_type={:?}",
-                        notification.push_type,
-                    );
-                }
+        match evaluate_external_push(notification) {
+            ExternalPushDecision::AllowVisibleMessage(summary) => {
+                self.try_external_push(notification, &summary, delivered);
             }
+            ExternalPushDecision::Skip(_reason) if !delivered => {
+                log::info!(
+                    "external push skipped by policy: push_type={:?}",
+                    notification.push_type,
+                );
+            }
+            ExternalPushDecision::Skip(_) => {}
         }
 
         // 推送投递失败不进入死信队列
@@ -915,6 +913,7 @@ where
         &self,
         notification: &PushNotification,
         summary: &VisibleMessagePushSummary,
+        websocket_delivered: bool,
     ) {
         let token_resolver = match &self.external_push_token_resolver {
             Some(resolver) => Arc::clone(resolver),
@@ -926,9 +925,21 @@ where
         let payload = PushPayload::from_visible_message_summary(notification, summary);
         let providers = self.external_push_providers.clone();
         let notification = notification.clone();
+        let bridge = self.push_delivery.clone();
         let failure_store = self.external_push_failure_store.clone();
 
         tokio::spawn(async move {
+            let online_devices = match bridge {
+                Some(bridge) => {
+                    bridge
+                        .online_update_devices(notification.app_id, notification.user_id)
+                        .await
+                }
+                None => None,
+            };
+            if online_devices.is_none() && websocket_delivered {
+                return;
+            }
             let targets: Vec<ResolvedExternalPushTarget> = match token_resolver
                 .list_endpoints_for_notification_with_class(
                     notification.app_id,
@@ -983,6 +994,12 @@ where
                 return;
             }
             for target in targets {
+                if online_devices
+                    .as_ref()
+                    .is_some_and(|devices| devices.contains(&target.device_id()))
+                {
+                    continue;
+                }
                 let platform_name = target.provider().as_str();
 
                 // 查找匹配的提供者

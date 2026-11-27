@@ -3,8 +3,9 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use im_protocol::protocol::{
-    message_media, peer, uk_update, MessageMedia, MessageMediaEmptyCtor, Peer, PeerUserCtor,
-    UkUpdate, UpdateBotCommandsCtor, UpdateServiceNotificationCtor, UpdateUserTypingCtor,
+    message_media, peer, uk_message, uk_update, MessageMedia, MessageMediaEmptyCtor,
+    MessageZymixCtor, Peer, PeerUserCtor, UkMessage, UkUpdate, UpdateBotCommandsCtor,
+    UpdateNewMessageCtor, UpdateServiceNotificationCtor, UpdateUserTypingCtor,
 };
 use im_protocol::server::{
     ConnectionRole, DeviceContext, DeviceRecord, InMemoryServerStorage, MessageServer,
@@ -13,10 +14,143 @@ use im_protocol::server::{
 use im_protocol::transport::Connection;
 use mp_server::messaging::protocol_storage::SharedServerStorage;
 use mp_server::messaging::push_bridge::ConnectionManagerPushBridge;
+use mp_server::messaging::update_state::UpdateStateManager;
+use mp_server::repository::DevicePushProvider;
+use mp_server::updates::backends::memory::{MemoryCleanupTaskStore, MemoryQtsCounter};
+use mp_server::updates::config::UpdatesConfig;
+use mp_server::updates::event_bus::{consumer::WriteEventConsumer, InMemoryBasuEventBus};
+use mp_server::updates::manager::UpdatesManager;
+use mp_server::updates::push::{
+    test_resolved_device_push_token, ExternalPushProvider, InMemoryExternalPushTokenResolver,
+    PushPayload, PushResult,
+};
+use mp_server::updates::traits::event_bus::UpdatesEventProducer;
 use mp_server::updates::traits::push_delivery::PushDeliveryBridge;
-use mp_server::updates::types::{PushNotification, PushType, UpdateMessage};
+use mp_server::updates::types::{PushNotification, PushType, UpdateMessage, UpdatesEvent};
 
 const APP_ID: i64 = 9;
+
+#[derive(Debug)]
+struct RecordedExternalPush(tokio::sync::mpsc::UnboundedSender<String>);
+
+#[async_trait]
+impl ExternalPushProvider for RecordedExternalPush {
+    /// Uses the name associated with the fixture's registered tokens.
+    fn name(&self) -> &str {
+        "fcm"
+    }
+
+    /// Captures the selected endpoint without making a supplier request.
+    async fn send(&self, device_token: &str, _payload: &PushPayload) -> PushResult {
+        self.0.send(device_token.to_owned()).unwrap();
+        PushResult::Sent
+    }
+
+    /// The local fixture is ready as soon as it has a recorder.
+    fn is_available(&self) -> bool {
+        true
+    }
+}
+
+/// Checks offline alerts with mixed device presence and an incomplete cluster view.
+#[rstest::rstest]
+#[case::targeted(vec![1001, 1002], 1, Some("fixture-offline"))]
+#[case::broadcast(vec![], 1, Some("fixture-offline"))]
+#[case::incomplete_cluster_view(vec![1001, 1002], 2, None)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn should_dispatch_external_push_only_to_the_offline_device(
+    #[case] device_ids: Vec<i64>,
+    #[case] cluster_total_shards: usize,
+    #[case] expected: Option<&str>,
+) {
+    let (server, storage) = test_message_server();
+    let websocket = Arc::new(AtomicUsize::new(0));
+    register_online_device(&server, &storage, 42, 1001, websocket.clone()).await;
+    let binding = Arc::new(InMemoryExternalPushTokenResolver::new());
+    for (device_id, token) in [(1001, "fixture-online"), (1002, "fixture-offline")] {
+        binding.insert(test_resolved_device_push_token(
+            APP_ID,
+            42,
+            device_id,
+            DevicePushProvider::Fcm,
+            token,
+        ));
+    }
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let bus = Arc::new(InMemoryBasuEventBus::new());
+    let state = Arc::new(UpdateStateManager::new());
+    let manager = Arc::new(UpdatesManager::with_config(
+        state.clone(),
+        UpdatesConfig {
+            cluster_total_shards,
+            ..Default::default()
+        },
+    ));
+    let consumer = WriteEventConsumer::new(
+        bus.clone(),
+        state,
+        Arc::new(MemoryQtsCounter::default()),
+        Arc::new(MemoryCleanupTaskStore::default()),
+    )
+    .with_push_delivery(Arc::new(
+        ConnectionManagerPushBridge::new_with_updates_manager(server, manager),
+    ))
+    .with_external_push(vec![Arc::new(RecordedExternalPush(tx))], binding);
+    let visible = notification_with_update(
+        42,
+        device_ids,
+        PushType::PtsUpdate,
+        21,
+        0,
+        0,
+        UkUpdate {
+            kind: Some(uk_update::Kind::UpdateNewMessage(UpdateNewMessageCtor {
+                message: Some(UkMessage {
+                    kind: Some(uk_message::Kind::MessageZymix(MessageZymixCtor {
+                        id: 77,
+                        from_id: Some(Peer {
+                            kind: Some(peer::Kind::PeerUser(PeerUserCtor {
+                                user_id: 41,
+                                app_id: Some(APP_ID),
+                            })),
+                        }),
+                        peer_id: Some(Peer {
+                            kind: Some(peer::Kind::PeerUser(PeerUserCtor {
+                                user_id: 42,
+                                app_id: Some(APP_ID),
+                            })),
+                        }),
+                        date: 1,
+                        payload: "fixture message".into(),
+                    })),
+                }),
+                pts: 21,
+                pts_count: 1,
+            })),
+        },
+    );
+
+    bus.publish(UpdatesEvent::PushNotification(visible))
+        .unwrap();
+    assert_eq!(consumer.consume_once_async(10).await, 1);
+    assert_eq!(websocket.load(Ordering::Relaxed), 1);
+    drop(consumer);
+    if let Some(expected) = expected {
+        assert_eq!(
+            tokio::time::timeout(std::time::Duration::from_secs(1), rx.recv())
+                .await
+                .unwrap()
+                .as_deref(),
+            Some(expected)
+        );
+    }
+    assert_eq!(
+        tokio::time::timeout(std::time::Duration::from_secs(1), rx.recv())
+            .await
+            .unwrap(),
+        None
+    );
+}
 
 #[derive(Clone)]
 struct RecordingConnection {

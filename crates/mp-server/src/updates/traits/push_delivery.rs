@@ -3,6 +3,10 @@
 //! 由 messaging 层注入实现，updates 模块通过此 trait 将推送事件
 //! 投递到对应用户的 WebSocket 连接。
 
+use std::collections::HashSet;
+
+use async_trait::async_trait;
+
 use crate::updates::types::PushNotification;
 
 /// 推送投递桥接 trait。
@@ -14,12 +18,19 @@ use crate::updates::types::PushNotification;
 ///
 /// - 如果 `device_ids` 为空，向该用户所有在线设备广播。
 /// - 如果 `device_ids` 非空，仅向指定设备投递。
-/// - 用户不在线时返回 `Err`，调用方据此决定是否执行离线推送。
+/// - 无法投递时返回 `Err`。外推还可查询设备级在线状态。
+#[async_trait]
 pub trait PushDeliveryBridge: Send + Sync {
     /// 将推送通知投递到目标用户的 WebSocket 连接。
     fn deliver_push(&self, notification: &PushNotification) -> Result<(), String> {
         let _ = notification;
         Ok(())
+    }
+
+    /// Returns devices accepting live updates when the bridge covers the entire delivery scope.
+    /// A bridge without a complete presence view returns `None`.
+    async fn online_update_devices(&self, _app_id: i64, _user_id: i64) -> Option<HashSet<i64>> {
+        None
     }
 }
 

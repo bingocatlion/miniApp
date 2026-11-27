@@ -183,3 +183,4 @@
 | 2026-11-27 | BF-20261127-34 | IM 应用角色缺少宿主凭据读取入口 | IM 推送凭据 | 旧通道只加载进程级凭据 | PG17 宿主映射、跨租户、暂停状态和迁移往返 | [详情](docs/bugfix/BugFix-20261127-im-host-push-credential-lookup.md) |
 | 2026-11-27 | BF-20261127-35 | 供应商未按宿主凭据版本切换，宿主外推携带旧预览字段 | IM 推送提供者 | 初始化仅从环境读取，旧载荷未按宿主过滤 | PG17 版本切换、载荷、Redis 推送桥和重试回归 | [详情](docs/bugfix/BugFix-20261127-im-host-push-provider-cache.md) |
 | 2026-11-27 | BF-20261127-36 | Harmony NEXT 缺少推送提供者及设备令牌类型 | IM Harmony 推送 | 缺少 Push Kit v3 签名与响应映射 | HTTP 回放、可推进时钟、PG17 凭据解封及通道回归 | [详情](docs/bugfix/BugFix-20261127-im-harmony-push-v3.md) |
+| 2026-11-27 | BF-20261127-37 | 同账号在线设备抑制离线设备提醒 | IM 单实例推送 | 事件消费者只读取账号级实时投递结果 | 定向、广播两种混合在线场景和既有推送回归 | [详情](docs/bugfix/BugFix-20261127-im-mixed-device-push.md) |
