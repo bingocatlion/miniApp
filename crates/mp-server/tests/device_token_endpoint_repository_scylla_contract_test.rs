@@ -672,7 +672,21 @@ async fn scylla_endpoint_repository_serializes_same_version_registers_under_load
 
 #[tokio::test]
 async fn scylla_endpoint_outbox_lease_cas_supports_retry_and_fences_stale_tokens() {
-    let repository = ScyllaDeviceTokenEndpointRepository::new(scylla_session().await);
+    // Outbox workers claim across tenants, so this test needs its own queue.
+    let session = scylla_live_session_without_keyspace().await;
+    let keyspace = format!("devtoken_lease_{}", Uuid::new_v4().simple());
+    session
+        .query_unpaged(
+            format!("CREATE KEYSPACE {keyspace} WITH replication = {{'class': 'SimpleStrategy', 'replication_factor': 1}}"),
+            &[],
+        )
+        .await
+        .expect("create isolated device-token outbox keyspace");
+    session
+        .use_keyspace(&keyspace, true)
+        .await
+        .expect("select isolated device-token outbox keyspace");
+    let repository = ScyllaDeviceTokenEndpointRepository::new(session.clone());
     let owner = DeviceTokenOwnerRelation {
         user_id: 71,
         device_id: 81,
@@ -697,6 +711,7 @@ async fn scylla_endpoint_outbox_lease_cas_supports_retry_and_fences_stale_tokens
         .expect("first lease claim");
     assert_eq!(first.len(), 1);
     let first = &first[0];
+    assert_eq!(first.key, key);
     assert_eq!(first.status, DeviceTokenEndpointOutboxStatus::Leased);
     assert_eq!(
         first.lease_expires_at,
@@ -716,6 +731,7 @@ async fn scylla_endpoint_outbox_lease_cas_supports_retry_and_fences_stale_tokens
         .expect("expired lease should be reclaimed");
     assert_eq!(reclaimed.len(), 1);
     let reclaimed = &reclaimed[0];
+    assert_eq!(reclaimed.event_id, first.event_id);
     assert_eq!(
         reclaimed.lease_expires_at,
         Some(scylla_timestamp(reclaim_at) + ChronoDuration::seconds(30))
@@ -751,6 +767,7 @@ async fn scylla_endpoint_outbox_lease_cas_supports_retry_and_fences_stale_tokens
         .expect("retry lease claim");
     assert_eq!(retry.len(), 1);
     let retry = &retry[0];
+    assert_eq!(retry.event_id, first.event_id);
     let retry_token = retry.lease_token.expect("retry lease token");
     assert_eq!(retry.retry_count, 1);
     assert_eq!(retry.next_attempt_at, scylla_timestamp(reclaim_at));
@@ -771,4 +788,8 @@ async fn scylla_endpoint_outbox_lease_cas_supports_retry_and_fences_stale_tokens
     assert_eq!(events[0].retry_count, 1);
     let delivered_at = events[0].delivered_at.expect("delivered timestamp");
     assert_eq!(delivered_at.timestamp_subsec_micros() % 1_000, 0);
+    session
+        .query_unpaged(format!("DROP KEYSPACE {keyspace}"), &[])
+        .await
+        .expect("drop isolated device-token outbox keyspace");
 }

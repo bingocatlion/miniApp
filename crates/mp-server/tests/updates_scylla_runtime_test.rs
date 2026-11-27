@@ -233,7 +233,7 @@ fn scylla_address_translator(nodes: &[&str]) -> Option<HashMap<SocketAddr, Socke
     // addresses that the host-side driver cannot dial. In single-contact-point
     // tests, keep all peer connections on the published local endpoint; that
     // node can still coordinate requests inside the Scylla cluster.
-    let mut rules = HashMap::new();
+    let mut rules = HashMap::from([(contact, contact)]);
     for last_octet in 1..=254 {
         let private = SocketAddr::from(([172, 16, 0, last_octet], 9042));
         rules.insert(private, contact);

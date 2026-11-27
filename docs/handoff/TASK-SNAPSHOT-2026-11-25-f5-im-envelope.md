@@ -1076,3 +1076,9 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 
 - 已确认按 PostgreSQL、ScyllaDB、原生 SDK 和 WASM 运行时验收。两个 RPC 共用 `config/rpc_acceptance_evidence.json` 的平台记录。历史上游清单继续保留原证据。
 - 新合同在 RED 中读到空平台记录。补齐四个运行目标及版本化证据后，14 项 RPC 清单测试均通过。受限 PostgreSQL Wire2 已通过，ScyllaDB 换绑、原生宿主生命周期和 WASM 运行时仍待验收。两个生产路由当前返回显式 unsupported。
+
+## 2026-11-27 · IM 上游合同完整实库矩阵
+
+- 修复 Scylla 令牌租约队列串扰、回环地址翻译和双节点夹具的隐式后端回退。NATS 管理路由合同等待流消息数与 lag 同时达到预期。 [BF-20261127-52](../bugfix/BugFix-20261127-im-scylla-contract-fixtures.md)
+- PostgreSQL 17.12、ScyllaDB 5.4.9、Redis 7.4.2 和 NATS JetStream 2.10.26 验证 `24/24 passed`，159 例、零失败和跳过。F5 完成 2.1、2.4、2.5，总计 31/58，剩余 27 项。 [验收记录](../gates/G4-f2.md)
+- 2.2 的七个本地 Updates 目标通过 59 例。远端 Rust workflow 为 `disabled_manually`，对应 CI 尚待验收。5.4 的 Scylla 同设备换绑、原生宿主生命周期和 WASM 运行时继续推进。

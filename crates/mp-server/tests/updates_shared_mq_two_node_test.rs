@@ -790,17 +790,6 @@ async fn register_online_device(
         .expect("mark shared MQ test device connection as normal");
 }
 
-fn legacy_node_manager(legacy_state: Arc<UpdateStateManager>) -> Arc<UpdatesManager> {
-    Arc::new(UpdatesManager::with_config(
-        legacy_state,
-        UpdatesConfig {
-            storage_backend: UpdatesStorageBackend::ScyllaDb,
-            async_write_enabled: true,
-            ..UpdatesConfig::default()
-        },
-    ))
-}
-
 fn shared_memory_trait_bundle() -> UpdatesTraitBundle {
     let legacy_seq_counter = Arc::new(MemorySeqCounter::default());
     let account_seq_counter = Arc::new(MemorySeqCounter::default());
@@ -1073,34 +1062,16 @@ async fn shared_producer(metrics: Arc<SystemMetrics>) -> MqEventProducerAdapter 
     MqEventProducerAdapter::new(adapter, TOPIC).with_metrics(metrics)
 }
 
-fn node2_write_consumer(
-    producer: &MqEventProducerAdapter,
-    legacy_state: Arc<UpdateStateManager>,
+/// Shares the writer's store with the node's difference reader.
+fn node2_write_consumer<C: UpdatesEventConsumer>(
+    events: C,
+    backend: UpdatesTraitBundle,
     metrics: Arc<SystemMetrics>,
-) -> WriteEventConsumer<MqEventConsumerAdapter> {
-    WriteEventConsumer::new(
-        producer.build_consumer(),
-        legacy_state,
-        Arc::new(MemoryQtsCounter::default()) as Arc<dyn QtsCounter>,
-        Arc::new(MemoryCleanupTaskStore::default()) as Arc<dyn CleanupTaskStore>,
-    )
-    .with_metrics(metrics)
-    .with_total_shards(2)
-}
-
-fn node2_write_consumer_from_vec(
-    events: Vec<UpdatesEvent>,
-    legacy_state: Arc<UpdateStateManager>,
-    metrics: Arc<SystemMetrics>,
-) -> WriteEventConsumer<VecEventConsumer> {
-    WriteEventConsumer::new(
-        VecEventConsumer::new(events),
-        legacy_state,
-        Arc::new(MemoryQtsCounter::default()) as Arc<dyn QtsCounter>,
-        Arc::new(MemoryCleanupTaskStore::default()) as Arc<dyn CleanupTaskStore>,
-    )
-    .with_metrics(metrics)
-    .with_total_shards(2)
+) -> WriteEventConsumer<C> {
+    let qts = Arc::clone(&backend.qts_counter);
+    WriteEventConsumer::with_backend(events, Arc::new(UpdateStateManager::new()), backend, qts)
+        .with_metrics(metrics)
+        .with_total_shards(2)
 }
 
 #[cfg(feature = "mq-nats")]
@@ -1170,8 +1141,8 @@ async fn wait_for_nats_backlog_snapshot(
 async fn node2_consumes_node1_realtime_push_from_shared_mq_without_difference_persistence() {
     let metrics = Arc::new(SystemMetrics::default());
     let node1_producer = shared_producer(Arc::clone(&metrics)).await;
-    let node2_state = Arc::new(UpdateStateManager::new());
-    let node2_manager = legacy_node_manager(Arc::clone(&node2_state));
+    let backend = shared_memory_trait_bundle();
+    let node2_manager = shared_backend_node_manager(backend.clone());
     let bridge = Arc::new(RecordingPushBridge::default());
 
     node1_producer
@@ -1186,9 +1157,12 @@ async fn node2_consumes_node1_realtime_push_from_shared_mq_without_difference_pe
         .expect("node-1 realtime push publish should succeed");
     tokio::time::sleep(std::time::Duration::from_millis(30)).await;
 
-    let consumer = node2_write_consumer(&node1_producer, node2_state, Arc::clone(&metrics))
-        .with_push_delivery(bridge.clone() as Arc<dyn PushDeliveryBridge>)
-        .with_total_shards(2);
+    let consumer = node2_write_consumer(
+        node1_producer.build_consumer(),
+        backend,
+        Arc::clone(&metrics),
+    )
+    .with_push_delivery(bridge.clone() as Arc<dyn PushDeliveryBridge>);
 
     assert_eq!(consumer.consume_once(10), 1);
     assert_eq!(bridge.delivered_count(), 1);
@@ -1234,8 +1208,8 @@ async fn node2_consumes_node1_realtime_push_from_shared_mq_without_difference_pe
 async fn node2_consumes_node1_pts_write_from_shared_mq_for_offline_difference_idempotently() {
     let metrics = Arc::new(SystemMetrics::default());
     let node1_producer = shared_producer(Arc::clone(&metrics)).await;
-    let node2_state = Arc::new(UpdateStateManager::new());
-    let node2_manager = legacy_node_manager(Arc::clone(&node2_state));
+    let backend = shared_memory_trait_bundle();
+    let node2_manager = shared_backend_node_manager(backend.clone());
 
     let message = mp_server::updates::types::UpdateMessage {
         app_id: APP_ID,
@@ -1274,7 +1248,11 @@ async fn node2_consumes_node1_pts_write_from_shared_mq_for_offline_difference_id
     );
     assert_difference_update_count(before_consume, 0);
 
-    let consumer = node2_write_consumer(&node1_producer, node2_state, Arc::clone(&metrics));
+    let consumer = node2_write_consumer(
+        node1_producer.build_consumer(),
+        backend,
+        Arc::clone(&metrics),
+    );
 
     assert_eq!(consumer.consume_once(10), 2);
 
@@ -1388,8 +1366,8 @@ async fn node2_consumes_node1_updates_from_real_nats_jetstream() {
     let metrics = Arc::new(SystemMetrics::default());
     let (topic, config, node1_adapter, node1_producer) =
         nats_jetstream_producer(Arc::clone(&metrics)).await;
-    let node2_state = Arc::new(UpdateStateManager::new());
-    let node2_manager = legacy_node_manager(Arc::clone(&node2_state));
+    let backend = shared_memory_trait_bundle();
+    let node2_manager = shared_backend_node_manager(backend.clone());
     let bridge = Arc::new(RecordingPushBridge::default());
     let handler = UpdatesGetDifferenceHandler::new(Arc::clone(&node2_manager));
 
@@ -1467,9 +1445,9 @@ async fn node2_consumes_node1_updates_from_real_nats_jetstream() {
         .expect("NATS JetStream consumer should poll published updates");
     assert_eq!(events.len(), 3);
 
-    let consumer = node2_write_consumer_from_vec(events, node2_state, Arc::clone(&metrics))
-        .with_push_delivery(bridge.clone() as Arc<dyn PushDeliveryBridge>)
-        .with_total_shards(2);
+    let consumer =
+        node2_write_consumer(VecEventConsumer::new(events), backend, Arc::clone(&metrics))
+            .with_push_delivery(bridge.clone() as Arc<dyn PushDeliveryBridge>);
 
     assert_eq!(consumer.consume_once(10), 3);
     assert_eq!(bridge.delivered_count(), 1);
@@ -2352,7 +2330,11 @@ async fn authenticated_admin_updates_route_reports_real_nats_backlog_snapshot() 
     let mut pending_snapshot = None;
     for _ in 0..80 {
         if let Some(snapshot) = updates_manager.mq_backlog_snapshot().await {
-            if snapshot.supported && snapshot.backlog == Some(3) && snapshot.lag == Some(3) {
+            if snapshot.supported
+                && snapshot.backlog == Some(3)
+                && snapshot.lag == Some(3)
+                && snapshot.message_count == Some(3)
+            {
                 pending_snapshot = Some(snapshot);
                 break;
             }
