@@ -117,6 +117,12 @@ Webhook（对外，catalog §8 目录）：
 
 `mp_notify.inbox_item(id, tenant_id, surface, recipient_user_id, kind, title_key, params, link, read_at, created_at)`（schema §11，不分区；`ttl_cleaner` 批删 90 天前的行）。fan-out：入队时把 `InboxAudience` 展开为 user 列表（上限 500，超出截断并记日志），`surface` 按收件人账号类型取 `dev|tenant|admin`。接口 catalog §8b：`{dev,tenant,admin}.inbox.list?unread=`、`{dev,tenant,admin}.inbox.mark_read{ids[] | all:true}`，只返回 `recipient_user_id = 当前用户 AND surface = 当前面` 的行。前端渲染：`title_key`（= `notify.{kind}`）+ params。实时推送 v1 不做：每 30s 调 `inbox.list?unread=true&page_size=1` 读 `pagination.total` 作为未读数。
 
+`GET /api/v1/tenant/inbox` 支持 `page`、`page_size`、`sort=created_at:asc|desc` 和 `unread=true|false`。默认按创建时间和 ID 降序，`unread=false` 时列出全部。查询在同一 SQL 快照取当前页和总数，超出末页仍返回匹配总数。例如 `GET /api/v1/tenant/inbox?unread=true&page_size=1` 可取一条未读通知以及 `pagination.total`。
+
+`POST /api/v1/tenant/inbox:mark-read` 接受 `{"ids":[23]}` 或 `{"all":true}`，响应 `data.updated` 为本次改为已读的条数。再次提交已读的 ID 返回 0，已读时间保持原值。
+
+两个方法先经控制台鉴权和各自的 Casbin 权限校验。查询和更新同时约束已验证的租户、`tenant` 面和当前账号。服务数据库登录须有切换到 `mp_notify_app` 的授权，仓储仅在收件箱事务内使用这一角色和 RLS 租户上下文。
+
 ## 8. 配置
 
 `MAIL_TRANSPORT`（`smtp|ses|log`）、`SMTP_URL`、`MAIL_FROM_DOMAIN`、`WEBHOOK_TIMEOUT_SECS`（10）、`WEBHOOK_MAX_CONCURRENCY`（64）、`WEBHOOK_PER_CLIENT_CONCURRENCY`（4）、`WEBHOOK_DISABLE_AFTER`（50）、`WEBHOOK_ALLOW_HTTP_SANDBOX`（true）、`KMS_WEBHOOK_WRAP_REF`、`SMS_PROVIDER`（`none`）。

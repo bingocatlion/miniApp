@@ -496,6 +496,66 @@ async fn should_record_terminal_credential_rejection(#[case] retry: bool) {
     assert_eq!(calls.load(Ordering::Relaxed), 1);
 }
 
+/// A supplier's unregistered response removes the target from future deliveries.
+#[rstest::rstest]
+#[case::initial_delivery(false)]
+#[case::retry(true)]
+#[actix_web::test]
+async fn should_remove_unregistered_token_without_retrying(#[case] retry: bool) {
+    // given
+    let store = Arc::new(InMemoryExternalPushFailureStore::new(10));
+    let resolver = token_resolver(true);
+    let calls = Arc::new(AtomicUsize::new(0));
+    let provider = Arc::new(StaticProvider {
+        result: PushResult::InvalidToken,
+        calls: calls.clone(),
+    });
+
+    // when
+    if retry {
+        store.save_failure(retry_failure_record(0, 0, 7)).unwrap();
+        let worker = mp_server::updates::push::ExternalPushRetryWorker::new(
+            store.clone(),
+            resolver.clone(),
+            vec![provider],
+            ExternalPushRetryWorkerConfig::default(),
+        );
+        assert_eq!(worker.run_once(0).await.unwrap().terminal, 1);
+    } else {
+        let (bus, consumer) = consumer_with_bridge(
+            Arc::new(SystemMetrics::default()),
+            Arc::new(StaticPushBridge {
+                result: Err("USER_NOT_CONNECTED: target_offline".into()),
+                calls: Arc::default(),
+            }),
+        );
+        let consumer = consumer
+            .with_external_push(vec![provider], resolver.clone())
+            .with_external_push_failure_store(store.clone());
+        bus.publish(UpdatesEvent::PushNotification(
+            visible_message_notification(42, 7),
+        ))
+        .unwrap();
+        assert_eq!(consumer.consume_once(10), 1);
+    }
+
+    // then
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while !resolver
+            .list_for_notification(9, 42, &[7])
+            .await
+            .unwrap()
+            .is_empty()
+        {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("invalid endpoint should disappear from the next resolution");
+    assert!(store.list_due(i64::MAX, 1).unwrap().is_empty());
+    assert_eq!(calls.load(Ordering::Relaxed), 1);
+}
+
 #[actix_web::test]
 async fn external_push_retry_worker_exports_missing_token_metrics() {
     let metrics = Arc::new(SystemMetrics::default());

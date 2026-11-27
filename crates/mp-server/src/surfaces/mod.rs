@@ -32,6 +32,8 @@ pub mod oauth_jwks;
 pub mod push_credentials;
 pub mod state;
 pub mod tenancy;
+#[cfg(feature = "diesel-backend")]
+mod tenant_inbox;
 
 pub use console::ConsoleDeps;
 pub use state::AppState;
@@ -142,6 +144,10 @@ pub fn configure(
         let scope = web::scope(prefix)
             .configure(|c| {
                 disabled::mount(*surface, prefix, c, &chains.features);
+                #[cfg(feature = "diesel-backend")]
+                if *surface == Surface::Tenant {
+                    tenant_inbox::mount(c, prefix, chains.console.permissions.clone());
+                }
                 #[cfg(all(feature = "diesel-backend", feature = "im"))]
                 if *surface == Surface::Tenant && chains.features.im {
                     push_credentials::mount(c, prefix, chains.console.permissions.clone());

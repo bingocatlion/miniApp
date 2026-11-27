@@ -106,6 +106,8 @@ mod tenant;
 #[cfg(feature = "im")] // ab_im table (ADR-0007), f2 task 6.15
 mod tenant_app_mapping;
 #[cfg(feature = "diesel-backend")]
+pub(crate) mod tenant_inbox;
+#[cfg(feature = "diesel-backend")]
 pub mod tenant_tx;
 #[cfg(feature = "diesel-backend")]
 pub mod terminal_user;

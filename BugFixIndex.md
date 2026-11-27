@@ -189,3 +189,4 @@
 | 2026-11-27 | BF-20261127-40 | 受限服务登录无法启动推送重试 | IM PostgreSQL 装配 | 初始化运行 DDL，轮询沿用应用角色 | PG17 受限登录、搜索路径、事务角色恢复与撤权 | [详情](docs/bugfix/BugFix-20261127-im-push-retry-worker-role.md) |
 | 2026-11-27 | BF-20261127-41 | 宿主凭据拒绝缺少站内信写入 | IM 与通知收件箱 | 缺少宿主范围的收件箱写入函数 | PG17 角色隔离、管理员筛选、版本去重和迁移往返 | [详情](docs/bugfix/BugFix-20261127-im-credential-alert-inbox.md) |
 | 2026-11-27 | BF-20261127-42 | 已分类的凭据拒绝未触发站内信 | IM 发送及重试 | 供应商结果与已选凭据范围未传给收件箱 | 真实 PG17 首次投递、换版重试、历史映射和写入撤权 | [详情](docs/bugfix/BugFix-20261127-im-credential-alert-dispatch.md) |
+| 2026-11-27 | BF-20261127-43 | 宿主管理员无法读取推送凭据拒绝通知 | 租户控制台站内信 | 收件箱契约路由缺少实现 | 真实 PG17 通知读取、分页、标记已读与租户、账号、控制台面隔离 | [详情](docs/bugfix/BugFix-20261127-im-credential-alert-console.md) |

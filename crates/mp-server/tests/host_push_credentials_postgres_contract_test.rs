@@ -15,13 +15,14 @@ use diesel::{
 };
 use mp_contract::{
     MethodSpec, TenantHostAppsPushCredentialsDelete, TenantHostAppsPushCredentialsPut,
+    TenantInboxList, TenantInboxMarkRead,
 };
 use mp_server::{
     repository::{diesel_impl::TenantTx, DevicePushProvider, DevicePushTokenScope},
     roles::Surface,
     security::kms::{KmsEnvelope, LocalKmsEnvelope},
     services::device_token_registration::resolve_device_push_registration_mode,
-    surfaces::{self, push_credentials::PushCredentialRuntime},
+    surfaces::{self, console::ConsolePrincipal, push_credentials::PushCredentialRuntime},
     updates::push::{
         credential_source::{HostScopedPushProvider, PostgresCredentialSource},
         provider::{
@@ -453,6 +454,158 @@ async fn should_notify_host_admin_on_initial_delivery_and_retry_rejection() {
         PushResult::CredentialRejected
     ));
     assert_eq!(notices(&mut fixture.owner).len(), 2);
+
+    // Read the resulting notices through the tenant console rather than the owner connection.
+    let tenant = scope.tenant_id;
+    let other_tenant = uuid::Uuid::now_v7();
+    let actors = [
+        ("owner", tenant, 1),
+        ("other-user", tenant, 2),
+        ("other-tenant", other_tenant, 1),
+    ];
+    let mut chains = fixture.chains.clone();
+    chains.console.verifier = Arc::new(console_doubles::TokenTable(
+        actors
+            .iter()
+            .map(|(token, tenant_id, user_id)| {
+                (
+                    *token,
+                    ConsolePrincipal {
+                        tenant_id: *tenant_id,
+                        user_id: *user_id,
+                        aud: "mp-tenant".into(),
+                        locale: None,
+                    },
+                )
+            })
+            .collect(),
+    ));
+    chains.console.tenants = Arc::new(console_doubles::Tenants(
+        [(tenant, "active"), (other_tenant, "active")].into(),
+    ));
+    chains.console.permissions = Arc::new(console_doubles::RecordingChecker {
+        allow: actors
+            .iter()
+            .flat_map(|(_, tenant_id, user_id)| {
+                [TenantInboxList::ID, TenantInboxMarkRead::ID]
+                    .into_iter()
+                    .map(move |method| {
+                        (
+                            format!("u:{user_id}"),
+                            tenant_id.to_string(),
+                            method.to_string(),
+                        )
+                    })
+            })
+            .collect(),
+        ..Default::default()
+    });
+    fixture.owner.batch_execute(&format!(
+        "INSERT INTO mp_notify.inbox_item(tenant_id, surface, recipient_user_id, kind, title_key, params)
+            VALUES ('{tenant}', 'dev', 1, 'fixture.other_surface', 'notify.fixture', '{{}}');"
+    )).unwrap();
+    let role_url = format!("{}&options=-c%20role%3Dmp_notify_app", fixture.database_url);
+    let inbox_pool = Pool::builder()
+        .max_size(1)
+        .build(ConnectionManager::<PgConnection>::new(role_url))
+        .unwrap();
+    let app = test::init_service(App::new().app_data(web::Data::new(inbox_pool)).configure(
+        |cfg| {
+            surfaces::configure(
+                cfg,
+                &BTreeSet::from([Surface::Console]),
+                &chains,
+                surfaces::mount_all,
+            )
+        },
+    ))
+    .await;
+    let list = |token: &str, uri: &str| {
+        test::TestRequest::get()
+            .uri(uri)
+            .insert_header(("Authorization", format!("Bearer {token}")))
+            .to_request()
+    };
+    let inbox = "/api/v1/tenant/inbox";
+    let first: Value = test::call_and_read_body_json(
+        &app,
+        list("owner", "/api/v1/tenant/inbox?unread=true&page_size=1"),
+    )
+    .await;
+    assert_eq!(first["code"], 0, "the guarded tenant inbox must be mounted");
+    assert_eq!(first["pagination"]["total"], 2);
+    assert_eq!(
+        first["data"][0]["title_key"],
+        "notify.im.push_credential_rejected"
+    );
+    assert_eq!(first["data"][0]["params"]["revision"], 2);
+    let id = first["data"][0]["id"].as_i64().unwrap();
+    let oldest: Value = test::call_and_read_body_json(
+        &app,
+        list(
+            "owner",
+            "/api/v1/tenant/inbox?sort=created_at%3Aasc&page_size=1",
+        ),
+    )
+    .await;
+    assert_eq!(oldest["data"][0]["params"]["revision"], 1);
+    let invalid: Value =
+        test::call_and_read_body_json(&app, list("owner", "/api/v1/tenant/inbox?unread=maybe"))
+            .await;
+    assert_eq!(invalid["code"], 1001);
+    let empty_page: Value = test::call_and_read_body_json(
+        &app,
+        list("owner", "/api/v1/tenant/inbox?page=3&page_size=1"),
+    )
+    .await;
+    assert_eq!(empty_page["data"], json!([]));
+    assert_eq!(empty_page["pagination"]["total"], 2);
+    for token in ["other-user", "other-tenant"] {
+        let hidden: Value = test::call_and_read_body_json(&app, list(token, inbox)).await;
+        assert_eq!(hidden["data"], json!([]));
+        assert_eq!(hidden["pagination"]["total"], 0);
+    }
+    let mark_read = |token: &str, fields: Value| {
+        test::TestRequest::post()
+            .uri("/api/v1/tenant/inbox:mark-read")
+            .insert_header(("Authorization", format!("Bearer {token}")))
+            .set_json(fields)
+            .to_request()
+    };
+    for token in ["other-user", "other-tenant"] {
+        let ignored: Value =
+            test::call_and_read_body_json(&app, mark_read(token, json!({"ids":[id]}))).await;
+        assert_eq!(ignored["data"]["updated"], 0);
+    }
+    let invalid: Value =
+        test::call_and_read_body_json(&app, mark_read("owner", json!({"all":true,"ids":[id]})))
+            .await;
+    assert_eq!(invalid["code"], 1001);
+    let updated: Value =
+        test::call_and_read_body_json(&app, mark_read("owner", json!({"ids":[id]}))).await;
+    assert_eq!(updated["data"]["updated"], 1);
+    let repeated: Value =
+        test::call_and_read_body_json(&app, mark_read("owner", json!({"ids":[id]}))).await;
+    assert_eq!(repeated["data"]["updated"], 0);
+    let remaining: Value =
+        test::call_and_read_body_json(&app, list("owner", "/api/v1/tenant/inbox?unread=true"))
+            .await;
+    assert_eq!(remaining["pagination"]["total"], 1);
+    assert_eq!(remaining["data"][0]["params"]["revision"], 1);
+    let updated_all: Value =
+        test::call_and_read_body_json(&app, mark_read("owner", json!({"all":true}))).await;
+    assert_eq!(updated_all["data"]["updated"], 1);
+    let unread: Value =
+        test::call_and_read_body_json(&app, list("owner", "/api/v1/tenant/inbox?unread=true"))
+            .await;
+    assert_eq!(unread["pagination"]["total"], 0);
+    let other_surface = diesel::sql_query(
+        "SELECT count(*) FROM mp_notify.inbox_item
+          WHERE surface = 'dev' AND kind = 'fixture.other_surface' AND read_at IS NULL",
+    )
+    .get_result::<RowCount>(&mut fixture.owner)
+    .unwrap();
+    assert_eq!(other_surface.count, 1);
 }
 
 /// Builds an APNs fixture request without putting credential material in the URL.
