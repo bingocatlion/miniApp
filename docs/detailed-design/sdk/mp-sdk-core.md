@@ -329,6 +329,17 @@ let wire = credentials.wire_client_config(wire_app_ref);
 
 `sign_device` 接收待签名字节并返回 64 字节签名。用回执的 `endpoint` 建立 WSS，`wire` 以 Auth 返回的服务端公钥固定 Noise XK，并协商 `im.envelope.v2`。宿主配置的 `wire_app_ref` 必须与该 IM App ID 在网关的绑定一致。关闭 P2P 时设备证书可省略。`refresh_after()` 给出从发起交换算起的续期时间，900 秒的凭据在第 780 秒进入续期窗口。
 
+已认证的 `ProtocolClientRuntime` 开始接收消息后，可以在原连接应用换取的新凭据。
+
+```rust
+let refreshed = provider
+    .exchange(device_session, app_access_token, &noise_private_key, sign_device)
+    .await?;
+let expires_at_us = refreshed.reauthenticate(&runtime).await?;
+```
+
+SDK 核对协议 App、账号、设备号和 Noise 公钥。连接内的 `wire.Authenticate` 由现有接收循环处理，收到同一身份和有效期的 `SESSION` 后返回确认的到期时间，并保存新凭据和恢复令牌。拒绝刷新时沿用当前连接和凭据。
+
 浏览器宿主通过同源入口转发 `/oauth2/im:credentials`，遵循 OAuth 面的 CORS 约束。SDK 拒绝跟随重定向。后台自动续期与 `AppSession.im()` 装配继续由 F6 9.2、9.3 跟踪。
 
 ## 9. 错误类型与 error-codes.md 映射

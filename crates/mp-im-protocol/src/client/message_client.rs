@@ -12,10 +12,11 @@ use crate::lock::{Mutex, RwLock};
 use crate::protocol::{ApiInvokeModeValue, ApiMethodId, MessagesMsgsAckRequest, UkUpdates};
 use crate::time::Duration;
 use crate::transport::connection::Connection;
+use crate::wire2::auth::{authenticate_request_message, WIRE_AUTHENTICATE_METHOD_ID};
 use crate::wire2::channel::{client_handshake, reject_text_control, send_frames};
 use crate::wire2::control::{
-    session_state, wakeup_reason, ClientAuth, ClientOffer, Compression, ServerAccept,
-    MESSAGE_ENVELOPE_V2,
+    session_state, wakeup_reason, AuthenticateResponse, ClientAuth, ClientOffer, Compression,
+    ServerAccept, SessionState, MESSAGE_ENVELOPE_V2,
 };
 use crate::wire2::keys::{x25519_public, PinnedServerKey};
 use crate::wire2::noise::RekeyPolicy;
@@ -25,7 +26,8 @@ use crate::wire2::{
 };
 use std::collections::HashMap;
 use std::sync::Arc;
-use tokio::sync::{Mutex as AsyncMutex, Notify};
+use tokio::sync::{oneshot, Mutex as AsyncMutex, Notify};
+use zeroize::Zeroizing;
 
 fn default_client_device_model() -> String {
     if cfg!(target_arch = "wasm32") {
@@ -313,6 +315,9 @@ where
     server_accept: Arc<Mutex<Option<ServerAccept>>>,
     static_private: [u8; 32],
     wire_requests: Arc<Mutex<HashMap<u64, PendingWireRequest>>>,
+    wire_access_token: Mutex<Option<Zeroizing<String>>>,
+    wire_auth: Mutex<Option<PendingWireAuth>>,
+    wire_auth_call: AsyncMutex<()>,
     /// Open server-stream calls by wire request id.
     streams: Arc<
         Mutex<
@@ -338,6 +343,33 @@ where
 struct PendingWireRequest {
     api_request_id: i64,
     method_id: i32,
+}
+
+struct PendingWireAuth {
+    request_id: u64,
+    account_ref: String,
+    device_ref: String,
+    expiry: Option<i64>,
+    reply: oneshot::Sender<ProtocolResult<i64>>,
+}
+
+/// Cancels only this attempt on timeout, send failure, or caller cancellation.
+struct WireAuthGuard<'a> {
+    pending: &'a Mutex<Option<PendingWireAuth>>,
+    request_id: u64,
+}
+
+impl Drop for WireAuthGuard<'_> {
+    /// Makes the next request free to authenticate even if this future is dropped.
+    fn drop(&mut self) {
+        let mut pending = self.pending.lock();
+        if pending
+            .as_ref()
+            .is_some_and(|request| request.request_id == self.request_id)
+        {
+            pending.take();
+        }
+    }
 }
 
 /// Remembers a verified scope until the client closes or the server terminates authorization.
@@ -371,8 +403,13 @@ where
         connection: C,
         storage: Arc<S>,
         state_manager: Arc<SM>,
-        config: ClientConfig,
+        mut config: ClientConfig,
     ) -> Self {
+        let wire_access_token = config
+            .wire
+            .as_mut()
+            .and_then(|wire| wire.access_token.take())
+            .map(Zeroizing::new);
         let static_private = config
             .wire
             .as_ref()
@@ -390,6 +427,9 @@ where
             server_accept: Arc::new(Mutex::new(None)),
             static_private,
             wire_requests: Arc::new(Mutex::new(HashMap::new())),
+            wire_access_token: Mutex::new(wire_access_token),
+            wire_auth: Mutex::new(None),
+            wire_auth_call: AsyncMutex::new(()),
             streams: Arc::new(Mutex::new(HashMap::new())),
             resume_token: Arc::new(Mutex::new(None)),
             resume_point: Arc::new(Mutex::new(0)),
@@ -692,6 +732,77 @@ where
         send_frames(&mut *conn, frames).await
     }
 
+    /// Reauthenticates the current account on its existing Noise channel.
+    ///
+    /// The existing receive loop must be active. Returns the confirmed session expiry in UTC
+    /// microseconds. Rejection leaves the active credential and channel in place.
+    pub async fn reauthenticate(&self, access_token: &str) -> ProtocolResult<i64> {
+        if access_token.is_empty() {
+            return Err(ProtocolError::InternalError(
+                "missing Wire2 access token".into(),
+            ));
+        }
+        let _call = self.wire_auth_call.try_lock().map_err(|_| {
+            ProtocolError::InternalError("Wire2 reauthentication is in progress".into())
+        })?;
+        let deadline_ms = self
+            .config
+            .rpc_default_timeout
+            .as_millis()
+            .clamp(1, u32::MAX as u128) as u32;
+        let (guard, receiver) = {
+            let mut conn = self.connection.lock().await;
+            let (account_ref, device_ref) =
+                self.authenticated_account_device_refs().ok_or_else(|| {
+                    ProtocolError::InternalError("Wire2 account authentication is required".into())
+                })?;
+            let handle = self.require_ready("reauthenticate")?;
+            let (reply, receiver) = oneshot::channel();
+            let (guard, frames) = {
+                let mut pending = self.wire_auth.lock();
+                let mut session = handle.session.lock();
+                let request_id = session.next_request_id();
+                let message = authenticate_request_message(
+                    request_id,
+                    access_token,
+                    &device_ref,
+                    deadline_ms,
+                );
+                let frames = session.seal(&message)?;
+                *pending = Some(PendingWireAuth {
+                    request_id,
+                    account_ref,
+                    device_ref,
+                    expiry: None,
+                    reply,
+                });
+                (
+                    WireAuthGuard {
+                        pending: &self.wire_auth,
+                        request_id,
+                    },
+                    frames,
+                )
+            };
+            send_frames(&mut *conn, frames).await?;
+            tracing::debug!(
+                request_id = guard.request_id,
+                "requesting Wire2 reauthentication"
+            );
+            (guard, receiver)
+        };
+        let expiry = tokio::select! {
+            reply = receiver => reply.map_err(|_| ProtocolError::InternalError("Wire2 channel changed during reauthentication".into()))??,
+            () = sleep(self.config.rpc_default_timeout) => return Err(ProtocolError::RpcTimeout),
+        };
+        *self.wire_access_token.lock() = Some(Zeroizing::new(access_token.to_owned()));
+        tracing::debug!(
+            request_id = guard.request_id,
+            "Wire2 reauthentication confirmed"
+        );
+        Ok(expiry)
+    }
+
     /// 发送RPC请求 (wire2 REQUEST carrying the Uk `ApiRequest`)
     ///
     /// # 示例
@@ -822,6 +933,29 @@ where
     async fn handle_messages(&self, messages: Vec<WireMessage>) -> ProtocolResult<()> {
         for message in messages {
             match message.fields {
+                Fields::Response {
+                    request_id,
+                    method_id: WIRE_AUTHENTICATE_METHOD_ID,
+                } => {
+                    self.handle_wire_auth_response(request_id, &message);
+                }
+                Fields::Error {
+                    request_id,
+                    method_id: WIRE_AUTHENTICATE_METHOD_ID,
+                } => {
+                    let mut pending = self.wire_auth.lock();
+                    if pending
+                        .as_ref()
+                        .is_some_and(|auth| auth.request_id == request_id)
+                    {
+                        let status = uk::decode_status(&message).unwrap_or_default();
+                        let auth = pending.take().expect("matched authentication request");
+                        let _ = auth.reply.send(Err(ProtocolError::RpcError {
+                            code: status.code,
+                            message: status.safe_message,
+                        }));
+                    }
+                }
                 Fields::Response { request_id, .. }
                     if self.streams.lock().contains_key(&request_id) =>
                 {
@@ -904,6 +1038,7 @@ where
                     let label = reason.map(|r| r.name()).unwrap_or("UNKNOWN");
                     self.update_connection_state(ConnectionState::Error(format!("GOAWAY {label}")));
                     *self.session.lock() = None;
+                    self.wire_auth.lock().take();
                     return Err(ProtocolError::Wire(crate::wire2::WireError::new(
                         reason.unwrap_or(WireReason::ServerDraining),
                         format!("server GOAWAY, reconnect after {reconnect_after_ms} ms"),
@@ -932,8 +1067,38 @@ where
         Ok(())
     }
 
+    /// Records only the response for the pending typed control RPC.
+    fn handle_wire_auth_response(&self, request_id: u64, message: &WireMessage) {
+        use prost::Message as _;
+
+        let mut pending = self.wire_auth.lock();
+        let Some(auth) = pending
+            .as_mut()
+            .filter(|auth| auth.request_id == request_id)
+        else {
+            return;
+        };
+        match AuthenticateResponse::decode(message.body.as_slice()) {
+            Ok(response)
+                if response.account_ref == auth.account_ref
+                    && response.session_expires_at_us > 0 =>
+            {
+                auth.expiry = Some(response.session_expires_at_us);
+            }
+            _ => {
+                let auth = pending.take().expect("matched authentication request");
+                let _ = auth.reply.send(Err(ProtocolError::InternalError(
+                    "invalid Wire2 authentication response".into(),
+                )));
+            }
+        }
+    }
+
     fn handle_session_state(&self, state: u8, message: &WireMessage) {
         let body = crate::wire2::auth::decode_session_state(message).map(|(_, body)| body);
+        let completed_auth = body
+            .as_ref()
+            .and_then(|body| self.confirm_wire_auth(state, body));
         if state == session_state::REVOKED {
             self.close_envelope_cache();
         } else if state != session_state::RESUME_REJECTED {
@@ -955,6 +1120,7 @@ where
                 self.update_connection_state(ConnectionState::Authenticated);
             }
             session_state::REVOKED => {
+                self.wire_auth.lock().take();
                 let reason = uk::decode_status(message)
                     .map(|s| s.safe_message)
                     .unwrap_or_default();
@@ -969,6 +1135,27 @@ where
                 )));
             }
             other => tracing::debug!(state = other, "SESSION state"),
+        }
+        if let Some((auth, expiry)) = completed_auth {
+            let _ = auth.reply.send(Ok(expiry));
+        }
+    }
+
+    /// Correlates the typed response with the updated account, device and expiry in SESSION.
+    fn confirm_wire_auth(&self, state: u8, body: &SessionState) -> Option<(PendingWireAuth, i64)> {
+        if state != session_state::AUTHENTICATED {
+            return None;
+        }
+        let mut pending = self.wire_auth.lock();
+        let auth = pending.as_ref()?;
+        let expiry = auth.expiry?;
+        if body.account_ref == auth.account_ref
+            && body.device_ref == auth.device_ref
+            && body.session_expires_at_us == expiry
+        {
+            Some((pending.take()?, expiry))
+        } else {
+            None
         }
     }
 
@@ -1020,6 +1207,7 @@ where
             self.close_envelope_cache();
         }
         *self.session.lock() = None;
+        self.wire_auth.lock().take();
         self.close_streams("connection error");
         self.update_connection_state(ConnectionState::Error(format!("Connection error: {error}")));
     }
@@ -1213,13 +1401,19 @@ where
         self.initialize_platform().await?;
         self.envelope_cache.lock().closed = false;
         self.update_connection_state(ConnectionState::Connecting);
-        let Some(wire) = self.config.wire.clone() else {
+        self.wire_auth.lock().take();
+        let Some(mut wire) = self.config.wire.clone() else {
             let msg =
                 "wire2 server key not configured (set ClientConfig.wire from the signed key-set)"
                     .to_string();
             self.update_connection_state(ConnectionState::Error(msg.clone()));
             return Err(ProtocolError::HandshakeFailed(msg));
         };
+        wire.access_token = self
+            .wire_access_token
+            .lock()
+            .as_ref()
+            .map(|token| token.to_string());
         self.update_connection_state(ConnectionState::Authenticating);
         let (config, mut auth) = wire.handshake_config(self.static_private);
         if let Some(token) = self.resume_token.lock().take() {
@@ -1496,6 +1690,10 @@ mod tests {
                                 let handle = endpoint.session().unwrap();
                                 for m in ms {
                                     if let Fields::Request { request_id, method_id, .. } = m.fields {
+                                        if method_id == crate::wire2::auth::WIRE_AUTHENTICATE_METHOD_ID {
+                                            let _ = obs_tx.send(m);
+                                            continue;
+                                        }
                                         let (_, req) = uk::decode_request(&m).unwrap();
                                         if method_id == STREAM_METHOD {
                                             handle.session.lock().begin_stream(request_id).unwrap();
@@ -1569,6 +1767,85 @@ mod tests {
     const VALID_TOKEN: &str = "TEST-ONLY-valid-token";
     const RESUME_1: [u8; 32] = [0x51; 32];
     const RESUME_2: [u8; 32] = [0x52; 32];
+
+    /// The active reader must apply the new SESSION before reporting a refreshed credential.
+    #[tokio::test]
+    async fn should_refresh_authenticated_wire2_without_replacing_session() {
+        use crate::wire2::{
+            auth::{authenticate_response_message, decode_authenticate_request, session_message},
+            control::{AuthenticateResponse, SessionState},
+        };
+
+        let mut wire = wire_config();
+        wire.access_token = Some(VALID_TOKEN.to_owned());
+        let (client, mut peer) = client_with(ClientConfig {
+            wire: Some(wire),
+            ..ClientConfig::default()
+        });
+        let client = Arc::new(client);
+        client.start().await.unwrap();
+        let reader = tokio::spawn({
+            let client = client.clone();
+            async move { client.receive_loop().await }
+        });
+        let refresh = client.reauthenticate("valid-refresh-token");
+        tokio::pin!(refresh);
+        let message = tokio::select! {
+            message = peer.observed.recv() => message.unwrap(),
+            _ = &mut refresh => panic!("reauthentication completed without a Wire2 response"),
+        };
+        let (request_id, request) = decode_authenticate_request(&message).unwrap();
+        assert!(request.access_token == "valid-refresh-token");
+        assert_eq!(request.device_ref, "dev_test");
+        assert!(matches!(
+            client.reauthenticate("concurrent-refresh").await,
+            Err(ProtocolError::InternalError(message)) if message == "Wire2 reauthentication is in progress"
+        ));
+        let renewed_expiry = 1_000_000;
+        peer.inject
+            .send(authenticate_response_message(
+                request_id,
+                &AuthenticateResponse {
+                    account_ref: "acct_test".into(),
+                    session_expires_at_us: renewed_expiry,
+                },
+            ))
+            .unwrap();
+        tokio::select! {
+            _ = &mut refresh => panic!("reauthentication completed before SESSION"),
+            _ = tokio::time::sleep(Duration::from_millis(25)) => {}
+        }
+        peer.inject
+            .send(session_message(
+                session_state::AUTHENTICATED,
+                &SessionState {
+                    account_ref: "acct_test".into(),
+                    device_ref: "dev_test".into(),
+                    session_expires_at_us: renewed_expiry,
+                    resume_token: RESUME_2.to_vec(),
+                    ..Default::default()
+                },
+            ))
+            .unwrap();
+        let expires = tokio::time::timeout(Duration::from_secs(3), &mut refresh)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(expires, renewed_expiry);
+        assert_eq!(
+            client.get_connection_state(),
+            ConnectionState::Authenticated
+        );
+        assert!(client.resume_token.lock().as_deref() == Some(RESUME_2.as_slice()));
+        assert!(client
+            .wire_access_token
+            .lock()
+            .as_ref()
+            .is_some_and(|token| token.as_str() == "valid-refresh-token"));
+        assert!(peer.auths.try_recv().is_ok());
+        assert!(peer.auths.try_recv().is_err());
+        reader.abort();
+    }
 
     /// SESSION replies of the test server to a msg3 `ClientAuth` (credential verification is the server
     /// adapter's job; this fixture accepts [`VALID_TOKEN`] and [`RESUME_1`]). Channels without credentials are

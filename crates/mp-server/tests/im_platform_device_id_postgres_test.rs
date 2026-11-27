@@ -640,7 +640,10 @@ async fn should_issue_im_credentials_when_device_session_bound(
         device_certificate::SignedDeviceCertificate,
         ids::{OpaqueToken, PublicIdKind, TokenPrefix},
     };
-    use mp_sdk_core::im::credentials::ImCredentialProvider;
+    use mp_sdk_core::{
+        im::credentials::ImCredentialProvider, im_protocol_adapter::ProtocolClientRuntime,
+        platform_adapter::TransportType, transport_manager::TransportConfig,
+    };
     use mp_server::{
         config::AppConfig,
         messaging::{
@@ -1274,6 +1277,49 @@ async fn should_issue_im_credentials_when_device_session_bound(
         read_jwt(&short["data"])["exp"].as_i64(),
         Some(expires_at.timestamp())
     );
+    let runtime = ProtocolClientRuntime::connect_with_client_config(
+        TransportConfig {
+            server_url: socket_server.url("/ws").replacen("http://", "ws://", 1),
+            preferred_transport: Some(TransportType::WebSocket),
+            ..Default::default()
+        },
+        im_protocol::client::ClientConfig {
+            wire: Some(credentials.wire_client_config(&app_ref)),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    runtime.set_app_id(app_id).unwrap();
+    let sdk_client = runtime.client();
+    sdk_client.start().await.unwrap();
+    runtime.start_receive_loop();
+    let initial_channel = sdk_client.session_handle().unwrap();
+    assert!(matches!(
+        sdk_client.reauthenticate("invalid-credential").await,
+        Err(im_protocol::ProtocolError::RpcError { .. })
+    ));
+    let mut renewed = exchange().await.unwrap();
+    let expected_device = renewed.device_id;
+    renewed.device_id = 0;
+    assert!(matches!(
+        renewed.reauthenticate(&runtime).await,
+        Err(mp_sdk_core::errors::SdkError::Auth(_))
+    ));
+    renewed.device_id = expected_device;
+    assert_eq!(
+        renewed.reauthenticate(&runtime).await.unwrap(),
+        expires_at.timestamp_micros(),
+    );
+    assert!(Arc::ptr_eq(
+        &initial_channel.session,
+        &sdk_client.session_handle().unwrap().session,
+    ));
+    assert_eq!(
+        sdk_client.get_connection_state(),
+        im_protocol::client::ConnectionState::Authenticated,
+    );
+    runtime.disconnect().await.unwrap();
     if let Some(access) = &access {
         let digest = hex::encode(access.hash());
         seed.batch_execute(&format!(

@@ -3,6 +3,7 @@
 use std::{future::Future, time::Duration};
 
 use crate::errors::{Result, SdkError};
+use crate::im_protocol_adapter::ProtocolClientRuntime;
 use im_protocol::{
     client::WireClientConfig,
     wire2::{
@@ -230,6 +231,36 @@ impl ImCredentialProvider {
 }
 
 impl ImCredentials {
+    /// Applies refreshed credentials to an already authenticated Wire2 connection.
+    ///
+    /// The runtime must already be receiving messages. Returns the confirmed session expiry
+    /// in UTC microseconds.
+    pub async fn reauthenticate(&self, runtime: &ProtocolClientRuntime) -> Result<i64> {
+        let client = runtime.client();
+        let identity = (
+            format!("acct_{}", self.user_id),
+            im_protocol::wire2::auth::device_ref(self.device_id),
+        );
+        if client.app_id().ok() != Some(self.app_id)
+            || client.authenticated_account_device_refs().as_ref() != Some(&identity)
+            || client.static_public_key() != x25519_public(&self.noise_private_key)
+        {
+            return Err(SdkError::Auth(
+                "refreshed IM credential differs from the connected identity".into(),
+            ));
+        }
+        tracing::debug!(app_id = self.app_id, "refreshing the platform IM session");
+        client
+            .reauthenticate(&self.protocol_token)
+            .await
+            .map_err(|error| match error {
+                im_protocol::ProtocolError::RpcError { code, message } => {
+                    SdkError::Api { code, message }
+                }
+                other => SdkError::ConnectionError(other.to_string()),
+            })
+    }
+
     /// Validates the public routing parameters and retains the one proven device key.
     fn from_response(
         dto: OauthImCredentialsResponse,
