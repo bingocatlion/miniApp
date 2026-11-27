@@ -385,24 +385,25 @@ impl DeviceTokenRegistrationService {
                 && existing.no_muted == prepared.mode.no_muted
                 && existing.owner_snapshot == owner_snapshot
             {
-                let stored_token = device_token_envelope::open(
+                let stored_token = device_token_envelope::open_async(
                     key_provider,
                     &context,
                     DeviceTokenMaterialKind::Token,
                     &existing.encrypted_token,
-                )?;
-                let stored_secret = existing
-                    .encrypted_secret
-                    .as_deref()
-                    .map(|envelope| {
-                        device_token_envelope::open(
+                )
+                .await?;
+                let stored_secret = match existing.encrypted_secret.as_deref() {
+                    Some(envelope) => Some(
+                        device_token_envelope::open_async(
                             key_provider,
                             &context,
                             DeviceTokenMaterialKind::Secret,
                             envelope,
                         )
-                    })
-                    .transpose()?;
+                        .await?,
+                    ),
+                    None => None,
+                };
                 if stored_token == request.token.as_bytes()
                     && stored_secret.as_deref()
                         == (!request.secret.is_empty()).then_some(request.secret.as_slice())
@@ -431,22 +432,26 @@ impl DeviceTokenRegistrationService {
                 ));
             }
         }
-        let sealed_token = device_token_envelope::seal_with_key_version(
+        let sealed_token = device_token_envelope::seal_with_key_version_async(
             key_provider,
             &context,
             DeviceTokenMaterialKind::Token,
             request.token.as_bytes(),
-        )?;
-        let sealed_secret = (!request.secret.is_empty())
-            .then(|| {
-                device_token_envelope::seal_with_key_version(
+        )
+        .await?;
+        let sealed_secret = if request.secret.is_empty() {
+            None
+        } else {
+            Some(
+                device_token_envelope::seal_with_key_version_async(
                     key_provider,
                     &context,
                     DeviceTokenMaterialKind::Secret,
                     &request.secret,
                 )
-            })
-            .transpose()?;
+                .await?,
+            )
+        };
         let (encrypted_secret, secret_key_version) = match sealed_secret {
             Some(sealed) => (Some(sealed.envelope), Some(sealed.key_version)),
             None => (None, None),

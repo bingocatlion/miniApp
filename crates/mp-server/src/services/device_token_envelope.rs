@@ -45,12 +45,42 @@ pub struct DeviceTokenEnvelopeContext {
 }
 
 /// Backend-owned key provider contract.
+#[async_trait::async_trait]
 pub trait DeviceTokenEnvelopeKeyProvider: Send + Sync {
     /// Return the key version and 32-byte key used for new envelopes.
     fn current_key(&self) -> Result<(u32, [u8; 32]), DeviceTokenEnvelopeKeyError>;
 
     /// Resolve a non-retired historical key by version.
     fn resolve_key(&self, key_version: u32) -> Result<[u8; 32], DeviceTokenEnvelopeKeyError>;
+
+    /// Resolves the write key without blocking the gateway's async dispatcher.
+    async fn current_key_async(&self) -> Result<(u32, [u8; 32]), DeviceTokenEnvelopeKeyError> {
+        self.current_key()
+    }
+
+    /// Resolves a historical key without blocking the gateway's async dispatcher.
+    async fn resolve_key_async(
+        &self,
+        key_version: u32,
+    ) -> Result<[u8; 32], DeviceTokenEnvelopeKeyError> {
+        self.resolve_key(key_version)
+    }
+}
+
+/// Keeps synchronous Vault callers outside the executor on which they were invoked.
+fn run_vault_blocking<T: Send>(
+    operation: impl FnOnce() -> Result<T, DeviceTokenEnvelopeKeyError> + Send,
+) -> Result<T, DeviceTokenEnvelopeKeyError> {
+    if tokio::runtime::Handle::try_current().is_ok() {
+        std::thread::scope(|scope| {
+            scope
+                .spawn(operation)
+                .join()
+                .unwrap_or(Err(DeviceTokenEnvelopeKeyError::Unavailable))
+        })
+    } else {
+        operation()
+    }
 }
 
 /// Vault KV v2-backed provider for production envelope keys.
@@ -112,11 +142,13 @@ impl VaultDeviceTokenEnvelopeKeyProvider {
         endpoint.set_path(&format!("/v1/{mount}/data/{path}"));
         endpoint.set_query(None);
         endpoint.set_fragment(None);
-        let client = Client::builder()
-            .timeout(Duration::from_secs(3))
-            .no_proxy()
-            .build()
-            .map_err(|_| DeviceTokenEnvelopeKeyError::Unavailable)?;
+        let client = run_vault_blocking(|| {
+            Client::builder()
+                .timeout(Duration::from_secs(3))
+                .no_proxy()
+                .build()
+                .map_err(|_| DeviceTokenEnvelopeKeyError::Unavailable)
+        })?;
         Ok(Self {
             client,
             endpoint: endpoint.to_string(),
@@ -165,6 +197,13 @@ impl VaultDeviceTokenEnvelopeKeyProvider {
     }
 
     fn fetch_document_with_metadata(
+        &self,
+    ) -> Result<(VaultDeviceTokenEnvelopeDocument, Option<u64>), DeviceTokenEnvelopeKeyError> {
+        run_vault_blocking(|| self.fetch_document_from_worker())
+    }
+
+    /// Reads and decodes the KV response on a worker that may block.
+    fn fetch_document_from_worker(
         &self,
     ) -> Result<(VaultDeviceTokenEnvelopeDocument, Option<u64>), DeviceTokenEnvelopeKeyError> {
         let mut request = self
@@ -228,10 +267,13 @@ impl VaultDeviceTokenEnvelopeKeyProvider {
         if let Some(namespace) = &self.namespace {
             request = request.header("X-Vault-Namespace", namespace);
         }
-        let response = request
-            .send()
-            .map_err(|_| DeviceTokenEnvelopeKeyError::Unavailable)?;
-        if !response.status().is_success() {
+        let acknowledged = run_vault_blocking(|| {
+            request
+                .send()
+                .map(|response| response.status().is_success())
+                .map_err(|_| DeviceTokenEnvelopeKeyError::Unavailable)
+        })?;
+        if !acknowledged {
             return Err(DeviceTokenEnvelopeKeyError::Unavailable);
         }
         log::debug!(
@@ -245,6 +287,7 @@ impl VaultDeviceTokenEnvelopeKeyProvider {
     }
 }
 
+#[async_trait::async_trait]
 impl DeviceTokenEnvelopeKeyProvider for VaultDeviceTokenEnvelopeKeyProvider {
     fn current_key(&self) -> Result<(u32, [u8; 32]), DeviceTokenEnvelopeKeyError> {
         let document = self.fetch_document()?;
@@ -254,6 +297,30 @@ impl DeviceTokenEnvelopeKeyProvider for VaultDeviceTokenEnvelopeKeyProvider {
 
     fn resolve_key(&self, key_version: u32) -> Result<[u8; 32], DeviceTokenEnvelopeKeyError> {
         self.fetch_document()?.key(key_version)
+    }
+
+    async fn current_key_async(&self) -> Result<(u32, [u8; 32]), DeviceTokenEnvelopeKeyError> {
+        let provider = self.clone();
+        tokio::task::spawn_blocking(move || {
+            let (document, _) = provider.fetch_document_from_worker()?;
+            let version = document.current_version;
+            Ok((version, document.key(version)?))
+        })
+        .await
+        .map_err(|_| DeviceTokenEnvelopeKeyError::Unavailable)?
+    }
+
+    async fn resolve_key_async(
+        &self,
+        key_version: u32,
+    ) -> Result<[u8; 32], DeviceTokenEnvelopeKeyError> {
+        let provider = self.clone();
+        tokio::task::spawn_blocking(move || {
+            let (document, _) = provider.fetch_document_from_worker()?;
+            document.key(key_version)
+        })
+        .await
+        .map_err(|_| DeviceTokenEnvelopeKeyError::Unavailable)?
     }
 }
 
@@ -403,6 +470,31 @@ pub fn seal_with_key_version<P: DeviceTokenEnvelopeKeyProvider + ?Sized>(
     let (key_version, key) = provider
         .current_key()
         .map_err(|_| DeviceTokenEnvelopeError::KeyUnavailable)?;
+    seal_with_key(key_version, key, context, material_kind, plaintext)
+}
+
+/// Seals device-token material using the asynchronous key lookup for RPC traffic.
+pub(crate) async fn seal_with_key_version_async<P: DeviceTokenEnvelopeKeyProvider + ?Sized>(
+    provider: &P,
+    context: &DeviceTokenEnvelopeContext,
+    material_kind: DeviceTokenMaterialKind,
+    plaintext: &[u8],
+) -> Result<SealedDeviceTokenEnvelope, DeviceTokenEnvelopeError> {
+    let (key_version, key) = provider
+        .current_key_async()
+        .await
+        .map_err(|_| DeviceTokenEnvelopeError::KeyUnavailable)?;
+    seal_with_key(key_version, key, context, material_kind, plaintext)
+}
+
+/// Builds the authenticated envelope with a resolved key.
+fn seal_with_key(
+    key_version: u32,
+    key: [u8; 32],
+    context: &DeviceTokenEnvelopeContext,
+    material_kind: DeviceTokenMaterialKind,
+    plaintext: &[u8],
+) -> Result<SealedDeviceTokenEnvelope, DeviceTokenEnvelopeError> {
     if key_version == 0 {
         return Err(DeviceTokenEnvelopeError::KeyUnavailable);
     }
@@ -458,6 +550,32 @@ pub fn open<P: DeviceTokenEnvelopeKeyProvider + ?Sized>(
     let key = provider
         .resolve_key(key_version)
         .map_err(|_| DeviceTokenEnvelopeError::KeyUnavailable)?;
+    open_with_key(key, nonce_bytes, ciphertext_and_tag, context, material_kind)
+}
+
+/// Opens device-token material using the asynchronous historical key lookup for RPC traffic.
+pub(crate) async fn open_async<P: DeviceTokenEnvelopeKeyProvider + ?Sized>(
+    provider: &P,
+    context: &DeviceTokenEnvelopeContext,
+    material_kind: DeviceTokenMaterialKind,
+    envelope: &[u8],
+) -> Result<Vec<u8>, DeviceTokenEnvelopeError> {
+    let (key_version, nonce_bytes, ciphertext_and_tag) = parse_envelope(envelope)?;
+    let key = provider
+        .resolve_key_async(key_version)
+        .await
+        .map_err(|_| DeviceTokenEnvelopeError::KeyUnavailable)?;
+    open_with_key(key, nonce_bytes, ciphertext_and_tag, context, material_kind)
+}
+
+/// Authenticates ciphertext and scope with the resolved historical key.
+fn open_with_key(
+    key: [u8; 32],
+    nonce_bytes: [u8; NONCE_LENGTH],
+    ciphertext_and_tag: &[u8],
+    context: &DeviceTokenEnvelopeContext,
+    material_kind: DeviceTokenMaterialKind,
+) -> Result<Vec<u8>, DeviceTokenEnvelopeError> {
     let aad = canonical_aad(context, material_kind)?;
     let cipher =
         Aes256Gcm::new_from_slice(&key).map_err(|_| DeviceTokenEnvelopeError::KeyUnavailable)?;

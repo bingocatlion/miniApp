@@ -549,6 +549,9 @@ fn ensure_schema(
     c: &mut crate::db::DbConnection,
     d: AuthRefreshSessionSqlDialect,
 ) -> Result<(), RepositoryError> {
+    if d == AuthRefreshSessionSqlDialect::Postgres && postgres_refresh_schema_exists(c)? {
+        return Ok(());
+    }
     if d == AuthRefreshSessionSqlDialect::Sqlite {
         diesel::sql_query("PRAGMA busy_timeout = 5000").execute(c)?;
     }
@@ -562,14 +565,37 @@ fn ensure_schema(
     }
     Ok(())
 }
-fn refresh_table_sql(d: AuthRefreshSessionSqlDialect) -> &'static str {
-    match d{AuthRefreshSessionSqlDialect::Postgres=>"CREATE TABLE IF NOT EXISTS auth_refresh_sessions (token_hash VARCHAR(128) PRIMARY KEY,tenant_id UUID NOT NULL,app_id BIGINT NOT NULL,user_id BIGINT NOT NULL,device_id BIGINT NOT NULL,protocol_session_id BIGINT NOT NULL,auth_session_id UUID NOT NULL,token_prefix VARCHAR(32) NOT NULL,client_ip VARCHAR(128),user_agent TEXT,platform_id VARCHAR(128),created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),expires_at TIMESTAMPTZ NOT NULL,revoked_at TIMESTAMPTZ)",AuthRefreshSessionSqlDialect::MySql=>"CREATE TABLE IF NOT EXISTS auth_refresh_sessions (token_hash VARCHAR(128) PRIMARY KEY,tenant_id CHAR(36) NOT NULL,app_id BIGINT NOT NULL,user_id BIGINT NOT NULL,device_id BIGINT NOT NULL,protocol_session_id BIGINT NOT NULL,auth_session_id CHAR(36) NOT NULL,token_prefix VARCHAR(32) NOT NULL,client_ip VARCHAR(128),user_agent TEXT,platform_id VARCHAR(128),created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),last_seen_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),expires_at DATETIME(6) NOT NULL,revoked_at DATETIME(6))",AuthRefreshSessionSqlDialect::Sqlite=>"CREATE TABLE IF NOT EXISTS auth_refresh_sessions (token_hash TEXT PRIMARY KEY,tenant_id TEXT NOT NULL,app_id BIGINT NOT NULL,user_id BIGINT NOT NULL,device_id BIGINT NOT NULL,protocol_session_id BIGINT NOT NULL,auth_session_id TEXT NOT NULL,token_prefix TEXT NOT NULL,client_ip TEXT,user_agent TEXT,platform_id TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,last_seen_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,expires_at TEXT NOT NULL,revoked_at TEXT)"}
+
+/// Uses the migrated identity tables without executing DDL under a serving role.
+fn postgres_refresh_schema_exists(
+    c: &mut crate::db::DbConnection,
+) -> Result<bool, RepositoryError> {
+    use diesel::dsl::sql;
+    use diesel::sql_types::Bool;
+
+    Ok(diesel::select(sql::<Bool>(
+        "pg_catalog.to_regclass('public.auth_refresh_sessions') IS NOT NULL
+         AND pg_catalog.to_regclass('public.idx_auth_refresh_sessions_app_auth') IS NOT NULL
+         AND pg_catalog.to_regclass('public.idx_auth_refresh_sessions_scope') IS NOT NULL",
+    ))
+    .get_result(c)?)
 }
-fn refresh_indexes(_d: AuthRefreshSessionSqlDialect) -> [&'static str; 2] {
-    [
-        "CREATE UNIQUE INDEX IF NOT EXISTS idx_auth_refresh_sessions_app_auth ON auth_refresh_sessions (app_id, auth_session_id)",
-        "CREATE INDEX IF NOT EXISTS idx_auth_refresh_sessions_scope ON auth_refresh_sessions (tenant_id,app_id,user_id,device_id,protocol_session_id,auth_session_id)",
-    ]
+
+fn refresh_table_sql(d: AuthRefreshSessionSqlDialect) -> &'static str {
+    match d{AuthRefreshSessionSqlDialect::Postgres=>"CREATE TABLE IF NOT EXISTS public.auth_refresh_sessions (token_hash VARCHAR(128) PRIMARY KEY,tenant_id UUID NOT NULL,app_id BIGINT NOT NULL,user_id BIGINT NOT NULL,device_id BIGINT NOT NULL,protocol_session_id BIGINT NOT NULL,auth_session_id UUID NOT NULL,token_prefix VARCHAR(32) NOT NULL,client_ip VARCHAR(128),user_agent TEXT,platform_id VARCHAR(128),created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),expires_at TIMESTAMPTZ NOT NULL,revoked_at TIMESTAMPTZ)",AuthRefreshSessionSqlDialect::MySql=>"CREATE TABLE IF NOT EXISTS auth_refresh_sessions (token_hash VARCHAR(128) PRIMARY KEY,tenant_id CHAR(36) NOT NULL,app_id BIGINT NOT NULL,user_id BIGINT NOT NULL,device_id BIGINT NOT NULL,protocol_session_id BIGINT NOT NULL,auth_session_id CHAR(36) NOT NULL,token_prefix VARCHAR(32) NOT NULL,client_ip VARCHAR(128),user_agent TEXT,platform_id VARCHAR(128),created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),last_seen_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),expires_at DATETIME(6) NOT NULL,revoked_at DATETIME(6))",AuthRefreshSessionSqlDialect::Sqlite=>"CREATE TABLE IF NOT EXISTS auth_refresh_sessions (token_hash TEXT PRIMARY KEY,tenant_id TEXT NOT NULL,app_id BIGINT NOT NULL,user_id BIGINT NOT NULL,device_id BIGINT NOT NULL,protocol_session_id BIGINT NOT NULL,auth_session_id TEXT NOT NULL,token_prefix TEXT NOT NULL,client_ip TEXT,user_agent TEXT,platform_id TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,last_seen_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,expires_at TEXT NOT NULL,revoked_at TEXT)"}
+}
+fn refresh_indexes(d: AuthRefreshSessionSqlDialect) -> [&'static str; 2] {
+    if d == AuthRefreshSessionSqlDialect::Postgres {
+        [
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_auth_refresh_sessions_app_auth ON public.auth_refresh_sessions (app_id, auth_session_id)",
+            "CREATE INDEX IF NOT EXISTS idx_auth_refresh_sessions_scope ON public.auth_refresh_sessions (tenant_id,app_id,user_id,device_id,protocol_session_id,auth_session_id)",
+        ]
+    } else {
+        [
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_auth_refresh_sessions_app_auth ON auth_refresh_sessions (app_id, auth_session_id)",
+            "CREATE INDEX IF NOT EXISTS idx_auth_refresh_sessions_scope ON auth_refresh_sessions (tenant_id,app_id,user_id,device_id,protocol_session_id,auth_session_id)",
+        ]
+    }
 }
 
 fn ensure_mysql_refresh_indexes(c: &mut crate::db::DbConnection) -> Result<(), RepositoryError> {
@@ -598,19 +624,19 @@ fn ensure_mysql_refresh_indexes(c: &mut crate::db::DbConnection) -> Result<(), R
     Ok(())
 }
 fn select_sql(d: AuthRefreshSessionSqlDialect) -> &'static str {
-    match d{AuthRefreshSessionSqlDialect::MySql=>"SELECT token_hash,CAST(tenant_id AS CHAR) tenant_id,app_id,user_id,device_id,protocol_session_id,CAST(auth_session_id AS CHAR) auth_session_id,token_prefix,client_ip,user_agent,platform_id,CAST(created_at AS CHAR) created_at,CAST(last_seen_at AS CHAR) last_seen_at,CAST(expires_at AS CHAR) expires_at,CAST(revoked_at AS CHAR) revoked_at FROM auth_refresh_sessions",AuthRefreshSessionSqlDialect::Postgres=>"SELECT token_hash,CAST(tenant_id AS TEXT) tenant_id,app_id,user_id,device_id,protocol_session_id,CAST(auth_session_id AS TEXT) auth_session_id,token_prefix,client_ip,user_agent,platform_id,CAST(created_at AS TEXT) created_at,CAST(last_seen_at AS TEXT) last_seen_at,CAST(expires_at AS TEXT) expires_at,CAST(revoked_at AS TEXT) revoked_at FROM auth_refresh_sessions",AuthRefreshSessionSqlDialect::Sqlite=>"SELECT token_hash,tenant_id,app_id,user_id,device_id,protocol_session_id,auth_session_id,token_prefix,client_ip,user_agent,platform_id,created_at,last_seen_at,expires_at,revoked_at FROM auth_refresh_sessions"}
+    match d{AuthRefreshSessionSqlDialect::MySql=>"SELECT token_hash,CAST(tenant_id AS CHAR) tenant_id,app_id,user_id,device_id,protocol_session_id,CAST(auth_session_id AS CHAR) auth_session_id,token_prefix,client_ip,user_agent,platform_id,CAST(created_at AS CHAR) created_at,CAST(last_seen_at AS CHAR) last_seen_at,CAST(expires_at AS CHAR) expires_at,CAST(revoked_at AS CHAR) revoked_at FROM auth_refresh_sessions",AuthRefreshSessionSqlDialect::Postgres=>"SELECT token_hash,CAST(tenant_id AS TEXT) tenant_id,app_id,user_id,device_id,protocol_session_id,CAST(auth_session_id AS TEXT) auth_session_id,token_prefix,client_ip,user_agent,platform_id,CAST(created_at AS TEXT) created_at,CAST(last_seen_at AS TEXT) last_seen_at,CAST(expires_at AS TEXT) expires_at,CAST(revoked_at AS TEXT) revoked_at FROM public.auth_refresh_sessions",AuthRefreshSessionSqlDialect::Sqlite=>"SELECT token_hash,tenant_id,app_id,user_id,device_id,protocol_session_id,auth_session_id,token_prefix,client_ip,user_agent,platform_id,created_at,last_seen_at,expires_at,revoked_at FROM auth_refresh_sessions"}
 }
 fn upsert_sql(d: AuthRefreshSessionSqlDialect) -> &'static str {
-    match d{AuthRefreshSessionSqlDialect::Postgres=>"INSERT INTO auth_refresh_sessions (token_hash,tenant_id,app_id,user_id,device_id,protocol_session_id,auth_session_id,token_prefix,client_ip,user_agent,platform_id,expires_at) VALUES ($1,$2::uuid,$3,$4,$5,$6,$7::uuid,$8,$9,$10,$11,$12::timestamptz) ON CONFLICT(token_hash) DO UPDATE SET tenant_id=EXCLUDED.tenant_id,app_id=EXCLUDED.app_id,user_id=EXCLUDED.user_id,device_id=EXCLUDED.device_id,protocol_session_id=EXCLUDED.protocol_session_id,auth_session_id=EXCLUDED.auth_session_id,token_prefix=EXCLUDED.token_prefix,client_ip=EXCLUDED.client_ip,user_agent=EXCLUDED.user_agent,platform_id=EXCLUDED.platform_id,last_seen_at=NOW(),expires_at=EXCLUDED.expires_at,revoked_at=NULL",AuthRefreshSessionSqlDialect::MySql=>"INSERT INTO auth_refresh_sessions (token_hash,tenant_id,app_id,user_id,device_id,protocol_session_id,auth_session_id,token_prefix,client_ip,user_agent,platform_id,expires_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE tenant_id=VALUES(tenant_id),app_id=VALUES(app_id),user_id=VALUES(user_id),device_id=VALUES(device_id),protocol_session_id=VALUES(protocol_session_id),auth_session_id=VALUES(auth_session_id),token_prefix=VALUES(token_prefix),client_ip=VALUES(client_ip),user_agent=VALUES(user_agent),platform_id=VALUES(platform_id),last_seen_at=CURRENT_TIMESTAMP(6),expires_at=VALUES(expires_at),revoked_at=NULL",AuthRefreshSessionSqlDialect::Sqlite=>"INSERT INTO auth_refresh_sessions (token_hash,tenant_id,app_id,user_id,device_id,protocol_session_id,auth_session_id,token_prefix,client_ip,user_agent,platform_id,expires_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(token_hash) DO UPDATE SET tenant_id=excluded.tenant_id,app_id=excluded.app_id,user_id=excluded.user_id,device_id=excluded.device_id,protocol_session_id=excluded.protocol_session_id,auth_session_id=excluded.auth_session_id,token_prefix=excluded.token_prefix,client_ip=excluded.client_ip,user_agent=excluded.user_agent,platform_id=excluded.platform_id,last_seen_at=CURRENT_TIMESTAMP,expires_at=excluded.expires_at,revoked_at=NULL"}
+    match d{AuthRefreshSessionSqlDialect::Postgres=>"INSERT INTO public.auth_refresh_sessions (token_hash,tenant_id,app_id,user_id,device_id,protocol_session_id,auth_session_id,token_prefix,client_ip,user_agent,platform_id,expires_at) VALUES ($1,$2::uuid,$3,$4,$5,$6,$7::uuid,$8,$9,$10,$11,$12::timestamptz) ON CONFLICT(token_hash) DO UPDATE SET tenant_id=EXCLUDED.tenant_id,app_id=EXCLUDED.app_id,user_id=EXCLUDED.user_id,device_id=EXCLUDED.device_id,protocol_session_id=EXCLUDED.protocol_session_id,auth_session_id=EXCLUDED.auth_session_id,token_prefix=EXCLUDED.token_prefix,client_ip=EXCLUDED.client_ip,user_agent=EXCLUDED.user_agent,platform_id=EXCLUDED.platform_id,last_seen_at=NOW(),expires_at=EXCLUDED.expires_at,revoked_at=NULL",AuthRefreshSessionSqlDialect::MySql=>"INSERT INTO auth_refresh_sessions (token_hash,tenant_id,app_id,user_id,device_id,protocol_session_id,auth_session_id,token_prefix,client_ip,user_agent,platform_id,expires_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE tenant_id=VALUES(tenant_id),app_id=VALUES(app_id),user_id=VALUES(user_id),device_id=VALUES(device_id),protocol_session_id=VALUES(protocol_session_id),auth_session_id=VALUES(auth_session_id),token_prefix=VALUES(token_prefix),client_ip=VALUES(client_ip),user_agent=VALUES(user_agent),platform_id=VALUES(platform_id),last_seen_at=CURRENT_TIMESTAMP(6),expires_at=VALUES(expires_at),revoked_at=NULL",AuthRefreshSessionSqlDialect::Sqlite=>"INSERT INTO auth_refresh_sessions (token_hash,tenant_id,app_id,user_id,device_id,protocol_session_id,auth_session_id,token_prefix,client_ip,user_agent,platform_id,expires_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(token_hash) DO UPDATE SET tenant_id=excluded.tenant_id,app_id=excluded.app_id,user_id=excluded.user_id,device_id=excluded.device_id,protocol_session_id=excluded.protocol_session_id,auth_session_id=excluded.auth_session_id,token_prefix=excluded.token_prefix,client_ip=excluded.client_ip,user_agent=excluded.user_agent,platform_id=excluded.platform_id,last_seen_at=CURRENT_TIMESTAMP,expires_at=excluded.expires_at,revoked_at=NULL"}
 }
 fn touch_sql(d: AuthRefreshSessionSqlDialect) -> &'static str {
-    match d{AuthRefreshSessionSqlDialect::Postgres=>"UPDATE auth_refresh_sessions SET last_seen_at=NOW() WHERE token_hash=$1 AND revoked_at IS NULL AND expires_at>NOW()",AuthRefreshSessionSqlDialect::MySql=>"UPDATE auth_refresh_sessions SET last_seen_at=CURRENT_TIMESTAMP(6) WHERE token_hash=? AND revoked_at IS NULL AND expires_at>CURRENT_TIMESTAMP(6)",AuthRefreshSessionSqlDialect::Sqlite=>"UPDATE auth_refresh_sessions SET last_seen_at=CURRENT_TIMESTAMP WHERE token_hash=? AND revoked_at IS NULL AND expires_at>CURRENT_TIMESTAMP"}
+    match d{AuthRefreshSessionSqlDialect::Postgres=>"UPDATE public.auth_refresh_sessions SET last_seen_at=NOW() WHERE token_hash=$1 AND revoked_at IS NULL AND expires_at>NOW()",AuthRefreshSessionSqlDialect::MySql=>"UPDATE auth_refresh_sessions SET last_seen_at=CURRENT_TIMESTAMP(6) WHERE token_hash=? AND revoked_at IS NULL AND expires_at>CURRENT_TIMESTAMP(6)",AuthRefreshSessionSqlDialect::Sqlite=>"UPDATE auth_refresh_sessions SET last_seen_at=CURRENT_TIMESTAMP WHERE token_hash=? AND revoked_at IS NULL AND expires_at>CURRENT_TIMESTAMP"}
 }
 fn revoke_hash_sql(d: AuthRefreshSessionSqlDialect) -> &'static str {
-    match d{AuthRefreshSessionSqlDialect::Postgres=>"UPDATE auth_refresh_sessions SET revoked_at=NOW() WHERE token_hash=$1 AND revoked_at IS NULL",AuthRefreshSessionSqlDialect::MySql=>"UPDATE auth_refresh_sessions SET revoked_at=CURRENT_TIMESTAMP(6) WHERE token_hash=? AND revoked_at IS NULL",AuthRefreshSessionSqlDialect::Sqlite=>"UPDATE auth_refresh_sessions SET revoked_at=CURRENT_TIMESTAMP WHERE token_hash=? AND revoked_at IS NULL"}
+    match d{AuthRefreshSessionSqlDialect::Postgres=>"UPDATE public.auth_refresh_sessions SET revoked_at=NOW() WHERE token_hash=$1 AND revoked_at IS NULL",AuthRefreshSessionSqlDialect::MySql=>"UPDATE auth_refresh_sessions SET revoked_at=CURRENT_TIMESTAMP(6) WHERE token_hash=? AND revoked_at IS NULL",AuthRefreshSessionSqlDialect::Sqlite=>"UPDATE auth_refresh_sessions SET revoked_at=CURRENT_TIMESTAMP WHERE token_hash=? AND revoked_at IS NULL"}
 }
 fn revoke_user_sql(d: AuthRefreshSessionSqlDialect) -> &'static str {
-    match d{AuthRefreshSessionSqlDialect::Postgres=>"UPDATE auth_refresh_sessions SET revoked_at=NOW() WHERE user_id=$1 AND revoked_at IS NULL",AuthRefreshSessionSqlDialect::MySql=>"UPDATE auth_refresh_sessions SET revoked_at=CURRENT_TIMESTAMP(6) WHERE user_id=? AND revoked_at IS NULL",AuthRefreshSessionSqlDialect::Sqlite=>"UPDATE auth_refresh_sessions SET revoked_at=CURRENT_TIMESTAMP WHERE user_id=? AND revoked_at IS NULL"}
+    match d{AuthRefreshSessionSqlDialect::Postgres=>"UPDATE public.auth_refresh_sessions SET revoked_at=NOW() WHERE user_id=$1 AND revoked_at IS NULL",AuthRefreshSessionSqlDialect::MySql=>"UPDATE auth_refresh_sessions SET revoked_at=CURRENT_TIMESTAMP(6) WHERE user_id=? AND revoked_at IS NULL",AuthRefreshSessionSqlDialect::Sqlite=>"UPDATE auth_refresh_sessions SET revoked_at=CURRENT_TIMESTAMP WHERE user_id=? AND revoked_at IS NULL"}
 }
 fn load_all(
     c: &mut crate::db::DbConnection,
@@ -709,13 +735,16 @@ fn scope_select_sql(dialect: AuthRefreshSessionSqlDialect, suffix: &str) -> Stri
 }
 
 fn scope_revoke_sql(dialect: AuthRefreshSessionSqlDialect, now: &str) -> String {
-    let placeholders = if dialect == AuthRefreshSessionSqlDialect::Postgres {
-        ["$1::uuid", "$2", "$3", "$4", "$5", "$6::uuid"]
+    let (table, placeholders) = if dialect == AuthRefreshSessionSqlDialect::Postgres {
+        (
+            "public.auth_refresh_sessions",
+            ["$1::uuid", "$2", "$3", "$4", "$5", "$6::uuid"],
+        )
     } else {
-        ["?", "?", "?", "?", "?", "?"]
+        ("auth_refresh_sessions", ["?", "?", "?", "?", "?", "?"])
     };
     format!(
-        "UPDATE auth_refresh_sessions SET revoked_at={now} WHERE tenant_id={} AND app_id={} AND user_id={} AND device_id={} AND protocol_session_id={} AND auth_session_id={} AND revoked_at IS NULL AND expires_at>{now}",
+        "UPDATE {table} SET revoked_at={now} WHERE tenant_id={} AND app_id={} AND user_id={} AND device_id={} AND protocol_session_id={} AND auth_session_id={} AND revoked_at IS NULL AND expires_at>{now}",
         placeholders[0], placeholders[1], placeholders[2], placeholders[3], placeholders[4], placeholders[5],
     )
 }
@@ -785,7 +814,7 @@ fn insert_intent(
 }
 fn outbox_select_sql(d: AuthRefreshSessionSqlDialect) -> &'static str {
     match d {
-        AuthRefreshSessionSqlDialect::Postgres => "SELECT event_id::text AS event_id,tenant_id::text AS tenant_id,app_id,user_id,device_id,protocol_session_id,auth_session_id::text AS auth_session_id,event_kind,payload_reason,status,retry_count,next_attempt_at_ms,lease_owner,lease_token::text AS lease_token,lease_expires_at_ms,last_error,created_at_ms,delivered_at_ms FROM auth_session_outbox",
+        AuthRefreshSessionSqlDialect::Postgres => "SELECT event_id::text AS event_id,tenant_id::text AS tenant_id,app_id,user_id,device_id,protocol_session_id,auth_session_id::text AS auth_session_id,event_kind,payload_reason,status,retry_count,next_attempt_at_ms,lease_owner,lease_token::text AS lease_token,lease_expires_at_ms,last_error,created_at_ms,delivered_at_ms FROM public.auth_session_outbox",
         AuthRefreshSessionSqlDialect::MySql => "SELECT event_id,tenant_id,app_id,user_id,device_id,protocol_session_id,auth_session_id,event_kind,payload_reason,status,retry_count,next_attempt_at_ms,lease_owner,lease_token,lease_expires_at_ms,last_error,created_at_ms,delivered_at_ms FROM auth_session_outbox",
         AuthRefreshSessionSqlDialect::Sqlite => "SELECT event_id,tenant_id,app_id,user_id,device_id,protocol_session_id,auth_session_id,event_kind,payload_reason,status,retry_count,next_attempt_at_ms,lease_owner,lease_token,lease_expires_at_ms,last_error,created_at_ms,delivered_at_ms FROM auth_session_outbox",
     }
@@ -811,7 +840,7 @@ fn outbox_uuid_placeholder(d: AuthRefreshSessionSqlDialect, index: usize) -> Str
 
 fn outbox_insert_sql(d: AuthRefreshSessionSqlDialect) -> &'static str {
     match d {
-        AuthRefreshSessionSqlDialect::Postgres => "INSERT INTO auth_session_outbox (event_id,tenant_id,app_id,user_id,device_id,protocol_session_id,auth_session_id,event_kind,payload_reason,status,retry_count,next_attempt_at_ms,created_at_ms) VALUES ($1::uuid,$2::uuid,$3,$4,$5,$6,$7::uuid,$8,$9,'pending',0,$10,$11)",
+        AuthRefreshSessionSqlDialect::Postgres => "INSERT INTO public.auth_session_outbox (event_id,tenant_id,app_id,user_id,device_id,protocol_session_id,auth_session_id,event_kind,payload_reason,status,retry_count,next_attempt_at_ms,created_at_ms) VALUES ($1::uuid,$2::uuid,$3,$4,$5,$6,$7::uuid,$8,$9,'pending',0,$10,$11)",
         AuthRefreshSessionSqlDialect::MySql | AuthRefreshSessionSqlDialect::Sqlite => "INSERT INTO auth_session_outbox (event_id,tenant_id,app_id,user_id,device_id,protocol_session_id,auth_session_id,event_kind,payload_reason,status,retry_count,next_attempt_at_ms,created_at_ms) VALUES (?,?,?,?,?,?,?,?,?,'pending',0,?,?)",
     }
 }
@@ -831,32 +860,45 @@ fn outbox_claim_select_sql(d: AuthRefreshSessionSqlDialect) -> Option<String> {
     }
 }
 
+/// Returns the migrated PostgreSQL table and the legacy dialects' native table name.
+fn outbox_table(d: AuthRefreshSessionSqlDialect) -> &'static str {
+    match d {
+        AuthRefreshSessionSqlDialect::Postgres => "public.auth_session_outbox",
+        AuthRefreshSessionSqlDialect::MySql | AuthRefreshSessionSqlDialect::Sqlite => {
+            "auth_session_outbox"
+        }
+    }
+}
+
 fn outbox_claim_update_sql(d: AuthRefreshSessionSqlDialect) -> String {
+    let table = outbox_table(d);
     let placeholders = (1..=7)
         .map(|index| outbox_placeholder(d, index))
         .collect::<Vec<_>>();
     format!(
-        "UPDATE auth_session_outbox SET status='leased',lease_owner={},lease_token={},lease_expires_at_ms={} WHERE app_id={} AND event_id={} AND ((status='pending' AND next_attempt_at_ms<={}) OR (status='leased' AND lease_expires_at_ms<={}))",
+        "UPDATE {table} SET status='leased',lease_owner={},lease_token={},lease_expires_at_ms={} WHERE app_id={} AND event_id={} AND ((status='pending' AND next_attempt_at_ms<={}) OR (status='leased' AND lease_expires_at_ms<={}))",
         placeholders[0], outbox_uuid_placeholder(d, 2), placeholders[2], placeholders[3], outbox_uuid_placeholder(d, 5), placeholders[5], placeholders[6]
     )
 }
 
 fn outbox_mark_delivered_sql(d: AuthRefreshSessionSqlDialect) -> String {
+    let table = outbox_table(d);
     let placeholders = (1..=5)
         .map(|index| outbox_placeholder(d, index))
         .collect::<Vec<_>>();
     format!(
-        "UPDATE auth_session_outbox SET status='delivered', delivered_at_ms={}, lease_owner=NULL, lease_token=NULL, lease_expires_at_ms=NULL WHERE app_id={} AND event_id={} AND status='leased' AND lease_owner={} AND lease_token={}",
+        "UPDATE {table} SET status='delivered', delivered_at_ms={}, lease_owner=NULL, lease_token=NULL, lease_expires_at_ms=NULL WHERE app_id={} AND event_id={} AND status='leased' AND lease_owner={} AND lease_token={}",
         placeholders[0], placeholders[1], outbox_uuid_placeholder(d, 3), placeholders[3], outbox_uuid_placeholder(d, 5)
     )
 }
 
 fn outbox_mark_failed_sql(d: AuthRefreshSessionSqlDialect) -> String {
+    let table = outbox_table(d);
     let placeholders = (1..=6)
         .map(|index| outbox_placeholder(d, index))
         .collect::<Vec<_>>();
     format!(
-        "UPDATE auth_session_outbox SET status='pending', retry_count=retry_count+1, next_attempt_at_ms={}, lease_owner=NULL, lease_token=NULL, lease_expires_at_ms=NULL, last_error={} WHERE app_id={} AND event_id={} AND status='leased' AND lease_owner={} AND lease_token={}",
+        "UPDATE {table} SET status='pending', retry_count=retry_count+1, next_attempt_at_ms={}, lease_owner=NULL, lease_token=NULL, lease_expires_at_ms=NULL, last_error={} WHERE app_id={} AND event_id={} AND status='leased' AND lease_owner={} AND lease_token={}",
         placeholders[0], placeholders[1], placeholders[2], outbox_uuid_placeholder(d, 4), placeholders[4], outbox_uuid_placeholder(d, 6)
     )
 }

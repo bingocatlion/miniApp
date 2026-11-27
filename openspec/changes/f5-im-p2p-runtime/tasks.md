@@ -81,7 +81,7 @@
 - [x] 5.3 `push/provider.rs` 增加 `CredentialSource`，从 `push_credential` 解密读取并按 `revision` 缓存 5 分钟（design D9），APNs / FCM 改用该来源；验证 `push_bridge_delivery_test` 仍绿并新增 revision 失效用例
   - 2026-11-27 迁移 0120 提供按 IM 应用角色执行的窄查询。PG17 验证跨租户和无租户零行、暂停宿主无密文、禁止表直读，并完成 IM 迁移回滚和重放。解封、缓存和提供者接线继续跟踪。
   - PostgreSQL IM 节点的首次投递和重试接入真实 KMS 解封与提供者缓存。同版本复用，替换、删除和重配立即切换。APNs 和 FCM 使用宿主凭据，历史映射可通过进程配置投递。宿主供应商调用前过滤正文、发件人和会话名称。凭据合同 11 项、Redis 推送桥 7 项、指标和重试 9 项、装配合同 1 项通过。
-- [ ] 5.4 `account.registerDevice` / `unregisterDevice` 绑定 `im_user_id`、`im_device_id`、租户并覆盖旧 token；验证覆盖与未认证拒绝两用例通过
+- [x] 5.4 `account.registerDevice` / `unregisterDevice` 绑定 `im_user_id`、`im_device_id`、租户并覆盖旧 token；验证覆盖与未认证拒绝两用例通过
   - PostgreSQL 原生仓储接入同设备原子换绑。新端点、旧关系移除和失效 outbox 在同一租户事务提交。0123 增加旧端点查找索引。生产 RPC 装配和未认证请求验收继续推进。
   - PostgreSQL 验收装配接入真实 Wire2 处理器。0124 核验当前活跃授权与同设备账号，登记复用原生换绑且解绑只撤销当前账号。公开路由依照 RPC 清单继续跟踪其他数据库与原生、WASM SDK 的验收。
   - Rust SDK 经 WebSocket 在受限 PostgreSQL 完成单一账号的令牌登记、换绑及登出解绑。验证新令牌密文、刷新授权撤销和本地待发请求清理。宿主多账号、各端绑定及终态验收继续推进。
@@ -93,6 +93,7 @@
   - PostgreSQL 和 ScyllaDB 真库验证会话 outbox 恢复授权撤销提交后的推送解绑，并在重试时保护同一设备的重新登录。登记写入后的进程中断恢复和 WASM 继续验收。
   - PostgreSQL 和 ScyllaDB 真库验证登记写入后中断的恢复。端点 outbox 在确认前按版本复核账号，且共享总线故障时保留待广播事件。平台登记、换绑和解绑的原生 SDK 验收通过，WASM 运行时与公开 RPC 装配待完成。
   - Chrome 加载 wasm-bindgen Web SDK，经真实 Wire2 v2 与受限 PostgreSQL 验证双账号登记、换绑、逐账号退出和重复退出。四项平台门禁通过，公开 RPC 装配待完成。
+  - 2026-11-27 正式网关按平台验收清单接管两个 RPC。PostgreSQL 17.12、ScyllaDB 5.4.9、原生 SDK、Dart FFI 和 Chrome WASM 通过正式注册路径。Vault 暂停时登记返回可重试 503、保留原端点，解绑与退出仍成功。正向生成和单门禁挂起的回退均已核对。见 [公开验收记录](../../../docs/bugfix/BugFix-20261127-im-public-device-token-rpcs.md)。
 - [x] 5.5 新写 `push/harmony.rs`，为 HarmonyOS NEXT/5.x 调用 Push Kit v3，以服务账号签名并缓存 JWT。验证 `harmony_push_contract_test` 回放成功、401 刷新和设备 token 失效响应
   - 2026-11-27 五项本地 HTTP 回放验证 PS256 请求、401 后刷新一次、第二次拒绝、到期前五分钟边界和 `80300007`。受限 PG17 从相同宿主配置解封服务账号并装配提供者。设备令牌类型 13 纳入既有校验。推送模块 75 项、设备登记与持久化 25 项、宿主合同 13 项、Redis 推送桥 7 项和指标 9 项通过。真机送达由 8.2 跟踪。
 - [x] 5.6 离线判定只对无在线连接的设备生成推送任务，载荷 `{type:"im", session_ref, unread}` 不含正文；验证“一在线一离线”用例与载荷断言通过

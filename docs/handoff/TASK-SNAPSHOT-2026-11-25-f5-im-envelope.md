@@ -1153,3 +1153,9 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - Web `MessagingClient` 使用自身的 Wire2 会话登记、换绑并退出，关闭运行时按实例绑定。 [BF-20261127-64](../bugfix/BugFix-20261127-im-wasm-push-token-lifecycle.md)
 - Chrome 加载生成的 Web SDK，并用受限 PostgreSQL 验证两个账号共用令牌、换绑、逐账号退出、授权撤销和重复退出。PostgreSQL Wire2 回归 32 例通过，包含实际浏览器和 Dart。
 - F5 当前 31/58。设备令牌的 PostgreSQL、ScyllaDB、原生 SDK 和 WASM 运行时门禁全部通过。公开服务器和 RPC 清单装配待完成。F6 的平台 `AppSession.im()` 待接入。
+
+### 2026-11-27 · 5.4 正式 Wire2 设备令牌 RPC
+
+- 正式网关按四项平台门禁注册 `account.registerDevice` 与 `account.unregisterDevice`。两个受支持后端使用各自原生仓储。Vault 密钥故障时登记返回 503，设备令牌解绑和退出复验成功。
+- PostgreSQL 17.12 共 43 例、ScyllaDB 5.4.9 Wire2 合同 1 例、RPC 清单 14 例，共 58 例通过。原生 SDK、Dart FFI 与 Chrome WASM 实际访问正式网关装配。会话和 outbox 都定位到公共身份表，并验证身份连接和网关的不同搜索路径。 [修复与验收](../bugfix/BugFix-20261127-im-public-device-token-rpcs.md)
+- F5 完成 32/58，离线推送小节 8/8。下一阶段推进平台身份换凭据、正式平台 Wire2 认证与 F6 `AppSession.im()`，之后进入预发与真机交付验收。

@@ -116,6 +116,7 @@
   - 退出授权已提交时，服务端派发器可从持久化意图恢复当前设备的解绑，并保留已重新登录账号的端点。登记侧中断恢复、平台 `AppSession.im()` 和公开 RPC 继续跟踪。
   - 登记后中断恢复在平台支持的两种数据库均通过。F5 设备令牌原生 SDK 门禁通过。平台 `AppSession.im()`、WASM 运行时和公开 RPC 继续跟踪。
   - Web `MessagingClient` 已导出登记和退出方法，并通过真实 Chrome 与 Wire2 v2 的双账号合同。平台 `AppSession.im()` 和公开 RPC 继续验收。
+  - 2026-11-27 正式 Wire2 网关已接入两个设备令牌 RPC，原生 SDK、Dart FFI 与 Chrome WASM 已复验。平台 `AppSession.im()` 继续按本项验收。
 
 ## 10. P2P 客户端运行态（第 10–13 周，C1）
 

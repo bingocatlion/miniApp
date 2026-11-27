@@ -2,25 +2,40 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-CATALOG="${ROOT}/graphify-out/mp-codegraph/api-method-catalog.json"
-BASELINE="${ROOT}/backend/config/rpc_stub_remediation_baseline.json"
-JSON_OUT="${ROOT}/backend/docs/Backend_RPC_Stub方法清单_2026-07-14.json"
-MD_OUT="${ROOT}/backend/docs/Backend_RPC_Stub方法Checklist明细_2026-07-14.md"
-MANIFEST_OUT="${ROOT}/backend/config/rpc_method_manifest.json"
-EVIDENCE="${ROOT}/backend/config/rpc_acceptance_evidence.json"
+CATALOG="${ROOT}/../../graphify-out/mp-codegraph/api-method-catalog.json"
+BASELINE="${ROOT}/config/rpc_stub_remediation_baseline.json"
+JSON_OUT="${ROOT}/docs/Backend_RPC_Stub方法清单_2026-07-14.json"
+MD_OUT="${ROOT}/docs/Backend_RPC_Stub方法Checklist明细_2026-07-14.md"
+MANIFEST_OUT="${ROOT}/config/rpc_method_manifest.json"
+EVIDENCE="${ROOT}/config/rpc_acceptance_evidence.json"
+
+# The migrated workspace retains the reviewed SDK-reference counts in its inventory.
+if [[ ! -f "${CATALOG}" ]]; then
+  CATALOG="${JSON_OUT}"
+fi
 
 if [[ ! -f "${CATALOG}" || ! -f "${BASELINE}" || ! -f "${EVIDENCE}" ]]; then
-  echo "missing CodeGraph method catalog, RPC remediation baseline, or acceptance evidence" >&2
+  echo "missing RPC method catalog or inventory, remediation baseline, or acceptance evidence" >&2
   exit 1
 fi
 
- jq --slurpfile baseline "${BASELINE}" --slurpfile evidence "${EVIDENCE}" '
+inventory="$(jq --slurpfile baseline "${BASELINE}" --slurpfile evidence "${EVIDENCE}" '
+  def device_platform:
+    ($evidence[0].platform.im_device_token // {});
+  def is_device_token:
+    .name == "API_ACCOUNT_REGISTERDEVICE" or .name == "API_ACCOUNT_UNREGISTERDEVICE";
+  def device_platform_passed:
+    (device_platform.methods // [] | sort) == ["API_ACCOUNT_REGISTERDEVICE", "API_ACCOUNT_UNREGISTERDEVICE"]
+    and (device_platform.gates // {} | keys) == ["native_sdk", "postgresql", "scylladb", "wasm_sdk"]
+    and (device_platform.gates | all(.status == "passed"));
   def is_partial_runtime:
     .name == "API_INITCONNECTION";
   def is_implemented:
     .name == "API_ACCOUNT_SETAUTHORIZATIONTTL"
     or .name == "API_TL_AUTH_LOGOUT"
-    or .name == "API_MESSAGES_GETDHCONFIG";
+    or .name == "API_UK_AUTH_LOGOUT"
+    or .name == "API_MESSAGES_GETDHCONFIG"
+    or (is_device_token and device_platform_passed);
   def has_runtime_handler:
     is_implemented or is_partial_runtime;
   def is_public_bootstrap:
@@ -40,7 +55,8 @@ fi
     else "misc_stub_handlers"
     end;
   def implementation_owner:
-    if .name == "API_MESSAGES_GETDHCONFIG" then "dh_config_handlers"
+    if is_device_token then "device_token_handlers"
+    elif .name == "API_MESSAGES_GETDHCONFIG" then "dh_config_handlers"
     else "auth_handlers"
     end;
   def behavior_class:
@@ -106,7 +122,7 @@ fi
         )
       },
       sdk_used,
-      sdk_reference_count: ([.sdk_references[]? | select(.production == true)] | length),
+      sdk_reference_count: (.sdk_reference_count // ([.sdk_references[]? | select(.production == true)] | length)),
       api_method_id_persisted: false,
       checklist: {
         fixed_method_id_verified: true,
@@ -119,8 +135,10 @@ fi
         repository_side_effect_verified: has_runtime_handler,
         updates_pts_qts_seq_verified: (if is_implemented then gate_passed("updates_pts_qts_seq_verified") else false end),
         six_native_database_backends_verified: (if is_implemented then gate_passed("six_native_database_backends_verified") else false end),
-        native_sdk_verified: (if is_implemented then gate_passed("native_sdk_verified") else false end),
-        wasm_sdk_verified: (if is_implemented then gate_passed("wasm_sdk_verified") else false end),
+        native_sdk_verified: (if is_device_token then device_platform.gates.native_sdk.status == "passed"
+          elif is_implemented then gate_passed("native_sdk_verified") else false end),
+        wasm_sdk_verified: (if is_device_token then device_platform.gates.wasm_sdk.status == "passed"
+          elif is_implemented then gate_passed("wasm_sdk_verified") else false end),
         ios_android_flutter_web_bindings_verified: (if is_implemented then gate_passed("ios_android_flutter_web_bindings_verified") else false end),
         single_node_and_cluster_verified: (if is_implemented then gate_passed("single_node_and_cluster_verified") else false end),
         observability_and_sensitive_logging_verified: (if is_implemented then gate_passed("observability_and_sensitive_logging_verified") else false end),
@@ -154,7 +172,8 @@ fi
     },
     methods: $final_items
   }
-' "${CATALOG}" > "${JSON_OUT}"
+' "${CATALOG}")"
+printf '%s\n' "${inventory}" > "${JSON_OUT}"
 
 jq '{
   schema_version: 1,
@@ -169,6 +188,7 @@ jq '{
   }]
 }' "${JSON_OUT}" > "${MANIFEST_OUT}"
 
+if [[ -f "${MD_OUT}" ]]; then
 {
   echo "# Backend RPC Stub 方法 Checklist 明细"
   echo
@@ -201,7 +221,8 @@ jq '{
 
 # Keep generated Markdown compatible with `git diff --check`.
 perl -0pi -e 's/\n+\z/\n/' "${MD_OUT}"
+echo "generated ${MD_OUT}"
+fi
 
 echo "generated ${JSON_OUT}"
-echo "generated ${MD_OUT}"
 echo "generated ${MANIFEST_OUT}"

@@ -165,9 +165,17 @@ fn rpc_stub_inventory_tracks_implemented_account_security_routes() {
     .expect("stub inventory must be valid JSON");
 
     let accounting = &inventory["accounting"];
+    let device_token_routes_enabled = device_token_public_gate_passed();
     assert_eq!(accounting["stub_catalog_members"], 204);
     assert_eq!(accounting["effective_runtime_soft_success_stubs"], 0);
-    assert_eq!(accounting["effective_runtime_unsupported"], 200);
+    assert_eq!(
+        accounting["effective_runtime_unsupported"],
+        if device_token_routes_enabled {
+            198
+        } else {
+            200
+        }
+    );
     assert_eq!(accounting["partial_runtime_handlers"], 1);
     assert_eq!(accounting["overridden_duplicate_stubs"], 0);
     assert_eq!(accounting["sdk_used"], 204);
@@ -193,7 +201,11 @@ fn rpc_stub_inventory_tracks_implemented_account_security_routes() {
                         | "API_MESSAGES_GETDHCONFIG"
                         | "API_INITCONNECTION",
                 )
-            )
+            ) && !(device_token_routes_enabled
+                && matches!(
+                    method["name"].as_str(),
+                    Some("API_ACCOUNT_REGISTERDEVICE" | "API_ACCOUNT_UNREGISTERDEVICE")
+                ))
         })
         .all(|method| {
             method["runtime_registration"] == "effective_unsupported"
@@ -1132,35 +1144,55 @@ fn device_token_public_acceptance_covers_each_supported_runtime() {
 }
 
 #[test]
-fn device_token_rpcs_remain_inventory_unsupported_until_public_acceptance() {
+fn device_token_rpcs_follow_platform_public_acceptance() {
     let inventory: Value = serde_json::from_str(
         &fs::read_to_string(backend_root().join("docs/Backend_RPC_Stub方法清单_2026-07-14.json"))
             .expect("read generated inventory"),
     )
     .expect("stub inventory must be valid JSON");
     let methods = inventory["methods"].as_array().expect("inventory methods");
+    let enabled = device_token_public_gate_passed();
 
     for method_name in ["API_ACCOUNT_REGISTERDEVICE", "API_ACCOUNT_UNREGISTERDEVICE"] {
         let method = methods
             .iter()
             .find(|method| method["name"] == method_name)
             .unwrap_or_else(|| panic!("{method_name} inventory entry"));
-        assert_eq!(method["runtime_registration"], "effective_unsupported");
+        assert_eq!(
+            method["runtime_registration"],
+            if enabled {
+                "implemented_handler"
+            } else {
+                "effective_unsupported"
+            }
+        );
         assert_eq!(
             method["method_descriptor"]["owner"],
-            "unsupported_rpc_handler"
+            if enabled {
+                "device_token_handlers"
+            } else {
+                "unsupported_rpc_handler"
+            }
         );
         assert_eq!(
             method["method_descriptor"]["implementation_status"],
-            "unsupported"
+            if enabled {
+                "implemented"
+            } else {
+                "unsupported"
+            }
         );
-        assert_eq!(method["checklist"]["real_business_handler"], false);
+        assert_eq!(method["checklist"]["real_business_handler"], enabled);
         assert_eq!(
             method["checklist"]["repository_side_effect_verified"],
+            enabled
+        );
+        assert_eq!(method["checklist"]["native_sdk_verified"], enabled);
+        assert_eq!(method["checklist"]["wasm_sdk_verified"], enabled);
+        assert_eq!(
+            method["checklist"]["six_native_database_backends_verified"],
             false
         );
-        assert_eq!(method["checklist"]["native_sdk_verified"], false);
-        assert_eq!(method["checklist"]["wasm_sdk_verified"], false);
     }
 
     let misc = read("src/messaging/misc_stub_handlers.rs");
@@ -1194,13 +1226,14 @@ fn device_token_rpcs_remain_inventory_unsupported_until_public_acceptance() {
         .next()
         .expect("device-token fallback must precede file handler registration");
     assert!(
-        !gateway_registration.contains("register_device_token_handlers("),
-        "public device-token handlers must not register before every terminal acceptance gate passes"
+        gateway_registration.contains("register_public_device_token_handlers("),
+        "the public gateway must use the catalogued device-token registrar"
     );
     assert!(
-        gateway_registration
-            .contains("register_misc_unsupported_handlers_except(&mut registry, &[]);"),
-        "both device-token methods must remain claimed by the explicit 501 fallback"
+        gateway_registration.contains(
+            "register_misc_unsupported_handlers_except(&mut registry, device_token_method_ids);"
+        ),
+        "the fallback must skip the public registrar's method IDs"
     );
 
     let account = read("src/messaging/account_handlers.rs");
@@ -1214,6 +1247,16 @@ fn device_token_rpcs_remain_inventory_unsupported_until_public_acceptance() {
             "{forbidden_handler} must not add a premature device-token RPC success path"
         );
     }
+}
+
+/// Reads the four terminal gates controlling public device-token registration.
+fn device_token_public_gate_passed() -> bool {
+    let evidence: Value = serde_json::from_str(&read("config/rpc_acceptance_evidence.json"))
+        .expect("RPC acceptance evidence must be valid JSON");
+    let gates = &evidence["platform"]["im_device_token"]["gates"];
+    ["postgresql", "scylladb", "native_sdk", "wasm_sdk"]
+        .into_iter()
+        .all(|gate| gates[gate]["status"] == "passed")
 }
 
 #[test]

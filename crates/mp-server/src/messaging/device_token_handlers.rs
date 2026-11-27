@@ -234,6 +234,7 @@ pub(crate) struct DeviceTokenHandlers {
 }
 
 /// Register the authenticated Account device-token handlers on a gateway.
+#[cfg(test)]
 pub(crate) fn register_device_token_handlers(
     registry: &mut MethodRegistry,
     endpoint_repository: Arc<dyn DeviceTokenEndpointRepository>,
@@ -241,15 +242,34 @@ pub(crate) fn register_device_token_handlers(
     tenant_app_mappings: Arc<dyn TenantAppMappingRepository>,
     owner_authority: Arc<dyn DevicePushOwnerAuthority>,
 ) -> bool {
-    if key_provider.current_key().is_err() {
+    register_device_token_handlers_with_probe(
+        registry,
+        endpoint_repository,
+        key_provider,
+        tenant_app_mappings,
+        owner_authority,
+        true,
+    )
+}
+
+/// Registers the catalogued owner. Published routes defer unavailable keys to the write RPC.
+fn register_device_token_handlers_with_probe(
+    registry: &mut MethodRegistry,
+    endpoint_repository: Arc<dyn DeviceTokenEndpointRepository>,
+    key_provider: Arc<dyn DeviceTokenEnvelopeKeyProvider>,
+    tenant_app_mappings: Arc<dyn TenantAppMappingRepository>,
+    owner_authority: Arc<dyn DevicePushOwnerAuthority>,
+    probe_key: bool,
+) -> bool {
+    if probe_key && key_provider.current_key().is_err() {
         return false;
     }
-
     for (method, name) in [
         (DeviceTokenRpcMethod::Register, "account.registerDevice"),
         (DeviceTokenRpcMethod::Unregister, "account.unregisterDevice"),
     ] {
-        registry.register(
+        registry.register_catalogued(
+            "device_token_handlers",
             MethodMeta {
                 method_id: method.method_id(),
                 name: name.to_string(),
@@ -267,6 +287,57 @@ pub(crate) fn register_device_token_handlers(
         );
     }
     true
+}
+
+const DEVICE_TOKEN_METHOD_IDS: [i32; 2] = [
+    ApiMethodId::ApiAccountRegisterdevice as i32,
+    ApiMethodId::ApiAccountUnregisterdevice as i32,
+];
+
+/// Installs both owner-scoped RPCs only when the generated acceptance manifest exposes the pair.
+pub(crate) fn register_public_device_token_handlers(
+    registry: &mut MethodRegistry,
+    database: &crate::repository::DatabaseManager,
+    key_provider: Arc<dyn DeviceTokenEnvelopeKeyProvider>,
+) -> ProtocolResult<&'static [i32]> {
+    use crate::messaging::gateway::method_descriptor::{
+        find_method_descriptor, ImplementationStatus,
+    };
+    use crate::repository::DatabaseBackend;
+
+    if !DEVICE_TOKEN_METHOD_IDS.iter().all(|&id| {
+        find_method_descriptor(id)
+            .is_some_and(|descriptor| descriptor.status == ImplementationStatus::Implemented)
+    }) {
+        return Ok(&[]);
+    }
+    match database.backend() {
+        #[cfg(feature = "diesel-backend")]
+        DatabaseBackend::Diesel => {
+            let pool = database.diesel_pool().cloned().ok_or_else(|| {
+                ProtocolError::InternalError("device-token PostgreSQL pool is unavailable".into())
+            })?;
+            register_postgres_device_token_handlers_with_probe(registry, pool, key_provider, false);
+        }
+        #[cfg(feature = "scylla-backend")]
+        DatabaseBackend::ScyllaDB => {
+            let session = database.scylla_session().ok_or_else(|| {
+                ProtocolError::InternalError("device-token ScyllaDB session is unavailable".into())
+            })?;
+            register_scylla_device_token_handlers_with_probe(
+                registry,
+                session,
+                key_provider,
+                false,
+            );
+        }
+        backend => {
+            return Err(ProtocolError::InternalError(format!(
+                "public device-token RPCs require a native endpoint backend, got {backend:?}"
+            )))
+        }
+    }
+    Ok(&DEVICE_TOKEN_METHOD_IDS)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1785,16 +1856,28 @@ pub fn register_postgres_device_token_handlers(
     pool: crate::db::DbPool,
     key_provider: Arc<dyn DeviceTokenEnvelopeKeyProvider>,
 ) -> bool {
+    register_postgres_device_token_handlers_with_probe(registry, pool, key_provider, true)
+}
+
+/// Shares the PostgreSQL scope and owner lookup between the gateway and acceptance fixtures.
+#[cfg(feature = "diesel-backend")]
+fn register_postgres_device_token_handlers_with_probe(
+    registry: &mut MethodRegistry,
+    pool: crate::db::DbPool,
+    key_provider: Arc<dyn DeviceTokenEnvelopeKeyProvider>,
+    probe_key: bool,
+) -> bool {
     use crate::repository::diesel_impl::{
         DieselDeviceTokenEndpointRepository, DieselTenantAppMappingRepository,
     };
 
-    register_device_token_handlers(
+    register_device_token_handlers_with_probe(
         registry,
         Arc::new(DieselDeviceTokenEndpointRepository::new(pool.clone())),
         key_provider,
         Arc::new(DieselTenantAppMappingRepository::new(pool.clone())),
         Arc::new(PostgresDevicePushOwnerAuthority { pool }),
+        probe_key,
     )
 }
 
@@ -1839,11 +1922,22 @@ pub fn register_scylla_device_token_handlers(
     session: Arc<scylla::client::session::Session>,
     key_provider: Arc<dyn DeviceTokenEnvelopeKeyProvider>,
 ) -> bool {
+    register_scylla_device_token_handlers_with_probe(registry, session, key_provider, true)
+}
+
+/// Shares the ScyllaDB scope and owner lookup between the gateway and acceptance fixtures.
+#[cfg(feature = "scylla-backend")]
+fn register_scylla_device_token_handlers_with_probe(
+    registry: &mut MethodRegistry,
+    session: Arc<scylla::client::session::Session>,
+    key_provider: Arc<dyn DeviceTokenEnvelopeKeyProvider>,
+    probe_key: bool,
+) -> bool {
     use crate::repository::scylla_impl::{
         ScyllaAuthRefreshSessionRepository, ScyllaDeviceTokenEndpointRepository,
         ScyllaTenantAppMappingRepository,
     };
-    register_device_token_handlers(
+    register_device_token_handlers_with_probe(
         registry,
         Arc::new(ScyllaDeviceTokenEndpointRepository::new(session.clone())),
         key_provider,
@@ -1851,5 +1945,6 @@ pub fn register_scylla_device_token_handlers(
         Arc::new(ScyllaDevicePushOwnerAuthority {
             sessions: ScyllaAuthRefreshSessionRepository::new(session),
         }),
+        probe_key,
     )
 }

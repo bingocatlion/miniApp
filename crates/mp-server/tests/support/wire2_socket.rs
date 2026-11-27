@@ -13,7 +13,7 @@ use mp_server::messaging::{
     protocol_server::ProtocolServer,
 };
 use mp_server::repository::{
-    AuthRefreshSessionRepository, AuthSessionScope, NewAuthRefreshSessionEntity,
+    AuthRefreshSessionRepository, AuthSessionScope, DatabaseManager, NewAuthRefreshSessionEntity,
 };
 use mp_server::services::{auth::Claims, message_auth::MessageAuthService};
 use std::sync::Arc;
@@ -63,8 +63,8 @@ pub(super) async fn issue_test_login(
     .unwrap()
 }
 
-/// Starts the production WebSocket adapter on a test listener.
-pub(super) async fn start_socket_server(protocol: Arc<ProtocolServer>) -> actix_test::TestServer {
+/// Creates the message authorization service used by local gateway fixtures.
+async fn socket_authorizer() -> Arc<MessageAuthService> {
     use casbin::CoreApi;
 
     let policy = casbin::DefaultModel::from_str(
@@ -73,11 +73,56 @@ pub(super) async fn start_socket_server(protocol: Arc<ProtocolServer>) -> actix_
     )
     .await
     .unwrap();
-    let authorizer = Arc::new(MessageAuthService::new(Arc::new(
+    Arc::new(MessageAuthService::new(Arc::new(
         casbin::Enforcer::new(policy, casbin::MemoryAdapter::default())
             .await
             .unwrap(),
-    )));
+    )))
+}
+
+/// Registers the same catalogued gateway as the deployed IM process.
+pub(super) async fn register_public_gateway(
+    protocol: &mut ProtocolServer,
+    db: Arc<DatabaseManager>,
+) {
+    let config = mp_server::config::AppConfig::default();
+    let files = Arc::new(tokio::sync::RwLock::new(
+        mp_server::services::FileService::new(
+            mp_server::storage::create_storage_backend(&config.filesystem),
+            config.filesystem,
+            db.file_repository(),
+            None,
+        ),
+    ));
+    protocol.initialize().await.unwrap();
+    protocol.integrate_with_actix_state(
+        Arc::new(ConnectionManager::new()),
+        socket_authorizer().await,
+    );
+    protocol
+        .register_gateway_handlers(
+            db.clone(),
+            db.chat_repository(),
+            db.chat_participant_repository(),
+            db.matchmaking_repository(),
+            db.feed_interaction_repository(),
+            db.message_repository(),
+            db.contact_repository(),
+            db.dialog_repository(),
+            db.user_repository(),
+            db.channel_repository(),
+            db.channel_participant_repository(),
+            db.join_request_repository(),
+            db.forum_topic_repository(),
+            files,
+        )
+        .await
+        .unwrap();
+}
+
+/// Starts the production WebSocket adapter on a test listener.
+pub(super) async fn start_socket_server(protocol: Arc<ProtocolServer>) -> actix_test::TestServer {
+    let authorizer = socket_authorizer().await;
     let connections = Arc::new(ConnectionManager::new());
     actix_test::start(move || {
         let protocol = Arc::clone(&protocol);

@@ -69,6 +69,7 @@ use crate::messaging::channel_handlers::register_channel_handlers;
 use crate::messaging::chat_handlers::register_chat_handlers;
 use crate::messaging::connection_manager::ConnectionManager;
 use crate::messaging::contacts_users_handlers::register_contacts_users_handlers;
+use crate::messaging::device_token_handlers::register_public_device_token_handlers;
 use crate::messaging::e2ee_handlers::register_e2ee_handlers_with_manager_and_dialogs;
 use crate::messaging::feed_handlers::register_feed_handlers;
 use crate::messaging::file_gateway_handlers::register_file_handlers_with_billing;
@@ -122,6 +123,9 @@ use crate::repository::{
 use crate::security::{SecurityIsolationConfig, SecurityIsolationManager, SecurityViolation};
 use crate::services::account_security::AccountSecurityService;
 use crate::services::billing_checker::{BillingChecker, NoOpBillingChecker};
+use crate::services::device_token_envelope::{
+    DeviceTokenEnvelopeKeyProvider, UnavailableDeviceTokenEnvelopeKeyProvider,
+};
 use crate::services::file::FileService;
 use crate::services::message_auth::MessageAuthService;
 #[cfg(feature = "scylla-backend")]
@@ -516,6 +520,7 @@ pub struct ProtocolServer {
 
     /// Durable device-token endpoint invalidation worker.
     device_token_endpoint_outbox_dispatcher: Option<Arc<DeviceTokenEndpointOutboxDispatcher>>,
+    device_token_key_provider: Arc<dyn DeviceTokenEnvelopeKeyProvider>,
     device_token_endpoint_outbox_worker_started: Arc<parking_lot::Mutex<bool>>,
 
     /// Native scoped token resolver for external push delivery.
@@ -706,6 +711,7 @@ impl ProtocolServer {
             moderation_report_outbox_dispatcher: None,
             moderation_report_outbox_worker_started: Arc::new(parking_lot::Mutex::new(false)),
             device_token_endpoint_outbox_dispatcher: None,
+            device_token_key_provider: Arc::new(UnavailableDeviceTokenEnvelopeKeyProvider),
             device_token_endpoint_outbox_worker_started: Arc::new(parking_lot::Mutex::new(false)),
             external_push_token_resolver: None,
             #[cfg(feature = "diesel-backend")]
@@ -1059,7 +1065,12 @@ impl ProtocolServer {
         }
         #[cfg(not(feature = "diesel-backend"))]
         register_messages_unsupported_handlers(&mut registry);
-        register_misc_unsupported_handlers_except(&mut registry, &[]);
+        let device_token_method_ids = register_public_device_token_handlers(
+            &mut registry,
+            &db_manager,
+            self.device_token_key_provider.clone(),
+        )?;
+        register_misc_unsupported_handlers_except(&mut registry, device_token_method_ids);
 
         register_file_handlers_with_billing(
             &mut registry,
@@ -1296,6 +1307,14 @@ impl ProtocolServer {
         dispatcher: DeviceTokenEndpointOutboxDispatcher,
     ) {
         self.device_token_endpoint_outbox_dispatcher = Some(Arc::new(dispatcher));
+    }
+
+    /// Sets the protected key provider used by the catalogued device-token RPCs.
+    pub fn set_device_token_key_provider(
+        &mut self,
+        key_provider: Arc<dyn DeviceTokenEnvelopeKeyProvider>,
+    ) {
+        self.device_token_key_provider = key_provider;
     }
 
     /// 注入配额/计费检查器（默认 NoOp，不拦截请求）。

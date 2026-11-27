@@ -239,12 +239,14 @@ impl IntegratedMessagingService {
             ProtocolServer::new_with_storage(protocol_config, protocol_storage).await?;
         match db_manager.device_token_endpoint_repository() {
             Ok(endpoints) => {
+                let key_provider = crate::services::device_token_envelope::configured_device_token_envelope_key_provider();
+                protocol_server.set_device_token_key_provider(key_provider.clone());
                 protocol_server.set_external_push_token_resolver(Arc::new(
                     crate::updates::push::EndpointExternalPushTokenResolver::new(
                         db_manager.user_repository(),
                         db_manager.tenant_app_mapping_repository(),
                         Arc::clone(&endpoints),
-                        crate::services::device_token_envelope::configured_device_token_envelope_key_provider(),
+                        key_provider,
                     ),
                 ));
                 let publisher =

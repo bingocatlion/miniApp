@@ -56,7 +56,7 @@ use mp_server::updates::traits::push_delivery::PushDeliveryBridge;
 use mp_server::updates::types::{PushNotification, UpdatePartitionKey};
 use prost::Message;
 use std::path::Path;
-use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::{Notify, RwLock};
@@ -2627,6 +2627,8 @@ struct PushLifecycleFixture {
     protocol: Arc<ProtocolServer>,
     server: actix_test::TestServer,
     pinned: PinnedServerKey,
+    vault: Option<actix_test::TestServer>,
+    vault_available: Arc<AtomicBool>,
 }
 
 impl PushLifecycleFixture {
@@ -2665,6 +2667,14 @@ impl PushLifecycleFixture {
 
 /// Builds a restricted PostgreSQL and Wire2 fixture for push lifecycle tests.
 async fn push_lifecycle_fixture(label: &str) -> PushLifecycleFixture {
+    push_lifecycle_fixture_with_gateway(label, false).await
+}
+
+/// Selects the public gateway for release acceptance and the narrow registry for fault injection.
+async fn push_lifecycle_fixture_with_gateway(
+    label: &str,
+    public_gateway: bool,
+) -> PushLifecycleFixture {
     use mp_server::messaging::{
         auth_handlers::register_auth_handlers,
         connection_manager::ConnectionManager as ImConnections,
@@ -2674,6 +2684,7 @@ async fn push_lifecycle_fixture(label: &str) -> PushLifecycleFixture {
     use mp_server::repository::diesel_impl::DieselDialogRepository;
     use mp_server::services::device_token_envelope::{
         DeviceTokenEnvelopeKeyError, DeviceTokenEnvelopeKeyProvider,
+        VaultDeviceTokenEnvelopeKeyProvider,
     };
 
     struct FixturePushKey;
@@ -2705,8 +2716,8 @@ async fn push_lifecycle_fixture(label: &str) -> PushLifecycleFixture {
             "{url}&options=-c%20role%3Dab_im_app"
         )))
         .unwrap();
-    // The IM test database defaults to `ab_im, public`. The identity repository
-    // uses `public` for its refresh and outbox tables.
+    // The identity pool writes the public tables while the gateway resolves
+    // the IM tables through the database's ab_im, public search path.
     let auth_pool = Pool::builder()
         .max_size(3)
         .build(ConnectionManager::<PgConnection>::new(format!(
@@ -2740,26 +2751,80 @@ async fn push_lifecycle_fixture(label: &str) -> PushLifecycleFixture {
     )
     .await
     .unwrap();
-    protocol.set_auth_service(auth.clone());
-    let db = DatabaseManager::with_diesel_pool(fixture.pool.clone());
-    let mut registry = MethodRegistry::new(
-        Arc::new(RateLimiter::new(RateLimitConfig::default())),
-        Arc::new(GatewayAuditLogger::new()),
-    );
-    assert!(register_postgres_device_token_handlers(
-        &mut registry,
-        im_pool.clone(),
-        Arc::new(FixturePushKey),
-    ));
-    register_auth_handlers(
-        &mut registry,
-        db.user_repository(),
-        auth,
-        Arc::new(ImConnections::new()),
-        Arc::clone(protocol.message_server()),
-        Arc::new(ProtocolIdAllocator::from_database_manager(&db).unwrap()),
-    );
-    let pinned = {
+    let db = Arc::new(DatabaseManager::with_diesel_pool(fixture.pool.clone()));
+    let vault_available = Arc::new(AtomicBool::new(true));
+    let vault = public_gateway.then(|| {
+        use actix_web::{web, App, HttpRequest, HttpResponse};
+        use base64::Engine as _;
+        let key = base64::engine::general_purpose::STANDARD.encode([0x6f; 32]);
+        let available = vault_available.clone();
+        actix_test::start(move || {
+            let key = key.clone();
+            let available = available.clone();
+            App::new().route(
+                "/v1/secret/data/fixture-device-tokens",
+                web::get().to(move |request: HttpRequest| {
+                    let key = key.clone();
+                    let available = available.clone();
+                    async move {
+                        assert_eq!(
+                            request
+                                .headers()
+                                .get("x-vault-token")
+                                .unwrap()
+                                .to_str()
+                                .unwrap(),
+                            "fixture-vault-token"
+                        );
+                        if !available.load(Ordering::Relaxed) {
+                            return HttpResponse::ServiceUnavailable().finish();
+                        }
+                        HttpResponse::Ok().json(serde_json::json!({
+                            "data": { "data": { "current_version": 1, "keys": { "1": key } } }
+                        }))
+                    }
+                }),
+            )
+        })
+    });
+    let pinned = if public_gateway {
+        protocol.set_device_profile_pool(im_pool.clone());
+        let provider = VaultDeviceTokenEnvelopeKeyProvider::new(
+            &vault.as_ref().unwrap().url("/"),
+            "secret",
+            "fixture-device-tokens",
+            "fixture-vault-token",
+            None,
+        )
+        .unwrap();
+        protocol.set_device_token_key_provider(Arc::new(provider));
+        super::wire2_socket::register_public_gateway(&mut protocol, db).await;
+        protocol
+            .message_server()
+            .read()
+            .await
+            .key_manager()
+            .pinned_key()
+            .unwrap()
+    } else {
+        protocol.set_auth_service(auth.clone());
+        let mut registry = MethodRegistry::new(
+            Arc::new(RateLimiter::new(RateLimitConfig::default())),
+            Arc::new(GatewayAuditLogger::new()),
+        );
+        assert!(register_postgres_device_token_handlers(
+            &mut registry,
+            im_pool.clone(),
+            Arc::new(FixturePushKey),
+        ));
+        register_auth_handlers(
+            &mut registry,
+            db.user_repository(),
+            auth,
+            Arc::new(ImConnections::new()),
+            Arc::clone(protocol.message_server()),
+            Arc::new(ProtocolIdAllocator::from_database_manager(&db).unwrap()),
+        );
         let mut server = protocol.message_server().write().await;
         let pinned = server.key_manager().pinned_key().unwrap();
         for handler in registry.take_handlers() {
@@ -2795,6 +2860,8 @@ async fn push_lifecycle_fixture(label: &str) -> PushLifecycleFixture {
         protocol,
         server,
         pinned,
+        vault,
+        vault_available,
     }
 }
 
@@ -2814,8 +2881,10 @@ async fn should_unregister_rotated_push_token_via_sdk_before_wire2_logout() {
         refresh,
         server,
         pinned,
+        vault,
+        vault_available,
         ..
-    } = push_lifecycle_fixture("sdk_push_logout").await;
+    } = push_lifecycle_fixture_with_gateway("sdk_push_logout", true).await;
     let app_id = db.app_id;
     let private_key = [0x6c; 32];
     let scope = AuthSessionScope {
@@ -2872,6 +2941,20 @@ async fn should_unregister_rotated_push_token_via_sdk_before_wire2_logout() {
         .windows(replacement.len())
         .any(|bytes| bytes == replacement.as_bytes()));
 
+    vault_available.store(false, Ordering::Relaxed);
+    let unavailable = connected
+        .api
+        .register_push_token(provider, "wire2-sdk-push-during-vault-outage".into())
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(unavailable, SdkError::Api { code: 503, ref message } if message.ends_with("DEVICE_TOKEN_KEY_UNAVAILABLE")),
+        "{unavailable:?}"
+    );
+    let after_failure = repository.list_for_owner(&owner).await.unwrap();
+    assert_eq!(after_failure.len(), 1);
+    assert_eq!(after_failure[0].key.token_hash, current.key.token_hash);
+
     connected
         .store
         .insert_pending_request(1, "messages.sendMessage", &[1], 10, None)
@@ -2894,7 +2977,13 @@ async fn should_unregister_rotated_push_token_via_sdk_before_wire2_logout() {
         .await
         .unwrap()
         .is_none());
+    assert_eq!(
+        db.count("SELECT count(*) AS n WHERE pg_catalog.to_regclass('ab_im.auth_refresh_sessions') IS NOT NULL"),
+        0,
+        "IM must not create a second copy of the identity refresh-session table"
+    );
     connected.runtime.disconnect().await.unwrap();
+    vault_available.store(true, Ordering::Relaxed);
     // Drive the exported native host object on the same WebSocket gateway with a new login.
     let host_key = [0x6d; 32];
     let host_scope = AuthSessionScope {
@@ -3241,6 +3330,9 @@ async fn should_unregister_rotated_push_token_via_sdk_before_wire2_logout() {
         .await;
     }
     server.stop().await;
+    if let Some(vault) = vault {
+        vault.stop().await;
+    }
 }
 
 /// Drives the browser exports against Wire2 and inspects the database after every action.

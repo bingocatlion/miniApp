@@ -306,6 +306,18 @@ impl DatabaseManager {
         }
     }
 
+    /// ScyllaDB manager over an existing keyspace session.
+    #[cfg(feature = "scylla-backend")]
+    pub fn with_scylla_session(session: Arc<scylla::client::session::Session>) -> Self {
+        Self {
+            backend: DatabaseBackend::ScyllaDB,
+            system_metrics: None,
+            #[cfg(feature = "diesel-backend")]
+            diesel_pool: None,
+            scylla_session: Some(session),
+        }
+    }
+
     /// 当前激活的数据库后端
     pub fn backend(&self) -> DatabaseBackend {
         self.backend

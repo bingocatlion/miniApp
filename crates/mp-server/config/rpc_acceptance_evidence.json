@@ -8,22 +8,22 @@
         "postgresql": {
           "status": "passed",
           "source": "crates/mp-server/tests/message_envelope_sync_postgres_test.rs",
-          "verification": "Restricted PostgreSQL 17 Wire2 fixture verified authenticated registration, idempotent retry, atomic rotation, per-account removal, anonymous denial and denial after revocation."
+          "verification": "Restricted PostgreSQL 17 Wire2 verified idempotence, rotation, per-account removal and denial before authentication and after revocation. The production registrar was exercised through the SDK fixture with a Vault KV outage and two identity search paths."
         },
         "scylladb": {
           "status": "passed",
           "source": "crates/mp-server/tests/device_token_wire2_scylla_contract_test.rs",
-          "verification": "ScyllaDB and a real Wire2 v2 WebSocket verified authorization, multi-account rotation and removal, interrupted logout and registration recovery, replacement-login protection, local dispatch, and retry when shared fan-out is unavailable."
+          "verification": "ScyllaDB and a real Wire2 v2 WebSocket through the production registrar verified authorization, multi-account rotation and removal, interrupted logout and registration recovery, replacement-login protection, local dispatch, and retry when shared fan-out is unavailable."
         },
         "native_sdk": {
           "status": "passed",
           "source": "crates/mp-server/tests/support/envelope_sdk_acceptance.rs",
-          "verification": "PostgreSQL Wire2 verified the native ImClient and Dart FFI registration, replacement and logout lifecycle. Deterministic database contracts verified both orderings of concurrent rotation, interrupted logout and registration recovery, retry, and preservation of replacement logins."
+          "verification": "PostgreSQL Wire2 through the production registrar verified native ImClient and Dart FFI registration, replacement and logout. Deterministic database contracts verified concurrent rotation orderings, interrupted logout and registration recovery, retry, and preservation of replacement logins."
         },
         "wasm_sdk": {
           "status": "passed",
           "source": "crates/mp-server/tests/support/envelope_sdk_acceptance.rs",
-          "verification": "Headless Chrome loaded the generated wasm-bindgen Web package, negotiated Wire2 MessageEnvelope v2 for two accounts on one device, and ran registration, replacement, and repeated per-account logout. Restricted PostgreSQL verified shared ownership, versioned replacement, sibling retention, final removal and revocation. Both browser handles required new authentication after logout."
+          "verification": "Headless Chrome loaded the wasm-bindgen Web package and used the production Wire2 registrar for two accounts on one device. PostgreSQL verified shared ownership, versioned replacement, sibling retention, repeated logout, final removal and revocation. Both browser handles required new authentication after logout."
         }
       }
     }

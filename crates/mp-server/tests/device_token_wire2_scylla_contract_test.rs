@@ -17,8 +17,6 @@ use im_protocol::wire2::{
     uk, ClientHandshakeConfig, Fields, SessionHandle, TransportKind, WireMessage,
 };
 use mp_server::messaging::{
-    device_token_handlers::register_scylla_device_token_handlers,
-    gateway::{rate_limiter::RateLimitConfig, GatewayAuditLogger, MethodRegistry, RateLimiter},
     protocol_server::{ProtocolServer, ProtocolServerConfig},
     protocol_storage::SharedServerStorage,
     wire2_auth::Wire2EnvelopeHost,
@@ -29,7 +27,7 @@ use mp_server::repository::{
         ScyllaDeviceTokenEndpointRepository, ScyllaTenantAppMappingRepository,
         ScyllaTenantRepository,
     },
-    AuthSessionOutboxRepository, AuthSessionScope, DeviceTokenEndpointOutboxKind,
+    AuthSessionOutboxRepository, AuthSessionScope, DatabaseManager, DeviceTokenEndpointOutboxKind,
     DeviceTokenEndpointOutboxStatus, DeviceTokenEndpointOwnerScope, DeviceTokenEndpointRepository,
     DeviceTokenOwnerRelation, NewTenantEntity, RegisterDeviceTokenEndpoint,
     TenantAppMappingRepository, TenantRepository,
@@ -45,7 +43,9 @@ use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::oneshot;
 use uuid::Uuid;
-use wire2_socket::{issue_test_login, open_wire, read_binary, start_socket_server};
+use wire2_socket::{
+    issue_test_login, open_wire, read_binary, register_public_gateway, start_socket_server,
+};
 
 struct SealBarrier {
     verified: oneshot::Sender<()>,
@@ -207,25 +207,20 @@ async fn should_verify_scylla_device_tokens_over_wire2() {
             .with_auth_session_outbox_repository(outbox.clone())
             .with_device_token_endpoint_cleanup(endpoints.clone()),
     );
-    protocol.set_auth_service(auth.clone());
-    let mut registry = MethodRegistry::new(
-        Arc::new(RateLimiter::new(RateLimitConfig::default())),
-        Arc::new(GatewayAuditLogger::new()),
-    );
     let key_provider = Arc::new(FixtureKey::default());
-    assert!(register_scylla_device_token_handlers(
-        &mut registry,
-        session.clone(),
-        key_provider.clone()
-    ));
-    let pinned = {
-        let mut server = protocol.message_server().write().await;
-        let pinned = server.key_manager().pinned_key().unwrap();
-        for handler in registry.take_handlers() {
-            server.rpc_server_mut().register_handler(handler);
-        }
-        pinned
-    };
+    protocol.set_device_token_key_provider(key_provider.clone());
+    register_public_gateway(
+        &mut protocol,
+        Arc::new(DatabaseManager::with_scylla_session(session.clone())),
+    )
+    .await;
+    let pinned = protocol
+        .message_server()
+        .read()
+        .await
+        .key_manager()
+        .pinned_key()
+        .unwrap();
     let updates = Arc::clone(protocol.updates_manager());
     let listener = start_socket_server(Arc::new(protocol)).await;
     let private = [0x52; 32];

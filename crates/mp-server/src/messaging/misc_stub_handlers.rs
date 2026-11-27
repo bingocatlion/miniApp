@@ -297,6 +297,10 @@ pub fn register_misc_unsupported_handlers_except(
         }
         let descriptor = find_method_descriptor(method_id)
             .unwrap_or_else(|| panic!("missing manifest descriptor for misc method {method_id}"));
+        if descriptor.status != super::gateway::method_descriptor::ImplementationStatus::Unsupported
+        {
+            continue;
+        }
         let handler: Box<dyn RpcHandler> =
             Box::new(MiscNotImplementedHandler::new(method_id, method_name));
         registry.register(

@@ -464,13 +464,14 @@ fn ensure_schema(connection: &mut crate::db::DbConnection) -> Result<(), Reposit
     )
     .execute(connection)?;
     diesel::sql_query(
-        "CREATE OR REPLACE FUNCTION refresh_authorization_policy_expiry() RETURNS trigger LANGUAGE plpgsql AS $$ \
+        "CREATE OR REPLACE FUNCTION refresh_authorization_policy_expiry() RETURNS trigger \
+         LANGUAGE plpgsql SET search_path FROM CURRENT AS $$ \
          BEGIN \
            DELETE FROM authorization_policy_expiry WHERE tenant_id = NEW.tenant_id AND app_id = NEW.app_id AND user_id = NEW.user_id; \
            INSERT INTO authorization_policy_expiry (tenant_id, app_id, user_id, policy_version, due_at_ms) \
            SELECT p.tenant_id, p.app_id, p.user_id, p.version, \
                   FLOOR(EXTRACT(EPOCH FROM MIN(s.last_seen_at + p.authorization_ttl_days * INTERVAL '1 day')) * 1000)::bigint \
-           FROM authorization_policies p JOIN auth_refresh_sessions s \
+           FROM authorization_policies p JOIN public.auth_refresh_sessions s \
              ON s.tenant_id = p.tenant_id AND s.app_id = p.app_id AND s.user_id = p.user_id \
            WHERE p.tenant_id = NEW.tenant_id AND p.app_id = NEW.app_id AND p.user_id = NEW.user_id \
              AND s.revoked_at IS NULL AND s.expires_at > NOW() \

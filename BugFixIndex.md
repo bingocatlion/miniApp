@@ -211,3 +211,4 @@
 | 2026-11-27 | BF-20261127-62 | 授权撤销后中断导致退出账号留有推送绑定 | IM 会话 outbox | 原派发器直接确认退出事件 | 真库中断恢复、退避重试和重新登录保留 | [详情](docs/bugfix/BugFix-20261127-im-device-token-logout-recovery.md) |
 | 2026-11-27 | BF-20261127-63 | 登记进程中断后端点事件确认了旧账号集合 | IM 端点 outbox | 事件派发前缺少对端点当前所有者的复核 | 两种真库的登记恢复、角色边界和共享总线退避 | [详情](docs/bugfix/BugFix-20261127-im-device-token-registration-recovery.md) |
 | 2026-11-27 | BF-20261127-64 | Web SDK 缺少设备令牌登记与退出 | IM WASM 绑定 | 浏览器运行时未暴露宿主推送 API | Chrome、真实 Wire2 v2、受限 PostgreSQL 双账号全流程 | [详情](docs/bugfix/BugFix-20261127-im-wasm-push-token-lifecycle.md) |
+| 2026-11-27 | BF-20261127-65 | 公开设备令牌 RPC 返回 501，PostgreSQL 网关会话错表 | IM Wire2、原生仓储及 Vault | 正式注册器仍将两个方法交给回退处理器，未限定 schema 的会话 SQL 可能操作重复表 | 两种真库正式网关、原生 SDK 和 Chrome WASM、Vault 故障与身份 outbox 合同 | [详情](docs/bugfix/BugFix-20261127-im-public-device-token-rpcs.md) |
