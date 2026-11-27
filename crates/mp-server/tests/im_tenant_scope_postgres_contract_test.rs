@@ -9,6 +9,9 @@
 //!   inside `TenantTx`; cross-tenant writes are rejected.
 #![cfg(feature = "diesel-backend")]
 
+#[allow(dead_code)]
+#[path = "support/device_token_endpoint_sql_contract.rs"]
+mod device_token_contract;
 #[path = "support/pg_test_db.rs"]
 mod pg_test_db;
 
@@ -19,9 +22,12 @@ use diesel::{Connection, PgConnection, QueryableByName, RunQueryDsl};
 use mp_server::repository::dialog_repository::DialogRepository;
 use mp_server::repository::diesel_impl::tenant_tx::{current_tenant, resolve_app_tenant};
 use mp_server::repository::diesel_impl::{
-    DieselDialogRepository, DieselMessageRepository, TenantTx,
+    DieselDeviceTokenEndpointRepository, DieselDialogRepository, DieselMessageRepository, TenantTx,
 };
-use mp_server::repository::{HistoryDeleteScope, MessageRepository, RepositoryError};
+use mp_server::repository::{
+    DeviceTokenEndpointRepository, DeviceTokenOwnerRelation, HistoryDeleteScope, MessageRepository,
+    RepositoryError,
+};
 use std::sync::{Arc, Mutex};
 use uuid::Uuid;
 
@@ -274,6 +280,89 @@ fn rls_shows_only_the_transaction_tenant_to_ab_im_app_and_rejects_cross_tenant_w
         1,
         "nothing written"
     );
+}
+
+/// Checks that endpoint material, owners, locks and outbox rows share the same tenant policy.
+#[tokio::test]
+async fn should_hide_other_tenants_push_tokens_and_delivery_records() {
+    let url = pg_test_db::fresh_database_url("push_token_rls");
+    let mut conn = PgConnection::establish(&url).unwrap();
+    let pool = Pool::builder()
+        .max_size(1)
+        .build(ConnectionManager::<PgConnection>::new(url))
+        .unwrap();
+    let repository = DieselDeviceTokenEndpointRepository::new(pool);
+    let a = device_token_contract::key(501, 2, true, "same-fixture-token-hash");
+    let b = device_token_contract::key(502, 2, true, "same-fixture-token-hash");
+    let caller = DeviceTokenOwnerRelation {
+        user_id: 91,
+        device_id: 92,
+    };
+    for key in [&a, &b] {
+        bind_app(&mut conn, key.tenant_id, key.app_id);
+        repository
+            .register(device_token_contract::request(key.clone(), caller))
+            .await
+            .unwrap();
+    }
+
+    let tables = [
+        "device_token_endpoints",
+        "device_token_endpoint_owners",
+        "device_token_endpoint_locks",
+        "device_token_endpoint_outbox",
+    ];
+    conn.batch_execute("SET ROLE ab_im_app").unwrap();
+    for table in tables {
+        assert_eq!(
+            count(
+                &mut conn,
+                &format!("SELECT count(*) AS n FROM ab_im.{table}")
+            ),
+            0,
+            "{table} without a tenant"
+        );
+    }
+    for (own, foreign) in [(&a, &b), (&b, &a)] {
+        TenantTx::run_for_app(&mut conn, own.app_id, |db, tenant| {
+            assert_eq!(tenant, own.tenant_id);
+            for table in tables {
+                assert_eq!(
+                    count(
+                        db,
+                        &format!(
+                            "SELECT count(*) AS n FROM ab_im.{table} WHERE app_id = {}",
+                            own.app_id
+                        )
+                    ),
+                    1,
+                    "{table} own tenant"
+                );
+                assert_eq!(
+                    count(
+                        db,
+                        &format!(
+                            "SELECT count(*) AS n FROM ab_im.{table} WHERE tenant_id = '{}'",
+                            foreign.tenant_id
+                        )
+                    ),
+                    0,
+                    "{table} foreign tenant"
+                );
+                assert_eq!(
+                    diesel::sql_query(format!(
+                        "DELETE FROM ab_im.{table} WHERE tenant_id = '{}'",
+                        foreign.tenant_id
+                    ))
+                    .execute(db)?,
+                    0,
+                    "{table} foreign delete"
+                );
+            }
+            Ok(())
+        })
+        .unwrap();
+    }
 }
 
 /// Exercises legacy dialog entry points on the same restricted connection captured by Diesel.
