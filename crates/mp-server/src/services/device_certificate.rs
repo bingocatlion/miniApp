@@ -58,15 +58,24 @@ impl DeviceCertificateService {
 
     /// Resolves the presented SDK token and signs a public device certificate.
     pub async fn issue(&self, presented: &str) -> Result<String, JsonApiError> {
-        let result = self.issue_for_session(presented).await;
+        let Some(digest) = OpaqueToken::presented_hash(TokenPrefix::DeviceSession, presented)
+        else {
+            let result = Err(JsonApiError::new(ErrorCode::OAuthTokenRevoked));
+            device_certificate_metrics::record_issue(&result);
+            return result;
+        };
+        self.issue_from_digest(digest).await
+    }
+
+    /// Issues a certificate using the validated device bearer digest held by the OAuth handler.
+    pub(crate) async fn issue_from_digest(&self, digest: [u8; 32]) -> Result<String, JsonApiError> {
+        let result = self.issue_for_session(digest).await;
         device_certificate_metrics::record_issue(&result);
         result
     }
 
     /// Checks current binding authority before obtaining the platform signature.
-    async fn issue_for_session(&self, presented: &str) -> Result<String, JsonApiError> {
-        let digest = OpaqueToken::presented_hash(TokenPrefix::DeviceSession, presented)
-            .ok_or_else(|| JsonApiError::new(ErrorCode::OAuthTokenRevoked))?;
+    async fn issue_for_session(&self, digest: [u8; 32]) -> Result<String, JsonApiError> {
         let now = self.clock.now();
         let pool = self.pool.clone();
         let (authority, current) = tokio::task::spawn_blocking(move || {

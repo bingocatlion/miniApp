@@ -19,6 +19,8 @@ pub mod host_session;
 #[cfg(feature = "diesel-backend")]
 pub mod host_signature;
 pub mod idempotent;
+#[cfg(all(feature = "im", feature = "diesel-backend"))]
+mod im_credentials;
 #[cfg(feature = "diesel-backend")]
 mod issuer_host;
 #[cfg(feature = "diesel-backend")]
@@ -151,6 +153,10 @@ pub fn configure(
                 #[cfg(all(feature = "diesel-backend", feature = "im"))]
                 if *surface == Surface::Tenant && chains.features.im {
                     push_credentials::mount(c, prefix, chains.console.permissions.clone());
+                }
+                #[cfg(all(feature = "im", feature = "diesel-backend"))]
+                if *surface == Surface::Oauth && *prefix == "/oauth2" && chains.features.im {
+                    im_credentials::mount(c, prefix);
                 }
                 mount(*surface, prefix, c)
             })

@@ -152,7 +152,7 @@ impl Handle<OauthSessionMe> for ReadSession {
 }
 
 /// Validates the single Device authorization header without retaining the bearer string.
-fn session_digest(request: &HttpRequest) -> Option<[u8; 32]> {
+pub(super) fn session_digest(request: &HttpRequest) -> Option<[u8; 32]> {
     let mut headers = request.headers().get_all(AUTHORIZATION);
     let token = headers.next()?.to_str().ok()?.strip_prefix("Device ")?;
     if headers.next().is_some() {

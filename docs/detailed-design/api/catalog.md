@@ -166,7 +166,7 @@
 | `oauth.userinfo` | `GET /oauth2/userinfo` | 用户 token | 按 scope：`sub, name, picture, locale, phone_number?, email?, unionid?` |
 | `oauth.device.challenge` | `POST /oauth2/device:challenge` | Host Key 签名 | `{device_key_ref}` → `{challenge, expires_in}`（设备私钥签名挑战） |
 | `oauth.device.session` | `POST /oauth2/device:session` | Host Key 签名 + 设备签名 | `{device_key_ref, challenge, signature, host_user_token?}` → `{device_session: mpdv_…, expires_in, user_ref?}`；source=host 时用 `host_user_token` 绑定用户 |
-| `oauth.im.credentials` | `POST /oauth2/im:credentials` | 设备会话 `Device mpdv_…`（已绑定 mp_user；F 主路径）或用户 token（`im.session`，MVP3 起）（ADR-0001） | → `{protocol_token, expires_in, im_app_id, im_user_id, im_device_id, endpoint, wire_major, server_static_key, device_certificate}`（证书见 ADR-0003）；`protocol_token` 为 JWT `aud=mp-im`、TTL 900s（feature im） |
+| `oauth.im.credentials` | `POST /oauth2/im:credentials` | 设备会话 `Device mpdv_…`（已绑定 mp_user；F 主路径）或用户 token（`im.session`，MVP3 起）（ADR-0001） | → `{protocol_token, expires_in, im_app_id, im_user_id, im_device_id, endpoint, wire_major, server_static_key, device_certificate?}`（租户启用 P2P 时返回证书，见 ADR-0003）；`protocol_token` 为 JWT `aud=mp-im`、TTL 900s（feature im） |
 | `oauth.native.register`、`oauth.native.login`、`oauth.native.otp` | `POST /oauth2/native:register`、`POST /oauth2/native:login`、`POST /oauth2/native:otp` | 设备会话 | 平台原生账号（source=native）；`{login_id, password \| otp}` → 设备用户绑定 |
 | `oauth.session.me`、`oauth.session.logout` | `GET /oauth2/session`、`POST /oauth2/session:logout` | 设备会话 | SDK 用户会话 |
 

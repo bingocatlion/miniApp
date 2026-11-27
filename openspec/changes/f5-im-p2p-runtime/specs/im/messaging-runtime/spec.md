@@ -44,6 +44,8 @@
 ### Requirement: IM 连接凭据只能由平台身份换取
 `oauth.im.credentials`（`POST /oauth2/im:credentials`）SHALL 接受已绑定用户的设备会话 `Authorization: Device mpdv_…`，或 scope 含 `im.session` 的用户 token `mpat_`，并签发协议连接凭据 `{protocol_token, expires_in, im_app_id, im_user_id, im_device_id, endpoint, wire_major, server_static_key, device_certificate}`。`expires_in` 默认 900 秒（`IM_CREDENTIAL_TTL_SECS`）。设备证书依 ADR-0003 签发。
 
+租户关闭 P2P 时，签发普通 IM 连接凭据并省略 `device_certificate`。
+
 #### Scenario: 设备会话换取凭据
 - **WHEN** 宿主用户 A 的设备会话 `mpdv_`（已经 `dist.host_sessions.issue` 绑定 `mp_user`）调用 `oauth.im.credentials`
 - **THEN** 返回 200，`data` 含 `protocol_token`、`expires_in=900`、正数 `im_app_id`、`im_user_id`、`im_device_id`，`endpoint` 以 `wss://` 开头

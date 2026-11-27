@@ -40,6 +40,15 @@ async fn call(
     (status, atest::read_body_json(res).await)
 }
 
+/// The enabled credential route runs OAuth authentication before issuing a protocol token.
+#[cfg(all(feature = "im", feature = "diesel-backend"))]
+#[actix_web::test]
+async fn should_require_device_credentials_when_im_is_enabled() {
+    let (status, body) = call(switches(false, false), POST, "/oauth2/im:credentials", None).await;
+    assert_eq!((status, body["code"].as_i64()), (401, Some(1102)));
+    assert_eq!(body["error"], "invalid_request");
+}
+
 fn switches(search: bool, analytics: bool) -> FeatureSwitches {
     FeatureSwitches {
         im: cfg!(feature = "im"),

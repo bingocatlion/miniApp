@@ -41,7 +41,8 @@
 - [x] 3.3 实现 IM 标识派生（design D5）：并发安全分配 `user_map`，通过租户与宿主范围按需读取平台用户资料，`im_device_id` 由 `device_key.id` 派生并登记 `ab_im.device_ids`；验证 `should_allocate_single_im_user_when_concurrent_first_requests`（10 并发）与 `should_derive_same_device_id_when_same_device_key` 通过
   - 2026-11-25 已按用户确认的 ADR-0001 改用租户 HMAC。PG17 通过固定向量、旧 ID 复用及并发登记。
   - 2026-11-27 用户确认按需读取平台资料。0125 通过十并发单映射、旧版 ID 冲突和跨租户拒绝验收。`users.getFullUser` 实读平台最新昵称，验证跨宿主拒绝和角色授权。共 26 项回归通过，详见 [映射与资料验收](../../../docs/bugfix/BugFix-20261127-im-platform-user-mapping.md)。
-- [ ] 3.4 实现 `oauth.im.credentials` 设备会话路径：校验 `mpdv_` 已绑定 `mp_user`，签发 `aud=mp-im`、TTL 900s 的 `protocol_token`，返回 spec 所列字段；验证 L2 `should_issue_im_credentials_when_device_session_bound` 通过。依赖：f3 任务 6.1（租户密钥）、7.6、7.7（设备会话）、8.1、8.2（终端用户映射）；任务 1.3、3.3
+- [x] 3.4 实现 `oauth.im.credentials` 设备会话路径：校验 `mpdv_` 已绑定 `mp_user`，签发 `aud=mp-im`、TTL 900s 的 `protocol_token`，返回 spec 所列字段；验证 L2 `should_issue_im_credentials_when_device_session_bound` 通过。依赖：f3 任务 6.1（租户密钥）、7.6、7.7（设备会话）、8.1、8.2（终端用户映射）；任务 1.3、3.3
+  - 2026-11-27 使用 PG17.12 和实际 Auth 进程验证签发、短期会话、稳定 ID、JWT 验签和证书条件返回。用户确认关闭 P2P 时省略设备证书。见 [签发验收](../../../docs/bugfix/BugFix-20261127-im-device-credential-issuance.md)。
 - [ ] 3.5 实现用户 token 路径（`mpat_` 且 scope 含 `im.session`，缺 scope 返回 3801）；验证 L2 两个用例通过（测试用 token 由 `test_support` 直接写 `mp_auth.access_token`）
 - [ ] 3.6 实现失败关闭条件：未绑定用户 3801 `account_not_bound`、设备 / 会话吊销 3414、宿主未开通 3800 `host_not_enabled`、租户禁用 `im.session` 3801 `tenant_disabled`、租户封禁 1301；验证 `rstest` 表驱动 5 个 case 全绿且失败时 `user_map` 无新行
 - [ ] 3.7 以 `PlatformSessionAuthenticator` 替换 `BackendSessionAuthenticator`（design D4）：认证与 resume 均检查 `device_session` / `access_token` 未吊销未过期，存储故障返回 `UNAVAILABLE` 1000ms；验证 `wire2_auth` 单测与握手集成测试（Noise_XK、过期 token 被拒）通过

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Owl API",
-    "version": "6bc8c742",
+    "version": "be6b32d0",
     "description": "Generated from docs/detailed-design/api/catalog.md. Do not edit.",
     "license": {
       "name": "Proprietary",
@@ -17574,8 +17574,7 @@
           "im_device_id",
           "endpoint",
           "wire_major",
-          "server_static_key",
-          "device_certificate"
+          "server_static_key"
         ],
         "type": "object"
       },

@@ -308,6 +308,11 @@ BEGIN
     GRANT USAGE ON SCHEMA mp_im TO mp_auth_app;
     GRANT EXECUTE ON FUNCTION mp_im.allocate_protocol_user(uuid,uuid) TO mp_auth_app;
   END IF;
+  IF to_regprocedure('mp_im.prepare_device_credentials(uuid,bytea,uuid,mp_platform.environment,bigint,timestamptz)') IS NOT NULL THEN
+    REVOKE EXECUTE ON FUNCTION mp_im.prepare_device_credentials(uuid,bytea,uuid,mp_platform.environment,bigint,timestamptz) FROM mp_im_app;
+    GRANT USAGE ON SCHEMA mp_im TO mp_auth_app;
+    GRANT EXECUTE ON FUNCTION mp_im.prepare_device_credentials(uuid,bytea,uuid,mp_platform.environment,bigint,timestamptz) TO mp_auth_app;
+  END IF;
   IF to_regprocedure('mp_im.read_protocol_user_profile(uuid,bigint,bigint)') IS NOT NULL THEN
     GRANT USAGE ON SCHEMA mp_im TO ab_im_app;
     GRANT EXECUTE ON FUNCTION mp_im.read_protocol_user_profile(uuid,bigint,bigint) TO ab_im_app;

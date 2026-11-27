@@ -21,6 +21,8 @@ changes: [f3-identity-base, f5-im-p2p-runtime]
 2. 分发面租户挂起：签名中间件只记录租户状态，不拒绝；路由声明策略。`dist.launch.check` 返回 200 `allowed=false, reason=suspended`；`dist.manifest.get` 返回 3301 `MiniAppDelisted`（dimina 因此保持本地包，由 launch.check 拒绝启动）；其余分发与授权中心路由返回 1301。
 3. 设备挑战过期、已用或签名不符，返回 3411 `OAuthInvalidGrant`，`details.reason ∈ {challenge_invalid, signature_invalid}`（过期与已用合并为 `challenge_invalid`，不泄露区别）。
 
+2026-11-27 补充决定。租户关闭 P2P 时，普通 IM 继续签发连接凭据，响应省略 `device_certificate`。
+
 ## 被否决的方案
 
 - 新增 `mp_auth.device_cert` 表与 `oauth.device.cert` 方法：直观但要改 schema 与 catalog，而在线状态校验已满足吊销时限；若将来需要审计，可追加表而不改校验语义。

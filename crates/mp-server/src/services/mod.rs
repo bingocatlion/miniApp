@@ -43,6 +43,8 @@ pub mod file_quota;
 pub mod host_app;
 #[cfg(all(feature = "diesel-backend", feature = "redis-cache"))]
 pub(crate) mod host_key_cache;
+#[cfg(all(feature = "im", feature = "diesel-backend"))]
+pub mod im_credentials;
 #[cfg(feature = "diesel-backend")]
 pub mod launch_check;
 #[cfg(feature = "diesel-backend")]

@@ -27,8 +27,6 @@ pub fn register_platform_device_id(
 ) -> Result<i64, crate::repository::RepositoryError> {
     use crate::repository::RepositoryError;
     use diesel::sql_types::{BigInt, Uuid as SqlUuid};
-    use hmac::{Hmac, Mac};
-    use sha2::Sha256;
 
     #[derive(QueryableByName)]
     struct ReservedDeviceId {
@@ -36,17 +34,7 @@ pub fn register_platform_device_id(
         device_id: i64,
     }
 
-    if device_key_id.is_nil() {
-        return Err(RepositoryError::Validation(
-            "invalid platform device key".into(),
-        ));
-    }
-    let mut mac = Hmac::<Sha256>::new_from_slice(tenant_key).expect("HMAC accepts a 32-byte key");
-    mac.update(b"imdev\0");
-    mac.update(device_key_id.as_bytes());
-    let mut prefix = [0_u8; 8];
-    prefix.copy_from_slice(&mac.finalize().into_bytes()[..8]);
-    let device_id = (i64::from_be_bytes(prefix) & i64::MAX).max(1);
+    let device_id = derive_platform_device_id(device_key_id, tenant_key)?;
     tracing::debug!(device_id, "reserving platform IM device ID");
 
     let now = PostgresServerStorageAdapter::now_ts();
@@ -86,6 +74,27 @@ pub fn register_platform_device_id(
             "IM device ID is already reserved".into(),
         ))
     }
+}
+
+/// Derives the ADR-0001 candidate, leaving collision and legacy binding handling to the database.
+#[cfg(feature = "diesel-backend")]
+pub(crate) fn derive_platform_device_id(
+    device_key_id: uuid::Uuid,
+    tenant_key: &[u8; 32],
+) -> Result<i64, crate::repository::RepositoryError> {
+    use hmac::{Hmac, Mac};
+    use sha2::Sha256;
+    if device_key_id.is_nil() {
+        return Err(crate::repository::RepositoryError::Validation(
+            "invalid platform device key".into(),
+        ));
+    }
+    let mut mac = Hmac::<Sha256>::new_from_slice(tenant_key).expect("HMAC accepts a 32-byte key");
+    mac.update(b"imdev\0");
+    mac.update(device_key_id.as_bytes());
+    let mut prefix = [0_u8; 8];
+    prefix.copy_from_slice(&mac.finalize().into_bytes()[..8]);
+    Ok((i64::from_be_bytes(prefix) & i64::MAX).max(1))
 }
 
 /// Protocol (device/handshake) storage backend.

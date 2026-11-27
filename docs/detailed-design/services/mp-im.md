@@ -80,6 +80,20 @@ IM 协议世界的主键是 `(app_id: i64, user_id: i64, device_id: i64)`。映�
 
 例如，宿主 701 的平台用户将昵称从“旧昵称”改为“新昵称”后，认证连接用原 IM 用户 ID 调用 `users.getFullUser`，即可读取新昵称。查询根据连接的租户和宿主进行核验，宿主型账号必须属于该宿主，原生账号必须有该宿主内的活跃设备。IM 角色只执行限界查询，返回字段为展示昵称。核心账号表位置沿用 ADR-0007。
 
+### 3.1 设备会话换取 IM 凭据
+
+授权中心用 `Device mpdv_…` 查找当前有效的设备会话，并按服务配置的 `production` 或 `sandbox` 环境选择同宿主的 IM 应用。迁移 0126 在一次租户事务内复核会话，绑定不透明授权引用，并登记 IM 用户和设备号。JWT 的 `aud` 为 `mp-im`，同一设备会话的签发结果复用授权引用，每次签发生成独立的 `jti`。剩余设备或宿主会话不足 900 秒时缩短 JWT，有效期通过 `expires_in` 返回。
+
+返回包括 WSS 地址、十六进制 Noise 静态公钥和协议版本 `"2"`。设备证书在 P2P 启用时随响应下发。P2P 停用时继续签发 IM JWT，响应省略证书。
+
+```sh
+curl --request POST "${OAUTH_BASE_URL}/oauth2/im:credentials" \
+  --header "Authorization: Device ${DEVICE_SESSION}" \
+  --header 'Content-Type: application/json' --data '{}'
+```
+
+授权中心进程用 `IM_WIRE2_ENDPOINT` 启用签发服务。设置 `IM_WIRE2_SERVER_PUBLIC_KEY` 为目标网关当前公钥并用 `IM_CREDENTIAL_ENVIRONMENT` 指定环境，默认 `production`。同进程运行 Wire2 时会核对公钥一致。将 32 字节独立签名密钥的 KMS 信封编码为 Base64 后写入 `JWT_SECRET_IM`，并通过 `IM_JWT_WRAP_KEY_REF` 选择解封密钥。租户派生与设备证书继续使用 `KMS_TENANT_KEY_WRAP_REF` 和 `DEVICE_CERT_SIGNING_KEY_REF`。返回设置 `Cache-Control: no-store`。
+
 ## 4. 授权与配额
 
 - 用户侧：SDK 进入小程序客服页前，小程序必须已获 `im.session` scope（consent）；无 → `ImSessionNotAllowed`（3801）。用户撤销 consent → 撤销链 R1 附加动作：关闭该会话（不删历史，用户端隐藏）。

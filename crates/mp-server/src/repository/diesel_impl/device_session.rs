@@ -56,6 +56,24 @@ pub(crate) struct DeviceCertificateAuthority {
     pub p2p_disabled: bool,
 }
 
+/// The IM identity reserved in the same transaction as the authoritative device-session check.
+#[cfg(feature = "im")]
+#[derive(QueryableByName)]
+pub(crate) struct PreparedImDeviceCredentials {
+    #[diesel(sql_type = Nullable<Text>)]
+    pub denial: Option<String>,
+    #[diesel(sql_type = Nullable<SqlUuid>)]
+    pub auth_session_id: Option<Uuid>,
+    #[diesel(sql_type = Nullable<diesel::sql_types::BigInt>)]
+    pub im_app_id: Option<i64>,
+    #[diesel(sql_type = Nullable<diesel::sql_types::BigInt>)]
+    pub im_user_id: Option<i64>,
+    #[diesel(sql_type = Nullable<diesel::sql_types::BigInt>)]
+    pub im_device_id: Option<i64>,
+    #[diesel(sql_type = Nullable<Timestamptz>)]
+    pub expires_at: Option<DateTime<Utc>>,
+}
+
 /// Current device proof key and the tenant's authority for a requested issuer hostname.
 #[derive(QueryableByName)]
 pub struct DeviceProofAuthority {
@@ -190,7 +208,7 @@ impl DeviceSessionRepository {
         now: DateTime<Utc>,
     ) -> Result<Option<DeviceSessionBinding>, RepositoryError> {
         let rows = diesel::sql_query("SELECT * FROM mp_auth.resolve_device_session($1, $2)")
-            .bind::<Binary, _>(digest.as_slice())
+            .bind::<Binary, _>(RedactedBind(digest.as_slice()))
             .bind::<Timestamptz, _>(now)
             .load::<DeviceSessionBinding>(conn)?;
         let active = match rows.as_slice() {
@@ -202,6 +220,29 @@ impl DeviceSessionRepository {
             "platform device session lookup resolved"
         );
         Ok(active)
+    }
+
+    /// Rechecks the device session and reserves the credentials inside the caller's transaction.
+    #[cfg(feature = "im")]
+    pub(crate) fn prepare_im_credentials(
+        conn: &mut PgConnection,
+        binding: &DeviceSessionBinding,
+        digest: &[u8; 32],
+        environment: &str,
+        candidate: i64,
+        now: DateTime<Utc>,
+    ) -> Result<PreparedImDeviceCredentials, RepositoryError> {
+        use diesel::sql_types::BigInt;
+        Ok(diesel::sql_query(
+            "SELECT * FROM mp_im.prepare_device_credentials($1, $2, $3, $4::mp_platform.environment, $5, $6)",
+        )
+        .bind::<SqlUuid, _>(binding.tenant_id)
+        .bind::<Binary, _>(RedactedBind(digest.as_slice()))
+        .bind::<SqlUuid, _>(binding.device_key_id)
+        .bind::<Text, _>(environment)
+        .bind::<BigInt, _>(candidate)
+        .bind::<Timestamptz, _>(now)
+        .get_result(conn)?)
     }
 
     /// Reuses live device authority and loads the public key and current P2P policy.

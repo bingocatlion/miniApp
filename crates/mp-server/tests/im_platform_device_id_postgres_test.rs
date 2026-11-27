@@ -280,6 +280,268 @@ fn owner(conn: &mut PgConnection, device_id: i64) -> Option<Uuid> {
         .device_key_id
 }
 
+/// Exercises the generated OAuth route with an actual bound device, certificate and IM JWT.
+#[actix_web::test]
+async fn should_issue_im_credentials_when_device_session_bound() {
+    use std::{collections::BTreeSet, sync::Arc};
+
+    use actix_web::{http::header, test, web, App};
+    use chrono::{DateTime, Duration, Utc};
+    use diesel::r2d2::{ConnectionManager as PoolManager, Pool};
+    use ed25519_dalek::{Signature, SigningKey, VerifyingKey};
+    use jsonwebtoken::{decode, Algorithm, DecodingKey, Validation};
+    use mp_kernel::{device_certificate::SignedDeviceCertificate, ids::PublicIdKind};
+    use mp_server::{
+        config::AppConfig,
+        repository::diesel_impl::{
+            device_binding::DeviceBindingRepository,
+            device_key::DeviceScope,
+            device_session::{DeviceSessionProof, DeviceSessionRepository},
+            host_session::{HostSessionRepository, HostSessionRequest},
+        },
+        roles::Surface,
+        security::kms::LocalKmsEnvelope,
+        services::{
+            device_certificate::DeviceCertificateService,
+            im_credentials::{ImCredentialService, ImCredentialSettings},
+            tenant_key::TenantKeyService,
+        },
+        surfaces::{self, device_session::DeviceSessionVerifier, SurfaceChains},
+        worker::Clock,
+    };
+
+    struct FixedClock(DateTime<Utc>);
+    impl Clock for FixedClock {
+        fn now(&self) -> DateTime<Utc> {
+            self.0
+        }
+    }
+
+    let url = pg_test_db::fresh_database_url("im_credentials_oauth");
+    let mut seed = PgConnection::establish(&url).unwrap();
+    let tenant = Uuid::now_v7();
+    let host = Uuid::now_v7();
+    let device = Uuid::now_v7();
+    let public_key = SigningKey::from_bytes(&[0x42; 32])
+        .verifying_key()
+        .to_bytes();
+    let device_public = hex::encode(public_key);
+    seed.batch_execute(&format!(
+        "INSERT INTO public.tenants(id,name,domain) VALUES ('{tenant}','IM OAuth','im-credentials.example');
+         INSERT INTO mp_identity.host_app(id,tenant_id,host_ref,name,platforms) VALUES
+           ('{host}','{tenant}','hosts_im_credentials','Credential host',ARRAY['web']);
+         INSERT INTO ab_im.tenant_app_id_mappings (tenant_id, app_id, ab_app_id, environment)
+         VALUES ('{tenant}', 714, '{host}', 'production'), ('{tenant}', 715, '{host}', 'sandbox');
+         INSERT INTO mp_auth.device_key (id,tenant_id,host_app_id,device_hash,public_key)
+         VALUES ('{device}','{tenant}','{host}',decode(repeat('01',32),'hex'),decode('{device_public}','hex'));"
+    )).unwrap();
+    let restricted = format!("{url}&options=-c%20role%3Dmp_auth_app");
+    let mut auth = PgConnection::establish(&restricted).unwrap();
+    let pool = Pool::builder()
+        .max_size(3)
+        .build(PoolManager::new(restricted))
+        .unwrap();
+    let now = DateTime::from_timestamp(Utc::now().timestamp() + 5, 0).unwrap();
+    let started = now - Duration::seconds(2);
+    let clock = Arc::new(FixedClock(now));
+    let scope = DeviceScope {
+        tenant_id: tenant,
+        host_app_id: host,
+    };
+    let guest = DeviceSessionRepository::issue(
+        &mut auth,
+        scope,
+        DeviceSessionProof {
+            device_key_id: device,
+            public_key: &public_key,
+            host_session_id: None,
+        },
+        started,
+    )
+    .unwrap();
+    let host_token = HostSessionRepository::issue(
+        &mut auth,
+        scope,
+        HostSessionRequest {
+            host_user_id: "test-im-account",
+            profile: None,
+            ttl_secs: None,
+        },
+        started,
+    )
+    .unwrap();
+    let session = DeviceBindingRepository::issue(
+        &mut auth,
+        scope,
+        device,
+        &public_key,
+        Some(&host_token.token.hash()),
+        started,
+    )
+    .unwrap();
+    let user = session.user_id.unwrap();
+
+    let keys = tempfile::tempdir().unwrap();
+    let envelope_file = keys.path().join("wrapper");
+    let cert_file = keys.path().join("certificate");
+    std::fs::write(&envelope_file, [0x17; 32]).unwrap();
+    std::fs::write(&cert_file, [0x31; 32]).unwrap();
+    let kms = Arc::new(LocalKmsEnvelope::from_file("development", &envelope_file).unwrap());
+    let config = AppConfig::load_from(
+        keys.path(),
+        &[
+            ("KMS_BACKEND".into(), "local".into()),
+            (
+                "DEVICE_CERT_SIGNING_KEY_REF".into(),
+                format!("local:{}", cert_file.display()),
+            ),
+        ]
+        .into_iter()
+        .collect(),
+    )
+    .unwrap();
+    let signer = Arc::new(
+        config
+            .kms
+            .open_device_certificate_key("development")
+            .unwrap()
+            .unwrap(),
+    );
+    let certificate_key = VerifyingKey::from_bytes(
+        &mp_server::security::kms::DeviceCertificateSigningKey::public_key(signer.as_ref()),
+    )
+    .unwrap();
+    let settings = ImCredentialSettings::new(
+        "wss://im.example.test/ws".to_string(),
+        [0x61; 32],
+        "production",
+        900,
+    )
+    .unwrap();
+    let secret = [0x29; 32];
+    let issuer = ImCredentialService::new(
+        pool.clone(),
+        TenantKeyService::new(pool.clone(), kms, "tenant-test-wrap"),
+        DeviceCertificateService::new(pool.clone(), signer, clock.clone()),
+        &secret,
+        settings,
+        clock.clone(),
+    );
+    let mut chains = SurfaceChains::offline();
+    chains.features.im = true;
+    let served = BTreeSet::from([Surface::OAuth]);
+    let app = test::init_service(
+        App::new()
+            .app_data(web::Data::new(DeviceSessionVerifier::new(pool, clock)))
+            .app_data(web::Data::new(issuer))
+            .configure(|cfg| surfaces::configure(cfg, &served, &chains, surfaces::mount_all)),
+    )
+    .await;
+    let request = |bearer: &str| {
+        test::TestRequest::post()
+            .uri("/oauth2/im:credentials")
+            .insert_header((header::AUTHORIZATION, format!("Device {bearer}")))
+            .set_json(serde_json::json!({}))
+            .to_request()
+    };
+    let denied = test::call_service(&app, request(guest.token.expose())).await;
+    assert_eq!(denied.status().as_u16(), 403);
+    let denied: serde_json::Value = test::read_body_json(denied).await;
+    assert_eq!(denied["code"], 3801);
+    assert_eq!(denied["details"]["reason"], "account_not_bound");
+
+    let response = test::call_service(&app, request(session.token.expose())).await;
+    let status = response.status().as_u16();
+    assert_eq!(
+        response.headers().get(header::CACHE_CONTROL).unwrap(),
+        "no-store"
+    );
+    let response: serde_json::Value = test::read_body_json(response).await;
+    assert_eq!(status, 200, "{}", response["error_key"]);
+    let response = &response["data"];
+    assert_eq!(response["endpoint"], "wss://im.example.test/ws");
+    assert_eq!(response["server_static_key"], hex::encode([0x61; 32]));
+    assert_eq!(response["wire_major"], "2");
+    assert_eq!(response["im_app_id"], "714");
+    assert_eq!(response["expires_in"], 900);
+
+    let mut validation = Validation::new(Algorithm::HS256);
+    validation.set_audience(&["mp-im"]);
+    let read_jwt = |data: &serde_json::Value| {
+        decode::<serde_json::Value>(
+            data["protocol_token"].as_str().unwrap(),
+            &DecodingKey::from_secret(&secret),
+            &validation,
+        )
+        .unwrap()
+        .claims
+    };
+    let claims = read_jwt(response);
+    assert_eq!(claims["aud"], "mp-im");
+    assert_eq!(
+        claims["exp"].as_i64().unwrap() - claims["iat"].as_i64().unwrap(),
+        900
+    );
+    assert_eq!(claims["sub"], response["im_user_id"]);
+    assert_eq!(claims["tenant_id"], tenant.to_string());
+    assert_eq!(claims["device_key_id"], device.to_string());
+    assert_eq!(
+        claims["device_id"].as_i64().unwrap().to_string(),
+        response["im_device_id"]
+    );
+    assert!(!claims.to_string().contains("token_hash"));
+    let certificate =
+        SignedDeviceCertificate::decode(response["device_certificate"].as_str().unwrap()).unwrap();
+    certificate_key
+        .verify_strict(
+            &certificate.payload.signing_input(),
+            &Signature::from_bytes(&certificate.signature),
+        )
+        .unwrap();
+    assert_eq!(
+        certificate.payload.claims().user_ref,
+        PublicIdKind::EndUser.encode(user.as_u128())
+    );
+    seed.batch_execute(&format!(
+        "INSERT INTO mp_saas.tenant_settings (tenant_id, auth_policy) VALUES ('{tenant}', '{{\"disabled_scopes\":[\"p2p\"]}}');"
+    )).unwrap();
+    let repeated = test::call_service(&app, request(session.token.expose())).await;
+    assert_eq!(repeated.status().as_u16(), 200);
+    let repeated: serde_json::Value = test::read_body_json(repeated).await;
+    let repeated = &repeated["data"];
+    assert!(repeated.get("device_certificate").is_none());
+    for field in ["im_app_id", "im_user_id", "im_device_id"] {
+        assert_eq!(response[field], repeated[field]);
+    }
+    let repeated = read_jwt(repeated);
+    assert_eq!(claims["auth_session_id"], repeated["auth_session_id"]);
+    assert_ne!(claims["jti"], repeated["jti"]);
+
+    let host_expiry = now + Duration::seconds(45);
+    seed.batch_execute(&format!(
+        "UPDATE mp_dist.host_session SET expires_at = '{host_expiry}'
+         WHERE tenant_id = '{tenant}' AND user_id = '{user}';"
+    ))
+    .unwrap();
+    let short = test::call_service(&app, request(session.token.expose())).await;
+    assert_eq!(short.status().as_u16(), 200);
+    let short: serde_json::Value = test::read_body_json(short).await;
+    assert_eq!(short["data"]["expires_in"], 45);
+    assert_eq!(
+        read_jwt(&short["data"])["exp"].as_i64(),
+        Some(host_expiry.timestamp())
+    );
+    seed.batch_execute(&format!(
+        "UPDATE mp_auth.device_session SET revoked_at = '{now}'
+         WHERE tenant_id = '{tenant}' AND device_key_id = '{device}' AND user_id = '{user}';"
+    ))
+    .unwrap();
+    let revoked = test::call_service(&app, request(session.token.expose())).await;
+    assert_eq!(revoked.status().as_u16(), 401);
+    let revoked: serde_json::Value = test::read_body_json(revoked).await;
+    assert_eq!(revoked["code"], 3414);
+}
+
 /// Confirms stable key bindings and preserves a prior legacy reservation at a colliding ID.
 #[test]
 fn should_derive_same_device_id_when_same_device_key() {

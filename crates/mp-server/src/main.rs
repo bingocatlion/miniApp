@@ -1242,6 +1242,34 @@ async fn main() -> std::io::Result<()> {
             Arc::new(worker::SystemClock),
         ))
     });
+    #[cfg(all(feature = "im", feature = "diesel-backend"))]
+    let im_credentials_runtime = if let Some(pool) = db_pool.clone().filter(|_| serves_oauth) {
+        let local_server_key = match im_runtime.as_ref() {
+            Some(runtime) => runtime
+                .integrated_messaging
+                .protocol_server()
+                .message_server()
+                .read()
+                .await
+                .key_manager()
+                .pinned_key()
+                .map(|key| key.public),
+            None => None,
+        };
+        services::im_credentials::ImCredentialService::configured(
+            pool,
+            _kms_envelope
+                .clone()
+                .map(|kms| kms as Arc<dyn security::kms::KmsEnvelope>),
+            &app_config.kms,
+            kms_run_mode,
+            local_server_key,
+        )
+        .await?
+        .map(web::Data::new)
+    } else {
+        None
+    };
     #[cfg(feature = "diesel-backend")]
     let jwks_runtime = db_pool
         .clone()
@@ -1291,6 +1319,10 @@ async fn main() -> std::io::Result<()> {
         #[cfg(feature = "diesel-backend")]
         if let Some(verifier) = &device_session_verifier {
             app = app.app_data(verifier.clone());
+        }
+        #[cfg(all(feature = "im", feature = "diesel-backend"))]
+        if let Some(runtime) = &im_credentials_runtime {
+            app = app.app_data(runtime.clone());
         }
         #[cfg(feature = "diesel-backend")]
         if let Some(runtime) = &jwks_runtime {
