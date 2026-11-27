@@ -10,7 +10,7 @@ use actix_web::{test, web, App};
 use diesel::{
     connection::SimpleConnection,
     r2d2::{ConnectionManager, Pool},
-    sql_types::{BigInt, Binary, Bool, Jsonb, Nullable, Uuid as SqlUuid},
+    sql_types::{BigInt, Binary, Bool, Jsonb, Nullable, Text, Uuid as SqlUuid},
     Connection, PgConnection, QueryableByName, RunQueryDsl,
 };
 use mp_contract::{
@@ -91,6 +91,22 @@ struct ImCredentialView {
     revision: Option<i64>,
     #[diesel(sql_type = Nullable<Binary>)]
     credential_enc: Option<Vec<u8>>,
+}
+
+#[derive(QueryableByName)]
+struct CredentialAlert {
+    #[diesel(sql_type = BigInt)]
+    recipient_user_id: i64,
+    #[diesel(sql_type = Text)]
+    title_key: String,
+    #[diesel(sql_type = Jsonb)]
+    params: Value,
+}
+
+#[derive(QueryableByName)]
+struct HostUuid {
+    #[diesel(sql_type = SqlUuid)]
+    id: uuid::Uuid,
 }
 
 struct Fixture {
@@ -540,6 +556,121 @@ async fn should_limit_push_credential_lookup_to_the_authenticated_im_app() {
         Ok(())
     })
     .unwrap();
+}
+
+/// An active host credential revision generates one scoped inbox item per active host admin.
+#[actix_web::test]
+async fn should_enqueue_one_credential_alert_for_each_active_assigned_host_admin() {
+    let mut fixture = Fixture::new();
+    let tenant = console_doubles::TENANT;
+    let foreign = uuid::Uuid::now_v7();
+    assert_eq!(
+        fixture.send(put("fixture-push-host", "apns")).await["code"],
+        0
+    );
+    fixture
+        .owner
+        .batch_execute(&format!(
+            "INSERT INTO public.tenants (id, name, domain, state)
+            VALUES ('{foreign}', 'Foreign', 'foreign-alert.test', 'active');
+         INSERT INTO public.users (id, tenant_id, username, email, password_hash, is_active)
+            VALUES (2, '{tenant}', 'other-admin', 'other@fixture.test', 'fixture', true),
+                   (3, '{tenant}', 'another-admin', 'another@fixture.test', 'fixture', true),
+                   (4, '{tenant}', 'inactive-admin', 'inactive@fixture.test', 'fixture', false),
+                   (5, '{foreign}', 'foreign-admin', 'foreign@fixture.test', 'fixture', true);
+         INSERT INTO mp_identity.host_app_admin (host_app_id, user_id)
+            SELECT id, assignee FROM mp_identity.host_app
+              CROSS JOIN unnest(ARRAY[3,4,5]::bigint[]) AS assignee
+            WHERE host_ref = 'fixture-push-host';
+         INSERT INTO mp_identity.host_app_admin (host_app_id, user_id)
+            SELECT id, 2 FROM mp_identity.host_app WHERE host_ref = 'fixture-other-host';
+         INSERT INTO ab_im.tenant_app_id_mappings (tenant_id, app_id, ab_app_id, environment)
+            SELECT tenant_id, 740, id, 'production' FROM mp_identity.host_app
+            WHERE host_ref = 'fixture-push-host';"
+        ))
+        .unwrap();
+
+    let host = diesel::sql_query(
+        "SELECT ab_app_id AS id FROM ab_im.tenant_app_id_mappings WHERE app_id = 740",
+    )
+    .get_result::<HostUuid>(&mut fixture.owner)
+    .unwrap()
+    .id;
+    fixture.owner.batch_execute("SET ROLE ab_im_app").unwrap();
+    let alert = |db: &mut PgConnection, tenant, app, expected_host, revision| {
+        diesel::sql_query(
+            "SELECT mp_im.enqueue_host_push_credential_alert($1, $2, $3, 'apns', $4) AS count",
+        )
+        .bind::<SqlUuid, _>(tenant)
+        .bind::<BigInt, _>(app)
+        .bind::<SqlUuid, _>(expected_host)
+        .bind::<BigInt, _>(revision)
+        .get_result::<RowCount>(db)
+        .map(|row| row.count)
+    };
+    assert_eq!(
+        alert(&mut fixture.owner, tenant, 740, host, 1).expect("scoped IM inbox function"),
+        0
+    );
+    assert!(fixture
+        .owner
+        .batch_execute("SELECT * FROM mp_notify.inbox_item")
+        .is_err());
+    TenantTx::run(&mut fixture.owner, foreign, |db| {
+        assert_eq!(alert(db, tenant, 740, host, 1)?, 0);
+        Ok(())
+    })
+    .unwrap();
+    TenantTx::run(&mut fixture.owner, tenant, |db| {
+        assert_eq!(alert(db, tenant, 741, host, 1)?, 0);
+        assert_eq!(alert(db, tenant, 740, foreign, 1)?, 0);
+        assert_eq!(alert(db, tenant, 740, host, 1)?, 2);
+        assert_eq!(alert(db, tenant, 740, host, 1)?, 0);
+        Ok(())
+    })
+    .unwrap();
+
+    fixture.owner.batch_execute("RESET ROLE").unwrap();
+    assert_eq!(
+        fixture.send(put("fixture-push-host", "apns")).await["data"]["revision"],
+        2
+    );
+    fixture
+        .owner
+        .batch_execute(&format!(
+            "INSERT INTO public.users (id, tenant_id, username, email, password_hash)
+            VALUES (6, '{tenant}', 'late-admin', 'late@fixture.test', 'fixture');
+         INSERT INTO mp_identity.host_app_admin (host_app_id, user_id) VALUES ('{host}', 6);"
+        ))
+        .unwrap();
+    fixture.owner.batch_execute("SET ROLE ab_im_app").unwrap();
+    TenantTx::run(&mut fixture.owner, tenant, |db| {
+        assert_eq!(alert(db, tenant, 740, host, 1)?, 0);
+        assert_eq!(alert(db, tenant, 740, host, 2)?, 3);
+        Ok(())
+    })
+    .unwrap();
+    fixture.owner.batch_execute("RESET ROLE").unwrap();
+    let notices = diesel::sql_query(
+        "SELECT recipient_user_id, title_key, params FROM mp_notify.inbox_item
+          WHERE surface = 'tenant' AND kind = 'im.push_credential_rejected' ORDER BY id",
+    )
+    .load::<CredentialAlert>(&mut fixture.owner)
+    .unwrap();
+    assert_eq!(
+        notices
+            .iter()
+            .map(|row| row.recipient_user_id)
+            .collect::<Vec<_>>(),
+        vec![1, 3, 1, 3, 6]
+    );
+    for (notice, revision) in notices.iter().zip([1, 1, 2, 2, 2]) {
+        assert_eq!(notice.title_key, "notify.im.push_credential_rejected");
+        assert_eq!(
+            notice.params,
+            json!({"host_ref":"fixture-push-host", "provider":"apns", "revision":revision})
+        );
+    }
 }
 
 /// Provider reuse follows the durable credential revision and deletion marker.

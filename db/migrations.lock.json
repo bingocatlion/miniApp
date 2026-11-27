@@ -151,6 +151,8 @@
     "im/2026-11-27-000119_0119_im_dm_read_outbox/down.sql": "73790e8124083954c1e43722e9b6f391a24f683693af5bc3b6c754367877e995",
     "im/2026-11-27-000119_0119_im_dm_read_outbox/up.sql": "d18a89c53c1ce9bccc7141305e8803064e7086ad1d8c51a621e29a8c078dbe2e",
     "im/2026-11-27-000120_0120_im_host_push_credential_lookup/down.sql": "cca4e13dbd0c9736353f607a6584020c21a383d6a75cce67565f99e580569940",
-    "im/2026-11-27-000120_0120_im_host_push_credential_lookup/up.sql": "7099ee796988c27b401ad93634e73db6d509b3d6a51793fc024bdaa861e20710"
+    "im/2026-11-27-000120_0120_im_host_push_credential_lookup/up.sql": "7099ee796988c27b401ad93634e73db6d509b3d6a51793fc024bdaa861e20710",
+    "im/2026-11-27-000121_0121_im_push_credential_inbox/down.sql": "8c2537fc5e016275665135e1239dc66b2fde4febc7cebc6218b6f1322af08d11",
+    "im/2026-11-27-000121_0121_im_push_credential_inbox/up.sql": "527e288f8a8880332aef918737fdf6c32f75fa3b02011270a1db6c8aedb9d40e"
   }
 }

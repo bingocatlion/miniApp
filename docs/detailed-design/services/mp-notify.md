@@ -104,6 +104,7 @@ Webhook（对外，catalog §8 目录）：
 | `release.*`、`app.listing_changed` | 组织 Admin+（强制下架加 TenantAdmin） | ✓ | ✓ |
 | `host_binding.requested/decided` | TenantHostAdmin / 组织 Admin | ✓ | ✓ |
 | `host_key.rotated/expiring` | TenantHostAdmin | ✓ | ✓ |
+| `im.push_credential_rejected` | 对应宿主名下的活跃 TenantHostAdmin | — | ✓ |
 | `approval.requested` | 具备审批角色的其他人 | ✓ | ✓ |
 | `tenant.application.*`、`plan.changed`、`tenant.suspended` | PlatformAdmin / TenantOwner | ✓ | ✓ |
 | `webhook.disabled` | 组织 Admin | ✓ | ✓ |

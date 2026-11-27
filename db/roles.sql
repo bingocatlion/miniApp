@@ -303,6 +303,11 @@ BEGIN
     GRANT USAGE ON SCHEMA mp_im TO ab_im_app;
     GRANT EXECUTE ON FUNCTION mp_im.read_host_push_credential(uuid,bigint,text) TO ab_im_app;
   END IF;
+  IF to_regprocedure('mp_im.enqueue_host_push_credential_alert(uuid,bigint,uuid,text,bigint)') IS NOT NULL THEN
+    REVOKE EXECUTE ON FUNCTION mp_im.enqueue_host_push_credential_alert(uuid,bigint,uuid,text,bigint) FROM mp_im_app;
+    GRANT USAGE ON SCHEMA mp_im TO ab_im_app;
+    GRANT EXECUTE ON FUNCTION mp_im.enqueue_host_push_credential_alert(uuid,bigint,uuid,text,bigint) TO ab_im_app;
+  END IF;
   IF to_regprocedure('mp_im.purge_revoked_p2p_peers(bigint)') IS NOT NULL THEN
     GRANT EXECUTE ON FUNCTION mp_im.purge_revoked_p2p_peers(bigint) TO ab_im_worker;
   END IF;

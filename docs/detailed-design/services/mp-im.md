@@ -343,6 +343,8 @@ HarmonyOS NEXT/5.x 使用 Push Kit v3。`token_type=13` 选择 Harmony，设备�
 
 供应商拒绝凭据后，首次投递和重试均记录 `terminal:credential_rejected`，保留设备令牌及宿主凭据。例如 APNs 拒绝签名时，`mp_im_push_credential_invalid_total{provider="apns"}` 加 1。FCM 的 404 仅在明确返回 `UNREGISTERED` 时清理令牌。Harmony 在 JWT 刷新后仍被拒时计入同一指标。终态和指标仅记录分类，不传递供应商正文。 [Apple APNs 响应](https://developer.apple.com/documentation/usernotifications/handling-notification-responses-from-apns) · [FCM v1 错误码](https://firebase.google.com/docs/cloud-messaging/error-codes) · [华为 Push Kit 响应](https://developer.huawei.com/consumer/en/doc/harmonyos-references-V5/push-scenariozed-api-response-V5/)
 
+迁移 0121 提供 `mp_im.enqueue_host_push_credential_alert(tenant_id, app_id, host_app_id, provider, revision)`。它核对当前租户事务、活跃宿主、协议映射及拒绝请求使用的凭据版本。若宿主 740 的 APNs 凭据版本 2 被拒，名下每位活跃管理员在 `mp_notify.inbox_item` 最多得到一条版本 2 的通知，参数仅含 `host_ref`、`provider` 和 `revision`。过期版本的响应返回零行。供应商调用后的接线及租户控制台读取由 5.7 跟踪。
+
 首次投递遇到 503 等暂时故障时，消费者按宿主租户写入待重试记录。默认等 60 秒执行第一次重试，后续分别等 120 和 240 秒。第三次仍暂时失败时立即记终态。重放同一消息和设备端点只保留原记录，已认领或已结束的任务保持原状态。原生端点重试时仍核对原端点版本。PostgreSQL 写入可用 `ab_im_app`，全局轮询使用具备 `ab_im_worker` 权限的连接。`EXTERNAL_PUSH_RETRY_WORKER_ENABLED` 默认有效，已有关闭配置可暂停消费。
 
 PostgreSQL IM 部署先应用 `im` 迁移，再启动连接数据库的 Updates 运行时。运行时要求 `search_path` 将 Updates 表解析到 `ab_im`，并校验迁移安装的表。服务登录继承 `ab_im_app`，仅在重试扫描、认领和状态更新的事务内切换到 `ab_im_worker`。例如以下 PostgreSQL 17 命令使用 `im_service_login` 表示实际服务登录。
