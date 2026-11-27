@@ -1,0 +1,1 @@
+DROP INDEX ab_im.idx_device_token_endpoint_owners_device_slot;

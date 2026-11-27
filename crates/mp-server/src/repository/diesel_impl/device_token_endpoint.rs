@@ -63,81 +63,45 @@ impl DeviceTokenEndpointRepository for DieselDeviceTokenEndpointRepository {
                     request.secret_key_version,
                 )?;
                 let existing = load_endpoint(connection, dialect, &request.key)?;
-                if request.expected_version.is_some_and(|version| {
-                    existing.as_ref().is_some_and(|row| row.version != version)
-                }) {
+                persist_registration(connection, dialect, request, existing, 1)
+            })
+        })
+        .await
+        .map_err(join_error)?
+    }
+
+    /// Applies same-device rotation under the authenticated application's tenant transaction.
+    #[cfg(feature = "diesel-backend")]
+    async fn register_for_device(
+        &self,
+        request: RegisterDeviceTokenEndpoint,
+    ) -> Result<DeviceTokenEndpoint, RepositoryError> {
+        if self.dialect != DeviceTokenEndpointSqlDialect::Postgres {
+            return Err(RepositoryError::Configuration(
+                "atomic device-token replacement is unavailable for this database backend".into(),
+            ));
+        }
+        request.validate().map_err(RepositoryError::Validation)?;
+        if request
+            .owner_snapshot
+            .iter()
+            .any(|owner| owner.device_id != request.caller.device_id)
+        {
+            return Err(RepositoryError::Validation(
+                "device-token owner device mismatch".into(),
+            ));
+        }
+        let pool = self.pool.clone();
+        tokio::task::spawn_blocking(move || {
+            let mut connection = pool.get()?;
+            ensure_schema(&mut connection, DeviceTokenEndpointSqlDialect::Postgres)?;
+            super::TenantTx::run_for_app(&mut connection, request.key.app_id, |tx, tenant_id| {
+                if request.key.tenant_id != tenant_id {
                     return Err(RepositoryError::Validation(
-                        "endpoint version conflict".into(),
+                        "device-token app scope mismatch".into(),
                     ));
                 }
-                if request.expected_version.is_some() && existing.is_none() {
-                    return Err(RepositoryError::Validation(
-                        "endpoint version conflict".into(),
-                    ));
-                }
-
-                if let Some(current) = existing.as_ref() {
-                    if current.encrypted_token == request.encrypted_token
-                        && current.token_key_version == request.token_key_version
-                        && current.encrypted_secret == request.encrypted_secret
-                        && current.secret_key_version == request.secret_key_version
-                        && current.no_muted == request.no_muted
-                        && current.owner_snapshot == request.owner_snapshot
-                    {
-                        return Ok(current.clone());
-                    }
-                }
-
-                let now = Utc::now();
-                let version = existing
-                    .as_ref()
-                    .map(|endpoint| endpoint.version.checked_add(1))
-                    .unwrap_or(Some(1))
-                    .ok_or_else(|| RepositoryError::Internal("endpoint version overflow".into()))?;
-                let created_at = existing
-                    .as_ref()
-                    .map(|endpoint| endpoint.created_at)
-                    .unwrap_or(now);
-                diesel::sql_query(upsert_endpoint_sql(dialect))
-                    .bind::<Text, _>(request.key.tenant_id.to_string())
-                    .bind::<BigInt, _>(request.key.app_id)
-                    .bind::<Integer, _>(request.key.token_type)
-                    .bind::<Bool, _>(request.key.app_sandbox)
-                    .bind::<Text, _>(&request.key.token_hash)
-                    .bind::<Binary, _>(&request.encrypted_token)
-                    .bind::<BigInt, _>(i64::from(request.token_key_version))
-                    .bind::<Nullable<Binary>, _>(request.encrypted_secret.as_deref())
-                    .bind::<Nullable<BigInt>, _>(request.secret_key_version.map(i64::from))
-                    .bind::<Bool, _>(request.no_muted)
-                    .bind::<BigInt, _>(version as i64)
-                    .bind::<Text, _>(created_at.to_rfc3339())
-                    .bind::<Text, _>(now.to_rfc3339())
-                    .execute(connection)?;
-                replace_owners(connection, dialect, &request.key, &request.owner_snapshot)?;
-                insert_outbox(
-                    connection,
-                    dialect,
-                    &request.key,
-                    version,
-                    if existing.is_some() {
-                        DeviceTokenEndpointOutboxKind::OwnerSetReplaced
-                    } else {
-                        DeviceTokenEndpointOutboxKind::Registered
-                    },
-                    now,
-                )?;
-                Ok(DeviceTokenEndpoint {
-                    key: request.key,
-                    encrypted_token: request.encrypted_token,
-                    token_key_version: request.token_key_version,
-                    encrypted_secret: request.encrypted_secret,
-                    secret_key_version: request.secret_key_version,
-                    no_muted: request.no_muted,
-                    owner_snapshot: request.owner_snapshot,
-                    version,
-                    created_at,
-                    updated_at: now,
-                })
+                register_device_slot(tx, request)
             })
         })
         .await
@@ -266,53 +230,9 @@ impl DeviceTokenEndpointRepository for DieselDeviceTokenEndpointRepository {
                         "owner snapshot conflict".into(),
                     ));
                 }
-                let version = current
-                    .version
-                    .checked_add(1)
-                    .ok_or_else(|| RepositoryError::Internal("endpoint version overflow".into()))?;
-                let now = Utc::now();
                 let mut remaining = current.owner_snapshot;
                 remaining.remove(&caller);
-                let endpoint_removed = remaining.is_empty();
-                diesel::sql_query(delete_owners_sql(dialect))
-                    .bind::<Text, _>(key.tenant_id.to_string())
-                    .bind::<BigInt, _>(key.app_id)
-                    .bind::<Integer, _>(key.token_type)
-                    .bind::<Bool, _>(key.app_sandbox)
-                    .bind::<Text, _>(&key.token_hash)
-                    .execute(connection)?;
-                let kind = if endpoint_removed {
-                    diesel::sql_query(delete_endpoint_sql(dialect))
-                        .bind::<Text, _>(key.tenant_id.to_string())
-                        .bind::<BigInt, _>(key.app_id)
-                        .bind::<Integer, _>(key.token_type)
-                        .bind::<Bool, _>(key.app_sandbox)
-                        .bind::<Text, _>(&key.token_hash)
-                        .execute(connection)?;
-                    DeviceTokenEndpointOutboxKind::EndpointRemoved
-                } else {
-                    diesel::sql_query(update_endpoint_version_sql(dialect))
-                        .bind::<BigInt, _>(version as i64)
-                        .bind::<Text, _>(now.to_rfc3339())
-                        .bind::<Text, _>(key.tenant_id.to_string())
-                        .bind::<BigInt, _>(key.app_id)
-                        .bind::<Integer, _>(key.token_type)
-                        .bind::<Bool, _>(key.app_sandbox)
-                        .bind::<Text, _>(&key.token_hash)
-                        .execute(connection)?;
-                    insert_owners(connection, dialect, &key, &remaining)?;
-                    DeviceTokenEndpointOutboxKind::OwnerRemoved
-                };
-                insert_outbox(connection, dialect, &key, version, kind, now)?;
-                if endpoint_removed {
-                    diesel::sql_query(delete_endpoint_lock_sql(dialect))
-                        .bind::<Text, _>(key.tenant_id.to_string())
-                        .bind::<BigInt, _>(key.app_id)
-                        .bind::<Integer, _>(key.token_type)
-                        .bind::<Bool, _>(key.app_sandbox)
-                        .bind::<Text, _>(&key.token_hash)
-                        .execute(connection)?;
-                }
+                persist_owner_reduction(connection, dialect, &key, current.version, &remaining)?;
                 Ok(true)
             })
         })
@@ -695,6 +615,295 @@ impl DeviceTokenEndpointRepository for DieselDeviceTokenEndpointRepository {
         )
         .await
     }
+}
+
+/// Applies a version-fenced registration after the caller has locked the endpoint.
+fn persist_registration(
+    connection: &mut crate::db::DbConnection,
+    dialect: DeviceTokenEndpointSqlDialect,
+    request: RegisterDeviceTokenEndpoint,
+    existing: Option<DeviceTokenEndpoint>,
+    initial_version: u64,
+) -> Result<DeviceTokenEndpoint, RepositoryError> {
+    if request
+        .expected_version
+        .is_some_and(|version| existing.as_ref().is_some_and(|row| row.version != version))
+    {
+        return Err(RepositoryError::Validation(
+            "endpoint version conflict".into(),
+        ));
+    }
+    if request.expected_version.is_some() && existing.is_none() {
+        return Err(RepositoryError::Validation(
+            "endpoint version conflict".into(),
+        ));
+    }
+
+    if let Some(current) = existing.as_ref() {
+        if registration_matches(current, &request) {
+            return Ok(current.clone());
+        }
+    }
+
+    let now = Utc::now();
+    let version = existing
+        .as_ref()
+        .map(|endpoint| endpoint.version.checked_add(1))
+        .unwrap_or(Some(initial_version))
+        .ok_or_else(|| RepositoryError::Internal("endpoint version overflow".into()))?;
+    let created_at = existing
+        .as_ref()
+        .map(|endpoint| endpoint.created_at)
+        .unwrap_or(now);
+    diesel::sql_query(upsert_endpoint_sql(dialect))
+        .bind::<Text, _>(request.key.tenant_id.to_string())
+        .bind::<BigInt, _>(request.key.app_id)
+        .bind::<Integer, _>(request.key.token_type)
+        .bind::<Bool, _>(request.key.app_sandbox)
+        .bind::<Text, _>(&request.key.token_hash)
+        .bind::<Binary, _>(&request.encrypted_token)
+        .bind::<BigInt, _>(i64::from(request.token_key_version))
+        .bind::<Nullable<Binary>, _>(request.encrypted_secret.as_deref())
+        .bind::<Nullable<BigInt>, _>(request.secret_key_version.map(i64::from))
+        .bind::<Bool, _>(request.no_muted)
+        .bind::<BigInt, _>(version as i64)
+        .bind::<Text, _>(created_at.to_rfc3339())
+        .bind::<Text, _>(now.to_rfc3339())
+        .execute(connection)?;
+    replace_owners(connection, dialect, &request.key, &request.owner_snapshot)?;
+    insert_outbox(
+        connection,
+        dialect,
+        &request.key,
+        version,
+        if existing.is_some() {
+            DeviceTokenEndpointOutboxKind::OwnerSetReplaced
+        } else {
+            DeviceTokenEndpointOutboxKind::Registered
+        },
+        now,
+    )?;
+    Ok(DeviceTokenEndpoint {
+        key: request.key,
+        encrypted_token: request.encrypted_token,
+        token_key_version: request.token_key_version,
+        encrypted_secret: request.encrypted_secret,
+        secret_key_version: request.secret_key_version,
+        no_muted: request.no_muted,
+        owner_snapshot: request.owner_snapshot,
+        version,
+        created_at,
+        updated_at: now,
+    })
+}
+
+/// Compares the sealed registration state while leaving the immutable endpoint key in the caller.
+fn registration_matches(
+    current: &DeviceTokenEndpoint,
+    request: &RegisterDeviceTokenEndpoint,
+) -> bool {
+    current.encrypted_token == request.encrypted_token
+        && current.token_key_version == request.token_key_version
+        && current.encrypted_secret == request.encrypted_secret
+        && current.secret_key_version == request.secret_key_version
+        && current.no_muted == request.no_muted
+        && current.owner_snapshot == request.owner_snapshot
+}
+
+/// Updates an endpoint and its invalidation intent when a subset of owners is removed.
+fn persist_owner_reduction(
+    connection: &mut crate::db::DbConnection,
+    dialect: DeviceTokenEndpointSqlDialect,
+    key: &DeviceTokenEndpointKey,
+    current_version: u64,
+    remaining: &BTreeSet<DeviceTokenOwnerRelation>,
+) -> Result<(), RepositoryError> {
+    let version = current_version
+        .checked_add(1)
+        .ok_or_else(|| RepositoryError::Internal("endpoint version overflow".into()))?;
+    let now = Utc::now();
+    let endpoint_removed = remaining.is_empty();
+    diesel::sql_query(delete_owners_sql(dialect))
+        .bind::<Text, _>(key.tenant_id.to_string())
+        .bind::<BigInt, _>(key.app_id)
+        .bind::<Integer, _>(key.token_type)
+        .bind::<Bool, _>(key.app_sandbox)
+        .bind::<Text, _>(&key.token_hash)
+        .execute(connection)?;
+    let kind = if endpoint_removed {
+        diesel::sql_query(delete_endpoint_sql(dialect))
+            .bind::<Text, _>(key.tenant_id.to_string())
+            .bind::<BigInt, _>(key.app_id)
+            .bind::<Integer, _>(key.token_type)
+            .bind::<Bool, _>(key.app_sandbox)
+            .bind::<Text, _>(&key.token_hash)
+            .execute(connection)?;
+        DeviceTokenEndpointOutboxKind::EndpointRemoved
+    } else {
+        diesel::sql_query(update_endpoint_version_sql(dialect))
+            .bind::<BigInt, _>(version as i64)
+            .bind::<Text, _>(now.to_rfc3339())
+            .bind::<Text, _>(key.tenant_id.to_string())
+            .bind::<BigInt, _>(key.app_id)
+            .bind::<Integer, _>(key.token_type)
+            .bind::<Bool, _>(key.app_sandbox)
+            .bind::<Text, _>(&key.token_hash)
+            .execute(connection)?;
+        insert_owners(connection, dialect, key, remaining)?;
+        DeviceTokenEndpointOutboxKind::OwnerRemoved
+    };
+    insert_outbox(connection, dialect, key, version, kind, now)?;
+    if endpoint_removed {
+        release_removed_endpoint_lock(connection, dialect, key)?;
+    }
+    Ok(())
+}
+
+/// Removes the serialization row after an endpoint has ceased to exist.
+fn release_removed_endpoint_lock(
+    connection: &mut crate::db::DbConnection,
+    dialect: DeviceTokenEndpointSqlDialect,
+    key: &DeviceTokenEndpointKey,
+) -> Result<(), RepositoryError> {
+    diesel::sql_query(delete_endpoint_lock_sql(dialect))
+        .bind::<Text, _>(key.tenant_id.to_string())
+        .bind::<BigInt, _>(key.app_id)
+        .bind::<Integer, _>(key.token_type)
+        .bind::<Bool, _>(key.app_sandbox)
+        .bind::<Text, _>(&key.token_hash)
+        .execute(connection)?;
+    Ok(())
+}
+
+#[cfg(feature = "diesel-backend")]
+#[derive(QueryableByName)]
+struct DeviceSlotToken {
+    #[diesel(sql_type = Text)]
+    token_hash: String,
+}
+
+#[cfg(feature = "diesel-backend")]
+#[derive(QueryableByName)]
+struct EndpointGeneration {
+    #[diesel(sql_type = BigInt)]
+    version: i64,
+}
+
+/// Rotates one tenant/app/device/provider slot and its invalidations in one transaction.
+#[cfg(feature = "diesel-backend")]
+fn register_device_slot(
+    tx: &mut PgConnection,
+    request: RegisterDeviceTokenEndpoint,
+) -> Result<DeviceTokenEndpoint, RepositoryError> {
+    let dialect = DeviceTokenEndpointSqlDialect::Postgres;
+    let key = request.key.clone();
+    let device_id = request.caller.device_id;
+    let slot = format!(
+        "im:device-token:{}:{}:{device_id}:{}:{}",
+        key.tenant_id, key.app_id, key.token_type, key.app_sandbox
+    );
+    diesel::sql_query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+        .bind::<Text, _>(slot)
+        .execute(tx)?;
+    let mut hashes: BTreeSet<_> = diesel::sql_query(
+        "SELECT DISTINCT token_hash FROM device_token_endpoint_owners
+          WHERE tenant_id = $1 AND app_id = $2 AND device_id = $3
+            AND token_type = $4 AND app_sandbox = $5",
+    )
+    .bind::<diesel::sql_types::Uuid, _>(key.tenant_id)
+    .bind::<BigInt, _>(key.app_id)
+    .bind::<BigInt, _>(device_id)
+    .bind::<Integer, _>(key.token_type)
+    .bind::<Bool, _>(key.app_sandbox)
+    .load::<DeviceSlotToken>(tx)?
+    .into_iter()
+    .map(|row| row.token_hash)
+    .collect();
+    hashes.insert(key.token_hash.clone());
+    let keys: Vec<_> = hashes
+        .into_iter()
+        .map(|token_hash| DeviceTokenEndpointKey {
+            token_hash,
+            ..key.clone()
+        })
+        .collect();
+    for key in &keys {
+        acquire_endpoint_lock(tx, dialect, key)?;
+    }
+
+    let existing = load_endpoint(tx, dialect, &key)?;
+    if let Some(current) = &existing {
+        if current
+            .owner_snapshot
+            .iter()
+            .any(|owner| owner.device_id != device_id)
+        {
+            return Err(RepositoryError::Validation(
+                "device-token endpoint belongs to a different device".into(),
+            ));
+        }
+        if request.expected_version.is_none() && !registration_matches(current, &request) {
+            return Err(RepositoryError::Validation(
+                "endpoint version conflict".into(),
+            ));
+        }
+    }
+    ensure_new_key_versions_are_writable(
+        tx,
+        dialect,
+        &key,
+        request.token_key_version,
+        request.secret_key_version,
+    )?;
+    let initial_version = if existing.is_none() {
+        next_device_endpoint_version(tx, &key)?
+    } else {
+        1
+    };
+    let registered = persist_registration(tx, dialect, request, existing, initial_version)?;
+    for prior_key in keys.into_iter().filter(|prior| prior != &key) {
+        let Some(prior) = load_endpoint(tx, dialect, &prior_key)? else {
+            release_removed_endpoint_lock(tx, dialect, &prior_key)?;
+            continue;
+        };
+        let mut remaining = prior.owner_snapshot;
+        let before = remaining.len();
+        remaining.retain(|owner| owner.device_id != device_id);
+        if remaining.len() != before {
+            persist_owner_reduction(tx, dialect, &prior_key, prior.version, &remaining)?;
+        }
+    }
+    tracing::debug!(
+        app_id = key.app_id,
+        token_type = key.token_type,
+        version = registered.version,
+        "registered current IM device token"
+    );
+    Ok(registered)
+}
+
+/// Reuses the durable invalidation stream to fence a re-created physical endpoint.
+#[cfg(feature = "diesel-backend")]
+fn next_device_endpoint_version(
+    tx: &mut PgConnection,
+    key: &DeviceTokenEndpointKey,
+) -> Result<u64, RepositoryError> {
+    let version = diesel::sql_query(
+        "SELECT coalesce(max(version), 0) AS version FROM device_token_endpoint_outbox
+          WHERE tenant_id = $1 AND app_id = $2 AND token_type = $3
+            AND app_sandbox = $4 AND token_hash = $5",
+    )
+    .bind::<diesel::sql_types::Uuid, _>(key.tenant_id)
+    .bind::<BigInt, _>(key.app_id)
+    .bind::<Integer, _>(key.token_type)
+    .bind::<Bool, _>(key.app_sandbox)
+    .bind::<Text, _>(&key.token_hash)
+    .get_result::<EndpointGeneration>(tx)?
+    .version;
+    version
+        .checked_add(1)
+        .map(|value| value as u64)
+        .ok_or_else(|| RepositoryError::Internal("endpoint version overflow".into()))
 }
 
 /// Reads the physical endpoints for exactly one tenant, app, account and device.

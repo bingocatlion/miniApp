@@ -195,3 +195,4 @@
 | 2026-11-27 | BF-20261127-46 | IM 设备重新在线后仍收到外推重试 | IM 推送重试 | worker 未复用实时在线视图 | Redis 双节点 503 后重连与可推进时钟退避合同 | [详情](docs/bugfix/BugFix-20261127-im-retry-device-presence.md) |
 | 2026-11-27 | BF-20261127-47 | NATS 多节点重复投递 IM 消息和离线推送 | IM 集群推送 | NATS 与 Redis 对同一事件重复广播且供应商调用未去重 | NATS 与 Redis 广播、共享组、独立组、重投和缺失在线视图合同 | [详情](docs/bugfix/BugFix-20261127-im-nats-push-delivery.md) |
 | 2026-11-27 | BF-20261127-48 | 普通私聊通知无法通过不透明引用打开会话 | IM Wire2 会话和 SDK | 既有查询只能使用协议 peer 坐标 | 受限 PG17 收件人新连接、实际供应商载荷、账号宿主租户隔离及字段号合同 | [详情](docs/bugfix/BugFix-20261127-im-push-dialog-lookup.md) |
+| 2026-11-27 | BF-20261127-49 | 同设备登记新令牌后旧绑定仍可推送 | IM 设备令牌仓储 | 仓储按令牌哈希单独更新 | 受限 PG17 原子换绑、并发、版本和回滚合同 | [详情](docs/bugfix/BugFix-20261127-im-device-token-rotation.md) |

@@ -344,6 +344,16 @@ pub trait DeviceTokenEndpointRepository: Send + Sync {
         request: RegisterDeviceTokenEndpoint,
     ) -> Result<DeviceTokenEndpoint, RepositoryError>;
 
+    /// Registers the current token for one authenticated device and provider environment.
+    async fn register_for_device(
+        &self,
+        _request: RegisterDeviceTokenEndpoint,
+    ) -> Result<DeviceTokenEndpoint, RepositoryError> {
+        Err(RepositoryError::Configuration(
+            "atomic device-token replacement is unavailable for this database backend".into(),
+        ))
+    }
+
     /// Replace opaque endpoint material under endpoint and material-version fences.
     async fn reencrypt(
         &self,

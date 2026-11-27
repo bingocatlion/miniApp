@@ -72,6 +72,7 @@
 
 ### D9. 推送
 - 凭据来源：`push/provider.rs` 增加 `CredentialSource` trait，实现从 `mp_identity.push_credential` 读取并经 KMS 解密，按 `(host_app_id, provider, revision)` 缓存 5 分钟；revision 变化即失效。
+- PostgreSQL 设备令牌换绑按租户、宿主、设备、通道与环境串行。事务同时保存新端点、移除旧端点对本设备的关系及写入失效事件。其他设备保留原关系。
 - APNs 和 FCM 复用上游实现。2026-11-27 用户确认 Harmony 面向 NEXT/5.x。`push/harmony.rs` 调用 Push Kit v3，以宿主服务账号的 RSA 私钥签发 PS256 JWT。JWT 有效期 3600 秒并缓存至到期前 5 分钟。HTTP 401 或 JWT 过期时刷新一次，单个设备令牌失效走既有清理路径。 [华为 Push Kit 签名规范](https://developer.huawei.com/consumer/en/doc/harmonyos-guides/push-jwt-token/)
 - 载荷：`{type:"im", session_ref, unread}`，不带正文（隐私默认值，正文预览是 MVP5 产品选项）。
 - 2026-11-27 用户确认普通 PLAIN V2 私聊使用独立 `conv_…` 引用，经 `session_ref` 下发。引用来自会话 UUID，首次发送和重试按已提交的账号 PTS 读取未读数。客服和通知会话的 `mp_ses_…` 格式见服务设计 §3。
