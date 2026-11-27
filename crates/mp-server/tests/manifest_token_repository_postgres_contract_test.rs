@@ -142,6 +142,315 @@ fn mount_distribution(cfg: &mut actix_web::web::ServiceConfig) {
     );
 }
 
+/// The production route resolves an alias and issues a scoped ticket with runtime policy.
+#[tokio::test]
+async fn should_authorize_alias_launch_with_ticket_and_runtime_settings() {
+    use mp_kernel::{
+        host_key::{derive_sign_key, GeneratedHostKey},
+        ids::PublicIdKind,
+    };
+    use mp_server::{
+        repository::diesel_impl::launch_ticket::LaunchTicketRepository,
+        security::{
+            host_signature::{sign, HostSignatureRequest},
+            kms::{KmsEnvelope, LocalKmsEnvelope},
+        },
+    };
+    use serde_json::{json, Value};
+    const PATH: &str = "/v1/dist/launch:check";
+    const KEY_REF: &str = "local:launch-route";
+
+    let initialized = adapter_startup::serving_database("launch_process");
+    let mut database = reqwest::Url::parse(&initialized).unwrap();
+    let admin_url = reqwest::Url::parse(&pg_test_db::server_url()).unwrap();
+    database.set_username(admin_url.username()).unwrap();
+    database.set_password(admin_url.password()).unwrap();
+    let mut admin = PgConnection::establish(database.as_str()).unwrap();
+    let role = format!("launch_process_{}", Uuid::now_v7().simple());
+    database.set_username(&role).unwrap();
+    database.set_password(None).unwrap();
+    let tenant = seed_device(&mut admin, "launch-process");
+    let foreign = seed_device(&mut admin, "launch-foreign-device");
+    let app_id = Uuid::new_v4();
+    let public_id = PublicIdKind::MiniApp.encode(app_id.as_u128());
+    seed_manifest_release(&mut admin, &tenant, app_id, "stable", 4700, "1.8.0");
+    let candidate = seed_manifest_release(&mut admin, &tenant, app_id, "candidate", 4701, "2.0.0");
+    let tenant_id = tenant.tenant;
+    admin.batch_execute(&format!(
+        "CREATE ROLE {role} LOGIN NOSUPERUSER NOBYPASSRLS;
+         GRANT mp_dist_app, mp_identity_readonly TO {role};
+         GRANT SELECT ON public.__diesel_schema_migrations TO {role};
+         UPDATE mp_miniapp.miniapp SET app_id = '{public_id}' WHERE id = '{app_id}';
+         INSERT INTO mp_auth.oauth_client (tenant_id, miniapp_id, environment, client_id, allowed_domains)
+         VALUES ('{tenant_id}', '{app_id}', 'production', 'launch-production',
+                 '{{\"request\":[\"api.example.test\"]}}'),
+                ('{tenant_id}', '{app_id}', 'sandbox', 'launch-sandbox',
+                 '{{\"request\":[\"sandbox.example.test\"]}}');"
+    )).unwrap();
+    diesel::sql_query(
+        "UPDATE mp_miniapp.package_artifact
+            SET app_config = jsonb_set(app_config, '{app,entryPagePath}', to_jsonb('pages/candidate'::text))
+          WHERE storage_key = $1",
+    )
+    .bind::<Text, _>(candidate.as_str())
+    .execute(&mut admin)
+    .unwrap();
+    let app_denials = [
+        (
+            4710,
+            "suspended",
+            "platform_offline",
+            true,
+            "suspended",
+            "keep",
+        ),
+        (4711, "tombstoned", "listed", true, "delisted", "uninstall"),
+        (
+            4712,
+            "active",
+            "tenant_offline",
+            true,
+            "delisted",
+            "uninstall",
+        ),
+        (
+            4713,
+            "active",
+            "platform_offline",
+            true,
+            "delisted",
+            "uninstall",
+        ),
+        (4714, "active", "delisted", true, "delisted", "keep"),
+        (4715, "active", "unlisted", true, "delisted", "keep"),
+        (4716, "active", "listed", false, "host_not_bound", "keep"),
+    ];
+    for (code, state, listing, bound, _, _) in app_denials {
+        let app = Uuid::new_v4();
+        seed_manifest_release(&mut admin, &tenant, app, "stable", code, "1.8.0");
+        admin
+            .batch_execute(&format!(
+            "UPDATE mp_miniapp.miniapp SET state='{state}', listing='{listing}' WHERE id='{app}';"
+        ))
+            .unwrap();
+        if !bound {
+            admin
+                .batch_execute(&format!(
+                    "DELETE FROM mp_release.miniapp_host_binding WHERE miniapp_id='{app}';"
+                ))
+                .unwrap();
+        }
+    }
+    let directory = tempfile::tempdir().unwrap();
+    let kms_file = directory.path().join("kms.key");
+    std::fs::write(&kms_file, [0x53; 32]).unwrap();
+    let kms = LocalKmsEnvelope::from_file("development", &kms_file).unwrap();
+    let cdn_envelope = directory.path().join("cdn.envelope");
+    let cdn_key_ref = "local:launch-manifest-cdn";
+    std::fs::write(
+        &cdn_envelope,
+        kms.wrap(cdn_key_ref, &[0x72; 32]).await.unwrap(),
+    )
+    .unwrap();
+    let host_key = GeneratedHostKey::generate().unwrap();
+    let sign_key = derive_sign_key(&host_key.host_key, &host_key.secret);
+    let wrapped = kms.wrap(KEY_REF, sign_key.as_slice()).await.unwrap();
+    diesel::sql_query(
+        "INSERT INTO mp_identity.host_app_key (host_app_id,host_key,secret_hash,sign_key_enc)
+         VALUES ($1,$2,'fixture',$3)",
+    )
+    .bind::<SqlUuid, _>(tenant.host)
+    .bind::<Text, _>(&host_key.host_key)
+    .bind::<Binary, _>(&wrapped)
+    .execute(&mut admin)
+    .unwrap();
+    let port = std::net::TcpListener::bind(("127.0.0.1", 0))
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let settings = vec![
+        ("KMS_BACKEND", "local"),
+        ("KMS_LOCAL_KEY_FILE", kms_file.to_str().unwrap()),
+        ("KMS_HOST_KEY_WRAP_REF", KEY_REF),
+        ("MANIFEST_CDN_BASE", "https://cdn.example.test/dist"),
+        ("CDN_SIGN_KEY_REF", cdn_key_ref),
+        ("CDN_SIGN_KEY_ENVELOPE_FILE", cdn_envelope.to_str().unwrap()),
+    ];
+    #[cfg(feature = "redis-cache")]
+    let redis_url = std::env::var("MP_TEST_REDIS_URL").expect("isolated Redis fixture");
+    #[cfg(feature = "redis-cache")]
+    let namespace = format!("mp:launch-route:{}:", Uuid::now_v7());
+    #[cfg(feature = "redis-cache")]
+    let settings = {
+        let mut settings = settings;
+        settings.extend([
+            ("CACHE_BACKEND", "redis"),
+            ("REDIS_URL", redis_url.as_str()),
+            ("REDIS_KEY_PREFIX", namespace.as_str()),
+        ]);
+        settings
+    };
+    let mut server =
+        adapter_startup::spawn_server(directory.path(), database.as_str(), port, &settings);
+    let origin = format!("http://127.0.0.1:{port}");
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(3))
+        .build()
+        .unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(12), async {
+        loop {
+            assert!(
+                server.try_wait().unwrap().is_none(),
+                "launch process exited: {}",
+                std::fs::read_to_string(directory.path().join("stderr.log")).unwrap()
+            );
+            if client
+                .get(format!("{origin}/api/v1/health/live"))
+                .send()
+                .await
+                .is_ok_and(|response| response.status().is_success())
+            {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(75)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let send = |app: &str, device: Uuid, dimina: &str, offset: i64| {
+        let device_ref = PublicIdKind::DeviceKey.encode(device.as_u128());
+        let body = json!({"app_id":app,"device_key_ref": device_ref, "request_id": Uuid::now_v7()})
+            .to_string();
+        let timestamp = (Utc::now().timestamp() + offset).to_string();
+        let signature = sign(
+            &sign_key,
+            &HostSignatureRequest {
+                method: "POST",
+                path: PATH,
+                query: "",
+                timestamp: &timestamp,
+                body: body.as_bytes(),
+            },
+        )
+        .unwrap();
+        client
+            .post(format!("{origin}{PATH}"))
+            .header("content-type", "application/json")
+            .header("x-host-key", &host_key.host_key)
+            .header("x-host-ts", timestamp)
+            .header("x-host-sign", signature)
+            .header("x-dimina-version", dimina)
+            .body(body)
+            .send()
+    };
+    let response = send("alias_4700", tenant.id, "1.8.0", 0).await.unwrap();
+    assert_eq!(response.status().as_u16(), 200);
+    assert_eq!(response.headers()["cache-control"], "no-store");
+    let data = response.json::<Value>().await.unwrap()["data"].clone();
+    assert_eq!(data["allowed"], true);
+    assert_eq!(data["app_id"], public_id);
+    assert_eq!(data["path"], "pages/index");
+    assert_eq!(data["capabilities"], json!(["file"]));
+    assert_eq!(data["scopes"], json!(["openid"]));
+    assert_eq!(
+        data["allowed_domains"],
+        json!({
+            "request": ["api.example.test"], "upload": [], "download": [], "socket": []
+        })
+    );
+    let ticket = data["launch_ticket"].as_str().unwrap();
+    let binding =
+        LaunchTicketRepository::lookup(&mut admin, tenant.tenant, tenant.id, ticket, Utc::now())
+            .unwrap()
+            .unwrap();
+    assert_eq!(binding.miniapp_id, app_id);
+    let expiry = DateTime::parse_from_rfc3339(data["ticket_expires_at"].as_str().unwrap()).unwrap();
+    assert_eq!(
+        expiry.timestamp_millis(),
+        binding.expires_at.timestamp_millis()
+    );
+    assert!((86_390..=86_400).contains(&(expiry.to_utc() - Utc::now()).num_seconds()));
+    #[cfg(feature = "redis-cache")]
+    {
+        let mut redis = mp_infra::redis_state::RedisStateClient::open(&redis_url)
+            .unwrap()
+            .connect()
+            .unwrap();
+        let key = format!("{namespace}dimina:{}", tenant.id);
+        assert_eq!(
+            redis.get_bytes(&key).unwrap().as_deref(),
+            Some(b"1.8.0".as_slice())
+        );
+        assert!((2_591_990..=2_592_000).contains(&redis.ttl(&key).unwrap()));
+        let manifest = ManifestTokenRepository::issue(
+            &mut admin,
+            tenant.tenant,
+            tenant.host,
+            tenant.id,
+            Utc::now(),
+        )
+        .unwrap();
+        let response = client
+            .get(format!("{origin}/v1/dist/apps/alias_4700/manifest"))
+            .query(&[("mt", manifest.token.expose())])
+            .send()
+            .await
+            .unwrap();
+        let status = response.status().as_u16();
+        let body = response.json::<Value>().await.unwrap();
+        assert_eq!(status, 200, "manifest code: {}", body["code"]);
+        assert_eq!(body["data"]["versionCode"], 4700);
+    }
+    let candidate = send("alias_4700", tenant.id, "2.0.0", 0).await.unwrap();
+    assert_eq!(candidate.status().as_u16(), 200);
+    assert_eq!(
+        candidate.json::<Value>().await.unwrap()["data"]["path"],
+        "pages/candidate"
+    );
+    for (code, _, _, _, reason, action) in app_denials {
+        let response = send(&format!("alias_{code}"), tenant.id, "1.8.0", 0)
+            .await
+            .unwrap();
+        assert_eq!(response.status().as_u16(), 200);
+        assert_eq!(
+            response.json::<Value>().await.unwrap()["data"],
+            json!({"allowed":false,"reason":reason,"action":action,"launch_ticket":null})
+        );
+    }
+    for (app, device, version, offset, status, reason) in [
+        ("alias_4700", tenant.id, "1.7.0", 0, 200, "dimina_too_old"),
+        ("missing_alias", tenant.id, "1.8.0", 0, 200, "delisted"),
+        ("alias_4700", foreign.id, "1.8.0", 0, 401, "device_unknown"),
+        ("alias_4700", tenant.id, "1.8.0", -600, 401, "stale"),
+    ] {
+        let response = send(app, device, version, offset).await.unwrap();
+        assert_eq!(response.status().as_u16(), status);
+        let body: Value = response.json().await.unwrap();
+        if status == 200 {
+            assert_eq!(body["data"]["allowed"], false);
+            assert_eq!(body["data"]["reason"], reason);
+            assert!(body["data"]["launch_ticket"].is_null());
+        } else {
+            assert_eq!(body["code"], if reason == "stale" { 3401 } else { 3400 });
+            assert_eq!(body["details"]["reason"], reason);
+        }
+    }
+    admin
+        .batch_execute(&format!(
+            "UPDATE public.tenants SET state='suspended' WHERE id='{tenant_id}'"
+        ))
+        .unwrap();
+    let response = send("missing_alias", tenant.id, "1.8.0", 0).await.unwrap();
+    assert_eq!(response.status().as_u16(), 200);
+    let body: Value = response.json().await.unwrap();
+    assert_eq!(
+        body["data"],
+        json!({"allowed":false,"reason":"suspended","action":"keep","launch_ticket":null})
+    );
+    server.kill().await.unwrap();
+}
+
 /// MF-07 and MF-17 exercise real tenant scoping and a signed package served by the origin.
 #[actix_web::test]
 async fn should_serve_scoped_manifest_and_download_its_package() {

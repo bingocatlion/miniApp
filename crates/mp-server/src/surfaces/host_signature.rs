@@ -239,7 +239,10 @@ where
         let verifier = self.verifier.clone();
         let service = self.service.clone();
         Box::pin(async move {
-            match verifier.authenticate(&mut request).await {
+            match verifier
+                .authenticate(&mut request, verifier.tenant_policy)
+                .await
+            {
                 Ok(body) => {
                     request.set_payload(body.into());
                     Ok(service.call(request).await?.map_into_left_body())
@@ -254,14 +257,35 @@ where
 
 /// Runs the application's host signature verifier before decoding a mounted catalog method.
 pub async fn verify_configured<B: MessageBody>(
+    request: ServiceRequest,
+    next: Next<B>,
+) -> Result<ServiceResponse<EitherBody<B>>, Error> {
+    verify_configured_policy(request, next, None).await
+}
+
+/// Launch checks report the suspended tenant as a business denial after authentication.
+pub async fn verify_for_launch<B: MessageBody>(
+    request: ServiceRequest,
+    next: Next<B>,
+) -> Result<ServiceResponse<EitherBody<B>>, Error> {
+    verify_configured_policy(request, next, Some(TenantSuspendedPolicy::PassThrough)).await
+}
+
+/// Run the shared verifier with the resource's tenant state policy.
+async fn verify_configured_policy<B: MessageBody>(
     mut request: ServiceRequest,
     next: Next<B>,
+    policy: Option<TenantSuspendedPolicy>,
 ) -> Result<ServiceResponse<EitherBody<B>>, Error> {
     let verifier = request
         .app_data::<Data<HostSignatureMiddleware>>()
         .map(|configured| configured.verifier.clone());
     let authentication = match verifier {
-        Some(verifier) => verifier.authenticate(&mut request).await,
+        Some(verifier) => {
+            verifier
+                .authenticate(&mut request, policy.unwrap_or(verifier.tenant_policy))
+                .await
+        }
         None => presented_signature(request.request()).and_then(|_| Err(unavailable("runtime"))),
     };
     match authentication {
@@ -277,7 +301,11 @@ pub async fn verify_configured<B: MessageBody>(
 
 impl Verifier {
     /// Use PostgreSQL to decide whether a presented key can still verify requests.
-    async fn authenticate(&self, request: &mut ServiceRequest) -> Result<Bytes, JsonApiError> {
+    async fn authenticate(
+        &self,
+        request: &mut ServiceRequest,
+        policy: TenantSuspendedPolicy,
+    ) -> Result<Bytes, JsonApiError> {
         let presented = presented_signature(request.request())?;
         let now = self.clock.now();
         let (authority, material) = self.load_material(presented.host_key, now).await?;
@@ -307,7 +335,7 @@ impl Verifier {
                 return Err(invalid_signature().with_details(json!({"reason": "replay"})));
             }
         }
-        self.authorize_state(&authority)?;
+        Self::authorize_state(&authority, policy)?;
         self.record_usage(&authority, now);
         let mut extensions = request.extensions_mut();
         extensions.insert(HostContext {
@@ -326,15 +354,16 @@ impl Verifier {
     }
 
     /// Apply the host and resource's tenant policy after successful proof verification.
-    fn authorize_state(&self, authority: &HostSigningAuthority) -> Result<(), JsonApiError> {
+    fn authorize_state(
+        authority: &HostSigningAuthority,
+        policy: TenantSuspendedPolicy,
+    ) -> Result<(), JsonApiError> {
         if authority.host_state != "active" {
             return Err(JsonApiError::new(ErrorCode::HostAppSuspended));
         }
         match authority.tenant_state.as_str() {
             tenant_status::ACTIVE => Ok(()),
-            tenant_status::SUSPENDED
-                if matches!(self.tenant_policy, TenantSuspendedPolicy::PassThrough) =>
-            {
+            tenant_status::SUSPENDED if matches!(policy, TenantSuspendedPolicy::PassThrough) => {
                 Ok(())
             }
             tenant_status::SUSPENDED => Err(JsonApiError::new(ErrorCode::TenantSuspended)),

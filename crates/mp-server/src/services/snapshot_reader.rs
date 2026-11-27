@@ -44,6 +44,7 @@ const REDIS_TIMEOUT: Duration = Duration::from_millis(500);
 const INVALIDATION_CHANNEL: &str = "mp:manifest:inval";
 
 /// Reads release snapshots through tenant-scoped caches and PostgreSQL.
+#[derive(Clone)]
 pub struct SnapshotReader {
     pool: DbPool,
     local: LocalSnapshots,
@@ -52,6 +53,7 @@ pub struct SnapshotReader {
 }
 
 #[cfg(feature = "redis-cache")]
+#[derive(Clone)]
 struct SharedCache {
     client: CacheClient,
     metrics: Arc<SystemMetrics>,

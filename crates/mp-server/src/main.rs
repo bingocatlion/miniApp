@@ -1246,24 +1246,19 @@ async fn main() -> std::io::Result<()> {
             ))
         });
     #[cfg(feature = "diesel-backend")]
-    let manifest_runtime = if serves_dist {
-        if let Some(pool) = db_pool.clone() {
-            let signer = surfaces::manifest::delivery_signer(
-                &app_config.dist,
-                file_storage.backend(),
-                _kms_envelope
-                    .as_deref()
-                    .map(|kms| kms as &dyn security::kms::KmsEnvelope),
-            )
-            .await?;
-            let runtime = surfaces::manifest::ManifestRuntime::new(
-                surfaces::manifest_token::ManifestTokenVerifier::new(
-                    pool.clone(),
-                    Arc::new(worker::SystemClock),
-                ),
-                services::snapshot_reader::SnapshotReader::new(pool),
-                signer,
-                system_metrics.clone(),
+    let dist_snapshots = db_pool
+        .clone()
+        .filter(|_| serves_dist)
+        .map(services::snapshot_reader::SnapshotReader::new);
+    #[cfg(feature = "diesel-backend")]
+    let launch_runtime = db_pool
+        .clone()
+        .zip(dist_snapshots.clone())
+        .map(|(pool, snapshots)| {
+            let runtime = surfaces::launch::LaunchRuntime::new(
+                pool,
+                snapshots,
+                Arc::new(worker::SystemClock),
             );
             #[cfg(feature = "redis-cache")]
             let runtime = if let Some(cache) = surface_cache.clone() {
@@ -1271,10 +1266,35 @@ async fn main() -> std::io::Result<()> {
             } else {
                 runtime
             };
-            Some(web::Data::new(runtime))
+            web::Data::new(runtime)
+        });
+    #[cfg(feature = "diesel-backend")]
+    let manifest_runtime = if let (Some(pool), Some(snapshots)) = (db_pool.clone(), dist_snapshots)
+    {
+        let signer = surfaces::manifest::delivery_signer(
+            &app_config.dist,
+            file_storage.backend(),
+            _kms_envelope
+                .as_deref()
+                .map(|kms| kms as &dyn security::kms::KmsEnvelope),
+        )
+        .await?;
+        let runtime = surfaces::manifest::ManifestRuntime::new(
+            surfaces::manifest_token::ManifestTokenVerifier::new(
+                pool.clone(),
+                Arc::new(worker::SystemClock),
+            ),
+            snapshots,
+            signer,
+            system_metrics.clone(),
+        );
+        #[cfg(feature = "redis-cache")]
+        let runtime = if let Some(cache) = surface_cache.clone() {
+            runtime.with_redis(cache)
         } else {
-            None
-        }
+            runtime
+        };
+        Some(web::Data::new(runtime))
     } else {
         None
     };
@@ -1388,6 +1408,10 @@ async fn main() -> std::io::Result<()> {
         }
         #[cfg(feature = "diesel-backend")]
         if let Some(runtime) = &manifest_runtime {
+            app = app.app_data(runtime.clone());
+        }
+        #[cfg(feature = "diesel-backend")]
+        if let Some(runtime) = &launch_runtime {
             app = app.app_data(runtime.clone());
         }
         #[cfg(feature = "diesel-backend")]
