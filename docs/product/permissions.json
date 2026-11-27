@@ -1,6 +1,6 @@
 {
   "$schema": "mp-platform/product/permissions@1",
-  "catalogVersion": "be6b32d0",
+  "catalogVersion": "bda0a640",
   "roleSets": {
     "DevMember": [
       "DeveloperOwner",

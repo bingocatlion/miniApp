@@ -1,5 +1,5 @@
 {
-  "contract_hash": "be6b32d0",
+  "contract_hash": "bda0a640",
   "methods": [
     {
       "http": {
@@ -5503,6 +5503,9 @@
             "const": "none",
             "type": "string"
           },
+          "redirect_uri": {
+            "type": "string"
+          },
           "scope": {
             "type": "string"
           },
@@ -5513,15 +5516,82 @@
         "required": [
           "client_id",
           "scope",
-          "code_challenge",
-          "code_challenge_method"
+          "code_challenge"
         ],
         "type": "object"
       },
       "response_schema": {
         "properties": {
+          "code": {
+            "type": "string"
+          },
+          "consent": {
+            "properties": {
+              "app": {
+                "properties": {
+                  "icon": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name"
+                ],
+                "type": "object"
+              },
+              "scopes": {
+                "items": {
+                  "properties": {
+                    "description": {
+                      "type": "string"
+                    },
+                    "scope": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "scope",
+                    "title",
+                    "description"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "scopes",
+              "app"
+            ],
+            "type": "object"
+          },
+          "consent_ref": {
+            "type": "string"
+          },
+          "expires_in": {
+            "type": "integer"
+          },
+          "state": {
+            "type": "string"
+          },
           "status": {
-            "const": "login_required",
+            "enum": [
+              "login_required",
+              "consent_required",
+              "code"
+            ],
+            "type": "string"
+          },
+          "user_source": {
+            "enum": [
+              "host",
+              "native"
+            ],
             "type": "string"
           }
         },

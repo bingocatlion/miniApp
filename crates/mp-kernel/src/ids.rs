@@ -78,6 +78,7 @@ impl PublicIdKind {
 pub enum TokenPrefix {
     ConsoleRefresh,
     AccessToken,
+    AuthorizationCode,
     DeviceSession,
     Manifest,
     LaunchTicket,
@@ -90,6 +91,7 @@ impl TokenPrefix {
         match self {
             Self::ConsoleRefresh => "mpcr_",
             Self::AccessToken => "mpat_",
+            Self::AuthorizationCode => "mpac_",
             Self::DeviceSession => "mpdv_",
             Self::Manifest => "mpmt_",
             Self::LaunchTicket => "mplt_",
@@ -220,9 +222,11 @@ mod tests {
     /// Every family uses a distinct prefix and 32 bytes of unpadded base64url data.
     #[test]
     fn should_generate_a_canonical_token_for_each_family() {
-        let format = regex::Regex::new(r"^mp(cr|dv|mt|lt|hu)_[A-Za-z0-9_-]{43}$").unwrap();
+        let format = regex::Regex::new(r"^mp(cr|at|ac|dv|mt|lt|hu)_[A-Za-z0-9_-]{43}$").unwrap();
         for (family, prefix) in [
             (TokenPrefix::ConsoleRefresh, "mpcr_"),
+            (TokenPrefix::AccessToken, "mpat_"),
+            (TokenPrefix::AuthorizationCode, "mpac_"),
             (TokenPrefix::DeviceSession, "mpdv_"),
             (TokenPrefix::Manifest, "mpmt_"),
             (TokenPrefix::LaunchTicket, "mplt_"),

@@ -50,3 +50,10 @@
 - RED 触发绑定桩。GREEN 通过签名 HTTP 的共享成功与 1206 拒绝，覆盖失败回到 Unbound、合法重试、解绑后旧句柄失效及新代数。原生文件清理验证保留选项和相邻应用隔离。
 - 原生轻量 SDK 回归 284 项通过，带 IM 的 SDK 与重点合同 1072 项通过，最小 feature 和 WASM `im,management-dev,updates` 编译通过。
 - F6 4.4 完成。应用级持久化、交互式账户流程、就绪事件桥和 `AppSession.im()` 继续跟踪。Rust 示例见 [应用会话](../detailed-design/sdk/mp-sdk-core.md#rust-应用会话)。
+
+## 2026-11-28 · SDK 静默授权
+
+- `POST /oauth2/authorize` 为 `<app_id>.sdk` 签发 60 秒有效的独立授权码并只保存摘要。服务端核对 S256、公用子客户端的规范 app ID、设备身份、宿主绑定及可用 scope，通过同一 SQL 语句核对资格并写入。
+- 受限 PG17 的真实 HTTP RED 是 404。GREEN 查验授权码摘要、设备、用户、客户端、scope 去重和期限。OAuth 契约与生成物同步扩充。
+- 服务端库与 HTTP、PostgreSQL 契约共通过 436 项。回归验证 PKCE 降级、未知 scope、撤销同意、租户禁用 scope、撤销宿主绑定、未登录提示及撤销设备。内核与契约 25 项、生成器 45 项通过。
+- F6 4.7 继续跟踪设备端兑换和刷新、宿主账户端口。Auth 请求见 [SDK 静默授权](../detailed-design/services/mp-auth.md#sdk-公共子客户端的静默授权)。

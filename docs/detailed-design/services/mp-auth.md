@@ -138,6 +138,26 @@ checked.verify_possession(challenge, &device_signature)?;
 7. 审计不写（高频），计数指标。
 8. 签发 code：`code = "mpac_" + base64url(32B)`（`ids-time-config.md` §1 前缀）；`authorization_code(code_hash=sha256(code), user_id, client_id, device_key_id, scopes=requested ∩ (granted ∪ silent ∪ 本次同意), code_challenge, nonce, expires_at=now+60s)`；返回 `{status:"code", code, expires_in:60}`。
 
+### SDK 公共子客户端的静默授权
+
+宿主 SDK 以当前设备会话为规范小程序 ID 派生 `<app_id>.sdk`。Auth 核对同租户的活跃小程序、已批准宿主绑定、scope 目录和租户策略。已有同意覆盖请求时，Auth 在同一 SQL 语句中完成资格核对和授权码写入，只保留授权码的 SHA-256 摘要。未绑定用户时回传 `login_required` 和宿主的 `user_source`。需要同意时返回 3413，并给出待同意的 scope。
+
+```http
+POST /oauth2/authorize HTTP/1.1
+Authorization: Device <current-device-session>
+Content-Type: application/json
+
+{
+  "client_id": "mp_app_01K99YKXYVF3ER0CQ2VP4SH0ZZ.sdk",
+  "scope": "im.session",
+  "prompt": "none",
+  "code_challenge_method": "S256",
+  "code_challenge": "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+}
+```
+
+SDK 为每次授权生成独立的 PKCE verifier，在兑换时提交 verifier 原值。授权响应携带 `Cache-Control: no-store`。生产更新在数据库应用最新版 `db/roles.sql` 后启动 Auth 进程，读取范围由列级权限和租户 RLS 共同约束。
+
 ## 6. Consent（`POST /oauth2/authorize:consent`）
 
 `{consent_ref, granted_scopes[], decision}`：
@@ -169,7 +189,7 @@ checked.verify_possession(challenge, &device_signature)?;
 5. 轮换（同事务，`SELECT family FOR UPDATE`）：旧 token `used_at=now`；`generation += 1`；新 refresh `expires_at = min(now+30d, absolute_expires_at)`（滑动）；新 access token；id_token 仅当原授权含 `openid` 且请求 scope 含 `openid`。
 
 **SDK 公开子客户端（`oauth.token.device`）**：`client_id = <app_id>.sdk`，不建 `oauth_client` 行（schema §10 注释：服务端派生），以 `Authorization: Device mpdv_…` 代替客户端认证。
-1. 小程序 JS 经 `mp.auth.authorize` 拿到 code 后，SDK 可用**同一 code 的 60 秒 verifier 副本**（D13）为自己换一组 token；但授权码只能兑换一次，因此 authorize 请求带 `client_id=<app_id>.sdk` 时签发的是 SDK 专用 code，与开发者服务器使用的 code 相互独立（SDK 对 `mp.request` 需要 token 时单独发起一次静默 authorize，`need=∅` 不弹同意页）。
+1. SDK 需要用户令牌时，为 `client_id=<app_id>.sdk` 单独发起一次静默 authorize。SDK 专用 code 与开发者服务器接收的 code 各自绑定独立的 PKCE verifier，分别只可兑换一次。`need=∅` 时静默授权直接返回 code。
 2. 校验同 authorization_code grant（PKCE 必须，`code.client_id` 必须是 `.sdk` 子客户端，`device_key_id` 必须等于设备会话的设备）。
 3. 签发用户 `mpat_`（scope ⊆ 同意范围，`access_token.client_id = <app_id>.sdk`）；refresh family 绑定 `device_key_id`；不签发 id_token。SDK 只把该 token 附在发往 `allowed_domains.request` 白名单的请求上（`OAuthDomainNotAllowed` 3416 由 SDK 本地拦截）。
 4. 与开发者服务器的机密客户端 token 族互相独立；撤销链按 `miniapp_id` 同时覆盖两者（`client_id ∈ {app_id, app_id.sandbox, app_id.sdk}`）。
