@@ -25,12 +25,13 @@ use mp_server::messaging::{
 };
 use mp_server::repository::{
     scylla_impl::{
-        self, ScyllaAuthRefreshSessionRepository, ScyllaDeviceTokenEndpointRepository,
-        ScyllaTenantAppMappingRepository, ScyllaTenantRepository,
+        self, ScyllaAuthRefreshSessionRepository, ScyllaAuthSessionOutboxRepository,
+        ScyllaDeviceTokenEndpointRepository, ScyllaTenantAppMappingRepository,
+        ScyllaTenantRepository,
     },
-    AuthRefreshSessionRepository, AuthSessionScope, DeviceTokenEndpointOutboxKind,
-    DeviceTokenEndpointOwnerScope, DeviceTokenEndpointRepository, DeviceTokenOwnerRelation,
-    NewTenantEntity, TenantAppMappingRepository, TenantRepository,
+    AuthSessionScope, DeviceTokenEndpointOutboxKind, DeviceTokenEndpointOwnerScope,
+    DeviceTokenEndpointRepository, DeviceTokenOwnerRelation, NewTenantEntity,
+    TenantAppMappingRepository, TenantRepository,
 };
 use mp_server::services::{
     auth::AuthService,
@@ -180,7 +181,7 @@ async fn should_verify_scylla_device_tokens_over_wire2() {
         .unwrap();
 
     let refresh = Arc::new(ScyllaAuthRefreshSessionRepository::new(session.clone()));
-    let endpoints = ScyllaDeviceTokenEndpointRepository::new(session.clone());
+    let endpoints = Arc::new(ScyllaDeviceTokenEndpointRepository::new(session.clone()));
     let app_ref = "app_wire2_device_token";
     let mut protocol = ProtocolServer::new_with_storage(
         ProtocolServerConfig {
@@ -197,9 +198,15 @@ async fn should_verify_scylla_device_tokens_over_wire2() {
     )
     .await
     .unwrap();
-    protocol.set_auth_service(Arc::new(
-        AuthService::new().with_refresh_session_repository(refresh.clone()),
-    ));
+    let auth = Arc::new(
+        AuthService::new()
+            .with_refresh_session_repository(refresh.clone())
+            .with_auth_session_outbox_repository(Arc::new(ScyllaAuthSessionOutboxRepository::new(
+                session.clone(),
+            )))
+            .with_device_token_endpoint_cleanup(endpoints.clone()),
+    );
+    protocol.set_auth_service(auth.clone());
     let mut registry = MethodRegistry::new(
         Arc::new(RateLimiter::new(RateLimitConfig::default())),
         Arc::new(GatewayAuditLogger::new()),
@@ -460,6 +467,36 @@ async fn should_verify_scylla_device_tokens_over_wire2() {
     let remaining = endpoints.find(&current.key).await.unwrap().unwrap();
     assert_eq!(remaining.owner_snapshot, [owner(&sibling).owner].into());
 
+    let extra: AccountRegisterDeviceResponse = payload(
+        &call(
+            &mut socket,
+            &channel,
+            ApiRequest {
+                request_id: 7,
+                method_id: ApiMethodId::ApiAccountRegisterdevice as i32,
+                app_id,
+                params: AccountRegisterDeviceRequest {
+                    token_type: 1,
+                    app_sandbox: true,
+                    token: "scylla-shared-sandbox".into(),
+                    use_verified_device_owners: true,
+                    ..Default::default()
+                }
+                .encode_to_vec(),
+                ..Default::default()
+            },
+        )
+        .await,
+    );
+    assert!(extra.result);
+    let sandbox = endpoints
+        .list_for_owner(&owner(&caller))
+        .await
+        .unwrap()
+        .pop()
+        .unwrap();
+    assert_eq!(extra.endpoint_version, Some(sandbox.version));
+
     let (_, mut sibling_socket) = awc::Client::new()
         .ws(listener.url("/ws"))
         .connect()
@@ -492,15 +529,21 @@ async fn should_verify_scylla_device_tokens_over_wire2() {
                 .await
                 .expect("the rotation captured the owner proof before sealing")
                 .unwrap();
-            assert!(refresh
-                .revoke_current_session(&caller, "wire2-contract")
-                .await
-                .unwrap());
+            assert!(auth.logout_current_session(&caller).await.unwrap());
+            let still_shared = endpoints.find(&sandbox.key).await.unwrap().unwrap();
+            assert_eq!(still_shared.owner_snapshot, [owner(&sibling).owner].into());
+            assert!(still_shared.version > sandbox.version);
             resume.send(()).unwrap();
         },
     );
     let response: AccountRegisterDeviceResponse = payload(&response);
-    let rotated_rows = endpoints.list_for_owner(&owner(&sibling)).await.unwrap();
+    let rotated_rows: Vec<_> = endpoints
+        .list_for_owner(&owner(&sibling))
+        .await
+        .unwrap()
+        .into_iter()
+        .filter(|endpoint| endpoint.key.token_type == 2)
+        .collect();
     let [after_revocation] = rotated_rows.as_slice() else {
         panic!("one current endpoint after racing rotation");
     };
@@ -519,12 +562,12 @@ async fn should_verify_scylla_device_tokens_over_wire2() {
     let denied = call(
         &mut socket,
         &channel,
-        register(7, new_token, vec![sibling.user_id]),
+        register(8, new_token, vec![sibling.user_id]),
     )
     .await;
     assert!(matches!(uk::decode_response(&denied).unwrap().result,
         Some(api_response::Result::Error(error)) if error.message.contains("authorization session inactive")));
-    let denied = call(&mut socket, &channel, unregister_host(8)).await;
+    let denied = call(&mut socket, &channel, unregister_host(9)).await;
     assert!(matches!(uk::decode_response(&denied).unwrap().result,
         Some(api_response::Result::Error(error)) if error.message.contains("authorization session inactive")));
     assert_eq!(
@@ -545,6 +588,7 @@ async fn should_verify_scylla_device_tokens_over_wire2() {
         .await
         .unwrap()
         .is_none());
+    assert!(endpoints.find(&sandbox.key).await.unwrap().is_none());
     close_socket(&mut sibling_socket).await;
     listener.stop().await;
 }

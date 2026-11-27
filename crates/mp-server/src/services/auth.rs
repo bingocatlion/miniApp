@@ -23,9 +23,11 @@ use crate::errors::ErrorCode;
 use crate::models::{LoginRequest, LoginResponse, RefreshTokenResponse, UserInfo};
 use crate::repository::{
     AuthRefreshSessionRepository, AuthSessionOutboxRepository, AuthSessionScope,
-    AuthorizationPolicyRepository, AuthorizationPolicyScope, NewAuthRefreshSessionEntity,
-    RepositoryError, UserEntity, UserRepository,
+    AuthorizationPolicyRepository, AuthorizationPolicyScope, DevicePushTokenScope,
+    DeviceTokenEndpointRepository, NewAuthRefreshSessionEntity, RepositoryError, UserEntity,
+    UserRepository,
 };
+use crate::services::device_token_registration::DeviceTokenRegistrationService;
 
 #[cfg(feature = "diesel-backend")]
 use crate::db::DbPool;
@@ -107,6 +109,7 @@ pub struct AuthService {
     refresh_session_repository: Option<Arc<dyn AuthRefreshSessionRepository>>,
     authorization_policy_repository: Option<Arc<dyn AuthorizationPolicyRepository>>,
     auth_session_outbox_repository: Option<Arc<dyn AuthSessionOutboxRepository>>,
+    device_token_endpoint_cleanup: Option<Arc<dyn DeviceTokenEndpointRepository>>,
     audit: Option<Arc<AuditLogManager>>,
     analytics: Option<Arc<AnalyticsManager>>,
     #[cfg(feature = "diesel-backend")]
@@ -137,6 +140,7 @@ impl AuthService {
             refresh_session_repository: None,
             authorization_policy_repository: None,
             auth_session_outbox_repository: None,
+            device_token_endpoint_cleanup: None,
             audit: None,
             analytics: None,
             #[cfg(feature = "diesel-backend")]
@@ -174,6 +178,15 @@ impl AuthService {
         repository: Arc<dyn AuthSessionOutboxRepository>,
     ) -> Self {
         self.auth_session_outbox_repository = Some(repository);
+        self
+    }
+
+    /// Attaches the scoped IM endpoint store for cleanup after logout revocation.
+    pub fn with_device_token_endpoint_cleanup(
+        mut self,
+        endpoints: Arc<dyn DeviceTokenEndpointRepository>,
+    ) -> Self {
+        self.device_token_endpoint_cleanup = Some(endpoints);
         self
     }
 
@@ -691,8 +704,36 @@ impl AuthService {
         &self,
         scope: &AuthSessionScope,
     ) -> Result<bool, ErrorCode> {
-        self.revoke_current_session_with_outbox(scope, "self_logout")
-            .await
+        let revoked = self
+            .revoke_current_session_with_outbox(scope, "self_logout")
+            .await?;
+        if let Some(endpoints) = self
+            .device_token_endpoint_cleanup
+            .as_ref()
+            .filter(|_| revoked)
+        {
+            let removed = DeviceTokenRegistrationService::new()
+                .unregister_current_device(
+                    endpoints.as_ref(),
+                    DevicePushTokenScope {
+                        tenant_id: scope.tenant_id,
+                        app_id: scope.app_id,
+                        user_id: scope.user_id,
+                        device_id: scope.device_id,
+                    },
+                )
+                .await
+                .map_err(|error| {
+                    tracing::warn!(app_id = scope.app_id, %error, "device-token logout cleanup failed after revocation");
+                    ErrorCode::ServiceUnavailable
+                })?;
+            tracing::debug!(
+                app_id = scope.app_id,
+                removed,
+                "device-token logout cleanup completed"
+            );
+        }
+        Ok(revoked)
     }
 
     /// Generate an access token for a server-verified authorization scope.

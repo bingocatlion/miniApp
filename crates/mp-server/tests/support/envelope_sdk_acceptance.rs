@@ -2622,12 +2622,48 @@ async fn should_fill_the_message_gap_when_a_live_push_is_missing(
 struct PushLifecycleFixture {
     db: Base,
     tenant_id: Uuid,
-    endpoints: mp_server::repository::diesel_impl::DieselDeviceTokenEndpointRepository,
+    endpoints: Arc<mp_server::repository::diesel_impl::DieselDeviceTokenEndpointRepository>,
     refresh: Arc<DieselAuthRefreshSessionRepository>,
+    protocol: Arc<ProtocolServer>,
     server: actix_test::TestServer,
     pinned: PinnedServerKey,
 }
 
+impl PushLifecycleFixture {
+    /// Opens the native binding using a real persisted login for a shared device.
+    async fn open_native(
+        &self,
+        server: &actix_test::TestServer,
+        user_id: i64,
+        key: [u8; 32],
+    ) -> (AuthSessionScope, mp_sdk_ffi::ImClient) {
+        let scope = AuthSessionScope {
+            tenant_id: self.tenant_id,
+            app_id: self.db.app_id,
+            user_id,
+            device_id: wire2::device_id_for_static_key(&wire2::keys::x25519_public(&key)),
+            protocol_session_id: user_id,
+            auth_session_id: Uuid::now_v7(),
+        };
+        let credentials = serde_json::json!({
+            "token": issue_test_login(self.refresh.as_ref(), &scope).await,
+            "wire2_app_ref": ENVELOPE_APP_REF,
+            "wire2_device_key": hex::encode(key),
+            "wire2_server_public_key": hex::encode(self.pinned.public),
+        })
+        .to_string();
+        let address = server.url("/ws");
+        let app_id = self.db.app_id;
+        let client = tokio::task::spawn_blocking(move || {
+            mp_sdk_ffi::ImClient::new(app_id, address, credentials).unwrap()
+        })
+        .await
+        .unwrap();
+        (scope, client)
+    }
+}
+
+/// Builds a restricted PostgreSQL and Wire2 fixture for push lifecycle tests.
 async fn push_lifecycle_fixture(label: &str) -> PushLifecycleFixture {
     use mp_server::messaging::{
         auth_handlers::register_auth_handlers,
@@ -2677,10 +2713,16 @@ async fn push_lifecycle_fixture(label: &str) -> PushLifecycleFixture {
         )))
         .unwrap();
     let refresh = Arc::new(DieselAuthRefreshSessionRepository::new(auth_pool));
+    let endpoints = Arc::new(
+        mp_server::repository::diesel_impl::DieselDeviceTokenEndpointRepository::new(
+            im_pool.clone(),
+        ),
+    );
     let auth = Arc::new(
         AuthService::new()
             .with_refresh_session_repository(refresh.clone())
-            .with_auth_session_outbox_repository(refresh.clone()),
+            .with_auth_session_outbox_repository(refresh.clone())
+            .with_device_token_endpoint_cleanup(endpoints.clone()),
     );
     let mut protocol = ProtocolServer::new_with_storage(
         ProtocolServerConfig {
@@ -2724,14 +2766,14 @@ async fn push_lifecycle_fixture(label: &str) -> PushLifecycleFixture {
         }
         pinned
     };
-    let server = start_socket_server(Arc::new(protocol)).await;
+    let protocol = Arc::new(protocol);
+    let server = start_socket_server(protocol.clone()).await;
     PushLifecycleFixture {
         db: fixture,
         tenant_id,
-        endpoints: mp_server::repository::diesel_impl::DieselDeviceTokenEndpointRepository::new(
-            im_pool,
-        ),
+        endpoints,
         refresh,
+        protocol,
         server,
         pinned,
     }
@@ -2753,6 +2795,7 @@ async fn should_unregister_rotated_push_token_via_sdk_before_wire2_logout() {
         refresh,
         server,
         pinned,
+        ..
     } = push_lifecycle_fixture("sdk_push_logout").await;
     let app_id = db.app_id;
     let private_key = [0x6c; 32];
@@ -3192,6 +3235,7 @@ async fn should_not_restore_logged_out_owner_when_wire2_registration_was_in_flig
         refresh,
         server,
         pinned,
+        ..
     } = push_lifecycle_fixture("sdk_push_logout_race").await;
     let app_id = db.app_id;
     let key = [0x6e; 32];
@@ -3306,4 +3350,136 @@ async fn should_not_restore_logged_out_owner_when_wire2_registration_was_in_flig
         .await
         .unwrap();
     server.stop().await;
+}
+
+/// Forces a shared token rotation to finish while the departing account's revoke is blocked.
+#[actix_rt::test]
+async fn should_remove_owner_when_wire2_rotation_finishes_before_revocation() {
+    use diesel::{connection::SimpleConnection, prelude::*, sql_types};
+    use mp_sdk_ffi::ImPushTokenProvider;
+    use mp_server::repository::{
+        AuthRefreshSessionRepository, DeviceTokenEndpointOwnerScope, DeviceTokenEndpointRepository,
+        DeviceTokenOwnerRelation,
+    };
+
+    #[derive(QueryableByName)]
+    struct BackendPid {
+        #[diesel(sql_type = sql_types::Integer)]
+        pid: i32,
+    }
+
+    #[derive(QueryableByName)]
+    struct LockState {
+        #[diesel(sql_type = sql_types::Bool)]
+        waiting: bool,
+    }
+
+    let fixture = push_lifecycle_fixture("sdk_push_revoke_race").await;
+    // Separate Wire2 listeners run the two requests independently.
+    let other_server = start_socket_server(fixture.protocol.clone()).await;
+    let (departing_scope, departing) = fixture
+        .open_native(&fixture.server, RECIPIENT, [0x6f; 32])
+        .await;
+    let (_, keeping) = fixture.open_native(&other_server, SENDER, [0x6f; 32]).await;
+    let owner = |user_id| DeviceTokenEndpointOwnerScope {
+        tenant_id: departing_scope.tenant_id,
+        app_id: departing_scope.app_id,
+        owner: DeviceTokenOwnerRelation {
+            user_id,
+            device_id: departing_scope.device_id,
+        },
+    };
+    let keeping = tokio::task::spawn_blocking(move || {
+        keeping
+            .register_push_token(ImPushTokenProvider::Fcm, "shared-original".into())
+            .unwrap();
+        keeping
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        fixture
+            .endpoints
+            .list_for_owner(&owner(RECIPIENT))
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+
+    let mut blocker = fixture.db.pool.get().unwrap();
+    let mut observer = fixture.db.pool.get().unwrap();
+    blocker.batch_execute("BEGIN").unwrap();
+    let pid: BackendPid = diesel::sql_query("SELECT pg_backend_pid() AS pid")
+        .get_result(&mut blocker)
+        .unwrap();
+    assert_eq!(
+        diesel::sql_query(
+            "SELECT auth_session_id FROM public.auth_refresh_sessions
+             WHERE auth_session_id = $1 AND revoked_at IS NULL FOR UPDATE",
+        )
+        .bind::<sql_types::Uuid, _>(departing_scope.auth_session_id)
+        .execute(&mut blocker)
+        .unwrap(),
+        1
+    );
+    let logout = tokio::task::spawn_blocking(move || departing.on_host_logout().unwrap());
+    timeout(Duration::from_secs(3), async {
+        loop {
+            let state: LockState = diesel::sql_query(
+                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+                 WHERE datname = current_database() AND $1 = ANY(pg_blocking_pids(pid))
+                ) AS waiting",
+            )
+            .bind::<sql_types::Integer, _>(pid.pid)
+            .get_result(&mut observer)
+            .unwrap();
+            if state.waiting {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("the host exit must reach the refresh session row locked by the fixture");
+    let keeping = tokio::task::spawn_blocking(move || {
+        keeping
+            .register_push_token(ImPushTokenProvider::Fcm, "shared-while-exiting".into())
+            .unwrap();
+        keeping
+    })
+    .await
+    .unwrap();
+    blocker.batch_execute("COMMIT").unwrap();
+    logout.await.unwrap();
+    assert!(fixture
+        .refresh
+        .find_active_by_scope(&departing_scope)
+        .await
+        .unwrap()
+        .is_none());
+    let rows = fixture
+        .endpoints
+        .list_for_owner(&owner(SENDER))
+        .await
+        .unwrap();
+    let [current] = rows.as_slice() else {
+        panic!("the active sibling has exactly one current endpoint");
+    };
+    assert_eq!(
+        current.owner_snapshot,
+        [owner(SENDER).owner].into(),
+        "logout must remove an owner included by a registration that finished before revocation"
+    );
+    assert!(fixture
+        .endpoints
+        .list_for_owner(&owner(RECIPIENT))
+        .await
+        .unwrap()
+        .is_empty());
+    tokio::task::spawn_blocking(move || keeping.on_host_logout().unwrap())
+        .await
+        .unwrap();
+    other_server.stop().await;
+    fixture.server.stop().await;
 }

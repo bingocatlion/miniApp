@@ -1129,3 +1129,9 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 真实 Wire2 复现账号 A 撤销完成后，账号 B 的在途换绑使用旧集合恢复 A 的关系。共享登记在写入后复核活跃账号，按端点版本移除已退出账号，再返回清理后的版本。 [BF-20261127-60](../bugfix/BugFix-20261127-im-device-token-owner-recheck.md)
 - 受限 PostgreSQL 回归 28 例、真实 ScyllaDB Wire2 合同 1 例和 RPC 清单合同 14 例通过。
 - F5 当前 31/58。待覆盖在途换绑先于授权撤销完成、进程中断恢复、WASM 运行时及公开 RPC 装配。F6 的平台 `AppSession.im()` 待接入。
+
+### 2026-11-27 · 退出后的当前设备清理
+
+- 两条真实 Wire2 连接复现换绑在授权撤销前完成时，退出后仍保留已退出账号。IM 退出协调器提交撤销后，再按当前账号和设备清理端点，另一账号继续持有令牌。 [BF-20261127-61](../bugfix/BugFix-20261127-im-device-token-post-revocation.md)
+- 受限 PostgreSQL 回归 29 例、RPC 清单 14 例通过，覆盖两个并发时序与实际 Dart 客户端。ScyllaDB 的增强合同已编译，Docker 正在停止，本轮真库等待重新执行。
+- F5 当前 31/58。进程中断后的持久化恢复、WASM 运行时及公开 RPC 装配待完成。F6 的平台 `AppSession.im()` 待接入。

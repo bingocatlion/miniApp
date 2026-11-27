@@ -18,7 +18,7 @@
         "native_sdk": {
           "status": "pending",
           "source": "crates/mp-server/tests/support/envelope_sdk_acceptance.rs",
-          "reason": "PostgreSQL Wire2 passed single-account and sequential multi-account lifecycle through native ImClient and Dart FFI. Registration started before sibling logout and committed after revocation also passes. Verify rotation finishing between cleanup and revocation, and interrupted cleanup recovery."
+          "reason": "PostgreSQL Wire2 passed sequential lifecycle through native ImClient and Dart FFI. Deterministic native tests passed with a concurrent rotation completing both before and after sibling revocation. Verify interrupted cleanup recovery."
         },
         "wasm_sdk": {
           "status": "pending",

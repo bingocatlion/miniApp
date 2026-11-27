@@ -922,13 +922,17 @@ impl ProtocolServer {
                     Arc::clone(&self.updates_manager),
                 )));
         }
-        let auth_service = Arc::new(
-            AuthService::new()
-                .with_user_repository(Arc::clone(&user_repo))
-                .with_refresh_session_repository(Arc::clone(&refresh_sessions))
-                .with_authorization_policy_repository(db_manager.authorization_policy_repository())
-                .with_auth_session_outbox_repository(Arc::clone(&auth_session_outbox)),
-        );
+        let mut auth_service = AuthService::new()
+            .with_user_repository(Arc::clone(&user_repo))
+            .with_refresh_session_repository(Arc::clone(&refresh_sessions))
+            .with_authorization_policy_repository(db_manager.authorization_policy_repository())
+            .with_auth_session_outbox_repository(Arc::clone(&auth_session_outbox));
+        if cfg!(feature = "im") {
+            if let Ok(endpoints) = db_manager.device_token_endpoint_repository() {
+                auth_service = auth_service.with_device_token_endpoint_cleanup(endpoints);
+            }
+        }
+        let auth_service = Arc::new(auth_service);
         self.auth_service = Some(Arc::clone(&auth_service));
         let account_security_service = Arc::new(
             self.build_account_security_service(db_manager.authorization_policy_repository()),
