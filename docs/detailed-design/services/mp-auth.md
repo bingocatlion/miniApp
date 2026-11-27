@@ -204,6 +204,10 @@ client_id=mp_app_01K99YKXYVF3ER0CQ2VP4SH0ZZ.sdk&grant_type=authorization_code&co
 
 设备兑换的成功体直接包含 `access_token`、`token_type`、`expires_in` 和 `scope`。批准的 scope 含 `offline_access` 时，同时签发 `refresh_token`。兑换持有授权码行锁，检查时钟和当前设备、宿主、同意与 scope 政策。只有同一设备、用户和 SDK 客户端的重放会触发原授权码关联令牌的吊销，访问令牌通过迁移 0055 保存授权码引用。
 
+SDK 轮换向同一路径提交 `grant_type=refresh_token&client_id=<app_id>.sdk&refresh_token=<mprt_>`，并在 `Authorization: Device` 提交当前设备会话。可选 `scope` 只可缩小当前刷新族的范围，后续轮换沿用缩小后的 scope。轮换及访问令牌有效期均受刷新族的绝对到期时间限制。新旧凭据、代数、同意使用记录和事件在同一事务提交。同一设备重用旧凭据时返回 3415，并为订阅的小程序客户端入队 `authorization.revoked`。
+
+兑换和刷新共用已认证客户端的 300 次每分钟窗口。限流返回 OAuth `slow_down` 与 `Retry-After`。SDK 客户端范围按租户隔离。迁移 0056 从已有授权码恢复首代刷新族的范围。若执行迁移回滚，已轮换的 SDK 刷新族和关联访问令牌会吊销，避免重新应用后恢复旧范围。
+
 **client_credentials**：`scope`
 1. 只允许机密客户端；`oauth_client.ip_allowlist` 非空时来源 IP 必须命中（`X-Forwarded-For` 仅在 `TRUSTED_PROXIES` 配置的代理后取）。
 2. scope ⊆ `approved_scopes ∩ CLIENT_GRANTABLE`；`CLIENT_GRANTABLE` 为代码常量 `{openid, phone, file.read, file.write, im.session}`（分别服务 `open.users.get`、`open.users.phone`、`open.files.*`、`open.im.messages.send` / `open.notify.send`；不在 `scope_catalog` 加列）；签发 `access_token(kind=client, user_id=NULL, 1h)`；无 refresh、无 id_token。

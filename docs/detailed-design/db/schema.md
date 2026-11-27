@@ -300,7 +300,8 @@ CREATE TABLE mp_auth.authorization_code (  -- [搬: 0018，account_kind 加 user
 CREATE TABLE mp_auth.refresh_family (id uuid PRIMARY KEY DEFAULT mp_platform.uuid_v7(), tenant_id uuid NOT NULL, user_id uuid, client_id text NOT NULL,
   origin_code_id uuid,   -- 授权码重放时据此吊销整族
   device_key_id uuid, generation int NOT NULL DEFAULT 0, created_at timestamptz NOT NULL DEFAULT now(), absolute_expires_at timestamptz NOT NULL,
-  state text NOT NULL DEFAULT 'active' CHECK (state IN ('active','revoked')), revoked_reason text);
+  state text NOT NULL DEFAULT 'active' CHECK (state IN ('active','revoked')), revoked_reason text,
+  sdk_scopes text[]);  -- SDK 刷新族当前 scope，轮换后只可缩小
 CREATE TABLE mp_auth.access_token (   -- [搬: 0017]
   token_hash mp_platform.sha256 PRIMARY KEY, tenant_id uuid NOT NULL, kind text NOT NULL CHECK (kind IN ('user','client')),   -- 设备会话在 device_session
   user_id uuid, client_id text NOT NULL, scopes text[] NOT NULL, refresh_family_id uuid, generation int,

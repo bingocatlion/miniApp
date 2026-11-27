@@ -1,5 +1,5 @@
 {
-  "contract_hash": "6bb4f86c",
+  "contract_hash": "8cffcb96",
   "methods": [
     {
       "http": {
@@ -6248,10 +6248,19 @@
             "type": "string"
           },
           "grant_type": {
-            "const": "authorization_code",
+            "enum": [
+              "authorization_code",
+              "refresh_token"
+            ],
             "type": "string"
           },
           "redirect_uri": {
+            "type": "string"
+          },
+          "refresh_token": {
+            "type": "string"
+          },
+          "scope": {
             "type": "string"
           }
         },

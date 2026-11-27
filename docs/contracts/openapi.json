@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Owl API",
-    "version": "6bb4f86c",
+    "version": "8cffcb96",
     "description": "Generated from docs/detailed-design/api/catalog.md. Do not edit.",
     "license": {
       "name": "Proprietary",
@@ -17716,10 +17716,19 @@
             "type": "string"
           },
           "grant_type": {
-            "const": "authorization_code",
+            "enum": [
+              "authorization_code",
+              "refresh_token"
+            ],
             "type": "string"
           },
           "redirect_uri": {
+            "type": "string"
+          },
+          "refresh_token": {
+            "type": "string"
+          },
+          "scope": {
             "type": "string"
           }
         },

@@ -870,6 +870,12 @@ where
                     if dist_rate_limit::apply_dist_headers(&mut res) {
                         return Ok(res.map_into_left_body());
                     }
+                    if res.request().path() == "/oauth2/token"
+                        && res.status() == actix_web::http::StatusCode::TOO_MANY_REQUESTS
+                        && res.headers().contains_key(header::RETRY_AFTER)
+                    {
+                        return Ok(res.map_into_left_body());
+                    }
                     add_rate_limit_headers(res.headers_mut(), max, remaining, window);
                     Ok(res.map_into_left_body())
                 })
@@ -937,6 +943,79 @@ fn add_retry_after_header(headers: &mut header::HeaderMap, retry_secs: u64) {
         header::HeaderValue::from_str(&retry_secs.to_string())
             .unwrap_or_else(|_| header::HeaderValue::from_static("1")),
     );
+}
+
+/// Failure of a client quota check performed after verifying OAuth authority.
+#[cfg(feature = "diesel-backend")]
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum OAuthTokenQuotaError {
+    #[error("OAuth client quota exceeded")]
+    Limited {
+        limit: u32,
+        window: Duration,
+        retry: Duration,
+    },
+    #[error("OAuth client quota backend unavailable")]
+    Unavailable,
+}
+
+#[cfg(feature = "diesel-backend")]
+impl OAuthTokenQuotaError {
+    /// Preserves the OAuth error body and throttle headers across the scope middleware.
+    pub(crate) fn error_response(&self) -> HttpResponse {
+        match self {
+            Self::Limited {
+                limit,
+                window,
+                retry,
+            } => rate_limit_error_response(
+                "/oauth2/token",
+                *limit,
+                window.as_secs(),
+                (retry.as_secs() + u64::from(retry.subsec_nanos() > 0)).max(1),
+            ),
+            Self::Unavailable => actix_web::ResponseError::error_response(
+                &crate::errors::JsonApiError::new(crate::errors::ErrorCode::ServiceUnavailable),
+            ),
+        }
+    }
+}
+
+/// Checks the configured client window after device and app verification on a blocking worker.
+#[cfg(feature = "diesel-backend")]
+pub(crate) fn check_oauth_token_client(
+    tenant: uuid::Uuid,
+    client: &str,
+) -> Result<(), OAuthTokenQuotaError> {
+    static BACKEND: std::sync::OnceLock<Arc<dyn HttpRateLimitBackend>> = std::sync::OnceLock::new();
+    static CLEANUP: std::sync::OnceLock<parking_lot::Mutex<Instant>> = std::sync::OnceLock::new();
+    let policy = credential_rate_limit_policy(CredentialRateLimitRule::OAuthTokenClient);
+    let backend = BACKEND.get_or_init(http_rate_limit_backend_from_env);
+    let cleanup = CLEANUP.get_or_init(|| parking_lot::Mutex::new(Instant::now()));
+    if let Some(mut previous) = cleanup.try_lock() {
+        let now = Instant::now();
+        if now.duration_since(*previous) >= policy.window {
+            *previous = now;
+            drop(previous);
+            backend.cleanup_expired(policy.window);
+        }
+    }
+    let key = format!("oauth:token:client:{tenant}:{client}");
+    let config = HttpRateLimitConfig {
+        window: policy.window,
+        max_requests: policy.max_requests,
+    };
+    match backend.check(&key, &config) {
+        RateLimitBackendResult::Allowed { .. } => Ok(()),
+        RateLimitBackendResult::Limited { limit, retry_after } => {
+            Err(OAuthTokenQuotaError::Limited {
+                limit,
+                window: config.window,
+                retry: retry_after,
+            })
+        }
+        RateLimitBackendResult::Unavailable => Err(OAuthTokenQuotaError::Unavailable),
+    }
 }
 
 /// Returns whether a path belongs to an OAuth authorization-center scope.

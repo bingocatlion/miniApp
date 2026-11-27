@@ -19,7 +19,7 @@ use std::rc::Rc;
 pub fn oauth_error(code: i64, status: u16) -> &'static str {
     match code {
         3410 | 3418 => "invalid_client",
-        3411 | 3402 => "invalid_grant",
+        3411 | 3414 | 3415 | 3402 => "invalid_grant",
         3412 => "invalid_scope",
         3413 => "consent_required",
         3417 => "invalid_request",

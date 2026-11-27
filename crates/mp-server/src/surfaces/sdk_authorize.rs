@@ -175,11 +175,15 @@ fn requested_scopes(request: &OauthAuthorizeRequest) -> Result<Vec<String>, Json
     {
         return Err(JsonApiError::invalid_fields(&[("body", "invalid")]));
     }
-    if request.scope.len() > 4096 {
+    parse_scopes(&request.scope)
+}
+
+/// Parses a bounded OAuth scope list and returns unique, sorted scopes.
+pub(super) fn parse_scopes(value: &str) -> Result<Vec<String>, JsonApiError> {
+    if value.len() > 4096 {
         return Err(JsonApiError::new(ErrorCode::OAuthInvalidScope));
     }
-    let scopes = request
-        .scope
+    let scopes = value
         .split(' ')
         .filter(|token| !token.is_empty())
         .collect::<BTreeSet<_>>();

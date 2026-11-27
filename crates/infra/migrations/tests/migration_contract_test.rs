@@ -23,6 +23,45 @@ fn contract(seq: usize, present: &[&str], gone: &[&str]) {
     runner::check(&service_url()).expect("ready after up → down → up");
 }
 
+/// Backfill the initial grant and ensure downgrade cannot restore narrowed authority.
+#[test]
+#[ignore = "slow: needs the throwaway PG of scripts/migrate/test-env.sh"]
+fn migration_0056_sdk_refresh_scope_preserves_scope_attenuation() {
+    fresh_up();
+    revert_to(56);
+    exec(
+        "INSERT INTO mp_auth.authorization_code
+           (id, code_hash, tenant_id, user_id, device_key_id, client_id, scopes,
+            code_challenge, expires_at, state)
+         VALUES ('00000000-0000-0000-0000-000000000056', decode(repeat('58',32),'hex'),
+            '00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000002',
+            '00000000-0000-0000-0000-000000000003', 'mp_app_00000000000000000000000056.sdk',
+            ARRAY['im.session','offline_access'], repeat('A',43), now() + interval '60 seconds', 'consumed');
+         INSERT INTO mp_auth.refresh_family
+           (id, tenant_id, user_id, device_key_id, client_id, origin_code_id, absolute_expires_at)
+         SELECT id, tenant_id, user_id, device_key_id, client_id, id, now() + interval '30 days'
+         FROM mp_auth.authorization_code;
+         INSERT INTO mp_auth.access_token
+           (token_hash, tenant_id, kind, user_id, client_id, scopes, refresh_family_id, expires_at)
+         SELECT decode(repeat('59',32),'hex'), tenant_id, 'user', user_id,
+           client_id, ARRAY['im.session'], id, now() + interval '900 seconds' FROM mp_auth.refresh_family;",
+    );
+    let r = runner::up(&migrator_url(), MigrationSet::Core).expect("backfill SDK scope");
+    assert_eq!(r.applied, migration_versions("core")[56..]);
+    assert_all(&[
+        "(SELECT sdk_scopes = ARRAY['im.session','offline_access'] FROM mp_auth.refresh_family)",
+    ]);
+    exec("UPDATE mp_auth.refresh_family SET generation = 1, sdk_scopes = ARRAY['im.session']");
+    revert_to(56);
+    assert_all(&[
+        "(SELECT state = 'revoked' AND revoked_reason = 'sdk_scope_rollback' FROM mp_auth.refresh_family)",
+        "(SELECT revoked_at IS NOT NULL FROM mp_auth.access_token)",
+    ]);
+    runner::up(&migrator_url(), MigrationSet::Core).expect("reapply SDK scope");
+    assert_all(&["(SELECT state = 'revoked' AND sdk_scopes IS NULL FROM mp_auth.refresh_family)"]);
+    runner::check(&service_url()).expect("ready after SDK scope reapply");
+}
+
 /// Locates SDK access tokens and refresh families by the code that originally authorized them.
 #[test]
 #[ignore = "slow: needs the throwaway PG of scripts/migrate/test-env.sh"]

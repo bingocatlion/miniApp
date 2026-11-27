@@ -518,6 +518,7 @@ pub mod mp_auth {
             absolute_expires_at -> Timestamptz,
             state -> Text,
             revoked_reason -> Nullable<Text>,
+            sdk_scopes -> Nullable<Array<Nullable<Text>>>,
         }
     }
 

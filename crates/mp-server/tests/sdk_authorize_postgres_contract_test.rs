@@ -338,22 +338,15 @@ async fn should_enforce_single_use_and_revoke_origin_tokens_on_sdk_code_replay()
     let app = oauth_app!(verifier);
     let other_session = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
     let other_device = Uuid::now_v7();
-    let plan = Uuid::now_v7();
     let other_digest = hex::encode(other_session.hash());
     owner.batch_execute(&format!(
         "INSERT INTO mp_auth.device_key (id, tenant_id, host_app_id, device_hash, public_key, user_id)
              VALUES ('{other_device}', '{tenant}', '{host}', decode(repeat('03',32),'hex'),
                      decode(repeat('04',32),'hex'), '{user}');
          INSERT INTO mp_auth.device_session (token_hash, tenant_id, device_key_id, user_id, expires_at)
-             VALUES (decode('{other_digest}','hex'), '{tenant}', '{other_device}', '{user}', now() + interval '1 hour');
-         INSERT INTO mp_saas.tenant_plan (id, name, auth_tier) VALUES ('{plan}', 'SDK Offline', 'standard');
-         UPDATE public.tenants SET plan_id = '{plan}' WHERE id = '{tenant}';
-         UPDATE mp_miniapp.miniapp SET approved_scopes = ARRAY['im.session','offline_access'] WHERE id = '{miniapp}';
-         UPDATE mp_auth.consent SET scopes = ARRAY['im.session','offline_access'] WHERE miniapp_id = '{miniapp}';
-         INSERT INTO mp_auth.scope_catalog
-            (scope, title_i18n, description_i18n, consent_required, tenant_disableable, min_auth_tier)
-             VALUES ('offline_access', '{{}}', '{{}}', true, true, 'standard') ON CONFLICT (scope) DO NOTHING;"
+             VALUES (decode('{other_digest}','hex'), '{tenant}', '{other_device}', '{user}', now() + interval '1 hour');"
     )).unwrap();
+    enable_offline_access(&mut owner, tenant, miniapp);
 
     let mut payload = json!({
         "client_id":client_id, "scope":"im.session",
@@ -456,4 +449,216 @@ async fn should_enforce_single_use_and_revoke_origin_tokens_on_sdk_code_replay()
            AND NOT (payload ?| ARRAY['token','access_token','refresh_token','code','verifier','user_id'])"
     )).get_result::<Check>(&mut owner).unwrap();
     assert!(counted.ok);
+}
+
+/// Returns a plan and consent that authorize offline renewal for the fixture app.
+fn enable_offline_access(owner: &mut PgConnection, tenant: Uuid, miniapp: Uuid) {
+    let plan = Uuid::now_v7();
+    owner.batch_execute(&format!(
+        "INSERT INTO mp_saas.tenant_plan (id, name, auth_tier) VALUES ('{plan}', 'SDK Offline', 'standard');
+         UPDATE public.tenants SET plan_id = '{plan}' WHERE id = '{tenant}';
+         UPDATE mp_miniapp.miniapp SET approved_scopes = ARRAY['im.session','offline_access'] WHERE id = '{miniapp}';
+         UPDATE mp_auth.consent SET scopes = ARRAY['im.session','offline_access'] WHERE miniapp_id = '{miniapp}';
+         INSERT INTO mp_auth.scope_catalog
+            (scope, title_i18n, description_i18n, consent_required, tenant_disableable, min_auth_tier)
+             VALUES ('offline_access', '{{}}', '{{}}', true, true, 'standard') ON CONFLICT (scope) DO NOTHING;"
+    )).unwrap();
+}
+
+/// Creates a URL-encoded refresh request for the same public client, with optional downscoping.
+fn refresh_request(
+    session: &OpaqueToken,
+    client: &str,
+    refresh: &str,
+    scope: Option<&str>,
+) -> actix_http::Request {
+    let mut fields = vec![
+        ("client_id", client),
+        ("grant_type", "refresh_token"),
+        ("refresh_token", refresh),
+    ];
+    if let Some(scope) = scope {
+        fields.push(("scope", scope));
+    }
+    test::TestRequest::post()
+        .uri("/oauth2/token")
+        .insert_header(("Authorization", format!("Device {}", session.expose())))
+        .set_form(fields)
+        .to_request()
+}
+
+/// An allowed device can rotate a refresh credential through the catalog endpoint.
+#[actix_web::test]
+async fn should_rotate_the_sdk_refresh_token_and_keep_one_current_generation() {
+    let Fixture {
+        mut owner,
+        tenant,
+        device,
+        miniapp,
+        user,
+        client_id,
+        session,
+        verifier,
+        ..
+    } = fixture();
+    enable_offline_access(&mut owner, tenant, miniapp);
+    let app = oauth_app!(verifier);
+    let payload = json!({
+        "client_id":client_id, "scope":"im.session offline_access",
+        "code_challenge":CHALLENGE, "code_challenge_method":"S256", "prompt":"none"
+    });
+    let (status, response) = authorize!(&app, session, payload);
+    assert_eq!(status, 200);
+    let code = response["data"]["code"].as_str().unwrap();
+    let exchange =
+        test::call_service(&app, token_request(&session, &client_id, code, VERIFIER)).await;
+    assert_eq!(exchange.status().as_u16(), 200);
+    let exchange: Value = test::read_body_json(exchange).await;
+    let old = exchange["refresh_token"].as_str().unwrap();
+
+    let rotated = test::call_service(
+        &app,
+        refresh_request(&session, &client_id, old, Some("im.session")),
+    )
+    .await;
+    assert_eq!(rotated.status().as_u16(), 200);
+    assert_eq!(rotated.headers().get("Cache-Control").unwrap(), "no-store");
+    let rotated: Value = test::read_body_json(rotated).await;
+    assert_eq!(rotated["scope"], "im.session");
+    assert_eq!(rotated["token_type"], "Bearer");
+    assert_eq!(rotated["expires_in"], 900);
+    let new = rotated["refresh_token"].as_str().unwrap();
+    assert!(OpaqueToken::presented_hash(TokenPrefix::RefreshToken, new).is_some());
+    assert_ne!(new, old);
+    assert_ne!(rotated["access_token"], exchange["access_token"]);
+    let checked = diesel::sql_query(format!(
+        "SELECT EXISTS (
+          SELECT 1 FROM mp_auth.refresh_family f
+          JOIN mp_auth.refresh_token old ON old.family_id = f.id
+          JOIN mp_auth.refresh_token next ON next.family_id = f.id
+          JOIN mp_auth.access_token a ON a.refresh_family_id = f.id AND a.generation = f.generation
+          WHERE f.tenant_id = '{tenant}' AND f.device_key_id = '{device}' AND f.state = 'active'
+            AND old.token_hash = sha256(convert_to($1, 'UTF8')) AND old.generation = 0
+            AND old.used_at IS NOT NULL AND f.generation = 1 AND next.generation = 1
+            AND f.sdk_scopes = ARRAY['im.session']
+            AND next.token_hash = sha256(convert_to($2, 'UTF8')) AND next.used_at IS NULL
+            AND next.expires_at = least(next.created_at + interval '720 hours', f.absolute_expires_at)
+            AND a.scopes = ARRAY['im.session'] AND a.origin_code_id = f.origin_code_id
+        ) AS ok"
+    )).bind::<diesel::sql_types::Text, _>(old)
+       .bind::<diesel::sql_types::Text, _>(new)
+       .get_result::<Check>(&mut owner).unwrap();
+    assert!(checked.ok);
+
+    let client = format!("{client_id}.webhook");
+    owner.batch_execute(&format!(
+        "INSERT INTO mp_auth.oauth_client (tenant_id, miniapp_id, environment, client_id, webhook_url, webhook_events)
+            VALUES ('{tenant}', '{miniapp}', 'production', '{client}',
+                'https://fixture.example.test/notify', ARRAY['authorization.revoked']);
+         INSERT INTO mp_auth.openid_mapping (user_id, miniapp_id, openid)
+            VALUES ('{user}', '{miniapp}', 'o_sdk_fixture_user');
+         UPDATE mp_auth.consent SET revoked_at = now() WHERE miniapp_id = '{miniapp}';"
+    )).unwrap();
+    let denied = test::call_service(&app, refresh_request(&session, &client_id, new, None)).await;
+    let denied: Value = test::read_body_json(denied).await;
+    assert_eq!(denied["code"], 3414);
+    owner
+        .batch_execute(&format!(
+            "UPDATE mp_auth.consent SET revoked_at = NULL WHERE miniapp_id = '{miniapp}';
+         UPDATE mp_auth.refresh_family SET absolute_expires_at = now() + interval '30 seconds'
+            WHERE tenant_id = '{tenant}' AND device_key_id = '{device}';"
+        ))
+        .unwrap();
+
+    let expanded = test::call_service(
+        &app,
+        refresh_request(&session, &client_id, new, Some("im.session offline_access")),
+    )
+    .await;
+    let expanded: Value = test::read_body_json(expanded).await;
+    assert_eq!(expanded["code"], 3412);
+
+    let (first, second) = futures_util::join!(
+        test::call_service(&app, refresh_request(&session, &client_id, new, None)),
+        test::call_service(&app, refresh_request(&session, &client_id, new, None)),
+    );
+    let (success, reuse) = if first.status().is_success() {
+        (first, second)
+    } else {
+        (second, first)
+    };
+    assert_eq!(success.status().as_u16(), 200);
+    assert_eq!(reuse.status().as_u16(), 401);
+    let success: Value = test::read_body_json(success).await;
+    assert_eq!(success["scope"], "im.session");
+    assert!((1..=30).contains(&success["expires_in"].as_i64().unwrap()));
+    let reuse: Value = test::read_body_json(reuse).await;
+    assert_eq!(reuse["code"], 3415);
+    assert_eq!(reuse["error"], "invalid_grant");
+    let third = success["refresh_token"].as_str().unwrap();
+    let denied = test::call_service(&app, refresh_request(&session, &client_id, third, None)).await;
+    let denied: Value = test::read_body_json(denied).await;
+    assert_eq!(denied["code"], 3414);
+
+    let revoked = diesel::sql_query(format!(
+        "SELECT EXISTS (
+           SELECT 1 FROM mp_auth.refresh_family f
+           JOIN mp_auth.refresh_token r ON r.family_id = f.id AND r.generation = f.generation
+           JOIN mp_auth.access_token a ON a.refresh_family_id = f.id AND a.generation = f.generation
+           WHERE f.tenant_id = '{tenant}' AND f.generation = 2 AND f.state = 'revoked'
+             AND f.revoked_reason = 'reuse' AND f.sdk_scopes = ARRAY['im.session']
+             AND r.token_hash = sha256(convert_to($1, 'UTF8'))
+             AND r.expires_at = f.absolute_expires_at AND a.expires_at = f.absolute_expires_at
+             AND NOT EXISTS (SELECT 1 FROM mp_auth.access_token t
+                    WHERE t.refresh_family_id = f.id AND t.revoked_at IS NULL)
+         ) AND (
+           SELECT count(*) = 1 FROM mp_notify.webhook_delivery
+           WHERE tenant_id = '{tenant}' AND client_id = '{client}' AND event = 'authorization.revoked'
+             AND payload = jsonb_build_object('reason','refresh_reuse','openid','o_sdk_fixture_user')
+         ) AS ok"
+    )).bind::<diesel::sql_types::Text, _>(third).get_result::<Check>(&mut owner).unwrap();
+    assert!(revoked.ok);
+}
+
+/// Token grants share the per-client quota even when the request source changes.
+#[actix_web::test]
+async fn should_reject_the_301st_request_for_one_verified_sdk_client() {
+    let Fixture {
+        client_id,
+        session,
+        verifier,
+        ..
+    } = fixture();
+    let app = oauth_app!(verifier);
+    let unknown_code = OpaqueToken::generate(TokenPrefix::AuthorizationCode).unwrap();
+    for index in 0..300 {
+        let request = test::TestRequest::post()
+            .uri("/oauth2/token")
+            .peer_addr(std::net::SocketAddr::from((
+                [198, 51, 100, (index % 250 + 1) as u8],
+                9000,
+            )))
+            .insert_header(("Authorization", format!("Device {}", session.expose())))
+            .set_form([
+                ("client_id", client_id.as_str()),
+                ("grant_type", "authorization_code"),
+                ("code", unknown_code.expose()),
+                ("code_verifier", VERIFIER),
+            ])
+            .to_request();
+        let response = test::call_service(&app, request).await;
+        assert_eq!(response.status().as_u16(), 400);
+    }
+    let unknown_refresh = OpaqueToken::generate(TokenPrefix::RefreshToken).unwrap();
+    let response = test::call_service(
+        &app,
+        refresh_request(&session, &client_id, unknown_refresh.expose(), None),
+    )
+    .await;
+    assert_eq!(response.status().as_u16(), 429);
+    assert!(response.headers().contains_key("Retry-After"));
+    assert_eq!(response.headers().get("RateLimit-Limit").unwrap(), "300");
+    let response: Value = test::read_body_json(response).await;
+    assert_eq!(response["code"], 1005);
+    assert_eq!(response["error"], "slow_down");
 }

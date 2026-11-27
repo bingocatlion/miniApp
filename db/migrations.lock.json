@@ -114,6 +114,8 @@
     "core/2026-11-28-000054_0054_manifest_rotation_authority/up.sql": "f46b25a71b5e1b1d7fafb1dc942653b868e2963963dc616c1facdbf614d183cf",
     "core/2026-11-28-000055_0055_sdk_code_access_origin/down.sql": "84544d75af8b06b9c8eaf90ffd4a1eba6c0dd07c79e0bf595d27a2ac38691685",
     "core/2026-11-28-000055_0055_sdk_code_access_origin/up.sql": "702f946b04ca5862199c4f4d61b6c9cb307e7dac1a8bdc632c1ca03241a18695",
+    "core/2026-11-28-000056_0056_sdk_refresh_scope/down.sql": "f6a8d76b7dee011960c9fc86cb5e667ff9792da870c23a23d00989559edad1bb",
+    "core/2026-11-28-000056_0056_sdk_refresh_scope/up.sql": "b6de552629935a4286bbd154c96d5528299bd416e41037620786aac249324564",
     "im/2026-10-30-000100_0100_ab_im_baseline/down.sql": "8416ce127473c4aba624741bbc16f9429a66700787af179f9489c4b782e1ab0e",
     "im/2026-10-30-000100_0100_ab_im_baseline/up.sql": "ef18d6e987d7844a5dd4c8bce8d4ba3da676aede8aa60a9cff2ae7e1ef97a18b",
     "im/2026-11-25-000101_0101_im_envelope_sync/down.sql": "f267bef9552cbde76070ca0f0591d06fc94a425cc06313eccf13adb01ccbbdf6",

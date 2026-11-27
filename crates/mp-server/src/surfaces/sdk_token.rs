@@ -16,14 +16,18 @@ use zeroize::Zeroizing;
 use super::{
     credentials::CredentialKind,
     device_session::{session_digest, DeviceSessionVerifier},
-    sdk_authorize::sdk_app_id,
+    sdk_authorize::{parse_scopes, sdk_app_id},
 };
 use crate::{
     errors::{ErrorCode, JsonApiError},
+    middleware::rate_limit::{check_oauth_token_client, OAuthTokenQuotaError},
     repository::{
         diesel_impl::{
             device_session::DeviceSessionRepository,
-            sdk_token::{redeem_sdk_code, RedeemOutcome, RedeemSdkCode, ACCESS_TTL_SECONDS},
+            sdk_token::{
+                is_sdk_client_authorized, redeem_sdk_code, refresh_sdk_token, SdkGrant,
+                SdkTokenOutcome,
+            },
         },
         RepositoryError,
     },
@@ -34,7 +38,7 @@ pub(super) fn mount(cfg: &mut web::ServiceConfig, prefix: &str) {
     mount_scoped_form::<OauthTokenDevice, _, _, _>(
         cfg,
         prefix,
-        RedeemCode,
+        DeviceGrant,
         TokenForm,
         8192,
         |resource| {
@@ -63,42 +67,53 @@ impl Wrap for TokenForm {
 }
 
 #[derive(Clone, Copy)]
-struct RedeemCode;
+struct DeviceGrant;
 
-impl Handle<OauthTokenDevice> for RedeemCode {
-    type Error = JsonApiError;
+#[derive(Debug, thiserror::Error)]
+enum DeviceGrantError {
+    #[error("{0}")]
+    Api(#[from] JsonApiError),
+    #[error("SDK OAuth client quota check denied the request")]
+    Quota(#[from] OAuthTokenQuotaError),
+}
 
-    /// Uses device authorization and PKCE to exchange an independently issued SDK code.
+impl ResponseError for DeviceGrantError {
+    /// Preserves the underlying HTTP error status.
+    fn status_code(&self) -> actix_web::http::StatusCode {
+        use actix_web::http::StatusCode;
+        match self {
+            Self::Api(error) => error.status_code(),
+            Self::Quota(OAuthTokenQuotaError::Limited { .. }) => StatusCode::TOO_MANY_REQUESTS,
+            Self::Quota(OAuthTokenQuotaError::Unavailable) => StatusCode::SERVICE_UNAVAILABLE,
+        }
+    }
+
+    /// Retains protocol error fields and any quota metadata.
+    fn error_response(&self) -> HttpResponse {
+        match self {
+            Self::Api(error) => error.error_response(),
+            Self::Quota(error) => error.error_response(),
+        }
+    }
+}
+
+impl Handle<OauthTokenDevice> for DeviceGrant {
+    type Error = DeviceGrantError;
+
+    /// Applies either the one-time code grant or a refresh using the same device authority.
     async fn handle(
         &self,
         req: HttpRequest,
         _path: Vec<String>,
-        mut body: OauthTokenDeviceRequest,
+        body: OauthTokenDeviceRequest,
     ) -> Result<OauthTokenDeviceResponse, Self::Error> {
-        let client = body.client_id;
-        let code = body.code.take().map(Zeroizing::new);
-        let verifier = body.code_verifier.take().map(Zeroizing::new);
         let kind = CredentialKind::DeviceSession;
         if !kind.is_present(&req) {
-            return Err(JsonApiError::new(kind.missing_code()));
+            return Err(JsonApiError::new(kind.missing_code()).into());
         }
         let session =
             session_digest(&req).ok_or_else(|| JsonApiError::new(ErrorCode::OAuthTokenRevoked))?;
-        sdk_app_id(&client)?;
-        if body.grant_type != "authorization_code" {
-            return Err(grant_error("unsupported_grant_type"));
-        }
-        if body.redirect_uri.is_some() {
-            return Err(JsonApiError::new(ErrorCode::OAuthRedirectMismatch));
-        }
-        let code = code
-            .as_ref()
-            .and_then(|code| OpaqueToken::presented_hash(TokenPrefix::AuthorizationCode, code))
-            .ok_or_else(|| grant_error("invalid_code"))?;
-        let challenge = verifier
-            .as_ref()
-            .and_then(|verifier| pkce_challenge(verifier));
-        drop(verifier);
+        let (client, input) = parse_grant(body)?;
 
         let (pool, clock) = req
             .app_data::<web::Data<DeviceSessionVerifier>>()
@@ -114,49 +129,129 @@ impl Handle<OauthTokenDevice> for RedeemCode {
             let now = clock.now();
             let Some(binding) = DeviceSessionRepository::lookup_digest(&mut conn, &session, now)?
             else {
-                return Ok(RedeemOutcome::Revoked);
+                return Ok(Ok(SdkTokenOutcome::Revoked));
             };
-            redeem_sdk_code(
-                &mut conn,
-                RedeemSdkCode {
-                    binding,
-                    session: &session,
-                    code: &code,
-                    challenge: challenge.as_deref(),
-                    app: client.trim_end_matches(".sdk"),
-                    client: &client,
-                    access: &access_digest,
-                    refresh: &refresh_digest,
-                    now,
-                },
-                clock.as_ref(),
-            )
+            let grant = SdkGrant {
+                binding,
+                session: &session,
+                app: client.trim_end_matches(".sdk"),
+                client: &client,
+                new_access: &access_digest,
+                new_refresh: &refresh_digest,
+            };
+            if binding.user_id.is_none() {
+                return Ok(Ok(SdkTokenOutcome::Revoked));
+            }
+            if !is_sdk_client_authorized(&mut conn, &grant, now)? {
+                return Ok(Ok(match input {
+                    TokenGrant::Code { .. } => SdkTokenOutcome::InvalidGrant("invalid_code"),
+                    TokenGrant::Refresh { .. } => SdkTokenOutcome::Revoked,
+                }));
+            }
+            if let Err(quota) = check_oauth_token_client(binding.tenant_id, &client) {
+                return Ok(Err(quota));
+            }
+            match input {
+                TokenGrant::Code { digest, challenge } => redeem_sdk_code(
+                    &mut conn,
+                    &grant,
+                    &digest,
+                    challenge.as_deref(),
+                    clock.as_ref(),
+                ),
+                TokenGrant::Refresh { digest, scopes } => {
+                    refresh_sdk_token(&mut conn, &grant, &digest, scopes, clock.as_ref())
+                }
+            }
+            .map(Ok)
         })
         .await
         .map_err(|_| unavailable())?
         .map_err(|_| {
-            tracing::warn!("SDK code redemption database failed");
+            tracing::warn!("SDK device grant database failed");
             unavailable()
-        })?;
+        })??;
         match outcome {
-            RedeemOutcome::Issued { scopes, offline } => {
+            SdkTokenOutcome::Issued {
+                scopes,
+                refresh: rotate,
+                expires_in,
+            } => {
                 tracing::debug!(
-                    offline,
+                    rotate,
                     scope_count = scopes.len(),
                     "SDK access token issued"
                 );
                 Ok(OauthTokenDeviceResponse {
                     access_token: access.expose().to_owned(),
                     token_type: "Bearer".into(),
-                    expires_in: ACCESS_TTL_SECONDS,
-                    refresh_token: offline.then(|| refresh.expose().to_owned()),
+                    expires_in,
+                    refresh_token: rotate.then(|| refresh.expose().to_owned()),
                     scope: scopes.join(" "),
                 })
             }
-            RedeemOutcome::InvalidGrant(reason) => Err(grant_error(reason)),
-            RedeemOutcome::Revoked => Err(JsonApiError::new(ErrorCode::OAuthTokenRevoked)),
+            SdkTokenOutcome::InvalidGrant(reason) => Err(grant_error(reason).into()),
+            SdkTokenOutcome::InvalidScope => {
+                Err(JsonApiError::new(ErrorCode::OAuthInvalidScope).into())
+            }
+            SdkTokenOutcome::Revoked => Err(JsonApiError::new(ErrorCode::OAuthTokenRevoked).into()),
+            SdkTokenOutcome::RefreshReuse => {
+                tracing::info!("SDK refresh reuse revoked a token family");
+                Err(JsonApiError::new(ErrorCode::OAuthRefreshReuse).into())
+            }
         }
     }
+}
+
+/// Checked grant inputs contain only digests of the transmitted credentials.
+enum TokenGrant {
+    Code {
+        digest: [u8; 32],
+        challenge: Option<String>,
+    },
+    Refresh {
+        digest: [u8; 32],
+        scopes: Option<Vec<String>>,
+    },
+}
+
+/// Parses grant-specific fields and clears raw proof and credentials before storage.
+fn parse_grant(body: OauthTokenDeviceRequest) -> Result<(String, TokenGrant), JsonApiError> {
+    let code = body.code.map(Zeroizing::new);
+    let verifier = body.code_verifier.map(Zeroizing::new);
+    let refresh = body.refresh_token.map(Zeroizing::new);
+    sdk_app_id(&body.client_id)?;
+    if body.redirect_uri.is_some() {
+        return Err(JsonApiError::new(ErrorCode::OAuthRedirectMismatch));
+    }
+    let grant = match body.grant_type.as_str() {
+        "authorization_code" if refresh.is_none() && body.scope.is_none() => {
+            let digest = code
+                .as_ref()
+                .and_then(|code| OpaqueToken::presented_hash(TokenPrefix::AuthorizationCode, code))
+                .ok_or_else(|| grant_error("invalid_code"))?;
+            let challenge = verifier
+                .as_ref()
+                .and_then(|verifier| pkce_challenge(verifier));
+            TokenGrant::Code { digest, challenge }
+        }
+        "refresh_token" if code.is_none() && verifier.is_none() => {
+            let digest = refresh
+                .as_ref()
+                .and_then(|refresh| OpaqueToken::presented_hash(TokenPrefix::RefreshToken, refresh))
+                .ok_or_else(|| grant_error("invalid_refresh_token"))?;
+            let scopes = body.scope.as_deref().map(parse_scopes).transpose()?;
+            TokenGrant::Refresh { digest, scopes }
+        }
+        "authorization_code" | "refresh_token" => {
+            return Err(JsonApiError::invalid_fields(&[(
+                "body",
+                "unexpected_grant_fields",
+            )]));
+        }
+        _ => return Err(grant_error("unsupported_grant_type")),
+    };
+    Ok((body.client_id, grant))
 }
 
 /// Validates the verifier's RFC character set and returns its canonical S256 digest.
