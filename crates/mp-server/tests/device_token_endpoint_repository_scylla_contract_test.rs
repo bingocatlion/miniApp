@@ -548,6 +548,108 @@ async fn scylla_endpoint_repository_is_atomic_tenant_scoped_and_restart_safe() {
     );
 }
 
+/// Reconstructs a historical token partition that predates retirement records.
+async fn delete_retirement_record(session: &Session, key: &DeviceTokenEndpointKey) {
+    session
+        .query_unpaged(
+            "DELETE FROM device_token_endpoint_aggregate \
+             WHERE tenant_id = ? AND app_id = ? AND token_type = ? AND app_sandbox = ? \
+             AND token_hash = ? AND row_kind = 'retirement' AND row_id = ?",
+            (
+                key.tenant_id,
+                key.app_id,
+                key.token_type,
+                key.app_sandbox,
+                key.token_hash.as_str(),
+                Uuid::nil(),
+            ),
+        )
+        .await
+        .unwrap();
+}
+
+#[rstest::rstest]
+#[case::retirement_row(false, false)]
+#[case::legacy_outbox(true, false)]
+#[case::legacy_live_endpoint(false, true)]
+#[tokio::test]
+async fn scylla_recreated_endpoint_rejects_an_unbind_from_its_retired_generation(
+    #[case] legacy_removal: bool,
+    #[case] legacy_reissued: bool,
+) {
+    let session = scylla_session().await;
+    let repository = ScyllaDeviceTokenEndpointRepository::new(session.clone());
+    let owner = DeviceTokenOwnerRelation {
+        user_id: 11,
+        device_id: 21,
+    };
+    let owners = BTreeSet::from([owner]);
+    let key = DeviceTokenEndpointKey {
+        tenant_id: Uuid::new_v4(),
+        app_id: 7,
+        token_type: 2,
+        app_sandbox: false,
+        token_hash: "scylla-reissued-token".into(),
+    };
+    let first = repository
+        .register(request(key.clone(), owner, &[owner], &[1], None))
+        .await
+        .unwrap();
+    if legacy_reissued {
+        // Older writers could leave a live version 1 after publishing a higher version.
+        let event = repository.list_outbox(&key).await.unwrap().remove(0);
+        session
+            .query_unpaged(
+                "UPDATE device_token_endpoint_aggregate SET event_version = 6 \
+                 WHERE tenant_id = ? AND app_id = ? AND token_type = ? AND app_sandbox = ? \
+                 AND token_hash = ? AND row_kind = 'outbox' AND row_id = ?",
+                (
+                    key.tenant_id,
+                    key.app_id,
+                    key.token_type,
+                    key.app_sandbox,
+                    key.token_hash.as_str(),
+                    event.event_id,
+                ),
+            )
+            .await
+            .unwrap();
+        delete_retirement_record(&session, &key).await;
+    }
+    assert!(repository
+        .unregister(&key, owner, owners.clone(), Some(first.version))
+        .await
+        .unwrap());
+    assert!(repository.find(&key).await.unwrap().is_none());
+    if legacy_removal {
+        // Reproduce a historical physical deletion that retained only its outbox event.
+        delete_retirement_record(&session, &key).await;
+    }
+
+    // Reopen through a fresh connection before the host re-registers the same token.
+    let reopened = ScyllaDeviceTokenEndpointRepository::new(scylla_session().await);
+    let current = reopened
+        .register(request(key.clone(), owner, &[owner], &[2], None))
+        .await
+        .unwrap();
+    assert!(matches!(
+        repository
+            .unregister(&key, owner, owners, Some(first.version))
+            .await,
+        Err(RepositoryError::Validation(message)) if message == "endpoint version conflict"
+    ));
+    assert_eq!(reopened.find(&key).await.unwrap(), Some(current));
+    let events = reopened.list_outbox(&key).await.unwrap();
+    assert_eq!(
+        events.iter().map(|event| event.version).collect::<Vec<_>>(),
+        if legacy_reissued {
+            [6, 7, 8]
+        } else {
+            [1, 2, 3]
+        }
+    );
+}
+
 #[tokio::test]
 async fn scylla_endpoint_repository_serializes_concurrent_same_endpoint_versions() {
     let repository = Arc::new(ScyllaDeviceTokenEndpointRepository::new(

@@ -1087,3 +1087,9 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 
 - 真实数据库上的 RED 在工厂入口触发 Tokio 嵌套运行时 panic。Scylla 后端现在拥有专用驱动 runtime，服务对象释放后，存活的计数器引用仍可读写。重新打开回读计数，普通线程和两种 Tokio runtime 下验证同步调用。 [BF-20261127-53](../bugfix/BugFix-20261127-im-scylla-updates-driver-runtime.md)
 - ScyllaDB 5.4.9 runtime 11 例、NATS JetStream 双节点 11 例及 PostgreSQL/ScyllaDB 对照 12 例通过，零失败和跳过。F5 完成 31/58。Scylla 设备令牌换绑与两种 SDK 生命周期仍按 5.4 验收。
+
+## 2026-11-27 · Scylla 设备令牌退役版本
+
+- RED 复现同一物理令牌重新登记后，迟到的旧版本解绑能删除新端点。最后一个账号解绑将退役版本与失效事件写进同一个条件批次，创建批次比较退役版本。 [BF-20261127-54](../bugfix/BugFix-20261127-im-scylla-endpoint-retirement-version.md)
+- ScyllaDB 5.4.9 仓储 12 例和 PostgreSQL 17.12 仓储 2 例通过。覆盖重新连接、历史删除和旧版重复版本。直接执行 CQL，验证持旧版本的创建批次无法写入端点和失效事件。
+- F5 当前 31/58。5.4 继续完成 ScyllaDB 的跨令牌换绑和 Wire2 装配，随后核对原生 SDK 与 WASM 的生命周期验收。

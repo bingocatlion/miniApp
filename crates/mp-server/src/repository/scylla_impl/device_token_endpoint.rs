@@ -22,6 +22,7 @@ use crate::repository::{
 
 const ENDPOINT_ROW_KIND: &str = "endpoint";
 const OUTBOX_ROW_KIND: &str = "outbox";
+const RETIREMENT_ROW_KIND: &str = "retirement";
 const ENDPOINT_ROW_ID: Uuid = Uuid::nil();
 const DUE_SHARD_COUNT: i8 = 16;
 const MAX_OUTBOX_ERROR_LENGTH: usize = 1_024;
@@ -338,6 +339,15 @@ struct CreateValues {
     outbox_next_attempt_at: DateTime<Utc>,
     outbox_due_shard: i8,
     outbox_due_at: DateTime<Utc>,
+    retirement_version: i64,
+    retirement_tenant_id: Uuid,
+    retirement_app_id: i64,
+    retirement_token_type: i32,
+    retirement_app_sandbox: bool,
+    retirement_token_hash: String,
+    retirement_row_kind: String,
+    retirement_row_id: Uuid,
+    expected_retirement_version: i64,
 }
 
 #[derive(SerializeRow)]
@@ -441,6 +451,14 @@ struct DeleteValues {
     outbox_next_attempt_at: DateTime<Utc>,
     outbox_due_shard: i8,
     outbox_due_at: DateTime<Utc>,
+    retirement_tenant_id: Uuid,
+    retirement_app_id: i64,
+    retirement_token_type: i32,
+    retirement_app_sandbox: bool,
+    retirement_token_hash: String,
+    retirement_row_kind: String,
+    retirement_row_id: Uuid,
+    retirement_version: i64,
 }
 
 #[derive(SerializeRow)]
@@ -1072,6 +1090,96 @@ impl ScyllaDeviceTokenEndpointRepository {
             .map_err(query)
     }
 
+    /// Gets the last retirement version used to fence creation of this physical key.
+    async fn retirement_version(
+        &self,
+        key: &DeviceTokenEndpointKey,
+    ) -> Result<Option<u64>, RepositoryError> {
+        let rows = self
+            .session
+            .query_unpaged(
+                "SELECT version FROM device_token_endpoint_aggregate \
+                 WHERE tenant_id = ? AND app_id = ? AND token_type = ? AND app_sandbox = ? \
+                 AND token_hash = ? AND row_kind = ? AND row_id = ?",
+                (
+                    key.tenant_id,
+                    key.app_id,
+                    key.token_type,
+                    key.app_sandbox,
+                    key.token_hash.as_str(),
+                    RETIREMENT_ROW_KIND,
+                    ENDPOINT_ROW_ID,
+                ),
+            )
+            .await?
+            .into_rows_result()
+            .map_err(query)?;
+        rows.maybe_first_row::<(i64,)>()
+            .map_err(query)?
+            .map(|(version,)| {
+                u64::try_from(version).map_err(|_| {
+                    RepositoryError::Serialization("invalid endpoint retirement version".into())
+                })
+            })
+            .transpose()
+    }
+
+    /// Initializes the fence from durable outbox history for endpoints removed by older binaries.
+    async fn ensure_retirement_version(
+        &self,
+        key: &DeviceTokenEndpointKey,
+    ) -> Result<u64, RepositoryError> {
+        if let Some(version) = self.retirement_version(key).await? {
+            return Ok(version);
+        }
+        let rows = self
+            .session
+            .query_unpaged(
+                "SELECT max(event_version) FROM device_token_endpoint_aggregate \
+                 WHERE tenant_id = ? AND app_id = ? AND token_type = ? AND app_sandbox = ? \
+                 AND token_hash = ? AND row_kind = ?",
+                (
+                    key.tenant_id,
+                    key.app_id,
+                    key.token_type,
+                    key.app_sandbox,
+                    key.token_hash.as_str(),
+                    OUTBOX_ROW_KIND,
+                ),
+            )
+            .await?
+            .into_rows_result()
+            .map_err(query)?;
+        let (version,) = rows.single_row::<(Option<i64>,)>().map_err(query)?;
+        let version = version.unwrap_or(0);
+        let initial = u64::try_from(version).map_err(|_| {
+            RepositoryError::Serialization("invalid endpoint outbox version".into())
+        })?;
+        let outcome = self
+            .try_lwt(
+                "INSERT INTO device_token_endpoint_aggregate \
+             (tenant_id, app_id, token_type, app_sandbox, token_hash, row_kind, row_id, version) \
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?) IF NOT EXISTS",
+                (
+                    key.tenant_id,
+                    key.app_id,
+                    key.token_type,
+                    key.app_sandbox,
+                    key.token_hash.as_str(),
+                    RETIREMENT_ROW_KIND,
+                    ENDPOINT_ROW_ID,
+                    version,
+                ),
+            )
+            .await?;
+        if outcome == LwtOutcome::Applied {
+            return Ok(initial);
+        }
+        self.retirement_version(key).await?.ok_or_else(|| {
+            RepositoryError::Query("Scylla endpoint retirement fence was not persisted".into())
+        })
+    }
+
     /// Run one LWT and report Applied / Rejected / Unknown (D-SCY-05). Only errors with a certain outcome
     /// are returned as `Err`; an unknown outcome must be resolved by the caller through a read-back.
     async fn try_lwt(
@@ -1405,12 +1513,18 @@ impl ScyllaDeviceTokenEndpointRepository {
         let event_kind = outbox_kind_name(intent.outbox_kind()).to_string();
         match (&intent.kind, &intent.previous) {
             (EndpointMutationKind::Register, None) => {
+                let version = i64::try_from(target.version).map_err(|_| {
+                    RepositoryError::Serialization("endpoint version overflow".into())
+                })?;
+                let retirement_version = version - 1;
                 self.try_lwt(
                     "BEGIN UNLOGGED BATCH \
                      INSERT INTO device_token_endpoint_aggregate (tenant_id, app_id, token_type, app_sandbox, token_hash, row_kind, row_id, encrypted_token, token_key_version, encrypted_secret, secret_key_version, no_muted, owner_snapshot, version, created_at, updated_at, last_mutation_intent_id) \
                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) IF NOT EXISTS; \
                      INSERT INTO device_token_endpoint_aggregate (tenant_id, app_id, token_type, app_sandbox, token_hash, row_kind, row_id, event_id, event_kind, event_version, event_created_at, status, retry_count, next_attempt_at, due_shard, due_at) \
                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?); \
+                     UPDATE device_token_endpoint_aggregate SET version = ? \
+                       WHERE tenant_id = ? AND app_id = ? AND token_type = ? AND app_sandbox = ? AND token_hash = ? AND row_kind = ? AND row_id = ? IF version = ?; \
                      APPLY BATCH",
                     CreateValues {
                         tenant_id: target.key.tenant_id,
@@ -1426,9 +1540,7 @@ impl ScyllaDeviceTokenEndpointRepository {
                         secret_key_version: target.secret_key_version.map(i64::from),
                         no_muted: target.no_muted,
                         owner_snapshot,
-                        version: i64::try_from(target.version).map_err(|_| {
-                            RepositoryError::Serialization("endpoint version overflow".into())
-                        })?,
+                        version,
                         created_at: target.created_at,
                         updated_at: target.updated_at,
                         last_mutation_intent_id: event_id,
@@ -1441,15 +1553,22 @@ impl ScyllaDeviceTokenEndpointRepository {
                         outbox_row_id: event_id,
                         event_id,
                         event_kind,
-                        event_version: i64::try_from(target.version).map_err(|_| {
-                            RepositoryError::Serialization("endpoint version overflow".into())
-                        })?,
+                        event_version: version,
                         event_created_at: target.updated_at,
                         outbox_status: DeviceTokenEndpointOutboxStatus::Pending.as_str().into(),
                         outbox_retry_count: 0,
                         outbox_next_attempt_at: target.updated_at,
                         outbox_due_shard: due_shard,
                         outbox_due_at: target.updated_at,
+                        retirement_version,
+                        retirement_tenant_id: target.key.tenant_id,
+                        retirement_app_id: target.key.app_id,
+                        retirement_token_type: target.key.token_type,
+                        retirement_app_sandbox: target.key.app_sandbox,
+                        retirement_token_hash: target.key.token_hash.clone(),
+                        retirement_row_kind: RETIREMENT_ROW_KIND.into(),
+                        retirement_row_id: ENDPOINT_ROW_ID,
+                        expected_retirement_version: retirement_version,
                     },
                 )
                 .await
@@ -1645,7 +1764,11 @@ impl ScyllaDeviceTokenEndpointRepository {
                     .await
                     .map(ReadyIntentExecution::Completed);
             }
-            if intent.can_apply_to(current.as_ref()) {
+            if intent.can_apply_to(current.as_ref())
+                && (current.is_some()
+                    || self.ensure_retirement_version(&intent.target.key).await?
+                        == intent.target.version - 1)
+            {
                 // Applied or rejected: the next pass reads the row back. Unknown (D-SCY-05): back off first,
                 // then the read-back sees either our target (fenced by last_mutation_intent_id) or the winner.
                 if self.apply_mutation_intent_lwt(intent).await? == LwtOutcome::Unknown {
@@ -1659,6 +1782,13 @@ impl ScyllaDeviceTokenEndpointRepository {
                 return Err(RepositoryError::Validation(
                     "endpoint version or material conflict".into(),
                 ));
+            }
+            if current.is_none() {
+                // A later removal deleted the committed endpoint. Retain the event without restoring its lookups.
+                return self
+                    .complete_ready_intent(intent, false)
+                    .await
+                    .map(ReadyIntentExecution::Completed);
             }
             let Some(last_intent_id) = last_intent_id else {
                 return Err(RepositoryError::Serialization(
@@ -1795,10 +1925,12 @@ impl ScyllaDeviceTokenEndpointRepository {
             }
         }
         let now = scylla_timestamp(Utc::now());
-        let version = current
-            .as_ref()
-            .map(|endpoint| endpoint.version.checked_add(1))
-            .unwrap_or(Some(1))
+        let prior_version = match current.as_ref() {
+            Some(endpoint) => endpoint.version,
+            None => self.ensure_retirement_version(&key).await?,
+        };
+        let version = prior_version
+            .checked_add(1)
             .ok_or_else(|| RepositoryError::Internal("endpoint version overflow".into()))?;
         let intent = EndpointMutationIntent {
             intent_id: Uuid::new_v4(),
@@ -1922,12 +2054,7 @@ impl DeviceTokenEndpointRepository for ScyllaDeviceTokenEndpointRepository {
             owner.validate().map_err(RepositoryError::Validation)?;
         }
         self.init_schema().await?;
-        let Some(current) = self
-            .endpoint_row(key)
-            .await?
-            .map(endpoint_from_row)
-            .transpose()?
-        else {
+        let Some(current) = self.endpoint_after_recovery(key).await? else {
             return Ok(false);
         };
         if expected_version.is_some_and(|version| version != current.version) {
@@ -1947,8 +2074,15 @@ impl DeviceTokenEndpointRepository for ScyllaDeviceTokenEndpointRepository {
         let mut remaining = current.owner_snapshot.clone();
         remaining.remove(&caller);
         let now = scylla_timestamp(Utc::now());
-        let version = current
-            .version
+        // A legacy live endpoint may have reused a version from an earlier incarnation.
+        let prior_version = if remaining.is_empty() {
+            current
+                .version
+                .max(self.ensure_retirement_version(key).await?)
+        } else {
+            current.version
+        };
+        let version = prior_version
             .checked_add(1)
             .ok_or_else(|| RepositoryError::Internal("endpoint version overflow".into()))?;
         let persisted_version = i64::try_from(version)
@@ -1966,6 +2100,8 @@ impl DeviceTokenEndpointRepository for ScyllaDeviceTokenEndpointRepository {
                    WHERE tenant_id = ? AND app_id = ? AND token_type = ? AND app_sandbox = ? AND token_hash = ? AND row_kind = ? AND row_id = ? IF version = ?; \
                  INSERT INTO device_token_endpoint_aggregate (tenant_id, app_id, token_type, app_sandbox, token_hash, row_kind, row_id, event_id, event_kind, event_version, event_created_at, status, retry_count, next_attempt_at, due_shard, due_at) \
                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?); \
+                 INSERT INTO device_token_endpoint_aggregate (tenant_id, app_id, token_type, app_sandbox, token_hash, row_kind, row_id, version) \
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?); \
                  APPLY BATCH",
                 DeleteValues {
                     tenant_id: key.tenant_id,
@@ -1994,6 +2130,14 @@ impl DeviceTokenEndpointRepository for ScyllaDeviceTokenEndpointRepository {
                     outbox_next_attempt_at: now,
                     outbox_due_shard: Self::due_shard(event_id),
                     outbox_due_at: now,
+                    retirement_tenant_id: key.tenant_id,
+                    retirement_app_id: key.app_id,
+                    retirement_token_type: key.token_type,
+                    retirement_app_sandbox: key.app_sandbox,
+                    retirement_token_hash: key.token_hash.clone(),
+                    retirement_row_kind: RETIREMENT_ROW_KIND.into(),
+                    retirement_row_id: ENDPOINT_ROW_ID,
+                    retirement_version: persisted_version,
                 },
             )
             .await?

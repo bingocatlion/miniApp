@@ -74,6 +74,7 @@
 ### D9. 推送
 - 凭据来源：`push/provider.rs` 增加 `CredentialSource` trait，实现从 `mp_identity.push_credential` 读取并经 KMS 解密，按 `(host_app_id, provider, revision)` 缓存 5 分钟；revision 变化即失效。
 - PostgreSQL 设备令牌换绑按租户、宿主、设备、通道与环境串行。事务同时保存新端点、移除旧端点对本设备的关系及写入失效事件。其他设备保留原关系。
+- ScyllaDB 最后一个账号解绑时，在物理令牌分区内原子保存退役版本和失效事件。重建端点比较退役版本，历史数据从同分区最大的失效事件版本初始化。跨令牌换绑继续按租户、宿主、设备、通道和环境发布单一当前令牌，投递与重试使用该引用。旧关系的跨分区清理由记录的端点版本保护，清理重放不能移除已重新登记的端点。
 - 2026-11-27 用户确认平台设备令牌 RPC 按 PostgreSQL 和可选 ScyllaDB 两种受支持后端验收。验收记录与两个 SDK 运行时都通过后公开注册这两个方法。上游清单中的六库历史证据继续归档在原范围。
 - APNs 和 FCM 复用上游实现。2026-11-27 用户确认 Harmony 面向 NEXT/5.x。`push/harmony.rs` 调用 Push Kit v3，以宿主服务账号的 RSA 私钥签发 PS256 JWT。JWT 有效期 3600 秒并缓存至到期前 5 分钟。HTTP 401 或 JWT 过期时刷新一次，单个设备令牌失效走既有清理路径。 [华为 Push Kit 签名规范](https://developer.huawei.com/consumer/en/doc/harmonyos-guides/push-jwt-token/)
 - 载荷：`{type:"im", session_ref, unread}`，不带正文（隐私默认值，正文预览是 MVP5 产品选项）。
