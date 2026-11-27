@@ -4,6 +4,8 @@
 
 pub mod commands;
 pub mod db_init;
+#[cfg(feature = "diesel-backend")]
+mod seed;
 
 use clap::{Parser, Subcommand};
 
@@ -74,6 +76,13 @@ pub enum Commands {
         command: IndexCommands,
     },
 
+    /// Prepare demonstration identities in a non-production database.
+    #[cfg(feature = "diesel-backend")]
+    Seed {
+        #[command(subcommand)]
+        command: SeedCommands,
+    },
+
     /// 管理宿主的 IM 协议接入
     #[cfg(all(feature = "im", feature = "diesel-backend"))]
     Im {
@@ -93,6 +102,14 @@ pub enum Commands {
         #[arg(long)]
         json: bool,
     },
+}
+
+/// Non-production fixture commands.
+#[cfg(feature = "diesel-backend")]
+#[derive(Subcommand, Clone)]
+pub enum SeedCommands {
+    /// Provision the Dimina sample app's tenant and host.
+    SampleApp,
 }
 
 /// IM 运维子命令

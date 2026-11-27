@@ -13,6 +13,7 @@ const PUBLIC_ID_DIGITS: usize = 26;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PublicIdKind {
     Tenant,
+    DeveloperOrg,
     EndUser,
     Host,
     DeviceKey,
@@ -24,6 +25,7 @@ impl PublicIdKind {
     const fn prefix(self) -> &'static str {
         match self {
             Self::Tenant => "mp_tnt_",
+            Self::DeveloperOrg => "mp_org_",
             Self::EndUser => "mp_usr_",
             Self::Host => "mp_host_",
             Self::DeviceKey => "mp_dk_",
@@ -179,6 +181,7 @@ mod tests {
         for (uuid, encoded) in fixtures {
             for (kind, prefix) in [
                 (PublicIdKind::Tenant, "mp_tnt_"),
+                (PublicIdKind::DeveloperOrg, "mp_org_"),
                 (PublicIdKind::EndUser, "mp_usr_"),
                 (PublicIdKind::Host, "mp_host_"),
                 (PublicIdKind::DeviceKey, "mp_dk_"),

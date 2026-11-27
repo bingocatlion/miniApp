@@ -76,6 +76,8 @@ impl CommandExecutor {
             Some(Commands::Config { command }) => self.handle_config_command(command).await,
             #[cfg(feature = "diesel-backend")]
             Some(Commands::Index { command }) => self.handle_index_command(command).await,
+            #[cfg(feature = "diesel-backend")]
+            Some(Commands::Seed { command }) => super::seed::execute(command, &self.cli.env).await,
             #[cfg(all(feature = "im", feature = "diesel-backend"))]
             Some(Commands::Im { command }) => self.handle_im_command(command).await,
             Some(Commands::HashPassword { password }) => self.hash_password(password),

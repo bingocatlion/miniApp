@@ -59,6 +59,20 @@ crates/
 
 在初始化 i18n 和外部依赖前，服务入口通过 `AppConfig.kms.open` 加载显式选定的 KMS。配置和域服务依赖 `security::kms`，KMS 接口与文件提供者独立于服务装配。开发文件提供者在校验环境后才会读密钥文件。参见 [部署配置与调用示例](../ops/deployment.md#10-配置与密钥注入)。
 
+### 非生产示例宿主初始化
+
+使用带 `diesel-backend` 的构建和已迁移的演示数据库。将演示库操作员连接配置为 `DATABASE_URL`，并设置 `KMS_BACKEND`、`KMS_TENANT_KEY_WRAP_REF` 和 `KMS_HOST_KEY_WRAP_REF`。开发环境使用本地 KMS 时，`KMS_LOCAL_KEY_FILE` 指向受控的 32 字节二进制密钥。运行服务时沿用同一套密钥配置。
+
+```sh
+RUN_MODE=development mp-server seed sample-app
+```
+
+命令要求显式的 `RUN_MODE=development` 或 `RUN_MODE=staging`。Staging 需要对应环境支持的 KMS，本地 KMS 的开发环境限制同样适用。
+
+标准输出是一行 JSON，包含 `tenant_ref`、`tenant_domain`、`host_ref`、`host_key`、`developer_org_ref`。演示宿主用 `host_key` 与首次签发时的 `host_key_secret` 构造 production 环境的宿主签名。将密钥直接存入演示宿主后端的秘密配置。重复执行沿用原宿主及密钥，回执省略 `host_key_secret`。种子组织的归属账号处于禁用状态。
+
+示例包上传、稳定发布与宿主设备启动验收由 F3 13.3 跟踪。IM 开通和两名演示宿主用户由 F5 8.6 跟踪。
+
 ## 4. `MP_ROLE` 与启动项
 
 [新]。取值见 `ids-time-config.md` §3（`all | api | worker | im | auth`，多值用逗号，如 `api,auth`）。
