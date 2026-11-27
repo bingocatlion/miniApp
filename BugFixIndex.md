@@ -193,3 +193,4 @@
 | 2026-11-27 | BF-20261127-44 | Redis 集群给另一节点的在线设备发送离线外推 | IM 多节点推送 | 离线判断只看到发起节点的投递结果 | 真实 Redis 双节点混合设备与登记节点缺少响应合同 | [详情](docs/bugfix/BugFix-20261127-im-redis-push-presence.md) |
 | 2026-11-27 | BF-20261127-45 | 明文 V2 私聊提交后没有离线外推 | IM 推送及原生设备令牌 | V2 更新未进入外推策略，广播缺少已验证的设备范围 | Wire2 和 PG17 首推、加密端点隔离、持久重试与迁移往返 | [详情](docs/bugfix/BugFix-20261127-im-plain-dm-push-route.md) |
 | 2026-11-27 | BF-20261127-46 | IM 设备重新在线后仍收到外推重试 | IM 推送重试 | worker 未复用实时在线视图 | Redis 双节点 503 后重连与可推进时钟退避合同 | [详情](docs/bugfix/BugFix-20261127-im-retry-device-presence.md) |
+| 2026-11-27 | BF-20261127-47 | NATS 多节点重复投递 IM 消息和离线推送 | IM 集群推送 | NATS 与 Redis 对同一事件重复广播且供应商调用未去重 | NATS 与 Redis 广播、共享组、独立组、重投和缺失在线视图合同 | [详情](docs/bugfix/BugFix-20261127-im-nats-push-delivery.md) |

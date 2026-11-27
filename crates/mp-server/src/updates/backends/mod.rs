@@ -193,6 +193,25 @@ impl UpdatesBackendRuntime {
         }
     }
 
+    /// Reports the connected NATS transport after any startup fallback to Basu.
+    pub(crate) fn uses_nats_event_bus(&self) -> bool {
+        #[cfg(feature = "mq-nats")]
+        if let Some(UpdatesEventBusInstance::Mq(bus)) = &self.event_bus_instance {
+            return bus.uses_nats();
+        }
+        false
+    }
+
+    /// Reports the actual NATS subscription group, if nodes share one subscription.
+    #[cfg(feature = "redis-cache")]
+    pub(crate) fn nats_subscription_group(&self) -> Option<String> {
+        #[cfg(feature = "mq-nats")]
+        if let Some(UpdatesEventBusInstance::Mq(bus)) = &self.event_bus_instance {
+            return bus.subscription_group();
+        }
+        None
+    }
+
     /// 返回事件总线生产者（Basu/MQ 统一入口）。
     pub fn event_bus_producer(&self) -> Option<Arc<dyn UpdatesEventProducer>> {
         match &self.event_bus_instance {
@@ -1027,6 +1046,11 @@ impl crate::mq::TopicManager for RuntimeOwnedMqAdapter {
 #[cfg(feature = "mq-nats")]
 #[async_trait::async_trait]
 impl crate::mq::MessageQueueAdapter for RuntimeOwnedMqAdapter {
+    /// Preserves the wrapped broker's subscription group identity.
+    fn subscription_group(&self, group_id: &str) -> Option<String> {
+        self.inner().subscription_group(group_id)
+    }
+
     async fn connect(&mut self) -> crate::mq::MqResult<()> {
         self.inner_mut().connect().await
     }

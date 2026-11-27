@@ -772,7 +772,9 @@ async fn register_online_device(
         .await
         .expect("store device record");
 
-    let context = DeviceContext::new(device_id, RecordingConnection::new(device_id, sent_count));
+    let mut context =
+        DeviceContext::new(device_id, RecordingConnection::new(device_id, sent_count));
+    context.app_id = Some(APP_ID);
     let guard = server.read().await;
     guard.online_registry().register_device(context);
     guard
@@ -2181,7 +2183,7 @@ async fn protocol_server_background_consumer_delivers_real_nats_push_to_actix_we
 
     node1_producer
         .publish(UpdatesEvent::PushNotification(PushNotification {
-            app_id: APP_ID,
+            app_id: auth_fixture.app_id,
             user_id: protocol_user_id,
             device_ids: vec![device_id],
             push_type: mp_server::updates::types::PushType::Realtime,

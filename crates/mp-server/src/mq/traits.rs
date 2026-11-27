@@ -166,6 +166,11 @@ pub trait MessageQueueAdapter: TopicManager + HealthCheck + Send + Sync {
     /// 订阅主题
     async fn subscribe(&self, topic: &str) -> MqResult<MessageStream>;
 
+    /// Returns the broker's identity for a subscription shared by several consumers.
+    fn subscription_group(&self, group_id: &str) -> Option<String> {
+        Some(group_id.to_owned())
+    }
+
     /// 使用指定消费组订阅主题。
     ///
     /// Kafka / Redpanda 这类 group-based broker 用它区分“共享写入消费组”和

@@ -7,6 +7,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use mp_infra::cache::{CacheClient, CacheConnection};
 use parking_lot::Mutex;
+use sha2::{Digest, Sha256};
 use tokio::sync::{mpsc, Mutex as AsyncMutex};
 use tokio::task::JoinHandle;
 use tracing::{debug, warn};
@@ -22,11 +23,32 @@ const CHANNEL: &str = "mp:im:cluster:push";
 const QUEUE_CAPACITY: usize = 256;
 const SUBSCRIBE_RETRY: Duration = Duration::from_secs(1);
 const PRESENCE_DEADLINE: Duration = Duration::from_secs(1);
+const EXTERNAL_PUSH_CLAIM_TTL_SECONDS: u64 = 7 * 24 * 60 * 60;
 
 #[derive(serde::Serialize, serde::Deserialize)]
 struct ClusterPush {
     origin: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    nats_group: Option<String>,
     notification: WirePushNotification,
+}
+
+/// Selects which peers still need the notification after the initial event bus delivery.
+#[derive(Clone)]
+pub(crate) enum PeerPushRouting {
+    Redis,
+    Nats(Option<String>),
+}
+
+impl PeerPushRouting {
+    /// Matches only peers sharing the winning NATS subscription, or Redis-only peers.
+    fn receives_from(&self, nats_group: Option<&str>) -> bool {
+        match self {
+            Self::Redis => nats_group.is_none(),
+            Self::Nats(Some(group)) => Some(group.as_str()) == nats_group,
+            Self::Nats(None) => false,
+        }
+    }
 }
 
 /// Leaves the existing notification JSON shape intact during rolling upgrades.
@@ -78,16 +100,19 @@ struct RedisClusterPushBridge {
     local: Arc<ConnectionManagerPushBridge>,
     publish: mpsc::Sender<Outgoing>,
     replies: Arc<PresenceReplies>,
+    routing: PeerPushRouting,
+    cache: CacheClient,
 }
 
 #[async_trait]
 impl PushDeliveryBridge for RedisClusterPushBridge {
     /// Enqueues peer work without delaying local delivery or changing its result.
     fn deliver_push(&self, notification: &PushNotification) -> Result<(), String> {
-        if self
-            .publish
-            .try_send(Outgoing::Push(Box::new(notification.clone())))
-            .is_err()
+        if !matches!(self.routing, PeerPushRouting::Nats(None))
+            && self
+                .publish
+                .try_send(Outgoing::Push(Box::new(notification.clone())))
+                .is_err()
         {
             debug!(
                 app_id = notification.app_id,
@@ -107,6 +132,27 @@ impl PushDeliveryBridge for RedisClusterPushBridge {
             .await
             .map_err(|_| "peer presence timeout")?
             .map(Some)
+    }
+
+    /// Shares one bounded claim across all NATS subscriptions and redeliveries.
+    async fn claim_external_push(&self, delivery_key: &str) -> Result<bool, &'static str> {
+        if matches!(self.routing, PeerPushRouting::Redis) {
+            return Ok(true);
+        }
+        let key = format!(
+            "mp:im:cluster:external-push:{:x}",
+            Sha256::digest(delivery_key)
+        );
+        tokio::time::timeout(PRESENCE_DEADLINE, async {
+            self.cache
+                .connect()
+                .await?
+                .set_if_absent(&key, b"1", Some(EXTERNAL_PUSH_CLAIM_TTL_SECONDS))
+                .await
+        })
+        .await
+        .map_err(|_| "external push claim timeout")?
+        .map_err(|_| "external push claim unavailable")
     }
 }
 
@@ -187,6 +233,7 @@ pub(crate) struct RedisPushConfig {
     pub node_id: u64,
     pub cache: CacheClient,
     pub registry: SharedClusterRegistry,
+    pub routing: PeerPushRouting,
 }
 
 /// Starts peer delivery without waiting on Redis during protocol startup.
@@ -195,18 +242,29 @@ pub(crate) fn attach(
         node_id,
         cache,
         registry,
+        routing,
     }: RedisPushConfig,
     local: Arc<ConnectionManagerPushBridge>,
 ) -> (Arc<dyn PushDeliveryBridge>, RedisPushTasks) {
     let (publish, pending) = mpsc::channel(QUEUE_CAPACITY);
     let replies = Arc::new(PresenceReplies::default());
-    let writer = tokio::spawn(publish_notifications(node_id, cache.clone(), pending));
+    let nats_group = match &routing {
+        PeerPushRouting::Nats(group) => group.clone(),
+        PeerPushRouting::Redis => None,
+    };
+    let writer = tokio::spawn(publish_notifications(
+        node_id,
+        cache.clone(),
+        nats_group,
+        pending,
+    ));
     let reader = tokio::spawn(deliver_peer_notifications(
         node_id,
-        cache,
+        cache.clone(),
         local.clone(),
         publish.clone(),
         replies.clone(),
+        routing.clone(),
     ));
     (
         Arc::new(RedisClusterPushBridge {
@@ -215,6 +273,8 @@ pub(crate) fn attach(
             local,
             publish,
             replies,
+            routing,
+            cache,
         }),
         RedisPushTasks([writer, reader]),
     )
@@ -224,6 +284,7 @@ pub(crate) fn attach(
 async fn publish_notifications(
     origin: u64,
     cache: CacheClient,
+    nats_group: Option<String>,
     mut pending: mpsc::Receiver<Outgoing>,
 ) {
     let mut connection: Option<CacheConnection> = None;
@@ -231,6 +292,7 @@ async fn publish_notifications(
         let event = match outgoing {
             Outgoing::Push(notification) => ClusterEvent::Push(ClusterPush {
                 origin,
+                nats_group: nats_group.clone(),
                 notification: WirePushNotification::from_domain(&notification),
             }),
             Outgoing::Presence(presence) => ClusterEvent::Presence(presence),
@@ -265,6 +327,7 @@ async fn deliver_peer_notifications(
     local: Arc<ConnectionManagerPushBridge>,
     publish: mpsc::Sender<Outgoing>,
     replies: Arc<PresenceReplies>,
+    routing: PeerPushRouting,
 ) {
     loop {
         if let Ok(mut subscription) = cache.subscribe(CHANNEL).await {
@@ -274,7 +337,10 @@ async fn deliver_peer_notifications(
                     continue;
                 };
                 match event {
-                    ClusterEvent::Push(event) if event.origin != node_id => {
+                    ClusterEvent::Push(event)
+                        if event.origin != node_id
+                            && routing.receives_from(event.nats_group.as_deref()) =>
+                    {
                         let Ok(notification) = event.notification.to_domain() else {
                             continue;
                         };

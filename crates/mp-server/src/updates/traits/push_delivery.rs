@@ -36,6 +36,11 @@ pub trait PushDeliveryBridge: Send + Sync {
     ) -> Result<Option<HashSet<i64>>, &'static str> {
         Ok(None)
     }
+
+    /// Claims the first vendor attempt for an event and endpoint when the bus fans out to peers.
+    async fn claim_external_push(&self, _delivery_key: &str) -> Result<bool, &'static str> {
+        Ok(true)
+    }
 }
 
 /// 空实现（不投递推送，用于测试或无 WebSocket 的场景）。

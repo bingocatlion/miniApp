@@ -60,7 +60,7 @@
 - 备选：首次换凭据时自动开通——拒绝，会绕过 MVP5 的套餐 `im_tier` 门控。控制台开通入口在 MVP5 随 catalog 增补。
 
 ### D7. 集群与节点总线以 Redis 为默认
-- `ClusterRuntime` 使用 `RedisClusterRegistry`（键 `mp:im:cluster:{nodes,shards}`，经 `REDIS_KEY_PREFIX` 改写），跨实例投递默认 Redis pub/sub，`MQ_BACKEND=nats` 时用 NATS；任何总线丢失都由客户端 `pts` 补差兜底（`mp-im.md` §11）。
+- `ClusterRuntime` 使用 `RedisClusterRegistry`（键 `mp:im:cluster:{nodes,shards}`，经 `REDIS_KEY_PREFIX` 改写），跨实例投递默认使用 Redis pub/sub。IM 的更新总线连上 NATS 后通过 NATS 广播，NATS 共享消费组由 Redis 把消息补发到同组节点。实际适配器初始化失败并回落 Basu 时仍使用原 Redis 跨实例投递。实时投递缺失时客户端按 `pts` 补差（`mp-im.md` §11）。
 - Redis 转发复用 `CacheKeyspace` 下的 `mp:im:cluster:push`。已有事件消费者把同一 `PushNotification` 交给本机桥接和有界的异步发送队列。订阅端跳过来源节点，仅调用本机 WebSocket 桥接。连接失败时本机投递继续，协议节点停止时取消转发任务。
 - Redis 路径下，外推先核对设备端点，再按协议应用和账号查询节点在线设备。发起节点以共享注册表为准，收齐仍可能持有连接的节点响应后合并设备集合。确认离线后才选择推送端点。注册表读取失败或一秒内缺少响应时，本次外推暂不发送，消息仍可通过 WebSocket 或补差取得。
 - Redis 不可达：`redis` 检查 `degraded` 不阻塞就绪（`mp-server.md` §9），注册表退回进程内，跨实例消息只靠补差。
@@ -75,6 +75,7 @@
 - APNs 和 FCM 复用上游实现。2026-11-27 用户确认 Harmony 面向 NEXT/5.x。`push/harmony.rs` 调用 Push Kit v3，以宿主服务账号的 RSA 私钥签发 PS256 JWT。JWT 有效期 3600 秒并缓存至到期前 5 分钟。HTTP 401 或 JWT 过期时刷新一次，单个设备令牌失效走既有清理路径。 [华为 Push Kit 签名规范](https://developer.huawei.com/consumer/en/doc/harmonyos-guides/push-jwt-token/)
 - 载荷：`{type:"im", session_ref, unread}`，不带正文（隐私默认值，正文预览是 MVP5 产品选项）。
 - 2026-11-27 用户确认普通 PLAIN V2 私聊使用独立 `conv_…` 引用，经 `session_ref` 下发。引用来自会话 UUID，首次发送和重试按已提交的账号 PTS 读取未读数。客服和通知会话的 `mp_ses_…` 格式见服务设计 §3。
+- NATS 集群共用 Redis 在线视图，并按消息事件与推送端点原子领取首次供应商调用。领取记录保留七天。
 - 外推重试复用首次投递的设备在线视图。已重新在线的端点结束重试。在线视图未确认时，本轮沿用有限次数的指数退避。
 - `tenant.host_apps.push_credentials.put/delete` 的路由归属 `mp-identity`（`mp-server.md` §12），f3 未包含，由 BE3 在本 change 中实现于 `mp-identity` crate；`mp-im` 只读该表。
 

@@ -14,7 +14,6 @@ use crate::messaging::protocol_storage::SharedServerStorage;
 use crate::observability::tracing::{
     normalize_im_status, normalize_push_type, WEBSOCKET_DELIVER_SPAN,
 };
-use crate::updates::config::EventBusBackend;
 use crate::updates::manager::{normalize_app_id, UpdatesManager};
 use crate::updates::traits::push_delivery::PushDeliveryBridge;
 use crate::updates::types::{PushNotification, PushType, UpdateMessage};
@@ -32,6 +31,7 @@ pub struct ConnectionManagerPushBridge {
         Arc<tokio::sync::RwLock<im_protocol::server::MessageServer<SharedServerStorage>>>,
     updates_manager: Option<Arc<UpdatesManager>>,
     local_presence_complete: bool,
+    nats_presence_required: bool,
 }
 
 impl ConnectionManagerPushBridge {
@@ -45,6 +45,7 @@ impl ConnectionManagerPushBridge {
             message_server,
             updates_manager: None,
             local_presence_complete: true,
+            nats_presence_required: false,
         }
     }
 
@@ -56,11 +57,14 @@ impl ConnectionManagerPushBridge {
         updates_manager: Arc<UpdatesManager>,
     ) -> Self {
         let config = updates_manager.config();
+        let local_presence_complete =
+            config.cluster_total_shards == 1 && updates_manager.basu_event_bus().is_some();
+        let nats_presence_required = updates_manager.uses_nats_event_bus();
         Self {
             message_server,
             updates_manager: Some(updates_manager),
-            local_presence_complete: config.cluster_total_shards == 1
-                && config.event_bus.backend == EventBusBackend::Basu,
+            local_presence_complete,
+            nats_presence_required,
         }
     }
 
@@ -94,6 +98,8 @@ impl PushDeliveryBridge for ConnectionManagerPushBridge {
             Ok(Some(
                 self.local_online_update_devices(app_id, user_id).await,
             ))
+        } else if self.nats_presence_required {
+            Err("NATS push requires shared device presence")
         } else {
             Ok(None)
         }

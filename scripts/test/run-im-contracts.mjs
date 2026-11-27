@@ -70,6 +70,7 @@ function testEnvironment(mode) {
   env.TEST_DATABASE_URL = env.DATABASE_URL;
   env.UPDATES_POSTGRES_URL = env.DATABASE_URL;
   env.UPDATES_REDIS_URL = env.REDIS_URL;
+  env.MP_TEST_REDIS_URL ||= env.REDIS_URL;
   if (mode === 'all') {
     env.UPDATES_SCYLLA_CONTACT_POINTS = env.SCYLLA_CONTACT_POINTS;
     env.UPDATES_SCYLLA_KEYSPACE = env.SCYLLA_KEYSPACE;

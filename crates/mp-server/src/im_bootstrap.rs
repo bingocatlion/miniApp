@@ -83,25 +83,6 @@ pub async fn bootstrap_im(
     >,
 ) -> Option<ImRuntime> {
     let updates_config = crate::updates::config::UpdatesConfig::from_env();
-    let cluster_runtime = if updates_config.cluster_total_shards > 1 {
-        Some(Arc::new(ClusterRuntime::start(
-            updates_config.cluster_node_id as u64,
-            format!("http://{}:{}", host, port),
-            updates_config.cluster_total_shards as u32,
-            updates_config.heartbeat_interval_seconds,
-            updates_config.heartbeat_timeout_multiplier,
-        )))
-    } else {
-        None
-    };
-    if let Some(runtime) = &cluster_runtime {
-        log::info!(
-            "Cluster runtime enabled: node_id={} total_shards={}",
-            runtime.local_node_id,
-            updates_config.cluster_total_shards
-        );
-    }
-
     let connection_manager = Arc::new(ConnectionManager::new_with_metrics(system_metrics.clone()));
 
     // 消息域权限服务：基于业务仓储与连接订阅关系，不依赖 Casbin
@@ -175,6 +156,30 @@ pub async fn bootstrap_im(
             .protocol_server()
             .set_host_push_credentials(source);
     }
+    let nats_needs_shared_presence = cfg!(feature = "redis-cache")
+        && integrated_messaging
+            .protocol_server()
+            .updates_manager()
+            .uses_nats_event_bus();
+    let cluster_runtime = if updates_config.cluster_total_shards > 1 || nats_needs_shared_presence {
+        Some(Arc::new(ClusterRuntime::start(
+            updates_config.cluster_node_id as u64,
+            format!("http://{}:{}", host, port),
+            updates_config.cluster_total_shards as u32,
+            updates_config.heartbeat_interval_seconds,
+            updates_config.heartbeat_timeout_multiplier,
+        )))
+    } else {
+        None
+    };
+    if let Some(runtime) = &cluster_runtime {
+        log::info!(
+            "Cluster runtime enabled: node_id={} total_shards={}",
+            runtime.local_node_id,
+            updates_config.cluster_total_shards
+        );
+    }
+
     #[cfg(feature = "redis-cache")]
     if let Some(cluster) = cluster_runtime.as_ref() {
         configure_cluster_push(integrated_messaging.protocol_server(), cluster);
@@ -195,7 +200,7 @@ pub async fn bootstrap_im(
     })
 }
 
-/// Uses Redis peer delivery for IM clusters unless the deployment selects the NATS bus.
+/// Installs shared presence and the peer delivery needed by the active IM event bus.
 #[cfg(feature = "redis-cache")]
 fn configure_cluster_push(
     server: &crate::messaging::protocol_server::ProtocolServer,
@@ -203,14 +208,6 @@ fn configure_cluster_push(
 ) {
     use mp_infra::{cache::CacheClient, redis_runtime::RedisConfig};
 
-    if crate::config::get_config()
-        .adapters
-        .mq
-        .backend
-        .eq_ignore_ascii_case("nats")
-    {
-        return;
-    }
     let cache = crate::config::redis_cache_keyspace()
         .ok()
         .zip(RedisConfig::from_platform_env().ok())

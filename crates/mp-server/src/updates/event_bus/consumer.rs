@@ -1084,7 +1084,7 @@ where
                 );
                 return;
             }
-            let presence = match bridge {
+            let presence = match &bridge {
                 Some(bridge) => {
                     bridge
                         .online_update_devices(notification.app_id, notification.user_id)
@@ -1132,8 +1132,32 @@ where
                     let metrics = metrics.clone();
                     let resolved_target = target.clone();
                     let event_id = event_id.clone();
+                    let bridge = bridge.clone();
 
                     tokio::spawn(async move {
+                        let endpoint_identity = resolved_target.endpoint_identity();
+                        if let Some(bridge) = bridge {
+                            let mut delivery_key = format!(
+                                "{app_id}:{user_id}:{device_id}:{push_type:?}:{}:{}:{event_id}",
+                                resolved_target.tenant_id(),
+                                provider.name(),
+                            );
+                            if let Some(endpoint) = &endpoint_identity {
+                                endpoint.scope_event_id(&mut delivery_key);
+                            }
+                            match bridge.claim_external_push(&delivery_key).await {
+                                Ok(true) => {}
+                                Ok(false) => return,
+                                Err(stage) => {
+                                    tracing::debug!(
+                                        app_id,
+                                        stage,
+                                        "IM vendor push claim unavailable"
+                                    );
+                                    return;
+                                }
+                            }
+                        }
                         let external_span = tracing::info_span!(
                             PUSH_ENQUEUE_SPAN,
                             delivery.stage = "push_enqueue",
@@ -1185,7 +1209,7 @@ where
                             observed_at,
                             reason,
                         );
-                        failure.endpoint_identity = resolved_target.endpoint_identity();
+                        failure.endpoint_identity = endpoint_identity;
                         if transient {
                             let config =
                                 crate::updates::push::ExternalPushRetryWorkerConfig::from_env();

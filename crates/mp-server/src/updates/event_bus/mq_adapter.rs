@@ -81,6 +81,19 @@ impl MqEventProducerAdapter {
         self
     }
 
+    /// Identifies the connected implementation, including an explicit adapter override.
+    pub(crate) fn uses_nats(&self) -> bool {
+        self.mq.backend_name() == "nats"
+    }
+
+    /// Returns the group the broker actually uses to distribute messages to nodes.
+    #[cfg(feature = "redis-cache")]
+    pub(crate) fn subscription_group(&self) -> Option<String> {
+        self.consumer_group
+            .as_deref()
+            .and_then(|group| self.mq.subscription_group(group))
+    }
+
     /// 注入系统指标，用于记录 MQ publish 成功 / 失败计数。
     pub fn with_metrics(mut self, metrics: Arc<SystemMetrics>) -> Self {
         self.metrics = Some(metrics);

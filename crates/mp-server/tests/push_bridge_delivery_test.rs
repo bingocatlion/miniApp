@@ -517,6 +517,37 @@ async fn should_route_message_when_recipient_on_other_node() {
     assert_eq!(unrelated.load(Ordering::Acquire), 0);
 }
 
+#[cfg(all(feature = "redis-cache", feature = "diesel-backend"))]
+use mp_server::updates::push::provider::{
+    CredentialSource, CredentialSourceError, HostPushCredentialScope, HostPushProvider,
+};
+
+#[cfg(all(feature = "redis-cache", feature = "diesel-backend"))]
+struct FixtureCredential(Arc<RecordedExternalPush>);
+
+#[cfg(all(feature = "redis-cache", feature = "diesel-backend"))]
+#[async_trait]
+impl CredentialSource for FixtureCredential {
+    /// Supplies a local recorder through the normal host-scoped provider.
+    async fn resolve(
+        &self,
+        tenant_id: uuid::Uuid,
+        app_id: i64,
+        provider: DevicePushProvider,
+    ) -> Result<HostPushProvider, CredentialSourceError> {
+        Ok(HostPushProvider::Configured {
+            provider: self.0.clone(),
+            credential: HostPushCredentialScope {
+                tenant_id,
+                app_id,
+                host_app_id: uuid::Uuid::nil(),
+                provider,
+                revision: 1,
+            },
+        })
+    }
+}
+
 /// Verifies the production Redis bridge checks the remote device before selecting a push token.
 #[cfg(all(feature = "redis-cache", feature = "diesel-backend"))]
 #[rstest::rstest]
@@ -533,37 +564,10 @@ async fn should_push_only_to_confirmed_offline_devices(
     use mp_infra::redis_state::RedisStateClient;
     use mp_server::cluster::{ClusterNodeInfo, ClusterRegistry, RedisClusterRegistry};
     use mp_server::messaging::protocol_server::{ProtocolServer, ProtocolServerConfig};
-    use mp_server::updates::push::provider::{
-        CredentialSource, CredentialSourceError, HostPushCredentialScope, HostPushProvider,
-    };
     use mp_server::updates::push::{
         ExternalPushFailureStatus, ExternalPushFailureStore, InMemoryExternalPushFailureStore,
     };
     use std::time::Duration;
-
-    struct FixtureCredential(Arc<RecordedExternalPush>);
-
-    #[async_trait]
-    impl CredentialSource for FixtureCredential {
-        /// Supplies a local recorder through the normal host-scoped provider.
-        async fn resolve(
-            &self,
-            tenant_id: uuid::Uuid,
-            app_id: i64,
-            provider: DevicePushProvider,
-        ) -> Result<HostPushProvider, CredentialSourceError> {
-            Ok(HostPushProvider::Configured {
-                provider: self.0.clone(),
-                credential: HostPushCredentialScope {
-                    tenant_id,
-                    app_id,
-                    host_app_id: uuid::Uuid::nil(),
-                    provider,
-                    revision: 1,
-                },
-            })
-        }
-    }
 
     // given
     let url = std::env::var("MP_TEST_REDIS_URL").expect("start the isolated Redis fixture");
@@ -637,33 +641,7 @@ async fn should_push_only_to_confirmed_offline_devices(
     .expect("both nodes must listen");
 
     // when
-    let visible = notification_with_update(
-        42,
-        Vec::new(),
-        PushType::PtsUpdate,
-        21,
-        0,
-        0,
-        UkUpdate {
-            kind: Some(uk_update::Kind::UpdateNewMessage(UpdateNewMessageCtor {
-                message: Some(UkMessage {
-                    kind: Some(uk_message::Kind::MessageZymix(MessageZymixCtor {
-                        id: 77,
-                        peer_id: Some(Peer {
-                            kind: Some(peer::Kind::PeerUser(PeerUserCtor {
-                                user_id: 42,
-                                app_id: Some(APP_ID),
-                            })),
-                        }),
-                        payload: "fixture message".into(),
-                        ..Default::default()
-                    })),
-                }),
-                pts: 21,
-                pts_count: 1,
-            })),
-        },
-    );
+    let visible = cluster_visible_message();
     source
         .updates_manager()
         .publish_pts_push(visible.update_message.as_ref().unwrap())
@@ -857,4 +835,241 @@ async fn connection_manager_push_bridge_skips_file_and_pending_connections() {
     assert_eq!(normal_sent.load(Ordering::Relaxed), 1);
     assert_eq!(file_sent.load(Ordering::Relaxed), 0);
     assert_eq!(pending_sent.load(Ordering::Relaxed), 0);
+}
+
+/// Provides a message eligible for device-level push in both cluster transports.
+#[cfg(all(feature = "redis-cache", feature = "diesel-backend"))]
+fn cluster_visible_message() -> PushNotification {
+    notification_with_update(
+        42,
+        Vec::new(),
+        PushType::PtsUpdate,
+        21,
+        0,
+        0,
+        UkUpdate {
+            kind: Some(uk_update::Kind::UpdateNewMessage(UpdateNewMessageCtor {
+                message: Some(UkMessage {
+                    kind: Some(uk_message::Kind::MessageZymix(MessageZymixCtor {
+                        id: 77,
+                        peer_id: Some(Peer {
+                            kind: Some(peer::Kind::PeerUser(PeerUserCtor {
+                                user_id: 42,
+                                app_id: Some(APP_ID),
+                            })),
+                        }),
+                        payload: "fixture message".into(),
+                        ..Default::default()
+                    })),
+                }),
+                pts: 21,
+                pts_count: 1,
+            })),
+        },
+    )
+}
+
+/// Runs the NATS runtime with process-local configuration independent of the Redis tests.
+#[cfg(all(
+    feature = "mq-nats",
+    feature = "redis-cache",
+    feature = "diesel-backend"
+))]
+#[tokio::test]
+#[ignore = "requires isolated MP_TEST_NATS_URL and MP_TEST_REDIS_URL"]
+async fn should_deliver_nats_push_once_per_device() {
+    use mp_infra::cache::{CacheClient, CacheKeyspace};
+    use mp_infra::redis_state::RedisStateClient;
+    use mp_server::cluster::RedisClusterRegistry;
+    use mp_server::messaging::protocol_server::{ProtocolServer, ProtocolServerConfig};
+    use mp_server::updates::backends::UpdatesEventBusRuntime;
+    use mp_server::updates::push::InMemoryExternalPushFailureStore;
+    use std::time::Duration;
+
+    let nats_url = std::env::var("MP_TEST_NATS_URL").expect("start the isolated NATS fixture");
+    let redis_url = std::env::var("MP_TEST_REDIS_URL").expect("start the isolated Redis fixture");
+    let Ok(mode) = std::env::var("MP_TEST_NATS_PUSH_CHILD") else {
+        for mode in ["broadcast", "shared", "independent", "missing-presence"] {
+            let use_jetstream = mode != "broadcast";
+            let configured_backend = if mode == "independent" {
+                "kafka"
+            } else {
+                "nats"
+            };
+            let status = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--ignored",
+                    "--exact",
+                    "should_deliver_nats_push_once_per_device",
+                ])
+                .env("MP_TEST_NATS_PUSH_CHILD", mode)
+                .env("UPDATES_EVENT_BUS_BACKEND", configured_backend)
+                .env("EVENT_BUS_MQ_BACKEND", "nats")
+                .env("UPDATES_ASYNC_WRITE_ENABLED", "true")
+                .env("UPDATES_STORAGE_BACKEND", "memory")
+                .env("UPDATES_CLUSTER_TOTAL_SHARDS", "2")
+                .env("UPDATES_CONSUMER_POLL_INTERVAL_MS", "10")
+                .env("EVENT_BUS_NATS_URL", &nats_url)
+                .env("EVENT_BUS_NATS_JETSTREAM", use_jetstream.to_string())
+                .env(
+                    "EVENT_BUS_NATS_SUBJECT_PREFIX",
+                    format!("mp.im.test.{}", uuid::Uuid::now_v7().simple()),
+                )
+                .env_remove("EVENT_BUS_NODE_CONSUMER_GROUP")
+                .env_remove("EVENT_BUS_KAFKA_NODE_CONSUMER_GROUP")
+                .status()
+                .expect("run isolated protocol server fixture");
+            assert!(status.success(), "NATS delivery failed in {mode} mode");
+        }
+        return;
+    };
+    let configure_presence = mode != "missing-presence";
+
+    let prefix = format!("mp-test-{}:", uuid::Uuid::now_v7());
+    let keys = CacheKeyspace::new("test", Some(&prefix)).unwrap();
+    let channel = keys.key("mp:im:cluster:push").unwrap();
+    let cache = CacheClient::open(&redis_url, keys).unwrap();
+    let registry_key = format!("{prefix}mp:im:cluster");
+    let binding = Arc::new(InMemoryExternalPushTokenResolver::new());
+    for (device_id, token) in [
+        (1001, "fixture-online-a"),
+        (1002, "fixture-online-b"),
+        (1003, "fixture-offline"),
+    ] {
+        binding.insert(test_resolved_device_push_token(
+            APP_ID,
+            42,
+            device_id,
+            DevicePushProvider::Fcm,
+            token,
+        ));
+    }
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let credential = Arc::new(FixtureCredential(Arc::new(RecordedExternalPush(
+        tx,
+        PushResult::Sent,
+    ))));
+    let mut nodes = Vec::new();
+    for (node_id, device_id) in [(10, 1001), (11, 1002)] {
+        // Only this test runs inside the child process; runtime construction reads the group.
+        match mode.as_str() {
+            "shared" => std::env::set_var(
+                "EVENT_BUS_NODE_CONSUMER_GROUP",
+                if node_id == 10 {
+                    "shared.group"
+                } else {
+                    "shared/group"
+                },
+            ),
+            "independent" => {
+                std::env::set_var("EVENT_BUS_NODE_CONSUMER_GROUP", format!("node-{node_id}"));
+            }
+            _ => {}
+        }
+        let (_, store) = test_message_server();
+        let mut node =
+            ProtocolServer::new_with_storage(ProtocolServerConfig::default(), store.clone())
+                .await
+                .unwrap();
+        assert_eq!(
+            node.updates_manager().backend_selection().event_bus,
+            if mode == "independent" {
+                UpdatesEventBusRuntime::Kafka
+            } else {
+                UpdatesEventBusRuntime::Nats
+            }
+        );
+        assert!(node.updates_manager().basu_event_bus().is_none());
+        let socket = Arc::new(AtomicUsize::new(0));
+        register_online_device(node.message_server(), &store, 42, device_id, socket.clone()).await;
+        node.set_external_push_token_resolver(binding.clone());
+        node.set_host_push_credentials(credential.clone());
+        node.updates_manager()
+            .set_external_push_failure_store(Arc::new(InMemoryExternalPushFailureStore::new(10)));
+        if configure_presence {
+            let registry =
+                RedisClusterRegistry::new(&redis_url, &registry_key, node_id, "test".into(), 2)
+                    .unwrap();
+            node.set_redis_cluster_push(node_id, cache.clone(), Arc::new(registry));
+        }
+        node.start_shared().await.unwrap();
+        nodes.push((node, socket));
+    }
+
+    if configure_presence {
+        let mut redis = RedisStateClient::open(&redis_url)
+            .unwrap()
+            .connect()
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(3), async {
+            while redis.publish(channel.as_str(), b"").unwrap() != 2 {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("both nodes must be ready for presence queries");
+    }
+
+    let update = cluster_visible_message().update_message.unwrap();
+    nodes[0]
+        .0
+        .updates_manager()
+        .publish_pts_push(&update)
+        .unwrap();
+    if configure_presence {
+        let endpoint = tokio::time::timeout(Duration::from_secs(3), rx.recv())
+            .await
+            .expect("the offline endpoint should receive a push")
+            .unwrap();
+        assert_eq!(endpoint, "fixture-offline");
+    }
+    tokio::time::timeout(Duration::from_secs(3), async {
+        while nodes
+            .iter()
+            .any(|(_, socket)| socket.load(Ordering::Acquire) == 0)
+        {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("both devices must receive the broker event");
+    let extra = tokio::time::timeout(Duration::from_millis(1250), rx.recv()).await;
+    assert!(
+        extra.is_err(),
+        "unexpected vendor push {extra:?} in {mode} mode"
+    );
+    for (_, socket) in &nodes {
+        assert_eq!(
+            socket.load(Ordering::Acquire),
+            1,
+            "duplicate WebSocket delivery in {mode} mode"
+        );
+    }
+    if configure_presence {
+        // A redelivery still belongs to the same offline event and endpoint.
+        nodes[0]
+            .0
+            .updates_manager()
+            .publish_pts_push(&update)
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(3), async {
+            while nodes
+                .iter()
+                .any(|(_, socket)| socket.load(Ordering::Acquire) < 2)
+            {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("both devices must see the replayed broker event");
+        assert!(
+            tokio::time::timeout(Duration::from_millis(1250), rx.recv())
+                .await
+                .is_err(),
+            "broker redelivery cannot contact the same endpoint again"
+        );
+    }
+    for (node, _) in &nodes {
+        node.request_shutdown().await.unwrap();
+    }
 }

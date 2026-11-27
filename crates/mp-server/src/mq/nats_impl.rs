@@ -265,6 +265,15 @@ impl MessageQueueAdapter for NatsAdapter {
         self.subscribe_with_group(topic, None).await
     }
 
+    /// Matches the group identity used for core NATS queues or JetStream durables.
+    fn subscription_group(&self, group_id: &str) -> Option<String> {
+        if self.jetstream.is_some() {
+            Self::durable_consumer_name(Some(group_id))
+        } else {
+            Some(group_id.to_owned())
+        }
+    }
+
     async fn subscribe_with_group(
         &self,
         topic: &str,

@@ -2334,6 +2334,17 @@ impl UpdatesManager {
         self.runtime.basu_event_bus()
     }
 
+    /// Whether the active runtime delivers events through NATS.
+    pub(crate) fn uses_nats_event_bus(&self) -> bool {
+        self.runtime.uses_nats_event_bus()
+    }
+
+    /// Returns the active NATS subscription group used by this node, if configured.
+    #[cfg(feature = "redis-cache")]
+    pub(crate) fn nats_subscription_group(&self) -> Option<String> {
+        self.runtime.nats_subscription_group()
+    }
+
     /// 返回当前 runtime 事件总线生产者（Basu/MQ 统一入口）。
     pub fn event_bus_producer(&self) -> Option<Arc<dyn UpdatesEventProducer>> {
         #[cfg(feature = "mq-nats")]

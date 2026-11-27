@@ -1399,6 +1399,11 @@ impl ProtocolServer {
             node_id,
             cache,
             registry,
+            routing: if self.updates_manager.uses_nats_event_bus() {
+                redis_cluster::PeerPushRouting::Nats(self.updates_manager.nats_subscription_group())
+            } else {
+                redis_cluster::PeerPushRouting::Redis
+            },
         });
     }
 

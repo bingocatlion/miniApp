@@ -49,6 +49,14 @@ impl ExternalPushEndpointIdentity {
     pub fn matches(&self, key: &DeviceTokenEndpointKey, version: u64) -> bool {
         self.key == *key && self.version == version
     }
+
+    /// Adds the stable physical endpoint scope without binding an event to a token version.
+    pub(crate) fn scope_event_id(&self, event_id: &mut String) {
+        use sha2::{Digest, Sha256};
+        let key = &self.key;
+        let scope = format!("{}:{}:{}", key.token_type, key.app_sandbox, key.token_hash);
+        event_id.push_str(&format!(":endpoint:{:x}", Sha256::digest(scope)));
+    }
 }
 
 /// 外部推送失败记录。
@@ -122,10 +130,7 @@ impl ExternalPushFailureRecord {
     /// Schedules the first retry under a stable message and endpoint identity.
     pub(crate) fn schedule_retry(mut self, mut event_id: String, due: i64) -> Self {
         if let Some(endpoint) = &self.endpoint_identity {
-            use sha2::{Digest, Sha256};
-            let key = &endpoint.key;
-            let scope = format!("{}:{}:{}", key.token_type, key.app_sandbox, key.token_hash);
-            event_id.push_str(&format!(":endpoint:{:x}", Sha256::digest(scope)));
+            endpoint.scope_event_id(&mut event_id);
         }
         self.event_id_or_msg_id = Some(event_id);
         self.failure_id = build_failure_id(
