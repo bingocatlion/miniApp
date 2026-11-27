@@ -344,6 +344,26 @@ impl AuthClient {
 }
 ```
 
+### Rust 设备会话
+
+宿主通过 `MpSdkBuilder::auth_issuer` 配置受信任的 Auth origin。省略时使用平台 origin。原生签名请求在 SDK 实例的执行器发出，禁止重定向。签名正文包含与 `X-Request-Id` 相同的 UUIDv7，同秒发出的两次独立请求各有签名，服务端仍可拒绝原请求的重放。
+
+宿主传入稳定设备标识及实现 `DeviceSigner` 的 Ed25519 密钥端口。可在多个应用绑定流程中共享同一个设备会话提供者。它在首次使用时登记设备，使用 `challenge ‖ HTTPS issuer` 完成证明，按同一个宿主用户绑定复用会话。首次登记的 `mpmt_` 由 `initial_manifest()` 返回，凭据值只借出给请求调用方。
+
+```rust,ignore
+let provider = DeviceSessionProvider::new(&sdk, &device_id, "ios", device_signer)?;
+let mut device = provider.current(host_user_token.as_deref()).await?;
+if let Err(error) = call_platform(device.token()).await {
+    if error.error_code() == 3414 {
+        device = provider.refresh_revoked(&device, host_user_token.as_deref()).await?;
+    } else {
+        return Err(error);
+    }
+}
+```
+
+`current()` 在服务端有效期剩余一小时内重新签发。收到 3414 时传入被拒绝的会话，并发收到同一旧会话拒绝的调用可以共享新回执。应用绑定状态与清单令牌轮换另由对应的应用会话和清单提供者接入。
+
 ### IM 凭据交换
 
 `ImCredentialProvider` 接收受信任的 Auth origin。使用当前的 `mpdv_` 设备会话。若同时传入小程序 `mpat_`，请求使用 `Authorization: Bearer` 和 `X-Device-Session`。两种方式都会委托宿主使用登记的 Ed25519 设备密钥签名，绑定当前设备会话摘要和独立持久化的 X25519 公钥。

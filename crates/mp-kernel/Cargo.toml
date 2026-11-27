@@ -9,6 +9,8 @@ rust-version.workspace = true
 [dependencies]
 base64 = "0.22.1"
 data-encoding = "2"
+hex.workspace = true
+percent-encoding = "2.3"
 ring.workspace = true
 serde.workspace = true
 serde_bytes = "0.11"
@@ -21,6 +23,5 @@ zeroize.workspace = true
 ring = { workspace = true, features = ["wasm32_unknown_unknown_js"] }
 
 [dev-dependencies]
-hex.workspace = true
 regex = "1"
 serde_json.workspace = true

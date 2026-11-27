@@ -1,0 +1,284 @@
+//! Real HTTP contracts for host registration and OAuth device sessions.
+
+#![cfg(not(target_arch = "wasm32"))]
+
+use std::{collections::HashMap, sync::Arc, time::Duration};
+
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
+use ed25519_dalek::{Signature, Signer, SigningKey};
+use mp_kernel::{
+    host_key::{derive_sign_key, GeneratedHostKey},
+    ids::{OpaqueToken, PublicIdKind, TokenPrefix},
+};
+use mp_sdk_core::{
+    device_session::{DeviceSessionProvider, DeviceSigner},
+    MpConfig, MpSdkBuilder, SdkResult,
+};
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use tokio::{
+    io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
+    net::TcpListener,
+};
+
+struct TestSigner(SigningKey);
+
+#[async_trait::async_trait]
+impl DeviceSigner for TestSigner {
+    /// Supply the test enrollment public key.
+    fn public_key(&self) -> [u8; 32] {
+        self.0.verifying_key().to_bytes()
+    }
+
+    /// Use the test key to sign the exact proof requested by the SDK.
+    async fn sign(&self, message: &[u8]) -> SdkResult<[u8; 64]> {
+        Ok(self.0.sign(message).to_bytes())
+    }
+}
+
+/// Capture and verify a signed request before replying with a platform envelope.
+async fn exchange(
+    listener: &TcpListener,
+    path: &str,
+    host: &str,
+    sign_key: &[u8; 32],
+    data: Value,
+) -> Value {
+    let (socket, _) = listener.accept().await.unwrap();
+    let mut stream = BufReader::new(socket);
+    let mut line = String::new();
+    stream.read_line(&mut line).await.unwrap();
+    assert_eq!(line, format!("POST {path} HTTP/1.1\r\n"));
+    let mut headers = HashMap::new();
+    loop {
+        line.clear();
+        assert!(stream.read_line(&mut line).await.unwrap() > 0);
+        if line == "\r\n" {
+            break;
+        }
+        let (name, value) = line.trim_end().split_once(": ").unwrap();
+        assert!(headers
+            .insert(name.to_ascii_lowercase(), value.to_owned())
+            .is_none());
+    }
+    let mut bytes = vec![0; headers["content-length"].parse().unwrap()];
+    stream.read_exact(&mut bytes).await.unwrap();
+    assert_eq!(headers["x-host-key"], host);
+    let timestamp: i64 = headers["x-host-ts"].parse().unwrap();
+    assert!(timestamp.abs_diff(chrono::Utc::now().timestamp()) < 15);
+    let canonical = format!(
+        "POST\n{path}\n\n{}\n{}",
+        headers["x-host-ts"],
+        hex::encode(Sha256::digest(&bytes))
+    );
+    ring::hmac::verify(
+        &ring::hmac::Key::new(ring::hmac::HMAC_SHA256, sign_key),
+        canonical.as_bytes(),
+        &hex::decode(&headers["x-host-sign"]).unwrap(),
+    )
+    .unwrap();
+    let request_id = &headers["x-request-id"];
+    assert_eq!(
+        uuid::Uuid::parse_str(request_id).unwrap().get_version_num(),
+        7
+    );
+    let response = json!({"code": 0, "data": data}).to_string();
+    stream
+        .write_all(
+            format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response}",
+                response.len()
+            )
+            .as_bytes(),
+        )
+        .await
+        .unwrap();
+    let body: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(body["request_id"], request_id.as_str());
+    body
+}
+
+/// Five callers share one enrollment and challenge exchange across the two platform origins.
+#[tokio::test]
+async fn should_enroll_and_prove_the_device_once_for_concurrent_callers() {
+    let dist = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let auth = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let dist_origin = format!("http://{}", dist.local_addr().unwrap());
+    let auth_origin = format!("http://{}", auth.local_addr().unwrap());
+    let host = GeneratedHostKey::generate().unwrap();
+    let sign_key = derive_sign_key(&host.host_key, &host.secret);
+    let device_key_ref = PublicIdKind::DeviceKey.encode(27);
+    let account = PublicIdKind::EndUser.encode(42);
+    let device_token = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+    let manifest_token = OpaqueToken::generate(TokenPrefix::Manifest).unwrap();
+    let host_user = OpaqueToken::generate(TokenPrefix::HostUser).unwrap();
+    let signer = Arc::new(TestSigner(SigningKey::from_bytes(&[31; 32])));
+    let temp = tempfile::tempdir().unwrap();
+    let sdk = MpSdkBuilder::new(MpConfig {
+        host_key: host.host_key.clone(),
+        host_secret: host.secret,
+        base_url: dist_origin,
+        storage_root: temp.path().join("instance"),
+    })
+    .auth_issuer(auth_origin)
+    .build()
+    .await
+    .unwrap();
+
+    let provider =
+        DeviceSessionProvider::new(&sdk, "device-fixture", "ios", signer.clone()).unwrap();
+    let receipts = async {
+        let bytes = [9; 32];
+        let encoded = URL_SAFE_NO_PAD.encode(bytes);
+        let registration = exchange(
+            &dist,
+            "/v1/dist/device:register",
+            &host.host_key,
+            &sign_key,
+            json!({
+                "device_key_ref": device_key_ref,
+                "manifest_token": manifest_token.expose(),
+                "manifest_token_expires_at": (chrono::Utc::now() + chrono::Duration::days(30)).to_rfc3339(),
+            }),
+        )
+        .await;
+        assert_eq!(registration["device"], "device-fixture");
+        assert_eq!(registration["platform"], "ios");
+        assert_eq!(
+            registration["public_key"],
+            URL_SAFE_NO_PAD.encode(signer.public_key())
+        );
+        let request = exchange(
+            &auth,
+            "/oauth2/device:challenge",
+            &host.host_key,
+            &sign_key,
+            json!({"challenge": encoded, "expires_in": 60}),
+        )
+        .await;
+        assert_eq!(request["device_key_ref"], device_key_ref);
+        let session = exchange(
+            &auth,
+            "/oauth2/device:session",
+            &host.host_key,
+            &sign_key,
+            json!({"device_session": device_token.expose(), "expires_in": 86400, "user_ref": account}),
+        )
+        .await;
+        assert_eq!(session["device_key_ref"], device_key_ref);
+        assert_eq!(session["challenge"], encoded);
+        assert!(session["host_user_token"] == host_user.expose());
+        let mut message = bytes.to_vec();
+        message.extend_from_slice(b"https://127.0.0.1");
+        let signature = URL_SAFE_NO_PAD
+            .decode(session["signature"].as_str().unwrap())
+            .unwrap();
+        signer
+            .0
+            .verifying_key()
+            .verify_strict(&message, &Signature::from_slice(&signature).unwrap())
+            .unwrap();
+    };
+    let callers =
+        futures::future::join_all((0..5).map(|_| provider.current(Some(host_user.expose()))));
+    let ((), results) = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(receipts, callers)
+    })
+    .await
+    .unwrap();
+    let sessions = results.into_iter().map(Result::unwrap).collect::<Vec<_>>();
+    assert!(sessions
+        .iter()
+        .all(|value| Arc::ptr_eq(value, &sessions[0])));
+    assert!(sessions[0].token() == device_token.expose());
+    assert_eq!(sessions[0].user_ref(), Some(account.as_str()));
+    let registered = provider.initial_manifest().await.unwrap();
+    assert!(registered.token() == manifest_token.expose());
+    assert!(registered.expires_at() > chrono::Utc::now() + chrono::Duration::days(29));
+}
+
+/// The 23-hour threshold and a revoked receipt each renew once without enrolling again.
+#[tokio::test]
+async fn should_renew_a_due_or_revoked_session_without_reenrolling() {
+    let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let host = GeneratedHostKey::generate().unwrap();
+    let sign_key = derive_sign_key(&host.host_key, &host.secret);
+    let device_key = PublicIdKind::DeviceKey.encode(7);
+    let tokens: Vec<_> = (0..3)
+        .map(|_| OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap())
+        .collect();
+    let expected: Vec<_> = tokens.iter().map(OpaqueToken::hash).collect();
+    let temp = tempfile::tempdir().unwrap();
+    let sdk = MpSdkBuilder::new(MpConfig {
+        host_key: host.host_key.clone(),
+        host_secret: host.secret,
+        base_url: format!("http://{}", server.local_addr().unwrap()),
+        storage_root: temp.path().join("instance"),
+    })
+    .build()
+    .await
+    .unwrap();
+    let provider = DeviceSessionProvider::new(
+        &sdk,
+        "device-fixture",
+        "android",
+        Arc::new(TestSigner(SigningKey::from_bytes(&[31; 32]))),
+    )
+    .unwrap();
+    let peer = tokio::spawn(async move {
+        let manifest = OpaqueToken::generate(TokenPrefix::Manifest).unwrap();
+        exchange(
+            &server,
+            "/v1/dist/device:register",
+            &host.host_key,
+            &sign_key,
+            json!({
+                "device_key_ref": device_key,
+                "manifest_token": manifest.expose(),
+                "manifest_token_expires_at": (chrono::Utc::now() + chrono::Duration::days(30)).to_rfc3339()
+            }),
+        )
+        .await;
+        for (index, token) in tokens.iter().enumerate() {
+            exchange(
+                &server,
+                "/oauth2/device:challenge",
+                &host.host_key,
+                &sign_key,
+                json!({"challenge": URL_SAFE_NO_PAD.encode([index as u8; 32]), "expires_in": 60}),
+            )
+            .await;
+            exchange(
+                &server,
+                "/oauth2/device:session",
+                &host.host_key,
+                &sign_key,
+                json!({"device_session": token.expose(), "expires_in": 86400}),
+            )
+            .await;
+        }
+    });
+    let initial = provider.current(None).await.unwrap();
+    let hash = |session: &mp_sdk_core::device_session::DeviceSession| {
+        OpaqueToken::presented_hash(TokenPrefix::DeviceSession, session.token()).unwrap()
+    };
+    assert_eq!(hash(&initial), expected[0]);
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(23 * 3600 - 1)).await;
+    assert!(Arc::ptr_eq(
+        &initial,
+        &provider.current(None).await.unwrap()
+    ));
+    tokio::time::advance(Duration::from_secs(1)).await;
+    tokio::time::resume();
+    let renewed = provider.current(None).await.unwrap();
+    assert_eq!(hash(&renewed), expected[1]);
+    let (first, second) = tokio::join!(
+        provider.refresh_revoked(&renewed, None),
+        provider.refresh_revoked(&renewed, None),
+    );
+    let first = first.unwrap();
+    assert_eq!(hash(&first), expected[2]);
+    assert!(Arc::ptr_eq(&first, &second.unwrap()));
+    peer.await.unwrap();
+}

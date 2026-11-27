@@ -16,13 +16,13 @@ store = []           # offline KV (app_kv + storage backends)
 updates = []         # mini-program manifest / package updates (mini_updates), not IM updates
 request = []         # trusted requests (mp.request, OAuth domain allow-list)
 # Console management surfaces (one per wasm artifact, R20); `management` only for full CI builds.
-management-dev = ["dep:mp-contract"]
-management-tenant = ["dep:mp-contract"]
-management-ops = ["dep:mp-contract"]
+management-dev = []
+management-tenant = []
+management-ops = []
 management = ["management-dev", "management-tenant", "management-ops"]
 # Customer-service / notification conversations (D9): the only feature that links mp-im-protocol.
 im = [
-    "dep:im-protocol", "dep:mp-contract", "dep:send_wrapper",
+    "dep:im-protocol", "dep:send_wrapper",
     "tokio-tungstenite/rustls-tls-native-roots", "tokio-tungstenite/rustls-tls-webpki-roots", "store",
 ]
 im-group = ["im"]
@@ -73,8 +73,8 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 bincode = "1.3"
 
-# Generated management and platform IM APIs.
-mp-contract = { path = "../../crates/mp-contract", optional = true }
+# Generated platform routes and shared identity primitives.
+mp-contract = { path = "../../crates/mp-contract" }
 mp-kernel = { path = "../../crates/mp-kernel" }
 
 # Storage
@@ -144,6 +144,7 @@ uuid = { workspace = true, features = ["v4","js"] }
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 parking_lot = "0.12"
 tokio = { workspace = true, features = ["rt-multi-thread","macros","sync","time","net"] }
+tokio-util = { workspace = true, features = ["rt"] }
 tokio-tungstenite = { workspace = true }
 ring = { workspace = true }
 ureq = "2.10"
@@ -166,6 +167,7 @@ tokio-test = "0.4"
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 tempfile = "3.8"
 proptest = { workspace = true }
+tokio = { workspace = true, features = ["test-util"] }
 
 
 

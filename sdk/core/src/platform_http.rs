@@ -1,0 +1,151 @@
+//! HTTP transport for signed platform calls.
+
+use std::time::Duration;
+
+use url::{Host, Url};
+use zeroize::Zeroizing;
+
+use crate::{SdkError, SdkResult};
+
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Connection settings and client bound to a validated platform origin.
+pub(crate) struct PlatformOrigin {
+    url: Url,
+    #[cfg(not(target_arch = "wasm32"))]
+    client: reqwest::Client,
+}
+
+impl PlatformOrigin {
+    /// Configure HTTP without issuing a request or following redirects.
+    pub(crate) fn new(url: Url) -> SdkResult<Self> {
+        #[cfg(not(target_arch = "wasm32"))]
+        let client = {
+            let builder = reqwest::Client::builder()
+                .timeout(REQUEST_TIMEOUT)
+                .redirect(reqwest::redirect::Policy::none());
+            let builder = if url.scheme() == "http" {
+                builder.no_proxy()
+            } else {
+                builder
+            };
+            builder.build().map_err(|_| {
+                SdkError::ConfigurationError("could not configure platform HTTP".into())
+            })?
+        };
+        Ok(Self {
+            url,
+            #[cfg(not(target_arch = "wasm32"))]
+            client,
+        })
+    }
+
+    /// Borrow the validated origin for routing and device proof construction.
+    pub(crate) fn url(&self) -> &Url {
+        &self.url
+    }
+
+    /// Send one signed POST on the native SDK runtime.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) async fn post(
+        &self,
+        url: Url,
+        headers: &[(&'static str, &str)],
+        body: Zeroizing<Vec<u8>>,
+        runtime: &tokio::runtime::Handle,
+    ) -> SdkResult<(u16, Zeroizing<Vec<u8>>)> {
+        use reqwest::header::HeaderValue;
+        use tokio_util::task::AbortOnDropHandle;
+
+        let mut request = self.client.post(url).body(bytes::Bytes::from_owner(body));
+        for &(name, value) in headers {
+            let mut value = HeaderValue::from_str(value).map_err(|_| transport_error())?;
+            value.set_sensitive(matches!(name, "x-host-sign" | "x-host-key"));
+            request = request.header(name, value);
+        }
+        AbortOnDropHandle::new(runtime.spawn(async move {
+            let response = request.send().await.map_err(|_| transport_error())?;
+            let status = response.status().as_u16();
+            let bytes = response.bytes().await.map_err(|_| transport_error())?;
+            Ok((status, Zeroizing::new(bytes.to_vec())))
+        }))
+        .await
+        .map_err(|_| transport_error())?
+    }
+
+    /// Send a signed browser POST without ambient cookies or redirect forwarding.
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) async fn post(
+        &self,
+        url: Url,
+        headers: &[(&'static str, &str)],
+        body: Zeroizing<Vec<u8>>,
+    ) -> SdkResult<(u16, Zeroizing<Vec<u8>>)> {
+        use wasm_bindgen::JsCast;
+        use wasm_bindgen_futures::JsFuture;
+        use web_sys::{
+            Request, RequestCredentials, RequestInit, RequestMode, RequestRedirect, Response,
+        };
+
+        let options = RequestInit::new();
+        options.set_method("POST");
+        let body = js_sys::Uint8Array::from(body.as_slice());
+        options.set_body(body.as_ref());
+        options.set_mode(RequestMode::Cors);
+        options.set_redirect(RequestRedirect::Error);
+        options.set_credentials(RequestCredentials::Omit);
+        let request = Request::new_with_str_and_init(url.as_str(), &options)
+            .map_err(|_| transport_error())?;
+        for &(name, value) in headers {
+            request
+                .headers()
+                .set(name, value)
+                .map_err(|_| transport_error())?;
+        }
+        let window = web_sys::window().ok_or_else(transport_error)?;
+        crate::time::timeout(REQUEST_TIMEOUT, async {
+            let response = JsFuture::from(window.fetch_with_request(&request))
+                .await
+                .map_err(|_| transport_error())?
+                .dyn_into::<Response>()
+                .map_err(|_| transport_error())?;
+            let bytes = JsFuture::from(response.array_buffer().map_err(|_| transport_error())?)
+                .await
+                .map_err(|_| transport_error())?;
+            Ok((
+                response.status(),
+                Zeroizing::new(js_sys::Uint8Array::new(&bytes).to_vec()),
+            ))
+        })
+        .await
+        .map_err(|_| SdkError::Timeout)?
+    }
+}
+
+/// Report a signed request failure without its URL, headers or body.
+fn transport_error() -> SdkError {
+    SdkError::NetworkError("platform HTTP request failed".into())
+}
+
+/// Parse a platform origin with the loopback exception for local development.
+pub(crate) fn parse_origin(input: &str) -> SdkResult<Url> {
+    let invalid = || SdkError::ConfigurationError("invalid platform origin".into());
+    let url = Url::parse(input).map_err(|_| invalid())?;
+    let loopback = match url.host() {
+        Some(Host::Domain("localhost")) => true,
+        Some(Host::Ipv4(ip)) => ip.is_loopback(),
+        Some(Host::Ipv6(ip)) => ip.is_loopback(),
+        _ => false,
+    };
+    if url.host().is_none()
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.path() != "/"
+        || url.query().is_some()
+        || url.fragment().is_some()
+        || !(url.scheme() == "https" || url.scheme() == "http" && loopback)
+    {
+        return Err(invalid());
+    }
+    Ok(url)
+}

@@ -7,12 +7,20 @@ use std::{
 };
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
-use mp_kernel::host_key::derive_sign_key;
+use mp_contract::{HttpMethod, MethodSpec, Surface};
+use mp_kernel::{
+    host_key::derive_sign_key,
+    host_signature::{sign, HostSignatureRequest},
+};
+use serde::{Deserialize, Serialize};
 use subtle::ConstantTimeEq;
-use url::{Host, Url};
+use url::Url;
 use zeroize::{Zeroize, Zeroizing};
 
-use crate::{SdkError, SdkResult};
+use crate::{
+    platform_http::{parse_origin, PlatformOrigin},
+    SdkError, SdkResult,
+};
 
 #[cfg(not(target_arch = "wasm32"))]
 use tokio::runtime::{Handle, Runtime};
@@ -35,7 +43,8 @@ pub struct MpConfig {
 /// Platform SDK instance.
 pub struct MpSdk {
     host_key: String,
-    base_url: Url,
+    dist: PlatformOrigin,
+    auth: Option<PlatformOrigin>,
     storage_root: PathBuf,
     sign_key: Zeroizing<[u8; 32]>,
     #[cfg(not(target_arch = "wasm32"))]
@@ -45,7 +54,17 @@ pub struct MpSdk {
 impl MpSdk {
     /// Platform origin to which the instance is bound.
     pub fn base_url(&self) -> &Url {
-        &self.base_url
+        self.dist.url()
+    }
+
+    /// Borrow the configured Auth origin, falling back to the platform origin.
+    pub fn auth_issuer(&self) -> &Url {
+        self.auth().url()
+    }
+
+    /// Choose the configured Auth client without accepting a URL from an application.
+    fn auth(&self) -> &PlatformOrigin {
+        self.auth.as_ref().unwrap_or(&self.dist)
     }
 
     /// Resolved native storage root or the browser database name.
@@ -60,9 +79,99 @@ impl MpSdk {
     }
 }
 
+#[derive(Serialize)]
+struct SignedPost<'a, T> {
+    request_id: &'a str,
+    #[serde(flatten)]
+    request: &'a T,
+}
+
+#[derive(Deserialize)]
+struct Envelope<T> {
+    code: i32,
+    data: Option<T>,
+}
+
+impl MpSdk {
+    /// Send one cataloged host-signed POST to its configured service origin.
+    pub(crate) async fn post_host<M: MethodSpec>(&self, request: &M::Req) -> SdkResult<M::Resp> {
+        let origin = match (M::METHOD, M::SURFACE, M::PATH_PARAMS.is_empty()) {
+            (HttpMethod::Post, Surface::Dist, true) => &self.dist,
+            (HttpMethod::Post, Surface::Oauth, true) => self.auth(),
+            _ => return Err(SdkError::Internal("unsupported host-signed method".into())),
+        };
+        let mut endpoint = origin.url().clone();
+        endpoint.set_path(&format!("{}{}", M::SURFACE.prefix(), M::PATH));
+        let timestamp = crate::time::utc_now().timestamp().to_string();
+        let request_id = uuid::Uuid::now_v7().to_string();
+        // The signed body distinguishes legitimate same-second operations in the replay cache.
+        let body = Zeroizing::new(
+            serde_json::to_vec(&SignedPost {
+                request_id: &request_id,
+                request,
+            })
+            .map_err(|_| SdkError::SerializationError(M::ID.into()))?,
+        );
+        let signature = Zeroizing::new(
+            sign(
+                &self.sign_key,
+                &HostSignatureRequest {
+                    method: "POST",
+                    path: endpoint.path(),
+                    query: "",
+                    timestamp: &timestamp,
+                    body: &body,
+                },
+            )
+            .map_err(|_| SdkError::Internal("could not sign platform request".into()))?,
+        );
+        let headers = [
+            ("content-type", "application/json"),
+            ("x-host-key", self.host_key.as_str()),
+            ("x-host-ts", timestamp.as_str()),
+            ("x-host-sign", signature.as_str()),
+            ("x-sdk-version", env!("CARGO_PKG_VERSION")),
+            ("x-request-id", request_id.as_str()),
+        ];
+        tracing::debug!(method = M::ID, "sending signed platform request");
+        #[cfg(not(target_arch = "wasm32"))]
+        let response = origin.post(endpoint, &headers, body, self.runtime()).await;
+        #[cfg(target_arch = "wasm32")]
+        let response = origin.post(endpoint, &headers, body).await;
+        let (status, body) = response?;
+        let unexpected_status =
+            || SdkError::NetworkError(format!("platform method {} returned HTTP {status}", M::ID));
+        let invalid_response = || SdkError::SerializationError(M::ID.into());
+        let envelope: Envelope<M::Resp> = serde_json::from_slice(&body).map_err(|_| {
+            if (200..300).contains(&status) {
+                invalid_response()
+            } else {
+                unexpected_status()
+            }
+        })?;
+        tracing::debug!(
+            method = M::ID,
+            status,
+            code = envelope.code,
+            "received platform response"
+        );
+        if envelope.code != 0 {
+            return Err(SdkError::Api {
+                code: envelope.code,
+                message: format!("platform method {} rejected", M::ID),
+            });
+        }
+        if !(200..300).contains(&status) {
+            return Err(unexpected_status());
+        }
+        envelope.data.ok_or_else(invalid_response)
+    }
+}
+
 /// Assembles the platform SDK without opening an application session.
 pub struct MpSdkBuilder {
     config: MpConfig,
+    auth_issuer: Option<String>,
     #[cfg(not(target_arch = "wasm32"))]
     runtime: Option<Handle>,
 }
@@ -72,9 +181,16 @@ impl MpSdkBuilder {
     pub fn new(config: MpConfig) -> Self {
         Self {
             config,
+            auth_issuer: None,
             #[cfg(not(target_arch = "wasm32"))]
             runtime: None,
         }
+    }
+
+    /// Configure the trusted origin of the platform Auth service.
+    pub fn auth_issuer(mut self, issuer: impl Into<String>) -> Self {
+        self.auth_issuer = Some(issuer.into());
+        self
     }
 
     /// Use a host executor in place of an SDK-owned native runtime.
@@ -93,6 +209,7 @@ impl MpSdkBuilder {
             storage_root,
         } = self.config;
         let base_url = parse_origin(&base_url)?;
+        let issuer = self.auth_issuer.as_deref().map(parse_origin).transpose()?;
         validate_host_credentials(&host_key, &host_secret)?;
         let storage_root = normalize_storage_root(&storage_root)?;
         let sign_key = derive_and_clear_host_secret(&host_key, &mut host_secret);
@@ -109,7 +226,8 @@ impl MpSdkBuilder {
             let same_runtime = true;
             if same_runtime
                 && host_key == instance.host_key
-                && base_url == instance.base_url
+                && &base_url == instance.base_url()
+                && issuer.as_ref().unwrap_or(&base_url) == instance.auth_issuer()
                 && bool::from(sign_key.as_slice().ct_eq(instance.sign_key.as_slice()))
             {
                 tracing::debug!("reused platform SDK foundation");
@@ -118,9 +236,14 @@ impl MpSdkBuilder {
             return Err(SdkError::AlreadyInitialized);
         }
         instances.retain(|_, instance| instance.strong_count() != 0);
+        let auth = issuer
+            .filter(|issuer| issuer != &base_url)
+            .map(PlatformOrigin::new)
+            .transpose()?;
         let instance = Arc::new(MpSdk {
             host_key,
-            base_url,
+            dist: PlatformOrigin::new(base_url)?,
+            auth,
             storage_root: storage_root.clone(),
             sign_key,
             #[cfg(not(target_arch = "wasm32"))]
@@ -235,29 +358,6 @@ fn normalize_storage_root(input: &Path) -> SdkResult<PathBuf> {
             "invalid SDK database name".into(),
         )),
     }
-}
-
-/// Parse a platform origin with the loopback exception for local development.
-pub(crate) fn parse_origin(input: &str) -> SdkResult<Url> {
-    let invalid = || SdkError::ConfigurationError("invalid platform origin".into());
-    let url = Url::parse(input).map_err(|_| invalid())?;
-    let loopback = match url.host() {
-        Some(Host::Domain("localhost")) => true,
-        Some(Host::Ipv4(ip)) => ip.is_loopback(),
-        Some(Host::Ipv6(ip)) => ip.is_loopback(),
-        _ => false,
-    };
-    if url.host().is_none()
-        || !url.username().is_empty()
-        || url.password().is_some()
-        || url.path() != "/"
-        || url.query().is_some()
-        || url.fragment().is_some()
-        || !(url.scheme() == "https" || url.scheme() == "http" && loopback)
-    {
-        return Err(invalid());
-    }
-    Ok(url)
 }
 
 /// Validate the issued wire strings without retaining decoded secret bytes.

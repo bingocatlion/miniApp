@@ -1,0 +1,285 @@
+//! Host device enrollment and platform OAuth sessions.
+
+use std::{
+    sync::{Arc, Weak},
+    time::Duration,
+};
+
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
+use chrono::{DateTime, Utc};
+use mp_contract::{
+    DistDeviceRegister, DistDeviceRegisterRequest, OauthDeviceChallenge,
+    OauthDeviceChallengeRequest, OauthDeviceSession, OauthDeviceSessionRequest,
+};
+use mp_kernel::ids::{OpaqueToken, PublicIdKind, TokenPrefix};
+use tokio::sync::Mutex;
+#[cfg(not(target_arch = "wasm32"))]
+use tokio::time::Instant;
+#[cfg(target_arch = "wasm32")]
+use web_time::Instant;
+use zeroize::{Zeroize, Zeroizing};
+
+use crate::{MpSdk, SdkError, SdkResult};
+
+const SESSION_TTL: u64 = 24 * 3600;
+const SESSION_RENEWAL_LEAD: u64 = 3600;
+const CHALLENGE_TTL: u64 = 60;
+
+/// An enrolled device's Ed25519 operations, implemented by the host.
+#[cfg_attr(target_arch = "wasm32", async_trait::async_trait(?Send))]
+#[cfg_attr(not(target_arch = "wasm32"), async_trait::async_trait)]
+pub trait DeviceSigner: Send + Sync {
+    /// The enrollment public key.
+    fn public_key(&self) -> [u8; 32];
+
+    /// Sign a device challenge without exporting the private key.
+    async fn sign(&self, message: &[u8]) -> SdkResult<[u8; 64]>;
+}
+
+/// A credential issued for a host device, optionally bound to a platform account.
+pub struct DeviceSession {
+    token: Zeroizing<String>,
+    user_ref: Option<String>,
+    renew_at: Instant,
+}
+
+impl DeviceSession {
+    /// Borrow the opaque token for an authenticated platform request.
+    pub fn token(&self) -> &str {
+        &self.token
+    }
+
+    /// The bound platform user, when the issuer identified one.
+    pub fn user_ref(&self) -> Option<&str> {
+        self.user_ref.as_deref()
+    }
+}
+
+/// The credential returned by device registration for downloading mini-app manifests.
+pub struct ManifestCredential {
+    token: Zeroizing<String>,
+    expires_at: DateTime<Utc>,
+}
+
+impl ManifestCredential {
+    /// Borrow the token when constructing a manifest URL.
+    pub fn token(&self) -> &str {
+        &self.token
+    }
+
+    /// The issuer's expiration time for the manifest credential.
+    pub fn expires_at(&self) -> DateTime<Utc> {
+        self.expires_at
+    }
+}
+
+struct Enrollment {
+    device_key_ref: String,
+    manifest: Arc<ManifestCredential>,
+}
+
+#[derive(Default)]
+struct State {
+    enrollment: Option<Enrollment>,
+    session: Option<(Option<[u8; 32]>, Arc<DeviceSession>)>,
+}
+
+/// Obtains and reuses a platform session for a host device.
+pub struct DeviceSessionProvider {
+    sdk: Weak<MpSdk>,
+    metadata: DistDeviceRegisterRequest,
+    signer: Arc<dyn DeviceSigner>,
+    state: Mutex<State>,
+}
+
+impl DeviceSessionProvider {
+    /// Prepare device enrollment and session exchange for this SDK instance.
+    pub fn new(
+        sdk: &Arc<MpSdk>,
+        device: &str,
+        platform: &str,
+        signer: Arc<dyn DeviceSigner>,
+    ) -> SdkResult<Self> {
+        if device.trim().is_empty() || !matches!(platform, "android" | "ios" | "harmony" | "web") {
+            return Err(SdkError::InvalidInput(
+                "invalid host device metadata".into(),
+            ));
+        }
+        Ok(Self {
+            sdk: Arc::downgrade(sdk),
+            metadata: DistDeviceRegisterRequest {
+                device: device.to_owned(),
+                platform: platform.to_owned(),
+                public_key: URL_SAFE_NO_PAD.encode(signer.public_key()),
+                sdk: env!("CARGO_PKG_VERSION").into(),
+            },
+            signer,
+            state: Mutex::default(),
+        })
+    }
+
+    /// Return a current session, enrolling the device if needed.
+    pub async fn current(&self, host_user_token: Option<&str>) -> SdkResult<Arc<DeviceSession>> {
+        self.session(host_user_token, None).await
+    }
+
+    /// Replace a device session rejected with OAuth error 3414.
+    pub async fn refresh_revoked(
+        &self,
+        rejected: &DeviceSession,
+        host_user_token: Option<&str>,
+    ) -> SdkResult<Arc<DeviceSession>> {
+        self.session(host_user_token, Some(rejected)).await
+    }
+
+    /// Serialize issuance and let stale rejection notices observe a fresh receipt.
+    async fn session(
+        &self,
+        host_user_token: Option<&str>,
+        rejected: Option<&DeviceSession>,
+    ) -> SdkResult<Arc<DeviceSession>> {
+        let sdk = self.sdk.upgrade().ok_or(SdkError::NotInitialized)?;
+        let host_user = host_user_token
+            .map(|token| {
+                OpaqueToken::presented_hash(TokenPrefix::HostUser, token)
+                    .ok_or_else(|| SdkError::AuthenticationError("invalid host user token".into()))
+            })
+            .transpose()?;
+        let mut state = self.state.lock().await;
+        if let Some((binding, session)) = &state.session {
+            if rejected.is_some() && binding != &host_user {
+                return Err(SdkError::AuthenticationError(
+                    "device session belongs to an earlier host binding".into(),
+                ));
+            }
+            let same_receipt = rejected.is_some_and(|old| std::ptr::eq(old, Arc::as_ref(session)));
+            if binding == &host_user && !same_receipt && Instant::now() < session.renew_at {
+                return Ok(Arc::clone(session));
+            }
+        }
+        state.session = None;
+        let enrollment = self.enrollment(&sdk, &mut state).await?;
+        let session = self
+            .issue(&sdk, &enrollment.device_key_ref, host_user_token)
+            .await?;
+        state.session = Some((host_user, Arc::clone(&session)));
+        Ok(session)
+    }
+
+    /// Return the first manifest credential, enrolling the device if needed.
+    pub async fn initial_manifest(&self) -> SdkResult<Arc<ManifestCredential>> {
+        let sdk = self.sdk.upgrade().ok_or(SdkError::NotInitialized)?;
+        let mut state = self.state.lock().await;
+        let enrollment = self.enrollment(&sdk, &mut state).await?;
+        Ok(Arc::clone(&enrollment.manifest))
+    }
+
+    /// Publish one registration receipt after validating the public reference and token.
+    async fn enrollment<'a>(&self, sdk: &MpSdk, state: &'a mut State) -> SdkResult<&'a Enrollment> {
+        if state.enrollment.is_none() {
+            let receipt = sdk.post_host::<DistDeviceRegister>(&self.metadata).await?;
+            let token = Zeroizing::new(receipt.manifest_token);
+            let expires_at = DateTime::parse_from_rfc3339(&receipt.manifest_token_expires_at)
+                .map_err(|_| invalid_receipt("device registration"))?
+                .with_timezone(&Utc);
+            if PublicIdKind::DeviceKey
+                .decode(&receipt.device_key_ref)
+                .is_none()
+                || OpaqueToken::presented_hash(TokenPrefix::Manifest, &token).is_none()
+                || expires_at <= crate::time::utc_now()
+            {
+                return Err(invalid_receipt("device registration"));
+            }
+            state.enrollment = Some(Enrollment {
+                device_key_ref: receipt.device_key_ref,
+                manifest: Arc::new(ManifestCredential { token, expires_at }),
+            });
+        }
+        Ok(state.enrollment.as_ref().expect("registration was cached"))
+    }
+
+    /// Sign the raw challenge with the HTTPS issuer authority used by the server.
+    async fn issue(
+        &self,
+        sdk: &MpSdk,
+        device_key_ref: &str,
+        host_user_token: Option<&str>,
+    ) -> SdkResult<Arc<DeviceSession>> {
+        let requested_at = Instant::now();
+        let challenge = sdk
+            .post_host::<OauthDeviceChallenge>(&OauthDeviceChallengeRequest {
+                device_key_ref: device_key_ref.to_owned(),
+            })
+            .await?;
+        let mut raw = [0; 32];
+        let size = URL_SAFE_NO_PAD
+            .decode_slice(&challenge.challenge, &mut raw)
+            .map_err(|_| invalid_receipt("device challenge"))?;
+        let lifetime = u64::try_from(challenge.expires_in)
+            .ok()
+            .filter(|lifetime| (1..=CHALLENGE_TTL).contains(lifetime))
+            .ok_or_else(|| invalid_receipt("device challenge"))?;
+        if size != raw.len() {
+            return Err(invalid_receipt("device challenge"));
+        }
+        let name = sdk
+            .auth_issuer()
+            .host_str()
+            .expect("validated Auth origin has a host");
+        let issuer = format!("https://{name}");
+        let mut message = raw.to_vec();
+        message.extend_from_slice(issuer.as_bytes());
+        let expires = Duration::from_secs(lifetime);
+        let remaining = expires.saturating_sub(requested_at.elapsed());
+        let signature = crate::time::timeout(remaining, self.signer.sign(&message))
+            .await
+            .map_err(|_| SdkError::Timeout)??;
+        if requested_at.elapsed() >= expires {
+            return Err(SdkError::Timeout);
+        }
+        let body = ProofRequest(OauthDeviceSessionRequest {
+            challenge: challenge.challenge,
+            device_key_ref: device_key_ref.to_owned(),
+            host_user_token: host_user_token.map(str::to_owned),
+            signature: URL_SAFE_NO_PAD.encode(signature),
+        });
+        let requested_at = Instant::now();
+        let response = sdk.post_host::<OauthDeviceSession>(&body.0).await?;
+        let token = Zeroizing::new(response.device_session);
+        let seconds = u64::try_from(response.expires_in)
+            .ok()
+            .filter(|ttl| (1..=SESSION_TTL).contains(ttl))
+            .ok_or_else(|| invalid_receipt("device session"))?;
+        if OpaqueToken::presented_hash(TokenPrefix::DeviceSession, &token).is_none()
+            || response
+                .user_ref
+                .as_deref()
+                .is_some_and(|user| PublicIdKind::EndUser.decode(user).is_none())
+            || (host_user_token.is_some() && response.user_ref.is_none())
+        {
+            return Err(invalid_receipt("device session"));
+        }
+        let renew_at =
+            requested_at + Duration::from_secs(seconds.saturating_sub(SESSION_RENEWAL_LEAD));
+        Ok(Arc::new(DeviceSession {
+            token,
+            user_ref: response.user_ref,
+            renew_at,
+        }))
+    }
+}
+
+struct ProofRequest(OauthDeviceSessionRequest);
+
+impl Drop for ProofRequest {
+    /// Clear copies of the host token and proof on success, failure or cancellation.
+    fn drop(&mut self) {
+        self.0.host_user_token.zeroize();
+        self.0.signature.zeroize();
+    }
+}
+
+/// Report a protocol error without embedding the server's credential material.
+fn invalid_receipt(stage: &'static str) -> SdkError {
+    SdkError::SerializationError(format!("invalid platform {stage} receipt"))
+}

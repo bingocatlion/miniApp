@@ -65,6 +65,7 @@ pub mod config;
 pub mod conversations;
 pub mod crypto;
 pub mod data_models;
+pub mod device_session;
 #[cfg(feature = "im")]
 pub mod dialog_id;
 pub mod error;
@@ -107,6 +108,7 @@ pub mod mini_updates;
 #[cfg(feature = "p2p")]
 pub mod p2p;
 pub mod platform_adapter;
+mod platform_http;
 #[cfg(feature = "im")]
 pub mod sdk_api;
 #[cfg(feature = "im")]

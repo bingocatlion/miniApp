@@ -194,7 +194,8 @@ impl ImCredentialProvider {
 
     /// Creates a provider for the trusted platform Auth origin.
     pub fn new(origin: &str) -> Result<Self> {
-        let mut endpoint = crate::facade::parse_origin(origin).map_err(|_| invalid_origin())?;
+        let mut endpoint =
+            crate::platform_http::parse_origin(origin).map_err(|_| invalid_origin())?;
         endpoint.set_path(OauthImCredentials::PATH);
         #[cfg(not(target_arch = "wasm32"))]
         let http = {

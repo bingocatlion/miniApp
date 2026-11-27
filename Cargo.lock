@@ -5199,6 +5199,7 @@ dependencies = [
  "base64 0.22.1",
  "data-encoding",
  "hex",
+ "percent-encoding",
  "regex",
  "ring",
  "serde",
