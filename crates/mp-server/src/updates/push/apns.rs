@@ -423,27 +423,31 @@ impl ApnsProvider {
             PushResult::Sent
         } else if status == reqwest::StatusCode::GONE || status == reqwest::StatusCode::BAD_REQUEST
         {
-            let body_text = response.text().await.unwrap_or_default();
-            if status == reqwest::StatusCode::GONE || body_text.contains("BadDeviceToken") {
+            let problem = response
+                .json::<serde_json::Value>()
+                .await
+                .unwrap_or_default();
+            let reason = problem["reason"].as_str();
+            if status == reqwest::StatusCode::GONE || reason == Some("BadDeviceToken") {
                 log::info!(
                     "APNS push: invalid token_hash={:016x}, token_len={}, status={}, reason_present={}",
                     token_hash,
                     token_len,
                     status,
-                    !body_text.is_empty()
+                    reason.is_some()
                 );
                 PushResult::InvalidToken
             } else {
                 log::warn!(
                     "APNS push: bad request status={}, reason_present={}",
                     status,
-                    !body_text.is_empty()
+                    reason.is_some()
                 );
                 PushResult::Unavailable(format!("APNS rejected request: {status}"))
             }
         } else if status == reqwest::StatusCode::FORBIDDEN {
             log::error!("APNS push: authentication failed (403)");
-            PushResult::Unavailable("APNS authentication failed".to_string())
+            PushResult::CredentialRejected
         } else if status.is_server_error() {
             log::warn!("APNS push: server error status={}", status);
             PushResult::Transient(format!("APNS server error: {}", status))
@@ -714,5 +718,35 @@ mod tests {
             .recv_timeout(std::time::Duration::from_secs(2))
             .expect("APNS invalid-token request captured");
         server.join().expect("APNS fixture thread");
+    }
+
+    /// Replays a rejected signing key without exposing the provider response body.
+    #[tokio::test]
+    async fn should_classify_apns_rejected_credentials_separately() {
+        let mut key = tempfile::NamedTempFile::new().expect("temporary APNS key");
+        key.write_all(test_ec_private_key().as_bytes()).unwrap();
+        let (base_url, requests, server) = test_http::spawn(vec![(
+            403,
+            r#"{"reason":"InvalidProviderToken","extra":"fixture-private-detail"}"#.into(),
+        )]);
+        let provider = ApnsProvider::with_test_base_url(test_apns_config(key.path()), base_url);
+        let result = provider
+            .send(
+                "fixture-device-token",
+                &PushPayload {
+                    title: None,
+                    body: None,
+                    data: Default::default(),
+                    badge: None,
+                    sound: None,
+                },
+            )
+            .await;
+        server.join().unwrap();
+        assert_eq!(requests.try_iter().count(), 1);
+        assert!(
+            matches!(result, PushResult::CredentialRejected),
+            "{result:?}"
+        );
     }
 }

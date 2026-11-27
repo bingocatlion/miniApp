@@ -159,9 +159,7 @@ impl HarmonyProvider {
             return PushAttempt::RefreshJwt;
         }
         if status == reqwest::StatusCode::FORBIDDEN {
-            return PushAttempt::Complete(PushResult::Unavailable(
-                "Harmony Push Kit authorization denied".into(),
-            ));
+            return PushAttempt::Complete(PushResult::CredentialRejected);
         }
         if status.is_server_error() || status == reqwest::StatusCode::TOO_MANY_REQUESTS {
             return PushAttempt::Complete(PushResult::Transient(
@@ -176,6 +174,7 @@ impl HarmonyProvider {
         match code.as_deref() {
             Some("80000000") if status.is_success() => PushAttempt::Complete(PushResult::Sent),
             Some("80200001" | "80200003" | "80200005") => PushAttempt::RefreshJwt,
+            Some("80300002") => PushAttempt::Complete(PushResult::CredentialRejected),
             Some("80300007") => PushAttempt::Complete(PushResult::InvalidToken),
             Some("81000001") => PushAttempt::Complete(PushResult::Transient(
                 "Harmony Push Kit temporarily unavailable".into(),
@@ -247,7 +246,7 @@ impl ExternalPushProvider for HarmonyProvider {
         {
             *cached = None;
         }
-        PushResult::Unavailable("Harmony Push Kit authentication failed".into())
+        PushResult::CredentialRejected
     }
 
     /// Delivers only a registered Harmony endpoint with its standard device token shape.
@@ -462,10 +461,11 @@ mod harmony_push_contract_test {
         let provider =
             HarmonyProvider::with_endpoint(credentials(), Arc::new(SystemClock), &base_url)
                 .unwrap();
-        assert!(matches!(
-            provider.send("fixture-device", &payload()).await,
-            PushResult::Unavailable(_)
-        ));
+        let result = provider.send("fixture-device", &payload()).await;
+        assert!(
+            matches!(result, PushResult::CredentialRejected),
+            "{result:?}"
+        );
         let first = requests.try_recv().unwrap();
         let second = requests.try_recv().unwrap();
         assert!(requests.try_recv().is_err());

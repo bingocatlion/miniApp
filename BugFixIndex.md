@@ -184,3 +184,4 @@
 | 2026-11-27 | BF-20261127-35 | 供应商未按宿主凭据版本切换，宿主外推携带旧预览字段 | IM 推送提供者 | 初始化仅从环境读取，旧载荷未按宿主过滤 | PG17 版本切换、载荷、Redis 推送桥和重试回归 | [详情](docs/bugfix/BugFix-20261127-im-host-push-provider-cache.md) |
 | 2026-11-27 | BF-20261127-36 | Harmony NEXT 缺少推送提供者及设备令牌类型 | IM Harmony 推送 | 缺少 Push Kit v3 签名与响应映射 | HTTP 回放、可推进时钟、PG17 凭据解封及通道回归 | [详情](docs/bugfix/BugFix-20261127-im-harmony-push-v3.md) |
 | 2026-11-27 | BF-20261127-37 | 同账号在线设备抑制离线设备提醒 | IM 单实例推送 | 事件消费者只读取账号级实时投递结果 | 定向、广播两种混合在线场景和既有推送回归 | [详情](docs/bugfix/BugFix-20261127-im-mixed-device-push.md) |
+| 2026-11-27 | BF-20261127-38 | 推送凭据拒绝混入通道故障，FCM 404 可能清理有效令牌 | IM 通道反馈和指标 | 缺少独立凭据结果，FCM 只按 HTTP 状态判断令牌 | 三通道 HTTP 回放、首次投递与重试指标合同 | [详情](docs/bugfix/BugFix-20261127-im-push-credential-rejection.md) |

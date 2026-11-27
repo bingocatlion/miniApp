@@ -1290,6 +1290,11 @@ impl ExternalPushRetryMetricsSink for SystemMetrics {
     fn record_external_push_retry_report(&self, report: ExternalPushRetryWorkerReport) {
         self.record_updates_external_push_retry_report(report);
     }
+
+    /// Exports retry-time credential rejections through the shared IM counter.
+    fn record_push_credential_invalid(&self, provider: crate::repository::DevicePushProvider) {
+        self.im.record_push_credential_invalid(provider);
+    }
 }
 
 #[cfg(feature = "im")]

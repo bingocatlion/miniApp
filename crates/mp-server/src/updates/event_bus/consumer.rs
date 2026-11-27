@@ -927,6 +927,7 @@ where
         let notification = notification.clone();
         let bridge = self.push_delivery.clone();
         let failure_store = self.external_push_failure_store.clone();
+        let metrics = self.metrics.clone();
 
         tokio::spawn(async move {
             let online_devices = match bridge {
@@ -1018,6 +1019,7 @@ where
                     let push_type = notification.push_type;
                     let token_resolver_clone = Arc::clone(&token_resolver);
                     let failure_store = failure_store.clone();
+                    let metrics = metrics.clone();
                     let resolved_target = target.clone();
 
                     tokio::spawn(async move {
@@ -1039,7 +1041,7 @@ where
                             let result = resolved_target
                                 .send(provider.as_ref(), &payload_clone)
                                 .await;
-                            match result {
+                            let (reason, error) = match result {
                                 PushResult::Sent => {
                                     external_span.record(
                                         "status",
@@ -1151,40 +1153,40 @@ where
                                 );
                                     tokio::time::sleep(std::time::Duration::from_millis(delay))
                                         .await;
+                                    continue;
                                 }
-                                PushResult::Unavailable(err) => {
-                                    let context = format_external_push_failure_context(
-                                        app_id,
-                                        user_id,
-                                        &device_ids,
-                                        push_type,
-                                        provider.name(),
-                                        &err,
-                                        first_failed_at,
-                                        "terminal:provider_unavailable",
-                                    );
-                                    log::debug!("external push unavailable: {context}");
-                                    let mut failure = ExternalPushFailureRecord::terminal(
-                                        app_id,
-                                        user_id,
-                                        device_ids.clone(),
-                                        Some(device_id),
-                                        push_type,
-                                        provider.name(),
-                                        err,
-                                        first_failed_at,
-                                        "provider_unavailable",
-                                    );
-                                    failure.endpoint_identity = resolved_target.endpoint_identity();
-                                    record_external_push_failure(failure_store.as_deref(), failure);
-                                    record_push_terminal_failure_span(
-                                        push_type,
-                                        provider.name(),
-                                        "provider_unavailable",
-                                    );
-                                    break;
+                                PushResult::Unavailable(error) => ("provider_unavailable", error),
+                                PushResult::CredentialRejected => (
+                                    "credential_rejected",
+                                    "upstream credentials rejected".into(),
+                                ),
+                            };
+                            log::debug!(
+                                "external push stopped: provider={}, app_id={app_id}, reason={reason}",
+                                provider.name(),
+                            );
+                            let mut failure = ExternalPushFailureRecord::terminal(
+                                app_id,
+                                user_id,
+                                device_ids.clone(),
+                                Some(device_id),
+                                push_type,
+                                provider.name(),
+                                error,
+                                first_failed_at,
+                                reason,
+                            );
+                            failure.endpoint_identity = resolved_target.endpoint_identity();
+                            record_external_push_failure(failure_store.as_deref(), failure);
+                            if reason == "credential_rejected" {
+                                if let Some(metrics) = &metrics {
+                                    metrics
+                                        .im
+                                        .record_push_credential_invalid(resolved_target.provider());
                                 }
                             }
+                            record_push_terminal_failure_span(push_type, provider.name(), reason);
+                            break;
                         }
                     });
                 } else {

@@ -216,6 +216,8 @@ pub enum PushResult {
     Sent,
     /// Token 无效（应从存储中移除）
     InvalidToken,
+    /// The provider rejected its signing or authorization credentials.
+    CredentialRejected,
     /// 暂时性故障（可重试）
     Transient(String),
     /// 提供者不可用或未配置

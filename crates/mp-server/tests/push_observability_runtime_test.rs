@@ -5,7 +5,8 @@ use std::time::Duration;
 use actix_web::{test, web, App};
 use async_trait::async_trait;
 use im_protocol::protocol::{
-    uk_message, uk_update, MessageZymixCtor, UkMessage, UkUpdate, UpdateNewMessageCtor,
+    peer, uk_message, uk_update, MessageZymixCtor, Peer, PeerUserCtor, UkMessage, UkUpdate,
+    UpdateNewMessageCtor,
 };
 use mp_server::messaging::update_state::UpdateStateManager;
 use mp_server::monitoring::SystemMetrics;
@@ -83,7 +84,12 @@ fn visible_message_notification(user_id: i64, device_id: i64) -> PushNotificatio
                 kind: Some(uk_message::Kind::MessageZymix(MessageZymixCtor {
                     id: 77,
                     from_id: None,
-                    peer_id: None,
+                    peer_id: Some(Peer {
+                        kind: Some(peer::Kind::PeerUser(PeerUserCtor {
+                            user_id,
+                            app_id: Some(9),
+                        })),
+                    }),
                     date: 1,
                     payload: "message-sli".to_string(),
                 })),
@@ -422,6 +428,72 @@ async fn external_push_retry_worker_exports_rescheduled_metrics() {
     assert!(text.contains("backend_updates_external_push_retry_total{result=\"rescheduled\"} 1"));
     assert!(text.contains("backend_updates_external_push_retry_total{result=\"terminal\"} 0"));
     assert_eq!(provider_calls.load(Ordering::Relaxed), 1);
+}
+
+/// Both initial delivery and retry record provider rejection without invalidating the endpoint.
+#[rstest::rstest]
+#[case::initial_delivery(false)]
+#[case::retry(true)]
+#[actix_web::test]
+async fn should_record_terminal_credential_rejection(#[case] retry: bool) {
+    let metrics = Arc::new(SystemMetrics::default());
+    let store = Arc::new(InMemoryExternalPushFailureStore::new(10));
+    let resolver = token_resolver(true);
+    let calls = Arc::new(AtomicUsize::new(0));
+    let provider = Arc::new(StaticProvider {
+        result: PushResult::CredentialRejected,
+        calls: calls.clone(),
+    });
+    if retry {
+        store.save_failure(retry_failure_record(0, 0, 7)).unwrap();
+        let worker = mp_server::updates::push::ExternalPushRetryWorker::new_with_metrics(
+            store.clone(),
+            resolver.clone(),
+            vec![provider],
+            ExternalPushRetryWorkerConfig::default(),
+            Some(metrics.clone()),
+        );
+        let report = worker.run_once(0).await.unwrap();
+        assert_eq!(report.terminal, 1);
+        assert_eq!(report.rescheduled, 0);
+    } else {
+        let (bus, consumer) = consumer_with_bridge(
+            metrics.clone(),
+            Arc::new(StaticPushBridge {
+                result: Err("USER_NOT_CONNECTED: target_offline".into()),
+                calls: Arc::default(),
+            }),
+        );
+        let consumer = consumer
+            .with_external_push(vec![provider], resolver.clone())
+            .with_external_push_failure_store(store.clone());
+        bus.publish(UpdatesEvent::PushNotification(
+            visible_message_notification(42, 7),
+        ))
+        .unwrap();
+        assert_eq!(consumer.consume_once(10), 1);
+    }
+    wait_for_metric(
+        metrics,
+        "mp_im_push_credential_invalid_total{provider=\"fcm\"} 1",
+    )
+    .await;
+    let records = store.list_failures(10).unwrap();
+    assert_eq!(records.len(), 1);
+    assert_eq!(
+        records[0].next_retry_at_or_status,
+        "terminal:credential_rejected"
+    );
+    assert!(store.list_due(i64::MAX, 1).unwrap().is_empty());
+    assert_eq!(
+        resolver
+            .list_for_notification(9, 42, &[7])
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(calls.load(Ordering::Relaxed), 1);
 }
 
 #[actix_web::test]

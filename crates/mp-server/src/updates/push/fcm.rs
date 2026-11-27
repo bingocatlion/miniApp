@@ -124,12 +124,14 @@ struct OAuthTokenCache {
 enum FcmTokenError {
     Unavailable(String),
     Transient(String),
+    CredentialRejected,
 }
 
 impl fmt::Display for FcmTokenError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Unavailable(message) | Self::Transient(message) => f.write_str(message),
+            Self::CredentialRejected => f.write_str("OAuth credentials rejected"),
         }
     }
 }
@@ -318,8 +320,25 @@ impl FcmProvider {
             )));
         }
         if !status.is_success() {
+            if status == reqwest::StatusCode::UNAUTHORIZED
+                || status == reqwest::StatusCode::FORBIDDEN
+            {
+                return Err(FcmTokenError::CredentialRejected);
+            }
+            if status == reqwest::StatusCode::BAD_REQUEST {
+                let problem = response
+                    .json::<serde_json::Value>()
+                    .await
+                    .unwrap_or_default();
+                if matches!(
+                    problem["error"].as_str(),
+                    Some("invalid_grant" | "invalid_client")
+                ) {
+                    return Err(FcmTokenError::CredentialRejected);
+                }
+            }
             return Err(FcmTokenError::Unavailable(format!(
-                "FCM OAuth endpoint rejected credentials: {status}"
+                "FCM OAuth endpoint rejected the request: {status}"
             )));
         }
         #[derive(serde::Deserialize)]
@@ -362,6 +381,10 @@ impl FcmProvider {
             Err(FcmTokenError::Unavailable(error)) => {
                 log::error!("FCM v1: OAuth credentials unavailable: {}", error);
                 return PushResult::Unavailable(format!("FCM v1 OAuth error: {error}"));
+            }
+            Err(FcmTokenError::CredentialRejected) => {
+                log::warn!("FCM v1: OAuth credentials rejected");
+                return PushResult::CredentialRejected;
             }
         };
 
@@ -458,44 +481,41 @@ impl FcmProvider {
                 token_hash,
                 token_len
             );
-            PushResult::Sent
-        } else if status == reqwest::StatusCode::NOT_FOUND {
-            // 404 = UNREGISTERED token
-            log::info!(
-                "FCM v1 push: unregistered token_hash={:016x}, token_len={}",
-                token_hash,
-                token_len
-            );
-            PushResult::InvalidToken
-        } else if status == reqwest::StatusCode::UNAUTHORIZED
-            || status == reqwest::StatusCode::FORBIDDEN
-        {
-            log::error!(
-                "FCM v1 push: authentication failed ({}), check service account",
-                status
-            );
-            PushResult::Unavailable(format!("FCM v1 auth failed: {}", status))
-        } else if status == reqwest::StatusCode::TOO_MANY_REQUESTS || status.is_server_error() {
+            return PushResult::Sent;
+        }
+        if status == reqwest::StatusCode::TOO_MANY_REQUESTS || status.is_server_error() {
             log::warn!("FCM v1 push: transient error status={}", status);
-            PushResult::Transient(format!("FCM v1 error: {}", status))
-        } else {
-            let body_text = response.text().await.unwrap_or_default();
-            // Check for INVALID_ARGUMENT with specific token errors
-            if body_text.contains("INVALID_ARGUMENT") && body_text.contains("token") {
-                log::info!(
-                    "FCM v1 push: invalid token_hash={:016x}, token_len={}, reason_present={}",
-                    token_hash,
-                    token_len,
-                    !body_text.is_empty()
-                );
-                return PushResult::InvalidToken;
+            return PushResult::Transient(format!("FCM v1 error: {status}"));
+        }
+        let problem = response
+            .json::<serde_json::Value>()
+            .await
+            .unwrap_or_default();
+        let detail_code = problem["error"]["details"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|detail| {
+                detail["@type"].as_str()
+                    == Some("type.googleapis.com/google.firebase.fcm.v1.FcmError")
+            })
+            .find_map(|detail| detail["errorCode"].as_str());
+        log::debug!("FCM v1 push rejected: status={status}");
+        match (status, detail_code) {
+            (reqwest::StatusCode::NOT_FOUND, Some("UNREGISTERED")) => PushResult::InvalidToken,
+            (reqwest::StatusCode::BAD_REQUEST, Some("INVALID_ARGUMENT"))
+                if problem["error"]["message"].as_str()
+                    == Some("The registration token is not a valid FCM registration token") =>
+            {
+                PushResult::InvalidToken
             }
-            log::warn!(
-                "FCM v1 push: unexpected status={}, reason_present={}",
-                status,
-                !body_text.is_empty()
-            );
-            PushResult::Transient(format!("FCM v1 error: status={}", status))
+            (reqwest::StatusCode::FORBIDDEN, Some("SENDER_ID_MISMATCH")) => {
+                PushResult::Unavailable("FCM token belongs to another sender".into())
+            }
+            (reqwest::StatusCode::UNAUTHORIZED | reqwest::StatusCode::FORBIDDEN, _) => {
+                PushResult::CredentialRejected
+            }
+            _ => PushResult::Unavailable(format!("FCM v1 rejected the request: {status}")),
         }
     }
 
@@ -618,7 +638,7 @@ impl FcmProvider {
             }
         } else if status == reqwest::StatusCode::UNAUTHORIZED {
             log::error!("FCM legacy push: authentication failed (401), check FCM_SERVER_KEY");
-            PushResult::Unavailable("FCM authentication failed".to_string())
+            PushResult::CredentialRejected
         } else if status.is_server_error() {
             log::warn!("FCM legacy push: server error status={}", status);
             PushResult::Transient(format!("FCM server error: {}", status))
@@ -907,7 +927,7 @@ mod tests {
                 200,
                 r#"{"access_token":"oauth-access","expires_in":3600}"#.to_string(),
             ),
-            (404, r#"{"error":{"status":"NOT_FOUND"}}"#.to_string()),
+            (404, r#"{"error":{"status":"NOT_FOUND","details":[{"@type":"type.googleapis.com/google.firebase.fcm.v1.FcmError","errorCode":"UNREGISTERED"}]}}"#.to_string()),
         ]);
         let service_account = tempfile::NamedTempFile::new().expect("service account file");
         write_service_account(service_account.path(), &base_url);
@@ -957,5 +977,76 @@ mod tests {
             .recv_timeout(std::time::Duration::from_secs(2))
             .expect("OAuth failure request captured");
         server.join().expect("FCM fixture thread");
+    }
+
+    /// Verifies that IAM rejection, token ownership and project lookup stay distinct.
+    #[rstest::rstest]
+    #[case::permission_denied(
+        403,
+        r#"{"error":{"status":"PERMISSION_DENIED"}}"#,
+        "CredentialRejected"
+    )]
+    #[case::sender_mismatch(403, r#"{"error":{"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.firebase.fcm.v1.FcmError","errorCode":"SENDER_ID_MISMATCH"}]}}"#, "Unavailable")]
+    #[case::project_missing(404, r#"{"error":{"status":"NOT_FOUND"}}"#, "Unavailable")]
+    #[case::malformed_token(400, r#"{"error":{"message":"The registration token is not a valid FCM registration token","details":[{"@type":"type.googleapis.com/google.firebase.fcm.v1.FcmError","errorCode":"INVALID_ARGUMENT"}]}}"#, "InvalidToken")]
+    #[case::bad_payload(400, r#"{"error":{"status":"INVALID_ARGUMENT","message":"invalid data: token","details":[{"@type":"type.googleapis.com/google.rpc.BadRequest","fieldViolations":[{"field":"message.data"}]}]}}"#, "Unavailable")]
+    #[tokio::test]
+    async fn should_classify_fcm_response_by_error_code(
+        #[case] status: u16,
+        #[case] body: &str,
+        #[case] expected: &str,
+    ) {
+        let (base_url, requests, server) = test_http::spawn(vec![
+            (
+                200,
+                r#"{"access_token":"oauth-access","expires_in":3600}"#.into(),
+            ),
+            (status, body.into()),
+        ]);
+        let service_account = tempfile::NamedTempFile::new().unwrap();
+        write_service_account(service_account.path(), &base_url);
+        let provider = FcmProvider::with_test_send_url(
+            FcmConfig {
+                api_version: FcmApiVersion::V1,
+                server_key: None,
+                project_id: Some("demo".into()),
+                service_account_key_path: Some(service_account.path().display().to_string()),
+            },
+            base_url,
+        );
+        let result = provider.send("fixture-device-token", &test_payload()).await;
+        server.join().unwrap();
+        assert_eq!(requests.try_iter().count(), 2);
+        assert!(
+            format!("{result:?}").starts_with(expected),
+            "result={result:?}"
+        );
+    }
+
+    /// OAuth credential rejection stays separate from a retryable OAuth outage.
+    #[tokio::test]
+    async fn should_classify_fcm_oauth_credentials_rejected() {
+        let (base_url, requests, server) = test_http::spawn(vec![(
+            400,
+            r#"{"error":"invalid_grant","error_description":"fixture-secret-detail"}"#.into(),
+        )]);
+        let service_account = tempfile::NamedTempFile::new().unwrap();
+        write_service_account(service_account.path(), &base_url);
+        let provider = FcmProvider::with_test_send_url(
+            FcmConfig {
+                api_version: FcmApiVersion::V1,
+                server_key: None,
+                project_id: Some("demo".into()),
+                service_account_key_path: Some(service_account.path().display().to_string()),
+            },
+            base_url,
+        );
+        let result = provider.send("fixture-device-token", &test_payload()).await;
+        server.join().unwrap();
+        assert_eq!(requests.try_iter().count(), 1);
+        assert!(
+            matches!(result, PushResult::CredentialRejected),
+            "{result:?}"
+        );
     }
 }

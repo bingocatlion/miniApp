@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use tokio::sync::watch;
 
+use crate::repository::DevicePushProvider;
 use crate::updates::push::external_push_failure_store::{
     ExternalPushFailureRecord, ExternalPushFailureStore,
 };
@@ -90,10 +91,13 @@ pub struct ExternalPushRetryWorkerReport {
 
 /// 外部 push retry worker 指标写入接口。
 ///
-/// worker 只发布本轮重试报告，不依赖具体监控实现；调用方可接入
+/// worker 发布重试结果，不依赖具体监控实现；调用方可接入
 /// `SystemMetrics` 或测试用 sink。
 pub trait ExternalPushRetryMetricsSink: Send + Sync {
     fn record_external_push_retry_report(&self, report: ExternalPushRetryWorkerReport);
+
+    /// Records a terminal credentials rejection observed during a retry.
+    fn record_push_credential_invalid(&self, _provider: DevicePushProvider) {}
 }
 
 /// 外部 push 失败重试 worker。
@@ -329,6 +333,14 @@ impl ExternalPushRetryWorker {
                     .map_err(|error| UpdatesStorageError::Unavailable(error.to_string()))?;
                 self.store
                     .mark_terminal(&failure_key, "invalid_device_token")?;
+                report.terminal += 1;
+            }
+            PushResult::CredentialRejected => {
+                self.store
+                    .mark_terminal(&failure_key, "credential_rejected")?;
+                if let Some(metrics) = &self.metrics {
+                    metrics.record_push_credential_invalid(target.provider());
+                }
                 report.terminal += 1;
             }
             PushResult::Transient(error) | PushResult::Unavailable(error) => {

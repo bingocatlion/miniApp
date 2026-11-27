@@ -3,12 +3,14 @@ use std::fmt::Write;
 use std::sync::RwLock;
 
 use crate::observability::metrics::escape_label_value;
+use crate::repository::DevicePushProvider;
 
 #[derive(Default)]
 pub struct ImMetrics {
     sent: RwLock<BTreeMap<SentKey, u64>>,
     delivered: RwLock<BTreeMap<DeliveredKey, u64>>,
     failed: RwLock<BTreeMap<FailedKey, u64>>,
+    push_credential_invalid: RwLock<BTreeMap<&'static str, u64>>,
     delivery_duration: RwLock<BTreeMap<DeliveryDurationKey, DeliveryDurationStats>>,
     offline_queue_size: RwLock<BTreeMap<OfflineQueueKey, u64>>,
     ordering_pending_messages: RwLock<u64>,
@@ -110,6 +112,16 @@ struct FanoutDurationStats {
 }
 
 impl ImMetrics {
+    /// Counts an explicit upstream rejection with a bounded provider label.
+    pub fn record_push_credential_invalid(&self, provider: DevicePushProvider) {
+        let mut counts = self
+            .push_credential_invalid
+            .write()
+            .expect("im metrics lock poisoned");
+        let count = counts.entry(provider.as_str()).or_default();
+        *count = count.saturating_add(1);
+    }
+
     pub fn record_message_sent(&self, chat_type: &str, encrypted: &str) {
         let key = SentKey {
             chat_type: normalize_chat_type(chat_type),
@@ -273,6 +285,24 @@ impl ImMetrics {
     }
 
     pub fn append_prometheus_metrics(&self, output: &mut String) {
+        write_help_type(
+            output,
+            "mp_im_push_credential_invalid_total",
+            "Total upstream push credential rejections by provider",
+            "counter",
+        );
+        for (provider, count) in self
+            .push_credential_invalid
+            .read()
+            .expect("im metrics lock poisoned")
+            .iter()
+        {
+            let _ = writeln!(
+                output,
+                "mp_im_push_credential_invalid_total{{provider=\"{provider}\"}} {count}"
+            );
+        }
+
         let sent = self.sent.read().expect("im metrics lock poisoned");
         let delivered = self.delivered.read().expect("im metrics lock poisoned");
         let failed = self.failed.read().expect("im metrics lock poisoned");

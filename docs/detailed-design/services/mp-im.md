@@ -341,6 +341,8 @@ HarmonyOS NEXT/5.x 使用 Push Kit v3。`token_type=13` 选择 Harmony，设备�
 
 单实例 IM 在可见消息外推前按宿主和账号查询可接收实时更新的设备。若设备 A 在线且 B 离线，定向到 A、B 或向账号广播时，A 收到 WebSocket 更新，外推只使用 B 的已登记端点。配置多分片、共享事件总线或 Redis 转发的部署沿用原外推判断。跨节点在线判定及 `session_ref`、`unread` 入队字段由 5.6 跟踪。
 
+供应商拒绝凭据后，首次投递和重试均记录 `terminal:credential_rejected`，保留设备令牌及宿主凭据。例如 APNs 拒绝签名时，`mp_im_push_credential_invalid_total{provider="apns"}` 加 1。FCM 的 404 仅在明确返回 `UNREGISTERED` 时清理令牌。Harmony 在 JWT 刷新后仍被拒时计入同一指标。终态和指标仅记录分类，不传递供应商正文。 [Apple APNs 响应](https://developer.apple.com/documentation/usernotifications/handling-notification-responses-from-apns) · [FCM v1 错误码](https://firebase.google.com/docs/cloud-messaging/error-codes) · [华为 Push Kit 响应](https://developer.huawei.com/consumer/en/doc/harmonyos-references-V5/push-scenariozed-api-response-V5/)
+
 集群节点默认每 30 秒更新心跳。连续缺少心跳满 90 秒时进入 `Suspect`，原有分片归属在观察期保留。满 150 秒时进入 `Dead` 并按现有最少负载策略将分片交给活跃节点。测试以可推进的单调时钟验证心跳和状态转换。
 
 编译 `redis-cache` 的 IM 集群默认使用 Redis 注册表。节点和分片分别使用逻辑键 `mp:im:cluster:nodes` 和 `mp:im:cluster:shards`，由平台 `REDIS_KEY_PREFIX` 映射到部署空间。例如 `REDIS_KEY_PREFIX=mp:staging:` 映射为 `mp:staging:im:cluster:nodes` 和 `mp:staging:im:cluster:shards`。需要使用进程内注册表时可设置 `CLUSTER_REGISTRY_BACKEND=inmemory`。显式设置 `CLUSTER_REDIS_PREFIX` 的部署继续用该物理前缀。

@@ -982,3 +982,9 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 向账号 42 的设备 1001、1002 定向投递或广播时，在线设备 1001 收到 WebSocket 更新，外推只提交给离线设备 1002。多分片的对照场景沿用原账号级判断。 [BF-20261127-37](../bugfix/BugFix-20261127-im-mixed-device-push.md)
 - 桥接回归 10 项通过，覆盖定向、广播、集群判断和真实 Redis 7.4 双节点转发。推送指标及重试回归 9 项通过。
 - F5 保持 26/58。5.6 的跨节点在线范围、`session_ref` 和 `unread` 入队仍待验收。
+
+## 2026-11-27 · 5.7 推送凭据拒绝分类
+
+- Harmony 连续两次 401 的 RED 返回通道不可用。APNs、FCM、Harmony 现把明确的凭据拒绝单独分类。FCM v1 按结构化响应区分令牌失效、项目缺失和载荷错误。 [BF-20261127-38](../bugfix/BugFix-20261127-im-push-credential-rejection.md)
+- 首次投递与重试均记录 `terminal:credential_rejected`，并按供应商增加 `mp_im_push_credential_invalid_total`。两条运行时验收验证无后续重试且设备令牌保留。
+- 推送库 82 项、事件消费者 56 项、指标合同 11 项、真实 Redis 桥接 10 项通过。F5 保持 26/58，5.7 的持久重试入队与宿主管理员站内信继续跟踪。
