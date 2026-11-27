@@ -391,7 +391,21 @@ async fn sign_out(api: &SdkApi) -> Result<(), SdkError> {
 
 登记成功后，SDK 在当前运行时按宿主、账号、设备、通道和环境记录最近一次成功绑定的令牌与版本。登出先按版本解绑当前账号的令牌，再撤销会话。解绑失败时保留对应记录，可在同一账号下重试。调用方在运行时重建后再次提供系统当前令牌。
 
-此入口已覆盖受限 PostgreSQL Wire2 的单账号路径。同设备多账号的证明接入、宿主 `ImClient` 与各平台绑定按 F6 9.7 交付。公开 RPC 的激活按 F5 5.4 的终态合同验收。
+宿主版 `ImClient` 为每个活跃账号持有独立 Wire2 连接，并在同一设备上复用设备身份。宿主登记调用 Rust 的 `register_host_push_token`，由服务端验证同设备账号。退出调用 Rust 的 `logout_host_account`，先移除当前账号的设备绑定，再撤销该连接的授权。另一个账号已换绑，或当前账号未在本运行时主动登记时，服务端也会按当前端点版本解绑。
+
+```rust
+use mp_sdk_core::{errors::SdkError, PushTokenProvider, SdkApi};
+
+async fn register_host_fcm(api: &SdkApi, token: String) -> Result<(), SdkError> {
+    api.register_host_push_token(PushTokenProvider::Fcm, token).await
+}
+
+async fn exit_host_account(api: &SdkApi) -> Result<(), SdkError> {
+    api.logout_host_account().await
+}
+```
+
+平台 `AppSession.im()` 按 F6 9.7 验收，公开 RPC 按 F5 5.4 的运行时合同验收。
 
 ## 11. 日志与脱敏
 

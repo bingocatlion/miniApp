@@ -101,7 +101,7 @@ impl ImClient {
         })
     }
 
-    /// Register or replace the notification token for this authenticated session.
+    /// Register or replace the notification token for this host device.
     pub fn register_push_token(
         &self,
         provider: ImPushTokenProvider,
@@ -112,20 +112,20 @@ impl ImClient {
             let session = session.as_ref().ok_or(SdkError::NotInitialized)?;
             session
                 .api
-                .register_push_token(provider.into(), token)
+                .register_host_push_token(provider.into(), token)
                 .await
                 .map_err(map_channel_session_error)
         })
     }
 
-    /// Detach registered notification tokens before invalidating the session.
+    /// Detach only this account's device relations before invalidating the session.
     pub fn on_host_logout(&self) -> FfiResult<()> {
         RUNTIME.block_on(async {
             let mut session = self.session.lock().await;
             if let Some(current) = session.as_ref() {
                 current
                     .api
-                    .logout()
+                    .logout_host_account()
                     .await
                     .map_err(map_channel_session_error)?;
             }

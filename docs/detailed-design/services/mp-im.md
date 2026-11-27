@@ -335,7 +335,9 @@ IM 的凭据查找调用 `mp_im.read_host_push_credential(tenant_id, app_id, pro
 
 PostgreSQL 原生换绑入口按租户、宿主、设备、令牌类型和沙箱环境串行。新端点登记、旧端点的该设备关系移除和失效 outbox 记录在同一租户事务提交。旧令牌仍属于另一设备时保留该关系。再次使用已删除的物理令牌时，从既有失效记录继续递增版本。迁移 0123 用复合索引查找该设备的历史端点。
 
-在 PostgreSQL 的 Wire2 验收装配中，`account.registerDevice` 和 `account.unregisterDevice` 使用连接中已经验证的租户、宿主、账号与设备。0124 的 `mp_im.read_device_push_owners` 只在当前授权有效时返回该设备的活跃账号 ID，客户端 `other_uids` 必须与服务器结果一致。解绑请求携带登记返回的 `endpoint_version`，在租户事务中移除当前账号的绑定。公开路由由 RPC 清单中的数据库及 SDK 验收门禁控制。
+Wire2 的 `account.registerDevice` 和 `account.unregisterDevice` 使用连接中已经验证的租户、宿主、账号与设备。PostgreSQL 的 `mp_im.read_device_push_owners`（迁移 0124）和 ScyllaDB 的活跃设备会话索引在当前授权有效时提供同设备账号集合。常规请求的 `other_uids` 必须与服务端结果一致，按令牌解绑须携带登记返回的 `endpoint_version`。
+
+宿主可用 `use_verified_device_owners=true` 登记，并将 `other_uids` 留空。服务端生成账号集合，仅在已有端点全部属于同一设备时读取现有版本并使用 CAS 更新。同一令牌可在新账号登录后更新账号集合。退出时发送仅含 `unregister_current_device=true` 的请求。服务端逐一使用当前端点版本移除该账号在当前设备的绑定；同设备的其他账号、其他设备及其他应用的关系均保留。遇到版本冲突后，调用方可重试并重新读取当前绑定。公开路由由 RPC 清单中的数据库及 SDK 验收门禁控制。
 
 PostgreSQL IM 节点的首次外推与重试共用 `PostgresCredentialSource`。每次交付先读取已提交版本，按宿主、通道、版本和协议环境缓存 APNs 或 FCM 实例五分钟。版本 2 替换版本 1 后，下一次交付立即用版本 2。删除或停用使宿主进入无凭据状态。历史映射可使用进程级通道配置。
 

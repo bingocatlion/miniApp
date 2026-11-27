@@ -269,6 +269,30 @@ async fn should_verify_scylla_device_tokens_over_wire2() {
         .encode_to_vec(),
         ..Default::default()
     };
+    let register_host = |request_id, token: &str| ApiRequest {
+        request_id,
+        method_id: ApiMethodId::ApiAccountRegisterdevice as i32,
+        app_id,
+        params: AccountRegisterDeviceRequest {
+            token_type: 2,
+            token: token.into(),
+            use_verified_device_owners: true,
+            ..Default::default()
+        }
+        .encode_to_vec(),
+        ..Default::default()
+    };
+    let unregister_host = |request_id| ApiRequest {
+        request_id,
+        method_id: ApiMethodId::ApiAccountUnregisterdevice as i32,
+        app_id,
+        params: AccountUnregisterDeviceRequest {
+            unregister_current_device: true,
+            ..Default::default()
+        }
+        .encode_to_vec(),
+        ..Default::default()
+    };
 
     let (_, mut guest) = awc::Client::new()
         .ws(listener.url("/ws"))
@@ -281,6 +305,8 @@ async fn should_verify_scylla_device_tokens_over_wire2() {
     for request in [
         register(1, first_token, vec![]),
         unregister(2, vec![sibling.user_id], None),
+        register_host(3, first_token),
+        unregister_host(4),
     ] {
         let rejected = call(&mut guest, &anonymous, request).await;
         assert!(matches!(rejected.fields, Fields::Error { .. }));
@@ -360,12 +386,26 @@ async fn should_verify_scylla_device_tokens_over_wire2() {
     assert!(matches!(uk::decode_response(&denied).unwrap().result,
         Some(api_response::Result::Error(error)) if error.code == 403 && error.message.contains("DEVICE_TOKEN_OWNER_PROOF_INVALID")));
     assert_eq!(endpoints.find(&old.key).await.unwrap(), Some(old.clone()));
+    let joined: AccountRegisterDeviceResponse =
+        payload(&call(&mut socket, &channel, register_host(4, first_token)).await);
+    let updated = endpoints.find(&old.key).await.unwrap().unwrap();
+    assert_eq!(joined.endpoint_version, Some(updated.version));
+    assert!(updated.version > old.version);
+    assert_eq!(
+        updated.owner_snapshot,
+        [owner(&caller).owner, owner(&sibling).owner].into()
+    );
+    assert!(endpoints
+        .list_for_owner(&owner(&foreign))
+        .await
+        .unwrap()
+        .is_empty());
 
     let rotated: AccountRegisterDeviceResponse = payload(
         &call(
             &mut socket,
             &channel,
-            register(4, new_token, vec![sibling.user_id]),
+            register(5, new_token, vec![sibling.user_id]),
         )
         .await,
     );
@@ -394,7 +434,7 @@ async fn should_verify_scylla_device_tokens_over_wire2() {
         &call(
             &mut socket,
             &channel,
-            unregister(5, vec![sibling.user_id], rotated.endpoint_version),
+            unregister(6, vec![sibling.user_id], rotated.endpoint_version),
         )
         .await,
     );
@@ -414,9 +454,12 @@ async fn should_verify_scylla_device_tokens_over_wire2() {
     let denied = call(
         &mut socket,
         &channel,
-        register(6, new_token, vec![sibling.user_id]),
+        register(7, new_token, vec![sibling.user_id]),
     )
     .await;
+    assert!(matches!(uk::decode_response(&denied).unwrap().result,
+        Some(api_response::Result::Error(error)) if error.message.contains("authorization session inactive")));
+    let denied = call(&mut socket, &channel, unregister_host(8)).await;
     assert!(matches!(uk::decode_response(&denied).unwrap().result,
         Some(api_response::Result::Error(error)) if error.message.contains("authorization session inactive")));
     assert_eq!(
@@ -440,14 +483,8 @@ async fn should_verify_scylla_device_tokens_over_wire2() {
     )
     .await;
     assert_eq!(state, session_state::AUTHENTICATED);
-    let last: AccountUnregisterDeviceResponse = payload(
-        &call(
-            &mut socket,
-            &channel,
-            unregister(1, vec![], Some(remaining.version)),
-        )
-        .await,
-    );
+    let last: AccountUnregisterDeviceResponse =
+        payload(&call(&mut socket, &channel, unregister_host(1)).await);
     assert!(last.result);
     assert!(endpoints.find(&current.key).await.unwrap().is_none());
     close_socket(&mut socket).await;

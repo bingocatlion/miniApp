@@ -3030,11 +3030,29 @@ impl SdkApi {
 
     /// 登出（§13.2）
     pub async fn logout(&self) -> std::result::Result<(), SdkError> {
+        self.logout_with_push_cleanup(false).await
+    }
+
+    /// Logs out the current host account after cleaning up its current device relations.
+    pub async fn logout_host_account(&self) -> std::result::Result<(), SdkError> {
+        self.logout_with_push_cleanup(true).await
+    }
+
+    /// Holds the token mutation lock through cleanup and authorization revocation.
+    async fn logout_with_push_cleanup(
+        &self,
+        host_device: bool,
+    ) -> std::result::Result<(), SdkError> {
         self.ensure_initialized()?;
 
         let mut push_tokens = self.push_tokens.lock().await;
-        self.unregister_push_tokens_for_logout(&mut push_tokens)
-            .await?;
+        if host_device {
+            self.unregister_host_push_tokens_for_logout(&mut push_tokens)
+                .await?;
+        } else {
+            self.unregister_push_tokens_for_logout(&mut push_tokens)
+                .await?;
+        }
 
         let request = AuthLogOutRequest {};
         let response: AuthLogOutResponse = self

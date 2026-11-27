@@ -1117,3 +1117,9 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 新增单应用原生 `ImClient`，持有经过认证的 Wire2 会话。Swift、Kotlin 和 Dart 暴露登记与宿主退出，实际 Dart VM 通过 C ABI 调用同一入口。 [BF-20261127-58](../bugfix/BugFix-20261127-im-native-host-push-token.md)
 - PostgreSQL 17.12 的真实 Wire2 验证原生及 Dart 宿主登记、换绑、退出删除服务端令牌和撤销授权。端到端 14 例通过。Rust FFI 145 例通过及 2 项既有忽略。Swift 类型检查、Kotlin 编译、Dart 静态分析通过。
 - F5 当前 31/58。5.4 与 F6 9.7 继续验证宿主多账号生命周期，5.4 同时继续验证 WASM 运行时。
+
+### 2026-11-27 · 多账号宿主设备令牌
+
+- Wire2 增加宿主登记和当前账号解绑两种可选请求。服务端基于活跃授权解析同设备账号，读取当前版本处理同令牌增补、跨账号换绑与逐账号退出。 [BF-20261127-59](../bugfix/BugFix-20261127-im-multi-account-host-push-token.md)
+- 受限 PostgreSQL Wire2 回归 27 例、真实 ScyllaDB Wire2 合同 1 例、RPC 清单 14 例通过。真实 Dart VM 与原生账号共享设备，验证继承令牌的账号退出可独立解绑。纯原生双账号同时保留两个通道直至最后一个账号退出。
+- F5 当前 31/58。登记与退出并发需要验证授权撤销前读取的所有者集合。F5 还需 WASM 运行时验收和公开 RPC 装配。F6 继续推进平台 `AppSession.im()`。

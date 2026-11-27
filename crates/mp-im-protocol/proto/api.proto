@@ -5172,6 +5172,7 @@ message AccountRegisterDeviceRequest {
   bytes secret = 5; // 中文说明：字段 secret。
   repeated int64 other_uids = 6; // 中文说明：字段 other_uids。
   optional uint64 expected_version = 7; // 端点更新的乐观并发版本；缺省用于首次注册。
+  bool use_verified_device_owners = 8; // 宿主模式使用服务端验证的同设备账号；other_uids 须为空。
 }
 
 // 中文说明：AccountRegisterDeviceResponse消息。
@@ -5187,6 +5188,7 @@ message AccountUnregisterDeviceRequest {
   string token = 2; // 中文说明：字段 token。
   repeated int64 other_uids = 3; // 中文说明：字段 other_uids。
   optional uint64 expected_version = 4; // 删除既有端点时必填的乐观并发版本。
+  bool unregister_current_device = 5; // 宿主退出时只移除当前账号在当前设备上的关系；其余字段须为空。
 }
 
 // 中文说明：AccountUnregisterDeviceResponse消息。

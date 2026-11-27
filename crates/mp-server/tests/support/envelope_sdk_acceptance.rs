@@ -2872,6 +2872,134 @@ async fn should_unregister_rotated_push_token_via_sdk_before_wire2_logout() {
         .await
         .unwrap()
         .is_none());
+
+    // One host credential per account, with the same authenticated physical device.
+    let primary_scope = AuthSessionScope {
+        protocol_session_id: host_scope.protocol_session_id + 3,
+        auth_session_id: Uuid::now_v7(),
+        ..host_scope
+    };
+    let sibling_scope = AuthSessionScope {
+        user_id: SENDER,
+        protocol_session_id: primary_scope.protocol_session_id + 1,
+        auth_session_id: Uuid::now_v7(),
+        ..primary_scope
+    };
+    let connect_host = |token: String| {
+        let address = server.url("/ws");
+        let credentials = serde_json::json!({
+            "token": token,
+            "wire2_app_ref": ENVELOPE_APP_REF,
+            "wire2_device_key": hex::encode(host_key),
+            "wire2_server_public_key": hex::encode(pinned.public),
+        })
+        .to_string();
+        tokio::task::spawn_blocking(move || {
+            Arc::new(mp_sdk_ffi::ImClient::new(app_id, address, credentials).unwrap())
+        })
+    };
+    let primary = connect_host(issue_test_login(refresh.as_ref(), &primary_scope).await)
+        .await
+        .unwrap();
+    let sibling_owner = DeviceTokenEndpointOwnerScope {
+        owner: DeviceTokenOwnerRelation {
+            user_id: sibling_scope.user_id,
+            device_id: sibling_scope.device_id,
+        },
+        ..owner
+    };
+    let register_shared = |host: Arc<mp_sdk_ffi::ImClient>, provider, token: &'static str| {
+        tokio::task::spawn_blocking(move || {
+            host.register_push_token(provider, token.into())
+                .expect("the SDK must use the server-verified same-device owners");
+        })
+    };
+    let fcm = mp_sdk_ffi::ImPushTokenProvider::Fcm;
+    register_shared(primary.clone(), fcm, "native-shared-host-first-token")
+        .await
+        .unwrap();
+    let before_sibling = repository
+        .list_for_owner(&owner)
+        .await
+        .unwrap()
+        .pop()
+        .unwrap();
+    assert_eq!(before_sibling.owner_snapshot, [owner.owner].into());
+    let sibling = connect_host(issue_test_login(refresh.as_ref(), &sibling_scope).await)
+        .await
+        .unwrap();
+    register_shared(primary.clone(), fcm, "native-shared-host-first-token")
+        .await
+        .unwrap();
+    let first = repository
+        .list_for_owner(&owner)
+        .await
+        .unwrap()
+        .pop()
+        .unwrap();
+    assert_eq!(
+        first.owner_snapshot,
+        [owner.owner, sibling_owner.owner].into_iter().collect()
+    );
+    assert_eq!(before_sibling.key, first.key);
+    assert!(first.version > before_sibling.version);
+    register_shared(sibling.clone(), fcm, "native-shared-host-current-token")
+        .await
+        .unwrap();
+    let shared = repository
+        .list_for_owner(&sibling_owner)
+        .await
+        .unwrap()
+        .pop()
+        .unwrap();
+    assert_eq!(
+        shared.key.token_hash,
+        format!("{:x}", Sha256::digest(b"native-shared-host-current-token"))
+    );
+    assert_eq!(shared.owner_snapshot, first.owner_snapshot);
+    assert!(repository.find(&first.key).await.unwrap().is_none());
+    register_shared(
+        primary.clone(),
+        mp_sdk_ffi::ImPushTokenProvider::ApnsSandbox,
+        "native-shared-host-sandbox-token",
+    )
+    .await
+    .unwrap();
+
+    tokio::task::spawn_blocking(move || primary.on_host_logout().unwrap())
+        .await
+        .unwrap();
+    assert!(repository.list_for_owner(&owner).await.unwrap().is_empty());
+    let remaining = repository.find(&shared.key).await.unwrap().unwrap();
+    assert_eq!(
+        remaining.owner_snapshot,
+        [sibling_owner.owner].into_iter().collect()
+    );
+    assert!(refresh
+        .find_active_by_scope(&primary_scope)
+        .await
+        .unwrap()
+        .is_none());
+    assert!(refresh
+        .find_active_by_scope(&sibling_scope)
+        .await
+        .unwrap()
+        .is_some());
+    tokio::task::spawn_blocking(move || sibling.on_host_logout().unwrap())
+        .await
+        .unwrap();
+    assert!(repository.find(&shared.key).await.unwrap().is_none());
+    assert!(repository
+        .list_for_owner(&sibling_owner)
+        .await
+        .unwrap()
+        .is_empty());
+    assert!(refresh
+        .find_active_by_scope(&sibling_scope)
+        .await
+        .unwrap()
+        .is_none());
+
     if let Some(dart) = std::env::var_os("MP_TEST_NATIVE_IM_DART") {
         use std::{path::Path, process::Stdio};
         use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -2905,6 +3033,16 @@ async fn should_unregister_rotated_push_token_via_sdk_before_wire2_logout() {
             auth_session_id: Uuid::now_v7(),
             ..host_scope
         };
+        let dart_sibling_scope = AuthSessionScope {
+            user_id: SENDER,
+            protocol_session_id: dart_scope.protocol_session_id + 1,
+            auth_session_id: Uuid::now_v7(),
+            ..dart_scope
+        };
+        let dart_sibling =
+            connect_host(issue_test_login(refresh.as_ref(), &dart_sibling_scope).await)
+                .await
+                .unwrap();
         let config = serde_json::json!({
             "appId": app_id,
             "serverUrl": server.url("/ws"),
@@ -2955,6 +3093,10 @@ async fn should_unregister_rotated_push_token_via_sdk_before_wire2_logout() {
             panic!("one current Dart host endpoint");
         };
         assert_eq!(
+            current.owner_snapshot,
+            [owner.owner, sibling_owner.owner].into()
+        );
+        assert_eq!(
             current.key.token_hash,
             format!("{:x}", Sha256::digest(b"dart-host-replacement"))
         );
@@ -2975,11 +3117,23 @@ async fn should_unregister_rotated_push_token_via_sdk_before_wire2_logout() {
                 .success()
         );
         assert!(repository.list_for_owner(&owner).await.unwrap().is_empty());
+        let remaining = repository.find(&current.key).await.unwrap().unwrap();
+        assert_eq!(remaining.owner_snapshot, [sibling_owner.owner].into());
         assert!(refresh
             .find_active_by_scope(&dart_scope)
             .await
             .unwrap()
             .is_none());
+        assert!(refresh
+            .find_active_by_scope(&dart_sibling_scope)
+            .await
+            .unwrap()
+            .is_some());
+        // This native account only inherited the binding through Dart and never registered locally.
+        tokio::task::spawn_blocking(move || dart_sibling.on_host_logout().unwrap())
+            .await
+            .unwrap();
+        assert!(repository.find(&current.key).await.unwrap().is_none());
     }
     server.stop().await;
 }

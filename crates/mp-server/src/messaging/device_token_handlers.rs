@@ -380,18 +380,30 @@ impl DeviceTokenHandlers {
                 message: "RPC_CANCELLED".into(),
             });
         }
+        let use_verified_device_owners = request.use_verified_device_owners;
         let request = Self::registration_request(request);
-        let endpoint = self
-            .service
-            .register_for_device(
-                &*self.endpoint_repository,
-                &*self.key_provider,
-                scope,
-                request,
-                Some(&owners),
-            )
-            .await
-            .map_err(map_registration_persistence_error)?;
+        let endpoint = if use_verified_device_owners {
+            self.service
+                .register_for_verified_host(
+                    &*self.endpoint_repository,
+                    &*self.key_provider,
+                    scope,
+                    request,
+                    &owners,
+                )
+                .await
+        } else {
+            self.service
+                .register_for_device(
+                    &*self.endpoint_repository,
+                    &*self.key_provider,
+                    scope,
+                    request,
+                    Some(&owners),
+                )
+                .await
+        }
+        .map_err(map_registration_persistence_error)?;
         tracing::debug!(
             method = "account.registerDevice",
             user_id = endpoint
@@ -435,12 +447,31 @@ impl DeviceTokenHandlers {
                 message: "RPC_CANCELLED".into(),
             });
         }
-        let request = Self::unregistration_request(request);
-        let removed = self
-            .service
-            .unregister(&*self.endpoint_repository, scope, request, Some(&owners))
-            .await
-            .map_err(map_unregistration_error)?;
+        let removed = if request.unregister_current_device {
+            if request.token_type != 0
+                || !request.token.is_empty()
+                || !request.other_uids.is_empty()
+                || request.expected_version.is_some()
+            {
+                return Err(ProtocolError::RpcError {
+                    code: 400,
+                    message: "DEVICE_TOKEN_REQUEST_INVALID".into(),
+                });
+            }
+            self.service
+                .unregister_current_device(&*self.endpoint_repository, scope)
+                .await
+        } else {
+            self.service
+                .unregister(
+                    &*self.endpoint_repository,
+                    scope,
+                    Self::unregistration_request(request),
+                    Some(&owners),
+                )
+                .await
+        }
+        .map_err(map_unregistration_error)?;
         tracing::debug!(
             method = "account.unregisterDevice",
             user_id = context.user_id(),
@@ -1056,6 +1087,7 @@ mod tests {
             secret: Vec::new(),
             other_uids: vec![20],
             expected_version: Some(6),
+            ..Default::default()
         };
 
         // when
@@ -1156,6 +1188,7 @@ mod tests {
             token: "opaque-device-token".into(),
             other_uids: vec![20],
             expected_version: Some(7),
+            ..Default::default()
         };
 
         // when
@@ -1220,6 +1253,7 @@ mod tests {
             secret: Vec::new(),
             other_uids: Vec::new(),
             expected_version: None,
+            ..Default::default()
         };
         let cancellation = RpcCancellationToken::default();
         cancellation.cancel();
@@ -1276,6 +1310,7 @@ mod tests {
             token: "opaque-device-token".into(),
             other_uids: Vec::new(),
             expected_version: None,
+            ..Default::default()
         };
         let cancellation = RpcCancellationToken::default();
         cancellation.cancel();
@@ -1336,6 +1371,7 @@ mod tests {
             secret: Vec::new(),
             other_uids: Vec::new(),
             expected_version: None,
+            ..Default::default()
         };
 
         // when
@@ -1472,6 +1508,7 @@ mod tests {
             token: "opaque-device-token".into(),
             other_uids: Vec::new(),
             expected_version: None,
+            ..Default::default()
         };
 
         // when
@@ -1497,6 +1534,7 @@ mod tests {
             secret: vec![1, 2, 3],
             other_uids: vec![7, 8],
             expected_version: None,
+            ..Default::default()
         };
 
         assert_eq!(
@@ -1583,6 +1621,7 @@ mod tests {
             token: "opaque-token".to_string(),
             other_uids: vec![9],
             expected_version: None,
+            ..Default::default()
         };
 
         assert_eq!(
@@ -1607,6 +1646,7 @@ mod tests {
             secret: Vec::new(),
             other_uids: Vec::new(),
             expected_version: Some(7),
+            ..Default::default()
         };
 
         // when
@@ -1624,6 +1664,7 @@ mod tests {
             token: "opaque-token".to_string(),
             other_uids: Vec::new(),
             expected_version: Some(9),
+            ..Default::default()
         };
 
         // when

@@ -224,6 +224,13 @@ pub struct PreparedDevicePushRegistration {
 #[derive(Debug, Default, Clone, Copy)]
 pub struct DeviceTokenRegistrationService;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RegistrationMode {
+    Endpoint,
+    Device,
+    VerifiedHost,
+}
+
 impl DeviceTokenRegistrationService {
     /// Construct the stateless normalization service.
     pub fn new() -> Self {
@@ -259,7 +266,7 @@ impl DeviceTokenRegistrationService {
             scope,
             request,
             verified_owners,
-            false,
+            RegistrationMode::Endpoint,
         )
         .await
     }
@@ -283,7 +290,37 @@ impl DeviceTokenRegistrationService {
             scope,
             request,
             verified_owners,
-            true,
+            RegistrationMode::Device,
+        )
+        .await
+    }
+
+    /// Updates the device slot using only active same-device accounts established by the server.
+    pub(crate) async fn register_for_verified_host<R, K>(
+        &self,
+        repository: &R,
+        key_provider: &K,
+        scope: DevicePushTokenScope,
+        mut request: DevicePushRegistrationRequest,
+        verified_owners: &ServerVerifiedDevicePushOwners,
+    ) -> Result<DeviceTokenEndpoint, DevicePushRegistrationPersistenceError>
+    where
+        R: DeviceTokenEndpointRepository + ?Sized,
+        K: DeviceTokenEnvelopeKeyProvider + ?Sized,
+    {
+        if !request.other_uids.is_empty() {
+            return Err(DevicePushRegistrationPersistenceError::Validation(
+                DevicePushRegistrationError::OwnerProofMismatch,
+            ));
+        }
+        request.other_uids = verified_owners.user_ids.clone();
+        self.register_with_replacement(
+            repository,
+            key_provider,
+            scope,
+            request,
+            Some(verified_owners),
+            RegistrationMode::VerifiedHost,
         )
         .await
     }
@@ -296,12 +333,14 @@ impl DeviceTokenRegistrationService {
         scope: DevicePushTokenScope,
         request: DevicePushRegistrationRequest,
         verified_owners: Option<&ServerVerifiedDevicePushOwners>,
-        replace_for_device: bool,
+        mode: RegistrationMode,
     ) -> Result<DeviceTokenEndpoint, DevicePushRegistrationPersistenceError>
     where
         R: DeviceTokenEndpointRepository + ?Sized,
         K: DeviceTokenEnvelopeKeyProvider + ?Sized,
     {
+        let replace_for_device = mode != RegistrationMode::Endpoint;
+        let mut expected_version = request.expected_version;
         let prepared = self
             .prepare_internal(scope.clone(), request.clone(), verified_owners, false)
             .map_err(DevicePushRegistrationPersistenceError::Validation)?;
@@ -332,9 +371,17 @@ impl DeviceTokenRegistrationService {
             token_hash: prepared.token_hash,
         };
         if let Some(existing) = repository.find(&key).await? {
-            if request
-                .expected_version
-                .is_none_or(|version| version == existing.version)
+            if mode == RegistrationMode::VerifiedHost
+                && expected_version.is_none()
+                && !existing.owner_snapshot.is_empty()
+                && existing
+                    .owner_snapshot
+                    .iter()
+                    .all(|owner| owner.device_id == caller.device_id)
+            {
+                expected_version = Some(existing.version);
+            }
+            if expected_version.is_none_or(|version| version == existing.version)
                 && existing.no_muted == prepared.mode.no_muted
                 && existing.owner_snapshot == owner_snapshot
             {
@@ -378,7 +425,7 @@ impl DeviceTokenRegistrationService {
                         .await?);
                 }
             }
-            if request.expected_version.is_none() {
+            if expected_version.is_none() {
                 return Err(DevicePushRegistrationPersistenceError::Validation(
                     DevicePushRegistrationError::ExpectedVersionRequired,
                 ));
@@ -413,7 +460,7 @@ impl DeviceTokenRegistrationService {
             no_muted: prepared.mode.no_muted,
             caller,
             owner_snapshot,
-            expected_version: request.expected_version,
+            expected_version,
         };
         let endpoint = if replace_for_device {
             repository.register_for_device(registration).await?
@@ -421,6 +468,52 @@ impl DeviceTokenRegistrationService {
             repository.register(registration).await?
         };
         Ok(endpoint)
+    }
+
+    /// Removes each current endpoint relation for the authenticated account/device.
+    /// Each write is fenced against rotations. A retry lists the remaining relations again.
+    pub(crate) async fn unregister_current_device<R>(
+        &self,
+        repository: &R,
+        scope: DevicePushTokenScope,
+    ) -> Result<bool, DevicePushUnregistrationError>
+    where
+        R: DeviceTokenEndpointRepository + ?Sized,
+    {
+        scope.validate().map_err(|error| {
+            DevicePushUnregistrationError::Validation(DevicePushRegistrationError::InvalidScope(
+                error,
+            ))
+        })?;
+        let owner_scope = DeviceTokenEndpointOwnerScope {
+            tenant_id: scope.tenant_id,
+            app_id: scope.app_id,
+            owner: DeviceTokenOwnerRelation {
+                user_id: scope.user_id,
+                device_id: scope.device_id,
+            },
+        };
+        let mut removed = false;
+        for endpoint in repository.list_for_owner(&owner_scope).await? {
+            if endpoint.key.tenant_id != owner_scope.tenant_id
+                || endpoint.key.app_id != owner_scope.app_id
+                || !endpoint.owner_snapshot.contains(&owner_scope.owner)
+            {
+                return Err(RepositoryError::Internal(
+                    "device-token owner index scope mismatch".into(),
+                )
+                .into());
+            }
+            removed |= repository
+                .unregister(
+                    &endpoint.key,
+                    owner_scope.owner,
+                    endpoint.owner_snapshot,
+                    Some(endpoint.version),
+                )
+                .await?;
+        }
+        Ok(removed)
     }
 
     /// Remove only the authenticated caller relation from one physical endpoint.

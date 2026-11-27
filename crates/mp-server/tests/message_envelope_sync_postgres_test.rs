@@ -3042,6 +3042,45 @@ async fn should_register_current_push_token_over_postgres_wire2() {
     );
     assert_eq!(rotated.endpoint_version, Some(current.version));
 
+    let mixed_register = dispatch(ApiRequest {
+        request_id: 30,
+        method_id: method,
+        app_id: scope.app_id,
+        params: AccountRegisterDeviceRequest {
+            token_type: 2,
+            token: "second-push-token".into(),
+            other_uids: vec![sibling.user_id],
+            use_verified_device_owners: true,
+            ..Default::default()
+        }
+        .encode_to_vec(),
+        ..Default::default()
+    })
+    .await;
+    assert!(matches!(
+        mixed_register.result, Some(api_response::Result::Error(error)) if error.code == 403
+    ));
+    let mixed_unregister = dispatch(ApiRequest {
+        request_id: 31,
+        method_id: ApiMethodId::ApiAccountUnregisterdevice as i32,
+        app_id: scope.app_id,
+        params: AccountUnregisterDeviceRequest {
+            expected_version: Some(current.version),
+            unregister_current_device: true,
+            ..Default::default()
+        }
+        .encode_to_vec(),
+        ..Default::default()
+    })
+    .await;
+    assert!(matches!(
+        mixed_unregister.result, Some(api_response::Result::Error(error)) if error.code == 400
+    ));
+    assert_eq!(
+        endpoints.find(&current.key).await.unwrap().unwrap().version,
+        current.version
+    );
+
     let unregister = |request_id, other_uid, expected_version| ApiRequest {
         request_id,
         method_id: ApiMethodId::ApiAccountUnregisterdevice as i32,
@@ -3051,6 +3090,7 @@ async fn should_register_current_push_token_over_postgres_wire2() {
             token: "second-push-token".into(),
             other_uids: vec![other_uid],
             expected_version,
+            ..Default::default()
         }
         .encode_to_vec(),
         ..Default::default()

@@ -51,6 +51,27 @@ impl SdkApi {
         provider: PushTokenProvider,
         token: String,
     ) -> Result<()> {
+        self.register_push_token_with_scope(provider, token, false)
+            .await
+    }
+
+    /// Registers a host token for the server-verified active accounts on this device.
+    pub async fn register_host_push_token(
+        &self,
+        provider: PushTokenProvider,
+        token: String,
+    ) -> Result<()> {
+        self.register_push_token_with_scope(provider, token, true)
+            .await
+    }
+
+    /// Shares validation and RPC transport between the individual and host flows.
+    async fn register_push_token_with_scope(
+        &self,
+        provider: PushTokenProvider,
+        token: String,
+        use_verified_device_owners: bool,
+    ) -> Result<()> {
         self.ensure_initialized()?;
         let token = Zeroizing::new(token);
         if token.trim().is_empty() {
@@ -59,17 +80,22 @@ impl SdkApi {
 
         let mut push_tokens = self.push_tokens.lock().await;
         let scope = self.push_token_scope("register_push_token")?;
-        let expected_version = push_tokens
-            .0
-            .get(&scope)
-            .and_then(|providers| providers.get(&provider))
-            .filter(|previous| previous.token.as_str() == token.as_str())
-            .map(|previous| previous.version);
+        let expected_version = if use_verified_device_owners {
+            None
+        } else {
+            push_tokens
+                .0
+                .get(&scope)
+                .and_then(|providers| providers.get(&provider))
+                .filter(|previous| previous.token.as_str() == token.as_str())
+                .map(|previous| previous.version)
+        };
         let request = AccountRegisterDeviceRequest {
             token_type: provider.token_type(),
             token: token.to_string(),
             app_sandbox: provider == PushTokenProvider::ApnsSandbox,
             expected_version,
+            use_verified_device_owners,
             ..Default::default()
         };
         let response: AccountRegisterDeviceResponse = self
@@ -92,11 +118,40 @@ impl SdkApi {
             version,
             "IM push token registered"
         );
-        push_tokens
-            .0
-            .entry(scope)
-            .or_default()
-            .insert(provider, RegisteredPushToken { token, version });
+        if !use_verified_device_owners {
+            push_tokens
+                .0
+                .entry(scope)
+                .or_default()
+                .insert(provider, RegisteredPushToken { token, version });
+        }
+        Ok(())
+    }
+
+    /// Removes current server-side relations for this login even after another account rotates the token.
+    pub(super) async fn unregister_host_push_tokens_for_logout(
+        &self,
+        push_tokens: &mut PushTokens,
+    ) -> Result<()> {
+        let scope = self.push_token_scope("logout")?;
+        let request = AccountUnregisterDeviceRequest {
+            unregister_current_device: true,
+            ..Default::default()
+        };
+        let response: AccountUnregisterDeviceResponse = self
+            .call_rpc_with_response(
+                "unregister_host_push_tokens",
+                ApiMethodId::ApiAccountUnregisterdevice as i32,
+                &request,
+            )
+            .await?;
+        self.verify_push_token_scope(&scope, "logout")?;
+        push_tokens.0.remove(&scope);
+        tracing::debug!(
+            app_id = scope.app_id,
+            removed = response.result,
+            "IM host push tokens unregistered"
+        );
         Ok(())
     }
 
