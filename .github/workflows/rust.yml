@@ -156,7 +156,7 @@ jobs:
         if: matrix.name == 'im'
         run: |
           scripts/migrate/test-env.sh run -- scripts/test/run-cargo-test-strict.sh --label im-p2p-postgres -- \
-            cargo test --locked -p mp-server --features im \
+            cargo test --locked -p mp-server --features im,redis-cache \
             --test p2p_peer_certificate_postgres_contract_test --test p2p_mailbox_postgres_test \
             --test im_platform_online_delivery_postgres_test -- --nocapture --test-threads=1
       - name: Lint the full mp-server feature combination

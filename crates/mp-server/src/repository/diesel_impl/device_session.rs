@@ -104,6 +104,18 @@ pub struct DeviceProofAuthority {
 /// PostgreSQL repository for partitioned device sessions.
 pub struct DeviceSessionRepository;
 
+/// One online authorization scope to check within its tenant transaction.
+#[cfg(feature = "im")]
+#[derive(serde::Serialize)]
+pub(crate) struct PlatformWire2SessionProbe {
+    pub slot: i32,
+    pub session_id: Uuid,
+    pub device_session_id: Option<Uuid>,
+    pub app_id: i64,
+    pub user_id: i64,
+    pub device_id: i64,
+}
+
 #[derive(QueryableByName)]
 struct IssuedBinding {
     #[diesel(sql_type = Nullable<SqlUuid>)]
@@ -111,6 +123,46 @@ struct IssuedBinding {
 }
 
 impl DeviceSessionRepository {
+    /// Returns only inactive probes, using the same restricted functions as the Noise handshake.
+    #[cfg(feature = "im")]
+    pub(crate) fn read_inactive_platform_wire2_sessions(
+        conn: &mut PgConnection,
+        tenant_id: Uuid,
+        probes: &[PlatformWire2SessionProbe],
+        now: DateTime<Utc>,
+    ) -> Result<Vec<i32>, RepositoryError> {
+        use diesel::sql_types::{Integer, Jsonb};
+
+        #[derive(QueryableByName)]
+        struct InactiveProbe {
+            #[diesel(sql_type = Integer)]
+            slot: i32,
+        }
+
+        let probes = serde_json::to_value(probes)
+            .map_err(|_| RepositoryError::Internal("invalid online IM probe batch".into()))?;
+        TenantTx::run(conn, tenant_id, |conn| {
+            let rows = diesel::sql_query(
+                "SELECT probe.slot
+                   FROM jsonb_to_recordset($1) AS probe(slot integer, session_id uuid,
+                       device_session_id uuid, app_id bigint, user_id bigint, device_id bigint)
+                  WHERE CASE WHEN probe.device_session_id IS NULL THEN
+                      (SELECT count(*) FROM mp_im.read_platform_wire2_device_session(
+                         $2, probe.session_id, probe.app_id, probe.user_id, probe.device_id, $3)) <> 1
+                  ELSE
+                      (SELECT count(*) FROM mp_im.read_platform_wire2_user_session(
+                         $2, probe.session_id, probe.device_session_id, probe.app_id,
+                         probe.user_id, probe.device_id, $3)) <> 1
+                  END /* tenant_scope_via_authority */",
+            )
+            .bind::<Jsonb, _>(probes)
+            .bind::<SqlUuid, _>(tenant_id)
+            .bind::<Timestamptz, _>(now)
+            .load::<InactiveProbe>(conn)?;
+            Ok(rows.into_iter().map(|row| row.slot).collect())
+        })
+    }
+
     /// Resolves only the live device session bound to this tenant, host application and IM identity.
     #[cfg(feature = "im")]
     pub(crate) fn read_platform_wire2_authority(

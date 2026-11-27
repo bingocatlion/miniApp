@@ -8,6 +8,7 @@ mod wire2_socket;
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
+use std::time::Duration;
 
 use actix_web::{http::header, test, web, App};
 use awc::ws::{Frame, Message as WsMessage};
@@ -60,6 +61,72 @@ use uuid::Uuid;
 const HOST_REF: &str = "hosts_online_delivery";
 const APP_ID: i64 = 741;
 const TEXT: &str = "hello from an online platform user";
+static UPDATES_ENV: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Scenario {
+    Delivery,
+    RevocationSweep,
+    #[cfg(feature = "redis-cache")]
+    RevocationNotification,
+}
+
+/// Closes the connection while the socket actor's runtime is still available.
+async fn close_socket<S, E>(socket: &mut S)
+where
+    S: Sink<WsMessage> + Stream<Item = Result<Frame, E>> + Unpin,
+    E: std::fmt::Debug,
+{
+    if socket.send(WsMessage::Close(None)).await.is_ok() {
+        tokio::time::timeout(Duration::from_secs(4), async {
+            while let Some(Ok(frame)) = socket.next().await {
+                if matches!(frame, Frame::Close(_)) {
+                    break;
+                }
+            }
+        })
+        .await
+        .expect("gateway closes the connection");
+    }
+}
+
+/// Attaches a real OAuth worker after taking its PostgreSQL lease and opening LISTEN.
+#[cfg(feature = "redis-cache")]
+async fn attach_revocation_worker(
+    url: &str,
+    pool: &mp_server::db::DbPool,
+    cache: mp_infra::cache::CacheClient,
+) -> (
+    mp_server::oauth_revocation::OAuthRevocationWorker,
+    mp_server::worker::WorkerCtx,
+) {
+    use mp_server::{
+        oauth_revocation::OAuthRevocationWorker,
+        worker::{lease, Worker, WorkerCtx},
+    };
+
+    let worker =
+        OAuthRevocationWorker::new(Arc::new(SystemClock)).with_notifications(url.to_owned(), cache);
+    let holder = "online-im-bridge";
+    let fencing = lease::acquire(
+        &mut pool.get().unwrap(),
+        worker.name(),
+        holder,
+        Duration::from_secs(30),
+    )
+    .unwrap()
+    .unwrap();
+    let context = WorkerCtx {
+        pool: pool.clone(),
+        name: worker.name(),
+        domain: worker.domain(),
+        holder: holder.into(),
+        fencing,
+        cancel: tokio_util::sync::CancellationToken::new(),
+    };
+    assert_eq!(worker.tick(&context).await.unwrap(), 0);
+    (worker, context)
+}
 
 /// Binds a distinct registered device to a host user through the production repositories.
 fn bind_user(
@@ -181,6 +248,25 @@ fn message_envelope(push: &WireMessage) -> Option<MessageEnvelope> {
 /// Starts both platform sessions through OAuth and receives a committed DM on a live Noise connection.
 #[actix_web::test]
 async fn should_deliver_text_when_both_users_online() {
+    exercise_two_host_users(Scenario::Delivery).await;
+}
+
+/// Revokes one bound host user while both platform connections remain online.
+#[actix_web::test]
+async fn should_close_connection_within_60s_when_host_session_revoked() {
+    exercise_two_host_users(Scenario::RevocationSweep).await;
+}
+
+/// Runs the same live closure through the committed PostgreSQL receipt and Redis channel.
+#[cfg(feature = "redis-cache")]
+#[actix_web::test]
+async fn should_close_revoked_connection_before_the_fallback_sweep() {
+    exercise_two_host_users(Scenario::RevocationNotification).await;
+}
+
+/// Exercises the same authenticating fixture for delivery and session termination.
+async fn exercise_two_host_users(scenario: Scenario) {
+    let _env = UPDATES_ENV.lock().await;
     let url = pg_test_db::fresh_database_url("im_platform_live_dm");
     // This test binary owns the process-wide Updates factory settings.
     std::env::set_var("DATABASE_URL", &url);
@@ -235,7 +321,7 @@ async fn should_deliver_text_when_both_users_online() {
     protocol.set_device_profile_pool(im_pool);
     wire2_socket::register_public_gateway(
         &mut protocol,
-        Arc::new(DatabaseManager::with_diesel_pool(service_pool)),
+        Arc::new(DatabaseManager::with_diesel_pool(service_pool.clone())),
     )
     .await;
     let message_server = Arc::clone(protocol.message_server());
@@ -250,7 +336,25 @@ async fn should_deliver_text_when_both_users_online() {
         .build_event_consumer()
         .unwrap()
         .with_push_delivery(Arc::new(ConnectionManagerPushBridge::new(message_server)));
-    let gateway = wire2_socket::start_socket_server(Arc::new(protocol)).await;
+    let protocol = Arc::new(protocol);
+    #[cfg(feature = "redis-cache")]
+    let mut bridge = if scenario == Scenario::RevocationNotification {
+        use mp_infra::cache::{CacheClient, CacheKeyspace};
+        use mp_server::oauth_revocation::IM_REVOCATION_CHANNEL;
+        let endpoint = std::env::var("MP_TEST_REDIS_URL").expect("isolated Redis fixture");
+        let keys = CacheKeyspace::new("test", Some(&Uuid::new_v4().simple().to_string())).unwrap();
+        let cache = CacheClient::open(&endpoint, keys).unwrap();
+        let receipts = cache.subscribe(IM_REVOCATION_CHANNEL).await.unwrap();
+        protocol.set_platform_revocation_cache(cache.clone());
+        let (worker, context) = attach_revocation_worker(&url, &service_pool, cache.clone()).await;
+        Some((worker, context, cache, receipts))
+    } else {
+        None
+    };
+    if scenario != Scenario::Delivery {
+        protocol.start_shared().await.unwrap();
+    }
+    let gateway = wire2_socket::start_socket_server(Arc::clone(&protocol)).await;
 
     let keys = tempfile::tempdir().unwrap();
     let wrap_file = keys.path().join("wrapper");
@@ -400,6 +504,102 @@ async fn should_deliver_text_when_both_users_online() {
     assert_ne!(sender, recipient);
     assert_ne!(sender_device, recipient_device);
 
+    if scenario != Scenario::Delivery {
+        let scope = DeviceScope {
+            tenant_id,
+            host_app_id,
+        };
+        #[cfg(feature = "redis-cache")]
+        if let Some((_, _, cache, receipts)) = &mut bridge {
+            use mp_server::oauth_revocation::IM_REVOCATION_CHANNEL;
+            cache
+                .connect()
+                .await
+                .unwrap()
+                .publish(
+                    IM_REVOCATION_CHANNEL,
+                    br#"{"job_id":1,"reason":"host_session_revoked"}"#,
+                )
+                .await
+                .unwrap();
+            // The observer consumes the forged notification while the device authority is still active.
+            tokio::time::timeout(Duration::from_secs(2), receipts.next_payload())
+                .await
+                .unwrap()
+                .unwrap()
+                .unwrap();
+            tokio::time::sleep(Duration::from_millis(600)).await;
+            call(
+                sender_socket,
+                sender_session,
+                2,
+                ApiMethodId::ApiUpdatesGetstate,
+                Vec::new(),
+            )
+            .await;
+        }
+        assert!(HostSessionRepository::revoke(&mut auth, scope, "sender", Utc::now()).unwrap());
+        #[cfg(feature = "redis-cache")]
+        if let Some((worker, context, _, receipts)) = &mut bridge {
+            use mp_server::worker::Worker;
+            assert_eq!(worker.tick(context).await.unwrap(), 0);
+            let payload = tokio::time::timeout(Duration::from_secs(2), receipts.next_payload())
+                .await
+                .unwrap()
+                .unwrap()
+                .unwrap();
+            let receipt: Value = serde_json::from_slice(&payload).unwrap();
+            assert!(receipt["job_id"].as_i64().unwrap() > 0);
+            assert_eq!(receipt["reason"], "host_session_revoked");
+        }
+        let deadline = match scenario {
+            #[cfg(feature = "redis-cache")]
+            Scenario::RevocationNotification => Duration::from_secs(5),
+            _ => Duration::from_secs(35),
+        };
+        let revoked = tokio::time::timeout(deadline, async {
+            let mut revoked_state = false;
+            while let Some(frame) = sender_socket.next().await {
+                match frame.unwrap() {
+                    Frame::Binary(frame) => {
+                        let opened = sender_session.open(&frame).unwrap();
+                        for message in &opened.messages {
+                            if let Some((session_state::REVOKED, state)) =
+                                im_protocol::wire2::auth::decode_session_state(message)
+                            {
+                                assert_eq!(state.reason.unwrap().safe_message, "SESSION_REVOKED");
+                                revoked_state = true;
+                            }
+                        }
+                    }
+                    Frame::Close(reason) => {
+                        assert_eq!(reason.unwrap().code, awc::ws::CloseCode::Policy);
+                        return revoked_state;
+                    }
+                    _ => {}
+                }
+            }
+            false
+        })
+        .await;
+        call(
+            recipient_socket,
+            recipient_session,
+            2,
+            ApiMethodId::ApiUpdatesGetstate,
+            Vec::new(),
+        )
+        .await;
+        if !matches!(revoked, Ok(true)) {
+            close_socket(sender_socket).await;
+        }
+        close_socket(recipient_socket).await;
+        gateway.stop().await;
+        protocol.request_shutdown().await.unwrap();
+        assert!(matches!(revoked, Ok(true)), "revoked sender must receive SESSION(REVOKED) then close within {deadline:?}, got {revoked:?}");
+        return;
+    }
+
     let request = MessagesSendRequest {
         envelopes: vec![MessageEnvelope {
             version: 1,
@@ -463,17 +663,7 @@ async fn should_deliver_text_when_both_users_online() {
     };
     assert_eq!(text.text, TEXT);
 
-    for socket in [sender_socket, recipient_socket] {
-        socket.send(WsMessage::Close(None)).await.unwrap();
-        tokio::time::timeout(std::time::Duration::from_secs(4), async {
-            while let Some(frame) = socket.next().await {
-                if matches!(frame.unwrap(), Frame::Close(_)) {
-                    break;
-                }
-            }
-        })
-        .await
-        .expect("gateway closes the connection");
-    }
+    close_socket(sender_socket).await;
+    close_socket(recipient_socket).await;
     gateway.stop().await;
 }

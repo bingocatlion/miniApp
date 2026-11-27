@@ -556,6 +556,14 @@ export MP_WIRE2_ENVELOPE_V2_HOSTS='[{"app_ref":"app_demo_sandbox","app_id":91,"t
 | `open` | 运营封禁 | `banned` | 审计；两端均不可发送 |
 | `closed` | 用户重新同意 `im.session` | `open` | 复用原 chat，历史可见 |
 
+### 平台授权撤销
+
+平台 Wire2 网关每 30 秒核对本机连接的 PostgreSQL 授权。启用 Redis 时，OAuth 撤销 worker 还会在确认任务已提交并完成后发布 `mp:im:revoke`。各网关收到通知后立即触发复核，并在 Redis 恢复订阅时补一次检查。频道使用与 `mp:revocation` 相同的部署命名空间。
+
+扫描按租户批量调用平台授权函数。设备会话、宿主会话、租户与宿主状态，以及 Bearer 客户端绑定的用户授权均按首连规则检查。确认当前授权失效后，网关先发加密的 `SESSION(REVOKED)`，再以 WebSocket 1008 关闭。数据库读取失败时记录诊断并等待下一轮复核。
+
+例如，宿主调用 `dist.host_sessions.revoke` 清除用户 A 的会话。用户 A 的在线连接收到 `SESSION_REVOKED`，同宿主用户 B 的连接继续处理 RPC。关闭目标为撤销提交后 60 秒内。
+
 ## 8. 延后项（不在 v1）
 
 群组 / 频道（`im-group`）、媒体消息、已读回执与撤回、E2EE（D15，P7 后评审）、联系人 / 好友、贴纸（feature `animation`）、多宿主同时投递、IM 内搜索、消息导出。

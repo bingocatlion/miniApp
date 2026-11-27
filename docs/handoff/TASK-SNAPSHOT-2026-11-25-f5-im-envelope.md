@@ -1212,3 +1212,9 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - PG17 夹具经正式 OAuth 路由为同一宿主的两名用户签发绑定各自 Noise 公钥的凭据。完成 Noise_XK 认证及首次同步后，发送端获得 `messages.send` 回执，接收端从现场 WebSocket 启封推送并校验正文、发送用户及设备号。测试已纳入 IM PostgreSQL CI 作业。
 - 合同使用测试网关装配和实际事件消费者。完整网关进程的受限角色启动另在 Compose 复现，`device_ids`、`protocol_id_allocators` 和 `public.billing_quotas` 的启动 DDL 均出现权限错误，继续由 6.1 跟踪。
 - F5 完成 40/58，剩余 18 项。收发、同步与集群下一项为 4.7 宿主会话撤销后的在线连接关闭。
+
+### 2026-11-28 · 4.7 宿主会话撤销联动
+
+- RED 在真实 Wire2 上等待 35 秒超时。GREEN 验证无 Redis 时 30 秒扫描送达 `SESSION(REVOKED)` 后关闭。启用 Redis 时实际 OAuth worker 读取已提交的撤销任务，网关在 5 秒测试窗口内发送相同结果。
+- Redis 通知触发 PostgreSQL 批量复核。未提交撤销的通知不会改变仍有效的连接，同宿主另一用户可继续调用 RPC。通知、兜底、在线收发与 OAuth worker 联合 6 项通过。 [复现与验收](../bugfix/BugFix-20261128-im-platform-online-revocation.md)
+- F5 完成 41/58，剩余 17 项。收发、同步与集群 8 项完成。完整 IM 进程的受限 PostgreSQL 启动仍在 6.1 跟踪。

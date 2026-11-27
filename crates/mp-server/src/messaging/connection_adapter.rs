@@ -214,6 +214,9 @@ pub(crate) struct Wire2Link {
     push_registered: bool,
     /// Identity verified by msg3 `ClientAuth` / `wire.Authenticate` / resume (never by client claims).
     identity: Option<AuthenticatedIdentity>,
+    /// A revoked link no longer dispatches inbound application records while close is queued.
+    #[cfg(feature = "diesel-backend")]
+    revoked: bool,
     /// Device Noise static key proven in msg3.
     client_static: [u8; 32],
     /// Prologue app_ref.
@@ -222,6 +225,78 @@ pub(crate) struct Wire2Link {
 
 /// Shared per-connection wire2 state.
 pub(crate) type SharedWire2Link = Arc<TokioMutex<Wire2Link>>;
+
+/// Weak control handle for an online socket, owned by the gateway's revocation sweep.
+#[cfg(feature = "diesel-backend")]
+#[derive(Clone)]
+pub(super) struct PlatformSocket {
+    link: std::sync::Weak<TokioMutex<Wire2Link>>,
+    outbound: mpsc::WeakUnboundedSender<Vec<u8>>,
+}
+
+#[cfg(feature = "diesel-backend")]
+impl PlatformSocket {
+    /// Snapshots the latest platform identity with a bounded wait for an in-flight record.
+    pub(super) async fn identity(&self) -> Option<AuthenticatedIdentity> {
+        let link = self.link.upgrade()?;
+        let link = tokio::time::timeout(std::time::Duration::from_secs(1), link.lock())
+            .await
+            .ok()?;
+        link.identity
+            .clone()
+            .filter(|identity| identity.platform_binding.is_some())
+    }
+
+    /// Queues the terminal SESSION and close in nonce order if the checked identity is still bound.
+    pub(super) async fn revoke(&self, expected: &AuthenticatedIdentity) -> bool {
+        use im_protocol::wire2::{
+            auth,
+            control::{error_code, session_state, SessionState, Status},
+        };
+
+        let (Some(link), Some(outbound)) = (self.link.upgrade(), self.outbound.upgrade()) else {
+            return false;
+        };
+        let Ok(mut link) =
+            tokio::time::timeout(std::time::Duration::from_secs(1), link.lock()).await
+        else {
+            return false;
+        };
+        if link.identity.as_ref() != Some(expected) {
+            return false;
+        }
+        let Some(session) = link.session.clone() else {
+            return false;
+        };
+        let Ok(_order) =
+            tokio::time::timeout(std::time::Duration::from_secs(1), session.send_lock.lock()).await
+        else {
+            return false;
+        };
+        link.revoked = true;
+        link.session = None;
+        link.identity = None;
+        let message = auth::session_message(
+            session_state::REVOKED,
+            &SessionState {
+                device_ref: auth::device_ref(expected.device_id),
+                reason: Some(Status {
+                    code: error_code::AUTH_REQUIRED,
+                    safe_message: im_protocol::wire2::WireReason::SessionRevoked
+                        .name()
+                        .to_owned(),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
+        );
+        if let Ok(frames) = session.seal(&message) {
+            enqueue_frames(&outbound, frames);
+        }
+        let _ = outbound.send(CLOSE_AFTER_PLATFORM_REVOCATION.to_vec());
+        true
+    }
+}
 
 /// Installs the sealed push sink and the server-verified connection binding once the wire2 channel is
 /// authenticated (the handshake always precedes authentication: credentials only travel in msg3 or a sealed
@@ -627,6 +702,19 @@ impl Actor for WsConnectionHandler {
         // Start heartbeat mechanism
         self.start_heartbeat(ctx);
 
+        #[cfg(feature = "diesel-backend")]
+        if self.protocol_server.requires_platform_wire2_credentials() {
+            if let Some(outbound) = &self.protocol_tx {
+                self.protocol_server.track_platform_socket(
+                    connection_id.clone(),
+                    PlatformSocket {
+                        link: Arc::downgrade(&self.wire2),
+                        outbound: outbound.downgrade(),
+                    },
+                );
+            }
+        }
+
         // Start protocol message handling task
         if let Some(mut rx) = self.protocol_rx.lock().take() {
             let addr = ctx.address();
@@ -642,6 +730,11 @@ impl Actor for WsConnectionHandler {
                         addr.do_send(CloseAfterProtocolResponse::CredentialsRejected);
                         continue;
                     }
+                    #[cfg(feature = "diesel-backend")]
+                    if data == CLOSE_AFTER_PLATFORM_REVOCATION {
+                        addr.do_send(CloseAfterProtocolResponse::PlatformRevoked);
+                        continue;
+                    }
                     // Send wire2 frames to the WebSocket client in production (= nonce) order
                     addr.do_send(ProtocolMessage::new(data));
                 }
@@ -651,6 +744,9 @@ impl Actor for WsConnectionHandler {
 
     fn stopped(&mut self, _ctx: &mut Self::Context) {
         let connection_id = self.connection_id.clone();
+
+        #[cfg(feature = "diesel-backend")]
+        self.protocol_server.untrack_platform_socket(&connection_id);
 
         info!("WebSocket connection {} closed", connection_id);
         self.record_ws_connection_close("client_close");
@@ -871,6 +967,8 @@ impl ProtocolMessage {
 
 /// Queue marker ordered after the Wire2 credential rejection frame. A Wire2 frame is longer.
 const CLOSE_AFTER_CREDENTIAL_REJECTION: [u8; 1] = [0];
+#[cfg(feature = "diesel-backend")]
+const CLOSE_AFTER_PLATFORM_REVOCATION: [u8; 1] = [1];
 
 /// Close notifications queued after the final protocol response.
 #[derive(actix::Message)]
@@ -878,6 +976,8 @@ const CLOSE_AFTER_CREDENTIAL_REJECTION: [u8; 1] = [0];
 enum CloseAfterProtocolResponse {
     Administrative,
     CredentialsRejected,
+    #[cfg(feature = "diesel-backend")]
+    PlatformRevoked,
 }
 
 /// Whether a logout request succeeded (the socket is closed after the response is written).
@@ -1087,6 +1187,10 @@ async fn handle_wire2_binary(
         addr,
     };
     let mut link = wire2.lock().await;
+    #[cfg(feature = "diesel-backend")]
+    if link.revoked {
+        return;
+    }
     if link.endpoint.is_none() {
         let server = protocol_server.message_server().read().await;
         link.endpoint = Some(server.key_manager().endpoint(TransportKind::Wss));
@@ -1568,6 +1672,8 @@ impl Handler<CloseAfterProtocolResponse> for WsConnectionHandler {
         let description = match msg {
             CloseAfterProtocolResponse::Administrative => "admin_disconnect",
             CloseAfterProtocolResponse::CredentialsRejected => "credentials_rejected",
+            #[cfg(feature = "diesel-backend")]
+            CloseAfterProtocolResponse::PlatformRevoked => "SESSION_REVOKED",
         };
         ctx.close(Some(ws::CloseReason {
             code: ws::CloseCode::Policy,

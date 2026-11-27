@@ -387,4 +387,4 @@ LIMIT 20;
 
 R7 与 R8 可在多个批次间保持 `pending`。每批最多处理 1,000 个 refresh 族，最后一批写入 `done_at`。任务长时间停在 `pending` 时检查 `oauth_revocation` 租约和 worker 日志。worker 重启后接着处理仍有效的存量族。
 
-Redis 已配置时，在部署命名空间的 `mp:revocation` 订阅可观察完成通知。通知只携带任务 ID 和原因。排查 IM 断连时以任务 ID 对照数据库。账号和令牌检查使用服务正常鉴权入口。 [认证撤销设计](../services/mp-auth.md#10-撤销链)
+Redis 已配置时，在部署命名空间的 `mp:revocation` 订阅可观察完成通知。IM 网关使用同一命名空间的 `mp:im:revoke` 触发复核，并每 30 秒执行一次 PostgreSQL 兜底扫描。通知携带任务 ID 和原因。排查 IM 断连时以任务 ID 对照数据库，再核对客户端是否收到 `SESSION(REVOKED)` 和 WebSocket 1008。账号和令牌检查使用服务正常鉴权入口。 [认证撤销设计](../services/mp-auth.md#10-撤销链)

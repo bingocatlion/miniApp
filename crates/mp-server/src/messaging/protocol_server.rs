@@ -32,6 +32,8 @@ mod envelope_activity;
 /// Optional P2P runtime wiring (handlers, call-state cleanup worker); compiled only with feature `p2p`.
 #[cfg(feature = "im")]
 mod p2p_runtime;
+#[cfg(feature = "diesel-backend")]
+mod platform_revocation;
 #[cfg(all(test, feature = "im"))]
 use p2p_runtime::{p2p_call_cleanup_local_app_ids, P2pCallCleanupAppScopeResolver};
 
@@ -472,6 +474,12 @@ pub struct ProtocolServer {
 
     /// The underlying im-protocol MessageServer
     message_server: Arc<RwLock<MessageServer<SharedServerStorage>>>,
+    #[cfg(feature = "diesel-backend")]
+    platform_sockets: Arc<platform_revocation::PlatformSockets>,
+    #[cfg(all(feature = "diesel-backend", feature = "redis-cache"))]
+    platform_revocation_cache: parking_lot::RwLock<Option<mp_infra::cache::CacheClient>>,
+    #[cfg(feature = "diesel-backend")]
+    platform_revocation_tasks: parking_lot::Mutex<Vec<tokio::task::JoinHandle<()>>>,
 
     /// Redis namespace and identity for forwarding push to peers in this cluster.
     #[cfg(feature = "redis-cache")]
@@ -696,6 +704,12 @@ impl ProtocolServer {
         let (shutdown_tx, _) = tokio::sync::broadcast::channel(1);
 
         Ok(Self {
+            #[cfg(feature = "diesel-backend")]
+            platform_sockets: Arc::new(platform_revocation::PlatformSockets::default()),
+            #[cfg(all(feature = "diesel-backend", feature = "redis-cache"))]
+            platform_revocation_cache: parking_lot::RwLock::new(None),
+            #[cfg(feature = "diesel-backend")]
+            platform_revocation_tasks: parking_lot::Mutex::new(Vec::new()),
             config,
             message_server,
             storage,
@@ -1796,6 +1810,8 @@ impl ProtocolServer {
         self.start_device_token_endpoint_outbox_dispatcher();
         #[cfg(all(feature = "im", feature = "diesel-backend"))]
         self.start_online_envelope_activity();
+        #[cfg(feature = "diesel-backend")]
+        self.start_platform_revocations();
 
         debug!("Background tasks started");
         Ok(())
@@ -2213,6 +2229,8 @@ impl ProtocolServer {
         drop(self.redis_push_tasks.lock().take());
         #[cfg(all(feature = "im", feature = "diesel-backend"))]
         self.drain_online_envelope_activity().await;
+        #[cfg(feature = "diesel-backend")]
+        self.stop_platform_revocations();
         #[cfg(feature = "im")]
         self.drain_p2p_runtime_tasks().await;
 

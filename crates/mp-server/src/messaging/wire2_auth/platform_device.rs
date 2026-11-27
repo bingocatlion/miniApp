@@ -8,6 +8,7 @@ use im_protocol::server::session_auth::{
 use im_protocol::wire2::{auth::credentials_rejected, control::Status};
 use jsonwebtoken::{decode, Algorithm, DecodingKey, Validation};
 
+use crate::repository::diesel_impl::device_session::PlatformWire2SessionProbe;
 use crate::{
     db::DbPool,
     repository::{
@@ -39,6 +40,59 @@ impl std::fmt::Debug for PlatformSessionAuthenticator {
 }
 
 impl PlatformSessionAuthenticator {
+    /// Rechecks a bounded group of live identities using one database checkout per batch.
+    pub(in crate::messaging) async fn inactive_online_positions(
+        &self,
+        identities: Vec<AuthenticatedIdentity>,
+    ) -> Result<Vec<usize>, RepositoryError> {
+        let now = self.clock.now();
+        let pool = self.pool.clone();
+        let task = tokio::task::spawn_blocking(move || {
+            let mut inactive = Vec::new();
+            let mut groups = std::collections::BTreeMap::<_, Vec<_>>::new();
+            for (slot, identity) in identities.iter().enumerate() {
+                let (Some(scope), Some(binding)) = (scope_of(identity), identity.platform_binding)
+                else {
+                    inactive.push(slot);
+                    continue;
+                };
+                if identity.session_expires_at_us <= now.timestamp_micros()
+                    || scope.validate().is_err()
+                {
+                    inactive.push(slot);
+                    continue;
+                }
+                groups
+                    .entry(scope.tenant_id)
+                    .or_default()
+                    .push(PlatformWire2SessionProbe {
+                        slot: slot as i32,
+                        session_id: scope.auth_session_id,
+                        device_session_id: binding.device_auth_session_id,
+                        app_id: scope.app_id,
+                        user_id: scope.user_id,
+                        device_id: scope.device_id,
+                    });
+            }
+            if !groups.is_empty() {
+                let mut conn = pool
+                    .get_timeout(Duration::from_secs(1))
+                    .map_err(RepositoryError::from)?;
+                for (tenant_id, probes) in groups {
+                    let positions = DeviceSessionRepository::read_inactive_platform_wire2_sessions(
+                        &mut conn, tenant_id, &probes, now,
+                    )?;
+                    inactive.extend(positions.into_iter().map(|slot| slot as usize));
+                }
+            }
+            Ok(inactive)
+        });
+        tokio::time::timeout(Duration::from_secs(3), task)
+            .await
+            .map_err(|_| RepositoryError::Connection("online IM authority timeout".into()))?
+            .map_err(|_| RepositoryError::Internal("online IM authority task failed".into()))?
+    }
+
     /// Installs the same signing secret and authoritative store used by the OAuth issuer.
     pub fn new(pool: DbPool, secret: &[u8; 32], clock: Arc<dyn Clock>) -> Self {
         Self {

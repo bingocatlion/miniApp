@@ -85,6 +85,8 @@ pub async fn bootstrap_im(
         Arc<dyn crate::updates::push::provider::CredentialSource>,
     >,
 ) -> Option<ImRuntime> {
+    #[cfg(all(feature = "diesel-backend", feature = "redis-cache"))]
+    let platform_auth = platform_session_authenticator.is_some();
     let updates_config = crate::updates::config::UpdatesConfig::from_env();
     let connection_manager = Arc::new(ConnectionManager::new_with_metrics(system_metrics.clone()));
 
@@ -186,8 +188,17 @@ pub async fn bootstrap_im(
     }
 
     #[cfg(feature = "redis-cache")]
-    if let Some(cluster) = cluster_runtime.as_ref() {
-        configure_cluster_push(integrated_messaging.protocol_server(), cluster);
+    if let Some(cache) = im_redis_cache() {
+        let server = integrated_messaging.protocol_server();
+        #[cfg(feature = "diesel-backend")]
+        if platform_auth {
+            server.set_platform_revocation_cache(cache.clone());
+        }
+        if let Some(cluster) = cluster_runtime.as_ref() {
+            server.set_redis_cluster_push(cluster.local_node_id, cache, cluster.registry.clone());
+        }
+    } else if cluster_runtime.is_some() {
+        log::warn!("IM cluster push Redis configuration is unavailable");
     }
 
     // Start the integrated messaging service
@@ -205,23 +216,15 @@ pub async fn bootstrap_im(
     })
 }
 
-/// Installs shared presence and the peer delivery needed by the active IM event bus.
+/// Opens the shared Redis namespace for IM notifications, presence and peer delivery.
 #[cfg(feature = "redis-cache")]
-fn configure_cluster_push(
-    server: &crate::messaging::protocol_server::ProtocolServer,
-    cluster: &ClusterRuntime,
-) {
+fn im_redis_cache() -> Option<mp_infra::cache::CacheClient> {
     use mp_infra::{cache::CacheClient, redis_runtime::RedisConfig};
 
-    let cache = crate::config::redis_cache_keyspace()
+    crate::config::redis_cache_keyspace()
         .ok()
         .zip(RedisConfig::from_platform_env().ok())
-        .and_then(|(keys, topology)| CacheClient::from_topology(topology, keys).ok());
-    if let Some(cache) = cache {
-        server.set_redis_cluster_push(cluster.local_node_id, cache, cluster.registry.clone());
-    } else {
-        log::warn!("IM cluster push Redis configuration is unavailable");
-    }
+        .and_then(|(keys, topology)| CacheClient::from_topology(topology, keys).ok())
 }
 
 /// IM HTTP / WebSocket routes (former `main.rs` 781–783).

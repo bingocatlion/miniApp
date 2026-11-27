@@ -220,3 +220,4 @@
 | 2026-11-28 | BF-20261128-01 | 启用平台认证后旧 Wire2 会话仍可用 | IM 网关授权 | 认证器逐令牌选择旧服务，已过期凭据拒绝后连接仍开放 | 两节点 Noise 切换、过期关闭与存储故障重试 | [详情](docs/bugfix/BugFix-20261128-im-wire2-platform-authority-cutover.md) |
 | 2026-11-28 | BF-20261128-02 | IM 网关仍注册旧账号入口 | IM 协议注册 | 旧 handler 仍挂载，待认证检查先返回 1 | RPC 清单、Noise 调用的 12 错误与 PG17 账号零写入 | [详情](docs/bugfix/BugFix-20261128-im-retired-auth-rpcs.md) |
 | 2026-11-28 | BF-20261128-03 | 本地 IM Compose profile 缺少 NATS | IM 部署手册 | 已文档化的 profile 没有服务定义 | Compose 实际启动、迁移、重复开通和 Auth HTTP 200 | [详情](docs/bugfix/BugFix-20261128-im-local-compose-profile.md) |
+| 2026-11-28 | BF-20261128-04 | 撤销宿主会话后 Wire2 在线连接仍可用 | IM 平台授权 | 在线连接缺少撤销通知和定时复核 | PG17、Redis、真实 Noise 的即时断连和兜底扫描 | [详情](docs/bugfix/BugFix-20261128-im-platform-online-revocation.md) |

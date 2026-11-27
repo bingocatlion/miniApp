@@ -71,7 +71,8 @@
   - 2026-11-26 37 项集群用例通过。虚拟时间每 30 秒观察到本地心跳，远端连续缺失 90 秒后进入可疑，150 秒时确认离线并触发分片接管。原状态、回调和停止用例全部使用可推进时钟。
 - [x] 4.6 Redis 不可达降级：就绪检查 `redis=degraded` 不阻塞，跨实例消息靠补差送达；验证故障注入用例通过
   - 2026-11-27 HTTP 进程在 Redis 代理拒绝连接时返回 200 和 `redis=degraded`，代理恢复后同一进程报告 `redis=ok`。两个真实 Wire2 节点在 Redis 故障下共享受限 PG17，接收端重开原 SQLite 设备位置，通过另一节点补齐已提交的消息及 PTS。Redis 启动合同 2 项，PG17 收发与同步 13 项通过。
-- [ ] 4.7 撤销联动（design D8）：消费 f3 撤销 outbox 事件 → `PUBLISH mp:im:revoke` → 发送 `REVOKED` 关闭连接，另加 30s 兜底扫描；验证 `should_close_connection_within_60s_when_host_session_revoked` 通过。依赖：f3 任务 8.3、9.1、9.3（`revocation_job` 与 `dist.host_sessions.revoke`）
+- [x] 4.7 撤销联动（design D8）：消费 f3 撤销 outbox 事件 → `PUBLISH mp:im:revoke` → 发送 `REVOKED` 关闭连接，另加 30s 兜底扫描；验证 `should_close_connection_within_60s_when_host_session_revoked` 通过。依赖：f3 任务 8.3、9.1、9.3（`revocation_job` 与 `dist.host_sessions.revoke`）
+  - 2026-11-28 真库提交宿主会话撤销后，无 Redis 时 35 秒测试窗口内收到加密 `SESSION(REVOKED)` 和 WebSocket 1008。真实 OAuth worker 发布 Redis 回执时，5 秒窗口内收到相同结果。无数据库撤销记录的通知不会关闭连接，另一名同宿主用户继续调用 RPC。PG17 与 Redis 联合合同共 6 项通过。
 - [x] 4.8 `ab_im` 租户隔离：未映射 `app_id` 写入拒绝、未设租户 0 行、跨租户 0 行，并为 IM 仓储启用 diesel `Instrumentation` 租户谓词断言；验证 `im_tenant_scope_postgres_contract_test` 扩展用例通过
   - 2026-11-26 对等端和邮箱查询以 `TenantTx` 解析出的同一租户 UUID 补显式谓词。真实受限 PG17 查询由共享 Diesel Instrumentation 契约覆盖。其他 IM 仓储继续跟踪。
   - 旧版会话按宿主解析事务租户，读取、置顶、计数、字段更新和软删除均绑定租户与宿主。受限 PG17 验证真实 SQL、共享会话回退、未映射宿主写拒绝和另一租户记录保留。

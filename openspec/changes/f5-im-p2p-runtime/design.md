@@ -72,7 +72,8 @@
 - 备选：强制 NATS——拒绝，F 起 Redis 已是必选组件，NATS 为可选（`ops/deployment.md` §7）。
 
 ### D8. 撤销联动
-- f3 的 `revocation_job` 在吊销设备、宿主会话、用户时写 outbox 事件；`mp-im` 的 `im` 角色消费事件并通过 Redis `PUBLISH mp:im:revoke` 广播到所有实例，持有连接的实例发送 `REVOKED` 后关闭；另有每 30s 的兜底扫描（检查本实例连接对应的 `device_session.revoked_at`）。最坏延迟 ≤ 30s + 事件延迟，满足 60s。
+- F3 撤销事务写入 `revocation_job`。现有 OAuth worker 从 PostgreSQL 接收通知，确认任务已提交并完成后向部署命名空间的 `mp:im:revoke` 发布回执。每个 IM 实例订阅该频道，并每 30 秒执行一次兜底扫描。
+- IM 实例按租户批量复核本机平台连接，复用首连和恢复时的 PostgreSQL 授权函数。检查包含设备会话以及 Bearer 签发时绑定的用户令牌。Redis 回执只触发查询，连接撤销以数据库为准。确认失效后，实例在连接的加密发送队列写入 `SESSION(REVOKED)`，接着执行 WebSocket 策略关闭。宿主会话撤销后的连接关闭目标为 60 秒内。
 - 备选：只依赖 15 分钟 token 过期——拒绝，不满足 60s。
 
 ### D9. 推送

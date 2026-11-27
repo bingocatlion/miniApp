@@ -14,6 +14,7 @@ use mp_infra::cache::CacheClient;
 use mp_observability::types::Secret;
 use serde::Serialize;
 
+use super::IM_REVOCATION_CHANNEL;
 use crate::repository::RepositoryError;
 
 const PG_CHANNEL: &str = "mp_oauth_revocation_done";
@@ -95,14 +96,18 @@ impl RevocationNotifications {
     /// Sends only the public notification fields, keeping the job scope in PostgreSQL.
     async fn publish(&self, receipts: Vec<Receipt>) -> Result<(), ()> {
         let mut connection = self.cache.connect().await.map_err(|_| ())?;
+        let mut failed = false;
         for receipt in receipts {
             let payload = serde_json::to_vec(&receipt).map_err(|_| ())?;
-            connection
-                .publish(REDIS_CHANNEL, &payload)
-                .await
-                .map_err(|_| ())?;
+            for channel in [REDIS_CHANNEL, IM_REVOCATION_CHANNEL] {
+                failed |= connection.publish(channel, &payload).await.is_err();
+            }
         }
-        Ok(())
+        if failed {
+            Err(())
+        } else {
+            Ok(())
+        }
     }
 }
 
