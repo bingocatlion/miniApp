@@ -24,7 +24,7 @@ docker compose -f deploy/local/docker-compose.yml up -d --wait                  
 docker compose -f deploy/local/docker-compose.yml --profile search up -d             # + typesense
 docker compose -f deploy/local/docker-compose.yml --profile analytics up -d          # + clickhouse
 docker compose -f deploy/local/docker-compose.yml --profile scylla up -d             # + scylla（仅 scylla-backend）
-docker compose -f deploy/local/docker-compose.yml --profile im up -d                 # + nats（im 默认 basu 也可不开）
+docker compose -f deploy/local/docker-compose.yml --profile im up -d --wait postgres redis nats
 scripts/local/mp-db.sh up        # compose → mp-migrate bootstrap-local → up → roles.sql → rls.sql → check
 scripts/local/mp-db.sh status | reset | down
 ```
@@ -36,7 +36,7 @@ scripts/local/mp-db.sh status | reset | down
 | minio / console | `minio/minio` | 29000 / 29001 | 默认 |
 | typesense | `typesense/typesense:27.1` | 28108 | search |
 | clickhouse http / native | `clickhouse/clickhouse-server:24` | 28123 / **29009** 默认值（P28 写 29000，与 MinIO 冲突，本文改） | analytics |
-| nats | `nats:2` | 24222 | im |
+| nats | `nats:2-alpine` | 24222 | im |
 | scylla | `scylladb/scylla:5.4` | 29042 | scylla |
 | 观测栈 | `deploy/observability/docker-compose.yml` [搬] | OTel 4317/4318、Prometheus 29090、Grafana 23000、Tempo 23200、Loki 23100 | 单独 compose |
 
@@ -44,11 +44,101 @@ scripts/local/mp-db.sh status | reset | down
 
 使用带 `redis-cache` 特性的二进制时，可用 `CACHE_BACKEND=redis REDIS_MODE=standalone REDIS_URL=redis://127.0.0.1:26379 mp-server serve` 启用缓存。集群可用 `REDIS_NODES` 指定逗号分隔的种子地址。哨兵使用 `REDIS_SENTINEL_MASTER` 指定主节点名称，默认 `mymaster`，并可用 `REDIS_SENTINEL_NODES` 指定多个哨兵地址。配置错误时进程退出。Redis 断线时就绪检查报告 `checks.redis.status=degraded`，其他必需依赖正常时返回 HTTP 200。恢复连接后的下一次检查报告 `ok`。
 
-平台通知总线默认是进程内的 `MQ_BACKEND=basu`。启用 Core NATS 时使用带 `mq-nats` 特性的二进制，并配置 `MQ_BACKEND=nats NATS_URL=nats://127.0.0.1:4222`。NATS 不可达时 `checks.mq.status=degraded`，其他必需依赖正常时 API 仍返回 HTTP 200。恢复连接后返回 `ok`。
+平台通知总线默认是进程内的 `MQ_BACKEND=basu`。启用本地 Core NATS 时使用带 `mq-nats` 特性的二进制，并配置 `MQ_BACKEND=nats NATS_URL=nats://127.0.0.1:24222`。NATS 不可达时 `checks.mq.status=degraded`，其他必需依赖正常时 API 仍返回 HTTP 200。恢复连接后返回 `ok`。
 
 `search` profile 默认仅在 `127.0.0.1:28108` 发布 Typesense。用 `TYPESENSE_PORT` 和 `TYPESENSE_API_KEY` 覆盖本地端口与密钥。启动与契约命令见 [本地 Typesense 指南](../../../deploy/README.md#typesense-search-profile)。
 
 `analytics` profile 初始数据库和本地用户为 `mp_analytics`，本地占位口令为 `local_dev_only`。使用 `CLICKHOUSE_TAG` 覆盖镜像标签，使用 `CLICKHOUSE_HTTP_PORT` 和 `CLICKHOUSE_NATIVE_PORT` 覆盖端口。启动和契约测试命令见 [本地 ClickHouse 指南](../../../deploy/README.md#clickhouse-analytics-profile)。镜像参数见 [ClickHouse 官方镜像](https://hub.docker.com/r/clickhouse/clickhouse-server/)。
+
+### 2.1 本地开通 IM 宿主与凭据
+
+在仓库根目录执行。需要 Docker Compose、仓库锁定的 Rust 工具链、`psql`、Node.js、`jq` 和 `curl`。本例用独立 Compose 项目初始化测试数据库、开通宿主及验证 Auth 签发配置。NATS 监听本机 24222，可用 `NATS_PORT` 覆盖。服务默认使用进程内总线，选择 NATS 时按 [NATS 配置](#8-typesense--clickhouse--nats) 设置。
+
+```sh
+export MP_LOCAL_PROJECT=miniapp-im-runbook AB_LOCAL_PROJECT=miniapp-im-runbook
+export POSTGRES_PORT=25432 REDIS_PORT=26379 NATS_PORT=24222
+docker compose -f deploy/local/docker-compose.yml --profile im up -d --wait postgres redis nats
+MP_MIGRATION_SET=core,im scripts/local/mp-db.sh up
+CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 cargo build --locked -p mp-server --features im
+
+# 只在本例独立数据库中创建合成测试宿主。
+psql -X -v ON_ERROR_STOP=1 'postgres://agent_base:local_dev_only@127.0.0.1:25432/mp_platform' <<'SQL'
+INSERT INTO public.tenants (id, name, domain)
+VALUES ('11111111-1111-4111-8111-111111111111', 'IM Runbook', 'im-runbook.example.test')
+ON CONFLICT (id) DO NOTHING;
+INSERT INTO mp_identity.host_app (id, tenant_id, host_ref, name, platforms)
+VALUES ('22222222-2222-4222-8222-222222222222', '11111111-1111-4111-8111-111111111111',
+        'hosts_im_runbook', 'IM Runbook Host', ARRAY['web'])
+ON CONFLICT (id) DO NOTHING;
+SQL
+
+export DATABASE_URL='postgres://mp_service_local:local_dev_only@127.0.0.1:25432/mp_platform?sslmode=disable'
+enable_im_host() {
+  LOG_CONSOLE_ENABLED=false LOG_FILE_ENABLED=false target/debug/mp-server im enable-host hosts_im_runbook --env sandbox
+}
+binding=$(enable_im_host)
+test "$binding" = "$(enable_im_host)"
+printf '%s\n' "$binding" | grep -Ex 'hosts_im_runbook:sandbox:[1-9][0-9]*'
+export MP_WIRE2_ENVELOPE_V2_HOSTS
+MP_WIRE2_ENVELOPE_V2_HOSTS=$(jq -cn --argjson app_id "${binding##*:}" \
+  '[{app_ref:"hosts_im_runbook", app_id:$app_id, tenant_id:"11111111-1111-4111-8111-111111111111"}]')
+```
+
+`enable-host <host_ref> --env sandbox|production` 只接受活跃宿主。输出为 `宿主引用:环境:IM 应用号`，同一宿主和环境重复执行返回原编号。正式环境通过受控运维 PostgreSQL 登录执行，登录需可切换到 `mp_identity_worker` 和 `ab_im_app`。将输出登记到 IM 网关的 `MP_WIRE2_ENVELOPE_V2_HOSTS`，并用宿主记录对应的租户 UUID 填写 `tenant_id`。
+
+本地命令生成开发文件 KMS、IM 凭据签名密文和 Wire2 静态密钥对。`wss://im.example.test/ws/integrated` 是用于验证启动配置的示例地址，客户端测试时填写实际提供 TLS 的网关地址。
+
+```sh
+repo_root=$(pwd)
+im_local=$(mktemp -d "${TMPDIR:-/tmp}/miniapp-im-runbook.XXXXXX")
+(
+  umask 077
+  node - "$im_local" <<'JS'
+const { createCipheriv, generateKeyPairSync, randomBytes } = require('node:crypto');
+const { writeFileSync } = require('node:fs');
+const dir = process.argv[2];
+const keyRef = 'local:im-jwt';
+const wrappingKey = randomBytes(32);
+const nonce = randomBytes(12);
+const cipher = createCipheriv('aes-256-gcm', wrappingKey, nonce);
+cipher.setAAD(Buffer.from(keyRef));
+const ciphertext = Buffer.concat([cipher.update(randomBytes(32)), cipher.final()]);
+const envelope = Buffer.concat([Buffer.from([1]), nonce, ciphertext, cipher.getAuthTag()]);
+const { privateKey, publicKey } = generateKeyPairSync('x25519');
+writeFileSync(`${dir}/kms.key`, wrappingKey);
+writeFileSync(`${dir}/device-cert.key`, randomBytes(32));
+writeFileSync(`${dir}/im-jwt.b64`, envelope.toString('base64'));
+writeFileSync(`${dir}/wire2-private.hex`, Buffer.from(privateKey.export({ format: 'jwk' }).d, 'base64url').toString('hex'));
+writeFileSync(`${dir}/wire2-public.hex`, Buffer.from(publicKey.export({ format: 'jwk' }).x, 'base64url').toString('hex'));
+JS
+)
+
+export RUN_MODE=development KMS_BACKEND=local
+export KMS_LOCAL_KEY_FILE="$im_local/kms.key" KMS_TENANT_KEY_WRAP_REF=local:tenant-derivation
+export DEVICE_CERT_SIGNING_KEY_REF="local:$im_local/device-cert.key"
+export IM_JWT_WRAP_KEY_REF=local:im-jwt JWT_SECRET_IM="$(cat "$im_local/im-jwt.b64")"
+export IM_CREDENTIAL_ENVIRONMENT=sandbox IM_CREDENTIAL_TTL_SECS=600
+export IM_WIRE2_ENDPOINT=wss://im.example.test/ws/integrated
+export IM_WIRE2_SERVER_PUBLIC_KEY="$(cat "$im_local/wire2-public.hex")"
+export CASBIN_MODEL_PATH="$repo_root/crates/mp-server/casbin/model.conf"
+ln -s "$repo_root/crates/mp-server/locales" "$im_local/locales"
+(
+  cd "$im_local" && MP_ROLE=auth exec "$repo_root/target/debug/mp-server" serve --host 127.0.0.1 --port 28080
+) >"$im_local/auth.log" 2>&1 &
+im_auth_pid=$!
+curl --retry 15 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:28080/api/v1/health/live
+```
+
+`IM_CREDENTIAL_TTL_SECS` 默认 900 秒，接受 1 至 900 的整数。签发凭据的过期时间也受设备会话等平台授权的有效期限制。`IM_CREDENTIAL_ENVIRONMENT` 默认 `production`，配置值须与宿主开通时的环境一致。
+
+`JWT_SECRET_IM` 填写 32 字节签名密钥经 KMS 封装后的标准 Base64 字符串，`IM_JWT_WRAP_KEY_REF` 填写封装引用。Auth 签发和 IM 网关验签使用同一个环境的信封与引用，值由部署密钥设施注入。配置 `IM_WIRE2_ENDPOINT` 启用 Auth 签发，网关收到 `JWT_SECRET_IM` 后启用平台凭据认证。`IM_WIRE2_SERVER_PUBLIC_KEY` 使用网关活跃的 X25519 公钥，格式为 64 个十六进制字符。对应私钥由网关通过 `MP_WIRE2_SERVER_STATIC_KEYS` 的首项读取。请求参数和设备签名示例见 [IM 凭据接口](../services/mp-im.md#32-用户令牌换取-im-凭据)。
+
+在同一终端停掉示例进程及容器，保留本地数据库卷。
+
+```sh
+kill "$im_auth_pid"
+docker compose -f deploy/local/docker-compose.yml --profile im down
+```
 
 ## 3. 生产拓扑
 

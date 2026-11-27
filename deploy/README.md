@@ -55,10 +55,13 @@ or a `deploy/local/.env` file (not committed):
 | `MINIO_PORT` / `MINIO_CONSOLE_PORT` | 29000 / 29001 | MinIO API / console |
 | `TYPESENSE_PORT` | 28108 | Typesense `search` profile |
 | `CLICKHOUSE_HTTP_PORT` / `CLICKHOUSE_NATIVE_PORT` | 28123 / 29009 | ClickHouse `analytics` profile |
+| `NATS_PORT` | 24222 | NATS `im` profile |
 | `AB_LOCAL_PROJECT` | ab-local | compose project name (use another value for a second, parallel stack) |
 
 Other variables: `POSTGRES_DB/USER/PASSWORD`, `MINIO_ROOT_USER/PASSWORD`, `MINIO_TAG`, `MINIO_MC_TAG`, `MINIO_BUCKETS`.
 All defaults are local-development placeholders, never real credentials.
+
+For the PostgreSQL and Redis dependencies, NATS and IM host enrollment, follow the [local IM runbook](../docs/detailed-design/ops/deployment.md#21-本地开通-im-宿主与凭据).
 
 ### Typesense search profile
 

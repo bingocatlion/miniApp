@@ -51,7 +51,8 @@
   - 已配置平台密钥的网关通过两种平台授权的首连、重认证、持久化恢复、过期后关闭和撤销验证。旧 JWT 与旧节点保存的恢复令牌均被拒绝。存储故障返回 1000ms 重试提示。36 项单测与集成回归通过。见 [切换验收](../../../docs/bugfix/BugFix-20261128-im-wire2-platform-authority-cutover.md)。
 - [x] 3.8 从 `MethodRegistry` 移除上游注册 / 登录 / 验证码 / passkey / Web token 入口，更新 `rpc_stub_inventory_contract_test` 清单快照；验证 `auth.signUp` 返回 `METHOD_NOT_SUPPORTED` 且平台终端用户及 IM 映射行数不变
   - 真库网关的 27 个退役编号全部返回 12，三个账号表行数保持原值。认证单测、清单、消息同步、路由和原生 SDK 登出共 80 项通过。见 [退役验收](../../../docs/bugfix/BugFix-20261128-im-retired-auth-rpcs.md)。
-- [ ] 3.9 在 `docs/` 运维手册补 `enable-host`、`IM_CREDENTIAL_TTL_SECS`、`JWT_SECRET_IM` 配置说明；验证文档中的命令在本地 compose `--profile im` 下按原样执行成功
+- [x] 3.9 在 `docs/` 运维手册补 `enable-host`、`IM_CREDENTIAL_TTL_SECS`、`JWT_SECRET_IM` 配置说明；验证文档中的命令在本地 compose `--profile im` 下按原样执行成功
+  - 2026-11-28 按运维手册命令启动独立 Compose 项目的 PG17、Redis、NATS，三者健康。应用 84 个 core/IM 迁移，受限登录通过迁移检查，两次 `enable-host` 都得到 `hosts_im_runbook:sandbox:2`，使用 600 秒 TTL 和开发 KMS 信封的 Auth 进程返回 HTTP 200。命令序列退出 0。
 
 ## 4. 收发、同步与集群（第 6–10 周，BE3）
 
@@ -117,6 +118,7 @@
 ## 6. G3 闸口：协议服务可连（第 9–10 周，BE3）
 
 - [ ] 6.1 staging 部署 `MP_ROLE=im` 2 副本（compose `--profile im` 与 k8s Deployment），8081 经 WSS 暴露，就绪检查含 `im`；验证 `/api/v1/health/ready` 200 且 `checks.im` 通过
+  - 2026-11-28 使用受限 PostgreSQL 登录启动完整 IM 网关时，旧协议存储初始化尝试在 `public` 执行 DDL 并被拒绝。切换内存协议存储后，集成 IM 初始化仍遇到同类权限错误。预发前须完成基于迁移的受限启动，并以真实进程验证。
 - [ ] 6.2 G3 检查：在 staging 以种子宿主的设备会话调用 `oauth.im.credentials`，用协议客户端完成 Noise_XK 握手、认证并收发一条消息；验证检查脚本 `scripts/gates/g3-im.sh` 退出码 0 并附运行记录。依赖：f3 任务 12.2、12.3、13.3（启动检查与种子，G3 同期交付）
 
 ## 7. P2P 服务端（第 9–12 周，BE3）

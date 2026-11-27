@@ -5,6 +5,7 @@
 #   docker compose -f deploy/local/docker-compose.yml --profile scylla up -d         # + optional ScyllaDB (ADR-0022)
 #   docker compose -f deploy/local/docker-compose.yml --profile search up -d         # + Typesense search
 #   docker compose -f deploy/local/docker-compose.yml --profile analytics up -d     # + ClickHouse analytics
+#   docker compose -f deploy/local/docker-compose.yml --profile im up -d           # + NATS for IM
 #   docker compose -f deploy/local/docker-compose.yml down        # keep volumes;  add -v to wipe data
 #
 # Ports: every host port is bound to 127.0.0.1 and defaults to a 2xxxx port so it does not clash with services
@@ -173,6 +174,19 @@ services:
       - "127.0.0.1:${TYPESENSE_PORT:-28108}:8108"
     volumes:
       - typesense_data:/data
+    restart: unless-stopped
+
+  nats:
+    image: nats:2-alpine
+    profiles: [im]
+    command: ["--http_port", "8222"]
+    ports:
+      - "127.0.0.1:${NATS_PORT:-24222}:4222"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8222/healthz"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
     restart: unless-stopped
 
   clickhouse:
