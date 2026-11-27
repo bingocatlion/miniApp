@@ -1,5 +1,6 @@
 //! Server instrumentation for the shared distribution host signature contract.
 
+#[cfg(feature = "diesel-backend")]
 pub(crate) use mp_kernel::host_signature::decode_query_component;
 pub use mp_kernel::host_signature::{HostSignatureRequest, InvalidHostSignatureInput};
 
