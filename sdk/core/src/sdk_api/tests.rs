@@ -93,6 +93,7 @@ struct MockRpcTransport {
     calls: Mutex<Vec<(i32, Vec<u8>)>>,
     responses: Mutex<HashMap<i32, VecDeque<Vec<u8>>>>,
     response_gate: Mutex<Option<Arc<tokio::sync::Notify>>>,
+    authenticated_scope: Mutex<Option<crate::wire2_config::EnvelopeSyncScope>>,
 }
 
 impl MockRpcTransport {
@@ -103,6 +104,7 @@ impl MockRpcTransport {
             calls: Mutex::new(Vec::new()),
             responses: Mutex::new(HashMap::new()),
             response_gate: Mutex::new(None),
+            authenticated_scope: Mutex::new(None),
         }
     }
 
@@ -113,6 +115,7 @@ impl MockRpcTransport {
             calls: Mutex::new(Vec::new()),
             responses: Mutex::new(HashMap::new()),
             response_gate: Mutex::new(None),
+            authenticated_scope: Mutex::new(None),
         }
     }
 
@@ -123,6 +126,7 @@ impl MockRpcTransport {
             calls: Mutex::new(Vec::new()),
             responses: Mutex::new(HashMap::new()),
             response_gate: Mutex::new(None),
+            authenticated_scope: Mutex::new(None),
         }
     }
 
@@ -146,6 +150,10 @@ impl MockRpcTransport {
 
 #[async_trait(?Send)]
 impl SessionRpcTransport for MockRpcTransport {
+    fn envelope_sync_scope(&self) -> Option<crate::wire2_config::EnvelopeSyncScope> {
+        self.authenticated_scope.lock().unwrap().clone()
+    }
+
     async fn call(&self, method_id: i32, payload: Vec<u8>) -> SdkResult<i64> {
         let mut calls = self.calls.lock().expect("mock rpc calls lock");
         calls.push((method_id, payload));
@@ -4833,6 +4841,184 @@ async fn logout_clears_pending_requests_after_rpc_success() {
     drop(api);
     drop(storage);
     let _ = std::fs::remove_file(&db_path);
+}
+
+/// Logs out only after removing the latest registered token with its server-issued version.
+#[cfg(not(target_arch = "wasm32"))]
+#[tokio::test]
+async fn logout_unregisters_only_the_latest_authenticated_push_token() {
+    use super::PushTokenProvider;
+    use im_protocol::protocol::{
+        AccountRegisterDeviceRequest, AccountRegisterDeviceResponse,
+        AccountUnregisterDeviceRequest, AccountUnregisterDeviceResponse,
+    };
+    let rpc = Arc::new(MockRpcTransport::success());
+    *rpc.authenticated_scope.lock().unwrap() = Some(crate::wire2_config::EnvelopeSyncScope {
+        app_id: 7,
+        account_ref: "owner".into(),
+        device_ref: "device".into(),
+    });
+    let register = ApiMethodId::ApiAccountRegisterdevice as i32;
+    let unregister = ApiMethodId::ApiAccountUnregisterdevice as i32;
+    let logout = ApiMethodId::ApiUkAuthLogout as i32;
+    for version in [2, 5] {
+        rpc.enqueue_response(
+            register,
+            AccountRegisterDeviceResponse {
+                result: true,
+                endpoint_version: Some(version),
+            }
+            .encode_to_vec(),
+        );
+    }
+    rpc.enqueue_response(
+        unregister,
+        AccountUnregisterDeviceResponse { result: true }.encode_to_vec(),
+    );
+    rpc.enqueue_response(
+        logout,
+        AuthLogOutResponse {
+            result: Some(AuthLoggedOut { kind: None }),
+        }
+        .encode_to_vec(),
+    );
+    let (api, storage, db_path, rpc) = build_runtime_api_with_rpc("push_token_logout", rpc);
+    let api = api.with_app_id(7);
+
+    api.register_push_token(PushTokenProvider::Fcm, "first-registered-push".into())
+        .await
+        .unwrap();
+    api.register_push_token(PushTokenProvider::Fcm, "current-registered-push".into())
+        .await
+        .unwrap();
+    api.logout().await.unwrap();
+
+    let calls = rpc.calls_snapshot();
+    assert_eq!(
+        calls.iter().map(|(id, _)| *id).collect::<Vec<_>>(),
+        [register, register, unregister, logout]
+    );
+    let first = AccountRegisterDeviceRequest::decode(calls[0].1.as_slice()).unwrap();
+    let second = AccountRegisterDeviceRequest::decode(calls[1].1.as_slice()).unwrap();
+    assert_eq!(first.token, "first-registered-push");
+    assert_eq!(second.token, "current-registered-push");
+    assert_eq!(
+        (
+            second.token_type,
+            second.app_sandbox,
+            second.expected_version
+        ),
+        (2, false, None)
+    );
+    assert!(second.secret.is_empty());
+    let removal = AccountUnregisterDeviceRequest::decode(calls[2].1.as_slice()).unwrap();
+    assert_eq!(removal.token, second.token);
+    assert_eq!(removal.token_type, second.token_type);
+    assert_eq!(removal.expected_version, Some(5));
+    drop(api);
+    drop(storage);
+    let _ = std::fs::remove_file(db_path);
+}
+
+/// Preserves a failed removal for its owner and never sends it through another login.
+#[cfg(not(target_arch = "wasm32"))]
+#[tokio::test]
+async fn logout_keeps_failed_push_token_removal_scoped_to_its_owner() {
+    use super::PushTokenProvider;
+    use crate::wire2_config::EnvelopeSyncScope;
+    use im_protocol::protocol::{
+        AccountRegisterDeviceResponse, AccountUnregisterDeviceRequest,
+        AccountUnregisterDeviceResponse,
+    };
+    let rpc = Arc::new(MockRpcTransport::success());
+    let register = ApiMethodId::ApiAccountRegisterdevice as i32;
+    let unregister = ApiMethodId::ApiAccountUnregisterdevice as i32;
+    let logout = ApiMethodId::ApiUkAuthLogout as i32;
+    rpc.enqueue_response(
+        register,
+        AccountRegisterDeviceResponse {
+            result: true,
+            endpoint_version: Some(6),
+        }
+        .encode_to_vec(),
+    );
+    rpc.enqueue_response(
+        unregister,
+        AccountUnregisterDeviceResponse { result: false }.encode_to_vec(),
+    );
+    for _ in 0..2 {
+        rpc.enqueue_response(
+            logout,
+            AuthLogOutResponse {
+                result: Some(AuthLoggedOut { kind: None }),
+            }
+            .encode_to_vec(),
+        );
+    }
+    let (api, storage, db_path, rpc) = build_runtime_api_with_rpc("push_token_logout_scope", rpc);
+    let api = api.with_app_id(7);
+    let original = EnvelopeSyncScope {
+        app_id: 7,
+        account_ref: "first-account".into(),
+        device_ref: "device".into(),
+    };
+    assert!(matches!(
+        api.register_push_token(PushTokenProvider::Harmony, "original-token".into())
+            .await,
+        Err(SdkError::Auth(_))
+    ));
+    assert!(rpc.calls_snapshot().is_empty());
+    *rpc.authenticated_scope.lock().unwrap() = Some(original.clone());
+    api.register_push_token(PushTokenProvider::Harmony, "original-token".into())
+        .await
+        .unwrap();
+
+    *rpc.authenticated_scope.lock().unwrap() = Some(EnvelopeSyncScope {
+        account_ref: "second-account".into(),
+        ..original.clone()
+    });
+    api.logout().await.unwrap();
+    assert_eq!(
+        rpc.calls_snapshot()
+            .iter()
+            .map(|(id, _)| *id)
+            .collect::<Vec<_>>(),
+        [register, logout]
+    );
+
+    *rpc.authenticated_scope.lock().unwrap() = Some(original);
+    *rpc.remaining_failures.lock().unwrap() = 1;
+    assert!(api.logout().await.is_err());
+    assert_eq!(
+        rpc.calls_snapshot()
+            .iter()
+            .map(|(id, _)| *id)
+            .collect::<Vec<_>>(),
+        [register, logout, unregister]
+    );
+    api.logout().await.unwrap();
+
+    let calls = rpc.calls_snapshot();
+    assert_eq!(
+        calls.iter().map(|(id, _)| *id).collect::<Vec<_>>(),
+        [register, logout, unregister, unregister, logout]
+    );
+    assert_eq!(
+        calls[2].1, calls[3].1,
+        "retry retains the endpoint version and token"
+    );
+    let removal = AccountUnregisterDeviceRequest::decode(calls[3].1.as_slice()).unwrap();
+    assert_eq!(
+        (
+            removal.token_type,
+            removal.token.as_str(),
+            removal.expected_version
+        ),
+        (13, "original-token", Some(6))
+    );
+    drop(api);
+    drop(storage);
+    let _ = std::fs::remove_file(db_path);
 }
 
 #[cfg(not(target_arch = "wasm32"))]

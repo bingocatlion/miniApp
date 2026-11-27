@@ -2,6 +2,10 @@
 //!
 //! 面向应用层的统一入口，编排 UpdatesSyncManager + PeerSession + 存储。
 
+mod push_tokens;
+
+pub use push_tokens::PushTokenProvider;
+
 use crate::dialog_id::{DialogId, PeerType as DialogPeerType};
 use crate::errors::SdkError;
 use crate::group_channel_session::SessionRpcTransport;
@@ -418,6 +422,8 @@ impl SdkHoleMetrics {
 pub struct SdkApi {
     /// 初始化标记
     initialized: bool,
+    /// Serializes token registration and logout for this runtime.
+    push_tokens: tokio::sync::Mutex<push_tokens::PushTokens>,
     /// Updates 存储（用于 failed request 查询等）
     updates_storage: Option<Arc<dyn UpdatesStorage>>,
     /// 持久化请求管理器（用于重试/取消）
@@ -453,6 +459,7 @@ impl SdkApi {
     pub fn new() -> Self {
         Self {
             initialized: false,
+            push_tokens: Default::default(),
             updates_storage: None,
             persistent_requests: None,
             rpc_transport: None,
@@ -472,6 +479,7 @@ impl SdkApi {
     ) -> Self {
         Self {
             initialized: true,
+            push_tokens: Default::default(),
             updates_storage: Some(updates_storage),
             persistent_requests: Some(persistent_requests),
             rpc_transport: None,
@@ -505,6 +513,7 @@ impl SdkApi {
         rpc.register_account_wakeup_handler(Arc::downgrade(&handler));
         Self {
             initialized: true,
+            push_tokens: Default::default(),
             updates_storage: Some(updates_storage),
             persistent_requests: Some(persistent_requests),
             rpc_transport: Some(rpc),
@@ -3022,6 +3031,10 @@ impl SdkApi {
     /// 登出（§13.2）
     pub async fn logout(&self) -> std::result::Result<(), SdkError> {
         self.ensure_initialized()?;
+
+        let mut push_tokens = self.push_tokens.lock().await;
+        self.unregister_push_tokens_for_logout(&mut push_tokens)
+            .await?;
 
         let request = AuthLogOutRequest {};
         let response: AuthLogOutResponse = self

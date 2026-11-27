@@ -109,6 +109,7 @@
 - [ ] 9.5 `pts` 缺口检测与差量补齐、`im` / `connection` 就绪轴与事件；验证离线 5 条重连补齐用例通过（对 f5 staging）
 - [ ] 9.6 `encryption=e2ee` 返回 9012；验证单测通过
 - [ ] 9.7 `ImClient.register_push_token(provider, token)` 与 `on_host_logout` 注销，Kotlin / Swift / Dart 暴露该接口；验证登记后服务端设备 token 存在、登出后删除。依赖：f5 任务 5.4
+  - Rust `SdkApi` 已实现标准推送通道登记、按当前 Wire2 身份和端点版本解绑，覆盖受限 PostgreSQL 的单账号换绑与登出回归。宿主多账号、`ImClient`、`on_host_logout`、原生绑定及公开 RPC 仍按本项继续验收。
 
 ## 10. P2P 客户端运行态（第 10–13 周，C1）
 

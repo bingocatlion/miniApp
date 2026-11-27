@@ -2617,3 +2617,190 @@ async fn should_fill_the_message_gap_when_a_live_push_is_missing(
         7
     );
 }
+
+/// Uses the SDK's real socket to register, rotate and remove a device token before logout.
+#[actix_rt::test]
+async fn should_unregister_rotated_push_token_via_sdk_before_wire2_logout() {
+    use mp_sdk_core::PushTokenProvider;
+    use mp_server::messaging::{
+        auth_handlers::register_auth_handlers,
+        connection_manager::ConnectionManager as ImConnections,
+        device_token_handlers::register_postgres_device_token_handlers,
+        protocol_id_allocator::ProtocolIdAllocator,
+    };
+    use mp_server::repository::{
+        diesel_impl::DieselDeviceTokenEndpointRepository, AuthRefreshSessionRepository,
+        DeviceTokenEndpointOwnerScope, DeviceTokenEndpointRepository, DeviceTokenOwnerRelation,
+    };
+    use mp_server::services::device_token_envelope::{
+        DeviceTokenEnvelopeKeyError, DeviceTokenEnvelopeKeyProvider,
+    };
+    use sha2::{Digest, Sha256};
+
+    struct FixturePushKey;
+
+    impl DeviceTokenEnvelopeKeyProvider for FixturePushKey {
+        /// Supplies the ephemeral envelope key used by the acceptance registrar.
+        fn current_key(&self) -> Result<(u32, [u8; 32]), DeviceTokenEnvelopeKeyError> {
+            Ok((1, [0x6f; 32]))
+        }
+
+        /// Resolves the same key for idempotent token registration.
+        fn resolve_key(&self, version: u32) -> Result<[u8; 32], DeviceTokenEnvelopeKeyError> {
+            (version == 1)
+                .then_some([0x6f; 32])
+                .ok_or(DeviceTokenEnvelopeKeyError::Unavailable)
+        }
+    }
+
+    let (fixture, url) = Base::with_database_url("sdk_push_logout");
+    let tenant_id: Uuid = pg_test_db::DEFAULT_TEST_TENANT.parse().unwrap();
+    let app_id = fixture.app_id;
+    fixture.exec(&format!(
+        "INSERT INTO public.tenants(id,name,domain)
+         VALUES ('{tenant_id}','Push SDK','push-sdk.example') ON CONFLICT DO NOTHING"
+    ));
+    let im_pool = Pool::builder()
+        .max_size(3)
+        .build(ConnectionManager::<PgConnection>::new(format!(
+            "{url}&options=-c%20role%3Dab_im_app"
+        )))
+        .unwrap();
+    // The IM test database defaults to `ab_im, public`. The identity repository
+    // uses `public` for its refresh and outbox tables.
+    let auth_pool = Pool::builder()
+        .max_size(3)
+        .build(ConnectionManager::<PgConnection>::new(format!(
+            "{url}&options=-c%20search_path%3Dpublic"
+        )))
+        .unwrap();
+    let refresh = Arc::new(DieselAuthRefreshSessionRepository::new(auth_pool));
+    let auth = Arc::new(
+        AuthService::new()
+            .with_refresh_session_repository(refresh.clone())
+            .with_auth_session_outbox_repository(refresh.clone()),
+    );
+    let mut protocol = ProtocolServer::new_with_storage(
+        ProtocolServerConfig {
+            wire2_envelope_hosts: vec![Wire2EnvelopeHost {
+                app_ref: ENVELOPE_APP_REF.into(),
+                app_id,
+                tenant_id,
+            }],
+            ..Default::default()
+        },
+        Arc::new(SharedServerStorage::new(Arc::new(
+            InMemoryServerStorage::new(),
+        ))),
+    )
+    .await
+    .unwrap();
+    protocol.set_auth_service(auth.clone());
+    let db = DatabaseManager::with_diesel_pool(fixture.pool.clone());
+    let mut registry = MethodRegistry::new(
+        Arc::new(RateLimiter::new(RateLimitConfig::default())),
+        Arc::new(GatewayAuditLogger::new()),
+    );
+    assert!(register_postgres_device_token_handlers(
+        &mut registry,
+        im_pool.clone(),
+        Arc::new(FixturePushKey),
+    ));
+    register_auth_handlers(
+        &mut registry,
+        db.user_repository(),
+        auth,
+        Arc::new(ImConnections::new()),
+        Arc::clone(protocol.message_server()),
+        Arc::new(ProtocolIdAllocator::from_database_manager(&db).unwrap()),
+    );
+    let pinned = {
+        let mut server = protocol.message_server().write().await;
+        let pinned = server.key_manager().pinned_key().unwrap();
+        for handler in registry.take_handlers() {
+            server.rpc_server_mut().register_handler(handler);
+        }
+        pinned
+    };
+    let server = start_socket_server(Arc::new(protocol)).await;
+    let private_key = [0x6c; 32];
+    let scope = AuthSessionScope {
+        tenant_id,
+        app_id,
+        user_id: RECIPIENT,
+        device_id: wire2::device_id_for_static_key(&wire2::keys::x25519_public(&private_key)),
+        protocol_session_id: RECIPIENT,
+        auth_session_id: Uuid::now_v7(),
+    };
+    let token = issue_test_login(&refresh, &scope).await;
+    let dir = tempfile::tempdir().unwrap();
+    let connected = connect_sdk(
+        &server.url("/ws").replacen("http://", "ws://", 1),
+        pinned,
+        &scope,
+        private_key,
+        token,
+        &dir.path().join("push.sqlite"),
+    )
+    .await;
+
+    let provider = PushTokenProvider::Fcm;
+    let first = "wire2-sdk-push-original";
+    let replacement = "wire2-sdk-push-replacement";
+    connected
+        .api
+        .register_push_token(provider, first.into())
+        .await
+        .unwrap();
+    connected
+        .api
+        .register_push_token(provider, replacement.into())
+        .await
+        .unwrap();
+    let repository = DieselDeviceTokenEndpointRepository::new(im_pool);
+    let owner = DeviceTokenEndpointOwnerScope {
+        tenant_id,
+        app_id,
+        owner: DeviceTokenOwnerRelation {
+            user_id: scope.user_id,
+            device_id: scope.device_id,
+        },
+    };
+    let endpoints = repository.list_for_owner(&owner).await.unwrap();
+    let [current] = endpoints.as_slice() else {
+        panic!("the SDK rotation leaves exactly one current endpoint");
+    };
+    assert_eq!(
+        current.key.token_hash,
+        format!("{:x}", Sha256::digest(replacement.as_bytes()))
+    );
+    assert!(!current
+        .encrypted_token
+        .windows(replacement.len())
+        .any(|bytes| bytes == replacement.as_bytes()));
+
+    connected
+        .store
+        .insert_pending_request(1, "messages.sendMessage", &[1], 10, None)
+        .await
+        .unwrap();
+    connected
+        .api
+        .logout()
+        .await
+        .expect("the SDK must accept the server's successful logout acknowledgement");
+    assert!(connected
+        .store
+        .get_pending_requests()
+        .await
+        .unwrap()
+        .is_empty());
+    assert!(repository.list_for_owner(&owner).await.unwrap().is_empty());
+    assert!(refresh
+        .find_active_by_scope(&scope)
+        .await
+        .unwrap()
+        .is_none());
+    connected.runtime.disconnect().await.unwrap();
+    server.stop().await;
+}

@@ -207,7 +207,7 @@ pub use messaging_client::{ClientDeviceInfo, Message as MessagingMessage};
 pub use p2p::{P2pConfig, P2pServerState, P2pService};
 pub use platform_adapter::{get_current_platform, PlatformType, TransportType};
 #[cfg(feature = "im")]
-pub use sdk_api::{SdkApi, SdkDialogPage, SdkDialogSummary};
+pub use sdk_api::{PushTokenProvider, SdkApi, SdkDialogPage, SdkDialogSummary};
 pub use storage::{
     MemorySdkStorage, SdkStorage, SdkStorageConfig, SdkStorageStats, StorageBackend,
     StorageFactory, UnifiedStorageManager,

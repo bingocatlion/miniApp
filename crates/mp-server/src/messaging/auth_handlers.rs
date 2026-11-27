@@ -10,9 +10,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use im_protocol::error::{ProtocolError, ProtocolResult};
 use im_protocol::protocol::{
-    auth_authorization, auth_code_type, auth_login_token, auth_passkey_login_options,
-    auth_sent_code, auth_sent_code_type, authorization, data_json, input_passkey_credential,
-    input_passkey_response, user, AccountSetAuthorizationTtlRequest,
+    auth_authorization, auth_code_type, auth_logged_out, auth_login_token,
+    auth_passkey_login_options, auth_sent_code, auth_sent_code_type, authorization, data_json,
+    input_passkey_credential, input_passkey_response, user, AccountSetAuthorizationTtlRequest,
     AccountSetAuthorizationTtlResponse, ApiMethodId, AuthAcceptLoginTokenRequest,
     AuthAcceptLoginTokenResponse, AuthAuthorization, AuthAuthorizationCtor,
     AuthAuthorizationSignUpRequiredCtor, AuthBindTempAuthKeyRequest, AuthBindTempAuthKeyResponse,
@@ -25,16 +25,16 @@ use im_protocol::protocol::{
     AuthImportBotAuthorizationRequest, AuthImportBotAuthorizationResponse,
     AuthImportLoginTokenRequest, AuthImportLoginTokenResponse,
     AuthImportWebTokenAuthorizationRequest, AuthImportWebTokenAuthorizationResponse,
-    AuthInitPasskeyLoginRequest, AuthInitPasskeyLoginResponse, AuthLoginToken, AuthLoginTokenCtor,
-    AuthLoginTokenSuccessCtor, AuthPasskeyLoginOptions, AuthPasskeyLoginOptionsCtor,
-    AuthRecoverPasswordRequest, AuthReportMissingCodeRequest, AuthReportMissingCodeResponse,
-    AuthRequestFirebaseSmsRequest, AuthRequestFirebaseSmsResponse,
-    AuthRequestPasswordRecoveryRequest, AuthResendCodeRequest, AuthResendCodeResponse,
-    AuthResetAuthorizationsRequest, AuthResetLoginEmailRequest, AuthResetLoginEmailResponse,
-    AuthSendCodeRequest, AuthSendCodeResponse, AuthSentCode, AuthSentCodeCtor, AuthSentCodeType,
-    AuthSentCodeTypeSmsCtor, AuthSignInRequest, AuthSignInResponse, AuthSignUpRequest,
-    AuthSignUpResponse, Authorization, AuthorizationCtor, DataJson, DataJsonCtor,
-    InputPasskeyCredentialPublicKeyCtor, InputPasskeyResponseLoginCtor,
+    AuthInitPasskeyLoginRequest, AuthInitPasskeyLoginResponse, AuthLogOutResponse, AuthLoggedOut,
+    AuthLoggedOutCtor, AuthLoginToken, AuthLoginTokenCtor, AuthLoginTokenSuccessCtor,
+    AuthPasskeyLoginOptions, AuthPasskeyLoginOptionsCtor, AuthRecoverPasswordRequest,
+    AuthReportMissingCodeRequest, AuthReportMissingCodeResponse, AuthRequestFirebaseSmsRequest,
+    AuthRequestFirebaseSmsResponse, AuthRequestPasswordRecoveryRequest, AuthResendCodeRequest,
+    AuthResendCodeResponse, AuthResetAuthorizationsRequest, AuthResetLoginEmailRequest,
+    AuthResetLoginEmailResponse, AuthSendCodeRequest, AuthSendCodeResponse, AuthSentCode,
+    AuthSentCodeCtor, AuthSentCodeType, AuthSentCodeTypeSmsCtor, AuthSignInRequest,
+    AuthSignInResponse, AuthSignUpRequest, AuthSignUpResponse, Authorization, AuthorizationCtor,
+    DataJson, DataJsonCtor, InputPasskeyCredentialPublicKeyCtor, InputPasskeyResponseLoginCtor,
     LoginRequest as ProtocolLoginRequest, LoginResponse as ProtocolLoginResponse,
     RefreshTokenRequest as ProtocolRefreshTokenRequest,
     RefreshTokenResponse as ProtocolRefreshTokenResponse,
@@ -1956,7 +1956,14 @@ impl UkAuthLogoutHandler {
 impl RpcHandler for UkAuthLogoutHandler {
     fn handle(&self, context: &RpcContext, _params: &[u8]) -> ProtocolResult<Vec<u8>> {
         logout_current_session_from_context(context, &self.auth_service)?;
-        Ok(Vec::new())
+        Ok(AuthLogOutResponse {
+            result: Some(AuthLoggedOut {
+                kind: Some(auth_logged_out::Kind::AuthLoggedOut(
+                    AuthLoggedOutCtor::default(),
+                )),
+            }),
+        }
+        .encode_to_vec())
     }
 
     fn method_id(&self) -> i32 {

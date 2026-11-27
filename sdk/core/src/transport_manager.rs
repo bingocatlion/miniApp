@@ -713,12 +713,6 @@ impl TransportManager {
         info!("tm.send got transport lock");
 
         if let Some(ref mut t) = *transport {
-            if !t.is_connected() {
-                return Err(SdkError::NotConnected(
-                    "Transport not connected".to_string(),
-                ));
-            }
-
             let result = t.receive().await;
 
             if let Ok(ref data) = result {
@@ -745,12 +739,6 @@ impl TransportManager {
         let mut transport = self.current_transport.write().await;
 
         if let Some(ref mut t) = *transport {
-            if !t.is_connected() {
-                return Err(SdkError::NotConnected(
-                    "Transport not connected".to_string(),
-                ));
-            }
-
             let result = t.try_receive().await;
 
             match result {
@@ -1038,12 +1026,7 @@ impl ChannelTransport {
     }
 
     async fn receive(&mut self) -> Result<Vec<u8>> {
-        if !self.connected.load(Ordering::SeqCst) {
-            return Err(SdkError::NotConnected(
-                "Transport not connected".to_string(),
-            ));
-        }
-
+        // The peer can close after queuing a final response. Drain the channel first.
         let rx = self
             .incoming_rx
             .as_ref()
@@ -1059,12 +1042,6 @@ impl ChannelTransport {
     }
 
     async fn try_receive(&mut self) -> Result<Option<Vec<u8>>> {
-        if !self.connected.load(Ordering::SeqCst) {
-            return Err(SdkError::NotConnected(
-                "Transport not connected".to_string(),
-            ));
-        }
-
         let rx = self
             .incoming_rx
             .as_ref()
@@ -1303,6 +1280,27 @@ mod tests {
         assert!(config.enable_fallback);
         assert!(config.preferred_transport.is_none());
         assert!(!config.debug_logging);
+    }
+
+    /// Reads every queued frame from a peer that closed before the next poll.
+    #[tokio::test]
+    async fn receives_buffered_frames_after_peer_close() {
+        let mut manager = TransportManager::new(TransportConfig::default())
+            .await
+            .unwrap();
+        let mut websocket = WebSocketTransport::new();
+        let (tx, rx) = mpsc::channel(2);
+        tx.send(vec![1]).await.unwrap();
+        tx.send(vec![2]).await.unwrap();
+        drop(tx);
+        websocket.inner.incoming_rx = Some(Arc::new(Mutex::new(rx)));
+        assert!(!websocket.is_connected());
+        *manager.current_transport.write().await = Some(Box::new(websocket));
+
+        assert_eq!(manager.try_receive().await.unwrap(), Some(vec![1]));
+        assert_eq!(manager.receive().await.unwrap(), vec![2]);
+        assert!(manager.try_receive().await.is_err());
+        assert_eq!(manager.get_stats().await.bytes_received, 2);
     }
 
     #[tokio::test]

@@ -1024,9 +1024,13 @@ fn production_stub_registrars_cannot_restore_soft_success_or_secret_chat_duplica
         }
     }
     assert!(
-        tl_logout.contains("logout_current_session_from_context")
-            && tl_logout.contains("Ok(Vec::new())"),
+        tl_logout.contains("logout_current_session_from_context(context, &self.auth_service)?"),
         "tl.auth.logOut must use the same gateway-bound durable coordinator as auth.logout"
+    );
+    assert!(
+        tl_logout.contains("Ok(AuthLogOutResponse")
+            && tl_logout.contains("auth_logged_out::Kind::AuthLoggedOut"),
+        "tl.auth.logOut must return a typed acknowledgement after revoking the session"
     );
 
     for (path, retired_handler) in [

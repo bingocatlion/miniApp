@@ -8990,11 +8990,6 @@ impl AccountSession {
                 "account.registerDevice token cannot be empty".into(),
             ));
         }
-        if request.secret.is_empty() {
-            return Err(SdkError::InternalError(
-                "account.registerDevice secret cannot be empty".into(),
-            ));
-        }
         self.send_uk_request_with_response(UK_METHOD_ACCOUNT_REGISTERDEVICE, request)
             .await
     }

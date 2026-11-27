@@ -373,6 +373,26 @@ pub struct SdkError {
 | IM 发送 | im/outbox（`P-MSG-SEND`） | `client_message_id` 幂等 |
 | Store 云同步（可选） | `store/sync.rs` 变更日志 | `open.store.sync.push` 带 `since` 游标 |
 
+### 10.1 IM 设备推送令牌
+
+在已认证的 Wire2 Rust SDK 运行时，可用 `SdkApi` 登记系统通知令牌。`PushTokenProvider` 支持 `Apns`、`ApnsSandbox`、`Fcm` 和 `Harmony`。
+
+```rust
+use mp_sdk_core::{errors::SdkError, PushTokenProvider, SdkApi};
+
+async fn bind_fcm(api: &SdkApi, token: String) -> Result<(), SdkError> {
+    api.register_push_token(PushTokenProvider::Fcm, token).await
+}
+
+async fn sign_out(api: &SdkApi) -> Result<(), SdkError> {
+    api.logout().await
+}
+```
+
+登记成功后，SDK 在当前运行时按宿主、账号、设备、通道和环境记录最近一次成功绑定的令牌与版本。登出先按版本解绑当前账号的令牌，再撤销会话。解绑失败时保留对应记录，可在同一账号下重试。调用方在运行时重建后再次提供系统当前令牌。
+
+此入口已覆盖受限 PostgreSQL Wire2 的单账号路径。同设备多账号的证明接入、宿主 `ImClient` 与各平台绑定按 F6 9.7 交付。公开 RPC 的激活按 F5 5.4 的终态合同验收。
+
 ## 11. 日志与脱敏
 
 - `tracing` 订阅器按实例 `span!(instance=…, app_id=…)`；级别由 `LoggingConfig.level`；输出到 `SdkLogSink`（宿主）与可选文件（[搬: LoggingConfig.enable_file_logging]）。

@@ -551,6 +551,33 @@ mod tests {
         }
     }
 
+    /// Standard push providers register without the legacy encrypted-push secret.
+    #[tokio::test]
+    async fn account_register_device_accepts_standard_push_without_secret() {
+        for token_type in [1, 2, 13] {
+            let transport = Arc::new(RecordingTransport::new(
+                protocol::AccountRegisterDeviceResponse {
+                    result: true,
+                    endpoint_version: Some(7),
+                }
+                .encode_to_vec(),
+            ));
+            let session = AccountSession::with_transport(42, transport.clone());
+            let request = protocol::AccountRegisterDeviceRequest {
+                token_type,
+                token: "standard-provider-fixture".into(),
+                ..Default::default()
+            };
+            let response = session.account_register_device(request.clone()).await
+                .expect("the SDK must send a standard notification token without a secret");
+            assert_eq!(response.endpoint_version, Some(7));
+            let calls = transport.calls.lock().unwrap();
+            assert_eq!(calls.len(), 1);
+            assert_eq!(calls[0].0, UK_METHOD_ACCOUNT_REGISTERDEVICE);
+            assert_eq!(protocol::AccountRegisterDeviceRequest::decode(calls[0].1.as_slice()).unwrap(), request);
+        }
+    }
+
     #[async_trait(?Send)]
     impl SessionRpcTransport for RecordingTransport {
         fn has_negotiated_capability(&self, name: &str) -> bool {
