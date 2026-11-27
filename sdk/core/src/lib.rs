@@ -56,6 +56,7 @@ compile_error!(
 pub mod animation;
 pub mod api_client;
 pub mod app_kv;
+pub mod app_namespace;
 pub mod auth;
 pub mod cache;
 pub mod callbacks;
@@ -147,6 +148,7 @@ pub use animation::{
     AnimationRendererBackend, AnimationSource, MockAnimationRendererBackend,
     WebAnimationRendererBackend,
 };
+pub use app_namespace::AppNamespace;
 pub use auth::{AuthManager, AuthToken, Credentials, SessionInfo};
 #[cfg(feature = "im")]
 pub use callbacks::ConnectionStateCallback;

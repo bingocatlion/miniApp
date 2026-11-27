@@ -57,6 +57,7 @@
 - [ ] 4.3 实现 `ReadinessVector` 与 `EventKind::Readiness` 推送，`im=Disabled` 返回 9012、`ReauthRequired` 只放行 auth；验证 3 个就绪用例通过
 - [ ] 4.4 实现 `bind_app` 单飞、`AppSession{ns, epoch}`、`unbind_app`，1206 → `account=Unbound`；验证并发 5 次只发一次 `oauth.device.session` 与 1206 用例通过（mock 服务端）
 - [ ] 4.5 实现 `AppNamespace`（kv 前缀、文件目录、IM 域、token 键）与跨实例隔离；验证 SC-02 与 `P-ENV-ISO` 双实例用例通过
+  - 进展（2026-11-28）：`AppNamespace` 使用共享 Crockford UUID 校验并派生 KV、目录、IM 和 token 范围。Rust `AppKv` 复用原有序列化和 TTL，通过同存储跨应用、不同存储同应用、旧数字 ID 兼容及定向删除用例。仍需用实际 `AppSession`、凭据和 IM 持久化完成 SC-02 全链路。
 - [ ] 4.6 实现 `DeviceSessionProvider` 与 `ManifestTokenProvider`（过期前 1h 或 3414 重做挑战；`mpmt_` 到期前 7 天轮换）；验证 SC-08 续期用例（可推进时钟）通过。依赖：f3 任务 7.5、7.6、7.7（设备挑战与设备会话）
 - [ ] 4.7 实现 `HostMappedProvider` / `NativeAccountProvider` 接口与 `AppTokenProvider` 单飞刷新；验证 SC-03（10 并发 1101 只刷新一次）通过
 - [ ] 4.8 实现 `ManagementCredentialProvider`（Bearer JWT、`auth.refresh` 单飞，wasm）；验证 wasm 单测 `should_refresh_once_when_concurrent_401` 通过

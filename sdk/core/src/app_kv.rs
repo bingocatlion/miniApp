@@ -1,9 +1,8 @@
+use crate::app_namespace::{AppNamespace, APP_KV_PREFIX};
 use crate::error::{SdkError, SdkResult};
 use crate::storage_manager::StorageManager;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
-
-const APP_KV_PREFIX: &str = "appkv::v1";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct AppKvEnvelope {
@@ -35,10 +34,6 @@ fn validate_ttl(ttl_secs: u64) -> SdkResult<i64> {
     Ok(ttl_ms_u128 as i64)
 }
 
-fn scoped_key(app_id: i64, key: &str) -> String {
-    format!("{}::{}::{}", APP_KV_PREFIX, app_id.max(0), key)
-}
-
 fn encode_envelope(envelope: &AppKvEnvelope) -> SdkResult<Vec<u8>> {
     serde_json::to_vec(envelope).map_err(|e| SdkError::storage(format!("encode kv envelope: {e}")))
 }
@@ -48,7 +43,7 @@ fn decode_envelope(raw: &[u8]) -> SdkResult<AppKvEnvelope> {
 }
 
 async fn load_existing(
-    storage: &Arc<dyn StorageManager>,
+    storage: &dyn StorageManager,
     physical_key: &str,
 ) -> SdkResult<Option<AppKvEnvelope>> {
     let raw = storage
@@ -61,25 +56,117 @@ async fn load_existing(
     }
 }
 
+/// A key-value view scoped to a canonical platform app and its instance storage.
+pub struct AppKv<'a> {
+    storage: &'a dyn StorageManager,
+    prefix: String,
+}
+
+impl<'a> AppKv<'a> {
+    /// Build an app-specific view over an SDK instance's storage.
+    pub fn new(storage: &'a Arc<dyn StorageManager>, namespace: &AppNamespace) -> Self {
+        Self {
+            storage: storage.as_ref(),
+            prefix: namespace.kv_prefix(),
+        }
+    }
+
+    /// Preserve the physical keys already written by the numeric-ID SDK.
+    fn legacy(storage: &'a Arc<dyn StorageManager>, app_id: i64) -> Self {
+        Self {
+            storage: storage.as_ref(),
+            prefix: format!("{APP_KV_PREFIX}::{}::", app_id.max(0)),
+        }
+    }
+
+    /// Validate the user key before combining it with the fixed namespace delimiter.
+    fn key(&self, key: &str) -> SdkResult<String> {
+        validate_user_key(key)?;
+        Ok(format!("{}{key}", self.prefix))
+    }
+
+    /// Store a value in the app namespace.
+    pub async fn set(&self, key: &str, value: &[u8]) -> SdkResult<()> {
+        self.write(key, value, None).await
+    }
+
+    /// Store a value in the app namespace with an expiry in seconds.
+    pub async fn set_with_ttl(&self, key: &str, value: &[u8], ttl_secs: u64) -> SdkResult<()> {
+        self.write(key, value, Some(ttl_secs)).await
+    }
+
+    /// Encode the existing on-disk envelope and write it under the scoped key.
+    async fn write(&self, key: &str, value: &[u8], ttl_secs: Option<u64>) -> SdkResult<()> {
+        let physical_key = self.key(key)?;
+        let ttl_ms = ttl_secs.map(validate_ttl).transpose()?;
+        let now = now_ms();
+        let envelope = AppKvEnvelope {
+            payload: value.to_vec(),
+            expires_at_ms: ttl_ms.map(|ttl| now.saturating_add(ttl)),
+            updated_at_ms: now,
+        };
+        self.storage
+            .store_session_data(&physical_key, &encode_envelope(&envelope)?)
+            .await
+            .map_err(SdkError::from)
+    }
+
+    /// Load an unexpired value from the app namespace.
+    pub async fn get(&self, key: &str) -> SdkResult<Option<Vec<u8>>> {
+        let physical_key = self.key(key)?;
+        let Some(envelope) = load_existing(self.storage, &physical_key).await? else {
+            return Ok(None);
+        };
+        if envelope
+            .expires_at_ms
+            .is_some_and(|expires_at| now_ms() >= expires_at)
+        {
+            self.storage
+                .delete_session_data(&physical_key)
+                .await
+                .map_err(SdkError::from)?;
+            return Ok(None);
+        }
+        Ok(Some(envelope.payload))
+    }
+
+    /// Update the expiration of an existing value.
+    async fn set_ttl(&self, key: &str, ttl_secs: u64) -> SdkResult<()> {
+        let physical_key = self.key(key)?;
+        let ttl_ms = validate_ttl(ttl_secs)?;
+        let Some(mut envelope) = load_existing(self.storage, &physical_key).await? else {
+            return Err(SdkError::not_found("kv key not found"));
+        };
+        let now = now_ms();
+        envelope.expires_at_ms = Some(now.saturating_add(ttl_ms));
+        envelope.updated_at_ms = now;
+        self.storage
+            .store_session_data(&physical_key, &encode_envelope(&envelope)?)
+            .await
+            .map_err(SdkError::from)
+    }
+
+    /// Remove a key from the app namespace.
+    pub async fn delete(&self, key: &str) -> SdkResult<()> {
+        let physical_key = self.key(key)?;
+        self.storage
+            .delete_session_data(&physical_key)
+            .await
+            .map_err(SdkError::from)
+    }
+}
+
+/// Write a value using the legacy numeric app ID.
 pub async fn kv_set(
     storage: &Arc<dyn StorageManager>,
     app_id: i64,
     key: &str,
     value: &[u8],
 ) -> SdkResult<()> {
-    validate_user_key(key)?;
-    let physical_key = scoped_key(app_id, key);
-    let envelope = AppKvEnvelope {
-        payload: value.to_vec(),
-        expires_at_ms: None,
-        updated_at_ms: now_ms(),
-    };
-    storage
-        .store_session_data(&physical_key, &encode_envelope(&envelope)?)
-        .await
-        .map_err(SdkError::from)
+    AppKv::legacy(storage, app_id).set(key, value).await
 }
 
+/// Write an expiring value using the legacy numeric app ID.
 pub async fn kv_set_with_ttl(
     storage: &Arc<dyn StorageManager>,
     app_id: i64,
@@ -87,74 +174,33 @@ pub async fn kv_set_with_ttl(
     value: &[u8],
     ttl_secs: u64,
 ) -> SdkResult<()> {
-    validate_user_key(key)?;
-    let ttl_ms = validate_ttl(ttl_secs)?;
-    let now = now_ms();
-    let physical_key = scoped_key(app_id, key);
-    let envelope = AppKvEnvelope {
-        payload: value.to_vec(),
-        expires_at_ms: Some(now.saturating_add(ttl_ms)),
-        updated_at_ms: now,
-    };
-    storage
-        .store_session_data(&physical_key, &encode_envelope(&envelope)?)
+    AppKv::legacy(storage, app_id)
+        .set_with_ttl(key, value, ttl_secs)
         .await
-        .map_err(SdkError::from)
 }
 
+/// Load a value using the legacy numeric app ID.
 pub async fn kv_get(
     storage: &Arc<dyn StorageManager>,
     app_id: i64,
     key: &str,
 ) -> SdkResult<Option<Vec<u8>>> {
-    validate_user_key(key)?;
-    let physical_key = scoped_key(app_id, key);
-    let envelope = load_existing(storage, &physical_key).await?;
-    let Some(envelope) = envelope else {
-        return Ok(None);
-    };
-
-    if let Some(expires_at_ms) = envelope.expires_at_ms {
-        if now_ms() >= expires_at_ms {
-            storage
-                .delete_session_data(&physical_key)
-                .await
-                .map_err(SdkError::from)?;
-            return Ok(None);
-        }
-    }
-    Ok(Some(envelope.payload))
+    AppKv::legacy(storage, app_id).get(key).await
 }
 
+/// Change an expiration using the legacy numeric app ID.
 pub async fn kv_set_ttl(
     storage: &Arc<dyn StorageManager>,
     app_id: i64,
     key: &str,
     ttl_secs: u64,
 ) -> SdkResult<()> {
-    validate_user_key(key)?;
-    let ttl_ms = validate_ttl(ttl_secs)?;
-    let physical_key = scoped_key(app_id, key);
-    let existing = load_existing(storage, &physical_key).await?;
-    let Some(mut envelope) = existing else {
-        return Err(SdkError::not_found("kv key not found"));
-    };
-    let now = now_ms();
-    envelope.expires_at_ms = Some(now.saturating_add(ttl_ms));
-    envelope.updated_at_ms = now;
-    storage
-        .store_session_data(&physical_key, &encode_envelope(&envelope)?)
-        .await
-        .map_err(SdkError::from)
+    AppKv::legacy(storage, app_id).set_ttl(key, ttl_secs).await
 }
 
+/// Delete a value using the legacy numeric app ID.
 pub async fn kv_delete(storage: &Arc<dyn StorageManager>, app_id: i64, key: &str) -> SdkResult<()> {
-    validate_user_key(key)?;
-    let physical_key = scoped_key(app_id, key);
-    storage
-        .delete_session_data(&physical_key)
-        .await
-        .map_err(SdkError::from)
+    AppKv::legacy(storage, app_id).delete(key).await
 }
 
 #[cfg(test)]
@@ -204,5 +250,53 @@ mod tests {
             kv_get(&storage, 20, "same-key").await.unwrap(),
             Some(b"b".to_vec())
         );
+    }
+
+    /// Both app and environment scopes preserve the same-key value independently.
+    #[tokio::test]
+    async fn should_isolate_canonical_app_keys_without_changing_legacy_storage() {
+        let first = test_storage();
+        let second = test_storage();
+        let app_a = AppNamespace::new("mp_app_01K99YKXYVF3ER0CQ2VP4SH0ZZ").unwrap();
+        let app_b = AppNamespace::new("mp_app_01K99YKXYVF3ER0CQ2VP4SH0ZY").unwrap();
+        let first_a = AppKv::new(&first, &app_a);
+        let first_b = AppKv::new(&first, &app_b);
+        let second_a = AppKv::new(&second, &app_a);
+        let key = "shared::key";
+
+        kv_set(&first, 1, key, b"legacy").await.unwrap();
+        let legacy_record = first
+            .load_session_data("appkv::v1::1::shared::key")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(decode_envelope(&legacy_record).unwrap().payload, b"legacy");
+        first_a.set(key, b"first-a").await.unwrap();
+        first_b.set(key, b"first-b").await.unwrap();
+        second_a.set(key, b"second-a").await.unwrap();
+        assert_eq!(
+            first_a.get(key).await.unwrap().as_deref(),
+            Some(b"first-a".as_slice())
+        );
+        assert_eq!(
+            first_b.get(key).await.unwrap().as_deref(),
+            Some(b"first-b".as_slice())
+        );
+        assert_eq!(
+            second_a.get(key).await.unwrap().as_deref(),
+            Some(b"second-a".as_slice())
+        );
+        assert_eq!(
+            kv_get(&first, 1, key).await.unwrap().as_deref(),
+            Some(b"legacy".as_slice())
+        );
+        first_a.delete(key).await.unwrap();
+        assert!(first_a.get(key).await.unwrap().is_none());
+        assert!(first_b.get(key).await.unwrap().is_some());
+        assert!(second_a.get(key).await.unwrap().is_some());
+        first_a.set_with_ttl(key, b"expired", 0).await.unwrap();
+        assert!(first_a.get(key).await.unwrap().is_none());
+        assert!(first_b.get(key).await.unwrap().is_some());
+        assert!(second_a.get(key).await.unwrap().is_some());
     }
 }

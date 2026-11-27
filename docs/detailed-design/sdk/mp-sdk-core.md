@@ -305,14 +305,18 @@ pub struct ReadinessVector {
 ## 8. 凭据提供者与命名空间
 
 ```rust
-pub struct AppNamespace { pub app_id: String }   // 规范 appId：取 dist.launch.check 返回的 app_id（别名启动也归一到 mp_app_…，全局唯一）
+pub struct AppNamespace { app_id: String }   // 规范 appId：取 dist.launch.check 返回的 app_id（别名启动也归一到 mp_app_…，全局唯一）
 impl AppNamespace {
+    pub fn new(app_id: &str) -> SdkResult<Self>;   // 校验 mp_app_ 与规范 Crockford UUID
+    pub fn app_id(&self) -> &str;
     pub fn kv_prefix(&self) -> String    { format!("appkv::v1::{}::", self.app_id) }
     pub fn file_dir(&self, root: &Path) -> PathBuf { root.join(&self.app_id) }   // root = 实例 storage_root，实例之间已隔离（P-ENV-ISO）
     pub fn im_scope(&self) -> String     { format!("im::{}", self.app_id) }
     pub fn token_key(&self) -> String    { format!("tok::{}", self.app_id) }
 }
 ```
+
+Rust `AppKv` 从实例存储和已解析的 `AppNamespace` 构造，使用相同的 KV envelope 和 TTL。宿主可以用 `AppKv::new(&instance_storage, &namespace).set("theme", b"dark").await?` 写入应用专属键。已有数值 app ID 调用保留原物理键。
 
 | 面 | CredentialProvider | 持有 | 刷新 |
 |---|---|---|---|

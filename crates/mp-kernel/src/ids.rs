@@ -17,6 +17,8 @@ pub enum PublicIdKind {
     EndUser,
     Host,
     DeviceKey,
+    /// The public identifier of a mini-app.
+    MiniApp,
     ImConversation,
 }
 
@@ -29,6 +31,7 @@ impl PublicIdKind {
             Self::EndUser => "mp_usr_",
             Self::Host => "mp_host_",
             Self::DeviceKey => "mp_dk_",
+            Self::MiniApp => "mp_app_",
             Self::ImConversation => "conv_",
         }
     }
