@@ -53,6 +53,9 @@ pub struct MpSdk {
     pub(crate) tickets: crate::mini_updates::launch::TicketBook,
     #[cfg(feature = "updates")]
     pub(crate) launch_gate: tokio::sync::Mutex<()>,
+    #[cfg(feature = "updates")]
+    pub(crate) bindings: crate::app_session::ApplicationBindings,
+    pub(crate) readiness: tokio::sync::watch::Sender<crate::readiness::ReadinessVector>,
     #[cfg(not(target_arch = "wasm32"))]
     runtime: NativeRuntime,
 }
@@ -313,6 +316,9 @@ impl MpSdkBuilder {
             tickets: Default::default(),
             #[cfg(feature = "updates")]
             launch_gate: Default::default(),
+            #[cfg(feature = "updates")]
+            bindings: Default::default(),
+            readiness: tokio::sync::watch::channel(crate::readiness::ReadinessVector::default()).0,
             #[cfg(not(target_arch = "wasm32"))]
             runtime,
         });

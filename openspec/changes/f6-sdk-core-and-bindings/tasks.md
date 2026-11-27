@@ -55,8 +55,11 @@
 - [x] 4.2 `host_secret` 经 HKDF 派生 `sign_key` 后 `zeroize`；验证内存快照测试中 `host_secret` 原值不可见
   - 证据（2026-11-28）：`should_clear_the_original_host_secret_buffer_after_hkdf` 使用共享签名密钥向量，在释放分配前检查实际原始口令缓冲区的 43 个字节全部为零。解码暂存、派生密钥与错误路径的原始口令均由 `Zeroizing` 持有。
 - [ ] 4.3 实现 `ReadinessVector` 与 `EventKind::Readiness` 推送，`im=Disabled` 返回 9012、`ReauthRequired` 只放行 auth；验证 3 个就绪用例通过
-- [ ] 4.4 实现 `bind_app` 单飞、`AppSession{ns, epoch}`、`unbind_app`，1206 → `account=Unbound`；验证并发 5 次只发一次 `oauth.device.session` 与 1206 用例通过（mock 服务端）
+  - Rust 已提供就绪快照和账户状态订阅。签名 HTTP 契约验证从 Unbound 到 Binding、成功后的 Authenticated，以及 1206 后回到 Unbound。模块门控与 `EventKind::Readiness` 仍待接入。
+- [x] 4.4 实现 `bind_app` 单飞、`AppSession{ns, epoch}`、`unbind_app`，1206 → `account=Unbound`；验证并发 5 次只发一次 `oauth.device.session` 与 1206 用例通过（mock 服务端）
+  - 五路相同绑定共享签发结果或 1206 拒绝。解绑作废旧句柄和票据。重新启动并绑定后得到新代数。已绑定设备可复用平台账户，交互式登录及用户令牌续期由 4.7 跟踪。
 - [ ] 4.5 实现 `AppNamespace`（kv 前缀、文件目录、IM 域、token 键）与跨实例隔离；验证 SC-02 与 `P-ENV-ISO` 双实例用例通过
+  - 原生 `unbind_app` 已验证保留或清除当前应用目录，两种模式均保护相邻应用的文件。应用级 KV、令牌与 IM 持久化仍待装配。
   - 进展（2026-11-28）：`AppNamespace` 使用共享 Crockford UUID 校验并派生 KV、目录、IM 和 token 范围。Rust `AppKv` 复用原有序列化和 TTL，通过同存储跨应用、不同存储同应用、旧数字 ID 兼容及定向删除用例。仍需用实际 `AppSession`、凭据和 IM 持久化完成 SC-02 全链路。
 - [x] 4.6 实现 `DeviceSessionProvider` 与 `ManifestTokenProvider`（过期前 1h 或 3414 重做挑战；`mpmt_` 到期前 7 天轮换）；验证 SC-08 续期用例（可推进时钟）通过。依赖：f3 任务 7.5、7.6、7.7（设备挑战与设备会话）
   - 证据（2026-11-28）：SDK 通过签名 HTTP 合同验证登记、独立 Auth origin 的 Ed25519 证明、五路并发复用、时钟推进至 23 小时和 3414 触发的续期，以及清单令牌进入 7 天窗口后的单次轮换。实际清单轮换路由见 F3 11.7。应用绑定及 1206 就绪状态由 4.4 跟踪。

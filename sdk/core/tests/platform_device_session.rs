@@ -123,6 +123,254 @@ async fn exchange_envelope(
     CapturedRequest { body, headers }
 }
 
+#[cfg(feature = "updates")]
+struct AppBindingFixture {
+    server: TcpListener,
+    sdk: Arc<mp_sdk_core::MpSdk>,
+    host: String,
+    signing_key: zeroize::Zeroizing<[u8; 32]>,
+    signer: Arc<TestSigner>,
+    app_id: String,
+    device_ref: String,
+    user_ref: String,
+    host_user: OpaqueToken,
+    _temp: tempfile::TempDir,
+}
+
+#[cfg(feature = "updates")]
+impl AppBindingFixture {
+    /// Create an isolated SDK and its signed mock distribution and Auth server.
+    async fn new() -> Self {
+        let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let host = GeneratedHostKey::generate().unwrap();
+        let signing_key = derive_sign_key(&host.host_key, &host.secret);
+        let signer = Arc::new(TestSigner(SigningKey::from_bytes(&[41; 32])));
+        let temp = tempfile::tempdir().unwrap();
+        let sdk = MpSdkBuilder::new(MpConfig {
+            host_key: host.host_key.clone(),
+            host_secret: host.secret,
+            base_url: format!("http://{}", server.local_addr().unwrap()),
+            storage_root: temp.path().join("instance"),
+        })
+        .device("application-fixture", "ios", signer.clone())
+        .build()
+        .await
+        .unwrap();
+        Self {
+            server,
+            sdk,
+            host: host.host_key,
+            signing_key,
+            signer,
+            app_id: PublicIdKind::MiniApp.encode(431),
+            device_ref: PublicIdKind::DeviceKey.encode(432),
+            user_ref: PublicIdKind::EndUser.encode(433),
+            host_user: OpaqueToken::generate(TokenPrefix::HostUser).unwrap(),
+            _temp: temp,
+        }
+    }
+
+    /// Issue an authentic launch ticket before exercising application binding.
+    async fn authorize(&self, enroll: bool) -> String {
+        let manifest = OpaqueToken::generate(TokenPrefix::Manifest).unwrap();
+        let ticket = OpaqueToken::generate(TokenPrefix::LaunchTicket).unwrap();
+        let peer = async {
+            if enroll {
+                exchange(&self.server, "/v1/dist/device:register", &self.host, &self.signing_key, json!({
+                    "device_key_ref": self.device_ref,
+                    "manifest_token": manifest.expose(),
+                    "manifest_token_expires_at": (chrono::Utc::now() + chrono::Duration::days(30)).to_rfc3339()
+                })).await;
+            }
+            exchange(&self.server, "/v1/dist/launch:check", &self.host, &self.signing_key, json!({
+                "allowed": true, "app_id": self.app_id, "path": "pages/index",
+                "launch_ticket": ticket.expose(),
+                "ticket_expires_at": (chrono::Utc::now() + chrono::Duration::hours(24)).to_rfc3339(),
+                "capabilities": ["im"], "scopes": ["openid"],
+                "allowed_domains": {"request": [], "download": [], "upload": [], "socket": []}
+            })).await;
+        };
+        let ((), plan) = tokio::time::timeout(Duration::from_secs(5), async {
+            tokio::join!(peer, self.sdk.prepare_launch(&self.app_id))
+        })
+        .await
+        .unwrap();
+        plan.unwrap().ticket.unwrap()
+    }
+
+    /// Check the enrollment proof and respond with the requested Auth outcome.
+    async fn reply_to_binding(&self, status: &str, response: Value) {
+        let raw = [22; 32];
+        let challenge = URL_SAFE_NO_PAD.encode(raw);
+        let request = exchange(
+            &self.server,
+            "/oauth2/device:challenge",
+            &self.host,
+            &self.signing_key,
+            json!({"challenge": challenge, "expires_in": 60}),
+        )
+        .await;
+        assert_eq!(request.body["device_key_ref"], self.device_ref);
+        let request = exchange_envelope(
+            &self.server,
+            "/oauth2/device:session",
+            &self.host,
+            &self.signing_key,
+            status,
+            response,
+        )
+        .await;
+        assert_eq!(request.body["device_key_ref"], self.device_ref);
+        assert_eq!(request.body["challenge"], challenge);
+        assert!(request.body["host_user_token"] == self.host_user.expose());
+        let mut message = raw.to_vec();
+        message.extend_from_slice(b"https://127.0.0.1");
+        let signature = URL_SAFE_NO_PAD
+            .decode(request.body["signature"].as_str().unwrap())
+            .unwrap();
+        self.signer
+            .0
+            .verifying_key()
+            .verify_strict(&message, &Signature::from_slice(&signature).unwrap())
+            .unwrap();
+    }
+}
+
+/// Concurrent binds share one device proof and return one application generation.
+#[cfg(feature = "updates")]
+#[tokio::test]
+async fn should_bind_one_device_session_for_five_identical_app_calls() {
+    use mp_sdk_core::{
+        app_session::BindOptions,
+        readiness::{AccountState, FoundationState},
+    };
+
+    let fixture = AppBindingFixture::new().await;
+    let ticket = fixture.authorize(true).await;
+    assert_eq!(fixture.sdk.readiness().foundation, FoundationState::Ready);
+    assert_eq!(fixture.sdk.readiness().account, AccountState::Unbound);
+    let receipt = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+    let options = BindOptions {
+        launch_ticket: &ticket,
+        host_user_token: Some(fixture.host_user.expose()),
+    };
+    let callers =
+        futures::future::join_all((0..5).map(|_| fixture.sdk.bind_app(&fixture.app_id, options)));
+    let ((), results) = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(
+            fixture.reply_to_binding("200 OK", json!({"code":0,"data":{
+                "device_session":receipt.expose(), "expires_in":86400, "user_ref":fixture.user_ref
+            }})),
+            callers
+        )
+    })
+    .await
+    .unwrap();
+    let sessions: Vec<_> = results.into_iter().map(Result::unwrap).collect();
+    assert_eq!(sessions[0].namespace().app_id(), fixture.app_id);
+    assert_eq!(sessions[0].user_ref().unwrap(), fixture.user_ref);
+    assert_eq!(sessions[0].readiness().unwrap().capabilities, ["im"]);
+    assert_eq!(fixture.sdk.readiness().account, AccountState::Authenticated);
+    assert!(sessions
+        .iter()
+        .all(|session| session.epoch() == sessions[0].epoch()));
+    let app_files = fixture.sdk.storage_root().join(&fixture.app_id);
+    let peer_files = fixture
+        .sdk
+        .storage_root()
+        .join(PublicIdKind::MiniApp.encode(55));
+    for directory in [&app_files, &peer_files] {
+        std::fs::create_dir_all(directory).unwrap();
+        std::fs::write(directory.join("sample"), b"app file").unwrap();
+    }
+    fixture.sdk.unbind_app(&fixture.app_id, true).await.unwrap();
+    assert_eq!(sessions[0].user_ref().unwrap_err().error_code(), 9010);
+    assert!(app_files.join("sample").exists());
+    let new_ticket = fixture.authorize(false).await;
+    let new_session = tokio::time::timeout(
+        Duration::from_secs(5),
+        fixture.sdk.bind_app(
+            &fixture.app_id,
+            BindOptions {
+                launch_ticket: &new_ticket,
+                ..options
+            },
+        ),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert!(new_session.epoch() > sessions[0].epoch());
+    fixture
+        .sdk
+        .unbind_app(&fixture.app_id, false)
+        .await
+        .unwrap();
+    assert_eq!(new_session.user_ref().unwrap_err().error_code(), 9010);
+    assert!(!app_files.exists());
+    assert_eq!(
+        std::fs::read(peer_files.join("sample")).unwrap(),
+        b"app file"
+    );
+}
+
+/// All waiting callers observe the original device quota rejection and the account is unbound.
+#[cfg(feature = "updates")]
+#[tokio::test]
+async fn should_share_device_quota_failure_and_return_to_unbound() {
+    use mp_sdk_core::{app_session::BindOptions, readiness::AccountState};
+
+    let fixture = AppBindingFixture::new().await;
+    let ticket = fixture.authorize(true).await;
+    let options = BindOptions {
+        launch_ticket: &ticket,
+        host_user_token: Some(fixture.host_user.expose()),
+    };
+    let mut events = fixture.sdk.subscribe_readiness();
+    assert_eq!(events.borrow_and_update().account, AccountState::Unbound);
+    let peer = async {
+        let previous = events
+            .wait_for(|state| state.account == AccountState::Binding)
+            .await
+            .unwrap()
+            .clone();
+        assert_eq!(previous.account, AccountState::Binding);
+        fixture
+            .reply_to_binding(
+                "409 Conflict",
+                json!({"code":1206,"message":"device limit"}),
+            )
+            .await;
+    };
+    let calls =
+        futures::future::join_all((0..5).map(|_| fixture.sdk.bind_app(&fixture.app_id, options)));
+    let ((), rejected) =
+        tokio::time::timeout(Duration::from_secs(5), async { tokio::join!(peer, calls) })
+            .await
+            .unwrap();
+    for result in rejected {
+        assert_eq!(result.unwrap_err().error_code(), 1206);
+    }
+    assert_eq!(events.borrow_and_update().account, AccountState::Unbound);
+
+    let receipt = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+    let ((), rebound) = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(
+            fixture.reply_to_binding("200 OK", json!({"code":0,"data":{
+                "device_session":receipt.expose(), "expires_in":86400, "user_ref":fixture.user_ref
+            }})),
+            fixture.sdk.bind_app(&fixture.app_id, options)
+        )
+    })
+    .await
+    .unwrap();
+    assert_eq!(rebound.unwrap().user_ref().unwrap(), fixture.user_ref);
+    assert_eq!(
+        events.borrow_and_update().account,
+        AccountState::Authenticated
+    );
+}
+
 /// A transient rotation failure keeps the unexpired receipt; revoked devices fail closed.
 #[tokio::test]
 async fn should_keep_a_valid_manifest_during_a_temporary_rotation_failure() {

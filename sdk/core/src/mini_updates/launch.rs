@@ -181,7 +181,7 @@ impl TicketBook {
     }
 
     /// Remove cached authorizations superseded by a denial for this app.
-    fn revoke_selector(&self, app_id: &str) -> SdkResult<()> {
+    pub(crate) fn revoke_selector(&self, app_id: &str) -> SdkResult<()> {
         let mut tickets = self.0.lock().map_err(|_| unavailable_ticket_book())?;
         let denied_apps: HashSet<_> = tickets
             .values()
@@ -205,9 +205,20 @@ impl TicketBook {
     ) -> SdkResult<T> {
         let digest = OpaqueToken::presented_hash(TokenPrefix::LaunchTicket, ticket)
             .ok_or_else(ticket_mismatch)?;
+        self.with_digest(&digest, app_id, now, read)
+    }
+
+    /// Check the receipt for an existing handle that retains only a digest.
+    pub(crate) fn with_digest<T>(
+        &self,
+        digest: &[u8; 32],
+        app_id: &str,
+        now: DateTime<Utc>,
+        read: impl FnOnce(&LaunchPolicy) -> T,
+    ) -> SdkResult<T> {
         let tickets = self.0.lock().map_err(|_| unavailable_ticket_book())?;
         let record = tickets
-            .get(&digest)
+            .get(digest)
             .filter(|record| record.applies(app_id, now))
             .ok_or_else(ticket_mismatch)?;
         Ok(read(&record.policy))
@@ -358,7 +369,7 @@ fn unavailable_ticket_book() -> SdkError {
 }
 
 /// Use one public error and a redacted security log for all invalid or foreign receipts.
-fn ticket_mismatch() -> SdkError {
+pub(crate) fn ticket_mismatch() -> SdkError {
     tracing::warn!("launch ticket rejected");
     SdkError::Api {
         code: 1302,

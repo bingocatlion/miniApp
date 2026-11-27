@@ -362,7 +362,7 @@ if let Err(error) = call_platform(device.token()).await {
 }
 ```
 
-`current()` 在服务端有效期剩余一小时内重新签发。收到 3414 时传入被拒绝的会话，并发收到同一旧会话拒绝的调用可以共享新回执。应用绑定时的 1206 就绪转换由 4.4 跟踪。
+`current()` 在服务端有效期剩余一小时内重新签发。收到 3414 时传入被拒绝的会话，并发收到同一旧会话拒绝的调用可以共享新回执。应用绑定收到 1206 时返回原错误，并将账户状态更新为 `Unbound`。
 
 `provider.manifest_tokens().current().await?` 在清单令牌剩余七天或更短时执行签名轮换，并发请求共享成功回执。轮换与设备登记使用同一个 Ed25519 密钥端口，完成后更新实例内的令牌缓存。
 
@@ -382,6 +382,30 @@ if let (Some(ticket), Some(app_id)) = (&plan.ticket, &plan.app_id) {
 ```
 
 SDK 本地票据索引以 SHA-256 摘要记录应用归属、过期时间、审批能力、scope 和域名。在线拒绝时透传 reason 和 action，撤销该 SDK 已识别的应用票据。票据验证失败返回 1302 并记录脱敏信息。在线启动所用的样本含请求、成功和错误信封。 [启动检查样本](../../contracts/fixtures/dist/launch.json) [清单样本](../../contracts/fixtures/dist/manifest.json)
+
+### Rust 应用会话
+
+宿主使用启动回执中的规范 ID 和当前票据绑定应用。宿主映射账户提供 `mphu_`，已绑定平台账户的设备可省略该字段。相同应用、票据与宿主凭据的并发调用共享一次设备会话交换。 `MpSdk::subscribe_readiness()` 提供 SDK 实例状态，`AppSession::readiness()` 同时返回票据批准的应用能力。
+
+```rust,ignore
+use mp_sdk_core::app_session::BindOptions;
+
+let plan = sdk.prepare_launch("demo_app").await?;
+if let (Some(ticket), Some(app_id)) = (&plan.ticket, &plan.app_id) {
+    let session = sdk
+        .bind_app(app_id, BindOptions {
+            launch_ticket: ticket,
+            host_user_token: Some(host_user_token),
+        })
+        .await?;
+    let user_ref = session.user_ref()?;
+    let readiness = session.readiness()?;
+    // 应用绑定结束时保留本地文件。
+    sdk.unbind_app(app_id, true).await?;
+}
+```
+
+解绑作废该应用的句柄和票据。原生宿主传入 `keep_data=false` 会清理该应用在专用存储根下的文件目录。交互式登录、应用 Store 与 IM 生命周期由相应模块接入。
 
 ### IM 凭据交换
 

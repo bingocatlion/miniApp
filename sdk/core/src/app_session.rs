@@ -1,0 +1,374 @@
+//! Application-scoped platform sessions.
+
+use std::{
+    collections::HashMap,
+    fmt,
+    sync::{Arc, Mutex, Weak},
+};
+
+use mp_kernel::ids::{OpaqueToken, TokenPrefix};
+use tokio::sync::{watch, Mutex as AsyncMutex};
+
+use crate::{
+    mini_updates::launch::ticket_mismatch,
+    readiness::{AccountState, ReadinessVector},
+    AppNamespace, MpSdk, SdkError, SdkResult,
+};
+
+/// Authority supplied by the host when binding an admitted mini-app.
+#[derive(Clone, Copy)]
+pub struct BindOptions<'a> {
+    /// The ticket returned for the current container.
+    pub launch_ticket: &'a str,
+    /// Current host-mapped credential. Native devices omit it.
+    pub host_user_token: Option<&'a str>,
+}
+
+/// A bound application handle scoped to a platform SDK instance.
+#[derive(Clone)]
+pub struct AppSession {
+    sdk: Weak<MpSdk>,
+    namespace: AppNamespace,
+    epoch: u64,
+    ticket: [u8; 32],
+}
+
+impl fmt::Debug for AppSession {
+    /// Report the application's public identity and binding generation.
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("AppSession")
+            .field("namespace", &self.namespace)
+            .field("epoch", &self.epoch)
+            .finish_non_exhaustive()
+    }
+}
+
+impl AppSession {
+    /// The canonical application namespace.
+    pub fn namespace(&self) -> &AppNamespace {
+        &self.namespace
+    }
+
+    /// The binding generation for this application handle.
+    pub fn epoch(&self) -> u64 {
+        self.epoch
+    }
+
+    /// Read the public account reference from the current binding.
+    pub fn user_ref(&self) -> SdkResult<String> {
+        let sdk = self.sdk.upgrade().ok_or_else(inactive_session)?;
+        let user = sdk.bindings.user(&self.namespace, self.epoch)?;
+        self.verify_ticket(&sdk)?;
+        Ok(user)
+    }
+
+    /// Report the host readiness axes together with this ticket's app capabilities.
+    pub fn readiness(&self) -> SdkResult<ReadinessVector> {
+        let sdk = self.sdk.upgrade().ok_or_else(inactive_session)?;
+        sdk.bindings.user(&self.namespace, self.epoch)?;
+        let capabilities = sdk.tickets.with_digest(
+            &self.ticket,
+            self.namespace.app_id(),
+            crate::time::utc_now(),
+            |policy| policy.capabilities.clone(),
+        )?;
+        Ok(ReadinessVector {
+            capabilities,
+            ..sdk.readiness()
+        })
+    }
+
+    /// Verify that the container is still allowed to use the bound application.
+    fn verify_ticket(&self, sdk: &MpSdk) -> SdkResult<()> {
+        sdk.tickets.with_digest(
+            &self.ticket,
+            self.namespace.app_id(),
+            crate::time::utc_now(),
+            |_| (),
+        )
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct ApplicationBindings {
+    state: Mutex<BindingState>,
+    // A device cannot publish two platform account changes simultaneously.
+    device_gate: Arc<AsyncMutex<()>>,
+}
+
+#[derive(Default)]
+struct BindingState {
+    account: Option<String>,
+    next_epoch: u64,
+    epochs: HashMap<AppNamespace, u64>,
+    flights: HashMap<BindKey, Weak<BindFlight>>,
+}
+
+#[derive(Clone, Eq, Hash, PartialEq)]
+struct BindKey {
+    app: AppNamespace,
+    ticket: [u8; 32],
+    host_user: Option<[u8; 32]>,
+}
+
+#[derive(Default)]
+struct BindFlight {
+    result: watch::Sender<Option<SdkResult<AppSession>>>,
+}
+
+struct BindLeader<'a> {
+    registry: &'a ApplicationBindings,
+    key: BindKey,
+    flight: Arc<BindFlight>,
+}
+
+impl BindLeader<'_> {
+    /// Complete the flight with the same success or error for every caller.
+    fn finish(self, outcome: SdkResult<AppSession>) -> SdkResult<AppSession> {
+        self.flight.result.send_replace(Some(outcome.clone()));
+        outcome
+    }
+}
+
+impl Drop for BindLeader<'_> {
+    /// Release waiters even if the initiating host future was cancelled.
+    fn drop(&mut self) {
+        if self.flight.result.borrow().is_none() {
+            self.flight
+                .result
+                .send_replace(Some(Err(SdkError::OperationCancelled)));
+        }
+        if let Ok(mut state) = self.registry.state.lock() {
+            state.flights.remove(&self.key);
+        }
+    }
+}
+
+impl ApplicationBindings {
+    /// Start a new account operation or subscribe to an identical in-flight request.
+    fn enter(&self, key: BindKey) -> SdkResult<(Arc<BindFlight>, Option<BindLeader<'_>>)> {
+        let mut state = self.state.lock().map_err(|_| registry_unavailable())?;
+        if let Some(existing) = state.flights.get(&key).and_then(Weak::upgrade) {
+            return Ok((existing, None));
+        }
+        let flight = Arc::new(BindFlight::default());
+        state.flights.insert(key.clone(), Arc::downgrade(&flight));
+        Ok((
+            flight.clone(),
+            Some(BindLeader {
+                registry: self,
+                key,
+                flight,
+            }),
+        ))
+    }
+
+    /// Allocate an app epoch and invalidate other bindings if the device switched accounts.
+    fn publish(&self, app: &AppNamespace, account: &str) -> SdkResult<u64> {
+        let mut state = self.state.lock().map_err(|_| registry_unavailable())?;
+        if state.account.as_deref() != Some(account) {
+            state.epochs.clear();
+            state.account = Some(account.to_owned());
+        }
+        if let Some(epoch) = state.epochs.get(app) {
+            return Ok(*epoch);
+        }
+        let epoch = state
+            .next_epoch
+            .checked_add(1)
+            .ok_or_else(registry_unavailable)?;
+        state.next_epoch = epoch;
+        state.epochs.insert(app.clone(), epoch);
+        Ok(epoch)
+    }
+
+    /// Return the bound user only if this application's generation is current.
+    fn user(&self, app: &AppNamespace, epoch: u64) -> SdkResult<String> {
+        let state = self.state.lock().map_err(|_| registry_unavailable())?;
+        if state.epochs.get(app) != Some(&epoch) {
+            return Err(inactive_session());
+        }
+        state.account.clone().ok_or_else(inactive_session)
+    }
+
+    /// Remove exactly the requested application; report whether the account still has bindings.
+    fn remove(&self, app: &AppNamespace) -> SdkResult<bool> {
+        let mut state = self.state.lock().map_err(|_| registry_unavailable())?;
+        state.epochs.remove(app);
+        if state.epochs.is_empty() {
+            state.account = None;
+        }
+        Ok(state.account.is_some())
+    }
+}
+
+struct PendingAccount<'a> {
+    sdk: &'a MpSdk,
+    failed_state: Option<AccountState>,
+}
+
+impl PendingAccount<'_> {
+    /// Publish successful authentication without invalidating the new generation.
+    fn authenticated(mut self) {
+        self.failed_state = None;
+        self.sdk.set_account_state(AccountState::Authenticated);
+    }
+}
+
+impl Drop for PendingAccount<'_> {
+    /// Reject stale account handles when device renewal fails or is abandoned.
+    fn drop(&mut self) {
+        if let Some(account) = self.failed_state {
+            if let Ok(mut state) = self.sdk.bindings.state.lock() {
+                state.account = None;
+                state.epochs.clear();
+            }
+            self.sdk.set_account_state(account);
+        }
+    }
+}
+
+impl MpSdk {
+    /// Establish a session for the canonical app admitted by the launch ticket.
+    pub async fn bind_app(
+        self: &Arc<Self>,
+        app_id: &str,
+        options: BindOptions<'_>,
+    ) -> SdkResult<AppSession> {
+        let namespace = AppNamespace::new(app_id)?;
+        self.verify_launch_ticket(options.launch_ticket, app_id)?;
+        let ticket = OpaqueToken::presented_hash(TokenPrefix::LaunchTicket, options.launch_ticket)
+            .ok_or_else(ticket_mismatch)?;
+        let host_user = options
+            .host_user_token
+            .map(|token| {
+                OpaqueToken::presented_hash(TokenPrefix::HostUser, token)
+                    .ok_or_else(|| SdkError::AuthenticationError("invalid host user token".into()))
+            })
+            .transpose()?;
+        let (flight, leader) = self.bindings.enter(BindKey {
+            app: namespace.clone(),
+            ticket,
+            host_user,
+        })?;
+        if let Some(leader) = leader {
+            let result = self
+                .bind_once(namespace, ticket, options.host_user_token)
+                .await;
+            return leader.finish(result);
+        }
+        let mut result = flight.result.subscribe();
+        let completed = result
+            .wait_for(Option::is_some)
+            .await
+            .map_err(|_| registry_unavailable())?;
+        completed.clone().ok_or_else(registry_unavailable)?
+    }
+
+    /// Perform the platform device proof and record the resulting binding once.
+    async fn bind_once(
+        self: &Arc<Self>,
+        namespace: AppNamespace,
+        ticket: [u8; 32],
+        host_user_token: Option<&str>,
+    ) -> SdkResult<AppSession> {
+        let _turn = self.bindings.device_gate.lock().await;
+        let verify = || {
+            self.tickets
+                .with_digest(&ticket, namespace.app_id(), crate::time::utc_now(), |_| ())
+        };
+        verify()?;
+        let device = self.device_sessions()?;
+        self.set_account_state(AccountState::Binding);
+        let mut pending = PendingAccount {
+            sdk: self,
+            failed_state: Some(AccountState::Unbound),
+        };
+        let authenticated = match device.current(host_user_token).await {
+            Ok(session) => session,
+            Err(error) => {
+                if error.error_code() == 3414 {
+                    pending.failed_state = Some(AccountState::ReauthRequired);
+                }
+                return Err(error);
+            }
+        };
+        let account = authenticated.user_ref().ok_or_else(|| SdkError::Api {
+            code: 9011,
+            message: "platform account not bound".into(),
+        })?;
+        verify()?;
+        let epoch = self.bindings.publish(&namespace, account)?;
+        pending.authenticated();
+        tracing::debug!(epoch, "platform application session bound");
+        Ok(AppSession {
+            sdk: Arc::downgrade(self),
+            namespace,
+            epoch,
+            ticket,
+        })
+    }
+
+    /// Close this application's binding and optionally clear its local file directory.
+    pub async fn unbind_app(&self, app_id: &str, keep_data: bool) -> SdkResult<()> {
+        let namespace = AppNamespace::new(app_id)?;
+        let turn = self.bindings.device_gate.clone().lock_owned().await;
+        if !self.bindings.remove(&namespace)? {
+            self.set_account_state(AccountState::Unbound);
+        }
+        self.tickets.revoke_selector(app_id)?;
+
+        #[cfg(not(target_arch = "wasm32"))]
+        if !keep_data {
+            let root = self.storage_root().to_owned();
+            return self
+                .runtime()
+                .spawn_blocking(move || {
+                    let _turn = turn;
+                    remove_app_files(&root, &namespace)
+                })
+                .await
+                .map_err(|_| storage_cleanup_error())?;
+        }
+        #[cfg(target_arch = "wasm32")]
+        let _ = keep_data;
+        drop(turn);
+        Ok(())
+    }
+}
+
+/// Remove only the canonical application's directory under the configured root.
+#[cfg(not(target_arch = "wasm32"))]
+fn remove_app_files(root: &std::path::Path, app: &AppNamespace) -> SdkResult<()> {
+    use std::io::ErrorKind;
+    match std::fs::canonicalize(root) {
+        Ok(canonical) if canonical == root => {}
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
+        _ => return Err(storage_cleanup_error()),
+    }
+    match std::fs::remove_dir_all(app.file_dir(root)) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
+        Err(_) => Err(storage_cleanup_error()),
+    }
+}
+
+/// Report an application cleanup failure without exposing local paths.
+#[cfg(not(target_arch = "wasm32"))]
+fn storage_cleanup_error() -> SdkError {
+    SdkError::StorageError("could not clear the application file directory".into())
+}
+
+/// Report unavailable application binding state without identifiers.
+fn registry_unavailable() -> SdkError {
+    SdkError::Internal("application binding registry unavailable".into())
+}
+
+/// Use the platform's initialization code for an invalidated binding.
+fn inactive_session() -> SdkError {
+    SdkError::Api {
+        code: 9010,
+        message: "application session is no longer bound".into(),
+    }
+}

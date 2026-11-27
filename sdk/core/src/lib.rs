@@ -57,6 +57,8 @@ pub mod animation;
 pub mod api_client;
 pub mod app_kv;
 pub mod app_namespace;
+#[cfg(feature = "updates")]
+pub mod app_session;
 pub mod auth;
 pub mod cache;
 pub mod callbacks;
@@ -109,6 +111,7 @@ pub mod mini_updates;
 pub mod p2p;
 pub mod platform_adapter;
 mod platform_http;
+pub mod readiness;
 #[cfg(feature = "im")]
 pub mod sdk_api;
 #[cfg(feature = "im")]
