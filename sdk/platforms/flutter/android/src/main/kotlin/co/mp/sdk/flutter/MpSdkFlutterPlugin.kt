@@ -3,6 +3,7 @@ package co.mp.sdk.flutter
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import co.mp.sdk.FileTransferConnectionConfig
 import co.mp.sdk.FileTransportMode
 import co.mp.sdk.SdkClient
 import co.mp.sdk.SdkConfig
@@ -14,12 +15,20 @@ import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 class MpSdkFlutterPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
   private lateinit var channel: MethodChannel
   private lateinit var context: Context
   private val explicitPeerCandidates: MutableMap<Long, List<Long>> = mutableMapOf()
   private var sdkClient: SdkClient? = null
+  private val lifecycleScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+  private val lifecycleMutex = Mutex()
   private var runtimeInitialized = false
 
   override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
@@ -42,17 +51,17 @@ class MpSdkFlutterPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
           result.error("RUNTIME_INITIALIZATION_ERROR", "Failed to initialize Android runtime: ${e.message}", null)
         }
       }
-      "initializePlatform" -> {
+      "initializePlatform" -> lifecycleScope.launch {
         try {
-          initializePlatform(call.arguments as? Map<*, *>)
+          lifecycleMutex.withLock { initializePlatform(call.arguments as? Map<*, *>) }
           result.success(null)
         } catch (e: Exception) {
           result.error("INITIALIZATION_ERROR", "Failed to initialize platform: ${e.message}", null)
         }
       }
-      "cleanupPlatform" -> {
+      "cleanupPlatform" -> lifecycleScope.launch {
         try {
-          cleanupPlatform()
+          lifecycleMutex.withLock { cleanupPlatform() }
           result.success(null)
         } catch (e: Exception) {
           result.error("CLEANUP_ERROR", "Failed to cleanup platform: ${e.message}", null)
@@ -142,7 +151,8 @@ class MpSdkFlutterPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     return dir.absolutePath
   }
 
-  private fun initializePlatform(arguments: Map<*, *>?) {
+  /** Prepares storage and starts the native client in call order. */
+  private suspend fun initializePlatform(arguments: Map<*, *>?) {
     val runtimeStatus = initializePlatformRuntime()
     if (runtimeStatus["initialized"] != true) {
       throw IllegalStateException(runtimeStatus["error"]?.toString() ?: "Android runtime initialization failed")
@@ -157,13 +167,20 @@ class MpSdkFlutterPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     if (sdkClient == null) {
       val config = makeSdkConfig(arguments, storagePath)
       val client = createClient(config)
-      client.initialize()
-      sdkClient = client
+      try {
+        client.initialize()
+        sdkClient = client
+      } catch (error: Throwable) {
+        client.destroy()
+        throw error
+      }
     }
   }
 
-  private fun cleanupPlatform() {
+  /** Waits for native shutdown before releasing the client. */
+  private suspend fun cleanupPlatform() {
     val client = sdkClient
+    sdkClient = null
     if (client != null) {
       try {
         client.shutdown()
@@ -172,7 +189,6 @@ class MpSdkFlutterPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
       } finally {
         client.destroy()
       }
-      sdkClient = null
     }
     explicitPeerCandidates.clear()
   }
@@ -190,10 +206,12 @@ class MpSdkFlutterPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
   }
 
   private fun cleanupPlatformSilently() {
-    try {
-      cleanupPlatform()
-    } catch (_: Exception) {
-      // Ignore detach cleanup errors.
+    lifecycleScope.launch {
+      try {
+        lifecycleMutex.withLock { cleanupPlatform() }
+      } catch (_: Exception) {
+        // Ignore detach cleanup errors.
+      }
     }
   }
 
@@ -298,6 +316,7 @@ class MpSdkFlutterPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
       enableCrashReporting = false,
       preferredStorageBackend = StorageBackendType.SQLITE,
       fileTransportMode = FileTransportMode.AUTO,
+      fileTransferConnections = FileTransferConnectionConfig(4u, 30_000uL, 300_000uL),
       storageEncryptionKeySize = 256uL,
       enableStorageCompression = false,
       maxRetryAttempts = 3u,

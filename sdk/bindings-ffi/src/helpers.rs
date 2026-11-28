@@ -2,7 +2,7 @@
 //!
 //! This module provides helper types that are exposed through the UniFFI interface.
 
-use crate::error::FfiResult;
+use crate::error::{convert_result, FfiResult};
 use crate::messaging::{
     ffi_storage_layout, ffi_updates_storage_backend, parse_auth_json_token, parse_user_id,
     prepare_ffi_storage_dir, resolve_protocol_ws_url, TextAuthWsRpcTransport,
@@ -16,7 +16,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::sync::RwLock;
+use tokio::sync::{Mutex, RwLock};
 
 /// Logging level enumeration
 #[derive(Debug, Clone)]
@@ -1325,7 +1325,7 @@ impl From<SdkConfig> for core::SdkConfig {
 }
 
 /// Main SDK client wrapper
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct SdkClient {
     runtime: InstanceRuntime,
     inner: Arc<RwLock<Option<core::SdkClient>>>,
@@ -1338,6 +1338,7 @@ pub struct SdkClient {
     update_listener: Arc<RwLock<Option<Arc<CoreUpdateListenerAdapter>>>>,
     lifecycle_state: Arc<RwLock<SdkLifecycleState>>,
     lifecycle_policy: Arc<RwLock<SdkLifecyclePolicy>>,
+    lifecycle_operation: Arc<Mutex<()>>,
     hard_pause_task: Arc<RwLock<Option<tokio::task::JoinHandle<()>>>>,
     callback_dispatch_enabled: Arc<AtomicBool>,
 }
@@ -1370,6 +1371,7 @@ impl SdkClient {
             update_listener: Arc::new(RwLock::new(None)),
             lifecycle_state: Arc::new(RwLock::new(SdkLifecycleState::Active)),
             lifecycle_policy: Arc::new(RwLock::new(SdkLifecyclePolicy::default())),
+            lifecycle_operation: Arc::new(Mutex::new(())),
             hard_pause_task: Arc::new(RwLock::new(None)),
             callback_dispatch_enabled: Arc::new(AtomicBool::new(true)),
         }
@@ -1399,76 +1401,91 @@ impl SdkClient {
     ) -> Result<(), core::SdkError> {
         let request_start = std::time::Instant::now();
         let mut inner_guard = inner.write().await;
-        if let Some(mut client) = inner_guard.take() {
-            client.shutdown().await?;
-        }
-        drop(inner_guard);
-
+        let client = inner_guard.take();
         *initialized.write().await = false;
         *initialized_at.write().await = None;
+        drop(inner_guard);
+        let result = if let Some(mut client) = client {
+            client.shutdown().await
+        } else {
+            Ok(())
+        };
 
         let mut net = network_state.write().await;
-        net.record_request(0, 0, request_start.elapsed().as_secs_f64() * 1000.0, true);
-        Ok(())
+        net.record_request(
+            0,
+            0,
+            request_start.elapsed().as_secs_f64() * 1000.0,
+            result.is_ok(),
+        );
+        result
     }
 
-    /// Initialize the SDK client
-    pub fn initialize(&self) -> FfiResult<()> {
-        let inner = self.inner.clone();
-        let config = self.config.clone();
-        let initialized = self.initialized.clone();
-        let initialized_at = self.initialized_at.clone();
-        let network_state = self.network_state.clone();
+    /// Runs a lifecycle transition to completion without overlapping another transition.
+    async fn run_lifecycle_change<F, Job>(&self, change: F) -> FfiResult<()>
+    where
+        F: FnOnce(SdkClient) -> Job + Send + 'static,
+        Job: std::future::Future<Output = Result<(), core::SdkError>> + Send,
+    {
+        let client = self.clone();
+        let result = self
+            .runtime
+            .run_to_completion(async move {
+                let _operation = client.lifecycle_operation.clone().lock_owned().await;
+                change(client).await
+            })
+            .await?;
+        convert_result(result)
+    }
 
-        self.executor().block_on(async move {
-            let config_snapshot = config.read().await.clone();
-            let core_config = core::SdkConfig::from(config_snapshot);
-            let request_start = std::time::Instant::now();
-            let mut client = core::SdkClient::new(core_config).await?;
-            client.initialize().await?;
+    /// Initializes the SDK on the instance runtime.
+    pub async fn initialize(&self) -> FfiResult<()> {
+        self.run_lifecycle_change(|client| async move { client.initialize_core().await })
+            .await
+    }
 
-            let mut inner_guard = inner.write().await;
-            *inner_guard = Some(client);
+    /// Starts the core while the lifecycle operation is held.
+    async fn initialize_core(&self) -> Result<(), core::SdkError> {
+        let config_snapshot = self.config.read().await.clone();
+        let core_config = core::SdkConfig::from(config_snapshot);
+        let request_start = std::time::Instant::now();
+        let mut client = core::SdkClient::new(core_config).await?;
+        client.initialize().await?;
 
-            let mut init_guard = initialized.write().await;
-            *init_guard = true;
+        let mut inner = self.inner.write().await;
+        *self.initialized.write().await = true;
+        *self.initialized_at.write().await = Some(now_ms());
+        self.network_state.write().await.record_request(
+            0,
+            0,
+            request_start.elapsed().as_secs_f64() * 1000.0,
+            true,
+        );
+        *inner = Some(client);
+        drop(inner);
 
-            let mut start_guard = initialized_at.write().await;
-            *start_guard = Some(now_ms());
-
-            let mut net = network_state.write().await;
-            net.record_request(0, 0, request_start.elapsed().as_secs_f64() * 1000.0, true);
-
-            Ok::<(), core::SdkError>(())
-        })?;
-
+        self.cancel_hard_pause().await;
         self.callback_dispatch_enabled
             .store(true, Ordering::Relaxed);
-        let lifecycle_state = self.lifecycle_state.clone();
-        let hard_pause_task = self.hard_pause_task.clone();
-        self.executor().block_on(async move {
-            if let Some(handle) = hard_pause_task.write().await.take() {
-                handle.abort();
-            }
-            *lifecycle_state.write().await = SdkLifecycleState::Active;
-        });
-
+        *self.lifecycle_state.write().await = SdkLifecycleState::Active;
         Ok(())
     }
 
-    /// Initialize with additional options
-    pub fn initialize_with_options(
+    /// Applies additional options before starting the SDK.
+    pub async fn initialize_with_options(
         &self,
         options: Option<HashMap<String, String>>,
     ) -> FfiResult<()> {
-        if let Some(options_map) = options {
-            let config = self.config.clone();
-            self.executor().block_on(async move {
-                let mut guard = config.write().await;
-                apply_config_updates(&mut guard, &options_map)
-            })?;
-        }
-        self.initialize()
+        self.run_lifecycle_change(move |client| async move {
+            if let Some(options) = options {
+                let mut config = client.config.write().await;
+                let mut updated = config.clone();
+                apply_config_updates(&mut updated, &options)?;
+                *config = updated;
+            }
+            client.initialize_core().await
+        })
+        .await
     }
 
     /// Set or clear SDK updates listener.
@@ -1653,13 +1670,8 @@ impl SdkClient {
         })
     }
 
-    /// Get the authentication manager
-    pub fn get_auth_manager(&self) -> FfiResult<Arc<crate::auth::AuthManager>> {
-        self.executor().block_on(self.auth_manager_handle())
-    }
-
     /// Retrieves the active instance's authentication handle.
-    async fn auth_manager_handle(&self) -> FfiResult<Arc<crate::auth::AuthManager>> {
+    pub async fn get_auth_manager(&self) -> FfiResult<Arc<crate::auth::AuthManager>> {
         let inner = self.inner.read().await;
         let client = inner.as_ref().ok_or(core::SdkError::NotInitialized)?;
         let auth_manager = client.auth_manager()?.clone();
@@ -1672,7 +1684,7 @@ impl SdkClient {
 
     /// Initializes a file manager using the active SDK instance.
     pub async fn get_file_manager(&self) -> FfiResult<Arc<crate::file::FileManager>> {
-        let auth_manager = self.auth_manager_handle().await?;
+        let auth_manager = self.get_auth_manager().await?;
         let api_endpoint = self.config.read().await.api_endpoint.clone();
         let file_client = crate::file::FileClient::new(api_endpoint, auth_manager)?;
         crate::file::FileManager::create(Arc::new(file_client))
@@ -1847,83 +1859,64 @@ impl SdkClient {
         }
     }
 
-    /// Check if the SDK is ready
-    pub fn is_ready(&self) -> bool {
-        let inner = self.inner.clone();
-
-        self.executor().block_on(async move {
-            let inner_guard = inner.read().await;
-            inner_guard
-                .as_ref()
-                .map(|client| client.is_ready())
-                .unwrap_or(false)
-        })
+    /// Reports whether the active core client is ready.
+    pub async fn is_ready(&self) -> bool {
+        self.inner
+            .read()
+            .await
+            .as_ref()
+            .is_some_and(|client| client.is_ready())
     }
 
-    /// Check if the SDK is initialized
-    pub fn is_initialized(&self) -> bool {
-        let initialized = self.initialized.clone();
-
-        self.executor().block_on(async move {
-            let init_guard = initialized.read().await;
-            *init_guard
-        })
+    /// Reports whether the SDK has finished initialization.
+    pub async fn is_initialized(&self) -> bool {
+        *self.initialized.read().await
     }
 
-    /// Shutdown the SDK
-    pub fn shutdown(&self) -> FfiResult<()> {
-        let inner = self.inner.clone();
-        let initialized = self.initialized.clone();
-        let initialized_at = self.initialized_at.clone();
-        let network_state = self.network_state.clone();
-        let lifecycle_state = self.lifecycle_state.clone();
-        let hard_pause_task = self.hard_pause_task.clone();
+    /// Shuts down the instance and waits for its state to settle.
+    pub async fn shutdown(&self) -> FfiResult<()> {
+        self.run_lifecycle_change(|client| async move { client.shutdown_core().await })
+            .await
+    }
 
+    /// Tears down the core while the lifecycle operation is held.
+    async fn shutdown_core(&self) -> Result<(), core::SdkError> {
         self.callback_dispatch_enabled
             .store(false, Ordering::Relaxed);
-
-        let result = self.executor().block_on(async move {
-            if let Some(handle) = hard_pause_task.write().await.take() {
-                handle.abort();
-            }
-            *lifecycle_state.write().await = SdkLifecycleState::ShuttingDown;
-            let request_start = std::time::Instant::now();
-            let client = inner.write().await.take();
-            let result = match client {
-                Some(mut client) => client.shutdown().await,
-                None => Ok(()),
-            };
-
-            let mut init_guard = initialized.write().await;
-            *init_guard = false;
-
-            let mut start_guard = initialized_at.write().await;
-            *start_guard = None;
-
-            let mut net = network_state.write().await;
-            net.record_request(
-                0,
-                0,
-                request_start.elapsed().as_secs_f64() * 1000.0,
-                result.is_ok(),
-            );
-            *lifecycle_state.write().await = SdkLifecycleState::Active;
-
-            result
-        });
-
+        self.cancel_hard_pause().await;
+        *self.lifecycle_state.write().await = SdkLifecycleState::ShuttingDown;
+        let result = Self::hard_pause_shutdown_core(
+            self.inner.clone(),
+            self.initialized.clone(),
+            self.initialized_at.clone(),
+            self.network_state.clone(),
+        )
+        .await;
+        *self.lifecycle_state.write().await = SdkLifecycleState::Active;
         self.callback_dispatch_enabled
             .store(true, Ordering::Relaxed);
-        result?;
-        Ok(())
+        result
     }
 
-    /// Restart the SDK
-    pub fn restart(&self) -> FfiResult<()> {
-        if self.is_initialized() {
-            self.shutdown()?;
+    /// Cancels an escalation timer while the lifecycle operation is held.
+    async fn cancel_hard_pause(&self) {
+        if let Some(handle) = self.hard_pause_task.write().await.take() {
+            handle.abort();
         }
-        self.initialize()
+    }
+
+    /// Restarts the SDK as one lifecycle operation.
+    pub async fn restart(&self) -> FfiResult<()> {
+        self.run_lifecycle_change(|client| async move { client.restart_core().await })
+            .await
+    }
+
+    /// Stops and starts the core without interleaving another transition.
+    async fn restart_core(&self) -> Result<(), core::SdkError> {
+        if self.is_initialized().await {
+            self.shutdown_core().await?;
+        }
+        self.initialize_core().await
     }
 
     /// Get the current configuration
@@ -1933,40 +1926,52 @@ impl SdkClient {
             .block_on(async move { config.read().await.clone() })
     }
 
-    /// Update configuration
-    pub fn update_config(&self, new_config: SdkConfig) -> FfiResult<()> {
-        let config = self.config.clone();
-        self.executor().block_on(async move {
-            let mut guard = config.write().await;
-            *guard = new_config;
-        });
+    /// Updates configuration and restarts a running SDK as one operation.
+    pub async fn update_config(&self, new_config: SdkConfig) -> FfiResult<()> {
+        self.run_lifecycle_change(move |client| async move {
+            client.set_config_and_restart(new_config).await
+        })
+        .await
+    }
 
-        if self.is_initialized() {
-            self.restart()?;
+    /// Applies a configuration while the lifecycle operation is held.
+    async fn set_config_and_restart(&self, config: SdkConfig) -> Result<(), core::SdkError> {
+        *self.config.write().await = config;
+        if self.is_initialized().await {
+            self.restart_core().await?;
         }
-
         Ok(())
     }
 
-    /// Update configuration partially
-    pub fn update_config_partial(&self, config_updates: HashMap<String, String>) -> FfiResult<()> {
-        let config = self.config.clone();
-        let changed = self.executor().block_on(async move {
-            let mut guard = config.write().await;
-            apply_config_updates(&mut guard, &config_updates)
-        })?;
-
-        if changed && self.is_initialized() {
-            self.restart()?;
-        }
-        Ok(())
+    /// Validates and applies partial updates before restarting a running SDK.
+    pub async fn update_config_partial(
+        &self,
+        config_updates: HashMap<String, String>,
+    ) -> FfiResult<()> {
+        self.run_lifecycle_change(move |client| async move {
+            let changed = {
+                let mut config = client.config.write().await;
+                let mut updated = config.clone();
+                let changed = apply_config_updates(&mut updated, &config_updates)?;
+                *config = updated;
+                changed
+            };
+            if changed && client.is_initialized().await {
+                client.restart_core().await?;
+            }
+            Ok(())
+        })
+        .await
     }
 
     /// Get health status
-    pub fn get_health_status(&self) -> FfiResult<HashMap<String, String>> {
+    pub async fn get_health_status(&self) -> FfiResult<HashMap<String, String>> {
         let mut status = HashMap::new();
-        status.insert("initialized".to_string(), self.is_initialized().to_string());
-        status.insert("ready".to_string(), self.is_ready().to_string());
+        status.insert(
+            "initialized".to_string(),
+            self.is_initialized().await.to_string(),
+        );
+        status.insert("ready".to_string(), self.is_ready().await.to_string());
         status.insert("version".to_string(), env!("CARGO_PKG_VERSION").to_string());
         Ok(status)
     }
@@ -2017,146 +2022,114 @@ impl SdkClient {
     }
 
     /// Run health check
-    pub fn run_health_check(&self) -> FfiResult<()> {
-        if !self.is_initialized() {
+    pub async fn run_health_check(&self) -> FfiResult<()> {
+        if !self.is_initialized().await {
             return Err(crate::error::SdkError::NotInitialized);
         }
 
-        if !self.is_ready() {
+        if !self.is_ready().await {
             return Err(crate::error::SdkError::Internal);
         }
 
         Ok(())
     }
 
-    /// Enter app background with staged pause policy.
-    pub fn on_app_background(&self) -> FfiResult<()> {
-        let executor = self.executor().clone();
+    /// Enters app background and schedules escalation according to the pause policy.
+    pub async fn on_app_background(&self) -> FfiResult<()> {
+        self.run_lifecycle_change(|client| async move {
+            if matches!(
+                *client.lifecycle_state.read().await,
+                SdkLifecycleState::SoftPaused
+                    | SdkLifecycleState::HardPaused
+                    | SdkLifecycleState::ShuttingDown
+            ) {
+                return Ok(());
+            }
+
+            client.cancel_hard_pause().await;
+            *client.lifecycle_state.write().await = SdkLifecycleState::SoftPaused;
+            client
+                .callback_dispatch_enabled
+                .store(false, Ordering::Relaxed);
+            let policy = client.lifecycle_policy.read().await.clone();
+            if policy.auto_hard_pause {
+                client
+                    .schedule_hard_pause(policy.soft_pause_window_secs.max(1))
+                    .await;
+            }
+            Ok(())
+        })
+        .await
+    }
+
+    /// Schedules escalation without holding the instance runtime alive.
+    async fn schedule_hard_pause(&self, seconds: u64) {
         let lifecycle_state = self.lifecycle_state.clone();
-        let lifecycle_policy = self.lifecycle_policy.clone();
-        let hard_pause_task = self.hard_pause_task.clone();
-        let callback_dispatch_enabled = self.callback_dispatch_enabled.clone();
+        let operation = self.lifecycle_operation.clone();
         let inner = self.inner.clone();
         let initialized = self.initialized.clone();
         let initialized_at = self.initialized_at.clone();
         let network_state = self.network_state.clone();
-
-        self.executor().block_on(async move {
+        let handle = self.executor().spawn(async move {
+            tokio::time::sleep(Duration::from_secs(seconds)).await;
+            let _operation = operation.lock().await;
+            if !matches!(*lifecycle_state.read().await, SdkLifecycleState::SoftPaused) {
+                return;
+            }
+            if let Err(err) =
+                Self::hard_pause_shutdown_core(inner, initialized, initialized_at, network_state)
+                    .await
             {
-                let state = lifecycle_state.read().await;
-                if matches!(
-                    *state,
-                    SdkLifecycleState::SoftPaused
-                        | SdkLifecycleState::HardPaused
-                        | SdkLifecycleState::ShuttingDown
-                ) {
-                    return Ok::<(), crate::error::SdkError>(());
+                tracing::warn!("hard pause shutdown failed: {err}");
+            }
+            *lifecycle_state.write().await = SdkLifecycleState::HardPaused;
+        });
+        *self.hard_pause_task.write().await = Some(handle);
+    }
+
+    /// Enters app foreground and resumes the SDK according to its policy.
+    pub async fn on_app_foreground(&self) -> FfiResult<()> {
+        self.run_lifecycle_change(|client| async move {
+            client.cancel_hard_pause().await;
+            let auto_resume = client.lifecycle_policy.read().await.auto_resume;
+            let was_hard_paused = {
+                let mut state = client.lifecycle_state.write().await;
+                let was_hard_paused = matches!(*state, SdkLifecycleState::HardPaused);
+                *state = SdkLifecycleState::Resuming;
+                was_hard_paused
+            };
+            if was_hard_paused && auto_resume && !client.is_initialized().await {
+                if let Err(error) = client.initialize_core().await {
+                    *client.lifecycle_state.write().await = SdkLifecycleState::HardPaused;
+                    return Err(error);
                 }
             }
 
-            if let Some(handle) = hard_pause_task.write().await.take() {
-                handle.abort();
-            }
-            *lifecycle_state.write().await = SdkLifecycleState::SoftPaused;
-            callback_dispatch_enabled.store(false, Ordering::Relaxed);
-
-            let policy = lifecycle_policy.read().await.clone();
-            if policy.auto_hard_pause {
-                let lifecycle_state_clone = lifecycle_state.clone();
-                let callback_dispatch_enabled_clone = callback_dispatch_enabled.clone();
-                let inner_clone = inner.clone();
-                let initialized_clone = initialized.clone();
-                let initialized_at_clone = initialized_at.clone();
-                let network_state_clone = network_state.clone();
-                let wait_secs = policy.soft_pause_window_secs.max(1);
-
-                let handle = executor.spawn(async move {
-                    tokio::time::sleep(Duration::from_secs(wait_secs)).await;
-                    let should_hard_pause = {
-                        let state = lifecycle_state_clone.read().await;
-                        matches!(*state, SdkLifecycleState::SoftPaused)
-                    };
-                    if !should_hard_pause {
-                        return;
-                    }
-
-                    *lifecycle_state_clone.write().await = SdkLifecycleState::HardPaused;
-                    callback_dispatch_enabled_clone.store(false, Ordering::Relaxed);
-                    if let Err(err) = SdkClient::hard_pause_shutdown_core(
-                        inner_clone,
-                        initialized_clone,
-                        initialized_at_clone,
-                        network_state_clone,
-                    )
-                    .await
-                    {
-                        tracing::warn!("hard pause shutdown failed: {err}");
-                    }
-                });
-
-                *hard_pause_task.write().await = Some(handle);
-            }
-
+            client
+                .callback_dispatch_enabled
+                .store(true, Ordering::Relaxed);
+            *client.lifecycle_state.write().await = SdkLifecycleState::Active;
             Ok(())
         })
-    }
-
-    /// Enter app foreground and auto-resume from paused states.
-    pub fn on_app_foreground(&self) -> FfiResult<()> {
-        let lifecycle_state = self.lifecycle_state.clone();
-        let lifecycle_policy = self.lifecycle_policy.clone();
-        let hard_pause_task = self.hard_pause_task.clone();
-
-        let (was_hard_paused, should_auto_resume) = self.executor().block_on(async move {
-            if let Some(handle) = hard_pause_task.write().await.take() {
-                handle.abort();
-            }
-
-            let auto_resume = lifecycle_policy.read().await.auto_resume;
-            let mut state = lifecycle_state.write().await;
-            let was_hard = matches!(*state, SdkLifecycleState::HardPaused);
-            *state = SdkLifecycleState::Resuming;
-            (was_hard, auto_resume)
-        });
-
-        if was_hard_paused && should_auto_resume && !self.is_initialized() {
-            if let Err(err) = self.initialize() {
-                let lifecycle_state = self.lifecycle_state.clone();
-                self.executor().block_on(async move {
-                    *lifecycle_state.write().await = SdkLifecycleState::HardPaused;
-                });
-                return Err(err);
-            }
-        }
-
-        self.callback_dispatch_enabled
-            .store(true, Ordering::Relaxed);
-        let lifecycle_state = self.lifecycle_state.clone();
-        self.executor().block_on(async move {
-            *lifecycle_state.write().await = SdkLifecycleState::Active;
-        });
-        Ok(())
+        .await
     }
 
     /// Get lifecycle state string for platform integration.
-    pub fn get_lifecycle_state(&self) -> String {
-        self.get_lifecycle_state_snapshot().as_str().to_string()
+    pub async fn get_lifecycle_state(&self) -> String {
+        self.lifecycle_state.read().await.as_str().to_string()
     }
 
     /// Set lifecycle staging policy.
-    pub fn set_lifecycle_policy(
+    pub async fn set_lifecycle_policy(
         &self,
         soft_pause_window_secs: u64,
         auto_hard_pause: bool,
         auto_resume: bool,
     ) -> FfiResult<()> {
-        let lifecycle_policy = self.lifecycle_policy.clone();
-        self.executor().block_on(async move {
-            let mut policy = lifecycle_policy.write().await;
-            policy.soft_pause_window_secs = soft_pause_window_secs.max(1);
-            policy.auto_hard_pause = auto_hard_pause;
-            policy.auto_resume = auto_resume;
-        });
+        let mut policy = self.lifecycle_policy.write().await;
+        policy.soft_pause_window_secs = soft_pause_window_secs.max(1);
+        policy.auto_hard_pause = auto_hard_pause;
+        policy.auto_resume = auto_resume;
         Ok(())
     }
 
@@ -2347,24 +2320,28 @@ impl SdkClient {
         Ok(())
     }
 
-    /// Clear all data
-    pub fn clear_all_data(&self) -> FfiResult<()> {
-        if self.is_initialized() {
-            self.shutdown()?;
-        }
+    /// Shuts down the SDK before removing SDK-owned stores.
+    pub async fn clear_all_data(&self) -> FfiResult<()> {
+        self.run_lifecycle_change(|client| async move {
+            if client.is_initialized().await {
+                client.shutdown_core().await?;
+            }
 
-        // Remove SDK-owned stores only; the directory itself and host files stay (D-SDK-FFI-01).
-        for path in sdk_owned_storage_entries(self.get_config().storage_path.as_deref()) {
-            remove_storage_path(&path)?;
-        }
+            let storage_path = client.config.read().await.storage_path.clone();
+            tokio::task::spawn_blocking(move || {
+                for path in sdk_owned_storage_entries(storage_path.as_deref()) {
+                    remove_storage_path(&path)?;
+                }
+                Ok::<(), core::SdkError>(())
+            })
+            .await
+            .map_err(|error| core::SdkError::Internal(error.to_string()))??;
 
-        let event_subscriptions = self.event_subscriptions.clone();
-        let network_state = self.network_state.clone();
-        self.executor().block_on(async move {
-            event_subscriptions.write().await.clear();
-            *network_state.write().await = SdkNetworkState::default();
-        });
-        Ok(())
+            client.event_subscriptions.write().await.clear();
+            *client.network_state.write().await = SdkNetworkState::default();
+            Ok(())
+        })
+        .await
     }
 
     /// Clear cache
@@ -2380,8 +2357,8 @@ impl SdkClient {
     }
 
     /// Clear user data
-    pub fn clear_user_data(&self) -> FfiResult<()> {
-        self.clear_all_data()
+    pub async fn clear_user_data(&self) -> FfiResult<()> {
+        self.clear_all_data().await
     }
 
     /// Export data
@@ -2420,26 +2397,19 @@ impl SdkClient {
     }
 
     /// Import data
-    pub fn import_data(&self, file_path: String) -> FfiResult<()> {
+    pub async fn import_data(&self, file_path: String) -> FfiResult<()> {
         let normalized = file_path.trim().to_string();
         if normalized.is_empty() {
             return Err(crate::error::SdkError::InvalidInput);
         }
-        let raw = fs::read(normalized).map_err(|_| crate::error::SdkError::FileOperationError)?;
+        let raw = self
+            .runtime
+            .run_blocking(move || fs::read(normalized))
+            .await?
+            .map_err(|_| crate::error::SdkError::FileOperationError)?;
         let payload: SdkBackupPayload =
             serde_json::from_slice(&raw).map_err(|_| crate::error::SdkError::SerializationError)?;
-        self.update_config(payload.config)?;
-        let enabled_features = self.enabled_features.clone();
-        let event_subscriptions = self.event_subscriptions.clone();
-        self.executor().block_on(async move {
-            *enabled_features.write().await = payload.enabled_features.into_iter().collect();
-            *event_subscriptions.write().await = payload
-                .event_subscriptions
-                .into_iter()
-                .map(|(event_type, callbacks)| (event_type, callbacks.into_iter().collect()))
-                .collect();
-        });
-        Ok(())
+        self.apply_backup_payload(payload).await
     }
 
     /// Create backup
@@ -2471,21 +2441,27 @@ impl SdkClient {
     }
 
     /// Restore from backup
-    pub fn restore_from_backup(&self, backup_data: String) -> FfiResult<()> {
+    pub async fn restore_from_backup(&self, backup_data: String) -> FfiResult<()> {
         let payload: SdkBackupPayload = serde_json::from_str(backup_data.trim())
             .map_err(|_| crate::error::SdkError::SerializationError)?;
-        self.update_config(payload.config)?;
-        let enabled_features = self.enabled_features.clone();
-        let event_subscriptions = self.event_subscriptions.clone();
-        self.executor().block_on(async move {
-            *enabled_features.write().await = payload.enabled_features.into_iter().collect();
-            *event_subscriptions.write().await = payload
+        self.apply_backup_payload(payload).await
+    }
+
+    /// Restores settings under the same lock as configuration changes.
+    async fn apply_backup_payload(&self, payload: SdkBackupPayload) -> FfiResult<()> {
+        self.run_lifecycle_change(move |client| async move {
+            client.set_config_and_restart(payload.config).await?;
+            let mut features = client.enabled_features.write().await;
+            let mut subscriptions = client.event_subscriptions.write().await;
+            *features = payload.enabled_features.into_iter().collect();
+            *subscriptions = payload
                 .event_subscriptions
                 .into_iter()
                 .map(|(event_type, callbacks)| (event_type, callbacks.into_iter().collect()))
                 .collect();
-        });
-        Ok(())
+            Ok(())
+        })
+        .await
     }
 
     /// Get SDK version
@@ -2600,14 +2576,15 @@ impl SdkClient {
     }
 
     /// Reset to defaults
-    pub fn reset_to_defaults(&self) -> FfiResult<()> {
-        self.update_config(SdkConfig::default())
+    pub async fn reset_to_defaults(&self) -> FfiResult<()> {
+        self.update_config(SdkConfig::default()).await
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use futures::executor::block_on as wait_for_native;
     use mp_sdk_core::updates::{LocalMessage, SdkUpdate};
     use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -2622,31 +2599,21 @@ mod tests {
         config.storage_path = Some(root.path().join("second").display().to_string());
         let second = SdkClient::new(config);
         assert_ne!(first.executor().id(), second.executor().id());
-        let (first, second, auth) = tokio::task::spawn_blocking(move || {
-            first.initialize().unwrap();
-            second.initialize().unwrap();
-            let auth = first.get_auth_manager().unwrap();
-            (first, second, auth)
-        })
-        .await
-        .unwrap();
+        first.initialize().await.unwrap();
+        second.initialize().await.unwrap();
+        let auth = first.get_auth_manager().await.unwrap();
         let files = first.get_file_manager().await.unwrap();
         assert_eq!(first.executor().id(), auth.executor().id());
         assert_eq!(first.executor().id(), files.executor().id());
 
         let task = first.executor().spawn(std::future::pending::<()>());
-        tokio::task::spawn_blocking(move || first.shutdown().unwrap())
-            .await
-            .unwrap();
+        first.shutdown().await.unwrap();
+        drop(first);
         drop(auth);
         drop(files);
         assert!(task.await.unwrap_err().is_cancelled());
-        tokio::task::spawn_blocking(move || {
-            assert!(second.is_ready());
-            second.shutdown().unwrap();
-        })
-        .await
-        .unwrap();
+        assert!(second.is_ready().await);
+        second.shutdown().await.unwrap();
     }
 
     fn test_local_message(message_id: i64) -> LocalMessage {
@@ -2964,12 +2931,12 @@ mod tests {
         );
     }
 
-    #[test]
-    fn test_sdk_client_creation() {
+    #[tokio::test]
+    async fn test_sdk_client_creation() {
         let config = SdkConfig::default();
         let client = SdkClient::new(config);
-        assert!(!client.is_ready());
-        assert!(!client.is_initialized());
+        assert!(!client.is_ready().await);
+        assert!(!client.is_initialized().await);
     }
 
     #[test]
@@ -3008,55 +2975,97 @@ mod tests {
         assert!(matches!(err, crate::error::SdkError::NotInitialized));
     }
 
-    #[test]
-    fn test_lifecycle_state_transitions_soft_pause_foreground() {
+    /// Runs the public lifecycle operations from a foreign async host.
+    #[tokio::test]
+    async fn test_lifecycle_state_transitions_soft_pause_foreground() {
         let mut config = SdkConfig::default();
         config.allow_placeholder_rpc_transport = true;
         config.preferred_storage_backend = Some(StorageBackendType::Memory);
 
         let client = SdkClient::new(config);
-        client.initialize().expect("initialize should succeed");
-        assert_eq!(client.get_lifecycle_state(), "active");
+        client
+            .initialize()
+            .await
+            .expect("initialize should succeed");
+        assert_eq!(client.get_lifecycle_state().await, "active");
 
         client
             .on_app_background()
+            .await
             .expect("background should succeed");
-        assert_eq!(client.get_lifecycle_state(), "soft_paused");
+        assert_eq!(client.get_lifecycle_state().await, "soft_paused");
 
         client
             .on_app_foreground()
+            .await
             .expect("foreground should succeed");
-        assert_eq!(client.get_lifecycle_state(), "active");
+        assert_eq!(client.get_lifecycle_state().await, "active");
 
-        client.shutdown().expect("shutdown should succeed");
+        client.shutdown().await.expect("shutdown should succeed");
     }
 
-    #[test]
-    fn test_lifecycle_hard_pause_escalation_and_auto_resume() {
+    /// Dropping a foreign future does not discard an accepted initialization.
+    #[tokio::test]
+    async fn should_finish_accepted_initialization_after_caller_stops_waiting() {
+        let config = SdkConfig {
+            allow_placeholder_rpc_transport: true,
+            preferred_storage_backend: Some(StorageBackendType::Memory),
+            ..SdkConfig::default()
+        };
+        let client = SdkClient::new(config);
+        let operation_guard = client.lifecycle_operation.lock().await;
+        let mut initialize = Box::pin(client.initialize());
+        assert!(futures::poll!(&mut initialize).is_pending());
+        drop(initialize);
+        drop(operation_guard);
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while !client.is_ready().await {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("accepted startup must publish a ready client");
+        assert!(client.is_initialized().await);
+
+        let (restart, shutdown) = tokio::join!(client.restart(), client.shutdown());
+        restart.unwrap();
+        shutdown.unwrap();
+        assert_eq!(client.is_initialized().await, client.is_ready().await);
+        client.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn test_lifecycle_hard_pause_escalation_and_auto_resume() {
         let mut config = SdkConfig::default();
         config.allow_placeholder_rpc_transport = true;
         config.preferred_storage_backend = Some(StorageBackendType::Memory);
 
         let client = SdkClient::new(config);
-        client.initialize().expect("initialize should succeed");
+        client
+            .initialize()
+            .await
+            .expect("initialize should succeed");
         client
             .set_lifecycle_policy(1, true, true)
+            .await
             .expect("set policy should succeed");
 
         client
             .on_app_background()
+            .await
             .expect("background should succeed");
-        std::thread::sleep(std::time::Duration::from_millis(1300));
-        assert_eq!(client.get_lifecycle_state(), "hard_paused");
-        assert!(!client.is_initialized());
+        tokio::time::sleep(std::time::Duration::from_millis(1300)).await;
+        assert_eq!(client.get_lifecycle_state().await, "hard_paused");
+        assert!(!client.is_initialized().await);
 
         client
             .on_app_foreground()
+            .await
             .expect("foreground should auto-resume");
-        assert_eq!(client.get_lifecycle_state(), "active");
-        assert!(client.is_initialized());
+        assert_eq!(client.get_lifecycle_state().await, "active");
+        assert!(client.is_initialized().await);
 
-        client.shutdown().expect("shutdown should succeed");
+        client.shutdown().await.expect("shutdown should succeed");
     }
 
     #[test]
@@ -3066,23 +3075,19 @@ mod tests {
         config.preferred_storage_backend = Some(StorageBackendType::Memory);
 
         let client = SdkClient::new(config);
-        client.initialize().expect("initialize should succeed");
-        client
-            .on_app_background()
-            .expect("background should succeed");
+        wait_for_native(client.initialize()).expect("initialize should succeed");
+        wait_for_native(client.on_app_background()).expect("background should succeed");
 
         let err = client
             .kv_set("lifecycle-key".to_string(), vec![1, 2, 3])
             .expect_err("kv_set should be blocked in paused state");
         assert!(matches!(err, crate::error::SdkError::OperationCancelled));
 
-        client
-            .on_app_foreground()
-            .expect("foreground should succeed");
+        wait_for_native(client.on_app_foreground()).expect("foreground should succeed");
         client
             .kv_set("lifecycle-key".to_string(), vec![1, 2, 3])
             .expect("kv_set should succeed after resume");
-        client.shutdown().expect("shutdown should succeed");
+        wait_for_native(client.shutdown()).expect("shutdown should succeed");
     }
 
     #[test]
@@ -3191,7 +3196,7 @@ mod tests {
         config.preferred_storage_backend = Some(StorageBackendType::Memory);
 
         let client = SdkClient::new(config);
-        client.initialize().expect("initialize sdk client");
+        wait_for_native(client.initialize()).expect("initialize sdk client");
 
         client
             .kv_set("demo-key".to_string(), vec![1, 2, 3, 4])
@@ -3225,7 +3230,7 @@ mod tests {
             .expect("kv_get after delete should succeed");
         assert_eq!(deleted, None);
 
-        client.shutdown().expect("shutdown sdk client");
+        wait_for_native(client.shutdown()).expect("shutdown sdk client");
     }
 
     #[test]
@@ -3235,12 +3240,12 @@ mod tests {
         config.preferred_storage_backend = Some(StorageBackendType::Memory);
 
         let client = SdkClient::new(config);
-        client.initialize().expect("initialize sdk client");
+        wait_for_native(client.initialize()).expect("initialize sdk client");
         let err = client
             .kv_set_ttl("missing-key".to_string(), 10)
             .expect_err("missing key should return error");
         assert!(matches!(err, crate::error::SdkError::NotFound));
-        client.shutdown().expect("shutdown sdk client");
+        wait_for_native(client.shutdown()).expect("shutdown sdk client");
     }
 
     /// SQLite-backed client config for the given app whose storage directory is `dir` (a private
@@ -3267,13 +3272,13 @@ mod tests {
         let key = format!("persist-key-{suffix}");
 
         let client = SdkClient::new(config);
-        client.initialize().expect("initialize client");
+        wait_for_native(client.initialize()).expect("initialize client");
         client
             .kv_set(key.clone(), vec![5, 4, 3, 2, 1])
             .expect("kv_set should succeed");
         let loaded = client.kv_get(key).expect("kv_get should succeed");
         assert_eq!(loaded, Some(vec![5, 4, 3, 2, 1]));
-        let _ = client.shutdown();
+        let _ = wait_for_native(client.shutdown());
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -3290,45 +3295,41 @@ mod tests {
 
         let config_a = sqlite_config_in_dir(101, shared_dir.path());
         let client_a = SdkClient::new(config_a);
-        client_a.initialize().expect("initialize client_a");
+        wait_for_native(client_a.initialize()).expect("initialize client_a");
         client_a
             .kv_set(shared_key.clone(), vec![1, 0, 1])
             .expect("client_a kv_set");
-        let _ = client_a.shutdown();
+        let _ = wait_for_native(client_a.shutdown());
 
         let config_b = sqlite_config_in_dir(202, shared_dir.path());
         let client_b = SdkClient::new(config_b);
-        client_b.initialize().expect("initialize client_b");
+        wait_for_native(client_b.initialize()).expect("initialize client_b");
         client_b
             .kv_set(shared_key.clone(), vec![2, 0, 2])
             .expect("client_b kv_set");
-        let _ = client_b.shutdown();
+        let _ = wait_for_native(client_b.shutdown());
 
         let config_a_verify = sqlite_config_in_dir(101, shared_dir.path());
         let client_a_verify = SdkClient::new(config_a_verify);
-        client_a_verify
-            .initialize()
-            .expect("initialize client_a_verify");
+        wait_for_native(client_a_verify.initialize()).expect("initialize client_a_verify");
         assert_eq!(
             client_a_verify
                 .kv_get(shared_key.clone())
                 .expect("client_a_verify kv_get"),
             Some(vec![1, 0, 1])
         );
-        let _ = client_a_verify.shutdown();
+        let _ = wait_for_native(client_a_verify.shutdown());
 
         let config_b_verify = sqlite_config_in_dir(202, shared_dir.path());
         let client_b_verify = SdkClient::new(config_b_verify);
-        client_b_verify
-            .initialize()
-            .expect("initialize client_b_verify");
+        wait_for_native(client_b_verify.initialize()).expect("initialize client_b_verify");
         assert_eq!(
             client_b_verify
                 .kv_get(shared_key)
                 .expect("client_b_verify kv_get"),
             Some(vec![2, 0, 2])
         );
-        let _ = client_b_verify.shutdown();
+        let _ = wait_for_native(client_b_verify.shutdown());
     }
 
     /// Names of SDK-owned storage entries in the process CWD with their size and mtime, used to
@@ -3370,21 +3371,19 @@ mod tests {
         config.storage_path = Some(storage_dir.to_string_lossy().to_string());
 
         let client = SdkClient::new(config.clone());
-        client
-            .initialize()
-            .expect("initialize with a directory storage_path");
+        wait_for_native(client.initialize()).expect("initialize with a directory storage_path");
         client
             .kv_set("dir-key".to_string(), vec![7, 7, 7])
             .expect("kv_set");
-        let _ = client.shutdown();
+        let _ = wait_for_native(client.shutdown());
 
         let reopened = SdkClient::new(config);
-        reopened.initialize().expect("reinitialize from same dir");
+        wait_for_native(reopened.initialize()).expect("reinitialize from same dir");
         assert_eq!(
             reopened.kv_get("dir-key".to_string()).expect("kv_get"),
             Some(vec![7, 7, 7])
         );
-        let _ = reopened.shutdown();
+        let _ = wait_for_native(reopened.shutdown());
 
         assert!(storage_dir.is_dir(), "storage_path directory is created");
         assert!(storage_dir.join("messaging_storage.db").is_file());
@@ -3411,9 +3410,8 @@ mod tests {
         config.storage_path = Some(legacy_file.to_string_lossy().to_string());
 
         let client = SdkClient::new(config);
-        let err = client
-            .initialize()
-            .expect_err("a file storage_path must be rejected");
+        let err =
+            wait_for_native(client.initialize()).expect_err("a file storage_path must be rejected");
         assert!(
             matches!(err, crate::error::SdkError::ConfigurationError),
             "got {err:?}"
@@ -3441,8 +3439,7 @@ mod tests {
         config.preferred_storage_backend = Some(StorageBackendType::Sqlite);
         config.storage_path = Some(file_like.to_string_lossy().to_string());
 
-        let err = SdkClient::new(config)
-            .initialize()
+        let err = wait_for_native(SdkClient::new(config).initialize())
             .expect_err("a database file name must be rejected");
         assert!(matches!(err, crate::error::SdkError::ConfigurationError));
         let detail = crate::error::last_error_detail().unwrap_or_default();
@@ -3524,7 +3521,7 @@ mod tests {
         assert!(dir.join("messaging_storage.db").exists());
         assert!(dir.join("host-owned.txt").exists());
 
-        client.clear_all_data().expect("clear_all_data");
+        wait_for_native(client.clear_all_data()).expect("clear_all_data");
         assert!(!dir.join("messaging_storage.db").exists());
         assert!(!dir.join("updates_storage.db").exists());
         assert!(dir.join("host-owned.txt").exists(), "host file survives");

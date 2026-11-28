@@ -789,3 +789,8 @@
 
 - 媒体和合成处理器在异步宿主注册或清除后立即生效。Swift 和 Kotlin 资源 facade 等待注册完成，`file.rs` 与 `auth.rs` 同步等待零命中。
 - 原生 IM/P2P 绑定通过 170 项，iOS Simulator Swift SDK 与示例完成类型检查，Android Kotlin SDK、示例和两组设备测试源完成编译。F6 3.3 继续跟踪 SDK 辅助方法及平台入口审查。总体进度 23/73。 [回归记录](../bugfix/BugFix-20261129-uniffi-async-media-registration.md)
+
+## 2026-11-29 · F6 3.3 SDK 生命周期
+
+- SDK 初始化、关闭、重启、配置和前后台切换使用实例异步执行器，硬暂停与恢复依次运行。回归验证宿主放弃等待后已接收的初始化仍然完成，以及并发重启和关闭后的状态。备份恢复与清理沿用同一生命周期顺序。
+- 原生 IM/P2P 绑定 171 项通过。默认 Swift 和 Android 绑定编译通过，默认静态 Rust 库完成真实 macOS Swift 生命周期冒烟。启用 P2P 的 iOS Simulator SDK 与示例、Android SDK 与设备测试源通过编译检查。Flutter 三端用生成的真实 SDK 绑定及 Flutter 接口替身编译，设备运行尚待验收。F6 3.3 继续跟踪 SDK 数据、协议和平台辅助方法。总体进度 23/73。 [回归记录](../bugfix/BugFix-20261129-uniffi-async-sdk-lifecycle.md)

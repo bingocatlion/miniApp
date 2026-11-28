@@ -329,3 +329,4 @@
 | 2026-11-29 | BF-20261129-44 | 异步宿主导入媒体或解码 WebM 时 panic | UniFFI 媒体解码 | 媒体方法同步进入运行时 | 缓存导入、探测、错误映射及 FFmpeg 解码 | [详情](docs/bugfix/BugFix-20261129-uniffi-async-media-decoding.md) |
 | 2026-11-29 | BF-20261129-45 | 异步宿主无法初始化文件管理器 | UniFFI 文件构造 | 同步构造等待缓存索引初始化 | 独立工厂、运行时继承、SDK A 退出后 SDK B 继续运行 | [详情](docs/bugfix/BugFix-20261129-uniffi-async-file-create.md) |
 | 2026-11-29 | BF-20261129-46 | 异步宿主注册平台媒体处理器时 panic | UniFFI 媒体注册 | 同步入口嵌套 Tokio | 注册后立即合成、清除后立即拒绝及生成绑定编译 | [详情](docs/bugfix/BugFix-20261129-uniffi-async-media-registration.md) |
+| 2026-11-29 | BF-20261129-47 | 异步宿主启动 SDK 时 panic，前台恢复可能打断硬暂停 | UniFFI SDK 生命周期 | 同步等待 Tokio，硬暂停和恢复缺少共同操作锁 | 启动、前后台转换、放弃等待、两实例隔离及移动端编译 | [详情](docs/bugfix/BugFix-20261129-uniffi-async-sdk-lifecycle.md) |

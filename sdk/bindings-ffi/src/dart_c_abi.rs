@@ -616,8 +616,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_client_initialize(client: *mut SdkClient) ->
         Err(code) => return code,
     };
 
-    client
-        .initialize()
+    futures::executor::block_on(client.initialize())
         .map(|_| SDK_ERROR_NONE)
         .unwrap_or_else(map_error)
 }
@@ -625,14 +624,14 @@ pub unsafe extern "C" fn mp_sdk_ffi_client_initialize(client: *mut SdkClient) ->
 #[no_mangle]
 pub unsafe extern "C" fn mp_sdk_ffi_client_is_ready(client: *mut SdkClient) -> bool {
     sdk_client_arc(client)
-        .map(|client| client.is_ready())
+        .map(|client| futures::executor::block_on(client.is_ready()))
         .unwrap_or(false)
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn mp_sdk_ffi_client_shutdown(client: *mut SdkClient) {
     if let Ok(client) = sdk_client_arc(client) {
-        let _ = client.shutdown();
+        let _ = futures::executor::block_on(client.shutdown());
     }
 }
 
@@ -643,8 +642,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_client_on_app_background(client: *mut SdkCli
         Err(code) => return code,
     };
 
-    client
-        .on_app_background()
+    futures::executor::block_on(client.on_app_background())
         .map(|_| SDK_ERROR_NONE)
         .unwrap_or_else(map_error)
 }
@@ -656,8 +654,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_client_on_app_foreground(client: *mut SdkCli
         Err(code) => return code,
     };
 
-    client
-        .on_app_foreground()
+    futures::executor::block_on(client.on_app_foreground())
         .map(|_| SDK_ERROR_NONE)
         .unwrap_or_else(map_error)
 }
@@ -668,7 +665,9 @@ pub unsafe extern "C" fn mp_sdk_ffi_client_get_lifecycle_state(
 ) -> *mut c_char {
     sdk_client_arc(client)
         .ok()
-        .and_then(|client| CString::new(client.get_lifecycle_state()).ok())
+        .and_then(|client| {
+            CString::new(futures::executor::block_on(client.get_lifecycle_state())).ok()
+        })
         .map(CString::into_raw)
         .unwrap_or(ptr::null_mut())
 }

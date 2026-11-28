@@ -74,6 +74,7 @@ class SDKViewModel: ObservableObject {
     private var lastAnimationStatusFrameTime = Date.distantPast
     private var lastWebmStatusFrameTime = Date.distantPast
     private var isLoadingWebmEmoji = false
+    private var appLifecycleUpdate: Task<Void, Never>?
     
     // Progress Listener
     private var progressListener: ProgressListenerImpl?
@@ -96,20 +97,29 @@ class SDKViewModel: ObservableObject {
     }
 
     func handleAppBackground() {
-        guard let sdkClient = sdkClient else { return }
-        do {
-            try sdkClient.onAppBackground()
-        } catch {
-            statusMessage = "Background lifecycle hook failed: \(error.localizedDescription)"
-        }
+        enqueueAppLifecycleUpdate(background: true)
     }
 
     func handleAppForeground() {
-        guard let sdkClient = sdkClient else { return }
-        do {
-            try sdkClient.onAppForeground()
-        } catch {
-            statusMessage = "Foreground lifecycle hook failed: \(error.localizedDescription)"
+        enqueueAppLifecycleUpdate(background: false)
+    }
+
+    /// Applies scene transitions in the order SwiftUI delivers them.
+    private func enqueueAppLifecycleUpdate(background: Bool) {
+        guard let sdkClient else { return }
+        let previous = appLifecycleUpdate
+        appLifecycleUpdate = Task { [weak self] in
+            await previous?.value
+            do {
+                if background {
+                    try await sdkClient.onAppBackground()
+                } else {
+                    try await sdkClient.onAppForeground()
+                }
+            } catch {
+                let phase = background ? "Background" : "Foreground"
+                self?.statusMessage = "\(phase) lifecycle hook failed: \(error.localizedDescription)"
+            }
         }
     }
     
@@ -225,9 +235,9 @@ class SDKViewModel: ObservableObject {
         
         do {
             let sdkClient = createClient(config: config)
-            try sdkClient.initialize()
+            try await sdkClient.initialize()
 
-            let authManager = try sdkClient.getAuthManager()
+            let authManager = try await sdkClient.getAuthManager()
             let fileManager = try await sdkClient.getFileManager()
             let fileResourceFacade = await MpFileResourceFacade(fileManager: fileManager)
             try Task.checkCancellation()
@@ -246,7 +256,7 @@ class SDKViewModel: ObservableObject {
             messagingClient.setMessageListener(listener: messageListener)
             messagingClient.setConnectionStateListener(listener: connectionListener)
 
-            isSDKReady = sdkClient.isReady()
+            isSDKReady = await sdkClient.isReady()
             await updateCacheSize()
             statusMessage = "SDK initialized successfully"
             
@@ -600,9 +610,9 @@ class SDKViewModel: ObservableObject {
                 return
             }
             let client = createClient(config: config)
-            try client.initialize()
+            try await client.initialize()
             sdkClient = client
-            authManager = try client.getAuthManager()
+            authManager = try await client.getAuthManager()
             fileManager = try await client.getFileManager()
             fileResourceFacade = nil
             guard let authManager else {
@@ -615,7 +625,7 @@ class SDKViewModel: ObservableObject {
             messagingClient.setConnectionStateListener(listener: connectionListener)
             self.messagingClient = messagingClient
             messages.removeAll()
-            isSDKReady = client.isReady()
+            isSDKReady = await client.isReady()
             statusMessage = "P2P client ready: appId=\(appId), endpoint=\(endpoint)"
         } catch {
             statusMessage = "Failed to rebuild P2P client: \(error.localizedDescription)"
@@ -1708,7 +1718,12 @@ class SDKViewModel: ObservableObject {
     deinit {
         nativeVideoCompressionHandle?.cancel()
         try? p2pDiscoveryService?.stop()
-        try? sdkClient?.shutdown()
+        let update = appLifecycleUpdate
+        let client = sdkClient
+        Task {
+            await update?.value
+            try? await client?.shutdown()
+        }
     }
 
     private func parseJsonObject(_ json: String) throws -> [String: Any] {

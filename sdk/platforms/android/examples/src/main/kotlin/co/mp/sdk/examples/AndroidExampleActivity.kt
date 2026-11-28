@@ -59,6 +59,12 @@ import co.mp.sdk.animation.MpWebmEmojiPlayerView
 import co.mp.sdk.createClient
 import co.mp.sdk.media.nativecompressor.MpNativeVideoCompressionHandle
 import co.mp.sdk.media.nativecompressor.MpNativeVideoCompressor
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -363,6 +369,8 @@ class AndroidExampleActivity : AppCompatActivity() {
     }
 
     private var sdkClient: SdkClient? = null
+    private val sdkScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val sdkSetupMutex = Mutex()
     private var animationPreview: MpAnimationPlayerView? = null
     private var webmEmojiPreview: MpWebmEmojiPlayerView? = null
     private var generatedVideoPreviewContainer: FrameLayout? = null
@@ -441,22 +449,26 @@ class AndroidExampleActivity : AppCompatActivity() {
         val injectE2eeMappingButton = secondaryButton("Inject E2EE Peer Mapping").apply {
             text = "Inject E2EE Peer Mapping"
             setOnClickListener {
-                try {
-                    val client = ensureClient()
-                    val chatId = 8801L
-                    val primaryPeer = 7001L
-                    val backupPeer = 7002L
+                sdkScope.launch {
+                    try {
+                        val client = ensureClient()
+                        val chatId = 8801L
+                        val primaryPeer = 7001L
+                        val backupPeer = 7002L
 
-                    client.e2eeSetChatPeerMapping(chatId, primaryPeer)
-                    client.e2eeSetChatPeerCandidates(chatId, listOf(primaryPeer, backupPeer))
-                    val caps = client.e2eeRuntimeCapabilities()
+                        client.e2eeSetChatPeerMapping(chatId, primaryPeer)
+                        client.e2eeSetChatPeerCandidates(chatId, listOf(primaryPeer, backupPeer))
+                        val caps = client.e2eeRuntimeCapabilities()
 
-                    status.text =
-                        "E2EE mapping injected: chat=$chatId peers=[$primaryPeer,$backupPeer], explicit_count=${caps["peer_mapping_explicit_candidate_chat_count"]}"
-                    Log.i(TAG, "Injected explicit E2EE peer mapping, capabilities=$caps")
-                } catch (t: Throwable) {
-                    status.text = "E2EE mapping injection failed: ${t.message}"
-                    Log.e(TAG, "Failed to inject explicit E2EE peer mapping", t)
+                        status.text =
+                            "E2EE mapping injected: chat=$chatId peers=[$primaryPeer,$backupPeer], explicit_count=${caps["peer_mapping_explicit_candidate_chat_count"]}"
+                        Log.i(TAG, "Injected explicit E2EE peer mapping, capabilities=$caps")
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (t: Throwable) {
+                        status.text = "E2EE mapping injection failed: ${t.message}"
+                        Log.e(TAG, "Failed to inject explicit E2EE peer mapping", t)
+                    }
                 }
             }
         }
@@ -527,28 +539,32 @@ class AndroidExampleActivity : AppCompatActivity() {
                     p2pLocalDevice.text.toString(),
                     p2pRecipient.text.toString(),
                 )
-                startP2pGuidedFlow(
-                    serverUrl = p2pServerUrl.text.toString(),
-                    appIdText = p2pAppId.text.toString(),
-                    localAccountText = p2pLocalAccount.text.toString(),
-                    localDeviceText = p2pLocalDevice.text.toString(),
-                    status = p2pStatus,
-                    messages = p2pMessages,
-                    discoveryStatus = p2pDiscoveryStatus,
-                    peerList = p2pDiscoveryPeers,
-                )
+                sdkScope.launch {
+                    startP2pGuidedFlow(
+                        serverUrl = p2pServerUrl.text.toString(),
+                        appIdText = p2pAppId.text.toString(),
+                        localAccountText = p2pLocalAccount.text.toString(),
+                        localDeviceText = p2pLocalDevice.text.toString(),
+                        status = p2pStatus,
+                        messages = p2pMessages,
+                        discoveryStatus = p2pDiscoveryStatus,
+                        peerList = p2pDiscoveryPeers,
+                    )
+                }
             }
         }
         val p2pBuildButton = secondaryButton("Advanced: Start Transport").apply {
             setOnClickListener {
-                buildP2pChatClient(
-                    serverUrl = p2pServerUrl.text.toString(),
-                    appIdText = p2pAppId.text.toString(),
-                    localAccountText = p2pLocalAccount.text.toString(),
-                    localDeviceText = p2pLocalDevice.text.toString(),
-                    status = p2pStatus,
-                    messages = p2pMessages,
-                )
+                sdkScope.launch {
+                    buildP2pChatClient(
+                        serverUrl = p2pServerUrl.text.toString(),
+                        appIdText = p2pAppId.text.toString(),
+                        localAccountText = p2pLocalAccount.text.toString(),
+                        localDeviceText = p2pLocalDevice.text.toString(),
+                        status = p2pStatus,
+                        messages = p2pMessages,
+                    )
+                }
             }
         }
         val p2pConnectButton = secondaryButton("Advanced: Connect").apply {
@@ -1338,14 +1354,14 @@ class AndroidExampleActivity : AppCompatActivity() {
         }
     }
 
-    private fun buildP2pChatClient(
+    private suspend fun buildP2pChatClient(
         serverUrl: String,
         appIdText: String,
         localAccountText: String,
         localDeviceText: String,
         status: TextView,
         messages: TextView,
-    ) {
+    ): Unit = sdkSetupMutex.withLock {
         val endpoint = resolveP2pDemoEndpoint(serverUrl)
         val appId = appIdText.trim().toLongOrNull()
         if (appId == null) {
@@ -1382,8 +1398,7 @@ class AndroidExampleActivity : AppCompatActivity() {
                 status.text = "P2P auto-discovery running: appId=$appId account=$localAccountId device=$localDeviceId endpoint=$endpointId direct=${capability.directP2pSupported} relay=${capability.relaySupported} ticket=${p2p.localEndpointTicket()} backend=not used"
                 return
             }
-            val client = createClient(config)
-            client.initialize()
+            val client = initializeClient(config)
             sdkClient = client
             val authManager = client.getAuthManager()
             val messagingClient = MessagingClient(resolvedEndpoint, authManager)
@@ -1436,6 +1451,8 @@ class AndroidExampleActivity : AppCompatActivity() {
             messages.text = "Recent messages: -"
             val source = if (isP2pAutoDiscoveryEndpoint(resolvedEndpoint)) "auto-discovery" else "manual-override"
             status.text = "P2P client ready: appId=$appId source=$source endpoint=$resolvedEndpoint"
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (t: Throwable) {
             status.text = "P2P client build failed: ${t.message}"
             Log.e(TAG, "Failed to build P2P chat demo client", t)
@@ -1456,7 +1473,7 @@ class AndroidExampleActivity : AppCompatActivity() {
         return runtimeStatus.initialized
     }
 
-    private fun startP2pGuidedFlow(
+    private suspend fun startP2pGuidedFlow(
         serverUrl: String,
         appIdText: String,
         localAccountText: String,
@@ -2104,14 +2121,21 @@ class AndroidExampleActivity : AppCompatActivity() {
                 "SDK FFmpeg $mode ${task.status}: progress=${task.progress}"
         }
 
-    private fun ensureClient(): SdkClient {
-        sdkClient?.let { return it }
+    /** Reuses the active SDK while keeping initialization off the UI thread. */
+    private suspend fun ensureClient(): SdkClient = sdkSetupMutex.withLock {
+        sdkClient ?: initializeClient(createDemoConfig(filesDir.absolutePath)).also { sdkClient = it }
+    }
 
-        val config = createDemoConfig(filesDir.absolutePath)
-        val created = createClient(config)
-        created.initialize()
-        sdkClient = created
-        return created
+    /** Releases a client handle if asynchronous startup fails or is interrupted. */
+    private suspend fun initializeClient(config: SdkConfig): SdkClient {
+        val client = createClient(config)
+        try {
+            client.initialize()
+            return client
+        } catch (error: Throwable) {
+            client.destroy()
+            throw error
+        }
     }
 
     private fun ensureMediaDemoFileManager(): FileManager {
@@ -2349,6 +2373,20 @@ class AndroidExampleActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        sdkScope.cancel()
+        val client = sdkClient
+        sdkClient = null
+        if (client != null) {
+            CoroutineScope(Dispatchers.Main.immediate).launch {
+                try {
+                    client.shutdown()
+                } catch (error: Exception) {
+                    Log.w(TAG, "SDK shutdown failed", error)
+                } finally {
+                    client.destroy()
+                }
+            }
+        }
         animationPreview?.playerController?.close()
         animationPreview = null
         webmEmojiPreview?.playerController?.close()
@@ -2370,14 +2408,11 @@ class AndroidExampleActivity : AppCompatActivity() {
             mediaDemoFileManager?.close()
             mediaDemoFileClient?.close()
             mediaDemoAuthManager?.close()
-            sdkClient?.shutdown()
-            sdkClient?.destroy()
         } catch (_: Throwable) {
             // Best effort cleanup in example app.
         }
         mediaDemoFileManager = null
         mediaDemoFileClient = null
         mediaDemoAuthManager = null
-        sdkClient = null
     }
 }

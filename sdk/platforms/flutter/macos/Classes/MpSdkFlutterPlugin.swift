@@ -7,6 +7,7 @@ import MpSdk
 public class MpSdkFlutterPlugin: NSObject, FlutterPlugin {
   private var explicitPeerCandidates: [Int64: [Int64]] = [:]
   private var runtimeInitialized = false
+  private var lifecycleUpdate: Any?
   #if canImport(MpSdk)
   private var sdkClient: SdkClient?
   #endif
@@ -47,30 +48,27 @@ public class MpSdkFlutterPlugin: NSObject, FlutterPlugin {
     case "initializePlatformRuntime":
       result(initializePlatformRuntime())
     case "initializePlatform":
-      do {
-        try initializePlatform(arguments: call.arguments as? [String: Any])
-        result(nil)
-      } catch {
-        result(
-          FlutterError(
-            code: "INITIALIZATION_ERROR",
-            message: "Failed to initialize platform: \(error.localizedDescription)",
-            details: nil
-          )
-        )
+      let arguments = call.arguments as? [String: Any]
+      if #available(macOS 10.15, *) {
+        enqueueLifecycleUpdate(action: "initialize", code: "INITIALIZATION_ERROR", result: result) {
+          try await self.initializePlatform(arguments: arguments)
+        }
+      } else {
+        do {
+          _ = try preparePlatformStorage()
+          result(nil)
+        } catch {
+          result(FlutterError(code: "INITIALIZATION_ERROR", message: error.localizedDescription, details: nil))
+        }
       }
     case "cleanupPlatform":
-      do {
-        try cleanupPlatform()
+      if #available(macOS 10.15, *) {
+        enqueueLifecycleUpdate(action: "cleanup", code: "CLEANUP_ERROR", result: result) {
+          await self.cleanupPlatform()
+        }
+      } else {
+        explicitPeerCandidates.removeAll()
         result(nil)
-      } catch {
-        result(
-          FlutterError(
-            code: "CLEANUP_ERROR",
-            message: "Failed to cleanup platform: \(error.localizedDescription)",
-            details: nil
-          )
-        )
       }
     case "configurePlatformOptimizations":
       result(nil)
@@ -173,7 +171,28 @@ public class MpSdkFlutterPlugin: NSObject, FlutterPlugin {
     return sdkPath
   }
 
-  private func initializePlatform(arguments: [String: Any]?) throws {
+  /// Sequences startup and cleanup before replying to their method calls.
+  @available(macOS 10.15, *)
+  private func enqueueLifecycleUpdate(
+    action: String,
+    code: String,
+    result: @escaping FlutterResult,
+    operation: @escaping @MainActor () async throws -> Void
+  ) {
+    let previous = lifecycleUpdate as? Task<Void, Never>
+    lifecycleUpdate = Task { @MainActor in
+      await previous?.value
+      do {
+        try await operation()
+        result(nil)
+      } catch {
+        result(FlutterError(code: code, message: "Failed to \(action) platform: \(error.localizedDescription)", details: nil))
+      }
+    }
+  }
+
+  /// Prepares the platform storage and runtime for the Dart SDK.
+  private func preparePlatformStorage() throws -> String {
     _ = initializePlatformRuntime()
 
     let storagePath = getDefaultStoragePath()
@@ -184,12 +203,18 @@ public class MpSdkFlutterPlugin: NSObject, FlutterPlugin {
         attributes: nil
       )
     }
+    return storagePath
+  }
 
+  /// Awaits native SDK startup on operating systems with Swift concurrency.
+  @available(macOS 10.15, *)
+  private func initializePlatform(arguments: [String: Any]?) async throws {
+    let storagePath = try preparePlatformStorage()
     #if canImport(MpSdk)
     if sdkClient == nil {
       let config = makeSdkConfig(arguments: arguments, storagePath: storagePath)
       let client = createClient(config: config)
-      try client.initialize()
+      try await client.initialize()
       sdkClient = client
     }
     #endif
@@ -209,11 +234,13 @@ public class MpSdkFlutterPlugin: NSObject, FlutterPlugin {
     ]
   }
 
-  private func cleanupPlatform() throws {
+  /// Waits for the native client to release its resources.
+  @available(macOS 10.15, *)
+  private func cleanupPlatform() async {
     #if canImport(MpSdk)
     if let client = sdkClient {
-      try? client.shutdown()
       sdkClient = nil
+      try? await client.shutdown()
     }
     #endif
     explicitPeerCandidates.removeAll()
@@ -303,6 +330,7 @@ public class MpSdkFlutterPlugin: NSObject, FlutterPlugin {
       enableCrashReporting: false,
       preferredStorageBackend: .sqlite,
       fileTransportMode: .auto,
+      fileTransferConnections: .init(maxConnectionsPerDevice: 4, idleTimeoutMs: 30_000, requestTimeoutMs: 300_000),
       storageEncryptionKeySize: 256,
       enableStorageCompression: false,
       maxRetryAttempts: 3,

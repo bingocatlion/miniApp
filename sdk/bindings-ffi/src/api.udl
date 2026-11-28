@@ -2442,10 +2442,10 @@ interface MessagingClient {
 
 // Enhanced integrated SDK Client with comprehensive functionality
 interface SdkClient {
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void initialize();
     
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void initialize_with_options(record<string, string>? options);
 
     [Throws=SdkError]
@@ -2481,7 +2481,7 @@ interface SdkClient {
     void cancel_failed_request(i64 local_request_id);
     
     // Component access
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     AuthManager get_auth_manager();
     
     [Async, Throws=SdkError]
@@ -2530,21 +2530,24 @@ interface SdkClient {
     record<string, string> e2ee_runtime_capabilities();
     
     // State management
+    [Async]
     boolean is_ready();
+    [Async]
     boolean is_initialized();
     
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void shutdown();
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void on_app_background();
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void on_app_foreground();
 
+    [Async]
     string get_lifecycle_state();
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void set_lifecycle_policy(
         u64 soft_pause_window_secs,
         boolean auto_hard_pause,
@@ -2553,20 +2556,20 @@ interface SdkClient {
 
 
     
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void restart();
     
     // Configuration management
     SdkConfig get_config();
     
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void update_config(SdkConfig new_config);
     
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void update_config_partial(record<string, string> config_updates);
     
     // Health and diagnostics
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     record<string, string> get_health_status();
     
     [Throws=SdkError]
@@ -2575,7 +2578,7 @@ interface SdkClient {
     [Throws=SdkError]
     sequence<FileRuntimeDiagnostic> drain_file_runtime_diagnostics();
     
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void run_health_check();
 
     // App KV operations
@@ -2612,26 +2615,26 @@ interface SdkClient {
     void disable_feature(string feature_name);
     
     // Data management
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void clear_all_data();
     
     [Throws=SdkError]
     void clear_cache();
     
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void clear_user_data();
     
     [Throws=SdkError]
     void export_data(string file_path);
     
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void import_data(string file_path);
     
     // Backup and restore
     [Throws=SdkError]
     string create_backup();
     
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void restore_from_backup(string backup_data);
     
     // Version and compatibility
@@ -2655,6 +2658,6 @@ interface SdkClient {
     [Throws=SdkError]
     void test_connectivity();
     
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void reset_to_defaults();
 };

@@ -177,12 +177,12 @@ mod tests {
         init_logging(LogLevel::Debug);
     }
 
-    #[test]
-    fn test_create_client() {
+    #[tokio::test]
+    async fn test_create_client() {
         let config = SdkConfig::default();
 
         let client = create_client(config);
-        assert!(!client.is_ready());
+        assert!(!client.is_ready().await);
     }
 
     #[test]

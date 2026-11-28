@@ -360,6 +360,8 @@ UniFFI `FileManager` 的队列变更在实例上执行完整的持久化步骤�
 
 平台媒体处理器和合成处理器的设置在等待完成时已对后续任务生效。Swift 用 `await MpFileResourceFacade(fileManager: manager)` 创建资源 facade，Kotlin 用 `MpAndroidFileResourceFacade.create(context, manager)`。两端均在返回前完成原生处理器注册。
 
+原生 `SdkClient` 的初始化、关闭、重启及前后台切换在实例运行时依次完成。宿主停止等待后，已接收的生命周期变更继续执行。硬暂停计时器和前台恢复共用实例的生命周期锁，前台恢复等待正在进行的关闭。Swift 可调用 `try await client.initialize()`，再通过 `await client.isReady()` 查询状态。Kotlin 在协程中调用 `initialize()` 和 `isReady()`。
+
 ## 8. 凭据提供者与命名空间
 
 ```rust
