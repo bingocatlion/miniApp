@@ -349,6 +349,8 @@ let location = MessageContent {
 
 首次会话快照提交后，`SdkApi::get_dialogs_page` 和 `SdkApi::get_dialog` 可在临时断线时从同一缓存授权读取已提交的私聊摘要。例如，`sdk.get_dialogs_page(0, 20, 0).await?` 会沿用本地排序和置顶。未提交的续页仍需等网络恢复后补齐。首次同步前断线，或者 PTS/SEQ 重建尚未提交首屏时，规范会话查询返回未就绪。返回前再次校验缓存授权和代次，避免读取过程中切换认证或重建时返回旧数据。
 
+同一已认证 Wire2 连接在快照响应前收到更高 PTS 或 SEQ 的 PUSH 时，SDK 会重取落后的首屏或续页。即使 PUSH 还在等待本地入库，读者也只会收到通过位置校验的会话快照事件。
+
 Web 的 `get_local_dialogs_page`、`get_local_dialog` 和 `get_local_dialog_by_id` 使用调用方 `MessagingClient` 已配置的 SDK API。不同宿主实例可分别读取各自的缓存，从同一 `SdkClient` 取得的副本共享原运行时。调用前需完成该实例的运行时配置。显式 `disconnect()` 会关闭该实例的本地入口，返回 `NotReady` 直到重新配置。
 
 联合用例在本地启动实际 Wire2 WebSocket 网关，使用 PostgreSQL 中已登记的授权和两个 SDK 连接。发送方通过 SDK 的 RPC 传输调用 `messages.send`。收件方从 PTS `2147483657` 开始，在线消息由推送消费者交给 SDK，下一条在连接关闭后提交。SDK 用同一设备授权重开 SQLite，补拉后 PTS 为 `2147483659`，会话内保留两条消息和两条未读。重复补拉保持这个结果。此用例随严格 IM 合同套件运行。

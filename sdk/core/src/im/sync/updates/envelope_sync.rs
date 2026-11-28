@@ -351,16 +351,8 @@ pub(super) fn decode_push(
     current_user: Option<i64>,
     inbox_mode: InboxPushMode,
 ) -> Option<EnvelopePush<'_>> {
-    match updates.kind.as_ref()? {
-        uk_updates::Kind::UpdateShort(_) => {}
-        uk_updates::Kind::Updates(packet)
-            if packet.seq == 0 && packet.users.is_empty() && packet.chats.is_empty() => {}
-        uk_updates::Kind::UpdatesCombined(packet)
-            if packet.seq == 0
-                && packet.seq_start == 0
-                && packet.users.is_empty()
-                && packet.chats.is_empty() => {}
-        _ => return None,
+    if !has_canonical_push_wrapper(updates) {
+        return None;
     }
     let mut account_updates = Vec::new();
     let mut state_entries = Vec::new();
@@ -425,6 +417,53 @@ pub(super) fn decode_push(
         inbox_confirmation_items,
         held_inbox_positions,
     })
+}
+
+/// Checks the wrapper shared by the canonical PTS, QTS, and SEQ packets.
+fn has_canonical_push_wrapper(updates: &UkUpdates) -> bool {
+    match updates.kind.as_ref() {
+        Some(uk_updates::Kind::UpdateShort(_)) => true,
+        Some(uk_updates::Kind::Updates(packet)) => {
+            packet.seq == 0 && packet.users.is_empty() && packet.chats.is_empty()
+        }
+        Some(uk_updates::Kind::UpdatesCombined(packet)) => {
+            packet.seq == 0
+                && packet.seq_start == 0
+                && packet.users.is_empty()
+                && packet.chats.is_empty()
+        }
+        _ => false,
+    }
+}
+
+/// Reads account positions advertised by a typed push before its effects reach local storage.
+pub(super) fn observed_dialog_positions(updates: &UkUpdates) -> (i64, i64) {
+    if !has_canonical_push_wrapper(updates) {
+        return (0, 0);
+    }
+    let (mut pts, mut seq) = (0, 0);
+    for update in extract_update_list(updates) {
+        match update.kind.as_ref() {
+            Some(uk_update::Kind::UpdateState(state)) => {
+                if let Some(entry) = state
+                    .entry
+                    .as_ref()
+                    .filter(|entry| is_valid_state_entry(entry))
+                {
+                    seq = seq.max(entry.seq);
+                }
+            }
+            Some(kind)
+                if update.is_canonical_read_receipt()
+                    || matches!(kind, uk_update::Kind::UpdateMessage(message)
+                        if message.message.as_ref().is_some_and(|message| message.envelope.is_some())) =>
+            {
+                pts = pts.max(canonical_account_pts(kind).unwrap_or_default());
+            }
+            _ => {}
+        }
+    }
+    (pts, seq)
 }
 
 /// Extracts a positive PTS from a canonical update that covers exactly one position.

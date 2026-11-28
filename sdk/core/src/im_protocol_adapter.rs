@@ -22,7 +22,7 @@ use im_protocol::protocol::{
     InitConnectionRequest, UkUpdates,
 };
 use im_protocol::transport::Connection;
-use im_protocol::wire2::{control::MESSAGE_ENVELOPE_V2, Fields, WireMessage};
+use im_protocol::wire2::{control::MESSAGE_ENVELOPE_V2, Fields, SessionHandle, WireMessage};
 use im_protocol::{ProtocolError, ProtocolResult};
 use prost::Message;
 
@@ -247,6 +247,15 @@ pub trait AccountWakeupHandler: Send + Sync {
     /// Fills a persistent device inbox gap after its hold interval.
     async fn fill_inbox_gap(&self) {}
 
+    /// Observes a packet in wire order before the account worker can apply it.
+    fn observe_envelope_push(
+        &self,
+        _scope: &EnvelopeSyncScope,
+        _session: &SessionHandle,
+        _updates: &UkUpdates,
+    ) {
+    }
+
     /// Applies a typed direct push or repairs the cursor from the server difference.
     async fn apply_envelope_push(&self, _scope: &EnvelopeSyncScope, _updates: &UkUpdates) {
         self.catch_up().await;
@@ -260,6 +269,9 @@ enum InboxTask {
 
 /// Moves typed account packets out of the wire reader without waiting on storage.
 struct AccountPushRouter {
+    client: Weak<
+        MessageClient<TransportManagerConnection, InMemoryClientStorage, InMemoryStateManager>,
+    >,
     handler: watch::Sender<Option<Weak<dyn AccountWakeupHandler>>>,
     pending: mpsc::Sender<AccountPush>,
     overflow: Arc<AtomicBool>,
@@ -280,24 +292,20 @@ impl EnvelopePushHandler for AccountPushRouter {
         account_ref: String,
         device_ref: String,
     ) -> bool {
-        let attached = self
-            .handler
-            .borrow()
-            .as_ref()
-            .is_some_and(|handler| handler.strong_count() > 0);
-        if !attached
-            || !extract_update_list(updates).iter().any(|update| {
-                update.is_canonical_read_receipt()
-                    || matches!(
-                        &update.kind,
-                        Some(
-                            uk_update::Kind::UpdateMessage(_)
-                                | uk_update::Kind::UpdateState(_)
-                                | uk_update::Kind::UpdateQts(_)
-                        )
+        let Some(handler) = self.handler.borrow().as_ref().and_then(Weak::upgrade) else {
+            return false;
+        };
+        if !extract_update_list(updates).iter().any(|update| {
+            update.is_canonical_read_receipt()
+                || matches!(
+                    &update.kind,
+                    Some(
+                        uk_update::Kind::UpdateMessage(_)
+                            | uk_update::Kind::UpdateState(_)
+                            | uk_update::Kind::UpdateQts(_)
                     )
-            })
-        {
+                )
+        }) {
             return false;
         }
         let scope = EnvelopeSyncScope {
@@ -305,6 +313,13 @@ impl EnvelopePushHandler for AccountPushRouter {
             account_ref,
             device_ref,
         };
+        if let Some(session) = self
+            .client
+            .upgrade()
+            .and_then(|client| client.session_handle())
+        {
+            handler.observe_envelope_push(&scope, &session, updates);
+        }
         let push = AccountPush {
             scope,
             updates: updates.clone(),
@@ -356,6 +371,7 @@ impl ProtocolClientRuntime {
         let envelope_push_overflow = Arc::new(AtomicBool::new(false));
         let (push_sender, push_receiver) = mpsc::channel(256);
         client.register_envelope_push_handler(Box::new(AccountPushRouter {
+            client: Arc::downgrade(&client),
             handler: account_wakeup_handler.clone(),
             pending: push_sender,
             overflow: envelope_push_overflow.clone(),

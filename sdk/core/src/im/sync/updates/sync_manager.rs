@@ -184,6 +184,14 @@ impl LiveInboxLink {
     }
 }
 
+/// Highest account positions observed on the wire, including PUSH still waiting for storage.
+struct ObservedDialogPositions {
+    scope: EnvelopeSyncScope,
+    link: Arc<futures::lock::Mutex<()>>,
+    pts: i64,
+    seq: i64,
+}
+
 /// The first hold deadline and highest uncovered device PUSH on one link.
 struct PendingInboxGap {
     scope: EnvelopeSyncScope,
@@ -225,6 +233,9 @@ pub struct UpdatesSyncManager {
 
     /// Published after a final difference and cleared when leaving the live session.
     dialog_continuation_scope: Mutex<Option<Arc<EnvelopeSyncScope>>>,
+
+    /// Scoped to the receiving link so reconnecting cannot inherit an old page floor.
+    observed_dialog_positions: Mutex<Option<ObservedDialogPositions>>,
 
     /// Serializes threshold and timed confirmations without delaying the wire reader.
     inbox_confirmation_run: tokio::sync::Mutex<()>,
@@ -277,6 +288,36 @@ pub struct UpdatesSyncManager {
 
 #[async_trait::async_trait(?Send)]
 impl AccountWakeupHandler for UpdatesSyncManager {
+    /// Records PTS and SEQ before the RPC callback can release an in-flight page.
+    fn observe_envelope_push(
+        &self,
+        scope: &EnvelopeSyncScope,
+        session: &SessionHandle,
+        updates: &UkUpdates,
+    ) {
+        let (pts, seq) = envelope_sync::observed_dialog_positions(updates);
+        if pts == 0 && seq == 0 {
+            return;
+        }
+        let mut observed = self.observed_dialog_positions.lock();
+        match observed.as_mut() {
+            Some(previous)
+                if previous.scope == *scope && Arc::ptr_eq(&previous.link, &session.send_lock) =>
+            {
+                previous.pts = previous.pts.max(pts);
+                previous.seq = previous.seq.max(seq);
+            }
+            _ => {
+                *observed = Some(ObservedDialogPositions {
+                    scope: scope.clone(),
+                    link: session.send_lock.clone(),
+                    pts,
+                    seq,
+                });
+            }
+        }
+    }
+
     /// Pulls durable updates in response to a negotiated connection's wakeup.
     async fn catch_up(&self) {
         let run = self.difference_run.lock().await;
@@ -431,6 +472,7 @@ impl UpdatesSyncManager {
             pending_inbox_confirmation: Mutex::new(None),
             inbox_delivery_rejection: Mutex::new(None),
             live_inbox_link: Mutex::new(None),
+            observed_dialog_positions: Mutex::new(None),
             pending_inbox_gap: Mutex::new(None),
             inbox_position_recovery: Mutex::new(None),
             is_rebuilding: Arc::new(AtomicBool::new(false)),
@@ -724,6 +766,7 @@ impl UpdatesSyncManager {
                 ));
             }
             *self.loaded_envelope_scope.lock() = None;
+            *self.observed_dialog_positions.lock() = None;
         }
         debug!(app_id = scope.app_id, "invalidated scoped Wire2 history");
         self.emit_update(SdkUpdate::HistoryInvalidated {
@@ -1432,7 +1475,7 @@ impl UpdatesSyncManager {
                 match outcome {
                     UpdateApplyOutcome::Applied => {
                         if let Some(scope) = envelope_scope.as_ref() {
-                            if let Some(session) = inbox_session.as_ref().filter(|session| self.is_inbox_session_current(session)) {
+                            if let Some(session) = inbox_session.as_ref().filter(|session| self.is_wire2_session_current(session)) {
                                 let qts = self.state_machine.lock().state().qts;
                                 let mut live = self.live_inbox_link.lock();
                                 if let Some(active) = live.as_mut().filter(|active| active.matches(scope, session)) {
@@ -1597,7 +1640,7 @@ impl UpdatesSyncManager {
                             ..
                         }
                 )
-                && self.is_inbox_session_current(&pending.session)
+                && self.is_wire2_session_current(&pending.session)
             {
                 pending.retry_allowed = false;
                 pending.due_at = Instant::now() + self.inbox_confirmation_interval();
@@ -1638,7 +1681,7 @@ impl UpdatesSyncManager {
     ) -> Result<Option<SdkUpdate>, SdkError> {
         let account_commit = self.account_commit.lock().await;
         self.check_transport_scope(Some(scope))?;
-        if !self.is_inbox_session_current(session) {
+        if !self.is_wire2_session_current(session) {
             return Ok(None);
         }
         {
@@ -1756,7 +1799,7 @@ impl UpdatesSyncManager {
 
     /// Enforces the delivery guard pause for one authenticated link.
     fn can_confirm_inbox(&self, session: &SessionHandle) -> bool {
-        self.is_inbox_session_current(session)
+        self.is_wire2_session_current(session)
             && !self.wire2_sync_halted()
             && !self
                 .inbox_delivery_rejection
@@ -1769,7 +1812,7 @@ impl UpdatesSyncManager {
 
     /// Allows one recovery on this link and pauses confirmation on the next guard error.
     fn record_inbox_delivery_rejection(&self, session: &SessionHandle) -> bool {
-        if !self.is_inbox_session_current(session) {
+        if !self.is_wire2_session_current(session) {
             return false;
         }
         let mut rejection = self.inbox_delivery_rejection.lock();
@@ -1873,7 +1916,7 @@ impl UpdatesSyncManager {
         let bytes = {
             let _slot = self.account_sync_rpc.lock().await;
             self.check_transport_scope(Some(scope))?;
-            if !self.is_inbox_session_current(session) {
+            if !self.is_wire2_session_current(session) {
                 return Err(SdkError::NotConnected("Wire2 inbox link changed".into()));
             }
             self.rpc
@@ -1884,7 +1927,7 @@ impl UpdatesSyncManager {
                 .await?
         };
         self.check_transport_scope(Some(scope))?;
-        if !self.is_inbox_session_current(session) {
+        if !self.is_wire2_session_current(session) {
             return Err(SdkError::NotConnected("Wire2 inbox link changed".into()));
         }
         let page = MessagesGetInboxResponse::decode(bytes.as_slice()).map_err(|error| {
@@ -1959,7 +2002,7 @@ impl UpdatesSyncManager {
 
     /// Verifies that this connection has already completed its first account difference.
     fn is_live_inbox_link(&self, scope: &EnvelopeSyncScope, session: &SessionHandle) -> bool {
-        self.is_inbox_session_current(session)
+        self.is_wire2_session_current(session)
             && self
                 .live_inbox_link
                 .lock()
@@ -2232,7 +2275,7 @@ impl UpdatesSyncManager {
     }
 
     /// Verifies that even a reconnected session with the same account and device is distinct.
-    fn is_inbox_session_current(&self, expected: &SessionHandle) -> bool {
+    fn is_wire2_session_current(&self, expected: &SessionHandle) -> bool {
         self.rpc
             .wire2_sync_session()
             .is_some_and(|current| Arc::ptr_eq(&current.session, &expected.session))
@@ -2270,7 +2313,7 @@ impl UpdatesSyncManager {
                 ));
             }
         }
-        if session.is_some_and(|session| !self.is_inbox_session_current(session)) {
+        if session.is_some_and(|session| !self.is_wire2_session_current(session)) {
             return Ok(());
         }
         let request = MessagesAckInboxRequest { max_qts };
@@ -2291,7 +2334,7 @@ impl UpdatesSyncManager {
         }
         let _commit = self.account_commit.lock().await;
         self.check_transport_scope(Some(scope))?;
-        if session.is_some_and(|session| !self.is_inbox_session_current(session)) {
+        if session.is_some_and(|session| !self.is_wire2_session_current(session)) {
             return Ok(());
         }
         self.storage.save_envelope_acked_qts(scope, max_qts).await?;
@@ -2323,7 +2366,7 @@ impl UpdatesSyncManager {
             }
         }
         Err(SdkError::InternalError(
-            "Wire2 dialog snapshot repeatedly raced a new PTS".into(),
+            "Wire2 dialog snapshot repeatedly raced a new account position".into(),
         ))
     }
 
@@ -2342,14 +2385,14 @@ impl UpdatesSyncManager {
         }
     }
 
-    /// Requests one page with the current position floor and retries if its PTS became stale.
+    /// Requests one page and retries if its account position became stale.
     async fn commit_next_dialog_page(
         &self,
         scope: &EnvelopeSyncScope,
         owner_id: i64,
         mode: DialogPageMode<'_>,
     ) -> Result<DialogPageResult, SdkError> {
-        let (requested_cursor, generation, baseline) = {
+        let (requested_cursor, generation, baseline, session) = {
             let _commit = self.account_commit.lock().await;
             if !self.dialog_page_is_current(mode) {
                 return Ok(DialogPageResult::Suspended);
@@ -2378,6 +2421,7 @@ impl UpdatesSyncManager {
                 requested_cursor,
                 generation,
                 self.state_machine.lock().state(),
+                self.rpc.wire2_sync_session(),
             )
         };
         let request = MessagesGetDialogsRequest {
@@ -2394,10 +2438,11 @@ impl UpdatesSyncManager {
             .await?;
         let page = MessagesGetDialogsResponse::decode(bytes.as_slice())
             .map_err(|error| SdkError::Serialization(error.to_string()))?;
-        if page
-            .state
-            .as_ref()
-            .is_none_or(|state| state.pts < baseline.pts || state.seq < baseline.seq)
+        let state = page.state.as_ref().ok_or_else(|| {
+            SdkError::Serialization("missing Wire2 dialog snapshot position".into())
+        })?;
+        if state.pts < baseline.pts
+            || state.seq < baseline.seq
             || page.has_more == page.next_cursor.is_empty()
             || (page.has_more && (page.items.is_empty() || page.next_cursor == request.cursor))
             || page.items.len() > dialog_snapshot::PAGE_SIZE as usize
@@ -2411,6 +2456,28 @@ impl UpdatesSyncManager {
             return Ok(DialogPageResult::Suspended);
         }
         self.check_transport_scope(Some(scope))?;
+        if let Some(session) = &session {
+            if !self.is_wire2_session_current(session) {
+                return Ok(DialogPageResult::Suspended);
+            }
+            // Waiting for the PUSH queue here could deadlock the account worker's own bootstrap.
+            if self
+                .observed_dialog_positions
+                .lock()
+                .as_ref()
+                .is_some_and(|observed| {
+                    observed.scope == *scope
+                        && Arc::ptr_eq(&observed.link, &session.send_lock)
+                        && (observed.pts > state.pts || observed.seq > state.seq)
+                })
+            {
+                debug!(
+                    app_id = scope.app_id,
+                    "retrying Wire2 dialog snapshot behind received PUSH"
+                );
+                return Ok(DialogPageResult::Retry);
+            }
+        }
         let mut batch = dialog_snapshot::SnapshotBatch {
             scope,
             owner_id,

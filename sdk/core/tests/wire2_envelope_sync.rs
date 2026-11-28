@@ -85,7 +85,7 @@ enum FixturePage {
     DialogSnapshot,
     DialogSnapshotAuto,
     DialogSnapshotResume,
-    DialogSnapshotRace,
+    DialogSnapshotRace { wakeup: bool },
     CanonicalHistory,
     CanonicalHistoryReset(HistoryResetMode),
     CanonicalHistoryRebuilt,
@@ -419,9 +419,9 @@ fn response_for(method: i32, baseline: &SyncState, negotiated: bool, page: Fixtu
             page,
             FixturePage::DialogSnapshot
                 | FixturePage::DialogSnapshotAuto
-                | FixturePage::DialogSnapshotRace
+                | FixturePage::DialogSnapshotRace { .. }
         ) {
-            let newer = matches!(page, FixturePage::DialogSnapshotRace)
+            let newer = matches!(page, FixturePage::DialogSnapshotRace { .. })
                 && baseline.pts > wide_baseline().pts;
             let message = if newer {
                 next_plain_dm_update(baseline.pts)
@@ -480,7 +480,7 @@ fn response_for(method: i32, baseline: &SyncState, negotiated: bool, page: Fixtu
             | FixturePage::DialogSnapshot
             | FixturePage::DialogSnapshotAuto
             | FixturePage::DialogSnapshotResume
-            | FixturePage::DialogSnapshotRace
+            | FixturePage::DialogSnapshotRace { .. }
             | FixturePage::CanonicalHistory
             | FixturePage::CanonicalHistoryReset(_)
     ) {
@@ -774,7 +774,10 @@ async fn serve_ws_with_continuation(
                             .unwrap();
                     }
                 }
-                if matches!(page, FixturePage::Wakeup) {
+                if matches!(
+                    page,
+                    FixturePage::Wakeup | FixturePage::DialogSnapshotRace { wakeup: true }
+                ) {
                     let wakeup = WireMessage::new(
                         Fields::Wakeup {
                             reason: wakeup_reason::PUSH_OVERFLOW,
@@ -1202,7 +1205,9 @@ async fn serve_ws_with_continuation(
                                 ""
                             };
                         assert_eq!(params.cursor, expected_cursor);
-                        if matches!(page, FixturePage::DialogSnapshotRace) && !sent_snapshot_race {
+                        if matches!(page, FixturePage::DialogSnapshotRace { .. })
+                            && !sent_snapshot_race
+                        {
                             sent_snapshot_race = true;
                             last_sync_state.pts += 1;
                             last_sync_state.seq += 1;
@@ -2891,7 +2896,19 @@ async fn assert_resumed_dialog_snapshot(storage: Arc<dyn UpdatesStorage>) {
 async fn should_retry_the_bootstrap_page_after_a_new_wire2_message() {
     let dir = tempfile::tempdir().unwrap();
     let sqlite = dir.path().join("dialog-race.sqlite");
-    assert_reopened_dialog_snapshot(FixturePage::DialogSnapshotRace, || {
+    assert_reopened_dialog_snapshot(FixturePage::DialogSnapshotRace { wakeup: false }, || {
+        RusqliteUpdatesStorage::open_with_app_id(sqlite.to_str().unwrap(), 91)
+            .map(|store| Arc::new(store) as Arc<dyn UpdatesStorage>)
+    })
+    .await;
+}
+
+/// The account worker's own bootstrap must observe PUSH frames queued while it awaits the page.
+#[tokio::test]
+async fn should_commit_the_fresh_dialog_on_wakeup_with_a_queued_wire2_push() {
+    let dir = tempfile::tempdir().unwrap();
+    let sqlite = dir.path().join("dialog-wakeup-race.sqlite");
+    assert_reopened_dialog_snapshot(FixturePage::DialogSnapshotRace { wakeup: true }, || {
         RusqliteUpdatesStorage::open_with_app_id(sqlite.to_str().unwrap(), 91)
             .map(|store| Arc::new(store) as Arc<dyn UpdatesStorage>)
     })
@@ -2917,7 +2934,6 @@ async fn assert_reopened_dialog_snapshot(
         Some((requested.clone(), Arc::new(Notify::new()))),
     ));
     let runtime = connect_fixture_client(url, DEVICE_KEY).await;
-    runtime.start_receive_loop();
     let rpc = Arc::new(ProtocolClientRpcTransport::from_runtime(&runtime));
     let config = UpdatesConfig {
         current_user_id: Some(8801),
@@ -2925,6 +2941,24 @@ async fn assert_reopened_dialog_snapshot(
     };
     let store = open_store().unwrap();
     let api = SdkApi::with_updates_runtime(store, rpc, &config).with_app_id(91);
+    if matches!(fixture, FixturePage::DialogSnapshotRace { wakeup: true }) {
+        let (changes, mut events) = tokio::sync::mpsc::unbounded_channel();
+        api.register_update_listener(Arc::new(DialogChanges(changes)))
+            .unwrap();
+        runtime.start_receive_loop();
+        let dialog = tokio::time::timeout(Duration::from_secs(3), events.recv())
+            .await
+            .expect("account worker must commit a dialog snapshot")
+            .unwrap();
+        assert_eq!(dialog.top_message, WIDE_CONVERSATION_SEQ + 1);
+        assert_eq!(dialog.unread_count, 3);
+        assert_eq!(dialog.pinned_order, 0);
+        drop(api);
+        runtime.disconnect().await.unwrap();
+        server.abort();
+        return;
+    }
+    runtime.start_receive_loop();
     api.trigger_updates_sync_once().await.unwrap();
     assert_eq!(request.await.unwrap().from_state, Some(baseline.clone()));
     if matches!(fixture, FixturePage::DialogSnapshot) {
@@ -2937,7 +2971,7 @@ async fn assert_reopened_dialog_snapshot(
         .await
         .unwrap()
         .expect("fresh device should reopen the private dialog from its server snapshot");
-    let raced = matches!(fixture, FixturePage::DialogSnapshotRace);
+    let raced = matches!(fixture, FixturePage::DialogSnapshotRace { .. });
     assert_eq!(dialog.top_message, WIDE_CONVERSATION_SEQ + i64::from(raced));
     assert_eq!(dialog.unread_count, if raced { 3 } else { 2 });
     assert_eq!(dialog.pinned_order, if raced { 0 } else { 3 });
