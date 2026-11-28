@@ -1,4 +1,4 @@
-//! Device registration through the production API process.
+//! Signed device and event routes through the production API process.
 #![cfg(feature = "diesel-backend")]
 
 #[path = "support/adapter_startup.rs"]
@@ -6,17 +6,23 @@ mod adapter_startup;
 #[path = "support/pg_test_db.rs"]
 mod pg_test_db;
 
-use std::path::Path;
 use std::time::Duration;
+use std::{num::NonZeroU16, path::Path, sync::Arc};
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use diesel::{
     connection::SimpleConnection,
-    sql_types::{Binary, Bool, Text, Uuid as SqlUuid},
+    sql_types::{BigInt, Binary, Bool, Jsonb, Text, Timestamptz, Uuid as SqlUuid},
     Connection, PgConnection, QueryableByName, RunQueryDsl,
 };
+use ed25519_dalek::{Signer, SigningKey};
+use mp_contract::DistEventsBatchRequestEvents;
 use mp_kernel::{host_key::GeneratedHostKey, identity_derivation::device_hash, ids::PublicIdKind};
+use mp_sdk_core::{
+    device_session::DeviceSigner, mini_updates::events::EventFlush, MpConfig, MpSdkBuilder,
+    SdkResult,
+};
 use mp_server::{
     repository::diesel_impl::{
         device_key::DeviceScope,
@@ -35,6 +41,7 @@ const HOST_WRAP_REF: &str = "local:device-registration-host";
 const TENANT_WRAP_REF: &str = "local:device-registration-tenant";
 const HOST_SESSION: &str = "/v1/dist/host-sessions:issue";
 const ROTATE: &str = "/v1/dist/manifest-token:rotate";
+const EVENTS: &str = "/v1/dist/events";
 
 #[derive(QueryableByName)]
 struct Check {
@@ -46,6 +53,292 @@ struct Check {
 struct TenantEnvelope {
     #[diesel(sql_type = Binary)]
     tenant_key_enc: Vec<u8>,
+}
+
+struct EventFixtureSigner(SigningKey);
+
+#[async_trait::async_trait]
+impl DeviceSigner for EventFixtureSigner {
+    /// Exposes the fixture's public device key.
+    fn public_key(&self) -> [u8; 32] {
+        self.0.verifying_key().to_bytes()
+    }
+
+    /// Signs the SDK's device proof using the fixture key.
+    async fn sign(&self, message: &[u8]) -> SdkResult<[u8; 64]> {
+        Ok(self.0.sign(message).to_bytes())
+    }
+}
+
+#[derive(QueryableByName)]
+struct AnalyticsRow {
+    #[diesel(sql_type = BigInt)]
+    id: i64,
+    #[diesel(sql_type = Timestamptz)]
+    ts: DateTime<Utc>,
+    #[diesel(sql_type = Text)]
+    event: String,
+    #[diesel(sql_type = Jsonb)]
+    payload: Value,
+}
+
+/// Verifies signed SDK delivery, tenant isolation and atomic, retry-safe ingestion.
+#[tokio::test]
+async fn events_batch_test() {
+    // given
+    let initialized = adapter_startup::serving_database("dist_events_process");
+    let mut database = reqwest::Url::parse(&initialized).unwrap();
+    let admin_url = reqwest::Url::parse(&pg_test_db::server_url()).unwrap();
+    database.set_username(admin_url.username()).unwrap();
+    database.set_password(admin_url.password()).unwrap();
+    let mut owner = PgConnection::establish(database.as_str()).unwrap();
+    let role = format!("dist_events_{}", Uuid::new_v4().simple());
+    let tenant = Uuid::now_v7();
+    let host = Uuid::now_v7();
+    let app = Uuid::now_v7();
+    let app_ref = PublicIdKind::MiniApp.encode(app.as_u128());
+    let org = Uuid::now_v7();
+    let other_tenant = Uuid::now_v7();
+    let other_org = Uuid::now_v7();
+    let other_app = Uuid::now_v7();
+    let other_ref = PublicIdKind::MiniApp.encode(other_app.as_u128());
+    owner
+        .batch_execute(&format!(
+            "CREATE ROLE {role} LOGIN NOSUPERUSER NOBYPASSRLS;
+         GRANT mp_dist_app, mp_identity_readonly TO {role};
+         GRANT SELECT ON public.__diesel_schema_migrations TO {role};
+         INSERT INTO public.tenants (id,name,domain)
+           VALUES ('{tenant}', 'Events', 'events.example'),
+                  ('{other_tenant}', 'Other', 'other-events.example');
+         INSERT INTO public.users (id,tenant_id,username,email,password_hash)
+           VALUES (1,'{tenant}','owner','owner@example.test','fixture'),
+                  (2,'{other_tenant}','other','other@example.test','fixture');
+         INSERT INTO mp_identity.host_app (id,tenant_id,host_ref,name,platforms)
+           VALUES ('{host}','{tenant}','event-host','Events',ARRAY['web']);
+         INSERT INTO mp_developer.developer_org (id,tenant_id,org_ref,name,owner_user_id)
+           VALUES ('{org}','{tenant}','events-org','Events',1),
+                  ('{other_org}','{other_tenant}','other-events-org','Other',2);
+         INSERT INTO mp_miniapp.miniapp (id,tenant_id,org_id,app_id,name)
+           VALUES ('{app}','{tenant}','{org}','{app_ref}','App'),
+                  ('{other_app}','{other_tenant}','{other_org}','{other_ref}','Other');"
+        ))
+        .unwrap();
+    database.set_username(&role).unwrap();
+    database.set_password(None).unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let kms_key = directory.path().join("kms.key");
+    std::fs::write(&kms_key, [0x62; 32]).unwrap();
+    let kms = LocalKmsEnvelope::from_file("development", &kms_key).unwrap();
+    let (host_key, sign_key) = seed_host_key(&mut owner, &kms, host).await;
+    let (other_key, other_sign_key) = seed_host_key(&mut owner, &kms, host).await;
+    let client = reqwest::Client::new();
+    let (mut server, origin) = start_server(
+        &client,
+        directory.path(),
+        database.as_str(),
+        &[
+            ("KMS_BACKEND", "local"),
+            ("KMS_LOCAL_KEY_FILE", kms_key.to_str().unwrap()),
+            ("KMS_HOST_KEY_WRAP_REF", HOST_WRAP_REF),
+            ("KMS_TENANT_KEY_WRAP_REF", TENANT_WRAP_REF),
+            ("HTTP_RATE_LIMIT_MAX_REQUESTS", "1000"),
+        ],
+    )
+    .await;
+    let timestamp = Utc::now().to_rfc3339();
+    let batch = |count| {
+        json!({
+            "request_id": Uuid::now_v7(),
+            "device": "event-device-fixture", "sdk": "0.1.0", "dimina": "4.0.0", "os": "web",
+            "events": (0..count).map(|i| json!({
+                "type": "launch", "app_id": app_ref, "version_code": 7, "scene": "1001",
+                "locale": "zh-CN", "ts": timestamp, "event_id": format!("launch-{i}")
+            })).collect::<Vec<_>>(),
+        })
+    };
+    let send = |batch: &Value| {
+        signed(
+            &client,
+            &origin,
+            EVENTS,
+            &host_key.host_key,
+            &sign_key,
+            batch,
+        )
+    };
+
+    // when
+    let accepted = send(&batch(500)).send().await.unwrap();
+
+    // then
+    let status = accepted.status();
+    let body: Value = accepted.json().await.unwrap();
+    assert_eq!(status.as_u16(), 200, "{body}");
+    assert_eq!(body["data"], json!({"accepted": 500, "dropped": 0}));
+    let rejected = send(&batch(501)).send().await.unwrap();
+    assert_eq!(rejected.status().as_u16(), 400);
+    assert_eq!(rejected.json::<Value>().await.unwrap()["code"], 1001);
+    let mut oversized = batch(0);
+    oversized["device"] = json!("x".repeat(1024 * 1024));
+    let rejected = send(&oversized).send().await.unwrap();
+    assert_eq!(rejected.status().as_u16(), 400);
+    assert_eq!(rejected.json::<Value>().await.unwrap()["code"], 1001);
+    let invalid_signature = signed(
+        &client,
+        &origin,
+        EVENTS,
+        &host_key.host_key,
+        &[0; 32],
+        &batch(0),
+    )
+    .send()
+    .await
+    .unwrap();
+    assert_eq!(invalid_signature.status().as_u16(), 401);
+    assert_eq!(
+        invalid_signature.json::<Value>().await.unwrap()["code"],
+        mp_server::errors::ErrorCode::SignatureInvalid as i32,
+    );
+
+    let mut mixed = batch(7);
+    mixed["events"][1]["app_id"] = json!(other_ref);
+    mixed["events"][2]["ts"] = json!("2020-01-01T00:00:00Z");
+    mixed["events"][3]["type"] = json!("future_event");
+    mixed["events"][4]["type"] = json!("update_downloaded");
+    mixed["events"][4]["event_id"] = json!("downloaded");
+    mixed["events"][5]["type"] = json!("update_failed");
+    mixed["events"][5]["event_id"] = json!("failed");
+    mixed["events"][5]["reason"] = json!("private-fixture-detail");
+    mixed["events"][6]["event_id"] = Value::Null;
+    for _ in 0..2 {
+        mixed["request_id"] = json!(Uuid::now_v7());
+        let response = send(&mixed).send().await.unwrap();
+        assert_eq!(response.status().as_u16(), 200);
+        assert_eq!(
+            response.json::<Value>().await.unwrap()["data"],
+            json!({"accepted": 4, "dropped": 3}),
+        );
+    }
+
+    let sdk = MpSdkBuilder::new(MpConfig {
+        host_key: host_key.host_key.clone(),
+        host_secret: host_key.secret.clone(),
+        base_url: origin.clone(),
+        storage_root: directory.path().join("sdk"),
+    })
+    .device(
+        "event-device-fixture",
+        "web",
+        Arc::new(EventFixtureSigner(SigningKey::from_bytes(&[0x73; 32]))),
+    )
+    .runtime(tokio::runtime::Handle::current())
+    .build()
+    .await
+    .unwrap();
+    let queue = sdk.event_queue(&app_ref).unwrap();
+    let event: DistEventsBatchRequestEvents = serde_json::from_value(json!({
+        "type": "update_applied", "app_id": app_ref, "version_code": 7,
+        "scene": "1001", "locale": "zh-CN", "ts": timestamp, "event_id": "sdk-applied",
+    }))
+    .unwrap();
+    queue.enqueue(vec![event]).await.unwrap();
+    assert_eq!(
+        sdk.flush_events(&app_ref, "4.0.0", "web").await.unwrap(),
+        EventFlush::Delivered {
+            accepted: 1,
+            dropped: 0
+        },
+    );
+    assert_eq!(queue.pending_count().await.unwrap(), 0);
+
+    owner
+        .batch_execute(&format!(
+            "ALTER TABLE mp_dist.sdk_event_inbox ADD CONSTRAINT reject_events_fixture
+         CHECK (host_app_id <> '{host}') NOT VALID;"
+        ))
+        .unwrap();
+    let mut failing = batch(1);
+    failing["events"][0]["event_id"] = json!("must-roll-back");
+    let failed = send(&failing).send().await.unwrap();
+    assert_eq!(failed.status().as_u16(), 503);
+    owner
+        .batch_execute("ALTER TABLE mp_dist.sdk_event_inbox DROP CONSTRAINT reject_events_fixture;")
+        .unwrap();
+
+    let rows = diesel::sql_query(
+        "SELECT id, ts, event, payload FROM mp_analytics.analytics_outbox ORDER BY id",
+    )
+    .load::<AnalyticsRow>(&mut owner)
+    .unwrap();
+    assert_eq!(rows.len(), 504);
+    assert_eq!(
+        rows.iter()
+            .filter(|row| row.event == "MiniAppLaunch")
+            .count(),
+        501
+    );
+    let mut counts = std::collections::HashMap::new();
+    for row in rows {
+        assert_eq!(row.payload["app_id"], json!(app));
+        assert_eq!(row.payload["host_app_id"], json!(host));
+        assert_eq!(row.payload["device_hash"].as_str().unwrap().len(), 64);
+        if row.event == "UpdateFailed" {
+            assert_eq!(row.payload["reason"], "other");
+        }
+        *counts.entry(row.event.clone()).or_insert(0) += 1;
+        mp_server::analytics::NormalizedAnalyticsEvent::from_outbox_payload(
+            row.id,
+            tenant,
+            row.ts,
+            NonZeroU16::new(7).unwrap(),
+            &row.event,
+            row.payload,
+        )
+        .unwrap();
+    }
+    assert_eq!(counts["UpdateApplied"], 1);
+    assert_eq!(counts["UpdateDownloaded"], 1);
+    assert_eq!(counts["UpdateFailed"], 1);
+    assert!(
+        diesel::sql_query(
+            "SELECT count(*) = 4 AND bool_and(
+           tenant_id = $1 AND host_app_id = $2 AND received_at = processed_at
+           AND length(batch->>'device') = 64
+         ) AS ok FROM mp_dist.sdk_event_inbox"
+        )
+        .bind::<SqlUuid, _>(tenant)
+        .bind::<SqlUuid, _>(host)
+        .get_result::<Check>(&mut owner)
+        .unwrap()
+        .ok
+    );
+
+    let remaining: usize = failed.headers()["ratelimit-remaining"]
+        .to_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert_eq!(failed.headers()["ratelimit-limit"], "120");
+    for _ in 0..remaining {
+        assert_eq!(send(&batch(0)).send().await.unwrap().status().as_u16(), 200);
+    }
+    let limited = send(&batch(0)).send().await.unwrap();
+    assert_eq!(limited.status().as_u16(), 429);
+    assert!(limited.headers().contains_key("retry-after"));
+    assert_eq!(limited.json::<Value>().await.unwrap()["code"], 1005);
+    let distinct_key = signed(
+        &client,
+        &origin,
+        EVENTS,
+        &other_key.host_key,
+        &other_sign_key,
+        &batch(0),
+    )
+    .send()
+    .await
+    .unwrap();
+    assert_eq!(distinct_key.status().as_u16(), 200);
+    server.kill().await.unwrap();
 }
 
 /// Constructs a signed request over the exact JSON bytes sent by the host.

@@ -177,6 +177,8 @@ GRANT SELECT (tenant_id, miniapp_id, host_app_id, state)
   ON mp_release.miniapp_host_binding TO mp_dist_app;
 GRANT SELECT (id, tenant_id) ON mp_identity.host_app TO mp_dist_app;
 GRANT SELECT (tenant_id, miniapp_id, environment, allowed_domains) ON mp_auth.oauth_client TO mp_dist_app;
+-- Host-signed SDK events can be the tenant's first device activity.
+GRANT EXECUTE ON FUNCTION mp_auth.initialize_tenant_key(uuid, bytea) TO mp_dist_app;
 DO $$
 BEGIN
   IF to_regprocedure('mp_dist.read_launch_device_hash(uuid,uuid,uuid)') IS NOT NULL THEN

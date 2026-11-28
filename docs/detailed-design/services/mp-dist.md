@@ -190,10 +190,12 @@ PG 入口 `load_release_snapshot(&mut conn, tenant_id, miniapp_id)?` 使用分�
 body：`{device, sdk, dimina, os, events[{type, app_id, version_code, scene, ts, locale, reason?, event_id?}]}`，≤ 500 条、≤ 1 MiB。
 
 1. 签名（header 方式）；每 Host Key 限流 120 rpm。
-2. 校验：`type ∈ {launch, update_check, update_downloaded, update_applied, update_failed, page_view?}`（未知类型丢弃并计数，不报错，兼容新 SDK）；`ts` 在 `[now−7d, now+5min]` 内，否则丢弃；`app_id` 必须解析到本租户小程序（不必绑定本宿主，宿主可能预置包）；`reason` 仅 `update_failed`，≤ 64 字符枚举化。
-3. 写 `sdk_event_inbox(tenant_id, host_app_id, batch)`（原始批次，审计与重放用），同事务把规范化事件写 `mp_analytics.analytics_outbox`：`event` = `MiniAppLaunch|UpdateCheck|UpdateDownloaded|UpdateApplied|UpdateFailed`；`payload{host_app_id, app_id(内部 uuid), version_code, device_hash(hex), scene, locale, reason, sdk, dimina, os}`；`dedup_key = hex(sha256(host_app_id ‖ device_hash ‖ event_id or (type‖app_id‖ts)))`，`ON CONFLICT DO NOTHING`（客户端重传去重）。
-4. 响应 `{accepted, dropped}`；`sdk_event_inbox.processed_at = now`（已同步处理；字段保留给将来异步化）。
+2. 接受 `launch`、`update_check`、`update_downloaded`、`update_applied` 和 `update_failed`。其他类型与超出 `[now−7d, now+5min]` 的事件计入 `dropped`。规范 `mp_app_…` 必须属于签名宿主所在租户。宿主预置的小程序可以上报。只有 `update_failed` 写入分析原因，未知值映射为 `other`。
+3. 在同一租户事务中写入 `sdk_event_inbox` 和 `mp_analytics.analytics_outbox`。inbox 保留接收的事件字段和批次元数据，其中 `device` 存储租户 HMAC 的十六进制摘要。outbox 的事件名为 `MiniAppLaunch|UpdateCheck|UpdateDownloaded|UpdateApplied|UpdateFailed`，归一化内部应用 UUID、版本、场景、语言和运行环境。SDK 事件省略未测量的下载耗时。
+4. 去重键为 `hex(sha256(host_app_id ‖ device_hash ‖ event_id))`。缺少 `event_id` 时使用 `type ‖ app_id ‖ ts` 作为末段，时间用毫秒。客户端重传仍计入 `accepted`，由 PostgreSQL 去重触发器确保只有一条分析记录。成功应答为 `{"accepted": 1, "dropped": 0}`，同批收件与处理时间一致。
 5. 分析后端 `none` 时仍写 outbox（`mp-analytics` worker 丢弃并标 flushed），保证切换后端前数据可回填 7 天。
+
+原生接入通过 `sdk.event_queue(app_id)` 入队，再由 `sdk.flush_events(app_id, dimina_version, os)` 或前台事件调度提交。SDK 会按回执确认事件并持久化 429 的恢复时间。 [Rust 调用示例](../sdk/mp-sdk-core.md#rust-宿主事件入队)
 
 ## 9. 宿主会话
 

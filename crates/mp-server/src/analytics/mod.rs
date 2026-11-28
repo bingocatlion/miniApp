@@ -24,6 +24,8 @@ mod models;
 mod runtime;
 mod traits;
 
+#[cfg(feature = "diesel-backend")]
+pub(crate) use catalog::dist_event_metadata;
 pub use catalog::NormalizedAnalyticsEvent;
 #[cfg(feature = "analytics-clickhouse")]
 pub use clickhouse_impl::ClickHouseAnalyticsStore;

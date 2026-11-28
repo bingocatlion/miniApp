@@ -66,7 +66,7 @@ impl From<&AnalyticsOutboxEvent> for NormalizedAnalyticsEvent {
             version_code: event.version_code,
             device_hash: event.device_hash,
         }
-        .fields(event.kind);
+        .fields(event.kind.fields());
         Self {
             outbox_id: event.outbox_id,
             tenant_id: event.tenant_id,
@@ -95,7 +95,7 @@ enum CatalogEvent {
         #[serde(flatten)]
         device: DeviceDimensions,
         target_version_code: i64,
-        duration_ms: u64,
+        duration_ms: Option<u64>,
     },
     UpdateApplied {
         #[serde(flatten)]
@@ -191,13 +191,13 @@ struct DeviceDimensions {
 
 impl DeviceDimensions {
     /// Adds the shared dimensions to the launch or update columns.
-    fn fields(self, kind: MiniAppAnalyticsKind) -> AnalyticsEventFields {
+    fn fields(self, event: AnalyticsEventFields) -> AnalyticsEventFields {
         AnalyticsEventFields {
             app_id: Some(self.app_id),
             host_app_id: Some(self.host_app_id),
             version_code: Some(self.version_code),
             device_hash: Some(self.device_hash),
-            ..kind.fields()
+            ..event
         }
     }
 }
@@ -283,7 +283,7 @@ impl CatalogEvent {
                 dimina,
                 os,
             } => {
-                let mut fields = device.fields(MiniApp::Launch { scene });
+                let mut fields = device.fields(MiniApp::Launch { scene }.fields());
                 fields.locale = locale.filter(|tag| valid_locale_tag(tag));
                 let sdk = sdk.as_deref().and_then(version_core);
                 let dimina = dimina.as_deref().and_then(version_core);
@@ -294,29 +294,37 @@ impl CatalogEvent {
                 }
                 fields
             }
-            Self::UpdateCheck(device) => device.fields(MiniApp::UpdateCheck),
+            Self::UpdateCheck(device) => device.fields(MiniApp::UpdateCheck.fields()),
             Self::UpdateDownloaded {
                 device,
                 target_version_code,
                 duration_ms,
-            } => device.fields(MiniApp::UpdateDownloaded {
-                target_version_code,
-                duration_ms,
+            } => device.fields(AnalyticsEventFields {
+                name: "UpdateDownloaded",
+                target_version_code: Some(target_version_code),
+                payload: duration_ms.map(|ms| json!({"duration_ms": ms}).to_string()),
+                ..Default::default()
             }),
             Self::UpdateApplied {
                 device,
                 target_version_code,
-            } => device.fields(MiniApp::UpdateApplied {
-                target_version_code,
-            }),
+            } => device.fields(
+                MiniApp::UpdateApplied {
+                    target_version_code,
+                }
+                .fields(),
+            ),
             Self::UpdateFailed {
                 device,
                 target_version_code,
                 reason,
-            } => device.fields(MiniApp::UpdateFailed {
-                target_version_code,
-                reason,
-            }),
+            } => device.fields(
+                MiniApp::UpdateFailed {
+                    target_version_code,
+                    reason,
+                }
+                .fields(),
+            ),
             Self::ReviewSubmitted {
                 app_id,
                 version_id,
@@ -487,6 +495,23 @@ fn normalized_os(os: &str) -> Option<&'static str> {
         "harmony" | "harmonyos" => Some("harmony"),
         _ => None,
     }
+}
+
+/// Keeps only catalog-approved launch metadata before it enters the outbox.
+pub(crate) fn dist_event_metadata(
+    scene: &str,
+    locale: &str,
+    sdk: &str,
+    dimina: &str,
+    os: &str,
+) -> Value {
+    json!({
+        "scene": scene.parse::<u16>().ok(),
+        "locale": valid_locale_tag(locale).then_some(locale),
+        "sdk": version_core(sdk),
+        "dimina": version_core(dimina),
+        "os": normalized_os(os),
+    })
 }
 
 /// Gives callers a poison-row error with no untrusted values in the message.

@@ -511,3 +511,9 @@
 - RED 触发调度桩。GREEN 用可推进时钟核对 29 秒无请求、第 30 秒发起签名 HTTP。另有真实 HTTP 用例核对 99/100 条阈值、切后台刷新、后台保持队列，以及 1 秒 `Retry-After` 到期后以同一组 `event_id` 重试并收到回执。
 - 默认原生套件 334 项、Chrome 套件 5 项通过，WASM 的 `im,request,updates` 组合编译通过。
 - F6 6.1 的 SDK 验收完成。签名 HTTP 合同使用隔离服务，生产端点挂载及小程序桥接由各自任务跟踪。 [Rust 宿主入口](../detailed-design/sdk/mp-sdk-core.md#rust-宿主事件入队)
+
+## 2026-11-28 · SA-07 分发事件正式路由
+
+- `POST /v1/dist/events` 接入现有 Host Signature 与每 Host Key 120 RPM 配额。受限 PG17 事务提交批次和分析事件，收件设备号保存为租户 HMAC。
+- 真实 API 的 RED 为 404，接通路由后复现首批密钥初始化 503。GREEN 核对原生 SDK 回执出队、批次与正文上限、租户隔离、重传去重和事务回滚。运行时路由目录已有 `dist.events.batch`。 [验收记录](../bugfix/BugFix-20261128-dist-events-ingestion.md)
+- F7 11.2 的服务端事件核对已在本地 PG17 完成，staging 及四端宿主 E2E 仍待执行。

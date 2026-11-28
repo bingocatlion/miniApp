@@ -36,6 +36,8 @@ pub mod billing_checker;
 pub mod device_certificate;
 #[cfg(feature = "redis-cache")]
 pub mod dimina_version;
+#[cfg(feature = "diesel-backend")]
+pub(crate) mod dist_events;
 pub mod file;
 #[cfg(feature = "diesel-backend")]
 pub mod file_quota;

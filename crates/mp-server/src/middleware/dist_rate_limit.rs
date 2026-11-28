@@ -160,6 +160,28 @@ impl DistRateLimit {
         store_decision(req, decision)
     }
 
+    /// Limits signed event uploads using the verified Host Key ID.
+    pub(crate) async fn check_events(
+        limiter: web::Data<Self>,
+        req: &HttpRequest,
+        host_key: Uuid,
+    ) -> Result<(), JsonApiError> {
+        let decision = tokio::task::spawn_blocking(move || {
+            limiter.cleanup_if_due();
+            limiter.check(
+                &format!("dist:events:host-key:{host_key}"),
+                &HttpRateLimitConfig {
+                    window: WINDOW,
+                    max_requests: 120,
+                },
+                "host",
+            )
+        })
+        .await
+        .map_err(|_| unavailable())??;
+        store_decision(req, decision)
+    }
+
     /// Resolve the nearest untrusted address in the chain reported by a known proxy.
     fn source_ip(&self, req: &HttpRequest) -> Option<IpAddr> {
         let peer = req.peer_addr()?.ip().to_canonical();

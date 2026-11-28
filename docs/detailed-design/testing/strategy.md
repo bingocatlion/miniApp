@@ -167,7 +167,7 @@ fixture 由 `scripts/fixtures/gen-packages.mjs` 生成并提交；`cargo fuzz` �
 | SA-04 | `search_rebuild_request_test`、`search_document_postgres_contract_test`、`search_queue_postgres_contract_test`、`search_indexer_contract_test` | PG17 验证并发请求、源键分页、最近代和提交水位。原生引擎验证持续写入、二次追平、失败回滚、中断恢复和 24 小时保留 |
 | SA-05 | `analytics_backend_parity_contract_test` | 同一事件集写入 DuckDB 与 ClickHouse（容器），六个 metric（dau, mau, launches, update_funnel, version_distribution, retention）结果逐行相等；`dedup_key` 去重一致 |
 | SA-06 | `analytics_fallback_test` | 后端停止 → 读 `daily_snapshot`，`details.partial=true` |
-| SA-07 | `events_batch_test` | 500 条通过、501 条 1001；签名校验；租户隔离 |
+| SA-07 | `device_registration_route_postgres_contract_test::events_batch_test` | 受限 PG17 及真实 API 进程验证 500 条成功，501 条和超过 1 MiB 返回 1001，无效签名拒绝，跨租户事件丢弃。原生 SDK 签名回执、重传去重、事务回滚及每 Host Key 120 RPM |
 
 Rust workflow 的 `analytics-parity` 使用 ClickHouse `analytics` compose profile 和一次性 PG17，执行 SA-05、CT-24、后端 schema、flusher 隐私哨兵和就绪探针契约。`test-features (all)` 对全部 `mp-server` 目标进行编译检查，并把全 feature 的 Clippy 告警作为错误处理。
 

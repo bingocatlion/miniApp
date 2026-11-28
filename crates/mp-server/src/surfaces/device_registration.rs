@@ -16,6 +16,7 @@ use mp_contract::{
 };
 use mp_kernel::{identity_derivation::device_hash, ids::PublicIdKind};
 use serde_json::json;
+use uuid::Uuid;
 
 use crate::{
     db::DbPool,
@@ -36,9 +37,9 @@ use super::{
 
 /// Runtime dependencies for a device registration request.
 pub struct DeviceRegistrationRuntime {
-    pool: DbPool,
+    pub(crate) pool: DbPool,
     tenant_keys: TenantKeyService,
-    clock: Arc<dyn Clock>,
+    pub(crate) clock: Arc<dyn Clock>,
 }
 
 impl DeviceRegistrationRuntime {
@@ -49,6 +50,20 @@ impl DeviceRegistrationRuntime {
             tenant_keys,
             clock,
         }
+    }
+
+    /// Derives the same tenant-scoped device digest for all signed distribution requests.
+    pub(crate) async fn device_digest(
+        &self,
+        tenant: Uuid,
+        device: &str,
+    ) -> Result<[u8; 32], JsonApiError> {
+        let key = self
+            .tenant_keys
+            .get_or_init(tenant)
+            .await
+            .map_err(|_| unavailable("tenant key"))?;
+        Ok(device_hash(key.expose(), device))
     }
 }
 
@@ -85,12 +100,7 @@ impl Handle<DistDeviceRegister> for RegisterDevice {
         let runtime = request
             .app_data::<web::Data<DeviceRegistrationRuntime>>()
             .ok_or_else(|| unavailable("runtime"))?;
-        let key = runtime
-            .tenant_keys
-            .get_or_init(scope.tenant_id)
-            .await
-            .map_err(|_| unavailable("tenant key"))?;
-        let digest = device_hash(key.expose(), &body.device);
+        let digest = runtime.device_digest(scope.tenant_id, &body.device).await?;
         let pool = runtime.pool.clone();
         let now = runtime.clock.now();
         let result = web::block(move || {

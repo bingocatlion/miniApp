@@ -138,6 +138,7 @@
 
 - [ ] 11.1 四端 demo 宿主从 mock-dist 切换到 staging `/v1/dist`（Host Key 签名）；依赖：f3 任务 13.3、13.4、14.1（种子示例小程序、接入文档、G3）；验证：四端 `dist.device.register` 与 `launch.check` 返回 200 且得到 `mplt_`
 - [ ] 11.2 四端以种子示例小程序跑 E-HOST-01（登记 → 检查 → 带 `__mpt` 启动 → dimina 用 `mt` 拉清单下载校验 → 运行 → `__hello` 与 `getLaunchInfo` 往返）；验证：四端 E2E 用例全绿，事件上报在服务端可查
+  - 原生 Rust SDK 的签名批次已在本地真实 API 和受限 PG17 验证，分发 inbox 与去重后的分析 outbox 均可查。四端 E2E 继续跟踪。 [SA-07 验收](../../../docs/bugfix/BugFix-20261128-dist-events-ingestion.md)
 - [ ] 11.3 E-HOST-02：用测试夹具把示例小程序置为下架后再启动被拒，断网后仍沿用拒绝结果；验证：四端 E2E 用例全绿
 - [ ] 11.4 清单令牌轮换端到端：把令牌到期时间夹具调到 6 天内，验证轮换后新旧 URL 均能拉清单；验证：BR-11 E2E 通过
 - [ ] 11.5 Harmony 真机（NEXT）跑 11.2–11.3；验证：真机测试报告归档

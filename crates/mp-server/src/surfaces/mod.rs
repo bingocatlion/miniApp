@@ -15,6 +15,8 @@ pub mod device_registration;
 pub mod device_session;
 pub mod disabled;
 #[cfg(feature = "diesel-backend")]
+mod dist_events;
+#[cfg(feature = "diesel-backend")]
 pub mod host_session;
 #[cfg(feature = "diesel-backend")]
 pub mod host_signature;
@@ -206,6 +208,7 @@ pub fn mount_all(surface: Surface, scope_prefix: &str, _cfg: &mut web::ServiceCo
         manifest::mount(_cfg, scope_prefix);
         manifest_rotation::mount(_cfg, scope_prefix);
         device_registration::mount(_cfg, scope_prefix);
+        dist_events::mount(_cfg, scope_prefix);
         host_session::mount(_cfg, scope_prefix);
         return;
     }
