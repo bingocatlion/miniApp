@@ -330,6 +330,8 @@ UniFFI `FileClient` 的本地文件元数据和分片控制通过异步锁访问
 
 `FileClient` 的普通上传、元数据上传和完整或 Range 下载在实例的本地运行时完成，支持底层跨等待点保留线程本地数据的协议传输。取消外部 future 会停止关联工作。Swift 可调用 `try await fileClient.downloadRange(fileId: id, startByte: 0, endByte: 1023, progressListener: nil)`。
 
+`completeChunkedUpload` 取出一次性提交的本地会话，由阻塞线程按分片序号组装字节，再用协议执行器上传。文件 SHA-256 计算也使用阻塞线程。Swift 可使用 `try await fileClient.calculateFileChecksum(fileData: data)` 计算摘要，再通过 `verifyFileIntegrity` 核对下载数据。
+
 ## 8. 凭据提供者与命名空间
 
 ```rust

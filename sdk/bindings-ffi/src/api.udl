@@ -846,7 +846,7 @@ interface FileClient {
         ProgressListener? progress_listener
     );
     
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     string complete_chunked_upload(string upload_id);
     
     [Async, Throws=SdkError]
@@ -888,10 +888,10 @@ interface FileClient {
     void set_file_operation_listener(FileOperationListener? listener);
     
     // Utility methods
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     string calculate_file_checksum(bytes file_data);
     
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void verify_file_integrity(string file_id, string expected_checksum);
 };
 

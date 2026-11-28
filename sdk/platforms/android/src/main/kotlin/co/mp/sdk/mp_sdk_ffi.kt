@@ -2181,12 +2181,12 @@ internal interface UniffiLib : Library {
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_fileclient_app_id(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Long
-    fun uniffi_mp_sdk_ffi_fn_method_fileclient_calculate_file_checksum(`ptr`: Pointer,`fileData`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-    ): RustBuffer.ByValue
+    fun uniffi_mp_sdk_ffi_fn_method_fileclient_calculate_file_checksum(`ptr`: Pointer,`fileData`: RustBuffer.ByValue,
+    ): Long
     fun uniffi_mp_sdk_ffi_fn_method_fileclient_cancel_operation(`ptr`: Pointer,`operationId`: RustBuffer.ByValue,
     ): Long
-    fun uniffi_mp_sdk_ffi_fn_method_fileclient_complete_chunked_upload(`ptr`: Pointer,`uploadId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-    ): RustBuffer.ByValue
+    fun uniffi_mp_sdk_ffi_fn_method_fileclient_complete_chunked_upload(`ptr`: Pointer,`uploadId`: RustBuffer.ByValue,
+    ): Long
     fun uniffi_mp_sdk_ffi_fn_method_fileclient_copy_file(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`newFilename`: RustBuffer.ByValue,
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_fileclient_delete_file(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,
@@ -2225,8 +2225,8 @@ internal interface UniffiLib : Library {
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_fileclient_upload_with_progress(`ptr`: Pointer,`fileData`: RustBuffer.ByValue,`filename`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,
     ): Long
-    fun uniffi_mp_sdk_ffi_fn_method_fileclient_verify_file_integrity(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`expectedChecksum`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-    ): Unit
+    fun uniffi_mp_sdk_ffi_fn_method_fileclient_verify_file_integrity(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`expectedChecksum`: RustBuffer.ByValue,
+    ): Long
     fun uniffi_mp_sdk_ffi_fn_clone_filemanager(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Pointer
     fun uniffi_mp_sdk_ffi_fn_free_filemanager(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
@@ -4283,13 +4283,13 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_mp_sdk_ffi_checksum_method_fileclient_app_id() != 46967.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_fileclient_calculate_file_checksum() != 15068.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_fileclient_calculate_file_checksum() != 62915.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_fileclient_cancel_operation() != 11850.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_fileclient_complete_chunked_upload() != 35981.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_fileclient_complete_chunked_upload() != 7095.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_fileclient_copy_file() != 25596.toShort()) {
@@ -4349,7 +4349,7 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_mp_sdk_ffi_checksum_method_fileclient_upload_with_progress() != 47121.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_fileclient_verify_file_integrity() != 33179.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_fileclient_verify_file_integrity() != 57503.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_apply_cache_cleanup_policy() != 52899.toShort()) {
@@ -7944,11 +7944,11 @@ public interface FileClientInterface {
     
     fun `appId`(): kotlin.Long
     
-    fun `calculateFileChecksum`(`fileData`: kotlin.ByteArray): kotlin.String
+    suspend fun `calculateFileChecksum`(`fileData`: kotlin.ByteArray): kotlin.String
     
     suspend fun `cancelOperation`(`operationId`: kotlin.String)
     
-    fun `completeChunkedUpload`(`uploadId`: kotlin.String): kotlin.String
+    suspend fun `completeChunkedUpload`(`uploadId`: kotlin.String): kotlin.String
     
     suspend fun `copyFile`(`fileId`: kotlin.String, `newFilename`: kotlin.String): kotlin.String
 
@@ -7988,7 +7988,7 @@ public interface FileClientInterface {
     
     suspend fun `uploadWithProgress`(`fileData`: kotlin.ByteArray, `filename`: kotlin.String, `progressListener`: ProgressListener?): kotlin.String
     
-    fun `verifyFileIntegrity`(`fileId`: kotlin.String, `expectedChecksum`: kotlin.String)
+    suspend fun `verifyFileIntegrity`(`fileId`: kotlin.String, `expectedChecksum`: kotlin.String)
     
     companion object
 }
@@ -8116,17 +8116,25 @@ open class FileClient: Disposable, AutoCloseable, FileClientInterface {
     
 
     
-    @Throws(SdkException::class)override fun `calculateFileChecksum`(`fileData`: kotlin.ByteArray): kotlin.String {
-            return FfiConverterString.lift(
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_fileclient_calculate_file_checksum(
-        it, FfiConverterByteArray.lower(`fileData`),_status)
-}
-    }
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `calculateFileChecksum`(`fileData`: kotlin.ByteArray) : kotlin.String {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_fileclient_calculate_file_checksum(
+                thisPtr,
+                FfiConverterByteArray.lower(`fileData`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterString.lift(it) },
+        // Error FFI converter
+        SdkException.ErrorHandler,
     )
     }
-    
 
     
     @Throws(SdkException::class)
@@ -8151,17 +8159,25 @@ open class FileClient: Disposable, AutoCloseable, FileClientInterface {
     }
 
     
-    @Throws(SdkException::class)override fun `completeChunkedUpload`(`uploadId`: kotlin.String): kotlin.String {
-            return FfiConverterString.lift(
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_fileclient_complete_chunked_upload(
-        it, FfiConverterString.lower(`uploadId`),_status)
-}
-    }
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `completeChunkedUpload`(`uploadId`: kotlin.String) : kotlin.String {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_fileclient_complete_chunked_upload(
+                thisPtr,
+                FfiConverterString.lower(`uploadId`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterString.lift(it) },
+        // Error FFI converter
+        SdkException.ErrorHandler,
     )
     }
-    
 
     
     @Throws(SdkException::class)
@@ -8532,16 +8548,26 @@ open class FileClient: Disposable, AutoCloseable, FileClientInterface {
     }
 
     
-    @Throws(SdkException::class)override fun `verifyFileIntegrity`(`fileId`: kotlin.String, `expectedChecksum`: kotlin.String)
-        = 
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_fileclient_verify_file_integrity(
-        it, FfiConverterString.lower(`fileId`),FfiConverterString.lower(`expectedChecksum`),_status)
-}
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `verifyFileIntegrity`(`fileId`: kotlin.String, `expectedChecksum`: kotlin.String) {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_fileclient_verify_file_integrity(
+                thisPtr,
+                FfiConverterString.lower(`fileId`),FfiConverterString.lower(`expectedChecksum`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_void(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_void(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_void(future) },
+        // lift function
+        { Unit },
+
+        // Error FFI converter
+        SdkException.ErrorHandler,
+    )
     }
-    
-    
 
     
 

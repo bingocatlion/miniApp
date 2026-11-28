@@ -714,3 +714,8 @@
 - 普通及元数据上传、整文件和 Range 下载转为异步。实例按需启动线程绑定的文件执行器，保留协议 future 的线程本地状态。
 - 原生绑定通过 156 项，覆盖回环登录、上传、整文件下载、Range 下载及输入校验。Swift 生成绑定类型检查及 Android Kotlin 绑定编译通过。 [回归记录](../bugfix/BugFix-20261129-uniffi-async-file-rpc.md)
 - F6 3.3 继续跟踪分片提交、完整性校验、`FileManager`、SDK 辅助方法与平台入口。总体进度 23/73。
+
+## 2026-11-29 · F6 3.3 分片提交和完整性校验
+
+- `FileClient` 完成分片提交、SHA-256 与完整性校验的异步导出。阻塞线程负责字节拼接及摘要，回归覆盖分片顺序、会话释放和摘要错误。
+- 原生 IM/P2P 绑定全量通过 157 项，Swift 类型检查及 Android Kotlin 编译通过。F6 3.3 剩余 `FileManager`、SDK 辅助方法与平台入口。总体进度 23/73。 [回归记录](../bugfix/BugFix-20261129-uniffi-async-file-completion.md)

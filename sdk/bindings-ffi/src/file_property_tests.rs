@@ -67,9 +67,9 @@ proptest! {
             "Downloaded data should match uploaded data"
         );
 
-        let original_checksum = client.calculate_file_checksum(file_data.clone())
+        let original_checksum = futures::executor::block_on(client.calculate_file_checksum(file_data.clone()))
             .expect("Checksum should be computed");
-        let downloaded_checksum = client.calculate_file_checksum(downloaded.clone())
+        let downloaded_checksum = futures::executor::block_on(client.calculate_file_checksum(downloaded.clone()))
             .expect("Checksum should be computed");
 
         prop_assert_eq!(

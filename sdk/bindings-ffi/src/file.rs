@@ -719,49 +719,57 @@ impl FileClient {
     }
 
     /// Complete chunked upload
-    pub fn complete_chunked_upload(&self, upload_id: String) -> FfiResult<String> {
+    pub async fn complete_chunked_upload(&self, upload_id: String) -> FfiResult<String> {
         let inner = Arc::clone(&self.inner);
-        let chunk_uploads = Arc::clone(&self.chunk_uploads);
         let local_files = Arc::clone(&self.local_files);
-        self.executor().block_on(async move {
-            let session = chunk_uploads
-                .write()
-                .await
-                .remove(&upload_id)
-                .ok_or(crate::error::SdkError::NotFound)?;
-
-            let mut ordered_chunks: Vec<(u32, Vec<u8>)> = session.chunks.into_iter().collect();
-            ordered_chunks.sort_by_key(|(index, _)| *index);
-
-            let mut merged = Vec::new();
-            for (_, chunk) in ordered_chunks {
-                merged.extend_from_slice(&chunk);
-            }
-
-            if merged.is_empty() || merged.len() as u64 > session.total_size {
-                return Err(crate::error::SdkError::InvalidInput);
-            }
-
-            let file_id = convert_result(
-                inner
-                    .upload_with_progress::<ProgressListenerAdapter>(
-                        bytes::Bytes::from(merged),
-                        &session.filename,
-                        None,
-                    )
-                    .await,
-            )?;
-
-            let file_info = build_local_file_info(
-                file_id.clone(),
-                session.filename,
-                session.total_size,
-                session.metadata,
-                session.created_at,
-            );
-            local_files.write().await.insert(file_id.clone(), file_info);
-            Ok(file_id)
-        })
+        let session = self
+            .chunk_uploads
+            .write()
+            .await
+            .remove(&upload_id)
+            .ok_or(crate::error::SdkError::NotFound)?;
+        let ChunkUploadSession {
+            filename,
+            total_size,
+            metadata,
+            created_at,
+            chunks,
+            ..
+        } = session;
+        let data = self
+            .runtime
+            .run_blocking(move || {
+                let size: usize = chunks.values().map(Vec::len).sum();
+                if size == 0 || size as u64 > total_size {
+                    return Err(crate::error::SdkError::InvalidInput);
+                }
+                let mut ordered: Vec<_> = chunks.into_iter().collect();
+                ordered.sort_by_key(|(index, _)| *index);
+                let mut merged = Vec::with_capacity(size);
+                for (_, chunk) in ordered {
+                    merged.extend_from_slice(&chunk);
+                }
+                Ok(bytes::Bytes::from(merged))
+            })
+            .await??;
+        let result = self
+            .runtime
+            .run_local(move || async move {
+                let file_id = inner
+                    .upload_with_progress::<ProgressListenerAdapter>(data, &filename, None)
+                    .await?;
+                let file_info = build_local_file_info(
+                    file_id.clone(),
+                    filename,
+                    total_size,
+                    metadata,
+                    created_at,
+                );
+                local_files.write().await.insert(file_id.clone(), file_info);
+                Ok(file_id)
+            })
+            .await?;
+        convert_result(result)
     }
 
     /// Abort chunked upload
@@ -922,40 +930,44 @@ impl FileClient {
     }
 
     /// Calculate file checksum
-    pub fn calculate_file_checksum(&self, file_data: Vec<u8>) -> FfiResult<String> {
-        use sha2::{Digest, Sha256};
-        let mut hasher = Sha256::new();
-        hasher.update(&file_data);
-        let result = hasher.finalize();
-        Ok(format!("{:x}", result))
+    pub async fn calculate_file_checksum(&self, file_data: Vec<u8>) -> FfiResult<String> {
+        self.runtime
+            .run_blocking(move || file_checksum(&file_data))
+            .await
     }
 
     /// Verify file integrity
-    pub fn verify_file_integrity(
+    pub async fn verify_file_integrity(
         &self,
         file_id: String,
         expected_checksum: String,
     ) -> FfiResult<()> {
         let inner = Arc::clone(&self.inner);
-        self.executor().block_on(async move {
-            let bytes = convert_result(
+        let result = self
+            .runtime
+            .run_local(move || async move {
                 inner
                     .download_with_progress::<ProgressListenerAdapter>(&file_id, None)
-                    .await,
-            )?;
-
-            use sha2::{Digest, Sha256};
-            let mut hasher = Sha256::new();
-            hasher.update(&bytes);
-            let actual_checksum = format!("{:x}", hasher.finalize());
-
-            if actual_checksum.eq_ignore_ascii_case(expected_checksum.trim()) {
-                Ok(())
-            } else {
-                Err(crate::error::SdkError::FileOperationError)
-            }
-        })
+                    .await
+            })
+            .await?;
+        let bytes = convert_result(result)?;
+        let actual_checksum = self
+            .runtime
+            .run_blocking(move || file_checksum(&bytes))
+            .await?;
+        if actual_checksum.eq_ignore_ascii_case(expected_checksum.trim()) {
+            Ok(())
+        } else {
+            Err(crate::error::SdkError::FileOperationError)
+        }
     }
+}
+
+/// Computes a lowercase SHA-256 checksum for file contents.
+fn file_checksum(data: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    format!("{:x}", Sha256::digest(data))
 }
 
 /// FFI wrapper for FileManager
@@ -2946,9 +2958,8 @@ mod tests {
         format!("http://{addr}")
     }
 
-    /// A foreign async caller can upload and download through the file RPC executor.
-    #[tokio::test]
-    async fn should_transfer_files_via_rpc_from_a_foreign_executor() {
+    /// Authenticates and creates a client with the recording file RPC transport.
+    async fn file_rpc_fixture() -> (FileClient, Arc<RecordingFileRpcTransport>) {
         let endpoint = "http://127.0.0.1:1".to_owned();
         let auth = Arc::new(AuthManager::new(start_auth_mock_server()).unwrap());
         auth.login("tester".into(), "password".into())
@@ -2967,6 +2978,13 @@ mod tests {
             .inner()
             .set_file_transport_mode(mp_sdk_core::config::FileTransportMode::Rpc)
             .await;
+        (files, transport)
+    }
+
+    /// A foreign async caller can upload and download through the file RPC executor.
+    #[tokio::test]
+    async fn should_transfer_files_via_rpc_from_a_foreign_executor() {
+        let (files, transport) = file_rpc_fixture().await;
 
         assert_eq!(
             files
@@ -3006,6 +3024,46 @@ mod tests {
                 .download_range("ffi-file-rpc".into(), 2, 1, None)
                 .await,
             Err(crate::error::SdkError::InvalidInput)
+        ));
+    }
+
+    /// Completing locally staged chunks sends them in order and verifies the result asynchronously.
+    #[tokio::test]
+    async fn should_complete_chunks_and_check_integrity_from_a_foreign_executor() {
+        let (files, transport) = file_rpc_fixture().await;
+        let upload = files
+            .start_chunked_upload("parts.bin".into(), 3, None)
+            .await
+            .unwrap();
+        files
+            .upload_chunk(upload.clone(), 1, b"bc".to_vec(), None)
+            .await
+            .unwrap();
+        files
+            .upload_chunk(upload.clone(), 0, b"a".to_vec(), None)
+            .await
+            .unwrap();
+        let file_id = files.complete_chunked_upload(upload).await.unwrap();
+        let request = transport
+            .requests()
+            .into_iter()
+            .find(|request| request.method_id == ApiMethodId::ApiFileUpload as i32)
+            .unwrap();
+        let request =
+            im_protocol::protocol::FileUploadRequest::decode(request.params.as_slice()).unwrap();
+        assert_eq!(request.data, b"abc");
+        assert!(files.get_active_operations().await.is_empty());
+        let checksum = files
+            .calculate_file_checksum(b"abc".to_vec())
+            .await
+            .unwrap();
+        files
+            .verify_file_integrity(file_id.clone(), checksum)
+            .await
+            .unwrap();
+        assert!(matches!(
+            files.verify_file_integrity(file_id, "invalid".into()).await,
+            Err(crate::error::SdkError::FileOperationError)
         ));
     }
 

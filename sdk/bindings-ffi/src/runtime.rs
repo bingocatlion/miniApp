@@ -49,6 +49,15 @@ impl InstanceRuntime {
         Self::wait(local.spawn_pinned(spawn)).await
     }
 
+    /// Offloads finite synchronous work while the foreign future waits asynchronously.
+    pub(crate) async fn run_blocking<F, T>(&self, work: F) -> FfiResult<T>
+    where
+        F: FnOnce() -> T + Send + 'static,
+        T: Send + 'static,
+    {
+        Self::wait(self.executor().spawn_blocking(work)).await
+    }
+
     /// Waits for a worker and aborts it when the awaiting future is dropped.
     async fn wait<T>(worker: JoinHandle<T>) -> FfiResult<T> {
         AbortOnDropHandle::new(worker).await.map_err(|error| {
