@@ -66,9 +66,11 @@
   - 原生兼容消息库、键值库与可选协议 SQLite 会话库的异步读写移到阻塞线程。锁等待测试覆盖 SDK 及协议后端，兼容非 Tokio 执行器。自定义存储仍可直接调用的借用 IM 批次接口 `try_commit_batch` 继续跟踪。 [回归记录](../../../docs/bugfix/BugFix-20261129-native-legacy-sqlite-workers.md)
   - 借用的 IM SQLite 批次也在阻塞线程执行事务和 SQL。回归覆盖真实写锁、事务隔离、取消回滚和连接复用。 [回归记录](../../../docs/bugfix/BugFix-20261129-borrowed-sqlite-batch-worker.md)
   - 最终验证包含默认 SDK 360 项、原生 IM/P2P 与 SQLite 1,487 项和 Chrome WASM 18 项。文件队列与 SQLite 两项指定测试目标共 56 项通过，保留 1 项既有忽略。
-- [ ] 3.7 `shutdown` 5 秒有界等待并把未完成上传写回持久队列；验证 `should_persist_pending_uploads_when_shutdown` 通过
+- [x] 3.7 `shutdown` 5 秒有界等待并把未完成上传写回持久队列；验证 `should_persist_pending_uploads_when_shutdown` 通过
   - 已持久化上传源，真实 SQLite 重开后可用同一任务 ID 恢复原始字节；尾块写入失败时回收未发布数据。关闭入口、5 秒截止时间及传输恢复验收继续跟踪。 [回归记录](../../../docs/bugfix/BugFix-20261129-durable-upload-queue-payloads.md)
   - `SdkClient::shutdown` 的文件队列等待上限为 5 秒。SQLite 与实际 HTTP PUT 验证关停前写回、重开后只发送未完成分片并沿用原会话和 ETag。`MpSdk` Foundation 的实例关闭及注入 runtime 验收继续跟踪。 [回归记录](../../../docs/bugfix/BugFix-20261129-sdk-upload-shutdown.md)
+  - `MpSdk::shutdown` 支持关闭自建运行时和保留注入的宿主运行时。实际 HTTP 验证共享运行时上另一个实例仍可设备登记，关闭实例的连接被取消。 [回归记录](../../../docs/bugfix/BugFix-20261129-foundation-instance-shutdown.md)
+  - `should_persist_pending_uploads_when_shutdown`、无响应上传 5 秒截止以及 Foundation 实例隔离均通过。默认 SDK 365 项、原生 IM/P2P 与 SQLite 1,493 项、Chrome WASM 19 项通过。
 - [ ] 3.8 CI 门禁：`grep -R "block_on" sdk/core/src sdk/bindings-*/src` 零命中，命中即失败；验证故意引入 `block_on` 的测试 PR 被拦截
 - [ ] 3.9 debug 构建禁止线程同步等待断言、release 返回 9030；验证 `should_return_9030_when_sync_wait_on_main_thread`（release）通过
 

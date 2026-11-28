@@ -188,7 +188,7 @@ impl MpSdk {
     pub(crate) fn set_account_state(&self, account: AccountState) {
         self.bindings.publish_bridge_account_state(account);
         self.readiness.send_if_modified(|state| {
-            if state.account == account {
+            if state.foundation != FoundationState::Ready || state.account == account {
                 return false;
             }
             state.account = account;

@@ -225,6 +225,7 @@ impl DeviceSessionProvider {
     #[cfg(feature = "updates")]
     pub(crate) async fn enrolled_ref(&self) -> SdkResult<String> {
         let sdk = self.sdk.upgrade().ok_or(SdkError::NotInitialized)?;
+        sdk.ensure_open()?;
         let mut state = self.state.lock().await;
         Ok(self
             .enrollment(&sdk, &mut state)
@@ -259,7 +260,9 @@ impl DeviceSessionProvider {
     #[cfg(feature = "updates")]
     pub(crate) async fn current_bound(&self, user_ref: &str) -> SdkResult<Arc<DeviceSession>> {
         let sdk = self.sdk.upgrade().ok_or(SdkError::NotInitialized)?;
+        sdk.ensure_open()?;
         let mut state = self.state.lock().await;
+        sdk.ensure_open()?;
         let (host_user, session) = state.session.as_ref().ok_or_else(missing_binding)?;
         if session.user_ref() != Some(user_ref) {
             return Err(missing_binding());
@@ -294,6 +297,7 @@ impl DeviceSessionProvider {
         rejected: Option<&DeviceSession>,
     ) -> SdkResult<Arc<DeviceSession>> {
         let sdk = self.sdk.upgrade().ok_or(SdkError::NotInitialized)?;
+        sdk.ensure_open()?;
         let host_user = host_user_token
             .map(|token| {
                 OpaqueToken::presented_hash(TokenPrefix::HostUser, token)
@@ -301,6 +305,7 @@ impl DeviceSessionProvider {
             })
             .transpose()?;
         let mut state = self.state.lock().await;
+        sdk.ensure_open()?;
         if let Some((binding, session)) = &state.session {
             if rejected.is_some() && binding != &host_user {
                 return Err(SdkError::AuthenticationError(
@@ -324,6 +329,7 @@ impl DeviceSessionProvider {
     /// Return the cached manifest credential, enrolling the device if needed.
     pub async fn initial_manifest(&self) -> SdkResult<Arc<ManifestCredential>> {
         let sdk = self.sdk.upgrade().ok_or(SdkError::NotInitialized)?;
+        sdk.ensure_open()?;
         let mut state = self.state.lock().await;
         let enrollment = self.enrollment(&sdk, &mut state).await?;
         Ok(Arc::clone(&enrollment.manifest))
@@ -340,6 +346,7 @@ impl DeviceSessionProvider {
         sdk: &MpSdk,
         state: &'a mut State,
     ) -> SdkResult<&'a mut Enrollment> {
+        sdk.ensure_open()?;
         if state.enrollment.is_none() {
             let receipt = sdk.post_host::<DistDeviceRegister>(&self.metadata).await?;
             let manifest = ManifestCredential::parse(

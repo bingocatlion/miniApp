@@ -3,7 +3,7 @@
 use std::{
     collections::HashMap,
     path::{Component, Path, PathBuf},
-    sync::{Arc, LazyLock, Mutex, Weak},
+    sync::{Arc, LazyLock, Mutex, OnceLock, Weak},
 };
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
@@ -28,6 +28,7 @@ use tokio::runtime::{Handle, Runtime};
 
 static INSTANCES: LazyLock<Mutex<HashMap<PathBuf, Weak<MpSdk>>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
+const FOUNDATION_SHUTDOWN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// Host configuration consumed when building the SDK.
 pub struct MpConfig {
@@ -64,13 +65,117 @@ pub struct MpSdk {
     #[cfg(feature = "updates")]
     pub(crate) bindings: crate::app_session::ApplicationBindings,
     pub(crate) readiness: tokio::sync::watch::Sender<crate::readiness::ReadinessVector>,
+    closing: tokio_util::sync::CancellationToken,
+    shutdown_result: OnceLock<tokio::sync::watch::Receiver<Option<SdkResult<()>>>>,
     #[cfg(not(target_arch = "wasm32"))]
     runtime: NativeRuntime,
 }
 
 impl MpSdk {
+    /// Closes this foundation. An injected host runtime stays available to its owner.
+    pub async fn shutdown(self: &Arc<Self>) -> SdkResult<()> {
+        crate::time::timeout(FOUNDATION_SHUTDOWN_TIMEOUT, async {
+            let mut shutdown = self
+                .shutdown_result
+                .get_or_init(|| self.start_shutdown())
+                .clone();
+            let result = shutdown.wait_for(Option::is_some).await.map_err(|_| {
+                SdkError::Internal("platform foundation shutdown worker stopped".into())
+            })?;
+            result.clone().expect("shutdown returned a result")
+        })
+        .await
+        .map_err(|_| SdkError::Timeout)?
+    }
+
+    /// Cancels this instance's work and starts teardown independently of the caller.
+    fn start_shutdown(self: &Arc<Self>) -> tokio::sync::watch::Receiver<Option<SdkResult<()>>> {
+        use crate::readiness::FoundationState;
+
+        #[cfg(not(target_arch = "wasm32"))]
+        let started = std::time::Instant::now();
+        let (finished, receiver) = tokio::sync::watch::channel(None);
+        self.closing.cancel();
+        self.readiness
+            .send_modify(|state| state.foundation = FoundationState::Stopping);
+
+        #[cfg(feature = "updates")]
+        let scopes = self.bindings.close().and(self.tickets.close_book());
+        #[cfg(not(feature = "updates"))]
+        let scopes = Ok(());
+
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.runtime.borrowed_id().is_none() {
+            let current = Handle::try_current().ok().map(|handle| handle.id());
+            if current == Some(self.runtime.handle.id()) {
+                // A task running on this executor must return before it can be joined.
+                if let Some(runtime) = self.runtime.take_owned() {
+                    runtime.shutdown_background();
+                }
+                finished.send_replace(Some(self.finish_shutdown(scopes)));
+                return receiver;
+            }
+
+            let sdk = Arc::clone(self);
+            let worker_result = finished.clone();
+            let worker_scopes = scopes.clone();
+            let spawned = std::thread::Builder::new()
+                .name("mp-sdk-shutdown".into())
+                .spawn(move || {
+                    if let Some(runtime) = sdk.runtime.take_owned() {
+                        let remaining =
+                            FOUNDATION_SHUTDOWN_TIMEOUT.saturating_sub(started.elapsed());
+                        runtime.shutdown_timeout(remaining);
+                    }
+                    worker_result.send_replace(Some(sdk.finish_shutdown(worker_scopes)));
+                });
+            if let Err(error) = spawned {
+                if let Some(runtime) = self.runtime.take_owned() {
+                    runtime.shutdown_background();
+                }
+                finished.send_replace(Some(self.finish_shutdown(Err(SdkError::Internal(
+                    format!("start platform SDK shutdown worker: {error}"),
+                )))));
+            }
+            return receiver;
+        }
+
+        finished.send_replace(Some(self.finish_shutdown(scopes)));
+        receiver
+    }
+
+    /// Releases the instance's root and publishes its final readiness.
+    fn finish_shutdown(&self, scopes: SdkResult<()>) -> SdkResult<()> {
+        let registry = INSTANCES
+            .lock()
+            .map_err(|_| SdkError::Internal("SDK instance registry unavailable".into()))
+            .map(|mut instances| {
+                if instances
+                    .get(&self.storage_root)
+                    .is_some_and(|entry| std::ptr::eq(entry.as_ptr(), self))
+                {
+                    instances.remove(&self.storage_root);
+                }
+            });
+        self.readiness
+            .send_replace(crate::readiness::ReadinessVector {
+                foundation: crate::readiness::FoundationState::Stopped,
+                ..Default::default()
+            });
+        scopes.and(registry)
+    }
+
+    /// Rejects operations on a foundation after shutdown has begun.
+    pub(crate) fn ensure_open(&self) -> SdkResult<()> {
+        if self.closing.is_cancelled() {
+            return Err(SdkError::NotInitialized);
+        }
+        Ok(())
+    }
+
     /// The SDK's device provider configured by the host.
     pub fn device_sessions(&self) -> SdkResult<&DeviceSessionProvider> {
+        self.ensure_open()?;
         self.device.as_ref().ok_or_else(|| {
             SdkError::ConfigurationError("platform device signing port is not configured".into())
         })
@@ -157,6 +262,7 @@ impl MpSdk {
         request: &M::Req,
         device_proof: &[(&'static str, &str)],
     ) -> SdkResult<crate::platform_http::PlatformReply> {
+        self.ensure_open()?;
         let origin = match (M::METHOD, M::SURFACE, M::PATH_PARAMS.is_empty()) {
             (HttpMethod::Post, Surface::Dist, true) => &self.dist,
             (HttpMethod::Post, Surface::Oauth, true) => self.auth(),
@@ -198,10 +304,14 @@ impl MpSdk {
         headers.extend_from_slice(device_proof);
         tracing::debug!(method = M::ID, "sending signed platform request");
         #[cfg(not(target_arch = "wasm32"))]
-        let reply = origin.post(endpoint, &headers, body, self.runtime()).await;
+        let post = origin.post(endpoint, &headers, body, self.runtime());
         #[cfg(target_arch = "wasm32")]
-        let reply = origin.post(endpoint, &headers, body).await;
-        reply
+        let post = origin.post(endpoint, &headers, body);
+        tokio::select! {
+            biased;
+            _ = self.closing.cancelled() => Err(SdkError::OperationCancelled),
+            reply = post => reply,
+        }
     }
 }
 
@@ -370,6 +480,9 @@ impl MpSdkBuilder {
             .lock()
             .map_err(|_| SdkError::Internal("SDK instance registry unavailable".into()))?;
         if let Some(instance) = instances.get(&storage_root).and_then(Weak::upgrade) {
+            if instance.closing.is_cancelled() {
+                return Err(SdkError::AlreadyInitialized);
+            }
             #[cfg(not(target_arch = "wasm32"))]
             let same_runtime =
                 self.runtime.as_ref().map(Handle::id) == instance.runtime.borrowed_id();
@@ -435,6 +548,8 @@ impl MpSdkBuilder {
             #[cfg(feature = "updates")]
             bindings: Default::default(),
             readiness: tokio::sync::watch::channel(crate::readiness::ReadinessVector::default()).0,
+            closing: Default::default(),
+            shutdown_result: OnceLock::new(),
             #[cfg(not(target_arch = "wasm32"))]
             runtime,
         });
@@ -447,7 +562,7 @@ impl MpSdkBuilder {
 #[cfg(not(target_arch = "wasm32"))]
 struct NativeRuntime {
     handle: Handle,
-    owned: Option<Runtime>,
+    owned: Option<Mutex<Option<Runtime>>>,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -473,7 +588,7 @@ impl NativeRuntime {
             .map_err(|_| SdkError::Internal("could not create SDK runtime".into()))?;
         Ok(Self {
             handle: runtime.handle().clone(),
-            owned: Some(runtime),
+            owned: Some(Mutex::new(Some(runtime))),
         })
     }
 
@@ -485,13 +600,22 @@ impl NativeRuntime {
             None
         }
     }
+
+    /// Transfers an owned runtime to whichever close operation wins.
+    fn take_owned(&self) -> Option<Runtime> {
+        self.owned
+            .as_ref()?
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .take()
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 impl Drop for NativeRuntime {
     /// Let native callers drop a foundation from inside a Tokio task.
     fn drop(&mut self) {
-        if let Some(runtime) = self.owned.take() {
+        if let Some(runtime) = self.take_owned() {
             runtime.shutdown_background();
         }
     }

@@ -7,7 +7,7 @@ use super::*;
 
 impl FileManager {
     /// Drains file workers while keeping the disk cache and resumable upload state.
-    pub(crate) async fn shutdown_transfer_tasks(&self) -> SdkResult<()> {
+    pub async fn shutdown(&self) -> SdkResult<()> {
         self.transfer_queue.shutdown().await
     }
 

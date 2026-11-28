@@ -310,6 +310,7 @@ pub(crate) struct ApplicationBindings {
 
 #[derive(Default)]
 struct BindingState {
+    closed: bool,
     account: Option<String>,
     next_epoch: u64,
     epochs: HashMap<AppNamespace, BoundApp>,
@@ -451,6 +452,9 @@ impl ApplicationBindings {
     /// Start a new account operation or subscribe to an identical in-flight request.
     fn enter(&self, key: BindKey) -> SdkResult<(Arc<BindFlight>, Option<BindLeader<'_>>)> {
         let mut state = self.state.lock().map_err(|_| registry_unavailable())?;
+        if state.closed {
+            return Err(SdkError::NotInitialized);
+        }
         if let Some(existing) = state.flights.get(&key).and_then(Weak::upgrade) {
             return Ok((existing, None));
         }
@@ -476,6 +480,9 @@ impl ApplicationBindings {
         expires: chrono::DateTime<chrono::Utc>,
     ) -> SdkResult<u64> {
         let mut state = self.state.lock().map_err(|_| registry_unavailable())?;
+        if state.closed {
+            return Err(SdkError::NotInitialized);
+        }
         if state.account.as_deref() != Some(account) {
             state.epochs.clear();
             state.account = Some(account.to_owned());
@@ -633,6 +640,15 @@ impl ApplicationBindings {
         Ok(())
     }
 
+    /// Invalidates all bindings and prevents an in-flight account operation from republishing them.
+    pub(crate) fn close(&self) -> SdkResult<()> {
+        let mut state = self.state.lock().map_err(|_| registry_unavailable())?;
+        state.closed = true;
+        state.epochs.clear();
+        state.account = None;
+        Ok(())
+    }
+
     /// Remove exactly the requested application; report whether the account still has bindings.
     fn remove(&self, app: &AppNamespace) -> SdkResult<bool> {
         let mut state = self.state.lock().map_err(|_| registry_unavailable())?;
@@ -719,6 +735,7 @@ impl MpSdk {
         app_id: &str,
         options: BindOptions<'_>,
     ) -> SdkResult<AppSession> {
+        self.ensure_open()?;
         let namespace = AppNamespace::new(app_id)?;
         self.verify_launch_ticket(options.launch_ticket, app_id)?;
         let ticket = OpaqueToken::presented_hash(TokenPrefix::LaunchTicket, options.launch_ticket)

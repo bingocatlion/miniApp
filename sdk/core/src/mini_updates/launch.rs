@@ -270,7 +270,10 @@ impl TicketRecord {
 
 /// Launch authorizations tied to this instance; only digests are stored in the index.
 #[derive(Default)]
-pub(crate) struct TicketBook(Mutex<HashMap<[u8; 32], TicketRecord>>);
+pub(crate) struct TicketBook {
+    records: Mutex<HashMap<[u8; 32], TicketRecord>>,
+    closed: std::sync::atomic::AtomicBool,
+}
 
 impl TicketBook {
     /// Shares the auth watches for this valid ticket even before it binds to an account.
@@ -286,7 +289,10 @@ impl TicketBook {
 
     /// Register one immutable authorization after successful online launch checks.
     fn insert(&self, digest: [u8; 32], record: TicketRecord, now: DateTime<Utc>) -> SdkResult<()> {
-        let mut tickets = self.0.lock().map_err(|_| unavailable_ticket_book())?;
+        let mut tickets = self.records.lock().map_err(|_| unavailable_ticket_book())?;
+        if self.closed.load(std::sync::atomic::Ordering::Acquire) {
+            return Err(SdkError::NotInitialized);
+        }
         tickets.retain(|_, stored| stored.expires_at > now);
         if tickets.contains_key(&digest) {
             return Err(invalid_launch());
@@ -308,11 +314,18 @@ impl TicketBook {
 
     /// Closes every outstanding container authorization when the host account exits.
     pub(crate) fn revoke_all(&self) -> SdkResult<()> {
-        self.0
+        self.records
             .lock()
             .map_err(|_| unavailable_ticket_book())?
             .clear();
         Ok(())
+    }
+
+    /// Revokes existing tickets and prevents outstanding launch checks from admitting new ones.
+    pub(crate) fn close_book(&self) -> SdkResult<()> {
+        self.closed
+            .store(true, std::sync::atomic::Ordering::Release);
+        self.revoke_all()
     }
 
     /// Resolve a denied selector and revoke every affected live ticket under the same lock.
@@ -321,7 +334,7 @@ impl TicketBook {
         selector: &str,
         cached_canonical: Option<&str>,
     ) -> SdkResult<Option<String>> {
-        let mut tickets = self.0.lock().map_err(|_| unavailable_ticket_book())?;
+        let mut tickets = self.records.lock().map_err(|_| unavailable_ticket_book())?;
         let denied_apps: HashSet<_> = tickets
             .values()
             .filter(|record| record.selector == selector)
@@ -376,7 +389,7 @@ impl TicketBook {
 
     /// Resolves the canonical launch policy for a trusted host subscription.
     pub(crate) fn policy_for_digest(&self, digest: &[u8; 32]) -> SdkResult<LaunchPolicy> {
-        let tickets = self.0.lock().map_err(|_| unavailable_ticket_book())?;
+        let tickets = self.records.lock().map_err(|_| unavailable_ticket_book())?;
         tickets
             .get(digest)
             .filter(|record| record.expires_at > crate::time::utc_now())
@@ -403,7 +416,7 @@ impl TicketBook {
         now: DateTime<Utc>,
         read: impl FnOnce(&TicketRecord) -> T,
     ) -> SdkResult<T> {
-        let tickets = self.0.lock().map_err(|_| unavailable_ticket_book())?;
+        let tickets = self.records.lock().map_err(|_| unavailable_ticket_book())?;
         let record = tickets
             .get(digest)
             .filter(|record| record.applies(app_id, now))
@@ -438,7 +451,7 @@ impl TicketBook {
     fn close(&self, ticket: &str, app_id: &str, now: DateTime<Utc>) -> SdkResult<[u8; 32]> {
         let digest = OpaqueToken::presented_hash(TokenPrefix::LaunchTicket, ticket)
             .ok_or_else(ticket_mismatch)?;
-        let mut tickets = self.0.lock().map_err(|_| unavailable_ticket_book())?;
+        let mut tickets = self.records.lock().map_err(|_| unavailable_ticket_book())?;
         if tickets
             .get(&digest)
             .is_none_or(|record| !record.applies(app_id, now))
@@ -477,8 +490,10 @@ impl MpSdk {
         if app_id.trim().is_empty() {
             return Err(SdkError::InvalidInput("missing launch app ID".into()));
         }
+        self.ensure_open()?;
         // Apply online decisions in request order for this device and SDK instance.
         let _gate = self.launch_gate.lock().await;
+        self.ensure_open()?;
         let data = match self.check_launch_online(app_id, options).await {
             Ok(data) => data,
             Err(error) if crate::platform_http::is_offline(&error) => {

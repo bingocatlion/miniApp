@@ -141,6 +141,83 @@ async fn reply(stream: &mut BufReader<tokio::net::TcpStream>, status: &str, resp
         .unwrap();
 }
 
+/// Closing one SDK on a shared runtime aborts its signed request while another SDK still enrolls.
+#[tokio::test]
+async fn should_cancel_only_the_closed_foundations_requests_on_a_host_runtime() {
+    let closing_peer = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let live_peer = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let host = tokio::runtime::Handle::current();
+    let closing_key = GeneratedHostKey::generate().unwrap();
+    let live_key = GeneratedHostKey::generate().unwrap();
+    let builder = |key: &GeneratedHostKey, peer: &TcpListener, scope: &str| {
+        MpSdkBuilder::new(MpConfig {
+            host_key: key.host_key.clone(),
+            host_secret: key.secret.clone(),
+            base_url: format!("http://{}", peer.local_addr().unwrap()),
+            storage_root: directory.path().join(scope),
+        })
+        .runtime(host.clone())
+    };
+    let closing = builder(&closing_key, &closing_peer, "closing")
+        .build()
+        .await
+        .unwrap();
+    let live = builder(&live_key, &live_peer, "live")
+        .build()
+        .await
+        .unwrap();
+    let signer = Arc::new(TestSigner(SigningKey::from_bytes(&[47; 32])));
+    let old_device =
+        DeviceSessionProvider::new(&closing, "closing-device", "ios", signer.clone()).unwrap();
+    let live_device = DeviceSessionProvider::new(&live, "live-device", "ios", signer).unwrap();
+
+    let enrolling = tokio::spawn(async move { old_device.initial_manifest().await });
+    let (mut abandoned, _, _) = tokio::time::timeout(
+        Duration::from_secs(2),
+        read_request(&closing_peer, "/v1/dist/device:register"),
+    )
+    .await
+    .unwrap();
+    closing.shutdown().await.unwrap();
+    assert!(matches!(
+        enrolling.await.unwrap(),
+        Err(mp_sdk_core::SdkError::OperationCancelled),
+    ));
+    assert_eq!(
+        tokio::time::timeout(Duration::from_secs(2), abandoned.read(&mut [0u8; 1]))
+            .await
+            .unwrap()
+            .unwrap(),
+        0
+    );
+
+    let signing_key = derive_sign_key(&live_key.host_key, &live_key.secret);
+    let manifest = OpaqueToken::generate(TokenPrefix::Manifest).unwrap();
+    let valid_until = chrono::Utc::now() + chrono::Duration::days(7);
+    let (receipt, _) = tokio::time::timeout(Duration::from_secs(2), async {
+        tokio::join!(
+            live_device.initial_manifest(),
+            exchange(
+                &live_peer,
+                "/v1/dist/device:register",
+                &live_key.host_key,
+                &signing_key,
+                json!({
+                    "device_key_ref": PublicIdKind::DeviceKey.encode(27),
+                    "manifest_token": manifest.expose(),
+                    "manifest_token_expires_at": valid_until.to_rfc3339(),
+                })
+            ),
+        )
+    })
+    .await
+    .unwrap();
+    assert_eq!(receipt.unwrap().token(), manifest.expose());
+    live.shutdown().await.unwrap();
+    assert_eq!(host.spawn(async { 42 }).await.unwrap(), 42);
+}
+
 #[cfg(feature = "updates")]
 struct AppBindingFixture {
     server: TcpListener,

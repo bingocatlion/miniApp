@@ -314,6 +314,8 @@ pub struct ReadinessVector {
 | shutdown | `Runtime::shutdown_timeout(5s)`；未完成的上传任务写回持久队列 |
 | wasm | 无 runtime，`wasm_bindgen_futures::spawn_local`；`single-threaded` feature |
 
+Rust 宿主通过 `MpSdk::shutdown().await` 关闭 Foundation。关闭开始后停止本实例的宿主签名请求、应用绑定和启动票据。关闭自建运行时的等待最长 5 秒，宿主注入的执行器继续可调度。实例进入 `Stopped` 后可在同一存储根构建新实例。单独集成文件传输可调用 `FileManager::shutdown().await` 保存队列进度。
+
 ## 8. 凭据提供者与命名空间
 
 ```rust

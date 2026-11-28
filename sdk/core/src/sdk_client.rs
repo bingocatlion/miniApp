@@ -761,7 +761,7 @@ impl SdkClient {
         tracing::info!("Shutting down SDK client");
 
         let transfers = match &self.file_manager {
-            Some(manager) => manager.shutdown_transfer_tasks().await,
+            Some(manager) => manager.shutdown().await,
             None => Ok(()),
         };
 

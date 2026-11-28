@@ -128,3 +128,73 @@ async fn should_hold_the_requested_runtime_for_each_foundation() {
     drop(borrowed);
     assert_eq!(host.spawn(async { 42 }).await.unwrap(), 42);
 }
+
+/// An owned SDK stops its own runtime and leaves the injected host executor usable.
+#[tokio::test]
+async fn should_not_affect_other_instance_when_one_shutdown() {
+    use std::time::Duration;
+
+    let temp = tempfile::tempdir().unwrap();
+    let owned_key = GeneratedHostKey::generate().unwrap();
+    let host_key = GeneratedHostKey::generate().unwrap();
+    let config = |key: &GeneratedHostKey, name: &str| MpConfig {
+        host_key: key.host_key.clone(),
+        host_secret: key.secret.clone(),
+        base_url: "https://platform.example.test".into(),
+        storage_root: temp.path().join(name),
+    };
+    let owned = MpSdkBuilder::new(config(&owned_key, "owned"))
+        .build()
+        .await
+        .unwrap();
+    let host = tokio::runtime::Handle::current();
+    let borrowed = MpSdkBuilder::new(config(&host_key, "borrowed"))
+        .runtime(host.clone())
+        .build()
+        .await
+        .unwrap();
+    let (started, started_worker) = tokio::sync::oneshot::channel();
+    let worker = owned.runtime().spawn(async {
+        started
+            .send(std::thread::current().name().unwrap().to_owned())
+            .unwrap();
+        std::future::pending::<()>().await;
+    });
+    assert!(started_worker.await.unwrap().starts_with("mp-sdk-"));
+
+    tokio::time::timeout(Duration::from_secs(5), owned.shutdown())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(worker.await.unwrap_err().is_cancelled());
+    assert_eq!(
+        owned.readiness().foundation,
+        mp_sdk_core::readiness::FoundationState::Stopped
+    );
+    assert_eq!(borrowed.runtime().spawn(async { 41 }).await.unwrap(), 41);
+    owned.shutdown().await.unwrap();
+    let rebuilt = MpSdkBuilder::new(config(&owned_key, "owned"))
+        .build()
+        .await
+        .unwrap();
+    assert!(!Arc::ptr_eq(&owned, &rebuilt));
+
+    borrowed.shutdown().await.unwrap();
+    assert_eq!(
+        borrowed.readiness().foundation,
+        mp_sdk_core::readiness::FoundationState::Stopped
+    );
+    assert_eq!(host.spawn(async { 42 }).await.unwrap(), 42);
+    assert_eq!(rebuilt.runtime().spawn(async { 43 }).await.unwrap(), 43);
+    let calling_on_own_runtime = Arc::clone(&rebuilt);
+    rebuilt
+        .runtime()
+        .spawn(async move { calling_on_own_runtime.shutdown().await })
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        rebuilt.readiness().foundation,
+        mp_sdk_core::readiness::FoundationState::Stopped
+    );
+}

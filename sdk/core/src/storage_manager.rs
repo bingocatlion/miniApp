@@ -36,7 +36,7 @@ mod im;
 pub use im::*;
 
 /// Opens and migrates native storage without using the caller's async worker.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(feature = "im", not(target_arch = "wasm32")))]
 pub(crate) async fn create_storage_manager_off_thread(
     config: StorageConfig,
 ) -> Result<Box<dyn StorageManager>> {

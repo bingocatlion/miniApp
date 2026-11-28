@@ -665,3 +665,9 @@
 - `SdkClient::shutdown` 停止调度并保存暂停快照。5 秒截止时间覆盖检查点写入与文件后台任务。按指定期限返回合约验证了未响应暂停的执行器，原生绑定也会在返回错误时清理关闭状态。
 - 真实 SQLite 和 HTTP PUT 验证关闭后保留磁盘缓存与原任务。重开时只上传第 2、3 片，并使用原会话和第 1 片 ETag 完成确认。
 - F6 3.7 继续跟踪 `MpSdk` Foundation 实例关闭及注入的 runtime 验收。 [回归记录](../bugfix/BugFix-20261129-sdk-upload-shutdown.md)
+
+## 2026-11-29 · F6 3.7 Foundation 实例关闭
+
+- `MpSdk::shutdown` 关闭本实例的票据、应用绑定和签名请求。自建运行时在截止时间内关停，注入的宿主运行时继续可用。停止后释放存储根登记。
+- 通过自建及注入运行时的隔离用例与真实签名 HTTP。共享运行时上关闭一个实例后，另一个可以继续设备登记。 [回归记录](../bugfix/BugFix-20261129-foundation-instance-shutdown.md)
+- F6 3.7 完成，整体 21/73。指定关闭与续传验收通过。默认 SDK 365 项、原生 IM/P2P 与 SQLite 1,493 项、Chrome WASM 19 项通过。
