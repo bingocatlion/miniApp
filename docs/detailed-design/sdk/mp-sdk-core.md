@@ -727,6 +727,19 @@ client.set_app_id(app_id);
 let file_config = client.get_fs_config().await?;
 ```
 
+#### 原生分片下载
+
+原生 `FileClient::get_file_info`、`download_range`、`download_raw_range` 和 `download_range_from_bucket` 需要 `.await`。Range 接口要求服务返回 206 和有效的 `Content-Range`，`DownloadResult::range` 包含实际的起止位置和总长度。
+
+```rust
+let info = client.get_file_info(file_id).await?;
+let bytes = manager.download_file(file_id.to_owned(), encryption_key, None).await?;
+```
+
+取消 `FileManager::download_file` 后，可以用同一文件 ID 再次调用，从已登记的缓存偏移继续。同一 `FileManager` 的克隆共享每文件的下载锁，后续调用可读取已完成的缓存。加密文件在明文写入并登记后完成，本地缓存路径随登记更新。解密失败可以用正确密钥重试。
+
+仅需要在内存里管理分片时，可使用 `ResumableDownloader::download_next_chunk().await` 或 `download_all().await`。这两个方法会核对服务端总长度，`get_raw_data` 组装缓存字节。
+
 原生宿主使用 `resume_file_resource_task` 恢复缓存文件上传。SDK 检查本地缓存内容和记录长度，通过原有的子任务 ID 找回已存的分片会话。已有 ETag 的分片继续复用，恢复沿用原任务名额。旧实例观察到的相同暂停快照不会覆盖新进度。
 
 原生宿主可以按 `SdkError::error_code()` 识别 `FileManager::enqueue_upload_file` 的限额错误。

@@ -3,6 +3,8 @@
 //! 提供文件上传、下载、分片上传等功能
 
 use crate::api_client::SimpleHttpClient;
+#[cfg(not(target_arch = "wasm32"))]
+use crate::api_client::{HttpClient, HttpMethod, HttpRequest, HttpResponse};
 use crate::errors::{Result, SdkError};
 use crate::file_models::*;
 #[cfg(not(target_arch = "wasm32"))]
@@ -90,16 +92,24 @@ impl FileClient {
     ///
     /// 在上传文件之前调用，获取服务器支持的存储模式、文件大小限制、允许的MIME类型等
     pub async fn get_fs_config(&self) -> Result<FsConfigResponse> {
-        use crate::api_client::{HttpClient, HttpMethod, HttpRequest};
+        self.get_file_json(format!("{}/api/v1/files/fs-config", self.base_url))
+            .await
+    }
 
-        let url = format!("{}/api/v1/files/fs-config", self.base_url);
+    /// 获取带认证的文件响应，保留原始状态和响应头。
+    async fn get_authenticated(&self, url: String) -> Result<HttpResponse> {
         let mut request = HttpRequest::new(HttpMethod::GET, url);
         request.headers = self
             .auth_headers()
             .into_iter()
             .map(|(name, value)| (name.to_owned(), value))
             .collect();
-        let response = self.http_client.request(request).await?;
+        self.http_client.request(request).await
+    }
+
+    /// 读取文件 API 的标准信封，保留 HTTP 和业务错误。
+    async fn get_file_json<T: for<'de> serde::Deserialize<'de>>(&self, url: String) -> Result<T> {
+        let response = self.get_authenticated(url).await?;
         if !response.is_success() {
             return Err(SdkError::Api {
                 code: i32::from(response.status),
@@ -108,7 +118,7 @@ impl FileClient {
         }
         let body = String::from_utf8(response.body)
             .map_err(|e| SdkError::Parse(format!("响应编码错误: {}", e)))?;
-        let result: ApiResponse<FsConfigResponse> = serde_json::from_str(&body)
+        let result: ApiResponse<T> = serde_json::from_str(&body)
             .map_err(|e| SdkError::Parse(format!("解析响应失败: {}", e)))?;
 
         if result.code == 0 {
@@ -331,84 +341,67 @@ impl FileClient {
     }
 
     /// Range 下载
-    pub fn download_range(&self, file_id: &str, start: i64, end: i64) -> Result<DownloadResult> {
+    pub async fn download_range(
+        &self,
+        file_id: &str,
+        start: i64,
+        end: i64,
+    ) -> Result<DownloadResult> {
         self.download_range_from_bucket(file_id, "public", start, end)
+            .await
     }
 
     /// 下载原始 Range 数据（不解密）
-    pub fn download_raw_range(
+    pub async fn download_raw_range(
         &self,
         file_id: &str,
         bucket: &str,
         start: i64,
         end: i64,
     ) -> Result<Vec<u8>> {
-        let url = format!(
-            "{}/api/v1/file-download/{}?bucket={}&start={}&end={}",
-            self.base_url, file_id, bucket, start, end
-        );
-
-        let auth_headers = self.auth_headers();
-        let headers: Vec<(&str, &str)> =
-            auth_headers.iter().map(|(k, v)| (*k, v.as_str())).collect();
-
-        self.http_client.get_bytes_with_headers(&url, &headers)
+        Ok(self
+            .download_range_from_bucket(file_id, bucket, start, end)
+            .await?
+            .data)
     }
 
     /// 从指定 bucket 进行 Range 下载
-    pub fn download_range_from_bucket(
+    pub async fn download_range_from_bucket(
         &self,
         file_id: &str,
         bucket: &str,
         start: i64,
         end: i64,
     ) -> Result<DownloadResult> {
+        if start < 0 || end < start {
+            return Err(SdkError::Validation("无效的文件字节范围".into()));
+        }
         let url = format!(
             "{}/api/v1/file-download/{}?bucket={}&start={}&end={}",
             self.base_url, file_id, bucket, start, end
         );
 
-        // 构建认证 headers
-        let auth_headers = self.auth_headers();
-        let headers: Vec<(&str, &str)> =
-            auth_headers.iter().map(|(k, v)| (*k, v.as_str())).collect();
-
-        let data = self.http_client.get_bytes_with_headers(&url, &headers)?;
-
+        let response = self.get_authenticated(url).await?;
+        if response.status != 206 {
+            return Err(SdkError::network(format!(
+                "范围下载失败: HTTP {}",
+                response.status
+            )));
+        }
+        let range = verified_range(&response, start, end)
+            .ok_or_else(|| SdkError::Parse("文件字节范围与响应不符".into()))?;
         Ok(DownloadResult {
-            data,
+            data: response.body,
             content_type: None,
             is_partial: true,
-            range: Some((start, end, 0)), // Total size not known from this response
+            range: Some(range),
         })
     }
 
     /// 获取文件信息
-    pub fn get_file_info(&self, file_id: &str) -> Result<FileInfo> {
-        let url = format!("{}/api/v1/files/{}/info", self.base_url, file_id);
-
-        // Build auth headers
-        let auth_headers = self.auth_headers();
-        let headers: Vec<(&str, &str)> =
-            auth_headers.iter().map(|(k, v)| (*k, v.as_str())).collect();
-
-        let response = self.http_client.get_with_headers(&url, &headers)?;
-        let body = String::from_utf8(response.body)
-            .map_err(|e| SdkError::Parse(format!("响应编码错误: {}", e)))?;
-        let result: ApiResponse<FileInfo> = serde_json::from_str(&body)
-            .map_err(|e| SdkError::Parse(format!("解析响应失败: {}", e)))?;
-
-        if result.code == 0 {
-            result.data.ok_or_else(|| SdkError::Api {
-                code: -1,
-                message: "响应数据为空".to_string(),
-            })
-        } else {
-            Err(SdkError::Api {
-                code: result.code,
-                message: result.message,
-            })
-        }
+    pub async fn get_file_info(&self, file_id: &str) -> Result<FileInfo> {
+        self.get_file_json(format!("{}/api/v1/files/{file_id}/info", self.base_url))
+            .await
     }
 
     /// 删除文件
@@ -419,7 +412,6 @@ impl FileClient {
         let auth_headers = self.auth_headers();
 
         // Use HttpRequest manually since delete() shortcut doesn't support headers
-        use crate::api_client::{HttpMethod, HttpRequest};
         let mut request = HttpRequest::new(HttpMethod::DELETE, url);
         for (k, v) in auth_headers {
             request = request.with_header(k.to_string(), v);
@@ -788,6 +780,34 @@ impl FileClient {
     fn download_from_s3(&self, url: &str) -> Result<Vec<u8>> {
         self.http_client.get_bytes(url)
     }
+}
+
+/// 验证响应范围和字节数，允许服务端将结束位置截到文件末尾。
+#[cfg(not(target_arch = "wasm32"))]
+fn verified_range(
+    response: &HttpResponse,
+    requested_start: i64,
+    requested_end: i64,
+) -> Option<(i64, i64, i64)> {
+    let value = response
+        .headers
+        .get("content-range")?
+        .strip_prefix("bytes ")?;
+    let (interval, total) = value.split_once('/')?;
+    let (start, end) = interval.split_once('-')?;
+    let (start, end, total) = (
+        start.parse::<i64>().ok()?,
+        end.parse::<i64>().ok()?,
+        total.parse::<i64>().ok()?,
+    );
+    if start != requested_start
+        || end < start
+        || total <= end
+        || end != requested_end.min(total - 1)
+    {
+        return None;
+    }
+    (usize::try_from(end - start + 1).ok()? == response.body.len()).then_some((start, end, total))
 }
 
 /// 分片上传器
@@ -1214,15 +1234,12 @@ struct ApiResponse<T> {
 /// 支持加密文件的分片下载和解密
 #[cfg(not(target_arch = "wasm32"))]
 pub struct ResumableDownloader {
-    http_client: SimpleHttpClient,
-    base_url: String,
+    client: FileClient,
     file_id: String,
     bucket: String,
     total_size: i64,
     chunk_size: usize,
     downloaded_chunks: Vec<(i64, i64, Vec<u8>)>, // (start, end, data)
-    auth_token: Option<String>,
-    app_id: i64,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -1247,16 +1264,18 @@ impl ResumableDownloader {
         auth_token: Option<String>,
         app_id: i64,
     ) -> Self {
+        let mut client = FileClient::new(base_url.to_string());
+        client.set_app_id(app_id);
+        if let Some(token) = auth_token {
+            client.set_auth_token(token);
+        }
         Self {
-            http_client: SimpleHttpClient::new(),
-            base_url: base_url.to_string(),
+            client,
             file_id: file_id.to_string(),
             bucket: bucket.to_string(),
             total_size,
             chunk_size: DEFAULT_CHUNK_SIZE,
             downloaded_chunks: Vec::new(),
-            auth_token,
-            app_id: app_id.max(0),
         }
     }
 
@@ -1283,29 +1302,26 @@ impl ResumableDownloader {
     }
 
     /// 下载下一个分片
-    pub fn download_next_chunk(&mut self) -> Result<Option<usize>> {
+    pub async fn download_next_chunk(&mut self) -> Result<Option<usize>> {
+        let chunk_size = i64::try_from(self.chunk_size)
+            .ok()
+            .filter(|size| *size > 0)
+            .ok_or_else(|| SdkError::Validation("无效的下载分片大小".into()))?;
         let downloaded = self.downloaded_bytes();
         if downloaded >= self.total_size {
             return Ok(None); // 下载完成
         }
 
         let start = downloaded;
-        let end = std::cmp::min(start + self.chunk_size as i64 - 1, self.total_size - 1);
-
-        let url = format!(
-            "{}/api/v1/file-download/{}?bucket={}&start={}&end={}",
-            self.base_url, self.file_id, self.bucket, start, end
-        );
-
-        // 构建认证 headers
-        let mut auth_headers = vec![("X-App-Id", self.app_id.max(0).to_string())];
-        if let Some(token) = &self.auth_token {
-            auth_headers.push(("Authorization", format!("Bearer {}", token)));
+        let end = start + (self.total_size - start).min(chunk_size) - 1;
+        let response = self
+            .client
+            .download_range_from_bucket(&self.file_id, &self.bucket, start, end)
+            .await?;
+        if response.range != Some((start, end, self.total_size)) {
+            return Err(SdkError::Parse("文件范围与续传状态不符".into()));
         }
-        let headers: Vec<(&str, &str)> =
-            auth_headers.iter().map(|(k, v)| (*k, v.as_str())).collect();
-
-        let data = self.http_client.get_bytes_with_headers(&url, &headers)?;
+        let data = response.data;
         let chunk_size = data.len();
 
         self.downloaded_chunks.push((start, end, data));
@@ -1314,8 +1330,8 @@ impl ResumableDownloader {
     }
 
     /// 下载所有剩余分片
-    pub fn download_all(&mut self) -> Result<()> {
-        while let Some(_) = self.download_next_chunk()? {}
+    pub async fn download_all(&mut self) -> Result<()> {
+        while self.download_next_chunk().await?.is_some() {}
         Ok(())
     }
 

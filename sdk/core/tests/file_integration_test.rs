@@ -350,9 +350,9 @@ mod error_handling {
 mod range_download {
     use super::*;
 
-    #[test]
+    #[tokio::test]
     #[ignore = "TODO(S3, recorded): live integration test - needs a running backend at 127.0.0.1:8080 (Mp run-real-backend-tests.sh, plus MinIO for S3 cases); wire to crates/backend serve via scripts/migrate/test-env.sh"]
-    fn t5_1_range_download_first_100_bytes() {
+    async fn t5_1_range_download_first_100_bytes() {
         let client = create_authed_client();
 
         // 上传测试文件（使用唯一数据避免秒传）
@@ -369,7 +369,7 @@ mod range_download {
         println!("  文件ID: {}", file_id);
 
         // Range 下载 0-99
-        let range_result = client.download_range(&file_id, 0, 99);
+        let range_result = client.download_range(&file_id, 0, 99).await;
 
         assert!(
             range_result.is_ok(),
@@ -387,9 +387,9 @@ mod range_download {
         println!("  ✓ Range 数据验证通过");
     }
 
-    #[test]
+    #[tokio::test]
     #[ignore = "TODO(S3, recorded): live integration test - needs a running backend at 127.0.0.1:8080 (Mp run-real-backend-tests.sh, plus MinIO for S3 cases); wire to crates/backend serve via scripts/migrate/test-env.sh"]
-    fn t5_2_range_download_middle_segment() {
+    async fn t5_2_range_download_middle_segment() {
         let client = create_authed_client();
 
         // 上传测试文件（使用唯一数据避免秒传）
@@ -405,7 +405,7 @@ mod range_download {
         let file_id = upload_result.file_id;
 
         // Range 下载 1000-1999
-        let range_result = client.download_range(&file_id, 1000, 1999);
+        let range_result = client.download_range(&file_id, 1000, 1999).await;
 
         assert!(
             range_result.is_ok(),

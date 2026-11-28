@@ -534,3 +534,9 @@
 - 原生 `HttpClient` 接入 Reqwest，`FileClient::get_fs_config` 改为可取消的 async，`FileManager` 直接等待配置刷新。先前取消后的回环连接读超时，修复后收到 EOF。
 - 原生默认库 195 项及回环合同 3 项通过。回环覆盖取消、错误和快照保留，以及认证请求不跟随重定向。原生 `im,p2p` 与 WASM 文件 feature 编译通过。 [回归记录](../bugfix/BugFix-20261129-file-config-request-cancellation.md)
 - F6 3.5 继续跟踪文件传输的同步调用与移除 `ureq` 依赖。
+
+## 2026-11-29 · F6 3.5 原生文件详情与分片续传
+
+- 原生文件详情和 Range 使用异步 HTTP。每段核对 206、`Content-Range`、实际字节数和已知总长度。取消释放连接，已登记分片继续复用，重试会修剪未登记的尾部。并发下载同一文件时，同一 `FileManager` 的克隆共享缓存。
+- RED 复现连接超时、未登记尾部跳段、错误密钥后返回密文和并发重复请求。GREEN 七项回环合同通过。默认 SDK 通过 341 项，51 项既有集成测试维持忽略。原生 `im,p2p` 和 WASM 文件组合通过编译。 [回归记录](../bugfix/BugFix-20261129-async-file-range-resume.md)
+- F6 3.5 继续跟踪原生整文件读取、上传及 `ureq` 依赖移除。

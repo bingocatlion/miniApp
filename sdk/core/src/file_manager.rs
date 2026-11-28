@@ -15,6 +15,10 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::Arc;
+#[cfg(not(target_arch = "wasm32"))]
+use std::sync::Weak;
+#[cfg(not(target_arch = "wasm32"))]
+use tokio::sync::Mutex as AsyncMutex;
 use tokio::sync::RwLock;
 use tokio::sync::Semaphore;
 
@@ -564,6 +568,9 @@ impl MetadataStore for RexieStore {
 // FileManager
 // ----------------------------------------------------------------------------
 
+#[cfg(not(target_arch = "wasm32"))]
+type DownloadLocks = crate::lock::Mutex<HashMap<String, Weak<AsyncMutex<()>>>>;
+
 #[derive(Clone)]
 pub struct FileManager {
     #[allow(dead_code)]
@@ -572,7 +579,28 @@ pub struct FileManager {
     store: Arc<dyn MetadataStore>,
     upload_semaphore: Arc<Semaphore>,
     download_semaphore: Arc<Semaphore>,
+    #[cfg(not(target_arch = "wasm32"))]
+    download_locks: Arc<DownloadLocks>,
     fs_config: Arc<RwLock<Option<FsConfigResponse>>>,
+}
+
+/// 解析块头的 IV 和密文长度，确保整个块位于文件剩余范围内。
+#[cfg(not(target_arch = "wasm32"))]
+fn encrypted_block_size(header: &[u8], remaining: i64) -> Option<i64> {
+    let iv_len = u32::from_le_bytes(header.get(..4)?.try_into().ok()?) as usize;
+    let length_start = 4usize.checked_add(iv_len)?;
+    let body_start = length_start.checked_add(8)?;
+    let body_size = u64::from_le_bytes(header.get(length_start..body_start)?.try_into().ok()?);
+    let block_size = i64::try_from(body_size.checked_add(body_start as u64)?).ok()?;
+    (block_size <= remaining).then_some(block_size)
+}
+
+/// Removes an obsolete download cache without changing the committed metadata.
+#[cfg(not(target_arch = "wasm32"))]
+fn remove_download_cache(path: &std::path::Path) {
+    if let Err(error) = std::fs::remove_file(path) {
+        tracing::warn!(kind = ?error.kind(), "failed to remove obsolete download cache");
+    }
 }
 
 #[cfg(test)]
@@ -633,6 +661,8 @@ impl FileManager {
         Self {
             upload_semaphore: Arc::new(Semaphore::new(config.max_concurrent_uploads)),
             download_semaphore: Arc::new(Semaphore::new(config.max_concurrent_downloads)),
+            #[cfg(not(target_arch = "wasm32"))]
+            download_locks: Arc::default(),
             config,
             client,
             store: Arc::new(store),
@@ -1035,6 +1065,8 @@ impl FileManager {
         encryption_key: Option<String>,
         progress_handler: Option<Arc<dyn ProgressHandler>>,
     ) -> Result<Vec<u8>> {
+        #[cfg(not(target_arch = "wasm32"))]
+        let _file = self.download_lock(&file_id).lock_owned().await;
         let _permit = self
             .download_semaphore
             .acquire()
@@ -1102,14 +1134,10 @@ impl FileManager {
         {
             use std::io::Write;
 
-            // First fetch file info to get size if 0
-            let info = {
-                let c = client.clone();
-                let fid = file_id.clone();
-                tokio::task::spawn_blocking(move || c.get_file_info(&fid))
-                    .await
-                    .map_err(|e| SdkError::Unknown(e.to_string()))??
-            };
+            let info = client.get_file_info(&file_id).await?;
+            if info.file_size < 0 {
+                return Err(SdkError::Parse("无效的文件大小".into()));
+            }
 
             metadata.file_size = info.file_size;
             metadata.filename = info.original_name;
@@ -1129,230 +1157,92 @@ impl FileManager {
                 metadata.local_path = Some(p_str.clone());
                 p_str
             };
-            self.store.save(&metadata).await?;
-
-            // Check existing file size for resumption
-            let current_file_size = std::fs::metadata(&local_path_str)
-                .map(|m| m.len())
-                .unwrap_or(0);
-            if current_file_size >= info.file_size as u64 {
-                // Already done? Validate? Assume done if status was not completed but size matches
-                metadata.status = FileStatus::Completed;
-                metadata.downloaded_bytes = info.file_size;
-                self.store.save(&metadata).await?;
-                if let Some(handler) = &progress_handler {
-                    handler.on_progress(info.file_size as u64, info.file_size as u64);
-                }
-                return Ok(std::fs::read(&local_path_str).map_err(|e| SdkError::Io(e.to_string()))?);
-            }
-
-            // Open file for appending
             let mut file = std::fs::OpenOptions::new()
                 .create(true)
-                .write(true)
                 .append(true)
                 .open(&local_path_str)
                 .map_err(|e| SdkError::Io(format!("无法打开文件用于写入: {}", e)))?;
+            let file_size = file
+                .metadata()
+                .map_err(|e| SdkError::Io(format!("无法读取缓存长度: {e}")))?
+                .len();
+            let checkpoint = metadata.downloaded_bytes.max(0) as u64;
+            // A short encrypted cache may end inside a block and must restart at a known boundary.
+            let resume_at = if file_size < checkpoint && metadata.encrypt_type.requires_encryption()
+            {
+                0
+            } else {
+                file_size.min(checkpoint)
+            };
+            if resume_at > info.file_size as u64 {
+                return Err(SdkError::Parse("下载缓存大于服务端文件".into()));
+            }
+            if file_size != resume_at {
+                file.set_len(resume_at)
+                    .map_err(|e| SdkError::Io(format!("无法还原已登记的下载偏移: {e}")))?;
+            }
 
-            // Resume download loop
-            let remaining = info.file_size - current_file_size as i64;
-            if remaining > 0 {
-                if metadata.encrypt_type.requires_encryption() {
-                    // Smart Loop for Encrypted Files (Align to block boundaries)
-                    let mut offset = current_file_size as i64;
-
-                    while offset < info.file_size {
-                        let c = client.clone();
-                        let fid = file_id.clone();
-                        let bucket = metadata.bucket.clone();
-
-                        // 1. Read header to determine block size
-                        let header_end = std::cmp::min(offset + 64, info.file_size) - 1;
-
-                        if header_end < offset {
-                            break;
-                        }
-
-                        let header_chunk = tokio::task::spawn_blocking(move || {
-                            c.download_raw_range(&fid, &bucket, offset, header_end)
-                        })
-                        .await
-                        .map_err(|e| SdkError::Unknown(e.to_string()))??;
-
-                        if header_chunk.len() < 4 {
-                            return Err(SdkError::Crypto(
-                                "File too short or header missing".to_string(),
-                            ));
-                        }
-
-                        let iv_len = u32::from_le_bytes([
-                            header_chunk[0],
-                            header_chunk[1],
-                            header_chunk[2],
-                            header_chunk[3],
-                        ]) as usize;
-                        let ct_len_offset = 4 + iv_len;
-
-                        if header_chunk.len() < ct_len_offset + 8 {
-                            // If header chunk is too brief to contain ct_len, re-fetch larger
-                            // But 64 bytes covers 4 + 16 (IV) + 8 = 28 bytes easily.
-                            return Err(SdkError::Crypto("Header incomplete".to_string()));
-                        }
-
-                        let ct_len = u64::from_le_bytes([
-                            header_chunk[ct_len_offset],
-                            header_chunk[ct_len_offset + 1],
-                            header_chunk[ct_len_offset + 2],
-                            header_chunk[ct_len_offset + 3],
-                            header_chunk[ct_len_offset + 4],
-                            header_chunk[ct_len_offset + 5],
-                            header_chunk[ct_len_offset + 6],
-                            header_chunk[ct_len_offset + 7],
-                        ]) as usize;
-
-                        let block_size = 4 + iv_len + 8 + ct_len;
-                        let block_end = offset + block_size as i64 - 1;
-
-                        // 2. Download exact block
-                        let c2 = client.clone();
-                        let fid2 = file_id.clone();
-                        let bucket2 = metadata.bucket.clone();
-
-                        let block_data = tokio::task::spawn_blocking(move || {
-                            c2.download_raw_range(&fid2, &bucket2, offset, block_end)
-                        })
-                        .await
-                        .map_err(|e| SdkError::Unknown(e.to_string()))??;
-
-                        // Write Encrypted Block
-                        file.write_all(&block_data)
-                            .map_err(|e| SdkError::Io(format!("写文件失败: {}", e)))?;
-
-                        offset += block_size as i64;
-
-                        if let Some(handler) = &progress_handler {
-                            handler.on_progress(
-                                metadata.downloaded_bytes as u64,
-                                info.file_size as u64,
-                            );
-                        }
-                        metadata.downloaded_bytes = offset;
-                        metadata.last_accessed_at = crate::time::utc_now();
-                        self.store.save(&metadata).await?;
-                    }
+            let mut offset = resume_at as i64;
+            metadata.downloaded_bytes = offset;
+            self.store.save(&metadata).await?;
+            while offset < info.file_size {
+                let remaining = info.file_size - offset;
+                let end = if metadata.encrypt_type.requires_encryption() {
+                    let header_end = offset + remaining.min(64) - 1;
+                    let header = self
+                        .download_exact_range(&file_id, &metadata, offset, header_end)
+                        .await?;
+                    let length = encrypted_block_size(&header, remaining)
+                        .ok_or_else(|| SdkError::Crypto("无效的下载加密块长度".into()))?;
+                    offset + length - 1
                 } else {
-                    // Standard non-encrypted loop
-                    let chunk_size = 5 * 1024 * 1024; // 5MB chunks
-                    let mut offset = current_file_size as i64;
+                    offset + remaining.min(crate::file_client::DEFAULT_CHUNK_SIZE as i64) - 1
+                };
+                let data = self
+                    .download_exact_range(&file_id, &metadata, offset, end)
+                    .await?;
+                file.write_all(&data)
+                    .map_err(|e| SdkError::Io(format!("写入文件失败: {}", e)))?;
 
-                    while offset < info.file_size {
-                        let end = std::cmp::min(offset + chunk_size, info.file_size) - 1; // inclusive end
-
-                        // Range Request
-                        let c = client.clone();
-                        let fid = file_id.clone();
-
-                        let result = tokio::task::spawn_blocking(move || {
-                            c.download_range(&fid, offset, end)
-                        })
-                        .await
-                        .map_err(|e| SdkError::Unknown(e.to_string()))??;
-
-                        file.write_all(&result.data)
-                            .map_err(|e| SdkError::Io(format!("写入文件失败: {}", e)))?;
-
-                        if let Some(handler) = &progress_handler {
-                            handler.on_progress(
-                                metadata.downloaded_bytes as u64,
-                                info.file_size as u64,
-                            );
-                        }
-                        offset += chunk_size;
-                        metadata.downloaded_bytes = std::cmp::min(offset, info.file_size);
-                        metadata.last_accessed_at = crate::time::utc_now();
-                        self.store.save(&metadata).await?;
-                    }
+                offset = end + 1;
+                metadata.downloaded_bytes = offset;
+                metadata.last_accessed_at = crate::time::utc_now();
+                self.store.save(&metadata).await?;
+                if let Some(handler) = &progress_handler {
+                    handler.on_progress(offset as u64, info.file_size as u64);
                 }
             }
 
-            // If encrypted, we might need to decrypt AFTER full download or during?
-            // `download_range` returns raw data usually.
-            // If FileClient `download` does decryption, `download_range` probably returns encrypted chunks?
-            // Looking at `file_client.rs` provided earlier:
-            // `download_range` -> `get_bytes_with_headers` (raw).
-            // `download` -> fetches bytes AND decrypts if encrypted.
-
-            // So if we used range download, we have ENCRYPTED data on disk locally if file was encrypted.
-            // We need to decrypt it.
-            // But the user requirements: "本地缓存目录... 缓存文件数据... 解密key...".
-            // If we cache encrypted data, we need to decrypt on read.
-            // If we cache decrypted data, we need to decrypt on fly.
-            // `FileClient::download` returns decrypted data.
-            // If we use range download for encrypted files, we get encrypted data.
-            // To support resumption of encrypted files, we must store encrypted data and decrypt when reading,
-            // OR decrypt chunk by chunk and store decrypted (but CBC/GCM usually requires full stream or careful block handling).
-            // Given `EncryptType::AesGcm` etc., we usually need full blob for simple GCM, or block-based for others.
-            // SDK `FileEncryptor` implementation suggests simple full-file encryption/decryption wrapper in `serialize_encrypted`.
-            // `serialize_encrypted` usually prepends IV/Nonce.
-            // So random access decryption is hard without full file.
-            // Assumption: We download the FULL encrypted file to cache, THEN decrypt it for usage.
-            // So `download_range` gets encrypted parts.
-            // Once full, we can decrypt.
-
-            // Read full file
-            let encrypted_data = std::fs::read(&local_path_str)
+            drop(file);
+            let cached_bytes = std::fs::read(&local_path_str)
                 .map_err(|e| SdkError::Io(format!("读取已下载文件失败: {}", e)))?;
-
             let final_data = if metadata.encrypt_type.requires_encryption() {
-                if let Some(key) = key_bytes {
-                    let encryptor = crate::crypto::FileEncryptor::new(metadata.encrypt_type, &key)?;
-                    // deserialize_encrypted expects specific format with IV+Ciphertext
-                    // If we downloaded range by range, we reconstructed the full encrypted file.
-                    // IMPORTANT: This assumes `download_range` returns exact byte ranges of the *stored file* (which is encrypted).
-                    // Yes, backend usually serves the raw stored file.
-
-                    // However, `file_client.rs`'s `download` function handles `deserialize_encrypted_with_len` for multipart encrypted blocks?
-                    // "Support multiple concatenated encrypted blocks (multipart upload)"
-                    // If the file was uploaded as multipart encrypted blocks, it is a sequence of (len + iv + ciphertext).
-                    // In that case, simply concatenating ranges works, and we can decrypt sequentially.
-
-                    // We need to implement the decryption logic here similar to `download`.
-                    let mut decrypted_data = Vec::new();
-                    let mut offset = 0;
-                    while offset < encrypted_data.len() {
-                        let (encrypted, consumed) = crate::crypto::deserialize_encrypted_with_len(
-                            &encrypted_data[offset..],
-                        )?;
-                        let decrypted = encryptor.decrypt(&encrypted)?;
-                        decrypted_data.extend_from_slice(&decrypted.plaintext);
-                        offset += consumed;
-                    }
-                    decrypted_data
-                } else {
-                    return Err(SdkError::Validation(
-                        "File is encrypted but no key provided".to_string(),
-                    ));
+                let key = key_bytes.ok_or_else(|| {
+                    SdkError::Validation("File is encrypted but no key provided".into())
+                })?;
+                let encryptor = crate::crypto::FileEncryptor::new(metadata.encrypt_type, &key)?;
+                let mut decoded = Vec::new();
+                let mut remainder = cached_bytes.as_slice();
+                while !remainder.is_empty() {
+                    let (encrypted, consumed) =
+                        crate::crypto::deserialize_encrypted_with_len(remainder)?;
+                    decoded.extend(encryptor.decrypt(&encrypted)?.plaintext);
+                    remainder = &remainder[consumed..];
                 }
+                self.complete_encrypted_download(&mut metadata, &local_path_str, &decoded)
+                    .await?;
+                decoded
             } else {
-                encrypted_data
+                metadata.status = FileStatus::Completed;
+                metadata.downloaded_bytes = info.file_size;
+                self.store.save(&metadata).await?;
+                cached_bytes
             };
-
-            metadata.status = FileStatus::Completed;
-            self.store.save(&metadata).await?;
-
-            // Optionally overwrite the cache file with DECRYPTED data if we want cache to be ready-to-use?
-            // Or keep it encrypted? User said "upload file needs to be copied to cache...".
-            // "FileMananger要存储每个文件的大小 解密key...".
-            // Usually cache stores decrypted for performance, or encrypted for security.
-            // Given we store the key in metadata, security is already loose if metadata is accessible.
-            // Let's store DEC, and update metadata to say it is dec.
-            // Wait, `download_file` returns `Vec<u8>`.
-
-            // Let's store the DECRYPTED data in cache to match `upload_file` behavior (which caches raw data before upload? No, upload logic caches raw data).
-            // If we overwrite with decrypted, subsequent reads are fast.
-            std::fs::write(&local_path_str, &final_data)
-                .map_err(|e| SdkError::Io(format!("保存解密后文件失败: {}", e)))?;
-
+            if resume_at == info.file_size as u64 {
+                if let Some(handler) = &progress_handler {
+                    handler.on_progress(resume_at, resume_at);
+                }
+            }
             return Ok(final_data);
         }
 
@@ -1375,6 +1265,71 @@ impl FileManager {
 
             Ok(result.data)
         }
+    }
+
+    /// Reuses one lock per active file across clones of the same manager.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn download_lock(&self, file_id: &str) -> Arc<AsyncMutex<()>> {
+        let mut locks = self.download_locks.lock();
+        if let Some(lock) = locks.get(file_id).and_then(Weak::upgrade) {
+            return lock;
+        }
+        locks.retain(|_, lock| lock.strong_count() != 0);
+        let lock = Arc::new(AsyncMutex::new(()));
+        locks.insert(file_id.to_owned(), Arc::downgrade(&lock));
+        lock
+    }
+
+    /// 只向缓存提交与文件元数据及请求范围完全匹配的响应。
+    #[cfg(not(target_arch = "wasm32"))]
+    async fn download_exact_range(
+        &self,
+        file_id: &str,
+        metadata: &LocalFileMetadata,
+        start: i64,
+        end: i64,
+    ) -> Result<Vec<u8>> {
+        let result = self
+            .client
+            .download_range_from_bucket(file_id, &metadata.bucket, start, end)
+            .await?;
+        if result.range != Some((start, end, metadata.file_size)) {
+            return Err(SdkError::Parse("文件范围与缓存元数据不符".into()));
+        }
+        Ok(result.data)
+    }
+
+    /// Publishes the plaintext only after it is written, leaving ciphertext usable until commit.
+    #[cfg(not(target_arch = "wasm32"))]
+    async fn complete_encrypted_download(
+        &self,
+        metadata: &mut LocalFileMetadata,
+        ciphertext_path: &str,
+        plaintext: &[u8],
+    ) -> Result<()> {
+        use std::io::Write;
+
+        let path = self.config.cache_dir.join(uuid::Uuid::now_v7().to_string());
+        let mut file = std::fs::OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .open(&path)
+            .map_err(|error| SdkError::Io(format!("创建解密缓存失败: {error}")))?;
+        let written = file.write_all(plaintext);
+        drop(file);
+        if let Err(error) = written {
+            remove_download_cache(&path);
+            return Err(SdkError::Io(format!("写入解密缓存失败: {error}")));
+        }
+        metadata.status = FileStatus::Completed;
+        metadata.downloaded_bytes = metadata.file_size;
+        metadata.local_path = Some(path.to_string_lossy().into_owned());
+        if let Err(error) = self.store.save(metadata).await {
+            remove_download_cache(&path);
+            return Err(error);
+        }
+        remove_download_cache(std::path::Path::new(ciphertext_path));
+        Ok(())
     }
 
     /// 获取文件管理器统计信息

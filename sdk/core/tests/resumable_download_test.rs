@@ -52,9 +52,9 @@ mod resumable_download_tests {
     use super::*;
 
     /// T5-1: 非加密文件断点续传下载
-    #[test]
+    #[tokio::test]
     #[ignore = "TODO(S3, recorded): live integration test - needs a running backend at 127.0.0.1:8080 (Mp run-real-backend-tests.sh, plus MinIO for S3 cases); wire to crates/backend serve via scripts/migrate/test-env.sh"]
-    fn t5_1_resumable_download_no_encryption() {
+    async fn t5_1_resumable_download_no_encryption() {
         println!("T5-1: 非加密文件断点续传下载");
 
         let token = login().expect("登录失败");
@@ -86,7 +86,10 @@ mod resumable_download_tests {
         );
 
         // 下载第一个分片
-        let chunk1 = downloader.download_next_chunk().expect("下载分片1失败");
+        let chunk1 = downloader
+            .download_next_chunk()
+            .await
+            .expect("下载分片1失败");
         assert!(chunk1.is_some(), "应该有第一个分片");
         println!(
             "  ✓ 下载分片1: {} bytes, 进度: {:.1}%",
@@ -95,7 +98,7 @@ mod resumable_download_tests {
         );
 
         // 下载剩余分片
-        downloader.download_all().expect("下载剩余分片失败");
+        downloader.download_all().await.expect("下载剩余分片失败");
         assert!(downloader.is_complete(), "下载应该完成");
         println!(
             "  ✓ 下载完成, 总计: {} bytes",
@@ -110,9 +113,9 @@ mod resumable_download_tests {
     }
 
     /// T5-2: AES-GCM 加密文件断点续传下载
-    #[test]
+    #[tokio::test]
     #[ignore = "TODO(S3, recorded): live integration test - needs a running backend at 127.0.0.1:8080 (Mp run-real-backend-tests.sh, plus MinIO for S3 cases); wire to crates/backend serve via scripts/migrate/test-env.sh"]
-    fn t5_2_resumable_download_aes_gcm() {
+    async fn t5_2_resumable_download_aes_gcm() {
         println!("T5-2: AES-GCM 加密文件断点续传下载");
 
         let token = login().expect("登录失败");
@@ -162,7 +165,11 @@ mod resumable_download_tests {
 
         // 分片下载
         let mut chunk_count = 0;
-        while let Some(size) = downloader.download_next_chunk().expect("下载分片失败") {
+        while let Some(size) = downloader
+            .download_next_chunk()
+            .await
+            .expect("下载分片失败")
+        {
             chunk_count += 1;
             println!(
                 "    分片 {}: {} bytes, 进度: {:.1}%",
@@ -182,9 +189,9 @@ mod resumable_download_tests {
     }
 
     /// T5-3: ChaCha20 加密文件断点续传下载
-    #[test]
+    #[tokio::test]
     #[ignore = "TODO(S3, recorded): live integration test - needs a running backend at 127.0.0.1:8080 (Mp run-real-backend-tests.sh, plus MinIO for S3 cases); wire to crates/backend serve via scripts/migrate/test-env.sh"]
-    fn t5_3_resumable_download_chacha20() {
+    async fn t5_3_resumable_download_chacha20() {
         println!("T5-3: ChaCha20 加密文件断点续传下载");
 
         let token = login().expect("登录失败");
@@ -230,7 +237,7 @@ mod resumable_download_tests {
         );
 
         // 一次性下载所有分片
-        downloader.download_all().expect("下载失败");
+        downloader.download_all().await.expect("下载失败");
 
         // 解密验证
         let decrypted_data = downloader.get_decrypted_data(Some(&key)).expect("解密失败");
@@ -239,9 +246,9 @@ mod resumable_download_tests {
     }
 
     /// T5-4: 下载进度跟踪
-    #[test]
+    #[tokio::test]
     #[ignore = "TODO(S3, recorded): live integration test - needs a running backend at 127.0.0.1:8080 (Mp run-real-backend-tests.sh, plus MinIO for S3 cases); wire to crates/backend serve via scripts/migrate/test-env.sh"]
-    fn t5_4_download_progress_tracking() {
+    async fn t5_4_download_progress_tracking() {
         println!("T5-4: 下载进度跟踪");
 
         let token = login().expect("登录失败");
@@ -276,6 +283,7 @@ mod resumable_download_tests {
 
         while downloader
             .download_next_chunk()
+            .await
             .expect("下载失败")
             .is_some()
         {
@@ -299,9 +307,9 @@ mod resumable_download_tests {
     }
 
     /// T5-5: 重置下载进度
-    #[test]
+    #[tokio::test]
     #[ignore = "TODO(S3, recorded): live integration test - needs a running backend at 127.0.0.1:8080 (Mp run-real-backend-tests.sh, plus MinIO for S3 cases); wire to crates/backend serve via scripts/migrate/test-env.sh"]
-    fn t5_5_reset_download_progress() {
+    async fn t5_5_reset_download_progress() {
         println!("T5-5: 重置下载进度");
 
         let token = login().expect("登录失败");
@@ -342,7 +350,7 @@ mod resumable_download_tests {
         .with_chunk_size(1024 * 1024);
 
         // 下载一个分片
-        downloader.download_next_chunk().expect("下载失败");
+        downloader.download_next_chunk().await.expect("下载失败");
         let progress_before_reset = downloader.progress();
         println!(
             "  ✓ 下载第一个分片, 进度: {:.1}%",
@@ -357,7 +365,7 @@ mod resumable_download_tests {
         println!("  ✓ 重置成功, 进度: 0%");
 
         // 重新下载
-        downloader.download_all().expect("重新下载失败");
+        downloader.download_all().await.expect("重新下载失败");
         assert!(downloader.is_complete());
 
         let data = downloader.get_decrypted_data(None).expect("获取数据失败");
@@ -366,9 +374,9 @@ mod resumable_download_tests {
     }
 
     /// T5-6: 加密文件错误密钥测试
-    #[test]
+    #[tokio::test]
     #[ignore = "TODO(S3, recorded): live integration test - needs a running backend at 127.0.0.1:8080 (Mp run-real-backend-tests.sh, plus MinIO for S3 cases); wire to crates/backend serve via scripts/migrate/test-env.sh"]
-    fn t5_6_resumable_download_wrong_key() {
+    async fn t5_6_resumable_download_wrong_key() {
         println!("T5-6: 加密文件错误密钥测试");
 
         let token = login().expect("登录失败");
@@ -401,7 +409,7 @@ mod resumable_download_tests {
             Some(token),
         );
 
-        downloader.download_all().expect("下载失败");
+        downloader.download_all().await.expect("下载失败");
 
         // 使用错误密钥解密应该失败
         let result = downloader.get_decrypted_data(Some(&wrong_key));
