@@ -21,7 +21,18 @@ try {
   const clients = [];
   for (const account of accounts) {
     const client = new wasm.MessagingClient(serverUrl, auth);
-    await client.configure_protocol_runtime_with_app_id(account.userId, account.auth, serverUrl, BigInt(appId));
+    await client.configureProtocolRuntimeWithEncryption(
+      account.userId, account.auth, serverUrl, wasm.ImEncryption.Plain, BigInt(appId),
+    );
+    let encryptionError;
+    try {
+      await client.configureProtocolRuntimeWithEncryption(
+        'invalid-user', 'invalid-token', serverUrl, wasm.ImEncryption.E2ee, BigInt(appId),
+      );
+    } catch (error) {
+      encryptionError = error;
+    }
+    if (encryptionError?.code !== 9012) throw new Error('browser E2EE must reject with code 9012');
     clients.push(client);
   }
   await report({ step: 'ready' });

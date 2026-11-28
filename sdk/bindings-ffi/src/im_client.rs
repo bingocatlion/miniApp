@@ -19,6 +19,19 @@ use tokio::sync::Mutex;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
+pub use mp_sdk_core::im::ImEncryption;
+
+/// Failure to open an explicitly configured platform IM session.
+#[derive(Debug, thiserror::Error)]
+pub enum PlatformImOpenError {
+    /// The requested encryption mode is unavailable in this SDK.
+    #[error("application IM encryption mode is unavailable ({code})")]
+    EncryptionUnavailable { code: i32 },
+    /// The PLAIN session could not be opened.
+    #[error(transparent)]
+    OpenFailed { reason: SdkError },
+}
+
 /// Notification provider and environment used by the host.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ImPushTokenProvider {
@@ -204,49 +217,107 @@ impl ImClient {
         noise_private_key: Vec<u8>,
         device_signer: Arc<dyn PlatformImDeviceSigner>,
     ) -> FfiResult<Self> {
-        let mut device_session = Zeroizing::new(device_session);
-        let mut app_access_token = app_access_token.map(Zeroizing::new);
-        let noise_key = Zeroizing::new(noise_private_key);
-        let noise_key = Zeroizing::new(
-            <[u8; 32]>::try_from(noise_key.as_slice()).map_err(|_| SdkError::InvalidInput)?,
-        );
-        RUNTIME.block_on(async move {
-            let provider =
-                ImCredentialProvider::new(&auth_origin).map_err(map_channel_session_error)?;
-            let authority = reqwest::Url::parse(&auth_origin)
-                .map_err(|_| SdkError::InvalidInput)?
-                .origin()
-                .ascii_serialization();
-            let (runtime, _renewals) = provider
-                .connect(
-                    &wire_app_ref,
-                    std::mem::take(&mut *device_session),
-                    app_access_token
-                        .as_mut()
-                        .map(|token| std::mem::take(&mut **token)),
-                    *noise_key,
-                    HostDeviceSigner(device_signer),
-                )
-                .await
-                .map_err(map_channel_session_error)?;
-            let api = runtime
-                .app_id()
-                .and_then(|app_id| create_memory_im_api(&runtime, app_id));
-            match api {
-                Ok(api) => Ok(Self::connected(
-                    runtime,
-                    api,
-                    vec!["platform".into(), authority, wire_app_ref],
-                    HostImAuthorization::Platform,
-                )),
-                Err(error) => {
-                    if runtime.disconnect().await.is_err() {
-                        tracing::debug!("native platform IM transport already closing");
-                    }
-                    Err(map_channel_session_error(error))
+        let device_session = Zeroizing::new(device_session);
+        let app_access_token = app_access_token.map(Zeroizing::new);
+        let noise_private_key = Zeroizing::new(noise_private_key);
+        let noise_key = Self::platform_noise_key(&noise_private_key)?;
+        RUNTIME.block_on(Self::open_platform(
+            auth_origin,
+            wire_app_ref,
+            device_session,
+            app_access_token,
+            noise_key,
+            device_signer,
+        ))
+    }
+
+    /// Validates the private key before launching any work on the native runtime.
+    fn platform_noise_key(key: &[u8]) -> FfiResult<Zeroizing<[u8; 32]>> {
+        <[u8; 32]>::try_from(key)
+            .map(Zeroizing::new)
+            .map_err(|_| SdkError::InvalidInput)
+    }
+
+    /// Exchanges platform credentials on the runtime that owns the Wire2 connection.
+    async fn open_platform(
+        auth_origin: String,
+        wire_app_ref: String,
+        mut device_session: Zeroizing<String>,
+        mut app_access_token: Option<Zeroizing<String>>,
+        noise_key: Zeroizing<[u8; 32]>,
+        device_signer: Arc<dyn PlatformImDeviceSigner>,
+    ) -> FfiResult<Self> {
+        let provider =
+            ImCredentialProvider::new(&auth_origin).map_err(map_channel_session_error)?;
+        let authority = reqwest::Url::parse(&auth_origin)
+            .map_err(|_| SdkError::InvalidInput)?
+            .origin()
+            .ascii_serialization();
+        let (runtime, _renewals) = provider
+            .connect(
+                &wire_app_ref,
+                std::mem::take(&mut *device_session),
+                app_access_token
+                    .as_mut()
+                    .map(|token| std::mem::take(&mut **token)),
+                *noise_key,
+                HostDeviceSigner(device_signer),
+            )
+            .await
+            .map_err(map_channel_session_error)?;
+        let api = runtime
+            .app_id()
+            .and_then(|app_id| create_memory_im_api(&runtime, app_id));
+        match api {
+            Ok(api) => Ok(Self::connected(
+                runtime,
+                api,
+                vec!["platform".into(), authority, wire_app_ref],
+                HostImAuthorization::Platform,
+            )),
+            Err(error) => {
+                if runtime.disconnect().await.is_err() {
+                    tracing::debug!("native platform IM transport already closing");
                 }
+                Err(map_channel_session_error(error))
             }
-        })
+        }
+    }
+
+    /// Opens a platform IM session using an explicit encryption mode.
+    pub async fn from_platform_with_encryption(
+        auth_origin: String,
+        wire_app_ref: String,
+        device_session: String,
+        app_access_token: Option<String>,
+        noise_private_key: Vec<u8>,
+        device_signer: Arc<dyn PlatformImDeviceSigner>,
+        encryption: ImEncryption,
+    ) -> Result<Self, PlatformImOpenError> {
+        let device_session = Zeroizing::new(device_session);
+        let app_access_token = app_access_token.map(Zeroizing::new);
+        let noise_private_key = Zeroizing::new(noise_private_key);
+        encryption.check_supported().map_err(|error| {
+            PlatformImOpenError::EncryptionUnavailable {
+                code: error.error_code(),
+            }
+        })?;
+        let noise_key = Self::platform_noise_key(&noise_private_key)
+            .map_err(|reason| PlatformImOpenError::OpenFailed { reason })?;
+        RUNTIME
+            .spawn(Self::open_platform(
+                auth_origin,
+                wire_app_ref,
+                device_session,
+                app_access_token,
+                noise_key,
+                device_signer,
+            ))
+            .await
+            .map_err(|_| PlatformImOpenError::OpenFailed {
+                reason: SdkError::Internal,
+            })?
+            .map_err(|reason| PlatformImOpenError::OpenFailed { reason })
     }
 
     /// Open a Wire2 session with the host's device key and server trust settings.
@@ -437,6 +508,33 @@ fn create_memory_im_api(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct UnexpectedSigner;
+
+    impl PlatformImDeviceSigner for UnexpectedSigner {
+        /// The reserved mode must fail before any host proof is requested.
+        fn sign_im_device_proof(&self, _input: Vec<u8>) -> FfiResult<Vec<u8>> {
+            panic!("the SDK requested a signature for an unsupported encryption mode")
+        }
+    }
+
+    /// Rejects the reserved mode before inspecting host credentials.
+    #[tokio::test]
+    async fn should_reject_native_platform_e2ee_before_requesting_a_signature() {
+        assert!(matches!(
+            ImClient::from_platform_with_encryption(
+                "https://auth.example.test".into(),
+                "app_test".into(),
+                "mpdv_test".into(),
+                None,
+                Vec::new(),
+                Arc::new(UnexpectedSigner),
+                ImEncryption::E2ee,
+            )
+            .await,
+            Err(PlatformImOpenError::EncryptionUnavailable { code: 9012 }),
+        ));
+    }
 
     /// A native host must supply a positive app before any connection is opened.
     #[test]

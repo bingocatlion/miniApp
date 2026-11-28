@@ -76,7 +76,8 @@ pub use helpers::{
 };
 #[cfg(feature = "im")]
 pub use im_client::{
-    ImClient, ImPushTokenProvider, ImSendState, ImSendStatus, PlatformImDeviceSigner,
+    ImClient, ImEncryption, ImPushTokenProvider, ImSendState, ImSendStatus, PlatformImDeviceSigner,
+    PlatformImOpenError,
 };
 #[cfg(feature = "im")]
 pub use messaging::{

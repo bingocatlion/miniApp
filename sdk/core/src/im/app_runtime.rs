@@ -21,12 +21,13 @@ use tokio_util::sync::{CancellationToken, DropGuard};
 use zeroize::Zeroizing;
 
 use super::credentials::{CredentialExchange, ImCredentialProvider};
-use super::outbox::encryption_disabled;
+use super::encryption_disabled;
 #[cfg(not(target_arch = "wasm32"))]
 use super::outbox::AppOutbox;
 pub use super::outbox::AppOutboxStatus;
 #[cfg(target_arch = "wasm32")]
 use super::outbox::BrowserImOutbox;
+pub use super::ImEncryption;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::im_protocol_adapter::AccountSendQueue;
 use crate::{
@@ -82,15 +83,6 @@ impl PartialEq for AppImConfig {
         self.app_ref == other.app_ref
             && bool::from(self.noise.as_slice().ct_eq(other.noise.as_slice()))
     }
-}
-
-/// Requested encryption mode for an application IM channel.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ImEncryption {
-    /// The supported PLAIN message envelope.
-    Plain,
-    /// End-to-end encryption reserved for a future release.
-    E2ee,
 }
 
 /// Authorized IM runtime for one container.
@@ -160,7 +152,7 @@ impl AppImSession {
             .iter()
             .any(|envelope| matches!(envelope.payload, Some(message_envelope::Payload::Sealed(_))))
         {
-            return Err(encryption_disabled());
+            return Err(encryption_disabled().into());
         }
         let response = self.messages.messages_send(request).await?;
         self.lease.check()?;
@@ -218,10 +210,7 @@ impl AppSession {
         &self,
         encryption: ImEncryption,
     ) -> SdkResult<Arc<AppImSession>> {
-        if encryption == ImEncryption::E2ee {
-            tracing::debug!(?encryption, "application IM channel encryption unavailable");
-            return Err(encryption_disabled());
-        }
+        encryption.check_supported()?;
         let (sdk, slot) = self.im_context()?;
         let tokens = self.token_provider(&["im.session"])?;
         let _connect = slot.connect.lock().await;

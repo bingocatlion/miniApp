@@ -8,6 +8,7 @@ use sha2::{Digest, Sha256};
 use tokio::sync::Notify;
 use uuid::Uuid;
 
+use super::encryption_disabled;
 use crate::{
     errors::SdkError as ImError, group_channel_session::AccountSession, SdkError, SdkResult,
 };
@@ -51,7 +52,7 @@ impl Submission {
         validate_client_id(id)?;
         match envelope.payload.as_ref() {
             Some(message_envelope::Payload::Plain(_)) => {}
-            Some(message_envelope::Payload::Sealed(_)) => return Err(encryption_disabled()),
+            Some(message_envelope::Payload::Sealed(_)) => return Err(encryption_disabled().into()),
             None => return Err(SdkError::InvalidInput("message payload is required".into())),
         }
         let digest = Sha256::digest(id.as_bytes());
@@ -156,14 +157,6 @@ fn conflict() -> SdkError {
     SdkError::Api {
         code: 409,
         message: "client message ID already used with different content".into(),
-    }
-}
-
-/// Rejects sealed messaging through the application surface.
-pub(super) fn encryption_disabled() -> SdkError {
-    SdkError::Api {
-        code: 9012,
-        message: "application IM encryption mode is unavailable".into(),
     }
 }
 

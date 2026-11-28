@@ -22,6 +22,27 @@ mod tests {
 
     wasm_bindgen_test_configure!(run_in_browser);
 
+    /// Rejects E2EE before interpreting connection parameters or replacing a runtime.
+    #[wasm_bindgen_test]
+    async fn should_reject_browser_im_e2ee_before_configuring_the_runtime() {
+        let origin = "https://auth.example.test";
+        let auth = AuthManager::new(origin.into());
+        let client = MessagingClient::new(origin.into(), &auth);
+        let error = JsFuture::from(client.configure_protocol_runtime_with_encryption(
+            "invalid-user".into(),
+            "invalid-token".into(),
+            None,
+            ImEncryption::E2ee,
+            None,
+        ))
+        .await
+        .expect_err("reserved encryption must reject");
+        let code = js_sys::Reflect::get(&error, &JsValue::from_str("code"))
+            .expect("read error code");
+        assert_eq!(code.as_f64(), Some(9012.0));
+        assert!(client.protocol_runtime.lock().await.is_none());
+    }
+
     #[wasm_bindgen_test]
     fn protocol_runtime_keys_include_app_id_partition() {
         let server_url = "ws://127.0.0.1:18082/ws/integrated";

@@ -1360,15 +1360,17 @@ async fn exercise_bound_platform_credentials(
                         ffi_access.clone(),
                         ffi_signer.clone(),
                     );
-                    tokio::task::spawn_blocking(move || {
-                        mp_sdk_ffi::ImClient::from_platform(
+                    tokio::spawn(async move {
+                        mp_sdk_ffi::ImClient::from_platform_with_encryption(
                             origin,
                             app,
                             device,
                             Some(access),
                             noise_private.to_vec(),
                             signer,
+                            mp_sdk_ffi::ImEncryption::Plain,
                         )
+                        .await
                     })
                 },
                 &bound,
@@ -2667,7 +2669,9 @@ async fn verify_bound_app_outbox(
 
 /// Drives the native public ImClient API against platform Auth and the WSS gateway.
 async fn verify_native_host_outbox(
-    connect: impl Fn() -> tokio::task::JoinHandle<Result<mp_sdk_ffi::ImClient, mp_sdk_ffi::SdkError>>,
+    connect: impl Fn() -> tokio::task::JoinHandle<
+        Result<mp_sdk_ffi::ImClient, mp_sdk_ffi::PlatformImOpenError>,
+    >,
     sender: &mp_sdk_core::app_session::AppSession,
     recipient: &mp_sdk_core::app_session::AppSession,
     storage_root: String,

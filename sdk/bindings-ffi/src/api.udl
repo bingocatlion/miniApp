@@ -1378,6 +1378,14 @@ interface PlatformImDeviceSigner {
     bytes sign_im_device_proof(bytes input);
 };
 
+enum ImEncryption { "Plain", "E2ee" };
+
+[Error]
+interface PlatformImOpenError {
+    EncryptionUnavailable(i32 code);
+    OpenFailed(SdkError reason);
+};
+
 interface ImClient {
     [Throws=SdkError]
     constructor(i64 app_id, string server_url, string credentials_json);
@@ -1390,6 +1398,17 @@ interface ImClient {
         string? app_access_token,
         bytes noise_private_key,
         PlatformImDeviceSigner device_signer
+    );
+
+    [Async, Name=from_platform_with_encryption, Throws=PlatformImOpenError]
+    constructor(
+        string auth_origin,
+        string wire_app_ref,
+        string device_session,
+        string? app_access_token,
+        bytes noise_private_key,
+        PlatformImDeviceSigner device_signer,
+        ImEncryption encryption
     );
 
     [Async, Throws=SdkError]

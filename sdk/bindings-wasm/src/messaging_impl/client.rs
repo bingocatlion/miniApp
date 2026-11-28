@@ -1,5 +1,23 @@
 type ProtocolSdkApi = Arc<Mutex<Option<Rc<SdkApi>>>>;
 
+/// Requested encryption mode for the browser IM runtime.
+#[wasm_bindgen]
+#[derive(Clone, Copy)]
+pub enum ImEncryption {
+    Plain,
+    E2ee,
+}
+
+impl From<ImEncryption> for mp_sdk_core::im::ImEncryption {
+    /// Uses core IM policy for the exported Web enum.
+    fn from(encryption: ImEncryption) -> Self {
+        match encryption {
+            ImEncryption::Plain => Self::Plain,
+            ImEncryption::E2ee => Self::E2ee,
+        }
+    }
+}
+
 /// Notification token providers supported by the authenticated IM host.
 #[wasm_bindgen]
 #[derive(Clone, Copy)]
@@ -113,6 +131,22 @@ impl MessagingClient {
         app_id: i64,
     ) -> Promise {
         self.configure_protocol_runtime_internal(user_id, access_token, server_url, Some(app_id))
+    }
+
+    /// Configure the authenticated browser IM runtime with an explicit encryption mode.
+    #[wasm_bindgen(js_name = configureProtocolRuntimeWithEncryption)]
+    pub fn configure_protocol_runtime_with_encryption(
+        &self,
+        user_id: String,
+        access_token: String,
+        server_url: Option<String>,
+        encryption: ImEncryption,
+        app_id: Option<i64>,
+    ) -> Promise {
+        if let Err(error) = mp_sdk_core::im::ImEncryption::from(encryption).check_supported() {
+            return Promise::reject(&crate::error::sdk_error_to_js_value(error));
+        }
+        self.configure_protocol_runtime_internal(user_id, access_token, server_url, app_id)
     }
 
     /// Registers or replaces the host's push token using this client's Wire2 identity.

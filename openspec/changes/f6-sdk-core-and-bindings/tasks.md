@@ -134,9 +134,10 @@
   - 本地 WSS 用例改由应用事件订阅确认连接、断开及重连状态。收件方在收到 `CaughtUp` 事件后核对 SQLite 已写入 5 条离线消息，另一账号仍在线。预发验收和宿主桥接继续跟踪。
   - Wire2 快照提交使用同一认证连接已收到的 PTS 和 SEQ。真实 WebSocket 测试让 WAKEUP 持有首屏同步，同时在快照响应前排入 PUSH，验证首个会话事件即包含最新消息、未读数和置顶。
 
-- [ ] 9.6 `encryption=e2ee` 返回 9012；验证单测通过
-  - Rust `AppSession::im_with_encryption` 对 `E2ee` 返回 9012。真实 WSS 合同覆盖首次连接前、已有 PLAIN 会话时的拒绝，以及显式 `Plain` 与原 `im()` 的同票据复用。发送阶段仍拒绝 sealed 批次。其他宿主绑定继续跟踪。
-  - Dart `ImClient.fromPlatform` 支持显式选择。`e2ee` 在加载原生库和请求签名前返回 9012。实际 Dart 与 PG17/WSS 合同验证 `plain` 首次认证、续期、推送登记和退出解绑。UniFFI 与浏览器宿主入口继续跟踪。
+- [x] 9.6 `encryption=e2ee` 返回 9012；验证单测通过
+  - Rust `AppSession::im_with_encryption` 对 `E2ee` 返回 9012。真实 WSS 合同覆盖首次连接前、已有 PLAIN 会话时的拒绝，以及显式 `Plain` 与原 `im()` 的同票据复用。发送阶段仍拒绝 sealed 批次。
+  - Dart `ImClient.fromPlatform` 支持显式选择。`e2ee` 在加载原生库和请求签名前返回 9012。实际 Dart 与 PG17/WSS 合同验证 `plain` 首次认证、续期、推送登记和退出解绑。
+  - UniFFI 的异步 `fromPlatformWithEncryption` 和浏览器 `configureProtocolRuntimeWithEncryption` 复用核心门禁。生成的 Kotlin 和 Swift 绑定在本机调用实际库得到结构化 9012。生成的 Web 绑定在 Chrome 验证在线拒绝 E2EE 后可继续登记和注销令牌。PG17 与 WSS 验证原生显式 PLAIN 建连及重连发送。
 - [ ] 9.7 `ImClient.register_push_token(provider, token)` 与 `on_host_logout` 注销，Kotlin / Swift / Dart 暴露该接口；验证登记后服务端设备 token 存在、登出后删除。依赖：f5 任务 5.4
   - Rust `SdkApi` 已实现标准推送通道登记、按当前 Wire2 身份和端点版本解绑，覆盖受限 PostgreSQL 的单账号换绑与登出回归。Swift、Kotlin 和 Dart 已导出 `ImClient` 的设备令牌登记与宿主退出方法。原生 `ImClient` 和实际 Dart FFI 在受限 PostgreSQL 与 Wire2 验证单账号登记、换绑及退出后解绑。宿主多账号、平台 `AppSession.im()` 和公开 RPC 继续按本项验收。
   - 原生两个账号与 Dart 搭配原生账号均完成顺序登记、换绑和逐账号退出。退出时按服务端当前设备状态解绑，即使本账号缺少登记记录。继续验证并发登记与退出，接入平台 `AppSession.im()` 和公开 RPC。
