@@ -688,6 +688,8 @@ Web 宿主先为 `FileClient` 配置应用 ID，并等待 `attach_transfer_stora
 
 浏览器持久化直接上传通过 `GET /api/v1/files/fs-config` 读取分片阈值、桶和部署的 `file_id_namespace`。超过阈值时，SDK 用同一文件 ID 初始化 HTTP 分片。IndexedDB 保存源文件摘要、会话 ID 和每片 ETag。页面重开并挂接原数据库后，调用 `resume_transfer(taskId)` 补传检查点中缺少 ETag 的分片。完成请求的响应不确定时，SDK 核对原文件 ID、字节数和 `completed` 状态。
 
+缓存文件和视频资源队列在接收任务时一起保存缓存源。主资源和封面各自记录 HTTP 分片会话，或者已完成的小文件回执。提取出的网络上传封面在发送前保存。重新挂接 IndexedDB 后用 `resume_file_resource_task(taskId)` 恢复资源请求，沿用已提取的封面与已确认的服务端文件，任务结束后释放专用缓存与检查点。
+
 ```js
 fileClient.set_app_id(42n)
 const manager = new FileManager(fileClient)

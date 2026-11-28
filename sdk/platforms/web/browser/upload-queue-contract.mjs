@@ -136,12 +136,14 @@ test('two browser pages share the final upload slot across direct and resource u
 })
 
 /** Runs the complete browser upload with a lost part response or a lost completion response. */
-async function assertResumableUpload(t, interruption) {
+async function assertResumableUpload(t, interruption, source = 'direct') {
   const interrupted = Promise.withResolvers()
   const initialized = []
   const receivedParts = []
   const completed = []
   const completionChecks = []
+  const uploadedCovers = []
+  const coversVideo = source === 'video-supplied' || source === 'video-generated'
   const { context, origin } = await launchFixture(t, async (request, response) => {
     const url = request.url
     if (!url.startsWith('/api/v1/files/')) return false
@@ -156,8 +158,23 @@ async function assertResumableUpload(t, interruption) {
         file_id_namespace: 87, allowed_mime_types: [], buckets: [{ name: 'default', policy: 'private' }],
       })
     } else if (url === '/api/v1/files/upload') {
-      interrupted.resolve('SDK sent the entire file without starting a multipart session')
-      reply({ file_id: 'whole-file' })
+      const form = await new Request('http://127.0.0.1', {
+        method: 'POST', body, headers: { 'content-type': request.headers['content-type'] },
+      }).formData()
+      const bytes = [...new Uint8Array(await form.get('file').arrayBuffer())]
+      if (coversVideo && bytes.length === 1) {
+        const fileId = form.get('client_file_id')
+        if (!fileId || Buffer.from(fileId, 'base64url').readBigInt64BE(8) !== 87n || form.get('bucket') !== 'default') {
+          interrupted.resolve('whole-file form omitted the configured file ID or bucket')
+          response.writeHead(400).end()
+        } else {
+          uploadedCovers.push({ bytes, fileId })
+          reply({ file_id: fileId })
+        }
+      } else {
+        interrupted.resolve('SDK sent the entire file without starting a multipart session')
+        reply({ file_id: 'whole-file' })
+      }
     } else if (url === '/api/v1/files/multipart/init') {
       const init = JSON.parse(body)
       initialized.push(init)
@@ -198,27 +215,76 @@ async function assertResumableUpload(t, interruption) {
 
   const first = await context.newPage()
   await first.goto(`${origin}/?multipart`)
-  const taskId = await first.evaluate(async () => {
+  const taskId = await first.evaluate(async source => {
     const manager = await window.queueReady
-    const taskId = await manager.enqueue_upload_file(new Uint8Array([1, 2, 3, 4, 5, 6]), 'resume.bin')
+    const bytes = new Uint8Array([1, 2, 3, 4, 5, 6])
+    if (source === 'cached') {
+      const cached = await manager.prepare_local_file_from_bytes_json(bytes, 'resume.bin')
+      return (await manager.enqueue_upload_cached_file_json(cached.file_id)).task_id
+    }
+    if (source === 'prepared') {
+      return (await manager.enqueue_prepare_and_upload_file_from_bytes_json(bytes, 'resume.bin')).task_id
+    }
+    if (source === 'video-supplied' || source === 'video-generated') {
+      const video = await manager.prepare_local_file_from_bytes_json(bytes, 'resume.mp4')
+      if (source === 'video-supplied') {
+        const cover = await manager.prepare_local_file_from_bytes_json(new Uint8Array([7]), 'cover.jpg')
+        return (await manager.enqueue_prepare_and_upload_video_with_cover_json(video.file_id, cover.file_id)).task_id
+      }
+      const { FileManager } = await import('/mp_sdk_wasm.js')
+      FileManager.register_media_engine(() => ({
+        output_file_id: 'captured-cover',
+        mime_type: 'image/jpeg',
+        output_bytes_base64: 'Bw==',
+      }))
+      return (await manager.enqueue_prepare_and_upload_video_extracting_cover_json(video.file_id)).task_id
+    }
+    const taskId = await manager.enqueue_upload_file(bytes, 'resume.bin')
     await manager.resume_all_uploads()
     return taskId
-  })
+  }, source)
   assert.equal(await interrupted.promise,
     interruption === 'part' ? 'second part in flight' : 'completion response lost')
+  const originalSource = source === 'prepared'
+    ? await first.evaluate(id => window.queueManager.get_file_resource_task(id).local_file_id, taskId)
+    : undefined
   await first.close()
 
   const reopened = await context.newPage()
   await reopened.goto(`${origin}/?multipart`)
-  await reopened.evaluate(async taskId => {
+  await reopened.evaluate(async ({ taskId, source }) => {
     const manager = await window.queueReady
+    if (source !== 'direct') {
+      if (source === 'video-generated') {
+        const { FileManager } = await import('/mp_sdk_wasm.js')
+        FileManager.register_media_engine(() => { throw Error('already extracted cover was discarded') })
+      }
+      await manager.resume_file_resource_task(taskId)
+      return
+    }
     if (!manager.is_transfer_resumable(taskId)) throw Error('the upload body was not restored from IndexedDB')
     await manager.resume_transfer(taskId)
     await manager.resume_all_uploads()
-  }, taskId)
-  await reopened.waitForFunction(id => ['completed', 'failed'].includes(
-    window.queueManager.get_transfer_task_status(id)), taskId, { timeout: 5_000 })
-  assert.equal(await reopened.evaluate(id => window.queueManager.get_transfer_task_status(id), taskId), 'completed')
+  }, { taskId, source })
+  const status = await reopened.waitForFunction(({ taskId, source }) => {
+    const manager = window.queueManager
+    const state = source === 'direct'
+      ? manager.get_transfer_task_status(taskId)
+      : manager.get_file_resource_task(taskId)?.status
+    return ['completed', 'failed'].includes(state) && state
+  }, { taskId, source }, { timeout: 5_000 })
+  assert.equal(await status.jsonValue(), 'completed')
+  assert.deepEqual(uploadedCovers.map(({ bytes }) => bytes), coversVideo ? [[7]] : [])
+  if (originalSource) {
+    assert.equal(await reopened.evaluate(id =>
+      window.queueManager.get_file_resource_task(id).local_file_id, taskId), originalSource)
+  }
+  if (coversVideo) {
+    const output = await reopened.evaluate(id =>
+      JSON.parse(window.queueManager.get_file_resource_task(id).output_json), taskId)
+    assert.equal(output.cover.server_file_id, uploadedCovers[0].fileId)
+    assert.equal(output.video.server_file_id, initialized[0].client_file_id)
+  }
   assert.equal(initialized.length, 1)
   assert.equal(Buffer.from(initialized[0].client_file_id, 'base64url').readBigInt64BE(8), 87n)
   const expectedParts = interruption === 'part'
@@ -239,3 +305,11 @@ test('a reopened browser reuses its upload session and skips acknowledged parts'
   t => assertResumableUpload(t, 'part'))
 test('a reopened browser reconciles a missing multipart completion response', { timeout: 15_000 },
   t => assertResumableUpload(t, 'completion'))
+test('a reopened browser restores the cached resource body and its acknowledged parts', { timeout: 15_000 },
+  t => assertResumableUpload(t, 'part', 'cached'))
+test('a reopened browser preserves the prepared source identity and its acknowledged parts', { timeout: 15_000 },
+  t => assertResumableUpload(t, 'part', 'prepared'))
+test('a reopened browser resumes the video and keeps its uploaded supplied cover', { timeout: 15_000 },
+  t => assertResumableUpload(t, 'part', 'video-supplied'))
+test('a reopened browser resumes the video without regenerating or reuploading its cover', { timeout: 15_000 },
+  t => assertResumableUpload(t, 'part', 'video-generated'))

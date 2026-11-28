@@ -1,6 +1,7 @@
 //! File management WASM bindings
 
 mod multipart;
+mod resource_inputs;
 
 use base64::Engine as _;
 use futures::future::{AbortHandle, Abortable};
@@ -448,6 +449,7 @@ async fn reserve_upload<S: Serialize, Q: Serialize>(
     snapshot: &S,
     request: Option<(String, &Q)>,
     retry_generation: Option<Option<String>>,
+    mut source_records: Vec<RecordChange>,
 ) -> Result<(), JsValue> {
     let Some(storage) = with_app_transfer_storage(app_id, StorageManager::duplicate) else {
         return check_upload_capacity(app_id);
@@ -492,6 +494,7 @@ async fn reserve_upload<S: Serialize, Q: Serialize>(
             if let Some((key, value)) = request {
                 writes.push(RecordChange::Put(key, value));
             }
+            writes.append(&mut source_records);
             Ok(writes)
         })
         .await
@@ -532,7 +535,7 @@ async fn remove_upload_record(
     key: String,
     request_key: String,
     generation: Option<String>,
-    checkpoint_key: Option<String>,
+    extra_keys: Vec<String>,
 ) -> Result<(), JsValue> {
     let Some(storage) = with_app_transfer_storage(app_id, StorageManager::duplicate) else {
         return Ok(());
@@ -550,8 +553,35 @@ async fn remove_upload_record(
                 }
                 let mut deletes =
                     vec![RecordChange::Delete(key), RecordChange::Delete(request_key)];
-                deletes.extend(checkpoint_key.into_iter().map(RecordChange::Delete));
+                deletes.extend(extra_keys.into_iter().map(RecordChange::Delete));
                 Ok(deletes)
+            },
+        )
+        .await
+}
+
+/// Commits an upload's auxiliary records only while its durable reservation is active.
+async fn write_active_upload_records(
+    storage: &StorageManager,
+    task_key: String,
+    generation: Option<String>,
+    changes: Vec<RecordChange>,
+) -> Result<(), JsValue> {
+    storage
+        .update_records(
+            TRANSFER_STORAGE_STORE,
+            vec![JsValue::from_str(&task_key)],
+            move |groups| {
+                let row = groups
+                    .iter()
+                    .flat_map(|group| group.iter())
+                    .next()
+                    .ok_or_else(|| to_js_error("Conflict", "upload reservation was removed"))?;
+                let record = StoredUploadTask::read(row)?;
+                if record.queue_generation != generation || !unfinished_transfer(&record.status) {
+                    return Err(to_js_error("Conflict", "upload reservation changed"));
+                }
+                Ok(changes)
             },
         )
         .await
@@ -778,8 +808,19 @@ async fn save_resource_task(snapshot: WasmFileResourceTaskSnapshot) -> Result<()
     let key = resource_task_storage_key(&snapshot.task_id);
     let value = to_js_serialized(&snapshot, "file resource task")?;
     if snapshot.uploads() {
-        return write_upload_snapshot(storage, key, value, snapshot.queue_generation, Vec::new())
-            .await;
+        let completed_keys = if snapshot.status == "completed" {
+            resource_inputs::cleanup_keys(&snapshot.task_id)
+        } else {
+            Vec::new()
+        };
+        return write_upload_snapshot(
+            storage,
+            key,
+            value,
+            snapshot.queue_generation,
+            completed_keys,
+        )
+        .await;
     }
     JsFuture::from(storage.store(TRANSFER_STORAGE_STORE.to_string(), key, value)).await?;
     Ok(())
@@ -1272,11 +1313,18 @@ fn wasm_file_upload_result(
     }
 }
 
+/// Identifies the queue slot and optional original filename of a cached upload.
+struct ResourceUpload<'a> {
+    task_id: &'a str,
+    slot: resource_inputs::Slot,
+    filename: Option<&'a str>,
+}
+
 async fn upload_cached_file_result(
     manager: &FileManager,
     local_file_id: &str,
     progress_callback: Option<js_sys::Function>,
-    task_id: Option<&str>,
+    resource: Option<ResourceUpload<'_>>,
 ) -> Result<WasmFileUploadResult, JsValue> {
     let data = load_file(local_file_id).ok_or_else(|| {
         to_js_error(
@@ -1284,27 +1332,33 @@ async fn upload_cached_file_result(
             format!("cached file '{}' was not found", local_file_id),
         )
     })?;
-    let (operation_id, attempt_id) = if let Some(task_id) = task_id {
-        let attempt = ACTIVE_TRANSFER_ATTEMPTS
-            .with(|attempts| attempts.borrow().get(task_id).cloned())
-            .ok_or_else(|| js_abort_error(task_id))?;
-        (task_id.to_owned(), attempt)
-    } else {
-        (
-            format!("upload_cached:{local_file_id}"),
-            uuid::Uuid::new_v4().to_string(),
-        )
-    };
+    let (operation_id, attempt_id) =
+        if let Some(task_id) = resource.as_ref().map(|resource| resource.task_id) {
+            let attempt = ACTIVE_TRANSFER_ATTEMPTS
+                .with(|attempts| attempts.borrow().get(task_id).cloned())
+                .ok_or_else(|| js_abort_error(task_id))?;
+            (task_id.to_owned(), attempt)
+        } else {
+            (
+                format!("upload_cached:{local_file_id}"),
+                uuid::Uuid::new_v4().to_string(),
+            )
+        };
     let server_file_id = upload_file_impl(
         manager.file_client.api_endpoint.clone(),
         Rc::clone(&manager.file_client.auth_state),
         manager.file_client.http_client.clone(),
         data.clone(),
-        local_file_id.to_string(),
+        resource
+            .as_ref()
+            .and_then(|resource| resource.filename)
+            .unwrap_or(local_file_id)
+            .to_string(),
         manager.file_client.app_id(),
         operation_id,
         attempt_id,
         progress_callback,
+        resource.map(|resource| resource.slot),
     )
     .await?;
     manager
@@ -2190,6 +2244,7 @@ async fn upload_file_impl(
     operation_id: String,
     attempt_id: String,
     progress_callback: Option<js_sys::Function>,
+    resource_slot: Option<resource_inputs::Slot>,
 ) -> Result<String, JsValue> {
     if filename.trim().is_empty() {
         return Err(to_js_error("InvalidInput", "filename cannot be empty"));
@@ -2237,6 +2292,7 @@ async fn upload_file_impl(
         app_id,
         &filename,
         &data,
+        resource_slot,
     )
     .await?
     {
@@ -2328,6 +2384,18 @@ async fn upload_file_impl(
         ));
     }
 
+    if let Some(slot) = resource_slot {
+        multipart::remember_whole_resource(
+            app_id,
+            &operation_id,
+            slot,
+            &endpoint,
+            &filename,
+            &data,
+            &file_id,
+        )
+        .await?;
+    }
     store_file(file_id.clone(), data);
     report_progress(&progress_callback, total_size, total_size);
     clear_operation_cancelled(&operation_id);
@@ -2445,6 +2513,7 @@ fn dispatch_transfer_tasks(file_client: FileClient, kind: &str) {
                             operation_id_for_call,
                             attempt_id.clone(),
                             None,
+                            None,
                         ),
                         abort_registration,
                     )
@@ -2506,6 +2575,11 @@ async fn enqueue_resource_request(
     task.stage = Some("prepare".to_string());
     if task.uploads() {
         task.queue_generation = Some(uuid::Uuid::new_v4().to_string());
+        let sources = if with_app_transfer_storage(app_id, |_| ()).is_some() {
+            resource_inputs::capture_request(&task_id, &request)?
+        } else {
+            Vec::new()
+        };
         reserve_upload(
             app_id,
             task_id.clone(),
@@ -2513,6 +2587,7 @@ async fn enqueue_resource_request(
             &task,
             Some((resource_request_storage_key(&task_id), &request)),
             None,
+            sources,
         )
         .await?;
     } else {
@@ -2598,8 +2673,17 @@ async fn run_resource_request(
                 task.stage = Some("upload".to_string());
                 task.local_file_id = Some(local_file_id.clone());
             });
-            let mut result =
-                upload_cached_file_result(&manager, &local_file_id, None, Some(task_id)).await?;
+            let mut result = upload_cached_file_result(
+                &manager,
+                &local_file_id,
+                None,
+                Some(ResourceUpload {
+                    task_id,
+                    slot: resource_inputs::Slot::Primary,
+                    filename: None,
+                }),
+            )
+            .await?;
             result.upload_task_id = Some(task_id.to_string());
             let server_file_id = result.server_file_id.clone();
             Ok((
@@ -2624,27 +2708,43 @@ async fn run_resource_request(
                 task.stage = Some("prepare".to_string());
                 task.total_bytes = file_data.len() as u64;
             });
-            let value = JsFuture::from(manager.prepare_local_file_from_bytes_json(
-                &Uint8Array::from(file_data.as_slice()),
-                filename,
-                mime_type,
-            ))
-            .await?;
-            let prepared: WasmCachedFileHandle =
-                serde_wasm_bindgen::from_value(value).map_err(|err| {
-                    to_js_error(
-                        "SerializationError",
-                        format!("prepared handle deserialization failed: {err}"),
-                    )
-                })?;
+            let local_file_id = if let Some(id) =
+                resource_task_snapshot(task_id).and_then(|task| task.local_file_id)
+            {
+                store_file(id.clone(), file_data);
+                id
+            } else {
+                let value = JsFuture::from(manager.prepare_local_file_from_bytes_json(
+                    &Uint8Array::from(file_data.as_slice()),
+                    filename.clone(),
+                    mime_type,
+                ))
+                .await?;
+                let prepared: WasmCachedFileHandle = serde_wasm_bindgen::from_value(value)
+                    .map_err(|err| {
+                        to_js_error(
+                            "SerializationError",
+                            format!("prepared handle deserialization failed: {err}"),
+                        )
+                    })?;
+                prepared.file_id
+            };
             update_resource_task(task_id, |task| {
                 task.stage = Some("upload".to_string());
-                task.local_file_id = Some(prepared.file_id.clone());
+                task.local_file_id = Some(local_file_id.clone());
             });
-            let local_file_id = prepared.file_id;
             let _ = upload_options_json;
-            let mut result =
-                upload_cached_file_result(&manager, &local_file_id, None, Some(task_id)).await?;
+            let mut result = upload_cached_file_result(
+                &manager,
+                &local_file_id,
+                None,
+                Some(ResourceUpload {
+                    task_id,
+                    slot: resource_inputs::Slot::Primary,
+                    filename: Some(&filename),
+                }),
+            )
+            .await?;
             result.upload_task_id = Some(task_id.to_string());
             let server_file_id = result.server_file_id.clone();
             Ok((
@@ -2713,6 +2813,19 @@ async fn run_resource_request(
             let cover_local_file_id =
                 extract_video_cover_with_media_engine(task_id, &video_local_file_id, &options_json)
                     .await?;
+            let (token, authenticated) = auth_snapshot(&manager.file_client.auth_state);
+            // A generated cover only needs a transport checkpoint if it will be sent to the server.
+            if authenticated
+                && token.is_some()
+                && !normalized_endpoint(&manager.file_client.api_endpoint).is_empty()
+            {
+                resource_inputs::save_generated_cover(
+                    manager.file_client.app_id(),
+                    task_id,
+                    &cover_local_file_id,
+                )
+                .await?;
+            }
             run_prepare_and_upload_video_with_cover_request(
                 manager,
                 task_id,
@@ -2765,7 +2878,11 @@ async fn run_prepare_and_upload_video_with_cover_impl(
         &manager,
         &cover_local_file_id,
         progress_callback.clone(),
-        task_id,
+        task_id.map(|task_id| ResourceUpload {
+            task_id,
+            slot: resource_inputs::Slot::Cover,
+            filename: None,
+        }),
     )
     .await?;
     if let Some(task_id) = task_id {
@@ -2774,9 +2891,17 @@ async fn run_prepare_and_upload_video_with_cover_impl(
         });
     }
     let _ = options_json;
-    let mut video =
-        upload_cached_file_result(&manager, &video_local_file_id, progress_callback, task_id)
-            .await?;
+    let mut video = upload_cached_file_result(
+        &manager,
+        &video_local_file_id,
+        progress_callback,
+        task_id.map(|task_id| ResourceUpload {
+            task_id,
+            slot: resource_inputs::Slot::Primary,
+            filename: None,
+        }),
+    )
+    .await?;
     if let Some(task_id) = task_id {
         video.upload_task_id = Some(task_id.to_string());
         cover
@@ -3055,6 +3180,7 @@ impl FileClient {
                     operation_id_for_call,
                     attempt_id.clone(),
                     progress_callback,
+                    None,
                 ),
                 abort_registration,
             )
@@ -3180,6 +3306,7 @@ impl FileManager {
                     operation_id_for_call,
                     attempt_id.clone(),
                     progress_callback,
+                    None,
                 ),
                 abort_registration,
             )
@@ -4149,6 +4276,7 @@ impl FileManager {
                 &snapshot,
                 Some((request_storage_key(&task_id), &request)),
                 None,
+                Vec::new(),
             )
             .await?;
             insert_transfer_task(snapshot);
@@ -4238,6 +4366,7 @@ impl FileManager {
                     ),
                 )
             })?;
+            let request = resource_inputs::restore_request(app_id, &task_id, request).await?;
             if snapshot.uploads() && !unfinished_transfer(&snapshot.status) {
                 let generation = snapshot
                     .queue_generation
@@ -4252,6 +4381,7 @@ impl FileManager {
                     &snapshot,
                     None::<(String, &WasmFileResourceRequest)>,
                     Some(generation),
+                    Vec::new(),
                 )
                 .await?;
                 insert_resource_task(snapshot);
@@ -4330,7 +4460,7 @@ impl FileManager {
                     resource_task_storage_key(&task_id),
                     resource_request_storage_key(&task_id),
                     snapshot.queue_generation,
-                    None,
+                    resource_inputs::cleanup_keys(&task_id),
                 )
                 .await?;
             } else {
@@ -4470,6 +4600,7 @@ impl FileManager {
                     &snapshot,
                     None::<(String, &WasmTransferRequest)>,
                     Some(generation),
+                    Vec::new(),
                 )
                 .await?;
                 insert_transfer_task(snapshot);
@@ -4512,7 +4643,7 @@ impl FileManager {
                     task_storage_key(&task_id),
                     request_storage_key(&task_id),
                     snapshot.queue_generation,
-                    Some(multipart::checkpoint_key(&task_id)),
+                    vec![multipart::checkpoint_key(&task_id)],
                 )
                 .await?;
                 forget_transfer_request(&task_id);

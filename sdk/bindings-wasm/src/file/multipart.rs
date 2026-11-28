@@ -1,5 +1,6 @@
 //! Resumable HTTP multipart transfers for the persistent Web upload queue.
 
+use super::resource_inputs::Slot;
 use super::*;
 use mp_sdk_core::file_models::{
     CompleteMultipartRequest, FsConfigResponse, PartInfo, UploadPartResponse,
@@ -25,11 +26,31 @@ struct StartedUpload {
     total_parts: i32,
 }
 
+#[derive(Deserialize)]
+struct CommittedFile {
+    file_id: String,
+}
+
 #[derive(Serialize, Deserialize)]
 struct UploadCheckpoint {
     endpoint: String,
     source_digest: String,
     session: MultipartTransferSession,
+}
+
+#[derive(Serialize, Deserialize)]
+struct WholeFileReceipt {
+    endpoint: String,
+    filename: String,
+    source_digest: String,
+    file_id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum SavedUpload {
+    Multipart(UploadCheckpoint),
+    WholeFile(WholeFileReceipt),
 }
 
 struct UploadAttempt<'a> {
@@ -38,10 +59,12 @@ struct UploadAttempt<'a> {
     task_id: &'a str,
     attempt_id: &'a str,
     generation: Option<String>,
+    reservation_key: String,
+    checkpoint_key: String,
     storage: StorageManager,
 }
 
-/// Preserves the existing direct path for small files and uploads outside the persistent queue.
+/// Sends an authenticated queue upload and retains its durable progress or receipt.
 pub(super) async fn upload_queued_if_needed(
     endpoint: &str,
     token: &str,
@@ -50,9 +73,9 @@ pub(super) async fn upload_queued_if_needed(
     app_id: i64,
     filename: &str,
     data: &[u8],
+    slot: Option<Slot>,
 ) -> Result<Option<String>, JsValue> {
-    let Some(task) = app_transfer_task(app_id, operation_id).filter(|task| task.kind == "upload")
-    else {
+    let Some((reservation_key, generation)) = upload_reservation(app_id, operation_id, slot) else {
         return Ok(None);
     };
     let Some(storage) = with_app_transfer_storage(app_id, StorageManager::duplicate) else {
@@ -63,10 +86,63 @@ pub(super) async fn upload_queued_if_needed(
         token,
         task_id: operation_id,
         attempt_id,
-        generation: task.queue_generation,
+        generation,
+        reservation_key,
+        checkpoint_key: slot.map_or_else(
+            || checkpoint_key(operation_id),
+            |slot| checkpoint_key_for_slot(operation_id, slot),
+        ),
         storage,
     };
     attempt.upload(filename, data).await
+}
+
+/// Records a completed small resource so a resumed video task reuses the original cover.
+pub(super) async fn remember_whole_resource(
+    app_id: i64,
+    task_id: &str,
+    slot: Slot,
+    endpoint: &str,
+    filename: &str,
+    data: &[u8],
+    file_id: &str,
+) -> Result<(), JsValue> {
+    let Some(storage) = with_app_transfer_storage(app_id, StorageManager::duplicate) else {
+        return Ok(());
+    };
+    let (key, generation) = upload_reservation(app_id, task_id, Some(slot))
+        .ok_or_else(|| file_error("upload reservation was removed"))?;
+    let receipt = WholeFileReceipt {
+        endpoint: endpoint.into(),
+        filename: filename.into(),
+        source_digest: source_digest(data),
+        file_id: file_id.into(),
+    };
+    write_active_upload_records(
+        &storage,
+        key,
+        generation,
+        vec![RecordChange::Put(
+            checkpoint_key_for_slot(task_id, slot),
+            to_js_serialized(&receipt, "resource upload receipt")?,
+        )],
+    )
+    .await
+}
+
+/// Resolves the durable quota row that owns the upload attempt.
+fn upload_reservation(
+    app_id: i64,
+    task_id: &str,
+    slot: Option<Slot>,
+) -> Option<(String, Option<String>)> {
+    if slot.is_some() {
+        let task =
+            app_resource_task(app_id, task_id).filter(WasmFileResourceTaskSnapshot::uploads)?;
+        return Some((resource_task_storage_key(task_id), task.queue_generation));
+    }
+    let task = app_transfer_task(app_id, task_id).filter(|task| task.kind == "upload")?;
+    Some((task_storage_key(task_id), task.queue_generation))
 }
 
 impl UploadAttempt<'_> {
@@ -74,7 +150,7 @@ impl UploadAttempt<'_> {
     async fn upload(&self, filename: &str, data: &[u8]) -> Result<Option<String>, JsValue> {
         let stored = JsFuture::from(
             self.storage
-                .retrieve(TRANSFER_STORAGE_STORE.into(), checkpoint_key(self.task_id)),
+                .retrieve(TRANSFER_STORAGE_STORE.into(), self.checkpoint_key.clone()),
         )
         .await?;
         let mut checkpoint = if stored.is_null() || stored.is_undefined() {
@@ -83,9 +159,6 @@ impl UploadAttempt<'_> {
                 return Ok(None);
             }
             let config: UploadConfig = decode_response(response).await?;
-            if !config.files.should_use_multipart(data.len() as u64) {
-                return Ok(None);
-            }
             if !config.files.is_file_size_allowed(data.len() as u64) {
                 return Err(file_error("file exceeds the server upload limit"));
             }
@@ -93,6 +166,12 @@ impl UploadAttempt<'_> {
                 .files
                 .default_bucket()
                 .ok_or_else(|| file_error("no upload bucket returned"))?;
+            if !config.files.should_use_multipart(data.len() as u64) {
+                return self
+                    .send_whole(&config, bucket, filename, data)
+                    .await
+                    .map(Some);
+            }
             let session = self.start(&config, bucket, filename, data.len()).await?;
             let checkpoint = UploadCheckpoint {
                 endpoint: self.endpoint.into(),
@@ -106,8 +185,21 @@ impl UploadAttempt<'_> {
             );
             checkpoint
         } else {
-            let checkpoint: UploadCheckpoint = serde_wasm_bindgen::from_value(stored)
+            let saved: SavedUpload = serde_wasm_bindgen::from_value(stored)
                 .map_err(|error| file_error(error.to_string()))?;
+            let checkpoint = match saved {
+                SavedUpload::Multipart(checkpoint) => checkpoint,
+                SavedUpload::WholeFile(receipt) => {
+                    if receipt.endpoint != self.endpoint
+                        || receipt.filename != filename
+                        || receipt.source_digest != source_digest(data)
+                        || receipt.file_id.is_empty()
+                    {
+                        return Err(file_error("uploaded resource source changed"));
+                    }
+                    return Ok(Some(receipt.file_id));
+                }
+            };
             if checkpoint.endpoint != self.endpoint
                 || checkpoint.session.task_id != self.task_id
                 || checkpoint.session.filename != filename
@@ -168,6 +260,37 @@ impl UploadAttempt<'_> {
         Ok(Some(checkpoint.session.file_id))
     }
 
+    /// Uploads a whole queue file using the same configured namespace as multipart.
+    async fn send_whole(
+        &self,
+        config: &UploadConfig,
+        bucket: &str,
+        filename: &str,
+        data: &[u8],
+    ) -> Result<String, JsValue> {
+        let file_id = configured_file_id(config, bucket, filename);
+        let form = FormData::new()?;
+        form.append_with_str("bucket", bucket)?;
+        form.append_with_str("client_file_id", &file_id)?;
+        append_file(&form, filename, data)?;
+        let response: CommittedFile = decode_response(
+            self.request("POST", "upload", Some(form.as_ref()), None)
+                .await?,
+        )
+        .await?;
+        if response.file_id != file_id {
+            return Err(file_error("server uploaded a different file"));
+        }
+        self.save(&WholeFileReceipt {
+            endpoint: self.endpoint.into(),
+            filename: filename.into(),
+            source_digest: source_digest(data),
+            file_id: file_id.clone(),
+        })
+        .await?;
+        Ok(file_id)
+    }
+
     /// Starts one server session using the deployment namespace and the requested bucket.
     async fn start(
         &self,
@@ -176,13 +299,7 @@ impl UploadAttempt<'_> {
         filename: &str,
         size: usize,
     ) -> Result<MultipartTransferSession, JsValue> {
-        let file_id = core_generate_file_id(
-            config.file_id_namespace.unwrap_or(1),
-            1,
-            EncryptType::None,
-            upload_content_type(filename),
-            bucket,
-        );
+        let file_id = configured_file_id(config, bucket, filename);
         let body = serde_json::json!({
             "bucket": bucket, "filename": filename, "client_file_id": file_id, "size": size,
         });
@@ -218,9 +335,7 @@ impl UploadAttempt<'_> {
         form.append_with_str("file_id", &session.file_id)?;
         form.append_with_str("upload_id", &session.upload_id)?;
         form.append_with_str("part_number", &number.to_string())?;
-        let chunks = js_sys::Array::of1(bytes_to_uint8_array(bytes).as_ref());
-        let blob = Blob::new_with_u8_array_sequence(chunks.as_ref())?;
-        form.append_with_blob_and_filename("file", &blob, "part.bin")?;
+        append_file(&form, "part.bin", bytes)?;
         let response: UploadPartResponse = decode_response(
             self.request("POST", "multipart/upload", Some(form.as_ref()), None)
                 .await?,
@@ -240,11 +355,7 @@ impl UploadAttempt<'_> {
         session: &MultipartTransferSession,
         parts: Vec<PartInfo>,
     ) -> Result<(), JsValue> {
-        #[derive(Deserialize)]
-        struct CompletedFile {
-            file_id: String,
-        }
-        let response: Result<CompletedFile, JsValue> = self
+        let response: Result<CommittedFile, JsValue> = self
             .post_json(
                 "multipart/complete",
                 &CompleteMultipartRequest {
@@ -341,36 +452,44 @@ impl UploadAttempt<'_> {
     }
 
     /// Commits the session before a subsequent part can be sent.
-    async fn save(&self, checkpoint: &UploadCheckpoint) -> Result<(), JsValue> {
-        let generation = self.generation.clone();
-        let key = checkpoint_key(self.task_id);
+    async fn save(&self, checkpoint: &impl Serialize) -> Result<(), JsValue> {
         let value = to_js_serialized(checkpoint, "multipart checkpoint")?;
-        self.storage
-            .update_records(
-                TRANSFER_STORAGE_STORE,
-                vec![JsValue::from_str(&task_storage_key(self.task_id))],
-                move |groups| {
-                    let Some(value_on_disk) = groups.iter().flat_map(|group| group.iter()).next()
-                    else {
-                        return Err(file_error("upload reservation was removed"));
-                    };
-                    let record = StoredUploadTask::read(value_on_disk)?;
-                    if record.queue_generation != generation || !unfinished_transfer(&record.status)
-                    {
-                        return Err(file_error("upload reservation changed"));
-                    }
-                    Ok(vec![RecordChange::Put(key, value)])
-                },
-            )
-            .await
+        write_active_upload_records(
+            &self.storage,
+            self.reservation_key.clone(),
+            self.generation.clone(),
+            vec![RecordChange::Put(self.checkpoint_key.clone(), value)],
+        )
+        .await
     }
 }
 
+/// Creates the file identity from the backend's namespace, bucket and MIME rules.
+fn configured_file_id(config: &UploadConfig, bucket: &str, filename: &str) -> String {
+    core_generate_file_id(
+        config.file_id_namespace.unwrap_or(1),
+        1,
+        EncryptType::None,
+        upload_content_type(filename),
+        bucket,
+    )
+}
+
+/// Appends a single byte payload with a filename to a Web upload form.
+fn append_file(form: &FormData, filename: &str, bytes: &[u8]) -> Result<(), JsValue> {
+    let chunks = js_sys::Array::of1(bytes_to_uint8_array(bytes).as_ref());
+    let blob = Blob::new_with_u8_array_sequence(chunks.as_ref())?;
+    form.append_with_blob_and_filename("file", &blob, filename)
+}
 /// Stores session metadata beside the original request in the same object store.
 pub(super) fn checkpoint_key(task_id: &str) -> String {
     format!("{CHECKPOINT_PREFIX}{task_id}")
 }
 
+/// Separates cover and primary acknowledgements while retaining the parent's task identity.
+pub(super) fn checkpoint_key_for_slot(task_id: &str, slot: Slot) -> String {
+    format!("{}:{}", checkpoint_key(task_id), slot.key())
+}
 /// Detects any local source change, including changes that preserve size.
 fn source_digest(data: &[u8]) -> String {
     format!("{:x}", Sha256::digest(data))
