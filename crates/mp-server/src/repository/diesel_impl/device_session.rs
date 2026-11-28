@@ -197,6 +197,40 @@ impl DeviceSessionRepository {
         })
     }
 
+    /// Checks the current bound device without requiring a live app access token.
+    #[cfg(feature = "im")]
+    pub(crate) fn has_active_platform_push_owner(
+        conn: &mut PgConnection,
+        scope: &crate::repository::DevicePushTokenScope,
+        now: DateTime<Utc>,
+    ) -> Result<bool, RepositoryError> {
+        use diesel::sql_types::BigInt;
+
+        #[derive(QueryableByName)]
+        struct OwnerActivity {
+            #[diesel(sql_type = Bool)]
+            active: bool,
+        }
+
+        TenantTx::run(conn, scope.tenant_id, |conn| {
+            let status: OwnerActivity = diesel::sql_query(
+                "SELECT mp_im.has_active_platform_push_owner($1, $2, $3, $4, $5) AS active",
+            )
+            .bind::<SqlUuid, _>(scope.tenant_id)
+            .bind::<BigInt, _>(scope.app_id)
+            .bind::<BigInt, _>(scope.user_id)
+            .bind::<BigInt, _>(scope.device_id)
+            .bind::<Timestamptz, _>(now)
+            .get_result(conn)?;
+            tracing::debug!(
+                app_id = scope.app_id,
+                active = status.active,
+                "checked platform push owner activity"
+            );
+            Ok(status.active)
+        })
+    }
+
     /// Confirms two live access/session pairs belong to the same SDK OAuth client and device.
     #[cfg(feature = "im")]
     pub(crate) fn can_rotate_wire2_user_session(

@@ -181,6 +181,8 @@
     "im/2026-11-28-000131_0131_p2p_certificate_revocation/down.sql": "d58476a44177e06dee802b45476a902b3293b41f9ac1f1f4d5267869f82d5b5d",
     "im/2026-11-28-000131_0131_p2p_certificate_revocation/up.sql": "6bac18dd62ad2da8cac45a59ed644a7e84171515456f8a518a4f8a1030cdb45f",
     "im/2026-11-28-000132_0132_wire2_oauth_rotation/down.sql": "df9b21ff2b131f04ee05c81b7f52a2cbb7d723b76ddd8bd98f6097813f738b56",
-    "im/2026-11-28-000132_0132_wire2_oauth_rotation/up.sql": "3445c0d54db861419e29b4e06993881e8b4ad055b1d60efb4bf7a1345b0977ae"
+    "im/2026-11-28-000132_0132_wire2_oauth_rotation/up.sql": "3445c0d54db861419e29b4e06993881e8b4ad055b1d60efb4bf7a1345b0977ae",
+    "im/2026-11-28-000133_0133_platform_push_owner_activity/down.sql": "37e45669a5a2f76acbb17d3eec480d3a849909686a3dd732f16b449613209af5",
+    "im/2026-11-28-000133_0133_platform_push_owner_activity/up.sql": "a3eb7c903b73152500c1d466181b223534b22ed6cded95cb9d80f5ad2cf3a2cc"
   }
 }

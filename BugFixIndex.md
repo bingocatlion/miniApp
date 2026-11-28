@@ -242,3 +242,4 @@
 | 2026-11-28 | BF-20261128-23 | 平台应用断线后缺少宿主推送清理入口 | Rust SDK 与 IM 设备令牌 | 应用门面未连接令牌 RPC，退出依赖已有通道 | 真实 WSS 断线退出、双账号隔离和重新签署设备挑战 | [详情](docs/bugfix/BugFix-20261128-im-platform-host-logout.md) |
 | 2026-11-28 | BF-20261128-24 | 原生平台 ImClient 退出返回 503 | IM 原生绑定 | 平台 OAuth 连接退出调用传统网关授权服务 | 真实 WSS 原生句柄登记、退出及端点归属检查 | [详情](docs/bugfix/BugFix-20261128-im-native-platform-logout.md) |
 | 2026-11-28 | BF-20261128-25 | Dart 无法使用平台凭据打开 IM | Dart 绑定与平台授权 | 手写 C ABI 只接受预签发 Wire2 凭据 | 实际 Dart、真实 WSS、首次及续期签名和设备解绑 | [详情](docs/bugfix/BugFix-20261128-im-dart-platform-constructor.md) |
+| 2026-11-28 | BF-20261128-26 | 平台设备端点登记后后台确认失败 | IM 平台授权与端点 outbox | 平台网关后台仍用传统刷新会话核对归属 | 真实 WSS、受限 PG17 活跃确认及宿主撤销后清理 | [详情](docs/bugfix/BugFix-20261128-im-platform-push-recovery-authority.md) |

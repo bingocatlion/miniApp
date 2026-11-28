@@ -224,6 +224,32 @@ impl PlatformSessionAuthenticator {
     }
 }
 
+#[async_trait::async_trait]
+impl crate::services::device_token_endpoint_outbox_dispatcher::PlatformPushOwnerActivity
+    for PlatformSessionAuthenticator
+{
+    /// Rechecks the host account's device session in the platform identity store.
+    async fn is_active(
+        &self,
+        scope: &crate::repository::DevicePushTokenScope,
+    ) -> Result<bool, RepositoryError> {
+        scope.validate().map_err(RepositoryError::Validation)?;
+        let now = self.clock.now();
+        let pool = self.pool.clone();
+        let scope = scope.clone();
+        let task = tokio::task::spawn_blocking(move || {
+            let mut conn = pool.get_timeout(Duration::from_secs(1))?;
+            DeviceSessionRepository::has_active_platform_push_owner(&mut conn, &scope, now)
+        });
+        tokio::time::timeout(Duration::from_secs(3), task)
+            .await
+            .map_err(|_| {
+                RepositoryError::Connection("platform push owner lookup timed out".into())
+            })?
+            .map_err(|_| RepositoryError::Internal("platform push owner lookup failed".into()))?
+    }
+}
+
 impl SessionAuthenticator for PlatformSessionAuthenticator {
     /// Verifies only independently issued platform IM tokens on a configured gateway.
     fn verify_access_token<'a>(&'a self, token: &'a str) -> AuthFuture<'a, AuthenticatedIdentity> {

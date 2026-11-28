@@ -1278,6 +1278,25 @@ async fn exercise_bound_platform_credentials(
                 .total
             };
             assert_eq!(device_owners(&mut seed), 1);
+            let recovery = protocol.device_token_registration_recovery(
+                Arc::new(
+                    mp_server::repository::diesel_impl::DieselDeviceTokenEndpointRepository::new(
+                        gateway_pool.clone(),
+                    ),
+                ),
+                Arc::new(
+                    mp_server::repository::diesel_impl::DieselAuthRefreshSessionRepository::new(
+                        gateway_pool.clone(),
+                    ),
+                ),
+                Ok(None),
+            );
+            assert_eq!(recovery.dispatch_due(Utc::now(), 10).await.unwrap(), 1);
+            assert_eq!(
+                device_owners(&mut seed),
+                1,
+                "registration recovery must preserve an active platform device owner"
+            );
             let removal = push_account
                 .account_unregister_device(im_protocol::protocol::AccountUnregisterDeviceRequest {
                     unregister_current_device: true,
@@ -1534,6 +1553,17 @@ async fn exercise_bound_platform_credentials(
                 mp_sdk_core::readiness::AccountState::Unbound
             );
 
+            assert_eq!(peer_owners(&mut seed), 1);
+            assert!(
+                HostSessionRepository::revoke(&mut auth, scope, "sample-alice", Utc::now())
+                    .unwrap()
+            );
+            assert!(recovery.dispatch_due(Utc::now(), 50).await.unwrap() > 0);
+            assert_eq!(
+                peer_owners(&mut seed),
+                0,
+                "recovery must clear a pending platform endpoint after host revocation"
+            );
             socket_server.stop().await;
             http_handle.stop(false).await;
             http_task.await.unwrap().unwrap();

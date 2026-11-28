@@ -338,6 +338,10 @@ BEGIN
     GRANT EXECUTE ON FUNCTION mp_im.can_rotate_wire2_user_session(
       uuid,bigint,bigint,bigint,uuid,uuid,uuid,uuid,timestamptz) TO ab_im_app;
   END IF;
+  IF to_regprocedure('mp_im.has_active_platform_push_owner(uuid,bigint,bigint,bigint,timestamptz)') IS NOT NULL THEN
+    GRANT USAGE ON SCHEMA mp_im TO ab_im_app;
+    GRANT EXECUTE ON FUNCTION mp_im.has_active_platform_push_owner(uuid,bigint,bigint,bigint,timestamptz) TO ab_im_app;
+  END IF;
   IF to_regprocedure('mp_im.read_protocol_user_profile(uuid,bigint,bigint)') IS NOT NULL THEN
     GRANT USAGE ON SCHEMA mp_im TO ab_im_app;
     GRANT EXECUTE ON FUNCTION mp_im.read_protocol_user_profile(uuid,bigint,bigint) TO ab_im_app;

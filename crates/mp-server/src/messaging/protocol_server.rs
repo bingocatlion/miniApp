@@ -1336,6 +1336,26 @@ impl ProtocolServer {
         ));
     }
 
+    /// Builds the recovery worker with the authority that authenticates this gateway.
+    pub fn device_token_registration_recovery(
+        &self,
+        endpoints: Arc<dyn crate::repository::DeviceTokenEndpointRepository>,
+        sessions: Arc<dyn crate::repository::AuthRefreshSessionRepository>,
+        publisher: Result<
+            Option<Arc<dyn crate::services::DeviceTokenEndpointInvalidationPublisher>>,
+            String,
+        >,
+    ) -> DeviceTokenEndpointOutboxDispatcher {
+        let recovery = DeviceTokenEndpointOutboxDispatcher::new_for_registration_recovery(
+            endpoints, sessions, publisher,
+        );
+        #[cfg(feature = "diesel-backend")]
+        if let Some(platform) = &self.wire2_gateway.platform {
+            return recovery.with_platform_owners(platform.clone());
+        }
+        recovery
+    }
+
     /// Configure the durable device-token endpoint invalidation worker.
     pub fn set_device_token_endpoint_outbox_dispatcher(
         &mut self,

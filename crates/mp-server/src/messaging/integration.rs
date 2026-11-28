@@ -52,8 +52,7 @@ use crate::repository::traits::{PagedResult, Pagination};
 use crate::services::configure_global_billing_sql_pool;
 use crate::services::{
     global_billing_service, message_auth::MessageAuthService,
-    DeviceTokenEndpointInvalidationPublisher, DeviceTokenEndpointOutboxDispatcher,
-    InMemoryBillingChecker,
+    DeviceTokenEndpointInvalidationPublisher, InMemoryBillingChecker,
 };
 #[cfg(feature = "mq-nats")]
 use crate::services::{
@@ -254,13 +253,12 @@ impl IntegratedMessagingService {
                 if let Err(error) = &publisher {
                     warn!("device-token invalidation fan-out unavailable: {error}");
                 }
-                protocol_server.set_device_token_endpoint_outbox_dispatcher(
-                    DeviceTokenEndpointOutboxDispatcher::new_for_registration_recovery(
-                        endpoints,
-                        db_manager.auth_refresh_session_repository(),
-                        publisher,
-                    ),
+                let recovery = protocol_server.device_token_registration_recovery(
+                    endpoints,
+                    db_manager.auth_refresh_session_repository(),
+                    publisher,
                 );
+                protocol_server.set_device_token_endpoint_outbox_dispatcher(recovery);
             }
             Err(error) => warn!(
                 "external push endpoint resolver unavailable; external delivery is disabled: {}",

@@ -130,11 +130,36 @@ pub trait DeviceTokenEndpointInvalidationPublisher: Send + Sync {
     async fn publish(&self, event: DeviceTokenEndpointInvalidation) -> Result<(), String>;
 }
 
+/// Verifies a platform endpoint owner from current device authority.
+#[cfg(feature = "diesel-backend")]
+#[async_trait]
+pub(crate) trait PlatformPushOwnerActivity: Send + Sync {
+    /// Reports whether the exact owner can retain its endpoint.
+    async fn is_active(&self, scope: &DevicePushTokenScope) -> Result<bool, RepositoryError>;
+}
+
+enum RegistrationOwners {
+    Gateway(Arc<dyn AuthRefreshSessionRepository>),
+    #[cfg(feature = "diesel-backend")]
+    Platform(Arc<dyn PlatformPushOwnerActivity>),
+}
+
+impl RegistrationOwners {
+    /// Rechecks ownership through the source configured for this Wire2 gateway.
+    async fn is_active(&self, scope: &DevicePushTokenScope) -> Result<bool, RepositoryError> {
+        match self {
+            Self::Gateway(sessions) => sessions.has_active_device_owner(scope).await,
+            #[cfg(feature = "diesel-backend")]
+            Self::Platform(authority) => authority.is_active(scope).await,
+        }
+    }
+}
+
 /// Claims, publishes, and acknowledges endpoint invalidation intents.
 pub struct DeviceTokenEndpointOutboxDispatcher {
     repository: Arc<dyn DeviceTokenEndpointRepository>,
     publisher: Result<Option<Arc<dyn DeviceTokenEndpointInvalidationPublisher>>, String>,
-    active_sessions: Option<Arc<dyn AuthRefreshSessionRepository>>,
+    active_owners: Option<RegistrationOwners>,
     lease_owner: String,
     lease_duration: Duration,
     retry_delay: Duration,
@@ -158,7 +183,7 @@ impl DeviceTokenEndpointOutboxDispatcher {
         Self {
             repository,
             publisher: Ok(Some(publisher)),
-            active_sessions: None,
+            active_owners: None,
             lease_owner: lease_owner.into(),
             lease_duration: Duration::from_secs(30),
             retry_delay: Duration::from_secs(5),
@@ -175,11 +200,21 @@ impl DeviceTokenEndpointOutboxDispatcher {
         Self {
             repository,
             publisher,
-            active_sessions: Some(sessions),
+            active_owners: Some(RegistrationOwners::Gateway(sessions)),
             lease_owner: Self::node_lease_owner(),
             lease_duration: Duration::from_secs(30),
             retry_delay: Duration::from_secs(5),
         }
+    }
+
+    /// Selects platform device authority for gateways that accept platform credentials.
+    #[cfg(feature = "diesel-backend")]
+    pub(crate) fn with_platform_owners(
+        mut self,
+        authority: Arc<dyn PlatformPushOwnerActivity>,
+    ) -> Self {
+        self.active_owners = Some(RegistrationOwners::Platform(authority));
+        self
     }
 
     /// Chooses a stable process identity for outbox leases.
@@ -303,13 +338,13 @@ impl DeviceTokenEndpointOutboxDispatcher {
         &self,
         event: &DeviceTokenEndpointOutboxEntity,
     ) -> Result<(), String> {
-        if let Some(sessions) = &self.active_sessions {
+        if let Some(owners) = &self.active_owners {
             if matches!(
                 event.kind,
                 DeviceTokenEndpointOutboxKind::Registered
                     | DeviceTokenEndpointOutboxKind::OwnerSetReplaced
             ) {
-                self.reconcile_registration(event, sessions.as_ref())
+                self.reconcile_registration(event, owners)
                     .await
                     .map_err(|error| error.to_string())?;
             }
@@ -331,7 +366,7 @@ impl DeviceTokenEndpointOutboxDispatcher {
     async fn reconcile_registration(
         &self,
         event: &DeviceTokenEndpointOutboxEntity,
-        sessions: &dyn AuthRefreshSessionRepository,
+        owners: &RegistrationOwners,
     ) -> Result<(), RepositoryError> {
         let Some(mut endpoint) = self.repository.find(&event.key).await? else {
             return Ok(());
@@ -343,8 +378,8 @@ impl DeviceTokenEndpointOutboxDispatcher {
         }
         for owner in endpoint.owner_snapshot.clone() {
             if !endpoint.owner_snapshot.contains(&owner)
-                || sessions
-                    .has_active_device_owner(&DevicePushTokenScope {
+                || owners
+                    .is_active(&DevicePushTokenScope {
                         tenant_id: event.key.tenant_id,
                         app_id: event.key.app_id,
                         user_id: owner.user_id,
