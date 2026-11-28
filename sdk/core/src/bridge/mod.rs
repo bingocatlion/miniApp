@@ -1,8 +1,10 @@
 //! Shared Rust intake for mini-program host bridge calls.
 
 mod envelope;
+mod events;
 mod subscription;
 
+pub use events::BRIDGE_EVENTS;
 pub(crate) use subscription::ReadinessWatches;
 pub use subscription::{BridgeEvent, BridgeSubscription};
 
@@ -16,6 +18,36 @@ use crate::{
     mini_updates::launch::{ticket_mismatch, LaunchPolicy},
     AppNamespace, MpSdk, SdkError,
 };
+
+/// Version 1 event metadata from the shared host bridge fixtures.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct BridgeEventSpec {
+    /// Qualified wire event name.
+    pub name: &'static str,
+    /// Owning extension module.
+    pub module: &'static str,
+    /// Compile-time feature for the owning module.
+    pub module_feature: Option<&'static str>,
+    /// Additional compile-time feature required by the event.
+    pub event_feature: Option<&'static str>,
+    /// The module's approved capability plus any event-specific requirement.
+    pub capabilities: &'static [&'static str],
+    /// Whether the Rust bridge currently has a handler.
+    pub implemented: bool,
+    /// Whether this extension belongs only in native hosts.
+    pub native_only: bool,
+    /// Whether this event uses the extension stream callback.
+    pub stream: bool,
+}
+
+/// Returns a trusted qualified name for safe inclusion in bridge errors.
+pub fn qualified_bridge_event(event: &str) -> &'static str {
+    BRIDGE_EVENTS
+        .iter()
+        .find(|entry| entry.name == event)
+        .map(|entry| entry.name)
+        .unwrap_or("MPBridge.unknown")
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Rejection {

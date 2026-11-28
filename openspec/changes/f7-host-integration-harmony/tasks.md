@@ -2,10 +2,12 @@
 
 ## 1. 跨端桥 fixture 与事件表（第 1–2 周，C2）
 
-- [ ] 1.1 在 `sdk/tests/bridge-fixtures/` 建立目录与 JSON Schema（每事件 `request` / `success` / `fail[]` 样本，`module`、`event`、`capability`、`implemented` 字段），按 `ext-bridge-protocol.md` §6 录入 bridge_version 1 全部事件；验证：`node sdk/tests/bridge-fixtures/validate.mjs` 通过且事件数与 §6 表一致
-- [ ] 1.2 录入框架级失败样本（1302 ticket_mismatch、3004、9012 surface / not_implemented、9013、9014、1001 payload_too_large、9015 溢出事件），每个样本的 `errMsg` 符合 `"<Module>.<event>:fail <短语>"`；验证：schema 校验脚本对 errMsg 正则与“不含 token / 路径”规则全部通过
-- [ ] 1.3 编写事件表生成器 `sdk/tests/bridge-fixtures/gen.mjs`，产出 Rust `bridge/events.rs`、Kotlin `BridgeEvents.kt`、Swift `BridgeEvents.swift`、ArkTS `BridgeEvents.ets`、TS `bridgeEvents.ts`；验证：生成两次结果字节一致，CI `gen --check` 对手改生成物报漂移
+- [x] 1.1 在 `sdk/tests/bridge-fixtures/` 建立目录与 JSON Schema（每事件 `request` / `success` / `fail[]` 样本，`module`、`event`、`capability`、`implemented` 字段），按 `ext-bridge-protocol.md` §6 录入 bridge_version 1 全部事件；验证：`node sdk/tests/bridge-fixtures/validate.mjs` 通过且事件数与 §6 表一致
+- [x] 1.2 录入框架级失败样本（1302 ticket_mismatch、3004、9012 surface / not_implemented、9013、9014、1001 payload_too_large、9015 溢出事件），每个样本的 `errMsg` 符合 `"<Module>.<event>:fail <短语>"`；验证：schema 校验脚本对 errMsg 正则与“不含 token / 路径”规则全部通过
+- [x] 1.3 编写事件表生成器 `sdk/tests/bridge-fixtures/gen.mjs`，产出 Rust `bridge/events.rs`、Kotlin `BridgeEvents.kt`、Swift `BridgeEvents.swift`、ArkTS `BridgeEvents.ets`、TS `bridgeEvents.ts`；验证：生成两次结果字节一致，CI `gen --check` 对手改生成物报漂移
+  - 2026-11-28 共 80 个限定事件与 12 个失败样本。五端产物包含同一组限定名，连续生成字节相等，手改产物的负例由测试捕获。Rust/WASM 错误名称与 Web `MPUpdate` 注册已消费生成目录。
 - [ ] 1.4 把 fixture 校验与生成漂移检查接入 f1 的 CI 工作流；依赖：f1 任务 2.9（`sdk.yml`）；验证：故意改动生成物的 PR 在 CI 失败
+  - 已加入独立 `sdk-bridge-fixtures` 作业。按工作流命令完成本地正负验证，故意漂移的远端 PR 验收待执行。
 
 ## 2. @mp/miniapp-sdk 最小集（第 2–4 周，C2）
 

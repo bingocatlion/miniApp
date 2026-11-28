@@ -48,6 +48,7 @@ async function fixtureServer() {
     ...dimina,
     ['/sdk/index.js', new URL('../dist/index.js', import.meta.url)],
     ['/sdk/launch.js', new URL('../dist/launch.js', import.meta.url)],
+    ['/sdk/bridgeEvents.js', new URL('../dist/bridgeEvents.js', import.meta.url)],
     ['/wasm/mp_sdk_wasm.js', join(sdkPath, 'mp_sdk_wasm.js')],
     ['/wasm/mp_sdk_wasm_bg.wasm', join(sdkPath, 'mp_sdk_wasm_bg.wasm')],
   ])

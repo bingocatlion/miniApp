@@ -15,6 +15,19 @@ jobs:
           node-version: 22
       - run: node scripts/ci/sdk-static.mjs
 
+  sdk-bridge-fixtures:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: pnpm --filter mp-platform install --frozen-lockfile --ignore-scripts
+      - run: node --test sdk/tests/bridge-fixtures/validate.test.mjs
+      - run: node sdk/tests/bridge-fixtures/validate.mjs
+      - run: node sdk/tests/bridge-fixtures/gen.mjs --check
+
   sdk-core:
     runs-on: ubuntu-24.04
     steps:

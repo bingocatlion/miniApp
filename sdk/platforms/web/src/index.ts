@@ -1,4 +1,5 @@
 import { createWebLauncher, type LaunchApp, type LaunchContainer, type LaunchPorts, type WebLaunchSdk } from './launch.js'
+import { BRIDGE_EVENTS } from './bridgeEvents.js'
 
 /** Browser WASM methods used by the dimina bridge. */
 export interface HostBridge {
@@ -42,7 +43,7 @@ export interface DiminaBridgeOptions {
 }
 
 const UPDATE = 'MPUpdate'
-const UPDATE_EVENTS = ['__hello', 'getLaunchInfo', 'watch', 'unwatch', 'track', 'flush']
+const UPDATE_EVENTS = BRIDGE_EVENTS.filter(event => event.startsWith('MPUpdate.') && event !== 'MPUpdate.onEvent')
 const UPDATE_STREAM = 'MPUpdate_onEvent'
 const UUID_V7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
@@ -118,7 +119,7 @@ export function createBridgeRegistration(
     }
   }
 
-  for (const event of UPDATE_EVENTS) apis[`${UPDATE}.${event}`] = route(`${UPDATE}.${event}`, false)
+  for (const event of UPDATE_EVENTS) apis[event] = route(event, false)
   apis[UPDATE_STREAM] = route(UPDATE_STREAM, true)
 
   return {

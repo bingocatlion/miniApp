@@ -293,3 +293,9 @@
 
 - RED 五项 Vitest 到达未实现入口。GREEN `startMiniProgram` 按规范 appId 请求清单，校验 `webBaseUrl`，把票据注入容器启动参数，处理同 appId 重开和销毁撤销。下架 `keep` 和 `uninstall` 返回 9018，后者清除 dimina 的会话存储记录。
 - 11 项 Vitest、生成的 WASM 与实际 dimina 声明交叉类型校验通过。Playwright 用 Chrome 加载编译后的小程序和真实 dimina worker，验证 `wx.getLaunchOptionsSync()`、清单查询参数、销毁后 1302、地址栏隔离和两种下架动作。分发由本地 HTTP 夹具提供。F7 9.2 完成，正式预发端到端继续由 E-HOST 跟踪。
+
+## 2026-11-28 · 跨端桥事件目录
+
+- RED 校验契约三项失败在未实现入口。GREEN JSON Schema 和协议文档交叉校验覆盖 8 个模块的 80 个限定事件、12 个失败样本。失败文本负例覆盖票据、虚拟路径、macOS 路径与 Windows 路径。
+- 同一目录生成 Rust、Kotlin、Swift、ArkTS、TypeScript 清单。五端事件名相等、重复生成字节一致，手改产物被识别。Rust/WASM 的脱敏错误名和 Web `MPUpdate` 注册已使用生成目录。 [目录与命令](../../sdk/tests/bridge-fixtures/README.md)
+- F7 1.1–1.3 完成。F7 1.4 的独立 CI 作业已接线，远端负例 PR 继续跟踪。Rust 事件分发的 feature、能力与未实现门控由 F7 5.4 验收。

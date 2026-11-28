@@ -1,0 +1,107 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["bridge_version", "envelope", "failures", "modules"],
+  "properties": {
+    "bridge_version": { "const": 1 },
+    "envelope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "appId", "ticket", "rid"],
+      "properties": {
+        "v": { "const": 1 },
+        "appId": { "type": "string", "pattern": "^mp_app_[0-7][0-9A-HJKMNP-TV-Z]{25}$" },
+        "ticket": { "type": "string", "pattern": "^(?:\\$launch_ticket|mplt_[A-Za-z0-9_-]{43})$" },
+        "rid": { "$ref": "#/$defs/requestId" }
+      }
+    },
+    "failures": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/failure" } },
+    "modules": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/module" } }
+  },
+  "$defs": {
+    "moduleName": { "enum": ["MPAuth", "MPFile", "MPMedia", "MPStore", "MPRequest", "MPUpdate", "MPIM", "MPP2P"] },
+    "capability": { "enum": [null, "file", "media", "animation", "store", "request", "im", "p2p"] },
+    "feature": { "enum": [null, "file", "media", "animation", "store", "request", "updates", "im", "im-group", "p2p"] },
+    "eventName": { "type": "string", "pattern": "^(?:__hello|[a-z][A-Za-z0-9]*)$" },
+    "requestId": { "type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$" },
+    "identifier": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+    "module": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["module", "capability", "feature", "native_only", "events"],
+      "properties": {
+        "module": { "$ref": "#/$defs/moduleName" },
+        "capability": { "$ref": "#/$defs/capability" },
+        "feature": { "$ref": "#/$defs/feature" },
+        "native_only": { "type": "boolean" },
+        "events": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/event" } }
+      }
+    },
+    "event": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["module", "event", "capability", "feature", "implemented", "request", "success", "fail"],
+      "properties": {
+        "module": { "$ref": "#/$defs/moduleName" },
+        "event": { "$ref": "#/$defs/eventName" },
+        "capability": { "$ref": "#/$defs/capability" },
+        "feature": { "$ref": "#/$defs/feature" },
+        "implemented": { "type": "boolean" },
+        "request": { "type": ["object", "null"], "propertyNames": { "$ref": "#/$defs/identifier" } },
+        "success": { "type": "object" },
+        "fail": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/$defs/identifier" } }
+      },
+      "allOf": [{
+        "if": { "properties": { "event": { "const": "onEvent" } } },
+        "then": {
+          "properties": {
+            "request": { "type": "null" },
+            "success": {
+              "type": "object",
+              "required": ["type", "sub", "seq", "payload"],
+              "properties": {
+                "type": { "const": "event" }, "sub": { "type": "string" },
+                "seq": { "type": "integer", "minimum": 1 }, "payload": { "type": "object" }
+              }
+            }
+          }
+        },
+        "else": {
+          "properties": {
+            "request": { "type": "object" },
+            "success": { "type": "object", "propertyNames": { "pattern": "^(?:errMsg|[a-z][a-z0-9_]*)$" } }
+          }
+        }
+      }]
+    },
+    "failure": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "event", "result"],
+      "properties": {
+        "name": { "$ref": "#/$defs/identifier" },
+        "event": { "type": "string", "pattern": "^MP[A-Za-z0-9]+\\.(?:__hello|[a-z][A-Za-z0-9]*)$" },
+        "result": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["code", "errMsg", "error_key"],
+          "properties": {
+            "code": { "type": "integer", "minimum": 1000, "maximum": 9099 },
+            "errMsg": { "type": "string" },
+            "error_key": { "type": "string", "pattern": "^[a-z_]+(?:\\.[a-z_]+)+$" },
+            "errCode": { "type": "integer" },
+            "retryable": { "type": "boolean" },
+            "request_id": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/requestId" }] },
+            "details": { "type": ["object", "null"] },
+            "type": { "const": "error" },
+            "sub": { "type": "string", "minLength": 1 }
+          },
+          "if": { "required": ["type"] },
+          "then": { "required": ["sub"], "not": { "anyOf": [{ "required": ["errCode"] }, { "required": ["request_id"] }] } },
+          "else": { "required": ["errCode", "request_id", "retryable"], "not": { "required": ["sub"] } }
+        }
+      }
+    }
+  }
+}

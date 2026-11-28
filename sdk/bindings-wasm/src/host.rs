@@ -269,7 +269,9 @@ impl MpSdk {
             .sdk()?
             .bridge_invoke(module, event, data_json, platform_app_id.as_deref())
             .map(|value| value.to_string())
-            .map_err(|error| bridge_failure(error, qualified_event(event)))
+            .map_err(|error| {
+                bridge_failure(error, mp_sdk_core::bridge::qualified_bridge_event(event))
+            })
     }
 
     /// Applies one host callback to all readiness watches under the exact same ticket.
@@ -423,19 +425,6 @@ fn sdk_failure(error: SdkError) -> JsValue {
 /// Reports that a host handle has already been closed.
 fn stopped() -> JsValue {
     failure(9010, "platform host is closed")
-}
-
-/// Uses only names from the Rust MPUpdate routes in the wire failure message.
-fn qualified_event(event: &str) -> &'static str {
-    match event {
-        "MPUpdate.watch" => "MPUpdate.watch",
-        "MPUpdate.unwatch" => "MPUpdate.unwatch",
-        "MPUpdate.__hello" => "MPUpdate.__hello",
-        "MPUpdate.getLaunchInfo" => "MPUpdate.getLaunchInfo",
-        "MPUpdate.track" => "MPUpdate.track",
-        "MPUpdate.flush" => "MPUpdate.flush",
-        _ => "MPBridge.unknown",
-    }
 }
 
 /// Serializes the bridge's stable, redacted failure envelope.
