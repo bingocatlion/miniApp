@@ -43,13 +43,24 @@ interface Launch<App> {
 const LAUNCH_DISPOSER = '@mp/host-web:launch'
 
 /** Returns a redacted host launch error. */
-function launchError(code: number, message: string, details?: WebLaunchRefusal) {
-  return Object.assign(new Error(message), { code, details })
+function launchError(code: number, message: string) {
+  return Object.assign(new Error(message), { code })
 }
 
-interface WebLaunchRefusal {
+export interface LaunchRefusalDetails {
   reason: string | null
   action: string | null
+}
+
+/** Platform refusal delivered to the Web host's start caller. */
+export class LaunchRefused extends Error {
+  readonly name = 'LaunchRefused'
+  readonly code = 9018
+  readonly error_key = 'sdk.launch_refused'
+
+  constructor(readonly details: LaunchRefusalDetails) {
+    super('mini-program launch refused')
+  }
 }
 
 /** Checks a platform URL before it is used by a browser fetch or the container. */
@@ -180,7 +191,7 @@ export function createWebLauncher<App extends LaunchApp>(ports: LaunchPorts) {
       if (plan.action === 'uninstall') {
         clearManifest(ports, plan.app_id ?? aliases.get(selector) ?? selector)
       }
-      throw launchError(9018, 'mini-program launch refused', { reason: plan.reason, action: plan.action })
+      throw new LaunchRefused({ reason: plan.reason, action: plan.action })
     }
 
     const { app_id: appId, ticket } = plan

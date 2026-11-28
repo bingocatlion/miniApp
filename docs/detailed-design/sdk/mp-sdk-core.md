@@ -656,6 +656,8 @@ pub struct SdkError {
 
 [搬: acp/crates/uakweb-sdk-core/src/error.rs] 的变体 `NetworkError/AuthenticationError/FileOperationError/...` 全部折叠进上述码；绑定层用 `SdkError` 单一错误类型（UDL `[Error] interface SdkError`）。
 
+Rust 宿主在 `prepare_launch` 取得计划后调用 `LaunchPlan::require_allowed()`。拒绝由 `LaunchRefused` 携带已知的规范 `app_id` 和平台的 `details.reason`、`details.action`。宿主按 `action` 处理本地包，并向自己的调用方返回 `LaunchRefused::CODE` 和 `LaunchRefused::ERROR_KEY`。
+
 ## 10. 离线队列
 
 | 队列 | 存储 | 规则 |

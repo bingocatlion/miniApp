@@ -90,7 +90,8 @@
   - 2026-11-28 SDK 使用契约样本通过签名 HTTP 的启动与拒绝用例。对 `allowed=false` 透传操作且无票据或清单 URL。离线持久化与宿主 9018 映射分别由 6.3、6.4 跟踪。
 - [x] 6.3 实现离线缓存：`allowed=true` 24h、`delisted` / `suspended` 不过期直至在线改写、无缓存时 9001；验证：用可注入时钟的单测覆盖 20h 放行、25h 拒绝、30 天 delisted 仍拒（BR-09）
   - 原生与 IndexedDB 持久化经认证加密的启动决策，同一设备重启可恢复，关闭票据不会复活。Rust 测试覆盖时间边界、别名下架、显式平台拒绝和设备隔离。Chrome 断开分发路由后从已验证的 Web 资源地址重开，仍遵守已缓存的下架决定。
-- [ ] 6.4 `allowed=false` 时返回 `9018 LaunchRefused`（`details.reason`、`details.action`），不签票据；验证：单测断言 9018 不进入桥事件表
+- [x] 6.4 `allowed=false` 时返回 `9018 LaunchRefused`（`details.reason`、`details.action`），不签票据；验证：单测断言 9018 不进入桥事件表
+  - Rust 宿主用 `LaunchPlan::require_allowed()`，Web 宿主从 `startMiniProgram` 抛出具名错误。签名 HTTP 确认无票据且撤销先前授权；Rust 事件表和实际桥路由均拒绝 `MPUpdate.LaunchRefused`。Chrome 验证两种下架操作返回 9018 且不创建视图。移动端壳与卸载联调按第 7、8、10 节验收。
 - [ ] 6.5 在 `docs/` 下补充宿主接入说明（启动入口、离线行为、卸载语义）；验证：文档中的示例代码在 desktop 宿主编译通过
 
 ## 7. Android 平台壳（第 7–9 周，C2）

@@ -20,6 +20,7 @@ pub mod manifest;
 
 pub use events::{split_event_batches, TrackEvent, EVENT_BATCH_MAX};
 pub use launch::{
-    LaunchAllowedDomains, LaunchCacheEntry, LaunchDecision, LaunchOptions, LaunchPlan, LaunchPolicy,
+    LaunchAllowedDomains, LaunchCacheEntry, LaunchDecision, LaunchOptions, LaunchPlan,
+    LaunchPolicy, LaunchRefusalDetails, LaunchRefused,
 };
 pub use manifest::{manifest_url, ManifestToken};

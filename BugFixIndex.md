@@ -265,3 +265,4 @@
 | 2026-11-28 | BF-20261128-46 | wx 兼容构建重复生成错误类型 | 小程序 JS SDK 构建 | 兼容入口把调用适配器和 MpError 一并内联 | QuickJS 和 Chrome 验证共享握手、类型与字段 | [详情](docs/bugfix/BugFix-20261128-wx-compat-shared-sdk.md) |
 | 2026-11-28 | BF-20261128-47 | Web 宿主演示初始化未通过凭据格式校验 | Web 宿主演示 | 临时宿主 ID 误用 Base64URL | Chrome 真实分发、渲染及关闭 | [详情](docs/bugfix/BugFix-20261128-web-demo-host-key.md) |
 | 2026-11-28 | BF-20261128-48 | 已授权的启动在分发断开后直接失败 | Rust SDK 与 Web 宿主 | 在线路径未读取持久决策，Web 每次重拉清单 | Rust 重启、时间边界、IndexedDB 与 Chrome 断开分发 | [详情](docs/bugfix/BugFix-20261128-offline-launch-cache.md) |
+| 2026-11-28 | BF-20261128-49 | 宿主启动拒绝缺少稳定错误类型与本地化键 | Rust SDK 与 Web 宿主 | 原生只有决策表，Web 抛出通用 Error | 签名启动、桥路由隔离、真实 Chrome 保留或清除清单 | [详情](docs/bugfix/BugFix-20261128-host-launch-refusal.md) |

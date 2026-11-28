@@ -223,11 +223,11 @@ test('BR-08 and BD-02 Web launch with WASM, dimina, and Chrome', { timeout: 45_0
         await host.startMiniProgram(selector)
         return null
       } catch (error) {
-        return { code: error.code, details: error.details,
+        return { name: error.name, code: error.code, errorKey: error.error_key, details: error.details,
           cached: sessionStorage.getItem(`dimina:manifest:${appId}`), views: host.container.application.views.length }
       }
     }, { selector, appId })
-    assert.deepEqual(result, { code: 9018, details: { reason: 'delisted', action },
+    assert.deepEqual(result, { name: 'LaunchRefused', code: 9018, errorKey: 'sdk.launch_refused', details: { reason: 'delisted', action },
       cached: action === 'keep' ? 'fixture' : null, views: 0 })
   }
   assert.deepEqual(fixture.observed, ['register', 'launch', 'manifest', 'launch', 'launch'])

@@ -25,6 +25,33 @@ pub const LAUNCH_ALLOWED_CACHE_TTL_MS: i64 = 24 * 60 * 60 * 1000;
 /// Dimina scene for a normal host launch.
 pub const DEFAULT_LAUNCH_SCENE: u32 = 1001;
 
+/// Host-only refusal to start a mini-program.
+#[derive(Debug, thiserror::Error)]
+#[error("LaunchRefused")]
+pub struct LaunchRefused {
+    /// Canonical application ID when known.
+    pub app_id: Option<String>,
+    /// Platform decision for the host to handle.
+    pub details: LaunchRefusalDetails,
+}
+
+/// Details reported to the host with a launch refusal.
+#[derive(Debug, Serialize)]
+pub struct LaunchRefusalDetails {
+    /// Platform reason for rejecting the launch.
+    pub reason: Option<String>,
+    /// Requested host action.
+    pub action: Option<String>,
+}
+
+impl LaunchRefused {
+    /// Stable host error code for a refused launch.
+    pub const CODE: i32 = 9018;
+
+    /// Stable key for the host to localize a refusal.
+    pub const ERROR_KEY: &str = "sdk.launch_refused";
+}
+
 /// Result of `prepare_launch` (`bindings.md` `dictionary LaunchPlan`).
 #[derive(Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct LaunchPlan {
@@ -49,6 +76,23 @@ pub struct LaunchPlan {
     /// Selected package version, when reported by the platform.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub version_code: Option<i64>,
+}
+
+impl LaunchPlan {
+    /// Admit the plan at the host's start boundary or return its structured refusal.
+    pub fn require_allowed(self) -> Result<Self, LaunchRefused> {
+        if self.allowed {
+            return Ok(self);
+        }
+        tracing::debug!(reason = ?self.reason, action = ?self.action, "mini-program launch refused");
+        Err(LaunchRefused {
+            app_id: self.app_id,
+            details: LaunchRefusalDetails {
+                reason: self.reason,
+                action: self.action,
+            },
+        })
+    }
 }
 
 impl fmt::Debug for LaunchPlan {
@@ -783,6 +827,15 @@ impl LaunchCacheEntry {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A host refusal is absent from the mini-program's event catalog.
+    #[test]
+    fn should_keep_launch_refusals_out_of_the_mini_program_bridge() {
+        assert_eq!(
+            crate::bridge::qualified_bridge_event("MPUpdate.LaunchRefused"),
+            "MPBridge.unknown"
+        );
+    }
 
     /// Closing one container has no effect on other tickets for the same application.
     #[test]

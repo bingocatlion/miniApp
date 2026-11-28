@@ -71,9 +71,13 @@ describe('Web mini-program launch', () => {
   it.each(['keep', 'uninstall'])('rejects a delisted app with action %s and skips dimina', async action => {
     const host = await fixture()
     host.sdk.prepareLaunch.mockResolvedValueOnce({ ...allowed, allowed: false, reason: 'delisted', action, ticket: null })
-    await expect(host.startMiniProgram(appId)).rejects.toMatchObject({ code: 9018, details: { reason: 'delisted', action } })
+    await expect(host.startMiniProgram(appId)).rejects.toMatchObject({
+      name: 'LaunchRefused', code: 9018, error_key: 'sdk.launch_refused', details: { reason: 'delisted', action },
+    })
     expect(host.fetchManifest).not.toHaveBeenCalled()
     expect(host.openApp).not.toHaveBeenCalled()
+    expect(host.sdk.bridgeInvoke).not.toHaveBeenCalled()
+    expect(host.sdk.bridgeSubscribe).not.toHaveBeenCalled()
     expect(host.removeItem.mock.calls).toEqual(action === 'uninstall' ? [[`dimina:manifest:${appId}`]] : [])
   })
 

@@ -1527,6 +1527,18 @@ async fn should_prepare_a_signed_launch_with_a_canonical_ticket_and_policy() {
     assert_eq!(policy.allowed_domains.request, ["api.example.test"]);
     assert!(!format!("{plan:?}").contains(ticket.expose()));
     assert!(!format!("{plan:?}").contains(manifest.expose()));
+    assert_eq!(plan.clone().require_allowed().unwrap(), plan);
+
+    let frame = json!({"__mp": {"v": 1, "appId": app_id, "ticket": ticket.expose(), "rid": uuid::Uuid::now_v7()}});
+    let bridge_error = sdk
+        .bridge_invoke(
+            "MPUpdate",
+            "MPUpdate.LaunchRefused",
+            &frame.to_string(),
+            Some(app_id),
+        )
+        .unwrap_err();
+    assert_eq!(bridge_error.error_code(), 9013);
 
     let refused_receipt = exchange(
         &server,
@@ -1546,6 +1558,17 @@ async fn should_prepare_a_signed_launch_with_a_canonical_ticket_and_policy() {
     assert_eq!(refused.reason.as_deref(), Some("delisted"));
     assert_eq!(refused.action.as_deref(), Some("uninstall"));
     assert!(refused.ticket.is_none() && refused.manifest_url.is_none());
+    let refusal = refused.require_allowed().unwrap_err();
+    assert_eq!(mp_sdk_core::mini_updates::LaunchRefused::CODE, 9018);
+    assert_eq!(
+        mp_sdk_core::mini_updates::LaunchRefused::ERROR_KEY,
+        "sdk.launch_refused"
+    );
+    assert_eq!(refusal.app_id.as_deref(), Some(app_id));
+    assert_eq!(
+        serde_json::to_value(refusal.details).unwrap(),
+        json!({"reason":"delisted", "action":"uninstall"})
+    );
     assert_eq!(
         sdk.verify_launch_ticket(ticket.expose(), app_id)
             .unwrap_err()

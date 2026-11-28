@@ -333,7 +333,7 @@ const host = await createMiniProgramWebHost({
 await host.startMiniProgram(appId, 'pages/index?source=home')
 ```
 
-`startMiniProgram` 读取 `prepareLaunch` 返回的规范 appId，以原 URL 请求只带 `mt` 和 `lang` 的清单，校验 `data.appId`，将 `data.webBaseUrl` 交给 dimina。允许时把 `__mpt` 注入启动路径。同 appId 换票时销毁旧视图，容器销毁时通过 dimina 的清理回调撤销票据。为保护票据，启动宿主关闭 dimina 的地址栏和分享链接同步。拒绝启动返回 9018 和 `details.reason`、`details.action`，`uninstall` 时清除对应的 `sessionStorage` 清单记录。dimina 调用 `extOffBridge` 或销毁容器时释放 WASM 订阅。 [浏览器验收命令](../../../sdk/platforms/web/README.md)
+`startMiniProgram` 读取 `prepareLaunch` 返回的规范 appId，以原 URL 请求只带 `mt` 和 `lang` 的清单，校验 `data.appId`，将 `data.webBaseUrl` 交给 dimina。允许时把 `__mpt` 注入启动路径。同 appId 换票时销毁旧视图，容器销毁时通过 dimina 的清理回调撤销票据。为保护票据，启动宿主关闭 dimina 的地址栏和分享链接同步。拒绝启动时，宿主调用收到 `LaunchRefused`，包含 `code=9018`、`error_key=sdk.launch_refused`、`details.reason` 和 `details.action`。`uninstall` 时清除对应的持久清单记录及旧版 `sessionStorage` 记录。dimina 调用 `extOffBridge` 或销毁容器时释放 WASM 订阅。 [浏览器验收命令](../../../sdk/platforms/web/README.md)
 
 Web IM 宿主为每个账号配置一个 `MessagingClient` 实例。使用宿主签发的 Wire2 授权后，调用 `registerPushToken` 登记或替换系统令牌。宿主退出调用 `onHostLogout`，先解绑当前账号再撤销授权。另一个账号继续使用自己的 Wire2 连接。
 

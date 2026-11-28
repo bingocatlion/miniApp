@@ -168,7 +168,8 @@ export interface WebHostOptions<Sdk extends HostBridge, Config, Ports, Options, 
   launchFor: (app: BridgeApp) => string | undefined
 }
 
-export type { LaunchApp, LaunchContainer, WebLaunchPlan, WebLaunchSdk } from './launch.js'
+export { LaunchRefused } from './launch.js'
+export type { LaunchApp, LaunchContainer, LaunchRefusalDetails, WebLaunchPlan, WebLaunchSdk } from './launch.js'
 
 /** Loads the generated Web SDK before handing registered APIs to dimina. */
 export async function createHostWeb<Sdk extends HostBridge, Config, Ports, Options, Container>(
