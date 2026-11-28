@@ -7715,6 +7715,85 @@ async fn test_compress_cached_image_persists_derived_entry() {
     assert_eq!(entry.mime_type.as_deref(), Some("image/jpeg"));
 }
 
+/// Cached PNG and RGBA manifests remain readable while the executor schedules other work.
+#[cfg(unix)]
+#[tokio::test]
+async fn should_yield_while_reading_cached_webm_manifests() {
+    use std::io::Write as _;
+    use std::os::unix::ffi::OsStrExt as _;
+
+    let dir = tempdir().unwrap();
+    let base = "https://api.example.com".to_string();
+    let auth = AuthManager::new(base.clone()).await.unwrap();
+    let manager = FileManager::new_with_storage_options(
+        FileClient::new(base, auth).await.unwrap(),
+        Some(dir.path().join("sdk-data").to_str().unwrap().to_owned()),
+        Some(crate::storage::StorageBackend::Rusqlite {
+            path: ":memory:".into(),
+        }),
+    )
+    .await
+    .unwrap();
+    let source = dir.path().join("cached.webm");
+    std::fs::write(&source, b"cached source marker").unwrap();
+    manager
+        .upsert_disk_cache_index(&MediaFileCacheRecord {
+            file_id: "webm-cache".into(),
+            local_path: source.to_str().unwrap().to_owned(),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+
+    for (rgba, suffix) in [
+        (false, "webm_frame_sequence"),
+        (true, "webm_rgba_frame_sequence"),
+    ] {
+        let derived_id = format!("webm-cache__{suffix}");
+        let sequence_dir = manager.disk_cache_dir.join(&derived_id);
+        std::fs::create_dir_all(&sequence_dir).unwrap();
+        let manifest = sequence_dir.join("manifest.json");
+        let fifo = std::ffi::CString::new(manifest.as_os_str().as_bytes()).unwrap();
+        // SAFETY: The path is NUL-terminated and refers to a file in the temporary test directory.
+        assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0);
+        let expected = serde_json::json!({"file_id": derived_id, "frames": []}).to_string();
+        let payload = expected.clone();
+        let (started, reader_open) = tokio::sync::oneshot::channel();
+        let (release, wait) = std::sync::mpsc::channel();
+        let writer = std::thread::spawn(move || {
+            let mut pipe = std::fs::OpenOptions::new()
+                .write(true)
+                .open(manifest)
+                .unwrap();
+            started.send(()).unwrap();
+            let _ = wait.recv_timeout(std::time::Duration::from_secs(2));
+            pipe.write_all(payload.as_bytes()).unwrap();
+        });
+        let mut read = std::pin::pin!(async {
+            if rgba {
+                manager
+                    .decode_cached_webm_rgba_frame_sequence_json("webm-cache", 4, 33)
+                    .await
+            } else {
+                manager
+                    .decode_cached_webm_frame_sequence_json("webm-cache", 4, 33)
+                    .await
+            }
+        });
+        tokio::select! {
+            biased;
+            completed = &mut read => panic!("{suffix} blocked the async executor while waiting for its manifest: {completed:?}"),
+            ready = reader_open => ready.unwrap(),
+        }
+        assert!(
+            release.send(()).is_ok(),
+            "{suffix} kept the executor waiting until the writer fallback"
+        );
+        assert_eq!(read.await.unwrap(), expected);
+        writer.join().unwrap();
+    }
+}
+
 #[cfg(feature = "ffmpeg-linked")]
 #[tokio::test]
 async fn test_decode_cached_webm_vp9_persists_first_frame_and_sequence() {

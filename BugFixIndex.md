@@ -295,3 +295,4 @@
 | 2026-11-29 | BF-20261129-10 | 差分与实时推送等待 SQLite 写锁时阻塞执行器 | SDK 账户更新 | 账户批次借用调用方数据，内存游标依赖调用方恢复 | 真实写锁、提交后取消、下一次差分与推送从持久 PTS 继续 | [详情](docs/bugfix/BugFix-20261129-im-account-commit-workers.md) |
 | 2026-11-29 | BF-20261129-11 | Wire2 收件箱与缓存恢复事务等待 SQLite 写锁时阻塞执行器 | Wire2 游标与缓存恢复 | 恢复批次使用借用事务，内存恢复状态由等待方发布 | 真实写锁、取消后重建基线、QTS 与确认位点 | [详情](docs/bugfix/BugFix-20261129-wire2-recovery-workers.md) |
 | 2026-11-29 | BF-20261129-12 | 原生图片裁剪等待缓存文件时阻塞执行器 | `file::FileManager` PNG 与 JPEG | 异步入口直接读取文件并执行编解码 | Unix 管道、裁剪尺寸、缓存记录和 PNG/JPEG 回归 | [详情](docs/bugfix/BugFix-20261129-native-image-workers.md) |
+| 2026-11-29 | BF-20261129-13 | 原生 WebM 缓存清单读取及解码阻塞执行器 | WebM 首帧、PNG 和 RGBA 序列 | 异步入口直接读磁盘及调用 FFmpeg | Unix 管道、清单回读、动态 FFmpeg 真解码 | [详情](docs/bugfix/BugFix-20261129-native-webm-cache-workers.md) |
