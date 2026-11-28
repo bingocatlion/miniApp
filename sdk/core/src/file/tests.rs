@@ -3127,6 +3127,7 @@ async fn spawn_presigned_multipart_resume_http_server(
         expected_requests,
         None,
         None,
+        None,
     )
     .await
 }
@@ -3136,6 +3137,7 @@ async fn spawn_presigned_multipart_http_server_with_delay(
     expected_requests: usize,
     request_seen: Option<Arc<Notify>>,
     response_delay: Option<std::time::Duration>,
+    blocked_part: Option<i32>,
 ) -> String {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
@@ -3164,6 +3166,9 @@ async fn spawn_presigned_multipart_http_server_with_delay(
                     .push(part_number);
                 if let Some(seen) = request_seen.as_ref() {
                     seen.notify_waiters();
+                }
+                if blocked_part == Some(part_number) {
+                    std::future::pending::<()>().await;
                 }
                 if let Some(delay) = response_delay {
                     crate::time::sleep(delay).await;
@@ -4189,6 +4194,198 @@ async fn test_file_manager_queue_direct_s3_multipart_resume_reuses_existing_sess
 }
 
 #[cfg(feature = "im")]
+#[cfg(not(target_arch = "wasm32"))]
+/// Opens the same app-scoped disk cache and SQLite queue in either process.
+async fn open_cached_upload_process_fixture(
+    root: &std::path::Path,
+    part_url_base: String,
+) -> (FileManager, Arc<MockFileTransport>) {
+    let (client, transport) =
+        make_protocol_file_client_with_mock(MockFileTransport::new_with_urls(
+            FileStorageModeValue::FileStorageModeDirectS3 as i32,
+            "http://127.0.0.1:1/upload".to_string(),
+            "http://127.0.0.1:1/download".to_string(),
+            part_url_base,
+        ))
+        .await;
+    let manager = FileManager::new_with_storage_options_and_app_id(
+        client,
+        Some(root.join("sdk-data").to_string_lossy().into_owned()),
+        Some(crate::storage::StorageBackend::Rusqlite {
+            path: root.join("tasks.sqlite").to_string_lossy().into_owned(),
+        }),
+        42,
+    )
+    .await
+    .expect("open persistent file manager");
+    (manager, transport)
+}
+
+#[cfg(feature = "im")]
+#[cfg(not(target_arch = "wasm32"))]
+/// Starts an upload and publishes its IDs after SQLite records the first PUT and an in-flight PUT.
+async fn checkpoint_cached_upload_before_process_kill(root: &std::path::Path) {
+    use crate::file_transfer::MultipartPartStatus;
+    use std::time::Duration;
+
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let part_url_base =
+        spawn_presigned_multipart_http_server_with_delay(seen.clone(), 2, None, None, Some(2))
+            .await;
+    let (manager, _transport) = open_cached_upload_process_fixture(root, part_url_base).await;
+    let prepared = manager
+        .prepare_local_file_from_bytes(Bytes::from_static(b"abcdef"), "resume.bin", None)
+        .await
+        .expect("prepare persistent upload source");
+    let task = manager
+        .enqueue_upload_cached_file(&prepared.file_id, None)
+        .await
+        .expect("enqueue cached upload");
+
+    let child_id = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let parent = manager.get_file_resource_task(&task.task_id).await.unwrap();
+            assert_ne!(parent.status, FileResourceTaskStatus::Failed, "{parent:?}");
+            let upload_in_flight = parent.status == FileResourceTaskStatus::Running
+                && seen.lock().unwrap().as_slice() == [1, 2];
+            if let Some(child_id) = parent.child_transfer_task_id.filter(|_| upload_in_flight) {
+                let session = manager
+                    .multipart_transfer_state_store
+                    .load_session(&child_id)
+                    .await
+                    .expect("read multipart checkpoint")
+                    .expect("checkpoint exists when the second PUT starts");
+                assert_eq!(session.completed_part_count(), 1);
+                assert_eq!(
+                    session.part(1).unwrap().etag.as_deref(),
+                    Some("etag-refresh-1")
+                );
+                assert_eq!(
+                    session.part(2).unwrap().status,
+                    MultipartPartStatus::Uploading
+                );
+                break child_id;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("first part committed and second PUT in flight");
+
+    let ready = serde_json::to_vec(&(task.task_id, child_id)).unwrap();
+    std::fs::write(root.join("checkpoint.tmp"), ready).unwrap();
+    std::fs::rename(root.join("checkpoint.tmp"), root.join("checkpoint.json")).unwrap();
+    std::future::pending::<()>().await;
+}
+
+#[cfg(feature = "im")]
+#[cfg(not(target_arch = "wasm32"))]
+/// Kills an SDK process mid-upload and verifies that automatic restart uploads only missing parts.
+#[tokio::test]
+async fn test_cached_multipart_upload_resumes_after_sdk_process_is_killed() {
+    use std::time::Duration;
+
+    const PROCESS_ROOT: &str = "MP_SDK_TEST_CRASH_UPLOAD_ROOT";
+    const TEST_NAME: &str =
+        "file::tests::test_cached_multipart_upload_resumes_after_sdk_process_is_killed";
+    if let Some(root) = std::env::var_os(PROCESS_ROOT) {
+        checkpoint_cached_upload_before_process_kill(std::path::Path::new(&root)).await;
+        return;
+    }
+
+    let dir = tempdir().unwrap();
+    let mut child = tokio::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", TEST_NAME, "--nocapture"])
+        .env(PROCESS_ROOT, dir.path())
+        .stdout(std::process::Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
+        .expect("spawn SDK process");
+    let (parent_id, child_id): (String, String) =
+        tokio::time::timeout(Duration::from_secs(15), async {
+            let path = dir.path().join("checkpoint.json");
+            loop {
+                assert!(
+                    child.try_wait().unwrap().is_none(),
+                    "SDK process exited before checkpoint"
+                );
+                match std::fs::read(&path) {
+                    Ok(bytes) => break serde_json::from_slice(&bytes).unwrap(),
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                        tokio::time::sleep(Duration::from_millis(10)).await;
+                    }
+                    Err(error) => panic!("read process checkpoint: {error}"),
+                }
+            }
+        })
+        .await
+        .expect("subprocess checkpoint");
+    child.start_kill().expect("interrupt SDK process");
+    let exit = child.wait().await.expect("reap SDK process");
+    assert!(!exit.success());
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt;
+        assert_eq!(exit.signal(), Some(9));
+    }
+
+    let parts = Arc::new(Mutex::new(Vec::new()));
+    let part_url_base = spawn_presigned_multipart_resume_http_server(parts.clone(), 2).await;
+    let (manager, transport) = open_cached_upload_process_fixture(dir.path(), part_url_base).await;
+    let parent = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let current = manager.get_file_resource_task(&parent_id).await.unwrap();
+            assert_ne!(
+                current.status,
+                FileResourceTaskStatus::Failed,
+                "{current:?}"
+            );
+            if current.status == FileResourceTaskStatus::Completed {
+                break current;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("cached upload completes automatically after restart");
+    assert_eq!(
+        parent.child_transfer_task_id.as_deref(),
+        Some(child_id.as_str())
+    );
+    assert_eq!(
+        parent.server_file_id.as_deref(),
+        Some("fid-direct-multipart")
+    );
+    assert_eq!(parts.lock().unwrap().as_slice(), &[2, 3]);
+
+    let calls = transport.method_calls();
+    assert!(!calls.contains(&(ApiMethodId::ApiFilePresignedMultipartInit as i32)));
+    assert!(calls.contains(&(ApiMethodId::ApiFileConfirmMultipart as i32)));
+    let refresh = transport
+        .last_payload(ApiMethodId::ApiFilePresignedMultipartRefresh as i32)
+        .expect("refresh missing parts");
+    let refresh = FilePresignedMultipartRefreshRequest::decode(refresh.as_slice()).unwrap();
+    assert_eq!(refresh.upload_id, "uid-direct-multipart");
+    assert_eq!(refresh.part_numbers, vec![2, 3]);
+
+    let session = manager
+        .multipart_transfer_state_store
+        .load_session(&child_id)
+        .await
+        .unwrap()
+        .expect("persisted multipart session");
+    assert_eq!(
+        session.status,
+        crate::file_transfer::MultipartTransferSessionStatus::Completed
+    );
+    assert_eq!(session.completed_part_count(), 3);
+    assert_eq!(
+        session.part(1).unwrap().etag.as_deref(),
+        Some("etag-refresh-1")
+    );
+}
+
+#[cfg(feature = "im")]
 #[tokio::test]
 async fn test_file_manager_queue_direct_s3_multipart_pause_returns_uploading_part_to_pending() {
     let uploaded_part_numbers = Arc::new(Mutex::new(Vec::new()));
@@ -4198,6 +4395,7 @@ async fn test_file_manager_queue_direct_s3_multipart_pause_returns_uploading_par
         1,
         Some(put_seen.clone()),
         Some(std::time::Duration::from_millis(500)),
+        None,
     )
     .await;
     let transport = Arc::new(MockFileTransport::new_with_urls(
