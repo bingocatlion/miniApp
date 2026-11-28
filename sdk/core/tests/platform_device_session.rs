@@ -394,6 +394,196 @@ async fn should_persist_distribution_events_before_enrollment_or_network_io() {
     );
 }
 
+/// The event outbox persists the server's Retry-After and suppresses early attempts.
+#[cfg(feature = "updates")]
+#[tokio::test]
+async fn should_retain_distribution_events_and_defer_flush_after_1005() {
+    use mp_sdk_core::mini_updates::events::{DistEvent, EventFlush};
+
+    // given
+    let fixture = AppBindingFixture::new().await;
+    let events = fixture.sdk.event_queue(&fixture.app_id).unwrap();
+    events
+        .enqueue(vec![DistEvent {
+            app_id: fixture.app_id.clone(),
+            event_id: Some("stable-event".into()),
+            locale: "zh-CN".into(),
+            reason: None,
+            scene: "1001".into(),
+            ts: chrono::Utc::now().to_rfc3339(),
+            r#type: "launch".into(),
+            version_code: 7,
+        }])
+        .await
+        .unwrap();
+    let before = chrono::Utc::now();
+    let peer = async {
+        let (mut stream, headers, content) = read_request(&fixture.server, "/v1/dist/events").await;
+        assert_eq!(headers["x-host-key"], fixture.host);
+        let canonical = format!(
+            "POST\n/v1/dist/events\n\n{}\n{}",
+            headers["x-host-ts"],
+            hex::encode(Sha256::digest(&content)),
+        );
+        ring::hmac::verify(
+            &ring::hmac::Key::new(ring::hmac::HMAC_SHA256, fixture.signing_key.as_slice()),
+            canonical.as_bytes(),
+            &hex::decode(&headers["x-host-sign"]).unwrap(),
+        )
+        .unwrap();
+        let batch: Value = serde_json::from_slice(&content).unwrap();
+        assert_eq!(batch["events"][0]["event_id"], "stable-event");
+        assert_eq!(batch["events"][0]["app_id"], fixture.app_id);
+        assert_eq!(batch["device"], "application-fixture");
+        assert_eq!(batch["dimina"], "4.0.0");
+        let body = br#"{"code":1005,"message":"rate limited","data":null}"#;
+        let header = format!("HTTP/1.1 429 Too Many Requests\r\nContent-Type: application/json\r\nRetry-After: 17\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+        stream.write_all(header.as_bytes()).await.unwrap();
+        stream.write_all(body).await.unwrap();
+    };
+
+    // when
+    let (result, ()) = tokio::time::timeout(Duration::from_secs(4), async {
+        tokio::join!(
+            fixture.sdk.flush_events(&fixture.app_id, "4.0.0", "ios"),
+            peer
+        )
+    })
+    .await
+    .unwrap();
+    let EventFlush::Deferred { not_before } = result.unwrap() else {
+        panic!("expected Retry-After deferral");
+    };
+
+    // then
+    assert!(not_before >= before + chrono::Duration::seconds(17));
+    assert!(not_before <= chrono::Utc::now() + chrono::Duration::seconds(17));
+    assert_eq!(events.pending_count().await.unwrap(), 1);
+    assert_eq!(
+        fixture
+            .sdk
+            .flush_events(&fixture.app_id, "4.0.0", "ios")
+            .await
+            .unwrap(),
+        EventFlush::Deferred { not_before },
+    );
+    assert!(
+        tokio::time::timeout(Duration::from_millis(100), fixture.server.accept())
+            .await
+            .is_err()
+    );
+}
+
+/// An application removes only acknowledged entries and protects concurrent admissions.
+#[cfg(feature = "updates")]
+#[tokio::test]
+async fn should_acknowledge_only_the_claimed_distribution_batch() {
+    use mp_sdk_core::mini_updates::events::{DistEvent, EventFlush};
+
+    // given
+    let fixture = AppBindingFixture::new().await;
+    let queue = fixture.sdk.event_queue(&fixture.app_id).unwrap();
+    let event = |id: &str| DistEvent {
+        app_id: fixture.app_id.clone(),
+        event_id: Some(id.into()),
+        locale: "zh-CN".into(),
+        reason: None,
+        scene: "1001".into(),
+        ts: chrono::Utc::now().to_rfc3339(),
+        r#type: "launch".into(),
+        version_code: 1,
+    };
+    queue.enqueue(vec![event("old")]).await.unwrap();
+    let flush = || fixture.sdk.flush_events(&fixture.app_id, "4", "ios");
+    let invalid_ack = async {
+        let sent = exchange(
+            &fixture.server,
+            "/v1/dist/events",
+            &fixture.host,
+            &fixture.signing_key,
+            json!({"accepted": 0, "dropped": 0}),
+        )
+        .await;
+        assert_eq!(sent.body["events"].as_array().unwrap().len(), 1);
+        assert_eq!(sent.body["events"][0]["event_id"], "old");
+    };
+
+    // when
+    let (invalid, ()) = tokio::time::timeout(Duration::from_secs(3), async {
+        tokio::join!(flush(), invalid_ack)
+    })
+    .await
+    .unwrap();
+    assert!(matches!(
+        invalid,
+        Err(mp_sdk_core::SdkError::SerializationError(_))
+    ));
+    assert_eq!(queue.pending_count().await.unwrap(), 1);
+    let peer = async {
+        let (mut stream, _, bytes) = read_request(&fixture.server, "/v1/dist/events").await;
+        let request: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(request["events"][0]["event_id"], "old");
+        assert!(matches!(
+            flush().await.unwrap(),
+            EventFlush::Deferred { .. }
+        ));
+        assert_eq!(
+            queue
+                .enqueue(vec![event("arrived-in-flight")])
+                .await
+                .unwrap(),
+            2
+        );
+        reply(
+            &mut stream,
+            "200 OK",
+            json!({"code": 0, "data": {"accepted": 1, "dropped": 0}}),
+        )
+        .await;
+    };
+    let (accepted, ()) = tokio::time::timeout(Duration::from_secs(3), async {
+        tokio::join!(flush(), peer)
+    })
+    .await
+    .unwrap();
+
+    // then
+    assert_eq!(
+        accepted.unwrap(),
+        EventFlush::Delivered {
+            accepted: 1,
+            dropped: 0
+        }
+    );
+    assert_eq!(queue.pending_count().await.unwrap(), 1);
+    let peer = async {
+        let sent = exchange(
+            &fixture.server,
+            "/v1/dist/events",
+            &fixture.host,
+            &fixture.signing_key,
+            json!({"accepted": 0, "dropped": 1}),
+        )
+        .await;
+        assert_eq!(sent.body["events"].as_array().unwrap().len(), 1);
+        assert_eq!(sent.body["events"][0]["event_id"], "arrived-in-flight");
+    };
+    let (dropped, ()) = tokio::time::timeout(Duration::from_secs(3), async {
+        tokio::join!(flush(), peer)
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        dropped.unwrap(),
+        EventFlush::Delivered {
+            accepted: 0,
+            dropped: 1
+        }
+    );
+    assert_eq!(queue.pending_count().await.unwrap(), 0);
+    assert_eq!(flush().await.unwrap(), EventFlush::Empty);
+}
+
 /// A bound app applies the signed launch allowlist before sending one developer request.
 #[cfg(all(feature = "updates", feature = "request"))]
 #[tokio::test]

@@ -686,6 +686,8 @@ let pending = queue.enqueue(vec![DistEvent {
 }]).await?;
 ```
 
+`sdk.flush_events(app_id, dimina_version, os_version).await` 发送一批带宿主签名的 `dist.events.batch`，每批至多 500 条及 1 MiB。发送租约在同一队列的各个句柄间协调。服务器确认覆盖所有已提交条目后才删除这些事件，新入队的事件继续保留。1005 将 `Retry-After` 的截止时间写入队列，在截止时间前调用得到 `EventFlush::Deferred`。HTTP 请求超时或回执不完整时保留原事件 ID。
+
 ### Rust 宿主受信请求
 
 已绑定的 Rust 宿主可用 `AppSession::trusted_request` 读取当前启动票据的 `request` 能力及域名白名单。主机名和 HTTPS 端口须匹配，通配符只匹配一层子域名。指定 OAuth scope 时由 SDK 下发自用 Bearer。仅开发者的 401 Bearer `invalid_token` 挑战触发一次刷新与重发。开发者请求返回实际 HTTP 状态，传输失败返回 9001，超过截止时间返回 9002，响应上限 10 MiB。

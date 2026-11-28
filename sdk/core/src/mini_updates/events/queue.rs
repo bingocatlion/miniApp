@@ -73,7 +73,7 @@ impl AppEventQueue {
 
     /// Runs a local state transition on the SDK's executor.
     #[cfg(not(target_arch = "wasm32"))]
-    async fn transact<T: Send + 'static>(
+    pub(super) async fn transact<T: Send + 'static>(
         &self,
         write: bool,
         apply: impl FnOnce(&mut PendingEvents) -> SdkResult<T> + Send + 'static,
@@ -87,7 +87,7 @@ impl AppEventQueue {
 
     /// Runs a local state transition in the browser's IndexedDB transaction.
     #[cfg(target_arch = "wasm32")]
-    async fn transact<T>(
+    pub(super) async fn transact<T>(
         &self,
         write: bool,
         apply: impl FnOnce(&mut PendingEvents) -> SdkResult<T>,
@@ -96,11 +96,21 @@ impl AppEventQueue {
     }
 }
 
-/// The persisted event array in FIFO order.
+/// The persisted event array in FIFO order and its current delivery fence.
 #[derive(Default, Serialize, Deserialize)]
-#[serde(transparent)]
 pub(super) struct PendingEvents {
-    records: VecDeque<DistEventsBatchRequestEvents>,
+    pub(super) records: VecDeque<DistEventsBatchRequestEvents>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) attempt: Option<Attempt>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) retry_at: Option<chrono::DateTime<chrono::Utc>>,
+}
+
+/// A bounded lease serializing sends across handles and SDK instances using the same storage.
+#[derive(Clone, Copy, Serialize, Deserialize)]
+pub(super) struct Attempt {
+    pub(super) id: uuid::Uuid,
+    pub(super) expires_at: chrono::DateTime<chrono::Utc>,
 }
 
 impl PendingEvents {
@@ -144,7 +154,7 @@ impl PendingEvents {
 }
 
 /// Counts the exact serialized queue payload, independent of filesystem and database overhead.
-fn encoded_len(value: &impl Serialize) -> SdkResult<usize> {
+pub(super) fn encoded_len(value: &impl Serialize) -> SdkResult<usize> {
     serde_json::to_vec(value)
         .map(|bytes| bytes.len())
         .map_err(|_| SdkError::SerializationError("distribution event".into()))
@@ -191,7 +201,7 @@ mod tests {
         assert!(matches!(failure, Err(SdkError::InvalidInput(_))));
         assert_eq!(queue.records.len(), 1);
         assert_eq!(queue.records[0].event_id.as_deref(), Some("fixture-2"));
-        assert!(encoded_len(&queue).unwrap() <= EVENT_QUEUE_MAX_BYTES);
+        assert!(encoded_len(&queue.records).unwrap() <= EVENT_QUEUE_MAX_BYTES);
     }
 
     /// Reopening the native database restores pending counts without sharing adjacent applications.

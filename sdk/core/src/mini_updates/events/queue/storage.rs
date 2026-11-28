@@ -2,11 +2,14 @@
 
 use std::path::{Path, PathBuf};
 
-use super::PendingEvents;
+use super::{encoded_len, PendingEvents, EVENT_QUEUE_MAX_BYTES, EVENT_QUEUE_MAX_ENTRIES};
 use crate::{SdkError, SdkResult};
 
 #[cfg(target_arch = "wasm32")]
 const TABLE: &str = "event_queues";
+
+// Only the bounded lease and retry metadata sit outside the 2 MiB event payload.
+const STORAGE_MAX_BYTES: usize = EVENT_QUEUE_MAX_BYTES + 512;
 
 #[derive(Clone)]
 pub(super) struct Store {
@@ -114,7 +117,7 @@ impl Store {
                 .transpose()?;
             if bytes
                 .as_ref()
-                .is_some_and(|value| value.length() as usize > super::EVENT_QUEUE_MAX_BYTES)
+                .is_some_and(|value| value.length() as usize > STORAGE_MAX_BYTES)
             {
                 return Err(unavailable());
             }
@@ -147,11 +150,21 @@ fn decode(bytes: Option<&[u8]>) -> SdkResult<PendingEvents> {
     let Some(bytes) = bytes else {
         return Ok(PendingEvents::default());
     };
-    if bytes.len() > super::EVENT_QUEUE_MAX_BYTES {
+    if bytes.len() > STORAGE_MAX_BYTES {
         return Err(unavailable());
     }
-    let pending: PendingEvents = serde_json::from_slice(bytes).map_err(|_| unavailable())?;
-    if pending.records.len() > super::EVENT_QUEUE_MAX_ENTRIES {
+    // The original queue encoded only the FIFO array.
+    let pending = if bytes.starts_with(b"[") {
+        PendingEvents {
+            records: serde_json::from_slice(bytes).map_err(|_| unavailable())?,
+            ..PendingEvents::default()
+        }
+    } else {
+        serde_json::from_slice(bytes).map_err(|_| unavailable())?
+    };
+    if pending.records.len() > EVENT_QUEUE_MAX_ENTRIES
+        || encoded_len(&pending.records)? > EVENT_QUEUE_MAX_BYTES
+    {
         return Err(unavailable());
     }
     Ok(pending)
@@ -160,7 +173,7 @@ fn decode(bytes: Option<&[u8]>) -> SdkResult<PendingEvents> {
 /// Checks the byte limit again before storing an updated snapshot.
 fn encode(pending: &PendingEvents) -> SdkResult<Vec<u8>> {
     let payload = serde_json::to_vec(pending).map_err(|_| unavailable())?;
-    if payload.len() > super::EVENT_QUEUE_MAX_BYTES {
+    if payload.len() > STORAGE_MAX_BYTES {
         return Err(unavailable());
     }
     Ok(payload)
@@ -169,4 +182,26 @@ fn encode(pending: &PendingEvents) -> SdkResult<Vec<u8>> {
 /// Returns a storage failure without leaking event or environment data.
 pub(super) fn unavailable() -> SdkError {
     SdkError::StorageError("distribution event queue unavailable".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Queued IDs survive upgrading the original array-only snapshot.
+    #[test]
+    fn should_reopen_existing_array_only_event_snapshots() {
+        // given
+        let previous = br#"[{"app_id":"fixture-app","event_id":"stable-id","locale":"zh-CN","scene":"1001","ts":"2026-11-28T00:00:00Z","type":"launch","version_code":1}]"#;
+
+        // when
+        let pending = decode(Some(previous)).unwrap();
+        let next = encode(&pending).unwrap();
+        let reopened = decode(Some(&next)).unwrap();
+
+        // then
+        assert_eq!(reopened.records[0].event_id.as_deref(), Some("stable-id"));
+        assert!(reopened.attempt.is_none());
+        assert!(reopened.retry_at.is_none());
+    }
 }

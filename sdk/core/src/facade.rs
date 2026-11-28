@@ -146,6 +146,17 @@ impl MpSdk {
         request: &M::Req,
         device_proof: &[(&'static str, &str)],
     ) -> SdkResult<M::Resp> {
+        self.send_host::<M>(request, device_proof)
+            .await?
+            .decode::<M>()
+    }
+
+    /// Issues a signed request and preserves the reply's transport metadata for callers.
+    pub(crate) async fn send_host<M: MethodSpec>(
+        &self,
+        request: &M::Req,
+        device_proof: &[(&'static str, &str)],
+    ) -> SdkResult<crate::platform_http::PlatformReply> {
         let origin = match (M::METHOD, M::SURFACE, M::PATH_PARAMS.is_empty()) {
             (HttpMethod::Post, Surface::Dist, true) => &self.dist,
             (HttpMethod::Post, Surface::Oauth, true) => self.auth(),
@@ -187,14 +198,32 @@ impl MpSdk {
         headers.extend_from_slice(device_proof);
         tracing::debug!(method = M::ID, "sending signed platform request");
         #[cfg(not(target_arch = "wasm32"))]
-        let response = origin.post(endpoint, &headers, body, self.runtime()).await;
+        let reply = origin.post(endpoint, &headers, body, self.runtime()).await;
         #[cfg(target_arch = "wasm32")]
-        let response = origin.post(endpoint, &headers, body).await;
-        let (status, body) = response?;
+        let reply = origin.post(endpoint, &headers, body).await;
+        reply
+    }
+}
+
+/// Computes the serialized size including the signed request ID's fixed UUID representation.
+#[cfg(feature = "updates")]
+pub(crate) fn signed_post_size(request: &impl Serialize) -> SdkResult<usize> {
+    serde_json::to_vec(&SignedPost {
+        request_id: "00000000-0000-0000-0000-000000000000",
+        request,
+    })
+    .map(|body| body.len())
+    .map_err(|_| SdkError::SerializationError("signed distribution request".into()))
+}
+
+impl crate::platform_http::PlatformReply {
+    /// Applies the catalog envelope without discarding HTTP metadata before callers inspect it.
+    pub(crate) fn decode<M: MethodSpec>(&self) -> SdkResult<M::Resp> {
+        let status = self.status;
         let unexpected_status =
             || SdkError::NetworkError(format!("platform method {} returned HTTP {status}", M::ID));
         let invalid_response = || SdkError::SerializationError(M::ID.into());
-        let envelope: Envelope<M::Resp> = serde_json::from_slice(&body).map_err(|_| {
+        let envelope: Envelope<M::Resp> = serde_json::from_slice(&self.body).map_err(|_| {
             if (200..300).contains(&status) {
                 invalid_response()
             } else {

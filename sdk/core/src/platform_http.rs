@@ -9,6 +9,14 @@ use crate::{SdkError, SdkResult};
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// Raw result of a signed platform request.
+pub(crate) struct PlatformReply {
+    pub(crate) status: u16,
+    pub(crate) body: Zeroizing<Vec<u8>>,
+    #[cfg(feature = "updates")]
+    pub(crate) retry_after: Option<String>,
+}
+
 /// Connection settings and client bound to a validated platform origin.
 pub(crate) struct PlatformOrigin {
     url: Url,
@@ -53,7 +61,7 @@ impl PlatformOrigin {
         headers: &[(&'static str, &str)],
         body: Zeroizing<Vec<u8>>,
         runtime: &tokio::runtime::Handle,
-    ) -> SdkResult<(u16, Zeroizing<Vec<u8>>)> {
+    ) -> SdkResult<PlatformReply> {
         use reqwest::header::HeaderValue;
         use tokio_util::task::AbortOnDropHandle;
 
@@ -73,8 +81,19 @@ impl PlatformOrigin {
         AbortOnDropHandle::new(runtime.spawn(async move {
             let response = request.send().await.map_err(|_| transport_error())?;
             let status = response.status().as_u16();
+            #[cfg(feature = "updates")]
+            let retry_after = response
+                .headers()
+                .get(reqwest::header::RETRY_AFTER)
+                .and_then(|value| value.to_str().ok())
+                .map(str::to_owned);
             let bytes = response.bytes().await.map_err(|_| transport_error())?;
-            Ok((status, Zeroizing::new(bytes.to_vec())))
+            Ok(PlatformReply {
+                status,
+                body: Zeroizing::new(bytes.to_vec()),
+                #[cfg(feature = "updates")]
+                retry_after,
+            })
         }))
         .await
         .map_err(|_| transport_error())?
@@ -87,7 +106,7 @@ impl PlatformOrigin {
         url: Url,
         headers: &[(&'static str, &str)],
         body: Zeroizing<Vec<u8>>,
-    ) -> SdkResult<(u16, Zeroizing<Vec<u8>>)> {
+    ) -> SdkResult<PlatformReply> {
         use wasm_bindgen::JsCast;
         use wasm_bindgen_futures::JsFuture;
         use web_sys::{
@@ -119,10 +138,12 @@ impl PlatformOrigin {
             let bytes = JsFuture::from(response.array_buffer().map_err(|_| transport_error())?)
                 .await
                 .map_err(|_| transport_error())?;
-            Ok((
-                response.status(),
-                Zeroizing::new(js_sys::Uint8Array::new(&bytes).to_vec()),
-            ))
+            Ok(PlatformReply {
+                status: response.status(),
+                body: Zeroizing::new(js_sys::Uint8Array::new(&bytes).to_vec()),
+                #[cfg(feature = "updates")]
+                retry_after: response.headers().get("retry-after").ok().flatten(),
+            })
         })
         .await
         .map_err(|_| SdkError::Timeout)?

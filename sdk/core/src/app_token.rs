@@ -343,9 +343,10 @@ async fn post(
         ("content-type", content_type),
     ];
     #[cfg(not(target_arch = "wasm32"))]
-    return origin.post(url, &headers, body, sdk.runtime()).await;
+    let reply = origin.post(url, &headers, body, sdk.runtime()).await?;
     #[cfg(target_arch = "wasm32")]
-    return origin.post(url, &headers, body).await;
+    let reply = origin.post(url, &headers, body).await?;
+    Ok((reply.status, reply.body))
 }
 
 #[derive(Deserialize)]
