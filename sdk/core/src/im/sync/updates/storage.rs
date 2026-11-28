@@ -31,6 +31,42 @@ pub trait UpdatesWriteBatch: Send {
     async fn apply(&mut self, storage: &dyn UpdatesStorage) -> Result<()>;
 }
 
+/// Returns an owned batch and its computed output only after the backend commits it.
+pub(super) async fn commit_owned_batch<B: UpdatesWriteBatch + 'static>(
+    storage: &dyn UpdatesStorage,
+    batch: B,
+) -> Result<Option<B>> {
+    let (result, mut receive) = tokio::sync::oneshot::channel();
+    let batch = BatchWithResult {
+        pending: Some((batch, result)),
+    };
+    if !storage.try_commit_owned_batch(Box::new(batch)).await? {
+        return Ok(None);
+    }
+    receive.try_recv().map(Some).map_err(|error| {
+        SdkError::InternalError(format!("updates batch committed without a result: {error}"))
+    })
+}
+
+/// Carries the changes a batch made to its own result across the storage trait boundary.
+struct BatchWithResult<B> {
+    pending: Option<(B, tokio::sync::oneshot::Sender<B>)>,
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), async_trait)]
+#[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
+impl<B: UpdatesWriteBatch + 'static> UpdatesWriteBatch for BatchWithResult<B> {
+    /// Computes the output while applying the writes to the transaction view.
+    async fn apply(&mut self, storage: &dyn UpdatesStorage) -> Result<()> {
+        let (mut batch, result) = self
+            .pending
+            .take()
+            .ok_or_else(|| SdkError::InternalError("updates batch was applied twice".into()))?;
+        batch.apply(storage).await?;
+        result.send(batch).map_err(|_| SdkError::OperationCancelled)
+    }
+}
+
 /// Updates 专用本地存储 trait
 ///
 /// 约 50 个方法，分为 7 个逻辑分组。
@@ -41,6 +77,11 @@ pub trait UpdatesStorage: Send + Sync {
     /// Runs and commits a batch atomically. Unsupported backends return `false` without applying it.
     async fn try_commit_batch(&self, _batch: &mut dyn UpdatesWriteBatch) -> Result<bool> {
         Ok(false)
+    }
+
+    /// Runs an owned batch atomically, allowing the backend to move it to another thread.
+    async fn try_commit_owned_batch(&self, mut batch: Box<dyn UpdatesWriteBatch>) -> Result<bool> {
+        self.try_commit_batch(batch.as_mut()).await
     }
 
     /// 当前存储实例绑定的 app_id 隔离域。

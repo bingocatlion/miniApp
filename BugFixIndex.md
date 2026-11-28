@@ -291,3 +291,4 @@
 | 2026-11-29 | BF-20261129-06 | 高层文件缓存索引等待 SQLite 锁时阻塞执行器 | `file::FileManager` | 索引查询和本地缓存操作在异步线程直接执行 | 真实 SQLite 独占锁、磁盘缓存对账和临时明文测试 | [详情](docs/bugfix/BugFix-20261129-file-cache-index-workers.md) |
 | 2026-11-29 | BF-20261129-07 | 下载到本地路径在首个完整分片后提前完成 | `file::FileManager` 下载队列 | 当前偏移被当作文件总长，磁盘操作阻塞执行器 | 多分片、旧检查点、异常范围、暂停及 `.part` 目标 | [详情](docs/bugfix/BugFix-20261129-native-path-download-resume.md) |
 | 2026-11-29 | BF-20261129-08 | IM SQLite 游标写入等待数据库锁时阻塞执行器 | `RusqliteUpdatesStorage` | 异步接口直接执行同步 SQL | 单线程真实写锁、64 位游标和 Wire2 批量回滚 | [详情](docs/bugfix/BugFix-20261129-im-sqlite-workers.md) |
+| 2026-11-29 | BF-20261129-09 | IM SQLite 批量事务等待外部写锁时阻塞执行器 | Wire2 历史页和会话快照 | 批次借用调用方数据，事务在调用线程执行 | 单线程写锁、取消后零变更及 Wire2 快照与历史合同 | [详情](docs/bugfix/BugFix-20261129-im-sqlite-batch-workers.md) |

@@ -10,7 +10,7 @@ use super::envelope_history::{require_ready_generation, HistoryBatch, HistoryQue
 use super::envelope_reset::{InvalidateCache, ResetInboxPosition, SaveBaseline};
 use super::envelope_sync;
 use super::pending_queue::PendingUpdateQueue;
-use super::storage::{UpdatesStorage, UpdatesWriteBatch};
+use super::storage::{commit_owned_batch, UpdatesStorage, UpdatesWriteBatch};
 use super::types::*;
 use super::update_applier;
 use crate::errors::SdkError;
@@ -930,15 +930,15 @@ impl UpdatesSyncManager {
             .await?;
         let page = MessagesGetHistoryResponse::decode(bytes.as_slice())
             .map_err(|error| SdkError::Serialization(error.to_string()))?;
-        let mut batch = HistoryBatch::new(&scope, &query, page, revision)?;
+        let batch = HistoryBatch::new(&scope, &query, page, revision)?;
         let _commit = self.account_commit.lock().await;
         self.check_cache_scope(&scope)?;
         self.check_transport_scope(Some(&scope))?;
-        if !self.storage.try_commit_batch(&mut batch).await? {
-            return Err(SdkError::InternalError(
-                "Wire2 history requires atomic updates storage".into(),
-            ));
-        }
+        let batch = commit_owned_batch(self.storage.as_ref(), batch)
+            .await?
+            .ok_or_else(|| {
+                SdkError::InternalError("Wire2 history requires atomic updates storage".into())
+            })?;
         self.check_transport_scope(Some(&scope))?;
         self.check_cache_scope(&scope)?;
         require_ready_generation(self.storage.as_ref(), &scope, revision.generation).await?;
@@ -2478,8 +2478,8 @@ impl UpdatesSyncManager {
                 return Ok(DialogPageResult::Retry);
             }
         }
-        let mut batch = dialog_snapshot::SnapshotBatch {
-            scope,
+        let batch = dialog_snapshot::SnapshotBatch {
+            scope: scope.clone(),
             owner_id,
             requested_cursor,
             generation,
@@ -2487,11 +2487,19 @@ impl UpdatesSyncManager {
             events: Vec::new(),
             retry: false,
         };
-        if !self.storage.try_commit_batch(&mut batch).await? {
-            return Err(SdkError::InternalError(
-                "dialog snapshot requires atomic updates storage".into(),
-            ));
+        let batch = commit_owned_batch(self.storage.as_ref(), batch)
+            .await?
+            .ok_or_else(|| {
+                SdkError::InternalError("dialog snapshot requires atomic updates storage".into())
+            })?;
+        if !self.dialog_page_is_current(mode)
+            || session
+                .as_ref()
+                .is_some_and(|session| !self.is_wire2_session_current(session))
+        {
+            return Ok(DialogPageResult::Suspended);
         }
+        self.check_transport_scope(Some(scope))?;
         if batch.retry {
             debug!(
                 app_id = scope.app_id,

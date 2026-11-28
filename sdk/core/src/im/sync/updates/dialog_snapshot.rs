@@ -103,8 +103,8 @@ fn validated_peer(item: &DialogItem, owner_id: i64) -> Result<i64> {
 }
 
 /// A server page and its continuation, staged and committed with the changed dialogs.
-pub(super) struct SnapshotBatch<'a> {
-    pub scope: &'a EnvelopeSyncScope,
+pub(super) struct SnapshotBatch {
+    pub scope: EnvelopeSyncScope,
     pub owner_id: i64,
     pub requested_cursor: Option<String>,
     pub generation: u64,
@@ -115,11 +115,11 @@ pub(super) struct SnapshotBatch<'a> {
 
 #[cfg_attr(not(target_arch = "wasm32"), async_trait::async_trait)]
 #[cfg_attr(target_arch = "wasm32", async_trait::async_trait(?Send))]
-impl UpdatesWriteBatch for SnapshotBatch<'_> {
+impl UpdatesWriteBatch for SnapshotBatch {
     /// Commits the page only if another client has not already moved its saved continuation.
     async fn apply(&mut self, storage: &dyn UpdatesStorage) -> Result<()> {
         let progress = storage
-            .get_envelope_dialog_record(self.scope, PROGRESS_KEY)
+            .get_envelope_dialog_record(&self.scope, PROGRESS_KEY)
             .await?;
         if progress.as_ref().map_or(0, |record| record.generation) != self.generation
             || progress
@@ -136,7 +136,7 @@ impl UpdatesWriteBatch for SnapshotBatch<'_> {
             .ok_or_else(|| SdkError::Serialization("missing dialog snapshot state".into()))?;
         // A fresh peer may only have cached the racing push, without its historical unread count.
         if storage
-            .get_envelope_sync_state(self.scope)
+            .get_envelope_sync_state(&self.scope)
             .await?
             .is_some_and(|local| local.pts > state.pts)
         {
@@ -154,7 +154,7 @@ impl UpdatesWriteBatch for SnapshotBatch<'_> {
             if let Some(top) = item.top_message.as_ref() {
                 envelope_history::apply_point(
                     storage,
-                    self.scope,
+                    &self.scope,
                     peer_id,
                     self.owner_id,
                     top,
@@ -165,7 +165,7 @@ impl UpdatesWriteBatch for SnapshotBatch<'_> {
             let mut pts = state.pts;
             let mut seq = state.seq;
             if let Some(old) = storage
-                .get_envelope_dialog_record(self.scope, peer_id)
+                .get_envelope_dialog_record(&self.scope, peer_id)
                 .await?
             {
                 merge(&mut item, pts, seq, &old);
@@ -179,12 +179,12 @@ impl UpdatesWriteBatch for SnapshotBatch<'_> {
                 ..Default::default()
             };
             storage
-                .save_envelope_dialog_record(self.scope, peer_id, &record)
+                .save_envelope_dialog_record(&self.scope, peer_id, &record)
                 .await?;
-            if let Some(mut dialog) = local_dialog(&record, self.scope, self.owner_id) {
+            if let Some(mut dialog) = local_dialog(&record, &self.scope, self.owner_id) {
                 dialog_pin::project_dm_pin_after(
                     storage,
-                    self.scope,
+                    &self.scope,
                     self.owner_id,
                     &mut dialog,
                     seq,
@@ -195,7 +195,7 @@ impl UpdatesWriteBatch for SnapshotBatch<'_> {
         }
         storage
             .save_envelope_dialog_record(
-                self.scope,
+                &self.scope,
                 PROGRESS_KEY,
                 &EnvelopeDialogRecord {
                     next_cursor: std::mem::take(&mut self.page.next_cursor),

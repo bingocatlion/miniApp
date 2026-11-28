@@ -20,6 +20,7 @@ use parking_lot::{MappedMutexGuard, MutexGuard};
 use prost::Message;
 use rusqlite::{params, OptionalExtension};
 use std::sync::Arc;
+use tokio_util::sync::CancellationToken;
 
 /// Native 平台 Updates 存储（rusqlite）
 pub struct RusqliteUpdatesStorage {
@@ -139,6 +140,37 @@ impl RusqliteUpdatesStorage {
         })
         .await
         .map_err(|error| SdkError::StorageError(format!("IM SQLite task failed: {error}")))?
+    }
+
+    /// Applies storage-only operations to one connection and rolls back on every early exit.
+    fn commit_batch(
+        &self,
+        batch: &mut dyn UpdatesWriteBatch,
+        cancellation: &CancellationToken,
+    ) -> Result<bool> {
+        if cancellation.is_cancelled() {
+            return Err(SdkError::OperationCancelled);
+        }
+        let transaction = BatchTransaction::begin(self)?;
+        if cancellation.is_cancelled() {
+            return Err(SdkError::OperationCancelled);
+        }
+        // SQLite operations complete synchronously on the transaction view. A pending
+        // future depends on something external, so drop it and roll back the transaction.
+        batch
+            .apply(&transaction.storage)
+            .now_or_never()
+            .ok_or_else(|| {
+                SdkError::InternalError(
+                    "SQLite updates batch suspended outside its transaction".into(),
+                )
+            })??;
+        if cancellation.is_cancelled() {
+            return Err(SdkError::OperationCancelled);
+        }
+        transaction.commit()?;
+        tracing::debug!(app_id = self.app_id, "committed SQLite updates batch");
+        Ok(true)
     }
 
     fn run_pending_migrations(&self) -> Result<()> {
@@ -361,20 +393,15 @@ impl UpdatesStorage for RusqliteUpdatesStorage {
             Some(gate) => Some(gate.lock().await),
             None => None,
         };
-        let transaction = BatchTransaction::begin(self)?;
-        // SQLite operations complete synchronously. A pending future would hold the write lock
-        // across an external suspension, so drop it and roll the transaction back.
-        batch
-            .apply(&transaction.storage)
-            .now_or_never()
-            .ok_or_else(|| {
-                SdkError::InternalError(
-                    "SQLite updates batch suspended outside its transaction".into(),
-                )
-            })??;
-        transaction.commit()?;
-        tracing::debug!(app_id = self.app_id, "committed SQLite updates batch");
-        Ok(true)
+        self.commit_batch(batch, &CancellationToken::new())
+    }
+
+    /// Runs the complete SQLite transaction on a blocking worker.
+    async fn try_commit_owned_batch(&self, mut batch: Box<dyn UpdatesWriteBatch>) -> Result<bool> {
+        let cancellation = CancellationToken::new();
+        let _cancel_on_drop = cancellation.clone().drop_guard();
+        self.on_worker(move |storage| storage.commit_batch(batch.as_mut(), &cancellation))
+            .await
     }
 
     fn app_id(&self) -> i64 {
@@ -3355,6 +3382,99 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(restored.pts, state.pts);
+    }
+
+    /// Owns the cursor write so SQLite can run the entire transaction on a blocking worker.
+    struct CursorBatch {
+        scope: crate::wire2_config::EnvelopeSyncScope,
+        state: LocalUpdatesState,
+    }
+
+    #[async_trait::async_trait]
+    impl super::UpdatesWriteBatch for CursorBatch {
+        /// Uses the transaction view for both the cursor and acknowledgment position.
+        async fn apply(&mut self, storage: &dyn UpdatesStorage) -> super::Result<()> {
+            storage
+                .save_envelope_sync_state(&self.scope, &self.state)
+                .await?;
+            storage
+                .save_envelope_acked_qts(&self.scope, self.state.qts)
+                .await
+        }
+    }
+
+    /// Starts a transaction while another SQLite connection is holding the write lock.
+    #[tokio::test]
+    async fn should_yield_during_an_owned_sqlite_transaction() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("updates.db");
+        let storage = RusqliteUpdatesStorage::open_with_app_id(path.to_str().unwrap(), 91).unwrap();
+        let scope = crate::wire2_config::EnvelopeSyncScope {
+            app_id: 91,
+            account_ref: "acct_123".into(),
+            device_ref: "device:1".into(),
+        };
+        let state = LocalUpdatesState {
+            app_id: 91,
+            pts: (1_i64 << 53) + 1,
+            qts: 42,
+            ..Default::default()
+        };
+        let writer = rusqlite::Connection::open(path).unwrap();
+        writer.execute_batch("BEGIN IMMEDIATE").unwrap();
+        let (release, wait) = std::sync::mpsc::channel();
+        let holder = std::thread::spawn(move || {
+            let _ = wait.recv_timeout(std::time::Duration::from_secs(2));
+            writer.execute_batch("ROLLBACK").unwrap();
+        });
+        let mut commit = std::pin::pin!(storage.try_commit_owned_batch(Box::new(CursorBatch {
+            scope: scope.clone(),
+            state,
+        })));
+        tokio::select! {
+            biased;
+            result = &mut commit => panic!("batch commit finished before the executor could yield: {result:?}"),
+            _ = tokio::task::yield_now() => release.send(()).unwrap(),
+        }
+        assert!(commit.await.unwrap());
+        holder.join().unwrap();
+        assert_eq!(
+            storage.get_envelope_sync_state(&scope).await.unwrap(),
+            Some(state)
+        );
+        assert_eq!(
+            storage.get_envelope_acked_qts(&scope).await.unwrap(),
+            Some(state.qts)
+        );
+    }
+
+    /// Drops a queued transaction before the external SQLite writer releases its lock.
+    #[tokio::test]
+    async fn should_roll_back_an_owned_sqlite_transaction_cancelled_while_waiting() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("updates.db");
+        let storage = RusqliteUpdatesStorage::open_with_app_id(path.to_str().unwrap(), 91).unwrap();
+        let scope = crate::wire2_config::EnvelopeSyncScope {
+            app_id: 91,
+            account_ref: "acct_123".into(),
+            device_ref: "device:1".into(),
+        };
+        let writer = rusqlite::Connection::open(path).unwrap();
+        writer.execute_batch("BEGIN IMMEDIATE").unwrap();
+        let commit = storage.try_commit_owned_batch(Box::new(CursorBatch {
+            scope: scope.clone(),
+            state: LocalUpdatesState {
+                app_id: 91,
+                pts: 7,
+                qts: 42,
+                ..Default::default()
+            },
+        }));
+        assert!(futures::FutureExt::now_or_never(commit).is_none());
+        writer.execute_batch("ROLLBACK").unwrap();
+
+        assert_eq!(storage.get_envelope_sync_state(&scope).await.unwrap(), None);
+        assert_eq!(storage.get_envelope_acked_qts(&scope).await.unwrap(), None);
     }
 
     #[tokio::test]

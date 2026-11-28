@@ -494,25 +494,25 @@ pub(super) async fn apply_point(
         .await
 }
 
-pub(super) struct HistoryBatch<'a> {
-    scope: &'a EnvelopeSyncScope,
+pub(super) struct HistoryBatch {
+    scope: EnvelopeSyncScope,
     peer_id: i64,
     spans: Vec<Coverage>,
     pub page: MessagesGetHistoryResponse,
     revision: HistoryRevision,
 }
 
-impl<'a> HistoryBatch<'a> {
+impl HistoryBatch {
     /// Builds a batch only after the complete network page passes validation.
     pub fn new(
-        scope: &'a EnvelopeSyncScope,
+        scope: &EnvelopeSyncScope,
         query: &HistoryQuery<'_>,
         page: MessagesGetHistoryResponse,
         revision: HistoryRevision,
     ) -> Result<Self> {
         let spans = query.verified_ranges(&page)?;
         Ok(Self {
-            scope,
+            scope: scope.clone(),
             peer_id: query.peer_id,
             spans,
             page,
@@ -523,11 +523,11 @@ impl<'a> HistoryBatch<'a> {
 
 #[cfg_attr(not(target_arch = "wasm32"), async_trait::async_trait)]
 #[cfg_attr(target_arch = "wasm32", async_trait::async_trait(?Send))]
-impl UpdatesWriteBatch for HistoryBatch<'_> {
+impl UpdatesWriteBatch for HistoryBatch {
     /// Commits preserved message rows and coverage in one transaction without changing PTS or SEQ.
     async fn apply(&mut self, storage: &dyn UpdatesStorage) -> Result<()> {
-        require_ready_generation(storage, self.scope, self.revision.generation).await?;
-        let mut meta = load_meta(storage, self.scope, self.peer_id)
+        require_ready_generation(storage, &self.scope, self.revision.generation).await?;
+        let mut meta = load_meta(storage, &self.scope, self.peer_id)
             .await?
             .unwrap_or_default();
         if meta.unresolved_reply_seq != self.revision.unresolved_reply_seq {
@@ -537,12 +537,12 @@ impl UpdatesWriteBatch for HistoryBatch<'_> {
         for message in std::mem::take(&mut self.page.messages) {
             let position = message.key.as_ref().ok_or_else(invalid_page)?.conv_seq;
             messages
-                .push(upsert_message(storage, self.scope, self.peer_id, position, message).await?);
+                .push(upsert_message(storage, &self.scope, self.peer_id, position, message).await?);
         }
         meta.extend(self.page.top_conv_seq, std::mem::take(&mut self.spans));
         storage
             .save_envelope_history_record(
-                self.scope,
+                &self.scope,
                 self.peer_id,
                 META_POSITION,
                 &meta.encode_to_vec(),

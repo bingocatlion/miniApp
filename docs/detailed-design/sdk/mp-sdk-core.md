@@ -452,7 +452,7 @@ Rust 宿主需要显式选择加密模式时，可调用 `session.im_with_encryp
 
 连接认证后，SDK 为当前票据及已验证的 Wire2 账号和设备装配本地同步库。原生 SQLite 库在应用目录内，`unbind_app(app_id, false)` 清理该目录。并行票据各自拥有游标，同票据断开后再次调用 `session.im()` 从已提交的 PTS、QTS 与 SEQ 恢复。Web 构建沿用 WASM Updates 存储工厂。未启用 WASM SQLite 的构建使用内存存储。
 
-原生异步 SDK 在阻塞线程打开和迁移 IM SQLite 存储。独立的消息、会话、游标及维护操作异步取得连接访问权，然后在阻塞线程执行 SQL。直接集成存储时，宿主可在 `spawn_blocking` 中调用 `RusqliteUpdatesStorage::open_with_app_id`，再对返回的存储使用异步 `UpdatesStorage` 方法。Wire2 批量应用在同一事务连接更新业务数据及游标，批量事务的线程迁移由 F6 3.6 跟踪。
+原生异步 SDK 在阻塞线程打开和迁移 IM SQLite 存储。独立的消息、会话、游标及维护操作异步取得连接访问权，然后在阻塞线程执行 SQL。直接集成存储时，宿主可在 `spawn_blocking` 中调用 `RusqliteUpdatesStorage::open_with_app_id`，再对返回的存储使用异步 `UpdatesStorage` 方法。`try_commit_owned_batch(Box::new(batch)).await` 允许 SQLite 在同一阻塞线程执行完整事务。Wire2 历史页和会话快照使用该入口，事务提交后返回结果或发布事件。差分、实时推送和游标恢复仍由 F6 3.6 跟踪。
 
 网络中断后，同一票据调用 `session.im()` 时，SDK 重新向 Auth 取凭据。应用、账号、设备和 Noise 密钥匹配时，新握手带上一次性的 Wire2 恢复令牌及 PUSH 位置。恢复成功后，首次续期以网关确认的旧会话到期时间为准。恢复令牌过期时，网关使用同次握手附带的新凭据认证。显式断开后的下一次调用走完整认证。
 
