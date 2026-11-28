@@ -672,6 +672,13 @@ pub fn decode_video_first_frame_png(
     source_path: &Path,
     output_path: &Path,
 ) -> SdkResult<(u32, u32)> {
+    let (width, height, rgba) = decode_video_first_frame_rgba(source_path)?;
+    write_png_rgba(output_path, width, height, &rgba)?;
+    Ok((width, height))
+}
+
+/// Decodes the first frame to correctly oriented, unpremultiplied RGBA pixels.
+pub(crate) fn decode_video_first_frame_rgba(source_path: &Path) -> SdkResult<(u32, u32, Vec<u8>)> {
     let source = CString::new(source_path.to_string_lossy().as_bytes()).map_err(|_| {
         SdkError::file_operation(format!(
             "video path contains interior nul byte: {}",
@@ -740,7 +747,6 @@ pub fn decode_video_first_frame_png(
             packet.0,
             frame.0,
             stream_index,
-            output_path,
             rotation_mode,
         )
     }
@@ -4589,9 +4595,8 @@ unsafe fn decode_first_frame(
     packet: *mut AVPacket,
     frame: *mut AVFrame,
     stream_index: c_int,
-    output_path: &Path,
     rotation_mode: RotationMode,
-) -> SdkResult<(u32, u32)> {
+) -> SdkResult<(u32, u32, Vec<u8>)> {
     loop {
         let read = av_read_frame(format_context, packet);
         if read == AVERROR_EOF {
@@ -4607,10 +4612,8 @@ unsafe fn decode_first_frame(
             if send < 0 && send != AVERROR_EAGAIN {
                 return Err(ffmpeg_error("send webm packet to decoder", send));
             }
-            if let Some(dimensions) =
-                receive_first_frame(codec_context, frame, output_path, rotation_mode)?
-            {
-                return Ok(dimensions);
+            if let Some(decoded) = receive_first_frame(codec_context, frame, rotation_mode)? {
+                return Ok(decoded);
             }
         } else {
             av_packet_unref(packet);
@@ -4621,9 +4624,8 @@ unsafe fn decode_first_frame(
     if drain < 0 && drain != AVERROR_EOF {
         return Err(ffmpeg_error("drain webm decoder", drain));
     }
-    if let Some(dimensions) = receive_first_frame(codec_context, frame, output_path, rotation_mode)?
-    {
-        return Ok(dimensions);
+    if let Some(decoded) = receive_first_frame(codec_context, frame, rotation_mode)? {
+        return Ok(decoded);
     }
 
     Err(SdkError::file_operation(
@@ -4634,17 +4636,14 @@ unsafe fn decode_first_frame(
 unsafe fn receive_first_frame(
     codec_context: *mut AVCodecContext,
     frame: *mut AVFrame,
-    output_path: &Path,
     rotation_mode: RotationMode,
-) -> SdkResult<Option<(u32, u32)>> {
+) -> SdkResult<Option<(u32, u32, Vec<u8>)>> {
     loop {
         let receive = avcodec_receive_frame(codec_context, frame);
         if receive == 0 {
             let (width, height, mut rgba) = convert_frame_to_rgba(frame)?;
             unpremultiply_rgba(&mut rgba);
-            let (width, height, rgba) = rotate_rgba_frame(width, height, rgba, rotation_mode)?;
-            write_png_rgba(output_path, width, height, &rgba)?;
-            return Ok(Some((width, height)));
+            return rotate_rgba_frame(width, height, rgba, rotation_mode).map(Some);
         }
         if receive == AVERROR_EAGAIN || receive == AVERROR_EOF {
             return Ok(None);
@@ -5083,6 +5082,15 @@ fn unpremultiply_rgba(rgba: &mut [u8]) {
 }
 
 fn write_png_rgba(path: &Path, width: u32, height: u32, rgba: &[u8]) -> SdkResult<()> {
+    let png = encode_png_rgba(width, height, rgba)?;
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(map_io_error)?;
+    }
+    std::fs::write(path, png).map_err(map_io_error)
+}
+
+/// Encodes RGBA pixels using the same PNG format as cached WebM frames.
+pub(crate) fn encode_png_rgba(width: u32, height: u32, rgba: &[u8]) -> SdkResult<Vec<u8>> {
     let expected_len = usize::try_from(width)
         .ok()
         .and_then(|w| usize::try_from(height).ok().and_then(|h| w.checked_mul(h)))
@@ -5126,10 +5134,7 @@ fn write_png_rgba(path: &Path, width: u32, height: u32, rgba: &[u8]) -> SdkResul
     append_png_chunk(&mut png, b"IDAT", &compressed);
     append_png_chunk(&mut png, b"IEND", &[]);
 
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(map_io_error)?;
-    }
-    std::fs::write(path, png).map_err(map_io_error)
+    Ok(png)
 }
 
 fn zlib_store(data: &[u8]) -> Vec<u8> {

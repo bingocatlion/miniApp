@@ -6,6 +6,18 @@
 use super::*;
 
 impl FileManager {
+    /// Runs native codec work without occupying an async executor thread.
+    #[cfg(all(feature = "ffmpeg-linked", not(target_arch = "wasm32")))]
+    pub(super) async fn run_native_media<T: Send + 'static>(
+        operation: impl FnOnce() -> SdkResult<T> + Send + 'static,
+    ) -> SdkResult<T> {
+        tokio::task::spawn_blocking(operation)
+            .await
+            .map_err(|error| {
+                SdkError::file_operation(format!("native media worker failed: {error}"))
+            })?
+    }
+
     /// Resolves media task source.
     #[cfg(all(feature = "ffmpeg-linked", not(target_arch = "wasm32")))]
     pub(super) async fn resolve_media_task_source(

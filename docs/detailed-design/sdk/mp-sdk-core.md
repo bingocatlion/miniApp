@@ -725,6 +725,8 @@ Rust `FileManager` 以应用作用域打开传输任务存储。单队列最多�
 
 原生 `decode_cached_webm_first_frame_png`、`decode_cached_webm_frame_sequence_json` 和 `decode_cached_webm_rgba_frame_sequence_json` 在阻塞线程使用同一个缓存访问锁检查和生成派生内容。首帧返回 PNG 文件路径，序列接口返回现有清单 JSON。启用 `ffmpeg-linked` 时，缓存未命中会在该线程解码、写入并登记派生记录。
 
+启用原生 `ffmpeg-linked` 后，媒体任务 `probe` 和 `extract_thumbnail` 在线程池使用本地或缓存源。缩略图支持 PNG 和 JPEG，成功时返回派生文件 ID、路径及尺寸。`cancel_media_task` 在图片发布开始前取消时保留原目标，任务保留 `Cancelled` 状态。
+
 `RusqliteSdkStorage::new_with_app_id` 在阻塞线程打开数据库并迁移，SDK 存储的异步方法先等待同一连接的访问权，再执行 SQL。传输任务、分片会话、资源任务和文件发送记录分别在各自的存储实例内串行更新索引，恢复时清理尚未写入对应记录的索引条目。
 
 ```rust

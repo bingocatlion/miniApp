@@ -57,6 +57,7 @@
   - Wire2 收件箱页、QTS 回退、缓存失效和基线替换已使用自有批次。真实写锁回归验证取消等待后持久游标和恢复状态一致。原生媒体及 WASM 分块继续跟踪。 [回归记录](../../../docs/bugfix/BugFix-20261129-wire2-recovery-workers.md)
   - 原生 PNG/JPEG 缓存裁剪和压缩的读取、编解码及写入已移到阻塞线程。真实管道回归验证等待期间可调度其他任务，并核对派生尺寸和缓存索引。原生视频与 WASM 分块继续跟踪。 [回归记录](../../../docs/bugfix/BugFix-20261129-native-image-workers.md)
   - 原生 WebM 首帧、PNG 与 RGBA 序列的缓存读取、解码、清单和索引写入使用阻塞线程。真实管道覆盖两种缓存清单，链接 FFmpeg 的验收覆盖 VP9 派生。媒体任务和 WASM 分块继续跟踪。 [回归记录](../../../docs/bugfix/BugFix-20261129-native-webm-cache-workers.md)
+  - 原生视频探测和 PNG/JPEG 缩略图迁移到阻塞线程。真实 VP9 管道验证等待让出、缩略图尺寸和缓存索引、取消时保留原目标。视频编辑、上传预处理、合成与 WASM 分块继续跟踪。 [回归记录](../../../docs/bugfix/BugFix-20261129-native-video-preview-workers.md)
 - [ ] 3.7 `shutdown` 5 秒有界等待并把未完成上传写回持久队列；验证 `should_persist_pending_uploads_when_shutdown` 通过
 - [ ] 3.8 CI 门禁：`grep -R "block_on" sdk/core/src sdk/bindings-*/src` 零命中，命中即失败；验证故意引入 `block_on` 的测试 PR 被拦截
 - [ ] 3.9 debug 构建禁止线程同步等待断言、release 返回 9030；验证 `should_return_9030_when_sync_wait_on_main_thread`（release）通过

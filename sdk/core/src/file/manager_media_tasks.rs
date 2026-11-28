@@ -54,15 +54,21 @@ impl FileManager {
         let completed = self
             .execute_media_task(task, request, progress_listener, &cancellation_token)
             .await;
+        let completed = {
+            let mut tasks = self.media_tasks.write().await;
+            let terminal = tasks
+                .get(&task_id)
+                .filter(|task| task.status == MediaTaskStatus::Cancelled)
+                .cloned()
+                .unwrap_or(completed);
+            tasks.insert(task_id.clone(), terminal.clone());
+            terminal
+        };
         self.media_task_cancellations
             .lock()
             .expect("media task cancellations mutex poisoned")
             .remove(&task_id);
         notify_optional_progress(progress_listener, 100, 100);
-        self.media_tasks
-            .write()
-            .await
-            .insert(task_id, completed.clone());
         Ok(completed)
     }
 
@@ -103,15 +109,6 @@ impl FileManager {
 
     /// Cancel a media task snapshot that has not completed yet.
     pub async fn cancel_media_task(&self, task_id: &str) -> SdkResult<()> {
-        if let Some(token) = self
-            .media_task_cancellations
-            .lock()
-            .expect("media task cancellations mutex poisoned")
-            .get(task_id)
-            .cloned()
-        {
-            token.cancel();
-        }
         let mut tasks = self.media_tasks.write().await;
         let task = tasks
             .get_mut(task_id)
@@ -122,9 +119,17 @@ impl FileManager {
         ) {
             return Ok(());
         }
-        task.status = MediaTaskStatus::Cancelled;
-        task.error = Some("media task cancelled".to_string());
-        task.updated_at_ms = crate::media::now_ms();
+        if let Some(token) = self
+            .media_task_cancellations
+            .lock()
+            .expect("media task cancellations mutex poisoned")
+            .get(task_id)
+        {
+            token.cancel();
+        }
+        *task = task
+            .clone()
+            .cancel("media task cancelled", crate::media::now_ms());
         Ok(())
     }
 
@@ -145,13 +150,14 @@ impl FileManager {
                 Err(error) => task.fail(error.to_string(), crate::media::now_ms()),
             },
             "extract_thumbnail" => {
-                match self.execute_extract_thumbnail_media_task(&request).await {
+                match self.execute_extract_thumbnail_media_task(&request, cancellation_token).await {
                     Ok(output) => task.complete(
                         Some(output.file_id),
                         Some(output.local_path),
                         Some(output.result_json),
                         crate::media::now_ms(),
                     ),
+                    Err(SdkError::OperationCancelled) => task.cancel("media task cancelled", crate::media::now_ms()),
                     Err(error) => task.fail(error.to_string(), crate::media::now_ms()),
                 }
             }
@@ -281,18 +287,19 @@ impl FileManager {
         }
     }
 
-    /// Executes extract thumbnail media task.
+    /// Decodes and encodes the preview before publishing a thumbnail and its cache entry.
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) async fn execute_extract_thumbnail_media_task(
         &self,
         request: &MediaTaskRequest,
+        cancellation_token: &CancellationToken,
     ) -> SdkResult<MediaThumbnailOutput> {
-        #[cfg(not(all(feature = "ffmpeg-linked", not(target_arch = "wasm32"))))]
+        #[cfg(not(feature = "ffmpeg-linked"))]
         {
-            let _ = request;
+            let _ = (request, cancellation_token);
             Err(SdkError::file_operation(crate::media::unsupported_message()))
         }
-        #[cfg(all(feature = "ffmpeg-linked", not(target_arch = "wasm32")))]
+        #[cfg(feature = "ffmpeg-linked")]
         {
             let (source_path, source_entry, source_key) =
                 self.resolve_media_task_source(request).await?;
@@ -311,138 +318,142 @@ impl FileManager {
                 quality,
                 format
             );
-            let output_path =
-                self.media_task_output_local_path(&request.options, &output_file_id, format)?;
-            let temp_png_path = self.disk_cache_dir.join(format!(
-                "{}.tmp.png",
-                Self::sanitize_file_id(&output_file_id)
-            ));
-            if let Some(parent) = output_path.parent() {
-                std::fs::create_dir_all(parent).map_err(|e| {
-                    SdkError::file_operation(format!(
-                        "failed to create thumbnail output directory: {e}"
-                    ))
-                })?;
-            }
-            if output_path.exists() {
-                std::fs::remove_file(&output_path).map_err(|e| {
-                    SdkError::file_operation(format!(
-                        "failed to remove existing thumbnail output: {e}"
-                    ))
-                })?;
-            }
-            let _ = std::fs::remove_file(&temp_png_path);
-            let (thumbnail_width, thumbnail_height) =
-                crate::media::ffmpeg::decode_video_first_frame_png(&source_path, &temp_png_path)?;
-
-            let (encoded, mime_type) = if format == "jpg" {
-                let raw = std::fs::read(&temp_png_path).map_err(|e| {
-                    SdkError::file_operation(format!("failed to read temporary thumbnail png: {e}"))
-                })?;
-                let image = image::load_from_memory(&raw).map_err(|e| {
-                    SdkError::file_operation(format!(
-                        "failed to decode temporary thumbnail png: {e}"
-                    ))
-                })?;
-                let rgb = image.to_rgb8();
-                let (width, height) = rgb.dimensions();
-                let mut encoded = Vec::new();
-                let mut encoder =
-                    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut encoded, quality);
-                encoder
-                    .encode(rgb.as_raw(), width, height, image::ColorType::Rgb8.into())
-                    .map_err(|e| {
-                        SdkError::file_operation(format!("failed to encode thumbnail jpeg: {e}"))
-                    })?;
-                std::fs::write(&output_path, &encoded).map_err(|e| {
-                    SdkError::file_operation(format!("failed to persist thumbnail jpeg: {e}"))
-                })?;
-                let _ = std::fs::remove_file(&temp_png_path);
-                (encoded, "image/jpeg".to_string())
-            } else {
-                if temp_png_path != output_path {
-                    std::fs::rename(&temp_png_path, &output_path)
-                        .or_else(|_| {
-                            std::fs::copy(&temp_png_path, &output_path).map(|_| {
-                                let _ = std::fs::remove_file(&temp_png_path);
-                            })
-                        })
-                        .map_err(|e| {
+            let worker_token = cancellation_token.clone();
+            let (width, height, encoded) = Self::run_native_media(move || {
+                Self::ensure_media_task_not_cancelled(&worker_token)?;
+                let (width, height, rgba) =
+                    crate::media::ffmpeg::decode_video_first_frame_rgba(&source_path)?;
+                Self::ensure_media_task_not_cancelled(&worker_token)?;
+                let encoded = if format == "jpg" {
+                    let image =
+                        image::RgbaImage::from_raw(width, height, rgba).ok_or_else(|| {
+                            SdkError::file_operation("invalid decoded thumbnail dimensions")
+                        })?;
+                    let rgb = image::DynamicImage::ImageRgba8(image).into_rgb8();
+                    let mut encoded = Vec::new();
+                    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut encoded, quality)
+                        .encode(rgb.as_raw(), width, height, image::ColorType::Rgb8.into())
+                        .map_err(|error| {
                             SdkError::file_operation(format!(
-                                "failed to persist thumbnail png: {e}"
+                                "failed to encode thumbnail jpeg: {error}"
                             ))
                         })?;
-                }
-                let encoded = std::fs::read(&output_path).map_err(|e| {
-                    SdkError::file_operation(format!("failed to read thumbnail png: {e}"))
-                })?;
-                (encoded, "image/png".to_string())
-            };
+                    encoded
+                } else {
+                    crate::media::ffmpeg::encode_png_rgba(width, height, &rgba)?
+                };
+                Ok((width, height, encoded))
+            })
+            .await?;
 
-            let now = chrono::Utc::now().timestamp();
-            let record = MediaFileCacheRecord {
-                file_id: output_file_id.clone(),
-                server_file_id: None,
-                bucket: source_entry
-                    .as_ref()
-                    .map(|entry| entry.bucket.clone())
-                    .unwrap_or_else(|| DEFAULT_HTTP_FILE_BUCKET.to_string()),
-                domain: "derived_media".to_string(),
-                scene_key: Some(format!("thumbnail:{}:{}:q{}", source_key, format, quality)),
-                mime_type: Some(mime_type.clone()),
-                md5: Some(format!("{:x}", md5::compute(&encoded))),
-                encrypt_type: source_entry
-                    .as_ref()
-                    .map(|entry| entry.encrypt_type)
-                    .unwrap_or(0),
-                encryption_key: source_entry
-                    .as_ref()
-                    .and_then(|entry| entry.encryption_key.clone()),
-                content_type: source_entry.as_ref().and_then(|entry| entry.content_type),
-                file_size: encoded.len() as i64,
-                local_path: output_path.to_string_lossy().to_string(),
-                status: "completed".to_string(),
-                source: "derived_media_thumbnail".to_string(),
-                created_at: now,
-                updated_at: now,
-                last_accessed_at: now,
-                ..MediaFileCacheRecord::default()
-            };
-            self.upsert_disk_cache_index(&record).await?;
-            let result_json = serde_json::json!({
-                "engine": "ffmpeg-linked",
-                "op": request.op,
-                "format": format,
-                "quality": quality,
-                "mime_type": mime_type,
-                "output": {
-                    "local_path": record.local_path,
-                    "width": thumbnail_width,
-                    "height": thumbnail_height,
-                    "size_bytes": encoded.len(),
+            let options = request.options.clone();
+            let op = request.op.clone();
+            let cancellation = cancellation_token.clone();
+            self.with_native_cache(move |cache| {
+                Self::ensure_media_task_not_cancelled(&cancellation)?;
+                let output_path =
+                    cache.media_task_output_local_path(&options, &output_file_id, format)?;
+                if let Some(parent) = output_path.parent() {
+                    std::fs::create_dir_all(parent).map_err(|error| {
+                        SdkError::file_operation(format!(
+                            "failed to create thumbnail output directory: {error}"
+                        ))
+                    })?;
                 }
+                let pending = output_path.with_extension(format!("{}.part", uuid::Uuid::new_v4()));
+                let publish = (|| {
+                    std::fs::write(&pending, &encoded).map_err(|error| {
+                        SdkError::file_operation(format!(
+                            "failed to write temporary thumbnail: {error}"
+                        ))
+                    })?;
+                    Self::ensure_media_task_not_cancelled(&cancellation)?;
+                    std::fs::rename(&pending, &output_path).map_err(|error| {
+                        SdkError::file_operation(format!("failed to publish thumbnail: {error}"))
+                    })
+                })();
+                if publish.is_err() {
+                    if let Err(error) = std::fs::remove_file(&pending) {
+                        if error.kind() != std::io::ErrorKind::NotFound {
+                            tracing::warn!(%error, "failed to remove a partial thumbnail");
+                        }
+                    }
+                }
+                publish?;
+
+                let mime_type = if format == "jpg" {
+                    "image/jpeg"
+                } else {
+                    "image/png"
+                };
+                let now = chrono::Utc::now().timestamp();
+                let local_path = output_path.to_string_lossy().into_owned();
+                let record = MediaFileCacheRecord {
+                    file_id: output_file_id.clone(),
+                    server_file_id: None,
+                    bucket: source_entry
+                        .as_ref()
+                        .map(|entry| entry.bucket.clone())
+                        .unwrap_or_else(|| DEFAULT_HTTP_FILE_BUCKET.to_string()),
+                    domain: "derived_media".to_string(),
+                    scene_key: Some(format!("thumbnail:{}:{}:q{}", source_key, format, quality)),
+                    mime_type: Some(mime_type.to_owned()),
+                    md5: Some(format!("{:x}", md5::compute(&encoded))),
+                    encrypt_type: source_entry
+                        .as_ref()
+                        .map(|entry| entry.encrypt_type)
+                        .unwrap_or(0),
+                    encryption_key: source_entry
+                        .as_ref()
+                        .and_then(|entry| entry.encryption_key.clone()),
+                    content_type: source_entry.as_ref().and_then(|entry| entry.content_type),
+                    file_size: encoded.len() as i64,
+                    local_path: local_path.clone(),
+                    status: "completed".to_string(),
+                    source: "derived_media_thumbnail".to_string(),
+                    created_at: now,
+                    updated_at: now,
+                    last_accessed_at: now,
+                    ..MediaFileCacheRecord::default()
+                };
+                cache.upsert_disk_cache_index_sync(&record)?;
+                let result_json = serde_json::json!({
+                    "engine": "ffmpeg-linked",
+                    "op": op,
+                    "format": format,
+                    "quality": quality,
+                    "mime_type": mime_type,
+                    "output": {
+                        "local_path": local_path,
+                        "width": width,
+                        "height": height,
+                        "size_bytes": encoded.len(),
+                    }
+                })
+                .to_string();
+                Ok(MediaThumbnailOutput {
+                    file_id: output_file_id,
+                    local_path,
+                    result_json,
+                })
             })
-            .to_string();
-            Ok(MediaThumbnailOutput {
-                file_id: output_file_id,
-                local_path: record.local_path,
-                result_json,
-            })
+            .await
         }
     }
 
-    /// Executes extract thumbnail media task.
+    /// Reports the Web/WASM thumbnail engine requirement.
     #[cfg(target_arch = "wasm32")]
     pub(super) async fn execute_extract_thumbnail_media_task(
         &self,
         _request: &MediaTaskRequest,
+        _cancellation_token: &CancellationToken,
     ) -> SdkResult<MediaThumbnailOutput> {
         Err(SdkError::file_operation(
             "Web/WASM thumbnail extraction requires FileManager.register_media_engine in the wasm binding",
         ))
     }
 
-    /// Executes probe media task.
+    /// Probes the media source and its stream metadata on a native worker.
     pub(super) async fn execute_probe_media_task(
         &self,
         request: &MediaTaskRequest,
@@ -454,41 +465,28 @@ impl FileManager {
         }
         #[cfg(all(feature = "ffmpeg-linked", not(target_arch = "wasm32")))]
         {
-            if let Some(file_id) = request.input_file_id() {
-                return self
-                    .get_disk_cache_entry(&file_id)
-                    .await?
-                    .ok_or_else(|| {
-                        SdkError::not_found(format!("source file not found in cache: {file_id}"))
-                    })
-                    .and_then(|entry| {
-                        let source_path = PathBuf::from(&entry.local_path);
-                        if !source_path.exists() {
-                            return Err(SdkError::not_found(format!(
-                                "source cache file missing: {}",
-                                source_path.display()
-                            )));
-                        }
-                        crate::media::ffmpeg::probe_media_file_json(&source_path)
-                    });
-            }
-
-            if let Some(local_path) = request.input_local_path() {
-                return {
-                    let source_path = PathBuf::from(local_path);
-                    if !source_path.exists() {
-                        return Err(SdkError::not_found(format!(
-                            "source local media file missing: {}",
-                            source_path.display()
-                        )));
-                    }
-                    crate::media::ffmpeg::probe_media_file_json(&source_path)
-                };
-            }
-
-            Err(SdkError::invalid_input(
-                "probe requires input.kind=cached_file with input.file_id or input.kind=local_file with input.local_path",
-            ))
+            let (source_path, source_description) = if let Some(file_id) = request.input_file_id() {
+                let entry = self.get_disk_cache_entry(&file_id).await?.ok_or_else(|| {
+                    SdkError::not_found(format!("source file not found in cache: {file_id}"))
+                })?;
+                (PathBuf::from(entry.local_path), "source cache file")
+            } else if let Some(local_path) = request.input_local_path() {
+                (PathBuf::from(local_path), "source local media file")
+            } else {
+                return Err(SdkError::invalid_input(
+                    "probe requires input.kind=cached_file with input.file_id or input.kind=local_file with input.local_path",
+                ));
+            };
+            Self::run_native_media(move || {
+                if !source_path.exists() {
+                    return Err(SdkError::not_found(format!(
+                        "{source_description} missing: {}",
+                        source_path.display()
+                    )));
+                }
+                crate::media::ffmpeg::probe_media_file_json(&source_path)
+            })
+            .await
         }
     }
 

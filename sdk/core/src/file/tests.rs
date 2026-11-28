@@ -7794,6 +7794,118 @@ async fn should_yield_while_reading_cached_webm_manifests() {
     }
 }
 
+/// Native preview work leaves the executor free while awaiting real VP9 bytes.
+#[cfg(all(unix, feature = "ffmpeg-linked"))]
+#[tokio::test]
+async fn should_yield_and_respect_cancellation_for_native_video_preview() {
+    use std::io::Write as _;
+    use std::os::unix::ffi::OsStrExt as _;
+
+    let fixture = include_bytes!("../../tests/fixtures/media/preview-vp9.webm");
+    let dir = tempdir().unwrap();
+    let base = "https://api.example.com".to_owned();
+    let auth = AuthManager::new(base.clone()).await.unwrap();
+    let manager = FileManager::new_with_storage_options(
+        FileClient::new(base, auth).await.unwrap(),
+        Some(dir.path().join("sdk-data").to_str().unwrap().to_owned()),
+        Some(crate::storage::StorageBackend::Rusqlite {
+            path: ":memory:".into(),
+        }),
+    )
+    .await
+    .unwrap();
+
+    for (index, (op, format, cancel)) in [
+        ("probe", "png", false),
+        ("extract_thumbnail", "png", false),
+        ("extract_thumbnail", "jpg", false),
+        ("extract_thumbnail", "png", true),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let source = dir.path().join(format!("preview-{index}.webm"));
+        let fifo = std::ffi::CString::new(source.as_os_str().as_bytes()).unwrap();
+        // SAFETY: The NUL-terminated path points into the test's temporary directory.
+        assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0);
+        let output = dir.path().join(format!("preview-output-{index}.{format}"));
+        if cancel {
+            std::fs::write(&output, b"existing thumbnail").unwrap();
+        }
+        let request = serde_json::json!({
+            "op": op,
+            "input": {"kind": "local_file", "local_path": source},
+            "options": {"format": format, "output_local_path": output},
+        })
+        .to_string();
+        let (opened, wait_for_reader) = tokio::sync::oneshot::channel();
+        let (release, wait) = std::sync::mpsc::channel();
+        let writer = std::thread::spawn(move || {
+            let mut pipe = std::fs::OpenOptions::new()
+                .write(true)
+                .open(source)
+                .unwrap();
+            opened.send(()).unwrap();
+            let _ = wait.recv_timeout(std::time::Duration::from_secs(2));
+            pipe.write_all(fixture).unwrap();
+        });
+        let mut preview = std::pin::pin!(manager.enqueue_media_task_json(&request));
+        tokio::select! {
+            biased;
+            completed = &mut preview => panic!("{op} blocked the executor until the VP9 read finished: {completed:?}"),
+            ready = wait_for_reader => ready.unwrap(),
+        }
+        if cancel {
+            let running: Vec<MediaTask> = serde_json::from_str(
+                &manager
+                    .list_media_tasks_json(Some("running"))
+                    .await
+                    .unwrap(),
+            )
+            .unwrap();
+            assert_eq!(running.len(), 1);
+            manager
+                .cancel_media_task(&running[0].task_id)
+                .await
+                .unwrap();
+        }
+        assert!(
+            release.send(()).is_ok(),
+            "{op} kept the executor waiting until the writer fallback"
+        );
+        let task = preview.await.unwrap();
+        writer.join().unwrap();
+        if cancel {
+            assert_eq!(task.status, MediaTaskStatus::Cancelled);
+            assert_eq!(std::fs::read(&output).unwrap(), b"existing thumbnail");
+            assert!(task.output_file_id.is_none());
+            continue;
+        }
+        assert_eq!(task.status, MediaTaskStatus::Completed, "{task:?}");
+        if op == "probe" {
+            let result: serde_json::Value =
+                serde_json::from_str(&task.result_json.unwrap()).unwrap();
+            assert_eq!(result["streams"][0]["codec_name"], "vp9");
+            assert_eq!(result["streams"][0]["width"], 8);
+        } else {
+            let thumbnail = image::open(&output).unwrap();
+            assert_eq!((thumbnail.width(), thumbnail.height()), (8, 8));
+            let entry = manager
+                .get_disk_cache_entry(&task.output_file_id.unwrap())
+                .await
+                .unwrap()
+                .unwrap();
+            let mime = if format == "png" {
+                "image/png"
+            } else {
+                "image/jpeg"
+            };
+            assert_eq!(entry.mime_type.as_deref(), Some(mime));
+            assert_eq!(entry.local_path, output.to_str().unwrap());
+        }
+    }
+}
+
 #[cfg(feature = "ffmpeg-linked")]
 #[tokio::test]
 async fn test_decode_cached_webm_vp9_persists_first_frame_and_sequence() {
