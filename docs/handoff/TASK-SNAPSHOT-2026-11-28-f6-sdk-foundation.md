@@ -522,3 +522,9 @@
 
 - 本地 Compose 挂载当前的版本化 CQL。RED 为旧目录不存在，以及缺少迁移仍返回 0。GREEN 核对挂载、空目录拒绝、版本顺序和 CQL 失败传递。
 - 三项新增脚本测试通过。全套 103 项中有两项失败，已在变更前的同一提交复现。Docker Engine socket 超时，平台设备令牌双库验收仍待真库运行。 [修复记录](../bugfix/BugFix-20261128-scylla-compose-migrations.md)
+
+## 2026-11-28 · F6 4.8 控制台 WASM 凭据刷新
+
+- `ManagementPipeline` 接受对应管理面的 Bearer 和刷新令牌。并发请求共享同一会话的刷新，旧令牌拒绝后重放至多一次，正文与请求 ID 沿用初始请求。清空或替换会话后，旧回执失效。
+- RED 在 Chrome 触发凭据提供者未实现。GREEN 的 3 项 Chrome Fetch 合同覆盖 20 次写请求并发、刷新自身 1101、换账号时旧回执晚到。原管线 5 项测试在 WASM 执行。开发、租户、运营及汇总组合编译通过。
+- F6 4.8 完成。控制台 WASM 绑定与发布、通用错误和重试仍由各自任务跟踪。 [接口示例](../detailed-design/sdk/console-sdk.md)

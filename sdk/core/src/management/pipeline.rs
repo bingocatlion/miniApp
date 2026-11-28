@@ -6,13 +6,20 @@
 //! query string and other inputs as JSON body, and envelope parsing (`code == 0` → `data`,
 //! with `pagination` folded into `{items, pagination}`; otherwise [`ManagementError::Api`]).
 //!
-//! Not yet implemented (later f6 tasks): `expected_revision` checks (step 3), single-flight
-//! token refresh and the R1–R4 retry classes (task 4.8, `ManagementCredentialProvider`), and
-//! rate-limit observation (step 8).
+//! Expired console sessions use a single-flight rotation followed by one replay, preserving
+//! the original request ID. Revision checks, R2–R4 handling and rate observations are separate.
 
-use mp_contract::{HttpMethod, MethodSpec, Transport};
-use serde::Deserialize;
-use std::sync::{Arc, RwLock};
+use mp_contract::{HttpMethod, MethodSpec, Surface, Transport};
+use serde::{Deserialize, Serialize};
+use std::{cell::RefCell, rc::Rc};
+use zeroize::Zeroizing;
+
+use super::credentials::{
+    Credential, ManagementCredentialProvider, RefreshCredential, RotatedTokens,
+};
+use crate::platform_http::{parse_origin, PlatformOrigin};
+
+const REFRESH_METHOD: &str = "auth.refresh";
 
 /// Static configuration of a [`ManagementPipeline`].
 #[derive(Debug, Clone)]
@@ -73,8 +80,8 @@ struct Envelope {
 pub struct ManagementPipeline {
     config: PipelineConfig,
     http: reqwest::Client,
-    access_token: Arc<RwLock<Option<String>>>,
-    tenant_id: Arc<RwLock<Option<String>>>,
+    credentials: ManagementCredentialProvider,
+    tenant_id: Rc<RefCell<Option<String>>>,
 }
 
 impl ManagementPipeline {
@@ -83,28 +90,139 @@ impl ManagementPipeline {
         Self {
             config,
             http: reqwest::Client::new(),
-            access_token: Arc::new(RwLock::new(None)),
-            tenant_id: Arc::new(RwLock::new(None)),
+            credentials: ManagementCredentialProvider::default(),
+            tenant_id: Rc::default(),
         }
     }
 
     /// Sets (or clears) the Bearer access token.
     pub fn set_access_token(&self, token: Option<String>) {
-        if let Ok(mut guard) = self.access_token.write() {
-            *guard = token;
+        self.credentials.replace(token.map(Zeroizing::new), None);
+    }
+
+    /// Installs a refreshable console session for the selected management surface.
+    pub fn set_credentials(
+        &self,
+        surface: Surface,
+        access_token: String,
+        refresh_token: String,
+    ) -> Result<(), ManagementError> {
+        let access_token = Zeroizing::new(access_token);
+        let refresh_token = Zeroizing::new(refresh_token);
+        let path = match surface {
+            #[cfg(feature = "management-dev")]
+            Surface::Dev => mp_contract::AuthRefreshDev::PATH,
+            #[cfg(feature = "management-tenant")]
+            Surface::Tenant => mp_contract::AuthRefreshTenant::PATH,
+            #[cfg(feature = "management-ops")]
+            Surface::Admin => mp_contract::AuthRefreshAdmin::PATH,
+            _ => {
+                return Err(ManagementError::InvalidInput(
+                    "console surface unavailable".into(),
+                ))
+            }
+        };
+        if !valid_token(&access_token) || !valid_token(&refresh_token) {
+            return Err(ManagementError::InvalidInput(
+                "invalid console credentials".into(),
+            ));
         }
+        let url = parse_origin(&self.config.base_url)
+            .map(|mut url| {
+                url.set_path(&format!("{}{path}", surface.prefix()));
+                url
+            })
+            .map_err(|_| ManagementError::InvalidInput("invalid console origin".into()))?;
+        self.credentials.replace(
+            Some(access_token),
+            Some(RefreshCredential {
+                surface,
+                url,
+                token: refresh_token,
+            }),
+        );
+        Ok(())
     }
 
     /// Sets (or clears) the default `X-Tenant-Id` sent on the admin (ops) surface.
     pub fn set_tenant_id(&self, tenant_id: Option<String>) {
-        if let Ok(mut guard) = self.tenant_id.write() {
-            *guard = tenant_id;
-        }
+        *self.tenant_id.borrow_mut() = tenant_id;
     }
+}
 
-    fn read(lock: &RwLock<Option<String>>) -> Option<String> {
-        lock.read().ok().and_then(|guard| guard.clone())
+/// Checks for nonempty, header-safe opaque credentials.
+fn valid_token(value: &str) -> bool {
+    !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_graphic())
+}
+
+#[derive(Serialize)]
+struct RefreshRequest<'a> {
+    refresh_token: &'a str,
+}
+
+#[derive(Deserialize)]
+struct RefreshResponse {
+    access_token: String,
+    refresh_token: String,
+}
+
+/// Rotates with a separate cookie-free request that cannot follow a redirect or refresh itself.
+async fn refresh_console(
+    rejected: Rc<Credential>,
+    language: Option<String>,
+) -> Option<RotatedTokens> {
+    let refresh = rejected.refresh.as_ref()?;
+    let body = Zeroizing::new(
+        serde_json::to_vec(&RefreshRequest {
+            refresh_token: &refresh.token,
+        })
+        .ok()?,
+    );
+    let request_id = uuid::Uuid::now_v7().to_string();
+    let mut headers = vec![
+        ("Content-Type", "application/json"),
+        ("X-Request-Id", request_id.as_str()),
+        ("X-SDK-Version", env!("CARGO_PKG_VERSION")),
+    ];
+    if let Some(language) = language.as_deref() {
+        headers.push(("Accept-Language", language));
     }
+    let origin = PlatformOrigin::new(refresh.url.clone()).ok()?;
+    let reply = origin
+        .post(refresh.url.clone(), &headers, body)
+        .await
+        .ok()?;
+    tracing::debug!(surface = ?refresh.surface, status = reply.status, "console credential refresh");
+    if !(200..300).contains(&reply.status) {
+        return None;
+    }
+    let response: RefreshResponse = decode_envelope(&reply.body).ok()?;
+    let tokens = RotatedTokens {
+        access_token: Zeroizing::new(response.access_token),
+        refresh_token: Zeroizing::new(response.refresh_token),
+    };
+    (valid_token(&tokens.access_token) && valid_token(&tokens.refresh_token)).then_some(tokens)
+}
+
+/// Sends a prepared request and preserves its HTTP status for credential renewal.
+async fn send<T: for<'de> Deserialize<'de>>(
+    mut request: reqwest::RequestBuilder,
+    credential: Option<&Credential>,
+) -> Result<(u16, Result<T, ManagementError>), ManagementError> {
+    if let Some(credential) = credential {
+        request = request.bearer_auth(credential.access_token.as_str());
+    }
+    let response = request
+        .fetch_credentials_omit()
+        .send()
+        .await
+        .map_err(|e| ManagementError::Network(e.to_string()))?;
+    let status = response.status().as_u16();
+    let raw = response
+        .bytes()
+        .await
+        .map_err(|e| ManagementError::Network(e.to_string()))?;
+    Ok((status, decode_envelope(&raw)))
 }
 
 /// Replaces each `{param}` of `path` with the matching percent-encoded argument, in order.
@@ -204,23 +322,47 @@ impl Transport for ManagementPipeline {
         if is_mutation {
             request = request.header("X-Request-Id", uuid::Uuid::now_v7().to_string());
         }
-        if let Some(token) = Self::read(&self.access_token) {
-            request = request.bearer_auth(token);
-        }
         if M::SURFACE == mp_contract::Surface::Admin {
-            if let Some(tenant) = Self::read(&self.tenant_id) {
+            if let Some(tenant) = self.tenant_id.borrow().as_deref() {
                 request = request.header("X-Tenant-Id", tenant);
             }
         }
-        let response = request
-            .send()
-            .await
-            .map_err(|e| ManagementError::Network(e.to_string()))?;
-        let raw = response
-            .bytes()
-            .await
-            .map_err(|e| ManagementError::Network(e.to_string()))?;
-        let result = decode_envelope::<M::Resp>(&raw);
+        let current = self.credentials.current();
+        let refresh = current
+            .as_ref()
+            .and_then(|credential| credential.refresh.as_ref());
+        if refresh.is_some_and(|session| session.surface != M::SURFACE) {
+            return Err(ManagementError::InvalidInput(
+                "credential belongs to another console surface".into(),
+            ));
+        }
+        let replay = if M::ID != REFRESH_METHOD && refresh.is_some() {
+            request.try_clone()
+        } else {
+            None
+        };
+        let (status, result) = send::<M::Resp>(request, current.as_deref()).await?;
+        let result = match (status, result, replay, current) {
+            (
+                401,
+                Err(error @ ManagementError::Api { code: 1101, .. }),
+                Some(replay),
+                Some(rejected),
+            ) => {
+                let renewed = self
+                    .credentials
+                    .rotate(
+                        &rejected,
+                        refresh_console(rejected.clone(), self.config.accept_language.clone()),
+                    )
+                    .await;
+                match renewed {
+                    Some(renewed) => send(replay, Some(&renewed)).await?.1,
+                    None => Err(error),
+                }
+            }
+            (_, result, _, _) => result,
+        };
         tracing::debug!(method = M::ID, ok = result.is_ok(), "management call done");
         result
     }
@@ -230,19 +372,19 @@ impl Transport for ManagementPipeline {
 mod tests {
     use super::*;
 
-    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
     fn should_fill_path_params_in_order_and_encode() {
         let path = fill_path("/apps/{app}/v/{ver}", &["app", "ver"], &["a b", "1"]).unwrap();
         assert_eq!(path, "/apps/a+b/v/1");
     }
 
-    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
     fn should_reject_wrong_or_empty_path_args() {
         assert!(fill_path("/apps/{app}", &["app"], &[]).is_err());
         assert!(fill_path("/apps/{app}", &["app"], &[""]).is_err());
     }
 
-    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
     fn should_decode_data_and_fold_pagination() {
         let v: serde_json::Value =
             decode_envelope(br#"{"code":0,"message":"ok","data":{"id":1}}"#).unwrap();
@@ -255,7 +397,7 @@ mod tests {
         assert_eq!(page["pagination"]["total"], 1);
     }
 
-    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
     fn should_map_non_zero_code_to_api_error() {
         let err = decode_envelope::<serde_json::Value>(
             br#"{"code":3901,"error_key":"error.revision.conflict","message":"x","request_id":"req_1"}"#,
@@ -276,7 +418,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[wasm_bindgen_test::wasm_bindgen_test]
     fn should_turn_body_object_into_query_pairs_without_nulls() {
         let pairs = query_pairs(&serde_json::json!({"page": 2, "q": "x", "none": null}));
         assert!(pairs.contains(&("page".to_string(), "2".to_string())));

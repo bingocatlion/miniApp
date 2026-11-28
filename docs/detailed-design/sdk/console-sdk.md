@@ -109,6 +109,21 @@ struct RefreshGate { inflight: Mutex<Option<Shared<BoxFuture<'static, Result<Str
 // 第一个 1101 创建 future，其余 await 同一个；完成后清空。wasm 用 RefCell + futures::Shared。
 ```
 
+Rust WASM 的 `ManagementPipeline` 按实例保存票据。登录后用 `set_credentials` 安装当前管理面的访问令牌和刷新令牌。HTTP 401 携带 1101 时，同一会话只发送一次对应管理面的 `auth.refresh`，随后各请求用新 Bearer 重放一次。写请求沿用原正文和 `X-Request-Id`。自动刷新请求省略 Cookie 和旧 Bearer，拒绝重定向。刷新失败时清空该会话，已等待的请求收到各自原有的错误。清空令牌或换账号后，旧回执不能更新新会话。
+
+```rust
+use mp_contract::{Empty, Surface};
+use mp_sdk_core::management::{generated::dev, ManagementPipeline, PipelineConfig};
+
+let pipeline = ManagementPipeline::new(PipelineConfig {
+    base_url: "https://console.example.com".into(),
+    accept_language: Some("zh-CN".into()),
+});
+pipeline.set_credentials(Surface::Dev, login.access_token, login.refresh_token)?;
+let profile = dev::auth::user_info(&pipeline, Empty {}).await?;
+pipeline.set_access_token(None);
+```
+
 超时 / 网络中断（9002 / 9001，没有服务端应答）：
 - GET 无副作用，自动重试 **1 次**（间隔 500 ms，不占 R2 次数），仍失败则抛出（用户决定 2026-11-02）。
 - mutation 结果 unknown，**不**自动重发；错误带 request_id，由用户显式"重试"，服务端返回缓存响应（`X-Idempotent-Replay: true`）。
