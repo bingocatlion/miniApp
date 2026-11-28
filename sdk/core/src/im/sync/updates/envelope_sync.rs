@@ -103,26 +103,26 @@ pub(super) fn inbox_ack_beyond_delivered(error: &SdkError) -> bool {
 }
 
 /// A validated v2 page for the account PTS and state queues.
-pub(super) struct EnvelopeDifferencePage<'a> {
+pub(super) struct EnvelopeDifferencePage {
     pub cursor: UpdatesStateSnapshot,
     pub has_more: bool,
-    pub users: &'a [User],
-    pub chats: &'a [Chat],
-    pub state_entries: &'a [StateEntry],
+    pub users: Vec<User>,
+    pub chats: Vec<Chat>,
+    pub state_entries: Vec<StateEntry>,
     pub inbox_confirmation_items: usize,
     from_pts: i64,
-    updates: Vec<PlainDifferenceUpdate<'a>>,
+    updates: Vec<PlainDifferenceUpdate>,
 }
 
 /// The server assigns legacy messages to the slots between canonical updates.
-pub(super) enum PlainDifferenceUpdate<'a> {
-    Legacy(&'a UkMessage),
-    Canonical(CanonicalAccountUpdate<'a>),
+pub(super) enum PlainDifferenceUpdate {
+    Legacy(Box<UkMessage>),
+    Canonical(CanonicalAccountUpdate),
 }
 
 /// A canonical PLAIN effect that advances the account PTS by one.
-pub(super) enum CanonicalAccountUpdate<'a> {
-    Message(Box<CanonicalMessage<'a>>),
+pub(super) enum CanonicalAccountUpdate {
+    Message(Box<CanonicalMessage>),
     Read(PlainReadReceipt),
 }
 
@@ -141,15 +141,15 @@ pub(super) enum ReadDirection {
 }
 
 /// Carries both the typed message and its validated local projection to the atomic batch.
-pub(super) struct CanonicalMessage<'a> {
+pub(super) struct CanonicalMessage {
     pub local: LocalMessage,
-    pub stored: &'a StoredMessage,
+    pub stored: StoredMessage,
     pub pts: i64,
 }
 
-impl<'a> EnvelopeDifferencePage<'a> {
+impl EnvelopeDifferencePage {
     /// Skips the prefix covered by a live packet while the difference request was in flight.
-    pub fn updates_after(&self, committed_pts: i64) -> &[PlainDifferenceUpdate<'a>] {
+    pub fn updates_after(&self, committed_pts: i64) -> &[PlainDifferenceUpdate] {
         let covered = committed_pts.saturating_sub(self.from_pts).max(0);
         let skip = usize::try_from(covered).unwrap_or(usize::MAX);
         &self.updates[skip.min(self.updates.len())..]
@@ -157,14 +157,14 @@ impl<'a> EnvelopeDifferencePage<'a> {
 }
 
 /// Validates every covered PTS and the bounds of the coalesced SEQ entries.
-pub(super) fn decode_difference_page<'a>(
+pub(super) fn decode_difference_page(
     from: &SyncState,
-    difference: &'a UpdatesDifference,
+    difference: &UpdatesDifference,
     sync_state: Option<SyncState>,
     app_id: i64,
     current_user: Option<i64>,
     applied_qts: i64,
-) -> Result<EnvelopeDifferencePage<'a>, SdkError> {
+) -> Result<EnvelopeDifferencePage, SdkError> {
     let covered = decode_cursor(sync_state)?;
     if covered.qts < from.qts || covered.seq < from.seq {
         return Err(unsupported_page());
@@ -248,9 +248,9 @@ pub(super) fn decode_difference_page<'a>(
     Ok(EnvelopeDifferencePage {
         cursor: covered,
         has_more,
-        users,
-        chats,
-        state_entries,
+        users: users.to_vec(),
+        chats: chats.to_vec(),
+        state_entries: state_entries.to_vec(),
         inbox_confirmation_items,
         from_pts: from.pts,
         updates,
@@ -301,11 +301,11 @@ fn is_valid_state_entry(entry: &StateEntry) -> bool {
 /// Validates the legacy message assigned to one position in a negotiated page.
 fn next_legacy_message<'a>(
     messages: &mut impl Iterator<Item = &'a UkMessage>,
-) -> Result<PlainDifferenceUpdate<'a>, SdkError> {
+) -> Result<PlainDifferenceUpdate, SdkError> {
     messages
         .next()
         .filter(|message| is_valid_envelope_plain_message(message))
-        .map(PlainDifferenceUpdate::Legacy)
+        .map(|message| PlainDifferenceUpdate::Legacy(Box::new(message.clone())))
         .ok_or_else(unsupported_page)
 }
 
@@ -327,10 +327,10 @@ fn unsupported_page() -> SdkError {
 }
 
 /// A packet whose PTS, SEQ, and QTS positions can be committed from the current device cursor.
-pub(super) struct EnvelopePush<'a> {
+pub(super) struct EnvelopePush {
     pub cursor: UpdatesStateSnapshot,
-    pub account_updates: Vec<CanonicalAccountUpdate<'a>>,
-    pub state_entries: Vec<&'a StateEntry>,
+    pub account_updates: Vec<CanonicalAccountUpdate>,
+    pub state_entries: Vec<StateEntry>,
     pub inbox_confirmation_items: usize,
     pub held_inbox_positions: Vec<i64>,
 }
@@ -350,7 +350,7 @@ pub(super) fn decode_push(
     app_id: i64,
     current_user: Option<i64>,
     inbox_mode: InboxPushMode,
-) -> Option<EnvelopePush<'_>> {
+) -> Option<EnvelopePush> {
     if !has_canonical_push_wrapper(updates) {
         return None;
     }
@@ -371,7 +371,7 @@ pub(super) fn decode_push(
                 if cursor.seq.checked_add(1) != Some(entry.seq) {
                     return None;
                 }
-                state_entries.push(entry);
+                state_entries.push(entry.clone());
                 cursor.seq = entry.seq;
             }
             uk_update::Kind::UpdateQts(update) => {
@@ -482,7 +482,7 @@ fn decode_canonical_account_update(
     kind: &uk_update::Kind,
     app_id: i64,
     current_user: Option<i64>,
-) -> Option<CanonicalAccountUpdate<'_>> {
+) -> Option<CanonicalAccountUpdate> {
     let (conversation, max_conv_seq, direction, pts) = match kind {
         uk_update::Kind::UpdateMessage(update) => {
             return Some(CanonicalAccountUpdate::Message(Box::new(
@@ -523,12 +523,12 @@ fn decode_canonical_message(
     update: &im_protocol::protocol::UpdateMessageCtor,
     app_id: i64,
     current_user: Option<i64>,
-) -> Option<CanonicalMessage<'_>> {
+) -> Option<CanonicalMessage> {
     let stored = update.message.as_ref()?;
     let local = decode_dm_content(stored, app_id, current_user)?;
     Some(CanonicalMessage {
         local,
-        stored,
+        stored: stored.clone(),
         pts: update.pts,
     })
 }

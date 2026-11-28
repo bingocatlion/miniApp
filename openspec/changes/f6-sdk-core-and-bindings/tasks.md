@@ -53,6 +53,7 @@
   - 高层 SDK 下载到路径的写入、检查点及取消清理已使用阻塞线程。回环验证多分片、旧版检查点、范围校验和暂停续传。原生媒体编解码、IM 专用 SQLite 及 WASM 分块继续跟踪。 [回归记录](../../../docs/bugfix/BugFix-20261129-native-path-download-resume.md)
   - IM SQLite 连接初始化、迁移及独立消息、状态、游标与维护操作已移到阻塞线程。真实 SQLite 写锁验证单线程等待让出和 64 位游标恢复。原生 IM 批量事务、媒体编解码和 WASM 分块继续跟踪。 [回归记录](../../../docs/bugfix/BugFix-20261129-im-sqlite-workers.md)
   - SQLite 的自有批次在阻塞线程执行完整事务。Wire2 历史页和会话快照已采用，真实锁回归覆盖等待、提交和取消回滚。差分、实时推送和游标恢复、原生媒体及 WASM 分块继续跟踪。 [回归记录](../../../docs/bugfix/BugFix-20261129-im-sqlite-batch-workers.md)
+  - 账户差分和实时推送的原子批次已在阻塞线程提交。持久提交后先更新内存游标再归还账户锁，真实写锁回归验证调用方取消后可从已提交 PTS 继续。收件箱页游标写入、位点回退、缓存重建、原生媒体及 WASM 分块继续跟踪。 [回归记录](../../../docs/bugfix/BugFix-20261129-im-account-commit-workers.md)
 - [ ] 3.7 `shutdown` 5 秒有界等待并把未完成上传写回持久队列；验证 `should_persist_pending_uploads_when_shutdown` 通过
 - [ ] 3.8 CI 门禁：`grep -R "block_on" sdk/core/src sdk/bindings-*/src` 零命中，命中即失败；验证故意引入 `block_on` 的测试 PR 被拦截
 - [ ] 3.9 debug 构建禁止线程同步等待断言、release 返回 9030；验证 `should_return_9030_when_sync_wait_on_main_thread`（release）通过

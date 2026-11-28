@@ -400,8 +400,12 @@ impl UpdatesStorage for RusqliteUpdatesStorage {
     async fn try_commit_owned_batch(&self, mut batch: Box<dyn UpdatesWriteBatch>) -> Result<bool> {
         let cancellation = CancellationToken::new();
         let _cancel_on_drop = cancellation.clone().drop_guard();
-        self.on_worker(move |storage| storage.commit_batch(batch.as_mut(), &cancellation))
-            .await
+        self.on_worker(move |storage| {
+            let committed = storage.commit_batch(batch.as_mut(), &cancellation)?;
+            batch.on_owned_commit();
+            Ok(committed)
+        })
+        .await
     }
 
     fn app_id(&self) -> i64 {

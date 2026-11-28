@@ -10,7 +10,9 @@ use super::envelope_history::{require_ready_generation, HistoryBatch, HistoryQue
 use super::envelope_reset::{InvalidateCache, ResetInboxPosition, SaveBaseline};
 use super::envelope_sync;
 use super::pending_queue::PendingUpdateQueue;
-use super::storage::{commit_owned_batch, UpdatesStorage, UpdatesWriteBatch};
+use super::storage::{
+    commit_owned_batch, commit_owned_batch_then, UpdatesStorage, UpdatesWriteBatch,
+};
 use super::types::*;
 use super::update_applier;
 use crate::errors::SdkError;
@@ -217,7 +219,7 @@ pub struct UpdatesSyncManager {
     storage: Arc<dyn UpdatesStorage>,
 
     /// Serializes account cursor validation and commit for push and difference application.
-    account_commit: tokio::sync::Mutex<()>,
+    account_commit: Arc<tokio::sync::Mutex<()>>,
 
     /// Scope of the account cursor currently loaded in the state machine.
     loaded_envelope_scope: Mutex<Option<EnvelopeSyncScope>>,
@@ -462,7 +464,7 @@ impl UpdatesSyncManager {
         Self {
             state_machine: Arc::new(Mutex::new(UpdateStateMachine::new())),
             storage,
-            account_commit: tokio::sync::Mutex::new(()),
+            account_commit: Arc::new(tokio::sync::Mutex::new(())),
             loaded_envelope_scope: Mutex::new(None),
             rpc,
             difference_run: tokio::sync::Mutex::new(()),
@@ -1118,7 +1120,7 @@ impl UpdatesSyncManager {
 
     /// 处理 im-protocol 推送的 UkUpdates（§2.2.8 processUpdates）
     pub async fn handle_updates(&self, updates: &UkUpdates) -> std::result::Result<(), SdkError> {
-        let account_commit = self.account_commit.lock().await;
+        let account_commit = Arc::new(self.account_commit.clone().lock_owned().await);
         if self.active_envelope_scope()?.is_some() {
             return Err(SdkError::Serialization(
                 "envelope v2 push requires envelope-aware receive processing".into(),
@@ -1143,7 +1145,7 @@ impl UpdatesSyncManager {
 
         match outcome {
             UpdateApplyOutcome::Applied => {
-                self.commit_live_updates(updates, next_state_machine)
+                self.commit_live_updates(updates, next_state_machine, account_commit.clone())
                     .await?;
             }
             UpdateApplyOutcome::NeedDifference | UpdateApplyOutcome::GapDetected => {
@@ -1352,7 +1354,7 @@ impl UpdatesSyncManager {
                 #[cfg(target_arch = "wasm32")]
                 self.validate_wasm_new_e2ee_difference_before_commit(&difference)?;
 
-                let account_commit = self.account_commit.lock().await;
+                let account_commit = Arc::new(self.account_commit.clone().lock_owned().await);
                 if self.active_envelope_scope()? != envelope_scope {
                     return Err(SdkError::Config("account sync session scope changed".into()));
                 }
@@ -1396,21 +1398,27 @@ impl UpdatesSyncManager {
                 let context = update_applier::DifferenceApplyContext {
                     current_user_id: self.config.current_user_id,
                 };
+                let requires_atomic_storage = envelope_page.is_some();
+                let page_qts = envelope_page.as_ref().map(|page| page.cursor.qts);
+                let next_inbox_page = envelope_page.as_ref().filter(|page| page.has_more).map(|page| page.cursor.qts);
+                let page_inbox_items = envelope_page.as_ref().map_or(0, |page| page.inbox_confirmation_items);
                 let confirmable_updates = collect_confirmable_qts_updates_from_difference(&difference);
                 let committed = if !difference_too_long && confirmable_updates.is_empty() {
+                    let on_commit = self.publish_state_on_commit(account_commit.clone(), next_state_machine.clone());
                     update_applier::try_apply_difference_page_atomically(
                         self.storage.as_ref(),
                         &difference,
                         context,
-                        &self.account_state_for_storage(next_state_machine.state()),
+                        self.account_state_for_storage(covered),
                         envelope_scope.as_ref(),
-                        envelope_page.as_ref().map(|page| (page, current)),
+                        envelope_page.map(|page| (page, current)),
+                        on_commit,
                     ).await?
                 } else {
                     None
                 };
                 let cursor_saved = committed.is_some();
-                if envelope_page.is_some() && !cursor_saved {
+                if requires_atomic_storage && !cursor_saved {
                     return Err(SdkError::InternalError(
                         "envelope v2 difference requires atomic updates storage".into(),
                     ));
@@ -1422,19 +1430,16 @@ impl UpdatesSyncManager {
                     ).await?,
                 };
                 let storage_events = apply_report.events;
-                inbox_continuation = envelope_page.as_ref().filter(|page| page.has_more).map(|page| page.cursor.qts);
-                if let Some(page) = &envelope_page {
-                    inbox_confirmation_items = inbox_confirmation_items.saturating_add(page.inbox_confirmation_items);
-                    if page.inbox_confirmation_items > 0 {
-                        first_inbox_commit.get_or_insert_with(Instant::now);
-                    }
+                inbox_continuation = next_inbox_page;
+                if page_inbox_items > 0 {
+                    inbox_confirmation_items = inbox_confirmation_items.saturating_add(page_inbox_items);
+                    first_inbox_commit.get_or_insert_with(Instant::now);
                 }
                 for update in confirmable_updates {
                     self.confirm_qts_for_applied_update(update).await?;
                 }
-                {
-                    let mut state_machine = self.state_machine.lock();
-                    *state_machine = next_state_machine;
+                if !cursor_saved {
+                    *self.state_machine.lock() = next_state_machine;
                 }
                 let emitted_events = storage_events.len();
                 summary.events_applied += emitted_events;
@@ -1489,10 +1494,10 @@ impl UpdatesSyncManager {
                                     });
                                 }
                             }
-                            if let (Some(page), Some(first_commit)) = (&envelope_page, first_inbox_commit) {
+                            if let (Some(qts), Some(first_commit)) = (page_qts, first_inbox_commit) {
                                 self.confirm_committed_inbox_batch(
                                     scope, inbox_session.as_ref(), CommittedInboxBatch {
-                                        max_qts: page.cursor.qts,
+                                        max_qts: qts,
                                         items: inbox_confirmation_items,
                                         first_commit,
                                     },
@@ -1511,7 +1516,7 @@ impl UpdatesSyncManager {
                     }
                     UpdateApplyOutcome::NeedDifference | UpdateApplyOutcome::GapDetected => {
                         let snapshot = self.state_machine.lock().state();
-                        if envelope_page.is_none() && !difference_too_long && snapshot.qts > 0 {
+                        if !requires_atomic_storage && !difference_too_long && snapshot.qts > 0 {
                             self.emit_update(SdkUpdate::EncryptedSessionGap {
                                 chat_id: 0,
                                 from_qts: i64::from(request.qts),
@@ -2015,7 +2020,7 @@ impl UpdatesSyncManager {
         &self,
         scope: &EnvelopeSyncScope,
         session: &SessionHandle,
-        push: &mut envelope_sync::EnvelopePush<'_>,
+        push: &mut envelope_sync::EnvelopePush,
     ) -> Option<BTreeSet<i64>> {
         let (mut buffered, reading_inbox) = {
             let link = self.live_inbox_link.lock();
@@ -2257,9 +2262,9 @@ impl UpdatesSyncManager {
     ) -> Result<Instant, SdkError> {
         let cursor = UpdatesStateSnapshot { qts, ..before };
         let mut batch = EnvelopePushBatch {
-            account_updates: &[],
-            state_entries: &[],
-            scope,
+            account_updates: Vec::new(),
+            state_entries: Vec::new(),
+            scope: scope.clone(),
             owner_id: None,
             cursor: self.account_state_for_storage(cursor),
             inbox_ack_baseline: Some(before.qts),
@@ -2628,6 +2633,7 @@ impl UpdatesSyncManager {
             })?;
 
             let outcome = {
+                let _account_commit = self.account_commit.lock().await;
                 let mut state_machine = self.state_machine.lock();
                 state_machine.apply_channel_difference(channel_id, &difference)
             };
@@ -2746,7 +2752,7 @@ impl UpdatesSyncManager {
             return Ok(true);
         }
         self.ensure_transport_cursor().await?;
-        let account_commit = self.account_commit.lock().await;
+        let account_commit = Arc::new(self.account_commit.clone().lock_owned().await);
         if self.wire2_sync_halted() {
             return Ok(true);
         }
@@ -2818,25 +2824,29 @@ impl UpdatesSyncManager {
             }
             return Ok(true);
         }
-        let mut batch = EnvelopePushBatch {
-            account_updates: &push.account_updates,
-            state_entries: &push.state_entries,
-            scope,
+        let account_update_count = push.account_updates.len();
+        let state_entry_count = push.state_entries.len();
+        let batch = EnvelopePushBatch {
+            account_updates: push.account_updates,
+            state_entries: push.state_entries,
+            scope: scope.clone(),
             owner_id: self.config.current_user_id,
             cursor: self.account_state_for_storage(push.cursor),
             inbox_ack_baseline: (push.inbox_confirmation_items > 0).then_some(before.qts),
             events: None,
         };
-        if !self.storage.try_commit_batch(&mut batch).await? {
-            return Err(SdkError::InternalError(
-                "account envelope requires atomic updates storage".into(),
-            ));
-        }
+        let mut next = self.state_machine.lock().clone();
+        next.restore_account_state(push.cursor);
+        let on_commit = self.publish_state_on_commit(account_commit.clone(), next);
+        let batch = commit_owned_batch_then(self.storage.as_ref(), batch, on_commit)
+            .await?
+            .ok_or_else(|| {
+                SdkError::InternalError("account envelope requires atomic updates storage".into())
+            })?;
         let events = batch.events.ok_or_else(|| {
             SdkError::InternalError("storage committed an account PUSH without applying it".into())
         })?;
         let first_commit = Instant::now();
-        self.state_machine.lock().restore_account_state(push.cursor);
         if let Some((session, buffered)) = buffered {
             self.save_live_inbox_buffer(scope, session, buffered, push.cursor.qts, observed_at);
         }
@@ -2847,8 +2857,8 @@ impl UpdatesSyncManager {
             committed_seq = push.cursor.seq,
             before_qts = before.qts,
             committed_qts = push.cursor.qts,
-            account_update_count = push.account_updates.len(),
-            state_entry_count = push.state_entries.len(),
+            account_update_count,
+            state_entry_count,
             "committed account envelope PUSH"
         );
         for event in events {
@@ -2876,6 +2886,7 @@ impl UpdatesSyncManager {
         &self,
         updates: &UkUpdates,
         next: UpdateStateMachine,
+        account_commit: Arc<tokio::sync::OwnedMutexGuard<()>>,
     ) -> std::result::Result<(), SdkError> {
         let cursor = self.account_state_for_storage(next.state());
         let update_list = extract_update_list(updates);
@@ -2890,12 +2901,15 @@ impl UpdatesSyncManager {
             return Ok(());
         }
 
-        let mut batch = LiveUpdatesBatch {
-            updates,
-            cursor: &cursor,
+        let batch = LiveUpdatesBatch {
+            updates: updates.clone(),
+            cursor,
             events: None,
         };
-        let events = if self.storage.try_commit_batch(&mut batch).await? {
+        let on_commit = self.publish_state_on_commit(account_commit, next.clone());
+        let events = if let Some(batch) =
+            commit_owned_batch_then(self.storage.as_ref(), batch, on_commit).await?
+        {
             batch.events.ok_or_else(|| {
                 SdkError::InternalError(
                     "storage committed a live update batch without applying it".into(),
@@ -2904,9 +2918,9 @@ impl UpdatesSyncManager {
         } else {
             let events = apply_live_update_data(self.storage.as_ref(), updates).await?;
             self.storage.save_updates_state(&cursor).await?;
+            *self.state_machine.lock() = next;
             events
         };
-        *self.state_machine.lock() = next;
         debug!(
             pts = cursor.pts,
             seq = cursor.seq,
@@ -2917,6 +2931,19 @@ impl UpdatesSyncManager {
             self.emit_update(event);
         }
         Ok(())
+    }
+
+    /// Holds the account lock until the storage job has published its committed runtime state.
+    fn publish_state_on_commit(
+        &self,
+        account_commit: Arc<tokio::sync::OwnedMutexGuard<()>>,
+        next: UpdateStateMachine,
+    ) -> impl FnOnce() + Send + 'static {
+        let state_machine = self.state_machine.clone();
+        move || {
+            *state_machine.lock() = next;
+            drop(account_commit);
+        }
     }
 
     /// Applies legacy QTS updates in wire order and confirms each eligible item after writing it.
@@ -3099,17 +3126,17 @@ fn encrypted_message_payload(
 }
 
 /// A live packet and the cursor covered by its local writes.
-struct LiveUpdatesBatch<'a> {
-    updates: &'a UkUpdates,
-    cursor: &'a LocalUpdatesState,
+struct LiveUpdatesBatch {
+    updates: UkUpdates,
+    cursor: LocalUpdatesState,
     events: Option<Vec<SdkUpdate>>,
 }
 
 /// The effects and positions covered by one account and device PUSH.
-struct EnvelopePushBatch<'a> {
-    account_updates: &'a [envelope_sync::CanonicalAccountUpdate<'a>],
-    state_entries: &'a [&'a StateEntry],
-    scope: &'a EnvelopeSyncScope,
+struct EnvelopePushBatch {
+    account_updates: Vec<envelope_sync::CanonicalAccountUpdate>,
+    state_entries: Vec<StateEntry>,
+    scope: EnvelopeSyncScope,
     owner_id: Option<i64>,
     cursor: LocalUpdatesState,
     inbox_ack_baseline: Option<i64>,
@@ -3118,11 +3145,11 @@ struct EnvelopePushBatch<'a> {
 
 #[cfg_attr(not(target_arch = "wasm32"), async_trait::async_trait)]
 #[cfg_attr(target_arch = "wasm32", async_trait::async_trait(?Send))]
-impl UpdatesWriteBatch for EnvelopePushBatch<'_> {
+impl UpdatesWriteBatch for EnvelopePushBatch {
     /// Persists all packet effects and its scoped cursor before publishing any SDK event.
     async fn apply(&mut self, storage: &dyn UpdatesStorage) -> Result<(), SdkError> {
         let mut events = Vec::new();
-        for update in self.account_updates {
+        for update in &self.account_updates {
             match update {
                 envelope_sync::CanonicalAccountUpdate::Message(message) => {
                     events.extend(
@@ -3131,9 +3158,9 @@ impl UpdatesWriteBatch for EnvelopePushBatch<'_> {
                     if self.owner_id.is_some() {
                         dialog_snapshot::apply_message(
                             storage,
-                            self.scope,
+                            &self.scope,
                             &message.local,
-                            message.stored,
+                            &message.stored,
                             message.pts,
                         )
                         .await?;
@@ -3143,7 +3170,10 @@ impl UpdatesWriteBatch for EnvelopePushBatch<'_> {
                     if let Some(owner_id) = self.owner_id {
                         events.extend(
                             dialog_snapshot::apply_read_receipt(
-                                storage, self.scope, owner_id, receipt,
+                                storage,
+                                &self.scope,
+                                owner_id,
+                                receipt,
                             )
                             .await?,
                         );
@@ -3153,21 +3183,21 @@ impl UpdatesWriteBatch for EnvelopePushBatch<'_> {
         }
         dialog_pin::save_entries_and_project_dialog_events(
             storage,
-            self.scope,
+            &self.scope,
             self.owner_id,
-            self.state_entries.iter().copied(),
+            self.state_entries.iter(),
             &mut events,
         )
         .await?;
         if let Some(baseline) = self.inbox_ack_baseline {
-            if storage.get_envelope_acked_qts(self.scope).await?.is_none() {
+            if storage.get_envelope_acked_qts(&self.scope).await?.is_none() {
                 storage
-                    .save_envelope_acked_qts(self.scope, baseline)
+                    .save_envelope_acked_qts(&self.scope, baseline)
                     .await?;
             }
         }
         storage
-            .save_envelope_sync_state(self.scope, &self.cursor)
+            .save_envelope_sync_state(&self.scope, &self.cursor)
             .await?;
         self.events = Some(events);
         Ok(())
@@ -3176,11 +3206,11 @@ impl UpdatesWriteBatch for EnvelopePushBatch<'_> {
 
 #[cfg_attr(not(target_arch = "wasm32"), async_trait::async_trait)]
 #[cfg_attr(target_arch = "wasm32", async_trait::async_trait(?Send))]
-impl UpdatesWriteBatch for LiveUpdatesBatch<'_> {
+impl UpdatesWriteBatch for LiveUpdatesBatch {
     /// Applies the packet and saves the covered cursor in the same transaction.
     async fn apply(&mut self, storage: &dyn UpdatesStorage) -> Result<(), SdkError> {
-        let events = apply_live_update_data(storage, self.updates).await?;
-        storage.save_updates_state(self.cursor).await?;
+        let events = apply_live_update_data(storage, &self.updates).await?;
+        storage.save_updates_state(&self.cursor).await?;
         self.events = Some(events);
         Ok(())
     }
@@ -4869,6 +4899,41 @@ pub(super) mod tests {
         assert_eq!(announced, [601, 602]);
     }
 
+    /// A dropped waiter after SQLite commits must leave the runtime ready for the next push.
+    #[tokio::test]
+    async fn should_publish_the_durable_live_cursor_before_the_waiter_resumes() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("updates.db");
+        let storage = Arc::new(RusqliteUpdatesStorage::open(path.to_str().unwrap()).unwrap());
+        let rpc = Arc::new(MockRpcTransport::with_responses(Vec::new()));
+        let manager = UpdatesSyncManager::new(storage.clone(), rpc, UpdatesConfig::default());
+        let writer = rusqlite::Connection::open(path).unwrap();
+        writer.execute_batch("BEGIN IMMEDIATE").unwrap();
+        let (release, wait) = std::sync::mpsc::channel();
+        let holder = std::thread::spawn(move || {
+            let _ = wait.recv_timeout(Duration::from_secs(2));
+            writer.execute_batch("ROLLBACK").unwrap();
+        });
+
+        let push = short_message_update(8808, 345, "first", 1, 1, 1_700_400_001);
+        let mut apply = Box::pin(manager.handle_updates(&push));
+        assert!(
+            futures::poll!(apply.as_mut()).is_pending(),
+            "live push commit waited for SQLite on the async executor"
+        );
+        release.send(()).unwrap();
+        let durable = storage.get_updates_state().await.unwrap();
+        holder.join().unwrap();
+        assert_eq!(durable.pts, 1);
+        drop(apply);
+        assert_eq!(manager.state_machine.lock().state().pts, durable.pts);
+
+        let next = short_message_update(8808, 346, "second", 2, 1, 1_700_400_002);
+        manager.handle_updates(&next).await.unwrap();
+        assert_eq!(storage.get_updates_state().await.unwrap().pts, 2);
+        assert!(storage.message_exists(1, 8808, 346).await.unwrap());
+    }
+
     #[tokio::test]
     async fn handle_updates_short_message_persists_message_and_notifies_listener() {
         let dir = tempdir().expect("create temp dir");
@@ -4940,6 +5005,44 @@ pub(super) mod tests {
             .expect("short chat message should persist"));
         assert!(listener.has_new_message(2, 9909, 456));
         assert!(listener.has_dialog_updated(2, 9909, 456));
+    }
+
+    /// The next difference must start at the durable cursor even if the prior waiter dropped.
+    #[tokio::test]
+    async fn should_publish_the_durable_difference_cursor_before_the_waiter_resumes() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("updates.db");
+        let storage = Arc::new(RusqliteUpdatesStorage::open(path.to_str().unwrap()).unwrap());
+        let first = encode_difference_response_with_message(8801, 601, "first", 1, 0, 123, 1);
+        let second = encode_difference_response_with_message(8801, 602, "second", 2, 0, 124, 2);
+        let rpc = Arc::new(MockRpcTransport::with_responses(vec![first, second]));
+        let manager =
+            UpdatesSyncManager::new(storage.clone(), rpc.clone(), UpdatesConfig::default());
+        let writer = rusqlite::Connection::open(path).unwrap();
+        writer.execute_batch("BEGIN IMMEDIATE").unwrap();
+        let (release, wait) = std::sync::mpsc::channel();
+        let holder = std::thread::spawn(move || {
+            let _ = wait.recv_timeout(Duration::from_secs(2));
+            writer.execute_batch("ROLLBACK").unwrap();
+        });
+
+        let mut apply = Box::pin(manager.trigger_get_difference());
+        assert!(
+            futures::poll!(apply.as_mut()).is_pending(),
+            "difference commit waited for SQLite on the async executor"
+        );
+        release.send(()).unwrap();
+        let durable = storage.get_updates_state().await.unwrap();
+        holder.join().unwrap();
+        assert_eq!(durable.pts, 1);
+        drop(apply);
+        assert_eq!(manager.state_snapshot().pts, durable.pts);
+
+        manager.trigger_get_difference().await.unwrap();
+        assert_eq!(storage.get_updates_state().await.unwrap().pts, 2);
+        let requests = rpc.method_payloads(ApiMethodId::ApiUpdatesGetdifference as i32);
+        let resumed = UpdatesGetDifferenceRequest::decode(requests[1].as_slice()).unwrap();
+        assert_eq!(resumed.pts, 1);
     }
 
     #[tokio::test]

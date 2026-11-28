@@ -29,6 +29,9 @@ pub(super) fn decode_envelope_dialog_record(bytes: &[u8]) -> Result<EnvelopeDial
 pub trait UpdatesWriteBatch: Send {
     /// Applies reads and writes inside the transaction without RPCs or external effects.
     async fn apply(&mut self, storage: &dyn UpdatesStorage) -> Result<()>;
+
+    /// Publishes in-memory effects after a successful owned commit, even if its waiter dropped.
+    fn on_owned_commit(&mut self) {}
 }
 
 /// Returns an owned batch and its computed output only after the backend commits it.
@@ -36,9 +39,24 @@ pub(super) async fn commit_owned_batch<B: UpdatesWriteBatch + 'static>(
     storage: &dyn UpdatesStorage,
     batch: B,
 ) -> Result<Option<B>> {
+    commit_owned_batch_then(storage, batch, || {}).await
+}
+
+/// Keeps the post-commit action with the storage job until it has committed or rolled back.
+pub(super) async fn commit_owned_batch_then<B, F>(
+    storage: &dyn UpdatesStorage,
+    batch: B,
+    on_commit: F,
+) -> Result<Option<B>>
+where
+    B: UpdatesWriteBatch + 'static,
+    F: FnOnce() + Send + 'static,
+{
     let (result, mut receive) = tokio::sync::oneshot::channel();
     let batch = BatchWithResult {
-        pending: Some((batch, result)),
+        pending: Some(batch),
+        applied: None,
+        finish: Some((result, on_commit)),
     };
     if !storage.try_commit_owned_batch(Box::new(batch)).await? {
         return Ok(None);
@@ -49,21 +67,39 @@ pub(super) async fn commit_owned_batch<B: UpdatesWriteBatch + 'static>(
 }
 
 /// Carries the changes a batch made to its own result across the storage trait boundary.
-struct BatchWithResult<B> {
-    pending: Option<(B, tokio::sync::oneshot::Sender<B>)>,
+struct BatchWithResult<B, F> {
+    pending: Option<B>,
+    applied: Option<B>,
+    finish: Option<(tokio::sync::oneshot::Sender<B>, F)>,
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), async_trait)]
 #[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
-impl<B: UpdatesWriteBatch + 'static> UpdatesWriteBatch for BatchWithResult<B> {
+impl<B, F> UpdatesWriteBatch for BatchWithResult<B, F>
+where
+    B: UpdatesWriteBatch + 'static,
+    F: FnOnce() + Send + 'static,
+{
     /// Computes the output while applying the writes to the transaction view.
     async fn apply(&mut self, storage: &dyn UpdatesStorage) -> Result<()> {
-        let (mut batch, result) = self
+        let mut batch = self
             .pending
             .take()
             .ok_or_else(|| SdkError::InternalError("updates batch was applied twice".into()))?;
         batch.apply(storage).await?;
-        result.send(batch).map_err(|_| SdkError::OperationCancelled)
+        self.applied = Some(batch);
+        Ok(())
+    }
+
+    /// Runs the completion action before making the batch result observable to the caller.
+    fn on_owned_commit(&mut self) {
+        if let (Some(mut batch), Some((result, on_commit))) =
+            (self.applied.take(), self.finish.take())
+        {
+            batch.on_owned_commit();
+            on_commit();
+            drop(result.send(batch));
+        }
     }
 }
 
@@ -81,7 +117,11 @@ pub trait UpdatesStorage: Send + Sync {
 
     /// Runs an owned batch atomically, allowing the backend to move it to another thread.
     async fn try_commit_owned_batch(&self, mut batch: Box<dyn UpdatesWriteBatch>) -> Result<bool> {
-        self.try_commit_batch(batch.as_mut()).await
+        let committed = self.try_commit_batch(batch.as_mut()).await?;
+        if committed {
+            batch.on_owned_commit();
+        }
+        Ok(committed)
     }
 
     /// 当前存储实例绑定的 app_id 隔离域。

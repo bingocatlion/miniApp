@@ -4,7 +4,7 @@
 //! §2.2.8.3 applyRealtimeUpdate / §2.2.9 applyDifferenceData
 
 use super::envelope_sync::{CanonicalAccountUpdate, EnvelopeDifferencePage, PlainDifferenceUpdate};
-use super::storage::{UpdatesStorage, UpdatesWriteBatch};
+use super::storage::{commit_owned_batch_then, UpdatesStorage, UpdatesWriteBatch};
 use super::types::*;
 use crate::errors::SdkError;
 use crate::update_state::UpdatesStateSnapshot;
@@ -3336,45 +3336,55 @@ pub async fn apply_difference_data_with_report(
 }
 
 /// One difference page and the position covered by its local writes.
-struct DifferencePageBatch<'a> {
-    difference: &'a UpdatesDifference,
+struct DifferencePageBatch {
+    page: DifferencePage,
     context: DifferenceApplyContext,
-    cursor: &'a LocalUpdatesState,
-    scope: Option<&'a EnvelopeSyncScope>,
-    envelope_page: Option<(&'a EnvelopeDifferencePage<'a>, UpdatesStateSnapshot)>,
+    cursor: LocalUpdatesState,
+    scope: Option<EnvelopeSyncScope>,
     report: Option<DifferenceApplyReport>,
+}
+
+/// Owns only the validated envelope projection or the legacy payload needed by storage.
+enum DifferencePage {
+    Legacy(UpdatesDifference),
+    Envelope(EnvelopeDifferencePage, UpdatesStateSnapshot),
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), async_trait::async_trait)]
 #[cfg_attr(target_arch = "wasm32", async_trait::async_trait(?Send))]
-impl UpdatesWriteBatch for DifferencePageBatch<'_> {
+impl UpdatesWriteBatch for DifferencePageBatch {
     /// Applies the page and saves its cursor in the transaction provided by the storage backend.
     async fn apply(&mut self, storage: &dyn UpdatesStorage) -> Result<(), SdkError> {
-        let report = if let Some((page, committed)) = self.envelope_page {
-            let scope = self.scope.ok_or_else(|| {
-                SdkError::InternalError(
-                    "envelope difference requires an authenticated device scope".into(),
-                )
-            })?;
-            let report =
-                apply_envelope_difference_page(storage, page, self.context, scope, committed)
-                    .await?;
-            if self.cursor.qts > committed.qts
-                && storage.get_envelope_acked_qts(scope).await?.is_none()
-            {
-                storage
-                    .save_envelope_acked_qts(scope, committed.qts)
-                    .await?;
+        let report = match &self.page {
+            DifferencePage::Envelope(page, committed) => {
+                let scope = self.scope.as_ref().ok_or_else(|| {
+                    SdkError::InternalError(
+                        "envelope difference requires an authenticated device scope".into(),
+                    )
+                })?;
+                let report =
+                    apply_envelope_difference_page(storage, page, self.context, scope, *committed)
+                        .await?;
+                if self.cursor.qts > committed.qts
+                    && storage.get_envelope_acked_qts(scope).await?.is_none()
+                {
+                    storage
+                        .save_envelope_acked_qts(scope, committed.qts)
+                        .await?;
+                }
+                report
             }
-            report
-        } else {
-            apply_difference_data_with_context_and_report(storage, self.difference, self.context)
-                .await?
+            DifferencePage::Legacy(difference) => {
+                apply_difference_data_with_context_and_report(storage, difference, self.context)
+                    .await?
+            }
         };
-        if let Some(scope) = self.scope {
-            storage.save_envelope_sync_state(scope, self.cursor).await?;
+        if let Some(scope) = self.scope.as_ref() {
+            storage
+                .save_envelope_sync_state(scope, &self.cursor)
+                .await?;
         } else {
-            storage.save_updates_state(self.cursor).await?;
+            storage.save_updates_state(&self.cursor).await?;
         }
         self.report = Some(report);
         Ok(())
@@ -3386,21 +3396,25 @@ pub(super) async fn try_apply_difference_page_atomically(
     storage: &dyn UpdatesStorage,
     difference: &UpdatesDifference,
     context: DifferenceApplyContext,
-    cursor: &LocalUpdatesState,
+    cursor: LocalUpdatesState,
     scope: Option<&EnvelopeSyncScope>,
-    envelope_page: Option<(&EnvelopeDifferencePage<'_>, UpdatesStateSnapshot)>,
+    envelope_page: Option<(EnvelopeDifferencePage, UpdatesStateSnapshot)>,
+    on_commit: impl FnOnce() + Send + 'static,
 ) -> Result<Option<DifferenceApplyReport>, SdkError> {
-    let mut batch = DifferencePageBatch {
-        difference,
+    let page = match envelope_page {
+        Some((page, committed)) => DifferencePage::Envelope(page, committed),
+        None => DifferencePage::Legacy(difference.clone()),
+    };
+    let batch = DifferencePageBatch {
+        page,
         context,
         cursor,
-        scope,
-        envelope_page,
+        scope: scope.cloned(),
         report: None,
     };
-    if !storage.try_commit_batch(&mut batch).await? {
+    let Some(batch) = commit_owned_batch_then(storage, batch, on_commit).await? else {
         return Ok(None);
-    }
+    };
     let report = batch.report.ok_or_else(|| {
         SdkError::InternalError("storage committed a difference page without applying it".into())
     })?;
@@ -3410,12 +3424,12 @@ pub(super) async fn try_apply_difference_page_atomically(
 /// Applies the uncovered positions of a validated v2 page against the same device store.
 async fn apply_envelope_difference_page(
     storage: &dyn UpdatesStorage,
-    page: &EnvelopeDifferencePage<'_>,
+    page: &EnvelopeDifferencePage,
     context: DifferenceApplyContext,
     scope: &EnvelopeSyncScope,
     committed: UpdatesStateSnapshot,
 ) -> Result<DifferenceApplyReport, SdkError> {
-    apply_users_and_chats(storage, page.users, page.chats).await?;
+    apply_users_and_chats(storage, &page.users, &page.chats).await?;
     let mut report = DifferenceApplyReport::default();
     for update in page.updates_after(committed.pts) {
         match update {
@@ -3429,7 +3443,7 @@ async fn apply_envelope_difference_page(
                         storage,
                         scope,
                         &message.local,
-                        message.stored,
+                        &message.stored,
                         message.pts,
                     )
                     .await?;
