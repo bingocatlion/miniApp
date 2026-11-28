@@ -69,3 +69,18 @@ it('skips extension calls without a launch ticket and keeps a 9014 host rejectio
   await expect(incompatible.hello()).rejects.toMatchObject({ code: 9014, errorKey: failure.error_key })
   expect(requireNewer).toHaveBeenCalledTimes(1)
 })
+
+it('marks one-shot Dimina calls disposable while keeping transport metadata off the wire', async () => {
+  const calls = vi.fn((call: Call) => {
+    expect(call.data.isSustain).toBe(false)
+    expect(JSON.parse(JSON.stringify(call.data))).not.toHaveProperty('isSustain')
+    expect(structuredClone(call.data)).not.toHaveProperty('isSustain')
+    call.success({ bridge_version: 1, min_bridge_version: 1 })
+  })
+  const bridge = new MiniProgramBridge({
+    getLaunchOptionsSync: () => ({ query: { __mpt: 'test-launch', __mpa: catalog.envelope.appId } }),
+    extBridge: calls,
+  })
+  await expect(bridge.hello()).resolves.toMatchObject({ bridgeVersion: 1 })
+  expect(calls).toHaveBeenCalledOnce()
+})

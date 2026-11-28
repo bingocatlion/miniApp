@@ -113,6 +113,8 @@ export class MiniProgramBridge {
       ...toWire(qualified, fields),
       __mp: { v: version, appId: launch.appId, ticket: launch.ticket, rid: requestId() },
     }
+    // Dimina reads this flag locally. Keep it out of both JSON and structured-clone payloads.
+    Object.defineProperty(data, 'isSustain', { value: false })
     const reply = record(await new Promise<unknown>((success, fail) => endpoint.call(this.wx, {
       module, event: qualified, data, success, fail,
     })))
