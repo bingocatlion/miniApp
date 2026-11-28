@@ -236,3 +236,8 @@
 - RED 在 Chrome 捕获公开入口未实现。GREEN 检查 63 字节签名在发送 HTTP 前被拒绝。生成的 TypeScript 声明含签名回调及 PLAIN/E2EE 参数。本次 Web 产物在 Chrome 连本地真实 Auth 和 PG17/WSS 网关，首次认证后在原连接续期并登记推送令牌，断开后签名停止。PG17 保存的恢复快照包含续期有效期。
 - 原生 SDK 1,316 项、Chrome WASM 93 项及真实 PG17/WSS 非长连合同 17 项通过。使用本次生成 Web 产物的既有 Wire2 凭据入口也通过发件箱、推送令牌轮换与退出回归。
 - F6 9.2 继续跟踪 F5 staging 合同。F5 6.2 的脚本已通过本地真实 Auth、PG17 和 WSS 验证。 [G3 运行入口](../detailed-design/ops/deployment.md#32-预发-im-收发验收)
+
+## 2026-11-28 · Wire2 排空后的 PUSH 恢复位置
+
+- RED 在累计确认 32 个 PUSH 后收到 `GOAWAY(SERVER_DRAINING)`，下一次 msg3 上报 0。通道分离现先记录 PUSH 接收位置。服务端排空、底层读取失败及显式协议重连复用该操作。
+- GREEN 验证真实 Noise 记录中的累计 ACK、重连 msg3 上报 32 和恢复令牌轮换。协议客户端 263 项、原生 IM SDK 1,316 项通过。 [问题记录](../bugfix/BugFix-20261128-im-resume-push-position.md)

@@ -252,3 +252,4 @@
 | 2026-11-28 | BF-20261128-33 | 首次凭据被拒后仍可读取认证会话 | Wire2 SDK | 会话查询只检查 Noise 握手时写入的设备号和会话号 | 真实回环 Noise 首连拒绝、授权及同通道续期 | [详情](docs/bugfix/BugFix-20261128-im-rejected-auth-session.md) |
 | 2026-11-28 | BF-20261128-34 | 显式关闭传输后仍返回活动认证会话 | Wire2 SDK | 运行时关闭套接字并取消读循环时未推进协议状态 | 回环 Wire2 三次认证、显式关闭及已缓冲 SESSION | [详情](docs/bugfix/BugFix-20261128-im-device-disconnect-identity.md) |
 | 2026-11-28 | BF-20261128-35 | Web SDK 缺少平台设备凭据入口与自动续期接线 | IM WASM | 浏览器入口只接收宿主已取得的 Wire2 授权 | Chrome 签名边界、真实 Auth、WSS 续期与 PG17 恢复快照 | [详情](docs/bugfix/BugFix-20261128-im-wasm-platform-credentials.md) |
+| 2026-11-28 | BF-20261128-36 | 网关排空后 Wire2 恢复位置被重置 | Wire2 SDK | 处理 GOAWAY 时先丢弃旧通道，重连无法读取其 PUSH 位置 | 真实 Noise 记录、累计 ACK、GOAWAY 后的 msg3 和恢复令牌轮换 | [详情](docs/bugfix/BugFix-20261128-im-resume-push-position.md) |

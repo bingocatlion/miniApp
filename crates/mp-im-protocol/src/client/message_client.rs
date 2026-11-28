@@ -1083,8 +1083,8 @@ where
                         self.close_envelope_cache();
                     }
                     let label = reason.map(|r| r.name()).unwrap_or("UNKNOWN");
+                    self.detach_wire_session();
                     self.update_connection_state(ConnectionState::Error(format!("GOAWAY {label}")));
-                    *self.session.lock() = None;
                     self.wire_auth.lock().take();
                     return Err(ProtocolError::Wire(crate::wire2::WireError::new(
                         reason.unwrap_or(WireReason::ServerDraining),
@@ -1257,10 +1257,19 @@ where
         {
             self.close_envelope_cache();
         }
-        *self.session.lock() = None;
+        self.detach_wire_session();
         self.wire_auth.lock().take();
         self.close_streams("connection error");
         self.update_connection_state(ConnectionState::Error(format!("Connection error: {error}")));
+    }
+
+    /// Captures the receive position before discarding the old Noise channel.
+    fn detach_wire_session(&self) {
+        let previous = self.session.lock().take();
+        if let Some(handle) = previous {
+            let push_seq = handle.session.lock().highest_push_seq();
+            *self.resume_point.lock() = push_seq;
+        }
     }
 
     async fn ack_server_update_message(&self, msg_id: i64) {
@@ -1429,10 +1438,7 @@ where
         );
         sleep(backoff).await;
         self.state.write().reconnect_attempts += 1;
-        if let Some(handle) = self.session_handle() {
-            *self.resume_point.lock() = handle.session.lock().highest_push_seq();
-        }
-        *self.session.lock() = None;
+        self.detach_wire_session();
         self.close_streams("connection replaced");
         self.wire_requests.lock().clear();
         self.start().await?;
@@ -2444,6 +2450,49 @@ mod tests {
             Some(RESUME_2.to_vec()),
             "the token rotates on every resume"
         );
+    }
+
+    /// An orderly server drain preserves acknowledged PUSH progress in the next msg3.
+    #[tokio::test]
+    async fn should_preserve_acknowledged_push_progress_when_the_server_drains() {
+        use crate::wire2::session::{defaults::PUSH_ACK_EVERY, goaway};
+
+        let (mut client, mut server) = wired_with_token(VALID_TOKEN);
+        client.start().await.unwrap();
+        server.auths.recv().await.unwrap();
+        let updates = UkUpdates {
+            kind: Some(crate::protocol::uk_updates::Kind::Updates(
+                Default::default(),
+            )),
+        };
+        for _ in 0..PUSH_ACK_EVERY {
+            server.inject.send(uk::push_message(&updates)).unwrap();
+        }
+        let channel = client.session_handle().unwrap();
+        pump_until(&client, || {
+            channel.session.lock().highest_push_seq() == PUSH_ACK_EVERY
+        })
+        .await;
+        client.flush_push_ack().await.unwrap();
+        assert_eq!(channel.session.lock().acked_push_seq_sent(), PUSH_ACK_EVERY);
+
+        server
+            .inject
+            .send(goaway(WireReason::ServerDraining, 1, 0))
+            .unwrap();
+        let result = tokio::time::timeout(Duration::from_secs(3), client.receive_loop())
+            .await
+            .unwrap();
+        assert!(
+            matches!(result, Err(ProtocolError::Wire(error)) if error.reason == WireReason::ServerDraining)
+        );
+        assert!(client.session_handle().is_none());
+        client.reconnect().await.unwrap();
+
+        let resumed = server.auths.recv().await.unwrap();
+        assert_eq!(resumed.resume_token, RESUME_1);
+        assert_eq!(resumed.last_acked_push_seq, PUSH_ACK_EVERY);
+        assert_eq!(client.resume_token(), Some(RESUME_2.to_vec()));
     }
 
     /// Keeps each observer event while coalescing only persistent-sync reasons for account catch-up.

@@ -136,6 +136,7 @@
   - 2026-11-28 SDK 接收循环处理 `wire.Authenticate` 控制响应，并等待对应身份和到期时间的 `SESSION`。PG17 和实际网关验证两个种子账号经 SDK 刷新后仍持有同一 Noise 会话；无效令牌被拒绝后正常刷新成功。协议测试覆盖并发刷新、等待 `SESSION` 和更新恢复令牌。20 分钟长连与自动续期验收继续跟踪。
   - 2026-11-28 本地真实 OAuth、PG17 与 Wire2 长连用例耗时 1,202.98 秒并通过。900 秒凭据自动续期一次，其间每 5 秒检查会话对象、认证状态与心跳。公开 `ReadinessVector.connection` 接线和 staging 环境依赖继续跟踪。
   - 应用会话的 `readiness().connection` 已通过实际 WSS 首连验证为 `Online`。宿主事件桥、消息追平及以应用会话为入口的预发长连继续跟踪。
+  - Wire2 客户端处理服务端排空、底层读取失败及显式协议重连时，在释放旧通道前保存 PUSH 接收位置。真实 Noise 记录测试确认 32 个 PUSH 后重连在 msg3 使用位置 32 并接受轮换的恢复令牌。
 - [x] 9.4 `ImClient.send` 持久发件箱 `imq::v1::{app_id}` 与 `client_message_id` 复用；验证断网发送 3 条恢复后各送达一次
   - 原生 Rust 应用会话支持在线发送和 SQLite 发件箱。本地 WSS 合同覆盖断线入队三条、重连后的持久回执、收件方按顺序收到一次及 UUIDv7 重复提交。
   - WASM 应用会话和 Web `MessagingClient` 接入 IndexedDB 发件箱。Chrome 与正式 Wire2 网关、PG17 验证断线入队三条、整页刷新后恢复、每条只提交一次、重复回执及账号隔离。
