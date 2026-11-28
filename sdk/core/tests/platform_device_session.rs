@@ -146,6 +146,7 @@ struct AppBindingFixture {
     server: TcpListener,
     sdk: Arc<mp_sdk_core::MpSdk>,
     host: String,
+    host_secret: zeroize::Zeroizing<String>,
     signing_key: zeroize::Zeroizing<[u8; 32]>,
     signer: Arc<TestSigner>,
     app_id: String,
@@ -171,7 +172,7 @@ impl AppBindingFixture {
         let temp = tempfile::tempdir().unwrap();
         let sdk = MpSdkBuilder::new(MpConfig {
             host_key: host.host_key.clone(),
-            host_secret: host.secret,
+            host_secret: host.secret.clone(),
             base_url: format!("http://{}", server.local_addr().unwrap()),
             storage_root: temp.path().join("instance"),
         })
@@ -184,6 +185,7 @@ impl AppBindingFixture {
             server,
             sdk,
             host: host.host_key,
+            host_secret: host.secret,
             signing_key,
             signer,
             app_id: PublicIdKind::MiniApp.encode(431),
@@ -191,6 +193,16 @@ impl AppBindingFixture {
             user_ref: PublicIdKind::EndUser.encode(433),
             host_user: OpaqueToken::generate(TokenPrefix::HostUser).unwrap(),
             _temp: temp,
+        }
+    }
+
+    /// Reconstructs the same private device scope after the live SDK is dropped.
+    fn restart_config(&self) -> MpConfig {
+        MpConfig {
+            host_key: self.host.clone(),
+            host_secret: self.host_secret.clone(),
+            base_url: self.sdk.base_url().as_str().to_owned(),
+            storage_root: self.sdk.storage_root().to_owned(),
         }
     }
 
@@ -208,6 +220,19 @@ impl AppBindingFixture {
     /// Issue a signed launch receipt containing the selected release when supplied.
     async fn authorize_for_release(
         &self,
+        enroll: bool,
+        capabilities: &[&str],
+        release: Option<(i64, &str)>,
+        scene: Option<u32>,
+    ) -> String {
+        self.authorize_for_selector(&self.app_id, enroll, capabilities, release, scene)
+            .await
+    }
+
+    /// Registers the signed receipt against a selector that may be an alias.
+    async fn authorize_for_selector(
+        &self,
+        selector: &str,
         enroll: bool,
         capabilities: &[&str],
         release: Option<(i64, &str)>,
@@ -247,10 +272,10 @@ impl AppBindingFixture {
             match scene {
                 Some(scene) => {
                     self.sdk
-                        .prepare_launch_in_scene(&self.app_id, Default::default(), scene)
+                        .prepare_launch_in_scene(selector, Default::default(), scene)
                         .await
                 }
-                None => self.sdk.prepare_launch(&self.app_id).await,
+                None => self.sdk.prepare_launch(selector).await,
             }
         };
         let ((), plan) = tokio::time::timeout(Duration::from_secs(5), async {
@@ -615,6 +640,178 @@ async fn should_gate_bridge_group_open_before_dispatch() {
     };
     assert_eq!(failure["code"], 9012);
     assert_eq!(failure["details"]["reason"], reason);
+}
+
+/// A transport failure can admit another container without reviving the closed launch ticket.
+#[cfg(feature = "updates")]
+#[tokio::test]
+async fn should_open_offline_with_a_fresh_ticket_and_cached_policy() {
+    let fixture = AppBindingFixture::new().await;
+    let online_ticket = fixture
+        .authorize_for_release(true, &["file"], Some((12, "1.2.0")), Some(1001))
+        .await;
+    let config = fixture.restart_config();
+    let AppBindingFixture {
+        sdk,
+        app_id,
+        server,
+        signer,
+        _temp,
+        ..
+    } = fixture;
+    sdk.close_launch_ticket(&online_ticket, &app_id).unwrap();
+    drop(server);
+
+    let offline = sdk.prepare_launch(&app_id).await.unwrap();
+    assert!(offline.allowed);
+    assert_eq!(offline.entry_path.as_deref(), Some("pages/index"));
+    let local_ticket = offline.ticket.unwrap();
+    assert_ne!(local_ticket, online_ticket);
+    assert_eq!(
+        sdk.launch_policy(&local_ticket, &app_id)
+            .unwrap()
+            .capabilities,
+        ["file"]
+    );
+    assert_eq!(
+        sdk.verify_launch_ticket(&online_ticket, &app_id)
+            .unwrap_err()
+            .error_code(),
+        1302
+    );
+    let body = json!({"__mp": {"v": 1, "appId": app_id, "ticket": local_ticket,
+        "rid":"0193fc00-0000-7000-8000-000000000001"}});
+    let info = sdk
+        .bridge_invoke(
+            "MPUpdate",
+            "MPUpdate.getLaunchInfo",
+            &body.to_string(),
+            Some(&app_id),
+        )
+        .unwrap();
+    assert_eq!(info["from_cache"], true);
+    assert_eq!(info["version_code"], 12);
+    drop(sdk);
+    let restored = MpSdkBuilder::new(config)
+        .device("application-fixture", "ios", signer)
+        .build()
+        .await
+        .unwrap();
+    let after_restart = restored.prepare_launch(&app_id).await.unwrap();
+    assert!(after_restart.from_cache);
+    assert_ne!(after_restart.ticket.as_deref(), Some(local_ticket.as_str()));
+}
+
+/// Persists delisting under the canonical app even after an alias and SDK restart.
+#[cfg(feature = "updates")]
+#[tokio::test]
+async fn should_keep_an_alias_denial_after_restart_and_isolate_device_cache() {
+    let fixture = AppBindingFixture::new().await;
+    let alias = "demo_alias";
+    let online_ticket = fixture
+        .authorize_for_selector(alias, true, &["im"], None, None)
+        .await;
+    let config = fixture.restart_config();
+    let other_device = fixture.restart_config();
+    let (denied, _) = tokio::join!(
+        fixture.sdk.prepare_launch(alias),
+        exchange(
+            &fixture.server,
+            "/v1/dist/launch:check",
+            &fixture.host,
+            &fixture.signing_key,
+            json!({"allowed":false,"reason":"delisted","action":"uninstall","launch_ticket":null}),
+        )
+    );
+    assert!(!denied.unwrap().from_cache);
+    assert_eq!(
+        fixture
+            .sdk
+            .verify_launch_ticket(&online_ticket, &fixture.app_id)
+            .unwrap_err()
+            .error_code(),
+        1302
+    );
+    let AppBindingFixture {
+        sdk,
+        app_id,
+        server,
+        signer,
+        _temp,
+        ..
+    } = fixture;
+    drop(server);
+    drop(sdk);
+    let restored = MpSdkBuilder::new(config)
+        .device("application-fixture", "ios", signer)
+        .build()
+        .await
+        .unwrap();
+    for selector in [alias, app_id.as_str()] {
+        let refused = restored.prepare_launch(selector).await.unwrap();
+        assert!(!refused.allowed && refused.from_cache && refused.ticket.is_none());
+        assert_eq!(refused.app_id.as_deref(), Some(app_id.as_str()));
+        assert_eq!(refused.reason.as_deref(), Some("delisted"));
+        assert_eq!(refused.action.as_deref(), Some("uninstall"));
+    }
+    drop(restored);
+    let changed = MpSdkBuilder::new(other_device)
+        .device(
+            "application-fixture",
+            "ios",
+            Arc::new(TestSigner(SigningKey::from_bytes(&[42; 32]))),
+        )
+        .build()
+        .await
+        .unwrap();
+    assert_eq!(
+        changed
+            .prepare_launch(&app_id)
+            .await
+            .unwrap_err()
+            .error_code(),
+        9001
+    );
+}
+
+/// An explicit host-key failure never falls back and invalidates positive offline grants.
+#[cfg(feature = "updates")]
+#[tokio::test]
+async fn should_invalidate_offline_grants_after_authority_rejection() {
+    let fixture = AppBindingFixture::new().await;
+    let ticket = fixture.authorize(true).await;
+    let (rejected, _) = tokio::join!(
+        fixture.sdk.prepare_launch(&fixture.app_id),
+        exchange_envelope(
+            &fixture.server,
+            "/v1/dist/launch:check",
+            &fixture.host,
+            &fixture.signing_key,
+            "401 Unauthorized",
+            json!({"code":3400,"message":"Invalid host key"}),
+        )
+    );
+    assert_eq!(rejected.unwrap_err().error_code(), 3400);
+    assert_eq!(
+        fixture
+            .sdk
+            .verify_launch_ticket(&ticket, &fixture.app_id)
+            .unwrap_err()
+            .error_code(),
+        1302
+    );
+    let AppBindingFixture {
+        sdk,
+        app_id,
+        server,
+        _temp,
+        ..
+    } = fixture;
+    drop(server);
+    assert_eq!(
+        sdk.prepare_launch(&app_id).await.unwrap_err().error_code(),
+        9001
+    );
 }
 
 /// Compares all pending routes with the versioned fixture and checks the gate order.

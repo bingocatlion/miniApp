@@ -81,7 +81,7 @@ interface AppSession {
   P2pClient p2p();
 // @feature(p2p) end
 };
-dictionary LaunchPlan { boolean allowed; string? reason; string? action; string? ticket; string? manifest_url; string? entry_path; };
+dictionary LaunchPlan { boolean allowed; string? app_id; string? reason; string? action; string? ticket; string? manifest_url; string? entry_path; boolean from_cache; i64? version_code; };
 interface AuthClient {
   [Async, Throws=SdkError] AuthorizeResult authorize(sequence<string> scopes, Prompt prompt);
   [Async, Throws=SdkError] AuthorizeResult login();

@@ -104,6 +104,10 @@ handler 无 appId，可信上下文由**启动票据** `mplt_`（`ids-time-confi
 
 Dimina Web 未提供同步账号 appId 时，Web 宿主通过 `openApp` 同时注入保留参数 `__mpa`，其值是 `dist.launch.check` 给出的规范 appId。JS 壳以它组成桥信封。Rust 桥仍用本次票据和 Web 宿主实际容器的 appId 校验归属。
 
+SDK 按平台源、宿主凭据和设备公钥保存经认证加密的启动决策。在线授权继续使用平台票据。网络不可达时，允许结果在最近在线检查后的 24 小时内有效，并受原始授权截止时间约束。每次离线启动登记一张新的本地 `mplt_` 票据，旧容器票据仍随销毁作废。离线恢复使用已缓存的审核能力、scope 和域名白名单，`MPUpdate.getLaunchInfo.from_cache` 为 `true`。下架和封禁结果持续有效，直到同一个规范应用的在线检查改写。
+
+Web 宿主保存已核对的 `webBaseUrl`。收到 `from_cache` 的允许计划时，从同一平台源和同一发布版本的记录取得地址，随后由 Dimina 加载现有资源。分发不可达且缺少可用决策或发布地址时返回 9001。
+
 ## 5. 订阅模型（R29）
 
 ```

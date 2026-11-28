@@ -15,6 +15,7 @@
 
 pub mod events;
 pub mod launch;
+pub(crate) mod launch_cache;
 pub mod manifest;
 
 pub use events::{split_event_batches, TrackEvent, EVENT_BATCH_MAX};

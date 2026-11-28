@@ -6,7 +6,7 @@ use std::{
     sync::Mutex,
 };
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, TimeDelta, Utc};
 use mp_contract::{DistLaunchCheck, DistLaunchCheckRequest, DistManifestGet, MethodSpec};
 use mp_kernel::ids::{OpaqueToken, PublicIdKind, TokenPrefix};
 use serde::{Deserialize, Serialize};
@@ -14,7 +14,10 @@ use zeroize::Zeroizing;
 
 use crate::{AppNamespace, MpSdk, SdkError, SdkResult};
 
-use super::manifest::manifest_url_with_token;
+use super::{
+    launch_cache::{CachedGrant, CachedLaunch, CachedManifest, OfflineLaunch, Snapshot},
+    manifest::manifest_url_with_token,
+};
 
 /// An `allowed` launch decision may be reused offline for this long (24 h).
 pub const LAUNCH_ALLOWED_CACHE_TTL_MS: i64 = 24 * 60 * 60 * 1000;
@@ -40,6 +43,12 @@ pub struct LaunchPlan {
     pub manifest_url: Option<String>,
     /// Entry path (only when allowed).
     pub entry_path: Option<String>,
+    /// Whether this plan was recovered from the SDK's offline cache.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub from_cache: bool,
+    /// Selected package version, when reported by the platform.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version_code: Option<i64>,
 }
 
 impl fmt::Debug for LaunchPlan {
@@ -52,6 +61,7 @@ impl fmt::Debug for LaunchPlan {
             .field("reason", &self.reason)
             .field("action", &self.action)
             .field("entry_path", &self.entry_path)
+            .field("from_cache", &self.from_cache)
             .finish_non_exhaustive()
     }
 }
@@ -92,7 +102,7 @@ pub struct LaunchPolicy {
 }
 
 /// Per-operation network allowlists granted by the platform.
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
+#[derive(Clone, Debug, Deserialize, Serialize, Eq, PartialEq)]
 pub struct LaunchAllowedDomains {
     /// Domains permitted for trusted requests.
     pub request: Vec<String>,
@@ -118,7 +128,7 @@ struct AllowedLaunch {
 }
 
 /// The selected release and scene bound to one launch ticket.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub(crate) struct LaunchInfo {
     version_code: i64,
     version_name: String,
@@ -143,13 +153,13 @@ impl AllowedLaunch {
     }
 }
 
-#[derive(Deserialize)]
-struct RefusedLaunch {
+#[derive(Clone, Deserialize, Serialize)]
+pub(crate) struct RefusedLaunch {
     reason: RefusalReason,
     action: RefusalAction,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 enum RefusalReason {
     Delisted,
@@ -158,7 +168,7 @@ enum RefusalReason {
     DiminaTooOld,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 enum RefusalAction {
     Keep,
@@ -166,6 +176,15 @@ enum RefusalAction {
 }
 
 impl RefusedLaunch {
+    /// Classifies the refusal for the offline policy.
+    fn cache_decision(&self) -> LaunchDecision {
+        match self.reason {
+            RefusalReason::Delisted => LaunchDecision::Delisted,
+            RefusalReason::Suspended => LaunchDecision::Suspended,
+            _ => LaunchDecision::Refused,
+        }
+    }
+
     /// Preserve the denial reason and the exact action issued by the platform.
     fn into_plan(self) -> LaunchPlan {
         let reason = match self.reason {
@@ -384,6 +403,83 @@ impl MpSdk {
         }
         // Apply online decisions in request order for this device and SDK instance.
         let _gate = self.launch_gate.lock().await;
+        let data = match self.check_launch_online(app_id, options).await {
+            Ok(data) => data,
+            Err(error) if crate::platform_http::is_offline(&error) => {
+                return self.open_cached_launch(app_id, options.locale, scene).await;
+            }
+            Err(error) => return self.reject_online_error(error).await,
+        };
+        let checked = crate::time::utc_now();
+        match data.get("allowed").and_then(serde_json::Value::as_bool) {
+            Some(false) => {
+                let refusal: RefusedLaunch =
+                    serde_json::from_value(data).map_err(|_| invalid_launch())?;
+                let canonical = self
+                    .save_launch(
+                        app_id,
+                        checked,
+                        refusal.cache_decision(),
+                        CachedGrant::Refused(refusal.clone()),
+                    )
+                    .await;
+                self.revoke_launch_selector(app_id, canonical.as_deref())?;
+                let app_id = canonical.filter(|id| PublicIdKind::MiniApp.decode(id).is_some());
+                return Ok(LaunchPlan {
+                    app_id,
+                    ..refusal.into_plan()
+                });
+            }
+            Some(true) => {}
+            None => return Err(invalid_launch()),
+        }
+        let receipt: AllowedLaunch = serde_json::from_value(data).map_err(|_| invalid_launch())?;
+        let launch_info = receipt.online_launch_info(scene);
+        let ticket = Zeroizing::new(receipt.launch_ticket);
+        if (PublicIdKind::MiniApp.decode(app_id).is_some() && receipt.app_id != app_id)
+            || !valid_entry_path(&receipt.path)
+        {
+            return Err(invalid_launch());
+        }
+        AppNamespace::new(&receipt.app_id)?;
+        OpaqueToken::presented_hash(TokenPrefix::LaunchTicket, &ticket)
+            .ok_or_else(invalid_launch)?;
+        if receipt.ticket_expires_at <= checked {
+            return Err(invalid_launch());
+        }
+        let manifest = match self.device_sessions()?.manifest_tokens().current().await {
+            Ok(manifest) => manifest,
+            Err(error) => return self.reject_online_error(error).await,
+        };
+        let grant = OfflineLaunch {
+            app_id: receipt.app_id,
+            path: receipt.path,
+            expires_at: receipt.ticket_expires_at,
+            manifest: CachedManifest {
+                token: manifest.token().to_owned(),
+            },
+            capabilities: receipt.capabilities,
+            scopes: receipt.scopes,
+            allowed_domains: receipt.allowed_domains,
+            info: launch_info,
+        };
+        let plan = self.admit_launch(app_id, &ticket, &grant, options.locale, false)?;
+        self.save_launch(
+            app_id,
+            checked,
+            LaunchDecision::Allowed,
+            CachedGrant::Allowed(grant),
+        )
+        .await;
+        Ok(plan)
+    }
+
+    /// Performs the authoritative online launch check using the enrolled device.
+    async fn check_launch_online(
+        &self,
+        app_id: &str,
+        options: LaunchOptions<'_>,
+    ) -> SdkResult<serde_json::Value> {
         let device = self.device_sessions()?;
         let request = DistLaunchCheckRequest {
             app_id: app_id.to_owned(),
@@ -394,34 +490,146 @@ impl MpSdk {
         if let Some(version) = options.dimina_version {
             headers.push(("x-dimina-version", version));
         }
-        let data = self
-            .post_host_with::<DistLaunchCheck>(&request, &headers)
-            .await?;
-        match data.get("allowed").and_then(serde_json::Value::as_bool) {
-            Some(false) => {
-                let refusal: RefusedLaunch =
-                    serde_json::from_value(data).map_err(|_| invalid_launch())?;
-                self.tickets.revoke_selector(app_id)?;
-                return Ok(refusal.into_plan());
+        self.post_host_with::<DistLaunchCheck>(&request, &headers)
+            .await
+    }
+
+    /// Persists the new app decision and returns the observed canonical identifier.
+    async fn save_launch(
+        &self,
+        selector: &str,
+        checked: DateTime<Utc>,
+        decision: LaunchDecision,
+        grant: CachedGrant,
+    ) -> Option<String> {
+        let cache = self.launch_cache.as_ref()?;
+        let selector = selector.to_owned();
+        let result = self
+            .launch_cache_transaction(true, move |snapshot| {
+                snapshot.publish(
+                    &selector,
+                    CachedLaunch {
+                        timing: LaunchCacheEntry {
+                            decision,
+                            checked_at_ms: checked.timestamp_millis(),
+                        },
+                        grant,
+                    },
+                );
+                snapshot.canonical(&selector).to_owned()
+            })
+            .await;
+        cache.record_write(result.is_ok());
+        if result.is_err() {
+            tracing::warn!("unable to persist the latest launch decision");
+        }
+        result.ok()
+    }
+
+    /// Keeps an explicit host or device rejection from becoming an offline allowance later.
+    async fn reject_online_error(&self, error: SdkError) -> SdkResult<LaunchPlan> {
+        if matches!(error, SdkError::Api { code: 3400, .. }) {
+            self.tickets.revoke_all()?;
+            if let Some(cache) = &self.launch_cache {
+                let now = crate::time::utc_now().timestamp_millis();
+                let result = self
+                    .launch_cache_transaction(true, move |snapshot| snapshot.invalidate_grants(now))
+                    .await;
+                cache.record_write(result.is_ok());
             }
-            Some(true) => {}
-            None => return Err(invalid_launch()),
         }
-        let receipt: AllowedLaunch = serde_json::from_value(data).map_err(|_| invalid_launch())?;
-        let launch_info = receipt.online_launch_info(scene);
-        let ticket = Zeroizing::new(receipt.launch_ticket);
-        let namespace = AppNamespace::new(&receipt.app_id).map_err(|_| invalid_launch())?;
-        if (PublicIdKind::MiniApp.decode(app_id).is_some() && receipt.app_id != app_id)
-            || !valid_entry_path(&receipt.path)
+        Err(error)
+    }
+
+    /// Invalidates live authorizations for both the selector and its canonical application.
+    fn revoke_launch_selector(&self, selector: &str, canonical: Option<&str>) -> SdkResult<()> {
+        if let Some(app_id) = canonical.filter(|id| *id != selector) {
+            self.tickets.revoke_selector(app_id)?;
+        }
+        self.tickets.revoke_selector(selector)
+    }
+
+    /// Recovers only a durable, eligible decision and issues a new local receipt for an allowance.
+    async fn open_cached_launch(
+        &self,
+        selector: &str,
+        locale: &str,
+        scene: u32,
+    ) -> SdkResult<LaunchPlan> {
+        if !self
+            .launch_cache
+            .as_ref()
+            .is_some_and(|cache| cache.usable())
         {
-            return Err(invalid_launch());
+            return Err(offline_unavailable());
         }
-        let digest = OpaqueToken::presented_hash(TokenPrefix::LaunchTicket, &ticket)
+        let app = selector.to_owned();
+        let (canonical, stored) = self
+            .launch_cache_transaction(false, move |snapshot| {
+                snapshot
+                    .lookup(&app)
+                    .map(|entry| (snapshot.canonical(&app).to_owned(), entry))
+            })
+            .await
+            .map_err(|_| offline_unavailable())?
+            .ok_or_else(offline_unavailable)?;
+        let cutoff =
+            DateTime::from_timestamp_millis(stored.timing.checked_at_ms).and_then(|checked| {
+                checked.checked_add_signed(TimeDelta::milliseconds(LAUNCH_ALLOWED_CACHE_TTL_MS))
+            });
+        match stored
+            .offline(crate::time::utc_now())
+            .ok_or_else(offline_unavailable)?
+        {
+            CachedGrant::Refused(refusal) => {
+                self.revoke_launch_selector(selector, Some(&canonical))?;
+                Ok(LaunchPlan {
+                    from_cache: true,
+                    app_id: PublicIdKind::MiniApp.decode(&canonical).map(|_| canonical),
+                    ..refusal.into_plan()
+                })
+            }
+            CachedGrant::Allowed(mut grant) => {
+                let ticket = OpaqueToken::generate(TokenPrefix::LaunchTicket)
+                    .map_err(|_| offline_unavailable())?;
+                grant.expires_at = grant
+                    .expires_at
+                    .min(cutoff.ok_or_else(offline_unavailable)?);
+                if let Some(info) = &mut grant.info {
+                    info.scene = scene;
+                    info.from_cache = true;
+                }
+                tracing::debug!("using cached launch decision");
+                self.admit_launch(selector, ticket.expose(), &grant, locale, true)
+            }
+        }
+    }
+
+    /// Runs a cache transaction with the platform's private storage implementation.
+    async fn launch_cache_transaction<T: Send + 'static>(
+        &self,
+        write: bool,
+        apply: impl FnOnce(&mut Snapshot) -> T + Send + 'static,
+    ) -> SdkResult<T> {
+        let cache = self.launch_cache.as_ref().ok_or_else(offline_unavailable)?;
+        #[cfg(not(target_arch = "wasm32"))]
+        return cache.transact(self.runtime(), write, apply).await;
+        #[cfg(target_arch = "wasm32")]
+        cache.transact(write, apply).await
+    }
+
+    /// Registers a per-view receipt and builds the corresponding manifest URL.
+    fn admit_launch(
+        &self,
+        selector: &str,
+        ticket: &str,
+        grant: &OfflineLaunch,
+        locale: &str,
+        from_cache: bool,
+    ) -> SdkResult<LaunchPlan> {
+        let namespace = AppNamespace::new(&grant.app_id)?;
+        let digest = OpaqueToken::presented_hash(TokenPrefix::LaunchTicket, ticket)
             .ok_or_else(invalid_launch)?;
-        if receipt.ticket_expires_at <= crate::time::utc_now() {
-            return Err(invalid_launch());
-        }
-        let manifest = device.manifest_tokens().current().await?;
         let mut endpoint = self.base_url().clone();
         endpoint.set_path(&format!(
             "{}{}",
@@ -429,33 +637,39 @@ impl MpSdk {
             DistManifestGet::PATH.replace("{appId}", namespace.app_id())
         ));
         let manifest_url =
-            manifest_url_with_token(endpoint.as_str(), manifest.token(), options.locale);
+            manifest_url_with_token(endpoint.as_str(), &grant.manifest.token, locale);
         let now = crate::time::utc_now();
-        if receipt.ticket_expires_at <= now {
-            return Err(invalid_launch());
+        if grant.expires_at <= now {
+            return Err(if from_cache {
+                offline_unavailable()
+            } else {
+                invalid_launch()
+            });
         }
         self.tickets.insert(
             digest,
             TicketRecord {
                 closed: Default::default(),
-                selector: app_id.to_owned(),
-                expires_at: receipt.ticket_expires_at,
-                launch_info,
+                selector: selector.to_owned(),
+                expires_at: grant.expires_at,
+                launch_info: grant.info.clone(),
                 policy: LaunchPolicy {
                     namespace,
-                    capabilities: receipt.capabilities,
-                    scopes: receipt.scopes,
-                    allowed_domains: receipt.allowed_domains,
+                    capabilities: grant.capabilities.clone(),
+                    scopes: grant.scopes.clone(),
+                    allowed_domains: grant.allowed_domains.clone(),
                 },
             },
             now,
         )?;
         Ok(LaunchPlan {
             allowed: true,
-            app_id: Some(receipt.app_id),
-            ticket: Some(ticket.to_string()),
+            app_id: Some(grant.app_id.clone()),
+            ticket: Some(ticket.to_owned()),
             manifest_url: Some(manifest_url),
-            entry_path: Some(receipt.path),
+            entry_path: Some(grant.path.clone()),
+            from_cache,
+            version_code: grant.info.as_ref().map(|info| info.version_code),
             ..LaunchPlan::default()
         })
     }
@@ -492,6 +706,14 @@ fn valid_entry_path(path: &str) -> bool {
 /// Report a malformed platform response without embedding credentials.
 fn invalid_launch() -> SdkError {
     SdkError::SerializationError("invalid platform launch receipt".into())
+}
+
+/// Reports loss of the platform without a usable cached decision.
+fn offline_unavailable() -> SdkError {
+    SdkError::Api {
+        code: 9001,
+        message: "network unavailable and no usable launch decision".into(),
+    }
 }
 
 /// Report a poisoned index without leaking ticket contents.
@@ -549,7 +771,8 @@ impl LaunchCacheEntry {
     pub fn usable_offline(&self, now_ms: i64) -> bool {
         match self.decision {
             LaunchDecision::Allowed => {
-                now_ms.saturating_sub(self.checked_at_ms) < LAUNCH_ALLOWED_CACHE_TTL_MS
+                now_ms >= self.checked_at_ms
+                    && now_ms.saturating_sub(self.checked_at_ms) < LAUNCH_ALLOWED_CACHE_TTL_MS
             }
             LaunchDecision::Delisted | LaunchDecision::Suspended => true,
             LaunchDecision::Refused => false,
@@ -637,8 +860,11 @@ mod tests {
             decision: LaunchDecision::Allowed,
             checked_at_ms: 1_000,
         };
+        assert!(!entry.usable_offline(999));
+        assert!(entry.usable_offline(1_000 + TimeDelta::hours(20).num_milliseconds()));
         assert!(entry.usable_offline(1_000 + LAUNCH_ALLOWED_CACHE_TTL_MS - 1));
         assert!(!entry.usable_offline(1_000 + LAUNCH_ALLOWED_CACHE_TTL_MS));
+        assert!(!entry.usable_offline(1_000 + TimeDelta::hours(25).num_milliseconds()));
     }
 
     #[test]
@@ -652,6 +878,10 @@ mod tests {
                 decision,
                 checked_at_ms: 0,
             };
+            assert_eq!(
+                entry.usable_offline(TimeDelta::days(30).num_milliseconds()),
+                usable
+            );
             assert_eq!(entry.usable_offline(i64::MAX), usable);
         }
     }

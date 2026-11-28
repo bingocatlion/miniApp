@@ -148,7 +148,7 @@ export async function startMockDist({ nativePackage, webAssets, port = 0, mode =
         }
         const allowed = launch.allowed_response
         return json(response, 200, { ...allowed, data: {
-          ...allowed.data, launch_ticket: token('mplt'), ticket_expires_at: new Date(now + 3_600_000).toISOString(),
+          ...allowed.data, launch_ticket: token('mplt'), ticket_expires_at: new Date(now + DAY).toISOString(),
         } })
       }
     }

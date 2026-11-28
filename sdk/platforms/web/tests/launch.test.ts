@@ -16,7 +16,8 @@ async function fixture() {
     prepareLaunch: vi.fn(async (_appId: string) => allowed), verifyLaunchTicket: vi.fn(), closeLaunchTicket: vi.fn(),
   }
   const fetchManifest = vi.fn<typeof fetch>(async () => Response.json({ code: 0, data: { appId, webBaseUrl: assets } }))
-  const removeItem = vi.fn()
+  const stored = new Map<string, string>()
+  const removeItem = vi.fn((key: string) => { stored.delete(key) })
   let cache: LaunchApp | undefined
   let bridge: DiminaBridgeOptions
   const extensionSuccess = vi.fn()
@@ -43,7 +44,8 @@ async function fixture() {
   })
   const host = await createMiniProgramWebHost({
     loadWasm: async () => ({ default: async () => {}, MpSdk: { create: async () => sdk } }),
-    createContainer, containerOptions: {}, config: {}, ports: {}, fetchManifest, manifestStorage: { removeItem },
+    createContainer, containerOptions: {}, config: {}, ports: {}, fetchManifest,
+    manifestStorage: { removeItem, getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => { stored.set(key, value) } },
   })
   return { ...host, sdk, openApp, destroyRootView, fetchManifest, removeItem, createContainer, extensionSuccess }
 }
@@ -81,6 +83,22 @@ describe('Web mini-program launch', () => {
     await expect(host.startMiniProgram(appId)).rejects.toMatchObject({ code: 9001 })
     expect(host.sdk.closeLaunchTicket).toHaveBeenCalledWith(ticket, appId)
     expect(host.openApp).not.toHaveBeenCalled()
+  })
+
+  it('uses only a previously verified Web resource base for an offline plan', async () => {
+    const host = await fixture()
+    await host.startMiniProgram('alias')
+    host.sdk.prepareLaunch.mockResolvedValueOnce(Object.assign({ ...allowed, ticket: 'local-ticket' }, { from_cache: true }))
+    host.fetchManifest.mockRejectedValueOnce(new Error('network unavailable'))
+    const app = await host.startMiniProgram('alias')
+    expect(app.appInfo.query?.__mpt).toBe('local-ticket')
+    expect(host.fetchManifest).toHaveBeenCalledOnce()
+    expect(host.openApp).toHaveBeenLastCalledWith(expect.objectContaining({ resourceBaseUrl: assets }))
+
+    host.sdk.prepareLaunch.mockResolvedValueOnce(Object.assign({ ...allowed, ticket: 'foreign-local-ticket', manifest_url: manifestUrl.replace('platform.example', 'other.example') }, { from_cache: true }))
+    await expect(host.startMiniProgram('alias')).rejects.toMatchObject({ code: 9001 })
+    expect(host.sdk.closeLaunchTicket).toHaveBeenLastCalledWith('foreign-local-ticket', appId)
+    expect(host.openApp).toHaveBeenCalledTimes(2)
   })
 
   it('destroys the prior dimina view before adding a new ticket for the same app', async () => {

@@ -44,6 +44,8 @@ export interface HostLaunchPlan {
     ticket: string | null;
     manifest_url: string | null;
     entry_path: string | null;
+    from_cache?: boolean;
+    version_code?: number;
 }
 export interface HostReadiness {
     foundation: 'cold' | 'ready' | 'stopping' | 'stopped';

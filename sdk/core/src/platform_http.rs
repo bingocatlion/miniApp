@@ -129,9 +129,18 @@ impl PlatformOrigin {
     }
 }
 
+const TRANSPORT_FAILURE: &str = "platform HTTP request failed";
+
 /// Report a signed request failure without its URL, headers or body.
 fn transport_error() -> SdkError {
-    SdkError::NetworkError("platform HTTP request failed".into())
+    SdkError::NetworkError(TRANSPORT_FAILURE.into())
+}
+
+/// Distinguishes failures to reach the platform from explicit HTTP response errors.
+#[cfg(feature = "updates")]
+pub(crate) fn is_offline(error: &SdkError) -> bool {
+    matches!(error, SdkError::Timeout)
+        || matches!(error, SdkError::NetworkError(message) if message == TRANSPORT_FAILURE)
 }
 
 /// Parse a platform origin with the loopback exception for local development.

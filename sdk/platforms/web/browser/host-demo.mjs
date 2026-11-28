@@ -32,8 +32,25 @@ test('opens the distribution package in the real Dimina Web host and reflects la
 
   await page.getByRole('button', { name: '关闭小程序' }).click()
   await page.getByText('小程序已关闭', { exact: true }).waitFor()
+  const manifestCount = loaded.filter(path => path.endsWith('/manifest')).length
+  const distribution = '**/v1/dist/**'
+  await page.route(distribution, route => route.abort('internetdisconnected'))
+  await page.getByRole('button', { name: '启动小程序' }).click()
+  await page.frameLocator('iframe').getByText('已收到宿主启动参数', { exact: true }).waitFor()
+  assert.equal(loaded.filter(path => path.endsWith('/manifest')).length, manifestCount)
+  await page.getByRole('button', { name: '关闭小程序' }).click()
+  await page.getByText('小程序已关闭', { exact: true }).waitFor()
+  await page.unroute(distribution)
   await page.request.post(`${demo.origin}/__demo/state`, { data: { mode: 'uninstall' } })
   await page.getByRole('button', { name: '启动小程序' }).click()
   await page.getByText('小程序当前无法启动（9018）', { exact: true }).waitFor()
+  assert.equal(await page.locator('#mount iframe').count(), 0)
+
+  await page.route(distribution, route => route.abort('internetdisconnected'))
+  const offlineCheck = page.waitForEvent('requestfailed', request => new URL(request.url()).pathname === '/v1/dist/launch:check')
+  await page.getByRole('button', { name: '启动小程序' }).click()
+  await offlineCheck
+  await page.waitForFunction(() => !document.querySelector('#start').disabled
+    && document.querySelector('#status').textContent === '小程序当前无法启动（9018）')
   assert.equal(await page.locator('#mount iframe').count(), 0)
 })

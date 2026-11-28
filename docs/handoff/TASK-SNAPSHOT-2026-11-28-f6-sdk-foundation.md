@@ -386,3 +386,8 @@
 
 - 新增可编译的示例小程序和 Web 宿主入口。同源分发服务提供临时凭据、清单、Web 资源和 WASM，宿主复用正式 `createMiniProgramWebHost`。
 - Playwright RED 在显式桩上失败；启动联调发现 Host Key 字母表不符。GREEN 后真实 Chrome 完成登记、启动检查、拉清单与渲染，示例取得启动参数。随后验证关闭并在下架模式拒绝再次启动。F7 3.5 完成。 [运行说明](../../examples/host-demo/web/README.md)
+
+## 2026-11-28 · F7 6.3 离线启动决策
+
+- RED 在真实签名启动、关闭票据和断开分发后得到网络错误。GREEN 后原生文件和 IndexedDB 加密保存同一设备的最近在线决策。离线允许生成新的本地票据，原授权和 24 小时窗口共同限制有效期。永久拒绝按规范应用和已知别名恢复。
+- Rust 覆盖 20 小时放行、25 小时拒绝、30 天下架仍拒、重启和设备隔离。Chrome 使用编译后 WASM、IndexedDB 与真实 Dimina 验证断开分发后的 Web 启动和持续下架拒绝，测试保留独立资源路由可达。F7 6.3 完成。 [回归记录](../bugfix/BugFix-20261128-offline-launch-cache.md)

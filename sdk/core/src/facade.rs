@@ -56,6 +56,8 @@ pub struct MpSdk {
     #[cfg(feature = "updates")]
     pub(crate) tickets: crate::mini_updates::launch::TicketBook,
     #[cfg(feature = "updates")]
+    pub(crate) launch_cache: Option<Arc<crate::mini_updates::launch_cache::LaunchCache>>,
+    #[cfg(feature = "updates")]
     pub(crate) launch_gate: tokio::sync::Mutex<()>,
     #[cfg(feature = "updates")]
     pub(crate) bindings: crate::app_session::ApplicationBindings,
@@ -304,6 +306,16 @@ impl MpSdkBuilder {
                 Ok::<_, SdkError>((metadata, device.signer))
             })
             .transpose()?;
+        #[cfg(feature = "updates")]
+        let launch_cache = device.as_ref().map(|(meta, _)| {
+            Arc::new(crate::mini_updates::launch_cache::LaunchCache::new(
+                &storage_root,
+                base_url.as_str(),
+                &host_key,
+                meta,
+                &sign_key,
+            ))
+        });
 
         let mut instances = INSTANCES
             .lock()
@@ -363,6 +375,8 @@ impl MpSdkBuilder {
             virtual_file_prefix,
             #[cfg(feature = "updates")]
             tickets: Default::default(),
+            #[cfg(feature = "updates")]
+            launch_cache,
             #[cfg(feature = "updates")]
             launch_gate: Default::default(),
             #[cfg(feature = "updates")]

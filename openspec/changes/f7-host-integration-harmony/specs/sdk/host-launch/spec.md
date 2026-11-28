@@ -59,6 +59,8 @@ Harmony 上 SDK MUST 串行化对 `DMPAppManager` 的安装 / 卸载调用，同
 ### Requirement: 启动检查离线缓存
 SDK MUST 按 appId 持久缓存最近一次在线 `dist.launch.check` 结果：`allowed=true` 的结果在 24 小时内可用于离线放行；`reason` 为 `delisted` 或 `suspended` 的拒绝结果不过期，直到下一次在线检查改写。离线放行时 SDK SHALL 使用缓存中的能力集与域名白名单。
 
+在线授权票据明文仅随该次计划传递。离线放行 MUST 为本次容器登记新的本地 `mplt_` 票据，截止时间取原始授权与缓存 24 小时窗口的较早值。离线读取不得恢复曾关闭的票据。启动缓存须与宿主、平台源和设备身份隔离。
+
 #### Scenario: 24 小时内离线放行
 - **WHEN** 上次在线检查（20 小时前）为 `allowed=true`，本次网络不可用
 - **THEN** 小程序以缓存结果启动（BR-09）

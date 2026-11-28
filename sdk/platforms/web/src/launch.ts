@@ -8,6 +8,8 @@ export interface WebLaunchPlan {
   ticket: string | null
   manifest_url: string | null
   entry_path: string | null
+  from_cache?: boolean
+  version_code?: number
 }
 
 export interface WebLaunchSdk extends HostBridge {
@@ -28,7 +30,7 @@ export interface LaunchContainer<App extends LaunchApp> {
 
 export interface LaunchPorts {
   fetchManifest?: typeof fetch
-  manifestStorage?: Pick<Storage, 'removeItem'>
+  manifestStorage?: Pick<Storage, 'removeItem'> & Partial<Pick<Storage, 'getItem' | 'setItem'>>
 }
 
 interface Launch<App> {
@@ -60,7 +62,7 @@ function webUrl(value: string, base?: string): URL {
 }
 
 /** Fetches a fresh Web manifest with the protocol's two query parameters. */
-async function manifestBase(fetchManifest: typeof fetch, value: string, appId: string): Promise<string> {
+async function manifestBase(fetchManifest: typeof fetch, value: string, appId: string): Promise<{ base: string; versionCode?: number }> {
   try {
     const url = webUrl(value)
     if (Array.from(url.searchParams).length !== 2 || !url.searchParams.get('mt') || !url.searchParams.get('lang')) {
@@ -75,9 +77,54 @@ async function manifestBase(fetchManifest: typeof fetch, value: string, appId: s
         typeof receipt.data.webBaseUrl !== 'string' || !receipt.data.webBaseUrl.trim()) {
       throw new Error('invalid Web manifest')
     }
-    return webUrl(receipt.data.webBaseUrl, url.href).href
+    return { base: webUrl(receipt.data.webBaseUrl, url.href).href, versionCode: receipt.data.versionCode }
   } catch {
     throw launchError(9001, 'could not load the Web manifest')
+  }
+}
+
+/** Keeps a verified resource address for the same distribution origin, application and release. */
+async function resourceBase(ports: LaunchPorts, plan: WebLaunchPlan, appId: string, manifestUrl: string): Promise<string> {
+  const origin = webUrl(manifestUrl).origin
+  const key = `dimina:manifest:${appId}`
+  if (plan.from_cache) {
+    try {
+      const storage = ports.manifestStorage ?? globalThis.localStorage
+      const saved = JSON.parse(storage?.getItem?.(key) ?? 'null')
+      if (saved?.origin === origin && saved.versionCode === plan.version_code && typeof saved.base === 'string') {
+        return webUrl(saved.base).href
+      }
+    } catch {
+      console.debug('Web manifest cache unavailable')
+    }
+    throw launchError(9001, 'no cached Web manifest for this launch')
+  }
+  const { base, versionCode } = await manifestBase(ports.fetchManifest ?? globalThis.fetch, manifestUrl, appId)
+  if (versionCode === undefined || versionCode === plan.version_code) {
+    try {
+      const storage = ports.manifestStorage ?? globalThis.localStorage
+      storage?.setItem?.(key, JSON.stringify({ origin, base, versionCode: plan.version_code }))
+    } catch {
+      console.debug('Web manifest cache unavailable')
+    }
+  }
+  return base
+}
+
+/** Clears the persistent address and any earlier session-scoped record. */
+function clearManifest(ports: LaunchPorts, appId: string): void {
+  const key = `dimina:manifest:${appId}`
+  try {
+    const storage = ports.manifestStorage ?? globalThis.localStorage
+    storage?.removeItem(key)
+  } catch {
+    console.debug('Web manifest cache unavailable')
+  }
+  if (ports.manifestStorage) return
+  try {
+    globalThis.sessionStorage?.removeItem(key)
+  } catch {
+    console.debug('Web manifest session cache unavailable')
   }
 }
 
@@ -131,12 +178,7 @@ export function createWebLauncher<App extends LaunchApp>(ports: LaunchPorts) {
     const plan = await sdk.prepareLaunch(selector)
     if (!plan.allowed) {
       if (plan.action === 'uninstall') {
-        try {
-          const storage = ports.manifestStorage ?? globalThis.sessionStorage
-          storage?.removeItem(`dimina:manifest:${aliases.get(selector) ?? selector}`)
-        } catch {
-          console.debug('Web manifest cache unavailable')
-        }
+        clearManifest(ports, plan.app_id ?? aliases.get(selector) ?? selector)
       }
       throw launchError(9018, 'mini-program launch refused', { reason: plan.reason, action: plan.action })
     }
@@ -149,7 +191,7 @@ export function createWebLauncher<App extends LaunchApp>(ports: LaunchPorts) {
     try {
       if (!plan.manifest_url || !plan.entry_path) throw launchError(9001, 'incomplete launch receipt')
       const path = launchPath(entry ?? plan.entry_path, appId, ticket)
-      const resourceBaseUrl = await manifestBase(ports.fetchManifest ?? globalThis.fetch, plan.manifest_url, appId)
+      const resourceBaseUrl = await resourceBase(ports, plan, appId, plan.manifest_url)
       sdk.verifyLaunchTicket(ticket, appId)
       if (prior && prior !== launch) {
         if (prior.view) await container.application.destroyRootView(prior.view)
