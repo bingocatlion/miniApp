@@ -16,7 +16,7 @@ Implements [ADR-0014](../../../docs/adr/0014-observability-and-logging-policy.md
 Rules worth knowing:
 - The scrubber is the same in every environment; there is no "dev may log plaintext" path.
 - The trace id of a span with a remote parent set after creation comes from the parent, the same rule the SDK uses.
-- After a catalog change, regenerate `log-fields.json` (`node scripts/dd/gen-log-fields.mjs`); `npm test` fails while it is stale.
+- Run `node scripts/gen-sdk.mjs` after a catalog change. It regenerates `log-fields.json` with the contract, and `--check` verifies that both use the same revision.
 
 Tests:
 - `cargo test -p mp-observability`: 20 unit tests, plus `tests/leak.rs` (synthetic sensitive corpus over every logging path, zero hits) and `tests/trace_two_services.rs` (two services over TCP: one trace, B a child of A, both logs carry the trace id).

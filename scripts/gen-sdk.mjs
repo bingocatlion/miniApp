@@ -14,6 +14,7 @@ import { renderOpenApi } from './contract/gen-openapi.mjs';
 import { renderContractTest } from './contract/gen-contract-test.mjs';
 import { renderSdkNamespace, renderSdkMod } from './contract/gen-sdk-rust.mjs';
 import { renderTypes, renderNamespace, renderPermissions, renderErrorCodes, renderFallback, renderPermCodes } from './contract/gen-ts.mjs';
+import { build as buildLogFields, LOG_FIELDS_JSON } from './dd/gen-log-fields.mjs';
 
 export const RUST_GENERATED = 'crates/mp-contract/src/generated.rs';
 export const OPENAPI_JSON = 'docs/contracts/openapi.json';
@@ -31,6 +32,7 @@ export function renderAll() {
   const permissions = buildPermissions(records, handwritten, readFileSync(CATALOG_MD, 'utf8').split('\n'), doc.contract_hash);
   return [
     [CATALOG_JSON, serialize(doc)],
+    [LOG_FIELDS_JSON, buildLogFields(doc)],
     [ERROR_CODES_JSON, JSON.stringify({ contract_hash: doc.contract_hash, ...errors }, null, 2) + '\n'],
     [PERMISSIONS_JSON, JSON.stringify(permissions, null, 2) + '\n'],
     [RUST_GENERATED, renderRust(doc)],

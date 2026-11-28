@@ -127,6 +127,7 @@
 - 8.2：`docs/gates/G2-f2.md` 已写入本地证据；CI 运行链接与 BE2 复核待 CI 恢复后补齐再勾选（2026-11-02）。
 
 - 13.2：CT-27 通过，本地按 `log-leak` 命令注入测试语料，JSON sink 命中 0（2026-11-24）。Actions 账单或支出限制导致远端作业未启动，待远端验收。
+- 13.2：主契约生成器已同步刷新日志字段表，新增 OAuth 字段沿用 D/B 分级。GitHub Actions 的 Rust 与 DD 工作流仍为 `disabled_manually`。 [生成验收](../../../docs/bugfix/BugFix-20261128-log-fields-catalog-drift.md)
 
 - 6.13：用历史迁移基线 `7aa4cb2` 和当前核心迁移在本机独立 PG17 实测快照升级及可逆链，2095 行 schema fingerprint 一致（2026-11-24）。仓库尚无上一发布 tag，远端 `migrations` 验收待补。
 - 14.1：已写 `docs/server/README.md`，5 个 Rust 示例通过 doc test（2026-11-24）。CI 分组回归与改动行覆盖率仍待证据。

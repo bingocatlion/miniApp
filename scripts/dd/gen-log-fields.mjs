@@ -15,7 +15,8 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const CATALOG = path.join(root, 'docs/contracts/catalog.json');
-const OUT = path.join(root, 'docs/contracts/log-fields.json');
+export const LOG_FIELDS_JSON = 'docs/contracts/log-fields.json';
+const OUT = path.join(root, LOG_FIELDS_JSON);
 
 const SECRET = /(^|_)(password|passwd|passphrase|secret|refresh|api_key|private_key|signature|usersig|jwt|otp|code_verifier|virtual_key|credential|cvv|card_number|pan|totp|captcha)$|(^|_)token$|^(access|refresh|id|bearer|session|page|resume|upload|download|ticket|data|manifest)_token|_secret$|^secret$|^sig$|^sign$|^mt$/;
 const NOT_SECRET = /(_ref|_refs|_hash|_count|_at|_id|_kind|_type|_state|_mode|_ttl_seconds|_seconds|_minutes|_days)$/;

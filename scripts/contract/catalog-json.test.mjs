@@ -4,6 +4,7 @@ import { mkdtempSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { renderAll } from '../gen-sdk.mjs';
 import { buildCatalog, serialize, checkCatalogJson } from './catalog-json.mjs';
 import { loadCatalog } from './parse-catalog.mjs';
 
@@ -32,6 +33,16 @@ test('should_report_content_drift_when_ids_match_but_fields_differ', () => {
 
 test('should_produce_identical_bytes_when_built_twice', () => {
   assert.equal(serialize(buildCatalog(loadCatalog()).doc), serialize(buildCatalog(loadCatalog()).doc));
+});
+
+test('contract generation emits log fields from the same catalog revision', () => {
+  const outputs = new Map(renderAll());
+  const logFields = outputs.get('docs/contracts/log-fields.json');
+  assert.ok(logFields, 'log-field schema must be included in contract generation');
+  const report = JSON.parse(logFields);
+  assert.equal(report.contract_hash, fresh().contract_hash);
+  assert.equal(report.fields.code_verifier.class, 'D');
+  assert.equal(report.fields.username.class, 'B');
 });
 
 test('should_exit_nonzero_and_print_id_when_cli_check_finds_extra_method', () => {
