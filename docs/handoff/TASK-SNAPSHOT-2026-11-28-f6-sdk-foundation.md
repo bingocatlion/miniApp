@@ -299,3 +299,8 @@
 - RED 校验契约三项失败在未实现入口。GREEN JSON Schema 和协议文档交叉校验覆盖 8 个模块的 80 个限定事件、12 个失败样本。失败文本负例覆盖票据、虚拟路径、macOS 路径与 Windows 路径。
 - 同一目录生成 Rust、Kotlin、Swift、ArkTS、TypeScript 清单。五端事件名相等、重复生成字节一致，手改产物被识别。Rust/WASM 的脱敏错误名和 Web `MPUpdate` 注册已使用生成目录。 [目录与命令](../../sdk/tests/bridge-fixtures/README.md)
 - F7 1.1–1.3 完成。F7 1.4 的独立 CI 作业已接线，远端负例 PR 继续跟踪。Rust 事件分发的 feature、能力与未实现门控由 F7 5.4 验收。
+
+## 2026-11-28 · Rust 桥事件门控
+
+- RED 在默认构建调用 `MPMedia.animationLoad`，实际返回 `not_implemented`，预期 `not_compiled`。GREEN 后一次性调用和订阅复用生成目录，按信封、票据、feature、能力和处理器顺序分派。握手保留已编译模块的版本发现路径。
+- 默认、最小 `updates,native-tls` 和扩展 `im,im-group,p2p,animation` 组合各通过 13 项签名 HTTP 测试。夹具校验覆盖 77 个待实现事件。新生成的 WASM 在 Chrome 与真实 dimina 流程中准确返回未编译、未实现和未知事件。F7 5.4 完成。 [错误记录](../bugfix/BugFix-20261128-bridge-event-gates.md)

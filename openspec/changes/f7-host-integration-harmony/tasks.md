@@ -57,7 +57,8 @@
   - Rust 桥入口复用票据表并返回 `details.reason=ticket_mismatch`。签名 HTTP 合同捕获四次票据拒绝日志并核对无票据明文。宿主容器销毁回调接线仍由各端联调覆盖。
 - [x] 5.3 实现交叉校验入口：`bridge_invoke` 接受可选平台 appId，与票据 / `__mp.appId` 不一致 → 1302；验证：单测覆盖三方一致、平台 appId 不一致、`__mp.appId` 不一致
   - `MpSdk::bridge_invoke` 复用三方核对并接入 `MPUpdate.watch`、`MPUpdate.unwatch`。Rust 签名 HTTP 合同覆盖三方一致、两类不一致和无平台 appId 的情况。各宿主绑定按各端任务接入。
-- [ ] 5.4 实现校验顺序（信封 → 票据 → feature 9012 → 能力 3004 → 处理器）与 `not_implemented` 占位（9012）；验证：fixture 驱动测试对所有未实现事件返回 9012 且 `details.reason="not_implemented"`
+- [x] 5.4 实现校验顺序（信封 → 票据 → feature 9012 → 能力 3004 → 处理器）与 `not_implemented` 占位（9012）；验证：fixture 驱动测试对所有未实现事件返回 9012 且 `details.reason="not_implemented"`
+  - 三种 Cargo feature 组合各跑 13 项签名 HTTP 合同。77 个待实现的请求和订阅逐字段检查，feature 缺失先返回 `not_compiled`，能力不匹配返回 3004，满足前置条件时返回 `not_implemented`。生成的 WASM 在真实 Chrome 验证原生专用模块、待实现事件和短事件名。
 - [ ] 5.5 实现 `__hello`（bridge_version / min_bridge_version / modules / capabilities / platform / contract_release_id）与 `MPUpdate.getLaunchInfo`；验证：fixture 成功样本逐字段相等
 - [ ] 5.6 实现订阅：`watch` 返回 `sub`、`unwatch`、`bridge_subscribe` 按票据归属、`seq` 单调、256 队列与进度合并、9015 溢出、取消幂等；验证：单测 BR-03、BR-10 与 proptest（任意 watch/unwatch 序列后 sub 数守恒）通过
   - `MPUpdate` 的 Rust 就绪订阅已支持每票据多 `sub`、初始快照、独立连续编号、最新快照合并、票据关闭或解绑时的 `end`，并验证跨票据取消隔离和宿主跨线程幂等取消。其他事件的有界队列、溢出协议与宿主回调适配继续跟踪。

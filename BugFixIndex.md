@@ -257,3 +257,4 @@
 | 2026-11-28 | BF-20261128-38 | WSS worker 关闭时丢失 Wire2 恢复快照 | IM 网关关闭 | Actix 回调在 worker 运行时退出后调用 `tokio::spawn` | 真实 WSS 强制停止、协议运行时收尾及 PG17 恢复快照 | [详情](docs/bugfix/BugFix-20261128-im-gateway-shutdown-resume.md) |
 | 2026-11-28 | BF-20261128-39 | macOS Web 宿主链接缺少 `ring` 符号 | WebAssembly 构建 | Apple `ar` / `ranlib` 生成的归档未保留 WASM 对象 | LLVM 归档及 `wasm-pack` Chrome 合同 | [详情](docs/bugfix/BugFix-20261128-wasm-host-browser.md) |
 | 2026-11-28 | BF-20261128-40 | 经符号链接运行桥目录校验时静默退出 | SDK 桥事件生成 | Node 模块 URL 用真实路径，命令行参数保留符号链接 | 两个 CLI 的符号链接回归和生成文件漂移检测 | [详情](docs/bugfix/BugFix-20261128-bridge-fixture-cli-symlink.md) |
+| 2026-11-28 | BF-20261128-41 | 桥事件跳过编译 feature 和票据能力检查 | Rust 和 Web 宿主桥 | 主路由只区分 MPUpdate，其他模块一律返回未实现 | 77 个待实现事件、三种 Cargo 组合和真实 Chrome | [详情](docs/bugfix/BugFix-20261128-bridge-event-gates.md) |

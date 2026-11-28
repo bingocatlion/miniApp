@@ -190,6 +190,11 @@ impl AppBindingFixture {
 
     /// Issue an authentic launch ticket before exercising application binding.
     async fn authorize(&self, enroll: bool) -> String {
+        self.authorize_with_capabilities(enroll, &["im"]).await
+    }
+
+    /// Issue a signed launch receipt with the requested reviewed capabilities.
+    async fn authorize_with_capabilities(&self, enroll: bool, capabilities: &[&str]) -> String {
         let manifest = OpaqueToken::generate(TokenPrefix::Manifest).unwrap();
         let ticket = OpaqueToken::generate(TokenPrefix::LaunchTicket).unwrap();
         let peer = async {
@@ -204,7 +209,7 @@ impl AppBindingFixture {
                 "allowed": true, "app_id": self.app_id, "path": "pages/index",
                 "launch_ticket": ticket.expose(),
                 "ticket_expires_at": (chrono::Utc::now() + chrono::Duration::hours(24)).to_rfc3339(),
-                "capabilities": ["im"], "scopes": ["openid", "im.session", "offline_access"],
+                "capabilities": capabilities, "scopes": ["openid", "im.session", "offline_access"],
                 "allowed_domains": {"request": [], "download": [], "upload": [], "socket": []}
             })).await;
         };
@@ -349,6 +354,178 @@ async fn should_validate_the_launch_ticket_before_bridge_watch_dispatch() {
         .sdk
         .bridge_invoke("MPUpdate", "MPUpdate.watch", "{}", None);
     assert_eq!(missing.unwrap_err().error_code(), 1302);
+}
+
+/// Compares all pending routes with the versioned fixture and checks the gate order.
+#[cfg(feature = "updates")]
+#[tokio::test]
+async fn should_enforce_catalog_feature_and_capability_gates_after_ticket_validation() {
+    use mp_sdk_core::bridge::qualified_bridge_event;
+
+    let sample: Value =
+        serde_json::from_str(include_str!("../../tests/bridge-fixtures/catalog.json")).unwrap();
+    let fixture = AppBindingFixture::new().await;
+    let approved = [
+        "file",
+        "media",
+        "animation",
+        "store",
+        "request",
+        "im",
+        "p2p",
+    ];
+    let ticket = fixture.authorize_with_capabilities(true, &approved).await;
+    let restricted = fixture.authorize_with_capabilities(false, &[]).await;
+    let media_only = fixture.authorize_with_capabilities(false, &["media"]).await;
+    let frame = |ticket: &str| {
+        let mut envelope = sample["envelope"].clone();
+        envelope["ticket"] = json!(ticket);
+        envelope["appId"] = json!(fixture.app_id);
+        json!({"__mp": envelope}).to_string()
+    };
+    let expected_failure = |name: &str, event: &str| {
+        let failures = sample["failures"].as_array().unwrap();
+        let mut body = failures
+            .iter()
+            .find(|failure| failure["name"] == name)
+            .unwrap()["result"]
+            .clone();
+        let message = body["errMsg"].as_str().unwrap();
+        let (_, phrase) = message.split_once(":fail ").unwrap();
+        body["errMsg"] = json!(format!("{event}:fail {phrase}"));
+        body
+    };
+    // Resolve feature availability independently from the generated Rust events.
+    let compiled = |feature: &Value| match feature.as_str() {
+        None | Some("updates") => true,
+        Some("file") => cfg!(feature = "file"),
+        Some("media") => cfg!(feature = "media"),
+        Some("animation") => cfg!(feature = "animation"),
+        Some("store") => cfg!(feature = "store"),
+        Some("request") => cfg!(feature = "request"),
+        Some("im") => cfg!(feature = "im"),
+        Some("im-group") => cfg!(feature = "im-group"),
+        Some("p2p") => cfg!(feature = "p2p"),
+        other => panic!("unexpected fixture feature {other:?}"),
+    };
+    let app = Some(fixture.app_id.as_str());
+    for module in sample["modules"].as_array().unwrap() {
+        let module_name = module["module"].as_str().unwrap();
+        for event in module["events"].as_array().unwrap() {
+            if event["implemented"] == true {
+                continue;
+            }
+            let short = event["event"].as_str().unwrap();
+            let qualified = format!("{module_name}.{short}");
+            let name = qualified_bridge_event(&qualified);
+            assert_eq!(name, qualified);
+            let available = compiled(&module["feature"]) && compiled(&event["feature"]);
+            let expected = if available {
+                "not_implemented"
+            } else {
+                "surface_disabled"
+            };
+            let result = if short == "onEvent" {
+                fixture
+                    .sdk
+                    .bridge_subscribe(module_name, &ticket, app)
+                    .err()
+                    .unwrap()
+            } else {
+                fixture
+                    .sdk
+                    .bridge_invoke(module_name, name, &frame(&ticket), app)
+                    .unwrap_err()
+            };
+            let mut body = expected_failure(expected, name);
+            if short == "onEvent" {
+                body["request_id"] = Value::Null;
+            }
+            assert_eq!(result.to_failure_body(name), body, "{name}");
+        }
+    }
+
+    let upload = |ticket| {
+        fixture
+            .sdk
+            .bridge_invoke("MPFile", "MPFile.upload", &frame(ticket), app)
+            .unwrap_err()
+            .to_failure_body("MPFile.upload")
+    };
+    assert_eq!(
+        upload("missing"),
+        expected_failure("ticket_mismatch", "MPFile.upload")
+    );
+    let expected = if cfg!(feature = "file") {
+        "capability_missing"
+    } else {
+        "surface_disabled"
+    };
+    assert_eq!(
+        upload(&restricted),
+        expected_failure(expected, "MPFile.upload")
+    );
+
+    let hello = fixture
+        .sdk
+        .bridge_invoke("MPFile", "MPFile.__hello", &frame(&restricted), app)
+        .unwrap_err();
+    let expected = if cfg!(feature = "file") {
+        "not_implemented"
+    } else {
+        "surface_disabled"
+    };
+    assert_eq!(
+        hello.to_failure_body("MPFile.__hello"),
+        expected_failure(expected, "MPFile.__hello")
+    );
+
+    let animation = fixture
+        .sdk
+        .bridge_invoke("MPMedia", "MPMedia.animationLoad", &frame(&media_only), app)
+        .unwrap_err();
+    let mut body = if cfg!(all(feature = "media", feature = "animation")) {
+        let mut expected = expected_failure("capability_missing", "MPMedia.animationLoad");
+        expected["details"]["capability"] = json!("animation");
+        expected["errMsg"] = json!("MPMedia.animationLoad:fail capability not declared: animation");
+        expected
+    } else {
+        expected_failure("surface_disabled", "MPMedia.animationLoad")
+    };
+    assert_eq!(animation.to_failure_body("MPMedia.animationLoad"), body);
+
+    let restricted_stream = fixture
+        .sdk
+        .bridge_subscribe("MPFile", &restricted, app)
+        .err()
+        .unwrap();
+    let expected = if cfg!(feature = "file") {
+        "capability_missing"
+    } else {
+        "surface_disabled"
+    };
+    body = expected_failure(expected, "MPFile.onEvent");
+    body["request_id"] = Value::Null;
+    assert_eq!(restricted_stream.to_failure_body("MPFile.onEvent"), body);
+
+    let unknown = fixture
+        .sdk
+        .bridge_invoke("MPFile", "upload", &frame(&ticket), app)
+        .unwrap_err();
+    assert_eq!(
+        unknown.to_failure_body("MPBridge.unknown"),
+        expected_failure("unknown_event", "MPBridge.unknown")
+    );
+
+    let over_limit = " ".repeat(512 * 1024 + 1);
+    let bounded = fixture
+        .sdk
+        .bridge_invoke("MPStore", "MPStore.set", &over_limit, app)
+        .unwrap_err();
+    assert_eq!(
+        bounded.to_failure_body("MPStore.set"),
+        expected_failure("payload_too_large", "MPStore.set")
+    );
 }
 
 /// Bridge watches are owned by one bound ticket even across containers of the same app.

@@ -145,6 +145,24 @@ test('BR-08 and BD-02 Web launch with WASM, dimina, and Chrome', { timeout: 45_0
   }
   assert.equal(new URL(page.url()).search.length, 0, 'launch credentials must stay out of the browser URL')
   assert.deepEqual(fixture.observed, ['register', 'launch', 'manifest'])
+  const bridgeResults = await page.evaluate(async ({ ticket, appId }) => {
+    const { sdk } = await window.hostReady
+    const data = JSON.stringify({ __mp: { v: 1, appId, ticket, rid: '0193fc00-0000-7000-8000-000000000001' } })
+    return Promise.all([['MPP2P', 'MPP2P.discover'], ['MPUpdate', 'MPUpdate.track'], ['MPUpdate', 'track']]
+      .map(async ([module, event]) => {
+        try {
+          await sdk.bridgeInvoke(module, event, data, appId)
+          return null
+        } catch (error) {
+          return { code: error.code, reason: error.details?.reason, message: error.errMsg }
+        }
+      }))
+  }, { ticket: fixture.ticket, appId })
+  assert.deepEqual(bridgeResults, [
+    { code: 9012, reason: 'not_compiled', message: 'MPP2P.discover:fail surface disabled' },
+    { code: 9012, reason: 'not_implemented', message: 'MPUpdate.track:fail surface disabled' },
+    { code: 9013, reason: undefined, message: 'MPBridge.unknown:fail unknown bridge event' },
+  ])
   assert.equal(await page.evaluate(async ({ ticket, appId }) => {
     const host = await window.hostReady
     await host.container.application.destroyRootView(window.launchFixture)

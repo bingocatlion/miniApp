@@ -287,7 +287,12 @@ impl MpSdk {
             .state
             .sdk()?
             .bridge_subscribe(module, ticket, platform_app_id.as_deref())
-            .map_err(|error| bridge_failure(error, "MPUpdate.onEvent"))?;
+            .map_err(|error| {
+                bridge_failure(
+                    error,
+                    mp_sdk_core::bridge::qualified_bridge_subscription(module),
+                )
+            })?;
         let cancel = Box::new(source.cancellation());
         let mut closed = self.state.closed.subscribe();
         wasm_bindgen_futures::spawn_local(async move {

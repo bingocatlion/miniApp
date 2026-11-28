@@ -247,13 +247,13 @@ impl TicketBook {
         self.with_record(digest, app_id, now, |record| read(&record.policy))
     }
 
-    /// Resolves the canonical container namespace for a trusted host subscription.
-    pub(crate) fn namespace_for_digest(&self, digest: &[u8; 32]) -> SdkResult<AppNamespace> {
+    /// Resolves the canonical launch policy for a trusted host subscription.
+    pub(crate) fn policy_for_digest(&self, digest: &[u8; 32]) -> SdkResult<LaunchPolicy> {
         let tickets = self.0.lock().map_err(|_| unavailable_ticket_book())?;
         tickets
             .get(digest)
             .filter(|record| record.expires_at > crate::time::utc_now())
-            .map(|record| record.policy.namespace.clone())
+            .map(|record| record.policy.clone())
             .ok_or_else(ticket_mismatch)
     }
 

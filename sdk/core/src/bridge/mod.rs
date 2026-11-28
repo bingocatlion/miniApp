@@ -49,6 +49,72 @@ pub fn qualified_bridge_event(event: &str) -> &'static str {
         .unwrap_or("MPBridge.unknown")
 }
 
+/// Returns the trusted name used in subscription failures.
+pub fn qualified_bridge_subscription(module: &str) -> &'static str {
+    event_spec(module, None).map_or("MPBridge.unknown", |entry| entry.name)
+}
+
+/// Finds a qualified one-shot call or the module's single stream entry.
+fn event_spec(module: &str, event: Option<&str>) -> Option<&'static BridgeEventSpec> {
+    BRIDGE_EVENTS.iter().find(|entry| {
+        entry.module == module
+            && match event {
+                Some(name) => !entry.stream && entry.name == name,
+                None => entry.stream,
+            }
+    })
+}
+
+/// Determines whether the event's Cargo feature is included in this artifact.
+fn feature_compiled(feature: &str) -> bool {
+    match feature {
+        "file" => cfg!(feature = "file"),
+        "media" => cfg!(feature = "media"),
+        "animation" => cfg!(feature = "animation"),
+        "store" => cfg!(feature = "store"),
+        "request" => cfg!(feature = "request"),
+        "updates" => cfg!(feature = "updates"),
+        "im" => cfg!(feature = "im"),
+        "im-group" => cfg!(feature = "im-group"),
+        "p2p" => cfg!(feature = "p2p"),
+        _ => false,
+    }
+}
+
+/// Enforces build and ticket capabilities after the caller's authority is verified.
+fn authorize_event(
+    module: &str,
+    event: Option<&str>,
+    policy: &LaunchPolicy,
+    request_id: Option<Uuid>,
+) -> Result<&'static BridgeEventSpec, BridgeError> {
+    let rejected = |reason| BridgeError::new(reason, request_id);
+    let entry = event_spec(module, event).ok_or_else(|| rejected(Rejection::UnknownEvent))?;
+    if (entry.native_only && cfg!(target_arch = "wasm32"))
+        || entry
+            .module_feature
+            .is_some_and(|name| !feature_compiled(name))
+        || entry
+            .event_feature
+            .is_some_and(|name| !feature_compiled(name))
+    {
+        return Err(rejected(Rejection::SurfaceDisabled("not_compiled")));
+    }
+    if let Some(&capability) = entry.capabilities.iter().find(|required| {
+        !policy
+            .capabilities
+            .iter()
+            .any(|approved| approved == **required)
+    }) {
+        return Err(rejected(Rejection::CapabilityNotDeclared(capability)));
+    }
+    if !entry.implemented {
+        return Err(rejected(Rejection::SurfaceDisabled("not_implemented")));
+    }
+    tracing::debug!(event = entry.name, "host bridge event authorized");
+    Ok(entry)
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Rejection {
     TooLarge,
@@ -59,6 +125,7 @@ enum Rejection {
     BridgeTooOld,
     AccountNotBound,
     NotInitialized,
+    CapabilityNotDeclared(&'static str),
     SurfaceDisabled(&'static str),
     UnknownEvent,
     Unavailable,
@@ -105,6 +172,7 @@ impl BridgeError {
             | Rejection::InvalidField(_)
             | Rejection::ParameterCase => 1001,
             Rejection::TicketMismatch => 1302,
+            Rejection::CapabilityNotDeclared(_) => 3004,
             Rejection::BridgeTooOld => 9014,
             Rejection::AccountNotBound => 9011,
             Rejection::NotInitialized => 9010,
@@ -149,6 +217,11 @@ impl BridgeError {
             Rejection::NotInitialized => {
                 ("sdk.not_initialized", "sdk not initialized", Value::Null)
             }
+            Rejection::CapabilityNotDeclared(capability) => (
+                "error.miniapp.capability",
+                "capability not declared",
+                json!({"capability":capability}),
+            ),
             Rejection::SurfaceDisabled(reason) => (
                 "sdk.surface_disabled",
                 "surface disabled",
@@ -161,9 +234,15 @@ impl BridgeError {
             ),
             Rejection::Unavailable => ("error.general", "bridge unavailable", Value::Null),
         };
+        let err_msg = match self.rejection {
+            Rejection::CapabilityNotDeclared(capability) => {
+                format!("{qualified_event}:fail {phrase}: {capability}")
+            }
+            _ => format!("{qualified_event}:fail {phrase}"),
+        };
         json!({
             "errCode": self.error_code(),
-            "errMsg": format!("{qualified_event}:fail {phrase}"),
+            "errMsg": err_msg,
             "code": self.error_code(),
             "error_key": key,
             "request_id": self.request_id,
@@ -187,7 +266,7 @@ pub struct AuthorizedBridgeCall {
 }
 
 impl MpSdk {
-    /// Routes the host bridge's readiness watch and unwatch after verifying launch authority.
+    /// Dispatches a qualified host bridge call after verifying launch authority.
     pub fn bridge_invoke(
         self: &Arc<Self>,
         module: &str,
@@ -198,10 +277,8 @@ impl MpSdk {
         let call = self.authorize_bridge_call(data_json, platform_app_id)?;
         let request_id = Some(call.request_id);
         let error = |reason| BridgeError::new(reason, request_id);
-        if module != "MPUpdate" {
-            return Err(error(Rejection::SurfaceDisabled("not_implemented")));
-        }
-        match event {
+        let entry = authorize_event(module, Some(event), &call.policy, request_id)?;
+        match entry.name {
             "MPUpdate.watch" => {
                 let (_, watches) = self
                     .bound_bridge_container(&call.policy.namespace, call.ticket)
@@ -221,10 +298,7 @@ impl MpSdk {
                 watches.unwatch(sub);
                 Ok(json!({}))
             }
-            "MPUpdate.__hello" | "MPUpdate.getLaunchInfo" | "MPUpdate.track" | "MPUpdate.flush" => {
-                Err(error(Rejection::SurfaceDisabled("not_implemented")))
-            }
-            _ => Err(error(Rejection::UnknownEvent)),
+            _ => Err(error(Rejection::SurfaceDisabled("not_implemented"))),
         }
     }
 
@@ -237,19 +311,14 @@ impl MpSdk {
     ) -> Result<BridgeSubscription, BridgeError> {
         let ticket = OpaqueToken::presented_hash(TokenPrefix::LaunchTicket, ticket)
             .ok_or_else(|| BridgeError::rejected_ticket(None))?;
-        let namespace = self
+        let policy = self
             .tickets
-            .namespace_for_digest(&ticket)
+            .policy_for_digest(&ticket)
             .map_err(|cause| BridgeError::from_sdk(cause, None))?;
-        verify_container(&namespace, platform_app_id, None)?;
-        if module != "MPUpdate" {
-            return Err(BridgeError::new(
-                Rejection::SurfaceDisabled("not_implemented"),
-                None,
-            ));
-        }
+        verify_container(&policy.namespace, platform_app_id, None)?;
+        authorize_event(module, None, &policy, None)?;
         let (session, watches) = self
-            .bound_bridge_container(&namespace, ticket)
+            .bound_bridge_container(&policy.namespace, ticket)
             .map_err(|cause| BridgeError::from_sdk(cause, None))?;
         let source = session
             .subscribe_readiness()

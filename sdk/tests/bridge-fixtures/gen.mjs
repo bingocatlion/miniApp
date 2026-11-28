@@ -14,7 +14,7 @@ export function render(catalog) {
     module: module.module,
     moduleFeature: module.feature,
     eventFeature: event.feature,
-    capabilities: [...new Set([module.capability, event.capability].filter(Boolean))],
+    capabilities: event.event === '__hello' ? [] : [...new Set([module.capability, event.capability].filter(Boolean))],
     implemented: event.implemented,
     nativeOnly: module.native_only,
     stream: event.event === 'onEvent',
