@@ -2330,7 +2330,11 @@ pub unsafe extern "C" fn mp_sdk_ffi_file_manager_upload_cached_file_json(
         Err(code) => return code,
     };
 
-    match manager.upload_cached_file_json(local_file_id, options_json, None) {
+    match futures::executor::block_on(manager.upload_cached_file_json(
+        local_file_id,
+        options_json,
+        None,
+    )) {
         Ok(value) => write_c_string(value, result),
         Err(error) => map_error(error),
     }

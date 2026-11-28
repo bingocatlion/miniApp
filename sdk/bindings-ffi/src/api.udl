@@ -924,7 +924,7 @@ interface FileManager {
         string? mime_type
     );
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     string upload_cached_file_json(
         string local_file_id,
         string? options_json,
@@ -954,7 +954,7 @@ interface FileManager {
         string? upload_options_json
     );
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     string prepare_and_upload_file_from_path_json(
         string local_path,
         string? mime_type,

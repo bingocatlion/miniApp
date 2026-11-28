@@ -2623,7 +2623,7 @@ public protocol FileManagerProtocol : AnyObject {
     
     func prepareAndUploadFileFromBytesJson(fileData: Data, filename: String, mimeType: String?, uploadOptionsJson: String?, progressListener: ProgressListener?) throws  -> String
     
-    func prepareAndUploadFileFromPathJson(localPath: String, mimeType: String?, uploadOptionsJson: String?, progressListener: ProgressListener?) throws  -> String
+    func prepareAndUploadFileFromPathJson(localPath: String, mimeType: String?, uploadOptionsJson: String?, progressListener: ProgressListener?) async throws  -> String
     
     func prepareAndUploadVideoExtractingCoverJson(videoLocalFileId: String, optionsJson: String?, progressListener: ProgressListener?) throws  -> String
     
@@ -2695,7 +2695,7 @@ public protocol FileManagerProtocol : AnyObject {
     
     func updateFileSendRecordStatus(recordId: String, status: String, messageId: String?, errorMessage: String?) async throws  -> FileSendRecord
     
-    func uploadCachedFileJson(localFileId: String, optionsJson: String?, progressListener: ProgressListener?) throws  -> String
+    func uploadCachedFileJson(localFileId: String, optionsJson: String?, progressListener: ProgressListener?) async throws  -> String
     
     func uploadLargeFile(fileData: Data, filename: String, progressListener: ProgressListener?) throws  -> String
     
@@ -3495,15 +3495,21 @@ open func prepareAndUploadFileFromBytesJson(fileData: Data, filename: String, mi
 })
 }
     
-open func prepareAndUploadFileFromPathJson(localPath: String, mimeType: String?, uploadOptionsJson: String?, progressListener: ProgressListener?)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_filemanager_prepare_and_upload_file_from_path_json(self.uniffiClonePointer(),
-        FfiConverterString.lower(localPath),
-        FfiConverterOptionString.lower(mimeType),
-        FfiConverterOptionString.lower(uploadOptionsJson),
-        FfiConverterOptionTypeProgressListener.lower(progressListener),$0
-    )
-})
+open func prepareAndUploadFileFromPathJson(localPath: String, mimeType: String?, uploadOptionsJson: String?, progressListener: ProgressListener?)async throws  -> String {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_filemanager_prepare_and_upload_file_from_path_json(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(localPath),FfiConverterOptionString.lower(mimeType),FfiConverterOptionString.lower(uploadOptionsJson),FfiConverterOptionTypeProgressListener.lower(progressListener)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterString.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
 open func prepareAndUploadVideoExtractingCoverJson(videoLocalFileId: String, optionsJson: String?, progressListener: ProgressListener?)throws  -> String {
@@ -3919,14 +3925,21 @@ open func updateFileSendRecordStatus(recordId: String, status: String, messageId
         )
 }
     
-open func uploadCachedFileJson(localFileId: String, optionsJson: String?, progressListener: ProgressListener?)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_filemanager_upload_cached_file_json(self.uniffiClonePointer(),
-        FfiConverterString.lower(localFileId),
-        FfiConverterOptionString.lower(optionsJson),
-        FfiConverterOptionTypeProgressListener.lower(progressListener),$0
-    )
-})
+open func uploadCachedFileJson(localFileId: String, optionsJson: String?, progressListener: ProgressListener?)async throws  -> String {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_filemanager_upload_cached_file_json(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(localFileId),FfiConverterOptionString.lower(optionsJson),FfiConverterOptionTypeProgressListener.lower(progressListener)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterString.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
 open func uploadLargeFile(fileData: Data, filename: String, progressListener: ProgressListener?)throws  -> String {
@@ -14345,7 +14358,7 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_filemanager_prepare_and_upload_file_from_bytes_json() != 11983) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_prepare_and_upload_file_from_path_json() != 25435) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_prepare_and_upload_file_from_path_json() != 28224) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_filemanager_prepare_and_upload_video_extracting_cover_json() != 64170) {
@@ -14453,7 +14466,7 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_filemanager_update_file_send_record_status() != 12385) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_upload_cached_file_json() != 1153) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_upload_cached_file_json() != 34431) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_filemanager_upload_large_file() != 13338) {

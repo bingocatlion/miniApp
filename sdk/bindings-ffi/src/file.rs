@@ -1147,7 +1147,7 @@ impl FileManager {
     }
 
     /// Upload an SDK-cached local file and return a FileUploadResult JSON payload.
-    pub fn upload_cached_file_json(
+    pub async fn upload_cached_file_json(
         &self,
         local_file_id: String,
         options_json: Option<String>,
@@ -1155,15 +1155,17 @@ impl FileManager {
     ) -> FfiResult<String> {
         let options = parse_typed_optional_json::<CoreFileUploadOptions>(options_json)?;
         let inner = Arc::clone(&self.inner);
-        self.executor().block_on(async move {
-            let callback = progress_listener.map(|listener| ProgressListenerAdapter { listener });
-            let result = convert_result(
+        let result = self
+            .runtime
+            .run_local(move || async move {
+                let callback =
+                    progress_listener.map(|listener| ProgressListenerAdapter { listener });
                 inner
                     .upload_cached_file(&local_file_id, options, callback)
-                    .await,
-            )?;
-            to_json_string(&result)
-        })
+                    .await
+            })
+            .await?;
+        to_json_string(&convert_result(result)?)
     }
 
     /// Enqueue an SDK-cached local file upload task and return a FileResourceTask JSON payload.
@@ -1240,7 +1242,7 @@ impl FileManager {
     }
 
     /// Import a native local path into the SDK cache, upload the cached copy, and return JSON.
-    pub fn prepare_and_upload_file_from_path_json(
+    pub async fn prepare_and_upload_file_from_path_json(
         &self,
         local_path: String,
         mime_type: Option<String>,
@@ -1249,9 +1251,11 @@ impl FileManager {
     ) -> FfiResult<String> {
         let options = parse_typed_optional_json::<CoreFileUploadOptions>(upload_options_json)?;
         let inner = Arc::clone(&self.inner);
-        self.executor().block_on(async move {
-            let callback = progress_listener.map(|listener| ProgressListenerAdapter { listener });
-            let result = convert_result(
+        let result = self
+            .runtime
+            .run_local(move || async move {
+                let callback =
+                    progress_listener.map(|listener| ProgressListenerAdapter { listener });
                 inner
                     .prepare_and_upload_file_from_path(
                         &local_path,
@@ -1259,10 +1263,10 @@ impl FileManager {
                         options,
                         callback,
                     )
-                    .await,
-            )?;
-            to_json_string(&result)
-        })
+                    .await
+            })
+            .await?;
+        to_json_string(&convert_result(result)?)
     }
 
     /// Import a local path into cache and upload as a recoverable FileResourceTask.
@@ -3216,6 +3220,44 @@ mod tests {
                 .await,
             Err(crate::error::SdkError::InvalidInput)
         ));
+    }
+
+    /// An async host can upload a filesystem path and reuse its cached handle.
+    #[tokio::test]
+    async fn should_upload_paths_and_cached_files_from_a_foreign_executor() {
+        let (client, transport) = file_rpc_fixture().await;
+        let files = tokio::task::spawn_blocking(move || FileManager::new(Arc::new(client)))
+            .await
+            .unwrap()
+            .unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let source = directory.path().join("payload.txt");
+        tokio::fs::write(&source, b"abc").await.unwrap();
+        let uploaded = files
+            .prepare_and_upload_file_from_path_json(
+                source.to_string_lossy().into_owned(),
+                Some("text/plain".into()),
+                None,
+                None,
+            )
+            .await
+            .unwrap();
+        let uploaded: serde_json::Value = serde_json::from_str(&uploaded).unwrap();
+        let local_id = uploaded["local_file_id"].as_str().unwrap().to_owned();
+        assert_eq!(uploaded["server_file_id"], "ffi-file-rpc");
+        assert_eq!(uploaded["size"], 3);
+        let cached = files
+            .upload_cached_file_json(local_id, None, None)
+            .await
+            .unwrap();
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&cached).unwrap()["server_file_id"],
+            "ffi-file-rpc"
+        );
+        assert!(transport
+            .requests()
+            .iter()
+            .any(|request| request.method_id == ApiMethodId::ApiFileUpload as i32));
     }
 
     /// Completing locally staged chunks sends them in order and verifies the result asynchronously.

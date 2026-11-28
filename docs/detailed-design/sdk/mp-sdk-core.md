@@ -338,6 +338,8 @@ UniFFI `FileManager` 的队列变更在实例上执行完整的持久化步骤�
 
 文件消息发送记录使用异步的新增、状态更新、筛选和删除方法。原生 Swift 通过 `try await fileManager.listFileSendRecords(fileId: id, status: "sent")` 获取该文件的本地发送记录。
 
+本地路径导入并上传及直接上传缓存文件使用实例的文件协议执行器。调用方通过异步方法获得服务端文件 ID 和可复用的本地缓存 ID。
+
 ## 8. 凭据提供者与命名空间
 
 ```rust

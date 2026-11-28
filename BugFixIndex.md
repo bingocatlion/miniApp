@@ -318,3 +318,4 @@
 | 2026-11-29 | BF-20261129-33 | 宿主异步任务无法入队及控制文件传输 | UniFFI `FileManager` | 队列入口同步进入 Tokio | 入队、筛选、控制和取消等待后的命令完成 | [详情](docs/bugfix/BugFix-20261129-uniffi-async-transfer-queue.md) |
 | 2026-11-29 | BF-20261129-34 | 宿主异步任务无法管理文件资源任务 | UniFFI 文件资源绑定 | 资源命令接口同步进入 Tokio | 入队、请求快照、查询和 SDK 关闭 | [详情](docs/bugfix/BugFix-20261129-uniffi-async-file-resources.md) |
 | 2026-11-29 | BF-20261129-35 | 宿主异步任务无法管理文件发送记录 | UniFFI 文件发送记录和传输配置 | 本地存储及队列状态入口同步进入 Tokio | 新增、更新、筛选、删除及错误回归 | [详情](docs/bugfix/BugFix-20261129-uniffi-async-file-send-records.md) |
+| 2026-11-29 | BF-20261129-36 | 本地路径和缓存上传在宿主 Tokio 任务中 panic | UniFFI `FileManager` 上传 | 文件入口同步进入 Tokio | 临时文件导入、RPC 上传及缓存句柄复用 | [详情](docs/bugfix/BugFix-20261129-uniffi-async-path-uploads.md) |
