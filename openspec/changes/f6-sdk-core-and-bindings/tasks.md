@@ -96,6 +96,7 @@
   - 浏览器跨源直传真实 MinIO 验收通过。原第二片 URL 到期返回 403，Chrome 重开只刷新第 2、3 片。原会话完成后鉴权下载 10,485,762 字节，SHA-256 一致。
   - 原生 `file_manager_backend_queue_integration_test` 在真实 `mp-server`、PG17、Redis 和本地存储通过。设备绑定 Wire2 登录、并发文件 RPC 角色隔离、下载对账及 HTTP 队列暂停、恢复和取消均经过验收。
 - [ ] 6.3 受信请求不排队，网络不可达直接 9001；验证 `should_return_9001_without_queue_when_offline` 通过
+  - 原生 Rust 宿主 `AppSession::trusted_request` 走当前启动票据的 HTTPS 白名单。回环实测验证离线立即返回 9001、重新监听期间无补发、显式新请求正常到达。已绑定会话在真实 TCP/TLS 失败时返回相同错误，拒绝越权 scope 和端口。Web 与小程序桥接验收继续跟踪。
 
 ## 7. 平台绑定（第 6–10 周，C1）
 

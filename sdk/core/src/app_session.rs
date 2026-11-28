@@ -162,6 +162,67 @@ impl AppSession {
         }
     }
 
+    /// Executes a developer HTTP request under this launch ticket's network policy.
+    ///
+    /// Supply the approved OAuth scopes for a bearer request, or `None` for anonymous HTTP.
+    /// A failed transport completes the call immediately. The SDK does not persist it.
+    #[cfg(all(feature = "request", not(target_arch = "wasm32")))]
+    pub async fn trusted_request(
+        &self,
+        request: crate::trusted_request::TrustedRequest,
+        token_scopes: Option<&[&str]>,
+    ) -> SdkResult<crate::trusted_request::TrustedResponse> {
+        use tokio_util::task::AbortOnDropHandle;
+
+        let (sdk, _) = self.oauth_context(&[])?;
+        let request = sdk.tickets.with_digest(
+            &self.ticket,
+            self.namespace.app_id(),
+            crate::time::utc_now(),
+            |policy| {
+                if !policy
+                    .capabilities
+                    .iter()
+                    .any(|capability| capability == "request")
+                {
+                    return Err(SdkError::Api {
+                        code: 3004,
+                        message: "request capability not approved for this launch".into(),
+                    });
+                }
+                request.prepare(&policy.allowed_domains.request)
+            },
+        )??;
+        let binding = sdk.bindings.binding_lifetime(self)?;
+        let (ticket, expires) = sdk
+            .tickets
+            .lifetime(&self.ticket, self.namespace.app_id())?;
+        let lifetime = AppLifetime::new(binding, ticket, expires);
+        lifetime.check()?;
+        let provider = token_scopes
+            .map(|scopes| self.token_provider(scopes))
+            .transpose()?;
+        let runtime = sdk.runtime().clone();
+        let result = AbortOnDropHandle::new(runtime.spawn(async move {
+            let timeout = request.timeout;
+            let send = request.execute(&sdk.developer_http, provider);
+            tokio::select! {
+                biased;
+                () = lifetime.ended() => {
+                    lifetime.check()?;
+                    Err(inactive_session())
+                }
+                result = tokio::time::timeout(timeout, send) => {
+                    lifetime.check()?;
+                    result.map_err(|_| crate::trusted_request::timeout_error())?
+                }
+            }
+        }))
+        .await
+        .map_err(|_| inactive_session())?;
+        result.map_err(crate::trusted_request::map_platform_failure)
+    }
+
     /// Gets a single Wire2 slot for this account generation and admitted container.
     #[cfg(feature = "im")]
     pub(crate) fn im_context(

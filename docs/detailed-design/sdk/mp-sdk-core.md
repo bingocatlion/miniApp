@@ -665,6 +665,29 @@ Rust 宿主在 `prepare_launch` 取得计划后调用 `LaunchPlan::require_allow
 | 事件上报（`dist.events.batch`） | Store 侧表 `evq::v1::{app_id}`，上限 5000 条 / 2 MB，FIFO 淘汰 | 前台每 30 s 或满 100 条 flush；后台切换时 flush；1005 按 `Retry-After` |
 | 文件上传 | [搬: file_transfer.rs `FileTransferQueue` + `SdkStorageFileTransferTaskStore`] | 杀进程后按 part 续传；签名 URL 过期重新 presign 不换 `file_id` |
 | 受信请求 | **不排队**（开发者服务器语义未知） | 直接抛 `9001` |
+
+### Rust 宿主受信请求
+
+已绑定的原生宿主可用 `AppSession::trusted_request` 读取当前启动票据的 `request` 能力及域名白名单。主机名和 HTTPS 端口须匹配，通配符只匹配一层子域名。指定 OAuth scope 时由 SDK 下发自用 Bearer。仅开发者的 401 Bearer `invalid_token` 挑战触发一次刷新与重发。开发者请求返回实际 HTTP 状态，传输失败返回 9001，超过截止时间返回 9002，响应上限 10 MiB。
+
+```rust,ignore
+use mp_sdk_core::trusted_request::TrustedRequest;
+use std::time::Duration;
+
+let response = app.trusted_request(
+    TrustedRequest {
+        url: "https://api.example.test/v1/status".into(),
+        method: reqwest::Method::GET,
+        headers: reqwest::header::HeaderMap::new(),
+        body: None,
+        timeout: Duration::from_secs(5),
+    },
+    Some(&["openid"]),
+).await?;
+assert_eq!(response.status_code, 200);
+```
+
+匿名调用将第二个参数设为 `None`。关闭启动票据或解除应用绑定会取消在途请求。Web 和小程序桥接验收由 F6 6.3 继续跟踪。
 | IM 发送 | im/outbox（`P-MSG-SEND`） | `client_message_id` 幂等 |
 | Store 云同步（可选） | `store/sync.rs` 变更日志 | `open.store.sync.push` 带 `since` 游标 |
 

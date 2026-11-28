@@ -190,7 +190,13 @@ impl SdkError {
     pub fn is_retryable(&self) -> bool {
         matches!(
             self,
-            SdkError::NetworkError(_) | SdkError::Timeout | SdkError::Internal(_)
+            SdkError::NetworkError(_)
+                | SdkError::Timeout
+                | SdkError::Internal(_)
+                | SdkError::Api {
+                    code: 9001 | 9002,
+                    ..
+                }
         )
     }
 

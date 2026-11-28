@@ -117,6 +117,8 @@ pub mod storage_legacy;
 pub mod storage_manager;
 pub mod time;
 pub mod traits;
+#[cfg(all(feature = "request", feature = "updates", not(target_arch = "wasm32")))]
+pub mod trusted_request;
 pub mod utils;
 // Keep existing SDK module imports usable by native and Web hosts.
 #[cfg(feature = "p2p")]

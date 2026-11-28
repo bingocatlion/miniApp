@@ -153,6 +153,7 @@ struct AppBindingFixture {
     device_ref: String,
     user_ref: String,
     host_user: OpaqueToken,
+    request_domains: Vec<String>,
     _temp: tempfile::TempDir,
 }
 
@@ -194,6 +195,7 @@ impl AppBindingFixture {
             device_ref: PublicIdKind::DeviceKey.encode(432),
             user_ref: PublicIdKind::EndUser.encode(433),
             host_user: OpaqueToken::generate(TokenPrefix::HostUser).unwrap(),
+            request_domains: Vec::new(),
             _temp: temp,
         }
     }
@@ -276,7 +278,7 @@ impl AppBindingFixture {
                 "launch_ticket": ticket.expose(),
                 "ticket_expires_at": (chrono::Utc::now() + chrono::Duration::hours(24)).to_rfc3339(),
                 "capabilities": capabilities, "scopes": scopes,
-                "allowed_domains": {"request": [], "download": [], "upload": [], "socket": []}
+                "allowed_domains": {"request": self.request_domains, "download": [], "upload": [], "socket": []}
             });
             if let Some((code, name)) = release {
                 receipt["version_code"] = json!(code);
@@ -345,6 +347,92 @@ impl AppBindingFixture {
             .verify_strict(&message, &Signature::from_slice(&signature).unwrap())
             .unwrap();
     }
+}
+
+/// A bound app applies the signed launch allowlist before sending one developer request.
+#[cfg(all(feature = "updates", feature = "request"))]
+#[tokio::test]
+async fn should_return_9001_from_the_bound_request_when_tls_is_unavailable() {
+    use mp_sdk_core::{app_session::BindOptions, trusted_request::TrustedRequest};
+
+    // given
+    let developer = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = developer.local_addr().unwrap().port();
+    let mut fixture = AppBindingFixture::new().await;
+    fixture.request_domains.push(format!("localhost:{port}"));
+    let ticket = fixture
+        .authorize_with_capabilities(true, &["request"])
+        .await;
+    let device = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+    let ((), app) = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(
+            fixture.reply_to_binding(
+                "200 OK",
+                json!({"code": 0, "data": {
+                    "device_session": device.expose(), "expires_in": 86400, "user_ref": fixture.user_ref
+                }}),
+            ),
+            fixture.sdk.bind_app(
+                &fixture.app_id,
+                BindOptions {
+                    launch_ticket: &ticket,
+                    host_user_token: Some(fixture.host_user.expose()),
+                },
+            ),
+        )
+    })
+    .await
+    .unwrap();
+    let app = app.unwrap();
+    let request = |url| TrustedRequest {
+        url,
+        method: reqwest::Method::POST,
+        headers: reqwest::header::HeaderMap::new(),
+        body: Some(b"once".to_vec()),
+        timeout: Duration::from_secs(2),
+    };
+
+    // when
+    let blocked = app
+        .trusted_request(
+            request(format!("https://localhost:{port}/")),
+            Some(&["unknown"]),
+        )
+        .await
+        .unwrap_err();
+    let attempt = async {
+        let (mut stream, _) = developer.accept().await.unwrap();
+        assert_eq!(stream.read_u8().await.unwrap(), 0x16, "TLS ClientHello");
+    };
+    let (result, ()) = tokio::time::timeout(Duration::from_secs(4), async {
+        tokio::join!(
+            app.trusted_request(request(format!("https://localhost:{port}/")), None),
+            attempt,
+        )
+    })
+    .await
+    .unwrap();
+
+    // then
+    assert_eq!(blocked.error_code(), 3412);
+    assert_eq!(result.unwrap_err().error_code(), 9001);
+    assert_eq!(
+        app.trusted_request(request("https://localhost/".into()), Some(&["openid"]))
+            .await
+            .unwrap_err()
+            .error_code(),
+        3416
+    );
+    assert!(
+        tokio::time::timeout(Duration::from_millis(100), developer.accept())
+            .await
+            .is_err()
+    );
+    assert!(
+        tokio::time::timeout(Duration::from_millis(100), fixture.server.accept())
+            .await
+            .is_err()
+    );
 }
 
 /// The real bridge intake checks the signed launch ticket and the host's container identity.

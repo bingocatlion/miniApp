@@ -46,6 +46,8 @@ pub struct MpSdk {
     host_key: String,
     dist: PlatformOrigin,
     auth: Option<PlatformOrigin>,
+    #[cfg(all(feature = "request", feature = "updates", not(target_arch = "wasm32")))]
+    pub(crate) developer_http: reqwest::Client,
     storage_root: PathBuf,
     sign_key: Zeroizing<[u8; 32]>,
     device: Option<DeviceSessionProvider>,
@@ -358,12 +360,16 @@ impl MpSdkBuilder {
             .map(PlatformOrigin::new)
             .transpose()?;
         let dist = PlatformOrigin::new(base_url)?;
+        #[cfg(all(feature = "request", feature = "updates", not(target_arch = "wasm32")))]
+        let developer_http = crate::trusted_request::client()?;
         #[cfg(not(target_arch = "wasm32"))]
         let runtime = NativeRuntime::new(self.runtime)?;
         let instance = Arc::new_cyclic(|weak| MpSdk {
             host_key,
             dist,
             auth,
+            #[cfg(all(feature = "request", feature = "updates", not(target_arch = "wasm32")))]
+            developer_http,
             storage_root: storage_root.clone(),
             sign_key,
             device: device.map(|(metadata, signer)| {

@@ -480,3 +480,9 @@
 - RED 依次观察到网关公钥缺失、真实令牌的授权策略复核返回 `AUTH_SESSION_SERVICE_UNAVAILABLE`，以及文件连接未协商 v2 返回 `NORMAL_CONNECTION_REJECTS_FILE_RPC`。授权策略改为在租户事务中读取迁移表。无建表权限的 PostgreSQL 登录可看到自己的策略，其他租户作用域查不到该条策略。
 - 同一设备绑定账号登录真实 `mp-server`，专用文件连接用 v2 的首个文件 RPC 选定角色。真实 PG17、Redis、网关及本地存储连续四次通过原生门禁，覆盖并发 RPC、下载字节、流量隔离及 HTTP 队列暂停、恢复、取消和临时文件清理。41 项传输队列及 4 项 FileManager 接口测试复跑通过。
 - F6 6.2 完成。原生进程中断的独立合同使用 RPC 夹具和真实分片 HTTP，浏览器续传已覆盖真实本地存储与 MinIO。 [回归记录](../bugfix/BugFix-20261128-wire2-file-queue-backend.md)
+
+## 2026-11-28 · F6 6.3 原生受信请求
+
+- 原生 `AppSession::trusted_request` 在 I/O 前复核启动票据、`request` 能力和 HTTPS 域名及端口。可选 Bearer 复用应用 OAuth 提供者。客户端关闭自动重试和重定向，传输失败分别映射到 9001 和 9002，关闭容器或解绑会结束在途请求。
+- RED 分别触发离线请求与域名校验的未实现桩。真实 TCP 用例确认连接拒绝返回 9001，同一端口恢复监听无自动补发，后续显式请求正常得到 201。绑定用例通过签名启动和设备会话再发出 TLS 握手，核对 9001、错误端口 3416、未批准范围 3412 和零补发。Bearer 挑战用例覆盖非 Bearer 参数和引号内描述。
+- 原生 SDK 默认套件 322 项通过，启用 IM 的库及绑定会话测试共 1,101 项通过。F6 6.3 继续跟踪 Web、宿主桥接和浏览器合同。 [Rust 宿主示例](../detailed-design/sdk/mp-sdk-core.md#rust-宿主受信请求)
