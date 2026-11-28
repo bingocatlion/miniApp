@@ -289,3 +289,4 @@
 | 2026-11-29 | BF-20261129-04 | SQLite 写锁阻塞执行器且传输索引可能遗漏记录 | SDK SQLite 存储与传输队列 | 异步方法内执行阻塞 SQL，索引读改写之间有多个等待点 | 单线程真实写锁、四类并发写入和重开 SQLite | [详情](docs/bugfix/BugFix-20261129-sqlite-async-transfer-index.md) |
 | 2026-11-29 | BF-20261129-05 | 原生缓存读取阻塞执行器且删除失败后丢失元数据 | `file_manager::FileManager` | 同步文件操作占用异步线程，清理忽略磁盘错误 | 单线程管道、删除故障、分片续传和清洁目录初始化 | [详情](docs/bugfix/BugFix-20261129-native-file-cache-workers.md) |
 | 2026-11-29 | BF-20261129-06 | 高层文件缓存索引等待 SQLite 锁时阻塞执行器 | `file::FileManager` | 索引查询和本地缓存操作在异步线程直接执行 | 真实 SQLite 独占锁、磁盘缓存对账和临时明文测试 | [详情](docs/bugfix/BugFix-20261129-file-cache-index-workers.md) |
+| 2026-11-29 | BF-20261129-07 | 下载到本地路径在首个完整分片后提前完成 | `file::FileManager` 下载队列 | 当前偏移被当作文件总长，磁盘操作阻塞执行器 | 多分片、旧检查点、异常范围、暂停及 `.part` 目标 | [详情](docs/bugfix/BugFix-20261129-native-path-download-resume.md) |

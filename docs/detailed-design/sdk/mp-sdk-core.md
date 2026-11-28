@@ -752,6 +752,13 @@ let bytes = manager.download_file(file_id.to_owned(), encryption_key, None).awai
 
 原生 `file_manager::FileManager::init().await` 会创建应用缓存与 Redb 目录。缓存读写和 Redb 检查点经阻塞线程执行，已启动的分片写入可以在取消后完成，恢复调用会等待该文件的检查点。`clean_cache_by_ids` 会在磁盘移除失败时返回 I/O 错误并保留本地元数据，以便宿主重试。
 
+高层 `file::FileManager` 的 `enqueue_download_file_to_path` 将已确认的字节写入临时文件，并用 JSON 记录偏移。暂停后用 `resume_transfer` 继续同一个任务。下载用 HTTP 或 Wire2 的范围信息核对总长，完成后才发布目标路径。已存在的旧检查点按连续分片迁移，本地文件和日志操作由阻塞线程处理。
+
+```rust
+let task = manager.enqueue_download_file_to_path(file_id, output_path).await?;
+let status = manager.get_transfer_task(&task.task_id).await?;
+```
+
 仅需要在内存里管理分片时，可使用 `ResumableDownloader::download_next_chunk().await` 或 `download_all().await`。这两个方法会核对服务端总长度，`get_raw_data` 组装缓存字节。
 
 #### 原生整文件与上传

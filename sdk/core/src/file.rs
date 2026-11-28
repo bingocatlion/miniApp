@@ -342,6 +342,8 @@ pub struct FileClient {
     client: reqwest::Client,
     app_id: Arc<AtomicI64>,
     active_operations: Arc<StdMutex<HashMap<String, CancellationToken>>>,
+    #[cfg(not(target_arch = "wasm32"))]
+    download_paths: Arc<manager_path_download::DownloadPathLocks>,
     #[cfg(feature = "im")]
     protocol_client: Arc<RwLock<Option<crate::file_protocol_client::FileProtocolClient>>>,
     file_transport_mode: Arc<RwLock<FileTransportMode>>,
@@ -412,6 +414,96 @@ impl Drop for ActiveFileOperation {
             .lock()
             .expect("active operations mutex poisoned")
             .remove(&self.operation_id);
+    }
+}
+
+/// Range metadata supplied alongside raw download bytes.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+enum FileDownloadExtent {
+    Unspecified,
+    Whole,
+    Partial { start: u64, end: u64, total: u64 },
+    Eof(u64),
+}
+
+struct FileDownloadPayload {
+    data: Bytes,
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    extent: FileDownloadExtent,
+}
+
+impl FileDownloadExtent {
+    /// Reads Content-Range without changing the byte-only download contract.
+    fn from_http(response: &reqwest::Response, resume: bool) -> SdkResult<Self> {
+        if !resume {
+            return Ok(Self::Unspecified);
+        }
+        let status = response.status();
+        if status == reqwest::StatusCode::PARTIAL_CONTENT
+            || status == reqwest::StatusCode::RANGE_NOT_SATISFIABLE
+        {
+            if let Some(value) = response.headers().get(reqwest::header::CONTENT_RANGE) {
+                let raw = value
+                    .to_str()
+                    .map_err(|_| SdkError::file_operation("invalid Content-Range header"))?;
+                return Self::parse_http_range(
+                    raw,
+                    status == reqwest::StatusCode::RANGE_NOT_SATISFIABLE,
+                );
+            }
+            return Ok(Self::Unspecified);
+        }
+        Ok(Self::Whole)
+    }
+
+    /// Parses an inclusive HTTP range or the total from an unsatisfied range.
+    fn parse_http_range(header: &str, unsatisfied: bool) -> SdkResult<Self> {
+        let invalid = || SdkError::file_operation("invalid Content-Range header");
+        let (unit, range) = header.split_once(' ').ok_or_else(invalid)?;
+        if !unit.eq_ignore_ascii_case("bytes") {
+            return Err(invalid());
+        }
+        let (interval, total) = range.split_once('/').ok_or_else(invalid)?;
+        let total = total.parse::<u64>().map_err(|_| invalid())?;
+        if unsatisfied {
+            return if interval == "*" {
+                Ok(Self::Eof(total))
+            } else {
+                Err(invalid())
+            };
+        }
+        let (start, end) = interval.split_once('-').ok_or_else(invalid)?;
+        let start = start.parse::<u64>().map_err(|_| invalid())?;
+        let end = end.parse::<u64>().map_err(|_| invalid())?;
+        Ok(Self::Partial { start, end, total })
+    }
+
+    /// Converts range coordinates from the Wire2 download reply.
+    #[cfg(feature = "im")]
+    fn from_wire(response: &FileDownloadResponse, resume: bool) -> SdkResult<Self> {
+        if !resume {
+            return Ok(Self::Unspecified);
+        }
+        if !response.is_partial {
+            return Ok(Self::Whole);
+        }
+        match (
+            response.range_start,
+            response.range_end,
+            response.total_size,
+        ) {
+            (Some(start), Some(end), Some(total)) if start >= 0 && end >= 0 && total >= 0 => {
+                Ok(Self::Partial {
+                    start: start as u64,
+                    end: end as u64,
+                    total: total as u64,
+                })
+            }
+            (None, None, None) => Ok(Self::Unspecified),
+            _ => Err(SdkError::file_operation(
+                "invalid Wire2 download range metadata",
+            )),
+        }
     }
 }
 
@@ -510,6 +602,8 @@ impl FileClient {
             client,
             app_id: Arc::new(AtomicI64::new(0)),
             active_operations: Arc::new(StdMutex::new(HashMap::new())),
+            #[cfg(not(target_arch = "wasm32"))]
+            download_paths: Arc::default(),
             #[cfg(feature = "im")]
             protocol_client: Arc::new(RwLock::new(None)),
             file_transport_mode: Arc::new(RwLock::new(FileTransportMode::Auto)),
@@ -1012,170 +1106,6 @@ impl FileClient {
         }
     }
 
-    /// Download a file into a local path with chunk-level resume metadata.
-    #[cfg(not(target_arch = "wasm32"))]
-    async fn download_to_path_with_resume(
-        &self,
-        file_id: &str,
-        output_path: &str,
-        chunk_size: u64,
-        control: Option<TransferExecutionContext>,
-    ) -> SdkResult<()> {
-        let normalized_chunk_size = chunk_size.max(256 * 1024);
-        let final_path = std::path::PathBuf::from(output_path);
-        let parent = final_path
-            .parent()
-            .ok_or_else(|| SdkError::invalid_input("output path must have parent directory"))?;
-        std::fs::create_dir_all(parent).map_err(|e| {
-            SdkError::file_operation(format!("failed to create output directory: {}", e))
-        })?;
-
-        let temp_path = final_path.with_extension("part");
-        let session_path = final_path.with_extension("resume.json");
-
-        let mut session = if session_path.exists() {
-            let bytes = std::fs::read(&session_path).map_err(|e| {
-                SdkError::file_operation(format!("failed to read resume session: {}", e))
-            })?;
-            serde_json::from_slice::<DownloadResumeSession>(&bytes).map_err(|e| {
-                SdkError::serialization(format!("failed to decode resume session: {}", e))
-            })?
-        } else {
-            DownloadResumeSession {
-                file_id: file_id.to_string(),
-                chunk_size: normalized_chunk_size,
-                total_size: None,
-                completed_chunks: Vec::new(),
-                temp_path: temp_path.to_string_lossy().to_string(),
-                final_path: final_path.to_string_lossy().to_string(),
-                updated_at: chrono::Utc::now().timestamp(),
-            }
-        };
-
-        if session.file_id != file_id {
-            return Err(SdkError::invalid_input(
-                "resume session file_id mismatch with requested file_id",
-            ));
-        }
-        if session.chunk_size != normalized_chunk_size && session.total_size.is_some() {
-            return Err(SdkError::invalid_input(
-                "resume session chunk_size mismatch with current request",
-            ));
-        }
-
-        let mut file = std::fs::OpenOptions::new()
-            .create(true)
-            .read(true)
-            .write(true)
-            .open(&temp_path)
-            .map_err(|e| SdkError::file_operation(format!("failed to open temp file: {}", e)))?;
-
-        let mut downloaded_bytes: u64 = 0;
-        if !session.completed_chunks.is_empty() {
-            downloaded_bytes = session
-                .completed_chunks
-                .iter()
-                .filter(|done| **done)
-                .count() as u64
-                * session.chunk_size;
-        }
-
-        let mut chunk_index = 0usize;
-        loop {
-            if let Some(ctx) = control.as_ref() {
-                ctx.check_control().await?;
-            }
-            if chunk_index < session.completed_chunks.len() && session.completed_chunks[chunk_index]
-            {
-                chunk_index += 1;
-                continue;
-            }
-
-            let start = (chunk_index as u64)
-                .checked_mul(session.chunk_size)
-                .ok_or_else(|| SdkError::file_operation("chunk start overflow"))?;
-
-            if let Some(total) = session.total_size {
-                if start >= total {
-                    break;
-                }
-            }
-
-            let end = start.saturating_add(session.chunk_size).saturating_sub(1);
-            let download_future = self.download_range_with_progress::<NoopProgressCallback>(
-                file_id,
-                Some(start as i64),
-                Some(end as i64),
-                None,
-            );
-            let bytes = if let Some(ctx) = control.as_ref() {
-                let token = ctx.interruption_token();
-                tokio::select! {
-                    result = download_future => result?,
-                    _ = token.cancelled() => return Err(SdkError::OperationCancelled),
-                }
-            } else {
-                download_future.await?
-            };
-
-            if bytes.is_empty() {
-                break;
-            }
-
-            let chunk_len = bytes.len() as u64;
-            let observed_end = start.saturating_add(chunk_len);
-            if session.total_size.is_none() || observed_end > session.total_size.unwrap_or(0) {
-                session.total_size = Some(observed_end);
-            }
-
-            use std::io::{Seek, SeekFrom, Write};
-            file.seek(SeekFrom::Start(start)).map_err(|e| {
-                SdkError::file_operation(format!("failed to seek temp file: {}", e))
-            })?;
-            file.write_all(&bytes).map_err(|e| {
-                SdkError::file_operation(format!("failed to write temp chunk: {}", e))
-            })?;
-
-            if session.completed_chunks.len() <= chunk_index {
-                session.completed_chunks.resize(chunk_index + 1, false);
-            }
-            session.completed_chunks[chunk_index] = true;
-            downloaded_bytes = downloaded_bytes.saturating_add(chunk_len);
-            session.updated_at = chrono::Utc::now().timestamp();
-
-            let encoded = serde_json::to_vec(&session).map_err(|e| {
-                SdkError::serialization(format!("failed to encode resume session: {}", e))
-            })?;
-            std::fs::write(&session_path, encoded).map_err(|e| {
-                SdkError::file_operation(format!("failed to persist resume session: {}", e))
-            })?;
-
-            if let Some(ctx) = control.as_ref() {
-                ctx.update_progress(
-                    downloaded_bytes,
-                    session.total_size.unwrap_or(downloaded_bytes),
-                )
-                .await;
-            }
-
-            if chunk_len < session.chunk_size {
-                break;
-            }
-            chunk_index += 1;
-        }
-
-        file.sync_all()
-            .map_err(|e| SdkError::file_operation(format!("failed to sync temp file: {}", e)))?;
-
-        std::fs::rename(&temp_path, &final_path).map_err(|e| {
-            SdkError::file_operation(format!("failed to finalize resumed download: {}", e))
-        })?;
-        if session_path.exists() {
-            let _ = std::fs::remove_file(&session_path);
-        }
-        Ok(())
-    }
-
     /// Download a file (or byte range) with progress tracking.
     pub async fn download_range_with_progress<P>(
         &self,
@@ -1184,6 +1114,23 @@ impl FileClient {
         range_end: Option<i64>,
         progress_listener: Option<P>,
     ) -> SdkResult<Bytes>
+    where
+        P: ProgressCallback + 'static,
+    {
+        self.fetch_download(file_id, range_start, range_end, progress_listener, false)
+            .await
+            .map(|payload| payload.data)
+    }
+
+    /// Downloads bytes and optionally retains range data for the native checkpoint writer.
+    async fn fetch_download<P>(
+        &self,
+        file_id: &str,
+        range_start: Option<i64>,
+        range_end: Option<i64>,
+        progress_listener: Option<P>,
+        resume: bool,
+    ) -> SdkResult<FileDownloadPayload>
     where
         P: ProgressCallback + 'static,
     {
@@ -1226,6 +1173,13 @@ impl FileClient {
                     .await
                     .map_err(|e| SdkError::network(e.to_string()))?;
 
+                let extent = FileDownloadExtent::from_http(&response, resume)?;
+                if matches!(extent, FileDownloadExtent::Eof(_)) {
+                    return Ok(FileDownloadPayload {
+                        data: Bytes::new(),
+                        extent,
+                    });
+                }
                 if !response.status().is_success() {
                     let status = response.status();
                     let error_text = response
@@ -1262,7 +1216,10 @@ impl FileClient {
                     "File downloaded via presigned url successfully: {} bytes",
                     result.len()
                 );
-                return Ok(result);
+                return Ok(FileDownloadPayload {
+                    data: result,
+                    extent,
+                });
             } else {
                 let response = protocol_client
                     .download(FileDownloadRequest {
@@ -1276,6 +1233,7 @@ impl FileClient {
                         SdkError::file_operation(format!("protocol download failed: {}", e))
                     })?;
 
+                let extent = FileDownloadExtent::from_wire(&response, resume)?;
                 let total = response
                     .total_size
                     .unwrap_or(response.data.len() as i64)
@@ -1294,7 +1252,10 @@ impl FileClient {
                     "File downloaded via protocol successfully: {} bytes",
                     result.len()
                 );
-                return Ok(result);
+                return Ok(FileDownloadPayload {
+                    data: result,
+                    extent,
+                });
             }
         }
         #[cfg(not(feature = "im"))]
@@ -1324,7 +1285,13 @@ impl FileClient {
             )
             .await?;
 
-        // Check response status
+        let extent = FileDownloadExtent::from_http(&response, resume)?;
+        if matches!(extent, FileDownloadExtent::Eof(_)) {
+            return Ok(FileDownloadPayload {
+                data: Bytes::new(),
+                extent,
+            });
+        }
         if !response.status().is_success() {
             let status = response.status();
             let error_text = response
@@ -1369,7 +1336,10 @@ impl FileClient {
 
         let result = Bytes::from(data);
         tracing::info!("File downloaded successfully: {} bytes", result.len());
-        Ok(result)
+        Ok(FileDownloadPayload {
+            data: result,
+            extent,
+        })
     }
 
     #[cfg(feature = "im")]
@@ -1658,20 +1628,6 @@ struct UploadSession {
     uploaded_chunks: Vec<bool>,
     chunk_size: usize,
     created_at: chrono::DateTime<chrono::Utc>,
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-struct DownloadResumeSession {
-    file_id: String,
-    chunk_size: u64,
-    total_size: Option<u64>,
-    completed_chunks: Vec<bool>,
-    #[cfg(not(target_arch = "wasm32"))]
-    temp_path: String,
-    #[cfg(not(target_arch = "wasm32"))]
-    final_path: String,
-    updated_at: i64,
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -3970,6 +3926,8 @@ mod manager_init;
 mod manager_media_helpers;
 mod manager_media_tasks;
 mod manager_multipart;
+#[cfg(not(target_arch = "wasm32"))]
+mod manager_path_download;
 mod manager_prepare_upload;
 mod manager_transfers;
 mod manager_upload_video;

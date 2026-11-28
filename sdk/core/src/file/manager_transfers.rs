@@ -1383,7 +1383,9 @@ impl FileManager {
         }
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(local_path) = cancel_cleanup_path {
-            Self::cleanup_download_sidecar_paths(&local_path)?;
+            self.file_client
+                .cleanup_download_sidecars(&local_path)
+                .await?;
         }
         if task.child_transfer_task_id.is_none() {
             task.status = match task.status {
@@ -1412,29 +1414,6 @@ impl FileManager {
             FileTransferStatus::Completed => FileResourceTaskStatus::Completed,
             FileTransferStatus::Failed => FileResourceTaskStatus::Failed,
         }
-    }
-
-    /// Cleans up download sidecar paths.
-    #[cfg(not(target_arch = "wasm32"))]
-    pub(super) fn cleanup_download_sidecar_paths(local_path: &str) -> SdkResult<()> {
-        let final_path = PathBuf::from(local_path);
-        for path in [
-            final_path.with_extension("part"),
-            final_path.with_extension("resume.json"),
-        ] {
-            match std::fs::remove_file(&path) {
-                Ok(_) => {}
-                Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
-                Err(err) => {
-                    return Err(SdkError::file_operation(format!(
-                        "failed to remove download sidecar {}: {}",
-                        path.display(),
-                        err
-                    )));
-                }
-            }
-        }
-        Ok(())
     }
 
     /// Return a high-level file resource task snapshot.
