@@ -425,15 +425,17 @@ impl FileManager {
         let disk_cache_redb_path = disk_cache_dir.join("file_cache_index.redb");
         #[cfg(not(target_arch = "wasm32"))]
         if disk_cache_enabled {
-            match cache_index_backend {
-                NativeCacheIndexBackend::Rusqlite => {
-                    Self::init_disk_cache_index(&disk_cache_dir, &disk_cache_db_path)?;
-                }
-                NativeCacheIndexBackend::Redb => {
-                    Self::init_redb_cache_index(&disk_cache_dir, &disk_cache_redb_path)?;
-                }
-                NativeCacheIndexBackend::Memory => {}
-            }
+            let cache_dir = disk_cache_dir.clone();
+            let sqlite_path = disk_cache_db_path.clone();
+            let redb_path = disk_cache_redb_path.clone();
+            let backend = cache_index_backend.clone();
+            tokio::task::spawn_blocking(move || {
+                Self::init_native_cache_index(&backend, &cache_dir, &sqlite_path, &redb_path)
+            })
+            .await
+            .map_err(|error| {
+                SdkError::file_operation(format!("initialize native cache failed: {error}"))
+            })??;
         }
 
         let transfer_task_store: Arc<dyn crate::file_transfer::FileTransferTaskStore> =
@@ -563,6 +565,8 @@ impl FileManager {
             #[cfg(not(target_arch = "wasm32"))]
             disk_cache_enabled,
             #[cfg(not(target_arch = "wasm32"))]
+            disk_cache_io: Arc::default(),
+            #[cfg(not(target_arch = "wasm32"))]
             cache_index_backend,
             #[cfg(not(target_arch = "wasm32"))]
             disk_cache_dir,
@@ -617,6 +621,23 @@ impl FileManager {
         #[cfg(not(target_arch = "wasm32"))]
         manager.restore_file_resource_tasks_from_snapshots().await;
         Ok(manager)
+    }
+
+    /// Initializes the persistent index selected for this cache directory.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn init_native_cache_index(
+        backend: &NativeCacheIndexBackend,
+        cache_dir: &Path,
+        sqlite_path: &Path,
+        redb_path: &Path,
+    ) -> SdkResult<()> {
+        match backend {
+            NativeCacheIndexBackend::Rusqlite => {
+                Self::init_disk_cache_index(cache_dir, sqlite_path)
+            }
+            NativeCacheIndexBackend::Redb => Self::init_redb_cache_index(cache_dir, redb_path),
+            NativeCacheIndexBackend::Memory => Ok(()),
+        }
     }
 
     /// Initializes disk cache index.

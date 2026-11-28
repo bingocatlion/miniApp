@@ -566,46 +566,18 @@ impl FileManager {
 
         #[cfg(not(target_arch = "wasm32"))]
         if self.disk_cache_enabled {
-            match self.get_disk_cache_entry(file_id) {
-                Ok(Some(entry)) => {
-                    let path = PathBuf::from(&entry.local_path);
-                    if !path.exists() {
-                        let _ = self.remove_disk_cache_index(file_id);
-                    } else {
-                        match std::fs::read(&path) {
-                            Ok(bytes) => {
-                                tracing::info!(
-                            "File found in disk cache: file_id={}, bucket={}, mime={:?}, encrypt_type={}, path={}",
-                            file_id,
-                            entry.bucket,
-                            entry.mime_type,
-                            entry.encrypt_type,
-                            path.display()
-                        );
-                                let _ = self.touch_disk_cache_access(file_id);
-                                if let Some(ref callback) = progress_listener {
-                                    callback.on_progress(bytes.len() as u64, bytes.len() as u64);
-                                }
-                                return Ok(Bytes::from(bytes));
-                            }
-                            Err(err) => {
-                                tracing::warn!(
-                            "Failed to read disk cache file (will fallback to remote): file_id={}, path={}, err={}",
-                            file_id,
-                            path.display(),
-                            err
-                        );
-                                let _ = self.remove_disk_cache_index(file_id);
-                            }
-                        }
+            match self.read_indexed_disk_cache(file_id).await {
+                Ok(Some(bytes)) => {
+                    if let Some(ref callback) = progress_listener {
+                        callback.on_progress(bytes.len() as u64, bytes.len() as u64);
                     }
+                    return Ok(bytes);
                 }
                 Ok(None) => {}
                 Err(err) => {
                     tracing::warn!(
-                        "Failed to query disk cache index (will fallback to remote): file_id={}, err={}",
-                        file_id,
-                        err
+                        error = %err,
+                        "Failed to read native cache, falling back to server"
                     );
                 }
             }

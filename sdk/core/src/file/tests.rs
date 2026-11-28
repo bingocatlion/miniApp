@@ -813,10 +813,12 @@ async fn test_sqlite_cache_index_persists_variant_metadata() {
     };
     manager
         .upsert_disk_cache_index(&record)
+        .await
         .expect("upsert variant record");
 
     let loaded = manager
         .get_disk_cache_entry(&record.file_id)
+        .await
         .expect("query variant record")
         .expect("variant record exists");
     assert_eq!(loaded.source_file_id.as_deref(), Some("file-a"));
@@ -868,6 +870,7 @@ async fn test_probe_cached_file_returns_disk_handle() {
     );
     manager
         .upsert_disk_cache_index(&record)
+        .await
         .expect("upsert cache record");
 
     let handle = manager
@@ -921,6 +924,7 @@ async fn test_prepare_local_file_from_bytes_creates_cache_handle() {
 
     let indexed = manager
         .get_disk_cache_entry(&handle.file_id)
+        .await
         .expect("query cache index")
         .expect("cache entry");
     let expected_md5 = format!("{:x}", md5::compute(b"prepared-bytes"));
@@ -962,6 +966,7 @@ async fn test_prepare_local_file_from_path_copies_without_mutating_source() {
     );
     let indexed = manager
         .get_disk_cache_entry(&handle.file_id)
+        .await
         .expect("query cache index")
         .expect("cache entry");
     assert_eq!(indexed.source, "local_prepare_path");
@@ -1026,6 +1031,7 @@ async fn test_upload_cached_file_does_not_depend_on_source_path() {
 
     let indexed = manager
         .get_disk_cache_entry(&prepared.file_id)
+        .await
         .expect("query cache index")
         .expect("cache entry");
     assert_eq!(indexed.server_file_id.as_deref(), Some("fid-local"));
@@ -1440,6 +1446,7 @@ async fn test_file_resource_task_store_restores_from_sdk_storage() {
         .any(|candidate| candidate.task_id == task.task_id));
     let cached = reopened
         .get_disk_cache_entry(&prepared.file_id)
+        .await
         .unwrap()
         .unwrap();
     std::fs::write(&cached.local_path, b"tamper").unwrap();
@@ -1657,6 +1664,7 @@ async fn test_memory_cache_index_supports_prepared_file_resource_upload() {
         .expect("prepare cache");
     let indexed = manager
         .get_disk_cache_entry(&prepared.file_id)
+        .await
         .expect("query memory cache index")
         .expect("memory cache entry");
     assert_eq!(indexed.file_id, prepared.file_id);
@@ -2311,6 +2319,7 @@ async fn test_upload_cached_file_auto_encrypts_payload_and_returns_encryption_in
 
     let indexed = manager
         .get_disk_cache_entry(&prepared.file_id)
+        .await
         .expect("query cache index")
         .expect("cache entry");
     assert_eq!(indexed.encrypt_type, 1);
@@ -2490,6 +2499,7 @@ async fn test_get_or_prepare_file_encrypted_at_rest_returns_temporary_plaintext_
     std::fs::write(&cached.local_path, encrypted.ciphertext).expect("write encrypted cache");
     let mut indexed = manager
         .get_disk_cache_entry(&cached.file_id)
+        .await
         .expect("query cache index")
         .expect("cache entry");
     indexed.cache_content_state = FILE_CACHE_CONTENT_STATE_ENCRYPTED_AT_REST.to_string();
@@ -2497,6 +2507,7 @@ async fn test_get_or_prepare_file_encrypted_at_rest_returns_temporary_plaintext_
     indexed.encryption_key = Some(encrypted.key_ref);
     manager
         .upsert_disk_cache_index(&indexed)
+        .await
         .expect("mark encrypted cache");
 
     let usable = manager
@@ -2557,6 +2568,7 @@ async fn test_get_or_prepare_file_encrypted_at_rest_decrypts_formal_cache() {
         .expect("write encrypted cache");
     let mut indexed = manager
         .get_disk_cache_entry(&cached.file_id)
+        .await
         .expect("query cache index")
         .expect("cache entry");
     indexed.cache_content_state = FILE_CACHE_CONTENT_STATE_ENCRYPTED_AT_REST.to_string();
@@ -2564,6 +2576,7 @@ async fn test_get_or_prepare_file_encrypted_at_rest_decrypts_formal_cache() {
     indexed.encryption_key = Some(encrypted.key_ref.clone());
     manager
         .upsert_disk_cache_index(&indexed)
+        .await
         .expect("mark encrypted cache");
 
     assert_ne!(
@@ -2622,6 +2635,7 @@ async fn test_upload_cached_file_decrypts_encrypted_at_rest_cache_without_markin
     std::fs::write(&cached.local_path, encrypted.ciphertext).expect("write encrypted cache");
     let mut indexed = manager
         .get_disk_cache_entry(&cached.file_id)
+        .await
         .expect("query cache index")
         .expect("cache entry");
     indexed.cache_content_state = FILE_CACHE_CONTENT_STATE_ENCRYPTED_AT_REST.to_string();
@@ -2629,6 +2643,7 @@ async fn test_upload_cached_file_decrypts_encrypted_at_rest_cache_without_markin
     indexed.encryption_key = Some(encrypted.key_ref);
     manager
         .upsert_disk_cache_index(&indexed)
+        .await
         .expect("mark encrypted cache");
 
     manager
@@ -2682,6 +2697,7 @@ async fn test_release_usable_file_deletes_temporary_plaintext_handle() {
     std::fs::write(&cached.local_path, encrypted.ciphertext).expect("write encrypted cache");
     let mut indexed = manager
         .get_disk_cache_entry(&cached.file_id)
+        .await
         .expect("query cache index")
         .expect("cache entry");
     indexed.cache_content_state = FILE_CACHE_CONTENT_STATE_ENCRYPTED_AT_REST.to_string();
@@ -2689,6 +2705,7 @@ async fn test_release_usable_file_deletes_temporary_plaintext_handle() {
     indexed.encryption_key = Some(encrypted.key_ref);
     manager
         .upsert_disk_cache_index(&indexed)
+        .await
         .expect("mark encrypted cache");
 
     let usable = manager
@@ -2749,6 +2766,7 @@ async fn test_get_or_download_cached_file_hits_disk_without_network() {
     );
     manager
         .upsert_disk_cache_index(&record)
+        .await
         .expect("upsert cache record");
 
     let handle = manager
@@ -2809,6 +2827,7 @@ async fn test_get_or_download_cached_variant_reuses_derived_entry() {
     );
     manager
         .upsert_disk_cache_index(&source_record)
+        .await
         .expect("upsert source");
 
     let variant = FileVariantSpec::center_crop(4, 4, Some("png".to_string()));
@@ -2844,6 +2863,7 @@ async fn test_get_or_download_cached_variant_reuses_derived_entry() {
         .expect("remove variant");
     assert!(manager
         .get_disk_cache_entry(src_file_id)
+        .await
         .expect("source query")
         .is_some());
     assert!(manager
@@ -2880,6 +2900,7 @@ async fn test_get_or_download_cached_file_uses_negative_cache_for_not_found() {
     );
     manager
         .upsert_disk_cache_index(&record)
+        .await
         .expect("upsert negative cache");
 
     let probe = manager
@@ -5398,6 +5419,7 @@ async fn test_download_file_http_populates_cache_entry_with_encryption_metadata(
 
     let entry = manager
         .get_disk_cache_entry(file_id)
+        .await
         .expect("get cache entry")
         .expect("cache entry should exist");
     assert_eq!(entry.encrypt_type, 2);
@@ -5442,6 +5464,7 @@ async fn test_download_file_http_hits_disk_cache_on_second_read() {
 
     let entry = manager
         .get_disk_cache_entry(file_id)
+        .await
         .expect("cache query")
         .expect("cache entry exists");
     assert!(std::path::Path::new(&entry.local_path).exists());
@@ -5477,6 +5500,7 @@ async fn test_download_response_media_metadata_updates_cache_index() {
     assert_eq!(handle.file_id, "video-fid");
     let entry = manager
         .get_disk_cache_entry("video-fid")
+        .await
         .expect("query cache index")
         .expect("cache entry");
     let media_metadata: serde_json::Value = serde_json::from_str(
@@ -5538,6 +5562,7 @@ async fn test_get_or_prepare_media_returns_video_and_cover_handles() {
     );
     manager
         .upsert_disk_cache_index(&cover_record)
+        .await
         .expect("upsert cover cache");
 
     let media = manager
@@ -5599,6 +5624,7 @@ async fn test_get_or_prepare_media_cover_only_does_not_download_primary_video() 
     );
     manager
         .upsert_disk_cache_index(&cover_record)
+        .await
         .expect("upsert cover cache");
 
     let media = manager
@@ -5627,6 +5653,7 @@ async fn test_get_or_prepare_media_cover_only_does_not_download_primary_video() 
     assert!(
         manager
             .get_disk_cache_entry("video-fid")
+            .await
             .expect("query video cache")
             .is_none(),
         "CoverOnly should not create a primary video cache entry"
@@ -5750,6 +5777,7 @@ async fn test_get_or_prepare_media_metadata_only_does_not_download_primary_or_co
     assert!(
         manager
             .get_disk_cache_entry("video-fid")
+            .await
             .expect("query video cache")
             .is_none(),
         "MetadataOnly must not create a primary cache entry"
@@ -6024,6 +6052,7 @@ async fn test_prepare_and_upload_video_prefers_sdk_ffmpeg_when_available() {
     assert_ne!(transcode.output_file_id, video.file_id);
     assert!(manager
         .get_disk_cache_entry(&transcode.output_file_id)
+        .await
         .expect("query transcoded cache")
         .is_some());
     assert!(
@@ -6241,6 +6270,7 @@ async fn test_prepare_and_upload_video_extracts_cover_from_final_upload_video() 
 
     let cover_entry = manager
         .get_disk_cache_entry(&result.cover.local_file_id)
+        .await
         .expect("query extracted cover")
         .expect("extracted cover entry");
     assert_eq!(cover_entry.source, "derived_video_cover");
@@ -6481,6 +6511,7 @@ async fn test_prepare_and_upload_video_requests_platform_native_fallback() {
     assert_ne!(transcode.output_file_id, video.file_id);
     let imported = manager
         .get_disk_cache_entry(&transcode.output_file_id)
+        .await
         .expect("query platform output cache")
         .expect("platform output imported");
     assert_eq!(imported.source, "local_media_import");
@@ -6671,6 +6702,7 @@ async fn test_prepare_and_upload_video_retry_reuses_completed_cover_upload() {
     );
     let cover_after_first = manager
         .get_disk_cache_entry(&cover.file_id)
+        .await
         .expect("query cover")
         .expect("cover cache exists");
     assert_eq!(
@@ -6716,6 +6748,51 @@ async fn test_file_manager_memory_backend_disables_disk_cache() {
 
     assert!(!manager.disk_cache_enabled);
     assert_eq!(manager.cache_index_backend, NativeCacheIndexBackend::Memory);
+}
+
+/// A blocked SQLite cache index must yield on the current-thread executor.
+#[cfg(not(target_arch = "wasm32"))]
+#[tokio::test]
+async fn should_yield_while_file_cache_index_is_locked() {
+    // given
+    let root = tempfile::tempdir().unwrap();
+    let endpoint = "http://127.0.0.1:1".to_owned();
+    let auth = AuthManager::new(endpoint.clone()).await.unwrap();
+    let client = FileClient::new(endpoint, auth).await.unwrap();
+    let manager = FileManager::new_with_storage_options(
+        client,
+        Some(root.path().join("sdk-data").to_string_lossy().into_owned()),
+        Some(crate::storage::StorageBackend::Rusqlite {
+            path: ":memory:".into(),
+        }),
+    )
+    .await
+    .unwrap();
+    manager
+        .prepare_local_file_from_bytes(Bytes::from_static(b"persisted"), "cache.bin", None)
+        .await
+        .unwrap();
+    let holder = rusqlite::Connection::open(&manager.disk_cache_db_path).unwrap();
+    holder.execute_batch("BEGIN EXCLUSIVE").unwrap();
+    let (release, wait) = std::sync::mpsc::channel();
+    let holder = std::thread::spawn(move || {
+        let _ = wait.recv_timeout(std::time::Duration::from_secs(2));
+        holder.execute_batch("ROLLBACK").unwrap();
+    });
+
+    // when
+    let mut stats = std::pin::pin!(manager.get_cache_stats_report());
+    tokio::select! {
+        biased;
+        result = &mut stats => panic!("cache stats finished before the executor could release SQLite: {result:?}"),
+        _ = tokio::task::yield_now() => release.send(()).unwrap(),
+    }
+
+    // then
+    let report = stats.await.unwrap();
+    holder.join().unwrap();
+    assert_eq!(report.total_files, 1);
+    assert_eq!(report.total_size_bytes, 9);
 }
 
 #[tokio::test]
@@ -6871,16 +6948,19 @@ async fn test_sqlite_disk_cache_index_uses_global_file_id_scope() {
     };
     manager_a
         .upsert_disk_cache_index(&record_a)
+        .await
         .expect("upsert app a");
 
     let loaded_a = manager_a
         .get_disk_cache_entry("same-file-id")
+        .await
         .expect("query app a")
         .expect("entry app a");
     assert_eq!(loaded_a.local_path, "/tmp/a.bin");
 
     let loaded_b_before = manager_b
         .get_disk_cache_entry("same-file-id")
+        .await
         .expect("query app b before insert")
         .expect("entry visible globally");
     assert_eq!(loaded_b_before.local_path, "/tmp/a.bin");
@@ -6890,10 +6970,12 @@ async fn test_sqlite_disk_cache_index_uses_global_file_id_scope() {
     record_b.local_path = "/tmp/b.bin".to_string();
     manager_b
         .upsert_disk_cache_index(&record_b)
+        .await
         .expect("upsert app b");
 
     let loaded_b = manager_b
         .get_disk_cache_entry("same-file-id")
+        .await
         .expect("query app b")
         .expect("entry app b");
     assert_eq!(loaded_b.local_path, "/tmp/b.bin");
@@ -6901,6 +6983,7 @@ async fn test_sqlite_disk_cache_index_uses_global_file_id_scope() {
 
     let loaded_a_after = manager_a
         .get_disk_cache_entry("same-file-id")
+        .await
         .expect("query app a after")
         .expect("entry app a after");
     assert_eq!(loaded_a_after.md5.as_deref(), Some("md5-b"));
@@ -6949,6 +7032,7 @@ async fn test_cache_stats_report_groups_by_domain_and_scene() {
             last_accessed_at: now,
             ..MediaFileCacheRecord::default()
         })
+        .await
         .expect("upsert 1");
     manager
         .upsert_disk_cache_index(&MediaFileCacheRecord {
@@ -6971,6 +7055,7 @@ async fn test_cache_stats_report_groups_by_domain_and_scene() {
             last_accessed_at: now,
             ..MediaFileCacheRecord::default()
         })
+        .await
         .expect("upsert 2");
 
     let report = manager
@@ -7041,6 +7126,7 @@ async fn test_cleanup_policy_least_active_scene_prefers_sparse_scene() {
                 last_accessed_at: now,
                 ..MediaFileCacheRecord::default()
             })
+            .await
             .expect("upsert");
     }
 
@@ -7061,6 +7147,7 @@ async fn test_cleanup_policy_least_active_scene_prefers_sparse_scene() {
     // "dialog:b" has fewer files and should be evicted first.
     let removed = manager
         .get_disk_cache_entry("scene-fid-3")
+        .await
         .expect("lookup")
         .is_none();
     assert!(removed);
@@ -7120,6 +7207,7 @@ async fn test_cleanup_policy_removes_variant_family_when_source_is_evicted() {
             cache_content_state: FILE_CACHE_CONTENT_STATE_PLAINTEXT.to_string(),
             ..MediaFileCacheRecord::default()
         })
+        .await
         .expect("upsert source");
     manager
         .upsert_disk_cache_index(&MediaFileCacheRecord {
@@ -7150,6 +7238,7 @@ async fn test_cleanup_policy_removes_variant_family_when_source_is_evicted() {
             cache_content_state: FILE_CACHE_CONTENT_STATE_PLAINTEXT.to_string(),
             ..MediaFileCacheRecord::default()
         })
+        .await
         .expect("upsert variant");
 
     manager
@@ -7168,10 +7257,12 @@ async fn test_cleanup_policy_removes_variant_family_when_source_is_evicted() {
     assert_eq!(deleted, 2);
     assert!(manager
         .get_disk_cache_entry("family-source")
+        .await
         .expect("source lookup")
         .is_none());
     assert!(manager
         .get_disk_cache_entry("family-source__variant_center_crop_4x4_png")
+        .await
         .expect("variant lookup")
         .is_none());
     assert!(!source_path.exists());
@@ -7275,6 +7366,7 @@ async fn test_remove_cached_file_family_removes_file_send_records() {
             cache_content_state: FILE_CACHE_CONTENT_STATE_PLAINTEXT.to_string(),
             ..MediaFileCacheRecord::default()
         })
+        .await
         .expect("upsert source");
     manager
         .record_file_send("send-family-source", "user:42", None, Some("msg-1"), None)
@@ -7351,6 +7443,7 @@ async fn test_reconcile_cache_index_removes_missing_index_and_orphan_files() {
                 cache_content_state: FILE_CACHE_CONTENT_STATE_PLAINTEXT.to_string(),
                 ..MediaFileCacheRecord::default()
             })
+            .await
             .expect("upsert");
     }
 
@@ -7361,10 +7454,12 @@ async fn test_reconcile_cache_index_removes_missing_index_and_orphan_files() {
     assert_eq!(report.removed_orphan_bytes, 11);
     assert!(manager
         .get_disk_cache_entry("missing-index")
+        .await
         .expect("missing lookup")
         .is_none());
     assert!(manager
         .get_disk_cache_entry("indexed-file")
+        .await
         .expect("indexed lookup")
         .is_some());
     assert!(indexed_path.exists());
@@ -7441,6 +7536,7 @@ async fn test_crop_cached_image_persists_derived_entry() {
             last_accessed_at: now,
             ..MediaFileCacheRecord::default()
         })
+        .await
         .expect("upsert source");
 
     let out = manager
@@ -7452,6 +7548,7 @@ async fn test_crop_cached_image_persists_derived_entry() {
     let derived_id = format!("{}__crop_{}x{}", src_file_id, 4, 4);
     let entry = manager
         .get_disk_cache_entry(&derived_id)
+        .await
         .expect("query derived")
         .expect("derived entry exists");
     assert_eq!(entry.domain, "derived_image");
@@ -7524,6 +7621,7 @@ async fn test_compress_cached_image_persists_derived_entry() {
             last_accessed_at: now,
             ..MediaFileCacheRecord::default()
         })
+        .await
         .expect("upsert source");
 
     let out = manager
@@ -7535,6 +7633,7 @@ async fn test_compress_cached_image_persists_derived_entry() {
     let derived_id = format!("{}__compress_q{}", src_file_id, 40);
     let entry = manager
         .get_disk_cache_entry(&derived_id)
+        .await
         .expect("query derived")
         .expect("derived entry exists");
     assert_eq!(entry.domain, "derived_image");
@@ -7637,6 +7736,7 @@ async fn test_decode_cached_webm_vp9_persists_first_frame_and_sequence() {
             last_accessed_at: now,
             ..MediaFileCacheRecord::default()
         })
+        .await
         .expect("upsert webm source");
 
     let probe_task = manager
@@ -7668,6 +7768,7 @@ async fn test_decode_cached_webm_vp9_persists_first_frame_and_sequence() {
 
     let first_frame_entry = manager
         .get_disk_cache_entry(&format!("{}__webm_first_frame_png", src_file_id))
+        .await
         .expect("query first frame entry")
         .expect("first frame entry exists");
     assert_eq!(first_frame_entry.domain, "derived_media");
@@ -7690,6 +7791,7 @@ async fn test_decode_cached_webm_vp9_persists_first_frame_and_sequence() {
 
     let sequence_entry = manager
         .get_disk_cache_entry(&format!("{}__webm_frame_sequence", src_file_id))
+        .await
         .expect("query sequence entry")
         .expect("sequence entry exists");
     assert_eq!(sequence_entry.domain, "derived_media");
@@ -7722,6 +7824,7 @@ async fn test_decode_cached_webm_vp9_persists_first_frame_and_sequence() {
 
     let rgba_sequence_entry = manager
         .get_disk_cache_entry(&format!("{}__webm_rgba_frame_sequence", src_file_id))
+        .await
         .expect("query rgba sequence entry")
         .expect("rgba sequence entry exists");
     assert_eq!(rgba_sequence_entry.domain, "derived_media");
@@ -7793,6 +7896,7 @@ async fn test_real_custom_emoji_webm_fixture_derives_render_frames() {
             last_accessed_at: now,
             ..MediaFileCacheRecord::default()
         })
+        .await
         .expect("upsert custom emoji source");
 
     let probe_task = manager
@@ -7868,6 +7972,7 @@ async fn test_real_custom_emoji_webm_fixture_derives_render_frames() {
 
     let sequence_entry = manager
         .get_disk_cache_entry(&format!("{}__webm_frame_sequence", src_file_id))
+        .await
         .expect("query sequence entry")
         .expect("sequence entry exists");
     assert_eq!(sequence_entry.domain, "derived_media");
@@ -7920,6 +8025,7 @@ async fn test_real_custom_emoji_webm_fixture_derives_render_frames() {
 
     let rgba_sequence_entry = manager
         .get_disk_cache_entry(&format!("{}__webm_rgba_frame_sequence", src_file_id))
+        .await
         .expect("query rgba sequence entry")
         .expect("rgba sequence entry exists");
     assert_eq!(rgba_sequence_entry.domain, "derived_media");
@@ -8043,6 +8149,7 @@ async fn test_crop_cached_jpeg_image_persists_derived_entry() {
             last_accessed_at: now,
             ..MediaFileCacheRecord::default()
         })
+        .await
         .expect("upsert source");
 
     let out = manager
@@ -8054,6 +8161,7 @@ async fn test_crop_cached_jpeg_image_persists_derived_entry() {
     let derived_id = format!("{}__crop_{}x{}", src_file_id, 4, 4);
     let entry = manager
         .get_disk_cache_entry(&derived_id)
+        .await
         .expect("query derived")
         .expect("derived entry exists");
     assert_eq!(entry.domain, "derived_image");
@@ -8113,6 +8221,7 @@ async fn test_external_prefix_rank_search_provider_is_used() {
                 last_accessed_at: updated_at,
                 ..MediaFileCacheRecord::default()
             })
+            .await
             .expect("upsert");
     }
 

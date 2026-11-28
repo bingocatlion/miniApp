@@ -195,19 +195,6 @@ impl FileManager {
         if local_path.trim().is_empty() {
             return Err(SdkError::invalid_input("local_path cannot be empty"));
         }
-        if !source_path.exists() {
-            return Err(SdkError::not_found(format!(
-                "local media file missing: {}",
-                source_path.display()
-            )));
-        }
-        if !source_path.is_file() {
-            return Err(SdkError::invalid_input(format!(
-                "local media path is not a file: {}",
-                source_path.display()
-            )));
-        }
-
         let extension = source_path
             .extension()
             .and_then(|value| value.to_str())
@@ -227,39 +214,59 @@ impl FileManager {
             Self::sanitize_file_id(&file_id),
             extension
         ));
-        std::fs::create_dir_all(&self.disk_cache_dir).map_err(|e| {
-            SdkError::file_operation(format!(
-                "failed to create media cache directory {}: {}",
-                self.disk_cache_dir.display(),
-                e
-            ))
-        })?;
-        std::fs::copy(&source_path, &cache_path).map_err(|e| {
-            SdkError::file_operation(format!(
-                "failed to import local media file {}: {}",
-                source_path.display(),
-                e
-            ))
-        })?;
-        let encoded = std::fs::read(&cache_path).map_err(|e| {
-            SdkError::file_operation(format!("failed to read imported media file: {}", e))
-        })?;
-        let record = Self::completed_cache_record(
-            file_id.clone(),
-            None,
-            DEFAULT_HTTP_FILE_BUCKET.to_string(),
-            "local_media".to_string(),
-            Some(format!("local_media_import:{}", file_id)),
-            Some(media_mime_for_extension(&extension).to_string()),
-            Some(format!("{:x}", md5::compute(&encoded))),
-            0,
-            None,
-            None,
-            encoded.len() as i64,
-            cache_path.to_string_lossy().to_string(),
-            "local_media_import".to_string(),
-        );
-        self.upsert_disk_cache_index(&record)?;
+        let cached_id = file_id.clone();
+        let encoded = self
+            .with_native_cache(move |cache| {
+                let file_id = cached_id;
+                if !source_path.exists() {
+                    return Err(SdkError::not_found(format!(
+                        "local media file missing: {}",
+                        source_path.display()
+                    )));
+                }
+                if !source_path.is_file() {
+                    return Err(SdkError::invalid_input(format!(
+                        "local media path is not a file: {}",
+                        source_path.display()
+                    )));
+                }
+
+                std::fs::create_dir_all(&cache.disk_cache_dir).map_err(|e| {
+                    SdkError::file_operation(format!(
+                        "failed to create media cache directory {}: {}",
+                        cache.disk_cache_dir.display(),
+                        e
+                    ))
+                })?;
+                std::fs::copy(&source_path, &cache_path).map_err(|e| {
+                    SdkError::file_operation(format!(
+                        "failed to import local media file {}: {}",
+                        source_path.display(),
+                        e
+                    ))
+                })?;
+                let encoded = std::fs::read(&cache_path).map_err(|e| {
+                    SdkError::file_operation(format!("failed to read imported media file: {}", e))
+                })?;
+                let record = Self::completed_cache_record(
+                    file_id.clone(),
+                    None,
+                    DEFAULT_HTTP_FILE_BUCKET.to_string(),
+                    "local_media".to_string(),
+                    Some(format!("local_media_import:{}", file_id)),
+                    Some(media_mime_for_extension(&extension).to_string()),
+                    Some(format!("{:x}", md5::compute(&encoded))),
+                    0,
+                    None,
+                    None,
+                    encoded.len() as i64,
+                    cache_path.to_string_lossy().to_string(),
+                    "local_media_import".to_string(),
+                );
+                cache.upsert_disk_cache_index_sync(&record)?;
+                Ok(encoded)
+            })
+            .await?;
         if self.memory_cache_enabled {
             let _ = self
                 .add_to_cache(file_id.clone(), bytes::Bytes::from(encoded))
@@ -313,13 +320,16 @@ impl FileManager {
             return Err(SdkError::invalid_input("local_path cannot be empty"));
         }
         let source_path = PathBuf::from(local_path);
-        if !source_path.exists() {
+        if !tokio::fs::try_exists(&source_path).await.unwrap_or(false) {
             return Err(SdkError::not_found(format!(
                 "local file missing: {}",
                 source_path.display()
             )));
         }
-        if !source_path.is_file() {
+        if !tokio::fs::metadata(&source_path)
+            .await
+            .is_ok_and(|meta| meta.is_file())
+        {
             return Err(SdkError::invalid_input(format!(
                 "local path is not a file: {}",
                 source_path.display()
@@ -331,7 +341,7 @@ impl FileManager {
             .map(|value| value.to_ascii_lowercase())
             .filter(|value| !value.is_empty())
             .unwrap_or_else(|| "bin".to_string());
-        let data = Bytes::from(std::fs::read(&source_path).map_err(|e| {
+        let data = Bytes::from(tokio::fs::read(&source_path).await.map_err(|e| {
             SdkError::file_operation(format!(
                 "failed to read local file {}: {}",
                 source_path.display(),
@@ -367,25 +377,11 @@ impl FileManager {
         mime_type: Option<String>,
         source: &str,
     ) -> SdkResult<CachedFileHandle> {
-        std::fs::create_dir_all(&self.disk_cache_dir).map_err(|e| {
-            SdkError::file_operation(format!(
-                "failed to create file cache directory {}: {}",
-                self.disk_cache_dir.display(),
-                e
-            ))
-        })?;
         let cache_path = self.disk_cache_dir.join(format!(
             "{}.{}",
             Self::sanitize_file_id(&file_id),
             Self::sanitize_variant_component(extension)
         ));
-        std::fs::write(&cache_path, file_data.as_ref()).map_err(|e| {
-            SdkError::file_operation(format!(
-                "failed to persist local file cache {}: {}",
-                cache_path.display(),
-                e
-            ))
-        })?;
         let record = Self::completed_cache_record(
             file_id.clone(),
             None,
@@ -401,7 +397,8 @@ impl FileManager {
             cache_path.to_string_lossy().to_string(),
             source.to_string(),
         );
-        self.upsert_disk_cache_index(&record)?;
+        self.write_indexed_disk_cache(&record, file_data.clone())
+            .await?;
         if self.memory_cache_enabled {
             let _ = self.add_to_cache(file_id, file_data).await;
         }
@@ -422,9 +419,12 @@ impl FileManager {
         if local_file_id.trim().is_empty() {
             return Err(SdkError::invalid_input("local_file_id cannot be empty"));
         }
-        let mut record = self.get_disk_cache_entry(local_file_id)?.ok_or_else(|| {
-            SdkError::file_operation(format!("cache file not found: {}", local_file_id))
-        })?;
+        let mut record = self
+            .get_disk_cache_entry(local_file_id)
+            .await?
+            .ok_or_else(|| {
+                SdkError::file_operation(format!("cache file not found: {}", local_file_id))
+            })?;
         if record.cache_state != FILE_CACHE_STATE_COMPLETED || record.status != "completed" {
             return Err(SdkError::file_operation(format!(
                 "cache file is not ready: file_id={}, cache_state={}, status={}",
@@ -453,14 +453,14 @@ impl FileManager {
         }
 
         let local_path = PathBuf::from(&record.local_path);
-        if !local_path.exists() {
+        if !tokio::fs::try_exists(&local_path).await.unwrap_or(false) {
             return Err(SdkError::file_operation(format!(
                 "cache file payload missing: file_id={}, path={}",
                 local_file_id,
                 local_path.display()
             )));
         }
-        let cache_bytes = std::fs::read(&local_path).map_err(|e| {
+        let cache_bytes = tokio::fs::read(&local_path).await.map_err(|e| {
             SdkError::file_operation(format!(
                 "failed to read cache file {}: {}",
                 local_path.display(),
@@ -557,7 +557,7 @@ impl FileManager {
         }
         record.updated_at = now;
         record.last_accessed_at = now;
-        self.upsert_disk_cache_index(&record)?;
+        self.upsert_disk_cache_index(&record).await?;
 
         let handle = Self::handle_from_cache_record(&record, true);
         let encryption_info = encryption_result

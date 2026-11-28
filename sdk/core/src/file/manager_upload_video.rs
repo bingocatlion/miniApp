@@ -18,11 +18,22 @@ impl FileManager {
 
         #[cfg(not(target_arch = "wasm32"))]
         if self.disk_cache_enabled {
-            if let Ok(Some(entry)) = self.get_disk_cache_entry(file_id) {
-                let path = PathBuf::from(entry.local_path);
-                let _ = std::fs::remove_file(path);
-            }
-            let _ = self.remove_disk_cache_index(file_id);
+            let file_id = file_id.to_owned();
+            self.with_native_cache(move |cache| {
+                if let Some(entry) = cache.get_disk_cache_entry_sync(&file_id)? {
+                    match std::fs::remove_file(&entry.local_path) {
+                        Ok(()) => {}
+                        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                        Err(error) => {
+                            return Err(SdkError::file_operation(format!(
+                                "remove cached file failed: {error}"
+                            )))
+                        }
+                    }
+                }
+                cache.remove_disk_cache_index_sync(&file_id)
+            })
+            .await?;
         }
 
         #[cfg(target_arch = "wasm32")]
@@ -755,7 +766,8 @@ impl FileManager {
         cover_options: &VideoCoverUploadOptions,
     ) -> SdkResult<(String, String, VideoTranscodeResult)> {
         let source = self
-            .get_disk_cache_entry(video_local_file_id)?
+            .get_disk_cache_entry(video_local_file_id)
+            .await?
             .ok_or_else(|| {
                 SdkError::file_operation(format!("cache file not found: {}", video_local_file_id))
             })?;
@@ -850,7 +862,7 @@ impl FileManager {
             .import_local_media_file(&result.output_cover_path, Some(&cover_hint))
             .await?;
         if let Some(mime_type) = result.cover_mime_type.as_ref() {
-            if let Some(mut cover_record) = self.get_disk_cache_entry(&cover_file_id)? {
+            if let Some(mut cover_record) = self.get_disk_cache_entry(&cover_file_id).await? {
                 cover_record.mime_type = Some(mime_type.clone());
                 cover_record.source = "platform_native_video_cover".to_string();
                 cover_record.scene_key = Some(format!(
@@ -860,16 +872,19 @@ impl FileManager {
                     cover_options.cover_quality.clamp(1, 100)
                 ));
                 cover_record.media_metadata_json = result.cover_result_json.clone();
-                self.upsert_disk_cache_index(&cover_record)?;
+                self.upsert_disk_cache_index(&cover_record).await?;
             }
         }
 
-        let imported = self.get_disk_cache_entry(&video_file_id)?.ok_or_else(|| {
-            SdkError::file_operation(format!(
-                "platform media processor output was not imported: {}",
-                video_file_id
-            ))
-        })?;
+        let imported = self
+            .get_disk_cache_entry(&video_file_id)
+            .await?
+            .ok_or_else(|| {
+                SdkError::file_operation(format!(
+                    "platform media processor output was not imported: {}",
+                    video_file_id
+                ))
+            })?;
         if let Some(mime_type) = result.video_mime_type.as_ref() {
             let mut video_record = imported.clone();
             video_record.mime_type = Some(mime_type.clone());
@@ -877,7 +892,7 @@ impl FileManager {
             video_record.media_metadata_json = Self::media_metadata_json_from_transcode_result_json(
                 result.video_result_json.as_deref(),
             );
-            self.upsert_disk_cache_index(&video_record)?;
+            self.upsert_disk_cache_index(&video_record).await?;
         }
 
         Ok((
@@ -923,12 +938,15 @@ impl FileManager {
                 )))
             }
         };
-        let source_entry = self.get_disk_cache_entry(video_file_id)?.ok_or_else(|| {
-            SdkError::not_found(format!(
-                "source video not found in cache: {}",
-                video_file_id
-            ))
-        })?;
+        let source_entry = self
+            .get_disk_cache_entry(video_file_id)
+            .await?
+            .ok_or_else(|| {
+                SdkError::not_found(format!(
+                    "source video not found in cache: {}",
+                    video_file_id
+                ))
+            })?;
         let source_path = PathBuf::from(&source_entry.local_path);
         if !source_path.exists() {
             return Err(SdkError::not_found(format!(
@@ -944,7 +962,7 @@ impl FileManager {
             options.cover_quality.clamp(1, 100),
             cover_ext
         );
-        if let Some(existing) = self.get_disk_cache_entry(&derived_id)? {
+        if let Some(existing) = self.get_disk_cache_entry(&derived_id).await? {
             if PathBuf::from(&existing.local_path).exists() {
                 return Ok(existing.file_id);
             }
@@ -1015,7 +1033,7 @@ impl FileManager {
             last_accessed_at: now,
             ..MediaFileCacheRecord::default()
         };
-        self.upsert_disk_cache_index(&record)?;
+        self.upsert_disk_cache_index(&record).await?;
         Ok(record.file_id)
     }
 
@@ -1098,12 +1116,15 @@ impl FileManager {
                     )),
                 )
                 .await?;
-            let imported = self.get_disk_cache_entry(&output_file_id)?.ok_or_else(|| {
-                SdkError::file_operation(format!(
-                    "sdk ffmpeg transcode output was not imported: {}",
-                    output_file_id
-                ))
-            })?;
+            let imported = self
+                .get_disk_cache_entry(&output_file_id)
+                .await?
+                .ok_or_else(|| {
+                    SdkError::file_operation(format!(
+                        "sdk ffmpeg transcode output was not imported: {}",
+                        output_file_id
+                    ))
+                })?;
             let skipped_reencode =
                 Self::transcode_result_bool(result.result_json.as_deref(), "skipped_reencode");
             let skip_reason =
@@ -1182,7 +1203,8 @@ impl FileManager {
         options: &VideoTranscodeOptions,
     ) -> SdkResult<VideoTranscodeResult> {
         let source = self
-            .get_disk_cache_entry(video_local_file_id)?
+            .get_disk_cache_entry(video_local_file_id)
+            .await?
             .ok_or_else(|| {
                 SdkError::file_operation(format!("cache file not found: {}", video_local_file_id))
             })?;
@@ -1229,12 +1251,15 @@ impl FileManager {
                 )),
             )
             .await?;
-        let imported = self.get_disk_cache_entry(&output_file_id)?.ok_or_else(|| {
-            SdkError::file_operation(format!(
-                "platform transcode output was not imported: {}",
-                output_file_id
-            ))
-        })?;
+        let imported = self
+            .get_disk_cache_entry(&output_file_id)
+            .await?
+            .ok_or_else(|| {
+                SdkError::file_operation(format!(
+                    "platform transcode output was not imported: {}",
+                    output_file_id
+                ))
+            })?;
         Ok(VideoTranscodeResult {
             engine: result.engine,
             input_file_id: video_local_file_id.to_string(),

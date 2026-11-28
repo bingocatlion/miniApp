@@ -295,7 +295,7 @@ impl FileManager {
         #[cfg(all(feature = "ffmpeg-linked", not(target_arch = "wasm32")))]
         {
             let (source_path, source_entry, source_key) =
-                self.resolve_media_task_source(request)?;
+                self.resolve_media_task_source(request).await?;
             let format = Self::media_thumbnail_format(&request.options)?;
             let quality = request
                 .options
@@ -408,7 +408,7 @@ impl FileManager {
                 last_accessed_at: now,
                 ..MediaFileCacheRecord::default()
             };
-            self.upsert_disk_cache_index(&record)?;
+            self.upsert_disk_cache_index(&record).await?;
             let result_json = serde_json::json!({
                 "engine": "ffmpeg-linked",
                 "op": request.op,
@@ -456,7 +456,8 @@ impl FileManager {
         {
             if let Some(file_id) = request.input_file_id() {
                 return self
-                    .get_disk_cache_entry(&file_id)?
+                    .get_disk_cache_entry(&file_id)
+                    .await?
                     .ok_or_else(|| {
                         SdkError::not_found(format!("source file not found in cache: {file_id}"))
                     })
@@ -691,7 +692,7 @@ impl FileManager {
                         )),
                     )
                     .await?;
-                let imported = self.get_disk_cache_entry(&output_file_id)?.ok_or_else(|| {
+                let imported = self.get_disk_cache_entry(&output_file_id).await?.ok_or_else(|| {
                     SdkError::file_operation(format!(
                         "platform composition output was not imported: {}",
                         output_file_id
@@ -781,7 +782,7 @@ impl FileManager {
                             "InvalidTimeline: timeline.tracks[{index}].source.file_id is required"
                         ))
                     })?;
-                let record = self.get_disk_cache_entry(file_id)?.ok_or_else(|| {
+                let record = self.get_disk_cache_entry(file_id).await?.ok_or_else(|| {
                     SdkError::not_found(format!(
                         "CachedFileNotFound: platform composition source file_id={file_id}"
                     ))
@@ -903,7 +904,7 @@ impl FileManager {
                 &transcode_result,
                 output_size_bytes,
             );
-            if let Some(mut record) = self.get_disk_cache_entry(&output_file_id)? {
+            if let Some(mut record) = self.get_disk_cache_entry(&output_file_id).await? {
                 record.source = "composition_export".to_string();
                 record.domain = "derived_media".to_string();
                 record.scene_key = Some(format!("media_composition:{}", single_video.file_id));
@@ -924,7 +925,7 @@ impl FileManager {
                     })
                     .to_string(),
                 );
-                self.upsert_disk_cache_index(&record)?;
+                self.upsert_disk_cache_index(&record).await?;
             }
             let result_json = serde_json::json!({
                 "schema_version": crate::media::composition::COMPOSITION_SCHEMA_VERSION,
@@ -1014,7 +1015,7 @@ impl FileManager {
                     timeline: serde_json::Value::Null,
                     options: serde_json::Value::Null,
                 };
-                let (video_source_path, _, _) = self.resolve_media_task_source(&video_request)?;
+                let (video_source_path, _, _) = self.resolve_media_task_source(&video_request).await?;
                 Self::ensure_media_task_not_cancelled(cancellation_token)?;
                 let mut video_options = serde_json::json!({
                     "container": summary.output_container,
@@ -1055,7 +1056,7 @@ impl FileManager {
                     timeline: serde_json::Value::Null,
                     options: serde_json::Value::Null,
                 };
-                let (audio_source_path, _, _) = self.resolve_media_task_source(&audio_request)?;
+                let (audio_source_path, _, _) = self.resolve_media_task_source(&audio_request).await?;
                 Self::ensure_media_task_not_cancelled(cancellation_token)?;
                 let mut audio_options = serde_json::json!({
                     "container": "mp4",
@@ -1155,7 +1156,7 @@ impl FileManager {
                     media_metadata_json: Some(media_metadata_json),
                     ..MediaFileCacheRecord::default()
                 };
-                self.upsert_disk_cache_index(&record)?;
+                self.upsert_disk_cache_index(&record).await?;
                 let output_json = Self::composition_output_json(
                     &output_file_id,
                     &record.local_path,
@@ -1333,7 +1334,7 @@ impl FileManager {
                     timeline: serde_json::Value::Null,
                     options: serde_json::Value::Null,
                 };
-                let (video_source_path, _, _) = self.resolve_media_task_source(&video_request)?;
+                let (video_source_path, _, _) = self.resolve_media_task_source(&video_request).await?;
                 let mut video_options =
                     Self::composition_video_options_json(summary, &composition.video, &temp_video_path);
                 video_options["audio_codec"] = serde_json::json!("none");
@@ -1363,7 +1364,7 @@ impl FileManager {
                         timeline: serde_json::Value::Null,
                         options: serde_json::Value::Null,
                     };
-                    let (audio_source_path, _, _) = self.resolve_media_task_source(&audio_request)?;
+                    let (audio_source_path, _, _) = self.resolve_media_task_source(&audio_request).await?;
                     let decoded_wav_path =
                         temp_dir.join(format!("{temp_stem}.audio-track-{index}.wav"));
                     let audio_options = serde_json::json!({
@@ -1507,7 +1508,7 @@ impl FileManager {
                     media_metadata_json: Some(media_metadata_json),
                     ..MediaFileCacheRecord::default()
                 };
-                self.upsert_disk_cache_index(&record)?;
+                self.upsert_disk_cache_index(&record).await?;
                 let output_json = Self::composition_output_json(
                     &output_file_id,
                     &record.local_path,
@@ -1616,8 +1617,9 @@ impl FileManager {
                 timeline: serde_json::Value::Null,
                 options: serde_json::Value::Null,
             };
-            let (video_source_path, _, _) = self.resolve_media_task_source(&video_request)?;
-            let (overlay_source_path, _, _) = self.resolve_media_task_source(&image_request)?;
+            let (video_source_path, _, _) = self.resolve_media_task_source(&video_request).await?;
+            let (overlay_source_path, _, _) =
+                self.resolve_media_task_source(&image_request).await?;
             Self::ensure_media_task_not_cancelled(cancellation_token)?;
             let overlay_image = image::open(&overlay_source_path).map_err(|e| {
                 SdkError::file_operation(format!(
@@ -1745,7 +1747,7 @@ impl FileManager {
                 media_metadata_json: Some(media_metadata_json),
                 ..MediaFileCacheRecord::default()
             };
-            self.upsert_disk_cache_index(&record)?;
+            self.upsert_disk_cache_index(&record).await?;
             let output_json = Self::composition_output_json(
                 &output_file_id,
                 &record.local_path,
@@ -1861,8 +1863,8 @@ impl FileManager {
                     timeline: serde_json::Value::Null,
                     options: serde_json::Value::Null,
                 };
-                let (video_source_path, _, _) = self.resolve_media_task_source(&video_request)?;
-                let (webm_source_path, _, _) = self.resolve_media_task_source(&webm_request)?;
+                let (video_source_path, _, _) = self.resolve_media_task_source(&video_request).await?;
+                let (webm_source_path, _, _) = self.resolve_media_task_source(&webm_request).await?;
                 Self::ensure_media_task_not_cancelled(cancellation_token)?;
                 let (frame_duration_ms, frame_records) =
                     crate::media::ffmpeg::decode_webm_frame_sequence_rgba(
@@ -2011,7 +2013,7 @@ impl FileManager {
                     ),
                     ..MediaFileCacheRecord::default()
                 };
-                self.upsert_disk_cache_index(&record)?;
+                self.upsert_disk_cache_index(&record).await?;
                 let output_json = Self::composition_output_json(
                     &output_file_id,
                     &record.local_path,
@@ -2142,7 +2144,7 @@ impl FileManager {
                     timeline: serde_json::Value::Null,
                     options: serde_json::Value::Null,
                 };
-                let (video_source_path, _, _) = self.resolve_media_task_source(&video_request)?;
+                let (video_source_path, _, _) = self.resolve_media_task_source(&video_request).await?;
                 let mut current_input_path = video_source_path;
                 let mut overlay_steps = Vec::new();
                 let mut overlay_descriptors = Vec::new();
@@ -2165,7 +2167,7 @@ impl FileManager {
                         &composition.video,
                         progress_listener,
                         cancellation_token,
-                    )?;
+                    ).await?;
                     if !is_last {
                         cleanup_paths.push(stage_output_path.clone());
                     }
@@ -2245,7 +2247,7 @@ impl FileManager {
                     media_metadata_json: Some(media_metadata_json),
                     ..MediaFileCacheRecord::default()
                 };
-                self.upsert_disk_cache_index(&record)?;
+                self.upsert_disk_cache_index(&record).await?;
                 let output_json = Self::composition_output_json(
                     &output_file_id,
                     &record.local_path,
@@ -2297,7 +2299,7 @@ impl FileManager {
 
     /// Executes composition overlay stage.
     #[cfg(all(feature = "ffmpeg-linked", not(target_arch = "wasm32")))]
-    pub(super) fn execute_composition_overlay_stage(
+    pub(super) async fn execute_composition_overlay_stage(
         &self,
         input_video_path: &Path,
         overlay_track: &crate::media::composition::CompositionVisualOverlayTrack,
@@ -2320,7 +2322,7 @@ impl FileManager {
             timeline: serde_json::Value::Null,
             options: serde_json::Value::Null,
         };
-        let (overlay_source_path, _, _) = self.resolve_media_task_source(&overlay_request)?;
+        let (overlay_source_path, _, _) = self.resolve_media_task_source(&overlay_request).await?;
         let options = Self::composition_video_options_json(summary, video, output_path);
         let result_json = match overlay_track.kind.as_str() {
             "image" => {
@@ -2451,7 +2453,7 @@ impl FileManager {
                 Self::ensure_media_task_not_cancelled(token)?;
             }
             let (source_path, source_entry, source_key) =
-                self.resolve_media_task_source(request)?;
+                self.resolve_media_task_source(request).await?;
             let extension =
                 crate::media::ffmpeg::video_editor_output_extension(&request.op, &request.options)?;
             let output_file_id = format!(
@@ -2504,7 +2506,7 @@ impl FileManager {
                 last_accessed_at: now,
                 ..MediaFileCacheRecord::default()
             };
-            self.upsert_disk_cache_index(&derived_record)?;
+            self.upsert_disk_cache_index(&derived_record).await?;
             Ok((output_file_id, derived_record.local_path, result_json))
         }
     }

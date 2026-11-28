@@ -717,6 +717,8 @@ assert_eq!(response.status_code, 200);
 
 Rust `FileManager` 以应用作用域打开传输任务存储。单队列最多保留 50 个未完成上传，计入排队、运行、暂停及正在暂停或取消的任务。终态任务可保留在历史中。新入队或重试遇到上限返回 `9017`。入队、重试与取消待执行任务先保存状态，再发布队列变更。重开存储时，恢复为暂停的未完成任务继续占用名额。
 
+高层 `file::FileManager` 的原生 SQLite 和 redb 缓存索引在阻塞线程执行。`probe_cached_file`、`get_cache_stats_report`、`reconcile_cache_index` 及 `clear_cache` 可在同一异步运行时调度。一个管理器及其克隆共享缓存操作锁。导入时磁盘内容和索引按顺序发布，临时明文句柄会在文件写好后登记。
+
 `RusqliteSdkStorage::new_with_app_id` 在阻塞线程打开数据库并迁移，SDK 存储的异步方法先等待同一连接的访问权，再执行 SQL。传输任务、分片会话、资源任务和文件发送记录分别在各自的存储实例内串行更新索引，恢复时清理尚未写入对应记录的索引条目。
 
 ```rust

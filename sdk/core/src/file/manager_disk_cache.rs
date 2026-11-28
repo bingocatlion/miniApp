@@ -6,6 +6,69 @@
 use super::*;
 
 impl FileManager {
+    /// Runs a native cache operation off the executor. A running worker retains the lock on cancellation.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) async fn with_native_cache<T: Send + 'static>(
+        &self,
+        operation: impl FnOnce(&Self) -> SdkResult<T> + Send + 'static,
+    ) -> SdkResult<T> {
+        let access = self.disk_cache_io.clone().lock_owned().await;
+        let manager = self.clone();
+        tokio::task::spawn_blocking(move || {
+            let _access = access;
+            operation(&manager)
+        })
+        .await
+        .map_err(|error| SdkError::file_operation(format!("native cache worker failed: {error}")))?
+    }
+
+    /// Reads the cache entry and payload under one lock, retiring a stale index entry.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) async fn read_indexed_disk_cache(&self, file_id: &str) -> SdkResult<Option<Bytes>> {
+        let file_id = file_id.to_owned();
+        self.with_native_cache(move |cache| {
+            let Some(entry) = cache.get_disk_cache_entry_sync(&file_id)? else {
+                return Ok(None);
+            };
+            match std::fs::read(&entry.local_path) {
+                Ok(bytes) => {
+                    let _ = cache.touch_disk_cache_access_sync(&file_id);
+                    Ok(Some(Bytes::from(bytes)))
+                }
+                Err(error) => {
+                    let _ = cache.remove_disk_cache_index_sync(&file_id);
+                    if error.kind() != std::io::ErrorKind::NotFound {
+                        return Err(SdkError::file_operation(format!(
+                            "read cache payload failed: {error}"
+                        )));
+                    }
+                    Ok(None)
+                }
+            }
+        })
+        .await
+    }
+
+    /// Writes a cache payload and updates its index before maintenance can visit the path.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) async fn write_indexed_disk_cache(
+        &self,
+        record: &MediaFileCacheRecord,
+        data: Bytes,
+    ) -> SdkResult<()> {
+        let record = record.clone();
+        self.with_native_cache(move |cache| {
+            std::fs::create_dir_all(&cache.disk_cache_dir).map_err(|error| {
+                SdkError::file_operation(format!("create cache directory failed: {error}"))
+            })?;
+            std::fs::write(&record.local_path, data).map_err(|error| {
+                SdkError::file_operation(format!("write cache payload failed: {error}"))
+            })?;
+            cache.upsert_disk_cache_index_sync(&record)
+        })
+        .await
+    }
+
     /// Sanitizes file id.
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn sanitize_file_id(file_id: &str) -> String {
@@ -49,9 +112,20 @@ impl FileManager {
             && path.extension().and_then(|ext| ext.to_str()) != Some("part")
     }
 
+    /// Looks up a cache index entry.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) async fn get_disk_cache_entry(
+        &self,
+        file_id: &str,
+    ) -> SdkResult<Option<MediaFileCacheRecord>> {
+        let file_id = file_id.to_owned();
+        self.with_native_cache(move |cache| cache.get_disk_cache_entry_sync(&file_id))
+            .await
+    }
+
     /// Returns disk cache entry.
     #[cfg(not(target_arch = "wasm32"))]
-    pub(super) fn get_disk_cache_entry(
+    pub(super) fn get_disk_cache_entry_sync(
         &self,
         file_id: &str,
     ) -> SdkResult<Option<MediaFileCacheRecord>> {
@@ -109,9 +183,23 @@ impl FileManager {
         Ok(entry)
     }
 
+    /// Updates one cache index entry.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) async fn upsert_disk_cache_index(
+        &self,
+        entry: &MediaFileCacheRecord,
+    ) -> SdkResult<()> {
+        let entry = entry.clone();
+        self.with_native_cache(move |cache| cache.upsert_disk_cache_index_sync(&entry))
+            .await
+    }
+
     /// Inserts or updates disk cache index.
     #[cfg(not(target_arch = "wasm32"))]
-    pub(super) fn upsert_disk_cache_index(&self, entry: &MediaFileCacheRecord) -> SdkResult<()> {
+    pub(super) fn upsert_disk_cache_index_sync(
+        &self,
+        entry: &MediaFileCacheRecord,
+    ) -> SdkResult<()> {
         match self.cache_index_backend {
             NativeCacheIndexBackend::Memory => self.upsert_disk_cache_index_memory(entry),
             NativeCacheIndexBackend::Rusqlite => self.upsert_disk_cache_index_sqlite(entry),
@@ -229,7 +317,7 @@ impl FileManager {
 
     /// Removes disk cache index.
     #[cfg(not(target_arch = "wasm32"))]
-    pub(super) fn remove_disk_cache_index(&self, file_id: &str) -> SdkResult<()> {
+    pub(super) fn remove_disk_cache_index_sync(&self, file_id: &str) -> SdkResult<()> {
         match self.cache_index_backend {
             NativeCacheIndexBackend::Memory => self.remove_disk_cache_index_memory(file_id),
             NativeCacheIndexBackend::Rusqlite => self.remove_disk_cache_index_sqlite(file_id),
@@ -298,9 +386,16 @@ impl FileManager {
         Ok(())
     }
 
+    /// Reads the indexed byte count.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) async fn disk_cache_size_bytes(&self) -> SdkResult<u64> {
+        self.with_native_cache(move |cache| cache.disk_cache_size_bytes_sync())
+            .await
+    }
+
     /// Returns the disk cache size bytes.
     #[cfg(not(target_arch = "wasm32"))]
-    pub(super) fn disk_cache_size_bytes(&self) -> SdkResult<u64> {
+    pub(super) fn disk_cache_size_bytes_sync(&self) -> SdkResult<u64> {
         match self.cache_index_backend {
             NativeCacheIndexBackend::Memory => self.disk_cache_size_bytes_memory(),
             NativeCacheIndexBackend::Rusqlite => self.disk_cache_size_bytes_sqlite(),
@@ -341,7 +436,7 @@ impl FileManager {
 
     /// Refreshes the access time for disk cache access.
     #[cfg(not(target_arch = "wasm32"))]
-    pub(super) fn touch_disk_cache_access(&self, file_id: &str) -> SdkResult<()> {
+    pub(super) fn touch_disk_cache_access_sync(&self, file_id: &str) -> SdkResult<()> {
         match self.cache_index_backend {
             NativeCacheIndexBackend::Memory => self.touch_disk_cache_access_memory(file_id),
             NativeCacheIndexBackend::Rusqlite => self.touch_disk_cache_access_sqlite(file_id),

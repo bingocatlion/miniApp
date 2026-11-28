@@ -1537,6 +1537,8 @@ pub struct FileManager {
     #[cfg(not(target_arch = "wasm32"))]
     disk_cache_enabled: bool,
     #[cfg(not(target_arch = "wasm32"))]
+    disk_cache_io: Arc<Mutex<()>>,
+    #[cfg(not(target_arch = "wasm32"))]
     cache_index_backend: NativeCacheIndexBackend,
     #[cfg(not(target_arch = "wasm32"))]
     disk_cache_dir: PathBuf,
@@ -1590,6 +1592,8 @@ impl Clone for FileManager {
             memory_cache_enabled: self.memory_cache_enabled,
             #[cfg(not(target_arch = "wasm32"))]
             disk_cache_enabled: self.disk_cache_enabled,
+            #[cfg(not(target_arch = "wasm32"))]
+            disk_cache_io: self.disk_cache_io.clone(),
             #[cfg(not(target_arch = "wasm32"))]
             cache_index_backend: self.cache_index_backend.clone(),
             #[cfg(not(target_arch = "wasm32"))]

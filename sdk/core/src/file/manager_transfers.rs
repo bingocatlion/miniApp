@@ -149,50 +149,31 @@ impl FileManager {
         #[cfg(not(target_arch = "wasm32"))]
         if self.disk_cache_enabled {
             let cache_path = self.disk_cache_file_path(file_id);
-            match std::fs::write(&cache_path, data.as_ref()) {
-                Ok(_) => {
-                    let mut record = Self::completed_cache_record(
-                        file_id.to_string(),
-                        Some(file_id.to_string()),
-                        metadata_hint
-                            .bucket
-                            .clone()
-                            .unwrap_or_else(|| "default".to_string()),
-                        metadata_hint
-                            .domain
-                            .clone()
-                            .unwrap_or_else(default_file_domain),
-                        metadata_hint.scene_key.clone(),
-                        metadata_hint.mime_type.clone(),
-                        metadata_hint.md5.clone(),
-                        metadata_hint.encrypt_type.unwrap_or(0),
-                        metadata_hint.encryption_key.clone(),
-                        metadata_hint.content_type,
-                        data.len() as i64,
-                        cache_path.to_string_lossy().to_string(),
-                        source.to_string(),
-                    );
-                    record.media_metadata_json = metadata_hint.media_metadata_json.clone();
-                    record.media_relation_json = metadata_hint.media_relation_json.clone();
-                    if let Err(err) = self.upsert_disk_cache_index(&record) {
-                        tracing::warn!(
-                            "Failed to update disk cache index: file_id={}, source={}, path={}, err={}",
-                            file_id,
-                            source,
-                            cache_path.display(),
-                            err
-                        );
-                    }
-                }
-                Err(err) => {
-                    tracing::warn!(
-                        "Failed to write disk cache file: file_id={}, source={}, path={}, err={}",
-                        file_id,
-                        source,
-                        cache_path.display(),
-                        err
-                    );
-                }
+            let mut record = Self::completed_cache_record(
+                file_id.to_string(),
+                Some(file_id.to_string()),
+                metadata_hint
+                    .bucket
+                    .clone()
+                    .unwrap_or_else(|| "default".to_string()),
+                metadata_hint
+                    .domain
+                    .clone()
+                    .unwrap_or_else(default_file_domain),
+                metadata_hint.scene_key.clone(),
+                metadata_hint.mime_type.clone(),
+                metadata_hint.md5.clone(),
+                metadata_hint.encrypt_type.unwrap_or(0),
+                metadata_hint.encryption_key.clone(),
+                metadata_hint.content_type,
+                data.len() as i64,
+                cache_path.to_string_lossy().to_string(),
+                source.to_string(),
+            );
+            record.media_metadata_json = metadata_hint.media_metadata_json.clone();
+            record.media_relation_json = metadata_hint.media_relation_json.clone();
+            if let Err(error) = self.write_indexed_disk_cache(&record, data.clone()).await {
+                tracing::warn!(error = %error, "Failed to publish native cache file");
             }
         }
 
@@ -444,18 +425,21 @@ impl FileManager {
         options: Option<FileUploadOptions>,
     ) -> SdkResult<()> {
         let stale_child_task_id = task.child_transfer_task_id.clone();
-        let record = self.get_disk_cache_entry(&local_file_id)?.ok_or_else(|| {
-            SdkError::file_operation(format!("cache file not found: {}", local_file_id))
-        })?;
+        let record = self
+            .get_disk_cache_entry(&local_file_id)
+            .await?
+            .ok_or_else(|| {
+                SdkError::file_operation(format!("cache file not found: {}", local_file_id))
+            })?;
         let local_path = PathBuf::from(&record.local_path);
-        if !local_path.exists() {
+        if !tokio::fs::try_exists(&local_path).await.unwrap_or(false) {
             return Err(SdkError::file_operation(format!(
                 "cache file payload missing: file_id={}, path={}",
                 local_file_id,
                 local_path.display()
             )));
         }
-        let cache_bytes = std::fs::read(&local_path).map_err(|e| {
+        let cache_bytes = tokio::fs::read(&local_path).await.map_err(|e| {
             SdkError::file_operation(format!(
                 "failed to read cache file {}: {}",
                 local_path.display(),
@@ -917,9 +901,12 @@ impl FileManager {
             ));
         }
 
-        let record = self.get_disk_cache_entry(local_file_id)?.ok_or_else(|| {
-            SdkError::file_operation(format!("cache file not found: {}", local_file_id))
-        })?;
+        let record = self
+            .get_disk_cache_entry(local_file_id)
+            .await?
+            .ok_or_else(|| {
+                SdkError::file_operation(format!("cache file not found: {}", local_file_id))
+            })?;
         if record.cache_state != FILE_CACHE_STATE_COMPLETED || record.status != "completed" {
             return Err(SdkError::file_operation(format!(
                 "cache file is not ready: file_id={}, cache_state={}, status={}",
@@ -927,14 +914,14 @@ impl FileManager {
             )));
         }
         let local_path = PathBuf::from(&record.local_path);
-        if !local_path.exists() {
+        if !tokio::fs::try_exists(&local_path).await.unwrap_or(false) {
             return Err(SdkError::file_operation(format!(
                 "cache file payload missing: file_id={}, path={}",
                 local_file_id,
                 local_path.display()
             )));
         }
-        let cache_bytes = std::fs::read(&local_path).map_err(|e| {
+        let cache_bytes = tokio::fs::read(&local_path).await.map_err(|e| {
             SdkError::file_operation(format!(
                 "failed to read cache file {}: {}",
                 local_path.display(),

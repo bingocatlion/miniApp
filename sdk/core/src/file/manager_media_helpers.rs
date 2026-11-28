@@ -8,16 +8,16 @@ use super::*;
 impl FileManager {
     /// Resolves media task source.
     #[cfg(all(feature = "ffmpeg-linked", not(target_arch = "wasm32")))]
-    pub(super) fn resolve_media_task_source(
+    pub(super) async fn resolve_media_task_source(
         &self,
         request: &MediaTaskRequest,
     ) -> SdkResult<(PathBuf, Option<MediaFileCacheRecord>, String)> {
         if let Some(file_id) = request.input_file_id() {
-            let entry = self.get_disk_cache_entry(&file_id)?.ok_or_else(|| {
+            let entry = self.get_disk_cache_entry(&file_id).await?.ok_or_else(|| {
                 SdkError::not_found(format!("source file not found in cache: {file_id}"))
             })?;
             let source_path = PathBuf::from(&entry.local_path);
-            if !source_path.exists() {
+            if !tokio::fs::try_exists(&source_path).await.unwrap_or(false) {
                 return Err(SdkError::not_found(format!(
                     "source cache file missing: {}",
                     source_path.display()
@@ -28,7 +28,7 @@ impl FileManager {
 
         if let Some(local_path) = request.input_local_path() {
             let source_path = PathBuf::from(&local_path);
-            if !source_path.exists() {
+            if !tokio::fs::try_exists(&source_path).await.unwrap_or(false) {
                 return Err(SdkError::not_found(format!(
                     "source local media file missing: {}",
                     source_path.display()

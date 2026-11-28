@@ -22,7 +22,7 @@ impl FileManager {
             ));
         }
 
-        let source_entry = self.get_disk_cache_entry(file_id)?.ok_or_else(|| {
+        let source_entry = self.get_disk_cache_entry(file_id).await?.ok_or_else(|| {
             SdkError::not_found(format!("source file not found in cache: {}", file_id))
         })?;
 
@@ -155,7 +155,7 @@ impl FileManager {
             last_accessed_at: now,
             ..MediaFileCacheRecord::default()
         };
-        self.upsert_disk_cache_index(&derived_record)?;
+        self.upsert_disk_cache_index(&derived_record).await?;
         Ok(derived_record.local_path)
     }
 
@@ -165,7 +165,7 @@ impl FileManager {
     #[cfg(not(target_arch = "wasm32"))]
     pub async fn compress_cached_image(&self, file_id: &str, quality: u8) -> SdkResult<String> {
         let quality = quality.clamp(1, 100);
-        let source_entry = self.get_disk_cache_entry(file_id)?.ok_or_else(|| {
+        let source_entry = self.get_disk_cache_entry(file_id).await?.ok_or_else(|| {
             SdkError::not_found(format!("source file not found in cache: {}", file_id))
         })?;
         let source_path = PathBuf::from(&source_entry.local_path);
@@ -262,14 +262,14 @@ impl FileManager {
             last_accessed_at: now,
             ..MediaFileCacheRecord::default()
         };
-        self.upsert_disk_cache_index(&derived_record)?;
+        self.upsert_disk_cache_index(&derived_record).await?;
         Ok(derived_record.local_path)
     }
 
     /// Decode a cached VP9 WebM custom emoji to a PNG first frame.
     #[cfg(not(target_arch = "wasm32"))]
     pub async fn decode_cached_webm_first_frame_png(&self, file_id: &str) -> SdkResult<String> {
-        let source_entry = self.get_disk_cache_entry(file_id)?.ok_or_else(|| {
+        let source_entry = self.get_disk_cache_entry(file_id).await?.ok_or_else(|| {
             SdkError::not_found(format!("source file not found in cache: {}", file_id))
         })?;
         let source_path = PathBuf::from(&source_entry.local_path);
@@ -281,7 +281,7 @@ impl FileManager {
         }
 
         let derived_id = format!("{}__webm_first_frame_png", file_id);
-        if let Some(existing) = self.get_disk_cache_entry(&derived_id)? {
+        if let Some(existing) = self.get_disk_cache_entry(&derived_id).await? {
             let existing_path = PathBuf::from(&existing.local_path);
             if existing_path.exists() {
                 return Ok(existing.local_path);
@@ -323,7 +323,7 @@ impl FileManager {
                 last_accessed_at: now,
                 ..MediaFileCacheRecord::default()
             };
-            self.upsert_disk_cache_index(&derived_record)?;
+            self.upsert_disk_cache_index(&derived_record).await?;
             Ok(derived_record.local_path)
         }
     }
@@ -336,7 +336,7 @@ impl FileManager {
         max_frames: u32,
         fallback_frame_interval_ms: u32,
     ) -> SdkResult<String> {
-        let source_entry = self.get_disk_cache_entry(file_id)?.ok_or_else(|| {
+        let source_entry = self.get_disk_cache_entry(file_id).await?.ok_or_else(|| {
             SdkError::not_found(format!("source file not found in cache: {}", file_id))
         })?;
         let source_path = PathBuf::from(&source_entry.local_path);
@@ -430,7 +430,7 @@ impl FileManager {
                 last_accessed_at: now,
                 ..MediaFileCacheRecord::default()
             };
-            self.upsert_disk_cache_index(&derived_record)?;
+            self.upsert_disk_cache_index(&derived_record).await?;
             Ok(manifest_json)
         }
     }
@@ -443,7 +443,7 @@ impl FileManager {
         max_frames: u32,
         fallback_frame_interval_ms: u32,
     ) -> SdkResult<String> {
-        let source_entry = self.get_disk_cache_entry(file_id)?.ok_or_else(|| {
+        let source_entry = self.get_disk_cache_entry(file_id).await?.ok_or_else(|| {
             SdkError::not_found(format!("source file not found in cache: {}", file_id))
         })?;
         let source_path = PathBuf::from(&source_entry.local_path);
@@ -557,7 +557,7 @@ impl FileManager {
                 last_accessed_at: now,
                 ..MediaFileCacheRecord::default()
             };
-            self.upsert_disk_cache_index(&derived_record)?;
+            self.upsert_disk_cache_index(&derived_record).await?;
             Ok(manifest_json)
         }
     }

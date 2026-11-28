@@ -19,40 +19,36 @@ impl FileManager {
         }
 
         #[cfg(not(target_arch = "wasm32"))]
-        {
-            if self.disk_cache_enabled {
-                if self.disk_cache_dir.exists() {
-                    std::fs::remove_dir_all(&self.disk_cache_dir).map_err(|e| {
-                        SdkError::file_operation(format!(
-                            "failed to clear disk cache directory {}: {}",
-                            self.disk_cache_dir.display(),
-                            e
-                        ))
-                    })?;
-                }
-                match self.cache_index_backend {
-                    NativeCacheIndexBackend::Rusqlite => {
-                        Self::init_disk_cache_index(
-                            &self.disk_cache_dir,
-                            &self.disk_cache_db_path,
-                        )?;
-                    }
-                    NativeCacheIndexBackend::Redb => {
-                        Self::init_redb_cache_index(
-                            &self.disk_cache_dir,
-                            &self.disk_cache_redb_path,
-                        )?;
-                    }
-                    NativeCacheIndexBackend::Memory => {}
-                }
-            }
-            self.clear_disk_cache_index()?;
-        }
+        self.with_native_cache(Self::clear_native_cache).await?;
 
         #[cfg(target_arch = "wasm32")]
         self.clear_wasm_cache_entries().await;
 
         Ok(())
+    }
+
+    /// Rebuilds the disk cache and its index while holding the native cache lock.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn clear_native_cache(&self) -> SdkResult<()> {
+        if self.disk_cache_enabled {
+            match std::fs::remove_dir_all(&self.disk_cache_dir) {
+                Ok(()) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => {
+                    return Err(SdkError::file_operation(format!(
+                        "failed to clear disk cache directory {}: {error}",
+                        self.disk_cache_dir.display()
+                    )));
+                }
+            }
+            Self::init_native_cache_index(
+                &self.cache_index_backend,
+                &self.disk_cache_dir,
+                &self.disk_cache_db_path,
+                &self.disk_cache_redb_path,
+            )?;
+        }
+        self.clear_disk_cache_index()
     }
 
     /// Get current cache size
@@ -63,7 +59,7 @@ impl FileManager {
         }
 
         #[cfg(not(target_arch = "wasm32"))]
-        if let Ok(size) = self.disk_cache_size_bytes() {
+        if let Ok(size) = self.disk_cache_size_bytes().await {
             total = total.saturating_add(size);
         }
         #[cfg(target_arch = "wasm32")]
@@ -73,9 +69,16 @@ impl FileManager {
         total
     }
 
+    /// Lists native cache records on a blocking worker.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) async fn list_native_cache_records(&self) -> SdkResult<Vec<MediaFileCacheRecord>> {
+        self.with_native_cache(Self::list_native_cache_records_sync)
+            .await
+    }
+
     /// Lists native cache records.
     #[cfg(not(target_arch = "wasm32"))]
-    pub(super) fn list_native_cache_records(&self) -> SdkResult<Vec<MediaFileCacheRecord>> {
+    fn list_native_cache_records_sync(&self) -> SdkResult<Vec<MediaFileCacheRecord>> {
         match self.cache_index_backend {
             NativeCacheIndexBackend::Memory => self.list_disk_cache_entries_memory(),
             NativeCacheIndexBackend::Rusqlite => self.list_disk_cache_entries_sqlite(),
@@ -475,42 +478,39 @@ impl FileManager {
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) async fn cleanup_expired_temporary_usable_files(&self) {
         let now = chrono::Utc::now().timestamp();
-        let expired: Vec<(String, PathBuf)> = {
-            let handles = self.temporary_usable_files.read().await;
-            handles
-                .iter()
-                .filter(|(_, value)| value.expires_at <= now)
-                .map(|(id, value)| (id.clone(), value.local_path.clone()))
-                .collect()
-        };
-        if expired.is_empty() {
+        let mut handles = self.temporary_usable_files.clone().write_owned().await;
+        if !handles.values().any(|handle| handle.expires_at <= now) {
             return;
         }
-        let mut handles = self.temporary_usable_files.write().await;
-        for (handle_id, path) in expired {
-            handles.remove(&handle_id);
-            if let Err(err) = std::fs::remove_file(&path) {
-                if err.kind() != std::io::ErrorKind::NotFound {
-                    tracing::warn!(
-                        "Failed to remove expired temporary plaintext file: handle_id={}, path={}, err={}",
-                        handle_id,
-                        path.display(),
-                        err
-                    );
+        if let Err(error) = self.with_native_cache(move |_| {
+            handles.retain(|_, handle| {
+                if handle.expires_at > now {
+                    return true;
                 }
-            }
+                match std::fs::remove_file(&handle.local_path) {
+                    Ok(()) => false,
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+                    Err(error) => {
+                        tracing::warn!(error = %error, "Failed to remove expired temporary plaintext file");
+                        true
+                    }
+                }
+            });
+            Ok(())
+        }).await {
+            tracing::warn!(error = %error, "Temporary plaintext cleanup failed");
         }
     }
 
     /// Finds disk cache entry by variant.
     #[cfg(not(target_arch = "wasm32"))]
-    pub(super) fn find_disk_cache_entry_by_variant(
+    fn find_disk_cache_entry_by_variant(
         &self,
         source_file_id: &str,
         variant: &FileVariantSpec,
     ) -> SdkResult<Option<MediaFileCacheRecord>> {
         let variant_key = variant.variant_key();
-        for record in self.list_native_cache_records()? {
+        for record in self.list_native_cache_records_sync()? {
             let source_matches = record
                 .source_file_id
                 .as_deref()
@@ -553,22 +553,9 @@ impl FileManager {
         let variant = variant.unwrap_or_default();
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let record = if variant.kind == FileVariantKind::Original {
-                self.get_disk_cache_entry(file_id)?
-            } else {
-                self.find_disk_cache_entry_by_variant(file_id, &variant)?
-            };
-            if let Some(record) = record {
-                if record.cache_state == FILE_CACHE_STATE_NOT_FOUND {
-                    return Ok(Some(Self::handle_from_cache_record(&record, true)));
-                }
-                let path = PathBuf::from(&record.local_path);
-                if path.exists() {
-                    let _ = self.touch_disk_cache_access(&record.file_id);
-                    return Ok(Some(Self::handle_from_cache_record(&record, true)));
-                }
-            }
-            Ok(None)
+            let file_id = file_id.to_owned();
+            self.with_native_cache(move |cache| cache.probe_native_cache(&file_id, &variant))
+                .await
         }
         #[cfg(target_arch = "wasm32")]
         {
@@ -589,6 +576,30 @@ impl FileManager {
             }
             Ok(None)
         }
+    }
+
+    /// Looks up the raw cache entry, validates the local path and records access.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn probe_native_cache(
+        &self,
+        file_id: &str,
+        variant: &FileVariantSpec,
+    ) -> SdkResult<Option<CachedFileHandle>> {
+        let record = if variant.kind == FileVariantKind::Original {
+            self.get_disk_cache_entry_sync(file_id)?
+        } else {
+            self.find_disk_cache_entry_by_variant(file_id, variant)?
+        };
+        if let Some(record) = record {
+            if record.cache_state == FILE_CACHE_STATE_NOT_FOUND {
+                return Ok(Some(Self::handle_from_cache_record(&record, true)));
+            }
+            if Path::new(&record.local_path).exists() {
+                let _ = self.touch_disk_cache_access_sync(&record.file_id);
+                return Ok(Some(Self::handle_from_cache_record(&record, true)));
+            }
+        }
+        Ok(None)
     }
 
     /// Returns or download cached file.
@@ -614,7 +625,7 @@ impl FileManager {
         }
         #[cfg(not(target_arch = "wasm32"))]
         if !options.force_refresh {
-            if let Some(record) = self.get_disk_cache_entry(file_id)? {
+            if let Some(record) = self.get_disk_cache_entry(file_id).await? {
                 if Self::is_negative_cache_fresh(&record, options.negative_cache_ttl_secs) {
                     return Err(SdkError::file_operation(format!(
                         "file is known missing in local negative cache: {}",
@@ -658,11 +669,11 @@ impl FileManager {
                             .unwrap_or_else(|| DEFAULT_HTTP_FILE_BUCKET.to_string()),
                         "download_not_found".to_string(),
                     );
-                    self.upsert_disk_cache_index(&record)?;
+                    self.upsert_disk_cache_index(&record).await?;
                 }
                 return Err(err);
             }
-            let data = std::fs::read(&cache_path).map_err(|e| {
+            let data = tokio::fs::read(&cache_path).await.map_err(|e| {
                 SdkError::file_operation(format!("failed to read cached download: {}", e))
             })?;
             let metadata_hint = self.fetch_file_metadata_hint(file_id).await;
@@ -693,7 +704,7 @@ impl FileManager {
             );
             record.media_metadata_json = metadata_hint.media_metadata_json.clone();
             record.media_relation_json = metadata_hint.media_relation_json.clone();
-            self.upsert_disk_cache_index(&record)?;
+            self.upsert_disk_cache_index(&record).await?;
             return Ok(Self::handle_from_cache_record(&record, false));
         }
 
@@ -711,7 +722,7 @@ impl FileManager {
                                 .unwrap_or_else(|| DEFAULT_HTTP_FILE_BUCKET.to_string()),
                             "download_not_found".to_string(),
                         );
-                        self.upsert_disk_cache_index(&record)?;
+                        self.upsert_disk_cache_index(&record).await?;
                     }
                     #[cfg(target_arch = "wasm32")]
                     if self.wasm_cache_enabled() {
@@ -733,7 +744,7 @@ impl FileManager {
         let _ = downloaded_data;
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let entry = self.get_disk_cache_entry(file_id)?.ok_or_else(|| {
+            let entry = self.get_disk_cache_entry(file_id).await?.ok_or_else(|| {
                 SdkError::file_operation("download completed without cache entry")
             })?;
             Ok(Self::handle_from_cache_record(&entry, false))
@@ -790,9 +801,12 @@ impl FileManager {
                 let _ = &derived_local_path;
                 #[cfg(not(target_arch = "wasm32"))]
                 {
-                    let mut entry = self.get_disk_cache_entry(&derived_id)?.ok_or_else(|| {
-                        SdkError::file_operation("crop completed without cache entry")
-                    })?;
+                    let mut entry =
+                        self.get_disk_cache_entry(&derived_id)
+                            .await?
+                            .ok_or_else(|| {
+                                SdkError::file_operation("crop completed without cache entry")
+                            })?;
                     entry.source_file_id = Some(file_id.to_string());
                     entry.variant_key = variant.variant_key();
                     entry.variant_kind = variant.kind.as_key_part();
@@ -807,7 +821,7 @@ impl FileManager {
                     });
                     entry.cache_state = FILE_CACHE_STATE_COMPLETED.to_string();
                     entry.cache_content_state = FILE_CACHE_CONTENT_STATE_PLAINTEXT.to_string();
-                    self.upsert_disk_cache_index(&entry)?;
+                    self.upsert_disk_cache_index(&entry).await?;
                     Ok(Self::handle_from_cache_record(&entry, false))
                 }
                 #[cfg(target_arch = "wasm32")]
@@ -863,12 +877,15 @@ impl FileManager {
         #[cfg(not(target_arch = "wasm32"))]
         {
             self.cleanup_expired_temporary_usable_files().await;
-            let record = self.get_disk_cache_entry(&cached.file_id)?.ok_or_else(|| {
-                SdkError::file_operation(format!(
-                    "cache entry missing after prepare: {}",
-                    cached.file_id
-                ))
-            })?;
+            let record = self
+                .get_disk_cache_entry(&cached.file_id)
+                .await?
+                .ok_or_else(|| {
+                    SdkError::file_operation(format!(
+                        "cache entry missing after prepare: {}",
+                        cached.file_id
+                    ))
+                })?;
             if record.cache_state == FILE_CACHE_STATE_NOT_FOUND {
                 return Err(SdkError::not_found(format!(
                     "file is known missing in local cache: {}",
@@ -876,7 +893,7 @@ impl FileManager {
                 )));
             }
             let cache_path = PathBuf::from(&record.local_path);
-            if !cache_path.exists() {
+            if !tokio::fs::try_exists(&cache_path).await.unwrap_or(false) {
                 return Err(SdkError::file_operation(format!(
                     "cache file payload missing: file_id={}, path={}",
                     record.file_id,
@@ -897,81 +914,80 @@ impl FileManager {
                 FileLocalCacheSecurityPolicy::EncryptedAtRest {
                     temporary_plaintext_ttl_secs,
                 } => {
-                    if record.cache_content_state != FILE_CACHE_CONTENT_STATE_PLAINTEXT
-                        && record.cache_content_state != FILE_CACHE_CONTENT_STATE_ENCRYPTED_AT_REST
-                    {
-                        return Err(SdkError::file_operation(format!(
-                            "unsupported cache content state for usable file: file_id={}, content_state={}",
-                            record.file_id, record.cache_content_state
-                        )));
-                    }
-                    let ttl_secs = temporary_plaintext_ttl_secs.max(1);
-                    let expires_at = chrono::Utc::now().timestamp() + ttl_secs as i64;
-                    let seed = format!(
-                        "{}:{}:{}",
-                        record.file_id,
-                        record.variant_key,
-                        crate::media::now_ms()
-                    );
-                    let handle_id = format!("tmp_{}", format!("{:x}", md5::compute(seed)));
-                    let temporary_path = self.temporary_usable_file_path(&handle_id);
-                    if let Some(parent) = temporary_path.parent() {
-                        std::fs::create_dir_all(parent).map_err(|e| {
-                            SdkError::file_operation(format!(
-                                "failed to create temporary plaintext directory {}: {}",
-                                parent.display(),
-                                e
-                            ))
+                    let mut handles = self.temporary_usable_files.clone().write_owned().await;
+                    let cache_hit = cached.cache_hit;
+                    self.with_native_cache(move |cache| {
+                        if record.cache_content_state != FILE_CACHE_CONTENT_STATE_PLAINTEXT
+                            && record.cache_content_state != FILE_CACHE_CONTENT_STATE_ENCRYPTED_AT_REST
+                        {
+                            return Err(SdkError::file_operation(format!(
+                                "unsupported cache content state for usable file: file_id={}, content_state={}",
+                                record.file_id, record.cache_content_state
+                            )));
+                        }
+                        let ttl_secs = temporary_plaintext_ttl_secs.max(1);
+                        let expires_at = chrono::Utc::now().timestamp() + ttl_secs as i64;
+                        let handle_id = format!("tmp_{}", uuid::Uuid::now_v7());
+                        let temporary_path = cache.temporary_usable_file_path(&handle_id);
+                        if let Some(parent) = temporary_path.parent() {
+                            std::fs::create_dir_all(parent).map_err(|e| {
+                                SdkError::file_operation(format!(
+                                    "failed to create temporary plaintext directory {}: {}",
+                                    parent.display(),
+                                    e
+                                ))
+                            })?;
+                        }
+                        let temporary_plaintext = if record.cache_content_state
+                            == FILE_CACHE_CONTENT_STATE_ENCRYPTED_AT_REST
+                        {
+                            let encrypted = std::fs::read(&cache_path).map_err(|e| {
+                                SdkError::file_operation(format!(
+                                    "failed to read encrypted cache file {}: {}",
+                                    cache_path.display(),
+                                    e
+                                ))
+                            })?;
+                            let key_ref = record.encryption_key.as_deref().ok_or_else(|| {
+                                SdkError::file_operation(format!(
+                                    "encrypted cache missing key_ref: file_id={}",
+                                    record.file_id
+                                ))
+                            })?;
+                            Self::decrypt_file_payload_with_key_ref(&encrypted, key_ref)?
+                        } else {
+                            std::fs::read(&cache_path).map_err(|e| {
+                                SdkError::file_operation(format!(
+                                    "failed to read plaintext cache file {}: {}",
+                                    cache_path.display(),
+                                    e
+                                ))
+                            })?
+                        };
+                        std::fs::write(&temporary_path, temporary_plaintext).map_err(|error| {
+                            if let Err(cleanup) = std::fs::remove_file(&temporary_path) {
+                                if cleanup.kind() != std::io::ErrorKind::NotFound {
+                                    tracing::warn!(error = %cleanup, "Partial plaintext cache cleanup failed");
+                                }
+                            }
+                            SdkError::file_operation(format!("failed to write temporary plaintext: {error}"))
                         })?;
-                    }
-                    let temporary_plaintext = if record.cache_content_state
-                        == FILE_CACHE_CONTENT_STATE_ENCRYPTED_AT_REST
-                    {
-                        let encrypted = std::fs::read(&cache_path).map_err(|e| {
-                            SdkError::file_operation(format!(
-                                "failed to read encrypted cache file {}: {}",
-                                cache_path.display(),
-                                e
-                            ))
-                        })?;
-                        let key_ref = record.encryption_key.as_deref().ok_or_else(|| {
-                            SdkError::file_operation(format!(
-                                "encrypted cache missing key_ref: file_id={}",
-                                record.file_id
-                            ))
-                        })?;
-                        Self::decrypt_file_payload_with_key_ref(&encrypted, key_ref)?
-                    } else {
-                        std::fs::read(&cache_path).map_err(|e| {
-                            SdkError::file_operation(format!(
-                                "failed to read plaintext cache file {}: {}",
-                                cache_path.display(),
-                                e
-                            ))
-                        })?
-                    };
-                    std::fs::write(&temporary_path, temporary_plaintext).map_err(|e| {
-                        SdkError::file_operation(format!(
-                            "failed to create temporary plaintext file {}: {}",
-                            temporary_path.display(),
-                            e
+                        handles.insert(
+                            handle_id.clone(),
+                            TemporaryUsableFile {
+                                local_path: temporary_path.clone(),
+                                expires_at,
+                            },
+                        );
+                        Ok(Self::usable_handle_from_cache_record(
+                            &record,
+                            cache_hit,
+                            handle_id,
+                            temporary_path.to_string_lossy().to_string(),
+                            true,
+                            Some(expires_at),
                         ))
-                    })?;
-                    self.temporary_usable_files.write().await.insert(
-                        handle_id.clone(),
-                        TemporaryUsableFile {
-                            local_path: temporary_path.clone(),
-                            expires_at,
-                        },
-                    );
-                    Ok(Self::usable_handle_from_cache_record(
-                        &record,
-                        cached.cache_hit,
-                        handle_id,
-                        temporary_path.to_string_lossy().to_string(),
-                        true,
-                        Some(expires_at),
-                    ))
+                    }).await
                 }
             }
         }
@@ -1002,21 +1018,25 @@ impl FileManager {
         if handle_id.trim().is_empty() {
             return Err(SdkError::invalid_input("handle_id cannot be empty"));
         }
-        let removed = self.temporary_usable_files.write().await.remove(handle_id);
-        if let Some(handle) = removed {
-            match std::fs::remove_file(&handle.local_path) {
-                Ok(_) => {}
-                Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
-                Err(err) => {
-                    return Err(SdkError::file_operation(format!(
-                        "failed to release temporary plaintext file {}: {}",
-                        handle.local_path.display(),
-                        err
-                    )));
+        let handle_id = handle_id.to_owned();
+        let mut handles = self.temporary_usable_files.clone().write_owned().await;
+        self.with_native_cache(move |_| {
+            if let Some(handle) = handles.get(&handle_id) {
+                match std::fs::remove_file(&handle.local_path) {
+                    Ok(()) => {}
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(error) => {
+                        return Err(SdkError::file_operation(format!(
+                            "failed to release temporary plaintext file {}: {error}",
+                            handle.local_path.display()
+                        )));
+                    }
                 }
+                handles.remove(&handle_id);
             }
-        }
-        Ok(())
+            Ok(())
+        })
+        .await
     }
 
     /// Returns or prepare media.
@@ -1072,7 +1092,7 @@ impl FileManager {
         let primary_record = {
             #[cfg(not(target_arch = "wasm32"))]
             {
-                self.get_disk_cache_entry(file_id)?
+                self.get_disk_cache_entry(file_id).await?
             }
             #[cfg(target_arch = "wasm32")]
             {
@@ -1180,7 +1200,7 @@ impl FileManager {
         file_id: &str,
     ) -> SdkResult<Vec<MediaFileCacheRecord>> {
         #[cfg(not(target_arch = "wasm32"))]
-        let records = self.list_native_cache_records()?;
+        let records = self.list_native_cache_records().await?;
         #[cfg(target_arch = "wasm32")]
         let records = self.list_wasm_cache_records().await;
 
@@ -1236,7 +1256,7 @@ impl FileManager {
     /// Returns cache stats report.
     pub async fn get_cache_stats_report(&self) -> SdkResult<FileCacheStatsReport> {
         #[cfg(not(target_arch = "wasm32"))]
-        let records = self.list_native_cache_records()?;
+        let records = self.list_native_cache_records().await?;
         #[cfg(target_arch = "wasm32")]
         let records = self.list_wasm_cache_records().await;
 
@@ -1266,59 +1286,14 @@ impl FileManager {
 
     /// Reconciles cache index.
     pub async fn reconcile_cache_index(&self) -> SdkResult<FileCacheReconcileReport> {
-        let mut report = FileCacheReconcileReport::default();
-
         #[cfg(not(target_arch = "wasm32"))]
         {
-            if !self.disk_cache_enabled {
-                return Ok(report);
-            }
-
-            let records = self.list_native_cache_records()?;
-            let mut indexed_paths = std::collections::HashSet::new();
-            for record in records {
-                if record.cache_state == FILE_CACHE_STATE_NOT_FOUND {
-                    continue;
-                }
-                let path = PathBuf::from(&record.local_path);
-                indexed_paths.insert(path.clone());
-                if !path.exists() {
-                    self.remove_disk_cache_index(&record.file_id)?;
-                    report.removed_missing_index_entries =
-                        report.removed_missing_index_entries.saturating_add(1);
-                }
-            }
-
-            if self.disk_cache_dir.exists() {
-                for entry in std::fs::read_dir(&self.disk_cache_dir).map_err(|e| {
-                    SdkError::file_operation(format!("failed to scan disk cache dir: {}", e))
-                })? {
-                    let entry = entry.map_err(|e| {
-                        SdkError::file_operation(format!("failed to read disk cache entry: {}", e))
-                    })?;
-                    let path = entry.path();
-                    if !path.is_file() || indexed_paths.contains(&path) {
-                        continue;
-                    }
-                    if !self.is_managed_disk_cache_data_path(&path) {
-                        continue;
-                    }
-                    let size = entry.metadata().map(|meta| meta.len()).unwrap_or(0);
-                    std::fs::remove_file(&path).map_err(|e| {
-                        SdkError::file_operation(format!(
-                            "failed to remove orphan cache file {}: {}",
-                            path.display(),
-                            e
-                        ))
-                    })?;
-                    report.removed_orphan_files = report.removed_orphan_files.saturating_add(1);
-                    report.removed_orphan_bytes = report.removed_orphan_bytes.saturating_add(size);
-                }
-            }
+            self.with_native_cache(Self::reconcile_native_cache).await
         }
 
         #[cfg(target_arch = "wasm32")]
         {
+            let mut report = FileCacheReconcileReport::default();
             if !self.wasm_cache_enabled() {
                 return Ok(report);
             }
@@ -1332,8 +1307,59 @@ impl FileManager {
                         report.removed_missing_index_entries.saturating_add(1);
                 }
             }
+            Ok(report)
+        }
+    }
+
+    /// Reconciles the native index and files as one operation under the cache lock.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn reconcile_native_cache(&self) -> SdkResult<FileCacheReconcileReport> {
+        let mut report = FileCacheReconcileReport::default();
+        if !self.disk_cache_enabled {
+            return Ok(report);
         }
 
+        let records = self.list_native_cache_records_sync()?;
+        let mut indexed_paths = std::collections::HashSet::new();
+        for record in records {
+            if record.cache_state == FILE_CACHE_STATE_NOT_FOUND {
+                continue;
+            }
+            let path = PathBuf::from(&record.local_path);
+            indexed_paths.insert(path.clone());
+            if !path.exists() {
+                self.remove_disk_cache_index_sync(&record.file_id)?;
+                report.removed_missing_index_entries =
+                    report.removed_missing_index_entries.saturating_add(1);
+            }
+        }
+
+        if self.disk_cache_dir.exists() {
+            for entry in std::fs::read_dir(&self.disk_cache_dir).map_err(|e| {
+                SdkError::file_operation(format!("failed to scan disk cache dir: {}", e))
+            })? {
+                let entry = entry.map_err(|e| {
+                    SdkError::file_operation(format!("failed to read disk cache entry: {}", e))
+                })?;
+                let path = entry.path();
+                if !path.is_file() || indexed_paths.contains(&path) {
+                    continue;
+                }
+                if !self.is_managed_disk_cache_data_path(&path) {
+                    continue;
+                }
+                let size = entry.metadata().map(|meta| meta.len()).unwrap_or(0);
+                std::fs::remove_file(&path).map_err(|e| {
+                    SdkError::file_operation(format!(
+                        "failed to remove orphan cache file {}: {}",
+                        path.display(),
+                        e
+                    ))
+                })?;
+                report.removed_orphan_files = report.removed_orphan_files.saturating_add(1);
+                report.removed_orphan_bytes = report.removed_orphan_bytes.saturating_add(size);
+            }
+        }
         Ok(report)
     }
 
@@ -1358,7 +1384,7 @@ impl FileManager {
         query: FileCacheSearchQuery,
     ) -> SdkResult<Vec<FileCacheSearchHit>> {
         #[cfg(not(target_arch = "wasm32"))]
-        let records = self.list_native_cache_records()?;
+        let records = self.list_native_cache_records().await?;
         #[cfg(target_arch = "wasm32")]
         let records = self.list_wasm_cache_records().await;
 
