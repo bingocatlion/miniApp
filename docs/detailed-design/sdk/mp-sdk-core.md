@@ -326,6 +326,8 @@ Rust 宿主通过 `MpSdk::shutdown().await` 关闭 Foundation。关闭开始后�
 
 UniFFI 认证提供异步工厂 `AuthManager.create`。登录、凭据恢复、刷新和退出提交给该 SDK 实例，外部调用等待任务完成。查询在异步方法中等待认证状态锁。同步构造器只配置客户端连接参数，供已有调用方继续创建句柄。Swift 用 `try await AuthManager.create(apiEndpoint: endpoint)`，Kotlin 在协程里调用 `AuthManager.create(endpoint)`。
 
+UniFFI `FileClient` 的本地文件元数据和分片控制通过异步锁访问。分片及暂停状态记录在同一个会话中。Swift 使用 `try await fileClient.startChunkedUpload(filename: name, totalSize: size, metadata: nil)`，Kotlin 可在协程中调用 `startChunkedUpload(name, size, null)`。
+
 ## 8. 凭据提供者与命名空间
 
 ```rust

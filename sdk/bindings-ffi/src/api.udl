@@ -831,14 +831,14 @@ interface FileClient {
     );
     
     // Chunked operations for large files
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     string start_chunked_upload(
         string filename,
         u64 total_size,
         record<string, string>? metadata
     );
     
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void upload_chunk(
         string upload_id,
         u32 chunk_index,
@@ -849,38 +849,39 @@ interface FileClient {
     [Throws=SdkError]
     string complete_chunked_upload(string upload_id);
     
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void abort_chunked_upload(string upload_id);
     
     // File management
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     FileInfo get_file_info(string file_id);
     
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     sequence<FileInfo> list_files(u32? limit, string? cursor);
     
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void delete_file(string file_id);
     
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     string copy_file(string file_id, string new_filename);
     
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void update_file_metadata(string file_id, record<string, string> metadata);
     
     // Operation management
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void cancel_operation(string operation_id);
     
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void pause_operation(string operation_id);
     
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void resume_operation(string operation_id);
     
+    [Async]
     sequence<FileOperation> get_active_operations();
     
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     FileOperation get_operation_status(string operation_id);
     
     // Event listeners

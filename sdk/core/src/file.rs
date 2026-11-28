@@ -588,6 +588,11 @@ impl FileClient {
 
     /// Create a new file client
     pub async fn new(api_endpoint: String, auth_manager: AuthManager) -> SdkResult<Self> {
+        Self::from_endpoint(api_endpoint, auth_manager)
+    }
+
+    /// Configures a file client without connecting to its endpoint.
+    pub fn from_endpoint(api_endpoint: String, auth_manager: AuthManager) -> SdkResult<Self> {
         #[cfg(not(target_arch = "wasm32"))]
         let builder = reqwest::Client::builder().timeout(std::time::Duration::from_secs(300)); // 5 minutes for file operations
         #[cfg(target_arch = "wasm32")]

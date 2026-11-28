@@ -2084,8 +2084,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_file_client_cancel_operation(
         Err(code) => return code,
     };
 
-    client
-        .cancel_operation(operation_id)
+    futures::executor::block_on(client.cancel_operation(operation_id))
         .map(|_| SDK_ERROR_NONE)
         .unwrap_or_else(map_error)
 }

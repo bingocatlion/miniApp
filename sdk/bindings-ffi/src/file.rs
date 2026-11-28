@@ -160,6 +160,7 @@ struct ChunkUploadSession {
     metadata: Option<HashMap<String, String>>,
     chunks: HashMap<u32, Vec<u8>>,
     created_at: u64,
+    paused: bool,
 }
 
 #[derive(Debug, Default, Clone)]
@@ -463,7 +464,11 @@ fn operation_from_chunk_session(upload_id: &str, session: &ChunkUploadSession) -
         id: upload_id.to_string(),
         file_id: String::new(),
         filename: session.filename.clone(),
-        status: FileOperationStatus::InProgress,
+        status: if session.paused {
+            FileOperationStatus::Pending
+        } else {
+            FileOperationStatus::InProgress
+        },
         total_bytes: session.total_size,
         transferred_bytes: transferred,
         progress_percentage: progress.min(100.0),
@@ -482,7 +487,6 @@ pub struct FileClient {
     operation_listener: Arc<tokio::sync::RwLock<Option<Arc<dyn FileOperationListener>>>>,
     local_files: Arc<RwLock<HashMap<String, FileInfo>>>,
     chunk_uploads: Arc<RwLock<HashMap<String, ChunkUploadSession>>>,
-    paused_operations: Arc<RwLock<HashSet<String>>>,
 }
 
 impl FileClient {
@@ -500,9 +504,7 @@ impl FileClient {
     pub fn new(api_endpoint: String, auth_manager: Arc<AuthManager>) -> FfiResult<Self> {
         let inner_auth = auth_manager.inner().clone();
         let runtime = auth_manager.runtime().clone();
-        let file_client = runtime
-            .executor()
-            .block_on(CoreFileClient::new(api_endpoint, inner_auth))?;
+        let file_client = CoreFileClient::from_endpoint(api_endpoint, inner_auth)?;
 
         Ok(Self {
             runtime,
@@ -510,7 +512,6 @@ impl FileClient {
             operation_listener: Arc::new(tokio::sync::RwLock::new(None)),
             local_files: Arc::new(RwLock::new(HashMap::new())),
             chunk_uploads: Arc::new(RwLock::new(HashMap::new())),
-            paused_operations: Arc::new(RwLock::new(HashSet::new())),
         })
     }
 
@@ -658,7 +659,7 @@ impl FileClient {
     }
 
     /// Start chunked upload
-    pub fn start_chunked_upload(
+    pub async fn start_chunked_upload(
         &self,
         filename: String,
         total_size: u64,
@@ -683,20 +684,17 @@ impl FileClient {
             metadata,
             chunks: HashMap::new(),
             created_at: now_ms(),
+            paused: false,
         };
-        let chunk_uploads = Arc::clone(&self.chunk_uploads);
-        let upload_id_for_store = upload_id.clone();
-        self.executor().block_on(async move {
-            chunk_uploads
-                .write()
-                .await
-                .insert(upload_id_for_store, session);
-        });
+        self.chunk_uploads
+            .write()
+            .await
+            .insert(upload_id.clone(), session);
         Ok(upload_id)
     }
 
     /// Upload a chunk
-    pub fn upload_chunk(
+    pub async fn upload_chunk(
         &self,
         upload_id: String,
         chunk_index: u32,
@@ -706,23 +704,22 @@ impl FileClient {
         if chunk_data.is_empty() {
             return Err(crate::error::SdkError::InvalidInput);
         }
-        let chunk_uploads = Arc::clone(&self.chunk_uploads);
-        let paused_operations = Arc::clone(&self.paused_operations);
-        self.executor().block_on(async move {
-            if paused_operations.read().await.contains(&upload_id) {
-                return Err(crate::error::SdkError::OperationCancelled);
-            }
-            let mut uploads = chunk_uploads.write().await;
-            let session = uploads
-                .get_mut(&upload_id)
-                .ok_or(crate::error::SdkError::NotFound)?;
-            session.chunks.insert(chunk_index, chunk_data);
+        let mut uploads = self.chunk_uploads.write().await;
+        let session = uploads
+            .get_mut(&upload_id)
+            .ok_or(crate::error::SdkError::NotFound)?;
+        if session.paused {
+            return Err(crate::error::SdkError::OperationCancelled);
+        }
+        session.chunks.insert(chunk_index, chunk_data);
 
-            if let Some(listener) = progress_listener {
-                listener.on_progress(transferred_bytes(session), session.total_size);
-            }
-            Ok(())
-        })
+        if let Some(listener) = progress_listener {
+            let transferred = transferred_bytes(session);
+            let total_size = session.total_size;
+            drop(uploads);
+            listener.on_progress(transferred, total_size);
+        }
+        Ok(())
     }
 
     /// Complete chunked upload
@@ -730,15 +727,12 @@ impl FileClient {
         let inner = Arc::clone(&self.inner);
         let chunk_uploads = Arc::clone(&self.chunk_uploads);
         let local_files = Arc::clone(&self.local_files);
-        let paused_operations = Arc::clone(&self.paused_operations);
-
         self.executor().block_on(async move {
-            let session = {
-                let mut uploads = chunk_uploads.write().await;
-                uploads.remove(&upload_id)
-            }
-            .ok_or(crate::error::SdkError::NotFound)?;
-            paused_operations.write().await.remove(&upload_id);
+            let session = chunk_uploads
+                .write()
+                .await
+                .remove(&upload_id)
+                .ok_or(crate::error::SdkError::NotFound)?;
 
             let mut ordered_chunks: Vec<(u32, Vec<u8>)> = session.chunks.into_iter().collect();
             ordered_chunks.sort_by_key(|(index, _)| *index);
@@ -775,35 +769,27 @@ impl FileClient {
     }
 
     /// Abort chunked upload
-    pub fn abort_chunked_upload(&self, upload_id: String) -> FfiResult<()> {
-        let chunk_uploads = Arc::clone(&self.chunk_uploads);
-        let paused_operations = Arc::clone(&self.paused_operations);
-        self.executor().block_on(async move {
-            let removed = chunk_uploads.write().await.remove(&upload_id);
-            paused_operations.write().await.remove(&upload_id);
-            if removed.is_some() {
-                Ok(())
-            } else {
-                Err(crate::error::SdkError::NotFound)
-            }
-        })
+    pub async fn abort_chunked_upload(&self, upload_id: String) -> FfiResult<()> {
+        self.chunk_uploads
+            .write()
+            .await
+            .remove(&upload_id)
+            .map(|_| ())
+            .ok_or(crate::error::SdkError::NotFound)
     }
 
     /// Get file information
-    pub fn get_file_info(&self, file_id: String) -> FfiResult<FileInfo> {
-        let local_files = Arc::clone(&self.local_files);
-        self.executor().block_on(async move {
-            local_files
-                .read()
-                .await
-                .get(&file_id)
-                .cloned()
-                .ok_or(crate::error::SdkError::NotFound)
-        })
+    pub async fn get_file_info(&self, file_id: String) -> FfiResult<FileInfo> {
+        self.local_files
+            .read()
+            .await
+            .get(&file_id)
+            .cloned()
+            .ok_or(crate::error::SdkError::NotFound)
     }
 
     /// List files
-    pub fn list_files(
+    pub async fn list_files(
         &self,
         limit: Option<u32>,
         cursor: Option<String>,
@@ -817,164 +803,117 @@ impl FileClient {
             .transpose()
             .map_err(|_| crate::error::SdkError::InvalidInput)?
             .unwrap_or(0);
-        let local_files = Arc::clone(&self.local_files);
 
-        self.executor().block_on(async move {
-            let mut files: Vec<FileInfo> = local_files.read().await.values().cloned().collect();
-            files.sort_by(|left, right| right.created_at.cmp(&left.created_at));
-            Ok(files.into_iter().skip(offset).take(page_limit).collect())
-        })
+        let mut files: Vec<FileInfo> = self.local_files.read().await.values().cloned().collect();
+        files.sort_by(|left, right| right.created_at.cmp(&left.created_at));
+        Ok(files.into_iter().skip(offset).take(page_limit).collect())
     }
 
     /// Delete file
-    pub fn delete_file(&self, file_id: String) -> FfiResult<()> {
-        let local_files = Arc::clone(&self.local_files);
-        self.executor().block_on(async move {
-            let removed = local_files.write().await.remove(&file_id);
-            if removed.is_some() {
-                Ok(())
-            } else {
-                Err(crate::error::SdkError::NotFound)
-            }
-        })
+    pub async fn delete_file(&self, file_id: String) -> FfiResult<()> {
+        let removed = self.local_files.write().await.remove(&file_id);
+        if removed.is_some() {
+            Ok(())
+        } else {
+            Err(crate::error::SdkError::NotFound)
+        }
     }
 
     /// Copy file
-    pub fn copy_file(&self, file_id: String, new_filename: String) -> FfiResult<String> {
+    pub async fn copy_file(&self, file_id: String, new_filename: String) -> FfiResult<String> {
         if new_filename.trim().is_empty() {
             return Err(crate::error::SdkError::InvalidInput);
         }
-        let local_files = Arc::clone(&self.local_files);
-        self.executor().block_on(async move {
-            let source = {
-                let files = local_files.read().await;
-                files
-                    .get(&file_id)
-                    .cloned()
-                    .ok_or(crate::error::SdkError::NotFound)?
-            };
+        let mut files = self.local_files.write().await;
+        let mut cloned = files
+            .get(&file_id)
+            .cloned()
+            .ok_or(crate::error::SdkError::NotFound)?;
+        cloned.id = format!("copy_{}", uuid::Uuid::new_v4());
+        cloned.filename = new_filename;
+        cloned.created_at = now_ms();
+        cloned.modified_at = Some(cloned.created_at);
 
-            let mut cloned = source;
-            cloned.id = format!("copy_{}", uuid::Uuid::new_v4());
-            cloned.filename = new_filename;
-            cloned.created_at = now_ms();
-            cloned.modified_at = Some(cloned.created_at);
-
-            let new_file_id = cloned.id.clone();
-            local_files
-                .write()
-                .await
-                .insert(new_file_id.clone(), cloned);
-            Ok(new_file_id)
-        })
+        let new_file_id = cloned.id.clone();
+        files.insert(new_file_id.clone(), cloned);
+        Ok(new_file_id)
     }
 
     /// Update file metadata
-    pub fn update_file_metadata(
+    pub async fn update_file_metadata(
         &self,
         file_id: String,
         metadata: HashMap<String, String>,
     ) -> FfiResult<()> {
-        let local_files = Arc::clone(&self.local_files);
-        self.executor().block_on(async move {
-            let mut files = local_files.write().await;
-            let file_info = files
-                .get_mut(&file_id)
-                .ok_or(crate::error::SdkError::NotFound)?;
-            file_info.metadata = Some(metadata);
-            file_info.modified_at = Some(now_ms());
-            Ok(())
-        })
+        let mut files = self.local_files.write().await;
+        let file_info = files
+            .get_mut(&file_id)
+            .ok_or(crate::error::SdkError::NotFound)?;
+        file_info.metadata = Some(metadata);
+        file_info.modified_at = Some(now_ms());
+        Ok(())
     }
 
     /// Cancel an ongoing operation
-    pub fn cancel_operation(&self, operation_id: String) -> FfiResult<()> {
-        let inner = Arc::clone(&self.inner);
-        self.executor()
-            .block_on(async move { convert_result(inner.cancel_operation(&operation_id).await) })
+    pub async fn cancel_operation(&self, operation_id: String) -> FfiResult<()> {
+        convert_result(self.inner.cancel_operation(&operation_id).await)
     }
 
     /// Pause operation
-    pub fn pause_operation(&self, operation_id: String) -> FfiResult<()> {
-        let chunk_uploads = Arc::clone(&self.chunk_uploads);
-        let paused_operations = Arc::clone(&self.paused_operations);
-        self.executor().block_on(async move {
-            if chunk_uploads.read().await.contains_key(&operation_id) {
-                paused_operations.write().await.insert(operation_id);
-                Ok(())
-            } else {
-                Err(crate::error::SdkError::NotFound)
-            }
-        })
+    pub async fn pause_operation(&self, operation_id: String) -> FfiResult<()> {
+        let mut uploads = self.chunk_uploads.write().await;
+        let session = uploads
+            .get_mut(&operation_id)
+            .ok_or(crate::error::SdkError::NotFound)?;
+        session.paused = true;
+        Ok(())
     }
 
     /// Resume operation
-    pub fn resume_operation(&self, operation_id: String) -> FfiResult<()> {
-        let paused_operations = Arc::clone(&self.paused_operations);
-        self.executor().block_on(async move {
-            if paused_operations.write().await.remove(&operation_id) {
-                Ok(())
-            } else {
-                Err(crate::error::SdkError::NotFound)
-            }
-        })
+    pub async fn resume_operation(&self, operation_id: String) -> FfiResult<()> {
+        let mut uploads = self.chunk_uploads.write().await;
+        let session = uploads
+            .get_mut(&operation_id)
+            .filter(|session| session.paused)
+            .ok_or(crate::error::SdkError::NotFound)?;
+        session.paused = false;
+        Ok(())
     }
 
     /// Get active operations
-    pub fn get_active_operations(&self) -> Vec<FileOperation> {
-        let chunk_uploads = Arc::clone(&self.chunk_uploads);
-        let paused_operations = Arc::clone(&self.paused_operations);
-        self.executor().block_on(async move {
-            let paused = paused_operations.read().await.clone();
-            chunk_uploads
-                .read()
-                .await
-                .iter()
-                .map(|(upload_id, session)| {
-                    let mut operation = operation_from_chunk_session(upload_id, session);
-                    if paused.contains(upload_id) {
-                        operation.status = FileOperationStatus::Pending;
-                    }
-                    operation
-                })
-                .collect()
-        })
+    pub async fn get_active_operations(&self) -> Vec<FileOperation> {
+        self.chunk_uploads
+            .read()
+            .await
+            .iter()
+            .map(|(upload_id, session)| operation_from_chunk_session(upload_id, session))
+            .collect()
     }
 
     /// Get operation status
-    pub fn get_operation_status(&self, operation_id: String) -> FfiResult<FileOperation> {
-        let chunk_uploads = Arc::clone(&self.chunk_uploads);
-        let local_files = Arc::clone(&self.local_files);
-        let paused_operations = Arc::clone(&self.paused_operations);
+    pub async fn get_operation_status(&self, operation_id: String) -> FfiResult<FileOperation> {
+        if let Some(session) = self.chunk_uploads.read().await.get(&operation_id) {
+            return Ok(operation_from_chunk_session(&operation_id, session));
+        }
 
-        self.executor().block_on(async move {
-            if let Some(session) = chunk_uploads.read().await.get(&operation_id).cloned() {
-                let mut operation = operation_from_chunk_session(&operation_id, &session);
-                if paused_operations.read().await.contains(&operation_id) {
-                    operation.status = FileOperationStatus::Pending;
-                }
-                return Ok(operation);
-            }
+        if let Some(file) = self.local_files.read().await.get(&operation_id).cloned() {
+            return Ok(FileOperation {
+                id: operation_id,
+                file_id: file.id,
+                filename: file.filename,
+                status: FileOperationStatus::Completed,
+                total_bytes: file.size,
+                transferred_bytes: file.size,
+                progress_percentage: 100.0,
+                started_at: file.created_at,
+                completed_at: Some(file.modified_at.unwrap_or(file.created_at)),
+                error_message: None,
+                is_resumable: false,
+                resume_offset: None,
+            });
+        }
 
-            if let Some(file) = local_files.read().await.get(&operation_id).cloned() {
-                return Ok(FileOperation {
-                    id: operation_id,
-                    file_id: file.id,
-                    filename: file.filename,
-                    status: FileOperationStatus::Completed,
-                    total_bytes: file.size,
-                    transferred_bytes: file.size,
-                    progress_percentage: 100.0,
-                    started_at: file.created_at,
-                    completed_at: Some(file.modified_at.unwrap_or(file.created_at)),
-                    error_message: None,
-                    is_resumable: false,
-                    resume_offset: None,
-                });
-            }
-
-            Err(crate::error::SdkError::NotFound)
-        })
+        Err(crate::error::SdkError::NotFound)
     }
 
     /// Set file operation listener
@@ -2715,6 +2654,77 @@ impl FileManager {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An async host can manage a local upload before there is any server request.
+    #[tokio::test]
+    async fn should_manage_file_chunks_on_a_foreign_executor() {
+        let endpoint = "http://127.0.0.1:1".to_owned();
+        let auth = Arc::new(AuthManager::new(endpoint.clone()).unwrap());
+        let files = FileClient::new(endpoint, auth).unwrap();
+        let upload = files
+            .start_chunked_upload("part.bin".into(), 4, None)
+            .await
+            .unwrap();
+
+        files
+            .upload_chunk(upload.clone(), 0, vec![1, 2], None)
+            .await
+            .unwrap();
+        let state = files.get_operation_status(upload.clone()).await.unwrap();
+        assert_eq!(state.transferred_bytes, 2);
+        assert_eq!(state.total_bytes, 4);
+
+        files.pause_operation(upload.clone()).await.unwrap();
+        assert!(matches!(
+            files
+                .upload_chunk(upload.clone(), 1, vec![3, 4], None)
+                .await,
+            Err(crate::error::SdkError::OperationCancelled)
+        ));
+        files.resume_operation(upload.clone()).await.unwrap();
+        files
+            .upload_chunk(upload.clone(), 1, vec![3, 4], None)
+            .await
+            .unwrap();
+        assert_eq!(files.get_active_operations().await[0].transferred_bytes, 4);
+        files.abort_chunked_upload(upload.clone()).await.unwrap();
+        assert!(matches!(
+            files.get_operation_status(upload).await,
+            Err(crate::error::SdkError::NotFound)
+        ));
+    }
+
+    /// Metadata operations share the same async local catalogue.
+    #[tokio::test]
+    async fn should_update_copy_and_delete_file_metadata_on_a_foreign_executor() {
+        let endpoint = "http://127.0.0.1:1".to_owned();
+        let auth = Arc::new(AuthManager::new(endpoint.clone()).unwrap());
+        let files = FileClient::new(endpoint, auth).unwrap();
+        let original = "original".to_owned();
+        let metadata = HashMap::from([("source".to_owned(), "test".to_owned())]);
+        files.local_files.write().await.insert(
+            original.clone(),
+            build_local_file_info(original.clone(), "part.bin".into(), 4, None, 1),
+        );
+        files
+            .update_file_metadata(original.clone(), metadata.clone())
+            .await
+            .unwrap();
+        let copy = files
+            .copy_file(original.clone(), "copy.bin".into())
+            .await
+            .unwrap();
+        assert_eq!(
+            files.get_file_info(copy.clone()).await.unwrap().metadata,
+            Some(metadata)
+        );
+        assert_eq!(files.list_files(Some(1), None).await.unwrap()[0].id, copy);
+        files.delete_file(original.clone()).await.unwrap();
+        assert!(matches!(
+            files.get_file_info(original).await,
+            Err(crate::error::SdkError::NotFound)
+        ));
+    }
     use async_trait::async_trait;
     use im_protocol::protocol::{
         ApiInvokeModeValue, ApiMethodId, ApiRequest, FileGetFsConfigResponse, FileIdFormatValue,

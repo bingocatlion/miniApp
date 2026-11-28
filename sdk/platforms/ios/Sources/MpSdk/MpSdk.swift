@@ -1946,19 +1946,19 @@ public func FfiConverterTypeConnectionStateListener_lower(_ value: ConnectionSta
 
 public protocol FileClientProtocol : AnyObject {
     
-    func abortChunkedUpload(uploadId: String) throws 
+    func abortChunkedUpload(uploadId: String) async throws
     
     func appId()  -> Int64
     
     func calculateFileChecksum(fileData: Data) throws  -> String
     
-    func cancelOperation(operationId: String) throws 
+    func cancelOperation(operationId: String) async throws
     
     func completeChunkedUpload(uploadId: String) throws  -> String
     
-    func copyFile(fileId: String, newFilename: String) throws  -> String
-    
-    func deleteFile(fileId: String) throws 
+    func copyFile(fileId: String, newFilename: String) async throws  -> String
+
+    func deleteFile(fileId: String) async throws
     
     func downloadRange(fileId: String, startByte: UInt64, endByte: UInt64, progressListener: ProgressListener?) throws  -> Data
     
@@ -1968,27 +1968,27 @@ public protocol FileClientProtocol : AnyObject {
     
     func generateFileId(appId: Int64, userId: Int64, encryptType: Int32, contentType: Int32, bucket: String) throws  -> String
     
-    func getActiveOperations()  -> [FileOperation]
-    
-    func getFileInfo(fileId: String) throws  -> FileInfo
-    
-    func getOperationStatus(operationId: String) throws  -> FileOperation
-    
-    func listFiles(limit: UInt32?, cursor: String?) throws  -> [FileInfo]
-    
-    func pauseOperation(operationId: String) throws 
-    
-    func resumeOperation(operationId: String) throws 
+    func getActiveOperations() async  -> [FileOperation]
+
+    func getFileInfo(fileId: String) async throws  -> FileInfo
+
+    func getOperationStatus(operationId: String) async throws  -> FileOperation
+
+    func listFiles(limit: UInt32?, cursor: String?) async throws  -> [FileInfo]
+
+    func pauseOperation(operationId: String) async throws
+
+    func resumeOperation(operationId: String) async throws
     
     func setAppId(appId: Int64) throws 
     
     func setFileOperationListener(listener: FileOperationListener?) 
     
-    func startChunkedUpload(filename: String, totalSize: UInt64, metadata: [String: String]?) throws  -> String
-    
-    func updateFileMetadata(fileId: String, metadata: [String: String]) throws 
-    
-    func uploadChunk(uploadId: String, chunkIndex: UInt32, chunkData: Data, progressListener: ProgressListener?) throws 
+    func startChunkedUpload(filename: String, totalSize: UInt64, metadata: [String: String]?) async throws  -> String
+
+    func updateFileMetadata(fileId: String, metadata: [String: String]) async throws
+
+    func uploadChunk(uploadId: String, chunkIndex: UInt32, chunkData: Data, progressListener: ProgressListener?) async throws
     
     func uploadFileWithMetadata(fileData: Data, filename: String, metadata: [String: String]?, progressListener: ProgressListener?) throws  -> String
     
@@ -2057,11 +2057,21 @@ public convenience init(apiEndpoint: String, authManager: AuthManager)throws  {
     
 
     
-open func abortChunkedUpload(uploadId: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_fileclient_abort_chunked_upload(self.uniffiClonePointer(),
-        FfiConverterString.lower(uploadId),$0
-    )
-}
+open func abortChunkedUpload(uploadId: String)async throws  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_fileclient_abort_chunked_upload(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(uploadId)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
 open func appId() -> Int64 {
@@ -2079,11 +2089,21 @@ open func calculateFileChecksum(fileData: Data)throws  -> String {
 })
 }
     
-open func cancelOperation(operationId: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_fileclient_cancel_operation(self.uniffiClonePointer(),
-        FfiConverterString.lower(operationId),$0
-    )
-}
+open func cancelOperation(operationId: String)async throws  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_fileclient_cancel_operation(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(operationId)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
 open func completeChunkedUpload(uploadId: String)throws  -> String {
@@ -2094,20 +2114,38 @@ open func completeChunkedUpload(uploadId: String)throws  -> String {
 })
 }
     
-open func copyFile(fileId: String, newFilename: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_fileclient_copy_file(self.uniffiClonePointer(),
-        FfiConverterString.lower(fileId),
-        FfiConverterString.lower(newFilename),$0
-    )
-})
+open func copyFile(fileId: String, newFilename: String)async throws  -> String {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_fileclient_copy_file(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(fileId),FfiConverterString.lower(newFilename)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterString.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
-    
-open func deleteFile(fileId: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_fileclient_delete_file(self.uniffiClonePointer(),
-        FfiConverterString.lower(fileId),$0
-    )
-}
+
+open func deleteFile(fileId: String)async throws  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_fileclient_delete_file(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(fileId)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
 open func downloadRange(fileId: String, startByte: UInt64, endByte: UInt64, progressListener: ProgressListener?)throws  -> Data {
@@ -2149,50 +2187,107 @@ open func generateFileId(appId: Int64, userId: Int64, encryptType: Int32, conten
 })
 }
     
-open func getActiveOperations() -> [FileOperation] {
-    return try!  FfiConverterSequenceTypeFileOperation.lift(try! rustCall() {
-    uniffi_mp_sdk_ffi_fn_method_fileclient_get_active_operations(self.uniffiClonePointer(),$0
-    )
-})
+open func getActiveOperations()async  -> [FileOperation] {
+    return
+        try!  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_fileclient_get_active_operations(
+                    self.uniffiClonePointer()
+
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterSequenceTypeFileOperation.lift,
+            errorHandler: nil
+
+        )
 }
-    
-open func getFileInfo(fileId: String)throws  -> FileInfo {
-    return try  FfiConverterTypeFileInfo.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_fileclient_get_file_info(self.uniffiClonePointer(),
-        FfiConverterString.lower(fileId),$0
-    )
-})
+
+open func getFileInfo(fileId: String)async throws  -> FileInfo {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_fileclient_get_file_info(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(fileId)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterTypeFileInfo.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
-    
-open func getOperationStatus(operationId: String)throws  -> FileOperation {
-    return try  FfiConverterTypeFileOperation.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_fileclient_get_operation_status(self.uniffiClonePointer(),
-        FfiConverterString.lower(operationId),$0
-    )
-})
+
+open func getOperationStatus(operationId: String)async throws  -> FileOperation {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_fileclient_get_operation_status(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(operationId)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterTypeFileOperation.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
-    
-open func listFiles(limit: UInt32?, cursor: String?)throws  -> [FileInfo] {
-    return try  FfiConverterSequenceTypeFileInfo.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_fileclient_list_files(self.uniffiClonePointer(),
-        FfiConverterOptionUInt32.lower(limit),
-        FfiConverterOptionString.lower(cursor),$0
-    )
-})
+
+open func listFiles(limit: UInt32?, cursor: String?)async throws  -> [FileInfo] {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_fileclient_list_files(
+                    self.uniffiClonePointer(),
+                    FfiConverterOptionUInt32.lower(limit),FfiConverterOptionString.lower(cursor)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterSequenceTypeFileInfo.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
-    
-open func pauseOperation(operationId: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_fileclient_pause_operation(self.uniffiClonePointer(),
-        FfiConverterString.lower(operationId),$0
-    )
+
+open func pauseOperation(operationId: String)async throws  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_fileclient_pause_operation(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(operationId)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
-}
-    
-open func resumeOperation(operationId: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_fileclient_resume_operation(self.uniffiClonePointer(),
-        FfiConverterString.lower(operationId),$0
-    )
-}
+
+open func resumeOperation(operationId: String)async throws  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_fileclient_resume_operation(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(operationId)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
 open func setAppId(appId: Int64)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
@@ -2209,32 +2304,55 @@ open func setFileOperationListener(listener: FileOperationListener?) {try! rustC
 }
 }
     
-open func startChunkedUpload(filename: String, totalSize: UInt64, metadata: [String: String]?)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_fileclient_start_chunked_upload(self.uniffiClonePointer(),
-        FfiConverterString.lower(filename),
-        FfiConverterUInt64.lower(totalSize),
-        FfiConverterOptionDictionaryStringString.lower(metadata),$0
-    )
-})
+open func startChunkedUpload(filename: String, totalSize: UInt64, metadata: [String: String]?)async throws  -> String {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_fileclient_start_chunked_upload(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(filename),FfiConverterUInt64.lower(totalSize),FfiConverterOptionDictionaryStringString.lower(metadata)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterString.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
-    
-open func updateFileMetadata(fileId: String, metadata: [String: String])throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_fileclient_update_file_metadata(self.uniffiClonePointer(),
-        FfiConverterString.lower(fileId),
-        FfiConverterDictionaryStringString.lower(metadata),$0
-    )
+
+open func updateFileMetadata(fileId: String, metadata: [String: String])async throws  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_fileclient_update_file_metadata(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(fileId),FfiConverterDictionaryStringString.lower(metadata)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
-}
-    
-open func uploadChunk(uploadId: String, chunkIndex: UInt32, chunkData: Data, progressListener: ProgressListener?)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_fileclient_upload_chunk(self.uniffiClonePointer(),
-        FfiConverterString.lower(uploadId),
-        FfiConverterUInt32.lower(chunkIndex),
-        FfiConverterData.lower(chunkData),
-        FfiConverterOptionTypeProgressListener.lower(progressListener),$0
-    )
-}
+
+open func uploadChunk(uploadId: String, chunkIndex: UInt32, chunkData: Data, progressListener: ProgressListener?)async throws  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_fileclient_upload_chunk(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(uploadId),FfiConverterUInt32.lower(chunkIndex),FfiConverterData.lower(chunkData),FfiConverterOptionTypeProgressListener.lower(progressListener)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
 open func uploadFileWithMetadata(fileData: Data, filename: String, metadata: [String: String]?, progressListener: ProgressListener?)throws  -> String {
@@ -13563,7 +13681,7 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_connectionstatelistener_on_state_change() != 55127) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_abort_chunked_upload() != 19558) {
+    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_abort_chunked_upload() != 57941) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_fileclient_app_id() != 46967) {
@@ -13572,16 +13690,16 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_fileclient_calculate_file_checksum() != 15068) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_cancel_operation() != 55011) {
+    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_cancel_operation() != 11850) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_fileclient_complete_chunked_upload() != 35981) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_copy_file() != 58707) {
+    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_copy_file() != 25596) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_delete_file() != 42120) {
+    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_delete_file() != 43078) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_fileclient_download_range() != 63582) {
@@ -13596,22 +13714,22 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_fileclient_generate_file_id() != 14043) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_get_active_operations() != 7409) {
+    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_get_active_operations() != 40190) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_get_file_info() != 7241) {
+    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_get_file_info() != 52249) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_get_operation_status() != 26258) {
+    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_get_operation_status() != 9040) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_list_files() != 2877) {
+    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_list_files() != 26591) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_pause_operation() != 41661) {
+    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_pause_operation() != 23822) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_resume_operation() != 51925) {
+    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_resume_operation() != 45378) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_fileclient_set_app_id() != 24066) {
@@ -13620,13 +13738,13 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_fileclient_set_file_operation_listener() != 41297) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_start_chunked_upload() != 33300) {
+    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_start_chunked_upload() != 44820) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_update_file_metadata() != 61343) {
+    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_update_file_metadata() != 14111) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_upload_chunk() != 30723) {
+    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_upload_chunk() != 31843) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_fileclient_upload_file_with_metadata() != 46455) {

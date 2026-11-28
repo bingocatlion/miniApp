@@ -45,6 +45,7 @@
   - 文件传输和资源任务共享队列执行器。IM 接收循环及 QTS 确认采用跟随各自生命周期的异步执行器。Redb 存储和 CDN 校验测试直接异步等待。原生默认、IM/P2P 与 SQLite、Chrome WASM 均通过，UniFFI 的 IM 构建通过。 [回归记录](../../../docs/bugfix/BugFix-20261129-sdk-async-local-workers.md)
 - [ ] 3.3 绑定 `auth.rs`、`file.rs`、`helpers.rs`、`platform.rs` 改为 UniFFI `[Async]` 导出；验证该目录 `block_on` 零命中、`auth_property_tests` / `file_property_tests` 绿
   - 认证初始化及状态操作已接入 UniFFI 异步路径，Swift 和 Kotlin 均提供 `AuthManager.create`。同步构造只装配本地配置。认证源码中无 `block_on`，文件、SDK 辅助方法及平台入口继续迁移。 [认证回归](../../../docs/bugfix/BugFix-20261129-uniffi-async-auth.md)
+  - `FileClient` 本地元数据、分片登记、暂停和恢复等控制方法已改异步。文件网络请求、分片提交和 `FileManager` 继续迁移。 [本地文件回归](../../../docs/bugfix/BugFix-20261129-uniffi-async-file-state.md)
 - [ ] 3.4 绑定 `messaging/*`、`messaging.rs`、`p2p.rs`、`p2p_discovery.rs` 改异步；验证 `sdk/bindings-ffi/src` 全目录 `block_on` 零命中、`messaging_property_tests` / `p2p_property_tests` 绿
 - [x] 3.5 删除 `api_client.rs` 同步 `ureq` 路径与 `ureq` 依赖；验证 `cargo tree -i ureq` 在默认与 `im,p2p` 组合均为空
   - 已将原生文件配置接到异步 Reqwest，实现原生 `HttpClient`。回环验证取消关闭连接、成功配置保留、错误映射与拒绝重定向。 [回归记录](../../../docs/bugfix/BugFix-20261129-file-config-request-cancellation.md)
