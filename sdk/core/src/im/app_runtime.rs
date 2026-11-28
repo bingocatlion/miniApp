@@ -84,6 +84,15 @@ impl PartialEq for AppImConfig {
     }
 }
 
+/// Requested encryption mode for an application IM channel.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ImEncryption {
+    /// The supported PLAIN message envelope.
+    Plain,
+    /// End-to-end encryption reserved for a future release.
+    E2ee,
+}
+
 /// Authorized IM runtime for one container.
 pub struct AppImSession {
     runtime: ProtocolClientRuntime,
@@ -184,8 +193,22 @@ impl AccountSendQueue for AppImSession {
 }
 
 impl AppSession {
-    /// Opens or reuses the v2 IM channel for this admitted application container.
+    /// Opens or reuses the PLAIN Wire2 channel for this admitted application container.
     pub async fn im(&self) -> SdkResult<Arc<AppImSession>> {
+        self.im_with_encryption(ImEncryption::Plain).await
+    }
+
+    /// Opens the application IM channel with the requested encryption mode.
+    ///
+    /// E2EE is reserved and returns 9012 before opening or reusing a channel.
+    pub async fn im_with_encryption(
+        &self,
+        encryption: ImEncryption,
+    ) -> SdkResult<Arc<AppImSession>> {
+        if encryption == ImEncryption::E2ee {
+            tracing::debug!(?encryption, "application IM channel encryption unavailable");
+            return Err(encryption_disabled());
+        }
         let (sdk, slot) = self.im_context()?;
         let tokens = self.token_provider(&["im.session"])?;
         let _connect = slot.connect.lock().await;

@@ -1139,12 +1139,32 @@ async fn exercise_bound_platform_credentials(
                 (initial.connection, initial.im),
                 (Connection::Offline, Im::Disabled)
             );
+            use mp_sdk_core::im::app_runtime::ImEncryption;
+            assert_eq!(
+                bound
+                    .im_with_encryption(ImEncryption::E2ee)
+                    .await
+                    .err()
+                    .unwrap()
+                    .error_code(),
+                9012
+            );
+            assert_eq!(events.current().unwrap(), initial);
             let (im, opening) = tokio::join!(
-                bound.im(),
+                bound.im_with_encryption(ImEncryption::Plain),
                 wait_for_readiness_event(&mut events, Connection::Connecting, Im::Syncing),
             );
             assert_eq!(opening.capabilities, ["im"]);
             let im = im.unwrap();
+            assert_eq!(
+                bound
+                    .im_with_encryption(ImEncryption::E2ee)
+                    .await
+                    .err()
+                    .unwrap()
+                    .error_code(),
+                9012
+            );
             let second = bound.im().await.unwrap();
             assert!(Arc::ptr_eq(&im, &second));
             let runtime = im.runtime().unwrap().clone();

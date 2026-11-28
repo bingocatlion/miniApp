@@ -134,7 +134,7 @@
   - Wire2 快照提交使用同一认证连接已收到的 PTS 和 SEQ。真实 WebSocket 测试让 WAKEUP 持有首屏同步，同时在快照响应前排入 PUSH，验证首个会话事件即包含最新消息、未读数和置顶。
 
 - [ ] 9.6 `encryption=e2ee` 返回 9012；验证单测通过
-  - Rust `AppImSession.send` 拒绝 sealed 批次，真实应用会话合同断言 9012。宿主公开入口仍需对应门禁。
+  - Rust `AppSession::im_with_encryption` 对 `E2ee` 返回 9012。真实 WSS 合同覆盖首次连接前、已有 PLAIN 会话时的拒绝，以及显式 `Plain` 与原 `im()` 的同票据复用。发送阶段仍拒绝 sealed 批次。其他宿主绑定继续跟踪。
 - [ ] 9.7 `ImClient.register_push_token(provider, token)` 与 `on_host_logout` 注销，Kotlin / Swift / Dart 暴露该接口；验证登记后服务端设备 token 存在、登出后删除。依赖：f5 任务 5.4
   - Rust `SdkApi` 已实现标准推送通道登记、按当前 Wire2 身份和端点版本解绑，覆盖受限 PostgreSQL 的单账号换绑与登出回归。Swift、Kotlin 和 Dart 已导出 `ImClient` 的设备令牌登记与宿主退出方法。原生 `ImClient` 和实际 Dart FFI 在受限 PostgreSQL 与 Wire2 验证单账号登记、换绑及退出后解绑。宿主多账号、平台 `AppSession.im()` 和公开 RPC 继续按本项验收。
   - 原生两个账号与 Dart 搭配原生账号均完成顺序登记、换绑和逐账号退出。退出时按服务端当前设备状态解绑，即使本账号缺少登记记录。继续验证并发登记与退出，接入平台 `AppSession.im()` 和公开 RPC。
