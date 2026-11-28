@@ -23,7 +23,7 @@ const TEST_USERNAME: &str = "testuser2";
 const TEST_PASSWORD: &str = "test123";
 
 /// 登录获取 token
-fn login() -> Result<String> {
+async fn login() -> Result<String> {
     use mp_sdk_core::api_client::SimpleHttpClient;
     use serde::{Deserialize, Serialize};
 
@@ -55,7 +55,7 @@ fn login() -> Result<String> {
         password: TEST_PASSWORD.to_string(),
     };
 
-    let response = client.post_json(&url, &request)?;
+    let response = client.post_json(&url, &request).await?;
     let body = String::from_utf8(response.body)
         .map_err(|e| SdkError::Parse(format!("响应编码错误: {}", e)))?;
 
@@ -93,10 +93,10 @@ fn generate_filename(prefix: &str) -> String {
 mod standard_single_upload {
     use super::*;
 
-    #[test]
+    #[tokio::test]
     #[ignore = "TODO(S3, recorded): live integration test - needs a running backend at 127.0.0.1:8080 (Mp run-real-backend-tests.sh, plus MinIO for S3 cases); wire to crates/backend serve via scripts/migrate/test-env.sh"]
-    fn t1_single_upload_encrypted() {
-        let token = login().expect("Login failed");
+    async fn t1_single_upload_encrypted() {
+        let token = login().await.expect("Login failed");
         let client = FileClient::with_auth(BASE_URL.to_string(), token);
 
         let data = generate_test_data(1024 * 100); // 100KB
@@ -115,6 +115,7 @@ mod standard_single_upload {
                 EncryptType::AesGcm,
                 Some(&key),
             )
+            .await
             .expect("Upload failed");
 
         println!("  ✓ Upload success");
@@ -123,6 +124,7 @@ mod standard_single_upload {
         // 2. Download
         let download_res = client
             .download_from_bucket(&upload_res.file_id, PRIVATE_BUCKET, Some(&key))
+            .await
             .expect("Download failed");
 
         println!("  ✓ Download success");
@@ -131,10 +133,10 @@ mod standard_single_upload {
         println!("  ✓ Data verification passed");
     }
 
-    #[test]
+    #[tokio::test]
     #[ignore = "TODO(S3, recorded): live integration test - needs a running backend at 127.0.0.1:8080 (Mp run-real-backend-tests.sh, plus MinIO for S3 cases); wire to crates/backend serve via scripts/migrate/test-env.sh"]
-    fn t2_single_upload_unencrypted() {
-        let token = login().expect("Login failed");
+    async fn t2_single_upload_unencrypted() {
+        let token = login().await.expect("Login failed");
         let client = FileClient::with_auth(BASE_URL.to_string(), token);
 
         let mut data = generate_test_data(1024 * 100); // 100KB
@@ -158,6 +160,7 @@ mod standard_single_upload {
         // 1. Upload
         let upload_res = client
             .upload(&data, &filename, PUBLIC_BUCKET, EncryptType::None, None)
+            .await
             .expect("Upload failed");
 
         println!("  ✓ Upload success");
@@ -166,6 +169,7 @@ mod standard_single_upload {
         // 2. Download
         let download_res = client
             .download_from_bucket(&upload_res.file_id, PUBLIC_BUCKET, None)
+            .await
             .expect("Download failed");
 
         println!("  ✓ Download success");
@@ -183,10 +187,10 @@ mod standard_single_upload {
 mod standard_multipart_upload {
     use super::*;
 
-    #[test]
+    #[tokio::test]
     #[ignore = "TODO(S3, recorded): live integration test - needs a running backend at 127.0.0.1:8080 (Mp run-real-backend-tests.sh, plus MinIO for S3 cases); wire to crates/backend serve via scripts/migrate/test-env.sh"]
-    fn t3_multipart_upload_encrypted() {
-        let token = login().expect("Login failed");
+    async fn t3_multipart_upload_encrypted() {
+        let token = login().await.expect("Login failed");
         let client = FileClient::with_auth(BASE_URL.to_string(), token.clone());
 
         // 11MB data
@@ -208,6 +212,7 @@ mod standard_multipart_upload {
             EncryptType::AesGcm,
             Some(token),
         )
+        .await
         .expect("Init failed")
         .with_encryption_key(&key_str);
 
@@ -218,16 +223,18 @@ mod standard_multipart_upload {
         for (i, chunk) in chunks.iter().enumerate() {
             uploader
                 .upload_part((i + 1) as i32, chunk)
+                .await
                 .expect("Upload part failed");
         }
 
         // 3. Complete
-        let complete_res = uploader.complete().expect("Complete failed");
+        let complete_res = uploader.complete().await.expect("Complete failed");
         println!("  ✓ Upload completed");
 
         // 4. Download
         let download_res = client
             .download_from_bucket(&complete_res.file_id, PRIVATE_BUCKET, Some(&key))
+            .await
             .expect("Download failed");
 
         assert_eq!(download_res.data.len(), total_size);
@@ -235,10 +242,10 @@ mod standard_multipart_upload {
         println!("  ✓ Data verification passed");
     }
 
-    #[test]
+    #[tokio::test]
     #[ignore = "TODO(S3, recorded): live integration test - needs a running backend at 127.0.0.1:8080 (Mp run-real-backend-tests.sh, plus MinIO for S3 cases); wire to crates/backend serve via scripts/migrate/test-env.sh"]
-    fn t4_multipart_upload_unencrypted() {
-        let token = login().expect("Login failed");
+    async fn t4_multipart_upload_unencrypted() {
+        let token = login().await.expect("Login failed");
         let client = FileClient::with_auth(BASE_URL.to_string(), token.clone());
 
         let total_size = 6 * 1024 * 1024;
@@ -257,6 +264,7 @@ mod standard_multipart_upload {
             EncryptType::None,
             Some(token),
         )
+        .await
         .expect("Init failed");
 
         // 2. Upload parts
@@ -266,16 +274,18 @@ mod standard_multipart_upload {
         for (i, chunk) in chunks.iter().enumerate() {
             uploader
                 .upload_part((i + 1) as i32, chunk)
+                .await
                 .expect("Upload part failed");
         }
 
         // 3. Complete
-        let complete_res = uploader.complete().expect("Complete failed");
+        let complete_res = uploader.complete().await.expect("Complete failed");
         println!("  ✓ Upload completed");
 
         // 4. Download
         let download_res = client
             .download(&complete_res.file_id, None)
+            .await
             .expect("Download failed");
 
         assert_eq!(download_res.data.len(), total_size);

@@ -29,7 +29,7 @@ const TEST_USERNAME: &str = "testuser2";
 const TEST_PASSWORD: &str = "test123";
 
 /// 登录获取 token
-fn login() -> Result<String> {
+async fn login() -> Result<String> {
     use mp_sdk_core::api_client::SimpleHttpClient;
     use serde::{Deserialize, Serialize};
 
@@ -59,7 +59,7 @@ fn login() -> Result<String> {
         password: TEST_PASSWORD.to_string(),
     };
 
-    let response = client.post_json(&url, &request)?;
+    let response = client.post_json(&url, &request).await?;
     let body = String::from_utf8(response.body)
         .map_err(|e| SdkError::Parse(format!("响应编码错误: {}", e)))?;
 
@@ -111,12 +111,12 @@ fn generate_test_key() -> Vec<u8> {
 mod basic_multipart_upload {
     use super::*;
 
-    #[test]
+    #[tokio::test]
     #[ignore = "TODO(S3, recorded): live integration test - needs a running backend at 127.0.0.1:8080 (Mp run-real-backend-tests.sh, plus MinIO for S3 cases); wire to crates/backend serve via scripts/migrate/test-env.sh"]
-    fn t3_1_init_multipart_upload() {
+    async fn t3_1_init_multipart_upload() {
         println!("T3-1: 初始化分片上传 (15MB 文件)");
 
-        let token = login().expect("登录失败");
+        let token = login().await.expect("登录失败");
         println!("  ✓ 登录成功");
 
         let filename = generate_filename();
@@ -134,7 +134,8 @@ mod basic_multipart_upload {
             total_size,
             EncryptType::None,
             Some(token),
-        );
+        )
+        .await;
 
         assert!(uploader.is_ok(), "初始化分片上传失败: {:?}", uploader.err());
         let uploader = uploader.unwrap();
@@ -148,12 +149,12 @@ mod basic_multipart_upload {
         assert_eq!(uploader.total_parts(), 3, "15MB 应该分成 3 个分片");
     }
 
-    #[test]
+    #[tokio::test]
     #[ignore = "TODO(S3, recorded): live integration test - needs a running backend at 127.0.0.1:8080 (Mp run-real-backend-tests.sh, plus MinIO for S3 cases); wire to crates/backend serve via scripts/migrate/test-env.sh"]
-    fn t3_2_to_t3_5_upload_parts_and_complete() {
+    async fn t3_2_to_t3_5_upload_parts_and_complete() {
         println!("T3-2 ~ T3-5: 分片上传流程");
 
-        let token = login().expect("登录失败");
+        let token = login().await.expect("登录失败");
         println!("  ✓ 登录成功");
 
         let filename = generate_filename();
@@ -174,6 +175,7 @@ mod basic_multipart_upload {
             EncryptType::None,
             Some(token),
         )
+        .await
         .expect("初始化分片上传失败");
 
         let file_id = uploader.file_id().to_string();
@@ -194,7 +196,7 @@ mod basic_multipart_upload {
                 chunk.len()
             );
 
-            let part_result = uploader.upload_part(part_number, chunk);
+            let part_result = uploader.upload_part(part_number, chunk).await;
             assert!(
                 part_result.is_ok(),
                 "上传分片 {} 失败: {:?}",
@@ -214,7 +216,7 @@ mod basic_multipart_upload {
 
         // 完成分片上传
         println!("  完成分片上传...");
-        let complete_result = uploader.complete();
+        let complete_result = uploader.complete().await;
 
         assert!(
             complete_result.is_ok(),
@@ -228,12 +230,12 @@ mod basic_multipart_upload {
         println!("    存储路径: {}", complete_response.storage_path);
     }
 
-    #[test]
+    #[tokio::test]
     #[ignore = "TODO(S3, recorded): live integration test - needs a running backend at 127.0.0.1:8080 (Mp run-real-backend-tests.sh, plus MinIO for S3 cases); wire to crates/backend serve via scripts/migrate/test-env.sh"]
-    fn t3_6_download_multipart_uploaded_file() {
+    async fn t3_6_download_multipart_uploaded_file() {
         println!("T3-6: 下载分片上传的文件");
 
-        let token = login().expect("登录失败");
+        let token = login().await.expect("登录失败");
         println!("  ✓ 登录成功");
 
         let client = FileClient::with_auth(BASE_URL.to_string(), token.clone());
@@ -254,6 +256,7 @@ mod basic_multipart_upload {
             EncryptType::None,
             Some(token),
         )
+        .await
         .expect("初始化失败");
 
         let file_id = uploader.file_id().to_string();
@@ -261,14 +264,15 @@ mod basic_multipart_upload {
         // 使用 upload_all 上传所有分片
         uploader
             .upload_all(&original_data)
+            .await
             .expect("上传所有分片失败");
-        let complete_response = uploader.complete().expect("完成上传失败");
+        let complete_response = uploader.complete().await.expect("完成上传失败");
 
         println!("  ✓ 分片上传完成");
         println!("    文件ID: {}", complete_response.file_id);
 
         // 下载并验证
-        let download_result = client.download(&file_id, None);
+        let download_result = client.download(&file_id, None).await;
         assert!(
             download_result.is_ok(),
             "下载失败: {:?}",
@@ -292,12 +296,12 @@ mod basic_multipart_upload {
         println!("    MD5: {}", original_md5);
     }
 
-    #[test]
+    #[tokio::test]
     #[ignore = "TODO(S3, recorded): live integration test - needs a running backend at 127.0.0.1:8080 (Mp run-real-backend-tests.sh, plus MinIO for S3 cases); wire to crates/backend serve via scripts/migrate/test-env.sh"]
-    fn t3_7_upload_all_convenience_method() {
+    async fn t3_7_upload_all_convenience_method() {
         println!("T3-7: upload_all 一键分片上传");
 
-        let token = login().expect("登录失败");
+        let token = login().await.expect("登录失败");
         println!("  ✓ 登录成功");
 
         let filename = generate_filename();
@@ -317,13 +321,14 @@ mod basic_multipart_upload {
             EncryptType::None,
             Some(token),
         )
+        .await
         .expect("初始化失败");
 
         println!("  文件ID: {}", uploader.file_id());
         println!("  预计分片数: {}", uploader.total_parts());
 
         // 一键上传所有分片
-        let upload_result = uploader.upload_all(&data);
+        let upload_result = uploader.upload_all(&data).await;
         assert!(
             upload_result.is_ok(),
             "upload_all 失败: {:?}",
@@ -334,7 +339,7 @@ mod basic_multipart_upload {
         println!("    已上传分片数: {}", uploader.uploaded_count());
 
         // 完成上传
-        let complete_result = uploader.complete();
+        let complete_result = uploader.complete().await;
         assert!(
             complete_result.is_ok(),
             "完成上传失败: {:?}",
@@ -344,12 +349,12 @@ mod basic_multipart_upload {
         println!("  ✓ 分片上传完成");
     }
 
-    #[test]
+    #[tokio::test]
     #[ignore = "TODO(S3, recorded): live integration test - needs a running backend at 127.0.0.1:8080 (Mp run-real-backend-tests.sh, plus MinIO for S3 cases); wire to crates/backend serve via scripts/migrate/test-env.sh"]
-    fn t3_8_abort_multipart_upload() {
+    async fn t3_8_abort_multipart_upload() {
         println!("T3-8: 取消分片上传");
 
-        let token = login().expect("登录失败");
+        let token = login().await.expect("登录失败");
         println!("  ✓ 登录成功");
 
         let filename = generate_filename();
@@ -364,6 +369,7 @@ mod basic_multipart_upload {
             EncryptType::None,
             Some(token),
         )
+        .await
         .expect("初始化失败");
 
         let file_id = uploader.file_id().to_string();
@@ -374,12 +380,15 @@ mod basic_multipart_upload {
 
         // 上传一个分片
         let part_data = generate_test_data(DEFAULT_CHUNK_SIZE);
-        uploader.upload_part(1, &part_data).expect("上传分片失败");
+        uploader
+            .upload_part(1, &part_data)
+            .await
+            .expect("上传分片失败");
 
         println!("  ✓ 上传了 1 个分片");
 
         // 取消上传
-        let abort_result = uploader.abort();
+        let abort_result = uploader.abort().await;
         assert!(
             abort_result.is_ok(),
             "取消上传失败: {:?}",
@@ -398,12 +407,12 @@ mod basic_multipart_upload {
 mod encrypted_multipart_upload {
     use super::*;
 
-    #[test]
+    #[tokio::test]
     #[ignore = "TODO(S3, recorded): live integration test - needs a running backend at 127.0.0.1:8080 (Mp run-real-backend-tests.sh, plus MinIO for S3 cases); wire to crates/backend serve via scripts/migrate/test-env.sh"]
-    fn t4_1_to_t4_3_aes_gcm_encrypted_multipart() {
+    async fn t4_1_to_t4_3_aes_gcm_encrypted_multipart() {
         println!("T4-1 ~ T4-3: 分片加密上传 (AES-GCM)");
 
-        let token = login().expect("登录失败");
+        let token = login().await.expect("登录失败");
         println!("  ✓ 登录成功");
 
         let client = FileClient::with_auth(BASE_URL.to_string(), token.clone());
@@ -433,20 +442,24 @@ mod encrypted_multipart_upload {
             EncryptType::AesGcm,
             Some(token),
         )
+        .await
         .expect("初始化失败");
 
         let file_id = uploader.file_id().to_string();
         println!("  文件ID: {}", file_id);
 
         // 上传所有分片
-        uploader.upload_all(&encrypted_data).expect("上传分片失败");
-        let complete_response = uploader.complete().expect("完成上传失败");
+        uploader
+            .upload_all(&encrypted_data)
+            .await
+            .expect("上传分片失败");
+        let complete_response = uploader.complete().await.expect("完成上传失败");
 
         println!("  ✓ 加密分片上传完成");
         println!("    最终文件ID: {}", complete_response.file_id);
 
         // 下载并解密
-        let download_result = client.download(&file_id, Some(&key));
+        let download_result = client.download(&file_id, Some(&key)).await;
         assert!(
             download_result.is_ok(),
             "下载解密失败: {:?}",
@@ -463,12 +476,12 @@ mod encrypted_multipart_upload {
         println!("  ✓ 数据完整性验证通过");
     }
 
-    #[test]
+    #[tokio::test]
     #[ignore = "TODO(S3, recorded): live integration test - needs a running backend at 127.0.0.1:8080 (Mp run-real-backend-tests.sh, plus MinIO for S3 cases); wire to crates/backend serve via scripts/migrate/test-env.sh"]
-    fn t4_4_chacha20_encrypted_multipart() {
+    async fn t4_4_chacha20_encrypted_multipart() {
         println!("T4-4: 分片加密上传 (ChaCha20)");
 
-        let token = login().expect("登录失败");
+        let token = login().await.expect("登录失败");
         println!("  ✓ 登录成功");
 
         let client = FileClient::with_auth(BASE_URL.to_string(), token.clone());
@@ -497,17 +510,24 @@ mod encrypted_multipart_upload {
             EncryptType::ChaCha20,
             Some(token),
         )
+        .await
         .expect("初始化失败");
 
         let file_id = uploader.file_id().to_string();
 
-        uploader.upload_all(&encrypted_data).expect("上传失败");
-        uploader.complete().expect("完成失败");
+        uploader
+            .upload_all(&encrypted_data)
+            .await
+            .expect("上传失败");
+        uploader.complete().await.expect("完成失败");
 
         println!("  ✓ 分片上传完成");
 
         // 下载解密
-        let downloaded = client.download(&file_id, Some(&key)).expect("下载失败");
+        let downloaded = client
+            .download(&file_id, Some(&key))
+            .await
+            .expect("下载失败");
 
         assert_eq!(downloaded.data, original_data);
         println!("  ✓ ChaCha20 解密验证通过");
@@ -524,12 +544,12 @@ mod concurrent_multipart {
     use std::sync::Arc;
     use std::thread;
 
-    #[test]
+    #[tokio::test]
     #[ignore = "TODO(S3, recorded): live integration test - needs a running backend at 127.0.0.1:8080 (Mp run-real-backend-tests.sh, plus MinIO for S3 cases); wire to crates/backend serve via scripts/migrate/test-env.sh"]
-    fn t7_3_large_file_multipart_performance() {
+    async fn t7_3_large_file_multipart_performance() {
         println!("T7-3: 大文件分片上传性能测试 (50MB)");
 
-        let token = login().expect("登录失败");
+        let token = login().await.expect("登录失败");
         println!("  ✓ 登录成功");
 
         let filename = generate_filename();
@@ -549,12 +569,13 @@ mod concurrent_multipart {
             EncryptType::None,
             Some(token),
         )
+        .await
         .expect("初始化失败");
 
         println!("  预计分片数: {}", uploader.total_parts());
 
-        uploader.upload_all(&data).expect("上传失败");
-        uploader.complete().expect("完成失败");
+        uploader.upload_all(&data).await.expect("上传失败");
+        uploader.complete().await.expect("完成失败");
 
         let elapsed = start.elapsed();
         let speed = (total_size as f64) / elapsed.as_secs_f64() / 1024.0 / 1024.0;
@@ -573,12 +594,12 @@ mod concurrent_multipart {
 mod edge_cases {
     use super::*;
 
-    #[test]
+    #[tokio::test]
     #[ignore = "TODO(S3, recorded): live integration test - needs a running backend at 127.0.0.1:8080 (Mp run-real-backend-tests.sh, plus MinIO for S3 cases); wire to crates/backend serve via scripts/migrate/test-env.sh"]
-    fn test_small_file_single_part() {
+    async fn test_small_file_single_part() {
         println!("边界测试: 小文件分片上传 (1MB < 分片大小)");
 
-        let token = login().expect("登录失败");
+        let token = login().await.expect("登录失败");
         println!("  ✓ 登录成功");
 
         let filename = generate_filename();
@@ -595,22 +616,23 @@ mod edge_cases {
             EncryptType::None,
             Some(token),
         )
+        .await
         .expect("初始化失败");
 
         assert_eq!(uploader.total_parts(), 1, "1MB 文件应该只有 1 个分片");
 
-        uploader.upload_all(&data).expect("上传失败");
-        uploader.complete().expect("完成失败");
+        uploader.upload_all(&data).await.expect("上传失败");
+        uploader.complete().await.expect("完成失败");
 
         println!("  ✓ 小文件单分片上传成功");
     }
 
-    #[test]
+    #[tokio::test]
     #[ignore = "TODO(S3, recorded): live integration test - needs a running backend at 127.0.0.1:8080 (Mp run-real-backend-tests.sh, plus MinIO for S3 cases); wire to crates/backend serve via scripts/migrate/test-env.sh"]
-    fn test_exact_chunk_size_file() {
+    async fn test_exact_chunk_size_file() {
         println!("边界测试: 刚好一个分片大小 (5MB)");
 
-        let token = login().expect("登录失败");
+        let token = login().await.expect("登录失败");
         println!("  ✓ 登录成功");
 
         let filename = generate_filename();
@@ -627,22 +649,23 @@ mod edge_cases {
             EncryptType::None,
             Some(token),
         )
+        .await
         .expect("初始化失败");
 
         assert_eq!(uploader.total_parts(), 1);
 
-        uploader.upload_all(&data).expect("上传失败");
-        uploader.complete().expect("完成失败");
+        uploader.upload_all(&data).await.expect("上传失败");
+        uploader.complete().await.expect("完成失败");
 
         println!("  ✓ 边界大小文件上传成功");
     }
 
-    #[test]
+    #[tokio::test]
     #[ignore = "TODO(S3, recorded): live integration test - needs a running backend at 127.0.0.1:8080 (Mp run-real-backend-tests.sh, plus MinIO for S3 cases); wire to crates/backend serve via scripts/migrate/test-env.sh"]
-    fn test_chunk_size_plus_one() {
+    async fn test_chunk_size_plus_one() {
         println!("边界测试: 分片大小 + 1 字节");
 
-        let token = login().expect("登录失败");
+        let token = login().await.expect("登录失败");
         println!("  ✓ 登录成功");
 
         let filename = generate_filename();
@@ -659,12 +682,13 @@ mod edge_cases {
             EncryptType::None,
             Some(token),
         )
+        .await
         .expect("初始化失败");
 
         assert_eq!(uploader.total_parts(), 2, "5MB+1 应该分成 2 个分片");
 
-        uploader.upload_all(&data).expect("上传失败");
-        uploader.complete().expect("完成失败");
+        uploader.upload_all(&data).await.expect("上传失败");
+        uploader.complete().await.expect("完成失败");
 
         println!("  ✓ 边界大小 + 1 文件上传成功");
     }

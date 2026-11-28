@@ -740,6 +740,19 @@ let bytes = manager.download_file(file_id.to_owned(), encryption_key, None).awai
 
 仅需要在内存里管理分片时，可使用 `ResumableDownloader::download_next_chunk().await` 或 `download_all().await`。这两个方法会核对服务端总长度，`get_raw_data` 组装缓存字节。
 
+#### 原生整文件与上传
+
+原生 `FileClient` 的网络方法均为异步，包括普通或预签名下载、表单上传及删除。`MultipartUploader` 和 `DirectS3MultipartUploader` 的创建会话、传输分片和提交回执均需等待。`MultipartUploader::resume` 读取调用方已有的会话和回执，是本地操作。
+
+```rust
+let uploaded = client
+    .upload(bytes, "photo.jpg", "public", mp_sdk_core::file_models::EncryptType::None, None)
+    .await?;
+let downloaded = client.download(&uploaded.file_id, None).await?;
+```
+
+Bearer 和 `X-App-Id` 用于文件 API。对象存储请求使用服务返回的预签名地址，并将实际分片 ETag 用于确认。异步客户端返回重定向状态，由宿主配置最终地址。取消 `FileManager` 的分片上传会关闭在途 HTTP，请求重试时沿用已有会话和已经登记的 ETag。
+
 原生宿主使用 `resume_file_resource_task` 恢复缓存文件上传。SDK 检查本地缓存内容和记录长度，通过原有的子任务 ID 找回已存的分片会话。已有 ETag 的分片继续复用，恢复沿用原任务名额。旧实例观察到的相同暂停快照不会覆盖新进度。
 
 原生宿主可以按 `SdkError::error_code()` 识别 `FileManager::enqueue_upload_file` 的限额错误。

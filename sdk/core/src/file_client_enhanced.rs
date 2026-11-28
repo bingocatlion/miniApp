@@ -137,7 +137,7 @@ impl EnhancedFileClient {
     /// - At start: (0, total)
     /// - During transfer: every 64KB or every 100ms
     /// - At completion: (total, total)
-    pub fn upload_with_progress(
+    pub async fn upload_with_progress(
         &self,
         data: &[u8],
         filename: &str,
@@ -146,15 +146,7 @@ impl EnhancedFileClient {
         encryption_key: Option<&[u8]>,
         progress_callback: Option<Arc<dyn ProgressCallback>>,
     ) -> Result<(String, UploadResponse)> {
-        let operation_id = uuid::Uuid::new_v4().to_string();
-        let token = CancellationToken::new();
-        let mut cancel_rx = token.subscribe();
-
-        // Register operation
-        {
-            let mut ops = self.operations.lock().unwrap();
-            ops.insert(operation_id.clone(), token);
-        }
+        let (operation, mut cancel_rx) = self.start_operation();
 
         let total = data.len() as u64;
 
@@ -165,7 +157,6 @@ impl EnhancedFileClient {
 
         // Check for cancellation
         if cancel_rx.try_recv().is_ok() {
-            self.cleanup_operation(&operation_id);
             return Err(SdkError::operation_cancelled());
         }
 
@@ -174,7 +165,12 @@ impl EnhancedFileClient {
         let key_base64 = encryption_key.map(|k| BASE64.encode(k));
 
         // Check for instant upload (秒传)
-        if let Ok(check_result) = self.inner.check_md5(bucket, &original_md5) {
+        let checked = tokio::select! {
+            biased;
+            _ = cancel_rx.recv() => return Err(SdkError::operation_cancelled()),
+            result = self.inner.check_md5(bucket, &original_md5) => result,
+        };
+        if let Ok(check_result) = checked {
             if check_result.exists {
                 if let Some(file_id) = check_result.file_id {
                     let can_instant_upload = match (&check_result.encryption_key, &key_base64) {
@@ -189,10 +185,8 @@ impl EnhancedFileClient {
                             callback.on_progress(total, total);
                         }
 
-                        self.cleanup_operation(&operation_id);
-
                         return Ok((
-                            operation_id,
+                            operation.id.clone(),
                             UploadResponse {
                                 file_id,
                                 storage_path: String::new(),
@@ -212,7 +206,6 @@ impl EnhancedFileClient {
                 let encrypted = encryptor.encrypt(data)?;
                 serialize_encrypted(&encrypted)
             } else {
-                self.cleanup_operation(&operation_id);
                 return Err(SdkError::Validation("加密类型需要提供密钥".to_string()));
             }
         } else {
@@ -229,7 +222,6 @@ impl EnhancedFileClient {
         while uploaded < total {
             // Check for cancellation
             if cancel_rx.try_recv().is_ok() {
-                self.cleanup_operation(&operation_id);
                 return Err(SdkError::operation_cancelled());
             }
 
@@ -246,17 +238,18 @@ impl EnhancedFileClient {
         }
 
         // Perform actual upload
-        let response = self
-            .inner
-            .upload(data, filename, bucket, encrypt_type, encryption_key)?;
+        let response = tokio::select! {
+            biased;
+            _ = cancel_rx.recv() => return Err(SdkError::operation_cancelled()),
+            result = self.inner.upload(data, filename, bucket, encrypt_type, encryption_key) => result?,
+        };
 
         // Report completion
         if let Some(ref callback) = progress_callback {
             callback.on_progress(total, total);
         }
 
-        self.cleanup_operation(&operation_id);
-        Ok((operation_id, response))
+        Ok((operation.id.clone(), response))
     }
 
     /// Download file with progress callback
@@ -274,7 +267,7 @@ impl EnhancedFileClient {
     /// - At start: (0, total)
     /// - During transfer: every 64KB or every 100ms
     /// - At completion: (total, total)
-    pub fn download_with_progress(
+    pub async fn download_with_progress(
         &self,
         file_id: &str,
         encryption_key: Option<&[u8]>,
@@ -286,25 +279,18 @@ impl EnhancedFileClient {
             encryption_key,
             progress_callback,
         )
+        .await
     }
 
     /// Download file from specific bucket with progress callback
-    pub fn download_from_bucket_with_progress(
+    pub async fn download_from_bucket_with_progress(
         &self,
         file_id: &str,
         bucket: &str,
         encryption_key: Option<&[u8]>,
         progress_callback: Option<Arc<dyn ProgressCallback>>,
     ) -> Result<(String, DownloadResult)> {
-        let operation_id = uuid::Uuid::new_v4().to_string();
-        let token = CancellationToken::new();
-        let mut cancel_rx = token.subscribe();
-
-        // Register operation
-        {
-            let mut ops = self.operations.lock().unwrap();
-            ops.insert(operation_id.clone(), token);
-        }
+        let (operation, mut cancel_rx) = self.start_operation();
 
         // Report initial progress (we don't know total size yet)
         if let Some(ref callback) = progress_callback {
@@ -313,14 +299,15 @@ impl EnhancedFileClient {
 
         // Check for cancellation
         if cancel_rx.try_recv().is_ok() {
-            self.cleanup_operation(&operation_id);
             return Err(SdkError::operation_cancelled());
         }
 
         // Download the file
-        let result = self
-            .inner
-            .download_from_bucket(file_id, bucket, encryption_key)?;
+        let result = tokio::select! {
+            biased;
+            _ = cancel_rx.recv() => return Err(SdkError::operation_cancelled()),
+            result = self.inner.download_from_bucket(file_id, bucket, encryption_key) => result?,
+        };
 
         let total = result.data.len() as u64;
 
@@ -333,7 +320,6 @@ impl EnhancedFileClient {
         while downloaded < total {
             // Check for cancellation
             if cancel_rx.try_recv().is_ok() {
-                self.cleanup_operation(&operation_id);
                 return Err(SdkError::operation_cancelled());
             }
 
@@ -354,8 +340,7 @@ impl EnhancedFileClient {
             callback.on_progress(total, total);
         }
 
-        self.cleanup_operation(&operation_id);
-        Ok((operation_id, result))
+        Ok((operation.id.clone(), result))
     }
 
     /// Cancel an ongoing operation
@@ -378,6 +363,15 @@ impl EnhancedFileClient {
         }
     }
 
+    /// Registers a cancellation token for the lifetime of the request.
+    fn start_operation(&self) -> (ActiveOperation<'_>, broadcast::Receiver<()>) {
+        let id = uuid::Uuid::new_v4().to_string();
+        let token = CancellationToken::new();
+        let receiver = token.subscribe();
+        self.operations.lock().unwrap().insert(id.clone(), token);
+        (ActiveOperation { client: self, id }, receiver)
+    }
+
     /// Clean up operation from tracking
     fn cleanup_operation(&self, operation_id: &str) {
         let mut ops = self.operations.lock().unwrap();
@@ -387,6 +381,21 @@ impl EnhancedFileClient {
     /// Get the number of active operations
     pub fn active_operations_count(&self) -> usize {
         self.operations.lock().unwrap().len()
+    }
+}
+
+/// Removes the request from the registry on success, failure, or cancellation.
+#[cfg(not(target_arch = "wasm32"))]
+struct ActiveOperation<'a> {
+    client: &'a EnhancedFileClient,
+    id: String,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Drop for ActiveOperation<'_> {
+    /// Releases the cancellation token when the enclosing future ends.
+    fn drop(&mut self) {
+        self.client.cleanup_operation(&self.id);
     }
 }
 

@@ -285,3 +285,4 @@
 | 2026-11-28 | BF-20261128-66 | 日志字段表落后于 OAuth 契约 | 契约生成、日志脱敏 | 主契约生成命令没有输出日志字段表 | 同一契约 hash、PKCE 验证器脱敏、账号字段 HMAC | [详情](docs/bugfix/BugFix-20261128-log-fields-catalog-drift.md) |
 | 2026-11-29 | BF-20261129-01 | 取消文件配置刷新后连接仍被占用 | 原生 SDK 文件配置 | 同步 HTTP 放进阻塞线程后无法随调用方取消 | 回环连接关闭、配置与错误保留、重定向 | [详情](docs/bugfix/BugFix-20261129-file-config-request-cancellation.md) |
 | 2026-11-29 | BF-20261129-02 | 分片取消后仍占连接且解密重试可能返回密文 | 原生 SDK 文件下载 | 同步 HTTP 无法取消，缓存长度同时用作续传偏移及完成判断 | 回环取消、登记偏移、范围校验、同文件并发与解密重试 | [详情](docs/bugfix/BugFix-20261129-async-file-range-resume.md) |
+| 2026-11-29 | BF-20261129-03 | 整文件取消后仍占连接并遗留活动记录 | 原生 SDK 文件传输 | 同步传输继续等待，进度包装器依赖手动清理 | 回环取消、上传续传、预签名 PUT 和 ETag 确认 | [详情](docs/bugfix/BugFix-20261129-async-file-http-migration.md) |

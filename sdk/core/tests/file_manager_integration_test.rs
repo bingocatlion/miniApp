@@ -20,7 +20,7 @@ const TEST_USERNAME: &str = "testuser2";
 const TEST_PASSWORD: &str = "test123456"; // Must be >= 6 chars
 
 /// Register helper
-fn register() -> Result<()> {
+async fn register() -> Result<()> {
     use mp_sdk_core::api_client::SimpleHttpClient;
     use serde::{Deserialize, Serialize};
 
@@ -41,7 +41,7 @@ fn register() -> Result<()> {
         password_confirm: TEST_PASSWORD.to_string(),
     };
 
-    let response = client.post_json(&url, &request)?;
+    let response = client.post_json(&url, &request).await?;
     // We don't care about the response body unless it's a network error which post_json handles?
     // Actually post_json returns Response struct.
     // If status is 201 Created -> OK.
@@ -51,7 +51,7 @@ fn register() -> Result<()> {
 }
 
 /// Login helper
-fn login() -> Result<String> {
+async fn login() -> Result<String> {
     use mp_sdk_core::api_client::SimpleHttpClient;
     use serde::{Deserialize, Serialize};
 
@@ -83,7 +83,7 @@ fn login() -> Result<String> {
         password: TEST_PASSWORD.to_string(),
     };
 
-    let response = client.post_json(&url, &request)?;
+    let response = client.post_json(&url, &request).await?;
     let body = String::from_utf8(response.body)
         .map_err(|e| SdkError::Parse(format!("Response Encoding Error: {}", e)))?;
     println!("DEBUG Login Response Body: {}", body);
@@ -129,11 +129,11 @@ fn generate_key() -> String {
 async fn test_file_manager_full_lifecycle() -> Result<()> {
     // 1. Setup FileManager
     // Register test user
-    let _ = register(); // Ignore errors (e.g. user already exists)
+    let _ = register().await; // Ignore errors (e.g. user already exists)
 
     // Attempt login, but if it fails (e.g. backend down), we might want to skip or fail loudly.
     // For integration tests, we usually fail loudly.
-    let token = match login() {
+    let token = match login().await {
         Ok(t) => t,
         Err(e) => {
             eprintln!(

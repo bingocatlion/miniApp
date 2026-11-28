@@ -34,7 +34,7 @@ const TEST_USERNAME: &str = "testuser2";
 const TEST_PASSWORD: &str = "test123";
 
 /// 登录获取 token
-fn login() -> Result<String> {
+async fn login() -> Result<String> {
     use mp_sdk_core::api_client::SimpleHttpClient;
     use serde::{Deserialize, Serialize};
 
@@ -66,7 +66,7 @@ fn login() -> Result<String> {
         password: TEST_PASSWORD.to_string(),
     };
 
-    let response = client.post_json(&url, &request)?;
+    let response = client.post_json(&url, &request).await?;
     let body = String::from_utf8(response.body)
         .map_err(|e| SdkError::Parse(format!("响应编码错误: {}", e)))?;
 
@@ -83,9 +83,9 @@ fn login() -> Result<String> {
 }
 
 /// 创建已登录的 FileClient
-fn create_authed_client() -> FileClient {
+async fn create_authed_client() -> FileClient {
     let mut client = FileClient::new(BASE_URL.to_string());
-    let token = login().expect("登录失败");
+    let token = login().await.expect("登录失败");
     client.set_auth_token(token);
     client
 }
@@ -112,10 +112,10 @@ fn generate_filename(prefix: &str) -> String {
 mod direct_s3_basic {
     use super::*;
 
-    #[test]
+    #[tokio::test]
     #[ignore = "TODO(S3, recorded): live integration test - needs a running backend at 127.0.0.1:8080 (Mp run-real-backend-tests.sh, plus MinIO for S3 cases); wire to crates/backend serve via scripts/migrate/test-env.sh"]
-    fn t1_upload_download_public() {
-        let client = create_authed_client();
+    async fn t1_upload_download_public() {
+        let client = create_authed_client().await;
         let data = generate_test_data(1024 * 10); // 10KB
         let filename = generate_filename("public_test");
         let md5 = calculate_md5(&data);
@@ -133,6 +133,7 @@ mod direct_s3_basic {
                 EncryptType::None,
                 None,
             )
+            .await
             .expect("Direct upload failed");
 
         println!("  ✓ Upload success");
@@ -141,6 +142,7 @@ mod direct_s3_basic {
         // 2. Direct Download
         let download_res = client
             .download_direct(&upload_res.file_id, PUBLIC_BUCKET, None)
+            .await
             .expect("Direct download failed");
 
         println!("  ✓ Download success");
@@ -149,10 +151,10 @@ mod direct_s3_basic {
         println!("  ✓ Data verification passed");
     }
 
-    #[test]
+    #[tokio::test]
     #[ignore = "TODO(S3, recorded): live integration test - needs a running backend at 127.0.0.1:8080 (Mp run-real-backend-tests.sh, plus MinIO for S3 cases); wire to crates/backend serve via scripts/migrate/test-env.sh"]
-    fn t2_upload_download_private() {
-        let client = create_authed_client();
+    async fn t2_upload_download_private() {
+        let client = create_authed_client().await;
         let data = generate_test_data(1024 * 10); // 10KB
         let filename = generate_filename("private_test");
         let md5 = calculate_md5(&data);
@@ -170,6 +172,7 @@ mod direct_s3_basic {
                 EncryptType::None,
                 None,
             )
+            .await
             .expect("Direct upload failed");
 
         println!("  ✓ Upload success");
@@ -178,6 +181,7 @@ mod direct_s3_basic {
         // 2. Direct Download
         let download_res = client
             .download_direct(&upload_res.file_id, PRIVATE_BUCKET, None)
+            .await
             .expect("Direct download failed");
 
         println!("  ✓ Download success");
@@ -195,10 +199,10 @@ mod direct_s3_basic {
 mod direct_s3_multipart {
     use super::*;
 
-    #[test]
+    #[tokio::test]
     #[ignore = "TODO(S3, recorded): live integration test - needs a running backend at 127.0.0.1:8080 (Mp run-real-backend-tests.sh, plus MinIO for S3 cases); wire to crates/backend serve via scripts/migrate/test-env.sh"]
-    fn t3_multipart_upload_public() {
-        let token = login().expect("Login failed");
+    async fn t3_multipart_upload_public() {
+        let token = login().await.expect("Login failed");
         let client = FileClient::with_auth(BASE_URL.to_string(), token.clone());
 
         // 6MB data (min part size is usually 5MB for S3, but MinIO might be flexible, let's use 6MB to be safe and split into 2 parts if possible, or just test the flow)
@@ -221,6 +225,7 @@ mod direct_s3_multipart {
             EncryptType::None,
             Some(token),
         )
+        .await
         .expect("Failed to create multipart uploader");
 
         println!("  ✓ Uploader initialized");
@@ -231,6 +236,7 @@ mod direct_s3_multipart {
         let part1_size = 5 * 1024 * 1024;
         uploader
             .upload_part(1, &data[0..part1_size])
+            .await
             .expect("Failed to upload part 1");
         println!("  ✓ Part 1 uploaded");
 
@@ -238,18 +244,21 @@ mod direct_s3_multipart {
         let part2_size = 5 * 1024 * 1024;
         uploader
             .upload_part(2, &data[part1_size..part1_size + part2_size])
+            .await
             .expect("Failed to upload part 2");
         println!("  ✓ Part 2 uploaded");
 
         // Part 3: 1MB (Remaining)
         uploader
             .upload_part(3, &data[part1_size + part2_size..])
+            .await
             .expect("Failed to upload part 3");
         println!("  ✓ Part 3 uploaded");
 
         // 3. Complete
         let complete_res = uploader
             .complete()
+            .await
             .expect("Failed to complete multipart upload");
 
         println!("  ✓ Upload completed");
@@ -258,6 +267,7 @@ mod direct_s3_multipart {
         // 4. Verify download
         let download_res = client
             .download_direct(&complete_res.file_id, PUBLIC_BUCKET, None)
+            .await
             .expect("Download failed");
 
         assert_eq!(download_res.data.len(), total_size);
@@ -270,10 +280,10 @@ mod direct_s3_multipart {
         println!("  ✓ Data verification passed");
     }
 
-    #[test]
+    #[tokio::test]
     #[ignore = "TODO(S3, recorded): live integration test - needs a running backend at 127.0.0.1:8080 (Mp run-real-backend-tests.sh, plus MinIO for S3 cases); wire to crates/backend serve via scripts/migrate/test-env.sh"]
-    fn t4_multipart_upload_encrypted() {
-        let token = login().expect("Login failed");
+    async fn t4_multipart_upload_encrypted() {
+        let token = login().await.expect("Login failed");
         let client = FileClient::with_auth(BASE_URL.to_string(), token.clone());
 
         // 11MB data
@@ -300,6 +310,7 @@ mod direct_s3_multipart {
             Some(key_base64.clone()),
             Some(token),
         )
+        .await
         .expect("Failed to create multipart uploader");
 
         println!("  ✓ Uploader initialized");
@@ -308,23 +319,27 @@ mod direct_s3_multipart {
         let part1_size = 5 * 1024 * 1024;
         uploader
             .upload_part(1, &data[0..part1_size])
+            .await
             .expect("Failed to upload part 1");
         println!("  ✓ Part 1 uploaded");
 
         let part2_size = 5 * 1024 * 1024;
         uploader
             .upload_part(2, &data[part1_size..part1_size + part2_size])
+            .await
             .expect("Failed to upload part 2");
         println!("  ✓ Part 2 uploaded");
 
         uploader
             .upload_part(3, &data[part1_size + part2_size..])
+            .await
             .expect("Failed to upload part 3");
         println!("  ✓ Part 3 uploaded");
 
         // 3. Complete
         let complete_res = uploader
             .complete()
+            .await
             .expect("Failed to complete multipart upload");
 
         println!("  ✓ Upload completed");
@@ -333,6 +348,7 @@ mod direct_s3_multipart {
         // 4. Verify download (Decryption happens automatically in SDK)
         let download_res = client
             .download_direct(&complete_res.file_id, PRIVATE_BUCKET, Some(&key))
+            .await
             .expect("Download failed");
 
         assert_eq!(download_res.data.len(), total_size);
@@ -344,10 +360,10 @@ mod direct_s3_multipart {
         println!("  ✓ Data verification passed");
     }
 
-    #[test]
+    #[tokio::test]
     #[ignore = "TODO(S3, recorded): live integration test - needs a running backend at 127.0.0.1:8080 (Mp run-real-backend-tests.sh, plus MinIO for S3 cases); wire to crates/backend serve via scripts/migrate/test-env.sh"]
-    fn t5_multipart_upload_unencrypted_private() {
-        let token = login().expect("Login failed");
+    async fn t5_multipart_upload_unencrypted_private() {
+        let token = login().await.expect("Login failed");
         let client = FileClient::with_auth(BASE_URL.to_string(), token.clone());
 
         let total_size = 6 * 1024 * 1024; // 6MB
@@ -366,23 +382,27 @@ mod direct_s3_multipart {
             EncryptType::None,
             Some(token),
         )
+        .await
         .expect("Failed to create multipart uploader");
 
         // 2. Upload parts
         let part1_size = 5 * 1024 * 1024;
         uploader
             .upload_part(1, &data[0..part1_size])
+            .await
             .expect("Part 1 failed");
         uploader
             .upload_part(2, &data[part1_size..])
+            .await
             .expect("Part 2 failed");
 
         // 3. Complete
-        let complete_res = uploader.complete().expect("Complete failed");
+        let complete_res = uploader.complete().await.expect("Complete failed");
 
         // 4. Download
         let download_res = client
             .download_direct(&complete_res.file_id, PRIVATE_BUCKET, None)
+            .await
             .expect("Download failed");
 
         assert_eq!(download_res.data.len(), total_size);

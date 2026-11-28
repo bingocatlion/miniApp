@@ -1,6 +1,6 @@
 //! HTTP客户端抽象层
 //!
-//! 原生 Reqwest 与浏览器 Fetch 实现异步传输。尚未迁移的旧接口仍用 ureq。
+//! 原生 Reqwest 与浏览器 Fetch 实现异步传输。
 
 use crate::errors::{Result, SdkError};
 use async_trait::async_trait;
@@ -9,7 +9,6 @@ use std::collections::HashMap;
 
 #[cfg(not(target_arch = "wasm32"))]
 use std::{
-    io::Read,
     sync::{Arc, OnceLock},
     time::Duration,
 };
@@ -148,201 +147,85 @@ impl ApiClient {
     }
 }
 
-/// 基于ureq库的简单HTTP客户端实现（仅在非WASM环境可用）
+/// 基于 Reqwest 的原生异步 HTTP 客户端
 #[cfg(not(target_arch = "wasm32"))]
 #[derive(Clone)]
 pub struct SimpleHttpClient {
-    agent: ureq::Agent,
     async_client: Arc<OnceLock<std::result::Result<reqwest::Client, String>>>,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 impl SimpleHttpClient {
+    /// 创建共享连接池的 HTTP 客户端。
     pub fn new() -> Self {
         Self {
-            agent: ureq::AgentBuilder::new()
-                .timeout_read(std::time::Duration::from_secs(30))
-                .timeout_write(std::time::Duration::from_secs(30))
-                .build(),
             async_client: Arc::default(),
         }
     }
 
-    /// 发送同步HTTP请求
-    pub fn request_sync(&self, request: &HttpRequest) -> Result<HttpResponse> {
-        let mut req = match request.method {
-            HttpMethod::GET => self.agent.get(&request.url),
-            HttpMethod::POST => self.agent.post(&request.url),
-            HttpMethod::PUT => self.agent.put(&request.url),
-            HttpMethod::DELETE => self.agent.delete(&request.url),
-            HttpMethod::PATCH => self.agent.request("PATCH", &request.url),
-        };
+    /// 发送 GET，保留状态、响应头和正文。
+    pub async fn get(&self, url: &str) -> Result<HttpResponse> {
+        self.request(HttpRequest::new(HttpMethod::GET, url.to_owned()))
+            .await
+    }
 
-        // 添加headers
-        for (key, value) in &request.headers {
-            req = req.set(key, value);
+    /// 发送带自定义请求头的 GET。
+    pub async fn get_with_headers(
+        &self,
+        url: &str,
+        headers: &[(&str, &str)],
+    ) -> Result<HttpResponse> {
+        let request = HttpRequest::new(HttpMethod::GET, url.to_owned());
+        check_http_status(self.request(with_headers(request, headers)).await?)
+    }
+
+    /// 发送 JSON，保留状态、响应头和正文。
+    pub async fn post_json<T: Serialize>(&self, url: &str, data: &T) -> Result<HttpResponse> {
+        let request = HttpRequest::new(HttpMethod::POST, url.to_owned()).with_json_body(data)?;
+        self.request(request).await
+    }
+
+    /// 发送 DELETE，保留状态、响应头和正文。
+    pub async fn delete(&self, url: &str) -> Result<HttpResponse> {
+        self.request(HttpRequest::new(HttpMethod::DELETE, url.to_owned()))
+            .await
+    }
+
+    /// 读取原始字节。
+    pub async fn get_bytes(&self, url: &str) -> Result<Vec<u8>> {
+        self.get_bytes_with_headers(url, &[]).await
+    }
+
+    /// 读取原始字节，失败时保留 HTTP 状态。
+    pub async fn get_bytes_with_headers(
+        &self,
+        url: &str,
+        headers: &[(&str, &str)],
+    ) -> Result<Vec<u8>> {
+        let request = HttpRequest::new(HttpMethod::GET, url.to_owned());
+        let response = self.request(with_headers(request, headers)).await?;
+        if !response.is_success() {
+            return Err(SdkError::network(format!(
+                "GET 请求失败: HTTP {}",
+                response.status
+            )));
         }
-
-        // 发送请求
-        let response = if let Some(body) = &request.body {
-            req.send_bytes(body)
-        } else {
-            req.call()
-        };
-
-        match response {
-            Ok(resp) => {
-                let status = resp.status();
-                let mut headers = HashMap::new();
-
-                // 读取常见headers
-                for name in ["content-type", "content-length", "authorization"] {
-                    if let Some(value) = resp.header(name) {
-                        headers.insert(name.to_string(), value.to_string());
-                    }
-                }
-
-                // 读取body
-                let body = resp
-                    .into_string()
-                    .map_err(|e| SdkError::network(format!("Failed to read response body: {}", e)))?
-                    .into_bytes();
-
-                Ok(HttpResponse {
-                    status,
-                    headers,
-                    body,
-                })
-            }
-            Err(ureq::Error::Status(code, resp)) => {
-                let body = resp.into_string().unwrap_or_default().into_bytes();
-                Ok(HttpResponse {
-                    status: code,
-                    headers: HashMap::new(),
-                    body,
-                })
-            }
-            Err(e) => Err(SdkError::network(format!("HTTP request failed: {}", e))),
-        }
+        Ok(response.body)
     }
 
-    /// GET请求便捷方法
-    pub fn get(&self, url: &str) -> Result<HttpResponse> {
-        let request = HttpRequest::new(HttpMethod::GET, url.to_string());
-        self.request_sync(&request)
-    }
-
-    /// GET请求便捷方法（带自定义 headers）
-    pub fn get_with_headers(&self, url: &str, headers: &[(&str, &str)]) -> Result<HttpResponse> {
-        let mut request = self.agent.get(url);
-
-        for (key, value) in headers {
-            request = request.set(key, value);
-        }
-
-        let response = request.call().map_err(|e| match e {
-            ureq::Error::Status(code, resp) => {
-                let body = resp.into_string().unwrap_or_default();
-                SdkError::Api {
-                    code: code as i32,
-                    message: body,
-                }
-            }
-            e => SdkError::network(format!("GET请求失败: {}", e)),
-        })?;
-
-        let status = response.status();
-        let body = response
-            .into_string()
-            .map_err(|e| SdkError::network(format!("读取响应失败: {}", e)))?
-            .into_bytes();
-
-        Ok(HttpResponse {
-            status,
-            headers: HashMap::new(),
-            body,
-        })
-    }
-
-    /// POST JSON请求便捷方法
-    pub fn post_json<T: Serialize>(&self, url: &str, data: &T) -> Result<HttpResponse> {
-        let request = HttpRequest::new(HttpMethod::POST, url.to_string()).with_json_body(data)?;
-        self.request_sync(&request)
-    }
-
-    /// DELETE请求便捷方法
-    pub fn delete(&self, url: &str) -> Result<HttpResponse> {
-        let request = HttpRequest::new(HttpMethod::DELETE, url.to_string());
-        self.request_sync(&request)
-    }
-
-    /// GET 获取字节数据
-    pub fn get_bytes(&self, url: &str) -> Result<Vec<u8>> {
-        self.get_bytes_with_headers(url, &[])
-    }
-
-    /// GET 获取字节数据（带自定义 headers）
-    pub fn get_bytes_with_headers(&self, url: &str, headers: &[(&str, &str)]) -> Result<Vec<u8>> {
-        let mut request = self.agent.get(url);
-
-        for (key, value) in headers {
-            request = request.set(key, value);
-        }
-
-        let response = request
-            .call()
-            .map_err(|e| SdkError::network(format!("GET请求失败: {}", e)))?;
-
-        let mut body = Vec::new();
-        response
-            .into_reader()
-            .read_to_end(&mut body)
-            .map_err(|e| SdkError::network(format!("读取响应体失败: {}", e)))?;
-
-        Ok(body)
-    }
-
-    /// POST JSON 请求（带自定义 headers）
-    pub fn post_json_with_headers<T: Serialize>(
+    /// 发送带自定义请求头的 JSON。
+    pub async fn post_json_with_headers<T: Serialize>(
         &self,
         url: &str,
         data: &T,
         headers: &[(&str, &str)],
     ) -> Result<HttpResponse> {
-        let json = serde_json::to_vec(data).map_err(|e| SdkError::Serialization(e.to_string()))?;
-
-        let mut request = self.agent.post(url).set("Content-Type", "application/json");
-
-        for (key, value) in headers {
-            request = request.set(key, value);
-        }
-
-        let response = request.send_bytes(&json).map_err(|e| match e {
-            ureq::Error::Status(code, resp) => {
-                let body = resp.into_string().unwrap_or_default();
-                SdkError::Api {
-                    code: code as i32,
-                    message: body,
-                }
-            }
-            e => SdkError::network(format!("POST请求失败: {}", e)),
-        })?;
-
-        let status = response.status();
-        let body = response
-            .into_string()
-            .map_err(|e| SdkError::network(format!("读取响应失败: {}", e)))?
-            .into_bytes();
-
-        Ok(HttpResponse {
-            status,
-            headers: HashMap::new(),
-            body,
-        })
+        let request = HttpRequest::new(HttpMethod::POST, url.to_owned()).with_json_body(data)?;
+        check_http_status(self.request(with_headers(request, headers)).await?)
     }
 
-    /// 上传 multipart 表单数据
-    pub fn upload_multipart(
+    /// 上传 multipart 表单数据。
+    pub async fn upload_multipart(
         &self,
         url: &str,
         file_data: &[u8],
@@ -350,10 +233,11 @@ impl SimpleHttpClient {
         fields: &[(&str, &str)],
     ) -> Result<HttpResponse> {
         self.upload_multipart_with_headers(url, file_data, filename, fields, &[])
+            .await
     }
 
     /// 上传 multipart 表单数据（带自定义 headers）
-    pub fn upload_multipart_with_headers(
+    pub async fn upload_multipart_with_headers(
         &self,
         url: &str,
         file_data: &[u8],
@@ -393,91 +277,57 @@ impl SimpleHttpClient {
         // 结束边界
         body.extend_from_slice(format!("--{}--\r\n", boundary).as_bytes());
 
-        let mut request = self.agent.post(url).set(
-            "Content-Type",
-            &format!("multipart/form-data; boundary={}", boundary),
+        let mut request = HttpRequest::new(HttpMethod::POST, url.to_owned()).with_header(
+            "Content-Type".to_owned(),
+            format!("multipart/form-data; boundary={boundary}"),
         );
-
-        // 添加自定义 headers
-        for (key, value) in headers {
-            request = request.set(key, value);
-        }
-
-        let response = request.send_bytes(&body).map_err(|e| match e {
-            ureq::Error::Status(code, resp) => {
-                let body = resp.into_string().unwrap_or_default();
-                SdkError::Api {
-                    code: code as i32,
-                    message: body,
-                }
-            }
-            e => SdkError::network(format!("上传失败: {}", e)),
-        })?;
-
-        let status = response.status();
-        let body = response
-            .into_string()
-            .map_err(|e| SdkError::network(format!("读取响应失败: {}", e)))?
-            .into_bytes();
-
-        Ok(HttpResponse {
-            status,
-            headers: HashMap::new(),
-            body,
-        })
+        request.body = Some(body);
+        check_http_status(self.request(with_headers(request, headers)).await?)
     }
 
-    /// PUT 请求发送字节数据（用于 S3 预签名 URL 上传）
-    pub fn put_bytes(&self, url: &str, data: &[u8]) -> Result<HttpResponse> {
-        self.put_bytes_with_headers(url, data, &[])
+    /// 向预签名地址发送原始字节，保留 ETag。
+    pub async fn put_bytes(&self, url: &str, data: &[u8]) -> Result<HttpResponse> {
+        self.put_bytes_with_headers(url, data, &[]).await
     }
 
-    /// PUT 请求发送字节数据（带自定义 headers）
-    pub fn put_bytes_with_headers(
+    /// 发送带自定义请求头的原始字节。
+    pub async fn put_bytes_with_headers(
         &self,
         url: &str,
         data: &[u8],
         headers: &[(&str, &str)],
     ) -> Result<HttpResponse> {
-        let mut request = self
-            .agent
-            .put(url)
-            .set("Content-Type", "application/octet-stream");
-
-        for (key, value) in headers {
-            request = request.set(key, value);
-        }
-
-        let response = request.send_bytes(data).map_err(|e| match e {
-            ureq::Error::Status(code, resp) => {
-                let body_text = resp.into_string().unwrap_or_default();
-                SdkError::Api {
-                    code: code as i32,
-                    message: body_text,
-                }
-            }
-            e => SdkError::network(format!("PUT请求失败: {}", e)),
-        })?;
-
-        let status = response.status();
-        let mut response_headers = HashMap::new();
-
-        // 读取 ETag header（S3 返回的，用于分片上传确认）
-        if let Some(etag) = response.header("etag") {
-            response_headers.insert("etag".to_string(), etag.to_string());
-        }
-
-        let body = response
-            .into_string()
-            .map_err(|e| SdkError::network(format!("读取响应失败: {}", e)))?
-            .into_bytes();
-
-        Ok(HttpResponse {
-            status,
-            headers: response_headers,
-            body,
-        })
+        let mut request = HttpRequest::new(HttpMethod::PUT, url.to_owned()).with_header(
+            "Content-Type".to_owned(),
+            "application/octet-stream".to_owned(),
+        );
+        request.body = Some(data.to_vec());
+        check_http_status(self.request(with_headers(request, headers)).await?)
     }
+}
+
+/// 应用调用方提供的请求头。
+#[cfg(not(target_arch = "wasm32"))]
+fn with_headers(mut request: HttpRequest, headers: &[(&str, &str)]) -> HttpRequest {
+    for &(key, value) in headers {
+        request
+            .headers
+            .retain(|existing, _| !existing.eq_ignore_ascii_case(key));
+        request.headers.insert(key.to_owned(), value.to_owned());
+    }
+    request
+}
+
+/// 保留 SDK 文件 API 使用的 HTTP 状态错误。
+#[cfg(not(target_arch = "wasm32"))]
+fn check_http_status(response: HttpResponse) -> Result<HttpResponse> {
+    if !response.is_success() {
+        return Err(SdkError::Api {
+            code: i32::from(response.status),
+            message: String::from_utf8_lossy(&response.body).into_owned(),
+        });
+    }
+    Ok(response)
 }
 
 #[cfg(not(target_arch = "wasm32"))]

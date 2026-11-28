@@ -5324,7 +5324,6 @@ dependencies = [
  "tokio-util",
  "tracing",
  "tracing-subscriber",
- "ureq 2.12.1",
  "url",
  "uuid",
  "wasm-bindgen",

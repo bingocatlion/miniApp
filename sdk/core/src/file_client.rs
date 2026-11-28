@@ -135,7 +135,7 @@ impl FileClient {
     }
 
     /// 检查 MD5 是否已存在（秒传检查）
-    pub fn check_md5(&self, bucket: &str, md5: &str) -> Result<CheckMd5Response> {
+    pub async fn check_md5(&self, bucket: &str, md5: &str) -> Result<CheckMd5Response> {
         let url = format!("{}/api/v1/files/check-md5", self.base_url);
         let request = CheckMd5Request {
             bucket: bucket.to_string(),
@@ -149,7 +149,8 @@ impl FileClient {
 
         let response = self
             .http_client
-            .post_json_with_headers(&url, &request, &headers)?;
+            .post_json_with_headers(&url, &request, &headers)
+            .await?;
         let body = String::from_utf8(response.body)
             .map_err(|e| SdkError::Parse(format!("响应编码错误: {}", e)))?;
         let result: ApiResponse<CheckMd5Response> = serde_json::from_str(&body)
@@ -176,7 +177,7 @@ impl FileClient {
     ///    - 密钥相同：秒传成功
     ///    - 密钥不同/本地无密钥：重新加密上传
     /// 3. 如果不存在，正常上传并发送密钥给服务器保存
-    pub fn upload(
+    pub async fn upload(
         &self,
         data: &[u8],
         filename: &str,
@@ -191,7 +192,7 @@ impl FileClient {
         let key_base64 = encryption_key.map(|k| BASE64.encode(k));
 
         // 先检查是否已存在（秒传）
-        if let Ok(check_result) = self.check_md5(bucket, &original_md5) {
+        if let Ok(check_result) = self.check_md5(bucket, &original_md5).await {
             if check_result.exists {
                 if let Some(file_id) = check_result.file_id {
                     // 检查服务器返回的密钥是否与本地密钥一致
@@ -251,13 +252,10 @@ impl FileClient {
         let fields_ref: Vec<(&str, &str)> = fields.iter().map(|(k, v)| (*k, v.as_str())).collect();
 
         // 使用原始数据的MD5（服务器不验证，仅作为文件标识）
-        let response = self.http_client.upload_multipart_with_headers(
-            &url,
-            &upload_data,
-            filename,
-            &fields_ref,
-            &headers,
-        )?;
+        let response = self
+            .http_client
+            .upload_multipart_with_headers(&url, &upload_data, filename, &fields_ref, &headers)
+            .await?;
 
         let body = String::from_utf8(response.body)
             .map_err(|e| SdkError::Parse(format!("响应编码错误: {}", e)))?;
@@ -278,12 +276,17 @@ impl FileClient {
     }
 
     /// 下载文件
-    pub fn download(&self, file_id: &str, encryption_key: Option<&[u8]>) -> Result<DownloadResult> {
+    pub async fn download(
+        &self,
+        file_id: &str,
+        encryption_key: Option<&[u8]>,
+    ) -> Result<DownloadResult> {
         self.download_from_bucket(file_id, "public", encryption_key)
+            .await
     }
 
     /// 从指定 bucket 下载文件
-    pub fn download_from_bucket(
+    pub async fn download_from_bucket(
         &self,
         file_id: &str,
         bucket: &str,
@@ -299,7 +302,10 @@ impl FileClient {
         let headers: Vec<(&str, &str)> =
             auth_headers.iter().map(|(k, v)| (*k, v.as_str())).collect();
 
-        let data = self.http_client.get_bytes_with_headers(&url, &headers)?;
+        let data = self
+            .http_client
+            .get_bytes_with_headers(&url, &headers)
+            .await?;
 
         // 解析文件ID获取加密类型
         let parsed = ParsedFileId::parse(file_id);
@@ -405,7 +411,7 @@ impl FileClient {
     }
 
     /// 删除文件
-    pub fn delete(&self, file_id: &str) -> Result<()> {
+    pub async fn delete(&self, file_id: &str) -> Result<()> {
         let url = format!("{}/api/v1/files/{}", self.base_url, file_id);
 
         // Build auth headers
@@ -417,7 +423,7 @@ impl FileClient {
             request = request.with_header(k.to_string(), v);
         }
 
-        let response = self.http_client.request_sync(&request)?;
+        let response = self.http_client.request(request).await?;
 
         let body = String::from_utf8(response.body)
             .map_err(|e| SdkError::Parse(format!("响应编码错误: {}", e)))?;
@@ -446,7 +452,7 @@ impl FileClient {
     /// 1. 客户端调用此方法获取预签名 URL 和 file_id
     /// 2. 客户端使用返回的 URL 直接上传文件到 S3（使用 PUT 方法）
     /// 3. 上传完成后调用 `confirm_direct_upload` 确认上传
-    pub fn get_presigned_upload_url(
+    pub async fn get_presigned_upload_url(
         &self,
         request: &PresignedUploadRequest,
     ) -> Result<PresignedUploadResponse> {
@@ -458,7 +464,8 @@ impl FileClient {
 
         let response = self
             .http_client
-            .post_json_with_headers(&url, &request, &headers)?;
+            .post_json_with_headers(&url, &request, &headers)
+            .await?;
         let body = String::from_utf8(response.body)
             .map_err(|e| SdkError::Parse(format!("响应编码错误: {}", e)))?;
         let result: ApiResponse<PresignedUploadResponse> = serde_json::from_str(&body)
@@ -482,7 +489,7 @@ impl FileClient {
     /// 用于 DirectS3 模式下，客户端获取下载 URL
     /// - 对于公开桶：返回直接访问 URL（direct_url = true）
     /// - 对于私有桶：返回预签名 URL
-    pub fn get_presigned_download_url(
+    pub async fn get_presigned_download_url(
         &self,
         request: &PresignedDownloadRequest,
     ) -> Result<PresignedDownloadResponse> {
@@ -494,7 +501,8 @@ impl FileClient {
 
         let response = self
             .http_client
-            .post_json_with_headers(&url, &request, &headers)?;
+            .post_json_with_headers(&url, &request, &headers)
+            .await?;
         let body = String::from_utf8(response.body)
             .map_err(|e| SdkError::Parse(format!("响应编码错误: {}", e)))?;
         let result: ApiResponse<PresignedDownloadResponse> = serde_json::from_str(&body)
@@ -522,7 +530,7 @@ impl FileClient {
     /// 2. 客户端并行或串行上传各个分片到 S3
     /// 3. 记录每个分片上传后 S3 返回的 ETag
     /// 4. 上传完成后调用 `confirm_direct_multipart` 确认完成
-    pub fn init_presigned_multipart(
+    pub async fn init_presigned_multipart(
         &self,
         request: &PresignedMultipartInitRequest,
     ) -> Result<PresignedMultipartInitResponse> {
@@ -534,7 +542,8 @@ impl FileClient {
 
         let response = self
             .http_client
-            .post_json_with_headers(&url, &request, &headers)?;
+            .post_json_with_headers(&url, &request, &headers)
+            .await?;
         let body = String::from_utf8(response.body)
             .map_err(|e| SdkError::Parse(format!("响应编码错误: {}", e)))?;
         let result: ApiResponse<PresignedMultipartInitResponse> = serde_json::from_str(&body)
@@ -556,7 +565,10 @@ impl FileClient {
     /// 确认直接上传完成（DirectS3 模式）
     ///
     /// 客户端直接上传到 S3 后调用此方法通知服务器
-    pub fn confirm_direct_upload(&self, request: &ConfirmUploadRequest) -> Result<UploadResponse> {
+    pub async fn confirm_direct_upload(
+        &self,
+        request: &ConfirmUploadRequest,
+    ) -> Result<UploadResponse> {
         let url = format!("{}/api/v1/files/presigned/confirm", self.base_url);
 
         let auth_headers = self.auth_headers();
@@ -565,7 +577,8 @@ impl FileClient {
 
         let response = self
             .http_client
-            .post_json_with_headers(&url, &request, &headers)?;
+            .post_json_with_headers(&url, &request, &headers)
+            .await?;
         let body = String::from_utf8(response.body)
             .map_err(|e| SdkError::Parse(format!("响应编码错误: {}", e)))?;
         let result: ApiResponse<UploadResponse> = serde_json::from_str(&body)
@@ -587,7 +600,7 @@ impl FileClient {
     /// 确认分片上传完成（DirectS3 模式）
     ///
     /// 客户端完成所有分片上传后调用此方法通知服务器合并文件
-    pub fn confirm_direct_multipart(
+    pub async fn confirm_direct_multipart(
         &self,
         request: &ConfirmMultipartRequest,
     ) -> Result<UploadResponse> {
@@ -602,7 +615,8 @@ impl FileClient {
 
         let response = self
             .http_client
-            .post_json_with_headers(&url, &request, &headers)?;
+            .post_json_with_headers(&url, &request, &headers)
+            .await?;
         let body = String::from_utf8(response.body)
             .map_err(|e| SdkError::Parse(format!("响应编码错误: {}", e)))?;
         let result: ApiResponse<UploadResponse> = serde_json::from_str(&body)
@@ -635,7 +649,7 @@ impl FileClient {
     /// - `md5`: 原始文件 MD5（用于秒传检测）
     /// - `encrypt_type`: 加密类型
     /// - `encryption_key`: 加密密钥（Base64 编码，可选）
-    pub fn upload_direct(
+    pub async fn upload_direct(
         &self,
         data: &[u8],
         filename: &str,
@@ -655,7 +669,7 @@ impl FileClient {
             expires_in: None,
         };
 
-        let presign_response = self.get_presigned_upload_url(&presign_request)?;
+        let presign_response = self.get_presigned_upload_url(&presign_request).await?;
 
         // 2. 如果需要加密，先加密数据
         let upload_data = if encrypt_type.requires_encryption() {
@@ -676,7 +690,8 @@ impl FileClient {
         };
 
         // 3. 直接上传到 S3
-        self.upload_to_s3(&presign_response.upload_url, &upload_data)?;
+        self.upload_to_s3(&presign_response.upload_url, &upload_data)
+            .await?;
 
         // 4. 确认上传完成
         let confirm_request = ConfirmUploadRequest {
@@ -685,7 +700,7 @@ impl FileClient {
             size: Some(data.len() as i64),
         };
 
-        self.confirm_direct_upload(&confirm_request)?;
+        self.confirm_direct_upload(&confirm_request).await?;
 
         Ok(UploadResponse {
             file_id: presign_response.file_id,
@@ -701,7 +716,7 @@ impl FileClient {
     /// - `file_id`: 文件 ID
     /// - `bucket`: 存储桶
     /// - `encryption_key`: 解密密钥（如果文件已加密）
-    pub fn download_direct(
+    pub async fn download_direct(
         &self,
         file_id: &str,
         bucket: &str,
@@ -714,10 +729,12 @@ impl FileClient {
             expires_in: None,
         };
 
-        let presign_response = self.get_presigned_download_url(&presign_request)?;
+        let presign_response = self.get_presigned_download_url(&presign_request).await?;
 
         // 2. 从 S3 下载
-        let data = self.download_from_s3(&presign_response.download_url)?;
+        let data = self
+            .download_from_s3(&presign_response.download_url)
+            .await?;
 
         // 3. 如果需要解密
         let parsed = ParsedFileId::parse(file_id);
@@ -762,23 +779,14 @@ impl FileClient {
     }
 
     /// 上传数据到 S3 预签名 URL
-    fn upload_to_s3(&self, presigned_url: &str, data: &[u8]) -> Result<()> {
-        let response = self.http_client.put_bytes(presigned_url, data)?;
-
-        if response.status >= 200 && response.status < 300 {
-            Ok(())
-        } else {
-            Err(SdkError::network(format!(
-                "S3 上传失败: HTTP {} - {}",
-                response.status,
-                String::from_utf8_lossy(&response.body)
-            )))
-        }
+    async fn upload_to_s3(&self, presigned_url: &str, data: &[u8]) -> Result<()> {
+        self.http_client.put_bytes(presigned_url, data).await?;
+        Ok(())
     }
 
     /// 从 S3 URL 下载数据
-    fn download_from_s3(&self, url: &str) -> Result<Vec<u8>> {
-        self.http_client.get_bytes(url)
+    async fn download_from_s3(&self, url: &str) -> Result<Vec<u8>> {
+        self.http_client.get_bytes(url).await
     }
 }
 
@@ -830,7 +838,7 @@ pub struct MultipartUploader {
 #[cfg(not(target_arch = "wasm32"))]
 impl MultipartUploader {
     /// 初始化分片上传
-    pub fn init(
+    pub async fn init(
         base_url: &str,
         bucket: &str,
         filename: &str,
@@ -848,10 +856,11 @@ impl MultipartUploader {
             None,
             0,
         )
+        .await
     }
 
     /// 初始化分片上传（带认证）
-    pub fn init_with_auth(
+    pub async fn init_with_auth(
         base_url: &str,
         bucket: &str,
         filename: &str,
@@ -870,10 +879,11 @@ impl MultipartUploader {
             auth_token,
             0,
         )
+        .await
     }
 
     /// 初始化分片上传（带完整选项）
-    pub fn init_with_options(
+    pub async fn init_with_options(
         base_url: &str,
         bucket: &str,
         filename: &str,
@@ -894,10 +904,11 @@ impl MultipartUploader {
             auth_token,
             0,
         )
+        .await
     }
 
     /// 初始化分片上传（带完整选项和 app_id）
-    pub fn init_with_options_with_app_id(
+    pub async fn init_with_options_with_app_id(
         base_url: &str,
         bucket: &str,
         filename: &str,
@@ -929,7 +940,9 @@ impl MultipartUploader {
         let headers: Vec<(&str, &str)> =
             auth_headers.iter().map(|(k, v)| (*k, v.as_str())).collect();
 
-        let response = http_client.post_json_with_headers(&url, &request, &headers)?;
+        let response = http_client
+            .post_json_with_headers(&url, &request, &headers)
+            .await?;
         let body = String::from_utf8(response.body)
             .map_err(|e| SdkError::Parse(format!("响应编码错误: {}", e)))?;
         let result: ApiResponse<InitMultipartResponse> = serde_json::from_str(&body)
@@ -1064,7 +1077,7 @@ impl MultipartUploader {
     }
 
     /// 上传分片
-    pub fn upload_part(&mut self, part_number: i32, data: &[u8]) -> Result<PartInfo> {
+    pub async fn upload_part(&mut self, part_number: i32, data: &[u8]) -> Result<PartInfo> {
         let url = format!("{}/api/v1/files/multipart/upload", self.base_url);
 
         // 构建认证 headers
@@ -1090,17 +1103,20 @@ impl MultipartUploader {
             data.to_vec()
         };
 
-        let response = self.http_client.upload_multipart_with_headers(
-            &url,
-            &upload_data,
-            "file",
-            &[
-                ("file_id", &self.file_id),
-                ("upload_id", &self.upload_id),
-                ("part_number", &part_number.to_string()),
-            ],
-            &headers,
-        )?;
+        let response = self
+            .http_client
+            .upload_multipart_with_headers(
+                &url,
+                &upload_data,
+                "file",
+                &[
+                    ("file_id", &self.file_id),
+                    ("upload_id", &self.upload_id),
+                    ("part_number", &part_number.to_string()),
+                ],
+                &headers,
+            )
+            .await?;
 
         let body = String::from_utf8(response.body)
             .map_err(|e| SdkError::Parse(format!("响应编码错误: {}", e)))?;
@@ -1130,19 +1146,19 @@ impl MultipartUploader {
     }
 
     /// 上传整个文件的所有分片
-    pub fn upload_all(&mut self, data: &[u8]) -> Result<()> {
+    pub async fn upload_all(&mut self, data: &[u8]) -> Result<()> {
         let chunks: Vec<_> = data.chunks(self.chunk_size).collect();
 
         for (i, chunk) in chunks.iter().enumerate() {
             let part_number = (i + 1) as i32;
-            self.upload_part(part_number, chunk)?;
+            self.upload_part(part_number, chunk).await?;
         }
 
         Ok(())
     }
 
     /// 完成分片上传
-    pub fn complete(self) -> Result<CompleteMultipartResponse> {
+    pub async fn complete(self) -> Result<CompleteMultipartResponse> {
         // 构建认证 headers
         let mut auth_headers = vec![("X-App-Id", self.app_id.max(0).to_string())];
         if let Some(token) = &self.auth_token {
@@ -1161,7 +1177,8 @@ impl MultipartUploader {
 
         let response = self
             .http_client
-            .post_json_with_headers(&url, &request, &headers)?;
+            .post_json_with_headers(&url, &request, &headers)
+            .await?;
         let body = String::from_utf8(response.body)
             .map_err(|e| SdkError::Parse(format!("响应编码错误: {}", e)))?;
         let result: ApiResponse<CompleteMultipartResponse> = serde_json::from_str(&body)
@@ -1181,7 +1198,7 @@ impl MultipartUploader {
     }
 
     /// 取消分片上传
-    pub fn abort(self) -> Result<()> {
+    pub async fn abort(self) -> Result<()> {
         // 构建认证 headers
         let mut auth_headers = vec![("X-App-Id", self.app_id.max(0).to_string())];
         if let Some(token) = &self.auth_token {
@@ -1199,7 +1216,8 @@ impl MultipartUploader {
 
         let response = self
             .http_client
-            .post_json_with_headers(&url, &request, &headers)?;
+            .post_json_with_headers(&url, &request, &headers)
+            .await?;
         let body = String::from_utf8(response.body)
             .map_err(|e| SdkError::Parse(format!("响应编码错误: {}", e)))?;
         let result: ApiResponse<()> = serde_json::from_str(&body)
@@ -1420,7 +1438,7 @@ pub struct DirectS3MultipartUploader {
 #[cfg(not(target_arch = "wasm32"))]
 impl DirectS3MultipartUploader {
     /// 初始化 DirectS3 分片上传
-    pub fn init(
+    pub async fn init(
         base_url: &str,
         bucket: &str,
         filename: &str,
@@ -1439,10 +1457,11 @@ impl DirectS3MultipartUploader {
             auth_token,
             0,
         )
+        .await
     }
 
     /// 初始化 DirectS3 分片上传（带完整选项）
-    pub fn init_with_options(
+    pub async fn init_with_options(
         base_url: &str,
         bucket: &str,
         filename: &str,
@@ -1463,10 +1482,11 @@ impl DirectS3MultipartUploader {
             auth_token,
             0,
         )
+        .await
     }
 
     /// 初始化 DirectS3 分片上传（带完整选项和 app_id）
-    pub fn init_with_options_with_app_id(
+    pub async fn init_with_options_with_app_id(
         base_url: &str,
         bucket: &str,
         filename: &str,
@@ -1480,7 +1500,7 @@ impl DirectS3MultipartUploader {
         let http_client = SimpleHttpClient::new();
         let app_id = app_id.max(0);
         let file_client = FileClient {
-            http_client: SimpleHttpClient::new(),
+            http_client: http_client.clone(),
             base_url: base_url.to_string(),
             auth_token: auth_token.clone(),
             app_id,
@@ -1496,7 +1516,7 @@ impl DirectS3MultipartUploader {
             expires_in: None,
         };
 
-        let response = file_client.init_presigned_multipart(&request)?;
+        let response = file_client.init_presigned_multipart(&request).await?;
 
         Ok(Self {
             http_client,
@@ -1547,7 +1567,7 @@ impl DirectS3MultipartUploader {
     /// 上传单个分片到 S3
     ///
     /// 返回 S3 返回的 ETag，需要保存用于最终确认
-    pub fn upload_part(&mut self, part_number: i32, data: &[u8]) -> Result<String> {
+    pub async fn upload_part(&mut self, part_number: i32, data: &[u8]) -> Result<String> {
         let part_url = self
             .get_part_url(part_number)
             .ok_or_else(|| SdkError::validation(format!("分片编号 {} 不存在", part_number)))?;
@@ -1572,48 +1592,39 @@ impl DirectS3MultipartUploader {
 
         let response = self
             .http_client
-            .put_bytes(&part_url.upload_url, &upload_data)?;
+            .put_bytes(&part_url.upload_url, &upload_data)
+            .await?;
 
-        if response.status >= 200 && response.status < 300 {
-            // 从响应头获取 ETag
-            let etag = response
-                .headers
-                .get("etag")
-                .map(|s| s.trim_matches('"').to_string())
-                .unwrap_or_else(|| format!("part-{}", part_number));
+        // Strip HTTP ETag quotes for the existing confirmation DTO.
+        let etag = response
+            .headers
+            .get("etag")
+            .map(|value| value.trim_matches('"').to_owned())
+            .unwrap_or_else(|| format!("part-{part_number}"));
 
-            self.uploaded_parts.push(ConfirmPartInfo {
-                part_number,
-                etag: etag.clone(),
-            });
-
-            Ok(etag)
-        } else {
-            Err(SdkError::network(format!(
-                "分片 {} 上传失败: HTTP {} - {}",
-                part_number,
-                response.status,
-                String::from_utf8_lossy(&response.body)
-            )))
-        }
+        self.uploaded_parts.push(ConfirmPartInfo {
+            part_number,
+            etag: etag.clone(),
+        });
+        Ok(etag)
     }
 
     /// 上传整个文件的所有分片
-    pub fn upload_all(&mut self, data: &[u8]) -> Result<()> {
+    pub async fn upload_all(&mut self, data: &[u8]) -> Result<()> {
         let chunks: Vec<_> = data.chunks(self.chunk_size).collect();
 
         for (i, chunk) in chunks.iter().enumerate() {
             let part_number = (i + 1) as i32;
-            self.upload_part(part_number, chunk)?;
+            self.upload_part(part_number, chunk).await?;
         }
 
         Ok(())
     }
 
     /// 完成分片上传
-    pub fn complete(self) -> Result<UploadResponse> {
+    pub async fn complete(self) -> Result<UploadResponse> {
         let file_client = FileClient {
-            http_client: SimpleHttpClient::new(),
+            http_client: self.http_client,
             base_url: self.base_url.clone(),
             auth_token: self.auth_token.clone(),
             app_id: self.app_id,
@@ -1626,7 +1637,7 @@ impl DirectS3MultipartUploader {
             parts: self.uploaded_parts,
         };
 
-        file_client.confirm_direct_multipart(&request)
+        file_client.confirm_direct_multipart(&request).await
     }
 }
 

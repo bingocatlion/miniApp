@@ -28,7 +28,7 @@ const TEST_USERNAME: &str = "testuser2";
 const TEST_PASSWORD: &str = "test123";
 
 /// 登录获取 token
-fn login() -> Result<String> {
+async fn login() -> Result<String> {
     use mp_sdk_core::api_client::SimpleHttpClient;
     use serde::{Deserialize, Serialize};
 
@@ -60,7 +60,7 @@ fn login() -> Result<String> {
         password: TEST_PASSWORD.to_string(),
     };
 
-    let response = client.post_json(&url, &request)?;
+    let response = client.post_json(&url, &request).await?;
     let body = String::from_utf8(response.body)
         .map_err(|e| SdkError::Parse(format!("响应编码错误: {}", e)))?;
 
@@ -77,9 +77,9 @@ fn login() -> Result<String> {
 }
 
 /// 创建已登录的 FileClient
-fn create_authed_client() -> FileClient {
+async fn create_authed_client() -> FileClient {
     let mut client = FileClient::new(BASE_URL.to_string());
-    let token = login().expect("登录失败");
+    let token = login().await.expect("登录失败");
     client.set_auth_token(token);
     client
 }
@@ -126,10 +126,10 @@ fn generate_filename() -> String {
 mod basic_upload_download {
     use super::*;
 
-    #[test]
+    #[tokio::test]
     #[ignore = "TODO(S3, recorded): live integration test - needs a running backend at 127.0.0.1:8080 (Mp run-real-backend-tests.sh, plus MinIO for S3 cases); wire to crates/backend serve via scripts/migrate/test-env.sh"]
-    fn t1_1_upload_small_file_no_encryption() {
-        let client = create_authed_client();
+    async fn t1_1_upload_small_file_no_encryption() {
+        let client = create_authed_client().await;
 
         // 准备测试数据
         let data = b"Hello, World! This is a small test file.";
@@ -140,7 +140,9 @@ mod basic_upload_download {
         println!("  数据大小: {} bytes", data.len());
 
         // 上传文件（不加密）
-        let result = client.upload(data, &filename, TEST_BUCKET, EncryptType::None, None);
+        let result = client
+            .upload(data, &filename, TEST_BUCKET, EncryptType::None, None)
+            .await;
 
         assert!(result.is_ok(), "上传失败: {:?}", result.err());
         let upload_response = result.unwrap();
@@ -154,10 +156,10 @@ mod basic_upload_download {
         assert_eq!(upload_response.file_size, data.len() as i64);
     }
 
-    #[test]
+    #[tokio::test]
     #[ignore = "TODO(S3, recorded): live integration test - needs a running backend at 127.0.0.1:8080 (Mp run-real-backend-tests.sh, plus MinIO for S3 cases); wire to crates/backend serve via scripts/migrate/test-env.sh"]
-    fn t1_2_download_uploaded_file() {
-        let client = create_authed_client();
+    async fn t1_2_download_uploaded_file() {
+        let client = create_authed_client().await;
 
         // 先上传文件
         let original_data = b"Test data for download verification";
@@ -173,13 +175,14 @@ mod basic_upload_download {
                 EncryptType::None,
                 None,
             )
+            .await
             .expect("上传失败");
 
         let file_id = upload_result.file_id;
         println!("  文件ID: {}", file_id);
 
         // 下载文件（无需解密密钥）
-        let download_result = client.download(&file_id, None);
+        let download_result = client.download(&file_id, None).await;
 
         assert!(
             download_result.is_ok(),
@@ -196,10 +199,10 @@ mod basic_upload_download {
         println!("  ✓ 数据完整性验证通过");
     }
 
-    #[test]
+    #[tokio::test]
     #[ignore = "TODO(S3, recorded): live integration test - needs a running backend at 127.0.0.1:8080 (Mp run-real-backend-tests.sh, plus MinIO for S3 cases); wire to crates/backend serve via scripts/migrate/test-env.sh"]
-    fn t1_3_upload_medium_file() {
-        let client = create_authed_client();
+    async fn t1_3_upload_medium_file() {
+        let client = create_authed_client().await;
 
         // 生成 100KB 测试数据
         let data = generate_test_data(100 * 1024);
@@ -208,7 +211,9 @@ mod basic_upload_download {
         println!("T1-3: 上传中等文件 (100KB)");
         println!("  文件名: {}", filename);
 
-        let result = client.upload(&data, &filename, TEST_BUCKET, EncryptType::None, None);
+        let result = client
+            .upload(&data, &filename, TEST_BUCKET, EncryptType::None, None)
+            .await;
 
         assert!(result.is_ok(), "上传失败: {:?}", result.err());
         let upload_response = result.unwrap();
@@ -218,10 +223,10 @@ mod basic_upload_download {
         println!("    文件大小: {} bytes", upload_response.file_size);
     }
 
-    #[test]
+    #[tokio::test]
     #[ignore = "TODO(S3, recorded): live integration test - needs a running backend at 127.0.0.1:8080 (Mp run-real-backend-tests.sh, plus MinIO for S3 cases); wire to crates/backend serve via scripts/migrate/test-env.sh"]
-    fn t1_4_verify_md5_consistency() {
-        let client = create_authed_client();
+    async fn t1_4_verify_md5_consistency() {
+        let client = create_authed_client().await;
 
         // 生成测试数据
         let data = generate_test_data(50 * 1024); // 50KB
@@ -237,6 +242,7 @@ mod basic_upload_download {
         // 上传文件
         let upload_result = client
             .upload(&data, &filename, TEST_BUCKET, EncryptType::None, None)
+            .await
             .expect("上传失败");
 
         println!("  服务端 MD5: {}", upload_result.md5);
@@ -248,6 +254,7 @@ mod basic_upload_download {
         // 下载并再次验证
         let download_result = client
             .download(&upload_result.file_id, None)
+            .await
             .expect("下载失败");
 
         let downloaded_md5 = calculate_md5(&download_result.data);
@@ -255,10 +262,10 @@ mod basic_upload_download {
         println!("  ✓ 下载数据 MD5 验证通过");
     }
 
-    #[test]
+    #[tokio::test]
     #[ignore = "TODO(S3, recorded): live integration test - needs a running backend at 127.0.0.1:8080 (Mp run-real-backend-tests.sh, plus MinIO for S3 cases); wire to crates/backend serve via scripts/migrate/test-env.sh"]
-    fn t1_5_test_md5_quick_upload() {
-        let client = create_authed_client();
+    async fn t1_5_test_md5_quick_upload() {
+        let client = create_authed_client().await;
 
         // 准备相同内容的数据
         let data = b"Same content for quick upload test";
@@ -274,13 +281,14 @@ mod basic_upload_download {
         // 第一次上传
         let result1 = client
             .upload(data, &filename1, TEST_BUCKET, EncryptType::None, None)
+            .await
             .expect("第一次上传失败");
 
         println!("  ✓ 第一次上传完成");
         println!("    文件ID: {}", result1.file_id);
 
         // 检查 MD5 是否已存在
-        let check_result = client.check_md5(TEST_BUCKET, &md5);
+        let check_result = client.check_md5(TEST_BUCKET, &md5).await;
         assert!(check_result.is_ok(), "MD5 检查失败");
 
         let check_response = check_result.unwrap();
@@ -292,6 +300,7 @@ mod basic_upload_download {
         // 第二次上传相同内容（应该秒传）
         let result2 = client
             .upload(data, &filename2, TEST_BUCKET, EncryptType::None, None)
+            .await
             .expect("第二次上传失败");
 
         println!("  ✓ 秒传功能正常");
@@ -307,35 +316,37 @@ mod basic_upload_download {
 mod error_handling {
     use super::*;
 
-    #[test]
+    #[tokio::test]
     #[ignore = "TODO(S3, recorded): live integration test - needs a running backend at 127.0.0.1:8080 (Mp run-real-backend-tests.sh, plus MinIO for S3 cases); wire to crates/backend serve via scripts/migrate/test-env.sh"]
-    fn t6_2_download_nonexistent_file() {
-        let client = create_authed_client();
+    async fn t6_2_download_nonexistent_file() {
+        let client = create_authed_client().await;
 
         println!("T6-2: 下载不存在的文件");
 
         let fake_file_id = "9999999999_nonexistent_0_0_00000000000000000000000000000000";
-        let result = client.download(fake_file_id, None);
+        let result = client.download(fake_file_id, None).await;
 
         assert!(result.is_err(), "下载不存在的文件应该失败");
         println!("  ✓ 正确返回错误: {:?}", result.err());
     }
 
-    #[test]
+    #[tokio::test]
     #[ignore = "TODO(S3, recorded): live integration test - needs a running backend at 127.0.0.1:8080 (Mp run-real-backend-tests.sh, plus MinIO for S3 cases); wire to crates/backend serve via scripts/migrate/test-env.sh"]
-    fn t6_1_upload_to_invalid_bucket() {
-        let client = create_authed_client();
+    async fn t6_1_upload_to_invalid_bucket() {
+        let client = create_authed_client().await;
 
         println!("T6-1: 上传到不存在的存储桶");
 
         let data = b"test data";
-        let result = client.upload(
-            data,
-            "test.txt",
-            "nonexistent-bucket",
-            EncryptType::None,
-            None,
-        );
+        let result = client
+            .upload(
+                data,
+                "test.txt",
+                "nonexistent-bucket",
+                EncryptType::None,
+                None,
+            )
+            .await;
 
         // 注意：根据后端实现，可能返回错误或使用 default bucket
         println!("  结果: {:?}", result);
@@ -353,7 +364,7 @@ mod range_download {
     #[tokio::test]
     #[ignore = "TODO(S3, recorded): live integration test - needs a running backend at 127.0.0.1:8080 (Mp run-real-backend-tests.sh, plus MinIO for S3 cases); wire to crates/backend serve via scripts/migrate/test-env.sh"]
     async fn t5_1_range_download_first_100_bytes() {
-        let client = create_authed_client();
+        let client = create_authed_client().await;
 
         // 上传测试文件（使用唯一数据避免秒传）
         let data = generate_unique_data(1024, "range_t5_1"); // 1KB
@@ -363,6 +374,7 @@ mod range_download {
 
         let upload_result = client
             .upload(&data, &filename, TEST_BUCKET, EncryptType::None, None)
+            .await
             .expect("上传失败");
 
         let file_id = upload_result.file_id;
@@ -390,7 +402,7 @@ mod range_download {
     #[tokio::test]
     #[ignore = "TODO(S3, recorded): live integration test - needs a running backend at 127.0.0.1:8080 (Mp run-real-backend-tests.sh, plus MinIO for S3 cases); wire to crates/backend serve via scripts/migrate/test-env.sh"]
     async fn t5_2_range_download_middle_segment() {
-        let client = create_authed_client();
+        let client = create_authed_client().await;
 
         // 上传测试文件（使用唯一数据避免秒传）
         let data = generate_unique_data(2048, "range_t5_2"); // 2KB
@@ -400,6 +412,7 @@ mod range_download {
 
         let upload_result = client
             .upload(&data, &filename, TEST_BUCKET, EncryptType::None, None)
+            .await
             .expect("上传失败");
 
         let file_id = upload_result.file_id;

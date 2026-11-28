@@ -11,15 +11,18 @@ const BASE_URL: &str = "http://127.0.0.1:8080";
 const TEST_BUCKET: &str = "public";
 
 /// 登录获取 token
-fn login() -> Result<String, Box<dyn std::error::Error>> {
-    let client = ureq::AgentBuilder::new().build();
+async fn login() -> Result<String, Box<dyn std::error::Error>> {
+    let client = mp_sdk_core::api_client::SimpleHttpClient::new();
     let resp = client
-        .post(&format!("{}/api/v1/auth/login", BASE_URL))
-        .set("Content-Type", "application/json")
-        .send_string(r#"{"username": "testuser2", "password": "test123"}"#)?;
-
-    let body_text = resp.into_string()?;
-    let body: serde_json::Value = serde_json::from_str(&body_text)?;
+        .post_json(
+            &format!("{BASE_URL}/api/v1/auth/login"),
+            &serde_json::json!({"username": "testuser2", "password": "test123"}),
+        )
+        .await?;
+    if !resp.is_success() {
+        return Err(format!("登录失败: HTTP {}", resp.status).into());
+    }
+    let body: serde_json::Value = serde_json::from_slice(&resp.body)?;
     if body["code"].as_i64() == Some(0) {
         if let Some(token) = body["data"]["accessToken"].as_str() {
             return Ok(token.to_string());
@@ -57,7 +60,7 @@ mod resumable_download_tests {
     async fn t5_1_resumable_download_no_encryption() {
         println!("T5-1: 非加密文件断点续传下载");
 
-        let token = login().expect("登录失败");
+        let token = login().await.expect("登录失败");
         println!("  ✓ 登录成功");
 
         // 上传测试文件 (2MB)
@@ -72,6 +75,7 @@ mod resumable_download_tests {
                 EncryptType::None,
                 None,
             )
+            .await
             .expect("上传失败");
 
         println!("  ✓ 上传成功, 文件ID: {}", upload_result.file_id);
@@ -118,7 +122,7 @@ mod resumable_download_tests {
     async fn t5_2_resumable_download_aes_gcm() {
         println!("T5-2: AES-GCM 加密文件断点续传下载");
 
-        let token = login().expect("登录失败");
+        let token = login().await.expect("登录失败");
         println!("  ✓ 登录成功");
 
         // 加密密钥
@@ -145,6 +149,7 @@ mod resumable_download_tests {
                 EncryptType::AesGcm,
                 Some(&key),
             )
+            .await
             .expect("加密上传失败");
 
         println!(
@@ -194,7 +199,7 @@ mod resumable_download_tests {
     async fn t5_3_resumable_download_chacha20() {
         println!("T5-3: ChaCha20 加密文件断点续传下载");
 
-        let token = login().expect("登录失败");
+        let token = login().await.expect("登录失败");
         println!("  ✓ 登录成功");
 
         let key = [0x55u8; 32];
@@ -220,6 +225,7 @@ mod resumable_download_tests {
                 EncryptType::ChaCha20,
                 Some(&key),
             )
+            .await
             .expect("加密上传失败");
 
         println!(
@@ -251,7 +257,7 @@ mod resumable_download_tests {
     async fn t5_4_download_progress_tracking() {
         println!("T5-4: 下载进度跟踪");
 
-        let token = login().expect("登录失败");
+        let token = login().await.expect("登录失败");
         println!("  ✓ 登录成功");
 
         // 上传 10MB 文件
@@ -266,6 +272,7 @@ mod resumable_download_tests {
                 EncryptType::None,
                 None,
             )
+            .await
             .expect("上传失败");
 
         println!("  ✓ 上传成功, 文件大小: 10MB");
@@ -312,7 +319,7 @@ mod resumable_download_tests {
     async fn t5_5_reset_download_progress() {
         println!("T5-5: 重置下载进度");
 
-        let token = login().expect("登录失败");
+        let token = login().await.expect("登录失败");
         println!("  ✓ 登录成功");
 
         // 使用唯一数据避免秒传
@@ -336,6 +343,7 @@ mod resumable_download_tests {
                 EncryptType::None,
                 None,
             )
+            .await
             .expect("上传失败");
 
         println!("  文件ID: {}", upload_result.file_id);
@@ -379,7 +387,7 @@ mod resumable_download_tests {
     async fn t5_6_resumable_download_wrong_key() {
         println!("T5-6: 加密文件错误密钥测试");
 
-        let token = login().expect("登录失败");
+        let token = login().await.expect("登录失败");
         println!("  ✓ 登录成功");
 
         let correct_key = [0x42u8; 32];
@@ -396,6 +404,7 @@ mod resumable_download_tests {
                 EncryptType::AesGcm,
                 Some(&correct_key),
             )
+            .await
             .expect("上传失败");
 
         println!("  ✓ 加密上传成功");

@@ -464,6 +464,287 @@ async fn should_serialize_concurrent_downloads_of_the_same_file() {
     assert_eq!(std::fs::read(metadata.local_path.unwrap()).unwrap(), DATA);
 }
 
+/// A whole-file request releases its connection when the caller cancels.
+#[tokio::test]
+async fn should_close_cancelled_whole_file_download() {
+    use mp_sdk_core::file_client::FileClient;
+
+    // given
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let mut client = FileClient::with_auth(
+        format!("http://{}", listener.local_addr().unwrap()),
+        "fixture-access".into(),
+    );
+    client.set_app_id(42);
+
+    // when
+    let mut socket = {
+        let download = client.download("whole-file", None);
+        tokio::pin!(download);
+        let serve = async {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            assert_file_request(
+                &mut stream,
+                "/api/v1/file-download/whole-file?bucket=public",
+            )
+            .await;
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\n")
+                .await
+                .unwrap();
+            stream
+        };
+        tokio::select! {
+            stream = tokio::time::timeout(DEADLINE, serve) => stream.unwrap(),
+            result = &mut download => panic!("download finished without body: {result:?}"),
+        }
+    };
+
+    // then
+    let closed = tokio::time::timeout(DEADLINE, socket.read(&mut [0; 1])).await;
+    drop(socket);
+    let disconnected = matches!(&closed, Ok(Ok(0)))
+        || matches!(&closed, Ok(Err(error)) if error.kind() == std::io::ErrorKind::ConnectionReset);
+    assert!(
+        disconnected,
+        "whole-file request survived cancellation: {closed:?}"
+    );
+}
+
+/// Dropping a tracked download also discards its cancellation token.
+#[tokio::test]
+async fn should_release_enhanced_operation_when_download_is_dropped() {
+    use mp_sdk_core::EnhancedFileClient;
+
+    // given
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let mut client = EnhancedFileClient::with_auth(
+        format!("http://{}", listener.local_addr().unwrap()),
+        "fixture-access".into(),
+    );
+    client.set_app_id(42);
+
+    // when
+    let socket = {
+        let download = client.download_with_progress("with-progress", None, None);
+        tokio::pin!(download);
+        let serve = async {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            assert_file_request(
+                &mut stream,
+                "/api/v1/file-download/with-progress?bucket=public",
+            )
+            .await;
+            stream
+        };
+        tokio::select! {
+            stream = tokio::time::timeout(DEADLINE, serve) => stream.unwrap(),
+            result = &mut download => panic!("download finished without response: {result:?}"),
+        }
+    };
+
+    // then
+    assert_eq!(client.active_operations_count(), 0);
+    drop(socket);
+}
+
+/// Presigned PUTs preserve the signed query and return the object's real ETag.
+#[tokio::test]
+async fn should_confirm_presigned_multipart_with_received_etag() {
+    use mp_sdk_core::{file_client::DirectS3MultipartUploader, file_models::EncryptType};
+    use serde_json::json;
+
+    // given
+    const PAYLOAD: &[u8] = b"\0upload\xff";
+    let api = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let object = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let api_url = format!("http://{}", api.local_addr().unwrap());
+    let object_path = "/private/fixture?partNumber=1&Signature=signed%2Bvalue";
+    let object_url = format!("http://{}{object_path}", object.local_addr().unwrap());
+
+    let serve = async {
+        let (mut stream, _) = api.accept().await.unwrap();
+        let (head, body) = read_request_body(&mut stream).await;
+        assert_authenticated_request(&head, "POST", "/api/v1/files/presigned/multipart/init");
+        let payload: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(
+            payload,
+            json!({"bucket": "private", "filename": "source.bin", "size": PAYLOAD.len(), "encrypt_type": "none"})
+        );
+        write_ok_json(&mut stream, json!({
+            "file_id": "object-id", "upload_id": "upload-id", "part_size": PAYLOAD.len(),
+            "total_parts": 1, "part_urls": [{"part_number": 1, "upload_url": object_url, "expires_at": 9999999999i64}]
+        })).await;
+        drop(stream);
+
+        let (mut stream, _) = object.accept().await.unwrap();
+        let (head, body) = read_request_body(&mut stream).await;
+        assert!(head.starts_with(&format!("PUT {object_path} HTTP/1.1\r\n")));
+        let head = head.to_ascii_lowercase();
+        assert!(!head.contains("\r\nauthorization:"));
+        assert!(!head.contains("\r\nx-app-id:"));
+        assert!(head.contains("\r\ncontent-type: application/octet-stream\r\n"));
+        assert_eq!(body, PAYLOAD);
+        stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nETag: \"s3-etag\"\r\nConnection: close\r\n\r\n").await.unwrap();
+        drop(stream);
+
+        let (mut stream, _) = api.accept().await.unwrap();
+        let (head, body) = read_request_body(&mut stream).await;
+        assert_authenticated_request(&head, "POST", "/api/v1/files/presigned/multipart/complete");
+        let payload: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(
+            payload,
+            json!({"bucket": "private", "file_id": "object-id", "upload_id": "upload-id", "parts": [{"part_number": 1, "etag": "s3-etag"}]})
+        );
+        write_ok_json(&mut stream, json!({
+            "file_id": "object-id", "storage_path": "private/fixture", "file_size": PAYLOAD.len(), "md5": "fixture"
+        })).await;
+    };
+
+    // when
+    let upload = async {
+        let mut upload = DirectS3MultipartUploader::init_with_options_with_app_id(
+            &api_url,
+            "private",
+            "source.bin",
+            PAYLOAD.len(),
+            EncryptType::None,
+            None,
+            None,
+            Some("fixture-access".into()),
+            42,
+        )
+        .await
+        .unwrap();
+        assert_eq!(upload.upload_part(1, PAYLOAD).await.unwrap(), "s3-etag");
+        upload.complete().await.unwrap()
+    };
+    let (result, ()) = tokio::time::timeout(DEADLINE, async { tokio::join!(upload, serve) })
+        .await
+        .unwrap();
+
+    // then
+    assert_eq!(result.file_id, "object-id");
+    assert_eq!(result.file_size, PAYLOAD.len() as i64);
+}
+
+/// A cancelled proxied upload retains just the confirmed part of its original session.
+#[tokio::test]
+async fn should_resume_proxied_upload_using_only_confirmed_parts() {
+    use mp_sdk_core::{file_client::DEFAULT_CHUNK_SIZE, file_models::EncryptType};
+    use serde_json::json;
+
+    // given
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let files = initialized_manager(&listener, root.path()).await;
+    let mut data = vec![0xca; DEFAULT_CHUNK_SIZE];
+    let tail = b"\0\xff";
+    data.extend_from_slice(tail);
+    let upload = || {
+        files.upload_file(
+            data.clone(),
+            "ranges.bin".into(),
+            "private".into(),
+            EncryptType::None,
+            None,
+            None,
+        )
+    };
+
+    // when
+    let mut pending = {
+        let initial = upload();
+        let initial = std::pin::pin!(initial);
+        let fixture = async {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let (head, body) = read_request_body(&mut stream).await;
+            assert_authenticated_request(&head, "POST", "/api/v1/files/multipart/init");
+            assert_eq!(
+                serde_json::from_slice::<serde_json::Value>(&body).unwrap(),
+                json!({"bucket": "private", "filename": "ranges.bin", "size": data.len(), "encrypt_type": "none"})
+            );
+            write_ok_json(
+                &mut stream,
+                json!({"file_id": "proxy-file", "upload_id": "proxy-session", "total_parts": 2}),
+            )
+            .await;
+            drop(stream);
+
+            let mut first = receive_proxied_part(&listener, 1, &data[..DEFAULT_CHUNK_SIZE]).await;
+            write_ok_json(&mut first, json!({"part_number": 1, "etag": "first-etag"})).await;
+            drop(first);
+            receive_proxied_part(&listener, 2, tail).await
+        };
+        tokio::select! {
+            part = tokio::time::timeout(DEADLINE, fixture) => part.unwrap(),
+            result = initial => panic!("upload completed without the final part receipt: {result:?}"),
+        }
+    };
+
+    // then
+    assert!(matches!(
+        tokio::time::timeout(DEADLINE, pending.read(&mut [0; 1])).await,
+        Ok(Ok(0))
+    ));
+    drop(pending);
+    let serve = async {
+        let mut stream = receive_proxied_part(&listener, 2, tail).await;
+        write_ok_json(&mut stream, json!({"part_number": 2, "etag": "tail-etag"})).await;
+        drop(stream);
+
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let (head, body) = read_request_body(&mut stream).await;
+        assert_authenticated_request(&head, "POST", "/api/v1/files/multipart/complete");
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&body).unwrap(),
+            json!({
+                "file_id": "proxy-file", "upload_id": "proxy-session", "bucket": "private",
+                "parts": [{"part_number": 1, "etag": "first-etag", "size": DEFAULT_CHUNK_SIZE},
+                          {"part_number": 2, "etag": "tail-etag", "size": tail.len()}]
+            })
+        );
+        write_ok_json(
+            &mut stream,
+            json!({"file_id": "proxy-file", "storage_path": "private/ranges.bin"}),
+        )
+        .await;
+    };
+    let (result, ()) = tokio::time::timeout(DEADLINE, async { tokio::join!(upload(), serve) })
+        .await
+        .unwrap();
+    assert_eq!(result.unwrap(), "proxy-file");
+}
+
+/// Checks the file bytes and original session of a proxied multipart request.
+async fn receive_proxied_part(listener: &TcpListener, part_number: i32, data: &[u8]) -> TcpStream {
+    let (mut stream, _) = listener.accept().await.unwrap();
+    let (head, body) = read_request_body(&mut stream).await;
+    assert_authenticated_request(&head, "POST", "/api/v1/files/multipart/upload");
+    let boundary = head
+        .lines()
+        .find_map(|line| line.split_once("multipart/form-data; boundary="))
+        .unwrap()
+        .1;
+    let file_header = b"Content-Type: application/octet-stream\r\n\r\n";
+    let file_start = body
+        .windows(file_header.len())
+        .position(|window| window == file_header)
+        .unwrap()
+        + file_header.len();
+    let fields = std::str::from_utf8(&body[..file_start]).unwrap();
+    assert!(fields.contains("name=\"file_id\"\r\n\r\nproxy-file\r\n"));
+    assert!(fields.contains("name=\"upload_id\"\r\n\r\nproxy-session\r\n"));
+    assert!(fields.contains(&format!("name=\"part_number\"\r\n\r\n{part_number}\r\n")));
+    let file_end = file_start + data.len();
+    assert_eq!(&body[file_start..file_end], data);
+    assert_eq!(
+        &body[file_end..],
+        format!("\r\n--{boundary}--\r\n").as_bytes()
+    );
+    stream
+}
+
 /// Initializes the Redb namespace and fetches the configuration from the fixture.
 async fn initialized_manager(listener: &TcpListener, root: &std::path::Path) -> FileManager {
     std::fs::create_dir(root.join("app_42")).unwrap();
@@ -499,10 +780,39 @@ fn file_info(file_id: &str, size: usize, encryption: &str) -> Vec<u8> {
 /// Checks the exact route and authentication of a download or metadata read.
 async fn assert_file_request(stream: &mut TcpStream, path: &str) {
     let head = request_head(stream).await;
-    assert!(head.starts_with(&format!("GET {path} HTTP/1.1\r\n")));
+    assert_authenticated_request(&head, "GET", path);
+}
+
+/// Checks a fixture's app-scoped API request without logging its credentials.
+fn assert_authenticated_request(head: &str, method: &str, path: &str) {
+    assert!(head.starts_with(&format!("{method} {path} HTTP/1.1\r\n")));
     let head = head.to_ascii_lowercase();
     assert!(head.contains("\r\nauthorization: bearer fixture-access\r\n"));
     assert!(head.contains("\r\nx-app-id: 42\r\n"));
+}
+
+/// Reads a fixture request with a known-size body.
+async fn read_request_body(stream: &mut TcpStream) -> (String, Vec<u8>) {
+    let head = request_head(stream).await;
+    let len = head
+        .to_ascii_lowercase()
+        .lines()
+        .find_map(|line| line.strip_prefix("content-length: "))
+        .unwrap()
+        .parse::<usize>()
+        .unwrap();
+    let mut body = vec![0; len];
+    stream.read_exact(&mut body).await.unwrap();
+    (head, body)
+}
+
+/// Sends an API success envelope and closes the connection after the response.
+async fn write_ok_json(stream: &mut TcpStream, data: serde_json::Value) {
+    let body =
+        serde_json::to_vec(&serde_json::json!({"code": 0, "message": "ok", "data": data})).unwrap();
+    let header = format!("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n", body.len());
+    stream.write_all(header.as_bytes()).await.unwrap();
+    stream.write_all(&body).await.unwrap();
 }
 
 /// Writes a file response and closes this fixture connection.

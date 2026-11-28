@@ -154,7 +154,6 @@ parking_lot = "0.12"
 tokio = { workspace = true, features = ["rt-multi-thread","macros","sync","time","net"] }
 tokio-util = { workspace = true, features = ["rt"] }
 tokio-tungstenite = { workspace = true }
-ureq = "2.10"
 rusqlite = { version = "0.31", features = ["bundled"] }
 redb = "0.20"
 send_wrapper = { version = "0.6", optional = true }

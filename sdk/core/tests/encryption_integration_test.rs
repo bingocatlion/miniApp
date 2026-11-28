@@ -29,7 +29,7 @@ const TEST_USERNAME: &str = "testuser2";
 const TEST_PASSWORD: &str = "test123";
 
 /// 登录获取 token
-fn login() -> Result<String> {
+async fn login() -> Result<String> {
     use mp_sdk_core::api_client::SimpleHttpClient;
     use serde::{Deserialize, Serialize};
 
@@ -59,7 +59,7 @@ fn login() -> Result<String> {
         password: TEST_PASSWORD.to_string(),
     };
 
-    let response = client.post_json(&url, &request)?;
+    let response = client.post_json(&url, &request).await?;
     let body = String::from_utf8(response.body)
         .map_err(|e| SdkError::Parse(format!("响应编码错误: {}", e)))?;
 
@@ -129,13 +129,13 @@ fn generate_test_key() -> Vec<u8> {
 mod aes_cbc_encryption {
     use super::*;
 
-    #[test]
+    #[tokio::test]
     #[ignore = "TODO(S3, recorded): live integration test - needs a running backend at 127.0.0.1:8080 (Mp run-real-backend-tests.sh, plus MinIO for S3 cases); wire to crates/backend serve via scripts/migrate/test-env.sh"]
-    fn t2_1_aes_cbc_encrypted_upload() {
+    async fn t2_1_aes_cbc_encrypted_upload() {
         println!("T2-1: AES-CBC 加密上传");
 
         // 登录获取 token
-        let token = login().expect("登录失败");
+        let token = login().await.expect("登录失败");
         println!("  ✓ 登录成功");
 
         let client = FileClient::with_auth(BASE_URL.to_string(), token);
@@ -149,13 +149,15 @@ mod aes_cbc_encryption {
         println!("  原始数据大小: {} bytes", original_data.len());
 
         // 加密上传
-        let result = client.upload(
-            original_data,
-            &filename,
-            TEST_BUCKET,
-            EncryptType::AesCbc,
-            Some(&key),
-        );
+        let result = client
+            .upload(
+                original_data,
+                &filename,
+                TEST_BUCKET,
+                EncryptType::AesCbc,
+                Some(&key),
+            )
+            .await;
 
         assert!(result.is_ok(), "加密上传失败: {:?}", result.err());
         let upload_response = result.unwrap();
@@ -172,12 +174,12 @@ mod aes_cbc_encryption {
         println!("  ✓ 文件ID中加密类型正确");
     }
 
-    #[test]
+    #[tokio::test]
     #[ignore = "TODO(S3, recorded): live integration test - needs a running backend at 127.0.0.1:8080 (Mp run-real-backend-tests.sh, plus MinIO for S3 cases); wire to crates/backend serve via scripts/migrate/test-env.sh"]
-    fn t2_2_aes_cbc_decrypt_download() {
+    async fn t2_2_aes_cbc_decrypt_download() {
         println!("T2-2: AES-CBC 解密下载");
 
-        let token = login().expect("登录失败");
+        let token = login().await.expect("登录失败");
         println!("  ✓ 登录成功");
 
         let client = FileClient::with_auth(BASE_URL.to_string(), token);
@@ -195,13 +197,14 @@ mod aes_cbc_encryption {
                 EncryptType::AesCbc,
                 Some(&key),
             )
+            .await
             .expect("加密上传失败");
 
         let file_id = upload_result.file_id;
         println!("  文件ID: {}", file_id);
 
         // 解密下载（提供正确密钥）
-        let download_result = client.download(&file_id, Some(&key));
+        let download_result = client.download(&file_id, Some(&key)).await;
 
         assert!(
             download_result.is_ok(),
@@ -218,12 +221,12 @@ mod aes_cbc_encryption {
         println!("  ✓ 数据完整性验证通过");
     }
 
-    #[test]
+    #[tokio::test]
     #[ignore = "TODO(S3, recorded): live integration test - needs a running backend at 127.0.0.1:8080 (Mp run-real-backend-tests.sh, plus MinIO for S3 cases); wire to crates/backend serve via scripts/migrate/test-env.sh"]
-    fn t2_7_aes_cbc_wrong_key_decryption() {
+    async fn t2_7_aes_cbc_wrong_key_decryption() {
         println!("T2-7: 使用错误密钥解密 (AES-CBC)");
 
-        let token = login().expect("登录失败");
+        let token = login().await.expect("登录失败");
         println!("  ✓ 登录成功");
 
         let client = FileClient::with_auth(BASE_URL.to_string(), token);
@@ -242,24 +245,25 @@ mod aes_cbc_encryption {
                 EncryptType::AesCbc,
                 Some(&correct_key),
             )
+            .await
             .expect("加密上传失败");
 
         let file_id = upload_result.file_id;
         println!("  文件ID: {}", file_id);
 
         // 用错误密钥尝试解密
-        let download_result = client.download(&file_id, Some(&wrong_key));
+        let download_result = client.download(&file_id, Some(&wrong_key)).await;
 
         assert!(download_result.is_err(), "使用错误密钥应该解密失败");
         println!("  ✓ 正确返回解密错误: {:?}", download_result.err());
     }
 
-    #[test]
+    #[tokio::test]
     #[ignore = "TODO(S3, recorded): live integration test - needs a running backend at 127.0.0.1:8080 (Mp run-real-backend-tests.sh, plus MinIO for S3 cases); wire to crates/backend serve via scripts/migrate/test-env.sh"]
-    fn t2_8_aes_cbc_download_without_key() {
+    async fn t2_8_aes_cbc_download_without_key() {
         println!("T2-8: 加密文件不提供密钥下载 (AES-CBC)");
 
-        let token = login().expect("登录失败");
+        let token = login().await.expect("登录失败");
         println!("  ✓ 登录成功");
 
         let client = FileClient::with_auth(BASE_URL.to_string(), token);
@@ -277,13 +281,14 @@ mod aes_cbc_encryption {
                 EncryptType::AesCbc,
                 Some(&key),
             )
+            .await
             .expect("加密上传失败");
 
         let file_id = upload_result.file_id;
         println!("  文件ID: {}", file_id);
 
         // 不提供密钥尝试下载
-        let download_result = client.download(&file_id, None);
+        let download_result = client.download(&file_id, None).await;
 
         assert!(download_result.is_err(), "不提供密钥应该失败");
         println!("  ✓ 正确返回需要密钥错误: {:?}", download_result.err());
@@ -294,12 +299,12 @@ mod aes_cbc_encryption {
 mod aes_gcm_encryption {
     use super::*;
 
-    #[test]
+    #[tokio::test]
     #[ignore = "TODO(S3, recorded): live integration test - needs a running backend at 127.0.0.1:8080 (Mp run-real-backend-tests.sh, plus MinIO for S3 cases); wire to crates/backend serve via scripts/migrate/test-env.sh"]
-    fn t2_3_aes_gcm_encrypted_upload() {
+    async fn t2_3_aes_gcm_encrypted_upload() {
         println!("T2-3: AES-GCM 加密上传");
 
-        let token = login().expect("登录失败");
+        let token = login().await.expect("登录失败");
         println!("  ✓ 登录成功");
 
         let client = FileClient::with_auth(BASE_URL.to_string(), token);
@@ -314,13 +319,15 @@ mod aes_gcm_encryption {
         println!("  原始数据大小: {} bytes", original_data.len());
 
         // 加密上传
-        let result = client.upload(
-            &original_data,
-            &filename,
-            TEST_BUCKET,
-            EncryptType::AesGcm,
-            Some(&key),
-        );
+        let result = client
+            .upload(
+                &original_data,
+                &filename,
+                TEST_BUCKET,
+                EncryptType::AesGcm,
+                Some(&key),
+            )
+            .await;
 
         assert!(result.is_ok(), "加密上传失败: {:?}", result.err());
         let upload_response = result.unwrap();
@@ -336,12 +343,12 @@ mod aes_gcm_encryption {
         println!("  ✓ 加密类型验证通过 (AES-GCM)");
     }
 
-    #[test]
+    #[tokio::test]
     #[ignore = "TODO(S3, recorded): live integration test - needs a running backend at 127.0.0.1:8080 (Mp run-real-backend-tests.sh, plus MinIO for S3 cases); wire to crates/backend serve via scripts/migrate/test-env.sh"]
-    fn t2_4_aes_gcm_decrypt_download() {
+    async fn t2_4_aes_gcm_decrypt_download() {
         println!("T2-4: AES-GCM 解密下载");
 
-        let token = login().expect("登录失败");
+        let token = login().await.expect("登录失败");
         println!("  ✓ 登录成功");
 
         let client = FileClient::with_auth(BASE_URL.to_string(), token);
@@ -359,13 +366,14 @@ mod aes_gcm_encryption {
                 EncryptType::AesGcm,
                 Some(&key),
             )
+            .await
             .expect("加密上传失败");
 
         let file_id = upload_result.file_id;
         println!("  文件ID: {}", file_id);
 
         // 解密下载
-        let download_result = client.download(&file_id, Some(&key));
+        let download_result = client.download(&file_id, Some(&key)).await;
 
         assert!(
             download_result.is_ok(),
@@ -386,12 +394,12 @@ mod aes_gcm_encryption {
 mod chacha20_encryption {
     use super::*;
 
-    #[test]
+    #[tokio::test]
     #[ignore = "TODO(S3, recorded): live integration test - needs a running backend at 127.0.0.1:8080 (Mp run-real-backend-tests.sh, plus MinIO for S3 cases); wire to crates/backend serve via scripts/migrate/test-env.sh"]
-    fn t2_5_chacha20_encrypted_upload() {
+    async fn t2_5_chacha20_encrypted_upload() {
         println!("T2-5: ChaCha20 加密上传");
 
-        let token = login().expect("登录失败");
+        let token = login().await.expect("登录失败");
         println!("  ✓ 登录成功");
 
         let client = FileClient::with_auth(BASE_URL.to_string(), token);
@@ -404,13 +412,15 @@ mod chacha20_encryption {
         println!("  文件名: {}", filename);
 
         // 加密上传
-        let result = client.upload(
-            original_data,
-            &filename,
-            TEST_BUCKET,
-            EncryptType::ChaCha20,
-            Some(&key),
-        );
+        let result = client
+            .upload(
+                original_data,
+                &filename,
+                TEST_BUCKET,
+                EncryptType::ChaCha20,
+                Some(&key),
+            )
+            .await;
 
         assert!(result.is_ok(), "加密上传失败: {:?}", result.err());
         let upload_response = result.unwrap();
@@ -426,12 +436,12 @@ mod chacha20_encryption {
         println!("  ✓ 加密类型验证通过 (ChaCha20)");
     }
 
-    #[test]
+    #[tokio::test]
     #[ignore = "TODO(S3, recorded): live integration test - needs a running backend at 127.0.0.1:8080 (Mp run-real-backend-tests.sh, plus MinIO for S3 cases); wire to crates/backend serve via scripts/migrate/test-env.sh"]
-    fn t2_6_chacha20_decrypt_download() {
+    async fn t2_6_chacha20_decrypt_download() {
         println!("T2-6: ChaCha20-Poly1305 解密下载");
 
-        let token = login().expect("登录失败");
+        let token = login().await.expect("登录失败");
         println!("  ✓ 登录成功");
 
         let client = FileClient::with_auth(BASE_URL.to_string(), token);
@@ -449,13 +459,14 @@ mod chacha20_encryption {
                 EncryptType::ChaCha20,
                 Some(&key),
             )
+            .await
             .expect("加密上传失败");
 
         let file_id = upload_result.file_id;
         println!("  文件ID: {}", file_id);
 
         // 解密下载
-        let download_result = client.download(&file_id, Some(&key));
+        let download_result = client.download(&file_id, Some(&key)).await;
 
         assert!(
             download_result.is_ok(),
@@ -476,12 +487,12 @@ mod chacha20_encryption {
 mod encryption_edge_cases {
     use super::*;
 
-    #[test]
+    #[tokio::test]
     #[ignore = "TODO(S3, recorded): live integration test - needs a running backend at 127.0.0.1:8080 (Mp run-real-backend-tests.sh, plus MinIO for S3 cases); wire to crates/backend serve via scripts/migrate/test-env.sh"]
-    fn test_large_file_encryption() {
+    async fn test_large_file_encryption() {
         println!("大文件加密测试 (1MB, AES-GCM)");
 
-        let token = login().expect("登录失败");
+        let token = login().await.expect("登录失败");
         println!("  ✓ 登录成功");
 
         let client = FileClient::with_auth(BASE_URL.to_string(), token);
@@ -506,12 +517,14 @@ mod encryption_edge_cases {
                 EncryptType::AesGcm,
                 Some(&key),
             )
+            .await
             .expect("大文件加密上传失败");
 
         println!("  ✓ 1MB 文件加密上传成功");
 
         let download_result = client
             .download(&upload_result.file_id, Some(&key))
+            .await
             .expect("大文件解密下载失败");
 
         assert_eq!(download_result.data, original_data);
@@ -521,12 +534,12 @@ mod encryption_edge_cases {
     // 注意：空文件测试在秒传场景下有问题 - 所有空文件MD5相同，
     // 会命中之前用不同密钥加密的空文件，导致解密失败。
     // 这是一个已知的设计限制，空文件加密在实际应用中意义不大。
-    #[test]
+    #[tokio::test]
     #[ignore = "空文件MD5相同，秒传会返回不同密钥加密的文件"]
-    fn test_empty_file_encryption() {
+    async fn test_empty_file_encryption() {
         println!("空文件加密测试");
 
-        let token = login().expect("登录失败");
+        let token = login().await.expect("登录失败");
         println!("  ✓ 登录成功");
 
         let client = FileClient::with_auth(BASE_URL.to_string(), token);
@@ -549,12 +562,14 @@ mod encryption_edge_cases {
                 EncryptType::AesGcm,
                 Some(&key),
             )
+            .await
             .expect("空文件加密上传失败");
 
         println!("  ✓ 空文件加密上传成功");
 
         let download_result = client
             .download(&upload_result.file_id, Some(&key))
+            .await
             .expect("空文件解密下载失败");
 
         assert!(download_result.data.is_empty());
@@ -586,12 +601,12 @@ mod encryption_edge_cases {
     }
 
     /// 测试秒传时密钥返回和验证
-    #[test]
+    #[tokio::test]
     #[ignore = "TODO(S3, recorded): live integration test - needs a running backend at 127.0.0.1:8080 (Mp run-real-backend-tests.sh, plus MinIO for S3 cases); wire to crates/backend serve via scripts/migrate/test-env.sh"]
-    fn test_instant_upload_with_same_key() {
+    async fn test_instant_upload_with_same_key() {
         println!("秒传测试 - 相同密钥");
 
-        let token = login().expect("登录失败");
+        let token = login().await.expect("登录失败");
         println!("  ✓ 登录成功");
 
         let client = FileClient::with_auth(BASE_URL.to_string(), token);
@@ -609,6 +624,7 @@ mod encryption_edge_cases {
                 EncryptType::AesGcm,
                 Some(&key),
             )
+            .await
             .expect("第一次上传失败");
 
         println!("  ✓ 第一次上传成功, 文件ID: {}", first_upload.file_id);
@@ -622,6 +638,7 @@ mod encryption_edge_cases {
                 EncryptType::AesGcm,
                 Some(&key),
             )
+            .await
             .expect("秒传失败");
 
         // 验证秒传返回了相同的文件ID
@@ -634,18 +651,19 @@ mod encryption_edge_cases {
         // 验证下载解密正常
         let download = client
             .download(&second_upload.file_id, Some(&key))
+            .await
             .expect("下载失败");
         assert_eq!(download.data, original_data, "解密数据应与原始数据一致");
         println!("  ✓ 解密验证通过");
     }
 
     /// 测试秒传时密钥不匹配（应重新上传）
-    #[test]
+    #[tokio::test]
     #[ignore = "TODO(S3, recorded): live integration test - needs a running backend at 127.0.0.1:8080 (Mp run-real-backend-tests.sh, plus MinIO for S3 cases); wire to crates/backend serve via scripts/migrate/test-env.sh"]
-    fn test_instant_upload_with_different_key() {
+    async fn test_instant_upload_with_different_key() {
         println!("秒传测试 - 不同密钥（应重新上传）");
 
-        let token = login().expect("登录失败");
+        let token = login().await.expect("登录失败");
         println!("  ✓ 登录成功");
 
         let client = FileClient::with_auth(BASE_URL.to_string(), token);
@@ -664,6 +682,7 @@ mod encryption_edge_cases {
                 EncryptType::AesGcm,
                 Some(&key1),
             )
+            .await
             .expect("第一次上传失败");
 
         println!("  ✓ 第一次上传成功, 文件ID: {}", first_upload.file_id);
@@ -677,6 +696,7 @@ mod encryption_edge_cases {
                 EncryptType::AesGcm,
                 Some(&key2),
             )
+            .await
             .expect("第二次上传失败");
 
         // 密钥不同，应该是新的文件ID
@@ -692,12 +712,14 @@ mod encryption_edge_cases {
         // 验证两个文件都能正确解密
         let download1 = client
             .download(&first_upload.file_id, Some(&key1))
+            .await
             .expect("下载第一个文件失败");
         assert_eq!(download1.data, original_data);
         println!("  ✓ 第一个文件解密验证通过");
 
         let download2 = client
             .download(&second_upload.file_id, Some(&key2))
+            .await
             .expect("下载第二个文件失败");
         assert_eq!(download2.data, original_data);
         println!("  ✓ 第二个文件解密验证通过");

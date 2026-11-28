@@ -811,7 +811,6 @@ impl FileManager {
         #[cfg(not(target_arch = "wasm32"))]
         {
             use crate::file_client::MultipartUploader;
-            use std::sync::Mutex;
 
             let file_size = data.len();
             let threshold = {
@@ -825,15 +824,16 @@ impl FileManager {
             // If we are resuming, we must check if we have upload_id.
 
             if file_size <= threshold && metadata.upload_id.is_none() {
-                let client = self.client.clone();
-                let f_name = filename.clone();
-                let b_name = bucket.clone();
-
-                let result = tokio::task::spawn_blocking(move || {
-                    client.upload(&data, &f_name, &b_name, encrypt_type, key_bytes.as_deref())
-                })
-                .await
-                .map_err(|e| SdkError::Unknown(e.to_string()))??;
+                let result = self
+                    .client
+                    .upload(
+                        &data,
+                        &filename,
+                        &bucket,
+                        encrypt_type,
+                        key_bytes.as_deref(),
+                    )
+                    .await?;
 
                 // Finish
                 metadata.status = FileStatus::Completed;
@@ -853,87 +853,42 @@ impl FileManager {
                 let token = client.get_auth_token();
                 let app_id = client.app_id();
 
-                let data_ref = Arc::new(data);
-
-                // Init or Resume
-                let (uploader, is_resumed) = if let Some(upload_id) = &metadata.upload_id {
-                    match &metadata.server_file_id {
-                        Some(server_fid) => {
-                            // Resume
-                            let uploaded_parts_info = metadata.uploaded_parts.clone();
-                            let u = MultipartUploader::resume_with_app_id(
+                let (mut uploader, is_resumed) =
+                    match (&metadata.upload_id, &metadata.server_file_id) {
+                        (Some(upload_id), Some(file_id)) => (
+                            MultipartUploader::resume_with_app_id(
                                 &base_url,
                                 &bucket,
-                                server_fid,
+                                file_id,
                                 upload_id,
                                 total_parts,
-                                uploaded_parts_info,
+                                metadata.uploaded_parts.clone(),
                                 encrypt_type,
                                 encryption_key.clone(),
-                                token.clone(),
+                                token,
                                 app_id,
-                            );
-                            (u, true)
+                            ),
+                            true,
+                        ),
+                        _ => {
+                            let uploader = MultipartUploader::init_with_options_with_app_id(
+                                &base_url,
+                                &bucket,
+                                &filename,
+                                file_size,
+                                encrypt_type,
+                                None,
+                                encryption_key.clone(),
+                                token,
+                                app_id,
+                            )
+                            .await?;
+                            (uploader, false)
                         }
-                        None => {
-                            // Should not happen if upload_id exists, but safe fallback
-                            let u = tokio::task::spawn_blocking(move || {
-                                MultipartUploader::init_with_options_with_app_id(
-                                    &base_url,
-                                    &bucket,
-                                    &filename,
-                                    file_size,
-                                    encrypt_type,
-                                    None,
-                                    None,
-                                    token,
-                                    app_id,
-                                )
-                                .map(|u| {
-                                    if let Some(k) = encryption_key {
-                                        u.with_encryption_key(&k)
-                                    } else {
-                                        u
-                                    }
-                                })
-                            })
-                            .await
-                            .map_err(|e| SdkError::Unknown(e.to_string()))??;
-                            (u, false)
-                        }
-                    }
-                } else {
-                    // New Init
-                    let u = tokio::task::spawn_blocking(move || {
-                        MultipartUploader::init_with_options_with_app_id(
-                            &base_url,
-                            &bucket,
-                            &filename,
-                            file_size,
-                            encrypt_type,
-                            None,
-                            None,
-                            token,
-                            app_id,
-                        )
-                        .map(|u| {
-                            if let Some(k) = encryption_key {
-                                u.with_encryption_key(&k)
-                            } else {
-                                u
-                            }
-                        })
-                    })
-                    .await
-                    .map_err(|e| SdkError::Unknown(e.to_string()))??;
-                    (u, false)
-                };
+                    };
 
-                metadata.upload_id = Some(uploader.upload_id().to_string());
-                // Determine server file id from uploader if not set
-                if metadata.server_file_id.is_none() {
-                    metadata.server_file_id = Some(uploader.file_id().to_string());
-                }
+                metadata.upload_id = Some(uploader.upload_id().to_owned());
+                metadata.server_file_id = Some(uploader.file_id().to_owned());
                 metadata.total_parts = Some(total_parts);
 
                 if !is_resumed {
@@ -942,16 +897,10 @@ impl FileManager {
                 }
                 self.store.save(&metadata).await?;
 
-                // Wrap in Option to allow taking ownership for completion
-                let uploader = Arc::new(Mutex::new(Some(uploader)));
-
                 // Initial progress
                 if let Some(handler) = &progress_handler {
                     handler.on_progress(metadata.uploaded_bytes as u64, file_size as u64);
                 }
-
-                // Parts Loop
-                let mut uploaded_etags = Vec::new();
 
                 for i in 0..total_parts {
                     let part_number = i + 1;
@@ -967,45 +916,20 @@ impl FileManager {
 
                     let start = i as usize * chunk_size;
                     let end = std::cmp::min(start + chunk_size, file_size);
-                    let chunk_data = data_ref[start..end].to_vec();
-                    let chunk_len = chunk_data.len();
+                    let chunk = &data[start..end];
+                    let part_info = uploader.upload_part(part_number, chunk).await?;
 
-                    let uploader_clone = uploader.clone();
-                    let part_info = tokio::task::spawn_blocking(move || {
-                        let mut locked = uploader_clone.lock().unwrap();
-                        if let Some(u) = locked.as_mut() {
-                            u.upload_part(part_number, &chunk_data)
-                        } else {
-                            Err(SdkError::Unknown("Uploader invalid state".to_string()))
-                        }
-                    })
-                    .await
-                    .map_err(|e| SdkError::Unknown(e.to_string()))??;
-
-                    metadata.uploaded_parts.push(part_info.clone());
-                    metadata.uploaded_bytes += chunk_len as i64;
+                    metadata.uploaded_parts.push(part_info);
+                    metadata.uploaded_bytes += chunk.len() as i64;
                     metadata.last_accessed_at = crate::time::utc_now();
                     self.store.save(&metadata).await?;
 
                     if let Some(handler) = &progress_handler {
                         handler.on_progress(metadata.uploaded_bytes as u64, file_size as u64);
                     }
-
-                    uploaded_etags.push(part_info); // keep for debug or if needed, though uploader has it
                 }
 
-                let uploader_clone = uploader.clone();
-                let result = tokio::task::spawn_blocking(move || {
-                    let mut locked = uploader_clone.lock().unwrap();
-                    if let Some(u) = locked.take() {
-                        u.complete()
-                    } else {
-                        Err(SdkError::Unknown("Uploader invalid state".to_string()))
-                    }
-                })
-                .await
-                .map_err(|e| SdkError::Unknown(e.to_string()))??;
-
+                let result = uploader.complete().await?;
                 metadata.status = FileStatus::Completed;
                 metadata.server_file_id = Some(result.file_id.clone());
                 // result.storage_path is available if needed
