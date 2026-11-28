@@ -1,4 +1,9 @@
-type Fields = Record<string, unknown>
+export type Fields = Record<string, unknown>
+
+/** Views a JSON object without accepting arrays, primitives, or null. */
+export function record(value: unknown): Fields | undefined {
+  return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Fields : undefined
+}
 
 /** Converts SDK arguments to the wire names of the qualified event. */
 export function toWire(event: string, fields: Fields): Fields {

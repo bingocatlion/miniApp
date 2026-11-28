@@ -336,3 +336,8 @@
 
 - JS-07 先在显式桩上失败。实现后并发调用共用一次 `MPAuth.__hello`，从 dimina 读取 appId 和 `__mpt`，为每个请求生成独立 UUIDv7，并在双方支持的桥版本上调用限定事件。
 - 五项 Vitest 用例覆盖 9013、9014、无票据和调用方尝试覆盖信封；TypeScript、ES2017 构建与裸 QuickJS 的模拟桥调用通过。F7 2.4 完成。模块订阅和公共 `mp.ready()` 继续由 2.5、2.6 跟踪。 [协议](../detailed-design/sdk/ext-bridge-protocol.md)
+
+## 2026-11-28 · F7 2.5 小程序订阅多路分发
+
+- JS-04 在显式桩上失败。进一步复现宿主在一个批次发送 `watch` 回执与初始事件时，后续监听会丢失首帧。实现后每模块复用一个 `extOnBridge`，只发送 `watch`/`unwatch` 并按 `sub`、`seq` 分派。
+- 八项 Vitest 通过。夹具核对 9015 只重建溢出的订阅、取消时释放迟到的 `sub` 及 `extOffBridge` 零调用。F7 2.5 完成。Rust 原生队列及全量 Web 验收仍由 5.6、9.3 跟踪。 [任务](../../openspec/changes/f7-host-integration-harmony/tasks.md)

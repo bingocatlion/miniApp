@@ -19,7 +19,8 @@
   - 两种调用风格返回相同的数据与规范错误，`complete` 接收同一个结果。Vitest 验证异步回调自身拒绝完整报告且没有未处理拒绝。QuickJS 实际验证产物的 `MpError` 类型。
 - [x] 2.4 实现 `bridge.ts`：`__mp` 信封（v、appId、ticket、rid=UUIDv7）、限定事件名、`__hello` 握手与 9013 / 9014 版本降级；验证：以 fixture 驱动的 mock `wx.extBridge` 单测断言每次调用 `data.__mp.ticket` 等于启动票据（JS-07）
   - 共用握手，按宿主版本降级，保留 9013 与 9014。JS-07 核对每次请求的票据与新 UUIDv7、拒绝调用方覆盖信封、无票据时零桥调用。在未提供 Web Crypto 的 QuickJS 上实跑握手和版本查询。
-- [ ] 2.5 实现订阅多路分发：每模块一条 `extOnBridge`，`watch` / `unwatch` 一次性调用，`seq` 去重，9015 后自动 unwatch 再 watch；验证：vitest JS-04 断言 `wx.extOffBridge` 调用次数为 0
+- [x] 2.5 实现订阅多路分发：每模块一条 `extOnBridge`，`watch` / `unwatch` 一次性调用，`seq` 去重，9015 后自动 unwatch 再 watch；验证：vitest JS-04 断言 `wx.extOffBridge` 调用次数为 0
+  - 共享 IM 事件夹具覆盖单通道多监听、重复序号与溢出、自动重建、取消期间的迟到回执及同批首帧。宿主实际发送 9015 仍由 5.6、9.3 跟踪。
 - [ ] 2.6 实现 `index.ts`：`mp.ready()`（无 `__mpt` 不握手、不抛错，`env.available=false`）、`mp.env`、`mp.canIUse`，不可用时全部方法 reject 9012；各模块 facade 只做参数转发；验证：vitest JS-03、JS-07 通过
 - [ ] 2.7 实现 `wx-compat.ts` 骨架：替换七个 wx 方法，`available=false` 回退原实现，非平台 scope 走原 `wx.authorize`；验证：vitest 断言回退路径调用原实现一次且无 `MPAuth.*` 调用
 - [ ] 2.8 体积门禁：核心 ≤ 8 KB gzip、全量 ≤ 18 KB gzip 写入 CI；在包 README 记录用法；验证：CI 体积步骤输出报告并在超限时失败（JS-05）

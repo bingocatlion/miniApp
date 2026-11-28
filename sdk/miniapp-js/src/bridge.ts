@@ -1,8 +1,8 @@
-import { fromWire, toWire } from './case.js'
+import { fromWire, record, toWire, type Fields } from './case.js'
 import { promisify, type Callbacks } from './compat.js'
 import { MpError, MpErrorCode } from './errors.js'
+import { ModuleSubscriptions, type BridgeStreamEvent } from './subscriptions.js'
 
-type Fields = Record<string, unknown>
 const BRIDGE_VERSION = 1
 
 declare const crypto: { getRandomValues?(bytes: Uint8Array): Uint8Array } | undefined
@@ -18,7 +18,10 @@ export interface WxBridge {
     success(value: unknown): void
     fail(cause: unknown): void
   }): unknown
+  extOnBridge?(options: { module: string; event: 'onEvent'; callBack(packet: unknown): void }): unknown
 }
+
+export type { BridgeStreamEvent } from './subscriptions.js'
 
 interface Launch {
   appId: string
@@ -34,6 +37,7 @@ interface NegotiatedBridge {
 /** Sends requests through the extension bridge for one launch ticket. */
 export class MiniProgramBridge {
   private connection?: Promise<NegotiatedBridge>
+  private readonly subscriptions = new Map<string, ModuleSubscriptions>()
 
   /** The shell version is overridable for testing protocol compatibility. */
   constructor(private readonly wx: WxBridge, private readonly shellVersion = BRIDGE_VERSION) {}
@@ -51,6 +55,22 @@ export class MiniProgramBridge {
       const { launch, version } = await this.connect()
       return this.send(launch, version, module, event, fields)
     }, callbacks)
+  }
+
+  /** Starts a logical watch and returns its idempotent cancellation function. */
+  async watch(module: string, fields: Fields, listener: (event: BridgeStreamEvent) => void): Promise<() => void> {
+    const extOnBridge = this.wx.extOnBridge
+    if (!extOnBridge) throw unavailable(`${module}.watch`)
+    let stream = this.subscriptions.get(module)
+    if (!stream) {
+      stream = new ModuleSubscriptions(
+        module,
+        (event, args) => this.invoke(module, event, args),
+        callBack => extOnBridge.call(this.wx, { module, event: 'onEvent', callBack }),
+      )
+      this.subscriptions.set(module, stream)
+    }
+    return stream.watch(fields, listener)
   }
 
   /** Shares one in-flight or completed handshake for the lifetime of this launch. */
@@ -91,13 +111,13 @@ export class MiniProgramBridge {
       ...toWire(qualified, fields),
       __mp: { v: version, appId: launch.appId, ticket: launch.ticket, rid: requestId() },
     }
-    const reply = await new Promise<unknown>((success, fail) => endpoint.call(this.wx, {
+    const reply = record(await new Promise<unknown>((success, fail) => endpoint.call(this.wx, {
       module, event: qualified, data, success, fail,
-    }))
-    if (reply === null || typeof reply !== 'object' || Array.isArray(reply)) {
+    })))
+    if (!reply) {
       throw new MpError({ code: 1000, errMsg: `${qualified}:fail invalid response`, error_key: 'error.general', retryable: false })
     }
-    return fromWire(qualified, reply as Fields)
+    return fromWire(qualified, reply)
   }
 }
 

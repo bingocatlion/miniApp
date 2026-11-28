@@ -1,3 +1,5 @@
+import { record } from './case.js'
+
 /** Stable codes surfaced by the mini-program SDK. */
 export const MpErrorCode = {
   CapabilityNotDeclared: 3004,
@@ -75,11 +77,4 @@ export class MpError extends Error {
       details: record(failure.details),
     })
   }
-}
-
-/** Views a bridge object without interpreting arbitrary rejection values. */
-function record(value: unknown): Record<string, unknown> | undefined {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
-    ? value as Record<string, unknown>
-    : undefined
 }

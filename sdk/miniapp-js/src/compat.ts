@@ -20,26 +20,26 @@ export function promisify<T>(run: () => T | PromiseLike<T>, callbacks?: Callback
   }
 
   void result.then(value => {
-    deliver(success, value)
-    deliver(complete, value)
+    deliverCallback(success, value)
+    deliverCallback(complete, value)
   }, cause => {
     const error = MpError.from(cause)
-    deliver(fail, error)
-    deliver(complete, error)
+    deliverCallback(fail, error)
+    deliverCallback(complete, error)
   })
 }
 
 /** Keeps application callback failures separate from the operation's result. */
-function deliver<T>(callback: ((value: T) => void) | undefined, value: T): void {
+export function deliverCallback<T>(callback: ((value: T) => void) | undefined, value: T): void {
   if (typeof callback !== 'function') return
   try {
-    void Promise.resolve(callback(value)).catch(reportCallbackError)
+    void Promise.resolve(callback(value)).catch(reportError)
   } catch (cause) {
-    reportCallbackError(cause)
+    reportError(cause)
   }
 }
 
 /** Reports synchronous throws and rejected callback promises to the host console. */
-function reportCallbackError(cause: unknown): void {
+export function reportError(cause: unknown): void {
   console.error(cause)
 }
