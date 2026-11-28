@@ -892,6 +892,24 @@ impl<S: ServerStorage> MessageServer<S> {
             .as_ref()
             .and_then(|context| context.tenant_id.clone())
             .or_else(|| identity.map(|i| i.tenant_id.clone()));
+        let platform_identity = identity.filter(|identity| identity.platform_binding.is_some());
+        let platform_session = platform_identity.and_then(|identity| {
+            let binding = identity.platform_binding?;
+            if identity.device_id != device_id
+                || user_id != Some(identity.user_id)
+                || session_app_id != Some(identity.app_id)
+                || tenant_id.as_deref() != Some(identity.tenant_id.as_str())
+            {
+                return None;
+            }
+            Some(crate::rpc_context::PlatformRpcSession {
+                authorization_id: uuid::Uuid::parse_str(&identity.auth_session_id).ok()?,
+                device_session_id: binding.device_auth_session_id,
+                expires_at_us: identity.session_expires_at_us,
+            })
+        });
+        let platform_binding_error = (platform_identity.is_some() && platform_session.is_none())
+            .then_some((401, "PLATFORM_SESSION_SCOPE_MISMATCH".to_owned()));
         let request_app_id = (api_request.app_id > 0).then_some(api_request.app_id);
         let app_id = session_app_id.or(request_app_id);
         let app_binding_error = match (session_app_id, request_app_id) {
@@ -911,6 +929,7 @@ impl<S: ServerStorage> MessageServer<S> {
             .user_id(user_id)
             .app_id(app_id)
             .auth_session_id(auth_session_id)
+            .platform_session(platform_session)
             .tenant_id(tenant_id)
             .message_envelope_v2(
                 connection_context
@@ -936,7 +955,10 @@ impl<S: ServerStorage> MessageServer<S> {
             .unwrap_or_default()
             .as_secs() as i64;
         let response_app_id = app_id.unwrap_or(api_request.app_id);
-        if let Some((code, message)) = binding_error.or(app_binding_error) {
+        if let Some((code, message)) = binding_error
+            .or(platform_binding_error)
+            .or(app_binding_error)
+        {
             tracing::warn!(
                 "Connection {} rejected ApiRequest method_id={} request_id={}: {}",
                 connection_id,

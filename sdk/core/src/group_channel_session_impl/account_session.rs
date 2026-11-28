@@ -8994,6 +8994,7 @@ impl AccountSession {
             .await
     }
 
+    /// Removes one token or all bindings for the current authenticated device.
     pub async fn account_unregister_device(
         &self,
         request: protocol::AccountUnregisterDeviceRequest,
@@ -9003,7 +9004,7 @@ impl AccountSession {
                 "account.unregisterDevice token_type cannot be negative".into(),
             ));
         }
-        if request.token.trim().is_empty() {
+        if !request.unregister_current_device && request.token.trim().is_empty() {
             return Err(SdkError::InternalError(
                 "account.unregisterDevice token cannot be empty".into(),
             ));

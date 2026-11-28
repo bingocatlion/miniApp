@@ -751,12 +751,30 @@ async fn exercise_bound_platform_credentials(
         security::kms::LocalKmsEnvelope,
         services::{
             device_certificate::DeviceCertificateService,
+            device_token_envelope::{DeviceTokenEnvelopeKeyError, DeviceTokenEnvelopeKeyProvider},
             im_credentials::{ImCredentialService, ImCredentialSettings},
             tenant_key::TenantKeyService,
         },
         surfaces::{self, device_session::DeviceSessionVerifier, SurfaceChains},
         worker::{Clock, SystemClock},
     };
+
+    struct FixturePushKey;
+
+    #[async_trait::async_trait]
+    impl DeviceTokenEnvelopeKeyProvider for FixturePushKey {
+        /// Provides a transient encryption key for this test's endpoint rows.
+        fn current_key(&self) -> Result<(u32, [u8; 32]), DeviceTokenEnvelopeKeyError> {
+            Ok((1, [0x61; 32]))
+        }
+
+        /// Returns only the version issued by this test.
+        fn resolve_key(&self, version: u32) -> Result<[u8; 32], DeviceTokenEnvelopeKeyError> {
+            (version == 1)
+                .then_some([0x61; 32])
+                .ok_or(DeviceTokenEnvelopeKeyError::Unavailable)
+        }
+    }
 
     struct FixedClock(DateTime<Utc>);
     impl Clock for FixedClock {
@@ -951,11 +969,18 @@ async fn exercise_bound_platform_credentials(
     )
     .await
     .unwrap();
+    if app_session {
+        protocol.set_device_token_key_provider(Arc::new(FixturePushKey));
+    }
     protocol.set_device_profile_pool(gateway_pool.clone());
-    let service_pool = Pool::builder()
-        .max_size(2)
-        .build(PoolManager::new(url.clone()))
-        .unwrap();
+    let service_pool = if app_session {
+        gateway_pool.clone()
+    } else {
+        Pool::builder()
+            .max_size(2)
+            .build(PoolManager::new(url.clone()))
+            .unwrap()
+    };
     let connections = Arc::new(mp_server::messaging::connection_manager::ConnectionManager::new());
     wire2_socket::register_public_gateway_with_connections(
         &mut protocol,
@@ -1225,6 +1250,46 @@ async fn exercise_bound_platform_credentials(
             .get_result::<AllocationCount>(&mut seed)
             .unwrap();
             assert_eq!(accessed.total, 2);
+
+            use mp_sdk_core::group_channel_session::{AccountSession, ProtocolClientRpcTransport};
+            let (owner, device) = client.authenticated_account_device_refs().unwrap();
+            let owner_id: i64 = owner.strip_prefix("acct_").unwrap().parse().unwrap();
+            let device_id: i64 = device.strip_prefix("dev_").unwrap().parse().unwrap();
+            let push_account = AccountSession::with_transport(
+                owner_id,
+                Arc::new(ProtocolClientRpcTransport::from_runtime(&runtime)),
+            );
+            let push_token = format!("fixture-platform-push-{}", Uuid::new_v4());
+            let registration = push_account
+                .account_register_device(im_protocol::protocol::AccountRegisterDeviceRequest {
+                    token_type: 2,
+                    token: push_token,
+                    ..Default::default()
+                })
+                .await
+                .expect("active rotated platform OAuth session can register its own device token");
+            assert!(registration.result);
+            assert!(registration.endpoint_version.unwrap() > 0);
+            let device_owners = |database: &mut PgConnection| {
+                diesel::sql_query(format!(
+                    "SELECT count(*) AS total FROM ab_im.device_token_endpoint_owners
+                     WHERE tenant_id = '{tenant}' AND app_id = {app_id}
+                       AND user_id = {owner_id} AND device_id = {device_id}"
+                ))
+                .get_result::<AllocationCount>(database)
+                .unwrap()
+                .total
+            };
+            assert_eq!(device_owners(&mut seed), 1);
+            let removal = push_account
+                .account_unregister_device(im_protocol::protocol::AccountUnregisterDeviceRequest {
+                    unregister_current_device: true,
+                    ..Default::default()
+                })
+                .await
+                .expect("platform OAuth session can remove its current device registration");
+            assert!(removal.result);
+            assert_eq!(device_owners(&mut seed), 0);
 
             let (peer_config, peer_signer, peer_host_token) = peer.unwrap();
             let peer_sdk = mp_sdk_core::MpSdkBuilder::new(mp_sdk_core::MpConfig {

@@ -115,6 +115,8 @@ pub struct RpcContext {
 
     /// Server-issued authorization session id (JWT JTI), if the connection was authenticated.
     auth_session_id: Option<String>,
+    #[cfg(feature = "server")]
+    platform_session: Option<PlatformRpcSession>,
 
     /// Server-verified tenant UUID associated with the authorization session.
     tenant_id: Option<String>,
@@ -137,6 +139,18 @@ pub struct RpcContext {
 
     /// Unix timestamp when the context was created
     timestamp: i64,
+}
+
+/// Current platform authorization verified by the Wire2 channel.
+#[cfg(feature = "server")]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlatformRpcSession {
+    /// Authorization reference from the current credential, including after in-channel rotation.
+    pub authorization_id: uuid::Uuid,
+    /// Separately verified device session when the authorization is an OAuth access token.
+    pub device_session_id: Option<uuid::Uuid>,
+    /// Expiry of the current Wire2 credential, in Unix microseconds.
+    pub expires_at_us: i64,
 }
 
 impl RpcContext {
@@ -237,6 +251,12 @@ impl RpcContext {
         self.auth_session_id.as_deref()
     }
 
+    /// Returns the platform authority bound to this request by the Wire2 dispatcher.
+    #[cfg(feature = "server")]
+    pub fn platform_session(&self) -> Option<&PlatformRpcSession> {
+        self.platform_session.as_ref()
+    }
+
     /// Returns the tenant UUID bound by the authenticated gateway connection.
     pub fn tenant_id(&self) -> Option<&str> {
         self.tenant_id.as_deref()
@@ -291,6 +311,8 @@ pub struct RpcContextBuilder {
     user_id: Option<i64>,
     app_id: Option<i64>,
     auth_session_id: Option<String>,
+    #[cfg(feature = "server")]
+    platform_session: Option<PlatformRpcSession>,
     tenant_id: Option<String>,
     message_envelope_v2: bool,
     delivered_inbox_qts: Option<i64>,
@@ -370,6 +392,13 @@ impl RpcContextBuilder {
         self
     }
 
+    /// Sets the current platform session from the verified channel, outside the request payload.
+    #[cfg(feature = "server")]
+    pub(crate) fn platform_session(mut self, session: Option<PlatformRpcSession>) -> Self {
+        self.platform_session = session;
+        self
+    }
+
     /// Sets the request identifier.
     pub fn request_id(mut self, request_id: i64) -> Self {
         self.request_id = Some(request_id);
@@ -416,6 +445,8 @@ impl RpcContextBuilder {
             user_id: self.user_id,
             app_id: self.app_id,
             auth_session_id: self.auth_session_id,
+            #[cfg(feature = "server")]
+            platform_session: self.platform_session,
             tenant_id: self.tenant_id,
             message_envelope_v2: self.message_envelope_v2,
             delivered_inbox_qts: self.delivered_inbox_qts,

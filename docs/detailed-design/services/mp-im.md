@@ -388,6 +388,8 @@ PostgreSQL 原生换绑入口按租户、宿主、设备、令牌类型和沙箱
 
 Wire2 的 `account.registerDevice` 和 `account.unregisterDevice` 使用连接中已经验证的租户、宿主、账号与设备。PostgreSQL 的 `mp_im.read_device_push_owners`（迁移 0124）和 ScyllaDB 的活跃设备会话索引在当前授权有效时提供同设备账号集合。常规请求的 `other_uids` 必须与服务端结果一致，按令牌解绑须携带登记返回的 `endpoint_version`。
 
+如果 Wire2 使用平台 IM 凭据，设备令牌 RPC 会复核当前通道的授权。应用 OAuth 路径同时复核当前访问令牌和换凭据时验证的设备会话。同一 Noise 通道换发凭据后，复核使用新授权引用，登记和解绑的范围仍是原租户、宿主、账号和设备。平台路径只签发当前账号的设备令牌归属证明。端点版本及仓储提交规则与其他 Wire2 会话共用。
+
 宿主可用 `use_verified_device_owners=true` 登记，并将 `other_uids` 留空。服务端生成账号集合，仅在已有端点全部属于同一设备时读取现有版本并使用 CAS 更新。同一令牌可在新账号登录后更新账号集合。退出时发送仅含 `unregister_current_device=true` 的请求。服务端逐一使用当前端点版本移除该账号在当前设备的绑定；同设备的其他账号、其他设备及其他应用的关系均保留。遇到版本冲突后，调用方可重试并重新读取当前绑定。公开路由由 RPC 清单中的数据库及 SDK 验收门禁控制。
 
 生成 RPC 清单时，PostgreSQL、ScyllaDB、原生 SDK 和 WASM 的设备令牌验收全部通过后，`device_token_handlers` 同时获得两个方法的注册权。网关用当前后端的原生仓储，并与推送投递共用 Vault 密钥配置。密钥不可用时，登记返回可重试的 `503 DEVICE_TOKEN_KEY_UNAVAILABLE`，保留既有端点。解绑依照已验证的所有者和端点版本执行，可以在密钥故障期间完成。

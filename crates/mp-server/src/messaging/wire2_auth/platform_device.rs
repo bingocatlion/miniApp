@@ -181,13 +181,28 @@ impl PlatformSessionAuthenticator {
         &self,
         identity: &AuthenticatedIdentity,
     ) -> Result<PlatformWire2DeviceAuthority, Status> {
+        let scope = scope_of(identity).ok_or_else(credentials_rejected)?;
+        let binding = identity.platform_binding.ok_or_else(credentials_rejected)?;
+        self.read_scoped_authority(
+            scope,
+            binding.device_auth_session_id,
+            identity.session_expires_at_us,
+        )
+        .await
+    }
+
+    /// Revalidates the channel authority at the point where a platform RPC uses it.
+    pub(in crate::messaging) async fn read_scoped_authority(
+        &self,
+        scope: crate::repository::AuthSessionScope,
+        device_session_id: Option<uuid::Uuid>,
+        expires_at_us: i64,
+    ) -> Result<PlatformWire2DeviceAuthority, Status> {
         let now = self.clock.now();
-        if identity.session_expires_at_us <= now.timestamp_micros() {
+        if expires_at_us <= now.timestamp_micros() {
             return Err(credentials_rejected());
         }
-        let scope = scope_of(identity).ok_or_else(credentials_rejected)?;
         scope.validate().map_err(|_| credentials_rejected())?;
-        let binding = identity.platform_binding.ok_or_else(credentials_rejected)?;
         let pool = self.pool.clone();
         let task = tokio::task::spawn_blocking(move || {
             let mut conn = pool
@@ -196,7 +211,7 @@ impl PlatformSessionAuthenticator {
             DeviceSessionRepository::read_platform_wire2_authority(
                 &mut conn,
                 &scope,
-                binding.device_auth_session_id,
+                device_session_id,
                 now,
             )
         });

@@ -49,6 +49,85 @@ pub(crate) trait DevicePushOwnerAuthority: Send + Sync {
     ) -> ProtocolResult<ServerIssuedDevicePushOwnerScope>;
 }
 
+/// Resolves token ownership against the authority that authenticated the channel.
+struct DevicePushOwnerAuthorities {
+    legacy: Arc<dyn DevicePushOwnerAuthority>,
+    platform: Option<Arc<dyn DevicePushOwnerAuthority>>,
+}
+
+#[async_trait]
+impl DevicePushOwnerAuthority for DevicePushOwnerAuthorities {
+    /// Requires a configured platform authority for platform-issued sessions.
+    async fn issue_scope(
+        &self,
+        context: &RpcContext,
+    ) -> ProtocolResult<ServerIssuedDevicePushOwnerScope> {
+        if context.platform_session().is_none() {
+            return self.legacy.issue_scope(context).await;
+        }
+        self.platform
+            .as_ref()
+            .ok_or_else(platform_push_authority_unavailable)?
+            .issue_scope(context)
+            .await
+    }
+}
+
+/// Reports a platform authority outage without exposing its datastore.
+fn platform_push_authority_unavailable() -> ProtocolError {
+    ProtocolError::RpcError {
+        code: 503,
+        message: "PLATFORM_IM_AUTHORITY_UNAVAILABLE".into(),
+    }
+}
+
+#[cfg(feature = "diesel-backend")]
+pub(super) struct PlatformPushOwnerAuthority(
+    pub Arc<super::wire2_auth::PlatformSessionAuthenticator>,
+);
+
+#[cfg(feature = "diesel-backend")]
+#[async_trait]
+impl DevicePushOwnerAuthority for PlatformPushOwnerAuthority {
+    /// Proves the exact current platform authorization and issues evidence for its account.
+    async fn issue_scope(
+        &self,
+        context: &RpcContext,
+    ) -> ProtocolResult<ServerIssuedDevicePushOwnerScope> {
+        let platform = context.platform_session().ok_or_else(|| {
+            ProtocolError::AuthenticationFailed("platform authorization session required".into())
+        })?;
+        let mut scope = auth_session_scope_from_context(context)?;
+        scope.auth_session_id = platform.authorization_id;
+        self.0
+            .read_scoped_authority(
+                scope.clone(),
+                platform.device_session_id,
+                platform.expires_at_us,
+            )
+            .await
+            .map_err(|status| {
+                if status.code == im_protocol::wire2::control::error_code::UNAVAILABLE {
+                    platform_push_authority_unavailable()
+                } else {
+                    ProtocolError::AuthenticationFailed("authorization session inactive".into())
+                }
+            })?;
+        tracing::debug!(
+            app_id = scope.app_id,
+            "verified platform IM device-token ownership"
+        );
+        ServerIssuedDevicePushOwnerScope::from_server(
+            scope.tenant_id,
+            scope.app_id,
+            scope.user_id,
+            scope.device_id,
+            Vec::new(),
+        )
+        .map_err(map_registration_validation_error)
+    }
+}
+
 /// Authentication-owned owner authority backed by active authorization sessions.
 ///
 /// The current session is validated by its complete scope before sibling users
@@ -299,6 +378,7 @@ pub(crate) fn register_public_device_token_handlers(
     registry: &mut MethodRegistry,
     database: &crate::repository::DatabaseManager,
     key_provider: Arc<dyn DeviceTokenEnvelopeKeyProvider>,
+    platform: Option<Arc<dyn DevicePushOwnerAuthority>>,
 ) -> ProtocolResult<&'static [i32]> {
     use crate::messaging::gateway::method_descriptor::{
         find_method_descriptor, ImplementationStatus,
@@ -317,7 +397,13 @@ pub(crate) fn register_public_device_token_handlers(
             let pool = database.diesel_pool().cloned().ok_or_else(|| {
                 ProtocolError::InternalError("device-token PostgreSQL pool is unavailable".into())
             })?;
-            register_postgres_device_token_handlers_with_probe(registry, pool, key_provider, false);
+            register_postgres_device_token_handlers_with_probe(
+                registry,
+                pool,
+                key_provider,
+                platform,
+                false,
+            );
         }
         #[cfg(feature = "scylla-backend")]
         DatabaseBackend::ScyllaDB => {
@@ -328,6 +414,7 @@ pub(crate) fn register_public_device_token_handlers(
                 registry,
                 session,
                 key_provider,
+                platform,
                 false,
             );
         }
@@ -1856,7 +1943,7 @@ pub fn register_postgres_device_token_handlers(
     pool: crate::db::DbPool,
     key_provider: Arc<dyn DeviceTokenEnvelopeKeyProvider>,
 ) -> bool {
-    register_postgres_device_token_handlers_with_probe(registry, pool, key_provider, true)
+    register_postgres_device_token_handlers_with_probe(registry, pool, key_provider, None, true)
 }
 
 /// Shares the PostgreSQL scope and owner lookup between the gateway and acceptance fixtures.
@@ -1865,6 +1952,7 @@ fn register_postgres_device_token_handlers_with_probe(
     registry: &mut MethodRegistry,
     pool: crate::db::DbPool,
     key_provider: Arc<dyn DeviceTokenEnvelopeKeyProvider>,
+    platform: Option<Arc<dyn DevicePushOwnerAuthority>>,
     probe_key: bool,
 ) -> bool {
     use crate::repository::diesel_impl::{
@@ -1876,7 +1964,10 @@ fn register_postgres_device_token_handlers_with_probe(
         Arc::new(DieselDeviceTokenEndpointRepository::new(pool.clone())),
         key_provider,
         Arc::new(DieselTenantAppMappingRepository::new(pool.clone())),
-        Arc::new(PostgresDevicePushOwnerAuthority { pool }),
+        Arc::new(DevicePushOwnerAuthorities {
+            legacy: Arc::new(PostgresDevicePushOwnerAuthority { pool }),
+            platform,
+        }),
         probe_key,
     )
 }
@@ -1922,7 +2013,7 @@ pub fn register_scylla_device_token_handlers(
     session: Arc<scylla::client::session::Session>,
     key_provider: Arc<dyn DeviceTokenEnvelopeKeyProvider>,
 ) -> bool {
-    register_scylla_device_token_handlers_with_probe(registry, session, key_provider, true)
+    register_scylla_device_token_handlers_with_probe(registry, session, key_provider, None, true)
 }
 
 /// Shares the ScyllaDB scope and owner lookup between the gateway and acceptance fixtures.
@@ -1931,6 +2022,7 @@ fn register_scylla_device_token_handlers_with_probe(
     registry: &mut MethodRegistry,
     session: Arc<scylla::client::session::Session>,
     key_provider: Arc<dyn DeviceTokenEnvelopeKeyProvider>,
+    platform: Option<Arc<dyn DevicePushOwnerAuthority>>,
     probe_key: bool,
 ) -> bool {
     use crate::repository::scylla_impl::{
@@ -1942,8 +2034,11 @@ fn register_scylla_device_token_handlers_with_probe(
         Arc::new(ScyllaDeviceTokenEndpointRepository::new(session.clone())),
         key_provider,
         Arc::new(ScyllaTenantAppMappingRepository::new(session.clone())),
-        Arc::new(ScyllaDevicePushOwnerAuthority {
-            sessions: ScyllaAuthRefreshSessionRepository::new(session),
+        Arc::new(DevicePushOwnerAuthorities {
+            legacy: Arc::new(ScyllaDevicePushOwnerAuthority {
+                sessions: ScyllaAuthRefreshSessionRepository::new(session),
+            }),
+            platform,
         }),
         probe_key,
     )

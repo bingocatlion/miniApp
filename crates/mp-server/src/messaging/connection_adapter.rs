@@ -1344,7 +1344,7 @@ async fn handle_wire2_binary(
                         continue;
                     }
                 }
-                handle_wire2_message(message, &session, &cx).await;
+                handle_wire2_message(message, &session, link.identity.as_ref(), &cx).await;
             }
         }
     }
@@ -1423,7 +1423,12 @@ async fn wire2_authenticate(
 }
 
 /// Dispatch one application message of an established wire2 session (unary Uk request or server stream).
-async fn handle_wire2_message(message: WireMessage, session: &SessionHandle, cx: &Wire2Ctx<'_>) {
+async fn handle_wire2_message(
+    message: WireMessage,
+    session: &SessionHandle,
+    identity: Option<&AuthenticatedIdentity>,
+    cx: &Wire2Ctx<'_>,
+) {
     let connection_id = cx.connection_id;
     let Fields::Request {
         request_id: wire_request_id,
@@ -1497,7 +1502,13 @@ async fn handle_wire2_message(message: WireMessage, session: &SessionHandle, cx:
     let response = {
         let server = cx.protocol_server.message_server().read().await;
         server
-            .dispatch_connection_request(connection_id, device_id, session_id, api_request.clone())
+            .dispatch_identified_request(
+                connection_id,
+                device_id,
+                session_id,
+                identity.filter(|identity| identity.platform_binding.is_some()),
+                api_request.clone(),
+            )
             .await
     };
     let protocol_context = {

@@ -1084,10 +1084,19 @@ impl ProtocolServer {
         }
         #[cfg(not(feature = "diesel-backend"))]
         register_messages_unsupported_handlers(&mut registry);
+        #[cfg(feature = "diesel-backend")]
+        let platform_push_owners = self.wire2_gateway.platform.as_ref().map(|authority| {
+            Arc::new(super::device_token_handlers::PlatformPushOwnerAuthority(
+                authority.clone(),
+            )) as Arc<dyn super::device_token_handlers::DevicePushOwnerAuthority>
+        });
+        #[cfg(not(feature = "diesel-backend"))]
+        let platform_push_owners = None;
         let device_token_method_ids = register_public_device_token_handlers(
             &mut registry,
             &db_manager,
             self.device_token_key_provider.clone(),
+            platform_push_owners,
         )?;
         register_misc_unsupported_handlers_except(&mut registry, device_token_method_ids);
 
