@@ -217,7 +217,18 @@ extBridge(MPIM, 'MPIM.unwatch', {sub,__mp})       ─▶ 取消 sub；最后一�
 | `getLaunchInfo` | `{}` | `{version_code, version_name, scene, from_cache:boolean}` |
 | `onEvent` | — | `{kind:"readiness", vector:{…}}` |
 
-Rust 宿主适配层可从 `AppSession::subscribe_readiness()` 接收对应票据的 payload。订阅提供初始快照和后续变化，容器票据关闭、到期或解绑时结束。
+Rust 宿主通过 `bridge_invoke("MPUpdate", "MPUpdate.watch", data_json, container_app_id)` 注册逻辑订阅，再用同一启动票据调用 `bridge_subscribe("MPUpdate", ticket, container_app_id)` 取得事件流。`next().await` 返回可序列化为 §3 格式的 `BridgeEvent`。每个 `sub` 从 `seq=1` 发初始就绪快照，后续编号连续递增。读取较慢时就绪快照合并到最新状态。容器票据关闭、到期或解绑时，仍有效的 `sub` 收到 `end`。
+
+```rust,ignore
+let watch = sdk.bridge_invoke("MPUpdate", "MPUpdate.watch", data_json, container_app_id)?;
+let mut events = sdk.bridge_subscribe("MPUpdate", ticket, container_app_id)?;
+let cancel_on_destroy = events.cancellation();
+while let Some(event) = events.next().await {
+    host_on_event(serde_json::to_string(&event)?);
+}
+```
+
+`MPUpdate.unwatch` 只取消当前票据名下的 `sub`，重复取消返回成功。`cancellation()` 返回可从宿主其他线程调用的幂等闭包，用于容器销毁时解除整条 `MPUpdate` 流。宿主在完成 `bind_app` 后注册就绪订阅。
 
 ### MPIM `[C:im]`
 

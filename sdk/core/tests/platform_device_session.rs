@@ -340,6 +340,180 @@ async fn should_authorize_only_the_current_bridge_launch_and_redact_ticket_rejec
     assert!(!text.contains("mplt_"));
 }
 
+/// The bridge rejects invalid ticket authority before dispatching a watch.
+#[cfg(feature = "updates")]
+#[tokio::test]
+async fn should_validate_the_launch_ticket_before_bridge_watch_dispatch() {
+    let fixture = AppBindingFixture::new().await;
+    let missing = fixture
+        .sdk
+        .bridge_invoke("MPUpdate", "MPUpdate.watch", "{}", None);
+    assert_eq!(missing.unwrap_err().error_code(), 1302);
+}
+
+/// Bridge watches are owned by one bound ticket even across containers of the same app.
+#[cfg(feature = "updates")]
+#[tokio::test]
+async fn should_isolate_and_cancel_readiness_watches_in_the_host_bridge() {
+    use mp_sdk_core::{app_session::BindOptions, bridge::BridgeEvent, readiness::ReadinessEvent};
+
+    let fixture = AppBindingFixture::new().await;
+    let first = fixture.authorize(true).await;
+    let second = fixture.authorize(false).await;
+    let unbound = fixture.authorize(false).await;
+    let request = |ticket: &str, sub: Option<&str>| {
+        let mut payload = json!({"__mp":{
+            "v":1, "appId":fixture.app_id, "ticket":ticket, "rid":uuid::Uuid::now_v7()
+        }});
+        if let Some(sub) = sub {
+            payload["sub"] = json!(sub);
+        }
+        payload.to_string()
+    };
+    let invoke = |event: &str, ticket: &str, sub: Option<&str>, caller: Option<&str>| {
+        fixture
+            .sdk
+            .bridge_invoke("MPUpdate", event, &request(ticket, sub), caller)
+    };
+    let app = Some(fixture.app_id.as_str());
+    assert_eq!(
+        invoke("MPUpdate.watch", &first, None, app)
+            .unwrap_err()
+            .error_code(),
+        9011
+    );
+    let mapping = Some(fixture.host_user.expose());
+    let device = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+    let ((), first_session) = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(
+            fixture.reply_to_binding("200 OK", json!({"code":0,"data":{
+                "device_session":device.expose(), "expires_in":86400, "user_ref":fixture.user_ref
+            }})),
+            fixture.sdk.bind_app(&fixture.app_id, BindOptions { launch_ticket: &first, host_user_token: mapping }),
+        )
+    }).await.unwrap();
+    let first_session = first_session.unwrap();
+    let second_session = fixture
+        .sdk
+        .bind_app(
+            &fixture.app_id,
+            BindOptions {
+                launch_ticket: &second,
+                host_user_token: mapping,
+            },
+        )
+        .await
+        .unwrap();
+    let foreign = PublicIdKind::MiniApp.encode(559);
+    assert_eq!(
+        invoke("MPUpdate.watch", &first, None, Some(&foreign))
+            .unwrap_err()
+            .error_code(),
+        1302
+    );
+    let mut forged: Value = serde_json::from_str(&request(&first, None)).unwrap();
+    forged["__mp"]["appId"] = json!(foreign);
+    assert_eq!(
+        fixture
+            .sdk
+            .bridge_invoke("MPUpdate", "MPUpdate.watch", &forged.to_string(), app)
+            .unwrap_err()
+            .error_code(),
+        1302,
+    );
+    assert_eq!(
+        invoke("MPUpdate.watch", &unbound, None, app)
+            .unwrap_err()
+            .error_code(),
+        9011
+    );
+    assert_eq!(
+        fixture
+            .sdk
+            .bridge_subscribe("MPUpdate", &first, app)
+            .err()
+            .unwrap()
+            .error_code(),
+        9012
+    );
+
+    let watch = |ticket: &str| {
+        invoke("MPUpdate.watch", ticket, None, app).unwrap()["sub"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let first_watch = watch(&first);
+    let first_extra = watch(&first);
+    let second_watch = watch(&second);
+    invoke("MPUpdate.unwatch", &second, Some(&first_watch), app).unwrap();
+
+    let expect = |sub: &str, vector| BridgeEvent::Event {
+        sub: sub.to_owned(),
+        seq: 1,
+        payload: ReadinessEvent::Readiness { vector },
+    };
+    let mut first_events = fixture
+        .sdk
+        .bridge_subscribe("MPUpdate", &first, app)
+        .unwrap();
+    let mut second_events = fixture
+        .sdk
+        .bridge_subscribe("MPUpdate", &second, None)
+        .unwrap();
+    let first_frame = first_events.next().await;
+    assert_eq!(
+        first_frame,
+        Some(expect(&first_watch, first_session.readiness().unwrap()))
+    );
+    assert_eq!(
+        serde_json::to_value(first_frame).unwrap()["payload"]["kind"],
+        "readiness"
+    );
+    assert_eq!(
+        first_events.next().await,
+        Some(expect(&first_extra, first_session.readiness().unwrap()))
+    );
+    assert_eq!(
+        second_events.next().await,
+        Some(expect(&second_watch, second_session.readiness().unwrap()))
+    );
+
+    for _ in 0..2 {
+        invoke("MPUpdate.unwatch", &first, Some(&first_extra), app).unwrap();
+    }
+    fixture
+        .sdk
+        .close_launch_ticket(&first, &fixture.app_id)
+        .unwrap();
+    assert_eq!(
+        first_events.next().await,
+        Some(BridgeEvent::End { sub: first_watch })
+    );
+    assert_eq!(first_events.next().await, None);
+    assert!(
+        tokio::time::timeout(Duration::from_millis(20), second_events.next())
+            .await
+            .is_err()
+    );
+
+    let cancel = second_events.cancellation();
+    let (event, ()) = tokio::join!(second_events.next(), async {
+        tokio::task::yield_now().await;
+        tokio::task::spawn_blocking(move || {
+            cancel();
+            cancel();
+        })
+        .await
+        .unwrap();
+    });
+    assert_eq!(event, None);
+    assert!(fixture
+        .sdk
+        .bridge_subscribe("MPUpdate", &second, app)
+        .is_err());
+}
+
 /// Concurrent binds share one device proof and return one application generation.
 #[cfg(feature = "updates")]
 #[tokio::test]

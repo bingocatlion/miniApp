@@ -1467,6 +1467,30 @@ async fn exercise_bound_platform_credentials(
             );
             wait_for_readiness_event(&mut events, Connection::Online, Im::CaughtUp).await;
             if let Some(link) = &interrupted_link {
+                use mp_sdk_core::bridge::BridgeEvent;
+
+                let ticket = plan.ticket.as_deref().unwrap();
+                let request = serde_json::json!({"__mp":{
+                    "v":1, "appId":miniapp_id, "ticket":ticket, "rid":Uuid::now_v7(),
+                }})
+                .to_string();
+                let watch = sdk
+                    .bridge_invoke("MPUpdate", "MPUpdate.watch", &request, Some(&miniapp_id))
+                    .unwrap();
+                let sub = watch["sub"].as_str().unwrap();
+                let mut bridge = sdk
+                    .bridge_subscribe("MPUpdate", ticket, Some(&miniapp_id))
+                    .unwrap();
+                let mut seq = 0;
+                wait_for_bridge_readiness(
+                    &mut bridge,
+                    sub,
+                    &mut seq,
+                    Connection::Online,
+                    Im::CaughtUp,
+                )
+                .await;
+                assert_eq!(seq, 1);
                 let (peer_sdk, peer_bound) = bind_im_peer(
                     peer.unwrap(),
                     &origin,
@@ -1475,15 +1499,38 @@ async fn exercise_bound_platform_credentials(
                     keys.path().join("peer-sdk"),
                 )
                 .await;
-                verify_bound_app_messages(
+                let recovery = verify_bound_app_messages(
                     &protocol,
                     &peer_bound,
                     &bound,
                     &sdk,
                     Some((link, &mut seed)),
-                )
-                .await;
+                );
+                let events = async {
+                    wait_for_bridge_readiness(
+                        &mut bridge,
+                        sub,
+                        &mut seq,
+                        Connection::Offline,
+                        Im::Recovering,
+                    )
+                    .await;
+                    wait_for_bridge_readiness(
+                        &mut bridge,
+                        sub,
+                        &mut seq,
+                        Connection::Online,
+                        Im::CaughtUp,
+                    )
+                    .await;
+                };
+                tokio::join!(recovery, events);
                 sdk.unbind_app(&miniapp_id, true).await.unwrap();
+                assert_eq!(
+                    bridge.next().await,
+                    Some(BridgeEvent::End { sub: sub.into() })
+                );
+                assert_eq!(bridge.next().await, None);
                 peer_sdk.unbind_app(&miniapp_id, true).await.unwrap();
                 gateway.stop(false).await;
                 gateway_task.await.unwrap().unwrap();
@@ -2584,6 +2631,39 @@ async fn wait_for_readiness_event(
     })
     .await
     .expect("application subscriber received the expected readiness transition")
+}
+
+/// Observes the host bridge frames and enforces each watch's sequence across reconnects.
+async fn wait_for_bridge_readiness(
+    bridge: &mut mp_sdk_core::bridge::BridgeSubscription,
+    sub: &str,
+    prior_seq: &mut u64,
+    connection: mp_sdk_core::readiness::ConnectionState,
+    im: mp_sdk_core::readiness::ImState,
+) {
+    use mp_sdk_core::{bridge::BridgeEvent, readiness::ReadinessEvent};
+
+    tokio::time::timeout(std::time::Duration::from_secs(8), async {
+        loop {
+            let frame = bridge.next().await.expect("bound host bridge stream");
+            let BridgeEvent::Event {
+                sub: observed,
+                seq,
+                payload: ReadinessEvent::Readiness { vector },
+            } = frame
+            else {
+                panic!("bridge ended before the expected readiness transition");
+            };
+            assert_eq!(observed, sub);
+            assert_eq!(seq, *prior_seq + 1);
+            *prior_seq = seq;
+            if (vector.connection, vector.im) == (connection, im) {
+                break;
+            }
+        }
+    })
+    .await
+    .expect("host bridge delivered the requested readiness snapshot");
 }
 
 /// A raw TCP relay lets the fixture drop the active TLS connection without an SDK shutdown.

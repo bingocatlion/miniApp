@@ -247,6 +247,16 @@ impl TicketBook {
         self.with_record(digest, app_id, now, |record| read(&record.policy))
     }
 
+    /// Resolves the canonical container namespace for a trusted host subscription.
+    pub(crate) fn namespace_for_digest(&self, digest: &[u8; 32]) -> SdkResult<AppNamespace> {
+        let tickets = self.0.lock().map_err(|_| unavailable_ticket_book())?;
+        tickets
+            .get(digest)
+            .filter(|record| record.expires_at > crate::time::utc_now())
+            .map(|record| record.policy.namespace.clone())
+            .ok_or_else(ticket_mismatch)
+    }
+
     /// Validates and borrows the exact ticket record for the named application.
     fn with_record<T>(
         &self,
@@ -287,7 +297,7 @@ impl TicketBook {
     }
 
     /// Invalidate only the receipt for the named container.
-    fn close(&self, ticket: &str, app_id: &str, now: DateTime<Utc>) -> SdkResult<()> {
+    fn close(&self, ticket: &str, app_id: &str, now: DateTime<Utc>) -> SdkResult<[u8; 32]> {
         let digest = OpaqueToken::presented_hash(TokenPrefix::LaunchTicket, ticket)
             .ok_or_else(ticket_mismatch)?;
         let mut tickets = self.0.lock().map_err(|_| unavailable_ticket_book())?;
@@ -298,7 +308,7 @@ impl TicketBook {
             return Err(ticket_mismatch());
         }
         tickets.remove(&digest);
-        Ok(())
+        Ok(digest)
     }
 }
 
@@ -408,7 +418,9 @@ impl MpSdk {
 
     /// Invalidate the startup receipt when its container is closed.
     pub fn close_launch_ticket(&self, ticket: &str, app_id: &str) -> SdkResult<()> {
-        self.tickets.close(ticket, app_id, crate::time::utc_now())
+        let digest = self.tickets.close(ticket, app_id, crate::time::utc_now())?;
+        self.bindings
+            .close_container(&AppNamespace::new(app_id)?, &digest)
     }
 }
 

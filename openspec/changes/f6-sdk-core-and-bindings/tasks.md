@@ -148,6 +148,7 @@
   - 本地 WSS 用例改由应用事件订阅确认连接、断开及重连状态。收件方在收到 `CaughtUp` 事件后核对 SQLite 已写入 5 条离线消息，另一账号仍在线。预发验收和宿主桥接继续跟踪。
   - Wire2 快照提交使用同一认证连接已收到的 PTS 和 SEQ。真实 WebSocket 测试让 WAKEUP 持有首屏同步，同时在快照响应前排入 PUSH，验证首个会话事件即包含最新消息、未读数和置顶。
   - 本地端到端合同切断收件端实际 WSS，发件端留在线上发送五条消息。收件端用同一票据完成 Wire2 恢复并收到 `CaughtUp`，随即从 SQLite 读到五个连续位置，PTS 恰增加五，历史按序且每条只出现一次。预发合同与宿主事件桥继续跟踪。
+  - Rust `MPUpdate.watch` 和 `bridge_subscribe` 已从同一真实断链夹具收到在线、断线、追平和结束事件。平台绑定与预发验收继续跟踪。
 
 - [x] 9.6 `encryption=e2ee` 返回 9012；验证单测通过
   - Rust `AppSession::im_with_encryption` 对 `E2ee` 返回 9012。真实 WSS 合同覆盖首次连接前、已有 PLAIN 会话时的拒绝，以及显式 `Plain` 与原 `im()` 的同票据复用。发送阶段仍拒绝 sealed 批次。

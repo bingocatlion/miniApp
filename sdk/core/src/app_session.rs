@@ -245,8 +245,16 @@ struct BoundApp {
     epoch: u64,
     tokens: HashMap<Vec<String>, Arc<crate::app_token::TokenSlot>>,
     closed: tokio_util::sync::CancellationToken,
+    containers: HashMap<[u8; 32], BoundContainer>,
     #[cfg(feature = "im")]
     im: HashMap<[u8; 32], Arc<crate::im::app_runtime::ImSlot>>,
+}
+
+/// Records which launch ticket actually bound to an account in this generation.
+struct BoundContainer {
+    ticket: tokio_util::sync::CancellationToken,
+    expires: chrono::DateTime<chrono::Utc>,
+    watches: Arc<crate::bridge::ReadinessWatches>,
 }
 
 impl Drop for BoundApp {
@@ -322,31 +330,64 @@ impl ApplicationBindings {
     }
 
     /// Allocate an app epoch and invalidate other bindings if the device switched accounts.
-    fn publish(&self, app: &AppNamespace, account: &str) -> SdkResult<u64> {
+    fn publish(
+        &self,
+        app: &AppNamespace,
+        account: &str,
+        digest: [u8; 32],
+        ticket: tokio_util::sync::CancellationToken,
+        expires: chrono::DateTime<chrono::Utc>,
+    ) -> SdkResult<u64> {
         let mut state = self.state.lock().map_err(|_| registry_unavailable())?;
         if state.account.as_deref() != Some(account) {
             state.epochs.clear();
             state.account = Some(account.to_owned());
         }
-        if let Some(binding) = state.epochs.get(app) {
-            return Ok(binding.epoch);
+        if !state.epochs.contains_key(app) {
+            let epoch = state
+                .next_epoch
+                .checked_add(1)
+                .ok_or_else(registry_unavailable)?;
+            state.next_epoch = epoch;
+            state.epochs.insert(
+                app.clone(),
+                BoundApp {
+                    epoch,
+                    tokens: HashMap::new(),
+                    closed: Default::default(),
+                    containers: HashMap::new(),
+                    #[cfg(feature = "im")]
+                    im: HashMap::new(),
+                },
+            );
         }
-        let epoch = state
-            .next_epoch
-            .checked_add(1)
-            .ok_or_else(registry_unavailable)?;
-        state.next_epoch = epoch;
-        state.epochs.insert(
-            app.clone(),
-            BoundApp {
-                epoch,
-                tokens: HashMap::new(),
-                closed: Default::default(),
-                #[cfg(feature = "im")]
-                im: HashMap::new(),
-            },
-        );
-        Ok(epoch)
+        let binding = state.epochs.get_mut(app).ok_or_else(registry_unavailable)?;
+        let now = crate::time::utc_now();
+        binding
+            .containers
+            .retain(|_, container| !container.ticket.is_cancelled() && container.expires > now);
+        binding
+            .containers
+            .entry(digest)
+            .or_insert_with(|| BoundContainer {
+                ticket,
+                expires,
+                watches: Arc::new(crate::bridge::ReadinessWatches::default()),
+            });
+        Ok(binding.epoch)
+    }
+
+    /// Releases bridge registrations when the SDK revokes one container ticket.
+    pub(crate) fn close_container(
+        &self,
+        namespace: &AppNamespace,
+        ticket: &[u8; 32],
+    ) -> SdkResult<()> {
+        let mut state = self.state.lock().map_err(|_| registry_unavailable())?;
+        if let Some(app) = state.epochs.get_mut(namespace) {
+            app.containers.remove(ticket);
+        }
+        Ok(())
     }
 
     /// Observes revocation of only this binding generation.
@@ -482,6 +523,42 @@ impl Drop for PendingAccount<'_> {
 }
 
 impl MpSdk {
+    /// Resolves a bridge call to the exact container that completed account binding.
+    pub(crate) fn bound_bridge_container(
+        self: &Arc<Self>,
+        namespace: &AppNamespace,
+        ticket: [u8; 32],
+    ) -> SdkResult<(AppSession, Arc<crate::bridge::ReadinessWatches>)> {
+        let state = self
+            .bindings
+            .state
+            .lock()
+            .map_err(|_| registry_unavailable())?;
+        let binding = state
+            .epochs
+            .get(namespace)
+            .ok_or_else(bridge_account_not_bound)?;
+        let container = binding
+            .containers
+            .get(&ticket)
+            .ok_or_else(bridge_account_not_bound)?;
+        let lifetime = AppLifetime::new(
+            binding.closed.clone(),
+            container.ticket.clone(),
+            container.expires,
+        );
+        lifetime.check()?;
+        Ok((
+            AppSession {
+                sdk: Arc::downgrade(self),
+                namespace: namespace.clone(),
+                epoch: binding.epoch,
+                ticket,
+            },
+            container.watches.clone(),
+        ))
+    }
+
     /// Establish a session for the canonical app admitted by the launch ticket.
     pub async fn bind_app(
         self: &Arc<Self>,
@@ -550,8 +627,10 @@ impl MpSdk {
             code: 9011,
             message: "platform account not bound".into(),
         })?;
-        verify()?;
-        let epoch = self.bindings.publish(&namespace, account)?;
+        let (closed, expires) = self.tickets.lifetime(&ticket, namespace.app_id())?;
+        let epoch = self
+            .bindings
+            .publish(&namespace, account, ticket, closed, expires)?;
         pending.authenticated();
         tracing::debug!(epoch, "platform application session bound");
         Ok(AppSession {
@@ -614,6 +693,14 @@ impl MpSdk {
         let _ = keep_data;
         drop(turn);
         Ok(())
+    }
+}
+
+/// A valid launch still needs an account binding before opening its readiness stream.
+fn bridge_account_not_bound() -> SdkError {
+    SdkError::Api {
+        code: 9011,
+        message: "platform account not bound".into(),
     }
 }
 

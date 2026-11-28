@@ -53,11 +53,13 @@
 - [ ] 5.2 实现本地票据表 `TicketBook`（登记、过期、容器作废、按 appId 反查）与 `verify_launch_ticket`（1302 ticket_mismatch + 安全日志，脱敏）；验证：单测 BR-02 的票据部分与“日志无 `mplt_` 明文”断言通过
   - 2026-11-28 Rust 票据表以摘要索引，同步校验规范 app ID、过期和实例所有权。容器关闭只撤销该票据，在线拒绝移除已知应用票据。覆盖 1302 和 `LaunchPlan` 调试格式脱敏。
   - Rust 桥入口复用票据表并返回 `details.reason=ticket_mismatch`。签名 HTTP 合同捕获四次票据拒绝日志并核对无票据明文。宿主容器销毁回调接线仍由各端联调覆盖。
-- [ ] 5.3 实现交叉校验入口：`bridge_invoke` 接受可选平台 appId，与票据 / `__mp.appId` 不一致 → 1302；验证：单测覆盖三方一致、平台 appId 不一致、`__mp.appId` 不一致
-  - `MpSdk::authorize_bridge_call` 已核对三方一致、两类不一致和无平台 appId 的情况。直接调用给出已验证的票据策略及参数。`bridge_invoke` 路由和各宿主绑定继续接入。
+- [x] 5.3 实现交叉校验入口：`bridge_invoke` 接受可选平台 appId，与票据 / `__mp.appId` 不一致 → 1302；验证：单测覆盖三方一致、平台 appId 不一致、`__mp.appId` 不一致
+  - `MpSdk::bridge_invoke` 复用三方核对并接入 `MPUpdate.watch`、`MPUpdate.unwatch`。Rust 签名 HTTP 合同覆盖三方一致、两类不一致和无平台 appId 的情况。各宿主绑定按各端任务接入。
 - [ ] 5.4 实现校验顺序（信封 → 票据 → feature 9012 → 能力 3004 → 处理器）与 `not_implemented` 占位（9012）；验证：fixture 驱动测试对所有未实现事件返回 9012 且 `details.reason="not_implemented"`
 - [ ] 5.5 实现 `__hello`（bridge_version / min_bridge_version / modules / capabilities / platform / contract_release_id）与 `MPUpdate.getLaunchInfo`；验证：fixture 成功样本逐字段相等
 - [ ] 5.6 实现订阅：`watch` 返回 `sub`、`unwatch`、`bridge_subscribe` 按票据归属、`seq` 单调、256 队列与进度合并、9015 溢出、取消幂等；验证：单测 BR-03、BR-10 与 proptest（任意 watch/unwatch 序列后 sub 数守恒）通过
+  - `MPUpdate` 的 Rust 就绪订阅已支持每票据多 `sub`、初始快照、独立连续编号、最新快照合并、票据关闭或解绑时的 `end`，并验证跨票据取消隔离和宿主跨线程幂等取消。其他事件的有界队列、溢出协议与宿主回调适配继续跟踪。
+  - 本地真实 WSS 与 PG17 断线合同同时观察 Rust 桥。桥按 `sub` 连续发出在线、断线恢复、重新追平和解绑结束，保留五条离线消息持久化断言。
 - [ ] 5.7 实现 `VirtualPathResolver` 调用前的路径校验（`difile://` 前缀、拒绝 `..`、绝对路径、跨 appId → 1103）；验证：单测 BR-07 路径部分通过
 - [ ] 5.8 desktop 宿主跑全部 bridge fixture；验证：`cargo test -p mp-sdk-core --test bridge_fixtures` 全绿，作为 `E-FX` 基准
 

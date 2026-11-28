@@ -263,3 +263,9 @@
 - RED 缺票据信封触发 `validate the bridge envelope` 的未实现桩。GREEN 验证缺票据返回 1302、512 KiB UTF-8 边界、非法及重复元数据、UUIDv7、顶层 snake_case 和原样传递的嵌套值。
 - Rust `MpSdk::authorize_bridge_call` 复用已签发的本地启动票据。签名 HTTP 合同覆盖三方 appId 一致、可省略宿主 appId、伪造 appId、不同 SDK 实例和关闭后的票据。失败体与四条安全日志均通过脱敏断言。F7 5.1 完成，`bridge_invoke` 路由及 `MPUpdate.onEvent` 各宿主绑定接线继续跟踪。
 - 原生 IM SDK 1,321 项通过，68 项为既有忽略。WASM IM 编译和 F7 OpenSpec 严格校验通过。 [桥协议与调用示例](../detailed-design/sdk/ext-bridge-protocol.md#3-统一信封)
+
+## 2026-11-28 · Rust MPUpdate 就绪事件
+
+- RED `MPUpdate.watch` 触发桥路由未实现桩。GREEN 经实际 `bridge_invoke` 校验信封和平台 appId，只允许已绑定票据注册。两个同 appId 的容器各自收取 `sub`、快照和连续编号。跨票据 unwatch 保留原订阅，票据关闭发送 `end`，跨线程幂等取消唤醒等待。
+- 受限 PG17 和真实 WSS 的两账号断链合同同时检查桥事件。收件端从 `Online/CaughtUp` 进入 `Offline/Recovering`，同票据重连后恢复 `Online/CaughtUp`，解绑后输出 `end`。五条离线消息的 SQLite 与 PTS 断言继续通过。网关强制关闭阶段复现已有的 Actix `no reactor running` 日志。 [桥事件 API](../detailed-design/sdk/ext-bridge-protocol.md#mpupdate)
+- 原生 IM SDK 1,323 项和 PG17 合同 19 项通过，WASM IM 编译通过。F7 5.3 的 Rust 路由验收完成，F7 5.6 的平台回调和非就绪事件背压继续跟踪。
