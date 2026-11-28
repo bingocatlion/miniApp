@@ -759,3 +759,8 @@
 
 - 普通下载、落盘、重试、分片续传和批量下载使用异步入口。宿主 Tokio 回归验证缓存、进度、分片日志清理、批量顺序、失败计数与错误详情。
 - 原生 IM/P2P 绑定通过 166 项。iOS Simulator Swift SDK 与示例类型检查通过，Android Kotlin SDK、示例与设备测试源编译通过。F6 3.3 继续跟踪兼容上传、媒体任务、缓存管理、SDK 辅助方法及平台入口。总体进度 23/73。 [回归记录](../bugfix/BugFix-20261129-uniffi-async-compat-download.md)
+
+## 2026-11-29 · F6 3.3 高层兼容上传
+
+- 普通上传、带本地元数据的上传、批量上传及会话进度刷新使用异步入口。回归验证上传进度、批量顺序、操作计数和缺失会话的错误详情。
+- 原生 IM/P2P 绑定通过 167 项。iOS Simulator Swift SDK 与示例类型检查通过，Android Kotlin SDK、示例与设备测试源编译通过。F6 3.3 继续跟踪媒体任务、缓存管理、SDK 辅助方法及平台入口。总体进度 23/73。 [回归记录](../bugfix/BugFix-20261129-uniffi-async-compat-upload.md)

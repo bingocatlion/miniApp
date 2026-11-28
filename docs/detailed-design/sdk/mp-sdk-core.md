@@ -348,6 +348,8 @@ UniFFI `FileManager` 的队列变更在实例上执行完整的持久化步骤�
 
 高层 FileManager 兼容下载入口支持异步等待。普通下载和重试沿用缓存与操作统计，批量按传入顺序读取并返回首个错误。指定路径的整文件写入由阻塞线程执行，分片路径保留续传日志。Swift 可调用 `try await fileManager.downloadFileToPath(fileId: id, localPath: path, progressListener: nil)`；Kotlin 可在协程中调用 `downloadFileToPath(id, path, null)`。
 
+高层 FileManager 兼容上传通过实例的文件协议执行器运行。直接上传可保存本地元数据，批量上传顺序与输入一致。已有会话的 `resumeUpload` 更新服务端分片进度，需要重传数据的场景使用文件资源或传输队列。Swift 可调用 `try await fileManager.uploadLargeFile(fileData: data, filename: name, progressListener: nil)`。
+
 ## 8. 凭据提供者与命名空间
 
 ```rust

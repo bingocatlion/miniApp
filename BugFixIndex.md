@@ -323,3 +323,4 @@
 | 2026-11-29 | BF-20261129-38 | 异步宿主无法导入并上传字节或取得可用文件句柄 | UniFFI 文件资源操作 | 两条路径同步进入 Tokio | 上传回执、缓存字节、句柄释放及 Swift/Kotlin 示例 | [详情](docs/bugfix/BugFix-20261129-uniffi-async-usable-file.md) |
 | 2026-11-29 | BF-20261129-39 | 宿主异步任务无法读取媒体或提交视频准备 | UniFFI 高层媒体入口 | 媒体接口同步进入 Tokio | 媒体缓存读取、视频参数拒绝及移动示例编译 | [详情](docs/bugfix/BugFix-20261129-uniffi-async-media-access.md) |
 | 2026-11-29 | BF-20261129-40 | 宿主异步任务调用高层下载时 panic | UniFFI 下载入口 | 兼容下载同步进入 Tokio | 落盘、进度、缓存、分片日志清理、批量顺序与错误统计 | [详情](docs/bugfix/BugFix-20261129-uniffi-async-compat-download.md) |
+| 2026-11-29 | BF-20261129-41 | 宿主异步任务调用高层上传时 panic | UniFFI 上传入口 | 兼容上传同步进入 Tokio | 上传进度、元数据、批量顺序、缺失会话错误与操作统计 | [详情](docs/bugfix/BugFix-20261129-uniffi-async-compat-upload.md) |

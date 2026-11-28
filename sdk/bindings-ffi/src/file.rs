@@ -1029,11 +1029,23 @@ impl FileManager {
         })
     }
 
-    /// Upload a large file with chunking support
-    pub fn upload_large_file(
+    /// Uploads a large file with chunking support.
+    pub async fn upload_large_file(
         &self,
         file_data: Vec<u8>,
         filename: String,
+        progress_listener: Option<Arc<dyn ProgressListener>>,
+    ) -> FfiResult<String> {
+        self.upload_compat_file(file_data, filename, None, progress_listener)
+            .await
+    }
+
+    /// Uploads a file and records compatibility metadata and statistics.
+    async fn upload_compat_file(
+        &self,
+        file_data: Vec<u8>,
+        filename: String,
+        metadata: Option<HashMap<String, String>>,
         progress_listener: Option<Arc<dyn ProgressListener>>,
     ) -> FfiResult<String> {
         let inner = Arc::clone(&self.inner);
@@ -1045,66 +1057,70 @@ impl FileManager {
         let total_size = data.len() as u64;
         let started_at = now_ms();
         let operation_id = format!("upload:{}", uuid::Uuid::new_v4());
-        let filename_for_meta = filename.clone();
 
-        self.executor().block_on(async move {
-            let callback = progress_listener.map(|listener| ProgressListenerAdapter { listener });
-            let request_start = std::time::Instant::now();
-            let result = inner.upload_large_file(data, &filename, callback).await;
-            let elapsed_ms = request_start.elapsed().as_millis() as f64;
+        let result = self
+            .runtime
+            .run_local(move || async move {
+                let callback =
+                    progress_listener.map(|listener| ProgressListenerAdapter { listener });
+                let request_start = std::time::Instant::now();
+                let result = inner.upload_large_file(data, &filename, callback).await;
+                let elapsed_ms = request_start.elapsed().as_millis() as f64;
 
-            let file_id = match convert_result(result) {
-                Ok(file_id) => file_id,
-                Err(err) => {
-                    let mut state = network_state.lock().await;
-                    state.requests_sent = state.requests_sent.saturating_add(1);
-                    state.failed_requests = state.failed_requests.saturating_add(1);
-                    state.last_activity_at = now_ms();
-                    return Err(err);
-                }
-            };
+                let file_id = match result {
+                    Ok(file_id) => file_id,
+                    Err(err) => {
+                        let mut state = network_state.lock().await;
+                        state.requests_sent = state.requests_sent.saturating_add(1);
+                        state.failed_requests = state.failed_requests.saturating_add(1);
+                        state.last_activity_at = now_ms();
+                        return Err(err);
+                    }
+                };
 
-            let created_at = now_ms();
-            let file_info = build_local_file_info(
-                file_id.clone(),
-                filename_for_meta.clone(),
-                total_size,
-                None,
-                created_at,
-            );
-            cached_files
-                .write()
-                .await
-                .insert(file_id.clone(), file_info);
-            synced_files.write().await.insert(file_id.clone());
-            recent_operations.write().await.insert(
-                operation_id.clone(),
-                FileOperation {
-                    id: operation_id,
-                    file_id: file_id.clone(),
-                    filename: filename_for_meta,
-                    status: FileOperationStatus::Completed,
-                    total_bytes: total_size,
-                    transferred_bytes: total_size,
-                    progress_percentage: 100.0,
-                    started_at,
-                    completed_at: Some(created_at),
-                    error_message: None,
-                    is_resumable: false,
-                    resume_offset: None,
-                },
-            );
+                let created_at = now_ms();
+                let file_info = build_local_file_info(
+                    file_id.clone(),
+                    filename.clone(),
+                    total_size,
+                    metadata,
+                    created_at,
+                );
+                let mut cached = cached_files.write().await;
+                let mut synced = synced_files.write().await;
+                let mut operations = recent_operations.write().await;
+                let mut state = network_state.lock().await;
+                cached.insert(file_id.clone(), file_info);
+                synced.insert(file_id.clone());
+                operations.insert(
+                    operation_id.clone(),
+                    FileOperation {
+                        id: operation_id,
+                        file_id: file_id.clone(),
+                        filename,
+                        status: FileOperationStatus::Completed,
+                        total_bytes: total_size,
+                        transferred_bytes: total_size,
+                        progress_percentage: 100.0,
+                        started_at,
+                        completed_at: Some(created_at),
+                        error_message: None,
+                        is_resumable: false,
+                        resume_offset: None,
+                    },
+                );
 
-            let mut state = network_state.lock().await;
-            state.bytes_sent = state.bytes_sent.saturating_add(total_size);
-            state.requests_sent = state.requests_sent.saturating_add(1);
-            state.requests_received = state.requests_received.saturating_add(1);
-            state.total_response_time_ms += elapsed_ms;
-            state.response_samples = state.response_samples.saturating_add(1);
-            state.last_activity_at = now_ms();
+                state.bytes_sent = state.bytes_sent.saturating_add(total_size);
+                state.requests_sent = state.requests_sent.saturating_add(1);
+                state.requests_received = state.requests_received.saturating_add(1);
+                state.total_response_time_ms += elapsed_ms;
+                state.response_samples = state.response_samples.saturating_add(1);
+                state.last_activity_at = now_ms();
 
-            Ok(file_id)
-        })
+                Ok(file_id)
+            })
+            .await?;
+        convert_result(result)
     }
 
     /// Import bytes into the SDK cache and return a cached handle JSON payload.
@@ -1608,89 +1624,18 @@ impl FileManager {
         }
     }
 
-    /// Upload large file with options
-    pub fn upload_large_file_with_options(
+    /// Uploads a large file and attaches the supplied metadata to its local record.
+    pub async fn upload_large_file_with_options(
         &self,
         file_data: Vec<u8>,
         filename: String,
         metadata: Option<HashMap<String, String>>,
-        enable_compression: bool,
-        enable_encryption: bool,
+        _enable_compression: bool,
+        _enable_encryption: bool,
         progress_listener: Option<Arc<dyn ProgressListener>>,
     ) -> FfiResult<String> {
-        let inner = Arc::clone(&self.inner);
-        let cached_files = Arc::clone(&self.cached_files);
-        let synced_files = Arc::clone(&self.synced_files);
-        let recent_operations = Arc::clone(&self.recent_operations);
-        let network_state = Arc::clone(&self.network_state);
-        let data = bytes::Bytes::from(file_data);
-        let total_size = data.len() as u64;
-        let started_at = now_ms();
-        let operation_id = format!("upload:{}", uuid::Uuid::new_v4());
-        let filename_for_meta = filename.clone();
-
-        self.executor().block_on(async move {
-            let callback = progress_listener.map(|listener| ProgressListenerAdapter { listener });
-
-            // For now, ignore additional options as core doesn't support them yet
-            let _ = (enable_compression, enable_encryption);
-            let metadata_for_file = metadata;
-            let request_start = std::time::Instant::now();
-            let result = inner.upload_large_file(data, &filename, callback).await;
-            let elapsed_ms = request_start.elapsed().as_millis() as f64;
-
-            let file_id = match convert_result(result) {
-                Ok(file_id) => file_id,
-                Err(err) => {
-                    let mut state = network_state.lock().await;
-                    state.requests_sent = state.requests_sent.saturating_add(1);
-                    state.failed_requests = state.failed_requests.saturating_add(1);
-                    state.last_activity_at = now_ms();
-                    return Err(err);
-                }
-            };
-
-            let created_at = now_ms();
-            let file_info = build_local_file_info(
-                file_id.clone(),
-                filename_for_meta.clone(),
-                total_size,
-                metadata_for_file,
-                created_at,
-            );
-            cached_files
-                .write()
-                .await
-                .insert(file_id.clone(), file_info);
-            synced_files.write().await.insert(file_id.clone());
-            recent_operations.write().await.insert(
-                operation_id.clone(),
-                FileOperation {
-                    id: operation_id,
-                    file_id: file_id.clone(),
-                    filename: filename_for_meta,
-                    status: FileOperationStatus::Completed,
-                    total_bytes: total_size,
-                    transferred_bytes: total_size,
-                    progress_percentage: 100.0,
-                    started_at,
-                    completed_at: Some(created_at),
-                    error_message: None,
-                    is_resumable: false,
-                    resume_offset: None,
-                },
-            );
-
-            let mut state = network_state.lock().await;
-            state.bytes_sent = state.bytes_sent.saturating_add(total_size);
-            state.requests_sent = state.requests_sent.saturating_add(1);
-            state.requests_received = state.requests_received.saturating_add(1);
-            state.total_response_time_ms += elapsed_ms;
-            state.response_samples = state.response_samples.saturating_add(1);
-            state.last_activity_at = now_ms();
-
-            Ok(file_id)
-        })
+        self.upload_compat_file(file_data, filename, metadata, progress_listener)
+            .await
     }
 
     /// Downloads a file and records the result in the compatibility cache and statistics.
@@ -2073,19 +2018,23 @@ impl FileManager {
             .await?
     }
 
-    /// Resume an interrupted upload
-    pub fn resume_upload(
+    /// Refreshes progress for an interrupted upload.
+    pub async fn resume_upload(
         &self,
         upload_id: String,
         progress_listener: Option<Arc<dyn ProgressListener>>,
     ) -> FfiResult<()> {
         let inner = Arc::clone(&self.inner);
 
-        self.executor().block_on(async move {
-            let callback = progress_listener.map(|listener| ProgressListenerAdapter { listener });
-
-            convert_result(inner.resume_upload(&upload_id, callback).await)
-        })
+        let result = self
+            .runtime
+            .run_local(move || async move {
+                let callback =
+                    progress_listener.map(|listener| ProgressListenerAdapter { listener });
+                inner.resume_upload(&upload_id, callback).await
+            })
+            .await?;
+        convert_result(result)
     }
 
     /// Retries a download using the same file identifier and cache.
@@ -2140,8 +2089,8 @@ impl FileManager {
             .collect()
     }
 
-    /// Upload multiple files
-    pub fn upload_multiple_files(
+    /// Uploads the batch in input order and returns the first encountered error.
+    pub async fn upload_multiple_files(
         &self,
         files_data: Vec<Vec<u8>>,
         filenames: Vec<String>,
@@ -2153,25 +2102,23 @@ impl FileManager {
 
         let inner = Arc::clone(&self.inner);
 
-        self.executor().block_on(async move {
-            let mut file_ids = Vec::new();
+        let result = self
+            .runtime
+            .run_local(move || async move {
+                let mut file_ids = Vec::with_capacity(filenames.len());
 
-            for (data, filename) in files_data.into_iter().zip(filenames.into_iter()) {
-                let bytes = bytes::Bytes::from(data);
-                let callback = progress_listener
-                    .as_ref()
-                    .map(|listener| ProgressListenerAdapter {
-                        listener: listener.clone(),
-                    });
-
-                match inner.upload_large_file(bytes, &filename, callback).await {
-                    Ok(file_id) => file_ids.push(file_id),
-                    Err(e) => return convert_result(Err(e)),
+                for (data, filename) in files_data.into_iter().zip(filenames) {
+                    let bytes = bytes::Bytes::from(data);
+                    let callback = progress_listener
+                        .clone()
+                        .map(|listener| ProgressListenerAdapter { listener });
+                    file_ids.push(inner.upload_large_file(bytes, &filename, callback).await?);
                 }
-            }
 
-            Ok(file_ids)
-        })
+                Ok(file_ids)
+            })
+            .await?;
+        convert_result(result)
     }
 
     /// Downloads the batch in input order and returns the first encountered error.
@@ -2822,7 +2769,8 @@ mod tests {
     use async_trait::async_trait;
     use im_protocol::protocol::{
         ApiInvokeModeValue, ApiMethodId, ApiRequest, FileDownloadRequest, FileDownloadResponse,
-        FileGetFsConfigResponse, FileIdFormatValue, FileStorageModeValue, FileUploadResponse,
+        FileGetFsConfigResponse, FileIdFormatValue, FileStorageModeValue, FileUploadRequest,
+        FileUploadResponse,
     };
     use mp_sdk_core::errors::SdkError as CoreRuntimeError;
     use mp_sdk_core::group_channel_session::SessionRpcTransport;
@@ -3232,11 +3180,11 @@ mod tests {
         (files, transport)
     }
 
-    /// Collects progress reported by the native compatibility download.
+    /// Collects progress reported by native compatibility transfers.
     #[derive(Default)]
-    struct RecordingDownloadProgress(StdMutex<Vec<(u64, u64)>>);
+    struct RecordingTransferProgress(StdMutex<Vec<(u64, u64)>>);
 
-    impl ProgressListener for RecordingDownloadProgress {
+    impl ProgressListener for RecordingTransferProgress {
         /// Records progress for inspection by the foreign caller.
         fn on_progress(&self, current: u64, total: u64) {
             self.0.lock().unwrap().push((current, total));
@@ -3248,7 +3196,7 @@ mod tests {
         /// Ignores stage notifications.
         fn on_stage_changed(&self, _stage_name: String, _stage_description: String) {}
 
-        /// Ignores listener errors because the download result is asserted separately.
+        /// Ignores listener errors because the transfer result is asserted separately.
         fn on_error(&self, _error_message: String) {}
 
         /// Ignores completion notifications.
@@ -3269,7 +3217,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let direct = directory.path().join("direct.txt");
         let chunked = directory.path().join("chunked.txt");
-        let progress = Arc::new(RecordingDownloadProgress::default());
+        let progress = Arc::new(RecordingTransferProgress::default());
         let file_id = format!("ffi-download-{}", uuid::Uuid::new_v4());
         assert_eq!(
             files
@@ -3329,6 +3277,84 @@ mod tests {
         assert_eq!(state.bytes_received, 6);
         assert_eq!((state.requests_sent, state.requests_received), (3, 2));
         assert_eq!(state.failed_requests, 1);
+        drop(state);
+        assert_eq!(files.recent_operations.read().await.len(), 2);
+    }
+
+    /// A foreign task can upload files and retain compatibility metadata.
+    #[tokio::test]
+    async fn should_upload_via_file_manager_from_a_foreign_executor() {
+        let (client, transport) = file_rpc_fixture().await;
+        let files = tokio::task::spawn_blocking(move || FileManager::new(Arc::new(client)))
+            .await
+            .unwrap()
+            .unwrap();
+        let progress = Arc::new(RecordingTransferProgress::default());
+        let metadata = HashMap::from([("source".to_owned(), "compatibility".to_owned())]);
+
+        let direct = files
+            .upload_large_file(b"abc".to_vec(), "direct.txt".into(), Some(progress.clone()))
+            .await
+            .unwrap();
+        assert_eq!(progress.0.lock().unwrap().last(), Some(&(3, 3)));
+        let options = files
+            .upload_large_file_with_options(
+                b"abc".to_vec(),
+                "options.txt".into(),
+                Some(metadata.clone()),
+                true,
+                true,
+                None,
+            )
+            .await
+            .unwrap();
+        assert_eq!(direct, "ffi-file-rpc");
+        assert_eq!(direct, options);
+        let batch = files
+            .upload_multiple_files(
+                vec![b"abc".to_vec(), b"xyz".to_vec()],
+                vec!["first.txt".into(), "second.txt".into()],
+                None,
+            )
+            .await
+            .unwrap();
+        assert_eq!(batch, vec![direct.clone(); 2]);
+        assert!(matches!(
+            files
+                .upload_multiple_files(vec![b"abc".to_vec()], Vec::new(), None)
+                .await,
+            Err(crate::error::SdkError::InvalidInput)
+        ));
+        assert!(matches!(
+            files.resume_upload("missing-upload".into(), None).await,
+            Err(crate::error::SdkError::NotFound)
+        ));
+        assert!(crate::error::last_error_detail()
+            .unwrap()
+            .contains("missing-upload"));
+        crate::error::clear_last_error_detail();
+
+        let requests = transport
+            .requests()
+            .into_iter()
+            .filter(|request| request.method_id == ApiMethodId::ApiFileUpload as i32)
+            .map(|request| FileUploadRequest::decode(request.params.as_slice()).unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(
+            requests
+                .iter()
+                .map(|request| request.filename.as_str())
+                .collect::<Vec<_>>(),
+            vec!["direct.txt", "options.txt", "first.txt", "second.txt"]
+        );
+        let cached = files.cached_files.read().await;
+        assert_eq!(cached[&direct].filename, "options.txt");
+        assert_eq!(cached[&direct].metadata.as_ref(), Some(&metadata));
+        assert!(!cached[&direct].is_encrypted);
+        drop(cached);
+        let state = files.network_state.lock().await;
+        assert_eq!(state.bytes_sent, 6);
+        assert_eq!((state.requests_sent, state.requests_received), (2, 2));
         drop(state);
         assert_eq!(files.recent_operations.read().await.len(), 2);
     }

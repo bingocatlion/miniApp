@@ -191,7 +191,7 @@ struct FileOperationsSection: View {
                     .buttonStyle(.bordered)
 
                     Button("Legacy Upload") {
-                        viewModel.uploadFile(filename: selectedFile)
+                        Task { await viewModel.uploadFile(filename: selectedFile) }
                     }
                     .buttonStyle(.bordered)
                 }

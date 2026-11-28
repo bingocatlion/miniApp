@@ -109,7 +109,7 @@ final class MyProgressListener: ProgressListener {
 let progressListener = MyProgressListener()
 let fileData = Data("Hello, World!".utf8)
 
-let fileId = try fileManager.uploadLargeFile(
+let fileId = try await fileManager.uploadLargeFile(
     fileData: fileData,
     filename: "hello.txt",
     progressListener: progressListener

@@ -142,14 +142,9 @@ The example app will output detailed logs showing:
 
 3. **File Operations with Progress**:
    ```swift
-   class ProgressListener: ProgressListener {
-       func onProgress(current: UInt64, total: UInt64) {
-           // Handle progress updates
-       }
-   }
-   
-   let listener = ProgressListener()
-   let uploadId = try fileManager.uploadLargeFile(
+   // Use a ProgressListener implementation like the one in the SDK README.
+   let listener = MyProgressListener()
+   let uploadId = try await fileManager.uploadLargeFile(
        fileData: data,
        filename: "file.txt",
        progressListener: listener

@@ -56,6 +56,7 @@
   - 字节导入并上传、打开可用文件已异步化，Swift 和 Kotlin 示例等待文件句柄。 [可用文件回归](../../../docs/bugfix/BugFix-20261129-uniffi-async-usable-file.md)
   - 获取可用媒体、视频与封面上传及提取封面后上传都提供异步入口，移动资源 facade 和示例同步接入。 [媒体接口回归](../../../docs/bugfix/BugFix-20261129-uniffi-async-media-access.md)
   - 普通下载、落盘、重试、分片续传和批量下载已异步化。保留原有缓存、错误详情和统计行为。 [兼容下载回归](../../../docs/bugfix/BugFix-20261129-uniffi-async-compat-download.md)
+  - 普通上传、带本地元数据的上传、会话进度刷新和批量上传已异步化。直接上传共用操作登记及计数逻辑。 [兼容上传回归](../../../docs/bugfix/BugFix-20261129-uniffi-async-compat-upload.md)
 - [ ] 3.4 绑定 `messaging/*`、`messaging.rs`、`p2p.rs`、`p2p_discovery.rs` 改异步；验证 `sdk/bindings-ffi/src` 全目录 `block_on` 零命中、`messaging_property_tests` / `p2p_property_tests` 绿
 - [x] 3.5 删除 `api_client.rs` 同步 `ureq` 路径与 `ureq` 依赖；验证 `cargo tree -i ureq` 在默认与 `im,p2p` 组合均为空
   - 已将原生文件配置接到异步 Reqwest，实现原生 `HttpClient`。回环验证取消关闭连接、成功配置保留、错误映射与拒绝重定向。 [回归记录](../../../docs/bugfix/BugFix-20261129-file-config-request-cancellation.md)

@@ -2401,8 +2401,8 @@ internal interface UniffiLib : Library {
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_resume_transfer(`ptr`: Pointer,`taskId`: RustBuffer.ByValue,
     ): Long
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_resume_upload(`ptr`: Pointer,`uploadId`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-    ): Unit
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_resume_upload(`ptr`: Pointer,`uploadId`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,
+    ): Long
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_retry_transfer(`ptr`: Pointer,`taskId`: RustBuffer.ByValue,
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_search_cached_files_json(`ptr`: Pointer,`keyword`: RustBuffer.ByValue,`bucket`: RustBuffer.ByValue,`domain`: RustBuffer.ByValue,`sceneKey`: RustBuffer.ByValue,`mimePrefix`: RustBuffer.ByValue,`limit`: Int,uniffi_out_err: UniffiRustCallStatus, 
@@ -2433,12 +2433,12 @@ internal interface UniffiLib : Library {
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_upload_cached_file_json(`ptr`: Pointer,`localFileId`: RustBuffer.ByValue,`optionsJson`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,
     ): Long
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_upload_large_file(`ptr`: Pointer,`fileData`: RustBuffer.ByValue,`filename`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-    ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_upload_large_file_with_options(`ptr`: Pointer,`fileData`: RustBuffer.ByValue,`filename`: RustBuffer.ByValue,`metadata`: RustBuffer.ByValue,`enableCompression`: Byte,`enableEncryption`: Byte,`progressListener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-    ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_upload_multiple_files(`ptr`: Pointer,`filesData`: RustBuffer.ByValue,`filenames`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-    ): RustBuffer.ByValue
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_upload_large_file(`ptr`: Pointer,`fileData`: RustBuffer.ByValue,`filename`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,
+    ): Long
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_upload_large_file_with_options(`ptr`: Pointer,`fileData`: RustBuffer.ByValue,`filename`: RustBuffer.ByValue,`metadata`: RustBuffer.ByValue,`enableCompression`: Byte,`enableEncryption`: Byte,`progressListener`: RustBuffer.ByValue,
+    ): Long
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_upload_multiple_files(`ptr`: Pointer,`filesData`: RustBuffer.ByValue,`filenames`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,
+    ): Long
     fun uniffi_mp_sdk_ffi_fn_clone_fileoperationlistener(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Pointer
     fun uniffi_mp_sdk_ffi_fn_free_fileoperationlistener(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
@@ -4604,7 +4604,7 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_resume_transfer() != 53390.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_resume_upload() != 17517.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_resume_upload() != 2850.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_retry_transfer() != 32581.toShort()) {
@@ -4652,13 +4652,13 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_upload_cached_file_json() != 34431.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_upload_large_file() != 13338.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_upload_large_file() != 28028.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_upload_large_file_with_options() != 27532.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_upload_large_file_with_options() != 65220.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_upload_multiple_files() != 19152.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_upload_multiple_files() != 64690.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_fileoperationlistener_on_operation_cancelled() != 33338.toShort()) {
@@ -8874,7 +8874,7 @@ public interface FileManagerInterface {
     
     suspend fun `resumeTransfer`(`taskId`: kotlin.String)
     
-    fun `resumeUpload`(`uploadId`: kotlin.String, `progressListener`: ProgressListener?)
+    suspend fun `resumeUpload`(`uploadId`: kotlin.String, `progressListener`: ProgressListener?)
     
     suspend fun `retryTransfer`(`taskId`: kotlin.String)
     
@@ -8906,11 +8906,11 @@ public interface FileManagerInterface {
     
     suspend fun `uploadCachedFileJson`(`localFileId`: kotlin.String, `optionsJson`: kotlin.String?, `progressListener`: ProgressListener?): kotlin.String
     
-    fun `uploadLargeFile`(`fileData`: kotlin.ByteArray, `filename`: kotlin.String, `progressListener`: ProgressListener?): kotlin.String
+    suspend fun `uploadLargeFile`(`fileData`: kotlin.ByteArray, `filename`: kotlin.String, `progressListener`: ProgressListener?): kotlin.String
     
-    fun `uploadLargeFileWithOptions`(`fileData`: kotlin.ByteArray, `filename`: kotlin.String, `metadata`: Map<kotlin.String, kotlin.String>?, `enableCompression`: kotlin.Boolean, `enableEncryption`: kotlin.Boolean, `progressListener`: ProgressListener?): kotlin.String
+    suspend fun `uploadLargeFileWithOptions`(`fileData`: kotlin.ByteArray, `filename`: kotlin.String, `metadata`: Map<kotlin.String, kotlin.String>?, `enableCompression`: kotlin.Boolean, `enableEncryption`: kotlin.Boolean, `progressListener`: ProgressListener?): kotlin.String
     
-    fun `uploadMultipleFiles`(`filesData`: List<kotlin.ByteArray>, `filenames`: List<kotlin.String>, `progressListener`: ProgressListener?): List<kotlin.String>
+    suspend fun `uploadMultipleFiles`(`filesData`: List<kotlin.ByteArray>, `filenames`: List<kotlin.String>, `progressListener`: ProgressListener?): List<kotlin.String>
     
     companion object
 }
@@ -10467,16 +10467,26 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
 
     
-    @Throws(SdkException::class)override fun `resumeUpload`(`uploadId`: kotlin.String, `progressListener`: ProgressListener?)
-        = 
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_resume_upload(
-        it, FfiConverterString.lower(`uploadId`),FfiConverterOptionalTypeProgressListener.lower(`progressListener`),_status)
-}
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `resumeUpload`(`uploadId`: kotlin.String, `progressListener`: ProgressListener?) {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_resume_upload(
+                thisPtr,
+                FfiConverterString.lower(`uploadId`),FfiConverterOptionalTypeProgressListener.lower(`progressListener`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_void(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_void(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_void(future) },
+        // lift function
+        { Unit },
+
+        // Error FFI converter
+        SdkException.ErrorHandler,
+    )
     }
-    
-    
 
     
     @Throws(SdkException::class)
@@ -10700,43 +10710,67 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
 
     
-    @Throws(SdkException::class)override fun `uploadLargeFile`(`fileData`: kotlin.ByteArray, `filename`: kotlin.String, `progressListener`: ProgressListener?): kotlin.String {
-            return FfiConverterString.lift(
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_upload_large_file(
-        it, FfiConverterByteArray.lower(`fileData`),FfiConverterString.lower(`filename`),FfiConverterOptionalTypeProgressListener.lower(`progressListener`),_status)
-}
-    }
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `uploadLargeFile`(`fileData`: kotlin.ByteArray, `filename`: kotlin.String, `progressListener`: ProgressListener?) : kotlin.String {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_upload_large_file(
+                thisPtr,
+                FfiConverterByteArray.lower(`fileData`),FfiConverterString.lower(`filename`),FfiConverterOptionalTypeProgressListener.lower(`progressListener`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterString.lift(it) },
+        // Error FFI converter
+        SdkException.ErrorHandler,
     )
     }
-    
 
     
-    @Throws(SdkException::class)override fun `uploadLargeFileWithOptions`(`fileData`: kotlin.ByteArray, `filename`: kotlin.String, `metadata`: Map<kotlin.String, kotlin.String>?, `enableCompression`: kotlin.Boolean, `enableEncryption`: kotlin.Boolean, `progressListener`: ProgressListener?): kotlin.String {
-            return FfiConverterString.lift(
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_upload_large_file_with_options(
-        it, FfiConverterByteArray.lower(`fileData`),FfiConverterString.lower(`filename`),FfiConverterOptionalMapStringString.lower(`metadata`),FfiConverterBoolean.lower(`enableCompression`),FfiConverterBoolean.lower(`enableEncryption`),FfiConverterOptionalTypeProgressListener.lower(`progressListener`),_status)
-}
-    }
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `uploadLargeFileWithOptions`(`fileData`: kotlin.ByteArray, `filename`: kotlin.String, `metadata`: Map<kotlin.String, kotlin.String>?, `enableCompression`: kotlin.Boolean, `enableEncryption`: kotlin.Boolean, `progressListener`: ProgressListener?) : kotlin.String {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_upload_large_file_with_options(
+                thisPtr,
+                FfiConverterByteArray.lower(`fileData`),FfiConverterString.lower(`filename`),FfiConverterOptionalMapStringString.lower(`metadata`),FfiConverterBoolean.lower(`enableCompression`),FfiConverterBoolean.lower(`enableEncryption`),FfiConverterOptionalTypeProgressListener.lower(`progressListener`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterString.lift(it) },
+        // Error FFI converter
+        SdkException.ErrorHandler,
     )
     }
-    
 
     
-    @Throws(SdkException::class)override fun `uploadMultipleFiles`(`filesData`: List<kotlin.ByteArray>, `filenames`: List<kotlin.String>, `progressListener`: ProgressListener?): List<kotlin.String> {
-            return FfiConverterSequenceString.lift(
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_upload_multiple_files(
-        it, FfiConverterSequenceByteArray.lower(`filesData`),FfiConverterSequenceString.lower(`filenames`),FfiConverterOptionalTypeProgressListener.lower(`progressListener`),_status)
-}
-    }
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `uploadMultipleFiles`(`filesData`: List<kotlin.ByteArray>, `filenames`: List<kotlin.String>, `progressListener`: ProgressListener?) : List<kotlin.String> {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_upload_multiple_files(
+                thisPtr,
+                FfiConverterSequenceByteArray.lower(`filesData`),FfiConverterSequenceString.lower(`filenames`),FfiConverterOptionalTypeProgressListener.lower(`progressListener`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterSequenceString.lift(it) },
+        // Error FFI converter
+        SdkException.ErrorHandler,
     )
     }
-    
 
     
 

@@ -2176,7 +2176,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_file_manager_upload_large_file(
     };
     let data = slice::from_raw_parts(file_data, data_len).to_vec();
 
-    match manager.upload_large_file(data, filename, None) {
+    match futures::executor::block_on(manager.upload_large_file(data, filename, None)) {
         Ok(file_id) => write_c_string(file_id, result),
         Err(error) => map_error(error),
     }

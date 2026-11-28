@@ -2665,7 +2665,7 @@ public protocol FileManagerProtocol : AnyObject {
     
     func resumeTransfer(taskId: String) async throws
     
-    func resumeUpload(uploadId: String, progressListener: ProgressListener?) throws 
+    func resumeUpload(uploadId: String, progressListener: ProgressListener?) async throws
     
     func retryTransfer(taskId: String) async throws
     
@@ -2697,11 +2697,11 @@ public protocol FileManagerProtocol : AnyObject {
     
     func uploadCachedFileJson(localFileId: String, optionsJson: String?, progressListener: ProgressListener?) async throws  -> String
     
-    func uploadLargeFile(fileData: Data, filename: String, progressListener: ProgressListener?) throws  -> String
+    func uploadLargeFile(fileData: Data, filename: String, progressListener: ProgressListener?) async throws  -> String
     
-    func uploadLargeFileWithOptions(fileData: Data, filename: String, metadata: [String: String]?, enableCompression: Bool, enableEncryption: Bool, progressListener: ProgressListener?) throws  -> String
+    func uploadLargeFileWithOptions(fileData: Data, filename: String, metadata: [String: String]?, enableCompression: Bool, enableEncryption: Bool, progressListener: ProgressListener?) async throws  -> String
     
-    func uploadMultipleFiles(filesData: [Data], filenames: [String], progressListener: ProgressListener?) throws  -> [String]
+    func uploadMultipleFiles(filesData: [Data], filenames: [String], progressListener: ProgressListener?) async throws  -> [String]
     
 }
 
@@ -3855,12 +3855,21 @@ open func resumeTransfer(taskId: String)async throws  {
         )
 }
     
-open func resumeUpload(uploadId: String, progressListener: ProgressListener?)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_filemanager_resume_upload(self.uniffiClonePointer(),
-        FfiConverterString.lower(uploadId),
-        FfiConverterOptionTypeProgressListener.lower(progressListener),$0
-    )
-}
+open func resumeUpload(uploadId: String, progressListener: ProgressListener?)async throws  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_filemanager_resume_upload(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(uploadId),FfiConverterOptionTypeProgressListener.lower(progressListener)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
 open func retryTransfer(taskId: String)async throws  {
@@ -4028,37 +4037,55 @@ open func uploadCachedFileJson(localFileId: String, optionsJson: String?, progre
         )
 }
     
-open func uploadLargeFile(fileData: Data, filename: String, progressListener: ProgressListener?)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_filemanager_upload_large_file(self.uniffiClonePointer(),
-        FfiConverterData.lower(fileData),
-        FfiConverterString.lower(filename),
-        FfiConverterOptionTypeProgressListener.lower(progressListener),$0
-    )
-})
+open func uploadLargeFile(fileData: Data, filename: String, progressListener: ProgressListener?)async throws  -> String {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_filemanager_upload_large_file(
+                    self.uniffiClonePointer(),
+                    FfiConverterData.lower(fileData),FfiConverterString.lower(filename),FfiConverterOptionTypeProgressListener.lower(progressListener)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterString.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
-open func uploadLargeFileWithOptions(fileData: Data, filename: String, metadata: [String: String]?, enableCompression: Bool, enableEncryption: Bool, progressListener: ProgressListener?)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_filemanager_upload_large_file_with_options(self.uniffiClonePointer(),
-        FfiConverterData.lower(fileData),
-        FfiConverterString.lower(filename),
-        FfiConverterOptionDictionaryStringString.lower(metadata),
-        FfiConverterBool.lower(enableCompression),
-        FfiConverterBool.lower(enableEncryption),
-        FfiConverterOptionTypeProgressListener.lower(progressListener),$0
-    )
-})
+open func uploadLargeFileWithOptions(fileData: Data, filename: String, metadata: [String: String]?, enableCompression: Bool, enableEncryption: Bool, progressListener: ProgressListener?)async throws  -> String {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_filemanager_upload_large_file_with_options(
+                    self.uniffiClonePointer(),
+                    FfiConverterData.lower(fileData),FfiConverterString.lower(filename),FfiConverterOptionDictionaryStringString.lower(metadata),FfiConverterBool.lower(enableCompression),FfiConverterBool.lower(enableEncryption),FfiConverterOptionTypeProgressListener.lower(progressListener)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterString.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
-open func uploadMultipleFiles(filesData: [Data], filenames: [String], progressListener: ProgressListener?)throws  -> [String] {
-    return try  FfiConverterSequenceString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_filemanager_upload_multiple_files(self.uniffiClonePointer(),
-        FfiConverterSequenceData.lower(filesData),
-        FfiConverterSequenceString.lower(filenames),
-        FfiConverterOptionTypeProgressListener.lower(progressListener),$0
-    )
-})
+open func uploadMultipleFiles(filesData: [Data], filenames: [String], progressListener: ProgressListener?)async throws  -> [String] {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_filemanager_upload_multiple_files(
+                    self.uniffiClonePointer(),
+                    FfiConverterSequenceData.lower(filesData),FfiConverterSequenceString.lower(filenames),FfiConverterOptionTypeProgressListener.lower(progressListener)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterSequenceString.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
 
@@ -14507,7 +14534,7 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_filemanager_resume_transfer() != 53390) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_resume_upload() != 17517) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_resume_upload() != 2850) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_filemanager_retry_transfer() != 32581) {
@@ -14555,13 +14582,13 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_filemanager_upload_cached_file_json() != 34431) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_upload_large_file() != 13338) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_upload_large_file() != 28028) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_upload_large_file_with_options() != 27532) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_upload_large_file_with_options() != 65220) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_upload_multiple_files() != 19152) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_upload_multiple_files() != 64690) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_fileoperationlistener_on_operation_cancelled() != 33338) {

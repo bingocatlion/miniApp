@@ -309,14 +309,14 @@ class SDKViewModel: ObservableObject {
     
     // MARK: - File Operations Methods
     
-    func uploadFile(filename: String) {
+    func uploadFile(filename: String) async {
         guard let fileManager = fileManager else { return }
         
         let testData = Data("Hello, Owl SDK! This is test content for \(filename).".utf8)
         uploadProgress = 0.0
         
         do {
-            let uploadId = try fileManager.uploadLargeFile(
+            let uploadId = try await fileManager.uploadLargeFile(
                 fileData: testData,
                 filename: filename,
                 progressListener: progressListener

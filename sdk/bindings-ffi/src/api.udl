@@ -904,7 +904,7 @@ interface FileManager {
     sequence<FileRuntimeDiagnostic> drain_file_runtime_diagnostics();
     
     // Large file operations with resumable uploads
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     string upload_large_file(
         bytes file_data,
         string filename,
@@ -1052,7 +1052,7 @@ interface FileManager {
 
     void set_platform_media_composition_processor(PlatformMediaCompositionProcessor? processor);
     
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     string upload_large_file_with_options(
         bytes file_data,
         string filename,
@@ -1164,7 +1164,7 @@ interface FileManager {
     );
     
     // Resumable operations
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void resume_upload(string upload_id, ProgressListener? progress_listener);
     
     [Async, Throws=SdkError]
@@ -1183,7 +1183,7 @@ interface FileManager {
     sequence<FileOperation> get_resumable_operations();
     
     // Batch operations
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     sequence<string> upload_multiple_files(
         sequence<bytes> files_data,
         sequence<string> filenames,
