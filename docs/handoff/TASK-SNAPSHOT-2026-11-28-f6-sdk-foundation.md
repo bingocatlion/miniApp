@@ -257,3 +257,9 @@
 - 两名种子账号通过 `AppSession.im()` 完成线上互发。TCP 转发器只切断收件端，发件端保持在线并提交五条有连续会话序号的消息。离线期间收件端 SQLite 游标保持原位。
 - 同一票据兑换原恢复令牌并收到 `CaughtUp` 后，立即读取 SQLite 得到五条连续记录及 PTS 增量 5。历史读取验证倒序与去重，临近到期的恢复会话续期合同继续通过。F5 8.1 和 F6 9.5 的预发证据继续跟踪。
 - CI 单线程配置下 PG17 合同 19 项通过，两项长连专项仍按原配置单独运行。回执为 `APP_IM_RESUME_DIFFERENCE_PASS online_messages=2 offline_messages=5 pts_delta=5`。F5、F6 OpenSpec 严格校验通过。
+
+## 2026-11-28 · 宿主桥信封与启动票据
+
+- RED 缺票据信封触发 `validate the bridge envelope` 的未实现桩。GREEN 验证缺票据返回 1302、512 KiB UTF-8 边界、非法及重复元数据、UUIDv7、顶层 snake_case 和原样传递的嵌套值。
+- Rust `MpSdk::authorize_bridge_call` 复用已签发的本地启动票据。签名 HTTP 合同覆盖三方 appId 一致、可省略宿主 appId、伪造 appId、不同 SDK 实例和关闭后的票据。失败体与四条安全日志均通过脱敏断言。F7 5.1 完成，`bridge_invoke` 路由及 `MPUpdate.onEvent` 各宿主绑定接线继续跟踪。
+- 原生 IM SDK 1,321 项通过，68 项为既有忽略。WASM IM 编译和 F7 OpenSpec 严格校验通过。 [桥协议与调用示例](../detailed-design/sdk/ext-bridge-protocol.md#3-统一信封)

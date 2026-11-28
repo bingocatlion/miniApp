@@ -254,6 +254,92 @@ impl AppBindingFixture {
     }
 }
 
+/// The real bridge intake checks the signed launch ticket and the host's container identity.
+#[cfg(feature = "updates")]
+#[tokio::test]
+async fn should_authorize_only_the_current_bridge_launch_and_redact_ticket_rejections() {
+    #[derive(Clone, Default)]
+    struct Logs(Arc<std::sync::Mutex<Vec<u8>>>);
+
+    impl std::io::Write for Logs {
+        /// Captures the emitted security record without writing secrets to the console.
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+
+        /// Captured records already reside in memory.
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    let fixture = AppBindingFixture::new().await;
+    let other_instance = AppBindingFixture::new().await;
+    let ticket = fixture.authorize(true).await;
+    let other_app = PublicIdKind::MiniApp.encode(599);
+    let request_id = uuid::Uuid::now_v7();
+    let request = |app_id: &str| {
+        json!({
+            "__mp":{"v":1,"appId":app_id,"ticket":ticket,"rid":request_id},
+            "session_id":"example"
+        })
+        .to_string()
+    };
+    let data = request(&fixture.app_id);
+    for platform_app in [Some(fixture.app_id.as_str()), None] {
+        let accepted = fixture
+            .sdk
+            .authorize_bridge_call(&data, platform_app)
+            .unwrap();
+        assert_eq!(accepted.policy.namespace.app_id(), fixture.app_id);
+        assert_eq!(accepted.policy.capabilities, ["im"]);
+        assert_eq!(accepted.request_id, request_id);
+        assert_eq!(
+            accepted.parameters,
+            serde_json::Map::from_iter([("session_id".to_owned(), json!("example"))])
+        );
+    }
+
+    let logs = Logs::default();
+    let writer = logs.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .without_time()
+        .with_ansi(false)
+        .with_writer(move || writer.clone())
+        .finish();
+    tracing::subscriber::with_default(subscriber, || {
+        let forged = request(&other_app);
+        let assert_ticket_rejected =
+            |sdk: &mp_sdk_core::MpSdk, input: &str, platform_app_id: Option<&str>| {
+                let failure = sdk
+                    .authorize_bridge_call(input, platform_app_id)
+                    .err()
+                    .unwrap();
+                assert_eq!(
+                    failure.to_failure_body("MPUpdate.watch"),
+                    json!({
+                        "errCode":1302, "errMsg":"MPUpdate.watch:fail ticket mismatch",
+                        "code":1302, "error_key":"error.tenant.access_denied", "request_id":request_id,
+                        "retryable":false, "details":{"reason":"ticket_mismatch"}
+                    })
+                );
+            };
+        assert_ticket_rejected(&fixture.sdk, &data, Some(&other_app));
+        assert_ticket_rejected(&fixture.sdk, &forged, Some(&other_app));
+        assert_ticket_rejected(&other_instance.sdk, &data, None);
+        fixture
+            .sdk
+            .close_launch_ticket(&ticket, &fixture.app_id)
+            .unwrap();
+        assert_ticket_rejected(&fixture.sdk, &data, Some(&fixture.app_id));
+    });
+    let records = logs.0.lock().unwrap();
+    let text = std::str::from_utf8(&records).unwrap();
+    assert_eq!(text.matches("launch ticket rejected").count(), 4);
+    assert!(!text.contains("mplt_"));
+}
+
 /// Concurrent binds share one device proof and return one application generation.
 #[cfg(feature = "updates")]
 #[tokio::test]

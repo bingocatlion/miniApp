@@ -48,10 +48,13 @@
 
 ## 5. Rust 桥路由（第 5–8 周，C2）
 
-- [ ] 5.1 在 `mp-sdk-core/src/bridge/` 实现信封解析（`__mp` 必填、snake_case、512 KB 上限 → 1001 payload_too_large）；依赖：f6 任务 4.10、7.2（MpSdk 导出骨架与 `bridge_invoke` 签名）；验证：`cargo test bridge::envelope` 覆盖缺票据、超限、非法 JSON
+- [x] 5.1 在 `mp-sdk-core/src/bridge/` 实现信封解析（`__mp` 必填、snake_case、512 KB 上限 → 1001 payload_too_large）；依赖：f6 任务 4.10、7.2（MpSdk 导出骨架与 `bridge_invoke` 签名）；验证：`cargo test bridge::envelope` 覆盖缺票据、超限、非法 JSON
+  - 2026-11-28 Rust 内核按 UTF-8 字节限制输入，拒绝缺票据、非法 JSON 和重复的票据元数据，校验 UUIDv7 与顶层参数命名。缺票据按桥规范返回 1302，超限返回 1001。原生和 WASM 内核均已编译。
 - [ ] 5.2 实现本地票据表 `TicketBook`（登记、过期、容器作废、按 appId 反查）与 `verify_launch_ticket`（1302 ticket_mismatch + 安全日志，脱敏）；验证：单测 BR-02 的票据部分与“日志无 `mplt_` 明文”断言通过
-  - 2026-11-28 Rust 票据表以摘要索引，同步校验规范 app ID、过期和实例所有权。容器关闭只撤销该票据，在线拒绝移除已知应用票据。覆盖 1302 和 `LaunchPlan` 调试格式脱敏，桥错误 `details.reason` 与安全日志合同仍待接入。
+  - 2026-11-28 Rust 票据表以摘要索引，同步校验规范 app ID、过期和实例所有权。容器关闭只撤销该票据，在线拒绝移除已知应用票据。覆盖 1302 和 `LaunchPlan` 调试格式脱敏。
+  - Rust 桥入口复用票据表并返回 `details.reason=ticket_mismatch`。签名 HTTP 合同捕获四次票据拒绝日志并核对无票据明文。宿主容器销毁回调接线仍由各端联调覆盖。
 - [ ] 5.3 实现交叉校验入口：`bridge_invoke` 接受可选平台 appId，与票据 / `__mp.appId` 不一致 → 1302；验证：单测覆盖三方一致、平台 appId 不一致、`__mp.appId` 不一致
+  - `MpSdk::authorize_bridge_call` 已核对三方一致、两类不一致和无平台 appId 的情况。直接调用给出已验证的票据策略及参数。`bridge_invoke` 路由和各宿主绑定继续接入。
 - [ ] 5.4 实现校验顺序（信封 → 票据 → feature 9012 → 能力 3004 → 处理器）与 `not_implemented` 占位（9012）；验证：fixture 驱动测试对所有未实现事件返回 9012 且 `details.reason="not_implemented"`
 - [ ] 5.5 实现 `__hello`（bridge_version / min_bridge_version / modules / capabilities / platform / contract_release_id）与 `MPUpdate.getLaunchInfo`；验证：fixture 成功样本逐字段相等
 - [ ] 5.6 实现订阅：`watch` 返回 `sub`、`unwatch`、`bridge_subscribe` 按票据归属、`seq` 单调、256 队列与进度合并、9015 溢出、取消幂等；验证：单测 BR-03、BR-10 与 proptest（任意 watch/unwatch 序列后 sub 数守恒）通过

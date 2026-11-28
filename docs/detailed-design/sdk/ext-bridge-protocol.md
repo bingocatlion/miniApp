@@ -52,6 +52,18 @@
   "...事件参数（snake_case）": "..." }
 ```
 
+Rust 宿主入口 `MpSdk::authorize_bridge_call(data_json, platform_app_id)` 在解析前按 UTF-8 字节检查 512 KB 上限，再校验 UUIDv7、票据和可用的宿主 appId。成功时返回该票据的 `LaunchPolicy`、请求 ID、桥版本及去掉 `__mp` 的事件参数。事件参数名使用 snake_case，参数值内的对象键原样保留。
+
+```rust,ignore
+let call = sdk.authorize_bridge_call(data_json, container_app_id);
+match call {
+    Ok(call) => dispatch_authorized(call),
+    Err(error) => fail(error.to_failure_body("MPUpdate.watch")),
+}
+```
+
+`container_app_id` 由宿主容器提供，iOS 等无法取得时可传 `None`。错误体使用宿主事件表中的限定名，票据拒绝日志只记录固定事件文本。
+
 **成功**：事件结果对象（snake_case），dimina 补 `errMsg`。
 
 **失败**（`callback.onFail`）：

@@ -62,6 +62,8 @@ pub mod app_session;
 #[cfg(feature = "updates")]
 pub mod app_token;
 pub mod auth;
+#[cfg(feature = "updates")]
+pub mod bridge;
 pub mod cache;
 pub mod callbacks;
 pub mod config;
