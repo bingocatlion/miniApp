@@ -14,24 +14,25 @@ const diminaPath = process.env.MP_TEST_DIMINA_DIST
 const appPath = process.env.MP_TEST_DIMINA_APP
 const mittPath = process.env.MP_TEST_DIMINA_MITT
 
-const hostPage = `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/dimina/index.css">
+const hostPage = virtualFilePrefix => `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/dimina/index.css">
 <div id="mount"></div><script type="importmap">{"imports":{"mitt":"/dimina/mitt.mjs"}}</script>
 <script type="module">
   import { createContainer } from '/dimina/index.js'
   import { createMiniProgramWebHost } from '/sdk/index.js'
+  const virtualFilePrefix = ${JSON.stringify(virtualFilePrefix)}
   const { publicKey, privateKey } = await crypto.subtle.generateKey('Ed25519', false, ['sign', 'verify'])
   window.hostReady = createMiniProgramWebHost({
     loadWasm: () => import('/wasm/mp_sdk_wasm.js'),
     config: {
       hostKey: 'hk_' + 'A'.repeat(24), hostSecret: 'A'.repeat(43), baseUrl: location.origin,
-      storageRoot: 'launch-test', deviceId: 'chromium-fixture',
+      storageRoot: 'launch-test', deviceId: 'chromium-fixture', virtualFilePrefix,
     },
     ports: {
       devicePublicKey: new Uint8Array(await crypto.subtle.exportKey('raw', publicKey)),
       async signDevice(message) { return new Uint8Array(await crypto.subtle.sign('Ed25519', privateKey, message)) },
     },
     createContainer,
-    containerOptions: { mount: document.getElementById('mount'), pageFrameUrl: location.origin + '/pageFrame.html' },
+    containerOptions: { mount: document.getElementById('mount'), pageFrameUrl: location.origin + '/pageFrame.html', virtualFilePrefix },
   })
 </script>`
 // The dimina library build leaves the Vue mode for its consumer to supply.
@@ -40,7 +41,7 @@ const framePage = `<!doctype html><meta charset="utf-8"><link rel="stylesheet" h
 <script type="module" src="/dimina/pageFrame.js"></script>`
 
 /** Serves a signed-request fixture, the generated SDK, and actual dimina worker and rendering assets. */
-async function fixtureServer(capabilities = []) {
+async function fixtureServer(capabilities = [], virtualFilePrefix = 'difile://') {
   const ticket = `mplt_${randomBytes(32).toString('base64url')}`
   const manifest = `mpmt_${randomBytes(32).toString('base64url')}`
   const hostUser = `mphu_${randomBytes(32).toString('base64url')}`
@@ -75,7 +76,7 @@ async function fixtureServer(capabilities = []) {
       .end(JSON.stringify({ code: 0, data }))
     try {
       if (url.pathname === '/' || url.pathname === '/pageFrame.html') {
-        response.writeHead(200, { 'content-type': 'text/html' }).end(url.pathname === '/' ? hostPage : framePage)
+        response.writeHead(200, { 'content-type': 'text/html' }).end(url.pathname === '/' ? hostPage(virtualFilePrefix) : framePage)
       } else if (['/v1/dist/device:register', '/v1/dist/launch:check',
         '/oauth2/device:challenge', '/oauth2/device:session'].includes(url.pathname)) {
         assert.equal(request.method, 'POST')
@@ -233,7 +234,8 @@ test('BR-08 and BD-02 Web launch with WASM, dimina, and Chrome', { timeout: 45_0
 
 test('routes the generated bridge catalog through Chrome and the dimina worker', { timeout: 40_000 }, async t => {
   assert.ok(sdkPath && diminaPath && appPath && mittPath, 'set the four MP_TEST artifact paths')
-  const fixture = await fixtureServer(['file', 'media', 'store', 'request'])
+  const virtualFilePrefix = 'fixture+file://'
+  const fixture = await fixtureServer(['file', 'media', 'store', 'request'], virtualFilePrefix)
   t.after(fixture.close)
   const browser = await chromium.launch({ channel: 'chrome' })
   t.after(() => browser.close())
@@ -246,7 +248,7 @@ test('routes the generated bridge catalog through Chrome and the dimina worker',
     window.boundFixture = await host.sdk.bindApp(appId, ticket, hostUser)
   }, { selector, ticket: fixture.ticket, appId, hostUser: fixture.hostUser })
   await page.frameLocator('iframe').getByText('Web bridge handshake confirmed', { exact: true }).waitFor({ timeout: 10_000 })
-  const matrix = await verifyBridgeCatalog(page, { appId, ticket: fixture.ticket })
+  const matrix = await verifyBridgeCatalog(page, { appId, ticket: fixture.ticket, virtualFilePrefix })
   assert.equal(matrix.total, 80)
   t.diagnostic(`${matrix.worker} events through dimina worker, ${matrix.host} through the browser WASM host`)
 })

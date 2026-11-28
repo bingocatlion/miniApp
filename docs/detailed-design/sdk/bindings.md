@@ -282,6 +282,8 @@ macOS 上使用 LLVM `llvm-ar` 归档 `ring` 的 WASM 对象。若曾用 Apple `
 
 `MpSdk.create` 接收 `HostConfiguration` 和 `HostDevicePorts`。由可信宿主提供 `hostKey`、`hostSecret`、`baseUrl`、`storageRoot`、`deviceId` 以及可选 `authIssuer`。`storageRoot` 是单段 IndexedDB 命名空间。`devicePublicKey` 是 32 字节 Ed25519 公钥。`signDevice` 接收待签字节，同步或异步返回 64 字节签名。签名回调可直接使用宿主保管的不可导出 `CryptoKey`。
 
+虚拟文件前缀默认是 `difile://`。需要自定义时，将同一个值（例如 `appfiles://`）传给 WASM 的 `config.virtualFilePrefix` 和 dimina 的 `containerOptions.virtualFilePrefix`。使用 Rust SDK 的原生宿主通过 `MpSdkBuilder::virtual_file_prefix("appfiles://")` 接入同一个 dimina 前缀。
+
 ```ts
 import init, { MpSdk, type HostConfiguration } from './pkg/mp_sdk_wasm.js'
 

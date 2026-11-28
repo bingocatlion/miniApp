@@ -29,6 +29,7 @@ export interface HostConfiguration {
     authIssuer?: string;
     storageRoot: string;
     deviceId: string;
+    virtualFilePrefix?: string;
     im?: { wireAppRef: string; noisePrivateKey: Uint8Array | number[] };
 }
 export interface HostDevicePorts {
@@ -65,6 +66,7 @@ struct HostConfig {
     auth_issuer: Option<String>,
     storage_root: String,
     device_id: String,
+    virtual_file_prefix: Option<String>,
     im: Option<ImConfig>,
 }
 
@@ -174,6 +176,9 @@ impl MpSdk {
         let mut builder = MpSdkBuilder::new(config).device(&input.device_id, "web", signer);
         if let Some(issuer) = input.auth_issuer {
             builder = builder.auth_issuer(issuer);
+        }
+        if let Some(prefix) = input.virtual_file_prefix {
+            builder = builder.virtual_file_prefix(prefix);
         }
         if let Some(im) = input.im {
             builder = configure_im(builder, im)?;

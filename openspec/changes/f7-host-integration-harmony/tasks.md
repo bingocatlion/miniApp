@@ -64,7 +64,8 @@
 - [ ] 5.6 实现订阅：`watch` 返回 `sub`、`unwatch`、`bridge_subscribe` 按票据归属、`seq` 单调、256 队列与进度合并、9015 溢出、取消幂等；验证：单测 BR-03、BR-10 与 proptest（任意 watch/unwatch 序列后 sub 数守恒）通过
   - `MPUpdate` 的 Rust 就绪订阅已支持每票据多 `sub`、初始快照、独立连续编号、最新快照合并、票据关闭或解绑时的 `end`，并验证跨票据取消隔离和宿主跨线程幂等取消。其他事件的有界队列、溢出协议与宿主回调适配继续跟踪。
   - 本地真实 WSS 与 PG17 断线合同同时观察 Rust 桥。桥按 `sub` 连续发出在线、断线恢复、重新追平和解绑结束，保留五条离线消息持久化断言。
-- [ ] 5.7 实现 `VirtualPathResolver` 调用前的路径校验（`difile://` 前缀、拒绝 `..`、绝对路径、跨 appId → 1103）；验证：单测 BR-07 路径部分通过
+- [x] 5.7 实现 `VirtualPathResolver` 调用前的路径校验（`difile://` 前缀、拒绝 `..`、绝对路径、跨 appId → 1103）；验证：单测 BR-07 路径部分通过
+  - Rust 签名启动合同覆盖默认及自定义方案、原始和 URL 编码的非法路径、票据与能力门控顺序。带 file 的 WASM 通过 Chrome 和 dimina worker 验证本地文件入参返回 1103。尚无文件处理器的合法请求仍返回 `not_implemented`。
 - [ ] 5.8 desktop 宿主跑全部 bridge fixture；验证：`cargo test -p mp-sdk-core --test bridge_fixtures` 全绿，作为 `E-FX` 基准
 
 ## 6. 启动前置（第 7–9 周，C2）

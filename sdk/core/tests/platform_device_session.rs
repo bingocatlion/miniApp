@@ -159,6 +159,11 @@ struct AppBindingFixture {
 impl AppBindingFixture {
     /// Create an isolated SDK and its signed mock distribution and Auth server.
     async fn new() -> Self {
+        Self::with_virtual_file_prefix("difile://").await
+    }
+
+    /// Configure the SDK with the same virtual scheme as its fixture host.
+    async fn with_virtual_file_prefix(prefix: &str) -> Self {
         let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let host = GeneratedHostKey::generate().unwrap();
         let signing_key = derive_sign_key(&host.host_key, &host.secret);
@@ -171,6 +176,7 @@ impl AppBindingFixture {
             storage_root: temp.path().join("instance"),
         })
         .device("application-fixture", "ios", signer.clone())
+        .virtual_file_prefix(prefix)
         .build()
         .await
         .unwrap();
@@ -474,6 +480,118 @@ async fn should_report_build_capabilities_and_the_selected_release_for_each_tick
         invoke("MPUpdate", event, &first).unwrap_err().error_code(),
         1302
     );
+}
+
+/// Rejects disallowed virtual paths before any file handler can use them.
+#[cfg(all(feature = "updates", feature = "file"))]
+#[tokio::test]
+async fn should_check_virtual_paths_after_ticket_and_capability_gates() {
+    let fixture = AppBindingFixture::new().await;
+    let ticket = fixture
+        .authorize_with_capabilities(true, &["file", "media", "store"])
+        .await;
+    let restricted = fixture.authorize_with_capabilities(false, &[]).await;
+    let other_app = PublicIdKind::MiniApp.encode(999);
+    let invoke = |ticket: &str, event: &'static str, args: Value| {
+        let mut frame = args;
+        frame["__mp"] = json!({"v":1, "appId":fixture.app_id, "ticket":ticket,
+            "rid":"0193fc00-0000-7000-8000-000000000001"});
+        fixture
+            .sdk
+            .bridge_invoke(
+                event.split_once('.').unwrap().0,
+                event,
+                &frame.to_string(),
+                Some(&fixture.app_id),
+            )
+            .unwrap_err()
+            .to_failure_body(event)
+    };
+    let upload = "MPFile.upload";
+    for path in [
+        "/tmp/private.png",
+        "C:/private.png",
+        "difile:///tmp/private.png",
+        "difile://usr/../private.png",
+        "difile://tmp/%2e%2E/private.png",
+        "difile://tmp/%252e%252e/private.png",
+        "difile://tmp/one%2ftwo.png",
+        "difile://tmp/one\\two.png",
+        "difile://tmp//private.png",
+        "difile://tmp/%00private.png",
+        "difile://tmp/private.png?root=usr",
+        &format!("difile://usr/{other_app}/private.png"),
+        &format!(
+            "difile://usr/{}/private.png",
+            other_app.to_ascii_lowercase()
+        ),
+    ] {
+        let body = invoke(&ticket, upload, json!({"path":path}));
+        assert_eq!(body["code"], 1103, "{path}");
+        assert_eq!(body["error_key"], "error.permission.denied");
+        assert_eq!(body["details"]["reason"], "invalid_virtual_path");
+        assert!(!body.to_string().contains(path));
+    }
+    for path in [
+        "difile://tmp/hello%20world.png",
+        "difile://usr/图片.png",
+        "difile://temporary.png",
+        "difile://tmp/mp_app_avatar.png",
+    ] {
+        assert_eq!(invoke(&ticket, upload, json!({"path":path}))["code"], 9012);
+    }
+    assert_eq!(
+        invoke("invalid", upload, json!({"path":"/private"}))["code"],
+        1302
+    );
+    assert_eq!(
+        invoke(&restricted, upload, json!({"path":"/private"}))["code"],
+        3004
+    );
+    let download = "MPFile.download";
+    let url = "https://files.example/file.png";
+    assert_eq!(
+        invoke(&ticket, download, json!({"url":url,"to":"/private"}))["code"],
+        1103
+    );
+    assert_eq!(invoke(&ticket, download, json!({"url":url}))["code"], 9012);
+    assert_eq!(invoke(&ticket, upload, json!({"path":1}))["code"], 1001);
+    #[cfg(feature = "media")]
+    assert_eq!(
+        invoke(&ticket, "MPMedia.compressImage", json!({"path":"/private"}))["code"],
+        1103
+    );
+    #[cfg(feature = "store")]
+    assert_eq!(
+        invoke(
+            &ticket,
+            "MPStore.set",
+            json!({"key":"example","value":{"path":"/private"}})
+        )["code"],
+        9012
+    );
+}
+
+/// The configured host scheme replaces the default for this SDK instance.
+#[cfg(all(feature = "updates", feature = "file"))]
+#[tokio::test]
+async fn should_use_the_host_virtual_file_prefix() {
+    let fixture = AppBindingFixture::with_virtual_file_prefix("  Fixture+File://  ").await;
+    let ticket = fixture.authorize_with_capabilities(true, &["file"]).await;
+    for (path, code) in [
+        ("fixture+file://tmp/test.png", 9012),
+        ("difile://tmp/test.png", 1103),
+    ] {
+        let frame = json!({"__mp":{"v":1, "appId":fixture.app_id, "ticket":ticket,
+            "rid":"0193fc00-0000-7000-8000-000000000001"}, "path":path});
+        let result = fixture.sdk.bridge_invoke(
+            "MPFile",
+            "MPFile.upload",
+            &frame.to_string(),
+            Some(&fixture.app_id),
+        );
+        assert_eq!(result.unwrap_err().error_code(), code);
+    }
 }
 
 /// Compares all pending routes with the versioned fixture and checks the gate order.

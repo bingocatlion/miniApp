@@ -98,7 +98,7 @@ export async function verifyLegacyLaunchBridge(page, selector) {
 }
 
 /** Runs the wire fixtures against the public WASM SDK and the dimina service worker. */
-export async function verifyBridgeCatalog(page, { appId, ticket }) {
+export async function verifyBridgeCatalog(page, { appId, ticket, virtualFilePrefix }) {
   const catalog = loadCatalog()
   const metadata = await page.evaluate(async () => {
     const host = await window.hostReady
@@ -109,6 +109,9 @@ export async function verifyBridgeCatalog(page, { appId, ticket }) {
   const entries = catalog.modules.flatMap(module => module.events.map(event => {
     const { request, success } = materializeFixture(catalog, event, ticket)
     if (request) request.__mp.appId = appId
+    if (request?.path?.startsWith('difile://')) {
+      request.path = virtualFilePrefix + request.path.slice('difile://'.length)
+    }
     return {
       name: `${event.module}.${event.event}`, module: event.module, stream: event.event === 'onEvent',
       request, success, implemented: event.implemented, feature: event.feature,
@@ -176,6 +179,22 @@ export async function verifyBridgeCatalog(page, { appId, ticket }) {
     { failure: failure('bridge_too_old', oldShell) },
     { failure: failure('payload_too_large', oversized) },
   ])
+  if (metadata.modules.includes('MPFile')) {
+    const otherApp = 'mp_app_00000000000000000000000001'
+    const unsafePaths = [
+      '/tmp/avatar.png',
+      'difile://tmp/avatar.png',
+      `${virtualFilePrefix}usr/../avatar.png`,
+      `${virtualFilePrefix}usr/%2e%2e/avatar.png`,
+      `${virtualFilePrefix}usr/${otherApp}/avatar.png`,
+    ]
+    const invalidFiles = unsafePaths.map(path => ({
+      module: 'MPFile', name: 'MPFile.upload', request: { __mp: envelope, path },
+    }))
+    assert.deepEqual(await invokeWorker(worker, invalidFiles), invalidFiles.map(entry => ({
+      failure: failure('invalid_virtual_path', entry),
+    })))
+  }
   const watch = workerResponses[workerEntries.findIndex(entry => entry.name === 'MPUpdate.watch')]
   const hello = workerResponses[workerEntries.findIndex(entry => entry.name === 'MPAuth.__hello')]
   await verifyReadinessStream(page, worker, envelope, watch.success.sub, stream, hello.success.capabilities)

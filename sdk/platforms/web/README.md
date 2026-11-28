@@ -26,4 +26,4 @@ MP_TEST_DIMINA_APP="$fixture_dir" \
 
 测试服务用本地分发和 Auth 夹具处理设备登记、启动检查和 Ed25519 设备会话证明。Chrome 运行真实编译后的小程序并执行 80 个桥事件的路由样本。已注册的模块通过 dimina worker 测试，其余模块的入口错误由浏览器中的 WASM 宿主验证。就绪流通过 worker 验证 `watch`、`onEvent`、`unwatch` 和票据结束事件。
 
-用 `--no-default-features --features host,mp-sdk-core/file` 构建第二个 WASM 产物。将 `MP_TEST_WASM_HOST_PKG` 指向该包，并以 `MP_TEST_BRIDGE_FILE=1` 跑同一命令，确保 worker 的文件操作触发 3004 能力校验。
+用 `--no-default-features --features host,mp-sdk-core/file` 构建第二个 WASM 产物。将 `MP_TEST_WASM_HOST_PKG` 指向该包，并以 `MP_TEST_BRIDGE_FILE=1` 跑同一命令。该构建验证未授权文件操作返回 3004、合法自定义前缀通过路径校验，以及绝对路径、遍历路径和跨应用路径返回 1103。

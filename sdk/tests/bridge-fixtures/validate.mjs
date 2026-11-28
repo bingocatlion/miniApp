@@ -9,7 +9,7 @@ const catalogSchema = ajv.getSchema('bridge-catalog')
 const failureSchema = ajv.compile({ $ref: 'bridge-catalog#/$defs/failure' })
 const CREDENTIAL = /\b(?:mpat|mprt|mpdv|mpac|mpcr|mpmt|mplt|mps|mphu|whsec|hk)_/i
 const FRAMEWORK = new Map([
-  ['ticket_mismatch', 1302], ['capability_missing', 3004], ['surface_disabled', 9012],
+  ['ticket_mismatch', 1302], ['capability_missing', 3004], ['invalid_virtual_path', 1103], ['surface_disabled', 9012],
   ['not_implemented', 9012], ['unknown_event', 9013], ['bridge_too_old', 9014],
   ['payload_too_large', 1001], ['event_overflow', 9015],
 ])

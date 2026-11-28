@@ -52,6 +52,8 @@ pub struct MpSdk {
     #[cfg(all(feature = "im", feature = "updates"))]
     pub(crate) app_im: Option<Arc<crate::im::app_runtime::AppImConfig>>,
     #[cfg(feature = "updates")]
+    pub(crate) virtual_file_prefix: crate::bridge::virtual_path::VirtualFilePrefix,
+    #[cfg(feature = "updates")]
     pub(crate) tickets: crate::mini_updates::launch::TicketBook,
     #[cfg(feature = "updates")]
     pub(crate) launch_gate: tokio::sync::Mutex<()>,
@@ -201,6 +203,8 @@ pub struct MpSdkBuilder {
     config: MpConfig,
     auth_issuer: Option<String>,
     device: Option<DeviceConfig>,
+    #[cfg(feature = "updates")]
+    virtual_file_prefix: String,
     #[cfg(all(feature = "im", feature = "updates"))]
     app_im: Option<Arc<crate::im::app_runtime::AppImConfig>>,
     #[cfg(not(target_arch = "wasm32"))]
@@ -220,6 +224,8 @@ impl MpSdkBuilder {
             config,
             auth_issuer: None,
             device: None,
+            #[cfg(feature = "updates")]
+            virtual_file_prefix: "difile://".into(),
             #[cfg(all(feature = "im", feature = "updates"))]
             app_im: None,
             #[cfg(not(target_arch = "wasm32"))]
@@ -240,6 +246,13 @@ impl MpSdkBuilder {
     /// Configure the trusted origin of the platform Auth service.
     pub fn auth_issuer(mut self, issuer: impl Into<String>) -> Self {
         self.auth_issuer = Some(issuer.into());
+        self
+    }
+
+    /// Uses the same custom virtual-file scheme as the host's Dimina configuration.
+    #[cfg(feature = "updates")]
+    pub fn virtual_file_prefix(mut self, prefix: impl Into<String>) -> Self {
+        self.virtual_file_prefix = prefix.into();
         self
     }
 
@@ -269,6 +282,9 @@ impl MpSdkBuilder {
         } = self.config;
         let base_url = parse_origin(&base_url)?;
         let issuer = self.auth_issuer.as_deref().map(parse_origin).transpose()?;
+        #[cfg(feature = "updates")]
+        let virtual_file_prefix =
+            crate::bridge::virtual_path::VirtualFilePrefix::new(&self.virtual_file_prefix)?;
         #[cfg(all(feature = "im", feature = "updates"))]
         if let Some(im) = &self.app_im {
             im.validate()?;
@@ -302,8 +318,13 @@ impl MpSdkBuilder {
             let same_im = self.app_im.as_deref() == instance.app_im.as_deref();
             #[cfg(not(all(feature = "im", feature = "updates")))]
             let same_im = true;
+            #[cfg(feature = "updates")]
+            let same_prefix = virtual_file_prefix == instance.virtual_file_prefix;
+            #[cfg(not(feature = "updates"))]
+            let same_prefix = true;
             if same_runtime
                 && same_im
+                && same_prefix
                 && host_key == instance.host_key
                 && &base_url == instance.base_url()
                 && issuer.as_ref().unwrap_or(&base_url) == instance.auth_issuer()
@@ -338,6 +359,8 @@ impl MpSdkBuilder {
             }),
             #[cfg(all(feature = "im", feature = "updates"))]
             app_im: self.app_im,
+            #[cfg(feature = "updates")]
+            virtual_file_prefix,
             #[cfg(feature = "updates")]
             tickets: Default::default(),
             #[cfg(feature = "updates")]

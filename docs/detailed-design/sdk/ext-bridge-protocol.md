@@ -266,11 +266,12 @@ while let Some(event) = events.next().await {
 4. 门控顺序：JS 壳本地预检 app.json（快速失败）→ 原生桥按审核集校验 → 服务端再校验。任何一层拒绝都返回 `3004`，`details.capability`。
 5. 宿主未编译该 feature：返回 `9012 SurfaceDisabled`（不是 3004），JS 壳可用 `mp.canIUse('file.upload')` 预判。
 
-一次性调用和订阅共享 Rust 事件目录。通过票据校验后，未编译的模块或事件返回 `9012` 并附 `details.reason=not_compiled`。编译已启用且当前票据具备所需能力时，暂无处理器的事件返回 `9012` 并附 `details.reason=not_implemented`。握手只检查票据和模块是否已编译，返回的模块与能力清单供小程序继续判断。
+一次性调用和订阅共享 Rust 事件目录。通过票据校验后，未编译的模块或事件返回 `9012` 并附 `details.reason=not_compiled`。编译已启用且当前票据具备所需能力时，一次性调用先校验本地文件参数，再派发到处理器。暂无处理器的事件返回 `9012` 并附 `details.reason=not_implemented`。握手只检查票据和模块是否已编译，返回的模块与能力清单供小程序继续判断。
 
 ## 8. 大载荷与路径
 
 - **只传路径，不传字节**：文件、图片、视频一律 `difile://…` 虚拟路径（前缀以宿主 `DiminaConfig.virtualFilePrefix` 为准，JS 壳从 `wx.env.USER_DATA_PATH` 推断）。原生用 `VirtualPathResolver` 解析到 `{dimina 沙箱}/{appId}/…`，拒绝 `..`、绝对路径、他人 appId 目录（1103）。
+- Rust 桥检查 `MPFile.upload.path`、`MPFile.download.to`、`MPMedia.compressImage` / `compressVideo` / `transcode` / `animationLoad` 的 `path`，以及 `MPP2P.send.file_path`。`MPMedia.compose` 的轨道继续用缓存文件 ID。路径非法时返回 `1103 error.permission.denied` 和 `details.reason=invalid_virtual_path`，失败体省略原始路径。校验查看原始及 URL 解码后的路径段，拒绝空段、控制字符、跨应用目录和有歧义的分隔符。宿主解析器以票据确定的 appId 解析文件并检查实际文件的沙箱归属。
 - SDK 输出文件写到本 appId 的 dimina 临时目录并返回虚拟路径，小程序可直接 `<image src>`。
 - 单次 `data` 序列化 ≤ 512 KB（JSON 字符串过桥要拷贝两次）；超限 1001 `details.reason=payload_too_large`。
 - 二进制小块（P2P、Store）用 base64 字段 `*_b64`，计入上限。

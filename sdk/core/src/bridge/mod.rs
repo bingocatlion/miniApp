@@ -3,6 +3,7 @@
 mod envelope;
 mod events;
 mod subscription;
+pub(crate) mod virtual_path;
 
 pub use events::BRIDGE_EVENTS;
 pub(crate) use subscription::ReadinessWatches;
@@ -98,6 +99,13 @@ impl BridgeEventSpec {
     fn handshake(self) -> bool {
         self.name.ends_with(".__hello")
     }
+
+    /// Rejects a compiled route whose operation has no registered handler.
+    fn require_handler(self, request_id: Option<Uuid>) -> Result<(), BridgeError> {
+        self.implemented.then_some(()).ok_or_else(|| {
+            BridgeError::new(Rejection::SurfaceDisabled("not_implemented"), request_id)
+        })
+    }
 }
 
 /// Lists the extension modules supported by this host build.
@@ -129,9 +137,6 @@ fn authorize_event(
     }) {
         return Err(rejected(Rejection::CapabilityNotDeclared(capability)));
     }
-    if !entry.implemented {
-        return Err(rejected(Rejection::SurfaceDisabled("not_implemented")));
-    }
     tracing::debug!(event = entry.name, "host bridge event authorized");
     Ok(entry)
 }
@@ -147,6 +152,7 @@ enum Rejection {
     AccountNotBound,
     NotInitialized,
     CapabilityNotDeclared(&'static str),
+    InvalidVirtualPath,
     SurfaceDisabled(&'static str),
     UnknownEvent,
     Unavailable,
@@ -194,6 +200,7 @@ impl BridgeError {
             | Rejection::ParameterCase => 1001,
             Rejection::TicketMismatch => 1302,
             Rejection::CapabilityNotDeclared(_) => 3004,
+            Rejection::InvalidVirtualPath => 1103,
             Rejection::BridgeTooOld => 9014,
             Rejection::AccountNotBound => 9011,
             Rejection::NotInitialized => 9010,
@@ -242,6 +249,11 @@ impl BridgeError {
                 "error.miniapp.capability",
                 "capability not declared",
                 json!({"capability":capability}),
+            ),
+            Rejection::InvalidVirtualPath => (
+                "error.permission.denied",
+                "invalid virtual path",
+                json!({"reason":"invalid_virtual_path"}),
             ),
             Rejection::SurfaceDisabled(reason) => (
                 "sdk.surface_disabled",
@@ -299,6 +311,10 @@ impl MpSdk {
         let request_id = Some(call.request_id);
         let error = |reason| BridgeError::new(reason, request_id);
         let entry = authorize_event(module, Some(event), &call.policy, request_id)?;
+        self.virtual_file_prefix
+            .check(entry.name, &call.parameters, &call.policy.namespace)
+            .map_err(error)?;
+        entry.require_handler(request_id)?;
         if entry.handshake() {
             let device = self
                 .device_sessions()
@@ -360,7 +376,7 @@ impl MpSdk {
             .policy_for_digest(&ticket)
             .map_err(|cause| BridgeError::from_sdk(cause, None))?;
         verify_container(&policy.namespace, platform_app_id, None)?;
-        authorize_event(module, None, &policy, None)?;
+        authorize_event(module, None, &policy, None)?.require_handler(None)?;
         let (session, watches) = self
             .bound_bridge_container(&policy.namespace, ticket)
             .map_err(|cause| BridgeError::from_sdk(cause, None))?;

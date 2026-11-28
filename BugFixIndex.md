@@ -259,3 +259,4 @@
 | 2026-11-28 | BF-20261128-40 | 经符号链接运行桥目录校验时静默退出 | SDK 桥事件生成 | Node 模块 URL 用真实路径，命令行参数保留符号链接 | 两个 CLI 的符号链接回归和生成文件漂移检测 | [详情](docs/bugfix/BugFix-20261128-bridge-fixture-cli-symlink.md) |
 | 2026-11-28 | BF-20261128-41 | 桥事件跳过编译 feature 和票据能力检查 | Rust 和 Web 宿主桥 | 主路由只区分 MPUpdate，其他模块一律返回未实现 | 77 个待实现事件、三种 Cargo 组合和真实 Chrome | [详情](docs/bugfix/BugFix-20261128-bridge-event-gates.md) |
 | 2026-11-28 | BF-20261128-42 | 启动票据缺少已选中的应用版本 | 宿主桥与分发启动检查 | 服务端只返回入口和策略，SDK 无法按票据查询版本 | PG17 稳定版和候选版、同应用多票据和真实 Chrome | [详情](docs/bugfix/BugFix-20261128-bridge-launch-release.md) |
+| 2026-11-28 | BF-20261128-43 | 桥文件请求缺少虚拟路径校验 | Rust 和 Web 宿主桥 | 票据能力校验后直接派发到占位处理器 | 已签名启动合同和实跑 Chrome 的 1103 拒绝 | [详情](docs/bugfix/BugFix-20261128-bridge-virtual-path.md) |

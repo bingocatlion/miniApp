@@ -13,7 +13,7 @@ default = ["file", "media", "store", "updates", "request", "native-tls"]
 file = []            # file upload / download / multipart / resume
 media = ["file"]     # media tasks through platform codecs (D14)
 store = []           # offline KV (app_kv + storage backends)
-updates = []         # mini-program manifest / package updates (mini_updates), not IM updates
+updates = ["dep:percent-encoding"] # mini-program manifest / package updates and host bridge
 request = []         # trusted requests (mp.request, OAuth domain allow-list)
 # Console management surfaces (one per wasm artifact, R20); `management` only for full CI builds.
 management-dev = []
@@ -67,6 +67,7 @@ tokio-util = { workspace = true, features = ["compat"] }
 
 # Networking
 reqwest = { workspace = true }
+percent-encoding = { version = "2.3", optional = true }
 
 # Serialization
 serde = { workspace = true }
