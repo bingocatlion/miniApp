@@ -128,7 +128,7 @@ impl FileManager {
             WasmCacheIndexBackend::SqliteWasm => {
                 #[cfg(feature = "sqlite")]
                 if let Some(storage) = self.wasm_sqlite_storage.as_ref() {
-                    if let Err(err) = storage.store_session_data(key, data).await {
+                    if let Err(err) = storage.store_blob(key, data).await {
                         tracing::warn!("Failed to persist wasm sqlite blob '{}': {}", key, err);
                         return false;
                     }
@@ -164,7 +164,7 @@ impl FileManager {
             WasmCacheIndexBackend::SqliteWasm => {
                 #[cfg(feature = "sqlite")]
                 if let Some(storage) = self.wasm_sqlite_storage.as_ref() {
-                    match storage.load_session_data(key).await {
+                    match storage.load_blob(key).await {
                         Ok(data) => return data,
                         Err(err) => {
                             tracing::warn!("Failed to load wasm sqlite blob '{}': {}", key, err);
@@ -200,7 +200,7 @@ impl FileManager {
             WasmCacheIndexBackend::SqliteWasm => {
                 #[cfg(feature = "sqlite")]
                 if let Some(storage) = self.wasm_sqlite_storage.as_ref() {
-                    if let Err(err) = storage.delete_session_data(key).await {
+                    if let Err(err) = storage.delete_blob(key).await {
                         tracing::warn!("Failed to delete wasm sqlite blob '{}': {}", key, err);
                         return false;
                     }

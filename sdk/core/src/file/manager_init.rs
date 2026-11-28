@@ -399,8 +399,13 @@ impl FileManager {
                 }
                 _ => format!("mp_file_cache_sqlite_app_{}.db", normalized_app_id),
             };
-            match crate::storage_legacy::WasmStorage::new(&db_name).await {
-                Ok(storage) => Some(Arc::new(storage)),
+            match crate::storage_legacy::WasmFileCacheStorage::new(
+                &db_name,
+                WASM_MEDIA_CACHE_PAYLOAD_PREFIX,
+            )
+            .await
+            {
+                Ok(storage) => Some(storage),
                 Err(err) => {
                     tracing::warn!(
                         "Failed to initialize sqlite-wasm file cache persistence (cache disabled for current wasm session): {}",

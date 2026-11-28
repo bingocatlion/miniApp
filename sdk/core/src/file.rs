@@ -1525,7 +1525,7 @@ pub struct FileManager {
     #[cfg(all(target_arch = "wasm32", feature = "client-storage-indexeddb"))]
     wasm_indexeddb_blob_store: Option<std::rc::Rc<WasmIndexedDbBlobStore>>,
     #[cfg(all(target_arch = "wasm32", feature = "sqlite"))]
-    wasm_sqlite_storage: Option<Arc<crate::storage_legacy::WasmStorage>>,
+    wasm_sqlite_storage: Option<std::rc::Rc<crate::storage_legacy::WasmFileCacheStorage>>,
     #[cfg(target_arch = "wasm32")]
     wasm_cache_entries: Arc<RwLock<HashMap<String, MediaFileCacheRecord>>>,
     chunk_size: usize,
@@ -3441,7 +3441,7 @@ impl WasmQueueDownloadCache {
             WasmCacheIndexBackend::SqliteWasm => {
                 #[cfg(feature = "sqlite")]
                 if let Some(storage) = self.sqlite_storage.as_ref() {
-                    if let Err(err) = storage.store_session_data(key, data).await {
+                    if let Err(err) = storage.store_blob(key, data).await {
                         tracing::warn!(
                             "Failed to persist wasm queued download sqlite blob '{}': {}",
                             key,
@@ -3471,7 +3471,7 @@ impl WasmQueueDownloadCache {
             WasmCacheIndexBackend::SqliteWasm => {
                 #[cfg(feature = "sqlite")]
                 if let Some(storage) = self.sqlite_storage.as_ref() {
-                    return storage.load_session_data(key).await.ok().flatten();
+                    return storage.load_blob(key).await.ok().flatten();
                 }
                 None
             }
@@ -3636,7 +3636,7 @@ struct WasmQueueDownloadCache {
     #[cfg(all(target_arch = "wasm32", feature = "client-storage-indexeddb"))]
     indexeddb_blob_store: Option<std::rc::Rc<WasmIndexedDbBlobStore>>,
     #[cfg(all(target_arch = "wasm32", feature = "sqlite"))]
-    sqlite_storage: Option<Arc<crate::storage_legacy::WasmStorage>>,
+    sqlite_storage: Option<std::rc::Rc<crate::storage_legacy::WasmFileCacheStorage>>,
     entries: Arc<RwLock<HashMap<String, MediaFileCacheRecord>>>,
 }
 

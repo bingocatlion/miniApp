@@ -927,6 +927,11 @@ impl RusqliteStorage {
     }
 }
 
+#[cfg(all(target_arch = "wasm32", feature = "sqlite"))]
+mod wasm_file_cache;
+#[cfg(all(target_arch = "wasm32", feature = "sqlite"))]
+pub(crate) use wasm_file_cache::WasmFileCacheStorage;
+
 // WASM storage implementation backed by sqlite-wasm-rs.
 #[cfg(all(target_arch = "wasm32", feature = "sqlite"))]
 pub struct WasmStorage {

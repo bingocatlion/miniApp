@@ -636,3 +636,9 @@
 - 浏览器协议上传 MD5 和 IndexedDB 缓存校验按 1 MiB 分批，浏览器可在批次间运行待处理回调。HTTP 和 RPC 的中断使用每次尝试的子令牌，暂停和取消均可唤醒。
 - Chrome 15 项通过，复现并覆盖计时回调饥饿、缺 Tokio runtime、两种缓存重开及订阅隔离。
 - F6 3.6 继续跟踪 WASM SQLite 大 payload 分块。 [回归记录](../bugfix/BugFix-20261129-browser-file-transfer-cooperation.md)
+
+## 2026-11-29 · F6 3.6 WASM SQLite 文件缓存
+
+- SDK 文件管理器及下载队列分块读写 SQLite 载荷，每 1 MiB 让出一次。完整版本写入后经事务发布。旧 BLOB 由 SQLite 增量读取。
+- Chrome 复核读写让出、旧缓存、取消保留原文件、跨连接并发替换和文件列表完整。
+- F6 3.6 继续跟踪原生兼容层 SQLite 异步访问及最终验收。 [回归记录](../bugfix/BugFix-20261129-browser-sqlite-file-cache-chunks.md)
