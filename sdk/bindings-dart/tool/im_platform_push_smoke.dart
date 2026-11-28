@@ -40,6 +40,7 @@ Future<void> main() async {
           appAccessToken: config['appAccessToken'] as String,
           noisePrivateKey: base64Decode(config['noisePrivateKey'] as String),
           signDeviceProof: sign,
+          encryption: ImEncryption.plain,
         );
     try {
       final invalid = await open((_) => const []);

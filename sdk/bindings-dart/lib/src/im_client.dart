@@ -9,6 +9,9 @@ import 'bindings.dart' as bindings;
 import 'error.dart';
 import 'library_loader.dart';
 
+/// Requested encryption mode for a platform IM session.
+enum ImEncryption { plain, e2ee }
+
 /// Provider and environment for a host notification token.
 enum ImPushTokenProvider {
   apns(1),
@@ -78,6 +81,8 @@ final class ImClient {
   }
 
   /// Open an authenticated session using platform credentials and a host signer.
+  ///
+  /// E2EE requests return [ApiError] code 9012 before credential exchange.
   static Future<ImClient> fromPlatform({
     required String authOrigin,
     required String wireAppRef,
@@ -85,7 +90,12 @@ final class ImClient {
     String? appAccessToken,
     required List<int> noisePrivateKey,
     required FutureOr<List<int>> Function(List<int>) signDeviceProof,
+    ImEncryption encryption = ImEncryption.plain,
   }) async {
+    if (encryption == ImEncryption.e2ee) {
+      throw const ApiError(
+          9012, 'application IM encryption mode is unavailable');
+    }
     if (noisePrivateKey.length != 32 ||
         !_isByteList(noisePrivateKey) ||
         [authOrigin, wireAppRef, deviceSession, appAccessToken]

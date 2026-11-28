@@ -244,3 +244,4 @@
 | 2026-11-28 | BF-20261128-25 | Dart 无法使用平台凭据打开 IM | Dart 绑定与平台授权 | 手写 C ABI 只接受预签发 Wire2 凭据 | 实际 Dart、真实 WSS、首次及续期签名和设备解绑 | [详情](docs/bugfix/BugFix-20261128-im-dart-platform-constructor.md) |
 | 2026-11-28 | BF-20261128-26 | 平台设备端点登记后后台确认失败 | IM 平台授权与端点 outbox | 平台网关后台仍用传统刷新会话核对归属 | 真实 WSS、受限 PG17 活跃确认及宿主撤销后清理 | [详情](docs/bugfix/BugFix-20261128-im-platform-push-recovery-authority.md) |
 | 2026-11-28 | BF-20261128-27 | 选择 ScyllaDB 时平台 Wire2 无法取得 PostgreSQL 授权池 | IM 启动与身份存储 | 平台授权误绑定到端点仓储的连接池 | 双后端构建、真实 PG17 查询与单连接池复用 | [详情](docs/bugfix/BugFix-20261128-im-scylla-platform-authority-pool.md) |
+| 2026-11-28 | BF-20261128-28 | Dart 平台 IM 入口缺少加密模式参数 | Dart SDK 与平台 IM | 宿主无法在打开会话前显式选择加密模式 | 公开入口返回 9012，实际 Dart 与 WSS 验证 PLAIN | [详情](docs/bugfix/BugFix-20261128-im-dart-platform-encryption.md) |
