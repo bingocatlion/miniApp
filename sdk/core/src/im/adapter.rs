@@ -22,7 +22,9 @@ use im_protocol::protocol::{
     InitConnectionRequest, UkUpdates,
 };
 use im_protocol::transport::Connection;
-use im_protocol::wire2::{control::MESSAGE_ENVELOPE_V2, Fields, SessionHandle, WireMessage};
+use im_protocol::wire2::{
+    control::MESSAGE_ENVELOPE_V2, Fields, SessionHandle, TransportKind, WireMessage,
+};
 use im_protocol::{ProtocolError, ProtocolResult};
 use prost::Message;
 
@@ -37,6 +39,7 @@ use crate::config::FileTransferConnectionConfig;
 use crate::errors::{Result, SdkError};
 #[cfg(target_arch = "wasm32")]
 use crate::lock::Mutex as ParkingMutex;
+use crate::platform_adapter::TransportType;
 #[cfg(not(target_arch = "wasm32"))]
 use parking_lot::Mutex as ParkingMutex;
 
@@ -339,6 +342,7 @@ impl ProtocolClientRuntime {
         Self::connect_with_client_config(transport_config, ClientConfig::default()).await
     }
 
+    /// Opens the transport required by the protocol profile before the handshake.
     pub async fn connect_with_client_config(
         transport_config: TransportConfig,
         client_config: ClientConfig,
@@ -348,10 +352,25 @@ impl ProtocolClientRuntime {
 
     /// Connects a runtime and installs a readiness signal only for its application owner.
     pub(crate) async fn connect_with_readiness(
-        transport_config: TransportConfig,
+        mut transport_config: TransportConfig,
         client_config: ClientConfig,
         readiness: Option<watch::Sender<()>>,
     ) -> Result<Self> {
+        if client_config
+            .wire
+            .as_ref()
+            .is_some_and(|wire| wire.transport == TransportKind::Wss)
+        {
+            if transport_config.preferred_transport == Some(TransportType::Tcp) {
+                return Err(SdkError::Config(
+                    "Wire2 WSS profile requires WebSocket transport".into(),
+                ));
+            }
+            transport_config.preferred_transport = Some(TransportType::WebSocket);
+            transport_config.enable_fallback = false;
+            tracing::debug!("Selected WebSocket transport for the Wire2 WSS profile");
+        }
+
         let remote_addr = transport_config.server_url.clone();
         let mut manager = TransportManager::new(transport_config).await?;
         manager.connect().await?;

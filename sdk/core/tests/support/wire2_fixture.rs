@@ -7,7 +7,6 @@ use im_protocol::wire2::noise::RekeyPolicy;
 use im_protocol::wire2::session::DefaultAcceptPolicy;
 use im_protocol::wire2::{ServerEndpoint, TransportKind};
 use mp_sdk_core::im::{adapter::ProtocolClientRuntime, transport::manager::TransportConfig};
-use mp_sdk_core::platform_adapter::TransportType;
 
 const SERVER_KEY: [u8; 32] = [0x51; 32];
 pub(super) const FIXTURE_APP_ID: i64 = 91;
@@ -42,7 +41,6 @@ pub(super) async fn connect_fixture_client(
     connect_fixture_client_with_transport(
         TransportConfig {
             server_url: url,
-            preferred_transport: Some(TransportType::WebSocket),
             ..Default::default()
         },
         device_key,
@@ -55,17 +53,10 @@ pub(super) async fn connect_fixture_client_with_transport(
     transport: TransportConfig,
     device_key: [u8; 32],
 ) -> ProtocolClientRuntime {
-    let mut wire = WireClientConfig::new(
-        PinnedServerKey::from_public(x25519_public(&SERVER_KEY)),
-        FIXTURE_APP_REF,
-    );
-    wire.static_private_key = Some(device_key);
-    wire.access_token = Some(FIXTURE_TOKEN.into());
-    wire.capabilities.push(MESSAGE_ENVELOPE_V2.into());
     let runtime = ProtocolClientRuntime::connect_with_client_config(
         transport,
         ClientConfig {
-            wire: Some(wire),
+            wire: Some(fixture_wire_config(device_key)),
             ..Default::default()
         },
     )
@@ -74,4 +65,16 @@ pub(super) async fn connect_fixture_client_with_transport(
     runtime.set_app_id(FIXTURE_APP_ID).unwrap();
     runtime.client().start().await.unwrap();
     runtime
+}
+
+/// Builds the Wire2 profile pinned to the loopback server and bound to this device.
+pub(super) fn fixture_wire_config(device_key: [u8; 32]) -> WireClientConfig {
+    let mut wire = WireClientConfig::new(
+        PinnedServerKey::from_public(x25519_public(&SERVER_KEY)),
+        FIXTURE_APP_REF,
+    );
+    wire.static_private_key = Some(device_key);
+    wire.access_token = Some(FIXTURE_TOKEN.into());
+    wire.capabilities.push(MESSAGE_ENVELOPE_V2.into());
+    wire
 }

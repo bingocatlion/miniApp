@@ -93,6 +93,8 @@ IM 源码位于 `sdk/core/src/im/`。`client` 管理消息客户端，`session` 
 
 `im::transport::manager::TransportConfig` 的 `connection_timeout_ms` 限制单次连接尝试。首次重试等待取 `initial_retry_delay_ms` 和 `max_retry_delay_ms` 的较小值，后续按指数退避到上限。浏览器超时会取消正在等待的 WebSocket 握手并关闭套接字，重试使用新的连接。
 
+原生通用传输默认选择 TCP，浏览器通用传输使用 WebSocket。传入 Wire2 WSS 配置时，`ProtocolClientRuntime::connect_with_client_config` 固定使用 WebSocket，连接失败按 WebSocket 的尝试预算返回错误。若同时指定 TCP，入口会在打开连接前返回配置错误。应用宿主使用凭据响应给出的 WSS 地址。
+
 调用 `TransportManager::disconnect()` 会进入 `Disconnected` 并清除当前载体。打开失败后也可以这样结束当前连接流程，再调用 `connect()` 用原配置连接。累计的成功、失败和回退计数可通过 `get_stats()` 读取。
 
 ## 3. feature 矩阵

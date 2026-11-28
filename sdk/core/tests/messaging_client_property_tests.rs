@@ -7,12 +7,127 @@
 //! properties of the UnifiedMessagingClient implementation as specified in the
 //! im-protocol-integration design document.
 
+#[path = "support/wire2_delivery.rs"]
+mod wire2_delivery;
+#[path = "support/wire2_fixture.rs"]
+mod wire2_fixture;
+
 #[cfg(test)]
 mod property_tests {
-    use mp_sdk_core::im::client::{
-        ConnectionState, MessagingClientConfig, PlatformMessagingClient, UnifiedMessagingClient,
+    use std::time::Duration;
+
+    use im_protocol::client::ClientConfig;
+    use mp_sdk_core::{
+        errors::SdkError,
+        im::{
+            adapter::ProtocolClientRuntime,
+            client::{
+                ConnectionState, MessagingClientConfig, PlatformMessagingClient,
+                UnifiedMessagingClient,
+            },
+            transport::manager::{TransportConfig, TransportManager},
+        },
+        platform_adapter::{
+            create_platform_adapter, get_current_platform, is_transport_supported, PlatformConfig,
+            PlatformType, TransportType,
+        },
     };
     use proptest::prelude::*;
+    use tokio::{
+        io::{AsyncReadExt, AsyncWriteExt},
+        net::TcpListener,
+        time::timeout,
+    };
+
+    use super::wire2_delivery::{reject_upgrades, verify_delivery};
+    use super::wire2_fixture::fixture_wire_config;
+
+    /// Confirms the native default on the generic transport using a real TCP peer.
+    async fn verify_native_tcp_selection(payload: &[u8]) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let server_url = format!("tcp://{}", listener.local_addr().unwrap());
+        let mut adapter = create_platform_adapter();
+        let capabilities = adapter.get_capabilities();
+        assert_eq!(get_current_platform(), PlatformType::Native);
+        assert_eq!(capabilities.platform_type, PlatformType::Native);
+        assert!(capabilities.supports_tcp && capabilities.supports_websocket);
+        assert!(capabilities.supports_server && capabilities.supports_filesystem);
+        assert_eq!(adapter.get_recommended_transport(), TransportType::Tcp);
+        assert!(is_transport_supported(TransportType::Tcp));
+        assert!(is_transport_supported(TransportType::WebSocket));
+        adapter
+            .initialize(PlatformConfig {
+                server_url: server_url.clone(),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+
+        let mut manager = TransportManager::new(TransportConfig {
+            server_url,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+        let echo = async {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut received = vec![0; payload.len()];
+            stream.read_exact(&mut received).await.unwrap();
+            assert_eq!(received, payload);
+            stream.write_all(&received).await.unwrap();
+        };
+        let exchange = async {
+            manager.connect().await.unwrap();
+            assert_eq!(
+                manager.get_current_transport().await,
+                Some(TransportType::Tcp)
+            );
+            manager.send(payload).await.unwrap();
+            let mut echoed = Vec::new();
+            while echoed.len() < payload.len() {
+                echoed.extend(manager.receive().await.unwrap());
+            }
+            assert_eq!(echoed, payload);
+            manager.disconnect().await.unwrap();
+        };
+        tokio::join!(echo, exchange);
+        adapter.cleanup().await.unwrap();
+    }
+
+    /// Confirms that a Wire2 WebSocket upgrade failure stays visible to the caller.
+    async fn verify_wire2_upgrade_failure(device_key: [u8; 32]) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut config = TransportConfig {
+            server_url: format!("ws://{}", listener.local_addr().unwrap()),
+            preferred_transport: Some(TransportType::WebSocket),
+            enable_fallback: true,
+            max_retry_attempts: 1,
+            connection_timeout_ms: 1000,
+            ..Default::default()
+        };
+        let client_config = ClientConfig {
+            wire: Some(fixture_wire_config(device_key)),
+            ..Default::default()
+        };
+        let (result, ()) = tokio::join!(
+            ProtocolClientRuntime::connect_with_client_config(
+                config.clone(),
+                client_config.clone()
+            ),
+            reject_upgrades(&listener, 1),
+        );
+        let err = result
+            .err()
+            .expect("failed WebSocket upgrade connected through TCP");
+        assert!(
+            matches!(&err, SdkError::Network(reason) if reason.contains("503")),
+            "{err}"
+        );
+
+        config.preferred_transport = Some(TransportType::Tcp);
+        let result = ProtocolClientRuntime::connect_with_client_config(config, client_config).await;
+        assert!(matches!(result, Err(SdkError::Config(_))));
+    }
 
     /// Strategy for generating valid MessagingClientConfig instances
     fn messaging_client_config_strategy() -> impl Strategy<Value = MessagingClientConfig> {
@@ -590,350 +705,21 @@ mod property_tests {
             });
         }
 
-        /// **Feature: im-protocol-integration, Property 4: Platform-Appropriate Transport Selection**
-        /// **Validates: Requirements 2.1, 2.2, 7.1, 7.2**
-        ///
-        /// For any platform compilation (native or WASM), the system should automatically select
-        /// the appropriate transport mechanism (TCP for native, WebSocket for WASM) with
-        /// corresponding im-protocol features.
-        ///
-        /// This property verifies that:
-        /// 1. Platform detection correctly identifies native vs WASM compilation
-        /// 2. Native platforms automatically select TCP as the recommended transport
-        /// 3. WASM platforms automatically select WebSocket as the recommended transport
-        /// 4. Platform capabilities accurately reflect transport support
-        /// 5. Transport selection integrates properly with im-protocol features
-        /// 6. Platform adapter provides correct transport recommendations
-        /// 7. Unsupported transports are properly rejected on each platform
-        /// 8. Transport selection is consistent across different configurations
+        /// Native transport and authenticated Wire2 each select their configured carrier.
         #[test]
-        #[ignore = "TODO(S3, recorded): needs a live WebSocket/TCP server (127.0.0.1:8080+ or generated hosts); fails/hangs without one; make hermetic with an in-process mock server"]
         fn property_platform_appropriate_transport_selection(
-            configs in prop::collection::vec(messaging_client_config_strategy(), 1..=5),
-            server_urls in prop::collection::vec(server_url_strategy(), 1..=5)
+            device_key in any::<[u8; 32]>(),
+            payload in message_content_strategy(),
         ) {
-            use mp_sdk_core::platform_adapter::{
-                create_platform_adapter, get_current_platform, is_transport_supported,
-                PlatformType, TransportType, PlatformConfig
-            };
-
             let rt = tokio::runtime::Runtime::new().unwrap();
             rt.block_on(async {
-                // Test 1: Platform detection should correctly identify the compilation target
-                let current_platform = get_current_platform();
-
-                #[cfg(target_arch = "wasm32")]
-                {
-                    assert_eq!(current_platform, PlatformType::Wasm,
-                        "Platform detection should identify WASM compilation");
-                }
-
-                #[cfg(not(target_arch = "wasm32"))]
-                {
-                    assert_eq!(current_platform, PlatformType::Native,
-                        "Platform detection should identify Native compilation");
-                }
-
-                // Test 2: Platform adapter should provide correct capabilities for the platform
-                let adapter = create_platform_adapter();
-                let capabilities = adapter.get_capabilities();
-
-                assert_eq!(capabilities.platform_type, current_platform,
-                    "Platform adapter capabilities should match detected platform");
-
-                #[cfg(target_arch = "wasm32")]
-                {
-                    // WASM platform should only support WebSocket
-                    assert!(!capabilities.supports_tcp,
-                        "WASM platform should not support TCP transport");
-                    assert!(capabilities.supports_websocket,
-                        "WASM platform should support WebSocket transport");
-                    assert_eq!(capabilities.supported_transports, vec!["WebSocket".to_string()],
-                        "WASM platform should list only WebSocket in supported transports");
-                    assert!(!capabilities.supports_server,
-                        "WASM platform should not support server functionality");
-                    assert!(!capabilities.supports_filesystem,
-                        "WASM platform should not support filesystem access");
-                }
-
-                #[cfg(not(target_arch = "wasm32"))]
-                {
-                    // Native platform should support both TCP and WebSocket
-                    assert!(capabilities.supports_tcp,
-                        "Native platform should support TCP transport");
-                    assert!(capabilities.supports_websocket,
-                        "Native platform should support WebSocket transport");
-                    assert!(capabilities.supported_transports.contains(&"TCP".to_string()),
-                        "Native platform should list TCP in supported transports");
-                    assert!(capabilities.supported_transports.contains(&"WebSocket".to_string()),
-                        "Native platform should list WebSocket in supported transports");
-                    assert!(capabilities.supports_server,
-                        "Native platform should support server functionality");
-                    assert!(capabilities.supports_filesystem,
-                        "Native platform should support filesystem access");
-                }
-
-                // Test 3: Platform adapter should recommend the appropriate transport
-                let recommended_transport = adapter.get_recommended_transport();
-
-                #[cfg(target_arch = "wasm32")]
-                {
-                    assert_eq!(recommended_transport, TransportType::WebSocket,
-                        "WASM platform should recommend WebSocket transport");
-                }
-
-                #[cfg(not(target_arch = "wasm32"))]
-                {
-                    assert_eq!(recommended_transport, TransportType::Tcp,
-                        "Native platform should recommend TCP transport");
-                }
-
-                // Test 4: Transport support checks should be accurate for the platform
-                let tcp_supported = is_transport_supported(TransportType::Tcp);
-                let websocket_supported = is_transport_supported(TransportType::WebSocket);
-
-                #[cfg(target_arch = "wasm32")]
-                {
-                    assert!(!tcp_supported,
-                        "TCP should not be supported on WASM platform");
-                    assert!(websocket_supported,
-                        "WebSocket should be supported on WASM platform");
-                }
-
-                #[cfg(not(target_arch = "wasm32"))]
-                {
-                    assert!(tcp_supported,
-                        "TCP should be supported on Native platform");
-                    assert!(websocket_supported,
-                        "WebSocket should be supported on Native platform");
-                }
-
-                // Test 5: Transport selection should be consistent across different configurations
-                for (config_idx, config) in configs.iter().enumerate() {
-                    let mut test_adapter = create_platform_adapter();
-
-                    // Initialize with different configurations
-                    let platform_config = PlatformConfig {
-                        server_url: config.server_url.clone(),
-                        connection_timeout_ms: config.connection_timeout_ms,
-                        max_retry_attempts: config.max_retry_attempts,
-                        retry_delay_ms: config.retry_delay_ms,
-                        storage_path: Some(format!("./test_storage_{}.db", config_idx)),
-                        database_name: Some(format!("test_db_{}", config_idx)),
-                        debug_logging: config.debug_logging,
-                    };
-
-                    let init_result = test_adapter.initialize(platform_config.clone()).await;
-                    assert!(init_result.is_ok(),
-                        "Platform adapter initialization should succeed (config {})", config_idx + 1);
-
-                    // Verify transport recommendation remains consistent
-                    let transport = test_adapter.get_recommended_transport();
-                    assert_eq!(transport, recommended_transport,
-                        "Transport recommendation should be consistent across configurations (config {})",
-                        config_idx + 1);
-
-                    // Verify capabilities remain consistent
-                    let test_capabilities = test_adapter.get_capabilities();
-                    assert_eq!(test_capabilities.platform_type, current_platform,
-                        "Platform type should remain consistent (config {})", config_idx + 1);
-                    assert_eq!(test_capabilities.supports_tcp, capabilities.supports_tcp,
-                        "TCP support should remain consistent (config {})", config_idx + 1);
-                    assert_eq!(test_capabilities.supports_websocket, capabilities.supports_websocket,
-                        "WebSocket support should remain consistent (config {})", config_idx + 1);
-
-                    // Test 6: Transport creation should succeed for supported transports
-                    let transport_result = test_adapter.create_transport(
-                        recommended_transport.clone(),
-                        &config.server_url
-                    ).await;
-                    assert!(transport_result.is_ok(),
-                        "Creating recommended transport should succeed (config {})", config_idx + 1);
-
-                    // Test 7: Transport creation should fail for unsupported transports
-                    #[cfg(target_arch = "wasm32")]
-                    {
-                        let tcp_result = test_adapter.create_transport(
-                            TransportType::Tcp,
-                            &config.server_url
-                        ).await;
-                        assert!(tcp_result.is_err(),
-                            "Creating TCP transport should fail on WASM platform (config {})",
-                            config_idx + 1);
-                    }
-
-                    // Cleanup
-                    let cleanup_result = test_adapter.cleanup().await;
-                    assert!(cleanup_result.is_ok(),
-                        "Platform adapter cleanup should succeed (config {})", config_idx + 1);
-                }
-
-                // Test 8: Messaging client should use platform-appropriate transport
-                for (url_idx, server_url) in server_urls.iter().enumerate() {
-                    let mut client = PlatformMessagingClient::new().await
-                        .expect("Client creation should succeed");
-
-                    let config = MessagingClientConfig {
-                        server_url: server_url.clone(),
-                        connection_timeout_ms: 30000,
-                        heartbeat_interval_ms: 30000,
-                        max_retry_attempts: 3,
-                        retry_delay_ms: 5000,
-                        debug_logging: false,
-                        device_name: format!("Test Device {}", url_idx + 1),
-                        user_agent: "Test Agent".to_string(),
-                        enable_auto_reconnect: true,
-                        max_reconnect_attempts: 0,
-                        initial_reconnect_delay_ms: 1000,
-                        max_reconnect_delay_ms: 60000,
-                        backoff_multiplier: 2.0,
-                    };
-
-                    // Initialize client
-                    let init_result = client.initialize(config.clone()).await;
-                    assert!(init_result.is_ok(),
-                        "Client initialization should succeed (url {})", url_idx + 1);
-
-                    // Connect using platform-appropriate transport
-                    let connect_result = client.connect(server_url).await;
-                    assert!(connect_result.is_ok(),
-                        "Client connection should succeed with platform-appropriate transport (url {})",
-                        url_idx + 1);
-
-                    // Verify device info reflects correct platform
-                    let device_info = client.get_device_info().await
-                        .expect("Device info should be accessible");
-
-                    #[cfg(target_arch = "wasm32")]
-                    {
-                        assert_eq!(device_info.platform, "WASM",
-                            "Device info should reflect WASM platform (url {})", url_idx + 1);
-                    }
-
-                    #[cfg(not(target_arch = "wasm32"))]
-                    {
-                        assert_eq!(device_info.platform, "Native",
-                            "Device info should reflect Native platform (url {})", url_idx + 1);
-                    }
-
-                    // Disconnect
-                    let disconnect_result = client.disconnect().await;
-                    assert!(disconnect_result.is_ok(),
-                        "Client disconnection should succeed (url {})", url_idx + 1);
-                }
-
-                // Test 9: Platform-appropriate transport should integrate with im-protocol features
-                let mut integration_client = PlatformMessagingClient::new().await
-                    .expect("Integration client creation should succeed");
-
-                let integration_config = MessagingClientConfig::default();
-                integration_client.initialize(integration_config.clone()).await
-                    .expect("Integration client initialization should succeed");
-
-                integration_client.connect(&integration_config.server_url).await
-                    .expect("Integration client connection should succeed");
-
-                // Verify im-protocol features work with platform-appropriate transport
-                let auth_result = integration_client.authenticate(12345, "test_credentials").await;
-                assert!(auth_result.is_ok(),
-                    "Authentication should work with platform-appropriate transport");
-
-                let send_result = integration_client.send_message(67890, "Test message").await;
-                assert!(send_result.is_ok(),
-                    "Message sending should work with platform-appropriate transport");
-
-                let receive_result = integration_client.receive_messages().await;
-                assert!(receive_result.is_ok(),
-                    "Message receiving should work with platform-appropriate transport");
-
-                let history_result = integration_client.get_message_history(67890, 10).await;
-                assert!(history_result.is_ok(),
-                    "Message history should work with platform-appropriate transport");
-
-                // Test 10: Platform detection should be consistent throughout client lifecycle
-                let initial_device_info = integration_client.get_device_info().await
-                    .expect("Initial device info should be accessible");
-                let initial_platform = initial_device_info.platform.clone();
-
-                // Perform various operations
-                let _ = integration_client.send_message(11111, "Message 1").await;
-                let _ = integration_client.receive_messages().await;
-                let _ = integration_client.get_stats().await;
-
-                let final_device_info = integration_client.get_device_info().await
-                    .expect("Final device info should be accessible");
-                let final_platform = final_device_info.platform.clone();
-
-                assert_eq!(initial_platform, final_platform,
-                    "Platform should remain consistent throughout client lifecycle");
-
-                #[cfg(target_arch = "wasm32")]
-                {
-                    assert_eq!(final_platform, "WASM",
-                        "Platform should remain WASM throughout lifecycle");
-                }
-
-                #[cfg(not(target_arch = "wasm32"))]
-                {
-                    assert_eq!(final_platform, "Native",
-                        "Platform should remain Native throughout lifecycle");
-                }
-
-                integration_client.disconnect().await
-                    .expect("Integration client disconnection should succeed");
-
-                // Test 11: Multiple clients should all use platform-appropriate transport
-                let mut clients = Vec::new();
-                for i in 0..3 {
-                    let mut client = PlatformMessagingClient::new().await
-                        .expect("Multi-client creation should succeed");
-
-                    let config = MessagingClientConfig {
-                        server_url: format!("ws://localhost:{}", 8080 + i),
-                        connection_timeout_ms: 30000,
-                        heartbeat_interval_ms: 30000,
-                        max_retry_attempts: 3,
-                        retry_delay_ms: 5000,
-                        debug_logging: false,
-                        device_name: format!("Multi Device {}", i + 1),
-                        user_agent: "Multi Agent".to_string(),
-                        enable_auto_reconnect: true,
-                        max_reconnect_attempts: 0,
-                        initial_reconnect_delay_ms: 1000,
-                        max_reconnect_delay_ms: 60000,
-                        backoff_multiplier: 2.0,
-                    };
-
-                    client.initialize(config.clone()).await
-                        .expect("Multi-client initialization should succeed");
-
-                    let device_info = client.get_device_info().await
-                        .expect("Multi-client device info should be accessible");
-
-                    // All clients should report the same platform
-                    assert_eq!(device_info.platform, initial_platform,
-                        "All clients should use the same platform (client {})", i + 1);
-
-                    clients.push(client);
-                }
-
-                // Verify all clients can operate independently with platform-appropriate transport
-                for (i, client) in clients.iter_mut().enumerate() {
-                    let connect_result = client.connect(&format!("ws://localhost:{}", 8080 + i)).await;
-                    assert!(connect_result.is_ok(),
-                        "Multi-client connection should succeed (client {})", i + 1);
-
-                    let state = client.get_connection_state();
-                    assert!(matches!(state, ConnectionState::Connected | ConnectionState::Connecting),
-                        "Multi-client should be connected (client {})", i + 1);
-                }
-
-                // Cleanup all clients
-                for (i, client) in clients.iter_mut().enumerate() {
-                    let disconnect_result = client.disconnect().await;
-                    assert!(disconnect_result.is_ok(),
-                        "Multi-client disconnection should succeed (client {})", i + 1);
-                }
+                timeout(Duration::from_secs(10), async {
+                    verify_native_tcp_selection(payload.as_bytes()).await;
+                    verify_wire2_upgrade_failure(device_key).await;
+                    verify_delivery(&[payload], &[], 0).await;
+                })
+                .await
+                .expect("loopback transport checks timed out");
             });
         }
     }

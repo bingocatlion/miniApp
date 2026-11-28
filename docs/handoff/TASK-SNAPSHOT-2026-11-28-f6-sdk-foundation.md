@@ -205,3 +205,9 @@
 - 恢复 `property_connection_resilience`。回环服务让首选 WebSocket 耗尽尝试预算，按配置验证失败或回退 TCP。远端主动关闭后再次连接，校验收发、公开状态以及准确的重试和回退计数。
 - RED 复现一次 HTTP 503 后 `disconnect()` 返回成功但状态仍为 `Failed`。修复同一次状态更新中移除当前载体并发布 `Disconnected`。Chrome 验证超时后的显式断开状态。
 - Wire2 发件箱用例拒绝多次重连升级，随后完成同设备认证、保持原消息 ID 和顺序。另三组随机种子各 20 个样本通过。原生 SDK 含文档测试 1,312 项、Chrome 93 项、真实 PG17/WSS 非长连合同 17 项通过。F6 9.1 还剩四个历史消息客户端属性用例。
+
+## 2026-11-28 · IM 平台传输选择
+
+- 恢复 `property_platform_appropriate_transport_selection`。20 个随机样本验证原生通用 TCP 回环收发，以及不指定载体时通过 WebSocket 完成 Wire2 认证、消息发出与收件方读取历史。
+- RED 复现 WebSocket 升级收到 HTTP 503 后经 TCP 回退返回成功。Wire2 WSS 配置现在固定 WebSocket 并传回升级错误，显式选择 TCP 时在建连前返回配置错误。
+- 原生 SDK 含文档测试 1,313 项通过、71 项已有忽略。Chrome 94 项通过。PG17/WSS 非长连合同 17 项通过，使用本次 Web SDK 产物的真实网关令牌登记、轮换及退出注销合同也通过。F6 9.1 剩三个历史消息客户端属性用例，分别覆盖 API 可用性、设备管理和身份认证。

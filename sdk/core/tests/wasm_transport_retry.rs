@@ -5,11 +5,51 @@ use std::time::Duration;
 use js_sys::{Array, Function};
 use mp_sdk_core::errors::SdkError;
 use mp_sdk_core::im::transport::manager::{TransportConfig, TransportManager, TransportState};
-use mp_sdk_core::platform_adapter::TransportType;
+use mp_sdk_core::platform_adapter::{
+    create_platform_adapter, get_current_platform, is_transport_supported, PlatformConfig,
+    PlatformType, TransportType,
+};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_test::*;
 
 wasm_bindgen_test_configure!(run_in_browser);
+
+/// Confirms the browser adapter exposes and creates its WebSocket transport.
+#[wasm_bindgen_test]
+async fn should_select_websocket_for_browser_platform_transport() {
+    let mut adapter = create_platform_adapter();
+    let capabilities = adapter.get_capabilities();
+    assert_eq!(get_current_platform(), PlatformType::Wasm);
+    assert_eq!(capabilities.platform_type, PlatformType::Wasm);
+    assert!(!capabilities.supports_tcp);
+    assert!(capabilities.supports_websocket);
+    assert!(!capabilities.supports_server && !capabilities.supports_filesystem);
+    assert_eq!(capabilities.supported_transports, ["WebSocket"]);
+    assert_eq!(
+        adapter.get_recommended_transport(),
+        TransportType::WebSocket
+    );
+    assert!(is_transport_supported(TransportType::WebSocket));
+    assert!(!is_transport_supported(TransportType::Tcp));
+
+    let server_url = "ws://127.0.0.1:1";
+    adapter
+        .initialize(PlatformConfig {
+            server_url: server_url.to_owned(),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert!(adapter
+        .create_transport(TransportType::WebSocket, server_url)
+        .await
+        .is_ok());
+    assert!(adapter
+        .create_transport(TransportType::Tcp, server_url)
+        .await
+        .is_err());
+    adapter.cleanup().await.unwrap();
+}
 
 // Stand in for a browser socket whose server never completes the HTTP upgrade.
 #[wasm_bindgen(inline_js = r#"
