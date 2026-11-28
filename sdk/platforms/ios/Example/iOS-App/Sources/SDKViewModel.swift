@@ -449,14 +449,14 @@ class SDKViewModel: ObservableObject {
         }
     }
 
-    func resolveMediaDemo() {
+    func resolveMediaDemo() async {
         guard let fileId = demoVideoServerFileId ?? demoUploadedServerFileId ?? demoPreparedFileId else {
             fileResourceStatus = "Upload a video or file first."
             return
         }
         do {
             fileResourceStatus = "Resolving media resource..."
-            let json = try ensureFileResourceFacade().getOrPrepareMediaJson(
+            let json = try await ensureFileResourceFacade().getOrPrepareMediaJson(
                 fileId: fileId,
                 optionsJson: #"{"primary":{"kind":"original"},"cover":{"quality":78}}"#,
                 progressListener: progressListener

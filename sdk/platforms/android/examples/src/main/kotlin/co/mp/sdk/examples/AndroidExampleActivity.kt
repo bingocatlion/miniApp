@@ -2264,14 +2264,16 @@ class AndroidExampleActivity : AppCompatActivity() {
         status.text = "Resolving media resource for $fileId..."
         Thread {
             try {
-                val json = ensureFileResourceFacade().getOrPrepareMediaJson(
-                    fileId = fileId,
-                    optionsJson = JSONObject()
-                        .put("primary", JSONObject().put("kind", "original"))
-                        .put("cover", JSONObject().put("quality", 78))
-                        .toString(),
-                    progressListener = demoProgressListener(status, "resolve media"),
-                )
+                val json = runBlocking {
+                    ensureFileResourceFacade().getOrPrepareMediaJson(
+                        fileId = fileId,
+                        optionsJson = JSONObject()
+                            .put("primary", JSONObject().put("kind", "original"))
+                            .put("cover", JSONObject().put("quality", 78))
+                            .toString(),
+                        progressListener = demoProgressListener(status, "resolve media"),
+                    )
+                }
                 val media = JSONObject(json)
                 val primaryPath = media.optJSONObject("primary")?.optString("local_path", "-") ?: "-"
                 val coverPath = media.optJSONObject("cover")?.optString("local_path", "missing") ?: "missing"

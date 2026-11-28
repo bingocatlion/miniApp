@@ -1007,7 +1007,7 @@ interface FileManager {
     [Async, Throws=SdkError]
     void release_usable_file(string handle_id);
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     string get_or_prepare_media_json(
         string file_id,
         string? options_json,
@@ -1020,7 +1020,7 @@ interface FileManager {
         string? options_json
     );
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     string prepare_and_upload_video_with_cover_json(
         string video_local_file_id,
         string cover_local_file_id,
@@ -1035,7 +1035,7 @@ interface FileManager {
         string? options_json
     );
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     string prepare_and_upload_video_extracting_cover_json(
         string video_local_file_id,
         string? options_json,

@@ -186,7 +186,7 @@ struct FileOperationsSection: View {
 
                 HStack {
                     Button("Get Media") {
-                        viewModel.resolveMediaDemo()
+                        Task { await viewModel.resolveMediaDemo() }
                     }
                     .buttonStyle(.bordered)
 

@@ -321,3 +321,4 @@
 | 2026-11-29 | BF-20261129-36 | 本地路径和缓存上传在宿主 Tokio 任务中 panic | UniFFI `FileManager` 上传 | 文件入口同步进入 Tokio | 临时文件导入、RPC 上传及缓存句柄复用 | [详情](docs/bugfix/BugFix-20261129-uniffi-async-path-uploads.md) |
 | 2026-11-29 | BF-20261129-37 | 在宿主任务中准备本地文件会 panic | UniFFI 文件缓存与移动资源 facade | 导入同步进入 Tokio，移动 facade 同步读取本地文件 | 从字节和路径写入真实文件及 Swift/Kotlin 示例 | [详情](docs/bugfix/BugFix-20261129-uniffi-async-local-file-prepare.md) |
 | 2026-11-29 | BF-20261129-38 | 异步宿主无法导入并上传字节或取得可用文件句柄 | UniFFI 文件资源操作 | 两条路径同步进入 Tokio | 上传回执、缓存字节、句柄释放及 Swift/Kotlin 示例 | [详情](docs/bugfix/BugFix-20261129-uniffi-async-usable-file.md) |
+| 2026-11-29 | BF-20261129-39 | 宿主异步任务无法读取媒体或提交视频准备 | UniFFI 高层媒体入口 | 媒体接口同步进入 Tokio | 媒体缓存读取、视频参数拒绝及移动示例编译 | [详情](docs/bugfix/BugFix-20261129-uniffi-async-media-access.md) |

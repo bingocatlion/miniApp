@@ -2944,7 +2944,11 @@ pub unsafe extern "C" fn mp_sdk_ffi_file_manager_get_or_prepare_media_json(
         Err(code) => return code,
     };
 
-    match manager.get_or_prepare_media_json(file_id, options_json, None) {
+    match futures::executor::block_on(manager.get_or_prepare_media_json(
+        file_id,
+        options_json,
+        None,
+    )) {
         Ok(value) => write_c_string(value, result),
         Err(error) => map_error(error),
     }
@@ -3022,12 +3026,12 @@ pub unsafe extern "C" fn mp_sdk_ffi_file_manager_prepare_and_upload_video_with_c
         Err(code) => return code,
     };
 
-    match manager.prepare_and_upload_video_with_cover_json(
+    match futures::executor::block_on(manager.prepare_and_upload_video_with_cover_json(
         video_local_file_id,
         cover_local_file_id,
         options_json,
         None,
-    ) {
+    )) {
         Ok(value) => write_c_string(value, result),
         Err(error) => map_error(error),
     }
@@ -3088,11 +3092,11 @@ pub unsafe extern "C" fn mp_sdk_ffi_file_manager_prepare_and_upload_video_extrac
         Err(code) => return code,
     };
 
-    match manager.prepare_and_upload_video_extracting_cover_json(
+    match futures::executor::block_on(manager.prepare_and_upload_video_extracting_cover_json(
         video_local_file_id,
         options_json,
         None,
-    ) {
+    )) {
         Ok(value) => write_c_string(value, result),
         Err(error) => map_error(error),
     }

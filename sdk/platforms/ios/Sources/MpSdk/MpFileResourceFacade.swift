@@ -61,7 +61,7 @@ public final class MpFileResourceFacade {
         let coverHandleJson = try await prepareLocalFileFromUrlJson(url: coverUrl)
         let videoLocalFileId = try requireFileId(videoHandleJson, label: "video")
         let coverLocalFileId = try requireFileId(coverHandleJson, label: "cover")
-        return try fileManager.prepareAndUploadVideoWithCoverJson(
+        return try await fileManager.prepareAndUploadVideoWithCoverJson(
             videoLocalFileId: videoLocalFileId,
             coverLocalFileId: coverLocalFileId,
             optionsJson: optionsJson,
@@ -94,7 +94,7 @@ public final class MpFileResourceFacade {
         let coverHandleJson = try await prepareLocalFileFromUrlJson(url: coverUrl)
         let videoLocalFileId = try requireFileId(compressedHandleJson, label: "native compressed video")
         let coverLocalFileId = try requireFileId(coverHandleJson, label: "cover")
-        return try fileManager.prepareAndUploadVideoWithCoverJson(
+        return try await fileManager.prepareAndUploadVideoWithCoverJson(
             videoLocalFileId: videoLocalFileId,
             coverLocalFileId: coverLocalFileId,
             optionsJson: Self.uploadOptionsWithoutRustTranscode(uploadOptionsJson),
@@ -152,7 +152,7 @@ public final class MpFileResourceFacade {
         )
         let videoLocalFileId = try requireFileId(compressedHandleJson, label: "native compressed video")
         let coverLocalFileId = try requireFileId(coverHandleJson, label: "native extracted cover")
-        return try fileManager.prepareAndUploadVideoWithCoverJson(
+        return try await fileManager.prepareAndUploadVideoWithCoverJson(
             videoLocalFileId: videoLocalFileId,
             coverLocalFileId: coverLocalFileId,
             optionsJson: Self.uploadOptionsWithoutRustTranscode(uploadOptionsJson),
@@ -176,8 +176,8 @@ public final class MpFileResourceFacade {
         fileId: String,
         optionsJson: String? = nil,
         progressListener: ProgressListener? = nil
-    ) throws -> String {
-        try fileManager.getOrPrepareMediaJson(
+    ) async throws -> String {
+        try await fileManager.getOrPrepareMediaJson(
             fileId: fileId,
             optionsJson: optionsJson,
             progressListener: progressListener

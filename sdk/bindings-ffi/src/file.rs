@@ -1421,7 +1421,7 @@ impl FileManager {
     }
 
     /// Return a usable media resource JSON payload by primary file_id.
-    pub fn get_or_prepare_media_json(
+    pub async fn get_or_prepare_media_json(
         &self,
         file_id: String,
         options_json: Option<String>,
@@ -1429,15 +1429,17 @@ impl FileManager {
     ) -> FfiResult<String> {
         let options = parse_typed_json_or_default::<CoreMediaAccessOptions>(options_json)?;
         let inner = Arc::clone(&self.inner);
-        self.executor().block_on(async move {
-            let callback = progress_listener.map(|listener| ProgressListenerAdapter { listener });
-            let media = convert_result(
+        let result = self
+            .runtime
+            .run_local(move || async move {
+                let callback =
+                    progress_listener.map(|listener| ProgressListenerAdapter { listener });
                 inner
                     .get_or_prepare_media(&file_id, options, callback)
-                    .await,
-            )?;
-            to_json_string(&media)
-        })
+                    .await
+            })
+            .await?;
+        to_json_string(&convert_result(result)?)
     }
 
     /// Prepare a media resource as a recoverable FileResourceTask.
@@ -1458,7 +1460,7 @@ impl FileManager {
     }
 
     /// Upload video and cover cached files as a single ordered media relation workflow.
-    pub fn prepare_and_upload_video_with_cover_json(
+    pub async fn prepare_and_upload_video_with_cover_json(
         &self,
         video_local_file_id: String,
         cover_local_file_id: String,
@@ -1467,9 +1469,11 @@ impl FileManager {
     ) -> FfiResult<String> {
         let options = parse_typed_json_or_default::<CoreVideoUploadOptions>(options_json)?;
         let inner = Arc::clone(&self.inner);
-        self.executor().block_on(async move {
-            let callback = progress_listener.map(|listener| ProgressListenerAdapter { listener });
-            let result = convert_result(
+        let result = self
+            .runtime
+            .run_local(move || async move {
+                let callback =
+                    progress_listener.map(|listener| ProgressListenerAdapter { listener });
                 inner
                     .prepare_and_upload_video_with_cover(
                         &video_local_file_id,
@@ -1477,10 +1481,10 @@ impl FileManager {
                         options,
                         callback,
                     )
-                    .await,
-            )?;
-            to_json_string(&result)
-        })
+                    .await
+            })
+            .await?;
+        to_json_string(&convert_result(result)?)
     }
 
     /// Upload video and cover cached files as a recoverable FileResourceTask.
@@ -1508,7 +1512,7 @@ impl FileManager {
     }
 
     /// Upload video after extracting its cover from the final upload video in SDK cache.
-    pub fn prepare_and_upload_video_extracting_cover_json(
+    pub async fn prepare_and_upload_video_extracting_cover_json(
         &self,
         video_local_file_id: String,
         options_json: Option<String>,
@@ -1516,19 +1520,21 @@ impl FileManager {
     ) -> FfiResult<String> {
         let options = parse_typed_json_or_default::<CoreVideoUploadOptions>(options_json)?;
         let inner = Arc::clone(&self.inner);
-        self.executor().block_on(async move {
-            let callback = progress_listener.map(|listener| ProgressListenerAdapter { listener });
-            let result = convert_result(
+        let result = self
+            .runtime
+            .run_local(move || async move {
+                let callback =
+                    progress_listener.map(|listener| ProgressListenerAdapter { listener });
                 inner
                     .prepare_and_upload_video_extracting_cover(
                         &video_local_file_id,
                         options,
                         callback,
                     )
-                    .await,
-            )?;
-            to_json_string(&result)
-        })
+                    .await
+            })
+            .await?;
+        to_json_string(&convert_result(result)?)
     }
 
     /// Upload video after cover extraction as a recoverable FileResourceTask.
@@ -3326,6 +3332,57 @@ mod tests {
             .release_usable_file(usable["handle_id"].as_str().unwrap().into())
             .await
             .unwrap();
+    }
+
+    /// Media resources and video validation are safe on a foreign async host.
+    #[tokio::test]
+    async fn should_resolve_media_and_validate_video_from_a_foreign_executor() {
+        let (client, _) = file_rpc_fixture().await;
+        let files = tokio::task::spawn_blocking(move || FileManager::new(Arc::new(client)))
+            .await
+            .unwrap()
+            .unwrap();
+        let uploaded = files
+            .prepare_and_upload_file_from_bytes_json(
+                b"abc".to_vec(),
+                "media.txt".into(),
+                Some("text/plain".into()),
+                None,
+                None,
+            )
+            .await
+            .unwrap();
+        let uploaded: serde_json::Value = serde_json::from_str(&uploaded).unwrap();
+        let file_id = uploaded["server_file_id"].as_str().unwrap().to_owned();
+        let media = files
+            .get_or_prepare_media_json(file_id.clone(), None, None)
+            .await
+            .unwrap();
+        let media: serde_json::Value = serde_json::from_str(&media).unwrap();
+        assert_eq!(media["primary_file_id"], file_id);
+        let primary = &media["primary"];
+        assert_eq!(
+            tokio::fs::read(primary["local_path"].as_str().unwrap())
+                .await
+                .unwrap(),
+            b"abc"
+        );
+        files
+            .release_usable_file(primary["handle_id"].as_str().unwrap().into())
+            .await
+            .unwrap();
+        assert!(matches!(
+            files
+                .prepare_and_upload_video_with_cover_json(String::new(), "cover".into(), None, None)
+                .await,
+            Err(crate::error::SdkError::InvalidInput)
+        ));
+        assert!(matches!(
+            files
+                .prepare_and_upload_video_extracting_cover_json(String::new(), None, None)
+                .await,
+            Err(crate::error::SdkError::InvalidInput)
+        ));
     }
 
     /// Completing locally staged chunks sends them in order and verifies the result asynchronously.

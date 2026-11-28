@@ -193,7 +193,7 @@ class MpAndroidFileResourceFacade(
         progressListener: ProgressListener? = null,
     ): String = fileManager.getOrPrepareFileJson(fileId, optionsJson, progressListener)
 
-    fun getOrPrepareMediaJson(
+    suspend fun getOrPrepareMediaJson(
         fileId: String,
         optionsJson: String? = null,
         progressListener: ProgressListener? = null,
