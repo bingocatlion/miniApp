@@ -70,7 +70,14 @@ pub struct ImSendStatus {
     pub rejection_code: Option<i32>,
 }
 
+/// Records which authority owns the account session for this native host.
+enum HostImAuthorization {
+    Wire2,
+    Platform,
+}
+
 struct HostImSession {
+    authorization: HostImAuthorization,
     runtime: ProtocolClientRuntime,
     api: SdkApi,
     authority: Vec<String>,
@@ -230,6 +237,7 @@ impl ImClient {
                     runtime,
                     api,
                     vec!["platform".into(), authority, wire_app_ref],
+                    HostImAuthorization::Platform,
                 )),
                 Err(error) => {
                     if runtime.disconnect().await.is_err() {
@@ -294,15 +302,26 @@ impl ImClient {
             };
             runtime.start_receive_loop();
             tracing::debug!(app_id, "native IM session connected");
-            Ok(Self::connected(runtime, api, vec!["wire2".into(), url]))
+            Ok(Self::connected(
+                runtime,
+                api,
+                vec!["wire2".into(), url],
+                HostImAuthorization::Wire2,
+            ))
         })
     }
 
     /// Creates a host handle scoped to the authority that established its connection.
-    fn connected(runtime: ProtocolClientRuntime, api: SdkApi, authority: Vec<String>) -> Self {
+    fn connected(
+        runtime: ProtocolClientRuntime,
+        api: SdkApi,
+        authority: Vec<String>,
+        authorization: HostImAuthorization,
+    ) -> Self {
         Self {
             state: Mutex::new(HostImState {
                 session: Some(HostImSession {
+                    authorization,
                     runtime,
                     api,
                     authority,
@@ -334,11 +353,13 @@ impl ImClient {
         RUNTIME.block_on(async {
             let mut state = self.state.lock().await;
             if let Some(current) = state.session.as_ref() {
-                current
-                    .api
-                    .logout_host_account()
-                    .await
-                    .map_err(map_channel_session_error)?;
+                match current.authorization {
+                    HostImAuthorization::Wire2 => current.api.logout_host_account().await,
+                    HostImAuthorization::Platform => {
+                        current.api.unregister_current_device_push_tokens().await
+                    }
+                }
+                .map_err(map_channel_session_error)?;
             }
             state.outbox.take();
             if let Some(current) = state.session.take() {

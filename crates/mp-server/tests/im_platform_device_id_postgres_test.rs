@@ -2716,6 +2716,43 @@ async fn verify_native_host_outbox(
         .unwrap();
         assert_eq!(stored.total, 1);
     }
+
+    let native = tokio::task::spawn_blocking(move || {
+        connected
+            .register_push_token(
+                mp_sdk_ffi::ImPushTokenProvider::Fcm,
+                format!("native-{}", Uuid::new_v4()),
+            )
+            .expect("a native client carrying platform authorization registers a push token");
+        connected
+    })
+    .await
+    .unwrap();
+    let registered = |db: &mut PgConnection| {
+        diesel::sql_query(format!(
+            "SELECT count(*) AS total FROM ab_im.device_token_endpoint_owners
+             WHERE user_id = {sender_id}"
+        ))
+        .get_result::<AllocationCount>(db)
+        .unwrap()
+        .total
+    };
+    assert_eq!(registered(db), 1);
+    tokio::task::spawn_blocking(move || {
+        native
+            .on_host_logout()
+            .expect("platform host logout removes the endpoint and closes the connected client");
+        assert!(matches!(
+            native.register_push_token(
+                mp_sdk_ffi::ImPushTokenProvider::Fcm,
+                "after-logout".to_owned()
+            ),
+            Err(mp_sdk_ffi::SdkError::NotInitialized)
+        ));
+    })
+    .await
+    .unwrap();
+    assert_eq!(registered(db), 0);
 }
 
 /// Captures updates delivered by the production SDK event callback.

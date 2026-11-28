@@ -128,6 +128,14 @@ impl SdkApi {
         Ok(())
     }
 
+    /// Removes the authenticated account's current device tokens while keeping its authority live.
+    pub async fn unregister_current_device_push_tokens(&self) -> Result<()> {
+        self.ensure_initialized()?;
+        let mut tokens = self.push_tokens.lock().await;
+        self.unregister_host_push_tokens_for_logout(&mut tokens)
+            .await
+    }
+
     /// Removes current server-side relations for this login even after another account rotates the token.
     pub(super) async fn unregister_host_push_tokens_for_logout(
         &self,
