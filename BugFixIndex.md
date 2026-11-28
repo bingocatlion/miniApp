@@ -263,3 +263,4 @@
 | 2026-11-28 | BF-20261128-44 | Dimina Web 中公共 SDK 握手找不到 appId | Web 宿主与小程序 JS SDK | Web 同步账号接口不提供 appId | Chrome worker 加载公共构建并调用桥 | [详情](docs/bugfix/BugFix-20261128-public-miniapp-web-account-id.md) |
 | 2026-11-28 | BF-20261128-45 | 一次桥调用被登记为常驻回调 | 小程序 JS SDK | Dimina 的 extBridge 默认使用常驻模式 | 回调标记、JSON 和结构化克隆、真实 Chrome | [详情](docs/bugfix/BugFix-20261128-bridge-disposable-callbacks.md) |
 | 2026-11-28 | BF-20261128-46 | wx 兼容构建重复生成错误类型 | 小程序 JS SDK 构建 | 兼容入口把调用适配器和 MpError 一并内联 | QuickJS 和 Chrome 验证共享握手、类型与字段 | [详情](docs/bugfix/BugFix-20261128-wx-compat-shared-sdk.md) |
+| 2026-11-28 | BF-20261128-47 | Web 宿主演示初始化未通过凭据格式校验 | Web 宿主演示 | 临时宿主 ID 误用 Base64URL | Chrome 真实分发、渲染及关闭 | [详情](docs/bugfix/BugFix-20261128-web-demo-host-key.md) |

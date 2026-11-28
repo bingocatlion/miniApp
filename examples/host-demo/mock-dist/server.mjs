@@ -73,7 +73,7 @@ async function webFile(root, relative) {
 }
 
 /** Starts the local fixture service with a real zip and compiled Web package. */
-export async function startMockDist({ nativePackage, webAssets, port = 0, mode = 'online' }) {
+export async function startMockDist({ nativePackage, webAssets, port = 0, mode = 'online', site = new Map() }) {
   if (!MODES.has(mode)) throw new Error('Unknown mock distribution mode')
   const [launch, manifest, archive] = await Promise.all([fixture('launch'), fixture('manifest'), readFile(nativePackage)])
   if (archive.length < 4 || archive.readUInt32LE(0) !== 0x04034b50) throw new Error('Provide a non-empty Dimina zip package')
@@ -108,6 +108,13 @@ export async function startMockDist({ nativePackage, webAssets, port = 0, mode =
       if (!MODES.has(body?.mode)) return json(response, 400, { code: 1001, message: 'Invalid demo mode' })
       mode = body.mode
       return json(response, 200, success({ mode }))
+    }
+    const asset = request.method === 'GET' && site.get(path)
+    if (asset) {
+      const bytes = asset.file ? await readFile(asset.file) : Buffer.from(asset.body)
+      response.writeHead(200, { 'content-type': asset.type, 'cache-control': 'no-store', 'content-length': bytes.length })
+      response.end(bytes)
+      return
     }
     if (mode === 'offline') {
       request.socket.destroy()

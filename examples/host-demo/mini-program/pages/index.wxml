@@ -1,0 +1,4 @@
+<view style="padding:24px">
+  <view>示例小程序首页</view>
+  <view wx:if="{{connected}}">已收到宿主启动参数</view>
+</view>

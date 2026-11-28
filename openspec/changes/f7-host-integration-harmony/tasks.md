@@ -39,7 +39,8 @@
 - [ ] 3.2 Android demo `examples/host-demo/android`：依赖 dimina v1.8.0（JitPack），不改 dimina 源码，能以本地包启动 dimina 示例小程序；验证：`./gradlew :app:connectedCheck` 中启动用例显示首页
 - [ ] 3.3 iOS demo `examples/host-demo/ios`：SwiftPM 依赖 DiminaKit，经 `appWithConfig` + `DMPApp.launch(launchConfig:)` 启动示例小程序；验证：XCUITest 启动用例通过
 - [ ] 3.4 Harmony demo `examples/host-demo/harmony`：依赖 dimina har，创建 `DMPApp` 后启动示例小程序（x86_64 模拟器）；验证：`hvigorw` UI 测试启动用例通过
-- [ ] 3.5 Web demo `examples/host-demo/web`：基于 `@dimina/fe-container-sdk` 创建容器，自取清单得 `resourceBaseUrl` 后 `openApp`；验证：Playwright 用例打开示例小程序首页
+- [x] 3.5 Web demo `examples/host-demo/web`：基于 `@dimina/fe-container-sdk` 创建容器，自取清单得 `resourceBaseUrl` 后 `openApp`；验证：Playwright 用例打开示例小程序首页
+  - Chrome 使用本地分发、实际 WASM 和编译后资源打开示例首页，并验证关闭、下架拒绝和地址栏保留宿主 URL。
 - [ ] 3.6 在四个 demo 中放置三屏入口（小程序启动、IM、P2P；Web 隐藏 P2P）与宿主配置读取（`base_url`、`host_key` 走本地配置文件，不入库）；验证：gitleaks 扫描 demo 目录零命中
 
 ## 4. Harmony C ABI 与 NAPI 骨架（第 3–6 周，C2）

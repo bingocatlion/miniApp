@@ -381,3 +381,8 @@
 
 - F3 的启动和清单样本由回环 HTTP 服务直接读取。服务生成测试票据，清单记录实际 zip 的长度和 SHA-256，并指向同一个服务的 Web 编译资源。支持正常、拒绝保留、下架卸载与断开四种场景。
 - Node RED 在显式桩上失败，GREEN 覆盖全部路由及场景切换。独立 CLI 用 `curl` 读取真实编译示例和 zip，核对下架与离线恢复。F7 3.1 完成。 [使用说明](../../examples/host-demo/mock-dist/README.md)
+
+## 2026-11-28 · F7 3.5 Web 宿主演示
+
+- 新增可编译的示例小程序和 Web 宿主入口。同源分发服务提供临时凭据、清单、Web 资源和 WASM，宿主复用正式 `createMiniProgramWebHost`。
+- Playwright RED 在显式桩上失败；启动联调发现 Host Key 字母表不符。GREEN 后真实 Chrome 完成登记、启动检查、拉清单与渲染，示例取得启动参数。随后验证关闭并在下架模式拒绝再次启动。F7 3.5 完成。 [运行说明](../../examples/host-demo/web/README.md)

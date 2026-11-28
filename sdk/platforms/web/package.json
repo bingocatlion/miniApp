@@ -11,7 +11,8 @@
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
-    "test:browser": "node --test browser/launch-contract.mjs"
+    "test:browser": "node --test browser/launch-contract.mjs",
+    "test:demo": "node --test browser/host-demo.mjs"
   },
   "devDependencies": {
     "playwright-core": "1.65.1",

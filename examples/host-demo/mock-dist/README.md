@@ -9,7 +9,7 @@
 ```sh
 demo_build=$(mktemp -d)
 npm exec --yes --package=@dimina/compiler@1.3.3 -- dmcc build \
-  -c sdk/platforms/web/browser/fixture -s "$demo_build/web"
+  -c examples/host-demo/mini-program -s "$demo_build/web"
 (
   cd "$demo_build/web/mp_app_01K99YKXYVF3ER0CQ2VP4SH0ZZ"
   zip -q -r "$demo_build/demo.zip" main

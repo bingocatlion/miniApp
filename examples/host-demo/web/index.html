@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Web 小程序宿主演示</title>
+  <link rel="stylesheet" href="/dimina/index.css">
+  <link rel="stylesheet" href="/demo.css">
+  <script type="importmap">{"imports":{"mitt":"/dimina/mitt.mjs"}}</script>
+  <script type="module" src="/demo.js"></script>
+</head>
+<body>
+  <main>
+    <h1>Web 小程序宿主演示</h1>
+    <div class="actions">
+      <button id="start" type="button">启动小程序</button>
+      <button id="close" type="button" disabled>关闭小程序</button>
+    </div>
+    <p id="status" role="status">等待启动</p>
+    <div id="mount" aria-label="Dimina 小程序容器"></div>
+  </main>
+</body>
+</html>

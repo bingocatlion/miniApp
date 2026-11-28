@@ -1,0 +1,11 @@
+:root { font-family: system-ui, sans-serif; color: #172438; background: #f5f7fa; }
+body { margin: 0; }
+main { max-width: 760px; margin-inline: auto; padding: 32px 20px; }
+h1 { font-size: 1.45rem; margin: 0 0 20px; }
+.actions { display: flex; flex-wrap: wrap; gap: 12px; }
+button { padding: 8px 14px; border: 1px solid #98a8bd; border-radius: 6px; color: inherit; background: #fff; }
+button:not(:disabled) { cursor: pointer; }
+button:disabled { opacity: .55; }
+#start:not(:disabled) { background: #163e7a; color: #fff; border-color: #163e7a; }
+#status { min-height: 1.4em; }
+#mount { position: relative; height: min(640px, 70dvh); min-height: 280px; overflow: hidden; border: 1px solid #d3dce8; border-radius: 8px; background: #fff; }
