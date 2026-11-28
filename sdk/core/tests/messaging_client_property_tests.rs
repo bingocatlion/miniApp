@@ -41,7 +41,7 @@ mod property_tests {
         time::timeout,
     };
 
-    use super::wire2_authentication::verify_authentication;
+    use super::wire2_authentication::{verify_authentication, verify_device_management};
     use super::wire2_delivery::{reject_upgrades, verify_delivery};
     use super::wire2_fixture::fixture_wire_config;
 
@@ -445,122 +445,17 @@ mod property_tests {
             });
         }
 
-        /// **Feature: im-protocol-integration, Property 7.1: Device Management API Consistency**
-        /// **Validates: Requirements 2.3**
-        ///
-        /// For any SDK initialization, device management APIs should provide consistent
-        /// and accurate device information across different configurations and states.
-        ///
-        /// This property verifies that:
-        /// 1. Device information is consistent across API calls
-        /// 2. Device state changes are properly reflected in API responses
-        /// 3. Platform-specific device information is correctly exposed
-        /// 4. Device management integrates properly with im-protocol
+        /// Closing and reopening a channel keeps the device identity bound to its host key.
         #[test]
-        #[ignore = "TODO(S3, recorded): needs a live WebSocket/TCP server (127.0.0.1:8080+ or generated hosts); fails/hangs without one; make hermetic with an in-process mock server"]
         fn property_device_management_api_consistency(
-            configs in prop::collection::vec(messaging_client_config_strategy(), 1..=3),
-            user_ids in prop::collection::vec(user_id_strategy(), 1..=3),
-            credentials_list in prop::collection::vec(credentials_strategy(), 1..=3)
+            user_id in user_id_strategy(),
+            device_key in any::<[u8; 32]>(),
         ) {
             let rt = tokio::runtime::Runtime::new().unwrap();
             rt.block_on(async {
-                for (config_idx, config) in configs.iter().enumerate() {
-                    let mut client = PlatformMessagingClient::new().await
-                        .expect("Client creation should succeed");
-
-                    // Test 1: Device info should be consistent before initialization
-                    let pre_init_device_info = client.get_device_info().await
-                        .expect("Device info API should work before initialization");
-
-                    let pre_init_device_info_2 = client.get_device_info().await
-                        .expect("Device info API should be consistent");
-
-                    assert_eq!(pre_init_device_info.platform, pre_init_device_info_2.platform,
-                        "Device platform should be consistent across API calls (config {})", config_idx + 1);
-                    assert_eq!(pre_init_device_info.is_active, pre_init_device_info_2.is_active,
-                        "Device active status should be consistent across API calls (config {})", config_idx + 1);
-
-                    // Test 2: Device info should reflect initialization
-                    client.initialize(config.clone()).await
-                        .expect("Initialization should succeed");
-
-                    let post_init_device_info = client.get_device_info().await
-                        .expect("Device info API should work after initialization");
-
-                    assert_eq!(post_init_device_info.platform, pre_init_device_info.platform,
-                        "Device platform should remain consistent after initialization (config {})", config_idx + 1);
-                    assert_eq!(post_init_device_info.device_name, config.device_name,
-                        "Device name should reflect configuration (config {})", config_idx + 1);
-
-                    // Test 3: Device info should reflect authentication state changes
-                    for (auth_idx, (user_id, credentials)) in user_ids.iter().zip(credentials_list.iter()).enumerate() {
-                        let pre_auth_device_info = client.get_device_info().await
-                            .expect("Device info should be accessible before authentication");
-
-                        client.authenticate(*user_id, credentials).await
-                            .expect("Authentication should succeed");
-
-                        let post_auth_device_info = client.get_device_info().await
-                            .expect("Device info should be accessible after authentication");
-
-                        if !credentials.is_empty() {
-                            assert_eq!(post_auth_device_info.user_id, *user_id,
-                                "Device info should reflect authenticated user ID (config {}, auth {})",
-                                config_idx + 1, auth_idx + 1);
-                            assert!(post_auth_device_info.device_id > 0,
-                                "Device ID should be assigned after authentication (config {}, auth {})",
-                                config_idx + 1, auth_idx + 1);
-                        }
-
-                        // Platform should remain consistent
-                        assert_eq!(post_auth_device_info.platform, pre_auth_device_info.platform,
-                            "Platform should remain consistent across authentication (config {}, auth {})",
-                            config_idx + 1, auth_idx + 1);
-                    }
-
-                    // Test 4: Device info should be consistent across connection state changes
-                    let server_url = format!("ws://localhost:{}", 8080 + config_idx);
-
-                    client.connect(&server_url).await
-                        .expect("Connection should succeed");
-
-                    let connected_device_info = client.get_device_info().await
-                        .expect("Device info should be accessible while connected");
-
-                    client.disconnect().await
-                        .expect("Disconnection should succeed");
-
-                    let disconnected_device_info = client.get_device_info().await
-                        .expect("Device info should be accessible after disconnection");
-
-                    // Core device properties should remain consistent
-                    assert_eq!(connected_device_info.platform, disconnected_device_info.platform,
-                        "Platform should remain consistent across connection changes (config {})", config_idx + 1);
-                    assert_eq!(connected_device_info.device_name, disconnected_device_info.device_name,
-                        "Device name should remain consistent across connection changes (config {})", config_idx + 1);
-
-                    // Test 5: Platform-specific behavior should be consistent
-                    let final_device_info = client.get_device_info().await
-                        .expect("Final device info should be accessible");
-
-                    #[cfg(target_arch = "wasm32")]
-                    {
-                        assert_eq!(final_device_info.platform, "WASM",
-                            "WASM platform should be correctly identified (config {})", config_idx + 1);
-                    }
-
-                    #[cfg(not(target_arch = "wasm32"))]
-                    {
-                        assert_eq!(final_device_info.platform, "Native",
-                            "Native platform should be correctly identified (config {})", config_idx + 1);
-                    }
-
-                    assert!(final_device_info.is_active,
-                        "Device should be marked as active (config {})", config_idx + 1);
-                    assert!(final_device_info.last_seen > 0,
-                        "Last seen timestamp should be valid (config {})", config_idx + 1);
-                }
+                timeout(Duration::from_secs(5), verify_device_management(user_id, device_key))
+                    .await
+                    .expect("loopback Wire2 device management timed out");
             });
         }
 

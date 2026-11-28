@@ -256,6 +256,7 @@ impl Default for ClientConfig {
 #[derive(Debug)]
 struct ClientState {
     connection_state: ConnectionState,
+    transport_closed: bool,
     device_id: Option<i64>,
     session_id: Option<i64>,
     last_ping_time: Option<crate::time::Instant>,
@@ -267,6 +268,7 @@ impl Default for ClientState {
     fn default() -> Self {
         Self {
             connection_state: ConnectionState::Disconnected,
+            transport_closed: false,
             device_id: None,
             session_id: None,
             last_ping_time: None,
@@ -497,6 +499,29 @@ where
         cache.closed = true;
     }
 
+    /// Retires this client's session when its owner permanently closes the transport.
+    /// The proven device ID remains available for diagnostics and a new client can reuse its key.
+    pub fn retire_transport(&self) {
+        let old_state = {
+            let mut state = self.state.write();
+            if state.transport_closed {
+                return;
+            }
+            state.transport_closed = true;
+            state.session_id = None;
+            self.session.lock().take();
+            self.server_accept.lock().take();
+            self.last_session.lock().take();
+            self.resume_token.lock().take();
+            self.wire_auth.lock().take();
+            self.close_envelope_cache();
+            std::mem::replace(&mut state.connection_state, ConnectionState::Disconnected)
+        };
+        self.close_streams("transport closed");
+        tracing::debug!("Wire2 session retired on transport close");
+        self.notify_connection_state(old_state, ConnectionState::Disconnected);
+    }
+
     /// Returns the identity of the current authenticated channel.
     pub async fn authenticated_session(&self) -> ProtocolResult<AuthenticatedSession> {
         let state = self.state.read();
@@ -542,6 +567,7 @@ where
         }
         {
             let mut state = self.state.write();
+            Self::require_open_transport(&state)?;
             state.device_id = Some(device_id);
             state.session_id = Some(session_id);
             state.reconnect_attempts = 0;
@@ -694,13 +720,29 @@ where
     fn update_connection_state(&self, new_state: ConnectionState) {
         let old_state = {
             let mut state = self.state.write();
-            let old = state.connection_state.clone();
-            state.connection_state = new_state.clone();
-            old
+            if state.transport_closed {
+                return;
+            }
+            std::mem::replace(&mut state.connection_state, new_state.clone())
         };
+        self.notify_connection_state(old_state, new_state);
+    }
+
+    /// Publishes the completed state transition without holding the client state lock.
+    fn notify_connection_state(&self, old_state: ConnectionState, new_state: ConnectionState) {
         if let Some(handler) = self.state_handler.read().as_ref() {
             handler.on_state_change(old_state, new_state);
         }
+    }
+
+    /// Rejects handshake and identity binding once the transport owner has closed this client.
+    fn require_open_transport(state: &ClientState) -> ProtocolResult<()> {
+        if state.transport_closed {
+            return Err(ProtocolError::InternalError(
+                "Wire2 transport is closed".into(),
+            ));
+        }
+        Ok(())
     }
 
     async fn initialize_platform(&self) -> ProtocolResult<()> {
@@ -1101,6 +1143,10 @@ where
 
     fn handle_session_state(&self, state: u8, message: &WireMessage) {
         let body = crate::wire2::auth::decode_session_state(message).map(|(_, body)| body);
+        let mut current = self.state.write();
+        if current.transport_closed {
+            return;
+        }
         let completed_auth = body
             .as_ref()
             .and_then(|body| self.confirm_wire_auth(state, body));
@@ -1117,6 +1163,11 @@ where
             }
             *self.last_session.lock() = Some((state, body));
         }
+        if state == session_state::REVOKED {
+            current.device_id = None;
+            current.session_id = None;
+        }
+        drop(current);
         match state {
             session_state::AUTHENTICATED | session_state::RESUMED => {
                 if let Some(h) = self.session_handle() {
@@ -1130,11 +1181,6 @@ where
                     .map(|s| s.safe_message)
                     .unwrap_or_default();
                 tracing::warn!("Session revoked by server: {}", reason);
-                {
-                    let mut st = self.state.write();
-                    st.device_id = None;
-                    st.session_id = None;
-                }
                 self.update_connection_state(ConnectionState::Error(format!(
                     "Re-authentication required: {reason}"
                 )));
@@ -1404,7 +1450,11 @@ where
     /// means "device key proven"; user authorization then follows via `wire.Authenticate` or the control plane.
     pub async fn start(&self) -> ProtocolResult<()> {
         self.initialize_platform().await?;
-        self.envelope_cache.lock().closed = false;
+        {
+            let state = self.state.read();
+            Self::require_open_transport(&state)?;
+            self.envelope_cache.lock().closed = false;
+        }
         self.update_connection_state(ConnectionState::Connecting);
         self.wire_auth.lock().take();
         let Some(mut wire) = self.config.wire.clone() else {
@@ -1447,11 +1497,12 @@ where
         let handle = endpoint.session().ok_or_else(|| {
             ProtocolError::HandshakeFailed("handshake finished without a session".to_string())
         })?;
-        *self.session.lock() = Some(handle);
-        *self.server_accept.lock() = Some(accept);
         let device_id = device_id_for_static_key(&self.static_public_key());
         {
             let mut state = self.state.write();
+            Self::require_open_transport(&state)?;
+            *self.session.lock() = Some(handle);
+            *self.server_accept.lock() = Some(accept);
             state.device_id.get_or_insert(device_id);
             state.session_id = Some(CLIENT_SESSION_ID);
         }
@@ -1462,6 +1513,7 @@ where
             self.envelope_cache.lock().identity = None;
             self.update_connection_state(ConnectionState::Authenticated);
         }
+        Self::require_open_transport(&self.state.read())?;
         tracing::info!(device_id, has_credentials, "wire2 channel established");
         Ok(())
     }
@@ -2044,6 +2096,37 @@ mod tests {
                 session_id: CLIENT_SESSION_ID
             }
         );
+    }
+
+    /// A SESSION delivered by a reader already in flight cannot reopen a retired transport.
+    #[tokio::test]
+    async fn should_ignore_buffered_session_when_transport_has_closed() {
+        let mut wire = wire_config();
+        wire.access_token = Some(VALID_TOKEN.into());
+        let (client, _server) = client_with(ClientConfig {
+            wire: Some(wire),
+            ..ClientConfig::default()
+        });
+        client.start().await.unwrap();
+        assert!(client.resume_token().is_some());
+        client.retire_transport();
+
+        let delayed = crate::wire2::auth::session_message(
+            session_state::AUTHENTICATED,
+            &SessionState {
+                account_ref: "acct_test".into(),
+                device_ref: "dev_test".into(),
+                resume_token: RESUME_2.to_vec(),
+                ..Default::default()
+            },
+        );
+        client.handle_session_state(session_state::AUTHENTICATED, &delayed);
+
+        assert_eq!(client.get_connection_state(), ConnectionState::Disconnected);
+        assert_eq!(client.resume_token(), None);
+        assert!(client.authenticated_account_device_refs().is_none());
+        assert!(client.start().await.is_err());
+        assert_eq!(client.get_connection_state(), ConnectionState::Disconnected);
     }
 
     #[tokio::test]

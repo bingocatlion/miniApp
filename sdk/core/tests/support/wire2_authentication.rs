@@ -13,12 +13,16 @@ use im_protocol::{
         },
         channel::now_us,
         control::{session_state, AuthenticateResponse, SessionState},
+        device_id_for_static_key,
         keys::x25519_public,
         ServerEvent,
     },
     ProtocolError,
 };
-use mp_sdk_core::im::{adapter::ProtocolClientRuntime, transport::manager::TransportConfig};
+use mp_sdk_core::im::{
+    adapter::ProtocolClientRuntime,
+    transport::manager::{TransportConfig, TransportState},
+};
 use tokio::net::TcpListener;
 use tokio_tungstenite::{accept_async, tungstenite::Message as WsMessage};
 
@@ -39,6 +43,19 @@ struct TestAccount {
 }
 
 impl TestAccount {
+    /// Defines a fixture account and the credentials it accepts for one device key.
+    fn new(user_id: i64, device_key: [u8; 32], token_suffix: &str) -> Self {
+        let initial_expiry = now_us() + 900_000_000;
+        Self {
+            account_ref: format!("acct_{user_id}"),
+            device_key,
+            initial_token: format!("test-initial-{token_suffix}"),
+            refreshed_token: format!("test-refresh-{token_suffix}"),
+            initial_expiry,
+            refreshed_expiry: initial_expiry + 60_000_000,
+        }
+    }
+
     /// Opens the SDK transport with the given msg3 credential.
     async fn open(&self, url: &str, token: &str) -> ProtocolClientRuntime {
         let mut wire = fixture_wire_config(self.device_key);
@@ -131,15 +148,7 @@ impl TestAccount {
 
 /// Checks the same device with an invalid first credential, a valid first credential and renewals.
 pub(super) async fn verify_authentication(user_id: i64, device_key: [u8; 32], token_suffix: &str) {
-    let initial_expiry = now_us() + 900_000_000;
-    let account = TestAccount {
-        account_ref: format!("acct_{user_id}"),
-        device_key,
-        initial_token: format!("test-initial-{token_suffix}"),
-        refreshed_token: format!("test-refresh-{token_suffix}"),
-        initial_expiry,
-        refreshed_expiry: initial_expiry + 60_000_000,
-    };
+    let account = TestAccount::new(user_id, device_key, token_suffix);
     let invalid_token = format!("test-invalid-{token_suffix}");
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("ws://{}", listener.local_addr().unwrap());
@@ -220,4 +229,67 @@ pub(super) async fn verify_authentication(user_id: i64, device_key: [u8; 32], to
         runtime.disconnect().await.unwrap();
     };
     tokio::join!(serve, authenticate);
+}
+
+/// Checks live device identity across three independently authorized bearer lifetimes.
+pub(super) async fn verify_device_management(user_id: i64, device_key: [u8; 32]) {
+    let current = TestAccount::new(user_id, device_key, "first-device");
+    let mut other_key = device_key;
+    other_key[1] ^= 1;
+    let other = TestAccount::new(user_id, other_key, "second-device");
+    let accounts = [&current, &current, &other];
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("ws://{}", listener.local_addr().unwrap());
+    let serve = async {
+        for account in accounts {
+            account.serve(&listener).await;
+        }
+    };
+    let connect_and_close = async {
+        let mut observations = Vec::new();
+        for (index, account) in accounts.into_iter().enumerate() {
+            let runtime = account.open(&url, &account.initial_token).await;
+            let client = runtime.client();
+            let public_key = x25519_public(&account.device_key);
+            assert_eq!(client.static_public_key(), public_key);
+            assert_eq!(client.get_device_id(), None);
+            assert!(client.authenticated_account_device_refs().is_none());
+
+            client.start().await.unwrap();
+            let device_id = device_id_for_static_key(&public_key);
+            let identity = (account.account_ref.clone(), device_ref(device_id));
+            assert_eq!(client.get_device_id(), Some(device_id));
+            assert_eq!(client.authenticated_account_device_refs(), Some(identity));
+            assert_eq!(
+                client.authenticated_session().await.unwrap().device_id,
+                device_id
+            );
+            observations.push(device_id);
+
+            if index != 0 {
+                runtime.start_receive_loop();
+            }
+            runtime.disconnect().await.unwrap();
+            assert_eq!(
+                runtime.connection_state().await,
+                TransportState::Disconnected
+            );
+            assert_eq!(
+                client.get_connection_state(),
+                ConnectionState::Disconnected,
+                "explicitly closed transport still advertises its Wire2 session as active"
+            );
+            assert!(client.authenticated_account_device_refs().is_none());
+            assert!(client.authenticated_session().await.is_err());
+            assert!(client.envelope_cache_identity().is_none());
+            assert!(client.session_handle().is_none());
+            assert!(client.resume_token().is_none());
+            assert_eq!(client.static_public_key(), public_key);
+            assert_eq!(client.get_device_id(), Some(device_id));
+            runtime.disconnect().await.unwrap();
+        }
+        assert_eq!(observations[0], observations[1]);
+        assert_ne!(observations[0], observations[2]);
+    };
+    tokio::join!(serve, connect_and_close);
 }

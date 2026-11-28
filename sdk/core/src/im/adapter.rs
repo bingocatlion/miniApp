@@ -210,7 +210,6 @@ pub struct ProtocolClientRuntime {
     envelope_push_overflow: Arc<AtomicBool>,
     reader_started: Arc<AtomicBool>,
     reader_stop: CancellationToken,
-    readiness: Option<watch::Sender<()>>,
 }
 
 /// Relays transport changes to the owning application without retaining its session.
@@ -383,8 +382,8 @@ impl ProtocolClientRuntime {
         let storage = Arc::new(InMemoryClientStorage::new());
         let state_manager = Arc::new(InMemoryStateManager::new());
         let mut client = MessageClient::new(connection, storage, state_manager, client_config);
-        if let Some(signal) = &readiness {
-            client.register_connection_state_handler(Box::new(TransportReadiness(signal.clone())));
+        if let Some(signal) = readiness {
+            client.register_connection_state_handler(Box::new(TransportReadiness(signal)));
         }
         let client = Arc::new(client);
         let received_updates = Arc::new(ParkingMutex::new(VecDeque::new()));
@@ -421,7 +420,6 @@ impl ProtocolClientRuntime {
             envelope_push_overflow,
             reader_started: Arc::new(AtomicBool::new(false)),
             reader_stop: CancellationToken::new(),
-            readiness,
         })
     }
 
@@ -490,12 +488,10 @@ impl ProtocolClientRuntime {
             .map_err(|err| crate::errors::SdkError::InternalError(err.to_string()))
     }
 
+    /// Stops the runtime reader, retires authenticated state and closes the bearer.
     pub async fn disconnect(&self) -> Result<()> {
         self.reader_stop.cancel();
-        self.client.close_envelope_cache();
-        if let Some(signal) = &self.readiness {
-            signal.send_replace(());
-        }
+        self.client.retire_transport();
         let mut manager = self.transport_manager.lock().await;
         manager.disconnect().await
     }
