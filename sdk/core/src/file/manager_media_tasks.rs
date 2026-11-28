@@ -3,6 +3,8 @@
 //! Split out of the single `impl FileManager` block in `file.rs` (Phase 2 refactor, no behavior
 //! change).
 
+#[cfg(all(feature = "ffmpeg-linked", not(target_arch = "wasm32")))]
+use super::manager_media_helpers::PendingMediaFile;
 use super::*;
 
 impl FileManager {
@@ -360,24 +362,18 @@ impl FileManager {
                         ))
                     })?;
                 }
-                let pending = output_path.with_extension(format!("{}.part", uuid::Uuid::new_v4()));
+                let mut pending = PendingMediaFile::new(&output_path);
                 let publish = (|| {
-                    std::fs::write(&pending, &encoded).map_err(|error| {
+                    std::fs::write(pending.path(), &encoded).map_err(|error| {
                         SdkError::file_operation(format!(
                             "failed to write temporary thumbnail: {error}"
                         ))
                     })?;
                     Self::ensure_media_task_not_cancelled(&cancellation)?;
-                    std::fs::rename(&pending, &output_path).map_err(|error| {
-                        SdkError::file_operation(format!("failed to publish thumbnail: {error}"))
-                    })
+                    pending.publish(&output_path)
                 })();
                 if publish.is_err() {
-                    if let Err(error) = std::fs::remove_file(&pending) {
-                        if error.kind() != std::io::ErrorKind::NotFound {
-                            tracing::warn!(%error, "failed to remove a partial thumbnail");
-                        }
-                    }
+                    pending.discard_on_worker();
                 }
                 publish?;
 
@@ -2430,7 +2426,7 @@ impl FileManager {
         })
     }
 
-    /// Executes video editor media task.
+    /// Edits media on a blocking worker and publishes the completed file and cache entry.
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) async fn execute_video_editor_media_task(
         &self,
@@ -2438,18 +2434,18 @@ impl FileManager {
         progress_listener: Option<&dyn ProgressCallback>,
         cancellation_token: Option<&CancellationToken>,
     ) -> SdkResult<(String, String, String)> {
-        #[cfg(not(all(feature = "ffmpeg-linked", not(target_arch = "wasm32"))))]
+        #[cfg(not(feature = "ffmpeg-linked"))]
         {
-            let _ = request;
-            let _ = progress_listener;
-            let _ = cancellation_token;
+            let _ = (request, progress_listener, cancellation_token);
             Err(SdkError::file_operation(crate::media::unsupported_message()))
         }
-        #[cfg(all(feature = "ffmpeg-linked", not(target_arch = "wasm32")))]
+        #[cfg(feature = "ffmpeg-linked")]
         {
-            if let Some(token) = cancellation_token {
-                Self::ensure_media_task_not_cancelled(token)?;
-            }
+            let cancellation = cancellation_token
+                .map(CancellationToken::child_token)
+                .unwrap_or_default();
+            let _cancel_if_dropped = cancellation.clone().drop_guard();
+            Self::ensure_media_task_not_cancelled(&cancellation)?;
             let (source_path, source_entry, source_key) =
                 self.resolve_media_task_source(request).await?;
             let extension =
@@ -2459,53 +2455,114 @@ impl FileManager {
                 source_key,
                 self.video_editor_derivative_suffix(&request.op, extension)
             );
-            let output_path =
-                self.media_task_output_local_path(&request.options, &output_file_id, extension)?;
-            let result_json = crate::media::ffmpeg::run_video_editor_task_with_progress(
-                &request.op,
-                &source_path,
-                &output_path,
-                &request.options,
-                progress_listener,
-                cancellation_token,
-            )?;
-            if let Some(token) = cancellation_token {
-                Self::ensure_media_task_not_cancelled(token)?;
-            }
-            let encoded = std::fs::read(&output_path).map_err(|e| {
-                SdkError::file_operation(format!("failed to read media editor output: {e}"))
-            })?;
-            let now = chrono::Utc::now().timestamp();
-            let derived_record = MediaFileCacheRecord {
-                file_id: output_file_id.clone(),
-                server_file_id: None,
-                bucket: source_entry
-                    .as_ref()
-                    .map(|entry| entry.bucket.clone())
-                    .unwrap_or_else(|| DEFAULT_HTTP_FILE_BUCKET.to_string()),
-                domain: "derived_media".to_string(),
-                scene_key: Some(format!("media_editor:{}:{}", request.op, source_key)),
-                mime_type: Some(media_mime_for_extension(extension).to_string()),
-                md5: Some(format!("{:x}", md5::compute(&encoded))),
-                encrypt_type: source_entry
-                    .as_ref()
-                    .map(|entry| entry.encrypt_type)
-                    .unwrap_or(0),
-                encryption_key: source_entry
-                    .as_ref()
-                    .and_then(|entry| entry.encryption_key.clone()),
-                content_type: source_entry.as_ref().and_then(|entry| entry.content_type),
-                file_size: encoded.len() as i64,
-                local_path: output_path.to_string_lossy().to_string(),
-                status: "completed".to_string(),
-                source: format!("derived_media_editor_{}", request.op),
-                created_at: now,
-                updated_at: now,
-                last_accessed_at: now,
-                ..MediaFileCacheRecord::default()
-            };
-            self.upsert_disk_cache_index(&derived_record).await?;
-            Ok((output_file_id, derived_record.local_path, result_json))
+            let manager = self.clone();
+            let request = request.clone();
+            let worker_cancellation = cancellation.clone();
+            let (mut pending, output_path, record, result_json) =
+                Self::run_native_media_with_progress(progress_listener, move |progress| {
+                    Self::ensure_media_task_not_cancelled(&worker_cancellation)?;
+                    let output_path = manager.media_task_output_local_path(
+                        &request.options,
+                        &output_file_id,
+                        extension,
+                    )?;
+                    let mut pending = PendingMediaFile::new(&output_path);
+                    let prepared = (|| {
+                        let result = crate::media::ffmpeg::run_video_editor_task_with_progress(
+                            &request.op,
+                            &source_path,
+                            pending.path(),
+                            &request.options,
+                            progress,
+                            Some(&worker_cancellation),
+                        )?;
+                        Self::ensure_media_task_not_cancelled(&worker_cancellation)?;
+                        let mut result: serde_json::Value =
+                            serde_json::from_str(&result).map_err(|error| {
+                                SdkError::file_operation(format!(
+                                    "invalid media editor result: {error}"
+                                ))
+                            })?;
+                        let output = result
+                            .get_mut("output")
+                            .and_then(serde_json::Value::as_object_mut)
+                            .ok_or_else(|| {
+                                SdkError::file_operation("media editor result has no output")
+                            })?;
+                        let local_path = output_path.to_string_lossy().into_owned();
+                        output.insert(
+                            "local_path".to_owned(),
+                            serde_json::Value::String(local_path.clone()),
+                        );
+
+                        let mut file = std::fs::File::open(pending.path()).map_err(|error| {
+                            SdkError::file_operation(format!(
+                                "failed to open media editor output: {error}"
+                            ))
+                        })?;
+                        let mut hash = md5::Context::new();
+                        let size = std::io::copy(&mut file, &mut hash).map_err(|error| {
+                            SdkError::file_operation(format!(
+                                "failed to read media editor output: {error}"
+                            ))
+                        })?;
+                        Self::ensure_media_task_not_cancelled(&worker_cancellation)?;
+                        let now = chrono::Utc::now().timestamp();
+                        let record = MediaFileCacheRecord {
+                            file_id: output_file_id,
+                            server_file_id: None,
+                            bucket: source_entry
+                                .as_ref()
+                                .map(|entry| entry.bucket.clone())
+                                .unwrap_or_else(|| DEFAULT_HTTP_FILE_BUCKET.to_string()),
+                            domain: "derived_media".to_string(),
+                            scene_key: Some(format!("media_editor:{}:{}", request.op, source_key)),
+                            mime_type: Some(media_mime_for_extension(extension).to_string()),
+                            md5: Some(format!("{:x}", hash.compute())),
+                            encrypt_type: source_entry
+                                .as_ref()
+                                .map(|entry| entry.encrypt_type)
+                                .unwrap_or(0),
+                            encryption_key: source_entry
+                                .as_ref()
+                                .and_then(|entry| entry.encryption_key.clone()),
+                            content_type: source_entry
+                                .as_ref()
+                                .and_then(|entry| entry.content_type),
+                            file_size: i64::try_from(size).map_err(|_| {
+                                SdkError::file_operation("media editor output size overflow")
+                            })?,
+                            local_path,
+                            status: "completed".to_string(),
+                            source: format!("derived_media_editor_{}", request.op),
+                            created_at: now,
+                            updated_at: now,
+                            last_accessed_at: now,
+                            ..MediaFileCacheRecord::default()
+                        };
+                        Ok((record, result.to_string()))
+                    })();
+                    match prepared {
+                        Ok((record, result)) => Ok((pending, output_path, record, result)),
+                        Err(error) => {
+                            pending.discard_on_worker();
+                            Err(error)
+                        }
+                    }
+                })
+                .await?;
+
+            self.with_native_cache(move |cache| {
+                let publish = Self::ensure_media_task_not_cancelled(&cancellation)
+                    .and_then(|()| pending.publish(&output_path));
+                if publish.is_err() {
+                    pending.discard_on_worker();
+                }
+                publish?;
+                cache.upsert_disk_cache_index_sync(&record)?;
+                Ok((record.file_id, record.local_path, result_json))
+            })
+            .await
         }
     }
 }

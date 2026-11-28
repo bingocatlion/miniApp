@@ -612,3 +612,9 @@
 - FFmpeg 视频探测和缩略图使用阻塞线程处理源，缩略图完成编码后才写入文件并登记缓存。真实 VP9 管道验证调度让出、PNG/JPEG、读取时取消后保留原目标及终态。 [回归记录](../bugfix/BugFix-20261129-native-video-preview-workers.md)
 - 默认 SDK 360 项、`im,p2p` 1,482 项通过。FFmpeg 的真实 VP9 预览与 WebM 派生测试通过，FFmpeg 单测 9 项通过，WASM `im,file` 编译通过。
 - F6 3.6 继续跟踪视频编辑、上传预处理、合成及 WASM 分块让出。
+
+## 2026-11-29 · F6 3.6 原生视频编辑
+
+- 原生编辑入口使用阻塞线程运行 FFmpeg。编辑成功后流式计算摘要，在缓存访问锁内发布文件和索引。真实 VP9 管道回归覆盖 WebM 重封装、VP9 重新编码、MP4 导出与裁剪、编码进度回传及取消时保留原目标。 [回归记录](../bugfix/BugFix-20261129-native-video-editor-workers.md)
+- 默认 SDK 360 项、`im,p2p` 1,482 项通过。动态 FFmpeg 的编辑、预览及 WebM 派生均通过，WASM `im,file` 编译通过。
+- F6 3.6 继续跟踪原生上传预处理、合成及 WASM 分块让出。

@@ -5,6 +5,77 @@
 
 use super::*;
 
+/// Relays codec progress from a blocking worker to the awaiting task.
+#[cfg(all(feature = "ffmpeg-linked", not(target_arch = "wasm32")))]
+struct NativeMediaProgress(tokio::sync::mpsc::Sender<(u64, u64)>);
+
+#[cfg(all(feature = "ffmpeg-linked", not(target_arch = "wasm32")))]
+impl ProgressCallback for NativeMediaProgress {
+    /// Waits for bounded queue capacity on the codec worker only.
+    fn on_progress(&self, current: u64, total: u64) {
+        // The caller can abandon progress while a cancelled codec is unwinding.
+        let _ = self.0.blocking_send((current, total));
+    }
+}
+
+/// Owns a media output until the worker can rename it over the final path.
+#[cfg(all(feature = "ffmpeg-linked", not(target_arch = "wasm32")))]
+pub(super) struct PendingMediaFile {
+    path: Option<PathBuf>,
+    runtime: tokio::runtime::Handle,
+}
+
+#[cfg(all(feature = "ffmpeg-linked", not(target_arch = "wasm32")))]
+impl PendingMediaFile {
+    /// Reserves a unique sibling name on the same filesystem as the destination.
+    pub(super) fn new(destination: &Path) -> Self {
+        Self {
+            path: Some(destination.with_extension(format!("{}.part", uuid::Uuid::new_v4()))),
+            runtime: tokio::runtime::Handle::current(),
+        }
+    }
+
+    /// Borrows the unpublished path passed to the codec.
+    pub(super) fn path(&self) -> &Path {
+        self.path.as_deref().expect("media output is still pending")
+    }
+
+    /// Replaces the destination with the completed file on the worker.
+    pub(super) fn publish(&mut self, destination: &Path) -> SdkResult<()> {
+        std::fs::rename(self.path(), destination).map_err(|error| {
+            SdkError::file_operation(format!("failed to publish media output: {error}"))
+        })?;
+        self.path = None;
+        Ok(())
+    }
+
+    /// Discards a failed or cancelled stage before the worker returns its result.
+    pub(super) fn discard_on_worker(&mut self) {
+        if let Some(path) = self.path.take() {
+            Self::remove(&path);
+        }
+    }
+
+    /// Removes a pending file and logs unexpected filesystem errors.
+    fn remove(path: &Path) {
+        if let Err(error) = std::fs::remove_file(path) {
+            if error.kind() != std::io::ErrorKind::NotFound {
+                tracing::warn!(%error, "failed to remove a partial media output");
+            }
+        }
+    }
+}
+
+#[cfg(all(feature = "ffmpeg-linked", not(target_arch = "wasm32")))]
+impl Drop for PendingMediaFile {
+    /// Discards an abandoned stage off the executor if its waiter is dropped.
+    fn drop(&mut self) {
+        if let Some(path) = self.path.take() {
+            self.runtime.spawn_blocking(move || Self::remove(&path));
+        }
+    }
+}
+
 impl FileManager {
     /// Runs native codec work without occupying an async executor thread.
     #[cfg(all(feature = "ffmpeg-linked", not(target_arch = "wasm32")))]
@@ -16,6 +87,26 @@ impl FileManager {
             .map_err(|error| {
                 SdkError::file_operation(format!("native media worker failed: {error}"))
             })?
+    }
+
+    /// Runs codec work on the blocking pool and invokes progress on the caller's task.
+    #[cfg(all(feature = "ffmpeg-linked", not(target_arch = "wasm32")))]
+    pub(super) async fn run_native_media_with_progress<T: Send + 'static>(
+        listener: Option<&dyn ProgressCallback>,
+        operation: impl FnOnce(Option<&dyn ProgressCallback>) -> SdkResult<T> + Send + 'static,
+    ) -> SdkResult<T> {
+        let Some(listener) = listener else {
+            return Self::run_native_media(move || operation(None)).await;
+        };
+        let (send, mut receive) = tokio::sync::mpsc::channel(16);
+        let work = Self::run_native_media(move || operation(Some(&NativeMediaProgress(send))));
+        let dispatch = async {
+            while let Some((current, total)) = receive.recv().await {
+                listener.on_progress(current, total);
+            }
+        };
+        let (result, ()) = tokio::join!(work, dispatch);
+        result
     }
 
     /// Resolves media task source.

@@ -297,3 +297,4 @@
 | 2026-11-29 | BF-20261129-12 | 原生图片裁剪等待缓存文件时阻塞执行器 | `file::FileManager` PNG 与 JPEG | 异步入口直接读取文件并执行编解码 | Unix 管道、裁剪尺寸、缓存记录和 PNG/JPEG 回归 | [详情](docs/bugfix/BugFix-20261129-native-image-workers.md) |
 | 2026-11-29 | BF-20261129-13 | 原生 WebM 缓存清单读取及解码阻塞执行器 | WebM 首帧、PNG 和 RGBA 序列 | 异步入口直接读磁盘及调用 FFmpeg | Unix 管道、清单回读、动态 FFmpeg 真解码 | [详情](docs/bugfix/BugFix-20261129-native-webm-cache-workers.md) |
 | 2026-11-29 | BF-20261129-14 | 视频探测及缩略图占用异步执行器，取消期间可能覆盖目标 | 原生媒体预览任务 | 异步入口直调 FFmpeg，缩略图先删除旧目标 | 真实 VP9 管道、PNG/JPEG、取消状态与原目标保留 | [详情](docs/bugfix/BugFix-20261129-native-video-preview-workers.md) |
+| 2026-11-29 | BF-20261129-15 | 原生视频编辑等待输入时阻塞执行器并提前移除目标 | FFmpeg 编辑任务 | 异步入口直调编码器，重封装直接打开最终路径 | 真实 VP9 管道、两种容器、编码进度、取消和临时文件清理 | [详情](docs/bugfix/BugFix-20261129-native-video-editor-workers.md) |

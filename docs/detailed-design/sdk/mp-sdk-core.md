@@ -727,6 +727,8 @@ Rust `FileManager` 以应用作用域打开传输任务存储。单队列最多�
 
 启用原生 `ffmpeg-linked` 后，媒体任务 `probe` 和 `extract_thumbnail` 在线程池使用本地或缓存源。缩略图支持 PNG 和 JPEG，成功时返回派生文件 ID、路径及尺寸。`cancel_media_task` 在图片发布开始前取消时保留原目标，任务保留 `Cancelled` 状态。
 
+原生视频编辑任务在阻塞线程读取、重封装或转码，编码进度回到等待任务的执行器。`transmux`、`trim`、`scale`、`transcode`、`export_mp4` 和 `export_webm` 在生成完成后发布目标文件，结果中的 `output.local_path` 为最终路径。发布前取消保留原目标，并清理临时文件。
+
 `RusqliteSdkStorage::new_with_app_id` 在阻塞线程打开数据库并迁移，SDK 存储的异步方法先等待同一连接的访问权，再执行 SQL。传输任务、分片会话、资源任务和文件发送记录分别在各自的存储实例内串行更新索引，恢复时清理尚未写入对应记录的索引条目。
 
 ```rust

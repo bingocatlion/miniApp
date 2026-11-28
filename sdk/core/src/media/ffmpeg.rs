@@ -930,8 +930,9 @@ pub fn run_video_editor_task_with_progress(
 ) -> SdkResult<String> {
     ensure_not_cancelled(cancellation_token)?;
     match op {
-        "transmux" => remux_media_file(op, source_path, output_path, options, None),
-        "export_mp4" => remux_media_file(op, source_path, output_path, options, None),
+        "transmux" | "export_mp4" => {
+            remux_media_file(op, source_path, output_path, options, None, cancellation_token)
+        }
         "trim" => {
             let start_ms = json_i64_option(options, "start_ms")?.unwrap_or(0);
             let duration_ms = json_i64_option(options, "duration_ms")?;
@@ -944,6 +945,7 @@ pub fn run_video_editor_task_with_progress(
                     start_ms,
                     duration_ms,
                 }),
+                cancellation_token,
             )
         }
         "scale" => export_encoded_video_only(
@@ -983,7 +985,7 @@ pub fn run_video_editor_task_with_progress(
             cancellation_token,
         ),
         "transcode" if is_copy_transcode_request(options) => {
-            remux_media_file(op, source_path, output_path, options, None)
+            remux_media_file(op, source_path, output_path, options, None, cancellation_token)
         }
         "transcode" if is_h264_video_transcode_request(options) => {
             export_encoded_video_only(
@@ -1641,7 +1643,9 @@ fn remux_media_file(
     output_path: &Path,
     options: &serde_json::Value,
     trim: Option<TrimWindow>,
+    cancellation_token: Option<&CancellationToken>,
 ) -> SdkResult<String> {
+    ensure_not_cancelled(cancellation_token)?;
     if let Some(parent) = output_path.parent() {
         std::fs::create_dir_all(parent).map_err(map_io_error)?;
     }
@@ -1671,6 +1675,7 @@ fn remux_media_file(
             avformat_find_stream_info(input_context.0, ptr::null_mut()),
             "read media stream info",
         )?;
+        ensure_not_cancelled(cancellation_token)?;
         if let Some(trim) = trim {
             if trim.start_ms > 0 {
                 let seek_timestamp = trim
@@ -1769,6 +1774,7 @@ fn remux_media_file(
         let packet = Packet::new()?;
         let mut packets_written = 0_u64;
         loop {
+            ensure_not_cancelled(cancellation_token)?;
             let read = av_read_frame(input_context.0, packet.0);
             if read == AVERROR_EOF {
                 break;
@@ -1830,6 +1836,7 @@ fn remux_media_file(
             packets_written += 1;
         }
 
+        ensure_not_cancelled(cancellation_token)?;
         check_ffmpeg(
             av_write_trailer(output_context.context),
             "write media output trailer",
