@@ -324,6 +324,8 @@ Rust 宿主通过 `MpSdk::shutdown().await` 关闭 Foundation。关闭开始后�
 
 `MessagingClient` 继承认证对象的运行时。独立 P2P 聊天及发现对象各自持有运行时。使用本地请求 ID 的同步消息兼容方法在调用线程执行，绑定的异步导出迁移由 F6 3.3 和 3.4 跟踪。
 
+UniFFI 认证提供异步工厂 `AuthManager.create`。登录、凭据恢复、刷新和退出提交给该 SDK 实例，外部调用等待任务完成。查询在异步方法中等待认证状态锁。同步构造器只配置客户端连接参数，供已有调用方继续创建句柄。Swift 用 `try await AuthManager.create(apiEndpoint: endpoint)`，Kotlin 在协程里调用 `AuthManager.create(endpoint)`。
+
 ## 8. 凭据提供者与命名空间
 
 ```rust

@@ -696,3 +696,9 @@
 - 消息对象继承认证执行器，独立 P2P 聊天和发现持有自己的执行器。同步消息兼容函数使用本地请求会话，可在宿主 Tokio 任务调用。
 - 绑定源码扫描已无全局 `RUNTIME`。原生 IM/P2P 绑定通过 151 项，Foundation 通过 4 项。 [回归记录](../bugfix/BugFix-20261129-message-p2p-runtime-ownership.md)
 - F6 3.1 完成，整体 23/73。下一阶段为 F6 3.3 的 UniFFI 异步导出。
+
+## 2026-11-29 · F6 3.3 UniFFI 异步认证
+
+- Swift 和 Kotlin 提供 `AuthManager.create` 以及可等待的登录、刷新、登出和状态查询。同步构造用于配置本地句柄。认证操作在所属实例上执行，外部取消会停止未完成任务。
+- 认证源码中无 `block_on`。原生 IM/P2P 绑定全量通过 153 项，核心认证通过 10 项。Swift 静态库实测通过，启用 P2P 后 iOS 示例类型检查及 Android 测试源码编译通过。 [回归记录](../bugfix/BugFix-20261129-uniffi-async-auth.md)
+- F6 3.3 继续跟踪文件、SDK 辅助方法与平台入口。总体进度 23/73。

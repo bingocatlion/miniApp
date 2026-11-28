@@ -121,23 +121,24 @@ struct AuthenticationSection: View {
                         .textFieldStyle(RoundedBorderTextFieldStyle())
                     
                     Button("Login") {
-                        viewModel.login(username: username, password: password)
+                        Task { await viewModel.login(username: username, password: password) }
                     }
                     .buttonStyle(.borderedProminent)
-                    .disabled(username.isEmpty || password.isEmpty)
+                    .disabled(username.isEmpty || password.isEmpty || viewModel.isAuthInProgress)
                 }
             } else {
                 HStack {
                     Button("Refresh Token") {
-                        viewModel.refreshToken()
+                        Task { await viewModel.refreshToken() }
                     }
                     .buttonStyle(.bordered)
                     
                     Button("Logout") {
-                        viewModel.logout()
+                        Task { await viewModel.logout() }
                     }
                     .buttonStyle(.bordered)
                 }
+                .disabled(viewModel.isAuthInProgress)
             }
         }
         .padding()

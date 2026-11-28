@@ -2017,6 +2017,8 @@ internal open class UniffiVTableCallbackInterfaceSdkUpdateListener(
 
 
 
+
+
 // A JNA Library to expose the extern-C FFI definitions.
 // This is an implementation detail which will be called internally by the public API.
 
@@ -2105,6 +2107,8 @@ internal interface UniffiLib : Library {
     ): Pointer
     fun uniffi_mp_sdk_ffi_fn_free_authmanager(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    fun uniffi_mp_sdk_ffi_fn_constructor_authmanager_create(`apiEndpoint`: RustBuffer.ByValue,
+    ): Long
     fun uniffi_mp_sdk_ffi_fn_constructor_authmanager_new(`apiEndpoint`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Pointer
     fun uniffi_mp_sdk_ffi_fn_method_authmanager_change_password(`ptr`: Pointer,`oldPassword`: RustBuffer.ByValue,`newPassword`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -2113,38 +2117,38 @@ internal interface UniffiLib : Library {
     ): Unit
     fun uniffi_mp_sdk_ffi_fn_method_authmanager_enable_mfa(`ptr`: Pointer,`method`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_authmanager_get_access_token(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
-    ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_authmanager_get_auth_status(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
-    ): RustBuffer.ByValue
+    fun uniffi_mp_sdk_ffi_fn_method_authmanager_get_access_token(`ptr`: Pointer,
+    ): Long
+    fun uniffi_mp_sdk_ffi_fn_method_authmanager_get_auth_status(`ptr`: Pointer,
+    ): Long
     fun uniffi_mp_sdk_ffi_fn_method_authmanager_get_refresh_token(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_authmanager_get_session_info(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
-    ): RustBuffer.ByValue
+    fun uniffi_mp_sdk_ffi_fn_method_authmanager_get_session_info(`ptr`: Pointer,
+    ): Long
     fun uniffi_mp_sdk_ffi_fn_method_authmanager_get_supported_auth_methods(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_mp_sdk_ffi_fn_method_authmanager_get_token_expiry(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_authmanager_get_token_info(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
-    ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_authmanager_is_authenticated(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
-    ): Byte
-    fun uniffi_mp_sdk_ffi_fn_method_authmanager_is_token_expired(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
-    ): Byte
-    fun uniffi_mp_sdk_ffi_fn_method_authmanager_login(`ptr`: Pointer,`username`: RustBuffer.ByValue,`password`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-    ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_authmanager_login_with_token(`ptr`: Pointer,`token`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-    ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_authmanager_logout(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
-    ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_authmanager_logout_all_devices(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
-    ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_authmanager_refresh_token(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
-    ): Unit
+    fun uniffi_mp_sdk_ffi_fn_method_authmanager_get_token_info(`ptr`: Pointer,
+    ): Long
+    fun uniffi_mp_sdk_ffi_fn_method_authmanager_is_authenticated(`ptr`: Pointer,
+    ): Long
+    fun uniffi_mp_sdk_ffi_fn_method_authmanager_is_token_expired(`ptr`: Pointer,
+    ): Long
+    fun uniffi_mp_sdk_ffi_fn_method_authmanager_login(`ptr`: Pointer,`username`: RustBuffer.ByValue,`password`: RustBuffer.ByValue,
+    ): Long
+    fun uniffi_mp_sdk_ffi_fn_method_authmanager_login_with_token(`ptr`: Pointer,`token`: RustBuffer.ByValue,
+    ): Long
+    fun uniffi_mp_sdk_ffi_fn_method_authmanager_logout(`ptr`: Pointer,
+    ): Long
+    fun uniffi_mp_sdk_ffi_fn_method_authmanager_logout_all_devices(`ptr`: Pointer,
+    ): Long
+    fun uniffi_mp_sdk_ffi_fn_method_authmanager_refresh_token(`ptr`: Pointer,
+    ): Long
     fun uniffi_mp_sdk_ffi_fn_method_authmanager_reset_password(`ptr`: Pointer,`email`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_authmanager_revoke_token(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
-    ): Unit
+    fun uniffi_mp_sdk_ffi_fn_method_authmanager_revoke_token(`ptr`: Pointer,
+    ): Long
     fun uniffi_mp_sdk_ffi_fn_method_authmanager_set_auth_event_listener(`ptr`: Pointer,`listener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     fun uniffi_mp_sdk_ffi_fn_method_authmanager_update_session_metadata(`ptr`: Pointer,`metadata`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -4081,6 +4085,8 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_constructor_animationmanager_new(
     ): Short
+    fun uniffi_mp_sdk_ffi_checksum_constructor_authmanager_create(
+    ): Short
     fun uniffi_mp_sdk_ffi_checksum_constructor_authmanager_new(
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_constructor_fileclient_new(
@@ -4199,16 +4205,16 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_mp_sdk_ffi_checksum_method_authmanager_enable_mfa() != 13834.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_authmanager_get_access_token() != 43955.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_authmanager_get_access_token() != 43530.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_authmanager_get_auth_status() != 39181.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_authmanager_get_auth_status() != 34399.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_authmanager_get_refresh_token() != 54929.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_authmanager_get_session_info() != 52048.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_authmanager_get_session_info() != 37859.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_authmanager_get_supported_auth_methods() != 19557.toShort()) {
@@ -4217,34 +4223,34 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_mp_sdk_ffi_checksum_method_authmanager_get_token_expiry() != 60073.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_authmanager_get_token_info() != 29944.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_authmanager_get_token_info() != 50422.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_authmanager_is_authenticated() != 63190.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_authmanager_is_authenticated() != 45778.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_authmanager_is_token_expired() != 32595.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_authmanager_is_token_expired() != 62355.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_authmanager_login() != 11366.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_authmanager_login() != 40137.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_authmanager_login_with_token() != 19394.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_authmanager_login_with_token() != 16956.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_authmanager_logout() != 60213.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_authmanager_logout() != 1539.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_authmanager_logout_all_devices() != 19605.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_authmanager_logout_all_devices() != 20669.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_authmanager_refresh_token() != 23169.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_authmanager_refresh_token() != 48315.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_authmanager_reset_password() != 38833.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_authmanager_revoke_token() != 6548.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_authmanager_revoke_token() != 25962.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_authmanager_set_auth_event_listener() != 34680.toShort()) {
@@ -5481,6 +5487,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_constructor_animationmanager_new() != 23880.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_mp_sdk_ffi_checksum_constructor_authmanager_create() != 63007.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_constructor_authmanager_new() != 1298.toShort()) {
@@ -6915,37 +6924,37 @@ public interface AuthManagerInterface {
     
     fun `enableMfa`(`method`: kotlin.String)
     
-    fun `getAccessToken`(): kotlin.String?
-    
-    fun `getAuthStatus`(): AuthStatus
+    suspend fun `getAccessToken`(): kotlin.String?
+
+    suspend fun `getAuthStatus`(): AuthStatus
     
     fun `getRefreshToken`(): kotlin.String?
     
-    fun `getSessionInfo`(): SessionInfo?
+    suspend fun `getSessionInfo`(): SessionInfo?
     
     fun `getSupportedAuthMethods`(): List<kotlin.String>
     
     fun `getTokenExpiry`(): kotlin.ULong?
     
-    fun `getTokenInfo`(): AuthToken?
-    
-    fun `isAuthenticated`(): kotlin.Boolean
-    
-    fun `isTokenExpired`(): kotlin.Boolean
-    
-    fun `login`(`username`: kotlin.String, `password`: kotlin.String)
-    
-    fun `loginWithToken`(`token`: kotlin.String)
-    
-    fun `logout`()
-    
-    fun `logoutAllDevices`()
-    
-    fun `refreshToken`()
+    suspend fun `getTokenInfo`(): AuthToken?
+
+    suspend fun `isAuthenticated`(): kotlin.Boolean
+
+    suspend fun `isTokenExpired`(): kotlin.Boolean
+
+    suspend fun `login`(`username`: kotlin.String, `password`: kotlin.String)
+
+    suspend fun `loginWithToken`(`token`: kotlin.String)
+
+    suspend fun `logout`()
+
+    suspend fun `logoutAllDevices`()
+
+    suspend fun `refreshToken`()
     
     fun `resetPassword`(`email`: kotlin.String)
     
-    fun `revokeToken`()
+    suspend fun `revokeToken`()
     
     fun `setAuthEventListener`(`listener`: AuthEventListener?)
     
@@ -7082,29 +7091,45 @@ open class AuthManager: Disposable, AutoCloseable, AuthManagerInterface {
     
     
 
-    override fun `getAccessToken`(): kotlin.String? {
-            return FfiConverterOptionalString.lift(
-    callWithPointer {
-    uniffiRustCall() { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_authmanager_get_access_token(
-        it, _status)
-}
-    }
-    )
-    }
-    
 
-    override fun `getAuthStatus`(): AuthStatus {
-            return FfiConverterTypeAuthStatus.lift(
-    callWithPointer {
-    uniffiRustCall() { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_authmanager_get_auth_status(
-        it, _status)
-}
-    }
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `getAccessToken`() : kotlin.String? {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_authmanager_get_access_token(
+                thisPtr,
+
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterOptionalString.lift(it) },
+        // Error FFI converter
+        UniffiNullRustCallStatusErrorHandler,
     )
     }
-    
+
+
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `getAuthStatus`() : AuthStatus {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_authmanager_get_auth_status(
+                thisPtr,
+
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterTypeAuthStatus.lift(it) },
+        // Error FFI converter
+        UniffiNullRustCallStatusErrorHandler,
+    )
+    }
 
     override fun `getRefreshToken`(): kotlin.String? {
             return FfiConverterOptionalString.lift(
@@ -7118,17 +7143,25 @@ open class AuthManager: Disposable, AutoCloseable, AuthManagerInterface {
     }
     
 
-    override fun `getSessionInfo`(): SessionInfo? {
-            return FfiConverterOptionalTypeSessionInfo.lift(
-    callWithPointer {
-    uniffiRustCall() { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_authmanager_get_session_info(
-        it, _status)
-}
-    }
+
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `getSessionInfo`() : SessionInfo? {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_authmanager_get_session_info(
+                thisPtr,
+
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterOptionalTypeSessionInfo.lift(it) },
+        // Error FFI converter
+        UniffiNullRustCallStatusErrorHandler,
     )
     }
-    
 
     override fun `getSupportedAuthMethods`(): List<kotlin.String> {
             return FfiConverterSequenceString.lift(
@@ -7154,101 +7187,175 @@ open class AuthManager: Disposable, AutoCloseable, AuthManagerInterface {
     }
     
 
-    override fun `getTokenInfo`(): AuthToken? {
-            return FfiConverterOptionalTypeAuthToken.lift(
-    callWithPointer {
-    uniffiRustCall() { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_authmanager_get_token_info(
-        it, _status)
-}
-    }
+
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `getTokenInfo`() : AuthToken? {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_authmanager_get_token_info(
+                thisPtr,
+
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterOptionalTypeAuthToken.lift(it) },
+        // Error FFI converter
+        UniffiNullRustCallStatusErrorHandler,
     )
     }
-    
 
-    override fun `isAuthenticated`(): kotlin.Boolean {
-            return FfiConverterBoolean.lift(
-    callWithPointer {
-    uniffiRustCall() { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_authmanager_is_authenticated(
-        it, _status)
-}
-    }
+
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `isAuthenticated`() : kotlin.Boolean {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_authmanager_is_authenticated(
+                thisPtr,
+
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_i8(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_i8(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_i8(future) },
+        // lift function
+        { FfiConverterBoolean.lift(it) },
+        // Error FFI converter
+        UniffiNullRustCallStatusErrorHandler,
     )
     }
-    
 
-    override fun `isTokenExpired`(): kotlin.Boolean {
-            return FfiConverterBoolean.lift(
-    callWithPointer {
-    uniffiRustCall() { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_authmanager_is_token_expired(
-        it, _status)
-}
-    }
+
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `isTokenExpired`() : kotlin.Boolean {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_authmanager_is_token_expired(
+                thisPtr,
+
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_i8(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_i8(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_i8(future) },
+        // lift function
+        { FfiConverterBoolean.lift(it) },
+        // Error FFI converter
+        UniffiNullRustCallStatusErrorHandler,
     )
     }
-    
 
     
-    @Throws(SdkException::class)override fun `login`(`username`: kotlin.String, `password`: kotlin.String)
-        = 
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_authmanager_login(
-        it, FfiConverterString.lower(`username`),FfiConverterString.lower(`password`),_status)
-}
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `login`(`username`: kotlin.String, `password`: kotlin.String) {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_authmanager_login(
+                thisPtr,
+                FfiConverterString.lower(`username`),FfiConverterString.lower(`password`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_void(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_void(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_void(future) },
+        // lift function
+        { Unit },
+
+        // Error FFI converter
+        SdkException.ErrorHandler,
+    )
     }
-    
-    
 
     
-    @Throws(SdkException::class)override fun `loginWithToken`(`token`: kotlin.String)
-        = 
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_authmanager_login_with_token(
-        it, FfiConverterString.lower(`token`),_status)
-}
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `loginWithToken`(`token`: kotlin.String) {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_authmanager_login_with_token(
+                thisPtr,
+                FfiConverterString.lower(`token`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_void(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_void(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_void(future) },
+        // lift function
+        { Unit },
+
+        // Error FFI converter
+        SdkException.ErrorHandler,
+    )
     }
-    
-    
 
     
-    @Throws(SdkException::class)override fun `logout`()
-        = 
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_authmanager_logout(
-        it, _status)
-}
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `logout`() {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_authmanager_logout(
+                thisPtr,
+
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_void(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_void(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_void(future) },
+        // lift function
+        { Unit },
+
+        // Error FFI converter
+        SdkException.ErrorHandler,
+    )
     }
-    
-    
 
     
-    @Throws(SdkException::class)override fun `logoutAllDevices`()
-        = 
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_authmanager_logout_all_devices(
-        it, _status)
-}
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `logoutAllDevices`() {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_authmanager_logout_all_devices(
+                thisPtr,
+
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_void(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_void(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_void(future) },
+        // lift function
+        { Unit },
+
+        // Error FFI converter
+        SdkException.ErrorHandler,
+    )
     }
-    
-    
 
     
-    @Throws(SdkException::class)override fun `refreshToken`()
-        = 
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_authmanager_refresh_token(
-        it, _status)
-}
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `refreshToken`() {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_authmanager_refresh_token(
+                thisPtr,
+
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_void(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_void(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_void(future) },
+        // lift function
+        { Unit },
+
+        // Error FFI converter
+        SdkException.ErrorHandler,
+    )
     }
-    
-    
 
     
     @Throws(SdkException::class)override fun `resetPassword`(`email`: kotlin.String)
@@ -7263,16 +7370,26 @@ open class AuthManager: Disposable, AutoCloseable, AuthManagerInterface {
     
 
     
-    @Throws(SdkException::class)override fun `revokeToken`()
-        = 
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_authmanager_revoke_token(
-        it, _status)
-}
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `revokeToken`() {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_authmanager_revoke_token(
+                thisPtr,
+
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_void(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_void(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_void(future) },
+        // lift function
+        { Unit },
+
+        // Error FFI converter
+        SdkException.ErrorHandler,
+    )
     }
-    
-    
 
     override fun `setAuthEventListener`(`listener`: AuthEventListener?)
         = 
@@ -7324,8 +7441,25 @@ open class AuthManager: Disposable, AutoCloseable, AuthManagerInterface {
     
 
     
-    
-    companion object
+    companion object {
+
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+     suspend fun `create`(`apiEndpoint`: kotlin.String) : AuthManager {
+        return uniffiRustCallAsync(
+        UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_constructor_authmanager_create(FfiConverterString.lower(`apiEndpoint`),),
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_pointer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_pointer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_pointer(future) },
+        // lift function
+        { FfiConverterTypeAuthManager.lift(it) },
+        // Error FFI converter
+        SdkException.ErrorHandler,
+    )
+    }
+
+
+    }
     
 }
 

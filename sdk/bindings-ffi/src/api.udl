@@ -706,36 +706,45 @@ interface SdkUpdateListener {
 interface AuthManager {
     [Throws=SdkError]
     constructor(string api_endpoint);
+
+    [Async, Name=create, Throws=SdkError]
+    constructor(string api_endpoint);
     
     // Basic authentication
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void login(string username, string password);
     
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void login_with_token(string token);
     
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void logout();
     
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void logout_all_devices();
     
     // Token management
+    [Async]
     string? get_access_token();
     string? get_refresh_token();
+    [Async]
     AuthToken? get_token_info();
+    [Async]
     boolean is_authenticated();
+    [Async]
     boolean is_token_expired();
     u64? get_token_expiry();
     
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void refresh_token();
     
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void revoke_token();
     
     // Session management
+    [Async]
     SessionInfo? get_session_info();
+    [Async]
     AuthStatus get_auth_status();
     
     [Throws=SdkError]

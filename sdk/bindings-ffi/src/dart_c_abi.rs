@@ -1207,7 +1207,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_auth_manager_login(
         Err(code) => return code,
     };
 
-    auth.login(username, password)
+    futures::executor::block_on(auth.login(username, password))
         .map(|_| SDK_ERROR_NONE)
         .unwrap_or_else(map_error)
 }
@@ -1226,7 +1226,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_auth_manager_login_with_token(
         Err(code) => return code,
     };
 
-    auth.login_with_token(token)
+    futures::executor::block_on(auth.login_with_token(token))
         .map(|_| SDK_ERROR_NONE)
         .unwrap_or_else(map_error)
 }
@@ -1238,7 +1238,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_auth_manager_logout(auth: *mut AuthManager) 
         Err(code) => return code,
     };
 
-    auth.logout()
+    futures::executor::block_on(auth.logout())
         .map(|_| SDK_ERROR_NONE)
         .unwrap_or_else(map_error)
 }
@@ -1250,7 +1250,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_auth_manager_get_token(auth: *mut AuthManage
         Err(_) => return ptr::null_mut(),
     };
 
-    auth.get_access_token()
+    futures::executor::block_on(auth.get_access_token())
         .and_then(|token| CString::new(token).ok())
         .map(CString::into_raw)
         .unwrap_or(ptr::null_mut())
@@ -1259,7 +1259,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_auth_manager_get_token(auth: *mut AuthManage
 #[no_mangle]
 pub unsafe extern "C" fn mp_sdk_ffi_auth_manager_is_authenticated(auth: *mut AuthManager) -> bool {
     auth_arc(auth)
-        .map(|auth| auth.is_authenticated())
+        .map(|auth| futures::executor::block_on(auth.is_authenticated()))
         .unwrap_or(false)
 }
 
@@ -1270,7 +1270,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_auth_manager_refresh_token(auth: *mut AuthMa
         Err(code) => return code,
     };
 
-    auth.refresh_token()
+    futures::executor::block_on(auth.refresh_token())
         .map(|_| SDK_ERROR_NONE)
         .unwrap_or_else(map_error)
 }

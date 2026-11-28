@@ -2799,7 +2799,10 @@ mod tests {
 
     fn test_file_manager() -> FileManager {
         let auth = Arc::new(
-            crate::auth::AuthManager::new("http://127.0.0.1:1".to_string()).expect("auth manager"),
+            futures::executor::block_on(crate::auth::AuthManager::create(
+                "http://127.0.0.1:1".to_string(),
+            ))
+            .expect("auth manager"),
         );
         let file_client =
             Arc::new(FileClient::new("http://127.0.0.1:1".to_string(), auth).expect("file client"));
@@ -2809,7 +2812,10 @@ mod tests {
     #[test]
     fn ffi_file_runtime_diagnostics_empty_without_file_runtime() {
         let auth = Arc::new(
-            crate::auth::AuthManager::new("http://127.0.0.1:1".to_string()).expect("auth manager"),
+            futures::executor::block_on(crate::auth::AuthManager::create(
+                "http://127.0.0.1:1".to_string(),
+            ))
+            .expect("auth manager"),
         );
         let file_client =
             Arc::new(FileClient::new("http://127.0.0.1:1".to_string(), auth).expect("file client"));
@@ -2919,7 +2925,7 @@ mod tests {
     fn ffi_file_upload_routes_through_core_file_rpc_without_updates_request() {
         let auth_endpoint = start_auth_mock_server();
         let auth = Arc::new(crate::auth::AuthManager::new(auth_endpoint).expect("auth manager"));
-        auth.login("tester".to_string(), "password".to_string())
+        futures::executor::block_on(auth.login("tester".to_string(), "password".to_string()))
             .expect("mock login");
         let file_client =
             Arc::new(FileClient::new("http://127.0.0.1:1".to_string(), auth).expect("file client"));

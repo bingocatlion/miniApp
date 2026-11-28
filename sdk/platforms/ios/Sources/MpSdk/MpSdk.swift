@@ -1214,37 +1214,37 @@ public protocol AuthManagerProtocol : AnyObject {
     
     func enableMfa(method: String) throws 
     
-    func getAccessToken()  -> String?
-    
-    func getAuthStatus()  -> AuthStatus
+    func getAccessToken() async  -> String?
+
+    func getAuthStatus() async  -> AuthStatus
     
     func getRefreshToken()  -> String?
     
-    func getSessionInfo()  -> SessionInfo?
+    func getSessionInfo() async  -> SessionInfo?
     
     func getSupportedAuthMethods()  -> [String]
     
     func getTokenExpiry()  -> UInt64?
     
-    func getTokenInfo()  -> AuthToken?
-    
-    func isAuthenticated()  -> Bool
-    
-    func isTokenExpired()  -> Bool
-    
-    func login(username: String, password: String) throws 
-    
-    func loginWithToken(token: String) throws 
-    
-    func logout() throws 
-    
-    func logoutAllDevices() throws 
-    
-    func refreshToken() throws 
+    func getTokenInfo() async  -> AuthToken?
+
+    func isAuthenticated() async  -> Bool
+
+    func isTokenExpired() async  -> Bool
+
+    func login(username: String, password: String) async throws
+
+    func loginWithToken(token: String) async throws
+
+    func logout() async throws
+
+    func logoutAllDevices() async throws
+
+    func refreshToken() async throws
     
     func resetPassword(email: String) throws 
     
-    func revokeToken() throws 
+    func revokeToken() async throws
     
     func setAuthEventListener(listener: AuthEventListener?) 
     
@@ -1312,6 +1312,21 @@ public convenience init(apiEndpoint: String)throws  {
     }
 
     
+public static func create(apiEndpoint: String)async throws  -> AuthManager {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_constructor_authmanager_create(FfiConverterString.lower(apiEndpoint)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_pointer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_pointer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_pointer,
+            liftFunc: FfiConverterTypeAuthManager.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
+}
+
 
     
 open func changePassword(oldPassword: String, newPassword: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
@@ -1335,18 +1350,40 @@ open func enableMfa(method: String)throws  {try rustCallWithError(FfiConverterTy
 }
 }
     
-open func getAccessToken() -> String? {
-    return try!  FfiConverterOptionString.lift(try! rustCall() {
-    uniffi_mp_sdk_ffi_fn_method_authmanager_get_access_token(self.uniffiClonePointer(),$0
-    )
-})
+open func getAccessToken()async  -> String? {
+    return
+        try!  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_authmanager_get_access_token(
+                    self.uniffiClonePointer()
+
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterOptionString.lift,
+            errorHandler: nil
+
+        )
 }
-    
-open func getAuthStatus() -> AuthStatus {
-    return try!  FfiConverterTypeAuthStatus.lift(try! rustCall() {
-    uniffi_mp_sdk_ffi_fn_method_authmanager_get_auth_status(self.uniffiClonePointer(),$0
-    )
-})
+
+open func getAuthStatus()async  -> AuthStatus {
+    return
+        try!  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_authmanager_get_auth_status(
+                    self.uniffiClonePointer()
+
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterTypeAuthStatus.lift,
+            errorHandler: nil
+
+        )
 }
     
 open func getRefreshToken() -> String? {
@@ -1356,11 +1393,22 @@ open func getRefreshToken() -> String? {
 })
 }
     
-open func getSessionInfo() -> SessionInfo? {
-    return try!  FfiConverterOptionTypeSessionInfo.lift(try! rustCall() {
-    uniffi_mp_sdk_ffi_fn_method_authmanager_get_session_info(self.uniffiClonePointer(),$0
-    )
-})
+open func getSessionInfo()async  -> SessionInfo? {
+    return
+        try!  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_authmanager_get_session_info(
+                    self.uniffiClonePointer()
+
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterOptionTypeSessionInfo.lift,
+            errorHandler: nil
+
+        )
 }
     
 open func getSupportedAuthMethods() -> [String] {
@@ -1377,58 +1425,143 @@ open func getTokenExpiry() -> UInt64? {
 })
 }
     
-open func getTokenInfo() -> AuthToken? {
-    return try!  FfiConverterOptionTypeAuthToken.lift(try! rustCall() {
-    uniffi_mp_sdk_ffi_fn_method_authmanager_get_token_info(self.uniffiClonePointer(),$0
-    )
-})
+open func getTokenInfo()async  -> AuthToken? {
+    return
+        try!  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_authmanager_get_token_info(
+                    self.uniffiClonePointer()
+
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterOptionTypeAuthToken.lift,
+            errorHandler: nil
+
+        )
 }
-    
-open func isAuthenticated() -> Bool {
-    return try!  FfiConverterBool.lift(try! rustCall() {
-    uniffi_mp_sdk_ffi_fn_method_authmanager_is_authenticated(self.uniffiClonePointer(),$0
-    )
-})
+
+open func isAuthenticated()async  -> Bool {
+    return
+        try!  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_authmanager_is_authenticated(
+                    self.uniffiClonePointer()
+
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_i8,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_i8,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_i8,
+            liftFunc: FfiConverterBool.lift,
+            errorHandler: nil
+
+        )
 }
-    
-open func isTokenExpired() -> Bool {
-    return try!  FfiConverterBool.lift(try! rustCall() {
-    uniffi_mp_sdk_ffi_fn_method_authmanager_is_token_expired(self.uniffiClonePointer(),$0
-    )
-})
+
+open func isTokenExpired()async  -> Bool {
+    return
+        try!  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_authmanager_is_token_expired(
+                    self.uniffiClonePointer()
+
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_i8,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_i8,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_i8,
+            liftFunc: FfiConverterBool.lift,
+            errorHandler: nil
+
+        )
 }
-    
-open func login(username: String, password: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_authmanager_login(self.uniffiClonePointer(),
-        FfiConverterString.lower(username),
-        FfiConverterString.lower(password),$0
-    )
+
+open func login(username: String, password: String)async throws  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_authmanager_login(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(username),FfiConverterString.lower(password)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
+
+open func loginWithToken(token: String)async throws  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_authmanager_login_with_token(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(token)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
-    
-open func loginWithToken(token: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_authmanager_login_with_token(self.uniffiClonePointer(),
-        FfiConverterString.lower(token),$0
-    )
+
+open func logout()async throws  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_authmanager_logout(
+                    self.uniffiClonePointer()
+
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
+
+open func logoutAllDevices()async throws  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_authmanager_logout_all_devices(
+                    self.uniffiClonePointer()
+
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
-    
-open func logout()throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_authmanager_logout(self.uniffiClonePointer(),$0
-    )
-}
-}
-    
-open func logoutAllDevices()throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_authmanager_logout_all_devices(self.uniffiClonePointer(),$0
-    )
-}
-}
-    
-open func refreshToken()throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_authmanager_refresh_token(self.uniffiClonePointer(),$0
-    )
-}
+
+open func refreshToken()async throws  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_authmanager_refresh_token(
+                    self.uniffiClonePointer()
+
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
 open func resetPassword(email: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
@@ -1438,10 +1571,21 @@ open func resetPassword(email: String)throws  {try rustCallWithError(FfiConverte
 }
 }
     
-open func revokeToken()throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_authmanager_revoke_token(self.uniffiClonePointer(),$0
-    )
-}
+open func revokeToken()async throws  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_authmanager_revoke_token(
+                    self.uniffiClonePointer()
+
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
 open func setAuthEventListener(listener: AuthEventListener?) {try! rustCall() {
@@ -13347,16 +13491,16 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_authmanager_enable_mfa() != 13834) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_get_access_token() != 43955) {
+    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_get_access_token() != 43530) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_get_auth_status() != 39181) {
+    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_get_auth_status() != 34399) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_authmanager_get_refresh_token() != 54929) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_get_session_info() != 52048) {
+    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_get_session_info() != 37859) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_authmanager_get_supported_auth_methods() != 19557) {
@@ -13365,34 +13509,34 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_authmanager_get_token_expiry() != 60073) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_get_token_info() != 29944) {
+    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_get_token_info() != 50422) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_is_authenticated() != 63190) {
+    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_is_authenticated() != 45778) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_is_token_expired() != 32595) {
+    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_is_token_expired() != 62355) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_login() != 11366) {
+    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_login() != 40137) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_login_with_token() != 19394) {
+    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_login_with_token() != 16956) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_logout() != 60213) {
+    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_logout() != 1539) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_logout_all_devices() != 19605) {
+    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_logout_all_devices() != 20669) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_refresh_token() != 23169) {
+    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_refresh_token() != 48315) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_authmanager_reset_password() != 38833) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_revoke_token() != 6548) {
+    if (uniffi_mp_sdk_ffi_checksum_method_authmanager_revoke_token() != 25962) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_authmanager_set_auth_event_listener() != 34680) {
@@ -14629,6 +14773,9 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_constructor_animationmanager_new() != 23880) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_constructor_authmanager_create() != 63007) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_constructor_authmanager_new() != 1298) {

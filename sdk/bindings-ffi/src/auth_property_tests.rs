@@ -63,9 +63,9 @@ proptest! {
             .expect("Failed to create auth manager");
 
         // Initially should not be authenticated
-        prop_assert!(!auth_manager.is_authenticated());
-        prop_assert_eq!(auth_manager.get_auth_status(), AuthStatus::NotAuthenticated);
-        prop_assert!(auth_manager.get_access_token().is_none());
+        prop_assert!(!futures::executor::block_on(auth_manager.is_authenticated()));
+        prop_assert_eq!(futures::executor::block_on(auth_manager.get_auth_status()), AuthStatus::NotAuthenticated);
+        prop_assert!(futures::executor::block_on(auth_manager.get_access_token()).is_none());
 
         // Note: Since we don't have a real backend, we can't test actual login
         // but we can test the validation and state consistency logic
@@ -77,11 +77,11 @@ proptest! {
 
         // Test that authentication state remains consistent across multiple checks
         for _ in 0..10 {
-            prop_assert!(!auth_manager.is_authenticated(),
+            prop_assert!(!futures::executor::block_on(auth_manager.is_authenticated()),
                 "Authentication state should remain consistent across multiple checks");
-            prop_assert_eq!(auth_manager.get_auth_status(), AuthStatus::NotAuthenticated,
+            prop_assert_eq!(futures::executor::block_on(auth_manager.get_auth_status()), AuthStatus::NotAuthenticated,
                 "Auth status should remain NotAuthenticated across multiple checks");
-            prop_assert!(auth_manager.get_access_token().is_none(),
+            prop_assert!(futures::executor::block_on(auth_manager.get_access_token()).is_none(),
                 "Access token should remain None across multiple checks");
         }
     }
@@ -111,7 +111,7 @@ proptest! {
             "Empty password should be rejected");
 
         // Authentication state should remain unchanged
-        prop_assert!(!auth_manager.is_authenticated(),
+        prop_assert!(!futures::executor::block_on(auth_manager.is_authenticated()),
             "Authentication state should not change after validation failures");
     }
 
@@ -130,17 +130,17 @@ proptest! {
         let auth_manager = auth_manager.unwrap();
 
         // Initial state should be consistent
-        prop_assert!(!auth_manager.is_authenticated(),
+        prop_assert!(!futures::executor::block_on(auth_manager.is_authenticated()),
             "New auth manager should not be authenticated");
-        prop_assert_eq!(auth_manager.get_auth_status(), AuthStatus::NotAuthenticated,
+        prop_assert_eq!(futures::executor::block_on(auth_manager.get_auth_status()), AuthStatus::NotAuthenticated,
             "New auth manager should have NotAuthenticated status");
-        prop_assert!(auth_manager.get_access_token().is_none(),
+        prop_assert!(futures::executor::block_on(auth_manager.get_access_token()).is_none(),
             "New auth manager should have no access token");
         prop_assert!(auth_manager.get_refresh_token().is_none(),
             "New auth manager should have no refresh token");
         prop_assert!(auth_manager.get_token_expiry().is_none(),
             "New auth manager should have no token expiry");
-        prop_assert!(auth_manager.is_token_expired(),
+        prop_assert!(futures::executor::block_on(auth_manager.is_token_expired()),
             "New auth manager should consider token expired");
     }
 
@@ -220,8 +220,13 @@ mod unit_tests {
         assert!(auth_manager.is_ok());
 
         let auth_manager = auth_manager.unwrap();
-        assert!(!auth_manager.is_authenticated());
-        assert_eq!(auth_manager.get_auth_status(), AuthStatus::NotAuthenticated);
+        assert!(!futures::executor::block_on(
+            auth_manager.is_authenticated()
+        ));
+        assert_eq!(
+            futures::executor::block_on(auth_manager.get_auth_status()),
+            AuthStatus::NotAuthenticated
+        );
     }
 
     #[test]

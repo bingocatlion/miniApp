@@ -606,7 +606,7 @@ impl MessagingClient {
 
     /// Connect to messaging service
     pub fn connect(&self) -> FfiResult<()> {
-        if !self.auth_manager.is_authenticated() {
+        if !futures::executor::block_on(self.auth_manager.is_authenticated()) {
             return Err(crate::error::SdkError::AuthenticationError);
         }
 
@@ -631,7 +631,7 @@ impl MessagingClient {
             .and_then(|options| options.get("server_url").cloned())
             .unwrap_or_else(|| self.api_endpoint.clone());
 
-        if !self.auth_manager.is_authenticated() {
+        if !futures::executor::block_on(self.auth_manager.is_authenticated()) {
             return Err(crate::error::SdkError::AuthenticationError);
         }
 
@@ -656,7 +656,7 @@ impl MessagingClient {
 
     /// Reconnect to messaging service
     pub fn reconnect(&self) -> FfiResult<()> {
-        if !self.auth_manager.is_authenticated() {
+        if !futures::executor::block_on(self.auth_manager.is_authenticated()) {
             return Err(crate::error::SdkError::AuthenticationError);
         }
 
@@ -766,13 +766,11 @@ impl MessagingClient {
             });
         }
 
-        if !self.auth_manager.is_authenticated() {
+        if !futures::executor::block_on(self.auth_manager.is_authenticated()) {
             return Err(crate::error::SdkError::AuthenticationError);
         }
 
-        let sender_id = self
-            .auth_manager
-            .get_session_info()
+        let sender_id = futures::executor::block_on(self.auth_manager.get_session_info())
             .map(|session| session.user_id)
             .filter(|value| !value.trim().is_empty())
             .unwrap_or_else(|| "0".to_string());
@@ -909,9 +907,7 @@ impl MessagingClient {
         let original = self
             .get_message(original_message_id.clone())?
             .ok_or(crate::error::SdkError::NotFound)?;
-        let sender_id = self
-            .auth_manager
-            .get_session_info()
+        let sender_id = futures::executor::block_on(self.auth_manager.get_session_info())
             .map(|session| session.user_id)
             .unwrap_or_default();
         let target_recipient = if !sender_id.is_empty() && original.sender == sender_id {
@@ -2254,9 +2250,7 @@ impl MessagingClient {
 
         let local_state = Arc::clone(&self.local_state);
         let listener_holder = Arc::clone(&self.message_listener);
-        let reader_user_id = self
-            .auth_manager
-            .get_session_info()
+        let reader_user_id = futures::executor::block_on(self.auth_manager.get_session_info())
             .map(|session| session.user_id)
             .unwrap_or_default();
         let read_at = now_millis();

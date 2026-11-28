@@ -212,6 +212,11 @@ pub struct AuthManager {
 impl AuthManager {
     /// Create a new authentication manager
     pub async fn new(api_endpoint: String) -> SdkResult<Self> {
+        Self::from_endpoint(api_endpoint)
+    }
+
+    /// Configures an authentication manager without connecting to its endpoint.
+    pub fn from_endpoint(api_endpoint: String) -> SdkResult<Self> {
         // Validate input parameters (Requirement 14.1)
         if api_endpoint.trim().is_empty() {
             return Err(SdkError::invalid_input("API endpoint cannot be empty"));

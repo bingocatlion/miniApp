@@ -2,6 +2,7 @@ package co.mp.sdk
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -9,7 +10,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class RealBackendPublicLogoutInstrumentedTest {
     @Test
-    fun should_retainTokenOn503_and_clearTokenAfterSuccessfulBackendLogout() {
+    fun should_retainTokenOn503_and_clearTokenAfterSuccessfulBackendLogout() = runBlocking {
         val args = InstrumentationRegistry.getArguments()
         val mode = required(args, "smokeMode")
         check(mode == "public_logout_503" || mode == "public_logout_success") {
@@ -17,7 +18,7 @@ class RealBackendPublicLogoutInstrumentedTest {
         }
 
         val accessToken = required(args, "accessToken")
-        val authManager = AuthManager(required(args, "apiEndpoint"))
+        val authManager = AuthManager.create(required(args, "apiEndpoint"))
         try {
             authManager.loginWithToken(accessToken)
             assertEquals(accessToken, authManager.getAccessToken())
@@ -30,7 +31,7 @@ class RealBackendPublicLogoutInstrumentedTest {
                     assertEquals(accessToken, authManager.getAccessToken())
                     println("android_real_backend_public_logout_503_harness ok: local_token_retained=true error=${error::class.simpleName}")
                 }
-                return
+                return@runBlocking
             }
 
             authManager.logout()

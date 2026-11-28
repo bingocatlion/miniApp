@@ -101,7 +101,7 @@ final class RealBackendDifferenceHarnessTests: XCTestCase {
         )
     }
 
-    func testAppFacingPublicLogoutAgainstRealBackendWhenConfigured() throws {
+    func testAppFacingPublicLogoutAgainstRealBackendWhenConfigured() async throws {
         let env = try harnessEnvironment()
         let mode = env["SMOKE_MODE"] ?? ""
         guard mode == "public_logout_503" || mode == "public_logout_success" else {
@@ -110,16 +110,18 @@ final class RealBackendDifferenceHarnessTests: XCTestCase {
 
         let endpoint = try required(env, "IOS_LOGOUT_API_ENDPOINT")
         let accessToken = try required(env, "AUTH_ACCESS_TOKEN")
-        let authManager = try AuthManager(apiEndpoint: endpoint)
-        try authManager.loginWithToken(token: accessToken)
-        XCTAssertEqual(authManager.getAccessToken(), accessToken)
+        let authManager = try await AuthManager.create(apiEndpoint: endpoint)
+        try await authManager.loginWithToken(token: accessToken)
+        let restoredToken = await authManager.getAccessToken()
+        XCTAssertEqual(restoredToken, accessToken)
 
         if mode == "public_logout_503" {
             do {
-                try authManager.logout()
+                try await authManager.logout()
                 XCTFail("iOS App-facing Logout unexpectedly succeeded during Backend 503")
             } catch SdkError.ApiError {
-                XCTAssertEqual(authManager.getAccessToken(), accessToken)
+                let retainedToken = await authManager.getAccessToken()
+                XCTAssertEqual(retainedToken, accessToken)
                 print("ios_real_backend_public_logout_503_harness ok: local_token_retained=true")
                 return
             } catch {
@@ -128,8 +130,9 @@ final class RealBackendDifferenceHarnessTests: XCTestCase {
             }
         }
 
-        try authManager.logout()
-        XCTAssertNil(authManager.getAccessToken())
+        try await authManager.logout()
+        let tokenAfterLogout = await authManager.getAccessToken()
+        XCTAssertNil(tokenAfterLogout)
         print("ios_real_backend_public_logout_success_harness ok: local_token_cleared=true")
     }
 

@@ -56,125 +56,139 @@ impl AuthManager {
         }
     }
 
-    /// Create a new authentication manager (UDL constructor)
+    /// Configures the manager without network I/O for existing binding callers.
     pub fn new(api_endpoint: String) -> FfiResult<Self> {
+        let inner = convert_result(CoreAuthManager::from_endpoint(api_endpoint))?;
+        Ok(Self::from_core(inner))
+    }
+
+    /// Creates a manager without running its initialization on the foreign executor.
+    pub async fn create(api_endpoint: String) -> FfiResult<Self> {
         let runtime = InstanceRuntime::default();
-        let inner = runtime
-            .executor()
-            .block_on(CoreAuthManager::new(api_endpoint))?;
+        let inner = convert_result(runtime.run(CoreAuthManager::new(api_endpoint)).await?)?;
         Ok(Self::from_core_on_runtime(inner, runtime))
     }
 
     /// Login with username and password
-    pub fn login(&self, username: String, password: String) -> FfiResult<()> {
+    pub async fn login(&self, username: String, password: String) -> FfiResult<()> {
         let inner = self.inner.clone();
         let listener = self.event_listener.clone();
 
-        self.executor().block_on(async move {
-            // Notify status change
-            if let Some(listener) = listener.read().await.as_ref() {
-                listener.on_auth_status_changed(AuthStatus::Authenticating);
-            }
+        let result = self
+            .runtime
+            .run(async move {
+                // Notify status change
+                if let Some(listener) = listener.read().await.as_ref() {
+                    listener.on_auth_status_changed(AuthStatus::Authenticating);
+                }
 
-            let result = inner.login(&username, &password).await;
+                let result = inner.login(&username, &password).await;
 
-            match &result {
-                Ok(_) => {
-                    if let Some(listener) = listener.read().await.as_ref() {
-                        listener.on_auth_status_changed(AuthStatus::Authenticated);
+                match &result {
+                    Ok(_) => {
+                        if let Some(listener) = listener.read().await.as_ref() {
+                            listener.on_auth_status_changed(AuthStatus::Authenticated);
 
-                        // Create session info from auth manager
-                        if let Some(session_info) = inner.get_session_info().await {
-                            let ffi_session = SessionInfo {
-                                user_id: session_info.user_id.clone(),
-                                username: session_info.username.clone(),
-                                display_name: None,
-                                email: None,
-                                created_at: session_info.created_at,
-                                last_accessed: session_info.last_accessed,
-                                expires_at: session_info.expires_at,
-                                device_id: "unknown".to_string(),
-                                device_name: "Unknown Device".to_string(),
-                                user_metadata: None,
-                            };
-                            listener.on_login_success(ffi_session);
+                            // Create session info from auth manager
+                            if let Some(session_info) = inner.get_session_info().await {
+                                let ffi_session = SessionInfo {
+                                    user_id: session_info.user_id.clone(),
+                                    username: session_info.username.clone(),
+                                    display_name: None,
+                                    email: None,
+                                    created_at: session_info.created_at,
+                                    last_accessed: session_info.last_accessed,
+                                    expires_at: session_info.expires_at,
+                                    device_id: "unknown".to_string(),
+                                    device_name: "Unknown Device".to_string(),
+                                    user_metadata: None,
+                                };
+                                listener.on_login_success(ffi_session);
+                            }
+                        }
+                    }
+                    Err(e) => {
+                        if let Some(listener) = listener.read().await.as_ref() {
+                            listener.on_auth_status_changed(AuthStatus::AuthenticationFailed);
+                            listener.on_login_failed(e.to_string());
                         }
                     }
                 }
-                Err(e) => {
-                    if let Some(listener) = listener.read().await.as_ref() {
-                        listener.on_auth_status_changed(AuthStatus::AuthenticationFailed);
-                        listener.on_login_failed(e.to_string());
-                    }
-                }
-            }
 
-            convert_result(result)
-        })
+                result
+            })
+            .await?;
+        convert_result(result)
     }
 
     /// Restore a Backend-issued access token for authenticated SDK operations.
-    pub fn login_with_token(&self, token: String) -> FfiResult<()> {
+    pub async fn login_with_token(&self, token: String) -> FfiResult<()> {
         let inner = self.inner.clone();
         let listener = self.event_listener.clone();
 
-        self.executor().block_on(async move {
-            // Notify status change
-            if let Some(listener) = listener.read().await.as_ref() {
-                listener.on_auth_status_changed(AuthStatus::Authenticating);
-            }
+        let result = self
+            .runtime
+            .run(async move {
+                // Notify status change
+                if let Some(listener) = listener.read().await.as_ref() {
+                    listener.on_auth_status_changed(AuthStatus::Authenticating);
+                }
 
-            let result = inner.restore_access_token(token).await;
+                let result = inner.restore_access_token(token).await;
 
-            match &result {
-                Ok(_) => {
-                    if let Some(listener) = listener.read().await.as_ref() {
-                        listener.on_auth_status_changed(AuthStatus::Authenticated);
+                match &result {
+                    Ok(_) => {
+                        if let Some(listener) = listener.read().await.as_ref() {
+                            listener.on_auth_status_changed(AuthStatus::Authenticated);
+                        }
+                    }
+                    Err(e) => {
+                        if let Some(listener) = listener.read().await.as_ref() {
+                            listener.on_auth_status_changed(AuthStatus::AuthenticationFailed);
+                            listener.on_login_failed(format!("Token login failed: {:?}", e));
+                        }
                     }
                 }
-                Err(e) => {
-                    if let Some(listener) = listener.read().await.as_ref() {
-                        listener.on_auth_status_changed(AuthStatus::AuthenticationFailed);
-                        listener.on_login_failed(format!("Token login failed: {:?}", e));
-                    }
-                }
-            }
 
-            convert_result(result)
-        })
+                result
+            })
+            .await?;
+        convert_result(result)
     }
 
     /// Logout and clear tokens
-    pub fn logout(&self) -> FfiResult<()> {
+    pub async fn logout(&self) -> FfiResult<()> {
         let inner = self.inner.clone();
         let listener = self.event_listener.clone();
 
-        self.executor().block_on(async move {
-            let result = inner.logout().await;
+        let result = self
+            .runtime
+            .run(async move {
+                let result = inner.logout().await;
 
-            if result.is_ok() {
-                if let Some(listener) = listener.read().await.as_ref() {
-                    listener.on_auth_status_changed(AuthStatus::NotAuthenticated);
-                    listener.on_logout();
+                if result.is_ok() {
+                    if let Some(listener) = listener.read().await.as_ref() {
+                        listener.on_auth_status_changed(AuthStatus::NotAuthenticated);
+                        listener.on_logout();
+                    }
                 }
-            }
 
-            convert_result(result)
-        })
+                result
+            })
+            .await?;
+        convert_result(result)
     }
 
     /// Logout from all devices
-    pub fn logout_all_devices(&self) -> FfiResult<()> {
+    pub async fn logout_all_devices(&self) -> FfiResult<()> {
         // For now, this is the same as regular logout
         // In a full implementation, this would notify the server to invalidate all sessions
-        self.logout()
+        self.logout().await
     }
 
     /// Get the current access token
-    pub fn get_access_token(&self) -> Option<String> {
-        let inner = self.inner.clone();
-        self.executor()
-            .block_on(async move { inner.get_token().await })
+    pub async fn get_access_token(&self) -> Option<String> {
+        self.inner.get_token().await
     }
 
     /// Get the current refresh token
@@ -185,37 +199,31 @@ impl AuthManager {
     }
 
     /// Get token information
-    pub fn get_token_info(&self) -> Option<AuthToken> {
-        let inner = self.inner.clone();
-        self.executor().block_on(async move {
-            if let Some(token) = inner.get_token().await {
-                Some(AuthToken {
-                    access_token: token,
-                    refresh_token: None,
-                    expires_at: 0, // Would need to get from core
-                    token_type: "Bearer".to_string(),
-                    scopes: None,
-                    user_id: inner.get_current_user().await,
-                    claims: None,
-                })
-            } else {
-                None
-            }
-        })
+    pub async fn get_token_info(&self) -> Option<AuthToken> {
+        let inner = &self.inner;
+        if let Some(token) = inner.get_token().await {
+            Some(AuthToken {
+                access_token: token,
+                refresh_token: None,
+                expires_at: 0, // Would need to get from core
+                token_type: "Bearer".to_string(),
+                scopes: None,
+                user_id: inner.get_current_user().await,
+                claims: None,
+            })
+        } else {
+            None
+        }
     }
 
     /// Check if the user is authenticated
-    pub fn is_authenticated(&self) -> bool {
-        let inner = self.inner.clone();
-        self.executor()
-            .block_on(async move { inner.is_authenticated().await })
+    pub async fn is_authenticated(&self) -> bool {
+        self.inner.is_authenticated().await
     }
 
     /// Check if token is expired
-    pub fn is_token_expired(&self) -> bool {
-        let inner = self.inner.clone();
-        self.executor()
-            .block_on(async move { !inner.is_authenticated().await })
+    pub async fn is_token_expired(&self) -> bool {
+        !self.inner.is_authenticated().await
     }
 
     /// Get token expiry timestamp
@@ -226,83 +234,85 @@ impl AuthManager {
     }
 
     /// Refresh the authentication token
-    pub fn refresh_token(&self) -> FfiResult<()> {
+    pub async fn refresh_token(&self) -> FfiResult<()> {
         let inner = self.inner.clone();
         let listener = self.event_listener.clone();
 
-        self.executor().block_on(async move {
-            // Notify status change
-            if let Some(listener) = listener.read().await.as_ref() {
-                listener.on_auth_status_changed(AuthStatus::RefreshingToken);
-            }
+        let result = self
+            .runtime
+            .run(async move {
+                // Notify status change
+                if let Some(listener) = listener.read().await.as_ref() {
+                    listener.on_auth_status_changed(AuthStatus::RefreshingToken);
+                }
 
-            let result = inner.refresh_token().await;
+                let result = inner.refresh_token().await;
 
-            match &result {
-                Ok(_) => {
-                    if let Some(listener) = listener.read().await.as_ref() {
-                        listener.on_auth_status_changed(AuthStatus::Authenticated);
+                match &result {
+                    Ok(_) => {
+                        if let Some(listener) = listener.read().await.as_ref() {
+                            listener.on_auth_status_changed(AuthStatus::Authenticated);
 
-                        // Create token info and notify
-                        if let Some(token) = inner.get_token().await {
-                            let auth_token = AuthToken {
-                                access_token: token,
-                                refresh_token: None,
-                                expires_at: 0,
-                                token_type: "Bearer".to_string(),
-                                scopes: None,
-                                user_id: inner.get_current_user().await,
-                                claims: None,
-                            };
-                            listener.on_token_refreshed(auth_token);
+                            // Create token info and notify
+                            if let Some(token) = inner.get_token().await {
+                                let auth_token = AuthToken {
+                                    access_token: token,
+                                    refresh_token: None,
+                                    expires_at: 0,
+                                    token_type: "Bearer".to_string(),
+                                    scopes: None,
+                                    user_id: inner.get_current_user().await,
+                                    claims: None,
+                                };
+                                listener.on_token_refreshed(auth_token);
+                            }
+                        }
+                    }
+                    Err(_) => {
+                        if let Some(listener) = listener.read().await.as_ref() {
+                            listener.on_auth_status_changed(AuthStatus::TokenExpired);
+                            listener.on_token_expired();
                         }
                     }
                 }
-                Err(_) => {
-                    if let Some(listener) = listener.read().await.as_ref() {
-                        listener.on_auth_status_changed(AuthStatus::TokenExpired);
-                        listener.on_token_expired();
-                    }
-                }
-            }
 
-            convert_result(result)
-        })
+                result
+            })
+            .await?;
+        convert_result(result)
     }
 
     /// Revoke token
-    pub fn revoke_token(&self) -> FfiResult<()> {
+    pub async fn revoke_token(&self) -> FfiResult<()> {
         // For now, this is the same as logout
         // In a full implementation, this would revoke the token on the server
-        self.logout()
+        self.logout().await
     }
 
     /// Get current session information
-    pub fn get_session_info(&self) -> Option<SessionInfo> {
-        let inner = self.inner.clone();
-        self.executor().block_on(async move {
-            if let Some(session_info) = inner.get_session_info().await {
-                Some(SessionInfo {
-                    user_id: session_info.user_id.clone(),
-                    username: session_info.username.clone(),
-                    display_name: None,
-                    email: None,
-                    created_at: session_info.created_at,
-                    last_accessed: session_info.last_accessed,
-                    expires_at: session_info.expires_at,
-                    device_id: "unknown".to_string(),
-                    device_name: "Unknown Device".to_string(),
-                    user_metadata: None,
-                })
-            } else {
-                None
-            }
-        })
+    pub async fn get_session_info(&self) -> Option<SessionInfo> {
+        let inner = &self.inner;
+        if let Some(session_info) = inner.get_session_info().await {
+            Some(SessionInfo {
+                user_id: session_info.user_id.clone(),
+                username: session_info.username.clone(),
+                display_name: None,
+                email: None,
+                created_at: session_info.created_at,
+                last_accessed: session_info.last_accessed,
+                expires_at: session_info.expires_at,
+                device_id: "unknown".to_string(),
+                device_name: "Unknown Device".to_string(),
+                user_metadata: None,
+            })
+        } else {
+            None
+        }
     }
 
     /// Get authentication status
-    pub fn get_auth_status(&self) -> AuthStatus {
-        if self.is_authenticated() {
+    pub async fn get_auth_status(&self) -> AuthStatus {
+        if self.is_authenticated().await {
             AuthStatus::Authenticated
         } else {
             AuthStatus::NotAuthenticated
@@ -382,44 +392,69 @@ impl AuthManager {
 mod tests {
     use super::*;
 
-    #[test]
-    fn test_auth_manager_creation() {
-        let auth = AuthManager::new("https://api.example.com".to_string());
+    /// An async host can construct authentication and restore an existing session.
+    #[tokio::test]
+    async fn should_restore_authentication_on_a_foreign_executor() {
+        let auth = AuthManager::create("https://api.example.com".into())
+            .await
+            .unwrap();
+        auth.login_with_token("platform-access-token".into())
+            .await
+            .unwrap();
+        assert!(auth.is_authenticated().await);
+        assert_eq!(
+            auth.get_access_token().await.as_deref(),
+            Some("platform-access-token")
+        );
+    }
+
+    #[tokio::test]
+    async fn test_auth_manager_creation() {
+        let auth = AuthManager::create("https://api.example.com".to_string()).await;
         assert!(auth.is_ok());
 
         let auth = auth.unwrap();
-        assert!(!auth.is_authenticated());
-        assert!(auth.get_access_token().is_none());
+        assert!(!auth.is_authenticated().await);
+        assert!(auth.get_access_token().await.is_none());
     }
 
-    #[test]
-    fn test_auth_status() {
-        let auth = AuthManager::new("https://api.example.com".to_string()).unwrap();
-        assert_eq!(auth.get_auth_status(), AuthStatus::NotAuthenticated);
+    #[tokio::test]
+    async fn test_auth_status() {
+        let auth = AuthManager::create("https://api.example.com".to_string())
+            .await
+            .unwrap();
+        assert_eq!(auth.get_auth_status().await, AuthStatus::NotAuthenticated);
     }
 
-    #[test]
-    fn test_supported_auth_methods() {
-        let auth = AuthManager::new("https://api.example.com".to_string()).unwrap();
+    #[tokio::test]
+    async fn test_supported_auth_methods() {
+        let auth = AuthManager::create("https://api.example.com".to_string())
+            .await
+            .unwrap();
         let methods = auth.get_supported_auth_methods();
         assert!(methods.contains(&"password".to_string()));
         assert!(methods.contains(&"token".to_string()));
     }
 
-    #[test]
-    fn should_map_invalid_token_to_ffi_invalid_input_when_restoring_access_token() {
-        let auth = AuthManager::new("https://api.example.com".to_string()).unwrap();
+    #[tokio::test]
+    async fn should_map_invalid_token_to_ffi_invalid_input_when_restoring_access_token() {
+        let auth = AuthManager::create("https://api.example.com".to_string())
+            .await
+            .unwrap();
 
         let error = auth
             .login_with_token("   ".to_string())
+            .await
             .expect_err("an empty access token must be rejected");
 
         assert!(matches!(error, crate::error::SdkError::InvalidInput));
     }
 
-    #[test]
-    fn test_credential_validation() {
-        let auth = AuthManager::new("https://api.example.com".to_string()).unwrap();
+    #[tokio::test]
+    async fn test_credential_validation() {
+        let auth = AuthManager::create("https://api.example.com".to_string())
+            .await
+            .unwrap();
 
         // Valid credentials
         assert!(auth
@@ -445,15 +480,17 @@ mod tests {
             .is_err());
     }
 
-    #[test]
-    fn test_token_info() {
-        let auth = AuthManager::new("https://api.example.com".to_string()).unwrap();
+    #[tokio::test]
+    async fn test_token_info() {
+        let auth = AuthManager::create("https://api.example.com".to_string())
+            .await
+            .unwrap();
 
         // No token initially
-        assert!(auth.get_token_info().is_none());
-        assert!(auth.get_access_token().is_none());
+        assert!(auth.get_token_info().await.is_none());
+        assert!(auth.get_access_token().await.is_none());
         assert!(auth.get_refresh_token().is_none());
         assert!(auth.get_token_expiry().is_none());
-        assert!(auth.is_token_expired());
+        assert!(auth.is_token_expired().await);
     }
 }

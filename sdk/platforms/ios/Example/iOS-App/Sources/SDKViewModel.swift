@@ -20,6 +20,7 @@ class SDKViewModel: ObservableObject {
     // Published Properties
     @Published var isSDKReady = false
     @Published var isAuthenticated = false
+    @Published private(set) var isAuthInProgress = false
     @Published var currentToken: String?
     @Published var uploadProgress: Double = 0.0
     @Published var cacheSize: UInt64 = 0
@@ -258,46 +259,52 @@ class SDKViewModel: ObservableObject {
     
     // MARK: - Authentication Methods
     
-    func login(username: String, password: String) {
-        guard let authManager = authManager else { return }
+    func login(username: String, password: String) async {
+        guard let authManager = authManager, !isAuthInProgress else { return }
+        isAuthInProgress = true
+        defer { isAuthInProgress = false }
         
         do {
-            try authManager.login(username: username, password: password)
-            updateAuthState()
+            try await authManager.login(username: username, password: password)
+            await updateAuthState()
             statusMessage = "Login successful"
         } catch {
             statusMessage = "Login failed: \(error.localizedDescription)"
         }
     }
     
-    func logout() {
-        guard let authManager = authManager else { return }
+    func logout() async {
+        guard let authManager = authManager, !isAuthInProgress else { return }
+        isAuthInProgress = true
+        defer { isAuthInProgress = false }
         
         do {
-            try authManager.logout()
-            updateAuthState()
+            try await authManager.logout()
+            await updateAuthState()
             statusMessage = "Logout successful"
         } catch {
             statusMessage = "Logout failed: \(error.localizedDescription)"
         }
     }
     
-    func refreshToken() {
-        guard let authManager = authManager else { return }
+    func refreshToken() async {
+        guard let authManager = authManager, !isAuthInProgress else { return }
+        isAuthInProgress = true
+        defer { isAuthInProgress = false }
         
         do {
-            try authManager.refreshToken()
-            updateAuthState()
+            try await authManager.refreshToken()
+            await updateAuthState()
             statusMessage = "Token refreshed"
         } catch {
             statusMessage = "Token refresh failed: \(error.localizedDescription)"
         }
     }
     
-    private func updateAuthState() {
-        let status = authManager?.getAuthStatus()
+    private func updateAuthState() async {
+        let status = await authManager?.getAuthStatus()
         isAuthenticated = status == .authenticated
-        currentToken = authManager?.getAccessToken()
+        currentToken = await authManager?.getAccessToken()
     }
     
     // MARK: - File Operations Methods
