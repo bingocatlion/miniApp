@@ -584,6 +584,247 @@ async fn should_acknowledge_only_the_claimed_distribution_batch() {
     assert_eq!(flush().await.unwrap(), EventFlush::Empty);
 }
 
+/// Foreground polling sends even a single queued record exactly when the virtual interval elapses.
+#[cfg(feature = "updates")]
+#[tokio::test]
+async fn should_flush_foreground_events_after_30_seconds_on_the_host_clock() {
+    use mp_sdk_core::mini_updates::events::DistEvent;
+    use tokio::sync::watch;
+
+    // given
+    let fixture = AppBindingFixture::new().await;
+    let reporter = fixture
+        .sdk
+        .event_reporter(&fixture.app_id, "4", "ios")
+        .unwrap();
+    reporter
+        .enqueue(vec![DistEvent {
+            app_id: fixture.app_id.clone(),
+            event_id: Some("periodic".into()),
+            locale: "zh-CN".into(),
+            reason: None,
+            scene: "1001".into(),
+            ts: chrono::Utc::now().to_rfc3339(),
+            r#type: "launch".into(),
+            version_code: 1,
+        }])
+        .await
+        .unwrap();
+    let (lifecycle, foreground) = watch::channel(true);
+    let run = reporter.run(foreground);
+    tokio::pin!(run);
+
+    // when
+    tokio::time::pause();
+    tokio::select! {
+        biased;
+        ended = &mut run => panic!("reporter returned early: {ended:?}"),
+        () = tokio::task::yield_now() => {},
+    }
+    tokio::time::advance(Duration::from_secs(29)).await;
+    tokio::select! {
+        biased;
+        _ = fixture.server.accept() => panic!("periodic request arrived early"),
+        ended = &mut run => panic!("reporter returned early: {ended:?}"),
+        () = tokio::task::yield_now() => {},
+    }
+    tokio::time::advance(Duration::from_secs(1)).await;
+    tokio::time::resume();
+    let sent = tokio::time::timeout(Duration::from_secs(3), async {
+        tokio::select! {
+            ended = &mut run => panic!("reporter returned early: {ended:?}"),
+            sent = exchange(&fixture.server, "/v1/dist/events", &fixture.host, &fixture.signing_key,
+                json!({"accepted": 1, "dropped": 0})) => sent,
+        }
+    })
+    .await
+    .unwrap();
+
+    // then
+    assert_eq!(sent.body["events"][0]["event_id"], "periodic");
+    drop(lifecycle);
+    tokio::time::timeout(Duration::from_secs(3), &mut run)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        fixture
+            .sdk
+            .event_queue(&fixture.app_id)
+            .unwrap()
+            .pending_count()
+            .await
+            .unwrap(),
+        0
+    );
+}
+
+/// A foreground batch starts at 100 entries and switching to background drains the remainder.
+#[cfg(feature = "updates")]
+#[tokio::test]
+async fn should_flush_at_100_events_and_again_on_entering_background() {
+    use mp_sdk_core::mini_updates::events::DistEvent;
+    use tokio::sync::watch;
+
+    // given
+    let fixture = AppBindingFixture::new().await;
+    let reporter = fixture
+        .sdk
+        .event_reporter(&fixture.app_id, "4", "ios")
+        .unwrap();
+    let queue = fixture.sdk.event_queue(&fixture.app_id).unwrap();
+    let (lifecycle, foreground) = watch::channel(true);
+    let event = |index: usize| DistEvent {
+        app_id: fixture.app_id.clone(),
+        event_id: Some(format!("edge-{index}")),
+        locale: "zh-CN".into(),
+        reason: None,
+        scene: "1001".into(),
+        ts: chrono::Utc::now().to_rfc3339(),
+        r#type: "launch".into(),
+        version_code: 1,
+    };
+
+    // when / then
+    let scenario = async {
+        assert_eq!(
+            reporter
+                .enqueue((1..100).map(event).collect())
+                .await
+                .unwrap(),
+            99
+        );
+        assert!(
+            tokio::time::timeout(Duration::from_millis(100), fixture.server.accept())
+                .await
+                .is_err()
+        );
+        assert_eq!(reporter.enqueue(vec![event(100)]).await.unwrap(), 100);
+        let sent = exchange(
+            &fixture.server,
+            "/v1/dist/events",
+            &fixture.host,
+            &fixture.signing_key,
+            json!({"accepted": 100, "dropped": 0}),
+        )
+        .await;
+        assert_eq!(sent.body["events"].as_array().unwrap().len(), 100);
+        assert_eq!(sent.body["events"][0]["event_id"], "edge-1");
+        assert_eq!(sent.body["events"][99]["event_id"], "edge-100");
+        while queue.pending_count().await.unwrap() != 0 {
+            tokio::task::yield_now().await;
+        }
+
+        assert_eq!(reporter.enqueue(vec![event(101)]).await.unwrap(), 1);
+        lifecycle.send(false).unwrap();
+        let sent = exchange(
+            &fixture.server,
+            "/v1/dist/events",
+            &fixture.host,
+            &fixture.signing_key,
+            json!({"accepted": 1, "dropped": 0}),
+        )
+        .await;
+        assert_eq!(sent.body["events"][0]["event_id"], "edge-101");
+        while queue.pending_count().await.unwrap() != 0 {
+            tokio::task::yield_now().await;
+        }
+
+        assert_eq!(
+            reporter
+                .enqueue((102..202).map(event).collect())
+                .await
+                .unwrap(),
+            100
+        );
+        assert!(
+            tokio::time::timeout(Duration::from_millis(100), fixture.server.accept())
+                .await
+                .is_err()
+        );
+        drop(lifecycle);
+    };
+    let (run, ()) = tokio::time::timeout(Duration::from_secs(6), async {
+        tokio::join!(reporter.run(foreground), scenario)
+    })
+    .await
+    .unwrap();
+    run.unwrap();
+    assert_eq!(queue.pending_count().await.unwrap(), 100);
+}
+
+/// The reporter resumes at the server-provided deadline rather than at the 30-second tick.
+#[cfg(feature = "updates")]
+#[tokio::test]
+async fn should_replay_the_same_event_ids_when_reporter_retry_after_elapses() {
+    use mp_sdk_core::mini_updates::events::DistEvent;
+    use tokio::sync::watch;
+
+    // given
+    let fixture = AppBindingFixture::new().await;
+    let reporter = fixture
+        .sdk
+        .event_reporter(&fixture.app_id, "4", "ios")
+        .unwrap();
+    let queue = fixture.sdk.event_queue(&fixture.app_id).unwrap();
+    reporter
+        .enqueue(
+            (0..100)
+                .map(|index| DistEvent {
+                    app_id: fixture.app_id.clone(),
+                    event_id: Some(format!("retry-{index}")),
+                    locale: "zh-CN".into(),
+                    reason: None,
+                    scene: "1001".into(),
+                    ts: chrono::Utc::now().to_rfc3339(),
+                    r#type: "launch".into(),
+                    version_code: 1,
+                })
+                .collect(),
+        )
+        .await
+        .unwrap();
+    let (lifecycle, foreground) = watch::channel(true);
+
+    // when / then
+    let peer = async {
+        let (mut stream, _, bytes) = read_request(&fixture.server, "/v1/dist/events").await;
+        let original: Value = serde_json::from_slice(&bytes).unwrap();
+        let body = br#"{"code":1005,"message":"rate limited","data":null}"#;
+        let header = format!("HTTP/1.1 429 Too Many Requests\r\nContent-Type: application/json\r\nRetry-After: 1\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+        let replied_at = tokio::time::Instant::now();
+        stream.write_all(header.as_bytes()).await.unwrap();
+        stream.write_all(body).await.unwrap();
+        drop(stream);
+        assert!(
+            tokio::time::timeout(Duration::from_millis(150), fixture.server.accept())
+                .await
+                .is_err()
+        );
+        let replay = exchange(
+            &fixture.server,
+            "/v1/dist/events",
+            &fixture.host,
+            &fixture.signing_key,
+            json!({"accepted": 100, "dropped": 0}),
+        )
+        .await;
+        assert!(replied_at.elapsed() >= Duration::from_secs(1));
+        assert_eq!(replay.body["events"], original["events"]);
+        assert_ne!(replay.body["request_id"], original["request_id"]);
+        while queue.pending_count().await.unwrap() != 0 {
+            tokio::task::yield_now().await;
+        }
+        drop(lifecycle);
+    };
+    let (run, ()) = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(reporter.run(foreground), peer)
+    })
+    .await
+    .unwrap();
+    run.unwrap();
+}
+
 /// A bound app applies the signed launch allowlist before sending one developer request.
 #[cfg(all(feature = "updates", feature = "request"))]
 #[tokio::test]
