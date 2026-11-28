@@ -658,7 +658,7 @@ enum BoundAppCase {
     },
 }
 
-/// A lost bearer must reconnect through AppSession and redeem the detached Wire2 session.
+/// A lost bearer must resume through AppSession and recover five offline messages.
 #[actix_web::test]
 async fn should_resume_bound_app_im_after_bearer_loss() {
     run_platform_wss_case(
@@ -741,11 +741,14 @@ async fn run_platform_wss_case(case: &str, bound_app: Option<BoundAppCase>) {
         .env(TLS_DIR_ENV, directory.path())
         .env("SSL_CERT_FILE", cert)
         .kill_on_drop(true);
-    if matches!(bound_app, Some(BoundAppCase::Readiness { .. })) {
+    if matches!(
+        bound_app,
+        Some(BoundAppCase::Resume | BoundAppCase::Readiness { .. })
+    ) {
         let status = command.status().await.unwrap();
         assert!(
             status.success(),
-            "bound IM readiness fixture exited with {status}"
+            "bound IM WSS fixture exited with {status}"
         );
         return;
     }
@@ -1464,8 +1467,24 @@ async fn exercise_bound_platform_credentials(
             );
             wait_for_readiness_event(&mut events, Connection::Online, Im::CaughtUp).await;
             if let Some(link) = &interrupted_link {
-                verify_bound_app_resume(&bound, &im, &mut events, link, &mut seed).await;
+                let (peer_sdk, peer_bound) = bind_im_peer(
+                    peer.unwrap(),
+                    &origin,
+                    &app_ref,
+                    &miniapp_id,
+                    keys.path().join("peer-sdk"),
+                )
+                .await;
+                verify_bound_app_messages(
+                    &protocol,
+                    &peer_bound,
+                    &bound,
+                    &sdk,
+                    Some((link, &mut seed)),
+                )
+                .await;
                 sdk.unbind_app(&miniapp_id, true).await.unwrap();
+                peer_sdk.unbind_app(&miniapp_id, true).await.unwrap();
                 gateway.stop(false).await;
                 gateway_task.await.unwrap().unwrap();
                 socket_server.stop().await;
@@ -1616,34 +1635,15 @@ async fn exercise_bound_platform_credentials(
             assert!(removal.result);
             assert_eq!(device_owners(&mut seed), 0);
 
-            let (peer_config, peer_signer, peer_host_token) = peer.unwrap();
-            let peer_sdk = mp_sdk_core::MpSdkBuilder::new(mp_sdk_core::MpConfig {
-                host_key: peer_config.host_key,
-                host_secret: peer_config.secret,
-                base_url: origin.clone(),
-                storage_root: keys.path().join("peer-sdk"),
-            })
-            .device(
-                "peer-device",
-                "ios",
-                Arc::new(AppImSigner::new(peer_signer)),
+            let (peer_sdk, peer_bound) = bind_im_peer(
+                peer.unwrap(),
+                &origin,
+                &app_ref,
+                &miniapp_id,
+                keys.path().join("peer-sdk"),
             )
-            .im_wire2(&app_ref, [0x7b; 32])
-            .build()
-            .await
-            .unwrap();
-            let plan = peer_sdk.prepare_launch(&miniapp_id).await.unwrap();
-            let peer_bound = peer_sdk
-                .bind_app(
-                    &miniapp_id,
-                    mp_sdk_core::app_session::BindOptions {
-                        launch_ticket: plan.ticket.as_deref().unwrap(),
-                        host_user_token: Some(peer_host_token.expose()),
-                    },
-                )
-                .await
-                .unwrap();
-            verify_bound_app_messages(&protocol, &bound, &peer_bound, &peer_sdk).await;
+            .await;
+            verify_bound_app_messages(&protocol, &bound, &peer_bound, &peer_sdk, None).await;
             verify_bound_app_outbox(&protocol, &bound, &peer_bound).await;
             let sender_receipt = bound
                 .token_provider(&["im.session"])
@@ -2589,12 +2589,12 @@ async fn wait_for_readiness_event(
 /// A raw TCP relay lets the fixture drop the active TLS connection without an SDK shutdown.
 struct InterruptedWssLink {
     endpoint: String,
-    interrupt: tokio::sync::watch::Sender<()>,
+    interrupt: tokio_util::sync::CancellationToken,
     task: tokio::task::JoinHandle<()>,
 }
 
 impl InterruptedWssLink {
-    /// Relays one client at a time while leaving the real gateway available for reconnection.
+    /// Relays both devices and only lets the test interrupt the first connection.
     async fn relay(endpoint: &str) -> Self {
         use tokio::net::{TcpListener, TcpStream};
 
@@ -2606,14 +2606,31 @@ impl InterruptedWssLink {
             .to_owned();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let endpoint = format!("wss://{}/ws", listener.local_addr().unwrap());
-        let (interrupt, mut dropped) = tokio::sync::watch::channel(());
+        let interrupt = tokio_util::sync::CancellationToken::new();
+        let mut first_link = Some(interrupt.clone());
         let task = tokio::spawn(async move {
-            while let Ok((mut client, _)) = listener.accept().await {
-                let mut remote = TcpStream::connect(&upstream).await.unwrap();
-                dropped.borrow_and_update();
+            let mut links = tokio::task::JoinSet::new();
+            loop {
                 tokio::select! {
-                    _ = dropped.changed() => {}
-                    _ = tokio::io::copy_bidirectional(&mut client, &mut remote) => {}
+                    join = links.join_next(), if !links.is_empty() => { join.unwrap().unwrap(); }
+                    incoming = listener.accept() => {
+                        let (mut client, _) = incoming.unwrap();
+                        let upstream = upstream.clone();
+                        let cut = first_link.take();
+                        links.spawn(async move {
+                            let mut remote = TcpStream::connect(upstream).await.unwrap();
+                            let dropped = async {
+                                match cut {
+                                    Some(token) => token.cancelled().await,
+                                    None => std::future::pending().await,
+                                }
+                            };
+                            tokio::select! {
+                                () = dropped => {}
+                                _ = tokio::io::copy_bidirectional(&mut client, &mut remote) => {}
+                            }
+                        });
+                    }
                 }
             }
         });
@@ -2622,6 +2639,21 @@ impl InterruptedWssLink {
             interrupt,
             task,
         }
+    }
+
+    /// Records the active resume token and PUSH position before cutting the first socket.
+    fn cut(&self, im: &mp_sdk_core::im::app_runtime::AppImSession) -> InterruptedAppSession {
+        use sha2::{Digest, Sha256};
+
+        let client = im.runtime().unwrap().client();
+        let channel = client.session_handle().unwrap();
+        assert!(channel.session.lock().highest_push_seq() > 0);
+        let interrupted = InterruptedAppSession {
+            token_hash: Sha256::digest(client.resume_token().unwrap()).into(),
+            channel,
+        };
+        self.interrupt.cancel();
+        interrupted
     }
 }
 
@@ -2632,37 +2664,32 @@ impl Drop for InterruptedWssLink {
     }
 }
 
+/// Evidence from the first recipient bearer, captured before the receiving socket closes.
+struct InterruptedAppSession {
+    token_hash: [u8; 32],
+    channel: im_protocol::wire2::SessionHandle,
+}
+
 /// Reopens the same application binding and proves the original resume token was redeemed.
 async fn verify_bound_app_resume(
     bound: &mp_sdk_core::app_session::AppSession,
-    im: &mp_sdk_core::im::app_runtime::AppImSession,
-    events: &mut mp_sdk_core::readiness::ReadinessSubscription,
-    link: &InterruptedWssLink,
+    interrupted: InterruptedAppSession,
     conn: &mut PgConnection,
-) {
-    use mp_sdk_core::readiness::{ConnectionState, ImState};
-    use sha2::{Digest, Sha256};
-
+) -> std::sync::Arc<mp_sdk_core::im::app_runtime::AppImSession> {
     #[derive(QueryableByName)]
     struct ResumeExists {
         #[diesel(sql_type = diesel::sql_types::Bool)]
         found: bool,
     }
-    let client = im.runtime().unwrap().client();
-    let identity = client.authenticated_account_device_refs().unwrap();
-    let old_channel = client.session_handle().unwrap();
-    let token_hash = Sha256::digest(client.resume_token().unwrap());
     let saved = |conn: &mut PgConnection| {
         diesel::sql_query(
             "SELECT EXISTS (SELECT 1 FROM ab_im.wire2_resume_sessions WHERE token_hash = $1) AS found",
         )
-        .bind::<diesel::sql_types::Binary, _>(token_hash.as_slice())
+        .bind::<diesel::sql_types::Binary, _>(interrupted.token_hash.as_slice())
         .get_result::<ResumeExists>(conn)
         .unwrap()
         .found
     };
-    link.interrupt.send_replace(());
-    wait_for_readiness_event(events, ConnectionState::Offline, ImState::Recovering).await;
     tokio::time::timeout(std::time::Duration::from_secs(3), async {
         while !saved(conn) {
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
@@ -2676,7 +2703,7 @@ async fn verify_bound_app_resume(
              SET session_expires_at_us = (EXTRACT(EPOCH FROM clock_timestamp()) * 1000000)::bigint + 70000000
              WHERE token_hash = $1",
         )
-        .bind::<diesel::sql_types::Binary, _>(token_hash.as_slice())
+        .bind::<diesel::sql_types::Binary, _>(interrupted.token_hash.as_slice())
         .execute(conn)
         .unwrap(),
         1
@@ -2684,19 +2711,19 @@ async fn verify_bound_app_resume(
 
     let replacement = bound.im().await.unwrap();
     let client = replacement.runtime().unwrap().client();
-    assert_eq!(
-        client.authenticated_account_device_refs().unwrap(),
-        identity
-    );
     assert!(!std::sync::Arc::ptr_eq(
         &client.session_handle().unwrap().session,
-        &old_channel.session
+        &interrupted.channel.session
     ));
     assert!(
         !saved(conn),
         "same-ticket IM replacement must redeem the detached resume token"
     );
-    wait_for_readiness_event(events, ConnectionState::Online, ImState::CaughtUp).await;
+    replacement
+}
+
+/// Confirms that the resumed authorization renews within the old credential's window.
+async fn verify_bound_app_resume_renewal(replacement: &mp_sdk_core::im::app_runtime::AppImSession) {
     let mut renewed = replacement.subscribe_renewals();
     let expiry = *tokio::time::timeout(
         std::time::Duration::from_secs(5),
@@ -2793,12 +2820,74 @@ async fn observe_bound_im_readiness(
     );
 }
 
+/// Launches the other demo account in its own SDK instance and data directory.
+async fn bind_im_peer(
+    (config, signer, host_token): (
+        mp_kernel::host_key::GeneratedHostKey,
+        ed25519_dalek::SigningKey,
+        mp_kernel::ids::OpaqueToken,
+    ),
+    origin: &str,
+    app_ref: &str,
+    miniapp_id: &str,
+    storage_root: std::path::PathBuf,
+) -> (
+    std::sync::Arc<mp_sdk_core::MpSdk>,
+    mp_sdk_core::app_session::AppSession,
+) {
+    let sdk = mp_sdk_core::MpSdkBuilder::new(mp_sdk_core::MpConfig {
+        host_key: config.host_key,
+        host_secret: config.secret,
+        base_url: origin.into(),
+        storage_root,
+    })
+    .device(
+        "peer-device",
+        "ios",
+        std::sync::Arc::new(AppImSigner::new(signer)),
+    )
+    .im_wire2(app_ref, [0x7b; 32])
+    .build()
+    .await
+    .unwrap();
+    let plan = sdk.prepare_launch(miniapp_id).await.unwrap();
+    let peer = sdk
+        .bind_app(
+            miniapp_id,
+            mp_sdk_core::app_session::BindOptions {
+                launch_ticket: plan.ticket.as_deref().unwrap(),
+                host_user_token: Some(host_token.expose()),
+            },
+        )
+        .await
+        .unwrap();
+    (sdk, peer)
+}
+
+/// Opens the WSS session and waits for the initial difference before sending any messages.
+async fn open_caught_up_app_im(
+    session: &mp_sdk_core::app_session::AppSession,
+) -> (
+    std::sync::Arc<mp_sdk_core::im::app_runtime::AppImSession>,
+    mp_sdk_core::readiness::ReadinessSubscription,
+) {
+    use mp_sdk_core::readiness::{ConnectionState, ImState};
+
+    let mut events = session.subscribe_readiness().unwrap();
+    let im = session.im().await.unwrap();
+    if session.readiness().unwrap().im != ImState::CaughtUp {
+        wait_for_readiness_event(&mut events, ConnectionState::Online, ImState::CaughtUp).await;
+    }
+    (im, events)
+}
+
 /// Exchanges PLAIN messages with real delivery, then recovers five offline updates from disk.
 async fn verify_bound_app_messages(
     protocol: &mp_server::messaging::protocol_server::ProtocolServer,
-    bob: &mp_sdk_core::app_session::AppSession,
-    alice: &mp_sdk_core::app_session::AppSession,
-    alice_sdk: &mp_sdk_core::MpSdk,
+    sender: &mp_sdk_core::app_session::AppSession,
+    recipient: &mp_sdk_core::app_session::AppSession,
+    recipient_sdk: &mp_sdk_core::MpSdk,
+    interrupt: Option<(&InterruptedWssLink, &mut PgConnection)>,
 ) {
     use im_protocol::protocol::{
         message_content, message_envelope, ConversationKind, ConversationRef, MessageContent,
@@ -2812,17 +2901,15 @@ async fn verify_bound_app_messages(
     };
     use mp_server::messaging::push_bridge::ConnectionManagerPushBridge;
 
-    let bob_im = bob.im().await.unwrap();
-    let mut alice_events = alice.subscribe_readiness().unwrap();
-    let alice_im = alice.im().await.unwrap();
-    wait_for_readiness_event(&mut alice_events, Connection::Online, Im::CaughtUp).await;
+    let (sender_im, _) = open_caught_up_app_im(sender).await;
+    let (recipient_im, mut recipient_events) = open_caught_up_app_im(recipient).await;
     let scope = |im: &mp_sdk_core::im::app_runtime::AppImSession| {
         ProtocolClientRpcTransport::from_runtime(im.runtime().unwrap())
             .envelope_sync_scope()
             .unwrap()
     };
-    let alice_scope = scope(&alice_im);
-    let bob_scope = scope(&bob_im);
+    let recipient_scope = scope(&recipient_im);
+    let sender_scope = scope(&sender_im);
     let user_id = |account: &str| {
         account
             .strip_prefix("acct_")
@@ -2830,12 +2917,12 @@ async fn verify_bound_app_messages(
             .parse::<i64>()
             .unwrap()
     };
-    let alice_id = user_id(&alice_scope.account_ref);
-    let bob_id = user_id(&bob_scope.account_ref);
+    let recipient_id = user_id(&recipient_scope.account_ref);
+    let sender_id = user_id(&sender_scope.account_ref);
     let conversation = ConversationRef {
         kind: ConversationKind::Dm as i32,
-        user_lo: alice_id.min(bob_id),
-        user_hi: alice_id.max(bob_id),
+        user_lo: recipient_id.min(sender_id),
+        user_hi: recipient_id.max(sender_id),
         ..Default::default()
     };
     let request = |random_id, text: &str| MessagesSendRequest {
@@ -2856,7 +2943,10 @@ async fn verify_bound_app_messages(
     };
     let mut sealed = request(99, "unavailable");
     sealed.envelopes[0].payload = Some(message_envelope::Payload::Sealed(SealedPayload::default()));
-    assert_eq!(alice_im.send(sealed).await.unwrap_err().error_code(), 9012);
+    assert_eq!(
+        recipient_im.send(sealed).await.unwrap_err().error_code(),
+        9012
+    );
 
     let consumer = protocol
         .updates_manager()
@@ -2865,36 +2955,44 @@ async fn verify_bound_app_messages(
         .with_push_delivery(std::sync::Arc::new(ConnectionManagerPushBridge::new(
             protocol.message_server().clone(),
         )));
-    let receipt = bob_im.send(request(100, "online-from-bob")).await.unwrap();
-    let bob_seq = receipt.results[0].key.as_ref().unwrap().conv_seq;
-    let receipt = alice_im
-        .send(request(200, "online-from-alice"))
+    let receipt = sender_im
+        .send(request(100, "online-from-sender"))
+        .await
+        .unwrap();
+    let sender_seq = receipt.results[0].key.as_ref().unwrap().conv_seq;
+    let receipt = recipient_im
+        .send(request(200, "online-from-recipient"))
         .await
         .unwrap();
     assert_eq!(
         receipt.results[0].key.as_ref().unwrap().conv_seq,
-        bob_seq + 1
+        sender_seq + 1
     );
-    let (bob_events, mut bob_incoming) = tokio::sync::mpsc::unbounded_channel();
+    let (sender_events, mut sender_incoming) = tokio::sync::mpsc::unbounded_channel();
     let listener: std::sync::Arc<dyn UpdateListener> =
-        std::sync::Arc::new(BoundImListener(bob_events));
-    bob_im.register_update_listener(listener.clone()).unwrap();
+        std::sync::Arc::new(BoundImListener(sender_events));
+    sender_im
+        .register_update_listener(listener.clone())
+        .unwrap();
     assert!(consumer.consume_once_async(32).await > 0);
     let received = tokio::time::timeout(std::time::Duration::from_secs(5), async {
         loop {
-            if let SdkUpdate::NewMessage { message } = bob_incoming.recv().await.unwrap() {
-                if message.from_id == alice_id {
+            if let SdkUpdate::NewMessage { message } = sender_incoming.recv().await.unwrap() {
+                if message.from_id == recipient_id {
                     break message;
                 }
             }
         }
     })
     .await
-    .expect("online PUSH delivers Alice's message event to Bob");
-    assert_eq!(received.message_text.as_deref(), Some("online-from-alice"));
-    bob_im.unregister_update_listener(&listener).unwrap();
+    .expect("online PUSH delivers the recipient's message event to the sender");
+    assert_eq!(
+        received.message_text.as_deref(),
+        Some("online-from-recipient")
+    );
+    sender_im.unregister_update_listener(&listener).unwrap();
 
-    let directory = alice.namespace().file_dir(alice_sdk.storage_root());
+    let directory = recipient.namespace().file_dir(recipient_sdk.storage_root());
     let path = directory
         .read_dir()
         .unwrap()
@@ -2902,17 +3000,23 @@ async fn verify_bound_app_messages(
         .find(|path| path.extension().is_some_and(|ext| ext == "sqlite3"))
         .unwrap();
     let store =
-        RusqliteUpdatesStorage::open_with_app_id(path.to_str().unwrap(), alice_scope.app_id)
+        RusqliteUpdatesStorage::open_with_app_id(path.to_str().unwrap(), recipient_scope.app_id)
             .unwrap();
     let online = tokio::time::timeout(std::time::Duration::from_secs(5), async {
         loop {
             let rows = store
-                .read_envelope_history_records(&alice_scope, bob_id, bob_seq..=bob_seq + 1, 2, true)
+                .read_envelope_history_records(
+                    &recipient_scope,
+                    sender_id,
+                    sender_seq..=sender_seq + 1,
+                    2,
+                    true,
+                )
                 .await
                 .unwrap();
             if rows.len() == 2 {
                 break store
-                    .get_envelope_sync_state(&alice_scope)
+                    .get_envelope_sync_state(&recipient_scope)
                     .await
                     .unwrap()
                     .unwrap();
@@ -2923,37 +3027,45 @@ async fn verify_bound_app_messages(
     .await
     .expect("online PUSH commits both messages in the local account store");
 
-    alice_im.runtime().unwrap().disconnect().await.unwrap();
-    wait_for_readiness_event(&mut alice_events, Connection::Offline, Im::Recovering).await;
-    assert_eq!(bob.readiness().unwrap().im, Im::CaughtUp);
+    let interrupted = interrupt.map(|(link, conn)| (link.cut(&recipient_im), conn));
+    if interrupted.is_none() {
+        recipient_im.runtime().unwrap().disconnect().await.unwrap();
+    }
+    wait_for_readiness_event(&mut recipient_events, Connection::Offline, Im::Recovering).await;
+    assert_eq!(sender.readiness().unwrap().im, Im::CaughtUp);
     for index in 1..=5 {
-        let receipt = bob_im
+        let receipt = sender_im
             .send(request(1000 + index, &format!("offline-{index}")))
             .await
             .unwrap();
         assert!(!receipt.results[0].duplicate);
         assert_eq!(
             receipt.results[0].key.as_ref().unwrap().conv_seq,
-            bob_seq + 1 + index
+            sender_seq + 1 + index
         );
     }
     assert!(consumer.consume_once_async(32).await > 0);
     assert_eq!(
         store
-            .get_envelope_sync_state(&alice_scope)
+            .get_envelope_sync_state(&recipient_scope)
             .await
             .unwrap()
             .unwrap(),
         online
     );
 
-    let recovered = alice.im().await.unwrap();
-    assert!(!std::sync::Arc::ptr_eq(&recovered, &alice_im));
-    assert_eq!(scope(&recovered), alice_scope);
-    wait_for_readiness_event(&mut alice_events, Connection::Online, Im::CaughtUp).await;
-    let positions = bob_seq + 2..=bob_seq + 6;
+    let resumed = interrupted.is_some();
+    let recovered = if let Some((probe, conn)) = interrupted {
+        verify_bound_app_resume(recipient, probe, conn).await
+    } else {
+        recipient.im().await.unwrap()
+    };
+    assert!(!std::sync::Arc::ptr_eq(&recovered, &recipient_im));
+    assert_eq!(scope(&recovered), recipient_scope);
+    wait_for_readiness_event(&mut recipient_events, Connection::Online, Im::CaughtUp).await;
+    let positions = sender_seq + 2..=sender_seq + 6;
     let rows = store
-        .read_envelope_history_records(&alice_scope, bob_id, positions, 5, true)
+        .read_envelope_history_records(&recipient_scope, sender_id, positions, 5, true)
         .await
         .unwrap();
     assert_eq!(
@@ -2962,12 +3074,15 @@ async fn verify_bound_app_messages(
         "difference persisted the five offline messages before history"
     );
     let cursor = store
-        .get_envelope_sync_state(&alice_scope)
+        .get_envelope_sync_state(&recipient_scope)
         .await
         .unwrap()
         .unwrap();
     assert_eq!(cursor.pts, online.pts + 5);
     assert!(cursor.seq >= online.seq);
+    if resumed {
+        verify_bound_app_resume_renewal(&recovered).await;
+    }
     let history = recovered
         .history(MessagesGetHistoryRequest {
             conversation: Some(conversation),
@@ -2992,6 +3107,13 @@ async fn verify_bound_app_messages(
         })
         .collect();
     assert_eq!(offline, ["5", "4", "3", "2", "1"]);
+    if resumed {
+        println!(
+            "APP_IM_RESUME_DIFFERENCE_PASS online_messages=2 offline_messages={} pts_delta={}",
+            rows.len(),
+            cursor.pts - online.pts,
+        );
+    }
 }
 
 /// Persists three offline submissions and dispatches each exactly once after reconnecting.

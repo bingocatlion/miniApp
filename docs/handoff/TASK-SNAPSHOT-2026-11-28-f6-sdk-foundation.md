@@ -251,3 +251,9 @@
 
 - RED 在真实 WSS 断链后复现同一票据重新认证但未兑换恢复令牌。续期补测复现旧会话只剩 70 秒，新运行时仍按新凭据寿命计时。GREEN 通过 PG17 原恢复记录兑换，核对新 Noise 通道的账号和设备、提前续期回执及 `Online/CaughtUp`。协议测试验证跨账号重开时 msg3 只发送新凭据。
 - Wire2 客户端 264 项、原生 SDK 1,316 项和 CI 单线程配置下 PG17 合同 19 项通过。WASM IM 编译通过。F6 9.3 的正式回执依赖 F5 6.2 预发。 [问题记录](../bugfix/BugFix-20261128-im-app-wire2-resume.md)
+
+## 2026-11-28 · Wire2 恢复后的离线差量
+
+- 两名种子账号通过 `AppSession.im()` 完成线上互发。TCP 转发器只切断收件端，发件端保持在线并提交五条有连续会话序号的消息。离线期间收件端 SQLite 游标保持原位。
+- 同一票据兑换原恢复令牌并收到 `CaughtUp` 后，立即读取 SQLite 得到五条连续记录及 PTS 增量 5。历史读取验证倒序与去重，临近到期的恢复会话续期合同继续通过。F5 8.1 和 F6 9.5 的预发证据继续跟踪。
+- CI 单线程配置下 PG17 合同 19 项通过，两项长连专项仍按原配置单独运行。回执为 `APP_IM_RESUME_DIFFERENCE_PASS online_messages=2 offline_messages=5 pts_delta=5`。F5、F6 OpenSpec 严格校验通过。

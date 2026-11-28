@@ -454,6 +454,8 @@ Rust 宿主需要显式选择加密模式时，可调用 `session.im_with_encryp
 
 网络中断后，同一票据调用 `session.im()` 时，SDK 重新向 Auth 取凭据。应用、账号、设备和 Noise 密钥匹配时，新握手带上一次性的 Wire2 恢复令牌及 PUSH 位置。恢复成功后，首次续期以网关确认的旧会话到期时间为准。恢复令牌过期时，网关使用同次握手附带的新凭据认证。显式断开后的下一次调用走完整认证。
 
+本地断链合同 `should_resume_bound_app_im_after_bearer_loss` 在真实 WSS、OAuth 与 PG17 上切断收件端连接，继续保留发件端。收件端重新上线并报告 `CaughtUp` 后，测试直接读取 SQLite，核对连续五条离线消息和 PTS 差值。`APP_IM_RESUME_DIFFERENCE_PASS` 是成功回执。
+
 `AppSession::readiness()` 分开报告连接和 IM 同步状态。连接认证后为 `Online`，当前连接首轮差量入库前为 `Syncing`，提交后为 `CaughtUp`。连接关闭后，同一票据重新获取 IM 运行时可以恢复同步。宿主可用 `catch_up()` 调度新一轮差量，用 `register_update_listener` 接收已提交的消息事件和差量事件，并用 `unregister_update_listener` 解除订阅。获得新运行时后重新注册监听器。
 
 `AppSession::subscribe_readiness()` 为当前绑定与启动票据提供就绪事件。宿主用 `current()` 读取初始快照，用 `next()` 等待不同的快照。事件序列化为 `{"kind":"readiness","vector":{…}}`，可用在 `MPUpdate.onEvent` 的 payload。相邻变化可以合并为最新快照。网络断开、重连和差量提交沿用同一票据的订阅。解绑、票据关闭或到期会唤醒等待，并返回该会话对应的失效错误。
@@ -474,7 +476,7 @@ cargo test --locked -p mp-server --no-default-features \
   should_keep_bound_app_im_ready_for_twenty_minutes -- --ignored --exact --nocapture
 ```
 
-`send` 使用在线 Wire2 v2 批量发送，调用方为每条消息提供非零 `random_id`，重试同一消息时复用该 ID。密封消息返回 9012。`history` 读取 PLAIN 私聊的本地覆盖区间，缺页时向网关取回。
+`send` 使用在线 Wire2 v2 批量发送。宿主等待 `CaughtUp` 再发送，网关在同步基线建立前返回 `428 SYNC_BASELINE_REQUIRED`。调用方为每条消息提供非零 `random_id`，重试同一消息时复用该 ID。密封消息返回 9012。`history` 读取 PLAIN 私聊的本地覆盖区间，缺页时向网关取回。
 
 ```rust,ignore
 let im = session.im().await?;
