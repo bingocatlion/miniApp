@@ -198,6 +198,8 @@ E2E_TEST_USERNAME="$file_test_username" E2E_TEST_PASSWORD="$file_test_password" 
 
 Chrome 使用真实账号登录。测试代理转发到文件服务，在第二片上传完成后暂留响应。新页面挂接同一 IndexedDB，走原会话并补传未确认分片。用例检查文件与会话身份、真实服务的分片返回码，以及鉴权下载的逐字节内容。
 
+验证浏览器直传时，另设 `MP_TEST_FILE_BACKEND_S3_ORIGIN` 为隔离对象存储的浏览器可达 origin。文件服务采用 `direct_s3`，将 `APP__FILESYSTEM__UPLOAD__PART_SIZE` 设为 `5242880`，沿用 1 字节分片阈值。对象存储允许测试页面的跨源 PUT 并暴露 `ETag`。用例把第一批 URL 有效期缩短至 4 秒，核对原第二片 URL 确实返回 403，浏览器只刷新第 2、3 片。最后从真实文件服务下载 10,485,762 字节并核对 SHA-256。
+
 ## 10. E2E 旅程
 
 | ID | 控制台 / 端 | 旅程 | 对应前端旅程（`frontend/consoles.md` §13.3） |
