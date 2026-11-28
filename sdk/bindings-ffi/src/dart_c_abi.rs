@@ -2836,7 +2836,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_file_manager_probe_cached_file_json(
         Ok(value) => value,
         Err(code) => return code,
     };
-    match manager.probe_cached_file_json(file_id, variant_json) {
+    match futures::executor::block_on(manager.probe_cached_file_json(file_id, variant_json)) {
         Ok(value) => write_c_string(value, result),
         Err(error) => map_error(error),
     }
@@ -2861,7 +2861,11 @@ pub unsafe extern "C" fn mp_sdk_ffi_file_manager_get_or_download_cached_file_jso
         Ok(value) => value,
         Err(code) => return code,
     };
-    match manager.get_or_download_cached_file_json(file_id, options_json, None) {
+    match futures::executor::block_on(manager.get_or_download_cached_file_json(
+        file_id,
+        options_json,
+        None,
+    )) {
         Ok(value) => write_c_string(value, result),
         Err(error) => map_error(error),
     }
@@ -2891,7 +2895,12 @@ pub unsafe extern "C" fn mp_sdk_ffi_file_manager_get_or_download_cached_variant_
         Ok(value) => value,
         Err(code) => return code,
     };
-    match manager.get_or_download_cached_variant_json(file_id, variant_json, options_json, None) {
+    match futures::executor::block_on(manager.get_or_download_cached_variant_json(
+        file_id,
+        variant_json,
+        options_json,
+        None,
+    )) {
         Ok(value) => write_c_string(value, result),
         Err(error) => map_error(error),
     }
@@ -3151,7 +3160,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_file_manager_remove_cached_variant_json(
         Ok(value) => value,
         Err(code) => return code,
     };
-    match manager.remove_cached_variant_json(file_id, variant_json) {
+    match futures::executor::block_on(manager.remove_cached_variant_json(file_id, variant_json)) {
         Ok(()) => SDK_ERROR_NONE,
         Err(error) => map_error(error),
     }
@@ -3170,7 +3179,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_file_manager_remove_cached_file_family(
         Ok(value) => value,
         Err(code) => return code,
     };
-    match manager.remove_cached_file_family(file_id) {
+    match futures::executor::block_on(manager.remove_cached_file_family(file_id)) {
         Ok(()) => SDK_ERROR_NONE,
         Err(error) => map_error(error),
     }
@@ -3185,7 +3194,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_file_manager_reconcile_cache_index_json(
         Ok(value) => value,
         Err(code) => return code,
     };
-    match manager.reconcile_cache_index_json() {
+    match futures::executor::block_on(manager.reconcile_cache_index_json()) {
         Ok(value) => write_c_string(value, result),
         Err(error) => map_error(error),
     }
@@ -3369,14 +3378,16 @@ pub unsafe extern "C" fn mp_sdk_ffi_file_manager_set_download_concurrency(
 #[no_mangle]
 pub unsafe extern "C" fn mp_sdk_ffi_file_manager_clear_cache(manager: *mut FileManager) {
     if let Ok(manager) = file_manager_arc(manager) {
-        manager.clear_cache();
+        manager.executor().clone().spawn(async move {
+            manager.clear_cache().await;
+        });
     }
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn mp_sdk_ffi_file_manager_get_cache_size(manager: *mut FileManager) -> u64 {
     file_manager_arc(manager)
-        .map(|manager| manager.get_cache_size())
+        .map(|manager| futures::executor::block_on(manager.get_cache_size()))
         .unwrap_or(0)
 }
 

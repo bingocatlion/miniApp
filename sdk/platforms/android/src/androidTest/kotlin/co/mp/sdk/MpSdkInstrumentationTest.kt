@@ -5,6 +5,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import co.mp.sdk.media.nativecompressor.MpNativeVideoCompressor
+import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -55,7 +56,7 @@ class MpSdkInstrumentationTest {
     }
 
     @Test
-    fun testFileManagerUsesCurrentGeneratedConstructors() {
+    fun testFileManagerUsesCurrentGeneratedConstructors() = runBlocking {
         val authManager = AuthManager("https://api.example.com")
         assertNotNull(authManager)
 

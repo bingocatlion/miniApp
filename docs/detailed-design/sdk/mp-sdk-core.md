@@ -350,6 +350,8 @@ UniFFI `FileManager` 的队列变更在实例上执行完整的持久化步骤�
 
 高层 FileManager 兼容上传通过实例的文件协议执行器运行。直接上传可保存本地元数据，批量上传顺序与输入一致。已有会话的 `resumeUpload` 更新服务端分片进度，需要重传数据的场景使用文件资源或传输队列。Swift 可调用 `try await fileManager.uploadLargeFile(fileData: data, filename: name, progressListener: nil)`。
 
+原生缓存控制和查询提供异步入口。查找或下载缺失文件由实例的本地协议执行器处理，清理和索引对账在实例上完成后返回。Swift 可用 `await fileManager.clearCache()` 清理，再通过 `await fileManager.getCacheSize()` 获取总大小。按文件 ID 移除兼容记录用 `clearCacheForFile`，清理持久化原件及派生文件用 `removeCachedFileFamily`。
+
 ## 8. 凭据提供者与命名空间
 
 ```rust

@@ -249,7 +249,7 @@ class SDKViewModel: ObservableObject {
             messagingClient.setMessageListener(listener: messageListener)
             messagingClient.setConnectionStateListener(listener: connectionListener)
             
-            updateCacheSize()
+            Task { await updateCacheSize() }
             statusMessage = "SDK initialized successfully"
             
         } catch {
@@ -342,14 +342,14 @@ class SDKViewModel: ObservableObject {
         }
     }
     
-    func clearCache() {
-        fileManager?.clearCache()
-        updateCacheSize()
+    func clearCache() async {
+        await fileManager?.clearCache()
+        await updateCacheSize()
         statusMessage = "Cache cleared"
     }
     
-    private func updateCacheSize() {
-        cacheSize = fileManager?.getCacheSize() ?? 0
+    private func updateCacheSize() async {
+        cacheSize = await fileManager?.getCacheSize() ?? 0
     }
 
     func prepareLocalCacheDemo() async {

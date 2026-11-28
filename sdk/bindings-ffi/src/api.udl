@@ -1196,20 +1196,23 @@ interface FileManager {
         ProgressListener? progress_listener
     );
     
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void delete_multiple_files(sequence<string> file_ids);
     
     // Cache management
+    [Async]
     void clear_cache();
+    [Async]
     void clear_cache_for_file(string file_id);
+    [Async]
     u64 get_cache_size();
     u64 get_cache_limit();
     void set_cache_limit(u64 limit);
     
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void optimize_cache();
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void set_cache_cleanup_policy(
         u64 max_size_bytes,
         u64 target_size_bytes,
@@ -1217,16 +1220,16 @@ interface FileManager {
         u32 keep_recent_files
     );
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     u64 apply_cache_cleanup_policy();
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     string get_cache_stats_report_json();
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     string reconcile_cache_index_json();
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     string search_cached_files_json(
         string? keyword,
         string? bucket,
@@ -1236,20 +1239,20 @@ interface FileManager {
         u32 limit
     );
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     string probe_cached_file_json(
         string file_id,
         string? variant_json
     );
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     string get_or_download_cached_file_json(
         string file_id,
         string? options_json,
         ProgressListener? progress_listener
     );
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     string get_or_download_cached_variant_json(
         string file_id,
         string variant_json,
@@ -1257,23 +1260,23 @@ interface FileManager {
         ProgressListener? progress_listener
     );
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void remove_cached_variant_json(
         string file_id,
         string variant_json
     );
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void remove_cached_file_family(string file_id);
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     string crop_cached_image(
         string file_id,
         u32 target_width,
         u32 target_height
     );
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     string compress_cached_image(
         string file_id,
         u8 quality
@@ -1336,19 +1339,23 @@ interface FileManager {
     [Throws=SdkError]
     void cancel_media_task(string task_id);
     
+    [Async]
     sequence<FileInfo> get_cached_files();
     
     // Synchronization
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void sync_with_server();
     
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void sync_file(string file_id);
     
+    [Async]
     boolean is_file_synced(string file_id);
     
     // Statistics and monitoring
+    [Async]
     StorageStats get_storage_stats();
+    [Async]
     NetworkStats get_network_stats();
     
     // Configuration

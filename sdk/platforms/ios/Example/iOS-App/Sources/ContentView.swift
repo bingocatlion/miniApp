@@ -210,7 +210,7 @@ struct FileOperationsSection: View {
                 
                 HStack {
                     Button("Clear Cache") {
-                        viewModel.clearCache()
+                        Task { await viewModel.clearCache() }
                     }
                     .buttonStyle(.bordered)
                     

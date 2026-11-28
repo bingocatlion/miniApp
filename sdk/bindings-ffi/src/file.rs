@@ -2148,51 +2148,52 @@ impl FileManager {
         convert_result(result)
     }
 
-    /// Delete multiple files
-    pub fn delete_multiple_files(&self, file_ids: Vec<String>) -> FfiResult<()> {
+    /// Removes multiple compatibility cache records.
+    pub async fn delete_multiple_files(&self, file_ids: Vec<String>) -> FfiResult<()> {
         if file_ids.is_empty() {
             return Ok(());
         }
-        let cached_files = Arc::clone(&self.cached_files);
-        let synced_files = Arc::clone(&self.synced_files);
-        self.executor().block_on(async move {
-            let mut cache = cached_files.write().await;
-            let mut synced = synced_files.write().await;
-            for file_id in file_ids {
-                cache.remove(&file_id);
-                synced.remove(&file_id);
-            }
-            Ok(())
-        })
+        let mut cache = self.cached_files.write().await;
+        let mut synced = self.synced_files.write().await;
+        for file_id in file_ids {
+            cache.remove(&file_id);
+            synced.remove(&file_id);
+        }
+        Ok(())
     }
 
-    /// Clear the file cache
-    pub fn clear_cache(&self) {
+    /// Clears the core cache and local compatibility records before returning.
+    pub async fn clear_cache(&self) {
         let inner = Arc::clone(&self.inner);
         let cached_files = Arc::clone(&self.cached_files);
         let synced_files = Arc::clone(&self.synced_files);
-        self.executor().spawn(async move {
-            let _ = inner.clear_cache().await;
-            cached_files.write().await.clear();
-            synced_files.write().await.clear();
-        });
+        let _ = self
+            .runtime
+            .run_to_completion(async move {
+                let _ = inner.clear_cache().await;
+                let mut cached = cached_files.write().await;
+                let mut synced = synced_files.write().await;
+                cached.clear();
+                synced.clear();
+            })
+            .await;
     }
 
-    /// Clear cache for specific file
-    pub fn clear_cache_for_file(&self, file_id: String) {
-        let cached_files = Arc::clone(&self.cached_files);
-        let synced_files = Arc::clone(&self.synced_files);
-        self.executor().block_on(async move {
-            cached_files.write().await.remove(&file_id);
-            synced_files.write().await.remove(&file_id);
-        });
+    /// Removes the compatibility cache record for a file.
+    pub async fn clear_cache_for_file(&self, file_id: String) {
+        let mut cached = self.cached_files.write().await;
+        let mut synced = self.synced_files.write().await;
+        cached.remove(&file_id);
+        synced.remove(&file_id);
     }
 
-    /// Get current cache size
-    pub fn get_cache_size(&self) -> u64 {
+    /// Returns the total size of the in-memory and persistent caches.
+    pub async fn get_cache_size(&self) -> u64 {
         let inner = Arc::clone(&self.inner);
-        self.executor()
-            .block_on(async move { inner.get_cache_size().await })
+        self.runtime
+            .run(async move { inner.get_cache_size().await })
+            .await
+            .unwrap_or_default()
     }
 
     /// Get cache limit
@@ -2208,39 +2209,40 @@ impl FileManager {
         self.cache_limit.store(limit, Ordering::Relaxed);
     }
 
-    /// Optimize cache
-    pub fn optimize_cache(&self) -> FfiResult<()> {
+    /// Prunes compatibility records to the configured limit and applies the core cache policy.
+    pub async fn optimize_cache(&self) -> FfiResult<()> {
         let inner = Arc::clone(&self.inner);
         let cached_files = Arc::clone(&self.cached_files);
         let limit = self.cache_limit.load(Ordering::Relaxed);
-        self.executor().block_on(async move {
-            let mut files = cached_files.write().await;
-            let mut entries: Vec<(String, FileInfo)> = files
-                .iter()
-                .map(|(file_id, info)| (file_id.clone(), info.clone()))
-                .collect();
-            entries.sort_by(|(_, left), (_, right)| right.created_at.cmp(&left.created_at));
+        self.runtime
+            .run_to_completion(async move {
+                let mut files = cached_files.write().await;
+                let mut entries: Vec<(String, FileInfo)> = files
+                    .iter()
+                    .map(|(file_id, info)| (file_id.clone(), info.clone()))
+                    .collect();
+                entries.sort_by(|(_, left), (_, right)| right.created_at.cmp(&left.created_at));
 
-            let mut kept = HashMap::new();
-            let mut used = 0u64;
-            for (file_id, info) in entries {
-                if used.saturating_add(info.size) > limit {
-                    continue;
+                let mut kept = HashMap::new();
+                let mut used = 0u64;
+                for (file_id, info) in entries {
+                    if used.saturating_add(info.size) > limit {
+                        continue;
+                    }
+                    used = used.saturating_add(info.size);
+                    kept.insert(file_id, info);
                 }
-                used = used.saturating_add(info.size);
-                kept.insert(file_id, info);
-            }
 
-            *files = kept;
-            let _ = inner.enforce_cache_cleanup_policy().await;
-            Ok(())
-        })
+                *files = kept;
+                let _ = inner.enforce_cache_cleanup_policy().await;
+            })
+            .await
     }
 
     /// Configure cache cleanup policy.
     ///
     /// strategy: 0=LeastRecentlyUsed, 1=OldestFirst, 2=LargestFirst, 3=LeastActiveScene
-    pub fn set_cache_cleanup_policy(
+    pub async fn set_cache_cleanup_policy(
         &self,
         max_size_bytes: u64,
         target_size_bytes: u64,
@@ -2248,47 +2250,51 @@ impl FileManager {
         keep_recent_files: u32,
     ) -> FfiResult<()> {
         let inner = Arc::clone(&self.inner);
-        self.executor().block_on(async move {
-            let policy = CoreFileCacheCleanupPolicy {
-                max_size_bytes,
-                target_size_bytes,
-                strategy: cleanup_strategy_from_i32(strategy),
-                keep_recent_files: keep_recent_files as usize,
-            };
-            inner.set_cache_cleanup_policy(policy).await;
-            Ok(())
-        })
+        self.runtime
+            .run_to_completion(async move {
+                let policy = CoreFileCacheCleanupPolicy {
+                    max_size_bytes,
+                    target_size_bytes,
+                    strategy: cleanup_strategy_from_i32(strategy),
+                    keep_recent_files: keep_recent_files as usize,
+                };
+                inner.set_cache_cleanup_policy(policy).await;
+            })
+            .await
     }
 
     /// Execute cache cleanup policy and return deleted file count.
-    pub fn apply_cache_cleanup_policy(&self) -> FfiResult<u64> {
+    pub async fn apply_cache_cleanup_policy(&self) -> FfiResult<u64> {
         let inner = Arc::clone(&self.inner);
-        self.executor().block_on(async move {
-            let deleted = convert_result(inner.enforce_cache_cleanup_policy().await)?;
-            Ok(deleted as u64)
-        })
+        let result = self
+            .runtime
+            .run_to_completion(async move { inner.enforce_cache_cleanup_policy().await })
+            .await?;
+        convert_result(result).map(|deleted| deleted as u64)
     }
 
     /// Get rich cache statistics as JSON.
-    pub fn get_cache_stats_report_json(&self) -> FfiResult<String> {
+    pub async fn get_cache_stats_report_json(&self) -> FfiResult<String> {
         let inner = Arc::clone(&self.inner);
-        self.executor().block_on(async move {
-            let report = convert_result(inner.get_cache_stats_report().await)?;
-            serde_json::to_string(&report).map_err(|_| crate::error::SdkError::SerializationError)
-        })
+        let result = self
+            .runtime
+            .run(async move { inner.get_cache_stats_report().await })
+            .await?;
+        to_json_string(&convert_result(result)?)
     }
 
     /// Reconcile cache index with physical cache files and return a JSON report.
-    pub fn reconcile_cache_index_json(&self) -> FfiResult<String> {
+    pub async fn reconcile_cache_index_json(&self) -> FfiResult<String> {
         let inner = Arc::clone(&self.inner);
-        self.executor().block_on(async move {
-            let report = convert_result(inner.reconcile_cache_index().await)?;
-            serde_json::to_string(&report).map_err(|_| crate::error::SdkError::SerializationError)
-        })
+        let result = self
+            .runtime
+            .run_to_completion(async move { inner.reconcile_cache_index().await })
+            .await?;
+        to_json_string(&convert_result(result)?)
     }
 
     /// Search cached files and return compact JSON result.
-    pub fn search_cached_files_json(
+    pub async fn search_cached_files_json(
         &self,
         keyword: Option<String>,
         bucket: Option<String>,
@@ -2298,36 +2304,40 @@ impl FileManager {
         limit: u32,
     ) -> FfiResult<String> {
         let inner = Arc::clone(&self.inner);
-        self.executor().block_on(async move {
-            let query = CoreFileCacheSearchQuery {
-                keyword,
-                bucket,
-                domain,
-                scene_key,
-                mime_prefix,
-                limit: limit.max(1) as usize,
-            };
-            let hits = convert_result(inner.search_cached_files(query).await)?;
-            serde_json::to_string(&hits).map_err(|_| crate::error::SdkError::SerializationError)
-        })
+        let result = self
+            .runtime
+            .run(async move {
+                let query = CoreFileCacheSearchQuery {
+                    keyword,
+                    bucket,
+                    domain,
+                    scene_key,
+                    mime_prefix,
+                    limit: limit.max(1) as usize,
+                };
+                inner.search_cached_files(query).await
+            })
+            .await?;
+        to_json_string(&convert_result(result)?)
     }
 
     /// Probe the local cache by file_id and optional variant JSON.
-    pub fn probe_cached_file_json(
+    pub async fn probe_cached_file_json(
         &self,
         file_id: String,
         variant_json: Option<String>,
     ) -> FfiResult<String> {
         let inner = Arc::clone(&self.inner);
         let variant = parse_file_variant_spec_json(variant_json)?;
-        self.executor().block_on(async move {
-            let handle = convert_result(inner.probe_cached_file(&file_id, variant).await)?;
-            serde_json::to_string(&handle).map_err(|_| crate::error::SdkError::SerializationError)
-        })
+        let result = self
+            .runtime
+            .run(async move { inner.probe_cached_file(&file_id, variant).await })
+            .await?;
+        to_json_string(&convert_result(result)?)
     }
 
     /// Return a cached file handle, downloading and indexing the original file on cache miss.
-    pub fn get_or_download_cached_file_json(
+    pub async fn get_or_download_cached_file_json(
         &self,
         file_id: String,
         options_json: Option<String>,
@@ -2335,19 +2345,21 @@ impl FileManager {
     ) -> FfiResult<String> {
         let inner = Arc::clone(&self.inner);
         let options = parse_cache_lookup_options_json(options_json)?;
-        self.executor().block_on(async move {
-            let callback = progress_listener.map(|listener| ProgressListenerAdapter { listener });
-            let handle = convert_result(
+        let result = self
+            .runtime
+            .run_local(move || async move {
+                let callback =
+                    progress_listener.map(|listener| ProgressListenerAdapter { listener });
                 inner
                     .get_or_download_cached_file(&file_id, options, callback)
-                    .await,
-            )?;
-            serde_json::to_string(&handle).map_err(|_| crate::error::SdkError::SerializationError)
-        })
+                    .await
+            })
+            .await?;
+        to_json_string(&convert_result(result)?)
     }
 
     /// Return a cached derived variant, creating it from the downloaded original on cache miss.
-    pub fn get_or_download_cached_variant_json(
+    pub async fn get_or_download_cached_variant_json(
         &self,
         file_id: String,
         variant_json: String,
@@ -2358,19 +2370,21 @@ impl FileManager {
         let variant = parse_file_variant_spec_json(Some(variant_json))?
             .ok_or(crate::error::SdkError::InvalidInput)?;
         let options = parse_cache_lookup_options_json(options_json)?;
-        self.executor().block_on(async move {
-            let callback = progress_listener.map(|listener| ProgressListenerAdapter { listener });
-            let handle = convert_result(
+        let result = self
+            .runtime
+            .run_local(move || async move {
+                let callback =
+                    progress_listener.map(|listener| ProgressListenerAdapter { listener });
                 inner
                     .get_or_download_cached_variant(&file_id, variant, options, callback)
-                    .await,
-            )?;
-            serde_json::to_string(&handle).map_err(|_| crate::error::SdkError::SerializationError)
-        })
+                    .await
+            })
+            .await?;
+        to_json_string(&convert_result(result)?)
     }
 
     /// Remove a single cached variant for a source file.
-    pub fn remove_cached_variant_json(
+    pub async fn remove_cached_variant_json(
         &self,
         file_id: String,
         variant_json: String,
@@ -2378,42 +2392,50 @@ impl FileManager {
         let inner = Arc::clone(&self.inner);
         let variant = parse_file_variant_spec_json(Some(variant_json))?
             .ok_or(crate::error::SdkError::InvalidInput)?;
-        self.executor().block_on(async move {
-            convert_result(inner.remove_cached_variant(&file_id, variant).await)
-        })
+        let result = self
+            .runtime
+            .run_to_completion(async move { inner.remove_cached_variant(&file_id, variant).await })
+            .await?;
+        convert_result(result)
     }
 
     /// Remove the original cache entry and all derived variants for a source file.
-    pub fn remove_cached_file_family(&self, file_id: String) -> FfiResult<()> {
+    pub async fn remove_cached_file_family(&self, file_id: String) -> FfiResult<()> {
         let inner = Arc::clone(&self.inner);
-        self.executor().block_on(async move {
-            convert_result(inner.remove_cached_file_family(&file_id).await)
-        })
+        let result = self
+            .runtime
+            .run_to_completion(async move { inner.remove_cached_file_family(&file_id).await })
+            .await?;
+        convert_result(result)
     }
 
     /// Crop cached image by file_id and return local derived image path.
-    pub fn crop_cached_image(
+    pub async fn crop_cached_image(
         &self,
         file_id: String,
         target_width: u32,
         target_height: u32,
     ) -> FfiResult<String> {
         let inner = Arc::clone(&self.inner);
-        self.executor().block_on(async move {
-            convert_result(
+        let result = self
+            .runtime
+            .run(async move {
                 inner
                     .crop_cached_image(&file_id, target_width, target_height)
-                    .await,
-            )
-        })
+                    .await
+            })
+            .await?;
+        convert_result(result)
     }
 
     /// Compress cached image by file_id and return local derived image path.
-    pub fn compress_cached_image(&self, file_id: String, quality: u8) -> FfiResult<String> {
+    pub async fn compress_cached_image(&self, file_id: String, quality: u8) -> FfiResult<String> {
         let inner = Arc::clone(&self.inner);
-        self.executor().block_on(async move {
-            convert_result(inner.compress_cached_image(&file_id, quality).await)
-        })
+        let result = self
+            .runtime
+            .run(async move { inner.compress_cached_image(&file_id, quality).await })
+            .await?;
+        convert_result(result)
     }
 
     /// Return linked FFmpeg/media engine probe JSON.
@@ -2562,61 +2584,48 @@ impl FileManager {
             .block_on(async move { convert_result(inner.cancel_media_task(&task_id).await) })
     }
 
-    /// Get cached files
-    pub fn get_cached_files(&self) -> Vec<FileInfo> {
-        let cached_files = Arc::clone(&self.cached_files);
-        self.executor().block_on(async move {
-            let mut files: Vec<FileInfo> = cached_files.read().await.values().cloned().collect();
-            files.sort_by(|left, right| right.created_at.cmp(&left.created_at));
-            files
-        })
+    /// Lists compatibility cache records in reverse creation order.
+    pub async fn get_cached_files(&self) -> Vec<FileInfo> {
+        let mut files: Vec<FileInfo> = self.cached_files.read().await.values().cloned().collect();
+        files.sort_by(|left, right| right.created_at.cmp(&left.created_at));
+        files
     }
 
-    /// Sync with server
-    pub fn sync_with_server(&self) -> FfiResult<()> {
-        let cached_files = Arc::clone(&self.cached_files);
-        let synced_files = Arc::clone(&self.synced_files);
-        self.executor().block_on(async move {
-            let file_ids: Vec<String> = cached_files.read().await.keys().cloned().collect();
-            let mut synced = synced_files.write().await;
-            for file_id in file_ids {
-                synced.insert(file_id);
-            }
+    /// Marks the existing compatibility cache records as synced.
+    pub async fn sync_with_server(&self) -> FfiResult<()> {
+        let cached = self.cached_files.read().await;
+        self.synced_files
+            .write()
+            .await
+            .extend(cached.keys().cloned());
+        Ok(())
+    }
+
+    /// Marks a compatibility cache record as synced.
+    pub async fn sync_file(&self, file_id: String) -> FfiResult<()> {
+        let cached = self.cached_files.read().await;
+        if cached.contains_key(&file_id) {
+            self.synced_files.write().await.insert(file_id);
             Ok(())
-        })
+        } else {
+            Err(crate::error::SdkError::NotFound)
+        }
     }
 
-    /// Sync specific file
-    pub fn sync_file(&self, file_id: String) -> FfiResult<()> {
-        let cached_files = Arc::clone(&self.cached_files);
-        let synced_files = Arc::clone(&self.synced_files);
-        self.executor().block_on(async move {
-            if cached_files.read().await.contains_key(&file_id) {
-                synced_files.write().await.insert(file_id);
-                Ok(())
-            } else {
-                Err(crate::error::SdkError::NotFound)
-            }
-        })
+    /// Reports whether a compatibility cache record is marked as synced.
+    pub async fn is_file_synced(&self, file_id: String) -> bool {
+        self.synced_files.read().await.contains(&file_id)
     }
 
-    /// Check if file is synced
-    pub fn is_file_synced(&self, file_id: String) -> bool {
-        let synced_files = Arc::clone(&self.synced_files);
-        self.executor()
-            .block_on(async move { synced_files.read().await.contains(&file_id) })
-    }
-
-    /// Get storage statistics
-    pub fn get_storage_stats(&self) -> StorageStats {
-        let cached_files = Arc::clone(&self.cached_files);
+    /// Reports size and count for the cache and compatibility records.
+    pub async fn get_storage_stats(&self) -> StorageStats {
         let total_size = self.total_capacity;
-        let cache_size = self.get_cache_size();
-        let (used_size, file_count) = self.executor().block_on(async move {
-            let files = cached_files.read().await;
+        let cache_size = self.get_cache_size().await;
+        let (used_size, file_count) = {
+            let files = self.cached_files.read().await;
             let used = files.values().map(|info| info.size).sum::<u64>();
             (used, files.len() as u32)
-        });
+        };
         let available_size = total_size.saturating_sub(used_size);
         let usage_percentage = if total_size == 0 {
             0.0
@@ -2635,26 +2644,23 @@ impl FileManager {
         }
     }
 
-    /// Get network statistics
-    pub fn get_network_stats(&self) -> NetworkStats {
-        let network_state = Arc::clone(&self.network_state);
-        self.executor().block_on(async move {
-            let state = network_state.lock().await;
-            let average_response_time_ms = if state.response_samples == 0 {
-                0.0
-            } else {
-                state.total_response_time_ms / f64::from(state.response_samples)
-            };
-            NetworkStats {
-                bytes_sent: state.bytes_sent,
-                bytes_received: state.bytes_received,
-                requests_sent: state.requests_sent,
-                requests_received: state.requests_received,
-                failed_requests: state.failed_requests,
-                average_response_time_ms,
-                last_activity_at: state.last_activity_at,
-            }
-        })
+    /// Reports network statistics for the compatibility transfer methods.
+    pub async fn get_network_stats(&self) -> NetworkStats {
+        let state = self.network_state.lock().await;
+        let average_response_time_ms = if state.response_samples == 0 {
+            0.0
+        } else {
+            state.total_response_time_ms / f64::from(state.response_samples)
+        };
+        NetworkStats {
+            bytes_sent: state.bytes_sent,
+            bytes_received: state.bytes_received,
+            requests_sent: state.requests_sent,
+            requests_received: state.requests_received,
+            failed_requests: state.failed_requests,
+            average_response_time_ms,
+            last_activity_at: state.last_activity_at,
+        }
     }
 
     /// Set chunk size
@@ -2775,6 +2781,7 @@ mod tests {
     use mp_sdk_core::errors::SdkError as CoreRuntimeError;
     use mp_sdk_core::group_channel_session::SessionRpcTransport;
     use prost::Message;
+    use std::path::Path;
     use std::sync::Mutex as StdMutex;
 
     struct MockFfiCompositionProcessor;
@@ -3357,6 +3364,86 @@ mod tests {
         assert_eq!((state.requests_sent, state.requests_received), (2, 2));
         drop(state);
         assert_eq!(files.recent_operations.read().await.len(), 2);
+    }
+
+    /// A foreign task can inspect and clean an isolated on-disk cache.
+    #[tokio::test]
+    async fn should_manage_file_cache_from_a_foreign_executor() {
+        let (client, _) = file_rpc_fixture().await;
+        let directory = tempfile::tempdir().unwrap();
+        let core = CoreFileManager::new_with_storage_path(
+            client.inner().as_ref().clone(),
+            Some(directory.path().to_string_lossy().into_owned()),
+        )
+        .await
+        .unwrap();
+        let mut files = tokio::task::spawn_blocking(move || FileManager::new(Arc::new(client)))
+            .await
+            .unwrap()
+            .unwrap();
+        files.inner = Arc::new(core);
+        let file_id = "ffi-async-cache-original".to_owned();
+        files.download_file(file_id.clone(), None).await.unwrap();
+
+        let handle = files
+            .probe_cached_file_json(file_id.clone(), None)
+            .await
+            .unwrap();
+        let handle: serde_json::Value = serde_json::from_str(&handle).unwrap();
+        let local_path = handle["local_path"].as_str().unwrap();
+        assert_eq!(tokio::fs::read(local_path).await.unwrap(), b"abc");
+        let hits = files
+            .search_cached_files_json(Some(file_id.clone()), None, None, None, None, 1)
+            .await
+            .unwrap();
+        let hits: serde_json::Value = serde_json::from_str(&hits).unwrap();
+        assert_eq!(hits[0]["file_id"], file_id);
+        assert_eq!(files.get_cached_files().await[0].id, file_id);
+        assert_eq!(files.get_storage_stats().await.file_count, 1);
+        assert_eq!(files.get_network_stats().await.bytes_received, 3);
+        assert!(files.is_file_synced(file_id.clone()).await);
+        assert!(files.get_cache_size().await >= 3);
+        let report = files.get_cache_stats_report_json().await.unwrap();
+        let report: serde_json::Value = serde_json::from_str(&report).unwrap();
+        assert_eq!(report["total_files"], 1);
+        assert_eq!(report["total_size_bytes"], 3);
+        let original = files
+            .get_or_download_cached_variant_json(
+                file_id.clone(),
+                r#"{"kind":"original"}"#.into(),
+                None,
+                None,
+            )
+            .await
+            .unwrap();
+        let original: serde_json::Value = serde_json::from_str(&original).unwrap();
+        assert_eq!(original["local_path"], local_path);
+        files
+            .delete_multiple_files(vec![file_id.clone()])
+            .await
+            .unwrap();
+        assert!(files.get_cached_files().await.is_empty());
+        assert!(!files.is_file_synced(file_id.clone()).await);
+        assert!(Path::new(local_path).is_file());
+
+        files.set_cache_cleanup_policy(2, 0, 2, 0).await.unwrap();
+        assert_eq!(files.apply_cache_cleanup_policy().await.unwrap(), 1);
+        assert!(!Path::new(local_path).exists());
+        let downloaded = files
+            .get_or_download_cached_file_json(file_id.clone(), None, None)
+            .await
+            .unwrap();
+        let downloaded: serde_json::Value = serde_json::from_str(&downloaded).unwrap();
+        let downloaded_path = downloaded["local_path"].as_str().unwrap();
+        assert_eq!(tokio::fs::read(downloaded_path).await.unwrap(), b"abc");
+
+        files.clear_cache().await;
+        assert!(!Path::new(downloaded_path).exists());
+        assert_eq!(files.get_cache_size().await, 0);
+        assert_eq!(
+            files.probe_cached_file_json(file_id, None).await.unwrap(),
+            "null"
+        );
     }
 
     /// A foreign async caller can upload and download through the file RPC executor.
