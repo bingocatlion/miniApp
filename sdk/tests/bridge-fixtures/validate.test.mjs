@@ -92,6 +92,6 @@ test('executes both CLI entry points through a symlinked checkout path', t => {
   symlinkSync(fileURLToPath(new URL('./', import.meta.url)), alias, 'dir')
   const validate = execFileSync(process.execPath, [join(alias, 'validate.mjs')], { encoding: 'utf8' })
   const check = execFileSync(process.execPath, [join(alias, 'gen.mjs'), '--check'], { encoding: 'utf8' })
-  assert.match(validate, /bridge v1: 80 events/)
+  assert.match(validate, /bridge v1: 81 events/)
   assert.match(check, /bridge event artifacts are current/)
 })

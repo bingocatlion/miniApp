@@ -68,6 +68,7 @@ export const BRIDGE_EVENTS = [
     "MPIM.groupCreate",
     "MPIM.groupInvite",
     "MPIM.groupLeave",
+    "MPIM.groupOpen",
     "MPIM.watch",
     "MPIM.unwatch",
     "MPIM.onEvent",

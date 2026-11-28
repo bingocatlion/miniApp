@@ -361,3 +361,8 @@
 
 - RED 的媒体、P2P、埋点用例在显式桩上失败。GREEN 后媒体异步任务按宿主 ID 接收终态，取消时处理迟到的宿主任务；P2P 用连接 ID 发送、用 peer ID 断开，Web 本地返回 9012；埋点 `flush` 等待已发出的入队确认。
 - 二十项 Vitest、TypeScript 与 QuickJS 通过。该阶段覆盖 JS 映射和夹具中任务生命周期。F7 2.6 继续跟踪群会话打开的协议映射。 [调用契约](../detailed-design/sdk/miniapp-js-api.md)
+
+## 2026-11-28 · F7 2.6 群会话协议映射及公共入口验收
+
+- RED 中 `MPIM.groupOpen` 被识别为 9013 未知事件。将该操作加入共享目录并生成五端事件表后，默认 SDK 返回 `not_compiled`，使用 `im-group` 时返回 `not_implemented`。群会话 JS 夹具验证每次消息发送使用宿主签发的会话 ID。
+- 二十一项小程序 Vitest、十七项原生签名合约、`im-group` 构建的专用门控、QuickJS 和 Chrome 的 81 事件入口回归通过。公共 API 的无票据路径覆盖各模块，F7 2.6 完成。群会话实际签发及其他宿主处理器按剩余业务任务验收。 [任务](../../openspec/changes/f7-host-integration-harmony/tasks.md)

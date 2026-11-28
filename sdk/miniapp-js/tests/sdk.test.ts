@@ -11,6 +11,11 @@ it('keeps an ordinary JS-03 launch unavailable without invoking the extension br
   await expect(sdk.ready()).resolves.toMatchObject({ available: false, modules: [], capabilities: [] })
   expect(sdk.canIUse('auth.login')).toBe(false)
   await expect(sdk.auth.login()).rejects.toMatchObject({ code: 9012, errMsg: 'MPAuth.login:fail surface disabled' })
+  for (const result of await Promise.allSettled([
+    sdk.user.profile(), sdk.store.get('key'), sdk.file.download({ fileId: 'file' }), sdk.request({ url: 'https://example.invalid/' }),
+    sdk.im.open({ type: 'support' }), sdk.im.group.open('group'), sdk.p2p.discover(),
+    sdk.media.compressImage({ path: 'difile://tmp/input.png' }), sdk.track.flush(),
+  ])) expect(result).toMatchObject({ status: 'rejected', reason: { code: 9012 } })
   expect(extBridge).not.toHaveBeenCalled()
 })
 
@@ -86,6 +91,23 @@ it('scopes public IM send and history to the opened session and forwards typed a
   await expect(session.history()).resolves.toMatchObject({
     hasMore: false, items: [{ messageId: 'message_fixture', sessionId: session.sessionId }],
   })
+})
+
+it('uses a host-issued session ID for group conversations', async () => {
+  const im = catalog.modules.find(module => module.module === 'MPIM')!.events
+  const hello = im.find(event => event.event === '__hello')!.success
+  const extBridge = vi.fn<NonNullable<WxBridge['extBridge']>>(({ event, success }) => {
+    if (event === 'MPAuth.__hello') success({ ...hello, capabilities: ['im'] })
+    else success(im.find(entry => `MPIM.${entry.event}` === event)?.success)
+  })
+  const sdk = createMiniProgramSdk(() => ({ getLaunchOptionsSync: () => ({ query: { __mpa: catalog.envelope.appId, __mpt: 'group-launch' } }), extBridge }))
+  const session = await sdk.im.group.open('group_fixture')
+  expect(session.sessionId).toBe('mp_ses_group_fixture')
+  await session.send({ text: 'hello group' }, { clientMessageId: 'supplied-id' })
+  expect(extBridge.mock.calls[1][0]).toMatchObject({ event: 'MPIM.groupOpen', data: { group_id: 'group_fixture' } })
+  expect(extBridge.mock.calls[2][0]).toMatchObject({ event: 'MPIM.send', data: {
+    session_id: 'mp_ses_group_fixture', client_message_id: 'supplied-id',
+  } })
 })
 
 it('binds native P2P requests to the connection while keeping Web P2P unavailable', async () => {

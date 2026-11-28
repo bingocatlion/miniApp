@@ -1,6 +1,6 @@
 # @mp/miniapp-sdk
 
-小程序端 SDK 以 ES2017 为目标，生成 `dist/index.mjs`、`dist/index.cjs` 和类型声明。当前工作区版本提供环境发现、认证、用户资料、Store 与客服及通知会话入口。`wx-compat` 的安装由 F7 2.7 跟踪。 [API 规范](../../docs/detailed-design/sdk/miniapp-js-api.md)
+小程序端 SDK 以 ES2017 为目标，生成 `dist/index.mjs`、`dist/index.cjs` 和类型声明。公共入口包括环境发现、认证、资料、Store、IM、文件、媒体、受信请求、P2P 和埋点。各方法由宿主按当前应用能力和平台特性执行。`wx-compat` 的安装由 F7 2.7 跟踪。 [API 规范](../../docs/detailed-design/sdk/miniapp-js-api.md)
 
 ```sh
 pnpm --filter @mp/miniapp-sdk build

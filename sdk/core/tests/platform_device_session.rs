@@ -594,6 +594,29 @@ async fn should_use_the_host_virtual_file_prefix() {
     }
 }
 
+/// Recognizes the public group-open operation and applies the independent group feature gate.
+#[cfg(feature = "updates")]
+#[tokio::test]
+async fn should_gate_bridge_group_open_before_dispatch() {
+    let fixture = AppBindingFixture::new().await;
+    let ticket = fixture.authorize_with_capabilities(true, &["im"]).await;
+    let event = "MPIM.groupOpen";
+    let frame = json!({"__mp":{"v":1,"appId":fixture.app_id,"ticket":ticket,
+        "rid":"0193fc00-0000-7000-8000-000000000001"},"group_id":"group_fixture"});
+    let failure = fixture
+        .sdk
+        .bridge_invoke("MPIM", event, &frame.to_string(), Some(&fixture.app_id))
+        .unwrap_err()
+        .to_failure_body(event);
+    let reason = if cfg!(feature = "im-group") {
+        "not_implemented"
+    } else {
+        "not_compiled"
+    };
+    assert_eq!(failure["code"], 9012);
+    assert_eq!(failure["details"]["reason"], reason);
+}
+
 /// Compares all pending routes with the versioned fixture and checks the gate order.
 #[cfg(feature = "updates")]
 #[tokio::test]

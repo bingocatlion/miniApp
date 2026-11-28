@@ -257,6 +257,8 @@ interface ImDialog { sessionId: string; type: 'support'|'notify'|'group'; unread
 
 `clientMessageId` 缺省由 JS 壳生成 uuidv7，重试复用（`P-MSG-SEND`）。
 
+`im.group.open(groupId)` 使用 `MPIM.groupOpen`。桥将其纳入独立的 `im-group` 门控，宿主核验成员资格后返回 `session_id`。后续会话调用使用平台签发的 ID。
+
 ## 11. mp.p2p（仅 Native）
 
 ```ts

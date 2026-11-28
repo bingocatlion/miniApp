@@ -246,6 +246,7 @@ while let Some(event) = events.next().await {
 | `dialogs` | `{cursor?, limit?}` | `{items:[{session_id, unread, last_message}], next_cursor}` |
 | `markRead` / `close` | `{session_id, up_to?}` | `{}` |
 | `groupCreate` / `groupInvite` / `groupLeave` `[im-group]` | `{…}` | `{group_id}` |
+| `groupOpen` `[im-group]` | `{group_id}` | `{session_id}`（宿主确认成员资格后发行会话） |
 | `onEvent` | — | `{kind:"message", session_id, message}`、`{kind:"connection", state}`、`{kind:"read", …}` |
 
 失败：3800、3801、3802；E2EE 会话被租户禁用 → 1103。

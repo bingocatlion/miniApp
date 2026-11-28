@@ -251,6 +251,6 @@ test('routes the generated bridge catalog through Chrome and the dimina worker',
   await page.frameLocator('iframe').getByText('Web bridge handshake confirmed', { exact: true }).waitFor({ timeout: 10_000 })
   await verifyPublicSdk(page)
   const matrix = await verifyBridgeCatalog(page, { appId, ticket: fixture.ticket, virtualFilePrefix })
-  assert.equal(matrix.total, 80)
+  assert.equal(matrix.total, 81)
   t.diagnostic(`${matrix.worker} events through dimina worker, ${matrix.host} through the browser WASM host`)
 })

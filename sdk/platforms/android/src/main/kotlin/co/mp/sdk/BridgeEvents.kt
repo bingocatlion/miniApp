@@ -71,6 +71,7 @@ object BridgeEvents {
         "MPIM.groupCreate",
         "MPIM.groupInvite",
         "MPIM.groupLeave",
+        "MPIM.groupOpen",
         "MPIM.watch",
         "MPIM.unwatch",
         "MPIM.onEvent",

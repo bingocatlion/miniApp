@@ -42,6 +42,11 @@ export function createIm(runtime: SdkRuntime) {
       })
     },
     group: {
+      /** Opens a group using the host-issued session. */
+      async open(groupId: string) {
+        const { sessionId } = await runtime.invoke<{ sessionId: string }>('MPIM', 'groupOpen', { groupId })
+        return createSession(runtime, sessionId)
+      },
       /** Requests a new group with its display title and initial member IDs. */
       create: ({ title, members }: { title: string; members?: string[] }) =>
         runtime.invoke<{ groupId: string }>('MPIM', 'groupCreate', { name: title, memberIds: members }),

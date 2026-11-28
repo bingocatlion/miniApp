@@ -1,6 +1,6 @@
 # Bridge v1 fixtures
 
-`catalog.json` defines the 80 qualified events in bridge protocol §2 and §6. Each event contains its request parameters, a canonical success example, and references to named failure examples. The shared `envelope` supplies `__mp` for one-shot calls. The test that starts a container supplies its issued ticket when calling `materializeFixture`. For `onEvent`, the request is `null` because dimina does not pass subscription arguments. Stream errors use `type: error` and the subscription ID.
+`catalog.json` defines the 81 qualified events in bridge protocol §2 and §6. Each event contains its request parameters, a canonical success example, and references to named failure examples. The shared `envelope` supplies `__mp` for one-shot calls. The test that starts a container supplies its issued ticket when calling `materializeFixture`. For `onEvent`, the request is `null` because dimina does not pass subscription arguments. Stream errors use `type: error` and the subscription ID.
 
 `implemented` describes the handlers available in the Rust bridge today. Success examples for pending events document the intended wire contract. Module-level feature and capability apply in addition to any event-specific requirement. [Bridge protocol](../../../docs/detailed-design/sdk/ext-bridge-protocol.md)
 

@@ -71,6 +71,7 @@ pub static BRIDGE_EVENTS: &[BridgeEventSpec] = &[
     BridgeEventSpec { name: "MPIM.groupCreate", module: "MPIM", module_feature: Some("im"), event_feature: Some("im-group"), capabilities: &["im"], implemented: false, native_only: false, stream: false },
     BridgeEventSpec { name: "MPIM.groupInvite", module: "MPIM", module_feature: Some("im"), event_feature: Some("im-group"), capabilities: &["im"], implemented: false, native_only: false, stream: false },
     BridgeEventSpec { name: "MPIM.groupLeave", module: "MPIM", module_feature: Some("im"), event_feature: Some("im-group"), capabilities: &["im"], implemented: false, native_only: false, stream: false },
+    BridgeEventSpec { name: "MPIM.groupOpen", module: "MPIM", module_feature: Some("im"), event_feature: Some("im-group"), capabilities: &["im"], implemented: false, native_only: false, stream: false },
     BridgeEventSpec { name: "MPIM.watch", module: "MPIM", module_feature: Some("im"), event_feature: None, capabilities: &["im"], implemented: false, native_only: false, stream: false },
     BridgeEventSpec { name: "MPIM.unwatch", module: "MPIM", module_feature: Some("im"), event_feature: None, capabilities: &["im"], implemented: false, native_only: false, stream: false },
     BridgeEventSpec { name: "MPIM.onEvent", module: "MPIM", module_feature: Some("im"), event_feature: None, capabilities: &["im"], implemented: false, native_only: false, stream: true },
