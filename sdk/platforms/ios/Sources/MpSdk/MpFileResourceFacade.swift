@@ -196,8 +196,8 @@ public final class MpFileResourceFacade {
         )
     }
 
-    public func releaseUsableFile(handleId: String) throws {
-        try fileManager.releaseUsableFile(handleId: handleId)
+    public func releaseUsableFile(handleId: String) async throws {
+        try await fileManager.releaseUsableFile(handleId: handleId)
     }
 
     private func normalizedFilename(_ filename: String?, url: URL) -> String {

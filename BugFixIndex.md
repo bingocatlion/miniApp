@@ -316,3 +316,4 @@
 | 2026-11-29 | BF-20261129-31 | UniFFI 文件传输在宿主异步任务中启动时 panic | 普通上传、完整下载和 Range 下载 | 外部调用同步进入 Tokio，底层 RPC future 需线程绑定 | 回环登录、协议上传、完整下载和 Range 参数 | [详情](docs/bugfix/BugFix-20261129-uniffi-async-file-rpc.md) |
 | 2026-11-29 | BF-20261129-32 | 宿主异步任务无法提交暂存分片或等待文件校验 | UniFFI 分片提交和文件 SHA-256 | 拼接、网络与摘要在同步入口执行 | 乱序输入按分片序号上传、摘要匹配及错误回归 | [详情](docs/bugfix/BugFix-20261129-uniffi-async-file-completion.md) |
 | 2026-11-29 | BF-20261129-33 | 宿主异步任务无法入队及控制文件传输 | UniFFI `FileManager` | 队列入口同步进入 Tokio | 入队、筛选、控制和取消等待后的命令完成 | [详情](docs/bugfix/BugFix-20261129-uniffi-async-transfer-queue.md) |
+| 2026-11-29 | BF-20261129-34 | 宿主异步任务无法管理文件资源任务 | UniFFI 文件资源绑定 | 资源命令接口同步进入 Tokio | 入队、请求快照、查询和 SDK 关闭 | [详情](docs/bugfix/BugFix-20261129-uniffi-async-file-resources.md) |

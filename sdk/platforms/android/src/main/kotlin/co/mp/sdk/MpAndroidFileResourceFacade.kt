@@ -197,7 +197,7 @@ class MpAndroidFileResourceFacade(
         progressListener: ProgressListener? = null,
     ): String = fileManager.getOrPrepareMediaJson(fileId, optionsJson, progressListener)
 
-    fun releaseUsableFile(handleId: String) = fileManager.releaseUsableFile(handleId)
+    suspend fun releaseUsableFile(handleId: String) = fileManager.releaseUsableFile(handleId)
 
     private fun displayName(uri: Uri): String {
         if (uri.scheme == "file") {

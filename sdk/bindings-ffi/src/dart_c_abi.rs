@@ -2410,12 +2410,12 @@ pub unsafe extern "C" fn mp_sdk_ffi_file_manager_enqueue_prepare_and_upload_file
     };
     let data = slice::from_raw_parts(file_data, data_len).to_vec();
 
-    match manager.enqueue_prepare_and_upload_file_from_bytes_json(
+    match futures::executor::block_on(manager.enqueue_prepare_and_upload_file_from_bytes_json(
         data,
         filename,
         mime_type,
         upload_options_json,
-    ) {
+    )) {
         Ok(value) => write_c_string(value, result),
         Err(error) => map_error(error),
     }
@@ -2446,11 +2446,11 @@ pub unsafe extern "C" fn mp_sdk_ffi_file_manager_enqueue_prepare_and_upload_file
         Err(code) => return code,
     };
 
-    match manager.enqueue_prepare_and_upload_file_from_path_json(
+    match futures::executor::block_on(manager.enqueue_prepare_and_upload_file_from_path_json(
         local_path,
         mime_type,
         upload_options_json,
-    ) {
+    )) {
         Ok(value) => write_c_string(value, result),
         Err(error) => map_error(error),
     }
@@ -2956,7 +2956,9 @@ pub unsafe extern "C" fn mp_sdk_ffi_file_manager_enqueue_get_or_prepare_media_js
         Err(code) => return code,
     };
 
-    match manager.enqueue_get_or_prepare_media_json(file_id, options_json) {
+    match futures::executor::block_on(
+        manager.enqueue_get_or_prepare_media_json(file_id, options_json),
+    ) {
         Ok(value) => write_c_string(value, result),
         Err(error) => map_error(error),
     }
@@ -2976,8 +2978,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_file_manager_release_usable_file(
         Err(code) => return code,
     };
 
-    manager
-        .release_usable_file(handle_id)
+    futures::executor::block_on(manager.release_usable_file(handle_id))
         .map(|_| SDK_ERROR_NONE)
         .unwrap_or_else(map_error)
 }
@@ -3043,11 +3044,11 @@ pub unsafe extern "C" fn mp_sdk_ffi_file_manager_enqueue_prepare_and_upload_vide
         Err(code) => return code,
     };
 
-    match manager.enqueue_prepare_and_upload_video_with_cover_json(
+    match futures::executor::block_on(manager.enqueue_prepare_and_upload_video_with_cover_json(
         video_local_file_id,
         cover_local_file_id,
         options_json,
-    ) {
+    )) {
         Ok(value) => write_c_string(value, result),
         Err(error) => map_error(error),
     }
@@ -3103,9 +3104,12 @@ pub unsafe extern "C" fn mp_sdk_ffi_file_manager_enqueue_prepare_and_upload_vide
         Err(code) => return code,
     };
 
-    match manager
-        .enqueue_prepare_and_upload_video_extracting_cover_json(video_local_file_id, options_json)
-    {
+    match futures::executor::block_on(
+        manager.enqueue_prepare_and_upload_video_extracting_cover_json(
+            video_local_file_id,
+            options_json,
+        ),
+    ) {
         Ok(value) => write_c_string(value, result),
         Err(error) => map_error(error),
     }

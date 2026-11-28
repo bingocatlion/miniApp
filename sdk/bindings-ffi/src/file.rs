@@ -1167,21 +1167,22 @@ impl FileManager {
     }
 
     /// Enqueue an SDK-cached local file upload task and return a FileResourceTask JSON payload.
-    pub fn enqueue_upload_cached_file_json(
+    pub async fn enqueue_upload_cached_file_json(
         &self,
         local_file_id: String,
         options_json: Option<String>,
     ) -> FfiResult<String> {
         let options = parse_typed_optional_json::<CoreFileUploadOptions>(options_json)?;
         let inner = Arc::clone(&self.inner);
-        self.executor().block_on(async move {
-            let task = convert_result(
+        let result = self
+            .runtime
+            .run_to_completion(async move {
                 inner
                     .enqueue_upload_cached_file(&local_file_id, options)
-                    .await,
-            )?;
-            to_json_string(&task)
-        })
+                    .await
+            })
+            .await?;
+        to_json_string(&convert_result(result)?)
     }
 
     /// Import bytes into the SDK cache, upload the cached copy, and return JSON.
@@ -1213,7 +1214,7 @@ impl FileManager {
     }
 
     /// Import bytes into cache and upload as a recoverable FileResourceTask.
-    pub fn enqueue_prepare_and_upload_file_from_bytes_json(
+    pub async fn enqueue_prepare_and_upload_file_from_bytes_json(
         &self,
         file_data: Vec<u8>,
         filename: String,
@@ -1222,8 +1223,9 @@ impl FileManager {
     ) -> FfiResult<String> {
         let options = parse_typed_optional_json::<CoreFileUploadOptions>(upload_options_json)?;
         let inner = Arc::clone(&self.inner);
-        self.executor().block_on(async move {
-            let task = convert_result(
+        let result = self
+            .runtime
+            .run_to_completion(async move {
                 inner
                     .enqueue_prepare_and_upload_file_from_bytes(
                         bytes::Bytes::from(file_data),
@@ -1231,10 +1233,10 @@ impl FileManager {
                         mime_type.as_deref(),
                         options,
                     )
-                    .await,
-            )?;
-            to_json_string(&task)
-        })
+                    .await
+            })
+            .await?;
+        to_json_string(&convert_result(result)?)
     }
 
     /// Import a native local path into the SDK cache, upload the cached copy, and return JSON.
@@ -1264,7 +1266,7 @@ impl FileManager {
     }
 
     /// Import a local path into cache and upload as a recoverable FileResourceTask.
-    pub fn enqueue_prepare_and_upload_file_from_path_json(
+    pub async fn enqueue_prepare_and_upload_file_from_path_json(
         &self,
         local_path: String,
         mime_type: Option<String>,
@@ -1272,18 +1274,19 @@ impl FileManager {
     ) -> FfiResult<String> {
         let options = parse_typed_optional_json::<CoreFileUploadOptions>(upload_options_json)?;
         let inner = Arc::clone(&self.inner);
-        self.executor().block_on(async move {
-            let task = convert_result(
+        let result = self
+            .runtime
+            .run_to_completion(async move {
                 inner
                     .enqueue_prepare_and_upload_file_from_path(
                         &local_path,
                         mime_type.as_deref(),
                         options,
                     )
-                    .await,
-            )?;
-            to_json_string(&task)
-        })
+                    .await
+            })
+            .await?;
+        to_json_string(&convert_result(result)?)
     }
 
     /// Return a usable local file handle by file_id, downloading or deriving variants as needed.
@@ -1304,7 +1307,7 @@ impl FileManager {
     }
 
     /// Enqueue a native get-or-prepare download task to a local path and return task JSON.
-    pub fn enqueue_get_or_prepare_file_to_path_json(
+    pub async fn enqueue_get_or_prepare_file_to_path_json(
         &self,
         file_id: String,
         local_path: String,
@@ -1312,81 +1315,98 @@ impl FileManager {
     ) -> FfiResult<String> {
         let options = parse_typed_json_or_default::<CoreFileAccessOptions>(options_json)?;
         let inner = Arc::clone(&self.inner);
-        self.executor().block_on(async move {
-            let task = convert_result(
+        let result = self
+            .runtime
+            .run_to_completion(async move {
                 inner
                     .enqueue_get_or_prepare_file_to_path(&file_id, &local_path, options)
-                    .await,
-            )?;
-            to_json_string(&task)
-        })
+                    .await
+            })
+            .await?;
+        to_json_string(&convert_result(result)?)
     }
 
     /// Pause a high-level file resource task.
-    pub fn pause_file_resource_task(&self, task_id: String) -> FfiResult<()> {
+    pub async fn pause_file_resource_task(&self, task_id: String) -> FfiResult<()> {
         let inner = Arc::clone(&self.inner);
-        self.executor()
-            .block_on(async move { convert_result(inner.pause_file_resource_task(&task_id).await) })
+        let result = self
+            .runtime
+            .run_to_completion(async move { inner.pause_file_resource_task(&task_id).await })
+            .await?;
+        convert_result(result)
     }
 
     /// Resume a high-level file resource task.
-    pub fn resume_file_resource_task(&self, task_id: String) -> FfiResult<()> {
+    pub async fn resume_file_resource_task(&self, task_id: String) -> FfiResult<()> {
         let inner = Arc::clone(&self.inner);
-        self.executor().block_on(async move {
-            convert_result(inner.resume_file_resource_task(&task_id).await)
-        })
+        let result = self
+            .runtime
+            .run_to_completion(async move { inner.resume_file_resource_task(&task_id).await })
+            .await?;
+        convert_result(result)
     }
 
     /// Cancel a high-level file resource task and clean local temporary sidecars.
-    pub fn cancel_file_resource_task(&self, task_id: String) -> FfiResult<()> {
+    pub async fn cancel_file_resource_task(&self, task_id: String) -> FfiResult<()> {
         let inner = Arc::clone(&self.inner);
-        self.executor().block_on(async move {
-            convert_result(inner.cancel_file_resource_task(&task_id).await)
-        })
+        let result = self
+            .runtime
+            .run_to_completion(async move { inner.cancel_file_resource_task(&task_id).await })
+            .await?;
+        convert_result(result)
     }
 
     /// Return a high-level file resource task JSON payload.
-    pub fn get_file_resource_task_json(&self, task_id: String) -> FfiResult<String> {
+    pub async fn get_file_resource_task_json(&self, task_id: String) -> FfiResult<String> {
         let inner = Arc::clone(&self.inner);
-        self.executor().block_on(async move {
-            let task = convert_result(inner.get_file_resource_task(&task_id).await)?;
-            to_json_string(&task)
-        })
+        let result = self
+            .runtime
+            .run(async move { inner.get_file_resource_task(&task_id).await })
+            .await?;
+        to_json_string(&convert_result(result)?)
     }
 
     /// Return all high-level file resource tasks as JSON.
-    pub fn list_file_resource_tasks_json(&self) -> FfiResult<String> {
+    pub async fn list_file_resource_tasks_json(&self) -> FfiResult<String> {
         let inner = Arc::clone(&self.inner);
-        self.executor().block_on(async move {
-            let tasks = convert_result(inner.list_file_resource_tasks().await)?;
-            to_json_string(&tasks)
-        })
+        let result = self
+            .runtime
+            .run(async move { inner.list_file_resource_tasks().await })
+            .await?;
+        to_json_string(&convert_result(result)?)
     }
 
     /// Return a high-level file resource task request snapshot JSON payload.
-    pub fn get_file_resource_task_request_json(
+    pub async fn get_file_resource_task_request_json(
         &self,
         task_id: String,
     ) -> FfiResult<Option<String>> {
         let inner = Arc::clone(&self.inner);
-        self.executor().block_on(async move {
-            convert_result(inner.get_file_resource_task_request_json(&task_id).await)
-        })
+        let result = self
+            .runtime
+            .run(async move { inner.get_file_resource_task_request_json(&task_id).await })
+            .await?;
+        convert_result(result)
     }
 
     /// Remove a high-level file resource task and its request snapshot.
-    pub fn remove_file_resource_task(&self, task_id: String) -> FfiResult<()> {
+    pub async fn remove_file_resource_task(&self, task_id: String) -> FfiResult<()> {
         let inner = Arc::clone(&self.inner);
-        self.executor().block_on(async move {
-            convert_result(inner.remove_file_resource_task(&task_id).await)
-        })
+        let result = self
+            .runtime
+            .run_to_completion(async move { inner.remove_file_resource_task(&task_id).await })
+            .await?;
+        convert_result(result)
     }
 
     /// Release a temporary usable file handle created by get_or_prepare_file_json.
-    pub fn release_usable_file(&self, handle_id: String) -> FfiResult<()> {
+    pub async fn release_usable_file(&self, handle_id: String) -> FfiResult<()> {
         let inner = Arc::clone(&self.inner);
-        self.executor()
-            .block_on(async move { convert_result(inner.release_usable_file(&handle_id).await) })
+        let result = self
+            .runtime
+            .run_to_completion(async move { inner.release_usable_file(&handle_id).await })
+            .await?;
+        convert_result(result)
     }
 
     /// Return a usable media resource JSON payload by primary file_id.
@@ -1410,17 +1430,20 @@ impl FileManager {
     }
 
     /// Prepare a media resource as a recoverable FileResourceTask.
-    pub fn enqueue_get_or_prepare_media_json(
+    pub async fn enqueue_get_or_prepare_media_json(
         &self,
         file_id: String,
         options_json: Option<String>,
     ) -> FfiResult<String> {
         let options = parse_typed_json_or_default::<CoreMediaAccessOptions>(options_json)?;
         let inner = Arc::clone(&self.inner);
-        self.executor().block_on(async move {
-            let task = convert_result(inner.enqueue_get_or_prepare_media(&file_id, options).await)?;
-            to_json_string(&task)
-        })
+        let result = self
+            .runtime
+            .run_to_completion(async move {
+                inner.enqueue_get_or_prepare_media(&file_id, options).await
+            })
+            .await?;
+        to_json_string(&convert_result(result)?)
     }
 
     /// Upload video and cover cached files as a single ordered media relation workflow.
@@ -1450,7 +1473,7 @@ impl FileManager {
     }
 
     /// Upload video and cover cached files as a recoverable FileResourceTask.
-    pub fn enqueue_prepare_and_upload_video_with_cover_json(
+    pub async fn enqueue_prepare_and_upload_video_with_cover_json(
         &self,
         video_local_file_id: String,
         cover_local_file_id: String,
@@ -1458,18 +1481,19 @@ impl FileManager {
     ) -> FfiResult<String> {
         let options = parse_typed_json_or_default::<CoreVideoUploadOptions>(options_json)?;
         let inner = Arc::clone(&self.inner);
-        self.executor().block_on(async move {
-            let task = convert_result(
+        let result = self
+            .runtime
+            .run_to_completion(async move {
                 inner
                     .enqueue_prepare_and_upload_video_with_cover(
                         &video_local_file_id,
                         &cover_local_file_id,
                         options,
                     )
-                    .await,
-            )?;
-            to_json_string(&task)
-        })
+                    .await
+            })
+            .await?;
+        to_json_string(&convert_result(result)?)
     }
 
     /// Upload video after extracting its cover from the final upload video in SDK cache.
@@ -1497,24 +1521,25 @@ impl FileManager {
     }
 
     /// Upload video after cover extraction as a recoverable FileResourceTask.
-    pub fn enqueue_prepare_and_upload_video_extracting_cover_json(
+    pub async fn enqueue_prepare_and_upload_video_extracting_cover_json(
         &self,
         video_local_file_id: String,
         options_json: Option<String>,
     ) -> FfiResult<String> {
         let options = parse_typed_json_or_default::<CoreVideoUploadOptions>(options_json)?;
         let inner = Arc::clone(&self.inner);
-        self.executor().block_on(async move {
-            let task = convert_result(
+        let result = self
+            .runtime
+            .run_to_completion(async move {
                 inner
                     .enqueue_prepare_and_upload_video_extracting_cover(
                         &video_local_file_id,
                         options,
                     )
-                    .await,
-            )?;
-            to_json_string(&task)
-        })
+                    .await
+            })
+            .await?;
+        to_json_string(&convert_result(result)?)
     }
 
     /// Register the platform-native media processor implemented by Android/iOS glue.
@@ -2892,6 +2917,47 @@ mod tests {
             files.get_transfer_task(task_id).await,
             Err(crate::error::SdkError::FileOperationError)
         ));
+    }
+
+    /// File-resource admission and snapshot reads are safe on an async host.
+    #[tokio::test]
+    async fn should_enqueue_and_read_file_resource_tasks_from_a_foreign_executor() {
+        let files = tokio::task::spawn_blocking(test_file_manager)
+            .await
+            .unwrap();
+        files.pause_all_downloads().await.unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("queued-resource.bin");
+        let json = files
+            .enqueue_get_or_prepare_file_to_path_json(
+                "ffi-queued-resource".into(),
+                path.to_string_lossy().into_owned(),
+                None,
+            )
+            .await
+            .unwrap();
+        let queued: serde_json::Value = serde_json::from_str(&json).unwrap();
+        let task_id = queued["task_id"].as_str().unwrap().to_owned();
+        let found = files
+            .get_file_resource_task_json(task_id.clone())
+            .await
+            .unwrap();
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&found).unwrap()["task_id"],
+            task_id
+        );
+        let request = files
+            .get_file_resource_task_request_json(task_id.clone())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(request.contains("ffi-queued-resource"));
+        assert!(files
+            .list_file_resource_tasks_json()
+            .await
+            .unwrap()
+            .contains(&task_id));
+        files.inner().shutdown().await.unwrap();
     }
 
     #[test]

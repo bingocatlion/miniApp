@@ -2499,7 +2499,7 @@ public protocol FileManagerProtocol : AnyObject {
     
     func applyCacheCleanupPolicy() throws  -> UInt64
     
-    func cancelFileResourceTask(taskId: String) throws 
+    func cancelFileResourceTask(taskId: String) async throws
     
     func cancelMediaTask(taskId: String) throws 
     
@@ -2535,9 +2535,9 @@ public protocol FileManagerProtocol : AnyObject {
     
     func enqueueDownloadFileToPath(fileId: String, localPath: String) async throws  -> FileTransferTask
     
-    func enqueueGetOrPrepareFileToPathJson(fileId: String, localPath: String, optionsJson: String?) throws  -> String
+    func enqueueGetOrPrepareFileToPathJson(fileId: String, localPath: String, optionsJson: String?) async throws  -> String
     
-    func enqueueGetOrPrepareMediaJson(fileId: String, optionsJson: String?) throws  -> String
+    func enqueueGetOrPrepareMediaJson(fileId: String, optionsJson: String?) async throws  -> String
     
     func enqueueMediaCompositionJson(requestJson: String) throws  -> MediaTask
     
@@ -2547,15 +2547,15 @@ public protocol FileManagerProtocol : AnyObject {
     
     func enqueueMediaTaskJsonWithProgress(requestJson: String, progressListener: ProgressListener?) throws  -> MediaTask
     
-    func enqueuePrepareAndUploadFileFromBytesJson(fileData: Data, filename: String, mimeType: String?, uploadOptionsJson: String?) throws  -> String
+    func enqueuePrepareAndUploadFileFromBytesJson(fileData: Data, filename: String, mimeType: String?, uploadOptionsJson: String?) async throws  -> String
     
-    func enqueuePrepareAndUploadFileFromPathJson(localPath: String, mimeType: String?, uploadOptionsJson: String?) throws  -> String
+    func enqueuePrepareAndUploadFileFromPathJson(localPath: String, mimeType: String?, uploadOptionsJson: String?) async throws  -> String
     
-    func enqueuePrepareAndUploadVideoExtractingCoverJson(videoLocalFileId: String, optionsJson: String?) throws  -> String
+    func enqueuePrepareAndUploadVideoExtractingCoverJson(videoLocalFileId: String, optionsJson: String?) async throws  -> String
     
-    func enqueuePrepareAndUploadVideoWithCoverJson(videoLocalFileId: String, coverLocalFileId: String, optionsJson: String?) throws  -> String
+    func enqueuePrepareAndUploadVideoWithCoverJson(videoLocalFileId: String, coverLocalFileId: String, optionsJson: String?) async throws  -> String
     
-    func enqueueUploadCachedFileJson(localFileId: String, optionsJson: String?) throws  -> String
+    func enqueueUploadCachedFileJson(localFileId: String, optionsJson: String?) async throws  -> String
     
     func enqueueUploadFile(fileData: Data, filename: String) async throws  -> FileTransferTask
     
@@ -2571,9 +2571,9 @@ public protocol FileManagerProtocol : AnyObject {
     
     func getChunkSize()  -> UInt32
     
-    func getFileResourceTaskJson(taskId: String) throws  -> String
+    func getFileResourceTaskJson(taskId: String) async throws  -> String
     
-    func getFileResourceTaskRequestJson(taskId: String) throws  -> String?
+    func getFileResourceTaskRequestJson(taskId: String) async throws  -> String?
     
     func getFileSendRecord(recordId: String) throws  -> FileSendRecord
     
@@ -2601,7 +2601,7 @@ public protocol FileManagerProtocol : AnyObject {
     
     func isFileSynced(fileId: String)  -> Bool
     
-    func listFileResourceTasksJson() throws  -> String
+    func listFileResourceTasksJson() async throws  -> String
     
     func listFileSendRecords(fileId: String?, status: String?) throws  -> [FileSendRecord]
     
@@ -2617,7 +2617,7 @@ public protocol FileManagerProtocol : AnyObject {
     
     func pauseAllUploads() async throws
     
-    func pauseFileResourceTask(taskId: String) throws 
+    func pauseFileResourceTask(taskId: String) async throws
     
     func pauseTransfer(taskId: String) async throws
     
@@ -2641,13 +2641,13 @@ public protocol FileManagerProtocol : AnyObject {
     
     func recordFileSend(fileId: String, recipient: String, caption: String?, messageId: String?, transferTaskId: String?) throws  -> FileSendRecord
     
-    func releaseUsableFile(handleId: String) throws 
+    func releaseUsableFile(handleId: String) async throws
     
     func removeCachedFileFamily(fileId: String) throws 
     
     func removeCachedVariantJson(fileId: String, variantJson: String) throws 
     
-    func removeFileResourceTask(taskId: String) throws 
+    func removeFileResourceTask(taskId: String) async throws
     
     func removeFileSendRecord(recordId: String) throws 
     
@@ -2661,7 +2661,7 @@ public protocol FileManagerProtocol : AnyObject {
     
     func resumeDownload(downloadId: String, progressListener: ProgressListener?) throws 
     
-    func resumeFileResourceTask(taskId: String) throws 
+    func resumeFileResourceTask(taskId: String) async throws
     
     func resumeTransfer(taskId: String) async throws
     
@@ -2770,11 +2770,21 @@ open func applyCacheCleanupPolicy()throws  -> UInt64 {
 })
 }
     
-open func cancelFileResourceTask(taskId: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_filemanager_cancel_file_resource_task(self.uniffiClonePointer(),
-        FfiConverterString.lower(taskId),$0
-    )
-}
+open func cancelFileResourceTask(taskId: String)async throws  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_filemanager_cancel_file_resource_task(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(taskId)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
 open func cancelMediaTask(taskId: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
@@ -2947,23 +2957,38 @@ open func enqueueDownloadFileToPath(fileId: String, localPath: String)async thro
         )
 }
     
-open func enqueueGetOrPrepareFileToPathJson(fileId: String, localPath: String, optionsJson: String?)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_filemanager_enqueue_get_or_prepare_file_to_path_json(self.uniffiClonePointer(),
-        FfiConverterString.lower(fileId),
-        FfiConverterString.lower(localPath),
-        FfiConverterOptionString.lower(optionsJson),$0
-    )
-})
+open func enqueueGetOrPrepareFileToPathJson(fileId: String, localPath: String, optionsJson: String?)async throws  -> String {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_filemanager_enqueue_get_or_prepare_file_to_path_json(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(fileId),FfiConverterString.lower(localPath),FfiConverterOptionString.lower(optionsJson)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterString.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
-open func enqueueGetOrPrepareMediaJson(fileId: String, optionsJson: String?)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_filemanager_enqueue_get_or_prepare_media_json(self.uniffiClonePointer(),
-        FfiConverterString.lower(fileId),
-        FfiConverterOptionString.lower(optionsJson),$0
-    )
-})
+open func enqueueGetOrPrepareMediaJson(fileId: String, optionsJson: String?)async throws  -> String {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_filemanager_enqueue_get_or_prepare_media_json(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(fileId),FfiConverterOptionString.lower(optionsJson)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterString.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
 open func enqueueMediaCompositionJson(requestJson: String)throws  -> MediaTask {
@@ -3000,53 +3025,89 @@ open func enqueueMediaTaskJsonWithProgress(requestJson: String, progressListener
 })
 }
     
-open func enqueuePrepareAndUploadFileFromBytesJson(fileData: Data, filename: String, mimeType: String?, uploadOptionsJson: String?)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_filemanager_enqueue_prepare_and_upload_file_from_bytes_json(self.uniffiClonePointer(),
-        FfiConverterData.lower(fileData),
-        FfiConverterString.lower(filename),
-        FfiConverterOptionString.lower(mimeType),
-        FfiConverterOptionString.lower(uploadOptionsJson),$0
-    )
-})
+open func enqueuePrepareAndUploadFileFromBytesJson(fileData: Data, filename: String, mimeType: String?, uploadOptionsJson: String?)async throws  -> String {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_filemanager_enqueue_prepare_and_upload_file_from_bytes_json(
+                    self.uniffiClonePointer(),
+                    FfiConverterData.lower(fileData),FfiConverterString.lower(filename),FfiConverterOptionString.lower(mimeType),FfiConverterOptionString.lower(uploadOptionsJson)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterString.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
-open func enqueuePrepareAndUploadFileFromPathJson(localPath: String, mimeType: String?, uploadOptionsJson: String?)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_filemanager_enqueue_prepare_and_upload_file_from_path_json(self.uniffiClonePointer(),
-        FfiConverterString.lower(localPath),
-        FfiConverterOptionString.lower(mimeType),
-        FfiConverterOptionString.lower(uploadOptionsJson),$0
-    )
-})
+open func enqueuePrepareAndUploadFileFromPathJson(localPath: String, mimeType: String?, uploadOptionsJson: String?)async throws  -> String {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_filemanager_enqueue_prepare_and_upload_file_from_path_json(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(localPath),FfiConverterOptionString.lower(mimeType),FfiConverterOptionString.lower(uploadOptionsJson)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterString.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
-open func enqueuePrepareAndUploadVideoExtractingCoverJson(videoLocalFileId: String, optionsJson: String?)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_filemanager_enqueue_prepare_and_upload_video_extracting_cover_json(self.uniffiClonePointer(),
-        FfiConverterString.lower(videoLocalFileId),
-        FfiConverterOptionString.lower(optionsJson),$0
-    )
-})
+open func enqueuePrepareAndUploadVideoExtractingCoverJson(videoLocalFileId: String, optionsJson: String?)async throws  -> String {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_filemanager_enqueue_prepare_and_upload_video_extracting_cover_json(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(videoLocalFileId),FfiConverterOptionString.lower(optionsJson)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterString.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
-open func enqueuePrepareAndUploadVideoWithCoverJson(videoLocalFileId: String, coverLocalFileId: String, optionsJson: String?)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_filemanager_enqueue_prepare_and_upload_video_with_cover_json(self.uniffiClonePointer(),
-        FfiConverterString.lower(videoLocalFileId),
-        FfiConverterString.lower(coverLocalFileId),
-        FfiConverterOptionString.lower(optionsJson),$0
-    )
-})
+open func enqueuePrepareAndUploadVideoWithCoverJson(videoLocalFileId: String, coverLocalFileId: String, optionsJson: String?)async throws  -> String {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_filemanager_enqueue_prepare_and_upload_video_with_cover_json(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(videoLocalFileId),FfiConverterString.lower(coverLocalFileId),FfiConverterOptionString.lower(optionsJson)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterString.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
-open func enqueueUploadCachedFileJson(localFileId: String, optionsJson: String?)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_filemanager_enqueue_upload_cached_file_json(self.uniffiClonePointer(),
-        FfiConverterString.lower(localFileId),
-        FfiConverterOptionString.lower(optionsJson),$0
-    )
-})
+open func enqueueUploadCachedFileJson(localFileId: String, optionsJson: String?)async throws  -> String {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_filemanager_enqueue_upload_cached_file_json(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(localFileId),FfiConverterOptionString.lower(optionsJson)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterString.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
 open func enqueueUploadFile(fileData: Data, filename: String)async throws  -> FileTransferTask {
@@ -3108,20 +3169,38 @@ open func getChunkSize() -> UInt32 {
 })
 }
     
-open func getFileResourceTaskJson(taskId: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_filemanager_get_file_resource_task_json(self.uniffiClonePointer(),
-        FfiConverterString.lower(taskId),$0
-    )
-})
+open func getFileResourceTaskJson(taskId: String)async throws  -> String {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_filemanager_get_file_resource_task_json(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(taskId)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterString.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
-open func getFileResourceTaskRequestJson(taskId: String)throws  -> String? {
-    return try  FfiConverterOptionString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_filemanager_get_file_resource_task_request_json(self.uniffiClonePointer(),
-        FfiConverterString.lower(taskId),$0
-    )
-})
+open func getFileResourceTaskRequestJson(taskId: String)async throws  -> String? {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_filemanager_get_file_resource_task_request_json(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(taskId)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterOptionString.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
 open func getFileSendRecord(recordId: String)throws  -> FileSendRecord {
@@ -3243,11 +3322,21 @@ open func isFileSynced(fileId: String) -> Bool {
 })
 }
     
-open func listFileResourceTasksJson()throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_filemanager_list_file_resource_tasks_json(self.uniffiClonePointer(),$0
-    )
-})
+open func listFileResourceTasksJson()async throws  -> String {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_filemanager_list_file_resource_tasks_json(
+                    self.uniffiClonePointer()
+
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterString.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
 open func listFileSendRecords(fileId: String?, status: String?)throws  -> [FileSendRecord] {
@@ -3332,11 +3421,21 @@ open func pauseAllUploads()async throws  {
         )
 }
     
-open func pauseFileResourceTask(taskId: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_filemanager_pause_file_resource_task(self.uniffiClonePointer(),
-        FfiConverterString.lower(taskId),$0
-    )
-}
+open func pauseFileResourceTask(taskId: String)async throws  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_filemanager_pause_file_resource_task(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(taskId)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
 open func pauseTransfer(taskId: String)async throws  {
@@ -3455,11 +3554,21 @@ open func recordFileSend(fileId: String, recipient: String, caption: String?, me
 })
 }
     
-open func releaseUsableFile(handleId: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_filemanager_release_usable_file(self.uniffiClonePointer(),
-        FfiConverterString.lower(handleId),$0
-    )
-}
+open func releaseUsableFile(handleId: String)async throws  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_filemanager_release_usable_file(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(handleId)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
 open func removeCachedFileFamily(fileId: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
@@ -3477,11 +3586,21 @@ open func removeCachedVariantJson(fileId: String, variantJson: String)throws  {t
 }
 }
     
-open func removeFileResourceTask(taskId: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_filemanager_remove_file_resource_task(self.uniffiClonePointer(),
-        FfiConverterString.lower(taskId),$0
-    )
-}
+open func removeFileResourceTask(taskId: String)async throws  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_filemanager_remove_file_resource_task(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(taskId)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
 open func removeFileSendRecord(recordId: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
@@ -3558,11 +3677,21 @@ open func resumeDownload(downloadId: String, progressListener: ProgressListener?
 }
 }
     
-open func resumeFileResourceTask(taskId: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_filemanager_resume_file_resource_task(self.uniffiClonePointer(),
-        FfiConverterString.lower(taskId),$0
-    )
-}
+open func resumeFileResourceTask(taskId: String)async throws  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_filemanager_resume_file_resource_task(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(taskId)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
 open func resumeTransfer(taskId: String)async throws  {
@@ -13950,7 +14079,7 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_filemanager_apply_cache_cleanup_policy() != 52899) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_cancel_file_resource_task() != 1311) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_cancel_file_resource_task() != 7614) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_filemanager_cancel_media_task() != 41955) {
@@ -14004,10 +14133,10 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_download_file_to_path() != 3037) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_get_or_prepare_file_to_path_json() != 54546) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_get_or_prepare_file_to_path_json() != 53170) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_get_or_prepare_media_json() != 29009) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_get_or_prepare_media_json() != 4399) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_media_composition_json() != 40509) {
@@ -14022,19 +14151,19 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_media_task_json_with_progress() != 54069) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_prepare_and_upload_file_from_bytes_json() != 18637) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_prepare_and_upload_file_from_bytes_json() != 46767) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_prepare_and_upload_file_from_path_json() != 63033) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_prepare_and_upload_file_from_path_json() != 20355) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_prepare_and_upload_video_extracting_cover_json() != 20897) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_prepare_and_upload_video_extracting_cover_json() != 19605) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_prepare_and_upload_video_with_cover_json() != 138) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_prepare_and_upload_video_with_cover_json() != 17275) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_upload_cached_file_json() != 46479) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_upload_cached_file_json() != 4293) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_upload_file() != 38386) {
@@ -14058,10 +14187,10 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_filemanager_get_chunk_size() != 13404) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_get_file_resource_task_json() != 35631) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_get_file_resource_task_json() != 28637) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_get_file_resource_task_request_json() != 53238) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_get_file_resource_task_request_json() != 37541) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_filemanager_get_file_send_record() != 57253) {
@@ -14103,7 +14232,7 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_filemanager_is_file_synced() != 9857) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_list_file_resource_tasks_json() != 21944) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_list_file_resource_tasks_json() != 28915) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_filemanager_list_file_send_records() != 44840) {
@@ -14127,7 +14256,7 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_filemanager_pause_all_uploads() != 4827) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_pause_file_resource_task() != 59105) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_pause_file_resource_task() != 51668) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_filemanager_pause_transfer() != 60287) {
@@ -14163,7 +14292,7 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_filemanager_record_file_send() != 17562) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_release_usable_file() != 36841) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_release_usable_file() != 15592) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_filemanager_remove_cached_file_family() != 7664) {
@@ -14172,7 +14301,7 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_filemanager_remove_cached_variant_json() != 34223) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_remove_file_resource_task() != 22679) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_remove_file_resource_task() != 47234) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_filemanager_remove_file_send_record() != 16056) {
@@ -14193,7 +14322,7 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_filemanager_resume_download() != 37757) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_resume_file_resource_task() != 7680) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_resume_file_resource_task() != 62552) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_filemanager_resume_transfer() != 53390) {

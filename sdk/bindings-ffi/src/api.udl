@@ -931,7 +931,7 @@ interface FileManager {
         ProgressListener? progress_listener
     );
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     string enqueue_upload_cached_file_json(
         string local_file_id,
         string? options_json
@@ -946,7 +946,7 @@ interface FileManager {
         ProgressListener? progress_listener
     );
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     string enqueue_prepare_and_upload_file_from_bytes_json(
         bytes file_data,
         string filename,
@@ -962,7 +962,7 @@ interface FileManager {
         ProgressListener? progress_listener
     );
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     string enqueue_prepare_and_upload_file_from_path_json(
         string local_path,
         string? mime_type,
@@ -976,35 +976,35 @@ interface FileManager {
         ProgressListener? progress_listener
     );
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     string enqueue_get_or_prepare_file_to_path_json(
         string file_id,
         string local_path,
         string? options_json
     );
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void pause_file_resource_task(string task_id);
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void resume_file_resource_task(string task_id);
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void cancel_file_resource_task(string task_id);
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     string get_file_resource_task_json(string task_id);
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     string list_file_resource_tasks_json();
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     string? get_file_resource_task_request_json(string task_id);
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void remove_file_resource_task(string task_id);
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void release_usable_file(string handle_id);
 
     [Throws=SdkError]
@@ -1014,7 +1014,7 @@ interface FileManager {
         ProgressListener? progress_listener
     );
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     string enqueue_get_or_prepare_media_json(
         string file_id,
         string? options_json
@@ -1028,7 +1028,7 @@ interface FileManager {
         ProgressListener? progress_listener
     );
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     string enqueue_prepare_and_upload_video_with_cover_json(
         string video_local_file_id,
         string cover_local_file_id,
@@ -1042,7 +1042,7 @@ interface FileManager {
         ProgressListener? progress_listener
     );
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     string enqueue_prepare_and_upload_video_extracting_cover_json(
         string video_local_file_id,
         string? options_json

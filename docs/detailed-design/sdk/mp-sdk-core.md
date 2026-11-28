@@ -334,6 +334,8 @@ UniFFI `FileClient` 的本地文件元数据和分片控制通过异步锁访问
 
 UniFFI `FileManager` 的队列变更在实例上执行完整的持久化步骤。调用方停止等待后，可以通过异步列表查询已接受任务的状态。Swift 使用 `try await fileManager.enqueueUploadFile(fileData: data, filename: name)` 取得任务。
 
+文件资源任务用可等待的入队、查询、控制和移除方法访问。入队返回资源任务 JSON，请求快照包含重新执行所需的参数。可用文件句柄通过异步 `releaseUsableFile` 释放。
+
 ## 8. 凭据提供者与命名空间
 
 ```rust
