@@ -737,7 +737,7 @@ impl TransportManager {
         }
     }
 
-    /// Disconnects the current transport
+    /// Disconnects the current transport and resets the state after a failed open.
     ///
     /// # Returns
     /// * `Ok(())` - Disconnection successful
@@ -745,25 +745,16 @@ impl TransportManager {
     pub async fn disconnect(&mut self) -> Result<()> {
         info!("Disconnecting transport");
 
-        let mut transport = self.current_transport.write().await;
-        #[cfg(target_arch = "wasm32")]
-        info!("tm.send got transport lock");
-
-        if let Some(ref mut t) = *transport {
-            let result = t.close().await;
-            *transport = None;
-
-            self.update_state(TransportState::Disconnected).await;
-
-            // Update stats
-            {
-                let mut stats = self.stats.write().await;
-                stats.current_transport = None;
-            }
-
-            result
-        } else {
-            Ok(())
+        let transport = {
+            let mut transport = self.current_transport.write().await;
+            let mut stats = self.stats.write().await;
+            stats.state = TransportState::Disconnected;
+            stats.current_transport = None;
+            transport.take()
+        };
+        match transport {
+            Some(mut active) => active.close().await,
+            None => Ok(()),
         }
     }
 

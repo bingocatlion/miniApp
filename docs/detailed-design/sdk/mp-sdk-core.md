@@ -93,6 +93,8 @@ IM 源码位于 `sdk/core/src/im/`。`client` 管理消息客户端，`session` 
 
 `im::transport::manager::TransportConfig` 的 `connection_timeout_ms` 限制单次连接尝试。首次重试等待取 `initial_retry_delay_ms` 和 `max_retry_delay_ms` 的较小值，后续按指数退避到上限。浏览器超时会取消正在等待的 WebSocket 握手并关闭套接字，重试使用新的连接。
 
+调用 `TransportManager::disconnect()` 会进入 `Disconnected` 并清除当前载体。打开失败后也可以这样结束当前连接流程，再调用 `connect()` 用原配置连接。累计的成功、失败和回退计数可通过 `get_stats()` 读取。
+
 ## 3. feature 矩阵
 
 | feature | 默认 | 依赖 | 内容 | 体积增量（stripped，arm64，估） |

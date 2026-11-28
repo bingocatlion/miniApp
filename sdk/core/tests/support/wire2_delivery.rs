@@ -21,16 +21,26 @@ use mp_sdk_core::{
         adapter::ProtocolClientRuntime,
         group::{AccountSession, ProtocolClientRpcTransport},
         outbox::{AppOutboxStatus, NativeImOutbox},
+        transport::manager::TransportConfig,
     },
+    platform_adapter::TransportType,
     SdkError,
 };
 use prost::Message;
 use tokio::{net::TcpListener, runtime::Handle, sync::oneshot, time::sleep};
-use tokio_tungstenite::tungstenite::Message as WsMessage;
+use tokio_tungstenite::{
+    accept_hdr_async,
+    tungstenite::{
+        handshake::server::{Request, Response},
+        http::StatusCode,
+        Message as WsMessage,
+    },
+};
 use uuid::Uuid;
 
 use super::wire2_fixture::{
-    connect_fixture_client, fixture_endpoint, FIXTURE_APP_ID, FIXTURE_TOKEN,
+    connect_fixture_client, connect_fixture_client_with_transport, fixture_endpoint,
+    FIXTURE_APP_ID, FIXTURE_APP_REF, FIXTURE_TOKEN,
 };
 
 const SENDER: i64 = 3301;
@@ -46,6 +56,21 @@ fn conversation() -> ConversationRef {
         user_lo: SENDER,
         user_hi: RECIPIENT,
         ..Default::default()
+    }
+}
+
+/// Rejects exactly the selected number of WebSocket handshakes on a loopback listener.
+pub(super) async fn reject_upgrades(listener: &TcpListener, attempts: u32) {
+    for _ in 0..attempts {
+        let (connection, _) = listener.accept().await.unwrap();
+        let rejected = accept_hdr_async(connection, |_: &Request, _: Response| {
+            Err(Response::builder()
+                .status(StatusCode::SERVICE_UNAVAILABLE)
+                .body(None)
+                .unwrap())
+        })
+        .await;
+        assert!(rejected.is_err());
     }
 }
 
@@ -122,7 +147,7 @@ async fn serve_delivery_connection(
                 ..
             } => {
                 assert_eq!(auth.access_token, FIXTURE_TOKEN);
-                assert_eq!(app_ref, "test-host");
+                assert_eq!(app_ref, FIXTURE_APP_REF);
                 assert_eq!(client_static, x25519_public(&device));
                 session.set_authenticated(true);
                 let ready = session_message(
@@ -235,7 +260,11 @@ async fn attach_queue(
 }
 
 /// Reopens the host queue after a lost receipt and reads the final history from the recipient.
-pub(super) async fn verify_delivery(before: &[String], after: &[String]) {
+pub(super) async fn verify_delivery(
+    before: &[String],
+    after: &[String],
+    rejected_reconnect_upgrades: u32,
+) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("ws://{}", listener.local_addr().unwrap());
     let lost = before.len();
@@ -251,6 +280,7 @@ pub(super) async fn verify_delivery(before: &[String], after: &[String]) {
         )
         .await;
         lost_tx.send(()).unwrap();
+        reject_upgrades(&listener, rejected_reconnect_upgrades).await;
         serve_delivery_connection(&listener, &mut ledger, SENDER, SENDER_DEVICE, None).await;
         serve_delivery_connection(&listener, &mut ledger, RECIPIENT, RECIPIENT_DEVICE, None).await;
         ledger
@@ -290,7 +320,20 @@ pub(super) async fn verify_delivery(before: &[String], after: &[String]) {
     drop(outbox);
     drop(first);
 
-    let resumed = connect_fixture_client(url.clone(), SENDER_DEVICE).await;
+    let resumed = connect_fixture_client_with_transport(
+        TransportConfig {
+            server_url: url.clone(),
+            connection_timeout_ms: 1000,
+            max_retry_attempts: rejected_reconnect_upgrades + 1,
+            initial_retry_delay_ms: 3,
+            max_retry_delay_ms: 5,
+            enable_fallback: false,
+            preferred_transport: Some(TransportType::WebSocket),
+            ..TransportConfig::default()
+        },
+        SENDER_DEVICE,
+    )
+    .await;
     let reopened = attach_queue(&resumed, &storage).await;
     let mut receipts = Vec::new();
     for (index, &(id, _)) in replay.iter().enumerate() {

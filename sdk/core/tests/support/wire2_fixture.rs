@@ -11,6 +11,7 @@ use mp_sdk_core::platform_adapter::TransportType;
 
 const SERVER_KEY: [u8; 32] = [0x51; 32];
 pub(super) const FIXTURE_APP_ID: i64 = 91;
+pub(super) const FIXTURE_APP_REF: &str = "test-host";
 pub(super) const FIXTURE_TOKEN: &str = "test-token";
 
 /// Opens a Wire2 server endpoint with the key pinned by the local test client.
@@ -38,19 +39,31 @@ pub(super) async fn connect_fixture_client(
     url: String,
     device_key: [u8; 32],
 ) -> ProtocolClientRuntime {
-    let mut wire = WireClientConfig::new(
-        PinnedServerKey::from_public(x25519_public(&SERVER_KEY)),
-        "test-host",
-    );
-    wire.static_private_key = Some(device_key);
-    wire.access_token = Some(FIXTURE_TOKEN.into());
-    wire.capabilities.push(MESSAGE_ENVELOPE_V2.into());
-    let runtime = ProtocolClientRuntime::connect_with_client_config(
+    connect_fixture_client_with_transport(
         TransportConfig {
             server_url: url,
             preferred_transport: Some(TransportType::WebSocket),
             ..Default::default()
         },
+        device_key,
+    )
+    .await
+}
+
+/// Opens an authenticated fixture runtime with the supplied connection attempt budget.
+pub(super) async fn connect_fixture_client_with_transport(
+    transport: TransportConfig,
+    device_key: [u8; 32],
+) -> ProtocolClientRuntime {
+    let mut wire = WireClientConfig::new(
+        PinnedServerKey::from_public(x25519_public(&SERVER_KEY)),
+        FIXTURE_APP_REF,
+    );
+    wire.static_private_key = Some(device_key);
+    wire.access_token = Some(FIXTURE_TOKEN.into());
+    wire.capabilities.push(MESSAGE_ENVELOPE_V2.into());
+    let runtime = ProtocolClientRuntime::connect_with_client_config(
+        transport,
         ClientConfig {
             wire: Some(wire),
             ..Default::default()

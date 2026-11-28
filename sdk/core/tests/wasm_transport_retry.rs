@@ -75,4 +75,7 @@ async fn should_cancel_stalled_browser_handshakes_before_retrying() {
     assert!(matches!(stats.state, TransportState::Failed { .. }));
     assert_eq!(stats.reconnect_attempts, 1);
     assert!(!manager.is_connected().await);
+    manager.disconnect().await.unwrap();
+    assert_eq!(manager.get_state().await, TransportState::Disconnected);
+    assert_eq!(manager.get_current_transport().await, None);
 }
