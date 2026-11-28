@@ -6175,6 +6175,156 @@ async fn test_prepare_and_upload_video_forwards_transcode_skip_policy_and_final_
     assert_eq!(request_options["keep_original_when_smaller"], true);
 }
 
+/// The public upload path yields while reading VP9 and uploads its prepared cover first.
+#[cfg(all(unix, feature = "im", feature = "ffmpeg-linked"))]
+#[tokio::test]
+async fn should_yield_and_upload_the_native_video_cover_before_the_video() {
+    use std::io::Write as _;
+    use std::os::unix::ffi::OsStrExt as _;
+
+    let fixture = include_bytes!("../../tests/fixtures/media/preview-vp9.webm");
+    for (format, transcode) in [("jpg", false), ("png", true)] {
+        let dir = tempdir().unwrap();
+        let (file_client, transport) = make_protocol_file_client_with_mock(
+            MockFileTransport::new(FileStorageModeValue::FileStorageModeLocal as i32)
+                .with_multipart_threshold(1024 * 1024),
+        )
+        .await;
+        let manager = FileManager::new_with_storage_options(
+            file_client,
+            Some(dir.path().join("sdk-data").to_str().unwrap().to_owned()),
+            Some(crate::storage::StorageBackend::Rusqlite {
+                path: ":memory:".into(),
+            }),
+        )
+        .await
+        .unwrap();
+        let source = dir.path().join("upload-input.webm");
+        let replacement = dir.path().join("complete-input.webm");
+        std::fs::write(&replacement, fixture).unwrap();
+        let fifo = std::ffi::CString::new(source.as_os_str().as_bytes()).unwrap();
+        // SAFETY: The NUL-terminated path points into the test's temporary directory.
+        assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0);
+        let source_id = "native-upload-input";
+        manager
+            .upsert_disk_cache_index(&MediaFileCacheRecord {
+                file_id: source_id.to_owned(),
+                local_path: source.to_str().unwrap().to_owned(),
+                mime_type: Some("video/webm".to_owned()),
+                file_size: fixture.len() as i64,
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+
+        let (opened, wait_for_reader) = tokio::sync::oneshot::channel();
+        let (release, wait) = std::sync::mpsc::channel();
+        let writer_path = source.clone();
+        let writer = std::thread::spawn(move || {
+            let mut pipe = std::fs::OpenOptions::new()
+                .write(true)
+                .open(&writer_path)
+                .unwrap();
+            opened.send(()).unwrap();
+            let _ = wait.recv_timeout(std::time::Duration::from_secs(2));
+            // Future readers use the complete file while FFmpeg holds the open pipe.
+            std::fs::rename(replacement, writer_path).unwrap();
+            pipe.write_all(fixture).unwrap();
+        });
+        let options = VideoUploadOptions {
+            cover: VideoCoverUploadOptions {
+                cover_format: format.to_owned(),
+                cover_quality: 64,
+                ..Default::default()
+            },
+            transcode: transcode.then(|| VideoTranscodeOptions {
+                policy: VideoTranscodePolicy::ForceSdkFfmpeg,
+                container: "webm".into(),
+                video_codec: "copy".into(),
+                audio_codec: "copy".into(),
+                keep_original_when_smaller: false,
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let cover_options = options.cover.clone();
+        let mut upload = std::pin::pin!(manager
+            .prepare_and_upload_video_extracting_cover::<TestProgressCallback>(
+                source_id, options, None,
+            ));
+        tokio::select! {
+            biased;
+            completed = &mut upload => panic!("native upload preparation blocked the executor: {completed:?}"),
+            ready = wait_for_reader => ready.unwrap(),
+        }
+        assert!(transport
+            .payloads_for(ApiMethodId::ApiFileUpload as i32)
+            .is_empty());
+        assert!(
+            release.send(()).is_ok(),
+            "native upload preparation waited until the writer fallback"
+        );
+        let result = upload.await.unwrap();
+        writer.join().unwrap();
+
+        let uploads = transport.payloads_for(ApiMethodId::ApiFileUpload as i32);
+        assert_eq!(uploads.len(), 2);
+        let cover = FileUploadRequest::decode(uploads[0].as_slice()).unwrap();
+        let video = FileUploadRequest::decode(uploads[1].as_slice()).unwrap();
+        let image = image::load_from_memory(&cover.data).unwrap();
+        assert_eq!((image.width(), image.height()), (8, 8));
+        assert_eq!(
+            cover.media_relation.unwrap().media_role,
+            FileMediaRoleValue::FileMediaRoleCover as i32
+        );
+        assert_eq!(
+            video.media_relation.unwrap().cover_file_id.as_deref(),
+            Some(result.cover.server_file_id.as_str())
+        );
+        let record = manager
+            .get_disk_cache_entry(&result.cover.local_file_id)
+            .await
+            .unwrap()
+            .unwrap();
+        let mime = if format == "jpg" {
+            "image/jpeg"
+        } else {
+            "image/png"
+        };
+        assert_eq!(record.mime_type.as_deref(), Some(mime));
+        assert_eq!(std::fs::read(&record.local_path).unwrap(), cover.data);
+        assert!(result
+            .cover
+            .local_file_id
+            .starts_with(&result.video.local_file_id));
+        let cached_cover = manager
+            .extract_video_cover_to_cache(&result.video.local_file_id, &cover_options)
+            .await
+            .unwrap();
+        assert_eq!(cached_cover, result.cover.local_file_id);
+        let reused = manager
+            .get_disk_cache_entry(&cached_cover)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            reused.server_file_id.as_deref(),
+            Some(result.cover.server_file_id.as_str())
+        );
+        if transcode {
+            let converted = result.transcode.unwrap();
+            assert_eq!(result.video.local_file_id, converted.output_file_id);
+            assert_eq!(
+                std::fs::read(converted.output_local_path).unwrap(),
+                video.data
+            );
+        } else {
+            assert!(result.transcode.is_none());
+            assert_eq!(video.data.as_slice(), fixture);
+        }
+    }
+}
+
 #[cfg(feature = "im")]
 #[tokio::test]
 async fn test_prepare_and_upload_video_extracts_cover_from_final_upload_video() {

@@ -729,6 +729,8 @@ Rust `FileManager` 以应用作用域打开传输任务存储。单队列最多�
 
 原生视频编辑任务在阻塞线程读取、重封装或转码，编码进度回到等待任务的执行器。`transmux`、`trim`、`scale`、`transcode`、`export_mp4` 和 `export_webm` 在生成完成后发布目标文件，结果中的 `output.local_path` 为最终路径。发布前取消保留原目标，并清理临时文件。
 
+原生 `prepare_and_upload_video_extracting_cover` 先选择实际上传的视频。SDK 在缓存工作线程读取视频并准备 PNG/JPEG 封面。封面完成登记后先上传封面，再把返回的封面 ID 写入视频上传关系。同一视频与封面参数可复用已登记的封面。
+
 `RusqliteSdkStorage::new_with_app_id` 在阻塞线程打开数据库并迁移，SDK 存储的异步方法先等待同一连接的访问权，再执行 SQL。传输任务、分片会话、资源任务和文件发送记录分别在各自的存储实例内串行更新索引，恢复时清理尚未写入对应记录的索引条目。
 
 ```rust

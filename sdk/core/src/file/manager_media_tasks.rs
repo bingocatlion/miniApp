@@ -327,20 +327,7 @@ impl FileManager {
                     crate::media::ffmpeg::decode_video_first_frame_rgba(&source_path)?;
                 Self::ensure_media_task_not_cancelled(&worker_token)?;
                 let encoded = if format == "jpg" {
-                    let image =
-                        image::RgbaImage::from_raw(width, height, rgba).ok_or_else(|| {
-                            SdkError::file_operation("invalid decoded thumbnail dimensions")
-                        })?;
-                    let rgb = image::DynamicImage::ImageRgba8(image).into_rgb8();
-                    let mut encoded = Vec::new();
-                    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut encoded, quality)
-                        .encode(rgb.as_raw(), width, height, image::ColorType::Rgb8.into())
-                        .map_err(|error| {
-                            SdkError::file_operation(format!(
-                                "failed to encode thumbnail jpeg: {error}"
-                            ))
-                        })?;
-                    encoded
+                    Self::encode_video_cover_jpeg(width, height, rgba, quality)?
                 } else {
                     crate::media::ffmpeg::encode_png_rgba(width, height, &rgba)?
                 };

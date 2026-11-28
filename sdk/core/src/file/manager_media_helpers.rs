@@ -19,13 +19,13 @@ impl ProgressCallback for NativeMediaProgress {
 }
 
 /// Owns a media output until the worker can rename it over the final path.
-#[cfg(all(feature = "ffmpeg-linked", not(target_arch = "wasm32")))]
+#[cfg(not(target_arch = "wasm32"))]
 pub(super) struct PendingMediaFile {
     path: Option<PathBuf>,
     runtime: tokio::runtime::Handle,
 }
 
-#[cfg(all(feature = "ffmpeg-linked", not(target_arch = "wasm32")))]
+#[cfg(not(target_arch = "wasm32"))]
 impl PendingMediaFile {
     /// Reserves a unique sibling name on the same filesystem as the destination.
     pub(super) fn new(destination: &Path) -> Self {
@@ -66,7 +66,7 @@ impl PendingMediaFile {
     }
 }
 
-#[cfg(all(feature = "ffmpeg-linked", not(target_arch = "wasm32")))]
+#[cfg(not(target_arch = "wasm32"))]
 impl Drop for PendingMediaFile {
     /// Discards an abandoned stage off the executor if its waiter is dropped.
     fn drop(&mut self) {
@@ -77,6 +77,26 @@ impl Drop for PendingMediaFile {
 }
 
 impl FileManager {
+    /// Encodes a decoded RGBA video frame as a JPEG for a preview or upload cover.
+    #[cfg(all(not(target_arch = "wasm32"), any(feature = "ffmpeg-linked", test)))]
+    pub(super) fn encode_video_cover_jpeg(
+        width: u32,
+        height: u32,
+        rgba: Vec<u8>,
+        quality: u8,
+    ) -> SdkResult<Vec<u8>> {
+        let image = image::RgbaImage::from_raw(width, height, rgba)
+            .ok_or_else(|| SdkError::file_operation("invalid decoded video frame dimensions"))?;
+        let rgb = image::DynamicImage::ImageRgba8(image).into_rgb8();
+        let mut encoded = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut encoded, quality)
+            .encode(rgb.as_raw(), width, height, image::ColorType::Rgb8.into())
+            .map_err(|error| {
+                SdkError::file_operation(format!("failed to encode video frame jpeg: {error}"))
+            })?;
+        Ok(encoded)
+    }
+
     /// Runs native codec work without occupying an async executor thread.
     #[cfg(all(feature = "ffmpeg-linked", not(target_arch = "wasm32")))]
     pub(super) async fn run_native_media<T: Send + 'static>(

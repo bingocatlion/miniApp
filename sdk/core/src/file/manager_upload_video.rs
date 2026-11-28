@@ -3,6 +3,8 @@
 //! Split out of the single `impl FileManager` block in `file.rs` (Phase 2 refactor, no behavior
 //! change).
 
+#[cfg(not(target_arch = "wasm32"))]
+use super::manager_media_helpers::PendingMediaFile;
 use super::*;
 
 impl FileManager {
@@ -772,7 +774,7 @@ impl FileManager {
                 SdkError::file_operation(format!("cache file not found: {}", video_local_file_id))
             })?;
         let source_path = PathBuf::from(&source.local_path);
-        if !source_path.exists() {
+        if !tokio::fs::try_exists(&source_path).await.unwrap_or(false) {
             return Err(SdkError::file_operation(format!(
                 "cache file payload missing: file_id={}, path={}",
                 video_local_file_id,
@@ -919,33 +921,42 @@ impl FileManager {
         ))
     }
 
-    /// Extracts video cover to cache.
+    /// Prepares a cover for the actual video payload without blocking the executor.
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) async fn extract_video_cover_to_cache(
         &self,
         video_file_id: &str,
         options: &VideoCoverUploadOptions,
     ) -> SdkResult<String> {
+        let video_file_id = video_file_id.to_owned();
+        let options = options.clone();
+        self.with_native_cache(move |cache| cache.prepare_video_cover(&video_file_id, &options))
+            .await
+    }
+
+    /// Decodes and publishes the cover while holding the native cache lock.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn prepare_video_cover(
+        &self,
+        video_file_id: &str,
+        options: &VideoCoverUploadOptions,
+    ) -> SdkResult<String> {
         let cover_time_ms = options.cover_time_ms;
+        let quality = options.cover_quality.clamp(1, 100);
         let cover_format = options.cover_format.trim().to_ascii_lowercase();
-        let cover_ext = match cover_format.as_str() {
-            "" | "png" => "png",
-            "jpg" | "jpeg" => "jpg",
+        let (extension, mime_type) = match cover_format.as_str() {
+            "" | "png" => ("png", "image/png"),
+            "jpg" | "jpeg" => ("jpg", "image/jpeg"),
             other => {
                 return Err(SdkError::invalid_input(format!(
-                    "unsupported video cover format: {}",
-                    other
+                    "unsupported video cover format: {other}"
                 )))
             }
         };
         let source_entry = self
-            .get_disk_cache_entry(video_file_id)
-            .await?
+            .get_disk_cache_entry_sync(video_file_id)?
             .ok_or_else(|| {
-                SdkError::not_found(format!(
-                    "source video not found in cache: {}",
-                    video_file_id
-                ))
+                SdkError::not_found(format!("source video not found in cache: {video_file_id}"))
             })?;
         let source_path = PathBuf::from(&source_entry.local_path);
         if !source_path.exists() {
@@ -955,77 +966,50 @@ impl FileManager {
             )));
         }
 
-        let derived_id = format!(
-            "{}__video_cover_{}_q{}_{}",
-            video_file_id,
-            cover_time_ms,
-            options.cover_quality.clamp(1, 100),
-            cover_ext
-        );
-        if let Some(existing) = self.get_disk_cache_entry(&derived_id).await? {
-            if PathBuf::from(&existing.local_path).exists() {
+        let derived_id =
+            format!("{video_file_id}__video_cover_{cover_time_ms}_q{quality}_{extension}");
+        if let Some(existing) = self.get_disk_cache_entry_sync(&derived_id)? {
+            if Path::new(&existing.local_path).exists() {
                 return Ok(existing.file_id);
             }
         }
-
-        let png_path = self
-            .disk_cache_dir
-            .join(format!("{}.png", Self::sanitize_file_id(&derived_id)));
-        self.write_video_cover_frame_png(&source_path, &png_path)
-            .await?;
-        let (derived_path, encoded, mime_type) = if cover_ext == "jpg" {
-            let raw = std::fs::read(&png_path).map_err(|e| {
-                SdkError::file_operation(format!("failed to read extracted cover png: {}", e))
-            })?;
-            let image = image::load_from_memory(&raw).map_err(|e| {
-                SdkError::file_operation(format!("failed to decode extracted cover png: {}", e))
-            })?;
-            let rgb = image.to_rgb8();
-            let (width, height) = rgb.dimensions();
-            let mut encoded = Vec::new();
-            let mut encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(
-                &mut encoded,
-                options.cover_quality.clamp(1, 100),
-            );
-            encoder
-                .encode(rgb.as_raw(), width, height, image::ColorType::Rgb8.into())
-                .map_err(|e| {
-                    SdkError::file_operation(format!("failed to encode video cover jpeg: {}", e))
-                })?;
-            let jpg_path = self
-                .disk_cache_dir
-                .join(format!("{}.jpg", Self::sanitize_file_id(&derived_id)));
-            std::fs::write(&jpg_path, &encoded).map_err(|e| {
-                SdkError::file_operation(format!("failed to persist video cover jpeg: {}", e))
-            })?;
-            let _ = std::fs::remove_file(&png_path);
-            (jpg_path, encoded, "image/jpeg".to_string())
-        } else {
-            let encoded = std::fs::read(&png_path).map_err(|e| {
-                SdkError::file_operation(format!("failed to read extracted cover png: {}", e))
-            })?;
-            (png_path, encoded, "image/png".to_string())
-        };
+        let encoded = self.encode_video_cover(&source_path, extension, quality)?;
+        let derived_path = self.disk_cache_dir.join(format!(
+            "{}.{extension}",
+            Self::sanitize_file_id(&derived_id)
+        ));
+        std::fs::create_dir_all(&self.disk_cache_dir).map_err(|error| {
+            SdkError::file_operation(format!(
+                "failed to create video cover cache directory: {error}"
+            ))
+        })?;
+        let mut pending = PendingMediaFile::new(&derived_path);
+        let publish = std::fs::write(pending.path(), &encoded)
+            .map_err(|error| {
+                SdkError::file_operation(format!("failed to write video cover: {error}"))
+            })
+            .and_then(|()| pending.publish(&derived_path));
+        if publish.is_err() {
+            pending.discard_on_worker();
+        }
+        publish?;
 
         let now = chrono::Utc::now().timestamp();
         let record = MediaFileCacheRecord {
-            file_id: derived_id.clone(),
+            file_id: derived_id,
             server_file_id: None,
-            bucket: source_entry.bucket.clone(),
+            bucket: source_entry.bucket,
             domain: "derived_media".to_string(),
             scene_key: Some(format!(
-                "video_cover:{}:{}:{}",
-                video_file_id,
-                cover_time_ms,
-                options.cover_quality.clamp(1, 100)
+                "video_cover:{video_file_id}:{cover_time_ms}:{quality}"
             )),
-            mime_type: Some(mime_type),
+            mime_type: Some(mime_type.to_owned()),
             md5: Some(format!("{:x}", md5::compute(&encoded))),
             encrypt_type: 0,
             encryption_key: None,
             content_type: source_entry.content_type,
             file_size: encoded.len() as i64,
-            local_path: derived_path.to_string_lossy().to_string(),
+            local_path: derived_path.to_string_lossy().into_owned(),
             status: "completed".to_string(),
             source: "derived_video_cover".to_string(),
             created_at: now,
@@ -1033,35 +1017,54 @@ impl FileManager {
             last_accessed_at: now,
             ..MediaFileCacheRecord::default()
         };
-        self.upsert_disk_cache_index(&record).await?;
+        self.upsert_disk_cache_index_sync(&record)?;
         Ok(record.file_id)
     }
 
-    /// Writes video cover frame png.
+    /// Converts the first video frame or an injected test cover into the requested image format.
     #[cfg(not(target_arch = "wasm32"))]
-    pub(super) async fn write_video_cover_frame_png(
+    fn encode_video_cover(
         &self,
         source_path: &Path,
-        output_path: &Path,
-    ) -> SdkResult<()> {
-        #[cfg(all(test, not(target_arch = "wasm32")))]
-        if let Some(test_path) = self.test_video_cover_extract_result.write().await.take() {
-            std::fs::copy(&test_path, output_path).map_err(|e| {
-                SdkError::file_operation(format!("failed to copy test video cover: {}", e))
-            })?;
-            return Ok(());
+        extension: &str,
+        quality: u8,
+    ) -> SdkResult<Vec<u8>> {
+        #[cfg(test)]
+        {
+            let fixture = self.test_video_cover_extract_result.blocking_write().take();
+            if let Some(fixture) = fixture {
+                let bytes = std::fs::read(fixture).map_err(|error| {
+                    SdkError::file_operation(format!("failed to read test video cover: {error}"))
+                })?;
+                if extension == "png" {
+                    return Ok(bytes);
+                }
+                let rgba = image::load_from_memory(&bytes)
+                    .map_err(|error| {
+                        SdkError::file_operation(format!(
+                            "failed to decode extracted cover png: {error}"
+                        ))
+                    })?
+                    .into_rgba8();
+                let (width, height) = rgba.dimensions();
+                return Self::encode_video_cover_jpeg(width, height, rgba.into_raw(), quality);
+            }
         }
 
-        #[cfg(all(feature = "ffmpeg-linked", not(target_arch = "wasm32")))]
+        #[cfg(feature = "ffmpeg-linked")]
         {
-            crate::media::ffmpeg::decode_video_first_frame_png(source_path, output_path)?;
-            Ok(())
+            let (width, height, rgba) =
+                crate::media::ffmpeg::decode_video_first_frame_rgba(source_path)?;
+            if extension == "jpg" {
+                Self::encode_video_cover_jpeg(width, height, rgba, quality)
+            } else {
+                crate::media::ffmpeg::encode_png_rgba(width, height, &rgba)
+            }
         }
 
-        #[cfg(not(all(feature = "ffmpeg-linked", not(target_arch = "wasm32"))))]
+        #[cfg(not(feature = "ffmpeg-linked"))]
         {
-            let _ = source_path;
-            let _ = output_path;
+            let _ = (source_path, extension, quality);
             Err(SdkError::file_operation(crate::media::unsupported_message()))
         }
     }
@@ -1143,56 +1146,57 @@ impl FileManager {
             });
         }
 
-        let probe: serde_json::Value = serde_json::from_str(&self.ffmpeg_probe_json())
-            .map_err(|e| SdkError::file_operation(format!("invalid ffmpeg probe json: {e}")))?;
-        if !probe
-            .get("linked")
-            .and_then(|value| value.as_bool())
-            .unwrap_or(false)
+        #[cfg(not(feature = "ffmpeg-linked"))]
         {
-            return Err(SdkError::file_operation(
+            let _ = (video_local_file_id, options, progress_listener);
+            Err(SdkError::file_operation(
                 "sdk ffmpeg-linked engine is not available",
-            ));
+            ))
         }
-
-        let request = serde_json::json!({
-            "op": "transcode",
-            "input": {
-                "kind": "cached_file",
-                "file_id": video_local_file_id,
-            },
-            "options": Self::video_transcode_media_task_options(options),
-        });
-        let _ = progress_listener;
-        let task = self.enqueue_media_task_json(&request.to_string()).await?;
-        if task.status != MediaTaskStatus::Completed {
-            return Err(SdkError::file_operation(format!(
-                "sdk ffmpeg transcode failed: {}",
-                task.error
-                    .unwrap_or_else(|| "unknown media task error".to_string())
-            )));
+        #[cfg(feature = "ffmpeg-linked")]
+        {
+            let request = serde_json::json!({
+                "op": "transcode",
+                "input": {
+                    "kind": "cached_file",
+                    "file_id": video_local_file_id,
+                },
+                "options": Self::video_transcode_media_task_options(options),
+            });
+            let _ = progress_listener;
+            let task = self.enqueue_media_task_json(&request.to_string()).await?;
+            if task.status != MediaTaskStatus::Completed {
+                return Err(SdkError::file_operation(format!(
+                    "sdk ffmpeg transcode failed: {}",
+                    task.error
+                        .unwrap_or_else(|| "unknown media task error".to_string())
+                )));
+            }
+            let output_file_id = task.output_file_id.ok_or_else(|| {
+                SdkError::file_operation("sdk ffmpeg transcode completed without output_file_id")
+            })?;
+            let output_local_path = task.output_local_path.ok_or_else(|| {
+                SdkError::file_operation("sdk ffmpeg transcode completed without output_local_path")
+            })?;
+            Ok(VideoTranscodeResult {
+                engine: "sdk-ffmpeg-linked".to_string(),
+                input_file_id: video_local_file_id.to_string(),
+                output_file_id,
+                output_local_path,
+                skipped_reencode: Self::transcode_result_bool(
+                    task.result_json.as_deref(),
+                    "skipped_reencode",
+                ),
+                skip_reason: Self::transcode_result_string(
+                    task.result_json.as_deref(),
+                    "skip_reason",
+                ),
+                output_media_metadata_json: Self::media_metadata_json_from_transcode_result_json(
+                    task.result_json.as_deref(),
+                ),
+                result_json: task.result_json,
+            })
         }
-        let output_file_id = task.output_file_id.ok_or_else(|| {
-            SdkError::file_operation("sdk ffmpeg transcode completed without output_file_id")
-        })?;
-        let output_local_path = task.output_local_path.ok_or_else(|| {
-            SdkError::file_operation("sdk ffmpeg transcode completed without output_local_path")
-        })?;
-        Ok(VideoTranscodeResult {
-            engine: "sdk-ffmpeg-linked".to_string(),
-            input_file_id: video_local_file_id.to_string(),
-            output_file_id,
-            output_local_path,
-            skipped_reencode: Self::transcode_result_bool(
-                task.result_json.as_deref(),
-                "skipped_reencode",
-            ),
-            skip_reason: Self::transcode_result_string(task.result_json.as_deref(), "skip_reason"),
-            output_media_metadata_json: Self::media_metadata_json_from_transcode_result_json(
-                task.result_json.as_deref(),
-            ),
-            result_json: task.result_json,
-        })
     }
 
     /// Transcodes video with platform native.
@@ -1209,7 +1213,7 @@ impl FileManager {
                 SdkError::file_operation(format!("cache file not found: {}", video_local_file_id))
             })?;
         let source_path = PathBuf::from(&source.local_path);
-        if !source_path.exists() {
+        if !tokio::fs::try_exists(&source_path).await.unwrap_or(false) {
             return Err(SdkError::file_operation(format!(
                 "cache file payload missing: file_id={}, path={}",
                 video_local_file_id,
@@ -1281,7 +1285,10 @@ impl FileManager {
     }
 
     /// Returns the video transcode media task options.
-    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    #[cfg(all(
+        not(target_arch = "wasm32"),
+        any(feature = "ffmpeg-linked", all(test, feature = "im"))
+    ))]
     pub(super) fn video_transcode_media_task_options(
         options: &VideoTranscodeOptions,
     ) -> serde_json::Value {
