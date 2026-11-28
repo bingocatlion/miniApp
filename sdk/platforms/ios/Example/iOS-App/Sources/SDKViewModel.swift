@@ -352,14 +352,14 @@ class SDKViewModel: ObservableObject {
         cacheSize = fileManager?.getCacheSize() ?? 0
     }
 
-    func prepareLocalCacheDemo() {
+    func prepareLocalCacheDemo() async {
         do {
             fileResourceStatus = "Preparing local SDK cache..."
             let url = try writeDemoCacheFile(
                 filename: "cache-first-demo.txt",
                 content: "iOS cache-first demo \(Date().timeIntervalSince1970)"
             )
-            let json = try ensureFileResourceFacade().prepareLocalFileFromUrlJson(
+            let json = try await ensureFileResourceFacade().prepareLocalFileFromUrlJson(
                 url: url,
                 mimeType: "text/plain"
             )
@@ -415,7 +415,7 @@ class SDKViewModel: ObservableObject {
         }
     }
 
-    func prepareAndUploadVideoDemo() {
+    func prepareAndUploadVideoDemo() async {
         do {
             fileResourceStatus = "Uploading cover first, then video..."
             let coverUrl = try writeDemoCacheFile(
@@ -426,7 +426,7 @@ class SDKViewModel: ObservableObject {
                 filename: "demo-video.mp4",
                 content: "iOS video \(Date().timeIntervalSince1970)"
             )
-            let json = try ensureFileResourceFacade().prepareAndUploadVideoWithCoverJson(
+            let json = try await ensureFileResourceFacade().prepareAndUploadVideoWithCoverJson(
                 videoUrl: videoUrl,
                 coverUrl: coverUrl,
                 optionsJson: #"{"cover":{"cover_time_ms":0,"cover_quality":78,"cover_format":"jpg","cover_source":"app"},"transcode":null}"#,

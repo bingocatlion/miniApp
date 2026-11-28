@@ -25,15 +25,17 @@ public final class MpFileResourceFacade {
         url: URL,
         filename: String? = nil,
         mimeType: String? = nil
-    ) throws -> String {
-        let access = url.startAccessingSecurityScopedResource()
-        defer {
-            if access {
-                url.stopAccessingSecurityScopedResource()
+    ) async throws -> String {
+        let data = try await Task.detached {
+            let access = url.startAccessingSecurityScopedResource()
+            defer {
+                if access {
+                    url.stopAccessingSecurityScopedResource()
+                }
             }
-        }
-        let data = try Data(contentsOf: url)
-        return try fileManager.prepareLocalFileFromBytesJson(
+            return try Data(contentsOf: url)
+        }.value
+        return try await fileManager.prepareLocalFileFromBytesJson(
             fileData: data,
             filename: normalizedFilename(filename, url: url),
             mimeType: mimeType
@@ -68,9 +70,9 @@ public final class MpFileResourceFacade {
         coverUrl: URL,
         optionsJson: String? = nil,
         progressListener: ProgressListener? = nil
-    ) throws -> String {
-        let videoHandleJson = try prepareLocalFileFromUrlJson(url: videoUrl)
-        let coverHandleJson = try prepareLocalFileFromUrlJson(url: coverUrl)
+    ) async throws -> String {
+        let videoHandleJson = try await prepareLocalFileFromUrlJson(url: videoUrl)
+        let coverHandleJson = try await prepareLocalFileFromUrlJson(url: coverUrl)
         let videoLocalFileId = try requireFileId(videoHandleJson, label: "video")
         let coverLocalFileId = try requireFileId(coverHandleJson, label: "cover")
         return try fileManager.prepareAndUploadVideoWithCoverJson(
@@ -88,7 +90,7 @@ public final class MpFileResourceFacade {
         uploadOptionsJson: String? = nil,
         progressListener: ProgressListener? = nil,
         timeoutSeconds: TimeInterval = 180
-    ) throws -> String {
+    ) async throws -> String {
         let outputUrl = try compressNativeVideoToTemporaryUrl(
             videoUrl: videoUrl,
             compressionOptionsJson: compressionOptionsJson,
@@ -99,11 +101,11 @@ public final class MpFileResourceFacade {
             try? Foundation.FileManager.default.removeItem(at: outputUrl)
         }
 
-        let compressedHandleJson = try fileManager.prepareLocalFileFromPathJson(
+        let compressedHandleJson = try await fileManager.prepareLocalFileFromPathJson(
             localPath: outputUrl.path,
             mimeType: "video/mp4"
         )
-        let coverHandleJson = try prepareLocalFileFromUrlJson(url: coverUrl)
+        let coverHandleJson = try await prepareLocalFileFromUrlJson(url: coverUrl)
         let videoLocalFileId = try requireFileId(compressedHandleJson, label: "native compressed video")
         let coverLocalFileId = try requireFileId(coverHandleJson, label: "cover")
         return try fileManager.prepareAndUploadVideoWithCoverJson(
@@ -121,7 +123,7 @@ public final class MpFileResourceFacade {
         uploadOptionsJson: String? = nil,
         progressListener: ProgressListener? = nil,
         timeoutSeconds: TimeInterval = 180
-    ) throws -> String {
+    ) async throws -> String {
         let outputUrl = try compressNativeVideoToTemporaryUrl(
             videoUrl: videoUrl,
             compressionOptionsJson: compressionOptionsJson,
@@ -154,11 +156,11 @@ public final class MpFileResourceFacade {
             throw MpFileResourceFacadeError.nativeThumbnailFailed(thumbnailResultJson)
         }
 
-        let compressedHandleJson = try fileManager.prepareLocalFileFromPathJson(
+        let compressedHandleJson = try await fileManager.prepareLocalFileFromPathJson(
             localPath: outputUrl.path,
             mimeType: "video/mp4"
         )
-        let coverHandleJson = try fileManager.prepareLocalFileFromPathJson(
+        let coverHandleJson = try await fileManager.prepareLocalFileFromPathJson(
             localPath: thumbnailResult["output_path"] as? String ?? coverUrl.path,
             mimeType: thumbnailResult["mime_type"] as? String ?? Self.thumbnailMimeType(thumbnailOptionsJson)
         )

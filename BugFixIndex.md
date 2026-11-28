@@ -319,3 +319,4 @@
 | 2026-11-29 | BF-20261129-34 | 宿主异步任务无法管理文件资源任务 | UniFFI 文件资源绑定 | 资源命令接口同步进入 Tokio | 入队、请求快照、查询和 SDK 关闭 | [详情](docs/bugfix/BugFix-20261129-uniffi-async-file-resources.md) |
 | 2026-11-29 | BF-20261129-35 | 宿主异步任务无法管理文件发送记录 | UniFFI 文件发送记录和传输配置 | 本地存储及队列状态入口同步进入 Tokio | 新增、更新、筛选、删除及错误回归 | [详情](docs/bugfix/BugFix-20261129-uniffi-async-file-send-records.md) |
 | 2026-11-29 | BF-20261129-36 | 本地路径和缓存上传在宿主 Tokio 任务中 panic | UniFFI `FileManager` 上传 | 文件入口同步进入 Tokio | 临时文件导入、RPC 上传及缓存句柄复用 | [详情](docs/bugfix/BugFix-20261129-uniffi-async-path-uploads.md) |
+| 2026-11-29 | BF-20261129-37 | 在宿主任务中准备本地文件会 panic | UniFFI 文件缓存与移动资源 facade | 导入同步进入 Tokio，移动 facade 同步读取本地文件 | 从字节和路径写入真实文件及 Swift/Kotlin 示例 | [详情](docs/bugfix/BugFix-20261129-uniffi-async-local-file-prepare.md) |

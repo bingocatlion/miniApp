@@ -2304,7 +2304,9 @@ pub unsafe extern "C" fn mp_sdk_ffi_file_manager_prepare_local_file_from_bytes_j
     };
     let data = slice::from_raw_parts(file_data, data_len).to_vec();
 
-    match manager.prepare_local_file_from_bytes_json(data, filename, mime_type) {
+    match futures::executor::block_on(
+        manager.prepare_local_file_from_bytes_json(data, filename, mime_type),
+    ) {
         Ok(value) => write_c_string(value, result),
         Err(error) => map_error(error),
     }

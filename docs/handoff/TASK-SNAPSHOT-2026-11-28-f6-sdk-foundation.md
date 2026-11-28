@@ -739,3 +739,8 @@
 
 - 路径导入并上传及缓存文件上传改为异步。真实临时文件和记录型 RPC 验证返回的服务端及本地缓存 ID。原生绑定全量通过 162 项，Swift 类型检查及 Android Kotlin 编译通过。 [回归记录](../bugfix/BugFix-20261129-uniffi-async-path-uploads.md)
 - F6 3.3 继续跟踪即时准备、下载、媒体、缓存、SDK 辅助方法及平台入口。总体进度 23/73。
+
+## 2026-11-29 · F6 3.3 本地缓存准备
+
+- 字节和路径导入改为可等待方法。Swift 和 Kotlin 资源 facade 等待本地缓存句柄，iOS 和 Android 示例使用对应异步入口。
+- 原生 IM/P2P 绑定全量通过 163 项，启用 P2P 的 iOS Simulator 和 Android 示例编译检查通过。F6 3.3 继续跟踪即时上传下载、媒体、缓存管理、SDK 辅助方法及平台入口。总体进度 23/73。 [回归记录](../bugfix/BugFix-20261129-uniffi-async-local-file-prepare.md)

@@ -1108,42 +1108,44 @@ impl FileManager {
     }
 
     /// Import bytes into the SDK cache and return a cached handle JSON payload.
-    pub fn prepare_local_file_from_bytes_json(
+    pub async fn prepare_local_file_from_bytes_json(
         &self,
         file_data: Vec<u8>,
         filename: String,
         mime_type: Option<String>,
     ) -> FfiResult<String> {
         let inner = Arc::clone(&self.inner);
-        self.executor().block_on(async move {
-            let handle = convert_result(
+        let result = self
+            .runtime
+            .run_to_completion(async move {
                 inner
                     .prepare_local_file_from_bytes(
                         bytes::Bytes::from(file_data),
                         &filename,
                         mime_type.as_deref(),
                     )
-                    .await,
-            )?;
-            to_json_string(&handle)
-        })
+                    .await
+            })
+            .await?;
+        to_json_string(&convert_result(result)?)
     }
 
     /// Copy a native local file into the SDK cache and return a cached handle JSON payload.
-    pub fn prepare_local_file_from_path_json(
+    pub async fn prepare_local_file_from_path_json(
         &self,
         local_path: String,
         mime_type: Option<String>,
     ) -> FfiResult<String> {
         let inner = Arc::clone(&self.inner);
-        self.executor().block_on(async move {
-            let handle = convert_result(
+        let result = self
+            .runtime
+            .run_to_completion(async move {
                 inner
                     .prepare_local_file_from_path(&local_path, mime_type.as_deref())
-                    .await,
-            )?;
-            to_json_string(&handle)
-        })
+                    .await
+            })
+            .await?;
+        to_json_string(&convert_result(result)?)
     }
 
     /// Upload an SDK-cached local file and return a FileUploadResult JSON payload.
@@ -3022,6 +3024,30 @@ mod tests {
         ));
     }
 
+    /// Local bytes and paths can be prepared from a foreign async task.
+    #[tokio::test]
+    async fn should_prepare_bytes_and_paths_from_a_foreign_executor() {
+        let files = tokio::task::spawn_blocking(test_file_manager)
+            .await
+            .unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let source = directory.path().join("source.txt");
+        tokio::fs::write(&source, b"from path").await.unwrap();
+        let bytes = files
+            .prepare_local_file_from_bytes_json(b"from bytes".to_vec(), "bytes.txt".into(), None)
+            .await
+            .unwrap();
+        let path = files
+            .prepare_local_file_from_path_json(source.to_string_lossy().into_owned(), None)
+            .await
+            .unwrap();
+        for (encoded, expected) in [(bytes, b"from bytes".as_slice()), (path, b"from path")] {
+            let handle: serde_json::Value = serde_json::from_str(&encoded).unwrap();
+            let local_path = handle["local_path"].as_str().unwrap();
+            assert_eq!(tokio::fs::read(local_path).await.unwrap(), expected);
+        }
+    }
+
     #[test]
     fn ffi_file_runtime_diagnostics_empty_without_file_runtime() {
         let auth = Arc::new(
@@ -3404,12 +3430,12 @@ mod tests {
         let manager = test_file_manager();
         manager
             .set_platform_media_composition_processor(Some(Arc::new(MockFfiCompositionProcessor)));
-        let source_handle_json = manager
-            .prepare_local_file_from_bytes_json(
+        let source_handle_json =
+            futures::executor::block_on(manager.prepare_local_file_from_bytes_json(
                 b"mock-video".to_vec(),
                 "source.mp4".to_string(),
                 Some("video/mp4".to_string()),
-            )
+            ))
             .expect("prepare source video");
         let source_handle: serde_json::Value =
             serde_json::from_str(&source_handle_json).expect("source handle parses");

@@ -162,7 +162,7 @@ struct FileOperationsSection: View {
                 
                 HStack {
                     Button("Prepare Cache") {
-                        viewModel.prepareLocalCacheDemo()
+                        Task { await viewModel.prepareLocalCacheDemo() }
                     }
                     .buttonStyle(.borderedProminent)
                     
@@ -179,7 +179,7 @@ struct FileOperationsSection: View {
                     .buttonStyle(.bordered)
 
                     Button("Video + Cover") {
-                        viewModel.prepareAndUploadVideoDemo()
+                        Task { await viewModel.prepareAndUploadVideoDemo() }
                     }
                     .buttonStyle(.bordered)
                 }

@@ -2365,10 +2365,10 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_prepare_and_upload_video_with_cover_json(`ptr`: Pointer,`videoLocalFileId`: RustBuffer.ByValue,`coverLocalFileId`: RustBuffer.ByValue,`optionsJson`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_prepare_local_file_from_bytes_json(`ptr`: Pointer,`fileData`: RustBuffer.ByValue,`filename`: RustBuffer.ByValue,`mimeType`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-    ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_prepare_local_file_from_path_json(`ptr`: Pointer,`localPath`: RustBuffer.ByValue,`mimeType`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-    ): RustBuffer.ByValue
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_prepare_local_file_from_bytes_json(`ptr`: Pointer,`fileData`: RustBuffer.ByValue,`filename`: RustBuffer.ByValue,`mimeType`: RustBuffer.ByValue,
+    ): Long
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_prepare_local_file_from_path_json(`ptr`: Pointer,`localPath`: RustBuffer.ByValue,`mimeType`: RustBuffer.ByValue,
+    ): Long
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_probe_cached_file_json(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`variantJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_probe_cached_media_json(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -4550,10 +4550,10 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_prepare_and_upload_video_with_cover_json() != 9279.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_prepare_local_file_from_bytes_json() != 64384.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_prepare_local_file_from_bytes_json() != 58575.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_prepare_local_file_from_path_json() != 27486.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_prepare_local_file_from_path_json() != 31163.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_probe_cached_file_json() != 41865.toShort()) {
@@ -8838,9 +8838,9 @@ public interface FileManagerInterface {
     
     fun `prepareAndUploadVideoWithCoverJson`(`videoLocalFileId`: kotlin.String, `coverLocalFileId`: kotlin.String, `optionsJson`: kotlin.String?, `progressListener`: ProgressListener?): kotlin.String
     
-    fun `prepareLocalFileFromBytesJson`(`fileData`: kotlin.ByteArray, `filename`: kotlin.String, `mimeType`: kotlin.String?): kotlin.String
+    suspend fun `prepareLocalFileFromBytesJson`(`fileData`: kotlin.ByteArray, `filename`: kotlin.String, `mimeType`: kotlin.String?): kotlin.String
     
-    fun `prepareLocalFileFromPathJson`(`localPath`: kotlin.String, `mimeType`: kotlin.String?): kotlin.String
+    suspend fun `prepareLocalFileFromPathJson`(`localPath`: kotlin.String, `mimeType`: kotlin.String?): kotlin.String
     
     fun `probeCachedFileJson`(`fileId`: kotlin.String, `variantJson`: kotlin.String?): kotlin.String
     
@@ -10048,30 +10048,46 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     
 
     
-    @Throws(SdkException::class)override fun `prepareLocalFileFromBytesJson`(`fileData`: kotlin.ByteArray, `filename`: kotlin.String, `mimeType`: kotlin.String?): kotlin.String {
-            return FfiConverterString.lift(
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_prepare_local_file_from_bytes_json(
-        it, FfiConverterByteArray.lower(`fileData`),FfiConverterString.lower(`filename`),FfiConverterOptionalString.lower(`mimeType`),_status)
-}
-    }
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `prepareLocalFileFromBytesJson`(`fileData`: kotlin.ByteArray, `filename`: kotlin.String, `mimeType`: kotlin.String?) : kotlin.String {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_prepare_local_file_from_bytes_json(
+                thisPtr,
+                FfiConverterByteArray.lower(`fileData`),FfiConverterString.lower(`filename`),FfiConverterOptionalString.lower(`mimeType`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterString.lift(it) },
+        // Error FFI converter
+        SdkException.ErrorHandler,
     )
     }
-    
 
     
-    @Throws(SdkException::class)override fun `prepareLocalFileFromPathJson`(`localPath`: kotlin.String, `mimeType`: kotlin.String?): kotlin.String {
-            return FfiConverterString.lift(
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_prepare_local_file_from_path_json(
-        it, FfiConverterString.lower(`localPath`),FfiConverterOptionalString.lower(`mimeType`),_status)
-}
-    }
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `prepareLocalFileFromPathJson`(`localPath`: kotlin.String, `mimeType`: kotlin.String?) : kotlin.String {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_prepare_local_file_from_path_json(
+                thisPtr,
+                FfiConverterString.lower(`localPath`),FfiConverterOptionalString.lower(`mimeType`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterString.lift(it) },
+        // Error FFI converter
+        SdkException.ErrorHandler,
     )
     }
-    
 
     
     @Throws(SdkException::class)override fun `probeCachedFileJson`(`fileId`: kotlin.String, `variantJson`: kotlin.String?): kotlin.String {

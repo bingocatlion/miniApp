@@ -7,6 +7,8 @@ import co.mp.sdk.media.nativecompressor.MpAndroidPlatformMediaProcessor
 import co.mp.sdk.media.nativecompressor.MpNativeVideoCompressor
 import co.mp.sdk.media.nativecompressor.MpNativeVideoThumbnailExtractor
 import co.mp.sdk.media.nativecomposition.MpAndroidPlatformMediaCompositionProcessor
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
 import java.util.UUID
@@ -36,11 +38,11 @@ class MpAndroidFileResourceFacade(
         )
     }
 
-    fun prepareLocalFileFromUriJson(
+    suspend fun prepareLocalFileFromUriJson(
         uri: Uri,
         filename: String? = null,
         mimeType: String? = null,
-    ): String {
+    ): String = withContext(Dispatchers.IO) {
         val resolvedName = filename?.takeIf { it.isNotBlank() } ?: displayName(uri)
         val resolvedMime = mimeType?.takeIf { it.isNotBlank() }
             ?: appContext.contentResolver.getType(uri)
@@ -48,7 +50,7 @@ class MpAndroidFileResourceFacade(
             input.readBytes()
         } ?: throw IllegalArgumentException("Unable to open uri: $uri")
 
-        return fileManager.prepareLocalFileFromBytesJson(
+        fileManager.prepareLocalFileFromBytesJson(
             fileData = bytes,
             filename = resolvedName,
             mimeType = resolvedMime,
@@ -78,7 +80,7 @@ class MpAndroidFileResourceFacade(
         )
     }
 
-    fun prepareAndUploadVideoWithCoverJson(
+    suspend fun prepareAndUploadVideoWithCoverJson(
         videoUri: Uri,
         coverUri: Uri,
         optionsJson: String? = null,
@@ -96,7 +98,7 @@ class MpAndroidFileResourceFacade(
         )
     }
 
-    fun prepareAndUploadNativeCompressedVideoWithCoverJson(
+    suspend fun prepareAndUploadNativeCompressedVideoWithCoverJson(
         videoUri: Uri,
         coverUri: Uri,
         compressionOptionsJson: String? = null,
@@ -129,7 +131,7 @@ class MpAndroidFileResourceFacade(
         }
     }
 
-    fun prepareAndUploadNativeCompressedVideoJson(
+    suspend fun prepareAndUploadNativeCompressedVideoJson(
         videoUri: Uri,
         compressionOptionsJson: String? = null,
         thumbnailOptionsJson: String? = null,

@@ -59,6 +59,7 @@ import co.mp.sdk.animation.MpWebmEmojiPlayerView
 import co.mp.sdk.createClient
 import co.mp.sdk.media.nativecompressor.MpNativeVideoCompressionHandle
 import co.mp.sdk.media.nativecompressor.MpNativeVideoCompressor
+import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.json.JSONArray
 import java.io.File
@@ -2129,11 +2130,13 @@ class AndroidExampleActivity : AppCompatActivity() {
         Thread {
             try {
                 val file = writeDemoCacheFile("cache-first-demo.txt", "Android cache-first demo ${System.currentTimeMillis()}")
-                val json = ensureFileResourceFacade().prepareLocalFileFromUriJson(
-                    uri = Uri.fromFile(file),
-                    filename = file.name,
-                    mimeType = "text/plain",
-                )
+                val json = runBlocking {
+                    ensureFileResourceFacade().prepareLocalFileFromUriJson(
+                        uri = Uri.fromFile(file),
+                        filename = file.name,
+                        mimeType = "text/plain",
+                    )
+                }
                 val fileId = requireJsonString(json, "file_id")
                 demoPreparedFileId = fileId
                 runOnUiThread {
@@ -2212,22 +2215,24 @@ class AndroidExampleActivity : AppCompatActivity() {
             try {
                 val coverFile = writeDemoCacheFile("demo-cover.jpg", "android cover ${System.currentTimeMillis()}")
                 val videoFile = writeDemoCacheFile("demo-video.mp4", "android video ${System.currentTimeMillis()}")
-                val json = ensureFileResourceFacade().prepareAndUploadVideoWithCoverJson(
-                    videoUri = Uri.fromFile(videoFile),
-                    coverUri = Uri.fromFile(coverFile),
-                    optionsJson = JSONObject()
-                        .put(
-                            "cover",
-                            JSONObject()
-                                .put("cover_time_ms", 0)
-                                .put("cover_quality", 78)
-                                .put("cover_format", "jpg")
-                                .put("cover_source", "app"),
-                        )
-                        .put("transcode", JSONObject.NULL)
-                        .toString(),
-                    progressListener = demoProgressListener(status, "video upload"),
-                )
+                val json = runBlocking {
+                    ensureFileResourceFacade().prepareAndUploadVideoWithCoverJson(
+                        videoUri = Uri.fromFile(videoFile),
+                        coverUri = Uri.fromFile(coverFile),
+                        optionsJson = JSONObject()
+                            .put(
+                                "cover",
+                                JSONObject()
+                                    .put("cover_time_ms", 0)
+                                    .put("cover_quality", 78)
+                                    .put("cover_format", "jpg")
+                                    .put("cover_source", "app"),
+                            )
+                            .put("transcode", JSONObject.NULL)
+                            .toString(),
+                        progressListener = demoProgressListener(status, "video upload"),
+                    )
+                }
                 val result = JSONObject(json)
                 val video = result.getJSONObject("video")
                 val cover = result.getJSONObject("cover")

@@ -911,14 +911,14 @@ interface FileManager {
         ProgressListener? progress_listener
     );
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     string prepare_local_file_from_bytes_json(
         bytes file_data,
         string filename,
         string? mime_type
     );
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     string prepare_local_file_from_path_json(
         string local_path,
         string? mime_type

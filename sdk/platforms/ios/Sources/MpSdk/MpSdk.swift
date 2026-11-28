@@ -2629,9 +2629,9 @@ public protocol FileManagerProtocol : AnyObject {
     
     func prepareAndUploadVideoWithCoverJson(videoLocalFileId: String, coverLocalFileId: String, optionsJson: String?, progressListener: ProgressListener?) throws  -> String
     
-    func prepareLocalFileFromBytesJson(fileData: Data, filename: String, mimeType: String?) throws  -> String
+    func prepareLocalFileFromBytesJson(fileData: Data, filename: String, mimeType: String?) async throws  -> String
     
-    func prepareLocalFileFromPathJson(localPath: String, mimeType: String?) throws  -> String
+    func prepareLocalFileFromPathJson(localPath: String, mimeType: String?) async throws  -> String
     
     func probeCachedFileJson(fileId: String, variantJson: String?) throws  -> String
     
@@ -3533,23 +3533,38 @@ open func prepareAndUploadVideoWithCoverJson(videoLocalFileId: String, coverLoca
 })
 }
     
-open func prepareLocalFileFromBytesJson(fileData: Data, filename: String, mimeType: String?)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_filemanager_prepare_local_file_from_bytes_json(self.uniffiClonePointer(),
-        FfiConverterData.lower(fileData),
-        FfiConverterString.lower(filename),
-        FfiConverterOptionString.lower(mimeType),$0
-    )
-})
+open func prepareLocalFileFromBytesJson(fileData: Data, filename: String, mimeType: String?)async throws  -> String {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_filemanager_prepare_local_file_from_bytes_json(
+                    self.uniffiClonePointer(),
+                    FfiConverterData.lower(fileData),FfiConverterString.lower(filename),FfiConverterOptionString.lower(mimeType)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterString.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
-open func prepareLocalFileFromPathJson(localPath: String, mimeType: String?)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_filemanager_prepare_local_file_from_path_json(self.uniffiClonePointer(),
-        FfiConverterString.lower(localPath),
-        FfiConverterOptionString.lower(mimeType),$0
-    )
-})
+open func prepareLocalFileFromPathJson(localPath: String, mimeType: String?)async throws  -> String {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_filemanager_prepare_local_file_from_path_json(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(localPath),FfiConverterOptionString.lower(mimeType)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterString.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
 open func probeCachedFileJson(fileId: String, variantJson: String?)throws  -> String {
@@ -14367,10 +14382,10 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_filemanager_prepare_and_upload_video_with_cover_json() != 9279) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_prepare_local_file_from_bytes_json() != 64384) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_prepare_local_file_from_bytes_json() != 58575) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_prepare_local_file_from_path_json() != 27486) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_prepare_local_file_from_path_json() != 31163) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_filemanager_probe_cached_file_json() != 41865) {
