@@ -65,6 +65,8 @@ declare const mp: {
 export default mp
 ```
 
+一次启动只握手一次，并在握手后使用宿主和 JS 壳均支持的协议版本。每次发送都带上这次启动的 appId 和票据，以及新生成的 UUIDv7 请求 ID。QuickJS 有 Web Crypto 时以它生成请求 ID 的随机字节，其他环境可以用运行时随机数生成仅用于请求关联的 ID。
+
 ## 3. 调用风格与错误
 
 所有异步方法同时支持两种风格（与 wx 一致）：

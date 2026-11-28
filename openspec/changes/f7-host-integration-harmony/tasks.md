@@ -17,7 +17,8 @@
   - JS-02 / JS-08 验证协议字段往返、事件专属别名、嵌套值与 HTTP 头对象保持原样。
 - [x] 2.3 实现 `errors.ts` `MpError` 与 `MpErrorCode`，`compat.ts` Promise / 回调双风格；验证：vitest JS-01（回调风格无 unhandled rejection）通过
   - 两种调用风格返回相同的数据与规范错误，`complete` 接收同一个结果。Vitest 验证异步回调自身拒绝完整报告且没有未处理拒绝。QuickJS 实际验证产物的 `MpError` 类型。
-- [ ] 2.4 实现 `bridge.ts`：`__mp` 信封（v、appId、ticket、rid=UUIDv7）、限定事件名、`__hello` 握手与 9013 / 9014 版本降级；验证：以 fixture 驱动的 mock `wx.extBridge` 单测断言每次调用 `data.__mp.ticket` 等于启动票据（JS-07）
+- [x] 2.4 实现 `bridge.ts`：`__mp` 信封（v、appId、ticket、rid=UUIDv7）、限定事件名、`__hello` 握手与 9013 / 9014 版本降级；验证：以 fixture 驱动的 mock `wx.extBridge` 单测断言每次调用 `data.__mp.ticket` 等于启动票据（JS-07）
+  - 共用握手，按宿主版本降级，保留 9013 与 9014。JS-07 核对每次请求的票据与新 UUIDv7、拒绝调用方覆盖信封、无票据时零桥调用。在未提供 Web Crypto 的 QuickJS 上实跑握手和版本查询。
 - [ ] 2.5 实现订阅多路分发：每模块一条 `extOnBridge`，`watch` / `unwatch` 一次性调用，`seq` 去重，9015 后自动 unwatch 再 watch；验证：vitest JS-04 断言 `wx.extOffBridge` 调用次数为 0
 - [ ] 2.6 实现 `index.ts`：`mp.ready()`（无 `__mpt` 不握手、不抛错，`env.available=false`）、`mp.env`、`mp.canIUse`，不可用时全部方法 reject 9012；各模块 facade 只做参数转发；验证：vitest JS-03、JS-07 通过
 - [ ] 2.7 实现 `wx-compat.ts` 骨架：替换七个 wx 方法，`available=false` 回退原实现，非平台 scope 走原 `wx.authorize`；验证：vitest 断言回退路径调用原实现一次且无 `MPAuth.*` 调用

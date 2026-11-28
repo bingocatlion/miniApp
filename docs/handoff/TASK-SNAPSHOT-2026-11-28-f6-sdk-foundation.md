@@ -331,3 +331,8 @@
 
 - JS-01 先在显式桩上失败。补充验证发现应用自己的异步回调拒绝会被 Vitest 报为未处理拒绝。实现后 Promise 与回调共享错误字段，回调模式按顺序调用结果回调和 `complete`，应用抛错在宿主控制台报告。
 - Vitest 三项、TypeScript、ES2017 双格式构建和 QuickJS 产物烟测通过。F7 2.3 完成，2.4 继续接入启动票据和版本握手。 [小程序错误契约](../detailed-design/sdk/miniapp-js-api.md#3-调用风格与错误)
+
+## 2026-11-28 · F7 2.4 启动票据与桥版本握手
+
+- JS-07 先在显式桩上失败。实现后并发调用共用一次 `MPAuth.__hello`，从 dimina 读取 appId 和 `__mpt`，为每个请求生成独立 UUIDv7，并在双方支持的桥版本上调用限定事件。
+- 五项 Vitest 用例覆盖 9013、9014、无票据和调用方尝试覆盖信封；TypeScript、ES2017 构建与裸 QuickJS 的模拟桥调用通过。F7 2.4 完成。模块订阅和公共 `mp.ready()` 继续由 2.5、2.6 跟踪。 [协议](../detailed-design/sdk/ext-bridge-protocol.md)
