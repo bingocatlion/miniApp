@@ -3260,7 +3260,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_file_manager_enqueue_media_task_json(
         Ok(value) => value,
         Err(code) => return code,
     };
-    match manager.enqueue_media_task_json(request_json) {
+    match futures::executor::block_on(manager.enqueue_media_task_json(request_json)) {
         Ok(task) => match serde_json::to_string(&serde_json::json!({
             "task_id": task.task_id,
             "op": task.op,
@@ -3304,7 +3304,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_file_manager_get_media_task_json(
         Ok(value) => value,
         Err(code) => return code,
     };
-    match manager.get_media_task_json(task_id) {
+    match futures::executor::block_on(manager.get_media_task_json(task_id)) {
         Ok(value) => write_c_string(value, result),
         Err(error) => map_error(error),
     }
@@ -3324,7 +3324,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_file_manager_list_media_tasks_json(
         Ok(value) => value,
         Err(code) => return code,
     };
-    match manager.list_media_tasks_json(status) {
+    match futures::executor::block_on(manager.list_media_tasks_json(status)) {
         Ok(value) => write_c_string(value, result),
         Err(error) => map_error(error),
     }
@@ -3343,7 +3343,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_file_manager_cancel_media_task(
         Ok(value) => value,
         Err(code) => return code,
     };
-    match manager.cancel_media_task(task_id) {
+    match futures::executor::block_on(manager.cancel_media_task(task_id)) {
         Ok(()) => SDK_ERROR_NONE,
         Err(error) => map_error(error),
     }

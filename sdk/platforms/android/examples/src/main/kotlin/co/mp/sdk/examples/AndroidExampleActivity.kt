@@ -2046,7 +2046,9 @@ class AndroidExampleActivity : AppCompatActivity() {
                         }
                     }
                 }
-                val task = manager.enqueueMediaTaskJsonWithProgress(plan.requestJson, progressListener)
+                val task = runBlocking {
+                    manager.enqueueMediaTaskJsonWithProgress(plan.requestJson, progressListener)
+                }
                 runOnUiThread {
                     updateSdkFfmpegVideoPreview(status, mode, task)
                     val playableSuffix = if (

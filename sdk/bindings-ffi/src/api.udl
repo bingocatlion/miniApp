@@ -1286,10 +1286,10 @@ interface FileManager {
 
     string media_composition_capabilities_json();
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     MediaTask enqueue_media_composition_json(string request_json);
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     MediaTask enqueue_media_composition_json_with_progress(
         string request_json,
         ProgressListener? progress_listener
@@ -1321,22 +1321,22 @@ interface FileManager {
         u32 fallback_frame_interval_ms
     );
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     MediaTask enqueue_media_task_json(string request_json);
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     MediaTask enqueue_media_task_json_with_progress(
         string request_json,
         ProgressListener? progress_listener
     );
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     string get_media_task_json(string task_id);
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     string list_media_tasks_json(string? status);
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void cancel_media_task(string task_id);
     
     [Async]

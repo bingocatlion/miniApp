@@ -1209,7 +1209,7 @@ class SDKViewModel: ObservableObject {
             let requestJson = plan.requestJson
             let fallback = plan.fallbackReason.map { " (\($0))" } ?? ""
             sdkFfmpegVideoStatus = "SDK FFmpeg \(mode) started: \(plan.op)/\(plan.container)\(fallback)"
-            DispatchQueue.global(qos: .utility).async {
+            Task {
                 do {
                     let progressListener = ProgressListenerImpl { current, total in
                         let percent = total > 0 ? Int((Double(current) / Double(total)) * 100.0) : 0
@@ -1217,22 +1217,18 @@ class SDKViewModel: ObservableObject {
                             self.sdkFfmpegVideoStatus = "SDK FFmpeg \(mode) progress: \(min(percent, 100))%"
                         }
                     }
-                    let task = try mediaFileManager.enqueueMediaTaskJsonWithProgress(
+                    let task = try await mediaFileManager.enqueueMediaTaskJsonWithProgress(
                         requestJson: requestJson,
                         progressListener: progressListener
                     )
-                    DispatchQueue.main.async {
-                        self.updateSdkFfmpegVideoPlayback(mode: mode, task: task)
-                        if task.status == .completed, task.outputLocalPath != nil {
-                            self.sdkFfmpegVideoStatus = "\(self.describeSdkFfmpegTask(mode: mode, task: task))\n\(self.sdkFfmpegPlaybackTitle)"
-                        } else {
-                            self.sdkFfmpegVideoStatus = self.describeSdkFfmpegTask(mode: mode, task: task)
-                        }
+                    self.updateSdkFfmpegVideoPlayback(mode: mode, task: task)
+                    if task.status == .completed, task.outputLocalPath != nil {
+                        self.sdkFfmpegVideoStatus = "\(self.describeSdkFfmpegTask(mode: mode, task: task))\n\(self.sdkFfmpegPlaybackTitle)"
+                    } else {
+                        self.sdkFfmpegVideoStatus = self.describeSdkFfmpegTask(mode: mode, task: task)
                     }
                 } catch {
-                    DispatchQueue.main.async {
-                        self.sdkFfmpegVideoStatus = "SDK FFmpeg \(mode) failed: \(String(reflecting: error))"
-                    }
+                    self.sdkFfmpegVideoStatus = "SDK FFmpeg \(mode) failed: \(String(reflecting: error))"
                 }
             }
         } catch {
@@ -1365,24 +1361,22 @@ class SDKViewModel: ObservableObject {
         if fileManager == nil {
             initializeSDK()
         }
-        DispatchQueue.global(qos: .utility).async {
+        Task(priority: .utility) {
             let records = [
-                self.runSdkFfmpegVideoSmokeBlocking(mode: "compression", op: "scale", quality: "medium", resolutionPreset: "720p"),
-                self.runSdkFfmpegVideoSmokeBlocking(mode: "transcode", op: "transcode", quality: "medium", resolutionPreset: "720p"),
+                await self.runSdkFfmpegVideoSmoke(mode: "compression", op: "scale", quality: "medium", resolutionPreset: "720p"),
+                await self.runSdkFfmpegVideoSmoke(mode: "transcode", op: "transcode", quality: "medium", resolutionPreset: "720p"),
             ]
             self.writeSdkFfmpegVideoSmokeRecords(records)
-            DispatchQueue.main.async {
-                self.sdkFfmpegVideoStatus = "SDK FFmpeg video smoke finished: \(records.map(\.status).joined(separator: ","))"
-            }
+            self.sdkFfmpegVideoStatus = "SDK FFmpeg video smoke finished: \(records.map(\.status).joined(separator: ","))"
         }
     }
 
-    private func runSdkFfmpegVideoSmokeBlocking(
+    private func runSdkFfmpegVideoSmoke(
         mode: String,
         op: String,
         quality: String,
         resolutionPreset: String
-    ) -> SdkFfmpegVideoSmokeRecord {
+    ) async -> SdkFfmpegVideoSmokeRecord {
         let inputUrl: URL
         do {
             inputUrl = try prepareSdkFfmpegDemoInputUrl()
@@ -1422,7 +1416,7 @@ class SDKViewModel: ObservableObject {
             let progressListener = ProgressListenerImpl { current, total in
                 progressSnapshots.append((current, total))
             }
-            let task = try mediaFileManager.enqueueMediaTaskJsonWithProgress(
+            let task = try await mediaFileManager.enqueueMediaTaskJsonWithProgress(
                 requestJson: plan.requestJson,
                 progressListener: progressListener
             )

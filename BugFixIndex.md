@@ -325,3 +325,4 @@
 | 2026-11-29 | BF-20261129-40 | 宿主异步任务调用高层下载时 panic | UniFFI 下载入口 | 兼容下载同步进入 Tokio | 落盘、进度、缓存、分片日志清理、批量顺序与错误统计 | [详情](docs/bugfix/BugFix-20261129-uniffi-async-compat-download.md) |
 | 2026-11-29 | BF-20261129-41 | 宿主异步任务调用高层上传时 panic | UniFFI 上传入口 | 兼容上传同步进入 Tokio | 上传进度、元数据、批量顺序、缺失会话错误与操作统计 | [详情](docs/bugfix/BugFix-20261129-uniffi-async-compat-upload.md) |
 | 2026-11-29 | BF-20261129-42 | 宿主异步任务查询文件缓存时 panic，清理后可能提前读取旧用量 | UniFFI 文件缓存 | 缓存查询同步进入 Tokio，清理工作异步提交后立即返回 | 实际缓存路径、索引搜索、策略清理、重新下载和用量 | [详情](docs/bugfix/BugFix-20261129-uniffi-async-file-cache.md) |
+| 2026-11-29 | BF-20261129-43 | 宿主异步任务调用媒体合成时 panic | UniFFI 媒体任务 | 同步绑定嵌套 Tokio | 原生合成、进度、任务查询、撤销和宿主停止等待 | [详情](docs/bugfix/BugFix-20261129-uniffi-async-media-tasks.md) |

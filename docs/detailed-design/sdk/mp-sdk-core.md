@@ -352,6 +352,8 @@ UniFFI `FileManager` 的队列变更在实例上执行完整的持久化步骤�
 
 原生缓存控制和查询提供异步入口。查找或下载缺失文件由实例的本地协议执行器处理，清理和索引对账在实例上完成后返回。Swift 可用 `await fileManager.clearCache()` 清理，再通过 `await fileManager.getCacheSize()` 获取总大小。按文件 ID 移除兼容记录用 `clearCacheForFile`，清理持久化原件及派生文件用 `removeCachedFileFamily`。
 
+媒体任务和合成任务可以异步等待终态。调用方停止等待后，已接收的任务继续记录结果。可在另一协程中按状态查询任务，并用任务 ID 请求取消运行中的作业。Swift 使用 `try await fileManager.enqueueMediaTaskJson(requestJson: request)`，Kotlin 在协程里调用 `enqueueMediaTaskJson(request)`。
+
 ## 8. 凭据提供者与命名空间
 
 ```rust

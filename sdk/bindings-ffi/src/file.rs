@@ -2521,67 +2521,63 @@ impl FileManager {
         })
     }
 
-    /// Enqueue a media task described by JSON.
-    pub fn enqueue_media_task_json(&self, request_json: String) -> FfiResult<MediaTask> {
-        let inner = Arc::clone(&self.inner);
-        self.executor().block_on(async move {
-            convert_result(inner.enqueue_media_task_json(&request_json).await)
-                .map(media_task_from_core)
-        })
+    /// Runs a media task described by JSON and returns its terminal state.
+    pub async fn enqueue_media_task_json(&self, request_json: String) -> FfiResult<MediaTask> {
+        self.enqueue_media_task_json_with_progress(request_json, None)
+            .await
     }
 
-    /// Enqueue a media composition task described by JSON.
-    pub fn enqueue_media_composition_json(&self, request_json: String) -> FfiResult<MediaTask> {
-        self.enqueue_media_task_json(request_json)
+    /// Runs a media composition task described by JSON.
+    pub async fn enqueue_media_composition_json(
+        &self,
+        request_json: String,
+    ) -> FfiResult<MediaTask> {
+        self.enqueue_media_task_json(request_json).await
     }
 
-    /// Enqueue a media task described by JSON with optional progress callbacks.
-    pub fn enqueue_media_task_json_with_progress(
+    /// Runs a media task with progress notifications and records its terminal state.
+    pub async fn enqueue_media_task_json_with_progress(
         &self,
         request_json: String,
         progress_listener: Option<Arc<dyn ProgressListener>>,
     ) -> FfiResult<MediaTask> {
         let inner = Arc::clone(&self.inner);
-        self.executor().block_on(async move {
-            let callback = progress_listener.map(|listener| ProgressListenerAdapter { listener });
-            convert_result(
+        let result = self
+            .runtime
+            .run_to_completion(async move {
+                let callback =
+                    progress_listener.map(|listener| ProgressListenerAdapter { listener });
                 inner
                     .enqueue_media_task_json_with_progress(&request_json, callback)
-                    .await,
-            )
-            .map(media_task_from_core)
-        })
+                    .await
+            })
+            .await?;
+        convert_result(result).map(media_task_from_core)
     }
 
-    /// Enqueue a media composition task described by JSON with optional progress callbacks.
-    pub fn enqueue_media_composition_json_with_progress(
+    /// Runs a media composition task with optional progress notifications.
+    pub async fn enqueue_media_composition_json_with_progress(
         &self,
         request_json: String,
         progress_listener: Option<Arc<dyn ProgressListener>>,
     ) -> FfiResult<MediaTask> {
         self.enqueue_media_task_json_with_progress(request_json, progress_listener)
+            .await
     }
 
     /// Return media task JSON by id.
-    pub fn get_media_task_json(&self, task_id: String) -> FfiResult<String> {
-        let inner = Arc::clone(&self.inner);
-        self.executor()
-            .block_on(async move { convert_result(inner.get_media_task_json(&task_id).await) })
+    pub async fn get_media_task_json(&self, task_id: String) -> FfiResult<String> {
+        convert_result(self.inner.get_media_task_json(&task_id).await)
     }
 
     /// List media tasks as JSON by optional status string.
-    pub fn list_media_tasks_json(&self, status: Option<String>) -> FfiResult<String> {
-        let inner = Arc::clone(&self.inner);
-        self.executor().block_on(async move {
-            convert_result(inner.list_media_tasks_json(status.as_deref()).await)
-        })
+    pub async fn list_media_tasks_json(&self, status: Option<String>) -> FfiResult<String> {
+        convert_result(self.inner.list_media_tasks_json(status.as_deref()).await)
     }
 
     /// Cancel a queued/running media task.
-    pub fn cancel_media_task(&self, task_id: String) -> FfiResult<()> {
-        let inner = Arc::clone(&self.inner);
-        self.executor()
-            .block_on(async move { convert_result(inner.cancel_media_task(&task_id).await) })
+    pub async fn cancel_media_task(&self, task_id: String) -> FfiResult<()> {
+        convert_result(self.inner.cancel_media_task(&task_id).await)
     }
 
     /// Lists compatibility cache records in reverse creation order.
@@ -3053,12 +3049,14 @@ mod tests {
 
     struct RecordingFileRpcTransport {
         requests: StdMutex<Vec<ApiRequest>>,
+        file_id: String,
     }
 
     impl RecordingFileRpcTransport {
         fn new() -> Self {
             Self {
                 requests: StdMutex::new(Vec::new()),
+                file_id: format!("ffi-file-rpc-{}", uuid::Uuid::new_v4()),
             }
         }
 
@@ -3103,8 +3101,8 @@ mod tests {
                     .encode_to_vec())
                 }
                 value if value == ApiMethodId::ApiFileUpload as i32 => Ok(FileUploadResponse {
-                    file_id: "ffi-file-rpc".to_string(),
-                    storage_path: "/tmp/ffi-file-rpc".to_string(),
+                    file_id: self.file_id.clone(),
+                    storage_path: format!("/tmp/{}", self.file_id),
                     file_size: 3,
                     md5: "md5".to_string(),
                     download_url: None,
@@ -3189,12 +3187,18 @@ mod tests {
 
     /// Collects progress reported by native compatibility transfers.
     #[derive(Default)]
-    struct RecordingTransferProgress(StdMutex<Vec<(u64, u64)>>);
+    struct RecordingTransferProgress {
+        samples: StdMutex<Vec<(u64, u64)>>,
+        on_update: Option<Box<dyn Fn(u64, u64) + Send + Sync>>,
+    }
 
     impl ProgressListener for RecordingTransferProgress {
         /// Records progress for inspection by the foreign caller.
         fn on_progress(&self, current: u64, total: u64) {
-            self.0.lock().unwrap().push((current, total));
+            self.samples.lock().unwrap().push((current, total));
+            if let Some(callback) = &self.on_update {
+                callback(current, total);
+            }
         }
 
         /// Ignores supplemental speed estimates.
@@ -3238,7 +3242,7 @@ mod tests {
             b"abc"
         );
         assert_eq!(tokio::fs::read(direct).await.unwrap(), b"abc");
-        assert_eq!(progress.0.lock().unwrap().last(), Some(&(3, 3)));
+        assert_eq!(progress.samples.lock().unwrap().last(), Some(&(3, 3)));
         files.resume_download(file_id.clone(), None).await.unwrap();
         let batch = vec![format!("{file_id}-first"), format!("{file_id}-second")];
         assert_eq!(
@@ -3303,7 +3307,7 @@ mod tests {
             .upload_large_file(b"abc".to_vec(), "direct.txt".into(), Some(progress.clone()))
             .await
             .unwrap();
-        assert_eq!(progress.0.lock().unwrap().last(), Some(&(3, 3)));
+        assert_eq!(progress.samples.lock().unwrap().last(), Some(&(3, 3)));
         let options = files
             .upload_large_file_with_options(
                 b"abc".to_vec(),
@@ -3315,7 +3319,7 @@ mod tests {
             )
             .await
             .unwrap();
-        assert_eq!(direct, "ffi-file-rpc");
+        assert_eq!(direct, transport.file_id);
         assert_eq!(direct, options);
         let batch = files
             .upload_multiple_files(
@@ -3456,11 +3460,11 @@ mod tests {
                 .upload_with_progress(b"abc".to_vec(), "ffi-async.txt".into(), None)
                 .await
                 .unwrap(),
-            "ffi-file-rpc"
+            transport.file_id
         );
         assert_eq!(
             files
-                .get_file_info("ffi-file-rpc".into())
+                .get_file_info(transport.file_id.clone())
                 .await
                 .unwrap()
                 .size,
@@ -3472,21 +3476,21 @@ mod tests {
             .any(|request| request.method_id == ApiMethodId::ApiFileUpload as i32));
         assert_eq!(
             files
-                .download_with_progress("ffi-file-rpc".into(), None)
+                .download_with_progress(transport.file_id.clone(), None)
                 .await
                 .unwrap(),
             b"abc"
         );
         assert_eq!(
             files
-                .download_range("ffi-file-rpc".into(), 1, 2, None)
+                .download_range(transport.file_id.clone(), 1, 2, None)
                 .await
                 .unwrap(),
             b"bc"
         );
         assert!(matches!(
             files
-                .download_range("ffi-file-rpc".into(), 2, 1, None)
+                .download_range(transport.file_id.clone(), 2, 1, None)
                 .await,
             Err(crate::error::SdkError::InvalidInput)
         ));
@@ -3514,7 +3518,7 @@ mod tests {
             .unwrap();
         let uploaded: serde_json::Value = serde_json::from_str(&uploaded).unwrap();
         let local_id = uploaded["local_file_id"].as_str().unwrap().to_owned();
-        assert_eq!(uploaded["server_file_id"], "ffi-file-rpc");
+        assert_eq!(uploaded["server_file_id"], transport.file_id);
         assert_eq!(uploaded["size"], 3);
         let cached = files
             .upload_cached_file_json(local_id, None, None)
@@ -3522,7 +3526,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             serde_json::from_str::<serde_json::Value>(&cached).unwrap()["server_file_id"],
-            "ffi-file-rpc"
+            transport.file_id
         );
         assert!(transport
             .requests()
@@ -3688,7 +3692,7 @@ mod tests {
         ))
         .expect("ffi upload through core file RPC");
 
-        assert_eq!(file_id, "ffi-file-rpc");
+        assert_eq!(file_id, transport.file_id);
         let requests = transport.requests();
         assert!(
             requests
@@ -3715,9 +3719,12 @@ mod tests {
         assert_eq!(capabilities["output"]["default_container"], "mp4");
     }
 
-    #[test]
-    fn media_composition_alias_routes_to_core_media_task_api() {
-        let manager = test_file_manager();
+    /// Runs composition through the public binding from a foreign executor.
+    #[tokio::test]
+    async fn media_composition_alias_routes_to_core_media_task_api() {
+        let manager = tokio::task::spawn_blocking(test_file_manager)
+            .await
+            .unwrap();
         let request = serde_json::json!({
             "op": "compose",
             "output": {
@@ -3744,6 +3751,7 @@ mod tests {
         });
         let task = manager
             .enqueue_media_composition_json(request.to_string())
+            .await
             .expect("enqueue composition alias");
         assert_eq!(task.op, "compose");
         assert_eq!(task.status, MediaTaskStatus::Failed);
@@ -3755,19 +3763,50 @@ mod tests {
             "alias should route through composition validation: {:?}",
             task.error
         );
+        let result = manager
+            .get_media_task_json(task.task_id.clone())
+            .await
+            .unwrap();
+        let result: serde_json::Value = serde_json::from_str(&result).unwrap();
+        assert_eq!(result["task_id"], task.task_id);
+        let failed = manager
+            .list_media_tasks_json(Some("failed".into()))
+            .await
+            .unwrap();
+        let failed: serde_json::Value = serde_json::from_str(&failed).unwrap();
+        assert_eq!(failed[0]["task_id"], task.task_id);
+        manager
+            .cancel_media_task(task.task_id.clone())
+            .await
+            .unwrap();
+        let result = manager.get_media_task_json(task.task_id).await.unwrap();
+        let result: serde_json::Value = serde_json::from_str(&result).unwrap();
+        assert_eq!(result["status"], "failed");
+        assert!(matches!(
+            manager.cancel_media_task("missing-media-task".into()).await,
+            Err(crate::error::SdkError::NotFound)
+        ));
     }
 
-    #[test]
-    fn platform_media_composition_processor_registration_routes_force_native_requests() {
-        let manager = test_file_manager();
-        manager
-            .set_platform_media_composition_processor(Some(Arc::new(MockFfiCompositionProcessor)));
-        let source_handle_json =
-            futures::executor::block_on(manager.prepare_local_file_from_bytes_json(
+    /// Reports progress and completes a native composition through the binding.
+    #[tokio::test]
+    async fn platform_media_composition_processor_registration_routes_force_native_requests() {
+        let manager = tokio::task::spawn_blocking(|| {
+            let manager = test_file_manager();
+            manager.set_platform_media_composition_processor(Some(Arc::new(
+                MockFfiCompositionProcessor,
+            )));
+            manager
+        })
+        .await
+        .unwrap();
+        let source_handle_json = manager
+            .prepare_local_file_from_bytes_json(
                 b"mock-video".to_vec(),
                 "source.mp4".to_string(),
                 Some("video/mp4".to_string()),
-            ))
+            )
+            .await
             .expect("prepare source video");
         let source_handle: serde_json::Value =
             serde_json::from_str(&source_handle_json).expect("source handle parses");
@@ -3800,13 +3839,73 @@ mod tests {
                 ]
             }
         });
+        let progress = Arc::new(RecordingTransferProgress::default());
         let task = manager
-            .enqueue_media_composition_json(request.to_string())
+            .enqueue_media_composition_json_with_progress(
+                request.to_string(),
+                Some(progress.clone()),
+            )
+            .await
             .expect("enqueue platform composition");
         assert_eq!(task.status, MediaTaskStatus::Completed);
         let result: serde_json::Value =
             serde_json::from_str(task.result_json.as_deref().expect("result json"))
                 .expect("result parses");
         assert_eq!(result["engine"]["name"], "ffi-mock-platform-composition");
+        assert_eq!(progress.samples.lock().unwrap().last(), Some(&(100, 100)));
+    }
+
+    /// A task records a terminal state even if the host stops waiting for its result.
+    #[tokio::test]
+    async fn should_finish_media_task_when_foreign_future_is_dropped() {
+        use std::sync::mpsc;
+        use std::time::Duration;
+        use tokio::sync::Notify;
+
+        let manager = tokio::task::spawn_blocking(test_file_manager)
+            .await
+            .unwrap();
+        let started = Arc::new(Notify::new());
+        let finished = Arc::new(Notify::new());
+        let (release, proceed) = mpsc::channel();
+        let proceed = StdMutex::new(proceed);
+        let worker_started = started.clone();
+        let worker_finished = finished.clone();
+        let progress = Arc::new(RecordingTransferProgress {
+            on_update: Some(Box::new(move |current, _| match current {
+                0 => {
+                    worker_started.notify_one();
+                    proceed
+                        .lock()
+                        .unwrap()
+                        .recv_timeout(Duration::from_secs(3))
+                        .unwrap();
+                }
+                100 => worker_finished.notify_one(),
+                _ => (),
+            })),
+            ..Default::default()
+        });
+        let mut operation = Box::pin(manager.enqueue_media_task_json_with_progress(
+            r#"{"op":"fixture-unsupported"}"#.into(),
+            Some(progress),
+        ));
+        tokio::select! {
+            result = &mut operation => panic!("media task exited before it was released: {result:?}"),
+            ready = tokio::time::timeout(Duration::from_secs(3), started.notified()) => {
+                ready.expect("media task accepted")
+            }
+        }
+        drop(operation);
+        release.send(()).unwrap();
+        tokio::time::timeout(Duration::from_secs(3), finished.notified())
+            .await
+            .expect("accepted operation reached a terminal state");
+        let failed = manager
+            .list_media_tasks_json(Some("failed".into()))
+            .await
+            .unwrap();
+        let failed: serde_json::Value = serde_json::from_str(&failed).unwrap();
+        assert_eq!(failed[0]["op"], "fixture-unsupported");
     }
 }
