@@ -2373,13 +2373,13 @@ pub unsafe extern "C" fn mp_sdk_ffi_file_manager_prepare_and_upload_file_from_by
     };
     let data = slice::from_raw_parts(file_data, data_len).to_vec();
 
-    match manager.prepare_and_upload_file_from_bytes_json(
+    match futures::executor::block_on(manager.prepare_and_upload_file_from_bytes_json(
         data,
         filename,
         mime_type,
         upload_options_json,
         None,
-    ) {
+    )) {
         Ok(value) => write_c_string(value, result),
         Err(error) => map_error(error),
     }
@@ -2917,7 +2917,8 @@ pub unsafe extern "C" fn mp_sdk_ffi_file_manager_get_or_prepare_file_json(
         Err(code) => return code,
     };
 
-    match manager.get_or_prepare_file_json(file_id, options_json, None) {
+    match futures::executor::block_on(manager.get_or_prepare_file_json(file_id, options_json, None))
+    {
         Ok(value) => write_c_string(value, result),
         Err(error) => map_error(error),
     }

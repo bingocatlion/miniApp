@@ -937,7 +937,7 @@ interface FileManager {
         string? options_json
     );
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     string prepare_and_upload_file_from_bytes_json(
         bytes file_data,
         string filename,
@@ -969,7 +969,7 @@ interface FileManager {
         string? upload_options_json
     );
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     string get_or_prepare_file_json(
         string file_id,
         string? options_json,

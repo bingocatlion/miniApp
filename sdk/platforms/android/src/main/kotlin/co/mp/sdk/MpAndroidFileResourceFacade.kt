@@ -57,13 +57,13 @@ class MpAndroidFileResourceFacade(
         )
     }
 
-    fun prepareAndUploadFileFromUriJson(
+    suspend fun prepareAndUploadFileFromUriJson(
         uri: Uri,
         filename: String? = null,
         mimeType: String? = null,
         uploadOptionsJson: String? = null,
         progressListener: ProgressListener? = null,
-    ): String {
+    ): String = withContext(Dispatchers.IO) {
         val resolvedName = filename?.takeIf { it.isNotBlank() } ?: displayName(uri)
         val resolvedMime = mimeType?.takeIf { it.isNotBlank() }
             ?: appContext.contentResolver.getType(uri)
@@ -71,7 +71,7 @@ class MpAndroidFileResourceFacade(
             input.readBytes()
         } ?: throw IllegalArgumentException("Unable to open uri: $uri")
 
-        return fileManager.prepareAndUploadFileFromBytesJson(
+        fileManager.prepareAndUploadFileFromBytesJson(
             fileData = bytes,
             filename = resolvedName,
             mimeType = resolvedMime,
@@ -187,7 +187,7 @@ class MpAndroidFileResourceFacade(
         }
     }
 
-    fun getOrPrepareFileJson(
+    suspend fun getOrPrepareFileJson(
         fileId: String,
         optionsJson: String? = null,
         progressListener: ProgressListener? = null,

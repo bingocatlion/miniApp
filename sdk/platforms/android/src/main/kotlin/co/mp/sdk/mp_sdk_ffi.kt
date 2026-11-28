@@ -2323,8 +2323,8 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_get_or_download_cached_variant_json(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`variantJson`: RustBuffer.ByValue,`optionsJson`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_get_or_prepare_file_json(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`optionsJson`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-    ): RustBuffer.ByValue
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_get_or_prepare_file_json(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`optionsJson`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,
+    ): Long
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_get_or_prepare_media_json(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`optionsJson`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_get_resumable_operations(`ptr`: Pointer,
@@ -2357,8 +2357,8 @@ internal interface UniffiLib : Library {
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_pause_transfer(`ptr`: Pointer,`taskId`: RustBuffer.ByValue,
     ): Long
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_prepare_and_upload_file_from_bytes_json(`ptr`: Pointer,`fileData`: RustBuffer.ByValue,`filename`: RustBuffer.ByValue,`mimeType`: RustBuffer.ByValue,`uploadOptionsJson`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-    ): RustBuffer.ByValue
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_prepare_and_upload_file_from_bytes_json(`ptr`: Pointer,`fileData`: RustBuffer.ByValue,`filename`: RustBuffer.ByValue,`mimeType`: RustBuffer.ByValue,`uploadOptionsJson`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,
+    ): Long
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_prepare_and_upload_file_from_path_json(`ptr`: Pointer,`localPath`: RustBuffer.ByValue,`mimeType`: RustBuffer.ByValue,`uploadOptionsJson`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_prepare_and_upload_video_extracting_cover_json(`ptr`: Pointer,`videoLocalFileId`: RustBuffer.ByValue,`optionsJson`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -4487,7 +4487,7 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_get_or_download_cached_variant_json() != 43236.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_get_or_prepare_file_json() != 14620.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_get_or_prepare_file_json() != 49839.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_get_or_prepare_media_json() != 23958.toShort()) {
@@ -4538,7 +4538,7 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_pause_transfer() != 60287.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_prepare_and_upload_file_from_bytes_json() != 11983.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_prepare_and_upload_file_from_bytes_json() != 45900.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_prepare_and_upload_file_from_path_json() != 28224.toShort()) {
@@ -8796,7 +8796,7 @@ public interface FileManagerInterface {
     
     fun `getOrDownloadCachedVariantJson`(`fileId`: kotlin.String, `variantJson`: kotlin.String, `optionsJson`: kotlin.String?, `progressListener`: ProgressListener?): kotlin.String
     
-    fun `getOrPrepareFileJson`(`fileId`: kotlin.String, `optionsJson`: kotlin.String?, `progressListener`: ProgressListener?): kotlin.String
+    suspend fun `getOrPrepareFileJson`(`fileId`: kotlin.String, `optionsJson`: kotlin.String?, `progressListener`: ProgressListener?): kotlin.String
     
     fun `getOrPrepareMediaJson`(`fileId`: kotlin.String, `optionsJson`: kotlin.String?, `progressListener`: ProgressListener?): kotlin.String
     
@@ -8830,7 +8830,7 @@ public interface FileManagerInterface {
     
     suspend fun `pauseTransfer`(`taskId`: kotlin.String)
     
-    fun `prepareAndUploadFileFromBytesJson`(`fileData`: kotlin.ByteArray, `filename`: kotlin.String, `mimeType`: kotlin.String?, `uploadOptionsJson`: kotlin.String?, `progressListener`: ProgressListener?): kotlin.String
+    suspend fun `prepareAndUploadFileFromBytesJson`(`fileData`: kotlin.ByteArray, `filename`: kotlin.String, `mimeType`: kotlin.String?, `uploadOptionsJson`: kotlin.String?, `progressListener`: ProgressListener?): kotlin.String
     
     suspend fun `prepareAndUploadFileFromPathJson`(`localPath`: kotlin.String, `mimeType`: kotlin.String?, `uploadOptionsJson`: kotlin.String?, `progressListener`: ProgressListener?): kotlin.String
     
@@ -9697,17 +9697,25 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     
 
     
-    @Throws(SdkException::class)override fun `getOrPrepareFileJson`(`fileId`: kotlin.String, `optionsJson`: kotlin.String?, `progressListener`: ProgressListener?): kotlin.String {
-            return FfiConverterString.lift(
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_get_or_prepare_file_json(
-        it, FfiConverterString.lower(`fileId`),FfiConverterOptionalString.lower(`optionsJson`),FfiConverterOptionalTypeProgressListener.lower(`progressListener`),_status)
-}
-    }
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `getOrPrepareFileJson`(`fileId`: kotlin.String, `optionsJson`: kotlin.String?, `progressListener`: ProgressListener?) : kotlin.String {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_get_or_prepare_file_json(
+                thisPtr,
+                FfiConverterString.lower(`fileId`),FfiConverterOptionalString.lower(`optionsJson`),FfiConverterOptionalTypeProgressListener.lower(`progressListener`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterString.lift(it) },
+        // Error FFI converter
+        SdkException.ErrorHandler,
     )
     }
-    
 
     
     @Throws(SdkException::class)override fun `getOrPrepareMediaJson`(`fileId`: kotlin.String, `optionsJson`: kotlin.String?, `progressListener`: ProgressListener?): kotlin.String {
@@ -9988,17 +9996,25 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
 
     
-    @Throws(SdkException::class)override fun `prepareAndUploadFileFromBytesJson`(`fileData`: kotlin.ByteArray, `filename`: kotlin.String, `mimeType`: kotlin.String?, `uploadOptionsJson`: kotlin.String?, `progressListener`: ProgressListener?): kotlin.String {
-            return FfiConverterString.lift(
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_prepare_and_upload_file_from_bytes_json(
-        it, FfiConverterByteArray.lower(`fileData`),FfiConverterString.lower(`filename`),FfiConverterOptionalString.lower(`mimeType`),FfiConverterOptionalString.lower(`uploadOptionsJson`),FfiConverterOptionalTypeProgressListener.lower(`progressListener`),_status)
-}
-    }
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `prepareAndUploadFileFromBytesJson`(`fileData`: kotlin.ByteArray, `filename`: kotlin.String, `mimeType`: kotlin.String?, `uploadOptionsJson`: kotlin.String?, `progressListener`: ProgressListener?) : kotlin.String {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_prepare_and_upload_file_from_bytes_json(
+                thisPtr,
+                FfiConverterByteArray.lower(`fileData`),FfiConverterString.lower(`filename`),FfiConverterOptionalString.lower(`mimeType`),FfiConverterOptionalString.lower(`uploadOptionsJson`),FfiConverterOptionalTypeProgressListener.lower(`progressListener`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterString.lift(it) },
+        // Error FFI converter
+        SdkException.ErrorHandler,
     )
     }
-    
 
     
     @Throws(SdkException::class)

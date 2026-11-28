@@ -26,15 +26,7 @@ public final class MpFileResourceFacade {
         filename: String? = nil,
         mimeType: String? = nil
     ) async throws -> String {
-        let data = try await Task.detached {
-            let access = url.startAccessingSecurityScopedResource()
-            defer {
-                if access {
-                    url.stopAccessingSecurityScopedResource()
-                }
-            }
-            return try Data(contentsOf: url)
-        }.value
+        let data = try await readData(from: url)
         return try await fileManager.prepareLocalFileFromBytesJson(
             fileData: data,
             filename: normalizedFilename(filename, url: url),
@@ -48,15 +40,9 @@ public final class MpFileResourceFacade {
         mimeType: String? = nil,
         uploadOptionsJson: String? = nil,
         progressListener: ProgressListener? = nil
-    ) throws -> String {
-        let access = url.startAccessingSecurityScopedResource()
-        defer {
-            if access {
-                url.stopAccessingSecurityScopedResource()
-            }
-        }
-        let data = try Data(contentsOf: url)
-        return try fileManager.prepareAndUploadFileFromBytesJson(
+    ) async throws -> String {
+        let data = try await readData(from: url)
+        return try await fileManager.prepareAndUploadFileFromBytesJson(
             fileData: data,
             filename: normalizedFilename(filename, url: url),
             mimeType: mimeType,
@@ -178,8 +164,8 @@ public final class MpFileResourceFacade {
         fileId: String,
         optionsJson: String? = nil,
         progressListener: ProgressListener? = nil
-    ) throws -> String {
-        try fileManager.getOrPrepareFileJson(
+    ) async throws -> String {
+        try await fileManager.getOrPrepareFileJson(
             fileId: fileId,
             optionsJson: optionsJson,
             progressListener: progressListener
@@ -200,6 +186,19 @@ public final class MpFileResourceFacade {
 
     public func releaseUsableFile(handleId: String) async throws {
         try await fileManager.releaseUsableFile(handleId: handleId)
+    }
+
+    /// Reads the file while holding its security-scoped grant.
+    private func readData(from url: URL) async throws -> Data {
+        try await Task.detached {
+            let access = url.startAccessingSecurityScopedResource()
+            defer {
+                if access {
+                    url.stopAccessingSecurityScopedResource()
+                }
+            }
+            return try Data(contentsOf: url)
+        }.value
     }
 
     private func normalizedFilename(_ filename: String?, url: URL) -> String {

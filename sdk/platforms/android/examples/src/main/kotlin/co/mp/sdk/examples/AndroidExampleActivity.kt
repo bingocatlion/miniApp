@@ -2156,15 +2156,17 @@ class AndroidExampleActivity : AppCompatActivity() {
         Thread {
             try {
                 val file = writeDemoCacheFile("upload-demo.txt", "Android upload demo ${System.currentTimeMillis()}")
-                val json = ensureFileResourceFacade().prepareAndUploadFileFromUriJson(
-                    uri = Uri.fromFile(file),
-                    filename = file.name,
-                    mimeType = "text/plain",
-                    uploadOptionsJson = JSONObject()
-                        .put("cache_security_policy", "PlaintextCache")
-                        .toString(),
-                    progressListener = demoProgressListener(status, "file upload"),
-                )
+                val json = runBlocking {
+                    ensureFileResourceFacade().prepareAndUploadFileFromUriJson(
+                        uri = Uri.fromFile(file),
+                        filename = file.name,
+                        mimeType = "text/plain",
+                        uploadOptionsJson = JSONObject()
+                            .put("cache_security_policy", "PlaintextCache")
+                            .toString(),
+                        progressListener = demoProgressListener(status, "file upload"),
+                    )
+                }
                 val result = JSONObject(json)
                 demoPreparedFileId = result.optString("local_file_id").ifBlank { null }
                 demoUploadedServerFileId = result.optString("server_file_id").ifBlank { null }
@@ -2190,13 +2192,15 @@ class AndroidExampleActivity : AppCompatActivity() {
         status.text = "Resolving usable path for $fileId..."
         Thread {
             try {
-                val json = ensureFileResourceFacade().getOrPrepareFileJson(
-                    fileId = fileId,
-                    optionsJson = JSONObject()
-                        .put("variant", JSONObject().put("kind", "original"))
-                        .toString(),
-                    progressListener = demoProgressListener(status, "resolve file"),
-                )
+                val json = runBlocking {
+                    ensureFileResourceFacade().getOrPrepareFileJson(
+                        fileId = fileId,
+                        optionsJson = JSONObject()
+                            .put("variant", JSONObject().put("kind", "original"))
+                            .toString(),
+                        progressListener = demoProgressListener(status, "resolve file"),
+                    )
+                }
                 runOnUiThread {
                     status.text = "Usable path ready\nfileId=$fileId\npath=${requireJsonString(json, "local_path")}"
                 }

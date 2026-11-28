@@ -1190,7 +1190,7 @@ impl FileManager {
     }
 
     /// Import bytes into the SDK cache, upload the cached copy, and return JSON.
-    pub fn prepare_and_upload_file_from_bytes_json(
+    pub async fn prepare_and_upload_file_from_bytes_json(
         &self,
         file_data: Vec<u8>,
         filename: String,
@@ -1200,9 +1200,11 @@ impl FileManager {
     ) -> FfiResult<String> {
         let options = parse_typed_optional_json::<CoreFileUploadOptions>(upload_options_json)?;
         let inner = Arc::clone(&self.inner);
-        self.executor().block_on(async move {
-            let callback = progress_listener.map(|listener| ProgressListenerAdapter { listener });
-            let result = convert_result(
+        let result = self
+            .runtime
+            .run_local(move || async move {
+                let callback =
+                    progress_listener.map(|listener| ProgressListenerAdapter { listener });
                 inner
                     .prepare_and_upload_file_from_bytes(
                         bytes::Bytes::from(file_data),
@@ -1211,10 +1213,10 @@ impl FileManager {
                         options,
                         callback,
                     )
-                    .await,
-            )?;
-            to_json_string(&result)
-        })
+                    .await
+            })
+            .await?;
+        to_json_string(&convert_result(result)?)
     }
 
     /// Import bytes into cache and upload as a recoverable FileResourceTask.
@@ -1296,7 +1298,7 @@ impl FileManager {
     }
 
     /// Return a usable local file handle by file_id, downloading or deriving variants as needed.
-    pub fn get_or_prepare_file_json(
+    pub async fn get_or_prepare_file_json(
         &self,
         file_id: String,
         options_json: Option<String>,
@@ -1304,12 +1306,15 @@ impl FileManager {
     ) -> FfiResult<String> {
         let options = parse_typed_json_or_default::<CoreFileAccessOptions>(options_json)?;
         let inner = Arc::clone(&self.inner);
-        self.executor().block_on(async move {
-            let callback = progress_listener.map(|listener| ProgressListenerAdapter { listener });
-            let handle =
-                convert_result(inner.get_or_prepare_file(&file_id, options, callback).await)?;
-            to_json_string(&handle)
-        })
+        let result = self
+            .runtime
+            .run_local(move || async move {
+                let callback =
+                    progress_listener.map(|listener| ProgressListenerAdapter { listener });
+                inner.get_or_prepare_file(&file_id, options, callback).await
+            })
+            .await?;
+        to_json_string(&convert_result(result)?)
     }
 
     /// Enqueue a native get-or-prepare download task to a local path and return task JSON.
@@ -3284,6 +3289,43 @@ mod tests {
             .requests()
             .iter()
             .any(|request| request.method_id == ApiMethodId::ApiFileUpload as i32));
+    }
+
+    /// A foreign async host can upload bytes and open the cached server file.
+    #[tokio::test]
+    async fn should_upload_bytes_and_resolve_usable_file_from_a_foreign_executor() {
+        let (client, _) = file_rpc_fixture().await;
+        let files = tokio::task::spawn_blocking(move || FileManager::new(Arc::new(client)))
+            .await
+            .unwrap()
+            .unwrap();
+        let result = files
+            .prepare_and_upload_file_from_bytes_json(
+                b"abc".to_vec(),
+                "usable.txt".into(),
+                Some("text/plain".into()),
+                None,
+                None,
+            )
+            .await
+            .unwrap();
+        let uploaded: serde_json::Value = serde_json::from_str(&result).unwrap();
+        let file_id = uploaded["server_file_id"].as_str().unwrap();
+        let usable = files
+            .get_or_prepare_file_json(file_id.into(), None, None)
+            .await
+            .unwrap();
+        let usable: serde_json::Value = serde_json::from_str(&usable).unwrap();
+        assert_eq!(
+            tokio::fs::read(usable["local_path"].as_str().unwrap())
+                .await
+                .unwrap(),
+            b"abc"
+        );
+        files
+            .release_usable_file(usable["handle_id"].as_str().unwrap().into())
+            .await
+            .unwrap();
     }
 
     /// Completing locally staged chunks sends them in order and verifies the result asynchronously.

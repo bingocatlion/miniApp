@@ -372,14 +372,14 @@ class SDKViewModel: ObservableObject {
         }
     }
 
-    func prepareAndUploadFileDemo() {
+    func prepareAndUploadFileDemo() async {
         do {
             fileResourceStatus = "Preparing cache, then uploading..."
             let url = try writeDemoCacheFile(
                 filename: "upload-demo.txt",
                 content: "iOS upload demo \(Date().timeIntervalSince1970)"
             )
-            let json = try ensureFileResourceFacade().prepareAndUploadFileFromUrlJson(
+            let json = try await ensureFileResourceFacade().prepareAndUploadFileFromUrlJson(
                 url: url,
                 mimeType: "text/plain",
                 uploadOptionsJson: #"{"cache_security_policy":"PlaintextCache"}"#,
@@ -395,14 +395,14 @@ class SDKViewModel: ObservableObject {
         }
     }
 
-    func resolveUsablePathDemo() {
+    func resolveUsablePathDemo() async {
         guard let fileId = demoUploadedServerFileId ?? demoPreparedFileId else {
             fileResourceStatus = "Prepare or upload a file first."
             return
         }
         do {
             fileResourceStatus = "Resolving usable path..."
-            let json = try ensureFileResourceFacade().getOrPrepareFileJson(
+            let json = try await ensureFileResourceFacade().getOrPrepareFileJson(
                 fileId: fileId,
                 optionsJson: #"{"variant":{"kind":"original"}}"#,
                 progressListener: progressListener

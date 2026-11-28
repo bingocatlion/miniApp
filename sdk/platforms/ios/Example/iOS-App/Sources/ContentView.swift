@@ -167,14 +167,14 @@ struct FileOperationsSection: View {
                     .buttonStyle(.borderedProminent)
                     
                     Button("Prepare + Upload") {
-                        viewModel.prepareAndUploadFileDemo()
+                        Task { await viewModel.prepareAndUploadFileDemo() }
                     }
                     .buttonStyle(.bordered)
                 }
 
                 HStack {
                     Button("Get Path") {
-                        viewModel.resolveUsablePathDemo()
+                        Task { await viewModel.resolveUsablePathDemo() }
                     }
                     .buttonStyle(.bordered)
 

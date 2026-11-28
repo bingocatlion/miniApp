@@ -53,6 +53,7 @@
   - 文件发送记录、传输并发配置和可续传操作查询已异步化。记录的写入及删除使用实例执行器。 [发送记录回归](../../../docs/bugfix/BugFix-20261129-uniffi-async-file-send-records.md)
   - 从本地路径准备并上传及直接上传缓存文件已使用异步协议执行器。 [本地路径回归](../../../docs/bugfix/BugFix-20261129-uniffi-async-path-uploads.md)
   - 文件字节与本地路径的缓存准备已异步，Swift 与 Kotlin 资源 facade 和示例同步更新。 [文件准备回归](../../../docs/bugfix/BugFix-20261129-uniffi-async-local-file-prepare.md)
+  - 字节导入并上传、打开可用文件已异步化，Swift 和 Kotlin 示例等待文件句柄。 [可用文件回归](../../../docs/bugfix/BugFix-20261129-uniffi-async-usable-file.md)
 - [ ] 3.4 绑定 `messaging/*`、`messaging.rs`、`p2p.rs`、`p2p_discovery.rs` 改异步；验证 `sdk/bindings-ffi/src` 全目录 `block_on` 零命中、`messaging_property_tests` / `p2p_property_tests` 绿
 - [x] 3.5 删除 `api_client.rs` 同步 `ureq` 路径与 `ureq` 依赖；验证 `cargo tree -i ureq` 在默认与 `im,p2p` 组合均为空
   - 已将原生文件配置接到异步 Reqwest，实现原生 `HttpClient`。回环验证取消关闭连接、成功配置保留、错误映射与拒绝重定向。 [回归记录](../../../docs/bugfix/BugFix-20261129-file-config-request-cancellation.md)

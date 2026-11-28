@@ -744,3 +744,8 @@
 
 - 字节和路径导入改为可等待方法。Swift 和 Kotlin 资源 facade 等待本地缓存句柄，iOS 和 Android 示例使用对应异步入口。
 - 原生 IM/P2P 绑定全量通过 163 项，启用 P2P 的 iOS Simulator 和 Android 示例编译检查通过。F6 3.3 继续跟踪即时上传下载、媒体、缓存管理、SDK 辅助方法及平台入口。总体进度 23/73。 [回归记录](../bugfix/BugFix-20261129-uniffi-async-local-file-prepare.md)
+
+## 2026-11-29 · F6 3.3 字节上传和可用文件
+
+- 字节导入并上传、可用文件句柄获取已改为异步，Swift 和 Kotlin facade 及示例同步更新。回归检查服务端文件 ID、缓存内容和句柄释放。
+- 原生 IM/P2P 绑定全量通过 164 项，启用 P2P 的 iOS Simulator 和 Android 示例编译检查通过。F6 3.3 继续跟踪媒体、兼容上传下载、缓存管理、SDK 辅助方法及平台入口。总体进度 23/73。 [回归记录](../bugfix/BugFix-20261129-uniffi-async-usable-file.md)
