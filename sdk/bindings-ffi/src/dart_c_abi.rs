@@ -2198,7 +2198,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_file_manager_download_file(
         Err(code) => return code,
     };
 
-    match manager.download_file(file_id, None) {
+    match futures::executor::block_on(manager.download_file(file_id, None)) {
         Ok(bytes) => write_bytes(bytes, result, result_len),
         Err(error) => map_error(error),
     }

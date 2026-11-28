@@ -6,6 +6,7 @@ import co.mp.sdk.FileClient
 import co.mp.sdk.FileManager
 import co.mp.sdk.MessagingClient
 import co.mp.sdk.SdkException
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -26,7 +27,7 @@ class AndroidSdkFlowsInstrumentationTest {
     }
 
     @Test
-    fun authenticationFlowSmoke() {
+    fun authenticationFlowSmoke() = runBlocking {
         val auth = AuthManager("http://127.0.0.1:1")
         try {
             assertInvocable(runCatching { auth.`login`("demo-user", "demo-pass") })
@@ -38,7 +39,7 @@ class AndroidSdkFlowsInstrumentationTest {
     }
 
     @Test
-    fun fileUploadDownloadFlowSmoke() {
+    fun fileUploadDownloadFlowSmoke() = runBlocking {
         val auth = AuthManager("http://127.0.0.1:1")
         val fileClient = FileClient("http://127.0.0.1:1", auth)
         val fileManager = FileManager(fileClient)

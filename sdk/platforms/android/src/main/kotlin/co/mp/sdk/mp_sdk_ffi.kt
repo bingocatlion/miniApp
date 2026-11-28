@@ -2257,14 +2257,14 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_delete_multiple_files(`ptr`: Pointer,`fileIds`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_download_file(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-    ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_download_file_chunked_to_path(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`localPath`: RustBuffer.ByValue,`chunkSize`: Long,`progressListener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-    ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_download_file_to_path(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`localPath`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-    ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_download_multiple_files(`ptr`: Pointer,`fileIds`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-    ): RustBuffer.ByValue
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_download_file(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,
+    ): Long
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_download_file_chunked_to_path(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`localPath`: RustBuffer.ByValue,`chunkSize`: Long,`progressListener`: RustBuffer.ByValue,
+    ): Long
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_download_file_to_path(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`localPath`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,
+    ): Long
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_download_multiple_files(`ptr`: Pointer,`fileIds`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,
+    ): Long
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_drain_file_runtime_diagnostics(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_enqueue_download_file(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,
@@ -2395,8 +2395,8 @@ internal interface UniffiLib : Library {
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_resume_all_uploads(`ptr`: Pointer,
     ): Long
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_resume_download(`ptr`: Pointer,`downloadId`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-    ): Unit
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_resume_download(`ptr`: Pointer,`downloadId`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,
+    ): Long
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_resume_file_resource_task(`ptr`: Pointer,`taskId`: RustBuffer.ByValue,
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_resume_transfer(`ptr`: Pointer,`taskId`: RustBuffer.ByValue,
@@ -4388,16 +4388,16 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_delete_multiple_files() != 57232.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_download_file() != 54159.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_download_file() != 37696.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_download_file_chunked_to_path() != 44368.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_download_file_chunked_to_path() != 45027.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_download_file_to_path() != 64767.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_download_file_to_path() != 64370.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_download_multiple_files() != 55719.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_download_multiple_files() != 47482.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_drain_file_runtime_diagnostics() != 47276.toShort()) {
@@ -4595,7 +4595,7 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_resume_all_uploads() != 3269.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_resume_download() != 37757.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_resume_download() != 35146.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_resume_file_resource_task() != 62552.toShort()) {
@@ -8730,13 +8730,13 @@ public interface FileManagerInterface {
     
     fun `deleteMultipleFiles`(`fileIds`: List<kotlin.String>)
     
-    fun `downloadFile`(`fileId`: kotlin.String, `progressListener`: ProgressListener?): kotlin.ByteArray
+    suspend fun `downloadFile`(`fileId`: kotlin.String, `progressListener`: ProgressListener?): kotlin.ByteArray
     
-    fun `downloadFileChunkedToPath`(`fileId`: kotlin.String, `localPath`: kotlin.String, `chunkSize`: kotlin.ULong, `progressListener`: ProgressListener?)
+    suspend fun `downloadFileChunkedToPath`(`fileId`: kotlin.String, `localPath`: kotlin.String, `chunkSize`: kotlin.ULong, `progressListener`: ProgressListener?)
     
-    fun `downloadFileToPath`(`fileId`: kotlin.String, `localPath`: kotlin.String, `progressListener`: ProgressListener?): kotlin.ByteArray
+    suspend fun `downloadFileToPath`(`fileId`: kotlin.String, `localPath`: kotlin.String, `progressListener`: ProgressListener?): kotlin.ByteArray
     
-    fun `downloadMultipleFiles`(`fileIds`: List<kotlin.String>, `progressListener`: ProgressListener?): List<kotlin.ByteArray>
+    suspend fun `downloadMultipleFiles`(`fileIds`: List<kotlin.String>, `progressListener`: ProgressListener?): List<kotlin.ByteArray>
     
     fun `drainFileRuntimeDiagnostics`(): List<FileRuntimeDiagnostic>
     
@@ -8868,7 +8868,7 @@ public interface FileManagerInterface {
     
     suspend fun `resumeAllUploads`()
     
-    fun `resumeDownload`(`downloadId`: kotlin.String, `progressListener`: ProgressListener?)
+    suspend fun `resumeDownload`(`downloadId`: kotlin.String, `progressListener`: ProgressListener?)
     
     suspend fun `resumeFileResourceTask`(`taskId`: kotlin.String)
     
@@ -9172,55 +9172,89 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     
 
     
-    @Throws(SdkException::class)override fun `downloadFile`(`fileId`: kotlin.String, `progressListener`: ProgressListener?): kotlin.ByteArray {
-            return FfiConverterByteArray.lift(
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_download_file(
-        it, FfiConverterString.lower(`fileId`),FfiConverterOptionalTypeProgressListener.lower(`progressListener`),_status)
-}
-    }
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `downloadFile`(`fileId`: kotlin.String, `progressListener`: ProgressListener?) : kotlin.ByteArray {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_download_file(
+                thisPtr,
+                FfiConverterString.lower(`fileId`),FfiConverterOptionalTypeProgressListener.lower(`progressListener`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterByteArray.lift(it) },
+        // Error FFI converter
+        SdkException.ErrorHandler,
     )
     }
-    
 
     
-    @Throws(SdkException::class)override fun `downloadFileChunkedToPath`(`fileId`: kotlin.String, `localPath`: kotlin.String, `chunkSize`: kotlin.ULong, `progressListener`: ProgressListener?)
-        = 
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_download_file_chunked_to_path(
-        it, FfiConverterString.lower(`fileId`),FfiConverterString.lower(`localPath`),FfiConverterULong.lower(`chunkSize`),FfiConverterOptionalTypeProgressListener.lower(`progressListener`),_status)
-}
-    }
-    
-    
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `downloadFileChunkedToPath`(`fileId`: kotlin.String, `localPath`: kotlin.String, `chunkSize`: kotlin.ULong, `progressListener`: ProgressListener?) {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_download_file_chunked_to_path(
+                thisPtr,
+                FfiConverterString.lower(`fileId`),FfiConverterString.lower(`localPath`),FfiConverterULong.lower(`chunkSize`),FfiConverterOptionalTypeProgressListener.lower(`progressListener`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_void(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_void(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_void(future) },
+        // lift function
+        { Unit },
 
-    
-    @Throws(SdkException::class)override fun `downloadFileToPath`(`fileId`: kotlin.String, `localPath`: kotlin.String, `progressListener`: ProgressListener?): kotlin.ByteArray {
-            return FfiConverterByteArray.lift(
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_download_file_to_path(
-        it, FfiConverterString.lower(`fileId`),FfiConverterString.lower(`localPath`),FfiConverterOptionalTypeProgressListener.lower(`progressListener`),_status)
-}
-    }
+        // Error FFI converter
+        SdkException.ErrorHandler,
     )
     }
-    
 
     
-    @Throws(SdkException::class)override fun `downloadMultipleFiles`(`fileIds`: List<kotlin.String>, `progressListener`: ProgressListener?): List<kotlin.ByteArray> {
-            return FfiConverterSequenceByteArray.lift(
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_download_multiple_files(
-        it, FfiConverterSequenceString.lower(`fileIds`),FfiConverterOptionalTypeProgressListener.lower(`progressListener`),_status)
-}
-    }
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `downloadFileToPath`(`fileId`: kotlin.String, `localPath`: kotlin.String, `progressListener`: ProgressListener?) : kotlin.ByteArray {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_download_file_to_path(
+                thisPtr,
+                FfiConverterString.lower(`fileId`),FfiConverterString.lower(`localPath`),FfiConverterOptionalTypeProgressListener.lower(`progressListener`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterByteArray.lift(it) },
+        // Error FFI converter
+        SdkException.ErrorHandler,
     )
     }
+
     
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `downloadMultipleFiles`(`fileIds`: List<kotlin.String>, `progressListener`: ProgressListener?) : List<kotlin.ByteArray> {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_download_multiple_files(
+                thisPtr,
+                FfiConverterSequenceString.lower(`fileIds`),FfiConverterOptionalTypeProgressListener.lower(`progressListener`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterSequenceByteArray.lift(it) },
+        // Error FFI converter
+        SdkException.ErrorHandler,
+    )
+    }
 
     
     @Throws(SdkException::class)override fun `drainFileRuntimeDiagnostics`(): List<FileRuntimeDiagnostic> {
@@ -10367,16 +10401,26 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
 
     
-    @Throws(SdkException::class)override fun `resumeDownload`(`downloadId`: kotlin.String, `progressListener`: ProgressListener?)
-        = 
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_resume_download(
-        it, FfiConverterString.lower(`downloadId`),FfiConverterOptionalTypeProgressListener.lower(`progressListener`),_status)
-}
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `resumeDownload`(`downloadId`: kotlin.String, `progressListener`: ProgressListener?) {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_resume_download(
+                thisPtr,
+                FfiConverterString.lower(`downloadId`),FfiConverterOptionalTypeProgressListener.lower(`progressListener`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_void(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_void(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_void(future) },
+        // lift function
+        { Unit },
+
+        // Error FFI converter
+        SdkException.ErrorHandler,
+    )
     }
-    
-    
 
     
     @Throws(SdkException::class)

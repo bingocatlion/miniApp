@@ -1693,8 +1693,8 @@ impl FileManager {
         })
     }
 
-    /// Download a file with caching
-    pub fn download_file(
+    /// Downloads a file and records the result in the compatibility cache and statistics.
+    pub async fn download_file(
         &self,
         file_id: String,
         progress_listener: Option<Arc<dyn ProgressListener>>,
@@ -1708,63 +1708,72 @@ impl FileManager {
         let operation_id = format!("download:{}", uuid::Uuid::new_v4());
         let file_id_for_op = file_id.clone();
 
-        self.executor().block_on(async move {
-            let callback = progress_listener.map(|listener| ProgressListenerAdapter { listener });
-            let request_start = std::time::Instant::now();
-            let result = inner.download_file(&file_id, callback).await;
-            let elapsed_ms = request_start.elapsed().as_millis() as f64;
-            let bytes = match convert_result(result) {
-                Ok(bytes) => bytes,
-                Err(err) => {
-                    let mut state = network_state.lock().await;
-                    state.requests_sent = state.requests_sent.saturating_add(1);
-                    state.failed_requests = state.failed_requests.saturating_add(1);
-                    state.last_activity_at = now_ms();
-                    return Err(err);
-                }
-            };
-            let size = bytes.len() as u64;
-            let now = now_ms();
+        let result = self
+            .runtime
+            .run_local(move || async move {
+                let callback =
+                    progress_listener.map(|listener| ProgressListenerAdapter { listener });
+                let request_start = std::time::Instant::now();
+                let result = inner.download_file(&file_id, callback).await;
+                let elapsed_ms = request_start.elapsed().as_millis() as f64;
+                let bytes = match result {
+                    Ok(bytes) => bytes,
+                    Err(err) => {
+                        let mut state = network_state.lock().await;
+                        state.requests_sent = state.requests_sent.saturating_add(1);
+                        state.failed_requests = state.failed_requests.saturating_add(1);
+                        state.last_activity_at = now_ms();
+                        return Err(err);
+                    }
+                };
+                let size = bytes.len() as u64;
+                let now = now_ms();
 
-            cached_files.write().await.insert(
-                file_id.clone(),
-                build_local_file_info(
+                // Leave no partially recorded download if the foreign future is cancelled.
+                let mut cached = cached_files.write().await;
+                let mut synced = synced_files.write().await;
+                let mut operations = recent_operations.write().await;
+                let mut state = network_state.lock().await;
+                cached.insert(
                     file_id.clone(),
-                    format!("file_{}", file_id),
-                    size,
-                    None,
-                    now,
-                ),
-            );
-            synced_files.write().await.insert(file_id.clone());
-            recent_operations.write().await.insert(
-                operation_id.clone(),
-                FileOperation {
-                    id: operation_id,
-                    file_id: file_id_for_op,
-                    filename: format!("file_{}", file_id),
-                    status: FileOperationStatus::Completed,
-                    total_bytes: size,
-                    transferred_bytes: size,
-                    progress_percentage: 100.0,
-                    started_at,
-                    completed_at: Some(now),
-                    error_message: None,
-                    is_resumable: false,
-                    resume_offset: None,
-                },
-            );
+                    build_local_file_info(
+                        file_id.clone(),
+                        format!("file_{}", file_id),
+                        size,
+                        None,
+                        now,
+                    ),
+                );
+                synced.insert(file_id.clone());
+                operations.insert(
+                    operation_id.clone(),
+                    FileOperation {
+                        id: operation_id,
+                        file_id: file_id_for_op,
+                        filename: format!("file_{}", file_id),
+                        status: FileOperationStatus::Completed,
+                        total_bytes: size,
+                        transferred_bytes: size,
+                        progress_percentage: 100.0,
+                        started_at,
+                        completed_at: Some(now),
+                        error_message: None,
+                        is_resumable: false,
+                        resume_offset: None,
+                    },
+                );
 
-            let mut state = network_state.lock().await;
-            state.bytes_received = state.bytes_received.saturating_add(size);
-            state.requests_sent = state.requests_sent.saturating_add(1);
-            state.requests_received = state.requests_received.saturating_add(1);
-            state.total_response_time_ms += elapsed_ms;
-            state.response_samples = state.response_samples.saturating_add(1);
-            state.last_activity_at = now_ms();
+                state.bytes_received = state.bytes_received.saturating_add(size);
+                state.requests_sent = state.requests_sent.saturating_add(1);
+                state.requests_received = state.requests_received.saturating_add(1);
+                state.total_response_time_ms += elapsed_ms;
+                state.response_samples = state.response_samples.saturating_add(1);
+                state.last_activity_at = now_ms();
 
-            Ok(bytes.to_vec())
-        })
+                Ok(bytes.to_vec())
+            })
+            .await?;
+        convert_result(result)
     }
 
     /// Enqueue an upload task and return immediately with task metadata.
@@ -2047,17 +2056,21 @@ impl FileManager {
             .await;
     }
 
-    /// Download file to path
-    pub fn download_file_to_path(
+    /// Downloads a file and writes the resulting bytes to the requested path.
+    pub async fn download_file_to_path(
         &self,
         file_id: String,
         local_path: String,
         progress_listener: Option<Arc<dyn ProgressListener>>,
     ) -> FfiResult<Vec<u8>> {
-        let bytes = self.download_file(file_id, progress_listener)?;
-        std::fs::write(&local_path, &bytes)
-            .map_err(|_| crate::error::SdkError::FileOperationError)?;
-        Ok(bytes)
+        let bytes = self.download_file(file_id, progress_listener).await?;
+        self.runtime
+            .run_blocking(move || {
+                std::fs::write(&local_path, &bytes)
+                    .map_err(|_| crate::error::SdkError::FileOperationError)?;
+                Ok(bytes)
+            })
+            .await?
     }
 
     /// Resume an interrupted upload
@@ -2075,18 +2088,19 @@ impl FileManager {
         })
     }
 
-    /// Resume download
-    pub fn resume_download(
+    /// Retries a download using the same file identifier and cache.
+    pub async fn resume_download(
         &self,
         download_id: String,
         progress_listener: Option<Arc<dyn ProgressListener>>,
     ) -> FfiResult<()> {
         self.download_file(download_id, progress_listener)
+            .await
             .map(|_| ())
     }
 
     /// Download file in chunks with resumable sidecar state and write to local path.
-    pub fn download_file_chunked_to_path(
+    pub async fn download_file_chunked_to_path(
         &self,
         file_id: String,
         local_path: String,
@@ -2101,15 +2115,17 @@ impl FileManager {
         #[cfg(not(target_arch = "wasm32"))]
         {
             let inner = Arc::clone(&self.inner);
-            return self.executor().block_on(async move {
-                let callback =
-                    progress_listener.map(|listener| ProgressListenerAdapter { listener });
-                convert_result(
+            let result = self
+                .runtime
+                .run_local(move || async move {
+                    let callback =
+                        progress_listener.map(|listener| ProgressListenerAdapter { listener });
                     inner
                         .download_chunked_with_resume(&file_id, &local_path, chunk_size, callback)
-                        .await,
-                )
-            });
+                        .await
+                })
+                .await?;
+            convert_result(result)
         }
     }
 
@@ -2158,32 +2174,31 @@ impl FileManager {
         })
     }
 
-    /// Download multiple files
-    pub fn download_multiple_files(
+    /// Downloads the batch in input order and returns the first encountered error.
+    pub async fn download_multiple_files(
         &self,
         file_ids: Vec<String>,
         progress_listener: Option<Arc<dyn ProgressListener>>,
     ) -> FfiResult<Vec<Vec<u8>>> {
         let inner = Arc::clone(&self.inner);
 
-        self.executor().block_on(async move {
-            let mut files_data = Vec::new();
+        let result = self
+            .runtime
+            .run_local(move || async move {
+                let mut files_data = Vec::with_capacity(file_ids.len());
 
-            for file_id in file_ids {
-                let callback = progress_listener
-                    .as_ref()
-                    .map(|listener| ProgressListenerAdapter {
-                        listener: listener.clone(),
-                    });
-
-                match inner.download_file(&file_id, callback).await {
-                    Ok(bytes) => files_data.push(bytes.to_vec()),
-                    Err(e) => return convert_result(Err(e)),
+                for file_id in file_ids {
+                    let callback = progress_listener
+                        .clone()
+                        .map(|listener| ProgressListenerAdapter { listener });
+                    let bytes = inner.download_file(&file_id, callback).await?;
+                    files_data.push(bytes.to_vec());
                 }
-            }
 
-            Ok(files_data)
-        })
+                Ok(files_data)
+            })
+            .await?;
+        convert_result(result)
     }
 
     /// Delete multiple files
@@ -3146,9 +3161,13 @@ mod tests {
                 .encode_to_vec()),
                 value if value == ApiMethodId::ApiFileDownload as i32 => {
                     let request = FileDownloadRequest::decode(params.as_slice()).unwrap();
+                    if request.file_id.starts_with("ffi-missing-") {
+                        return Err(CoreRuntimeError::api(404, "fixture file missing".into()));
+                    }
                     let data = b"abc";
-                    let range = request.range_start.unwrap_or(0) as usize
-                        ..=request.range_end.unwrap_or(2) as usize;
+                    let range_end = request.range_end.map(|end| end.min(2));
+                    let range =
+                        request.range_start.unwrap_or(0) as usize..=range_end.unwrap_or(2) as usize;
                     let bytes = data.get(range).ok_or_else(|| {
                         CoreRuntimeError::api(416, "unsupported fixture range".into())
                     })?;
@@ -3156,7 +3175,7 @@ mod tests {
                         data: bytes.to_vec(),
                         is_partial: request.range_start.is_some(),
                         range_start: request.range_start,
-                        range_end: request.range_end,
+                        range_end,
                         total_size: Some(data.len() as i64),
                         ..Default::default()
                     }
@@ -3211,6 +3230,107 @@ mod tests {
             .set_file_transport_mode(mp_sdk_core::config::FileTransportMode::Rpc)
             .await;
         (files, transport)
+    }
+
+    /// Collects progress reported by the native compatibility download.
+    #[derive(Default)]
+    struct RecordingDownloadProgress(StdMutex<Vec<(u64, u64)>>);
+
+    impl ProgressListener for RecordingDownloadProgress {
+        /// Records progress for inspection by the foreign caller.
+        fn on_progress(&self, current: u64, total: u64) {
+            self.0.lock().unwrap().push((current, total));
+        }
+
+        /// Ignores supplemental speed estimates.
+        fn on_progress_with_speed(&self, _current: u64, _total: u64, _speed_bytes_per_sec: f64) {}
+
+        /// Ignores stage notifications.
+        fn on_stage_changed(&self, _stage_name: String, _stage_description: String) {}
+
+        /// Ignores listener errors because the download result is asserted separately.
+        fn on_error(&self, _error_message: String) {}
+
+        /// Ignores completion notifications.
+        fn on_completed(&self) {}
+
+        /// Ignores cancellation notifications.
+        fn on_cancelled(&self) {}
+    }
+
+    /// A foreign task can download to disk, reuse cache and batch requests.
+    #[tokio::test]
+    async fn should_download_via_file_manager_from_a_foreign_executor() {
+        let (client, transport) = file_rpc_fixture().await;
+        let files = tokio::task::spawn_blocking(move || FileManager::new(Arc::new(client)))
+            .await
+            .unwrap()
+            .unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let direct = directory.path().join("direct.txt");
+        let chunked = directory.path().join("chunked.txt");
+        let progress = Arc::new(RecordingDownloadProgress::default());
+        let file_id = format!("ffi-download-{}", uuid::Uuid::new_v4());
+        assert_eq!(
+            files
+                .download_file_to_path(
+                    file_id.clone(),
+                    direct.to_string_lossy().into_owned(),
+                    Some(progress.clone()),
+                )
+                .await
+                .unwrap(),
+            b"abc"
+        );
+        assert_eq!(tokio::fs::read(direct).await.unwrap(), b"abc");
+        assert_eq!(progress.0.lock().unwrap().last(), Some(&(3, 3)));
+        files.resume_download(file_id.clone(), None).await.unwrap();
+        let batch = vec![format!("{file_id}-first"), format!("{file_id}-second")];
+        assert_eq!(
+            files
+                .download_multiple_files(batch.clone(), None)
+                .await
+                .unwrap(),
+            vec![b"abc".to_vec(), b"abc".to_vec()]
+        );
+        files
+            .download_file_chunked_to_path(
+                file_id.clone(),
+                chunked.to_string_lossy().into_owned(),
+                256 * 1024,
+                None,
+            )
+            .await
+            .unwrap();
+        assert_eq!(tokio::fs::read(&chunked).await.unwrap(), b"abc");
+        assert!(!chunked.with_extension("resume.json").exists());
+        let requests = transport
+            .requests()
+            .into_iter()
+            .filter(|request| request.method_id == ApiMethodId::ApiFileDownload as i32)
+            .map(|request| FileDownloadRequest::decode(request.params.as_slice()).unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(requests.len(), 4);
+        assert_eq!(requests[0].file_id, file_id);
+        assert_eq!(requests[1].file_id, batch[0]);
+        assert_eq!(requests[2].file_id, batch[1]);
+        assert_eq!(requests[3].file_id, file_id);
+        assert_eq!(requests[3].range_start, Some(0));
+        let missing_id = format!("ffi-missing-{file_id}");
+        assert!(matches!(
+            files.download_file(missing_id, None).await,
+            Err(crate::error::SdkError::FileOperationError)
+        ));
+        assert!(crate::error::last_error_detail()
+            .unwrap()
+            .contains("fixture file missing"));
+        crate::error::clear_last_error_detail();
+        let state = files.network_state.lock().await;
+        assert_eq!(state.bytes_received, 6);
+        assert_eq!((state.requests_sent, state.requests_received), (3, 2));
+        assert_eq!(state.failed_requests, 1);
+        drop(state);
+        assert_eq!(files.recent_operations.read().await.len(), 2);
     }
 
     /// A foreign async caller can upload and download through the file RPC executor.

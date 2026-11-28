@@ -1062,7 +1062,7 @@ interface FileManager {
         ProgressListener? progress_listener
     );
     
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     bytes download_file(
         string file_id,
         ProgressListener? progress_listener
@@ -1156,7 +1156,7 @@ interface FileManager {
     [Async]
     void set_download_concurrency(u32 max_downloads);
     
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     bytes download_file_to_path(
         string file_id,
         string local_path,
@@ -1167,11 +1167,11 @@ interface FileManager {
     [Throws=SdkError]
     void resume_upload(string upload_id, ProgressListener? progress_listener);
     
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void resume_download(string download_id, ProgressListener? progress_listener);
 
     // Native-only resumable chunk download to target path
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void download_file_chunked_to_path(
         string file_id,
         string local_path,
@@ -1190,7 +1190,7 @@ interface FileManager {
         ProgressListener? progress_listener
     );
     
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     sequence<bytes> download_multiple_files(
         sequence<string> file_ids,
         ProgressListener? progress_listener

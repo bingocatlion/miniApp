@@ -89,29 +89,35 @@ try authManager.logout()
 ### File Operations
 
 ```swift
-let fileClient = FileClient(apiEndpoint: "https://your-api-endpoint.com", authManager: authManager)
-let fileManager = FileManager(fileClient: fileClient)
+let fileClient = try FileClient(apiEndpoint: "https://your-api-endpoint.com", authManager: authManager)
+let fileManager = try FileManager(fileClient: fileClient)
 
-// Upload a file with progress tracking
-class MyProgressListener: ProgressListener {
+final class MyProgressListener: ProgressListener {
     func onProgress(current: UInt64, total: UInt64) {
+        guard total > 0 else { return }
         let progress = Double(current) / Double(total) * 100
-        print("Upload progress: \(progress)%")
+        print("Transfer progress: \(progress)%")
     }
+
+    func onProgressWithSpeed(current: UInt64, total: UInt64, speedBytesPerSec: Double) {}
+    func onStageChanged(stageName: String, stageDescription: String) {}
+    func onError(errorMessage: String) {}
+    func onCompleted() {}
+    func onCancelled() {}
 }
 
 let progressListener = MyProgressListener()
 let fileData = Data("Hello, World!".utf8)
 
-let uploadId = try fileManager.uploadLargeFile(
+let fileId = try fileManager.uploadLargeFile(
     fileData: fileData,
     filename: "hello.txt",
     progressListener: progressListener
 )
 
 // Download a file
-let downloadedData = try fileManager.downloadFile(
-    fileId: "your-file-id",
+let downloadedData = try await fileManager.downloadFile(
+    fileId: fileId,
     progressListener: progressListener
 )
 ```

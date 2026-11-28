@@ -328,11 +328,11 @@ class SDKViewModel: ObservableObject {
         }
     }
     
-    func downloadFile(fileId: String) {
+    func downloadFile(fileId: String) async {
         guard let fileManager = fileManager else { return }
         
         do {
-            let data = try fileManager.downloadFile(
+            let data = try await fileManager.downloadFile(
                 fileId: fileId,
                 progressListener: progressListener
             )

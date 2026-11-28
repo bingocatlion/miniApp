@@ -2521,13 +2521,13 @@ public protocol FileManagerProtocol : AnyObject {
     
     func deleteMultipleFiles(fileIds: [String]) throws 
     
-    func downloadFile(fileId: String, progressListener: ProgressListener?) throws  -> Data
+    func downloadFile(fileId: String, progressListener: ProgressListener?) async throws  -> Data
     
-    func downloadFileChunkedToPath(fileId: String, localPath: String, chunkSize: UInt64, progressListener: ProgressListener?) throws 
+    func downloadFileChunkedToPath(fileId: String, localPath: String, chunkSize: UInt64, progressListener: ProgressListener?) async throws
     
-    func downloadFileToPath(fileId: String, localPath: String, progressListener: ProgressListener?) throws  -> Data
+    func downloadFileToPath(fileId: String, localPath: String, progressListener: ProgressListener?) async throws  -> Data
     
-    func downloadMultipleFiles(fileIds: [String], progressListener: ProgressListener?) throws  -> [Data]
+    func downloadMultipleFiles(fileIds: [String], progressListener: ProgressListener?) async throws  -> [Data]
     
     func drainFileRuntimeDiagnostics() throws  -> [FileRuntimeDiagnostic]
     
@@ -2659,7 +2659,7 @@ public protocol FileManagerProtocol : AnyObject {
     
     func resumeAllUploads() async throws
     
-    func resumeDownload(downloadId: String, progressListener: ProgressListener?) throws 
+    func resumeDownload(downloadId: String, progressListener: ProgressListener?) async throws
     
     func resumeFileResourceTask(taskId: String) async throws
     
@@ -2878,42 +2878,72 @@ open func deleteMultipleFiles(fileIds: [String])throws  {try rustCallWithError(F
 }
 }
     
-open func downloadFile(fileId: String, progressListener: ProgressListener?)throws  -> Data {
-    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_filemanager_download_file(self.uniffiClonePointer(),
-        FfiConverterString.lower(fileId),
-        FfiConverterOptionTypeProgressListener.lower(progressListener),$0
-    )
-})
+open func downloadFile(fileId: String, progressListener: ProgressListener?)async throws  -> Data {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_filemanager_download_file(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(fileId),FfiConverterOptionTypeProgressListener.lower(progressListener)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterData.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
-open func downloadFileChunkedToPath(fileId: String, localPath: String, chunkSize: UInt64, progressListener: ProgressListener?)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_filemanager_download_file_chunked_to_path(self.uniffiClonePointer(),
-        FfiConverterString.lower(fileId),
-        FfiConverterString.lower(localPath),
-        FfiConverterUInt64.lower(chunkSize),
-        FfiConverterOptionTypeProgressListener.lower(progressListener),$0
-    )
-}
-}
-    
-open func downloadFileToPath(fileId: String, localPath: String, progressListener: ProgressListener?)throws  -> Data {
-    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_filemanager_download_file_to_path(self.uniffiClonePointer(),
-        FfiConverterString.lower(fileId),
-        FfiConverterString.lower(localPath),
-        FfiConverterOptionTypeProgressListener.lower(progressListener),$0
-    )
-})
+open func downloadFileChunkedToPath(fileId: String, localPath: String, chunkSize: UInt64, progressListener: ProgressListener?)async throws  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_filemanager_download_file_chunked_to_path(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(fileId),FfiConverterString.lower(localPath),FfiConverterUInt64.lower(chunkSize),FfiConverterOptionTypeProgressListener.lower(progressListener)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
-open func downloadMultipleFiles(fileIds: [String], progressListener: ProgressListener?)throws  -> [Data] {
-    return try  FfiConverterSequenceData.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_filemanager_download_multiple_files(self.uniffiClonePointer(),
-        FfiConverterSequenceString.lower(fileIds),
-        FfiConverterOptionTypeProgressListener.lower(progressListener),$0
-    )
-})
+open func downloadFileToPath(fileId: String, localPath: String, progressListener: ProgressListener?)async throws  -> Data {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_filemanager_download_file_to_path(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(fileId),FfiConverterString.lower(localPath),FfiConverterOptionTypeProgressListener.lower(progressListener)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterData.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
+}
+    
+open func downloadMultipleFiles(fileIds: [String], progressListener: ProgressListener?)async throws  -> [Data] {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_filemanager_download_multiple_files(
+                    self.uniffiClonePointer(),
+                    FfiConverterSequenceString.lower(fileIds),FfiConverterOptionTypeProgressListener.lower(progressListener)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterSequenceData.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
 open func drainFileRuntimeDiagnostics()throws  -> [FileRuntimeDiagnostic] {
@@ -3774,12 +3804,21 @@ open func resumeAllUploads()async throws  {
         )
 }
     
-open func resumeDownload(downloadId: String, progressListener: ProgressListener?)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_filemanager_resume_download(self.uniffiClonePointer(),
-        FfiConverterString.lower(downloadId),
-        FfiConverterOptionTypeProgressListener.lower(progressListener),$0
-    )
-}
+open func resumeDownload(downloadId: String, progressListener: ProgressListener?)async throws  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_filemanager_resume_download(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(downloadId),FfiConverterOptionTypeProgressListener.lower(progressListener)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
 open func resumeFileResourceTask(taskId: String)async throws  {
@@ -14252,16 +14291,16 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_filemanager_delete_multiple_files() != 57232) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_download_file() != 54159) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_download_file() != 37696) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_download_file_chunked_to_path() != 44368) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_download_file_chunked_to_path() != 45027) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_download_file_to_path() != 64767) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_download_file_to_path() != 64370) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_download_multiple_files() != 55719) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_download_multiple_files() != 47482) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_filemanager_drain_file_runtime_diagnostics() != 47276) {
@@ -14459,7 +14498,7 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_filemanager_resume_all_uploads() != 3269) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_resume_download() != 37757) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_resume_download() != 35146) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_filemanager_resume_file_resource_task() != 62552) {
