@@ -88,7 +88,8 @@ impl ImCredentialProvider {
         signer: impl ImDeviceSigner + 'static,
     ) -> Result<(ProtocolClientRuntime, watch::Receiver<Option<i64>>)> {
         let exchange = self.fixed_exchange(device_session, access_token, noise_private_key, signer);
-        self.connect_with_exchange(app_ref, exchange, None).await
+        self.connect_with_exchange(app_ref, exchange, None, None)
+            .await
     }
 
     /// Opens a channel using the same credential source for the first handshake and renewals.
@@ -97,6 +98,7 @@ impl ImCredentialProvider {
         app_ref: &str,
         exchange: impl Fn() -> CredentialExchange + Send + Sync + 'static,
         lifetime: Option<ReaderTask>,
+        readiness: Option<watch::Sender<()>>,
     ) -> Result<(ProtocolClientRuntime, watch::Receiver<Option<i64>>)> {
         if app_ref.trim().is_empty() {
             return Err(SdkError::Config(
@@ -105,7 +107,7 @@ impl ImCredentialProvider {
         }
         let initial = exchange().await?;
         let app_id = initial.app_id;
-        let runtime = ProtocolClientRuntime::connect_with_client_config(
+        let runtime = ProtocolClientRuntime::connect_with_readiness(
             TransportConfig {
                 server_url: initial.endpoint.to_string(),
                 preferred_transport: Some(TransportType::WebSocket),
@@ -116,6 +118,7 @@ impl ImCredentialProvider {
                 wire: Some(initial.wire_client_config(app_ref)),
                 ..Default::default()
             },
+            readiness,
         )
         .await?;
         let started = async {

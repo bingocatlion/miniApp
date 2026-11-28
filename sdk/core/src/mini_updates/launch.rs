@@ -155,11 +155,9 @@ struct TicketRecord {
     selector: String,
     expires_at: DateTime<Utc>,
     policy: LaunchPolicy,
-    #[cfg(feature = "im")]
     closed: tokio_util::sync::CancellationToken,
 }
 
-#[cfg(feature = "im")]
 impl Drop for TicketRecord {
     /// Cancels work owned by the container whenever its ticket leaves the registry.
     fn drop(&mut self) {
@@ -188,6 +186,17 @@ impl TicketBook {
         }
         tickets.insert(digest, record);
         Ok(())
+    }
+
+    /// Observes one authorized ticket without selecting a surface.
+    pub(crate) fn lifetime(
+        &self,
+        digest: &[u8; 32],
+        app_id: &str,
+    ) -> SdkResult<(tokio_util::sync::CancellationToken, DateTime<Utc>)> {
+        self.with_record(digest, app_id, crate::time::utc_now(), |record| {
+            (record.closed.clone(), record.expires_at)
+        })
     }
 
     /// Remove cached authorizations superseded by a denial for this app.
@@ -354,7 +363,6 @@ impl MpSdk {
         self.tickets.insert(
             digest,
             TicketRecord {
-                #[cfg(feature = "im")]
                 closed: Default::default(),
                 selector: app_id.to_owned(),
                 expires_at: receipt.ticket_expires_at,
@@ -490,7 +498,6 @@ mod tests {
                 book.insert(
                     token.hash(),
                     TicketRecord {
-                        #[cfg(feature = "im")]
                         closed: Default::default(),
                         selector: app.clone(),
                         expires_at: expiry,

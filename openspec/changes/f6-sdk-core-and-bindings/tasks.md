@@ -56,6 +56,7 @@
   - 证据（2026-11-28）：`should_clear_the_original_host_secret_buffer_after_hkdf` 使用共享签名密钥向量，在释放分配前检查实际原始口令缓冲区的 43 个字节全部为零。解码暂存、派生密钥与错误路径的原始口令均由 `Zeroizing` 持有。
 - [ ] 4.3 实现 `ReadinessVector` 与 `EventKind::Readiness` 推送，`im=Disabled` 返回 9012、`ReauthRequired` 只放行 auth；验证 3 个就绪用例通过
   - Rust 已提供就绪快照和账户状态订阅。签名 HTTP 契约验证从 Unbound 到 Binding、成功后的 Authenticated，以及 1206 后回到 Unbound。模块门控与 `EventKind::Readiness` 仍待接入。
+  - Rust `AppSession::subscribe_readiness` 输出 `kind=readiness` 的票据级事件。签名 HTTP 验证 IM 未配置返回 9012，同一绑定的不同票据独立终止。宿主桥接及 `ReauthRequired` 的模块门控验证继续跟踪。
 - [x] 4.4 实现 `bind_app` 单飞、`AppSession{ns, epoch}`、`unbind_app`，1206 → `account=Unbound`；验证并发 5 次只发一次 `oauth.device.session` 与 1206 用例通过（mock 服务端）
   - 五路相同绑定共享签发结果或 1206 拒绝。解绑作废旧句柄和票据。重新启动并绑定后得到新代数。已绑定设备可复用平台账户，交互式登录及用户令牌续期由 4.7 跟踪。
 - [ ] 4.5 实现 `AppNamespace`（kv 前缀、文件目录、IM 域、token 键）与跨实例隔离；验证 SC-02 与 `P-ENV-ISO` 双实例用例通过
@@ -129,6 +130,7 @@
   - 原生宿主 `ImClient.send` 已接入同一 SQLite 发件箱。Swift、Kotlin 生成异步接口，Dart 通过 C ABI 回调调用。Rust 平台凭据 WSS 合同和实际 Dart 客户端均经过断线入队、销毁句柄、重建并重放三条，PG17 校验每条只出现一次及重复回执。正式宿主联调由 12.1 跟踪。
 - [ ] 9.5 `pts` 缺口检测与差量补齐、`im` / `connection` 就绪轴与事件；验证离线 5 条重连补齐用例通过（对 f5 staging）
   - 原生 Rust SDK 的本地 WSS 和 PG17 合同验证首轮差量提交后报告 `CaughtUp`、在线收发事件及同票据重连后补齐 5 条离线消息。校验在历史接口调用前读取 SQLite 中提交的 PTS 和消息记录。预发和宿主就绪事件桥继续验收。
+  - 本地 WSS 用例改由应用事件订阅确认连接、断开及重连状态。收件方在收到 `CaughtUp` 事件后核对 SQLite 已写入 5 条离线消息，另一账号仍在线。预发验收和宿主桥接继续跟踪。
 - [ ] 9.6 `encryption=e2ee` 返回 9012；验证单测通过
   - Rust `AppImSession.send` 拒绝 sealed 批次，真实应用会话合同断言 9012。宿主公开入口仍需对应门禁。
 - [ ] 9.7 `ImClient.register_push_token(provider, token)` 与 `on_host_logout` 注销，Kotlin / Swift / Dart 暴露该接口；验证登记后服务端设备 token 存在、登出后删除。依赖：f5 任务 5.4

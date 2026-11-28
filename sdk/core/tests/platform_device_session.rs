@@ -332,6 +332,78 @@ async fn should_bind_one_device_session_for_five_identical_app_calls() {
     );
 }
 
+/// Closing one launch ticket ends only that container's readiness subscription.
+#[cfg(feature = "updates")]
+#[tokio::test]
+async fn should_end_only_the_closed_ticket_readiness_subscription() {
+    use mp_sdk_core::{
+        app_session::BindOptions,
+        readiness::{AccountState, ConnectionState, ImState},
+    };
+
+    let fixture = AppBindingFixture::new().await;
+    let first_ticket = fixture.authorize(true).await;
+    let device = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+    let mapping = Some(fixture.host_user.expose());
+    let ((), first) = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(
+            fixture.reply_to_binding("200 OK", json!({"code":0,"data":{
+                "device_session":device.expose(), "expires_in":86400, "user_ref":fixture.user_ref
+            }})),
+            fixture.sdk.bind_app(&fixture.app_id, BindOptions {
+                launch_ticket: &first_ticket,
+                host_user_token: mapping,
+            })
+        )
+    })
+    .await
+    .unwrap();
+    let first = first.unwrap();
+    let second_ticket = fixture.authorize(false).await;
+    let second = fixture
+        .sdk
+        .bind_app(
+            &fixture.app_id,
+            BindOptions {
+                launch_ticket: &second_ticket,
+                host_user_token: mapping,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(first.epoch(), second.epoch());
+    let mut first_events = first.subscribe_readiness().unwrap();
+    let mut second_events = second.subscribe_readiness().unwrap();
+    let initial = second_events.current().unwrap();
+    assert_eq!(initial.account, AccountState::Authenticated);
+    assert_eq!(
+        (initial.connection, initial.im),
+        (ConnectionState::Offline, ImState::Disabled)
+    );
+    #[cfg(feature = "im")]
+    assert_eq!(second.im().await.err().unwrap().error_code(), 9012);
+
+    let (ended, ()) = tokio::join!(
+        tokio::time::timeout(Duration::from_secs(1), first_events.next()),
+        async {
+            tokio::task::yield_now().await;
+            fixture
+                .sdk
+                .close_launch_ticket(&first_ticket, &fixture.app_id)
+                .unwrap();
+        },
+    );
+    assert_eq!(ended.unwrap().unwrap_err().error_code(), 1302);
+    assert_eq!(second_events.current().unwrap(), initial);
+    assert!(
+        tokio::time::timeout(Duration::from_millis(20), second_events.next())
+            .await
+            .is_err()
+    );
+    fixture.sdk.unbind_app(&fixture.app_id, true).await.unwrap();
+    assert_eq!(second_events.next().await.unwrap_err().error_code(), 9010);
+}
+
 /// All waiting callers observe the original device quota rejection and the account is unbound.
 #[cfg(feature = "updates")]
 #[tokio::test]

@@ -205,6 +205,8 @@ extBridge(MPIM, 'MPIM.unwatch', {sub,__mp})       ─▶ 取消 sub；最后一�
 | `getLaunchInfo` | `{}` | `{version_code, version_name, scene, from_cache:boolean}` |
 | `onEvent` | — | `{kind:"readiness", vector:{…}}` |
 
+Rust 宿主适配层可从 `AppSession::subscribe_readiness()` 接收对应票据的 payload。订阅提供初始快照和后续变化，容器票据关闭、到期或解绑时结束。
+
 ### MPIM `[C:im]`
 
 | event | 请求 | 成功 |

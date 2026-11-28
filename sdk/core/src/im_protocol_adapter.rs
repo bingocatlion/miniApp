@@ -15,6 +15,7 @@ use im_protocol::client::{
     ClientConfig, EnvelopePushHandler, InMemoryClientStorage, InMemoryStateManager, MessageClient,
     UpdateHandler,
 };
+use im_protocol::client::{ConnectionState as WireState, ConnectionStateHandler};
 use im_protocol::file_transfer_methods::is_file_transfer_rpc_method_id;
 use im_protocol::protocol::{
     api_response, uk_update, ApiError, ApiInvokeModeValue, ApiRequest, ApiResponse,
@@ -204,6 +205,19 @@ pub struct ProtocolClientRuntime {
     envelope_push_overflow: Arc<AtomicBool>,
     reader_started: Arc<AtomicBool>,
     reader_stop: CancellationToken,
+    readiness: Option<watch::Sender<()>>,
+}
+
+/// Relays transport changes to the owning application without retaining its session.
+struct TransportReadiness(watch::Sender<()>);
+
+impl ConnectionStateHandler for TransportReadiness {
+    /// Keeps duplicate Wire2 state callbacks out of the application readiness stream.
+    fn on_state_change(&self, old: WireState, new: WireState) {
+        if old != new {
+            self.0.send_replace(());
+        }
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -312,6 +326,15 @@ impl ProtocolClientRuntime {
         transport_config: TransportConfig,
         client_config: ClientConfig,
     ) -> Result<Self> {
+        Self::connect_with_readiness(transport_config, client_config, None).await
+    }
+
+    /// Connects a runtime and installs a readiness signal only for its application owner.
+    pub(crate) async fn connect_with_readiness(
+        transport_config: TransportConfig,
+        client_config: ClientConfig,
+        readiness: Option<watch::Sender<()>>,
+    ) -> Result<Self> {
         let remote_addr = transport_config.server_url.clone();
         let mut manager = TransportManager::new(transport_config).await?;
         manager.connect().await?;
@@ -323,7 +346,10 @@ impl ProtocolClientRuntime {
 
         let storage = Arc::new(InMemoryClientStorage::new());
         let state_manager = Arc::new(InMemoryStateManager::new());
-        let client = MessageClient::new(connection, storage, state_manager, client_config);
+        let mut client = MessageClient::new(connection, storage, state_manager, client_config);
+        if let Some(signal) = &readiness {
+            client.register_connection_state_handler(Box::new(TransportReadiness(signal.clone())));
+        }
         let client = Arc::new(client);
         let received_updates = Arc::new(ParkingMutex::new(VecDeque::new()));
         let account_wakeup_handler = watch::Sender::new(None);
@@ -358,6 +384,7 @@ impl ProtocolClientRuntime {
             envelope_push_overflow,
             reader_started: Arc::new(AtomicBool::new(false)),
             reader_stop: CancellationToken::new(),
+            readiness,
         })
     }
 
@@ -429,6 +456,9 @@ impl ProtocolClientRuntime {
     pub async fn disconnect(&self) -> Result<()> {
         self.reader_stop.cancel();
         self.client.close_envelope_cache();
+        if let Some(signal) = &self.readiness {
+            signal.send_replace(());
+        }
         let mut manager = self.transport_manager.lock().await;
         manager.disconnect().await
     }

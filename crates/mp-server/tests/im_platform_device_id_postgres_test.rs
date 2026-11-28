@@ -1132,7 +1132,19 @@ async fn exercise_bound_platform_credentials(
                 )
                 .await
                 .unwrap();
-            let im = bound.im().await.unwrap();
+            use mp_sdk_core::readiness::{ConnectionState as Connection, ImState as Im};
+            let mut events = bound.subscribe_readiness().unwrap();
+            let initial = events.current().unwrap();
+            assert_eq!(
+                (initial.connection, initial.im),
+                (Connection::Offline, Im::Disabled)
+            );
+            let (im, opening) = tokio::join!(
+                bound.im(),
+                wait_for_readiness_event(&mut events, Connection::Connecting, Im::Syncing),
+            );
+            assert_eq!(opening.capabilities, ["im"]);
+            let im = im.unwrap();
             let second = bound.im().await.unwrap();
             assert!(Arc::ptr_eq(&im, &second));
             let runtime = im.runtime().unwrap().clone();
@@ -1141,7 +1153,7 @@ async fn exercise_bound_platform_credentials(
                 bound.readiness().unwrap().connection,
                 mp_sdk_core::readiness::ConnectionState::Online
             );
-            wait_for_bound_im(&bound).await;
+            wait_for_readiness_event(&mut events, Connection::Online, Im::CaughtUp).await;
             let client = runtime.client();
             let channel = client.session_handle().unwrap();
             let other = OpaqueToken::generate(TokenPrefix::AccessToken).unwrap();
@@ -1270,7 +1282,20 @@ async fn exercise_bound_platform_credentials(
                 .file_dir(peer_sdk.storage_root())
                 .exists());
 
-            sdk.unbind_app(&miniapp_id, true).await.unwrap();
+            runtime.disconnect().await.unwrap();
+            wait_for_readiness_event(&mut events, Connection::Offline, Im::Recovering).await;
+            let replacement = bound.im().await.unwrap();
+            let runtime = replacement.runtime().unwrap().clone();
+            wait_for_readiness_event(&mut events, Connection::Online, Im::CaughtUp).await;
+            let wait_for_unbind = async {
+                let error = tokio::time::timeout(std::time::Duration::from_secs(3), events.next())
+                    .await
+                    .expect("unbind wakes the application readiness subscriber")
+                    .unwrap_err();
+                assert_eq!(error.error_code(), 9010);
+            };
+            let (unbind, ()) = tokio::join!(sdk.unbind_app(&miniapp_id, true), wait_for_unbind);
+            unbind.unwrap();
             assert_eq!(im.runtime().err().unwrap().error_code(), 9010);
             tokio::time::timeout(std::time::Duration::from_secs(3), async {
                 while runtime.connection_state().await
@@ -1972,15 +1997,26 @@ struct AllocationCount {
     total: i64,
 }
 
-/// Waits for the native SDK to commit its first difference for the current connection.
-async fn wait_for_bound_im(bound: &mp_sdk_core::app_session::AppSession) {
+/// Waits for a serialized application readiness notification without polling the snapshot.
+async fn wait_for_readiness_event(
+    events: &mut mp_sdk_core::readiness::ReadinessSubscription,
+    connection: mp_sdk_core::readiness::ConnectionState,
+    im: mp_sdk_core::readiness::ImState,
+) -> mp_sdk_core::readiness::ReadinessVector {
+    use mp_sdk_core::readiness::ReadinessEvent;
+
     tokio::time::timeout(std::time::Duration::from_secs(5), async {
-        while bound.readiness().unwrap().im != mp_sdk_core::readiness::ImState::CaughtUp {
-            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        loop {
+            let event = events.next().await.unwrap();
+            assert_eq!(serde_json::to_value(&event).unwrap()["kind"], "readiness");
+            let ReadinessEvent::Readiness { vector } = event;
+            if (vector.connection, vector.im) == (connection, im) {
+                return vector;
+            }
         }
     })
     .await
-    .expect("bound IM commits its first Wire2 difference");
+    .expect("application subscriber received the expected readiness transition")
 }
 
 /// Exchanges PLAIN messages with real delivery, then recovers five offline updates from disk.
@@ -1996,14 +2032,16 @@ async fn verify_bound_app_messages(
         TextContent,
     };
     use mp_sdk_core::group_channel_session::{ProtocolClientRpcTransport, SessionRpcTransport};
+    use mp_sdk_core::readiness::{ConnectionState as Connection, ImState as Im};
     use mp_sdk_core::updates::{
         native_storage::RusqliteUpdatesStorage, SdkUpdate, UpdateListener, UpdatesStorage,
     };
     use mp_server::messaging::push_bridge::ConnectionManagerPushBridge;
 
     let bob_im = bob.im().await.unwrap();
+    let mut alice_events = alice.subscribe_readiness().unwrap();
     let alice_im = alice.im().await.unwrap();
-    wait_for_bound_im(alice).await;
+    wait_for_readiness_event(&mut alice_events, Connection::Online, Im::CaughtUp).await;
     let scope = |im: &mp_sdk_core::im::app_runtime::AppImSession| {
         ProtocolClientRpcTransport::from_runtime(im.runtime().unwrap())
             .envelope_sync_scope()
@@ -2112,10 +2150,8 @@ async fn verify_bound_app_messages(
     .expect("online PUSH commits both messages in the local account store");
 
     alice_im.runtime().unwrap().disconnect().await.unwrap();
-    assert_eq!(
-        alice.readiness().unwrap().im,
-        mp_sdk_core::readiness::ImState::Recovering
-    );
+    wait_for_readiness_event(&mut alice_events, Connection::Offline, Im::Recovering).await;
+    assert_eq!(bob.readiness().unwrap().im, Im::CaughtUp);
     for index in 1..=5 {
         let receipt = bob_im
             .send(request(1000 + index, &format!("offline-{index}")))
@@ -2140,7 +2176,7 @@ async fn verify_bound_app_messages(
     let recovered = alice.im().await.unwrap();
     assert!(!std::sync::Arc::ptr_eq(&recovered, &alice_im));
     assert_eq!(scope(&recovered), alice_scope);
-    wait_for_bound_im(alice).await;
+    wait_for_readiness_event(&mut alice_events, Connection::Online, Im::CaughtUp).await;
     let positions = bob_seq + 2..=bob_seq + 6;
     let rows = store
         .read_envelope_history_records(&alice_scope, bob_id, positions, 5, true)

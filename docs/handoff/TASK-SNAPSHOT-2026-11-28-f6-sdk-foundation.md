@@ -112,3 +112,11 @@
 - Rust 原生宿主使用真实平台 OAuth、WSS 和 PG17 验证断线入队三条、重建句柄后按序回放及 UUIDv7 重投复用回执。真实 Dart 与 Chrome 在正式 Wire2 网关上验证每条只写入一次。
 - 原生 Core 1,297 项、FFI 145 项和 PG17 非长连合同 17 项通过。Swift 生成绑定通过类型与运行时 ABI 检查，Kotlin 生成挂起方法，WASM 编译通过。
 - F6 9.4 完成。SDK 宿主演示、WASM `AppSession` 的独立端到端联调和预发验收继续跟踪。 [宿主发送示例](../detailed-design/sdk/mp-sdk-core.md#原生宿主-imclientsend)
+
+## 2026-11-28 · 应用 IM 就绪事件
+
+- Rust 应用会话可订阅当前票据的连接及同步状态，事件使用 `kind=readiness`。连接尝试、Wire2 状态变化、停止与差量提交唤醒订阅。重复快照合并，解绑、票据关闭或到期结束订阅。
+- RED 在真实 WSS 入口触发未实现。GREEN 收到连接中、追平、断开和重连事件。在重连的 `CaughtUp` 到达时，五条离线消息已写入 SQLite。签名 HTTP 和单测覆盖双票据隔离、IM 未配置、到期及连接尝试取消。
+- SDK 回归中的 `should_retry_the_bootstrap_page_after_a_new_wire2_message` 偶发读到落后一条的会话位置。独立工作树的父提交 `eb49ed7` 在六次套件运行中复现一次相同断言。现有快照竞态继续跟踪。
+- 最终原生 SDK 回归 1,300 项、轻量设备会话 9 项、PG17 非长连合同 17 项通过。WASM 应用会话编译通过。
+- F6 4.3 和 9.5 继续跟踪真实宿主桥接、重新认证时的模块门控以及预发验收。 [就绪订阅示例](../detailed-design/sdk/mp-sdk-core.md#rust-应用消息与断线恢复)

@@ -440,6 +440,15 @@ let renewals = im.subscribe_renewals();
 
 `AppSession::readiness()` 分开报告连接和 IM 同步状态。连接认证后为 `Online`，当前连接首轮差量入库前为 `Syncing`，提交后为 `CaughtUp`。连接关闭后，同一票据重新获取 IM 运行时可以恢复同步。宿主可用 `catch_up()` 调度新一轮差量，用 `register_update_listener` 接收已提交的消息事件和差量事件，并用 `unregister_update_listener` 解除订阅。获得新运行时后重新注册监听器。
 
+`AppSession::subscribe_readiness()` 为当前绑定与启动票据提供就绪事件。宿主用 `current()` 读取初始快照，用 `next()` 等待不同的快照。事件序列化为 `{"kind":"readiness","vector":{…}}`，可用在 `MPUpdate.onEvent` 的 payload。相邻变化可以合并为最新快照。网络断开、重连和差量提交沿用同一票据的订阅。解绑、票据关闭或到期会唤醒等待，并返回该会话对应的失效错误。
+
+```rust,ignore
+let mut readiness = session.subscribe_readiness()?;
+let current = readiness.current()?;
+let event = readiness.next().await?;
+let payload = serde_json::to_value(event)?;
+```
+
 `send` 使用在线 Wire2 v2 批量发送，调用方为每条消息提供非零 `random_id`，重试同一消息时复用该 ID。密封消息返回 9012。`history` 读取 PLAIN 私聊的本地覆盖区间，缺页时向网关取回。
 
 ```rust,ignore

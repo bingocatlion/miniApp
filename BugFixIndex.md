@@ -236,3 +236,4 @@
 | 2026-11-28 | BF-20261128-17 | 应用 IM 上线后一直停在 Syncing | Rust SDK 应用会话 | 连接创建时缺少同步器和首次差量调度 | WSS 双账号互发、重连五条离线消息和持久化游标 | [详情](docs/bugfix/BugFix-20261128-im-app-difference.md) |
 | 2026-11-28 | BF-20261128-18 | Web Wire2 客户端无法在断线期间持久化发送 | IM WASM 绑定 | 发件箱仅支持原生存储，Web 缺少公开入口与 IndexedDB 事务 | Chrome 整页刷新、真实 Wire2 和 PG17 幂等合同 | [详情](docs/bugfix/BugFix-20261128-im-browser-outbox.md) |
 | 2026-11-28 | BF-20261128-19 | 原生宿主 ImClient 无法离线提交聊天消息 | Swift、Kotlin、Dart IM 绑定 | 宿主句柄未装配应用发件箱 | 真实 Auth WSS、Dart FFI、PG17 跨句柄恢复三条 | [详情](docs/bugfix/BugFix-20261128-im-native-host-outbox.md) |
+| 2026-11-28 | BF-20261128-20 | 应用宿主收不到 IM 连接和同步就绪变化 | Rust SDK 应用会话 | 只有就绪快照和宿主账号订阅，应用票据未观察 Wire2 和差量提交 | WSS 重连补齐、签名 HTTP 独立票据及到期 | [详情](docs/bugfix/BugFix-20261128-im-readiness-events.md) |

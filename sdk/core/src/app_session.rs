@@ -45,6 +45,43 @@ impl fmt::Debug for AppSession {
 }
 
 impl AppSession {
+    /// Watches readiness changes for this bound launch ticket.
+    pub fn subscribe_readiness(&self) -> SdkResult<crate::readiness::ReadinessSubscription> {
+        let sdk = self.sdk.upgrade().ok_or_else(inactive_session)?;
+        let host = sdk.subscribe_readiness();
+        let binding = sdk.bindings.binding_lifetime(self)?;
+        let (ticket, expires) = sdk
+            .tickets
+            .lifetime(&self.ticket, self.namespace.app_id())?;
+        let lifetime = AppLifetime::new(binding, ticket.clone(), expires);
+        let initial = self.readiness()?;
+        #[cfg(feature = "im")]
+        let im = if sdk.app_im.is_some()
+            && initial
+                .capabilities
+                .iter()
+                .any(|value| matches!(value.as_str(), "im" | "im.session"))
+        {
+            Some(
+                sdk.bindings
+                    .im_slot(self, ticket, expires)?
+                    .subscribe_readiness(),
+            )
+        } else {
+            None
+        };
+        #[cfg(not(feature = "im"))]
+        let im = None;
+        lifetime.check()?;
+        Ok(crate::readiness::ReadinessSubscription::new(
+            self.clone(),
+            lifetime,
+            host,
+            im,
+            initial,
+        ))
+    }
+
     /// The canonical application namespace.
     pub fn namespace(&self) -> &AppNamespace {
         &self.namespace
@@ -135,6 +172,60 @@ impl AppSession {
     }
 }
 
+/// Revocation and expiry shared by work tied to the same bound container.
+#[derive(Clone)]
+pub(crate) struct AppLifetime {
+    binding: tokio_util::sync::CancellationToken,
+    ticket: tokio_util::sync::CancellationToken,
+    expires: chrono::DateTime<chrono::Utc>,
+}
+
+impl AppLifetime {
+    /// Records the binding's revocation, ticket closure and deadline independently.
+    pub(crate) fn new(
+        binding: tokio_util::sync::CancellationToken,
+        ticket: tokio_util::sync::CancellationToken,
+        expires: chrono::DateTime<chrono::Utc>,
+    ) -> Self {
+        Self {
+            binding,
+            ticket,
+            expires,
+        }
+    }
+
+    /// Rejects stale handles with the corresponding binding or ticket error.
+    pub(crate) fn check(&self) -> SdkResult<()> {
+        if self.binding.is_cancelled() {
+            return Err(inactive_session());
+        }
+        if self.ticket.is_cancelled() || self.expires <= crate::time::utc_now() {
+            return Err(crate::mini_updates::launch::ticket_mismatch());
+        }
+        Ok(())
+    }
+
+    /// Wakes immediately when the app unbinds, the ticket closes or its lifetime expires.
+    pub(crate) async fn ended(&self) {
+        let expiry = async {
+            loop {
+                let remaining = (self.expires - crate::time::utc_now())
+                    .to_std()
+                    .unwrap_or_default();
+                if remaining.is_zero() {
+                    return;
+                }
+                crate::time::sleep(remaining).await;
+            }
+        };
+        tokio::select! {
+            () = self.binding.cancelled() => {},
+            () = self.ticket.cancelled() => {},
+            () = expiry => {},
+        }
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct ApplicationBindings {
     state: Mutex<BindingState>,
@@ -153,15 +244,13 @@ struct BindingState {
 struct BoundApp {
     epoch: u64,
     tokens: HashMap<Vec<String>, Arc<crate::app_token::TokenSlot>>,
-    #[cfg(feature = "im")]
     closed: tokio_util::sync::CancellationToken,
     #[cfg(feature = "im")]
     im: HashMap<[u8; 32], Arc<crate::im::app_runtime::ImSlot>>,
 }
 
-#[cfg(feature = "im")]
 impl Drop for BoundApp {
-    /// Stops every IM connection when the account switches or the app is unbound.
+    /// Ends the application's active work when the account switches or the app unbinds.
     fn drop(&mut self) {
         self.closed.cancel();
     }
@@ -252,13 +341,26 @@ impl ApplicationBindings {
             BoundApp {
                 epoch,
                 tokens: HashMap::new(),
-                #[cfg(feature = "im")]
                 closed: Default::default(),
                 #[cfg(feature = "im")]
                 im: HashMap::new(),
             },
         );
         Ok(epoch)
+    }
+
+    /// Observes revocation of only this binding generation.
+    fn binding_lifetime(
+        &self,
+        session: &AppSession,
+    ) -> SdkResult<tokio_util::sync::CancellationToken> {
+        let state = self.state.lock().map_err(|_| registry_unavailable())?;
+        state
+            .epochs
+            .get(&session.namespace)
+            .filter(|binding| binding.epoch == session.epoch)
+            .map(|binding| binding.closed.clone())
+            .ok_or_else(inactive_session)
     }
 
     /// Return the bound user only if this application's generation is current.

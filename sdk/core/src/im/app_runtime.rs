@@ -1,6 +1,12 @@
 //! Wire2 runtime owned by a bound mini-app and its launch ticket.
 
-use std::{sync::Arc, time::Duration};
+use std::{
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
+    time::Duration,
+};
 
 use chrono::{DateTime, Utc};
 use im_protocol::client::ConnectionState as WireState;
@@ -11,7 +17,7 @@ use im_protocol::protocol::{
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 use tokio::sync::{watch, Mutex};
-use tokio_util::sync::CancellationToken;
+use tokio_util::sync::{CancellationToken, DropGuard};
 use zeroize::Zeroizing;
 
 use super::credentials::{CredentialExchange, ImCredentialProvider};
@@ -25,7 +31,7 @@ use super::outbox::BrowserImOutbox;
 use crate::im_protocol_adapter::AccountSendQueue;
 use crate::{
     app_namespace::AppNamespace,
-    app_session::AppSession,
+    app_session::{AppLifetime, AppSession},
     app_token::AppTokenProvider,
     device_session::DeviceSigner,
     errors::SdkError as ImError,
@@ -34,7 +40,8 @@ use crate::{
     readiness::{ConnectionState, ImState},
     sdk_api::SdkApi,
     updates::{
-        UpdateListener, UpdatesConfig, UpdatesStorage, UpdatesStorageBackend, UpdatesStorageFactory,
+        SdkUpdate, UpdateListener, UpdatesConfig, UpdatesStorage, UpdatesStorageBackend,
+        UpdatesStorageFactory,
     },
     wire2_config::EnvelopeSyncScope,
     MpSdk, SdkError, SdkResult,
@@ -181,9 +188,9 @@ impl AppSession {
     pub async fn im(&self) -> SdkResult<Arc<AppImSession>> {
         let (sdk, slot) = self.im_context()?;
         let tokens = self.token_provider(&["im.session"])?;
-        let mut current = slot.owned.lock().await;
+        let _connect = slot.connect.lock().await;
         slot.lease.check()?;
-        if let Some(im) = &*current {
+        if let Some(im) = &*slot.owned.lock() {
             if im.runtime().is_ok() {
                 return Ok(im.clone());
             }
@@ -199,17 +206,22 @@ impl AppSession {
             lease: slot.lease.clone(),
         });
         let lease = slot.lease.clone();
+        let aborted = CancellationToken::new();
+        let attempt = slot.opening(aborted.clone().drop_guard());
         let (runtime, renewals) = provider
             .connect_with_exchange(
                 &config.app_ref,
                 move || source.next(),
                 Some(Box::pin(async move {
-                    lease.ended().await;
+                    tokio::select! {
+                        () = lease.ended() => {},
+                        () = aborted.cancelled() => {},
+                    }
                 })),
+                Some(slot.changed.clone()),
             )
             .await?;
-        let im = match attach_account(&sdk, self.namespace(), &slot.lease, &runtime, renewals).await
-        {
+        let im = match attach_account(&sdk, self.namespace(), &slot, &runtime, renewals).await {
             Ok(im) => Arc::new(im),
             Err(error) => {
                 if runtime.disconnect().await.is_err() {
@@ -218,14 +230,30 @@ impl AppSession {
                 return Err(error);
             }
         };
-        *current = Some(im.clone());
+        *slot.owned.lock() = Some(im.clone());
         #[cfg(not(target_arch = "wasm32"))]
         {
             let queue: Arc<dyn AccountSendQueue> = im.clone();
             runtime.attach_account_send_queue(Arc::downgrade(&queue));
         }
+        attempt.finish();
         im.runtime.schedule_account_catch_up();
         Ok(im)
+    }
+}
+
+/// Wakes the application only when a synchronization outcome may change its readiness.
+struct SyncReadiness(watch::Sender<()>);
+
+impl UpdateListener for SyncReadiness {
+    /// Publishes an invalidation after the difference has finished committing its cursor.
+    fn on_update(&self, update: SdkUpdate) {
+        if matches!(
+            update,
+            SdkUpdate::SyncCompleted { .. } | SdkUpdate::SyncError { .. }
+        ) {
+            self.0.send_replace(());
+        }
     }
 }
 
@@ -233,10 +261,11 @@ impl AppSession {
 async fn attach_account(
     sdk: &MpSdk,
     namespace: &AppNamespace,
-    lease: &ImLease,
+    slot: &ImSlot,
     runtime: &ProtocolClientRuntime,
     renewals: watch::Receiver<Option<i64>>,
 ) -> SdkResult<AppImSession> {
+    let lease = &slot.lease;
     let transport = Arc::new(ProtocolClientRpcTransport::from_runtime(runtime));
     let scope = transport
         .envelope_sync_scope()
@@ -270,6 +299,7 @@ async fn attach_account(
         },
     )
     .with_app_id(scope.app_id);
+    updates.register_update_listener(Arc::new(SyncReadiness(slot.changed.clone())))?;
     tracing::debug!(
         app_id = scope.app_id,
         "application IM updates storage attached"
@@ -461,7 +491,10 @@ impl BoundImExchange {
 /// Holds one connection attempt per binding generation and launch ticket.
 pub(crate) struct ImSlot {
     lease: ImLease,
-    owned: Mutex<Option<Arc<AppImSession>>>,
+    connect: Mutex<()>,
+    opening: AtomicBool,
+    owned: crate::lock::Mutex<Option<Arc<AppImSession>>>,
+    changed: watch::Sender<()>,
 }
 
 impl ImSlot {
@@ -474,12 +507,28 @@ impl ImSlot {
     ) -> Self {
         Self {
             lease: ImLease {
-                app,
-                ticket,
-                expires,
+                lifetime: AppLifetime::new(app, ticket, expires),
                 container,
             },
-            owned: Mutex::new(None),
+            connect: Mutex::new(()),
+            opening: AtomicBool::new(false),
+            owned: crate::lock::Mutex::new(None),
+            changed: watch::Sender::new(()),
+        }
+    }
+
+    /// Watches meaningful changes for this container on this SDK instance.
+    pub(crate) fn subscribe_readiness(&self) -> watch::Receiver<()> {
+        self.changed.subscribe()
+    }
+
+    /// Marks an actual connection attempt and clears it even if the caller cancels.
+    fn opening(&self, abort: DropGuard) -> ImOpening<'_> {
+        self.opening.store(true, Ordering::Release);
+        self.changed.send_replace(());
+        ImOpening {
+            slot: self,
+            abort: Some(abort),
         }
     }
 
@@ -493,9 +542,10 @@ impl ImSlot {
         if !self.is_admitted() {
             return (ConnectionState::Offline, ImState::Disabled);
         }
-        let Ok(owned) = self.owned.try_lock() else {
+        if self.opening.load(Ordering::Acquire) {
             return (ConnectionState::Connecting, ImState::Syncing);
-        };
+        }
+        let owned = self.owned.lock();
         let Some(im) = owned.as_ref() else {
             return (ConnectionState::Offline, ImState::Disabled);
         };
@@ -518,39 +568,44 @@ impl ImSlot {
     }
 }
 
+/// Keeps connection attempts and reader lifetime consistent when IM initialization is cancelled.
+struct ImOpening<'a> {
+    slot: &'a ImSlot,
+    abort: Option<DropGuard>,
+}
+
+impl ImOpening<'_> {
+    /// Transfers the reader to the admitted application after initialization succeeds.
+    fn finish(mut self) {
+        if let Some(abort) = self.abort.take() {
+            abort.disarm();
+        }
+    }
+}
+
+impl Drop for ImOpening<'_> {
+    /// Reports the settled connection state after success, error or future cancellation.
+    fn drop(&mut self) {
+        self.slot.opening.store(false, Ordering::Release);
+        self.slot.changed.send_replace(());
+    }
+}
+
 #[derive(Clone)]
 pub(super) struct ImLease {
-    app: CancellationToken,
-    ticket: CancellationToken,
-    expires: DateTime<Utc>,
+    lifetime: AppLifetime,
     container: [u8; 32],
 }
 
 impl ImLease {
     /// Detects invalidation before attempting to use or renew the channel.
     pub(super) fn check(&self) -> SdkResult<()> {
-        if self.app.is_cancelled() {
-            return Err(SdkError::Api {
-                code: 9010,
-                message: "application IM session is no longer bound".into(),
-            });
-        }
-        if self.ticket.is_cancelled() || self.expires <= crate::time::utc_now() {
-            return Err(crate::mini_updates::launch::ticket_mismatch());
-        }
-        Ok(())
+        self.lifetime.check()
     }
 
     /// Waits for unbind, explicit ticket closure or its original deadline.
     async fn ended(&self) {
-        let remaining = (self.expires - crate::time::utc_now())
-            .to_std()
-            .unwrap_or_default();
-        tokio::select! {
-            () = self.app.cancelled() => {},
-            () = self.ticket.cancelled() => {},
-            () = crate::time::sleep(remaining) => {},
-        }
+        self.lifetime.ended().await;
     }
 }
 
@@ -569,5 +624,37 @@ pub(crate) fn surface_disabled() -> SdkError {
     SdkError::Api {
         code: 9012,
         message: "application IM is not configured".into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Dropping an incomplete connection attempt cancels its reader and wakes subscribers.
+    #[test]
+    fn should_end_an_abandoned_opening_without_retaining_a_reader() {
+        let slot = ImSlot::new(
+            CancellationToken::new(),
+            CancellationToken::new(),
+            crate::time::utc_now() + chrono::Duration::minutes(1),
+            [0; 32],
+        );
+        let mut changes = slot.subscribe_readiness();
+        let abort = CancellationToken::new();
+        let opening = slot.opening(abort.clone().drop_guard());
+        assert_eq!(
+            slot.readiness(),
+            (ConnectionState::Connecting, ImState::Syncing)
+        );
+        assert!(changes.has_changed().unwrap());
+        changes.borrow_and_update();
+        drop(opening);
+        assert!(abort.is_cancelled());
+        assert!(changes.has_changed().unwrap());
+        assert_eq!(
+            slot.readiness(),
+            (ConnectionState::Offline, ImState::Disabled)
+        );
     }
 }
