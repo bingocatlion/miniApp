@@ -6,6 +6,11 @@
 use super::*;
 
 impl FileManager {
+    /// Drains file workers while keeping the disk cache and resumable upload state.
+    pub(crate) async fn shutdown_transfer_tasks(&self) -> SdkResult<()> {
+        self.transfer_queue.shutdown().await
+    }
+
     /// Fetches file metadata hint.
     pub(super) async fn fetch_file_metadata_hint(&self, file_id: &str) -> FileMetadataHint {
         let mut hint = Self::infer_metadata_from_file_id(file_id);
@@ -696,6 +701,10 @@ impl FileManager {
         resource_task_id: String,
         request: FileResourceTaskRequest,
     ) {
+        let Some(activity) = self.transfer_queue.track_resource_worker() else {
+            return;
+        };
+        let shutdown = self.transfer_queue.shutdown_signal();
         let manager = self.clone();
         std::thread::spawn(move || {
             let runtime = tokio::runtime::Builder::new_current_thread()
@@ -703,9 +712,12 @@ impl FileManager {
                 .build()
                 .expect("file resource request worker runtime");
             runtime.block_on(async move {
-                manager
-                    .run_file_resource_request_task(resource_task_id, request)
-                    .await;
+                let _activity = activity;
+                tokio::select! {
+                    biased;
+                    _ = shutdown.cancelled() => {}
+                    _ = manager.run_file_resource_request_task(resource_task_id, request) => {}
+                }
             });
         });
     }
@@ -1020,6 +1032,9 @@ impl FileManager {
     /// Spawns download file resource watcher.
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn spawn_download_file_resource_watcher(&self, resource_task_id: String) {
+        let Some(activity) = self.transfer_queue.track_resource_worker() else {
+            return;
+        };
         let store = Arc::clone(&self.file_resource_task_store);
         let transfer_queue = self.transfer_queue.clone();
         std::thread::spawn(move || {
@@ -1028,6 +1043,7 @@ impl FileManager {
                 .build()
                 .expect("file resource download worker runtime");
             runtime.block_on(async move {
+                let _activity = activity;
                 let _ = Self::watch_download_file_resource_task(
                     store,
                     transfer_queue,
@@ -1045,7 +1061,7 @@ impl FileManager {
         transfer_queue: FileTransferQueue,
         resource_task_id: String,
     ) -> SdkResult<()> {
-        loop {
+        while transfer_queue.ensure_open().is_ok() {
             let stored = require_file_resource_task(store.as_ref(), &resource_task_id).await?;
             let mut task = stored.clone();
             let Some(child_task_id) = task.child_transfer_task_id.clone() else {
@@ -1092,11 +1108,15 @@ impl FileManager {
             }
             crate::time::sleep(std::time::Duration::from_millis(25)).await;
         }
+        Ok(())
     }
 
     /// Spawns upload cached file resource watcher.
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn spawn_upload_cached_file_resource_watcher(&self, resource_task_id: String) {
+        let Some(activity) = self.transfer_queue.track_resource_worker() else {
+            return;
+        };
         let store = Arc::clone(&self.file_resource_task_store);
         let transfer_queue = self.transfer_queue.clone();
         std::thread::spawn(move || {
@@ -1105,6 +1125,7 @@ impl FileManager {
                 .build()
                 .expect("file resource task worker runtime");
             runtime.block_on(async move {
+                let _activity = activity;
                 let _ = Self::watch_upload_cached_file_resource_task(
                     store,
                     transfer_queue,
@@ -1123,7 +1144,7 @@ impl FileManager {
         resource_task_id: String,
     ) -> SdkResult<()> {
         let mut previous_child = None;
-        loop {
+        while transfer_queue.ensure_open().is_ok() {
             let stored = require_file_resource_task(store.as_ref(), &resource_task_id).await?;
             if matches!(
                 stored.status,
@@ -1185,6 +1206,7 @@ impl FileManager {
             }
             crate::time::sleep(std::time::Duration::from_millis(25)).await;
         }
+        Ok(())
     }
 
     /// Returns whether a watcher-derived resource task differs from the record it was derived

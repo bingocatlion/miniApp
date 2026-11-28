@@ -4382,6 +4382,201 @@ async fn checkpoint_cached_upload_before_process_kill(root: &std::path::Path) {
 
 #[cfg(feature = "im")]
 #[cfg(not(target_arch = "wasm32"))]
+/// Closes the SDK mid-upload and resumes only unconfirmed parts through a new instance.
+#[tokio::test]
+async fn should_persist_pending_uploads_when_shutdown() {
+    use crate::file_transfer::{MultipartPartStatus, MultipartTransferSessionStatus};
+    use std::time::Duration;
+
+    /// Installs test credentials and a dedicated file transport on a real SDK instance.
+    async fn bind_file_transport(sdk: &crate::SdkClient, transport: Arc<MockFileTransport>) {
+        let auth = sdk.auth_manager().unwrap();
+        auth.set_token_for_testing(
+            AuthToken::new(
+                "token".into(),
+                None,
+                Some(3600),
+                Some("Bearer".into()),
+                None,
+            )
+            .unwrap(),
+        )
+        .await;
+        auth.set_session_for_testing(crate::auth::SessionInfo::new(
+            "1001".into(),
+            "tester".into(),
+            Some(3600),
+        ))
+        .await;
+        sdk.file_manager()
+            .unwrap()
+            .file_client
+            .set_protocol_client(FileProtocolClient::with_transport(transport))
+            .await;
+    }
+
+    let root = tempdir().unwrap();
+    let config = crate::SdkConfig::new("https://api.example.com")
+        .with_app_id(42)
+        .with_storage_path(root.path().to_string_lossy().to_string())
+        .with_storage_backend(crate::storage::StorageBackend::Rusqlite {
+            path: root
+                .path()
+                .join("tasks.sqlite")
+                .to_string_lossy()
+                .to_string(),
+        })
+        .with_allow_placeholder_rpc_transport(true);
+    let before = Arc::new(Mutex::new(Vec::new()));
+    let initial_url =
+        spawn_presigned_multipart_http_server_with_delay(before.clone(), 2, None, None, Some(2))
+            .await;
+    let transport = Arc::new(MockFileTransport::new_with_urls(
+        FileStorageModeValue::FileStorageModeDirectS3 as i32,
+        "http://127.0.0.1:1/upload".into(),
+        "http://127.0.0.1:1/download".into(),
+        initial_url,
+    ));
+    let mut sdk = crate::SdkClient::new(config.clone()).await.unwrap();
+    sdk.initialize().await.unwrap();
+    bind_file_transport(&sdk, transport.clone()).await;
+    let manager = sdk.file_manager().unwrap().clone();
+    let source = manager
+        .prepare_local_file_from_bytes(Bytes::from_static(b"abcdef"), "queued.bin", None)
+        .await
+        .unwrap();
+    let active = manager
+        .enqueue_upload_file(Bytes::from_static(b"abcdef"), "queued.bin")
+        .await
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(3), async {
+        while before.lock().unwrap().as_slice() != [1, 2] {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("second PUT started");
+    let known = manager
+        .multipart_transfer_state_store
+        .load_session(&active.task_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(known.completed_part_count(), 1);
+    assert_eq!(
+        known.part(2).unwrap().status,
+        MultipartPartStatus::Uploading
+    );
+
+    manager.set_upload_concurrency(1).await;
+    let pending = manager
+        .enqueue_upload_file(Bytes::from_static(b"second"), "pending.bin")
+        .await
+        .unwrap();
+    assert_eq!(
+        manager
+            .get_transfer_task(&pending.task_id)
+            .await
+            .unwrap()
+            .status,
+        FileTransferStatus::Pending
+    );
+
+    tokio::time::timeout(Duration::from_secs(5), sdk.shutdown())
+        .await
+        .expect("SDK shutdown stays within five seconds")
+        .unwrap();
+    assert!(!sdk.is_ready());
+    assert_eq!(
+        manager
+            .get_transfer_task(&active.task_id)
+            .await
+            .unwrap()
+            .status,
+        FileTransferStatus::Paused
+    );
+    assert_eq!(
+        manager
+            .get_transfer_task(&pending.task_id)
+            .await
+            .unwrap()
+            .status,
+        FileTransferStatus::Paused
+    );
+    assert!(manager.resume_transfer(&pending.task_id).await.is_err());
+    let paused = manager
+        .multipart_transfer_state_store
+        .load_session(&active.task_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(paused.part(2).unwrap().status, MultipartPartStatus::Pending);
+    assert!(!transport
+        .method_calls()
+        .contains(&(ApiMethodId::ApiFileMultipartAbort as i32)));
+    drop(manager);
+
+    let after = Arc::new(Mutex::new(Vec::new()));
+    let new_url = spawn_presigned_multipart_resume_http_server(after.clone(), 2).await;
+    let new_transport = Arc::new(MockFileTransport::new_with_urls(
+        FileStorageModeValue::FileStorageModeDirectS3 as i32,
+        "http://127.0.0.1:1/upload".into(),
+        "http://127.0.0.1:1/download".into(),
+        new_url,
+    ));
+    let mut reopened = crate::SdkClient::new(config).await.unwrap();
+    reopened.initialize().await.unwrap();
+    bind_file_transport(&reopened, new_transport.clone()).await;
+    let manager = reopened.file_manager().unwrap();
+    assert!(manager
+        .probe_cached_file(&source.file_id, None)
+        .await
+        .unwrap()
+        .is_some());
+    assert_eq!(
+        manager
+            .get_transfer_task(&pending.task_id)
+            .await
+            .unwrap()
+            .status,
+        FileTransferStatus::Paused
+    );
+    manager.resume_transfer(&active.task_id).await.unwrap();
+    let completed = tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            let task = manager.get_transfer_task(&active.task_id).await.unwrap();
+            assert_ne!(task.status, FileTransferStatus::Failed, "{task:?}");
+            if task.status == FileTransferStatus::Completed {
+                break task;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("resume finishes original upload");
+    assert_eq!(completed.file_id.as_deref(), Some(known.file_id.as_str()));
+    assert_eq!(after.lock().unwrap().as_slice(), &[2, 3]);
+    let calls = new_transport.method_calls();
+    assert!(!calls.contains(&(ApiMethodId::ApiFilePresignedMultipartInit as i32)));
+    let confirm = new_transport
+        .last_payload(ApiMethodId::ApiFileConfirmMultipart as i32)
+        .unwrap();
+    let confirm = FileConfirmMultipartRequest::decode(confirm.as_slice()).unwrap();
+    assert_eq!(confirm.upload_id, known.upload_id);
+    assert_eq!(confirm.parts[0].etag, "etag-refresh-1");
+    assert_eq!(confirm.parts.len(), 3);
+    let session = manager
+        .multipart_transfer_state_store
+        .load_session(&active.task_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(session.status, MultipartTransferSessionStatus::Completed);
+    reopened.shutdown().await.unwrap();
+}
+
+#[cfg(feature = "im")]
+#[cfg(not(target_arch = "wasm32"))]
 /// Kills an SDK process mid-upload and verifies that automatic restart uploads only missing parts.
 #[tokio::test]
 async fn test_cached_multipart_upload_resumes_after_sdk_process_is_killed() {

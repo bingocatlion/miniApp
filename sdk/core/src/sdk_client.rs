@@ -751,7 +751,7 @@ impl SdkClient {
         self.initialized
     }
 
-    /// Shutdown the SDK and clean up resources
+    /// Stops background transfers and releases this client's storage handles.
     pub async fn shutdown(&mut self) -> SdkResult<()> {
         if !self.initialized {
             tracing::warn!("SDK client not initialized, nothing to shutdown");
@@ -760,24 +760,28 @@ impl SdkClient {
 
         tracing::info!("Shutting down SDK client");
 
-        if let Some(file_manager) = &mut self.file_manager {
-            file_manager.clear_cache().await?;
-        }
+        let transfers = match &self.file_manager {
+            Some(manager) => manager.shutdown_transfer_tasks().await,
+            None => Ok(()),
+        };
 
-        if let Some(_storage_manager) = &self.storage_manager {
-            // Storage manager doesn't need explicit cleanup
-            tracing::debug!("Storage manager cleanup completed");
-        }
-
-        self.auth_manager = None;
-        self.file_manager = None;
-        self.storage_manager = None;
-        self.updates_storage = None;
-        self.sdk_api = None;
+        let resources = (
+            self.file_manager.take(),
+            self.auth_manager.take(),
+            self.sdk_api.take(),
+            self.updates_storage.take(),
+            self.storage_manager.take(),
+        );
         self.initialized = false;
 
+        // Closing a native SQLite connection can flush the WAL. Let that run off the caller.
+        #[cfg(not(target_arch = "wasm32"))]
+        tokio::task::spawn_blocking(move || drop(resources));
+        #[cfg(target_arch = "wasm32")]
+        drop(resources);
+
         tracing::info!("SDK client shutdown completed");
-        Ok(())
+        transfers
     }
 }
 

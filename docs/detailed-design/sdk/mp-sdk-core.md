@@ -672,6 +672,8 @@ Rust 宿主在 `prepare_launch` 取得计划后调用 `LaunchPlan::require_allow
 
 使用持久任务存储时，`FileTransferQueue::enqueue_upload` 在任务可见前将原始字节按 1 MiB 写入独立记录。宿主重开同一应用的队列后，可用原任务 ID 调用 `resume_task`。现有分片会话继续保存已提交的位置。完成或删除任务时会回收原始字节。旧版只有快照的上传仍可查看，继续上传需要可用的数据源。
 
+`SdkClient::shutdown` 停止本实例的文件调度，将待执行任务写为暂停，并向活动任务发出暂停信号。SDK 在 5 秒内返回。达到截止时间时返回 `Timeout`，重开后从已提交的任务和分片记录恢复。磁盘缓存保留给重开的 SDK，宿主可用 `clear_cache` 单独清理。
+
 ### Rust 宿主事件入队
 
 `MpSdk::event_queue` 使用已配置设备和规范应用 ID 打开 `evq::v1::{app_id}`。存储按平台 origin、宿主、设备和应用隔离。原生使用 SQLite，浏览器使用 IndexedDB。队列以序列化后的事件数组计量，超过 5,000 条或 2 MiB 时淘汰最早的记录。每批入队使用一个事务。未提供的 `event_id` 在入队时生成，重开后保留供服务端去重。

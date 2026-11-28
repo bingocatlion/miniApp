@@ -1875,16 +1875,17 @@ impl SdkClient {
         self.callback_dispatch_enabled
             .store(false, Ordering::Relaxed);
 
-        RUNTIME.block_on(async move {
+        let result = RUNTIME.block_on(async move {
             if let Some(handle) = hard_pause_task.write().await.take() {
                 handle.abort();
             }
             *lifecycle_state.write().await = SdkLifecycleState::ShuttingDown;
             let request_start = std::time::Instant::now();
-            let mut inner_guard = inner.write().await;
-            if let Some(mut client) = inner_guard.take() {
-                client.shutdown().await?;
-            }
+            let client = inner.write().await.take();
+            let result = match client {
+                Some(mut client) => client.shutdown().await,
+                None => Ok(()),
+            };
 
             let mut init_guard = initialized.write().await;
             *init_guard = false;
@@ -1893,14 +1894,20 @@ impl SdkClient {
             *start_guard = None;
 
             let mut net = network_state.write().await;
-            net.record_request(0, 0, request_start.elapsed().as_secs_f64() * 1000.0, true);
+            net.record_request(
+                0,
+                0,
+                request_start.elapsed().as_secs_f64() * 1000.0,
+                result.is_ok(),
+            );
             *lifecycle_state.write().await = SdkLifecycleState::Active;
 
-            Ok::<(), core::SdkError>(())
-        })?;
+            result
+        });
 
         self.callback_dispatch_enabled
             .store(true, Ordering::Relaxed);
+        result?;
         Ok(())
     }
 

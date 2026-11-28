@@ -10,6 +10,9 @@ use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use tokio::sync::{Mutex, Notify};
 use tokio_util::sync::CancellationToken;
+#[cfg(not(target_arch = "wasm32"))]
+use tokio_util::task::task_tracker::TaskTrackerToken;
+use tokio_util::task::TaskTracker;
 
 const TRANSFER_TASK_INDEX_KEY: &str = "__uak_file_transfer_task_index_v1";
 const TRANSFER_TASK_KEY_PREFIX: &str = "__uak_file_transfer_task_v1:";
@@ -18,6 +21,7 @@ const UPLOAD_PAYLOAD_CHUNK_SIZE: usize = 1024 * 1024;
 const MULTIPART_TRANSFER_SESSION_INDEX_KEY: &str = "__uak_file_multipart_transfer_session_index_v1";
 const MULTIPART_TRANSFER_SESSION_KEY_PREFIX: &str = "__uak_file_multipart_transfer_session_v1:";
 const MAX_UNFINISHED_UPLOADS: usize = 50;
+const TRANSFER_SHUTDOWN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// Direction of a file transfer task.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -431,18 +435,16 @@ struct TransferControl {
     pause_token: CancellationToken,
     cancel_token: CancellationToken,
     interruption: CancellationToken,
-    queue: FileTransferQueue,
 }
 
 impl TransferControl {
-    fn new(task_id: String, attempt_id: u64, queue: FileTransferQueue) -> Self {
+    fn new(task_id: String, attempt_id: u64) -> Self {
         Self {
             task_id,
             attempt_id,
             pause_token: CancellationToken::new(),
             cancel_token: CancellationToken::new(),
             interruption: CancellationToken::new(),
-            queue,
         }
     }
 
@@ -931,11 +933,11 @@ pub struct TransferExecutionContext {
 }
 
 impl TransferExecutionContext {
-    fn new(control: Arc<TransferControl>) -> Self {
+    fn new(queue: FileTransferQueue, control: Arc<TransferControl>) -> Self {
         Self {
             task_id: control.task_id.clone(),
             attempt_id: control.attempt_id,
-            queue: control.queue.clone(),
+            queue,
             pause_token: control.pause_token.clone(),
             cancel_token: control.cancel_token.clone(),
             interruption: control.interruption.clone(),
@@ -1023,6 +1025,9 @@ struct FileTransferQueueInner {
     notify: Notify,
     executor: Arc<dyn FileTransferExecutor>,
     task_store: Arc<dyn FileTransferTaskStore>,
+    closing: CancellationToken,
+    force_stop: CancellationToken,
+    background: TaskTracker,
 }
 
 impl std::fmt::Debug for FileTransferQueue {
@@ -1095,6 +1100,9 @@ impl FileTransferQueue {
                 notify: Notify::new(),
                 executor,
                 task_store,
+                closing: CancellationToken::new(),
+                force_stop: CancellationToken::new(),
+                background: TaskTracker::new(),
             }),
         };
         queue.persist_restored_task_snapshots(changed_restored_tasks);
@@ -1109,11 +1117,11 @@ impl FileTransferQueue {
             return;
         }
         let queue = self.clone();
-        let persist = async move {
+        let persist = self.inner.background.track_future(async move {
             for task_id in restored_tasks {
                 queue.persist_task_snapshot(&task_id).await;
             }
-        };
+        });
         #[cfg(not(target_arch = "wasm32"))]
         tokio::spawn(persist);
         #[cfg(target_arch = "wasm32")]
@@ -1143,8 +1151,10 @@ impl FileTransferQueue {
     }
 
     async fn enqueue(&self, request: FileTransferRequest) -> SdkResult<FileTransferTask> {
+        self.ensure_open()?;
         let dedupe_key = request.download_dedupe_key()?;
         let mut state = self.inner.state.lock().await;
+        self.ensure_open()?;
         if let Some(dedupe_key) = dedupe_key.as_deref() {
             if let Some(existing) = Self::find_existing_download_task(&state, dedupe_key) {
                 return Ok(existing);
@@ -1163,18 +1173,12 @@ impl FileTransferQueue {
             _ => self.inner.task_store.save_task(task.clone()).await?,
         }
         let attempt_id = Self::allocate_attempt_id(&mut state);
-        let control = Arc::new(TransferControl::new(
-            task_id.clone(),
-            attempt_id,
-            self.clone(),
-        ));
-        let queued = QueuedTransfer {
-            request: request.clone(),
-            control,
-        };
+        let control = Arc::new(TransferControl::new(task_id.clone(), attempt_id));
+        let kind = request.kind;
+        let queued = QueuedTransfer { request, control };
         state.tasks.insert(task_id.clone(), task.clone());
         state.requests.insert(task_id.clone(), queued);
-        match request.kind {
+        match kind {
             FileTransferKind::Upload => state.upload_pending.push_back(task_id),
             FileTransferKind::Download => state.download_pending.push_back(task_id),
         }
@@ -1185,8 +1189,10 @@ impl FileTransferQueue {
 
     /// Pause a single transfer task.
     pub async fn pause_task(&self, task_id: &str) -> SdkResult<()> {
+        self.ensure_open()?;
         let changed = {
             let mut state = self.inner.state.lock().await;
+            self.ensure_open()?;
             let mut pending_remove_kind = None;
             let mut changed = None;
             let status = state
@@ -1264,8 +1270,10 @@ impl FileTransferQueue {
 
     /// Resume a paused transfer task.
     pub async fn resume_task(&self, task_id: &str) -> SdkResult<()> {
+        self.ensure_open()?;
         let changed = {
             let mut state = self.inner.state.lock().await;
+            self.ensure_open()?;
             let task = state.tasks.get(task_id).ok_or_else(|| {
                 SdkError::file_operation(format!("transfer task not found: {task_id}"))
             })?;
@@ -1290,11 +1298,8 @@ impl FileTransferQueue {
                     task.touch();
                     changed = Some(task.clone());
                     let attempt_id = Self::allocate_attempt_id(&mut state);
-                    let new_control = Arc::new(TransferControl::new(
-                        task_id.to_string(),
-                        attempt_id,
-                        self.clone(),
-                    ));
+                    let new_control =
+                        Arc::new(TransferControl::new(task_id.to_string(), attempt_id));
                     state.requests.insert(
                         task_id.to_string(),
                         QueuedTransfer {
@@ -1322,7 +1327,9 @@ impl FileTransferQueue {
         bytes: &[u8],
         filename: &str,
     ) -> SdkResult<Option<FileTransferTask>> {
+        self.ensure_open()?;
         let mut state = self.inner.state.lock().await;
+        self.ensure_open()?;
         let Some(mut task) = state.tasks.get(task_id).cloned() else {
             return Ok(None);
         };
@@ -1363,11 +1370,7 @@ impl FileTransferQueue {
             task_id.to_owned(),
             QueuedTransfer {
                 request,
-                control: Arc::new(TransferControl::new(
-                    task_id.to_owned(),
-                    attempt_id,
-                    self.clone(),
-                )),
+                control: Arc::new(TransferControl::new(task_id.to_owned(), attempt_id)),
             },
         );
         state.tasks.insert(task_id.to_owned(), task.clone());
@@ -1380,7 +1383,9 @@ impl FileTransferQueue {
 
     /// Cancel a transfer task.
     pub async fn cancel_task(&self, task_id: &str) -> SdkResult<()> {
+        self.ensure_open()?;
         let mut state = self.inner.state.lock().await;
+        self.ensure_open()?;
         let mut task = state.tasks.get(task_id).cloned().ok_or_else(|| {
             SdkError::file_operation(format!("transfer task not found: {task_id}"))
         })?;
@@ -1420,7 +1425,9 @@ impl FileTransferQueue {
 
     /// Retry a failed or cancelled task.
     pub async fn retry_task(&self, task_id: &str) -> SdkResult<()> {
+        self.ensure_open()?;
         let mut state = self.inner.state.lock().await;
+        self.ensure_open()?;
         let mut task = state.tasks.get(task_id).cloned().ok_or_else(|| {
             SdkError::file_operation(format!("transfer task not found: {task_id}"))
         })?;
@@ -1454,11 +1461,7 @@ impl FileTransferQueue {
             task_id.to_string(),
             QueuedTransfer {
                 request,
-                control: Arc::new(TransferControl::new(
-                    task_id.to_string(),
-                    attempt_id,
-                    self.clone(),
-                )),
+                control: Arc::new(TransferControl::new(task_id.to_string(), attempt_id)),
             },
         );
         Self::push_pending(&mut state, kind, task_id.to_string());
@@ -1472,8 +1475,10 @@ impl FileTransferQueue {
     /// Running or interrupting tasks must first reach a terminal/paused state so
     /// their worker cannot later write back into a deleted snapshot.
     pub async fn remove_task(&self, task_id: &str) -> SdkResult<()> {
+        self.ensure_open()?;
         {
             let mut state = self.inner.state.lock().await;
+            self.ensure_open()?;
             let status = state
                 .tasks
                 .get(task_id)
@@ -1527,6 +1532,7 @@ impl FileTransferQueue {
     }
 
     async fn pause_all(&self, kind: FileTransferKind) -> SdkResult<()> {
+        self.ensure_open()?;
         let task_ids = {
             let mut state = self.inner.state.lock().await;
             match kind {
@@ -1556,6 +1562,7 @@ impl FileTransferQueue {
     }
 
     async fn resume_all(&self, kind: FileTransferKind) -> SdkResult<()> {
+        self.ensure_open()?;
         let task_ids = {
             let mut state = self.inner.state.lock().await;
             match kind {
@@ -1678,29 +1685,108 @@ impl FileTransferQueue {
         }
     }
 
+    /// Rejects commands that could schedule work or overwrite snapshots on a closed queue.
+    pub(crate) fn ensure_open(&self) -> SdkResult<()> {
+        if self.inner.closing.is_cancelled() {
+            return Err(SdkError::OperationCancelled);
+        }
+        Ok(())
+    }
+
+    /// Lets resource workers stop together with their transfer queue.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn shutdown_signal(&self) -> CancellationToken {
+        self.inner.closing.child_token()
+    }
+
+    /// Counts a resource worker before it starts so shutdown can wait for it.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn track_resource_worker(&self) -> Option<TaskTrackerToken> {
+        let activity = self.inner.background.token();
+        self.ensure_open().ok().map(|()| activity)
+    }
+
+    /// Stops dispatch, checkpoints pending transfers, and waits up to five seconds for workers.
+    pub(crate) async fn shutdown(&self) -> SdkResult<()> {
+        self.inner.closing.cancel();
+        self.inner.background.close();
+        let _force_on_exit = self.inner.force_stop.clone().drop_guard();
+        match crate::time::timeout(TRANSFER_SHUTDOWN_TIMEOUT, async {
+            let checkpoints = self.pause_for_shutdown().await;
+            self.inner.background.wait().await;
+            // Finish commands that were admitted before close and fence later snapshot writes.
+            let mut state = self.inner.state.lock().await;
+            state.requests.clear();
+            self.inner.force_stop.cancel();
+            checkpoints
+        })
+        .await
+        {
+            Ok(result) => result,
+            Err(_) => {
+                tracing::warn!("file transfer shutdown deadline expired");
+                Err(SdkError::Timeout)
+            }
+        }
+    }
+
+    /// Writes paused snapshots before a new SDK instance can restore them.
+    async fn pause_for_shutdown(&self) -> SdkResult<()> {
+        let mut state = self.inner.state.lock().await;
+        state.upload_pending.clear();
+        state.download_pending.clear();
+        let QueueState {
+            tasks, requests, ..
+        } = &mut *state;
+        let mut paused = Vec::new();
+        for task in tasks.values_mut() {
+            task.status = match task.status {
+                FileTransferStatus::Pending => FileTransferStatus::Paused,
+                FileTransferStatus::Running => FileTransferStatus::Pausing,
+                _ => continue,
+            };
+            if let Some(request) = requests.get(&task.task_id) {
+                request.control.pause();
+            }
+            task.touch();
+            paused.push(task.clone());
+        }
+        for task in paused {
+            self.inner.task_store.save_task(task).await?;
+        }
+        Ok(())
+    }
+
+    /// Runs a scheduler until its SDK queue closes.
     fn spawn_scheduler(&self, kind: FileTransferKind) {
         let queue = self.clone();
+        let scheduler = self.inner.background.track_future(async move {
+            loop {
+                let wake = queue.inner.notify.notified();
+                tokio::pin!(wake);
+                wake.as_mut().enable();
+                queue.dispatch_available(kind).await;
+                tokio::select! {
+                    biased;
+                    _ = queue.inner.closing.cancelled() => break,
+                    _ = wake => {}
+                }
+            }
+        });
         #[cfg(not(target_arch = "wasm32"))]
-        tokio::spawn(async move {
-            loop {
-                queue.dispatch_available(kind).await;
-                queue.inner.notify.notified().await;
-            }
-        });
+        tokio::spawn(scheduler);
         #[cfg(target_arch = "wasm32")]
-        wasm_bindgen_futures::spawn_local(async move {
-            loop {
-                queue.dispatch_available(kind).await;
-                queue.inner.notify.notified().await;
-            }
-        });
+        wasm_bindgen_futures::spawn_local(scheduler);
     }
 
     async fn dispatch_available(&self, kind: FileTransferKind) {
         loop {
             let queued = {
                 let mut state = self.inner.state.lock().await;
-                if Self::is_global_paused(&state, kind) || !Self::has_capacity(&state, kind) {
+                if self.inner.closing.is_cancelled()
+                    || Self::is_global_paused(&state, kind)
+                    || !Self::has_capacity(&state, kind)
+                {
                     return;
                 }
                 let Some(task_id) = Self::pop_dispatchable_pending(&mut state, kind) else {
@@ -1734,6 +1820,7 @@ impl FileTransferQueue {
     fn spawn_worker(&self, queued: QueuedTransfer) {
         let queue = self.clone();
         let executor = Arc::clone(&self.inner.executor);
+        let activity = self.inner.background.token();
         #[cfg(not(target_arch = "wasm32"))]
         std::thread::spawn(move || {
             let runtime = tokio::runtime::Builder::new_current_thread()
@@ -1741,11 +1828,13 @@ impl FileTransferQueue {
                 .build()
                 .expect("file transfer worker runtime");
             runtime.block_on(async move {
+                let _activity = activity;
                 Self::run_worker(queue, executor, queued).await;
             });
         });
         #[cfg(target_arch = "wasm32")]
         wasm_bindgen_futures::spawn_local(async move {
+            let _activity = activity;
             Self::run_worker(queue, executor, queued).await;
         });
     }
@@ -1758,10 +1847,20 @@ impl FileTransferQueue {
         let task_id = queued.control.task_id.clone();
         let attempt_id = queued.control.attempt_id;
         let kind = queued.request.kind;
-        let ctx = TransferExecutionContext::new(queued.control.clone());
-        let result = match kind {
-            FileTransferKind::Upload => executor.execute_upload(queued.request, ctx).await,
-            FileTransferKind::Download => executor.execute_download(queued.request, ctx).await,
+        let ctx = TransferExecutionContext::new(queue.clone(), queued.control.clone());
+        let result = if queue.inner.closing.is_cancelled() {
+            Err(SdkError::OperationCancelled)
+        } else {
+            tokio::select! {
+                biased;
+                _ = queue.inner.force_stop.cancelled() => Err(SdkError::OperationCancelled),
+                result = async {
+                    match kind {
+                        FileTransferKind::Upload => executor.execute_upload(queued.request, ctx).await,
+                        FileTransferKind::Download => executor.execute_download(queued.request, ctx).await,
+                    }
+                } => result,
+            }
         };
         queue
             .complete_worker(&task_id, attempt_id, kind, result)
@@ -1863,6 +1962,9 @@ impl FileTransferQueue {
     /// Serializes writes and stores the latest state rather than a stale progress snapshot.
     async fn persist_task_snapshot(&self, task_id: &str) {
         let state = self.inner.state.lock().await;
+        if self.inner.force_stop.is_cancelled() {
+            return;
+        }
         let Some(current) = state.tasks.get(task_id) else {
             return;
         };
@@ -2001,14 +2103,97 @@ mod tests {
     use super::*;
     use std::sync::Arc;
 
+    /// A non-cooperative upload cannot extend shutdown past its deadline.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[tokio::test(start_paused = true)]
+    async fn should_stop_waiting_for_unresponsive_upload_at_shutdown_deadline() {
+        struct StalledUpload {
+            started: Notify,
+            dropped: Notify,
+        }
+
+        struct NotifyWhenDropped<'a>(&'a Notify);
+
+        impl Drop for NotifyWhenDropped<'_> {
+            /// Reports when the transfer future has been stopped.
+            fn drop(&mut self) {
+                self.0.notify_one();
+            }
+        }
+
+        #[async_trait(?Send)]
+        impl FileTransferExecutor for StalledUpload {
+            /// Deliberately waits without checking the graceful pause signal.
+            async fn execute_upload(
+                &self,
+                _: FileTransferRequest,
+                _: TransferExecutionContext,
+            ) -> SdkResult<Option<String>> {
+                let _finish = NotifyWhenDropped(&self.dropped);
+                self.started.notify_one();
+                std::future::pending().await
+            }
+
+            /// Only the upload path is exercised in this fixture.
+            async fn execute_download(
+                &self,
+                _: FileTransferRequest,
+                _: TransferExecutionContext,
+            ) -> SdkResult<Option<String>> {
+                panic!("unexpected download");
+            }
+        }
+
+        let executor = Arc::new(StalledUpload {
+            started: Notify::new(),
+            dropped: Notify::new(),
+        });
+        let tasks = Arc::new(MemoryFileTransferTaskStore::new());
+        let queue = FileTransferQueue::new_with_task_store(executor.clone(), 1, 1, tasks.clone());
+        let active = queue
+            .enqueue_upload(FileTransferRequest::upload_bytes(
+                vec![1],
+                "active.bin".into(),
+            ))
+            .await
+            .unwrap();
+        executor.started.notified().await;
+        let pending = queue
+            .enqueue_upload(FileTransferRequest::upload_bytes(
+                vec![2],
+                "pending.bin".into(),
+            ))
+            .await
+            .unwrap();
+
+        let started = tokio::time::Instant::now();
+        assert!(matches!(queue.shutdown().await, Err(SdkError::Timeout)));
+        assert_eq!(started.elapsed(), TRANSFER_SHUTDOWN_TIMEOUT);
+        tokio::time::resume();
+        tokio::time::timeout(
+            std::time::Duration::from_secs(1),
+            executor.dropped.notified(),
+        )
+        .await
+        .expect("deadline cancels the active future");
+        let snapshots = tasks.load_tasks().await.unwrap();
+        assert!(snapshots.iter().any(|task| {
+            task.task_id == pending.task_id && task.status == FileTransferStatus::Paused
+        }));
+        assert!(snapshots.iter().any(|task| {
+            task.task_id == active.task_id && task.status == FileTransferStatus::Pausing
+        }));
+        assert!(queue.resume_task(&active.task_id).await.is_err());
+    }
+
     /// Browser transfer workers can subscribe to pause and cancellation without a Tokio runtime.
     #[cfg(all(target_arch = "wasm32", feature = "client-storage-indexeddb"))]
     #[wasm_bindgen_test::wasm_bindgen_test]
     async fn should_interrupt_browser_transfers_without_a_tokio_runtime() {
         let queue = FileTransferQueue::new(Arc::new(ImmediateExecutor), 1, 1);
         for pause in [true, false] {
-            let control = Arc::new(TransferControl::new("test".into(), 1, queue.clone()));
-            let context = TransferExecutionContext::new(control.clone());
+            let control = Arc::new(TransferControl::new("test".into(), 1));
+            let context = TransferExecutionContext::new(queue.clone(), control.clone());
             let child = context.interruption_token();
             child.cancel();
             let listener = context.interruption_token();

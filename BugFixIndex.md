@@ -305,3 +305,4 @@
 | 2026-11-29 | BF-20261129-20 | 兼容 SQLite 异步写入等待外部锁时占用执行器 | 兼容存储及可选 IM 协议 SQLite | 打开数据库和执行 SQL 使用调用线程 | 两套真实写锁、非 Tokio 调用及存储套件 | [详情](docs/bugfix/BugFix-20261129-native-legacy-sqlite-workers.md) |
 | 2026-11-29 | BF-20261129-21 | 借用 IM SQLite 批次等待写锁时占用执行器 | `UpdatesStorage::try_commit_batch` | SQLite 事务和 SQL 在借用回调的执行线程运行 | 真实写锁、跨连接隔离、取消回滚及连接复用 | [详情](docs/bugfix/BugFix-20261129-borrowed-sqlite-batch-worker.md) |
 | 2026-11-29 | BF-20261129-22 | 重开 SDK 后上传任务缺少原始数据，无法续传 | `FileTransferQueue` 与持久任务存储 | 任务快照没有配套的原始请求字节 | SQLite 重开恢复、尾块失败、暂存回收及成功清理 | [详情](docs/bugfix/BugFix-20261129-durable-upload-queue-payloads.md) |
+| 2026-11-29 | BF-20261129-23 | SDK 关闭后上传仍在运行，磁盘缓存被清除 | SDK 文件队列和资源任务 | 关闭入口只清理缓存，未停止调度或等待分片检查点 | 实际分片 PUT、SQLite 重开续传及 5 秒截止时间 | [详情](docs/bugfix/BugFix-20261129-sdk-upload-shutdown.md) |
