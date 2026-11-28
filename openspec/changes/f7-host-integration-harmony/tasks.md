@@ -81,6 +81,7 @@
   - 本地真实 WSS 与 PG17 断线合同同时观察 Rust 桥。桥按 `sub` 连续发出在线、断线恢复、重新追平和解绑结束，保留五条离线消息持久化断言。
   - `MPUpdate` 在真实签名绑定路径验证 256 条待送转换、按账号状态合并进度、单次 9015、原回调重建及票据终止隔离。BR-03 随机 `watch` / `unwatch` 守恒通过。
   - `MPIM.watch {}` 已接入每票据的 Wire2 连接状态。原生签名合同和真实 Chrome dimina worker 通过 BR-10，区分绑定前的一次性 9011 与凭据兑换后的 3801 流内事件。会话消息监听和其他模块的事件生产者继续跟踪。
+  - `MPAuth` 从启动票据开始发账号和授权快照。签名测试验证绑定、本票据获准的 scope、无新请求时的 scope 过期和确认撤销。旧账号待送事件失效，Chrome worker 验证绑定前后及重复取消。
 - [x] 5.7 实现 `VirtualPathResolver` 调用前的路径校验（`difile://` 前缀、拒绝 `..`、绝对路径、跨 appId → 1103）；验证：单测 BR-07 路径部分通过
   - Rust 签名启动合同覆盖默认及自定义方案、原始和 URL 编码的非法路径、票据与能力门控顺序。带 file 的 WASM 通过 Chrome 和 dimina worker 验证本地文件入参返回 1103。尚无文件处理器的合法请求仍返回 `not_implemented`。
 - [ ] 5.8 desktop 宿主跑全部 bridge fixture；验证：`cargo test -p mp-sdk-core --test bridge_fixtures` 全绿，作为 `E-FX` 基准
@@ -122,6 +123,7 @@
 - [ ] 9.3 Web 跑全部 bridge fixture；验证：headless Chrome 下 fixture 全绿
   - 2026-11-28 最小 host 和启用 file 的构建都遍历 80 个事件。最小构建 17 个、file 构建 27 个通过真实 dimina worker，其余通过浏览器 WASM 宿主核对入口错误。共验证 9 个可用失败样本、就绪初值、重复取消和票据结束。9015 溢出、路径校验及 9003、3412、3416 的事件业务路径继续跟踪。
   - 启用 IM 的 WASM 产物单独验证 `MPIM` 连接初值、重复取消和 Auth 返回 3801 时由 worker 的 `onEvent` 接收固定错误体。
+  - 带 file 的构建由真实 worker 验证 28 个事件，其余 53 个经浏览器 WASM 入口验证。新增 `MPAuth` 绑定前后快照和重复取消。
 
 ## 10. Harmony ArkTS 包装与注册（第 7–10 周，C2）
 

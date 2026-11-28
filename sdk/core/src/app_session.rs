@@ -152,6 +152,16 @@ impl AppSession {
         Ok((sdk, user))
     }
 
+    /// Delivers a confirmed OAuth revocation to the requesting launch generation.
+    pub(crate) fn publish_auth_revocation(&self, sdk: &MpSdk) {
+        if let Ok(watches) = sdk
+            .tickets
+            .authorization_watches(&self.ticket, self.namespace.app_id())
+        {
+            watches.publish_auth_revocation(self.epoch);
+        }
+    }
+
     /// Gets a single Wire2 slot for this account generation and admitted container.
     #[cfg(feature = "im")]
     pub(crate) fn im_context(
@@ -229,6 +239,7 @@ impl AppLifetime {
 #[derive(Default)]
 pub(crate) struct ApplicationBindings {
     state: Mutex<BindingState>,
+    auth_changes: watch::Sender<()>,
     // A device cannot publish two platform account changes simultaneously.
     device_gate: Arc<AsyncMutex<()>>,
 }
@@ -317,6 +328,54 @@ impl ApplicationBindings {
                 container.watches.publish_account(account);
             }
         }
+        drop(state);
+        self.notify_auth_changes();
+    }
+
+    /// Wakes the auth streams without broadcasting any account or credential data.
+    pub(crate) fn notify_auth_changes(&self) {
+        self.auth_changes.send_replace(());
+    }
+
+    /// Watches invalidations of ticket-scoped authorization snapshots.
+    pub(crate) fn subscribe_auth_changes(&self) -> watch::Receiver<()> {
+        self.auth_changes.subscribe()
+    }
+
+    /// Projects active SDK receipts only for the current app and exact bound ticket.
+    pub(crate) fn bridge_auth_snapshot(
+        &self,
+        namespace: &AppNamespace,
+        ticket: &[u8; 32],
+        approved: &[String],
+    ) -> SdkResult<(Option<u64>, Vec<String>, Option<std::time::Duration>)> {
+        use std::collections::BTreeSet;
+        let state = self.state.lock().map_err(|_| registry_unavailable())?;
+        let Some(binding) = state
+            .epochs
+            .get(namespace)
+            .filter(|binding| binding.containers.contains_key(ticket))
+        else {
+            return Ok((None, Vec::new(), None));
+        };
+        let mut scopes = BTreeSet::new();
+        let mut expiry = None;
+        for (granted, slot) in &binding.tokens {
+            let Some(remaining) = slot.active_for() else {
+                continue;
+            };
+            let before = scopes.len();
+            scopes.extend(
+                granted
+                    .iter()
+                    .filter(|scope| scope.as_str() == "openid" || approved.contains(scope))
+                    .cloned(),
+            );
+            if scopes.len() != before {
+                expiry = Some(std::cmp::min(expiry.unwrap_or(remaining), remaining));
+            }
+        }
+        Ok((Some(binding.epoch), scopes.into_iter().collect(), expiry))
     }
 
     /// Shares the gate for mutations that depend on the current device binding.
@@ -582,6 +641,7 @@ impl MpSdk {
                 ticket,
             },
             match stream {
+                crate::bridge::BridgeStream::Auth => return Err(bridge_account_not_bound()),
                 crate::bridge::BridgeStream::Update => container.watches.clone(),
                 #[cfg(feature = "im")]
                 crate::bridge::BridgeStream::Im => container.im_watches.clone(),

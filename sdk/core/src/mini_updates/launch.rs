@@ -251,6 +251,7 @@ struct TicketRecord {
     policy: LaunchPolicy,
     launch_info: Option<LaunchInfo>,
     closed: tokio_util::sync::CancellationToken,
+    authorization_watches: std::sync::Arc<crate::bridge::BridgeWatches>,
 }
 
 impl Drop for TicketRecord {
@@ -272,6 +273,17 @@ impl TicketRecord {
 pub(crate) struct TicketBook(Mutex<HashMap<[u8; 32], TicketRecord>>);
 
 impl TicketBook {
+    /// Shares the auth watches for this valid ticket even before it binds to an account.
+    pub(crate) fn authorization_watches(
+        &self,
+        digest: &[u8; 32],
+        app_id: &str,
+    ) -> SdkResult<std::sync::Arc<crate::bridge::BridgeWatches>> {
+        self.with_record(digest, app_id, crate::time::utc_now(), |record| {
+            record.authorization_watches.clone()
+        })
+    }
+
     /// Register one immutable authorization after successful online launch checks.
     fn insert(&self, digest: [u8; 32], record: TicketRecord, now: DateTime<Utc>) -> SdkResult<()> {
         let mut tickets = self.0.lock().map_err(|_| unavailable_ticket_book())?;
@@ -705,6 +717,9 @@ impl MpSdk {
             digest,
             TicketRecord {
                 closed: Default::default(),
+                authorization_watches: std::sync::Arc::new(crate::bridge::BridgeWatches::new(
+                    crate::bridge::BridgeStream::Auth,
+                )),
                 selector: selector.to_owned(),
                 expires_at: grant.expires_at,
                 launch_info: grant.info.clone(),
@@ -863,6 +878,9 @@ mod tests {
                     token.hash(),
                     TicketRecord {
                         closed: Default::default(),
+                        authorization_watches: std::sync::Arc::new(
+                            crate::bridge::BridgeWatches::new(crate::bridge::BridgeStream::Auth),
+                        ),
                         selector: app.clone(),
                         expires_at: expiry,
                         launch_info: None,

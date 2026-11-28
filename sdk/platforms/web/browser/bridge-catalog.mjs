@@ -66,6 +66,18 @@ async function workerPackets(worker, count, code) {
   }, { count, code })
 }
 
+/** Verifies the authorization snapshot and duplicate unwatch through the worker. */
+async function verifyAuthStream(worker, envelope, sub, expected) {
+  await worker.evaluate(() => {
+    globalThis.bridgeFixturePackets = []
+    globalThis.wx.extOnBridge({ module: 'MPAuth', event: 'onEvent',
+      callBack: packet => globalThis.bridgeFixturePackets.push(packet) })
+  })
+  assert.deepEqual(await workerPackets(worker, 1), [{ ...expected, sub }])
+  const unwatch = { module: 'MPAuth', name: 'MPAuth.unwatch', request: { __mp: envelope, sub } }
+  assert.deepEqual(await invokeWorker(worker, [unwatch, unwatch]), [{ success: {} }, { success: {} }])
+}
+
 /** Verifies BR-10 through the worker and a real WASM connection attempt. */
 export async function verifyImConnectionStream(page, { appId, ticket, hostUser }) {
   const catalog = loadCatalog()
@@ -141,8 +153,13 @@ export async function verifyUnboundBridge(page, { appId, ticket }) {
     checks.push({ module: 'MPFile', name: 'MPFile.upload', request: { __mp: envelope, path: 'difile://tmp/sample.png' },
       error: 'capability_missing' })
   }
-  const responses = await invokeWorker(serviceWorker(page), checks)
+  const worker = serviceWorker(page)
+  const responses = await invokeWorker(worker, checks)
   assert.deepEqual(responses, checks.map(check => ({ failure: fixtureFailure(catalog, check.error, check.name) })))
+  const [auth] = await invokeWorker(worker, [{ module: 'MPAuth', name: 'MPAuth.watch', request: { __mp: envelope } }])
+  assert.match(auth.success?.sub ?? '', /^w_/)
+  await verifyAuthStream(worker, envelope, auth.success.sub,
+    { type: 'event', seq: 1, payload: { kind: 'auth_changed', account_state: 'unbound', scopes: [] } })
   return { file: modules.includes('MPFile') }
 }
 
@@ -190,7 +207,8 @@ export async function verifyBridgeCatalog(page, { appId, ticket, virtualFilePref
   const worker = serviceWorker(page)
   const workerResponses = await invokeWorker(worker, workerEntries)
   const stream = entries.find(entry => entry.name === 'MPUpdate.onEvent')
-  const hostEntries = entries.filter(entry => entry !== stream && !workerEntries.includes(entry))
+  const authStream = entries.find(entry => entry.name === 'MPAuth.onEvent')
+  const hostEntries = entries.filter(entry => entry !== stream && entry !== authStream && !workerEntries.includes(entry))
   const hostResponses = await page.evaluate(async ({ entries, appId, ticket }) => {
     const { sdk } = await window.hostReady
     return Promise.all(entries.map(async entry => {
@@ -220,7 +238,7 @@ export async function verifyBridgeCatalog(page, { appId, ticket, virtualFilePref
       assert.match(contract_release_id ?? '', /^(?:dev|[0-9a-f]{12})-[0-9a-f]{8}$/)
       const { contract_release_id: _, ...expected } = entry.success
       assert.deepEqual(reported, { ...expected, modules: metadata.modules, platform: 'web' }, entry.name)
-    } else if (entry.name === 'MPUpdate.watch') {
+    } else if (entry.name.endsWith('.watch')) {
       assert.match(response.success?.sub ?? '', /^w_/, entry.name)
     } else {
       const expected = entry.name === 'MPUpdate.getLaunchInfo'
@@ -264,11 +282,13 @@ export async function verifyBridgeCatalog(page, { appId, ticket, virtualFilePref
     })))
   }
   const watch = workerResponses[workerEntries.findIndex(entry => entry.name === 'MPUpdate.watch')]
+  const auth = workerResponses[workerEntries.findIndex(entry => entry.name === 'MPAuth.watch')]
+  await verifyAuthStream(worker, envelope, auth.success.sub, authStream.success)
   const hello = workerResponses[workerEntries.findIndex(entry => entry.name === 'MPAuth.__hello')]
   await verifyReadinessStream(page, worker, envelope, watch.success.sub, stream, hello.success.capabilities)
   return {
-    total: workerEntries.length + hostEntries.length + 1,
-    worker: workerEntries.length + 1,
+    total: workerEntries.length + hostEntries.length + 2,
+    worker: workerEntries.length + 2,
     host: hostEntries.length,
   }
 }

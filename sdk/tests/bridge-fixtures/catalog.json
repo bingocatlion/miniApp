@@ -29,9 +29,9 @@
         {"module":"MPAuth","event":"getAuthorizations","request":{},"success":{"items":[{"id":"authorization_fixture","scopes":["openid"],"granted_at":"2026-11-28T08:30:00Z","last_used_at":"2026-11-28T08:30:00Z"}]},"capability":null,"feature":null,"implemented":false,"fail":["ticket_mismatch","not_implemented"]},
         {"module":"MPAuth","event":"revokeAuthorization","request":{"id":"authorization_fixture"},"success":{},"capability":null,"feature":null,"implemented":false,"fail":["ticket_mismatch","not_implemented"]},
         {"module":"MPAuth","event":"openAuthorizations","request":{},"success":{"changed":true},"capability":null,"feature":null,"implemented":false,"fail":["ticket_mismatch","not_implemented"]},
-        {"module":"MPAuth","event":"watch","request":{},"success":{"sub":"w_fixture"},"capability":null,"feature":null,"implemented":false,"fail":["ticket_mismatch","not_implemented"]},
-        {"module":"MPAuth","event":"unwatch","request":{"sub":"w_fixture"},"success":{},"capability":null,"feature":null,"implemented":false,"fail":["ticket_mismatch","not_implemented"]},
-        {"module":"MPAuth","event":"onEvent","request":null,"success":{"type":"event","sub":"w_fixture","seq":1,"payload":{"kind":"auth_changed","account_state":"authenticated","scopes":["openid"]}},"capability":null,"feature":null,"implemented":false,"fail":["ticket_mismatch","not_implemented","event_overflow"]}
+        {"module":"MPAuth","event":"watch","request":{},"success":{"sub":"w_fixture"},"capability":null,"feature":null,"implemented":true,"fail":["ticket_mismatch"]},
+        {"module":"MPAuth","event":"unwatch","request":{"sub":"w_fixture"},"success":{},"capability":null,"feature":null,"implemented":true,"fail":["ticket_mismatch"]},
+        {"module":"MPAuth","event":"onEvent","request":null,"success":{"type":"event","sub":"w_fixture","seq":1,"payload":{"kind":"auth_changed","account_state":"authenticated","scopes":[]}},"capability":null,"feature":null,"implemented":true,"fail":["ticket_mismatch","event_overflow"]}
       ]
     },
     {"module":"MPFile","feature":"file","capability":"file","native_only":false,

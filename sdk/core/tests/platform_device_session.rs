@@ -240,6 +240,27 @@ impl AppBindingFixture {
         release: Option<(i64, &str)>,
         scene: Option<u32>,
     ) -> String {
+        self.authorize_for_scopes(
+            selector,
+            enroll,
+            capabilities,
+            release,
+            scene,
+            &["openid", "im.session", "offline_access"],
+        )
+        .await
+    }
+
+    /// Issue a receipt with the exact scopes approved for this application launch.
+    async fn authorize_for_scopes(
+        &self,
+        selector: &str,
+        enroll: bool,
+        capabilities: &[&str],
+        release: Option<(i64, &str)>,
+        scene: Option<u32>,
+        scopes: &[&str],
+    ) -> String {
         let manifest = OpaqueToken::generate(TokenPrefix::Manifest).unwrap();
         let ticket = OpaqueToken::generate(TokenPrefix::LaunchTicket).unwrap();
         let peer = async {
@@ -254,7 +275,7 @@ impl AppBindingFixture {
                 "allowed": true, "app_id": self.app_id, "path": "pages/index",
                 "launch_ticket": ticket.expose(),
                 "ticket_expires_at": (chrono::Utc::now() + chrono::Duration::hours(24)).to_rfc3339(),
-                "capabilities": capabilities, "scopes": ["openid", "im.session", "offline_access"],
+                "capabilities": capabilities, "scopes": scopes,
                 "allowed_domains": {"request": [], "download": [], "upload": [], "socket": []}
             });
             if let Some((code, name)) = release {
@@ -1402,6 +1423,107 @@ async fn should_deliver_im_credentials_denial_only_to_the_originating_connection
         fixture.sdk.close_launch_ticket(&first, &fixture.app_id).unwrap();
         assert_eq!(serde_json::to_value(stream.next().await).unwrap(), json!({"type":"end","sub":active}));
     }).await.expect("IM stream and fixture should settle");
+}
+
+/// One auth watch observes binding, issued scopes, and platform-confirmed grant revocation.
+#[cfg(feature = "updates")]
+#[tokio::test]
+async fn should_stream_bound_account_and_confirmed_oauth_grant_changes() {
+    use mp_sdk_core::app_session::BindOptions;
+
+    let fixture = AppBindingFixture::new().await;
+    let ticket = fixture.authorize(true).await;
+    let restricted = fixture
+        .authorize_for_scopes(&fixture.app_id, false, &[], None, None, &["openid"])
+        .await;
+    let device = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+    let call = |event, ticket: &str, mut args: Value| {
+        args["__mp"] =
+            json!({"v":1,"appId":fixture.app_id,"ticket":ticket,"rid":uuid::Uuid::now_v7()});
+        fixture
+            .sdk
+            .bridge_invoke("MPAuth", event, &args.to_string(), Some(&fixture.app_id))
+            .unwrap()
+    };
+    let sub = call("MPAuth.watch", &ticket, json!({}))["sub"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let mut stream = fixture
+        .sdk
+        .bridge_subscribe("MPAuth", &ticket, Some(&fixture.app_id))
+        .unwrap();
+    let event = |seq, payload| json!({"type":"event","sub":sub,"seq":seq,"payload":payload});
+    let change = |account_state, scopes| json!({"kind":"auth_changed","account_state":account_state,"scopes":scopes});
+
+    tokio::time::timeout(Duration::from_secs(5), async {
+        assert_eq!(serde_json::to_value(stream.next().await).unwrap(), event(1, change("unbound", json!([]))));
+        let ((), session) = tokio::join!(
+            fixture.reply_to_binding("200 OK", json!({"code":0,"data":{
+                "device_session":device.expose(), "expires_in":86400, "user_ref":fixture.user_ref
+            }})),
+            fixture.sdk.bind_app(&fixture.app_id, BindOptions {
+                launch_ticket: &ticket, host_user_token: Some(fixture.host_user.expose())
+            }),
+        );
+        let session = session.unwrap();
+        assert_eq!(serde_json::to_value(stream.next().await).unwrap(), event(2, change("authenticated", json!([]))));
+        fixture.sdk.bind_app(&fixture.app_id, BindOptions {
+            launch_ticket: &restricted, host_user_token: Some(fixture.host_user.expose()),
+        }).await.unwrap();
+        let restricted_sub = call("MPAuth.watch", &restricted, json!({}))["sub"].as_str().unwrap().to_owned();
+        let mut restricted_stream = fixture.sdk.bridge_subscribe("MPAuth", &restricted, Some(&fixture.app_id)).unwrap();
+        assert_eq!(serde_json::to_value(restricted_stream.next().await).unwrap(), json!({"type":"event","sub":restricted_sub,"seq":1,"payload":change("authenticated", json!([]))}));
+
+        let tokens = session.token_provider(&["offline_access", "im.session"]).unwrap();
+        let code = OpaqueToken::generate(TokenPrefix::AuthorizationCode).unwrap();
+        let access = OpaqueToken::generate(TokenPrefix::AccessToken).unwrap();
+        let refresh = OpaqueToken::generate(TokenPrefix::RefreshToken).unwrap();
+        let serve_grant = async {
+            let (mut wire, headers, bytes) = read_request(&fixture.server, "/oauth2/authorize").await;
+            assert!(headers["authorization"] == format!("Device {}", device.expose()));
+            let body: Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(body["scope"], "im.session offline_access");
+            reply(&mut wire, "200 OK", json!({"code":0,"data":{
+                "status":"code","code":code.expose(),"expires_in":60
+            }})).await;
+            let (mut wire, headers, bytes) = read_request(&fixture.server, "/oauth2/token").await;
+            assert!(headers["authorization"] == format!("Device {}", device.expose()));
+            let fields: HashMap<_, _> = url::form_urlencoded::parse(&bytes).into_owned().collect();
+            assert!(fields["code"] == code.expose());
+            assert_eq!(body["code_challenge"], URL_SAFE_NO_PAD.encode(Sha256::digest(&fields["code_verifier"])));
+            reply(&mut wire, "200 OK", json!({
+                "access_token":access.expose(),"refresh_token":refresh.expose(),"token_type":"Bearer",
+                "scope":"im.session offline_access","expires_in":2
+            })).await;
+        };
+        let ((), receipt) = tokio::join!(serve_grant, tokens.current());
+        let receipt = receipt.unwrap();
+        assert_eq!(serde_json::to_value(stream.next().await).unwrap(), event(3, change("authenticated", json!(["im.session", "offline_access"]))));
+        assert!(tokio::time::timeout(Duration::from_millis(25), restricted_stream.next()).await.is_err());
+
+        tokio::time::pause();
+        let (expired, ()) = tokio::join!(stream.next(), async {
+            tokio::task::yield_now().await;
+            tokio::time::advance(Duration::from_secs(2)).await;
+        });
+        tokio::time::resume();
+        assert_eq!(serde_json::to_value(expired).unwrap(), event(4, change("authenticated", json!([]))));
+
+        let revoke = async {
+            let (mut wire, headers, bytes) = read_request(&fixture.server, "/oauth2/token").await;
+            assert!(headers["authorization"] == format!("Device {}", device.expose()));
+            let fields: HashMap<_, _> = url::form_urlencoded::parse(&bytes).into_owned().collect();
+            assert!(fields["refresh_token"] == refresh.expose());
+            reply(&mut wire, "401 Unauthorized", json!({"code":3414,"message":"private reason"})).await;
+        };
+        let ((), revoked) = tokio::join!(revoke, tokens.refresh_expired(&receipt));
+        assert_eq!(revoked.unwrap_err().error_code(), 3414);
+        assert_eq!(serde_json::to_value(stream.next().await).unwrap(), event(5, json!({"kind":"authorization_revoked"})));
+        assert!(tokio::time::timeout(Duration::from_millis(25), restricted_stream.next()).await.is_err());
+        fixture.sdk.close_launch_ticket(&ticket, &fixture.app_id).unwrap();
+        assert_eq!(serde_json::to_value(stream.next().await).unwrap(), json!({"type":"end","sub":sub}));
+    }).await.expect("auth watch and signed fixture should settle");
 }
 
 /// Concurrent binds share one device proof and return one application generation.

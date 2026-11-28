@@ -414,3 +414,8 @@
 
 - RED 在已绑定容器调用 `MPIM.watch {}` 时返回 9012。GREEN 后监听取得连接初值，平台拒绝凭据时，当前票据通过 `MPIM.onEvent` 收到结构化 3801。原生合同验证第二张票据保持隔离。真实 Chrome 和 Dimina worker 验证未绑定的 9011 走一次性失败回调、已订阅的 3801 走流内回调。
 - 会话消息与其他模块的事件接线继续由 F7 5.6 跟踪。 [回归记录](../bugfix/BugFix-20261128-im-bridge-credential-denial.md)
+
+## 2026-11-28 · F7 5.6 账号和授权监听
+
+- RED 在有效启动票据调用 `MPAuth.watch` 时返回 9012。GREEN 后启动即可注册，监听当前绑定和实际 SDK grant，涵盖 scope 到期和确认撤销。限定票据的 scope 与账号代次，Rust 单测核对旧账号排队事件作废。
+- Chrome 的 81 事件路由回归新增绑定前后账号快照和重复取消。Rust 签名合约核对同应用两个票据的过滤与撤销通道。 [回归记录](../bugfix/BugFix-20261128-auth-bridge-changes.md)

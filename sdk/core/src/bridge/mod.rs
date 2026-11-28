@@ -1,10 +1,12 @@
 //! Shared Rust intake for mini-program host bridge calls.
 
+mod auth;
 mod envelope;
 mod events;
 mod subscription;
 pub(crate) mod virtual_path;
 
+pub use auth::AuthBridgeEvent;
 pub use events::BRIDGE_EVENTS;
 #[cfg(feature = "im")]
 pub use subscription::ImConnectionEvent;
@@ -76,6 +78,7 @@ fn event_spec(module: &str, event: Option<&str>) -> Option<&'static BridgeEventS
 /// Selects the event source for a module after its feature and capability gates pass.
 fn subscription_stream(module: &str) -> Result<BridgeStream, Rejection> {
     match module {
+        "MPAuth" => Ok(BridgeStream::Auth),
         "MPUpdate" => Ok(BridgeStream::Update),
         #[cfg(feature = "im")]
         "MPIM" => Ok(BridgeStream::Im),
@@ -343,6 +346,15 @@ impl MpSdk {
             }));
         }
         match entry.name {
+            "MPAuth.watch" => {
+                let watches = self
+                    .tickets
+                    .authorization_watches(&call.ticket, call.policy.namespace.app_id())
+                    .map_err(|cause| BridgeError::from_sdk(cause, request_id))?;
+                let (initial, _) = auth::snapshot(self, &call.policy.namespace, &call.ticket)
+                    .map_err(|cause| BridgeError::from_sdk(cause, request_id))?;
+                Ok(json!({"sub": watches.watch(subscription::BridgeSnapshot::Auth(initial))}))
+            }
             "MPUpdate.getLaunchInfo" => {
                 let info = self
                     .tickets
@@ -362,9 +374,9 @@ impl MpSdk {
                 let initial = session
                     .readiness()
                     .map_err(|cause| BridgeError::from_sdk(cause, request_id))?;
-                Ok(json!({"sub": watches.watch(initial)}))
+                Ok(json!({"sub": watches.watch(subscription::BridgeSnapshot::Readiness(initial))}))
             }
-            "MPUpdate.unwatch" | "MPIM.unwatch" => {
+            "MPAuth.unwatch" | "MPUpdate.unwatch" | "MPIM.unwatch" => {
                 let stream = subscription_stream(entry.module).map_err(error)?;
                 let sub = call
                     .parameters
@@ -372,9 +384,14 @@ impl MpSdk {
                     .and_then(Value::as_str)
                     .filter(|sub| !sub.is_empty())
                     .ok_or_else(|| error(Rejection::InvalidField("sub")))?;
-                let (_, watches) = self
-                    .bound_bridge_container(&call.policy.namespace, call.ticket, stream)
-                    .map_err(|cause| BridgeError::from_sdk(cause, request_id))?;
+                let watches = if matches!(stream, BridgeStream::Auth) {
+                    self.tickets
+                        .authorization_watches(&call.ticket, call.policy.namespace.app_id())
+                } else {
+                    self.bound_bridge_container(&call.policy.namespace, call.ticket, stream)
+                        .map(|(_, watches)| watches)
+                }
+                .map_err(|cause| BridgeError::from_sdk(cause, request_id))?;
                 watches.unwatch(sub);
                 Ok(json!({}))
             }
@@ -399,12 +416,28 @@ impl MpSdk {
         authorize_event(module, None, &policy, None)?.require_handler(None)?;
         let stream =
             subscription_stream(module).map_err(|reason| BridgeError::new(reason, None))?;
-        let (session, watches) = self
-            .bound_bridge_container(&policy.namespace, ticket, stream)
-            .map_err(|cause| BridgeError::from_sdk(cause, None))?;
-        let source = session
-            .subscribe_readiness()
-            .map_err(|cause| BridgeError::from_sdk(cause, None))?;
+        let failure = |cause| BridgeError::from_sdk(cause, None);
+        let (watches, mut source) = if matches!(stream, BridgeStream::Auth) {
+            let watches = self
+                .tickets
+                .authorization_watches(&ticket, policy.namespace.app_id())
+                .map_err(failure)?;
+            (
+                watches,
+                subscription::BridgeSource::Auth(
+                    auth::AuthSource::new(self, policy.namespace, ticket).map_err(failure)?,
+                ),
+            )
+        } else {
+            let (session, watches) = self
+                .bound_bridge_container(&policy.namespace, ticket, stream)
+                .map_err(failure)?;
+            let source = session.subscribe_readiness().map_err(failure)?;
+            (
+                watches,
+                subscription::BridgeSource::Readiness(Box::new(source)),
+            )
+        };
         let initial = source
             .current()
             .map_err(|cause| BridgeError::from_sdk(cause, None))?;

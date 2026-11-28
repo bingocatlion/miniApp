@@ -13,7 +13,10 @@ use crate::{
     readiness::{AccountState, ReadinessEvent, ReadinessSubscription, ReadinessVector},
 };
 
-use super::Rejection;
+use super::{
+    auth::{AuthBridgeEvent, AuthSnapshot, AuthSource},
+    Rejection,
+};
 
 /// One packet for a host module's `onEvent` callback.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -24,6 +27,13 @@ pub enum BridgeEvent {
         sub: String,
         seq: u64,
         payload: ReadinessEvent,
+    },
+    /// Authorization state and grant changes on this launch ticket.
+    #[serde(rename = "event")]
+    Auth {
+        sub: String,
+        seq: u64,
+        payload: AuthBridgeEvent,
     },
     /// The connection state of this container's authenticated IM channel.
     #[cfg(feature = "im")]
@@ -56,6 +66,7 @@ pub enum ImConnectionEvent {
 
 #[derive(Clone, Copy)]
 pub(crate) enum BridgeStream {
+    Auth,
     Update,
     #[cfg(feature = "im")]
     Im,
@@ -65,6 +76,7 @@ impl BridgeStream {
     /// Returns the overflow message for the callback's registered module.
     fn overflow_message(self) -> &'static str {
         match self {
+            Self::Auth => "MPAuth.onEvent:fail event queue overflow",
             Self::Update => "MPUpdate.onEvent:fail event queue overflow",
             #[cfg(feature = "im")]
             Self::Im => "MPIM.onEvent:fail event queue overflow",
@@ -74,6 +86,8 @@ impl BridgeStream {
 
 #[derive(Clone, PartialEq, Eq)]
 enum PendingEvent {
+    Auth(AuthSnapshot),
+    AuthRevoked(u64),
     Readiness(ReadinessVector),
     #[cfg(feature = "im")]
     Connection(ConnectionState),
@@ -82,6 +96,15 @@ enum PendingEvent {
 }
 
 impl PendingEvent {
+    /// Drops authorization data from a binding generation that no longer owns the ticket.
+    fn stale_auth(&self, current: Option<u64>) -> bool {
+        match self {
+            Self::Auth(snapshot) => snapshot.epoch.is_some() && snapshot.epoch != current,
+            Self::AuthRevoked(epoch) => Some(*epoch) != current,
+            _ => false,
+        }
+    }
+
     /// Combines progress within an account phase and keeps connection changes and errors ordered.
     fn replaces(&self, older: &Self) -> bool {
         matches!((self, older), (Self::Readiness(new), Self::Readiness(old)) if new.account == old.account)
@@ -90,6 +113,22 @@ impl PendingEvent {
     /// Encodes the packet for one logical watch without reusing its sequence across modules.
     fn deliver(self, sub: String, seq: &mut u64) -> BridgeEvent {
         match self {
+            Self::Auth(snapshot) => {
+                *seq += 1;
+                BridgeEvent::Auth {
+                    sub,
+                    seq: *seq,
+                    payload: snapshot.into_event(),
+                }
+            }
+            Self::AuthRevoked(_) => {
+                *seq += 1;
+                BridgeEvent::Auth {
+                    sub,
+                    seq: *seq,
+                    payload: AuthBridgeEvent::AuthorizationRevoked,
+                }
+            }
             Self::Readiness(vector) => {
                 *seq += 1;
                 BridgeEvent::Event {
@@ -192,16 +231,28 @@ struct WatchState {
 
 impl WatchState {
     /// Publish the module's snapshot without changing the current account phase.
-    fn sample(&mut self, stream: BridgeStream, mut vector: ReadinessVector) -> bool {
-        let event = match stream {
-            BridgeStream::Update => {
+    fn sample(&mut self, stream: BridgeStream, snapshot: BridgeSnapshot) -> bool {
+        let event = match (stream, snapshot) {
+            (BridgeStream::Auth, BridgeSnapshot::Auth(snapshot)) => {
+                for watch in &mut self.watches {
+                    watch
+                        .queue
+                        .pending
+                        .retain(|event| !event.stale_auth(snapshot.epoch));
+                }
+                PendingEvent::Auth(snapshot)
+            }
+            (BridgeStream::Update, BridgeSnapshot::Readiness(mut vector)) => {
                 if let Some(account) = self.account {
                     vector.account = account;
                 }
                 PendingEvent::Readiness(vector)
             }
             #[cfg(feature = "im")]
-            BridgeStream::Im => PendingEvent::Connection(vector.connection),
+            (BridgeStream::Im, BridgeSnapshot::Readiness(vector)) => {
+                PendingEvent::Connection(vector.connection)
+            }
+            _ => return false,
         };
         if self.latest.as_ref() == Some(&event) {
             return false;
@@ -242,7 +293,7 @@ impl BridgeWatches {
         }
     }
     /// Allocates one logical watch before the host attaches its callback.
-    pub(super) fn watch(&self, initial: ReadinessVector) -> String {
+    pub(super) fn watch(&self, initial: BridgeSnapshot) -> String {
         let sub = format!("w_{}", Uuid::now_v7());
         let mut state = self.state.lock();
         state.sample(self.stream, initial);
@@ -269,8 +320,8 @@ impl BridgeWatches {
     /// Attaches a single physical host stream to the container's logical watches.
     pub(super) fn attach(
         self: &Arc<Self>,
-        source: ReadinessSubscription,
-        initial: ReadinessVector,
+        source: BridgeSource,
+        initial: BridgeSnapshot,
     ) -> Result<BridgeSubscription, Rejection> {
         let mut state = self.state.lock();
         if state.attached.is_some() {
@@ -298,10 +349,16 @@ impl BridgeWatches {
         }
         state.account = Some(account);
         if let Some(PendingEvent::Readiness(latest)) = state.latest.clone() {
-            if state.sample(self.stream, latest) {
+            if state.sample(self.stream, BridgeSnapshot::Readiness(latest)) {
                 self.changed.send_replace(());
             }
         }
+    }
+
+    /// Queues a revocation only for the OAuth operation's bound generation.
+    pub(crate) fn publish_auth_revocation(&self, epoch: u64) {
+        self.state.lock().enqueue(&PendingEvent::AuthRevoked(epoch));
+        self.changed.send_replace(());
     }
 
     /// Reports a platform IM permission denial on existing connection watches.
@@ -313,14 +370,14 @@ impl BridgeWatches {
     }
 
     /// Applies the latest sampled progress to the active attachment.
-    fn publish_progress(&self, id: Uuid, vector: ReadinessVector) {
+    fn publish_progress(&self, id: Uuid, snapshot: BridgeSnapshot) {
         let mut state = self.state.lock();
         if state
             .attached
             .as_ref()
             .is_some_and(|active| active.id == id && !active.ended)
         {
-            state.sample(self.stream, vector);
+            state.sample(self.stream, snapshot);
         }
     }
 
@@ -382,9 +439,37 @@ impl BridgeWatches {
 /// The one physical stream for a module of a bound container.
 pub struct BridgeSubscription {
     id: Uuid,
-    source: ReadinessSubscription,
+    source: BridgeSource,
     watches: Arc<BridgeWatches>,
     changed: watch::Receiver<()>,
+}
+
+pub(super) enum BridgeSnapshot {
+    Readiness(ReadinessVector),
+    Auth(AuthSnapshot),
+}
+
+pub(super) enum BridgeSource {
+    Readiness(Box<ReadinessSubscription>),
+    Auth(AuthSource),
+}
+
+impl BridgeSource {
+    /// Reads the source while checking that its launch authority is still live.
+    pub(super) fn current(&mut self) -> crate::SdkResult<BridgeSnapshot> {
+        match self {
+            Self::Readiness(source) => source.current().map(BridgeSnapshot::Readiness),
+            Self::Auth(source) => source.current().map(BridgeSnapshot::Auth),
+        }
+    }
+
+    /// Waits for a changed snapshot or the end of the source's authorized lifetime.
+    async fn changed(&mut self) -> crate::SdkResult<()> {
+        match self {
+            Self::Readiness(source) => source.next().await.map(|_| ()),
+            Self::Auth(source) => source.changed().await,
+        }
+    }
 }
 
 impl BridgeSubscription {
@@ -404,7 +489,7 @@ impl BridgeSubscription {
             }
             tokio::select! {
                 _ = self.changed.changed() => {},
-                result = self.source.next() => {
+                result = self.source.changed() => {
                     if result.is_err() {
                         self.watches.finish(self.id);
                     }
@@ -438,6 +523,38 @@ mod tests {
     use super::*;
     use crate::readiness::{AccountState, ConnectionState};
     use serde_json::{json, Value};
+
+    /// Queued scopes and revocations for a previous account are discarded at delivery.
+    #[test]
+    fn should_discard_auth_events_after_account_generation_switch() {
+        let snapshot = |epoch, scope: &str| {
+            BridgeSnapshot::Auth(AuthSnapshot {
+                epoch: Some(epoch),
+                scopes: vec![scope.into()],
+            })
+        };
+        let watches = BridgeWatches::new(BridgeStream::Auth);
+        let sub = watches.watch(snapshot(1, "profile"));
+        watches.publish_auth_revocation(1);
+        let mut registry = watches.state.lock();
+        registry.sample(BridgeStream::Auth, snapshot(2, "openid"));
+        let watch = registry.watches.front_mut().unwrap();
+        assert_eq!(
+            watch.queue.pop(BridgeStream::Auth, &sub, &mut watch.seq),
+            Some(BridgeEvent::Auth {
+                sub: sub.clone(),
+                seq: 1,
+                payload: AuthBridgeEvent::AuthChanged {
+                    account_state: AccountState::Authenticated,
+                    scopes: vec!["openid".into()]
+                }
+            })
+        );
+        assert_eq!(
+            watch.queue.pop(BridgeStream::Auth, &sub, &mut watch.seq),
+            None
+        );
+    }
 
     /// A full queue retains ordered account transitions and one latest progress entry per state.
     #[test]
@@ -518,7 +635,7 @@ mod tests {
             let mut live = HashSet::new();
             for (create, index) in operations {
                 if create {
-                    let sub = registry.watch(ReadinessVector::default());
+                    let sub = registry.watch(BridgeSnapshot::Readiness(ReadinessVector::default()));
                     proptest::prop_assert!(live.insert(sub.clone()));
                     issued.push(sub);
                 } else {

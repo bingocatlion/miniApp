@@ -143,7 +143,16 @@ impl AppTokenProvider {
                 .clone()
                 .ok_or_else(inactive)??,
             Acquisition::Start(operation, refresh) => {
-                operation.complete(self.issue(&sdk, &user, refresh).await)?
+                sdk.bindings.notify_auth_changes();
+                let outcome = operation.complete(self.issue(&sdk, &user, refresh).await);
+                if outcome
+                    .as_ref()
+                    .is_err_and(|error| error.error_code() == 3414)
+                {
+                    self.app.publish_auth_revocation(&sdk);
+                }
+                sdk.bindings.notify_auth_changes();
+                outcome?
             }
         };
         self.app.oauth_context(&self.scopes)?;
@@ -388,6 +397,18 @@ enum Acquisition {
 }
 
 impl TokenSlot {
+    /// Returns the remaining lifetime of the locally cached, verified access receipt.
+    pub(crate) fn active_for(&self) -> Option<Duration> {
+        let state = self.0.lock().ok()?;
+        let remaining = state
+            .ready
+            .as_ref()?
+            .receipt
+            .expires
+            .saturating_duration_since(Instant::now());
+        (!remaining.is_zero()).then_some(remaining)
+    }
+
     /// Moves the refresh secret out of the cache before the network outcome is known.
     fn acquire(
         self: &Arc<Self>,

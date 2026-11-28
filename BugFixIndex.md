@@ -269,3 +269,4 @@
 | 2026-11-28 | BF-20261128-50 | 缓存写入失败时别名下架丢失卸载目标 | Rust SDK 票据表 | 拒绝只从持久缓存返回规范应用 ID | 签名合同模拟写入失败并确认两个活跃票据失效 | [详情](docs/bugfix/BugFix-20261128-launch-alias-revocation.md) |
 | 2026-11-28 | BF-20261128-51 | 慢订阅丢失账号转换且没有恢复信号 | Rust `MPUpdate` 订阅 | 最新快照同时覆盖进度和账号转换 | 256 条合同、单次 9015、原回调重建与随机取消 | [详情](docs/bugfix/BugFix-20261128-readiness-subscription-overflow.md) |
 | 2026-11-28 | BF-20261128-52 | IM 连接订阅无法收到凭据拒绝 | Rust 与 Web `MPIM` 桥 | 未注册连接监听和资格拒绝事件 | 真实签名 HTTP、同应用双票据隔离和 Dimina worker BR-10 | [详情](docs/bugfix/BugFix-20261128-im-bridge-credential-denial.md) |
+| 2026-11-28 | BF-20261128-53 | 小程序无法监听账号与授权变化 | Rust 与 Web `MPAuth` 桥 | 启动票据缺少授权订阅和 scope 变更通知 | 签名绑定、凭据兑换、过期、撤销、换账号队列及真实 Chrome | [详情](docs/bugfix/BugFix-20261128-auth-bridge-changes.md) |
