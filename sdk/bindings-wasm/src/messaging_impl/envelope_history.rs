@@ -39,7 +39,7 @@ fn position(raw: &str) -> Result<i64, JsValue> {
 }
 
 /// Resolves the canonical private conversation string used by history reads and receipts.
-fn private_conversation(conversation: &str) -> Result<ConversationRef, JsValue> {
+pub(super) fn private_conversation(conversation: &str) -> Result<ConversationRef, JsValue> {
     let mut parts = conversation.split(':');
     let (Some("dm"), Some(low), Some(high), None) =
         (parts.next(), parts.next(), parts.next(), parts.next())

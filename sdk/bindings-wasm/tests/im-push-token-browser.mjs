@@ -25,11 +25,62 @@ try {
     clients.push(client);
   }
   await report({ step: 'ready' });
+  let reloading = false;
   for (;;) {
     const command = await (await fetch('/next')).json();
     if (command === null) break;
     const client = clients[command.account];
-    if (command.action === 'register') {
+    if (command.action === 'queue-offline') {
+      const peer = clients[1 - command.account];
+      await client.disconnect();
+      for (const [id, text] of command.messages) {
+        await client.queueWire2Text(command.conversation, id, text);
+        if ((await client.getWire2OutboxStatus(id))?.state !== 'queued') {
+          throw new Error('offline message must be queued');
+        }
+        if (await peer.getWire2OutboxStatus(id) !== null) {
+          throw new Error('another account can read this outbox entry');
+        }
+      }
+      await report({ step: 'queued' });
+      reloading = true;
+      location.reload();
+      break;
+    } else if (command.action === 'verify-outbox') {
+      let lastSequence = 0n;
+      for (const [id, text] of command.messages) {
+        let sent;
+        const deadline = Date.now() + 10000;
+        while (Date.now() < deadline) {
+          sent = await client.getWire2OutboxStatus(id);
+          if (sent?.state === 'sent' || sent?.state === 'rejected') break;
+          await new Promise(resolve => setTimeout(resolve, 20));
+        }
+        if (sent?.state !== 'sent' || !/^[1-9][0-9]*$/.test(sent.convSeq)) {
+          throw new Error('reloaded browser did not commit a Wire2 receipt: ' + JSON.stringify(sent));
+        }
+        if (BigInt(sent.convSeq) <= lastSequence) throw new Error('outbox did not preserve insertion order');
+        lastSequence = BigInt(sent.convSeq);
+        await client.queueWire2Text(command.conversation, id, text);
+        if ((await client.getWire2OutboxStatus(id))?.convSeq !== sent.convSeq) {
+          throw new Error('idempotent submission changed the server receipt');
+        }
+        let conflict;
+        try {
+          await client.queueWire2Text(command.conversation, id, text + '-conflict');
+        } catch (error) {
+          conflict = error;
+        }
+        if (conflict?.kind !== 'Conflict') throw new Error('outbox must reject changed content for the same UUID');
+      }
+      const history = await client.getHistory(command.conversation, { limit: 20 });
+      for (const [, text] of command.messages) {
+        if (history.messages.filter(message => message.content?.text?.text === text).length !== 1) {
+          throw new Error('each queued message must appear once in canonical history');
+        }
+      }
+      await report({ step: 'outbox-sent' });
+    } else if (command.action === 'register') {
       await client.registerPushToken(fcm, command.token);
       if (!wasm.ImPushTokenProvider) throw new Error('missing exported push provider enum');
       await report({ step: 'registered' });
@@ -45,12 +96,19 @@ try {
       if (registrationError?.kind !== 'NotReady') {
         throw new Error('registration should require a new browser login after logout');
       }
+      let outboxError;
+      try {
+        await client.getWire2OutboxStatus('019a0000-0000-7000-8000-000000000001');
+      } catch (error) {
+        outboxError = error;
+      }
+      if (outboxError?.kind !== 'NotReady') throw new Error('logout must close offline outbox access');
       await report({ step: 'logged-out' });
     } else {
       throw new Error('unknown fixture action');
     }
   }
-  await report({ step: 'finished' });
+  if (!reloading) await report({ step: 'finished' });
 } catch (error) {
   await report({ step: 'error', message: String(error?.message ?? error) });
 }

@@ -738,6 +738,21 @@ async fn check_canonical_history(
     );
 }
 
+/// Maps the fixture accounts to the same host so the real private-message policy admits them.
+fn seed_sdk_dm_participants(fixture: &Base, tenant_id: Uuid, app_id: i64) {
+    fixture.exec(&format!(
+        "WITH participant AS (
+             INSERT INTO mp_auth.mp_user(tenant_id,user_ref,source,host_app_id,host_user_id)
+             SELECT m.tenant_id,'test_v2_sdk_' || u.id,'host',m.ab_app_id,u.id::text
+             FROM ab_im.tenant_app_id_mappings m CROSS JOIN (VALUES ({SENDER}), ({RECIPIENT})) AS u(id)
+             WHERE m.tenant_id='{tenant_id}' AND m.app_id={app_id}
+             RETURNING id,tenant_id,host_user_id
+         )
+         INSERT INTO mp_im.user_map(mp_user_id,tenant_id,im_user_id)
+         SELECT id,tenant_id,host_user_id::bigint FROM participant;"
+    ));
+}
+
 /// Receives one committed DM live and recovers the next after opening the same device database again.
 #[actix_rt::test]
 async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk() {
@@ -753,17 +768,11 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
     .to_db_key();
     fixture.exec(&format!(
         "INSERT INTO public.tenants(id,name,domain)
-         VALUES ('{tenant_id}','Envelope SDK','envelope-sdk.example') ON CONFLICT DO NOTHING;
-         WITH participant AS (
-             INSERT INTO mp_auth.mp_user(tenant_id,user_ref,source,host_app_id,host_user_id)
-             SELECT m.tenant_id,'test_v2_sdk_' || u.id,'host',m.ab_app_id,u.id::text
-             FROM ab_im.tenant_app_id_mappings m CROSS JOIN (VALUES ({SENDER}), ({RECIPIENT})) AS u(id)
-             WHERE m.tenant_id='{tenant_id}' AND m.app_id={app_id}
-             RETURNING id,tenant_id,host_user_id
-         )
-         INSERT INTO mp_im.user_map(mp_user_id,tenant_id,im_user_id)
-         SELECT id,tenant_id,host_user_id::bigint FROM participant;
-         INSERT INTO ab_im.pts_counters (partition_key, counter_value)
+         VALUES ('{tenant_id}','Envelope SDK','envelope-sdk.example') ON CONFLICT DO NOTHING;"
+    ));
+    seed_sdk_dm_participants(&fixture, tenant_id, app_id);
+    fixture.exec(&format!(
+        "INSERT INTO ab_im.pts_counters (partition_key, counter_value)
          VALUES ('{recipient_partition}', {initial_pts});
          INSERT INTO ab_im.im_conversations
              (tenant_id, app_id, conversation_id, kind, user_lo, user_hi, next_conv_seq)
@@ -3309,6 +3318,7 @@ async fn should_unregister_rotated_push_token_via_sdk_before_wire2_logout() {
         assert!(repository.find(&current.key).await.unwrap().is_none());
     }
     if let Some(package) = std::env::var_os("MP_TEST_WASM_IM_WEB_PKG") {
+        seed_sdk_dm_participants(&db, tenant_id, app_id);
         verify_browser_push_lifecycle(
             &server,
             pinned,
@@ -3319,6 +3329,15 @@ async fn should_unregister_rotated_push_token_via_sdk_before_wire2_logout() {
             &package,
         )
         .await;
+        assert_eq!(
+            db.count(&format!(
+                "SELECT count(*) AS n FROM ab_im.im_messages
+                 WHERE app_id = {app_id} AND sender_user_id = {SENDER}
+                   AND conversation_id = 'dm:{SENDER}:{RECIPIENT}'"
+            )),
+            3,
+            "the refreshed browser commits each submitted message once"
+        );
     }
     server.stop().await;
     if let Some(vault) = vault {
@@ -3418,6 +3437,35 @@ async fn verify_browser_push_lifecycle(
     )
     .await;
     expect_step(&mut output, "ready").await;
+
+    let conversation = format!("dm:{SENDER}:{RECIPIENT}");
+    let messages = serde_json::json!([
+        [
+            "019a0000-0000-7000-8000-000000000001",
+            "browser-offline-first"
+        ],
+        [
+            "019a0000-0000-7000-8000-000000000002",
+            "browser-offline-second"
+        ],
+        [
+            "019a0000-0000-7000-8000-000000000003",
+            "browser-offline-third"
+        ]
+    ]);
+    send(
+        &mut input,
+        serde_json::json!({"account":1,"action":"queue-offline","conversation":conversation,"messages":messages}),
+    )
+    .await;
+    expect_step(&mut output, "queued").await;
+    expect_step(&mut output, "ready").await;
+    send(
+        &mut input,
+        serde_json::json!({"account":1,"action":"verify-outbox","conversation":conversation,"messages":messages}),
+    )
+    .await;
+    expect_step(&mut output, "outbox-sent").await;
 
     let owners = scopes
         .each_ref()

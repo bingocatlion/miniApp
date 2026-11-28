@@ -98,3 +98,10 @@
 - RED 为真实 WSS 双账号用例在离线提交入口触发未实现。GREEN 验证断线入队 3 条、重连后收件方按序收到三次消息事件且每条在历史中只出现一次。相同 ID 重提保持回执，内容更改返回 409，网关拒绝会持久化错误码。PG17 非长连合同 17 项通过。
 - 带 IM 的原生 SDK 回归 1,297 项通过，76 项沿用已有忽略设置。WASM SQLite 构建通过。
 - F6 9.4 的 WASM 发件箱和宿主公开 `ImClient.send` 仍在跟踪。 [原生 Rust 发件箱示例](../detailed-design/sdk/mp-sdk-core.md#原生-rust-发件箱)
+
+## 2026-11-28 · WASM IM 发件箱
+
+- Web `MessagingClient.queueWire2Text` 和 `getWire2OutboxStatus` 把提交与回执持久化到 IndexedDB。Rust WASM 应用会话接入相同存储，与原生版共享 UUIDv7 幂等映射、重放和回执校验。
+- RED 为 Chrome 缺少公开入队入口。GREEN 在真实 Chrome、Wire2 与 PG17 验证断线入队三条、整页刷新后依序恢复、两端账号隔离、重复提交复用回执、相同 ID 改变内容被拒和退出后关闭访问。服务端表中只有三条消息。
+- 原生 SDK 回归 1,297 项与 PG17 应用凭据合同 17 项通过。现有 Wire2 收发及差量合同、WASM 应用会话编译、两份 TypeScript 声明检查通过。
+- 宿主公开 `ImClient.send` 和应用会话的浏览器端到端联调继续跟踪。 [Web 发件箱示例](../detailed-design/sdk/mp-sdk-core.md#浏览器发件箱)

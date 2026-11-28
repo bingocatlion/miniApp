@@ -208,8 +208,8 @@ impl Drop for BindLeader<'_> {
 }
 
 impl ApplicationBindings {
-    /// Shares the gate used by native application storage and unbind.
-    #[cfg(all(feature = "im", not(target_arch = "wasm32")))]
+    /// Shares the gate used by application storage and unbind.
+    #[cfg(feature = "im")]
     pub(crate) fn app_files_gate(&self) -> Arc<AsyncMutex<()>> {
         self.device_gate.clone()
     }
@@ -473,7 +473,11 @@ impl MpSdk {
                 .await
                 .map_err(|_| storage_cleanup_error())?;
         }
-        #[cfg(target_arch = "wasm32")]
+        #[cfg(all(target_arch = "wasm32", feature = "im"))]
+        if !keep_data {
+            crate::im::app_runtime::clear_browser_outbox(self, &namespace).await?;
+        }
+        #[cfg(all(target_arch = "wasm32", not(feature = "im")))]
         let _ = keep_data;
         drop(turn);
         Ok(())

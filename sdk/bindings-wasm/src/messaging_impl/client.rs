@@ -22,6 +22,39 @@ impl From<ImPushTokenProvider> for mp_sdk_core::PushTokenProvider {
     }
 }
 
+/// Promise result for the public offline outbox APIs.
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen(typescript_custom_section)]
+const OUTBOX_TYPES: &str = include_str!("../../types/wire2-outbox.d.ts");
+
+/// Parses the caller's explicit stable message ID.
+#[cfg(target_arch = "wasm32")]
+fn parse_outbox_id(value: &str) -> Result<Uuid, JsValue> {
+    Uuid::parse_str(value)
+        .map_err(|_| to_js_sdk_error("InvalidInput", "client message ID must be a UUIDv7"))
+}
+
+/// Requires a runtime previously authenticated for this client instance.
+#[cfg(target_arch = "wasm32")]
+fn wire2_outbox_not_ready() -> JsValue {
+    to_js_sdk_error(
+        "NotReady",
+        "configure an authenticated Wire2 v2 runtime first",
+    )
+}
+
+/// Preserves input, rejection and storage categories across the browser boundary.
+#[cfg(target_arch = "wasm32")]
+fn map_outbox_error(error: mp_sdk_core::SdkError) -> JsValue {
+    use mp_sdk_core::SdkError;
+    let kind = match error {
+        SdkError::InvalidInput(_) => "InvalidInput",
+        SdkError::Api { code: 409, .. } => "Conflict",
+        _ => "StorageUnavailable",
+    };
+    to_js_sdk_error(kind, error.to_string())
+}
+
 /// Messaging Client for WASM
 #[wasm_bindgen]
 pub struct MessagingClient {
@@ -34,6 +67,8 @@ pub struct MessagingClient {
     get_difference_pts_total_limit_override: Arc<std::sync::Mutex<Option<i32>>>,
     protocol_runtime: Arc<Mutex<Option<ProtocolRuntimeState>>>,
     protocol_sdk_api: ProtocolSdkApi,
+    #[cfg(target_arch = "wasm32")]
+    wire2_outbox: Arc<Mutex<Option<Arc<mp_sdk_core::im::outbox::BrowserImOutbox>>>>,
 }
 
 #[wasm_bindgen]
@@ -52,6 +87,8 @@ impl MessagingClient {
             get_difference_pts_total_limit_override: Arc::new(std::sync::Mutex::new(None)),
             protocol_runtime: Arc::new(Mutex::new(None)),
             protocol_sdk_api: Arc::new(Mutex::new(None)),
+            #[cfg(target_arch = "wasm32")]
+            wire2_outbox: Arc::new(Mutex::new(None)),
         }
     }
 
@@ -105,6 +142,8 @@ impl MessagingClient {
             api.logout_host_account().await.map_err(map_core_error)?;
         }
         Self::detach_instance_runtime(&self.protocol_runtime, &self.protocol_sdk_api).await;
+        #[cfg(target_arch = "wasm32")]
+        self.wire2_outbox.lock().await.take();
         self.update_connection_state(ConnectionState::Disconnected);
         Ok(())
     }
@@ -120,6 +159,8 @@ impl MessagingClient {
         let runtime_state = protocol_runtime_state();
         let instance_runtime_state = self.protocol_runtime.clone();
         let instance_sdk_api = self.protocol_sdk_api.clone();
+        #[cfg(target_arch = "wasm32")]
+        let instance_outbox = self.wire2_outbox.clone();
         let configure_lock = protocol_runtime_configure_lock();
 
         let update_listener = self.update_listener.clone();
@@ -178,6 +219,8 @@ impl MessagingClient {
             }
 
             *instance_sdk_api.lock().await = None;
+            #[cfg(target_arch = "wasm32")]
+            instance_outbox.lock().await.take();
             if let Some(state) = instance_runtime_state.lock().await.take() {
                 log_messaging_step(
                     "configure_protocol_runtime: disconnect previous instance runtime",
@@ -264,6 +307,26 @@ impl MessagingClient {
                 }
             }
 
+            #[cfg(target_arch = "wasm32")]
+            let outbox = if envelope_v2_selected {
+                let app = app_id.to_string();
+                let namespace = ["host", resolved_url.as_str(), app.as_str()];
+                match mp_sdk_core::im::outbox::BrowserImOutbox::attach(
+                    &runtime,
+                    protocol_user_id,
+                    &namespace,
+                ) {
+                    Ok(outbox) => Some(outbox),
+                    Err(error) => {
+                        if let Err(close) = runtime.disconnect().await {
+                            tracing::debug!(app_id, %close, "browser outbox initialization closed its socket");
+                        }
+                        return Err(to_js_sdk_error("StorageUnavailable", error.to_string()));
+                    }
+                }
+            } else {
+                None
+            };
             let new_state = ProtocolRuntimeState {
                 runtime: runtime.clone(),
                 app_id,
@@ -276,10 +339,96 @@ impl MessagingClient {
             set_protocol_runtime_sdk_api(Some(sdk_api.clone()));
             *instance_runtime_state.lock().await = Some(new_state);
             *instance_sdk_api.lock().await = Some(sdk_api);
+            #[cfg(target_arch = "wasm32")]
+            {
+                *instance_outbox.lock().await = outbox;
+            }
             register_protocol_runtime_update_listener(&update_listener)?;
             log_messaging_step("configure_protocol_runtime: ready");
 
             Ok(JsValue::UNDEFINED)
+        })
+    }
+
+    /// Commits PLAIN text to the last verified Wire2 application's browser outbox.
+    #[cfg(target_arch = "wasm32")]
+    #[wasm_bindgen(js_name = queueWire2Text, unchecked_return_type = "Promise<void>")]
+    pub fn queue_wire2_text(
+        &self,
+        conversation: String,
+        client_message_id: String,
+        text: String,
+    ) -> Promise {
+        use im_protocol::protocol::{
+            message_content, message_envelope, MessageContent, MessageEnvelope, TextContent,
+        };
+
+        let outbox = self.wire2_outbox.clone();
+        let configure_lock = protocol_runtime_configure_lock();
+        wasm_bindgen_futures::future_to_promise(async move {
+            let _guard = configure_lock.lock().await;
+            let outbox = outbox
+                .lock()
+                .await
+                .clone()
+                .ok_or_else(wire2_outbox_not_ready)?;
+            let id = parse_outbox_id(&client_message_id)?;
+            let conversation = envelope_history::private_conversation(&conversation)?;
+            if text.trim().is_empty() {
+                return Err(to_js_sdk_error("InvalidInput", "message text is required"));
+            }
+            let envelope = MessageEnvelope {
+                version: 1,
+                conversation: Some(conversation),
+                payload: Some(message_envelope::Payload::Plain(MessageContent {
+                    kind: Some(message_content::Kind::Text(TextContent {
+                        text,
+                        ..Default::default()
+                    })),
+                    ..Default::default()
+                })),
+                ..Default::default()
+            };
+            outbox.queue(id, envelope).await.map_err(map_outbox_error)?;
+            Ok(JsValue::UNDEFINED)
+        })
+    }
+
+    /// Reads the persisted browser delivery state without rounding Wire2 positions.
+    #[cfg(target_arch = "wasm32")]
+    #[wasm_bindgen(js_name = getWire2OutboxStatus, unchecked_return_type = "Promise<Wire2OutboxStatus | null>")]
+    pub fn get_wire2_outbox_status(&self, client_message_id: String) -> Promise {
+        use mp_sdk_core::im::outbox::AppOutboxStatus;
+
+        let outbox = self.wire2_outbox.clone();
+        let configure_lock = protocol_runtime_configure_lock();
+        wasm_bindgen_futures::future_to_promise(async move {
+            let _guard = configure_lock.lock().await;
+            let outbox = outbox
+                .lock()
+                .await
+                .clone()
+                .ok_or_else(wire2_outbox_not_ready)?;
+            let id = parse_outbox_id(&client_message_id)?;
+            let value = match outbox.status(id).await.map_err(map_outbox_error)? {
+                None => return Ok(JsValue::NULL),
+                Some(AppOutboxStatus::Queued) => serde_json::json!({"state":"queued"}),
+                Some(AppOutboxStatus::Rejected { code }) => {
+                    serde_json::json!({"state":"rejected", "code":code})
+                }
+                Some(AppOutboxStatus::Sent(receipt)) => {
+                    let key = receipt.key.ok_or_else(|| {
+                        to_js_sdk_error("StorageUnavailable", "stored send receipt is incomplete")
+                    })?;
+                    serde_json::json!({
+                        "state":"sent",
+                        "convSeq":key.conv_seq.to_string(),
+                        "randomId":key.random_id.to_string(),
+                        "pts":receipt.pts.to_string(),
+                    })
+                }
+            };
+            value.serialize(&serde_wasm_bindgen::Serializer::json_compatible()).map_err(map_core_error)
         })
     }
 
@@ -2928,6 +3077,8 @@ impl MessagingClient {
                 .clone(),
             protocol_runtime: self.protocol_runtime.clone(),
             protocol_sdk_api: self.protocol_sdk_api.clone(),
+            #[cfg(target_arch = "wasm32")]
+            wire2_outbox: self.wire2_outbox.clone(),
         }
     }
 }

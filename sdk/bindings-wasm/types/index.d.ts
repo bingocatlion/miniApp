@@ -1,5 +1,7 @@
 import type { Wire2HistoryPage, Wire2HistoryQuery, Wire2ReadReceipt } from "./wire2-history.js";
 export type { Wire2HistoryMessage, Wire2HistoryPage, Wire2HistoryQuery, Wire2MessageRef, Wire2ReadReceipt } from "./wire2-history.js";
+import type { Wire2OutboxStatus } from "./wire2-outbox.js";
+export type { Wire2OutboxStatus } from "./wire2-outbox.js";
 
 /**
  * Owl SDK WebAssembly TypeScript Definitions
@@ -887,6 +889,10 @@ export declare class MessagingClient {
   registerPushToken(provider: ImPushTokenProvider, token: string): Promise<void>;
   /** Remove this account's device binding and revoke its authorization. */
   onHostLogout(): Promise<void>;
+  /** Persists PLAIN text. Reuse the UUIDv7 for retries after reconnecting. */
+  queueWire2Text(conversation: string, clientMessageId: string, text: string): Promise<void>;
+  /** Reads this account's local delivery status without requiring a socket. */
+  getWire2OutboxStatus(clientMessageId: string): Promise<Wire2OutboxStatus | null>;
 
   /**
    * Set message listener callback

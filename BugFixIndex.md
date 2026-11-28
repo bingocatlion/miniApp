@@ -234,3 +234,4 @@
 | 2026-11-28 | BF-20261128-15 | 清单令牌轮换暂时失败导致启动中断 | Rust SDK 分发凭据 | 轮换入口直接返回依赖错误，未检查旧令牌的有效期 | 签名 HTTP 的 1003 回退与 3400 拒绝 | [详情](docs/bugfix/BugFix-20261128-manifest-rotation-fallback.md) |
 | 2026-11-28 | BF-20261128-16 | 应用 OAuth 轮换后 Wire2 原连接拒绝续期 | IM Wire2、Rust SDK | 重认证把访问令牌记录视为不可更换的通道身份 | 受限 PG17、真实 WSS 同通道更新及跨客户端拒绝 | [详情](docs/bugfix/BugFix-20261128-im-app-wire2-oauth-rotation.md) |
 | 2026-11-28 | BF-20261128-17 | 应用 IM 上线后一直停在 Syncing | Rust SDK 应用会话 | 连接创建时缺少同步器和首次差量调度 | WSS 双账号互发、重连五条离线消息和持久化游标 | [详情](docs/bugfix/BugFix-20261128-im-app-difference.md) |
+| 2026-11-28 | BF-20261128-18 | Web Wire2 客户端无法在断线期间持久化发送 | IM WASM 绑定 | 发件箱仅支持原生存储，Web 缺少公开入口与 IndexedDB 事务 | Chrome 整页刷新、真实 Wire2 和 PG17 幂等合同 | [详情](docs/bugfix/BugFix-20261128-im-browser-outbox.md) |

@@ -15,10 +15,12 @@ use tokio_util::sync::CancellationToken;
 use zeroize::Zeroizing;
 
 use super::credentials::{CredentialExchange, ImCredentialProvider};
+use super::outbox::encryption_disabled;
 #[cfg(not(target_arch = "wasm32"))]
 use super::outbox::AppOutbox;
-#[cfg(not(target_arch = "wasm32"))]
 pub use super::outbox::AppOutboxStatus;
+#[cfg(target_arch = "wasm32")]
+use super::outbox::BrowserImOutbox;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::im_protocol_adapter::AccountSendQueue;
 use crate::{
@@ -82,24 +84,26 @@ pub struct AppImSession {
     updates: SdkApi,
     #[cfg(not(target_arch = "wasm32"))]
     outbox: AppOutbox,
+    #[cfg(target_arch = "wasm32")]
+    outbox: Arc<BrowserImOutbox>,
     lease: ImLease,
     renewals: watch::Receiver<Option<i64>>,
 }
 
 impl AppImSession {
     /// Persists a PLAIN message for transmission after a connection becomes available.
-    #[cfg(not(target_arch = "wasm32"))]
     pub async fn queue_message(
         &self,
         id: uuid::Uuid,
         envelope: im_protocol::protocol::MessageEnvelope,
     ) -> SdkResult<()> {
+        self.lease.check()?;
         self.outbox.queue(id, envelope).await
     }
 
     /// Reads the local status of a previously queued message.
-    #[cfg(not(target_arch = "wasm32"))]
     pub async fn outbox_status(&self, id: uuid::Uuid) -> SdkResult<Option<AppOutboxStatus>> {
+        self.lease.check()?;
         self.outbox.status(id).await
     }
 
@@ -247,6 +251,18 @@ async fn attach_account(
     let storage = open_account_storage(sdk, namespace, lease, &scope).await?;
     #[cfg(not(target_arch = "wasm32"))]
     let outbox = open_account_outbox(sdk, namespace, lease, &scope).await?;
+    #[cfg(target_arch = "wasm32")]
+    let outbox = {
+        let storage_root = sdk.storage_root().to_string_lossy();
+        let partition = browser_partition(sdk, namespace, &storage_root);
+        BrowserImOutbox::attach_app(
+            runtime,
+            user_id,
+            &partition,
+            sdk.bindings.app_files_gate(),
+            lease.clone(),
+        )?
+    };
     lease.check()?;
     let updates = SdkApi::with_updates_runtime(
         storage,
@@ -265,11 +281,32 @@ async fn attach_account(
         runtime: runtime.clone(),
         messages: AccountSession::with_transport(user_id, transport),
         updates,
-        #[cfg(not(target_arch = "wasm32"))]
         outbox,
         lease: lease.clone(),
         renewals,
     })
+}
+
+/// Names a browser database by its SDK instance, trusted authority and canonical mini-app.
+#[cfg(target_arch = "wasm32")]
+fn browser_partition<'a>(
+    sdk: &'a MpSdk,
+    namespace: &'a AppNamespace,
+    storage_root: &'a str,
+) -> [&'a str; 4] {
+    [
+        "miniapp",
+        storage_root,
+        sdk.auth_issuer().as_str(),
+        namespace.app_id(),
+    ]
+}
+
+/// Removes this application's browser outbox while unbind holds the application storage gate.
+#[cfg(target_arch = "wasm32")]
+pub(crate) async fn clear_browser_outbox(sdk: &MpSdk, namespace: &AppNamespace) -> SdkResult<()> {
+    let storage_root = sdk.storage_root().to_string_lossy();
+    BrowserImOutbox::clear(&browser_partition(sdk, namespace, &storage_root)).await
 }
 
 /// Separates the cache by the launch ticket and the verified Wire2 App, account and device.
@@ -535,13 +572,5 @@ pub(crate) fn surface_disabled() -> SdkError {
     SdkError::Api {
         code: 9012,
         message: "application IM is not configured".into(),
-    }
-}
-
-/// Rejects sealed messaging through the application surface.
-pub(super) fn encryption_disabled() -> SdkError {
-    SdkError::Api {
-        code: 9012,
-        message: "application IM encryption mode is unavailable".into(),
     }
 }

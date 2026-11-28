@@ -469,6 +469,19 @@ im.queue_message(client_message_id, plain_envelope).await?;
 let state = im.outbox_status(client_message_id).await?;
 ```
 
+#### 浏览器发件箱
+
+已完成 Wire2 v2 认证的 Web `MessagingClient` 可调用 `queueWire2Text`。IndexedDB 按网关和应用建立数据库，按认证后的账号和设备隔离记录。SDK 等本地事务提交后返回，即使 WebSocket 已关闭仍可用当前句柄入队。页面刷新后需重新认证同一账号和设备，SDK 随新连接恢复待发请求。宿主主动退出后，现有客户端需要重新认证才能访问队列。
+
+`getWire2OutboxStatus` 返回 `null` 或与原生版一致的三种投递状态。已发送状态的 `convSeq`、`randomId` 和 `pts` 使用十进制字符串。Web 和原生版通过同一逻辑为 UUIDv7 生成 Wire2 幂等键，并只在收到匹配回执后确认投递。
+
+```ts
+await client.queueWire2Text(conversation, clientMessageId, "你好");
+const status = await client.getWire2OutboxStatus(clientMessageId);
+```
+
+Rust WASM 的应用会话使用相同的 IndexedDB 发件箱。应用级 `unbind_app(app_id, false)` 清理自己的发件箱。
+
 `ImCredentialProvider` 接收受信任的 Auth origin。使用当前的 `mpdv_` 设备会话。若同时传入小程序 `mpat_`，请求使用 `Authorization: Bearer` 和 `X-Device-Session`。两种方式都会委托宿主使用登记的 Ed25519 设备密钥签名，绑定当前设备会话摘要和独立持久化的 X25519 公钥。
 
 宿主可以直接打开已认证的 IM 运行时。该入口使用 Auth 回执中的 WSS 地址、服务端公钥和协议 App ID，要求网关协商 `im.envelope.v2`。原生 WebSocket 使用系统信任与内置公开根校验证书。
