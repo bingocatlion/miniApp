@@ -39,7 +39,8 @@
 ## 3. 每实例 runtime 与纯异步（第 3–8 周，C1）
 
 - [ ] 3.1 实现 `RuntimeHolder::{Owned, Borrowed}`（design D3），线程数 `min(4, cores)`、线程名 `mp-sdk-{instance}`，删除 `bindings-ffi/src/runtime.rs` 的全局 `RUNTIME`；验证 `should_not_affect_other_instance_when_one_shutdown` 与注入 `Handle` 用例通过
-  - Foundation 与原生 Wire2 `ImClient` 已共用生命周期模型。原生 IM 连接、队列及 Dart 完成回调使用各自实例的执行器。旧版 `SdkClient`、认证、文件、消息和 P2P 绑定继续迁移。 [回归记录](../../../docs/bugfix/BugFix-20261129-native-im-runtime-isolation.md)
+  - Foundation 与原生 Wire2 `ImClient` 已共用生命周期模型。原生 IM 连接、队列及 Dart 完成回调使用各自实例的执行器。 [原生 IM 回归](../../../docs/bugfix/BugFix-20261129-native-im-runtime-isolation.md)
+  - 旧版 `SdkClient` 已持有实例运行时，认证和文件子对象继承该执行器。独立认证入口创建自己的作用域。剩余全局运行时调用位于消息和 P2P 绑定及旧运行时模块。 [旧版实例回归](../../../docs/bugfix/BugFix-20261129-legacy-sdk-runtime-ownership.md)
 - [x] 3.2 消除内核 29 处 `block_on`（`file_transfer.rs`、`file/manager_transfers.rs`、`im_protocol_adapter.rs`、`im/sync/{factory,qts_confirmer,redb_storage}.rs`、`group_channel_session_impl/account_session.rs`）；验证 `grep -R block_on sdk/core/src` 零命中且相关测试绿
   - 文件传输和资源任务共享队列执行器。IM 接收循环及 QTS 确认采用跟随各自生命周期的异步执行器。Redb 存储和 CDN 校验测试直接异步等待。原生默认、IM/P2P 与 SQLite、Chrome WASM 均通过，UniFFI 的 IM 构建通过。 [回归记录](../../../docs/bugfix/BugFix-20261129-sdk-async-local-workers.md)
 - [ ] 3.3 绑定 `auth.rs`、`file.rs`、`helpers.rs`、`platform.rs` 改为 UniFFI `[Async]` 导出；验证该目录 `block_on` 零命中、`auth_property_tests` / `file_property_tests` 绿

@@ -4,7 +4,7 @@
 
 use crate::error::{convert_result, FfiResult};
 use crate::helpers::{AuthStatus, AuthToken, SessionInfo};
-use crate::runtime::RUNTIME;
+use crate::runtime::InstanceRuntime;
 use mp_sdk_core::auth::AuthManager as CoreAuthManager;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -21,11 +21,22 @@ pub trait AuthEventListener: Send + Sync {
 
 /// FFI wrapper for AuthManager
 pub struct AuthManager {
+    runtime: InstanceRuntime,
     pub inner: CoreAuthManager,
     event_listener: Arc<tokio::sync::RwLock<Option<Arc<dyn AuthEventListener>>>>,
 }
 
 impl AuthManager {
+    /// Returns the executor used by this authentication handle.
+    pub(crate) fn executor(&self) -> &tokio::runtime::Handle {
+        self.runtime.executor()
+    }
+
+    /// Shares the runtime with file handles created from this authentication manager.
+    pub(crate) fn runtime(&self) -> &InstanceRuntime {
+        &self.runtime
+    }
+
     /// Get access to the inner AuthManager
     pub fn inner(&self) -> &CoreAuthManager {
         &self.inner
@@ -33,7 +44,13 @@ impl AuthManager {
 
     /// Create a new AuthManager wrapper
     pub fn from_core(inner: CoreAuthManager) -> Self {
+        Self::from_core_on_runtime(inner, InstanceRuntime::default())
+    }
+
+    /// Wraps a core manager using the executor of its owning SDK.
+    pub(crate) fn from_core_on_runtime(inner: CoreAuthManager, runtime: InstanceRuntime) -> Self {
         Self {
+            runtime,
             inner,
             event_listener: Arc::new(tokio::sync::RwLock::new(None)),
         }
@@ -41,13 +58,11 @@ impl AuthManager {
 
     /// Create a new authentication manager (UDL constructor)
     pub fn new(api_endpoint: String) -> FfiResult<Self> {
-        let auth_manager =
-            RUNTIME.block_on(async move { CoreAuthManager::new(api_endpoint).await })?;
-
-        Ok(Self {
-            inner: auth_manager,
-            event_listener: Arc::new(tokio::sync::RwLock::new(None)),
-        })
+        let runtime = InstanceRuntime::default();
+        let inner = runtime
+            .executor()
+            .block_on(CoreAuthManager::new(api_endpoint))?;
+        Ok(Self::from_core_on_runtime(inner, runtime))
     }
 
     /// Login with username and password
@@ -55,7 +70,7 @@ impl AuthManager {
         let inner = self.inner.clone();
         let listener = self.event_listener.clone();
 
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             // Notify status change
             if let Some(listener) = listener.read().await.as_ref() {
                 listener.on_auth_status_changed(AuthStatus::Authenticating);
@@ -103,7 +118,7 @@ impl AuthManager {
         let inner = self.inner.clone();
         let listener = self.event_listener.clone();
 
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             // Notify status change
             if let Some(listener) = listener.read().await.as_ref() {
                 listener.on_auth_status_changed(AuthStatus::Authenticating);
@@ -134,7 +149,7 @@ impl AuthManager {
         let inner = self.inner.clone();
         let listener = self.event_listener.clone();
 
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let result = inner.logout().await;
 
             if result.is_ok() {
@@ -158,7 +173,8 @@ impl AuthManager {
     /// Get the current access token
     pub fn get_access_token(&self) -> Option<String> {
         let inner = self.inner.clone();
-        RUNTIME.block_on(async move { inner.get_token().await })
+        self.executor()
+            .block_on(async move { inner.get_token().await })
     }
 
     /// Get the current refresh token
@@ -171,7 +187,7 @@ impl AuthManager {
     /// Get token information
     pub fn get_token_info(&self) -> Option<AuthToken> {
         let inner = self.inner.clone();
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             if let Some(token) = inner.get_token().await {
                 Some(AuthToken {
                     access_token: token,
@@ -191,13 +207,15 @@ impl AuthManager {
     /// Check if the user is authenticated
     pub fn is_authenticated(&self) -> bool {
         let inner = self.inner.clone();
-        RUNTIME.block_on(async move { inner.is_authenticated().await })
+        self.executor()
+            .block_on(async move { inner.is_authenticated().await })
     }
 
     /// Check if token is expired
     pub fn is_token_expired(&self) -> bool {
         let inner = self.inner.clone();
-        RUNTIME.block_on(async move { !inner.is_authenticated().await })
+        self.executor()
+            .block_on(async move { !inner.is_authenticated().await })
     }
 
     /// Get token expiry timestamp
@@ -212,7 +230,7 @@ impl AuthManager {
         let inner = self.inner.clone();
         let listener = self.event_listener.clone();
 
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             // Notify status change
             if let Some(listener) = listener.read().await.as_ref() {
                 listener.on_auth_status_changed(AuthStatus::RefreshingToken);
@@ -262,7 +280,7 @@ impl AuthManager {
     /// Get current session information
     pub fn get_session_info(&self) -> Option<SessionInfo> {
         let inner = self.inner.clone();
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             if let Some(session_info) = inner.get_session_info().await {
                 Some(SessionInfo {
                     user_id: session_info.user_id.clone(),
@@ -330,7 +348,7 @@ impl AuthManager {
     /// Set authentication event listener
     pub fn set_auth_event_listener(&self, listener: Option<Arc<dyn AuthEventListener>>) {
         let event_listener = self.event_listener.clone();
-        RUNTIME.spawn(async move {
+        self.executor().spawn(async move {
             let mut guard = event_listener.write().await;
             *guard = listener;
         });

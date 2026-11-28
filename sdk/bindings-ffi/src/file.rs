@@ -9,7 +9,7 @@ use crate::helpers::{
     FileTransferKind, FileTransferStatus, FileTransferTask, MediaTask, MediaTaskStatus,
     NetworkStats, StorageStats,
 };
-use crate::runtime::RUNTIME;
+use crate::runtime::InstanceRuntime;
 use mp_sdk_core::file::{
     FileAccessOptions as CoreFileAccessOptions,
     FileCacheCleanupPolicy as CoreFileCacheCleanupPolicy,
@@ -477,6 +477,7 @@ fn operation_from_chunk_session(upload_id: &str, session: &ChunkUploadSession) -
 
 /// FFI wrapper for FileClient
 pub struct FileClient {
+    runtime: InstanceRuntime,
     inner: Arc<CoreFileClient>,
     operation_listener: Arc<tokio::sync::RwLock<Option<Arc<dyn FileOperationListener>>>>,
     local_files: Arc<RwLock<HashMap<String, FileInfo>>>,
@@ -485,6 +486,11 @@ pub struct FileClient {
 }
 
 impl FileClient {
+    /// Returns the executor shared with the authentication manager.
+    fn executor(&self) -> &tokio::runtime::Handle {
+        self.runtime.executor()
+    }
+
     /// Get access to the inner FileClient
     pub fn inner(&self) -> &Arc<CoreFileClient> {
         &self.inner
@@ -493,10 +499,13 @@ impl FileClient {
     /// Create a new file client (UDL constructor)
     pub fn new(api_endpoint: String, auth_manager: Arc<AuthManager>) -> FfiResult<Self> {
         let inner_auth = auth_manager.inner().clone();
-        let file_client =
-            RUNTIME.block_on(async move { CoreFileClient::new(api_endpoint, inner_auth).await })?;
+        let runtime = auth_manager.runtime().clone();
+        let file_client = runtime
+            .executor()
+            .block_on(CoreFileClient::new(api_endpoint, inner_auth))?;
 
         Ok(Self {
+            runtime,
             inner: Arc::new(file_client),
             operation_listener: Arc::new(tokio::sync::RwLock::new(None)),
             local_files: Arc::new(RwLock::new(HashMap::new())),
@@ -542,7 +551,7 @@ impl FileClient {
         let file_size = data.len() as u64;
         let created_at = now_ms();
 
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let callback = progress_listener.map(|listener| ProgressListenerAdapter { listener });
             let file_id =
                 convert_result(inner.upload_with_progress(data, &filename, callback).await)?;
@@ -588,7 +597,7 @@ impl FileClient {
         let file_size = data.len() as u64;
         let created_at = now_ms();
 
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let callback = progress_listener.map(|listener| ProgressListenerAdapter { listener });
 
             // For now, ignore metadata as core doesn't support it yet
@@ -615,7 +624,7 @@ impl FileClient {
     ) -> FfiResult<Vec<u8>> {
         let inner = Arc::clone(&self.inner);
 
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let callback = progress_listener.map(|listener| ProgressListenerAdapter { listener });
 
             let result = inner.download_with_progress(&file_id, callback).await;
@@ -633,7 +642,7 @@ impl FileClient {
     ) -> FfiResult<Vec<u8>> {
         let inner = Arc::clone(&self.inner);
 
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let callback = progress_listener.map(|listener| ProgressListenerAdapter { listener });
             let start =
                 i64::try_from(start_byte).map_err(|_| crate::error::SdkError::InvalidInput)?;
@@ -677,7 +686,7 @@ impl FileClient {
         };
         let chunk_uploads = Arc::clone(&self.chunk_uploads);
         let upload_id_for_store = upload_id.clone();
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             chunk_uploads
                 .write()
                 .await
@@ -699,7 +708,7 @@ impl FileClient {
         }
         let chunk_uploads = Arc::clone(&self.chunk_uploads);
         let paused_operations = Arc::clone(&self.paused_operations);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             if paused_operations.read().await.contains(&upload_id) {
                 return Err(crate::error::SdkError::OperationCancelled);
             }
@@ -723,7 +732,7 @@ impl FileClient {
         let local_files = Arc::clone(&self.local_files);
         let paused_operations = Arc::clone(&self.paused_operations);
 
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let session = {
                 let mut uploads = chunk_uploads.write().await;
                 uploads.remove(&upload_id)
@@ -769,7 +778,7 @@ impl FileClient {
     pub fn abort_chunked_upload(&self, upload_id: String) -> FfiResult<()> {
         let chunk_uploads = Arc::clone(&self.chunk_uploads);
         let paused_operations = Arc::clone(&self.paused_operations);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let removed = chunk_uploads.write().await.remove(&upload_id);
             paused_operations.write().await.remove(&upload_id);
             if removed.is_some() {
@@ -783,7 +792,7 @@ impl FileClient {
     /// Get file information
     pub fn get_file_info(&self, file_id: String) -> FfiResult<FileInfo> {
         let local_files = Arc::clone(&self.local_files);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             local_files
                 .read()
                 .await
@@ -810,7 +819,7 @@ impl FileClient {
             .unwrap_or(0);
         let local_files = Arc::clone(&self.local_files);
 
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let mut files: Vec<FileInfo> = local_files.read().await.values().cloned().collect();
             files.sort_by(|left, right| right.created_at.cmp(&left.created_at));
             Ok(files.into_iter().skip(offset).take(page_limit).collect())
@@ -820,7 +829,7 @@ impl FileClient {
     /// Delete file
     pub fn delete_file(&self, file_id: String) -> FfiResult<()> {
         let local_files = Arc::clone(&self.local_files);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let removed = local_files.write().await.remove(&file_id);
             if removed.is_some() {
                 Ok(())
@@ -836,7 +845,7 @@ impl FileClient {
             return Err(crate::error::SdkError::InvalidInput);
         }
         let local_files = Arc::clone(&self.local_files);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let source = {
                 let files = local_files.read().await;
                 files
@@ -867,7 +876,7 @@ impl FileClient {
         metadata: HashMap<String, String>,
     ) -> FfiResult<()> {
         let local_files = Arc::clone(&self.local_files);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let mut files = local_files.write().await;
             let file_info = files
                 .get_mut(&file_id)
@@ -881,14 +890,15 @@ impl FileClient {
     /// Cancel an ongoing operation
     pub fn cancel_operation(&self, operation_id: String) -> FfiResult<()> {
         let inner = Arc::clone(&self.inner);
-        RUNTIME.block_on(async move { convert_result(inner.cancel_operation(&operation_id).await) })
+        self.executor()
+            .block_on(async move { convert_result(inner.cancel_operation(&operation_id).await) })
     }
 
     /// Pause operation
     pub fn pause_operation(&self, operation_id: String) -> FfiResult<()> {
         let chunk_uploads = Arc::clone(&self.chunk_uploads);
         let paused_operations = Arc::clone(&self.paused_operations);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             if chunk_uploads.read().await.contains_key(&operation_id) {
                 paused_operations.write().await.insert(operation_id);
                 Ok(())
@@ -901,7 +911,7 @@ impl FileClient {
     /// Resume operation
     pub fn resume_operation(&self, operation_id: String) -> FfiResult<()> {
         let paused_operations = Arc::clone(&self.paused_operations);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             if paused_operations.write().await.remove(&operation_id) {
                 Ok(())
             } else {
@@ -914,7 +924,7 @@ impl FileClient {
     pub fn get_active_operations(&self) -> Vec<FileOperation> {
         let chunk_uploads = Arc::clone(&self.chunk_uploads);
         let paused_operations = Arc::clone(&self.paused_operations);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let paused = paused_operations.read().await.clone();
             chunk_uploads
                 .read()
@@ -937,7 +947,7 @@ impl FileClient {
         let local_files = Arc::clone(&self.local_files);
         let paused_operations = Arc::clone(&self.paused_operations);
 
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             if let Some(session) = chunk_uploads.read().await.get(&operation_id).cloned() {
                 let mut operation = operation_from_chunk_session(&operation_id, &session);
                 if paused_operations.read().await.contains(&operation_id) {
@@ -970,7 +980,7 @@ impl FileClient {
     /// Set file operation listener
     pub fn set_file_operation_listener(&self, listener: Option<Arc<dyn FileOperationListener>>) {
         let operation_listener = self.operation_listener.clone();
-        RUNTIME.spawn(async move {
+        self.executor().spawn(async move {
             let mut guard = operation_listener.write().await;
             *guard = listener;
         });
@@ -992,7 +1002,7 @@ impl FileClient {
         expected_checksum: String,
     ) -> FfiResult<()> {
         let inner = Arc::clone(&self.inner);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let bytes = convert_result(
                 inner
                     .download_with_progress::<ProgressListenerAdapter>(&file_id, None)
@@ -1015,6 +1025,7 @@ impl FileClient {
 
 /// FFI wrapper for FileManager
 pub struct FileManager {
+    runtime: InstanceRuntime,
     inner: Arc<CoreFileManager>,
     operation_listener: Arc<tokio::sync::RwLock<Option<Arc<dyn FileOperationListener>>>>,
     cached_files: Arc<RwLock<HashMap<String, FileInfo>>>,
@@ -1028,6 +1039,11 @@ pub struct FileManager {
 }
 
 impl FileManager {
+    /// Returns the executor used by this file handle.
+    pub(crate) fn executor(&self) -> &tokio::runtime::Handle {
+        self.runtime.executor()
+    }
+
     /// Get access to the inner FileManager
     pub fn inner(&self) -> &Arc<CoreFileManager> {
         &self.inner
@@ -1046,10 +1062,13 @@ impl FileManager {
     /// Create a new file manager (UDL constructor)
     pub fn new(file_client: Arc<FileClient>) -> FfiResult<Self> {
         let inner_client = file_client.inner().as_ref().clone();
-        let file_manager =
-            RUNTIME.block_on(async move { CoreFileManager::new(inner_client).await })?;
+        let runtime = file_client.runtime.clone();
+        let file_manager = runtime
+            .executor()
+            .block_on(CoreFileManager::new(inner_client))?;
 
         Ok(Self {
+            runtime,
             inner: Arc::new(file_manager),
             operation_listener: Arc::new(tokio::sync::RwLock::new(None)),
             cached_files: Arc::new(RwLock::new(HashMap::new())),
@@ -1081,7 +1100,7 @@ impl FileManager {
         let operation_id = format!("upload:{}", uuid::Uuid::new_v4());
         let filename_for_meta = filename.clone();
 
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let callback = progress_listener.map(|listener| ProgressListenerAdapter { listener });
             let request_start = std::time::Instant::now();
             let result = inner.upload_large_file(data, &filename, callback).await;
@@ -1149,7 +1168,7 @@ impl FileManager {
         mime_type: Option<String>,
     ) -> FfiResult<String> {
         let inner = Arc::clone(&self.inner);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let handle = convert_result(
                 inner
                     .prepare_local_file_from_bytes(
@@ -1170,7 +1189,7 @@ impl FileManager {
         mime_type: Option<String>,
     ) -> FfiResult<String> {
         let inner = Arc::clone(&self.inner);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let handle = convert_result(
                 inner
                     .prepare_local_file_from_path(&local_path, mime_type.as_deref())
@@ -1189,7 +1208,7 @@ impl FileManager {
     ) -> FfiResult<String> {
         let options = parse_typed_optional_json::<CoreFileUploadOptions>(options_json)?;
         let inner = Arc::clone(&self.inner);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let callback = progress_listener.map(|listener| ProgressListenerAdapter { listener });
             let result = convert_result(
                 inner
@@ -1208,7 +1227,7 @@ impl FileManager {
     ) -> FfiResult<String> {
         let options = parse_typed_optional_json::<CoreFileUploadOptions>(options_json)?;
         let inner = Arc::clone(&self.inner);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let task = convert_result(
                 inner
                     .enqueue_upload_cached_file(&local_file_id, options)
@@ -1229,7 +1248,7 @@ impl FileManager {
     ) -> FfiResult<String> {
         let options = parse_typed_optional_json::<CoreFileUploadOptions>(upload_options_json)?;
         let inner = Arc::clone(&self.inner);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let callback = progress_listener.map(|listener| ProgressListenerAdapter { listener });
             let result = convert_result(
                 inner
@@ -1256,7 +1275,7 @@ impl FileManager {
     ) -> FfiResult<String> {
         let options = parse_typed_optional_json::<CoreFileUploadOptions>(upload_options_json)?;
         let inner = Arc::clone(&self.inner);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let task = convert_result(
                 inner
                     .enqueue_prepare_and_upload_file_from_bytes(
@@ -1281,7 +1300,7 @@ impl FileManager {
     ) -> FfiResult<String> {
         let options = parse_typed_optional_json::<CoreFileUploadOptions>(upload_options_json)?;
         let inner = Arc::clone(&self.inner);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let callback = progress_listener.map(|listener| ProgressListenerAdapter { listener });
             let result = convert_result(
                 inner
@@ -1306,7 +1325,7 @@ impl FileManager {
     ) -> FfiResult<String> {
         let options = parse_typed_optional_json::<CoreFileUploadOptions>(upload_options_json)?;
         let inner = Arc::clone(&self.inner);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let task = convert_result(
                 inner
                     .enqueue_prepare_and_upload_file_from_path(
@@ -1329,7 +1348,7 @@ impl FileManager {
     ) -> FfiResult<String> {
         let options = parse_typed_json_or_default::<CoreFileAccessOptions>(options_json)?;
         let inner = Arc::clone(&self.inner);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let callback = progress_listener.map(|listener| ProgressListenerAdapter { listener });
             let handle =
                 convert_result(inner.get_or_prepare_file(&file_id, options, callback).await)?;
@@ -1346,7 +1365,7 @@ impl FileManager {
     ) -> FfiResult<String> {
         let options = parse_typed_json_or_default::<CoreFileAccessOptions>(options_json)?;
         let inner = Arc::clone(&self.inner);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let task = convert_result(
                 inner
                     .enqueue_get_or_prepare_file_to_path(&file_id, &local_path, options)
@@ -1359,30 +1378,30 @@ impl FileManager {
     /// Pause a high-level file resource task.
     pub fn pause_file_resource_task(&self, task_id: String) -> FfiResult<()> {
         let inner = Arc::clone(&self.inner);
-        RUNTIME
+        self.executor()
             .block_on(async move { convert_result(inner.pause_file_resource_task(&task_id).await) })
     }
 
     /// Resume a high-level file resource task.
     pub fn resume_file_resource_task(&self, task_id: String) -> FfiResult<()> {
         let inner = Arc::clone(&self.inner);
-        RUNTIME.block_on(
-            async move { convert_result(inner.resume_file_resource_task(&task_id).await) },
-        )
+        self.executor().block_on(async move {
+            convert_result(inner.resume_file_resource_task(&task_id).await)
+        })
     }
 
     /// Cancel a high-level file resource task and clean local temporary sidecars.
     pub fn cancel_file_resource_task(&self, task_id: String) -> FfiResult<()> {
         let inner = Arc::clone(&self.inner);
-        RUNTIME.block_on(
-            async move { convert_result(inner.cancel_file_resource_task(&task_id).await) },
-        )
+        self.executor().block_on(async move {
+            convert_result(inner.cancel_file_resource_task(&task_id).await)
+        })
     }
 
     /// Return a high-level file resource task JSON payload.
     pub fn get_file_resource_task_json(&self, task_id: String) -> FfiResult<String> {
         let inner = Arc::clone(&self.inner);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let task = convert_result(inner.get_file_resource_task(&task_id).await)?;
             to_json_string(&task)
         })
@@ -1391,7 +1410,7 @@ impl FileManager {
     /// Return all high-level file resource tasks as JSON.
     pub fn list_file_resource_tasks_json(&self) -> FfiResult<String> {
         let inner = Arc::clone(&self.inner);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let tasks = convert_result(inner.list_file_resource_tasks().await)?;
             to_json_string(&tasks)
         })
@@ -1403,7 +1422,7 @@ impl FileManager {
         task_id: String,
     ) -> FfiResult<Option<String>> {
         let inner = Arc::clone(&self.inner);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             convert_result(inner.get_file_resource_task_request_json(&task_id).await)
         })
     }
@@ -1411,15 +1430,16 @@ impl FileManager {
     /// Remove a high-level file resource task and its request snapshot.
     pub fn remove_file_resource_task(&self, task_id: String) -> FfiResult<()> {
         let inner = Arc::clone(&self.inner);
-        RUNTIME.block_on(
-            async move { convert_result(inner.remove_file_resource_task(&task_id).await) },
-        )
+        self.executor().block_on(async move {
+            convert_result(inner.remove_file_resource_task(&task_id).await)
+        })
     }
 
     /// Release a temporary usable file handle created by get_or_prepare_file_json.
     pub fn release_usable_file(&self, handle_id: String) -> FfiResult<()> {
         let inner = Arc::clone(&self.inner);
-        RUNTIME.block_on(async move { convert_result(inner.release_usable_file(&handle_id).await) })
+        self.executor()
+            .block_on(async move { convert_result(inner.release_usable_file(&handle_id).await) })
     }
 
     /// Return a usable media resource JSON payload by primary file_id.
@@ -1431,7 +1451,7 @@ impl FileManager {
     ) -> FfiResult<String> {
         let options = parse_typed_json_or_default::<CoreMediaAccessOptions>(options_json)?;
         let inner = Arc::clone(&self.inner);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let callback = progress_listener.map(|listener| ProgressListenerAdapter { listener });
             let media = convert_result(
                 inner
@@ -1450,7 +1470,7 @@ impl FileManager {
     ) -> FfiResult<String> {
         let options = parse_typed_json_or_default::<CoreMediaAccessOptions>(options_json)?;
         let inner = Arc::clone(&self.inner);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let task = convert_result(inner.enqueue_get_or_prepare_media(&file_id, options).await)?;
             to_json_string(&task)
         })
@@ -1466,7 +1486,7 @@ impl FileManager {
     ) -> FfiResult<String> {
         let options = parse_typed_json_or_default::<CoreVideoUploadOptions>(options_json)?;
         let inner = Arc::clone(&self.inner);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let callback = progress_listener.map(|listener| ProgressListenerAdapter { listener });
             let result = convert_result(
                 inner
@@ -1491,7 +1511,7 @@ impl FileManager {
     ) -> FfiResult<String> {
         let options = parse_typed_json_or_default::<CoreVideoUploadOptions>(options_json)?;
         let inner = Arc::clone(&self.inner);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let task = convert_result(
                 inner
                     .enqueue_prepare_and_upload_video_with_cover(
@@ -1514,7 +1534,7 @@ impl FileManager {
     ) -> FfiResult<String> {
         let options = parse_typed_json_or_default::<CoreVideoUploadOptions>(options_json)?;
         let inner = Arc::clone(&self.inner);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let callback = progress_listener.map(|listener| ProgressListenerAdapter { listener });
             let result = convert_result(
                 inner
@@ -1537,7 +1557,7 @@ impl FileManager {
     ) -> FfiResult<String> {
         let options = parse_typed_json_or_default::<CoreVideoUploadOptions>(options_json)?;
         let inner = Arc::clone(&self.inner);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let task = convert_result(
                 inner
                     .enqueue_prepare_and_upload_video_extracting_cover(
@@ -1555,7 +1575,7 @@ impl FileManager {
         #[cfg(not(target_arch = "wasm32"))]
         {
             let inner = Arc::clone(&self.inner);
-            RUNTIME.block_on(async move {
+            self.executor().block_on(async move {
                 if let Some(processor) = processor {
                     inner
                         .register_platform_media_processor(Arc::new(
@@ -1581,7 +1601,7 @@ impl FileManager {
         #[cfg(not(target_arch = "wasm32"))]
         {
             let inner = Arc::clone(&self.inner);
-            RUNTIME.block_on(async move {
+            self.executor().block_on(async move {
                 if let Some(processor) = processor {
                     inner
                         .register_platform_media_composition_processor(Arc::new(
@@ -1620,7 +1640,7 @@ impl FileManager {
         let operation_id = format!("upload:{}", uuid::Uuid::new_v4());
         let filename_for_meta = filename.clone();
 
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let callback = progress_listener.map(|listener| ProgressListenerAdapter { listener });
 
             // For now, ignore additional options as core doesn't support them yet
@@ -1699,7 +1719,7 @@ impl FileManager {
         let operation_id = format!("download:{}", uuid::Uuid::new_v4());
         let file_id_for_op = file_id.clone();
 
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let callback = progress_listener.map(|listener| ProgressListenerAdapter { listener });
             let request_start = std::time::Instant::now();
             let result = inner.download_file(&file_id, callback).await;
@@ -1765,7 +1785,7 @@ impl FileManager {
         filename: String,
     ) -> FfiResult<FileTransferTask> {
         let inner = Arc::clone(&self.inner);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             convert_result(
                 inner
                     .enqueue_upload_file(bytes::Bytes::from(file_data), &filename)
@@ -1778,7 +1798,7 @@ impl FileManager {
     /// Enqueue a download task and return immediately with task metadata.
     pub fn enqueue_download_file(&self, file_id: String) -> FfiResult<FileTransferTask> {
         let inner = Arc::clone(&self.inner);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             convert_result(inner.enqueue_download_file(&file_id).await).map(transfer_task_from_core)
         })
     }
@@ -1791,7 +1811,7 @@ impl FileManager {
         local_path: String,
     ) -> FfiResult<FileTransferTask> {
         let inner = Arc::clone(&self.inner);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             convert_result(
                 inner
                     .enqueue_download_file_to_path(&file_id, &local_path)
@@ -1804,61 +1824,70 @@ impl FileManager {
     /// Pause a transfer task.
     pub fn pause_transfer(&self, task_id: String) -> FfiResult<()> {
         let inner = Arc::clone(&self.inner);
-        RUNTIME.block_on(async move { convert_result(inner.pause_transfer(&task_id).await) })
+        self.executor()
+            .block_on(async move { convert_result(inner.pause_transfer(&task_id).await) })
     }
 
     /// Resume a transfer task.
     pub fn resume_transfer(&self, task_id: String) -> FfiResult<()> {
         let inner = Arc::clone(&self.inner);
-        RUNTIME.block_on(async move { convert_result(inner.resume_transfer(&task_id).await) })
+        self.executor()
+            .block_on(async move { convert_result(inner.resume_transfer(&task_id).await) })
     }
 
     /// Cancel a transfer task.
     pub fn cancel_transfer(&self, task_id: String) -> FfiResult<()> {
         let inner = Arc::clone(&self.inner);
-        RUNTIME.block_on(async move { convert_result(inner.cancel_transfer(&task_id).await) })
+        self.executor()
+            .block_on(async move { convert_result(inner.cancel_transfer(&task_id).await) })
     }
 
     /// Retry a transfer task.
     pub fn retry_transfer(&self, task_id: String) -> FfiResult<()> {
         let inner = Arc::clone(&self.inner);
-        RUNTIME.block_on(async move { convert_result(inner.retry_transfer(&task_id).await) })
+        self.executor()
+            .block_on(async move { convert_result(inner.retry_transfer(&task_id).await) })
     }
 
     /// Remove a non-running transfer task and release retained request context.
     pub fn remove_transfer(&self, task_id: String) -> FfiResult<()> {
         let inner = Arc::clone(&self.inner);
-        RUNTIME.block_on(async move { convert_result(inner.remove_transfer(&task_id).await) })
+        self.executor()
+            .block_on(async move { convert_result(inner.remove_transfer(&task_id).await) })
     }
 
     /// Pause all upload tasks.
     pub fn pause_all_uploads(&self) -> FfiResult<()> {
         let inner = Arc::clone(&self.inner);
-        RUNTIME.block_on(async move { convert_result(inner.pause_all_uploads().await) })
+        self.executor()
+            .block_on(async move { convert_result(inner.pause_all_uploads().await) })
     }
 
     /// Resume all upload tasks.
     pub fn resume_all_uploads(&self) -> FfiResult<()> {
         let inner = Arc::clone(&self.inner);
-        RUNTIME.block_on(async move { convert_result(inner.resume_all_uploads().await) })
+        self.executor()
+            .block_on(async move { convert_result(inner.resume_all_uploads().await) })
     }
 
     /// Pause all download tasks.
     pub fn pause_all_downloads(&self) -> FfiResult<()> {
         let inner = Arc::clone(&self.inner);
-        RUNTIME.block_on(async move { convert_result(inner.pause_all_downloads().await) })
+        self.executor()
+            .block_on(async move { convert_result(inner.pause_all_downloads().await) })
     }
 
     /// Resume all download tasks.
     pub fn resume_all_downloads(&self) -> FfiResult<()> {
         let inner = Arc::clone(&self.inner);
-        RUNTIME.block_on(async move { convert_result(inner.resume_all_downloads().await) })
+        self.executor()
+            .block_on(async move { convert_result(inner.resume_all_downloads().await) })
     }
 
     /// Get a transfer task snapshot.
     pub fn get_transfer_task(&self, task_id: String) -> FfiResult<FileTransferTask> {
         let inner = Arc::clone(&self.inner);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             convert_result(inner.get_transfer_task(&task_id).await).map(transfer_task_from_core)
         })
     }
@@ -1870,7 +1899,7 @@ impl FileManager {
         status: Option<FileTransferStatus>,
     ) -> Vec<FileTransferTask> {
         let inner = Arc::clone(&self.inner);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             inner
                 .list_transfer_tasks(
                     kind.map(transfer_kind_to_core),
@@ -1893,7 +1922,7 @@ impl FileManager {
         transfer_task_id: Option<String>,
     ) -> FfiResult<FileSendRecord> {
         let inner = Arc::clone(&self.inner);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             convert_result(
                 inner
                     .record_file_send(
@@ -1918,7 +1947,7 @@ impl FileManager {
         error_message: Option<String>,
     ) -> FfiResult<FileSendRecord> {
         let inner = Arc::clone(&self.inner);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             convert_result(
                 inner
                     .update_file_send_record_status(
@@ -1936,7 +1965,7 @@ impl FileManager {
     /// Get one file send record.
     pub fn get_file_send_record(&self, record_id: String) -> FfiResult<FileSendRecord> {
         let inner = Arc::clone(&self.inner);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             convert_result(inner.get_file_send_record(&record_id).await)
                 .map(file_send_record_from_core)
         })
@@ -1949,7 +1978,7 @@ impl FileManager {
         status: Option<String>,
     ) -> FfiResult<Vec<FileSendRecord>> {
         let inner = Arc::clone(&self.inner);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             convert_result(
                 inner
                     .list_file_send_records(file_id.as_deref(), status.as_deref())
@@ -1967,15 +1996,15 @@ impl FileManager {
     /// Remove one file send record.
     pub fn remove_file_send_record(&self, record_id: String) -> FfiResult<()> {
         let inner = Arc::clone(&self.inner);
-        RUNTIME.block_on(
-            async move { convert_result(inner.remove_file_send_record(&record_id).await) },
-        )
+        self.executor().block_on(async move {
+            convert_result(inner.remove_file_send_record(&record_id).await)
+        })
     }
 
     /// Remove all send records linked to a file_id.
     pub fn remove_file_send_records_for_file(&self, file_id: String) -> FfiResult<u64> {
         let inner = Arc::clone(&self.inner);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             convert_result(inner.remove_file_send_records_for_file(&file_id).await)
                 .map(|count| count as u64)
         })
@@ -1984,7 +2013,7 @@ impl FileManager {
     /// Set upload file-level concurrency.
     pub fn set_upload_concurrency(&self, max_uploads: u32) {
         let inner = Arc::clone(&self.inner);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             inner.set_upload_concurrency(max_uploads as usize).await;
         });
     }
@@ -1992,7 +2021,7 @@ impl FileManager {
     /// Set download file-level concurrency.
     pub fn set_download_concurrency(&self, max_downloads: u32) {
         let inner = Arc::clone(&self.inner);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             inner.set_download_concurrency(max_downloads as usize).await;
         });
     }
@@ -2018,7 +2047,7 @@ impl FileManager {
     ) -> FfiResult<()> {
         let inner = Arc::clone(&self.inner);
 
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let callback = progress_listener.map(|listener| ProgressListenerAdapter { listener });
 
             convert_result(inner.resume_upload(&upload_id, callback).await)
@@ -2051,7 +2080,7 @@ impl FileManager {
         #[cfg(not(target_arch = "wasm32"))]
         {
             let inner = Arc::clone(&self.inner);
-            return RUNTIME.block_on(async move {
+            return self.executor().block_on(async move {
                 let callback =
                     progress_listener.map(|listener| ProgressListenerAdapter { listener });
                 convert_result(
@@ -2066,7 +2095,7 @@ impl FileManager {
     /// Get resumable operations
     pub fn get_resumable_operations(&self) -> Vec<FileOperation> {
         let recent_operations = Arc::clone(&self.recent_operations);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             recent_operations
                 .read()
                 .await
@@ -2090,7 +2119,7 @@ impl FileManager {
 
         let inner = Arc::clone(&self.inner);
 
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let mut file_ids = Vec::new();
 
             for (data, filename) in files_data.into_iter().zip(filenames.into_iter()) {
@@ -2119,7 +2148,7 @@ impl FileManager {
     ) -> FfiResult<Vec<Vec<u8>>> {
         let inner = Arc::clone(&self.inner);
 
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let mut files_data = Vec::new();
 
             for file_id in file_ids {
@@ -2146,7 +2175,7 @@ impl FileManager {
         }
         let cached_files = Arc::clone(&self.cached_files);
         let synced_files = Arc::clone(&self.synced_files);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let mut cache = cached_files.write().await;
             let mut synced = synced_files.write().await;
             for file_id in file_ids {
@@ -2162,7 +2191,7 @@ impl FileManager {
         let inner = Arc::clone(&self.inner);
         let cached_files = Arc::clone(&self.cached_files);
         let synced_files = Arc::clone(&self.synced_files);
-        RUNTIME.spawn(async move {
+        self.executor().spawn(async move {
             let _ = inner.clear_cache().await;
             cached_files.write().await.clear();
             synced_files.write().await.clear();
@@ -2173,7 +2202,7 @@ impl FileManager {
     pub fn clear_cache_for_file(&self, file_id: String) {
         let cached_files = Arc::clone(&self.cached_files);
         let synced_files = Arc::clone(&self.synced_files);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             cached_files.write().await.remove(&file_id);
             synced_files.write().await.remove(&file_id);
         });
@@ -2182,7 +2211,8 @@ impl FileManager {
     /// Get current cache size
     pub fn get_cache_size(&self) -> u64 {
         let inner = Arc::clone(&self.inner);
-        RUNTIME.block_on(async move { inner.get_cache_size().await })
+        self.executor()
+            .block_on(async move { inner.get_cache_size().await })
     }
 
     /// Get cache limit
@@ -2203,7 +2233,7 @@ impl FileManager {
         let inner = Arc::clone(&self.inner);
         let cached_files = Arc::clone(&self.cached_files);
         let limit = self.cache_limit.load(Ordering::Relaxed);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let mut files = cached_files.write().await;
             let mut entries: Vec<(String, FileInfo)> = files
                 .iter()
@@ -2238,7 +2268,7 @@ impl FileManager {
         keep_recent_files: u32,
     ) -> FfiResult<()> {
         let inner = Arc::clone(&self.inner);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let policy = CoreFileCacheCleanupPolicy {
                 max_size_bytes,
                 target_size_bytes,
@@ -2253,7 +2283,7 @@ impl FileManager {
     /// Execute cache cleanup policy and return deleted file count.
     pub fn apply_cache_cleanup_policy(&self) -> FfiResult<u64> {
         let inner = Arc::clone(&self.inner);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let deleted = convert_result(inner.enforce_cache_cleanup_policy().await)?;
             Ok(deleted as u64)
         })
@@ -2262,7 +2292,7 @@ impl FileManager {
     /// Get rich cache statistics as JSON.
     pub fn get_cache_stats_report_json(&self) -> FfiResult<String> {
         let inner = Arc::clone(&self.inner);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let report = convert_result(inner.get_cache_stats_report().await)?;
             serde_json::to_string(&report).map_err(|_| crate::error::SdkError::SerializationError)
         })
@@ -2271,7 +2301,7 @@ impl FileManager {
     /// Reconcile cache index with physical cache files and return a JSON report.
     pub fn reconcile_cache_index_json(&self) -> FfiResult<String> {
         let inner = Arc::clone(&self.inner);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let report = convert_result(inner.reconcile_cache_index().await)?;
             serde_json::to_string(&report).map_err(|_| crate::error::SdkError::SerializationError)
         })
@@ -2288,7 +2318,7 @@ impl FileManager {
         limit: u32,
     ) -> FfiResult<String> {
         let inner = Arc::clone(&self.inner);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let query = CoreFileCacheSearchQuery {
                 keyword,
                 bucket,
@@ -2310,7 +2340,7 @@ impl FileManager {
     ) -> FfiResult<String> {
         let inner = Arc::clone(&self.inner);
         let variant = parse_file_variant_spec_json(variant_json)?;
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let handle = convert_result(inner.probe_cached_file(&file_id, variant).await)?;
             serde_json::to_string(&handle).map_err(|_| crate::error::SdkError::SerializationError)
         })
@@ -2325,7 +2355,7 @@ impl FileManager {
     ) -> FfiResult<String> {
         let inner = Arc::clone(&self.inner);
         let options = parse_cache_lookup_options_json(options_json)?;
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let callback = progress_listener.map(|listener| ProgressListenerAdapter { listener });
             let handle = convert_result(
                 inner
@@ -2348,7 +2378,7 @@ impl FileManager {
         let variant = parse_file_variant_spec_json(Some(variant_json))?
             .ok_or(crate::error::SdkError::InvalidInput)?;
         let options = parse_cache_lookup_options_json(options_json)?;
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let callback = progress_listener.map(|listener| ProgressListenerAdapter { listener });
             let handle = convert_result(
                 inner
@@ -2368,7 +2398,7 @@ impl FileManager {
         let inner = Arc::clone(&self.inner);
         let variant = parse_file_variant_spec_json(Some(variant_json))?
             .ok_or(crate::error::SdkError::InvalidInput)?;
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             convert_result(inner.remove_cached_variant(&file_id, variant).await)
         })
     }
@@ -2376,9 +2406,9 @@ impl FileManager {
     /// Remove the original cache entry and all derived variants for a source file.
     pub fn remove_cached_file_family(&self, file_id: String) -> FfiResult<()> {
         let inner = Arc::clone(&self.inner);
-        RUNTIME.block_on(
-            async move { convert_result(inner.remove_cached_file_family(&file_id).await) },
-        )
+        self.executor().block_on(async move {
+            convert_result(inner.remove_cached_file_family(&file_id).await)
+        })
     }
 
     /// Crop cached image by file_id and return local derived image path.
@@ -2389,7 +2419,7 @@ impl FileManager {
         target_height: u32,
     ) -> FfiResult<String> {
         let inner = Arc::clone(&self.inner);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             convert_result(
                 inner
                     .crop_cached_image(&file_id, target_width, target_height)
@@ -2401,7 +2431,7 @@ impl FileManager {
     /// Compress cached image by file_id and return local derived image path.
     pub fn compress_cached_image(&self, file_id: String, quality: u8) -> FfiResult<String> {
         let inner = Arc::clone(&self.inner);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             convert_result(inner.compress_cached_image(&file_id, quality).await)
         })
     }
@@ -2423,7 +2453,7 @@ impl FileManager {
         file_id_hint: Option<String>,
     ) -> FfiResult<String> {
         let inner = Arc::clone(&self.inner);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             convert_result(
                 inner
                     .import_local_media_file(&local_path, file_id_hint.as_deref())
@@ -2435,14 +2465,14 @@ impl FileManager {
     /// Probe cached media and return a task/result JSON payload.
     pub fn probe_cached_media_json(&self, file_id: String) -> FfiResult<String> {
         let inner = Arc::clone(&self.inner);
-        RUNTIME
+        self.executor()
             .block_on(async move { convert_result(inner.probe_cached_media_json(&file_id).await) })
     }
 
     /// Decode cached WebM first frame and return local PNG path.
     pub fn decode_cached_webm_first_frame_png(&self, file_id: String) -> FfiResult<String> {
         let inner = Arc::clone(&self.inner);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             convert_result(inner.decode_cached_webm_first_frame_png(&file_id).await)
         })
     }
@@ -2455,7 +2485,7 @@ impl FileManager {
         fallback_frame_interval_ms: u32,
     ) -> FfiResult<String> {
         let inner = Arc::clone(&self.inner);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             convert_result(
                 inner
                     .decode_cached_webm_frame_sequence_json(
@@ -2476,7 +2506,7 @@ impl FileManager {
         fallback_frame_interval_ms: u32,
     ) -> FfiResult<String> {
         let inner = Arc::clone(&self.inner);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             convert_result(
                 inner
                     .decode_cached_webm_rgba_frame_sequence_json(
@@ -2492,7 +2522,7 @@ impl FileManager {
     /// Enqueue a media task described by JSON.
     pub fn enqueue_media_task_json(&self, request_json: String) -> FfiResult<MediaTask> {
         let inner = Arc::clone(&self.inner);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             convert_result(inner.enqueue_media_task_json(&request_json).await)
                 .map(media_task_from_core)
         })
@@ -2510,7 +2540,7 @@ impl FileManager {
         progress_listener: Option<Arc<dyn ProgressListener>>,
     ) -> FfiResult<MediaTask> {
         let inner = Arc::clone(&self.inner);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let callback = progress_listener.map(|listener| ProgressListenerAdapter { listener });
             convert_result(
                 inner
@@ -2533,13 +2563,14 @@ impl FileManager {
     /// Return media task JSON by id.
     pub fn get_media_task_json(&self, task_id: String) -> FfiResult<String> {
         let inner = Arc::clone(&self.inner);
-        RUNTIME.block_on(async move { convert_result(inner.get_media_task_json(&task_id).await) })
+        self.executor()
+            .block_on(async move { convert_result(inner.get_media_task_json(&task_id).await) })
     }
 
     /// List media tasks as JSON by optional status string.
     pub fn list_media_tasks_json(&self, status: Option<String>) -> FfiResult<String> {
         let inner = Arc::clone(&self.inner);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             convert_result(inner.list_media_tasks_json(status.as_deref()).await)
         })
     }
@@ -2547,13 +2578,14 @@ impl FileManager {
     /// Cancel a queued/running media task.
     pub fn cancel_media_task(&self, task_id: String) -> FfiResult<()> {
         let inner = Arc::clone(&self.inner);
-        RUNTIME.block_on(async move { convert_result(inner.cancel_media_task(&task_id).await) })
+        self.executor()
+            .block_on(async move { convert_result(inner.cancel_media_task(&task_id).await) })
     }
 
     /// Get cached files
     pub fn get_cached_files(&self) -> Vec<FileInfo> {
         let cached_files = Arc::clone(&self.cached_files);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let mut files: Vec<FileInfo> = cached_files.read().await.values().cloned().collect();
             files.sort_by(|left, right| right.created_at.cmp(&left.created_at));
             files
@@ -2564,7 +2596,7 @@ impl FileManager {
     pub fn sync_with_server(&self) -> FfiResult<()> {
         let cached_files = Arc::clone(&self.cached_files);
         let synced_files = Arc::clone(&self.synced_files);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let file_ids: Vec<String> = cached_files.read().await.keys().cloned().collect();
             let mut synced = synced_files.write().await;
             for file_id in file_ids {
@@ -2578,7 +2610,7 @@ impl FileManager {
     pub fn sync_file(&self, file_id: String) -> FfiResult<()> {
         let cached_files = Arc::clone(&self.cached_files);
         let synced_files = Arc::clone(&self.synced_files);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             if cached_files.read().await.contains_key(&file_id) {
                 synced_files.write().await.insert(file_id);
                 Ok(())
@@ -2591,7 +2623,8 @@ impl FileManager {
     /// Check if file is synced
     pub fn is_file_synced(&self, file_id: String) -> bool {
         let synced_files = Arc::clone(&self.synced_files);
-        RUNTIME.block_on(async move { synced_files.read().await.contains(&file_id) })
+        self.executor()
+            .block_on(async move { synced_files.read().await.contains(&file_id) })
     }
 
     /// Get storage statistics
@@ -2599,7 +2632,7 @@ impl FileManager {
         let cached_files = Arc::clone(&self.cached_files);
         let total_size = self.total_capacity;
         let cache_size = self.get_cache_size();
-        let (used_size, file_count) = RUNTIME.block_on(async move {
+        let (used_size, file_count) = self.executor().block_on(async move {
             let files = cached_files.read().await;
             let used = files.values().map(|info| info.size).sum::<u64>();
             (used, files.len() as u32)
@@ -2625,7 +2658,7 @@ impl FileManager {
     /// Get network statistics
     pub fn get_network_stats(&self) -> NetworkStats {
         let network_state = Arc::clone(&self.network_state);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let state = network_state.lock().await;
             let average_response_time_ms = if state.response_samples == 0 {
                 0.0
@@ -2672,7 +2705,7 @@ impl FileManager {
     /// Set file operation listener
     pub fn set_file_operation_listener(&self, listener: Option<Arc<dyn FileOperationListener>>) {
         let operation_listener = self.operation_listener.clone();
-        RUNTIME.spawn(async move {
+        self.executor().spawn(async move {
             let mut guard = operation_listener.write().await;
             *guard = listener;
         });
@@ -2892,7 +2925,7 @@ mod tests {
             Arc::new(FileClient::new("http://127.0.0.1:1".to_string(), auth).expect("file client"));
         file_client.set_app_id(1).expect("set app_id");
         let transport = Arc::new(RecordingFileRpcTransport::new());
-        RUNTIME.block_on(async {
+        file_client.executor().block_on(async {
             file_client
                 .inner()
                 .set_protocol_client(mp_sdk_core::FileProtocolClient::with_transport(

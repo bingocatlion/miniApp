@@ -4,9 +4,25 @@
 //! in the FFI layer. It ensures proper async execution across different platforms
 //! with optimized configuration for FFI use cases.
 
+use mp_sdk_core::runtime::RuntimeHolder;
 use once_cell::sync::Lazy;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
+
+/// Shares one lazily created runtime among a binding instance and its child handles.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct InstanceRuntime(Arc<OnceLock<RuntimeHolder>>);
+
+impl InstanceRuntime {
+    /// Starts the runtime at the first operation, including for infallible constructors.
+    pub(crate) fn executor(&self) -> &tokio::runtime::Handle {
+        self.0
+            .get_or_init(|| {
+                RuntimeHolder::new(None).expect("failed to create SDK instance runtime")
+            })
+            .handle()
+    }
+}
 
 /// Shared Tokio runtime for FFI operations
 ///

@@ -7,7 +7,7 @@ use crate::messaging::{
     ffi_storage_layout, ffi_updates_storage_backend, parse_auth_json_token, parse_user_id,
     prepare_ffi_storage_dir, resolve_protocol_ws_url, TextAuthWsRpcTransport,
 };
-use crate::runtime::RUNTIME;
+use crate::runtime::InstanceRuntime;
 use mp_sdk_core as core;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -1327,6 +1327,7 @@ impl From<SdkConfig> for core::SdkConfig {
 /// Main SDK client wrapper
 #[derive(Debug)]
 pub struct SdkClient {
+    runtime: InstanceRuntime,
     inner: Arc<RwLock<Option<core::SdkClient>>>,
     config: Arc<RwLock<SdkConfig>>,
     initialized: Arc<RwLock<bool>>,
@@ -1342,6 +1343,11 @@ pub struct SdkClient {
 }
 
 impl SdkClient {
+    /// Returns the executor used by this instance.
+    fn executor(&self) -> &tokio::runtime::Handle {
+        self.runtime.executor()
+    }
+
     /// Create a new SDK client
     pub fn new(config: SdkConfig) -> Self {
         let default_features = [
@@ -1353,6 +1359,7 @@ impl SdkClient {
         .into_iter()
         .collect();
         Self {
+            runtime: InstanceRuntime::default(),
             inner: Arc::new(RwLock::new(None)),
             config: Arc::new(RwLock::new(config)),
             initialized: Arc::new(RwLock::new(false)),
@@ -1370,7 +1377,8 @@ impl SdkClient {
 
     fn get_lifecycle_state_snapshot(&self) -> SdkLifecycleState {
         let lifecycle_state = self.lifecycle_state.clone();
-        RUNTIME.block_on(async move { lifecycle_state.read().await.clone() })
+        self.executor()
+            .block_on(async move { lifecycle_state.read().await.clone() })
     }
 
     fn ensure_operation_allowed(&self) -> FfiResult<()> {
@@ -1412,7 +1420,7 @@ impl SdkClient {
         let initialized_at = self.initialized_at.clone();
         let network_state = self.network_state.clone();
 
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let config_snapshot = config.read().await.clone();
             let core_config = core::SdkConfig::from(config_snapshot);
             let request_start = std::time::Instant::now();
@@ -1438,7 +1446,7 @@ impl SdkClient {
             .store(true, Ordering::Relaxed);
         let lifecycle_state = self.lifecycle_state.clone();
         let hard_pause_task = self.hard_pause_task.clone();
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             if let Some(handle) = hard_pause_task.write().await.take() {
                 handle.abort();
             }
@@ -1455,7 +1463,7 @@ impl SdkClient {
     ) -> FfiResult<()> {
         if let Some(options_map) = options {
             let config = self.config.clone();
-            RUNTIME.block_on(async move {
+            self.executor().block_on(async move {
                 let mut guard = config.write().await;
                 apply_config_updates(&mut guard, &options_map)
             })?;
@@ -1472,7 +1480,7 @@ impl SdkClient {
         let update_listener = self.update_listener.clone();
         let callback_dispatch_enabled = self.callback_dispatch_enabled.clone();
 
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let inner_guard = inner.read().await;
             let client = inner_guard
                 .as_ref()
@@ -1507,7 +1515,7 @@ impl SdkClient {
     pub fn get_pending_requests_json(&self) -> FfiResult<String> {
         self.ensure_operation_allowed()?;
         let inner = self.inner.clone();
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let inner_guard = inner.read().await;
             let client = inner_guard
                 .as_ref()
@@ -1531,7 +1539,7 @@ impl SdkClient {
     ) -> FfiResult<P2pMailboxSyncSummary> {
         self.ensure_operation_allowed()?;
         let inner = self.inner.clone();
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let inner_guard = inner.read().await;
             let client = inner_guard
                 .as_ref()
@@ -1550,7 +1558,7 @@ impl SdkClient {
     pub fn trigger_updates_sync_once(&self) -> FfiResult<()> {
         self.ensure_operation_allowed()?;
         let inner = self.inner.clone();
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let inner_guard = inner.read().await;
             let client = inner_guard
                 .as_ref()
@@ -1568,7 +1576,7 @@ impl SdkClient {
     pub fn get_e2ee_metrics_snapshot(&self) -> FfiResult<core::sdk_api::SdkE2eeMetricsSnapshot> {
         self.ensure_operation_allowed()?;
         let inner = self.inner.clone();
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let inner_guard = inner.read().await;
             let client = inner_guard
                 .as_ref()
@@ -1585,7 +1593,7 @@ impl SdkClient {
     pub fn pending_request_count(&self) -> FfiResult<u64> {
         self.ensure_operation_allowed()?;
         let inner = self.inner.clone();
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let inner_guard = inner.read().await;
             let client = inner_guard
                 .as_ref()
@@ -1601,7 +1609,7 @@ impl SdkClient {
     pub fn retry_all_failed_requests(&self) -> FfiResult<u32> {
         self.ensure_operation_allowed()?;
         let inner = self.inner.clone();
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let inner_guard = inner.read().await;
             let client = inner_guard
                 .as_ref()
@@ -1617,7 +1625,7 @@ impl SdkClient {
     pub fn retry_failed_request(&self, local_request_id: i64) -> FfiResult<()> {
         self.ensure_operation_allowed()?;
         let inner = self.inner.clone();
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let inner_guard = inner.read().await;
             let client = inner_guard
                 .as_ref()
@@ -1633,7 +1641,7 @@ impl SdkClient {
     pub fn cancel_failed_request(&self, local_request_id: i64) -> FfiResult<()> {
         self.ensure_operation_allowed()?;
         let inner = self.inner.clone();
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let inner_guard = inner.read().await;
             let client = inner_guard
                 .as_ref()
@@ -1647,16 +1655,17 @@ impl SdkClient {
 
     /// Get the authentication manager
     pub fn get_auth_manager(&self) -> FfiResult<Arc<crate::auth::AuthManager>> {
+        let runtime = self.runtime.clone();
         let inner = self.inner.clone();
 
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let inner_guard = inner.read().await;
             let client = inner_guard.as_ref().ok_or(core::SdkError::NotInitialized)?;
 
             let auth_manager = client.auth_manager()?.clone();
 
             // Create FFI wrapper with proper initialization
-            let ffi_auth = crate::auth::AuthManager::from_core(auth_manager);
+            let ffi_auth = crate::auth::AuthManager::from_core_on_runtime(auth_manager, runtime);
 
             Ok(Arc::new(ffi_auth))
         })
@@ -1665,7 +1674,7 @@ impl SdkClient {
     /// Get the file manager
     pub fn get_file_manager(&self) -> FfiResult<Arc<crate::file::FileManager>> {
         let auth_manager = self.get_auth_manager()?;
-        let api_endpoint = RUNTIME.block_on(async {
+        let api_endpoint = self.executor().block_on(async {
             let config = self.config.read().await;
             config.api_endpoint.clone()
         });
@@ -1705,7 +1714,9 @@ impl SdkClient {
             parse_auth_json_token(&access_token)?.ok_or(crate::error::SdkError::InvalidInput)?;
         let endpoint = match server_url {
             Some(value) => value,
-            None => RUNTIME.block_on(async { self.config.read().await.api_endpoint.clone() }),
+            None => self
+                .executor()
+                .block_on(async { self.config.read().await.api_endpoint.clone() }),
         };
         let resolved_server_url = resolve_protocol_ws_url(&endpoint)?;
         prepare_ffi_storage_dir(storage_path.as_deref())?;
@@ -1714,7 +1725,7 @@ impl SdkClient {
 
         let inner = self.inner.clone();
         let auth_json = auth_json.to_string();
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let mut inner_guard = inner.write().await;
             let client = inner_guard
                 .as_mut()
@@ -1844,7 +1855,7 @@ impl SdkClient {
     pub fn is_ready(&self) -> bool {
         let inner = self.inner.clone();
 
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let inner_guard = inner.read().await;
             inner_guard
                 .as_ref()
@@ -1857,7 +1868,7 @@ impl SdkClient {
     pub fn is_initialized(&self) -> bool {
         let initialized = self.initialized.clone();
 
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let init_guard = initialized.read().await;
             *init_guard
         })
@@ -1875,7 +1886,7 @@ impl SdkClient {
         self.callback_dispatch_enabled
             .store(false, Ordering::Relaxed);
 
-        let result = RUNTIME.block_on(async move {
+        let result = self.executor().block_on(async move {
             if let Some(handle) = hard_pause_task.write().await.take() {
                 handle.abort();
             }
@@ -1922,13 +1933,14 @@ impl SdkClient {
     /// Get the current configuration
     pub fn get_config(&self) -> SdkConfig {
         let config = self.config.clone();
-        RUNTIME.block_on(async move { config.read().await.clone() })
+        self.executor()
+            .block_on(async move { config.read().await.clone() })
     }
 
     /// Update configuration
     pub fn update_config(&self, new_config: SdkConfig) -> FfiResult<()> {
         let config = self.config.clone();
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let mut guard = config.write().await;
             *guard = new_config;
         });
@@ -1943,7 +1955,7 @@ impl SdkClient {
     /// Update configuration partially
     pub fn update_config_partial(&self, config_updates: HashMap<String, String>) -> FfiResult<()> {
         let config = self.config.clone();
-        let changed = RUNTIME.block_on(async move {
+        let changed = self.executor().block_on(async move {
             let mut guard = config.write().await;
             apply_config_updates(&mut guard, &config_updates)
         })?;
@@ -1994,7 +2006,7 @@ impl SdkClient {
     pub fn drain_file_runtime_diagnostics(&self) -> FfiResult<Vec<FileRuntimeDiagnostic>> {
         self.ensure_operation_allowed()?;
         let inner = self.inner.clone();
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let inner_guard = inner.read().await;
             let client = inner_guard
                 .as_ref()
@@ -2023,6 +2035,7 @@ impl SdkClient {
 
     /// Enter app background with staged pause policy.
     pub fn on_app_background(&self) -> FfiResult<()> {
+        let executor = self.executor().clone();
         let lifecycle_state = self.lifecycle_state.clone();
         let lifecycle_policy = self.lifecycle_policy.clone();
         let hard_pause_task = self.hard_pause_task.clone();
@@ -2032,7 +2045,7 @@ impl SdkClient {
         let initialized_at = self.initialized_at.clone();
         let network_state = self.network_state.clone();
 
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             {
                 let state = lifecycle_state.read().await;
                 if matches!(
@@ -2061,7 +2074,7 @@ impl SdkClient {
                 let network_state_clone = network_state.clone();
                 let wait_secs = policy.soft_pause_window_secs.max(1);
 
-                let handle = RUNTIME.spawn(async move {
+                let handle = executor.spawn(async move {
                     tokio::time::sleep(Duration::from_secs(wait_secs)).await;
                     let should_hard_pause = {
                         let state = lifecycle_state_clone.read().await;
@@ -2098,7 +2111,7 @@ impl SdkClient {
         let lifecycle_policy = self.lifecycle_policy.clone();
         let hard_pause_task = self.hard_pause_task.clone();
 
-        let (was_hard_paused, should_auto_resume) = RUNTIME.block_on(async move {
+        let (was_hard_paused, should_auto_resume) = self.executor().block_on(async move {
             if let Some(handle) = hard_pause_task.write().await.take() {
                 handle.abort();
             }
@@ -2113,7 +2126,7 @@ impl SdkClient {
         if was_hard_paused && should_auto_resume && !self.is_initialized() {
             if let Err(err) = self.initialize() {
                 let lifecycle_state = self.lifecycle_state.clone();
-                RUNTIME.block_on(async move {
+                self.executor().block_on(async move {
                     *lifecycle_state.write().await = SdkLifecycleState::HardPaused;
                 });
                 return Err(err);
@@ -2123,7 +2136,7 @@ impl SdkClient {
         self.callback_dispatch_enabled
             .store(true, Ordering::Relaxed);
         let lifecycle_state = self.lifecycle_state.clone();
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             *lifecycle_state.write().await = SdkLifecycleState::Active;
         });
         Ok(())
@@ -2142,7 +2155,7 @@ impl SdkClient {
         auto_resume: bool,
     ) -> FfiResult<()> {
         let lifecycle_policy = self.lifecycle_policy.clone();
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let mut policy = lifecycle_policy.write().await;
             policy.soft_pause_window_secs = soft_pause_window_secs.max(1);
             policy.auto_hard_pause = auto_hard_pause;
@@ -2155,7 +2168,7 @@ impl SdkClient {
     pub fn kv_set(&self, key: String, value: Vec<u8>) -> FfiResult<()> {
         self.ensure_operation_allowed()?;
         let inner = self.inner.clone();
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let inner_guard = inner.read().await;
             let client = inner_guard
                 .as_ref()
@@ -2171,7 +2184,7 @@ impl SdkClient {
     pub fn kv_get(&self, key: String) -> FfiResult<Option<Vec<u8>>> {
         self.ensure_operation_allowed()?;
         let inner = self.inner.clone();
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let inner_guard = inner.read().await;
             let client = inner_guard
                 .as_ref()
@@ -2187,7 +2200,7 @@ impl SdkClient {
     pub fn kv_set_ttl(&self, key: String, ttl_secs: u64) -> FfiResult<()> {
         self.ensure_operation_allowed()?;
         let inner = self.inner.clone();
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let inner_guard = inner.read().await;
             let client = inner_guard
                 .as_ref()
@@ -2203,7 +2216,7 @@ impl SdkClient {
     pub fn kv_set_with_ttl(&self, key: String, value: Vec<u8>, ttl_secs: u64) -> FfiResult<()> {
         self.ensure_operation_allowed()?;
         let inner = self.inner.clone();
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let inner_guard = inner.read().await;
             let client = inner_guard
                 .as_ref()
@@ -2219,7 +2232,7 @@ impl SdkClient {
     pub fn kv_delete(&self, key: String) -> FfiResult<()> {
         self.ensure_operation_allowed()?;
         let inner = self.inner.clone();
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let inner_guard = inner.read().await;
             let client = inner_guard
                 .as_ref()
@@ -2260,7 +2273,7 @@ impl SdkClient {
     /// Get network statistics
     pub fn get_network_stats(&self) -> NetworkStats {
         let network_state = self.network_state.clone();
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let mut guard = network_state.write().await;
             if guard.last_activity_at == 0 {
                 guard.last_activity_at = now_ms();
@@ -2272,7 +2285,7 @@ impl SdkClient {
     /// Get performance metrics
     pub fn get_performance_metrics(&self) -> FfiResult<HashMap<String, String>> {
         let initialized_at = self.initialized_at.clone();
-        let uptime_ms = RUNTIME.block_on(async move {
+        let uptime_ms = self.executor().block_on(async move {
             initialized_at
                 .read()
                 .await
@@ -2294,7 +2307,7 @@ impl SdkClient {
     /// Get enabled features
     pub fn get_enabled_features(&self) -> Vec<String> {
         let enabled_features = self.enabled_features.clone();
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let mut features: Vec<String> = enabled_features.read().await.iter().cloned().collect();
             features.sort();
             features
@@ -2308,7 +2321,8 @@ impl SdkClient {
             return false;
         }
         let enabled_features = self.enabled_features.clone();
-        RUNTIME.block_on(async move { enabled_features.read().await.contains(&normalized) })
+        self.executor()
+            .block_on(async move { enabled_features.read().await.contains(&normalized) })
     }
 
     /// Enable feature
@@ -2318,7 +2332,7 @@ impl SdkClient {
             return Err(crate::error::SdkError::InvalidInput);
         }
         let enabled_features = self.enabled_features.clone();
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             enabled_features.write().await.insert(normalized);
         });
         Ok(())
@@ -2331,7 +2345,7 @@ impl SdkClient {
             return Err(crate::error::SdkError::InvalidInput);
         }
         let enabled_features = self.enabled_features.clone();
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             enabled_features.write().await.remove(&normalized);
         });
         Ok(())
@@ -2350,7 +2364,7 @@ impl SdkClient {
 
         let event_subscriptions = self.event_subscriptions.clone();
         let network_state = self.network_state.clone();
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             event_subscriptions.write().await.clear();
             *network_state.write().await = SdkNetworkState::default();
         });
@@ -2384,7 +2398,7 @@ impl SdkClient {
         let enabled_features = self.get_enabled_features();
         let event_subscriptions = {
             let event_subscriptions = self.event_subscriptions.clone();
-            RUNTIME.block_on(async move {
+            self.executor().block_on(async move {
                 event_subscriptions
                     .read()
                     .await
@@ -2421,7 +2435,7 @@ impl SdkClient {
         self.update_config(payload.config)?;
         let enabled_features = self.enabled_features.clone();
         let event_subscriptions = self.event_subscriptions.clone();
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             *enabled_features.write().await = payload.enabled_features.into_iter().collect();
             *event_subscriptions.write().await = payload
                 .event_subscriptions
@@ -2437,7 +2451,7 @@ impl SdkClient {
         let enabled_features = self.get_enabled_features();
         let event_subscriptions = {
             let event_subscriptions = self.event_subscriptions.clone();
-            RUNTIME.block_on(async move {
+            self.executor().block_on(async move {
                 event_subscriptions
                     .read()
                     .await
@@ -2467,7 +2481,7 @@ impl SdkClient {
         self.update_config(payload.config)?;
         let enabled_features = self.enabled_features.clone();
         let event_subscriptions = self.event_subscriptions.clone();
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             *enabled_features.write().await = payload.enabled_features.into_iter().collect();
             *event_subscriptions.write().await = payload
                 .event_subscriptions
@@ -2508,7 +2522,7 @@ impl SdkClient {
             return Err(crate::error::SdkError::InvalidInput);
         }
         let subscriptions = self.event_subscriptions.clone();
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             subscriptions
                 .write()
                 .await
@@ -2531,7 +2545,7 @@ impl SdkClient {
             return Err(crate::error::SdkError::InvalidInput);
         }
         let subscriptions = self.event_subscriptions.clone();
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let mut guard = subscriptions.write().await;
             if let Some(callbacks) = guard.get_mut(&normalized_event) {
                 callbacks.remove(&normalized_callback);
@@ -2573,7 +2587,7 @@ impl SdkClient {
         let request_start = std::time::Instant::now();
         let success = endpoint.starts_with("http://") || endpoint.starts_with("https://");
         let network_state = self.network_state.clone();
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             network_state.write().await.record_request(
                 endpoint.len() as u64,
                 0,
@@ -2600,6 +2614,34 @@ mod tests {
     use super::*;
     use mp_sdk_core::updates::{LocalMessage, SdkUpdate};
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    /// Hosted authentication and files share their SDK's executor across wrapper handles.
+    #[test]
+    fn should_scope_legacy_sdk_authentication_and_files_to_one_instance() {
+        let root = tempfile::tempdir().unwrap();
+        let mut config = SdkConfig::default();
+        config.allow_placeholder_rpc_transport = true;
+        config.storage_path = Some(root.path().join("first").display().to_string());
+        let first = SdkClient::new(config.clone());
+        config.storage_path = Some(root.path().join("second").display().to_string());
+        let second = SdkClient::new(config);
+        assert_ne!(first.executor().id(), second.executor().id());
+        first.initialize().unwrap();
+        second.initialize().unwrap();
+        let auth = first.get_auth_manager().unwrap();
+        let files = first.get_file_manager().unwrap();
+        assert_eq!(first.executor().id(), auth.executor().id());
+        assert_eq!(first.executor().id(), files.executor().id());
+
+        let task = first.executor().spawn(std::future::pending::<()>());
+        first.shutdown().unwrap();
+        drop(first);
+        drop(auth);
+        drop(files);
+        assert!(second.executor().block_on(task).unwrap_err().is_cancelled());
+        assert!(second.is_ready());
+        second.shutdown().unwrap();
+    }
 
     fn test_local_message(message_id: i64) -> LocalMessage {
         LocalMessage {

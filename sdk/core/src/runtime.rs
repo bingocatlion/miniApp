@@ -9,6 +9,7 @@ use tokio::runtime::{Handle, Runtime};
 use crate::{SdkError, SdkResult};
 
 /// Executor owned by one SDK instance or borrowed from its host.
+#[derive(Debug)]
 pub enum RuntimeHolder {
     /// Contains a dedicated native runtime.
     Owned(OwnedRuntime),
@@ -17,6 +18,7 @@ pub enum RuntimeHolder {
 }
 
 /// Shutdown state for a native runtime. The handle remains valid after shutdown begins.
+#[derive(Debug)]
 pub struct OwnedRuntime {
     handle: Handle,
     runtime: Mutex<Option<Runtime>>,

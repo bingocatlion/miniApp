@@ -684,3 +684,9 @@
 - 新增共享的 `RuntimeHolder`。Foundation 支持自建及注入运行时。原生 Wire2 `ImClient` 使用独立运行时处理连接、SQLite outbox 和 Dart 回调。
 - Foundation 4 项、原生 IM 绑定 149 项及 IM/P2P 绑定 158 项通过。验证释放一个 IM 实例后，另一个继续执行，以及 Dart 平台构造的失败回调由所属实例交付。 [回归记录](../bugfix/BugFix-20261129-native-im-runtime-isolation.md)
 - F6 3.1 继续跟踪旧版绑定中剩余的全局运行时调用，完成进度仍为 22/73。
+
+## 2026-11-29 · F6 3.1 旧版 SDK、认证和文件实例执行器
+
+- 旧版 `SdkClient`、认证和文件子对象共享所属实例的执行器。关闭并释放其中一个 SDK 及其子对象后，该执行器上的挂起任务取消，另一个 SDK 继续可用。 [回归记录](../bugfix/BugFix-20261129-legacy-sdk-runtime-ownership.md)
+- 原生 IM/P2P 绑定全量通过 159 项，覆盖认证、文件和 SQLite 目录隔离。
+- F6 3.1 剩余消息、P2P、兼容自由函数及旧运行时模块。绑定方法的异步导出继续由 3.3、3.4 跟踪。
