@@ -6,8 +6,10 @@ mod subscription;
 pub(crate) mod virtual_path;
 
 pub use events::BRIDGE_EVENTS;
-pub(crate) use subscription::ReadinessWatches;
+#[cfg(feature = "im")]
+pub use subscription::ImConnectionEvent;
 pub use subscription::{BridgeEvent, BridgeSubscription};
+pub(crate) use subscription::{BridgeStream, BridgeWatches};
 
 use std::sync::Arc;
 
@@ -69,6 +71,16 @@ fn event_spec(module: &str, event: Option<&str>) -> Option<&'static BridgeEventS
                 None => entry.stream,
             }
     })
+}
+
+/// Selects the event source for a module after its feature and capability gates pass.
+fn subscription_stream(module: &str) -> Result<BridgeStream, Rejection> {
+    match module {
+        "MPUpdate" => Ok(BridgeStream::Update),
+        #[cfg(feature = "im")]
+        "MPIM" => Ok(BridgeStream::Im),
+        _ => Err(Rejection::SurfaceDisabled("not_implemented")),
+    }
 }
 
 /// Determines whether the event's Cargo feature is included in this artifact.
@@ -339,16 +351,21 @@ impl MpSdk {
                     .ok_or_else(|| error(Rejection::SurfaceDisabled("launch_info_unavailable")))?;
                 serde_json::to_value(info).map_err(|_| error(Rejection::Unavailable))
             }
-            "MPUpdate.watch" => {
+            "MPUpdate.watch" | "MPIM.watch" => {
+                let stream = subscription_stream(entry.module).map_err(error)?;
+                if entry.module == "MPIM" && call.parameters.contains_key("session_id") {
+                    return Err(error(Rejection::SurfaceDisabled("not_implemented")));
+                }
                 let (session, watches) = self
-                    .bound_bridge_container(&call.policy.namespace, call.ticket)
+                    .bound_bridge_container(&call.policy.namespace, call.ticket, stream)
                     .map_err(|cause| BridgeError::from_sdk(cause, request_id))?;
                 let initial = session
                     .readiness()
                     .map_err(|cause| BridgeError::from_sdk(cause, request_id))?;
                 Ok(json!({"sub": watches.watch(initial)}))
             }
-            "MPUpdate.unwatch" => {
+            "MPUpdate.unwatch" | "MPIM.unwatch" => {
+                let stream = subscription_stream(entry.module).map_err(error)?;
                 let sub = call
                     .parameters
                     .get("sub")
@@ -356,7 +373,7 @@ impl MpSdk {
                     .filter(|sub| !sub.is_empty())
                     .ok_or_else(|| error(Rejection::InvalidField("sub")))?;
                 let (_, watches) = self
-                    .bound_bridge_container(&call.policy.namespace, call.ticket)
+                    .bound_bridge_container(&call.policy.namespace, call.ticket, stream)
                     .map_err(|cause| BridgeError::from_sdk(cause, request_id))?;
                 watches.unwatch(sub);
                 Ok(json!({}))
@@ -365,7 +382,7 @@ impl MpSdk {
         }
     }
 
-    /// Attaches the host's MPUpdate callback to the exact watch-authorized container.
+    /// Attaches a module callback to the exact watch-authorized container.
     pub fn bridge_subscribe(
         self: &Arc<Self>,
         module: &str,
@@ -380,8 +397,10 @@ impl MpSdk {
             .map_err(|cause| BridgeError::from_sdk(cause, None))?;
         verify_container(&policy.namespace, platform_app_id, None)?;
         authorize_event(module, None, &policy, None)?.require_handler(None)?;
+        let stream =
+            subscription_stream(module).map_err(|reason| BridgeError::new(reason, None))?;
         let (session, watches) = self
-            .bound_bridge_container(&policy.namespace, ticket)
+            .bound_bridge_container(&policy.namespace, ticket, stream)
             .map_err(|cause| BridgeError::from_sdk(cause, None))?;
         let source = session
             .subscribe_readiness()

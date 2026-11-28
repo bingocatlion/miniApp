@@ -257,6 +257,8 @@ while let Some(event) = events.next().await {
 
 失败：3800、3801、3802；E2EE 会话被租户禁用 → 1103。
 
+连接监听使用 `MPIM.watch {}`，对应 JS 的 `mp.im.onConnection`。宿主完成 `bind_app` 后，监听以 `{kind:"connection", state:"offline"}` 或当前的真实连接状态开始。Rust 宿主通过 `AppSession::im()` 开启连接，Web 宿主调用已绑定会话的 `connectIm()`。监听本身只观察该票据的连接。连接凭据兑换收到 3801 时，已建立的监听从 `MPIM.onEvent` 收到 `type:"error"` 和 `error_key:"error.im.session"`，`errMsg` 使用固定文案。含 `session_id` 的消息监听随会话授权接入。
+
 ### MPP2P `[C:p2p]`（仅 Native）
 
 | event | 请求 | 成功 |

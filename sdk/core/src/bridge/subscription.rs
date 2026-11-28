@@ -1,4 +1,4 @@
-//! Bounded delivery of readiness events owned by one bound container.
+//! Bounded delivery of module events owned by one bound container.
 
 use std::{collections::VecDeque, sync::Arc};
 
@@ -6,6 +6,8 @@ use serde::Serialize;
 use tokio::sync::watch;
 use uuid::Uuid;
 
+#[cfg(feature = "im")]
+use crate::readiness::ConnectionState;
 use crate::{
     lock::Mutex,
     readiness::{AccountState, ReadinessEvent, ReadinessSubscription, ReadinessVector},
@@ -13,7 +15,7 @@ use crate::{
 
 use super::Rejection;
 
-/// One packet for the host's `MPUpdate.onEvent` callback.
+/// One packet for a host module's `onEvent` callback.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum BridgeEvent {
@@ -23,7 +25,15 @@ pub enum BridgeEvent {
         seq: u64,
         payload: ReadinessEvent,
     },
-    /// An existing watch must recover after falling behind the host event source.
+    /// The connection state of this container's authenticated IM channel.
+    #[cfg(feature = "im")]
+    #[serde(rename = "event")]
+    ImConnection {
+        sub: String,
+        seq: u64,
+        payload: ImConnectionEvent,
+    },
+    /// A delivery or service failure on an existing watch.
     Error {
         sub: String,
         code: i32,
@@ -35,17 +45,90 @@ pub enum BridgeEvent {
     End { sub: String },
 }
 
+/// IM connection state emitted through `MPIM.onEvent`.
+#[cfg(feature = "im")]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ImConnectionEvent {
+    /// A snapshot of the connection axis for this launch ticket.
+    Connection { state: ConnectionState },
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum BridgeStream {
+    Update,
+    #[cfg(feature = "im")]
+    Im,
+}
+
+impl BridgeStream {
+    /// Returns the overflow message for the callback's registered module.
+    fn overflow_message(self) -> &'static str {
+        match self {
+            Self::Update => "MPUpdate.onEvent:fail event queue overflow",
+            #[cfg(feature = "im")]
+            Self::Im => "MPIM.onEvent:fail event queue overflow",
+        }
+    }
+}
+
+#[derive(Clone, PartialEq, Eq)]
+enum PendingEvent {
+    Readiness(ReadinessVector),
+    #[cfg(feature = "im")]
+    Connection(ConnectionState),
+    #[cfg(feature = "im")]
+    ImSessionDenied,
+}
+
+impl PendingEvent {
+    /// Combines progress within an account phase and keeps connection changes and errors ordered.
+    fn replaces(&self, older: &Self) -> bool {
+        matches!((self, older), (Self::Readiness(new), Self::Readiness(old)) if new.account == old.account)
+    }
+
+    /// Encodes the packet for one logical watch without reusing its sequence across modules.
+    fn deliver(self, sub: String, seq: &mut u64) -> BridgeEvent {
+        match self {
+            Self::Readiness(vector) => {
+                *seq += 1;
+                BridgeEvent::Event {
+                    sub,
+                    seq: *seq,
+                    payload: ReadinessEvent::Readiness { vector },
+                }
+            }
+            #[cfg(feature = "im")]
+            Self::Connection(state) => {
+                *seq += 1;
+                BridgeEvent::ImConnection {
+                    sub,
+                    seq: *seq,
+                    payload: ImConnectionEvent::Connection { state },
+                }
+            }
+            #[cfg(feature = "im")]
+            Self::ImSessionDenied => BridgeEvent::Error {
+                sub,
+                code: 3801,
+                error_key: "error.im.session",
+                err_msg: "MPIM.onEvent:fail IM session not allowed",
+            },
+        }
+    }
+}
+
 struct Watch {
     sub: String,
     seq: u64,
-    queue: ReadinessQueue,
+    queue: EventQueue,
 }
 
 const MAX_PENDING_EVENTS: usize = 256;
 
 #[derive(Default)]
-struct ReadinessQueue {
-    snapshots: VecDeque<ReadinessVector>,
+struct EventQueue {
+    pending: VecDeque<PendingEvent>,
     overflow: Overflow,
 }
 
@@ -57,48 +140,40 @@ enum Overflow {
     Reported,
 }
 
-impl ReadinessQueue {
+impl EventQueue {
     /// Coalesce progress in the last state while preserving ordered account transitions.
-    fn push(&mut self, vector: ReadinessVector) {
+    fn push(&mut self, event: PendingEvent) {
         if !matches!(self.overflow, Overflow::Clear) {
             return;
         }
-        if let Some(last) = self
-            .snapshots
-            .back_mut()
-            .filter(|last| last.account == vector.account)
-        {
-            *last = vector;
-        } else if self.snapshots.len() == MAX_PENDING_EVENTS {
-            self.snapshots = VecDeque::new();
+        if let Some(last) = self.pending.back_mut().filter(|last| event.replaces(last)) {
+            *last = event;
+        } else if self.pending.len() == MAX_PENDING_EVENTS {
+            self.pending = VecDeque::new();
             self.overflow = Overflow::Pending;
             tracing::debug!(
                 limit = MAX_PENDING_EVENTS,
                 "bridge watch event queue overflow"
             );
         } else {
-            self.snapshots.push_back(vector);
+            self.pending.push_back(event);
         }
     }
 
     /// Dequeue the next packet, reporting a single recovery signal for an overflowed watch.
-    fn pop(&mut self, sub: &str, seq: &mut u64) -> Option<BridgeEvent> {
+    fn pop(&mut self, stream: BridgeStream, sub: &str, seq: &mut u64) -> Option<BridgeEvent> {
         if matches!(self.overflow, Overflow::Pending) {
             self.overflow = Overflow::Reported;
             return Some(BridgeEvent::Error {
                 sub: sub.to_owned(),
                 code: 9015,
                 error_key: "sdk.event_overflow",
-                err_msg: "MPUpdate.onEvent:fail event queue overflow",
+                err_msg: stream.overflow_message(),
             });
         }
-        let vector = self.snapshots.pop_front()?;
-        *seq += 1;
-        Some(BridgeEvent::Event {
-            sub: sub.to_owned(),
-            seq: *seq,
-            payload: ReadinessEvent::Readiness { vector },
-        })
+        self.pending
+            .pop_front()
+            .map(|event| event.deliver(sub.to_owned(), seq))
     }
 }
 
@@ -111,24 +186,36 @@ struct Attachment {
 struct WatchState {
     attached: Option<Attachment>,
     watches: VecDeque<Watch>,
-    latest: Option<ReadinessVector>,
+    latest: Option<PendingEvent>,
     account: Option<AccountState>,
 }
 
 impl WatchState {
-    /// Update each watch from the same container snapshot while holding its registry lock.
-    fn publish(&mut self, mut vector: ReadinessVector) -> bool {
-        if let Some(account) = self.account {
-            vector.account = account;
-        }
-        if self.latest.as_ref() == Some(&vector) {
+    /// Publish the module's snapshot without changing the current account phase.
+    fn sample(&mut self, stream: BridgeStream, mut vector: ReadinessVector) -> bool {
+        let event = match stream {
+            BridgeStream::Update => {
+                if let Some(account) = self.account {
+                    vector.account = account;
+                }
+                PendingEvent::Readiness(vector)
+            }
+            #[cfg(feature = "im")]
+            BridgeStream::Im => PendingEvent::Connection(vector.connection),
+        };
+        if self.latest.as_ref() == Some(&event) {
             return false;
         }
-        for watch in &mut self.watches {
-            watch.queue.push(vector.clone());
-        }
-        self.latest = Some(vector);
+        self.enqueue(&event);
+        self.latest = Some(event);
         true
+    }
+
+    /// Adds an event only to the logical watches registered when it occurred.
+    fn enqueue(&mut self, event: &PendingEvent) {
+        for watch in &mut self.watches {
+            watch.queue.push(event.clone());
+        }
     }
 }
 
@@ -138,29 +225,28 @@ enum Poll {
     Closed,
 }
 
-/// All readiness watches owned by exactly one binding generation and ticket.
-pub(crate) struct ReadinessWatches {
+/// All watches for one module, binding generation and ticket.
+pub(crate) struct BridgeWatches {
+    stream: BridgeStream,
     state: Mutex<WatchState>,
     changed: watch::Sender<()>,
 }
 
-impl Default for ReadinessWatches {
+impl BridgeWatches {
     /// Starts an empty container registry with no attached host.
-    fn default() -> Self {
+    pub(crate) fn new(stream: BridgeStream) -> Self {
         Self {
+            stream,
             state: Mutex::new(WatchState::default()),
             changed: watch::Sender::new(()),
         }
     }
-}
-
-impl ReadinessWatches {
     /// Allocates one logical watch before the host attaches its callback.
     pub(super) fn watch(&self, initial: ReadinessVector) -> String {
         let sub = format!("w_{}", Uuid::now_v7());
         let mut state = self.state.lock();
-        state.publish(initial);
-        let mut queue = ReadinessQueue::default();
+        state.sample(self.stream, initial);
+        let mut queue = EventQueue::default();
         if let Some(latest) = &state.latest {
             queue.push(latest.clone());
         }
@@ -195,7 +281,7 @@ impl ReadinessWatches {
         }
         let id = Uuid::now_v7();
         state.attached = Some(Attachment { id, ended: false });
-        state.publish(initial);
+        state.sample(self.stream, initial);
         Ok(BridgeSubscription {
             id,
             source,
@@ -211,11 +297,19 @@ impl ReadinessWatches {
             return;
         }
         state.account = Some(account);
-        if let Some(latest) = state.latest.clone() {
-            if state.publish(latest) {
+        if let Some(PendingEvent::Readiness(latest)) = state.latest.clone() {
+            if state.sample(self.stream, latest) {
                 self.changed.send_replace(());
             }
         }
+    }
+
+    /// Reports a platform IM permission denial on existing connection watches.
+    #[cfg(feature = "im")]
+    pub(crate) fn publish_im_denied(&self) {
+        let mut state = self.state.lock();
+        state.enqueue(&PendingEvent::ImSessionDenied);
+        self.changed.send_replace(());
     }
 
     /// Applies the latest sampled progress to the active attachment.
@@ -226,7 +320,7 @@ impl ReadinessWatches {
             .as_ref()
             .is_some_and(|active| active.id == id && !active.ended)
         {
-            state.publish(vector);
+            state.sample(self.stream, vector);
         }
     }
 
@@ -260,7 +354,7 @@ impl ReadinessWatches {
             let Some(mut watch) = state.watches.pop_front() else {
                 break;
             };
-            let packet = watch.queue.pop(&watch.sub, &mut watch.seq);
+            let packet = watch.queue.pop(self.stream, &watch.sub, &mut watch.seq);
             state.watches.push_back(watch);
             if let Some(packet) = packet {
                 return Poll::Packet(packet);
@@ -285,11 +379,11 @@ impl ReadinessWatches {
     }
 }
 
-/// The one physical readiness stream for a bound container.
+/// The one physical stream for a module of a bound container.
 pub struct BridgeSubscription {
     id: Uuid,
     source: ReadinessSubscription,
-    watches: Arc<ReadinessWatches>,
+    watches: Arc<BridgeWatches>,
     changed: watch::Receiver<()>,
 }
 
@@ -348,7 +442,7 @@ mod tests {
     /// A full queue retains ordered account transitions and one latest progress entry per state.
     #[test]
     fn should_coalesce_progress_and_report_an_overflow_only_once() {
-        let mut queue = ReadinessQueue::default();
+        let mut queue = EventQueue::default();
         let snapshot = |index: usize, connection| ReadinessVector {
             account: if index % 2 == 0 {
                 AccountState::Binding
@@ -359,12 +453,18 @@ mod tests {
             ..ReadinessVector::default()
         };
         for index in 0..MAX_PENDING_EVENTS {
-            queue.push(snapshot(index, ConnectionState::Connecting));
-            queue.push(snapshot(index, ConnectionState::Online));
+            queue.push(PendingEvent::Readiness(snapshot(
+                index,
+                ConnectionState::Connecting,
+            )));
+            queue.push(PendingEvent::Readiness(snapshot(
+                index,
+                ConnectionState::Online,
+            )));
         }
         let mut seq = 0;
         assert_eq!(
-            queue.pop("w_fixture", &mut seq),
+            queue.pop(BridgeStream::Update, "w_fixture", &mut seq),
             Some(BridgeEvent::Event {
                 sub: "w_fixture".into(),
                 seq: 1,
@@ -373,8 +473,14 @@ mod tests {
                 },
             })
         );
-        queue.push(snapshot(MAX_PENDING_EVENTS, ConnectionState::Offline));
-        queue.push(snapshot(MAX_PENDING_EVENTS + 1, ConnectionState::Offline));
+        queue.push(PendingEvent::Readiness(snapshot(
+            MAX_PENDING_EVENTS,
+            ConnectionState::Offline,
+        )));
+        queue.push(PendingEvent::Readiness(snapshot(
+            MAX_PENDING_EVENTS + 1,
+            ConnectionState::Offline,
+        )));
         let catalog: Value =
             serde_json::from_str(include_str!("../../../tests/bridge-fixtures/catalog.json"))
                 .unwrap();
@@ -387,11 +493,14 @@ mod tests {
             .clone();
         expected["errMsg"] = json!("MPUpdate.onEvent:fail event queue overflow");
         assert_eq!(
-            serde_json::to_value(queue.pop("w_fixture", &mut seq)).unwrap(),
+            serde_json::to_value(queue.pop(BridgeStream::Update, "w_fixture", &mut seq)).unwrap(),
             expected
         );
-        queue.push(snapshot(0, ConnectionState::Connecting));
-        assert_eq!(queue.pop("w_fixture", &mut seq), None);
+        queue.push(PendingEvent::Readiness(snapshot(
+            0,
+            ConnectionState::Connecting,
+        )));
+        assert_eq!(queue.pop(BridgeStream::Update, "w_fixture", &mut seq), None);
         assert_eq!(seq, 1);
     }
 
@@ -404,7 +513,7 @@ mod tests {
         ) {
             use std::collections::HashSet;
 
-            let registry = ReadinessWatches::default();
+            let registry = BridgeWatches::new(BridgeStream::Update);
             let mut issued = Vec::new();
             let mut live = HashSet::new();
             for (create, index) in operations {

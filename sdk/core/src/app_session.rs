@@ -254,7 +254,9 @@ struct BoundApp {
 struct BoundContainer {
     ticket: tokio_util::sync::CancellationToken,
     expires: chrono::DateTime<chrono::Utc>,
-    watches: Arc<crate::bridge::ReadinessWatches>,
+    watches: Arc<crate::bridge::BridgeWatches>,
+    #[cfg(feature = "im")]
+    im_watches: Arc<crate::bridge::BridgeWatches>,
 }
 
 impl Drop for BoundApp {
@@ -384,7 +386,13 @@ impl ApplicationBindings {
             .or_insert_with(|| BoundContainer {
                 ticket,
                 expires,
-                watches: Arc::new(crate::bridge::ReadinessWatches::default()),
+                watches: Arc::new(crate::bridge::BridgeWatches::new(
+                    crate::bridge::BridgeStream::Update,
+                )),
+                #[cfg(feature = "im")]
+                im_watches: Arc::new(crate::bridge::BridgeWatches::new(
+                    crate::bridge::BridgeStream::Im,
+                )),
             });
         Ok(binding.epoch)
     }
@@ -456,6 +464,10 @@ impl ApplicationBindings {
             .ok_or_else(inactive_session)?;
         binding.im.retain(|_, slot| slot.is_admitted());
         let lifetime = binding.closed.clone();
+        let container = binding
+            .containers
+            .get(&session.ticket)
+            .ok_or_else(inactive_session)?;
         Ok(binding
             .im
             .entry(session.ticket)
@@ -465,6 +477,7 @@ impl ApplicationBindings {
                     ticket,
                     expires,
                     session.ticket,
+                    container.im_watches.clone(),
                 ))
             })
             .clone())
@@ -540,7 +553,8 @@ impl MpSdk {
         self: &Arc<Self>,
         namespace: &AppNamespace,
         ticket: [u8; 32],
-    ) -> SdkResult<(AppSession, Arc<crate::bridge::ReadinessWatches>)> {
+        stream: crate::bridge::BridgeStream,
+    ) -> SdkResult<(AppSession, Arc<crate::bridge::BridgeWatches>)> {
         let state = self
             .bindings
             .state
@@ -567,7 +581,11 @@ impl MpSdk {
                 epoch: binding.epoch,
                 ticket,
             },
-            container.watches.clone(),
+            match stream {
+                crate::bridge::BridgeStream::Update => container.watches.clone(),
+                #[cfg(feature = "im")]
+                crate::bridge::BridgeStream::Im => container.im_watches.clone(),
+            },
         ))
     }
 

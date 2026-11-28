@@ -165,22 +165,24 @@ impl AppBindingFixture {
 
     /// Configure the SDK with the same virtual scheme as its fixture host.
     async fn with_virtual_file_prefix(prefix: &str) -> Self {
+        Self::with_builder(|builder| builder.virtual_file_prefix(prefix)).await
+    }
+
+    /// Applies optional host features before building the SDK.
+    async fn with_builder(configure: impl FnOnce(MpSdkBuilder) -> MpSdkBuilder) -> Self {
         let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let host = GeneratedHostKey::generate().unwrap();
         let signing_key = derive_sign_key(&host.host_key, &host.secret);
         let signer = Arc::new(TestSigner(SigningKey::from_bytes(&[41; 32])));
         let temp = tempfile::tempdir().unwrap();
-        let sdk = MpSdkBuilder::new(MpConfig {
+        let builder = MpSdkBuilder::new(MpConfig {
             host_key: host.host_key.clone(),
             host_secret: host.secret.clone(),
             base_url: format!("http://{}", server.local_addr().unwrap()),
             storage_root: temp.path().join("instance"),
         })
-        .device("application-fixture", "ios", signer.clone())
-        .virtual_file_prefix(prefix)
-        .build()
-        .await
-        .unwrap();
+        .device("application-fixture", "ios", signer.clone());
+        let sdk = configure(builder).build().await.unwrap();
         Self {
             server,
             sdk,
@@ -1312,6 +1314,94 @@ async fn should_deliver_readiness_overflow_and_resume_on_the_same_host_callback(
     })
     .await
     .expect("bridge events should arrive and release the closed ticket");
+}
+
+/// A real credentials denial is sent to the IM stream for its originating launch only.
+#[cfg(all(feature = "updates", feature = "im"))]
+#[tokio::test]
+async fn should_deliver_im_credentials_denial_only_to_the_originating_connection_watch() {
+    use mp_sdk_core::app_session::BindOptions;
+
+    let fixture =
+        AppBindingFixture::with_builder(|builder| builder.im_wire2("mp_fixture", [24; 32])).await;
+    let first = fixture.authorize(true).await;
+    let second = fixture.authorize(false).await;
+    let device = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+    let bind = |ticket| {
+        fixture.sdk.bind_app(
+            &fixture.app_id,
+            BindOptions {
+                launch_ticket: ticket,
+                host_user_token: Some(fixture.host_user.expose()),
+            },
+        )
+    };
+    let call = |event: &str, ticket: &str, args: Value| {
+        let mut request = args;
+        request["__mp"] =
+            json!({"v":1,"appId":fixture.app_id,"ticket":ticket,"rid":uuid::Uuid::now_v7()});
+        fixture
+            .sdk
+            .bridge_invoke("MPIM", event, &request.to_string(), Some(&fixture.app_id))
+    };
+    let watch = |ticket| call("MPIM.watch", ticket, json!({}));
+
+    tokio::time::timeout(Duration::from_secs(5), async {
+        let ((), bound) = tokio::join!(fixture.reply_to_binding("200 OK", json!({"code":0,"data":{
+            "device_session":device.expose(), "expires_in":86400, "user_ref":fixture.user_ref
+        }})), bind(&first));
+        let bound = bound.unwrap();
+        bind(&second).await.unwrap();
+
+        let active = watch(&first).unwrap()["sub"].as_str().unwrap().to_owned();
+        let other = watch(&second).unwrap()["sub"].as_str().unwrap().to_owned();
+        let attach = |ticket| fixture.sdk.bridge_subscribe("MPIM", ticket, Some(&fixture.app_id)).unwrap();
+        let mut stream = attach(&first);
+        let mut foreign_stream = attach(&second);
+        for (stream, sub) in [(&mut stream, &active), (&mut foreign_stream, &other)] {
+            assert_eq!(serde_json::to_value(stream.next().await).unwrap(), json!({
+                "type":"event", "sub":sub, "seq":1, "payload":{"kind":"connection", "state":"offline"}
+            }));
+        }
+        call("MPIM.unwatch", &second, json!({"sub":active})).unwrap();
+
+        let code = OpaqueToken::generate(TokenPrefix::AuthorizationCode).unwrap();
+        let access = OpaqueToken::generate(TokenPrefix::AccessToken).unwrap();
+        let auth = async {
+            let (mut wire, headers, bytes) = read_request(&fixture.server, "/oauth2/authorize").await;
+            assert!(headers["authorization"] == format!("Device {}", device.expose()));
+            let body: Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(body["scope"], "im.session");
+            reply(&mut wire, "200 OK", json!({"code":0,"data":{
+                "status":"code", "code":code.expose(), "expires_in":60
+            }})).await;
+            let (mut wire, headers, bytes) = read_request(&fixture.server, "/oauth2/token").await;
+            assert!(headers["authorization"] == format!("Device {}", device.expose()));
+            let fields: HashMap<_, _> = url::form_urlencoded::parse(&bytes).into_owned().collect();
+            assert!(fields["code"] == code.expose());
+            assert_eq!(body["code_challenge"], URL_SAFE_NO_PAD.encode(Sha256::digest(&fields["code_verifier"])));
+            reply(&mut wire, "200 OK", json!({"access_token":access.expose(),"token_type":"Bearer","scope":"im.session","expires_in":900})).await;
+
+            let (mut wire, headers, _) = read_request(&fixture.server, "/oauth2/im:credentials").await;
+            assert!(headers["authorization"] == format!("Bearer {}", access.expose()));
+            assert!(headers["x-device-session"] == device.expose());
+            let mut proof_input = b"mp-im:wire2-device-key:v1\0".to_vec();
+            proof_input.extend(device.hash());
+            proof_input.extend(hex::decode(&headers["x-wire2-device-key"]).unwrap());
+            let proof = Signature::from_slice(&hex::decode(&headers["x-wire2-device-proof"]).unwrap()).unwrap();
+            fixture.signer.0.verifying_key().verify_strict(&proof_input, &proof).unwrap();
+            reply(&mut wire, "403 Forbidden", json!({"code":3801,"error_key":"error.im.session","message":"private fixture denial"})).await;
+        };
+        let ((), denied) = tokio::join!(auth, bound.im());
+        assert_eq!(denied.err().unwrap().error_code(), 3801);
+        assert_eq!(serde_json::to_value(stream.next().await).unwrap(), json!({
+            "type":"error", "sub":active, "code":3801,"error_key":"error.im.session",
+            "errMsg":"MPIM.onEvent:fail IM session not allowed"
+        }));
+        assert!(tokio::time::timeout(Duration::from_millis(25), foreign_stream.next()).await.is_err());
+        fixture.sdk.close_launch_ticket(&first, &fixture.app_id).unwrap();
+        assert_eq!(serde_json::to_value(stream.next().await).unwrap(), json!({"type":"end","sub":active}));
+    }).await.expect("IM stream and fixture should settle");
 }
 
 /// Concurrent binds share one device proof and return one application generation.

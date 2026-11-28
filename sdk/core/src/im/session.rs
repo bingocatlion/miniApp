@@ -231,6 +231,7 @@ impl AppSession {
             tokens,
             signer,
             lease: slot.lease.clone(),
+            watches: slot.watches.clone(),
         });
         let lease = slot.lease.clone();
         let aborted = CancellationToken::new();
@@ -550,6 +551,7 @@ struct BoundImExchange {
     tokens: AppTokenProvider,
     signer: Arc<dyn DeviceSigner>,
     lease: ImLease,
+    watches: Arc<crate::bridge::BridgeWatches>,
 }
 
 impl BoundImExchange {
@@ -565,7 +567,7 @@ impl BoundImExchange {
                 .map_err(im_error)?;
             source.lease.check().map_err(im_error)?;
             let signer = &source.signer;
-            source
+            let outcome = source
                 .provider
                 .exchange(
                     receipt.device_session().token(),
@@ -573,7 +575,13 @@ impl BoundImExchange {
                     &source.config.noise,
                     |proof| async move { signer.sign(&proof).await.map_err(im_error) },
                 )
-                .await
+                .await;
+            if matches!(&outcome, Err(ImError::Api { code: 3801, .. }))
+                && source.lease.check().is_ok()
+            {
+                source.watches.publish_im_denied();
+            }
+            outcome
         })
     }
 }
@@ -585,6 +593,7 @@ pub(crate) struct ImSlot {
     opening: AtomicBool,
     owned: crate::lock::Mutex<Option<Arc<AppImSession>>>,
     changed: watch::Sender<()>,
+    watches: Arc<crate::bridge::BridgeWatches>,
 }
 
 impl ImSlot {
@@ -594,6 +603,7 @@ impl ImSlot {
         ticket: CancellationToken,
         expires: DateTime<Utc>,
         container: [u8; 32],
+        watches: Arc<crate::bridge::BridgeWatches>,
     ) -> Self {
         Self {
             lease: ImLease {
@@ -604,6 +614,7 @@ impl ImSlot {
             opening: AtomicBool::new(false),
             owned: crate::lock::Mutex::new(None),
             changed: watch::Sender::new(()),
+            watches,
         }
     }
 
@@ -729,6 +740,9 @@ mod tests {
             CancellationToken::new(),
             crate::time::utc_now() + chrono::Duration::minutes(1),
             [0; 32],
+            Arc::new(crate::bridge::BridgeWatches::new(
+                crate::bridge::BridgeStream::Im,
+            )),
         );
         let mut changes = slot.subscribe_readiness();
         let abort = CancellationToken::new();

@@ -54,14 +54,56 @@ async function invokeWorker(worker, entries) {
 }
 
 /** Waits for the requested number of stream packets without touching the native callback. */
-async function workerPackets(worker, count) {
-  return worker.evaluate(async count => {
+async function workerPackets(worker, count, code) {
+  return worker.evaluate(async ({ count, code }) => {
     const start = Date.now()
-    while (globalThis.bridgeFixturePackets.length < count && Date.now() - start < 5_000) {
+    const pending = () => globalThis.bridgeFixturePackets.length < count
+      || (code !== undefined && !globalThis.bridgeFixturePackets.some(packet => packet.code === code))
+    while (pending() && Date.now() - start < 5_000) {
       await new Promise(resolve => setTimeout(resolve, 20))
     }
     return globalThis.bridgeFixturePackets
-  }, count)
+  }, { count, code })
+}
+
+/** Verifies BR-10 through the worker and a real WASM connection attempt. */
+export async function verifyImConnectionStream(page, { appId, ticket, hostUser }) {
+  const catalog = loadCatalog()
+  const worker = serviceWorker(page)
+  const envelope = { ...catalog.envelope, appId, ticket }
+  const watch = { module: 'MPIM', name: 'MPIM.watch', request: { __mp: envelope } }
+  assert.deepEqual(await invokeWorker(worker, [watch]), [
+    { failure: fixtureFailure(catalog, 'account_not_bound', watch.name) },
+  ])
+  await page.evaluate(async ({ appId, ticket, hostUser }) => {
+    const { sdk } = await window.hostReady
+    window.boundFixture = await sdk.bindApp(appId, ticket, hostUser)
+  }, { appId, ticket, hostUser })
+  const [started] = await invokeWorker(worker, [watch])
+  const sub = started.success?.sub
+  assert.match(sub ?? '', /^w_/)
+  await worker.evaluate(() => {
+    globalThis.bridgeFixturePackets = []
+    globalThis.wx.extOnBridge({ module: 'MPIM', event: 'onEvent',
+      callBack: packet => globalThis.bridgeFixturePackets.push(packet) })
+  })
+  const stream = catalog.modules.find(module => module.module === 'MPIM').events.find(event => event.event === 'onEvent')
+  assert.deepEqual(await workerPackets(worker, 1), [{ ...stream.success, sub }])
+  const directError = await page.evaluate(async () => {
+    try {
+      await window.boundFixture.connectIm()
+      return null
+    } catch (error) {
+      return error.code
+    }
+  })
+  assert.equal(directError, 3801)
+  const packets = await workerPackets(worker, 2, 3801)
+  assert.ok(packets.some(packet => packet.type === 'event' && packet.payload.state === 'connecting'))
+  const fixture = catalog.failures.find(failure => failure.name === 'im_session_not_allowed').result
+  assert.deepEqual(packets.filter(packet => packet.type === 'error'), [{ ...fixture, sub }])
+  const unwatch = { module: 'MPIM', name: 'MPIM.unwatch', request: { __mp: envelope, sub } }
+  assert.deepEqual(await invokeWorker(worker, [unwatch, unwatch]), [{ success: {} }, { success: {} }])
 }
 
 /** Verifies watch, onEvent, idempotent unwatch, and scoping of the terminal event. */

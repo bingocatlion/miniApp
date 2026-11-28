@@ -409,3 +409,8 @@
 
 - RED 在有界入队桩失败。GREEN 后账号转换按序进入 `MPUpdate` 订阅，进度可合并。签名绑定合约验证 256 条容量边界、单次 9015、原回调重建和票据关闭后的结束。随机操作验证 watch 守恒。重新构建的 WASM 通过三项 Chrome 回归。
 - F7 5.6 继续跟踪其他模块生产者和 3801 流内错误。 [回归记录](../bugfix/BugFix-20261128-readiness-subscription-overflow.md)
+
+## 2026-11-28 · F7 5.6 BR-10 IM 连接监听
+
+- RED 在已绑定容器调用 `MPIM.watch {}` 时返回 9012。GREEN 后监听取得连接初值，平台拒绝凭据时，当前票据通过 `MPIM.onEvent` 收到结构化 3801。原生合同验证第二张票据保持隔离。真实 Chrome 和 Dimina worker 验证未绑定的 9011 走一次性失败回调、已订阅的 3801 走流内回调。
+- 会话消息与其他模块的事件接线继续由 F7 5.6 跟踪。 [回归记录](../bugfix/BugFix-20261128-im-bridge-credential-denial.md)

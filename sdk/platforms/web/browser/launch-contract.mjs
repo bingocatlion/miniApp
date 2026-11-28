@@ -1,20 +1,21 @@
 import assert from 'node:assert/strict'
-import { createPublicKey, randomBytes, verify } from 'node:crypto'
+import { createHash, createPublicKey, randomBytes, verify } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { basename, join } from 'node:path'
 import { test } from 'node:test'
 import { chromium } from 'playwright-core'
-import { verifyBridgeCatalog, verifyLegacyLaunchBridge, verifyPublicSdk, verifyUnboundBridge } from './bridge-catalog.mjs'
+import { verifyBridgeCatalog, verifyImConnectionStream, verifyLegacyLaunchBridge, verifyPublicSdk, verifyUnboundBridge } from './bridge-catalog.mjs'
 
 const appId = 'mp_app_01K99YKXYVF3ER0CQ2VP4SH0ZZ'
 const selector = 'demo_app'
 const sdkPath = process.env.MP_TEST_WASM_HOST_PKG
+const imSdkPath = process.env.MP_TEST_WASM_IM_PKG
 const diminaPath = process.env.MP_TEST_DIMINA_DIST
 const appPath = process.env.MP_TEST_DIMINA_APP
 const mittPath = process.env.MP_TEST_DIMINA_MITT
 
-const hostPage = virtualFilePrefix => `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/dimina/index.css">
+const hostPage = (virtualFilePrefix, imCredentialsFixture) => `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/dimina/index.css">
 <div id="mount"></div><script type="importmap">{"imports":{"mitt":"/dimina/mitt.mjs"}}</script>
 <script type="module">
   import { createContainer } from '/dimina/index.js'
@@ -26,6 +27,7 @@ const hostPage = virtualFilePrefix => `<!doctype html><meta charset="utf-8"><lin
     config: {
       hostKey: 'hk_' + 'A'.repeat(24), hostSecret: 'A'.repeat(43), baseUrl: location.origin,
       storageRoot: 'launch-test', deviceId: 'chromium-fixture', virtualFilePrefix,
+      ${imCredentialsFixture ? "im: {wireAppRef: 'mp_fixture', noisePrivateKey: new Uint8Array(32).fill(24)}," : ''}
     },
     ports: {
       devicePublicKey: new Uint8Array(await crypto.subtle.exportKey('raw', publicKey)),
@@ -41,11 +43,13 @@ const framePage = `<!doctype html><meta charset="utf-8"><link rel="stylesheet" h
 <script type="module" src="/dimina/pageFrame.js"></script>`
 
 /** Serves a signed-request fixture, the generated SDK, and actual dimina worker and rendering assets. */
-async function fixtureServer(capabilities = [], virtualFilePrefix = 'difile://') {
+async function fixtureServer(capabilities = [], virtualFilePrefix = 'difile://', imPackage) {
   const ticket = `mplt_${randomBytes(32).toString('base64url')}`
   const manifest = `mpmt_${randomBytes(32).toString('base64url')}`
   const hostUser = `mphu_${randomBytes(32).toString('base64url')}`
   const deviceSession = `mpdv_${randomBytes(32).toString('base64url')}`
+  const authorizationCode = `mpac_${randomBytes(32).toString('base64url')}`
+  const accessToken = `mpat_${randomBytes(32).toString('base64url')}`
   const challenge = randomBytes(32)
   let devicePublicKey
   const now = Date.now()
@@ -63,8 +67,8 @@ async function fixtureServer(capabilities = [], virtualFilePrefix = 'difile://')
     ['/sdk/launch.js', new URL('../dist/launch.js', import.meta.url)],
     ['/sdk/bridgeEvents.js', new URL('../dist/bridgeEvents.js', import.meta.url)],
     ...Array.from(miniappEntries, entry => [`/sdk/miniapp/${basename(entry)}`, new URL(entry, miniappRoot)]),
-    ['/wasm/mp_sdk_wasm.js', join(sdkPath, 'mp_sdk_wasm.js')],
-    ['/wasm/mp_sdk_wasm_bg.wasm', join(sdkPath, 'mp_sdk_wasm_bg.wasm')],
+    ['/wasm/mp_sdk_wasm.js', join(imPackage ?? sdkPath, 'mp_sdk_wasm.js')],
+    ['/wasm/mp_sdk_wasm_bg.wasm', join(imPackage ?? sdkPath, 'mp_sdk_wasm_bg.wasm')],
   ])
   for (const name of ['app-config.json', 'app.css', 'logic.js', 'pages_index.js', 'pages_index.css']) {
     const item = `${appId}/main/${name}`
@@ -73,6 +77,7 @@ async function fixtureServer(capabilities = [], virtualFilePrefix = 'difile://')
   const observed = []
   let refusal
   let legacyTicket
+  let pkceChallenge
   let origin
   const server = createServer(async (request, response) => {
     const url = new URL(request.url, origin)
@@ -80,7 +85,40 @@ async function fixtureServer(capabilities = [], virtualFilePrefix = 'difile://')
       .end(JSON.stringify({ code: 0, data }))
     try {
       if (url.pathname === '/' || url.pathname === '/pageFrame.html') {
-        response.writeHead(200, { 'content-type': 'text/html' }).end(url.pathname === '/' ? hostPage(virtualFilePrefix) : framePage)
+        response.writeHead(200, { 'content-type': 'text/html' }).end(url.pathname === '/' ? hostPage(virtualFilePrefix, imPackage) : framePage)
+      } else if (imPackage && ['/oauth2/authorize', '/oauth2/token', '/oauth2/im:credentials'].includes(url.pathname)) {
+        assert.equal(request.method, 'POST')
+        const buffers = []
+        for await (const buffer of request) buffers.push(buffer)
+        const body = Buffer.concat(buffers).toString('utf8')
+        if (url.pathname === '/oauth2/authorize') {
+          assert.ok(request.headers.authorization === `Device ${deviceSession}`)
+          const grant = JSON.parse(body)
+          assert.equal(grant.scope, 'im.session')
+          assert.equal(grant.client_id, `${appId}.sdk`)
+          pkceChallenge = grant.code_challenge
+          json({ status: 'code', code: authorizationCode, expires_in: 60 })
+        } else if (url.pathname === '/oauth2/token') {
+          assert.ok(request.headers.authorization === `Device ${deviceSession}`)
+          const grant = new URLSearchParams(body)
+          assert.ok(grant.get('code') === authorizationCode)
+          assert.equal(createHash('sha256').update(grant.get('code_verifier')).digest('base64url'), pkceChallenge)
+          response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({
+            access_token: accessToken, token_type: 'Bearer', scope: 'im.session', expires_in: 900,
+          }))
+        } else {
+          assert.ok(request.headers.authorization === `Bearer ${accessToken}`)
+          assert.ok(request.headers['x-device-session'] === deviceSession)
+          const signed = Buffer.concat([
+            Buffer.from('mp-im:wire2-device-key:v1\0'), createHash('sha256').update(deviceSession).digest(),
+            Buffer.from(request.headers['x-wire2-device-key'], 'hex'),
+          ])
+          assert.ok(verify(null, signed, devicePublicKey, Buffer.from(request.headers['x-wire2-device-proof'], 'hex')))
+          observed.push('deny-im-credentials')
+          response.writeHead(403, { 'content-type': 'application/json' }).end(JSON.stringify({
+            code: 3801, error_key: 'error.im.session', message: 'private fixture denial',
+          }))
+        }
       } else if (['/v1/dist/device:register', '/v1/dist/launch:check',
         '/oauth2/device:challenge', '/oauth2/device:session'].includes(url.pathname)) {
         assert.equal(request.method, 'POST')
@@ -101,7 +139,7 @@ async function fixtureServer(capabilities = [], virtualFilePrefix = 'difile://')
           json(refusal ? { allowed: false, reason: 'delisted', action: refusal } : {
             allowed: true, app_id: appId, path: 'pages/index', launch_ticket: legacyTicket ?? ticket,
             ...(legacyTicket ? {} : { version_code: 7, version_name: '7.0.0' }),
-            ticket_expires_at: new Date(now + 3600_000).toISOString(), capabilities, scopes: [],
+            ticket_expires_at: new Date(now + 3600_000).toISOString(), capabilities, scopes: imPackage ? ['im.session'] : [],
             allowed_domains: { request: [], upload: [], download: [], socket: [] },
           })
         } else if (url.pathname.endsWith('device:challenge')) {
@@ -257,3 +295,23 @@ test('routes the generated bridge catalog through Chrome and the dimina worker',
   assert.equal(matrix.total, 81)
   t.diagnostic(`${matrix.worker} events through dimina worker, ${matrix.host} through the browser WASM host`)
 })
+
+if (imSdkPath) {
+  test('BR-10 sends an IM credential denial to the Dimina worker stream', { timeout: 40_000 }, async t => {
+    assert.ok(diminaPath && appPath && mittPath, 'set the three MP_TEST dimina artifact paths')
+    const fixture = await fixtureServer(['im'], 'difile://', imSdkPath)
+    t.after(fixture.close)
+    const browser = await chromium.launch({ channel: 'chrome' })
+    t.after(() => browser.close())
+    const page = await browser.newPage()
+    await page.goto(fixture.origin)
+    await page.waitForFunction(() => window.hostReady !== undefined)
+    await page.evaluate(async selector => {
+      const host = await window.hostReady
+      window.launchFixture = await host.startMiniProgram(selector)
+    }, selector)
+    await page.frameLocator('iframe').getByText('Web bridge handshake confirmed', { exact: true }).waitFor({ timeout: 10_000 })
+    await verifyImConnectionStream(page, { appId, ticket: fixture.ticket, hostUser: fixture.hostUser })
+    assert.deepEqual(fixture.observed, ['register', 'launch', 'manifest', 'deny-im-credentials'])
+  })
+}

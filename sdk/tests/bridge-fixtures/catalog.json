@@ -11,6 +11,7 @@
     {"name":"bridge_too_old","event":"MPAuth.__hello","result":{"errCode":9014,"errMsg":"MPAuth.__hello:fail bridge too old","code":9014,"error_key":"sdk.bridge_too_old","request_id":"0193fc00-0000-7000-8000-000000000001","retryable":false,"details":null}},
     {"name":"payload_too_large","event":"MPStore.set","result":{"errCode":1001,"errMsg":"MPStore.set:fail payload too large","code":1001,"error_key":"error.params.invalid","request_id":null,"retryable":false,"details":{"reason":"payload_too_large"}}},
     {"name":"event_overflow","event":"MPIM.onEvent","result":{"type":"error","sub":"w_fixture","code":9015,"error_key":"sdk.event_overflow","errMsg":"MPIM.onEvent:fail event queue overflow"}},
+    {"name":"im_session_not_allowed","event":"MPIM.onEvent","result":{"type":"error","sub":"w_fixture","code":3801,"error_key":"error.im.session","errMsg":"MPIM.onEvent:fail IM session not allowed"}},
     {"name":"account_not_bound","event":"MPUpdate.watch","result":{"errCode":9011,"errMsg":"MPUpdate.watch:fail account not bound","code":9011,"error_key":"sdk.account_not_bound","request_id":"0193fc00-0000-7000-8000-000000000001","retryable":false,"details":null}},
     {"name":"user_cancelled","event":"MPAuth.authorize","result":{"errCode":9003,"errMsg":"MPAuth.authorize:fail cancel","code":9003,"error_key":"sdk.cancelled","request_id":"0193fc00-0000-7000-8000-000000000001","retryable":false,"details":null}},
     {"name":"invalid_scope","event":"MPAuth.authorize","result":{"errCode":3412,"errMsg":"MPAuth.authorize:fail invalid scope","code":3412,"error_key":"error.oauth.invalid_scope","request_id":"0193fc00-0000-7000-8000-000000000001","retryable":false,"details":null}},
@@ -113,9 +114,9 @@
         {"module":"MPIM","event":"groupInvite","request":{"group_id":"group_fixture","member_ids":["member_fixture"]},"success":{"group_id":"group_fixture"},"capability":null,"feature":"im-group","implemented":false,"fail":["ticket_mismatch","not_implemented"]},
         {"module":"MPIM","event":"groupLeave","request":{"group_id":"group_fixture"},"success":{"group_id":"group_fixture"},"capability":null,"feature":"im-group","implemented":false,"fail":["ticket_mismatch","not_implemented"]},
         {"module":"MPIM","event":"groupOpen","request":{"group_id":"group_fixture"},"success":{"session_id":"mp_ses_group_fixture"},"capability":null,"feature":"im-group","implemented":false,"fail":["ticket_mismatch","surface_disabled","not_implemented"]},
-        {"module":"MPIM","event":"watch","request":{"session_id":"mp_ses_fixture"},"success":{"sub":"w_fixture"},"capability":null,"feature":null,"implemented":false,"fail":["ticket_mismatch","not_implemented"]},
-        {"module":"MPIM","event":"unwatch","request":{"sub":"w_fixture"},"success":{},"capability":null,"feature":null,"implemented":false,"fail":["ticket_mismatch","not_implemented"]},
-        {"module":"MPIM","event":"onEvent","request":null,"success":{"type":"event","sub":"w_fixture","seq":1,"payload":{"kind":"message","session_id":"mp_ses_fixture","message":{"message_id":"message_fixture","sent_at":"2026-11-28T08:30:00Z","content":{"text":"Hello"}}}},"capability":null,"feature":null,"implemented":false,"fail":["ticket_mismatch","not_implemented","event_overflow"]}
+        {"module":"MPIM","event":"watch","request":{},"success":{"sub":"w_fixture"},"capability":null,"feature":null,"implemented":true,"fail":["ticket_mismatch","account_not_bound","not_implemented"]},
+        {"module":"MPIM","event":"unwatch","request":{"sub":"w_fixture"},"success":{},"capability":null,"feature":null,"implemented":true,"fail":["ticket_mismatch","account_not_bound"]},
+        {"module":"MPIM","event":"onEvent","request":null,"success":{"type":"event","sub":"w_fixture","seq":1,"payload":{"kind":"connection","state":"offline"}},"capability":null,"feature":null,"implemented":true,"fail":["ticket_mismatch","account_not_bound","event_overflow","im_session_not_allowed"]}
       ]
     },
     {"module":"MPP2P","feature":"p2p","capability":"p2p","native_only":true,
