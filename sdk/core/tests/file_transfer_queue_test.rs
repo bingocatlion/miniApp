@@ -1,5 +1,5 @@
 use std::sync::{
-    atomic::{AtomicUsize, Ordering},
+    atomic::{AtomicBool, AtomicUsize, Ordering},
     Arc, Mutex as StdMutex,
 };
 
@@ -106,6 +106,36 @@ impl FileTransferTaskStore for CountingTaskStore {
 }
 
 struct OutputPathExecutor;
+
+#[derive(Default)]
+struct FailingTaskStore {
+    fail_next_save: AtomicBool,
+    inner: MemoryFileTransferTaskStore,
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), async_trait)]
+#[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
+impl FileTransferTaskStore for FailingTaskStore {
+    /// Fails one snapshot write before touching stored state.
+    async fn save_task(&self, task: FileTransferTask) -> SdkResult<()> {
+        if self.fail_next_save.swap(false, Ordering::SeqCst) {
+            return Err(SdkError::StorageError(
+                "injected task persistence failure".into(),
+            ));
+        }
+        self.inner.save_task(task).await
+    }
+
+    /// Reads the last saved snapshots.
+    async fn load_tasks(&self) -> SdkResult<Vec<FileTransferTask>> {
+        self.inner.load_tasks().await
+    }
+
+    /// Removes the stored snapshot by task ID.
+    async fn delete_task(&self, task_id: &str) -> SdkResult<()> {
+        self.inner.delete_task(task_id).await
+    }
+}
 
 #[async_trait(?Send)]
 impl FileTransferExecutor for OutputPathExecutor {
@@ -801,6 +831,136 @@ async fn completed_upload_without_progress_marks_transferred_as_total_bytes() {
     assert_eq!(completed.status, FileTransferStatus::Completed);
     assert_eq!(completed.total_bytes, 3);
     assert_eq!(completed.transferred_bytes, completed.total_bytes);
+}
+
+/// A pending slot becomes visible only when persistence confirms its state.
+#[tokio::test]
+async fn failed_upload_admission_or_cancellation_does_not_change_quota_state() {
+    let store = Arc::new(FailingTaskStore::default());
+    let queue = FileTransferQueue::new_with_task_store(
+        Arc::new(MockExecutor::default()),
+        1,
+        1,
+        store.clone(),
+    );
+    queue.pause_all_uploads().await.unwrap();
+    let request = || FileTransferRequest::upload_bytes(vec![1], "upload.bin".into());
+    store.fail_next_save.store(true, Ordering::SeqCst);
+    assert!(matches!(
+        queue.enqueue_upload(request()).await,
+        Err(SdkError::StorageError(_))
+    ));
+    assert!(queue
+        .list_tasks(Some(FileTransferKind::Upload), None)
+        .await
+        .is_empty());
+    assert!(store.load_tasks().await.unwrap().is_empty());
+
+    let task = queue.enqueue_upload(request()).await.unwrap();
+    store.fail_next_save.store(true, Ordering::SeqCst);
+    assert!(matches!(
+        queue.cancel_task(&task.task_id).await,
+        Err(SdkError::StorageError(_))
+    ));
+    assert_eq!(
+        queue.get_task(&task.task_id).await.unwrap().status,
+        FileTransferStatus::Pending
+    );
+    assert_eq!(
+        store.load_tasks().await.unwrap()[0].status,
+        FileTransferStatus::Pending
+    );
+}
+
+/// Reopening one application store preserves its unfinished count without affecting another app.
+#[cfg(not(target_arch = "wasm32"))]
+#[tokio::test]
+async fn limits_unfinished_uploads_across_concurrent_admission_and_reopen_per_app() {
+    use mp_sdk_core::{StorageBackend, StorageFactory};
+
+    let temp = tempfile::tempdir().unwrap();
+    let backend = StorageBackend::Rusqlite {
+        path: temp
+            .path()
+            .join("transfer.sqlite")
+            .to_string_lossy()
+            .into_owned(),
+    };
+    let make_store = async |app| {
+        let storage = StorageFactory::create_sdk_storage_with_app_id(&backend, app)
+            .await
+            .unwrap();
+        Arc::new(SdkStorageFileTransferTaskStore::new(storage))
+    };
+    let upload =
+        |index: usize| FileTransferRequest::upload_bytes(vec![1], format!("upload-{index}.bin"));
+    let store = make_store(19).await;
+    let executor = Arc::new(MockExecutor::default());
+    let queue = FileTransferQueue::new_with_task_store(executor.clone(), 1, 1, store.clone());
+    queue.pause_all_uploads().await.unwrap();
+    let admitted =
+        futures::future::join_all((0..52).map(|index| queue.enqueue_upload(upload(index)))).await;
+    assert_eq!(admitted.iter().filter(|result| result.is_ok()).count(), 50);
+    for error in admitted.iter().filter_map(|result| result.as_ref().err()) {
+        assert_eq!(error.error_code(), 9017);
+    }
+    let existing = store.load_tasks().await.unwrap();
+    assert_eq!(existing.len(), 50);
+    let cancelled = &existing[0].task_id;
+    queue.cancel_task(cancelled).await.unwrap();
+    queue.enqueue_upload(upload(52)).await.unwrap();
+    assert_eq!(
+        queue.retry_task(cancelled).await.unwrap_err().error_code(),
+        9017
+    );
+    assert_eq!(
+        queue.get_task(cancelled).await.unwrap().status,
+        FileTransferStatus::Cancelled
+    );
+    drop(queue);
+
+    let other = make_store(20).await;
+    assert!(other.load_tasks().await.unwrap().is_empty());
+    let other_queue = FileTransferQueue::new_with_task_store(executor.clone(), 1, 1, other.clone());
+    other_queue.pause_all_uploads().await.unwrap();
+    other_queue.enqueue_upload(upload(53)).await.unwrap();
+
+    let reopened = make_store(19).await;
+    let restored = reopened.load_tasks().await.unwrap();
+    assert_eq!(restored.len(), 51);
+    assert_eq!(
+        restored
+            .iter()
+            .filter(|task| task.status == FileTransferStatus::Cancelled)
+            .count(),
+        1
+    );
+    let queue = FileTransferQueue::new_with_task_store_and_restored_tasks(
+        executor, 1, 1, reopened, restored,
+    );
+    queue.pause_all_uploads().await.unwrap();
+    assert_eq!(
+        queue
+            .enqueue_upload(upload(54))
+            .await
+            .unwrap_err()
+            .error_code(),
+        9017
+    );
+    queue
+        .enqueue_download(FileTransferRequest::download_to_memory("file-by-id".into()))
+        .await
+        .unwrap();
+    queue.cancel_task(&existing[1].task_id).await.unwrap();
+    queue.enqueue_upload(upload(55)).await.unwrap();
+    assert_eq!(
+        queue
+            .enqueue_upload(upload(56))
+            .await
+            .unwrap_err()
+            .error_code(),
+        9017
+    );
 }
 
 #[tokio::test]

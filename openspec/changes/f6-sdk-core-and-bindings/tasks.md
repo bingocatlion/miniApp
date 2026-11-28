@@ -83,6 +83,7 @@
 
 - [ ] 6.1 事件队列 `evq::v1::{app_id}`：上限 5000 条 / 2 MB FIFO 淘汰，前台 30s 或满 100 条刷新，1005 按 `Retry-After`；验证淘汰与刷新用例通过（可推进时钟）
 - [ ] 6.2 上传持久队列：每 appId 未完成超过 50 返回 9017，杀进程后按分片续传；验证 `file_manager_backend_queue_integration_test` 与 9017 用例通过
+  - Rust `FileManager` 的应用隔离队列已实现 50 条上限，新入队和重试均返回 9017。并发、SQLite 重开、跨 appId、取消释放与写入故障回归通过。两条分片夹具验证仅提交缺失分片。真实后端套件已编译，杀进程后的端到端续传及 Web 独立队列接入继续跟踪。
 - [ ] 6.3 受信请求不排队，网络不可达直接 9001；验证 `should_return_9001_without_queue_when_offline` 通过
 
 ## 7. 平台绑定（第 6–10 周，C1）

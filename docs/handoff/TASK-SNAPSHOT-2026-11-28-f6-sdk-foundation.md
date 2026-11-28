@@ -419,3 +419,8 @@
 
 - RED 在有效启动票据调用 `MPAuth.watch` 时返回 9012。GREEN 后启动即可注册，监听当前绑定和实际 SDK grant，涵盖 scope 到期和确认撤销。限定票据的 scope 与账号代次，Rust 单测核对旧账号排队事件作废。
 - Chrome 的 81 事件路由回归新增绑定前后账号快照和重复取消。Rust 签名合约核对同应用两个票据的过滤与撤销通道。 [回归记录](../bugfix/BugFix-20261128-auth-bridge-changes.md)
+
+## 2026-11-28 · F6 6.2 上传队列限额
+
+- RED 在同一 SQLite 应用队列接受了 52 个并发上传。GREEN 在入队与重试统一返回 9017，持久化确认后才接收任务或释放待执行名额。SQLite 重开仍计算暂停的上传，另一应用保持独立。
+- 启用 IM 的 1,072 项 Rust 单测、41 项队列和 4 项 FileManager API 测试通过，分片恢复夹具、WASM 构建和两项 Chrome 回归通过。真实后端测试已编译，进程中断续传与 Web 独立队列接线继续跟踪。 [回归记录](../bugfix/BugFix-20261128-upload-queue-limit.md)

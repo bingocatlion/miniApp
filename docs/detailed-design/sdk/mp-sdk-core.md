@@ -668,6 +668,18 @@ Rust 宿主在 `prepare_launch` 取得计划后调用 `LaunchPlan::require_allow
 | IM 发送 | im/outbox（`P-MSG-SEND`） | `client_message_id` 幂等 |
 | Store 云同步（可选） | `store/sync.rs` 变更日志 | `open.store.sync.push` 带 `since` 游标 |
 
+Rust `FileManager` 以应用作用域打开传输任务存储。单队列最多保留 50 个未完成上传，计入排队、运行、暂停及正在暂停或取消的任务。终态任务可保留在历史中。新入队或重试遇到上限返回 `9017`。入队、重试与取消待执行任务先保存状态，再发布队列变更。重开存储时，恢复为暂停的未完成任务继续占用名额。
+
+原生宿主可以按 `SdkError::error_code()` 识别 `FileManager::enqueue_upload_file` 的限额错误。
+
+```rust
+match manager.enqueue_upload_file(bytes, "photo.jpg").await {
+    Ok(task) => show_upload(task.task_id),
+    Err(error) if error.error_code() == 9017 => show_upload_limit(),
+    Err(error) => show_error(error),
+}
+```
+
 ### 10.1 IM 设备推送令牌
 
 在已认证的 Wire2 Rust SDK 运行时，可用 `SdkApi` 登记系统通知令牌。`PushTokenProvider` 支持 `Apns`、`ApnsSandbox`、`Fcm` 和 `Harmony`。

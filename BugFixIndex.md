@@ -270,3 +270,4 @@
 | 2026-11-28 | BF-20261128-51 | 慢订阅丢失账号转换且没有恢复信号 | Rust `MPUpdate` 订阅 | 最新快照同时覆盖进度和账号转换 | 256 条合同、单次 9015、原回调重建与随机取消 | [详情](docs/bugfix/BugFix-20261128-readiness-subscription-overflow.md) |
 | 2026-11-28 | BF-20261128-52 | IM 连接订阅无法收到凭据拒绝 | Rust 与 Web `MPIM` 桥 | 未注册连接监听和资格拒绝事件 | 真实签名 HTTP、同应用双票据隔离和 Dimina worker BR-10 | [详情](docs/bugfix/BugFix-20261128-im-bridge-credential-denial.md) |
 | 2026-11-28 | BF-20261128-53 | 小程序无法监听账号与授权变化 | Rust 与 Web `MPAuth` 桥 | 启动票据缺少授权订阅和 scope 变更通知 | 签名绑定、凭据兑换、过期、撤销、换账号队列及真实 Chrome | [详情](docs/bugfix/BugFix-20261128-auth-bridge-changes.md) |
+| 2026-11-28 | BF-20261128-54 | 文件上传队列接收超过 50 个未完成任务 | Rust FileManager 与传输队列 | 只限制运行并发，入队缺少未完成配额 | 并发 9017、SQLite 重开、跨应用、写入故障和分片回归 | [详情](docs/bugfix/BugFix-20261128-upload-queue-limit.md) |

@@ -147,6 +147,72 @@ async fn file_manager_exposes_transfer_queue_api() {
 
 #[cfg(not(target_arch = "wasm32"))]
 #[tokio::test]
+async fn file_manager_enforces_the_same_upload_quota_after_reopening_storage() {
+    let temp = tempfile::tempdir().unwrap();
+    let backend = StorageBackend::Rusqlite {
+        path: temp
+            .path()
+            .join("quota.sqlite")
+            .to_string_lossy()
+            .into_owned(),
+    };
+    let build = async |app_id| {
+        let manager = FileManager::new_with_storage_options_and_app_id(
+            test_file_client(app_id).await,
+            None,
+            Some(backend.clone()),
+            app_id,
+        )
+        .await
+        .unwrap();
+        manager.pause_all_uploads().await.unwrap();
+        manager
+    };
+    let manager = build(39).await;
+    for index in 0..50 {
+        manager
+            .enqueue_upload_file(bytes::Bytes::from_static(b"x"), &format!("{index}.bin"))
+            .await
+            .unwrap();
+    }
+    assert_eq!(
+        manager
+            .enqueue_upload_file(bytes::Bytes::from_static(b"x"), "overflow.bin")
+            .await
+            .unwrap_err()
+            .error_code(),
+        9017
+    );
+    drop(manager);
+
+    let manager = build(39).await;
+    assert_eq!(
+        manager
+            .list_transfer_tasks(
+                Some(FileTransferKind::Upload),
+                Some(FileTransferStatus::Paused)
+            )
+            .await
+            .len(),
+        50
+    );
+    assert_eq!(
+        manager
+            .enqueue_upload_file(bytes::Bytes::from_static(b"x"), "overflow.bin")
+            .await
+            .unwrap_err()
+            .error_code(),
+        9017
+    );
+    let other = build(40).await;
+    other
+        .enqueue_upload_file(bytes::Bytes::from_static(b"x"), "other.bin")
+        .await
+        .unwrap();
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[tokio::test]
 async fn file_manager_restores_transfer_task_snapshots_from_storage_backend() {
     let dir = tempfile::tempdir().expect("temp dir");
     let db_path = dir.path().join("sdk.sqlite");
