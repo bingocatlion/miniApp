@@ -288,3 +288,8 @@
 - RED 两项 Vitest 均命中未实现入口。GREEN 由 `@mp/host-web` 在加载 WASM 后注册 `MPUpdate` 和限定 API，并经 `this.appId`、`launchFor(this)` 传递可信容器身份。定向校验覆盖同一 appId 的不同票据，以及取消后丢弃排队回调。
 - 适配器复用 dimina 现有 `_handleExtCall` 转换回调和清理订阅。已核对本地 dimina 源码的自定义 API 优先、扩展同步派发及 `extOffBridge`/销毁时的清理路径。包构建、类型校验及六项 Vitest 通过。
 - F7 9.1 已完成 `MPUpdate` 接线。完整目录依赖 F7 1.3。F7 9.2 继续接入清单预取、票据注入及 Web 容器生命周期。
+
+## 2026-11-28 · Web 小程序受控启动
+
+- RED 五项 Vitest 到达未实现入口。GREEN `startMiniProgram` 按规范 appId 请求清单，校验 `webBaseUrl`，把票据注入容器启动参数，处理同 appId 重开和销毁撤销。下架 `keep` 和 `uninstall` 返回 9018，后者清除 dimina 的会话存储记录。
+- 11 项 Vitest、生成的 WASM 与实际 dimina 声明交叉类型校验通过。Playwright 用 Chrome 加载编译后的小程序和真实 dimina worker，验证 `wx.getLaunchOptionsSync()`、清单查询参数、销毁后 1302、地址栏隔离和两种下架动作。分发由本地 HTTP 夹具提供。F7 9.2 完成，正式预发端到端继续由 E-HOST 跟踪。

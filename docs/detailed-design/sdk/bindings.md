@@ -315,27 +315,23 @@ export async function watchLaunch(sdk: MpSdk, appId: string, rid: string, hostUs
 
 `rid` 由宿主提供 UUIDv7。`bridgeInvoke` 返回 JSON 字符串，失败抛出桥协议结构化出参。`bridgeSubscribe` 的回调收到 `event` 和 `end` JSON 包。关闭容器时调用 `closeLaunchTicket`，提前停止接收时调用订阅的 `cancel()`。提供 `platformAppId` 时，应取自可信容器上下文。`shutdown()` 关闭当前 WASM 句柄及其回调。启用 IM 的构建接受 `im.wireAppRef` 和 32 字节 `im.noisePrivateKey`，绑定后可 `await app.connectIm()` 并通过 `app.readiness()` 或桥订阅观察同步。
 
-`@mp/host-web` 加载生成的 WASM 并通过 dimina `apis` 和 `extModules` 选项注册 `MPUpdate`。每次调用从真实 `MiniApp` 上取得 appId，订阅通过同一个实例解析当前启动票据。`launchFor` 由宿主提供，返回已分配给该容器的票据。当前包支持 `MPUpdate`，完整事件清单接入由 F7 1.3 和 9.1 跟踪。
+`@mp/host-web` 加载生成的 WASM 并通过 dimina `apis` 和 `extModules` 选项注册 `MPUpdate`。每次调用从真实 `MiniApp` 上取得 appId，订阅通过同一个实例解析当前启动票据。当前包支持 `MPUpdate`，完整事件清单接入由 F7 1.3 和 9.1 跟踪。
 
 ```ts
 import { createContainer } from '@dimina/fe-container-sdk'
-import { createHostWeb } from '@mp/host-web'
+import { createMiniProgramWebHost } from '@mp/host-web'
 
-const launches = new Map<string, string>()
-const host = await createHostWeb({
+const host = await createMiniProgramWebHost({
   loadWasm: () => import('./pkg/mp_sdk_wasm.js'),
   config,
   ports,
   createContainer,
   containerOptions: { mount },
-  launchFor(app) {
-    const ticket = launches.get(app.appId)
-    return ticket === app.appInfo.query?.__mpt ? ticket : undefined
-  },
 })
+await host.startMiniProgram(appId, 'pages/index?source=home')
 ```
 
-在 `openApp` 前将已验证的规范 appId 和票据写入该容器的 `launches`，并把票据作为 `__mpt` 注入启动路径。销毁后移除登记并关闭票据。dimina 调用 `extOffBridge` 或销毁容器时执行扩展模块返回的取消函数，WASM 回调随之释放。
+`startMiniProgram` 读取 `prepareLaunch` 返回的规范 appId，以原 URL 请求只带 `mt` 和 `lang` 的清单，校验 `data.appId`，将 `data.webBaseUrl` 交给 dimina。允许时把 `__mpt` 注入启动路径。同 appId 换票时销毁旧视图，容器销毁时通过 dimina 的清理回调撤销票据。为保护票据，启动宿主关闭 dimina 的地址栏和分享链接同步。拒绝启动返回 9018 和 `details.reason`、`details.action`，`uninstall` 时清除对应的 `sessionStorage` 清单记录。dimina 调用 `extOffBridge` 或销毁容器时释放 WASM 订阅。 [浏览器验收命令](../../../sdk/platforms/web/README.md)
 
 Web IM 宿主为每个账号配置一个 `MessagingClient` 实例。使用宿主签发的 Wire2 授权后，调用 `registerPushToken` 登记或替换系统令牌。宿主退出调用 `onHostLogout`，先解绑当前账号再撤销授权。另一个账号继续使用自己的 Wire2 连接。
 

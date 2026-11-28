@@ -52,6 +52,7 @@ F 的事件表包含 bridge_version 1 的全部事件，但只有 `__hello`、`w
 - Harmony：`DMPAppConfig.updateManifestUrl` + `DMPLaunchConfig.query`（`DMPMap`），卸载经串行队列调用 `DMPAppManager.uninstallMiniProgram`。
 - Web：dimina Web 容器的 `openApp` 不接收清单 URL，而是由宿主拉清单得到 `resourceBaseUrl`（`webBaseUrl`，R30，见 `dimina/fe/packages/container/src/services/index.js`）。`@mp/host-web` 自行 GET 清单 URL（同样只带 `mt`、`lang`），再 `openApp({appId, path: "<entry>?__mpt=<T>", resourceBaseUrl})`。这是宿主代码而非 SDK 内核自取清单，不违反“SDK 不自取清单”。Web 容器无卸载接口，`action=uninstall` 时只拒绝启动并清除宿主记录的 `dimina:manifest:<appId>`。
 - Web 交叉校验的 `registerApi` 必须在 `openApp` 之前注册（容器选项 `apis`），否则不在逻辑层 `wx` 可枚举键中。
+- Web 宿主在读取 `webBaseUrl` 后登记当前容器票据，再调用 `openApp`。dimina 会复用同 appId 的视图，换票时先销毁旧视图。新视图用 dimina 扩展订阅的销毁回调撤销票据。票据只通过 `openApp` 的 query 进入小程序，宿主启动入口关闭 dimina 的地址栏和分享链接同步。
 
 ### D6. Harmony：每请求 TSFN + 全局 req_id 表
 NAPI 层用一个全局 `napi_threadsafe_function` 加 `req_id → napi_deferred` 表，订阅另用 `sub_id → napi_ref` 表；比“每个 Promise 一个 TSFN”少建销毁开销，且 `mp_result_cb` 恰好一次的语义天然落在表删除上。Port 回调用 `napi_tsfn_blocking` + `std::promise`，Rust 侧在调用前断言当前线程属于 blocking 池（BD-04）。C ABI 与 Dart 共用 `sdk/c-abi-core/`（`bindings.md` §7），参考 `agent-code-platform/sdk/bindings-ffi/src/dart_c_abi.rs`。

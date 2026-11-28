@@ -10,9 +10,11 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:browser": "node --test browser/launch-contract.mjs"
   },
   "devDependencies": {
+    "playwright-core": "1.65.1",
     "typescript": "5.9.3",
     "vitest": "3.2.4"
   }

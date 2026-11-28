@@ -1,0 +1,175 @@
+import assert from 'node:assert/strict'
+import { randomBytes } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { chromium } from 'playwright-core'
+
+const appId = 'mp_app_01K99YKXYVF3ER0CQ2VP4SH0ZZ'
+const selector = 'demo_app'
+const sdkPath = process.env.MP_TEST_WASM_HOST_PKG
+const diminaPath = process.env.MP_TEST_DIMINA_DIST
+const appPath = process.env.MP_TEST_DIMINA_APP
+const mittPath = process.env.MP_TEST_DIMINA_MITT
+
+const hostPage = `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/dimina/index.css">
+<div id="mount"></div><script type="importmap">{"imports":{"mitt":"/dimina/mitt.mjs"}}</script>
+<script type="module">
+  import { createContainer } from '/dimina/index.js'
+  import { createMiniProgramWebHost } from '/sdk/index.js'
+  window.hostReady = createMiniProgramWebHost({
+    loadWasm: () => import('/wasm/mp_sdk_wasm.js'),
+    config: {
+      hostKey: 'hk_' + 'A'.repeat(24), hostSecret: 'A'.repeat(43), baseUrl: location.origin,
+      storageRoot: 'launch-test', deviceId: 'chromium-fixture',
+    },
+    ports: { devicePublicKey: new Uint8Array(32), signDevice() { throw new Error('unexpected rotation') } },
+    createContainer,
+    containerOptions: { mount: document.getElementById('mount'), pageFrameUrl: location.origin + '/pageFrame.html' },
+  })
+</script>`
+// The dimina library build leaves the Vue mode for its consumer to supply.
+const framePage = `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/dimina/pageFrame.css">
+<body class="dd-page"><script>globalThis.process = { env: { NODE_ENV: 'production' } }</script>
+<script type="module" src="/dimina/pageFrame.js"></script>`
+
+/** Serves a signed-request fixture, the generated SDK, and actual dimina worker and rendering assets. */
+async function fixtureServer() {
+  const ticket = `mplt_${randomBytes(32).toString('base64url')}`
+  const manifest = `mpmt_${randomBytes(32).toString('base64url')}`
+  const now = Date.now()
+  const deviceKey = 'mp_dk_0000000000000000000000000V'
+  const manifestPath = `/v1/dist/apps/${appId}/manifest`
+  const dimina = new Map(['index.js', 'index.css', 'service.js', 'pageFrame.js', 'pageFrame.css']
+    .map(name => [`/dimina/${name}`, join(diminaPath, name)]))
+  dimina.set('/dimina/mitt.mjs', mittPath)
+  const staticFiles = new Map([
+    ...dimina,
+    ['/sdk/index.js', new URL('../dist/index.js', import.meta.url)],
+    ['/sdk/launch.js', new URL('../dist/launch.js', import.meta.url)],
+    ['/wasm/mp_sdk_wasm.js', join(sdkPath, 'mp_sdk_wasm.js')],
+    ['/wasm/mp_sdk_wasm_bg.wasm', join(sdkPath, 'mp_sdk_wasm_bg.wasm')],
+  ])
+  for (const name of ['app-config.json', 'app.css', 'logic.js', 'pages_index.js', 'pages_index.css']) {
+    const item = `${appId}/main/${name}`
+    staticFiles.set(`/apps/${item}`, join(appPath, item))
+  }
+  const observed = []
+  let refusal
+  let origin
+  const server = createServer(async (request, response) => {
+    const url = new URL(request.url, origin)
+    const json = data => response.writeHead(200, { 'content-type': 'application/json' })
+      .end(JSON.stringify({ code: 0, data }))
+    try {
+      if (url.pathname === '/' || url.pathname === '/pageFrame.html') {
+        response.writeHead(200, { 'content-type': 'text/html' }).end(url.pathname === '/' ? hostPage : framePage)
+      } else if (url.pathname === '/v1/dist/device:register' || url.pathname === '/v1/dist/launch:check') {
+        assert.equal(request.method, 'POST')
+        assert.equal(Boolean(request.headers['x-host-sign']), true)
+        const buffers = []
+        for await (const buffer of request) buffers.push(buffer)
+        const body = JSON.parse(Buffer.concat(buffers))
+        if (url.pathname.endsWith('register')) {
+          assert.equal(body.platform, 'web')
+          observed.push('register')
+          json({ device_key_ref: deviceKey, manifest_token: manifest,
+            manifest_token_expires_at: new Date(now + 30 * 86400_000).toISOString() })
+        } else {
+          assert.equal(body.app_id, selector)
+          assert.equal(body.device_key_ref, deviceKey)
+          observed.push('launch')
+          json(refusal ? { allowed: false, reason: 'delisted', action: refusal } : {
+            allowed: true, app_id: appId, path: 'pages/index', launch_ticket: ticket,
+            ticket_expires_at: new Date(now + 3600_000).toISOString(), capabilities: [], scopes: [],
+            allowed_domains: { request: [], upload: [], download: [], socket: [] },
+          })
+        }
+      } else if (url.pathname === manifestPath) {
+        assert.equal(request.method, 'GET')
+        assert.deepEqual([...url.searchParams.keys()].sort(), ['lang', 'mt'])
+        assert.equal(url.searchParams.get('mt') === manifest, true)
+        assert.equal(request.headers.authorization, undefined)
+        observed.push('manifest')
+        json({ appId, webBaseUrl: `${origin}/apps/` })
+      } else if (staticFiles.has(url.pathname)) {
+        const extension = url.pathname.split('.').at(-1)
+        const type = { css: 'text/css', js: 'text/javascript', mjs: 'text/javascript',
+          json: 'application/json', wasm: 'application/wasm' }[extension]
+        response.writeHead(200, { 'content-type': type }).end(await readFile(staticFiles.get(url.pathname)))
+      } else {
+        response.writeHead(404).end()
+      }
+    } catch {
+      observed.push('fixture-error')
+      if (!response.headersSent) response.writeHead(500)
+      response.end()
+    }
+  })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  origin = `http://127.0.0.1:${server.address().port}`
+  return { origin, ticket, observed, setRefusal(value) { refusal = value }, close: () => new Promise(resolve => server.close(resolve)) }
+}
+
+test('BR-08 and BD-02 Web launch with WASM, dimina, and Chrome', { timeout: 45_000 }, async t => {
+  assert.ok(sdkPath && diminaPath && appPath && mittPath, 'set the four MP_TEST artifact paths')
+  const fixture = await fixtureServer()
+  t.after(fixture.close)
+  const browser = await chromium.launch({ channel: 'chrome' })
+  const page = await browser.newPage()
+  t.after(() => browser.close())
+  const errors = []
+  const redact = value => value.replace(/(?:mplt|mpmt)_[a-zA-Z0-9_-]+/g, '[redacted]')
+  page.on('pageerror', error => errors.push(redact(error.message)))
+  page.on('console', message => {
+    if (message.type() === 'error') errors.push(redact(message.text()))
+  })
+  page.on('response', response => {
+    if (response.status() >= 400) errors.push(`${response.status()} ${new URL(response.url()).pathname}`)
+  })
+  await page.goto(fixture.origin)
+  await page.waitForFunction(() => window.hostReady !== undefined)
+  assert.equal(await page.evaluate(async ({ selector, ticket }) => {
+    const host = await window.hostReady
+    const app = await host.startMiniProgram(selector, 'pages/index?mode=contract')
+    window.launchFixture = app
+    return app.appInfo.query.__mpt === ticket
+  }, { selector, ticket: fixture.ticket }), true)
+  try {
+    await page.frameLocator('iframe').getByText('Launch ticket received', { exact: true }).waitFor({ timeout: 10_000 })
+  } catch (error) {
+    t.diagnostic(errors.join('\n'))
+    throw error
+  }
+  assert.equal(new URL(page.url()).search.length, 0, 'launch credentials must stay out of the browser URL')
+  assert.deepEqual(fixture.observed, ['register', 'launch', 'manifest'])
+  assert.equal(await page.evaluate(async ({ ticket, appId }) => {
+    const host = await window.hostReady
+    await host.container.application.destroyRootView(window.launchFixture)
+    try {
+      host.sdk.verifyLaunchTicket(ticket, appId)
+      return 0
+    } catch (error) {
+      return error.code
+    }
+  }, { ticket: fixture.ticket, appId }), 1302)
+
+  await page.evaluate(appId => sessionStorage.setItem(`dimina:manifest:${appId}`, 'fixture'), appId)
+  for (const action of ['keep', 'uninstall']) {
+    fixture.setRefusal(action)
+    const result = await page.evaluate(async ({ selector, appId }) => {
+      const host = await window.hostReady
+      try {
+        await host.startMiniProgram(selector)
+        return null
+      } catch (error) {
+        return { code: error.code, details: error.details,
+          cached: sessionStorage.getItem(`dimina:manifest:${appId}`), views: host.container.application.views.length }
+      }
+    }, { selector, appId })
+    assert.deepEqual(result, { code: 9018, details: { reason: 'delisted', action },
+      cached: action === 'keep' ? 'fixture' : null, views: 0 })
+  }
+  assert.deepEqual(fixture.observed, ['register', 'launch', 'manifest', 'launch', 'launch'])
+})

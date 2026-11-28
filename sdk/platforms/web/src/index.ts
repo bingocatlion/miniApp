@@ -1,3 +1,5 @@
+import { createWebLauncher, type LaunchApp, type LaunchContainer, type LaunchPorts, type WebLaunchSdk } from './launch.js'
+
 /** Browser WASM methods used by the dimina bridge. */
 export interface HostBridge {
   bridgeInvoke(module: string, event: string, dataJson: string, appId: string): Promise<string>
@@ -149,7 +151,7 @@ export function createBridgeRegistration(
   }
 }
 
-interface WebHostOptions<Sdk extends HostBridge, Config, Ports, Options, Container> {
+export interface WebHostOptions<Sdk extends HostBridge, Config, Ports, Options, Container> {
   loadWasm: () => Promise<{
     default: () => Promise<unknown>
     MpSdk: { create(config: Config, ports: Ports): Promise<Sdk> }
@@ -160,6 +162,8 @@ interface WebHostOptions<Sdk extends HostBridge, Config, Ports, Options, Contain
   createContainer: (options: Options & Required<DiminaBridgeOptions>) => Container
   launchFor: (app: BridgeApp) => string | undefined
 }
+
+export type { LaunchApp, LaunchContainer, WebLaunchPlan, WebLaunchSdk } from './launch.js'
 
 /** Loads the generated Web SDK before handing registered APIs to dimina. */
 export async function createHostWeb<Sdk extends HostBridge, Config, Ports, Options, Container>(
@@ -179,5 +183,25 @@ export async function createHostWeb<Sdk extends HostBridge, Config, Ports, Optio
   } catch (error) {
     await sdk.shutdown()
     throw error
+  }
+}
+
+/** Creates a dimina host with platform-controlled launch and ticket lifetime. */
+export async function createMiniProgramWebHost<
+  Sdk extends WebLaunchSdk, Config, Ports, Options, App extends LaunchApp, Container extends LaunchContainer<App>,
+>(options: Omit<WebHostOptions<Sdk, Config, Ports, Options, Container>, 'launchFor'> & LaunchPorts) {
+  const launcher = createWebLauncher<App>(options)
+  const host = await createHostWeb({
+    ...options,
+    // dimina's default address bar and share link include the launch query.
+    containerOptions: { ...options.containerOptions, urlSync: false as const },
+    launchFor: launcher.launchFor,
+  })
+  return {
+    ...host,
+    /** Preflights and starts one mini-program on this container. */
+    startMiniProgram(appId: string, entry?: string) {
+      return launcher.queue(host.sdk, host.container, appId, entry)
+    },
   }
 }
