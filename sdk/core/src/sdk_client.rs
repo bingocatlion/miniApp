@@ -828,6 +828,7 @@ mod tests {
         assert!(!client.is_ready());
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     #[tokio::test]
     async fn test_sdk_client_initialization_requires_explicit_rpc_when_placeholder_disabled() {
         // Default backend, but stored in a tempdir instead of the CWD-relative product default

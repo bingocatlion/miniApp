@@ -69,7 +69,7 @@ impl FileManager {
             .await?
         {
             let total_size = file_data.len() as u64;
-            let content_md5 = format!("{:x}", md5::compute(file_data.as_ref()));
+            let content_md5 = upload_content_md5(&file_data).await;
             let bucket_name = DEFAULT_HTTP_FILE_BUCKET;
             let fs_config = protocol_client.get_fs_config().await.map_err(|e| {
                 SdkError::file_operation(format!("protocol get_fs_config failed: {}", e))

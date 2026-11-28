@@ -300,3 +300,4 @@
 | 2026-11-29 | BF-20261129-15 | 原生视频编辑等待输入时阻塞执行器并提前移除目标 | FFmpeg 编辑任务 | 异步入口直调编码器，重封装直接打开最终路径 | 真实 VP9 管道、两种容器、编码进度、取消和临时文件清理 | [详情](docs/bugfix/BugFix-20261129-native-video-editor-workers.md) |
 | 2026-11-29 | BF-20261129-16 | 原生视频上传准备等待封面时阻塞执行器 | 视频上传预处理 | 异步路径直接调用 FFmpeg 读取和写入封面 | 真实 VP9 和 WebM 重封装、PNG/JPEG、封面缓存及协议上传顺序 | [详情](docs/bugfix/BugFix-20261129-native-video-upload-workers.md) |
 | 2026-11-29 | BF-20261129-17 | 原生媒体合成等待输入时阻塞执行器，失败可能移除原目标 | FFmpeg 合成任务 | 异步入口执行编解码，合成阶段直接写最终路径 | 真实 VP9 管道、H.264/AAC 导出、取消与 SQLite 写入失败 | [详情](docs/bugfix/BugFix-20261129-native-media-composition-workers.md) |
+| 2026-11-29 | BF-20261129-18 | 浏览器计算大文件摘要时无让出，传输订阅暂停和取消时 panic | WASM 文件传输和 IndexedDB 缓存 | 同步整文件计算摘要，监听中断要求 Tokio runtime | Chrome 事件循环、摘要一致性、订阅隔离和缓存重开 | [详情](docs/bugfix/BugFix-20261129-browser-file-transfer-cooperation.md) |

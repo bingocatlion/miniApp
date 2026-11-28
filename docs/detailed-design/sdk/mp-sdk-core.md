@@ -802,6 +802,8 @@ match manager.enqueue_upload_file(bytes, "photo.jpg").await {
 
 Web 宿主先为 `FileClient` 配置应用 ID，并等待 `attach_transfer_storage` 完成。队列任务操作和 IndexedDB 恢复按应用隔离。旧快照没有应用字段时归到默认应用 0。直接上传、缓存文件上传和带封面的视频上传共用 50 条额度。一个视频及封面资源任务占一条。暂停保留额度，取消终止当前尝试并释放额度。终态上传重新入队需要额度。达到上限时 Promise 拒绝，错误对象的 `code` 为 9017。
 
+Web 分片上传的 MD5 和 IndexedDB 文件缓存校验以 1 MiB 为一批，计算下一批前让浏览器处理待运行回调。每次队列传输尝试有自己的中断信号，`pause_task` 与 `cancel_task` 可唤醒等待中的 HTTP 或 RPC。浏览器任务经 `spawn_local` 执行，订阅中断可直接从 `TransferExecutionContext::interruption_token()` 获得子令牌。
+
 连接同一个 IndexedDB 的页面共享额度。上传 Promise 返回前，SDK 在同一读写事务读入直接上传和资源上传的快照，计算余量并提交任务及请求。取消在提交终态后释放额度，重试通过相同事务重新申请。上传重试更新持久化代次，使旧页面对上一代的迟到更新无法修改当前保留状态。
 
 浏览器持久化直接上传通过 `GET /api/v1/files/fs-config` 读取分片阈值、桶和部署的 `file_id_namespace`。超过阈值时，SDK 用同一文件 ID 初始化 HTTP 分片。IndexedDB 保存源文件摘要、会话 ID 和每片 ETag。页面重开并挂接原数据库后，调用 `resume_transfer(taskId)` 补传检查点中缺少 ETag 的分片。完成请求的响应不确定时，SDK 核对原文件 ID、字节数和 `completed` 状态。

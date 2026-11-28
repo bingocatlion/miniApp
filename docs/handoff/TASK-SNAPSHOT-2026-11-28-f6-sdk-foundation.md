@@ -630,3 +630,9 @@
 - 音轨替换、混音和图层叠加的 FFmpeg 调用、帧读写与输出摘要在阻塞线程执行。每个任务使用独立中间目录，编码结束后登记缓存并发布最终路径。
 - 采用真实 VP9、PNG 和 PCM 样本验收 H.264/AAC 导出、双音轨混音、单层与多层叠加。受控管道和 SQLite 触发器验证执行器可调度，取消或索引写入失败时保留原目标。
 - F6 3.6 剩余 WASM 分块让出及浏览器运行时验收。 [回归记录](../bugfix/BugFix-20261129-native-media-composition-workers.md)
+
+## 2026-11-29 · F6 3.6 浏览器传输摘要与中断
+
+- 浏览器协议上传 MD5 和 IndexedDB 缓存校验按 1 MiB 分批，浏览器可在批次间运行待处理回调。HTTP 和 RPC 的中断使用每次尝试的子令牌，暂停和取消均可唤醒。
+- Chrome 15 项通过，复现并覆盖计时回调饥饿、缺 Tokio runtime、两种缓存重开及订阅隔离。
+- F6 3.6 继续跟踪 WASM SQLite 大 payload 分块。 [回归记录](../bugfix/BugFix-20261129-browser-file-transfer-cooperation.md)

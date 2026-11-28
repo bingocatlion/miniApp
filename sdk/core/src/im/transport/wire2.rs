@@ -334,6 +334,7 @@ mod tests {
     }
 
     /// Serve one HTTP response on a local port (TEST ONLY).
+    #[cfg(not(target_arch = "wasm32"))]
     async fn serve_once(status: &'static str, body: String) -> String {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -352,6 +353,7 @@ mod tests {
         format!("http://{addr}")
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     #[tokio::test]
     async fn fetched_key_sets_are_verified_with_the_pinned_root() {
         let url = serve_once("200 OK", serde_json::to_string(&signed(ROOT_SEED)).unwrap()).await;

@@ -811,7 +811,7 @@ impl FileClient {
                 callback.on_progress(0, file_data.len() as u64);
             }
 
-            let content_md5 = format!("{:x}", md5::compute(file_data.as_ref()));
+            let content_md5 = upload_content_md5(&file_data).await;
             let has_encryption_metadata =
                 encrypt_type.unwrap_or_default() != 0 || encryption_key.is_some();
             if !has_encryption_metadata {
@@ -2417,6 +2417,7 @@ impl FileTransferExecutor for CoreFileTransferExecutor {
         ctx.check_control().await?;
         let data = request
             .file_data
+            .map(Bytes::from)
             .ok_or_else(|| SdkError::invalid_input("upload task missing file data"))?;
         let total_bytes = data.len() as u64;
         let filename = request
@@ -2425,12 +2426,7 @@ impl FileTransferExecutor for CoreFileTransferExecutor {
         ctx.update_progress(0, total_bytes).await;
         #[cfg(feature = "im")]
         if let Some(file_id) = self
-            .try_execute_protocol_multipart_upload(
-                Bytes::from(data.clone()),
-                &filename,
-                total_bytes,
-                &ctx,
-            )
+            .try_execute_protocol_multipart_upload(data.clone(), &filename, total_bytes, &ctx)
             .await?
         {
             ctx.update_progress(total_bytes, total_bytes).await;
@@ -2442,7 +2438,7 @@ impl FileTransferExecutor for CoreFileTransferExecutor {
         }
         let upload_result = self
             .file_client
-            .upload_with_control(Bytes::from(data), &filename, None, None, Some(ctx.clone()))
+            .upload_with_control(data, &filename, None, None, Some(ctx.clone()))
             .await;
         let file_id = match upload_result {
             Ok(file_id) => file_id,
@@ -2537,7 +2533,8 @@ impl CoreFileTransferExecutor {
                 return Ok(Some(file_id));
             }
 
-            let content_md5 = format!("{:x}", md5::compute(file_data.as_ref()));
+            let content_md5 = upload_content_md5(&file_data).await;
+            ctx.check_control().await?;
             let client_file_id = self
                 .file_client
                 .generate_client_file_id(None, None, "default")
@@ -2729,7 +2726,8 @@ impl CoreFileTransferExecutor {
             return Ok(Some(session.file_id));
         }
 
-        let content_md5 = format!("{:x}", md5::compute(file_data.as_ref()));
+        let content_md5 = upload_content_md5(&file_data).await;
+        ctx.check_control().await?;
         let client_file_id = self
             .file_client
             .generate_client_file_id(None, None, "default")
@@ -3642,6 +3640,32 @@ struct WasmQueueDownloadCache {
     entries: Arc<RwLock<HashMap<String, MediaFileCacheRecord>>>,
 }
 
+/// Calculates the digest sent to the file service for upload deduplication and confirmation.
+#[cfg(feature = "im")]
+async fn upload_content_md5(data: &[u8]) -> String {
+    #[cfg(not(target_arch = "wasm32"))]
+    return format!("{:x}", md5::compute(data));
+    #[cfg(target_arch = "wasm32")]
+    {
+        let mut hash = md5::Context::new();
+        for_each_browser_file_chunk(data, |chunk| hash.consume(chunk)).await;
+        format!("{:x}", hash.compute())
+    }
+}
+
+/// Bounds each cooperative work slice and yields a browser task between slices.
+#[cfg(all(target_arch = "wasm32", feature = "im"))]
+async fn for_each_browser_file_chunk(data: &[u8], mut consume: impl FnMut(&[u8])) {
+    const CHUNK_SIZE: usize = 1024 * 1024;
+    let mut chunks = data.chunks(CHUNK_SIZE).peekable();
+    while let Some(chunk) = chunks.next() {
+        consume(chunk);
+        if chunks.peek().is_some() {
+            crate::time::sleep(std::time::Duration::ZERO).await;
+        }
+    }
+}
+
 #[cfg(all(target_arch = "wasm32", feature = "client-storage-indexeddb"))]
 struct WasmIndexedDbBlobStore {
     im_storage: IndexedDbClientStorage,
@@ -3693,12 +3717,16 @@ impl WasmIndexedDbBlobStore {
         Self::stable_session_id("blob_chunk", &chunk_key)
     }
 
-    fn checksum(data: &[u8]) -> u64 {
+    /// Calculates the original FNV checksum without occupying one browser task for the entire blob.
+    async fn checksum(data: &[u8]) -> u64 {
         let mut hash: u64 = 0xcbf29ce484222325;
-        for byte in data {
-            hash ^= u64::from(*byte);
-            hash = hash.wrapping_mul(0x100000001b3);
-        }
+        for_each_browser_file_chunk(data, |chunk| {
+            for byte in chunk {
+                hash ^= u64::from(*byte);
+                hash = hash.wrapping_mul(0x100000001b3);
+            }
+        })
+        .await;
         hash
     }
 
@@ -3786,7 +3814,8 @@ impl WasmIndexedDbBlobStore {
                 })?;
         }
 
-        let metadata = Self::encode_blob_metadata(data.len(), chunk_count, Self::checksum(data));
+        let metadata =
+            Self::encode_blob_metadata(data.len(), chunk_count, Self::checksum(data).await);
         self.im_storage
             .store_session_key(Self::metadata_session_id(key), metadata)
             .await
@@ -3842,7 +3871,7 @@ impl WasmIndexedDbBlobStore {
         }
 
         data.truncate(data_len);
-        let actual_checksum = Self::checksum(&data);
+        let actual_checksum = Self::checksum(&data).await;
         if actual_checksum != expected_checksum {
             return Err(SdkError::file_operation(format!(
                 "IndexedDB file cache checksum mismatch for key '{}': expected {}, actual {}",

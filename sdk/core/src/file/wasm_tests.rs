@@ -107,3 +107,26 @@ async fn test_file_manager_indexeddb_cache_persists_across_reinit() {
 
     manager2.remove_wasm_cache_entry(file_id).await;
 }
+
+/// Preparing an upload digest lets the browser service an already queued task.
+#[wasm_bindgen_test::wasm_bindgen_test]
+async fn should_yield_to_the_browser_while_hashing_an_upload() {
+    let bytes = vec![42_u8; 3 * 1024 * 1024 + 73];
+    let expected = format!("{:x}", md5::compute(&bytes));
+    let browser_ran = std::cell::Cell::new(false);
+    let browser_tick = gloo_timers::future::TimeoutFuture::new(0);
+    futures::join!(
+        async {
+            let actual = upload_content_md5(&bytes).await;
+            assert!(
+                browser_ran.get(),
+                "upload digest occupied the browser until completion"
+            );
+            assert_eq!(actual, expected);
+        },
+        async {
+            browser_tick.await;
+            browser_ran.set(true);
+        },
+    );
+}

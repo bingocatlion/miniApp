@@ -425,6 +425,7 @@ struct TransferControl {
     attempt_id: u64,
     pause_token: CancellationToken,
     cancel_token: CancellationToken,
+    interruption: CancellationToken,
     queue: FileTransferQueue,
 }
 
@@ -435,8 +436,21 @@ impl TransferControl {
             attempt_id,
             pause_token: CancellationToken::new(),
             cancel_token: CancellationToken::new(),
+            interruption: CancellationToken::new(),
             queue,
         }
+    }
+
+    /// Pauses the attempt and wakes its in-flight requests.
+    fn pause(&self) {
+        self.pause_token.cancel();
+        self.interruption.cancel();
+    }
+
+    /// Cancels the attempt and wakes its in-flight requests.
+    fn cancel(&self) {
+        self.cancel_token.cancel();
+        self.interruption.cancel();
     }
 }
 
@@ -759,6 +773,7 @@ pub struct TransferExecutionContext {
     queue: FileTransferQueue,
     pause_token: CancellationToken,
     cancel_token: CancellationToken,
+    interruption: CancellationToken,
 }
 
 impl TransferExecutionContext {
@@ -769,6 +784,7 @@ impl TransferExecutionContext {
             queue: control.queue.clone(),
             pause_token: control.pause_token.clone(),
             cancel_token: control.cancel_token.clone(),
+            interruption: control.interruption.clone(),
         }
     }
 
@@ -805,19 +821,9 @@ impl TransferExecutionContext {
         self.pause_token.is_cancelled()
     }
 
-    /// Token used by HTTP/RPC transfer futures to abort the in-flight request.
+    /// Independent subscription to the attempt's pause or cancellation signal.
     pub fn interruption_token(&self) -> CancellationToken {
-        let token = CancellationToken::new();
-        let pause = self.pause_token.clone();
-        let cancel = self.cancel_token.clone();
-        let linked = token.clone();
-        tokio::spawn(async move {
-            tokio::select! {
-                _ = pause.cancelled() => linked.cancel(),
-                _ = cancel.cancelled() => linked.cancel(),
-            }
-        });
-        token
+        self.interruption.child_token()
     }
 }
 
@@ -1047,7 +1053,7 @@ impl FileTransferQueue {
                         task.status = FileTransferStatus::Pausing;
                         task.touch();
                         if let Some(queued) = queued {
-                            queued.control.pause_token.cancel();
+                            queued.control.pause();
                         }
                         changed = Some(task.clone());
                     }
@@ -1228,7 +1234,7 @@ impl FileTransferQueue {
         };
         task.touch();
         if let Some(control) = control {
-            control.cancel_token.cancel();
+            control.cancel();
             state.tasks.insert(task_id.to_string(), task);
             drop(state);
             self.persist_task_snapshot(task_id).await;
@@ -1827,6 +1833,34 @@ impl FileTransferQueue {
 mod tests {
     use super::*;
     use std::sync::Arc;
+
+    /// Browser transfer workers can subscribe to pause and cancellation without a Tokio runtime.
+    #[cfg(all(target_arch = "wasm32", feature = "client-storage-indexeddb"))]
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    async fn should_interrupt_browser_transfers_without_a_tokio_runtime() {
+        let queue = FileTransferQueue::new(Arc::new(ImmediateExecutor), 1, 1);
+        for pause in [true, false] {
+            let control = Arc::new(TransferControl::new("test".into(), 1, queue.clone()));
+            let context = TransferExecutionContext::new(control.clone());
+            let child = context.interruption_token();
+            child.cancel();
+            let listener = context.interruption_token();
+            assert!(
+                !listener.is_cancelled(),
+                "each caller owns its subscription"
+            );
+            if pause {
+                control.pause();
+            } else {
+                control.cancel();
+            }
+            crate::time::timeout(std::time::Duration::from_secs(1), listener.cancelled())
+                .await
+                .expect("transfer interruption reached the browser worker");
+            assert_eq!(context.is_paused(), pause);
+            assert_eq!(context.is_cancelled(), !pause);
+        }
+    }
 
     struct ImmediateExecutor;
 
