@@ -5,6 +5,8 @@ import { createAuth, createUser } from './auth.js'
 import { reportError } from './compat.js'
 import { createStore } from './store.js'
 import { createIm } from './im.js'
+import { createFile } from './file.js'
+import { createRequest } from './request.js'
 
 const API_MODULES = {
   auth: 'MPAuth', user: 'MPAuth', file: 'MPFile', media: 'MPMedia', store: 'MPStore',
@@ -129,6 +131,8 @@ export function createMiniProgramSdk(getWx: () => WxBridge | undefined, getConfi
     user: createUser(auth),
     store: createStore(runtime),
     im: createIm(runtime),
+    file: createFile(runtime),
+    request: createRequest(runtime),
   }
   return sdk
 }
