@@ -31,7 +31,9 @@ use crate::platform_adapter::{
     create_platform_adapter, get_current_platform, PlatformAdapter, PlatformConfig,
     PlatformMessagingClient, PlatformType,
 };
-use crate::storage_manager::{create_storage_manager, StorageConfig, StorageManager};
+#[cfg(target_arch = "wasm32")]
+use crate::storage_manager::create_storage_manager;
+use crate::storage_manager::{StorageConfig, StorageManager};
 use crate::sync_manager::SyncConfig;
 use crate::transport_manager::{TransportConfig, TransportManager, TransportState};
 
@@ -592,7 +594,10 @@ impl IntegratedSdkService {
         // Initialize storage manager
         info!("Initializing storage manager");
         #[cfg(not(target_arch = "wasm32"))]
-        let storage_manager = create_storage_manager(self.config.storage_config.clone())?;
+        let storage_manager = crate::storage_manager::create_storage_manager_off_thread(
+            self.config.storage_config.clone(),
+        )
+        .await?;
 
         #[cfg(target_arch = "wasm32")]
         let storage_manager = create_storage_manager(self.config.storage_config.clone()).await?;

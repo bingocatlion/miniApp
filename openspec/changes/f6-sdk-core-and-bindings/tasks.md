@@ -63,6 +63,7 @@
   - 原生合成的音轨替换、混音、图片与 WebM 叠加及多图层合成在阻塞线程执行，完成后发布文件及索引。真实 H.264/AAC 验收覆盖取消保留原目标、SQLite 写入失败和暂存清理。WASM 分块让出继续跟踪。 [回归记录](../../../docs/bugfix/BugFix-20261129-native-media-composition-workers.md)
   - 浏览器上传 MD5 和 IndexedDB 缓存校验按 1 MiB 让出事件循环。队列中断令牌支持浏览器的 `spawn_local` 调度。Chrome 实测上传摘要、暂停、取消与两种缓存重开。WASM SQLite 的大 payload 分块读取和写入继续跟踪。 [回归记录](../../../docs/bugfix/BugFix-20261129-browser-file-transfer-cooperation.md)
   - WASM SQLite 文件缓存新增原子发布的分块载荷，旧 BLOB 增量读取。Chrome 复核读写期间让出、取消清理与同库并发。原生兼容层 `storage_legacy` 的异步 SQLite 访问仍待迁移。 [回归记录](../../../docs/bugfix/BugFix-20261129-browser-sqlite-file-cache-chunks.md)
+  - 原生兼容消息库、键值库与可选协议 SQLite 会话库的异步读写移到阻塞线程。锁等待测试覆盖 SDK 及协议后端，兼容非 Tokio 执行器。自定义存储仍可直接调用的借用 IM 批次接口 `try_commit_batch` 继续跟踪。 [回归记录](../../../docs/bugfix/BugFix-20261129-native-legacy-sqlite-workers.md)
 - [ ] 3.7 `shutdown` 5 秒有界等待并把未完成上传写回持久队列；验证 `should_persist_pending_uploads_when_shutdown` 通过
 - [ ] 3.8 CI 门禁：`grep -R "block_on" sdk/core/src sdk/bindings-*/src` 零命中，命中即失败；验证故意引入 `block_on` 的测试 PR 被拦截
 - [ ] 3.9 debug 构建禁止线程同步等待断言、release 返回 9030；验证 `should_return_9030_when_sync_wait_on_main_thread`（release）通过

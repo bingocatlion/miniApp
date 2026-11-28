@@ -42,12 +42,26 @@ fn derive_updates_wasm_database_name(base_name: &str) -> String {
 
 /// Parses `SdkConfig::storage_path` with the single storage-directory rule and, on native
 /// platforms, creates the directory (D-SDK-FFI-01). `Ok(None)` keeps the binding defaults.
-fn resolve_storage_layout(config: &SdkConfig) -> SdkResult<Option<storage_layout::StorageLayout>> {
-    let layout = storage_layout::StorageLayout::parse(config.storage_path.as_deref())?;
+async fn resolve_storage_layout(
+    config: &SdkConfig,
+) -> SdkResult<Option<storage_layout::StorageLayout>> {
     #[cfg(not(target_arch = "wasm32"))]
-    if let Some(layout) = layout.as_ref() {
-        layout.prepare()?;
-    }
+    let layout = {
+        let path = config.storage_path.clone();
+        tokio::task::spawn_blocking(move || {
+            let layout = storage_layout::StorageLayout::parse(path.as_deref())?;
+            if let Some(layout) = layout.as_ref() {
+                layout.prepare()?;
+            }
+            Ok::<_, SdkError>(layout)
+        })
+        .await
+        .map_err(|error| {
+            SdkError::StorageError(format!("storage layout worker failed: {error}"))
+        })??
+    };
+    #[cfg(target_arch = "wasm32")]
+    let layout = storage_layout::StorageLayout::parse(config.storage_path.as_deref())?;
     tracing::debug!(input = ?config.storage_path, output = ?layout, "resolve_storage_layout");
     Ok(layout)
 }
@@ -344,7 +358,7 @@ impl SdkClient {
 
         tracing::info!("Initializing SDK client components");
         // One storage-directory rule for every store (D-SDK-FFI-01); fails fast on a file path.
-        let storage_layout = resolve_storage_layout(&self.config)?;
+        let storage_layout = resolve_storage_layout(&self.config).await?;
 
         // Initialize storage manager with runtime backend preference support.
         #[cfg(not(target_arch = "wasm32"))]
@@ -362,7 +376,11 @@ impl SdkClient {
             ) {
                 Arc::new(InMemoryStorageManager::new(storage_config))
             } else {
-                match crate::storage_manager::create_storage_manager(storage_config.clone()) {
+                match crate::storage_manager::create_storage_manager_off_thread(
+                    storage_config.clone(),
+                )
+                .await
+                {
                     Ok(manager) => Arc::from(manager),
                     Err(err) => {
                         tracing::warn!(

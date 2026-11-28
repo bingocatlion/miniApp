@@ -2507,7 +2507,7 @@ pub struct NativeRedbStorage {
 #[cfg(not(target_arch = "wasm32"))]
 impl NativeRedbStorage {
     pub async fn new(path: &str) -> Result<Self> {
-        let backend = match crate::storage_legacy::RusqliteStorage::new(path) {
+        let backend = match crate::storage_legacy::RusqliteStorage::open(path).await {
             Ok(storage) => NativeStorageBackend::Rusqlite(storage),
             Err(err) => {
                 warn!(

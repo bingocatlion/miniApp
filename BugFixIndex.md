@@ -302,3 +302,4 @@
 | 2026-11-29 | BF-20261129-17 | 原生媒体合成等待输入时阻塞执行器，失败可能移除原目标 | FFmpeg 合成任务 | 异步入口执行编解码，合成阶段直接写最终路径 | 真实 VP9 管道、H.264/AAC 导出、取消与 SQLite 写入失败 | [详情](docs/bugfix/BugFix-20261129-native-media-composition-workers.md) |
 | 2026-11-29 | BF-20261129-18 | 浏览器计算大文件摘要时无让出，传输订阅暂停和取消时 panic | WASM 文件传输和 IndexedDB 缓存 | 同步整文件计算摘要，监听中断要求 Tokio runtime | Chrome 事件循环、摘要一致性、订阅隔离和缓存重开 | [详情](docs/bugfix/BugFix-20261129-browser-file-transfer-cooperation.md) |
 | 2026-11-29 | BF-20261129-19 | SQLite WASM 缓存读写大文件时占用事件循环 | WASM SQLite 文件缓存及下载队列 | 以单个 BLOB 行读写全部文件数据 | Chrome 分块读写、旧缓存读取、取消及并发替换 | [详情](docs/bugfix/BugFix-20261129-browser-sqlite-file-cache-chunks.md) |
+| 2026-11-29 | BF-20261129-20 | 兼容 SQLite 异步写入等待外部锁时占用执行器 | 兼容存储及可选 IM 协议 SQLite | 打开数据库和执行 SQL 使用调用线程 | 两套真实写锁、非 Tokio 调用及存储套件 | [详情](docs/bugfix/BugFix-20261129-native-legacy-sqlite-workers.md) |

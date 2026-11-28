@@ -11,6 +11,80 @@ use mp_sdk_core::{
 };
 use tempfile::tempdir;
 
+/// A write waiting for another connection leaves the caller's Tokio executor available.
+#[tokio::test]
+async fn should_yield_when_legacy_sqlite_write_is_locked() {
+    let dir = tempdir().unwrap();
+    let database = dir.path().join("locked.db");
+    let manager = RusqliteStorageManager::new(StorageConfig {
+        storage_path: Some(database.to_str().unwrap().into()),
+        ..Default::default()
+    })
+    .unwrap();
+    let (locked, wait_for_lock) = tokio::sync::oneshot::channel();
+    let (release, wait_for_release) = std::sync::mpsc::channel();
+    let owner = std::thread::spawn(move || {
+        let connection = rusqlite::Connection::open(database).unwrap();
+        connection.execute_batch("BEGIN IMMEDIATE").unwrap();
+        locked.send(()).unwrap();
+        let _ = wait_for_release.recv_timeout(std::time::Duration::from_secs(2));
+        connection.execute_batch("COMMIT").unwrap();
+    });
+    wait_for_lock.await.unwrap();
+
+    let mut write = std::pin::pin!(manager.store_session_data("locked-key", b"payload"));
+    tokio::select! {
+        biased;
+        result = &mut write => panic!("legacy SQLite write occupied the executor until lock release: {result:?}"),
+        _ = tokio::task::yield_now() => {}
+    }
+    release
+        .send(())
+        .expect("the executor can release the write lock");
+    write.await.unwrap();
+    owner.join().unwrap();
+    assert_eq!(
+        manager
+            .load_session_data("locked-key")
+            .await
+            .unwrap()
+            .as_deref(),
+        Some(b"payload".as_slice()),
+    );
+}
+
+/// The SQLite key-value store also works when a standalone caller uses a different executor.
+#[cfg(feature = "sqlite")]
+#[test]
+fn should_keep_legacy_sqlite_key_value_operations_available_without_tokio() {
+    let dir = tempdir().unwrap();
+    let database = dir.path().join("legacy-key-value.db");
+    let mut executor = futures::executor::LocalPool::new();
+    executor.run_until(async {
+        let storage =
+            mp_sdk_core::storage_legacy::StorageManager::sqlite(database.to_str().unwrap())
+                .await
+                .unwrap();
+        storage
+            .set("test:value", b"payload".to_vec())
+            .await
+            .unwrap();
+        assert!(storage.exists("test:value").await.unwrap());
+        assert_eq!(storage.size().await.unwrap(), 17);
+        assert_eq!(
+            storage.list_keys(Some("test:")).await.unwrap(),
+            ["test:value"]
+        );
+        assert_eq!(
+            storage.get("test:value").await.unwrap().as_deref(),
+            Some(b"payload".as_slice())
+        );
+        storage.delete("test:value").await.unwrap();
+        assert!(storage.get("test:value").await.unwrap().is_none());
+        storage.clear().await.unwrap();
+    });
+}
+
 #[tokio::test]
 async fn test_rusqlite_storage_manager_creation() {
     let dir = tempdir().unwrap();

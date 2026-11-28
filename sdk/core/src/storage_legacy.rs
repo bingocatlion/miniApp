@@ -121,6 +121,31 @@ impl StorageBackend for MemoryStorage {
     }
 }
 
+/// Runs native SQLite away from the caller's executor, including standalone storage consumers.
+#[cfg(not(target_arch = "wasm32"))]
+async fn run_legacy_sqlite<T: Send + 'static, E: Send + 'static>(
+    query: impl FnOnce() -> std::result::Result<T, E> + Send + 'static,
+    worker_error: fn(String) -> E,
+) -> std::result::Result<T, E> {
+    if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+        return runtime
+            .spawn_blocking(query)
+            .await
+            .map_err(|error| worker_error(format!("legacy SQLite worker failed: {error}")))?;
+    }
+
+    let (send, receive) = futures::channel::oneshot::channel();
+    std::thread::Builder::new()
+        .name("mp-legacy-sqlite".to_owned())
+        .spawn(move || {
+            let _ = send.send(query());
+        })
+        .map_err(|error| worker_error(format!("start legacy SQLite worker: {error}")))?;
+    receive
+        .await
+        .map_err(|error| worker_error(format!("legacy SQLite worker stopped: {error}")))?
+}
+
 /// SQLite storage backend (rusqlite-based)
 #[cfg(all(feature = "sqlite", not(target_arch = "wasm32")))]
 pub struct SqliteStorage {
@@ -135,29 +160,40 @@ impl SqliteStorage {
             .strip_prefix("sqlite://")
             .or_else(|| database_url.strip_prefix("sqlite:"))
             .unwrap_or(database_url);
-        let db_path = std::path::PathBuf::from(path);
-        let conn = rusqlite::Connection::open(&db_path)
-            .map_err(|e| SdkError::StorageError(e.to_string()))?;
-
-        conn.execute_batch(
-            r#"
-            CREATE TABLE IF NOT EXISTS storage (
-                key TEXT PRIMARY KEY,
-                value BLOB NOT NULL,
-                created_at TEXT NOT NULL,
-                updated_at TEXT NOT NULL
-            )
-            "#,
-        )
-        .map_err(|e| SdkError::StorageError(e.to_string()))?;
-
-        Ok(Self { db_path })
+        let storage = Self {
+            db_path: std::path::PathBuf::from(path),
+        };
+        storage
+            .with_connection(|conn| {
+                conn.execute_batch(
+                    "CREATE TABLE IF NOT EXISTS storage (
+                    key TEXT PRIMARY KEY,
+                    value BLOB NOT NULL,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                )",
+                )
+                .map_err(|error| SdkError::StorageError(error.to_string()))
+            })
+            .await?;
+        Ok(storage)
     }
 
-    fn open_connection(&self) -> SdkResult<rusqlite::Connection> {
-        let conn = rusqlite::Connection::open(&self.db_path)
-            .map_err(|e| SdkError::StorageError(e.to_string()))?;
-        Ok(conn)
+    /// Runs the open and query on a blocking thread, keeping the connection on that thread.
+    async fn with_connection<T: Send + 'static>(
+        &self,
+        query: impl FnOnce(&rusqlite::Connection) -> SdkResult<T> + Send + 'static,
+    ) -> SdkResult<T> {
+        let path = self.db_path.clone();
+        run_legacy_sqlite(
+            move || {
+                let connection = rusqlite::Connection::open(path)
+                    .map_err(|error| SdkError::StorageError(error.to_string()))?;
+                query(&connection)
+            },
+            SdkError::StorageError,
+        )
+        .await
     }
 }
 
@@ -165,104 +201,123 @@ impl SqliteStorage {
 #[async_trait]
 impl StorageBackend for SqliteStorage {
     async fn get(&self, key: &str) -> SdkResult<Option<Vec<u8>>> {
-        let conn = self.open_connection()?;
-        let mut stmt = conn
-            .prepare("SELECT value FROM storage WHERE key = ?1")
-            .map_err(|e| SdkError::StorageError(e.to_string()))?;
-        let mut rows = stmt
-            .query(rusqlite::params![key])
-            .map_err(|e| SdkError::StorageError(e.to_string()))?;
-        if let Some(row) = rows
-            .next()
-            .map_err(|e| SdkError::StorageError(e.to_string()))?
-        {
-            Ok(Some(row.get(0)?))
-        } else {
-            Ok(None)
-        }
+        let key = key.to_owned();
+        self.with_connection(move |conn| {
+            let mut stmt = conn
+                .prepare("SELECT value FROM storage WHERE key = ?1")
+                .map_err(|e| SdkError::StorageError(e.to_string()))?;
+            let mut rows = stmt
+                .query(rusqlite::params![key])
+                .map_err(|e| SdkError::StorageError(e.to_string()))?;
+            if let Some(row) = rows
+                .next()
+                .map_err(|e| SdkError::StorageError(e.to_string()))?
+            {
+                Ok(Some(row.get(0)?))
+            } else {
+                Ok(None)
+            }
+        })
+        .await
     }
 
     async fn set(&self, key: &str, value: Vec<u8>) -> SdkResult<()> {
-        let conn = self.open_connection()?;
-        let now = crate::time::utc_now().to_rfc3339();
-        conn.execute(
-            r#"
-            INSERT OR REPLACE INTO storage (key, value, created_at, updated_at)
-            VALUES (?1, ?2, COALESCE((SELECT created_at FROM storage WHERE key = ?1), ?3), ?3)
-            "#,
-            rusqlite::params![key, value, now],
-        )
-        .map_err(|e| SdkError::StorageError(e.to_string()))?;
-        Ok(())
+        let key = key.to_owned();
+        self.with_connection(move |conn| {
+            let now = crate::time::utc_now().to_rfc3339();
+            conn.execute(
+                r#"
+                INSERT OR REPLACE INTO storage (key, value, created_at, updated_at)
+                VALUES (?1, ?2, COALESCE((SELECT created_at FROM storage WHERE key = ?1), ?3), ?3)
+                "#,
+                rusqlite::params![key, value, now],
+            )
+            .map_err(|e| SdkError::StorageError(e.to_string()))?;
+            Ok(())
+        })
+        .await
     }
 
     async fn delete(&self, key: &str) -> SdkResult<()> {
-        let conn = self.open_connection()?;
-        conn.execute("DELETE FROM storage WHERE key = ?1", rusqlite::params![key])
-            .map_err(|e| SdkError::StorageError(e.to_string()))?;
-        Ok(())
+        let key = key.to_owned();
+        self.with_connection(move |conn| {
+            conn.execute("DELETE FROM storage WHERE key = ?1", rusqlite::params![key])
+                .map_err(|e| SdkError::StorageError(e.to_string()))?;
+            Ok(())
+        })
+        .await
     }
 
     async fn exists(&self, key: &str) -> SdkResult<bool> {
-        let conn = self.open_connection()?;
-        let count: i64 = conn
-            .query_row(
-                "SELECT COUNT(*) FROM storage WHERE key = ?1",
-                rusqlite::params![key],
-                |row| row.get(0),
-            )
-            .map_err(|e| SdkError::StorageError(e.to_string()))?;
-        Ok(count > 0)
+        let key = key.to_owned();
+        self.with_connection(move |conn| {
+            let count: i64 = conn
+                .query_row(
+                    "SELECT COUNT(*) FROM storage WHERE key = ?1",
+                    rusqlite::params![key],
+                    |row| row.get(0),
+                )
+                .map_err(|e| SdkError::StorageError(e.to_string()))?;
+            Ok(count > 0)
+        })
+        .await
     }
 
     async fn list_keys(&self, prefix: Option<&str>) -> SdkResult<Vec<String>> {
-        let conn = self.open_connection()?;
-        let mut keys = Vec::new();
-        match prefix {
-            Some(prefix) => {
-                let like = format!("{}%", prefix);
-                let mut stmt = conn
-                    .prepare("SELECT key FROM storage WHERE key LIKE ?1")
-                    .map_err(|e| SdkError::StorageError(e.to_string()))?;
-                let rows = stmt
-                    .query_map(rusqlite::params![like], |row| row.get::<_, String>(0))
-                    .map_err(|e| SdkError::StorageError(e.to_string()))?;
-                for row in rows {
-                    keys.push(row.map_err(|e| SdkError::StorageError(e.to_string()))?);
+        let prefix = prefix.map(str::to_owned);
+        self.with_connection(move |conn| {
+            let mut keys = Vec::new();
+            match prefix {
+                Some(prefix) => {
+                    let like = format!("{}%", prefix);
+                    let mut stmt = conn
+                        .prepare("SELECT key FROM storage WHERE key LIKE ?1")
+                        .map_err(|e| SdkError::StorageError(e.to_string()))?;
+                    let rows = stmt
+                        .query_map(rusqlite::params![like], |row| row.get::<_, String>(0))
+                        .map_err(|e| SdkError::StorageError(e.to_string()))?;
+                    for row in rows {
+                        keys.push(row.map_err(|e| SdkError::StorageError(e.to_string()))?);
+                    }
+                }
+                None => {
+                    let mut stmt = conn
+                        .prepare("SELECT key FROM storage")
+                        .map_err(|e| SdkError::StorageError(e.to_string()))?;
+                    let rows = stmt
+                        .query_map([], |row| row.get::<_, String>(0))
+                        .map_err(|e| SdkError::StorageError(e.to_string()))?;
+                    for row in rows {
+                        keys.push(row.map_err(|e| SdkError::StorageError(e.to_string()))?);
+                    }
                 }
             }
-            None => {
-                let mut stmt = conn
-                    .prepare("SELECT key FROM storage")
-                    .map_err(|e| SdkError::StorageError(e.to_string()))?;
-                let rows = stmt
-                    .query_map([], |row| row.get::<_, String>(0))
-                    .map_err(|e| SdkError::StorageError(e.to_string()))?;
-                for row in rows {
-                    keys.push(row.map_err(|e| SdkError::StorageError(e.to_string()))?);
-                }
-            }
-        }
-        Ok(keys)
+            Ok(keys)
+        })
+        .await
     }
 
     async fn clear(&self) -> SdkResult<()> {
-        let conn = self.open_connection()?;
-        conn.execute("DELETE FROM storage", [])
-            .map_err(|e| SdkError::StorageError(e.to_string()))?;
-        Ok(())
+        self.with_connection(move |conn| {
+            conn.execute("DELETE FROM storage", [])
+                .map_err(|e| SdkError::StorageError(e.to_string()))?;
+            Ok(())
+        })
+        .await
     }
 
     async fn size(&self) -> SdkResult<u64> {
-        let conn = self.open_connection()?;
-        let total: i64 = conn
-            .query_row(
-                "SELECT SUM(LENGTH(key) + LENGTH(value)) FROM storage",
-                [],
-                |row| row.get(0),
-            )
-            .map_err(|e| SdkError::StorageError(e.to_string()))?;
-        Ok(total.max(0) as u64)
+        self.with_connection(move |conn| {
+            let total: i64 = conn
+                .query_row(
+                    "SELECT SUM(LENGTH(key) + LENGTH(value)) FROM storage",
+                    [],
+                    |row| row.get(0),
+                )
+                .map_err(|e| SdkError::StorageError(e.to_string()))?;
+            Ok(total.max(0) as u64)
+        })
+        .await
     }
 }
 
@@ -365,10 +420,32 @@ impl RusqliteStorage {
         Ok(Self { db_path })
     }
 
-    fn open_connection(&self) -> crate::errors::Result<rusqlite::Connection> {
-        let conn = rusqlite::Connection::open(&self.db_path)
-            .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?;
-        Ok(conn)
+    /// Opens the synchronous legacy data store from an async caller without blocking its executor.
+    #[cfg(feature = "im")]
+    pub(crate) async fn open(path: &str) -> crate::errors::Result<Self> {
+        let path = path.to_owned();
+        run_legacy_sqlite(
+            move || Self::new(&path),
+            crate::errors::SdkError::StorageError,
+        )
+        .await
+    }
+
+    /// Keeps connection setup and the entire query on a blocking worker.
+    async fn with_connection<T: Send + 'static>(
+        &self,
+        query: impl FnOnce(&mut rusqlite::Connection) -> crate::errors::Result<T> + Send + 'static,
+    ) -> crate::errors::Result<T> {
+        let path = self.db_path.clone();
+        run_legacy_sqlite(
+            move || {
+                let mut connection = rusqlite::Connection::open(path)
+                    .map_err(|error| crate::errors::SdkError::InternalError(error.to_string()))?;
+                query(&mut connection)
+            },
+            crate::errors::SdkError::StorageError,
+        )
+        .await
     }
 
     fn initialize_schema(conn: &rusqlite::Connection) -> crate::errors::Result<()> {
@@ -423,25 +500,28 @@ impl RusqliteStorage {
         &self,
         message: &crate::messaging_client::Message,
     ) -> crate::errors::Result<()> {
-        let conn = self.open_connection()?;
-        conn.execute(
-            r#"
-            INSERT OR REPLACE INTO messages
-                (id, from_user, to_user, content, timestamp, message_type, is_read)
-            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-            "#,
-            rusqlite::params![
-                message.id,
-                message.from_user,
-                message.to_user,
-                message.content.as_str(),
-                message.timestamp,
-                message.message_type,
-                if message.is_read { 1 } else { 0 }
-            ],
-        )
-        .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?;
-        Ok(())
+        let message = message.clone();
+        self.with_connection(move |conn| {
+            conn.execute(
+                r#"
+                INSERT OR REPLACE INTO messages
+                    (id, from_user, to_user, content, timestamp, message_type, is_read)
+                VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                "#,
+                rusqlite::params![
+                    message.id,
+                    message.from_user,
+                    message.to_user,
+                    message.content.as_str(),
+                    message.timestamp,
+                    message.message_type,
+                    if message.is_read { 1 } else { 0 }
+                ],
+            )
+            .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?;
+            Ok(())
+        })
+        .await
     }
 
     pub async fn load_messages(
@@ -449,138 +529,156 @@ impl RusqliteStorage {
         user_id: i64,
         limit: usize,
     ) -> crate::errors::Result<Vec<crate::messaging_client::Message>> {
-        let conn = self.open_connection()?;
-        let mut stmt = conn
-            .prepare(
-                r#"
-                SELECT id, from_user, to_user, content, timestamp, message_type, is_read
-                FROM messages
-                WHERE from_user = ?1 OR to_user = ?1
-                ORDER BY timestamp DESC
-                LIMIT ?2
-                "#,
-            )
-            .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?;
+        self.with_connection(move |conn| {
+            let mut stmt = conn
+                .prepare(
+                    r#"
+                    SELECT id, from_user, to_user, content, timestamp, message_type, is_read
+                    FROM messages
+                    WHERE from_user = ?1 OR to_user = ?1
+                    ORDER BY timestamp DESC
+                    LIMIT ?2
+                    "#,
+                )
+                .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?;
 
-        let rows = stmt
-            .query_map(rusqlite::params![user_id, limit as i64], |row| {
-                Ok(crate::messaging_client::Message {
-                    id: row.get(0)?,
-                    from_user: row.get(1)?,
-                    to_user: row.get(2)?,
-                    content: row.get(3)?,
-                    timestamp: row.get(4)?,
-                    message_type: row.get(5)?,
-                    is_read: row.get::<_, i64>(6)? != 0,
+            let rows = stmt
+                .query_map(rusqlite::params![user_id, limit as i64], |row| {
+                    Ok(crate::messaging_client::Message {
+                        id: row.get(0)?,
+                        from_user: row.get(1)?,
+                        to_user: row.get(2)?,
+                        content: row.get(3)?,
+                        timestamp: row.get(4)?,
+                        message_type: row.get(5)?,
+                        is_read: row.get::<_, i64>(6)? != 0,
+                    })
                 })
-            })
-            .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?;
+                .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?;
 
-        let mut messages = Vec::new();
-        for msg in rows {
-            messages.push(msg.map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?);
-        }
-        Ok(messages)
+            let mut messages = Vec::new();
+            for msg in rows {
+                messages
+                    .push(msg.map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?);
+            }
+            Ok(messages)
+        })
+        .await
     }
 
     pub async fn store_device_info(
         &self,
         device: &crate::messaging_client::ClientDeviceInfo,
     ) -> crate::errors::Result<()> {
-        let conn = self.open_connection()?;
-        conn.execute(
-            r#"
-            INSERT OR REPLACE INTO device_info
-                (device_id, user_id, device_name, platform, is_active, last_seen)
-            VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-            "#,
-            rusqlite::params![
-                device.device_id,
-                device.user_id,
-                device.device_name.as_str(),
-                device.platform.as_str(),
-                if device.is_active { 1 } else { 0 },
-                device.last_seen
-            ],
-        )
-        .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?;
-        Ok(())
+        let device = device.clone();
+        self.with_connection(move |conn| {
+            conn.execute(
+                r#"
+                INSERT OR REPLACE INTO device_info
+                    (device_id, user_id, device_name, platform, is_active, last_seen)
+                VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                "#,
+                rusqlite::params![
+                    device.device_id,
+                    device.user_id,
+                    device.device_name.as_str(),
+                    device.platform.as_str(),
+                    if device.is_active { 1 } else { 0 },
+                    device.last_seen
+                ],
+            )
+            .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?;
+            Ok(())
+        })
+        .await
     }
 
     pub async fn load_device_info(
         &self,
     ) -> crate::errors::Result<Option<crate::messaging_client::ClientDeviceInfo>> {
-        let conn = self.open_connection()?;
-        let mut stmt = conn
-            .prepare(
-                r#"
-                SELECT device_id, user_id, device_name, platform, is_active, last_seen
-                FROM device_info
-                ORDER BY last_seen DESC
-                LIMIT 1
-                "#,
-            )
-            .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?;
+        self.with_connection(move |conn| {
+            let mut stmt = conn
+                .prepare(
+                    r#"
+                    SELECT device_id, user_id, device_name, platform, is_active, last_seen
+                    FROM device_info
+                    ORDER BY last_seen DESC
+                    LIMIT 1
+                    "#,
+                )
+                .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?;
 
-        let mut rows = stmt
-            .query([])
-            .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?;
-        if let Some(row) = rows
-            .next()
-            .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?
-        {
-            Ok(Some(crate::messaging_client::ClientDeviceInfo {
-                device_id: row.get(0)?,
-                user_id: row.get(1)?,
-                device_name: row.get(2)?,
-                platform: row.get(3)?,
-                is_active: row.get::<_, i64>(4)? != 0,
-                last_seen: row.get(5)?,
-            }))
-        } else {
-            Ok(None)
-        }
+            let mut rows = stmt
+                .query([])
+                .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?;
+            if let Some(row) = rows
+                .next()
+                .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?
+            {
+                Ok(Some(crate::messaging_client::ClientDeviceInfo {
+                    device_id: row.get(0)?,
+                    user_id: row.get(1)?,
+                    device_name: row.get(2)?,
+                    platform: row.get(3)?,
+                    is_active: row.get::<_, i64>(4)? != 0,
+                    last_seen: row.get(5)?,
+                }))
+            } else {
+                Ok(None)
+            }
+        })
+        .await
     }
 
     pub async fn store_session_data(&self, key: &str, data: &[u8]) -> crate::errors::Result<()> {
-        let conn = self.open_connection()?;
-        conn.execute(
-            r#"
-            INSERT OR REPLACE INTO session_data (key, value)
-            VALUES (?1, ?2)
-            "#,
-            rusqlite::params![key, data],
-        )
-        .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?;
-        Ok(())
+        let key = key.to_owned();
+        let data = data.to_vec();
+        self.with_connection(move |conn| {
+            conn.execute(
+                r#"
+                INSERT OR REPLACE INTO session_data (key, value)
+                VALUES (?1, ?2)
+                "#,
+                rusqlite::params![key, data],
+            )
+            .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?;
+            Ok(())
+        })
+        .await
     }
 
     pub async fn load_session_data(&self, key: &str) -> crate::errors::Result<Option<Vec<u8>>> {
-        let conn = self.open_connection()?;
-        let mut stmt = conn
-            .prepare("SELECT value FROM session_data WHERE key = ?1")
-            .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?;
-        let mut rows = stmt
-            .query(rusqlite::params![key])
-            .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?;
-        if let Some(row) = rows
-            .next()
-            .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?
-        {
-            Ok(Some(row.get(0)?))
-        } else {
-            Ok(None)
-        }
+        let key = key.to_owned();
+        self.with_connection(move |conn| {
+            let mut stmt = conn
+                .prepare("SELECT value FROM session_data WHERE key = ?1")
+                .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?;
+            let mut rows = stmt
+                .query(rusqlite::params![key])
+                .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?;
+            if let Some(row) = rows
+                .next()
+                .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?
+            {
+                Ok(Some(row.get(0)?))
+            } else {
+                Ok(None)
+            }
+        })
+        .await
     }
 
     pub async fn delete_session_data(&self, key: &str) -> crate::errors::Result<()> {
-        let conn = self.open_connection()?;
-        conn.execute(
-            "DELETE FROM session_data WHERE key = ?1",
-            rusqlite::params![key],
-        )
-        .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?;
-        Ok(())
+        let key = key.to_owned();
+        self.with_connection(move |conn| {
+            conn.execute(
+                "DELETE FROM session_data WHERE key = ?1",
+                rusqlite::params![key],
+            )
+            .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?;
+            Ok(())
+        })
+        .await
     }
 
     pub async fn store_session_key(
@@ -588,188 +686,223 @@ impl RusqliteStorage {
         session_id: i64,
         key: im_protocol::client::storage::SessionKey,
     ) -> crate::errors::Result<()> {
-        let conn = self.open_connection()?;
-        conn.execute(
-            r#"
-            INSERT OR REPLACE INTO session_keys (session_id, symmetric_key, expires_at)
-            VALUES (?1, ?2, ?3)
-            "#,
-            rusqlite::params![session_id, key.symmetric_key.to_vec(), key.expires_at],
-        )
-        .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?;
-        Ok(())
+        self.with_connection(move |conn| {
+            conn.execute(
+                r#"
+                INSERT OR REPLACE INTO session_keys (session_id, symmetric_key, expires_at)
+                VALUES (?1, ?2, ?3)
+                "#,
+                rusqlite::params![session_id, key.symmetric_key.to_vec(), key.expires_at],
+            )
+            .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?;
+            Ok(())
+        })
+        .await
     }
 
     pub async fn get_session_key(
         &self,
         session_id: i64,
     ) -> crate::errors::Result<Option<im_protocol::client::storage::SessionKey>> {
-        let conn = self.open_connection()?;
-        let mut stmt = conn
-            .prepare("SELECT symmetric_key, expires_at FROM session_keys WHERE session_id = ?1")
-            .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?;
-        let mut rows = stmt
-            .query(rusqlite::params![session_id])
-            .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?;
-        if let Some(row) = rows
-            .next()
-            .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?
-        {
-            let bytes: Vec<u8> = row.get(0)?;
-            let mut symmetric_key = [0u8; 32];
-            let len = bytes.len().min(32);
-            symmetric_key[..len].copy_from_slice(&bytes[..len]);
-            Ok(Some(im_protocol::client::storage::SessionKey::new(
-                symmetric_key,
-                row.get(1)?,
-            )))
-        } else {
-            Ok(None)
-        }
+        self.with_connection(move |conn| {
+            let mut stmt = conn
+                .prepare("SELECT symmetric_key, expires_at FROM session_keys WHERE session_id = ?1")
+                .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?;
+            let mut rows = stmt
+                .query(rusqlite::params![session_id])
+                .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?;
+            if let Some(row) = rows
+                .next()
+                .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?
+            {
+                let bytes: Vec<u8> = row.get(0)?;
+                let mut symmetric_key = [0u8; 32];
+                let len = bytes.len().min(32);
+                symmetric_key[..len].copy_from_slice(&bytes[..len]);
+                Ok(Some(im_protocol::client::storage::SessionKey::new(
+                    symmetric_key,
+                    row.get(1)?,
+                )))
+            } else {
+                Ok(None)
+            }
+        })
+        .await
     }
 
     pub async fn delete_session_key(&self, session_id: i64) -> crate::errors::Result<()> {
-        let conn = self.open_connection()?;
-        conn.execute(
-            "DELETE FROM session_keys WHERE session_id = ?1",
-            rusqlite::params![session_id],
-        )
-        .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?;
-        Ok(())
+        self.with_connection(move |conn| {
+            conn.execute(
+                "DELETE FROM session_keys WHERE session_id = ?1",
+                rusqlite::params![session_id],
+            )
+            .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?;
+            Ok(())
+        })
+        .await
     }
 
     pub async fn store_device_record(
         &self,
         record: im_protocol::client::storage::DeviceRecord,
     ) -> crate::errors::Result<()> {
-        let conn = self.open_connection()?;
-        conn.execute(
-            r#"
-            INSERT OR REPLACE INTO device_records
-                (device_id, symmetric_key, device_info, created_at, expires_at)
-            VALUES (?1, ?2, ?3, ?4, ?5)
-            "#,
-            rusqlite::params![
-                record.device_id,
-                record.symmetric_key,
-                record.device_info,
-                record.created_at,
-                record.expires_at
-            ],
-        )
-        .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?;
-        Ok(())
+        self.with_connection(move |conn| {
+            conn.execute(
+                r#"
+                INSERT OR REPLACE INTO device_records
+                    (device_id, symmetric_key, device_info, created_at, expires_at)
+                VALUES (?1, ?2, ?3, ?4, ?5)
+                "#,
+                rusqlite::params![
+                    record.device_id,
+                    record.symmetric_key,
+                    record.device_info,
+                    record.created_at,
+                    record.expires_at
+                ],
+            )
+            .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?;
+            Ok(())
+        })
+        .await
     }
 
     pub async fn get_device_record(
         &self,
         device_id: i64,
     ) -> crate::errors::Result<Option<im_protocol::client::storage::DeviceRecord>> {
-        let conn = self.open_connection()?;
-        let mut stmt = conn
-            .prepare(
-                r#"
-                SELECT device_id, symmetric_key, device_info, created_at, expires_at
-                FROM device_records
-                WHERE device_id = ?1
-                "#,
-            )
-            .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?;
-        let mut rows = stmt
-            .query(rusqlite::params![device_id])
-            .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?;
-        if let Some(row) = rows
-            .next()
-            .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?
-        {
-            Ok(Some(im_protocol::client::storage::DeviceRecord {
-                device_id: row.get(0)?,
-                symmetric_key: row.get(1)?,
-                device_info: row.get(2)?,
-                created_at: row.get(3)?,
-                expires_at: row.get(4)?,
-            }))
-        } else {
-            Ok(None)
-        }
+        self.with_connection(move |conn| {
+            let mut stmt = conn
+                .prepare(
+                    r#"
+                    SELECT device_id, symmetric_key, device_info, created_at, expires_at
+                    FROM device_records
+                    WHERE device_id = ?1
+                    "#,
+                )
+                .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?;
+            let mut rows = stmt
+                .query(rusqlite::params![device_id])
+                .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?;
+            if let Some(row) = rows
+                .next()
+                .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?
+            {
+                Ok(Some(im_protocol::client::storage::DeviceRecord {
+                    device_id: row.get(0)?,
+                    symmetric_key: row.get(1)?,
+                    device_info: row.get(2)?,
+                    created_at: row.get(3)?,
+                    expires_at: row.get(4)?,
+                }))
+            } else {
+                Ok(None)
+            }
+        })
+        .await
     }
 
     pub async fn get_stats(&self) -> crate::errors::Result<crate::storage_manager::StorageStats> {
-        let conn = self.open_connection()?;
-        let message_count: i64 = conn
-            .query_row("SELECT COUNT(*) FROM messages", [], |row| row.get(0))
-            .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?;
-        let session_key_count: i64 = conn
-            .query_row("SELECT COUNT(*) FROM session_keys", [], |row| row.get(0))
-            .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?;
-        let device_record_count: i64 = conn
-            .query_row("SELECT COUNT(*) FROM device_records", [], |row| row.get(0))
-            .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?;
+        self.with_connection(move |conn| {
+            let message_count: i64 = conn
+                .query_row("SELECT COUNT(*) FROM messages", [], |row| row.get(0))
+                .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?;
+            let session_key_count: i64 = conn
+                .query_row("SELECT COUNT(*) FROM session_keys", [], |row| row.get(0))
+                .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?;
+            let device_record_count: i64 = conn
+                .query_row("SELECT COUNT(*) FROM device_records", [], |row| row.get(0))
+                .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?;
 
-        let page_count: i64 = conn
-            .query_row("PRAGMA page_count", [], |row| row.get(0))
-            .unwrap_or(0);
-        let page_size: i64 = conn
-            .query_row("PRAGMA page_size", [], |row| row.get(0))
-            .unwrap_or(0);
-        let total_size_bytes = if page_count > 0 && page_size > 0 {
-            Some((page_count * page_size) as u64)
-        } else {
-            None
-        };
+            let page_count: i64 = conn
+                .query_row("PRAGMA page_count", [], |row| row.get(0))
+                .unwrap_or(0);
+            let page_size: i64 = conn
+                .query_row("PRAGMA page_size", [], |row| row.get(0))
+                .unwrap_or(0);
+            let total_size_bytes = if page_count > 0 && page_size > 0 {
+                Some((page_count * page_size) as u64)
+            } else {
+                None
+            };
 
-        Ok(crate::storage_manager::StorageStats {
-            message_count: message_count as usize,
-            session_key_count: session_key_count as usize,
-            device_record_count: device_record_count as usize,
-            total_size_bytes,
+            Ok(crate::storage_manager::StorageStats {
+                message_count: message_count as usize,
+                session_key_count: session_key_count as usize,
+                device_record_count: device_record_count as usize,
+                total_size_bytes,
+            })
         })
+        .await
     }
 
     pub async fn clear_all(&self) -> crate::errors::Result<()> {
-        let conn = self.open_connection()?;
-        conn.execute("DELETE FROM messages", [])
-            .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?;
-        conn.execute("DELETE FROM session_keys", [])
-            .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?;
-        conn.execute("DELETE FROM device_records", [])
-            .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?;
-        conn.execute("DELETE FROM session_data", [])
-            .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?;
-        conn.execute("DELETE FROM device_info", [])
-            .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?;
-        Ok(())
+        self.with_connection(move |conn| {
+            let transaction = conn
+                .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+                .map_err(|error| crate::errors::SdkError::InternalError(error.to_string()))?;
+            transaction
+                .execute("DELETE FROM messages", [])
+                .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?;
+            transaction
+                .execute("DELETE FROM session_keys", [])
+                .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?;
+            transaction
+                .execute("DELETE FROM device_records", [])
+                .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?;
+            transaction
+                .execute("DELETE FROM session_data", [])
+                .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?;
+            transaction
+                .execute("DELETE FROM device_info", [])
+                .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?;
+            transaction
+                .commit()
+                .map_err(|error| crate::errors::SdkError::InternalError(error.to_string()))?;
+            Ok(())
+        })
+        .await
     }
 
     pub async fn cleanup_expired(&self) -> crate::errors::Result<usize> {
-        let conn = self.open_connection()?;
-        let now = crate::time::utc_now().timestamp();
-        let deleted_keys = conn
-            .execute(
-                "DELETE FROM session_keys WHERE expires_at <= ?1",
-                rusqlite::params![now],
-            )
-            .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?;
-        let deleted_records = conn
-            .execute(
-                "DELETE FROM device_records WHERE expires_at <= ?1",
-                rusqlite::params![now],
-            )
-            .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?;
-        Ok(deleted_keys + deleted_records)
+        self.with_connection(move |conn| {
+            let transaction = conn
+                .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+                .map_err(|error| crate::errors::SdkError::InternalError(error.to_string()))?;
+            let now = crate::time::utc_now().timestamp();
+            let deleted_keys = transaction
+                .execute(
+                    "DELETE FROM session_keys WHERE expires_at <= ?1",
+                    rusqlite::params![now],
+                )
+                .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?;
+            let deleted_records = transaction
+                .execute(
+                    "DELETE FROM device_records WHERE expires_at <= ?1",
+                    rusqlite::params![now],
+                )
+                .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?;
+            transaction
+                .commit()
+                .map_err(|error| crate::errors::SdkError::InternalError(error.to_string()))?;
+            Ok(deleted_keys + deleted_records)
+        })
+        .await
     }
 
     pub async fn cleanup_older_than(&self, days: u32) -> crate::errors::Result<usize> {
-        let conn = self.open_connection()?;
-        let cutoff = crate::time::utc_now() - chrono::Duration::days(days as i64);
-        let cutoff_ts = cutoff.timestamp_millis();
-        let deleted = conn
-            .execute(
-                "DELETE FROM messages WHERE timestamp < ?1",
-                rusqlite::params![cutoff_ts],
-            )
-            .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?;
-        Ok(deleted)
+        self.with_connection(move |conn| {
+            let cutoff = crate::time::utc_now() - chrono::Duration::days(days as i64);
+            let cutoff_ts = cutoff.timestamp_millis();
+            let deleted = conn
+                .execute(
+                    "DELETE FROM messages WHERE timestamp < ?1",
+                    rusqlite::params![cutoff_ts],
+                )
+                .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?;
+            Ok(deleted)
+        })
+        .await
     }
 
     pub async fn get_messages_older_than(
@@ -777,38 +910,41 @@ impl RusqliteStorage {
         timestamp: i64,
         limit: usize,
     ) -> crate::errors::Result<Vec<crate::messaging_client::Message>> {
-        let conn = self.open_connection()?;
-        let mut stmt = conn
-            .prepare(
-                r#"
-                SELECT id, from_user, to_user, content, timestamp, message_type, is_read
-                FROM messages
-                WHERE timestamp < ?1
-                ORDER BY timestamp ASC
-                LIMIT ?2
-                "#,
-            )
-            .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?;
+        self.with_connection(move |conn| {
+            let mut stmt = conn
+                .prepare(
+                    r#"
+                    SELECT id, from_user, to_user, content, timestamp, message_type, is_read
+                    FROM messages
+                    WHERE timestamp < ?1
+                    ORDER BY timestamp ASC
+                    LIMIT ?2
+                    "#,
+                )
+                .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?;
 
-        let rows = stmt
-            .query_map(rusqlite::params![timestamp, limit as i64], |row| {
-                Ok(crate::messaging_client::Message {
-                    id: row.get(0)?,
-                    from_user: row.get(1)?,
-                    to_user: row.get(2)?,
-                    content: row.get(3)?,
-                    timestamp: row.get(4)?,
-                    message_type: row.get(5)?,
-                    is_read: row.get::<_, i64>(6)? != 0,
+            let rows = stmt
+                .query_map(rusqlite::params![timestamp, limit as i64], |row| {
+                    Ok(crate::messaging_client::Message {
+                        id: row.get(0)?,
+                        from_user: row.get(1)?,
+                        to_user: row.get(2)?,
+                        content: row.get(3)?,
+                        timestamp: row.get(4)?,
+                        message_type: row.get(5)?,
+                        is_read: row.get::<_, i64>(6)? != 0,
+                    })
                 })
-            })
-            .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?;
+                .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?;
 
-        let mut messages = Vec::new();
-        for msg in rows {
-            messages.push(msg.map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?);
-        }
-        Ok(messages)
+            let mut messages = Vec::new();
+            for msg in rows {
+                messages
+                    .push(msg.map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?);
+            }
+            Ok(messages)
+        })
+        .await
     }
 
     pub async fn delete_messages_preserving_metadata(
@@ -819,53 +955,58 @@ impl RusqliteStorage {
             return Ok(0);
         }
 
-        let conn = self.open_connection()?;
-        let placeholders = std::iter::repeat("?")
-            .take(message_ids.len())
-            .collect::<Vec<_>>()
-            .join(", ");
-        let sql = format!("DELETE FROM messages WHERE id IN ({})", placeholders);
-        let mut stmt = conn
-            .prepare(&sql)
-            .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?;
-        let params = rusqlite::params_from_iter(message_ids.iter());
-        let deleted = stmt
-            .execute(params)
-            .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?;
-        Ok(deleted)
+        let message_ids = message_ids.to_vec();
+        self.with_connection(move |conn| {
+            let placeholders = std::iter::repeat("?")
+                .take(message_ids.len())
+                .collect::<Vec<_>>()
+                .join(", ");
+            let sql = format!("DELETE FROM messages WHERE id IN ({})", placeholders);
+            let mut stmt = conn
+                .prepare(&sql)
+                .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?;
+            let params = rusqlite::params_from_iter(message_ids.iter());
+            let deleted = stmt
+                .execute(params)
+                .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?;
+            Ok(deleted)
+        })
+        .await
     }
 
     pub async fn get_conversation_message_counts(
         &self,
     ) -> crate::errors::Result<std::collections::HashMap<i64, usize>> {
-        let conn = self.open_connection()?;
-        let mut stmt = conn
-            .prepare(
-                r#"
-                SELECT
-                    CASE
-                        WHEN from_user < to_user THEN from_user * 1000000 + to_user
-                        ELSE to_user * 1000000 + from_user
-                    END AS conversation_id,
-                    COUNT(*)
-                FROM messages
-                GROUP BY conversation_id
-                "#,
-            )
-            .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?;
-        let mut rows = stmt
-            .query([])
-            .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?;
-        let mut counts = std::collections::HashMap::new();
-        while let Some(row) = rows
-            .next()
-            .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?
-        {
-            let conversation_id: i64 = row.get(0)?;
-            let count: i64 = row.get(1)?;
-            counts.insert(conversation_id, count as usize);
-        }
-        Ok(counts)
+        self.with_connection(move |conn| {
+            let mut stmt = conn
+                .prepare(
+                    r#"
+                    SELECT
+                        CASE
+                            WHEN from_user < to_user THEN from_user * 1000000 + to_user
+                            ELSE to_user * 1000000 + from_user
+                        END AS conversation_id,
+                        COUNT(*)
+                    FROM messages
+                    GROUP BY conversation_id
+                    "#,
+                )
+                .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?;
+            let mut rows = stmt
+                .query([])
+                .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?;
+            let mut counts = std::collections::HashMap::new();
+            while let Some(row) = rows
+                .next()
+                .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?
+            {
+                let conversation_id: i64 = row.get(0)?;
+                let count: i64 = row.get(1)?;
+                counts.insert(conversation_id, count as usize);
+            }
+            Ok(counts)
+        })
+        .await
     }
 
     pub async fn cleanup_conversation_excess(
@@ -876,54 +1017,65 @@ impl RusqliteStorage {
             return Ok(0);
         }
 
-        let conn = self.open_connection()?;
-        let mut total_deleted = 0usize;
+        let conversation_limits = conversation_limits.clone();
+        self.with_connection(move |conn| {
+            let transaction = conn
+                .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+                .map_err(|error| crate::errors::SdkError::InternalError(error.to_string()))?;
+            let mut total_deleted = 0usize;
 
-        for (conversation_id, limit) in conversation_limits.iter() {
-            let mut stmt = conn
-                .prepare(
-                    r#"
-                    SELECT id
-                    FROM messages
-                    WHERE (
-                        CASE
-                            WHEN from_user < to_user THEN from_user * 1000000 + to_user
-                            ELSE to_user * 1000000 + from_user
-                        END
-                    ) = ?1
-                    ORDER BY timestamp DESC
-                    "#,
-                )
-                .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?;
-            let rows = stmt
-                .query_map(rusqlite::params![conversation_id], |row| {
-                    row.get::<_, i64>(0)
-                })
-                .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?;
+            for (conversation_id, limit) in conversation_limits.iter() {
+                let mut stmt = transaction
+                    .prepare(
+                        r#"
+                        SELECT id
+                        FROM messages
+                        WHERE (
+                            CASE
+                                WHEN from_user < to_user THEN from_user * 1000000 + to_user
+                                ELSE to_user * 1000000 + from_user
+                            END
+                        ) = ?1
+                        ORDER BY timestamp DESC
+                        "#,
+                    )
+                    .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?;
+                let rows = stmt
+                    .query_map(rusqlite::params![conversation_id], |row| {
+                        row.get::<_, i64>(0)
+                    })
+                    .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?;
 
-            let mut ids = Vec::new();
-            for row in rows {
-                ids.push(row.map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?);
+                let mut ids = Vec::new();
+                for row in rows {
+                    ids.push(
+                        row.map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?,
+                    );
+                }
+
+                if ids.len() > *limit {
+                    let to_delete = &ids[*limit..];
+                    let placeholders = std::iter::repeat("?")
+                        .take(to_delete.len())
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    let sql = format!("DELETE FROM messages WHERE id IN ({})", placeholders);
+                    let mut delete_stmt = transaction
+                        .prepare(&sql)
+                        .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?;
+                    let deleted = delete_stmt
+                        .execute(rusqlite::params_from_iter(to_delete.iter()))
+                        .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?;
+                    total_deleted += deleted;
+                }
             }
 
-            if ids.len() > *limit {
-                let to_delete = &ids[*limit..];
-                let placeholders = std::iter::repeat("?")
-                    .take(to_delete.len())
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                let sql = format!("DELETE FROM messages WHERE id IN ({})", placeholders);
-                let mut delete_stmt = conn
-                    .prepare(&sql)
-                    .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?;
-                let deleted = delete_stmt
-                    .execute(rusqlite::params_from_iter(to_delete.iter()))
-                    .map_err(|e| crate::errors::SdkError::InternalError(e.to_string()))?;
-                total_deleted += deleted;
-            }
-        }
-
-        Ok(total_deleted)
+            transaction
+                .commit()
+                .map_err(|error| crate::errors::SdkError::InternalError(error.to_string()))?;
+            Ok(total_deleted)
+        })
+        .await
     }
 }
 

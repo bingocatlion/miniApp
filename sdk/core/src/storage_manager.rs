@@ -35,6 +35,18 @@ mod im;
 #[cfg(feature = "im")]
 pub use im::*;
 
+/// Opens and migrates native storage without using the caller's async worker.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) async fn create_storage_manager_off_thread(
+    config: StorageConfig,
+) -> Result<Box<dyn StorageManager>> {
+    tokio::task::spawn_blocking(move || create_storage_manager(config))
+        .await
+        .map_err(|error| {
+            crate::errors::SdkError::StorageError(format!("storage open worker failed: {error}"))
+        })?
+}
+
 /// Storage configuration
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StorageConfig {

@@ -642,3 +642,8 @@
 - SDK 文件管理器及下载队列分块读写 SQLite 载荷，每 1 MiB 让出一次。完整版本写入后经事务发布。旧 BLOB 由 SQLite 增量读取。
 - Chrome 复核读写让出、旧缓存、取消保留原文件、跨连接并发替换和文件列表完整。
 - F6 3.6 继续跟踪原生兼容层 SQLite 异步访问及最终验收。 [回归记录](../bugfix/BugFix-20261129-browser-sqlite-file-cache-chunks.md)
+
+## 2026-11-29 · F6 3.6 原生兼容 SQLite 与协议会话库
+
+- 兼容消息、键值及协议 SQLite 的异步路径使用阻塞工作线程。SDK 初始化也移出目录准备和数据库打开。同步构造器、数据库格式和非 Tokio 调用继续兼容。
+- 真实 SQLite 写锁验收覆盖兼容库和协议库。F6 3.6 的直接借用批次 `try_commit_batch` 路径仍待迁移。它要保留调用方对批次的借用，SDK 正常账户流水已使用自有批次。 [回归记录](../bugfix/BugFix-20261129-native-legacy-sqlite-workers.md)

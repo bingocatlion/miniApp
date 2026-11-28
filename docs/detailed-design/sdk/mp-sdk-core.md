@@ -735,6 +735,8 @@ Rust `FileManager` 以应用作用域打开传输任务存储。单队列最多�
 
 `RusqliteSdkStorage::new_with_app_id` 在阻塞线程打开数据库并迁移，SDK 存储的异步方法先等待同一连接的访问权，再执行 SQL。传输任务、分片会话、资源任务和文件发送记录分别在各自的存储实例内串行更新索引，恢复时清理尚未写入对应记录的索引条目。
 
+原生 `SdkClient::initialize` 和 `IntegratedSdkService::initialize` 在阻塞线程打开并迁移兼容存储。兼容层的键值、消息、设备和会话读写也在阻塞线程执行，多个删除操作组成的清理用事务提交。可选 IM 协议 SQLite 后端在异步取得连接访问权后执行 SQL。
+
 ```rust
 let storage = std::sync::Arc::new(
     mp_sdk_core::storage::rusqlite_impl::RusqliteSdkStorage::new_with_app_id(path, app_id).await?,
