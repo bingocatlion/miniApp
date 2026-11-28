@@ -41,8 +41,9 @@ F 的事件表包含 bridge_version 1 的全部事件，但只有 `__hello`、`w
 - 备选：返回 `9013 BridgeEventUnknown`。否决：9013 语义是“宿主 bridge_version 无此事件”，会误导 JS 壳降级；9012 的“面未启用”语义正确，且 `mp.canIUse` 可据 `__hello` 结果预判。MVP3 交付业务后只需移除占位，不改协议。
 - 校验顺序固定为：信封 → 票据 / 交叉校验 → 编译 feature（9012）→ 能力（3004）→ 处理器，保证安全检查先于“未实现”。
 
-### D4. 订阅归属用“最近一次 watch 的票据”
-`onEvent` 注册时 data 为空，无法得知归属容器。沿用 `bindings.md` §3 的 `TicketBook.lastWatched(module)`：每次 `<Module>.watch` 成功后记下票据，随后 `onEvent` 订阅绑定该票据；Android 订阅 key 含 appId，iOS / Harmony / Web 按容器隔离，因此不会串推。Harmony 直接用闭包 appId 取票据（`sdk.ticketOf(appId)`）。
+### D4. 订阅绑定持有票据的容器
+`onEvent` 注册时 data 为空。Android 订阅 key 含 appId，iOS 按容器记录最近成功 watch 的票据，Harmony 用注册闭包的 appId 解析本次票据。
+- Web 容器的扩展模块表由同一 `AppManager` 共享。`MPUpdate_onEvent` 经 dimina `apis` 优先路由，读取 `this.appId`，并用宿主 `launchFor(this)` 解析该 `MiniApp` 的票据。随后复用容器同步扩展派发，由 dimina 负责 `extOffBridge` 和销毁时调用取消函数。
 - 备选：在 `onEvent` 中推送全部 sub 由 JS 过滤。否决：跨小程序泄漏事件。
 
 ### D5. 各端启动接口按 R49 核实签名，不照搬 DD 示意代码

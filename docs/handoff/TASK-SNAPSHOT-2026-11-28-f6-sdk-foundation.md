@@ -282,3 +282,9 @@
 - `host,client-storage-indexeddb` 的生成产物通过 Chrome、真实 OAuth、PG17 和 WSS。分发接口用本地夹具发出票据。Chromium Web Crypto 完成设备挑战、Wire2 凭据证明两次签名。桥验证 appId 不匹配返回 1302 和原请求 ID，收取五个事件包，覆盖离线、首连同步与票据关闭 `end`。
 - 含旧 Web IM 的 Chrome 回归 132 项通过，1 项文件后端集成为既有忽略。旧 `MessagingClient` 的平台凭据签发、续期与推送登记另经真实 OAuth 和 PG17/WSS 验证。
 - F6 7.6 完成。F7 9.1 由 `@mp/host-web` 接入 dimina 生命周期与可信 appId。 [Web API 与示例](../detailed-design/sdk/bindings.md#5-webwasm-bindgen)
+
+## 2026-11-28 · dimina Web 就绪桥注册
+
+- RED 两项 Vitest 均命中未实现入口。GREEN 由 `@mp/host-web` 在加载 WASM 后注册 `MPUpdate` 和限定 API，并经 `this.appId`、`launchFor(this)` 传递可信容器身份。定向校验覆盖同一 appId 的不同票据，以及取消后丢弃排队回调。
+- 适配器复用 dimina 现有 `_handleExtCall` 转换回调和清理订阅。已核对本地 dimina 源码的自定义 API 优先、扩展同步派发及 `extOffBridge`/销毁时的清理路径。包构建、类型校验及六项 Vitest 通过。
+- F7 9.1 已完成 `MPUpdate` 接线。完整目录依赖 F7 1.3。F7 9.2 继续接入清单预取、票据注入及 Web 容器生命周期。

@@ -2,3 +2,4 @@ packages:
   - 'web/apps/*'
   - 'web/packages/*'
   - 'sdk/console-sdk'
+  - 'sdk/platforms/web'
