@@ -36,6 +36,8 @@ globalThis.wx = {
   },
 }
 const env = await mp.ready()
+const { file } = await import('../dist/file.mjs')
+if (file !== mp.file) throw new Error('Module subpath did not share the public file facade')
 if (!env.available || !mp.canIUse('store.get') || (await mp.store.get('theme')).darkMode !== true) {
   throw new Error('QuickJS could not invoke the mini-program SDK')
 }

@@ -1,6 +1,6 @@
 import { requestId } from './bridge.js'
 import { reportError, type Callbacks } from './compat.js'
-import type { SdkRuntime } from './sdk.js'
+import { sharedRuntime, type SdkRuntime } from './runtime.js'
 import { createAbortableTask, type AbortableTask } from './task.js'
 
 export interface RequestOptions {
@@ -29,3 +29,6 @@ export function createRequest(runtime: SdkRuntime) {
     }, { success, fail, complete })
   }
 }
+
+/** The request facade for the current mini-program launch. */
+export const request = createRequest(sharedRuntime)

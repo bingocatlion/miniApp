@@ -1,5 +1,5 @@
 import { fromWire, record, type Fields } from './case.js'
-import type { SdkRuntime } from './sdk.js'
+import { sharedRuntime, type SdkRuntime } from './runtime.js'
 
 export interface P2pPeer { peerId: string; displayName: string; sameUser: boolean }
 export interface P2pPeerEvent { kind: 'found' | 'lost'; peerId: string }
@@ -56,3 +56,6 @@ function createConnection(runtime: SdkRuntime, peerId: string, connId: string, e
 }
 
 export type P2pConnection = ReturnType<typeof createConnection>
+
+/** The p2p facade for the current mini-program launch. */
+export const p2p = createP2p(sharedRuntime)

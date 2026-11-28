@@ -1,6 +1,6 @@
 import { requestId } from './bridge.js'
 import { fromWire, record, toWire, type Fields } from './case.js'
-import type { SdkRuntime } from './sdk.js'
+import { sharedRuntime, type SdkRuntime } from './runtime.js'
 
 export type ImConnectionState = 'connecting' | 'online' | 'degraded' | 'offline'
 export interface ImContent { text?: string; fileId?: string; stickerId?: string }
@@ -99,3 +99,6 @@ function message(body: Fields, sessionId: string): ImMessage {
 }
 
 export type ImSession = ReturnType<typeof createSession>
+
+/** The im facade for the current mini-program launch. */
+export const im = createIm(sharedRuntime)

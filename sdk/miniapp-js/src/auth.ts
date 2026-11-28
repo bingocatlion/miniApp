@@ -1,7 +1,7 @@
 import { fromWire, type Fields } from './case.js'
 import { promisify, type CallbackMode, type Callbacks } from './compat.js'
 import { MpError, MpErrorCode } from './errors.js'
-import type { SdkRuntime } from './sdk.js'
+import { sharedRuntime, type SdkRuntime } from './runtime.js'
 
 export const SCOPES = [
   'openid', 'unionid', 'profile', 'phone', 'email', 'file.read', 'file.write',
@@ -110,3 +110,9 @@ export function createUser(auth: ReturnType<typeof createAuth>) {
     async email() { return { email: (await read('email')).email } },
   }
 }
+
+/** The auth facade for the current mini-program launch. */
+export const auth = createAuth(sharedRuntime)
+
+/** The scoped user facade for the current mini-program launch. */
+export const user = createUser(auth)

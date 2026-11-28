@@ -1,7 +1,7 @@
 import { requestId } from './bridge.js'
 import { fromWire, type Fields } from './case.js'
 import { deliverCallback, reportError, type Callbacks } from './compat.js'
-import type { SdkRuntime } from './sdk.js'
+import { sharedRuntime, type SdkRuntime } from './runtime.js'
 import { createAbortableTask, type AbortableTask } from './task.js'
 
 export interface FileRecord { fileId: string; size: number; sha256: string; url?: string; deduplicated: boolean }
@@ -84,3 +84,6 @@ export function createFile(runtime: SdkRuntime) {
     clearCache: (options: { olderThanSecs?: number } = {}) => runtime.invoke<{ freedBytes: number }>('MPFile', 'clearCache', options),
   }
 }
+
+/** The file facade for the current mini-program launch. */
+export const file = createFile(sharedRuntime)

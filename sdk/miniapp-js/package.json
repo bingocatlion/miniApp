@@ -8,6 +8,15 @@
   "types": "./dist/index.d.ts",
   "exports": {
     ".": { "types": "./dist/index.d.ts", "import": "./dist/index.mjs", "require": "./dist/index.cjs" },
+    "./auth": { "types": "./dist/auth.d.ts", "import": "./dist/auth.mjs", "require": "./dist/auth.cjs" },
+    "./file": { "types": "./dist/file.d.ts", "import": "./dist/file.mjs", "require": "./dist/file.cjs" },
+    "./im": { "types": "./dist/im.d.ts", "import": "./dist/im.mjs", "require": "./dist/im.cjs" },
+    "./media": { "types": "./dist/media.d.ts", "import": "./dist/media.mjs", "require": "./dist/media.cjs" },
+    "./p2p": { "types": "./dist/p2p.d.ts", "import": "./dist/p2p.mjs", "require": "./dist/p2p.cjs" },
+    "./request": { "types": "./dist/request.d.ts", "import": "./dist/request.mjs", "require": "./dist/request.cjs" },
+    "./store": { "types": "./dist/store.d.ts", "import": "./dist/store.mjs", "require": "./dist/store.cjs" },
+    "./track": { "types": "./dist/track.d.ts", "import": "./dist/track.mjs", "require": "./dist/track.cjs" },
+    "./user": { "types": "./dist/auth.d.ts", "import": "./dist/auth.mjs", "require": "./dist/auth.cjs" },
     "./wx-compat": { "types": "./dist/wx-compat.d.ts", "import": "./dist/wx-compat.mjs", "require": "./dist/wx-compat.cjs" }
   },
   "files": ["dist"],
@@ -17,7 +26,9 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "test:quickjs": "qjs --module tests/quickjs.mjs",
-    "test:cjs": "node --test tests/verify-cjs.cjs"
+    "test:cjs": "node --test tests/verify-cjs.cjs",
+    "test:size": "node --test tests/verify-size.mjs",
+    "check:size": "node check-size.mjs"
   },
   "devDependencies": {
     "esbuild": "0.28.2",

@@ -19,6 +19,7 @@ function serviceWorker(page) {
 export async function verifyPublicSdk(page) {
   const result = await serviceWorker(page).evaluate(async origin => {
     const { default: mp, MpError } = await import(`${origin}/sdk/miniapp/index.mjs`)
+    const { file } = await import(`${origin}/sdk/miniapp/file.mjs`)
     const request = globalThis.wx.request
     const extBridge = globalThis.wx.extBridge
     let hellos = 0
@@ -31,12 +32,12 @@ export async function verifyPublicSdk(page) {
       await import(`${origin}/sdk/miniapp/wx-compat.mjs`)
       const login = await globalThis.wx.login().catch(error => [error.code, error.details?.reason, error.errMsg, error instanceof MpError])
       return { available: env.available, platform: env.platform, auth: mp.canIUse('auth.login'), login, hellos,
-        keepsRequest: request === globalThis.wx.request }
+        keepsRequest: request === globalThis.wx.request, sharesFileFacade: file === mp.file }
     } finally {
       globalThis.wx.extBridge = extBridge
     }
   }, new URL(page.url()).origin)
-  assert.deepEqual(result, { available: true, platform: 'web', auth: true, hellos: 1, keepsRequest: true,
+  assert.deepEqual(result, { available: true, platform: 'web', auth: true, hellos: 1, keepsRequest: true, sharesFileFacade: true,
     login: [9012, 'not_implemented', 'login:fail surface disabled', true] })
 }
 /** Invokes the public wx API in the actual mini-program service worker. */

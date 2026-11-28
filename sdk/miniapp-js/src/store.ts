@@ -1,5 +1,5 @@
 import { fromWire, type Fields } from './case.js'
-import type { SdkRuntime } from './sdk.js'
+import { sharedRuntime, type SdkRuntime } from './runtime.js'
 
 export interface StoreItem<T> { key: string; value: T; updatedAt: string }
 export interface StoreQuery { prefix: string; limit?: number; cursor?: string }
@@ -30,3 +30,6 @@ export function createStore(runtime: SdkRuntime) {
     sync: () => runtime.invoke<{ pushed: number; pulled: number; conflicts: number }>('MPStore', 'sync'),
   }
 }
+
+/** The store facade for the current mini-program launch. */
+export const store = createStore(sharedRuntime)

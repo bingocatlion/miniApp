@@ -28,6 +28,22 @@ jobs:
       - run: node sdk/tests/bridge-fixtures/validate.mjs
       - run: node sdk/tests/bridge-fixtures/gen.mjs --check
 
+  sdk-miniapp-js:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: pnpm --filter @mp/miniapp-sdk... install --frozen-lockfile
+      - run: pnpm --filter @mp/miniapp-sdk test
+      - run: pnpm --filter @mp/miniapp-sdk build
+      - run: pnpm --filter @mp/miniapp-sdk test:cjs
+      - run: pnpm --filter @mp/miniapp-sdk test:size
+      - name: Check gzip budgets and write the report
+        run: pnpm --filter @mp/miniapp-sdk check:size
+
   sdk-core:
     runs-on: ubuntu-24.04
     steps:

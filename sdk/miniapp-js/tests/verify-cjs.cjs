@@ -16,7 +16,8 @@ test('the CJS compatibility entry shares the main SDK and its error type', async
     },
   }
   assert.equal((await mp.ready()).available, true)
-  require('../dist/wx-compat.cjs')
+  assert.equal(require('@mp/miniapp-sdk/file').file, mp.file)
+  require('@mp/miniapp-sdk/wx-compat')
   await assert.rejects(wx.login(), error => error instanceof MpError && error.errMsg === 'login:fail surface disabled')
   assert.equal(hellos, 1)
 })

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { createPublicKey, randomBytes, verify } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { test } from 'node:test'
 import { chromium } from 'playwright-core'
 import { verifyBridgeCatalog, verifyLegacyLaunchBridge, verifyPublicSdk, verifyUnboundBridge } from './bridge-catalog.mjs'
@@ -54,13 +54,15 @@ async function fixtureServer(capabilities = [], virtualFilePrefix = 'difile://')
   const dimina = new Map(['index.js', 'index.css', 'service.js', 'pageFrame.js', 'pageFrame.css']
     .map(name => [`/dimina/${name}`, join(diminaPath, name)]))
   dimina.set('/dimina/mitt.mjs', mittPath)
+  const miniappRoot = new URL('../../../miniapp-js/', import.meta.url)
+  const miniappPkg = JSON.parse(await readFile(new URL('package.json', miniappRoot), 'utf8'))
+  const miniappEntries = new Set(['./dist/runtime.mjs', ...Object.values(miniappPkg.exports).map(entry => entry.import)])
   const staticFiles = new Map([
     ...dimina,
     ['/sdk/index.js', new URL('../dist/index.js', import.meta.url)],
     ['/sdk/launch.js', new URL('../dist/launch.js', import.meta.url)],
     ['/sdk/bridgeEvents.js', new URL('../dist/bridgeEvents.js', import.meta.url)],
-    ['/sdk/miniapp/index.mjs', new URL('../../../miniapp-js/dist/index.mjs', import.meta.url)],
-    ['/sdk/miniapp/wx-compat.mjs', new URL('../../../miniapp-js/dist/wx-compat.mjs', import.meta.url)],
+    ...Array.from(miniappEntries, entry => [`/sdk/miniapp/${basename(entry)}`, new URL(entry, miniappRoot)]),
     ['/wasm/mp_sdk_wasm.js', join(sdkPath, 'mp_sdk_wasm.js')],
     ['/wasm/mp_sdk_wasm_bg.wasm', join(sdkPath, 'mp_sdk_wasm_bg.wasm')],
   ])

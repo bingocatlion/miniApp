@@ -1,7 +1,7 @@
 import { fromWire, record, type Fields } from './case.js'
 import { deliverCallback, reportError } from './compat.js'
 import { MpError, surfaceDisabled } from './errors.js'
-import type { SdkRuntime } from './sdk.js'
+import { sharedRuntime, type SdkRuntime } from './runtime.js'
 import { cancelledError, createAbortableTask } from './task.js'
 
 export interface ImageOptions {
@@ -166,3 +166,6 @@ function createPlayer(runtime: SdkRuntime, playerId: string, frameRate?: number)
 }
 
 export type AnimationPlayer = ReturnType<typeof createPlayer>
+
+/** The media facade for the current mini-program launch. */
+export const media = createMedia(sharedRuntime)

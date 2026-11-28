@@ -1,5 +1,5 @@
 import { reportError } from './compat.js'
-import type { SdkRuntime } from './sdk.js'
+import { sharedRuntime, type SdkRuntime } from './runtime.js'
 
 /** Creates the host analytics facade. */
 export function createTrack(runtime: SdkRuntime) {
@@ -21,3 +21,6 @@ export function createTrack(runtime: SdkRuntime) {
     },
   })
 }
+
+/** The track facade for the current mini-program launch. */
+export const track = createTrack(sharedRuntime)

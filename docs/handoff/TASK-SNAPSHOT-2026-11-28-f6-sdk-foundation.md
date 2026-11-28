@@ -371,3 +371,8 @@
 
 - 二十三项 Vitest 通过。普通启动七个接口精确回退，设备权限走原方法，平台调用保留 wx 回调和错误前缀。`getSetting` 合并设备权限和平台 scope。
 - QuickJS RED 发现构建入口重复生成错误类。GREEN 后共享一次握手和同一个 `MpError`，真实 Chrome 验证兼容安装及宿主错误回传。F7 2.7 完成，真实授权码兑换仍按 JS-06、BR-05 验收。 [打包回归记录](../bugfix/BugFix-20261128-wx-compat-shared-sdk.md)
+
+## 2026-11-28 · F7 2.8 小程序包体积门禁
+
+- 新增模块子路径和共享运行时。ESM gzip 为核心 3864 B、完整 15668 B，CommonJS 为 3994 B、17323 B。CI 按 8192 / 18432 B 门禁写出作业摘要。RED 从未实现脚本开始，GREEN 验证两个超限分支均报告失败并返回退出码 1。
+- 实际打包图核对 file-only 只加载文件接口与运行时。二十三项 Vitest、Node CJS 和 QuickJS 通过，Chrome 回归小程序入口、共享实例和 81 个桥事件路由。F7 2.8 完成。 [本地命令](../../sdk/miniapp-js/README.md)

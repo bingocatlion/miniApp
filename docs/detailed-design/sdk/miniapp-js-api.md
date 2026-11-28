@@ -19,7 +19,9 @@
 └── dist/               ES2017 目标（QuickJS 兼容），无 Node 内置依赖，gzip ≤ 18 KB
 ```
 
-体积预算：核心 ≤ 8 KB gzip，各模块按需 tree-shake（`import { file } from '@mp/miniapp-sdk/file'`）。dmcc 构建时作为 npm 依赖打包进小程序。
+共享运行时的上限为 8 KiB gzip。核心加全部公共入口（含 `wx-compat`）的上限为 18 KiB。CI 对 ES 模块和 CommonJS 分别计算各产物的 gzip 大小，完整包按实际独立文件去重相加。
+
+`import { file } from '@mp/miniapp-sdk/file'` 只加载文件接口和共享运行时。主入口和子路径引用同一个模块实例。dmcc 构建时作为 npm 依赖打包进小程序。
 
 ## 2. 初始化与能力声明
 
