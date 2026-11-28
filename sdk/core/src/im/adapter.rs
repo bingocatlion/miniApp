@@ -1094,22 +1094,24 @@ fn file_runtime_disposition(messages: &[WireMessage]) -> std::result::Result<(),
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+/// Starts a local executor owned by the active receive loop.
 fn spawn_receive_loop(
     client_runtime: ProtocolClientRuntime,
     task: Option<ReaderTask>,
     lifetime: Option<ReaderTask>,
 ) {
-    std::thread::spawn(move || {
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .expect("failed to build local runtime for receive_loop");
-        let local = tokio::task::LocalSet::new();
-        runtime.block_on(local.run_until(client_runtime.receive_with_account_sync(task, lifetime)));
+    let pool = tokio_util::task::LocalPoolHandle::new(1);
+    let reader_pool = pool.clone();
+    pool.spawn_pinned(move || async move {
+        let _reader_pool = reader_pool;
+        client_runtime
+            .receive_with_account_sync(task, lifetime)
+            .await;
     });
 }
 
 #[cfg(target_arch = "wasm32")]
+/// Starts the receive loop on the browser executor.
 fn spawn_receive_loop(
     client_runtime: ProtocolClientRuntime,
     task: Option<ReaderTask>,

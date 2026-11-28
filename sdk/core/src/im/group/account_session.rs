@@ -9811,96 +9811,103 @@ mod account_session_cdn_token_tests {
         assert_eq!(decoded, b"file_from_url");
     }
 
-    #[test]
-    fn upload_get_cdn_file_rejects_non_utf8_token() {
+    #[tokio::test]
+    async fn upload_get_cdn_file_rejects_non_utf8_token() {
         let session = AccountSession::new(1001);
         let err =
-            futures::executor::block_on(session.upload_get_cdn_file(UploadGetCdnFileRequest {
+            session.upload_get_cdn_file(UploadGetCdnFileRequest {
                 file_token: vec![0xff, 0xfe, 0xfd],
                 offset: 0,
                 limit: 128,
-            }))
+            })
+        .await
             .expect_err("non-utf8 token should fail");
         let message = format!("{}", err);
         assert!(message.contains("file_token must be UTF-8/base64 text"));
     }
 
-    #[test]
-    fn upload_reupload_cdn_file_validates_request_token() {
+    #[tokio::test]
+    async fn upload_reupload_cdn_file_validates_request_token() {
         let session = AccountSession::new(1001);
-        let err = futures::executor::block_on(session.upload_reupload_cdn_file(
+        let err = session.upload_reupload_cdn_file(
             UploadReuploadCdnFileRequest {
                 file_token: b"file_1".to_vec(),
                 request_token: Vec::new(),
             },
-        ))
+        )
+        .await
         .expect_err("empty request_token should fail");
         let message = format!("{}", err);
         assert!(message.contains("request_token cannot be empty"));
     }
 
-    #[test]
-    fn upload_get_cdn_file_hashes_rejects_empty_token() {
+    #[tokio::test]
+    async fn upload_get_cdn_file_hashes_rejects_empty_token() {
         let session = AccountSession::new(1001);
-        let err = futures::executor::block_on(session.upload_get_cdn_file_hashes(
+        let err = session.upload_get_cdn_file_hashes(
             UploadGetCdnFileHashesRequest {
                 file_token: Vec::new(),
                 offset: 0,
             },
-        ))
+        )
+        .await
         .expect_err("empty token should fail");
         let message = format!("{}", err);
         assert!(message.contains("file_token cannot be empty"));
     }
 
-    #[test]
-    fn upload_get_cdn_file_rejects_negative_offset() {
+    #[tokio::test]
+    async fn upload_get_cdn_file_rejects_negative_offset() {
         let session = AccountSession::new(1001);
         let err =
-            futures::executor::block_on(session.upload_get_cdn_file(UploadGetCdnFileRequest {
+            session.upload_get_cdn_file(UploadGetCdnFileRequest {
                 file_token: b"file_1".to_vec(),
                 offset: -1,
                 limit: 128,
-            }))
+            })
+        .await
             .expect_err("negative offset should fail");
         let message = format!("{}", err);
         assert!(message.contains("offset cannot be negative"));
     }
 
-    #[test]
-    fn upload_get_cdn_file_hashes_rejects_negative_offset() {
+    #[tokio::test]
+    async fn upload_get_cdn_file_hashes_rejects_negative_offset() {
         let session = AccountSession::new(1001);
-        let err = futures::executor::block_on(session.upload_get_cdn_file_hashes(
+        let err = session.upload_get_cdn_file_hashes(
             UploadGetCdnFileHashesRequest {
                 file_token: b"file_1".to_vec(),
                 offset: -1,
             },
-        ))
+        )
+        .await
         .expect_err("negative offset should fail");
         let message = format!("{}", err);
         assert!(message.contains("offset cannot be negative"));
     }
 
-    #[test]
-    fn should_validate_authorization_ttl_with_server_bounds_before_transport() {
+    #[tokio::test]
+    async fn should_validate_authorization_ttl_with_server_bounds_before_transport() {
         let session = AccountSession::new(1001);
 
         for ttl in [1, 3650] {
-            let error = futures::executor::block_on(session.account_set_authorization_ttl(
+            let error = session.account_set_authorization_ttl(
                 protocol::AccountSetAuthorizationTtlRequest {
                     authorization_ttl_days: ttl,
                 },
-            ))
+            )
+        .await
             .expect_err("the local transport cannot await a response");
             assert!(format!("{error}").contains("transport does not support"));
         }
 
         for ttl in [0, 3651] {
-            let error = futures::executor::block_on(session.account_set_authorization_ttl(
+            let error = session.account_set_authorization_ttl(
                 protocol::AccountSetAuthorizationTtlRequest {
                     authorization_ttl_days: ttl,
                 },
-            ))
+            )
+        .await
             .expect_err("out-of-range authorization TTL must fail before transport");
             assert!(format!("{error}").contains("must be in 1..=3650"));
         }

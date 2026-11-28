@@ -4,8 +4,13 @@ use crate::errors::SdkError;
 use crate::group_channel_session::SessionRpcTransport;
 use im_protocol::protocol::{ApiMethodId, MessagesReceivedQueueRequest};
 use prost::Message;
-use std::sync::atomic::{AtomicI32, AtomicUsize, Ordering};
+use std::future::Future;
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::time::Duration;
+use tokio_util::sync::CancellationToken;
+#[cfg(not(target_arch = "wasm32"))]
+use tokio_util::task::LocalPoolHandle;
 use tracing::{debug, warn};
 
 /// QTS 批量确认器
@@ -17,9 +22,14 @@ pub struct QtsConfirmer {
     interval_secs: u64,
     max_qts: Arc<AtomicI32>,
     pending_count: Arc<AtomicUsize>,
+    timer_started: AtomicBool,
+    stop: CancellationToken,
+    #[cfg(not(target_arch = "wasm32"))]
+    executor: std::sync::OnceLock<LocalPoolHandle>,
 }
 
 impl QtsConfirmer {
+    /// Sends the current watermark and retains the batch when the RPC fails.
     async fn flush_internal(
         rpc: Arc<dyn SessionRpcTransport>,
         max_qts: Arc<AtomicI32>,
@@ -56,28 +66,29 @@ impl QtsConfirmer {
         Ok(())
     }
 
-    fn spawn_flush_task(
-        rpc: Arc<dyn SessionRpcTransport>,
-        max_qts: Arc<AtomicI32>,
-        pending_count: Arc<AtomicUsize>,
-    ) {
+    /// Schedules local QTS work and cancels it when its confirmer is dropped.
+    fn spawn_background<F, Fut>(&self, create_task: F)
+    where
+        F: FnOnce() -> Fut + Send + 'static,
+        Fut: Future<Output = ()> + 'static,
+    {
+        let stop = self.stop.clone();
+        let worker = move || async move {
+            tokio::select! {
+                biased;
+                () = stop.cancelled() => {}
+                () = create_task() => {}
+            }
+        };
         #[cfg(not(target_arch = "wasm32"))]
-        std::thread::spawn(move || {
-            if let Err(err) =
-                futures::executor::block_on(Self::flush_internal(rpc, max_qts, pending_count))
-            {
-                warn!(error = %err, "qts flush task failed");
-            }
-        });
-
+        self.executor
+            .get_or_init(|| LocalPoolHandle::new(1))
+            .spawn_pinned(worker);
         #[cfg(target_arch = "wasm32")]
-        wasm_bindgen_futures::spawn_local(async move {
-            if let Err(err) = Self::flush_internal(rpc, max_qts, pending_count).await {
-                warn!(error = %err, "qts flush task failed");
-            }
-        });
+        wasm_bindgen_futures::spawn_local(worker());
     }
 
+    /// Creates a confirmer with a positive batch size and flush interval.
     pub fn new(rpc: Arc<dyn SessionRpcTransport>, batch_size: usize, interval_secs: u64) -> Self {
         Self {
             rpc,
@@ -85,6 +96,10 @@ impl QtsConfirmer {
             interval_secs: interval_secs.max(1),
             max_qts: Arc::new(AtomicI32::new(0)),
             pending_count: Arc::new(AtomicUsize::new(0)),
+            timer_started: AtomicBool::new(false),
+            stop: CancellationToken::new(),
+            #[cfg(not(target_arch = "wasm32"))]
+            executor: std::sync::OnceLock::new(),
         }
     }
 
@@ -105,11 +120,14 @@ impl QtsConfirmer {
                 batch_size = self.batch_size,
                 "qts pending reached batch size, trigger async flush"
             );
-            Self::spawn_flush_task(
-                self.rpc.clone(),
-                self.max_qts.clone(),
-                self.pending_count.clone(),
-            );
+            let rpc = self.rpc.clone();
+            let max_qts = self.max_qts.clone();
+            let pending_count = self.pending_count.clone();
+            self.spawn_background(move || async move {
+                if let Err(err) = Self::flush_internal(rpc, max_qts, pending_count).await {
+                    warn!(error = %err, "qts flush task failed");
+                }
+            });
         }
     }
 
@@ -123,45 +141,38 @@ impl QtsConfirmer {
         .await
     }
 
-    /// 启动后台定时 flush（native: tokio, WASM: gloo-timers）
+    /// 启动后台定时 flush，同一实例只启动一次。
     pub fn start_timer(&self) {
-        let interval_secs = self.interval_secs.max(1);
+        if self.timer_started.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let interval = Duration::from_secs(self.interval_secs);
         let rpc = self.rpc.clone();
         let max_qts = self.max_qts.clone();
         let pending_count = self.pending_count.clone();
 
-        #[cfg(not(target_arch = "wasm32"))]
-        std::thread::spawn(move || {
-            let interval = std::time::Duration::from_secs(interval_secs);
+        self.spawn_background(move || async move {
             loop {
-                std::thread::sleep(interval);
-                if let Err(err) = futures::executor::block_on(QtsConfirmer::flush_internal(
-                    rpc.clone(),
-                    max_qts.clone(),
-                    pending_count.clone(),
-                )) {
-                    warn!(error = %err, "periodic qts flush failed");
-                }
-            }
-        });
-
-        #[cfg(target_arch = "wasm32")]
-        wasm_bindgen_futures::spawn_local(async move {
-            loop {
-                gloo_timers::future::TimeoutFuture::new((interval_secs * 1000) as u32).await;
-                if let Err(err) = QtsConfirmer::flush_internal(
-                    rpc.clone(),
-                    max_qts.clone(),
-                    pending_count.clone(),
-                )
-                .await
+                crate::time::sleep(interval).await;
+                if let Err(err) =
+                    Self::flush_internal(rpc.clone(), max_qts.clone(), pending_count.clone()).await
                 {
                     warn!(error = %err, "periodic qts flush failed");
                 }
             }
         });
 
-        debug!(interval_secs, "started qts periodic flush timer");
+        debug!(
+            interval_secs = self.interval_secs,
+            "started qts periodic flush timer"
+        );
+    }
+}
+
+impl Drop for QtsConfirmer {
+    /// Stops periodic acknowledgements and releases the transport.
+    fn drop(&mut self) {
+        self.stop.cancel();
     }
 }
 
@@ -179,6 +190,8 @@ mod tests {
     struct MockRpc {
         calls: Mutex<Vec<(i32, Vec<u8>)>>,
         fail: Mutex<bool>,
+        #[cfg(not(target_arch = "wasm32"))]
+        async_completed: Option<tokio::sync::Notify>,
     }
 
     impl MockRpc {
@@ -208,6 +221,10 @@ mod tests {
             method_id: i32,
             payload: Vec<u8>,
         ) -> crate::errors::Result<Vec<u8>> {
+            #[cfg(not(target_arch = "wasm32"))]
+            if self.async_completed.is_some() {
+                tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+            }
             self.calls
                 .lock()
                 .expect("calls lock")
@@ -215,8 +232,71 @@ mod tests {
             if *self.fail.lock().expect("fail lock") {
                 return Err(SdkError::network("mock rpc failure"));
             }
+            #[cfg(not(target_arch = "wasm32"))]
+            if let Some(completed) = &self.async_completed {
+                completed.notify_one();
+            }
             Ok(Vec::new())
         }
+    }
+
+    /// A background acknowledgement can await async I/O on its executor.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[tokio::test]
+    async fn should_run_qts_rpc_with_async_timer() {
+        let rpc = Arc::new(MockRpc {
+            async_completed: Some(tokio::sync::Notify::new()),
+            ..Default::default()
+        });
+        let confirmer = QtsConfirmer::new(rpc.clone(), 1, 30);
+        confirmer.accumulate(7);
+        tokio::time::timeout(
+            std::time::Duration::from_secs(1),
+            rpc.async_completed.as_ref().unwrap().notified(),
+        )
+        .await
+        .expect("background RPC can await an asynchronous timer");
+        assert_eq!(rpc.decode_last_request().max_qts, 7);
+    }
+
+    /// An idle batch below the threshold still gets acknowledged on the timer.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[tokio::test]
+    async fn should_flush_below_threshold_on_periodic_qts_timer() {
+        let rpc = Arc::new(MockRpc {
+            async_completed: Some(tokio::sync::Notify::new()),
+            ..Default::default()
+        });
+        let confirmer = QtsConfirmer::new(rpc.clone(), 3, 1);
+        confirmer.accumulate(11);
+        assert_eq!(rpc.call_count(), 0);
+        confirmer.start_timer();
+        confirmer.start_timer();
+        tokio::time::timeout(
+            std::time::Duration::from_secs(3),
+            rpc.async_completed.as_ref().unwrap().notified(),
+        )
+        .await
+        .expect("timer flushes a partial batch");
+        assert_eq!(rpc.decode_last_request().max_qts, 11);
+    }
+
+    /// A dropped confirmer releases its periodic timer and transport promptly.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[tokio::test]
+    async fn should_release_periodic_qts_transport_on_drop() {
+        let rpc = Arc::new(MockRpc::default());
+        let transport = Arc::downgrade(&rpc);
+        let confirmer = QtsConfirmer::new(rpc, 2, 30);
+        confirmer.start_timer();
+        drop(confirmer);
+        tokio::time::timeout(std::time::Duration::from_secs(1), async {
+            while transport.strong_count() > 0 {
+                tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+            }
+        })
+        .await
+        .expect("timer relinquishes the transport");
     }
 
     #[tokio::test]

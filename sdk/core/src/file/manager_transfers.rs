@@ -701,25 +701,16 @@ impl FileManager {
         resource_task_id: String,
         request: FileResourceTaskRequest,
     ) {
-        let Some(activity) = self.transfer_queue.track_resource_worker() else {
-            return;
-        };
         let shutdown = self.transfer_queue.shutdown_signal();
         let manager = self.clone();
-        std::thread::spawn(move || {
-            let runtime = tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()
-                .expect("file resource request worker runtime");
-            runtime.block_on(async move {
-                let _activity = activity;
+        self.transfer_queue
+            .spawn_resource_worker(move || async move {
                 tokio::select! {
                     biased;
                     _ = shutdown.cancelled() => {}
                     _ = manager.run_file_resource_request_task(resource_task_id, request) => {}
                 }
             });
-        });
     }
 
     /// Runs file resource request task.
@@ -1032,18 +1023,10 @@ impl FileManager {
     /// Spawns download file resource watcher.
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn spawn_download_file_resource_watcher(&self, resource_task_id: String) {
-        let Some(activity) = self.transfer_queue.track_resource_worker() else {
-            return;
-        };
         let store = Arc::clone(&self.file_resource_task_store);
         let transfer_queue = self.transfer_queue.clone();
-        std::thread::spawn(move || {
-            let runtime = tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()
-                .expect("file resource download worker runtime");
-            runtime.block_on(async move {
-                let _activity = activity;
+        self.transfer_queue
+            .spawn_resource_worker(move || async move {
                 let _ = Self::watch_download_file_resource_task(
                     store,
                     transfer_queue,
@@ -1051,7 +1034,6 @@ impl FileManager {
                 )
                 .await;
             });
-        });
     }
 
     /// Watches download file resource task.
@@ -1114,18 +1096,10 @@ impl FileManager {
     /// Spawns upload cached file resource watcher.
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn spawn_upload_cached_file_resource_watcher(&self, resource_task_id: String) {
-        let Some(activity) = self.transfer_queue.track_resource_worker() else {
-            return;
-        };
         let store = Arc::clone(&self.file_resource_task_store);
         let transfer_queue = self.transfer_queue.clone();
-        std::thread::spawn(move || {
-            let runtime = tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()
-                .expect("file resource task worker runtime");
-            runtime.block_on(async move {
-                let _activity = activity;
+        self.transfer_queue
+            .spawn_resource_worker(move || async move {
                 let _ = Self::watch_upload_cached_file_resource_task(
                     store,
                     transfer_queue,
@@ -1133,7 +1107,6 @@ impl FileManager {
                 )
                 .await;
             });
-        });
     }
 
     /// Watches upload cached file resource task.

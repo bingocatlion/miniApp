@@ -3887,74 +3887,61 @@ mod tests {
         assert_eq!(derive_updates_sidecar_sqlite_path(":memory:"), ":memory:");
     }
 
-    #[test]
-    fn test_memory_redb_path_uses_native_redb_without_sidecar_fallback() {
+    #[tokio::test]
+    async fn test_memory_redb_path_uses_native_redb_without_sidecar_fallback() {
         let storage = RedbUpdatesStorage::open_with_app_id(":memory:", 2026).expect("open storage");
         let _db = storage.db_ref();
         assert_eq!(storage.sidecar_sqlite_path(), ":memory:");
 
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .expect("build tokio runtime");
-        runtime.block_on(async {
-            storage
-                .save_updates_state(&LocalUpdatesState {
-                    app_id: 2026,
-                    pts: 11,
-                    qts: 22,
-                    date: 33,
-                    seq: 44,
-                })
-                .await
-                .expect("save updates state");
-            let loaded = storage
-                .get_updates_state()
-                .await
-                .expect("load updates state");
-            assert_eq!(loaded.pts, 11);
-            assert_eq!(loaded.qts, 22);
-            assert_eq!(loaded.date, 33);
-            assert_eq!(loaded.seq, 44);
-            assert_eq!(loaded.app_id, 2026);
-        });
+        storage
+            .save_updates_state(&LocalUpdatesState {
+                app_id: 2026,
+                pts: 11,
+                qts: 22,
+                date: 33,
+                seq: 44,
+            })
+            .await
+            .expect("save updates state");
+        let loaded = storage
+            .get_updates_state()
+            .await
+            .expect("load updates state");
+        assert_eq!(loaded.pts, 11);
+        assert_eq!(loaded.qts, 22);
+        assert_eq!(loaded.date, 33);
+        assert_eq!(loaded.seq, 44);
+        assert_eq!(loaded.app_id, 2026);
     }
 
-    #[test]
-    fn test_open_with_app_id_roundtrip_state_without_eager_sidecar_creation() {
+    #[tokio::test]
+    async fn test_open_with_app_id_roundtrip_state_without_eager_sidecar_creation() {
         let dir = tempdir().expect("create tempdir");
         let redb_path = dir.path().join("sdk_data.redb");
         let storage =
             RedbUpdatesStorage::open_with_app_id(redb_path.to_string_lossy().as_ref(), 2026)
                 .expect("open storage");
 
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .expect("build tokio runtime");
-
-        runtime.block_on(async {
-            let state = LocalUpdatesState {
-                app_id: 2026,
-                pts: 7,
-                qts: 8,
-                date: 9,
-                seq: 10,
-            };
-            storage
-                .save_updates_state(&state)
-                .await
-                .expect("save updates state");
-            let loaded = storage
-                .get_updates_state()
-                .await
-                .expect("load updates state");
-            assert_eq!(loaded.pts, 7);
-            assert_eq!(loaded.qts, 8);
-            assert_eq!(loaded.date, 9);
-            assert_eq!(loaded.seq, 10);
-            assert_eq!(loaded.app_id, 2026);
-        });
+        let state = LocalUpdatesState {
+            app_id: 2026,
+            pts: 7,
+            qts: 8,
+            date: 9,
+            seq: 10,
+        };
+        storage
+            .save_updates_state(&state)
+            .await
+            .expect("save updates state");
+        let loaded = storage
+            .get_updates_state()
+            .await
+            .expect("load updates state");
+        assert_eq!(loaded.pts, 7);
+        assert_eq!(loaded.qts, 8);
+        assert_eq!(loaded.date, 9);
+        assert_eq!(loaded.seq, 10);
+        assert_eq!(loaded.app_id, 2026);
 
         assert!(
             !std::path::Path::new(storage.sidecar_sqlite_path()).exists(),
@@ -4021,8 +4008,8 @@ mod tests {
         );
     }
 
-    #[test]
-    fn test_updates_state_persists_in_redb_after_sidecar_recreated() {
+    #[tokio::test]
+    async fn test_updates_state_persists_in_redb_after_sidecar_recreated() {
         let dir = tempdir().expect("create tempdir");
         let redb_path = dir.path().join("updates_state.redb");
         let redb_path_str = redb_path.to_string_lossy().to_string();
@@ -4030,22 +4017,16 @@ mod tests {
         let sidecar_path = {
             let storage = RedbUpdatesStorage::open_with_app_id(redb_path_str.as_str(), 2026)
                 .expect("open storage");
-            let runtime = tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()
-                .expect("build tokio runtime");
-            runtime.block_on(async {
-                storage
-                    .save_updates_state(&LocalUpdatesState {
-                        app_id: 2026,
-                        pts: 88,
-                        qts: 99,
-                        date: 111,
-                        seq: 222,
-                    })
-                    .await
-                    .expect("save updates state");
-            });
+            storage
+                .save_updates_state(&LocalUpdatesState {
+                    app_id: 2026,
+                    pts: 88,
+                    qts: 99,
+                    date: 111,
+                    seq: 222,
+                })
+                .await
+                .expect("save updates state");
             storage.sidecar_sqlite_path().to_string()
         };
 
@@ -4053,25 +4034,19 @@ mod tests {
 
         let reopened =
             RedbUpdatesStorage::open_with_app_id(redb_path_str.as_str(), 2026).expect("reopen");
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .expect("build tokio runtime");
-        runtime.block_on(async {
-            let state = reopened
-                .get_updates_state()
-                .await
-                .expect("load updates state");
-            assert_eq!(state.pts, 88);
-            assert_eq!(state.qts, 99);
-            assert_eq!(state.date, 111);
-            assert_eq!(state.seq, 222);
-            assert_eq!(state.app_id, 2026);
-        });
+        let state = reopened
+            .get_updates_state()
+            .await
+            .expect("load updates state");
+        assert_eq!(state.pts, 88);
+        assert_eq!(state.qts, 99);
+        assert_eq!(state.date, 111);
+        assert_eq!(state.seq, 222);
+        assert_eq!(state.app_id, 2026);
     }
 
-    #[test]
-    fn test_pending_requests_persist_in_redb_after_sidecar_recreated() {
+    #[tokio::test]
+    async fn test_pending_requests_persist_in_redb_after_sidecar_recreated() {
         let dir = tempdir().expect("create tempdir");
         let redb_path = dir.path().join("pending_requests.redb");
         let redb_path_str = redb_path.to_string_lossy().to_string();
@@ -4079,20 +4054,14 @@ mod tests {
         let sidecar_path = {
             let storage = RedbUpdatesStorage::open_with_app_id(redb_path_str.as_str(), 2026)
                 .expect("open storage");
-            let runtime = tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()
-                .expect("build tokio runtime");
-            runtime.block_on(async {
-                let request_id = storage
-                    .insert_pending_request(3001, "messages.sendMessage", &[1, 2, 3], 9, None)
-                    .await
-                    .expect("insert pending request");
-                storage
-                    .update_pending_status(request_id, PendingRequestStatus::Failed as i32)
-                    .await
-                    .expect("mark failed");
-            });
+            let request_id = storage
+                .insert_pending_request(3001, "messages.sendMessage", &[1, 2, 3], 9, None)
+                .await
+                .expect("insert pending request");
+            storage
+                .update_pending_status(request_id, PendingRequestStatus::Failed as i32)
+                .await
+                .expect("mark failed");
             storage.sidecar_sqlite_path().to_string()
         };
 
@@ -4100,24 +4069,18 @@ mod tests {
 
         let reopened =
             RedbUpdatesStorage::open_with_app_id(redb_path_str.as_str(), 2026).expect("reopen");
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .expect("build tokio runtime");
-        runtime.block_on(async {
-            let requests = reopened
-                .get_pending_requests()
-                .await
-                .expect("load pending requests");
-            assert_eq!(requests.len(), 1);
-            assert_eq!(requests[0].method_id, 3001);
-            assert_eq!(requests[0].retry_count, 1);
-            assert_eq!(requests[0].status, PendingRequestStatus::Failed);
-        });
+        let requests = reopened
+            .get_pending_requests()
+            .await
+            .expect("load pending requests");
+        assert_eq!(requests.len(), 1);
+        assert_eq!(requests[0].method_id, 3001);
+        assert_eq!(requests[0].retry_count, 1);
+        assert_eq!(requests[0].status, PendingRequestStatus::Failed);
     }
 
-    #[test]
-    fn test_dialog_user_contacts_chat_channel_persist_in_redb_after_sidecar_recreated() {
+    #[tokio::test]
+    async fn test_dialog_user_contacts_chat_channel_persist_in_redb_after_sidecar_recreated() {
         let dir = tempdir().expect("create tempdir");
         let redb_path = dir.path().join("peer_entities.redb");
         let redb_path_str = redb_path.to_string_lossy().to_string();
@@ -4125,77 +4088,71 @@ mod tests {
         let sidecar_path = {
             let storage = RedbUpdatesStorage::open_with_app_id(redb_path_str.as_str(), 2026)
                 .expect("open storage");
-            let runtime = tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()
-                .expect("build tokio runtime");
-            runtime.block_on(async {
-                storage
-                    .upsert_dialog(&sample_dialog(1, 1001, 7, 0, 1_700_000_000))
-                    .await
-                    .expect("upsert dialog 1001");
-                storage
-                    .upsert_dialog(&sample_dialog(1, 1002, 7, 2, 1_700_000_100))
-                    .await
-                    .expect("upsert dialog 1002");
-                storage
-                    .update_dialog_top_message(1, 1001, 77, 1_700_000_300)
-                    .await
-                    .expect("update dialog top message");
-                storage
-                    .update_dialog_read_state(1, 1001, Some(55), None, Some(1))
-                    .await
-                    .expect("update dialog read state");
+            storage
+                .upsert_dialog(&sample_dialog(1, 1001, 7, 0, 1_700_000_000))
+                .await
+                .expect("upsert dialog 1001");
+            storage
+                .upsert_dialog(&sample_dialog(1, 1002, 7, 2, 1_700_000_100))
+                .await
+                .expect("upsert dialog 1002");
+            storage
+                .update_dialog_top_message(1, 1001, 77, 1_700_000_300)
+                .await
+                .expect("update dialog top message");
+            storage
+                .update_dialog_read_state(1, 1001, Some(55), None, Some(1))
+                .await
+                .expect("update dialog read state");
 
-                storage
-                    .upsert_users(&[sample_user(11, "alice"), sample_user(12, "bob")])
-                    .await
-                    .expect("upsert users");
-                storage
-                    .upsert_contacts(&[sample_contact(11, 100), sample_contact(12, 120)])
-                    .await
-                    .expect("upsert contacts");
-                storage
-                    .upsert_chats(&[sample_chat(501, "dev-chat")])
-                    .await
-                    .expect("upsert chats");
-                storage
-                    .upsert_channels(&[sample_channel(9001, "dev-channel")])
-                    .await
-                    .expect("upsert channels");
+            storage
+                .upsert_users(&[sample_user(11, "alice"), sample_user(12, "bob")])
+                .await
+                .expect("upsert users");
+            storage
+                .upsert_contacts(&[sample_contact(11, 100), sample_contact(12, 120)])
+                .await
+                .expect("upsert contacts");
+            storage
+                .upsert_chats(&[sample_chat(501, "dev-chat")])
+                .await
+                .expect("upsert chats");
+            storage
+                .upsert_channels(&[sample_channel(9001, "dev-channel")])
+                .await
+                .expect("upsert channels");
 
-                let dialog = storage
-                    .get_dialog(1, 1001)
-                    .await
-                    .expect("get dialog 1001")
-                    .expect("dialog 1001 exists");
-                assert_eq!(dialog.top_message, 77);
-                assert_eq!(dialog.read_inbox_max, 55);
-                assert_eq!(dialog.unread_count, 1);
-                assert_eq!(dialog.app_id, 2026);
+            let dialog = storage
+                .get_dialog(1, 1001)
+                .await
+                .expect("get dialog 1001")
+                .expect("dialog 1001 exists");
+            assert_eq!(dialog.top_message, 77);
+            assert_eq!(dialog.read_inbox_max, 55);
+            assert_eq!(dialog.unread_count, 1);
+            assert_eq!(dialog.app_id, 2026);
 
-                let dialogs = storage.get_dialogs(7, 10, 0).await.expect("get dialogs");
-                assert_eq!(dialogs.len(), 2);
-                assert_eq!(dialogs[0].peer_id, 1002);
+            let dialogs = storage.get_dialogs(7, 10, 0).await.expect("get dialogs");
+            assert_eq!(dialogs.len(), 2);
+            assert_eq!(dialogs[0].peer_id, 1002);
 
-                assert!(storage.user_exists(11).await.expect("user 11 exists"));
-                assert!(storage.get_user(11).await.expect("get user 11").is_some());
-                let contacts = storage.get_contacts().await.expect("get contacts");
-                assert_eq!(contacts.len(), 2);
-                assert_eq!(contacts[0].user_id, 12);
-                assert_eq!(contacts[1].user_id, 11);
-                assert!(storage.get_chat(501).await.expect("get chat").is_some());
-                assert!(storage
-                    .get_channel(9001)
-                    .await
-                    .expect("get channel")
-                    .is_some());
-                assert!(storage.chat_exists(2, 501).await.expect("chat 501 exists"));
-                assert!(storage
-                    .chat_exists(3, 9001)
-                    .await
-                    .expect("channel 9001 exists"));
-            });
+            assert!(storage.user_exists(11).await.expect("user 11 exists"));
+            assert!(storage.get_user(11).await.expect("get user 11").is_some());
+            let contacts = storage.get_contacts().await.expect("get contacts");
+            assert_eq!(contacts.len(), 2);
+            assert_eq!(contacts[0].user_id, 12);
+            assert_eq!(contacts[1].user_id, 11);
+            assert!(storage.get_chat(501).await.expect("get chat").is_some());
+            assert!(storage
+                .get_channel(9001)
+                .await
+                .expect("get channel")
+                .is_some());
+            assert!(storage.chat_exists(2, 501).await.expect("chat 501 exists"));
+            assert!(storage
+                .chat_exists(3, 9001)
+                .await
+                .expect("channel 9001 exists"));
             storage.sidecar_sqlite_path().to_string()
         };
 
@@ -4203,213 +4160,193 @@ mod tests {
 
         let reopened =
             RedbUpdatesStorage::open_with_app_id(redb_path_str.as_str(), 2026).expect("reopen");
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .expect("build tokio runtime");
-        runtime.block_on(async {
-            assert!(reopened
-                .get_dialog(1, 1001)
-                .await
-                .expect("get dialog 1001")
-                .is_some());
-            assert!(reopened.get_user(11).await.expect("get user 11").is_some());
-            assert!(reopened
-                .chat_exists(3, 9001)
-                .await
-                .expect("channel exists after reopen"));
+        assert!(reopened
+            .get_dialog(1, 1001)
+            .await
+            .expect("get dialog 1001")
+            .is_some());
+        assert!(reopened.get_user(11).await.expect("get user 11").is_some());
+        assert!(reopened
+            .chat_exists(3, 9001)
+            .await
+            .expect("channel exists after reopen"));
 
+        reopened
+            .delete_contact(11)
+            .await
+            .expect("delete contact 11");
+        assert_eq!(
             reopened
-                .delete_contact(11)
-                .await
-                .expect("delete contact 11");
-            assert_eq!(
-                reopened
-                    .get_contacts()
-                    .await
-                    .expect("get contacts after delete")
-                    .len(),
-                1
-            );
-            reopened.clear_contacts().await.expect("clear contacts");
-            assert!(reopened
                 .get_contacts()
                 .await
-                .expect("get contacts after clear")
-                .is_empty());
+                .expect("get contacts after delete")
+                .len(),
+            1
+        );
+        reopened.clear_contacts().await.expect("clear contacts");
+        assert!(reopened
+            .get_contacts()
+            .await
+            .expect("get contacts after clear")
+            .is_empty());
 
-            reopened
-                .delete_all_dialogs()
-                .await
-                .expect("delete all dialogs");
-            assert!(reopened
-                .get_dialog(1, 1001)
-                .await
-                .expect("dialog 1001 after delete")
-                .is_none());
-            assert!(reopened
-                .get_dialog(1, 1002)
-                .await
-                .expect("dialog 1002 after delete")
-                .is_none());
-        });
+        reopened
+            .delete_all_dialogs()
+            .await
+            .expect("delete all dialogs");
+        assert!(reopened
+            .get_dialog(1, 1001)
+            .await
+            .expect("dialog 1001 after delete")
+            .is_none());
+        assert!(reopened
+            .get_dialog(1, 1002)
+            .await
+            .expect("dialog 1002 after delete")
+            .is_none());
     }
 
-    #[test]
-    fn test_cleanup_channel_and_global_too_long_clear_redb_dialogs_and_pts() {
+    #[tokio::test]
+    async fn test_cleanup_channel_and_global_too_long_clear_redb_dialogs_and_pts() {
         let dir = tempdir().expect("create tempdir");
         let redb_path = dir.path().join("cleanup_channel.redb");
         let storage =
             RedbUpdatesStorage::open_with_app_id(redb_path.to_string_lossy().as_ref(), 2026)
                 .expect("open storage");
 
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .expect("build tokio runtime");
+        storage
+            .upsert_dialog(&sample_dialog(3, 9001, 0, 0, 1_700_000_000))
+            .await
+            .expect("upsert channel dialog");
+        storage
+            .upsert_dialog(&sample_dialog(1, 1001, 0, 0, 1_700_000_001))
+            .await
+            .expect("upsert user dialog");
+        storage
+            .save_channel_pts(9001, 88)
+            .await
+            .expect("save channel pts");
 
-        runtime.block_on(async {
-            storage
-                .upsert_dialog(&sample_dialog(3, 9001, 0, 0, 1_700_000_000))
-                .await
-                .expect("upsert channel dialog");
-            storage
-                .upsert_dialog(&sample_dialog(1, 1001, 0, 0, 1_700_000_001))
-                .await
-                .expect("upsert user dialog");
-            storage
-                .save_channel_pts(9001, 88)
-                .await
-                .expect("save channel pts");
+        storage
+            .cleanup_channel_for_too_long(9001)
+            .await
+            .expect("cleanup channel for too long");
+        assert!(storage
+            .get_dialog(3, 9001)
+            .await
+            .expect("get channel dialog")
+            .is_none());
+        assert_eq!(storage.get_channel_pts(9001).await.expect("channel pts"), 0);
+        assert!(storage
+            .get_dialog(1, 1001)
+            .await
+            .expect("get user dialog")
+            .is_some());
 
-            storage
-                .cleanup_channel_for_too_long(9001)
-                .await
-                .expect("cleanup channel for too long");
-            assert!(storage
-                .get_dialog(3, 9001)
-                .await
-                .expect("get channel dialog")
-                .is_none());
-            assert_eq!(storage.get_channel_pts(9001).await.expect("channel pts"), 0);
-            assert!(storage
-                .get_dialog(1, 1001)
-                .await
-                .expect("get user dialog")
-                .is_some());
-
-            storage
-                .cleanup_for_too_long()
-                .await
-                .expect("cleanup global too long");
-            assert!(storage
-                .get_dialog(1, 1001)
-                .await
-                .expect("get user dialog after global cleanup")
-                .is_none());
-        });
+        storage
+            .cleanup_for_too_long()
+            .await
+            .expect("cleanup global too long");
+        assert!(storage
+            .get_dialog(1, 1001)
+            .await
+            .expect("get user dialog after global cleanup")
+            .is_none());
     }
 
-    #[test]
-    fn test_retention_cleanup_and_stats_use_redb_tables() {
+    #[tokio::test]
+    async fn test_retention_cleanup_and_stats_use_redb_tables() {
         let dir = tempdir().expect("create tempdir");
         let redb_path = dir.path().join("retention.redb");
         let storage =
             RedbUpdatesStorage::open_with_app_id(redb_path.to_string_lossy().as_ref(), 2026)
                 .expect("open storage");
 
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .expect("build tokio runtime");
+        storage
+            .upsert_dialog(&sample_dialog(1, 1001, 0, 0, 1_700_000_000))
+            .await
+            .expect("upsert dialog 1001");
+        storage
+            .upsert_dialog(&sample_dialog(1, 2001, 0, 0, 1_700_000_001))
+            .await
+            .expect("upsert dialog 2001");
 
-        runtime.block_on(async {
-            storage
-                .upsert_dialog(&sample_dialog(1, 1001, 0, 0, 1_700_000_000))
-                .await
-                .expect("upsert dialog 1001");
-            storage
-                .upsert_dialog(&sample_dialog(1, 2001, 0, 0, 1_700_000_001))
-                .await
-                .expect("upsert dialog 2001");
+        let now_ts = 1_700_000_000_i64;
+        storage
+            .upsert_messages(&[
+                sample_message(1, 1001, 1, now_ts - 20 * 24 * 60 * 60, false, None),
+                sample_message(1, 1001, 2, now_ts - 1_000, false, None),
+                sample_message(1, 1001, 3, now_ts - 900, false, None),
+                sample_message(1, 1001, 4, now_ts - 800, true, Some(10)),
+                sample_message(1, 2001, 5, now_ts - 700, false, None),
+                sample_message(1, 2001, 6, now_ts - 600, false, None),
+            ])
+            .await
+            .expect("upsert messages");
 
-            let now_ts = 1_700_000_000_i64;
-            storage
-                .upsert_messages(&[
-                    sample_message(1, 1001, 1, now_ts - 20 * 24 * 60 * 60, false, None),
-                    sample_message(1, 1001, 2, now_ts - 1_000, false, None),
-                    sample_message(1, 1001, 3, now_ts - 900, false, None),
-                    sample_message(1, 1001, 4, now_ts - 800, true, Some(10)),
-                    sample_message(1, 2001, 5, now_ts - 700, false, None),
-                    sample_message(1, 2001, 6, now_ts - 600, false, None),
-                ])
-                .await
-                .expect("upsert messages");
+        let cleanup = storage
+            .run_data_retention_cleanup(Some(5), Some(1), Some(1), now_ts, 3600)
+            .await
+            .expect("run retention cleanup");
+        assert_eq!(cleanup.deleted_by_age, 1);
+        assert_eq!(cleanup.deleted_by_dialog_cap, 2);
+        assert_eq!(cleanup.deleted_by_total_cap, 1);
+        assert_eq!(cleanup.deleted_by_ttl, 1);
+        assert!(cleanup.integrity_ok);
+        assert!(!cleanup.vacuum_executed);
+        assert!(cleanup.database_size_bytes > 0);
 
-            let cleanup = storage
-                .run_data_retention_cleanup(Some(5), Some(1), Some(1), now_ts, 3600)
-                .await
-                .expect("run retention cleanup");
-            assert_eq!(cleanup.deleted_by_age, 1);
-            assert_eq!(cleanup.deleted_by_dialog_cap, 2);
-            assert_eq!(cleanup.deleted_by_total_cap, 1);
-            assert_eq!(cleanup.deleted_by_ttl, 1);
-            assert!(cleanup.integrity_ok);
-            assert!(!cleanup.vacuum_executed);
-            assert!(cleanup.database_size_bytes > 0);
+        assert!(!storage
+            .message_exists(1, 1001, 1)
+            .await
+            .expect("message 1 deleted by age"));
+        assert!(!storage
+            .message_exists(1, 1001, 2)
+            .await
+            .expect("message 2 deleted by dialog cap"));
+        assert!(!storage
+            .message_exists(1, 1001, 3)
+            .await
+            .expect("message 3 deleted by total cap"));
+        assert!(!storage
+            .message_exists(1, 1001, 4)
+            .await
+            .expect("message 4 deleted by ttl"));
+        assert!(!storage
+            .message_exists(1, 2001, 5)
+            .await
+            .expect("message 5 deleted by dialog cap"));
+        assert!(storage
+            .message_exists(1, 2001, 6)
+            .await
+            .expect("message 6 should be kept"));
 
-            assert!(!storage
-                .message_exists(1, 1001, 1)
-                .await
-                .expect("message 1 deleted by age"));
-            assert!(!storage
-                .message_exists(1, 1001, 2)
-                .await
-                .expect("message 2 deleted by dialog cap"));
-            assert!(!storage
-                .message_exists(1, 1001, 3)
-                .await
-                .expect("message 3 deleted by total cap"));
-            assert!(!storage
-                .message_exists(1, 1001, 4)
-                .await
-                .expect("message 4 deleted by ttl"));
-            assert!(!storage
-                .message_exists(1, 2001, 5)
-                .await
-                .expect("message 5 deleted by dialog cap"));
-            assert!(storage
-                .message_exists(1, 2001, 6)
-                .await
-                .expect("message 6 should be kept"));
+        let dialog_1001 = storage
+            .get_dialog(1, 1001)
+            .await
+            .expect("load dialog 1001")
+            .expect("dialog 1001 exists");
+        assert_eq!(dialog_1001.top_message, 0);
+        let dialog_2001 = storage
+            .get_dialog(1, 2001)
+            .await
+            .expect("load dialog 2001")
+            .expect("dialog 2001 exists");
+        assert_eq!(dialog_2001.top_message, 6);
 
-            let dialog_1001 = storage
-                .get_dialog(1, 1001)
-                .await
-                .expect("load dialog 1001")
-                .expect("dialog 1001 exists");
-            assert_eq!(dialog_1001.top_message, 0);
-            let dialog_2001 = storage
-                .get_dialog(1, 2001)
-                .await
-                .expect("load dialog 2001")
-                .expect("dialog 2001 exists");
-            assert_eq!(dialog_2001.top_message, 6);
+        let stats = storage
+            .get_storage_stats()
+            .await
+            .expect("load storage stats");
+        assert_eq!(stats.message_count, 1);
+        assert_eq!(stats.dialog_count, 2);
+        assert!(stats.database_size_bytes > 0);
 
-            let stats = storage
-                .get_storage_stats()
-                .await
-                .expect("load storage stats");
-            assert_eq!(stats.message_count, 1);
-            assert_eq!(stats.dialog_count, 2);
-            assert!(stats.database_size_bytes > 0);
-
-            let db_size = storage
-                .get_database_size_bytes()
-                .await
-                .expect("get database size");
-            assert!(db_size > 0);
-        });
+        let db_size = storage
+            .get_database_size_bytes()
+            .await
+            .expect("get database size");
+        assert!(db_size > 0);
     }
 
     #[test]
@@ -4423,8 +4360,8 @@ mod tests {
         assert_eq!(decoded.pending_request_status, None);
     }
 
-    #[test]
-    fn test_schema_version_persists_in_redb_after_sidecar_recreated() {
+    #[tokio::test]
+    async fn test_schema_version_persists_in_redb_after_sidecar_recreated() {
         let dir = tempdir().expect("create tempdir");
         let redb_path = dir.path().join("schema_version.redb");
         let redb_path_str = redb_path.to_string_lossy().to_string();
@@ -4432,26 +4369,20 @@ mod tests {
         let sidecar_path = {
             let storage = RedbUpdatesStorage::open_with_app_id(redb_path_str.as_str(), 2026)
                 .expect("open storage");
-            let runtime = tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()
-                .expect("build tokio runtime");
-            runtime.block_on(async {
-                let initial_version = storage
-                    .get_schema_version()
-                    .await
-                    .expect("get initial schema version");
-                assert_eq!(initial_version, 0);
-                storage
-                    .migrate_to_latest()
-                    .await
-                    .expect("migrate to latest");
-                let version_after = storage
-                    .get_schema_version()
-                    .await
-                    .expect("get schema version after migrate");
-                assert_eq!(version_after, 2);
-            });
+            let initial_version = storage
+                .get_schema_version()
+                .await
+                .expect("get initial schema version");
+            assert_eq!(initial_version, 0);
+            storage
+                .migrate_to_latest()
+                .await
+                .expect("migrate to latest");
+            let version_after = storage
+                .get_schema_version()
+                .await
+                .expect("get schema version after migrate");
+            assert_eq!(version_after, 2);
             storage.sidecar_sqlite_path().to_string()
         };
 
@@ -4459,101 +4390,88 @@ mod tests {
 
         let reopened =
             RedbUpdatesStorage::open_with_app_id(redb_path_str.as_str(), 2026).expect("reopen");
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .expect("build tokio runtime");
-        runtime.block_on(async {
-            let version = reopened
-                .get_schema_version()
-                .await
-                .expect("get schema version after reopen");
-            assert_eq!(version, 2);
-        });
+        let version = reopened
+            .get_schema_version()
+            .await
+            .expect("get schema version after reopen");
+        assert_eq!(version, 2);
     }
 
-    #[test]
-    fn test_pending_updates_redb_store_drain_and_cleanup() {
+    #[tokio::test]
+    async fn test_pending_updates_redb_store_drain_and_cleanup() {
         let dir = tempdir().expect("create tempdir");
         let redb_path = dir.path().join("pending_updates.redb");
         let storage =
             RedbUpdatesStorage::open_with_app_id(redb_path.to_string_lossy().as_ref(), 2026)
                 .expect("open storage");
 
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .expect("build tokio runtime");
+        storage
+            .store_pending_update(&PendingUpdate {
+                update_type: PendingUpdateType::Pts,
+                sequence_value: 5,
+                pts_count: 1,
+                channel_id: None,
+                raw_data: vec![1, 2, 3],
+                received_at: 100,
+                expires_at: now_seconds() + 3600,
+            })
+            .await
+            .expect("store pending update pts seq=5");
+        storage
+            .store_pending_update(&PendingUpdate {
+                update_type: PendingUpdateType::Pts,
+                sequence_value: 3,
+                pts_count: 2,
+                channel_id: None,
+                raw_data: vec![4, 5, 6],
+                received_at: 90,
+                expires_at: now_seconds() + 3600,
+            })
+            .await
+            .expect("store pending update pts seq=3");
+        storage
+            .store_pending_update(&PendingUpdate {
+                update_type: PendingUpdateType::Seq,
+                sequence_value: 4,
+                pts_count: 0,
+                channel_id: None,
+                raw_data: vec![7],
+                received_at: 80,
+                expires_at: now_seconds() + 3600,
+            })
+            .await
+            .expect("store pending update seq");
 
-        runtime.block_on(async {
-            storage
-                .store_pending_update(&PendingUpdate {
-                    update_type: PendingUpdateType::Pts,
-                    sequence_value: 5,
-                    pts_count: 1,
-                    channel_id: None,
-                    raw_data: vec![1, 2, 3],
-                    received_at: 100,
-                    expires_at: now_seconds() + 3600,
-                })
-                .await
-                .expect("store pending update pts seq=5");
-            storage
-                .store_pending_update(&PendingUpdate {
-                    update_type: PendingUpdateType::Pts,
-                    sequence_value: 3,
-                    pts_count: 2,
-                    channel_id: None,
-                    raw_data: vec![4, 5, 6],
-                    received_at: 90,
-                    expires_at: now_seconds() + 3600,
-                })
-                .await
-                .expect("store pending update pts seq=3");
-            storage
-                .store_pending_update(&PendingUpdate {
-                    update_type: PendingUpdateType::Seq,
-                    sequence_value: 4,
-                    pts_count: 0,
-                    channel_id: None,
-                    raw_data: vec![7],
-                    received_at: 80,
-                    expires_at: now_seconds() + 3600,
-                })
-                .await
-                .expect("store pending update seq");
+        let drained = storage
+            .drain_applicable_pending_updates("pts", 4)
+            .await
+            .expect("drain applicable pending updates");
+        assert_eq!(drained.len(), 1);
+        assert_eq!(drained[0].sequence_value, 3);
+        assert_eq!(drained[0].pts_count, 2);
 
-            let drained = storage
-                .drain_applicable_pending_updates("pts", 4)
-                .await
-                .expect("drain applicable pending updates");
-            assert_eq!(drained.len(), 1);
-            assert_eq!(drained[0].sequence_value, 3);
-            assert_eq!(drained[0].pts_count, 2);
+        storage
+            .store_pending_update(&PendingUpdate {
+                update_type: PendingUpdateType::Pts,
+                sequence_value: 6,
+                pts_count: 1,
+                channel_id: None,
+                raw_data: vec![8],
+                received_at: 110,
+                expires_at: now_seconds() - 1,
+            })
+            .await
+            .expect("store expired pending update");
+        storage
+            .cleanup_expired_pending_updates()
+            .await
+            .expect("cleanup expired pending updates");
 
-            storage
-                .store_pending_update(&PendingUpdate {
-                    update_type: PendingUpdateType::Pts,
-                    sequence_value: 6,
-                    pts_count: 1,
-                    channel_id: None,
-                    raw_data: vec![8],
-                    received_at: 110,
-                    expires_at: now_seconds() - 1,
-                })
-                .await
-                .expect("store expired pending update");
-            storage
-                .cleanup_expired_pending_updates()
-                .await
-                .expect("cleanup expired pending updates");
-
-            let drained_after_cleanup = storage
-                .drain_applicable_pending_updates("pts", 10)
-                .await
-                .expect("drain remaining pts pending updates");
-            assert_eq!(drained_after_cleanup.len(), 1);
-            assert_eq!(drained_after_cleanup[0].sequence_value, 5);
-        });
+        let drained_after_cleanup = storage
+            .drain_applicable_pending_updates("pts", 10)
+            .await
+            .expect("drain remaining pts pending updates");
+        assert_eq!(drained_after_cleanup.len(), 1);
+        assert_eq!(drained_after_cleanup[0].sequence_value, 5);
     }
 }

@@ -11,7 +11,7 @@ use std::sync::Arc;
 use tokio::sync::{Mutex, Notify};
 use tokio_util::sync::CancellationToken;
 #[cfg(not(target_arch = "wasm32"))]
-use tokio_util::task::task_tracker::TaskTrackerToken;
+use tokio_util::task::LocalPoolHandle;
 use tokio_util::task::TaskTracker;
 
 const TRANSFER_TASK_INDEX_KEY: &str = "__uak_file_transfer_task_index_v1";
@@ -1028,6 +1028,8 @@ struct FileTransferQueueInner {
     closing: CancellationToken,
     force_stop: CancellationToken,
     background: TaskTracker,
+    #[cfg(not(target_arch = "wasm32"))]
+    worker_pool: std::sync::Mutex<Option<LocalPoolHandle>>,
 }
 
 impl std::fmt::Debug for FileTransferQueue {
@@ -1103,6 +1105,8 @@ impl FileTransferQueue {
                 closing: CancellationToken::new(),
                 force_stop: CancellationToken::new(),
                 background: TaskTracker::new(),
+                #[cfg(not(target_arch = "wasm32"))]
+                worker_pool: std::sync::Mutex::new(None),
             }),
         };
         queue.persist_restored_task_snapshots(changed_restored_tasks);
@@ -1699,11 +1703,34 @@ impl FileTransferQueue {
         self.inner.closing.child_token()
     }
 
-    /// Counts a resource worker before it starts so shutdown can wait for it.
+    /// Schedules a resource worker on the same executor as its child transfers.
     #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn track_resource_worker(&self) -> Option<TaskTrackerToken> {
+    pub(crate) fn spawn_resource_worker<F, Fut>(&self, create_task: F)
+    where
+        F: FnOnce() -> Fut + Send + 'static,
+        Fut: std::future::Future<Output = ()> + 'static,
+    {
         let activity = self.inner.background.token();
-        self.ensure_open().ok().map(|()| activity)
+        if self.ensure_open().is_ok() {
+            self.spawn_native_worker(move || async move {
+                let _activity = activity;
+                create_task().await;
+            });
+        }
+    }
+
+    /// Polls local transport futures on the queue's lazily started worker.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn spawn_native_worker<F, Fut>(&self, create_task: F)
+    where
+        F: FnOnce() -> Fut + Send + 'static,
+        Fut: std::future::Future<Output = ()> + 'static,
+    {
+        let mut pool = self.inner.worker_pool.lock().expect("file worker pool");
+        if !self.inner.force_stop.is_cancelled() {
+            pool.get_or_insert_with(|| LocalPoolHandle::new(1))
+                .spawn_pinned(create_task);
+        }
     }
 
     /// Stops dispatch, checkpoints pending transfers, and waits up to five seconds for workers.
@@ -1711,7 +1738,7 @@ impl FileTransferQueue {
         self.inner.closing.cancel();
         self.inner.background.close();
         let _force_on_exit = self.inner.force_stop.clone().drop_guard();
-        match crate::time::timeout(TRANSFER_SHUTDOWN_TIMEOUT, async {
+        let result = crate::time::timeout(TRANSFER_SHUTDOWN_TIMEOUT, async {
             let checkpoints = self.pause_for_shutdown().await;
             self.inner.background.wait().await;
             // Finish commands that were admitted before close and fence later snapshot writes.
@@ -1720,8 +1747,17 @@ impl FileTransferQueue {
             self.inner.force_stop.cancel();
             checkpoints
         })
-        .await
+        .await;
+        self.inner.force_stop.cancel();
+        #[cfg(not(target_arch = "wasm32"))]
         {
+            self.inner
+                .worker_pool
+                .lock()
+                .expect("file worker pool")
+                .take();
+        }
+        match result {
             Ok(result) => result,
             Err(_) => {
                 tracing::warn!("file transfer shutdown deadline expired");
@@ -1821,22 +1857,14 @@ impl FileTransferQueue {
         let queue = self.clone();
         let executor = Arc::clone(&self.inner.executor);
         let activity = self.inner.background.token();
-        #[cfg(not(target_arch = "wasm32"))]
-        std::thread::spawn(move || {
-            let runtime = tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()
-                .expect("file transfer worker runtime");
-            runtime.block_on(async move {
-                let _activity = activity;
-                Self::run_worker(queue, executor, queued).await;
-            });
-        });
-        #[cfg(target_arch = "wasm32")]
-        wasm_bindgen_futures::spawn_local(async move {
+        let worker = move || async move {
             let _activity = activity;
             Self::run_worker(queue, executor, queued).await;
-        });
+        };
+        #[cfg(not(target_arch = "wasm32"))]
+        self.spawn_native_worker(worker);
+        #[cfg(target_arch = "wasm32")]
+        wasm_bindgen_futures::spawn_local(worker());
     }
 
     async fn run_worker(
@@ -2102,6 +2130,64 @@ impl FileTransferQueue {
 mod tests {
     use super::*;
     use std::sync::Arc;
+
+    /// Concurrent uploads can suspend on the same worker with thread-local data.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[tokio::test]
+    async fn should_share_native_worker_between_concurrent_uploads() {
+        struct LocalUpload {
+            started: tokio::sync::mpsc::UnboundedSender<std::thread::ThreadId>,
+            both_started: tokio::sync::Barrier,
+        }
+
+        #[async_trait(?Send)]
+        impl FileTransferExecutor for LocalUpload {
+            /// Keep thread-local data alive while waiting for the other upload.
+            async fn execute_upload(
+                &self,
+                _: FileTransferRequest,
+                _: TransferExecutionContext,
+            ) -> SdkResult<Option<String>> {
+                let owner = std::rc::Rc::new(std::thread::current().id());
+                self.started.send(*owner).unwrap();
+                self.both_started.wait().await;
+                assert_eq!(*owner, std::thread::current().id());
+                Ok(None)
+            }
+
+            /// This fixture only enqueues uploads.
+            async fn execute_download(
+                &self,
+                _: FileTransferRequest,
+                _: TransferExecutionContext,
+            ) -> SdkResult<Option<String>> {
+                panic!("unexpected download");
+            }
+        }
+
+        let (started, mut owners) = tokio::sync::mpsc::unbounded_channel();
+        let queue = FileTransferQueue::new(
+            Arc::new(LocalUpload {
+                started,
+                both_started: tokio::sync::Barrier::new(2),
+            }),
+            2,
+            1,
+        );
+        for name in ["first.bin", "second.bin"] {
+            queue
+                .enqueue_upload(FileTransferRequest::upload_bytes(vec![1], name.into()))
+                .await
+                .unwrap();
+        }
+        let (first, second) = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            (owners.recv().await.unwrap(), owners.recv().await.unwrap())
+        })
+        .await
+        .expect("both uploads can run concurrently");
+        queue.shutdown().await.unwrap();
+        assert_eq!(first, second, "both uploads must use the queue's worker");
+    }
 
     /// A non-cooperative upload cannot extend shutdown past its deadline.
     #[cfg(not(target_arch = "wasm32"))]

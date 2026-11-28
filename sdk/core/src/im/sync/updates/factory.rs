@@ -75,43 +75,36 @@ mod tests {
     use tempfile::tempdir;
 
     #[cfg(not(target_arch = "wasm32"))]
-    #[test]
-    fn test_create_memory_backend_uses_in_memory_sqlite_storage() {
+    #[tokio::test]
+    async fn test_create_memory_backend_uses_in_memory_sqlite_storage() {
         let storage = UpdatesStorageFactory::create(&UpdatesStorageBackend::Memory, 2026)
             .expect("create updates memory backend");
 
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .expect("build tokio runtime");
-
-        runtime.block_on(async {
-            let state = crate::updates::types::LocalUpdatesState {
-                app_id: 2026,
-                pts: 11,
-                qts: 22,
-                date: 33,
-                seq: 44,
-            };
-            storage
-                .save_updates_state(&state)
-                .await
-                .expect("save updates state");
-            let loaded = storage
-                .get_updates_state()
-                .await
-                .expect("load updates state");
-            assert_eq!(loaded.pts, 11);
-            assert_eq!(loaded.qts, 22);
-            assert_eq!(loaded.date, 33);
-            assert_eq!(loaded.seq, 44);
-            assert_eq!(loaded.app_id, 2026);
-        });
+        let state = crate::updates::types::LocalUpdatesState {
+            app_id: 2026,
+            pts: 11,
+            qts: 22,
+            date: 33,
+            seq: 44,
+        };
+        storage
+            .save_updates_state(&state)
+            .await
+            .expect("save updates state");
+        let loaded = storage
+            .get_updates_state()
+            .await
+            .expect("load updates state");
+        assert_eq!(loaded.pts, 11);
+        assert_eq!(loaded.qts, 22);
+        assert_eq!(loaded.date, 33);
+        assert_eq!(loaded.seq, 44);
+        assert_eq!(loaded.app_id, 2026);
     }
 
     #[cfg(not(target_arch = "wasm32"))]
-    #[test]
-    fn test_create_redb_backend_roundtrip_without_eager_sidecar_creation() {
+    #[tokio::test]
+    async fn test_create_redb_backend_roundtrip_without_eager_sidecar_creation() {
         let dir = tempdir().expect("create tempdir");
         let redb_path = dir.path().join("sdk_data.redb");
         let updates_sidecar_path = format!("{}.updates.sqlite", redb_path.to_string_lossy());
@@ -124,33 +117,26 @@ mod tests {
         )
         .expect("create updates storage with redb backend");
 
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .expect("build tokio runtime");
-
-        runtime.block_on(async {
-            let state = crate::updates::types::LocalUpdatesState {
-                app_id: 2026,
-                pts: 101,
-                qts: 202,
-                date: 303,
-                seq: 404,
-            };
-            storage
-                .save_updates_state(&state)
-                .await
-                .expect("save updates state into redb");
-            let loaded = storage
-                .get_updates_state()
-                .await
-                .expect("load updates state from redb");
-            assert_eq!(loaded.pts, 101);
-            assert_eq!(loaded.qts, 202);
-            assert_eq!(loaded.date, 303);
-            assert_eq!(loaded.seq, 404);
-            assert_eq!(loaded.app_id, 2026);
-        });
+        let state = crate::updates::types::LocalUpdatesState {
+            app_id: 2026,
+            pts: 101,
+            qts: 202,
+            date: 303,
+            seq: 404,
+        };
+        storage
+            .save_updates_state(&state)
+            .await
+            .expect("save updates state into redb");
+        let loaded = storage
+            .get_updates_state()
+            .await
+            .expect("load updates state from redb");
+        assert_eq!(loaded.pts, 101);
+        assert_eq!(loaded.qts, 202);
+        assert_eq!(loaded.date, 303);
+        assert_eq!(loaded.seq, 404);
+        assert_eq!(loaded.app_id, 2026);
 
         assert!(
             !std::path::Path::new(updates_sidecar_path.as_str()).exists(),
