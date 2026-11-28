@@ -91,6 +91,8 @@ IM 源码位于 `sdk/core/src/im/`。`client` 管理消息客户端，`session` 
 
 宿主可以从 `mp_sdk_core::im::client` 导入消息客户端类型，从 `mp_sdk_core::im::session` 导入应用 IM 会话。已有的 `messaging_client`、`im_protocol_adapter`、`dialog_id`、`group_channel_session`、`transport_manager`、`wire2_config` 和 `im::app_runtime` 导入路径仍指向相同类型。群组独立门控按 F6 2.5 跟踪。
 
+`im::transport::manager::TransportConfig` 的 `connection_timeout_ms` 限制单次连接尝试。首次重试等待取 `initial_retry_delay_ms` 和 `max_retry_delay_ms` 的较小值，后续按指数退避到上限。浏览器超时会取消正在等待的 WebSocket 握手并关闭套接字，重试使用新的连接。
+
 ## 3. feature 矩阵
 
 | feature | 默认 | 依赖 | 内容 | 体积增量（stripped，arm64，估） |

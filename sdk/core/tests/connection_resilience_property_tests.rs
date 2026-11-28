@@ -12,7 +12,7 @@
 
 #[cfg(test)]
 mod property_tests {
-    use futures::StreamExt;
+    use futures::{SinkExt, StreamExt};
     use mp_sdk_core::{
         im::{
             client::{
@@ -29,7 +29,13 @@ mod property_tests {
         net::TcpListener,
         time::{sleep, timeout},
     };
-    use tokio_tungstenite::accept_async;
+    use tokio_tungstenite::{
+        accept_async, accept_hdr_async,
+        tungstenite::{
+            handshake::server::{Request, Response},
+            http::StatusCode,
+        },
+    };
 
     /// Accepts the initial connection and each reconnect until the client closes it.
     async fn accept_connection_cycles(listener: TcpListener, websocket: bool) {
@@ -390,112 +396,103 @@ mod property_tests {
             });
         }
 
-        /// **Feature: im-protocol-integration, Property 17.1: Retry Mechanism Correctness**
-        /// **Validates: Requirements 6.4**
-        ///
-        /// For any connection failure, the retry mechanism should apply exponential backoff
-        /// correctly and respect the configured maximum retry attempts.
-        ///
-        /// This property verifies that:
-        /// 1. Retry delays follow exponential backoff pattern
-        /// 2. Maximum retry delay is respected
-        /// 3. Maximum retry attempts are not exceeded
-        /// 4. Retry state is properly tracked
+        /// Exhausts the configured attempts and observes each prefix of the capped backoff.
         #[test]
-        #[ignore = "TODO(S3, recorded): needs a live WebSocket/TCP server (127.0.0.1:8080+ or generated hosts); fails/hangs without one; make hermetic with an in-process mock server"]
         fn property_retry_mechanism_correctness(
-            server_url in prop::string::string_regex(r"wss?://[a-zA-Z0-9.-]+:[0-9]{4,5}").unwrap(),
             max_retry_attempts in 1u32..=5,
-            initial_delay in 100u64..=1000,
-            max_delay in 2000u64..=10000
+            initial_delay in prop_oneof![100u64..=4000, Just(u64::MAX)],
+            max_delay in 0u64..=2000
         ) {
-            let rt = tokio::runtime::Runtime::new().unwrap();
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .start_paused(true)
+                .build()
+                .unwrap();
             rt.block_on(async {
-                // Test 1: Create transport config with specific retry settings
-                let config = TransportConfig {
-                    server_url,
-                    connection_timeout_ms: 5000,
+                let mut manager = TransportManager::new(TransportConfig {
+                    // Missing port fails immediately at the transport boundary with no DNS.
+                    server_url: "tcp://127.0.0.1".to_owned(),
                     max_retry_attempts,
                     initial_retry_delay_ms: initial_delay,
                     max_retry_delay_ms: max_delay,
-                    heartbeat_interval_ms: 30000,
                     enable_fallback: false,
-                    preferred_transport: None,
-                    debug_logging: false,
-                };
+                    preferred_transport: Some(TransportType::Tcp),
+                    ..TransportConfig::default()
+                }).await.unwrap();
+                assert_eq!(manager.get_state().await, TransportState::Disconnected);
 
-                let mut manager = TransportManager::new(config.clone()).await
-                    .expect("Manager creation should succeed");
+                let retries = max_retry_attempts - 1;
+                let backoff_ms = (0..retries)
+                    .map(|retry| initial_delay.saturating_mul(1u64 << retry).min(max_delay))
+                    .sum::<u64>();
+                let began = tokio::time::Instant::now();
+                // Tokio timers resolve at millisecond granularity.
+                let budget = Duration::from_millis(backoff_ms + u64::from(retries) + 1);
+                let result = timeout(budget, manager.connect()).await;
+                assert!(result.is_ok(),
+                    "attempts exceeded capped backoff of {backoff_ms} ms ({initial_delay} ms initial, {max_delay} ms maximum)");
+                assert!(matches!(result.unwrap(), Err(mp_sdk_core::errors::SdkError::InvalidInput(_))));
+                assert!(began.elapsed() >= Duration::from_millis(backoff_ms));
 
-                // Test 2: Verify retry configuration is stored correctly
-                // We can't directly access the config, but we can verify behavior
-                let initial_state = manager.get_state().await;
-                assert_eq!(initial_state, TransportState::Disconnected,
-                    "Initial state should be Disconnected");
-
-                // Test 3: Connection attempt should respect retry configuration
-                let connect_result = manager.connect().await;
-                assert!(connect_result.is_ok(),
-                    "Connection should eventually succeed or fail within retry limits");
-
-                // Test 4: Verify statistics reflect retry behavior
                 let stats = manager.get_stats().await;
+                assert!(matches!(stats.state, TransportState::Failed { .. }));
+                assert_eq!(stats.reconnect_attempts, retries);
+                assert_eq!(stats.failed_connections, 1);
+                assert_eq!(stats.successful_connections, 0);
+                assert_eq!(stats.fallback_count, 0);
+                assert!(!manager.is_connected().await);
+            });
+        }
 
-                // If connection succeeded, reconnect_attempts should be within limits
-                if stats.state == TransportState::Connected {
-                    assert!(stats.reconnect_attempts <= max_retry_attempts,
-                        "Reconnect attempts should not exceed max_retry_attempts");
-                }
+        /// Recovers from rejected WebSocket upgrades within the configured attempt budget.
+        #[test]
+        fn property_websocket_recovery_after_rejected_upgrades(
+            rejected_upgrades in 1u32..=4,
+            payload in prop::collection::vec(any::<u8>(), 1..=128)
+        ) {
+            let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+            rt.block_on(async {
+                timeout(Duration::from_secs(5), async {
+                    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+                    let server_url = format!("ws://{}", listener.local_addr().unwrap());
+                    let server = tokio::spawn(async move {
+                        for _ in 0..rejected_upgrades {
+                            let (connection, _) = listener.accept().await.unwrap();
+                            let rejected = accept_hdr_async(connection, |_: &Request, _: Response| {
+                                Err(Response::builder().status(StatusCode::SERVICE_UNAVAILABLE).body(None).unwrap())
+                            }).await;
+                            assert!(rejected.is_err());
+                        }
+                        let (connection, _) = listener.accept().await.unwrap();
+                        let mut socket = accept_async(connection).await.unwrap();
+                        let message = socket.next().await.unwrap().unwrap();
+                        assert!(message.is_binary());
+                        socket.send(message).await.unwrap();
+                        let _ = socket.next().await;
+                    });
 
-                // Test 5: Verify exponential backoff is bounded by max_delay
-                // The actual delays should be:
-                // attempt 0: initial_delay
-                // attempt 1: initial_delay * 2
-                // attempt 2: initial_delay * 4
-                // ...
-                // but capped at max_delay
-
-                // We verify this indirectly by ensuring the system doesn't hang
-                // and completes within a reasonable time
-
-                // Calculate expected maximum total delay
-                let mut expected_max_total_delay = 0u64;
-                let mut current_delay = initial_delay;
-
-                for _ in 0..max_retry_attempts {
-                    expected_max_total_delay += std::cmp::min(current_delay, max_delay);
-                    current_delay = current_delay.saturating_mul(2);
-                }
-
-                // Add connection timeout for each attempt
-                expected_max_total_delay += config.connection_timeout_ms * max_retry_attempts as u64;
-
-                // The test completing means the retry logic didn't exceed reasonable bounds
-                assert!(true, "Retry mechanism completed within reasonable time bounds");
-
-                // Test 6: Verify state transitions during retry
-                // After a successful connection, state should be Connected
-                if stats.state == TransportState::Connected {
-                    assert!(manager.is_connected().await,
-                        "Manager should report as connected");
-                }
-
-                // Test 7: Verify retry attempts are tracked correctly
-                assert!(stats.reconnect_attempts >= 0,
-                    "Reconnect attempts should be tracked");
-
-                // Test 8: Verify failed connections are tracked
-                assert!(stats.failed_connections >= 0,
-                    "Failed connections should be tracked");
-
-                // Test 9: Verify successful connections are tracked
-                if stats.state == TransportState::Connected {
-                    assert!(stats.successful_connections >= 1,
-                        "Successful connections should be tracked");
-                }
-
-                // Clean up
-                manager.disconnect().await.expect("Disconnect should succeed");
+                    let mut manager = TransportManager::new(TransportConfig {
+                        server_url,
+                        connection_timeout_ms: 1000,
+                        max_retry_attempts: rejected_upgrades + 1,
+                        initial_retry_delay_ms: 3,
+                        max_retry_delay_ms: 5,
+                        enable_fallback: false,
+                        preferred_transport: Some(TransportType::WebSocket),
+                        ..TransportConfig::default()
+                    }).await.unwrap();
+                    manager.connect().await.unwrap();
+                    let stats = manager.get_stats().await;
+                    assert_eq!(stats.current_transport, Some(TransportType::WebSocket));
+                    assert_eq!(stats.state, TransportState::Connected);
+                    assert_eq!(stats.reconnect_attempts, rejected_upgrades);
+                    assert_eq!(stats.successful_connections, 1);
+                    assert_eq!(stats.fallback_count, 0);
+                    manager.send(&payload).await.unwrap();
+                    assert_eq!(manager.receive().await.unwrap(), payload);
+                    manager.disconnect().await.unwrap();
+                    server.await.unwrap();
+                }).await.expect("WebSocket retries and payload exchange must finish");
             });
         }
 

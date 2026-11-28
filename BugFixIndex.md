@@ -246,3 +246,4 @@
 | 2026-11-28 | BF-20261128-27 | 选择 ScyllaDB 时平台 Wire2 无法取得 PostgreSQL 授权池 | IM 启动与身份存储 | 平台授权误绑定到端点仓储的连接池 | 双后端构建、真实 PG17 查询与单连接池复用 | [详情](docs/bugfix/BugFix-20261128-im-scylla-platform-authority-pool.md) |
 | 2026-11-28 | BF-20261128-28 | Dart 平台 IM 入口缺少加密模式参数 | Dart SDK 与平台 IM | 宿主无法在打开会话前显式选择加密模式 | 公开入口返回 9012，实际 Dart 与 WSS 验证 PLAIN | [详情](docs/bugfix/BugFix-20261128-im-dart-platform-encryption.md) |
 | 2026-11-28 | BF-20261128-29 | UniFFI 和浏览器 IM 缺少加密模式门禁 | SDK 宿主绑定 | 会话入口未公开模式，普通错误映射也缺少结构化错误码 | Chrome、生成的原生绑定和真实 Wire2 验证 9012 与 PLAIN | [详情](docs/bugfix/BugFix-20261128-im-host-encryption.md) |
+| 2026-11-28 | BF-20261128-30 | 首次重试超过退避上限，浏览器握手停滞时无法重试 | IM 传输 | 初始退避直接用于等待，WASM 传输未应用单次连接超时 | 虚拟时钟、回环 WebSocket 503 恢复、Chrome 握手超时和取消 | [详情](docs/bugfix/BugFix-20261128-im-transport-retry.md) |

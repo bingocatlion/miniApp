@@ -20,9 +20,6 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::sync::oneshot;
 use tokio::sync::{mpsc, Mutex, Notify, RwLock};
 
-#[cfg(not(target_arch = "wasm32"))]
-use tokio::time::timeout as tokio_timeout;
-
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen_futures::spawn_local;
 
@@ -32,34 +29,7 @@ use crate::errors::{Result, SdkError};
 use crate::platform_adapter::{
     get_current_platform, is_transport_supported, PlatformType, TransportType,
 };
-
-// Platform-specific sleep function
-async fn sleep(duration: Duration) {
-    crate::time::sleep(duration).await;
-}
-
-// Platform-specific timeout function
-#[cfg(not(target_arch = "wasm32"))]
-async fn timeout<F, T>(
-    duration: Duration,
-    future: F,
-) -> std::result::Result<T, tokio::time::error::Elapsed>
-where
-    F: std::future::Future<Output = T>,
-{
-    tokio_timeout(duration, future).await
-}
-
-#[cfg(target_arch = "wasm32")]
-async fn timeout<F, T>(duration: Duration, future: F) -> std::result::Result<T, SdkError>
-where
-    F: std::future::Future<Output = T>,
-{
-    let _ = duration;
-    // For WASM, we'll just execute the future without timeout for now
-    // A full implementation would use gloo_timers::future::TimeoutFuture
-    Ok(future.await)
-}
+use crate::time::{sleep, timeout};
 
 const READ_BUFFER_SIZE: usize = 128 * 1024;
 const CHANNEL_CAPACITY: usize = 64;
@@ -579,7 +549,10 @@ impl TransportManager {
 
     /// Attempts to connect with a specific transport type with retry logic
     async fn try_connect_with_transport(&mut self, transport_type: TransportType) -> Result<()> {
-        let mut retry_delay = self.config.initial_retry_delay_ms;
+        let mut retry_delay = self
+            .config
+            .initial_retry_delay_ms
+            .min(self.config.max_retry_delay_ms);
 
         for attempt in 0..self.config.max_retry_attempts {
             if attempt > 0 {
@@ -591,7 +564,9 @@ impl TransportManager {
 
                 // Exponential backoff
                 sleep(Duration::from_millis(retry_delay)).await;
-                retry_delay = std::cmp::min(retry_delay * 2, self.config.max_retry_delay_ms);
+                retry_delay = retry_delay
+                    .saturating_mul(2)
+                    .min(self.config.max_retry_delay_ms);
 
                 // Update stats
                 {
@@ -960,7 +935,7 @@ impl ChannelTransport {
         let (outgoing_tx, outgoing_rx) = mpsc::channel(CHANNEL_CAPACITY);
         let (incoming_tx, incoming_rx) = mpsc::channel(CHANNEL_CAPACITY);
         let shutdown = Arc::new(Notify::new());
-        let (ready_tx, ready_rx) = oneshot::channel::<Result<()>>();
+        let (mut ready_tx, ready_rx) = oneshot::channel::<Result<()>>();
 
         let connected = self.connected.clone();
         connected.store(false, Ordering::SeqCst);
@@ -969,10 +944,19 @@ impl ChannelTransport {
         let connected_for_loop = connected.clone();
 
         spawn_local(async move {
-            match transport::WasmWsNetStream::connect(ws_url.as_str()).await {
+            let opening = tokio::select! {
+                biased;
+                // A timeout or caller cancellation drops the receiver. Dropping the
+                // handshake future also closes the underlying browser socket.
+                _ = ready_tx.closed() => return,
+                result = transport::WasmWsNetStream::connect(ws_url.as_str()) => result,
+            };
+            match opening {
                 Ok(stream) => {
+                    if ready_tx.send(Ok(())).is_err() {
+                        return;
+                    }
                     connected_for_loop.store(true, Ordering::SeqCst);
-                    let _ = ready_tx.send(Ok(()));
                     run_io_loop(
                         stream,
                         outgoing_rx,
