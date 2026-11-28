@@ -46,7 +46,7 @@
   - 已将原生文件配置接到异步 Reqwest，实现原生 `HttpClient`。回环验证取消关闭连接、成功配置保留、错误映射与拒绝重定向。 [回归记录](../../../docs/bugfix/BugFix-20261129-file-config-request-cancellation.md)
   - 原生文件详情和 Range 已复用异步传输。回环验证取消和重开续传、异常范围、同文件并发、解密重试。 [回归记录](../../../docs/bugfix/BugFix-20261129-async-file-range-resume.md)
   - 整文件下载、普通与预签名上传、分片会话和删除已异步化。回环验证整文件取消、代理上传续传、对象存储认证边界和 ETag 确认。`mp-sdk-core` 两种依赖组合均无 `ureq`。 [回归记录](../../../docs/bugfix/BugFix-20261129-async-file-http-migration.md)
-- [ ] 3.6 文件、sqlite 访问改 `spawn_blocking`，wasm 用 `spawn_local` 与分块 yield；验证 `file_transfer_queue_test`、`rusqlite_storage_tests` 绿
+- [x] 3.6 文件、sqlite 访问改 `spawn_blocking`，wasm 用 `spawn_local` 与分块 yield；验证 `file_transfer_queue_test`、`rusqlite_storage_tests` 绿
   - `RusqliteSdkStorage` 的打开、迁移和查询已使用阻塞线程。四类文件记录索引在各自实例内串行更新，真实 SQLite 验证锁等待让出与并发后重开。磁盘文件和 IM 专用 SQLite 调用及 WASM 分块继续跟踪。 [回归记录](../../../docs/bugfix/BugFix-20261129-sqlite-async-transfer-index.md)
   - 原生 `file_manager::FileManager` 的缓存和 Redb 路径已移出异步执行线程。分片写入与检查点一起完成，验收覆盖磁盘等待、失败清理和复用续传。同名的高层 `file::FileManager`、IM 专用 SQLite 及 WASM 分块继续跟踪。 [回归记录](../../../docs/bugfix/BugFix-20261129-native-file-cache-workers.md)
   - 高层 `file::FileManager` 原生缓存索引、导入、对账、清理及临时明文使用阻塞线程，真实 SQLite 独占锁验证等待时让出执行器。下载到路径和媒体编解码调用、IM 专用 SQLite 及 WASM 分块继续跟踪。 [回归记录](../../../docs/bugfix/BugFix-20261129-file-cache-index-workers.md)
@@ -64,6 +64,8 @@
   - 浏览器上传 MD5 和 IndexedDB 缓存校验按 1 MiB 让出事件循环。队列中断令牌支持浏览器的 `spawn_local` 调度。Chrome 实测上传摘要、暂停、取消与两种缓存重开。WASM SQLite 的大 payload 分块读取和写入继续跟踪。 [回归记录](../../../docs/bugfix/BugFix-20261129-browser-file-transfer-cooperation.md)
   - WASM SQLite 文件缓存新增原子发布的分块载荷，旧 BLOB 增量读取。Chrome 复核读写期间让出、取消清理与同库并发。原生兼容层 `storage_legacy` 的异步 SQLite 访问仍待迁移。 [回归记录](../../../docs/bugfix/BugFix-20261129-browser-sqlite-file-cache-chunks.md)
   - 原生兼容消息库、键值库与可选协议 SQLite 会话库的异步读写移到阻塞线程。锁等待测试覆盖 SDK 及协议后端，兼容非 Tokio 执行器。自定义存储仍可直接调用的借用 IM 批次接口 `try_commit_batch` 继续跟踪。 [回归记录](../../../docs/bugfix/BugFix-20261129-native-legacy-sqlite-workers.md)
+  - 借用的 IM SQLite 批次也在阻塞线程执行事务和 SQL。回归覆盖真实写锁、事务隔离、取消回滚和连接复用。 [回归记录](../../../docs/bugfix/BugFix-20261129-borrowed-sqlite-batch-worker.md)
+  - 最终验证包含默认 SDK 360 项、原生 IM/P2P 与 SQLite 1,487 项和 Chrome WASM 18 项。文件队列与 SQLite 两项指定测试目标共 56 项通过，保留 1 项既有忽略。
 - [ ] 3.7 `shutdown` 5 秒有界等待并把未完成上传写回持久队列；验证 `should_persist_pending_uploads_when_shutdown` 通过
 - [ ] 3.8 CI 门禁：`grep -R "block_on" sdk/core/src sdk/bindings-*/src` 零命中，命中即失败；验证故意引入 `block_on` 的测试 PR 被拦截
 - [ ] 3.9 debug 构建禁止线程同步等待断言、release 返回 9030；验证 `should_return_9030_when_sync_wait_on_main_thread`（release）通过

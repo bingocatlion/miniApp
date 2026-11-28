@@ -454,6 +454,8 @@ Rust 宿主需要显式选择加密模式时，可调用 `session.im_with_encryp
 
 原生异步 SDK 在阻塞线程打开和迁移 IM SQLite 存储。独立的消息、会话、游标及维护操作异步取得连接访问权，然后在阻塞线程执行 SQL。直接集成存储时，宿主可在 `spawn_blocking` 中调用 `RusqliteUpdatesStorage::open_with_app_id`，再对返回的存储使用异步 `UpdatesStorage` 方法。`try_commit_owned_batch(Box::new(batch)).await` 允许 SQLite 在同一阻塞线程执行完整事务，供账户差分、实时推送、Wire2 历史页、会话快照、收件箱游标和缓存恢复使用。账户批次提交后在释放账户锁前发布内存游标或恢复标记。缓存重建按持久代数加载基线，并保留设备原有 QTS。
 
+直接使用 `try_commit_batch(&mut batch).await` 时，回调可读取和修改调用方的借用数据。SQLite 事务及其操作在同一阻塞线程执行，回调只调用事务视图上的存储接口。取消等待会关闭事务请求通道，工作线程在恢复连接前回滚本次写入。
+
 网络中断后，同一票据调用 `session.im()` 时，SDK 重新向 Auth 取凭据。应用、账号、设备和 Noise 密钥匹配时，新握手带上一次性的 Wire2 恢复令牌及 PUSH 位置。恢复成功后，首次续期以网关确认的旧会话到期时间为准。恢复令牌过期时，网关使用同次握手附带的新凭据认证。显式断开后的下一次调用走完整认证。
 
 本地断链合同 `should_resume_bound_app_im_after_bearer_loss` 在真实 WSS、OAuth 与 PG17 上切断收件端连接，继续保留发件端。收件端重新上线并报告 `CaughtUp` 后，测试直接读取 SQLite，核对连续五条离线消息和 PTS 差值。`APP_IM_RESUME_DIFFERENCE_PASS` 是成功回执。

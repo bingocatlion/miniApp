@@ -20,14 +20,23 @@ use parking_lot::{MappedMutexGuard, MutexGuard};
 use prost::Message;
 use rusqlite::{params, OptionalExtension};
 use std::sync::Arc;
+use tokio::sync::{mpsc, oneshot, Mutex as AsyncMutex};
 use tokio_util::sync::CancellationToken;
 
 /// Native 平台 Updates 存储（rusqlite）
 pub struct RusqliteUpdatesStorage {
     conn: Arc<ConnectionSlot>,
-    // Private worker and transaction views execute directly on the thread with the connection.
-    worker_gate: Option<Arc<tokio::sync::Mutex<()>>>,
+    worker: SqliteWorker,
     app_id: i64,
+}
+
+type BatchQuery = Box<dyn FnOnce(&RusqliteUpdatesStorage) + Send>;
+
+/// Determines how a storage view reaches the thread holding its connection.
+enum SqliteWorker {
+    Pool(Arc<AsyncMutex<()>>),
+    Transaction(mpsc::Sender<BatchQuery>),
+    Inline,
 }
 
 /// Holds a connection or lends ownership to a transaction-scoped store while the outer lock is held.
@@ -60,7 +69,7 @@ impl<'a> BatchTransaction<'a> {
         let scoped = RusqliteUpdatesStorage {
             app_id: storage.app_id,
             conn: Arc::new(ConnectionSlot(Mutex::new(slot.take()))),
-            worker_gate: None,
+            worker: SqliteWorker::Inline,
         };
         Ok(Self {
             slot,
@@ -112,7 +121,7 @@ impl RusqliteUpdatesStorage {
 
         let storage = Self {
             conn: Arc::new(ConnectionSlot(Mutex::new(Some(conn)))),
-            worker_gate: Some(Arc::new(tokio::sync::Mutex::new(()))),
+            worker: SqliteWorker::Pool(Arc::new(AsyncMutex::new(()))),
             app_id,
         };
 
@@ -120,18 +129,29 @@ impl RusqliteUpdatesStorage {
         Ok(storage)
     }
 
-    /// Schedules standalone reads and writes on a blocking worker in connection order.
+    /// Sends reads and writes to the blocking worker responsible for the connection.
     async fn on_worker<T: Send + 'static>(
         &self,
         operation: impl FnOnce(&Self) -> Result<T> + Send + 'static,
     ) -> Result<T> {
-        let Some(gate) = &self.worker_gate else {
-            return operation(self);
+        let gate = match &self.worker {
+            SqliteWorker::Inline => return operation(self),
+            SqliteWorker::Pool(gate) => gate,
+            SqliteWorker::Transaction(queries) => {
+                let (result, receive) = oneshot::channel();
+                let query: BatchQuery = Box::new(move |storage| {
+                    drop(result.send(operation(storage)));
+                });
+                queries.send(query).await.map_err(|_| {
+                    SdkError::StorageError("IM SQLite transaction worker stopped".into())
+                })?;
+                return receive.await.map_err(sql_worker_err)?;
+            }
         };
         let permit = gate.clone().lock_owned().await;
         let storage = Self {
             conn: Arc::clone(&self.conn),
-            worker_gate: None,
+            worker: SqliteWorker::Inline,
             app_id: self.app_id,
         };
         tokio::task::spawn_blocking(move || {
@@ -139,7 +159,65 @@ impl RusqliteUpdatesStorage {
             operation(&storage)
         })
         .await
-        .map_err(|error| SdkError::StorageError(format!("IM SQLite task failed: {error}")))?
+        .map_err(sql_worker_err)?
+    }
+
+    /// Keeps a borrowed callback on the caller while a worker owns the SQL transaction.
+    async fn commit_borrowed_batch(
+        &self,
+        gate: &Arc<AsyncMutex<()>>,
+        batch: &mut dyn UpdatesWriteBatch,
+    ) -> Result<bool> {
+        let permit = gate.clone().lock_owned().await;
+        let cancellation = CancellationToken::new();
+        let _cancel_on_drop = cancellation.clone().drop_guard();
+        let connection = RusqliteUpdatesStorage {
+            conn: Arc::clone(&self.conn),
+            worker: SqliteWorker::Inline,
+            app_id: self.app_id,
+        };
+        let (send_queries, mut queries) = mpsc::channel::<BatchQuery>(1);
+        let (ready, started) = oneshot::channel();
+        let (complete, applied) = oneshot::channel::<Result<()>>();
+        let worker = tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            if cancellation.is_cancelled() {
+                return Err(SdkError::OperationCancelled);
+            }
+            let transaction = BatchTransaction::begin(&connection)?;
+            ready.send(()).map_err(|_| SdkError::OperationCancelled)?;
+            while let Some(query) = queries.blocking_recv() {
+                if cancellation.is_cancelled() {
+                    return Err(SdkError::OperationCancelled);
+                }
+                query(&transaction.storage);
+            }
+            applied
+                .blocking_recv()
+                .map_err(|_| SdkError::OperationCancelled)??;
+            if cancellation.is_cancelled() {
+                return Err(SdkError::OperationCancelled);
+            }
+            transaction.commit()?;
+            tracing::debug!(
+                app_id = connection.app_id,
+                "committed borrowed SQLite updates batch"
+            );
+            Ok(true)
+        });
+
+        if started.await.is_ok() {
+            let view = Self {
+                conn: Arc::clone(&self.conn),
+                worker: SqliteWorker::Transaction(send_queries),
+                app_id: self.app_id,
+            };
+            // The worker reports apply errors after rolling back. Dropping the view closes
+            // its query channel so it can finish the transaction without another SQL command.
+            drop(complete.send(batch.apply(&view).await));
+            drop(view);
+        }
+        worker.await.map_err(sql_worker_err)?
     }
 
     /// Applies storage-only operations to one connection and rolls back on every early exit.
@@ -387,13 +465,15 @@ impl RusqliteUpdatesStorage {
 
 #[async_trait]
 impl UpdatesStorage for RusqliteUpdatesStorage {
-    /// Runs the database-local batch while SQLite holds its write transaction.
+    /// Runs a database-local batch on the worker holding its SQLite write transaction.
     async fn try_commit_batch(&self, batch: &mut dyn UpdatesWriteBatch) -> Result<bool> {
-        let _permit = match &self.worker_gate {
-            Some(gate) => Some(gate.lock().await),
-            None => None,
-        };
-        self.commit_batch(batch, &CancellationToken::new())
+        match &self.worker {
+            SqliteWorker::Pool(gate) => self.commit_borrowed_batch(gate, batch).await,
+            SqliteWorker::Inline => self.commit_batch(batch, &CancellationToken::new()),
+            SqliteWorker::Transaction(_) => Err(SdkError::StorageError(
+                "cannot start a nested IM SQLite transaction".into(),
+            )),
+        }
     }
 
     /// Runs the complete SQLite transaction on a blocking worker.
@@ -2859,6 +2939,11 @@ fn sql_err(err: rusqlite::Error) -> SdkError {
     SdkError::InternalError(format!("SQLite operation failed: {}", err))
 }
 
+/// Maps worker and reply channel failures to the storage error contract.
+fn sql_worker_err(error: impl std::fmt::Display) -> SdkError {
+    SdkError::StorageError(format!("IM SQLite task failed: {error}"))
+}
+
 fn bool_to_i32(value: bool) -> i32 {
     if value {
         1
@@ -3405,6 +3490,122 @@ mod tests {
                 .save_envelope_acked_qts(&self.scope, self.state.qts)
                 .await
         }
+    }
+
+    /// A borrowed batch can wait for SQLite without blocking the current-thread executor.
+    #[tokio::test]
+    async fn should_yield_during_a_borrowed_sqlite_transaction() {
+        let directory = tempdir().unwrap();
+        let path = directory.path().join("updates.db");
+        let storage = RusqliteUpdatesStorage::open_with_app_id(path.to_str().unwrap(), 91).unwrap();
+        let writer = rusqlite::Connection::open(path).unwrap();
+        writer.execute_batch("BEGIN IMMEDIATE").unwrap();
+        let (release, wait) = std::sync::mpsc::channel();
+        let holder = std::thread::spawn(move || {
+            let _ = wait.recv_timeout(std::time::Duration::from_secs(2));
+            writer.execute_batch("ROLLBACK").unwrap();
+        });
+        let scope = crate::wire2_config::EnvelopeSyncScope {
+            app_id: 91,
+            account_ref: "acct_123".into(),
+            device_ref: "device:1".into(),
+        };
+        let state = LocalUpdatesState {
+            app_id: 91,
+            pts: (1_i64 << 53) + 1,
+            qts: 42,
+            ..Default::default()
+        };
+        let mut batch = CursorBatch {
+            scope: scope.clone(),
+            state,
+        };
+        let mut commit = std::pin::pin!(storage.try_commit_batch(&mut batch));
+        tokio::select! {
+            biased;
+            result = &mut commit => panic!("borrowed SQLite batch occupied the executor until lock release: {result:?}"),
+            _ = tokio::task::yield_now() => release.send(()).unwrap(),
+        }
+        assert!(commit.await.unwrap());
+        holder.join().unwrap();
+        assert_eq!(
+            storage.get_envelope_sync_state(&scope).await.unwrap(),
+            Some(state)
+        );
+        assert_eq!(
+            storage.get_envelope_acked_qts(&scope).await.unwrap(),
+            Some(state.qts)
+        );
+    }
+
+    /// A dropped borrowed callback rolls back its writes before the connection is reused.
+    #[tokio::test]
+    async fn should_restore_the_connection_when_a_borrowed_sqlite_batch_is_dropped() {
+        struct PausedBatch<'a> {
+            cursor: &'a mut CursorBatch,
+            wrote: &'a tokio::sync::Notify,
+        }
+
+        #[async_trait::async_trait]
+        impl super::UpdatesWriteBatch for PausedBatch<'_> {
+            /// Waits after issuing both writes so the test can drop the caller mid-transaction.
+            async fn apply(&mut self, storage: &dyn UpdatesStorage) -> super::Result<()> {
+                self.cursor.apply(storage).await?;
+                self.wrote.notify_one();
+                std::future::pending().await
+            }
+        }
+
+        let directory = tempdir().unwrap();
+        let path = directory.path().join("updates.db");
+        let path = path.to_str().unwrap();
+        let storage = RusqliteUpdatesStorage::open_with_app_id(path, 91).unwrap();
+        let observer = RusqliteUpdatesStorage::open_with_app_id(path, 91).unwrap();
+        let scope = crate::wire2_config::EnvelopeSyncScope {
+            app_id: 91,
+            account_ref: "acct_123".into(),
+            device_ref: "device:1".into(),
+        };
+        let state = LocalUpdatesState {
+            app_id: 91,
+            qts: 79,
+            ..Default::default()
+        };
+        let mut batch = CursorBatch {
+            scope: scope.clone(),
+            state,
+        };
+        let wrote = tokio::sync::Notify::new();
+        let mut paused = PausedBatch {
+            cursor: &mut batch,
+            wrote: &wrote,
+        };
+        {
+            let mut commit = std::pin::pin!(storage.try_commit_batch(&mut paused));
+            tokio::select! {
+                biased;
+                result = &mut commit => panic!("the borrowed transaction should still be active: {result:?}"),
+                _ = wrote.notified() => {}
+            }
+            assert_eq!(
+                observer.get_envelope_sync_state(&scope).await.unwrap(),
+                None
+            );
+            assert_eq!(observer.get_envelope_acked_qts(&scope).await.unwrap(), None);
+        }
+
+        // The first operation through the original storage waits for rollback and restoration.
+        assert_eq!(storage.get_envelope_sync_state(&scope).await.unwrap(), None);
+        assert_eq!(storage.get_envelope_acked_qts(&scope).await.unwrap(), None);
+        assert!(storage.try_commit_batch(&mut batch).await.unwrap());
+        assert_eq!(
+            observer.get_envelope_sync_state(&scope).await.unwrap(),
+            Some(state)
+        );
+        assert_eq!(
+            observer.get_envelope_acked_qts(&scope).await.unwrap(),
+            Some(state.qts)
+        );
     }
 
     /// Starts a transaction while another SQLite connection is holding the write lock.

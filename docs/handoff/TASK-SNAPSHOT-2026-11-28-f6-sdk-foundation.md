@@ -647,3 +647,9 @@
 
 - 兼容消息、键值及协议 SQLite 的异步路径使用阻塞工作线程。SDK 初始化也移出目录准备和数据库打开。同步构造器、数据库格式和非 Tokio 调用继续兼容。
 - 真实 SQLite 写锁验收覆盖兼容库和协议库。F6 3.6 的直接借用批次 `try_commit_batch` 路径仍待迁移。它要保留调用方对批次的借用，SDK 正常账户流水已使用自有批次。 [回归记录](../bugfix/BugFix-20261129-native-legacy-sqlite-workers.md)
+
+## 2026-11-29 · F6 3.6 借用 SQLite 批次及最终验收
+
+- SQLite 事务在阻塞线程处理借用批次的 SQL，回调保留对调用方数据的借用。真实写锁、未提交数据对另一连接不可见、取消回滚和再次提交均通过。
+- 默认 SDK 360 项、原生 IM/P2P 与 SQLite 1,487 项、Chrome WASM 18 项通过。指定的文件队列和 SQLite 存储测试共 56 项通过。
+- F6 3.6 完成，整体 20/73。下一阶段跟踪 3.7 的有界关闭和上传任务恢复。 [回归记录](../bugfix/BugFix-20261129-borrowed-sqlite-batch-worker.md)
