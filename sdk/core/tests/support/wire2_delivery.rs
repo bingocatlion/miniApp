@@ -1,13 +1,20 @@
-//! Authenticated PLAIN delivery over loopback Wire2 with one lost receipt.
+//! Authenticated PLAIN messaging over loopback Wire2.
 
-use std::{sync::Arc, time::Duration};
+use std::{
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 
 use futures::{SinkExt, StreamExt};
 use im_protocol::protocol::{
-    api_response, message_content, message_envelope, ApiMethodId, ApiResponse, ConversationKind,
-    ConversationRef, MessageEnvelope, MessageKey, MessagesGetHistoryRequest,
+    api_response, message_content, message_envelope, uk_update, uk_updates, updates_difference,
+    updates_state, user, ApiMethodId, ApiResponse, ConversationKind, ConversationRef,
+    MessageEnvelope, MessageKey, MessagesGetDialogsResponse, MessagesGetHistoryRequest,
     MessagesGetHistoryResponse, MessagesSendRequest, MessagesSendResponse, SendResult,
-    StoredMessage,
+    StoredMessage, SyncState, UkUpdate, UkUpdates, UpdateMessageCtor, UpdatesCtor,
+    UpdatesDifference, UpdatesDifferenceEmptyCtor, UpdatesGetDifferenceRequest,
+    UpdatesGetDifferenceResponse, UpdatesGetStateResponse, UpdatesState, UpdatesStateCtor, User,
+    UserEmptyCtor,
 };
 use im_protocol::wire2::{
     auth::session_message,
@@ -27,7 +34,12 @@ use mp_sdk_core::{
     SdkError,
 };
 use prost::Message;
-use tokio::{net::TcpListener, runtime::Handle, sync::oneshot, time::sleep};
+use tokio::{
+    net::{TcpListener, TcpStream},
+    runtime::Handle,
+    sync::{mpsc, oneshot},
+    time::sleep,
+};
 use tokio_tungstenite::{
     accept_hdr_async,
     tungstenite::{
@@ -43,14 +55,14 @@ use super::wire2_fixture::{
     FIXTURE_APP_ID, FIXTURE_APP_REF, FIXTURE_TOKEN,
 };
 
-const SENDER: i64 = 3301;
-const RECIPIENT: i64 = 8801;
-const SENDER_DEVICE: [u8; 32] = [0x52; 32];
-const RECIPIENT_DEVICE: [u8; 32] = [0x53; 32];
+pub(super) const SENDER: i64 = 3301;
+pub(super) const RECIPIENT: i64 = 8801;
+pub(super) const SENDER_DEVICE: [u8; 32] = [0x52; 32];
+pub(super) const RECIPIENT_DEVICE: [u8; 32] = [0x53; 32];
 const DM: &str = "dm:3301:8801";
 
 /// Returns the fixture conversation shared by both authenticated endpoints.
-fn conversation() -> ConversationRef {
+pub(super) fn conversation() -> ConversationRef {
     ConversationRef {
         kind: ConversationKind::Dm as i32,
         user_lo: SENDER,
@@ -75,9 +87,10 @@ pub(super) async fn reject_upgrades(listener: &TcpListener, attempts: u32) {
 }
 
 #[derive(Default)]
-struct DeliveryLedger {
+pub(super) struct DeliveryLedger {
     submissions: Vec<MessageEnvelope>,
     committed: Vec<StoredMessage>,
+    pub(super) live_updates: Option<mpsc::UnboundedSender<StoredMessage>>,
 }
 
 impl DeliveryLedger {
@@ -111,28 +124,102 @@ impl DeliveryLedger {
             pts: seq,
             duplicate: false,
         };
-        self.committed.push(StoredMessage {
+        let stored = StoredMessage {
             key: receipt.key.clone(),
             envelope: Some(envelope),
             date_ms: receipt.date_ms,
             ..Default::default()
-        });
+        };
+        if let Some(live_updates) = &self.live_updates {
+            live_updates.send(stored.clone()).unwrap();
+        }
+        self.committed.push(stored);
         receipt
+    }
+
+    /// Reads a newest-first history page with the server's exclusive position and limit.
+    fn history(&self, request: MessagesGetHistoryRequest) -> MessagesGetHistoryResponse {
+        assert_eq!(request.conversation, Some(conversation()));
+        assert_eq!((request.after_conv_seq, request.around_conv_seq), (0, 0));
+        let limit = if request.limit == 0 {
+            50
+        } else {
+            request.limit.clamp(1, 100)
+        };
+        let messages: Vec<_> = self
+            .committed
+            .iter()
+            .rev()
+            .filter(|message| {
+                request.before_conv_seq == 0
+                    || message.key.as_ref().unwrap().conv_seq < request.before_conv_seq
+            })
+            .take(limit as usize)
+            .cloned()
+            .collect();
+        let users = if messages.is_empty() {
+            Vec::new()
+        } else {
+            vec![User {
+                kind: Some(user::Kind::UserEmpty(UserEmptyCtor { id: SENDER })),
+            }]
+        };
+        MessagesGetHistoryResponse {
+            messages,
+            users,
+            top_conv_seq: self.committed.len() as i64,
+            ..Default::default()
+        }
+    }
+}
+
+/// Offers the recipient the committed message and its contiguous account position.
+fn message_update(message: StoredMessage) -> UkUpdates {
+    let pts = message.key.as_ref().unwrap().conv_seq;
+    UkUpdates {
+        kind: Some(uk_updates::Kind::Updates(UpdatesCtor {
+            updates: vec![UkUpdate {
+                kind: Some(uk_update::Kind::UpdateMessage(UpdateMessageCtor {
+                    message: Some(message),
+                    pts,
+                    pts_count: 1,
+                })),
+            }],
+            ..Default::default()
+        })),
     }
 }
 
 /// Serves one device using its real Noise key and optionally loses a committed send's reply.
-async fn serve_delivery_connection(
-    listener: &TcpListener,
-    ledger: &mut DeliveryLedger,
+pub(super) async fn serve_delivery_connection(
+    stream: TcpStream,
+    ledger: &Mutex<DeliveryLedger>,
     user: i64,
     device: [u8; 32],
     lose_receipt_at: Option<usize>,
+    mut pushes: Option<mpsc::UnboundedReceiver<StoredMessage>>,
 ) {
-    let (stream, _) = listener.accept().await.unwrap();
     let mut socket = tokio_tungstenite::accept_async(stream).await.unwrap();
     let mut endpoint = fixture_endpoint(true);
-    while let Some(Ok(WsMessage::Binary(frame))) = socket.next().await {
+    let baseline = SyncState {
+        date: 1,
+        ..Default::default()
+    };
+    loop {
+        let incoming = tokio::select! {
+            frame = socket.next() => frame,
+            Some(stored) = async { pushes.as_mut()?.recv().await } => {
+                let session = endpoint.session().expect("live update requires a Noise channel");
+                let message = uk::push_message(&message_update(stored));
+                for frame in session.seal(&message).unwrap() {
+                    socket.send(WsMessage::Binary(frame.into())).await.unwrap();
+                }
+                continue;
+            }
+        };
+        let Some(Ok(WsMessage::Binary(frame))) = incoming else {
+            break;
+        };
         let (event, frames) = endpoint.on_frame(&frame, now_us()).unwrap();
         for frame in frames {
             socket.send(WsMessage::Binary(frame.into())).await.unwrap();
@@ -177,8 +264,12 @@ async fn serve_delivery_connection(
                                 MessagesSendRequest::decode(request.params.as_slice()).unwrap();
                             let [envelope]: [MessageEnvelope; 1] =
                                 send.envelopes.try_into().unwrap();
-                            let receipt = ledger.submit(envelope);
-                            if lose_receipt_at == Some(ledger.committed.len()) {
+                            let (receipt, count) = {
+                                let mut ledger = ledger.lock().unwrap();
+                                let receipt = ledger.submit(envelope);
+                                (receipt, ledger.committed.len())
+                            };
+                            if lose_receipt_at == Some(count) {
                                 socket.close(None).await.unwrap();
                                 return;
                             }
@@ -192,14 +283,40 @@ async fn serve_delivery_connection(
                             let history =
                                 MessagesGetHistoryRequest::decode(request.params.as_slice())
                                     .unwrap();
-                            assert_eq!(history.conversation, Some(conversation()));
-                            MessagesGetHistoryResponse {
-                                messages: ledger.committed.iter().rev().cloned().collect(),
-                                top_conv_seq: ledger.committed.len() as i64,
-                                ..Default::default()
+                            ledger.lock().unwrap().history(history).encode_to_vec()
+                        }
+                        ApiMethodId::ApiUpdatesGetstate => UpdatesGetStateResponse {
+                            result: Some(UpdatesState {
+                                kind: Some(updates_state::Kind::UpdatesState(UpdatesStateCtor {
+                                    date: 1,
+                                    has_im_state: true,
+                                    ..Default::default()
+                                })),
+                            }),
+                            sync_state: Some(baseline.clone()),
+                        }
+                        .encode_to_vec(),
+                        ApiMethodId::ApiUpdatesGetdifference => {
+                            let cursor =
+                                UpdatesGetDifferenceRequest::decode(request.params.as_slice())
+                                    .unwrap();
+                            assert_eq!(cursor.from_state, Some(baseline.clone()));
+                            UpdatesGetDifferenceResponse {
+                                result: Some(UpdatesDifference {
+                                    kind: Some(updates_difference::Kind::UpdatesDifferenceEmpty(
+                                        UpdatesDifferenceEmptyCtor { date: 1, seq: 0 },
+                                    )),
+                                }),
+                                sync_state: Some(baseline.clone()),
                             }
                             .encode_to_vec()
                         }
+                        ApiMethodId::ApiMessagesGetdialogs => MessagesGetDialogsResponse {
+                            state: Some(baseline.clone()),
+                            ..Default::default()
+                        }
+                        .encode_to_vec(),
+
                         other => panic!("unexpected delivery test RPC {other:?}"),
                     };
                     let reply = uk::response_message(
@@ -270,20 +387,17 @@ pub(super) async fn verify_delivery(
     let lost = before.len();
     let (lost_tx, lost_rx) = oneshot::channel();
     let server = tokio::spawn(async move {
-        let mut ledger = DeliveryLedger::default();
-        serve_delivery_connection(
-            &listener,
-            &mut ledger,
-            SENDER,
-            SENDER_DEVICE,
-            Some(lost + 1),
-        )
-        .await;
+        let ledger = Mutex::new(DeliveryLedger::default());
+        let first = listener.accept().await.unwrap().0;
+        serve_delivery_connection(first, &ledger, SENDER, SENDER_DEVICE, Some(lost + 1), None)
+            .await;
         lost_tx.send(()).unwrap();
         reject_upgrades(&listener, rejected_reconnect_upgrades).await;
-        serve_delivery_connection(&listener, &mut ledger, SENDER, SENDER_DEVICE, None).await;
-        serve_delivery_connection(&listener, &mut ledger, RECIPIENT, RECIPIENT_DEVICE, None).await;
-        ledger
+        let resumed = listener.accept().await.unwrap().0;
+        serve_delivery_connection(resumed, &ledger, SENDER, SENDER_DEVICE, None, None).await;
+        let receiver = listener.accept().await.unwrap().0;
+        serve_delivery_connection(receiver, &ledger, RECIPIENT, RECIPIENT_DEVICE, None, None).await;
+        ledger.into_inner().unwrap()
     });
     let storage = tempfile::tempdir().unwrap();
     let entries: Vec<_> = before

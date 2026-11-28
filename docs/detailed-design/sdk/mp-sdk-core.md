@@ -95,6 +95,8 @@ IM 源码位于 `sdk/core/src/im/`。`client` 管理消息客户端，`session` 
 
 原生通用传输默认选择 TCP，浏览器通用传输使用 WebSocket。传入 Wire2 WSS 配置时，`ProtocolClientRuntime::connect_with_client_config` 固定使用 WebSocket，连接失败按 WebSocket 的尝试预算返回错误。若同时指定 TCP，入口会在打开连接前返回配置错误。应用宿主使用凭据响应给出的 WSS 地址。
 
+消息客户端属性测试启动独立的发送方和接收方 Wire2 会话。接收方经 `SdkApi::with_updates_runtime` 建立同步基线，并在 SQLite 事务提交后接到 `SdkUpdate::NewMessage`。测试使用 `AccountSession::messages_send` 核对回执，再比较 `SdkApi::get_envelope_history` 与协议历史页的消息及作者引用。
+
 调用 `TransportManager::disconnect()` 会进入 `Disconnected` 并清除当前载体。打开失败后也可以这样结束当前连接流程，再调用 `connect()` 用原配置连接。累计的成功、失败和回退计数可通过 `get_stats()` 读取。
 
 ## 3. feature 矩阵

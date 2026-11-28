@@ -114,14 +114,16 @@
 
 ## 9. IM 客户端运行态（第 9–13 周，C1）
 
-- [ ] 9.1 按 design D8 组织 `im/` 模块并迁移上游 IM 测试（`messaging_client_property_tests`、`message_callback_property_tests`、`connection_*_property_tests`、`cross_device_sync_property_tests`）；验证 `cargo test -p mp-sdk-core --features im` 全绿
+- [x] 9.1 按 design D8 组织 `im/` 模块并迁移上游 IM 测试（`messaging_client_property_tests`、`message_callback_property_tests`、`connection_*_property_tests`、`cross_device_sync_property_tests`）；验证 `cargo test -p mp-sdk-core --features im` 全绿
   - D8 的消息客户端、协议适配、传输、对话、账号与群组会话及应用会话已迁入 `im/`，保留既有导入路径。五套迁入的属性测试使用新模块路径，连接状态属性在隔离的 TCP 和 WebSocket 夹具恢复执行。
   - 传输重试属性已恢复。虚拟时钟验证指数退避与最大尝试次数，回环 WebSocket 验证 503 后按预算重试及恢复收发。Chrome 验证停滞握手按单次超时关闭后重试。
   - 消息交付连续性属性恢复。回环 Wire2 夹具提交消息后断开且丢失回执，验证 SQLite 重开时用同一信封重试，收件方通过独立授权连接读取无重复的完整有序历史。
   - 连接韧性属性恢复。回环验证首选 WebSocket 耗尽预算、按配置回退 TCP、同一管理器再次连接及远端关闭后的状态。Wire2 重连期间拒绝多次升级，恢复后继续验证原发送 ID 和 FIFO 交付。
   - 平台传输选择属性恢复。原生通用传输经 TCP 回环实际收发，Wire2 从默认配置使用 WebSocket 认证和交付，升级收到 503 时返回原网络错误。Chrome 验证浏览器平台仅开放 WebSocket 载体。
   - 身份认证属性恢复。真实 Noise 首连校验拒绝凭据时的公开状态与会话查询，同设备有效凭据取得账号及设备引用，续期拒绝保留当前会话，续期确认更新恢复令牌。
-  - 设备管理属性恢复。回环 Wire2 验证同一设备重建连接的设备号一致、更换密钥时设备号变化、显式关闭后协议和传输层同步显示断开。剩 API 可用性一个历史属性待迁移。
+  - 设备管理属性恢复。回环 Wire2 验证同一设备重建连接的设备号一致、更换密钥时设备号变化、显式关闭后协议和传输层同步显示断开。
+  - API 可用性属性恢复。两个回环 Wire2 客户端分别认证，建立真实的同步基线。属性覆盖发送回执、收件方实时回调、SQLite 持久化、历史页的内容和顺序，以及关闭后的历史授权失效。
+  - `cargo test --locked -p mp-sdk-core --features im` 共 1,316 项通过。迁移的五个测试目标共 35 项通过，全部执行。真实 PG17 网关的消息发送与同步合同 19 项通过，包含 Chrome Web SDK。
 - [ ] 9.2 实现 `ImCredentialProvider`：设备会话调用 `oauth.im.credentials`，过期前 120s 续期；验证针对 f5 staging 的契约测试拿到含 `im_user_id`、`server_static_key` 的凭据。依赖：f5 任务 3.4
   - 2026-11-28 Rust SDK 已通过实际 HTTP 调用 Auth。Device 与 Bearer 配对路径复用共享设备签名契约，回执提供固定服务端公钥、协议身份和提前 120 秒的续期时间。两个 CLI 种子账号分别通过真实 PG17 OAuth 和 Wire2 认证，并在同一连接上使用 SDK 再次取得的凭据成功重认证。WASM IM 构建通过。后台自动续期、宿主运行态接入及预发验收继续跟踪。
   - 2026-11-28 SDK 接收运行时自动在 120 秒续期窗口换取凭据。两个真实种子账号用 121 秒 TTL 验证定时触发、同连接确认与断开终止，Bearer 账号额外验证签名器短暂失败后退避重试。宿主 `AppSession.im()` 装配和 staging 验收继续跟踪。
