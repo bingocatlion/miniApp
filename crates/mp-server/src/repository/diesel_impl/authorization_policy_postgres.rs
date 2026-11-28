@@ -7,6 +7,7 @@ use diesel::sql_types::{BigInt, Integer, Nullable, Text};
 use std::time::Duration;
 use uuid::Uuid;
 
+use super::tenant_tx::TenantTx;
 use crate::db::DbPool;
 use crate::repository::{
     AuthSessionOutboxEventKind, AuthSessionScope, AuthorizationPolicyEntity,
@@ -337,6 +338,7 @@ impl AuthorizationPolicyEventOutboxRepository for PostgresAuthorizationPolicyEve
 
 #[async_trait]
 impl AuthorizationPolicyRepository for PostgresAuthorizationPolicyRepository {
+    /// Reads the migrated policy under RLS using the tenant from the validated session scope.
     async fn get(
         &self,
         scope: &AuthorizationPolicyScope,
@@ -346,8 +348,9 @@ impl AuthorizationPolicyRepository for PostgresAuthorizationPolicyRepository {
         let scope = scope.clone();
         tokio::task::spawn_blocking(move || {
             let mut connection = pool.get()?;
-            ensure_schema(&mut connection)?;
-            load_policy(&mut connection, &scope)
+            TenantTx::run(&mut connection, scope.tenant_id, |connection| {
+                load_policy(connection, &scope)
+            })
         })
         .await
         .map_err(join_error)?

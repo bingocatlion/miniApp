@@ -19,7 +19,10 @@ use mp_server::{
         protocol_id_allocator::ProtocolIdAllocator,
         protocol_storage::{build_protocol_storage, ProtocolStorageBackend, ProtocolStorageConfig},
     },
-    repository::DatabaseManager,
+    repository::{
+        diesel_impl::PostgresAuthorizationPolicyRepository, AuthorizationPolicyRepository,
+        AuthorizationPolicyScope, DatabaseManager,
+    },
     security::kms::{KmsEnvelope, LocalKmsEnvelope},
 };
 use serde_json::Value;
@@ -197,6 +200,50 @@ fn assert_no_runtime_ddl(runtime: &mut PgConnection) {
     .get_result::<Condition>(runtime)
     .unwrap();
     assert!(row.matches);
+}
+
+/// Reads a migrated policy as the same restricted service login used for Wire2 authentication.
+#[tokio::test]
+async fn should_read_authorization_policy_without_schema_create_grants() {
+    let url = pg_test_db::fresh_database_url("im_authorization_policy_no_ddl");
+    let mut admin = PgConnection::establish(&url).unwrap();
+    record_migrations(&mut admin);
+    let runtime_url = runtime_url(&mut admin, &url);
+    let scoped_url = format!("{runtime_url}&options=-c%20search_path%3Dab_im,public");
+    let mut runtime = PgConnection::establish(&scoped_url).unwrap();
+    assert_no_runtime_ddl(&mut runtime);
+
+    let tenant_id = Uuid::new_v4();
+    let policy_scope = AuthorizationPolicyScope {
+        tenant_id,
+        app_id: 1,
+        user_id: 902,
+    };
+    admin
+        .batch_execute(&format!(
+            "INSERT INTO ab_im.authorization_policies
+                 (tenant_id, app_id, user_id, authorization_ttl_days, version, updated_by_session_id)
+             VALUES ('{tenant_id}', 1, 902, 17, 1, '{}')",
+            Uuid::new_v4()
+        ))
+        .unwrap();
+    let pool = DbPool::builder()
+        .max_size(1)
+        .build(ConnectionManager::new(scoped_url))
+        .unwrap();
+    let policies = PostgresAuthorizationPolicyRepository::new(pool);
+    let policy = policies
+        .get(&policy_scope)
+        .await
+        .unwrap()
+        .expect("tenant policy must be visible under RLS");
+    assert_eq!(policy.scope, policy_scope);
+    assert_eq!(policy.authorization_ttl_days, 17);
+    let missing_scope = AuthorizationPolicyScope {
+        tenant_id: Uuid::new_v4(),
+        ..policy_scope
+    };
+    assert!(policies.get(&missing_scope).await.unwrap().is_none());
 }
 
 /// Validates canonical storage, a persisted allocator floor and role-aware process readiness.

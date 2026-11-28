@@ -185,6 +185,20 @@ Rust workflow 的 `analytics-parity` 使用 ClickHouse `analytics` compose profi
 
 控制台 SDK 面矩阵：能力面 {http-only（dev / tenant 包）, combined（ops 包，P7 起）} × 引擎 {wasm（headless Chrome）, TS 回退（Node）}；realtime-only（CS-02）在 P7 启用。每单元覆盖 CS-01、CS-04、CS-05、CS-06、CS-07、CS-08、CS-09、CS-13。
 
+### 原生 Wire2 文件队列
+
+在隔离环境迁移 `core,im`，以具备运行时角色的账号启动 `mp-server` 的 API 和 IM 监听。配好文件存储及测试账号，并向客户端提供网关的 X25519 公钥与独立的测试设备私钥。各指定为 64 个十六进制字符。在 `MP_WIRE2_ENVELOPE_V2_HOSTS` 配置该账号的租户、协议 app 1 和握手引用，引用默认 `app_default`，可通过 `AB_WIRE2_APP_REF` 指定。 [本地 IM 网关](../ops/deployment.md#22-本地-im-网关就绪检查)
+
+```sh
+SDK_BACKEND_BASE_URL="$file_backend_url" \
+E2E_TEST_USERNAME="$file_test_username" E2E_TEST_PASSWORD="$file_test_password" \
+AB_WIRE2_SERVER_PUBKEY="$wire2_server_public" AB_WIRE2_DEVICE_KEY="$fixture_device_private" \
+  cargo test --locked -p mp-sdk-core --features im \
+  --test file_manager_backend_queue_integration_test -- --ignored --nocapture
+```
+
+用例用 `X-Wire2-Device-Key` 登录，并让普通接收连接和两个独立文件连接在 Wire2 握手时证明同一设备。文件连接提议 `im.envelope.v2`，再用首条 `WITHOUT_UPDATES` 文件 RPC 选定角色。并发 RPC 检查实际下载字节、普通连接无更新以及文件连接无额外帧。HTTP 队列用同账号登录，检查上传与下载暂停、恢复、取消，以及资源任务对分片临时文件的清理。
+
 ### 浏览器认证文件队列
 
 为测试账号配置可用的 `/api/v1/auth/login`。测试使用 `mp-server` 的本地文件存储、已迁移的 PostgreSQL 和编译后的 Web/WASM 包。文件服务在该隔离环境中设置 `APP__FILESYSTEM__UPLOAD__MULTIPART_THRESHOLD=1` 与 `APP__FILESYSTEM__UPLOAD__PART_SIZE=2`，让 6 字节文件走三个分片。

@@ -2,10 +2,11 @@
 #![cfg(feature = "im")] // IM client test (f6 task 2.5: runs with `--features im`)
 
 use bytes::Bytes;
-use im_protocol::protocol::AuthImportWebTokenAuthorizationRequest;
-use mp_sdk_core::group_channel_session::AccountSession;
+use im_protocol::client::ClientConfig;
+use im_protocol::wire2::{channel::now_us, control::MESSAGE_ENVELOPE_V2, keys::x25519_public};
 use mp_sdk_core::im_protocol_adapter::ProtocolClientRuntime;
 use mp_sdk_core::platform_adapter::TransportType;
+use mp_sdk_core::wire2_config::Wire2Settings;
 use mp_sdk_core::{
     AuthManager, FileClient, FileManager, FileProtocolClient, FileProtocolRuntime,
     FileResourceTaskStatus, FileTransferConnectionConfig, FileTransferStatus, FileTransportMode,
@@ -38,39 +39,47 @@ fn unique_bytes(size: usize, label: &str) -> Vec<u8> {
     data
 }
 
-async fn create_manager() -> SdkResult<FileManager> {
-    let auth = AuthManager::new(base_url()).await?;
-    auth.login(&username(), &password()).await?;
-
-    let session = auth
-        .get_session_info()
-        .await
-        .ok_or_else(|| SdkError::auth("missing session after login"))?;
-    session.user_id.parse::<i64>().map_err(|_| {
-        SdkError::auth(format!(
-            "backend user_id is not numeric: {}",
-            session.user_id
+/// Logs in the fixture account with the Noise static key that each Wire2 bearer will prove.
+async fn login_wire2() -> SdkResult<ClientConfig> {
+    let mut settings = Wire2Settings::from_auth_json(&serde_json::json!({
+        "wire2_server_public_key": std::env::var("AB_WIRE2_SERVER_PUBKEY")
+            .map_err(|_| SdkError::config("AB_WIRE2_SERVER_PUBKEY is required"))?,
+        "wire2_device_key": std::env::var("AB_WIRE2_DEVICE_KEY")
+            .map_err(|_| SdkError::config("AB_WIRE2_DEVICE_KEY is required"))?,
+        "wire2_app_ref": std::env::var("AB_WIRE2_APP_REF").ok(),
+    }))?;
+    let origin = base_url();
+    let login: serde_json::Value = reqwest::Client::builder()
+        .timeout(Duration::from_secs(10))
+        .build()
+        .map_err(|error| SdkError::network(format!("Wire2 fixture client failed: {error}")))?
+        .post(format!(
+            "{}/api/v1/auth/login",
+            origin.trim_end_matches('/')
         ))
-    })?;
-
-    let client = FileClient::new(base_url(), auth.clone()).await?;
-    client.set_app_id(1);
-    FileManager::new_with_storage_options_and_app_id(client, None, Some(StorageBackend::Memory), 1)
+        .header(
+            "X-Wire2-Device-Key",
+            hex::encode(x25519_public(&settings.device_static_key)),
+        )
+        .json(&serde_json::json!({ "username": username(), "password": password() }))
+        .send()
         .await
-}
-
-async fn fetch_protocol_user_id() -> SdkResult<i64> {
-    let auth = AuthManager::new(base_url()).await?;
-    auth.login(&username(), &password()).await?;
-    let session = auth
-        .get_session_info()
+        .map_err(|error| SdkError::network(format!("Wire2 fixture login failed: {error}")))?
+        .error_for_status()
+        .map_err(|error| SdkError::auth(format!("Wire2 fixture login rejected: {error}")))?
+        .json()
         .await
-        .ok_or_else(|| SdkError::auth("missing session after login"))?;
-    session.user_id.parse::<i64>().map_err(|_| {
-        SdkError::auth(format!(
-            "backend user_id is not numeric: {}",
-            session.user_id
-        ))
+        .map_err(|error| {
+            SdkError::serialization(format!("invalid fixture login response: {error}"))
+        })?;
+    let access_token = login["data"]["accessToken"]
+        .as_str()
+        .ok_or_else(|| SdkError::auth("missing device-bound access token after login"))?;
+
+    settings.access_token = Some(access_token.to_owned());
+    Ok(ClientConfig {
+        wire: Some(settings.wire_client_config(now_us())?),
+        ..ClientConfig::default()
     })
 }
 
@@ -84,37 +93,31 @@ fn websocket_base_url() -> String {
     format!("{}/ws/integrated", url.trim_end_matches('/'))
 }
 
-async fn connect_normal_runtime(protocol_user_id: i64) -> SdkResult<ProtocolClientRuntime> {
-    let runtime = ProtocolClientRuntime::connect(TransportConfig {
-        server_url: websocket_base_url(),
-        preferred_transport: Some(TransportType::WebSocket),
-        ..Default::default()
-    })
+/// Starts a normal Wire2 reader so the test can check that the file bearers do not emit updates.
+async fn connect_normal_runtime(client_config: ClientConfig) -> SdkResult<ProtocolClientRuntime> {
+    let runtime = ProtocolClientRuntime::connect_with_client_config(
+        TransportConfig {
+            server_url: websocket_base_url(),
+            preferred_transport: Some(TransportType::WebSocket),
+            ..Default::default()
+        },
+        client_config,
+    )
     .await?;
+    runtime.set_app_id(1)?;
     runtime
         .client()
         .start()
         .await
-        .map_err(|err| SdkError::internal(format!("normal protocol handshake failed: {}", err)))?;
+        .map_err(|err| SdkError::internal(format!("normal protocol handshake failed: {err}")))?;
     runtime.start_receive_loop();
-
-    let account = AccountSession::from_runtime(protocol_user_id, &runtime);
-    account
-        .auth_import_web_token_authorization(AuthImportWebTokenAuthorizationRequest {
-            api_id: 1,
-            api_hash: "sdk-backend-file-runtime-e2e".to_string(),
-            web_auth_token: format!("uid:{protocol_user_id}"),
-        })
-        .await?;
-
-    runtime.set_app_id(1)?;
     Ok(runtime)
 }
 
+/// Opens and authenticates a dedicated file bearer with the same bound device credentials.
 async fn connect_file_runtime_from_normal(
     normal: &ProtocolClientRuntime,
-    auth: &AuthManager,
-    protocol_user_id: i64,
+    mut client_config: ClientConfig,
     request_timeout_ms: u64,
 ) -> SdkResult<FileProtocolRuntime> {
     let snapshot = normal
@@ -122,21 +125,15 @@ async fn connect_file_runtime_from_normal(
         .authenticated_session()
         .await
         .map_err(|err| {
-            SdkError::internal(format!("authenticated session snapshot failed: {}", err))
+            SdkError::internal(format!("authenticated session snapshot failed: {err}"))
         })?;
-    let token = auth
-        .get_token()
-        .await
-        .ok_or_else(|| SdkError::auth("missing access token for websocket auth"))?;
-    // wire2: the access token travels in msg3 (the retired JSON text auth is gone); harness-only settings —
-    // the token's device must be the device of the wire2 device key (wire2-spec §11)
-    let settings = mp_sdk_core::wire2_config::Wire2Settings::from_auth_json(&serde_json::json!({
-        "token": token,
-        "wire2_server_public_key": std::env::var("AB_WIRE2_SERVER_PUBKEY").unwrap_or_default(),
-        "wire2_device_key": std::env::var("AB_WIRE2_DEVICE_KEY").unwrap_or_default(),
-    }))?;
-    let mut client_config = im_protocol::client::ClientConfig::default();
-    client_config.wire = Some(settings.wire_client_config(im_protocol::wire2::channel::now_us())?);
+    // V2 negotiation leaves the connection pending so its first file RPC can select WITHOUT_UPDATES.
+    client_config
+        .wire
+        .as_mut()
+        .expect("fixture Wire2 configuration")
+        .capabilities
+        .push(MESSAGE_ENVELOPE_V2.to_owned());
     let runtime = FileProtocolRuntime::connect(
         TransportConfig {
             server_url: websocket_base_url(),
@@ -157,13 +154,13 @@ async fn connect_file_runtime_from_normal(
     Ok(runtime)
 }
 
+/// Creates an isolated transfer queue backed by its own authenticated file-only connection.
 async fn create_rpc_file_manager(
     normal: &ProtocolClientRuntime,
-    protocol_user_id: i64,
+    auth: &AuthManager,
+    client_config: ClientConfig,
     request_timeout_ms: u64,
 ) -> SdkResult<(FileManager, FileProtocolRuntime)> {
-    let auth = AuthManager::new(base_url()).await?;
-    auth.login(&username(), &password()).await?;
     let client = FileClient::new(base_url(), auth.clone()).await?;
     client.set_app_id(1);
     client
@@ -171,8 +168,7 @@ async fn create_rpc_file_manager(
         .expect("file transport mode lock should be available");
 
     let file_runtime =
-        connect_file_runtime_from_normal(normal, &auth, protocol_user_id, request_timeout_ms)
-            .await?;
+        connect_file_runtime_from_normal(normal, client_config, request_timeout_ms).await?;
     client
         .try_set_protocol_client(FileProtocolClient::from_file_runtime(&file_runtime))
         .expect("file protocol client lock should be available");
@@ -200,10 +196,10 @@ async fn wait_for_status(
         if task.status == expected {
             return Ok(task);
         }
-        if Instant::now() >= deadline {
+        if task.status == FileTransferStatus::Failed || Instant::now() >= deadline {
             return Err(SdkError::file_operation(format!(
-                "task {task_id} did not reach {expected:?}; last status was {:?}",
-                task.status
+                "task {task_id} did not reach {expected:?} (status {:?}, error {:?})",
+                task.status, task.error_message
             )));
         }
         sleep(Duration::from_millis(
@@ -231,10 +227,10 @@ async fn wait_for_running_or_completed(
         ) {
             return Ok(task);
         }
-        if Instant::now() >= deadline {
+        if task.status == FileTransferStatus::Failed || Instant::now() >= deadline {
             return Err(SdkError::file_operation(format!(
-                "task {task_id} did not start; last status was {:?}",
-                task.status
+                "task {task_id} did not start (status {:?}, error {:?})",
+                task.status, task.error_message
             )));
         }
         sleep(Duration::from_millis(10)).await;
@@ -253,10 +249,10 @@ async fn wait_for_resource_status(
         if task.status == expected {
             return Ok(task);
         }
-        if Instant::now() >= deadline {
+        if task.status == FileResourceTaskStatus::Failed || Instant::now() >= deadline {
             return Err(SdkError::file_operation(format!(
-                "resource task {task_id} did not reach {expected:?}; last status was {:?}",
-                task.status
+                "resource task {task_id} did not reach {expected:?} (status {:?}, error {:?})",
+                task.status, task.error_message
             )));
         }
         sleep(Duration::from_millis(50)).await;
@@ -272,24 +268,25 @@ fn assert_file_bytes(path: &Path, expected: &[u8]) {
 }
 
 #[tokio::test]
-#[ignore = "requires scripts/run-sdk-backend-integration-tests.sh or a prepared backend"]
+#[ignore = "requires an authenticated HTTP and Wire2 backend with file storage"]
 async fn sdk_file_manager_queue_pause_cancel_against_real_backend() -> SdkResult<()> {
-    let protocol_user_id = fetch_protocol_user_id().await?;
-    let normal_runtime = connect_normal_runtime(protocol_user_id).await?;
+    // FileClient needs the account metadata retained by its HTTP login for file ownership.
+    let auth = AuthManager::new(base_url()).await?;
+    auth.login(&username(), &password()).await?;
+    let client_config = login_wire2().await?;
+    let normal_runtime = connect_normal_runtime(client_config.clone()).await?;
     let (manager, file_runtime_a) =
-        create_rpc_file_manager(&normal_runtime, protocol_user_id, 60_000).await?;
+        create_rpc_file_manager(&normal_runtime, &auth, client_config.clone(), 60_000).await?;
     let (parallel_manager, file_runtime_b) =
-        create_rpc_file_manager(&normal_runtime, protocol_user_id, 60_000).await?;
+        create_rpc_file_manager(&normal_runtime, &auth, client_config, 60_000).await?;
     manager.set_upload_concurrency(2).await;
     manager.set_download_concurrency(2).await;
     parallel_manager.set_upload_concurrency(2).await;
     parallel_manager.set_download_concurrency(2).await;
 
+    let rpc_bytes = Bytes::from(unique_bytes(8 * 1024, "rpc-parallel-a"));
     let rpc_parallel_a = manager
-        .enqueue_upload_file(
-            Bytes::from(unique_bytes(8 * 1024, "rpc-parallel-a")),
-            "rpc_parallel_a.bin",
-        )
+        .enqueue_upload_file(rpc_bytes.clone(), "rpc_parallel_a.bin")
         .await?;
     let rpc_parallel_b = parallel_manager
         .enqueue_upload_file(
@@ -329,6 +326,7 @@ async fn sdk_file_manager_queue_pause_cancel_against_real_backend() -> SdkResult
         Duration::from_secs(45),
     )
     .await?;
+    assert_file_bytes(&rpc_download_path_a, &rpc_bytes);
     assert!(
         normal_runtime.drain_received_updates().is_empty(),
         "file RPC traffic must not create normal runtime updates"

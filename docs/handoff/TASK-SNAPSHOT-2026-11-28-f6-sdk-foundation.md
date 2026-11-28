@@ -474,3 +474,9 @@
 
 - 采用真实 Chrome、`mp-server`、PG17 和独立 MinIO。工作盘上的 MinIO 首片返回 507，改用挂载的临时稀疏镜像后完成测试。浏览器页面与对象存储使用不同端口，跨源 PUT 和 ETag 可读。
 - 第二片收到 MinIO 的 200 后暂留回执。关闭页面并等原 URL 到期，向 MinIO 验证该 URL 返回 403。重开页面只刷新第 2、3 片，保持原文件及上传会话。最后鉴权下载 10,485,762 字节，SHA-256 一致。本地文件存储模式亦复跑。原生 Wire2 文件队列门禁继续跟踪。 [验证命令](../detailed-design/testing/strategy.md#浏览器认证文件队列)
+
+## 2026-11-28 · F6 6.2 原生真实 Wire2 文件队列
+
+- RED 依次观察到网关公钥缺失、真实令牌的授权策略复核返回 `AUTH_SESSION_SERVICE_UNAVAILABLE`，以及文件连接未协商 v2 返回 `NORMAL_CONNECTION_REJECTS_FILE_RPC`。授权策略改为在租户事务中读取迁移表。无建表权限的 PostgreSQL 登录可看到自己的策略，其他租户作用域查不到该条策略。
+- 同一设备绑定账号登录真实 `mp-server`，专用文件连接用 v2 的首个文件 RPC 选定角色。真实 PG17、Redis、网关及本地存储连续四次通过原生门禁，覆盖并发 RPC、下载字节、流量隔离及 HTTP 队列暂停、恢复、取消和临时文件清理。41 项传输队列及 4 项 FileManager 接口测试复跑通过。
+- F6 6.2 完成。原生进程中断的独立合同使用 RPC 夹具和真实分片 HTTP，浏览器续传已覆盖真实本地存储与 MinIO。 [回归记录](../bugfix/BugFix-20261128-wire2-file-queue-backend.md)
