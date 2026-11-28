@@ -2419,10 +2419,10 @@ internal interface UniffiLib : Library {
     ): Unit
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_set_max_concurrent_operations(`ptr`: Pointer,`maxOperations`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_set_platform_media_composition_processor(`ptr`: Pointer,`processor`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-    ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_set_platform_media_processor(`ptr`: Pointer,`processor`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-    ): Unit
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_set_platform_media_composition_processor(`ptr`: Pointer,`processor`: RustBuffer.ByValue,
+    ): Long
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_set_platform_media_processor(`ptr`: Pointer,`processor`: RustBuffer.ByValue,
+    ): Long
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_set_upload_concurrency(`ptr`: Pointer,`maxUploads`: Int,
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_sync_file(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,
@@ -4631,10 +4631,10 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_set_max_concurrent_operations() != 21507.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_set_platform_media_composition_processor() != 43600.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_set_platform_media_composition_processor() != 8913.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_set_platform_media_processor() != 38120.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_set_platform_media_processor() != 45772.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_set_upload_concurrency() != 24046.toShort()) {
@@ -8892,9 +8892,9 @@ public interface FileManagerInterface {
     
     fun `setMaxConcurrentOperations`(`maxOperations`: kotlin.UInt)
     
-    fun `setPlatformMediaCompositionProcessor`(`processor`: PlatformMediaCompositionProcessor?)
+    suspend fun `setPlatformMediaCompositionProcessor`(`processor`: PlatformMediaCompositionProcessor?)
     
-    fun `setPlatformMediaProcessor`(`processor`: PlatformMediaProcessor?)
+    suspend fun `setPlatformMediaProcessor`(`processor`: PlatformMediaProcessor?)
     
     suspend fun `setUploadConcurrency`(`maxUploads`: kotlin.UInt)
     
@@ -10873,27 +10873,47 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     
     
 
-    override fun `setPlatformMediaCompositionProcessor`(`processor`: PlatformMediaCompositionProcessor?)
-        = 
-    callWithPointer {
-    uniffiRustCall() { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_set_platform_media_composition_processor(
-        it, FfiConverterOptionalTypePlatformMediaCompositionProcessor.lower(`processor`),_status)
-}
-    }
     
-    
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `setPlatformMediaCompositionProcessor`(`processor`: PlatformMediaCompositionProcessor?) {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_set_platform_media_composition_processor(
+                thisPtr,
+                FfiConverterOptionalTypePlatformMediaCompositionProcessor.lower(`processor`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_void(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_void(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_void(future) },
+        // lift function
+        { Unit },
 
-    override fun `setPlatformMediaProcessor`(`processor`: PlatformMediaProcessor?)
-        = 
-    callWithPointer {
-    uniffiRustCall() { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_set_platform_media_processor(
-        it, FfiConverterOptionalTypePlatformMediaProcessor.lower(`processor`),_status)
-}
+        // Error FFI converter
+        UniffiNullRustCallStatusErrorHandler,
+    )
     }
+
     
-    
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `setPlatformMediaProcessor`(`processor`: PlatformMediaProcessor?) {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_set_platform_media_processor(
+                thisPtr,
+                FfiConverterOptionalTypePlatformMediaProcessor.lower(`processor`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_void(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_void(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_void(future) },
+        // lift function
+        { Unit },
+
+        // Error FFI converter
+        UniffiNullRustCallStatusErrorHandler,
+    )
+    }
 
     
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")

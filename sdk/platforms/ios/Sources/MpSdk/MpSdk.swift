@@ -2683,9 +2683,9 @@ public protocol FileManagerProtocol : AnyObject {
     
     func setMaxConcurrentOperations(maxOperations: UInt32) 
     
-    func setPlatformMediaCompositionProcessor(processor: PlatformMediaCompositionProcessor?) 
+    func setPlatformMediaCompositionProcessor(processor: PlatformMediaCompositionProcessor?) async
     
-    func setPlatformMediaProcessor(processor: PlatformMediaProcessor?) 
+    func setPlatformMediaProcessor(processor: PlatformMediaProcessor?) async
     
     func setUploadConcurrency(maxUploads: UInt32) async
     
@@ -4261,18 +4261,40 @@ open func setMaxConcurrentOperations(maxOperations: UInt32) {try! rustCall() {
 }
 }
     
-open func setPlatformMediaCompositionProcessor(processor: PlatformMediaCompositionProcessor?) {try! rustCall() {
-    uniffi_mp_sdk_ffi_fn_method_filemanager_set_platform_media_composition_processor(self.uniffiClonePointer(),
-        FfiConverterOptionTypePlatformMediaCompositionProcessor.lower(processor),$0
-    )
-}
+open func setPlatformMediaCompositionProcessor(processor: PlatformMediaCompositionProcessor?)async  {
+    return
+        try!  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_filemanager_set_platform_media_composition_processor(
+                    self.uniffiClonePointer(),
+                    FfiConverterOptionTypePlatformMediaCompositionProcessor.lower(processor)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: nil
+
+        )
 }
     
-open func setPlatformMediaProcessor(processor: PlatformMediaProcessor?) {try! rustCall() {
-    uniffi_mp_sdk_ffi_fn_method_filemanager_set_platform_media_processor(self.uniffiClonePointer(),
-        FfiConverterOptionTypePlatformMediaProcessor.lower(processor),$0
-    )
-}
+open func setPlatformMediaProcessor(processor: PlatformMediaProcessor?)async  {
+    return
+        try!  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_filemanager_set_platform_media_processor(
+                    self.uniffiClonePointer(),
+                    FfiConverterOptionTypePlatformMediaProcessor.lower(processor)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: nil
+
+        )
 }
     
 open func setUploadConcurrency(maxUploads: UInt32)async  {
@@ -14908,10 +14930,10 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_filemanager_set_max_concurrent_operations() != 21507) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_set_platform_media_composition_processor() != 43600) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_set_platform_media_composition_processor() != 8913) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_set_platform_media_processor() != 38120) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_set_platform_media_processor() != 45772) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_filemanager_set_upload_concurrency() != 24046) {

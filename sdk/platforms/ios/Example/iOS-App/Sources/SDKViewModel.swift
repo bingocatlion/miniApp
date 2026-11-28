@@ -229,6 +229,7 @@ class SDKViewModel: ObservableObject {
 
             let authManager = try sdkClient.getAuthManager()
             let fileManager = try await sdkClient.getFileManager()
+            let fileResourceFacade = await MpFileResourceFacade(fileManager: fileManager)
             try Task.checkCancellation()
             let messagingClient = try MessagingClient(
                 apiEndpoint: config.messagingServerUrl ?? config.apiEndpoint,
@@ -238,7 +239,7 @@ class SDKViewModel: ObservableObject {
             self.sdkClient = sdkClient
             self.authManager = authManager
             self.fileManager = fileManager
-            self.fileResourceFacade = MpFileResourceFacade(fileManager: fileManager)
+            self.fileResourceFacade = fileResourceFacade
             self.messagingClient = messagingClient
 
             // Set up messaging listeners
@@ -468,14 +469,21 @@ class SDKViewModel: ObservableObject {
         }
     }
 
-    private func ensureFileResourceFacade() throws -> MpFileResourceFacade {
+    private func ensureFileResourceFacade() async throws -> MpFileResourceFacade {
         if let fileResourceFacade {
             return fileResourceFacade
         }
         guard let fileManager else {
             throw FileResourceDemoError.sdkNotInitialized
         }
-        let facade = MpFileResourceFacade(fileManager: fileManager)
+        let facade = await MpFileResourceFacade(fileManager: fileManager)
+        try Task.checkCancellation()
+        guard self.fileManager === fileManager else {
+            throw FileResourceDemoError.sdkNotInitialized
+        }
+        if let fileResourceFacade {
+            return fileResourceFacade
+        }
         fileResourceFacade = facade
         return facade
     }
@@ -596,6 +604,7 @@ class SDKViewModel: ObservableObject {
             sdkClient = client
             authManager = try client.getAuthManager()
             fileManager = try await client.getFileManager()
+            fileResourceFacade = nil
             guard let authManager else {
                 statusMessage = "P2P auth manager unavailable"
                 return

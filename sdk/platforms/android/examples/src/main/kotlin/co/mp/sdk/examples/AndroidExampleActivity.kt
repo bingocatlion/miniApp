@@ -60,6 +60,8 @@ import co.mp.sdk.createClient
 import co.mp.sdk.media.nativecompressor.MpNativeVideoCompressionHandle
 import co.mp.sdk.media.nativecompressor.MpNativeVideoCompressor
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 import org.json.JSONArray
 import java.io.File
@@ -376,6 +378,7 @@ class AndroidExampleActivity : AppCompatActivity() {
     private var mediaDemoFileClient: FileClient? = null
     private var mediaDemoFileManager: FileManager? = null
     private var fileResourceFacade: MpAndroidFileResourceFacade? = null
+    private val fileResourceFacadeMutex = Mutex()
     private var demoPreparedFileId: String? = null
     private var demoUploadedServerFileId: String? = null
     private var demoVideoServerFileId: String? = null
@@ -2122,9 +2125,10 @@ class AndroidExampleActivity : AppCompatActivity() {
         return fileManager
     }
 
-    private fun ensureFileResourceFacade(): MpAndroidFileResourceFacade {
-        fileResourceFacade?.let { return it }
-        return MpAndroidFileResourceFacade(this, ensureMediaDemoFileManager()).also {
+    /** Reuses one resource facade across concurrent demo requests. */
+    private suspend fun ensureFileResourceFacade(): MpAndroidFileResourceFacade = fileResourceFacadeMutex.withLock {
+        fileResourceFacade?.let { return@withLock it }
+        MpAndroidFileResourceFacade.create(this, ensureMediaDemoFileManager()).also {
             fileResourceFacade = it
         }
     }

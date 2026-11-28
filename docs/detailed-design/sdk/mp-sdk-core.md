@@ -358,6 +358,8 @@ UniFFI `FileManager` 的队列变更在实例上执行完整的持久化步骤�
 
 独立使用文件模块时，Swift 用 `try await FileManager.create(fileClient: client)` 初始化缓存，Kotlin 在协程中调用 `FileManager.create(client)`。从已初始化的 SDK 获取文件管理器时等待 `getFileManager()`，返回的句柄继承该 SDK 的实例运行时。
 
+平台媒体处理器和合成处理器的设置在等待完成时已对后续任务生效。Swift 用 `await MpFileResourceFacade(fileManager: manager)` 创建资源 facade，Kotlin 用 `MpAndroidFileResourceFacade.create(context, manager)`。两端均在返回前完成原生处理器注册。
+
 ## 8. 凭据提供者与命名空间
 
 ```rust

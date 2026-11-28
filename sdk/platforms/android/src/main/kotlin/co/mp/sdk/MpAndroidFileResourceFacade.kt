@@ -15,24 +15,21 @@ import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
-class MpAndroidFileResourceFacade(
+class MpAndroidFileResourceFacade private constructor(
     context: Context,
     private val fileManager: FileManager,
 ) {
     private val appContext: Context = context.applicationContext ?: context
 
-    init {
-        registerPlatformMediaProcessor()
-        registerPlatformMediaCompositionProcessor()
-    }
-
-    fun registerPlatformMediaProcessor(timeoutSeconds: Long = 180) {
+    /** Registers the Android processor for video upload preparation. */
+    suspend fun registerPlatformMediaProcessor(timeoutSeconds: Long = 180) {
         fileManager.setPlatformMediaProcessor(
             MpAndroidPlatformMediaProcessor(appContext, timeoutSeconds),
         )
     }
 
-    fun registerPlatformMediaCompositionProcessor(timeoutSeconds: Long = 180) {
+    /** Registers the Android processor for media composition. */
+    suspend fun registerPlatformMediaCompositionProcessor(timeoutSeconds: Long = 180) {
         fileManager.setPlatformMediaCompositionProcessor(
             MpAndroidPlatformMediaCompositionProcessor(appContext, timeoutSeconds),
         )
@@ -299,6 +296,14 @@ class MpAndroidFileResourceFacade(
 
     companion object {
         private const val NATIVE_PROGRESS_TOTAL = 100UL
+
+        /** Creates a facade after its native media processors are registered. */
+        suspend fun create(context: Context, fileManager: FileManager): MpAndroidFileResourceFacade {
+            val facade = MpAndroidFileResourceFacade(context, fileManager)
+            facade.registerPlatformMediaProcessor()
+            facade.registerPlatformMediaCompositionProcessor()
+            return facade
+        }
 
         internal fun forwardNativeCompressionProgress(
             progressJson: String,

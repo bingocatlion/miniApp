@@ -176,11 +176,10 @@ private fun downloadFile(fileId: String) {
 
 The Android platform layer registers a `PlatformMediaProcessor` with Rust `FileManager`. `Context`, `ContentResolver`, LightCompressor, and Android media APIs stay inside Kotlin glue; Rust SDK owns cache import, cover-before-video upload ordering, encryption, media relation writing, and progress stages.
 
-Use the Rust high-level upload flow for new code. The facade constructor registers the processor automatically; `registerPlatformMediaProcessor()` is exposed for test injection or replacing the processor.
+Use the Rust high-level upload flow in a coroutine. The facade factory registers the processors before returning. Call `registerPlatformMediaProcessor()` to register the default Android upload processor with a custom timeout.
 
 ```kotlin
-val facade = MpAndroidFileResourceFacade(applicationContext, fileManager)
-facade.registerPlatformMediaProcessor()
+val facade = MpAndroidFileResourceFacade.create(applicationContext, fileManager)
 
 val preparedVideoJson = fileManager.prepareLocalFileFromPathJson(
     localPath = copiedVideoPath,

@@ -3,20 +3,23 @@ import Foundation
 public final class MpFileResourceFacade {
     private let fileManager: FileManager
 
-    public init(fileManager: FileManager) {
+    /// Creates a facade after its native media processors are registered.
+    public init(fileManager: FileManager) async {
         self.fileManager = fileManager
-        registerPlatformMediaProcessor()
-        registerPlatformMediaCompositionProcessor()
+        await registerPlatformMediaProcessor()
+        await registerPlatformMediaCompositionProcessor()
     }
 
-    public func registerPlatformMediaProcessor(timeoutSeconds: TimeInterval = 180) {
-        fileManager.setPlatformMediaProcessor(
+    /// Registers the iOS processor for video upload preparation.
+    public func registerPlatformMediaProcessor(timeoutSeconds: TimeInterval = 180) async {
+        await fileManager.setPlatformMediaProcessor(
             processor: MpIOSPlatformMediaProcessor(timeoutSeconds: timeoutSeconds)
         )
     }
 
-    public func registerPlatformMediaCompositionProcessor(timeoutSeconds: TimeInterval = 180) {
-        fileManager.setPlatformMediaCompositionProcessor(
+    /// Registers the iOS processor for media composition.
+    public func registerPlatformMediaCompositionProcessor(timeoutSeconds: TimeInterval = 180) async {
+        await fileManager.setPlatformMediaCompositionProcessor(
             processor: MpIOSPlatformMediaCompositionProcessor(timeoutSeconds: timeoutSeconds)
         )
     }

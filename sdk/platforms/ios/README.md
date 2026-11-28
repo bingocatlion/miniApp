@@ -126,13 +126,12 @@ let downloadedData = try await fileManager.downloadFile(
 
 The iOS platform layer registers a `PlatformMediaProcessor` with Rust `FileManager`. AVFoundation objects, security-scoped URL handling, and native compressor details stay inside Swift glue; Rust SDK owns cache import, cover-before-video upload ordering, encryption, media relation writing, and progress stages.
 
-Use the Rust high-level upload flow for new code. The facade constructor registers the processor automatically; `registerPlatformMediaProcessor()` is exposed for test injection or replacing the processor.
+Use the Rust high-level upload flow. The async facade initializer registers the processors before returning. Call `registerPlatformMediaProcessor()` to register the default iOS upload processor with a custom timeout.
 
 ```swift
-let facade = MpFileResourceFacade(fileManager: fileManager)
-facade.registerPlatformMediaProcessor()
+let facade = await MpFileResourceFacade(fileManager: fileManager)
 
-let preparedVideoJson = try fileManager.prepareLocalFileFromPathJson(
+let preparedVideoJson = try await fileManager.prepareLocalFileFromPathJson(
     localPath: pickedVideoUrl.path,
     mimeType: "video/quicktime"
 )

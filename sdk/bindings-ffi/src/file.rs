@@ -1579,53 +1579,44 @@ impl FileManager {
         to_json_string(&convert_result(result)?)
     }
 
-    /// Register the platform-native media processor implemented by Android/iOS glue.
-    pub fn set_platform_media_processor(&self, processor: Option<Arc<dyn PlatformMediaProcessor>>) {
+    /// Registers or clears the platform-native media processor.
+    pub async fn set_platform_media_processor(
+        &self,
+        processor: Option<Arc<dyn PlatformMediaProcessor>>,
+    ) {
         #[cfg(not(target_arch = "wasm32"))]
-        {
-            let inner = Arc::clone(&self.inner);
-            self.executor().block_on(async move {
-                if let Some(processor) = processor {
-                    inner
-                        .register_platform_media_processor(Arc::new(
-                            PlatformMediaProcessorAdapter { processor },
-                        ))
-                        .await;
-                } else {
-                    inner.clear_platform_media_processor().await;
-                }
-            });
+        if let Some(processor) = processor {
+            self.inner
+                .register_platform_media_processor(Arc::new(PlatformMediaProcessorAdapter {
+                    processor,
+                }))
+                .await;
+        } else {
+            self.inner.clear_platform_media_processor().await;
         }
         #[cfg(target_arch = "wasm32")]
-        {
-            let _ = processor;
-        }
+        let _ = processor;
     }
 
-    /// Register the platform-native media composition processor implemented by platform glue.
-    pub fn set_platform_media_composition_processor(
+    /// Registers or clears the platform-native media composition processor.
+    pub async fn set_platform_media_composition_processor(
         &self,
         processor: Option<Arc<dyn PlatformMediaCompositionProcessor>>,
     ) {
         #[cfg(not(target_arch = "wasm32"))]
-        {
-            let inner = Arc::clone(&self.inner);
-            self.executor().block_on(async move {
-                if let Some(processor) = processor {
-                    inner
-                        .register_platform_media_composition_processor(Arc::new(
-                            PlatformMediaCompositionProcessorAdapter { processor },
-                        ))
-                        .await;
-                } else {
-                    inner.clear_platform_media_composition_processor().await;
-                }
-            });
+        if let Some(processor) = processor {
+            self.inner
+                .register_platform_media_composition_processor(Arc::new(
+                    PlatformMediaCompositionProcessorAdapter { processor },
+                ))
+                .await;
+        } else {
+            self.inner
+                .clear_platform_media_composition_processor()
+                .await;
         }
         #[cfg(target_arch = "wasm32")]
-        {
-            let _ = processor;
-        }
+        let _ = processor;
     }
 
     /// Uploads a large file and attaches the supplied metadata to its local record.
@@ -3872,14 +3863,9 @@ mod tests {
     #[tokio::test]
     async fn platform_media_composition_processor_registration_routes_force_native_requests() {
         let manager = test_file_manager().await;
-        let manager = tokio::task::spawn_blocking(move || {
-            manager.set_platform_media_composition_processor(Some(Arc::new(
-                MockFfiCompositionProcessor,
-            )));
-            manager
-        })
-        .await
-        .unwrap();
+        manager
+            .set_platform_media_composition_processor(Some(Arc::new(MockFfiCompositionProcessor)))
+            .await;
         let source_handle_json = manager
             .prepare_local_file_from_bytes_json(
                 b"mock-video".to_vec(),
@@ -3933,6 +3919,16 @@ mod tests {
                 .expect("result parses");
         assert_eq!(result["engine"]["name"], "ffi-mock-platform-composition");
         assert_eq!(progress.samples.lock().unwrap().last(), Some(&(100, 100)));
+        manager.set_platform_media_composition_processor(None).await;
+        let without_processor = manager
+            .enqueue_media_composition_json(request.to_string())
+            .await
+            .unwrap();
+        assert_eq!(without_processor.status, MediaTaskStatus::Failed);
+        assert!(without_processor
+            .error
+            .unwrap()
+            .contains("platform_media_composition_processor_not_registered"));
     }
 
     /// A task records a terminal state even if the host stops waiting for its result.

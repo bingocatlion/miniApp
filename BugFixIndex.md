@@ -328,3 +328,4 @@
 | 2026-11-29 | BF-20261129-43 | 宿主异步任务调用媒体合成时 panic | UniFFI 媒体任务 | 同步绑定嵌套 Tokio | 原生合成、进度、任务查询、撤销和宿主停止等待 | [详情](docs/bugfix/BugFix-20261129-uniffi-async-media-tasks.md) |
 | 2026-11-29 | BF-20261129-44 | 异步宿主导入媒体或解码 WebM 时 panic | UniFFI 媒体解码 | 媒体方法同步进入运行时 | 缓存导入、探测、错误映射及 FFmpeg 解码 | [详情](docs/bugfix/BugFix-20261129-uniffi-async-media-decoding.md) |
 | 2026-11-29 | BF-20261129-45 | 异步宿主无法初始化文件管理器 | UniFFI 文件构造 | 同步构造等待缓存索引初始化 | 独立工厂、运行时继承、SDK A 退出后 SDK B 继续运行 | [详情](docs/bugfix/BugFix-20261129-uniffi-async-file-create.md) |
+| 2026-11-29 | BF-20261129-46 | 异步宿主注册平台媒体处理器时 panic | UniFFI 媒体注册 | 同步入口嵌套 Tokio | 注册后立即合成、清除后立即拒绝及生成绑定编译 | [详情](docs/bugfix/BugFix-20261129-uniffi-async-media-registration.md) |

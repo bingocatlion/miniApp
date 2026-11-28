@@ -784,3 +784,8 @@
 
 - Swift 与 Kotlin 可等待 `FileManager.create` 或 `SdkClient.getFileManager`。独立工厂与 SDK 派生句柄沿用认证实例运行时。异步宿主回归覆盖初始化和两实例关闭隔离。
 - 原生 IM/P2P 绑定通过 170 项。iOS Simulator Swift SDK 与示例类型检查通过，Android Kotlin SDK、示例和两组设备测试源通过编译。F6 3.3 继续跟踪平台处理器注册与 SDK 辅助方法。总体进度 23/73。 [回归记录](../bugfix/BugFix-20261129-uniffi-async-file-create.md)
+
+## 2026-11-29 · F6 3.3 平台媒体处理器注册
+
+- 媒体和合成处理器在异步宿主注册或清除后立即生效。Swift 和 Kotlin 资源 facade 等待注册完成，`file.rs` 与 `auth.rs` 同步等待零命中。
+- 原生 IM/P2P 绑定通过 170 项，iOS Simulator Swift SDK 与示例完成类型检查，Android Kotlin SDK、示例和两组设备测试源完成编译。F6 3.3 继续跟踪 SDK 辅助方法及平台入口审查。总体进度 23/73。 [回归记录](../bugfix/BugFix-20261129-uniffi-async-media-registration.md)

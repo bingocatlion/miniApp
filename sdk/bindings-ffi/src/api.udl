@@ -1048,8 +1048,10 @@ interface FileManager {
         string? options_json
     );
 
+    [Async]
     void set_platform_media_processor(PlatformMediaProcessor? processor);
 
+    [Async]
     void set_platform_media_composition_processor(PlatformMediaCompositionProcessor? processor);
     
     [Async, Throws=SdkError]
