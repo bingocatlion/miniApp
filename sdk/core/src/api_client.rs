@@ -1,6 +1,6 @@
 //! HTTP客户端抽象层
 //!
-//! 使用 ureq 库实现同步HTTP请求，并提供异步trait接口
+//! 原生 Reqwest 与浏览器 Fetch 实现异步传输。尚未迁移的旧接口仍用 ureq。
 
 use crate::errors::{Result, SdkError};
 use async_trait::async_trait;
@@ -8,7 +8,11 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 #[cfg(not(target_arch = "wasm32"))]
-use std::io::Read;
+use std::{
+    io::Read,
+    sync::{Arc, OnceLock},
+    time::Duration,
+};
 
 /// HTTP方法
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -149,6 +153,7 @@ impl ApiClient {
 #[derive(Clone)]
 pub struct SimpleHttpClient {
     agent: ureq::Agent,
+    async_client: Arc<OnceLock<std::result::Result<reqwest::Client, String>>>,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -159,6 +164,7 @@ impl SimpleHttpClient {
                 .timeout_read(std::time::Duration::from_secs(30))
                 .timeout_write(std::time::Duration::from_secs(30))
                 .build(),
+            async_client: Arc::default(),
         }
     }
 
@@ -479,6 +485,67 @@ impl Default for SimpleHttpClient {
     fn default() -> Self {
         Self::new()
     }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[async_trait]
+impl HttpClient for SimpleHttpClient {
+    /// Sends a native request asynchronously and returns the HTTP status, headers and raw bytes.
+    async fn request(&self, request: HttpRequest) -> Result<HttpResponse> {
+        let client = self
+            .async_client
+            .get_or_init(|| {
+                let timeout = Duration::from_secs(30);
+                reqwest::Client::builder()
+                    .connect_timeout(timeout)
+                    .read_timeout(timeout)
+                    .redirect(reqwest::redirect::Policy::none())
+                    .build()
+                    .map_err(|error| error.without_url().to_string())
+            })
+            .as_ref()
+            .map_err(|error| SdkError::network(error.clone()))?;
+        let method = match request.method {
+            HttpMethod::GET => reqwest::Method::GET,
+            HttpMethod::POST => reqwest::Method::POST,
+            HttpMethod::PUT => reqwest::Method::PUT,
+            HttpMethod::DELETE => reqwest::Method::DELETE,
+            HttpMethod::PATCH => reqwest::Method::PATCH,
+        };
+        let mut builder = client.request(method, request.url);
+        for (name, value) in request.headers {
+            builder = builder.header(name, value);
+        }
+        if let Some(body) = request.body {
+            builder = builder.body(body);
+        }
+        let response = builder.send().await.map_err(async_http_error)?;
+        let status = response.status().as_u16();
+        tracing::debug!(
+            method = request.method.as_str(),
+            status,
+            "native HTTP response received"
+        );
+        let headers = response
+            .headers()
+            .iter()
+            .filter_map(|(name, value)| {
+                Some((name.as_str().to_owned(), value.to_str().ok()?.to_owned()))
+            })
+            .collect();
+        let body = response.bytes().await.map_err(async_http_error)?.to_vec();
+        Ok(HttpResponse {
+            status,
+            headers,
+            body,
+        })
+    }
+}
+
+/// Maps native transport errors without exposing request URLs or credentials.
+#[cfg(not(target_arch = "wasm32"))]
+fn async_http_error(error: reqwest::Error) -> SdkError {
+    SdkError::network(error.without_url().to_string())
 }
 
 // ----------------------------------------------------------------------------

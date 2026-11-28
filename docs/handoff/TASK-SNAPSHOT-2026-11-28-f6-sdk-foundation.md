@@ -528,3 +528,9 @@
 - `ManagementPipeline` 接受对应管理面的 Bearer 和刷新令牌。并发请求共享同一会话的刷新，旧令牌拒绝后重放至多一次，正文与请求 ID 沿用初始请求。清空或替换会话后，旧回执失效。
 - RED 在 Chrome 触发凭据提供者未实现。GREEN 的 3 项 Chrome Fetch 合同覆盖 20 次写请求并发、刷新自身 1101、换账号时旧回执晚到。原管线 5 项测试在 WASM 执行。开发、租户、运营及汇总组合编译通过。
 - F6 4.8 完成。控制台 WASM 绑定与发布、通用错误和重试仍由各自任务跟踪。 [接口示例](../detailed-design/sdk/console-sdk.md)
+
+## 2026-11-29 · F6 3.5 原生文件配置异步读取
+
+- 原生 `HttpClient` 接入 Reqwest，`FileClient::get_fs_config` 改为可取消的 async，`FileManager` 直接等待配置刷新。先前取消后的回环连接读超时，修复后收到 EOF。
+- 原生默认库 195 项及回环合同 3 项通过。回环覆盖取消、错误和快照保留，以及认证请求不跟随重定向。原生 `im,p2p` 与 WASM 文件 feature 编译通过。 [回归记录](../bugfix/BugFix-20261129-file-config-request-cancellation.md)
+- F6 3.5 继续跟踪文件传输的同步调用与移除 `ureq` 依赖。

@@ -644,13 +644,6 @@ impl FileManager {
     pub async fn init(&self) -> Result<()> {
         self.store.init().await?;
 
-        // 获取服务器配置 (fetch in background or wait)
-        // Here we assume async context
-        // But FileClient methods are sync (blocking) in current core implementation for native?
-        // Wait, FileClient `get_fs_config` is blocking call (`ureq`).
-        // Ideally FileClient should be async.
-        // Assuming we wrapping blocking calls.
-
         #[cfg(not(target_arch = "wasm32"))]
         {
             // Native init logic
@@ -666,34 +659,7 @@ impl FileManager {
 
     /// 刷新服务器文件系统配置
     pub async fn refresh_fs_config(&self) -> Result<()> {
-        // Need to run blocking code in async
-        let client = self.client.clone();
-
-        #[cfg(not(target_arch = "wasm32"))]
-        let fs_config = tokio::task::spawn_blocking(move || client.get_fs_config())
-            .await
-            .map_err(|e| SdkError::Unknown(e.to_string()))??;
-
-        #[cfg(target_arch = "wasm32")]
-        let fs_config = client.get_fs_config().await?;
-
-        // CORRECTION: `file_client.rs` provided has `FileClient` guarded.
-        // We need a WASM compatible FileClient or FileManager to handle it.
-        // Assuming user will fix FileClient or we only support Native for now for full logic?
-        // User asked: "如果是wasm32则存储在indexeddb中". This implies it MUST support WASM.
-        // So I should check if `FileClient` is indeed missing for WASM.
-        // Yes, `#[cfg(not(target_arch = "wasm32"))]` is on `pub struct FileClient`.
-
-        // I should probably remove the cfg guard on FileClient struct in this edit IF I were to fix FileClient,
-        // but I am creating `file_manager.rs`.
-        // If FileClient is not available on WASM, FileManager cannot use it on WASM.
-        // I will assume for now I should only implement what's possible or maybe I need to stub it.
-        // BUT, the `api_client.rs` has generic HttpClient trait.
-        // I should probably fix FileClient to be cross-platform later.
-        // For now, I will write the code assuming FileClient IS available (maybe user will fix it or I should fix it).
-        // Actually, I can't fix `file_client.rs` easily without rewriting it.
-        // I'll proceed with FileManager code structure.
-
+        let fs_config = self.client.get_fs_config().await?;
         *self.fs_config.write().await = Some(fs_config);
         Ok(())
     }

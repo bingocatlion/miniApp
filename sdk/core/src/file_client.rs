@@ -89,14 +89,23 @@ impl FileClient {
     /// 获取文件系统配置
     ///
     /// 在上传文件之前调用，获取服务器支持的存储模式、文件大小限制、允许的MIME类型等
-    pub fn get_fs_config(&self) -> Result<FsConfigResponse> {
+    pub async fn get_fs_config(&self) -> Result<FsConfigResponse> {
+        use crate::api_client::{HttpClient, HttpMethod, HttpRequest};
+
         let url = format!("{}/api/v1/files/fs-config", self.base_url);
-
-        let auth_headers = self.auth_headers();
-        let headers: Vec<(&str, &str)> =
-            auth_headers.iter().map(|(k, v)| (*k, v.as_str())).collect();
-
-        let response = self.http_client.get_with_headers(&url, &headers)?;
+        let mut request = HttpRequest::new(HttpMethod::GET, url);
+        request.headers = self
+            .auth_headers()
+            .into_iter()
+            .map(|(name, value)| (name.to_owned(), value))
+            .collect();
+        let response = self.http_client.request(request).await?;
+        if !response.is_success() {
+            return Err(SdkError::Api {
+                code: i32::from(response.status),
+                message: String::from_utf8(response.body).unwrap_or_default(),
+            });
+        }
         let body = String::from_utf8(response.body)
             .map_err(|e| SdkError::Parse(format!("响应编码错误: {}", e)))?;
         let result: ApiResponse<FsConfigResponse> = serde_json::from_str(&body)

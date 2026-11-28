@@ -717,6 +717,16 @@ assert_eq!(response.status_code, 200);
 
 Rust `FileManager` 以应用作用域打开传输任务存储。单队列最多保留 50 个未完成上传，计入排队、运行、暂停及正在暂停或取消的任务。终态任务可保留在历史中。新入队或重试遇到上限返回 `9017`。入队、重试与取消待执行任务先保存状态，再发布队列变更。重开存储时，恢复为暂停的未完成任务继续占用名额。
 
+#### 原生文件配置刷新
+
+`FileManager::refresh_fs_config().await` 使用异步 HTTP。取消调用会结束这次请求，失败时保留已有配置。原生 `FileClient::get_fs_config` 同样需要 `.await`，发送原有的 Bearer 与 `X-App-Id`。HTTP 重定向时返回 3xx，由宿主配置最终服务地址。
+
+```rust
+let mut client = mp_sdk_core::file_client::FileClient::with_auth(base_url, access_token);
+client.set_app_id(app_id);
+let file_config = client.get_fs_config().await?;
+```
+
 原生宿主使用 `resume_file_resource_task` 恢复缓存文件上传。SDK 检查本地缓存内容和记录长度，通过原有的子任务 ID 找回已存的分片会话。已有 ETag 的分片继续复用，恢复沿用原任务名额。旧实例观察到的相同暂停快照不会覆盖新进度。
 
 原生宿主可以按 `SdkError::error_code()` 识别 `FileManager::enqueue_upload_file` 的限额错误。
