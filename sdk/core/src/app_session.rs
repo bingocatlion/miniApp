@@ -297,9 +297,9 @@ impl Drop for BindLeader<'_> {
 }
 
 impl ApplicationBindings {
-    /// Shares the gate used by application storage and unbind.
+    /// Shares the gate for mutations that depend on the current device binding.
     #[cfg(feature = "im")]
-    pub(crate) fn app_files_gate(&self) -> Arc<AsyncMutex<()>> {
+    pub(crate) fn device_gate(&self) -> Arc<AsyncMutex<()>> {
         self.device_gate.clone()
     }
 
@@ -436,6 +436,14 @@ impl ApplicationBindings {
         Ok(value)
     }
 
+    /// Invalidates every application binding and its cached OAuth token slots.
+    fn clear_account(&self) -> SdkResult<()> {
+        let mut state = self.state.lock().map_err(|_| registry_unavailable())?;
+        state.epochs.clear();
+        state.account = None;
+        Ok(())
+    }
+
     /// Remove exactly the requested application; report whether the account still has bindings.
     fn remove(&self, app: &AppNamespace) -> SdkResult<bool> {
         let mut state = self.state.lock().map_err(|_| registry_unavailable())?;
@@ -552,6 +560,29 @@ impl MpSdk {
             epoch,
             ticket,
         })
+    }
+
+    /// Clears local account authority and removes the exiting account's device push tokens.
+    ///
+    /// The local sign-out takes effect even if the remote endpoint cleanup fails.
+    pub async fn on_host_logout(&self) -> SdkResult<()> {
+        let _turn = self.bindings.device_gate.lock().await;
+        let launches = self.launch_gate.lock().await;
+        let device = match self.device_sessions() {
+            Ok(provider) => provider.take_session().await,
+            Err(_) => None,
+        };
+        self.bindings.clear_account()?;
+        self.set_account_state(AccountState::Unbound);
+        self.tickets.revoke_all()?;
+        drop(launches);
+        #[cfg(feature = "im")]
+        if let Some(device) = device {
+            crate::im::app_runtime::unregister_device_on_host_logout(self, device).await?;
+        }
+        #[cfg(not(feature = "im"))]
+        drop(device);
+        Ok(())
     }
 
     /// Close this application's binding and optionally clear its local file directory.

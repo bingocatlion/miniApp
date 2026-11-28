@@ -1131,17 +1131,14 @@ async fn exercise_bound_platform_credentials(
     };
     if let Some((_, gateway, gateway_task)) = tls_gateway {
         if let Some(config_secret) = host_config {
+            let bound_signer = Arc::new(AppImSigner::new(device_signer.clone()));
             let sdk = mp_sdk_core::MpSdkBuilder::new(mp_sdk_core::MpConfig {
                 host_key: config_secret.host_key,
                 host_secret: config_secret.secret,
                 base_url: origin.clone(),
                 storage_root: keys.path().join("bound-sdk"),
             })
-            .device(
-                "bound-device",
-                "ios",
-                Arc::new(AppImSigner(device_signer.clone())),
-            )
+            .device("bound-device", "ios", bound_signer.clone())
             .im_wire2(&app_ref, noise_private)
             .build()
             .await
@@ -1298,7 +1295,11 @@ async fn exercise_bound_platform_credentials(
                 base_url: origin.clone(),
                 storage_root: keys.path().join("peer-sdk"),
             })
-            .device("peer-device", "ios", Arc::new(AppImSigner(peer_signer)))
+            .device(
+                "peer-device",
+                "ios",
+                Arc::new(AppImSigner::new(peer_signer)),
+            )
             .im_wire2(&app_ref, [0x7b; 32])
             .build()
             .await
@@ -1361,11 +1362,6 @@ async fn exercise_bound_platform_credentials(
                 &mut seed,
             )
             .await;
-            peer_sdk.unbind_app(&miniapp_id, false).await.unwrap();
-            assert!(!peer_bound
-                .namespace()
-                .file_dir(peer_sdk.storage_root())
-                .exists());
 
             runtime.disconnect().await.unwrap();
             wait_for_readiness_event(&mut events, Connection::Offline, Im::Recovering).await;
@@ -1391,8 +1387,134 @@ async fn exercise_bound_platform_credentials(
             })
             .await
             .unwrap();
+            use mp_sdk_core::PushTokenProvider;
+            let next_ticket = sdk
+                .prepare_launch(&miniapp_id)
+                .await
+                .unwrap()
+                .ticket
+                .unwrap();
+            let exiting = sdk
+                .bind_app(
+                    &miniapp_id,
+                    mp_sdk_core::app_session::BindOptions {
+                        launch_ticket: &next_ticket,
+                        host_user_token: Some(host_token.token.expose()),
+                    },
+                )
+                .await
+                .unwrap();
+            let exiting_im = exiting.im().await.unwrap();
+            let peer_im = peer_bound.im().await.unwrap();
+            let (peer_account, peer_device) = peer_im
+                .runtime()
+                .unwrap()
+                .client()
+                .authenticated_account_device_refs()
+                .unwrap();
+            let peer_account: i64 = peer_account.strip_prefix("acct_").unwrap().parse().unwrap();
+            let peer_device: i64 = peer_device.strip_prefix("dev_").unwrap().parse().unwrap();
+            let peer_owners = |database: &mut PgConnection| {
+                diesel::sql_query(format!(
+                    "SELECT count(*) AS total FROM ab_im.device_token_endpoint_owners
+                     WHERE tenant_id = '{tenant}' AND app_id = {app_id}
+                       AND user_id = {peer_account} AND device_id = {peer_device}"
+                ))
+                .get_result::<AllocationCount>(database)
+                .unwrap()
+                .total
+            };
+            exiting_im
+                .register_push_token(PushTokenProvider::Fcm, format!("exit-{}", Uuid::new_v4()))
+                .await
+                .unwrap();
+            peer_im
+                .register_push_token(PushTokenProvider::Fcm, format!("peer-{}", Uuid::new_v4()))
+                .await
+                .unwrap();
+            assert_eq!(device_owners(&mut seed), 1);
+            assert_eq!(peer_owners(&mut seed), 1);
+            let token_provider = exiting.token_provider(&["im.session"]).unwrap();
+            let exiting_grant = token_provider.current().await.unwrap();
+            exiting_im.runtime().unwrap().disconnect().await.unwrap();
+            sdk.on_host_logout().await.unwrap();
+            assert_eq!(device_owners(&mut seed), 0);
+            assert_eq!(peer_owners(&mut seed), 1);
+            assert_eq!(
+                sdk.readiness().account,
+                mp_sdk_core::readiness::AccountState::Unbound
+            );
+            assert_eq!(exiting.user_ref().unwrap_err().error_code(), 9010);
+            assert_eq!(
+                token_provider.current().await.err().unwrap().error_code(),
+                9010
+            );
+            assert_eq!(
+                sdk.verify_launch_ticket(&next_ticket, &miniapp_id)
+                    .unwrap_err()
+                    .error_code(),
+                1302
+            );
+            assert_eq!(
+                exiting_im
+                    .register_push_token(PushTokenProvider::Fcm, "after-exit".into())
+                    .await
+                    .unwrap_err()
+                    .error_code(),
+                9010
+            );
+            assert!(peer_im.runtime().is_ok());
+            sdk.on_host_logout().await.unwrap();
+
+            let signed_before_rebind = bound_signer.signatures();
+            let relaunch = sdk
+                .prepare_launch(&miniapp_id)
+                .await
+                .unwrap()
+                .ticket
+                .unwrap();
+            let returned = sdk
+                .bind_app(
+                    &miniapp_id,
+                    mp_sdk_core::app_session::BindOptions {
+                        launch_ticket: &relaunch,
+                        host_user_token: Some(host_token.token.expose()),
+                    },
+                )
+                .await
+                .unwrap();
+            let returned_grant = returned
+                .token_provider(&["im.session"])
+                .unwrap()
+                .current()
+                .await
+                .unwrap();
+            assert_eq!(
+                bound_signer.signatures(),
+                signed_before_rebind + 1,
+                "rebinding after logout must sign a device challenge"
+            );
+            assert!(
+                returned_grant.access_token() != exiting_grant.access_token(),
+                "a new binding must obtain a new application OAuth grant"
+            );
+            peer_sdk.unbind_app(&miniapp_id, false).await.unwrap();
+            assert!(!peer_bound
+                .namespace()
+                .file_dir(peer_sdk.storage_root())
+                .exists());
             gateway.stop(false).await;
             gateway_task.await.unwrap().unwrap();
+            assert!(
+                sdk.on_host_logout().await.is_err(),
+                "report unavailable remote cleanup"
+            );
+            assert_eq!(returned.user_ref().unwrap_err().error_code(), 9010);
+            assert_eq!(
+                sdk.readiness().account,
+                mp_sdk_core::readiness::AccountState::Unbound
+            );
+
             socket_server.stop().await;
             http_handle.stop(false).await;
             http_task.await.unwrap().unwrap();
@@ -2972,17 +3094,38 @@ fn should_derive_same_device_id_when_same_device_key() {
 }
 
 /// Supplies the same registered host key to launch binding and IM credential proof.
-struct AppImSigner(ed25519_dalek::SigningKey);
+struct AppImSigner {
+    key: ed25519_dalek::SigningKey,
+    signatures: std::sync::atomic::AtomicUsize,
+}
+
+impl AppImSigner {
+    /// Starts a signer with an empty count so the fixture can verify challenge execution.
+    fn new(key: ed25519_dalek::SigningKey) -> Self {
+        Self {
+            key,
+            signatures: Default::default(),
+        }
+    }
+
+    /// Reports the number of proofs completed through the SDK signing port.
+    fn signatures(&self) -> usize {
+        self.signatures.load(std::sync::atomic::Ordering::Relaxed)
+    }
+}
 
 #[async_trait::async_trait]
 impl mp_sdk_core::device_session::DeviceSigner for AppImSigner {
     fn public_key(&self) -> [u8; 32] {
-        self.0.verifying_key().to_bytes()
+        self.key.verifying_key().to_bytes()
     }
 
     async fn sign(&self, input: &[u8]) -> mp_sdk_core::SdkResult<[u8; 64]> {
         use ed25519_dalek::Signer;
-        Ok(self.0.sign(input).to_bytes())
+        let signature = self.key.sign(input).to_bytes();
+        self.signatures
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        Ok(signature)
     }
 }
 

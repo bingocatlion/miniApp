@@ -11,8 +11,8 @@ use std::{
 use chrono::{DateTime, Utc};
 use im_protocol::client::ConnectionState as WireState;
 use im_protocol::protocol::{
-    message_envelope, MessagesGetHistoryRequest, MessagesGetHistoryResponse, MessagesSendRequest,
-    MessagesSendResponse,
+    message_envelope, AccountUnregisterDeviceRequest, MessagesGetHistoryRequest,
+    MessagesGetHistoryResponse, MessagesSendRequest, MessagesSendResponse,
 };
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
@@ -33,7 +33,7 @@ use crate::{
     app_namespace::AppNamespace,
     app_session::{AppLifetime, AppSession},
     app_token::AppTokenProvider,
-    device_session::DeviceSigner,
+    device_session::{DeviceSession, DeviceSigner},
     errors::SdkError as ImError,
     group_channel_session::{AccountSession, ProtocolClientRpcTransport, SessionRpcTransport},
     im_protocol_adapter::ProtocolClientRuntime,
@@ -98,6 +98,7 @@ pub struct AppImSession {
     runtime: ProtocolClientRuntime,
     messages: AccountSession,
     updates: SdkApi,
+    device_gate: Arc<Mutex<()>>,
     #[cfg(not(target_arch = "wasm32"))]
     outbox: AppOutbox,
     #[cfg(target_arch = "wasm32")]
@@ -137,6 +138,18 @@ impl AppImSession {
     /// Observes confirmed IM renewals on this specific channel.
     pub fn subscribe_renewals(&self) -> watch::Receiver<Option<i64>> {
         self.renewals.clone()
+    }
+
+    /// Registers the system notification token on this application's verified device.
+    pub async fn register_push_token(
+        &self,
+        provider: crate::PushTokenProvider,
+        token: String,
+    ) -> SdkResult<()> {
+        let _turn = self.device_gate.lock().await;
+        self.runtime()?;
+        self.updates.register_push_token(provider, token).await?;
+        self.lease.check()
     }
 
     /// Sends canonical PLAIN envelopes on the current authenticated link.
@@ -265,6 +278,66 @@ impl AppSession {
     }
 }
 
+/// Removes the exiting account's endpoint bindings even after its app channel disconnected.
+pub(crate) async fn unregister_device_on_host_logout(
+    sdk: &MpSdk,
+    device: Arc<DeviceSession>,
+) -> SdkResult<()> {
+    let Some(config) = sdk.app_im.as_ref().filter(|_| device.user_ref().is_some()) else {
+        return Ok(());
+    };
+    let provider = ImCredentialProvider::new(sdk.auth_issuer().as_str())?;
+    let signer = sdk.device_sessions()?.signer();
+    let exchange_config = config.clone();
+    let exchange_provider = provider.clone();
+    let exchange = move || -> CredentialExchange {
+        let device = device.clone();
+        let config = exchange_config.clone();
+        let provider = exchange_provider.clone();
+        let signer = signer.clone();
+        Box::pin(async move {
+            provider
+                .exchange(device.token(), None, &config.noise, |proof| async move {
+                    signer.sign(&proof).await.map_err(im_error)
+                })
+                .await
+        })
+    };
+    let close = CancellationToken::new();
+    let _close_on_cancel = close.clone().drop_guard();
+    let (runtime, _renewals) = provider
+        .connect_with_exchange(
+            &config.app_ref,
+            exchange,
+            Some(Box::pin(close.cancelled_owned())),
+            None,
+        )
+        .await?;
+    let result = async {
+        let transport = Arc::new(ProtocolClientRpcTransport::from_runtime(&runtime));
+        let user = transport
+            .envelope_sync_scope()
+            .and_then(|scope| scope.account_user_id())
+            .ok_or_else(|| SdkError::AuthenticationError("invalid platform IM account".into()))?;
+        AccountSession::with_transport(user, transport)
+            .account_unregister_device(AccountUnregisterDeviceRequest {
+                unregister_current_device: true,
+                ..Default::default()
+            })
+            .await?;
+        tracing::debug!("unregistered platform IM device endpoints on host logout");
+        Ok(())
+    }
+    .await;
+    if let Err(error) = runtime.disconnect().await {
+        tracing::debug!(
+            code = SdkError::from(error).error_code(),
+            "closing IM logout transport"
+        );
+    }
+    result
+}
+
 /// Wakes the application only when a synchronization outcome may change its readiness.
 struct SyncReadiness(watch::Sender<()>);
 
@@ -308,7 +381,7 @@ async fn attach_account(
             runtime,
             user_id,
             &partition,
-            sdk.bindings.app_files_gate(),
+            sdk.bindings.device_gate(),
             lease.clone(),
         )?
     };
@@ -331,6 +404,7 @@ async fn attach_account(
         runtime: runtime.clone(),
         messages: AccountSession::with_transport(user_id, transport),
         updates,
+        device_gate: sdk.bindings.device_gate(),
         outbox,
         lease: lease.clone(),
         renewals,
@@ -409,7 +483,7 @@ async fn open_account_outbox(
     update_account_digest(&mut digest, scope);
     let file = format!("imq-v1-{}.sqlite", hex::encode(digest.finalize()));
     let handle = sdk.runtime().clone();
-    let app_files = sdk.bindings.app_files_gate();
+    let app_files = sdk.bindings.device_gate();
     let owned_lease = lease.clone();
     open_native_app_db(sdk, namespace, lease, file, move |path| {
         AppOutbox::open_app(&path, handle, app_files, owned_lease)
@@ -426,7 +500,7 @@ async fn open_native_app_db<T: Send + 'static>(
     name: String,
     open: impl FnOnce(std::path::PathBuf) -> SdkResult<T> + Send + 'static,
 ) -> SdkResult<T> {
-    let turn = sdk.bindings.app_files_gate().lock_owned().await;
+    let turn = sdk.bindings.device_gate().lock_owned().await;
     lease.check()?;
     let root = sdk.storage_root().to_owned();
     let directory = namespace.file_dir(&root);

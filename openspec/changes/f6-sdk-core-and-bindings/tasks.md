@@ -69,6 +69,7 @@
   - Rust `AppTokenProvider` 按绑定代数和 scope 集合共享凭据。SC-03 的 HTTP 合同验证十路 1101 只发一次刷新、各请求各重试一次和不确定结果后退役旧刷新凭据。安全存储、交互式账户端口以及应用 IM 接线继续跟踪。
 - [ ] 4.8 实现 `ManagementCredentialProvider`（Bearer JWT、`auth.refresh` 单飞，wasm）；验证 wasm 单测 `should_refresh_once_when_concurrent_401` 通过
 - [ ] 4.9 实现 `update_host_user_token`、`on_host_logout`（清全部 appId 的 `.sdk` token 与 `mpdv_`）；验证登出后各 namespace token 为空
+  - Rust `MpSdk::on_host_logout()` 已关闭应用绑定和票据并清除本地设备会话与应用 OAuth 缓存。本地 WSS 合同验证退出后旧句柄失效，重新绑定必须签署设备挑战。宿主令牌更新与 Native 服务端登出继续跟踪。
 - [ ] 4.10 导出 `prepare_launch`、`verify_launch_ticket`、`bridge_invoke`、`bridge_subscribe` 签名与返回 9012 的占位实现供 f7 填充；验证四个入口在 Kotlin / Swift / wasm 生成代码中可调用。交付给：f7 任务 5.1–5.6、6.2（由其填充实现）
   - 2026-11-28 Rust `MpSdk` 已接通 `prepare_launch` 和 `verify_launch_ticket`，由实例级设备签名端口提供注册与清单令牌。桥接口和跨语言导出继续跟踪。
 
@@ -144,7 +145,8 @@
   - 登记后中断恢复在平台支持的两种数据库均通过。F5 设备令牌原生 SDK 门禁通过。平台 `AppSession.im()`、WASM 运行时和公开 RPC 继续跟踪。
   - Web `MessagingClient` 已导出登记和退出方法，并通过真实 Chrome 与 Wire2 v2 的双账号合同。平台 `AppSession.im()` 和公开 RPC 继续验收。
   - 2026-11-27 正式 Wire2 网关已接入两个设备令牌 RPC，原生 SDK、Dart FFI 与 Chrome WASM 已复验。平台 `AppSession.im()` 继续按本项验收。
-  - 平台 `AppSession.im()` 获取和续期的 Wire2 授权可调用正式设备令牌 RPC。本地真实 WSS 验证 OAuth 续期后登记、按当前设备注销及受限 PG17 行归属。应用 SDK 门面、宿主退出编排和平台 ScyllaDB 验收继续跟踪。
+  - 平台 `AppSession.im()` 获取和续期的 Wire2 授权可调用正式设备令牌 RPC。本地真实 WSS 验证 OAuth 续期后登记、按当前设备注销及受限 PG17 行归属。平台 ScyllaDB 运行时验收继续跟踪。
+  - Rust 平台 `AppImSession::register_push_token` 和 `MpSdk::on_host_logout` 已接入。真实 WSS 验证通知令牌登记、应用连接先断开再退出、限定设备解绑、隔离另一个宿主账号及远端不可达时本地退出。独立的原生宿主平台注销、平台 ScyllaDB 和预发仍需验收。
 
 ## 10. P2P 客户端运行态（第 10–13 周，C1）
 

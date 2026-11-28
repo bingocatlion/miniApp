@@ -645,7 +645,17 @@ async fn exit_host_account(api: &SdkApi) -> Result<(), SdkError> {
 }
 ```
 
-平台 `AppSession.im()` 按 F6 9.7 验收，公开 RPC 按 F5 5.4 的运行时合同验收。
+平台 Rust 宿主可从已绑定的应用会话登记推送令牌，并由 SDK 实例统一处理账号退出。
+
+```rust,ignore
+let im = app_session.im().await?;
+im.register_push_token(PushTokenProvider::Fcm, system_token).await?;
+sdk.on_host_logout().await?;
+```
+
+SDK 将令牌登记与宿主账号切换串行化。退出会使全部应用绑定、OAuth 缓存、设备会话缓存和启动票据失效，并终止绑定的 IM 连接。设备登记、清单令牌和持久化应用数据保留。如果配置了平台 IM，SDK 使用退出账号的设备会话和已登记的签名端口建立临时 Wire2 通道，按当前设备解绑其推送端点。这个流程适用于原应用通道已经断开的场景。远端解绑失败时，SDK 返回错误，本地账号仍然退出。
+
+映射宿主的服务端会话吊销由宿主调用 `dist.host_sessions.revoke` 完成。Native 服务端退出以及已离线的服务端端点清理继续按 F3 和 F6 验收。
 
 ## 11. 日志与脱敏
 

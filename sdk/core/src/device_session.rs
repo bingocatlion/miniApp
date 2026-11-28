@@ -233,6 +233,17 @@ impl DeviceSessionProvider {
             .clone())
     }
 
+    /// Retires the cached account session while retaining enrollment and the manifest credential.
+    #[cfg(feature = "updates")]
+    pub(crate) async fn take_session(&self) -> Option<Arc<DeviceSession>> {
+        self.state
+            .lock()
+            .await
+            .session
+            .take()
+            .map(|(_, receipt)| receipt)
+    }
+
     /// Return a current session, enrolling the device if needed.
     pub async fn current(&self, host_user_token: Option<&str>) -> SdkResult<Arc<DeviceSession>> {
         self.session(host_user_token, None).await

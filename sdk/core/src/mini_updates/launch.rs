@@ -199,6 +199,15 @@ impl TicketBook {
         })
     }
 
+    /// Closes every outstanding container authorization when the host account exits.
+    pub(crate) fn revoke_all(&self) -> SdkResult<()> {
+        self.0
+            .lock()
+            .map_err(|_| unavailable_ticket_book())?
+            .clear();
+        Ok(())
+    }
+
     /// Remove cached authorizations superseded by a denial for this app.
     pub(crate) fn revoke_selector(&self, app_id: &str) -> SdkResult<()> {
         let mut tickets = self.0.lock().map_err(|_| unavailable_ticket_book())?;
