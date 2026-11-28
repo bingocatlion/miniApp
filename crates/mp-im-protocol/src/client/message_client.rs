@@ -500,6 +500,11 @@ where
     /// Returns the identity of the current authenticated channel.
     pub async fn authenticated_session(&self) -> ProtocolResult<AuthenticatedSession> {
         let state = self.state.read();
+        if state.connection_state != ConnectionState::Authenticated {
+            return Err(ProtocolError::InternalError(
+                "Wire2 channel is not authenticated".into(),
+            ));
+        }
         let device_id = state.device_id.ok_or_else(|| {
             ProtocolError::InternalError("No authenticated device ID".to_string())
         })?;

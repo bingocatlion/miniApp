@@ -566,6 +566,8 @@ let expires_at_us = refreshed.reauthenticate(&runtime).await?;
 
 SDK 核对协议 App、账号、设备号和 Noise 公钥。连接内的 `wire.Authenticate` 由现有接收循环处理，收到同一身份和有效期的 `SESSION` 后返回确认的到期时间，并保存新凭据和恢复令牌。拒绝刷新时沿用当前连接和凭据。
 
+首连提交凭据时，网关的 `SESSION(PENDING_AUTH)` 会使启动返回认证错误。调用方可以读取 Noise 握手派生的设备号用于诊断。只有通道进入 `Authenticated` 状态后，`authenticated_session()` 才能返回会话标识。账号与设备引用需由网关确认。
+
 宿主也可以在首个握手成功后，用 `start_renewal` 同时启动接收与续期任务。此时由运行时持有授权和实现了 `ImDeviceSigner` 的宿主签名器。
 
 ```rust

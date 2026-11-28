@@ -7,6 +7,8 @@
 //! properties of the UnifiedMessagingClient implementation as specified in the
 //! im-protocol-integration design document.
 
+#[path = "support/wire2_authentication.rs"]
+mod wire2_authentication;
 #[path = "support/wire2_delivery.rs"]
 mod wire2_delivery;
 #[path = "support/wire2_fixture.rs"]
@@ -39,6 +41,7 @@ mod property_tests {
         time::timeout,
     };
 
+    use super::wire2_authentication::verify_authentication;
     use super::wire2_delivery::{reject_upgrades, verify_delivery};
     use super::wire2_fixture::fixture_wire_config;
 
@@ -561,147 +564,18 @@ mod property_tests {
             });
         }
 
-        /// **Feature: im-protocol-integration, Property 7.2: Authentication API Integration**
-        /// **Validates: Requirements 2.3**
-        ///
-        /// For any SDK initialization, user authentication APIs should integrate properly
-        /// with im-protocol's authentication mechanisms and provide consistent behavior.
-        ///
-        /// This property verifies that:
-        /// 1. Authentication APIs work consistently across different credentials
-        /// 2. Authentication state is properly managed and accessible
-        /// 3. Authentication integrates with device management
-        /// 4. Authentication errors are handled gracefully
+        /// Credentials control account authentication and renewal on the device's Noise channel.
         #[test]
-        #[ignore = "TODO(S3, recorded): needs a live WebSocket/TCP server (127.0.0.1:8080+ or generated hosts); fails/hangs without one; make hermetic with an in-process mock server"]
         fn property_authentication_api_integration(
-            config in messaging_client_config_strategy(),
-            user_ids in prop::collection::vec(user_id_strategy(), 1..=5),
-            credentials_list in prop::collection::vec(credentials_strategy(), 1..=5),
-            server_url in server_url_strategy()
+            user_id in user_id_strategy(),
+            device_key in any::<[u8; 32]>(),
+            token_suffix in credentials_strategy(),
         ) {
             let rt = tokio::runtime::Runtime::new().unwrap();
             rt.block_on(async {
-                let mut client = PlatformMessagingClient::new().await
-                    .expect("Client creation should succeed");
-
-                client.initialize(config).await
-                    .expect("Initialization should succeed");
-
-                client.connect(&server_url).await
-                    .expect("Connection should succeed");
-
-                // Test 1: Authentication API should handle various credential combinations
-                for (auth_idx, (user_id, credentials)) in user_ids.iter().zip(credentials_list.iter()).enumerate() {
-                    let pre_auth_state = client.get_connection_state();
-                    let pre_auth_device_info = client.get_device_info().await
-                        .expect("Device info should be accessible before authentication");
-
-                    // Test authentication API
-                    let auth_result = client.authenticate(*user_id, credentials).await;
-                    assert!(auth_result.is_ok(),
-                        "Authentication API should handle credentials gracefully (auth {})", auth_idx + 1);
-
-                    let post_auth_state = client.get_connection_state();
-                    let post_auth_device_info = client.get_device_info().await
-                        .expect("Device info should be accessible after authentication");
-
-                    // Test 2: Authentication should affect connection state appropriately
-                    if !credentials.is_empty() {
-                        assert!(matches!(post_auth_state, ConnectionState::Authenticated | ConnectionState::Connected),
-                            "Valid authentication should update connection state (auth {})", auth_idx + 1);
-
-                        // Test 3: Authentication should update device information
-                        assert_eq!(post_auth_device_info.user_id, *user_id,
-                            "Authentication should update device user ID (auth {})", auth_idx + 1);
-                        assert!(post_auth_device_info.device_id > 0,
-                            "Authentication should assign device ID (auth {})", auth_idx + 1);
-                    } else {
-                        // Empty credentials should not change state significantly
-                        assert_eq!(post_auth_device_info.user_id, pre_auth_device_info.user_id,
-                            "Invalid authentication should not change user ID (auth {})", auth_idx + 1);
-                    }
-
-                    // Test 4: Authentication should be consistent across multiple calls
-                    let repeat_auth_result = client.authenticate(*user_id, credentials).await;
-                    assert!(repeat_auth_result.is_ok(),
-                        "Repeated authentication should work consistently (auth {})", auth_idx + 1);
-
-                    let repeat_auth_state = client.get_connection_state();
-                    assert_eq!(repeat_auth_state, post_auth_state,
-                        "Repeated authentication should maintain consistent state (auth {})", auth_idx + 1);
-
-                    // Test 5: Device info should remain consistent after repeated authentication
-                    let repeat_device_info = client.get_device_info().await
-                        .expect("Device info should remain accessible");
-
-                    assert_eq!(repeat_device_info.user_id, post_auth_device_info.user_id,
-                        "User ID should remain consistent after repeated auth (auth {})", auth_idx + 1);
-                    assert_eq!(repeat_device_info.device_id, post_auth_device_info.device_id,
-                        "Device ID should remain consistent after repeated auth (auth {})", auth_idx + 1);
-                }
-
-                // Test 6: Authentication should work with different user IDs
-                let unique_user_ids: std::collections::HashSet<_> = user_ids.iter().collect();
-                for &unique_user_id in &unique_user_ids {
-                    if let Some(valid_credentials) = credentials_list.iter().find(|c| !c.is_empty()) {
-                        let auth_result = client.authenticate(*unique_user_id, valid_credentials).await;
-                        assert!(auth_result.is_ok(),
-                            "Authentication should work for different user IDs (user {})", unique_user_id);
-
-                        let device_info = client.get_device_info().await
-                            .expect("Device info should be accessible for different users");
-                        assert_eq!(device_info.user_id, *unique_user_id,
-                            "Device info should reflect current authenticated user (user {})", unique_user_id);
-                    }
-                }
-
-                // Test 7: Authentication state should persist across other operations
-                if let (Some(&test_user_id), Some(test_credentials)) = (user_ids.first(), credentials_list.iter().find(|c| !c.is_empty())) {
-                    client.authenticate(test_user_id, test_credentials).await
-                        .expect("Test authentication should succeed");
-
-                    // Perform other operations
-                    let _ = client.send_message(test_user_id + 1, "test message").await;
-                    let _ = client.receive_messages().await;
-                    let _ = client.get_message_history(test_user_id + 1, 10).await;
-                    let _ = client.get_stats().await;
-
-                    // Authentication state should persist
-                    let final_device_info = client.get_device_info().await
-                        .expect("Device info should remain accessible after operations");
-                    assert_eq!(final_device_info.user_id, test_user_id,
-                        "Authentication state should persist across operations");
-
-                    let final_state = client.get_connection_state();
-                    assert!(matches!(final_state, ConnectionState::Authenticated | ConnectionState::Connected),
-                        "Authentication state should persist in connection state");
-                }
-
-                // Test 8: Authentication should handle edge cases
-                let edge_case_auth_result = client.authenticate(0, "").await;
-                assert!(edge_case_auth_result.is_ok(),
-                    "Authentication API should handle edge cases gracefully");
-
-                let max_user_auth_result = client.authenticate(i64::MAX, "test").await;
-                assert!(max_user_auth_result.is_ok(),
-                    "Authentication API should handle large user IDs gracefully");
-
-                // Test 9: Authentication should integrate with connection lifecycle
-                client.disconnect().await
-                    .expect("Disconnection should succeed");
-
-                let disconnected_device_info = client.get_device_info().await
-                    .expect("Device info should be accessible after disconnection");
-
-                // Device info should retain authentication information even after disconnection
-                if let Some(last_valid_user) = user_ids.iter().find(|&&uid| uid > 0) {
-                    if credentials_list.iter().any(|c| !c.is_empty()) {
-                        // The device should remember the last authenticated user
-                        assert!(disconnected_device_info.user_id >= 0,
-                            "Device should retain user information after disconnection");
-                    }
-                }
+                timeout(Duration::from_secs(5), verify_authentication(user_id, device_key, &token_suffix))
+                    .await
+                    .expect("loopback Wire2 authentication timed out");
             });
         }
 

@@ -249,3 +249,4 @@
 | 2026-11-28 | BF-20261128-30 | 首次重试超过退避上限，浏览器握手停滞时无法重试 | IM 传输 | 初始退避直接用于等待，WASM 传输未应用单次连接超时 | 虚拟时钟、回环 WebSocket 503 恢复、Chrome 握手超时和取消 | [详情](docs/bugfix/BugFix-20261128-im-transport-retry.md) |
 | 2026-11-28 | BF-20261128-31 | 握手失败后显式断开仍显示失败状态 | IM 传输 | 只有持有底层套接字时才清理公开状态 | 回环传输回退、远端断线恢复及 Chrome 超时后断开 | [详情](docs/bugfix/BugFix-20261128-im-transport-disconnect-state.md) |
 | 2026-11-28 | BF-20261128-32 | Wire2 WebSocket 升级失败后报告连接成功 | IM 传输 | Wire2 WSS 入口采用通用传输的 TCP 回退 | 回环 HTTP 503、默认载体真实交付与 Chrome 平台选择 | [详情](docs/bugfix/BugFix-20261128-im-wire2-websocket-bearer.md) |
+| 2026-11-28 | BF-20261128-33 | 首次凭据被拒后仍可读取认证会话 | Wire2 SDK | 会话查询只检查 Noise 握手时写入的设备号和会话号 | 真实回环 Noise 首连拒绝、授权及同通道续期 | [详情](docs/bugfix/BugFix-20261128-im-rejected-auth-session.md) |

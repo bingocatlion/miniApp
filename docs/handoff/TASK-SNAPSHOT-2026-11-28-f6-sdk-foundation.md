@@ -211,3 +211,9 @@
 - 恢复 `property_platform_appropriate_transport_selection`。20 个随机样本验证原生通用 TCP 回环收发，以及不指定载体时通过 WebSocket 完成 Wire2 认证、消息发出与收件方读取历史。
 - RED 复现 WebSocket 升级收到 HTTP 503 后经 TCP 回退返回成功。Wire2 WSS 配置现在固定 WebSocket 并传回升级错误，显式选择 TCP 时在建连前返回配置错误。
 - 原生 SDK 含文档测试 1,313 项通过、71 项已有忽略。Chrome 94 项通过。PG17/WSS 非长连合同 17 项通过，使用本次 Web SDK 产物的真实网关令牌登记、轮换及退出注销合同也通过。F6 9.1 剩三个历史消息客户端属性用例，分别覆盖 API 可用性、设备管理和身份认证。
+
+## 2026-11-28 · Wire2 身份认证属性
+
+- 用真实回环 WebSocket 与 Noise 端点恢复 `property_authentication_api_integration`。同设备先验证首次凭据拒绝，再使用有效凭据认证。拒绝续期后保留原会话和恢复令牌，成功续期时保留 Noise 通道并使用网关确认的新有效期和恢复令牌。默认及额外三个固定种子各 20 个样本通过。
+- RED 复现客户端进入 `Error` 后，仍因握手已派生设备号而返回认证会话。会话查询现于同一状态读锁内验证 `Authenticated` 并读取会话标识。
+- 原生 SDK 含文档测试 1,314 项通过、70 项已有忽略。协议客户端单测 261 项、Chrome WASM 绑定 92 项及真实 PG17/WSS 非长连合同 17 项通过。F6 9.1 还有 API 可用性与设备管理两个历史属性待迁移。
