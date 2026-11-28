@@ -464,3 +464,8 @@
 
 - RED 在 Chrome 观察到 `direct_s3` 配置仍访问代理初始化。GREEN 后按存储模式选择分片接口。页面重开只刷新尚未确认的第 2、3 片，远端 403 与本地到期各自只刷新相应的一片，保留原文件和会话。
 - Chrome 记录请求中的认证头、Cookie 与 Referrer，并核对 IndexedDB 只留会话和 ETag。8 项编译后 Chrome 合同、95 项 WASM 库测试及 OpenSpec 严格校验通过。真实认证文件后端联调继续跟踪。 [回归记录](../bugfix/BugFix-20261128-web-presigned-part-refresh.md)
+
+## 2026-11-28 · F6 6.2 浏览器真实文件服务
+
+- 独立 PostgreSQL 17 应用 57 项 core 迁移，由受限服务角色启动 `mp-server`。匿名文件配置返回 401，真实账号登录和认证配置均返回 200。Chrome 通过生成的 WASM 登录后上传到本地文件存储。
+- 第二片已被真实服务写入，回执被测试代理短暂保留。Chrome 关闭并重新打开后，原会话只有一次初始化，服务端成功接收分片序列为 1、2、2、3。带令牌下载核对全部 6 字节。真实 S3 服务运行和原生 Wire2 文件队列验收继续跟踪。 [验证命令](../detailed-design/testing/strategy.md#浏览器认证文件队列)

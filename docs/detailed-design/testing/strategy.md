@@ -185,6 +185,19 @@ Rust workflow 的 `analytics-parity` 使用 ClickHouse `analytics` compose profi
 
 控制台 SDK 面矩阵：能力面 {http-only（dev / tenant 包）, combined（ops 包，P7 起）} × 引擎 {wasm（headless Chrome）, TS 回退（Node）}；realtime-only（CS-02）在 P7 启用。每单元覆盖 CS-01、CS-04、CS-05、CS-06、CS-07、CS-08、CS-09、CS-13。
 
+### 浏览器认证文件队列
+
+为测试账号配置可用的 `/api/v1/auth/login`。测试使用 `mp-server` 的本地文件存储、已迁移的 PostgreSQL 和编译后的 Web/WASM 包。文件服务在该隔离环境中设置 `APP__FILESYSTEM__UPLOAD__MULTIPART_THRESHOLD=1` 与 `APP__FILESYSTEM__UPLOAD__PART_SIZE=2`，让 6 字节文件走三个分片。
+
+```sh
+MP_TEST_WASM_IM_PKG="$wasm_package" \
+MP_TEST_FILE_BACKEND_BASE_URL="$file_backend_url" \
+E2E_TEST_USERNAME="$file_test_username" E2E_TEST_PASSWORD="$file_test_password" \
+  node sdk/platforms/web/browser/upload-queue-backend.mjs
+```
+
+Chrome 使用真实账号登录。测试代理转发到文件服务，在第二片上传完成后暂留响应。新页面挂接同一 IndexedDB，走原会话并补传未确认分片。用例检查文件与会话身份、真实服务的分片返回码，以及鉴权下载的逐字节内容。
+
 ## 10. E2E 旅程
 
 | ID | 控制台 / 端 | 旅程 | 对应前端旅程（`frontend/consoles.md` §13.3） |
