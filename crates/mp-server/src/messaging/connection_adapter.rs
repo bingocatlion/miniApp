@@ -570,6 +570,8 @@ pub struct WsConnectionHandler {
 
     /// wire2 handshake / session state of this WebSocket (ADR-0019)
     wire2: SharedWire2Link,
+    /// Releases the protocol shutdown wait after the detached link has been saved.
+    lifetime: Option<tokio_util::task::task_tracker::TaskTrackerToken>,
 }
 
 impl WsConnectionHandler {
@@ -612,6 +614,7 @@ impl WsConnectionHandler {
             close_metric_recorded: false,
             message_lock: Arc::new(TokioMutex::new(())),
             wire2: Arc::new(TokioMutex::new(Wire2Link::default())),
+            lifetime: None,
         }
     }
 
@@ -695,6 +698,7 @@ impl Actor for WsConnectionHandler {
     type Context = ws::WebsocketContext<Self>;
 
     fn started(&mut self, ctx: &mut Self::Context) {
+        self.lifetime = Some(self.protocol_server.track_socket_lifetime());
         let connection_id = self.connection_id.clone();
 
         info!("WebSocket connection {} established", connection_id);
@@ -750,19 +754,21 @@ impl Actor for WsConnectionHandler {
 
         info!("WebSocket connection {} closed", connection_id);
         self.record_ws_connection_close("client_close");
-        {
-            // Detach the real protocol state before making the resume token usable again.
-            let wire2 = Arc::clone(&self.wire2);
-            let protocol_server = Arc::clone(&self.protocol_server);
-            let resume_connection_id = connection_id.clone();
-            tokio::spawn(async move {
+        let wire2 = self.wire2.clone();
+        let metadata = self.metadata.clone();
+        let protocol_server = self.protocol_server.clone();
+        let connection_manager = self.connection_manager.clone();
+        let lifetime = self.lifetime.take();
+        self.protocol_server.spawn_socket_cleanup(async move {
+            let _lifetime = lifetime;
+            let resume = async {
                 let link = wire2.lock().await;
                 let context = protocol_server
                     .message_server()
                     .read()
                     .await
                     .online_registry()
-                    .unregister_connection(&resume_connection_id);
+                    .unregister_connection(&connection_id);
                 if let (Some(session), Some(_)) = (&link.session, &link.identity) {
                     let gate = context
                         .as_ref()
@@ -770,36 +776,15 @@ impl Actor for WsConnectionHandler {
                     let _send_order = session.send_lock.lock().await;
                     let detached = protocol_server
                         .wire2_session_auth()
-                        .detach_connection(&resume_connection_id, session, gate)
+                        .detach_connection(&connection_id, session, gate)
                         .await;
                     debug!(
                         "wire2 resume state detached: connection_id={} detached={}",
-                        resume_connection_id, detached
+                        connection_id, detached
                     );
                 }
-            });
-        }
-        if let Ok(meta) = self.metadata.try_read() {
-            if let Some(protocol_user_id) = meta.protocol_user_id {
-                let device_id = meta.device_id.unwrap_or(0);
-                self.protocol_server
-                    .publish_device_offline_event_with_tenant(
-                        meta.app_id.unwrap_or(0),
-                        protocol_user_id,
-                        device_id,
-                        meta.tenant_id
-                            .as_deref()
-                            .and_then(|value| value.parse().ok()),
-                    );
-                self.connection_manager
-                    .unregister_connection_for_user_by_id(protocol_user_id, &connection_id);
-            }
-        } else {
-            let metadata = Arc::clone(&self.metadata);
-            let connection_manager = Arc::clone(&self.connection_manager);
-            let protocol_server = Arc::clone(&self.protocol_server);
-            let connection_id = connection_id.clone();
-            tokio::spawn(async move {
+            };
+            let offline = async {
                 let meta = metadata.read().await;
                 if let Some(protocol_user_id) = meta.protocol_user_id {
                     let device_id = meta.device_id.unwrap_or(0);
@@ -814,8 +799,9 @@ impl Actor for WsConnectionHandler {
                     connection_manager
                         .unregister_connection_for_user_by_id(protocol_user_id, &connection_id);
                 }
-            });
-        }
+            };
+            tokio::join!(resume, offline);
+        });
     }
 }
 

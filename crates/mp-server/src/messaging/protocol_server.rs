@@ -474,6 +474,10 @@ pub struct ProtocolServer {
 
     /// The underlying im-protocol MessageServer
     message_server: Arc<RwLock<MessageServer<SharedServerStorage>>>,
+    /// Schedules socket cleanup even after the HTTP worker's current-thread runtime exits.
+    socket_cleanup_runtime: tokio::runtime::Handle,
+    /// Tracks admitted HTTP sockets until their asynchronous cleanup finishes.
+    socket_lifetimes: tokio_util::task::TaskTracker,
     #[cfg(feature = "diesel-backend")]
     platform_sockets: Arc<platform_revocation::PlatformSockets>,
     #[cfg(all(feature = "diesel-backend", feature = "redis-cache"))]
@@ -627,6 +631,9 @@ impl ProtocolServer {
         storage: Arc<SharedServerStorage>,
     ) -> ProtocolResult<Self> {
         info!("Creating ProtocolServer with config: {:?}", config);
+        let socket_cleanup_runtime = tokio::runtime::Handle::try_current().map_err(|_| {
+            ProtocolError::InternalError("protocol server requires a Tokio runtime".into())
+        })?;
 
         // Create im-protocol server configuration
         let server_config = ServerConfig {
@@ -714,6 +721,8 @@ impl ProtocolServer {
             config,
             p2p_call_relay: Arc::new(p2p_runtime::GatewayCallRelay::new(message_server.clone())),
             message_server,
+            socket_cleanup_runtime,
+            socket_lifetimes: tokio_util::task::TaskTracker::new(),
             storage,
             connection_manager: None,
             message_auth_service: None,
@@ -771,6 +780,27 @@ impl ProtocolServer {
             is_running: Arc::new(RwLock::new(false)),
             shutdown_tx: Some(shutdown_tx),
         })
+    }
+
+    /// Tracks an HTTP socket before it can start a Wire2 session.
+    pub(super) fn track_socket_lifetime(&self) -> tokio_util::task::task_tracker::TaskTrackerToken {
+        self.socket_lifetimes.token()
+    }
+
+    /// Hands detached socket work to the protocol service's executor.
+    pub(super) fn spawn_socket_cleanup(
+        &self,
+        cleanup: impl std::future::Future<Output = ()> + Send + 'static,
+    ) {
+        self.socket_cleanup_runtime.spawn(cleanup);
+    }
+
+    /// Waits for started sockets and their cleanup after the HTTP listener has stopped.
+    pub async fn drain_socket_cleanup(&self, timeout: std::time::Duration) -> bool {
+        self.socket_lifetimes.close();
+        tokio::time::timeout(timeout, self.socket_lifetimes.wait())
+            .await
+            .is_ok()
     }
 
     /// Initializes the protocol server with platform-specific functionality

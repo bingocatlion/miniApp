@@ -652,10 +652,21 @@ async fn should_open_and_close_bound_app_session_im_over_wss() {
 enum BoundAppCase {
     Full,
     Resume,
+    GatewayShutdown,
     Readiness {
         observation_secs: u64,
         credential_ttl_secs: i64,
     },
+}
+
+/// Stopping the HTTP worker must persist its still-authenticated Wire2 link on the protocol runtime.
+#[actix_web::test]
+async fn should_persist_bound_im_resume_when_the_gateway_worker_stops() {
+    run_platform_wss_case(
+        "should_persist_bound_im_resume_when_the_gateway_worker_stops",
+        Some(BoundAppCase::GatewayShutdown),
+    )
+    .await;
 }
 
 /// A lost bearer must resume through AppSession and recover five offline messages.
@@ -1219,7 +1230,7 @@ async fn exercise_bound_platform_credentials(
                 credential_ttl_secs,
                 ..
             }) => credential_ttl_secs,
-            Some(BoundAppCase::Resume) => 900,
+            Some(BoundAppCase::Resume | BoundAppCase::GatewayShutdown) => 900,
             _ if wss.is_some() => 121,
             _ => 900,
         },
@@ -1466,6 +1477,26 @@ async fn exercise_bound_platform_credentials(
                 mp_sdk_core::readiness::ConnectionState::Online
             );
             wait_for_readiness_event(&mut events, Connection::Online, Im::CaughtUp).await;
+            if matches!(bound_app, Some(BoundAppCase::GatewayShutdown)) {
+                use sha2::{Digest, Sha256};
+
+                let token_hash = Sha256::digest(runtime.client().resume_token().unwrap()).into();
+                assert!(!saved_resume_token(&mut seed, &token_hash));
+                gateway.stop(false).await;
+                gateway_task.await.unwrap().unwrap();
+                wait_for_readiness_event(&mut events, Connection::Offline, Im::Recovering).await;
+                assert!(
+                    protocol
+                        .drain_socket_cleanup(std::time::Duration::from_secs(3))
+                        .await
+                );
+                assert!(saved_resume_token(&mut seed, &token_hash));
+                sdk.unbind_app(&miniapp_id, true).await.unwrap();
+                socket_server.stop().await;
+                http_handle.stop(false).await;
+                http_task.await.unwrap().unwrap();
+                return;
+            }
             if let Some(link) = &interrupted_link {
                 use mp_sdk_core::bridge::BridgeEvent;
 
@@ -2750,33 +2781,40 @@ struct InterruptedAppSession {
     channel: im_protocol::wire2::SessionHandle,
 }
 
+/// Checks whether the real gateway has committed the exact resume token to PostgreSQL.
+fn saved_resume_token(conn: &mut PgConnection, token_hash: &[u8; 32]) -> bool {
+    #[derive(QueryableByName)]
+    struct ResumeExists {
+        #[diesel(sql_type = diesel::sql_types::Bool)]
+        found: bool,
+    }
+    diesel::sql_query(
+        "SELECT EXISTS (SELECT 1 FROM ab_im.wire2_resume_sessions WHERE token_hash = $1) AS found",
+    )
+    .bind::<diesel::sql_types::Binary, _>(token_hash.as_slice())
+    .get_result::<ResumeExists>(conn)
+    .unwrap()
+    .found
+}
+
+/// Gives the protocol runtime time to commit a detached link after its socket closes.
+async fn wait_for_saved_resume_token(conn: &mut PgConnection, token_hash: &[u8; 32]) {
+    tokio::time::timeout(std::time::Duration::from_secs(3), async {
+        while !saved_resume_token(conn, token_hash) {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the gateway persisted the interrupted Wire2 session");
+}
+
 /// Reopens the same application binding and proves the original resume token was redeemed.
 async fn verify_bound_app_resume(
     bound: &mp_sdk_core::app_session::AppSession,
     interrupted: InterruptedAppSession,
     conn: &mut PgConnection,
 ) -> std::sync::Arc<mp_sdk_core::im::app_runtime::AppImSession> {
-    #[derive(QueryableByName)]
-    struct ResumeExists {
-        #[diesel(sql_type = diesel::sql_types::Bool)]
-        found: bool,
-    }
-    let saved = |conn: &mut PgConnection| {
-        diesel::sql_query(
-            "SELECT EXISTS (SELECT 1 FROM ab_im.wire2_resume_sessions WHERE token_hash = $1) AS found",
-        )
-        .bind::<diesel::sql_types::Binary, _>(interrupted.token_hash.as_slice())
-        .get_result::<ResumeExists>(conn)
-        .unwrap()
-        .found
-    };
-    tokio::time::timeout(std::time::Duration::from_secs(3), async {
-        while !saved(conn) {
-            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-        }
-    })
-    .await
-    .expect("the gateway persisted the interrupted Wire2 session");
+    wait_for_saved_resume_token(conn, &interrupted.token_hash).await;
     assert_eq!(
         diesel::sql_query(
             "UPDATE ab_im.wire2_resume_sessions
@@ -2796,7 +2834,7 @@ async fn verify_bound_app_resume(
         &interrupted.channel.session
     ));
     assert!(
-        !saved(conn),
+        !saved_resume_token(conn, &interrupted.token_hash),
         "same-ticket IM replacement must redeem the detached resume token"
     );
     replacement

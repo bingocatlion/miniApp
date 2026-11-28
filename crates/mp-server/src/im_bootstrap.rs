@@ -246,6 +246,17 @@ pub fn configure_routes(cfg: &mut web::ServiceConfig) {
 }
 
 impl ImRuntime {
+    /// Lets the protocol executor finish socket detachments after Actix drains its workers.
+    pub async fn drain_socket_cleanup(&self) {
+        let protocol = self.integrated_messaging.protocol_server();
+        if !protocol
+            .drain_socket_cleanup(std::time::Duration::from_secs(5))
+            .await
+        {
+            log::warn!("IM socket cleanup exceeded the shutdown deadline");
+        }
+    }
+
     /// IM part of the graceful shutdown (former `main.rs` 862–870).
     pub async fn shutdown(&self) {
         log::info!("Shutting down integrated messaging service...");

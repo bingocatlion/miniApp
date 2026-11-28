@@ -269,3 +269,9 @@
 - RED `MPUpdate.watch` 触发桥路由未实现桩。GREEN 经实际 `bridge_invoke` 校验信封和平台 appId，只允许已绑定票据注册。两个同 appId 的容器各自收取 `sub`、快照和连续编号。跨票据 unwatch 保留原订阅，票据关闭发送 `end`，跨线程幂等取消唤醒等待。
 - 受限 PG17 和真实 WSS 的两账号断链合同同时检查桥事件。收件端从 `Online/CaughtUp` 进入 `Offline/Recovering`，同票据重连后恢复 `Online/CaughtUp`，解绑后输出 `end`。五条离线消息的 SQLite 与 PTS 断言继续通过。网关强制关闭阶段复现已有的 Actix `no reactor running` 日志。 [桥事件 API](../detailed-design/sdk/ext-bridge-protocol.md#mpupdate)
 - 原生 IM SDK 1,323 项和 PG17 合同 19 项通过，WASM IM 编译通过。F7 5.3 的 Rust 路由验收完成，F7 5.6 的平台回调和非就绪事件背压继续跟踪。
+
+## 2026-11-28 · IM 网关关停与恢复快照
+
+- RED 在客户端仍认证时强制停止真实 WSS worker。Actix `stopped` 报无 Tokio reactor，等待 PG17 恢复快照超时。
+- GREEN 使用协议服务持有的 Tokio executor 执行断开清理，并跟踪已接收连接直到清理任务完成。HTTP 停止后主进程最多等五秒。合同在收尾后直接查到原恢复令牌对应的 PG17 行。 [问题记录](../bugfix/BugFix-20261128-im-gateway-shutdown-resume.md)
+- PG17 合同 20 项、WebSocket 单测 197 项通过。两组严格检查日志均无后台 panic。普通断线的恢复令牌兑换、五条消息补齐和桥就绪事件继续通过。

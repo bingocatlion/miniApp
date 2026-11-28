@@ -1623,6 +1623,11 @@ async fn main() -> std::io::Result<()> {
     .await;
     server_task.await.map_err(std::io::Error::other)??;
 
+    #[cfg(feature = "im")]
+    if let Some(im) = &im_runtime {
+        im.drain_socket_cleanup().await;
+    }
+
     #[cfg(feature = "otel")]
     tracing_setup::shutdown_otel();
     log::info!("Server shutdown complete");
