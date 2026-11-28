@@ -310,3 +310,4 @@
 | 2026-11-29 | BF-20261129-25 | 并发文件传输各自建线程，QTS 确认可 panic 或保留传输 | SDK 文件队列与 IM 更新确认 | 每个作业启动同步执行器，QTS 定时任务独立于确认器 | 并发上传共用线程、异步 RPC 和释放时取消 | [详情](docs/bugfix/BugFix-20261129-sdk-async-local-workers.md) |
 | 2026-11-29 | BF-20261129-26 | 原生 Wire2 客户端与 Dart 回调依赖同一个进程级执行器 | Foundation、UniFFI 和 Dart IM | 原生 IM 使用全局 Tokio 运行时 | 运行时 ID、关闭隔离、宿主借用及 Dart 完成回执 | [详情](docs/bugfix/BugFix-20261129-native-im-runtime-isolation.md) |
 | 2026-11-29 | BF-20261129-27 | 旧版 SDK、认证和文件对象共用进程级运行时 | 原生旧版绑定 | 实例方法和子对象直接引用全局执行器 | SDK 实例隔离、子对象继承执行器及关闭后其它实例可用 | [详情](docs/bugfix/BugFix-20261129-legacy-sdk-runtime-ownership.md) |
+| 2026-11-29 | BF-20261129-28 | 消息及 P2P 未隔离运行时，宿主 Tokio 内调用本地消息兼容入口会 panic | UniFFI 原生绑定 | 自由函数和长期对象共用全局运行时 | 实例归属、P2P 关闭隔离及宿主任务调用 | [详情](docs/bugfix/BugFix-20261129-message-p2p-runtime-ownership.md) |

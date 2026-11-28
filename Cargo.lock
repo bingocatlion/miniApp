@@ -5363,7 +5363,6 @@ dependencies = [
  "tempfile",
  "thiserror 1.0.69",
  "tokio",
- "tokio-test",
  "tokio-tungstenite",
  "tracing",
  "tracing-subscriber",

@@ -5,7 +5,7 @@
 //! structures.
 
 use crate::error::{FfiResult, SdkError};
-use crate::runtime::RUNTIME;
+use crate::runtime::InstanceRuntime;
 use im_protocol::protocol::{P2pDiscoveryAdvertisement, P2pDiscoveryCapability, P2pEndpointInfo};
 #[cfg(target_arch = "wasm32")]
 use mp_sdk_core::p2p::discovery::WasmNoopP2pDiscoveryBackend;
@@ -23,6 +23,7 @@ use std::sync::Arc;
 
 /// SDK-local LAN discovery service exposed through UniFFI.
 pub struct P2pDiscoveryService {
+    runtime: InstanceRuntime,
     app_id: i64,
     account_id: i64,
     device_id: i64,
@@ -33,6 +34,11 @@ pub struct P2pDiscoveryService {
 }
 
 impl P2pDiscoveryService {
+    /// Returns the executor used by this peer service.
+    pub(crate) fn executor(&self) -> &tokio::runtime::Handle {
+        self.runtime.executor()
+    }
+
     /// Create a LAN discovery service for one local device.
     pub fn new(app_id: i64, account_id: i64, device_id: i64, endpoint_id: Option<String>) -> Self {
         Self::with_backend(
@@ -46,14 +52,14 @@ impl P2pDiscoveryService {
 
     /// Start LAN discovery advertise and browse.
     pub fn start(&self) -> FfiResult<()> {
-        RUNTIME
+        self.executor()
             .block_on(self.service.start())
             .map_err(map_core_error)
     }
 
     /// Stop LAN discovery. Repeated calls are safe.
     pub fn stop(&self) -> FfiResult<()> {
-        RUNTIME
+        self.executor()
             .block_on(self.service.stop())
             .map_err(map_core_error)
     }
@@ -89,7 +95,7 @@ impl P2pDiscoveryService {
     }
 
     fn poll_discovery_events_now(&self) -> FfiResult<()> {
-        RUNTIME
+        self.executor()
             .block_on(self.service.poll_discovery_events(now_ms_i64()))
             .map(|_| ())
             .map_err(map_core_error)
@@ -117,6 +123,7 @@ impl P2pDiscoveryService {
             P2pService::new(config, identity, storage, transport).with_discovery_backend(backend),
         );
         Self {
+            runtime: InstanceRuntime::default(),
             app_id,
             account_id,
             device_id,

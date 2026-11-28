@@ -100,6 +100,5 @@ uniffi = { version = "0.28", features = ["tokio", "bindgen", "build"] }
 chrono = { version = "0.4", features = ["serde"] }
 
 [dev-dependencies]
-tokio-test = "0.4"
 tempfile = { workspace = true }
 proptest = { version = "1.4" }

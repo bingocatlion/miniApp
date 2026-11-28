@@ -35,7 +35,6 @@ mod p2p;
 mod p2p_discovery;
 #[allow(dead_code)]
 mod platform;
-#[allow(dead_code)]
 mod runtime;
 /// UDL feature filter shared with build.rs (P2P sections are opt-in).
 #[allow(dead_code)]

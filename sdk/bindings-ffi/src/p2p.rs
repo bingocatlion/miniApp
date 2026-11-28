@@ -5,7 +5,7 @@
 //! with an empty Backend URL.
 
 use crate::error::FfiResult;
-use crate::runtime::RUNTIME;
+use crate::runtime::InstanceRuntime;
 #[cfg(all(feature = "p2p-iroh", not(target_arch = "wasm32")))]
 use mp_sdk_core::p2p::IrohNativeP2pTransport;
 use mp_sdk_core::p2p::{
@@ -215,6 +215,7 @@ impl P2pTransportHandle {
 
 /// Backend-independent P2P chat service for mobile demos and SDK consumers.
 pub struct P2pChatService {
+    runtime: InstanceRuntime,
     app_id: i64,
     account_id: i64,
     device_id: i64,
@@ -224,6 +225,11 @@ pub struct P2pChatService {
 }
 
 impl P2pChatService {
+    /// Returns the executor used by this peer service.
+    pub(crate) fn executor(&self) -> &tokio::runtime::Handle {
+        self.runtime.executor()
+    }
+
     /// Create a local P2P chat service without any Backend endpoint.
     pub fn new(app_id: i64, account_id: i64, device_id: i64, endpoint_id: Option<String>) -> Self {
         let endpoint_id = endpoint_id
@@ -246,6 +252,7 @@ impl P2pChatService {
         ));
 
         Self {
+            runtime: InstanceRuntime::default(),
             app_id,
             account_id,
             device_id,
@@ -267,14 +274,14 @@ impl P2pChatService {
 
     /// Start the local P2P service.
     pub fn start(&self) -> FfiResult<()> {
-        RUNTIME
+        self.executor()
             .block_on(self.service.start())
             .map_err(map_core_error)
     }
 
     /// Stop the local P2P service.
     pub fn stop(&self) -> FfiResult<()> {
-        RUNTIME
+        self.executor()
             .block_on(self.service.stop())
             .map_err(map_core_error)
     }
@@ -336,7 +343,7 @@ impl P2pChatService {
             device_name: self.endpoint_id.clone(),
             platform: "native".to_string(),
         };
-        RUNTIME
+        self.executor()
             .block_on(self.transport.register_peer(peer))
             .map_err(map_core_error)
     }
@@ -375,7 +382,7 @@ impl P2pChatService {
                 peer.platform
             },
         };
-        RUNTIME
+        self.executor()
             .block_on(self.transport.register_peer(device_peer))
             .map_err(map_core_error)
     }
@@ -446,7 +453,7 @@ impl P2pChatService {
             created_at: now_ms() as i64,
             ttl_seconds: DEFAULT_TTL_SECONDS,
         };
-        RUNTIME
+        self.executor()
             .block_on(self.transport.send_envelope(&peer, envelope))
             .map(P2pDeliveryAck::from)
             .map_err(map_core_error)
@@ -454,7 +461,8 @@ impl P2pChatService {
 
     /// Drain inbound text messages accepted by this local P2P endpoint as JSON.
     pub fn drain_inbound_text_messages_json(&self) -> FfiResult<String> {
-        let envelopes = RUNTIME
+        let envelopes = self
+            .executor()
             .block_on(self.transport.drain_inbound_envelopes())
             .map_err(map_core_error)?;
         let mut messages = Vec::new();

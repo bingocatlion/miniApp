@@ -15,6 +15,11 @@ pub struct MessagingClient {
 }
 
 impl MessagingClient {
+    /// Returns the executor used by the messaging handle.
+    fn executor(&self) -> &tokio::runtime::Handle {
+        self.auth_manager.executor()
+    }
+
     fn configure_protocol_runtime_internal(
         &self,
         app_id: i64,
@@ -28,7 +33,7 @@ impl MessagingClient {
     )> {
         let inner = Arc::clone(&self.inner);
         let update_listener = Arc::clone(&self.update_listener);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             if let Some((auth_json, pts_total_limit_override)) =
                 parse_auth_json_token(&access_token)?
             {
@@ -157,7 +162,7 @@ impl MessagingClient {
     ) -> FfiResult<Self> {
         prepare_ffi_storage_dir(storage_path.as_deref())?;
         let endpoint_for_init = api_endpoint.clone();
-        let messaging_client = RUNTIME.block_on(async move {
+        let messaging_client = auth_manager.executor().block_on(async move {
             let mut client = CoreMessagingClient::new()
                 .await
                 .map_err(map_channel_session_error)?;
@@ -261,7 +266,7 @@ impl MessagingClient {
             if preferred_storage_backend.is_some() || storage_path.is_some() {
                 ffi_updates_storage_backend(preferred_storage_backend, storage_path)
             } else {
-                RUNTIME.block_on(async { self.updates_storage_backend.read().await.clone() })
+                self.executor().block_on(async { self.updates_storage_backend.read().await.clone() })
             };
         let (sdk_api, raw_rpc_transport) = self.configure_protocol_runtime_internal(
             app_id,
@@ -270,7 +275,7 @@ impl MessagingClient {
             resolved_server_url,
             updates_storage_backend.clone(),
         )?;
-        RUNTIME.block_on(async {
+        self.executor().block_on(async {
             *self.sdk_api.write().await = Some(sdk_api);
             *self.protocol_user_id.write().await = Some(protocol_user_id);
             *self.raw_rpc_transport.write().await = Some(raw_rpc_transport);
@@ -281,7 +286,7 @@ impl MessagingClient {
 
     /// Return the configured updates storage backend for diagnostics and tests.
     pub fn get_updates_storage_backend_name(&self) -> String {
-        let backend = RUNTIME.block_on(async { self.updates_storage_backend.read().await.clone() });
+        let backend = self.executor().block_on(async { self.updates_storage_backend.read().await.clone() });
         match backend {
             UpdatesStorageBackend::Memory => "memory".to_string(),
             #[cfg(not(target_arch = "wasm32"))]
@@ -303,7 +308,7 @@ impl MessagingClient {
         let sdk_api_state = Arc::clone(&self.sdk_api);
         let update_listener = Arc::clone(&self.update_listener);
         let callback_dispatch_enabled = Arc::clone(&self.callback_dispatch_enabled);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let sdk_api = sdk_api_state.read().await.clone();
             let mut listener_guard = update_listener.write().await;
             if let Some(existing) = listener_guard.take() {
@@ -337,7 +342,7 @@ impl MessagingClient {
     /// Return SDK hole-aware history metrics for diagnostics and tests.
     pub fn get_hole_metrics_snapshot(&self) -> HoleMetricsSnapshot {
         let sdk_api = Arc::clone(&self.sdk_api);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             sdk_api
                 .read()
                 .await
@@ -350,7 +355,7 @@ impl MessagingClient {
     /// Return SDK E2EE/QTS sync metrics for diagnostics and tests.
     pub fn get_e2ee_metrics_snapshot(&self) -> E2eeMetricsSnapshot {
         let sdk_api = Arc::clone(&self.sdk_api);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             sdk_api
                 .read()
                 .await
@@ -368,7 +373,7 @@ impl MessagingClient {
         offset: u32,
     ) -> FfiResult<SdkDialogPage> {
         let sdk_api = Arc::clone(&self.sdk_api);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let api = sdk_api
                 .read()
                 .await
@@ -389,7 +394,7 @@ impl MessagingClient {
         peer_id: i64,
     ) -> FfiResult<Option<SdkDialogSummary>> {
         let sdk_api = Arc::clone(&self.sdk_api);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let api = sdk_api
                 .read()
                 .await
@@ -409,7 +414,7 @@ impl MessagingClient {
     ) -> FfiResult<Option<SdkDialogSummary>> {
         let dialog_id = dialog_id.to_core()?;
         let sdk_api = Arc::clone(&self.sdk_api);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let api = sdk_api
                 .read()
                 .await
@@ -430,7 +435,7 @@ impl MessagingClient {
         offset: u32,
     ) -> FfiResult<String> {
         let sdk_api = Arc::clone(&self.sdk_api);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let api = sdk_api
                 .read()
                 .await
@@ -447,7 +452,7 @@ impl MessagingClient {
     /// Return one local dialog summary by numeric peer coordinates.
     pub fn get_dialog_json(&self, peer_type: i32, peer_id: i64) -> FfiResult<String> {
         let sdk_api = Arc::clone(&self.sdk_api);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let api = sdk_api
                 .read()
                 .await
@@ -471,7 +476,7 @@ impl MessagingClient {
                 crate::error::SdkError::InvalidInput
             })?;
         let sdk_api = Arc::clone(&self.sdk_api);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let api = sdk_api
                 .read()
                 .await
@@ -488,7 +493,7 @@ impl MessagingClient {
     /// Trigger one updates.getDifference cycle through this client's configured SDK runtime.
     pub fn trigger_updates_sync_once(&self) -> FfiResult<()> {
         let sdk_api = Arc::clone(&self.sdk_api);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let api = sdk_api
                 .read()
                 .await
@@ -557,7 +562,7 @@ impl MessagingClient {
         let message_listener = self.message_listener.clone();
         let inner = Arc::clone(&self.inner);
 
-        RUNTIME.spawn(async move {
+        self.executor().spawn(async move {
             let mut guard = message_listener.write().await;
             *guard = listener.clone();
 
@@ -582,7 +587,7 @@ impl MessagingClient {
         let connection_listener = self.connection_listener.clone();
         let inner = Arc::clone(&self.inner);
 
-        RUNTIME.spawn(async move {
+        self.executor().spawn(async move {
             let mut guard = connection_listener.write().await;
             *guard = listener.clone();
 
@@ -607,7 +612,7 @@ impl MessagingClient {
 
         let inner = Arc::clone(&self.inner);
         let endpoint = self.api_endpoint.clone();
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let mut client = inner.write().await;
             client
                 .connect(&endpoint)
@@ -631,7 +636,7 @@ impl MessagingClient {
         }
 
         let inner = Arc::clone(&self.inner);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let mut client = inner.write().await;
             client
                 .connect(&endpoint)
@@ -643,7 +648,7 @@ impl MessagingClient {
     /// Disconnect from messaging service
     pub fn disconnect(&self) {
         let inner = Arc::clone(&self.inner);
-        RUNTIME.spawn(async move {
+        self.executor().spawn(async move {
             let mut client = inner.write().await;
             let _ = client.disconnect().await;
         });
@@ -657,7 +662,7 @@ impl MessagingClient {
 
         let inner = Arc::clone(&self.inner);
         let endpoint = self.api_endpoint.clone();
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             // First disconnect, then connect
             let mut client = inner.write().await;
             let _ = client.disconnect().await;
@@ -671,7 +676,7 @@ impl MessagingClient {
     /// Get current connection state
     pub fn get_connection_state(&self) -> ConnectionState {
         let inner = Arc::clone(&self.inner);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let client = inner.read().await;
             ConnectionState::from(client.get_connection_state())
         })
@@ -692,7 +697,7 @@ impl MessagingClient {
         let recipient_id = parse_user_id(&recipient).ok_or(crate::error::SdkError::InvalidInput)?;
 
         let local_state = Arc::clone(&self.local_state);
-        let max_message_size = RUNTIME.block_on(async {
+        let max_message_size = self.executor().block_on(async {
             let state = local_state.read().await;
             state.settings.max_message_size
         });
@@ -700,14 +705,14 @@ impl MessagingClient {
             return Err(crate::error::SdkError::InvalidInput);
         }
 
-        let protocol_runtime = RUNTIME.block_on(async {
+        let protocol_runtime = self.executor().block_on(async {
             let sdk_api = self.sdk_api.read().await.clone();
             let protocol_user_id = *self.protocol_user_id.read().await;
             sdk_api.zip(protocol_user_id)
         });
 
         if let Some((sdk_api, protocol_user_id)) = protocol_runtime {
-            return RUNTIME.block_on(async move {
+            return self.executor().block_on(async move {
                 let started_at = Instant::now();
                 let result = sdk_api
                     .send_message(CORE_PEER_TYPE_USER, recipient_id, &normalized_content)
@@ -774,7 +779,7 @@ impl MessagingClient {
 
         let inner = Arc::clone(&self.inner);
         let local_state = Arc::clone(&self.local_state);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let started_at = Instant::now();
             let mut client = inner.write().await;
             let result = client.send_message(recipient_id, &normalized_content).await;
@@ -833,11 +838,11 @@ impl MessagingClient {
         if peer_type <= 0 || peer_id <= 0 || max_message_id <= 0 {
             return Err(crate::error::SdkError::InvalidInput);
         }
-        let sdk_api = RUNTIME
+        let sdk_api = self.executor()
             .block_on(async { self.sdk_api.read().await.clone() })
             .ok_or(crate::error::SdkError::NotInitialized)?;
 
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             sdk_api
                 .mark_as_read(peer_type, peer_id, max_message_id)
                 .await
@@ -859,11 +864,11 @@ impl MessagingClient {
         if message_ids.is_empty() || message_ids.iter().any(|id| *id <= 0) {
             return Err(crate::error::SdkError::InvalidInput);
         }
-        let sdk_api = RUNTIME
+        let sdk_api = self.executor()
             .block_on(async { self.sdk_api.read().await.clone() })
             .ok_or(crate::error::SdkError::NotInitialized)?;
 
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             sdk_api
                 .delete_messages(peer_type, peer_id, &message_ids, revoke)
                 .await
@@ -884,7 +889,7 @@ impl MessagingClient {
             if !metadata_value.is_empty() {
                 let local_state = Arc::clone(&self.local_state);
                 let message_id_clone = message_id.clone();
-                RUNTIME.block_on(async move {
+                self.executor().block_on(async move {
                     let mut state = local_state.write().await;
                     if let Some(message) = state.local_messages.get_mut(&message_id_clone) {
                         message.metadata = Some(metadata_value.clone());
@@ -924,7 +929,7 @@ impl MessagingClient {
             self.send_message_with_metadata(content, target_recipient, Some(metadata))?;
         let local_state = Arc::clone(&self.local_state);
         let reply_message_id_clone = reply_message_id.clone();
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let mut state = local_state.write().await;
             if let Some(message) = state.local_messages.get_mut(&reply_message_id_clone) {
                 message.reply_to_id = Some(original_message_id.clone());
@@ -1084,7 +1089,7 @@ impl MessagingClient {
         }
 
         let sdk_api = Arc::clone(&self.sdk_api);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let api = sdk_api
                 .read()
                 .await
@@ -1111,7 +1116,7 @@ impl MessagingClient {
         }
 
         let sdk_api = Arc::clone(&self.sdk_api);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let api = sdk_api
                 .read()
                 .await
@@ -1205,7 +1210,7 @@ impl MessagingClient {
             im_protocol::protocol::AccountSetAuthorizationTtlRequest,
         >("account.setAuthorizationTTL", request_bytes.as_slice())?;
         let sdk_api = Arc::clone(&self.sdk_api);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let sdk_api = sdk_api
                 .read()
                 .await
@@ -1230,7 +1235,7 @@ impl MessagingClient {
         )?;
         let protocol_user_id = Arc::clone(&self.protocol_user_id);
         let raw_rpc_transport = Arc::clone(&self.raw_rpc_transport);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let user_id = protocol_user_id
                 .read()
                 .await
@@ -1256,7 +1261,7 @@ impl MessagingClient {
         )?;
         let protocol_user_id = Arc::clone(&self.protocol_user_id);
         let raw_rpc_transport = Arc::clone(&self.raw_rpc_transport);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let user_id = protocol_user_id
                 .read()
                 .await
@@ -2050,7 +2055,7 @@ impl MessagingClient {
         let local_state = Arc::clone(&self.local_state);
         let sdk_api_state = Arc::clone(&self.sdk_api);
         let protocol_user_id_state = Arc::clone(&self.protocol_user_id);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let started_at = Instant::now();
             let conversation_filter = conversation_id
                 .as_deref()
@@ -2181,7 +2186,7 @@ impl MessagingClient {
 
         let local_state = Arc::clone(&self.local_state);
         let listener_holder = Arc::clone(&self.message_listener);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let mut state = local_state.write().await;
             if let Some(message) = state.local_messages.get_mut(&normalized_message_id) {
                 message.content = normalized_content.clone();
@@ -2222,7 +2227,7 @@ impl MessagingClient {
 
         let local_state = Arc::clone(&self.local_state);
         let listener_holder = Arc::clone(&self.message_listener);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let mut state = local_state.write().await;
             state.local_messages.remove(&normalized_message_id);
             let entry = state
@@ -2255,7 +2260,7 @@ impl MessagingClient {
             .map(|session| session.user_id)
             .unwrap_or_default();
         let read_at = now_millis();
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let mut state = local_state.write().await;
             if let Some(message) = state.local_messages.get_mut(&normalized_message_id) {
                 message.is_read = true;
@@ -2284,7 +2289,7 @@ impl MessagingClient {
         }
         let target_ids: HashSet<String> = messages.into_iter().map(|message| message.id).collect();
         let local_state = Arc::clone(&self.local_state);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let mut state = local_state.write().await;
             for message_id in &target_ids {
                 if let Some(message) = state.local_messages.get_mut(message_id) {
@@ -2354,7 +2359,7 @@ impl MessagingClient {
 
         let local_state = Arc::clone(&self.local_state);
         let lookup_message_id = normalized_message_id.clone();
-        let local_hit = RUNTIME.block_on(async move {
+        let local_hit = self.executor().block_on(async move {
             let state = local_state.read().await;
             state
                 .local_messages
@@ -2394,7 +2399,7 @@ impl MessagingClient {
     pub fn get_conversations(&self) -> FfiResult<Vec<String>> {
         let messages = self.load_merged_history(DEFAULT_HISTORY_FETCH_LIMIT, None)?;
         let local_state = Arc::clone(&self.local_state);
-        let mut conversations = RUNTIME.block_on(async move {
+        let mut conversations = self.executor().block_on(async move {
             let state = local_state.read().await;
             state
                 .conversation_participants
@@ -2447,7 +2452,7 @@ impl MessagingClient {
             format!("group:{}", normalized_participants.join(","))
         };
         let local_state = Arc::clone(&self.local_state);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let mut state = local_state.write().await;
             state.conversation_participants.insert(
                 conversation_id,
@@ -2467,7 +2472,7 @@ impl MessagingClient {
             return Err(crate::error::SdkError::InvalidInput);
         }
         let local_state = Arc::clone(&self.local_state);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let mut state = local_state.write().await;
             state
                 .conversation_participants
@@ -2488,7 +2493,7 @@ impl MessagingClient {
             return Err(crate::error::SdkError::InvalidInput);
         }
         let local_state = Arc::clone(&self.local_state);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let mut state = local_state.write().await;
             if let Some(participants) = state
                 .conversation_participants
@@ -2511,7 +2516,7 @@ impl MessagingClient {
         let normalized_conversation_id = sanitize_conversation_id(&conversation_id)
             .ok_or(crate::error::SdkError::InvalidInput)?;
         let local_state = Arc::clone(&self.local_state);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let mut state = local_state.write().await;
             state
                 .conversation_participants
@@ -2529,7 +2534,7 @@ impl MessagingClient {
         }
         let local_state = Arc::clone(&self.local_state);
         let listener_holder = Arc::clone(&self.message_listener);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let mut state = local_state.write().await;
             state
                 .typing_state
@@ -2554,7 +2559,7 @@ impl MessagingClient {
             return Err(crate::error::SdkError::NotFound);
         }
         let local_state = Arc::clone(&self.local_state);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let mut state = local_state.write().await;
             state
                 .message_overrides
@@ -2575,7 +2580,7 @@ impl MessagingClient {
             return Err(crate::error::SdkError::InvalidInput);
         }
         let local_state = Arc::clone(&self.local_state);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let mut state = local_state.write().await;
             if let Some(entry) = state.message_overrides.get_mut(&normalized_message_id) {
                 entry.reactions.remove(&normalized_reaction);
@@ -2592,7 +2597,7 @@ impl MessagingClient {
             return Err(crate::error::SdkError::InvalidInput);
         }
         let local_state = Arc::clone(&self.local_state);
-        let mut reactions = RUNTIME.block_on(async move {
+        let mut reactions = self.executor().block_on(async move {
             let state = local_state.read().await;
             state
                 .message_overrides
@@ -2611,7 +2616,7 @@ impl MessagingClient {
             return Err(crate::error::SdkError::InvalidInput);
         }
         let local_state = Arc::clone(&self.local_state);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let mut state = local_state.write().await;
             state
                 .presence_by_user
@@ -2628,7 +2633,7 @@ impl MessagingClient {
             return Err(crate::error::SdkError::InvalidInput);
         }
         let local_state = Arc::clone(&self.local_state);
-        Ok(RUNTIME.block_on(async move {
+        Ok(self.executor().block_on(async move {
             let state = local_state.read().await;
             state
                 .presence_by_user
@@ -2642,7 +2647,7 @@ impl MessagingClient {
     /// Set auto reconnect
     pub fn set_auto_reconnect(&self, enabled: bool) {
         let local_state = Arc::clone(&self.local_state);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let mut state = local_state.write().await;
             state.settings.auto_reconnect = enabled;
             state.last_activity_at = now_millis();
@@ -2652,7 +2657,7 @@ impl MessagingClient {
     /// Get auto reconnect setting
     pub fn get_auto_reconnect(&self) -> bool {
         let local_state = Arc::clone(&self.local_state);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let state = local_state.read().await;
             state.settings.auto_reconnect
         })
@@ -2668,7 +2673,7 @@ impl MessagingClient {
             .saturating_mul(1000);
         let cutoff = now_millis().saturating_sub(retention_ms);
         let local_state = Arc::clone(&self.local_state);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let mut state = local_state.write().await;
             state.settings.message_retention_days = normalized_days;
             state
@@ -2685,7 +2690,7 @@ impl MessagingClient {
     /// Get message retention days
     pub fn get_message_retention_days(&self) -> u32 {
         let local_state = Arc::clone(&self.local_state);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let state = local_state.read().await;
             state.settings.message_retention_days
         })
@@ -2695,7 +2700,7 @@ impl MessagingClient {
     pub fn set_max_message_size(&self, max_size_bytes: u32) {
         let normalized = max_size_bytes.max(1);
         let local_state = Arc::clone(&self.local_state);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let mut state = local_state.write().await;
             state.settings.max_message_size = normalized;
             state.last_activity_at = now_millis();
@@ -2705,7 +2710,7 @@ impl MessagingClient {
     /// Get max message size
     pub fn get_max_message_size(&self) -> u32 {
         let local_state = Arc::clone(&self.local_state);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let state = local_state.read().await;
             state.settings.max_message_size
         })
@@ -2714,7 +2719,7 @@ impl MessagingClient {
     /// Get network statistics
     pub fn get_network_stats(&self) -> NetworkStats {
         let local_state = Arc::clone(&self.local_state);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let state = local_state.read().await;
             state.network.snapshot()
         })
@@ -2726,7 +2731,7 @@ impl MessagingClient {
             Ok(messages) => messages.len() as u32,
             Err(_) => {
                 let local_state = Arc::clone(&self.local_state);
-                RUNTIME.block_on(async move {
+                self.executor().block_on(async move {
                     let state = local_state.read().await;
                     state.local_messages.len() as u32
                 })
@@ -2737,7 +2742,7 @@ impl MessagingClient {
     /// Get last activity timestamp
     pub fn get_last_activity_timestamp(&self) -> u64 {
         let local_state = Arc::clone(&self.local_state);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let state = local_state.read().await;
             state.last_activity_at.max(state.network.last_activity_at)
         })
@@ -2746,7 +2751,7 @@ impl MessagingClient {
     /// Clear message history
     pub fn clear_message_history(&self) -> FfiResult<()> {
         let local_state = Arc::clone(&self.local_state);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let mut state = local_state.write().await;
             state.local_messages.clear();
             state.message_overrides.clear();
@@ -2761,7 +2766,7 @@ impl MessagingClient {
         let normalized_conversation_id = sanitize_conversation_id(&conversation_id)
             .ok_or(crate::error::SdkError::InvalidInput)?;
         let local_state = Arc::clone(&self.local_state);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let mut state = local_state.write().await;
             let remove_ids: HashSet<String> = state
                 .local_messages
@@ -2822,7 +2827,7 @@ impl MessagingClient {
         }
 
         let local_state = Arc::clone(&self.local_state);
-        RUNTIME.block_on(async move {
+        self.executor().block_on(async move {
             let mut state = local_state.write().await;
             for message in imported_messages {
                 state.local_messages.insert(message.id.clone(), message);
@@ -2837,6 +2842,40 @@ impl MessagingClient {
 mod tests {
     use super::*;
     use mp_sdk_core::errors::SdkError as CoreSessionError;
+
+    /// Messaging shares its authentication executor, while local P2P services own theirs.
+    #[cfg(feature = "p2p")]
+    #[test]
+    fn should_scope_messaging_and_p2p_to_their_instance_executors() {
+        let endpoint = "https://example.test".to_owned();
+        let auth = Arc::new(AuthManager::new(endpoint.clone()).unwrap());
+        let client = MessagingClient::new(endpoint, auth.clone()).unwrap();
+        let chat = crate::P2pChatService::new(1, 10, 100, None);
+        let discovery = crate::P2pDiscoveryService::new(1, 10, 100, None);
+        assert_eq!(client.executor().id(), auth.executor().id());
+        assert_ne!(client.executor().id(), chat.executor().id());
+        assert_ne!(chat.executor().id(), discovery.executor().id());
+
+        let worker = chat.executor().spawn(std::future::pending::<()>());
+        drop(chat);
+        assert!(discovery.executor().block_on(worker).unwrap_err().is_cancelled());
+        assert_eq!(
+            discovery.executor().block_on(discovery.executor().spawn(async { 42 })).unwrap(),
+            42
+        );
+    }
+
+    /// Stateless compatibility calls can run in a host task with no SDK runtime.
+    #[tokio::test]
+    async fn should_allow_unbound_message_compatibility_on_host_executor() {
+        let peer = FfiPeerId {
+            peer_type: FfiPeerType::Chat,
+            id: 100,
+            access_hash: 0,
+        };
+        let local_request = send_message_to_peer_impl(peer, "hello".into()).unwrap();
+        assert!(local_request.parse::<i64>().unwrap() > 0);
+    }
 
     #[test]
     fn test_message_conversion() {
