@@ -4,8 +4,10 @@
 //! It enables the core Rust SDK to be used from JavaScript and TypeScript in
 //! web browsers and Node.js environments.
 
+#[cfg(feature = "im")]
 use js_sys::Promise;
 use wasm_bindgen::prelude::*;
+#[cfg(feature = "im")]
 use wasm_bindgen_futures::JsFuture;
 
 // Import the `console.log` function from the `console` module
@@ -23,6 +25,7 @@ macro_rules! console_log {
 /// Maps the wasm `storage_path` onto IndexedDB stores. Browsers have no directories, so the
 /// storage-directory rule (D-SDK-FFI-01, `mp_sdk_core::storage_layout`) becomes a database
 /// name prefix `P`: messaging/app kv in `P`, updates in `P_updates` (file tasks `P_file_tasks`).
+#[cfg(feature = "im")]
 fn configure_app_kv_storage(core_cfg: &mut mp_sdk_core::SdkConfig, kv_db_name: &str) {
     #[cfg(target_arch = "wasm32")]
     {
@@ -44,6 +47,7 @@ fn configure_app_kv_storage(core_cfg: &mut mp_sdk_core::SdkConfig, kv_db_name: &
     }
 }
 
+#[cfg(feature = "im")]
 fn configure_core_storage_from_wasm_config(wasm_cfg: &SdkConfig) -> mp_sdk_core::SdkConfig {
     let mut core_cfg = mp_sdk_core::SdkConfig::new(wasm_cfg.api_endpoint());
     core_cfg.app_id = wasm_cfg.app_id();
@@ -58,45 +62,61 @@ fn configure_core_storage_from_wasm_config(wasm_cfg: &SdkConfig) -> mp_sdk_core:
     core_cfg
 }
 
-// The wasm `SdkClient` below wraps the upstream IM all-in-one client, so this crate needs `im`
-// until the `host` / `console-*` builds replace it (fork-plan §3, f6 group 7).
-#[cfg(not(feature = "im"))]
-compile_error!(
-    "mp-sdk-wasm currently requires feature `im`: its SdkClient wraps the IM client until the \
-     host / console-* builds land (f6 group 7)"
-);
+#[cfg(all(feature = "host", target_arch = "wasm32"))]
+mod host;
+#[cfg(all(feature = "host", target_arch = "wasm32"))]
+pub use host::*;
+#[cfg(all(any(feature = "im", feature = "host"), target_arch = "wasm32"))]
+mod device_signer;
 
-#[cfg(feature = "animation")]
+#[cfg(all(feature = "animation", feature = "im"))]
 mod animation;
+#[cfg(feature = "im")]
 mod auth;
+#[cfg(feature = "im")]
 mod callbacks;
+#[cfg(feature = "im")]
 mod compat;
+#[cfg(feature = "im")]
 mod config;
+#[cfg(feature = "im")]
 mod error;
+#[cfg(feature = "im")]
 mod file;
 #[cfg(feature = "im")]
 mod messaging;
 #[cfg(feature = "p2p")]
 mod p2p;
+#[cfg(feature = "im")]
 mod storage;
+#[cfg(feature = "im")]
 mod utils;
 
-#[cfg(feature = "animation")]
+#[cfg(all(feature = "animation", feature = "im"))]
 pub use animation::*;
+#[cfg(feature = "im")]
 pub use auth::*;
+#[cfg(feature = "im")]
 pub use callbacks::*;
+#[cfg(feature = "im")]
 pub use compat::*;
+#[cfg(feature = "im")]
 pub use config::*;
+#[cfg(feature = "im")]
 pub use error::*;
+#[cfg(feature = "im")]
 pub use file::*;
 #[cfg(feature = "im")]
 pub use messaging::*;
 #[cfg(feature = "p2p")]
 pub use p2p::*;
+#[cfg(feature = "im")]
 pub use storage::*;
+#[cfg(feature = "im")]
 pub use utils::*;
 
 /// Main SDK Client for WASM
+#[cfg(feature = "im")]
 #[wasm_bindgen]
 pub struct SdkClient {
     config: SdkConfig,
@@ -107,6 +127,7 @@ pub struct SdkClient {
     initialized: bool,
 }
 
+#[cfg(feature = "im")]
 #[wasm_bindgen]
 impl SdkClient {
     /// Create a new SDK client
@@ -472,6 +493,7 @@ mod tests {
         assert!(!info.is_null());
     }
 
+    #[cfg(feature = "im")]
     #[test]
     fn test_wasm_config_applies_file_transfer_connection_config_to_core() {
         let mut config = SdkConfig::new("https://api.example.com".to_string());

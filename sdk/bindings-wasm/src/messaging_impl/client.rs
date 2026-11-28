@@ -9,27 +9,19 @@ struct BrowserImDeviceSigner(send_wrapper::SendWrapper<js_sys::Function>);
 impl mp_sdk_core::im::credentials::ImDeviceSigner for BrowserImDeviceSigner {
     /// Accepts an immediate or asynchronous Ed25519 signature from the host.
     async fn sign(&self, input: &[u8]) -> mp_sdk_core::errors::Result<[u8; 64]> {
+        use crate::device_signer::{sign_device, SignatureError};
         use mp_sdk_core::errors::SdkError;
-        use wasm_bindgen::JsCast;
 
-        let unavailable = |_| SdkError::Network("platform IM device signing failed".into());
-        let malformed =
-            || SdkError::Auth("platform IM device signer must return a 64-byte Uint8Array".into());
-        let input = Uint8Array::from(input);
-        let returned = self
-            .0
-            .call1(&JsValue::UNDEFINED, &input)
-            .map_err(unavailable)?;
-        let value = wasm_bindgen_futures::JsFuture::from(Promise::resolve(&returned))
+        sign_device(&self.0, input)
             .await
-            .map_err(unavailable)?;
-        let bytes = value.dyn_into::<Uint8Array>().map_err(|_| malformed())?;
-        if bytes.length() != 64 {
-            return Err(malformed());
-        }
-        let mut signature = [0; 64];
-        bytes.copy_to(&mut signature);
-        Ok(signature)
+            .map_err(|error| match error {
+                SignatureError::Rejected => {
+                    SdkError::Network("platform IM device signing failed".into())
+                }
+                SignatureError::Malformed => SdkError::Auth(
+                    "platform IM device signer must return a 64-byte Uint8Array".into(),
+                ),
+            })
     }
 }
 

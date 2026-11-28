@@ -90,6 +90,7 @@
 ## 9. Web 平台壳（第 8–10 周，C2）
 
 - [ ] 9.1 在 `sdk/platforms/web`（`@mp/host-web`）实现 wasm `MpSdk` 加载、`registerExtModule`（不注册 MPP2P）、`registerApi` 交叉校验（经容器 `apis` 选项在 `openApp` 前注册，读 `this.appId`）；依赖：f6 任务 7.6（wasm `host` 构建）；验证：`wasm-pack test --headless --chrome` 与 vitest 通过
+  - F6 7.6 的 WASM 门面已通过 Chrome。`bridgeInvoke` 和 `bridgeSubscribe` 接受可信 `platformAppId` 参数。真实 WSS 用例验证错配返回 1302，绑定后回调送达就绪和票据结束事件。
 - [ ] 9.2 实现 `startMiniProgram`：宿主 GET 清单 URL（只带 `mt`、`lang`）取 `webBaseUrl` → `openApp({appId, path:"<entry>?__mpt=<T>", resourceBaseUrl})`；`action=uninstall` 只拒绝并清除 `dimina:manifest:<appId>`；验证：Playwright BR-08、BD-02 Web 部分通过
 - [ ] 9.3 Web 跑全部 bridge fixture；验证：headless Chrome 下 fixture 全绿
 

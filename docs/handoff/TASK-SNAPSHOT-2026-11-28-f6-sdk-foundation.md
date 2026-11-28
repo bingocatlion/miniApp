@@ -275,3 +275,10 @@
 - RED 在客户端仍认证时强制停止真实 WSS worker。Actix `stopped` 报无 Tokio reactor，等待 PG17 恢复快照超时。
 - GREEN 使用协议服务持有的 Tokio executor 执行断开清理，并跟踪已接收连接直到清理任务完成。HTTP 停止后主进程最多等五秒。合同在收尾后直接查到原恢复令牌对应的 PG17 行。 [问题记录](../bugfix/BugFix-20261128-im-gateway-shutdown-resume.md)
 - PG17 合同 20 项、WebSocket 单测 197 项通过。两组严格检查日志均无后台 panic。普通断线的恢复令牌兑换、五条消息补齐和桥就绪事件继续通过。
+
+## 2026-11-28 · 浏览器宿主 WASM 门面
+
+- RED 由 Chrome 调用新 `create` 入口，命中未实现桩。GREEN 构建 `--no-default-features --features host`，`wasm-pack test --headless --chrome` 两项通过。默认 WASM 产物继续供旧 Web IM 调用方使用。
+- `host,client-storage-indexeddb` 的生成产物通过 Chrome、真实 OAuth、PG17 和 WSS。分发接口用本地夹具发出票据。Chromium Web Crypto 完成设备挑战、Wire2 凭据证明两次签名。桥验证 appId 不匹配返回 1302 和原请求 ID，收取五个事件包，覆盖离线、首连同步与票据关闭 `end`。
+- 含旧 Web IM 的 Chrome 回归 132 项通过，1 项文件后端集成为既有忽略。旧 `MessagingClient` 的平台凭据签发、续期与推送登记另经真实 OAuth 和 PG17/WSS 验证。
+- F6 7.6 完成。F7 9.1 由 `@mp/host-web` 接入 dimina 生命周期与可信 appId。 [Web API 与示例](../detailed-design/sdk/bindings.md#5-webwasm-bindgen)

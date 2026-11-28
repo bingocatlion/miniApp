@@ -647,10 +647,22 @@ async fn should_open_and_close_bound_app_session_im_over_wss() {
     .await;
 }
 
+/// Exercises signed launches and ticket-scoped IM callbacks in the generated browser host.
+#[actix_web::test]
+#[ignore = "requires Chrome and a generated MP_TEST_WASM_HOST_PKG"]
+async fn should_emit_bound_im_readiness_in_a_browser_host() {
+    run_platform_wss_case(
+        "should_emit_bound_im_readiness_in_a_browser_host",
+        Some(BoundAppCase::BrowserHost),
+    )
+    .await;
+}
+
 /// Bounds the real-clock observation and the IM credential lifetime for an application fixture.
 #[derive(Clone, Copy)]
 enum BoundAppCase {
     Full,
+    BrowserHost,
     Resume,
     GatewayShutdown,
     Readiness {
@@ -772,7 +784,9 @@ async fn run_platform_wss_case(case: &str, bound_app: Option<BoundAppCase>) {
     );
     for line in String::from_utf8_lossy(&test.stdout)
         .lines()
-        .filter(|line| line.starts_with("G3_IM_RECEIPT "))
+        .filter(|line| {
+            line.starts_with("G3_IM_RECEIPT ") || line.starts_with("WASM_HOST_BRIDGE_RECEIPT ")
+        })
     {
         println!("{line}");
     }
@@ -835,10 +849,10 @@ async fn verify_g3_im_gate(
 }
 
 /// Runs the generated browser bindings against the same local platform Auth and gateway.
-async fn verify_browser_platform_credentials(
+async fn run_browser_platform_case(
     package: &std::ffi::OsStr,
     fixture: serde_json::Value,
-) -> i64 {
+) -> serde_json::Value {
     use std::{path::Path, process::Stdio, time::Duration};
     use tokio::io::AsyncWriteExt;
 
@@ -873,12 +887,7 @@ async fn verify_browser_platform_credentials(
         .lines()
         .find_map(|line| line.strip_prefix("WASM_PLATFORM_RESULT "))
         .expect("browser must report a credential result");
-    let result: serde_json::Value = serde_json::from_str(body).unwrap();
-    assert!(result["error"].is_null(), "{result}");
-    assert!(result["signatures"].as_i64().unwrap() >= 2);
-    let renewed = result["renewedExpiry"].as_i64().unwrap();
-    assert!(renewed > result["initialExpiry"].as_i64().unwrap());
-    renewed
+    serde_json::from_str(body).unwrap()
 }
 
 /// Builds the same isolated identity, Auth service and Wire2 gateway for both acceptance paths.
@@ -946,6 +955,9 @@ async fn exercise_bound_platform_credentials(
     let browser_package = (wss.is_some() && !app_session)
         .then(|| std::env::var_os("MP_TEST_WASM_IM_PLATFORM_PKG"))
         .flatten();
+    let browser_host_package = matches!(bound_app, Some(BoundAppCase::BrowserHost)).then(|| {
+        std::env::var_os("MP_TEST_WASM_HOST_PKG").expect("path to generated Web host bindings")
+    });
 
     struct FixturePushKey;
 
@@ -1367,7 +1379,7 @@ async fn exercise_bound_platform_credentials(
             return;
         }
         if let Some(package) = browser_package {
-            let confirmation = verify_browser_platform_credentials(
+            let result = run_browser_platform_case(
                 &package,
                 serde_json::json!({
                     "authOrigin": origin,
@@ -1380,6 +1392,10 @@ async fn exercise_bound_platform_credentials(
                 }),
             )
             .await;
+            assert!(result["error"].is_null(), "{result}");
+            assert!(result["signatures"].as_i64().unwrap() >= 2);
+            let confirmation = result["renewedExpiry"].as_i64().unwrap();
+            assert!(confirmation > result["initialExpiry"].as_i64().unwrap());
             #[derive(QueryableByName)]
             struct BrowserExpiry {
                 #[diesel(sql_type = BigInt)]
@@ -1411,6 +1427,36 @@ async fn exercise_bound_platform_credentials(
             return;
         }
         if let Some(config_secret) = host_config {
+            if let Some(package) = browser_host_package {
+                let result = run_browser_platform_case(
+                    &package,
+                    serde_json::json!({
+                        "scenario": "hostBridge",
+                        "authOrigin": origin,
+                        "certificate": wss.unwrap().join("cert.pem"),
+                        "appId": miniapp_id,
+                        "requestId": Uuid::now_v7(),
+                        "hostKey": config_secret.host_key,
+                        "hostSecret": config_secret.secret.as_str(),
+                        "hostUserToken": host_token.token.expose(),
+                        "wireAppRef": app_ref,
+                        "noisePrivateKey": hex::encode(noise_private),
+                        "signingPrivateKey": hex::encode(device_signer.to_bytes()),
+                        "signingPublicKey": hex::encode(device_signer.verifying_key().to_bytes()),
+                    }),
+                )
+                .await;
+                assert!(result["error"].is_null(), "{result}");
+                assert!(result["signatures"].as_i64().unwrap() >= 2);
+                assert!(result["packets"].as_i64().unwrap() >= 3);
+                println!("WASM_HOST_BRIDGE_RECEIPT {result}");
+                gateway.stop(false).await;
+                gateway_task.await.unwrap().unwrap();
+                socket_server.stop().await;
+                http_handle.stop(false).await;
+                http_task.await.unwrap().unwrap();
+                return;
+            }
             let bound_signer = Arc::new(AppImSigner::new(device_signer.clone()));
             let sdk = mp_sdk_core::MpSdkBuilder::new(mp_sdk_core::MpConfig {
                 host_key: config_secret.host_key,

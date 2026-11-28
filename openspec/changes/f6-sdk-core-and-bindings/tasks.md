@@ -96,9 +96,9 @@
   - 完成（2026-11-02）：`sdk/scripts/build-xcframework.sh` 重写为四个 target、从按 feature 过滤后的 UDL 生成 Swift、lipo 合并模拟器切片；产物为 `macos-arm64`、`ios-arm64`、`ios-arm64_x86_64-simulator` 三个切片；`swift build` 通过，`swift test` 39 个用例 0 失败（4 个为上游即跳过）。features 为 `native-tls,im,animation`（MpSdk 门面前 ffi 的 SdkClient 仍包 IM 客户端）。
 - [ ] 7.5 把 Dart 绑定迁到 f7 任务 4.1 建立的 `sdk/c-abi-core`（design D7），删除 UakWeb 专用导出；验证符号检查只含 `mp_sdk_ffi_` 前缀、`bindings-dart` 单测通过。依赖：f7 任务 4.1
   - 决定（2026-11-02）：迁到 `sdk/c-abi-core` 时删除 `sdk/bindings-ffi/src/dart_c_abi.rs` 的旧 C ABI，统一依赖 c-abi-core，避免 `mp_sdk_ffi_free_string` 等符号重名链接失败。
-- [ ] 7.6 wasm `host` 构建导出 `MpSdk.create / bridgeInvoke / bridgeSubscribe / prepareLaunch / verifyLaunchTicket / readiness / shutdown`；验证 `wasm-pack test --headless --chrome` 通过
+- [x] 7.6 wasm `host` 构建导出 `MpSdk.create / bridgeInvoke / bridgeSubscribe / prepareLaunch / verifyLaunchTicket / readiness / shutdown`；验证 `wasm-pack test --headless --chrome` 通过
   - 决定（2026-11-02）：Web 宿主带不带 IM 由 feature 控制：正式产物不含 IM（`indexeddb` 存储），带 IM 的构建只在 MVP5 显式开启；`sdk-fork-plan.md` §5 已改为两行。
-  - 进展（2026-11-02）：`wasm-pack build --release --target web` 成功（当前默认含 im、animation：13.8 MB，gzip 3.18 MB）；`wasm-pack test --headless --chrome` 跑 4 个测试文件 26 个用例全部通过。未完成：`MpSdk.create / bridgeInvoke / …` 导出依赖第 4 组门面。
+  - 完成（2026-11-28）：无 IM 的 `host` 产物通过 `wasm-pack test --headless --chrome` 的初始化、非法配置和关停合同。`host,client-storage-indexeddb` 产物在 Chrome、真实 OAuth 和 PG17/WSS 验证应用账号绑定、appId 不一致返回 1302、首连同步及票据结束事件。生成的 TypeScript 声明覆盖宿主端口、启动计划、就绪和回调。F7 9.1 继续跟踪 dimina 容器注册。
 - [ ] 7.7 wasm `console-dev/tenant/ops` 构建与字符串扫描（dev 不含 `/api/v1/admin`、`/api/v1/tenant`，tenant 不含 `/api/v1/admin`、`/api/v1/dev`）；验证 CS-10 / SC-04 扫描通过。交付给：f8 任务 10.1、10.4（消费方）
 - [ ] 7.8 native 产物（APK、xcframework、Dart 库）`strings` 扫描三个管理面路径零命中；验证 CI 扫描 job 绿
   - 进展（2026-11-02）：Android `libmp_sdk_ffi.so`、iOS 三个切片的 `libmp_sdk_ffi.a`、wasm 包的 `strings` 扫描三个管理面路径均为 0 命中（删除了上游 feed 兼容统计上报 `/api/v1/admin/metrics/feed-compat/report`）；Dart 库待第 7.5 后扫描；CI 扫描 job 待 CI 恢复。

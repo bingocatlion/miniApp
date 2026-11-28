@@ -272,22 +272,50 @@ JSON ⇄ `DMPMap` 统一用 `JSONSerialization` 转字典后 `DMPMap(dict)` / `m
 
 ## 5. Web（wasm-bindgen）
 
-`bindings-wasm` 拆两个入口 crate feature：`host`（宿主 Web 版：`file,media,store,request,updates,client-storage-indexeddb`）与 `console-*`（`console-sdk.md` §9）。宿主版导出：
+平台 Web 宿主使用 `mp-sdk-wasm` 的 `host` feature，包含启动和 `MPUpdate`，使用浏览器 IndexedDB。构建时显式传入 `--no-default-features --features host`。需要应用会话 IM 时使用 `--no-default-features --features host,client-storage-indexeddb`，该组合启用 `im` 并持久化发件箱。控制台构建规划见 `console-sdk.md` §9。
 
-```rust
-#[wasm_bindgen] pub struct MpSdk { inner: Rc<core::MpSdk> }
-#[wasm_bindgen] impl MpSdk {
-    #[wasm_bindgen(js_name = create)] pub fn create(config: JsValue, ports: JsValue) -> Promise;   // ports: {secureStorage, consentUi, pathResolver}
-    #[wasm_bindgen(js_name = bridgeInvoke)] pub fn bridge_invoke(&self, module: String, event: String, data_json: String) -> Promise;
-    #[wasm_bindgen(js_name = bridgeSubscribe)] pub fn bridge_subscribe(&self, module: String, ticket: String, cb: js_sys::Function) -> Result<WasmSubscription, JsValue>;
-    #[wasm_bindgen(js_name = prepareLaunch)] pub fn prepare_launch(&self, app_id: String) -> Promise;   // → LaunchPlan JSON
-    #[wasm_bindgen(js_name = verifyLaunchTicket)] pub fn verify_launch_ticket(&self, ticket: String, app_id: String) -> Result<(), JsValue>;
-    pub fn readiness(&self) -> JsValue;
-    pub fn shutdown(&self) -> Promise;
+```sh
+wasm-pack build sdk/bindings-wasm --target web --no-default-features --features host
+```
+
+macOS 上使用 LLVM `llvm-ar` 归档 `ring` 的 WASM 对象。若曾用 Apple `ar` 生成缓存，按构建记录清理该依赖后重试。 [构建记录](../../bugfix/BugFix-20261128-wasm-host-browser.md)
+
+`MpSdk.create` 接收 `HostConfiguration` 和 `HostDevicePorts`。由可信宿主提供 `hostKey`、`hostSecret`、`baseUrl`、`storageRoot`、`deviceId` 以及可选 `authIssuer`。`storageRoot` 是单段 IndexedDB 命名空间。`devicePublicKey` 是 32 字节 Ed25519 公钥。`signDevice` 接收待签字节，同步或异步返回 64 字节签名。签名回调可直接使用宿主保管的不可导出 `CryptoKey`。
+
+```ts
+import init, { MpSdk, type HostConfiguration } from './pkg/mp_sdk_wasm.js'
+
+export async function createHost(config: HostConfiguration, publicKey: Uint8Array, privateKey: CryptoKey) {
+  await init()
+  return MpSdk.create(config, {
+    devicePublicKey: publicKey,
+    async signDevice(input) {
+      return new Uint8Array(await crypto.subtle.sign('Ed25519', privateKey, input))
+    },
+  })
+}
+
+export async function watchLaunch(sdk: MpSdk, appId: string, rid: string, hostUserToken: string) {
+  const plan = await sdk.prepareLaunch(appId)
+  if (!plan.allowed || !plan.ticket) return
+
+  const ticket = plan.ticket
+  sdk.verifyLaunchTicket(ticket, appId)
+  const app = await sdk.bindApp(appId, ticket, hostUserToken)
+  const envelope = JSON.stringify({ __mp: { v: 1, appId, ticket, rid } })
+  await sdk.bridgeInvoke('MPUpdate', 'MPUpdate.watch', envelope, appId)
+  const subscription = sdk.bridgeSubscribe('MPUpdate', ticket, json => {
+    const packet = JSON.parse(json)
+    if (packet.type === 'event') renderReadiness(packet.payload.vector)
+    if (packet.type === 'end') subscription.free()
+  }, appId)
+  return { app, close: () => sdk.closeLaunchTicket(ticket, appId) }
 }
 ```
 
-[参: acp/sdk/bindings-wasm/src/callbacks.rs `WasmProgressCallback`] 的 `js_sys::Function` 包装复用于 `bridge_subscribe`。`@mp/host-web` 注册：
+`rid` 由宿主提供 UUIDv7。`bridgeInvoke` 返回 JSON 字符串，失败抛出桥协议结构化出参。`bridgeSubscribe` 的回调收到 `event` 和 `end` JSON 包。关闭容器时调用 `closeLaunchTicket`，提前停止接收时调用订阅的 `cancel()`。提供 `platformAppId` 时，应取自可信容器上下文。`shutdown()` 关闭当前 WASM 句柄及其回调。启用 IM 的构建接受 `im.wireAppRef` 和 32 字节 `im.noisePrivateKey`，绑定后可 `await app.connectIm()` 并通过 `app.readiness()` 或桥订阅观察同步。
+
+dimina 注册流程规划如下：
 
 ```ts
 // 启动：票据拼进 openApp 的 path（R28）；清单 data.webBaseUrl 由 dimina Web 自用（R30）
@@ -299,7 +327,7 @@ export async function startMiniProgram(appId: string, entry?: string) {
   container.openApp({ appId, path: `${entry ?? plan.entry_path}?__mpt=${plan.ticket}`, resourceBaseUrl: manifest.webBaseUrl, scene: 1001, destroy: true })
   return true
 }
-for (const m of sdk.readiness().modules) container.registerExtModule(m, ({ event, data, success, fail }) => {
+for (const m of ['MPUpdate']) container.registerExtModule(m, ({ event, data, success, fail }) => {
   if (event === 'onEvent') { const sub = sdk.bridgeSubscribe(m, tickets.lastWatched(m), (j: string) => success?.(JSON.parse(j))); return () => sub.cancel() }
   if (event.endsWith('.watch')) tickets.rememberWatch(m, data)
   sdk.bridgeInvoke(m, event, JSON.stringify(data ?? {})).then(j => success?.(JSON.parse(j)), e => fail?.(toBridgeFail(event, e)))

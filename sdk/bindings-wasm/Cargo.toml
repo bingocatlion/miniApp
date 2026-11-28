@@ -16,6 +16,8 @@ crate-type = ["cdylib", "rlib"]
 # final default `host` and adds `console-{dev,tenant,ops}` (f6 group 7, together with the
 # wasm SdkClient no longer wrapping the IM client).
 default = ["indexeddb", "js", "single-threaded", "client-storage-indexeddb", "im", "animation"]
+# Platform host facade and launch/bridge APIs, also usable without IM.
+host = ["mp-sdk-core/updates", "indexeddb", "dep:send_wrapper"]
 # Messaging client (core `im`): src/messaging.rs, src/messaging_impl/* and the IM SdkClient.
 im = ["mp-sdk-core/im", "dep:im-protocol", "dep:prost-reflect", "dep:send_wrapper"]
 # Animation player (core `animation`): src/animation.rs.
@@ -92,6 +94,39 @@ send_wrapper = { version = "0.6", optional = true }
 proptest = { version = "1.4" }
 # Paused-clock runtime for the hermetic connection property (SDK-FIX 3): retry/backoff sleeps advance virtually.
 tokio = { version = "1.0", features = ["rt", "time", "test-util"] }
+
+# Legacy browser contracts exercise surfaces available in the IM build.
+[[test]]
+name = "app_kv_integration_test"
+required-features = ["im", "indexeddb"]
+
+[[test]]
+name = "error_handling_unit_test"
+required-features = ["im"]
+
+[[test]]
+name = "progress_callback_integration_test"
+required-features = ["im"]
+
+[[test]]
+name = "progress_callback_unit_test"
+required-features = ["im"]
+
+[[test]]
+name = "storage_js_safe_ids_test"
+required-features = ["client-storage-indexeddb"]
+
+[[test]]
+name = "updates_indexeddb_holes_contract_test"
+required-features = ["im", "indexeddb"]
+
+[[test]]
+name = "web_integration_test"
+required-features = ["im"]
+
+[[test]]
+name = "host_bridge_test"
+required-features = ["host"]
 
 [package.metadata.wasm-pack.profile.release]
 wasm-opt = false

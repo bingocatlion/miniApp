@@ -63,6 +63,87 @@ try {
 }
 </script>`;
 
+const hostPage = String.raw`<!doctype html><meta charset="utf-8"><script type="module">
+const sleep = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds));
+const check = (condition, message) => { if (!condition) throw new Error(message); };
+let stage = 'load';
+try {
+  const wasm = await import('/mp_sdk_wasm.js');
+  await wasm.default();
+  const fixture = await (await fetch('/fixture')).json();
+  const fromHex = hex => Uint8Array.from(hex.match(/../g), byte => parseInt(byte, 16));
+  const signingKey = await crypto.subtle.importKey(
+    'pkcs8', fromHex('302e020100300506032b657004220420' + fixture.signingPrivateKey),
+    'Ed25519', false, ['sign'],
+  );
+  let signatures = 0;
+  stage = 'create';
+  const sdk = await wasm.MpSdk.create({
+    baseUrl: location.origin, hostKey: fixture.hostKey, hostSecret: fixture.hostSecret,
+    storageRoot: 'mp-sdk-host-fixture', deviceId: 'browser-host-device',
+    im: { wireAppRef: fixture.wireAppRef, noisePrivateKey: fromHex(fixture.noisePrivateKey) },
+  }, {
+    devicePublicKey: fromHex(fixture.signingPublicKey),
+    async signDevice(input) {
+      signatures++;
+      return new Uint8Array(await crypto.subtle.sign('Ed25519', signingKey, input));
+    },
+  });
+  check(sdk.readiness().foundation === 'ready', 'host foundation is not ready');
+  const { appId } = fixture;
+  stage = 'prepare';
+  const plan = await sdk.prepareLaunch(appId);
+  check(plan.allowed && plan.app_id === appId && plan.ticket, 'launch plan is incomplete');
+  sdk.verifyLaunchTicket(plan.ticket, appId);
+  stage = 'bind';
+  const bound = await sdk.bindApp(appId, plan.ticket, fixture.hostUserToken);
+  check(bound.readiness().account === 'authenticated', 'device account is not bound');
+  stage = 'watch';
+  const data = JSON.stringify({ __mp: { v: 1, appId, ticket: plan.ticket, rid: fixture.requestId } });
+  try {
+    await sdk.bridgeInvoke('MPUpdate', 'MPUpdate.watch', data, 'other-app');
+    throw new Error('bridge accepted a different container app ID');
+  } catch (error) {
+    check(error.code === 1302 && error.request_id === fixture.requestId,
+      'bridge must identify the mismatched app ID request');
+  }
+  const { sub } = JSON.parse(await sdk.bridgeInvoke('MPUpdate', 'MPUpdate.watch', data, appId));
+  const packets = [];
+  const subscription = sdk.bridgeSubscribe('MPUpdate', plan.ticket, event => packets.push(JSON.parse(event)), appId);
+  const waitFor = async predicate => {
+    const until = Date.now() + 6000;
+    do {
+      if (packets.some(predicate)) return;
+      await sleep(10);
+    } while (Date.now() < until);
+    throw new Error('missing bridge callback');
+  };
+  await waitFor(packet => packet.payload?.vector?.connection === 'offline');
+  stage = 'connect';
+  await bound.connectIm();
+  await waitFor(packet => packet.payload?.vector?.connection === 'online' && packet.payload?.vector?.im === 'caught_up');
+  check(bound.readiness().connection === 'online', 'bound IM is not online');
+  check(packets.every((packet, index) => packet.sub === sub && packet.seq === index + 1),
+    'watch ID and sequence must stay scoped to this subscription');
+  stage = 'close';
+  sdk.closeLaunchTicket(plan.ticket, appId);
+  await waitFor(packet => packet.type === 'end' && packet.sub === sub);
+  subscription.cancel();
+  subscription.free();
+  await sdk.shutdown();
+  try {
+    bound.readiness();
+    throw new Error('app session outlived the host');
+  } catch (error) {
+    check(error.code === 9010, 'closed host must reject with 9010');
+  }
+  check(signatures >= 2, 'device challenge and Wire2 proof must both be signed');
+  await fetch('/result', { method: 'POST', body: JSON.stringify({ signatures, packets: packets.length }) });
+} catch (error) {
+  await fetch('/result', { method: 'POST', body: JSON.stringify({ stage, code: error?.code, error: error?.message }) });
+}
+</script>`;
+
 const lines = createInterface({ input: process.stdin, crlfDelay: Infinity });
 const first = await lines[Symbol.asyncIterator]().next();
 lines.close();
@@ -78,30 +159,38 @@ const [javascript, wasm, certificateBytes] = await Promise.all([
 const spki = new X509Certificate(certificateBytes).publicKey.export({ type: 'spki', format: 'der' });
 const certificatePin = createHash('sha256').update(spki).digest('base64');
 const expiries = [];
+const hostBridge = fixture.scenario === 'hostBridge';
+const authPaths = new Set(['/oauth2/im:credentials']);
+if (hostBridge) {
+  for (const path of ['/v1/dist/device:register', '/v1/dist/launch:check',
+    '/oauth2/device:challenge', '/oauth2/device:session', '/oauth2/authorize', '/oauth2/token']) authPaths.add(path);
+}
+const authHeaders = ['authorization', 'content-type', 'x-device-session',
+  'x-sdk-version', 'x-wire2-device-key', 'x-wire2-device-proof', 'x-host-key',
+  'x-host-ts', 'x-host-sign', 'x-device-sign', 'x-device-ts', 'x-request-id'];
 let finish;
 const finished = new Promise(resolve => { finish = resolve; });
 const responses = new Map([
-  ['/', ['text/html; charset=utf-8', page]],
+  ['/', ['text/html; charset=utf-8', hostBridge ? hostPage : page]],
   ['/mp_sdk_wasm.js', ['text/javascript', javascript]],
   ['/mp_sdk_wasm_bg.wasm', ['application/wasm', wasm]],
 ]);
 
-// Forward only the production credential route. The browser uses it on the page's origin.
+// Only the selected scenario's auth routes share the page's origin.
 const server = http.createServer(async (request, response) => {
   try {
-    if (request.url === '/oauth2/im:credentials' && request.method === 'POST') {
+    if (authPaths.has(request.url) && request.method === 'POST') {
       const chunks = [];
       for await (const chunk of request) chunks.push(chunk);
       const headers = {};
-      for (const name of ['authorization', 'content-type', 'x-device-session',
-        'x-sdk-version', 'x-wire2-device-key', 'x-wire2-device-proof']) {
+      for (const name of authHeaders) {
         if (request.headers[name]) headers[name] = request.headers[name];
       }
       const upstream = await fetch(new URL(request.url, authOrigin), {
         method: 'POST', headers, body: Buffer.concat(chunks), redirect: 'error',
       });
       const body = await upstream.text();
-      if (upstream.ok) {
+      if (!hostBridge && upstream.ok) {
         const token = JSON.parse(body).data.protocol_token;
         const expiry = JSON.parse(Buffer.from(token.split('.')[1], 'base64url')).exp;
         expiries.push(expiry);

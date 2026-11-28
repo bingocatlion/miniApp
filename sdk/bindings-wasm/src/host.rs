@@ -1,0 +1,444 @@
+//! Browser bindings for the platform host SDK.
+
+use std::{
+    cell::RefCell,
+    future::Future,
+    rc::{Rc, Weak},
+    sync::Arc,
+};
+
+use js_sys::{Function, Reflect, Uint8Array};
+use mp_sdk_core::{
+    app_session::{AppSession, BindOptions},
+    device_session::DeviceSigner,
+    MpConfig, MpSdk as CoreSdk, MpSdkBuilder, SdkError,
+};
+use send_wrapper::SendWrapper;
+use serde::{Deserialize, Serialize};
+use tokio::sync::watch;
+use wasm_bindgen::{prelude::*, JsCast};
+
+use crate::device_signer::{sign_device, SignatureError};
+
+#[wasm_bindgen(typescript_custom_section)]
+const HOST_TYPES: &str = r#"
+export interface HostConfiguration {
+    hostKey: string;
+    hostSecret: string;
+    baseUrl: string;
+    authIssuer?: string;
+    storageRoot: string;
+    deviceId: string;
+    im?: { wireAppRef: string; noisePrivateKey: Uint8Array | number[] };
+}
+export interface HostDevicePorts {
+    devicePublicKey: Uint8Array;
+    signDevice(input: Uint8Array): Uint8Array | Promise<Uint8Array>;
+}
+export interface HostLaunchPlan {
+    allowed: boolean;
+    app_id?: string;
+    reason: string | null;
+    action: string | null;
+    ticket: string | null;
+    manifest_url: string | null;
+    entry_path: string | null;
+}
+export interface HostReadiness {
+    foundation: 'cold' | 'ready' | 'stopping' | 'stopped';
+    account: 'unbound' | 'binding' | 'authenticated' | 'reauth_required' | 'revoked';
+    connection: 'offline' | 'connecting' | 'online' | 'degraded';
+    im: 'disabled' | 'syncing' | 'caught_up' | 'recovering';
+    p2p: 'disabled' | 'stopped' | 'discovering' | 'running';
+    store: 'disabled' | 'ready' | 'migrating' | 'failed';
+    capabilities: string[];
+    contract_release_id: string | null;
+}
+"#;
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct HostConfig {
+    host_key: String,
+    host_secret: String,
+    base_url: String,
+    auth_issuer: Option<String>,
+    storage_root: String,
+    device_id: String,
+    im: Option<ImConfig>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ImConfig {
+    wire_app_ref: String,
+    noise_private_key: Vec<u8>,
+}
+
+struct HostDeviceSigner {
+    public_key: [u8; 32],
+    callback: SendWrapper<Function>,
+}
+
+#[async_trait::async_trait(?Send)]
+impl DeviceSigner for HostDeviceSigner {
+    /// Returns the key the browser enrolled with the platform.
+    fn public_key(&self) -> [u8; 32] {
+        self.public_key
+    }
+
+    /// Delegates signing to the browser's device key.
+    async fn sign(&self, input: &[u8]) -> mp_sdk_core::SdkResult<[u8; 64]> {
+        sign_device(&self.callback, input)
+            .await
+            .map_err(|error| match error {
+                SignatureError::Rejected => {
+                    SdkError::NetworkError("browser device signer rejected the request".into())
+                }
+                SignatureError::Malformed => SdkError::AuthenticationError(
+                    "browser device signer must return a 64-byte Uint8Array".into(),
+                ),
+            })
+    }
+}
+
+struct HostState {
+    sdk: RefCell<Option<Arc<CoreSdk>>>,
+    closed: watch::Sender<()>,
+}
+
+impl HostState {
+    /// Clones a live instance before invoking Rust operations or JavaScript callbacks.
+    fn sdk(&self) -> Result<Arc<CoreSdk>, JsValue> {
+        self.sdk.borrow().as_ref().cloned().ok_or_else(stopped)
+    }
+
+    /// Stops in-flight work when this handle shuts down.
+    async fn run<T, Fut>(&self, operation: impl FnOnce(Arc<CoreSdk>) -> Fut) -> Result<T, JsValue>
+    where
+        Fut: Future<Output = Result<T, JsValue>>,
+    {
+        let mut closed = self.closed.subscribe();
+        let sdk = self.sdk()?;
+        tokio::select! {
+            biased;
+            _ = closed.changed() => Err(stopped()),
+            result = operation(sdk) => result,
+        }
+    }
+
+    /// Releases the host handle and wakes its subscriptions.
+    fn close(&self) {
+        if self.sdk.borrow_mut().take().is_some() {
+            self.closed.send_replace(());
+        }
+    }
+}
+
+/// One platform host instance.
+#[wasm_bindgen]
+pub struct MpSdk {
+    state: Rc<HostState>,
+}
+
+#[wasm_bindgen]
+impl MpSdk {
+    /// Builds a browser host from configuration and device ports.
+    pub async fn create(
+        #[wasm_bindgen(unchecked_param_type = "HostConfiguration")] config: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "HostDevicePorts")] ports: JsValue,
+    ) -> Result<MpSdk, JsValue> {
+        let input: HostConfig = serde_wasm_bindgen::from_value(config)
+            .map_err(|_| failure(1001, "invalid host configuration"))?;
+        let config = MpConfig {
+            host_key: input.host_key,
+            host_secret: input.host_secret.into(),
+            base_url: input.base_url,
+            storage_root: input.storage_root.into(),
+        };
+        let public_key = Reflect::get(&ports, &"devicePublicKey".into())
+            .ok()
+            .and_then(|value| value.dyn_into::<Uint8Array>().ok())
+            .filter(|key| key.length() == 32)
+            .ok_or_else(|| failure(1001, "devicePublicKey must be a 32-byte Uint8Array"))?;
+        let callback = Reflect::get(&ports, &"signDevice".into())
+            .ok()
+            .and_then(|value| value.dyn_into::<Function>().ok())
+            .ok_or_else(|| failure(1001, "signDevice must be a function"))?;
+        let mut key = [0; 32];
+        public_key.copy_to(&mut key);
+        let signer = Arc::new(HostDeviceSigner {
+            public_key: key,
+            callback: SendWrapper::new(callback),
+        });
+        let mut builder = MpSdkBuilder::new(config).device(&input.device_id, "web", signer);
+        if let Some(issuer) = input.auth_issuer {
+            builder = builder.auth_issuer(issuer);
+        }
+        if let Some(im) = input.im {
+            builder = configure_im(builder, im)?;
+        }
+        let sdk = builder.build().await.map_err(sdk_failure)?;
+        Ok(Self {
+            state: Rc::new(HostState {
+                sdk: RefCell::new(Some(sdk)),
+                closed: watch::Sender::new(()),
+            }),
+        })
+    }
+
+    /// Performs the device registration and launch check for a mini-program.
+    #[wasm_bindgen(js_name = prepareLaunch, unchecked_return_type = "HostLaunchPlan")]
+    pub async fn prepare_launch(&self, app_id: String) -> Result<JsValue, JsValue> {
+        self.state
+            .run(|sdk| async move {
+                let plan = sdk.prepare_launch(&app_id).await.map_err(sdk_failure)?;
+                object(&plan)
+            })
+            .await
+    }
+
+    /// Verifies a ticket against this host and canonical application.
+    #[wasm_bindgen(js_name = verifyLaunchTicket)]
+    pub fn verify_launch_ticket(&self, ticket: &str, app_id: &str) -> Result<(), JsValue> {
+        self.state
+            .sdk()?
+            .verify_launch_ticket(ticket, app_id)
+            .map_err(sdk_failure)
+    }
+
+    /// Invalidates one launch when the host destroys its container.
+    #[wasm_bindgen(js_name = closeLaunchTicket)]
+    pub fn close_launch_ticket(&self, ticket: &str, app_id: &str) -> Result<(), JsValue> {
+        self.state
+            .sdk()?
+            .close_launch_ticket(ticket, app_id)
+            .map_err(sdk_failure)
+    }
+
+    /// Admits one ticket to the current device account.
+    #[wasm_bindgen(js_name = bindApp)]
+    pub async fn bind_app(
+        &self,
+        app_id: String,
+        ticket: String,
+        host_user_token: Option<String>,
+    ) -> Result<WasmAppSession, JsValue> {
+        let session = self
+            .state
+            .run(|sdk| async move {
+                sdk.bind_app(
+                    &app_id,
+                    BindOptions {
+                        launch_ticket: &ticket,
+                        host_user_token: host_user_token.as_deref(),
+                    },
+                )
+                .await
+                .map_err(sdk_failure)
+            })
+            .await?;
+        Ok(WasmAppSession {
+            session,
+            host: Rc::downgrade(&self.state),
+        })
+    }
+
+    /// Detaches the app account. An IM build clears its browser outbox if keep_data is false.
+    #[wasm_bindgen(js_name = unbindApp)]
+    pub async fn unbind_app(&self, app_id: String, keep_data: bool) -> Result<(), JsValue> {
+        self.state
+            .run(|sdk| async move {
+                sdk.unbind_app(&app_id, keep_data)
+                    .await
+                    .map_err(sdk_failure)
+            })
+            .await
+    }
+
+    /// Routes one JSON bridge call with its trusted container app ID if available.
+    #[wasm_bindgen(js_name = bridgeInvoke)]
+    pub async fn bridge_invoke(
+        &self,
+        module: &str,
+        event: &str,
+        data_json: &str,
+        platform_app_id: Option<String>,
+    ) -> Result<String, JsValue> {
+        self.state
+            .sdk()?
+            .bridge_invoke(module, event, data_json, platform_app_id.as_deref())
+            .map(|value| value.to_string())
+            .map_err(|error| bridge_failure(error, qualified_event(event)))
+    }
+
+    /// Applies one host callback to all readiness watches under the exact same ticket.
+    #[wasm_bindgen(js_name = bridgeSubscribe)]
+    pub fn bridge_subscribe(
+        &self,
+        module: &str,
+        ticket: &str,
+        #[wasm_bindgen(unchecked_param_type = "(eventJson: string) => void")] callback: Function,
+        platform_app_id: Option<String>,
+    ) -> Result<WasmSubscription, JsValue> {
+        let mut source = self
+            .state
+            .sdk()?
+            .bridge_subscribe(module, ticket, platform_app_id.as_deref())
+            .map_err(|error| bridge_failure(error, "MPUpdate.onEvent"))?;
+        let cancel = Box::new(source.cancellation());
+        let mut closed = self.state.closed.subscribe();
+        wasm_bindgen_futures::spawn_local(async move {
+            loop {
+                let event = tokio::select! {
+                    biased;
+                    _ = closed.changed() => break,
+                    event = source.next() => event,
+                };
+                let Some(event) = event else { break };
+                let Ok(message) = serde_json::to_string(&event) else {
+                    break;
+                };
+                if callback
+                    .call1(&JsValue::UNDEFINED, &message.into())
+                    .is_err()
+                {
+                    tracing::debug!("browser bridge callback failed");
+                    break;
+                }
+            }
+        });
+        Ok(WasmSubscription { cancel })
+    }
+
+    /// Returns the host foundation's current readiness.
+    #[wasm_bindgen(unchecked_return_type = "HostReadiness")]
+    pub fn readiness(&self) -> Result<JsValue, JsValue> {
+        object(&self.state.sdk()?.readiness())
+    }
+
+    /// Closes this browser handle and stops its callbacks.
+    pub async fn shutdown(&self) {
+        self.state.close();
+    }
+}
+
+impl Drop for MpSdk {
+    /// Stops event delivery when the host frees its SDK handle.
+    fn drop(&mut self) {
+        self.state.close();
+    }
+}
+
+/// A specific browser application's admitted launch ticket.
+#[wasm_bindgen]
+pub struct WasmAppSession {
+    session: AppSession,
+    host: Weak<HostState>,
+}
+
+#[wasm_bindgen]
+impl WasmAppSession {
+    /// Returns readiness for the admitted application.
+    #[wasm_bindgen(unchecked_return_type = "HostReadiness")]
+    pub fn readiness(&self) -> Result<JsValue, JsValue> {
+        let _sdk = self.host.upgrade().ok_or_else(stopped)?.sdk()?;
+        object(&self.session.readiness().map_err(sdk_failure)?)
+    }
+
+    /// Opens or resumes this application's authenticated IM connection.
+    #[cfg(feature = "im")]
+    #[wasm_bindgen(js_name = connectIm)]
+    pub async fn connect_im(&self) -> Result<(), JsValue> {
+        let host = self.host.upgrade().ok_or_else(stopped)?;
+        host.run(|_sdk| async { self.session.im().await.map(|_| ()).map_err(sdk_failure) })
+            .await
+    }
+}
+
+/// Cancellation handle retained by the browser's module callback.
+#[wasm_bindgen]
+pub struct WasmSubscription {
+    cancel: Box<dyn Fn()>,
+}
+
+#[wasm_bindgen]
+impl WasmSubscription {
+    /// Stops the callback and releases the container's watches. Repeated calls are safe.
+    pub fn cancel(&self) {
+        (self.cancel)();
+    }
+}
+
+impl Drop for WasmSubscription {
+    /// Frees watchers when the browser releases the callback handle.
+    fn drop(&mut self) {
+        self.cancel();
+    }
+}
+
+/// Configures application IM from the host's independent Noise device key.
+#[cfg(feature = "im")]
+fn configure_im(builder: MpSdkBuilder, im: ImConfig) -> Result<MpSdkBuilder, JsValue> {
+    let key: [u8; 32] = im
+        .noise_private_key
+        .try_into()
+        .map_err(|_| failure(1001, "noisePrivateKey must be 32 bytes"))?;
+    Ok(builder.im_wire2(&im.wire_app_ref, key))
+}
+
+/// Rejects IM settings in an artifact built without IM.
+#[cfg(not(feature = "im"))]
+fn configure_im(_builder: MpSdkBuilder, im: ImConfig) -> Result<MpSdkBuilder, JsValue> {
+    drop((im.wire_app_ref, im.noise_private_key));
+    Err(failure(9012, "IM is disabled"))
+}
+
+/// Serializes plain objects with the same field names as the Rust JSON bridge.
+fn object(value: &impl Serialize) -> Result<JsValue, JsValue> {
+    value
+        .serialize(&serde_wasm_bindgen::Serializer::json_compatible())
+        .map_err(|_| failure(1000, "could not serialize host response"))
+}
+
+/// Maps state errors without emitting raw configuration or host credentials.
+fn failure(code: i32, message: &str) -> JsValue {
+    serde_wasm_bindgen::to_value(&HostError { code, message }).unwrap_or(JsValue::NULL)
+}
+
+#[derive(Serialize)]
+struct HostError<'a> {
+    code: i32,
+    message: &'a str,
+}
+
+/// Preserves core platform error codes at the JS boundary.
+fn sdk_failure(error: SdkError) -> JsValue {
+    match error {
+        SdkError::NotInitialized => stopped(),
+        other => failure(other.error_code(), "platform host operation failed"),
+    }
+}
+
+/// Reports that a host handle has already been closed.
+fn stopped() -> JsValue {
+    failure(9010, "platform host is closed")
+}
+
+/// Uses only names from the Rust MPUpdate routes in the wire failure message.
+fn qualified_event(event: &str) -> &'static str {
+    match event {
+        "MPUpdate.watch" => "MPUpdate.watch",
+        "MPUpdate.unwatch" => "MPUpdate.unwatch",
+        "MPUpdate.__hello" => "MPUpdate.__hello",
+        "MPUpdate.getLaunchInfo" => "MPUpdate.getLaunchInfo",
+        "MPUpdate.track" => "MPUpdate.track",
+        "MPUpdate.flush" => "MPUpdate.flush",
+        _ => "MPBridge.unknown",
+    }
+}
+
+/// Serializes the bridge's stable, redacted failure envelope.
+fn bridge_failure(error: mp_sdk_core::bridge::BridgeError, event: &'static str) -> JsValue {
+    object(&error.to_failure_body(event)).unwrap_or_else(|error| error)
+}

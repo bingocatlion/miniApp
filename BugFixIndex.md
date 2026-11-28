@@ -255,3 +255,4 @@
 | 2026-11-28 | BF-20261128-36 | 网关排空后 Wire2 恢复位置被重置 | Wire2 SDK | 处理 GOAWAY 时先丢弃旧通道，重连无法读取其 PUSH 位置 | 真实 Noise 记录、累计 ACK、GOAWAY 后的 msg3 和恢复令牌轮换 | [详情](docs/bugfix/BugFix-20261128-im-resume-push-position.md) |
 | 2026-11-28 | BF-20261128-37 | 同一 AppSession 断线后丢失 Wire2 恢复状态 | Rust SDK、Wire2 | 关闭旧运行时清除令牌，重连续期按新凭据寿命计算 | 真实 WSS 断链、PG17 令牌兑换及临近到期续期 | [详情](docs/bugfix/BugFix-20261128-im-app-wire2-resume.md) |
 | 2026-11-28 | BF-20261128-38 | WSS worker 关闭时丢失 Wire2 恢复快照 | IM 网关关闭 | Actix 回调在 worker 运行时退出后调用 `tokio::spawn` | 真实 WSS 强制停止、协议运行时收尾及 PG17 恢复快照 | [详情](docs/bugfix/BugFix-20261128-im-gateway-shutdown-resume.md) |
+| 2026-11-28 | BF-20261128-39 | macOS Web 宿主链接缺少 `ring` 符号 | WebAssembly 构建 | Apple `ar` / `ranlib` 生成的归档未保留 WASM 对象 | LLVM 归档及 `wasm-pack` Chrome 合同 | [详情](docs/bugfix/BugFix-20261128-wasm-host-browser.md) |
