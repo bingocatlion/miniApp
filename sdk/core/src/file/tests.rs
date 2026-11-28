@@ -7469,6 +7469,80 @@ async fn test_reconcile_cache_index_removes_missing_index_and_orphan_files() {
     assert!(redb_sidecar_path.exists());
 }
 
+/// Cropping must let the executor release a delayed source read before publishing the derived image.
+#[cfg(unix)]
+#[tokio::test]
+async fn should_yield_while_reading_the_native_image_source() {
+    use image::ImageEncoder as _;
+    use std::io::Write as _;
+    use std::os::unix::ffi::OsStrExt as _;
+
+    let dir = tempdir().unwrap();
+    let root = dir.path().join("sdk-data");
+    let base = "https://api.example.com".to_string();
+    let auth = AuthManager::new(base.clone()).await.unwrap();
+    let file_client = FileClient::new(base, auth).await.unwrap();
+    let manager = FileManager::new_with_storage_options(
+        file_client,
+        Some(root.to_str().unwrap().to_owned()),
+        Some(crate::storage::StorageBackend::Rusqlite {
+            path: ":memory:".into(),
+        }),
+    )
+    .await
+    .unwrap();
+    let source = dir.path().join("delayed-image.png");
+    let fifo = std::ffi::CString::new(source.as_os_str().as_bytes()).unwrap();
+    // SAFETY: The C string is NUL-terminated and points into the test's temporary directory.
+    assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0);
+    manager
+        .upsert_disk_cache_index(&MediaFileCacheRecord {
+            file_id: "delayed-source".into(),
+            local_path: source.to_str().unwrap().to_owned(),
+            mime_type: Some("image/png".into()),
+            ..MediaFileCacheRecord::default()
+        })
+        .await
+        .unwrap();
+    let mut encoded = Vec::new();
+    image::codecs::png::PngEncoder::new(&mut encoded)
+        .write_image(&[255; 4 * 4 * 4], 4, 4, image::ColorType::Rgba8.into())
+        .unwrap();
+    let (started, reader_open) = tokio::sync::oneshot::channel();
+    let (release, wait) = std::sync::mpsc::channel();
+    let writer = std::thread::spawn(move || {
+        let mut writer = std::fs::OpenOptions::new()
+            .write(true)
+            .open(source)
+            .unwrap();
+        started.send(()).unwrap();
+        let _ = wait.recv_timeout(std::time::Duration::from_secs(2));
+        writer.write_all(&encoded).unwrap();
+    });
+
+    let mut crop = std::pin::pin!(manager.crop_cached_image("delayed-source", 2, 3));
+    tokio::select! {
+        biased;
+        completed = &mut crop => panic!("image crop waited for the read on the async executor: {completed:?}"),
+        ready = reader_open => ready.unwrap(),
+    }
+    assert!(
+        release.send(()).is_ok(),
+        "image crop blocked the async executor until the fallback released the read"
+    );
+    let output = crop.await.unwrap();
+    writer.join().unwrap();
+    let cropped = image::open(&output).unwrap();
+    assert_eq!((cropped.width(), cropped.height()), (2, 3));
+    let derived = manager
+        .get_disk_cache_entry("delayed-source__crop_2x3")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(derived.local_path, output);
+    assert_eq!(derived.mime_type.as_deref(), Some("image/png"));
+}
+
 #[tokio::test]
 async fn test_crop_cached_image_persists_derived_entry() {
     let dir = tempfile::tempdir().expect("tempdir");

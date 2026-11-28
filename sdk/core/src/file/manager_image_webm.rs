@@ -21,11 +21,45 @@ impl FileManager {
                 "target width/height must be greater than 0",
             ));
         }
+        self.edit_cached_image(file_id, move |cache_dir, file_id, source| {
+            Self::prepare_cropped_image(cache_dir, file_id, source, target_width, target_height)
+        })
+        .await
+    }
 
+    /// Runs image file access and codecs on a worker, then publishes bytes and index together.
+    #[cfg(not(target_arch = "wasm32"))]
+    async fn edit_cached_image(
+        &self,
+        file_id: &str,
+        edit: impl FnOnce(&Path, &str, &MediaFileCacheRecord) -> SdkResult<(MediaFileCacheRecord, Bytes)>
+            + Send
+            + 'static,
+    ) -> SdkResult<String> {
         let source_entry = self.get_disk_cache_entry(file_id).await?.ok_or_else(|| {
             SdkError::not_found(format!("source file not found in cache: {}", file_id))
         })?;
+        let file_id = file_id.to_owned();
+        let cache_dir = self.disk_cache_dir.clone();
+        let (record, encoded) =
+            tokio::task::spawn_blocking(move || edit(&cache_dir, &file_id, &source_entry))
+                .await
+                .map_err(|error| {
+                    SdkError::file_operation(format!("native image worker failed: {error}"))
+                })??;
+        self.write_indexed_disk_cache(&record, encoded).await?;
+        Ok(record.local_path)
+    }
 
+    /// Produces a center crop and its cache record on the caller's blocking worker.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn prepare_cropped_image(
+        cache_dir: &Path,
+        file_id: &str,
+        source_entry: &MediaFileCacheRecord,
+        target_width: u32,
+        target_height: u32,
+    ) -> SdkResult<(MediaFileCacheRecord, Bytes)> {
         let source_path = PathBuf::from(&source_entry.local_path);
         if !source_path.exists() {
             return Err(SdkError::not_found(format!(
@@ -88,8 +122,7 @@ impl FileManager {
             _ => "jpg",
         };
         let derived_path =
-            self.disk_cache_dir
-                .join(format!("{}.{}", Self::sanitize_file_id(&derived_id), ext));
+            cache_dir.join(format!("{}.{}", Self::sanitize_file_id(&derived_id), ext));
 
         let mut encoded = Vec::new();
         match fmt {
@@ -124,10 +157,6 @@ impl FileManager {
             }
         }
 
-        std::fs::write(&derived_path, &encoded).map_err(|e| {
-            SdkError::file_operation(format!("failed to persist cropped image: {}", e))
-        })?;
-
         let now = chrono::Utc::now().timestamp();
         let derived_record = MediaFileCacheRecord {
             file_id: derived_id.clone(),
@@ -155,8 +184,7 @@ impl FileManager {
             last_accessed_at: now,
             ..MediaFileCacheRecord::default()
         };
-        self.upsert_disk_cache_index(&derived_record).await?;
-        Ok(derived_record.local_path)
+        Ok((derived_record, Bytes::from(encoded)))
     }
 
     /// Compress cached PNG/JPG image and persist derived metadata.
@@ -165,9 +193,20 @@ impl FileManager {
     #[cfg(not(target_arch = "wasm32"))]
     pub async fn compress_cached_image(&self, file_id: &str, quality: u8) -> SdkResult<String> {
         let quality = quality.clamp(1, 100);
-        let source_entry = self.get_disk_cache_entry(file_id).await?.ok_or_else(|| {
-            SdkError::not_found(format!("source file not found in cache: {}", file_id))
-        })?;
+        self.edit_cached_image(file_id, move |cache_dir, file_id, source| {
+            Self::prepare_compressed_image(cache_dir, file_id, source, quality)
+        })
+        .await
+    }
+
+    /// Encodes a cached image and prepares its derivative record on a blocking worker.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn prepare_compressed_image(
+        cache_dir: &Path,
+        file_id: &str,
+        source_entry: &MediaFileCacheRecord,
+        quality: u8,
+    ) -> SdkResult<(MediaFileCacheRecord, Bytes)> {
         let source_path = PathBuf::from(&source_entry.local_path);
         if !source_path.exists() {
             return Err(SdkError::not_found(format!(
@@ -231,11 +270,7 @@ impl FileManager {
             "jpg"
         };
         let derived_path =
-            self.disk_cache_dir
-                .join(format!("{}.{}", Self::sanitize_file_id(&derived_id), ext));
-        std::fs::write(&derived_path, &encoded).map_err(|e| {
-            SdkError::file_operation(format!("failed to persist compressed image: {}", e))
-        })?;
+            cache_dir.join(format!("{}.{}", Self::sanitize_file_id(&derived_id), ext));
 
         let now = chrono::Utc::now().timestamp();
         let derived_record = MediaFileCacheRecord {
@@ -262,8 +297,7 @@ impl FileManager {
             last_accessed_at: now,
             ..MediaFileCacheRecord::default()
         };
-        self.upsert_disk_cache_index(&derived_record).await?;
-        Ok(derived_record.local_path)
+        Ok((derived_record, Bytes::from(encoded)))
     }
 
     /// Decode a cached VP9 WebM custom emoji to a PNG first frame.
