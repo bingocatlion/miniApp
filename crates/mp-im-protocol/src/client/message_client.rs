@@ -99,6 +99,16 @@ pub struct WireClientConfig {
     pub rekey: RekeyPolicy,
 }
 
+/// Single-use Wire2 recovery state bound to the previous verified identity and key pair.
+pub struct WireResumeState {
+    token: Zeroizing<Vec<u8>>,
+    push_seq: u64,
+    identity: (i64, String, String),
+    app_ref: String,
+    server_key: PinnedServerKey,
+    device_key: [u8; 32],
+}
+
 impl std::fmt::Debug for WireClientConfig {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("WireClientConfig")
@@ -502,24 +512,73 @@ where
     /// Retires this client's session when its owner permanently closes the transport.
     /// The proven device ID remains available for diagnostics and a new client can reuse its key.
     pub fn retire_transport(&self) {
-        let old_state = {
+        self.retire_transport_inner(false);
+    }
+
+    /// Retires a failed bearer and transfers any still-authorized envelope resume state.
+    pub fn retire_transport_for_reconnect(&self) -> Option<WireResumeState> {
+        self.retire_transport_inner(true)
+    }
+
+    /// Records the final receive position and closes the old client's authorization atomically.
+    fn retire_transport_inner(&self, recover: bool) -> Option<WireResumeState> {
+        let (old_state, resume) = {
             let mut state = self.state.write();
             if state.transport_closed {
-                return;
+                return None;
             }
             state.transport_closed = true;
             state.session_id = None;
-            self.session.lock().take();
+            self.detach_wire_session();
+            let token = self.resume_token.lock().take().map(Zeroizing::new);
+            let resume = if recover {
+                token
+                    .zip(self.envelope_cache_identity())
+                    .zip(self.config.wire.as_ref())
+                    .map(|((token, identity), wire)| WireResumeState {
+                        token,
+                        push_seq: *self.resume_point.lock(),
+                        identity,
+                        app_ref: wire.app_ref.clone(),
+                        server_key: wire.server_key,
+                        device_key: self.static_public_key(),
+                    })
+            } else {
+                None
+            };
             self.server_accept.lock().take();
             self.last_session.lock().take();
-            self.resume_token.lock().take();
             self.wire_auth.lock().take();
             self.close_envelope_cache();
-            std::mem::replace(&mut state.connection_state, ConnectionState::Disconnected)
+            let previous =
+                std::mem::replace(&mut state.connection_state, ConnectionState::Disconnected);
+            (previous, resume)
         };
         self.close_streams("transport closed");
         tracing::debug!("Wire2 session retired on transport close");
         self.notify_connection_state(old_state, ConnectionState::Disconnected);
+        resume
+    }
+
+    /// Offers a resume proof to a new, unstarted client only for the same verified binding.
+    pub fn offer_wire_resume(&self, resume: WireResumeState, account_ref: &str, device_ref: &str) {
+        let state = self.state.read();
+        if state.transport_closed || state.connection_state != ConnectionState::Disconnected {
+            return;
+        }
+        if self.app_id().ok() != Some(resume.identity.0)
+            || resume.identity.1 != account_ref
+            || resume.identity.2 != device_ref
+            || self.static_public_key() != resume.device_key
+            || !self.config.wire.as_ref().is_some_and(|wire| {
+                wire.app_ref == resume.app_ref && wire.server_key == resume.server_key
+            })
+        {
+            return;
+        }
+        let mut token = self.resume_token.lock();
+        *self.resume_point.lock() = resume.push_seq;
+        *token = Some(resume.token.to_vec());
     }
 
     /// Returns the identity of the current authenticated channel.
@@ -579,6 +638,20 @@ where
     /// Current single-use resume token (from the last SESSION AUTHENTICATED/RESUMED), if any.
     pub fn resume_token(&self) -> Option<Vec<u8>> {
         self.resume_token.lock().clone()
+    }
+
+    /// Returns the authorization lifetime confirmed on resume, measured from the server's msg2 clock.
+    pub fn resumed_session_lifetime(&self) -> Option<Duration> {
+        let expiry = self
+            .last_session
+            .lock()
+            .as_ref()
+            .filter(|(state, _)| *state == session_state::RESUMED)
+            .map(|(_, body)| body.session_expires_at_us)?;
+        let server_time = self.server_accept.lock().as_ref()?.server_time_us;
+        Some(Duration::from_micros(
+            expiry.saturating_sub(server_time).max(0) as u64,
+        ))
     }
 
     /// Register the WAKEUP observer (replaces a previous one).
@@ -1156,6 +1229,9 @@ where
             self.record_envelope_cache_identity(state, body.as_ref());
         }
         if let Some(body) = body {
+            if state == session_state::RESUMED {
+                *self.resume_point.lock() = body.replay_from_push_seq.saturating_sub(1);
+            }
             if matches!(state, session_state::AUTHENTICATED | session_state::RESUMED)
                 && !body.resume_token.is_empty()
             {
@@ -1268,7 +1344,8 @@ where
         let previous = self.session.lock().take();
         if let Some(handle) = previous {
             let push_seq = handle.session.lock().highest_push_seq();
-            *self.resume_point.lock() = push_seq;
+            let mut resume_point = self.resume_point.lock();
+            *resume_point = (*resume_point).max(push_seq);
         }
     }
 
@@ -1479,7 +1556,7 @@ where
         let (config, mut auth) = wire.handshake_config(self.static_private);
         if let Some(token) = self.resume_token.lock().take() {
             auth.resume_token = token;
-            auth.last_acked_push_seq = *self.resume_point.lock();
+            auth.last_acked_push_seq = std::mem::take(&mut *self.resume_point.lock());
         }
         let has_credentials = !auth.access_token.is_empty() || !auth.resume_token.is_empty();
         *self.last_session.lock() = None;
@@ -2450,6 +2527,35 @@ mod tests {
             Some(RESUME_2.to_vec()),
             "the token rotates on every resume"
         );
+    }
+
+    /// A replacement with a different account must authenticate without the previous token.
+    #[tokio::test]
+    async fn should_keep_transferred_resume_state_within_the_verified_account() {
+        let mut wire = wire_config();
+        wire.access_token = Some(VALID_TOKEN.into());
+        wire.capabilities.push(MESSAGE_ENVELOPE_V2.into());
+        let config = ClientConfig {
+            wire: Some(wire),
+            ..Default::default()
+        };
+        let make_client =
+            || client_with_capabilities(config.clone(), vec![MESSAGE_ENVELOPE_V2.into()]);
+        let (first, first_peer) = make_client();
+        first.set_app_id(42).unwrap();
+        first.start().await.unwrap();
+        let resume = first.retire_transport_for_reconnect().unwrap();
+        assert!(first.envelope_cache_identity().is_none());
+        assert!(first.resume_token().is_none());
+
+        let (replacement, mut peer) = make_client();
+        replacement.set_app_id(42).unwrap();
+        replacement.offer_wire_resume(resume, "acct_other", "dev_test");
+        replacement.start().await.unwrap();
+        let auth = peer.auths.recv().await.unwrap();
+        assert!(auth.resume_token.is_empty());
+        assert!(auth.access_token == VALID_TOKEN);
+        drop(first_peer);
     }
 
     /// An orderly server drain preserves acknowledged PUSH progress in the next msg3.

@@ -452,6 +452,8 @@ Rust 宿主需要显式选择加密模式时，可调用 `session.im_with_encryp
 
 连接认证后，SDK 为当前票据及已验证的 Wire2 账号和设备装配本地同步库。原生 SQLite 库在应用目录内，`unbind_app(app_id, false)` 清理该目录。并行票据各自拥有游标，同票据断开后再次调用 `session.im()` 从已提交的 PTS、QTS 与 SEQ 恢复。Web 构建沿用 WASM Updates 存储工厂。未启用 WASM SQLite 的构建使用内存存储。
 
+网络中断后，同一票据调用 `session.im()` 时，SDK 重新向 Auth 取凭据。应用、账号、设备和 Noise 密钥匹配时，新握手带上一次性的 Wire2 恢复令牌及 PUSH 位置。恢复成功后，首次续期以网关确认的旧会话到期时间为准。恢复令牌过期时，网关使用同次握手附带的新凭据认证。显式断开后的下一次调用走完整认证。
+
 `AppSession::readiness()` 分开报告连接和 IM 同步状态。连接认证后为 `Online`，当前连接首轮差量入库前为 `Syncing`，提交后为 `CaughtUp`。连接关闭后，同一票据重新获取 IM 运行时可以恢复同步。宿主可用 `catch_up()` 调度新一轮差量，用 `register_update_listener` 接收已提交的消息事件和差量事件，并用 `unregister_update_listener` 解除订阅。获得新运行时后重新注册监听器。
 
 `AppSession::subscribe_readiness()` 为当前绑定与启动票据提供就绪事件。宿主用 `current()` 读取初始快照，用 `next()` 等待不同的快照。事件序列化为 `{"kind":"readiness","vector":{…}}`，可用在 `MPUpdate.onEvent` 的 payload。相邻变化可以合并为最新快照。网络断开、重连和差量提交沿用同一票据的订阅。解绑、票据关闭或到期会唤醒等待，并返回该会话对应的失效错误。

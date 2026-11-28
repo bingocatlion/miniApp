@@ -651,10 +651,21 @@ async fn should_open_and_close_bound_app_session_im_over_wss() {
 #[derive(Clone, Copy)]
 enum BoundAppCase {
     Full,
+    Resume,
     Readiness {
         observation_secs: u64,
         credential_ttl_secs: i64,
     },
+}
+
+/// A lost bearer must reconnect through AppSession and redeem the detached Wire2 session.
+#[actix_web::test]
+async fn should_resume_bound_app_im_after_bearer_loss() {
+    run_platform_wss_case(
+        "should_resume_bound_app_im_after_bearer_loss",
+        Some(BoundAppCase::Resume),
+    )
+    .await;
 }
 
 /// A normal CI run exercises the same public readiness contract with an early renewal.
@@ -1185,10 +1196,18 @@ async fn exercise_bound_platform_credentials(
     } else {
         None
     };
+    let interrupted_link = if matches!(bound_app, Some(BoundAppCase::Resume)) {
+        Some(InterruptedWssLink::relay(&tls_gateway.as_ref().unwrap().0).await)
+    } else {
+        None
+    };
+    let endpoint = interrupted_link
+        .as_ref()
+        .map(|link| &link.endpoint)
+        .or_else(|| tls_gateway.as_ref().map(|(endpoint, _, _)| endpoint));
     let settings = ImCredentialSettings::new(
-        tls_gateway
-            .as_ref()
-            .map(|(endpoint, _, _)| endpoint.clone())
+        endpoint
+            .cloned()
             .unwrap_or_else(|| "wss://im.example.test/ws".to_string()),
         pinned.public,
         "production",
@@ -1197,6 +1216,7 @@ async fn exercise_bound_platform_credentials(
                 credential_ttl_secs,
                 ..
             }) => credential_ttl_secs,
+            Some(BoundAppCase::Resume) => 900,
             _ if wss.is_some() => 121,
             _ => 900,
         },
@@ -1443,6 +1463,16 @@ async fn exercise_bound_platform_credentials(
                 mp_sdk_core::readiness::ConnectionState::Online
             );
             wait_for_readiness_event(&mut events, Connection::Online, Im::CaughtUp).await;
+            if let Some(link) = &interrupted_link {
+                verify_bound_app_resume(&bound, &im, &mut events, link, &mut seed).await;
+                sdk.unbind_app(&miniapp_id, true).await.unwrap();
+                gateway.stop(false).await;
+                gateway_task.await.unwrap().unwrap();
+                socket_server.stop().await;
+                http_handle.stop(false).await;
+                http_task.await.unwrap().unwrap();
+                return;
+            }
             if let Some(BoundAppCase::Readiness {
                 observation_secs,
                 credential_ttl_secs,
@@ -2554,6 +2584,130 @@ async fn wait_for_readiness_event(
     })
     .await
     .expect("application subscriber received the expected readiness transition")
+}
+
+/// A raw TCP relay lets the fixture drop the active TLS connection without an SDK shutdown.
+struct InterruptedWssLink {
+    endpoint: String,
+    interrupt: tokio::sync::watch::Sender<()>,
+    task: tokio::task::JoinHandle<()>,
+}
+
+impl InterruptedWssLink {
+    /// Relays one client at a time while leaving the real gateway available for reconnection.
+    async fn relay(endpoint: &str) -> Self {
+        use tokio::net::{TcpListener, TcpStream};
+
+        let upstream = endpoint
+            .strip_prefix("wss://")
+            .unwrap()
+            .strip_suffix("/ws")
+            .unwrap()
+            .to_owned();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = format!("wss://{}/ws", listener.local_addr().unwrap());
+        let (interrupt, mut dropped) = tokio::sync::watch::channel(());
+        let task = tokio::spawn(async move {
+            while let Ok((mut client, _)) = listener.accept().await {
+                let mut remote = TcpStream::connect(&upstream).await.unwrap();
+                dropped.borrow_and_update();
+                tokio::select! {
+                    _ = dropped.changed() => {}
+                    _ = tokio::io::copy_bidirectional(&mut client, &mut remote) => {}
+                }
+            }
+        });
+        Self {
+            endpoint,
+            interrupt,
+            task,
+        }
+    }
+}
+
+impl Drop for InterruptedWssLink {
+    /// Closes the listener and any open relay when the fixture ends.
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+/// Reopens the same application binding and proves the original resume token was redeemed.
+async fn verify_bound_app_resume(
+    bound: &mp_sdk_core::app_session::AppSession,
+    im: &mp_sdk_core::im::app_runtime::AppImSession,
+    events: &mut mp_sdk_core::readiness::ReadinessSubscription,
+    link: &InterruptedWssLink,
+    conn: &mut PgConnection,
+) {
+    use mp_sdk_core::readiness::{ConnectionState, ImState};
+    use sha2::{Digest, Sha256};
+
+    #[derive(QueryableByName)]
+    struct ResumeExists {
+        #[diesel(sql_type = diesel::sql_types::Bool)]
+        found: bool,
+    }
+    let client = im.runtime().unwrap().client();
+    let identity = client.authenticated_account_device_refs().unwrap();
+    let old_channel = client.session_handle().unwrap();
+    let token_hash = Sha256::digest(client.resume_token().unwrap());
+    let saved = |conn: &mut PgConnection| {
+        diesel::sql_query(
+            "SELECT EXISTS (SELECT 1 FROM ab_im.wire2_resume_sessions WHERE token_hash = $1) AS found",
+        )
+        .bind::<diesel::sql_types::Binary, _>(token_hash.as_slice())
+        .get_result::<ResumeExists>(conn)
+        .unwrap()
+        .found
+    };
+    link.interrupt.send_replace(());
+    wait_for_readiness_event(events, ConnectionState::Offline, ImState::Recovering).await;
+    tokio::time::timeout(std::time::Duration::from_secs(3), async {
+        while !saved(conn) {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the gateway persisted the interrupted Wire2 session");
+    assert_eq!(
+        diesel::sql_query(
+            "UPDATE ab_im.wire2_resume_sessions
+             SET session_expires_at_us = (EXTRACT(EPOCH FROM clock_timestamp()) * 1000000)::bigint + 70000000
+             WHERE token_hash = $1",
+        )
+        .bind::<diesel::sql_types::Binary, _>(token_hash.as_slice())
+        .execute(conn)
+        .unwrap(),
+        1
+    );
+
+    let replacement = bound.im().await.unwrap();
+    let client = replacement.runtime().unwrap().client();
+    assert_eq!(
+        client.authenticated_account_device_refs().unwrap(),
+        identity
+    );
+    assert!(!std::sync::Arc::ptr_eq(
+        &client.session_handle().unwrap().session,
+        &old_channel.session
+    ));
+    assert!(
+        !saved(conn),
+        "same-ticket IM replacement must redeem the detached resume token"
+    );
+    wait_for_readiness_event(events, ConnectionState::Online, ImState::CaughtUp).await;
+    let mut renewed = replacement.subscribe_renewals();
+    let expiry = *tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        renewed.wait_for(Option::is_some),
+    )
+    .await
+    .expect("renewal uses the resumed session's near expiry, not the new bearer lifetime")
+    .unwrap();
+    assert!(
+        expiry.unwrap() > (chrono::Utc::now() + chrono::Duration::minutes(10)).timestamp_micros()
+    );
 }
 
 /// Watches the host-visible state and the same authenticated channel across renewal.

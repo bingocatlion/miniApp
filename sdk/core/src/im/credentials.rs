@@ -88,17 +88,18 @@ impl ImCredentialProvider {
         signer: impl ImDeviceSigner + 'static,
     ) -> Result<(ProtocolClientRuntime, watch::Receiver<Option<i64>>)> {
         let exchange = self.fixed_exchange(device_session, access_token, noise_private_key, signer);
-        self.connect_with_exchange(app_ref, exchange, None, None)
+        self.connect_with_exchange(app_ref, exchange, None, None, None)
             .await
     }
 
-    /// Opens a channel using the same credential source for the first handshake and renewals.
+    /// Opens a channel using the same credential source for the handshake and renewals.
     pub(crate) async fn connect_with_exchange(
         &self,
         app_ref: &str,
         exchange: impl Fn() -> CredentialExchange + Send + Sync + 'static,
         lifetime: Option<ReaderTask>,
         readiness: Option<watch::Sender<()>>,
+        previous: Option<&ProtocolClientRuntime>,
     ) -> Result<(ProtocolClientRuntime, watch::Receiver<Option<i64>>)> {
         if app_ref.trim().is_empty() {
             return Err(SdkError::Config(
@@ -124,6 +125,13 @@ impl ImCredentialProvider {
         let started = async {
             runtime.set_app_id(app_id)?;
             let client = runtime.client();
+            if let Some(resume) = previous.and_then(ProtocolClientRuntime::take_wire_resume) {
+                client.offer_wire_resume(
+                    resume,
+                    &format!("acct_{}", initial.user_id),
+                    &im_protocol::wire2::auth::device_ref(initial.device_id),
+                );
+            }
             client
                 .start()
                 .await
@@ -210,16 +218,25 @@ impl ImCredentialProvider {
     /// Starts one reader and hands each refresh to its original credential source.
     fn start_exchange_renewal(
         runtime: &ProtocolClientRuntime,
-        initial: ImCredentials,
+        mut initial: ImCredentials,
         exchange: impl Fn() -> CredentialExchange + Send + Sync + 'static,
         lifetime: Option<ReaderTask>,
     ) -> Result<watch::Receiver<Option<i64>>> {
         initial.require_connected_identity(runtime)?;
+        let first_delay = if let Some(lifetime) = runtime.client().resumed_session_lifetime() {
+            // Request start precedes msg2, so this also budgets for the handshake time.
+            initial.lifetime = initial.lifetime.min(lifetime);
+            initial
+                .remaining()
+                .saturating_sub(Duration::from_secs(RENEWAL_LEAD_SECONDS))
+        } else {
+            initial.renewal_delay()
+        };
         let connection = runtime.clone();
         let (confirmed, observer) = watch::channel(None);
         runtime.start_receive_loop_with(
             Box::pin(async move {
-                drive_renewal(&connection, initial, exchange, confirmed).await;
+                drive_renewal(&connection, initial, first_delay, exchange, confirmed).await;
             }),
             lifetime,
         )?;
@@ -509,6 +526,7 @@ impl ImCredentials {
 async fn drive_renewal<F>(
     runtime: &ProtocolClientRuntime,
     mut current: ImCredentials,
+    mut delay: Duration,
     exchange: impl Fn() -> F,
     confirmed: watch::Sender<Option<i64>>,
 ) where
@@ -516,7 +534,6 @@ async fn drive_renewal<F>(
 {
     const INITIAL_RETRY: Duration = Duration::from_secs(1);
     const MAX_RETRY: Duration = Duration::from_secs(15);
-    let mut delay = current.renewal_delay();
     let mut retry = INITIAL_RETRY;
     loop {
         crate::time::sleep(delay).await;

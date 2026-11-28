@@ -253,3 +253,4 @@
 | 2026-11-28 | BF-20261128-34 | 显式关闭传输后仍返回活动认证会话 | Wire2 SDK | 运行时关闭套接字并取消读循环时未推进协议状态 | 回环 Wire2 三次认证、显式关闭及已缓冲 SESSION | [详情](docs/bugfix/BugFix-20261128-im-device-disconnect-identity.md) |
 | 2026-11-28 | BF-20261128-35 | Web SDK 缺少平台设备凭据入口与自动续期接线 | IM WASM | 浏览器入口只接收宿主已取得的 Wire2 授权 | Chrome 签名边界、真实 Auth、WSS 续期与 PG17 恢复快照 | [详情](docs/bugfix/BugFix-20261128-im-wasm-platform-credentials.md) |
 | 2026-11-28 | BF-20261128-36 | 网关排空后 Wire2 恢复位置被重置 | Wire2 SDK | 处理 GOAWAY 时先丢弃旧通道，重连无法读取其 PUSH 位置 | 真实 Noise 记录、累计 ACK、GOAWAY 后的 msg3 和恢复令牌轮换 | [详情](docs/bugfix/BugFix-20261128-im-resume-push-position.md) |
+| 2026-11-28 | BF-20261128-37 | 同一 AppSession 断线后丢失 Wire2 恢复状态 | Rust SDK、Wire2 | 关闭旧运行时清除令牌，重连续期按新凭据寿命计算 | 真实 WSS 断链、PG17 令牌兑换及临近到期续期 | [详情](docs/bugfix/BugFix-20261128-im-app-wire2-resume.md) |

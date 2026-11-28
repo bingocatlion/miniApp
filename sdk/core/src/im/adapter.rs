@@ -11,6 +11,7 @@ use async_trait::async_trait;
 use tokio::sync::{mpsc, watch, Mutex, Notify};
 use tokio_util::sync::CancellationToken;
 
+use im_protocol::client::message_client::WireResumeState;
 use im_protocol::client::{
     ClientConfig, EnvelopePushHandler, InMemoryClientStorage, InMemoryStateManager, MessageClient,
     UpdateHandler,
@@ -210,6 +211,7 @@ pub struct ProtocolClientRuntime {
     envelope_push_overflow: Arc<AtomicBool>,
     reader_started: Arc<AtomicBool>,
     reader_stop: CancellationToken,
+    resume: Arc<ParkingMutex<Option<WireResumeState>>>,
 }
 
 /// Relays transport changes to the owning application without retaining its session.
@@ -420,6 +422,7 @@ impl ProtocolClientRuntime {
             envelope_push_overflow,
             reader_started: Arc::new(AtomicBool::new(false)),
             reader_stop: CancellationToken::new(),
+            resume: Arc::new(ParkingMutex::new(None)),
         })
     }
 
@@ -490,10 +493,28 @@ impl ProtocolClientRuntime {
 
     /// Stops the runtime reader, retires authenticated state and closes the bearer.
     pub async fn disconnect(&self) -> Result<()> {
-        self.reader_stop.cancel();
-        self.client.retire_transport();
+        self.close_bearer(false).await
+    }
+
+    /// Retires lost connections before waking the application to take their resume proof.
+    async fn close_bearer(&self, recover: bool) -> Result<()> {
+        {
+            let mut resume = self.resume.lock();
+            *resume = if recover {
+                self.client.retire_transport_for_reconnect()
+            } else {
+                self.client.retire_transport();
+                None
+            };
+            self.reader_stop.cancel();
+        }
         let mut manager = self.transport_manager.lock().await;
         manager.disconnect().await
+    }
+
+    /// Consumes the old proof only when the replacement bearer is ready for its handshake.
+    pub(crate) fn take_wire_resume(&self) -> Option<WireResumeState> {
+        self.resume.lock().take()
     }
 
     /// Reports explicit teardown to the owning application lifecycle.
@@ -587,26 +608,28 @@ impl ProtocolClientRuntime {
         let active = async {
             tokio::select! {
                 result = self.client.receive_loop() => {
-                    if let Err(error) = result {
-                        tracing::warn!(%error, "receive_loop stopped");
-                    }
+                    let Err(error) = result else { return false; };
+                    tracing::warn!(%error, "receive_loop stopped");
+                    true
                 }
-                () = self.drive_account_sync() => {}
-                () = self.drive_account_send_queue() => {}
-                () = self.drive_dialog_snapshots() => {}
-                () = self.drive_inbox_task(&self.inbox_confirmation_wakeup, InboxTask::Confirm) => {}
-                () = self.drive_inbox_task(&self.inbox_gap_wakeup, InboxTask::FillGap) => {}
-                () = companion => {}
+                () = self.drive_account_sync() => false,
+                () = self.drive_account_send_queue() => false,
+                () = self.drive_dialog_snapshots() => false,
+                () = self.drive_inbox_task(&self.inbox_confirmation_wakeup, InboxTask::Confirm) => false,
+                () = self.drive_inbox_task(&self.inbox_gap_wakeup, InboxTask::FillGap) => false,
+                () = companion => false,
             }
         };
         let close = tokio::select! {
             biased;
-            () = self.reader_stop.cancelled() => false,
-            () = lifetime => true,
-            () = active => guarded,
+            () = self.reader_stop.cancelled() => None,
+            () = lifetime => Some(false),
+            recover = active => guarded.then_some(recover),
         };
-        if close && self.disconnect().await.is_err() {
-            tracing::debug!("application IM transport already closing");
+        if let Some(recover) = close {
+            if self.close_bearer(recover).await.is_err() {
+                tracing::debug!("application IM transport already closing");
+            }
         }
         self.reader_started.store(false, Ordering::Release);
     }

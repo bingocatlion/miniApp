@@ -215,10 +215,12 @@ impl AppSession {
         let tokens = self.token_provider(&["im.session"])?;
         let _connect = slot.connect.lock().await;
         slot.lease.check()?;
-        if let Some(im) = &*slot.owned.lock() {
+        let previous = slot.owned.lock().clone();
+        if let Some(im) = &previous {
             if im.runtime().is_ok() {
                 return Ok(im.clone());
             }
+            im.runtime.reader_shutdown().cancelled().await;
         }
         let config = sdk.app_im.clone().ok_or_else(surface_disabled)?;
         let provider = ImCredentialProvider::new(sdk.auth_issuer().as_str())?;
@@ -244,6 +246,7 @@ impl AppSession {
                     }
                 })),
                 Some(slot.changed.clone()),
+                previous.as_ref().map(|im| &im.runtime),
             )
             .await?;
         let im = match attach_account(&sdk, self.namespace(), &slot, &runtime, renewals).await {
@@ -299,6 +302,7 @@ pub(crate) async fn unregister_device_on_host_logout(
             &config.app_ref,
             exchange,
             Some(Box::pin(close.cancelled_owned())),
+            None,
             None,
         )
         .await?;

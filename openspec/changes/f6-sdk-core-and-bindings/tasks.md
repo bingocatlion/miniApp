@@ -137,7 +137,8 @@
   - 2026-11-28 本地真实 OAuth、PG17 与 Wire2 长连用例耗时 1,202.98 秒并通过。900 秒凭据自动续期一次，其间每 5 秒检查会话对象、认证状态与心跳。
   - 应用会话的 `readiness().connection` 已通过实际 WSS 首连验证为 `Online`。宿主事件桥、消息追平及以应用会话为入口的预发长连继续跟踪。
   - Wire2 客户端处理服务端排空、底层读取失败及显式协议重连时，在释放旧通道前保存 PUSH 接收位置。真实 Noise 记录测试确认 32 个 PUSH 后重连在 msg3 使用位置 32 并接受轮换的恢复令牌。
-  - `AppSession` 本地 OAuth、PG17 与 WSS 合同完整观察 1,200 秒，240 次检查和就绪事件均保持 `Online/CaughtUp`。900 秒 IM 凭据在同一 Noise 通道续期一次，小程序访问令牌按期轮换，解绑关闭连接。短周期版本已加入 IM PostgreSQL CI。应用运行时断线后的 Wire2 恢复及 F5 6.2 预发回执继续跟踪。
+  - `AppSession` 本地 OAuth、PG17 与 WSS 合同完整观察 1,200 秒，240 次检查和就绪事件均保持 `Online/CaughtUp`。900 秒 IM 凭据在同一 Noise 通道续期一次，小程序访问令牌按期轮换，解绑关闭连接。短周期版本已加入 IM PostgreSQL CI。
+  - 同一票据在 WSS 断链后可重新取得 `AppSession.im()`。本地真实网关验收确认 PG17 恢复令牌被兑换、新 Noise 通道保留相同账号和设备，恢复会话仅剩 70 秒时立即进入续期，随后报告 `Online/CaughtUp`。F5 6.2 预发回执继续跟踪。
 - [x] 9.4 `ImClient.send` 持久发件箱 `imq::v1::{app_id}` 与 `client_message_id` 复用；验证断网发送 3 条恢复后各送达一次
   - 原生 Rust 应用会话支持在线发送和 SQLite 发件箱。本地 WSS 合同覆盖断线入队三条、重连后的持久回执、收件方按顺序收到一次及 UUIDv7 重复提交。
   - WASM 应用会话和 Web `MessagingClient` 接入 IndexedDB 发件箱。Chrome 与正式 Wire2 网关、PG17 验证断线入队三条、整页刷新后恢复、每条只提交一次、重复回执及账号隔离。
