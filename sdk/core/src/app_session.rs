@@ -671,7 +671,7 @@ impl MpSdk {
         if !self.bindings.remove(&namespace)? {
             self.set_account_state(AccountState::Unbound);
         }
-        self.tickets.revoke_selector(app_id)?;
+        self.tickets.revoke_selector(app_id, None)?;
 
         #[cfg(not(target_arch = "wasm32"))]
         if !keep_data {

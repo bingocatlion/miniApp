@@ -303,19 +303,39 @@ impl TicketBook {
         Ok(())
     }
 
-    /// Remove cached authorizations superseded by a denial for this app.
-    pub(crate) fn revoke_selector(&self, app_id: &str) -> SdkResult<()> {
+    /// Resolve a denied selector and revoke every affected live ticket under the same lock.
+    pub(crate) fn revoke_selector(
+        &self,
+        selector: &str,
+        cached_canonical: Option<&str>,
+    ) -> SdkResult<Option<String>> {
         let mut tickets = self.0.lock().map_err(|_| unavailable_ticket_book())?;
         let denied_apps: HashSet<_> = tickets
             .values()
-            .filter(|record| record.selector == app_id)
+            .filter(|record| record.selector == selector)
             .map(|record| record.policy.namespace.clone())
             .collect();
+        let canonical = [cached_canonical, Some(selector)]
+            .into_iter()
+            .flatten()
+            .find(|id| PublicIdKind::MiniApp.decode(id).is_some());
+        let resolved = canonical.or_else(|| {
+            let only = denied_apps
+                .iter()
+                .next()
+                .filter(|_| denied_apps.len() == 1)?;
+            Some(only.app_id())
+        });
         tickets.retain(|_, record| {
-            record.policy.namespace.app_id() != app_id
+            Some(record.policy.namespace.app_id()) != canonical
                 && !denied_apps.contains(&record.policy.namespace)
         });
-        Ok(())
+        drop(tickets);
+        tracing::debug!(
+            resolved = resolved.is_some(),
+            "revoked launch authorizations"
+        );
+        Ok(resolved.map(str::to_owned))
     }
 
     /// Validate a receipt and run a read of its authorization without copying the ticket.
@@ -467,8 +487,7 @@ impl MpSdk {
                         CachedGrant::Refused(refusal.clone()),
                     )
                     .await;
-                self.revoke_launch_selector(app_id, canonical.as_deref())?;
-                let app_id = canonical.filter(|id| PublicIdKind::MiniApp.decode(id).is_some());
+                let app_id = self.tickets.revoke_selector(app_id, canonical.as_deref())?;
                 return Ok(LaunchPlan {
                     app_id,
                     ..refusal.into_plan()
@@ -585,14 +604,6 @@ impl MpSdk {
         Err(error)
     }
 
-    /// Invalidates live authorizations for both the selector and its canonical application.
-    fn revoke_launch_selector(&self, selector: &str, canonical: Option<&str>) -> SdkResult<()> {
-        if let Some(app_id) = canonical.filter(|id| *id != selector) {
-            self.tickets.revoke_selector(app_id)?;
-        }
-        self.tickets.revoke_selector(selector)
-    }
-
     /// Recovers only a durable, eligible decision and issues a new local receipt for an allowance.
     async fn open_cached_launch(
         &self,
@@ -626,10 +637,10 @@ impl MpSdk {
             .ok_or_else(offline_unavailable)?
         {
             CachedGrant::Refused(refusal) => {
-                self.revoke_launch_selector(selector, Some(&canonical))?;
+                let app_id = self.tickets.revoke_selector(selector, Some(&canonical))?;
                 Ok(LaunchPlan {
                     from_cache: true,
-                    app_id: PublicIdKind::MiniApp.decode(&canonical).map(|_| canonical),
+                    app_id,
                     ..refusal.into_plan()
                 })
             }

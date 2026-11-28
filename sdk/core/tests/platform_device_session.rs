@@ -774,6 +774,57 @@ async fn should_keep_an_alias_denial_after_restart_and_isolate_device_cache() {
     );
 }
 
+/// Live receipts still identify the denied app when persisting the decision is unavailable.
+#[cfg(feature = "updates")]
+#[tokio::test]
+async fn should_resolve_a_denied_alias_from_live_tickets_when_cache_is_unavailable() {
+    let fixture = AppBindingFixture::new().await;
+    let alias = "demo_alias";
+    let first = fixture
+        .authorize_for_selector(alias, true, &[], None, None)
+        .await;
+    let second = fixture.authorize(false).await;
+    let cache_lock = std::fs::read_dir(fixture.sdk.storage_root())
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .find(|path| {
+            path.file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with("launch-cache-v1-")
+                && path
+                    .extension()
+                    .is_some_and(|extension| extension == "lock")
+        })
+        .unwrap();
+    std::fs::remove_file(&cache_lock).unwrap();
+    std::fs::create_dir(cache_lock).unwrap();
+
+    let (denied, _) = tokio::join!(
+        fixture.sdk.prepare_launch(alias),
+        exchange(
+            &fixture.server,
+            "/v1/dist/launch:check",
+            &fixture.host,
+            &fixture.signing_key,
+            json!({"allowed":false,"reason":"delisted","action":"uninstall","launch_ticket":null}),
+        )
+    );
+    let refusal = denied.unwrap().require_allowed().unwrap_err();
+    assert_eq!(refusal.details.action.as_deref(), Some("uninstall"));
+    assert_eq!(refusal.app_id.as_deref(), Some(fixture.app_id.as_str()));
+    for ticket in [first, second] {
+        assert_eq!(
+            fixture
+                .sdk
+                .verify_launch_ticket(&ticket, &fixture.app_id)
+                .unwrap_err()
+                .error_code(),
+            1302
+        );
+    }
+}
+
 /// An explicit host-key failure never falls back and invalidates positive offline grants.
 #[cfg(feature = "updates")]
 #[tokio::test]
