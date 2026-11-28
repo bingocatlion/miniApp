@@ -159,6 +159,7 @@ jobs:
             cargo test --locked -p mp-server --features im,redis-cache \
             --test p2p_peer_certificate_postgres_contract_test --test p2p_mailbox_postgres_test \
             --test im_platform_online_delivery_postgres_test --test im_runtime_readiness_postgres_contract_test \
+            --test im_platform_device_id_postgres_test \
             -- --nocapture --test-threads=1
       - name: Lint the full mp-server feature combination
         if: matrix.name == 'all'

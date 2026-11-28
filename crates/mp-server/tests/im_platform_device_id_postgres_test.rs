@@ -621,30 +621,71 @@ async fn should_issue_im_credentials_when_device_session_bound(
     #[case] user_access: bool,
     #[case] demo_user: Option<&str>,
 ) {
-    exercise_bound_platform_credentials(user_access, demo_user, false, None, false).await;
+    exercise_bound_platform_credentials(user_access, demo_user, false, None, None).await;
 }
 
 /// Exercises the release-length connection with a real clock and standard 900-second credentials.
 #[actix_web::test]
 #[ignore = "20-minute platform IM soak test"]
 async fn should_keep_platform_im_online_for_twenty_minutes() {
-    exercise_bound_platform_credentials(false, Some("sample-alice"), true, None, false).await;
+    exercise_bound_platform_credentials(false, Some("sample-alice"), true, None, None).await;
 }
 
 /// An SDK host connects to the exact trusted WSS address returned by the real Auth service.
 #[actix_web::test]
 async fn should_open_platform_im_at_issued_wss_endpoint() {
-    run_platform_wss_case("should_open_platform_im_at_issued_wss_endpoint", false).await;
+    run_platform_wss_case("should_open_platform_im_at_issued_wss_endpoint", None).await;
 }
 
 /// The app session obtains its own OAuth bearer and closes the authenticated socket on unbind.
 #[actix_web::test]
 async fn should_open_and_close_bound_app_session_im_over_wss() {
-    run_platform_wss_case("should_open_and_close_bound_app_session_im_over_wss", true).await;
+    run_platform_wss_case(
+        "should_open_and_close_bound_app_session_im_over_wss",
+        Some(BoundAppCase::Full),
+    )
+    .await;
+}
+
+/// Bounds the real-clock observation and the IM credential lifetime for an application fixture.
+#[derive(Clone, Copy)]
+enum BoundAppCase {
+    Full,
+    Readiness {
+        observation_secs: u64,
+        credential_ttl_secs: i64,
+    },
+}
+
+/// A normal CI run exercises the same public readiness contract with an early renewal.
+#[actix_web::test]
+async fn should_keep_bound_app_im_ready_during_credential_renewal() {
+    run_platform_wss_case(
+        "should_keep_bound_app_im_ready_during_credential_renewal",
+        Some(BoundAppCase::Readiness {
+            observation_secs: 5,
+            credential_ttl_secs: 121,
+        }),
+    )
+    .await;
+}
+
+/// Observes the public AppSession connection at the full G3 duration and release TTL.
+#[actix_web::test]
+#[ignore = "20-minute bound application IM readiness soak"]
+async fn should_keep_bound_app_im_ready_for_twenty_minutes() {
+    run_platform_wss_case(
+        "should_keep_bound_app_im_ready_for_twenty_minutes",
+        Some(BoundAppCase::Readiness {
+            observation_secs: 20 * 60,
+            credential_ttl_secs: 900,
+        }),
+    )
+    .await;
 }
 
 /// Trusts the generated fixture certificate only in the test process.
-async fn run_platform_wss_case(case: &str, app_session: bool) {
+async fn run_platform_wss_case(case: &str, bound_app: Option<BoundAppCase>) {
     const TLS_DIR_ENV: &str = "MP_TEST_IM_WSS_TLS_DIR";
     if let Some(dir) = std::env::var_os(TLS_DIR_ENV) {
         let directory = std::path::PathBuf::from(dir);
@@ -653,7 +694,7 @@ async fn run_platform_wss_case(case: &str, app_session: bool) {
             Some("sample-bob"),
             false,
             Some(&directory),
-            app_session,
+            bound_app,
         )
         .await;
         return;
@@ -683,13 +724,21 @@ async fn run_platform_wss_case(case: &str, app_session: bool) {
         "{}",
         String::from_utf8_lossy(&generated.stderr)
     );
-    let test = tokio::process::Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", case, "--nocapture"])
+    let mut command = tokio::process::Command::new(std::env::current_exe().unwrap());
+    command
+        .args(["--exact", case, "--nocapture", "--include-ignored"])
         .env(TLS_DIR_ENV, directory.path())
         .env("SSL_CERT_FILE", cert)
-        .output()
-        .await
-        .unwrap();
+        .kill_on_drop(true);
+    if matches!(bound_app, Some(BoundAppCase::Readiness { .. })) {
+        let status = command.status().await.unwrap();
+        assert!(
+            status.success(),
+            "bound IM readiness fixture exited with {status}"
+        );
+        return;
+    }
+    let test = command.output().await.unwrap();
     assert!(
         test.status.success(),
         "{}\n{}",
@@ -813,7 +862,7 @@ async fn exercise_bound_platform_credentials(
     demo_user: Option<&str>,
     soak: bool,
     wss: Option<&std::path::Path>,
-    app_session: bool,
+    bound_app: Option<BoundAppCase>,
 ) {
     use std::{collections::BTreeSet, sync::Arc};
 
@@ -868,6 +917,7 @@ async fn exercise_bound_platform_credentials(
         worker::{Clock, SystemClock},
     };
 
+    let app_session = bound_app.is_some();
     let browser_package = (wss.is_some() && !app_session)
         .then(|| std::env::var_os("MP_TEST_WASM_IM_PLATFORM_PKG"))
         .flatten();
@@ -965,7 +1015,9 @@ async fn exercise_bound_platform_credentials(
         .max_size(3)
         .build(PoolManager::new(restricted))
         .unwrap();
-    let live_clock = soak || browser_package.is_some();
+    let live_clock = soak
+        || browser_package.is_some()
+        || matches!(bound_app, Some(BoundAppCase::Readiness { .. }));
     let now = DateTime::from_timestamp(Utc::now().timestamp() + if live_clock { 0 } else { 5 }, 0)
         .unwrap();
     let started = now - Duration::seconds(2);
@@ -1140,7 +1192,14 @@ async fn exercise_bound_platform_credentials(
             .unwrap_or_else(|| "wss://im.example.test/ws".to_string()),
         pinned.public,
         "production",
-        if wss.is_some() { 121 } else { 900 },
+        match bound_app {
+            Some(BoundAppCase::Readiness {
+                credential_ttl_secs,
+                ..
+            }) => credential_ttl_secs,
+            _ if wss.is_some() => 121,
+            _ => 900,
+        },
     )
     .unwrap();
     let issuer = ImCredentialService::new(
@@ -1359,6 +1418,7 @@ async fn exercise_bound_platform_credentials(
                 9012
             );
             assert_eq!(events.current().unwrap(), initial);
+            let opening_started = std::time::Instant::now();
             let (im, opening) = tokio::join!(
                 bound.im_with_encryption(ImEncryption::Plain),
                 wait_for_readiness_event(&mut events, Connection::Connecting, Im::Syncing),
@@ -1383,6 +1443,38 @@ async fn exercise_bound_platform_credentials(
                 mp_sdk_core::readiness::ConnectionState::Online
             );
             wait_for_readiness_event(&mut events, Connection::Online, Im::CaughtUp).await;
+            if let Some(BoundAppCase::Readiness {
+                observation_secs,
+                credential_ttl_secs,
+            }) = bound_app
+            {
+                observe_bound_im_readiness(
+                    &bound,
+                    &im,
+                    &mut events,
+                    opening_started,
+                    observation_secs,
+                    credential_ttl_secs,
+                )
+                .await;
+                sdk.unbind_app(&miniapp_id, true).await.unwrap();
+                assert_eq!(events.next().await.unwrap_err().error_code(), 9010);
+                tokio::time::timeout(std::time::Duration::from_secs(5), async {
+                    while runtime.connection_state().await
+                        != mp_sdk_core::transport_manager::TransportState::Disconnected
+                    {
+                        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+                    }
+                })
+                .await
+                .expect("unbind must close the observed IM channel");
+                gateway.stop(false).await;
+                gateway_task.await.unwrap().unwrap();
+                socket_server.stop().await;
+                http_handle.stop(false).await;
+                http_task.await.unwrap().unwrap();
+                return;
+            }
             let client = runtime.client();
             let channel = client.session_handle().unwrap();
             let other = OpaqueToken::generate(TokenPrefix::AccessToken).unwrap();
@@ -2462,6 +2554,89 @@ async fn wait_for_readiness_event(
     })
     .await
     .expect("application subscriber received the expected readiness transition")
+}
+
+/// Watches the host-visible state and the same authenticated channel across renewal.
+async fn observe_bound_im_readiness(
+    bound: &mp_sdk_core::app_session::AppSession,
+    im: &mp_sdk_core::im::app_runtime::AppImSession,
+    events: &mut mp_sdk_core::readiness::ReadinessSubscription,
+    opening_started: std::time::Instant,
+    observation_secs: u64,
+    credential_ttl_secs: i64,
+) {
+    use mp_sdk_core::readiness::{ConnectionState, ImState, ReadinessEvent};
+    use std::{sync::Arc, time::Duration};
+
+    let runtime = im.runtime().unwrap();
+    let client = runtime.client();
+    let channel = client.session_handle().unwrap();
+    let tokens = bound.token_provider(&["im.session"]).unwrap();
+    let original_access = tokens.current().await.unwrap();
+    let mut renewals = im.subscribe_renewals();
+    let mut confirmed = Vec::new();
+    let mut observations = 0_u64;
+    let mut cadence = tokio::time::interval(Duration::from_secs(5));
+    cadence.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let started = tokio::time::Instant::now();
+    let deadline = started + Duration::from_secs(observation_secs);
+    loop {
+        tokio::select! {
+            _ = tokio::time::sleep_until(deadline) => break,
+            event = events.next() => {
+                let ReadinessEvent::Readiness { vector } = event.expect("application readiness subscription closed");
+                assert_eq!((vector.connection, vector.im), (ConnectionState::Online, ImState::CaughtUp));
+            }
+            _ = cadence.tick() => {
+                let vector = bound.readiness().unwrap();
+                assert_eq!((vector.connection, vector.im), (ConnectionState::Online, ImState::CaughtUp));
+                assert_eq!(runtime.connection_state().await, mp_sdk_core::transport_manager::TransportState::Connected);
+                assert!(Arc::ptr_eq(&channel.session, &client.session_handle().unwrap().session));
+                assert!(!client.is_pong_timeout(), "Wire2 heartbeat was not answered");
+                client.send_ping().await.unwrap();
+                observations += 1;
+                if observation_secs >= 60 && observations % 12 == 0 {
+                    println!("BOUND_IM_READINESS elapsed_secs={} observations={observations} renewals={}", started.elapsed().as_secs(), confirmed.len());
+                }
+            }
+            changed = renewals.changed() => {
+                changed.expect("application IM renewal stopped");
+                let expiry = (*renewals.borrow_and_update()).expect("gateway confirmed a new expiry");
+                let earliest = Duration::from_secs((credential_ttl_secs - 121).max(0) as u64);
+                assert!(opening_started.elapsed() >= earliest);
+                assert!(expiry > chrono::Utc::now().timestamp_micros());
+                let vector = events.current().unwrap();
+                assert_eq!((vector.connection, vector.im), (ConnectionState::Online, ImState::CaughtUp));
+                assert!(Arc::ptr_eq(&channel.session, &client.session_handle().unwrap().session));
+                confirmed.push(expiry);
+            }
+        }
+    }
+    let vector = bound.readiness().unwrap();
+    assert_eq!(
+        (vector.connection, vector.im),
+        (ConnectionState::Online, ImState::CaughtUp)
+    );
+    assert!(confirmed
+        .last()
+        .is_some_and(|&expiry| expiry > chrono::Utc::now().timestamp_micros()));
+    if credential_ttl_secs == 900 {
+        assert_eq!(
+            confirmed.len(),
+            1,
+            "the release-length window crosses one scheduled renewal"
+        );
+        assert!(tokens.current().await.unwrap().access_token() != original_access.access_token());
+    }
+    assert!(Arc::ptr_eq(
+        &channel.session,
+        &client.session_handle().unwrap().session
+    ));
+    println!(
+        "BOUND_IM_READINESS_PASS observed_secs={} observations={observations} renewals={}",
+        started.elapsed().as_secs(),
+        confirmed.len()
+    );
 }
 
 /// Exchanges PLAIN messages with real delivery, then recovers five offline updates from disk.

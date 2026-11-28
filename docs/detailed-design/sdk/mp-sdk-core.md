@@ -463,6 +463,15 @@ let event = readiness.next().await?;
 let payload = serde_json::to_value(event)?;
 ```
 
+长连合同从公开的 `AppSession::im()` 打开真实 WSS。应用就绪事件与每 5 秒的读取均应保持 `Online/CaughtUp`。测试核对原 Noise 会话、Wire2 心跳，以及网关确认的续期时间。标准凭据使用 900 秒 TTL，长连窗口覆盖自动轮换 `mpat_` 的时点。
+
+```sh
+cargo test --locked -p mp-server --no-default-features \
+  --features diesel-backend,protocol-storage-postgres,im,redis-cache \
+  --test im_platform_device_id_postgres_test \
+  should_keep_bound_app_im_ready_for_twenty_minutes -- --ignored --exact --nocapture
+```
+
 `send` 使用在线 Wire2 v2 批量发送，调用方为每条消息提供非零 `random_id`，重试同一消息时复用该 ID。密封消息返回 9012。`history` 读取 PLAIN 私聊的本地覆盖区间，缺页时向网关取回。
 
 ```rust,ignore

@@ -241,3 +241,8 @@
 
 - RED 在累计确认 32 个 PUSH 后收到 `GOAWAY(SERVER_DRAINING)`，下一次 msg3 上报 0。通道分离现先记录 PUSH 接收位置。服务端排空、底层读取失败及显式协议重连复用该操作。
 - GREEN 验证真实 Noise 记录中的累计 ACK、重连 msg3 上报 32 和恢复令牌轮换。协议客户端 263 项、原生 IM SDK 1,316 项通过。 [问题记录](../bugfix/BugFix-20261128-im-resume-push-position.md)
+
+## 2026-11-28 · 应用公开 IM 就绪态长连
+
+- `AppSession` 通过本地真实 OAuth、PG17 与 WSS 首连并观察 1,200 秒。240 次检查、公开就绪订阅及续期回执均为 `Online/CaughtUp`。900 秒凭据在原 Noise 通道上续期一次，读取到轮换的小程序访问令牌。解绑后就绪订阅返回 9010，WSS 连接关闭。用例总耗时 1,201.15 秒。
+- 短周期 CI 合同使用 121 秒凭据触发提前续期。PG17 合同 18 项和 CI 配置测试 6 项通过。F6 9.3 继续跟踪应用运行时断线恢复与 F5 6.2 预发回执。 [运行命令](../detailed-design/sdk/mp-sdk-core.md#rust-应用消息与断线恢复)
