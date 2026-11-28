@@ -468,9 +468,25 @@ impl FileManager {
             .filter(|value| !value.is_empty())
             .unwrap_or(local_file_id.as_str())
             .to_string();
-        let child = self
-            .enqueue_upload_file(Bytes::from(cache_bytes), &filename)
-            .await?;
+        if record.md5.as_deref().is_some_and(|expected| {
+            !expected.eq_ignore_ascii_case(&format!("{:x}", md5::compute(&cache_bytes)))
+        }) {
+            return Err(SdkError::file_operation("cached upload content changed"));
+        }
+        let retained = if let Some(task_id) = stale_child_task_id.as_deref() {
+            self.transfer_queue
+                .resume_cached_upload(task_id, &cache_bytes, &filename)
+                .await?
+        } else {
+            None
+        };
+        let child = match retained {
+            Some(child) => child,
+            None => {
+                self.enqueue_upload_file(Bytes::from(cache_bytes), &filename)
+                    .await?
+            }
+        };
         if stale_child_task_id.as_deref() != Some(child.task_id.as_str()) {
             if let Some(stale_child_task_id) = stale_child_task_id {
                 let _ = self.remove_transfer(&stale_child_task_id).await;
@@ -1119,8 +1135,17 @@ impl FileManager {
         transfer_queue: FileTransferQueue,
         resource_task_id: String,
     ) -> SdkResult<()> {
+        let mut previous_child = None;
         loop {
             let stored = require_file_resource_task(store.as_ref(), &resource_task_id).await?;
+            if matches!(
+                stored.status,
+                FileResourceTaskStatus::Completed
+                    | FileResourceTaskStatus::Cancelled
+                    | FileResourceTaskStatus::Failed
+            ) {
+                return Ok(());
+            }
             let mut task = stored.clone();
             let Some(child_task_id) = task.child_transfer_task_id.clone() else {
                 task.status = FileResourceTaskStatus::Failed;
@@ -1131,6 +1156,11 @@ impl FileManager {
                 return Ok(());
             };
             let child = transfer_queue.get_task(&child_task_id).await?;
+            if previous_child.as_ref() == Some(&child) {
+                crate::time::sleep(std::time::Duration::from_millis(25)).await;
+                continue;
+            }
+            previous_child = Some(child.clone());
             task.transferred_bytes = child.transferred_bytes;
             task.total_bytes = child.total_bytes;
             task.status = match child.status {

@@ -326,7 +326,7 @@ impl FileTransferRequest {
 }
 
 /// Public task snapshot returned by queue APIs.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct FileTransferTask {
     pub task_id: String,
     pub kind: FileTransferKind,
@@ -1114,6 +1114,70 @@ impl FileTransferQueue {
         }
         self.inner.notify.notify_waiters();
         Ok(())
+    }
+
+    /// Reattaches trusted cached bytes to a restored upload without creating a new queue entry.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) async fn resume_cached_upload(
+        &self,
+        task_id: &str,
+        bytes: &[u8],
+        filename: &str,
+    ) -> SdkResult<Option<FileTransferTask>> {
+        let mut state = self.inner.state.lock().await;
+        let Some(mut task) = state.tasks.get(task_id).cloned() else {
+            return Ok(None);
+        };
+        if task.kind != FileTransferKind::Upload {
+            return Err(SdkError::invalid_input(
+                "cached upload refers to a different transfer kind",
+            ));
+        }
+        if matches!(
+            task.status,
+            FileTransferStatus::Pending | FileTransferStatus::Running
+        ) {
+            return Ok(Some(task));
+        }
+        if !matches!(
+            task.status,
+            FileTransferStatus::Paused | FileTransferStatus::Pausing
+        ) {
+            return Ok(None);
+        }
+        if task.total_bytes != bytes.len() as u64 {
+            return Err(SdkError::file_operation("cached upload length changed"));
+        }
+        if state.requests.contains_key(task_id) {
+            drop(state);
+            self.resume_task(task_id).await?;
+            return self.get_task(task_id).await.map(Some);
+        }
+        let request = FileTransferRequest::upload_bytes(bytes.to_vec(), filename.to_owned());
+        task.status = FileTransferStatus::Pending;
+        task.error_message = None;
+        task.failure_code = None;
+        task.touch();
+        self.inner.task_store.save_task(task.clone()).await?;
+
+        let attempt_id = Self::allocate_attempt_id(&mut state);
+        state.requests.insert(
+            task_id.to_owned(),
+            QueuedTransfer {
+                request,
+                control: Arc::new(TransferControl::new(
+                    task_id.to_owned(),
+                    attempt_id,
+                    self.clone(),
+                )),
+            },
+        );
+        state.tasks.insert(task_id.to_owned(), task.clone());
+        Self::push_pending(&mut state, FileTransferKind::Upload, task_id.to_owned());
+        drop(state);
+        self.inner.notify.notify_waiters();
+        tracing::debug!(task_id, "restored cached upload request");
+        Ok(Some(task))
     }
 
     /// Cancel a transfer task.

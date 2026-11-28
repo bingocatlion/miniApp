@@ -670,6 +670,8 @@ Rust 宿主在 `prepare_launch` 取得计划后调用 `LaunchPlan::require_allow
 
 Rust `FileManager` 以应用作用域打开传输任务存储。单队列最多保留 50 个未完成上传，计入排队、运行、暂停及正在暂停或取消的任务。终态任务可保留在历史中。新入队或重试遇到上限返回 `9017`。入队、重试与取消待执行任务先保存状态，再发布队列变更。重开存储时，恢复为暂停的未完成任务继续占用名额。
 
+原生宿主使用 `resume_file_resource_task` 恢复缓存文件上传。SDK 检查本地缓存内容和记录长度，通过原有的子任务 ID 找回已存的分片会话。已有 ETag 的分片继续复用，恢复沿用原任务名额。旧实例观察到的相同暂停快照不会覆盖新进度。
+
 原生宿主可以按 `SdkError::error_code()` 识别 `FileManager::enqueue_upload_file` 的限额错误。
 
 ```rust

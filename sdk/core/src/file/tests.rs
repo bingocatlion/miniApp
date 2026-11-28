@@ -1253,6 +1253,10 @@ async fn test_file_resource_task_store_restores_from_sdk_storage() {
     )
     .await
     .expect("file manager");
+    manager
+        .pause_all_uploads()
+        .await
+        .expect("hold uploads for reopen");
 
     let prepared = manager
         .prepare_local_file_from_bytes(Bytes::from_static(b"queued"), "queued.bin", None)
@@ -1270,9 +1274,37 @@ async fn test_file_resource_task_store_restores_from_sdk_storage() {
         .get_file_resource_task(&task.task_id)
         .await
         .expect("paused upload resource task");
-    let (file_client_reopened, _transport_reopened) = make_protocol_file_client_with_mock(
+    for index in 0..49 {
+        manager
+            .enqueue_upload_file(
+                Bytes::from_static(b"pending"),
+                &format!("pending-{index}.bin"),
+            )
+            .await
+            .expect("fill remaining upload slots");
+    }
+    let child_id = task.child_transfer_task_id.as_deref().unwrap();
+    let mut multipart = MultipartTransferSession::new_upload(
+        child_id.to_owned(),
+        "fid-local".into(),
+        "restored-upload".into(),
+        "queued.bin".into(),
+        "default".into(),
+        6,
+        2,
+    )
+    .unwrap();
+    multipart
+        .mark_part_completed(1, Some("saved-etag".into()))
+        .unwrap();
+    manager
+        .multipart_transfer_state_store
+        .save_session(multipart)
+        .await
+        .unwrap();
+    let (file_client_reopened, transport_reopened) = make_protocol_file_client_with_mock(
         MockFileTransport::new(FileStorageModeValue::FileStorageModeLocal as i32)
-            .with_multipart_threshold(1024 * 1024),
+            .with_multipart_threshold(1),
     )
     .await;
     let reopened = FileManager::new_with_storage_options_and_app_id(
@@ -1288,12 +1320,25 @@ async fn test_file_resource_task_store_restores_from_sdk_storage() {
         .await
         .expect("restore resource task");
     assert_eq!(restored.task_id, task.task_id);
-    assert_eq!(restored.local_file_id, Some(prepared.file_id));
+    assert_eq!(
+        restored.local_file_id.as_deref(),
+        Some(prepared.file_id.as_str())
+    );
     let restored_child_task_id = restored
         .child_transfer_task_id
         .as_deref()
         .expect("restored child transfer task");
     assert!(!restored_child_task_id.is_empty());
+    assert_eq!(
+        reopened
+            .list_transfer_tasks(
+                Some(FileTransferKind::Upload),
+                Some(FileTransferStatus::Paused)
+            )
+            .await
+            .len(),
+        50
+    );
     assert_eq!(
         reopened
             .get_transfer_task(restored_child_task_id)
@@ -1314,6 +1359,25 @@ async fn test_file_resource_task_store_restores_from_sdk_storage() {
         .expect("list tasks")
         .iter()
         .any(|candidate| candidate.task_id == task.task_id));
+    let cached = reopened
+        .get_disk_cache_entry(&prepared.file_id)
+        .unwrap()
+        .unwrap();
+    std::fs::write(&cached.local_path, b"tamper").unwrap();
+    let error = reopened
+        .resume_file_resource_task(&task.task_id)
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("cached upload content changed"));
+    assert_eq!(
+        reopened
+            .get_transfer_task(restored_child_task_id)
+            .await
+            .unwrap()
+            .status,
+        FileTransferStatus::Paused
+    );
+    std::fs::write(&cached.local_path, b"queued").unwrap();
     reopened
         .resume_file_resource_task(&task.task_id)
         .await
@@ -1334,10 +1398,44 @@ async fn test_file_resource_task_store_restores_from_sdk_storage() {
     }
     assert_eq!(
         completed
+            .as_ref()
             .unwrap_or_else(|| panic!("restored resource task should complete; last={:?}", last))
             .server_file_id
             .as_deref(),
         Some("fid-local")
+    );
+    assert_eq!(
+        completed.unwrap().child_transfer_task_id.as_deref(),
+        Some(restored_child_task_id)
+    );
+    let calls = transport_reopened.method_calls();
+    assert!(!calls.contains(&(ApiMethodId::ApiFileMultipartInit as i32)));
+    assert_eq!(
+        calls
+            .iter()
+            .filter(|&&call| call == ApiMethodId::ApiFileMultipartUploadPart as i32)
+            .count(),
+        2
+    );
+    let multipart = reopened
+        .multipart_transfer_state_store
+        .load_session(child_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(multipart.completed_part_count(), 3);
+    assert_eq!(
+        multipart.part(1).unwrap().etag.as_deref(),
+        Some("saved-etag")
+    );
+    crate::time::sleep(std::time::Duration::from_millis(75)).await;
+    assert_eq!(
+        reopened
+            .get_file_resource_task(&task.task_id)
+            .await
+            .unwrap()
+            .status,
+        FileResourceTaskStatus::Completed
     );
     reopened
         .remove_file_resource_task(&task.task_id)
