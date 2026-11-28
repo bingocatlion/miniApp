@@ -375,4 +375,4 @@
 ## 2026-11-28 · F7 2.8 小程序包体积门禁
 
 - 新增模块子路径和共享运行时。ESM gzip 为核心 3864 B、完整 15668 B，CommonJS 为 3994 B、17323 B。CI 按 8192 / 18432 B 门禁写出作业摘要。RED 从未实现脚本开始，GREEN 验证两个超限分支均报告失败并返回退出码 1。
-- 实际打包图核对 file-only 只加载文件接口与运行时。二十三项 Vitest、Node CJS 和 QuickJS 通过，Chrome 回归小程序入口、共享实例和 81 个桥事件路由。F7 2.8 完成。 [本地命令](../../sdk/miniapp-js/README.md)
+- 实际打包图核对 file-only 只加载文件接口与运行时。二十三项 Vitest、Node CJS 和 QuickJS 通过，Chrome 回归小程序入口、共享实例和 81 个桥事件路由。F7 2.8 本地验收通过。GitHub Actions 返回 `sdk.yml` 为 `disabled_manually`，推送 `166c9c99` 后没有运行记录，远端作业验收继续保留。 [本地命令](../../sdk/miniapp-js/README.md)
