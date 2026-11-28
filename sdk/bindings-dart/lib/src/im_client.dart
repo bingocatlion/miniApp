@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:ffi' as ffi;
 
 import 'package:ffi/ffi.dart';
@@ -15,6 +17,27 @@ enum ImPushTokenProvider {
 
   const ImPushTokenProvider(this._native);
   final int _native;
+}
+
+/// Delivery state of a locally stored Wire2 submission.
+enum ImSendState { queued, sent, rejected }
+
+/// Native outbox receipt. Integer fields retain the full Wire2 positions.
+final class ImSendStatus {
+  final ImSendState state;
+  final int? convSeq;
+  final int? randomId;
+  final int? pts;
+  final int? sentAtMs;
+  final int? rejectionCode;
+
+  ImSendStatus._(Map<String, dynamic> json)
+      : state = ImSendState.values.byName(json['state'] as String),
+        convSeq = json['convSeq'] as int?,
+        randomId = json['randomId'] as int?,
+        pts = json['pts'] as int?,
+        sentAtMs = json['sentAtMs'] as int?,
+        rejectionCode = json['rejectionCode'] as int?;
 }
 
 /// One app's authenticated Wire2 session owned by a native host.
@@ -49,6 +72,84 @@ final class ImClient {
       calloc.free(handle);
       malloc.free(credentials);
       malloc.free(url);
+    }
+  }
+
+  /// Enable durable sends in the host's absolute application storage directory.
+  Future<void> configureOutbox(String storageRoot) async {
+    final path = storageRoot.toNativeUtf8();
+    try {
+      await _outboxRequest((callback) =>
+          _bindings.mp_sdk_ffi_im_client_configure_outbox(
+              _handle, path.cast(), callback));
+    } finally {
+      malloc.free(path);
+    }
+  }
+
+  /// Persist PLAIN text using the same UUIDv7 for retries.
+  Future<void> send(
+      String conversation, String clientMessageId, String text) async {
+    final peer = conversation.toNativeUtf8();
+    final id = clientMessageId.toNativeUtf8();
+    final message = text.toNativeUtf8();
+    try {
+      await _outboxRequest((callback) => _bindings.mp_sdk_ffi_im_client_send(
+          _handle, peer.cast(), id.cast(), message.cast(), callback));
+    } finally {
+      malloc.free(message);
+      malloc.free(id);
+      malloc.free(peer);
+    }
+  }
+
+  /// Return the committed local status, or null if the UUID is unknown.
+  Future<ImSendStatus?> sendStatus(String clientMessageId) async {
+    final id = clientMessageId.toNativeUtf8();
+    try {
+      final payload = await _outboxRequest((callback) => _bindings
+          .mp_sdk_ffi_im_client_send_status(_handle, id.cast(), callback));
+      return payload == null
+          ? null
+          : ImSendStatus._(jsonDecode(payload) as Map<String, dynamic>);
+    } finally {
+      malloc.free(id);
+    }
+  }
+
+  /// Close the Wire2 connection while keeping access to local submissions.
+  Future<void> disconnect() async {
+    await _outboxRequest((callback) =>
+        _bindings.mp_sdk_ffi_im_client_disconnect(_handle, callback));
+  }
+
+  /// Transfers a single native completion back to this Dart isolate.
+  Future<String?> _outboxRequest(
+      int Function(bindings.ImOutboxCallbackPointer) start) async {
+    _ensureOpen();
+    final result = Completer<String?>();
+    final callback =
+        ffi.NativeCallable<bindings.ImOutboxCallbackNative>.listener(
+      (int code, ffi.Pointer<ffi.Char> value) {
+        try {
+          final payload =
+              value == ffi.nullptr ? null : value.cast<Utf8>().toDartString();
+          if (code != bindings.SdkError.SDK_ERROR_NONE) {
+            _throwError(code, payload ?? 'Native IM outbox operation failed');
+          }
+          result.complete(payload);
+        } catch (error, trace) {
+          result.completeError(error, trace);
+        } finally {
+          if (value != ffi.nullptr) _bindings.mp_sdk_ffi_free_string(value);
+        }
+      },
+    );
+    try {
+      _check(_bindings, start(callback.nativeFunction));
+      return await result.future;
+    } finally {
+      callback.close();
     }
   }
 
@@ -99,6 +200,10 @@ final class ImClient {
         native.mp_sdk_ffi_free_string(message);
       }
     }
+    _throwError(code, detail);
+  }
+
+  static Never _throwError(int code, String detail) {
     switch (code) {
       case bindings.SdkError.SDK_ERROR_NETWORK:
         throw NetworkError(detail);
@@ -108,6 +213,8 @@ final class ImClient {
         throw InvalidInputError(detail);
       case bindings.SdkError.SDK_ERROR_OPERATION_CANCELLED:
         throw OperationCancelledError(detail);
+      case bindings.SdkError.SDK_ERROR_STORAGE:
+        throw StorageError(detail);
       case bindings.SdkError.SDK_ERROR_API:
         throw ApiError(parseBackendApiErrorCode(detail), detail);
       default:

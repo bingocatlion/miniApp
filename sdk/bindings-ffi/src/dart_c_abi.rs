@@ -156,7 +156,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_im_client_new(
     };
     match ImClient::new(app_id, server_url, credentials_json) {
         Ok(client) => {
-            *out = Box::into_raw(Box::new(client));
+            *out = Arc::into_raw(Arc::new(client)).cast_mut();
             SDK_ERROR_NONE
         }
         Err(error) => map_error(error),
@@ -167,8 +167,118 @@ pub unsafe extern "C" fn mp_sdk_ffi_im_client_new(
 #[no_mangle]
 pub unsafe extern "C" fn mp_sdk_ffi_im_client_free(client: *mut ImClient) {
     if !client.is_null() {
-        drop(Box::from_raw(client));
+        drop(Arc::from_raw(client));
     }
+}
+
+/// Completes an accepted async IM request exactly once and transfers ownership of its payload.
+type ImOutboxCallback = unsafe extern "C" fn(code: i32, payload: *mut c_char);
+
+/// Schedules the action off the Dart isolate and retains the opaque native handle until completion.
+unsafe fn start_im_outbox_action<F>(
+    client: *const ImClient,
+    callback: Option<ImOutboxCallback>,
+    action: impl FnOnce(Arc<ImClient>) -> F + Send + 'static,
+) -> i32
+where
+    F: std::future::Future<Output = crate::error::FfiResult<Option<String>>> + Send + 'static,
+{
+    clear_last_error();
+    let Some(callback) = callback.filter(|_| !client.is_null()) else {
+        return SDK_ERROR_INVALID_INPUT;
+    };
+    Arc::increment_strong_count(client);
+    let client = Arc::from_raw(client);
+    crate::runtime::RUNTIME.spawn(async move {
+        let (code, payload) = match action(client).await {
+            Ok(payload) => (SDK_ERROR_NONE, payload),
+            Err(SdkError::AlreadyExists) => (
+                SDK_ERROR_API,
+                Some("API error: 409 - an IM value with this identity already exists".into()),
+            ),
+            Err(error) => {
+                let detail = error.to_string();
+                clear_last_error();
+                (map_error(error), Some(detail))
+            }
+        };
+        let payload = payload
+            .and_then(|text| CString::new(text).ok())
+            .map_or(ptr::null_mut(), CString::into_raw);
+        callback(code, payload);
+    });
+    SDK_ERROR_NONE
+}
+
+/// Opens durable storage for the authenticated native IM account.
+#[no_mangle]
+pub unsafe extern "C" fn mp_sdk_ffi_im_client_configure_outbox(
+    client: *const ImClient,
+    storage_root: *const c_char,
+    callback: Option<ImOutboxCallback>,
+) -> i32 {
+    clear_last_error();
+    let storage_root = match cstr_to_string(storage_root) {
+        Ok(value) => value,
+        Err(code) => return code,
+    };
+    start_im_outbox_action(client, callback, |client| async move {
+        client.configure_outbox(storage_root).await.map(|()| None)
+    })
+}
+
+/// Copies a PLAIN submission and reports after its local SQLite commit.
+#[no_mangle]
+pub unsafe extern "C" fn mp_sdk_ffi_im_client_send(
+    client: *const ImClient,
+    conversation: *const c_char,
+    client_message_id: *const c_char,
+    text: *const c_char,
+    callback: Option<ImOutboxCallback>,
+) -> i32 {
+    clear_last_error();
+    let (Ok(conversation), Ok(id), Ok(text)) = (
+        cstr_to_string(conversation),
+        cstr_to_string(client_message_id),
+        cstr_to_string(text),
+    ) else {
+        return SDK_ERROR_INVALID_INPUT;
+    };
+    start_im_outbox_action(client, callback, |client| async move {
+        client.send(conversation, id, text).await.map(|()| None)
+    })
+}
+
+/// Returns the matching JSON receipt, or a null payload for an unknown client ID.
+#[no_mangle]
+pub unsafe extern "C" fn mp_sdk_ffi_im_client_send_status(
+    client: *const ImClient,
+    client_message_id: *const c_char,
+    callback: Option<ImOutboxCallback>,
+) -> i32 {
+    clear_last_error();
+    let client_message_id = match cstr_to_string(client_message_id) {
+        Ok(value) => value,
+        Err(code) => return code,
+    };
+    start_im_outbox_action(client, callback, |client| async move {
+        client
+            .send_status(client_message_id)
+            .await?
+            .map(|status| serde_json::to_string(&status).map_err(|_| SdkError::SerializationError))
+            .transpose()
+    })
+}
+
+/// Closes the socket while retaining the authenticated offline queue in the handle.
+#[no_mangle]
+pub unsafe extern "C" fn mp_sdk_ffi_im_client_disconnect(
+    client: *const ImClient,
+    callback: Option<ImOutboxCallback>,
+) -> i32 {
+    start_im_outbox_action(client, callback, |client| async move {
+        client.disconnect().await.map(|()| None)
+    })
 }
 
 /// Register a token using a provider value declared in the C header.

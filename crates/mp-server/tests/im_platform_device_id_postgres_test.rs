@@ -1219,6 +1219,51 @@ async fn exercise_bound_platform_credentials(
                 .unwrap();
             verify_bound_app_messages(&protocol, &bound, &peer_bound, &peer_sdk).await;
             verify_bound_app_outbox(&protocol, &bound, &peer_bound).await;
+            let sender_receipt = bound
+                .token_provider(&["im.session"])
+                .unwrap()
+                .current()
+                .await
+                .unwrap();
+            let ffi_signer = Arc::new(RenewalSigner {
+                key: device_signer.clone(),
+                attempts: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+                transient_first: false,
+            });
+            let ffi_origin = origin.clone();
+            let ffi_app = app_ref.clone();
+            let ffi_device = sender_receipt.device_session().token().to_owned();
+            let ffi_access = sender_receipt.access_token().to_owned();
+            verify_native_host_outbox(
+                || {
+                    let (origin, app, device, access, signer) = (
+                        ffi_origin.clone(),
+                        ffi_app.clone(),
+                        ffi_device.clone(),
+                        ffi_access.clone(),
+                        ffi_signer.clone(),
+                    );
+                    tokio::task::spawn_blocking(move || {
+                        mp_sdk_ffi::ImClient::from_platform(
+                            origin,
+                            app,
+                            device,
+                            Some(access),
+                            noise_private.to_vec(),
+                            signer,
+                        )
+                    })
+                },
+                &bound,
+                &peer_bound,
+                keys.path()
+                    .join("native-host-sdk")
+                    .to_str()
+                    .unwrap()
+                    .to_owned(),
+                &mut seed,
+            )
+            .await;
             peer_sdk.unbind_app(&miniapp_id, false).await.unwrap();
             assert!(!peer_bound
                 .namespace()
@@ -2326,6 +2371,108 @@ async fn verify_bound_app_outbox(
         })
         .collect();
     assert_eq!(queued, ["3", "2", "1"]);
+}
+
+/// Drives the native public ImClient API against platform Auth and the WSS gateway.
+async fn verify_native_host_outbox(
+    connect: impl Fn() -> tokio::task::JoinHandle<Result<mp_sdk_ffi::ImClient, mp_sdk_ffi::SdkError>>,
+    sender: &mp_sdk_core::app_session::AppSession,
+    recipient: &mp_sdk_core::app_session::AppSession,
+    storage_root: String,
+    db: &mut PgConnection,
+) {
+    use mp_sdk_ffi::{ImSendState, ImSendStatus};
+
+    async fn user(bound: &mp_sdk_core::app_session::AppSession) -> i64 {
+        bound
+            .im()
+            .await
+            .unwrap()
+            .runtime()
+            .unwrap()
+            .client()
+            .authenticated_account_device_refs()
+            .unwrap()
+            .0
+            .strip_prefix("acct_")
+            .unwrap()
+            .parse::<i64>()
+            .unwrap()
+    }
+    let sender_id = user(sender).await;
+    let recipient_id = user(recipient).await;
+    let conversation = format!(
+        "dm:{}:{}",
+        sender_id.min(recipient_id),
+        sender_id.max(recipient_id)
+    );
+    let client = connect().await.unwrap().unwrap();
+    client.configure_outbox(storage_root.clone()).await.unwrap();
+    client.disconnect().await.unwrap();
+    let mut entries = Vec::new();
+    for index in 1..=3 {
+        let id = Uuid::now_v7().to_string();
+        let text = format!("native-host-queued-{index}");
+        client
+            .send(conversation.clone(), id.clone(), text.clone())
+            .await
+            .unwrap();
+        assert_eq!(
+            client.send_status(id.clone()).await.unwrap().unwrap().state,
+            ImSendState::Queued
+        );
+        entries.push((id, text));
+    }
+    drop(client);
+    let connected = connect().await.unwrap().unwrap();
+    connected.configure_outbox(storage_root).await.unwrap();
+    let mut previous = 0;
+    for (id, text) in entries {
+        let status = tokio::time::timeout(std::time::Duration::from_secs(8), async {
+            loop {
+                let status = connected.send_status(id.clone()).await.unwrap().unwrap();
+                if status.state != ImSendState::Queued {
+                    break status;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("an authenticated reopened native host replays its queue");
+        let ImSendStatus {
+            state: ImSendState::Sent,
+            conv_seq: Some(sequence),
+            random_id: Some(random),
+            ..
+        } = status
+        else {
+            panic!("expected the Wire2 send receipt, got {status:?}");
+        };
+        assert!(sequence > previous);
+        previous = sequence;
+        connected
+            .send(conversation.clone(), id.clone(), text.clone())
+            .await
+            .unwrap();
+        assert_eq!(
+            connected.send_status(id.clone()).await.unwrap(),
+            Some(status)
+        );
+        assert!(matches!(
+            connected
+                .send(conversation.clone(), id, text + "-conflict")
+                .await,
+            Err(mp_sdk_ffi::SdkError::AlreadyExists)
+        ));
+        let stored = diesel::sql_query(format!(
+            "SELECT count(*) AS total FROM ab_im.im_messages
+             WHERE conversation_id = '{conversation}' AND sender_user_id = {sender_id}
+               AND conv_seq = {sequence} AND random_id = {random}"
+        ))
+        .get_result::<AllocationCount>(db)
+        .unwrap();
+        assert_eq!(stored.total, 1);
+    }
 }
 
 /// Captures updates delivered by the production SDK event callback.

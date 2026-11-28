@@ -8,6 +8,5 @@
 #[cfg(feature = "updates")]
 pub mod app_runtime;
 pub mod credentials;
-#[cfg(any(feature = "updates", target_arch = "wasm32"))]
 pub mod outbox;
 pub mod sync;

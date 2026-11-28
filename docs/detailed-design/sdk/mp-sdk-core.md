@@ -469,6 +469,18 @@ im.queue_message(client_message_id, plain_envelope).await?;
 let state = im.outbox_status(client_message_id).await?;
 ```
 
+#### 原生宿主 `ImClient.send`
+
+Swift、Kotlin 和 Dart 的 `ImClient` 在认证后调用 `configureOutbox(storageRoot)`，传入宿主专用的绝对目录。SDK 按认证服务、Wire2 应用、账号和设备选取 SQLite 文件。连接关闭后，已配置的句柄仍可以入队和查询。再次认证并以同一目录打开新句柄时，SDK 恢复待发送请求。退出宿主账号后，原句柄的本地访问随授权一起关闭。
+
+`send(conversation, clientMessageId, text)` 接收 `dm:<小用户号>:<大用户号>`、UUIDv7 和普通文本，返回代表本地提交完成。`sendStatus` 返回已入队、已送达或拒绝，已送达回执包含完整的 64 位 `convSeq`、`randomId`、`pts` 和服务端毫秒时间。重试同一消息时复用 UUIDv7。相同 ID 提交不同内容时，Swift 和 Kotlin 收到 `AlreadyExists`，Dart 收到 API 409。
+
+```swift
+try await client.configureOutbox(storageRoot: storageDirectory.path)
+try await client.send(conversation: conversation, clientMessageId: clientMessageID, text: "你好")
+let status = try await client.sendStatus(clientMessageId: clientMessageID)
+```
+
 #### 浏览器发件箱
 
 已完成 Wire2 v2 认证的 Web `MessagingClient` 可调用 `queueWire2Text`。IndexedDB 按网关和应用建立数据库，按认证后的账号和设备隔离记录。SDK 等本地事务提交后返回，即使 WebSocket 已关闭仍可用当前句柄入队。页面刷新后需重新认证同一账号和设备，SDK 随新连接恢复待发请求。宿主主动退出后，现有客户端需要重新认证才能访问队列。

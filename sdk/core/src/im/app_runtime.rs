@@ -243,10 +243,7 @@ async fn attach_account(
         .ok_or_else(|| SdkError::NetworkError("application IM connection closed".into()))?;
     scope.validate(scope.app_id)?;
     let user_id = scope
-        .account_ref
-        .strip_prefix("acct_")
-        .and_then(|id| id.parse::<i64>().ok())
-        .filter(|&id| id > 0)
+        .account_user_id()
         .ok_or_else(|| SdkError::AuthenticationError("invalid platform IM account".into()))?;
     let storage = open_account_storage(sdk, namespace, lease, &scope).await?;
     #[cfg(not(target_arch = "wasm32"))]
@@ -362,7 +359,7 @@ async fn open_account_outbox(
     let app_files = sdk.bindings.app_files_gate();
     let owned_lease = lease.clone();
     open_native_app_db(sdk, namespace, lease, file, move |path| {
-        AppOutbox::open(&path, handle, app_files, owned_lease)
+        AppOutbox::open_app(&path, handle, app_files, owned_lease)
     })
     .await
 }

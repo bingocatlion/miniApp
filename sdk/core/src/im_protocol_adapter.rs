@@ -196,7 +196,6 @@ pub struct ProtocolClientRuntime {
     transport_manager: Arc<Mutex<TransportManager>>,
     account_wakeup_handler: watch::Sender<Option<Weak<dyn AccountWakeupHandler>>>,
     account_catch_up: Arc<Notify>,
-    #[cfg(any(feature = "updates", target_arch = "wasm32"))]
     account_send_queue: watch::Sender<Option<Weak<dyn AccountSendQueue>>>,
     dialog_snapshot_wakeup: Arc<Notify>,
     inbox_confirmation_wakeup: Arc<Notify>,
@@ -213,7 +212,6 @@ pub(crate) type ReaderTask = Pin<Box<dyn Future<Output = ()> + Send + 'static>>;
 pub(crate) type ReaderTask = Pin<Box<dyn Future<Output = ()> + 'static>>;
 
 /// Dispatches a persisted application queue alongside the Wire2 reader.
-#[cfg(any(feature = "updates", target_arch = "wasm32"))]
 #[async_trait(?Send)]
 pub(crate) trait AccountSendQueue: Send + Sync {
     /// Runs until the transport or application binding ends.
@@ -352,7 +350,6 @@ impl ProtocolClientRuntime {
             transport_manager: manager,
             account_wakeup_handler,
             account_catch_up: Arc::new(Notify::new()),
-            #[cfg(any(feature = "updates", target_arch = "wasm32"))]
             account_send_queue: watch::Sender::new(None),
             dialog_snapshot_wakeup: Arc::new(Notify::new()),
             inbox_confirmation_wakeup: Arc::new(Notify::new()),
@@ -477,13 +474,12 @@ impl ProtocolClientRuntime {
     }
 
     /// Starts the first difference for a freshly attached application account.
-    #[cfg(all(feature = "im", feature = "updates"))]
+    #[cfg(any(feature = "updates", not(target_arch = "wasm32")))]
     pub(crate) fn schedule_account_catch_up(&self) {
         self.account_catch_up.notify_one();
     }
 
     /// Installs the account dispatcher without retaining the application session.
-    #[cfg(any(feature = "updates", target_arch = "wasm32"))]
     pub(crate) fn attach_account_send_queue(&self, handler: Weak<dyn AccountSendQueue>) {
         self.account_send_queue.send_replace(Some(handler));
     }
@@ -554,17 +550,14 @@ impl ProtocolClientRuntime {
 
     /// Polls outbound RPCs while the independent wire reader processes replies.
     async fn drive_account_send_queue(&self) {
-        #[cfg(any(feature = "updates", target_arch = "wasm32"))]
-        {
-            let mut registration = self.account_send_queue.subscribe();
-            let handler = registration
-                .wait_for(Option::is_some)
-                .await
-                .ok()
-                .and_then(|registered| registered.as_ref().and_then(Weak::upgrade));
-            if let Some(handler) = handler {
-                handler.drive().await;
-            }
+        let mut registration = self.account_send_queue.subscribe();
+        let handler = registration
+            .wait_for(Option::is_some)
+            .await
+            .ok()
+            .and_then(|registered| registered.as_ref().and_then(Weak::upgrade));
+        if let Some(handler) = handler {
+            handler.drive().await;
         }
         std::future::pending::<()>().await;
     }

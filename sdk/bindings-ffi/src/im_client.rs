@@ -7,6 +7,7 @@ use im_protocol::client::ClientConfig;
 use im_protocol::wire2::{channel::now_us, control::MESSAGE_ENVELOPE_V2};
 use mp_sdk_core::group_channel_session::{ProtocolClientRpcTransport, SessionRpcTransport};
 use mp_sdk_core::im::credentials::{ImCredentialProvider, ImDeviceSigner};
+use mp_sdk_core::im::outbox::{AppOutboxStatus, NativeImOutbox};
 use mp_sdk_core::im_protocol_adapter::ProtocolClientRuntime;
 use mp_sdk_core::platform_adapter::TransportType;
 use mp_sdk_core::transport_manager::TransportConfig;
@@ -15,6 +16,7 @@ use mp_sdk_core::wire2_config::Wire2Settings;
 use mp_sdk_core::{PushTokenProvider, SdkApi};
 use std::sync::Arc;
 use tokio::sync::Mutex;
+use uuid::Uuid;
 use zeroize::Zeroizing;
 
 /// Notification provider and environment used by the host.
@@ -38,9 +40,40 @@ impl From<ImPushTokenProvider> for PushTokenProvider {
     }
 }
 
+/// The outcome of a queued native host submission.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ImSendState {
+    /// The message has been committed locally.
+    Queued,
+    /// The gateway committed the message and the receipt has been stored.
+    Sent,
+    /// The gateway permanently rejected the message.
+    Rejected,
+}
+
+/// A persisted native host receipt with complete Wire2 positions.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImSendStatus {
+    /// Current delivery state.
+    pub state: ImSendState,
+    /// Canonical sequence returned by a successful send.
+    pub conv_seq: Option<i64>,
+    /// Wire2 deduplication key from the stored receipt.
+    pub random_id: Option<i64>,
+    /// PTS returned by a successful send.
+    pub pts: Option<i64>,
+    /// Server timestamp in milliseconds returned by a successful send.
+    pub sent_at_ms: Option<i64>,
+    /// Server error code for a rejected entry.
+    pub rejection_code: Option<i32>,
+}
+
 struct HostImSession {
     runtime: ProtocolClientRuntime,
     api: SdkApi,
+    authority: Vec<String>,
 }
 
 /// Platform-keystore signer for a bound IM device.
@@ -71,10 +104,87 @@ impl ImDeviceSigner for HostDeviceSigner {
 
 /// A host-owned IM session for one app and authenticated device.
 pub struct ImClient {
-    session: Mutex<Option<HostImSession>>,
+    state: Mutex<HostImState>,
+}
+
+#[derive(Default)]
+struct HostImState {
+    session: Option<HostImSession>,
+    outbox: Option<(String, Arc<NativeImOutbox>)>,
 }
 
 impl ImClient {
+    /// Opens this authenticated host's persistent queue.
+    pub async fn configure_outbox(&self, storage_root: String) -> FfiResult<()> {
+        let mut state = self.state.lock().await;
+        if let Some((root, _)) = &state.outbox {
+            return if root == &storage_root {
+                Ok(())
+            } else {
+                Err(SdkError::AlreadyExists)
+            };
+        }
+        let session = state.session.as_ref().ok_or(SdkError::NotInitialized)?;
+        let authority: Vec<_> = session.authority.iter().map(String::as_str).collect();
+        let outbox = NativeImOutbox::attach(
+            &session.runtime,
+            RUNTIME.handle().clone(),
+            storage_root.clone().into(),
+            &authority,
+        )
+        .await?;
+        state.outbox = Some((storage_root, outbox));
+        Ok(())
+    }
+
+    /// Persists a native host's PLAIN text submission.
+    pub async fn send(
+        &self,
+        conversation: String,
+        client_message_id: String,
+        text: String,
+    ) -> FfiResult<()> {
+        let id = Uuid::parse_str(&client_message_id).map_err(|_| SdkError::InvalidInput)?;
+        let state = self.state.lock().await;
+        let (_, outbox) = state.outbox.as_ref().ok_or(SdkError::NotInitialized)?;
+        outbox
+            .queue_text(&conversation, id, text)
+            .await
+            .map_err(|error| {
+                if matches!(error, mp_sdk_core::SdkError::Api { code: 409, .. }) {
+                    crate::error::set_last_error_detail(error.to_string());
+                    SdkError::AlreadyExists
+                } else {
+                    error.into()
+                }
+            })
+    }
+
+    /// Reads the current status of a queued host submission.
+    pub async fn send_status(&self, client_message_id: String) -> FfiResult<Option<ImSendStatus>> {
+        let id = Uuid::parse_str(&client_message_id).map_err(|_| SdkError::InvalidInput)?;
+        let state = self.state.lock().await;
+        let (_, outbox) = state.outbox.as_ref().ok_or(SdkError::NotInitialized)?;
+        outbox
+            .status(id)
+            .await?
+            .map(ImSendStatus::from_core)
+            .transpose()
+    }
+
+    /// Disconnects the native socket and retains local access.
+    pub async fn disconnect(&self) -> FfiResult<()> {
+        let mut state = self.state.lock().await;
+        let Some(session) = state.session.take() else {
+            return Ok(());
+        };
+        RUNTIME
+            .spawn(async move { session.runtime.disconnect().await })
+            .await
+            .map_err(|_| SdkError::Internal)?
+            .map_err(map_channel_session_error)
+    }
+
     /// Opens IM from platform authorization using the host's enrolled device signer.
     ///
     /// The SDK exchanges the authorization, connects to Auth's WSS endpoint and renews its
@@ -96,6 +206,10 @@ impl ImClient {
         RUNTIME.block_on(async move {
             let provider =
                 ImCredentialProvider::new(&auth_origin).map_err(map_channel_session_error)?;
+            let authority = reqwest::Url::parse(&auth_origin)
+                .map_err(|_| SdkError::InvalidInput)?
+                .origin()
+                .ascii_serialization();
             let (runtime, _renewals) = provider
                 .connect(
                     &wire_app_ref,
@@ -108,20 +222,15 @@ impl ImClient {
                 )
                 .await
                 .map_err(map_channel_session_error)?;
-            let api = (|| {
-                let app_id = runtime.app_id()?;
-                let storage =
-                    UpdatesStorageFactory::create(&UpdatesStorageBackend::Memory, app_id)?;
-                let transport = Arc::new(ProtocolClientRpcTransport::from_runtime(&runtime));
-                Ok(
-                    SdkApi::with_updates_runtime(storage, transport, &UpdatesConfig::default())
-                        .with_app_id(app_id),
-                )
-            })();
+            let api = runtime
+                .app_id()
+                .and_then(|app_id| create_memory_im_api(&runtime, app_id));
             match api {
-                Ok(api) => Ok(Self {
-                    session: Mutex::new(Some(HostImSession { runtime, api })),
-                }),
+                Ok(api) => Ok(Self::connected(
+                    runtime,
+                    api,
+                    vec!["platform".into(), authority, wire_app_ref],
+                )),
                 Err(error) => {
                     if runtime.disconnect().await.is_err() {
                         tracing::debug!("native platform IM transport already closing");
@@ -150,11 +259,9 @@ impl ImClient {
             .map_err(map_channel_session_error)?;
         wire.capabilities.push(MESSAGE_ENVELOPE_V2.into());
         RUNTIME.block_on(async move {
-            let storage = UpdatesStorageFactory::create(&UpdatesStorageBackend::Memory, app_id)
-                .map_err(map_channel_session_error)?;
             let runtime = ProtocolClientRuntime::connect_with_client_config(
                 TransportConfig {
-                    server_url: url,
+                    server_url: url.clone(),
                     preferred_transport: Some(TransportType::WebSocket),
                     ..Default::default()
                 },
@@ -176,14 +283,33 @@ impl ImClient {
                 }
                 return Err(SdkError::AuthenticationError);
             }
-            let api = SdkApi::with_updates_runtime(storage, transport, &UpdatesConfig::default())
-                .with_app_id(app_id);
+            let api = match create_memory_im_api(&runtime, app_id) {
+                Ok(api) => api,
+                Err(error) => {
+                    if runtime.disconnect().await.is_err() {
+                        tracing::debug!(app_id, "native IM transport already closing");
+                    }
+                    return Err(map_channel_session_error(error));
+                }
+            };
             runtime.start_receive_loop();
             tracing::debug!(app_id, "native IM session connected");
-            Ok(Self {
-                session: Mutex::new(Some(HostImSession { runtime, api })),
-            })
+            Ok(Self::connected(runtime, api, vec!["wire2".into(), url]))
         })
+    }
+
+    /// Creates a host handle scoped to the authority that established its connection.
+    fn connected(runtime: ProtocolClientRuntime, api: SdkApi, authority: Vec<String>) -> Self {
+        Self {
+            state: Mutex::new(HostImState {
+                session: Some(HostImSession {
+                    runtime,
+                    api,
+                    authority,
+                }),
+                outbox: None,
+            }),
+        }
     }
 
     /// Register or replace the notification token for this host device.
@@ -193,8 +319,8 @@ impl ImClient {
         token: String,
     ) -> FfiResult<()> {
         RUNTIME.block_on(async {
-            let session = self.session.lock().await;
-            let session = session.as_ref().ok_or(SdkError::NotInitialized)?;
+            let state = self.state.lock().await;
+            let session = state.session.as_ref().ok_or(SdkError::NotInitialized)?;
             session
                 .api
                 .register_host_push_token(provider.into(), token)
@@ -206,15 +332,16 @@ impl ImClient {
     /// Detach only this account's device relations before invalidating the session.
     pub fn on_host_logout(&self) -> FfiResult<()> {
         RUNTIME.block_on(async {
-            let mut session = self.session.lock().await;
-            if let Some(current) = session.as_ref() {
+            let mut state = self.state.lock().await;
+            if let Some(current) = state.session.as_ref() {
                 current
                     .api
                     .logout_host_account()
                     .await
                     .map_err(map_channel_session_error)?;
             }
-            if let Some(current) = session.take() {
+            state.outbox.take();
+            if let Some(current) = state.session.take() {
                 current
                     .runtime
                     .disconnect()
@@ -229,7 +356,7 @@ impl ImClient {
 impl Drop for ImClient {
     /// Release the transport when a host drops the handle without logging out.
     fn drop(&mut self) {
-        if let Some(session) = self.session.get_mut().take() {
+        if let Some(session) = self.state.get_mut().session.take() {
             RUNTIME.spawn(async move {
                 if session.runtime.disconnect().await.is_err() {
                     tracing::debug!("native IM transport already closing");
@@ -237,6 +364,53 @@ impl Drop for ImClient {
             });
         }
     }
+}
+
+impl ImSendStatus {
+    /// Projects a committed result or a status that has no server key yet.
+    fn from_core(status: AppOutboxStatus) -> FfiResult<Self> {
+        let mut result = Self {
+            state: ImSendState::Queued,
+            conv_seq: None,
+            random_id: None,
+            pts: None,
+            sent_at_ms: None,
+            rejection_code: None,
+        };
+        match status {
+            AppOutboxStatus::Queued => {}
+            AppOutboxStatus::Rejected { code } => {
+                result.state = ImSendState::Rejected;
+                result.rejection_code = Some(code);
+            }
+            AppOutboxStatus::Sent(receipt) => {
+                let key = receipt.key.ok_or(SdkError::StorageError)?;
+                result.state = ImSendState::Sent;
+                result.conv_seq = Some(key.conv_seq);
+                result.random_id = Some(key.random_id);
+                result.pts = Some(receipt.pts);
+                result.sent_at_ms = Some(receipt.date_ms);
+            }
+        }
+        Ok(result)
+    }
+}
+
+/// Builds the legacy host API and its v2 account sync manager on the same transport.
+fn create_memory_im_api(
+    runtime: &ProtocolClientRuntime,
+    app_id: i64,
+) -> mp_sdk_core::errors::Result<SdkApi> {
+    let storage = UpdatesStorageFactory::create(&UpdatesStorageBackend::Memory, app_id)?;
+    let transport = Arc::new(ProtocolClientRpcTransport::from_runtime(runtime));
+    let current_user_id = transport
+        .envelope_sync_scope()
+        .and_then(|scope| scope.account_user_id());
+    let config = UpdatesConfig {
+        current_user_id,
+        ..Default::default()
+    };
+    Ok(SdkApi::with_updates_runtime(storage, transport, &config).with_app_id(app_id))
 }
 
 #[cfg(test)]

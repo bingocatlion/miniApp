@@ -3182,7 +3182,12 @@ async fn should_unregister_rotated_push_token_via_sdk_before_wire2_logout() {
         .unwrap()
         .is_none());
 
-    if let Some(dart) = std::env::var_os("MP_TEST_NATIVE_IM_DART") {
+    let dart = std::env::var_os("MP_TEST_NATIVE_IM_DART");
+    let browser = std::env::var_os("MP_TEST_WASM_IM_WEB_PKG");
+    if dart.is_some() || browser.is_some() {
+        seed_sdk_dm_participants(&db, tenant_id, app_id);
+    }
+    if let Some(dart) = dart {
         use std::{path::Path, process::Stdio};
         use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
         use tokio::process::{ChildStdin, ChildStdout, Command};
@@ -3253,6 +3258,30 @@ async fn should_unregister_rotated_push_token_via_sdk_before_wire2_logout() {
         exchange(
             &mut input,
             &mut output,
+            serde_json::json!({
+                "action":"outbox",
+                "conversation":format!("dm:{SENDER}:{RECIPIENT}"),
+                "messages":{
+                    "019a0000-0000-7000-8000-000000000001":"dart-offline-first",
+                    "019a0000-0000-7000-8000-000000000002":"dart-offline-second",
+                    "019a0000-0000-7000-8000-000000000003":"dart-offline-third"
+                }
+            }),
+            "outbox-sent",
+        )
+        .await;
+        assert_eq!(
+            db.count(&format!(
+                "SELECT count(*) AS n FROM ab_im.im_messages
+                 WHERE app_id = {app_id} AND sender_user_id = {RECIPIENT}
+                   AND conversation_id = 'dm:{SENDER}:{RECIPIENT}'"
+            )),
+            3,
+            "the refreshed Dart host commits each submitted message once"
+        );
+        exchange(
+            &mut input,
+            &mut output,
             serde_json::json!({"action":"register","token":"dart-host-original"}),
             "registered",
         )
@@ -3317,8 +3346,7 @@ async fn should_unregister_rotated_push_token_via_sdk_before_wire2_logout() {
             .unwrap();
         assert!(repository.find(&current.key).await.unwrap().is_none());
     }
-    if let Some(package) = std::env::var_os("MP_TEST_WASM_IM_WEB_PKG") {
-        seed_sdk_dm_participants(&db, tenant_id, app_id);
+    if let Some(package) = browser {
         verify_browser_push_lifecycle(
             &server,
             pinned,

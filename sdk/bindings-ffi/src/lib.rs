@@ -75,7 +75,9 @@ pub use helpers::{
     StorageStats,
 };
 #[cfg(feature = "im")]
-pub use im_client::{ImClient, ImPushTokenProvider, PlatformImDeviceSigner};
+pub use im_client::{
+    ImClient, ImPushTokenProvider, ImSendState, ImSendStatus, PlatformImDeviceSigner,
+};
 #[cfg(feature = "im")]
 pub use messaging::{
     ConnectionState, ConnectionStateListener, E2eeMetricsSnapshot, HoleMetricsSnapshot, Message,

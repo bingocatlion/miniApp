@@ -5,14 +5,13 @@ use std::sync::Arc;
 use im_protocol::{protocol::MessageEnvelope, wire2::control::MESSAGE_ENVELOPE_V2};
 use rexie::{Index, KeyRange, ObjectStore, Rexie, Store, TransactionMode};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use tokio::sync::Notify;
 use uuid::Uuid;
 use wasm_bindgen::JsValue;
 
 use super::{
-    conflict, drive, send, status, unavailable, validate_client_id, AppOutboxStatus, DispatchQueue,
-    Submission,
+    conflict, drive, hash_parts, send, status, unavailable, validate_client_id, AppOutboxStatus,
+    DispatchQueue, Submission,
 };
 use crate::{
     group_channel_session::{AccountSession, ProtocolClientRpcTransport, SessionRpcTransport},
@@ -351,16 +350,6 @@ fn decode(value: JsValue) -> SdkResult<Entry> {
 /// Separates different partitions within the same browser origin.
 fn database_name(parts: &[&str]) -> String {
     format!("imq::v1::{}", hash_parts(parts))
-}
-
-/// Hashes explicit field boundaries so untrusted scope strings cannot collide by concatenation.
-fn hash_parts(parts: &[&str]) -> String {
-    let mut digest = Sha256::new();
-    for part in parts {
-        digest.update((part.len() as u64).to_be_bytes());
-        digest.update(part.as_bytes());
-    }
-    hex::encode(digest.finalize())
 }
 
 /// Keeps storage diagnostics separate from keys, content, and local credentials.

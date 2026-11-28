@@ -57,6 +57,11 @@ final class MessagingClient extends ffi.Opaque {}
 
 final class ImClient extends ffi.Opaque {}
 
+typedef ImOutboxCallbackNative = ffi.Void Function(
+    ffi.Int32, ffi.Pointer<ffi.Char>);
+typedef ImOutboxCallbackPointer
+    = ffi.Pointer<ffi.NativeFunction<ImOutboxCallbackNative>>;
+
 final class FileClient extends ffi.Opaque {}
 
 typedef DartUpdateCallbackNative = ffi.Void Function(
@@ -115,6 +120,30 @@ class MpSdkBindings {
   late final mp_sdk_ffi_im_client_on_host_logout = _library.lookupFunction<
       ffi.Int32 Function(ffi.Pointer<ImClient>),
       int Function(ffi.Pointer<ImClient>)>('mp_sdk_ffi_im_client_on_host_logout');
+
+  late final mp_sdk_ffi_im_client_configure_outbox = _library.lookupFunction<
+      ffi.Int32 Function(ffi.Pointer<ImClient>, ffi.Pointer<ffi.Char>,
+          ImOutboxCallbackPointer),
+      int Function(ffi.Pointer<ImClient>, ffi.Pointer<ffi.Char>,
+          ImOutboxCallbackPointer)>('mp_sdk_ffi_im_client_configure_outbox');
+
+  late final mp_sdk_ffi_im_client_send = _library.lookupFunction<
+      ffi.Int32 Function(ffi.Pointer<ImClient>, ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Char>, ffi.Pointer<ffi.Char>, ImOutboxCallbackPointer),
+      int Function(ffi.Pointer<ImClient>, ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Char>, ffi.Pointer<ffi.Char>,
+          ImOutboxCallbackPointer)>('mp_sdk_ffi_im_client_send');
+
+  late final mp_sdk_ffi_im_client_send_status = _library.lookupFunction<
+      ffi.Int32 Function(ffi.Pointer<ImClient>, ffi.Pointer<ffi.Char>,
+          ImOutboxCallbackPointer),
+      int Function(ffi.Pointer<ImClient>, ffi.Pointer<ffi.Char>,
+          ImOutboxCallbackPointer)>('mp_sdk_ffi_im_client_send_status');
+
+  late final mp_sdk_ffi_im_client_disconnect = _library.lookupFunction<
+      ffi.Int32 Function(ffi.Pointer<ImClient>, ImOutboxCallbackPointer),
+      int Function(ffi.Pointer<ImClient>,
+          ImOutboxCallbackPointer)>('mp_sdk_ffi_im_client_disconnect');
 
   late final mp_sdk_ffi_create_client = _library.lookupFunction<
       ffi.Pointer<SdkClient> Function(SdkConfig),

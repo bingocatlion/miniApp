@@ -398,6 +398,13 @@ typedef void (*UniffiCallbackInterfaceMessageListenerMethod5)(uint64_t, RustBuff
     );
 
 #endif
+#ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_PLATFORM_IM_DEVICE_SIGNER_METHOD0
+#define UNIFFI_FFIDEF_CALLBACK_INTERFACE_PLATFORM_IM_DEVICE_SIGNER_METHOD0
+typedef void (*UniffiCallbackInterfacePlatformImDeviceSignerMethod0)(uint64_t, RustBuffer, RustBuffer* _Nonnull,
+        RustCallStatus *_Nonnull uniffiCallStatus
+    );
+
+#endif
 #ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_PLATFORM_MEDIA_COMPOSITION_PROCESSOR_METHOD0
 #define UNIFFI_FFIDEF_CALLBACK_INTERFACE_PLATFORM_MEDIA_COMPOSITION_PROCESSOR_METHOD0
 typedef void (*UniffiCallbackInterfacePlatformMediaCompositionProcessorMethod0)(uint64_t, RustBuffer, int8_t* _Nonnull, 
@@ -536,6 +543,14 @@ typedef struct UniffiVTableCallbackInterfaceMessageListener {
     UniffiCallbackInterfaceMessageListenerMethod5 _Nonnull onTypingIndicator;
     UniffiCallbackInterfaceFree _Nonnull uniffiFree;
 } UniffiVTableCallbackInterfaceMessageListener;
+
+#endif
+#ifndef UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_PLATFORM_IM_DEVICE_SIGNER
+#define UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_PLATFORM_IM_DEVICE_SIGNER
+typedef struct UniffiVTableCallbackInterfacePlatformImDeviceSigner {
+    UniffiCallbackInterfacePlatformImDeviceSignerMethod0 _Nonnull signImDeviceProof;
+    UniffiCallbackInterfaceFree _Nonnull uniffiFree;
+} UniffiVTableCallbackInterfacePlatformImDeviceSigner;
 
 #endif
 #ifndef UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_PLATFORM_MEDIA_COMPOSITION_PROCESSOR
@@ -1605,9 +1620,24 @@ void*_Nonnull uniffi_mp_sdk_ffi_fn_clone_imclient(void*_Nonnull ptr, RustCallSta
 void uniffi_mp_sdk_ffi_fn_free_imclient(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CONSTRUCTOR_IMCLIENT_FROM_PLATFORM
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CONSTRUCTOR_IMCLIENT_FROM_PLATFORM
+void*_Nonnull uniffi_mp_sdk_ffi_fn_constructor_imclient_from_platform(RustBuffer auth_origin, RustBuffer wire_app_ref, RustBuffer device_session, RustBuffer app_access_token, RustBuffer noise_private_key, void*_Nonnull device_signer, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CONSTRUCTOR_IMCLIENT_NEW
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CONSTRUCTOR_IMCLIENT_NEW
 void*_Nonnull uniffi_mp_sdk_ffi_fn_constructor_imclient_new(int64_t app_id, RustBuffer server_url, RustBuffer credentials_json, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_IMCLIENT_CONFIGURE_OUTBOX
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_IMCLIENT_CONFIGURE_OUTBOX
+uint64_t uniffi_mp_sdk_ffi_fn_method_imclient_configure_outbox(void*_Nonnull ptr, RustBuffer storage_root
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_IMCLIENT_DISCONNECT
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_IMCLIENT_DISCONNECT
+uint64_t uniffi_mp_sdk_ffi_fn_method_imclient_disconnect(void*_Nonnull ptr
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_IMCLIENT_ON_HOST_LOGOUT
@@ -1618,6 +1648,16 @@ void uniffi_mp_sdk_ffi_fn_method_imclient_on_host_logout(void*_Nonnull ptr, Rust
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_IMCLIENT_REGISTER_PUSH_TOKEN
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_IMCLIENT_REGISTER_PUSH_TOKEN
 void uniffi_mp_sdk_ffi_fn_method_imclient_register_push_token(void*_Nonnull ptr, RustBuffer provider, RustBuffer token, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_IMCLIENT_SEND
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_IMCLIENT_SEND
+uint64_t uniffi_mp_sdk_ffi_fn_method_imclient_send(void*_Nonnull ptr, RustBuffer conversation, RustBuffer client_message_id, RustBuffer text
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_IMCLIENT_SEND_STATUS
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_IMCLIENT_SEND_STATUS
+uint64_t uniffi_mp_sdk_ffi_fn_method_imclient_send_status(void*_Nonnull ptr, RustBuffer client_message_id
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_MESSAGELISTENER
@@ -2603,6 +2643,26 @@ int8_t uniffi_mp_sdk_ffi_fn_method_messagingclient_upsert_dialog_filter_chatlist
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MESSAGINGCLIENT_UPSERT_DIALOG_FILTER_WITH_PEERS
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_MESSAGINGCLIENT_UPSERT_DIALOG_FILTER_WITH_PEERS
 int8_t uniffi_mp_sdk_ffi_fn_method_messagingclient_upsert_dialog_filter_with_peers(void*_Nonnull ptr, int32_t id, RustBuffer title, RustBuffer emoticon, int8_t title_noanimate, RustBuffer color, int8_t contacts, int8_t non_contacts, int8_t groups, int8_t broadcasts, int8_t bots, int8_t exclude_muted, int8_t exclude_read, int8_t exclude_archived, RustBuffer pinned_peers, RustBuffer include_peers, RustBuffer exclude_peers, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_PLATFORMIMDEVICESIGNER
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_PLATFORMIMDEVICESIGNER
+void*_Nonnull uniffi_mp_sdk_ffi_fn_clone_platformimdevicesigner(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FREE_PLATFORMIMDEVICESIGNER
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_FREE_PLATFORMIMDEVICESIGNER
+void uniffi_mp_sdk_ffi_fn_free_platformimdevicesigner(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_INIT_CALLBACK_VTABLE_PLATFORMIMDEVICESIGNER
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_INIT_CALLBACK_VTABLE_PLATFORMIMDEVICESIGNER
+void uniffi_mp_sdk_ffi_fn_init_callback_vtable_platformimdevicesigner(UniffiVTableCallbackInterfacePlatformImDeviceSigner* _Nonnull vtable
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_PLATFORMIMDEVICESIGNER_SIGN_IM_DEVICE_PROOF
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_PLATFORMIMDEVICESIGNER_SIGN_IM_DEVICE_PROOF
+RustBuffer uniffi_mp_sdk_ffi_fn_method_platformimdevicesigner_sign_im_device_proof(void*_Nonnull ptr, RustBuffer input, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CLONE_PLATFORMMEDIACOMPOSITIONPROCESSOR
@@ -4458,6 +4518,18 @@ uint16_t uniffi_mp_sdk_ffi_checksum_method_fileoperationlistener_on_operation_st
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_IMCLIENT_CONFIGURE_OUTBOX
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_IMCLIENT_CONFIGURE_OUTBOX
+uint16_t uniffi_mp_sdk_ffi_checksum_method_imclient_configure_outbox(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_IMCLIENT_DISCONNECT
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_IMCLIENT_DISCONNECT
+uint16_t uniffi_mp_sdk_ffi_checksum_method_imclient_disconnect(void
+
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_IMCLIENT_ON_HOST_LOGOUT
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_IMCLIENT_ON_HOST_LOGOUT
 uint16_t uniffi_mp_sdk_ffi_checksum_method_imclient_on_host_logout(void
@@ -4467,6 +4539,18 @@ uint16_t uniffi_mp_sdk_ffi_checksum_method_imclient_on_host_logout(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_IMCLIENT_REGISTER_PUSH_TOKEN
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_IMCLIENT_REGISTER_PUSH_TOKEN
 uint16_t uniffi_mp_sdk_ffi_checksum_method_imclient_register_push_token(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_IMCLIENT_SEND
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_IMCLIENT_SEND
+uint16_t uniffi_mp_sdk_ffi_checksum_method_imclient_send(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_IMCLIENT_SEND_STATUS
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_IMCLIENT_SEND_STATUS
+uint16_t uniffi_mp_sdk_ffi_checksum_method_imclient_send_status(void
 
 );
 #endif
@@ -5610,6 +5694,12 @@ uint16_t uniffi_mp_sdk_ffi_checksum_method_messagingclient_upsert_dialog_filter_
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_PLATFORMIMDEVICESIGNER_SIGN_IM_DEVICE_PROOF
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_PLATFORMIMDEVICESIGNER_SIGN_IM_DEVICE_PROOF
+uint16_t uniffi_mp_sdk_ffi_checksum_method_platformimdevicesigner_sign_im_device_proof(void
+
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_PLATFORMMEDIACOMPOSITIONPROCESSOR_CANCEL_COMPOSITION_TASK
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_METHOD_PLATFORMMEDIACOMPOSITIONPROCESSOR_CANCEL_COMPOSITION_TASK
 uint16_t uniffi_mp_sdk_ffi_checksum_method_platformmediacompositionprocessor_cancel_composition_task(void
@@ -6070,6 +6160,12 @@ uint16_t uniffi_mp_sdk_ffi_checksum_constructor_fileclient_new(void
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_CONSTRUCTOR_FILEMANAGER_NEW
 uint16_t uniffi_mp_sdk_ffi_checksum_constructor_filemanager_new(void
     
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_CONSTRUCTOR_IMCLIENT_FROM_PLATFORM
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_CONSTRUCTOR_IMCLIENT_FROM_PLATFORM
+uint16_t uniffi_mp_sdk_ffi_checksum_constructor_imclient_from_platform(void
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_CONSTRUCTOR_IMCLIENT_NEW

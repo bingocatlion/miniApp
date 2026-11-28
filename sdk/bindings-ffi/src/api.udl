@@ -1357,6 +1357,21 @@ enum ImPushTokenProvider {
     "Harmony"
 };
 
+enum ImSendState {
+    "Queued",
+    "Sent",
+    "Rejected"
+};
+
+dictionary ImSendStatus {
+    ImSendState state;
+    i64? conv_seq;
+    i64? random_id;
+    i64? pts;
+    i64? sent_at_ms;
+    i32? rejection_code;
+};
+
 [Trait, WithForeign]
 interface PlatformImDeviceSigner {
     [Throws=SdkError]
@@ -1376,6 +1391,18 @@ interface ImClient {
         bytes noise_private_key,
         PlatformImDeviceSigner device_signer
     );
+
+    [Async, Throws=SdkError]
+    void configure_outbox(string storage_root);
+
+    [Async, Throws=SdkError]
+    void send(string conversation, string client_message_id, string text);
+
+    [Async, Throws=SdkError]
+    ImSendStatus? send_status(string client_message_id);
+
+    [Async, Throws=SdkError]
+    void disconnect();
 
     [Throws=SdkError]
     void register_push_token(ImPushTokenProvider provider, string token);

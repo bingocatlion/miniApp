@@ -31,6 +31,15 @@ pub struct EnvelopeSyncScope {
 }
 
 impl EnvelopeSyncScope {
+    /// Returns the numeric identity in the account reference confirmed by the platform.
+    pub fn account_user_id(&self) -> Option<i64> {
+        self.account_ref
+            .strip_prefix("acct_")?
+            .parse()
+            .ok()
+            .filter(|&id| id > 0)
+    }
+
     /// Verifies that this cursor belongs to the active storage application.
     pub(crate) fn validate(&self, app_id: i64) -> Result<(), SdkError> {
         if app_id <= 0

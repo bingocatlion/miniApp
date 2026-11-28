@@ -171,6 +171,12 @@ SdkError mp_sdk_ffi_im_client_new(int64_t app_id, const char* server_url, const 
 void mp_sdk_ffi_im_client_free(ImClient* client);
 SdkError mp_sdk_ffi_im_client_register_push_token(const ImClient* client, int32_t provider, const char* token);
 SdkError mp_sdk_ffi_im_client_on_host_logout(const ImClient* client);
+/* An accepted request invokes its callback once. Release a non-null payload with mp_sdk_ffi_free_string. */
+typedef void (*ImOutboxCallback)(int32_t code, char* payload);
+SdkError mp_sdk_ffi_im_client_configure_outbox(const ImClient* client, const char* storage_root, ImOutboxCallback callback);
+SdkError mp_sdk_ffi_im_client_send(const ImClient* client, const char* conversation, const char* client_message_id, const char* text, ImOutboxCallback callback);
+SdkError mp_sdk_ffi_im_client_send_status(const ImClient* client, const char* client_message_id, ImOutboxCallback callback);
+SdkError mp_sdk_ffi_im_client_disconnect(const ImClient* client, ImOutboxCallback callback);
 
 // Messaging Client functions
 MessagingClient* mp_sdk_ffi_messaging_client_new(const char* api_endpoint, AuthManager* auth_manager);

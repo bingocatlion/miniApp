@@ -105,3 +105,10 @@
 - RED 为 Chrome 缺少公开入队入口。GREEN 在真实 Chrome、Wire2 与 PG17 验证断线入队三条、整页刷新后依序恢复、两端账号隔离、重复提交复用回执、相同 ID 改变内容被拒和退出后关闭访问。服务端表中只有三条消息。
 - 原生 SDK 回归 1,297 项与 PG17 应用凭据合同 17 项通过。现有 Wire2 收发及差量合同、WASM 应用会话编译、两份 TypeScript 声明检查通过。
 - 宿主公开 `ImClient.send` 和应用会话的浏览器端到端联调继续跟踪。 [Web 发件箱示例](../detailed-design/sdk/mp-sdk-core.md#浏览器发件箱)
+
+## 2026-11-28 · 原生宿主 ImClient 持久发送
+
+- Swift、Kotlin 和 Dart 宿主接入 `configureOutbox`、`send`、`sendStatus` 和 `disconnect`。应用与宿主复用同一个 SQLite 队列实现。Dart 通过异步 C ABI 回调读取完整 64 位回执，回调期间保有 native 句柄。
+- Rust 原生宿主使用真实平台 OAuth、WSS 和 PG17 验证断线入队三条、重建句柄后按序回放及 UUIDv7 重投复用回执。真实 Dart 与 Chrome 在正式 Wire2 网关上验证每条只写入一次。
+- 原生 Core 1,297 项、FFI 145 项和 PG17 非长连合同 17 项通过。Swift 生成绑定通过类型与运行时 ABI 检查，Kotlin 生成挂起方法，WASM 编译通过。
+- F6 9.4 完成。SDK 宿主演示、WASM `AppSession` 的独立端到端联调和预发验收继续跟踪。 [宿主发送示例](../detailed-design/sdk/mp-sdk-core.md#原生宿主-imclientsend)

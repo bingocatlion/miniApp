@@ -19,8 +19,10 @@ mod native;
 
 #[cfg(target_arch = "wasm32")]
 pub use browser::BrowserImOutbox;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), feature = "updates"))]
 pub(super) use native::AppOutbox;
+#[cfg(not(target_arch = "wasm32"))]
+pub use native::NativeImOutbox;
 
 /// Delivery state for a client message ID in the application outbox.
 #[derive(Debug, PartialEq)]
@@ -173,4 +175,14 @@ fn unexpected_receipt() -> SdkError {
 /// Reports outbox storage failures with a stable SDK category.
 fn unavailable() -> SdkError {
     SdkError::StorageError("application IM outbox storage is unavailable".into())
+}
+
+/// Hashes explicit field boundaries for a stable filesystem or browser storage key.
+fn hash_parts(parts: &[&str]) -> String {
+    let mut digest = Sha256::new();
+    for part in parts {
+        digest.update((part.len() as u64).to_be_bytes());
+        digest.update(part.as_bytes());
+    }
+    hex::encode(digest.finalize())
 }
