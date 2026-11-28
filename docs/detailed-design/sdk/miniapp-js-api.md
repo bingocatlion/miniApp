@@ -97,6 +97,8 @@ export const MpErrorCode = {
 
 规则：JS 壳不重试（重试在原生 SDK 内按 R0–R4 完成）；`mp.env.available=false` 时所有方法 reject `9012`。9xxx 码全表见 `mp-sdk-core.md` §9。
 
+回调风格先调用 `success` 或 `fail`，再将同一个结果交给 `complete`。应用回调自身抛出的错误或拒绝的 Promise 由宿主 `console.error` 报告，`complete` 仍按桥调用的原始结果执行。
+
 参数改名（除大小写转换外，JS 壳显式改名，其余键只做 camelCase ⇄ snake_case）：`mp.auth.authorize` 的参数 `scope` → `scopes`；`request.header` → `headers`、`timeout` → `timeout_ms`；结果 `request.headers` → `header`（对齐 wx）。
 
 ## 4. mp.auth

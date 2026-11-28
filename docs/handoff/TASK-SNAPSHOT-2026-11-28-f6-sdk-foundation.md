@@ -326,3 +326,8 @@
 
 - `@mp/miniapp-sdk` 加入 pnpm 工作区，生成 ES2017 的 CJS、ESM 及类型声明，包含兼容层构建入口。Dimina 随附源码编译出的 QuickJS 实际载入两个 ESM 入口，Node 加载 CJS 主入口。
 - JS-02 / JS-08 在显式桩上失败，实现后通过。转换保持 Store 值、请求体及 HTTP 头键名，授权和网络请求按事件处理约定别名。F7 2.1、2.2 完成，下一阶段接入标准错误及双风格调用。 [本地验收](../../sdk/miniapp-js/README.md)
+
+## 2026-11-28 · F7 2.3 标准错误及双风格调用
+
+- JS-01 先在显式桩上失败。补充验证发现应用自己的异步回调拒绝会被 Vitest 报为未处理拒绝。实现后 Promise 与回调共享错误字段，回调模式按顺序调用结果回调和 `complete`，应用抛错在宿主控制台报告。
+- Vitest 三项、TypeScript、ES2017 双格式构建和 QuickJS 产物烟测通过。F7 2.3 完成，2.4 继续接入启动票据和版本握手。 [小程序错误契约](../detailed-design/sdk/miniapp-js-api.md#3-调用风格与错误)

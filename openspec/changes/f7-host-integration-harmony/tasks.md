@@ -15,7 +15,8 @@
   - 使用 Dimina 随附的 QuickJS 源码构建 `qjs`，载入 ESM 主入口和兼容入口并运行字段转换。Node 验证 CJS 入口可调用。
 - [x] 2.2 实现 `case.ts` camelCase ⇄ snake_case（只转键，不转值内对象）与显式改名表（`scope→scopes`、`header→headers`、`timeout→timeout_ms`）；验证：vitest JS-02、JS-08 通过
   - JS-02 / JS-08 验证协议字段往返、事件专属别名、嵌套值与 HTTP 头对象保持原样。
-- [ ] 2.3 实现 `errors.ts` `MpError` 与 `MpErrorCode`，`compat.ts` Promise / 回调双风格；验证：vitest JS-01（回调风格无 unhandled rejection）通过
+- [x] 2.3 实现 `errors.ts` `MpError` 与 `MpErrorCode`，`compat.ts` Promise / 回调双风格；验证：vitest JS-01（回调风格无 unhandled rejection）通过
+  - 两种调用风格返回相同的数据与规范错误，`complete` 接收同一个结果。Vitest 验证异步回调自身拒绝完整报告且没有未处理拒绝。QuickJS 实际验证产物的 `MpError` 类型。
 - [ ] 2.4 实现 `bridge.ts`：`__mp` 信封（v、appId、ticket、rid=UUIDv7）、限定事件名、`__hello` 握手与 9013 / 9014 版本降级；验证：以 fixture 驱动的 mock `wx.extBridge` 单测断言每次调用 `data.__mp.ticket` 等于启动票据（JS-07）
 - [ ] 2.5 实现订阅多路分发：每模块一条 `extOnBridge`，`watch` / `unwatch` 一次性调用，`seq` 去重，9015 后自动 unwatch 再 watch；验证：vitest JS-04 断言 `wx.extOffBridge` 调用次数为 0
 - [ ] 2.6 实现 `index.ts`：`mp.ready()`（无 `__mpt` 不握手、不抛错，`env.available=false`）、`mp.env`、`mp.canIUse`，不可用时全部方法 reject 9012；各模块 facade 只做参数转发；验证：vitest JS-03、JS-07 通过
