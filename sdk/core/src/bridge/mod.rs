@@ -19,6 +19,11 @@ use crate::{
     AppNamespace, MpSdk, SdkError,
 };
 
+/// Protocol version returned by a successful handshake.
+pub const BRIDGE_VERSION: u64 = 1;
+/// Oldest supported JavaScript shell version.
+pub const MIN_BRIDGE_VERSION: u64 = 1;
+
 /// Version 1 event metadata from the shared host bridge fixtures.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct BridgeEventSpec {
@@ -81,6 +86,29 @@ fn feature_compiled(feature: &str) -> bool {
     }
 }
 
+impl BridgeEventSpec {
+    /// Checks all artifact-specific gates for the event.
+    fn compiled(self) -> bool {
+        !(self.native_only && cfg!(target_arch = "wasm32"))
+            && self.module_feature.is_none_or(feature_compiled)
+            && self.event_feature.is_none_or(feature_compiled)
+    }
+
+    /// Identifies the module-level handshake entry.
+    fn handshake(self) -> bool {
+        self.name.ends_with(".__hello")
+    }
+}
+
+/// Lists the extension modules supported by this host build.
+pub fn compiled_bridge_modules() -> Vec<&'static str> {
+    BRIDGE_EVENTS
+        .iter()
+        .filter(|entry| entry.handshake() && entry.compiled())
+        .map(|entry| entry.module)
+        .collect()
+}
+
 /// Enforces build and ticket capabilities after the caller's authority is verified.
 fn authorize_event(
     module: &str,
@@ -90,14 +118,7 @@ fn authorize_event(
 ) -> Result<&'static BridgeEventSpec, BridgeError> {
     let rejected = |reason| BridgeError::new(reason, request_id);
     let entry = event_spec(module, event).ok_or_else(|| rejected(Rejection::UnknownEvent))?;
-    if (entry.native_only && cfg!(target_arch = "wasm32"))
-        || entry
-            .module_feature
-            .is_some_and(|name| !feature_compiled(name))
-        || entry
-            .event_feature
-            .is_some_and(|name| !feature_compiled(name))
-    {
+    if !entry.compiled() {
         return Err(rejected(Rejection::SurfaceDisabled("not_compiled")));
     }
     if let Some(&capability) = entry.capabilities.iter().find(|required| {
@@ -278,7 +299,30 @@ impl MpSdk {
         let request_id = Some(call.request_id);
         let error = |reason| BridgeError::new(reason, request_id);
         let entry = authorize_event(module, Some(event), &call.policy, request_id)?;
+        if entry.handshake() {
+            let device = self
+                .device_sessions()
+                .map_err(|cause| BridgeError::from_sdk(cause, request_id))?;
+            return Ok(json!({
+                "bridge_version": BRIDGE_VERSION,
+                "min_bridge_version": MIN_BRIDGE_VERSION,
+                "sdk_version": env!("CARGO_PKG_VERSION"),
+                "contract_release_id": mp_contract::CONTRACT_RELEASE_ID,
+                "modules": compiled_bridge_modules(),
+                "capabilities": call.policy.capabilities,
+                "platform": device.metadata().platform,
+                "errMsg": format!("{}:ok", entry.name),
+            }));
+        }
         match entry.name {
+            "MPUpdate.getLaunchInfo" => {
+                let info = self
+                    .tickets
+                    .launch_info(&call.ticket, call.policy.namespace.app_id())
+                    .map_err(|cause| BridgeError::from_sdk(cause, request_id))?
+                    .ok_or_else(|| error(Rejection::SurfaceDisabled("launch_info_unavailable")))?;
+                serde_json::to_value(info).map_err(|_| error(Rejection::Unavailable))
+            }
             "MPUpdate.watch" => {
                 let (_, watches) = self
                     .bound_bridge_container(&call.policy.namespace, call.ticket)

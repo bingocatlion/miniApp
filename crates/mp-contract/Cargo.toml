@@ -19,3 +19,6 @@ actix-web = { version = "4", optional = true, default-features = false, features
 
 [dev-dependencies]
 actix-web = { version = "4", default-features = false, features = ["macros"] }
+
+[build-dependencies]
+serde_json = { workspace = true }

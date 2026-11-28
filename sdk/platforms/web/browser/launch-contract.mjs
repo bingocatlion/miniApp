@@ -83,6 +83,7 @@ async function fixtureServer() {
           observed.push('launch')
           json(refusal ? { allowed: false, reason: 'delisted', action: refusal } : {
             allowed: true, app_id: appId, path: 'pages/index', launch_ticket: ticket,
+            version_code: 7, version_name: '7.0.0',
             ticket_expires_at: new Date(now + 3600_000).toISOString(), capabilities: [], scopes: [],
             allowed_domains: { request: [], upload: [], download: [], socket: [] },
           })
@@ -138,7 +139,10 @@ test('BR-08 and BD-02 Web launch with WASM, dimina, and Chrome', { timeout: 45_0
     return app.appInfo.query.__mpt === ticket
   }, { selector, ticket: fixture.ticket }), true)
   try {
-    await page.frameLocator('iframe').getByText('Launch ticket received', { exact: true }).waitFor({ timeout: 10_000 })
+    const frame = page.frameLocator('iframe')
+    await frame.getByText('Launch ticket received', { exact: true }).waitFor({ timeout: 10_000 })
+    await frame.getByText('Web bridge handshake confirmed', { exact: true }).waitFor({ timeout: 10_000 })
+    await frame.getByText('Launch release confirmed', { exact: true }).waitFor({ timeout: 10_000 })
   } catch (error) {
     t.diagnostic(errors.join('\n'))
     throw error

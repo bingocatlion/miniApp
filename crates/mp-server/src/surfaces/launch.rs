@@ -216,6 +216,8 @@ impl Handle<DistLaunchCheck> for LaunchCheck {
             "ticket_expires_at": ticket.binding.expires_at.to_rfc3339_opts(SecondsFormat::Millis, true),
             "app_id": policy.app_id,
             "path": path,
+            "version_code": version_code,
+            "version_name": slot.version_name,
             "capabilities": snapshot.capabilities,
             "scopes": snapshot.approved_scopes,
             "allowed_domains": policy.allowed_domains

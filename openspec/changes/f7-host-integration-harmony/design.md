@@ -40,6 +40,7 @@ f6 提供 `MpSdk::bridge_invoke` / `bridge_subscribe` / `prepare_launch` / `veri
 F 的事件表包含 bridge_version 1 的全部事件，但只有 `__hello`、`watch`、`unwatch`、`MPUpdate.getLaunchInfo` 有实现；其余事件经票据与能力校验后返回 `9012 SurfaceDisabled`、`details.reason="not_implemented"`。
 - 备选：返回 `9013 BridgeEventUnknown`。否决：9013 语义是“宿主 bridge_version 无此事件”，会误导 JS 壳降级；9012 的“面未启用”语义正确，且 `mp.canIUse` 可据 `__hello` 结果预判。MVP3 交付业务后只需移除占位，不改协议。
 - 校验顺序固定为：信封 → 票据 / 交叉校验 → 编译 feature（9012）→ 能力（3004）→ 处理器，保证安全检查先于“未实现”。
+- `__hello` 从已编译的事件表和票据读取模块与应用能力，从宿主设备配置读取平台，并报告构建时契约版本。`MPUpdate.getLaunchInfo` 从当前票据读取 `launch.check` 已选中的版本及宿主启动场景。旧启动回执可继续启动，缺少版本字段时查询返回 9012。
 
 ### D4. 订阅绑定持有票据的容器
 `onEvent` 注册时 data 为空。Android 订阅 key 含 appId，iOS 按容器记录最近成功 watch 的票据，Harmony 用注册闭包的 appId 解析本次票据。

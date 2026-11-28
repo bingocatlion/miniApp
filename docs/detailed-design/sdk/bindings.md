@@ -315,7 +315,7 @@ export async function watchLaunch(sdk: MpSdk, appId: string, rid: string, hostUs
 
 `rid` 由宿主提供 UUIDv7。`bridgeInvoke` 返回 JSON 字符串，失败抛出桥协议结构化出参。`bridgeSubscribe` 的回调收到 `event` 和 `end` JSON 包。关闭容器时调用 `closeLaunchTicket`，提前停止接收时调用订阅的 `cancel()`。提供 `platformAppId` 时，应取自可信容器上下文。`shutdown()` 关闭当前 WASM 句柄及其回调。启用 IM 的构建接受 `im.wireAppRef` 和 32 字节 `im.noisePrivateKey`，绑定后可 `await app.connectIm()` 并通过 `app.readiness()` 或桥订阅观察同步。
 
-`@mp/host-web` 加载生成的 WASM 并通过 dimina `apis` 和 `extModules` 选项注册 `MPUpdate`。每次调用从真实 `MiniApp` 上取得 appId，订阅通过同一个实例解析当前启动票据。当前包支持 `MPUpdate`，完整事件清单接入由 F7 1.3 和 9.1 跟踪。
+`@mp/host-web` 加载生成的 WASM，从 `compiledBridgeModules()` 取得模块，通过 dimina `apis` 和 `extModules` 选项在首次启动前注册生成事件目录。Web 只注册可用的 Web 模块。每次调用从真实 `MiniApp` 上取得 appId，订阅通过同一个实例解析当前启动票据。
 
 ```ts
 import { createContainer } from '@dimina/fe-container-sdk'

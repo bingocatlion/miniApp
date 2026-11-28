@@ -5,12 +5,10 @@ use serde_json::{Map, Value};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-use super::{BridgeError, Rejection};
+use super::{BridgeError, Rejection, MIN_BRIDGE_VERSION};
 
 /// Maximum serialized UTF-8 size of an invocation.
 const MAX_BYTES: usize = 512 * 1024;
-/// Oldest supported JavaScript shell version.
-const MIN_VERSION: u64 = 1;
 
 #[derive(Deserialize)]
 struct WireRequest {
@@ -71,7 +69,7 @@ pub(super) fn parse(data_json: &str) -> Result<Envelope, BridgeError> {
     };
     let request_id =
         request_id.ok_or_else(|| BridgeError::new(Rejection::InvalidField("__mp.rid"), None))?;
-    if version < MIN_VERSION {
+    if version < MIN_BRIDGE_VERSION {
         return Err(BridgeError::new(Rejection::BridgeTooOld, Some(request_id)));
     }
     if raw.parameters.keys().any(|key| !is_snake_case(key)) {

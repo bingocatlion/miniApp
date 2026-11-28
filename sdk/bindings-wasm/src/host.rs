@@ -318,6 +318,13 @@ impl MpSdk {
         Ok(WasmSubscription { cancel })
     }
 
+    /// Lists the compiled Web modules for registration before a mini-program starts.
+    #[wasm_bindgen(js_name = compiledBridgeModules, unchecked_return_type = "string[]")]
+    pub fn compiled_bridge_modules(&self) -> Result<JsValue, JsValue> {
+        let _sdk = self.state.sdk()?;
+        object(&mp_sdk_core::bridge::compiled_bridge_modules())
+    }
+
     /// Returns the host foundation's current readiness.
     #[wasm_bindgen(unchecked_return_type = "HostReadiness")]
     pub fn readiness(&self) -> Result<JsValue, JsValue> {

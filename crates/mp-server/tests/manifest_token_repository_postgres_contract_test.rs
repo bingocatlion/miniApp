@@ -355,6 +355,8 @@ async fn should_authorize_alias_launch_with_ticket_and_runtime_settings() {
     assert_eq!(data["allowed"], true);
     assert_eq!(data["app_id"], public_id);
     assert_eq!(data["path"], "pages/index");
+    assert_eq!(data["version_code"], 4700);
+    assert_eq!(data["version_name"], "v4700");
     assert_eq!(data["capabilities"], json!(["file"]));
     assert_eq!(data["scopes"], json!(["openid"]));
     assert_eq!(
@@ -408,10 +410,10 @@ async fn should_authorize_alias_launch_with_ticket_and_runtime_settings() {
     }
     let candidate = send("alias_4700", tenant.id, "2.0.0", 0).await.unwrap();
     assert_eq!(candidate.status().as_u16(), 200);
-    assert_eq!(
-        candidate.json::<Value>().await.unwrap()["data"]["path"],
-        "pages/candidate"
-    );
+    let candidate = candidate.json::<Value>().await.unwrap()["data"].clone();
+    assert_eq!(candidate["path"], "pages/candidate");
+    assert_eq!(candidate["version_code"], 4701);
+    assert_eq!(candidate["version_name"], "v4701");
     for (code, _, _, _, reason, action) in app_denials {
         let response = send(&format!("alias_{code}"), tenant.id, "1.8.0", 0)
             .await

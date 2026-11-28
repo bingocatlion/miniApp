@@ -11,6 +11,8 @@
       "allowed": true,
       "app_id": "mp_app_01K99YKXYVF3ER0CQ2VP4SH0ZZ",
       "path": "pages/index",
+      "version_code": 12,
+      "version_name": "1.2.0",
       "launch_ticket": "${launch_ticket}",
       "ticket_expires_at": "${ticket_expires_at}",
       "capabilities": ["file", "im"],

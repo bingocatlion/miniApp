@@ -1,1 +1,3 @@
 <view>{{status}}</view>
+<view>{{handshake}}</view>
+<view>{{release}}</view>

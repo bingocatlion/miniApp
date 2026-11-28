@@ -43,6 +43,8 @@
 
 规则：JS 壳 `v` > 宿主 `bridge_version` → JS 壳降级到宿主版本已有事件，调用不存在的事件返回 `9013 BridgeEventUnknown`；`v` < `min_bridge_version` → 所有调用失败 `9014 BridgeTooOld`（提示升级 `@mp/miniapp-sdk`）。版本只增事件和字段，不改语义；破坏性变更升 `bridge_version` 并在宿主保留上一版本 12 个月（对齐 SDK 兼容窗口，api-conventions §8）。
 
+握手报告编译进产物的模块和当前票据审核通过的能力。平台来自宿主注册的设备，`contract_release_id` 由 `mp-contract` 在构建时嵌入，SDK 握手和服务端版本接口使用同一来源。
+
 ## 3. 统一信封
 
 **请求** `data`：
@@ -216,6 +218,8 @@ extBridge(MPIM, 'MPIM.unwatch', {sub,__mp})       ─▶ 取消 sub；最后一�
 | `flush` | `{}` | `{sent}` |
 | `getLaunchInfo` | `{}` | `{version_code, version_name, scene, from_cache:boolean}` |
 | `onEvent` | — | `{kind:"readiness", vector:{…}}` |
+
+`getLaunchInfo` 读取当前票据记录的启动版本。新版 `dist.launch.check` 返回已选中的 `version_code` 和 `version_name`，在线启动的 `from_cache` 为 `false`。宿主默认场景为 1001，Rust 宿主可在 `prepare_launch_in_scene` 时传入场景。旧回执没有版本字段时，此查询返回 9012 和 `details.reason=launch_info_unavailable`。
 
 Rust 宿主通过 `bridge_invoke("MPUpdate", "MPUpdate.watch", data_json, container_app_id)` 注册逻辑订阅，再用同一启动票据调用 `bridge_subscribe("MPUpdate", ticket, container_app_id)` 取得事件流。`next().await` 返回可序列化为 §3 格式的 `BridgeEvent`。每个 `sub` 从 `seq=1` 发初始就绪快照，后续编号连续递增。读取较慢时就绪快照合并到最新状态。容器票据关闭、到期或解绑时，仍有效的 `sub` 收到 `end`。
 

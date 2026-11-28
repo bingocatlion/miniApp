@@ -8,6 +8,9 @@ use serde::{Deserialize, Serialize};
 pub mod generated;
 pub use generated::*;
 
+/// Release identity of the API contract compiled into this artifact.
+pub const CONTRACT_RELEASE_ID: &str = env!("MP_CONTRACT_RELEASE_ID");
+
 #[cfg(feature = "server")]
 pub mod server;
 

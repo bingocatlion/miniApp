@@ -59,7 +59,8 @@
   - `MpSdk::bridge_invoke` 复用三方核对并接入 `MPUpdate.watch`、`MPUpdate.unwatch`。Rust 签名 HTTP 合同覆盖三方一致、两类不一致和无平台 appId 的情况。各宿主绑定按各端任务接入。
 - [x] 5.4 实现校验顺序（信封 → 票据 → feature 9012 → 能力 3004 → 处理器）与 `not_implemented` 占位（9012）；验证：fixture 驱动测试对所有未实现事件返回 9012 且 `details.reason="not_implemented"`
   - 三种 Cargo feature 组合各跑 13 项签名 HTTP 合同。77 个待实现的请求和订阅逐字段检查，feature 缺失先返回 `not_compiled`，能力不匹配返回 3004，满足前置条件时返回 `not_implemented`。生成的 WASM 在真实 Chrome 验证原生专用模块、待实现事件和短事件名。
-- [ ] 5.5 实现 `__hello`（bridge_version / min_bridge_version / modules / capabilities / platform / contract_release_id）与 `MPUpdate.getLaunchInfo`；验证：fixture 成功样本逐字段相等
+- [x] 5.5 实现 `__hello`（bridge_version / min_bridge_version / modules / capabilities / platform / contract_release_id）与 `MPUpdate.getLaunchInfo`；验证：fixture 成功样本逐字段相等
+  - Rust 签名启动合同比较各已编译模块的握手和两个票据的版本、场景、能力字段。PG17 与 Redis 的生产分发路由核对稳定版和候选版。旧回执查询版本返回 `launch_info_unavailable`，关闭后返回 1302。
 - [ ] 5.6 实现订阅：`watch` 返回 `sub`、`unwatch`、`bridge_subscribe` 按票据归属、`seq` 单调、256 队列与进度合并、9015 溢出、取消幂等；验证：单测 BR-03、BR-10 与 proptest（任意 watch/unwatch 序列后 sub 数守恒）通过
   - `MPUpdate` 的 Rust 就绪订阅已支持每票据多 `sub`、初始快照、独立连续编号、最新快照合并、票据关闭或解绑时的 `end`，并验证跨票据取消隔离和宿主跨线程幂等取消。其他事件的有界队列、溢出协议与宿主回调适配继续跟踪。
   - 本地真实 WSS 与 PG17 断线合同同时观察 Rust 桥。桥按 `sub` 连续发出在线、断线恢复、重新追平和解绑结束，保留五条离线消息持久化断言。
@@ -92,9 +93,9 @@
 
 ## 9. Web 平台壳（第 8–10 周，C2）
 
-- [ ] 9.1 在 `sdk/platforms/web`（`@mp/host-web`）实现 wasm `MpSdk` 加载、`registerExtModule`（不注册 MPP2P）、`registerApi` 交叉校验（经容器 `apis` 选项在 `openApp` 前注册，读 `this.appId`）；依赖：f6 任务 7.6（wasm `host` 构建）；验证：`wasm-pack test --headless --chrome` 与 vitest 通过
+- [x] 9.1 在 `sdk/platforms/web`（`@mp/host-web`）实现 wasm `MpSdk` 加载、`registerExtModule`（不注册 MPP2P）、`registerApi` 交叉校验（经容器 `apis` 选项在 `openApp` 前注册，读 `this.appId`）；依赖：f6 任务 7.6（wasm `host` 构建）；验证：`wasm-pack test --headless --chrome` 与 vitest 通过
   - F6 7.6 的 WASM 门面已通过 Chrome。`bridgeInvoke` 和 `bridgeSubscribe` 接受可信 `platformAppId` 参数。真实 WSS 用例验证错配返回 1302，绑定后回调送达就绪和票据结束事件。
-  - `@mp/host-web` 已加载 WASM 并在容器初始化时注册 `MPUpdate` API 和模块。Vitest 验证可信 `this.appId`、同 appId 的不同票据隔离、解绑取消及无上下文拒绝。完整事件注册依赖 1.3，实际容器启动接线由 9.2 继续推进。
+  - `@mp/host-web` 用生成的事件目录和 WASM 的编译模块列表注册 API 与扩展。Vitest 验证可信 `this.appId`、票据隔离、模块过滤及取消。Chrome 的真实 dimina 小程序经 `wx.extBridge` 完成握手和版本查询。全量桥样本由 9.3 跟踪。
 - [x] 9.2 实现 `startMiniProgram`：宿主 GET 清单 URL（只带 `mt`、`lang`）取 `webBaseUrl` → `openApp({appId, path:"<entry>?__mpt=<T>", resourceBaseUrl})`；`action=uninstall` 只拒绝并清除 `dimina:manifest:<appId>`；验证：Playwright BR-08、BD-02 Web 部分通过
   - 2026-11-28 Playwright 驱动真实 Chrome、生成的 WASM、dimina 容器和编译后的小程序。BR-08 核对逻辑线程读取启动票据、地址栏无票据、销毁后校验返回 1302。BD-02 核对 `keep` 保留清单记录、`uninstall` 清除规范 appId 的清单记录，两种拒绝均返回 9018 且无小程序视图。分发服务用本地 HTTP 夹具。
 - [ ] 9.3 Web 跑全部 bridge fixture；验证：headless Chrome 下 fixture 全绿

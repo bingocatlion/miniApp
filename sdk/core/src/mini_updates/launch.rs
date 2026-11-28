@@ -19,6 +19,9 @@ use super::manifest::manifest_url_with_token;
 /// An `allowed` launch decision may be reused offline for this long (24 h).
 pub const LAUNCH_ALLOWED_CACHE_TTL_MS: i64 = 24 * 60 * 60 * 1000;
 
+/// Dimina scene for a normal host launch.
+pub const DEFAULT_LAUNCH_SCENE: u32 = 1001;
+
 /// Result of `prepare_launch` (`bindings.md` `dictionary LaunchPlan`).
 #[derive(Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct LaunchPlan {
@@ -110,6 +113,34 @@ struct AllowedLaunch {
     capabilities: Vec<String>,
     scopes: Vec<String>,
     allowed_domains: LaunchAllowedDomains,
+    version_code: Option<i64>,
+    version_name: Option<String>,
+}
+
+/// The selected release and scene bound to one launch ticket.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub(crate) struct LaunchInfo {
+    version_code: i64,
+    version_name: String,
+    scene: u32,
+    from_cache: bool,
+}
+
+impl AllowedLaunch {
+    /// Retains selected release information when the issuer supports it.
+    fn online_launch_info(&self, scene: u32) -> Option<LaunchInfo> {
+        let code = self.version_code.filter(|code| *code > 0)?;
+        let name = self
+            .version_name
+            .as_ref()
+            .filter(|name| !name.trim().is_empty())?;
+        Some(LaunchInfo {
+            version_code: code,
+            version_name: name.clone(),
+            scene,
+            from_cache: false,
+        })
+    }
 }
 
 #[derive(Deserialize)]
@@ -155,6 +186,7 @@ struct TicketRecord {
     selector: String,
     expires_at: DateTime<Utc>,
     policy: LaunchPolicy,
+    launch_info: Option<LaunchInfo>,
     closed: tokio_util::sync::CancellationToken,
 }
 
@@ -257,6 +289,17 @@ impl TicketBook {
             .ok_or_else(ticket_mismatch)
     }
 
+    /// Reads the release metadata from an authorized, still-valid container ticket.
+    pub(crate) fn launch_info(
+        &self,
+        digest: &[u8; 32],
+        app_id: &str,
+    ) -> SdkResult<Option<LaunchInfo>> {
+        self.with_record(digest, app_id, crate::time::utc_now(), |record| {
+            record.launch_info.clone()
+        })
+    }
+
     /// Validates and borrows the exact ticket record for the named application.
     fn with_record<T>(
         &self,
@@ -325,6 +368,17 @@ impl MpSdk {
         app_id: &str,
         options: LaunchOptions<'_>,
     ) -> SdkResult<LaunchPlan> {
+        self.prepare_launch_in_scene(app_id, options, DEFAULT_LAUNCH_SCENE)
+            .await
+    }
+
+    /// Prepares a launch and records the scene passed to the host container.
+    pub async fn prepare_launch_in_scene(
+        &self,
+        app_id: &str,
+        options: LaunchOptions<'_>,
+        scene: u32,
+    ) -> SdkResult<LaunchPlan> {
         if app_id.trim().is_empty() {
             return Err(SdkError::InvalidInput("missing launch app ID".into()));
         }
@@ -354,6 +408,7 @@ impl MpSdk {
             None => return Err(invalid_launch()),
         }
         let receipt: AllowedLaunch = serde_json::from_value(data).map_err(|_| invalid_launch())?;
+        let launch_info = receipt.online_launch_info(scene);
         let ticket = Zeroizing::new(receipt.launch_ticket);
         let namespace = AppNamespace::new(&receipt.app_id).map_err(|_| invalid_launch())?;
         if (PublicIdKind::MiniApp.decode(app_id).is_some() && receipt.app_id != app_id)
@@ -385,6 +440,7 @@ impl MpSdk {
                 closed: Default::default(),
                 selector: app_id.to_owned(),
                 expires_at: receipt.ticket_expires_at,
+                launch_info,
                 policy: LaunchPolicy {
                     namespace,
                     capabilities: receipt.capabilities,
@@ -522,6 +578,7 @@ mod tests {
                         closed: Default::default(),
                         selector: app.clone(),
                         expires_at: expiry,
+                        launch_info: None,
                         policy: LaunchPolicy {
                             namespace: AppNamespace::new(&app).unwrap(),
                             capabilities: Vec::new(),

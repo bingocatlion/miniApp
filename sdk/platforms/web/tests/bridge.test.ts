@@ -42,6 +42,20 @@ function fixture() {
 }
 
 describe('dimina Web host bridge', () => {
+  it('registers catalog events from the WASM artifact and skips native-only P2P', () => {
+    const sdk = {
+      bridgeInvoke: vi.fn(), bridgeSubscribe: vi.fn(), shutdown: vi.fn(async () => {}),
+      compiledBridgeModules: () => ['MPAuth', 'MPUpdate', 'MPIM', 'MPP2P', 'OtherModule'],
+    }
+    const { apis, extModules } = createBridgeRegistration(sdk, () => undefined)
+    expect(Object.keys(extModules)).toEqual(['MPAuth', 'MPUpdate', 'MPIM'])
+    expect(apis).toHaveProperty(['MPAuth.__hello'])
+    expect(apis).toHaveProperty(['MPIM.open'])
+    expect(apis).toHaveProperty('MPIM_onEvent')
+    expect(apis).not.toHaveProperty(['MPFile.upload'])
+    expect(apis).not.toHaveProperty(['MPP2P.discover'])
+  })
+
   it('uses the calling MiniApp appId for a one-shot bridge request', async () => {
     const { registration, app, invoke } = fixture()
     const { context, success } = app('actual-app', 'first-ticket')

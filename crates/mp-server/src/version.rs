@@ -2,7 +2,7 @@
 //! 「SDK 版本门与契约版本」).
 //!
 //! - `GET /api/v1/version` → `{build, contract_release_id, min_sdk_version}`; the release id is
-//!   embedded by `build.rs` and always ends with the `contract_hash` of the `catalog.json` used for
+//!   embedded by `mp-contract` and always ends with the `contract_hash` of the `catalog.json` used for
 //!   the build.
 //! - [`SdkVersionGate`]: a request whose `X-SDK-Version` is older than `MIN_SDK_VERSION` gets HTTP
 //!   426 / 1006 with `details.min_sdk_version`. Requests without the header (consoles, servers) pass.
@@ -17,10 +17,7 @@ use futures_util::future::LocalBoxFuture;
 use std::future::{ready, Ready};
 use std::rc::Rc;
 
-/// `<git sha12>-<contract_hash>` for release builds, `dev-<contract_hash>` locally.
-pub const CONTRACT_RELEASE_ID: &str = env!("MP_CONTRACT_RELEASE_ID");
-/// `contract_hash` of the `docs/contracts/catalog.json` used for this build.
-pub const CONTRACT_HASH: &str = env!("MP_CONTRACT_HASH");
+pub use mp_contract::{CONTRACT_HASH, CONTRACT_RELEASE_ID};
 /// Server build version (`MP_BUILD`, CalVer in release builds; crate version locally).
 pub const BUILD: &str = env!("MP_BUILD");
 /// Default of `MIN_SDK_VERSION` (`_conventions/ids-time-config.md`).

@@ -195,6 +195,18 @@ impl AppBindingFixture {
 
     /// Issue a signed launch receipt with the requested reviewed capabilities.
     async fn authorize_with_capabilities(&self, enroll: bool, capabilities: &[&str]) -> String {
+        self.authorize_for_release(enroll, capabilities, None, None)
+            .await
+    }
+
+    /// Issue a signed launch receipt containing the selected release when supplied.
+    async fn authorize_for_release(
+        &self,
+        enroll: bool,
+        capabilities: &[&str],
+        release: Option<(i64, &str)>,
+        scene: Option<u32>,
+    ) -> String {
         let manifest = OpaqueToken::generate(TokenPrefix::Manifest).unwrap();
         let ticket = OpaqueToken::generate(TokenPrefix::LaunchTicket).unwrap();
         let peer = async {
@@ -205,16 +217,38 @@ impl AppBindingFixture {
                     "manifest_token_expires_at": (chrono::Utc::now() + chrono::Duration::days(30)).to_rfc3339()
                 })).await;
             }
-            exchange(&self.server, "/v1/dist/launch:check", &self.host, &self.signing_key, json!({
+            let mut receipt = json!({
                 "allowed": true, "app_id": self.app_id, "path": "pages/index",
                 "launch_ticket": ticket.expose(),
                 "ticket_expires_at": (chrono::Utc::now() + chrono::Duration::hours(24)).to_rfc3339(),
                 "capabilities": capabilities, "scopes": ["openid", "im.session", "offline_access"],
                 "allowed_domains": {"request": [], "download": [], "upload": [], "socket": []}
-            })).await;
+            });
+            if let Some((code, name)) = release {
+                receipt["version_code"] = json!(code);
+                receipt["version_name"] = json!(name);
+            }
+            exchange(
+                &self.server,
+                "/v1/dist/launch:check",
+                &self.host,
+                &self.signing_key,
+                receipt,
+            )
+            .await;
+        };
+        let prepare = async {
+            match scene {
+                Some(scene) => {
+                    self.sdk
+                        .prepare_launch_in_scene(&self.app_id, Default::default(), scene)
+                        .await
+                }
+                None => self.sdk.prepare_launch(&self.app_id).await,
+            }
         };
         let ((), plan) = tokio::time::timeout(Duration::from_secs(5), async {
-            tokio::join!(peer, self.sdk.prepare_launch(&self.app_id))
+            tokio::join!(peer, prepare)
         })
         .await
         .unwrap();
@@ -356,6 +390,92 @@ async fn should_validate_the_launch_ticket_before_bridge_watch_dispatch() {
     assert_eq!(missing.unwrap_err().error_code(), 1302);
 }
 
+/// Reads the build handshake and release receipt through the actual authorized bridge.
+#[cfg(feature = "updates")]
+#[tokio::test]
+async fn should_report_build_capabilities_and_the_selected_release_for_each_ticket() {
+    let fixture = AppBindingFixture::new().await;
+    let caps = ["file", "media", "store", "request"];
+    let first = fixture
+        .authorize_for_release(true, &caps, Some((1, "1.0.0")), None)
+        .await;
+    let second = fixture
+        .authorize_for_release(false, &["store"], Some((2, "2.0.0")), Some(1211))
+        .await;
+    let legacy = fixture.authorize_with_capabilities(false, &caps).await;
+    let catalog: Value =
+        serde_json::from_str(include_str!("../../tests/bridge-fixtures/catalog.json")).unwrap();
+    let success = |module: &str, event: &str| {
+        catalog["modules"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|entry| entry["module"] == module)
+            .unwrap()["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|entry| entry["event"] == event)
+            .unwrap()["success"]
+            .clone()
+    };
+    let invoke = |module: &str, event: &str, ticket: &str| {
+        let data = json!({"__mp": {"v":1, "appId":fixture.app_id, "ticket":ticket, "rid":uuid::Uuid::now_v7()}});
+        fixture
+            .sdk
+            .bridge_invoke(module, event, &data.to_string(), Some(&fixture.app_id))
+    };
+    let mut modules = vec!["MPAuth"];
+    for (module, compiled) in [
+        ("MPFile", cfg!(feature = "file")),
+        ("MPMedia", cfg!(feature = "media")),
+        ("MPStore", cfg!(feature = "store")),
+        ("MPRequest", cfg!(feature = "request")),
+        ("MPUpdate", true),
+        ("MPIM", cfg!(feature = "im")),
+        ("MPP2P", cfg!(feature = "p2p")),
+    ] {
+        if compiled {
+            modules.push(module);
+        }
+    }
+    let contract = option_env!("MP_CONTRACT_RELEASE_ID")
+        .filter(|value| !value.trim().is_empty())
+        .map(str::to_owned)
+        .unwrap_or_else(|| format!("dev-{}", mp_contract::CONTRACT_HASH));
+    for module in &modules {
+        let name = format!("{module}.__hello");
+        let mut hello = success(module, "__hello");
+        hello["platform"] = json!("ios");
+        hello["modules"] = json!(modules);
+        hello["contract_release_id"] = json!(contract);
+        assert_eq!(invoke(module, &name, &first).unwrap(), hello);
+        hello["capabilities"] = json!(["store"]);
+        assert_eq!(invoke(module, &name, &second).unwrap(), hello);
+    }
+    let event = "MPUpdate.getLaunchInfo";
+    let mut expected = success("MPUpdate", "getLaunchInfo");
+    assert_eq!(invoke("MPUpdate", event, &first).unwrap(), expected);
+    expected["version_code"] = json!(2);
+    expected["version_name"] = json!("2.0.0");
+    expected["scene"] = json!(1211);
+    assert_eq!(invoke("MPUpdate", event, &second).unwrap(), expected);
+    assert_eq!(
+        invoke("MPUpdate", event, &legacy)
+            .unwrap_err()
+            .to_failure_body(event)["details"]["reason"],
+        "launch_info_unavailable"
+    );
+    fixture
+        .sdk
+        .close_launch_ticket(&first, &fixture.app_id)
+        .unwrap();
+    assert_eq!(
+        invoke("MPUpdate", event, &first).unwrap_err().error_code(),
+        1302
+    );
+}
+
 /// Compares all pending routes with the versioned fixture and checks the gate order.
 #[cfg(feature = "updates")]
 #[tokio::test]
@@ -468,17 +588,17 @@ async fn should_enforce_catalog_feature_and_capability_gates_after_ticket_valida
 
     let hello = fixture
         .sdk
-        .bridge_invoke("MPFile", "MPFile.__hello", &frame(&restricted), app)
-        .unwrap_err();
-    let expected = if cfg!(feature = "file") {
-        "not_implemented"
+        .bridge_invoke("MPFile", "MPFile.__hello", &frame(&restricted), app);
+    if cfg!(feature = "file") {
+        let result = hello.unwrap();
+        assert_eq!(result["capabilities"], json!([]));
+        assert_eq!(result["errMsg"], "MPFile.__hello:ok");
     } else {
-        "surface_disabled"
-    };
-    assert_eq!(
-        hello.to_failure_body("MPFile.__hello"),
-        expected_failure(expected, "MPFile.__hello")
-    );
+        assert_eq!(
+            hello.unwrap_err().to_failure_body("MPFile.__hello"),
+            expected_failure("surface_disabled", "MPFile.__hello")
+        );
+    }
 
     let animation = fixture
         .sdk

@@ -304,3 +304,9 @@
 
 - RED 在默认构建调用 `MPMedia.animationLoad`，实际返回 `not_implemented`，预期 `not_compiled`。GREEN 后一次性调用和订阅复用生成目录，按信封、票据、feature、能力和处理器顺序分派。握手保留已编译模块的版本发现路径。
 - 默认、最小 `updates,native-tls` 和扩展 `im,im-group,p2p,animation` 组合各通过 13 项签名 HTTP 测试。夹具校验覆盖 77 个待实现事件。新生成的 WASM 在 Chrome 与真实 dimina 流程中准确返回未编译、未实现和未知事件。F7 5.4 完成。 [错误记录](../bugfix/BugFix-20261128-bridge-event-gates.md)
+
+## 2026-11-28 · 桥握手和票据版本查询
+
+- RED 签名 SDK 调用握手得到 9012，PG17 分发合同得到空版本号。GREEN 后 `__hello` 读取编译模块、票据能力和宿主平台。共同的 `mp-contract` 构建元数据供 SDK 和服务端使用。
+- 启动回执携带所选槽位的版本号和版本名，Rust SDK 按票据保存版本与宿主场景。14 项签名 HTTP 合同和稳定版/候选版的真实 PG17 与 Redis 合同通过。服务端版本门禁两项通过。
+- Web 宿主按 WASM 实际编译的模块注册生成事件。12 项 Vitest、WASM Chrome 测试及 Playwright 通过。编译后的小程序在真实 dimina worker 中调用握手和版本查询。F7 5.5 和 9.1 完成，9.3 的全量 Web 桥样本继续跟踪。 [问题记录](../bugfix/BugFix-20261128-bridge-launch-release.md)
