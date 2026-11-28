@@ -719,3 +719,8 @@
 
 - `FileClient` 完成分片提交、SHA-256 与完整性校验的异步导出。阻塞线程负责字节拼接及摘要，回归覆盖分片顺序、会话释放和摘要错误。
 - 原生 IM/P2P 绑定全量通过 157 项，Swift 类型检查及 Android Kotlin 编译通过。F6 3.3 剩余 `FileManager`、SDK 辅助方法与平台入口。总体进度 23/73。 [回归记录](../bugfix/BugFix-20261129-uniffi-async-file-completion.md)
+
+## 2026-11-29 · F6 3.3 异步传输队列
+
+- `FileManager` 的普通上传和下载入队、任务控制、全队列暂停和恢复及查询改为异步。接受的命令完成持久写入，外部 future 可独立停止等待。
+- 原生 IM/P2P 绑定通过 159 项，Swift 类型检查及 Android Kotlin 编译通过。F6 3.3 剩余文件资源、媒体、缓存、SDK 辅助方法及平台入口。总体进度 23/73。 [回归记录](../bugfix/BugFix-20261129-uniffi-async-transfer-queue.md)

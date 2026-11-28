@@ -58,15 +58,36 @@ impl InstanceRuntime {
         Self::wait(self.executor().spawn_blocking(work)).await
     }
 
+    /// Keeps an accepted command alive so all of its durable state updates can finish.
+    pub(crate) async fn run_to_completion<F>(&self, future: F) -> FfiResult<F::Output>
+    where
+        F: Future + Send + 'static,
+        F::Output: Send + 'static,
+    {
+        let owner = self.clone();
+        self.executor()
+            .spawn(async move {
+                let _owner = owner;
+                future.await
+            })
+            .await
+            .map_err(Self::worker_error)
+    }
+
     /// Waits for a worker and aborts it when the awaiting future is dropped.
     async fn wait<T>(worker: JoinHandle<T>) -> FfiResult<T> {
-        AbortOnDropHandle::new(worker).await.map_err(|error| {
-            if error.is_cancelled() {
-                return SdkError::OperationCancelled;
-            }
-            tracing::error!(%error, "SDK binding task failed");
-            SdkError::Internal
-        })
+        AbortOnDropHandle::new(worker)
+            .await
+            .map_err(Self::worker_error)
+    }
+
+    /// Maps worker termination to the binding error returned to the caller.
+    fn worker_error(error: tokio::task::JoinError) -> SdkError {
+        if error.is_cancelled() {
+            return SdkError::OperationCancelled;
+        }
+        tracing::error!(%error, "SDK binding task failed");
+        SdkError::Internal
     }
 }
 
@@ -106,5 +127,30 @@ mod tests {
             .await
             .expect("dropping the foreign future stops its worker");
         assert_eq!(runtime.run(async { 42 }).await.unwrap(), 42);
+    }
+
+    /// An accepted command finishes its updates after the caller stops awaiting the result.
+    #[tokio::test]
+    async fn should_finish_accepted_command_after_the_foreign_future_is_dropped() {
+        let runtime = InstanceRuntime::default();
+        let (started, ready) = tokio::sync::oneshot::channel();
+        let (release, proceed) = tokio::sync::oneshot::channel();
+        let (finished, result) = tokio::sync::oneshot::channel();
+        let mut command = Box::pin(runtime.run_to_completion(async move {
+            started.send(()).unwrap();
+            proceed.await.unwrap();
+            finished.send(()).unwrap();
+        }));
+        tokio::select! {
+            ready = ready => ready.unwrap(),
+            outcome = &mut command => panic!("command unexpectedly exited: {outcome:?}"),
+        }
+        drop(command);
+        drop(runtime);
+        release.send(()).unwrap();
+        tokio::time::timeout(std::time::Duration::from_secs(3), result)
+            .await
+            .expect("accepted command completes")
+            .expect("command retains the runtime");
     }
 }

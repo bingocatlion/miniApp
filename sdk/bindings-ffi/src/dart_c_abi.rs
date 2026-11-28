@@ -2225,7 +2225,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_file_manager_enqueue_upload_file_json(
     };
     let data = slice::from_raw_parts(file_data, data_len).to_vec();
 
-    match manager.enqueue_upload_file(data, filename) {
+    match futures::executor::block_on(manager.enqueue_upload_file(data, filename)) {
         Ok(task) => write_c_string(transfer_task_to_json(task), task_json_result),
         Err(error) => map_error(error),
     }
@@ -2246,7 +2246,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_file_manager_enqueue_download_file_json(
         Err(code) => return code,
     };
 
-    match manager.enqueue_download_file(file_id) {
+    match futures::executor::block_on(manager.enqueue_download_file(file_id)) {
         Ok(task) => write_c_string(transfer_task_to_json(task), task_json_result),
         Err(error) => map_error(error),
     }
@@ -2272,7 +2272,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_file_manager_enqueue_download_file_to_path_j
         Err(code) => return code,
     };
 
-    match manager.enqueue_download_file_to_path(file_id, local_path) {
+    match futures::executor::block_on(manager.enqueue_download_file_to_path(file_id, local_path)) {
         Ok(task) => write_c_string(transfer_task_to_json(task), task_json_result),
         Err(error) => map_error(error),
     }
@@ -2480,7 +2480,9 @@ pub unsafe extern "C" fn mp_sdk_ffi_file_manager_pause_transfer(
     manager: *mut FileManager,
     task_id: *const c_char,
 ) -> i32 {
-    run_task_command(manager, task_id, FileManager::pause_transfer)
+    run_task_command(manager, task_id, |manager, task_id| {
+        futures::executor::block_on(manager.pause_transfer(task_id))
+    })
 }
 
 #[no_mangle]
@@ -2488,7 +2490,9 @@ pub unsafe extern "C" fn mp_sdk_ffi_file_manager_resume_transfer(
     manager: *mut FileManager,
     task_id: *const c_char,
 ) -> i32 {
-    run_task_command(manager, task_id, FileManager::resume_transfer)
+    run_task_command(manager, task_id, |manager, task_id| {
+        futures::executor::block_on(manager.resume_transfer(task_id))
+    })
 }
 
 #[no_mangle]
@@ -2496,7 +2500,9 @@ pub unsafe extern "C" fn mp_sdk_ffi_file_manager_cancel_transfer(
     manager: *mut FileManager,
     task_id: *const c_char,
 ) -> i32 {
-    run_task_command(manager, task_id, FileManager::cancel_transfer)
+    run_task_command(manager, task_id, |manager, task_id| {
+        futures::executor::block_on(manager.cancel_transfer(task_id))
+    })
 }
 
 #[no_mangle]
@@ -2504,7 +2510,9 @@ pub unsafe extern "C" fn mp_sdk_ffi_file_manager_retry_transfer(
     manager: *mut FileManager,
     task_id: *const c_char,
 ) -> i32 {
-    run_task_command(manager, task_id, FileManager::retry_transfer)
+    run_task_command(manager, task_id, |manager, task_id| {
+        futures::executor::block_on(manager.retry_transfer(task_id))
+    })
 }
 
 #[no_mangle]
@@ -2512,7 +2520,9 @@ pub unsafe extern "C" fn mp_sdk_ffi_file_manager_remove_transfer(
     manager: *mut FileManager,
     task_id: *const c_char,
 ) -> i32 {
-    run_task_command(manager, task_id, FileManager::remove_transfer)
+    run_task_command(manager, task_id, |manager, task_id| {
+        futures::executor::block_on(manager.remove_transfer(task_id))
+    })
 }
 
 unsafe fn run_manager_command(
@@ -2533,28 +2543,36 @@ unsafe fn run_manager_command(
 pub unsafe extern "C" fn mp_sdk_ffi_file_manager_pause_all_uploads(
     manager: *mut FileManager,
 ) -> i32 {
-    run_manager_command(manager, FileManager::pause_all_uploads)
+    run_manager_command(manager, |manager| {
+        futures::executor::block_on(manager.pause_all_uploads())
+    })
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn mp_sdk_ffi_file_manager_resume_all_uploads(
     manager: *mut FileManager,
 ) -> i32 {
-    run_manager_command(manager, FileManager::resume_all_uploads)
+    run_manager_command(manager, |manager| {
+        futures::executor::block_on(manager.resume_all_uploads())
+    })
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn mp_sdk_ffi_file_manager_pause_all_downloads(
     manager: *mut FileManager,
 ) -> i32 {
-    run_manager_command(manager, FileManager::pause_all_downloads)
+    run_manager_command(manager, |manager| {
+        futures::executor::block_on(manager.pause_all_downloads())
+    })
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn mp_sdk_ffi_file_manager_resume_all_downloads(
     manager: *mut FileManager,
 ) -> i32 {
-    run_manager_command(manager, FileManager::resume_all_downloads)
+    run_manager_command(manager, |manager| {
+        futures::executor::block_on(manager.resume_all_downloads())
+    })
 }
 
 #[no_mangle]
@@ -2572,7 +2590,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_file_manager_get_transfer_task_json(
         Err(code) => return code,
     };
 
-    match manager.get_transfer_task(task_id) {
+    match futures::executor::block_on(manager.get_transfer_task(task_id)) {
         Ok(task) => write_c_string(transfer_task_to_json(task), task_json_result),
         Err(error) => map_error(error),
     }
@@ -2606,8 +2624,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_file_manager_list_transfer_tasks_json(
         }
     };
 
-    let tasks = manager
-        .list_transfer_tasks(kind, status)
+    let tasks = futures::executor::block_on(manager.list_transfer_tasks(kind, status))
         .into_iter()
         .map(|task| serde_json::from_str::<serde_json::Value>(&transfer_task_to_json(task)))
         .collect::<Result<Vec<_>, _>>();

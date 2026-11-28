@@ -332,6 +332,8 @@ UniFFI `FileClient` 的本地文件元数据和分片控制通过异步锁访问
 
 `completeChunkedUpload` 取出一次性提交的本地会话，由阻塞线程按分片序号组装字节，再用协议执行器上传。文件 SHA-256 计算也使用阻塞线程。Swift 可使用 `try await fileClient.calculateFileChecksum(fileData: data)` 计算摘要，再通过 `verifyFileIntegrity` 核对下载数据。
 
+UniFFI `FileManager` 的队列变更在实例上执行完整的持久化步骤。调用方停止等待后，可以通过异步列表查询已接受任务的状态。Swift 使用 `try await fileManager.enqueueUploadFile(fileData: data, filename: name)` 取得任务。
+
 ## 8. 凭据提供者与命名空间
 
 ```rust

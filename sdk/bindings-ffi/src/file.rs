@@ -1726,137 +1726,162 @@ impl FileManager {
     }
 
     /// Enqueue an upload task and return immediately with task metadata.
-    pub fn enqueue_upload_file(
+    pub async fn enqueue_upload_file(
         &self,
         file_data: Vec<u8>,
         filename: String,
     ) -> FfiResult<FileTransferTask> {
         let inner = Arc::clone(&self.inner);
-        self.executor().block_on(async move {
-            convert_result(
+        let result = self
+            .runtime
+            .run_to_completion(async move {
                 inner
                     .enqueue_upload_file(bytes::Bytes::from(file_data), &filename)
-                    .await,
-            )
-            .map(transfer_task_from_core)
-        })
+                    .await
+            })
+            .await?;
+        convert_result(result).map(transfer_task_from_core)
     }
 
     /// Enqueue a download task and return immediately with task metadata.
-    pub fn enqueue_download_file(&self, file_id: String) -> FfiResult<FileTransferTask> {
+    pub async fn enqueue_download_file(&self, file_id: String) -> FfiResult<FileTransferTask> {
         let inner = Arc::clone(&self.inner);
-        self.executor().block_on(async move {
-            convert_result(inner.enqueue_download_file(&file_id).await).map(transfer_task_from_core)
-        })
+        let result = self
+            .runtime
+            .run_to_completion(async move { inner.enqueue_download_file(&file_id).await })
+            .await?;
+        convert_result(result).map(transfer_task_from_core)
     }
 
     /// Enqueue a native download task that writes to a local path.
     #[cfg(not(target_arch = "wasm32"))]
-    pub fn enqueue_download_file_to_path(
+    pub async fn enqueue_download_file_to_path(
         &self,
         file_id: String,
         local_path: String,
     ) -> FfiResult<FileTransferTask> {
         let inner = Arc::clone(&self.inner);
-        self.executor().block_on(async move {
-            convert_result(
+        let result = self
+            .runtime
+            .run_to_completion(async move {
                 inner
                     .enqueue_download_file_to_path(&file_id, &local_path)
-                    .await,
-            )
-            .map(transfer_task_from_core)
-        })
+                    .await
+            })
+            .await?;
+        convert_result(result).map(transfer_task_from_core)
     }
 
     /// Pause a transfer task.
-    pub fn pause_transfer(&self, task_id: String) -> FfiResult<()> {
+    pub async fn pause_transfer(&self, task_id: String) -> FfiResult<()> {
         let inner = Arc::clone(&self.inner);
-        self.executor()
-            .block_on(async move { convert_result(inner.pause_transfer(&task_id).await) })
+        let result = self
+            .runtime
+            .run_to_completion(async move { inner.pause_transfer(&task_id).await })
+            .await?;
+        convert_result(result)
     }
 
     /// Resume a transfer task.
-    pub fn resume_transfer(&self, task_id: String) -> FfiResult<()> {
+    pub async fn resume_transfer(&self, task_id: String) -> FfiResult<()> {
         let inner = Arc::clone(&self.inner);
-        self.executor()
-            .block_on(async move { convert_result(inner.resume_transfer(&task_id).await) })
+        let result = self
+            .runtime
+            .run_to_completion(async move { inner.resume_transfer(&task_id).await })
+            .await?;
+        convert_result(result)
     }
 
     /// Cancel a transfer task.
-    pub fn cancel_transfer(&self, task_id: String) -> FfiResult<()> {
+    pub async fn cancel_transfer(&self, task_id: String) -> FfiResult<()> {
         let inner = Arc::clone(&self.inner);
-        self.executor()
-            .block_on(async move { convert_result(inner.cancel_transfer(&task_id).await) })
+        let result = self
+            .runtime
+            .run_to_completion(async move { inner.cancel_transfer(&task_id).await })
+            .await?;
+        convert_result(result)
     }
 
     /// Retry a transfer task.
-    pub fn retry_transfer(&self, task_id: String) -> FfiResult<()> {
+    pub async fn retry_transfer(&self, task_id: String) -> FfiResult<()> {
         let inner = Arc::clone(&self.inner);
-        self.executor()
-            .block_on(async move { convert_result(inner.retry_transfer(&task_id).await) })
+        let result = self
+            .runtime
+            .run_to_completion(async move { inner.retry_transfer(&task_id).await })
+            .await?;
+        convert_result(result)
     }
 
     /// Remove a non-running transfer task and release retained request context.
-    pub fn remove_transfer(&self, task_id: String) -> FfiResult<()> {
+    pub async fn remove_transfer(&self, task_id: String) -> FfiResult<()> {
         let inner = Arc::clone(&self.inner);
-        self.executor()
-            .block_on(async move { convert_result(inner.remove_transfer(&task_id).await) })
+        let result = self
+            .runtime
+            .run_to_completion(async move { inner.remove_transfer(&task_id).await })
+            .await?;
+        convert_result(result)
     }
 
     /// Pause all upload tasks.
-    pub fn pause_all_uploads(&self) -> FfiResult<()> {
+    pub async fn pause_all_uploads(&self) -> FfiResult<()> {
         let inner = Arc::clone(&self.inner);
-        self.executor()
-            .block_on(async move { convert_result(inner.pause_all_uploads().await) })
+        let result = self
+            .runtime
+            .run_to_completion(async move { inner.pause_all_uploads().await })
+            .await?;
+        convert_result(result)
     }
 
     /// Resume all upload tasks.
-    pub fn resume_all_uploads(&self) -> FfiResult<()> {
+    pub async fn resume_all_uploads(&self) -> FfiResult<()> {
         let inner = Arc::clone(&self.inner);
-        self.executor()
-            .block_on(async move { convert_result(inner.resume_all_uploads().await) })
+        let result = self
+            .runtime
+            .run_to_completion(async move { inner.resume_all_uploads().await })
+            .await?;
+        convert_result(result)
     }
 
     /// Pause all download tasks.
-    pub fn pause_all_downloads(&self) -> FfiResult<()> {
+    pub async fn pause_all_downloads(&self) -> FfiResult<()> {
         let inner = Arc::clone(&self.inner);
-        self.executor()
-            .block_on(async move { convert_result(inner.pause_all_downloads().await) })
+        let result = self
+            .runtime
+            .run_to_completion(async move { inner.pause_all_downloads().await })
+            .await?;
+        convert_result(result)
     }
 
     /// Resume all download tasks.
-    pub fn resume_all_downloads(&self) -> FfiResult<()> {
+    pub async fn resume_all_downloads(&self) -> FfiResult<()> {
         let inner = Arc::clone(&self.inner);
-        self.executor()
-            .block_on(async move { convert_result(inner.resume_all_downloads().await) })
+        let result = self
+            .runtime
+            .run_to_completion(async move { inner.resume_all_downloads().await })
+            .await?;
+        convert_result(result)
     }
 
     /// Get a transfer task snapshot.
-    pub fn get_transfer_task(&self, task_id: String) -> FfiResult<FileTransferTask> {
-        let inner = Arc::clone(&self.inner);
-        self.executor().block_on(async move {
-            convert_result(inner.get_transfer_task(&task_id).await).map(transfer_task_from_core)
-        })
+    pub async fn get_transfer_task(&self, task_id: String) -> FfiResult<FileTransferTask> {
+        convert_result(self.inner.get_transfer_task(&task_id).await).map(transfer_task_from_core)
     }
 
     /// List transfer tasks.
-    pub fn list_transfer_tasks(
+    pub async fn list_transfer_tasks(
         &self,
         kind: Option<FileTransferKind>,
         status: Option<FileTransferStatus>,
     ) -> Vec<FileTransferTask> {
-        let inner = Arc::clone(&self.inner);
-        self.executor().block_on(async move {
-            inner
-                .list_transfer_tasks(
-                    kind.map(transfer_kind_to_core),
-                    status.map(transfer_status_to_core),
-                )
-                .await
-                .into_iter()
-                .map(transfer_task_from_core)
-                .collect()
-        })
+        self.inner
+            .list_transfer_tasks(
+                kind.map(transfer_kind_to_core),
+                status.map(transfer_status_to_core),
+            )
+            .await
+            .into_iter()
+            .map(transfer_task_from_core)
+            .collect()
     }
 
     /// Record an app-level file message send for later querying.
@@ -2825,6 +2850,48 @@ mod tests {
         let file_client =
             Arc::new(FileClient::new("http://127.0.0.1:1".to_string(), auth).expect("file client"));
         FileManager::new(file_client).expect("file manager")
+    }
+
+    /// A host task can enqueue and control a queued transfer without blocking Tokio.
+    #[tokio::test]
+    async fn should_control_file_manager_transfers_from_a_foreign_executor() {
+        let files = tokio::task::spawn_blocking(test_file_manager)
+            .await
+            .unwrap();
+        files.pause_all_uploads().await.unwrap();
+        let queued = files
+            .enqueue_upload_file(vec![1, 2, 3], "queued.bin".into())
+            .await
+            .unwrap();
+        let task_id = queued.task_id;
+        files.pause_transfer(task_id.clone()).await.unwrap();
+        assert!(matches!(
+            files
+                .get_transfer_task(task_id.clone())
+                .await
+                .unwrap()
+                .status,
+            FileTransferStatus::Paused
+        ));
+        let matching = files
+            .list_transfer_tasks(
+                Some(FileTransferKind::Upload),
+                Some(FileTransferStatus::Paused),
+            )
+            .await;
+        assert!(matching.iter().any(|task| task.task_id == task_id));
+        files.resume_transfer(task_id.clone()).await.unwrap();
+        files.cancel_transfer(task_id.clone()).await.unwrap();
+        files.remove_transfer(task_id.clone()).await.unwrap();
+        assert!(!files
+            .list_transfer_tasks(None, None)
+            .await
+            .iter()
+            .any(|task| task.task_id == task_id));
+        assert!(matches!(
+            files.get_transfer_task(task_id).await,
+            Err(crate::error::SdkError::FileOperationError)
+        ));
     }
 
     #[test]

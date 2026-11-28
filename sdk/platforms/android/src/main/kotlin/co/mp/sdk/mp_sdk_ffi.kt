@@ -2239,8 +2239,8 @@ internal interface UniffiLib : Library {
     ): Unit
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_cancel_media_task(`ptr`: Pointer,`taskId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_cancel_transfer(`ptr`: Pointer,`taskId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-    ): Unit
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_cancel_transfer(`ptr`: Pointer,`taskId`: RustBuffer.ByValue,
+    ): Long
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_clear_cache(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_clear_cache_for_file(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -2267,10 +2267,10 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_drain_file_runtime_diagnostics(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_enqueue_download_file(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-    ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_enqueue_download_file_to_path(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`localPath`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-    ): RustBuffer.ByValue
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_enqueue_download_file(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,
+    ): Long
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_enqueue_download_file_to_path(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`localPath`: RustBuffer.ByValue,
+    ): Long
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_enqueue_get_or_prepare_file_to_path_json(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`localPath`: RustBuffer.ByValue,`optionsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_enqueue_get_or_prepare_media_json(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`optionsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -2293,8 +2293,8 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_enqueue_upload_cached_file_json(`ptr`: Pointer,`localFileId`: RustBuffer.ByValue,`optionsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_enqueue_upload_file(`ptr`: Pointer,`fileData`: RustBuffer.ByValue,`filename`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-    ): RustBuffer.ByValue
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_enqueue_upload_file(`ptr`: Pointer,`fileData`: RustBuffer.ByValue,`filename`: RustBuffer.ByValue,
+    ): Long
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_ffmpeg_probe_json(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_get_cache_limit(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
@@ -2331,8 +2331,8 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_get_storage_stats(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_get_transfer_task(`ptr`: Pointer,`taskId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-    ): RustBuffer.ByValue
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_get_transfer_task(`ptr`: Pointer,`taskId`: RustBuffer.ByValue,
+    ): Long
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_import_local_media_file(`ptr`: Pointer,`localPath`: RustBuffer.ByValue,`fileIdHint`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_is_file_synced(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -2343,20 +2343,20 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_list_media_tasks_json(`ptr`: Pointer,`status`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_list_transfer_tasks(`ptr`: Pointer,`kind`: RustBuffer.ByValue,`status`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-    ): RustBuffer.ByValue
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_list_transfer_tasks(`ptr`: Pointer,`kind`: RustBuffer.ByValue,`status`: RustBuffer.ByValue,
+    ): Long
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_media_composition_capabilities_json(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_optimize_cache(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_pause_all_downloads(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
-    ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_pause_all_uploads(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
-    ): Unit
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_pause_all_downloads(`ptr`: Pointer,
+    ): Long
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_pause_all_uploads(`ptr`: Pointer,
+    ): Long
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_pause_file_resource_task(`ptr`: Pointer,`taskId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_pause_transfer(`ptr`: Pointer,`taskId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-    ): Unit
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_pause_transfer(`ptr`: Pointer,`taskId`: RustBuffer.ByValue,
+    ): Long
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_prepare_and_upload_file_from_bytes_json(`ptr`: Pointer,`fileData`: RustBuffer.ByValue,`filename`: RustBuffer.ByValue,`mimeType`: RustBuffer.ByValue,`uploadOptionsJson`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_prepare_and_upload_file_from_path_json(`ptr`: Pointer,`localPath`: RustBuffer.ByValue,`mimeType`: RustBuffer.ByValue,`uploadOptionsJson`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -2389,22 +2389,22 @@ internal interface UniffiLib : Library {
     ): Unit
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_remove_file_send_records_for_file(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Long
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_remove_transfer(`ptr`: Pointer,`taskId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-    ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_resume_all_downloads(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
-    ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_resume_all_uploads(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
-    ): Unit
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_remove_transfer(`ptr`: Pointer,`taskId`: RustBuffer.ByValue,
+    ): Long
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_resume_all_downloads(`ptr`: Pointer,
+    ): Long
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_resume_all_uploads(`ptr`: Pointer,
+    ): Long
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_resume_download(`ptr`: Pointer,`downloadId`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_resume_file_resource_task(`ptr`: Pointer,`taskId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_resume_transfer(`ptr`: Pointer,`taskId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-    ): Unit
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_resume_transfer(`ptr`: Pointer,`taskId`: RustBuffer.ByValue,
+    ): Long
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_resume_upload(`ptr`: Pointer,`uploadId`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_retry_transfer(`ptr`: Pointer,`taskId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-    ): Unit
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_retry_transfer(`ptr`: Pointer,`taskId`: RustBuffer.ByValue,
+    ): Long
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_search_cached_files_json(`ptr`: Pointer,`keyword`: RustBuffer.ByValue,`bucket`: RustBuffer.ByValue,`domain`: RustBuffer.ByValue,`sceneKey`: RustBuffer.ByValue,`mimePrefix`: RustBuffer.ByValue,`limit`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_set_cache_cleanup_policy(`ptr`: Pointer,`maxSizeBytes`: Long,`targetSizeBytes`: Long,`strategy`: Int,`keepRecentFiles`: Int,uniffi_out_err: UniffiRustCallStatus, 
@@ -4361,7 +4361,7 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_cancel_media_task() != 41955.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_cancel_transfer() != 37358.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_cancel_transfer() != 46535.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_clear_cache() != 22574.toShort()) {
@@ -4403,10 +4403,10 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_drain_file_runtime_diagnostics() != 47276.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_download_file() != 18773.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_download_file() != 12832.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_download_file_to_path() != 63384.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_download_file_to_path() != 3037.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_get_or_prepare_file_to_path_json() != 54546.toShort()) {
@@ -4442,7 +4442,7 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_upload_cached_file_json() != 46479.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_upload_file() != 47857.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_enqueue_upload_file() != 38386.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_ffmpeg_probe_json() != 57807.toShort()) {
@@ -4499,7 +4499,7 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_get_storage_stats() != 7952.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_get_transfer_task() != 12982.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_get_transfer_task() != 24154.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_import_local_media_file() != 29869.toShort()) {
@@ -4517,7 +4517,7 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_list_media_tasks_json() != 63702.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_list_transfer_tasks() != 55041.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_list_transfer_tasks() != 33748.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_media_composition_capabilities_json() != 49969.toShort()) {
@@ -4526,16 +4526,16 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_optimize_cache() != 50916.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_pause_all_downloads() != 22791.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_pause_all_downloads() != 20657.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_pause_all_uploads() != 38798.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_pause_all_uploads() != 4827.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_pause_file_resource_task() != 59105.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_pause_transfer() != 16187.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_pause_transfer() != 60287.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_prepare_and_upload_file_from_bytes_json() != 11983.toShort()) {
@@ -4586,13 +4586,13 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_remove_file_send_records_for_file() != 63801.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_remove_transfer() != 33329.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_remove_transfer() != 17231.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_resume_all_downloads() != 11627.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_resume_all_downloads() != 64463.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_resume_all_uploads() != 5418.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_resume_all_uploads() != 3269.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_resume_download() != 37757.toShort()) {
@@ -4601,13 +4601,13 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_resume_file_resource_task() != 7680.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_resume_transfer() != 1128.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_resume_transfer() != 53390.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_resume_upload() != 17517.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_retry_transfer() != 22654.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_retry_transfer() != 32581.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_search_cached_files_json() != 61047.toShort()) {
@@ -8712,7 +8712,7 @@ public interface FileManagerInterface {
     
     fun `cancelMediaTask`(`taskId`: kotlin.String)
     
-    fun `cancelTransfer`(`taskId`: kotlin.String)
+    suspend fun `cancelTransfer`(`taskId`: kotlin.String)
     
     fun `clearCache`()
     
@@ -8740,9 +8740,9 @@ public interface FileManagerInterface {
     
     fun `drainFileRuntimeDiagnostics`(): List<FileRuntimeDiagnostic>
     
-    fun `enqueueDownloadFile`(`fileId`: kotlin.String): FileTransferTask
+    suspend fun `enqueueDownloadFile`(`fileId`: kotlin.String): FileTransferTask
     
-    fun `enqueueDownloadFileToPath`(`fileId`: kotlin.String, `localPath`: kotlin.String): FileTransferTask
+    suspend fun `enqueueDownloadFileToPath`(`fileId`: kotlin.String, `localPath`: kotlin.String): FileTransferTask
     
     fun `enqueueGetOrPrepareFileToPathJson`(`fileId`: kotlin.String, `localPath`: kotlin.String, `optionsJson`: kotlin.String?): kotlin.String
     
@@ -8766,7 +8766,7 @@ public interface FileManagerInterface {
     
     fun `enqueueUploadCachedFileJson`(`localFileId`: kotlin.String, `optionsJson`: kotlin.String?): kotlin.String
     
-    fun `enqueueUploadFile`(`fileData`: kotlin.ByteArray, `filename`: kotlin.String): FileTransferTask
+    suspend fun `enqueueUploadFile`(`fileData`: kotlin.ByteArray, `filename`: kotlin.String): FileTransferTask
     
     fun `ffmpegProbeJson`(): kotlin.String
     
@@ -8804,7 +8804,7 @@ public interface FileManagerInterface {
     
     fun `getStorageStats`(): StorageStats
     
-    fun `getTransferTask`(`taskId`: kotlin.String): FileTransferTask
+    suspend fun `getTransferTask`(`taskId`: kotlin.String): FileTransferTask
     
     fun `importLocalMediaFile`(`localPath`: kotlin.String, `fileIdHint`: kotlin.String?): kotlin.String
     
@@ -8816,19 +8816,19 @@ public interface FileManagerInterface {
     
     fun `listMediaTasksJson`(`status`: kotlin.String?): kotlin.String
     
-    fun `listTransferTasks`(`kind`: FileTransferKind?, `status`: FileTransferStatus?): List<FileTransferTask>
+    suspend fun `listTransferTasks`(`kind`: FileTransferKind?, `status`: FileTransferStatus?): List<FileTransferTask>
     
     fun `mediaCompositionCapabilitiesJson`(): kotlin.String
     
     fun `optimizeCache`()
     
-    fun `pauseAllDownloads`()
+    suspend fun `pauseAllDownloads`()
     
-    fun `pauseAllUploads`()
+    suspend fun `pauseAllUploads`()
     
     fun `pauseFileResourceTask`(`taskId`: kotlin.String)
     
-    fun `pauseTransfer`(`taskId`: kotlin.String)
+    suspend fun `pauseTransfer`(`taskId`: kotlin.String)
     
     fun `prepareAndUploadFileFromBytesJson`(`fileData`: kotlin.ByteArray, `filename`: kotlin.String, `mimeType`: kotlin.String?, `uploadOptionsJson`: kotlin.String?, `progressListener`: ProgressListener?): kotlin.String
     
@@ -8862,21 +8862,21 @@ public interface FileManagerInterface {
     
     fun `removeFileSendRecordsForFile`(`fileId`: kotlin.String): kotlin.ULong
     
-    fun `removeTransfer`(`taskId`: kotlin.String)
+    suspend fun `removeTransfer`(`taskId`: kotlin.String)
     
-    fun `resumeAllDownloads`()
+    suspend fun `resumeAllDownloads`()
     
-    fun `resumeAllUploads`()
+    suspend fun `resumeAllUploads`()
     
     fun `resumeDownload`(`downloadId`: kotlin.String, `progressListener`: ProgressListener?)
     
     fun `resumeFileResourceTask`(`taskId`: kotlin.String)
     
-    fun `resumeTransfer`(`taskId`: kotlin.String)
+    suspend fun `resumeTransfer`(`taskId`: kotlin.String)
     
     fun `resumeUpload`(`uploadId`: kotlin.String, `progressListener`: ProgressListener?)
     
-    fun `retryTransfer`(`taskId`: kotlin.String)
+    suspend fun `retryTransfer`(`taskId`: kotlin.String)
     
     fun `searchCachedFilesJson`(`keyword`: kotlin.String?, `bucket`: kotlin.String?, `domain`: kotlin.String?, `sceneKey`: kotlin.String?, `mimePrefix`: kotlin.String?, `limit`: kotlin.UInt): kotlin.String
     
@@ -9041,16 +9041,26 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     
 
     
-    @Throws(SdkException::class)override fun `cancelTransfer`(`taskId`: kotlin.String)
-        = 
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_cancel_transfer(
-        it, FfiConverterString.lower(`taskId`),_status)
-}
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `cancelTransfer`(`taskId`: kotlin.String) {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_cancel_transfer(
+                thisPtr,
+                FfiConverterString.lower(`taskId`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_void(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_void(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_void(future) },
+        // lift function
+        { Unit },
+
+        // Error FFI converter
+        SdkException.ErrorHandler,
+    )
     }
-    
-    
 
     override fun `clearCache`()
         = 
@@ -9216,30 +9226,46 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     
 
     
-    @Throws(SdkException::class)override fun `enqueueDownloadFile`(`fileId`: kotlin.String): FileTransferTask {
-            return FfiConverterTypeFileTransferTask.lift(
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_enqueue_download_file(
-        it, FfiConverterString.lower(`fileId`),_status)
-}
-    }
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `enqueueDownloadFile`(`fileId`: kotlin.String) : FileTransferTask {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_enqueue_download_file(
+                thisPtr,
+                FfiConverterString.lower(`fileId`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterTypeFileTransferTask.lift(it) },
+        // Error FFI converter
+        SdkException.ErrorHandler,
     )
     }
-    
 
     
-    @Throws(SdkException::class)override fun `enqueueDownloadFileToPath`(`fileId`: kotlin.String, `localPath`: kotlin.String): FileTransferTask {
-            return FfiConverterTypeFileTransferTask.lift(
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_enqueue_download_file_to_path(
-        it, FfiConverterString.lower(`fileId`),FfiConverterString.lower(`localPath`),_status)
-}
-    }
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `enqueueDownloadFileToPath`(`fileId`: kotlin.String, `localPath`: kotlin.String) : FileTransferTask {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_enqueue_download_file_to_path(
+                thisPtr,
+                FfiConverterString.lower(`fileId`),FfiConverterString.lower(`localPath`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterTypeFileTransferTask.lift(it) },
+        // Error FFI converter
+        SdkException.ErrorHandler,
     )
     }
-    
 
     
     @Throws(SdkException::class)override fun `enqueueGetOrPrepareFileToPathJson`(`fileId`: kotlin.String, `localPath`: kotlin.String, `optionsJson`: kotlin.String?): kotlin.String {
@@ -9385,17 +9411,25 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     
 
     
-    @Throws(SdkException::class)override fun `enqueueUploadFile`(`fileData`: kotlin.ByteArray, `filename`: kotlin.String): FileTransferTask {
-            return FfiConverterTypeFileTransferTask.lift(
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_enqueue_upload_file(
-        it, FfiConverterByteArray.lower(`fileData`),FfiConverterString.lower(`filename`),_status)
-}
-    }
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `enqueueUploadFile`(`fileData`: kotlin.ByteArray, `filename`: kotlin.String) : FileTransferTask {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_enqueue_upload_file(
+                thisPtr,
+                FfiConverterByteArray.lower(`fileData`),FfiConverterString.lower(`filename`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterTypeFileTransferTask.lift(it) },
+        // Error FFI converter
+        SdkException.ErrorHandler,
     )
     }
-    
 
     override fun `ffmpegProbeJson`(): kotlin.String {
             return FfiConverterString.lift(
@@ -9623,17 +9657,25 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     
 
     
-    @Throws(SdkException::class)override fun `getTransferTask`(`taskId`: kotlin.String): FileTransferTask {
-            return FfiConverterTypeFileTransferTask.lift(
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_get_transfer_task(
-        it, FfiConverterString.lower(`taskId`),_status)
-}
-    }
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `getTransferTask`(`taskId`: kotlin.String) : FileTransferTask {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_get_transfer_task(
+                thisPtr,
+                FfiConverterString.lower(`taskId`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterTypeFileTransferTask.lift(it) },
+        // Error FFI converter
+        SdkException.ErrorHandler,
     )
     }
-    
 
     
     @Throws(SdkException::class)override fun `importLocalMediaFile`(`localPath`: kotlin.String, `fileIdHint`: kotlin.String?): kotlin.String {
@@ -9699,17 +9741,25 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
     
 
-    override fun `listTransferTasks`(`kind`: FileTransferKind?, `status`: FileTransferStatus?): List<FileTransferTask> {
-            return FfiConverterSequenceTypeFileTransferTask.lift(
-    callWithPointer {
-    uniffiRustCall() { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_list_transfer_tasks(
-        it, FfiConverterOptionalTypeFileTransferKind.lower(`kind`),FfiConverterOptionalTypeFileTransferStatus.lower(`status`),_status)
-}
-    }
+
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `listTransferTasks`(`kind`: FileTransferKind?, `status`: FileTransferStatus?) : List<FileTransferTask> {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_list_transfer_tasks(
+                thisPtr,
+                FfiConverterOptionalTypeFileTransferKind.lower(`kind`),FfiConverterOptionalTypeFileTransferStatus.lower(`status`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterSequenceTypeFileTransferTask.lift(it) },
+        // Error FFI converter
+        UniffiNullRustCallStatusErrorHandler,
     )
     }
-    
 
     override fun `mediaCompositionCapabilitiesJson`(): kotlin.String {
             return FfiConverterString.lift(
@@ -9736,28 +9786,48 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     
 
     
-    @Throws(SdkException::class)override fun `pauseAllDownloads`()
-        = 
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_pause_all_downloads(
-        it, _status)
-}
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `pauseAllDownloads`() {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_pause_all_downloads(
+                thisPtr,
+
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_void(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_void(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_void(future) },
+        // lift function
+        { Unit },
+
+        // Error FFI converter
+        SdkException.ErrorHandler,
+    )
     }
-    
-    
 
     
-    @Throws(SdkException::class)override fun `pauseAllUploads`()
-        = 
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_pause_all_uploads(
-        it, _status)
-}
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `pauseAllUploads`() {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_pause_all_uploads(
+                thisPtr,
+
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_void(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_void(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_void(future) },
+        // lift function
+        { Unit },
+
+        // Error FFI converter
+        SdkException.ErrorHandler,
+    )
     }
-    
-    
 
     
     @Throws(SdkException::class)override fun `pauseFileResourceTask`(`taskId`: kotlin.String)
@@ -9772,16 +9842,26 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     
 
     
-    @Throws(SdkException::class)override fun `pauseTransfer`(`taskId`: kotlin.String)
-        = 
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_pause_transfer(
-        it, FfiConverterString.lower(`taskId`),_status)
-}
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `pauseTransfer`(`taskId`: kotlin.String) {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_pause_transfer(
+                thisPtr,
+                FfiConverterString.lower(`taskId`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_void(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_void(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_void(future) },
+        // lift function
+        { Unit },
+
+        // Error FFI converter
+        SdkException.ErrorHandler,
+    )
     }
-    
-    
 
     
     @Throws(SdkException::class)override fun `prepareAndUploadFileFromBytesJson`(`fileData`: kotlin.ByteArray, `filename`: kotlin.String, `mimeType`: kotlin.String?, `uploadOptionsJson`: kotlin.String?, `progressListener`: ProgressListener?): kotlin.String {
@@ -9987,40 +10067,70 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     
 
     
-    @Throws(SdkException::class)override fun `removeTransfer`(`taskId`: kotlin.String)
-        = 
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_remove_transfer(
-        it, FfiConverterString.lower(`taskId`),_status)
-}
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `removeTransfer`(`taskId`: kotlin.String) {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_remove_transfer(
+                thisPtr,
+                FfiConverterString.lower(`taskId`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_void(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_void(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_void(future) },
+        // lift function
+        { Unit },
+
+        // Error FFI converter
+        SdkException.ErrorHandler,
+    )
     }
-    
-    
 
     
-    @Throws(SdkException::class)override fun `resumeAllDownloads`()
-        = 
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_resume_all_downloads(
-        it, _status)
-}
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `resumeAllDownloads`() {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_resume_all_downloads(
+                thisPtr,
+
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_void(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_void(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_void(future) },
+        // lift function
+        { Unit },
+
+        // Error FFI converter
+        SdkException.ErrorHandler,
+    )
     }
-    
-    
 
     
-    @Throws(SdkException::class)override fun `resumeAllUploads`()
-        = 
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_resume_all_uploads(
-        it, _status)
-}
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `resumeAllUploads`() {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_resume_all_uploads(
+                thisPtr,
+
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_void(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_void(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_void(future) },
+        // lift function
+        { Unit },
+
+        // Error FFI converter
+        SdkException.ErrorHandler,
+    )
     }
-    
-    
 
     
     @Throws(SdkException::class)override fun `resumeDownload`(`downloadId`: kotlin.String, `progressListener`: ProgressListener?)
@@ -10047,16 +10157,26 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     
 
     
-    @Throws(SdkException::class)override fun `resumeTransfer`(`taskId`: kotlin.String)
-        = 
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_resume_transfer(
-        it, FfiConverterString.lower(`taskId`),_status)
-}
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `resumeTransfer`(`taskId`: kotlin.String) {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_resume_transfer(
+                thisPtr,
+                FfiConverterString.lower(`taskId`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_void(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_void(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_void(future) },
+        // lift function
+        { Unit },
+
+        // Error FFI converter
+        SdkException.ErrorHandler,
+    )
     }
-    
-    
 
     
     @Throws(SdkException::class)override fun `resumeUpload`(`uploadId`: kotlin.String, `progressListener`: ProgressListener?)
@@ -10071,16 +10191,26 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     
 
     
-    @Throws(SdkException::class)override fun `retryTransfer`(`taskId`: kotlin.String)
-        = 
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_retry_transfer(
-        it, FfiConverterString.lower(`taskId`),_status)
-}
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `retryTransfer`(`taskId`: kotlin.String) {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_retry_transfer(
+                thisPtr,
+                FfiConverterString.lower(`taskId`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_void(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_void(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_void(future) },
+        // lift function
+        { Unit },
+
+        // Error FFI converter
+        SdkException.ErrorHandler,
+    )
     }
-    
-    
 
     
     @Throws(SdkException::class)override fun `searchCachedFilesJson`(`keyword`: kotlin.String?, `bucket`: kotlin.String?, `domain`: kotlin.String?, `sceneKey`: kotlin.String?, `mimePrefix`: kotlin.String?, `limit`: kotlin.UInt): kotlin.String {

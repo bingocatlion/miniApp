@@ -1068,51 +1068,52 @@ interface FileManager {
         ProgressListener? progress_listener
     );
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     FileTransferTask enqueue_upload_file(
         bytes file_data,
         string filename
     );
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     FileTransferTask enqueue_download_file(string file_id);
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     FileTransferTask enqueue_download_file_to_path(
         string file_id,
         string local_path
     );
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void pause_transfer(string task_id);
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void resume_transfer(string task_id);
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void cancel_transfer(string task_id);
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void retry_transfer(string task_id);
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void remove_transfer(string task_id);
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void pause_all_uploads();
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void resume_all_uploads();
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void pause_all_downloads();
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void resume_all_downloads();
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     FileTransferTask get_transfer_task(string task_id);
 
+    [Async]
     sequence<FileTransferTask> list_transfer_tasks(
         FileTransferKind? kind,
         FileTransferStatus? status

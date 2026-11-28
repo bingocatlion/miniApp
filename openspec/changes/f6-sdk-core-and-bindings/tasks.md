@@ -47,7 +47,8 @@
   - 认证初始化及状态操作已接入 UniFFI 异步路径，Swift 和 Kotlin 均提供 `AuthManager.create`。同步构造只装配本地配置。认证源码中无 `block_on`，文件、SDK 辅助方法及平台入口继续迁移。 [认证回归](../../../docs/bugfix/BugFix-20261129-uniffi-async-auth.md)
   - `FileClient` 本地元数据、分片登记、暂停和恢复等控制方法已改异步。 [本地文件回归](../../../docs/bugfix/BugFix-20261129-uniffi-async-file-state.md)
   - `FileClient` 普通与元数据上传、完整下载和 Range 下载通过所属实例的线程绑定执行器运行。 [文件传输回归](../../../docs/bugfix/BugFix-20261129-uniffi-async-file-rpc.md)
-  - `FileClient` 分片提交、SHA-256 计算及完整性校验完成异步迁移。分片拼接和摘要通过阻塞线程执行。剩余 `FileManager`、SDK 辅助方法及平台入口。 [文件提交回归](../../../docs/bugfix/BugFix-20261129-uniffi-async-file-completion.md)
+  - `FileClient` 分片提交、SHA-256 计算及完整性校验完成异步迁移。分片拼接和摘要通过阻塞线程执行。 [文件提交回归](../../../docs/bugfix/BugFix-20261129-uniffi-async-file-completion.md)
+  - `FileManager` 的传输入队、任务及队列控制、查询和筛选已异步化。接受的队列变更会完成其持久化步骤。继续迁移文件资源、媒体、缓存、SDK 辅助方法及平台入口。 [队列回归](../../../docs/bugfix/BugFix-20261129-uniffi-async-transfer-queue.md)
 - [ ] 3.4 绑定 `messaging/*`、`messaging.rs`、`p2p.rs`、`p2p_discovery.rs` 改异步；验证 `sdk/bindings-ffi/src` 全目录 `block_on` 零命中、`messaging_property_tests` / `p2p_property_tests` 绿
 - [x] 3.5 删除 `api_client.rs` 同步 `ureq` 路径与 `ureq` 依赖；验证 `cargo tree -i ureq` 在默认与 `im,p2p` 组合均为空
   - 已将原生文件配置接到异步 Reqwest，实现原生 `HttpClient`。回环验证取消关闭连接、成功配置保留、错误映射与拒绝重定向。 [回归记录](../../../docs/bugfix/BugFix-20261129-file-config-request-cancellation.md)
