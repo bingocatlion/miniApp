@@ -305,6 +305,18 @@ impl Drop for BindLeader<'_> {
 }
 
 impl ApplicationBindings {
+    /// Enqueues account transitions before the latest readiness snapshot wakes consumers.
+    pub(crate) fn publish_bridge_account_state(&self, account: AccountState) {
+        let Ok(state) = self.state.lock() else {
+            return;
+        };
+        for binding in state.epochs.values() {
+            for container in binding.containers.values() {
+                container.watches.publish_account(account);
+            }
+        }
+    }
+
     /// Shares the gate for mutations that depend on the current device binding.
     #[cfg(feature = "im")]
     pub(crate) fn device_gate(&self) -> Arc<AsyncMutex<()>> {

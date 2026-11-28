@@ -340,10 +340,13 @@ impl MpSdk {
                 serde_json::to_value(info).map_err(|_| error(Rejection::Unavailable))
             }
             "MPUpdate.watch" => {
-                let (_, watches) = self
+                let (session, watches) = self
                     .bound_bridge_container(&call.policy.namespace, call.ticket)
                     .map_err(|cause| BridgeError::from_sdk(cause, request_id))?;
-                Ok(json!({"sub": watches.watch()}))
+                let initial = session
+                    .readiness()
+                    .map_err(|cause| BridgeError::from_sdk(cause, request_id))?;
+                Ok(json!({"sub": watches.watch(initial)}))
             }
             "MPUpdate.unwatch" => {
                 let sub = call
@@ -383,8 +386,11 @@ impl MpSdk {
         let source = session
             .subscribe_readiness()
             .map_err(|cause| BridgeError::from_sdk(cause, None))?;
+        let initial = source
+            .current()
+            .map_err(|cause| BridgeError::from_sdk(cause, None))?;
         watches
-            .attach(source)
+            .attach(source, initial)
             .map_err(|reason| BridgeError::new(reason, None))
     }
 

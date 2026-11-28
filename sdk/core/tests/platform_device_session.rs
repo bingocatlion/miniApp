@@ -1200,6 +1200,120 @@ async fn should_isolate_and_cancel_readiness_watches_in_the_host_bridge() {
         .is_err());
 }
 
+/// A bound container can recover on its existing host callback after delivery stalls.
+#[cfg(feature = "updates")]
+#[tokio::test]
+async fn should_deliver_readiness_overflow_and_resume_on_the_same_host_callback() {
+    use mp_sdk_core::{app_session::BindOptions, bridge::BridgeEvent};
+
+    let fixture = AppBindingFixture::new().await;
+    let ticket = fixture.authorize(true).await;
+    let device = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+    let options = BindOptions {
+        launch_ticket: &ticket,
+        host_user_token: Some(fixture.host_user.expose()),
+    };
+    tokio::time::timeout(Duration::from_secs(5), async {
+        let ((), bound) = tokio::join!(
+            fixture.reply_to_binding("200 OK", json!({"code":0,"data":{
+                "device_session":device.expose(), "expires_in":86400, "user_ref":fixture.user_ref
+            }})),
+            fixture.sdk.bind_app(&fixture.app_id, options),
+        );
+        bound.unwrap();
+
+        let invoke = |event: &str, data: Value| {
+            let mut request = data;
+            request["__mp"] =
+                json!({"v":1,"appId":fixture.app_id,"ticket":ticket,"rid":uuid::Uuid::now_v7()});
+            fixture
+                .sdk
+                .bridge_invoke(
+                    "MPUpdate",
+                    event,
+                    &request.to_string(),
+                    Some(&fixture.app_id),
+                )
+                .unwrap()
+        };
+        let watch = || {
+            invoke("MPUpdate.watch", json!({}))["sub"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        };
+        let first = watch();
+        fixture
+            .sdk
+            .bind_app(&fixture.app_id, options)
+            .await
+            .unwrap();
+        let mut host = fixture
+            .sdk
+            .bridge_subscribe("MPUpdate", &ticket, Some(&fixture.app_id))
+            .unwrap();
+        let initial = serde_json::to_value(host.next().await).unwrap();
+        assert_eq!(initial["sub"], first);
+        assert_eq!(initial["seq"], 1);
+        assert_eq!(initial["payload"]["vector"]["account"], "authenticated");
+        for (seq, account) in [(2, "binding"), (3, "authenticated")] {
+            let packet = tokio::time::timeout(Duration::from_millis(150), host.next())
+                .await
+                .expect("account change between watch and host attachment should be buffered");
+            let packet = serde_json::to_value(packet).unwrap();
+            assert_eq!(packet["sub"], first);
+            assert_eq!(packet["seq"], seq);
+            assert_eq!(packet["payload"]["vector"]["account"], account);
+        }
+
+        for _ in 0..128 {
+            fixture
+                .sdk
+                .bind_app(&fixture.app_id, options)
+                .await
+                .unwrap();
+        }
+        let oldest = serde_json::to_value(host.next().await).unwrap();
+        assert_eq!(oldest["sub"], first);
+        assert_eq!(oldest["seq"], 4);
+        assert_eq!(oldest["payload"]["vector"]["account"], "binding");
+        fixture
+            .sdk
+            .bind_app(&fixture.app_id, options)
+            .await
+            .unwrap();
+        assert_eq!(
+            serde_json::to_value(host.next().await).unwrap(),
+            json!({
+                "type":"error", "sub":first, "code":9015, "error_key":"sdk.event_overflow",
+                "errMsg":"MPUpdate.onEvent:fail event queue overflow"
+            })
+        );
+
+        invoke("MPUpdate.unwatch", json!({"sub":first}));
+        let recovered = watch();
+        assert_ne!(recovered, first);
+        let latest = serde_json::to_value(host.next().await).unwrap();
+        assert_eq!(latest["sub"], recovered);
+        assert_eq!(latest["seq"], 1);
+        assert_eq!(latest["payload"]["vector"]["account"], "authenticated");
+
+        fixture
+            .sdk
+            .bind_app(&fixture.app_id, options)
+            .await
+            .unwrap();
+        fixture
+            .sdk
+            .close_launch_ticket(&ticket, &fixture.app_id)
+            .unwrap();
+        assert_eq!(host.next().await, Some(BridgeEvent::End { sub: recovered }));
+        assert_eq!(host.next().await, None);
+    })
+    .await
+    .expect("bridge events should arrive and release the closed ticket");
+}
+
 /// Concurrent binds share one device proof and return one application generation.
 #[cfg(feature = "updates")]
 #[tokio::test]
