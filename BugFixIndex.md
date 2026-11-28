@@ -273,3 +273,4 @@
 | 2026-11-28 | BF-20261128-54 | 文件上传队列接收超过 50 个未完成任务 | Rust FileManager 与传输队列 | 只限制运行并发，入队缺少未完成配额 | 并发 9017、SQLite 重开、跨应用、写入故障和分片回归 | [详情](docs/bugfix/BugFix-20261128-upload-queue-limit.md) |
 | 2026-11-28 | BF-20261128-55 | 满队列里的缓存上传无法续传 | 原生 FileManager | 恢复先占新名额且换了分片会话索引 | 满额重开、缓存校验、旧观察线程隔离和仅补缺失分片 | [详情](docs/bugfix/BugFix-20261128-cached-upload-reuse-slot.md) |
 | 2026-11-28 | BF-20261128-56 | Web 上传重开后仍可接收第 51 条 | WASM FileManager | 直接传输任务缺少应用归属和未完成限额 | Chrome IndexedDB 重开、取消释放、重试和跨应用调度 | [详情](docs/bugfix/BugFix-20261128-web-upload-queue-limit.md) |
+| 2026-11-28 | BF-20261128-57 | Web 高层上传可绕过满额队列 | WASM 文件资源任务 | 高层资源单独执行且未预留上传名额 | Chrome 混合队列、取消释放、恢复检查及 IndexedDB 回归 | [详情](docs/bugfix/BugFix-20261128-web-resource-upload-queue.md) |

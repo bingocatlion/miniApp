@@ -682,7 +682,7 @@ match manager.enqueue_upload_file(bytes, "photo.jpg").await {
 }
 ```
 
-Web 宿主先为 `FileClient` 配置应用 ID，并等待 `attach_transfer_storage` 完成。直接传输的调度、并发设置、任务操作和 IndexedDB 恢复按应用隔离。旧快照没有应用字段时归到默认应用 0。直接上传及其重试均执行 50 条上限，达到上限时 Promise 拒绝，错误对象的 `code` 为 9017。
+Web 宿主先为 `FileClient` 配置应用 ID，并等待 `attach_transfer_storage` 完成。队列任务操作和 IndexedDB 恢复按应用隔离。旧快照没有应用字段时归到默认应用 0。直接上传、缓存文件上传和带封面的视频上传共用 50 条额度。一个视频及封面资源任务占一条。暂停保留额度，取消终止当前尝试并释放额度。终态上传重新入队需要额度。达到上限时 Promise 拒绝，错误对象的 `code` 为 9017。
 
 ```js
 fileClient.set_app_id(42n)

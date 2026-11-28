@@ -439,3 +439,8 @@
 
 - RED 在 Chrome 重开 IndexedDB 后发现第 51 个上传仍返回任务 ID。GREEN 后每个数值应用 ID 独立调度和恢复。Chrome 合同验证取消释放、重试返回 9017 及其他应用独立执行。
 - Chrome 全量 WASM 库 94 项测试和 OpenSpec 严格校验通过。Web 高层资源上传及跨页面分片续传继续由 F6 6.2 跟踪。 [回归记录](../bugfix/BugFix-20261128-web-upload-queue-limit.md)
+
+## 2026-11-28 · F6 6.2 Web 资源上传限额
+
+- RED 在 Chrome 中用 50 项直接上传占满队列，视频资源上传仍返回任务 ID。GREEN 后直接上传和资源上传共用应用额度。混合队列合同验证两种入口均受限、在途资源取消释放名额、取消后的恢复重新申请名额。
+- 高层任务的 IndexedDB 归属、查询和操作按应用隔离。原资源恢复测试清除内存快照后从 IndexedDB 重载。95 项 Chrome WASM 测试和 OpenSpec 严格校验通过。浏览器跨页面配额事务、分片续传及真实后端运行验收继续跟踪。 [回归记录](../bugfix/BugFix-20261128-web-resource-upload-queue.md)
