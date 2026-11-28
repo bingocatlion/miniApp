@@ -60,6 +60,7 @@
   - 原生视频探测和 PNG/JPEG 缩略图迁移到阻塞线程。真实 VP9 管道验证等待让出、缩略图尺寸和缓存索引、取消时保留原目标。视频编辑、上传预处理、合成与 WASM 分块继续跟踪。 [回归记录](../../../docs/bugfix/BugFix-20261129-native-video-preview-workers.md)
   - 原生视频编辑、重封装与转码使用阻塞线程。真实 VP9 管道验证等待让出、WebM/MP4 输出、编码进度及取消前保留原目标。上传预处理、合成与 WASM 分块继续跟踪。 [回归记录](../../../docs/bugfix/BugFix-20261129-native-video-editor-workers.md)
   - 原生上传预处理的封面读取、编码、发布和索引迁移到阻塞线程，SDK 转码复用原生编辑入口。真实 VP9 和协议替身验证原始与重封装视频、封面缓存复用和先封面后视频的上传顺序。媒体合成与 WASM 分块继续跟踪。 [回归记录](../../../docs/bugfix/BugFix-20261129-native-video-upload-workers.md)
+  - 原生合成的音轨替换、混音、图片与 WebM 叠加及多图层合成在阻塞线程执行，完成后发布文件及索引。真实 H.264/AAC 验收覆盖取消保留原目标、SQLite 写入失败和暂存清理。WASM 分块让出继续跟踪。 [回归记录](../../../docs/bugfix/BugFix-20261129-native-media-composition-workers.md)
 - [ ] 3.7 `shutdown` 5 秒有界等待并把未完成上传写回持久队列；验证 `should_persist_pending_uploads_when_shutdown` 通过
 - [ ] 3.8 CI 门禁：`grep -R "block_on" sdk/core/src sdk/bindings-*/src` 零命中，命中即失败；验证故意引入 `block_on` 的测试 PR 被拦截
 - [ ] 3.9 debug 构建禁止线程同步等待断言、release 返回 9030；验证 `should_return_9030_when_sync_wait_on_main_thread`（release）通过

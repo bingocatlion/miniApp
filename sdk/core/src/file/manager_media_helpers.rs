@@ -194,9 +194,9 @@ impl FileManager {
         }
     }
 
-    /// Returns the media composition output local path.
+    /// Validates the requested output path and creates its parent off the executor.
     #[cfg(not(target_arch = "wasm32"))]
-    pub(super) fn media_composition_output_local_path(
+    pub(super) async fn media_composition_output_local_path(
         &self,
         requested_output_path: Option<&str>,
         output_filename: &str,
@@ -212,7 +212,7 @@ impl FileManager {
                 "invalid media composition output extension: {extension}"
             )));
         }
-        if let Some(path) = requested_output_path {
+        let output_path = if let Some(path) = requested_output_path {
             let path = path.trim();
             if path.is_empty() {
                 return Err(SdkError::invalid_input(
@@ -220,51 +220,32 @@ impl FileManager {
                 ));
             }
             let output_path = PathBuf::from(path);
-            if output_path.is_dir() {
+            if tokio::fs::metadata(&output_path)
+                .await
+                .is_ok_and(|metadata| metadata.is_dir())
+            {
                 return Err(SdkError::invalid_input(format!(
                     "output.output_local_path must be a file path: {}",
                     output_path.display()
                 )));
             }
-            if let Some(parent) = output_path.parent() {
-                if !parent.as_os_str().is_empty() {
-                    std::fs::create_dir_all(parent).map_err(|e| {
-                        SdkError::file_operation(format!(
-                            "failed to create media composition output directory: {e}"
-                        ))
-                    })?;
-                }
-            }
-            return Ok(output_path);
-        }
-        let output_path = self
-            .disk_cache_dir
-            .join("media_compositions")
-            .join(output_filename);
-        if let Some(parent) = output_path.parent() {
-            if !parent.as_os_str().is_empty() {
-                std::fs::create_dir_all(parent).map_err(|e| {
-                    SdkError::file_operation(format!(
-                        "failed to create media composition output directory: {e}"
-                    ))
-                })?;
-            }
+            output_path
+        } else {
+            self.disk_cache_dir
+                .join("media_compositions")
+                .join(output_filename)
+        };
+        if let Some(parent) = output_path
+            .parent()
+            .filter(|path| !path.as_os_str().is_empty())
+        {
+            tokio::fs::create_dir_all(parent).await.map_err(|error| {
+                SdkError::file_operation(format!(
+                    "failed to create media composition output directory: {error}"
+                ))
+            })?;
         }
         Ok(output_path)
-    }
-
-    /// Removes media composition partial output.
-    #[cfg(not(target_arch = "wasm32"))]
-    pub(super) fn remove_media_composition_partial_output(path: &Path) {
-        if path.is_file() {
-            if let Err(err) = std::fs::remove_file(path) {
-                tracing::warn!(
-                    "failed to remove partial media composition output {}: {}",
-                    path.display(),
-                    err
-                );
-            }
-        }
     }
 
     /// Ensures media task not cancelled.

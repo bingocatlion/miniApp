@@ -1676,50 +1676,12 @@ struct MediaFileCacheRecord {
     media_relation_json: Option<String>,
 }
 
-#[cfg(any(
-    all(feature = "ffmpeg-linked", not(target_arch = "wasm32")),
-    all(test, not(target_arch = "wasm32"))
-))]
-struct MediaCompositionPartialOutputGuard {
-    path: PathBuf,
-    cleanup_on_drop: bool,
-}
-
 #[cfg(all(feature = "ffmpeg-linked", not(target_arch = "wasm32")))]
 #[derive(Clone)]
 struct CompositionPcmS16Wav {
     sample_rate: u32,
     channels: u16,
     samples: Vec<i16>,
-}
-
-#[cfg(any(
-    all(feature = "ffmpeg-linked", not(target_arch = "wasm32")),
-    all(test, not(target_arch = "wasm32"))
-))]
-impl MediaCompositionPartialOutputGuard {
-    fn new(path: &Path) -> Self {
-        Self {
-            path: path.to_path_buf(),
-            cleanup_on_drop: true,
-        }
-    }
-
-    fn keep(&mut self) {
-        self.cleanup_on_drop = false;
-    }
-}
-
-#[cfg(any(
-    all(feature = "ffmpeg-linked", not(target_arch = "wasm32")),
-    all(test, not(target_arch = "wasm32"))
-))]
-impl Drop for MediaCompositionPartialOutputGuard {
-    fn drop(&mut self) {
-        if self.cleanup_on_drop {
-            FileManager::remove_media_composition_partial_output(&self.path);
-        }
-    }
 }
 
 impl Default for MediaFileCacheRecord {

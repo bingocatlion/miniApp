@@ -731,6 +731,8 @@ Rust `FileManager` 以应用作用域打开传输任务存储。单队列最多�
 
 原生 `prepare_and_upload_video_extracting_cover` 先选择实际上传的视频。SDK 在缓存工作线程读取视频并准备 PNG/JPEG 封面。封面完成登记后先上传封面，再把返回的封面 ID 写入视频上传关系。同一视频与封面参数可复用已登记的封面。
 
+原生 `enqueue_media_task_json` 和 `enqueue_media_task_json_with_progress` 的 `compose` 任务在 FFmpeg 工作线程完成音轨替换、混音与图层叠加。进度回调在等待任务的执行器运行。每个任务独立维护中间文件，导出结果中的 `output.local_path` 是已发布路径。发布前取消通过 `cancel_media_task` 保留原目标，缓存写入失败也会保留原文件。
+
 `RusqliteSdkStorage::new_with_app_id` 在阻塞线程打开数据库并迁移，SDK 存储的异步方法先等待同一连接的访问权，再执行 SQL。传输任务、分片会话、资源任务和文件发送记录分别在各自的存储实例内串行更新索引，恢复时清理尚未写入对应记录的索引条目。
 
 ```rust

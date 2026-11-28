@@ -299,3 +299,4 @@
 | 2026-11-29 | BF-20261129-14 | 视频探测及缩略图占用异步执行器，取消期间可能覆盖目标 | 原生媒体预览任务 | 异步入口直调 FFmpeg，缩略图先删除旧目标 | 真实 VP9 管道、PNG/JPEG、取消状态与原目标保留 | [详情](docs/bugfix/BugFix-20261129-native-video-preview-workers.md) |
 | 2026-11-29 | BF-20261129-15 | 原生视频编辑等待输入时阻塞执行器并提前移除目标 | FFmpeg 编辑任务 | 异步入口直调编码器，重封装直接打开最终路径 | 真实 VP9 管道、两种容器、编码进度、取消和临时文件清理 | [详情](docs/bugfix/BugFix-20261129-native-video-editor-workers.md) |
 | 2026-11-29 | BF-20261129-16 | 原生视频上传准备等待封面时阻塞执行器 | 视频上传预处理 | 异步路径直接调用 FFmpeg 读取和写入封面 | 真实 VP9 和 WebM 重封装、PNG/JPEG、封面缓存及协议上传顺序 | [详情](docs/bugfix/BugFix-20261129-native-video-upload-workers.md) |
+| 2026-11-29 | BF-20261129-17 | 原生媒体合成等待输入时阻塞执行器，失败可能移除原目标 | FFmpeg 合成任务 | 异步入口执行编解码，合成阶段直接写最终路径 | 真实 VP9 管道、H.264/AAC 导出、取消与 SQLite 写入失败 | [详情](docs/bugfix/BugFix-20261129-native-media-composition-workers.md) |

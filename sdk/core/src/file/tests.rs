@@ -102,29 +102,31 @@ async fn should_restore_both_file_send_records_after_concurrent_sqlite_writes() 
     assert_eq!(ids, BTreeSet::from(["a", "b"]));
 }
 
-#[test]
-fn media_composition_partial_output_guard_removes_only_failed_outputs() {
-    let dir = tempdir().expect("tempdir");
-    let failed_output = dir.path().join("failed-output.mp4");
-    std::fs::write(&failed_output, b"partial").expect("write failed partial");
-    {
-        let _guard = MediaCompositionPartialOutputGuard::new(&failed_output);
-    }
-    assert!(
-        !failed_output.exists(),
-        "dropping an armed composition guard should remove partial output"
-    );
+/// Only completed staged exports replace the destination.
+#[tokio::test]
+async fn media_composition_discards_failed_stages_and_publishes_completed_exports() {
+    use super::manager_media_helpers::PendingMediaFile;
 
-    let successful_output = dir.path().join("successful-output.mp4");
-    std::fs::write(&successful_output, b"complete").expect("write successful output");
-    {
-        let mut guard = MediaCompositionPartialOutputGuard::new(&successful_output);
-        guard.keep();
-    }
-    assert!(
-        successful_output.is_file(),
-        "disarming a composition guard should keep successful output"
-    );
+    let dir = tempdir().unwrap();
+    let destination = dir.path().join("output.mp4");
+    std::fs::write(&destination, b"original").unwrap();
+    tokio::task::spawn_blocking(move || {
+        let mut failed = PendingMediaFile::new(&destination);
+        let failed_path = failed.path().to_path_buf();
+        std::fs::write(&failed_path, b"partial").unwrap();
+        failed.discard_on_worker();
+        assert!(!failed_path.exists());
+        assert_eq!(std::fs::read(&destination).unwrap(), b"original");
+
+        let mut completed = PendingMediaFile::new(&destination);
+        let completed_path = completed.path().to_path_buf();
+        std::fs::write(&completed_path, b"complete").unwrap();
+        completed.publish(&destination).unwrap();
+        assert!(!completed_path.exists());
+        assert_eq!(std::fs::read(&destination).unwrap(), b"complete");
+    })
+    .await
+    .unwrap();
 }
 use tokio::sync::Notify;
 
@@ -8054,6 +8056,261 @@ async fn should_yield_and_respect_cancellation_for_native_video_preview() {
             assert_eq!(entry.local_path, output.to_str().unwrap());
         }
     }
+}
+
+/// Composition waits for native input off the executor and preserves an existing export on cancellation.
+#[cfg(all(unix, feature = "ffmpeg-linked"))]
+#[tokio::test]
+async fn should_yield_and_preserve_the_target_during_native_media_composition() {
+    use std::io::Write as _;
+    use std::os::unix::ffi::OsStrExt as _;
+
+    let fixture = include_bytes!("../../tests/fixtures/media/preview-vp9.webm");
+    let dir = tempdir().unwrap();
+    let base = "https://api.example.com".to_owned();
+    let auth = AuthManager::new(base.clone()).await.unwrap();
+    let manager = FileManager::new_with_storage_options(
+        FileClient::new(base, auth).await.unwrap(),
+        Some(dir.path().join("sdk-data").to_str().unwrap().to_owned()),
+        Some(crate::storage::StorageBackend::Rusqlite {
+            path: ":memory:".into(),
+        }),
+    )
+    .await
+    .unwrap();
+    let capabilities: serde_json::Value =
+        serde_json::from_str(&manager.ffmpeg_probe_json()).unwrap();
+    if capabilities["has_h264_encoder"] != true || capabilities["has_aac_encoder"] != true {
+        eprintln!("skip linked composition regression: H.264 and AAC encoders are required");
+        return;
+    }
+    let source = dir.path().join("composition-input.webm");
+    let fifo = std::ffi::CString::new(source.as_os_str().as_bytes()).unwrap();
+    // SAFETY: The NUL-terminated path points into the test's temporary directory.
+    assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0);
+    let audio = dir.path().join("composition-input.wav");
+    FileManager::write_pcm_s16_wav(&audio, 48_000, 1, &vec![20_i16; 48_000]).unwrap();
+    let overlay = dir.path().join("composition-overlay.png");
+    image::RgbaImage::from_pixel(8, 8, image::Rgba([255, 0, 0, 255]))
+        .save(&overlay)
+        .unwrap();
+    for (file_id, path) in [("video", &source), ("audio", &audio), ("image", &overlay)] {
+        manager
+            .upsert_disk_cache_index(&MediaFileCacheRecord {
+                file_id: file_id.into(),
+                local_path: path.to_str().unwrap().into(),
+                status: "completed".into(),
+                ..MediaFileCacheRecord::default()
+            })
+            .await
+            .unwrap();
+    }
+    let output = dir.path().join("composition-output.mp4");
+    std::fs::write(&output, b"existing export").unwrap();
+    let request = serde_json::json!({
+        "op": "compose",
+        "engine_policy": "ForceSdkFfmpeg",
+        "output": {
+            "container": "mp4", "video_codec": "h264", "audio_codec": "aac",
+            "orientation_policy": "bake", "output_local_path": output,
+        },
+        "timeline": {
+            "duration_ms": 500,
+            "canvas": {"width": 8, "height": 8},
+            "tracks": [
+                {
+                    "id": "video", "kind": "video",
+                    "source": {"kind": "cached_file", "file_id": "video"},
+                    "time": {"start_ms": 0, "duration_ms": 500, "source_start_ms": 0},
+                    "transform": {
+                        "coordinate_space": "normalized",
+                        "anchor": {"x": 0.5, "y": 0.5},
+                        "center": {"x": 0.5, "y": 0.5},
+                        "size": {"width": 1.0, "height": 1.0},
+                        "rotation_deg": 0, "scale": 1.0, "opacity": 1.0, "mirrored": false, "z_index": 0,
+                    },
+                },
+                {
+                    "id": "audio", "kind": "audio",
+                    "source": {"kind": "cached_file", "file_id": "audio"},
+                    "time": {"start_ms": 0, "duration_ms": 500, "source_start_ms": 0},
+                    "mix": {"volume": 0.75, "fade_in_ms": 0, "fade_out_ms": 0},
+                },
+            ],
+        },
+    });
+    let (opened, wait_for_reader) = tokio::sync::oneshot::channel();
+    let (release, wait) = std::sync::mpsc::channel();
+    let writer_path = source.clone();
+    let writer = std::thread::spawn(move || {
+        let mut pipe = std::fs::OpenOptions::new()
+            .write(true)
+            .open(writer_path)
+            .unwrap();
+        opened.send(()).unwrap();
+        let _ = wait.recv_timeout(std::time::Duration::from_secs(2));
+        pipe.write_all(fixture).unwrap();
+    });
+    let request_json = request.to_string();
+    let mut composition = std::pin::pin!(manager.enqueue_media_task_json(&request_json));
+    tokio::select! {
+        biased;
+        completed = &mut composition => panic!("composition completed before releasing its reader: {completed:?}"),
+        ready = wait_for_reader => ready.unwrap(),
+    }
+    let running: Vec<MediaTask> = serde_json::from_str(
+        &manager
+            .list_media_tasks_json(Some("running"))
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        running.len(),
+        1,
+        "composition blocked the executor until the writer fallback"
+    );
+    manager
+        .cancel_media_task(&running[0].task_id)
+        .await
+        .unwrap();
+    assert!(
+        release.send(()).is_ok(),
+        "composition blocked the executor until the writer fallback"
+    );
+    let cancelled = composition.await.unwrap();
+    writer.join().unwrap();
+    assert_eq!(cancelled.status, MediaTaskStatus::Cancelled);
+    assert_eq!(std::fs::read(&output).unwrap(), b"existing export");
+    assert!(cancelled.output_file_id.is_none());
+
+    // Reuse the registered source path with a seekable fixture for the complete pipeline.
+    std::fs::remove_file(&source).unwrap();
+    std::fs::write(&source, fixture).unwrap();
+    let mut mix = request.clone();
+    mix["output"]["audio_mix_policy"] = serde_json::json!("mix");
+    let mut second_track = mix["timeline"]["tracks"][1].clone();
+    second_track["id"] = serde_json::json!("second-audio");
+    mix["timeline"]["tracks"]
+        .as_array_mut()
+        .unwrap()
+        .push(second_track);
+
+    let mut image_overlay = request.clone();
+    image_overlay["output"]["audio_codec"] = serde_json::json!("none");
+    image_overlay["timeline"]["tracks"][1] = serde_json::json!({
+        "id": "sticker", "kind": "image",
+        "source": {"kind": "cached_file", "file_id": "image"},
+        "time": {"start_ms": 0, "duration_ms": 500, "source_start_ms": 0},
+        "transform": {
+            "coordinate_space": "normalized",
+            "anchor": {"x": 0.5, "y": 0.5},
+            "center": {"x": 0.5, "y": 0.5},
+            "size": {"width": 0.5, "height": 0.5},
+            "rotation_deg": 0, "scale": 1.0, "opacity": 1.0, "mirrored": false, "z_index": 1,
+        },
+    });
+    let mut animated_track = image_overlay["timeline"]["tracks"][1].clone();
+    animated_track["id"] = serde_json::json!("animated-sticker");
+    animated_track["kind"] = serde_json::json!("webm");
+    animated_track["source"]["file_id"] = serde_json::json!("video");
+    animated_track["transform"]["z_index"] = serde_json::json!(2);
+    animated_track["render"] = serde_json::json!({"loop": true, "background": "transparent"});
+    let mut webm_overlay = image_overlay.clone();
+    webm_overlay["timeline"]["tracks"][1] = animated_track.clone();
+    let mut overlays = image_overlay.clone();
+    overlays["timeline"]["tracks"]
+        .as_array_mut()
+        .unwrap()
+        .push(animated_track);
+
+    for (case, request, step, has_audio) in [
+        ("replace audio", request, "/steps/mux", true),
+        ("mix audio", mix, "/steps/mux", true),
+        ("image overlay", image_overlay, "/steps/overlay", false),
+        ("WebM overlay", webm_overlay, "/steps/overlay", false),
+        ("multiple overlays", overlays, "/steps/overlays/1", false),
+    ] {
+        let completed = manager
+            .enqueue_media_task_json(&request.to_string())
+            .await
+            .unwrap();
+        assert_eq!(
+            completed.status,
+            MediaTaskStatus::Completed,
+            "{case}: {completed:?}"
+        );
+        let result: serde_json::Value =
+            serde_json::from_str(&completed.result_json.unwrap()).unwrap();
+        assert_eq!(result["output"]["local_path"], output.to_str().unwrap());
+        assert_eq!(
+            result
+                .pointer(&format!("{step}/output/local_path"))
+                .unwrap(),
+            output.to_str().unwrap()
+        );
+        if case == "mix audio" {
+            assert_eq!(result["audio"]["tracks"].as_array().unwrap().len(), 2);
+            assert_eq!(result["steps"]["audio_decode"].as_array().unwrap().len(), 2);
+        }
+        let entry = manager
+            .get_disk_cache_entry(&completed.output_file_id.unwrap())
+            .await
+            .unwrap()
+            .unwrap();
+        let encoded = std::fs::read(&output).unwrap();
+        assert_eq!(entry.file_size, encoded.len() as i64);
+        assert_eq!(entry.md5.unwrap(), format!("{:x}", md5::compute(&encoded)));
+        let probe: serde_json::Value =
+            serde_json::from_str(&crate::media::ffmpeg::probe_media_file_json(&output).unwrap())
+                .unwrap();
+        assert_eq!(probe["streams"][0]["codec_name"], "h264");
+        if has_audio {
+            assert_eq!(probe["streams"][1]["codec_name"], "aac");
+        } else {
+            assert_eq!(probe["streams"].as_array().unwrap().len(), 1);
+        }
+    }
+
+    let previous_output = std::fs::read(&output).unwrap();
+    let previous_count = manager.get_cache_stats_report().await.unwrap().total_files;
+    let index = rusqlite::Connection::open(&manager.disk_cache_db_path).unwrap();
+    index
+        .execute_batch(&format!(
+            "CREATE TRIGGER fail_composition_index BEFORE INSERT ON {MEDIA_FILE_CACHE_TABLE}
+             WHEN NEW.source = 'composition_export'
+             BEGIN SELECT RAISE(ABORT, 'composition index rejected export'); END;"
+        ))
+        .unwrap();
+    let failed = manager
+        .enqueue_media_task_json(&request_json)
+        .await
+        .unwrap();
+    assert_eq!(failed.status, MediaTaskStatus::Failed, "{failed:?}");
+    assert!(failed
+        .error
+        .unwrap()
+        .contains("composition index rejected export"));
+    assert_eq!(
+        manager.get_cache_stats_report().await.unwrap().total_files,
+        previous_count
+    );
+    assert_eq!(std::fs::read(&output).unwrap(), previous_output);
+
+    assert_eq!(
+        std::fs::read_dir(dir.path().join(".mp-media-composition-tmp"))
+            .unwrap()
+            .count(),
+        0
+    );
+    assert!(std::fs::read_dir(dir.path()).unwrap().all(|entry| {
+        entry
+            .unwrap()
+            .path()
+            .extension()
+            .and_then(|extension| extension.to_str())
+            != Some("part")
+    }));
 }
 
 /// Remuxing and encoding yield while reading, preserve progress callbacks, and publish only a completed file.
