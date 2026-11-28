@@ -13,6 +13,8 @@
 //! The launch facade uses the platform's host-signed HTTP transport. Event delivery and
 //! the bridge use their own entry points.
 
+#![doc = include_str!("../../../../docs/detailed-design/sdk/host-launch.md")]
+
 pub mod events;
 pub mod launch;
 pub(crate) mod launch_cache;

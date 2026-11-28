@@ -4,6 +4,8 @@
 
 ## 1. 仓库布局
 
+小程序启动、离线包选择和卸载约定见 [宿主小程序启动接入](host-launch.md)。
+
 ```
 sdk/
 ├── bindings-ffi/        [搬: acp/sdk/bindings-ffi] crate mp-sdk-ffi；UniFFI Kotlin / Swift + Dart C ABI

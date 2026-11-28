@@ -396,3 +396,7 @@
 
 - RED 覆盖 Rust 宿主拒绝映射的显式桩及 Web 错误字段缺失。GREEN 后 Rust 返回结构化 `LaunchRefused`，Web 启动入口抛出同名 9018。桥事件表和带合法票据的请求均验证拒绝仅交给宿主。
 - 183 项 Rust 单测、20 项签名集成、13 项 Web 单测及类型检查通过。Chrome 的两项桥合约和一项示例通过，覆盖保留清单、卸载清单和断开分发。F7 6.4 完成。 [回归记录](../bugfix/BugFix-20261128-host-launch-refusal.md)
+
+## 2026-11-28 · F7 6.5 宿主接入指南
+
+- 指南说明启动入口、票据生命周期、离线包选择和卸载动作。Rust 示例从文档原文进入 SDK doctest，macOS 上四项 doctest 均通过。示例使用注入的卸载回调，移动端容器验收按各自任务保留。F7 6.5 完成。 [接入指南](../detailed-design/sdk/host-launch.md)

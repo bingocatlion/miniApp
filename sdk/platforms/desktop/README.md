@@ -2,6 +2,8 @@
 
 Desktop platforms do not pass OS handles through UniFFI. The SDK core stays platform-neutral; desktop apps own socket permissions, firewall prompts, sandbox entitlements, and network interface selection before starting P2P LAN discovery.
 
+The [mini-program host launch guide](../../../docs/detailed-design/sdk/host-launch.md) includes a Rust desktop example for handling launch approval, offline packages, and local uninstall. Compile the example on the desktop host with `cargo test --locked -p mp-sdk-core --doc mini_updates`.
+
 ## Runtime Contract
 
 | Platform | Runtime action | Native context |
