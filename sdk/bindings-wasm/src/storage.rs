@@ -1,8 +1,14 @@
 //! Storage WASM bindings using IndexedDB
 
+#[cfg(feature = "im")]
+use futures::channel::oneshot;
 use js_sys::{Array, Object, Promise, Reflect};
 use serde::{Deserialize, Serialize};
+#[cfg(feature = "im")]
+use std::cell::RefCell;
 use std::collections::HashMap;
+#[cfg(feature = "im")]
+use std::rc::Rc;
 use std::sync::Arc;
 use tokio::sync::Mutex;
 use wasm_bindgen::prelude::*;
@@ -59,6 +65,13 @@ pub struct StorageManager {
     config: StorageConfig,
     db: Arc<Mutex<Option<IdbDatabase>>>,
     initialized: bool,
+}
+
+/// A mutation applied alongside the records checked by an IndexedDB transaction.
+#[cfg(feature = "im")]
+pub(crate) enum RecordChange {
+    Put(String, JsValue),
+    Delete(String),
 }
 
 #[wasm_bindgen]
@@ -291,6 +304,100 @@ impl StorageManager {
         }
     }
 
+    /// Reads selected records and writes the resulting changes in one committed transaction.
+    /// The transform runs inside the IndexedDB callback while the transaction is active.
+    #[cfg(feature = "im")]
+    pub(crate) async fn update_records(
+        &self,
+        store_name: &str,
+        queries: Vec<JsValue>,
+        transform: impl FnOnce(Vec<Array>) -> Result<Vec<RecordChange>, JsValue> + 'static,
+    ) -> Result<(), JsValue> {
+        let db_guard = self.db.lock().await;
+        let db = db_guard
+            .as_ref()
+            .ok_or_else(|| JsValue::from_str("Database not initialized"))?;
+        let transaction =
+            db.transaction_with_str_and_mode(store_name, web_sys::IdbTransactionMode::Readwrite)?;
+        let store = transaction.object_store(store_name)?;
+        let requests = queries
+            .iter()
+            .map(|query| store.get_all_with_key(query))
+            .collect::<Result<Vec<_>, _>>()?;
+        let last = requests
+            .last()
+            .cloned()
+            .ok_or_else(|| JsValue::from_str("A transaction query is required"))?;
+
+        let failure = Rc::new(RefCell::new(None));
+        let read = Closure::once({
+            let transaction = transaction.clone();
+            let failure = failure.clone();
+            move |_: Event| {
+                let write = || {
+                    let data = JsValue::from_str("data");
+                    let records = requests
+                        .iter()
+                        .map(|request| {
+                            request
+                                .result()?
+                                .dyn_into::<Array>()?
+                                .iter()
+                                .map(|record| Reflect::get(&record, &data))
+                                .collect::<Result<Array, JsValue>>()
+                        })
+                        .collect::<Result<Vec<_>, _>>()?;
+                    for change in transform(records)? {
+                        match change {
+                            RecordChange::Put(key, value) => {
+                                store.put(&Self::storage_record(&key, value)?)?;
+                            }
+                            RecordChange::Delete(key) => {
+                                store.delete(&JsValue::from_str(&key))?;
+                            }
+                        }
+                    }
+                    Ok::<(), JsValue>(())
+                };
+                if let Err(error) = write() {
+                    *failure.borrow_mut() = Some(error);
+                    let _ = transaction.abort();
+                }
+            }
+        });
+        let (send, done) = oneshot::channel();
+        let send = Rc::new(RefCell::new(Some(send)));
+        let complete = Closure::once({
+            let send = send.clone();
+            move |_: Event| {
+                if let Some(send) = send.borrow_mut().take() {
+                    let _ = send.send(Ok(()));
+                }
+            }
+        });
+        let abort = Closure::once({
+            let transaction = transaction.clone();
+            move |_: Event| {
+                let error = failure
+                    .borrow_mut()
+                    .take()
+                    .or_else(|| transaction.error().map(JsValue::from))
+                    .unwrap_or_else(|| JsValue::from_str("IndexedDB transaction aborted"));
+                if let Some(send) = send.borrow_mut().take() {
+                    let _ = send.send(Err(error));
+                }
+            }
+        });
+        last.set_onsuccess(Some(read.as_ref().unchecked_ref()));
+        transaction.set_oncomplete(Some(complete.as_ref().unchecked_ref()));
+        transaction.set_onabort(Some(abort.as_ref().unchecked_ref()));
+        let outcome = done.await;
+        last.set_onsuccess(None);
+        transaction.set_oncomplete(None);
+        transaction.set_onabort(None);
+        outcome.map_err(|_| JsValue::from_str("IndexedDB transaction callback was dropped"))?
+    }
+
     /// Convert an IndexedDB request into a JavaScript Promise.
     fn idb_request_to_promise(request: &IdbRequest) -> Promise {
         let request_for_success = request.clone();
@@ -448,9 +555,15 @@ impl StorageManager {
             .object_store(store_name)
             .map_err(|e| JsValue::from_str(&format!("Failed to get object store: {:?}", e)))?;
 
-        // Create data object with key aliases.
-        // Current default stores use either `id` (auth/files/messages) or `key` (cache).
-        // Write both fields so one payload shape works across all built-in stores.
+        let request = object_store
+            .put(&Self::storage_record(key, value)?)
+            .map_err(|e| JsValue::from_str(&format!("Failed to store data: {:?}", e)))?;
+        JsFuture::from(Self::idb_request_to_promise(&request)).await?;
+        Ok(JsValue::from("Data stored successfully"))
+    }
+
+    /// Uses both key aliases for the built-in object stores.
+    fn storage_record(key: &str, value: JsValue) -> Result<JsValue, JsValue> {
         let data = Object::new();
         Reflect::set(&data, &JsValue::from_str("id"), &JsValue::from_str(key))?;
         Reflect::set(&data, &JsValue::from_str("key"), &JsValue::from_str(key))?;
@@ -461,16 +574,7 @@ impl StorageManager {
             &JsValue::from_f64(js_sys::Date::now()),
         )?;
 
-        let request = object_store
-            .put(&data)
-            .map_err(|e| JsValue::from_str(&format!("Failed to store data: {:?}", e)))?;
-
-        let request_base: IdbRequest = request
-            .dyn_into()
-            .map_err(|_| JsValue::from_str("Failed to cast put request"))?;
-        JsFuture::from(Self::idb_request_to_promise(&request_base)).await?;
-
-        Ok(JsValue::from("Data stored successfully"))
+        Ok(data.into())
     }
 
     /// Retrieve data from a specific object store

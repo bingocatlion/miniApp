@@ -19,7 +19,7 @@ use web_sys::{
 
 use crate::auth::AuthManager;
 use crate::error::SdkError;
-use crate::storage::StorageManager;
+use crate::storage::{RecordChange, StorageManager};
 use mp_sdk_core::file_models::{
     generate_file_id as core_generate_file_id, ContentType, EncryptType,
 };
@@ -62,6 +62,8 @@ struct WasmTransferTaskSnapshot {
     task_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     app_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    queue_generation: Option<String>,
     kind: String,
     status: String,
     file_id: Option<String>,
@@ -93,6 +95,8 @@ struct WasmFileResourceTaskSnapshot {
     task_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     app_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    queue_generation: Option<String>,
     kind: String,
     status: String,
     stage: Option<String>,
@@ -116,10 +120,7 @@ impl WasmFileResourceTaskSnapshot {
 
     /// Media reads can run even when all upload slots are in use.
     fn uploads(&self) -> bool {
-        matches!(
-            self.kind.as_str(),
-            "upload_cached_file" | "prepare_and_upload_file" | "prepare_and_upload_video"
-        )
+        is_resource_upload(&self.kind)
     }
 }
 
@@ -324,6 +325,7 @@ impl WasmTransferTaskSnapshot {
         Self {
             task_id: task_id.to_string(),
             app_id: None,
+            queue_generation: None,
             kind: "upload".to_string(),
             status: status.to_string(),
             file_id: None,
@@ -339,6 +341,7 @@ impl WasmTransferTaskSnapshot {
         Self {
             task_id: task_id.to_string(),
             app_id: None,
+            queue_generation: None,
             kind: "download".to_string(),
             status: status.to_string(),
             file_id: Some(file_id),
@@ -376,14 +379,25 @@ fn check_upload_capacity(app_id: i64) -> Result<(), JsValue> {
             .count()
     });
     if resources == remaining {
-        return Err(crate::error::sdk_error_to_js_value(
-            mp_sdk_core::errors::SdkError::Api {
-                code: 9017,
-                message: "application upload queue is full".into(),
-            },
-        ));
+        return Err(upload_capacity_error());
     }
     Ok(())
+}
+
+/// Uses the queue's public error for in-memory and durable admission.
+fn upload_capacity_error() -> JsValue {
+    crate::error::sdk_error_to_js_value(mp_sdk_core::errors::SdkError::Api {
+        code: 9017,
+        message: "application upload queue is full".into(),
+    })
+}
+
+/// Identifies resource tasks that reserve an upload slot.
+fn is_resource_upload(kind: &str) -> bool {
+    matches!(
+        kind,
+        "upload_cached_file" | "prepare_and_upload_file" | "prepare_and_upload_video"
+    )
 }
 
 /// Matches every queue state that still reserves one upload slot.
@@ -392,6 +406,154 @@ fn unfinished_transfer(status: &str) -> bool {
         status,
         "pending" | "running" | "pausing" | "paused" | "cancelling"
     )
+}
+
+/// Projects only the fields needed to enforce quota and reject stale updates.
+#[derive(Deserialize)]
+struct StoredUploadTask {
+    task_id: String,
+    #[serde(default)]
+    app_id: Option<String>,
+    #[serde(default)]
+    queue_generation: Option<String>,
+    kind: String,
+    status: String,
+}
+
+impl StoredUploadTask {
+    /// Decodes the common fields of direct and resource snapshots.
+    fn read(value: JsValue) -> Result<Self, JsValue> {
+        serde_wasm_bindgen::from_value(value)
+            .map_err(|error| to_js_error("SerializationError", error.to_string()))
+    }
+}
+
+/// Restricts IndexedDB reads to snapshot rows and skips cached file and request payloads.
+fn task_key_range(prefix: &str) -> Result<JsValue, JsValue> {
+    web_sys::IdbKeyRange::bound(
+        &JsValue::from_str(prefix),
+        &JsValue::from_str(&format!("{prefix}\u{ffff}")),
+    )
+    .map(Into::into)
+}
+
+/// Reserves one upload slot and persists its recoverable request before dispatch.
+/// A retry must match the current durable terminal generation.
+async fn reserve_upload<S: Serialize, Q: Serialize>(
+    app_id: i64,
+    task_id: String,
+    task_key: String,
+    snapshot: &S,
+    request: Option<(String, &Q)>,
+    retry_generation: Option<Option<String>>,
+) -> Result<(), JsValue> {
+    let Some(storage) = with_app_transfer_storage(app_id, StorageManager::duplicate) else {
+        return check_upload_capacity(app_id);
+    };
+    let queries = vec![
+        task_key_range(TRANSFER_TASK_KEY_PREFIX)?,
+        task_key_range(RESOURCE_TASK_KEY_PREFIX)?,
+    ];
+    let snapshot = to_js_serialized(snapshot, "upload snapshot")?;
+    let request = request
+        .map(|(key, request)| Ok::<_, JsValue>((key, to_js_serialized(request, "upload request")?)))
+        .transpose()?;
+    storage
+        .update_records(TRANSFER_STORAGE_STORE, queries, move |groups| {
+            let mut count = 0;
+            let mut retry_matches = false;
+            for value in groups.iter().flat_map(|group| group.iter()) {
+                let record = StoredUploadTask::read(value)?;
+                if record.app_id.as_deref().unwrap_or("0").parse::<i64>() != Ok(app_id) {
+                    continue;
+                }
+                if record.kind != "upload" && !is_resource_upload(&record.kind) {
+                    continue;
+                }
+                if unfinished_transfer(&record.status) {
+                    count += 1;
+                }
+                if record.task_id == task_id {
+                    retry_matches = retry_generation.as_ref().is_some_and(|generation| {
+                        generation == &record.queue_generation
+                            && matches!(record.status.as_str(), "failed" | "cancelled")
+                    });
+                }
+            }
+            if retry_generation.is_some() && !retry_matches {
+                return Err(to_js_error("Conflict", "upload changed in another page"));
+            }
+            if count >= MAX_UNFINISHED_UPLOADS {
+                return Err(upload_capacity_error());
+            }
+            let mut writes = vec![RecordChange::Put(task_key, snapshot)];
+            if let Some((key, value)) = request {
+                writes.push(RecordChange::Put(key, value));
+            }
+            Ok(writes)
+        })
+        .await
+}
+
+/// Updates a durable upload only while the reservation still belongs to this generation.
+async fn write_upload_snapshot(
+    storage: StorageManager,
+    key: String,
+    value: JsValue,
+    generation: Option<String>,
+    completed_request_key: Option<String>,
+) -> Result<(), JsValue> {
+    storage
+        .update_records(
+            TRANSFER_STORAGE_STORE,
+            vec![JsValue::from_str(&key)],
+            move |groups| {
+                let Some(value_on_disk) = groups.iter().flat_map(|group| group.iter()).next()
+                else {
+                    return Ok(Vec::new());
+                };
+                let record = StoredUploadTask::read(value_on_disk)?;
+                if record.queue_generation != generation || !unfinished_transfer(&record.status) {
+                    return Ok(Vec::new());
+                }
+                let mut writes = vec![RecordChange::Put(key, value)];
+                if let Some(key) = completed_request_key {
+                    writes.push(RecordChange::Delete(key));
+                }
+                Ok(writes)
+            },
+        )
+        .await
+}
+
+/// Removes one upload and its request only if the durable generation still matches.
+async fn remove_upload_record(
+    app_id: i64,
+    key: String,
+    request_key: String,
+    generation: Option<String>,
+) -> Result<(), JsValue> {
+    let Some(storage) = with_app_transfer_storage(app_id, StorageManager::duplicate) else {
+        return Ok(());
+    };
+    storage
+        .update_records(
+            TRANSFER_STORAGE_STORE,
+            vec![JsValue::from_str(&key)],
+            move |groups| {
+                let Some(value) = groups.iter().flat_map(|group| group.iter()).next() else {
+                    return Ok(Vec::new());
+                };
+                if StoredUploadTask::read(value)?.queue_generation != generation {
+                    return Err(to_js_error("Conflict", "upload changed in another page"));
+                }
+                Ok(vec![
+                    RecordChange::Delete(key),
+                    RecordChange::Delete(request_key),
+                ])
+            },
+        )
+        .await
 }
 
 fn to_js_error(kind: &str, message: impl Into<String>) -> JsValue {
@@ -542,21 +704,38 @@ fn with_app_transfer_storage<R>(app_id: i64, f: impl FnOnce(&StorageManager) -> 
 }
 
 fn persist_transfer_task(snapshot: &WasmTransferTaskSnapshot) {
-    let (Some(app_id), Ok(value)) = (snapshot.app_id(), serde_wasm_bindgen::to_value(snapshot))
+    let snapshot = snapshot.clone();
+    wasm_bindgen_futures::spawn_local(async move {
+        if save_transfer_task(snapshot).await.is_err() {
+            tracing::warn!("could not persist the transfer status");
+        }
+    });
+}
+
+/// Persists state while the upload reservation still belongs to this generation.
+async fn save_transfer_task(snapshot: WasmTransferTaskSnapshot) -> Result<(), JsValue> {
+    let Some(storage) = snapshot
+        .app_id()
+        .and_then(|app_id| with_app_transfer_storage(app_id, StorageManager::duplicate))
     else {
-        return;
+        return Ok(());
     };
     let key = task_storage_key(&snapshot.task_id);
-    with_app_transfer_storage(app_id, |storage| {
-        wasm_bindgen_futures::spawn_local({
-            let storage = storage.duplicate();
-            async move {
-                let _ =
-                    JsFuture::from(storage.store(TRANSFER_STORAGE_STORE.to_string(), key, value))
-                        .await;
-            }
-        });
-    });
+    let value = to_js_serialized(&snapshot, "transfer task")?;
+    if snapshot.kind == "upload" {
+        let completed_request_key =
+            (snapshot.status == "completed").then(|| request_storage_key(&snapshot.task_id));
+        return write_upload_snapshot(
+            storage,
+            key,
+            value,
+            snapshot.queue_generation,
+            completed_request_key,
+        )
+        .await;
+    }
+    JsFuture::from(storage.store(TRANSFER_STORAGE_STORE.to_string(), key, value)).await?;
+    Ok(())
 }
 
 fn delete_persisted_transfer_task(app_id: i64, task_id: &str) {
@@ -573,21 +752,29 @@ fn delete_persisted_transfer_task(app_id: i64, task_id: &str) {
 }
 
 fn persist_resource_task(snapshot: &WasmFileResourceTaskSnapshot) {
-    let (Some(app_id), Ok(value)) = (snapshot.app_id(), serde_wasm_bindgen::to_value(snapshot))
+    let snapshot = snapshot.clone();
+    wasm_bindgen_futures::spawn_local(async move {
+        if save_resource_task(snapshot).await.is_err() {
+            tracing::warn!("could not persist the resource task status");
+        }
+    });
+}
+
+/// Persists a resource update only for the active upload generation.
+async fn save_resource_task(snapshot: WasmFileResourceTaskSnapshot) -> Result<(), JsValue> {
+    let Some(storage) = snapshot
+        .app_id()
+        .and_then(|app_id| with_app_transfer_storage(app_id, StorageManager::duplicate))
     else {
-        return;
+        return Ok(());
     };
     let key = resource_task_storage_key(&snapshot.task_id);
-    with_app_transfer_storage(app_id, |storage| {
-        wasm_bindgen_futures::spawn_local({
-            let storage = storage.duplicate();
-            async move {
-                let _ =
-                    JsFuture::from(storage.store(TRANSFER_STORAGE_STORE.to_string(), key, value))
-                        .await;
-            }
-        });
-    });
+    let value = to_js_serialized(&snapshot, "file resource task")?;
+    if snapshot.uploads() {
+        return write_upload_snapshot(storage, key, value, snapshot.queue_generation, None).await;
+    }
+    JsFuture::from(storage.store(TRANSFER_STORAGE_STORE.to_string(), key, value)).await?;
+    Ok(())
 }
 
 fn delete_persisted_resource_task(app_id: i64, task_id: &str) {
@@ -686,10 +873,15 @@ fn delete_persisted_resource_request(app_id: i64, task_id: &str) {
 }
 
 fn release_transfer_request(task_id: &str) {
+    forget_transfer_request(task_id);
+    delete_persisted_transfer_request(task_id);
+}
+
+/// Drops the page-local body after the matching upload commits its terminal state.
+fn forget_transfer_request(task_id: &str) {
     TRANSFER_REQUESTS.with(|requests| {
         requests.borrow_mut().remove(task_id);
     });
-    delete_persisted_transfer_request(task_id);
 }
 
 fn report_progress(callback: &Option<js_sys::Function>, current: u64, total: u64) {
@@ -1264,14 +1456,13 @@ fn clear_operation_paused(operation_id: &str) {
     });
 }
 
+/// Exposes an admitted or restored transfer to the current page.
 fn insert_transfer_task(snapshot: WasmTransferTaskSnapshot) {
-    let persisted = snapshot.clone();
     TRANSFER_TASKS.with(|tasks| {
         tasks
             .borrow_mut()
             .insert(snapshot.task_id.clone(), snapshot);
     });
-    persist_transfer_task(&persisted);
 }
 
 fn new_resource_task(kind: &str) -> WasmFileResourceTaskSnapshot {
@@ -1279,6 +1470,7 @@ fn new_resource_task(kind: &str) -> WasmFileResourceTaskSnapshot {
     WasmFileResourceTaskSnapshot {
         task_id: format!("resource:{}", uuid::Uuid::new_v4()),
         app_id: None,
+        queue_generation: None,
         kind: kind.to_string(),
         status: "pending".to_string(),
         stage: Some("prepare".to_string()),
@@ -1295,18 +1487,19 @@ fn new_resource_task(kind: &str) -> WasmFileResourceTaskSnapshot {
     }
 }
 
+/// Exposes an admitted or restored resource task to the current page.
 fn insert_resource_task(snapshot: WasmFileResourceTaskSnapshot) {
-    let persisted = snapshot.clone();
     RESOURCE_TASKS.with(|tasks| {
         tasks
             .borrow_mut()
             .insert(snapshot.task_id.clone(), snapshot);
     });
-    persist_resource_task(&persisted);
 }
 
 fn store_resource_request(task_id: &str, request: WasmFileResourceRequest) {
-    persist_resource_request(task_id, &request);
+    if resource_task_snapshot(task_id).is_some_and(|task| !task.uploads()) {
+        persist_resource_request(task_id, &request);
+    }
     RESOURCE_REQUESTS.with(|requests| {
         requests.borrow_mut().insert(task_id.to_string(), request);
     });
@@ -1346,40 +1539,44 @@ fn update_resource_task(
     task_id: &str,
     update: impl FnOnce(&mut WasmFileResourceTaskSnapshot),
 ) -> Option<WasmFileResourceTaskSnapshot> {
-    let mut persisted = None;
+    let snapshot = change_resource_task(task_id, update)?;
+    persist_resource_task(&snapshot);
+    Some(snapshot)
+}
+
+/// Changes resource state in memory and returns the exact snapshot for persistence.
+fn change_resource_task(
+    task_id: &str,
+    update: impl FnOnce(&mut WasmFileResourceTaskSnapshot),
+) -> Option<WasmFileResourceTaskSnapshot> {
     RESOURCE_TASKS.with(|tasks| {
         let mut tasks = tasks.borrow_mut();
-        let Some(task) = tasks.get_mut(task_id) else {
-            return;
-        };
+        let task = tasks.get_mut(task_id)?;
         update(task);
         task.updated_at = js_sys::Date::now() as i64;
-        persisted = Some(task.clone());
-    });
-    if let Some(task) = persisted.as_ref() {
-        persist_resource_task(task);
-    }
-    persisted
+        Some(task.clone())
+    })
 }
 
 fn update_transfer_task_status(task_id: &str, status: &str) {
-    let mut persisted = None;
+    if let Some(task) = change_transfer_task_status(task_id, status) {
+        persist_transfer_task(&task);
+    }
+}
+
+/// Changes a direct transfer state in memory and returns the snapshot to save.
+fn change_transfer_task_status(task_id: &str, status: &str) -> Option<WasmTransferTaskSnapshot> {
     TRANSFER_TASKS.with(|tasks| {
         let mut tasks = tasks.borrow_mut();
-        let Some(task) = tasks.get_mut(task_id) else {
-            return;
-        };
+        let task = tasks.get_mut(task_id)?;
         let current = task.status.as_str();
         let worker_terminal_update = matches!(status, "completed" | "failed");
         if worker_terminal_update && matches!(current, "cancelled" | "paused") {
-            return;
+            return None;
         }
         task.status = status.to_string();
-        persisted = Some(task.clone());
-    });
-    if let Some(task) = persisted {
-        persist_transfer_task(&task);
-    }
+        Some(task.clone())
+    })
 }
 
 fn clear_transfer_task_failure(task_id: &str) {
@@ -1450,7 +1647,11 @@ fn complete_transfer_task(task_id: &str, file_id: Option<String>, local_path: Op
     });
     if let Some(task) = persisted {
         persist_transfer_task(&task);
-        release_transfer_request(task_id);
+        if task.kind == "upload" {
+            forget_transfer_request(task_id);
+        } else {
+            release_transfer_request(task_id);
+        }
     }
 }
 
@@ -1534,7 +1735,9 @@ fn restored_transfer_snapshot(mut snapshot: WasmTransferTaskSnapshot) -> WasmTra
 }
 
 fn store_transfer_request(task_id: &str, request: WasmTransferRequest) {
-    persist_transfer_request(task_id, &request);
+    if request.kind != "upload" {
+        persist_transfer_request(task_id, &request);
+    }
     TRANSFER_REQUESTS.with(|requests| {
         requests.borrow_mut().insert(task_id.to_string(), request);
     });
@@ -2268,21 +2471,34 @@ fn dispatch_transfer_tasks(file_client: FileClient, kind: &str) {
     }
 }
 
-fn enqueue_resource_request(
+async fn enqueue_resource_request(
     manager: FileManager,
     mut task: WasmFileResourceTaskSnapshot,
     request: WasmFileResourceRequest,
 ) -> Result<WasmFileResourceTaskSnapshot, JsValue> {
     let app_id = manager.file_client.app_id();
-    if task.uploads() {
-        check_upload_capacity(app_id)?;
-    }
     task.app_id = Some(app_id.to_string());
     let task_id = task.task_id.clone();
     task.stage = Some("prepare".to_string());
+    if task.uploads() {
+        task.queue_generation = Some(uuid::Uuid::new_v4().to_string());
+        reserve_upload(
+            app_id,
+            task_id.clone(),
+            resource_task_storage_key(&task_id),
+            &task,
+            Some((resource_request_storage_key(&task_id), &request)),
+            None,
+        )
+        .await?;
+    } else {
+        persist_resource_task(&task);
+    }
     insert_resource_task(task.clone());
     store_resource_request(&task_id, request.clone());
-    dispatch_resource_task(manager, task_id, request);
+    if let Some(running) = dispatch_resource_task(manager, task_id, request) {
+        persist_resource_task(&running);
+    }
     Ok(task)
 }
 
@@ -2290,13 +2506,13 @@ fn dispatch_resource_task(
     mut manager: FileManager,
     task_id: String,
     request: WasmFileResourceRequest,
-) {
+) -> Option<WasmFileResourceTaskSnapshot> {
     let app_id = manager.file_client.app_id();
     manager.file_client.app_id = Rc::new(RefCell::new(app_id));
     let attempt_id = uuid::Uuid::new_v4().to_string();
     let (abort_handle, abort_registration) = AbortHandle::new_pair();
     register_running_operation(&task_id, attempt_id.clone(), abort_handle);
-    update_resource_task(&task_id, |task| {
+    let running = change_resource_task(&task_id, |task| {
         task.status = "running".to_string();
         task.stage = Some("prepare".to_string());
         task.error_code = None;
@@ -2340,6 +2556,7 @@ fn dispatch_resource_task(
             }
         }
     });
+    running
 }
 
 async fn run_resource_request(
@@ -3077,7 +3294,8 @@ impl FileManager {
                     options_json,
                     child_transfer_task_id: None,
                 },
-            )?;
+            )
+            .await?;
             to_js_serialized(&snapshot, "file resource task")
         })
     }
@@ -3145,7 +3363,8 @@ impl FileManager {
                     mime_type,
                     upload_options_json,
                 },
-            )?;
+            )
+            .await?;
             to_js_serialized(&snapshot, "file resource task")
         })
     }
@@ -3319,7 +3538,8 @@ impl FileManager {
                     file_id,
                     options_json,
                 },
-            )?;
+            )
+            .await?;
             to_js_serialized(&snapshot, "file resource task")
         })
     }
@@ -3396,7 +3616,8 @@ impl FileManager {
                     cover_local_file_id,
                     options_json,
                 },
-            )?;
+            )
+            .await?;
             to_js_serialized(&snapshot, "file resource task")
         })
     }
@@ -3465,7 +3686,8 @@ impl FileManager {
                     video_local_file_id,
                     options_json,
                 },
-            )?;
+            )
+            .await?;
             to_js_serialized(&snapshot, "file resource task")
         })
     }
@@ -3882,22 +4104,35 @@ impl FileManager {
         remove_file_send_records_for_file_id(&file_id)
     }
 
-    /// Enqueue an upload task. Returns the task id immediately.
+    /// Enqueue an upload task and return its ID once its reservation is committed.
     #[wasm_bindgen]
     pub fn enqueue_upload_file(&self, file_data: &Uint8Array, filename: String) -> Promise {
         let app_id = self.file_client.app_id();
-        if let Err(error) = check_upload_capacity(app_id) {
-            return wasm_bindgen_futures::future_to_promise(async move { Err(error) });
-        }
-        let task_id = format!("upload:{}", uuid::Uuid::new_v4());
-        let mut snapshot = WasmTransferTaskSnapshot::upload(&task_id, filename.clone(), "pending");
-        snapshot.app_id = Some(app_id.to_string());
-        insert_transfer_task(snapshot);
+        let mut client = self.file_client.duplicate();
+        client.app_id = Rc::new(RefCell::new(app_id));
         let data = file_data.to_vec();
-        store_transfer_request(&task_id, WasmTransferRequest::upload(data, filename));
-        enqueue_pending_task(app_id, "upload", task_id.clone());
-        dispatch_transfer_tasks(self.file_client.duplicate(), "upload");
-        wasm_bindgen_futures::future_to_promise(async move { Ok(JsValue::from_str(&task_id)) })
+        wasm_bindgen_futures::future_to_promise(async move {
+            let task_id = format!("upload:{}", uuid::Uuid::new_v4());
+            let mut snapshot =
+                WasmTransferTaskSnapshot::upload(&task_id, filename.clone(), "pending");
+            snapshot.app_id = Some(app_id.to_string());
+            snapshot.queue_generation = Some(uuid::Uuid::new_v4().to_string());
+            let request = WasmTransferRequest::upload(data, filename);
+            reserve_upload(
+                app_id,
+                task_id.clone(),
+                task_storage_key(&task_id),
+                &snapshot,
+                Some((request_storage_key(&task_id), &request)),
+                None,
+            )
+            .await?;
+            insert_transfer_task(snapshot);
+            store_transfer_request(&task_id, request);
+            enqueue_pending_task(app_id, "upload", task_id.clone());
+            dispatch_transfer_tasks(client, "upload");
+            Ok(JsValue::from_str(&task_id))
+        })
     }
 
     /// Enqueue a download task. Returns the task id immediately.
@@ -3916,6 +4151,7 @@ impl FileManager {
         let task_id = format!("download:{}", uuid::Uuid::new_v4());
         let mut snapshot = WasmTransferTaskSnapshot::download(&task_id, file_id.clone(), "pending");
         snapshot.app_id = Some(app_id.to_string());
+        persist_transfer_task(&snapshot);
         insert_transfer_task(snapshot);
         store_transfer_request(&task_id, WasmTransferRequest::download(file_id));
         enqueue_pending_task(app_id, "download", task_id.clone());
@@ -3957,7 +4193,7 @@ impl FileManager {
         let manager = self.duplicate();
         wasm_bindgen_futures::future_to_promise(async move {
             let app_id = manager.file_client.app_id();
-            let Some(snapshot) = app_resource_task(app_id, &task_id) else {
+            let Some(mut snapshot) = app_resource_task(app_id, &task_id) else {
                 return Err(to_js_error(
                     "NotFound",
                     format!("file resource task '{}' was not found", task_id),
@@ -3979,14 +4215,26 @@ impl FileManager {
                 )
             })?;
             if snapshot.uploads() && !unfinished_transfer(&snapshot.status) {
-                check_upload_capacity(app_id)?;
+                let generation = snapshot
+                    .queue_generation
+                    .replace(uuid::Uuid::new_v4().to_string());
+                snapshot.status = "pending".to_string();
+                snapshot.error_code = None;
+                snapshot.error_message = None;
+                reserve_upload(
+                    app_id,
+                    task_id.clone(),
+                    resource_task_storage_key(&task_id),
+                    &snapshot,
+                    None::<(String, &WasmFileResourceRequest)>,
+                    Some(generation),
+                )
+                .await?;
+                insert_resource_task(snapshot);
             }
-            update_resource_task(&task_id, |task| {
-                task.status = "pending".to_string();
-                task.error_code = None;
-                task.error_message = None;
-            });
-            dispatch_resource_task(manager, task_id, request);
+            if let Some(running) = dispatch_resource_task(manager, task_id, request) {
+                save_resource_task(running).await?;
+            }
             Ok(JsValue::UNDEFINED)
         })
     }
@@ -4010,11 +4258,16 @@ impl FileManager {
                 update_transfer_task_status(&child_task_id, "cancelled");
             }
         }
-        update_resource_task(&task_id, |task| {
+        let persisted = change_resource_task(&task_id, |task| {
             task.status = "cancelled".to_string();
             task.stage = Some("cancelled".to_string());
         });
-        wasm_bindgen_futures::future_to_promise(async move { Ok(JsValue::UNDEFINED) })
+        wasm_bindgen_futures::future_to_promise(async move {
+            if let Some(snapshot) = persisted {
+                save_resource_task(snapshot).await?;
+            }
+            Ok(JsValue::UNDEFINED)
+        })
     }
 
     /// Return one high-level file resource task snapshot.
@@ -4042,19 +4295,31 @@ impl FileManager {
     #[wasm_bindgen]
     pub fn remove_file_resource_task(&self, task_id: String) -> Promise {
         let app_id = self.file_client.app_id();
-        if app_resource_task(app_id, &task_id).is_none() {
+        let Some(snapshot) = app_resource_task(app_id, &task_id) else {
             return wasm_bindgen_futures::future_to_promise(async move { Ok(JsValue::UNDEFINED) });
-        }
+        };
         abort_running_operation(&task_id);
-        RESOURCE_TASKS.with(|tasks| {
-            tasks.borrow_mut().remove(&task_id);
-        });
-        RESOURCE_REQUESTS.with(|requests| {
-            requests.borrow_mut().remove(&task_id);
-        });
-        delete_persisted_resource_task(app_id, &task_id);
-        delete_persisted_resource_request(app_id, &task_id);
-        wasm_bindgen_futures::future_to_promise(async move { Ok(JsValue::UNDEFINED) })
+        wasm_bindgen_futures::future_to_promise(async move {
+            if snapshot.uploads() {
+                remove_upload_record(
+                    app_id,
+                    resource_task_storage_key(&task_id),
+                    resource_request_storage_key(&task_id),
+                    snapshot.queue_generation,
+                )
+                .await?;
+            } else {
+                delete_persisted_resource_task(app_id, &task_id);
+                delete_persisted_resource_request(app_id, &task_id);
+            }
+            RESOURCE_TASKS.with(|tasks| {
+                tasks.borrow_mut().remove(&task_id);
+            });
+            RESOURCE_REQUESTS.with(|requests| {
+                requests.borrow_mut().remove(&task_id);
+            });
+            Ok(JsValue::UNDEFINED)
+        })
     }
 
     /// Pause a transfer task and interrupt the active request.
@@ -4121,17 +4386,22 @@ impl FileManager {
         };
         mark_operation_cancelled(task_id.clone());
         abort_running_operation(&task_id);
-        update_transfer_task_status(&task_id, "cancelled");
+        let persisted = change_transfer_task_status(&task_id, "cancelled");
         remove_pending_task(app_id, &snapshot.kind, &task_id);
         dispatch_transfer_tasks(self.file_client.duplicate(), &snapshot.kind);
-        wasm_bindgen_futures::future_to_promise(async move { Ok(JsValue::UNDEFINED) })
+        wasm_bindgen_futures::future_to_promise(async move {
+            if let Some(snapshot) = persisted {
+                save_transfer_task(snapshot).await?;
+            }
+            Ok(JsValue::UNDEFINED)
+        })
     }
 
     /// Retry a failed or cancelled transfer task.
     #[wasm_bindgen]
     pub fn retry_transfer(&self, task_id: String) -> Promise {
         let app_id = self.file_client.app_id();
-        let Some(snapshot) = app_transfer_task(app_id, &task_id) else {
+        let Some(mut snapshot) = app_transfer_task(app_id, &task_id) else {
             return wasm_bindgen_futures::future_to_promise(async move {
                 Err(transfer_task_not_found_error(&task_id))
             });
@@ -4158,17 +4428,35 @@ impl FileManager {
                 ))
             });
         }
-        if snapshot.kind == "upload" {
-            if let Err(error) = check_upload_capacity(app_id) {
-                return wasm_bindgen_futures::future_to_promise(async move { Err(error) });
+        let mut client = self.file_client.duplicate();
+        client.app_id = Rc::new(RefCell::new(app_id));
+        wasm_bindgen_futures::future_to_promise(async move {
+            let kind = snapshot.kind.clone();
+            if kind == "upload" {
+                let generation = snapshot
+                    .queue_generation
+                    .replace(uuid::Uuid::new_v4().to_string());
+                snapshot.status = "pending".to_string();
+                snapshot.failure_code = None;
+                reserve_upload(
+                    app_id,
+                    task_id.clone(),
+                    task_storage_key(&task_id),
+                    &snapshot,
+                    None::<(String, &WasmTransferRequest)>,
+                    Some(generation),
+                )
+                .await?;
+                insert_transfer_task(snapshot);
+            } else {
+                update_transfer_task_status(&task_id, "pending");
             }
-        }
-        clear_operation_cancelled(&task_id);
-        clear_operation_paused(&task_id);
-        update_transfer_task_status(&task_id, "pending");
-        enqueue_pending_task(app_id, &snapshot.kind, task_id);
-        dispatch_transfer_tasks(self.file_client.duplicate(), &snapshot.kind);
-        wasm_bindgen_futures::future_to_promise(async move { Ok(JsValue::UNDEFINED) })
+            clear_operation_cancelled(&task_id);
+            clear_operation_paused(&task_id);
+            enqueue_pending_task(app_id, &kind, task_id);
+            dispatch_transfer_tasks(client, &kind);
+            Ok(JsValue::UNDEFINED)
+        })
     }
 
     /// Remove a non-running transfer task and release retained request snapshots.
@@ -4192,14 +4480,27 @@ impl FileManager {
             });
         }
         remove_pending_task(app_id, &snapshot.kind, &task_id);
-        release_transfer_request(&task_id);
-        clear_operation_cancelled(&task_id);
-        clear_operation_paused(&task_id);
-        TRANSFER_TASKS.with(|tasks| {
-            tasks.borrow_mut().remove(&task_id);
-        });
-        delete_persisted_transfer_task(app_id, &task_id);
-        wasm_bindgen_futures::future_to_promise(async move { Ok(JsValue::UNDEFINED) })
+        wasm_bindgen_futures::future_to_promise(async move {
+            if snapshot.kind == "upload" {
+                remove_upload_record(
+                    app_id,
+                    task_storage_key(&task_id),
+                    request_storage_key(&task_id),
+                    snapshot.queue_generation,
+                )
+                .await?;
+                forget_transfer_request(&task_id);
+            } else {
+                release_transfer_request(&task_id);
+                delete_persisted_transfer_task(app_id, &task_id);
+            }
+            clear_operation_cancelled(&task_id);
+            clear_operation_paused(&task_id);
+            TRANSFER_TASKS.with(|tasks| {
+                tasks.borrow_mut().remove(&task_id);
+            });
+            Ok(JsValue::UNDEFINED)
+        })
     }
 
     /// Pause all direct upload tasks for the current application.

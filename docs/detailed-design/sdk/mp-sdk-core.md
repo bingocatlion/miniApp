@@ -684,6 +684,8 @@ match manager.enqueue_upload_file(bytes, "photo.jpg").await {
 
 Web 宿主先为 `FileClient` 配置应用 ID，并等待 `attach_transfer_storage` 完成。队列任务操作和 IndexedDB 恢复按应用隔离。旧快照没有应用字段时归到默认应用 0。直接上传、缓存文件上传和带封面的视频上传共用 50 条额度。一个视频及封面资源任务占一条。暂停保留额度，取消终止当前尝试并释放额度。终态上传重新入队需要额度。达到上限时 Promise 拒绝，错误对象的 `code` 为 9017。
 
+连接同一个 IndexedDB 的页面共享额度。上传 Promise 返回前，SDK 在同一读写事务读入直接上传和资源上传的快照，计算余量并提交任务及请求。取消在提交终态后释放额度，重试通过相同事务重新申请。上传重试更新持久化代次，使旧页面对上一代的迟到更新无法修改当前保留状态。
+
 ```js
 fileClient.set_app_id(42n)
 const manager = new FileManager(fileClient)
