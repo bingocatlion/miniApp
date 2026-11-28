@@ -4,6 +4,8 @@
 //! has a small manual `dart:ffi` layer, so these exports keep that layer
 //! loadable without compiling the older drifted `c_ffi.rs` module.
 
+mod im_platform;
+
 use crate::auth::AuthManager;
 use crate::error::{clear_last_error_detail, last_error_detail, set_last_error_detail, SdkError};
 use crate::file::{FileClient, FileManager};

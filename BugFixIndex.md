@@ -241,3 +241,4 @@
 | 2026-11-28 | BF-20261128-22 | 平台 Wire2 设备令牌登记返回 3001 | IM 平台授权与端点 | 设备令牌 RPC 只查询旧会话表及初始授权引用 | 真实 WSS 在连接内续期后登记及按设备注销 | [详情](docs/bugfix/BugFix-20261128-im-platform-device-token-authority.md) |
 | 2026-11-28 | BF-20261128-23 | 平台应用断线后缺少宿主推送清理入口 | Rust SDK 与 IM 设备令牌 | 应用门面未连接令牌 RPC，退出依赖已有通道 | 真实 WSS 断线退出、双账号隔离和重新签署设备挑战 | [详情](docs/bugfix/BugFix-20261128-im-platform-host-logout.md) |
 | 2026-11-28 | BF-20261128-24 | 原生平台 ImClient 退出返回 503 | IM 原生绑定 | 平台 OAuth 连接退出调用传统网关授权服务 | 真实 WSS 原生句柄登记、退出及端点归属检查 | [详情](docs/bugfix/BugFix-20261128-im-native-platform-logout.md) |
+| 2026-11-28 | BF-20261128-25 | Dart 无法使用平台凭据打开 IM | Dart 绑定与平台授权 | 手写 C ABI 只接受预签发 Wire2 凭据 | 实际 Dart、真实 WSS、首次及续期签名和设备解绑 | [详情](docs/bugfix/BugFix-20261128-im-dart-platform-constructor.md) |

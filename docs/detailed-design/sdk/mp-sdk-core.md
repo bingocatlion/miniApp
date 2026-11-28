@@ -657,6 +657,27 @@ SDK 将令牌登记与宿主账号切换串行化。退出会使全部应用绑�
 
 使用 UniFFI `ImClient.fromPlatform` 打开的活跃会话可调用 `onHostLogout()`。SDK 先按当前认证账号和设备解绑，再关闭 IM 句柄。平台账号凭据由提供它们的宿主执行服务端退出。
 
+Dart 和 Flutter 宿主可异步调用 `ImClient.fromPlatform`，把设备证明交给宿主密钥库。签名回调接收待签名的完整字节，在首次交换和续期时返回 64 字节 Ed25519 签名。
+
+```dart
+final im = await ImClient.fromPlatform(
+  authOrigin: authOrigin,
+  wireAppRef: wireAppRef,
+  deviceSession: deviceSession,
+  appAccessToken: appAccessToken,
+  noisePrivateKey: noisePrivateKey,
+  signDeviceProof: hostKeystore.signEd25519,
+);
+try {
+  im.registerPushToken(ImPushTokenProvider.fcm, systemToken);
+  im.onHostLogout();
+} finally {
+  im.dispose();
+}
+```
+
+`onHostLogout()` 和 `dispose()` 关闭该句柄的签名监听器。签名回调抛出错误或返回无效长度时，当前证明失败。
+
 映射宿主的服务端会话吊销由宿主调用 `dist.host_sessions.revoke` 完成。Native 服务端退出以及已离线的服务端端点清理继续按 F3 和 F6 验收。
 
 ## 11. 日志与脱敏

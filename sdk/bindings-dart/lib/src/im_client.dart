@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:ffi' as ffi;
+import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
 
@@ -44,8 +45,9 @@ final class ImSendStatus {
 final class ImClient {
   final bindings.MpSdkBindings _bindings;
   ffi.Pointer<bindings.ImClient> _handle;
+  final _PlatformSigner? _platformSigner;
 
-  ImClient._(this._bindings, this._handle);
+  ImClient._(this._bindings, this._handle, [this._platformSigner]);
 
   /// Open a Wire2 session using the host's issued credentials and pinned trust.
   factory ImClient({
@@ -72,6 +74,84 @@ final class ImClient {
       calloc.free(handle);
       malloc.free(credentials);
       malloc.free(url);
+    }
+  }
+
+  /// Open an authenticated session using platform credentials and a host signer.
+  static Future<ImClient> fromPlatform({
+    required String authOrigin,
+    required String wireAppRef,
+    required String deviceSession,
+    String? appAccessToken,
+    required List<int> noisePrivateKey,
+    required FutureOr<List<int>> Function(List<int>) signDeviceProof,
+  }) async {
+    if (noisePrivateKey.length != 32 ||
+        !_isByteList(noisePrivateKey) ||
+        [authOrigin, wireAppRef, deviceSession, appAccessToken]
+            .any((value) => value?.contains(String.fromCharCode(0)) ?? false)) {
+      throw const InvalidInputError('Invalid platform IM credentials');
+    }
+
+    final native = bindings.MpSdkBindings(LibraryLoader.library);
+    final signer = _PlatformSigner(native, signDeviceProof);
+    final opened = Completer<ffi.Pointer<bindings.ImClient>>();
+    final completion =
+        ffi.NativeCallable<bindings.ImPlatformOpenCallbackNative>.listener(
+      (int code, ffi.Pointer<bindings.ImClient> client,
+          ffi.Pointer<ffi.Char> error) {
+        try {
+          if (code != bindings.SdkError.SDK_ERROR_NONE) {
+            final detail = error == ffi.nullptr
+                ? 'Platform IM connection failed'
+                : error.cast<Utf8>().toDartString();
+            _throwError(code, detail);
+          }
+          if (client == ffi.nullptr) throw const NotInitializedError();
+          opened.complete(client);
+        } catch (failure, trace) {
+          if (client != ffi.nullptr) native.mp_sdk_ffi_im_client_free(client);
+          opened.completeError(failure, trace);
+        } finally {
+          if (error != ffi.nullptr) native.mp_sdk_ffi_free_string(error);
+        }
+      },
+    );
+    try {
+      final origin = authOrigin.toNativeUtf8();
+      final app = wireAppRef.toNativeUtf8();
+      final device = deviceSession.toNativeUtf8();
+      final access = appAccessToken?.toNativeUtf8() ?? ffi.nullptr;
+      final key = calloc<ffi.Uint8>(32);
+      try {
+        key.asTypedList(32).setAll(0, noisePrivateKey);
+        _check(
+          native,
+          native.mp_sdk_ffi_im_client_from_platform(
+            origin.cast(),
+            app.cast(),
+            device.cast(),
+            access.cast(),
+            key,
+            32,
+            signer.handle,
+            completion.nativeFunction,
+          ),
+        );
+      } finally {
+        key.asTypedList(32).fillRange(0, 32, 0);
+        calloc.free(key);
+        _clearNativeString(device);
+        _clearNativeString(access);
+        malloc.free(app);
+        malloc.free(origin);
+      }
+      return ImClient._(native, await opened.future, signer);
+    } catch (_) {
+      signer.close();
+      rethrow;
+    } finally {
+      completion.close();
     }
   }
 
@@ -175,11 +255,13 @@ final class ImClient {
   void onHostLogout() {
     _ensureOpen();
     _check(_bindings, _bindings.mp_sdk_ffi_im_client_on_host_logout(_handle));
+    _platformSigner?.close();
   }
 
   /// Release the transport and native handle.
   void dispose() {
     if (_handle != ffi.nullptr) {
+      _platformSigner?.close();
       _bindings.mp_sdk_ffi_im_client_free(_handle);
       _handle = ffi.nullptr;
     }
@@ -221,4 +303,84 @@ final class ImClient {
         throw UnknownError(detail);
     }
   }
+}
+
+/// Keeps the listener live for startup and every subsequent credential renewal.
+final class _PlatformSigner {
+  final bindings.MpSdkBindings _native;
+  final FutureOr<List<int>> Function(List<int>) _sign;
+  late final ffi.NativeCallable<bindings.ImPlatformProofCallbackNative>
+      _callback;
+  ffi.Pointer<bindings.DartPlatformImSigner> handle = ffi.nullptr;
+
+  _PlatformSigner(this._native, this._sign) {
+    _callback =
+        ffi.NativeCallable<bindings.ImPlatformProofCallbackNative>.listener(
+      (int id, int length) => unawaited(_signProof(id, length)),
+    );
+    try {
+      handle =
+          _native.mp_sdk_ffi_im_platform_signer_new(_callback.nativeFunction);
+      if (handle == ffi.nullptr) throw const NotInitializedError();
+    } catch (_) {
+      _callback.close();
+      rethrow;
+    }
+  }
+
+  /// Reads the challenge and submits the result once the host finishes signing.
+  Future<void> _signProof(int id, int length) async {
+    if (handle == ffi.nullptr) return;
+    final buffer = calloc<ffi.Uint8>(length);
+    Uint8List proof;
+    try {
+      final code = _native.mp_sdk_ffi_im_platform_signer_read(
+          handle, id, buffer, length);
+      if (code != bindings.SdkError.SDK_ERROR_NONE) return;
+      proof = Uint8List.fromList(buffer.asTypedList(length));
+    } finally {
+      calloc.free(buffer);
+    }
+    List<int>? signature;
+    try {
+      final signed = await _sign(proof);
+      if (signed.length == 64 && _isByteList(signed)) signature = signed;
+    } catch (_) {
+      // A keystore failure ends this proof. The native constructor reports it.
+    }
+    if (handle == ffi.nullptr) return;
+    if (signature == null) {
+      _native.mp_sdk_ffi_im_platform_signer_complete(
+          handle, id, ffi.nullptr, 0);
+      return;
+    }
+    final encoded = calloc<ffi.Uint8>(64);
+    try {
+      encoded.asTypedList(64).setAll(0, signature);
+      _native.mp_sdk_ffi_im_platform_signer_complete(handle, id, encoded, 64);
+    } finally {
+      calloc.free(encoded);
+    }
+  }
+
+  /// Prevents new native listener calls before releasing the Dart trampoline.
+  void close() {
+    if (handle == ffi.nullptr) return;
+    final current = handle;
+    handle = ffi.nullptr;
+    _native.mp_sdk_ffi_im_platform_signer_close(current);
+    _callback.close();
+  }
+}
+
+/// Rejects values that would be silently truncated in a native byte buffer.
+bool _isByteList(List<int> value) =>
+    value.every((byte) => 0 <= byte && byte <= 255);
+
+/// Releases a temporary native copy of a platform credential.
+void _clearNativeString(ffi.Pointer<Utf8> value) {
+  if (value == ffi.nullptr) return;
+  final length = value.length;
+  value.cast<ffi.Uint8>().asTypedList(length).fillRange(0, length, 0);
+  malloc.free(value);
 }

@@ -1363,6 +1363,25 @@ async fn exercise_bound_platform_credentials(
             )
             .await;
 
+            if let Some(dart) = std::env::var_os("MP_TEST_NATIVE_IM_DART") {
+                verify_dart_platform_push(
+                    dart,
+                    serde_json::json!({
+                        "authOrigin": origin,
+                        "wireAppRef": app_ref,
+                        "deviceSession": sender_receipt.device_session().token(),
+                        "appAccessToken": sender_receipt.access_token(),
+                        "noisePrivateKey": base64::Engine::encode(
+                            &base64::engine::general_purpose::STANDARD, noise_private
+                        ),
+                    }),
+                    &device_signer,
+                    &device_owners,
+                    &mut seed,
+                )
+                .await;
+            }
+
             runtime.disconnect().await.unwrap();
             wait_for_readiness_event(&mut events, Connection::Offline, Im::Recovering).await;
             let replacement = bound.im().await.unwrap();
@@ -2753,6 +2772,94 @@ async fn verify_native_host_outbox(
     .await
     .unwrap();
     assert_eq!(registered(db), 0);
+}
+
+/// Exercises the C ABI from a real Dart isolate with the proof key held by the fixture.
+async fn verify_dart_platform_push(
+    dart: std::ffi::OsString,
+    config: serde_json::Value,
+    signer: &ed25519_dalek::SigningKey,
+    owners: impl Fn(&mut PgConnection) -> i64,
+    db: &mut PgConnection,
+) {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    use ed25519_dalek::Signer;
+    use std::{path::Path, process::Stdio};
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    use tokio::process::Command;
+
+    let package = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sdk/bindings-dart");
+    let mut child = Command::new(dart)
+        .current_dir(package)
+        .args([
+            "--packages=.dart_tool/package_config.json",
+            "tool/im_platform_push_smoke.dart",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    let mut input = child.stdin.take().unwrap();
+    let mut output = BufReader::new(child.stdout.take().unwrap()).lines();
+    let mut proofs = 0;
+    for (request, expected) in [
+        (config, "ready"),
+        (
+            serde_json::json!({"action":"register","token":format!("dart-platform-{}", Uuid::new_v4())}),
+            "registered",
+        ),
+        (serde_json::json!({"action":"renewal"}), "renewed"),
+        (serde_json::json!({"action":"logout"}), "logged-out"),
+    ] {
+        input
+            .write_all(format!("{request}\n").as_bytes())
+            .await
+            .unwrap();
+        tokio::time::timeout(std::time::Duration::from_secs(15), async {
+            loop {
+                let line = output
+                    .next_line()
+                    .await
+                    .unwrap()
+                    .expect("Dart exited before acknowledging the platform operation");
+                if let Some(body) = line.strip_prefix("IM_HOST_PROOF ") {
+                    let proof: serde_json::Value = serde_json::from_str(body).unwrap();
+                    let bytes = STANDARD.decode(proof["payload"].as_str().unwrap()).unwrap();
+                    let reply = serde_json::json!({
+                        "action":"proof", "id":proof["id"],
+                        "signature":STANDARD.encode(signer.sign(&bytes).to_bytes()),
+                    });
+                    input
+                        .write_all(format!("{reply}\n").as_bytes())
+                        .await
+                        .unwrap();
+                    proofs += 1;
+                } else if let Some(result) = line.strip_prefix("IM_HOST_RESULT ") {
+                    assert_eq!(result, expected);
+                    break;
+                }
+            }
+        })
+        .await
+        .expect("Dart host response timed out");
+        assert_eq!(
+            owners(db),
+            i64::from(matches!(expected, "registered" | "renewed"))
+        );
+    }
+    assert!(
+        proofs >= 2,
+        "Dart must sign both initial and renewal proofs"
+    );
+    drop(input);
+    assert!(
+        tokio::time::timeout(std::time::Duration::from_secs(5), child.wait())
+            .await
+            .expect("Dart must close its signer and completion callbacks")
+            .unwrap()
+            .success()
+    );
 }
 
 /// Captures updates delivered by the production SDK event callback.

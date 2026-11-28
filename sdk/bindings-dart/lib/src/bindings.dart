@@ -57,6 +57,17 @@ final class MessagingClient extends ffi.Opaque {}
 
 final class ImClient extends ffi.Opaque {}
 
+final class DartPlatformImSigner extends ffi.Opaque {}
+
+typedef ImPlatformProofCallbackNative = ffi.Void Function(ffi.Uint64, ffi.Size);
+typedef ImPlatformProofCallbackPointer
+    = ffi.Pointer<ffi.NativeFunction<ImPlatformProofCallbackNative>>;
+
+typedef ImPlatformOpenCallbackNative = ffi.Void Function(
+    ffi.Int32, ffi.Pointer<ImClient>, ffi.Pointer<ffi.Char>);
+typedef ImPlatformOpenCallbackPointer
+    = ffi.Pointer<ffi.NativeFunction<ImPlatformOpenCallbackNative>>;
+
 typedef ImOutboxCallbackNative = ffi.Void Function(
     ffi.Int32, ffi.Pointer<ffi.Char>);
 typedef ImOutboxCallbackPointer
@@ -106,6 +117,41 @@ class MpSdkBindings {
           ffi.Pointer<ffi.Char>, ffi.Pointer<ffi.Pointer<ImClient>>),
       int Function(int, ffi.Pointer<ffi.Char>, ffi.Pointer<ffi.Char>,
           ffi.Pointer<ffi.Pointer<ImClient>>)>('mp_sdk_ffi_im_client_new');
+
+  late final mp_sdk_ffi_im_platform_signer_new = _library.lookupFunction<
+      ffi.Pointer<DartPlatformImSigner> Function(ImPlatformProofCallbackPointer),
+      ffi.Pointer<DartPlatformImSigner> Function(ImPlatformProofCallbackPointer)>(
+    'mp_sdk_ffi_im_platform_signer_new',
+  );
+
+  late final mp_sdk_ffi_im_platform_signer_close = _library.lookupFunction<
+      ffi.Void Function(ffi.Pointer<DartPlatformImSigner>),
+      void Function(ffi.Pointer<DartPlatformImSigner>)>(
+    'mp_sdk_ffi_im_platform_signer_close',
+  );
+
+  late final mp_sdk_ffi_im_platform_signer_read = _library.lookupFunction<
+      ffi.Int32 Function(ffi.Pointer<DartPlatformImSigner>, ffi.Uint64,
+          ffi.Pointer<ffi.Uint8>, ffi.Size),
+      int Function(ffi.Pointer<DartPlatformImSigner>, int, ffi.Pointer<ffi.Uint8>,
+          int)>('mp_sdk_ffi_im_platform_signer_read');
+
+  late final mp_sdk_ffi_im_platform_signer_complete = _library.lookupFunction<
+      ffi.Int32 Function(ffi.Pointer<DartPlatformImSigner>, ffi.Uint64,
+          ffi.Pointer<ffi.Uint8>, ffi.Size),
+      int Function(ffi.Pointer<DartPlatformImSigner>, int, ffi.Pointer<ffi.Uint8>,
+          int)>('mp_sdk_ffi_im_platform_signer_complete');
+
+  late final mp_sdk_ffi_im_client_from_platform = _library.lookupFunction<
+      ffi.Int32 Function(
+          ffi.Pointer<ffi.Char>, ffi.Pointer<ffi.Char>, ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Char>, ffi.Pointer<ffi.Uint8>, ffi.Size,
+          ffi.Pointer<DartPlatformImSigner>, ImPlatformOpenCallbackPointer),
+      int Function(
+          ffi.Pointer<ffi.Char>, ffi.Pointer<ffi.Char>, ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Char>, ffi.Pointer<ffi.Uint8>, int,
+          ffi.Pointer<DartPlatformImSigner>,
+          ImPlatformOpenCallbackPointer)>('mp_sdk_ffi_im_client_from_platform');
 
   late final mp_sdk_ffi_im_client_free = _library.lookupFunction<
       ffi.Void Function(ffi.Pointer<ImClient>),
