@@ -162,6 +162,7 @@ pub(super) async fn start_socket_server_with_connections(
 /// Serves the actual Wire2 WebSocket route behind a certificate trusted by the SDK test process.
 pub(super) async fn start_tls_socket_server(
     protocol: Arc<ProtocolServer>,
+    connections: Arc<ConnectionManager>,
     tls: rustls::ServerConfig,
 ) -> (
     String,
@@ -169,7 +170,6 @@ pub(super) async fn start_tls_socket_server(
     tokio::task::JoinHandle<std::io::Result<()>>,
 ) {
     let authorizer = socket_authorizer().await;
-    let connections = Arc::new(ConnectionManager::new());
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let endpoint = format!("wss://{}/ws", listener.local_addr().unwrap());
     let server = actix_web::HttpServer::new(move || {

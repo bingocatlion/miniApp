@@ -797,6 +797,10 @@ async fn exercise_bound_platform_credentials(
     }
 
     let url = pg_test_db::fresh_database_url("im_credentials_oauth");
+    if app_session {
+        // The WSS harness runs this case in a dedicated child process.
+        std::env::set_var("DATABASE_URL", &url);
+    }
     let mut seed = PgConnection::establish(&url).unwrap();
     let keys = tempfile::tempdir().unwrap();
     let envelope_file = keys.path().join("wrapper");
@@ -952,9 +956,11 @@ async fn exercise_bound_platform_credentials(
         .max_size(2)
         .build(PoolManager::new(url.clone()))
         .unwrap();
-    wire2_socket::register_public_gateway(
+    let connections = Arc::new(mp_server::messaging::connection_manager::ConnectionManager::new());
+    wire2_socket::register_public_gateway_with_connections(
         &mut protocol,
         Arc::new(DatabaseManager::with_diesel_pool(service_pool)),
+        connections.clone(),
     )
     .await;
     let pinned = protocol
@@ -984,7 +990,7 @@ async fn exercise_bound_platform_credentials(
             rustls_pemfile::private_key(&mut key).unwrap().unwrap(),
         )
         .unwrap();
-        Some(wire2_socket::start_tls_socket_server(protocol, tls).await)
+        Some(wire2_socket::start_tls_socket_server(protocol.clone(), connections, tls).await)
     } else {
         None
     };
@@ -1013,34 +1019,62 @@ async fn exercise_bound_platform_credentials(
     let issuer = web::Data::new(issuer);
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let origin = format!("http://{}", listener.local_addr().unwrap());
-    let binding_fixture = app_session.then(|| AppImBindingFixture {
-        app_id: miniapp_id.clone(),
-        user_ref: PublicIdKind::EndUser.encode(user.as_u128()),
-        device_ref: PublicIdKind::DeviceKey.encode(device.as_u128()),
-        session: session.token.expose().to_owned(),
-        manifest: OpaqueToken::generate(TokenPrefix::Manifest)
-            .unwrap()
-            .expose()
-            .to_owned(),
-        ticket: OpaqueToken::generate(TokenPrefix::LaunchTicket)
-            .unwrap()
-            .expose()
-            .to_owned(),
-        verifying_key: device_signer.verifying_key(),
+    let host_config =
+        app_session.then(|| mp_kernel::host_key::GeneratedHostKey::generate().unwrap());
+    let mut devices = std::collections::HashMap::new();
+    let peer = host_config.as_ref().map(|config| {
+        devices.insert(
+            config.host_key.clone(),
+            AppImBindingFixture::new(&miniapp_id, user, device, session.token.expose(), &device_signer),
+        );
+        let peer_config = mp_kernel::host_key::GeneratedHostKey::generate().unwrap();
+        let peer_signer = SigningKey::from_bytes(&[0x43; 32]);
+        let peer_device = Uuid::now_v7();
+        let peer_key = peer_signer.verifying_key().to_bytes();
+        let peer_public = hex::encode(peer_key);
+        seed.batch_execute(&format!(
+            "INSERT INTO mp_auth.device_key (id,tenant_id,host_app_id,device_hash,public_key)
+             VALUES ('{peer_device}','{tenant}','{host}',decode(repeat('02',32),'hex'),decode('{peer_public}','hex'));"
+        )).unwrap();
+        let peer_host_token = HostSessionRepository::issue(
+            &mut auth,
+            scope,
+            HostSessionRequest {
+                host_user_id: "sample-alice",
+                profile: None,
+                ttl_secs: None,
+            },
+            started,
+        ).unwrap();
+        let peer_session = DeviceBindingRepository::issue(
+            &mut auth, scope, peer_device, &peer_key, Some(&peer_host_token.token.hash()), started,
+        ).unwrap();
+        let peer_user = peer_session.user_id.unwrap();
+        assert_ne!(peer_user, user);
+        seed.batch_execute(&format!(
+            "INSERT INTO mp_auth.consent (tenant_id, user_id, miniapp_id, scopes)
+             VALUES ('{tenant}', '{peer_user}', '{miniapp}', ARRAY['im.session']);"
+        )).unwrap();
+        devices.insert(
+            peer_config.host_key.clone(),
+            AppImBindingFixture::new(&miniapp_id, peer_user, peer_device, peer_session.token.expose(), &peer_signer),
+        );
+        (peer_config, peer_signer, peer_host_token.token)
     });
+    let devices = Arc::new(devices);
     let http = {
         let verifier = verifier.clone();
         let issuer = issuer.clone();
         let chains = chains.clone();
         let served = served.clone();
-        let binding_fixture = binding_fixture.clone();
+        let devices = devices.clone();
         actix_web::HttpServer::new(move || {
             App::new()
                 .app_data(verifier.clone())
                 .app_data(issuer.clone())
                 .configure(|cfg| {
-                    if let Some(binding) = &binding_fixture {
-                        binding.mount(cfg);
+                    if !devices.is_empty() {
+                        AppImBindingFixture::mount(cfg, &devices);
                     }
                     surfaces::configure(cfg, &served, &chains, surfaces::mount_all);
                 })
@@ -1071,8 +1105,7 @@ async fn exercise_bound_platform_credentials(
         )
     };
     if let Some((_, gateway, gateway_task)) = tls_gateway {
-        if app_session {
-            let config_secret = mp_kernel::host_key::GeneratedHostKey::generate().unwrap();
+        if let Some(config_secret) = host_config {
             let sdk = mp_sdk_core::MpSdkBuilder::new(mp_sdk_core::MpConfig {
                 host_key: config_secret.host_key,
                 host_secret: config_secret.secret,
@@ -1108,6 +1141,7 @@ async fn exercise_bound_platform_credentials(
                 bound.readiness().unwrap().connection,
                 mp_sdk_core::readiness::ConnectionState::Online
             );
+            wait_for_bound_im(&bound).await;
             let client = runtime.client();
             let channel = client.session_handle().unwrap();
             let other = OpaqueToken::generate(TokenPrefix::AccessToken).unwrap();
@@ -1159,6 +1193,36 @@ async fn exercise_bound_platform_credentials(
             .get_result::<AllocationCount>(&mut seed)
             .unwrap();
             assert_eq!(accessed.total, 2);
+
+            let (peer_config, peer_signer, peer_host_token) = peer.unwrap();
+            let peer_sdk = mp_sdk_core::MpSdkBuilder::new(mp_sdk_core::MpConfig {
+                host_key: peer_config.host_key,
+                host_secret: peer_config.secret,
+                base_url: origin.clone(),
+                storage_root: keys.path().join("peer-sdk"),
+            })
+            .device("peer-device", "ios", Arc::new(AppImSigner(peer_signer)))
+            .im_wire2(&app_ref, [0x7b; 32])
+            .build()
+            .await
+            .unwrap();
+            let plan = peer_sdk.prepare_launch(&miniapp_id).await.unwrap();
+            let peer_bound = peer_sdk
+                .bind_app(
+                    &miniapp_id,
+                    mp_sdk_core::app_session::BindOptions {
+                        launch_ticket: plan.ticket.as_deref().unwrap(),
+                        host_user_token: Some(peer_host_token.expose()),
+                    },
+                )
+                .await
+                .unwrap();
+            verify_bound_app_messages(&protocol, &bound, &peer_bound, &peer_sdk).await;
+            peer_sdk.unbind_app(&miniapp_id, false).await.unwrap();
+            assert!(!peer_bound
+                .namespace()
+                .file_dir(peer_sdk.storage_root())
+                .exists());
 
             sdk.unbind_app(&miniapp_id, true).await.unwrap();
             assert_eq!(im.runtime().err().unwrap().error_code(), 9010);
@@ -1862,6 +1926,228 @@ struct AllocationCount {
     total: i64,
 }
 
+/// Waits for the native SDK to commit its first difference for the current connection.
+async fn wait_for_bound_im(bound: &mp_sdk_core::app_session::AppSession) {
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        while bound.readiness().unwrap().im != mp_sdk_core::readiness::ImState::CaughtUp {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("bound IM commits its first Wire2 difference");
+}
+
+/// Exchanges PLAIN messages with real delivery, then recovers five offline updates from disk.
+async fn verify_bound_app_messages(
+    protocol: &mp_server::messaging::protocol_server::ProtocolServer,
+    bob: &mp_sdk_core::app_session::AppSession,
+    alice: &mp_sdk_core::app_session::AppSession,
+    alice_sdk: &mp_sdk_core::MpSdk,
+) {
+    use im_protocol::protocol::{
+        message_content, message_envelope, ConversationKind, ConversationRef, MessageContent,
+        MessageEnvelope, MessagesGetHistoryRequest, MessagesSendRequest, SealedPayload,
+        TextContent,
+    };
+    use mp_sdk_core::group_channel_session::{ProtocolClientRpcTransport, SessionRpcTransport};
+    use mp_sdk_core::updates::{
+        native_storage::RusqliteUpdatesStorage, SdkUpdate, UpdateListener, UpdatesStorage,
+    };
+    use mp_server::messaging::push_bridge::ConnectionManagerPushBridge;
+
+    let bob_im = bob.im().await.unwrap();
+    let alice_im = alice.im().await.unwrap();
+    wait_for_bound_im(alice).await;
+    let scope = |im: &mp_sdk_core::im::app_runtime::AppImSession| {
+        ProtocolClientRpcTransport::from_runtime(im.runtime().unwrap())
+            .envelope_sync_scope()
+            .unwrap()
+    };
+    let alice_scope = scope(&alice_im);
+    let bob_scope = scope(&bob_im);
+    let user_id = |account: &str| {
+        account
+            .strip_prefix("acct_")
+            .unwrap()
+            .parse::<i64>()
+            .unwrap()
+    };
+    let alice_id = user_id(&alice_scope.account_ref);
+    let bob_id = user_id(&bob_scope.account_ref);
+    let conversation = ConversationRef {
+        kind: ConversationKind::Dm as i32,
+        user_lo: alice_id.min(bob_id),
+        user_hi: alice_id.max(bob_id),
+        ..Default::default()
+    };
+    let request = |random_id, text: &str| MessagesSendRequest {
+        envelopes: vec![MessageEnvelope {
+            version: 1,
+            random_id,
+            conversation: Some(conversation.clone()),
+            payload: Some(message_envelope::Payload::Plain(MessageContent {
+                kind: Some(message_content::Kind::Text(TextContent {
+                    text: text.into(),
+                    ..Default::default()
+                })),
+                ..Default::default()
+            })),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let mut sealed = request(99, "unavailable");
+    sealed.envelopes[0].payload = Some(message_envelope::Payload::Sealed(SealedPayload::default()));
+    assert_eq!(alice_im.send(sealed).await.unwrap_err().error_code(), 9012);
+
+    let consumer = protocol
+        .updates_manager()
+        .build_event_consumer()
+        .unwrap()
+        .with_push_delivery(std::sync::Arc::new(ConnectionManagerPushBridge::new(
+            protocol.message_server().clone(),
+        )));
+    let receipt = bob_im.send(request(100, "online-from-bob")).await.unwrap();
+    let bob_seq = receipt.results[0].key.as_ref().unwrap().conv_seq;
+    let receipt = alice_im
+        .send(request(200, "online-from-alice"))
+        .await
+        .unwrap();
+    assert_eq!(
+        receipt.results[0].key.as_ref().unwrap().conv_seq,
+        bob_seq + 1
+    );
+    let (bob_events, mut bob_incoming) = tokio::sync::mpsc::unbounded_channel();
+    let listener: std::sync::Arc<dyn UpdateListener> =
+        std::sync::Arc::new(BoundImListener(bob_events));
+    bob_im.register_update_listener(listener.clone()).unwrap();
+    assert!(consumer.consume_once_async(32).await > 0);
+    let received = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        loop {
+            if let SdkUpdate::NewMessage { message } = bob_incoming.recv().await.unwrap() {
+                if message.from_id == alice_id {
+                    break message;
+                }
+            }
+        }
+    })
+    .await
+    .expect("online PUSH delivers Alice's message event to Bob");
+    assert_eq!(received.message_text.as_deref(), Some("online-from-alice"));
+    bob_im.unregister_update_listener(&listener).unwrap();
+
+    let directory = alice.namespace().file_dir(alice_sdk.storage_root());
+    let path = directory
+        .read_dir()
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .find(|path| path.extension().is_some_and(|ext| ext == "sqlite3"))
+        .unwrap();
+    let store =
+        RusqliteUpdatesStorage::open_with_app_id(path.to_str().unwrap(), alice_scope.app_id)
+            .unwrap();
+    let online = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        loop {
+            let rows = store
+                .read_envelope_history_records(&alice_scope, bob_id, bob_seq..=bob_seq + 1, 2, true)
+                .await
+                .unwrap();
+            if rows.len() == 2 {
+                break store
+                    .get_envelope_sync_state(&alice_scope)
+                    .await
+                    .unwrap()
+                    .unwrap();
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("online PUSH commits both messages in the local account store");
+
+    alice_im.runtime().unwrap().disconnect().await.unwrap();
+    assert_eq!(
+        alice.readiness().unwrap().im,
+        mp_sdk_core::readiness::ImState::Recovering
+    );
+    for index in 1..=5 {
+        let receipt = bob_im
+            .send(request(1000 + index, &format!("offline-{index}")))
+            .await
+            .unwrap();
+        assert!(!receipt.results[0].duplicate);
+        assert_eq!(
+            receipt.results[0].key.as_ref().unwrap().conv_seq,
+            bob_seq + 1 + index
+        );
+    }
+    assert!(consumer.consume_once_async(32).await > 0);
+    assert_eq!(
+        store
+            .get_envelope_sync_state(&alice_scope)
+            .await
+            .unwrap()
+            .unwrap(),
+        online
+    );
+
+    let recovered = alice.im().await.unwrap();
+    assert!(!std::sync::Arc::ptr_eq(&recovered, &alice_im));
+    assert_eq!(scope(&recovered), alice_scope);
+    wait_for_bound_im(alice).await;
+    let positions = bob_seq + 2..=bob_seq + 6;
+    let rows = store
+        .read_envelope_history_records(&alice_scope, bob_id, positions, 5, true)
+        .await
+        .unwrap();
+    assert_eq!(
+        rows.len(),
+        5,
+        "difference persisted the five offline messages before history"
+    );
+    let cursor = store
+        .get_envelope_sync_state(&alice_scope)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(cursor.pts, online.pts + 5);
+    assert!(cursor.seq >= online.seq);
+    let history = recovered
+        .history(MessagesGetHistoryRequest {
+            conversation: Some(conversation),
+            limit: 10,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let offline: Vec<_> = history
+        .messages
+        .iter()
+        .filter_map(|message| {
+            let message_envelope::Payload::Plain(content) =
+                message.envelope.as_ref()?.payload.as_ref()?
+            else {
+                return None;
+            };
+            let message_content::Kind::Text(text) = content.kind.as_ref()? else {
+                return None;
+            };
+            text.text.strip_prefix("offline-")
+        })
+        .collect();
+    assert_eq!(offline, ["5", "4", "3", "2", "1"]);
+}
+
+/// Captures updates delivered by the production SDK event callback.
+struct BoundImListener(tokio::sync::mpsc::UnboundedSender<mp_sdk_core::updates::SdkUpdate>);
+
+impl mp_sdk_core::updates::UpdateListener for BoundImListener {
+    /// Hands a committed SDK update to the async test without blocking the reader.
+    fn on_update(&self, update: mp_sdk_core::updates::SdkUpdate) {
+        let _ = self.0.send(update);
+    }
+}
+
 /// Provisions the real demo host and returns the selected account's durable identifiers.
 fn seed_im_demo(
     url: &str,
@@ -2255,67 +2541,108 @@ struct AppImBindingFixture {
 }
 
 impl AppImBindingFixture {
+    /// Builds launch and binding responses around a real database device session.
+    fn new(
+        app_id: &str,
+        user: Uuid,
+        device: Uuid,
+        session: &str,
+        signer: &ed25519_dalek::SigningKey,
+    ) -> Self {
+        use mp_kernel::ids::{OpaqueToken, PublicIdKind, TokenPrefix};
+
+        Self {
+            app_id: app_id.to_owned(),
+            user_ref: PublicIdKind::EndUser.encode(user.as_u128()),
+            device_ref: PublicIdKind::DeviceKey.encode(device.as_u128()),
+            session: session.to_owned(),
+            manifest: OpaqueToken::generate(TokenPrefix::Manifest)
+                .unwrap()
+                .expose()
+                .to_owned(),
+            ticket: OpaqueToken::generate(TokenPrefix::LaunchTicket)
+                .unwrap()
+                .expose()
+                .to_owned(),
+            verifying_key: signer.verifying_key(),
+        }
+    }
+
     /// Provides distribution and device-signing responses before the real OAuth scope.
-    fn mount(&self, cfg: &mut actix_web::web::ServiceConfig) {
+    fn mount(
+        cfg: &mut actix_web::web::ServiceConfig,
+        devices: &std::sync::Arc<std::collections::HashMap<String, Self>>,
+    ) {
         use actix_web::{web, HttpResponse};
         use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
         use chrono::{Duration, Utc};
         use serde_json::{json, Value};
 
-        let encoded = URL_SAFE_NO_PAD.encode([0x77; 32]);
-        for (path, data) in [
-            (
-                "/v1/dist/device:register",
-                json!({
-                    "device_key_ref": self.device_ref, "manifest_token": self.manifest,
+        for path in [
+            "/v1/dist/device:register",
+            "/v1/dist/launch:check",
+            "/oauth2/device:challenge",
+        ] {
+            let devices = devices.clone();
+            cfg.route(path, web::post().to(move |request: actix_web::HttpRequest| {
+                let device = Self::for_request(&devices, &request);
+                async move {
+                    let data = match path {
+                        "/v1/dist/device:register" => json!({
+                    "device_key_ref": device.device_ref, "manifest_token": device.manifest,
                     "manifest_token_expires_at": (Utc::now() + Duration::days(30)).to_rfc3339()
-                }),
-            ),
-            (
-                "/v1/dist/launch:check",
-                json!({
-                    "allowed": true, "app_id": self.app_id, "launch_ticket": self.ticket,
+                        }),
+                        "/v1/dist/launch:check" => json!({
+                    "allowed": true, "app_id": device.app_id, "launch_ticket": device.ticket,
                     "ticket_expires_at": (Utc::now() + Duration::hours(1)).to_rfc3339(),
                     "path": "pages/index", "capabilities": ["im"], "scopes": ["im.session"],
                     "allowed_domains": {"request": [], "upload": [], "download": [], "socket": []}
-                }),
-            ),
-            (
-                "/oauth2/device:challenge",
-                json!({"challenge":encoded, "expires_in":60}),
-            ),
-        ] {
-            cfg.route(
-                path,
-                web::post().to(move || {
-                    let data = data.clone();
-                    async move { HttpResponse::Ok().json(json!({"code": 0, "data": data})) }
-                }),
-            );
+                        }),
+                        _ => json!({"challenge":URL_SAFE_NO_PAD.encode([0x77; 32]), "expires_in":60}),
+                    };
+                    HttpResponse::Ok().json(json!({"code": 0, "data": data}))
+                }
+            }));
         }
-        let device = self.clone();
+        let devices = devices.clone();
         cfg.route(
             "/oauth2/device:session",
-            web::post().to(move |request: web::Json<Value>| {
-                let device = device.clone();
-                async move {
-                    let mut input = vec![0x77; 32];
-                    input.extend_from_slice(b"https://127.0.0.1");
-                    let proof = URL_SAFE_NO_PAD
-                        .decode(request["signature"].as_str().unwrap())
-                        .unwrap();
-                    device
-                        .verifying_key
-                        .verify_strict(
-                            &input,
-                            &ed25519_dalek::Signature::from_slice(&proof).unwrap(),
-                        )
-                        .unwrap();
-                    HttpResponse::Ok().json(json!({"code":0, "data":{
+            web::post().to(
+                move |http: actix_web::HttpRequest, request: web::Json<Value>| {
+                    let device = Self::for_request(&devices, &http);
+                    async move {
+                        let mut input = vec![0x77; 32];
+                        input.extend_from_slice(b"https://127.0.0.1");
+                        let proof = URL_SAFE_NO_PAD
+                            .decode(request["signature"].as_str().unwrap())
+                            .unwrap();
+                        device
+                            .verifying_key
+                            .verify_strict(
+                                &input,
+                                &ed25519_dalek::Signature::from_slice(&proof).unwrap(),
+                            )
+                            .unwrap();
+                        HttpResponse::Ok().json(json!({"code":0, "data":{
                     "device_session":device.session, "user_ref":device.user_ref, "expires_in":86400
                 }}))
-                }
-            }),
+                    }
+                },
+            ),
         );
+    }
+
+    /// Selects the fixture device from the SDK instance's signed request.
+    fn for_request(
+        devices: &std::collections::HashMap<String, Self>,
+        request: &actix_web::HttpRequest,
+    ) -> Self {
+        devices[request
+            .headers()
+            .get("x-host-key")
+            .unwrap()
+            .to_str()
+            .unwrap()]
+        .clone()
     }
 }

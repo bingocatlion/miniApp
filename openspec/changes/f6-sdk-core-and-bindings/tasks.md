@@ -124,8 +124,11 @@
   - 2026-11-28 本地真实 OAuth、PG17 与 Wire2 长连用例耗时 1,202.98 秒并通过。900 秒凭据自动续期一次，其间每 5 秒检查会话对象、认证状态与心跳。公开 `ReadinessVector.connection` 接线和 staging 环境依赖继续跟踪。
   - 应用会话的 `readiness().connection` 已通过实际 WSS 首连验证为 `Online`。宿主事件桥、消息追平及以应用会话为入口的预发长连继续跟踪。
 - [ ] 9.4 `ImClient.send` 持久发件箱 `imq::v1::{app_id}` 与 `client_message_id` 复用；验证断网发送 3 条恢复后各送达一次
+  - Rust 应用会话已支持在线批量发送 canonical PLAIN 消息。持久发件箱、离线自动发送和重试回执仍由本项验收。
 - [ ] 9.5 `pts` 缺口检测与差量补齐、`im` / `connection` 就绪轴与事件；验证离线 5 条重连补齐用例通过（对 f5 staging）
+  - 原生 Rust SDK 的本地 WSS 和 PG17 合同验证首轮差量提交后报告 `CaughtUp`、在线收发事件及同票据重连后补齐 5 条离线消息。校验在历史接口调用前读取 SQLite 中提交的 PTS 和消息记录。预发和宿主就绪事件桥继续验收。
 - [ ] 9.6 `encryption=e2ee` 返回 9012；验证单测通过
+  - Rust `AppImSession.send` 拒绝 sealed 批次，真实应用会话合同断言 9012。宿主公开入口仍需对应门禁。
 - [ ] 9.7 `ImClient.register_push_token(provider, token)` 与 `on_host_logout` 注销，Kotlin / Swift / Dart 暴露该接口；验证登记后服务端设备 token 存在、登出后删除。依赖：f5 任务 5.4
   - Rust `SdkApi` 已实现标准推送通道登记、按当前 Wire2 身份和端点版本解绑，覆盖受限 PostgreSQL 的单账号换绑与登出回归。Swift、Kotlin 和 Dart 已导出 `ImClient` 的设备令牌登记与宿主退出方法。原生 `ImClient` 和实际 Dart FFI 在受限 PostgreSQL 与 Wire2 验证单账号登记、换绑及退出后解绑。宿主多账号、平台 `AppSession.im()` 和公开 RPC 继续按本项验收。
   - 原生两个账号与 Dart 搭配原生账号均完成顺序登记、换绑和逐账号退出。退出时按服务端当前设备状态解绑，即使本账号缺少登记记录。继续验证并发登记与退出，接入平台 `AppSession.im()` 和公开 RPC。
@@ -154,6 +157,7 @@
 ## 12. 与 f5 联调与 G4 闸口（第 11–14 周，C1 + BE3）
 
 - [ ] 12.1 IM 端到端：两个宿主 demo 用户经 `AppSession.im()` 换凭据、互发消息、断线补齐；验证联调记录与 f5 侧日志一致。依赖：f5 任务 8.1；f7 任务 3.2–3.5、11.1（demo 宿主）
+  - 两名正式种子账号已通过原生 Rust、实际 Auth、受限 PG17 与本地 WSS 完成互发和离线补齐。启动与设备登记使用测试夹具。宿主 demo 和预发 F5 侧联调仍由本项验收。
 - [ ] 12.2 推送端到端：三端 demo 登记推送 token，离线收到通知并点击后补齐消息；验证真机记录入库。依赖：f5 任务 8.2
 - [ ] 12.3 P2P 端到端：两台原生设备证书认证直连收发、离线走邮箱；验证联调记录入库。依赖：f5 任务 8.3
 - [ ] 12.4 G4 闸口：SDK 零 `block_on`、体积在预算内、IM / P2P 客户端端到端完成（F 退出标准第 8 条及第 7 条客户端部分）；验证 G4 检查表 f6 项全部勾选并附 CI 与联调证据链接。依赖：任务 3.8、11.1、11.3、12.1–12.3

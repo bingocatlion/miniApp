@@ -470,6 +470,17 @@ impl UpdatesSyncManager {
         self.need_get_diff.load(Ordering::Acquire)
     }
 
+    /// Reports whether the current Wire2 link has committed its first account difference.
+    #[cfg(all(feature = "im", feature = "updates"))]
+    pub(crate) fn envelope_caught_up(&self) -> bool {
+        self.rpc
+            .envelope_sync_scope()
+            .zip(self.rpc.wire2_sync_session())
+            .is_some_and(|(scope, link)| {
+                self.is_live_inbox_link(&scope, &link) && !self.wire2_sync_halted()
+            })
+    }
+
     /// 当前连接状态快照
     pub fn connection_state(&self) -> ConnectionState {
         match self.connection_state.read() {

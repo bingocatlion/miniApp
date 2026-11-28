@@ -432,7 +432,30 @@ let runtime = im.runtime()?;
 let renewals = im.subscribe_renewals();
 ```
 
-同一应用绑定及容器票据共享连接。续期重新取得适用的 `mpat_` 和设备会话，仍沿用 Noise 通道。网关重查新旧授权，要求同一租户、账号、已登记设备及 OAuth 客户端。关闭票据、票据到期或解绑会停止读取、续期和底层传输。运行时就绪目前报告 `Syncing`，等待消息同步模块提供追平状态。
+同一应用绑定及容器票据共享连接。续期重新取得适用的 `mpat_` 和设备会话，仍沿用 Noise 通道。网关重查新旧授权，要求同一租户、账号、已登记设备及 OAuth 客户端。关闭票据、票据到期或解绑会停止读取、续期和底层传输。
+
+#### Rust 应用消息与断线恢复
+
+连接认证后，SDK 为当前票据及已验证的 Wire2 账号和设备装配本地同步库。原生 SQLite 库在应用目录内，`unbind_app(app_id, false)` 清理该目录。并行票据各自拥有游标，同票据断开后再次调用 `session.im()` 从已提交的 PTS、QTS 与 SEQ 恢复。Web 构建沿用 WASM Updates 存储工厂。未启用 WASM SQLite 的构建使用内存存储。
+
+`AppSession::readiness()` 分开报告连接和 IM 同步状态。连接认证后为 `Online`，当前连接首轮差量入库前为 `Syncing`，提交后为 `CaughtUp`。连接关闭后，同一票据重新获取 IM 运行时可以恢复同步。宿主可用 `catch_up()` 调度新一轮差量，用 `register_update_listener` 接收已提交的消息事件和差量事件，并用 `unregister_update_listener` 解除订阅。获得新运行时后重新注册监听器。
+
+`send` 使用 Wire2 v2 批量发送，调用方为每条消息提供非零 `random_id`，重试同一消息时复用该 ID。密封消息返回 9012。`history` 读取 PLAIN 私聊的本地覆盖区间，缺页时向网关取回。当前 `send` 需要在线，离线发件箱由 F6 9.4 跟踪。
+
+```rust,ignore
+let im = session.im().await?;
+im.register_update_listener(listener.clone())?;
+let receipt = im.send(MessagesSendRequest {
+    envelopes: vec![plain_envelope],
+    ..Default::default()
+}).await?;
+let history = im.history(MessagesGetHistoryRequest {
+    conversation: Some(conversation),
+    limit: 20,
+    ..Default::default()
+}).await?;
+im.unregister_update_listener(&listener)?;
+```
 
 `ImCredentialProvider` 接收受信任的 Auth origin。使用当前的 `mpdv_` 设备会话。若同时传入小程序 `mpat_`，请求使用 `Authorization: Bearer` 和 `X-Device-Session`。两种方式都会委托宿主使用登记的 Ed25519 设备密钥签名，绑定当前设备会话摘要和独立持久化的 X25519 公钥。
 

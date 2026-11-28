@@ -208,6 +208,12 @@ impl Drop for BindLeader<'_> {
 }
 
 impl ApplicationBindings {
+    /// Serializes native application file creation with an unbind that removes those files.
+    #[cfg(all(feature = "im", not(target_arch = "wasm32")))]
+    pub(crate) async fn lock_app_files(&self) -> tokio::sync::OwnedMutexGuard<()> {
+        self.device_gate.clone().lock_owned().await
+    }
+
     /// Start a new account operation or subscribe to an identical in-flight request.
     fn enter(&self, key: BindKey) -> SdkResult<(Arc<BindFlight>, Option<BindLeader<'_>>)> {
         let mut state = self.state.lock().map_err(|_| registry_unavailable())?;
@@ -300,7 +306,10 @@ impl ApplicationBindings {
             .entry(session.ticket)
             .or_insert_with(|| {
                 Arc::new(crate::im::app_runtime::ImSlot::new(
-                    lifetime, ticket, expires,
+                    lifetime,
+                    ticket,
+                    expires,
+                    session.ticket,
                 ))
             })
             .clone())

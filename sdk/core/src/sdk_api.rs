@@ -532,6 +532,14 @@ impl SdkApi {
         self
     }
 
+    /// Checks the first committed account difference on the currently authenticated link.
+    #[cfg(all(feature = "im", feature = "updates"))]
+    pub(crate) fn envelope_caught_up(&self) -> bool {
+        self.updates_sync_manager
+            .as_ref()
+            .is_some_and(|manager| manager.envelope_caught_up())
+    }
+
     #[cfg(feature = "p2p")]
     /// 注入 SDK P2P 存储，用于 `p2p.mailboxPull` 拉取后的本地落库与 ack-delete。
     pub fn with_p2p_mailbox_storage(

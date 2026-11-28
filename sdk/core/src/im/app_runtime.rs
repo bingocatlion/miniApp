@@ -4,6 +4,11 @@ use std::{sync::Arc, time::Duration};
 
 use chrono::{DateTime, Utc};
 use im_protocol::client::ConnectionState as WireState;
+use im_protocol::protocol::{
+    message_envelope, MessagesGetHistoryRequest, MessagesGetHistoryResponse, MessagesSendRequest,
+    MessagesSendResponse,
+};
+use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 use tokio::sync::{watch, Mutex};
 use tokio_util::sync::CancellationToken;
@@ -11,13 +16,20 @@ use zeroize::Zeroizing;
 
 use super::credentials::{CredentialExchange, ImCredentialProvider};
 use crate::{
+    app_namespace::AppNamespace,
     app_session::AppSession,
     app_token::AppTokenProvider,
     device_session::DeviceSigner,
     errors::SdkError as ImError,
+    group_channel_session::{AccountSession, ProtocolClientRpcTransport, SessionRpcTransport},
     im_protocol_adapter::ProtocolClientRuntime,
     readiness::{ConnectionState, ImState},
-    SdkError, SdkResult,
+    sdk_api::SdkApi,
+    updates::{
+        UpdateListener, UpdatesConfig, UpdatesStorage, UpdatesStorageBackend, UpdatesStorageFactory,
+    },
+    wire2_config::EnvelopeSyncScope,
+    MpSdk, SdkError, SdkResult,
 };
 
 // Leave room for the IM provider's 120-second renewal window and Auth request timeout.
@@ -60,6 +72,8 @@ impl PartialEq for AppImConfig {
 /// Authorized IM runtime for one container.
 pub struct AppImSession {
     runtime: ProtocolClientRuntime,
+    messages: AccountSession,
+    updates: SdkApi,
     lease: ImLease,
     renewals: watch::Receiver<Option<i64>>,
 }
@@ -79,6 +93,52 @@ impl AppImSession {
     /// Observes confirmed IM renewals on this specific channel.
     pub fn subscribe_renewals(&self) -> watch::Receiver<Option<i64>> {
         self.renewals.clone()
+    }
+
+    /// Sends canonical PLAIN envelopes on the current authenticated link.
+    pub async fn send(&self, request: MessagesSendRequest) -> SdkResult<MessagesSendResponse> {
+        self.runtime()?;
+        if request
+            .envelopes
+            .iter()
+            .any(|envelope| matches!(envelope.payload, Some(message_envelope::Payload::Sealed(_))))
+        {
+            return Err(SdkError::Api {
+                code: 9012,
+                message: "application IM encryption mode is unavailable".into(),
+            });
+        }
+        let response = self.messages.messages_send(request).await?;
+        self.lease.check()?;
+        Ok(response)
+    }
+
+    /// Reads PLAIN history from the verified cache or the active gateway.
+    pub async fn history(
+        &self,
+        request: MessagesGetHistoryRequest,
+    ) -> SdkResult<MessagesGetHistoryResponse> {
+        self.lease.check()?;
+        let response = self.updates.get_envelope_history(request).await?;
+        self.lease.check()?;
+        Ok(response)
+    }
+
+    /// Schedules another account difference from the current committed cursor.
+    pub fn catch_up(&self) -> SdkResult<()> {
+        self.runtime()?.schedule_account_catch_up();
+        Ok(())
+    }
+
+    /// Subscribes to events emitted by the application account's updates manager.
+    pub fn register_update_listener(&self, listener: Arc<dyn UpdateListener>) -> SdkResult<()> {
+        self.runtime()?;
+        Ok(self.updates.register_update_listener(listener)?)
+    }
+
+    /// Removes a listener from this session, including after its transport closes.
+    pub fn unregister_update_listener(&self, listener: &Arc<dyn UpdateListener>) -> SdkResult<()> {
+        Ok(self.updates.unregister_update_listener(listener)?)
     }
 }
 
@@ -114,20 +174,138 @@ impl AppSession {
                 })),
             )
             .await?;
-        if let Err(error) = slot.lease.check() {
-            if runtime.disconnect().await.is_err() {
-                tracing::debug!("cancelled application IM transport already closing");
+        let im = match attach_account(&sdk, self.namespace(), &slot.lease, &runtime, renewals).await
+        {
+            Ok(im) => Arc::new(im),
+            Err(error) => {
+                if runtime.disconnect().await.is_err() {
+                    tracing::debug!("application IM transport already closing");
+                }
+                return Err(error);
             }
-            return Err(error);
-        }
-        let im = Arc::new(AppImSession {
-            runtime,
-            lease: slot.lease.clone(),
-            renewals,
-        });
+        };
         *current = Some(im.clone());
+        im.runtime.schedule_account_catch_up();
         Ok(im)
     }
+}
+
+/// Attaches the canonical account RPCs and difference manager to this link's verified identity.
+async fn attach_account(
+    sdk: &MpSdk,
+    namespace: &AppNamespace,
+    lease: &ImLease,
+    runtime: &ProtocolClientRuntime,
+    renewals: watch::Receiver<Option<i64>>,
+) -> SdkResult<AppImSession> {
+    let transport = Arc::new(ProtocolClientRpcTransport::from_runtime(runtime));
+    let scope = transport
+        .envelope_sync_scope()
+        .ok_or_else(|| SdkError::NetworkError("application IM connection closed".into()))?;
+    scope.validate(scope.app_id)?;
+    let user_id = scope
+        .account_ref
+        .strip_prefix("acct_")
+        .and_then(|id| id.parse::<i64>().ok())
+        .filter(|&id| id > 0)
+        .ok_or_else(|| SdkError::AuthenticationError("invalid platform IM account".into()))?;
+    let storage = open_account_storage(sdk, namespace, lease, &scope).await?;
+    lease.check()?;
+    let updates = SdkApi::with_updates_runtime(
+        storage,
+        transport.clone(),
+        &UpdatesConfig {
+            current_user_id: Some(user_id),
+            ..Default::default()
+        },
+    )
+    .with_app_id(scope.app_id);
+    tracing::debug!(
+        app_id = scope.app_id,
+        "application IM updates storage attached"
+    );
+    Ok(AppImSession {
+        runtime: runtime.clone(),
+        messages: AccountSession::with_transport(user_id, transport),
+        updates,
+        lease: lease.clone(),
+        renewals,
+    })
+}
+
+/// Separates the cache by the launch ticket and the verified Wire2 App, account and device.
+fn account_storage_name(scope: &EnvelopeSyncScope, container: &[u8; 32]) -> String {
+    let mut digest = Sha256::new();
+    digest.update(container);
+    digest.update(scope.app_id.to_be_bytes());
+    for part in [&scope.account_ref, &scope.device_ref] {
+        digest.update((part.len() as u64).to_be_bytes());
+        digest.update(part.as_bytes());
+    }
+    format!("im-{}.sqlite3", hex::encode(digest.finalize()))
+}
+
+/// Opens native App-owned storage while serializing file creation with unbind.
+#[cfg(not(target_arch = "wasm32"))]
+async fn open_account_storage(
+    sdk: &MpSdk,
+    namespace: &AppNamespace,
+    lease: &ImLease,
+    scope: &EnvelopeSyncScope,
+) -> SdkResult<Arc<dyn UpdatesStorage>> {
+    let turn = sdk.bindings.lock_app_files().await;
+    lease.check()?;
+    let root = sdk.storage_root().to_owned();
+    let directory = namespace.file_dir(&root);
+    let path = directory.join(account_storage_name(scope, &lease.container));
+    let app_id = scope.app_id;
+    sdk.runtime()
+        .spawn_blocking(move || {
+            let _turn = turn;
+            std::fs::create_dir_all(&directory).map_err(|_| cache_open_error())?;
+            if directory.canonicalize().map_err(|_| cache_open_error())? != directory {
+                return Err(cache_open_error());
+            }
+            match path.symlink_metadata() {
+                Ok(metadata) if metadata.is_file() => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                _ => return Err(cache_open_error()),
+            }
+            let path = path.to_str().ok_or_else(cache_open_error)?.to_owned();
+            Ok(UpdatesStorageFactory::create(
+                &UpdatesStorageBackend::Rusqlite { path },
+                app_id,
+            )?)
+        })
+        .await
+        .map_err(|_| cache_open_error())?
+}
+
+/// Uses the browser storage factory scoped to this host instance and application account.
+#[cfg(target_arch = "wasm32")]
+async fn open_account_storage(
+    sdk: &MpSdk,
+    namespace: &AppNamespace,
+    lease: &ImLease,
+    scope: &EnvelopeSyncScope,
+) -> SdkResult<Arc<dyn UpdatesStorage>> {
+    lease.check()?;
+    let database_name = format!(
+        "{}::{}::{}",
+        sdk.storage_root().display(),
+        namespace.im_scope(),
+        account_storage_name(scope, &lease.container),
+    );
+    Ok(UpdatesStorageFactory::create(
+        &UpdatesStorageBackend::SqliteWasm { database_name },
+        scope.app_id,
+    )?)
+}
+
+/// Identifies a cache setup failure without exposing local paths.
+#[cfg(not(target_arch = "wasm32"))]
+fn cache_open_error() -> SdkError {
+    SdkError::StorageError("could not open application IM storage".into())
 }
 
 /// Rechecks local authorization and acquires the current verified bearer pair per exchange.
@@ -177,12 +355,14 @@ impl ImSlot {
         app: CancellationToken,
         ticket: CancellationToken,
         expires: DateTime<Utc>,
+        container: [u8; 32],
     ) -> Self {
         Self {
             lease: ImLease {
                 app,
                 ticket,
                 expires,
+                container,
             },
             owned: Mutex::new(None),
         }
@@ -201,10 +381,16 @@ impl ImSlot {
         let Ok(owned) = self.owned.try_lock() else {
             return (ConnectionState::Connecting, ImState::Syncing);
         };
-        let Some(runtime) = owned.as_ref().and_then(|im| im.runtime().ok()) else {
+        let Some(im) = owned.as_ref() else {
             return (ConnectionState::Offline, ImState::Disabled);
         };
+        let Ok(runtime) = im.runtime() else {
+            return (ConnectionState::Offline, ImState::Recovering);
+        };
         match runtime.client().get_connection_state() {
+            WireState::Authenticated if im.updates.envelope_caught_up() => {
+                (ConnectionState::Online, ImState::CaughtUp)
+            }
             WireState::Authenticated => (ConnectionState::Online, ImState::Syncing),
             WireState::Connecting | WireState::Connected | WireState::Authenticating => {
                 (ConnectionState::Connecting, ImState::Syncing)
@@ -222,6 +408,7 @@ struct ImLease {
     app: CancellationToken,
     ticket: CancellationToken,
     expires: DateTime<Utc>,
+    container: [u8; 32],
 }
 
 impl ImLease {

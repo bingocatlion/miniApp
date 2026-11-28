@@ -195,6 +195,7 @@ pub struct ProtocolClientRuntime {
     received_updates: Arc<ParkingMutex<VecDeque<UkUpdates>>>,
     transport_manager: Arc<Mutex<TransportManager>>,
     account_wakeup_handler: watch::Sender<Option<Weak<dyn AccountWakeupHandler>>>,
+    account_catch_up: Arc<Notify>,
     dialog_snapshot_wakeup: Arc<Notify>,
     inbox_confirmation_wakeup: Arc<Notify>,
     inbox_gap_wakeup: Arc<Notify>,
@@ -340,6 +341,7 @@ impl ProtocolClientRuntime {
             received_updates,
             transport_manager: manager,
             account_wakeup_handler,
+            account_catch_up: Arc::new(Notify::new()),
             dialog_snapshot_wakeup: Arc::new(Notify::new()),
             inbox_confirmation_wakeup: Arc::new(Notify::new()),
             inbox_gap_wakeup: Arc::new(Notify::new()),
@@ -462,6 +464,12 @@ impl ProtocolClientRuntime {
         self.account_wakeup_handler.clone()
     }
 
+    /// Starts the first difference for a freshly attached application account.
+    #[cfg(all(feature = "im", feature = "updates"))]
+    pub(crate) fn schedule_account_catch_up(&self) {
+        self.account_catch_up.notify_one();
+    }
+
     /// Provides the coalescing signal for one pending dialog continuation per runtime.
     pub(crate) fn dialog_snapshot_wakeup(&self) -> Arc<Notify> {
         Arc::clone(&self.dialog_snapshot_wakeup)
@@ -574,6 +582,7 @@ impl ProtocolClientRuntime {
         let mut pending = self.envelope_pushes.lock().await;
         loop {
             let push = tokio::select! {
+                () = self.account_catch_up.notified() => None,
                 () = self.client.wait_for_sync_wakeup() => None,
                 push = pending.recv() => push,
             };
