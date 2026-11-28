@@ -30,6 +30,7 @@ const TRANSFER_REQUEST_KEY_PREFIX: &str = "__uak_wasm_transfer_request_v1:";
 const RESOURCE_TASK_KEY_PREFIX: &str = "__uak_wasm_file_resource_task_v1:";
 const RESOURCE_REQUEST_KEY_PREFIX: &str = "__uak_wasm_file_resource_request_v1:";
 const MEDIA_OUTPUT_KEY_PREFIX: &str = "__uak_wasm_media_output_v1:";
+const MAX_UNFINISHED_UPLOADS: usize = 50;
 
 thread_local! {
     static FILE_STORE: RefCell<HashMap<String, Vec<u8>>> = RefCell::new(HashMap::new());
@@ -39,24 +40,28 @@ thread_local! {
     static TRANSFER_REQUESTS: RefCell<HashMap<String, WasmTransferRequest>> = RefCell::new(HashMap::new());
     static RESOURCE_TASKS: RefCell<HashMap<String, WasmFileResourceTaskSnapshot>> = RefCell::new(HashMap::new());
     static RESOURCE_REQUESTS: RefCell<HashMap<String, WasmFileResourceRequest>> = RefCell::new(HashMap::new());
-    static UPLOAD_PENDING: RefCell<VecDeque<String>> = RefCell::new(VecDeque::new());
-    static DOWNLOAD_PENDING: RefCell<VecDeque<String>> = RefCell::new(VecDeque::new());
+    static TRANSFER_QUEUES: RefCell<HashMap<(i64, String), TransferQueue>> = RefCell::new(HashMap::new());
+    static DIRECT_TRANSFER_STORAGE: RefCell<HashMap<i64, StorageManager>> = RefCell::new(HashMap::new());
     static TRANSFER_STORAGE: RefCell<Option<StorageManager>> = const { RefCell::new(None) };
     static RUNNING_OPERATIONS: RefCell<HashMap<String, (String, AbortHandle)>> = RefCell::new(HashMap::new());
     static RUNNING_BROWSER_ABORTS: RefCell<HashMap<String, (String, AbortController)>> = RefCell::new(HashMap::new());
     static ACTIVE_TRANSFER_ATTEMPTS: RefCell<HashMap<String, String>> = RefCell::new(HashMap::new());
-    static UPLOADS_PAUSED: RefCell<bool> = const { RefCell::new(false) };
-    static DOWNLOADS_PAUSED: RefCell<bool> = const { RefCell::new(false) };
-    static UPLOAD_CONCURRENCY: RefCell<usize> = const { RefCell::new(2) };
-    static DOWNLOAD_CONCURRENCY: RefCell<usize> = const { RefCell::new(2) };
     static MEDIA_ENGINE: RefCell<Option<JsValue>> = const { RefCell::new(None) };
     static MEDIA_TASKS: RefCell<HashMap<String, serde_json::Value>> = RefCell::new(HashMap::new());
     static FILE_SEND_RECORDS: RefCell<HashMap<String, WasmFileSendRecord>> = RefCell::new(HashMap::new());
 }
 
+struct TransferQueue {
+    pending: VecDeque<String>,
+    paused: bool,
+    concurrency: usize,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct WasmTransferTaskSnapshot {
     task_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    app_id: Option<String>,
     kind: String,
     status: String,
     file_id: Option<String>,
@@ -293,9 +298,15 @@ impl WasmTransferRequest {
 }
 
 impl WasmTransferTaskSnapshot {
+    /// Includes pre-scope snapshots in the default application queue.
+    fn app_id(&self) -> Option<i64> {
+        self.app_id.as_deref().unwrap_or("0").parse().ok()
+    }
+
     fn upload(task_id: &str, filename: String, status: &str) -> Self {
         Self {
             task_id: task_id.to_string(),
+            app_id: None,
             kind: "upload".to_string(),
             status: status.to_string(),
             file_id: None,
@@ -310,6 +321,7 @@ impl WasmTransferTaskSnapshot {
         let dedupe_key = download_dedupe_key(&file_id).ok();
         Self {
             task_id: task_id.to_string(),
+            app_id: None,
             kind: "download".to_string(),
             status: status.to_string(),
             file_id: Some(file_id),
@@ -319,6 +331,35 @@ impl WasmTransferTaskSnapshot {
             dedupe_key,
         }
     }
+}
+
+/// Checks the same admission rule for new uploads and terminal tasks reentering the queue.
+fn check_upload_capacity(app_id: i64) -> Result<(), JsValue> {
+    let at_capacity = TRANSFER_TASKS.with(|tasks| {
+        tasks
+            .borrow()
+            .values()
+            .filter(|task| {
+                task.app_id() == Some(app_id)
+                    && task.kind == "upload"
+                    && matches!(
+                        task.status.as_str(),
+                        "pending" | "running" | "pausing" | "paused" | "cancelling"
+                    )
+            })
+            .take(MAX_UNFINISHED_UPLOADS)
+            .count()
+            == MAX_UNFINISHED_UPLOADS
+    });
+    if at_capacity {
+        return Err(crate::error::sdk_error_to_js_value(
+            mp_sdk_core::errors::SdkError::Api {
+                code: 9017,
+                message: "application upload queue is full".into(),
+            },
+        ));
+    }
+    Ok(())
 }
 
 fn to_js_error(kind: &str, message: impl Into<String>) -> JsValue {
@@ -463,12 +504,18 @@ fn with_transfer_storage<R>(f: impl FnOnce(&StorageManager) -> R) -> Option<R> {
     TRANSFER_STORAGE.with(|storage| storage.borrow().as_ref().map(f))
 }
 
+/// Routes a direct transfer snapshot or request to its application's attached database.
+fn with_direct_transfer_storage<R>(app_id: i64, f: impl FnOnce(&StorageManager) -> R) -> Option<R> {
+    DIRECT_TRANSFER_STORAGE.with(|storage| storage.borrow().get(&app_id).map(f))
+}
+
 fn persist_transfer_task(snapshot: &WasmTransferTaskSnapshot) {
-    let Some(value) = serde_wasm_bindgen::to_value(snapshot).ok() else {
+    let (Some(app_id), Ok(value)) = (snapshot.app_id(), serde_wasm_bindgen::to_value(snapshot))
+    else {
         return;
     };
     let key = task_storage_key(&snapshot.task_id);
-    with_transfer_storage(|storage| {
+    with_direct_transfer_storage(app_id, |storage| {
         wasm_bindgen_futures::spawn_local({
             let storage = storage.duplicate();
             async move {
@@ -480,9 +527,9 @@ fn persist_transfer_task(snapshot: &WasmTransferTaskSnapshot) {
     });
 }
 
-fn delete_persisted_transfer_task(task_id: &str) {
+fn delete_persisted_transfer_task(app_id: i64, task_id: &str) {
     let key = task_storage_key(task_id);
-    with_transfer_storage(|storage| {
+    with_direct_transfer_storage(app_id, |storage| {
         wasm_bindgen_futures::spawn_local({
             let storage = storage.duplicate();
             async move {
@@ -524,11 +571,14 @@ fn delete_persisted_resource_task(task_id: &str) {
 }
 
 fn persist_transfer_request(task_id: &str, request: &WasmTransferRequest) {
-    let Some(value) = serde_wasm_bindgen::to_value(request).ok() else {
+    let Some(app_id) = transfer_task_snapshot(task_id).and_then(|task| task.app_id()) else {
+        return;
+    };
+    let Ok(value) = serde_wasm_bindgen::to_value(request) else {
         return;
     };
     let key = request_storage_key(task_id);
-    with_transfer_storage(|storage| {
+    with_direct_transfer_storage(app_id, |storage| {
         wasm_bindgen_futures::spawn_local({
             let storage = storage.duplicate();
             async move {
@@ -573,8 +623,11 @@ fn persist_media_output_bytes(file_id: &str, bytes: &[u8]) {
 }
 
 fn delete_persisted_transfer_request(task_id: &str) {
+    let Some(app_id) = transfer_task_snapshot(task_id).and_then(|task| task.app_id()) else {
+        return;
+    };
     let key = request_storage_key(task_id);
-    with_transfer_storage(|storage| {
+    with_direct_transfer_storage(app_id, |storage| {
         wasm_bindgen_futures::spawn_local({
             let storage = storage.duplicate();
             async move {
@@ -1371,25 +1424,17 @@ fn failure_code_from_js_error(err: &JsValue) -> Option<&'static str> {
     }
 }
 
-fn transfer_task_status(task_id: &str) -> String {
-    TRANSFER_TASKS.with(|tasks| {
-        tasks
-            .borrow()
-            .get(task_id)
-            .map(|task| task.status.clone())
-            .unwrap_or_else(|| "unknown".to_string())
-    })
-}
-
 fn transfer_task_snapshot(task_id: &str) -> Option<WasmTransferTaskSnapshot> {
     TRANSFER_TASKS.with(|tasks| tasks.borrow().get(task_id).cloned())
 }
 
-fn transfer_task_kind(task_id: &str) -> Option<String> {
-    TRANSFER_TASKS.with(|tasks| tasks.borrow().get(task_id).map(|task| task.kind.clone()))
+/// Looks up a public transfer only within the caller's application queue.
+fn app_transfer_task(app_id: i64, task_id: &str) -> Option<WasmTransferTaskSnapshot> {
+    transfer_task_snapshot(task_id).filter(|task| task.app_id() == Some(app_id))
 }
 
 fn list_transfer_task_snapshots(
+    app_id: i64,
     kind: Option<&str>,
     status: Option<&str>,
 ) -> Vec<WasmTransferTaskSnapshot> {
@@ -1397,6 +1442,7 @@ fn list_transfer_task_snapshots(
         let mut snapshots: Vec<WasmTransferTaskSnapshot> = tasks
             .borrow()
             .values()
+            .filter(|task| task.app_id() == Some(app_id))
             .filter(|task| kind.map_or(true, |expected| task.kind == expected))
             .filter(|task| status.map_or(true, |expected| task.status == expected))
             .cloned()
@@ -1406,13 +1452,14 @@ fn list_transfer_task_snapshots(
     })
 }
 
-fn find_existing_download_task_id(dedupe_key: &str) -> Option<String> {
+fn find_existing_download_task_id(app_id: i64, dedupe_key: &str) -> Option<String> {
     TRANSFER_TASKS.with(|tasks| {
         tasks
             .borrow()
             .values()
             .find(|task| {
-                task.kind == "download"
+                task.app_id() == Some(app_id)
+                    && task.kind == "download"
                     && task.dedupe_key.as_deref() == Some(dedupe_key)
                     && (matches!(
                         task.status.as_str(),
@@ -1446,82 +1493,58 @@ fn has_transfer_request(task_id: &str) -> bool {
     TRANSFER_REQUESTS.with(|requests| requests.borrow().contains_key(task_id))
 }
 
-fn enqueue_pending_task(kind: &str, task_id: String) {
-    let queue = match kind {
-        "upload" => &UPLOAD_PENDING,
-        "download" => &DOWNLOAD_PENDING,
-        _ => return,
-    };
-    queue.with(|pending| {
-        let mut pending = pending.borrow_mut();
-        if !pending.iter().any(|id| id == &task_id) {
-            pending.push_back(task_id);
+/// Applies a scheduler operation to one application's upload or download queue.
+fn with_transfer_queue<R>(app_id: i64, kind: &str, f: impl FnOnce(&mut TransferQueue) -> R) -> R {
+    TRANSFER_QUEUES.with(|queues| {
+        let mut queues = queues.borrow_mut();
+        let queue = queues
+            .entry((app_id, kind.to_string()))
+            .or_insert_with(|| TransferQueue {
+                pending: VecDeque::new(),
+                paused: false,
+                concurrency: 2,
+            });
+        f(queue)
+    })
+}
+
+fn enqueue_pending_task(app_id: i64, kind: &str, task_id: String) {
+    with_transfer_queue(app_id, kind, |queue| {
+        if !queue.pending.iter().any(|id| id == &task_id) {
+            queue.pending.push_back(task_id);
         }
     });
 }
 
-fn remove_pending_task(kind: &str, task_id: &str) {
-    let queue = match kind {
-        "upload" => &UPLOAD_PENDING,
-        "download" => &DOWNLOAD_PENDING,
-        _ => return,
-    };
-    queue.with(|pending| pending.borrow_mut().retain(|id| id != task_id));
+fn remove_pending_task(app_id: i64, kind: &str, task_id: &str) {
+    with_transfer_queue(app_id, kind, |queue| {
+        queue.pending.retain(|id| id != task_id);
+    });
 }
 
-fn pending_task_ids(kind: &str) -> Vec<String> {
-    match kind {
-        "upload" => UPLOAD_PENDING.with(|pending| pending.borrow().iter().cloned().collect()),
-        "download" => DOWNLOAD_PENDING.with(|pending| pending.borrow().iter().cloned().collect()),
-        _ => Vec::new(),
-    }
-}
-
-fn running_count_for_kind(kind: &str) -> usize {
+fn running_count_for_kind(app_id: i64, kind: &str) -> usize {
     TRANSFER_TASKS.with(|tasks| {
         tasks
             .borrow()
             .values()
-            .filter(|task| task.kind == kind && task.status == "running")
+            .filter(|task| {
+                task.app_id() == Some(app_id) && task.kind == kind && task.status == "running"
+            })
             .count()
     })
 }
 
-fn transfer_limit_for_kind(kind: &str) -> usize {
-    match kind {
-        "upload" => UPLOAD_CONCURRENCY.with(|limit| (*limit.borrow()).max(1)),
-        "download" => DOWNLOAD_CONCURRENCY.with(|limit| (*limit.borrow()).max(1)),
-        _ => 1,
-    }
-}
-
-fn is_kind_globally_paused(kind: &str) -> bool {
-    match kind {
-        "upload" => UPLOADS_PAUSED.with(|flag| *flag.borrow()),
-        "download" => DOWNLOADS_PAUSED.with(|flag| *flag.borrow()),
-        _ => false,
-    }
-}
-
-fn pop_next_dispatchable_task(kind: &str) -> Option<String> {
-    if is_kind_globally_paused(kind)
-        || running_count_for_kind(kind) >= transfer_limit_for_kind(kind)
-    {
-        return None;
-    }
-    let queue = match kind {
-        "upload" => &UPLOAD_PENDING,
-        "download" => &DOWNLOAD_PENDING,
-        _ => return None,
-    };
-    queue.with(|pending| {
-        let mut pending = pending.borrow_mut();
-        while let Some(task_id) = pending.pop_front() {
+fn pop_next_dispatchable_task(app_id: i64, kind: &str) -> Option<String> {
+    with_transfer_queue(app_id, kind, |queue| {
+        if queue.paused || running_count_for_kind(app_id, kind) >= queue.concurrency {
+            return None;
+        }
+        while let Some(task_id) = queue.pending.pop_front() {
             let should_dispatch = TRANSFER_TASKS.with(|tasks| {
                 tasks
                     .borrow()
                     .get(&task_id)
-                    .map(|task| task.status == "pending")
+                    .map(|task| task.app_id() == Some(app_id) && task.status == "pending")
                     .unwrap_or(false)
             });
             if should_dispatch {
@@ -1539,15 +1562,11 @@ fn reset_file_transfer_test_state() {
     PAUSED_OPERATIONS.with(|ops| ops.borrow_mut().clear());
     TRANSFER_TASKS.with(|tasks| tasks.borrow_mut().clear());
     TRANSFER_REQUESTS.with(|requests| requests.borrow_mut().clear());
-    UPLOAD_PENDING.with(|pending| pending.borrow_mut().clear());
-    DOWNLOAD_PENDING.with(|pending| pending.borrow_mut().clear());
+    TRANSFER_QUEUES.with(|queues| queues.borrow_mut().clear());
+    DIRECT_TRANSFER_STORAGE.with(|storage| storage.borrow_mut().clear());
     RUNNING_OPERATIONS.with(|ops| ops.borrow_mut().clear());
     RUNNING_BROWSER_ABORTS.with(|ops| ops.borrow_mut().clear());
     ACTIVE_TRANSFER_ATTEMPTS.with(|attempts| attempts.borrow_mut().clear());
-    UPLOADS_PAUSED.with(|flag| *flag.borrow_mut() = false);
-    DOWNLOADS_PAUSED.with(|flag| *flag.borrow_mut() = false);
-    UPLOAD_CONCURRENCY.with(|limit| *limit.borrow_mut() = 2);
-    DOWNLOAD_CONCURRENCY.with(|limit| *limit.borrow_mut() = 2);
     MEDIA_ENGINE.with(|engine| *engine.borrow_mut() = None);
     MEDIA_TASKS.with(|tasks| tasks.borrow_mut().clear());
     FILE_SEND_RECORDS.with(|records| records.borrow_mut().clear());
@@ -2106,19 +2125,20 @@ async fn download_file_impl(
 }
 
 fn dispatch_transfer_tasks(file_client: FileClient, kind: &str) {
-    while let Some(task_id) = pop_next_dispatchable_task(kind) {
+    let app_id = file_client.app_id();
+    while let Some(task_id) = pop_next_dispatchable_task(app_id, kind) {
         let Some(request) = load_transfer_request(&task_id) else {
             fail_transfer_task(&task_id);
             continue;
         };
         update_transfer_task_status(&task_id, "running");
-        let worker_client = file_client.duplicate();
-        let scheduler_client = file_client.duplicate();
+        let mut scheduler_client = file_client.duplicate();
+        // The initiating client can be switched to another app while this task runs.
+        scheduler_client.app_id = Rc::new(RefCell::new(app_id));
         let request_kind = request.kind.clone();
-        let api_endpoint = worker_client.api_endpoint.clone();
-        let auth_state = Rc::clone(&worker_client.auth_state);
-        let http_client = worker_client.http_client.clone();
-        let app_id = worker_client.app_id();
+        let api_endpoint = file_client.api_endpoint.clone();
+        let auth_state = Rc::clone(&file_client.auth_state);
+        let http_client = file_client.http_client.clone();
         let operation_id = task_id.clone();
         let attempt_id = uuid::Uuid::new_v4().to_string();
         let (abort_handle, abort_registration) = AbortHandle::new_pair();
@@ -3776,15 +3796,17 @@ impl FileManager {
     /// Enqueue an upload task. Returns the task id immediately.
     #[wasm_bindgen]
     pub fn enqueue_upload_file(&self, file_data: &Uint8Array, filename: String) -> Promise {
+        let app_id = self.file_client.app_id();
+        if let Err(error) = check_upload_capacity(app_id) {
+            return wasm_bindgen_futures::future_to_promise(async move { Err(error) });
+        }
         let task_id = format!("upload:{}", uuid::Uuid::new_v4());
-        insert_transfer_task(WasmTransferTaskSnapshot::upload(
-            &task_id,
-            filename.clone(),
-            "pending",
-        ));
+        let mut snapshot = WasmTransferTaskSnapshot::upload(&task_id, filename.clone(), "pending");
+        snapshot.app_id = Some(app_id.to_string());
+        insert_transfer_task(snapshot);
         let data = file_data.to_vec();
         store_transfer_request(&task_id, WasmTransferRequest::upload(data, filename));
-        enqueue_pending_task("upload", task_id.clone());
+        enqueue_pending_task(app_id, "upload", task_id.clone());
         dispatch_transfer_tasks(self.file_client.duplicate(), "upload");
         wasm_bindgen_futures::future_to_promise(async move { Ok(JsValue::from_str(&task_id)) })
     }
@@ -3792,23 +3814,22 @@ impl FileManager {
     /// Enqueue a download task. Returns the task id immediately.
     #[wasm_bindgen]
     pub fn enqueue_download_file(&self, file_id: String) -> Promise {
+        let app_id = self.file_client.app_id();
         let dedupe_key = match download_dedupe_key(&file_id) {
             Ok(key) => key,
             Err(err) => return wasm_bindgen_futures::future_to_promise(async move { Err(err) }),
         };
-        if let Some(task_id) = find_existing_download_task_id(&dedupe_key) {
+        if let Some(task_id) = find_existing_download_task_id(app_id, &dedupe_key) {
             return wasm_bindgen_futures::future_to_promise(async move {
                 Ok(JsValue::from_str(&task_id))
             });
         }
         let task_id = format!("download:{}", uuid::Uuid::new_v4());
-        insert_transfer_task(WasmTransferTaskSnapshot::download(
-            &task_id,
-            file_id.clone(),
-            "pending",
-        ));
+        let mut snapshot = WasmTransferTaskSnapshot::download(&task_id, file_id.clone(), "pending");
+        snapshot.app_id = Some(app_id.to_string());
+        insert_transfer_task(snapshot);
         store_transfer_request(&task_id, WasmTransferRequest::download(file_id));
-        enqueue_pending_task("download", task_id.clone());
+        enqueue_pending_task(app_id, "download", task_id.clone());
         dispatch_transfer_tasks(self.file_client.duplicate(), "download");
         wasm_bindgen_futures::future_to_promise(async move { Ok(JsValue::from_str(&task_id)) })
     }
@@ -3924,15 +3945,19 @@ impl FileManager {
     /// Pause a transfer task and interrupt the active request.
     #[wasm_bindgen]
     pub fn pause_transfer(&self, task_id: String) -> Promise {
-        let Some(snapshot) = transfer_task_snapshot(&task_id) else {
+        let app_id = self.file_client.app_id();
+        let Some(snapshot) = app_transfer_task(app_id, &task_id) else {
             return wasm_bindgen_futures::future_to_promise(async move {
                 Err(transfer_task_not_found_error(&task_id))
             });
         };
+        if !matches!(snapshot.status.as_str(), "pending" | "running") {
+            return wasm_bindgen_futures::future_to_promise(async move { Ok(JsValue::UNDEFINED) });
+        }
         mark_operation_paused(task_id.clone());
         abort_running_operation(&task_id);
         update_transfer_task_status(&task_id, "paused");
-        remove_pending_task(&snapshot.kind, &task_id);
+        remove_pending_task(app_id, &snapshot.kind, &task_id);
         wasm_bindgen_futures::future_to_promise(async move { Ok(JsValue::UNDEFINED) })
     }
 
@@ -3940,14 +3965,16 @@ impl FileManager {
     /// callers should enqueue again with the original file data when browser file handles are unavailable.
     #[wasm_bindgen]
     pub fn resume_transfer(&self, task_id: String) -> Promise {
-        if transfer_task_snapshot(&task_id).is_none() {
+        let app_id = self.file_client.app_id();
+        let Some(snapshot) = app_transfer_task(app_id, &task_id) else {
             return wasm_bindgen_futures::future_to_promise(async move {
                 Err(transfer_task_not_found_error(&task_id))
             });
+        };
+        if matches!(snapshot.status.as_str(), "failed" | "cancelled") {
+            return self.retry_transfer(task_id);
         }
-        clear_operation_paused(&task_id);
         if !has_transfer_request(&task_id) {
-            update_transfer_task_status(&task_id, "paused");
             return wasm_bindgen_futures::future_to_promise(async move {
                 Err(to_js_error(
                     "NotFound",
@@ -3958,18 +3985,21 @@ impl FileManager {
                 ))
             });
         }
-        update_transfer_task_status(&task_id, "pending");
-        if let Some(kind) = transfer_task_kind(&task_id) {
-            enqueue_pending_task(&kind, task_id.clone());
-            dispatch_transfer_tasks(self.file_client.duplicate(), &kind);
+        if snapshot.status != "paused" {
+            return wasm_bindgen_futures::future_to_promise(async move { Ok(JsValue::UNDEFINED) });
         }
+        clear_operation_paused(&task_id);
+        update_transfer_task_status(&task_id, "pending");
+        enqueue_pending_task(app_id, &snapshot.kind, task_id);
+        dispatch_transfer_tasks(self.file_client.duplicate(), &snapshot.kind);
         wasm_bindgen_futures::future_to_promise(async move { Ok(JsValue::UNDEFINED) })
     }
 
     /// Cancel a transfer task and interrupt the active request.
     #[wasm_bindgen]
     pub fn cancel_transfer(&self, task_id: String) -> Promise {
-        let Some(snapshot) = transfer_task_snapshot(&task_id) else {
+        let app_id = self.file_client.app_id();
+        let Some(snapshot) = app_transfer_task(app_id, &task_id) else {
             return wasm_bindgen_futures::future_to_promise(async move {
                 Err(transfer_task_not_found_error(&task_id))
             });
@@ -3977,7 +4007,7 @@ impl FileManager {
         mark_operation_cancelled(task_id.clone());
         abort_running_operation(&task_id);
         update_transfer_task_status(&task_id, "cancelled");
-        remove_pending_task(&snapshot.kind, &task_id);
+        remove_pending_task(app_id, &snapshot.kind, &task_id);
         dispatch_transfer_tasks(self.file_client.duplicate(), &snapshot.kind);
         wasm_bindgen_futures::future_to_promise(async move { Ok(JsValue::UNDEFINED) })
     }
@@ -3985,7 +4015,8 @@ impl FileManager {
     /// Retry a failed or cancelled transfer task.
     #[wasm_bindgen]
     pub fn retry_transfer(&self, task_id: String) -> Promise {
-        let Some(snapshot) = transfer_task_snapshot(&task_id) else {
+        let app_id = self.file_client.app_id();
+        let Some(snapshot) = app_transfer_task(app_id, &task_id) else {
             return wasm_bindgen_futures::future_to_promise(async move {
                 Err(transfer_task_not_found_error(&task_id))
             });
@@ -4012,10 +4043,15 @@ impl FileManager {
                 ))
             });
         }
+        if snapshot.kind == "upload" {
+            if let Err(error) = check_upload_capacity(app_id) {
+                return wasm_bindgen_futures::future_to_promise(async move { Err(error) });
+            }
+        }
         clear_operation_cancelled(&task_id);
         clear_operation_paused(&task_id);
         update_transfer_task_status(&task_id, "pending");
-        enqueue_pending_task(&snapshot.kind, task_id.clone());
+        enqueue_pending_task(app_id, &snapshot.kind, task_id);
         dispatch_transfer_tasks(self.file_client.duplicate(), &snapshot.kind);
         wasm_bindgen_futures::future_to_promise(async move { Ok(JsValue::UNDEFINED) })
     }
@@ -4023,7 +4059,8 @@ impl FileManager {
     /// Remove a non-running transfer task and release retained request snapshots.
     #[wasm_bindgen]
     pub fn remove_transfer(&self, task_id: String) -> Promise {
-        let Some(snapshot) = transfer_task_snapshot(&task_id) else {
+        let app_id = self.file_client.app_id();
+        let Some(snapshot) = app_transfer_task(app_id, &task_id) else {
             return wasm_bindgen_futures::future_to_promise(async move {
                 Err(transfer_task_not_found_error(&task_id))
             });
@@ -4039,22 +4076,23 @@ impl FileManager {
                 ))
             });
         }
-        remove_pending_task(&snapshot.kind, &task_id);
+        remove_pending_task(app_id, &snapshot.kind, &task_id);
         release_transfer_request(&task_id);
         clear_operation_cancelled(&task_id);
         clear_operation_paused(&task_id);
         TRANSFER_TASKS.with(|tasks| {
             tasks.borrow_mut().remove(&task_id);
         });
-        delete_persisted_transfer_task(&task_id);
+        delete_persisted_transfer_task(app_id, &task_id);
         wasm_bindgen_futures::future_to_promise(async move { Ok(JsValue::UNDEFINED) })
     }
 
     /// Pause all upload tasks.
     #[wasm_bindgen]
     pub fn pause_all_uploads(&self) -> Promise {
-        UPLOADS_PAUSED.with(|flag| *flag.borrow_mut() = true);
-        for task_id in list_transfer_task_snapshots(Some("upload"), None)
+        let app_id = self.file_client.app_id();
+        with_transfer_queue(app_id, "upload", |queue| queue.paused = true);
+        for task_id in list_transfer_task_snapshots(app_id, Some("upload"), None)
             .into_iter()
             .filter(|task| matches!(task.status.as_str(), "pending" | "running"))
             .map(|task| task.task_id)
@@ -4062,7 +4100,7 @@ impl FileManager {
             mark_operation_paused(task_id.clone());
             abort_running_operation(&task_id);
             update_transfer_task_status(&task_id, "paused");
-            remove_pending_task("upload", &task_id);
+            remove_pending_task(app_id, "upload", &task_id);
         }
         wasm_bindgen_futures::future_to_promise(async move { Ok(JsValue::UNDEFINED) })
     }
@@ -4070,17 +4108,15 @@ impl FileManager {
     /// Resume all upload tasks.
     #[wasm_bindgen]
     pub fn resume_all_uploads(&self) -> Promise {
-        UPLOADS_PAUSED.with(|flag| *flag.borrow_mut() = false);
-        for task_id in list_transfer_task_snapshots(Some("upload"), Some("paused"))
+        let app_id = self.file_client.app_id();
+        with_transfer_queue(app_id, "upload", |queue| queue.paused = false);
+        for task_id in list_transfer_task_snapshots(app_id, Some("upload"), Some("paused"))
             .into_iter()
             .map(|task| task.task_id)
         {
             clear_operation_paused(&task_id);
             update_transfer_task_status(&task_id, "pending");
-            enqueue_pending_task("upload", task_id);
-        }
-        for task_id in pending_task_ids("upload") {
-            enqueue_pending_task("upload", task_id);
+            enqueue_pending_task(app_id, "upload", task_id);
         }
         dispatch_transfer_tasks(self.file_client.duplicate(), "upload");
         wasm_bindgen_futures::future_to_promise(async move { Ok(JsValue::UNDEFINED) })
@@ -4089,8 +4125,9 @@ impl FileManager {
     /// Pause all download tasks.
     #[wasm_bindgen]
     pub fn pause_all_downloads(&self) -> Promise {
-        DOWNLOADS_PAUSED.with(|flag| *flag.borrow_mut() = true);
-        for task_id in list_transfer_task_snapshots(Some("download"), None)
+        let app_id = self.file_client.app_id();
+        with_transfer_queue(app_id, "download", |queue| queue.paused = true);
+        for task_id in list_transfer_task_snapshots(app_id, Some("download"), None)
             .into_iter()
             .filter(|task| matches!(task.status.as_str(), "pending" | "running"))
             .map(|task| task.task_id)
@@ -4098,7 +4135,7 @@ impl FileManager {
             mark_operation_paused(task_id.clone());
             abort_running_operation(&task_id);
             update_transfer_task_status(&task_id, "paused");
-            remove_pending_task("download", &task_id);
+            remove_pending_task(app_id, "download", &task_id);
         }
         wasm_bindgen_futures::future_to_promise(async move { Ok(JsValue::UNDEFINED) })
     }
@@ -4106,17 +4143,15 @@ impl FileManager {
     /// Resume all download tasks.
     #[wasm_bindgen]
     pub fn resume_all_downloads(&self) -> Promise {
-        DOWNLOADS_PAUSED.with(|flag| *flag.borrow_mut() = false);
-        for task_id in list_transfer_task_snapshots(Some("download"), Some("paused"))
+        let app_id = self.file_client.app_id();
+        with_transfer_queue(app_id, "download", |queue| queue.paused = false);
+        for task_id in list_transfer_task_snapshots(app_id, Some("download"), Some("paused"))
             .into_iter()
             .map(|task| task.task_id)
         {
             clear_operation_paused(&task_id);
             update_transfer_task_status(&task_id, "pending");
-            enqueue_pending_task("download", task_id);
-        }
-        for task_id in pending_task_ids("download") {
-            enqueue_pending_task("download", task_id);
+            enqueue_pending_task(app_id, "download", task_id);
         }
         dispatch_transfer_tasks(self.file_client.duplicate(), "download");
         wasm_bindgen_futures::future_to_promise(async move { Ok(JsValue::UNDEFINED) })
@@ -4125,19 +4160,22 @@ impl FileManager {
     /// Return task status string.
     #[wasm_bindgen]
     pub fn get_transfer_task_status(&self, task_id: String) -> String {
-        transfer_task_status(&task_id)
+        app_transfer_task(self.file_client.app_id(), &task_id)
+            .map_or_else(|| "unknown".to_string(), |task| task.status)
     }
 
     /// Return a queued transfer task snapshot as a JavaScript object.
     #[wasm_bindgen]
     pub fn get_transfer_task(&self, task_id: String) -> Option<JsValue> {
-        transfer_task_snapshot(&task_id).and_then(|task| serde_wasm_bindgen::to_value(&task).ok())
+        app_transfer_task(self.file_client.app_id(), &task_id)
+            .and_then(|task| serde_wasm_bindgen::to_value(&task).ok())
     }
 
     /// Return true when a paused transfer still has a request snapshot that can be requeued.
     #[wasm_bindgen]
     pub fn is_transfer_resumable(&self, task_id: String) -> bool {
-        has_transfer_request(&task_id)
+        app_transfer_task(self.file_client.app_id(), &task_id).is_some()
+            && has_transfer_request(&task_id)
     }
 
     /// List queued transfer task snapshots with optional kind/status filters.
@@ -4149,14 +4187,23 @@ impl FileManager {
     ) -> Option<JsValue> {
         let kind = kind.as_deref().filter(|value| !value.trim().is_empty());
         let status = status.as_deref().filter(|value| !value.trim().is_empty());
-        serde_wasm_bindgen::to_value(&list_transfer_task_snapshots(kind, status)).ok()
+        serde_wasm_bindgen::to_value(&list_transfer_task_snapshots(
+            self.file_client.app_id(),
+            kind,
+            status,
+        ))
+        .ok()
     }
 
     /// Attach an initialized StorageManager and restore persisted transfer snapshots.
     #[wasm_bindgen]
     pub fn attach_transfer_storage(&self, storage: &StorageManager) -> Promise {
+        let app_id = self.file_client.app_id();
         TRANSFER_STORAGE.with(|current| {
             *current.borrow_mut() = Some(storage.duplicate());
+        });
+        DIRECT_TRANSFER_STORAGE.with(|current| {
+            current.borrow_mut().insert(app_id, storage.duplicate());
         });
         let storage = storage.duplicate();
         wasm_bindgen_futures::future_to_promise(async move {
@@ -4186,20 +4233,20 @@ impl FileManager {
                 else {
                     continue;
                 };
+                if snapshot.app_id() != Some(app_id) {
+                    continue;
+                }
                 let task_id = snapshot.task_id.clone();
-                let restored_snapshot = restored_transfer_snapshot(snapshot);
-                TRANSFER_TASKS.with(|tasks| {
-                    tasks
-                        .borrow_mut()
-                        .insert(task_id.clone(), restored_snapshot.clone());
-                });
-                persist_transfer_task(&restored_snapshot);
-
                 let request_value = JsFuture::from(storage.retrieve(
                     TRANSFER_STORAGE_STORE.to_string(),
                     request_storage_key(&task_id),
                 ))
                 .await?;
+                if transfer_task_snapshot(&task_id).is_some() {
+                    continue;
+                }
+                let restored_snapshot = restored_transfer_snapshot(snapshot);
+                insert_transfer_task(restored_snapshot);
                 if !request_value.is_null() && !request_value.is_undefined() {
                     if let Ok(request) =
                         serde_wasm_bindgen::from_value::<WasmTransferRequest>(request_value)
@@ -4264,7 +4311,9 @@ impl FileManager {
     /// Set max concurrently running upload files.
     #[wasm_bindgen]
     pub fn set_upload_concurrency(&self, limit: usize) -> Promise {
-        UPLOAD_CONCURRENCY.with(|current| *current.borrow_mut() = limit.max(1));
+        with_transfer_queue(self.file_client.app_id(), "upload", |queue| {
+            queue.concurrency = limit.max(1);
+        });
         dispatch_transfer_tasks(self.file_client.duplicate(), "upload");
         wasm_bindgen_futures::future_to_promise(async move { Ok(JsValue::UNDEFINED) })
     }
@@ -4272,7 +4321,9 @@ impl FileManager {
     /// Set max concurrently running download files.
     #[wasm_bindgen]
     pub fn set_download_concurrency(&self, limit: usize) -> Promise {
-        DOWNLOAD_CONCURRENCY.with(|current| *current.borrow_mut() = limit.max(1));
+        with_transfer_queue(self.file_client.app_id(), "download", |queue| {
+            queue.concurrency = limit.max(1);
+        });
         dispatch_transfer_tasks(self.file_client.duplicate(), "download");
         wasm_bindgen_futures::future_to_promise(async move { Ok(JsValue::UNDEFINED) })
     }
@@ -6383,7 +6434,7 @@ mod tests {
             "completed"
         );
         assert_eq!(
-            running_count_for_kind("upload"),
+            running_count_for_kind(0, "upload"),
             0,
             "no upload should remain running after file-level queue drains"
         );
@@ -6535,6 +6586,96 @@ mod tests {
         );
 
         assert!(result.is_err());
+    }
+
+    /// A restored direct upload consumes capacity only in its own application.
+    #[wasm_bindgen_test(async)]
+    async fn test_web_upload_capacity_survives_indexeddb_reopen_per_app() {
+        reset_file_transfer_test_state();
+        let auth = crate::auth::AuthManager::new("https://api.example.com".to_string());
+        let file_client = FileClient::new("https://api.example.com".to_string(), &auth);
+        file_client.set_app_id(42).unwrap();
+        let manager = FileManager::new(&file_client);
+        let mut storage =
+            StorageManager::new(format!("mp_upload_capacity_{}", uuid::Uuid::new_v4()));
+        JsFuture::from(storage.initialize()).await.unwrap();
+        JsFuture::from(manager.attach_transfer_storage(&storage))
+            .await
+            .unwrap();
+        JsFuture::from(manager.pause_all_uploads()).await.unwrap();
+        let input = Uint8Array::from(b"queued".as_slice());
+        let mut task_ids = Vec::new();
+        for index in 0..50 {
+            let task_id =
+                JsFuture::from(manager.enqueue_upload_file(&input, format!("{index}.bin")))
+                    .await
+                    .unwrap()
+                    .as_string()
+                    .unwrap();
+            task_ids.push(task_id);
+        }
+        let last_id = task_ids.last().unwrap();
+        let persisted = JsFuture::from(storage.retrieve(
+            TRANSFER_STORAGE_STORE.to_string(),
+            task_storage_key(last_id),
+        ))
+        .await
+        .unwrap();
+        assert!(!persisted.is_null() && !persisted.is_undefined());
+
+        reset_file_transfer_test_state();
+        let reopened = FileManager::new(&file_client);
+        JsFuture::from(reopened.attach_transfer_storage(&storage))
+            .await
+            .unwrap();
+        let error = JsFuture::from(reopened.enqueue_upload_file(&input, "extra.bin".to_string()))
+            .await
+            .expect_err("restored app queue must reject its 51st unfinished upload");
+        assert_eq!(
+            Reflect::get(&error, &JsValue::from_str("code"))
+                .unwrap()
+                .as_f64(),
+            Some(9017.0)
+        );
+
+        JsFuture::from(reopened.pause_all_uploads()).await.unwrap();
+        let other_client = FileClient::new("https://api.example.com".to_string(), &auth);
+        other_client.set_app_id(43).unwrap();
+        let other = FileManager::new(&other_client);
+        JsFuture::from(other.attach_transfer_storage(&storage))
+            .await
+            .unwrap();
+        assert!(other.get_transfer_task(last_id.clone()).is_none());
+        let other_id =
+            JsFuture::from(other.enqueue_upload_file(&input, "other-app.bin".to_string()))
+                .await
+                .expect("another app has its own available capacity")
+                .as_string()
+                .unwrap();
+        for _ in 0..8 {
+            JsFuture::from(Promise::resolve(&JsValue::UNDEFINED))
+                .await
+                .unwrap();
+        }
+        assert_eq!(other.get_transfer_task_status(other_id), "completed");
+        assert_eq!(reopened.get_transfer_task_status(last_id.clone()), "paused");
+
+        JsFuture::from(reopened.cancel_transfer(last_id.clone()))
+            .await
+            .unwrap();
+        JsFuture::from(reopened.enqueue_upload_file(&input, "replacement.bin".to_string()))
+            .await
+            .expect("cancelling releases one slot");
+        let error = JsFuture::from(reopened.retry_transfer(last_id.clone()))
+            .await
+            .expect_err("retry needs capacity as well");
+        assert_eq!(
+            Reflect::get(&error, &JsValue::from_str("code"))
+                .unwrap()
+                .as_f64(),
+            Some(9017.0)
+        );
+        reset_file_transfer_test_state();
     }
 
     #[wasm_bindgen_test(async)]

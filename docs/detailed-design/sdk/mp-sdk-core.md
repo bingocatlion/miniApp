@@ -682,6 +682,21 @@ match manager.enqueue_upload_file(bytes, "photo.jpg").await {
 }
 ```
 
+Web 宿主先为 `FileClient` 配置应用 ID，并等待 `attach_transfer_storage` 完成。直接传输的调度、并发设置、任务操作和 IndexedDB 恢复按应用隔离。旧快照没有应用字段时归到默认应用 0。直接上传及其重试均执行 50 条上限，达到上限时 Promise 拒绝，错误对象的 `code` 为 9017。
+
+```js
+fileClient.set_app_id(42n)
+const manager = new FileManager(fileClient)
+await manager.attach_transfer_storage(storage)
+try {
+  const taskId = await manager.enqueue_upload_file(bytes, 'photo.jpg')
+  observeUpload(taskId)
+} catch (error) {
+  if (error?.code === 9017) showUploadLimit()
+  else throw error
+}
+```
+
 ### 10.1 IM 设备推送令牌
 
 在已认证的 Wire2 Rust SDK 运行时，可用 `SdkApi` 登记系统通知令牌。`PushTokenProvider` 支持 `Apns`、`ApnsSandbox`、`Fcm` 和 `Harmony`。

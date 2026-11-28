@@ -434,3 +434,8 @@
 
 - 独立 SDK 进程经本地 HTTP 发送首片，收到 ETag 后写入 SQLite，第二片仍在途时以 SIGKILL 终止。重开同一应用的磁盘缓存与 SQLite 后自动恢复原任务，只刷新并 PUT 第 2、3 片，首片 ETag 和分片会话 ID 均保留。
 - 1,073 项启用 IM 的 Rust 单测、41 项队列测试、4 项 FileManager API 测试及 OpenSpec 严格校验通过。文件控制面使用 RPC 夹具。真实后端验收和 Web 独立队列继续由 F6 6.2 跟踪。
+
+## 2026-11-28 · F6 6.2 Web 直接传输限额
+
+- RED 在 Chrome 重开 IndexedDB 后发现第 51 个上传仍返回任务 ID。GREEN 后每个数值应用 ID 独立调度和恢复。Chrome 合同验证取消释放、重试返回 9017 及其他应用独立执行。
+- Chrome 全量 WASM 库 94 项测试和 OpenSpec 严格校验通过。Web 高层资源上传及跨页面分片续传继续由 F6 6.2 跟踪。 [回归记录](../bugfix/BugFix-20261128-web-upload-queue-limit.md)
