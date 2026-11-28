@@ -69,3 +69,53 @@ it('forwards trusted requests with wx aliases and aborts an in-flight request by
   await expect(queued).rejects.toMatchObject({ code: 9003 })
   expect(extBridge).toHaveBeenCalledTimes(4)
 })
+
+it('settles a media task from its own watch and releases the subscription', async () => {
+  const media = catalog.modules.find(module => module.module === 'MPMedia')!.events
+  const extOnBridge = vi.fn<NonNullable<WxBridge['extOnBridge']>>()
+  const hello = catalog.modules[0].events.find(event => event.event === '__hello')!.success
+  const extBridge = vi.fn<NonNullable<WxBridge['extBridge']>>(({ event, success }) => {
+    if (event === 'MPAuth.__hello') success(hello)
+    else if (event === 'MPMedia.getTask') success({ task_id: 'task_fixture', status: 'running', progress: 10 })
+    else success(media.find(entry => `MPMedia.${entry.event}` === event)?.success)
+  })
+  const sdk = createMiniProgramSdk(() => ({
+    getLaunchOptionsSync: () => ({ query: { __mpa: catalog.envelope.appId, __mpt: 'media-fixture-ticket' } }),
+    extBridge, extOnBridge,
+  }))
+  const progress = vi.fn()
+  const task = sdk.media.compressVideo({ path: 'difile://tmp/input.mp4', onProgress: progress })
+  await vi.waitFor(() => expect(extOnBridge).toHaveBeenCalledTimes(1))
+  expect(task.taskId).toBe('task_fixture')
+  expect(extBridge.mock.calls[2][0]).toMatchObject({ event: 'MPMedia.watch', data: { task_id: 'task_fixture' } })
+  const { callBack } = extOnBridge.mock.calls[0][0]
+  const frame = media.find(event => event.event === 'onEvent')!.success!
+  callBack({ ...frame, seq: 1, payload: { kind: 'task', task_id: 'another_task', status: 'completed' } })
+  callBack({ ...frame, seq: 2 })
+  await expect(task).resolves.toEqual({ path: 'difile://tmp/clip.mp4' })
+  expect(progress).toHaveBeenCalledWith(100)
+  await vi.waitFor(() => expect(extBridge.mock.calls.map(([call]) => call.event)).toContain('MPMedia.unwatch'))
+})
+
+it('cancels a media ID assigned after local cancellation and never watches that task', async () => {
+  const media = catalog.modules.find(module => module.module === 'MPMedia')!.events
+  let acceptVideo: ((value: unknown) => void) | undefined
+  const extOnBridge = vi.fn<NonNullable<WxBridge['extOnBridge']>>()
+  const extBridge = vi.fn<NonNullable<WxBridge['extBridge']>>(({ event, success }) => {
+    if (event === 'MPAuth.__hello') success(catalog.modules[0].events.find(entry => entry.event === '__hello')!.success)
+    if (event === 'MPMedia.compressVideo') acceptVideo = success
+    if (event === 'MPMedia.cancelTask') success(media.find(entry => entry.event === 'cancelTask')!.success)
+  })
+  const sdk = createMiniProgramSdk(() => ({
+    getLaunchOptionsSync: () => ({ query: { __mpa: catalog.envelope.appId, __mpt: 'cancel-media-ticket' } }), extOnBridge, extBridge,
+  }))
+  const task = sdk.media.compressVideo({ path: 'difile://tmp/input.mp4' })
+  const failure = expect(task).rejects.toMatchObject({ code: 9003 })
+  await vi.waitFor(() => expect(acceptVideo).toBeTypeOf('function'))
+  expect(task.taskId).toBeUndefined()
+  task.cancel()
+  await failure
+  acceptVideo!({ task_id: 'task_fixture' })
+  await vi.waitFor(() => expect(extBridge.mock.calls[2][0]).toMatchObject({ event: 'MPMedia.cancelTask', data: { task_id: 'task_fixture' } }))
+  expect(extOnBridge).not.toHaveBeenCalled()
+})

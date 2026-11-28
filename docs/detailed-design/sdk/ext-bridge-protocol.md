@@ -258,7 +258,7 @@ while let Some(event) = events.next().await {
 | `connect` / `disconnect` | `{peer_id}` | `{conn_id, encryption:"e2ee"}` |
 | `send` | `{conn_id, payload:any(≤64KB) \| file_path}` | `{delivery:"sent"\|"queued"}` |
 | `mailboxSync` | `{limit?}` | `{received, pending}` |
-| `onEvent` | — | `{kind:"peer", …}`、`{kind:"message", conn_id, payload}` |
+| `onEvent` | — | `{kind:"peer", state:"found"\|"lost", peer_id}`、`{kind:"message", conn_id, payload}` |
 
 ## 7. 能力门控
 

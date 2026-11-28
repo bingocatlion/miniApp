@@ -7,6 +7,9 @@ import { createStore } from './store.js'
 import { createIm } from './im.js'
 import { createFile } from './file.js'
 import { createRequest } from './request.js'
+import { createP2p } from './p2p.js'
+import { createTrack } from './track.js'
+import { createMedia } from './media.js'
 
 const API_MODULES = {
   auth: 'MPAuth', user: 'MPAuth', file: 'MPFile', media: 'MPMedia', store: 'MPStore',
@@ -133,6 +136,9 @@ export function createMiniProgramSdk(getWx: () => WxBridge | undefined, getConfi
     im: createIm(runtime),
     file: createFile(runtime),
     request: createRequest(runtime),
+    p2p: createP2p(runtime),
+    track: createTrack(runtime),
+    media: createMedia(runtime),
   }
   return sdk
 }
@@ -140,7 +146,9 @@ export function createMiniProgramSdk(getWx: () => WxBridge | undefined, getConfi
 /** Builds app-visible capabilities from the host's compiled modules and reviewed launch policy. */
 function resolveEnvironment(hello: Fields, declaration: unknown): MpEnv {
   const { bridgeVersion, sdkVersion, platform } = hello
-  const modules = Array.isArray(hello.modules) ? hello.modules.filter((module): module is MpModule => MODULES.includes(module)) : []
+  const modules = Array.isArray(hello.modules) ? hello.modules.filter((module): module is MpModule =>
+    MODULES.includes(module) && (platform !== 'web' || module !== 'MPP2P'),
+  ) : []
   if (typeof bridgeVersion !== 'number' || typeof sdkVersion !== 'string' || !modules.includes('MPAuth')) return UNAVAILABLE
   const approved: unknown[] = Array.isArray(hello.capabilities) ? hello.capabilities : []
   const capabilities = (Object.keys(CAPABILITY_MODULES) as MpCapability[]).filter(capability =>

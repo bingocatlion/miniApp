@@ -179,7 +179,7 @@ interface MpMedia {
   compressVideo(o: { path: string; quality?: 'low'|'medium'|'high'; bitrateKbps?: number; maxResolution?: number; onProgress?: (p: number) => void }): MediaTask
   transcode(o: { path: string; container: 'mp4'; videoCodec?: 'h264'|'hevc'; audioCodec?: 'aac'; onProgress?: (p: number) => void }): MediaTask
   compose(o: { timeline: CompositionTimeline; output: { container: 'mp4'; resolution?: [number, number] }; onProgress?: (p: number) => void }): MediaTask
-  probe(): Promise<{ videoEncode: string[]; maxResolution: number; ffmpeg: boolean }>
+  probe(): Promise<{ videoEncode: string[]; maxResolution: { width: number; height: number }; ffmpeg: boolean }>
   animation: {
     load(o: { path?: string; stickerId?: string; format?: 'lottie'|'apng' }): Promise<{ assetId: string; width: number; height: number; frameRate: number; durationMs: number }>
     createPlayer(assetId: string, o?: { loop?: boolean; speed?: number }): Promise<AnimationPlayer>
@@ -188,13 +188,15 @@ interface MpMedia {
     packs(o?: { cursor?: string }): Promise<{ items: StickerPack[]; nextCursor: string | null }>
   }
 }
-interface MediaTask extends Promise<{ path: string }> { readonly taskId: string; cancel(): void }
+interface MediaTask extends Promise<{ path: string }> { readonly taskId: string | undefined; cancel(): void }
 interface AnimationPlayer { readonly playerId: string; play(): Promise<void>; pause(): Promise<void>; seek(ms: number): Promise<void>; release(): Promise<void> }
 interface StickerPack { packId: string; title: string; items: { id: string; thumbUrl: string; format: 'lottie'|'apng'|'webp' }[] }
 type CompositionTimeline = Record<string, unknown>   // 结构见 mp-sdk-core media/composition.rs，TS 类型由生成器导出
 ```
 
 渲染说明：动画帧由原生 `AnimationManager` 渲染；首版（P7，feature `animation`）`<mp-animation player-id>` 自定义组件采用逐帧 `canvas` 绘制（原生每帧经 `MPMedia.onEvent{kind:'frame'}` 推送 `frame_b64` RGBA 帧，≤ 30 fps、≤ 256×256，单帧低于桥 512 KB 上限），不依赖 dimina 原生组件槽位；原生同层渲染作为后续优化，不在 v1 范围。
+
+`MediaTask.taskId` 在宿主接受任务后可用。提交期间取消时，若宿主随后返回任务 ID，SDK 会取消该任务并释放订阅。媒体结果由任务流提供，订阅建立后再读取一次宿主状态，覆盖订阅前已经完成的任务。`AnimationPlayer.seek(ms)` 按素材帧率定位到协议的帧编号。
 
 ## 8. mp.store
 

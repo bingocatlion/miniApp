@@ -87,3 +87,52 @@ it('scopes public IM send and history to the opened session and forwards typed a
     hasMore: false, items: [{ messageId: 'message_fixture', sessionId: session.sessionId }],
   })
 })
+
+it('binds native P2P requests to the connection while keeping Web P2P unavailable', async () => {
+  const p2p = catalog.modules.find(module => module.module === 'MPP2P')!.events
+  const base = p2p.find(event => event.event === '__hello')!.success
+  function fixture(platform: string) {
+    const extBridge = vi.fn<NonNullable<WxBridge['extBridge']>>(({ event, success }) => {
+      success(event === 'MPAuth.__hello' ? { ...base, platform, capabilities: ['p2p'] }
+        : p2p.find(entry => `MPP2P.${entry.event}` === event)?.success)
+    })
+    const sdk = createMiniProgramSdk(() => ({
+      getLaunchOptionsSync: () => ({ query: { __mpa: catalog.envelope.appId, __mpt: 'test-p2p' } }), extBridge,
+    }))
+    return { sdk, extBridge }
+  }
+  const web = fixture('web')
+  await expect(web.sdk.p2p.connect('peer_fixture')).rejects.toMatchObject({ code: 9012 })
+  expect(web.extBridge).toHaveBeenCalledTimes(1)
+  expect(web.sdk.canIUse('p2p')).toBe(false)
+
+  const native = fixture('android')
+  const conn = await native.sdk.p2p.connect('peer_fixture')
+  expect(conn).toMatchObject({ connId: 'connection_fixture', encryption: 'e2ee' })
+  const data = { appData: { filePath: 'user-value' } }
+  await expect(conn.send(data)).resolves.toEqual({ delivery: 'sent' })
+  await conn.send({ filePath: 'difile://tmp/transfer.dat' })
+  await conn.close()
+  expect(native.extBridge.mock.calls.slice(2).map(([call]) => [call.event, { ...call.data, __mp: undefined }])).toEqual([
+    ['MPP2P.send', { conn_id: conn.connId, payload: data, __mp: undefined }],
+    ['MPP2P.send', { conn_id: conn.connId, file_path: 'difile://tmp/transfer.dat', __mp: undefined }],
+    ['MPP2P.disconnect', { peer_id: 'peer_fixture', __mp: undefined }],
+  ])
+})
+
+it('queues an analytics event without waiting for the bridge and exposes explicit flush', async () => {
+  const extBridge = vi.fn<NonNullable<WxBridge['extBridge']>>(({ event, success }) => {
+    const entry = catalog.modules.flatMap(module => module.events).find(entry => `${entry.module}.${entry.event}` === event)
+    success(entry?.success)
+  })
+  const sdk = createMiniProgramSdk(() => ({
+    getLaunchOptionsSync: () => ({ query: { __mpa: catalog.envelope.appId, __mpt: 'test-track' } }), extBridge,
+  }))
+  const props = { playerMode: 'expanded' }
+  expect(sdk.track('media.play', props, { scene: 1001 })).toBeUndefined()
+  await expect(sdk.track.flush()).resolves.toEqual({ sent: 1 })
+  expect(extBridge.mock.calls[1][0]).toMatchObject({ event: 'MPUpdate.track', data: { events: [
+    { type: 'media.play', props, scene: 1001, ts: expect.any(Number) },
+  ] } })
+  expect(extBridge.mock.calls[2][0].event).toBe('MPUpdate.flush')
+})

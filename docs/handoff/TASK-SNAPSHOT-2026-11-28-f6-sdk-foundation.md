@@ -356,3 +356,8 @@
 
 - 文件 API 在发送上传或下载请求前建立任务订阅，进度只发给任务监听。取消后释放订阅并以任务 ID 调用宿主 `abort`。受信请求改名 `header`、`timeout`，请求体原样透传，域名和令牌策略仍由宿主执行。
 - 十六项 Vitest、类型检查与 QuickJS 构建验收通过。文件和请求的业务结果当前由夹具提供。顺带修复一次性调用被登记为常驻回调，Chrome 的真实 worker 已回归。 [回调记录](../bugfix/BugFix-20261128-bridge-disposable-callbacks.md)
+
+## 2026-11-28 · F7 2.6 媒体、P2P 和埋点接口
+
+- RED 的媒体、P2P、埋点用例在显式桩上失败。GREEN 后媒体异步任务按宿主 ID 接收终态，取消时处理迟到的宿主任务；P2P 用连接 ID 发送、用 peer ID 断开，Web 本地返回 9012；埋点 `flush` 等待已发出的入队确认。
+- 二十项 Vitest、TypeScript 与 QuickJS 通过。该阶段覆盖 JS 映射和夹具中任务生命周期。F7 2.6 继续跟踪群会话打开的协议映射。 [调用契约](../detailed-design/sdk/miniapp-js-api.md)
