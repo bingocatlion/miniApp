@@ -459,3 +459,8 @@
 
 - RED 在 Chrome 发现缓存资源发送整文件请求，小封面请求缺少服务端所需的文件 ID 和桶。GREEN 让高层资源共用 HTTP 续传，原始缓存源与任务一起提交。浏览器重开后还原源文件，主资源与封面按用途恢复。
 - 7 项编译后 Chrome 合同、95 项 WASM 库测试和 OpenSpec 严格校验通过。视频续传期间保持原小封面文件 ID，提取封面用例在新页面关闭重新提取能力。预签名刷新和真实后端队列验收继续跟踪。 [回归记录](../bugfix/BugFix-20261128-web-resource-multipart-resume.md)
+
+## 2026-11-28 · F6 6.2 浏览器预签名分片
+
+- RED 在 Chrome 观察到 `direct_s3` 配置仍访问代理初始化。GREEN 后按存储模式选择分片接口。页面重开只刷新尚未确认的第 2、3 片，远端 403 与本地到期各自只刷新相应的一片，保留原文件和会话。
+- Chrome 记录请求中的认证头、Cookie 与 Referrer，并核对 IndexedDB 只留会话和 ETag。8 项编译后 Chrome 合同、95 项 WASM 库测试及 OpenSpec 严格校验通过。真实认证文件后端联调继续跟踪。 [回归记录](../bugfix/BugFix-20261128-web-presigned-part-refresh.md)

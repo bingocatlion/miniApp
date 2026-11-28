@@ -690,6 +690,8 @@ Web 宿主先为 `FileClient` 配置应用 ID，并等待 `attach_transfer_stora
 
 缓存文件和视频资源队列在接收任务时一起保存缓存源。主资源和封面各自记录 HTTP 分片会话，或者已完成的小文件回执。提取出的网络上传封面在发送前保存。重新挂接 IndexedDB 后用 `resume_file_resource_task(taskId)` 恢复资源请求，沿用已提取的封面与已确认的服务端文件，任务结束后释放专用缓存与检查点。
 
+`direct_s3` 模式的分片通过对象存储的预签名 URL 发送。重开页面时，SDK 用原文件 ID 和会话 ID 刷新未确认分片。发送前检查过期时间，PUT 返回 401 或 403 时对该分片刷新一次。对象存储的浏览器响应须暴露 `ETag`。签名 URL 只在本次运行的内存中保留，PUT 使用不附带宿主令牌、Cookie 和 Referrer 的请求。
+
 ```js
 fileClient.set_app_id(42n)
 const manager = new FileManager(fileClient)

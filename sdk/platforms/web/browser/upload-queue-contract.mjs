@@ -22,6 +22,7 @@ const pageSource = `<!doctype html><meta charset="utf-8">
     await manager.pause_all_uploads()
     FileManager.register_media_engine(() => new Promise(() => {}))
     window.queueManager = manager
+    window.queueStorage = storage
     return manager
   })()
 </script>`
@@ -313,3 +314,106 @@ test('a reopened browser resumes the video and keeps its uploaded supplied cover
   t => assertResumableUpload(t, 'part', 'video-supplied'))
 test('a reopened browser resumes the video without regenerating or reuploading its cover', { timeout: 15_000 },
   t => assertResumableUpload(t, 'part', 'video-generated'))
+
+test('S3 queue resume refreshes missing and expired parts without creating a new upload', { timeout: 15_000 }, async t => {
+  const interrupted = Promise.withResolvers()
+  const initialized = []
+  const refreshes = []
+  const puts = []
+  const commits = []
+  const { context, origin } = await launchFixture(t, async (request, response) => {
+    const url = new URL(request.url, `http://${request.headers.host}`)
+    const chunks = []
+    for await (const chunk of request) chunks.push(chunk)
+    const body = Buffer.concat(chunks)
+    const reply = data => response.writeHead(200, { 'content-type': 'application/json' })
+      .end(JSON.stringify({ code: 0, data }))
+    const signedParts = (parts, version) => parts.map(partNumber => ({
+      part_number: partNumber,
+      upload_url: `${url.origin}/object/${partNumber}?version=${version}`,
+      expires_at: Math.floor(Date.now() / 1000) + (version === 1 && partNumber === 3 ? -60 : 3600),
+    }))
+    if (url.pathname === '/api/v1/files/fs-config') {
+      reply({
+        storage_mode: 'direct_s3', multipart_threshold: 1, max_file_size: 1024,
+        file_id_namespace: 87, allowed_mime_types: [], buckets: [{ name: 'default', policy: 'private' }],
+      })
+    } else if (url.pathname === '/api/v1/files/multipart/init') {
+      interrupted.resolve('SDK initialized a service-proxied upload')
+      response.writeHead(400).end()
+    } else if (url.pathname === '/api/v1/files/presigned/multipart/init') {
+      const init = JSON.parse(body)
+      initialized.push(init)
+      reply({
+        file_id: init.client_file_id, upload_id: 's3-session', part_size: 2, total_parts: 3,
+        part_urls: signedParts([1, 2, 3], 0),
+      })
+    } else if (url.pathname === '/api/v1/files/presigned/multipart/refresh') {
+      const refresh = JSON.parse(body)
+      refreshes.push(refresh)
+      reply({
+        file_id: refresh.file_id, upload_id: refresh.upload_id,
+        part_urls: signedParts(refresh.part_numbers, refreshes.length),
+      })
+    } else if (url.pathname.startsWith('/object/')) {
+      const part = Number(url.pathname.split('/').at(-1))
+      const version = Number(url.searchParams.get('version'))
+      puts.push({ part, version, method: request.method, bytes: [...body],
+        authorization: request.headers.authorization, cookie: request.headers.cookie,
+        referrer: request.headers.referer })
+      if (part === 2 && version === 0) {
+        interrupted.resolve('second S3 part in flight')
+      } else if (part === 2 && version === 1) {
+        response.writeHead(403).end()
+      } else {
+        response.writeHead(200, { etag: `"etag-${part}"` }).end()
+      }
+    } else if (url.pathname === '/api/v1/files/presigned/multipart/complete') {
+      const commit = JSON.parse(body)
+      commits.push(commit)
+      reply({ file_id: commit.file_id })
+    } else {
+      return false
+    }
+    return true
+  })
+  await context.addCookies([{ name: 'page-session', value: 'fixture', url: origin }])
+  const first = await context.newPage()
+  await first.goto(`${origin}/?multipart`)
+  const taskId = await first.evaluate(async () => {
+    const manager = await window.queueReady
+    const id = await manager.enqueue_upload_file(new Uint8Array([1, 2, 3, 4, 5, 6]), 'resume.bin')
+    await manager.resume_all_uploads()
+    return id
+  })
+  assert.equal(await interrupted.promise, 'second S3 part in flight')
+  const checkpoint = await first.evaluate(id => window.queueStorage.retrieve(
+    'files', `__uak_wasm_upload_checkpoint_v1:${id}`), taskId)
+  assert.equal(checkpoint.transport, 'presigned')
+  assert.equal(checkpoint.session.parts[0].etag, 'etag-1')
+  assert.ok(!JSON.stringify(checkpoint).includes('/object/'))
+  await first.close()
+  const reopened = await context.newPage()
+  await reopened.goto(`${origin}/?multipart`)
+  await reopened.evaluate(async taskId => {
+    const manager = await window.queueReady
+    await manager.resume_transfer(taskId)
+    await manager.resume_all_uploads()
+  }, taskId)
+  await reopened.waitForFunction(id => window.queueManager.get_transfer_task_status(id) === 'completed', taskId,
+    { timeout: 5_000 })
+
+  assert.equal(initialized.length, 1)
+  const fileId = initialized[0].client_file_id
+  assert.deepEqual(refreshes.map(refresh => refresh.part_numbers), [[2, 3], [2], [3]])
+  assert.ok(refreshes.every(refresh => refresh.file_id === fileId && refresh.upload_id === 's3-session'))
+  assert.deepEqual(puts.map(({ part, version, bytes }) => [part, version, bytes]), [
+    [1, 0, [1, 2]], [2, 0, [3, 4]], [2, 1, [3, 4]], [2, 2, [3, 4]], [3, 3, [5, 6]],
+  ])
+  assert.ok(puts.every(put => put.method === 'PUT' && !put.authorization && !put.cookie && !put.referrer))
+  assert.equal(commits.length, 1)
+  assert.equal(commits[0].file_id, fileId)
+  assert.equal(commits[0].upload_id, 's3-session')
+  assert.deepEqual(commits[0].parts.map(({ part_number, etag }) => [part_number, etag]),
+    [[1, 'etag-1'], [2, 'etag-2'], [3, 'etag-3']])
+})

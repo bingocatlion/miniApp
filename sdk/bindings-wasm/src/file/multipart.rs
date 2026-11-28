@@ -1,9 +1,12 @@
 //! Resumable HTTP multipart transfers for the persistent Web upload queue.
 
+mod presigned;
+
 use super::resource_inputs::Slot;
 use super::*;
 use mp_sdk_core::file_models::{
-    CompleteMultipartRequest, FsConfigResponse, PartInfo, UploadPartResponse,
+    CompleteMultipartRequest, FsConfigResponse, PartInfo, PresignedPartUrl, StorageMode,
+    UploadPartResponse,
 };
 use mp_sdk_core::file_transfer::{
     MultipartPartStatus, MultipartTransferSession, MultipartTransferSessionStatus,
@@ -24,6 +27,8 @@ struct StartedUpload {
     upload_id: String,
     part_size: u64,
     total_parts: i32,
+    #[serde(default)]
+    part_urls: Vec<PresignedPartUrl>,
 }
 
 #[derive(Deserialize)]
@@ -36,6 +41,35 @@ struct UploadCheckpoint {
     endpoint: String,
     source_digest: String,
     session: MultipartTransferSession,
+    #[serde(default)]
+    transport: MultipartTransport,
+}
+
+/// Stores the transport selected when the original session was initialized.
+#[derive(Clone, Copy, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum MultipartTransport {
+    #[default]
+    Service,
+    Presigned,
+}
+
+impl MultipartTransport {
+    /// Uses the matching initialization endpoint.
+    fn init_path(self) -> &'static str {
+        match self {
+            Self::Service => "multipart/init",
+            Self::Presigned => "presigned/multipart/init",
+        }
+    }
+
+    /// Commits through the same transport that opened the session.
+    fn complete_path(self) -> &'static str {
+        match self {
+            Self::Service => "multipart/complete",
+            Self::Presigned => "presigned/multipart/complete",
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -153,7 +187,7 @@ impl UploadAttempt<'_> {
                 .retrieve(TRANSFER_STORAGE_STORE.into(), self.checkpoint_key.clone()),
         )
         .await?;
-        let mut checkpoint = if stored.is_null() || stored.is_undefined() {
+        let (mut checkpoint, initial_urls) = if stored.is_null() || stored.is_undefined() {
             let response = self.request("GET", "fs-config", None, None).await?;
             if matches!(response.status(), 404 | 405) {
                 return Ok(None);
@@ -172,18 +206,25 @@ impl UploadAttempt<'_> {
                     .await
                     .map(Some);
             }
-            let session = self.start(&config, bucket, filename, data.len()).await?;
+            let transport = match config.files.get_storage_mode() {
+                StorageMode::DirectS3 => MultipartTransport::Presigned,
+                _ => MultipartTransport::Service,
+            };
+            let (session, urls) = self
+                .start(&config, bucket, filename, data.len(), transport)
+                .await?;
             let checkpoint = UploadCheckpoint {
                 endpoint: self.endpoint.into(),
                 source_digest: source_digest(data),
                 session,
+                transport,
             };
             self.save(&checkpoint).await?;
             tracing::debug!(
                 parts = checkpoint.session.parts.len(),
                 "started resumable Web upload"
             );
-            checkpoint
+            (checkpoint, Some(urls))
         } else {
             let saved: SavedUpload = serde_wasm_bindgen::from_value(stored)
                 .map_err(|error| file_error(error.to_string()))?;
@@ -212,12 +253,18 @@ impl UploadAttempt<'_> {
                 acknowledged = checkpoint.session.completed_part_count(),
                 "restored Web upload checkpoint"
             );
-            checkpoint
+            (checkpoint, None)
         };
         if checkpoint.session.status == MultipartTransferSessionStatus::Completed {
             return Ok(Some(checkpoint.session.file_id));
         }
 
+        let mut signed_parts = match checkpoint.transport {
+            MultipartTransport::Service => None,
+            MultipartTransport::Presigned => Some(
+                presigned::PartUrls::for_session(self, &checkpoint.session, initial_urls).await?,
+            ),
+        };
         let mut confirmed = Vec::with_capacity(checkpoint.session.parts.len());
         for index in 0..checkpoint.session.parts.len() {
             let part = &checkpoint.session.parts[index];
@@ -239,7 +286,11 @@ impl UploadAttempt<'_> {
                 let bytes = data
                     .get(start..end)
                     .ok_or_else(|| file_error("invalid upload part range"))?;
-                let etag = self.send_part(&checkpoint.session, number, bytes).await?;
+                let etag = if let Some(urls) = signed_parts.as_mut() {
+                    urls.put(self, &checkpoint.session, number, bytes).await?
+                } else {
+                    self.send_part(&checkpoint.session, number, bytes).await?
+                };
                 checkpoint
                     .session
                     .mark_part_completed(number, Some(etag.clone()))
@@ -254,7 +305,8 @@ impl UploadAttempt<'_> {
                 size: Some(size as i64),
             });
         }
-        self.finish(&checkpoint.session, confirmed).await?;
+        self.finish(&checkpoint.session, checkpoint.transport, confirmed)
+            .await?;
         checkpoint.session.mark_completed();
         self.save(&checkpoint).await?;
         Ok(Some(checkpoint.session.file_id))
@@ -298,12 +350,13 @@ impl UploadAttempt<'_> {
         bucket: &str,
         filename: &str,
         size: usize,
-    ) -> Result<MultipartTransferSession, JsValue> {
+        transport: MultipartTransport,
+    ) -> Result<(MultipartTransferSession, Vec<PresignedPartUrl>), JsValue> {
         let file_id = configured_file_id(config, bucket, filename);
         let body = serde_json::json!({
             "bucket": bucket, "filename": filename, "client_file_id": file_id, "size": size,
         });
-        let initialized: StartedUpload = self.post_json("multipart/init", &body).await?;
+        let initialized: StartedUpload = self.post_json(transport.init_path(), &body).await?;
         if initialized.file_id != file_id
             || initialized.upload_id.is_empty()
             || initialized.part_size == 0
@@ -312,7 +365,7 @@ impl UploadAttempt<'_> {
         {
             return Err(file_error("server returned an invalid multipart session"));
         }
-        MultipartTransferSession::new_upload(
+        let session = MultipartTransferSession::new_upload(
             self.task_id.into(),
             file_id,
             initialized.upload_id,
@@ -321,7 +374,8 @@ impl UploadAttempt<'_> {
             size as u64,
             initialized.part_size,
         )
-        .map_err(|error| file_error(error.to_string()))
+        .map_err(|error| file_error(error.to_string()))?;
+        Ok((session, initialized.part_urls))
     }
 
     /// Uploads one part using the existing authenticated multipart form endpoint.
@@ -353,11 +407,12 @@ impl UploadAttempt<'_> {
     async fn finish(
         &self,
         session: &MultipartTransferSession,
+        transport: MultipartTransport,
         parts: Vec<PartInfo>,
     ) -> Result<(), JsValue> {
         let response: Result<CommittedFile, JsValue> = self
             .post_json(
-                "multipart/complete",
+                transport.complete_path(),
                 &CompleteMultipartRequest {
                     file_id: session.file_id.clone(),
                     upload_id: session.upload_id.clone(),
