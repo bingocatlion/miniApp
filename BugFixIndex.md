@@ -243,3 +243,4 @@
 | 2026-11-28 | BF-20261128-24 | 原生平台 ImClient 退出返回 503 | IM 原生绑定 | 平台 OAuth 连接退出调用传统网关授权服务 | 真实 WSS 原生句柄登记、退出及端点归属检查 | [详情](docs/bugfix/BugFix-20261128-im-native-platform-logout.md) |
 | 2026-11-28 | BF-20261128-25 | Dart 无法使用平台凭据打开 IM | Dart 绑定与平台授权 | 手写 C ABI 只接受预签发 Wire2 凭据 | 实际 Dart、真实 WSS、首次及续期签名和设备解绑 | [详情](docs/bugfix/BugFix-20261128-im-dart-platform-constructor.md) |
 | 2026-11-28 | BF-20261128-26 | 平台设备端点登记后后台确认失败 | IM 平台授权与端点 outbox | 平台网关后台仍用传统刷新会话核对归属 | 真实 WSS、受限 PG17 活跃确认及宿主撤销后清理 | [详情](docs/bugfix/BugFix-20261128-im-platform-push-recovery-authority.md) |
+| 2026-11-28 | BF-20261128-27 | 选择 ScyllaDB 时平台 Wire2 无法取得 PostgreSQL 授权池 | IM 启动与身份存储 | 平台授权误绑定到端点仓储的连接池 | 双后端构建、真实 PG17 查询与单连接池复用 | [详情](docs/bugfix/BugFix-20261128-im-scylla-platform-authority-pool.md) |

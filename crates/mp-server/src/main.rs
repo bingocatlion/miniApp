@@ -558,9 +558,21 @@ async fn main() -> std::io::Result<()> {
     #[cfg(feature = "diesel-backend")]
     let db_pool = db_manager.diesel_pool().cloned();
 
+    #[cfg(all(feature = "diesel-backend", feature = "im"))]
+    let platform_pg_pool = if role_set.runs_im() && env::var_os("JWT_SECRET_IM").is_some() {
+        Some(im_bootstrap::platform_authority_pool(db_pool.as_ref())?)
+    } else {
+        None
+    };
+    #[cfg(all(feature = "diesel-backend", not(feature = "im")))]
+    let platform_pg_pool: Option<crate::db::DbPool> = None;
+    // PostgreSQL remains the authority for audit and platform IM when repositories use ScyllaDB.
+    #[cfg(feature = "diesel-backend")]
+    let postgres_pool = db_pool.as_ref().or(platform_pg_pool.as_ref()).cloned();
+
     // 初始化审计日志管理器
     #[cfg(feature = "diesel-backend")]
-    let audit_init = audit::AuditLogManager::new(db_pool.clone()).await;
+    let audit_init = audit::AuditLogManager::new(postgres_pool.clone()).await;
 
     #[cfg(not(feature = "diesel-backend"))]
     let audit_init = audit::AuditLogManager::new().await;
@@ -751,17 +763,11 @@ async fn main() -> std::io::Result<()> {
     #[cfg(feature = "im")]
     let im_runtime = if role_set.runs_im() {
         #[cfg(feature = "diesel-backend")]
-        let platform_session_authenticator = if env::var_os("JWT_SECRET_IM").is_some() {
+        let platform_session_authenticator = if let Some(pool) = platform_pg_pool {
             let kms = _kms_envelope.as_deref().ok_or_else(|| {
                 std::io::Error::new(
                     ErrorKind::InvalidInput,
                     "platform Wire2 credentials require KMS",
-                )
-            })?;
-            let pool = db_pool.clone().ok_or_else(|| {
-                std::io::Error::new(
-                    ErrorKind::InvalidInput,
-                    "platform Wire2 credentials require PostgreSQL authority",
                 )
             })?;
             let secret = services::im_credentials::load_im_jwt_secret(kms).await?;
@@ -776,7 +782,7 @@ async fn main() -> std::io::Result<()> {
             None
         };
         #[cfg(feature = "diesel-backend")]
-        let push_credentials = db_manager.diesel_pool().map(|pool| {
+        let push_credentials = postgres_pool.as_ref().map(|pool| {
             let wrapping = _kms_envelope
                 .clone()
                 .map(|kms| kms as Arc<dyn security::kms::KmsEnvelope>)
@@ -1054,7 +1060,7 @@ async fn main() -> std::io::Result<()> {
         let mut probes: Vec<Arc<dyn health::ReadinessProbe>> = Vec::new();
         #[cfg(feature = "diesel-backend")]
         {
-            match db_pool.clone() {
+            match postgres_pool.clone() {
                 Some(pool) => probes.push(health::db_probe(pool)),
                 None => probes.push(health::disabled_probe("db")),
             }

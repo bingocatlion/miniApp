@@ -36,6 +36,17 @@ fn wire2_envelope_hosts() -> Result<Vec<crate::messaging::wire2_auth::Wire2Envel
     serde_json::from_str(&raw).map_err(|error| format!("{VARIABLE}: {error}"))
 }
 
+/// Resolves the PostgreSQL authority for a platform IM gateway.
+#[cfg(feature = "diesel-backend")]
+pub(super) fn platform_authority_pool(
+    repository_pool: Option<&crate::db::DbPool>,
+) -> std::io::Result<crate::db::DbPool> {
+    if let Some(pool) = repository_pool {
+        return Ok(pool.clone());
+    }
+    crate::db::establish_connection_pool().map_err(std::io::Error::other)
+}
+
 /// IM services shared with the HTTP app and the shutdown sequence.
 pub struct ImRuntime {
     pub connection_manager: Arc<ConnectionManager>,
@@ -246,5 +257,42 @@ impl ImRuntime {
             log::info!("Shutting down cluster runtime...");
             runtime.stop();
         }
+    }
+}
+
+#[cfg(all(test, feature = "diesel-backend", feature = "scylla-backend"))]
+mod tests {
+    use diesel::{sql_types::Integer, QueryableByName, RunQueryDsl};
+
+    /// A backend with no PostgreSQL repository pool can still check platform authority.
+    #[test]
+    #[ignore = "requires a disposable PostgreSQL DATABASE_URL and MP_LIB_TESTS_USE_DB=1"]
+    fn should_open_platform_authority_pool_without_a_postgres_repository() {
+        #[derive(QueryableByName)]
+        struct Probe {
+            #[diesel(sql_type = Integer)]
+            answer: i32,
+        }
+
+        let pool = super::platform_authority_pool(None).expect("platform authority pool");
+        let mut conn = pool.get().unwrap();
+        let probe: Probe = diesel::sql_query("SELECT 1 AS answer")
+            .get_result(&mut conn)
+            .unwrap();
+        assert_eq!(probe.answer, 1);
+        let primary = diesel::r2d2::Pool::builder()
+            .max_size(1)
+            .build(diesel::r2d2::ConnectionManager::new(
+                std::env::var("DATABASE_URL").unwrap(),
+            ))
+            .unwrap();
+        let checked_out = primary.get().unwrap();
+        let reused = super::platform_authority_pool(Some(&primary)).unwrap();
+        assert!(
+            reused.try_get().is_none(),
+            "the one connection is checked out"
+        );
+        drop(checked_out);
+        assert!(reused.try_get().is_some(), "the shared connection is idle");
     }
 }

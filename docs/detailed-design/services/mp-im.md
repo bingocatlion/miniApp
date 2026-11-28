@@ -382,6 +382,8 @@ pub enum ModerationVerdict { Allow, Block { reason: String }, Review }
 - 推送凭据（APNs key、FCM service account、Harmony）按宿主 App 配置：`mp_identity.push_credential(host_app_id, provider, credential_enc)`，经 `tenant.host_apps.push_credentials.put/delete` 配置（属主 `mp-identity.md` §11）。
 - wire2 版本：`wire_major` 当前与上一主版并存 18 个月（api-conventions §8）。
 
+启用平台 Wire2 凭据的 `im` 角色在启动时从 PostgreSQL 获取授权池。选择 `DATABASE_BACKEND=scylla` 时，端点仓储使用 ScyllaDB，平台设备授权从 `DATABASE_URL` 打开同一角色的 PostgreSQL 池。该地址先经过迁移及服务角色检查。平台 Wire2、宿主推送凭据、审计与 PostgreSQL 就绪探针共用该池。OAuth 凭据签发由接入 PostgreSQL 的 Auth 角色负责。
+
 IM 的凭据查找调用 `mp_im.read_host_push_credential(tenant_id, app_id, provider)`。例如宿主 740 的 APNs 查找先进入宿主所属租户事务，再使用该宿主的协议映射读取密文和版本。宿主或租户暂停时，函数只返回停用状态。未设置租户、跨租户或无对应宿主映射时返回零行。`ab_im_app` 的访问权限限于该函数。
 
 PostgreSQL 原生换绑入口按租户、宿主、设备、令牌类型和沙箱环境串行。新端点登记、旧端点的该设备关系移除和失效 outbox 记录在同一租户事务提交。旧令牌仍属于另一设备时保留该关系。再次使用已删除的物理令牌时，从既有失效记录继续递增版本。迁移 0123 用复合索引查找该设备的历史端点。
