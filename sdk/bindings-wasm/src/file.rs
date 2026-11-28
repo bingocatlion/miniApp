@@ -1,5 +1,7 @@
 //! File management WASM bindings
 
+mod multipart;
+
 use base64::Engine as _;
 use futures::future::{AbortHandle, Abortable};
 use js_sys::{Function, Object, Promise, Reflect, Uint8Array};
@@ -501,7 +503,7 @@ async fn write_upload_snapshot(
     key: String,
     value: JsValue,
     generation: Option<String>,
-    completed_request_key: Option<String>,
+    completed_keys: Vec<String>,
 ) -> Result<(), JsValue> {
     storage
         .update_records(
@@ -517,9 +519,7 @@ async fn write_upload_snapshot(
                     return Ok(Vec::new());
                 }
                 let mut writes = vec![RecordChange::Put(key, value)];
-                if let Some(key) = completed_request_key {
-                    writes.push(RecordChange::Delete(key));
-                }
+                writes.extend(completed_keys.into_iter().map(RecordChange::Delete));
                 Ok(writes)
             },
         )
@@ -532,6 +532,7 @@ async fn remove_upload_record(
     key: String,
     request_key: String,
     generation: Option<String>,
+    checkpoint_key: Option<String>,
 ) -> Result<(), JsValue> {
     let Some(storage) = with_app_transfer_storage(app_id, StorageManager::duplicate) else {
         return Ok(());
@@ -547,10 +548,10 @@ async fn remove_upload_record(
                 if StoredUploadTask::read(value)?.queue_generation != generation {
                     return Err(to_js_error("Conflict", "upload changed in another page"));
                 }
-                Ok(vec![
-                    RecordChange::Delete(key),
-                    RecordChange::Delete(request_key),
-                ])
+                let mut deletes =
+                    vec![RecordChange::Delete(key), RecordChange::Delete(request_key)];
+                deletes.extend(checkpoint_key.into_iter().map(RecordChange::Delete));
+                Ok(deletes)
             },
         )
         .await
@@ -723,14 +724,20 @@ async fn save_transfer_task(snapshot: WasmTransferTaskSnapshot) -> Result<(), Js
     let key = task_storage_key(&snapshot.task_id);
     let value = to_js_serialized(&snapshot, "transfer task")?;
     if snapshot.kind == "upload" {
-        let completed_request_key =
-            (snapshot.status == "completed").then(|| request_storage_key(&snapshot.task_id));
+        let completed_keys = if snapshot.status == "completed" {
+            vec![
+                request_storage_key(&snapshot.task_id),
+                multipart::checkpoint_key(&snapshot.task_id),
+            ]
+        } else {
+            Vec::new()
+        };
         return write_upload_snapshot(
             storage,
             key,
             value,
             snapshot.queue_generation,
-            completed_request_key,
+            completed_keys,
         )
         .await;
     }
@@ -771,7 +778,8 @@ async fn save_resource_task(snapshot: WasmFileResourceTaskSnapshot) -> Result<()
     let key = resource_task_storage_key(&snapshot.task_id);
     let value = to_js_serialized(&snapshot, "file resource task")?;
     if snapshot.uploads() {
-        return write_upload_snapshot(storage, key, value, snapshot.queue_generation, None).await;
+        return write_upload_snapshot(storage, key, value, snapshot.queue_generation, Vec::new())
+            .await;
     }
     JsFuture::from(storage.store(TRANSFER_STORAGE_STORE.to_string(), key, value)).await?;
     Ok(())
@@ -2220,6 +2228,22 @@ async fn upload_file_impl(
     }
 
     let total_size = data.len() as u64;
+    let token = token.unwrap_or_default();
+    if let Some(file_id) = multipart::upload_queued_if_needed(
+        &endpoint,
+        &token,
+        &operation_id,
+        &attempt_id,
+        app_id,
+        &filename,
+        &data,
+    )
+    .await?
+    {
+        report_progress(&progress_callback, total_size, total_size);
+        store_file(file_id.clone(), data);
+        return Ok(file_id);
+    }
     report_progress(&progress_callback, 0, total_size);
     let form = FormData::new().map_err(|err| {
         to_js_error(
@@ -2267,7 +2291,7 @@ async fn upload_file_impl(
     set_object_property(
         &headers,
         "Authorization",
-        &JsValue::from_str(&format!("Bearer {}", token.unwrap_or_default())),
+        &JsValue::from_str(&format!("Bearer {token}")),
     )?;
     init.set_headers(headers.as_ref());
 
@@ -4306,6 +4330,7 @@ impl FileManager {
                     resource_task_storage_key(&task_id),
                     resource_request_storage_key(&task_id),
                     snapshot.queue_generation,
+                    None,
                 )
                 .await?;
             } else {
@@ -4487,6 +4512,7 @@ impl FileManager {
                     task_storage_key(&task_id),
                     request_storage_key(&task_id),
                     snapshot.queue_generation,
+                    Some(multipart::checkpoint_key(&task_id)),
                 )
                 .await?;
                 forget_transfer_request(&task_id);

@@ -131,6 +131,7 @@ impl FileService {
             max_file_size: self.config.upload.max_file_size,
             allowed_mime_types: self.config.upload.allowed_mime_types.clone(),
             multipart_threshold: self.config.upload.multipart_threshold,
+            file_id_namespace: file_id_namespace(),
             buckets: match self.config.storage_mode {
                 StorageModeConfig::Local => self
                     .config
@@ -1993,6 +1994,8 @@ pub struct FsConfigResponse {
     pub max_file_size: u64,
     pub allowed_mime_types: Vec<String>,
     pub multipart_threshold: u64,
+    /// Deployment namespace used when a client generates the file ID.
+    pub file_id_namespace: i64,
     pub buckets: Vec<BucketInfo>,
 }
 

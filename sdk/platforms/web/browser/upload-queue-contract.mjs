@@ -14,30 +14,33 @@ const pageSource = `<!doctype html><meta charset="utf-8">
     const storage = new StorageManager('upload-queue-fixture')
     await storage.initialize()
     const auth = new AuthManager(location.origin)
+    if (location.search === '?multipart') auth.set_token('browser-upload-fixture')
     const client = new FileClient(location.origin, auth)
     client.set_app_id(42n)
     const manager = new FileManager(client)
     await manager.attach_transfer_storage(storage)
     await manager.pause_all_uploads()
     FileManager.register_media_engine(() => new Promise(() => {}))
+    window.queueManager = manager
     return manager
   })()
 </script>`
 
 /** Serves the freshly generated SDK from one origin shared by independent pages. */
-async function launchFixture(t) {
+async function launchFixture(t, handleFileRoute) {
   assert.ok(sdkPath, 'MP_TEST_WASM_IM_PKG must identify the generated Web package')
   const assets = new Map([
     ['/mp_sdk_wasm.js', ['text/javascript', 'mp_sdk_wasm.js']],
     ['/mp_sdk_wasm_bg.wasm', ['application/wasm', 'mp_sdk_wasm_bg.wasm']],
   ])
   const server = createServer(async (request, response) => {
-    if (request.url === '/') {
+    if (request.url === '/' || request.url === '/?multipart') {
       response.writeHead(200, { 'content-type': 'text/html' }).end(pageSource)
       return
     }
     const asset = assets.get(request.url)
     if (!asset) {
+      if (handleFileRoute && await handleFileRoute(request, response)) return
       response.writeHead(404).end()
       return
     }
@@ -131,3 +134,108 @@ test('two browser pages share the final upload slot across direct and resource u
   assert.equal(afterRelease.filter(result => result.taskId).length, 1, JSON.stringify(afterRelease))
   assert.equal(afterRelease.find(result => !result.taskId)?.code, 9017, JSON.stringify(afterRelease))
 })
+
+/** Runs the complete browser upload with a lost part response or a lost completion response. */
+async function assertResumableUpload(t, interruption) {
+  const interrupted = Promise.withResolvers()
+  const initialized = []
+  const receivedParts = []
+  const completed = []
+  const completionChecks = []
+  const { context, origin } = await launchFixture(t, async (request, response) => {
+    const url = request.url
+    if (!url.startsWith('/api/v1/files/')) return false
+    const chunks = []
+    for await (const chunk of request) chunks.push(chunk)
+    const body = Buffer.concat(chunks)
+    const reply = data => response.writeHead(200, { 'content-type': 'application/json' })
+      .end(JSON.stringify({ code: 0, data }))
+    if (url === '/api/v1/files/fs-config') {
+      reply({
+        storage_mode: 'local', multipart_threshold: 1, max_file_size: 1024,
+        file_id_namespace: 87, allowed_mime_types: [], buckets: [{ name: 'default', policy: 'private' }],
+      })
+    } else if (url === '/api/v1/files/upload') {
+      interrupted.resolve('SDK sent the entire file without starting a multipart session')
+      reply({ file_id: 'whole-file' })
+    } else if (url === '/api/v1/files/multipart/init') {
+      const init = JSON.parse(body)
+      initialized.push(init)
+      reply({ file_id: init.client_file_id, upload_id: 'session-1', part_size: 2, total_parts: 3 })
+    } else if (url === '/api/v1/files/multipart/upload') {
+      const form = await new Request('http://127.0.0.1', {
+        method: 'POST', body, headers: { 'content-type': request.headers['content-type'] },
+      }).formData()
+      const part = Number(form.get('part_number'))
+      const file = form.get('file') ?? form.get('data')
+      receivedParts.push({
+        part, uploadId: form.get('upload_id'), fileId: form.get('file_id'),
+        bytes: [...new Uint8Array(await file.arrayBuffer())],
+      })
+      if (interruption === 'part' && part === 2 && receivedParts.length === 2) {
+        interrupted.resolve('second part in flight')
+      } else {
+        reply({ part_number: part, etag: `etag-${part}` })
+      }
+    } else if (url === '/api/v1/files/multipart/complete') {
+      const commit = JSON.parse(body)
+      completed.push(commit)
+      if (interruption === 'completion' && completed.length === 1) {
+        interrupted.resolve('completion response lost')
+      } else if (completed.length > 1) {
+        response.writeHead(409).end()
+      } else {
+        reply({ file_id: commit.file_id, storage_path: 'fixture' })
+      }
+    } else if (url === `/api/v1/files/${initialized[0]?.client_file_id}/info`) {
+      completionChecks.push(url)
+      reply({ upload_status: 'completed', file_id: initialized[0].client_file_id, file_size: 6 })
+    } else {
+      response.writeHead(404).end()
+    }
+    return true
+  })
+
+  const first = await context.newPage()
+  await first.goto(`${origin}/?multipart`)
+  const taskId = await first.evaluate(async () => {
+    const manager = await window.queueReady
+    const taskId = await manager.enqueue_upload_file(new Uint8Array([1, 2, 3, 4, 5, 6]), 'resume.bin')
+    await manager.resume_all_uploads()
+    return taskId
+  })
+  assert.equal(await interrupted.promise,
+    interruption === 'part' ? 'second part in flight' : 'completion response lost')
+  await first.close()
+
+  const reopened = await context.newPage()
+  await reopened.goto(`${origin}/?multipart`)
+  await reopened.evaluate(async taskId => {
+    const manager = await window.queueReady
+    if (!manager.is_transfer_resumable(taskId)) throw Error('the upload body was not restored from IndexedDB')
+    await manager.resume_transfer(taskId)
+    await manager.resume_all_uploads()
+  }, taskId)
+  await reopened.waitForFunction(id => ['completed', 'failed'].includes(
+    window.queueManager.get_transfer_task_status(id)), taskId, { timeout: 5_000 })
+  assert.equal(await reopened.evaluate(id => window.queueManager.get_transfer_task_status(id), taskId), 'completed')
+  assert.equal(initialized.length, 1)
+  assert.equal(Buffer.from(initialized[0].client_file_id, 'base64url').readBigInt64BE(8), 87n)
+  const expectedParts = interruption === 'part'
+    ? [[1, [1, 2]], [2, [3, 4]], [2, [3, 4]], [3, [5, 6]]]
+    : [[1, [1, 2]], [2, [3, 4]], [3, [5, 6]]]
+  assert.deepEqual(receivedParts.map(({ part, bytes }) => [part, bytes]), expectedParts)
+  assert.ok(receivedParts.every(({ uploadId, fileId }) =>
+    uploadId === 'session-1' && fileId === initialized[0].client_file_id))
+  assert.equal(completed.length, interruption === 'part' ? 1 : 2)
+  assert.equal(completionChecks.length, interruption === 'part' ? 0 : 1)
+  for (const commit of completed) {
+    assert.deepEqual(commit.parts.map(({ part_number, etag }) => [part_number, etag]),
+      [[1, 'etag-1'], [2, 'etag-2'], [3, 'etag-3']])
+  }
+}
+
+test('a reopened browser reuses its upload session and skips acknowledged parts', { timeout: 15_000 },
+  t => assertResumableUpload(t, 'part'))
+test('a reopened browser reconciles a missing multipart completion response', { timeout: 15_000 },
+  t => assertResumableUpload(t, 'completion'))

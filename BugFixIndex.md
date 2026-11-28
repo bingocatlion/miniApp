@@ -275,3 +275,4 @@
 | 2026-11-28 | BF-20261128-56 | Web 上传重开后仍可接收第 51 条 | WASM FileManager | 直接传输任务缺少应用归属和未完成限额 | Chrome IndexedDB 重开、取消释放、重试和跨应用调度 | [详情](docs/bugfix/BugFix-20261128-web-upload-queue-limit.md) |
 | 2026-11-28 | BF-20261128-57 | Web 高层上传可绕过满额队列 | WASM 文件资源任务 | 高层资源单独执行且未预留上传名额 | Chrome 混合队列、取消释放、恢复检查及 IndexedDB 回归 | [详情](docs/bugfix/BugFix-20261128-web-resource-upload-queue.md) |
 | 2026-11-28 | BF-20261128-58 | 两个 Web 页面同时拿到最后一个上传名额 | WASM IndexedDB 上传队列 | 页面只按自己的内存快照判断额度 | Chrome 双页面、混合入队、跨页重试及 9017 | [详情](docs/bugfix/BugFix-20261128-web-upload-atomic-admission.md) |
+| 2026-11-28 | BF-20261128-59 | Web 直接上传中断后会重传完整文件 | WASM 文件队列 | HTTP 上传缺少持久分片会话和 ETag | Chrome 关闭页面、复用会话、仅补未确认分片及完成回执核对 | [详情](docs/bugfix/BugFix-20261128-web-multipart-resume.md) |
