@@ -779,3 +779,8 @@
 
 - 本地导入、探测、WebM 首帧和 PNG/RGBA 帧序列使用异步入口。播放器优先加载 RGBA，回退支持 PNG，并阻止已作废的加载替换画面。
 - 原生 IM/P2P 绑定通过 170 项，额外的 FFmpeg 链接测试成功解码真实 VP9 样本。iOS Simulator Swift SDK 和示例通过类型检查，Android Kotlin SDK、示例和两组设备测试源通过编译。F6 3.3 继续跟踪平台处理器注册、文件管理器初始化及 SDK 辅助方法。总体进度 23/73。 [回归记录](../bugfix/BugFix-20261129-uniffi-async-media-decoding.md)
+
+## 2026-11-29 · F6 3.3 文件管理器初始化
+
+- Swift 与 Kotlin 可等待 `FileManager.create` 或 `SdkClient.getFileManager`。独立工厂与 SDK 派生句柄沿用认证实例运行时。异步宿主回归覆盖初始化和两实例关闭隔离。
+- 原生 IM/P2P 绑定通过 170 项。iOS Simulator Swift SDK 与示例类型检查通过，Android Kotlin SDK、示例和两组设备测试源通过编译。F6 3.3 继续跟踪平台处理器注册与 SDK 辅助方法。总体进度 23/73。 [回归记录](../bugfix/BugFix-20261129-uniffi-async-file-create.md)

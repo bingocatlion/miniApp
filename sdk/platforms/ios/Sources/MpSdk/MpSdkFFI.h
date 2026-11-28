@@ -1055,9 +1055,9 @@ void*_Nonnull uniffi_mp_sdk_ffi_fn_clone_filemanager(void*_Nonnull ptr, RustCall
 void uniffi_mp_sdk_ffi_fn_free_filemanager(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CONSTRUCTOR_FILEMANAGER_NEW
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CONSTRUCTOR_FILEMANAGER_NEW
-void*_Nonnull uniffi_mp_sdk_ffi_fn_constructor_filemanager_new(void*_Nonnull file_client, RustCallStatus *_Nonnull out_status
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CONSTRUCTOR_FILEMANAGER_CREATE
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_CONSTRUCTOR_FILEMANAGER_CREATE
+uint64_t uniffi_mp_sdk_ffi_fn_constructor_filemanager_create(void*_Nonnull file_client
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_FILEMANAGER_APPLY_CACHE_CLEANUP_POLICY
@@ -2892,7 +2892,7 @@ RustBuffer uniffi_mp_sdk_ffi_fn_method_sdkclient_get_enabled_features(void*_Nonn
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_GET_FILE_MANAGER
 #define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_GET_FILE_MANAGER
-void*_Nonnull uniffi_mp_sdk_ffi_fn_method_sdkclient_get_file_manager(void*_Nonnull ptr, RustCallStatus *_Nonnull out_status
+uint64_t uniffi_mp_sdk_ffi_fn_method_sdkclient_get_file_manager(void*_Nonnull ptr
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_FN_METHOD_SDKCLIENT_GET_HEALTH_STATUS
@@ -6167,9 +6167,9 @@ uint16_t uniffi_mp_sdk_ffi_checksum_constructor_fileclient_new(void
     
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_CONSTRUCTOR_FILEMANAGER_NEW
-#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_CONSTRUCTOR_FILEMANAGER_NEW
-uint16_t uniffi_mp_sdk_ffi_checksum_constructor_filemanager_new(void
+#ifndef UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_CONSTRUCTOR_FILEMANAGER_CREATE
+#define UNIFFI_FFIDEF_UNIFFI_MP_SDK_FFI_CHECKSUM_CONSTRUCTOR_FILEMANAGER_CREATE
+uint16_t uniffi_mp_sdk_ffi_checksum_constructor_filemanager_create(void
     
 );
 #endif

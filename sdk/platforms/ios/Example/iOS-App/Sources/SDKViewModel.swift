@@ -175,7 +175,7 @@ class SDKViewModel: ObservableObject {
         }
     }
     
-    func initializeSDK() {
+    func initializeSDK() async {
         let config = SdkConfig(
             appId: 1,
             invokeLayer: 0,
@@ -224,22 +224,18 @@ class SDKViewModel: ObservableObject {
         )
         
         do {
-            sdkClient = createClient(config: config)
-            guard let sdkClient else {
-                statusMessage = "Failed to create SDK client"
-                return
-            }
-
+            let sdkClient = createClient(config: config)
             try sdkClient.initialize()
-            isSDKReady = sdkClient.isReady()
 
             let authManager = try sdkClient.getAuthManager()
-            let fileManager = try sdkClient.getFileManager()
+            let fileManager = try await sdkClient.getFileManager()
+            try Task.checkCancellation()
             let messagingClient = try MessagingClient(
                 apiEndpoint: config.messagingServerUrl ?? config.apiEndpoint,
                 authManager: authManager
             )
 
+            self.sdkClient = sdkClient
             self.authManager = authManager
             self.fileManager = fileManager
             self.fileResourceFacade = MpFileResourceFacade(fileManager: fileManager)
@@ -248,8 +244,9 @@ class SDKViewModel: ObservableObject {
             // Set up messaging listeners
             messagingClient.setMessageListener(listener: messageListener)
             messagingClient.setConnectionStateListener(listener: connectionListener)
-            
-            Task { await updateCacheSize() }
+
+            isSDKReady = sdkClient.isReady()
+            await updateCacheSize()
             statusMessage = "SDK initialized successfully"
             
         } catch {
@@ -517,7 +514,7 @@ class SDKViewModel: ObservableObject {
     
     // MARK: - Messaging Methods
 
-    func rebuildP2pMessagingClient() {
+    func rebuildP2pMessagingClient() async {
         let endpointOverride = p2pServerUrl.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let appId = Int64(p2pAppId.trimmingCharacters(in: .whitespacesAndNewlines)) else {
             statusMessage = "Invalid P2P app ID"
@@ -598,7 +595,7 @@ class SDKViewModel: ObservableObject {
             try client.initialize()
             sdkClient = client
             authManager = try client.getAuthManager()
-            fileManager = try client.getFileManager()
+            fileManager = try await client.getFileManager()
             guard let authManager else {
                 statusMessage = "P2P auth manager unavailable"
                 return
@@ -616,9 +613,9 @@ class SDKViewModel: ObservableObject {
         }
     }
 
-    func connect() {
+    func connect() async {
         if messagingClient == nil && !p2pAutoDiscoveryMode {
-            rebuildP2pMessagingClient()
+            await rebuildP2pMessagingClient()
         }
 
         if p2pAutoDiscoveryMode {
@@ -974,7 +971,7 @@ class SDKViewModel: ObservableObject {
         isLoadingWebmEmoji = true
         defer { isLoadingWebmEmoji = false }
         do {
-            let fileManager = try ensureWebmDemoFileManager()
+            let fileManager = try await ensureWebmDemoFileManager()
             let capabilities = try webmEmojiPlayerController.requireWebmVp9Decoder(fileManager)
             webmEmojiStatus = "FFmpeg media engine ready: \(capabilities.engine)"
             webmEmojiRenderedFrameCounter = 0
@@ -1017,7 +1014,7 @@ class SDKViewModel: ObservableObject {
         webmEmojiPlayerController.stop()
     }
 
-    private func ensureWebmDemoFileManager() throws -> MpSdk.FileManager {
+    private func ensureWebmDemoFileManager() async throws -> MpSdk.FileManager {
         if let fileManager {
             return fileManager
         }
@@ -1026,9 +1023,12 @@ class SDKViewModel: ObservableObject {
         }
         let authManager = try AuthManager(apiEndpoint: "https://api.example.com")
         let fileClient = try FileClient(apiEndpoint: "https://api.example.com", authManager: authManager)
-        let fileManager = try MpSdk.FileManager(fileClient: fileClient)
-        webmDemoFileManager = fileManager
-        return fileManager
+        let fallback = try await MpSdk.FileManager.create(fileClient: fileClient)
+        if let current = fileManager ?? webmDemoFileManager {
+            return current
+        }
+        webmDemoFileManager = fallback
+        return fallback
     }
 
     // MARK: - Native Video Compression Demo
@@ -1085,8 +1085,8 @@ class SDKViewModel: ObservableObject {
         )
     }
 
-    func runSdkFfmpegVideoCompressionDemo() {
-        runSdkFfmpegVideoEditorDemo(
+    func runSdkFfmpegVideoCompressionDemo() async {
+        await runSdkFfmpegVideoEditorDemo(
             mode: "compression",
             op: "scale",
             quality: nativeVideoQuality,
@@ -1094,8 +1094,8 @@ class SDKViewModel: ObservableObject {
         )
     }
 
-    func runSdkFfmpegVideoTranscodeDemo() {
-        runSdkFfmpegVideoEditorDemo(
+    func runSdkFfmpegVideoTranscodeDemo() async {
+        await runSdkFfmpegVideoEditorDemo(
             mode: "transcode",
             op: "transcode",
             quality: nativeVideoQuality,
@@ -1184,10 +1184,10 @@ class SDKViewModel: ObservableObject {
         op: String,
         quality: String,
         resolutionPreset: String
-    ) {
+    ) async {
         do {
             let inputUrl = try prepareSdkFfmpegDemoInputUrl()
-            let mediaFileManager = try ensureWebmDemoFileManager()
+            let mediaFileManager = try await ensureWebmDemoFileManager()
             let probeJson = mediaFileManager.ffmpegProbeJson()
             let capabilities = try MpFfmpegVideoEditorRequestBuilder.Capabilities.fromProbeJson(probeJson)
             sdkFfmpegVideoStatus = "SDK FFmpeg \(mode) planning source: \(inputUrl.lastPathComponent)\n\(probeJson)"
@@ -1350,10 +1350,10 @@ class SDKViewModel: ObservableObject {
         guard ProcessInfo.processInfo.arguments.contains("--run-sdk-ffmpeg-video-smoke") else {
             return
         }
-        if fileManager == nil {
-            initializeSDK()
-        }
         Task(priority: .utility) {
+            if fileManager == nil {
+                await initializeSDK()
+            }
             let records = [
                 await self.runSdkFfmpegVideoSmoke(mode: "compression", op: "scale", quality: "medium", resolutionPreset: "720p"),
                 await self.runSdkFfmpegVideoSmoke(mode: "transcode", op: "transcode", quality: "medium", resolutionPreset: "720p"),
@@ -1394,7 +1394,7 @@ class SDKViewModel: ObservableObject {
         }
 
         do {
-            let mediaFileManager = try ensureWebmDemoFileManager()
+            let mediaFileManager = try await ensureWebmDemoFileManager()
             let probeJson = mediaFileManager.ffmpegProbeJson()
             let capabilities = try MpFfmpegVideoEditorRequestBuilder.Capabilities.fromProbeJson(probeJson)
             let plan = try MpFfmpegVideoEditorRequestBuilder.localFilePlan(
@@ -1495,18 +1495,18 @@ class SDKViewModel: ObservableObject {
         guard ProcessInfo.processInfo.arguments.contains("--run-example-media-smoke") else {
             return
         }
-        if fileManager == nil {
-            initializeSDK()
-        }
         let tgsUrl = demoResourceUrl(forResource: "20", withExtension: "tgs", subdirectory: "animation_emoji")
-        DispatchQueue.global(qos: .utility).async {
-            let tgs = Self.runTgsSmokeBlocking(url: tgsUrl)
-            Task { @MainActor in
-                let webm = await self.runWebmSmoke()
-                self.writeMediaSmokeRecords([tgs, webm])
-                self.animationStatus = "Example media smoke finished"
-                self.webmEmojiStatus = "Example media smoke finished"
+        Task(priority: .utility) {
+            if fileManager == nil {
+                await initializeSDK()
             }
+            let tgs = await Task.detached(priority: .utility) {
+                Self.runTgsSmokeBlocking(url: tgsUrl)
+            }.value
+            let webm = await runWebmSmoke()
+            writeMediaSmokeRecords([tgs, webm])
+            animationStatus = "Example media smoke finished"
+            webmEmojiStatus = "Example media smoke finished"
         }
     }
 
@@ -1562,14 +1562,7 @@ class SDKViewModel: ObservableObject {
             return MediaSmokeRecord(mode: "webm", status: "failed", frameCount: nil, renderedFrames: nil, rendererBackend: nil, error: "missing_fixture")
         }
         do {
-            let mediaFileManager: MpSdk.FileManager
-            if let fileManager {
-                mediaFileManager = fileManager
-            } else {
-                let authManager = try AuthManager(apiEndpoint: "https://api.example.com")
-                let fileClient = try FileClient(apiEndpoint: "https://api.example.com", authManager: authManager)
-                mediaFileManager = try MpSdk.FileManager(fileClient: fileClient)
-            }
+            let mediaFileManager = try await ensureWebmDemoFileManager()
             let controller = MpWebmEmojiPlayerController()
             defer { controller.release() }
             var renderedFrames = 0

@@ -111,23 +111,10 @@ The app writes `Documents/native-video-smoke-results.jsonl` and `Documents/examp
 
 ### SDK Initialization
 ```swift
-func initializeSDK() {
-    let config = MpSdk.Config(
-        apiEndpoint: "https://api.example.com",
-        storagePath: nil,
-        cacheSizeLimit: 50 * 1024 * 1024,
-        chunkSize: 512 * 1024,
-        enableAutoRetry: true
-    )
-    
-    sdk = MpSdk(config: config)
-    try sdk?.initialize()
-    
-    // Initialize components
-    authManager = AuthManager(apiEndpoint: config.apiEndpoint)
-    fileClient = FileClient(apiEndpoint: config.apiEndpoint, authManager: authManager!)
-    fileManager = FileManager(fileClient: fileClient!)
-    messagingClient = MessagingClient(apiEndpoint: config.apiEndpoint, authManager: authManager!)
+func createFileManager(endpoint: String) async throws -> MpSdk.FileManager {
+    let auth = try await AuthManager.create(apiEndpoint: endpoint)
+    let fileClient = try FileClient(apiEndpoint: endpoint, authManager: auth)
+    return try await MpSdk.FileManager.create(fileClient: fileClient)
 }
 ```
 

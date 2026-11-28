@@ -42,7 +42,7 @@ class AndroidSdkFlowsInstrumentationTest {
     fun fileUploadDownloadFlowSmoke() = runBlocking {
         val auth = AuthManager("http://127.0.0.1:1")
         val fileClient = FileClient("http://127.0.0.1:1", auth)
-        val fileManager = FileManager(fileClient)
+        val fileManager = FileManager.create(fileClient)
         try {
             assertInvocable(
                 runCatching {

@@ -2115,7 +2115,7 @@ class AndroidExampleActivity : AppCompatActivity() {
         mediaDemoFileManager?.let { return it }
         val authManager = AuthManager("https://api.example.com")
         val fileClient = FileClient("https://api.example.com", authManager)
-        val fileManager = FileManager(fileClient)
+        val fileManager = runBlocking { FileManager.create(fileClient) }
         mediaDemoAuthManager = authManager
         mediaDemoFileClient = fileClient
         mediaDemoFileManager = fileManager

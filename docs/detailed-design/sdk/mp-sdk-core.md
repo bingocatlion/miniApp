@@ -356,6 +356,8 @@ UniFFI `FileManager` 的队列变更在实例上执行完整的持久化步骤�
 
 导入本地媒体、探测媒体及解码 WebM 首帧、PNG 或 RGBA 序列均可异步等待。SDK 解码在缓存线程上完成，Swift 播放器从后台准备首帧，再在主线程显示当前加载结果。Kotlin 播放器由 UI 协程调用。Swift 示例使用 `try await player.loadFromFileManager(fileManager, fileId: id, autoplay: true)`。
 
+独立使用文件模块时，Swift 用 `try await FileManager.create(fileClient: client)` 初始化缓存，Kotlin 在协程中调用 `FileManager.create(client)`。从已初始化的 SDK 获取文件管理器时等待 `getFileManager()`，返回的句柄继承该 SDK 的实例运行时。
+
 ## 8. 凭据提供者与命名空间
 
 ```rust

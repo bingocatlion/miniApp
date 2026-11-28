@@ -897,7 +897,7 @@ interface FileClient {
 
 // Enhanced File Manager with advanced file management features
 interface FileManager {
-    [Throws=SdkError]
+    [Async, Name=create, Throws=SdkError]
     constructor(FileClient file_client);
 
     [Throws=SdkError]
@@ -2482,7 +2482,7 @@ interface SdkClient {
     [Throws=SdkError]
     AuthManager get_auth_manager();
     
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     FileManager get_file_manager();
 
     // Local private E2EE runtime management

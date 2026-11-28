@@ -2231,8 +2231,8 @@ internal interface UniffiLib : Library {
     ): Pointer
     fun uniffi_mp_sdk_ffi_fn_free_filemanager(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_constructor_filemanager_new(`fileClient`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
-    ): Pointer
+    fun uniffi_mp_sdk_ffi_fn_constructor_filemanager_create(`fileClient`: Pointer,
+    ): Long
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_apply_cache_cleanup_policy(`ptr`: Pointer,
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_cancel_file_resource_task(`ptr`: Pointer,`taskId`: RustBuffer.ByValue,
@@ -2965,8 +2965,8 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_mp_sdk_ffi_fn_method_sdkclient_get_enabled_features(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_get_file_manager(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
-    ): Pointer
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_get_file_manager(`ptr`: Pointer,
+    ): Long
     fun uniffi_mp_sdk_ffi_fn_method_sdkclient_get_health_status(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_mp_sdk_ffi_fn_method_sdkclient_get_lifecycle_state(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
@@ -4091,7 +4091,7 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_constructor_fileclient_new(
     ): Short
-    fun uniffi_mp_sdk_ffi_checksum_constructor_filemanager_new(
+    fun uniffi_mp_sdk_ffi_checksum_constructor_filemanager_create(
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_constructor_imclient_from_platform(
     ): Short
@@ -5366,7 +5366,7 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_enabled_features() != 57908.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_file_manager() != 55181.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_file_manager() != 29560.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_health_status() != 43053.toShort()) {
@@ -5498,7 +5498,7 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_mp_sdk_ffi_checksum_constructor_fileclient_new() != 24000.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_constructor_filemanager_new() != 38920.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_constructor_filemanager_create() != 25480.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_constructor_imclient_from_platform() != 56064.toShort()) {
@@ -8932,13 +8932,6 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
         this.pointer = null
         this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(pointer))
     }
-    constructor(`fileClient`: FileClient) :
-        this(
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_constructor_filemanager_new(
-        FfiConverterTypeFileClient.lower(`fileClient`),_status)
-}
-    )
 
     protected val pointer: Pointer?
     protected val cleanable: UniffiCleaner.Cleanable
@@ -11075,8 +11068,25 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     
 
     
-    
-    companion object
+    companion object {
+
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+     suspend fun `create`(`fileClient`: FileClient) : FileManager {
+        return uniffiRustCallAsync(
+        UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_constructor_filemanager_create(FfiConverterTypeFileClient.lower(`fileClient`),),
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_pointer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_pointer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_pointer(future) },
+        // lift function
+        { FfiConverterTypeFileManager.lift(it) },
+        // Error FFI converter
+        SdkException.ErrorHandler,
+    )
+    }
+
+
+    }
     
 }
 
@@ -16681,7 +16691,7 @@ public interface SdkClientInterface {
     
     fun `getEnabledFeatures`(): List<kotlin.String>
     
-    fun `getFileManager`(): FileManager
+    suspend fun `getFileManager`(): FileManager
     
     fun `getHealthStatus`(): Map<kotlin.String, kotlin.String>
     
@@ -16747,6 +16757,8 @@ public interface SdkClientInterface {
     
     fun `subscribeToEvents`(`eventType`: kotlin.String, `callbackId`: kotlin.String)
     
+    fun `syncP2pMailboxOnce`(`accountId`: kotlin.Long, `deviceId`: kotlin.Long, `limit`: kotlin.Int, `nowMs`: kotlin.ULong): P2pMailboxSyncSummary
+
     fun `testConnectivity`()
     
     fun `triggerUpdatesSyncOnce`()
@@ -17103,17 +17115,25 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     
 
     
-    @Throws(SdkException::class)override fun `getFileManager`(): FileManager {
-            return FfiConverterTypeFileManager.lift(
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_sdkclient_get_file_manager(
-        it, _status)
-}
-    }
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `getFileManager`() : FileManager {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_sdkclient_get_file_manager(
+                thisPtr,
+
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_pointer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_pointer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_pointer(future) },
+        // lift function
+        { FfiConverterTypeFileManager.lift(it) },
+        // Error FFI converter
+        SdkException.ErrorHandler,
     )
     }
-    
 
     
     @Throws(SdkException::class)override fun `getHealthStatus`(): Map<kotlin.String, kotlin.String> {
@@ -17507,6 +17527,19 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     
 
     
+    @Throws(SdkException::class)override fun `syncP2pMailboxOnce`(`accountId`: kotlin.Long, `deviceId`: kotlin.Long, `limit`: kotlin.Int, `nowMs`: kotlin.ULong): P2pMailboxSyncSummary {
+            return FfiConverterTypeP2pMailboxSyncSummary.lift(
+    callWithPointer {
+    uniffiRustCallWithError(SdkException) { _status ->
+    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_sdkclient_sync_p2p_mailbox_once(
+        it, FfiConverterLong.lower(`accountId`),FfiConverterLong.lower(`deviceId`),FfiConverterInt.lower(`limit`),FfiConverterULong.lower(`nowMs`),_status)
+}
+    }
+    )
+    }
+
+
+
     @Throws(SdkException::class)override fun `testConnectivity`()
         = 
     callWithPointer {

@@ -2742,15 +2742,7 @@ open class FileManager:
     public func uniffiClonePointer() -> UnsafeMutableRawPointer {
         return try! rustCall { uniffi_mp_sdk_ffi_fn_clone_filemanager(self.pointer, $0) }
     }
-public convenience init(fileClient: FileClient)throws  {
-    let pointer =
-        try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_constructor_filemanager_new(
-        FfiConverterTypeFileClient.lower(fileClient),$0
-    )
-}
-    self.init(unsafeFromRawPointer: pointer)
-}
+    // No primary constructor declared for this class.
 
     deinit {
         guard let pointer = pointer else {
@@ -2761,6 +2753,21 @@ public convenience init(fileClient: FileClient)throws  {
     }
 
     
+public static func create(fileClient: FileClient)async throws  -> FileManager {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_constructor_filemanager_create(FfiConverterTypeFileClient.lower(fileClient)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_pointer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_pointer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_pointer,
+            liftFunc: FfiConverterTypeFileManager.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
+}
+
 
     
 open func applyCacheCleanupPolicy()async throws  -> UInt64 {
@@ -8447,7 +8454,7 @@ public protocol SdkClientProtocol : AnyObject {
     
     func getEnabledFeatures()  -> [String]
     
-    func getFileManager() throws  -> FileManager
+    func getFileManager() async throws  -> FileManager
     
     func getHealthStatus() throws  -> [String: String]
     
@@ -8513,6 +8520,8 @@ public protocol SdkClientProtocol : AnyObject {
     
     func subscribeToEvents(eventType: String, callbackId: String) throws 
     
+    func syncP2pMailboxOnce(accountId: Int64, deviceId: Int64, limit: Int32, nowMs: UInt64) throws  -> P2pMailboxSyncSummary
+
     func testConnectivity() throws 
     
     func triggerUpdatesSyncOnce() throws 
@@ -8732,11 +8741,21 @@ open func getEnabledFeatures() -> [String] {
 })
 }
     
-open func getFileManager()throws  -> FileManager {
-    return try  FfiConverterTypeFileManager.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_sdkclient_get_file_manager(self.uniffiClonePointer(),$0
-    )
-})
+open func getFileManager()async throws  -> FileManager {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_sdkclient_get_file_manager(
+                    self.uniffiClonePointer()
+
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_pointer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_pointer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_pointer,
+            liftFunc: FfiConverterTypeFileManager.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
 open func getHealthStatus()throws  -> [String: String] {
@@ -8966,6 +8985,17 @@ open func subscribeToEvents(eventType: String, callbackId: String)throws  {try r
 }
 }
     
+open func syncP2pMailboxOnce(accountId: Int64, deviceId: Int64, limit: Int32, nowMs: UInt64)throws  -> P2pMailboxSyncSummary {
+    return try  FfiConverterTypeP2pMailboxSyncSummary.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
+    uniffi_mp_sdk_ffi_fn_method_sdkclient_sync_p2p_mailbox_once(self.uniffiClonePointer(),
+        FfiConverterInt64.lower(accountId),
+        FfiConverterInt64.lower(deviceId),
+        FfiConverterInt32.lower(limit),
+        FfiConverterUInt64.lower(nowMs),$0
+    )
+})
+}
+
 open func testConnectivity()throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
     uniffi_mp_sdk_ffi_fn_method_sdkclient_test_connectivity(self.uniffiClonePointer(),$0
     )
@@ -15613,7 +15643,7 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_enabled_features() != 57908) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_file_manager() != 55181) {
+    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_file_manager() != 29560) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_health_status() != 43053) {
@@ -15745,7 +15775,7 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_constructor_fileclient_new() != 24000) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_constructor_filemanager_new() != 38920) {
+    if (uniffi_mp_sdk_ffi_checksum_constructor_filemanager_create() != 25480) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_constructor_imclient_from_platform() != 56064) {

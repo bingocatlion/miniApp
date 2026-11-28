@@ -33,8 +33,8 @@ struct ContentView: View {
                 .padding()
             }
             .navigationTitle("Owl SDK Demo")
-            .onAppear {
-                viewModel.initializeSDK()
+            .task {
+                await viewModel.initializeSDK()
                 viewModel.runNativeVideoExampleSmokeIfRequested()
                 viewModel.runSdkFfmpegVideoSmokeIfRequested()
                 viewModel.runExampleMediaSmokeIfRequested()
@@ -272,7 +272,7 @@ struct MessagingSection: View {
                 }
 
                 Button("Start Auto Discovery") {
-                    viewModel.rebuildP2pMessagingClient()
+                    Task { await viewModel.rebuildP2pMessagingClient() }
                 }
                 .buttonStyle(.bordered)
             }
@@ -289,7 +289,7 @@ struct MessagingSection: View {
                     if viewModel.isConnected {
                         viewModel.disconnect()
                     } else {
-                        viewModel.connect()
+                        Task { await viewModel.connect() }
                     }
                 }
                 .buttonStyle(.bordered)
@@ -605,12 +605,12 @@ struct NativeMediaSection: View {
                 .buttonStyle(.borderedProminent)
 
                 Button("Run SDK FFmpeg Compression") {
-                    viewModel.runSdkFfmpegVideoCompressionDemo()
+                    Task { await viewModel.runSdkFfmpegVideoCompressionDemo() }
                 }
                 .buttonStyle(.borderedProminent)
 
                 Button("Run SDK FFmpeg Transcode") {
-                    viewModel.runSdkFfmpegVideoTranscodeDemo()
+                    Task { await viewModel.runSdkFfmpegVideoTranscodeDemo() }
                 }
                 .buttonStyle(.borderedProminent)
 

@@ -2139,7 +2139,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_file_manager_new(
         Err(_) => return ptr::null_mut(),
     };
 
-    match FileManager::new(client) {
+    match futures::executor::block_on(FileManager::create(client)) {
         Ok(manager) => {
             let _ = Box::from_raw(file_client as *mut Arc<FileClient>);
             Box::into_raw(Box::new(Arc::new(manager))) as *mut FileManager

@@ -37,7 +37,7 @@ class MpSdkInstrumentationTest {
     }
 
     @Test
-    fun testSDKInitializationWithAndroidContext() {
+    fun testSDKInitializationWithAndroidContext() = runBlocking {
         val config =
             testSdkConfig(
                 storagePath = context.filesDir.absolutePath,
@@ -56,12 +56,12 @@ class MpSdkInstrumentationTest {
     }
 
     @Test
-    fun testFileManagerUsesCurrentGeneratedConstructors() = runBlocking {
+    fun testFileManagerUsesCurrentGeneratedFactory() = runBlocking {
         val authManager = AuthManager("https://api.example.com")
         assertNotNull(authManager)
 
         val fileClient = FileClient("https://api.example.com", authManager)
-        val fileManager = FileManager(fileClient)
+        val fileManager = FileManager.create(fileClient)
         assertNotNull(fileManager)
 
         assertEquals(0UL, fileManager.getCacheSize())

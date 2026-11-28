@@ -90,7 +90,7 @@ try authManager.logout()
 
 ```swift
 let fileClient = try FileClient(apiEndpoint: "https://your-api-endpoint.com", authManager: authManager)
-let fileManager = try FileManager(fileClient: fileClient)
+let fileManager = try await FileManager.create(fileClient: fileClient)
 
 final class MyProgressListener: ProgressListener {
     func onProgress(current: UInt64, total: UInt64) {

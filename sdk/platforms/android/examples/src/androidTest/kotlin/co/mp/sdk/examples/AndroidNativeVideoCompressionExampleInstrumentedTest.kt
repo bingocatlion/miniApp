@@ -123,7 +123,7 @@ class AndroidNativeVideoCompressionExampleInstrumentedTest {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val authManager = AuthManager("https://api.example.com")
         val fileClient = FileClient("https://api.example.com", authManager)
-        val manager = FileManager(fileClient)
+        val manager = FileManager.create(fileClient)
         try {
             val capabilities = MpMediaEngineCapabilities.fromJson(manager.ffmpegProbeJson())
             assertTrue(capabilities.unavailableReason, capabilities.canDecodeWebmVp9)
@@ -156,7 +156,7 @@ class AndroidNativeVideoCompressionExampleInstrumentedTest {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val authManager = AuthManager("https://api.example.com")
         val fileClient = FileClient("https://api.example.com", authManager)
-        val manager = FileManager(fileClient)
+        val manager = FileManager.create(fileClient)
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         try {
             val localWebm = File(context.cacheDir, "WEBM_AgADLT8AAgiT0Uk.webm")

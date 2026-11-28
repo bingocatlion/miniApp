@@ -1655,33 +1655,29 @@ impl SdkClient {
 
     /// Get the authentication manager
     pub fn get_auth_manager(&self) -> FfiResult<Arc<crate::auth::AuthManager>> {
-        let runtime = self.runtime.clone();
-        let inner = self.inner.clone();
-
-        self.executor().block_on(async move {
-            let inner_guard = inner.read().await;
-            let client = inner_guard.as_ref().ok_or(core::SdkError::NotInitialized)?;
-
-            let auth_manager = client.auth_manager()?.clone();
-
-            // Create FFI wrapper with proper initialization
-            let ffi_auth = crate::auth::AuthManager::from_core_on_runtime(auth_manager, runtime);
-
-            Ok(Arc::new(ffi_auth))
-        })
+        self.executor().block_on(self.auth_manager_handle())
     }
 
-    /// Get the file manager
-    pub fn get_file_manager(&self) -> FfiResult<Arc<crate::file::FileManager>> {
-        let auth_manager = self.get_auth_manager()?;
-        let api_endpoint = self.executor().block_on(async {
-            let config = self.config.read().await;
-            config.api_endpoint.clone()
-        });
+    /// Retrieves the active instance's authentication handle.
+    async fn auth_manager_handle(&self) -> FfiResult<Arc<crate::auth::AuthManager>> {
+        let inner = self.inner.read().await;
+        let client = inner.as_ref().ok_or(core::SdkError::NotInitialized)?;
+        let auth_manager = client.auth_manager()?.clone();
 
+        Ok(Arc::new(crate::auth::AuthManager::from_core_on_runtime(
+            auth_manager,
+            self.runtime.clone(),
+        )))
+    }
+
+    /// Initializes a file manager using the active SDK instance.
+    pub async fn get_file_manager(&self) -> FfiResult<Arc<crate::file::FileManager>> {
+        let auth_manager = self.auth_manager_handle().await?;
+        let api_endpoint = self.config.read().await.api_endpoint.clone();
         let file_client = crate::file::FileClient::new(api_endpoint, auth_manager)?;
-        let file_manager = crate::file::FileManager::new(Arc::new(file_client))?;
-        Ok(Arc::new(file_manager))
+        crate::file::FileManager::create(Arc::new(file_client))
+            .await
+            .map(Arc::new)
     }
 
     /// Configure the core SDK API runtime with a real protocol websocket transport.
@@ -2616,8 +2612,8 @@ mod tests {
     use std::time::{SystemTime, UNIX_EPOCH};
 
     /// Hosted authentication and files share their SDK's executor across wrapper handles.
-    #[test]
-    fn should_scope_legacy_sdk_authentication_and_files_to_one_instance() {
+    #[tokio::test]
+    async fn should_scope_legacy_sdk_authentication_and_files_to_one_instance() {
         let root = tempfile::tempdir().unwrap();
         let mut config = SdkConfig::default();
         config.allow_placeholder_rpc_transport = true;
@@ -2626,21 +2622,31 @@ mod tests {
         config.storage_path = Some(root.path().join("second").display().to_string());
         let second = SdkClient::new(config);
         assert_ne!(first.executor().id(), second.executor().id());
-        first.initialize().unwrap();
-        second.initialize().unwrap();
-        let auth = first.get_auth_manager().unwrap();
-        let files = first.get_file_manager().unwrap();
+        let (first, second, auth) = tokio::task::spawn_blocking(move || {
+            first.initialize().unwrap();
+            second.initialize().unwrap();
+            let auth = first.get_auth_manager().unwrap();
+            (first, second, auth)
+        })
+        .await
+        .unwrap();
+        let files = first.get_file_manager().await.unwrap();
         assert_eq!(first.executor().id(), auth.executor().id());
         assert_eq!(first.executor().id(), files.executor().id());
 
         let task = first.executor().spawn(std::future::pending::<()>());
-        first.shutdown().unwrap();
-        drop(first);
+        tokio::task::spawn_blocking(move || first.shutdown().unwrap())
+            .await
+            .unwrap();
         drop(auth);
         drop(files);
-        assert!(second.executor().block_on(task).unwrap_err().is_cancelled());
-        assert!(second.is_ready());
-        second.shutdown().unwrap();
+        assert!(task.await.unwrap_err().is_cancelled());
+        tokio::task::spawn_blocking(move || {
+            assert!(second.is_ready());
+            second.shutdown().unwrap();
+        })
+        .await
+        .unwrap();
     }
 
     fn test_local_message(message_id: i64) -> LocalMessage {

@@ -1006,15 +1006,19 @@ impl FileManager {
             .collect())
     }
 
-    /// Create a new file manager (UDL constructor)
-    pub fn new(file_client: Arc<FileClient>) -> FfiResult<Self> {
+    /// Opens the file cache on the owning SDK runtime and returns a file manager.
+    pub async fn create(file_client: Arc<FileClient>) -> FfiResult<Self> {
         let inner_client = file_client.inner().as_ref().clone();
         let runtime = file_client.runtime.clone();
-        let file_manager = runtime
-            .executor()
-            .block_on(CoreFileManager::new(inner_client))?;
+        let result = runtime
+            .run(async move { CoreFileManager::new(inner_client).await })
+            .await?;
+        Ok(Self::from_core(convert_result(result)?, runtime))
+    }
 
-        Ok(Self {
+    /// Wraps an initialized manager using the runtime shared with the file client.
+    fn from_core(file_manager: CoreFileManager, runtime: InstanceRuntime) -> Self {
+        Self {
             runtime,
             inner: Arc::new(file_manager),
             operation_listener: Arc::new(tokio::sync::RwLock::new(None)),
@@ -1026,7 +1030,7 @@ impl FileManager {
             max_concurrent_operations: Arc::new(AtomicU32::new(5)),
             network_state: Arc::new(Mutex::new(NetworkStatsState::default())),
             total_capacity: 1024 * 1024 * 1024,
-        })
+        }
     }
 
     /// Uploads a large file with chunking support.
@@ -2863,24 +2867,24 @@ mod tests {
         assert!(defaults.chunk_size.is_none());
     }
 
-    fn test_file_manager() -> FileManager {
+    /// Creates a file manager in an async test's runtime.
+    async fn test_file_manager() -> FileManager {
         let auth = Arc::new(
-            futures::executor::block_on(crate::auth::AuthManager::create(
-                "http://127.0.0.1:1".to_string(),
-            ))
-            .expect("auth manager"),
+            crate::auth::AuthManager::create("http://127.0.0.1:1".to_owned())
+                .await
+                .expect("auth manager"),
         );
         let file_client =
             Arc::new(FileClient::new("http://127.0.0.1:1".to_string(), auth).expect("file client"));
-        FileManager::new(file_client).expect("file manager")
+        FileManager::create(file_client)
+            .await
+            .expect("file manager")
     }
 
     /// A host task can enqueue and control a queued transfer without blocking Tokio.
     #[tokio::test]
     async fn should_control_file_manager_transfers_from_a_foreign_executor() {
-        let files = tokio::task::spawn_blocking(test_file_manager)
-            .await
-            .unwrap();
+        let files = test_file_manager().await;
         files.pause_all_uploads().await.unwrap();
         let queued = files
             .enqueue_upload_file(vec![1, 2, 3], "queued.bin".into())
@@ -2920,9 +2924,7 @@ mod tests {
     /// File-resource admission and snapshot reads are safe on an async host.
     #[tokio::test]
     async fn should_enqueue_and_read_file_resource_tasks_from_a_foreign_executor() {
-        let files = tokio::task::spawn_blocking(test_file_manager)
-            .await
-            .unwrap();
+        let files = test_file_manager().await;
         files.pause_all_downloads().await.unwrap();
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("queued-resource.bin");
@@ -2961,9 +2963,7 @@ mod tests {
     /// A host task can record, query and remove a file's send history.
     #[tokio::test]
     async fn should_manage_file_send_records_from_a_foreign_executor() {
-        let files = tokio::task::spawn_blocking(test_file_manager)
-            .await
-            .unwrap();
+        let files = test_file_manager().await;
         let file_id = "ffi-send-record".to_owned();
         let record = files
             .record_file_send(
@@ -3015,9 +3015,7 @@ mod tests {
     /// Local bytes and paths can be prepared from a foreign async task.
     #[tokio::test]
     async fn should_prepare_bytes_and_paths_from_a_foreign_executor() {
-        let files = tokio::task::spawn_blocking(test_file_manager)
-            .await
-            .unwrap();
+        let files = test_file_manager().await;
         let directory = tempfile::tempdir().unwrap();
         let source = directory.path().join("source.txt");
         tokio::fs::write(&source, b"from path").await.unwrap();
@@ -3036,17 +3034,19 @@ mod tests {
         }
     }
 
-    #[test]
-    fn ffi_file_runtime_diagnostics_empty_without_file_runtime() {
+    /// A foreign async caller can initialize file handles before transferring data.
+    #[tokio::test]
+    async fn ffi_file_runtime_diagnostics_empty_without_file_runtime() {
         let auth = Arc::new(
-            futures::executor::block_on(crate::auth::AuthManager::create(
-                "http://127.0.0.1:1".to_string(),
-            ))
-            .expect("auth manager"),
+            crate::auth::AuthManager::create("http://127.0.0.1:1".to_owned())
+                .await
+                .expect("auth manager"),
         );
         let file_client =
             Arc::new(FileClient::new("http://127.0.0.1:1".to_string(), auth).expect("file client"));
-        let manager = FileManager::new(file_client.clone()).expect("file manager");
+        let manager = FileManager::create(file_client.clone())
+            .await
+            .expect("file manager");
 
         assert!(file_client
             .drain_file_runtime_diagnostics()
@@ -3232,10 +3232,7 @@ mod tests {
     #[tokio::test]
     async fn should_download_via_file_manager_from_a_foreign_executor() {
         let (client, transport) = file_rpc_fixture().await;
-        let files = tokio::task::spawn_blocking(move || FileManager::new(Arc::new(client)))
-            .await
-            .unwrap()
-            .unwrap();
+        let files = FileManager::create(Arc::new(client)).await.unwrap();
         let directory = tempfile::tempdir().unwrap();
         let direct = directory.path().join("direct.txt");
         let chunked = directory.path().join("chunked.txt");
@@ -3307,10 +3304,7 @@ mod tests {
     #[tokio::test]
     async fn should_upload_via_file_manager_from_a_foreign_executor() {
         let (client, transport) = file_rpc_fixture().await;
-        let files = tokio::task::spawn_blocking(move || FileManager::new(Arc::new(client)))
-            .await
-            .unwrap()
-            .unwrap();
+        let files = FileManager::create(Arc::new(client)).await.unwrap();
         let progress = Arc::new(RecordingTransferProgress::default());
         let metadata = HashMap::from([("source".to_owned(), "compatibility".to_owned())]);
 
@@ -3392,11 +3386,7 @@ mod tests {
         )
         .await
         .unwrap();
-        let mut files = tokio::task::spawn_blocking(move || FileManager::new(Arc::new(client)))
-            .await
-            .unwrap()
-            .unwrap();
-        files.inner = Arc::new(core);
+        let files = FileManager::from_core(core, client.runtime.clone());
         let file_id = "ffi-async-cache-original".to_owned();
         files.download_file(file_id.clone(), None).await.unwrap();
 
@@ -3464,9 +3454,7 @@ mod tests {
     /// Imports, probes and checks decode errors from a foreign async task.
     #[tokio::test]
     async fn should_import_and_probe_media_from_a_foreign_executor() {
-        let files = tokio::task::spawn_blocking(test_file_manager)
-            .await
-            .unwrap();
+        let files = test_file_manager().await;
         let directory = tempfile::tempdir().unwrap();
         let source = directory.path().join("fixture.webm");
         tokio::fs::write(&source, b"placeholder").await.unwrap();
@@ -3522,9 +3510,7 @@ mod tests {
     #[cfg(feature = "ffmpeg-linked")]
     #[tokio::test]
     async fn should_decode_linked_webm_from_a_foreign_executor() {
-        let files = tokio::task::spawn_blocking(test_file_manager)
-            .await
-            .unwrap();
+        let files = test_file_manager().await;
         let directory = tempfile::tempdir().unwrap();
         let source = directory.path().join("preview-vp9.webm");
         tokio::fs::write(
@@ -3626,10 +3612,7 @@ mod tests {
     #[tokio::test]
     async fn should_upload_paths_and_cached_files_from_a_foreign_executor() {
         let (client, transport) = file_rpc_fixture().await;
-        let files = tokio::task::spawn_blocking(move || FileManager::new(Arc::new(client)))
-            .await
-            .unwrap()
-            .unwrap();
+        let files = FileManager::create(Arc::new(client)).await.unwrap();
         let directory = tempfile::tempdir().unwrap();
         let source = directory.path().join("payload.txt");
         tokio::fs::write(&source, b"abc").await.unwrap();
@@ -3664,10 +3647,7 @@ mod tests {
     #[tokio::test]
     async fn should_upload_bytes_and_resolve_usable_file_from_a_foreign_executor() {
         let (client, _) = file_rpc_fixture().await;
-        let files = tokio::task::spawn_blocking(move || FileManager::new(Arc::new(client)))
-            .await
-            .unwrap()
-            .unwrap();
+        let files = FileManager::create(Arc::new(client)).await.unwrap();
         let result = files
             .prepare_and_upload_file_from_bytes_json(
                 b"abc".to_vec(),
@@ -3701,10 +3681,7 @@ mod tests {
     #[tokio::test]
     async fn should_resolve_media_and_validate_video_from_a_foreign_executor() {
         let (client, _) = file_rpc_fixture().await;
-        let files = tokio::task::spawn_blocking(move || FileManager::new(Arc::new(client)))
-            .await
-            .unwrap()
-            .unwrap();
+        let files = FileManager::create(Arc::new(client)).await.unwrap();
         let uploaded = files
             .prepare_and_upload_file_from_bytes_json(
                 b"abc".to_vec(),
@@ -3788,35 +3765,14 @@ mod tests {
         ));
     }
 
-    #[test]
-    fn ffi_file_upload_routes_through_core_file_rpc_without_updates_request() {
-        let auth_endpoint = start_auth_mock_server();
-        let auth = Arc::new(crate::auth::AuthManager::new(auth_endpoint).expect("auth manager"));
-        futures::executor::block_on(auth.login("tester".to_string(), "password".to_string()))
-            .expect("mock login");
-        let file_client =
-            Arc::new(FileClient::new("http://127.0.0.1:1".to_string(), auth).expect("file client"));
-        file_client.set_app_id(1).expect("set app_id");
-        let transport = Arc::new(RecordingFileRpcTransport::new());
-        file_client.executor().block_on(async {
-            file_client
-                .inner()
-                .set_protocol_client(mp_sdk_core::FileProtocolClient::with_transport(
-                    transport.clone(),
-                ))
-                .await;
-            file_client
-                .inner()
-                .set_file_transport_mode(mp_sdk_core::config::FileTransportMode::Rpc)
-                .await;
-        });
-
-        let file_id = futures::executor::block_on(file_client.upload_with_progress(
-            b"abc".to_vec(),
-            "ffi.txt".to_string(),
-            None,
-        ))
-        .expect("ffi upload through core file RPC");
+    /// Checks that the async file binding uses Wire2 file RPC without updates.
+    #[tokio::test]
+    async fn ffi_file_upload_routes_through_core_file_rpc_without_updates_request() {
+        let (file_client, transport) = file_rpc_fixture().await;
+        let file_id = file_client
+            .upload_with_progress(b"abc".to_vec(), "ffi.txt".to_owned(), None)
+            .await
+            .expect("ffi upload through core file RPC");
 
         assert_eq!(file_id, transport.file_id);
         let requests = transport.requests();
@@ -3835,9 +3791,9 @@ mod tests {
         }
     }
 
-    #[test]
-    fn exposes_media_composition_capabilities_through_ffi_wrapper() {
-        let manager = test_file_manager();
+    #[tokio::test]
+    async fn exposes_media_composition_capabilities_through_ffi_wrapper() {
+        let manager = test_file_manager().await;
         let capabilities: serde_json::Value =
             serde_json::from_str(&manager.media_composition_capabilities_json())
                 .expect("capabilities json");
@@ -3848,9 +3804,7 @@ mod tests {
     /// Runs composition through the public binding from a foreign executor.
     #[tokio::test]
     async fn media_composition_alias_routes_to_core_media_task_api() {
-        let manager = tokio::task::spawn_blocking(test_file_manager)
-            .await
-            .unwrap();
+        let manager = test_file_manager().await;
         let request = serde_json::json!({
             "op": "compose",
             "output": {
@@ -3917,8 +3871,8 @@ mod tests {
     /// Reports progress and completes a native composition through the binding.
     #[tokio::test]
     async fn platform_media_composition_processor_registration_routes_force_native_requests() {
-        let manager = tokio::task::spawn_blocking(|| {
-            let manager = test_file_manager();
+        let manager = test_file_manager().await;
+        let manager = tokio::task::spawn_blocking(move || {
             manager.set_platform_media_composition_processor(Some(Arc::new(
                 MockFfiCompositionProcessor,
             )));
@@ -3988,9 +3942,7 @@ mod tests {
         use std::time::Duration;
         use tokio::sync::Notify;
 
-        let manager = tokio::task::spawn_blocking(test_file_manager)
-            .await
-            .unwrap();
+        let manager = test_file_manager().await;
         let started = Arc::new(Notify::new());
         let finished = Arc::new(Notify::new());
         let (release, proceed) = mpsc::channel();
