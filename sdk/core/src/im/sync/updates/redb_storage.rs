@@ -3570,10 +3570,10 @@ mod tests {
             ..first_state
         };
         assert!(reopened
-            .try_commit_batch(&mut super::super::envelope_reset::ResetInboxPosition {
-                scope: &first,
+            .try_commit_owned_batch(Box::new(super::super::envelope_reset::ResetInboxPosition {
+                scope: first.clone(),
                 cursor: reset_cursor,
-            })
+            }))
             .await
             .unwrap());
         drop(reopened);

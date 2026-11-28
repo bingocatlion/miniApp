@@ -871,7 +871,9 @@ mod tests {
         let mut in_flight =
             HistoryBatch::new(&scope, &query, page, HistoryRevision::default()).unwrap();
         assert!(store
-            .try_commit_batch(&mut InvalidateCache { scope: &scope })
+            .try_commit_owned_batch(Box::new(InvalidateCache {
+                scope: scope.clone()
+            }))
             .await
             .unwrap());
         store

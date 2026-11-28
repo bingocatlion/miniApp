@@ -203,6 +203,13 @@ struct PendingInboxGap {
     retry_index: usize,
 }
 
+impl PendingInboxGap {
+    /// Checks the identity and physical link that observed the gap.
+    fn matches(&self, scope: &EnvelopeSyncScope, session: &SessionHandle) -> bool {
+        self.scope == *scope && Arc::ptr_eq(&self.session.send_lock, &session.send_lock)
+    }
+}
+
 /// Remembers delivery guard failures for one link without retaining its session keys.
 struct InboxDeliveryRejection {
     link: Arc<futures::lock::Mutex<()>>,
@@ -222,7 +229,7 @@ pub struct UpdatesSyncManager {
     account_commit: Arc<tokio::sync::Mutex<()>>,
 
     /// Scope of the account cursor currently loaded in the state machine.
-    loaded_envelope_scope: Mutex<Option<EnvelopeSyncScope>>,
+    loaded_envelope_scope: Arc<Mutex<Option<EnvelopeSyncScope>>>,
 
     /// 复用现有 RPC 机制
     rpc: Arc<dyn SessionRpcTransport>,
@@ -237,25 +244,25 @@ pub struct UpdatesSyncManager {
     dialog_continuation_scope: Mutex<Option<Arc<EnvelopeSyncScope>>>,
 
     /// Scoped to the receiving link so reconnecting cannot inherit an old page floor.
-    observed_dialog_positions: Mutex<Option<ObservedDialogPositions>>,
+    observed_dialog_positions: Arc<Mutex<Option<ObservedDialogPositions>>>,
 
     /// Serializes threshold and timed confirmations without delaying the wire reader.
     inbox_confirmation_run: tokio::sync::Mutex<()>,
 
     /// One pending confirmation, replaced when a new authenticated link completes its difference.
-    pending_inbox_confirmation: Mutex<Option<PendingInboxConfirmation>>,
+    pending_inbox_confirmation: Arc<Mutex<Option<PendingInboxConfirmation>>>,
 
     /// A second delivery guard failure pauses confirmation for this link.
     inbox_delivery_rejection: Mutex<Option<InboxDeliveryRejection>>,
 
     /// The authenticated link whose baseline and first difference are committed.
-    live_inbox_link: Mutex<Option<LiveInboxLink>>,
+    live_inbox_link: Arc<Mutex<Option<LiveInboxLink>>>,
 
     /// Coalesces live QTS gaps on the authenticated device without blocking PTS or SEQ.
-    pending_inbox_gap: Mutex<Option<PendingInboxGap>>,
+    pending_inbox_gap: Arc<Mutex<Option<PendingInboxGap>>>,
 
     /// The recovery status of the link that has already corrected its device position.
-    inbox_position_recovery: Mutex<Option<InboxPositionRecovery>>,
+    inbox_position_recovery: Arc<Mutex<Option<InboxPositionRecovery>>>,
 
     /// 是否正在执行 TooLong 重建
     is_rebuilding: Arc<AtomicBool>,
@@ -465,18 +472,18 @@ impl UpdatesSyncManager {
             state_machine: Arc::new(Mutex::new(UpdateStateMachine::new())),
             storage,
             account_commit: Arc::new(tokio::sync::Mutex::new(())),
-            loaded_envelope_scope: Mutex::new(None),
+            loaded_envelope_scope: Arc::new(Mutex::new(None)),
             rpc,
             difference_run: tokio::sync::Mutex::new(()),
             account_sync_rpc: tokio::sync::Mutex::new(()),
             dialog_continuation_scope: Mutex::new(None),
             inbox_confirmation_run: tokio::sync::Mutex::new(()),
-            pending_inbox_confirmation: Mutex::new(None),
+            pending_inbox_confirmation: Arc::new(Mutex::new(None)),
             inbox_delivery_rejection: Mutex::new(None),
-            live_inbox_link: Mutex::new(None),
-            observed_dialog_positions: Mutex::new(None),
-            pending_inbox_gap: Mutex::new(None),
-            inbox_position_recovery: Mutex::new(None),
+            live_inbox_link: Arc::new(Mutex::new(None)),
+            observed_dialog_positions: Arc::new(Mutex::new(None)),
+            pending_inbox_gap: Arc::new(Mutex::new(None)),
+            inbox_position_recovery: Arc::new(Mutex::new(None)),
             is_rebuilding: Arc::new(AtomicBool::new(false)),
             pending_queue: Arc::new(Mutex::new(PendingUpdateQueue::with_limit(
                 config.max_pending_updates,
@@ -718,12 +725,12 @@ impl UpdatesSyncManager {
                             SdkError::StorageError("missing Wire2 rebuild cursor".into())
                         })?
                         .qts;
-                    let mut batch = SaveBaseline {
-                        scope,
+                    let batch = SaveBaseline {
+                        scope: scope.clone(),
                         generation: waiting.generation,
                         cursor: state,
                     };
-                    if !self.storage.try_commit_batch(&mut batch).await? {
+                    if !self.storage.try_commit_owned_batch(Box::new(batch)).await? {
                         return Err(SdkError::Config(
                             "Wire2 cache recovery requires atomic storage".into(),
                         ));
@@ -751,24 +758,35 @@ impl UpdatesSyncManager {
         requested: UpdatesStateSnapshot,
     ) -> Result<bool, SdkError> {
         {
-            let _commit = self.account_commit.lock().await;
+            let commit = Arc::new(self.account_commit.clone().lock_owned().await);
             if self.active_envelope_scope()?.as_ref() != Some(scope) {
                 return Err(SdkError::OperationCancelled);
             }
             if has_new_account_positions(requested, self.state_machine.lock().state()) {
                 return Ok(false);
             }
-            if !self
-                .storage
-                .try_commit_batch(&mut InvalidateCache { scope })
-                .await?
+            let loaded_scope = self.loaded_envelope_scope.clone();
+            let observed_positions = self.observed_dialog_positions.clone();
+            let worker_commit = commit.clone();
+            let on_commit = move || {
+                *loaded_scope.lock() = None;
+                *observed_positions.lock() = None;
+                drop(worker_commit);
+            };
+            if commit_owned_batch_then(
+                self.storage.as_ref(),
+                InvalidateCache {
+                    scope: scope.clone(),
+                },
+                on_commit,
+            )
+            .await?
+            .is_none()
             {
                 return Err(SdkError::Config(
                     "Wire2 cache recovery requires atomic storage".into(),
                 ));
             }
-            *self.loaded_envelope_scope.lock() = None;
-            *self.observed_dialog_positions.lock() = None;
         }
         debug!(app_id = scope.app_id, "invalidated scoped Wire2 history");
         self.emit_update(SdkUpdate::HistoryInvalidated {
@@ -1684,7 +1702,7 @@ impl UpdatesSyncManager {
         server_qts: i64,
         source: InboxResetSource,
     ) -> Result<Option<SdkUpdate>, SdkError> {
-        let account_commit = self.account_commit.lock().await;
+        let account_commit = Arc::new(self.account_commit.clone().lock_owned().await);
         self.check_transport_scope(Some(scope))?;
         if !self.is_wire2_session_current(session) {
             return Ok(None);
@@ -1724,38 +1742,59 @@ impl UpdatesSyncManager {
             qts: server_qts,
             ..before
         };
-        let mut reset = ResetInboxPosition {
-            scope,
+        let reset = ResetInboxPosition {
+            scope: scope.clone(),
             cursor: self.account_state_for_storage(cursor),
         };
-        if !self.storage.try_commit_batch(&mut reset).await? {
+        let state_machine = self.state_machine.clone();
+        let recovery = self.inbox_position_recovery.clone();
+        let pending_confirmation = self.pending_inbox_confirmation.clone();
+        let pending_gap = self.pending_inbox_gap.clone();
+        let live_link = self.live_inbox_link.clone();
+        let scope = scope.clone();
+        let session = session.clone();
+        let worker_commit = account_commit.clone();
+        let on_commit = move || {
+            state_machine.lock().restore_account_state(cursor);
+            *recovery.lock() = Some(InboxPositionRecovery {
+                link: Arc::clone(&session.send_lock),
+                halted: false,
+            });
+            {
+                let mut pending = pending_confirmation.lock();
+                if pending.as_ref().is_some_and(|pending| {
+                    pending.scope == scope
+                        && Arc::ptr_eq(&pending.session.send_lock, &session.send_lock)
+                }) {
+                    *pending = None;
+                }
+            }
+            {
+                let mut gap = pending_gap.lock();
+                if gap
+                    .as_ref()
+                    .is_some_and(|gap| gap.matches(&scope, &session))
+                {
+                    *gap = None;
+                }
+            }
+            if let Some(live) = live_link
+                .lock()
+                .as_mut()
+                .filter(|live| live.matches(&scope, &session))
+            {
+                live.buffered_positions.clear();
+                live.reading_inbox = matches!(source, InboxResetSource::LiveRead);
+            }
+            drop(worker_commit);
+        };
+        if commit_owned_batch_then(self.storage.as_ref(), reset, on_commit)
+            .await?
+            .is_none()
+        {
             return Err(SdkError::StorageError(
                 "Wire2 inbox reset requires atomic updates storage".into(),
             ));
-        }
-        self.state_machine.lock().restore_account_state(cursor);
-        *self.inbox_position_recovery.lock() = Some(InboxPositionRecovery {
-            link: Arc::clone(&session.send_lock),
-            halted: false,
-        });
-        {
-            let mut pending = self.pending_inbox_confirmation.lock();
-            if pending.as_ref().is_some_and(|pending| {
-                pending.scope == *scope
-                    && Arc::ptr_eq(&pending.session.send_lock, &session.send_lock)
-            }) {
-                *pending = None;
-            }
-        }
-        self.clear_covered_inbox_gap(scope, session, None);
-        if let Some(live) = self
-            .live_inbox_link
-            .lock()
-            .as_mut()
-            .filter(|live| live.matches(scope, session))
-        {
-            live.buffered_positions.clear();
-            live.reading_inbox = matches!(source, InboxResetSource::LiveRead);
         }
         debug!(
             previous_qts = before.qts,
@@ -2090,8 +2129,7 @@ impl UpdatesSyncManager {
     ) {
         let mut gap = self.pending_inbox_gap.lock();
         if gap.as_ref().is_some_and(|pending| {
-            pending.scope == *scope
-                && Arc::ptr_eq(&pending.session.send_lock, &session.send_lock)
+            pending.matches(scope, session)
                 && covered_qts.is_none_or(|covered| pending.target_qts <= covered)
         }) {
             *gap = None;
@@ -2149,7 +2187,7 @@ impl UpdatesSyncManager {
         gap: &PendingInboxGap,
         replay: bool,
     ) -> Result<(), SdkError> {
-        let account_commit = self.account_commit.lock().await;
+        let account_commit = Arc::new(self.account_commit.clone().lock_owned().await);
         if !self.is_live_inbox_link(&gap.scope, &gap.session) {
             return Ok(());
         }
@@ -2176,7 +2214,7 @@ impl UpdatesSyncManager {
             return Ok(());
         }
         let first_commit = self
-            .store_live_inbox_position(&gap.scope, before, qts)
+            .store_live_inbox_position(&gap.scope, before, qts, &account_commit)
             .await?;
         self.save_live_inbox_buffer(&gap.scope, &gap.session, buffered, qts, first_commit);
         drop(account_commit);
@@ -2200,7 +2238,7 @@ impl UpdatesSyncManager {
         gap: &PendingInboxGap,
         page: &MessagesGetInboxResponse,
     ) -> Result<(), SdkError> {
-        let account_commit = self.account_commit.lock().await;
+        let account_commit = Arc::new(self.account_commit.clone().lock_owned().await);
         self.check_transport_scope(Some(&gap.scope))?;
         if !self.is_live_inbox_link(&gap.scope, &gap.session) {
             return Err(SdkError::NotConnected("Wire2 inbox link changed".into()));
@@ -2221,7 +2259,7 @@ impl UpdatesSyncManager {
         .ok_or_else(|| SdkError::Serialization("unsupported Wire2 device inbox entry".into()))?;
         let qts = page.covered_qts;
         let first_commit = self
-            .store_live_inbox_position(&gap.scope, before, qts)
+            .store_live_inbox_position(&gap.scope, before, qts, &account_commit)
             .await?;
         if let Some(live) = self
             .live_inbox_link
@@ -2259,9 +2297,10 @@ impl UpdatesSyncManager {
         scope: &EnvelopeSyncScope,
         before: UpdatesStateSnapshot,
         qts: i64,
+        account_commit: &Arc<tokio::sync::OwnedMutexGuard<()>>,
     ) -> Result<Instant, SdkError> {
         let cursor = UpdatesStateSnapshot { qts, ..before };
-        let mut batch = EnvelopePushBatch {
+        let batch = EnvelopePushBatch {
             account_updates: Vec::new(),
             state_entries: Vec::new(),
             scope: scope.clone(),
@@ -2270,12 +2309,17 @@ impl UpdatesSyncManager {
             inbox_ack_baseline: Some(before.qts),
             events: None,
         };
-        if !self.storage.try_commit_batch(&mut batch).await? {
+        let mut next = self.state_machine.lock().clone();
+        next.restore_account_state(cursor);
+        let on_commit = self.publish_state_on_commit(account_commit.clone(), next);
+        if commit_owned_batch_then(self.storage.as_ref(), batch, on_commit)
+            .await?
+            .is_none()
+        {
             return Err(SdkError::InternalError(
                 "Wire2 device inbox requires atomic updates storage".into(),
             ));
         }
-        self.state_machine.lock().restore_account_state(cursor);
         Ok(Instant::now())
     }
 
@@ -5005,6 +5049,158 @@ pub(super) mod tests {
             .expect("short chat message should persist"));
         assert!(listener.has_new_message(2, 9909, 456));
         assert!(listener.has_dialog_updated(2, 9909, 456));
+    }
+
+    /// Publishes inbox QTS and preserves its ack baseline if the storage waiter is cancelled.
+    #[tokio::test]
+    async fn should_publish_the_committed_wire2_inbox_position_before_the_waiter_resumes() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("updates.db");
+        let storage =
+            Arc::new(RusqliteUpdatesStorage::open_with_app_id(path.to_str().unwrap(), 91).unwrap());
+        let mut rpc = MockRpcTransport::with_responses(Vec::new());
+        rpc.envelope_v2 = true;
+        let scope = rpc.envelope_sync_scope().unwrap();
+        let manager =
+            UpdatesSyncManager::new(storage.clone(), Arc::new(rpc), UpdatesConfig::default());
+        storage
+            .save_envelope_sync_state(
+                &scope,
+                &LocalUpdatesState {
+                    app_id: 91,
+                    pts: 8,
+                    seq: 3,
+                    date: 123,
+                    qts: 2,
+                },
+            )
+            .await
+            .unwrap();
+        manager.ensure_transport_cursor().await.unwrap();
+        let before = manager.state_snapshot();
+        let writer = rusqlite::Connection::open(path).unwrap();
+        writer.execute_batch("BEGIN IMMEDIATE").unwrap();
+        let (release, wait) = std::sync::mpsc::channel();
+        let holder = std::thread::spawn(move || {
+            let _ = wait.recv_timeout(Duration::from_secs(2));
+            writer.execute_batch("ROLLBACK").unwrap();
+        });
+
+        let permit = Arc::new(manager.account_commit.clone().lock_owned().await);
+        let mut write = Box::pin(manager.store_live_inbox_position(&scope, before, 6, &permit));
+        assert!(
+            futures::poll!(write.as_mut()).is_pending(),
+            "inbox cursor write waited for SQLite on the async executor"
+        );
+        release.send(()).unwrap();
+        let durable = storage
+            .get_envelope_sync_state(&scope)
+            .await
+            .unwrap()
+            .unwrap();
+        holder.join().unwrap();
+        assert_eq!((durable.pts, durable.seq, durable.qts), (8, 3, 6));
+        drop(write);
+        drop(permit);
+        assert_eq!(manager.state_snapshot().qts, 6);
+        assert_eq!(
+            storage.get_envelope_acked_qts(&scope).await.unwrap(),
+            Some(2)
+        );
+    }
+
+    /// A durable cache reset must leave the next sync ready to establish a new baseline.
+    #[tokio::test]
+    async fn should_reload_the_wire2_baseline_after_a_committed_reset_is_abandoned() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("updates.db");
+        let storage =
+            Arc::new(RusqliteUpdatesStorage::open_with_app_id(path.to_str().unwrap(), 91).unwrap());
+        let mut rpc = MockRpcTransport::with_response(
+            UpdatesGetStateResponse {
+                result: Some(UpdatesState {
+                    kind: Some(updates_state::Kind::UpdatesState(UpdatesStateCtor {
+                        has_im_state: true,
+                        ..Default::default()
+                    })),
+                }),
+                sync_state: Some(SyncState {
+                    pts: 12,
+                    seq: 6,
+                    date: 124,
+                    qts: 4,
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }
+            .encode_to_vec(),
+        );
+        rpc.envelope_v2 = true;
+        let scope = rpc.envelope_sync_scope().unwrap();
+        let manager =
+            UpdatesSyncManager::new(storage.clone(), Arc::new(rpc), UpdatesConfig::default());
+        storage
+            .save_envelope_sync_state(
+                &scope,
+                &LocalUpdatesState {
+                    app_id: 91,
+                    pts: 8,
+                    seq: 3,
+                    date: 123,
+                    qts: 2,
+                },
+            )
+            .await
+            .unwrap();
+        manager.ensure_transport_cursor().await.unwrap();
+        let before = manager.state_snapshot();
+        *manager.observed_dialog_positions.lock() = Some(super::ObservedDialogPositions {
+            scope: scope.clone(),
+            link: Arc::new(futures::lock::Mutex::new(())),
+            pts: 8,
+            seq: 3,
+        });
+
+        let writer = rusqlite::Connection::open(path).unwrap();
+        writer.execute_batch("BEGIN IMMEDIATE").unwrap();
+        let (release, wait) = std::sync::mpsc::channel();
+        let holder = std::thread::spawn(move || {
+            let _ = wait.recv_timeout(Duration::from_secs(2));
+            writer.execute_batch("ROLLBACK").unwrap();
+        });
+        let mut reset = Box::pin(manager.restart_envelope_sync(&scope, before));
+        assert!(
+            futures::poll!(reset.as_mut()).is_pending(),
+            "cache reset waited for SQLite on the async executor"
+        );
+        release.send(()).unwrap();
+        let progress = storage
+            .get_envelope_dialog_record(&scope, super::dialog_snapshot::PROGRESS_KEY)
+            .await
+            .unwrap()
+            .unwrap();
+        holder.join().unwrap();
+        assert_eq!(
+            progress.phase,
+            super::EnvelopeSnapshotPhase::AwaitingBaseline as i32
+        );
+        drop(reset);
+        assert!(manager.loaded_envelope_scope.lock().is_none());
+        assert!(manager.observed_dialog_positions.lock().is_none());
+
+        manager.ensure_transport_cursor().await.unwrap();
+        let cursor = manager.state_snapshot();
+        assert_eq!((cursor.pts, cursor.seq, cursor.qts), (12, 6, 2));
+        let progress = storage
+            .get_envelope_dialog_record(&scope, super::dialog_snapshot::PROGRESS_KEY)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            progress.phase,
+            super::EnvelopeSnapshotPhase::AwaitingSnapshot as i32
+        );
+        assert_eq!(progress.generation, 1);
     }
 
     /// The next difference must start at the durable cursor even if the prior waiter dropped.
