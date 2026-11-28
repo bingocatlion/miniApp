@@ -346,3 +346,8 @@
 
 - 公共入口接入 `mp.ready()`、`mp.env`、`mp.canIUse()` 和 `auth.login`。无票据时 readiness 返回不可用且零桥调用，登录返回 9012。
 - Chrome RED 中公共 `mp.ready()` 未获得账号 appId。GREEN 后 Web 启动器随票据注入规范 `__mpa`，真实 Dimina worker 完成公共握手并转发登录。其余公共模块映射继续在 F7 2.6 跟踪。 [问题记录](../bugfix/BugFix-20261128-public-miniapp-web-account-id.md)
+
+## 2026-11-28 · F7 2.6 认证、Store 和 IM 会话接口
+
+- RED 依次验证公开授权、Store 写入和 IM 会话在显式桩上失败。GREEN 后公开方法转换协议字段，Store 值保持原样，IM 绑定会话 ID，消息发送会生成或沿用调用方提供的消息 ID。
+- 十三项 Vitest 和 QuickJS 公共入口实跑通过。客服和通知暂以共享桥夹具验收，宿主业务处理器继续由宿主集成跟踪。 [调用示例](../../sdk/miniapp-js/README.md)

@@ -38,3 +38,52 @@ it('shares discovery, exposes the launch capability intersection, and forwards p
   expect(extBridge.mock.calls.map(([call]) => call.event)).toEqual(['MPAuth.__hello', 'MPAuth.login'])
   for (const [call] of extBridge.mock.calls) expect(call.data.__mp).toMatchObject({ appId, ticket, v: 1 })
 })
+
+it('forwards public authorization using the approved scope parameter and usable result keys', async () => {
+  const auth = catalog.modules[0].events
+  const extBridge = vi.fn<NonNullable<WxBridge['extBridge']>>(({ event, success }) => {
+    success(auth.find(entry => `${entry.module}.${entry.event}` === event)?.success)
+  })
+  const sdk = createMiniProgramSdk(() => ({
+    getLaunchOptionsSync: () => ({ query: { __mpt: 'test-launch', __mpa: catalog.envelope.appId } }), extBridge,
+  }))
+  await expect(sdk.auth.authorize({ scope: ['openid', 'profile'] })).resolves.toMatchObject({
+    codeVerifier: 'fixture_verifier', grantedScopes: ['openid', 'profile'], expiresIn: 60,
+  })
+  expect(extBridge.mock.calls[1][0]).toMatchObject({ event: 'MPAuth.authorize', data: { scopes: ['openid', 'profile'] } })
+})
+
+it('forwards Store settings without recasing the payload object', async () => {
+  const hello = catalog.modules[0].events.find(event => event.event === '__hello')!.success
+  const extBridge = vi.fn<NonNullable<WxBridge['extBridge']>>(({ event, success }) => {
+    success(event === 'MPAuth.__hello' ? hello : {})
+  })
+  const sdk = createMiniProgramSdk(() => ({ getLaunchOptionsSync: () => ({ query: { __mpa: catalog.envelope.appId, __mpt: 'test-store' } }), extBridge }))
+  const stored = { enabledFlag: true, nestedArray: [{ traceId: 'test' }] }
+  await sdk.store.set('preferences', stored, { ttlSecs: 60 })
+  expect(extBridge.mock.calls[1][0]).toMatchObject({ event: 'MPStore.set', data: { key: 'preferences', ttl_secs: 60 } })
+  expect(extBridge.mock.calls[1][0].data.value).toBe(stored)
+})
+
+it('scopes public IM send and history to the opened session and forwards typed attachment fields', async () => {
+  const im = catalog.modules.find(module => module.module === 'MPIM')!.events
+  const hello = im.find(event => event.event === '__hello')!.success
+  const extBridge = vi.fn<NonNullable<WxBridge['extBridge']>>(({ event, success }) => {
+    success(event === 'MPAuth.__hello' ? { ...hello, capabilities: ['im'] }
+      : im.find(entry => `MPIM.${entry.event}` === event)?.success)
+  })
+  const sdk = createMiniProgramSdk(() => ({ getLaunchOptionsSync: () => ({ query: { __mpa: catalog.envelope.appId, __mpt: 'test-im' } }), extBridge }))
+  const session = await sdk.im.open({ type: 'support' })
+  expect(sdk.canIUse('im.open')).toBe(true)
+  const sent = await session.send({ text: 'Hello', fileId: 'mp_file_fixture' })
+  expect(sent).toMatchObject({ messageId: 'message_fixture' })
+  const sendCall = extBridge.mock.calls[2][0]
+  expect(sendCall.event).toBe('MPIM.send')
+  expect(sendCall.data).toMatchObject({
+    session_id: session.sessionId, client_message_id: expect.stringMatching(/^[\da-f]{8}-[\da-f]{4}-7/),
+    content: { text: 'Hello', file_id: 'mp_file_fixture' },
+  })
+  await expect(session.history()).resolves.toMatchObject({
+    hasMore: false, items: [{ messageId: 'message_fixture', sessionId: session.sessionId }],
+  })
+})

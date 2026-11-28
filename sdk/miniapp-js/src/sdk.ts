@@ -1,6 +1,10 @@
 import { MiniProgramBridge, type WxBridge } from './bridge.js'
 import { record, type Fields } from './case.js'
 import { surfaceDisabled } from './errors.js'
+import { createAuth, createUser } from './auth.js'
+import { reportError } from './compat.js'
+import { createStore } from './store.js'
+import { createIm } from './im.js'
 
 const API_MODULES = {
   auth: 'MPAuth', user: 'MPAuth', file: 'MPFile', media: 'MPMedia', store: 'MPStore',
@@ -65,6 +69,28 @@ export class SdkRuntime {
     return await bridge.invoke(module, event, args) as T
   }
 
+  /** Starts a public listener and lets it be cancelled before the native watch settles. */
+  subscribe(module: MpModule, args: Fields, listener: (payload: Fields) => void): () => void {
+    let active = true
+    let stop: (() => void) | undefined
+    void this.requireBridge(module, 'watch').then(bridge => {
+      if (!active) return
+      return bridge.watch(module, args, packet => {
+        if (!active) return
+        if (packet.type === 'event') listener(packet.payload)
+        else if (packet.type === 'error') reportError(packet.error)
+      })
+    }).then(cancel => {
+      if (active) stop = cancel
+      else cancel?.()
+    }).catch(cause => { if (active) reportError(cause) })
+    return () => {
+      active = false
+      stop?.()
+      stop = undefined
+    }
+  }
+
   /** Validates capability discovery and initializes one bridge. */
   private async initialize(): Promise<MpEnv> {
     try {
@@ -85,6 +111,7 @@ export class SdkRuntime {
 /** Creates one SDK for the current mini-program launch. */
 export function createMiniProgramSdk(getWx: () => WxBridge | undefined, getConfig: () => Fields | undefined = () => undefined) {
   const runtime = new SdkRuntime(getWx, getConfig)
+  const auth = createAuth(runtime)
   const sdk = {
     get env() { return runtime.env },
     /** Initializes the platform environment before app calls. */
@@ -98,10 +125,10 @@ export function createMiniProgramSdk(getWx: () => WxBridge | undefined, getConfi
       return runtime.env.modules.includes(module) && publicMember(sdk, [namespace, ...path])
         && approvedApi(runtime.env, namespace, path)
     },
-    auth: {
-      /** Runs the host's silent OpenID login operation. */
-      login: () => runtime.invoke<{ code: string; codeVerifier: string; expiresIn: number }>('MPAuth', 'login'),
-    },
+    auth,
+    user: createUser(auth),
+    store: createStore(runtime),
+    im: createIm(runtime),
   }
   return sdk
 }

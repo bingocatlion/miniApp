@@ -23,6 +23,7 @@
   - 共享 IM 事件夹具覆盖单通道多监听、重复序号与溢出、自动重建、取消期间的迟到回执及同批首帧。宿主实际发送 9015 仍由 5.6、9.3 跟踪。
 - [ ] 2.6 实现 `index.ts`：`mp.ready()`（无 `__mpt` 不握手、不抛错，`env.available=false`）、`mp.env`、`mp.canIUse`，不可用时全部方法 reject 9012；各模块 facade 只做参数转发；验证：vitest JS-03、JS-07 通过
   - 公共入口、环境发现与 `auth.login` 已接入。Chrome 用实际构建的包验证 Web 握手从 `__mpa` 取得规范 appId。其余模块 facade 继续推进。
+  - `auth`、`user`、`store` 和 `im` 的工单、通知会话及现有群成员操作已接入。共享夹具验证 IM 消息、历史的会话归属，QuickJS 验证包入口到 Store。群会话打开、文件、媒体、请求、P2P 和埋点 facade 继续跟踪。
 - [ ] 2.7 实现 `wx-compat.ts` 骨架：替换七个 wx 方法，`available=false` 回退原实现，非平台 scope 走原 `wx.authorize`；验证：vitest 断言回退路径调用原实现一次且无 `MPAuth.*` 调用
 - [ ] 2.8 体积门禁：核心 ≤ 8 KB gzip、全量 ≤ 18 KB gzip 写入 CI；在包 README 记录用法；验证：CI 体积步骤输出报告并在超限时失败（JS-05）
 

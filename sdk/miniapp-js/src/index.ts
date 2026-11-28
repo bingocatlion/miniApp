@@ -4,8 +4,11 @@ import { createMiniProgramSdk } from './sdk.js'
 
 export { fromWire, toWire } from './case.js'
 export type { Callbacks } from './compat.js'
+export type { Authorization, AuthorizeOptions, AuthorizeResult, LoginResult, Scope, Session, UserInfo } from './auth.js'
 export { MpError, MpErrorCode } from './errors.js'
 export type { MpCapability, MpEnv, MpModule, MpPlatform } from './sdk.js'
+export type { StoreItem, StoreQuery } from './store.js'
+export type { ImConnectionState, ImContent, ImDialog, ImMessage, ImPeer, ImSession } from './im.js'
 
 declare const wx: WxBridge | undefined
 declare const __wxConfig: Fields | undefined

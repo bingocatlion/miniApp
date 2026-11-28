@@ -123,8 +123,8 @@ export class MiniProgramBridge {
   }
 }
 
-/** Generates the non-secret UUIDv7 correlation ID used by the bridge. */
-function requestId(): string {
+/** Generates a non-secret UUIDv7 identifier for a bridge call or operation. */
+export function requestId(): string {
   const bytes = new Uint8Array(16)
   if (typeof crypto !== 'undefined' && crypto?.getRandomValues) {
     crypto.getRandomValues(bytes)

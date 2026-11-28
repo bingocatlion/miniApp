@@ -9,6 +9,11 @@ export interface Callbacks<T> {
   complete?: (result: T | MpError) => void
 }
 
+/** Options that select callback mode by providing at least one callback. */
+export type CallbackMode<T> = Callbacks<T> & (
+  Required<Pick<Callbacks<T>, 'success'>> | Required<Pick<Callbacks<T>, 'fail'>> | Required<Pick<Callbacks<T>, 'complete'>>
+)
+
 /** Runs one operation in Promise mode or wx callback mode. */
 export function promisify<T>(run: () => T | PromiseLike<T>, callbacks?: undefined): Promise<T>
 export function promisify<T>(run: () => T | PromiseLike<T>, callbacks?: Callbacks<T>): Promise<T> | void
