@@ -281,3 +281,4 @@
 | 2026-11-28 | BF-20261128-62 | 原生 Wire2 无法完成文件队列门禁 | Wire2、PostgreSQL 授权策略 | 旧握手夹具未配置设备绑定，策略读路径尝试运行时 DDL | 受限角色读取迁移策略、真实 Wire2 文件 RPC 与 HTTP 队列 | [详情](docs/bugfix/BugFix-20261128-wire2-file-queue-backend.md) |
 | 2026-11-28 | BF-20261128-63 | WASM SDK 库测试编译失败 | SDK 存储布局测试 | 原生目录用例编入浏览器测试目标 | Chrome 库测试与原生目录用例复跑 | [详情](docs/bugfix/BugFix-20261128-sdk-wasm-storage-layout-tests.md) |
 | 2026-11-28 | BF-20261128-64 | SDK 批次无法写入真实分发服务 | 分发路由、PG17、分析 outbox | 分发路由缺失，受限角色也无法首次初始化租户密钥 | SA-07 签名回执、隔离、重传、事务回滚和限流 | [详情](docs/bugfix/BugFix-20261128-dist-events-ingestion.md) |
+| 2026-11-28 | BF-20261128-65 | 本地 ScyllaDB 初始化遗漏版本化 CQL | Compose `scylla-init` | 挂载已迁走的目录，空文件列表返回成功 | Compose 配置、迁移顺序、缺文件和失败退出码 | [详情](docs/bugfix/BugFix-20261128-scylla-compose-migrations.md) |

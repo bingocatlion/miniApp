@@ -517,3 +517,8 @@
 - `POST /v1/dist/events` 接入现有 Host Signature 与每 Host Key 120 RPM 配额。受限 PG17 事务提交批次和分析事件，收件设备号保存为租户 HMAC。
 - 真实 API 的 RED 为 404，接通路由后复现首批密钥初始化 503。GREEN 核对原生 SDK 回执出队、批次与正文上限、租户隔离、重传去重和事务回滚。运行时路由目录已有 `dist.events.batch`。 [验收记录](../bugfix/BugFix-20261128-dist-events-ingestion.md)
 - F7 11.2 的服务端事件核对已在本地 PG17 完成，staging 及四端宿主 E2E 仍待执行。
+
+## 2026-11-28 · F6 9.7 ScyllaDB 初始化前置验证
+
+- 本地 Compose 挂载当前的版本化 CQL。RED 为旧目录不存在，以及缺少迁移仍返回 0。GREEN 核对挂载、空目录拒绝、版本顺序和 CQL 失败传递。
+- 三项新增脚本测试通过。全套 103 项中有两项失败，已在变更前的同一提交复现。Docker Engine socket 超时，平台设备令牌双库验收仍待真库运行。 [修复记录](../bugfix/BugFix-20261128-scylla-compose-migrations.md)

@@ -185,6 +185,7 @@
   - UniFFI `ImClient.fromPlatform` 的在线平台退出已在真实 WSS 验证。原生宿主登记后调用 `on_host_logout`，端点行被解绑且旧句柄不再接受登记。Dart 可通过异步 `ImClient.fromPlatform` 使用宿主签名端口。实际 Dart 与真实 WSS 验证签名失败后重新连接、首次及续期签名、FCM 登记、宿主退出和端点解绑。移动设备宿主、平台 ScyllaDB 和预发继续验收。
   - 平台网关的端点登记 outbox 使用当前平台设备绑定进行核对。真实 WSS 覆盖活跃端点通过后台确认，以及已撤销宿主的待处理端点清理。平台 ScyllaDB 仍待运行时验收。
   - 平台 Wire2 网关选择 ScyllaDB 仓储时，可从现有 `DATABASE_URL` 打开 PostgreSQL 授权池，并复用该池完成宿主推送凭据、审计和数据库探针。生产启动选择通过真实 PG17 合同，ScyllaDB 端点的双库运行时仍待验收。
+  - 修复本地 `scylla-init` 挂载路径及空迁移目录的错误退出。Compose 配置与脚本合同通过，实际双库运行待复验。 [修复记录](../../../docs/bugfix/BugFix-20261128-scylla-compose-migrations.md)
 
 ## 10. P2P 客户端运行态（第 10–13 周，C1）
 

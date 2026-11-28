@@ -23,7 +23,8 @@
 docker compose -f deploy/local/docker-compose.yml up -d --wait                       # postgres redis minio(+init)
 docker compose -f deploy/local/docker-compose.yml --profile search up -d             # + typesense
 docker compose -f deploy/local/docker-compose.yml --profile analytics up -d          # + clickhouse
-docker compose -f deploy/local/docker-compose.yml --profile scylla up -d             # + scylla（仅 scylla-backend）
+docker compose -f deploy/local/docker-compose.yml --profile scylla up -d --wait scylla
+docker compose -f deploy/local/docker-compose.yml --profile scylla run --rm scylla-init
 docker compose -f deploy/local/docker-compose.yml --profile im up -d --wait postgres redis nats
 scripts/local/mp-db.sh up        # compose → mp-migrate bootstrap-local → up → roles.sql → rls.sql → check
 scripts/local/mp-db.sh status | reset | down
@@ -45,6 +46,8 @@ scripts/local/mp-db.sh status | reset | down
 使用带 `redis-cache` 特性的二进制时，可用 `CACHE_BACKEND=redis REDIS_MODE=standalone REDIS_URL=redis://127.0.0.1:26379 mp-server serve` 启用缓存。集群可用 `REDIS_NODES` 指定逗号分隔的种子地址。哨兵使用 `REDIS_SENTINEL_MASTER` 指定主节点名称，默认 `mymaster`，并可用 `REDIS_SENTINEL_NODES` 指定多个哨兵地址。配置错误时进程退出。Redis 断线时就绪检查报告 `checks.redis.status=degraded`，其他必需依赖正常时返回 HTTP 200。恢复连接后的下一次检查报告 `ok`。
 
 平台通知总线默认是进程内的 `MQ_BACKEND=basu`。启用本地 Core NATS 时使用带 `mq-nats` 特性的二进制，并配置 `MQ_BACKEND=nats NATS_URL=nats://127.0.0.1:24222`。NATS 不可达时 `checks.mq.status=degraded`，其他必需依赖正常时 API 仍返回 HTTP 200。恢复连接后返回 `ok`。
+
+`scylla-init` 在节点健康后创建 `SCYLLA_KEYSPACE`（默认 `uak`），随后按版本顺序执行 `crates/mp-server/scylla/migrations` 的 CQL。初始化命令以退出码报告迁移结果。平台 Wire2 使用 ScyllaDB 端点仓储时，仍需配置 PostgreSQL 授权池。 [双库配置](../services/mp-im.md)
 
 `search` profile 默认仅在 `127.0.0.1:28108` 发布 Typesense。用 `TYPESENSE_PORT` 和 `TYPESENSE_API_KEY` 覆盖本地端口与密钥。启动与契约命令见 [本地 Typesense 指南](../../../deploy/README.md#typesense-search-profile)。
 
