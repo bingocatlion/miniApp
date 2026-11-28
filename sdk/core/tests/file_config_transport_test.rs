@@ -714,6 +714,9 @@ async fn should_resume_proxied_upload_using_only_confirmed_parts() {
         .await
         .unwrap();
     assert_eq!(result.unwrap(), "proxy-file");
+    let cache = files.get_metadata("proxy-file").await.unwrap().unwrap();
+    assert_eq!(cache.status, FileStatus::Completed);
+    assert_eq!(std::fs::read(cache.local_path.unwrap()).unwrap(), data);
 }
 
 /// Checks the file bytes and original session of a proxied multipart request.
@@ -745,23 +748,141 @@ async fn receive_proxied_part(listener: &TcpListener, part_number: i32, data: &[
     stream
 }
 
+/// Waiting for local cache bytes leaves a current-thread executor available.
+#[cfg(unix)]
+#[tokio::test]
+async fn should_yield_while_a_completed_native_cache_read_waits() {
+    use std::io::Write;
+
+    // given
+    const FILE_ID: &str = "cache-read";
+    const DATA: &[u8] = b"cached";
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let files = initialized_manager(&listener, root.path()).await;
+    let path = download_plain_cache(&listener, &files, FILE_ID, DATA).await;
+    std::fs::remove_file(&path).unwrap();
+    assert!(std::process::Command::new("mkfifo")
+        .arg(&path)
+        .status()
+        .unwrap()
+        .success());
+    let (ready, opened) = tokio::sync::oneshot::channel();
+    let (release, wait) = std::sync::mpsc::channel();
+    let writer = std::thread::spawn(move || {
+        let mut file = std::fs::OpenOptions::new().write(true).open(path).unwrap();
+        ready.send(()).unwrap();
+        // Let RED finish even if the cache read monopolizes the executor.
+        let _ = wait.recv_timeout(DEADLINE);
+        file.write_all(DATA).unwrap();
+    });
+
+    // when
+    let mut cached = std::pin::pin!(files.download_file(FILE_ID.into(), None, None));
+    tokio::select! {
+        biased;
+        result = &mut cached => panic!("cache read finished before the executor could release its writer: {result:?}"),
+        result = opened => {
+            result.unwrap();
+            release.send(()).unwrap();
+        }
+    }
+
+    // then
+    assert_eq!(
+        tokio::time::timeout(DEADLINE, cached)
+            .await
+            .unwrap()
+            .unwrap(),
+        DATA
+    );
+    writer.join().unwrap();
+}
+
+/// A disk removal error leaves the completed cache registered so cleanup can be retried.
+#[tokio::test]
+async fn should_preserve_metadata_when_cache_cleanup_cannot_remove_content() {
+    // given
+    const FILE_ID: &str = "cache-cleanup";
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let files = initialized_manager(&listener, root.path()).await;
+    let path = download_plain_cache(&listener, &files, FILE_ID, b"cached").await;
+    std::fs::remove_file(&path).unwrap();
+    std::fs::create_dir(&path).unwrap();
+
+    // when
+    let result = files.clean_cache_by_ids(&[FILE_ID.into()]).await;
+
+    // then
+    assert!(matches!(result, Err(SdkError::Io(_))), "{result:?}");
+    let record = files.get_metadata(FILE_ID).await.unwrap().unwrap();
+    assert_eq!(record.status, FileStatus::Completed);
+    assert_eq!(record.local_path.as_deref(), Some(path.as_str()));
+}
+
 /// Initializes the Redb namespace and fetches the configuration from the fixture.
 async fn initialized_manager(listener: &TcpListener, root: &std::path::Path) -> FileManager {
-    std::fs::create_dir(root.join("app_42")).unwrap();
     let files = manager(listener, root);
-    let initialize = reply_to_file_request(
-        listener,
-        "/api/v1/files/fs-config",
-        "200 OK",
-        "",
-        CONFIG.as_bytes(),
-    );
-    let (result, ()) =
-        tokio::time::timeout(DEADLINE, async { tokio::join!(files.init(), initialize) })
-            .await
-            .unwrap();
-    result.unwrap();
+    let initialize = async {
+        reply_to_file_request(
+            listener,
+            "/api/v1/files/fs-config",
+            "200 OK",
+            "",
+            CONFIG.as_bytes(),
+        )
+        .await;
+        Ok(())
+    };
+    tokio::time::timeout(DEADLINE, async {
+        tokio::try_join!(files.init(), initialize)
+    })
+    .await
+    .expect("file manager initialization deadline")
+    .expect("initialize file manager");
     files
+}
+
+/// Downloads a fixture over the public API and returns its registered native cache path.
+async fn download_plain_cache(
+    listener: &TcpListener,
+    files: &FileManager,
+    file_id: &str,
+    data: &[u8],
+) -> String {
+    let end = data.len() - 1;
+    let fixture = async {
+        reply_to_file_request(
+            listener,
+            &format!("/api/v1/files/{file_id}/info"),
+            "200 OK",
+            "",
+            &file_info(file_id, data.len(), "none"),
+        )
+        .await;
+        reply_to_file_request(
+            listener,
+            &format!("/api/v1/file-download/{file_id}?bucket=public&start=0&end={end}"),
+            "206 Partial Content",
+            &format!("Content-Range: bytes 0-{end}/{}\r\n", data.len()),
+            data,
+        )
+        .await;
+    };
+    let (download, ()) = tokio::time::timeout(DEADLINE, async {
+        tokio::join!(files.download_file(file_id.into(), None, None), fixture)
+    })
+    .await
+    .unwrap();
+    assert_eq!(download.unwrap(), data);
+    files
+        .get_metadata(file_id)
+        .await
+        .unwrap()
+        .unwrap()
+        .local_path
+        .unwrap()
 }
 
 /// Produces the metadata envelope for a plaintext or encrypted fixture.

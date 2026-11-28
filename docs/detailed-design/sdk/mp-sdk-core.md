@@ -748,6 +748,8 @@ let bytes = manager.download_file(file_id.to_owned(), encryption_key, None).awai
 
 取消 `FileManager::download_file` 后，可以用同一文件 ID 再次调用，从已登记的缓存偏移继续。同一 `FileManager` 的克隆共享每文件的下载锁，后续调用可读取已完成的缓存。加密文件在明文写入并登记后完成，本地缓存路径随登记更新。解密失败可以用正确密钥重试。
 
+原生 `file_manager::FileManager::init().await` 会创建应用缓存与 Redb 目录。缓存读写和 Redb 检查点经阻塞线程执行，已启动的分片写入可以在取消后完成，恢复调用会等待该文件的检查点。`clean_cache_by_ids` 会在磁盘移除失败时返回 I/O 错误并保留本地元数据，以便宿主重试。
+
 仅需要在内存里管理分片时，可使用 `ResumableDownloader::download_next_chunk().await` 或 `download_all().await`。这两个方法会核对服务端总长度，`get_raw_data` 组装缓存字节。
 
 #### 原生整文件与上传

@@ -48,6 +48,7 @@
   - 整文件下载、普通与预签名上传、分片会话和删除已异步化。回环验证整文件取消、代理上传续传、对象存储认证边界和 ETag 确认。`mp-sdk-core` 两种依赖组合均无 `ureq`。 [回归记录](../../../docs/bugfix/BugFix-20261129-async-file-http-migration.md)
 - [ ] 3.6 文件、sqlite 访问改 `spawn_blocking`，wasm 用 `spawn_local` 与分块 yield；验证 `file_transfer_queue_test`、`rusqlite_storage_tests` 绿
   - `RusqliteSdkStorage` 的打开、迁移和查询已使用阻塞线程。四类文件记录索引在各自实例内串行更新，真实 SQLite 验证锁等待让出与并发后重开。磁盘文件和 IM 专用 SQLite 调用及 WASM 分块继续跟踪。 [回归记录](../../../docs/bugfix/BugFix-20261129-sqlite-async-transfer-index.md)
+  - 原生 `file_manager::FileManager` 的缓存和 Redb 路径已移出异步执行线程。分片写入与检查点一起完成，验收覆盖磁盘等待、失败清理和复用续传。同名的高层 `file::FileManager`、IM 专用 SQLite 及 WASM 分块继续跟踪。 [回归记录](../../../docs/bugfix/BugFix-20261129-native-file-cache-workers.md)
 - [ ] 3.7 `shutdown` 5 秒有界等待并把未完成上传写回持久队列；验证 `should_persist_pending_uploads_when_shutdown` 通过
 - [ ] 3.8 CI 门禁：`grep -R "block_on" sdk/core/src sdk/bindings-*/src` 零命中，命中即失败；验证故意引入 `block_on` 的测试 PR 被拦截
 - [ ] 3.9 debug 构建禁止线程同步等待断言、release 返回 9030；验证 `should_return_9030_when_sync_wait_on_main_thread`（release）通过

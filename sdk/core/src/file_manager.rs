@@ -199,20 +199,39 @@ const FILE_MANAGER_SCHEMA_VERSION: u64 = 1;
 #[cfg(not(target_arch = "wasm32"))]
 pub struct RedbStore {
     db_path: PathBuf,
+    access: Arc<AsyncMutex<()>>,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 impl RedbStore {
+    /// Creates a metadata store for the given app-scoped path.
     pub fn new(path: PathBuf) -> Self {
-        Self { db_path: path }
+        Self {
+            db_path: path,
+            access: Arc::default(),
+        }
     }
 
-    fn open_db(&self) -> Result<redb::Database> {
-        redb::Database::create(&self.db_path)
-            .map_err(|e| SdkError::Io(format!("无法打开数据库: {}", e)))
+    /// Opens redb on a blocking worker and serializes access for this store.
+    async fn with_db<T: Send + 'static>(
+        &self,
+        operation: impl FnOnce(&redb::Database) -> Result<T> + Send + 'static,
+    ) -> Result<T> {
+        // Keep the database gate in the worker so cancellation cannot admit a second writer.
+        let access = self.access.clone().lock_owned().await;
+        let path = self.db_path.clone();
+        tokio::task::spawn_blocking(move || {
+            let _access = access;
+            let db = redb::Database::create(path)
+                .map_err(|error| SdkError::Io(format!("无法打开数据库: {error}")))?;
+            operation(&db)
+        })
+        .await
+        .map_err(|error| SdkError::Io(format!("文件元数据任务失败: {error}")))?
     }
 
-    fn ensure_schema(&self, db: &redb::Database) -> Result<()> {
+    /// Initializes cache metadata tables and the schema version.
+    fn ensure_schema(db: &redb::Database) -> Result<()> {
         let write_txn = db
             .begin_write()
             .map_err(|e| SdkError::Io(format!("无法开启事务: {}", e)))?;
@@ -238,18 +257,9 @@ impl RedbStore {
             .map_err(|e| SdkError::Io(format!("无法提交事务: {}", e)))?;
         Ok(())
     }
-}
 
-#[cfg(not(target_arch = "wasm32"))]
-#[async_trait]
-impl MetadataStore for RedbStore {
-    async fn init(&self) -> Result<()> {
-        let db = self.open_db()?;
-        self.ensure_schema(&db)
-    }
-
-    async fn save(&self, metadata: &LocalFileMetadata) -> Result<()> {
-        let db = self.open_db()?;
+    /// Persists one metadata record within the same worker as the associated file write.
+    fn write_metadata(db: &redb::Database, metadata: &LocalFileMetadata) -> Result<()> {
         let write_txn = db
             .begin_write()
             .map_err(|e| SdkError::Io(format!("无法开启事务: {}", e)))?;
@@ -277,8 +287,8 @@ impl MetadataStore for RedbStore {
         Ok(())
     }
 
-    async fn get(&self, id: &str) -> Result<Option<LocalFileMetadata>> {
-        let db = self.open_db()?;
+    /// Looks up the local key or its assigned server ID.
+    fn read_metadata(db: &redb::Database, id: &str) -> Result<Option<LocalFileMetadata>> {
         let read_txn = db
             .begin_read()
             .map_err(|e| SdkError::Io(format!("无法开启读事务: {}", e)))?;
@@ -319,8 +329,8 @@ impl MetadataStore for RedbStore {
         Ok(None)
     }
 
-    async fn delete(&self, id: &str) -> Result<()> {
-        let db = self.open_db()?;
+    /// Removes one metadata record by its local key.
+    fn remove_metadata(db: &redb::Database, id: &str) -> Result<()> {
         let write_txn = db
             .begin_write()
             .map_err(|e| SdkError::Io(format!("无法开启事务: {}", e)))?;
@@ -341,8 +351,8 @@ impl MetadataStore for RedbStore {
         Ok(())
     }
 
-    async fn list(&self) -> Result<Vec<LocalFileMetadata>> {
-        let db = self.open_db()?;
+    /// Reads all records in the current cache namespace.
+    fn list_metadata(db: &redb::Database) -> Result<Vec<LocalFileMetadata>> {
         let read_txn = db
             .begin_read()
             .map_err(|e| SdkError::Io(format!("无法开启读事务: {}", e)))?;
@@ -367,28 +377,12 @@ impl MetadataStore for RedbStore {
         Ok(list)
     }
 
-    async fn clear(&self) -> Result<()> {
-        // Drop table or iterate delete
-        let db = self.open_db()?;
+    /// Rebuilds the files table and keeps its schema version.
+    fn clear_metadata(db: &redb::Database) -> Result<()> {
         let write_txn = db
             .begin_write()
             .map_err(|e| SdkError::Io(format!("无法开启事务: {}", e)))?;
 
-        {
-            let table = write_txn
-                .open_table(FILE_MANAGER_FILES_TABLE)
-                .map_err(|e| SdkError::Io(format!("无法打开表: {}", e)))?;
-
-            // clear is not directly available on table in older redb versions, checking docs...
-            // assuming we rebuild table or iterate delete. Simple way: delete table
-            // But table define assumes persistence.
-            // Let's iterate delete for safety
-            let len = table.len().unwrap_or(0);
-            if len > 0 {
-                // Not efficient for large tables but works
-                //  Actually, delete_table is on write_txn
-            }
-        }
         write_txn
             .delete_table(FILE_MANAGER_FILES_TABLE)
             .map_err(|e| SdkError::Io(format!("删除表失败: {}", e)))?;
@@ -408,6 +402,38 @@ impl MetadataStore for RedbStore {
             .map_err(|e| SdkError::Io(format!("无法提交事务: {}", e)))?;
 
         Ok(())
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[async_trait]
+impl MetadataStore for RedbStore {
+    async fn init(&self) -> Result<()> {
+        self.with_db(Self::ensure_schema).await
+    }
+
+    async fn save(&self, metadata: &LocalFileMetadata) -> Result<()> {
+        let metadata = metadata.clone();
+        self.with_db(move |db| Self::write_metadata(db, &metadata))
+            .await
+    }
+
+    async fn get(&self, id: &str) -> Result<Option<LocalFileMetadata>> {
+        let id = id.to_owned();
+        self.with_db(move |db| Self::read_metadata(db, &id)).await
+    }
+
+    async fn delete(&self, id: &str) -> Result<()> {
+        let id = id.to_owned();
+        self.with_db(move |db| Self::remove_metadata(db, &id)).await
+    }
+
+    async fn list(&self) -> Result<Vec<LocalFileMetadata>> {
+        self.with_db(Self::list_metadata).await
+    }
+
+    async fn clear(&self) -> Result<()> {
+        self.with_db(Self::clear_metadata).await
     }
 }
 
@@ -576,6 +602,9 @@ pub struct FileManager {
     #[allow(dead_code)]
     config: FileManagerConfig,
     client: FileClient,
+    #[cfg(not(target_arch = "wasm32"))]
+    store: Arc<RedbStore>,
+    #[cfg(target_arch = "wasm32")]
     store: Arc<dyn MetadataStore>,
     upload_semaphore: Arc<Semaphore>,
     download_semaphore: Arc<Semaphore>,
@@ -597,10 +626,176 @@ fn encrypted_block_size(header: &[u8], remaining: i64) -> Option<i64> {
 
 /// Removes an obsolete download cache without changing the committed metadata.
 #[cfg(not(target_arch = "wasm32"))]
-fn remove_download_cache(path: &std::path::Path) {
+fn remove_cache_file(path: &std::path::Path) {
     if let Err(error) = std::fs::remove_file(path) {
-        tracing::warn!(kind = ?error.kind(), "failed to remove obsolete download cache");
+        tracing::warn!(kind = ?error.kind(), "failed to remove obsolete file cache");
     }
+}
+
+/// A pending cache holds the per-file lock through both the write and its redb commit.
+#[cfg(not(target_arch = "wasm32"))]
+struct NativeDownload {
+    _file_lock: tokio::sync::OwnedMutexGuard<()>,
+    file: std::fs::File,
+    path: PathBuf,
+    metadata: LocalFileMetadata,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl NativeDownload {
+    /// Opens the partial file, discards uncommitted bytes, and records the resume offset.
+    fn resume(
+        db: &redb::Database,
+        mut metadata: LocalFileMetadata,
+        path: PathBuf,
+        file_lock: tokio::sync::OwnedMutexGuard<()>,
+    ) -> Result<Self> {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)
+                .map_err(|error| SdkError::Io(format!("创建目录失败: {error}")))?;
+        }
+        let file = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&path)
+            .map_err(|error| SdkError::Io(format!("无法打开文件用于写入: {error}")))?;
+        let file_size = file
+            .metadata()
+            .map_err(|error| SdkError::Io(format!("无法读取缓存长度: {error}")))?
+            .len();
+        let checkpoint = metadata.downloaded_bytes.max(0) as u64;
+        // A short encrypted cache may have lost part of its last block.
+        let resume_at = if file_size < checkpoint && metadata.encrypt_type.requires_encryption() {
+            0
+        } else {
+            file_size.min(checkpoint)
+        };
+        if resume_at > metadata.file_size as u64 {
+            return Err(SdkError::Parse("下载缓存大于服务端文件".into()));
+        }
+        if file_size != resume_at {
+            file.set_len(resume_at)
+                .map_err(|error| SdkError::Io(format!("无法还原已登记的下载偏移: {error}")))?;
+        }
+
+        metadata.local_path = Some(path.to_string_lossy().into_owned());
+        metadata.downloaded_bytes = resume_at as i64;
+        RedbStore::write_metadata(db, &metadata)?;
+        Ok(Self {
+            _file_lock: file_lock,
+            file,
+            path,
+            metadata,
+        })
+    }
+
+    /// Appends one validated range and persists its exact offset before releasing the worker.
+    fn append(mut self, db: &redb::Database, data: &[u8], end_offset: i64) -> Result<Self> {
+        use std::io::Write;
+        self.file
+            .write_all(data)
+            .map_err(|error| SdkError::Io(format!("写入文件失败: {error}")))?;
+        self.metadata.downloaded_bytes = end_offset;
+        self.metadata.last_accessed_at = crate::time::utc_now();
+        RedbStore::write_metadata(db, &self.metadata)?;
+        Ok(self)
+    }
+
+    /// Publishes the result and keeps the previous checkpoint if writing plaintext fails.
+    fn complete(
+        self,
+        db: &redb::Database,
+        cache_dir: &std::path::Path,
+        key: Option<&[u8]>,
+    ) -> Result<Vec<u8>> {
+        let Self {
+            _file_lock,
+            file,
+            path,
+            mut metadata,
+        } = self;
+        drop(file);
+        let raw = std::fs::read(&path)
+            .map_err(|error| SdkError::Io(format!("读取已下载文件失败: {error}")))?;
+        metadata.status = FileStatus::Completed;
+        metadata.downloaded_bytes = metadata.file_size;
+
+        if !metadata.encrypt_type.requires_encryption() {
+            RedbStore::write_metadata(db, &metadata)?;
+            return Ok(raw);
+        }
+
+        let key = key
+            .ok_or_else(|| SdkError::Validation("File is encrypted but no key provided".into()))?;
+        let encryptor = crate::crypto::FileEncryptor::new(metadata.encrypt_type, key)?;
+        let mut decoded = Vec::new();
+        let mut remainder = raw.as_slice();
+        while !remainder.is_empty() {
+            let (encrypted, consumed) = crate::crypto::deserialize_encrypted_with_len(remainder)?;
+            decoded.extend(encryptor.decrypt(&encrypted)?.plaintext);
+            remainder = &remainder[consumed..];
+        }
+
+        let plaintext = cache_dir.join(uuid::Uuid::now_v7().to_string());
+        write_new_cache(&plaintext, &decoded)?;
+        metadata.local_path = Some(plaintext.to_string_lossy().into_owned());
+        if let Err(error) = RedbStore::write_metadata(db, &metadata) {
+            remove_cache_file(&plaintext);
+            return Err(error);
+        }
+        remove_cache_file(&path);
+        Ok(decoded)
+    }
+}
+
+/// Writes a new cache entry, removing a partial file if the write fails.
+#[cfg(not(target_arch = "wasm32"))]
+fn write_new_cache(path: &std::path::Path, bytes: &[u8]) -> Result<()> {
+    use std::io::Write;
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|error| SdkError::Io(format!("创建目录失败: {error}")))?;
+    }
+    let mut file = std::fs::OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .open(path)
+        .map_err(|error| SdkError::Io(format!("创建缓存文件失败: {error}")))?;
+    let result = file.write_all(bytes);
+    drop(file);
+    if let Err(error) = result {
+        remove_cache_file(path);
+        return Err(SdkError::Io(format!("写入缓存文件失败: {error}")));
+    }
+    Ok(())
+}
+
+/// Publishes an upload's final cache path while preserving the original on metadata errors.
+#[cfg(not(target_arch = "wasm32"))]
+fn commit_uploaded_cache(
+    db: &redb::Database,
+    cache_dir: &std::path::Path,
+    mut metadata: LocalFileMetadata,
+) -> Result<()> {
+    let pair = metadata
+        .local_path
+        .as_deref()
+        .zip(metadata.server_file_id.as_deref())
+        .map(|(path, id)| (PathBuf::from(path), cache_dir.join(id)));
+    let Some((source, destination)) = pair else {
+        return RedbStore::write_metadata(db, &metadata);
+    };
+    if std::fs::hard_link(&source, &destination).is_err() {
+        return RedbStore::write_metadata(db, &metadata);
+    }
+
+    metadata.local_path = Some(destination.to_string_lossy().into_owned());
+    if let Err(error) = RedbStore::write_metadata(db, &metadata) {
+        remove_cache_file(&destination);
+        return Err(error);
+    }
+    remove_cache_file(&source);
+    Ok(())
 }
 
 #[cfg(test)]
@@ -672,17 +867,19 @@ impl FileManager {
 
     /// 初始化管理器
     pub async fn init(&self) -> Result<()> {
-        self.store.init().await?;
-
         #[cfg(not(target_arch = "wasm32"))]
         {
-            // Native init logic
-            if !self.config.cache_dir.exists() {
-                std::fs::create_dir_all(&self.config.cache_dir)
-                    .map_err(|e| SdkError::Io(format!("创建缓存目录失败: {}", e)))?;
+            tokio::fs::create_dir_all(&self.config.cache_dir)
+                .await
+                .map_err(|error| SdkError::Io(format!("创建缓存目录失败: {error}")))?;
+            if let Some(parent) = self.config.db_path.parent() {
+                tokio::fs::create_dir_all(parent)
+                    .await
+                    .map_err(|error| SdkError::Io(format!("创建元数据目录失败: {error}")))?;
             }
         }
 
+        self.store.init().await?;
         self.refresh_fs_config().await?;
         Ok(())
     }
@@ -715,22 +912,7 @@ impl FileManager {
             .await
             .map_err(|e| SdkError::Unknown(format!("获取信号量失败: {}", e)))?;
 
-        // 0. 计算 Hash 检查是否已存在或可恢复 (可选优化)
-        // Check if there is a pending upload for this file?
-        // Ideally we need a way to identify "same file".
-        // For now, we assume this is a NEW upload request unless caller provides an ID?
-        // But user asked: "本地上传到哪个分片了 下次用于从上传到的分片继续上传"
-        // This implies if upload_file is called again for same file, it should resume.
-        // But how do we know it's the "same file"?
-        // Usually by (bucket, filename, size, hash).
-        // Let's iterate pending files to find match?
-        // This could be slow. Better to let user pass an ID or just handle "resume_upload(local_id)".
-        // User query: "FileMananger还需进行记录分片上传 本地上传到哪个分片了 下次用于从上传到的分片继续上传"
-        // "FileMananger can provide an init function... upload file...".
-        // If the app restarts, it might call "upload_file" again?
-        // Let's search for "Pending" or "Uploading" files with same (bucket, filename, size).
-        // If found, resume it.
-
+        // Locate the saved multipart state for an interrupted upload.
         let file_size = data.len() as i64;
         let pending_match = {
             let list = self.store.list().await?;
@@ -744,31 +926,11 @@ impl FileManager {
             })
         };
 
-        let mut metadata = if let Some(existing) = pending_match {
-            // Resume existing
-            existing
+        let (mut metadata, data) = if let Some(existing) = pending_match {
+            (existing, data)
         } else {
-            // 1. 生成本地唯一ID (New Upload)
             let local_id = uuid::Uuid::new_v4().to_string();
             let created_at = crate::time::utc_now();
-
-            // 2. 写入本地缓存 (Native only)
-            #[cfg(not(target_arch = "wasm32"))]
-            let local_path = {
-                // Ensure dir exists
-                let path = self.config.cache_dir.join(&local_id);
-                if let Some(parent) = path.parent() {
-                    std::fs::create_dir_all(parent)
-                        .map_err(|e| SdkError::Io(format!("创建目录失败: {}", e)))?;
-                }
-                std::fs::write(&path, &data)
-                    .map_err(|e| SdkError::Io(format!("写入本地缓存失败: {}", e)))?;
-                Some(path.to_string_lossy().to_string())
-            };
-            #[cfg(target_arch = "wasm32")]
-            let local_path: Option<String> = None;
-
-            // 3. 初始元数据
             let content_type = ContentType::from_extension(
                 std::path::Path::new(&filename)
                     .extension()
@@ -777,7 +939,7 @@ impl FileManager {
             );
 
             let metadata = LocalFileMetadata {
-                id: local_id.clone(),
+                id: local_id,
                 server_file_id: None,
                 filename: filename.clone(),
                 file_size,
@@ -785,7 +947,7 @@ impl FileManager {
                 bucket: bucket.clone(),
                 encrypt_type,
                 encryption_key: encryption_key.clone(),
-                local_path: local_path.clone(),
+                local_path: None,
                 chunk_size: Some(crate::file_client::DEFAULT_CHUNK_SIZE),
                 md5: None,
                 uploaded_bytes: 0,
@@ -797,8 +959,27 @@ impl FileManager {
                 upload_id: None,
                 total_parts: None,
             };
-            self.store.save(&metadata).await?;
-            metadata
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                let path = self.config.cache_dir.join(&metadata.id);
+                self.store
+                    .with_db(move |db| {
+                        let mut metadata = metadata;
+                        write_new_cache(&path, &data)?;
+                        metadata.local_path = Some(path.to_string_lossy().into_owned());
+                        if let Err(error) = RedbStore::write_metadata(db, &metadata) {
+                            remove_cache_file(&path);
+                            return Err(error);
+                        }
+                        Ok((metadata, data))
+                    })
+                    .await?
+            }
+            #[cfg(target_arch = "wasm32")]
+            {
+                self.store.save(&metadata).await?;
+                (metadata, data)
+            }
         };
 
         // 4. 执行上传
@@ -960,26 +1141,18 @@ impl FileManager {
             metadata.md5 = Some(result.md5);
         }
 
+        let file_id = metadata.server_file_id.clone().unwrap_or_default();
         #[cfg(not(target_arch = "wasm32"))]
         {
-            // Rename logic
-            if let Some(path_str) = &metadata.local_path {
-                if let Ok(path) = std::path::PathBuf::from(path_str).canonicalize() {
-                    // Try rename
-                    if let Some(fid) = &metadata.server_file_id {
-                        let new_path = self.config.cache_dir.join(fid);
-                        if std::fs::rename(&path, &new_path).is_ok() {
-                            metadata.local_path = Some(new_path.to_string_lossy().to_string());
-                        }
-                    }
-                }
-            }
+            let cache_dir = self.config.cache_dir.clone();
+            self.store
+                .with_db(move |db| commit_uploaded_cache(db, &cache_dir, metadata))
+                .await?;
         }
-
-        // Final save
+        #[cfg(target_arch = "wasm32")]
         self.store.save(&metadata).await?;
 
-        Ok(metadata.server_file_id.unwrap_or_default())
+        Ok(file_id)
     }
 
     /// 下载文件 (支持断点续传)
@@ -990,39 +1163,33 @@ impl FileManager {
         progress_handler: Option<Arc<dyn ProgressHandler>>,
     ) -> Result<Vec<u8>> {
         #[cfg(not(target_arch = "wasm32"))]
-        let _file = self.download_lock(&file_id).lock_owned().await;
+        let file_lock = self.download_lock(&file_id).lock_owned().await;
         let _permit = self
             .download_semaphore
             .acquire()
             .await
             .map_err(|e| SdkError::Unknown(format!("获取信号量失败: {}", e)))?;
 
-        // 1. 检查本地是否有记录
-        // 如果文件完整，直接返回
-        if let Ok(Some(meta)) = self.store.get(&file_id).await {
-            if meta.status == FileStatus::Completed {
-                #[cfg(not(target_arch = "wasm32"))]
-                if let Some(path) = &meta.local_path {
-                    if let Ok(data) = std::fs::read(path) {
-                        let mut meta = meta;
-                        meta.last_accessed_at = crate::time::utc_now();
-                        let _ = self.store.save(&meta).await;
-                        if let Some(handler) = &progress_handler {
-                            handler.on_progress(meta.file_size as u64, meta.file_size as u64);
-                        }
-                        return Ok(data);
+        let existing = self.store.get(&file_id).await?;
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(meta) = existing
+            .as_ref()
+            .filter(|meta| meta.status == FileStatus::Completed)
+        {
+            if let Some(path) = &meta.local_path {
+                if let Ok(data) = tokio::fs::read(path).await {
+                    let mut meta = meta.clone();
+                    meta.last_accessed_at = crate::time::utc_now();
+                    let _ = self.store.save(&meta).await;
+                    if let Some(handler) = &progress_handler {
+                        handler.on_progress(meta.file_size as u64, meta.file_size as u64);
                     }
+                    return Ok(data);
                 }
-
-                // For WASM or if local file missing but marked complete
-                // Maybe just proceed to download?
             }
         }
 
-        // 2. 初始化或获取现有元数据 (Resumption logic)
-        let mut metadata = if let Ok(Some(existing_meta)) = self.store.get(&file_id).await {
-            existing_meta
-        } else {
+        let mut metadata = existing.unwrap_or_else(|| {
             LocalFileMetadata {
                 id: file_id.clone(),
                 server_file_id: Some(file_id.clone()),
@@ -1044,7 +1211,7 @@ impl FileManager {
                 upload_id: None,
                 total_parts: None,
             }
-        };
+        });
 
         // Ensure status is downloading
         metadata.status = FileStatus::Downloading;
@@ -1056,8 +1223,6 @@ impl FileManager {
         // 3. 原生平台使用断点续传器
         #[cfg(not(target_arch = "wasm32"))]
         {
-            use std::io::Write;
-
             let info = client.get_file_info(&file_id).await?;
             if info.file_size < 0 {
                 return Err(SdkError::Parse("无效的文件大小".into()));
@@ -1067,54 +1232,24 @@ impl FileManager {
             metadata.filename = info.original_name;
             metadata.content_type = info.mime_type.unwrap_or_default();
             metadata.encrypt_type = info.encrypt_type;
+            let path = metadata
+                .local_path
+                .as_ref()
+                .map(PathBuf::from)
+                .unwrap_or_else(|| self.config.cache_dir.join(&file_id));
+            let mut download = self
+                .store
+                .with_db(move |db| NativeDownload::resume(db, metadata, path, file_lock))
+                .await?;
 
-            // Determine local path
-            let local_path_str = if let Some(p) = &metadata.local_path {
-                p.clone()
-            } else {
-                let p = self.config.cache_dir.join(&file_id);
-                if let Some(parent) = p.parent() {
-                    std::fs::create_dir_all(parent)
-                        .map_err(|e| SdkError::Io(format!("创建目录失败: {}", e)))?;
-                }
-                let p_str = p.to_string_lossy().to_string();
-                metadata.local_path = Some(p_str.clone());
-                p_str
-            };
-            let mut file = std::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(&local_path_str)
-                .map_err(|e| SdkError::Io(format!("无法打开文件用于写入: {}", e)))?;
-            let file_size = file
-                .metadata()
-                .map_err(|e| SdkError::Io(format!("无法读取缓存长度: {e}")))?
-                .len();
-            let checkpoint = metadata.downloaded_bytes.max(0) as u64;
-            // A short encrypted cache may end inside a block and must restart at a known boundary.
-            let resume_at = if file_size < checkpoint && metadata.encrypt_type.requires_encryption()
-            {
-                0
-            } else {
-                file_size.min(checkpoint)
-            };
-            if resume_at > info.file_size as u64 {
-                return Err(SdkError::Parse("下载缓存大于服务端文件".into()));
-            }
-            if file_size != resume_at {
-                file.set_len(resume_at)
-                    .map_err(|e| SdkError::Io(format!("无法还原已登记的下载偏移: {e}")))?;
-            }
-
-            let mut offset = resume_at as i64;
-            metadata.downloaded_bytes = offset;
-            self.store.save(&metadata).await?;
-            while offset < info.file_size {
+            let resume_at = download.metadata.downloaded_bytes;
+            while download.metadata.downloaded_bytes < info.file_size {
+                let offset = download.metadata.downloaded_bytes;
                 let remaining = info.file_size - offset;
-                let end = if metadata.encrypt_type.requires_encryption() {
+                let end = if download.metadata.encrypt_type.requires_encryption() {
                     let header_end = offset + remaining.min(64) - 1;
                     let header = self
-                        .download_exact_range(&file_id, &metadata, offset, header_end)
+                        .download_exact_range(&file_id, &download.metadata, offset, header_end)
                         .await?;
                     let length = encrypted_block_size(&header, remaining)
                         .ok_or_else(|| SdkError::Crypto("无效的下载加密块长度".into()))?;
@@ -1123,48 +1258,25 @@ impl FileManager {
                     offset + remaining.min(crate::file_client::DEFAULT_CHUNK_SIZE as i64) - 1
                 };
                 let data = self
-                    .download_exact_range(&file_id, &metadata, offset, end)
+                    .download_exact_range(&file_id, &download.metadata, offset, end)
                     .await?;
-                file.write_all(&data)
-                    .map_err(|e| SdkError::Io(format!("写入文件失败: {}", e)))?;
-
-                offset = end + 1;
-                metadata.downloaded_bytes = offset;
-                metadata.last_accessed_at = crate::time::utc_now();
-                self.store.save(&metadata).await?;
+                download = self
+                    .store
+                    .with_db(move |db| download.append(db, &data, end + 1))
+                    .await?;
                 if let Some(handler) = &progress_handler {
-                    handler.on_progress(offset as u64, info.file_size as u64);
+                    handler.on_progress((end + 1) as u64, info.file_size as u64);
                 }
             }
 
-            drop(file);
-            let cached_bytes = std::fs::read(&local_path_str)
-                .map_err(|e| SdkError::Io(format!("读取已下载文件失败: {}", e)))?;
-            let final_data = if metadata.encrypt_type.requires_encryption() {
-                let key = key_bytes.ok_or_else(|| {
-                    SdkError::Validation("File is encrypted but no key provided".into())
-                })?;
-                let encryptor = crate::crypto::FileEncryptor::new(metadata.encrypt_type, &key)?;
-                let mut decoded = Vec::new();
-                let mut remainder = cached_bytes.as_slice();
-                while !remainder.is_empty() {
-                    let (encrypted, consumed) =
-                        crate::crypto::deserialize_encrypted_with_len(remainder)?;
-                    decoded.extend(encryptor.decrypt(&encrypted)?.plaintext);
-                    remainder = &remainder[consumed..];
-                }
-                self.complete_encrypted_download(&mut metadata, &local_path_str, &decoded)
-                    .await?;
-                decoded
-            } else {
-                metadata.status = FileStatus::Completed;
-                metadata.downloaded_bytes = info.file_size;
-                self.store.save(&metadata).await?;
-                cached_bytes
-            };
-            if resume_at == info.file_size as u64 {
+            let cache_dir = self.config.cache_dir.clone();
+            let final_data = self
+                .store
+                .with_db(move |db| download.complete(db, &cache_dir, key_bytes.as_deref()))
+                .await?;
+            if resume_at == info.file_size {
                 if let Some(handler) = &progress_handler {
-                    handler.on_progress(resume_at, resume_at);
+                    handler.on_progress(resume_at as u64, resume_at as u64);
                 }
             }
             return Ok(final_data);
@@ -1221,39 +1333,6 @@ impl FileManager {
             return Err(SdkError::Parse("文件范围与缓存元数据不符".into()));
         }
         Ok(result.data)
-    }
-
-    /// Publishes the plaintext only after it is written, leaving ciphertext usable until commit.
-    #[cfg(not(target_arch = "wasm32"))]
-    async fn complete_encrypted_download(
-        &self,
-        metadata: &mut LocalFileMetadata,
-        ciphertext_path: &str,
-        plaintext: &[u8],
-    ) -> Result<()> {
-        use std::io::Write;
-
-        let path = self.config.cache_dir.join(uuid::Uuid::now_v7().to_string());
-        let mut file = std::fs::OpenOptions::new()
-            .create_new(true)
-            .write(true)
-            .open(&path)
-            .map_err(|error| SdkError::Io(format!("创建解密缓存失败: {error}")))?;
-        let written = file.write_all(plaintext);
-        drop(file);
-        if let Err(error) = written {
-            remove_download_cache(&path);
-            return Err(SdkError::Io(format!("写入解密缓存失败: {error}")));
-        }
-        metadata.status = FileStatus::Completed;
-        metadata.downloaded_bytes = metadata.file_size;
-        metadata.local_path = Some(path.to_string_lossy().into_owned());
-        if let Err(error) = self.store.save(metadata).await {
-            remove_download_cache(&path);
-            return Err(error);
-        }
-        remove_download_cache(std::path::Path::new(ciphertext_path));
-        Ok(())
     }
 
     /// 获取文件管理器统计信息
@@ -1353,16 +1432,34 @@ impl FileManager {
         Ok(())
     }
 
+    /// Deletes local cache content before removing its metadata entry.
     async fn delete_local_file(&self, meta: &LocalFileMetadata) -> Result<()> {
-        // Delete physical file
         #[cfg(not(target_arch = "wasm32"))]
-        if let Some(path) = &meta.local_path {
-            let _ = std::fs::remove_file(path);
+        {
+            let file_id = meta.server_file_id.as_deref().unwrap_or(&meta.id);
+            let file_lock = self.download_lock(file_id).lock_owned().await;
+            let id = meta.id.clone();
+            self.store
+                .with_db(move |db| {
+                    let _file_lock = file_lock;
+                    if let Some(path) = RedbStore::read_metadata(db, &id)?
+                        .filter(|current| current.id == id)
+                        .and_then(|current| current.local_path)
+                    {
+                        match std::fs::remove_file(path) {
+                            Ok(()) => {}
+                            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                            Err(error) => {
+                                return Err(SdkError::Io(format!("删除文件缓存失败: {error}")))
+                            }
+                        }
+                    }
+                    RedbStore::remove_metadata(db, &id)
+                })
+                .await
         }
-
-        // Remove from store
-        self.store.delete(&meta.id).await?;
-        Ok(())
+        #[cfg(target_arch = "wasm32")]
+        self.store.delete(&meta.id).await
     }
 
     /// 查询元数据接口

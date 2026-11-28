@@ -151,7 +151,7 @@ uuid = { workspace = true, features = ["v4","js"] }
 # Native-only dependencies
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 parking_lot = "0.12"
-tokio = { workspace = true, features = ["rt-multi-thread","macros","sync","time","net"] }
+tokio = { workspace = true, features = ["rt-multi-thread","macros","sync","time","net","fs"] }
 tokio-util = { workspace = true, features = ["rt"] }
 tokio-tungstenite = { workspace = true }
 rusqlite = { version = "0.31", features = ["bundled"] }
