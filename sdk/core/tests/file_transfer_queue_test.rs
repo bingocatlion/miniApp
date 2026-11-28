@@ -14,6 +14,94 @@ use mp_sdk_core::{
 use tokio::sync::oneshot;
 use tokio::time::{sleep, Duration};
 
+/// Concurrent transfer snapshots must leave both IDs in the SQLite index.
+#[cfg(not(target_arch = "wasm32"))]
+#[tokio::test]
+async fn should_restore_both_task_snapshots_after_concurrent_writes() {
+    use mp_sdk_core::storage::rusqlite_impl::RusqliteSdkStorage;
+
+    // given
+    let dir = tempfile::tempdir().unwrap();
+    let db_path = dir.path().join("tasks.sqlite");
+    let path = db_path.to_str().unwrap();
+    let storage = Arc::new(RusqliteSdkStorage::new_with_app_id(path, 42).await.unwrap());
+    let store = SdkStorageFileTransferTaskStore::new(storage);
+    let task = |task_id: &str| FileTransferTask {
+        task_id: task_id.into(),
+        kind: FileTransferKind::Upload,
+        status: FileTransferStatus::Paused,
+        file_id: None,
+        filename: Some("fixture.bin".into()),
+        local_path: None,
+        bucket: "private".into(),
+        total_bytes: 8,
+        transferred_bytes: 4,
+        error_message: None,
+        failure_code: None,
+        dedupe_key: None,
+        created_at: 1,
+        updated_at: 2,
+    };
+
+    // when
+    let (first, second) = tokio::join!(store.save_task(task("a")), store.save_task(task("b")));
+    first.unwrap();
+    second.unwrap();
+    drop(store);
+
+    // then
+    let reopened = Arc::new(RusqliteSdkStorage::new_with_app_id(path, 42).await.unwrap());
+    let store = SdkStorageFileTransferTaskStore::new(reopened);
+    let snapshots = store.load_tasks().await.unwrap();
+    let ids: Vec<_> = snapshots.iter().map(|task| task.task_id.as_str()).collect();
+    assert_eq!(ids, ["a", "b"]);
+}
+
+/// Concurrent writes must leave both multipart sessions discoverable after reopening SQLite.
+#[cfg(not(target_arch = "wasm32"))]
+#[tokio::test]
+async fn should_restore_both_multipart_sessions_after_concurrent_writes() {
+    use mp_sdk_core::storage::rusqlite_impl::RusqliteSdkStorage;
+
+    // given
+    let dir = tempfile::tempdir().unwrap();
+    let db_path = dir.path().join("multipart.sqlite");
+    let path = db_path.to_str().unwrap();
+    let storage = Arc::new(RusqliteSdkStorage::new_with_app_id(path, 42).await.unwrap());
+    let store = SdkStorageFileMultipartTransferStateStore::new(storage);
+    let session = |task_id: &str| {
+        MultipartTransferSession::new_upload(
+            task_id.into(),
+            format!("file-{task_id}"),
+            format!("upload-{task_id}"),
+            "fixture.bin".into(),
+            "private".into(),
+            8,
+            4,
+        )
+        .unwrap()
+    };
+
+    // when
+    let (first, second) = tokio::join!(
+        store.save_session(session("a")),
+        store.save_session(session("b"))
+    );
+    first.unwrap();
+    second.unwrap();
+    drop(store);
+
+    // then
+    let reopened = Arc::new(RusqliteSdkStorage::new_with_app_id(path, 42).await.unwrap());
+    let store = SdkStorageFileMultipartTransferStateStore::new(reopened);
+    let sessions = store.load_sessions().await.unwrap();
+    let ids: Vec<_> = sessions
+        .iter()
+        .map(|session| session.task_id.as_str())
+        .collect();
+    assert_eq!(ids, ["a", "b"]);
+}
+
 #[derive(Default)]
 struct MockExecutor {
     running: AtomicUsize,

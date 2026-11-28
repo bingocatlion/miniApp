@@ -13,7 +13,8 @@ use crate::p2p::{
 };
 use async_trait::async_trait;
 use rusqlite::{params, Connection, OptionalExtension};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use tokio::sync::Mutex;
 
 const SDK_STORAGE_SCHEMA_VERSION: i64 = 5;
 
@@ -27,8 +28,26 @@ impl RusqliteSdkStorage {
         Self::new_with_app_id(path, 0).await
     }
 
+    /// Opens the database and applies migrations on a blocking worker.
     pub async fn new_with_app_id(path: &str, app_id: i64) -> Result<Self> {
-        Self::open_with_app_id(path, app_id)
+        let path = path.to_owned();
+        tokio::task::spawn_blocking(move || Self::open_with_app_id(&path, app_id))
+            .await
+            .map_err(|error| {
+                SdkError::StorageError(format!("SQLite initialization task failed: {error}"))
+            })?
+    }
+
+    /// Runs SQL off the async executor and serializes access to this connection.
+    async fn with_connection<T: Send + 'static>(
+        &self,
+        operation: impl FnOnce(&Connection, i64) -> Result<T> + Send + 'static,
+    ) -> Result<T> {
+        let conn = self.conn.clone().lock_owned().await;
+        let app_id = self.app_id;
+        tokio::task::spawn_blocking(move || operation(&conn, app_id))
+            .await
+            .map_err(|error| SdkError::StorageError(format!("SQLite task failed: {error}")))?
     }
 
     /// Opens (and migrates) the database synchronously.
@@ -463,205 +482,230 @@ impl SdkStorage for RusqliteSdkStorage {
 
     #[cfg(feature = "im")]
     async fn store_message(&self, message: &Message) -> Result<()> {
-        let conn = self.conn.lock().unwrap();
-        conn.execute(
-            "INSERT OR REPLACE INTO messages (app_id, id, from_user, to_user, content, timestamp, message_type, is_read)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-            params![
-                self.app_id,
-                message.id,
-                message.from_user,
-                message.to_user,
-                message.content,
-                message.timestamp,
-                &message.message_type,
-                if message.is_read { 1 } else { 0 }
-            ],
-        )
-        .map_err(|e| SdkError::StorageError(format!("Failed to store message: {}", e)))?;
-        Ok(())
+        let message = message.clone();
+        self.with_connection(move |conn, app_id| {
+            conn.execute(
+                "INSERT OR REPLACE INTO messages (app_id, id, from_user, to_user, content, timestamp, message_type, is_read)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                params![
+                    app_id,
+                    message.id,
+                    message.from_user,
+                    message.to_user,
+                    message.content,
+                    message.timestamp,
+                    &message.message_type,
+                    if message.is_read { 1 } else { 0 }
+                ],
+            )
+            .map_err(|e| SdkError::StorageError(format!("Failed to store message: {}", e)))?;
+            Ok(())
+        })
+        .await
     }
 
     #[cfg(feature = "im")]
     async fn load_messages(&self, user_id: i64, limit: usize) -> Result<Vec<Message>> {
-        let conn = self.conn.lock().unwrap();
-        let mut stmt = conn
-            .prepare(
-                "SELECT id, from_user, to_user, content, timestamp, message_type, is_read
-                 FROM messages
-                 WHERE app_id = ?1 AND (from_user = ?2 OR to_user = ?2)
-                 ORDER BY timestamp DESC
-                 LIMIT ?3",
-            )
-            .map_err(|e| SdkError::StorageError(format!("Failed to prepare query: {}", e)))?;
+        self.with_connection(move |conn, app_id| {
+            let mut stmt = conn
+                .prepare(
+                    "SELECT id, from_user, to_user, content, timestamp, message_type, is_read
+                     FROM messages
+                     WHERE app_id = ?1 AND (from_user = ?2 OR to_user = ?2)
+                     ORDER BY timestamp DESC
+                     LIMIT ?3",
+                )
+                .map_err(|e| SdkError::StorageError(format!("Failed to prepare query: {}", e)))?;
 
-        let messages = stmt
-            .query_map(params![self.app_id, user_id, limit as i64], |row| {
-                Ok(Message {
-                    id: row.get(0)?,
-                    from_user: row.get(1)?,
-                    to_user: row.get(2)?,
-                    content: row.get(3)?,
-                    timestamp: row.get(4)?,
-                    message_type: row.get(5)?,
-                    is_read: row.get::<_, i32>(6)? != 0,
+            let messages = stmt
+                .query_map(params![app_id, user_id, limit as i64], |row| {
+                    Ok(Message {
+                        id: row.get(0)?,
+                        from_user: row.get(1)?,
+                        to_user: row.get(2)?,
+                        content: row.get(3)?,
+                        timestamp: row.get(4)?,
+                        message_type: row.get(5)?,
+                        is_read: row.get::<_, i32>(6)? != 0,
+                    })
                 })
-            })
-            .map_err(|e| SdkError::StorageError(format!("Failed to query messages: {}", e)))?
-            .collect::<std::result::Result<Vec<_>, _>>()
-            .map_err(|e| SdkError::StorageError(format!("Failed to collect messages: {}", e)))?;
+                .map_err(|e| SdkError::StorageError(format!("Failed to query messages: {}", e)))?
+                .collect::<std::result::Result<Vec<_>, _>>()
+                .map_err(|e| {
+                    SdkError::StorageError(format!("Failed to collect messages: {}", e))
+                })?;
 
-        Ok(messages)
+            Ok(messages)
+        })
+        .await
     }
 
     #[cfg(feature = "im")]
     async fn store_device_info(&self, device: &ClientDeviceInfo) -> Result<()> {
-        let conn = self.conn.lock().unwrap();
-        conn.execute(
-            "INSERT OR REPLACE INTO device_info (app_id, device_id, user_id, device_name, platform, is_active, last_seen)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            params![
-                self.app_id,
-                device.device_id,
-                device.user_id,
-                &device.device_name,
-                &device.platform,
-                if device.is_active { 1 } else { 0 },
-                device.last_seen
-            ],
-        )
-        .map_err(|e| SdkError::StorageError(format!("Failed to store device info: {}", e)))?;
-        Ok(())
+        let device = device.clone();
+        self.with_connection(move |conn, app_id| {
+            conn.execute(
+                "INSERT OR REPLACE INTO device_info (app_id, device_id, user_id, device_name, platform, is_active, last_seen)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![
+                    app_id,
+                    device.device_id,
+                    device.user_id,
+                    &device.device_name,
+                    &device.platform,
+                    if device.is_active { 1 } else { 0 },
+                    device.last_seen
+                ],
+            )
+            .map_err(|e| SdkError::StorageError(format!("Failed to store device info: {}", e)))?;
+            Ok(())
+        })
+        .await
     }
 
     #[cfg(feature = "im")]
     async fn load_device_info(&self) -> Result<Option<ClientDeviceInfo>> {
-        let conn = self.conn.lock().unwrap();
-        let mut stmt = conn
-            .prepare("SELECT device_id, user_id, device_name, platform, is_active, last_seen FROM device_info WHERE app_id = ?1")
-            .map_err(|e| SdkError::StorageError(format!("Failed to prepare query: {}", e)))?;
+        self.with_connection(move |conn, app_id| {
+            let mut stmt = conn
+                .prepare("SELECT device_id, user_id, device_name, platform, is_active, last_seen FROM device_info WHERE app_id = ?1")
+                .map_err(|e| SdkError::StorageError(format!("Failed to prepare query: {}", e)))?;
 
-        let result = stmt
-            .query_row(params![self.app_id], |row| {
-                Ok(ClientDeviceInfo {
-                    device_id: row.get(0)?,
-                    user_id: row.get(1)?,
-                    device_name: row.get(2)?,
-                    platform: row.get(3)?,
-                    is_active: row.get::<_, i32>(4)? != 0,
-                    last_seen: row.get(5)?,
+            let result = stmt
+                .query_row(params![app_id], |row| {
+                    Ok(ClientDeviceInfo {
+                        device_id: row.get(0)?,
+                        user_id: row.get(1)?,
+                        device_name: row.get(2)?,
+                        platform: row.get(3)?,
+                        is_active: row.get::<_, i32>(4)? != 0,
+                        last_seen: row.get(5)?,
+                    })
                 })
-            })
-            .optional()
-            .map_err(|e| SdkError::StorageError(format!("Failed to load device info: {}", e)))?;
+                .optional()
+                .map_err(|e| SdkError::StorageError(format!("Failed to load device info: {}", e)))?;
 
-        Ok(result)
+            Ok(result)
+        })
+        .await
     }
 
     async fn store_session_data(&self, key: &str, data: &[u8]) -> Result<()> {
-        let conn = self.conn.lock().unwrap();
-        conn.execute(
-            "INSERT OR REPLACE INTO session_data (app_id, key, value) VALUES (?1, ?2, ?3)",
-            params![self.app_id, key, data],
-        )
-        .map_err(|e| SdkError::StorageError(format!("Failed to store session data: {}", e)))?;
-        Ok(())
+        let key = key.to_owned();
+        let data = data.to_vec();
+        self.with_connection(move |conn, app_id| {
+            conn.execute(
+                "INSERT OR REPLACE INTO session_data (app_id, key, value) VALUES (?1, ?2, ?3)",
+                params![app_id, key, data],
+            )
+            .map_err(|e| SdkError::StorageError(format!("Failed to store session data: {}", e)))?;
+            Ok(())
+        })
+        .await
     }
 
     async fn load_session_data(&self, key: &str) -> Result<Option<Vec<u8>>> {
-        let conn = self.conn.lock().unwrap();
-        let mut stmt = conn
-            .prepare("SELECT value FROM session_data WHERE app_id = ?1 AND key = ?2")
-            .map_err(|e| SdkError::StorageError(format!("Failed to prepare query: {}", e)))?;
+        let key = key.to_owned();
+        self.with_connection(move |conn, app_id| {
+            let mut stmt = conn
+                .prepare("SELECT value FROM session_data WHERE app_id = ?1 AND key = ?2")
+                .map_err(|e| SdkError::StorageError(format!("Failed to prepare query: {}", e)))?;
 
-        let result = stmt
-            .query_row(params![self.app_id, key], |row| row.get::<_, Vec<u8>>(0))
-            .optional()
-            .map_err(|e| SdkError::StorageError(format!("Failed to load session data: {}", e)))?;
+            let result = stmt
+                .query_row(params![app_id, key], |row| row.get::<_, Vec<u8>>(0))
+                .optional()
+                .map_err(|e| {
+                    SdkError::StorageError(format!("Failed to load session data: {}", e))
+                })?;
 
-        Ok(result)
+            Ok(result)
+        })
+        .await
     }
 
     async fn delete_session_data(&self, key: &str) -> Result<()> {
-        let conn = self.conn.lock().unwrap();
-        conn.execute(
-            "DELETE FROM session_data WHERE app_id = ?1 AND key = ?2",
-            params![self.app_id, key],
-        )
-        .map_err(|e| SdkError::StorageError(format!("Failed to delete session data: {}", e)))?;
-        Ok(())
+        let key = key.to_owned();
+        self.with_connection(move |conn, app_id| {
+            conn.execute(
+                "DELETE FROM session_data WHERE app_id = ?1 AND key = ?2",
+                params![app_id, key],
+            )
+            .map_err(|e| SdkError::StorageError(format!("Failed to delete session data: {}", e)))?;
+            Ok(())
+        })
+        .await
     }
 
     async fn get_stats(&self) -> Result<SdkStorageStats> {
-        let conn = self.conn.lock().unwrap();
+        self.with_connection(move |conn, app_id| {
+            let message_count: usize = conn
+                .query_row(
+                    "SELECT COUNT(*) FROM messages WHERE app_id = ?1",
+                    params![app_id],
+                    |row| row.get(0),
+                )
+                .unwrap_or(0);
 
-        let message_count: usize = conn
-            .query_row(
-                "SELECT COUNT(*) FROM messages WHERE app_id = ?1",
-                params![self.app_id],
-                |row| row.get(0),
-            )
-            .unwrap_or(0);
+            let device_info_count: usize = conn
+                .query_row(
+                    "SELECT COUNT(*) FROM device_info WHERE app_id = ?1",
+                    params![app_id],
+                    |row| row.get(0),
+                )
+                .unwrap_or(0);
 
-        let device_info_count: usize = conn
-            .query_row(
-                "SELECT COUNT(*) FROM device_info WHERE app_id = ?1",
-                params![self.app_id],
-                |row| row.get(0),
-            )
-            .unwrap_or(0);
+            let session_data_count: usize = conn
+                .query_row(
+                    "SELECT COUNT(*) FROM session_data WHERE app_id = ?1",
+                    params![app_id],
+                    |row| row.get(0),
+                )
+                .unwrap_or(0);
 
-        let session_data_count: usize = conn
-            .query_row(
-                "SELECT COUNT(*) FROM session_data WHERE app_id = ?1",
-                params![self.app_id],
-                |row| row.get(0),
-            )
-            .unwrap_or(0);
-
-        Ok(SdkStorageStats {
-            message_count,
-            device_info_count,
-            session_data_count,
-            total_size_bytes: None,
+            Ok(SdkStorageStats {
+                message_count,
+                device_info_count,
+                session_data_count,
+                total_size_bytes: None,
+            })
         })
+        .await
     }
 
     async fn clear_all(&self) -> Result<()> {
-        let conn = self.conn.lock().unwrap();
-        conn.execute(
-            "DELETE FROM messages WHERE app_id = ?1",
-            params![self.app_id],
-        )
-        .map_err(|e| SdkError::StorageError(format!("Failed to clear messages: {}", e)))?;
-        conn.execute(
-            "DELETE FROM device_info WHERE app_id = ?1",
-            params![self.app_id],
-        )
-        .map_err(|e| SdkError::StorageError(format!("Failed to clear device_info: {}", e)))?;
-        conn.execute(
-            "DELETE FROM session_data WHERE app_id = ?1",
-            params![self.app_id],
-        )
-        .map_err(|e| SdkError::StorageError(format!("Failed to clear session_data: {}", e)))?;
-        conn.execute(
-            "DELETE FROM p2p_messages WHERE app_id = ?1",
-            params![self.app_id],
-        )
-        .map_err(|e| SdkError::StorageError(format!("Failed to clear p2p_messages: {}", e)))?;
-        conn.execute(
-            "DELETE FROM p2p_conversations WHERE app_id = ?1",
-            params![self.app_id],
-        )
-        .map_err(|e| SdkError::StorageError(format!("Failed to clear p2p_conversations: {}", e)))?;
-        conn.execute(
-            "DELETE FROM p2p_mailbox_cursors WHERE app_id = ?1",
-            params![self.app_id],
-        )
-        .map_err(|e| {
-            SdkError::StorageError(format!("Failed to clear p2p_mailbox_cursors: {}", e))
-        })?;
-        Ok(())
+        self.with_connection(move |conn, app_id| {
+            conn.execute("DELETE FROM messages WHERE app_id = ?1", params![app_id])
+                .map_err(|e| SdkError::StorageError(format!("Failed to clear messages: {}", e)))?;
+            conn.execute("DELETE FROM device_info WHERE app_id = ?1", params![app_id])
+                .map_err(|e| {
+                    SdkError::StorageError(format!("Failed to clear device_info: {}", e))
+                })?;
+            conn.execute(
+                "DELETE FROM session_data WHERE app_id = ?1",
+                params![app_id],
+            )
+            .map_err(|e| SdkError::StorageError(format!("Failed to clear session_data: {}", e)))?;
+            conn.execute(
+                "DELETE FROM p2p_messages WHERE app_id = ?1",
+                params![app_id],
+            )
+            .map_err(|e| SdkError::StorageError(format!("Failed to clear p2p_messages: {}", e)))?;
+            conn.execute(
+                "DELETE FROM p2p_conversations WHERE app_id = ?1",
+                params![app_id],
+            )
+            .map_err(|e| {
+                SdkError::StorageError(format!("Failed to clear p2p_conversations: {}", e))
+            })?;
+            conn.execute(
+                "DELETE FROM p2p_mailbox_cursors WHERE app_id = ?1",
+                params![app_id],
+            )
+            .map_err(|e| {
+                SdkError::StorageError(format!("Failed to clear p2p_mailbox_cursors: {}", e))
+            })?;
+            Ok(())
+        })
+        .await
     }
 }
 
@@ -676,34 +720,36 @@ impl P2pMessageStore for RusqliteSdkStorage {
         }
         let encrypted_file_refs = serde_json::to_string(&record.encrypted_file_refs)
             .map_err(|e| SdkError::Serialization(e.to_string()))?;
-        let conn = self.conn.lock().unwrap();
-        conn.execute(
-            "INSERT OR REPLACE INTO p2p_messages (
-                app_id, trace_id, conversation_id, peer_type,
-                sender_account_id, sender_device_id, target_account_id, target_device_id,
-                payload_type, route, encrypted_payload, encrypted_file_refs,
-                created_at, received_at, ttl_seconds
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
-            params![
-                self.app_id,
-                record.trace_id,
-                record.conversation_id,
-                Self::encode_peer_type(record.peer_type),
-                record.sender_account_id,
-                record.sender_device_id,
-                record.target_account_id,
-                record.target_device_id,
-                record.payload_type,
-                record.route,
-                record.encrypted_payload,
-                encrypted_file_refs,
-                record.created_at,
-                record.received_at,
-                record.ttl_seconds,
-            ],
-        )
-        .map_err(|e| SdkError::StorageError(format!("Failed to store p2p message: {}", e)))?;
-        Ok(())
+        self.with_connection(move |conn, app_id| {
+            conn.execute(
+                "INSERT OR REPLACE INTO p2p_messages (
+                    app_id, trace_id, conversation_id, peer_type,
+                    sender_account_id, sender_device_id, target_account_id, target_device_id,
+                    payload_type, route, encrypted_payload, encrypted_file_refs,
+                    created_at, received_at, ttl_seconds
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+                params![
+                    app_id,
+                    record.trace_id,
+                    record.conversation_id,
+                    Self::encode_peer_type(record.peer_type),
+                    record.sender_account_id,
+                    record.sender_device_id,
+                    record.target_account_id,
+                    record.target_device_id,
+                    record.payload_type,
+                    record.route,
+                    record.encrypted_payload,
+                    encrypted_file_refs,
+                    record.created_at,
+                    record.received_at,
+                    record.ttl_seconds,
+                ],
+            )
+            .map_err(|e| SdkError::StorageError(format!("Failed to store p2p message: {}", e)))?;
+            Ok(())
+        })
+        .await
     }
 
     async fn list_p2p_messages_by_conversation(
@@ -712,70 +758,75 @@ impl P2pMessageStore for RusqliteSdkStorage {
         conversation_id: &str,
         limit: usize,
     ) -> Result<Vec<P2pMessageRecord>> {
-        let conn = self.conn.lock().unwrap();
-        let sql = if limit > 0 {
-            "SELECT app_id, conversation_id, peer_type, trace_id,
-                    sender_account_id, sender_device_id, target_account_id, target_device_id,
-                    payload_type, route, encrypted_payload, encrypted_file_refs,
-                    created_at, received_at, ttl_seconds
-             FROM p2p_messages
-             WHERE app_id = ?1 AND conversation_id = ?2
-               AND (sender_account_id = ?3 OR target_account_id = ?3)
-             ORDER BY created_at DESC, trace_id DESC
-             LIMIT ?4"
-        } else {
-            "SELECT app_id, conversation_id, peer_type, trace_id,
-                    sender_account_id, sender_device_id, target_account_id, target_device_id,
-                    payload_type, route, encrypted_payload, encrypted_file_refs,
-                    created_at, received_at, ttl_seconds
-             FROM p2p_messages
-             WHERE app_id = ?1 AND conversation_id = ?2
-               AND (sender_account_id = ?3 OR target_account_id = ?3)
-             ORDER BY created_at DESC, trace_id DESC"
-        };
-        let mut stmt = conn
-            .prepare(sql)
-            .map_err(|e| SdkError::StorageError(format!("Failed to prepare p2p query: {}", e)))?;
-        let read_row = |row: &rusqlite::Row<'_>| -> rusqlite::Result<P2pMessageRecord> {
-            let file_refs_json: String = row.get(11)?;
-            let file_refs = serde_json::from_str(&file_refs_json).unwrap_or_default();
-            Ok(P2pMessageRecord {
-                app_id: row.get(0)?,
-                conversation_id: row.get(1)?,
-                peer_type: Self::decode_peer_type(row.get(2)?).map_err(|e| {
-                    rusqlite::Error::FromSqlConversionFailure(
-                        2,
-                        rusqlite::types::Type::Integer,
-                        Box::new(e),
-                    )
-                })?,
-                trace_id: row.get(3)?,
-                sender_account_id: row.get(4)?,
-                sender_device_id: row.get(5)?,
-                target_account_id: row.get(6)?,
-                target_device_id: row.get(7)?,
-                payload_type: row.get(8)?,
-                route: row.get(9)?,
-                encrypted_payload: row.get(10)?,
-                encrypted_file_refs: file_refs,
-                created_at: row.get(12)?,
-                received_at: row.get(13)?,
-                ttl_seconds: row.get(14)?,
-            })
-        };
+        let conversation_id = conversation_id.to_owned();
+        self.with_connection(move |conn, app_id| {
+            let sql = if limit > 0 {
+                "SELECT app_id, conversation_id, peer_type, trace_id,
+                        sender_account_id, sender_device_id, target_account_id, target_device_id,
+                        payload_type, route, encrypted_payload, encrypted_file_refs,
+                        created_at, received_at, ttl_seconds
+                 FROM p2p_messages
+                 WHERE app_id = ?1 AND conversation_id = ?2
+                   AND (sender_account_id = ?3 OR target_account_id = ?3)
+                 ORDER BY created_at DESC, trace_id DESC
+                 LIMIT ?4"
+            } else {
+                "SELECT app_id, conversation_id, peer_type, trace_id,
+                        sender_account_id, sender_device_id, target_account_id, target_device_id,
+                        payload_type, route, encrypted_payload, encrypted_file_refs,
+                        created_at, received_at, ttl_seconds
+                 FROM p2p_messages
+                 WHERE app_id = ?1 AND conversation_id = ?2
+                   AND (sender_account_id = ?3 OR target_account_id = ?3)
+                 ORDER BY created_at DESC, trace_id DESC"
+            };
+            let mut stmt = conn.prepare(sql).map_err(|e| {
+                SdkError::StorageError(format!("Failed to prepare p2p query: {}", e))
+            })?;
+            let read_row = |row: &rusqlite::Row<'_>| -> rusqlite::Result<P2pMessageRecord> {
+                let file_refs_json: String = row.get(11)?;
+                let file_refs = serde_json::from_str(&file_refs_json).unwrap_or_default();
+                Ok(P2pMessageRecord {
+                    app_id: row.get(0)?,
+                    conversation_id: row.get(1)?,
+                    peer_type: Self::decode_peer_type(row.get(2)?).map_err(|e| {
+                        rusqlite::Error::FromSqlConversionFailure(
+                            2,
+                            rusqlite::types::Type::Integer,
+                            Box::new(e),
+                        )
+                    })?,
+                    trace_id: row.get(3)?,
+                    sender_account_id: row.get(4)?,
+                    sender_device_id: row.get(5)?,
+                    target_account_id: row.get(6)?,
+                    target_device_id: row.get(7)?,
+                    payload_type: row.get(8)?,
+                    route: row.get(9)?,
+                    encrypted_payload: row.get(10)?,
+                    encrypted_file_refs: file_refs,
+                    created_at: row.get(12)?,
+                    received_at: row.get(13)?,
+                    ttl_seconds: row.get(14)?,
+                })
+            };
 
-        let rows = if limit > 0 {
-            stmt.query_map(
-                params![self.app_id, conversation_id, account_id, limit as i64],
-                read_row,
-            )
-        } else {
-            stmt.query_map(params![self.app_id, conversation_id, account_id], read_row)
-        }
-        .map_err(|e| SdkError::StorageError(format!("Failed to query p2p messages: {}", e)))?;
+            let rows = if limit > 0 {
+                stmt.query_map(
+                    params![app_id, conversation_id, account_id, limit as i64],
+                    read_row,
+                )
+            } else {
+                stmt.query_map(params![app_id, conversation_id, account_id], read_row)
+            }
+            .map_err(|e| SdkError::StorageError(format!("Failed to query p2p messages: {}", e)))?;
 
-        rows.collect::<std::result::Result<Vec<_>, _>>()
-            .map_err(|e| SdkError::StorageError(format!("Failed to collect p2p messages: {}", e)))
+            rows.collect::<std::result::Result<Vec<_>, _>>()
+                .map_err(|e| {
+                    SdkError::StorageError(format!("Failed to collect p2p messages: {}", e))
+                })
+        })
+        .await
     }
 
     async fn upsert_p2p_conversation(&self, summary: P2pConversationSummary) -> Result<()> {
@@ -784,33 +835,37 @@ impl P2pMessageStore for RusqliteSdkStorage {
                 "p2p conversation summary app id does not match storage scope",
             ));
         }
-        let conn = self.conn.lock().unwrap();
-        conn.execute(
-            "INSERT INTO p2p_conversations (
-                app_id, account_id, conversation_id, peer_type, peer_account_id,
-                latest_trace_id, latest_created_at, updated_at, unread_count
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
-             ON CONFLICT(app_id, account_id, conversation_id) DO UPDATE SET
-                peer_type = excluded.peer_type,
-                peer_account_id = excluded.peer_account_id,
-                latest_trace_id = excluded.latest_trace_id,
-                latest_created_at = excluded.latest_created_at,
-                updated_at = excluded.updated_at,
-                unread_count = p2p_conversations.unread_count + excluded.unread_count",
-            params![
-                self.app_id,
-                summary.account_id,
-                summary.conversation_id,
-                Self::encode_peer_type(summary.peer_type),
-                summary.peer_account_id,
-                summary.latest_trace_id,
-                summary.latest_created_at,
-                summary.updated_at,
-                i64::from(summary.unread_count),
-            ],
-        )
-        .map_err(|e| SdkError::StorageError(format!("Failed to upsert p2p conversation: {}", e)))?;
-        Ok(())
+        self.with_connection(move |conn, app_id| {
+            conn.execute(
+                "INSERT INTO p2p_conversations (
+                    app_id, account_id, conversation_id, peer_type, peer_account_id,
+                    latest_trace_id, latest_created_at, updated_at, unread_count
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+                 ON CONFLICT(app_id, account_id, conversation_id) DO UPDATE SET
+                    peer_type = excluded.peer_type,
+                    peer_account_id = excluded.peer_account_id,
+                    latest_trace_id = excluded.latest_trace_id,
+                    latest_created_at = excluded.latest_created_at,
+                    updated_at = excluded.updated_at,
+                    unread_count = p2p_conversations.unread_count + excluded.unread_count",
+                params![
+                    app_id,
+                    summary.account_id,
+                    summary.conversation_id,
+                    Self::encode_peer_type(summary.peer_type),
+                    summary.peer_account_id,
+                    summary.latest_trace_id,
+                    summary.latest_created_at,
+                    summary.updated_at,
+                    i64::from(summary.unread_count),
+                ],
+            )
+            .map_err(|e| {
+                SdkError::StorageError(format!("Failed to upsert p2p conversation: {}", e))
+            })?;
+            Ok(())
+        })
+        .await
     }
 
     async fn list_p2p_conversations(
@@ -818,55 +873,59 @@ impl P2pMessageStore for RusqliteSdkStorage {
         account_id: i64,
         peer_type: Option<P2pPeerType>,
     ) -> Result<Vec<P2pConversationSummary>> {
-        let conn = self.conn.lock().unwrap();
-        let sql = if peer_type.is_some() {
-            "SELECT app_id, account_id, conversation_id, peer_type, peer_account_id,
-                    latest_trace_id, latest_created_at, updated_at, unread_count
-             FROM p2p_conversations
-             WHERE app_id = ?1 AND account_id = ?2 AND peer_type = ?3
-             ORDER BY updated_at DESC, latest_trace_id DESC"
-        } else {
-            "SELECT app_id, account_id, conversation_id, peer_type, peer_account_id,
-                    latest_trace_id, latest_created_at, updated_at, unread_count
-             FROM p2p_conversations
-             WHERE app_id = ?1 AND account_id = ?2
-             ORDER BY updated_at DESC, latest_trace_id DESC"
-        };
-        let mut stmt = conn.prepare(sql).map_err(|e| {
-            SdkError::StorageError(format!("Failed to prepare p2p conversation query: {}", e))
-        })?;
-        let read_row = |row: &rusqlite::Row<'_>| -> rusqlite::Result<P2pConversationSummary> {
-            Ok(P2pConversationSummary {
-                app_id: row.get(0)?,
-                account_id: row.get(1)?,
-                conversation_id: row.get(2)?,
-                peer_type: Self::decode_peer_type(row.get(3)?).map_err(|e| {
-                    rusqlite::Error::FromSqlConversionFailure(
-                        3,
-                        rusqlite::types::Type::Integer,
-                        Box::new(e),
-                    )
-                })?,
-                peer_account_id: row.get(4)?,
-                latest_trace_id: row.get(5)?,
-                latest_created_at: row.get(6)?,
-                updated_at: row.get(7)?,
-                unread_count: row.get::<_, i64>(8)?.max(0) as u32,
-            })
-        };
-        let rows = if let Some(peer_type) = peer_type {
-            stmt.query_map(
-                params![self.app_id, account_id, Self::encode_peer_type(peer_type)],
-                read_row,
-            )
-        } else {
-            stmt.query_map(params![self.app_id, account_id], read_row)
-        }
-        .map_err(|e| SdkError::StorageError(format!("Failed to query p2p conversations: {}", e)))?;
-        rows.collect::<std::result::Result<Vec<_>, _>>()
+        self.with_connection(move |conn, app_id| {
+            let sql = if peer_type.is_some() {
+                "SELECT app_id, account_id, conversation_id, peer_type, peer_account_id,
+                        latest_trace_id, latest_created_at, updated_at, unread_count
+                 FROM p2p_conversations
+                 WHERE app_id = ?1 AND account_id = ?2 AND peer_type = ?3
+                 ORDER BY updated_at DESC, latest_trace_id DESC"
+            } else {
+                "SELECT app_id, account_id, conversation_id, peer_type, peer_account_id,
+                        latest_trace_id, latest_created_at, updated_at, unread_count
+                 FROM p2p_conversations
+                 WHERE app_id = ?1 AND account_id = ?2
+                 ORDER BY updated_at DESC, latest_trace_id DESC"
+            };
+            let mut stmt = conn.prepare(sql).map_err(|e| {
+                SdkError::StorageError(format!("Failed to prepare p2p conversation query: {}", e))
+            })?;
+            let read_row = |row: &rusqlite::Row<'_>| -> rusqlite::Result<P2pConversationSummary> {
+                Ok(P2pConversationSummary {
+                    app_id: row.get(0)?,
+                    account_id: row.get(1)?,
+                    conversation_id: row.get(2)?,
+                    peer_type: Self::decode_peer_type(row.get(3)?).map_err(|e| {
+                        rusqlite::Error::FromSqlConversionFailure(
+                            3,
+                            rusqlite::types::Type::Integer,
+                            Box::new(e),
+                        )
+                    })?,
+                    peer_account_id: row.get(4)?,
+                    latest_trace_id: row.get(5)?,
+                    latest_created_at: row.get(6)?,
+                    updated_at: row.get(7)?,
+                    unread_count: row.get::<_, i64>(8)?.max(0) as u32,
+                })
+            };
+            let rows = if let Some(peer_type) = peer_type {
+                stmt.query_map(
+                    params![app_id, account_id, Self::encode_peer_type(peer_type)],
+                    read_row,
+                )
+            } else {
+                stmt.query_map(params![app_id, account_id], read_row)
+            }
             .map_err(|e| {
-                SdkError::StorageError(format!("Failed to collect p2p conversations: {}", e))
-            })
+                SdkError::StorageError(format!("Failed to query p2p conversations: {}", e))
+            })?;
+            rows.collect::<std::result::Result<Vec<_>, _>>()
+                .map_err(|e| {
+                    SdkError::StorageError(format!("Failed to collect p2p conversations: {}", e))
+                })
+        })
+        .await
     }
 }
 
@@ -875,24 +934,26 @@ impl P2pMessageStore for RusqliteSdkStorage {
 impl P2pMailboxCursorStore for RusqliteSdkStorage {
     async fn upsert_mailbox_cursor(&self, cursor: P2pMailboxCursor) -> Result<()> {
         self.validate_mailbox_cursor(&cursor)?;
-        let conn = self.conn.lock().unwrap();
-        conn.execute(
-            "INSERT OR REPLACE INTO p2p_mailbox_cursors (
-                app_id, account_id, device_id, pulled_count, acked_count, updated_at
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            params![
-                self.app_id,
-                cursor.account_id,
-                cursor.device_id,
-                cursor.pulled_count as i64,
-                cursor.acked_count as i64,
-                cursor.updated_at as i64,
-            ],
-        )
-        .map_err(|e| {
-            SdkError::StorageError(format!("Failed to upsert p2p mailbox cursor: {}", e))
-        })?;
-        Ok(())
+        self.with_connection(move |conn, app_id| {
+            conn.execute(
+                "INSERT OR REPLACE INTO p2p_mailbox_cursors (
+                    app_id, account_id, device_id, pulled_count, acked_count, updated_at
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![
+                    app_id,
+                    cursor.account_id,
+                    cursor.device_id,
+                    cursor.pulled_count as i64,
+                    cursor.acked_count as i64,
+                    cursor.updated_at as i64,
+                ],
+            )
+            .map_err(|e| {
+                SdkError::StorageError(format!("Failed to upsert p2p mailbox cursor: {}", e))
+            })?;
+            Ok(())
+        })
+        .await
     }
 
     async fn get_mailbox_cursor(
@@ -900,26 +961,30 @@ impl P2pMailboxCursorStore for RusqliteSdkStorage {
         account_id: i64,
         device_id: i64,
     ) -> Result<Option<P2pMailboxCursor>> {
-        let conn = self.conn.lock().unwrap();
-        conn.query_row(
-            "SELECT app_id, account_id, device_id, pulled_count, acked_count, updated_at
-             FROM p2p_mailbox_cursors
-             WHERE app_id = ?1 AND account_id = ?2 AND device_id = ?3
-             LIMIT 1",
-            params![self.app_id, account_id, device_id],
-            |row| {
-                Ok(P2pMailboxCursor {
-                    app_id: row.get(0)?,
-                    account_id: row.get(1)?,
-                    device_id: row.get(2)?,
-                    pulled_count: row.get::<_, i64>(3)?.max(0) as u64,
-                    acked_count: row.get::<_, i64>(4)?.max(0) as u64,
-                    updated_at: row.get::<_, i64>(5)?.max(0) as u64,
-                })
-            },
-        )
-        .optional()
-        .map_err(|e| SdkError::StorageError(format!("Failed to read p2p mailbox cursor: {}", e)))
+        self.with_connection(move |conn, app_id| {
+            conn.query_row(
+                "SELECT app_id, account_id, device_id, pulled_count, acked_count, updated_at
+                 FROM p2p_mailbox_cursors
+                 WHERE app_id = ?1 AND account_id = ?2 AND device_id = ?3
+                 LIMIT 1",
+                params![app_id, account_id, device_id],
+                |row| {
+                    Ok(P2pMailboxCursor {
+                        app_id: row.get(0)?,
+                        account_id: row.get(1)?,
+                        device_id: row.get(2)?,
+                        pulled_count: row.get::<_, i64>(3)?.max(0) as u64,
+                        acked_count: row.get::<_, i64>(4)?.max(0) as u64,
+                        updated_at: row.get::<_, i64>(5)?.max(0) as u64,
+                    })
+                },
+            )
+            .optional()
+            .map_err(|e| {
+                SdkError::StorageError(format!("Failed to read p2p mailbox cursor: {}", e))
+            })
+        })
+        .await
     }
 }
 
@@ -934,59 +999,66 @@ impl P2pCallStore for RusqliteSdkStorage {
         let state_json = serde_json::to_string(&record.state).map_err(|e| {
             SdkError::StorageError(format!("Failed to serialize p2p call state: {}", e))
         })?;
-        let conn = self.conn.lock().unwrap();
-        conn.execute(
-            "INSERT OR REPLACE INTO p2p_call_states (
-                app_id, call_id, state, targets_json, updated_at
-             ) VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![
-                self.app_id,
-                record.call_id,
-                state_json,
-                targets_json,
-                record.updated_at as i64,
-            ],
-        )
-        .map_err(|e| SdkError::StorageError(format!("Failed to upsert p2p call state: {}", e)))?;
-        Ok(())
+        self.with_connection(move |conn, app_id| {
+            conn.execute(
+                "INSERT OR REPLACE INTO p2p_call_states (
+                    app_id, call_id, state, targets_json, updated_at
+                 ) VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![
+                    app_id,
+                    record.call_id,
+                    state_json,
+                    targets_json,
+                    record.updated_at as i64,
+                ],
+            )
+            .map_err(|e| {
+                SdkError::StorageError(format!("Failed to upsert p2p call state: {}", e))
+            })?;
+            Ok(())
+        })
+        .await
     }
 
     async fn get_call_state(&self, call_id: &str) -> Result<Option<P2pCallStateRecord>> {
-        let conn = self.conn.lock().unwrap();
-        conn.query_row(
-            "SELECT app_id, call_id, state, targets_json, updated_at
-             FROM p2p_call_states
-             WHERE app_id = ?1 AND call_id = ?2
-             LIMIT 1",
-            params![self.app_id, call_id],
-            |row| {
-                let state_json: String = row.get(2)?;
-                let targets_json: String = row.get(3)?;
-                let state: P2pCallState = serde_json::from_str(&state_json).map_err(|e| {
-                    rusqlite::Error::FromSqlConversionFailure(
-                        2,
-                        rusqlite::types::Type::Text,
-                        Box::new(e),
-                    )
-                })?;
-                let targets = serde_json::from_str(&targets_json).map_err(|e| {
-                    rusqlite::Error::FromSqlConversionFailure(
-                        3,
-                        rusqlite::types::Type::Text,
-                        Box::new(e),
-                    )
-                })?;
-                Ok(P2pCallStateRecord {
-                    app_id: row.get(0)?,
-                    call_id: row.get(1)?,
-                    state,
-                    targets,
-                    updated_at: row.get::<_, i64>(4)?.max(0) as u64,
-                })
-            },
-        )
-        .optional()
-        .map_err(|e| SdkError::StorageError(format!("Failed to read p2p call state: {}", e)))
+        let call_id = call_id.to_owned();
+        self.with_connection(move |conn, app_id| {
+            conn.query_row(
+                "SELECT app_id, call_id, state, targets_json, updated_at
+                 FROM p2p_call_states
+                 WHERE app_id = ?1 AND call_id = ?2
+                 LIMIT 1",
+                params![app_id, call_id],
+                |row| {
+                    let state_json: String = row.get(2)?;
+                    let targets_json: String = row.get(3)?;
+                    let state: P2pCallState = serde_json::from_str(&state_json).map_err(|e| {
+                        rusqlite::Error::FromSqlConversionFailure(
+                            2,
+                            rusqlite::types::Type::Text,
+                            Box::new(e),
+                        )
+                    })?;
+                    let targets = serde_json::from_str(&targets_json).map_err(|e| {
+                        rusqlite::Error::FromSqlConversionFailure(
+                            3,
+                            rusqlite::types::Type::Text,
+                            Box::new(e),
+                        )
+                    })?;
+                    Ok(P2pCallStateRecord {
+                        app_id: row.get(0)?,
+                        call_id: row.get(1)?,
+                        state,
+                        targets,
+                        updated_at: row.get::<_, i64>(4)?.max(0) as u64,
+                    })
+                },
+            )
+            .optional()
+            .map_err(|e| SdkError::StorageError(format!("Failed to read p2p call state: {}", e)))
+        })
+        .await
     }
 
     async fn store_call_signal(&self, record: P2pCallSignalRecord) -> Result<()> {
@@ -994,27 +1066,31 @@ impl P2pCallStore for RusqliteSdkStorage {
         let signal_type_json = serde_json::to_string(&record.signal_type).map_err(|e| {
             SdkError::StorageError(format!("Failed to serialize p2p call signal type: {}", e))
         })?;
-        let conn = self.conn.lock().unwrap();
-        conn.execute(
-            "INSERT OR REPLACE INTO p2p_call_signals (
-                app_id, call_id, sender_account_id, sender_device_id,
-                target_account_id, target_device_id, signal_type,
-                encrypted_signal, created_at
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-            params![
-                self.app_id,
-                record.call_id,
-                record.sender_account_id,
-                record.sender_device_id,
-                record.target_account_id,
-                record.target_device_id,
-                signal_type_json,
-                record.encrypted_signal,
-                record.created_at as i64,
-            ],
-        )
-        .map_err(|e| SdkError::StorageError(format!("Failed to store p2p call signal: {}", e)))?;
-        Ok(())
+        self.with_connection(move |conn, app_id| {
+            conn.execute(
+                "INSERT OR REPLACE INTO p2p_call_signals (
+                    app_id, call_id, sender_account_id, sender_device_id,
+                    target_account_id, target_device_id, signal_type,
+                    encrypted_signal, created_at
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                params![
+                    app_id,
+                    record.call_id,
+                    record.sender_account_id,
+                    record.sender_device_id,
+                    record.target_account_id,
+                    record.target_device_id,
+                    signal_type_json,
+                    record.encrypted_signal,
+                    record.created_at as i64,
+                ],
+            )
+            .map_err(|e| {
+                SdkError::StorageError(format!("Failed to store p2p call signal: {}", e))
+            })?;
+            Ok(())
+        })
+        .await
     }
 
     async fn list_call_signals(
@@ -1022,58 +1098,63 @@ impl P2pCallStore for RusqliteSdkStorage {
         call_id: &str,
         limit: usize,
     ) -> Result<Vec<P2pCallSignalRecord>> {
-        let conn = self.conn.lock().unwrap();
-        let sql = if limit > 0 {
-            "SELECT app_id, call_id, sender_account_id, sender_device_id,
-                    target_account_id, target_device_id, signal_type,
-                    encrypted_signal, created_at
-             FROM p2p_call_signals
-             WHERE app_id = ?1 AND call_id = ?2
-             ORDER BY created_at ASC, sender_account_id ASC, sender_device_id ASC
-             LIMIT ?3"
-        } else {
-            "SELECT app_id, call_id, sender_account_id, sender_device_id,
-                    target_account_id, target_device_id, signal_type,
-                    encrypted_signal, created_at
-             FROM p2p_call_signals
-             WHERE app_id = ?1 AND call_id = ?2
-             ORDER BY created_at ASC, sender_account_id ASC, sender_device_id ASC"
-        };
-        let mut stmt = conn.prepare(sql).map_err(|e| {
-            SdkError::StorageError(format!("Failed to prepare p2p call signal query: {}", e))
-        })?;
-        let read_row = |row: &rusqlite::Row<'_>| -> rusqlite::Result<P2pCallSignalRecord> {
-            let signal_type_json: String = row.get(6)?;
-            let signal_type: P2pCallSignalType =
-                serde_json::from_str(&signal_type_json).map_err(|e| {
-                    rusqlite::Error::FromSqlConversionFailure(
-                        6,
-                        rusqlite::types::Type::Text,
-                        Box::new(e),
-                    )
-                })?;
-            Ok(P2pCallSignalRecord {
-                app_id: row.get(0)?,
-                call_id: row.get(1)?,
-                sender_account_id: row.get(2)?,
-                sender_device_id: row.get(3)?,
-                target_account_id: row.get(4)?,
-                target_device_id: row.get(5)?,
-                signal_type,
-                encrypted_signal: row.get(7)?,
-                created_at: row.get::<_, i64>(8)?.max(0) as u64,
-            })
-        };
-        let rows = if limit > 0 {
-            stmt.query_map(params![self.app_id, call_id, limit as i64], read_row)
-        } else {
-            stmt.query_map(params![self.app_id, call_id], read_row)
-        }
-        .map_err(|e| SdkError::StorageError(format!("Failed to query p2p call signals: {}", e)))?;
-        rows.collect::<std::result::Result<Vec<_>, _>>()
+        let call_id = call_id.to_owned();
+        self.with_connection(move |conn, app_id| {
+            let sql = if limit > 0 {
+                "SELECT app_id, call_id, sender_account_id, sender_device_id,
+                        target_account_id, target_device_id, signal_type,
+                        encrypted_signal, created_at
+                 FROM p2p_call_signals
+                 WHERE app_id = ?1 AND call_id = ?2
+                 ORDER BY created_at ASC, sender_account_id ASC, sender_device_id ASC
+                 LIMIT ?3"
+            } else {
+                "SELECT app_id, call_id, sender_account_id, sender_device_id,
+                        target_account_id, target_device_id, signal_type,
+                        encrypted_signal, created_at
+                 FROM p2p_call_signals
+                 WHERE app_id = ?1 AND call_id = ?2
+                 ORDER BY created_at ASC, sender_account_id ASC, sender_device_id ASC"
+            };
+            let mut stmt = conn.prepare(sql).map_err(|e| {
+                SdkError::StorageError(format!("Failed to prepare p2p call signal query: {}", e))
+            })?;
+            let read_row = |row: &rusqlite::Row<'_>| -> rusqlite::Result<P2pCallSignalRecord> {
+                let signal_type_json: String = row.get(6)?;
+                let signal_type: P2pCallSignalType = serde_json::from_str(&signal_type_json)
+                    .map_err(|e| {
+                        rusqlite::Error::FromSqlConversionFailure(
+                            6,
+                            rusqlite::types::Type::Text,
+                            Box::new(e),
+                        )
+                    })?;
+                Ok(P2pCallSignalRecord {
+                    app_id: row.get(0)?,
+                    call_id: row.get(1)?,
+                    sender_account_id: row.get(2)?,
+                    sender_device_id: row.get(3)?,
+                    target_account_id: row.get(4)?,
+                    target_device_id: row.get(5)?,
+                    signal_type,
+                    encrypted_signal: row.get(7)?,
+                    created_at: row.get::<_, i64>(8)?.max(0) as u64,
+                })
+            };
+            let rows = if limit > 0 {
+                stmt.query_map(params![app_id, call_id, limit as i64], read_row)
+            } else {
+                stmt.query_map(params![app_id, call_id], read_row)
+            }
             .map_err(|e| {
-                SdkError::StorageError(format!("Failed to collect p2p call signals: {}", e))
-            })
+                SdkError::StorageError(format!("Failed to query p2p call signals: {}", e))
+            })?;
+            rows.collect::<std::result::Result<Vec<_>, _>>()
+                .map_err(|e| {
+                    SdkError::StorageError(format!("Failed to collect p2p call signals: {}", e))
+                })
+        })
+        .await
     }
 }
 
@@ -1083,6 +1164,41 @@ mod tests {
     #[cfg(feature = "im")]
     use rusqlite::Connection;
     use tempfile::tempdir;
+
+    /// A held SQLite write lock must leave a current-thread executor available.
+    #[tokio::test]
+    async fn should_yield_while_session_write_waits_for_sqlite_lock() {
+        // given
+        let dir = tempdir().unwrap();
+        let db_path = dir.path().join("contended.db");
+        let storage = RusqliteSdkStorage::new(db_path.to_str().unwrap())
+            .await
+            .unwrap();
+        let holder = Connection::open(&db_path).unwrap();
+        holder.execute_batch("BEGIN IMMEDIATE").unwrap();
+        let (release, wait) = std::sync::mpsc::channel();
+        let holder = std::thread::spawn(move || {
+            // A timeout also releases the old implementation's synchronous write in RED.
+            let _ = wait.recv_timeout(std::time::Duration::from_secs(1));
+            holder.execute_batch("ROLLBACK").unwrap();
+        });
+
+        // when
+        let mut write = std::pin::pin!(storage.store_session_data("state", b"persisted"));
+        tokio::select! {
+            biased;
+            result = &mut write => panic!("SQLite write returned before the executor could yield: {result:?}"),
+            _ = tokio::task::yield_now() => release.send(()).unwrap(),
+        }
+
+        // then
+        write.await.unwrap();
+        holder.join().unwrap();
+        assert_eq!(
+            storage.load_session_data("state").await.unwrap().as_deref(),
+            Some(b"persisted".as_slice())
+        );
+    }
 
     #[cfg(feature = "im")]
     fn create_test_message(id: i64, from: i64, to: i64) -> Message {

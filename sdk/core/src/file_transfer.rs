@@ -510,12 +510,16 @@ impl FileTransferTaskStore for MemoryFileTransferTaskStore {
 /// backends without requiring each backend to introduce a dedicated table.
 pub struct SdkStorageFileTransferTaskStore {
     storage: Arc<dyn crate::storage::SdkStorage>,
+    index_updates: Mutex<()>,
 }
 
 impl SdkStorageFileTransferTaskStore {
     /// Create a file transfer task store scoped by the provided SDK storage app_id.
     pub fn new(storage: Arc<dyn crate::storage::SdkStorage>) -> Self {
-        Self { storage }
+        Self {
+            storage,
+            index_updates: Mutex::new(()),
+        }
     }
 
     fn task_key(task_id: &str) -> String {
@@ -550,16 +554,21 @@ impl SdkStorageFileTransferTaskStore {
 #[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
 impl FileTransferTaskStore for SdkStorageFileTransferTaskStore {
     async fn save_task(&self, task: FileTransferTask) -> SdkResult<()> {
-        let mut index = self.load_index().await?;
-        index.insert(task.task_id.clone());
         let task_bytes = serde_json::to_vec(&task)?;
+        let _index = self.index_updates.lock().await;
+        let mut index = self.load_index().await?;
+        if index.insert(task.task_id.clone()) {
+            // An interrupted write may leave an index entry that load_tasks can repair.
+            self.save_index(index).await?;
+        }
         self.storage
             .store_session_data(&Self::task_key(&task.task_id), &task_bytes)
             .await?;
-        self.save_index(index).await
+        Ok(())
     }
 
     async fn load_tasks(&self) -> SdkResult<Vec<FileTransferTask>> {
+        let _index = self.index_updates.lock().await;
         let mut tasks = Vec::new();
         let mut valid_task_ids = BTreeSet::new();
         for task_id in self.load_index().await? {
@@ -578,6 +587,7 @@ impl FileTransferTaskStore for SdkStorageFileTransferTaskStore {
     }
 
     async fn delete_task(&self, task_id: &str) -> SdkResult<()> {
+        let _index = self.index_updates.lock().await;
         self.storage
             .delete_session_data(&Self::task_key(task_id))
             .await?;
@@ -647,12 +657,16 @@ impl FileMultipartTransferStateStore for MemoryFileMultipartTransferStateStore {
 /// Multipart state store backed by SDK session-data storage.
 pub struct SdkStorageFileMultipartTransferStateStore {
     storage: Arc<dyn crate::storage::SdkStorage>,
+    index_updates: Mutex<()>,
 }
 
 impl SdkStorageFileMultipartTransferStateStore {
     /// Create a multipart state store scoped by the provided SDK storage app_id.
     pub fn new(storage: Arc<dyn crate::storage::SdkStorage>) -> Self {
-        Self { storage }
+        Self {
+            storage,
+            index_updates: Mutex::new(()),
+        }
     }
 
     fn session_key(task_id: &str) -> String {
@@ -687,13 +701,17 @@ impl SdkStorageFileMultipartTransferStateStore {
 #[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
 impl FileMultipartTransferStateStore for SdkStorageFileMultipartTransferStateStore {
     async fn save_session(&self, session: MultipartTransferSession) -> SdkResult<()> {
-        let mut index = self.load_index().await?;
-        index.insert(session.task_id.clone());
         let session_bytes = serde_json::to_vec(&session)?;
+        let _index = self.index_updates.lock().await;
+        let mut index = self.load_index().await?;
+        if index.insert(session.task_id.clone()) {
+            // Recovery can remove an index entry for a session that was never written.
+            self.save_index(index).await?;
+        }
         self.storage
             .store_session_data(&Self::session_key(&session.task_id), &session_bytes)
             .await?;
-        self.save_index(index).await
+        Ok(())
     }
 
     async fn load_session(&self, task_id: &str) -> SdkResult<Option<MultipartTransferSession>> {
@@ -709,6 +727,7 @@ impl FileMultipartTransferStateStore for SdkStorageFileMultipartTransferStateSto
     }
 
     async fn load_sessions(&self) -> SdkResult<Vec<MultipartTransferSession>> {
+        let _index = self.index_updates.lock().await;
         let mut sessions = Vec::new();
         let mut valid_task_ids = BTreeSet::new();
         for task_id in self.load_index().await? {
@@ -722,6 +741,7 @@ impl FileMultipartTransferStateStore for SdkStorageFileMultipartTransferStateSto
     }
 
     async fn delete_session(&self, task_id: &str) -> SdkResult<()> {
+        let _index = self.index_updates.lock().await;
         self.storage
             .delete_session_data(&Self::session_key(task_id))
             .await?;

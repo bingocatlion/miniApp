@@ -183,12 +183,16 @@ impl FileResourceTaskStore for MemoryFileResourceTaskStore {
 /// File resource task store backed by SDK session-data storage.
 pub struct SdkStorageFileResourceTaskStore {
     storage: Arc<dyn crate::storage::SdkStorage>,
+    index_updates: Mutex<()>,
 }
 
 impl SdkStorageFileResourceTaskStore {
     /// Create a store scoped by the provided SDK storage app_id.
     pub fn new(storage: Arc<dyn crate::storage::SdkStorage>) -> Self {
-        Self { storage }
+        Self {
+            storage,
+            index_updates: Mutex::new(()),
+        }
     }
 
     fn task_key(task_id: &str) -> String {
@@ -227,13 +231,16 @@ impl SdkStorageFileResourceTaskStore {
 #[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
 impl FileResourceTaskStore for SdkStorageFileResourceTaskStore {
     async fn save_task(&self, task: FileResourceTask) -> SdkResult<()> {
-        let mut index = self.load_index().await?;
-        index.insert(task.task_id.clone());
         let task_bytes = serde_json::to_vec(&task)?;
+        let _index = self.index_updates.lock().await;
+        let mut index = self.load_index().await?;
+        if index.insert(task.task_id.clone()) {
+            self.save_index(index).await?;
+        }
         self.storage
             .store_session_data(&Self::task_key(&task.task_id), &task_bytes)
             .await?;
-        self.save_index(index).await
+        Ok(())
     }
 
     async fn load_task(&self, task_id: &str) -> SdkResult<Option<FileResourceTask>> {
@@ -249,6 +256,7 @@ impl FileResourceTaskStore for SdkStorageFileResourceTaskStore {
     }
 
     async fn load_tasks(&self) -> SdkResult<Vec<FileResourceTask>> {
+        let _index = self.index_updates.lock().await;
         let mut tasks = Vec::new();
         let mut valid_task_ids = BTreeSet::new();
         for task_id in self.load_index().await? {
@@ -267,6 +275,7 @@ impl FileResourceTaskStore for SdkStorageFileResourceTaskStore {
     }
 
     async fn delete_task(&self, task_id: &str) -> SdkResult<()> {
+        let _index = self.index_updates.lock().await;
         self.storage
             .delete_session_data(&Self::task_key(task_id))
             .await?;

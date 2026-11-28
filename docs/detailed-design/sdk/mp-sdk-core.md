@@ -717,6 +717,16 @@ assert_eq!(response.status_code, 200);
 
 Rust `FileManager` 以应用作用域打开传输任务存储。单队列最多保留 50 个未完成上传，计入排队、运行、暂停及正在暂停或取消的任务。终态任务可保留在历史中。新入队或重试遇到上限返回 `9017`。入队、重试与取消待执行任务先保存状态，再发布队列变更。重开存储时，恢复为暂停的未完成任务继续占用名额。
 
+`RusqliteSdkStorage::new_with_app_id` 在阻塞线程打开数据库并迁移，SDK 存储的异步方法先等待同一连接的访问权，再执行 SQL。传输任务、分片会话、资源任务和文件发送记录分别在各自的存储实例内串行更新索引，恢复时清理尚未写入对应记录的索引条目。
+
+```rust
+let storage = std::sync::Arc::new(
+    mp_sdk_core::storage::rusqlite_impl::RusqliteSdkStorage::new_with_app_id(path, app_id).await?,
+);
+let store = mp_sdk_core::SdkStorageFileMultipartTransferStateStore::new(storage);
+let sessions = mp_sdk_core::FileMultipartTransferStateStore::load_sessions(&store).await?;
+```
+
 #### 原生文件配置刷新
 
 `FileManager::refresh_fs_config().await` 使用异步 HTTP。取消调用会结束这次请求，失败时保留已有配置。原生 `FileClient::get_fs_config` 同样需要 `.await`，发送原有的 Bearer 与 `X-App-Id`。HTTP 重定向时返回 3xx，由宿主配置最终服务地址。

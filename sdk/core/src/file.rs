@@ -233,11 +233,15 @@ impl FileSendRecordStore for MemoryFileSendRecordStore {
 
 struct SdkStorageFileSendRecordStore {
     storage: Arc<dyn crate::storage::SdkStorage>,
+    index_updates: Mutex<()>,
 }
 
 impl SdkStorageFileSendRecordStore {
     fn new(storage: Arc<dyn crate::storage::SdkStorage>) -> Self {
-        Self { storage }
+        Self {
+            storage,
+            index_updates: Mutex::new(()),
+        }
     }
 
     fn record_key(record_id: &str) -> String {
@@ -272,16 +276,20 @@ impl SdkStorageFileSendRecordStore {
 #[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
 impl FileSendRecordStore for SdkStorageFileSendRecordStore {
     async fn save_record(&self, record: FileSendRecord) -> SdkResult<()> {
-        let mut index = self.load_index().await?;
-        index.insert(record.record_id.clone());
         let bytes = serde_json::to_vec(&record)?;
+        let _index = self.index_updates.lock().await;
+        let mut index = self.load_index().await?;
+        if index.insert(record.record_id.clone()) {
+            self.save_index(index).await?;
+        }
         self.storage
             .store_session_data(&Self::record_key(&record.record_id), &bytes)
             .await?;
-        self.save_index(index).await
+        Ok(())
     }
 
     async fn load_records(&self) -> SdkResult<Vec<FileSendRecord>> {
+        let _index = self.index_updates.lock().await;
         let mut records = Vec::new();
         let mut valid_record_ids = BTreeSet::new();
         for record_id in self.load_index().await? {
@@ -300,6 +308,7 @@ impl FileSendRecordStore for SdkStorageFileSendRecordStore {
     }
 
     async fn delete_record(&self, record_id: &str) -> SdkResult<()> {
+        let _index = self.index_updates.lock().await;
         self.storage
             .delete_session_data(&Self::record_key(record_id))
             .await?;

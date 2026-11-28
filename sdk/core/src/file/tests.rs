@@ -33,6 +33,75 @@ use std::sync::{
 #[cfg(not(target_arch = "wasm32"))]
 use tempfile::tempdir;
 
+/// Concurrent resource snapshot writes keep both IDs reachable after reopening SQLite.
+#[cfg(not(target_arch = "wasm32"))]
+#[tokio::test]
+async fn should_restore_both_resource_tasks_after_concurrent_sqlite_writes() {
+    use crate::storage::rusqlite_impl::RusqliteSdkStorage;
+
+    // given
+    let dir = tempdir().unwrap();
+    let db_path = dir.path().join("resource.sqlite");
+    let path = db_path.to_str().unwrap();
+    let storage = Arc::new(RusqliteSdkStorage::new(path).await.unwrap());
+    let store = SdkStorageFileResourceTaskStore::new(storage);
+    let task = |id: &str| FileResourceTask {
+        task_id: id.into(),
+        ..FileResourceTask::new(FileResourceTaskKind::UploadCachedFile)
+    };
+
+    // when
+    let (left, right) = tokio::join!(store.save_task(task("a")), store.save_task(task("b")));
+    left.unwrap();
+    right.unwrap();
+    drop(store);
+
+    // then
+    let store = SdkStorageFileResourceTaskStore::new(Arc::new(
+        RusqliteSdkStorage::new(path).await.unwrap(),
+    ));
+    let tasks = store.load_tasks().await.unwrap();
+    let ids: BTreeSet<_> = tasks.iter().map(|task| task.task_id.as_str()).collect();
+    assert_eq!(ids, BTreeSet::from(["a", "b"]));
+}
+
+/// Concurrent file send record writes preserve both IDs after reopening SQLite.
+#[cfg(not(target_arch = "wasm32"))]
+#[tokio::test]
+async fn should_restore_both_file_send_records_after_concurrent_sqlite_writes() {
+    use crate::storage::rusqlite_impl::RusqliteSdkStorage;
+
+    // given
+    let dir = tempdir().unwrap();
+    let db_path = dir.path().join("send.sqlite");
+    let path = db_path.to_str().unwrap();
+    let storage = Arc::new(RusqliteSdkStorage::new(path).await.unwrap());
+    let store = SdkStorageFileSendRecordStore::new(storage);
+    let record = |id: &str| FileSendRecord {
+        record_id: id.into(),
+        ..FileSendRecord::new("fixture", "recipient", None, None, None, 1)
+    };
+
+    // when
+    let (left, right) = tokio::join!(
+        store.save_record(record("a")),
+        store.save_record(record("b"))
+    );
+    left.unwrap();
+    right.unwrap();
+    drop(store);
+
+    // then
+    let store =
+        SdkStorageFileSendRecordStore::new(Arc::new(RusqliteSdkStorage::new(path).await.unwrap()));
+    let records = store.load_records().await.unwrap();
+    let ids: BTreeSet<_> = records
+        .iter()
+        .map(|record| record.record_id.as_str())
+        .collect();
+    assert_eq!(ids, BTreeSet::from(["a", "b"]));
+}
+
 #[test]
 fn media_composition_partial_output_guard_removes_only_failed_outputs() {
     let dir = tempdir().expect("tempdir");
@@ -1157,6 +1226,11 @@ async fn wait_for_file_resource_task_status(
 async fn test_upload_resource_watcher_does_not_rewrite_unchanged_paused_task() {
     let dir = tempfile::tempdir().expect("tempdir");
     let manager = make_in_memory_rusqlite_file_manager(&dir.path().join("sdk-data")).await;
+    // Establish the paused-child fixture before the worker can complete the upload.
+    manager
+        .pause_all_uploads()
+        .await
+        .expect("hold upload dispatch");
     let prepared = manager
         .prepare_local_file_from_bytes(Bytes::from_static(b"queued"), "queued.bin", None)
         .await
@@ -1197,6 +1271,11 @@ async fn test_upload_resource_watcher_does_not_rewrite_unchanged_paused_task() {
 async fn test_download_resource_watcher_does_not_rewrite_unchanged_paused_task() {
     let dir = tempfile::tempdir().expect("tempdir");
     let manager = make_in_memory_rusqlite_file_manager(&dir.path().join("sdk-data")).await;
+    // Establish the paused-child fixture before the worker can complete the download.
+    manager
+        .pause_all_downloads()
+        .await
+        .expect("hold download dispatch");
     let output_path = dir.path().join("download.bin");
     let task = manager
         .enqueue_get_or_prepare_file_to_path(
