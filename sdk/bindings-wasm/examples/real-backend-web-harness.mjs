@@ -900,7 +900,7 @@ try {
   };
 }
 
-async function launchChrome(url) {
+async function launchChrome(url, extraArgs = []) {
   const chrome = process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
   const userDataDir = await fs.mkdtemp(path.join(process.env.TMPDIR || '/tmp', 'mp-web-harness-chrome-'));
   const chromeArgs = [
@@ -911,6 +911,7 @@ async function launchChrome(url) {
     '--disable-background-networking',
     '--remote-debugging-port=0',
     `--user-data-dir=${userDataDir}`,
+    ...extraArgs,
     url,
   ];
   const proc = spawn(chrome, chromeArgs, { stdio: ['ignore', 'pipe', 'pipe'] });

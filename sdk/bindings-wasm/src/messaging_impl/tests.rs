@@ -43,6 +43,35 @@ mod tests {
         assert!(client.protocol_runtime.lock().await.is_none());
     }
 
+    /// Rejects an invalid signature from the platform host before contacting Auth.
+    #[wasm_bindgen_test]
+    async fn should_reject_invalid_browser_im_device_proof_before_exchange() {
+        let origin = "http://127.0.0.1:1";
+        let auth = AuthManager::new(origin.into());
+        let client = MessagingClient::new(origin.into(), &auth);
+        let signer = js_sys::Function::new_with_args(
+            "input",
+            "return Promise.resolve(new Uint8Array(input.length === 0 ? 0 : 63));",
+        );
+        let error = JsFuture::from(client.configure_protocol_runtime_from_platform(
+            origin.into(),
+            "app_test".into(),
+            format!("mpdv_{}", "A".repeat(43)),
+            None,
+            vec![42; 32],
+            signer,
+            ImEncryption::Plain,
+        ))
+        .await
+        .expect_err("a malformed device proof must reject");
+        let message = js_sys::Reflect::get(&error, &JsValue::from_str("message"))
+            .unwrap()
+            .as_string()
+            .unwrap();
+        assert!(message.contains("64-byte"), "{message}");
+        assert!(client.protocol_runtime.lock().await.is_none());
+    }
+
     #[wasm_bindgen_test]
     fn protocol_runtime_keys_include_app_id_partition() {
         let server_url = "ws://127.0.0.1:18082/ws/integrated";

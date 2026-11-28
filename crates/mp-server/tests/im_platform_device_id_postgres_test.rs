@@ -698,6 +698,53 @@ async fn run_platform_wss_case(case: &str, app_session: bool) {
     );
 }
 
+/// Runs the generated browser bindings against the same local platform Auth and gateway.
+async fn verify_browser_platform_credentials(
+    package: &std::ffi::OsStr,
+    fixture: serde_json::Value,
+) -> i64 {
+    use std::{path::Path, process::Stdio, time::Duration};
+    use tokio::io::AsyncWriteExt;
+
+    let harness = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../sdk/bindings-wasm/tests/im-platform-browser.mjs");
+    let mut child = tokio::process::Command::new("node")
+        .arg(harness)
+        .env("MP_TEST_WASM_IM_PLATFORM_PKG", package)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .expect("launch the browser platform credential harness");
+    let mut input = child.stdin.take().unwrap();
+    input
+        .write_all(format!("{fixture}\n").as_bytes())
+        .await
+        .unwrap();
+    drop(input);
+    let output = tokio::time::timeout(Duration::from_secs(25), child.wait_with_output())
+        .await
+        .expect("platform browser harness must finish")
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let body = stdout
+        .lines()
+        .find_map(|line| line.strip_prefix("WASM_PLATFORM_RESULT "))
+        .expect("browser must report a credential result");
+    let result: serde_json::Value = serde_json::from_str(body).unwrap();
+    assert!(result["error"].is_null(), "{result}");
+    assert!(result["signatures"].as_i64().unwrap() >= 2);
+    let renewed = result["renewedExpiry"].as_i64().unwrap();
+    assert!(renewed > result["initialExpiry"].as_i64().unwrap());
+    renewed
+}
+
 /// Builds the same isolated identity, Auth service and Wire2 gateway for both acceptance paths.
 async fn exercise_bound_platform_credentials(
     user_access: bool,
@@ -758,6 +805,10 @@ async fn exercise_bound_platform_credentials(
         surfaces::{self, device_session::DeviceSessionVerifier, SurfaceChains},
         worker::{Clock, SystemClock},
     };
+
+    let browser_package = (wss.is_some() && !app_session)
+        .then(|| std::env::var_os("MP_TEST_WASM_IM_PLATFORM_PKG"))
+        .flatten();
 
     struct FixturePushKey;
 
@@ -852,10 +903,11 @@ async fn exercise_bound_platform_credentials(
         .max_size(3)
         .build(PoolManager::new(restricted))
         .unwrap();
-    let now =
-        DateTime::from_timestamp(Utc::now().timestamp() + if soak { 0 } else { 5 }, 0).unwrap();
+    let live_clock = soak || browser_package.is_some();
+    let now = DateTime::from_timestamp(Utc::now().timestamp() + if live_clock { 0 } else { 5 }, 0)
+        .unwrap();
     let started = now - Duration::seconds(2);
-    let clock: Arc<dyn Clock> = if soak {
+    let clock: Arc<dyn Clock> = if live_clock {
         Arc::new(SystemClock)
     } else {
         Arc::new(FixedClock(now))
@@ -969,7 +1021,7 @@ async fn exercise_bound_platform_credentials(
     )
     .await
     .unwrap();
-    if app_session {
+    if app_session || browser_package.is_some() {
         protocol.set_device_token_key_provider(Arc::new(FixturePushKey));
     }
     protocol.set_device_profile_pool(gateway_pool.clone());
@@ -1130,6 +1182,50 @@ async fn exercise_bound_platform_credentials(
         )
     };
     if let Some((_, gateway, gateway_task)) = tls_gateway {
+        if let Some(package) = browser_package {
+            let confirmation = verify_browser_platform_credentials(
+                &package,
+                serde_json::json!({
+                    "authOrigin": origin,
+                    "certificate": wss.unwrap().join("cert.pem"),
+                    "wireAppRef": app_ref,
+                    "deviceSession": session.token.expose(),
+                    "appAccessToken": access.as_ref().map(OpaqueToken::expose),
+                    "noisePrivateKey": hex::encode(noise_private),
+                    "signingPrivateKey": hex::encode(device_signer.to_bytes()),
+                }),
+            )
+            .await;
+            #[derive(QueryableByName)]
+            struct BrowserExpiry {
+                #[diesel(sql_type = BigInt)]
+                expiry: i64,
+            }
+            tokio::time::timeout(std::time::Duration::from_secs(3), async {
+                loop {
+                    let row = diesel::sql_query(
+                        "SELECT COALESCE(MAX(session_expires_at_us), 0) AS expiry
+                         FROM ab_im.wire2_resume_sessions WHERE tenant_id = $1 AND app_id = $2",
+                    )
+                    .bind::<SqlUuid, _>(tenant)
+                    .bind::<BigInt, _>(app_id)
+                    .get_result::<BrowserExpiry>(&mut seed)
+                    .unwrap();
+                    if row.expiry >= confirmation * 1_000_000 {
+                        break;
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+                }
+            })
+            .await
+            .expect("the browser must reauthenticate before detaching its Wire2 session");
+            gateway.stop(false).await;
+            gateway_task.await.unwrap().unwrap();
+            socket_server.stop().await;
+            http_handle.stop(false).await;
+            http_task.await.unwrap().unwrap();
+            return;
+        }
         if let Some(config_secret) = host_config {
             let bound_signer = Arc::new(AppImSigner::new(device_signer.clone()));
             let sdk = mp_sdk_core::MpSdkBuilder::new(mp_sdk_core::MpConfig {

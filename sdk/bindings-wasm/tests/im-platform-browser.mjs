@@ -1,0 +1,148 @@
+// Opens the generated Web SDK against the real local Auth and WSS services.
+import { createHash, X509Certificate } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import http from 'node:http';
+import path from 'node:path';
+import { createInterface } from 'node:readline';
+import { launchChrome, closeBrowser } from '../examples/real-backend-web-harness.mjs';
+
+const page = String.raw`<!doctype html><meta charset="utf-8"><script type="module">
+const sleep = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds));
+try {
+  const wasm = await import('/mp_sdk_wasm.js');
+  await wasm.default();
+  const { wireAppRef, deviceSession, appAccessToken, noisePrivateKey, signingPrivateKey } =
+    await (await fetch('/fixture')).json();
+  const decodeHex = hex => Uint8Array.from(hex.match(/../g), value => parseInt(value, 16));
+  const signingKey = await crypto.subtle.importKey(
+    'pkcs8', decodeHex('302e020100300506032b657004220420' + signingPrivateKey),
+    'Ed25519', false, ['sign'],
+  );
+  const auth = new wasm.AuthManager(location.origin);
+  const client = new wasm.MessagingClient(location.origin, auth);
+  let signatures = 0;
+  const sign = async input => {
+    signatures++;
+    return new Uint8Array(await crypto.subtle.sign('Ed25519', signingKey, input));
+  };
+  let reservedError;
+  try {
+    await client.configureProtocolRuntimeFromPlatform(
+      'invalid', '', '', undefined, new Uint8Array(), sign, wasm.ImEncryption.E2ee,
+    );
+  } catch (error) {
+    reservedError = error;
+  }
+  if (reservedError?.code !== 9012 || signatures !== 0) throw new Error('reserved mode must reject before signing');
+
+  await client.configureProtocolRuntimeFromPlatform(
+    location.origin, wireAppRef, deviceSession, appAccessToken,
+    decodeHex(noisePrivateKey), sign, wasm.ImEncryption.Plain,
+  );
+  if (signatures === 0) throw new Error('first connection must use a device proof');
+  const until = Date.now() + 5000;
+  let expiries;
+  do {
+    expiries = await (await fetch('/expiries')).json();
+    // A further exchange gives the previous credential time to reach the gateway.
+    if (expiries.length >= 3) break;
+    await sleep(25);
+  } while (Date.now() < until);
+  if (expiries.length < 3 || expiries[1] <= expiries[0]) throw new Error('credential was not renewed');
+  await client.registerPushToken(wasm.ImPushTokenProvider.Fcm, 'browser-platform-device-test');
+  await client.disconnect();
+  const afterDisconnect = signatures;
+  await sleep(1200);
+  if (signatures !== afterDisconnect) throw new Error('device signer called after disconnect');
+  await fetch('/result', {
+    method: 'POST',
+    body: JSON.stringify({ initialExpiry: expiries[0], renewedExpiry: expiries[1], signatures }),
+  });
+} catch (error) {
+  await fetch('/result', { method: 'POST', body: JSON.stringify({ error: String(error?.message ?? error) }) });
+}
+</script>`;
+
+const lines = createInterface({ input: process.stdin, crlfDelay: Infinity });
+const first = await lines[Symbol.asyncIterator]().next();
+lines.close();
+process.stdin.pause();
+if (first.done) throw new Error('missing platform IM fixture');
+const { authOrigin, certificate, ...fixture } = JSON.parse(first.value);
+const packageDir = process.env.MP_TEST_WASM_IM_PLATFORM_PKG;
+const [javascript, wasm, certificateBytes] = await Promise.all([
+  readFile(path.join(packageDir, 'mp_sdk_wasm.js')),
+  readFile(path.join(packageDir, 'mp_sdk_wasm_bg.wasm')),
+  readFile(certificate),
+]);
+const spki = new X509Certificate(certificateBytes).publicKey.export({ type: 'spki', format: 'der' });
+const certificatePin = createHash('sha256').update(spki).digest('base64');
+const expiries = [];
+let finish;
+const finished = new Promise(resolve => { finish = resolve; });
+const responses = new Map([
+  ['/', ['text/html; charset=utf-8', page]],
+  ['/mp_sdk_wasm.js', ['text/javascript', javascript]],
+  ['/mp_sdk_wasm_bg.wasm', ['application/wasm', wasm]],
+]);
+
+// Forward only the production credential route. The browser uses it on the page's origin.
+const server = http.createServer(async (request, response) => {
+  try {
+    if (request.url === '/oauth2/im:credentials' && request.method === 'POST') {
+      const chunks = [];
+      for await (const chunk of request) chunks.push(chunk);
+      const headers = {};
+      for (const name of ['authorization', 'content-type', 'x-device-session',
+        'x-sdk-version', 'x-wire2-device-key', 'x-wire2-device-proof']) {
+        if (request.headers[name]) headers[name] = request.headers[name];
+      }
+      const upstream = await fetch(new URL(request.url, authOrigin), {
+        method: 'POST', headers, body: Buffer.concat(chunks), redirect: 'error',
+      });
+      const body = await upstream.text();
+      if (upstream.ok) {
+        const token = JSON.parse(body).data.protocol_token;
+        const expiry = JSON.parse(Buffer.from(token.split('.')[1], 'base64url')).exp;
+        expiries.push(expiry);
+      }
+      response.writeHead(upstream.status, { 'content-type': 'application/json' }).end(body);
+    } else if (request.url === '/fixture') {
+      response.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' })
+        .end(JSON.stringify(fixture));
+    } else if (request.url === '/expiries') {
+      response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(expiries));
+    } else if (request.url === '/result' && request.method === 'POST') {
+      const chunks = [];
+      for await (const chunk of request) chunks.push(chunk);
+      const result = JSON.parse(Buffer.concat(chunks));
+      response.writeHead(200).end();
+      finish(result);
+    } else if (responses.has(request.url)) {
+      const [type, body] = responses.get(request.url);
+      response.writeHead(200, { 'content-type': type }).end(body);
+    } else {
+      response.writeHead(404).end();
+    }
+  } catch {
+    response.writeHead(502).end();
+    finish({ error: 'platform browser fixture route failed' });
+  }
+});
+
+let browser;
+let result;
+const deadline = setTimeout(() => finish({ error: 'platform browser fixture timed out' }), 15000);
+try {
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  browser = await launchChrome(`http://127.0.0.1:${server.address().port}/`, [
+    `--ignore-certificate-errors-spki-list=${certificatePin}`,
+  ]);
+  result = await finished;
+} finally {
+  clearTimeout(deadline);
+  await closeBrowser(browser);
+  server.closeAllConnections();
+  await new Promise(resolve => server.close(resolve));
+}
+process.stdout.write(`WASM_PLATFORM_RESULT ${JSON.stringify(result)}\n`);

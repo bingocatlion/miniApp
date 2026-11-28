@@ -1,5 +1,38 @@
 type ProtocolSdkApi = Arc<Mutex<Option<Rc<SdkApi>>>>;
 
+/// Invokes the device key on the JavaScript thread that supplied the callback.
+#[cfg(target_arch = "wasm32")]
+struct BrowserImDeviceSigner(send_wrapper::SendWrapper<js_sys::Function>);
+
+#[cfg(target_arch = "wasm32")]
+#[async_trait(?Send)]
+impl mp_sdk_core::im::credentials::ImDeviceSigner for BrowserImDeviceSigner {
+    /// Accepts an immediate or asynchronous Ed25519 signature from the host.
+    async fn sign(&self, input: &[u8]) -> mp_sdk_core::errors::Result<[u8; 64]> {
+        use mp_sdk_core::errors::SdkError;
+        use wasm_bindgen::JsCast;
+
+        let unavailable = |_| SdkError::Network("platform IM device signing failed".into());
+        let malformed =
+            || SdkError::Auth("platform IM device signer must return a 64-byte Uint8Array".into());
+        let input = Uint8Array::from(input);
+        let returned = self
+            .0
+            .call1(&JsValue::UNDEFINED, &input)
+            .map_err(unavailable)?;
+        let value = wasm_bindgen_futures::JsFuture::from(Promise::resolve(&returned))
+            .await
+            .map_err(unavailable)?;
+        let bytes = value.dyn_into::<Uint8Array>().map_err(|_| malformed())?;
+        if bytes.length() != 64 {
+            return Err(malformed());
+        }
+        let mut signature = [0; 64];
+        bytes.copy_to(&mut signature);
+        Ok(signature)
+    }
+}
+
 /// Requested encryption mode for the browser IM runtime.
 #[wasm_bindgen]
 #[derive(Clone, Copy)]
@@ -149,6 +182,87 @@ impl MessagingClient {
         self.configure_protocol_runtime_internal(user_id, access_token, server_url, app_id)
     }
 
+    /// Opens an IM channel from the platform device session and the host's signing callback.
+    #[cfg(target_arch = "wasm32")]
+    #[wasm_bindgen(js_name = configureProtocolRuntimeFromPlatform, unchecked_return_type = "Promise<void>")]
+    pub fn configure_protocol_runtime_from_platform(
+        &self,
+        auth_origin: String,
+        wire_app_ref: String,
+        device_session: String,
+        app_access_token: Option<String>,
+        noise_private_key: Vec<u8>,
+        #[wasm_bindgen(
+            unchecked_param_type = "(input: Uint8Array) => Uint8Array | Promise<Uint8Array>"
+        )]
+        sign_device_proof: js_sys::Function,
+        encryption: ImEncryption,
+    ) -> Promise {
+        use crate::error::sdk_error_to_js_value;
+        use mp_sdk_core::im::credentials::ImCredentialProvider;
+
+        if let Err(error) = mp_sdk_core::im::ImEncryption::from(encryption).check_supported() {
+            return Promise::reject(&sdk_error_to_js_value(error));
+        }
+        let Ok(noise_private_key) = <[u8; 32]>::try_from(noise_private_key.as_slice()) else {
+            return Promise::reject(&to_js_sdk_error(
+                "InvalidInput",
+                "Noise private key must be 32 bytes",
+            ));
+        };
+        let client = self.duplicate();
+        let configure_lock = protocol_runtime_configure_lock();
+        wasm_bindgen_futures::future_to_promise(async move {
+            let _configure_guard = configure_lock.lock().await;
+            let provider =
+                ImCredentialProvider::new(&auth_origin).map_err(sdk_error_to_js_value)?;
+            let (runtime, _renewals) = provider
+                .connect(
+                    &wire_app_ref,
+                    device_session,
+                    app_access_token,
+                    noise_private_key,
+                    BrowserImDeviceSigner(send_wrapper::SendWrapper::new(sign_device_proof)),
+                )
+                .await
+                .map_err(sdk_error_to_js_value)?;
+            let prepared = async {
+                let scope = ProtocolClientRpcTransport::from_runtime(&runtime)
+                    .envelope_sync_scope()
+                    .ok_or_else(|| {
+                        to_js_sdk_error(
+                            "InvalidIdentity",
+                            "platform IM session has no confirmed identity",
+                        )
+                    })?;
+                let protocol_user_id = scope.account_user_id().ok_or_else(|| {
+                    to_js_sdk_error("InvalidIdentity", "platform IM account identity is invalid")
+                })?;
+                let server_url = runtime.server_url().await;
+                Ok::<_, JsValue>(ProtocolRuntimeState {
+                    runtime: runtime.clone(),
+                    app_id: scope.app_id,
+                    protocol_user_id,
+                    server_url,
+                    envelope_v2_offered: true,
+                })
+            }
+            .await;
+            let state = match prepared {
+                Ok(state) => state,
+                Err(error) => {
+                    client.close_unpublished_runtime(&runtime).await;
+                    return Err(error);
+                }
+            };
+
+            Self::detach_instance_runtime(&client.protocol_runtime, &client.protocol_sdk_api).await;
+            client.wire2_outbox.lock().await.take();
+            client.install_protocol_runtime(state, true).await?;
+            Ok(JsValue::UNDEFINED)
+        })
+    }
+
     /// Registers or replaces the host's push token using this client's Wire2 identity.
     #[wasm_bindgen(js_name = registerPushToken, unchecked_return_type = "Promise<void>")]
     pub fn register_push_token(&self, provider: ImPushTokenProvider, token: String) -> Promise {
@@ -190,19 +304,8 @@ impl MessagingClient {
         app_id: Option<i64>,
     ) -> Promise {
         let api_endpoint = self.api_endpoint.clone();
-        let runtime_state = protocol_runtime_state();
-        let instance_runtime_state = self.protocol_runtime.clone();
-        let instance_sdk_api = self.protocol_sdk_api.clone();
-        #[cfg(target_arch = "wasm32")]
-        let instance_outbox = self.wire2_outbox.clone();
+        let client = self.duplicate();
         let configure_lock = protocol_runtime_configure_lock();
-
-        let update_listener = self.update_listener.clone();
-        let pts_total_limit_override = self
-            .get_difference_pts_total_limit_override
-            .lock()
-            .ok()
-            .and_then(|guard| *guard);
         wasm_bindgen_futures::future_to_promise(async move {
             let _configure_guard = configure_lock.lock().await;
             if access_token.trim().is_empty() {
@@ -238,7 +341,7 @@ impl MessagingClient {
             ));
 
             {
-                let guard = instance_runtime_state.lock().await;
+                let guard = client.protocol_runtime.lock().await;
                 if guard.as_ref().is_some_and(|state| {
                     state.app_id == app_id
                         && state.protocol_user_id == protocol_user_id
@@ -252,10 +355,10 @@ impl MessagingClient {
                 }
             }
 
-            *instance_sdk_api.lock().await = None;
+            *client.protocol_sdk_api.lock().await = None;
             #[cfg(target_arch = "wasm32")]
-            instance_outbox.lock().await.take();
-            if let Some(state) = instance_runtime_state.lock().await.take() {
+            client.wire2_outbox.lock().await.take();
+            if let Some(state) = client.protocol_runtime.lock().await.take() {
                 log_messaging_step(
                     "configure_protocol_runtime: disconnect previous instance runtime",
                 );
@@ -306,13 +409,10 @@ impl MessagingClient {
             }
             runtime.start_receive_loop();
 
-            let envelope_v2_selected = runtime
-                .client()
-                .session_handle()
-                .is_some_and(|session| {
-                    session.has_capability(im_protocol::wire2::control::MESSAGE_ENVELOPE_V2)
-                        && session.session.lock().is_authenticated()
-                });
+            let envelope_v2_selected = runtime.client().session_handle().is_some_and(|session| {
+                session.has_capability(im_protocol::wire2::control::MESSAGE_ENVELOPE_V2)
+                    && session.session.lock().is_authenticated()
+            });
             if !envelope_v2_selected {
                 bootstrap_runtime_updates_state(
                     &runtime,
@@ -322,64 +422,18 @@ impl MessagingClient {
                 )
                 .await?;
             }
-            let sdk_api = create_protocol_runtime_sdk_api(
-                &runtime,
-                app_id,
-                protocol_user_id,
-                resolved_url.as_str(),
-                pts_total_limit_override,
-            )?;
-            if envelope_v2_selected {
-                if let Err(error) = sdk_api.trigger_updates_sync_once().await {
-                    if let Err(disconnect_error) = runtime.disconnect().await {
-                        tracing::debug!(
-                            app_id, %disconnect_error,
-                            "failed to close Wire2 runtime after initial sync failure"
-                        );
-                    }
-                    return Err(envelope_history::history_error(error));
-                }
-            }
-
-            #[cfg(target_arch = "wasm32")]
-            let outbox = if envelope_v2_selected {
-                let app = app_id.to_string();
-                let namespace = ["host", resolved_url.as_str(), app.as_str()];
-                match mp_sdk_core::im::outbox::BrowserImOutbox::attach(
-                    &runtime,
-                    protocol_user_id,
-                    &namespace,
-                ) {
-                    Ok(outbox) => Some(outbox),
-                    Err(error) => {
-                        if let Err(close) = runtime.disconnect().await {
-                            tracing::debug!(app_id, %close, "browser outbox initialization closed its socket");
-                        }
-                        return Err(to_js_sdk_error("StorageUnavailable", error.to_string()));
-                    }
-                }
-            } else {
-                None
-            };
-            let new_state = ProtocolRuntimeState {
-                runtime: runtime.clone(),
-                app_id,
-                protocol_user_id,
-                server_url: resolved_url,
-                envelope_v2_offered,
-            };
-            let mut guard = runtime_state.lock().await;
-            *guard = Some(new_state.clone());
-            set_protocol_runtime_sdk_api(Some(sdk_api.clone()));
-            *instance_runtime_state.lock().await = Some(new_state);
-            *instance_sdk_api.lock().await = Some(sdk_api);
-            #[cfg(target_arch = "wasm32")]
-            {
-                *instance_outbox.lock().await = outbox;
-            }
-            register_protocol_runtime_update_listener(&update_listener)?;
-            log_messaging_step("configure_protocol_runtime: ready");
-
+            client
+                .install_protocol_runtime(
+                    ProtocolRuntimeState {
+                        runtime,
+                        app_id,
+                        protocol_user_id,
+                        server_url: resolved_url,
+                        envelope_v2_offered,
+                    },
+                    envelope_v2_selected,
+                )
+                .await?;
             Ok(JsValue::UNDEFINED)
         })
     }
@@ -3065,6 +3119,85 @@ impl MessagingClient {
 }
 
 impl MessagingClient {
+    /// Installs the synchronized runtime and keeps it private until initial sync and storage are ready.
+    async fn install_protocol_runtime(
+        &self,
+        state: ProtocolRuntimeState,
+        envelope_v2_selected: bool,
+    ) -> Result<(), JsValue> {
+        let ProtocolRuntimeState {
+            runtime,
+            app_id,
+            protocol_user_id,
+            server_url,
+            ..
+        } = &state;
+        let pts_total_limit_override = self
+            .get_difference_pts_total_limit_override
+            .lock()
+            .ok()
+            .and_then(|guard| *guard);
+        let prepared = async {
+            let api = create_protocol_runtime_sdk_api(
+                runtime,
+                *app_id,
+                *protocol_user_id,
+                server_url,
+                pts_total_limit_override,
+            )?;
+            if envelope_v2_selected {
+                api.trigger_updates_sync_once()
+                    .await
+                    .map_err(envelope_history::history_error)?;
+            }
+            #[cfg(target_arch = "wasm32")]
+            let outbox = if envelope_v2_selected {
+                let app = app_id.to_string();
+                let namespace = ["host", server_url.as_str(), app.as_str()];
+                Some(
+                    mp_sdk_core::im::outbox::BrowserImOutbox::attach(
+                        runtime,
+                        *protocol_user_id,
+                        &namespace,
+                    )
+                    .map_err(|error| to_js_sdk_error("StorageUnavailable", error.to_string()))?,
+                )
+            } else {
+                None
+            };
+            api.register_update_listener(self.update_listener.clone())
+                .map_err(map_core_error)?;
+            #[cfg(target_arch = "wasm32")]
+            {
+                *self.wire2_outbox.lock().await = outbox;
+            }
+            Ok::<_, JsValue>(api)
+        }
+        .await;
+        let api = match prepared {
+            Ok(api) => api,
+            Err(error) => {
+                self.close_unpublished_runtime(runtime).await;
+                return Err(error);
+            }
+        };
+        let global = protocol_runtime_state();
+        let mut guard = global.lock().await;
+        *guard = Some(state.clone());
+        set_protocol_runtime_sdk_api(Some(api.clone()));
+        *self.protocol_runtime.lock().await = Some(state);
+        *self.protocol_sdk_api.lock().await = Some(api);
+        log_messaging_step("configure_protocol_runtime: ready");
+        Ok(())
+    }
+
+    /// Stops a newly opened channel if its application state cannot be initialized.
+    async fn close_unpublished_runtime(&self, runtime: &ProtocolClientRuntime) {
+        if let Err(error) = runtime.disconnect().await {
+            tracing::debug!(%error, "failed to close unpublished Web IM runtime");
+        }
+    }
+
     /// Updates the local state and reports it to the optional JavaScript listener.
     fn update_connection_state(&mut self, state: ConnectionState) {
         self.connection_state = state;

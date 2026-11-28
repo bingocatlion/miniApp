@@ -545,6 +545,16 @@ let im = try await ImClient.fromPlatformWithEncryption(
 
 浏览器宿主已有 Wire2 授权时，可用 `MessagingClient.configureProtocolRuntimeWithEncryption(userId, accessToken, serverUrl, ImEncryption.Plain, appId)` 配置 IM，其中最后一个参数为可选的 `bigint`。传入 `ImEncryption.E2ee` 时 Promise 以 `code === 9012` 拒绝，检查发生在使用授权和替换当前连接之前。
 
+浏览器宿主也可由平台设备会话直接打开 IM。传入已登记设备的签名回调。回调接收待签名的 `Uint8Array`，返回 64 字节签名或解析为签名的 Promise。SDK 通过同源 Auth 入口换凭据，以回执中的账号、设备、WSS 地址与服务端公钥建立 Wire2。初始差量和发件箱准备完成后，发送、历史与推送登记使用该连接。续期在同一连接上调用签名回调并使用本次配置的宿主凭据。宿主轮换凭据后重新调用该入口。
+
+```ts
+await client.configureProtocolRuntimeFromPlatform(
+  location.origin, wireAppRef, deviceSession, appAccessToken,
+  noisePrivateKey, signDeviceProof, ImEncryption.Plain,
+);
+await client.disconnect();
+```
+
 需要自行管理连接的调用方可以使用凭据交换和续期接口。
 
 ```rust
@@ -582,7 +592,7 @@ let renewals = provider.start_renewal(
 
 `renewals` 在每次重认证确认后发布到期时间。普通凭据提前 120 秒续期，寿命不足一个续期窗口的凭据在半程尝试。临时错误从 1 秒开始退避，最长 15 秒，且重试限定在已有凭据有效期内。断开连接时结束续期任务。
 
-浏览器宿主通过同源入口转发 `/oauth2/im:credentials`，遵循 OAuth 面的 CORS 约束。SDK 拒绝跟随重定向。F6 继续跟踪浏览器运行时与预发的应用会话验收。
+浏览器宿主通过同源入口转发 `/oauth2/im:credentials`，遵循 OAuth 面的 CORS 约束。SDK 拒绝跟随重定向。F6 继续跟踪预发的应用会话验收。
 
 ## 9. 错误类型与 error-codes.md 映射
 

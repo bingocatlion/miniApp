@@ -736,6 +736,11 @@ impl ProtocolClientRuntime {
         let manager = self.transport_manager.lock().await;
         manager.get_state().await
     }
+
+    /// Returns the endpoint selected for this runtime.
+    pub async fn server_url(&self) -> String {
+        self.transport_manager.lock().await.server_url().to_owned()
+    }
 }
 
 /// Diagnostic emitted when a file-transfer-only runtime receives unexpected data.

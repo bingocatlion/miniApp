@@ -799,6 +799,11 @@ impl TransportManager {
         stats.state.clone()
     }
 
+    /// Returns the configured endpoint for this transport.
+    pub(crate) fn server_url(&self) -> &str {
+        &self.config.server_url
+    }
+
     /// Updates the transport state
     async fn update_state(&self, new_state: TransportState) {
         let mut stats = self.stats.write().await;

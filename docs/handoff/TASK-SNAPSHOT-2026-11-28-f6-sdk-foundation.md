@@ -229,3 +229,10 @@
 - 恢复 `property_api_exposure_and_functionality`。两个并行的回环 Wire2 客户端分别认证，接收方先经实际协议 RPC 建立同步基线。用例检查发送回执、实时 `NewMessage` 回调、SQLite 提交、SDK 与协议历史页一致性及断开后会话授权失效。默认与额外三个固定种子各 20 个随机样本通过。
 - `cargo test --locked -p mp-sdk-core --features im` 通过 1,316 项，68 项为其他既有忽略。消息客户端 4 项、消息回调 8 项、连接韧性 5 项、连接状态回调 14 项及跨设备同步 4 项全部通过。真实 PG17/Wire2 的发送、幂等、历史、离线补齐与 SDK 合同 19 项通过，含本次生成的 Chrome Web SDK。
 - F6 9.1 已验收。后续 IM 条目继续按各自的集成与预发证据关闭。
+
+## 2026-11-28 · 浏览器平台 IM 凭据与续期
+
+- 新增 `MessagingClient.configureProtocolRuntimeFromPlatform`。浏览器宿主提供设备会话、可选小程序访问令牌、Noise 私钥及异步设备签名回调。入口复用核心凭据交换、WSS 固定公钥与续期。浏览器两条入口共用差量、IndexedDB 发件箱和更新监听装配。
+- RED 在 Chrome 捕获公开入口未实现。GREEN 检查 63 字节签名在发送 HTTP 前被拒绝。生成的 TypeScript 声明含签名回调及 PLAIN/E2EE 参数。本次 Web 产物在 Chrome 连本地真实 Auth 和 PG17/WSS 网关，首次认证后在原连接续期并登记推送令牌，断开后签名停止。PG17 保存的恢复快照包含续期有效期。
+- 原生 SDK 1,316 项、Chrome WASM 93 项及真实 PG17/WSS 非长连合同 17 项通过。使用本次生成 Web 产物的既有 Wire2 凭据入口也通过发件箱、推送令牌轮换与退出回归。
+- F6 9.2 继续跟踪 F5 staging 合同。F5 6.2 所列 `scripts/gates/g3-im.sh` 尚未落地。
