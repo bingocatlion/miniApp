@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use reqwest::{
     header::{HeaderMap, AUTHORIZATION, COOKIE, HOST, PROXY_AUTHORIZATION, WWW_AUTHENTICATE},
-    Client, Method,
+    Method,
 };
 use url::Url;
 
@@ -98,14 +98,29 @@ fn domain_denied() -> SdkError {
     }
 }
 
-/// Creates the isolated client for developer traffic without redirects or automatic retries.
-pub(crate) fn client() -> SdkResult<Client> {
-    Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .referer(false)
-        .retry(reqwest::retry::never())
-        .build()
-        .map_err(|_| SdkError::ConfigurationError("developer HTTP client unavailable".into()))
+/// Developer HTTP transport owned by the platform SDK.
+pub(crate) struct DeveloperClient {
+    #[cfg(not(target_arch = "wasm32"))]
+    native: reqwest::Client,
+}
+
+impl DeveloperClient {
+    /// Configures developer HTTP without redirects or automatic retries.
+    pub(crate) fn new() -> SdkResult<Self> {
+        #[cfg(not(target_arch = "wasm32"))]
+        let native = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .referer(false)
+            .retry(reqwest::retry::never())
+            .build()
+            .map_err(|_| {
+                SdkError::ConfigurationError("developer HTTP client unavailable".into())
+            })?;
+        Ok(Self {
+            #[cfg(not(target_arch = "wasm32"))]
+            native,
+        })
+    }
 }
 
 pub(crate) struct PreparedRequest {
@@ -120,7 +135,7 @@ impl PreparedRequest {
     /// Sends an anonymous request once or refreshes the developer bearer after a 401 challenge.
     pub(crate) async fn execute(
         &self,
-        client: &Client,
+        client: &DeveloperClient,
         provider: Option<AppTokenProvider>,
     ) -> SdkResult<TrustedResponse> {
         let Some(provider) = provider else {
@@ -136,13 +151,15 @@ impl PreparedRequest {
     }
 
     /// Sends the request once on the connected transport.
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) async fn send(
         &self,
-        client: &Client,
+        client: &DeveloperClient,
         bearer: Option<&str>,
     ) -> SdkResult<TrustedResponse> {
         tracing::debug!(method = %self.method, authenticated = bearer.is_some(), "developer request started");
         let mut request = client
+            .native
             .request(self.method.clone(), self.url.clone())
             .timeout(self.timeout)
             .headers(self.headers.clone());
@@ -158,10 +175,7 @@ impl PreparedRequest {
         let mut body = Vec::new();
         while let Some(chunk) = response.chunk().await.map_err(transport_failure)? {
             if chunk.len() > MAX_RESPONSE_BYTES - body.len() {
-                return Err(SdkError::Api {
-                    code: 1001,
-                    message: "developer response exceeds 10 MiB".into(),
-                });
+                return Err(response_too_large());
             }
             body.extend_from_slice(&chunk);
         }
@@ -178,7 +192,16 @@ impl PreparedRequest {
     }
 }
 
+/// Bounds the size of a response across both transports.
+fn response_too_large() -> SdkError {
+    SdkError::Api {
+        code: 1001,
+        message: "developer response exceeds 10 MiB".into(),
+    }
+}
+
 /// Maps network and timeout failures without disclosing the request URL or credentials.
+#[cfg(not(target_arch = "wasm32"))]
 fn transport_failure(error: reqwest::Error) -> SdkError {
     if error.is_timeout() {
         return timeout_error();
@@ -269,7 +292,7 @@ fn invalid_token_challenge(value: &str) -> bool {
         })
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::*;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -357,7 +380,7 @@ mod tests {
         };
 
         // when
-        let client = client().unwrap();
+        let client = DeveloperClient::new().unwrap();
         let error = request.send(&client, None).await.unwrap_err();
         let listener = tokio::net::TcpListener::bind(address).await.unwrap();
 
@@ -394,3 +417,6 @@ mod tests {
         assert_eq!(response.body, b"OK");
     }
 }
+
+#[cfg(target_arch = "wasm32")]
+mod browser;

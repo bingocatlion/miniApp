@@ -341,6 +341,7 @@ mod tests {
         }
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn test_prepare_creates_missing_directory_recursively() {
         let root = tempfile::tempdir().unwrap();
@@ -351,6 +352,7 @@ mod tests {
         layout.prepare().expect("prepare is idempotent");
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn test_prepare_rejects_existing_file_with_clear_error() {
         let root = tempfile::tempdir().unwrap();
@@ -369,6 +371,7 @@ mod tests {
         assert!(file.is_file(), "the existing file is left untouched");
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn test_sdk_owned_entries_lists_only_sdk_stores() {
         let root = tempfile::tempdir().unwrap();
@@ -401,6 +404,7 @@ mod tests {
         );
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn test_sdk_owned_entries_of_missing_directory_is_empty() {
         let root = tempfile::tempdir().unwrap();

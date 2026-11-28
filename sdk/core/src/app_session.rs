@@ -166,14 +166,12 @@ impl AppSession {
     ///
     /// Supply the approved OAuth scopes for a bearer request, or `None` for anonymous HTTP.
     /// A failed transport completes the call immediately. The SDK does not persist it.
-    #[cfg(all(feature = "request", not(target_arch = "wasm32")))]
+    #[cfg(feature = "request")]
     pub async fn trusted_request(
         &self,
         request: crate::trusted_request::TrustedRequest,
         token_scopes: Option<&[&str]>,
     ) -> SdkResult<crate::trusted_request::TrustedResponse> {
-        use tokio_util::task::AbortOnDropHandle;
-
         let (sdk, _) = self.oauth_context(&[])?;
         let request = sdk.tickets.with_digest(
             &self.ticket,
@@ -202,8 +200,9 @@ impl AppSession {
         let provider = token_scopes
             .map(|scopes| self.token_provider(scopes))
             .transpose()?;
+        #[cfg(not(target_arch = "wasm32"))]
         let runtime = sdk.runtime().clone();
-        let result = AbortOnDropHandle::new(runtime.spawn(async move {
+        let operation = async move {
             let timeout = request.timeout;
             let send = request.execute(&sdk.developer_http, provider);
             tokio::select! {
@@ -212,14 +211,18 @@ impl AppSession {
                     lifetime.check()?;
                     Err(inactive_session())
                 }
-                result = tokio::time::timeout(timeout, send) => {
+                result = crate::time::timeout(timeout, send) => {
                     lifetime.check()?;
                     result.map_err(|_| crate::trusted_request::timeout_error())?
                 }
             }
-        }))
-        .await
-        .map_err(|_| inactive_session())?;
+        };
+        #[cfg(not(target_arch = "wasm32"))]
+        let result = tokio_util::task::AbortOnDropHandle::new(runtime.spawn(operation))
+            .await
+            .map_err(|_| inactive_session())?;
+        #[cfg(target_arch = "wasm32")]
+        let result = operation.await;
         result.map_err(crate::trusted_request::map_platform_failure)
     }
 

@@ -124,8 +124,14 @@ web-sys = { workspace = true, features = [
     "RequestMode",
     "RequestRedirect",
     "RequestCredentials",
+    "ReferrerPolicy",
     "Response",
+    "ResponseType",
     "Headers",
+    "AbortController",
+    "AbortSignal",
+    "ReadableStream",
+    "ReadableStreamDefaultReader",
 ] }
 js-sys = { workspace = true }
 wasm-bindgen = { workspace = true }
@@ -174,6 +180,8 @@ tempfile = "3.8"
 proptest = { workspace = true }
 tokio = { workspace = true, features = ["process", "test-util"] }
 
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+web-sys = { workspace = true, features = ["Location"] }
 
 
 

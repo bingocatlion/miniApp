@@ -279,3 +279,4 @@
 | 2026-11-28 | BF-20261128-60 | Web 高层上传重开后丢失缓存源和进度 | WASM 文件资源队列 | 请求只存缓存 ID，主资源和封面没有各自的检查点 | Chrome 缓存文件、原始字节、已有封面及提取封面续传 | [详情](docs/bugfix/BugFix-20261128-web-resource-multipart-resume.md) |
 | 2026-11-28 | BF-20261128-61 | Web 分片无法在 S3 URL 过期后续传 | WASM 文件队列 | 直连 S3 配置仍走代理上传 | Chrome 重开、403、过期时间、请求凭据及 ETag 合同 | [详情](docs/bugfix/BugFix-20261128-web-presigned-part-refresh.md) |
 | 2026-11-28 | BF-20261128-62 | 原生 Wire2 无法完成文件队列门禁 | Wire2、PostgreSQL 授权策略 | 旧握手夹具未配置设备绑定，策略读路径尝试运行时 DDL | 受限角色读取迁移策略、真实 Wire2 文件 RPC 与 HTTP 队列 | [详情](docs/bugfix/BugFix-20261128-wire2-file-queue-backend.md) |
+| 2026-11-28 | BF-20261128-63 | WASM SDK 库测试编译失败 | SDK 存储布局测试 | 原生目录用例编入浏览器测试目标 | Chrome 库测试与原生目录用例复跑 | [详情](docs/bugfix/BugFix-20261128-sdk-wasm-storage-layout-tests.md) |
