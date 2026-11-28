@@ -321,3 +321,8 @@
 
 - RED 已审批的小程序传入绝对路径得到 9012。GREEN 后桥在票据、feature 和能力门控后检查本地文件字段，非法路径返回脱敏的 1103。默认使用 `difile://`，可信宿主可配置与 dimina 一致的自定义前缀。
 - 默认 Rust 构建 16 项、最小构建 14 项签名合同通过。带 file 的 WASM 在真实 Chrome 和 dimina worker 上核对五类路径拒绝及有效自定义前缀。F7 5.7 完成。F7 5.6 和 9.3 继续跟踪订阅背压和业务响应。 [问题记录](../bugfix/BugFix-20261128-bridge-virtual-path.md)
+
+## 2026-11-28 · F7 2.1–2.2 小程序 JS 包和字段转换
+
+- `@mp/miniapp-sdk` 加入 pnpm 工作区，生成 ES2017 的 CJS、ESM 及类型声明，包含兼容层构建入口。Dimina 随附源码编译出的 QuickJS 实际载入两个 ESM 入口，Node 加载 CJS 主入口。
+- JS-02 / JS-08 在显式桩上失败，实现后通过。转换保持 Store 值、请求体及 HTTP 头键名，授权和网络请求按事件处理约定别名。F7 2.1、2.2 完成，下一阶段接入标准错误及双风格调用。 [本地验收](../../sdk/miniapp-js/README.md)

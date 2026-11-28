@@ -33,6 +33,18 @@ importers:
         specifier: 3.2.4
         version: 3.2.4(@types/node@22.15.30)(yaml@2.9.1)
 
+  sdk/miniapp-js:
+    devDependencies:
+      esbuild:
+        specifier: 0.28.2
+        version: 0.28.2
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: 3.2.4
+        version: 3.2.4(@types/node@22.15.30)(yaml@2.9.1)
+
   sdk/platforms/web:
     devDependencies:
       playwright-core:

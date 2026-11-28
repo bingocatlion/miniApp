@@ -11,8 +11,10 @@
 
 ## 2. @mp/miniapp-sdk 最小集（第 2–4 周，C2）
 
-- [ ] 2.1 建立 `sdk/miniapp-js` 包（ES2017 目标、`dist/index.{cjs,mjs}`、`dist/wx-compat.*`），配置 vitest 与 QuickJS 运行器；验证：`pnpm -F @mp/miniapp-sdk build` 产物可在 QuickJS 中 `import` 不报语法错误
-- [ ] 2.2 实现 `case.ts` camelCase ⇄ snake_case（只转键，不转值内对象）与显式改名表（`scope→scopes`、`header→headers`、`timeout→timeout_ms`）；验证：vitest JS-02、JS-08 通过
+- [x] 2.1 建立 `sdk/miniapp-js` 包（ES2017 目标、`dist/index.{cjs,mjs}`、`dist/wx-compat.*`），配置 vitest 与 QuickJS 运行器；验证：`pnpm -F @mp/miniapp-sdk build` 产物可在 QuickJS 中 `import` 不报语法错误
+  - 使用 Dimina 随附的 QuickJS 源码构建 `qjs`，载入 ESM 主入口和兼容入口并运行字段转换。Node 验证 CJS 入口可调用。
+- [x] 2.2 实现 `case.ts` camelCase ⇄ snake_case（只转键，不转值内对象）与显式改名表（`scope→scopes`、`header→headers`、`timeout→timeout_ms`）；验证：vitest JS-02、JS-08 通过
+  - JS-02 / JS-08 验证协议字段往返、事件专属别名、嵌套值与 HTTP 头对象保持原样。
 - [ ] 2.3 实现 `errors.ts` `MpError` 与 `MpErrorCode`，`compat.ts` Promise / 回调双风格；验证：vitest JS-01（回调风格无 unhandled rejection）通过
 - [ ] 2.4 实现 `bridge.ts`：`__mp` 信封（v、appId、ticket、rid=UUIDv7）、限定事件名、`__hello` 握手与 9013 / 9014 版本降级；验证：以 fixture 驱动的 mock `wx.extBridge` 单测断言每次调用 `data.__mp.ticket` 等于启动票据（JS-07）
 - [ ] 2.5 实现订阅多路分发：每模块一条 `extOnBridge`，`watch` / `unwatch` 一次性调用，`seq` 去重，9015 后自动 unwatch 再 watch；验证：vitest JS-04 断言 `wx.extOffBridge` 调用次数为 0
