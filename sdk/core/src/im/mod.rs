@@ -1,15 +1,22 @@
 //! IM client runtime (feature `im`).
 //!
-//! f6 design D8 target layout: `im/{client, sync/, adapter, transport/, dialog, session, outbox,
-//! credentials}`. f6 task 2.4 starts it with [`sync`]; the remaining upstream IM modules
-//! (`messaging_client`, `im_protocol_adapter`, `transport/`, ...) are still at the crate root
-//! behind `im` and move here with f6 group 9.
+//! Application sessions use the credential provider and Wire2 adapter to establish a
+//! transport, then attach the account session, outbox and incremental synchronization.
 
-#[cfg(feature = "updates")]
-pub mod app_runtime;
+pub mod adapter;
+pub mod client;
 pub mod credentials;
+pub mod dialog;
+pub mod group;
 pub mod outbox;
+#[cfg(feature = "updates")]
+pub mod session;
 pub mod sync;
+pub mod transport;
+
+/// Application session under its original module path.
+#[cfg(feature = "updates")]
+pub use session as app_runtime;
 
 /// Requested encryption mode for an application IM channel.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

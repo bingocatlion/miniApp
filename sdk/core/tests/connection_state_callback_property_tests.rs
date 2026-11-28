@@ -7,7 +7,7 @@
 //! properties of the ConnectionStateCallback implementation as specified in the
 //! sdk-bindings-completion design document.
 
-use mp_sdk_core::{messaging_client::ConnectionState, ConnectionStateCallback};
+use mp_sdk_core::{im::client::ConnectionState, ConnectionStateCallback};
 use proptest::prelude::*;
 use std::sync::{Arc, Mutex};
 

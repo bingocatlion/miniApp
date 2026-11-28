@@ -20,7 +20,7 @@ pub struct NetStream(WsIo);
 
 #[cfg(target_arch = "wasm32")]
 #[derive(Debug)]
-pub(in crate::transport) struct SafeWsStreamIo {
+pub(super) struct SafeWsStreamIo {
     inner: WsStream,
 }
 
@@ -130,7 +130,7 @@ mod tests {
 #[cfg(target_arch = "wasm32")]
 impl NetStream {
     #[allow(dead_code)]
-    pub(in crate::transport) fn split(&mut self) -> (ReadHalf<'_>, WriteHalf<'_>) {
+    pub(super) fn split(&mut self) -> (ReadHalf<'_>, WriteHalf<'_>) {
         futures_util::AsyncReadExt::split(&mut self.0)
     }
 

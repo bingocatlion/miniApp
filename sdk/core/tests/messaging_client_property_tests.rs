@@ -9,7 +9,7 @@
 
 #[cfg(test)]
 mod property_tests {
-    use mp_sdk_core::messaging_client::{
+    use mp_sdk_core::im::client::{
         ConnectionState, MessagingClientConfig, PlatformMessagingClient, UnifiedMessagingClient,
     };
     use proptest::prelude::*;

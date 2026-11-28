@@ -17,8 +17,8 @@ use std::sync::Arc;
 use tokio::sync::RwLock;
 use tracing::{debug, error, info};
 
+use super::adapter::ProtocolClientRuntime;
 use crate::errors::{Result, SdkError};
-use crate::im_protocol_adapter::ProtocolClientRuntime;
 use crate::platform_adapter::{create_platform_adapter, PlatformAdapter, PlatformConfig};
 
 /// Configuration for the UnifiedMessagingClient

@@ -13,12 +13,14 @@
 #[cfg(test)]
 mod property_tests {
     use mp_sdk_core::{
-        messaging_client::{ClientDeviceInfo, Message},
-        storage_manager::{InMemoryStorageManager, StorageConfig},
-        sync_manager::{
-            ConflictResolutionStrategy, DefaultSyncManager, DeviceSyncState, SyncConfig,
-            SyncManager, SyncType, SyncUpdate, UpdateType,
+        im::{
+            client::{ClientDeviceInfo, Message},
+            sync::sync_manager::{
+                ConflictResolutionStrategy, DefaultSyncManager, DeviceSyncState, SyncConfig,
+                SyncManager, SyncType, SyncUpdate, UpdateType,
+            },
         },
+        storage_manager::{InMemoryStorageManager, StorageConfig},
     };
     use proptest::prelude::*;
     use std::sync::Arc;

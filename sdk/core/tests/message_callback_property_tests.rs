@@ -7,7 +7,7 @@
 //! properties of the MessageCallback implementation as specified in the
 //! sdk-bindings-completion design document.
 
-use mp_sdk_core::{messaging_client::Message, MessageCallback};
+use mp_sdk_core::{im::client::Message, MessageCallback};
 use proptest::prelude::*;
 use std::sync::{Arc, Mutex};
 

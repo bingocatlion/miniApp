@@ -87,6 +87,10 @@ mp-sdk-core/
 
 **删除清单**（不进入 fork）：`integrated_sdk.rs`、`sdk_api/`（5647 行）、`file_protocol_client.rs`、`storage_legacy.rs`、`wire2_config.rs` 中 UakWeb 专用常量、`group_channel_session` 里 Bot/Matchmaking/Feed/Assistant 的 Summary 与方法、`platform_adapter.rs` 的 Rpc callback 桥、`bin/`、examples/`*_harness`、`sdk-difference-harness` feature。
 
+IM 源码位于 `sdk/core/src/im/`。`client` 管理消息客户端，`session` 装配票据授权的应用会话，`adapter` 连接 Wire2 协议与 SDK，`transport` 负责端点设置、套接字和连接状态。`group` 提供账号、群组和频道的协议会话，`dialog` 定义对话身份，`sync` 管理游标与增量，`outbox` 持久化待发消息。Cargo 的 `im`、`updates` 和 `p2p` 门控继续按各入口生效。
+
+宿主可以从 `mp_sdk_core::im::client` 导入消息客户端类型，从 `mp_sdk_core::im::session` 导入应用 IM 会话。已有的 `messaging_client`、`im_protocol_adapter`、`dialog_id`、`group_channel_session`、`transport_manager`、`wire2_config` 和 `im::app_runtime` 导入路径仍指向相同类型。群组独立门控按 F6 2.5 跟踪。
+
 ## 3. feature 矩阵
 
 | feature | 默认 | 依赖 | 内容 | 体积增量（stripped，arm64，估） |

@@ -26,15 +26,17 @@ use im_protocol::wire2::{control::MESSAGE_ENVELOPE_V2, Fields, SessionHandle, Wi
 use im_protocol::{ProtocolError, ProtocolResult};
 use prost::Message;
 
+use super::group::SessionRpcTransport;
+use super::sync::update_state::{attach_state_sync_handler, UpdateStateMachine};
+use super::sync::updates::types::extract_update_list;
+use super::transport::{
+    manager::{TransportConfig, TransportManager, TransportState},
+    wire2::EnvelopeSyncScope,
+};
 use crate::config::FileTransferConnectionConfig;
 use crate::errors::{Result, SdkError};
-use crate::group_channel_session::SessionRpcTransport;
 #[cfg(target_arch = "wasm32")]
 use crate::lock::Mutex as ParkingMutex;
-use crate::transport_manager::{TransportConfig, TransportManager, TransportState};
-use crate::update_state::{attach_state_sync_handler, UpdateStateMachine};
-use crate::updates::types::extract_update_list;
-use crate::wire2_config::EnvelopeSyncScope;
 #[cfg(not(target_arch = "wasm32"))]
 use parking_lot::Mutex as ParkingMutex;
 

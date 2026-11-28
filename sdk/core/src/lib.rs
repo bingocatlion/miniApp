@@ -65,13 +65,9 @@ pub mod auth;
 pub mod cache;
 pub mod callbacks;
 pub mod config;
-#[cfg(feature = "p2p")]
-pub mod conversations;
 pub mod crypto;
 pub mod data_models;
 pub mod device_session;
-#[cfg(feature = "im")]
-pub mod dialog_id;
 pub mod error;
 pub mod errors;
 pub mod facade;
@@ -84,13 +80,9 @@ pub mod file_models;
 pub mod file_protocol_client;
 pub mod file_resource_task;
 pub mod file_transfer;
-#[cfg(feature = "im")]
-pub mod group_channel_session;
-/// IM client runtime; today holds the IM incremental sync (`im::sync`).
+/// IM client, application sessions, Wire2 transport and incremental synchronization.
 #[cfg(feature = "im")]
 pub mod im;
-#[cfg(feature = "im")]
-pub mod im_protocol_adapter;
 #[cfg(feature = "im")]
 pub mod integrated_sdk;
 pub mod lock;
@@ -102,8 +94,6 @@ pub mod lock;
 ))]
 pub mod management;
 pub mod media;
-#[cfg(feature = "im")]
-pub mod messaging_client;
 /// Mini-program distribution updates (events, manifest, launch); not the IM update stream.
 #[cfg(feature = "updates")]
 pub mod mini_updates;
@@ -125,16 +115,19 @@ pub mod storage_legacy;
 pub mod storage_manager;
 pub mod time;
 pub mod traits;
-#[cfg(feature = "im")]
-pub mod transport;
-#[cfg(feature = "im")]
-pub mod transport_manager;
 pub mod utils;
-/// IM incremental sync under its pre-f6 paths (`crate::updates`, ...), see [`im::sync`].
+// Keep existing SDK module imports usable by native and Web hosts.
+#[cfg(feature = "p2p")]
+pub use im::dialog::conversations;
 #[cfg(feature = "im")]
 pub use im::sync::{sync_manager, update_state, updates};
 #[cfg(feature = "im")]
-pub mod wire2_config;
+pub use im::transport::{manager as transport_manager, wire2 as wire2_config};
+#[cfg(feature = "im")]
+pub use im::{
+    adapter as im_protocol_adapter, client as messaging_client, dialog as dialog_id,
+    group as group_channel_session, transport,
+};
 
 #[cfg(all(test, feature = "im"))]
 mod group_channel_session_tests;

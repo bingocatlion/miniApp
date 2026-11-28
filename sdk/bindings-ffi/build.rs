@@ -51,7 +51,7 @@ fn main() {
     println!("cargo:rerun-if-changed=../core/src/lib.rs");
     println!("cargo:rerun-if-changed=../core/src/auth.rs");
     println!("cargo:rerun-if-changed=../core/src/file_client.rs");
-    println!("cargo:rerun-if-changed=../core/src/messaging_client.rs");
+    println!("cargo:rerun-if-changed=../core/src/im/client.rs");
     println!("cargo:rerun-if-changed=../core/src/error.rs");
     println!("cargo:rerun-if-changed=../core/src/config.rs");
 }

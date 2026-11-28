@@ -114,7 +114,7 @@ use tokio::sync::oneshot;
 use tracing::{debug, info, warn};
 
 use crate::errors::{Result, SdkError};
-use crate::im_protocol_adapter::{AccountWakeupHandler, ProtocolClientRuntime, TransportManagerConnection};
+use crate::im::adapter::{AccountWakeupHandler, ProtocolClientRuntime, TransportManagerConnection};
 
 const UK_METHOD_MESSAGES_SENDMESSAGE: i32 = ApiMethodId::ApiMessagesSendmessage as i32;
 const UK_METHOD_MESSAGES_SENDMEDIA: i32 = ApiMethodId::ApiMessagesSendmedia as i32;

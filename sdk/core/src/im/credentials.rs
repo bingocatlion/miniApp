@@ -2,10 +2,10 @@
 
 use std::{future::Future, pin::Pin, sync::Arc, time::Duration};
 
+use super::adapter::{ProtocolClientRuntime, ReaderTask};
+use super::transport::manager::TransportConfig;
 use crate::errors::{Result, SdkError};
-use crate::im_protocol_adapter::{ProtocolClientRuntime, ReaderTask};
 use crate::platform_adapter::TransportType;
-use crate::transport_manager::TransportConfig;
 use im_protocol::{
     client::{ClientConfig, WireClientConfig},
     time::Instant,

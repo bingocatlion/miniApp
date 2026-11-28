@@ -9,7 +9,7 @@
 //! - 7.2: Web platforms use WebSocket transport with im-protocol's web compatibility layer
 //! - 7.4: Transport failures gracefully fallback and retry using im-protocol's resilience mechanisms
 
-use crate::transport;
+use crate::im::transport;
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicBool, Ordering};

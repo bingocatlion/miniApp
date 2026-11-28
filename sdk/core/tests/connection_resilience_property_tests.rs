@@ -12,15 +12,43 @@
 
 #[cfg(test)]
 mod property_tests {
+    use futures::StreamExt;
     use mp_sdk_core::{
-        messaging_client::{
-            MessagingClientConfig, PlatformMessagingClient, UnifiedMessagingClient,
+        im::{
+            client::{
+                ConnectionState, MessagingClientConfig, PlatformMessagingClient,
+                UnifiedMessagingClient,
+            },
+            transport::manager::{TransportConfig, TransportManager, TransportState},
         },
-        transport_manager::{TransportConfig, TransportManager, TransportState},
+        platform_adapter::TransportType,
     };
     use proptest::prelude::*;
     use std::time::Duration;
-    use tokio::time::sleep;
+    use tokio::{
+        net::TcpListener,
+        time::{sleep, timeout},
+    };
+    use tokio_tungstenite::accept_async;
+
+    /// Accepts the initial connection and each reconnect until the client closes it.
+    async fn accept_connection_cycles(listener: TcpListener, websocket: bool) {
+        for _ in 0..4 {
+            let (mut connection, _) = listener.accept().await.unwrap();
+            if websocket {
+                let mut socket = accept_async(connection).await.unwrap();
+                while let Some(Ok(message)) = socket.next().await {
+                    if message.is_close() {
+                        break;
+                    }
+                }
+            } else {
+                tokio::io::copy(&mut connection, &mut tokio::io::sink())
+                    .await
+                    .unwrap();
+            }
+        }
+    }
 
     /// Strategy for generating valid TransportConfig instances
     fn transport_config_strategy() -> impl Strategy<Value = TransportConfig> {
@@ -253,7 +281,7 @@ mod property_tests {
 
                 let disconnected_client_state = client.get_connection_state();
                 assert_eq!(disconnected_client_state,
-                    mp_sdk_core::messaging_client::ConnectionState::Disconnected,
+                    ConnectionState::Disconnected,
                     "Client should be disconnected");
 
                 // Test 11: Client reconnection should work
@@ -281,8 +309,7 @@ mod property_tests {
                 // Test 13: Verify connection state is properly tracked
                 let final_state = client.get_connection_state();
                 assert!(matches!(final_state,
-                    mp_sdk_core::messaging_client::ConnectionState::Connected |
-                    mp_sdk_core::messaging_client::ConnectionState::Authenticated),
+                    ConnectionState::Connected | ConnectionState::Authenticated),
                     "Client should be in connected or authenticated state");
 
                 // Test 14: Verify retry configuration is respected
@@ -532,7 +559,7 @@ mod property_tests {
 
                 let disconnected_state = client.get_connection_state();
                 assert_eq!(disconnected_state,
-                    mp_sdk_core::messaging_client::ConnectionState::Disconnected,
+                    ConnectionState::Disconnected,
                     "Client should be disconnected");
 
                 // Test 5: Reconnect the client
@@ -562,8 +589,7 @@ mod property_tests {
                 // Test 8: Verify client remains functional
                 let final_state = client.get_connection_state();
                 assert!(matches!(final_state,
-                    mp_sdk_core::messaging_client::ConnectionState::Connected |
-                    mp_sdk_core::messaging_client::ConnectionState::Authenticated),
+                    ConnectionState::Connected | ConnectionState::Authenticated),
                     "Client should be functional after reconnection");
 
                 // Test 9: Verify statistics are consistent
@@ -592,13 +618,22 @@ mod property_tests {
         /// 4. Recovery states are properly tracked
         /// 5. State is consistent across multiple queries
         #[test]
-        #[ignore = "TODO(S3, recorded): needs a live WebSocket/TCP server (127.0.0.1:8080+ or generated hosts); fails/hangs without one; make hermetic with an in-process mock server"]
         fn property_connection_state_tracking(
-            config in transport_config_strategy(),
+            mut config in transport_config_strategy(),
+            websocket in any::<bool>(),
             state_check_count in 2usize..=5
         ) {
-            let rt = tokio::runtime::Runtime::new().unwrap();
+            let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
             rt.block_on(async {
+                let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+                let (scheme, transport) = if websocket {
+                    ("ws", TransportType::WebSocket)
+                } else {
+                    ("tcp", TransportType::Tcp)
+                };
+                config.server_url = format!("{scheme}://{}", listener.local_addr().unwrap());
+                config.preferred_transport = Some(transport);
+                let server = tokio::spawn(accept_connection_cycles(listener, websocket));
                 // Test 1: Create transport manager and verify initial state
                 let mut manager = TransportManager::new(config.clone()).await
                     .expect("Manager creation should succeed");
@@ -697,6 +732,7 @@ mod property_tests {
                 let cleanup_state = manager.get_state().await;
                 assert_eq!(cleanup_state, TransportState::Disconnected,
                     "State should be Disconnected after cleanup");
+                timeout(Duration::from_secs(5), server).await.unwrap().unwrap();
             });
         }
     }

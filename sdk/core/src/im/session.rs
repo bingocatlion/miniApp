@@ -20,31 +20,31 @@ use tokio::sync::{watch, Mutex};
 use tokio_util::sync::{CancellationToken, DropGuard};
 use zeroize::Zeroizing;
 
+#[cfg(not(target_arch = "wasm32"))]
+use super::adapter::AccountSendQueue;
+use super::adapter::ProtocolClientRuntime;
 use super::credentials::{CredentialExchange, ImCredentialProvider};
 use super::encryption_disabled;
+use super::group::{AccountSession, ProtocolClientRpcTransport, SessionRpcTransport};
 #[cfg(not(target_arch = "wasm32"))]
 use super::outbox::AppOutbox;
 pub use super::outbox::AppOutboxStatus;
 #[cfg(target_arch = "wasm32")]
 use super::outbox::BrowserImOutbox;
+use super::sync::updates::{
+    SdkUpdate, UpdateListener, UpdatesConfig, UpdatesStorage, UpdatesStorageBackend,
+    UpdatesStorageFactory,
+};
+use super::transport::wire2::EnvelopeSyncScope;
 pub use super::ImEncryption;
-#[cfg(not(target_arch = "wasm32"))]
-use crate::im_protocol_adapter::AccountSendQueue;
 use crate::{
     app_namespace::AppNamespace,
     app_session::{AppLifetime, AppSession},
     app_token::AppTokenProvider,
     device_session::{DeviceSession, DeviceSigner},
     errors::SdkError as ImError,
-    group_channel_session::{AccountSession, ProtocolClientRpcTransport, SessionRpcTransport},
-    im_protocol_adapter::ProtocolClientRuntime,
     readiness::{ConnectionState, ImState},
     sdk_api::SdkApi,
-    updates::{
-        SdkUpdate, UpdateListener, UpdatesConfig, UpdatesStorage, UpdatesStorageBackend,
-        UpdatesStorageFactory,
-    },
-    wire2_config::EnvelopeSyncScope,
     MpSdk, SdkError, SdkResult,
 };
 

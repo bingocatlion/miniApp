@@ -1,6 +1,11 @@
+//! Dialog identities and, for P2P builds, unified conversation listing.
+
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::str::FromStr;
+
+#[cfg(feature = "p2p")]
+pub mod conversations;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
