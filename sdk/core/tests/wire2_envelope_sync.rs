@@ -1,7 +1,6 @@
 #![cfg(all(feature = "im", not(target_arch = "wasm32")))]
 
 use futures::{FutureExt, SinkExt, StreamExt};
-use im_protocol::client::{ClientConfig, WireClientConfig};
 use im_protocol::protocol::{
     api_response, message_content, message_envelope, peer, qts_entry, uk_message, uk_update,
     uk_updates, updates_difference, updates_state, ApiError, ApiMethodId, ApiResponse,
@@ -20,16 +19,12 @@ use im_protocol::wire2::auth::session_message;
 use im_protocol::wire2::control::{
     session_state, wakeup_reason, SessionState, MESSAGE_ENVELOPE_V2,
 };
-use im_protocol::wire2::keys::{x25519_public, PinnedServerKey, ServerKeySet};
-use im_protocol::wire2::noise::RekeyPolicy;
-use im_protocol::wire2::session::DefaultAcceptPolicy;
-use im_protocol::wire2::{uk, Fields, ServerEndpoint, ServerEvent, TransportKind, WireMessage};
+use im_protocol::wire2::keys::x25519_public;
+use im_protocol::wire2::{uk, Fields, ServerEvent, WireMessage};
 use mp_sdk_core::errors::SdkError;
 use mp_sdk_core::group_channel_session::{ProtocolClientRpcTransport, SessionRpcTransport};
 use mp_sdk_core::im_protocol_adapter::ProtocolClientRuntime;
-use mp_sdk_core::platform_adapter::TransportType;
 use mp_sdk_core::sdk_api::SdkApi;
-use mp_sdk_core::transport_manager::TransportConfig;
 use mp_sdk_core::updates::native_storage::RusqliteUpdatesStorage;
 use mp_sdk_core::updates::{
     LocalDialog, LocalUpdatesState, SdkUpdate, SyncErrorReason, SyncPositionQueue, UpdateListener,
@@ -43,7 +38,9 @@ use tokio::net::TcpListener;
 use tokio::sync::{oneshot, Notify};
 use tokio_tungstenite::tungstenite::Message as WsMessage;
 
-const SERVER_KEY: [u8; 32] = [0x51; 32];
+#[path = "support/wire2_fixture.rs"]
+mod wire2_fixture;
+use wire2_fixture::{connect_fixture_client, fixture_endpoint, FIXTURE_APP_ID, FIXTURE_TOKEN};
 const DEVICE_KEY: [u8; 32] = [0x52; 32];
 const WIDE_CONVERSATION_SEQ: i64 = (1 << 53) + 7;
 const PINNED_DM_KEY: &str = "dialog:dm:3301:8801:pinned";
@@ -696,22 +693,7 @@ async fn serve_ws_with_continuation(
 ) {
     let (stream, _) = listener.accept().await.unwrap();
     let mut socket = tokio_tungstenite::accept_async(stream).await.unwrap();
-    let mut endpoint = ServerEndpoint::new(
-        Arc::new(ServerKeySet::single_active(
-            SERVER_KEY,
-            im_protocol::wire2::channel::now_us() - 1,
-        )),
-        Arc::new(DefaultAcceptPolicy {
-            capabilities: if select_envelope {
-                vec![MESSAGE_ENVELOPE_V2.into()]
-            } else {
-                vec![]
-            },
-            ..Default::default()
-        }),
-        TransportKind::Wss,
-        RekeyPolicy::default(),
-    );
+    let mut endpoint = fixture_endpoint(select_envelope);
     let mut observed = Some(observed);
     let mut inbox_ack_requests = 0;
     let mut inbox_reads = 0;
@@ -747,7 +729,7 @@ async fn serve_ws_with_continuation(
                 client_static,
                 ..
             } => {
-                assert_eq!(auth.access_token, "test-token");
+                assert_eq!(auth.access_token, FIXTURE_TOKEN);
                 session.set_authenticated(true);
                 let ready = session_message(
                     session_state::AUTHENTICATED,
@@ -799,7 +781,7 @@ async fn serve_ws_with_continuation(
                         continue;
                     };
                     let (_, request) = uk::decode_request(&message).unwrap();
-                    assert_eq!(request.app_id, 91);
+                    assert_eq!(request.app_id, FIXTURE_APP_ID);
                     let method_id = request.method_id;
                     let mut needs_baseline = false;
                     let mut continuation_error = false;
@@ -1539,33 +1521,6 @@ async fn sync_with_existing_store(
     });
     server.abort();
     (result, request)
-}
-
-/// Connects an authenticated production runtime with the fixture's app and device key.
-async fn connect_fixture_client(url: String, device_key: [u8; 32]) -> ProtocolClientRuntime {
-    let mut wire = WireClientConfig::new(
-        PinnedServerKey::from_public(x25519_public(&SERVER_KEY)),
-        "test-host",
-    );
-    wire.static_private_key = Some(device_key);
-    wire.access_token = Some("test-token".into());
-    wire.capabilities.push(MESSAGE_ENVELOPE_V2.into());
-    let runtime = ProtocolClientRuntime::connect_with_client_config(
-        TransportConfig {
-            server_url: url,
-            preferred_transport: Some(TransportType::WebSocket),
-            ..Default::default()
-        },
-        ClientConfig {
-            wire: Some(wire),
-            ..Default::default()
-        },
-    )
-    .await
-    .unwrap();
-    runtime.set_app_id(91).unwrap();
-    runtime.client().start().await.unwrap();
-    runtime
 }
 
 #[derive(Default)]

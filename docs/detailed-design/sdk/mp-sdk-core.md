@@ -480,6 +480,8 @@ im.unregister_update_listener(&listener)?;
 
 `outbox_status` 返回 `Queued`、`Sent(SendResult)` 或 `Rejected { code }`。SDK 收到匹配的服务端回执并写盘后才报告 `Sent`。连接问题或不确定的回执保留原始请求，退避后复用同一请求重试。
 
+服务端已经提交消息但连接在回执到达前中断时，宿主仍会看到 `Queued`。同一账号和设备重新打开发件箱后，SDK 重发该消息的原始信封和 `random_id`，并将服务端返回的原消息位置写入回执。待发消息随后继续按入队顺序发送。
+
 ```rust,ignore
 let client_message_id = uuid::Uuid::now_v7();
 im.queue_message(client_message_id, plain_envelope).await?;

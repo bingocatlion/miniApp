@@ -10,6 +10,11 @@
 //! **Feature: im-protocol-integration, Property 17: Connection Resilience**
 //! **Validates: Requirements 6.4**
 
+#[path = "support/wire2_delivery.rs"]
+mod wire2_delivery;
+#[path = "support/wire2_fixture.rs"]
+mod wire2_fixture;
+
 #[cfg(test)]
 mod property_tests {
     use futures::{SinkExt, StreamExt};
@@ -25,10 +30,7 @@ mod property_tests {
     };
     use proptest::prelude::*;
     use std::time::Duration;
-    use tokio::{
-        net::TcpListener,
-        time::{sleep, timeout},
-    };
+    use tokio::{net::TcpListener, time::timeout};
     use tokio_tungstenite::{
         accept_async, accept_hdr_async,
         tungstenite::{
@@ -143,7 +145,9 @@ mod property_tests {
 
     /// Strategy for generating valid message content
     fn message_content_strategy() -> impl Strategy<Value = String> {
-        prop::string::string_regex(r"[a-zA-Z0-9 .,!?]{1,200}").unwrap()
+        prop::string::string_regex(r"[a-zA-Z0-9 .,!?]{1,200}")
+            .unwrap()
+            .prop_filter("nonblank message text", |text| !text.trim().is_empty())
     }
 
     /// Strategy for generating valid credentials
@@ -496,109 +500,17 @@ mod property_tests {
             });
         }
 
-        /// **Feature: im-protocol-integration, Property 17.2: Message Delivery Continuity**
-        /// **Validates: Requirements 6.4**
-        ///
-        /// For any connection interruption, message delivery should resume correctly
-        /// after reconnection, maintaining message ordering and preventing duplicates.
-        ///
-        /// This property verifies that:
-        /// 1. Messages sent before disconnection are tracked
-        /// 2. Messages can be sent after reconnection
-        /// 3. Message ordering is maintained
-        /// 4. No duplicate messages are sent
+        /// Preserves FIFO delivery across a lost receipt and authenticated reconnect.
         #[test]
-        #[ignore = "TODO(S3, recorded): needs a live WebSocket/TCP server (127.0.0.1:8080+ or generated hosts); fails/hangs without one; make hermetic with an in-process mock server"]
         fn property_message_delivery_continuity(
-            config in messaging_client_config_strategy(),
-            user_id in user_id_strategy(),
-            target_user_id in user_id_strategy(),
-            credentials in credentials_strategy(),
             messages_before in prop::collection::vec(message_content_strategy(), 1..=3),
             messages_after in prop::collection::vec(message_content_strategy(), 1..=3)
         ) {
-            let rt = tokio::runtime::Runtime::new().unwrap();
+            let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
             rt.block_on(async {
-                // Test 1: Create and initialize messaging client
-                let mut client = PlatformMessagingClient::new().await
-                    .expect("Client creation should succeed");
-
-                client.initialize(config.clone()).await
-                    .expect("Client initialization should succeed");
-
-                client.connect(&config.server_url).await
-                    .expect("Client connection should succeed");
-
-                // Authenticate if credentials provided
-                if !credentials.is_empty() {
-                    client.authenticate(user_id, &credentials).await
-                        .expect("Authentication should succeed");
-                }
-
-                // Test 2: Send messages before disconnection
-                let initial_stats = client.get_stats().await;
-
-                for (idx, message) in messages_before.iter().enumerate() {
-                    let send_result = client.send_message(target_user_id, message).await;
-                    assert!(send_result.is_ok(),
-                        "Message {} before disconnect should be sent", idx + 1);
-                }
-
-                // Test 3: Verify messages were sent
-                let pre_disconnect_stats = client.get_stats().await;
-                assert_eq!(pre_disconnect_stats.messages_sent,
-                    initial_stats.messages_sent + messages_before.len() as u64,
-                    "Message count should reflect sent messages");
-
-                // Test 4: Disconnect the client
-                client.disconnect().await
-                    .expect("Disconnection should succeed");
-
-                let disconnected_state = client.get_connection_state();
-                assert_eq!(disconnected_state,
-                    ConnectionState::Disconnected,
-                    "Client should be disconnected");
-
-                // Test 5: Reconnect the client
-                client.connect(&config.server_url).await
-                    .expect("Reconnection should succeed");
-
-                // Re-authenticate after reconnection
-                if !credentials.is_empty() {
-                    client.authenticate(user_id, &credentials).await
-                        .expect("Re-authentication should succeed");
-                }
-
-                // Test 6: Send messages after reconnection
-
-                for (idx, message) in messages_after.iter().enumerate() {
-                    let send_result = client.send_message(target_user_id, message).await;
-                    assert!(send_result.is_ok(),
-                        "Message {} after reconnect should be sent", idx + 1);
-                }
-
-                // Test 7: Verify messages after reconnection were sent
-                let post_reconnect_stats = client.get_stats().await;
-                assert_eq!(post_reconnect_stats.messages_sent,
-                    pre_disconnect_stats.messages_sent + messages_after.len() as u64,
-                    "Message count should include messages sent after reconnection");
-
-                // Test 8: Verify client remains functional
-                let final_state = client.get_connection_state();
-                assert!(matches!(final_state,
-                    ConnectionState::Connected | ConnectionState::Authenticated),
-                    "Client should be functional after reconnection");
-
-                // Test 9: Verify statistics are consistent
-                let final_stats = client.get_stats().await;
-                assert_eq!(final_stats.messages_sent,
-                    initial_stats.messages_sent +
-                    messages_before.len() as u64 +
-                    messages_after.len() as u64,
-                    "Total message count should be consistent");
-
-                // Clean up
-                client.disconnect().await.expect("Final disconnect should succeed");
+                timeout(Duration::from_secs(8), super::wire2_delivery::verify_delivery(
+                    &messages_before, &messages_after,
+                )).await.expect("the Wire2 sender and recipient must finish the reconnect exchange");
             });
         }
 
