@@ -2039,7 +2039,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_file_client_upload_with_progress(
     };
     let data = slice::from_raw_parts(file_data, data_len).to_vec();
 
-    match client.upload_with_progress(data, filename, None) {
+    match futures::executor::block_on(client.upload_with_progress(data, filename, None)) {
         Ok(file_id) => write_c_string(file_id, result),
         Err(error) => map_error(error),
     }
@@ -2064,7 +2064,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_file_client_download_with_progress(
         Err(code) => return code,
     };
 
-    match client.download_with_progress(file_id, None) {
+    match futures::executor::block_on(client.download_with_progress(file_id, None)) {
         Ok(bytes) => write_bytes(bytes, result, result_len),
         Err(error) => map_error(error),
     }

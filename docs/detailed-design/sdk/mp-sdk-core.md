@@ -328,6 +328,8 @@ UniFFI 认证提供异步工厂 `AuthManager.create`。登录、凭据恢复、�
 
 UniFFI `FileClient` 的本地文件元数据和分片控制通过异步锁访问。分片及暂停状态记录在同一个会话中。Swift 使用 `try await fileClient.startChunkedUpload(filename: name, totalSize: size, metadata: nil)`，Kotlin 可在协程中调用 `startChunkedUpload(name, size, null)`。
 
+`FileClient` 的普通上传、元数据上传和完整或 Range 下载在实例的本地运行时完成，支持底层跨等待点保留线程本地数据的协议传输。取消外部 future 会停止关联工作。Swift 可调用 `try await fileClient.downloadRange(fileId: id, startByte: 0, endByte: 1023, progressListener: nil)`。
+
 ## 8. 凭据提供者与命名空间
 
 ```rust

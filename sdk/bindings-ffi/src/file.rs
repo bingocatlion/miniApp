@@ -540,28 +540,14 @@ impl FileClient {
     }
 
     /// Upload a file with progress tracking
-    pub fn upload_with_progress(
+    pub async fn upload_with_progress(
         &self,
         file_data: Vec<u8>,
         filename: String,
         progress_listener: Option<Arc<dyn ProgressListener>>,
     ) -> FfiResult<String> {
-        let inner = Arc::clone(&self.inner);
-        let local_files = Arc::clone(&self.local_files);
-        let data = bytes::Bytes::from(file_data);
-        let file_size = data.len() as u64;
-        let created_at = now_ms();
-
-        self.executor().block_on(async move {
-            let callback = progress_listener.map(|listener| ProgressListenerAdapter { listener });
-            let file_id =
-                convert_result(inner.upload_with_progress(data, &filename, callback).await)?;
-
-            let file_info =
-                build_local_file_info(file_id.clone(), filename, file_size, None, created_at);
-            local_files.write().await.insert(file_id.clone(), file_info);
-            Ok(file_id)
-        })
+        self.upload_file_with_metadata(file_data, filename, None, progress_listener)
+            .await
     }
 
     /// Generate a 48-byte Base64URL file id for upload initialization.
@@ -585,7 +571,7 @@ impl FileClient {
     }
 
     /// Upload file with metadata
-    pub fn upload_file_with_metadata(
+    pub async fn upload_file_with_metadata(
         &self,
         file_data: Vec<u8>,
         filename: String,
@@ -598,64 +584,74 @@ impl FileClient {
         let file_size = data.len() as u64;
         let created_at = now_ms();
 
-        self.executor().block_on(async move {
-            let callback = progress_listener.map(|listener| ProgressListenerAdapter { listener });
+        let result = self
+            .runtime
+            .run_local(move || async move {
+                let callback =
+                    progress_listener.map(|listener| ProgressListenerAdapter { listener });
 
-            // For now, ignore metadata as core doesn't support it yet
-            let file_metadata = metadata;
-            let file_id =
-                convert_result(inner.upload_with_progress(data, &filename, callback).await)?;
-            let file_info = build_local_file_info(
-                file_id.clone(),
-                filename,
-                file_size,
-                file_metadata,
-                created_at,
-            );
-            local_files.write().await.insert(file_id.clone(), file_info);
-            Ok(file_id)
-        })
+                let file_id = inner
+                    .upload_with_progress(data, &filename, callback)
+                    .await?;
+                let file_info = build_local_file_info(
+                    file_id.clone(),
+                    filename,
+                    file_size,
+                    metadata,
+                    created_at,
+                );
+                local_files.write().await.insert(file_id.clone(), file_info);
+                Ok(file_id)
+            })
+            .await?;
+        convert_result(result)
     }
 
     /// Download a file with progress tracking
-    pub fn download_with_progress(
+    pub async fn download_with_progress(
         &self,
         file_id: String,
         progress_listener: Option<Arc<dyn ProgressListener>>,
     ) -> FfiResult<Vec<u8>> {
         let inner = Arc::clone(&self.inner);
 
-        self.executor().block_on(async move {
-            let callback = progress_listener.map(|listener| ProgressListenerAdapter { listener });
+        let result = self
+            .runtime
+            .run_local(move || async move {
+                let callback =
+                    progress_listener.map(|listener| ProgressListenerAdapter { listener });
 
-            let result = inner.download_with_progress(&file_id, callback).await;
-            convert_result(result.map(|bytes| bytes.to_vec()))
-        })
+                inner.download_with_progress(&file_id, callback).await
+            })
+            .await?;
+        convert_result(result.map(|bytes| bytes.to_vec()))
     }
 
     /// Download a range of bytes from a file
-    pub fn download_range(
+    pub async fn download_range(
         &self,
         file_id: String,
         start_byte: u64,
         end_byte: u64,
         progress_listener: Option<Arc<dyn ProgressListener>>,
     ) -> FfiResult<Vec<u8>> {
+        let start = i64::try_from(start_byte).map_err(|_| crate::error::SdkError::InvalidInput)?;
+        let end = i64::try_from(end_byte).map_err(|_| crate::error::SdkError::InvalidInput)?;
+        if end < start {
+            return Err(crate::error::SdkError::InvalidInput);
+        }
         let inner = Arc::clone(&self.inner);
-
-        self.executor().block_on(async move {
-            let callback = progress_listener.map(|listener| ProgressListenerAdapter { listener });
-            let start =
-                i64::try_from(start_byte).map_err(|_| crate::error::SdkError::InvalidInput)?;
-            let end = i64::try_from(end_byte).map_err(|_| crate::error::SdkError::InvalidInput)?;
-            if end < start {
-                return Err(crate::error::SdkError::InvalidInput);
-            }
-            let result = inner
-                .download_range_with_progress(&file_id, Some(start), Some(end), callback)
-                .await;
-            convert_result(result.map(|bytes| bytes.to_vec()))
-        })
+        let result = self
+            .runtime
+            .run_local(move || async move {
+                let callback =
+                    progress_listener.map(|listener| ProgressListenerAdapter { listener });
+                inner
+                    .download_range_with_progress(&file_id, Some(start), Some(end), callback)
+                    .await
+            })
+            .await?;
+        convert_result(result.map(|bytes| bytes.to_vec()))
     }
 
     /// Start chunked upload
@@ -2727,8 +2723,8 @@ mod tests {
     }
     use async_trait::async_trait;
     use im_protocol::protocol::{
-        ApiInvokeModeValue, ApiMethodId, ApiRequest, FileGetFsConfigResponse, FileIdFormatValue,
-        FileStorageModeValue, FileUploadResponse,
+        ApiInvokeModeValue, ApiMethodId, ApiRequest, FileDownloadRequest, FileDownloadResponse,
+        FileGetFsConfigResponse, FileIdFormatValue, FileStorageModeValue, FileUploadResponse,
     };
     use mp_sdk_core::errors::SdkError as CoreRuntimeError;
     use mp_sdk_core::group_channel_session::SessionRpcTransport;
@@ -2874,6 +2870,7 @@ mod tests {
             request: ApiRequest,
         ) -> mp_sdk_core::errors::Result<Vec<u8>> {
             let method_id = request.method_id;
+            let params = request.params.clone();
             self.requests.lock().expect("poison").push(request);
             match method_id {
                 value if value == ApiMethodId::ApiFileCheckMd5 as i32 => {
@@ -2903,6 +2900,24 @@ mod tests {
                     media_relation: None,
                 }
                 .encode_to_vec()),
+                value if value == ApiMethodId::ApiFileDownload as i32 => {
+                    let request = FileDownloadRequest::decode(params.as_slice()).unwrap();
+                    let data = b"abc";
+                    let range = request.range_start.unwrap_or(0) as usize
+                        ..=request.range_end.unwrap_or(2) as usize;
+                    let bytes = data.get(range).ok_or_else(|| {
+                        CoreRuntimeError::api(416, "unsupported fixture range".into())
+                    })?;
+                    Ok(FileDownloadResponse {
+                        data: bytes.to_vec(),
+                        is_partial: request.range_start.is_some(),
+                        range_start: request.range_start,
+                        range_end: request.range_end,
+                        total_size: Some(data.len() as i64),
+                        ..Default::default()
+                    }
+                    .encode_to_vec())
+                }
                 _ => Err(CoreRuntimeError::api(
                     500,
                     format!("unexpected method_id={method_id}"),
@@ -2931,6 +2946,69 @@ mod tests {
         format!("http://{addr}")
     }
 
+    /// A foreign async caller can upload and download through the file RPC executor.
+    #[tokio::test]
+    async fn should_transfer_files_via_rpc_from_a_foreign_executor() {
+        let endpoint = "http://127.0.0.1:1".to_owned();
+        let auth = Arc::new(AuthManager::new(start_auth_mock_server()).unwrap());
+        auth.login("tester".into(), "password".into())
+            .await
+            .unwrap();
+        let files = FileClient::new(endpoint, auth).unwrap();
+        files.set_app_id(1).unwrap();
+        let transport = Arc::new(RecordingFileRpcTransport::new());
+        files
+            .inner()
+            .set_protocol_client(mp_sdk_core::FileProtocolClient::with_transport(
+                transport.clone(),
+            ))
+            .await;
+        files
+            .inner()
+            .set_file_transport_mode(mp_sdk_core::config::FileTransportMode::Rpc)
+            .await;
+
+        assert_eq!(
+            files
+                .upload_with_progress(b"abc".to_vec(), "ffi-async.txt".into(), None)
+                .await
+                .unwrap(),
+            "ffi-file-rpc"
+        );
+        assert_eq!(
+            files
+                .get_file_info("ffi-file-rpc".into())
+                .await
+                .unwrap()
+                .size,
+            3
+        );
+        assert!(transport
+            .requests()
+            .iter()
+            .any(|request| request.method_id == ApiMethodId::ApiFileUpload as i32));
+        assert_eq!(
+            files
+                .download_with_progress("ffi-file-rpc".into(), None)
+                .await
+                .unwrap(),
+            b"abc"
+        );
+        assert_eq!(
+            files
+                .download_range("ffi-file-rpc".into(), 1, 2, None)
+                .await
+                .unwrap(),
+            b"bc"
+        );
+        assert!(matches!(
+            files
+                .download_range("ffi-file-rpc".into(), 2, 1, None)
+                .await,
+            Err(crate::error::SdkError::InvalidInput)
+        ));
+    }
+
     #[test]
     fn ffi_file_upload_routes_through_core_file_rpc_without_updates_request() {
         let auth_endpoint = start_auth_mock_server();
@@ -2954,9 +3032,12 @@ mod tests {
                 .await;
         });
 
-        let file_id = file_client
-            .upload_with_progress(b"abc".to_vec(), "ffi.txt".to_string(), None)
-            .expect("ffi upload through core file RPC");
+        let file_id = futures::executor::block_on(file_client.upload_with_progress(
+            b"abc".to_vec(),
+            "ffi.txt".to_string(),
+            None,
+        ))
+        .expect("ffi upload through core file RPC");
 
         assert_eq!(file_id, "ffi-file-rpc");
         let requests = transport.requests();

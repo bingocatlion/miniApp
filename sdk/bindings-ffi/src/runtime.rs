@@ -3,17 +3,26 @@
 use mp_sdk_core::runtime::RuntimeHolder;
 use std::future::Future;
 use std::sync::{Arc, OnceLock};
+use tokio::task::JoinHandle;
+use tokio_util::task::{AbortOnDropHandle, LocalPoolHandle};
 
 use crate::error::{FfiResult, SdkError};
 
 /// Shares one lazily created runtime among a binding instance and its child handles.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct InstanceRuntime(Arc<OnceLock<RuntimeHolder>>);
+pub(crate) struct InstanceRuntime(Arc<InstanceExecutors>);
+
+#[derive(Debug, Default)]
+struct InstanceExecutors {
+    runtime: OnceLock<RuntimeHolder>,
+    local: OnceLock<LocalPoolHandle>,
+}
 
 impl InstanceRuntime {
     /// Starts the runtime at the first operation, including for infallible constructors.
     pub(crate) fn executor(&self) -> &tokio::runtime::Handle {
         self.0
+            .runtime
             .get_or_init(|| {
                 RuntimeHolder::new(None).expect("failed to create SDK instance runtime")
             })
@@ -26,24 +35,29 @@ impl InstanceRuntime {
         F: Future + Send + 'static,
         F::Output: Send + 'static,
     {
-        let worker = self.executor().spawn(future);
-        let _stop = AbortWorker(worker.abort_handle());
-        worker.await.map_err(|error| {
+        Self::wait(self.executor().spawn(future)).await
+    }
+
+    /// Polls a local protocol future on the instance's dedicated async worker.
+    pub(crate) async fn run_local<F, Fut>(&self, spawn: F) -> FfiResult<Fut::Output>
+    where
+        F: FnOnce() -> Fut + Send + 'static,
+        Fut: Future + 'static,
+        Fut::Output: Send + 'static,
+    {
+        let local = self.0.local.get_or_init(|| LocalPoolHandle::new(1));
+        Self::wait(local.spawn_pinned(spawn)).await
+    }
+
+    /// Waits for a worker and aborts it when the awaiting future is dropped.
+    async fn wait<T>(worker: JoinHandle<T>) -> FfiResult<T> {
+        AbortOnDropHandle::new(worker).await.map_err(|error| {
             if error.is_cancelled() {
                 return SdkError::OperationCancelled;
             }
             tracing::error!(%error, "SDK binding task failed");
             SdkError::Internal
         })
-    }
-}
-
-struct AbortWorker(tokio::task::AbortHandle);
-
-impl Drop for AbortWorker {
-    /// Stops the worker if the foreign future was cancelled before it completed.
-    fn drop(&mut self) {
-        self.0.abort();
     }
 }
 

@@ -792,14 +792,14 @@ interface FileClient {
     sequence<FileRuntimeDiagnostic> drain_file_runtime_diagnostics();
     
     // Basic upload/download operations
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     string upload_with_progress(
         bytes file_data,
         string filename,
         ProgressListener? progress_listener
     );
     
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     string upload_file_with_metadata(
         bytes file_data,
         string filename,
@@ -816,13 +816,13 @@ interface FileClient {
         string bucket
     );
     
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     bytes download_with_progress(
         string file_id,
         ProgressListener? progress_listener
     );
     
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     bytes download_range(
         string file_id,
         u64 start_byte,

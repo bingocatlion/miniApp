@@ -1957,12 +1957,12 @@ public protocol FileClientProtocol : AnyObject {
     func completeChunkedUpload(uploadId: String) throws  -> String
     
     func copyFile(fileId: String, newFilename: String) async throws  -> String
-
+    
     func deleteFile(fileId: String) async throws
+
+    func downloadRange(fileId: String, startByte: UInt64, endByte: UInt64, progressListener: ProgressListener?) async throws  -> Data
     
-    func downloadRange(fileId: String, startByte: UInt64, endByte: UInt64, progressListener: ProgressListener?) throws  -> Data
-    
-    func downloadWithProgress(fileId: String, progressListener: ProgressListener?) throws  -> Data
+    func downloadWithProgress(fileId: String, progressListener: ProgressListener?) async throws  -> Data
     
     func drainFileRuntimeDiagnostics() throws  -> [FileRuntimeDiagnostic]
     
@@ -1990,9 +1990,9 @@ public protocol FileClientProtocol : AnyObject {
 
     func uploadChunk(uploadId: String, chunkIndex: UInt32, chunkData: Data, progressListener: ProgressListener?) async throws
     
-    func uploadFileWithMetadata(fileData: Data, filename: String, metadata: [String: String]?, progressListener: ProgressListener?) throws  -> String
-    
-    func uploadWithProgress(fileData: Data, filename: String, progressListener: ProgressListener?) throws  -> String
+    func uploadFileWithMetadata(fileData: Data, filename: String, metadata: [String: String]?, progressListener: ProgressListener?) async throws  -> String
+
+    func uploadWithProgress(fileData: Data, filename: String, progressListener: ProgressListener?) async throws  -> String
     
     func verifyFileIntegrity(fileId: String, expectedChecksum: String) throws 
     
@@ -2148,24 +2148,38 @@ open func deleteFile(fileId: String)async throws  {
         )
 }
     
-open func downloadRange(fileId: String, startByte: UInt64, endByte: UInt64, progressListener: ProgressListener?)throws  -> Data {
-    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_fileclient_download_range(self.uniffiClonePointer(),
-        FfiConverterString.lower(fileId),
-        FfiConverterUInt64.lower(startByte),
-        FfiConverterUInt64.lower(endByte),
-        FfiConverterOptionTypeProgressListener.lower(progressListener),$0
-    )
-})
+open func downloadRange(fileId: String, startByte: UInt64, endByte: UInt64, progressListener: ProgressListener?)async throws  -> Data {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_fileclient_download_range(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(fileId),FfiConverterUInt64.lower(startByte),FfiConverterUInt64.lower(endByte),FfiConverterOptionTypeProgressListener.lower(progressListener)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterData.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
-open func downloadWithProgress(fileId: String, progressListener: ProgressListener?)throws  -> Data {
-    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_fileclient_download_with_progress(self.uniffiClonePointer(),
-        FfiConverterString.lower(fileId),
-        FfiConverterOptionTypeProgressListener.lower(progressListener),$0
-    )
-})
+open func downloadWithProgress(fileId: String, progressListener: ProgressListener?)async throws  -> Data {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_fileclient_download_with_progress(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(fileId),FfiConverterOptionTypeProgressListener.lower(progressListener)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterData.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
 open func drainFileRuntimeDiagnostics()throws  -> [FileRuntimeDiagnostic] {
@@ -2355,25 +2369,38 @@ open func uploadChunk(uploadId: String, chunkIndex: UInt32, chunkData: Data, pro
         )
 }
     
-open func uploadFileWithMetadata(fileData: Data, filename: String, metadata: [String: String]?, progressListener: ProgressListener?)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_fileclient_upload_file_with_metadata(self.uniffiClonePointer(),
-        FfiConverterData.lower(fileData),
-        FfiConverterString.lower(filename),
-        FfiConverterOptionDictionaryStringString.lower(metadata),
-        FfiConverterOptionTypeProgressListener.lower(progressListener),$0
-    )
-})
+open func uploadFileWithMetadata(fileData: Data, filename: String, metadata: [String: String]?, progressListener: ProgressListener?)async throws  -> String {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_fileclient_upload_file_with_metadata(
+                    self.uniffiClonePointer(),
+                    FfiConverterData.lower(fileData),FfiConverterString.lower(filename),FfiConverterOptionDictionaryStringString.lower(metadata),FfiConverterOptionTypeProgressListener.lower(progressListener)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterString.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
-open func uploadWithProgress(fileData: Data, filename: String, progressListener: ProgressListener?)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_fileclient_upload_with_progress(self.uniffiClonePointer(),
-        FfiConverterData.lower(fileData),
-        FfiConverterString.lower(filename),
-        FfiConverterOptionTypeProgressListener.lower(progressListener),$0
-    )
-})
+open func uploadWithProgress(fileData: Data, filename: String, progressListener: ProgressListener?)async throws  -> String {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_fileclient_upload_with_progress(
+                    self.uniffiClonePointer(),
+                    FfiConverterData.lower(fileData),FfiConverterString.lower(filename),FfiConverterOptionTypeProgressListener.lower(progressListener)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterString.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
 open func verifyFileIntegrity(fileId: String, expectedChecksum: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
@@ -13702,10 +13729,10 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_fileclient_delete_file() != 43078) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_download_range() != 63582) {
+    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_download_range() != 15267) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_download_with_progress() != 55991) {
+    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_download_with_progress() != 53792) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_fileclient_drain_file_runtime_diagnostics() != 5609) {
@@ -13747,10 +13774,10 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_fileclient_upload_chunk() != 31843) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_upload_file_with_metadata() != 46455) {
+    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_upload_file_with_metadata() != 35499) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_upload_with_progress() != 25552) {
+    if (uniffi_mp_sdk_ffi_checksum_method_fileclient_upload_with_progress() != 47121) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_fileclient_verify_file_integrity() != 33179) {

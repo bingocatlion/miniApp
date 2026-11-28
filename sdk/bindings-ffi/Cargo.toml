@@ -61,6 +61,7 @@ cargo_metadata = "0.15"
 # Async runtime
 async-trait = { version = "0.1" }
 tokio = { version = "1.0", features = ["rt", "macros", "sync", "time", "io-util"] }
+tokio-util = { workspace = true, features = ["rt"] }
 futures = { version = "0.3" }
 futures-util = "0.3"
 tokio-tungstenite = { version = "0.21" }

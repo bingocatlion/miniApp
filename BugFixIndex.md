@@ -313,3 +313,4 @@
 | 2026-11-29 | BF-20261129-28 | 消息及 P2P 未隔离运行时，宿主 Tokio 内调用本地消息兼容入口会 panic | UniFFI 原生绑定 | 自由函数和长期对象共用全局运行时 | 实例归属、P2P 关闭隔离及宿主任务调用 | [详情](docs/bugfix/BugFix-20261129-message-p2p-runtime-ownership.md) |
 | 2026-11-29 | BF-20261129-29 | 在宿主异步执行器上创建认证对象会 panic | UniFFI 认证与原生宿主 | 认证入口同步驱动 Tokio | 异步凭据恢复、状态查询、回环登录及绑定生成 | [详情](docs/bugfix/BugFix-20261129-uniffi-async-auth.md) |
 | 2026-11-29 | BF-20261129-30 | 宿主异步任务无法管理本地文件和分片 | UniFFI `FileClient` | 本地状态方法同步驱动 Tokio，暂停状态有独立生命周期 | 分片进度、暂停与恢复、元数据复制和删除 | [详情](docs/bugfix/BugFix-20261129-uniffi-async-file-state.md) |
+| 2026-11-29 | BF-20261129-31 | UniFFI 文件传输在宿主异步任务中启动时 panic | 普通上传、完整下载和 Range 下载 | 外部调用同步进入 Tokio，底层 RPC future 需线程绑定 | 回环登录、协议上传、完整下载和 Range 参数 | [详情](docs/bugfix/BugFix-20261129-uniffi-async-file-rpc.md) |

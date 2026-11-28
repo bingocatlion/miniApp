@@ -708,3 +708,9 @@
 - `FileClient` 的元数据、分片登记、操作状态及暂停恢复改为异步。暂停标记跟随分片会话，更新结束后在锁外通知进度。 [回归记录](../bugfix/BugFix-20261129-uniffi-async-file-state.md)
 - 原生绑定 155 项和核心文件队列 45 项通过。Swift 静态库实测和 Android Kotlin 编译通过。
 - F6 3.3 继续跟踪文件网络请求、`FileManager`、SDK 辅助方法与平台入口。总体进度 23/73。
+
+## 2026-11-29 · F6 3.3 UniFFI 普通上传和下载
+
+- 普通及元数据上传、整文件和 Range 下载转为异步。实例按需启动线程绑定的文件执行器，保留协议 future 的线程本地状态。
+- 原生绑定通过 156 项，覆盖回环登录、上传、整文件下载、Range 下载及输入校验。Swift 生成绑定类型检查及 Android Kotlin 绑定编译通过。 [回归记录](../bugfix/BugFix-20261129-uniffi-async-file-rpc.md)
+- F6 3.3 继续跟踪分片提交、完整性校验、`FileManager`、SDK 辅助方法与平台入口。总体进度 23/73。
