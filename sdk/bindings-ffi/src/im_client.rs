@@ -2,7 +2,6 @@
 
 use crate::error::{FfiResult, SdkError};
 use crate::messaging::{map_channel_session_error, resolve_protocol_ws_url};
-use crate::runtime::RUNTIME;
 use im_protocol::client::ClientConfig;
 use im_protocol::wire2::{channel::now_us, control::MESSAGE_ENVELOPE_V2};
 use mp_sdk_core::group_channel_session::{ProtocolClientRpcTransport, SessionRpcTransport};
@@ -10,6 +9,7 @@ use mp_sdk_core::im::credentials::{ImCredentialProvider, ImDeviceSigner};
 use mp_sdk_core::im::outbox::{AppOutboxStatus, NativeImOutbox};
 use mp_sdk_core::im_protocol_adapter::ProtocolClientRuntime;
 use mp_sdk_core::platform_adapter::TransportType;
+use mp_sdk_core::runtime::RuntimeHolder;
 use mp_sdk_core::transport_manager::TransportConfig;
 use mp_sdk_core::updates::{UpdatesConfig, UpdatesStorageBackend, UpdatesStorageFactory};
 use mp_sdk_core::wire2_config::Wire2Settings;
@@ -125,6 +125,7 @@ impl ImDeviceSigner for HostDeviceSigner {
 /// A host-owned IM session for one app and authenticated device.
 pub struct ImClient {
     state: Mutex<HostImState>,
+    runtime: Arc<RuntimeHolder>,
 }
 
 #[derive(Default)]
@@ -134,6 +135,19 @@ struct HostImState {
 }
 
 impl ImClient {
+    /// Allocates a native handle before the connection is opened.
+    fn new_instance() -> FfiResult<Self> {
+        Ok(Self {
+            state: Mutex::new(HostImState::default()),
+            runtime: Arc::new(RuntimeHolder::new(None)?),
+        })
+    }
+
+    /// Returns the executor used by this handle.
+    pub(crate) fn executor(&self) -> &tokio::runtime::Handle {
+        self.runtime.handle()
+    }
+
     /// Opens this authenticated host's persistent queue.
     pub async fn configure_outbox(&self, storage_root: String) -> FfiResult<()> {
         let mut state = self.state.lock().await;
@@ -148,7 +162,7 @@ impl ImClient {
         let authority: Vec<_> = session.authority.iter().map(String::as_str).collect();
         let outbox = NativeImOutbox::attach(
             &session.runtime,
-            RUNTIME.handle().clone(),
+            self.executor().clone(),
             storage_root.clone().into(),
             &authority,
         )
@@ -198,7 +212,7 @@ impl ImClient {
         let Some(session) = state.session.take() else {
             return Ok(());
         };
-        RUNTIME
+        self.executor()
             .spawn(async move { session.runtime.disconnect().await })
             .await
             .map_err(|_| SdkError::Internal)?
@@ -221,7 +235,9 @@ impl ImClient {
         let app_access_token = app_access_token.map(Zeroizing::new);
         let noise_private_key = Zeroizing::new(noise_private_key);
         let noise_key = Self::platform_noise_key(&noise_private_key)?;
-        RUNTIME.block_on(Self::open_platform(
+        let client = Self::new_instance()?;
+        let executor = client.executor().clone();
+        executor.block_on(client.open_platform(
             auth_origin,
             wire_app_ref,
             device_session,
@@ -229,6 +245,38 @@ impl ImClient {
             noise_key,
             device_signer,
         ))
+    }
+
+    /// Starts credential exchange and completes once on the new instance's executor.
+    pub(crate) fn start_platform_open(
+        auth_origin: String,
+        wire_app_ref: String,
+        device_session: Zeroizing<String>,
+        app_access_token: Option<Zeroizing<String>>,
+        noise_key: Zeroizing<[u8; 32]>,
+        device_signer: Arc<dyn PlatformImDeviceSigner>,
+        finish: impl FnOnce(FfiResult<Self>) + Send + 'static,
+    ) -> FfiResult<()> {
+        let client = Self::new_instance()?;
+        let owner = client.runtime.clone();
+        let executor = client.executor().clone();
+        let open = executor.spawn(client.open_platform(
+            auth_origin,
+            wire_app_ref,
+            device_session,
+            app_access_token,
+            noise_key,
+            device_signer,
+        ));
+        executor.spawn(async move {
+            let _owner = owner;
+            let result = open.await.unwrap_or_else(|error| {
+                tracing::error!(%error, "platform IM constructor worker failed");
+                Err(SdkError::Internal)
+            });
+            finish(result);
+        });
+        Ok(())
     }
 
     /// Validates the private key before launching any work on the native runtime.
@@ -240,6 +288,7 @@ impl ImClient {
 
     /// Exchanges platform credentials on the runtime that owns the Wire2 connection.
     async fn open_platform(
+        self,
         auth_origin: String,
         wire_app_ref: String,
         mut device_session: Zeroizing<String>,
@@ -269,7 +318,7 @@ impl ImClient {
             .app_id()
             .and_then(|app_id| create_memory_im_api(&runtime, app_id));
         match api {
-            Ok(api) => Ok(Self::connected(
+            Ok(api) => Ok(self.connected(
                 runtime,
                 api,
                 vec!["platform".into(), authority, wire_app_ref],
@@ -304,8 +353,11 @@ impl ImClient {
         })?;
         let noise_key = Self::platform_noise_key(&noise_private_key)
             .map_err(|reason| PlatformImOpenError::OpenFailed { reason })?;
-        RUNTIME
-            .spawn(Self::open_platform(
+        let client =
+            Self::new_instance().map_err(|reason| PlatformImOpenError::OpenFailed { reason })?;
+        let executor = client.executor().clone();
+        executor
+            .spawn(client.open_platform(
                 auth_origin,
                 wire_app_ref,
                 device_session,
@@ -337,7 +389,9 @@ impl ImClient {
             .wire_client_config(now_us())
             .map_err(map_channel_session_error)?;
         wire.capabilities.push(MESSAGE_ENVELOPE_V2.into());
-        RUNTIME.block_on(async move {
+        let client = Self::new_instance()?;
+        let executor = client.executor().clone();
+        executor.block_on(async move {
             let runtime = ProtocolClientRuntime::connect_with_client_config(
                 TransportConfig {
                     server_url: url.clone(),
@@ -373,7 +427,7 @@ impl ImClient {
             };
             runtime.start_receive_loop();
             tracing::debug!(app_id, "native IM session connected");
-            Ok(Self::connected(
+            Ok(client.connected(
                 runtime,
                 api,
                 vec!["wire2".into(), url],
@@ -384,22 +438,19 @@ impl ImClient {
 
     /// Creates a host handle scoped to the authority that established its connection.
     fn connected(
+        mut self,
         runtime: ProtocolClientRuntime,
         api: SdkApi,
         authority: Vec<String>,
         authorization: HostImAuthorization,
     ) -> Self {
-        Self {
-            state: Mutex::new(HostImState {
-                session: Some(HostImSession {
-                    authorization,
-                    runtime,
-                    api,
-                    authority,
-                }),
-                outbox: None,
-            }),
-        }
+        self.state.get_mut().session = Some(HostImSession {
+            authorization,
+            runtime,
+            api,
+            authority,
+        });
+        self
     }
 
     /// Register or replace the notification token for this host device.
@@ -408,7 +459,7 @@ impl ImClient {
         provider: ImPushTokenProvider,
         token: String,
     ) -> FfiResult<()> {
-        RUNTIME.block_on(async {
+        self.executor().block_on(async {
             let state = self.state.lock().await;
             let session = state.session.as_ref().ok_or(SdkError::NotInitialized)?;
             session
@@ -421,7 +472,7 @@ impl ImClient {
 
     /// Detach only this account's device relations before invalidating the session.
     pub fn on_host_logout(&self) -> FfiResult<()> {
-        RUNTIME.block_on(async {
+        self.executor().block_on(async {
             let mut state = self.state.lock().await;
             if let Some(current) = state.session.as_ref() {
                 match current.authorization {
@@ -449,9 +500,20 @@ impl Drop for ImClient {
     /// Release the transport when a host drops the handle without logging out.
     fn drop(&mut self) {
         if let Some(session) = self.state.get_mut().session.take() {
-            RUNTIME.spawn(async move {
-                if session.runtime.disconnect().await.is_err() {
-                    tracing::debug!("native IM transport already closing");
+            let owner = self.runtime.clone();
+            self.executor().spawn(async move {
+                let _owner = owner;
+                match tokio::time::timeout(
+                    std::time::Duration::from_secs(5),
+                    session.runtime.disconnect(),
+                )
+                .await
+                {
+                    Ok(Ok(())) => {}
+                    Ok(Err(error)) => {
+                        tracing::debug!(%error, "native IM transport already closing")
+                    }
+                    Err(_) => tracing::warn!("native IM disconnect deadline expired"),
                 }
             });
         }
@@ -543,5 +605,22 @@ mod tests {
             ImClient::new(0, "ws://127.0.0.1:1/ws".into(), "{}".into()),
             Err(crate::error::SdkError::InvalidInput),
         ));
+    }
+
+    /// Native handles use independent executors and dropping one keeps the other available.
+    #[tokio::test]
+    async fn should_isolate_native_im_instance_executors() {
+        let first = ImClient::new_instance().unwrap();
+        let second = ImClient::new_instance().unwrap();
+        assert_ne!(first.executor().id(), second.executor().id());
+        let (started, ready) = tokio::sync::oneshot::channel();
+        let worker = first.executor().spawn(async {
+            started.send(()).unwrap();
+            std::future::pending::<()>().await;
+        });
+        ready.await.unwrap();
+        drop(first);
+        assert!(worker.await.unwrap_err().is_cancelled());
+        assert_eq!(second.executor().spawn(async { 42 }).await.unwrap(), 42);
     }
 }

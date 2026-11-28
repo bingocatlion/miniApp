@@ -106,6 +106,8 @@ pub mod p2p;
 pub mod platform_adapter;
 mod platform_http;
 pub mod readiness;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod runtime;
 #[cfg(feature = "im")]
 pub mod sdk_api;
 #[cfg(feature = "im")]

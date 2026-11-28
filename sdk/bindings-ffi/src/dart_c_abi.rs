@@ -191,7 +191,8 @@ where
     };
     Arc::increment_strong_count(client);
     let client = Arc::from_raw(client);
-    crate::runtime::RUNTIME.spawn(async move {
+    let executor = client.executor().clone();
+    executor.spawn(async move {
         let (code, payload) = match action(client).await {
             Ok(payload) => (SDK_ERROR_NONE, payload),
             Err(SdkError::AlreadyExists) => (

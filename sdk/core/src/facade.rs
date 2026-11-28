@@ -24,7 +24,7 @@ use crate::{
 };
 
 #[cfg(not(target_arch = "wasm32"))]
-use tokio::runtime::{Handle, Runtime};
+use {crate::runtime::RuntimeHolder, tokio::runtime::Handle};
 
 static INSTANCES: LazyLock<Mutex<HashMap<PathBuf, Weak<MpSdk>>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
@@ -68,7 +68,7 @@ pub struct MpSdk {
     closing: tokio_util::sync::CancellationToken,
     shutdown_result: OnceLock<tokio::sync::watch::Receiver<Option<SdkResult<()>>>>,
     #[cfg(not(target_arch = "wasm32"))]
-    runtime: NativeRuntime,
+    runtime: RuntimeHolder,
 }
 
 impl MpSdk {
@@ -107,7 +107,7 @@ impl MpSdk {
         #[cfg(not(target_arch = "wasm32"))]
         if self.runtime.borrowed_id().is_none() {
             let current = Handle::try_current().ok().map(|handle| handle.id());
-            if current == Some(self.runtime.handle.id()) {
+            if current == Some(self.runtime.handle().id()) {
                 // A task running on this executor must return before it can be joined.
                 if let Some(runtime) = self.runtime.take_owned() {
                     runtime.shutdown_background();
@@ -222,7 +222,7 @@ impl MpSdk {
     /// The native executor for work owned by this SDK instance.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn runtime(&self) -> &Handle {
-        &self.runtime.handle
+        self.runtime.handle()
     }
 }
 
@@ -523,7 +523,7 @@ impl MpSdkBuilder {
         #[cfg(all(feature = "request", feature = "updates"))]
         let developer_http = crate::trusted_request::DeveloperClient::new()?;
         #[cfg(not(target_arch = "wasm32"))]
-        let runtime = NativeRuntime::new(self.runtime)?;
+        let runtime = RuntimeHolder::new(self.runtime)?;
         let instance = Arc::new_cyclic(|weak| MpSdk {
             host_key,
             dist,
@@ -556,68 +556,6 @@ impl MpSdkBuilder {
         instances.insert(storage_root, Arc::downgrade(&instance));
         tracing::debug!("initialized platform SDK foundation");
         Ok(instance)
-    }
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-struct NativeRuntime {
-    handle: Handle,
-    owned: Option<Mutex<Option<Runtime>>>,
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-impl NativeRuntime {
-    /// Attach the host executor or create a bounded worker pool for a new instance.
-    fn new(borrowed: Option<Handle>) -> SdkResult<Self> {
-        if let Some(handle) = borrowed {
-            return Ok(Self {
-                handle,
-                owned: None,
-            });
-        }
-        use std::sync::atomic::{AtomicU64, Ordering};
-        static NEXT_RUNTIME: AtomicU64 = AtomicU64::new(1);
-
-        let workers = std::thread::available_parallelism().map_or(1, |count| count.get().min(4));
-        let number = NEXT_RUNTIME.fetch_add(1, Ordering::Relaxed);
-        let runtime = tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(workers)
-            .thread_name(format!("mp-sdk-{number}"))
-            .enable_all()
-            .build()
-            .map_err(|_| SdkError::Internal("could not create SDK runtime".into()))?;
-        Ok(Self {
-            handle: runtime.handle().clone(),
-            owned: Some(Mutex::new(Some(runtime))),
-        })
-    }
-
-    /// Identify an injected executor across repeated build requests.
-    fn borrowed_id(&self) -> Option<tokio::runtime::Id> {
-        if self.owned.is_none() {
-            Some(self.handle.id())
-        } else {
-            None
-        }
-    }
-
-    /// Transfers an owned runtime to whichever close operation wins.
-    fn take_owned(&self) -> Option<Runtime> {
-        self.owned
-            .as_ref()?
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .take()
-    }
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-impl Drop for NativeRuntime {
-    /// Let native callers drop a foundation from inside a Tokio task.
-    fn drop(&mut self) {
-        if let Some(runtime) = self.take_owned() {
-            runtime.shutdown_background();
-        }
     }
 }
 

@@ -308,3 +308,4 @@
 | 2026-11-29 | BF-20261129-23 | SDK 关闭后上传仍在运行，磁盘缓存被清除 | SDK 文件队列和资源任务 | 关闭入口只清理缓存，未停止调度或等待分片检查点 | 实际分片 PUT、SQLite 重开续传及 5 秒截止时间 | [详情](docs/bugfix/BugFix-20261129-sdk-upload-shutdown.md) |
 | 2026-11-29 | BF-20261129-24 | Foundation 缺少显式关闭入口 | `MpSdk` 实例、运行时与宿主请求 | 自建运行时仅在实例析构时释放 | 运行时隔离、同根重建、真实签名 HTTP 取消 | [详情](docs/bugfix/BugFix-20261129-foundation-instance-shutdown.md) |
 | 2026-11-29 | BF-20261129-25 | 并发文件传输各自建线程，QTS 确认可 panic 或保留传输 | SDK 文件队列与 IM 更新确认 | 每个作业启动同步执行器，QTS 定时任务独立于确认器 | 并发上传共用线程、异步 RPC 和释放时取消 | [详情](docs/bugfix/BugFix-20261129-sdk-async-local-workers.md) |
+| 2026-11-29 | BF-20261129-26 | 原生 Wire2 客户端与 Dart 回调依赖同一个进程级执行器 | Foundation、UniFFI 和 Dart IM | 原生 IM 使用全局 Tokio 运行时 | 运行时 ID、关闭隔离、宿主借用及 Dart 完成回执 | [详情](docs/bugfix/BugFix-20261129-native-im-runtime-isolation.md) |

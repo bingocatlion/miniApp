@@ -676,5 +676,11 @@
 
 - 原生文件传输和资源任务共享队列的本地执行器，保留并发调度、关闭等待和分片续传。IM 接收循环和 QTS 确认随各自生命周期启动和释放。
 - SDK 核心原有 29 处 `block_on` 已移除。新增并发上传、QTS 计时与释放回归。 [回归记录](../bugfix/BugFix-20261129-sdk-async-local-workers.md)
-- F6 3.2 完成，整体 22/73。原生默认通过 366 项，原生 IM/P2P 与 SQLite 全量通过 1,496 项，之后补跑 QTS 定时路径 7 项。Chrome WASM 通过 19 项，UniFFI 的 IM 构建通过。
+- F6 3.2 完成，整体 22/73。原生默认通过 366 项，原生 IM/P2P 与 SQLite 全量最终通过 1,497 项。Chrome WASM 通过 19 项，UniFFI 的 IM 构建通过。
 - 接下来处理 F6 3.1 的实例运行时归属，并继续绑定层异步迁移。
+
+## 2026-11-29 · F6 3.1 原生 IM 实例执行器
+
+- 新增共享的 `RuntimeHolder`。Foundation 支持自建及注入运行时。原生 Wire2 `ImClient` 使用独立运行时处理连接、SQLite outbox 和 Dart 回调。
+- Foundation 4 项、原生 IM 绑定 149 项及 IM/P2P 绑定 158 项通过。验证释放一个 IM 实例后，另一个继续执行，以及 Dart 平台构造的失败回调由所属实例交付。 [回归记录](../bugfix/BugFix-20261129-native-im-runtime-isolation.md)
+- F6 3.1 继续跟踪旧版绑定中剩余的全局运行时调用，完成进度仍为 22/73。

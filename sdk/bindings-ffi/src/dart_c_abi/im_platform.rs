@@ -8,7 +8,7 @@ use crate::error::FfiResult;
 use crate::im_client::PlatformImDeviceSigner;
 use std::{
     ffi::{c_char, CString},
-    ptr, slice,
+    ptr,
     sync::{mpsc, Arc, Mutex},
     time::Duration,
 };
@@ -190,45 +190,36 @@ pub unsafe extern "C" fn mp_sdk_ffi_im_client_from_platform(
     ) else {
         return SDK_ERROR_INVALID_INPUT;
     };
-    let key = Zeroizing::new(slice::from_raw_parts(noise_key, noise_key_length).to_vec());
+    let key = Zeroizing::new(*noise_key.cast::<[u8; 32]>());
     Arc::increment_strong_count(signer);
     let signer = Arc::from_raw(signer);
-    let open = crate::runtime::RUNTIME.spawn_blocking(move || {
-        let mut device_session = device_session;
-        let mut app_access_token = app_access_token;
-        let mut key = key;
-        clear_last_error();
-        ImClient::from_platform(
-            origin,
-            app_ref,
-            std::mem::take(&mut *device_session),
-            app_access_token
-                .as_mut()
-                .map(|value| std::mem::take(&mut **value)),
-            std::mem::take(&mut *key),
-            signer,
-        )
-    });
-    crate::runtime::RUNTIME.spawn(async move {
-        let result = open.await.unwrap_or_else(|error| {
-            tracing::error!(%error, "platform IM constructor worker failed");
-            Err(SdkError::Internal)
-        });
-        let (code, client, error) = match result {
-            Ok(client) => (
-                SDK_ERROR_NONE,
-                Arc::into_raw(Arc::new(client)).cast_mut(),
-                ptr::null_mut(),
-            ),
-            Err(error) => {
-                let message =
-                    CString::new(error.to_string()).map_or(ptr::null_mut(), CString::into_raw);
-                (map_error(error), ptr::null_mut(), message)
-            }
-        };
-        callback(code, client, error);
-    });
-    SDK_ERROR_NONE
+    let started = ImClient::start_platform_open(
+        origin,
+        app_ref,
+        device_session,
+        app_access_token,
+        key,
+        signer,
+        move |result| {
+            let (code, client, error) = match result {
+                Ok(client) => (
+                    SDK_ERROR_NONE,
+                    Arc::into_raw(Arc::new(client)).cast_mut(),
+                    ptr::null_mut(),
+                ),
+                Err(error) => {
+                    let message =
+                        CString::new(error.to_string()).map_or(ptr::null_mut(), CString::into_raw);
+                    (map_error(error), ptr::null_mut(), message)
+                }
+            };
+            callback(code, client, error);
+        },
+    );
+    match started {
+        Ok(()) => SDK_ERROR_NONE,
+        Err(error) => map_error(error),
+    }
 }
 
 #[cfg(test)]
@@ -237,10 +228,56 @@ mod tests {
     use std::{sync::OnceLock, thread};
 
     static NOTICES: OnceLock<mpsc::Sender<(u64, usize)>> = OnceLock::new();
+    static OPEN_RESULTS: OnceLock<mpsc::Sender<(String, i32, bool)>> = OnceLock::new();
 
     /// Delivers the same nonblocking ID and length notification used by Dart.
     unsafe extern "C" fn notice(id: u64, length: usize) {
         let _ = NOTICES.get().expect("test is listening").send((id, length));
+    }
+
+    /// Accepts no proof because the test supplies an invalid origin.
+    unsafe extern "C" fn ignore_proof(_id: u64, _length: usize) {}
+
+    /// Receives the error and records the executor that invoked the Dart callback.
+    unsafe extern "C" fn open_result(code: i32, client: *mut ImClient, error: *mut c_char) {
+        if !client.is_null() {
+            super::super::mp_sdk_ffi_im_client_free(client);
+        }
+        let has_error = if error.is_null() {
+            false
+        } else {
+            !CString::from_raw(error).as_bytes().is_empty()
+        };
+        let thread = std::thread::current().name().unwrap_or_default().to_owned();
+        let _ = OPEN_RESULTS.get().unwrap().send((thread, code, has_error));
+    }
+
+    /// An accepted open reports its error from the instance executor.
+    #[test]
+    fn should_report_dart_im_open_on_the_instance_executor() {
+        let (results, receive) = mpsc::channel();
+        OPEN_RESULTS.set(results).unwrap();
+        let signer = mp_sdk_ffi_im_platform_signer_new(Some(ignore_proof));
+        let key = [0x19; 32];
+        let accepted = unsafe {
+            mp_sdk_ffi_im_client_from_platform(
+                c"invalid origin".as_ptr(),
+                c"app_test".as_ptr(),
+                c"mpdv_test".as_ptr(),
+                ptr::null(),
+                key.as_ptr(),
+                key.len(),
+                signer,
+                Some(open_result),
+            )
+        };
+        assert_eq!(accepted, SDK_ERROR_NONE);
+        let (worker, code, has_error) = receive.recv_timeout(Duration::from_secs(2)).unwrap();
+        unsafe { mp_sdk_ffi_im_platform_signer_close(signer) };
+        assert_ne!(code, SDK_ERROR_NONE);
+        assert!(has_error);
+        assert!(worker.starts_with("mp-sdk-"));
+        assert_ne!(worker, "mp-sdk-ffi");
     }
 
     /// Closes a pending proof and discards late replies from previous requests.
