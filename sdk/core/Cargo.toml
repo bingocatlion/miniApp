@@ -159,6 +159,10 @@ iroh = { version = "0.98.2", optional = true }
 name = "sync_example"
 required-features = ["im"]
 
+[[example]]
+name = "g3_im"
+required-features = ["im"]
+
 [dev-dependencies]
 data-encoding = "2"
 wasm-bindgen-test = "0.3"

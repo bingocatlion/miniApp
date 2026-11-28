@@ -1305,3 +1305,9 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 
 - 实际系统时钟、PG17、OAuth 和 Wire2 网关连续运行 1,202.98 秒。测试在每 5 秒检查认证状态、同一 Noise 会话和 Pong。标准 900 秒令牌自动续期一次，并在结束时仍有效。
 - 目前的证据覆盖本地 SDK 运行时。预发和公开就绪向量的验证仍在 F6 9.3 跟踪。关闭 IM 的 FFI 构建仍受现有 `MpSdk` 门控约束，待 F6 4.1 和第 7 组接入。 [长连验收](../bugfix/BugFix-20261128-im-websocket-keepalive.md)
+
+### 2026-11-28 · F5 G3 IM 检查脚本
+
+- 新增 `scripts/gates/g3-im.sh`。通过标准输入交付两个已绑定种子账号的设备凭据。核心 SDK 完成 OAuth 换凭据、Noise XK 和两端同步基线。收件方实时回调与历史页均核对发送回执后才输出 JSON。
+- 本地真实 Auth、受限 PG17 与 WSS 网关复跑通过。记录为 `appId=2`、`wireMajor=2`、`convSeq=1`、`messageRef=01a22106-0b87-75f9-8811-eb582e6a9ed9`、`checkedAt=2026-11-28T07:19:34.054013+00:00`。复用同一设备会话的命令退出 1，标准输出为空。
+- 原生 IM SDK 1,316 项和 PG17/WSS 非长连合同 17 项通过，WASM 目标的示例编译检查通过。预发 F5 6.2 与 F6 9.2 继续跟踪，当前环境无 Kubernetes 上下文。 [脚本输入与运行方式](../detailed-design/ops/deployment.md#32-预发-im-收发验收)

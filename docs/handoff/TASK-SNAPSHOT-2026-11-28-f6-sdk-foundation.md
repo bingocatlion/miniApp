@@ -235,4 +235,4 @@
 - 新增 `MessagingClient.configureProtocolRuntimeFromPlatform`。浏览器宿主提供设备会话、可选小程序访问令牌、Noise 私钥及异步设备签名回调。入口复用核心凭据交换、WSS 固定公钥与续期。浏览器两条入口共用差量、IndexedDB 发件箱和更新监听装配。
 - RED 在 Chrome 捕获公开入口未实现。GREEN 检查 63 字节签名在发送 HTTP 前被拒绝。生成的 TypeScript 声明含签名回调及 PLAIN/E2EE 参数。本次 Web 产物在 Chrome 连本地真实 Auth 和 PG17/WSS 网关，首次认证后在原连接续期并登记推送令牌，断开后签名停止。PG17 保存的恢复快照包含续期有效期。
 - 原生 SDK 1,316 项、Chrome WASM 93 项及真实 PG17/WSS 非长连合同 17 项通过。使用本次生成 Web 产物的既有 Wire2 凭据入口也通过发件箱、推送令牌轮换与退出回归。
-- F6 9.2 继续跟踪 F5 staging 合同。F5 6.2 所列 `scripts/gates/g3-im.sh` 尚未落地。
+- F6 9.2 继续跟踪 F5 staging 合同。F5 6.2 的脚本已通过本地真实 Auth、PG17 和 WSS 验证。 [G3 运行入口](../detailed-design/ops/deployment.md#32-预发-im-收发验收)

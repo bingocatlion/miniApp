@@ -131,6 +131,7 @@
   - 2026-11-28 UniFFI `ImClient.fromPlatform` 接入上述运行时。实际 WSS 夹具验证原生入口首次调用宿主签名，并在自动续期时再次调用。Kotlin 与 Swift 生成产物均包含构造器和签名接口。
   - Rust `AppSession.im()` 已接入当前设备和应用的真实 OAuth 凭据。受限 PG17 与 WSS 合同覆盖 v2 首连、同票据复用、替换 `mpat_` 后的同通道重认证、其他客户端拒绝及解绑关连接。预发和各宿主绑定入口继续验收。
   - Web `MessagingClient.configureProtocolRuntimeFromPlatform` 已接入异步 Ed25519 签名、平台 Auth、WSS 与后台续期。生成的 WASM 在 Chrome 通过同源真实 Auth 与受限 PG17 网关验证首连、续期、推送登记和断开取消。网关的恢复快照核对新凭据的有效期。F5 预发合同仍待验收。
+  - F5 G3 脚本使用生产 SDK 接口复验两个种子设备的凭据、公钥固定及 Wire2 认证。受限 PG17 与本地 Auth/WSS 通过首连收发，预发待同脚本运行并留存回执。
 - [ ] 9.3 wire2 连接：Noise_XK 握手、`ClientAuth`、连接内重认证与 resume；验证 20 分钟长连测试中 `connection` 轴保持 `Online`。依赖：f5 任务 6.2
   - 2026-11-28 SDK 接收循环处理 `wire.Authenticate` 控制响应，并等待对应身份和到期时间的 `SESSION`。PG17 和实际网关验证两个种子账号经 SDK 刷新后仍持有同一 Noise 会话；无效令牌被拒绝后正常刷新成功。协议测试覆盖并发刷新、等待 `SESSION` 和更新恢复令牌。20 分钟长连与自动续期验收继续跟踪。
   - 2026-11-28 本地真实 OAuth、PG17 与 Wire2 长连用例耗时 1,202.98 秒并通过。900 秒凭据自动续期一次，其间每 5 秒检查会话对象、认证状态与心跳。公开 `ReadinessVector.connection` 接线和 staging 环境依赖继续跟踪。

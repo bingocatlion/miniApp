@@ -696,6 +696,68 @@ async fn run_platform_wss_case(case: &str, app_session: bool) {
         String::from_utf8_lossy(&test.stdout),
         String::from_utf8_lossy(&test.stderr)
     );
+    for line in String::from_utf8_lossy(&test.stdout)
+        .lines()
+        .filter(|line| line.starts_with("G3_IM_RECEIPT "))
+    {
+        println!("{line}");
+    }
+}
+
+/// Runs the same gate used by the staging operator, with a live local delivery consumer.
+async fn verify_g3_im_gate(
+    protocol: &mp_server::messaging::protocol_server::ProtocolServer,
+    fixture: serde_json::Value,
+    app_id: i64,
+) {
+    use mp_server::messaging::push_bridge::ConnectionManagerPushBridge;
+    use std::{path::Path, process::Stdio, sync::Arc, time::Duration};
+    use tokio::io::AsyncWriteExt;
+
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/gates/g3-im.sh");
+    let mut child = tokio::process::Command::new(script)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .expect("launch the G3 gate");
+    let mut input = child.stdin.take().unwrap();
+    input
+        .write_all(format!("{fixture}\n").as_bytes())
+        .await
+        .unwrap();
+    drop(input);
+    let consumer = protocol
+        .updates_manager()
+        .build_event_consumer()
+        .unwrap()
+        .with_push_delivery(Arc::new(ConnectionManagerPushBridge::new(
+            protocol.message_server().clone(),
+        )));
+    let pump = async {
+        loop {
+            consumer.consume_once_async(32).await;
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    };
+    let output = tokio::select! {
+        completed = tokio::time::timeout(Duration::from_secs(100), child.wait_with_output()) =>
+            completed.expect("G3 gate must finish before its process timeout").unwrap(),
+        () = pump => unreachable!("consumer runs until the gate completes"),
+    };
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let receipt: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(receipt["gate"], "g3-im");
+    assert_eq!(receipt["wireMajor"], 2);
+    assert_eq!(receipt["appId"], app_id);
+    assert!(receipt["convSeq"].as_i64().unwrap() > 0);
+    assert!(Uuid::parse_str(receipt["messageRef"].as_str().unwrap()).is_ok());
+    println!("G3_IM_RECEIPT {receipt}");
 }
 
 /// Runs the generated browser bindings against the same local platform Auth and gateway.
@@ -1182,6 +1244,35 @@ async fn exercise_bound_platform_credentials(
         )
     };
     if let Some((_, gateway, gateway_task)) = tls_gateway {
+        if app_session && std::env::var_os("MP_TEST_G3_IM_GATE").is_some() {
+            let (peer_config, peer_signer, _) = peer.as_ref().unwrap();
+            let peer_device_session = &devices[&peer_config.host_key].session;
+            verify_g3_im_gate(
+                &protocol,
+                serde_json::json!({
+                    "authOrigin": origin,
+                    "wireAppRef": app_ref,
+                    "sender": {
+                        "deviceSession": session.token.expose(),
+                        "ed25519SeedHex": hex::encode(device_signer.to_bytes()),
+                        "noisePrivateKeyHex": hex::encode(noise_private),
+                    },
+                    "recipient": {
+                        "deviceSession": peer_device_session,
+                        "ed25519SeedHex": hex::encode(peer_signer.to_bytes()),
+                        "noisePrivateKeyHex": hex::encode([0x7b; 32]),
+                    },
+                }),
+                app_id,
+            )
+            .await;
+            gateway.stop(false).await;
+            gateway_task.await.unwrap().unwrap();
+            socket_server.stop().await;
+            http_handle.stop(false).await;
+            http_task.await.unwrap().unwrap();
+            return;
+        }
         if let Some(package) = browser_package {
             let confirmation = verify_browser_platform_credentials(
                 &package,

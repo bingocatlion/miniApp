@@ -212,6 +212,35 @@ kubectl kustomize deploy/staging/im
 
 预发的 `RUN_MODE=staging` 需要已接入的非本地 KMS 实现。开发文件 KMS 只供本地验收。预发验收逐一检查两 Pod 的 `/api/v1/health/ready` 返回 200 且 `checks.im=ok`，再验证入口域名的 WSS 升级。
 
+### 3.2 预发 IM 收发验收
+
+`mp-server seed sample-app --with-im` 为演示宿主准备 `sample-alice` 和 `sample-bob`。通过该宿主的设备注册、宿主会话签发及 `oauth.device.session`，分别为两个账号绑定设备会话。`scripts/gates/g3-im.sh` 接收这两个会话、对应的 Ed25519 种子、独立持久化的 Noise X25519 私钥，以及网关配置中的宿主 `wireAppRef`。在已检出的工作目录运行脚本，输入由当前环境的密钥系统提供。 [G3 检查入口](../../../scripts/gates/g3-im.sh)
+
+```sh
+scripts/gates/g3-im.sh < "$G3_IM_SEED_INPUT" > g3-im-receipt.json
+```
+
+标准输入的 JSON 结构如下。`sender` 和 `recipient` 各使用一个绑定到不同账号的 `mpdv_`，两个密钥字段均为 32 字节的十六进制编码。
+
+```json
+{
+  "authOrigin": "https://auth.staging.example.com",
+  "wireAppRef": "sample-host",
+  "sender": {
+    "deviceSession": "<sender device session>",
+    "ed25519SeedHex": "<sender enrolled signing seed>",
+    "noisePrivateKeyHex": "<sender Noise private key>"
+  },
+  "recipient": {
+    "deviceSession": "<recipient device session>",
+    "ed25519SeedHex": "<recipient enrolled signing seed>",
+    "noisePrivateKeyHex": "<recipient Noise private key>"
+  }
+}
+```
+
+检查使用 Auth 返回的 WSS 端点和服务端固定公钥完成 Noise XK，验证两个账号属于同一 IM App 并建立增量同步基线。发送方提交一条 PLAIN 消息，收件方的实时更新和历史页必须匹配同一个回执。成功退出码为 0，输出包含 `appId`、`messageRef`、`convSeq`、`wireMajor` 和核验时间。失败时标准错误显示失败阶段与错误类别。
+
 ## 4. mp-server 角色、扩缩与规格
 
 | `MP_ROLE` | 监听 | 启动的 worker | 副本（默认值） | 请求 / 限制（默认值） | HPA 指标 |
