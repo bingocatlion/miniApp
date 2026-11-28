@@ -310,3 +310,9 @@
 - RED 签名 SDK 调用握手得到 9012，PG17 分发合同得到空版本号。GREEN 后 `__hello` 读取编译模块、票据能力和宿主平台。共同的 `mp-contract` 构建元数据供 SDK 和服务端使用。
 - 启动回执携带所选槽位的版本号和版本名，Rust SDK 按票据保存版本与宿主场景。14 项签名 HTTP 合同和稳定版/候选版的真实 PG17 与 Redis 合同通过。服务端版本门禁两项通过。
 - Web 宿主按 WASM 实际编译的模块注册生成事件。12 项 Vitest、WASM Chrome 测试及 Playwright 通过。编译后的小程序在真实 dimina worker 中调用握手和版本查询。F7 5.5 和 9.1 完成，9.3 的全量 Web 桥样本继续跟踪。 [问题记录](../bugfix/BugFix-20261128-bridge-launch-release.md)
+
+## 2026-11-28 · Chrome 桥事件矩阵
+
+- 80 个事件遍历默认 Web 和 file 构建。分别有 17、27 个由实际 dimina worker 调用。浏览器 WASM 入口覆盖其余事件的编译 feature 和未实现状态。绑定通过临时 Ed25519 密钥签名，Auth 夹具验证挑战证明。
+- Worker 核对 3004 能力拒绝、未绑定 9011、票据和 appId 不符、旧桥版本及超大载荷。就绪订阅初值含实际能力，重复取消后只为仍活跃的监听发送 `end`。旧分发回执的版本查询合同也通过。
+- F7 9.3 仍跟踪 9015 及未实现的业务失败路径，路径校验由 F7 5.7 跟踪。 [运行命令](../../sdk/platforms/web/README.md)

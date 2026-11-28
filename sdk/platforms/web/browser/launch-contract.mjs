@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
-import { randomBytes } from 'node:crypto'
+import { createPublicKey, randomBytes, verify } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { chromium } from 'playwright-core'
+import { verifyBridgeCatalog, verifyLegacyLaunchBridge, verifyUnboundBridge } from './bridge-catalog.mjs'
 
 const appId = 'mp_app_01K99YKXYVF3ER0CQ2VP4SH0ZZ'
 const selector = 'demo_app'
@@ -18,13 +19,17 @@ const hostPage = `<!doctype html><meta charset="utf-8"><link rel="stylesheet" hr
 <script type="module">
   import { createContainer } from '/dimina/index.js'
   import { createMiniProgramWebHost } from '/sdk/index.js'
+  const { publicKey, privateKey } = await crypto.subtle.generateKey('Ed25519', false, ['sign', 'verify'])
   window.hostReady = createMiniProgramWebHost({
     loadWasm: () => import('/wasm/mp_sdk_wasm.js'),
     config: {
       hostKey: 'hk_' + 'A'.repeat(24), hostSecret: 'A'.repeat(43), baseUrl: location.origin,
       storageRoot: 'launch-test', deviceId: 'chromium-fixture',
     },
-    ports: { devicePublicKey: new Uint8Array(32), signDevice() { throw new Error('unexpected rotation') } },
+    ports: {
+      devicePublicKey: new Uint8Array(await crypto.subtle.exportKey('raw', publicKey)),
+      async signDevice(message) { return new Uint8Array(await crypto.subtle.sign('Ed25519', privateKey, message)) },
+    },
     createContainer,
     containerOptions: { mount: document.getElementById('mount'), pageFrameUrl: location.origin + '/pageFrame.html' },
   })
@@ -35,9 +40,13 @@ const framePage = `<!doctype html><meta charset="utf-8"><link rel="stylesheet" h
 <script type="module" src="/dimina/pageFrame.js"></script>`
 
 /** Serves a signed-request fixture, the generated SDK, and actual dimina worker and rendering assets. */
-async function fixtureServer() {
+async function fixtureServer(capabilities = []) {
   const ticket = `mplt_${randomBytes(32).toString('base64url')}`
   const manifest = `mpmt_${randomBytes(32).toString('base64url')}`
+  const hostUser = `mphu_${randomBytes(32).toString('base64url')}`
+  const deviceSession = `mpdv_${randomBytes(32).toString('base64url')}`
+  const challenge = randomBytes(32)
+  let devicePublicKey
   const now = Date.now()
   const deviceKey = 'mp_dk_0000000000000000000000000V'
   const manifestPath = `/v1/dist/apps/${appId}/manifest`
@@ -58,6 +67,7 @@ async function fixtureServer() {
   }
   const observed = []
   let refusal
+  let legacyTicket
   let origin
   const server = createServer(async (request, response) => {
     const url = new URL(request.url, origin)
@@ -66,7 +76,8 @@ async function fixtureServer() {
     try {
       if (url.pathname === '/' || url.pathname === '/pageFrame.html') {
         response.writeHead(200, { 'content-type': 'text/html' }).end(url.pathname === '/' ? hostPage : framePage)
-      } else if (url.pathname === '/v1/dist/device:register' || url.pathname === '/v1/dist/launch:check') {
+      } else if (['/v1/dist/device:register', '/v1/dist/launch:check',
+        '/oauth2/device:challenge', '/oauth2/device:session'].includes(url.pathname)) {
         assert.equal(request.method, 'POST')
         assert.equal(Boolean(request.headers['x-host-sign']), true)
         const buffers = []
@@ -74,19 +85,29 @@ async function fixtureServer() {
         const body = JSON.parse(Buffer.concat(buffers))
         if (url.pathname.endsWith('register')) {
           assert.equal(body.platform, 'web')
+          devicePublicKey = createPublicKey({ key: { kty: 'OKP', crv: 'Ed25519', x: body.public_key }, format: 'jwk' })
           observed.push('register')
           json({ device_key_ref: deviceKey, manifest_token: manifest,
             manifest_token_expires_at: new Date(now + 30 * 86400_000).toISOString() })
-        } else {
+        } else if (url.pathname.endsWith('launch:check')) {
           assert.equal(body.app_id, selector)
           assert.equal(body.device_key_ref, deviceKey)
           observed.push('launch')
           json(refusal ? { allowed: false, reason: 'delisted', action: refusal } : {
-            allowed: true, app_id: appId, path: 'pages/index', launch_ticket: ticket,
-            version_code: 7, version_name: '7.0.0',
-            ticket_expires_at: new Date(now + 3600_000).toISOString(), capabilities: [], scopes: [],
+            allowed: true, app_id: appId, path: 'pages/index', launch_ticket: legacyTicket ?? ticket,
+            ...(legacyTicket ? {} : { version_code: 7, version_name: '7.0.0' }),
+            ticket_expires_at: new Date(now + 3600_000).toISOString(), capabilities, scopes: [],
             allowed_domains: { request: [], upload: [], download: [], socket: [] },
           })
+        } else if (url.pathname.endsWith('device:challenge')) {
+          assert.equal(body.device_key_ref, deviceKey)
+          json({ challenge: challenge.toString('base64url'), expires_in: 60 })
+        } else {
+          assert.equal(body.device_key_ref, deviceKey)
+          assert.equal(body.host_user_token === hostUser, true)
+          const message = Buffer.concat([challenge, Buffer.from('https://127.0.0.1')])
+          assert.equal(verify(null, message, devicePublicKey, Buffer.from(body.signature, 'base64url')), true)
+          json({ device_session: deviceSession, user_ref: 'mp_usr_01K99YKXYVF3ER0CQ2VP4SH0ZZ', expires_in: 86400 })
         }
       } else if (url.pathname === manifestPath) {
         assert.equal(request.method, 'GET')
@@ -111,7 +132,15 @@ async function fixtureServer() {
   })
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
   origin = `http://127.0.0.1:${server.address().port}`
-  return { origin, ticket, observed, setRefusal(value) { refusal = value }, close: () => new Promise(resolve => server.close(resolve)) }
+  return {
+    origin, ticket, hostUser, observed,
+    setRefusal(value) { refusal = value },
+    useLegacyReceipt() {
+      refusal = undefined
+      legacyTicket = `mplt_${randomBytes(32).toString('base64url')}`
+    },
+    close: () => new Promise(resolve => server.close(resolve)),
+  }
 }
 
 test('BR-08 and BD-02 Web launch with WASM, dimina, and Chrome', { timeout: 45_000 }, async t => {
@@ -149,6 +178,8 @@ test('BR-08 and BD-02 Web launch with WASM, dimina, and Chrome', { timeout: 45_0
   }
   assert.equal(new URL(page.url()).search.length, 0, 'launch credentials must stay out of the browser URL')
   assert.deepEqual(fixture.observed, ['register', 'launch', 'manifest'])
+  const auth = await verifyUnboundBridge(page, { ticket: fixture.ticket, appId })
+  if (process.env.MP_TEST_BRIDGE_FILE === '1') assert.equal(auth.file, true)
   const bridgeResults = await page.evaluate(async ({ ticket, appId }) => {
     const { sdk } = await window.hostReady
     const data = JSON.stringify({ __mp: { v: 1, appId, ticket, rid: '0193fc00-0000-7000-8000-000000000001' } })
@@ -195,4 +226,27 @@ test('BR-08 and BD-02 Web launch with WASM, dimina, and Chrome', { timeout: 45_0
       cached: action === 'keep' ? 'fixture' : null, views: 0 })
   }
   assert.deepEqual(fixture.observed, ['register', 'launch', 'manifest', 'launch', 'launch'])
+  fixture.useLegacyReceipt()
+  await verifyLegacyLaunchBridge(page, selector)
+  assert.equal(fixture.observed.at(-1), 'launch')
+})
+
+test('routes the generated bridge catalog through Chrome and the dimina worker', { timeout: 40_000 }, async t => {
+  assert.ok(sdkPath && diminaPath && appPath && mittPath, 'set the four MP_TEST artifact paths')
+  const fixture = await fixtureServer(['file', 'media', 'store', 'request'])
+  t.after(fixture.close)
+  const browser = await chromium.launch({ channel: 'chrome' })
+  t.after(() => browser.close())
+  const page = await browser.newPage()
+  await page.goto(fixture.origin)
+  await page.waitForFunction(() => window.hostReady !== undefined)
+  await page.evaluate(async ({ selector, ticket, appId, hostUser }) => {
+    const host = await window.hostReady
+    window.launchFixture = await host.startMiniProgram(selector, 'pages/index?mode=contract')
+    window.boundFixture = await host.sdk.bindApp(appId, ticket, hostUser)
+  }, { selector, ticket: fixture.ticket, appId, hostUser: fixture.hostUser })
+  await page.frameLocator('iframe').getByText('Web bridge handshake confirmed', { exact: true }).waitFor({ timeout: 10_000 })
+  const matrix = await verifyBridgeCatalog(page, { appId, ticket: fixture.ticket })
+  assert.equal(matrix.total, 80)
+  t.diagnostic(`${matrix.worker} events through dimina worker, ${matrix.host} through the browser WASM host`)
 })

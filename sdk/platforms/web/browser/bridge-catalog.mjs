@@ -1,0 +1,187 @@
+import assert from 'node:assert/strict'
+import { loadCatalog, materializeFixture } from '../../../tests/bridge-fixtures/validate.mjs'
+
+/** Resolves the complete wire failure for the selected catalog case. */
+function fixtureFailure(catalog, name, event, stream = false) {
+  const body = catalog.failures.find(failure => failure.name === name).result
+  return { ...body, errMsg: `${event}${body.errMsg.slice(body.errMsg.indexOf(':fail'))}`,
+    request_id: stream ? null : body.request_id }
+}
+
+/** Returns the service worker that owns the public wx API. */
+function serviceWorker(page) {
+  const worker = page.workers().find(worker => new URL(worker.url()).pathname === '/dimina/service.js')
+  assert.ok(worker, 'dimina must start its service worker')
+  return worker
+}
+/** Invokes the public wx API in the actual mini-program service worker. */
+async function invokeWorker(worker, entries) {
+  return worker.evaluate(entries => Promise.all(entries.map(entry => new Promise(resolve => {
+    const timer = setTimeout(() => resolve({ timeout: true }), 5_000)
+    const finish = value => { clearTimeout(timer); resolve(value) }
+    globalThis.wx.extBridge({
+      module: entry.module, event: entry.name, data: entry.request,
+      success: value => finish({ success: value }),
+      fail: value => finish({ failure: value }),
+    })
+  }))), entries)
+}
+
+/** Waits for the requested number of stream packets without touching the native callback. */
+async function workerPackets(worker, count) {
+  return worker.evaluate(async count => {
+    const start = Date.now()
+    while (globalThis.bridgeFixturePackets.length < count && Date.now() - start < 5_000) {
+      await new Promise(resolve => setTimeout(resolve, 20))
+    }
+    return globalThis.bridgeFixturePackets
+  }, count)
+}
+
+/** Verifies watch, onEvent, idempotent unwatch, and scoping of the terminal event. */
+async function verifyReadinessStream(page, worker, envelope, firstSub, stream, capabilities) {
+  const watch = { module: 'MPUpdate', name: 'MPUpdate.watch', request: { __mp: envelope } }
+  const [created] = await invokeWorker(worker, [watch])
+  const secondSub = created.success?.sub
+  assert.match(secondSub ?? '', /^w_/)
+  assert.notEqual(firstSub, secondSub)
+  await worker.evaluate(() => {
+    globalThis.bridgeFixturePackets = []
+    globalThis.wx.extOnBridge({ module: 'MPUpdate', event: 'onEvent',
+      callBack: packet => globalThis.bridgeFixturePackets.push(packet) })
+  })
+  const initial = await workerPackets(worker, 2)
+  const payload = { ...stream.success.payload,
+    vector: { ...stream.success.payload.vector, capabilities } }
+  assert.deepEqual(initial, [firstSub, secondSub].map(sub => ({ ...stream.success, sub, payload })))
+  const unwatch = { module: 'MPUpdate', name: 'MPUpdate.unwatch', request: { __mp: envelope, sub: firstSub } }
+  assert.deepEqual(await invokeWorker(worker, [unwatch, unwatch]), [{ success: {} }, { success: {} }])
+  await page.evaluate(async ({ ticket, appId }) => {
+    (await window.hostReady).sdk.closeLaunchTicket(ticket, appId)
+  }, envelope)
+  const terminal = await workerPackets(worker, 3)
+  assert.deepEqual(terminal.slice(2), [{ type: 'end', sub: secondSub }])
+}
+
+/** Exercises worker-side denials on a valid ticket before the app is bound. */
+export async function verifyUnboundBridge(page, { appId, ticket }) {
+  const catalog = loadCatalog()
+  const envelope = { ...catalog.envelope, appId, ticket }
+  const modules = await page.evaluate(async () => (await window.hostReady).sdk.compiledBridgeModules())
+  const checks = [{ module: 'MPUpdate', name: 'MPUpdate.watch', request: { __mp: envelope }, error: 'account_not_bound' }]
+  if (modules.includes('MPFile')) {
+    checks.push({ module: 'MPFile', name: 'MPFile.upload', request: { __mp: envelope, path: 'difile://tmp/sample.png' },
+      error: 'capability_missing' })
+  }
+  const responses = await invokeWorker(serviceWorker(page), checks)
+  assert.deepEqual(responses, checks.map(check => ({ failure: fixtureFailure(catalog, check.error, check.name) })))
+  return { file: modules.includes('MPFile') }
+}
+
+/** Confirms older distribution replies still authorize startup and fail the metadata query explicitly. */
+export async function verifyLegacyLaunchBridge(page, selector) {
+  const catalog = loadCatalog()
+  const event = 'MPUpdate.getLaunchInfo'
+  const result = await page.evaluate(async ({ selector, event, envelope }) => {
+    const { sdk } = await window.hostReady
+    const plan = await sdk.prepareLaunch(selector)
+    try {
+      const data = JSON.stringify({ __mp: { ...envelope, appId: plan.app_id, ticket: plan.ticket } })
+      return { allowed: plan.allowed, success: await sdk.bridgeInvoke('MPUpdate', event, data, plan.app_id) }
+    } catch (failure) {
+      return { allowed: plan.allowed, failure }
+    } finally {
+      if (plan.allowed) sdk.closeLaunchTicket(plan.ticket, plan.app_id)
+    }
+  }, { selector, event, envelope: catalog.envelope })
+  assert.deepEqual(result, { allowed: true, failure: fixtureFailure(catalog, 'launch_info_unavailable', event) })
+}
+
+/** Runs the wire fixtures against the public WASM SDK and the dimina service worker. */
+export async function verifyBridgeCatalog(page, { appId, ticket }) {
+  const catalog = loadCatalog()
+  const metadata = await page.evaluate(async () => {
+    const host = await window.hostReady
+    return { modules: host.sdk.compiledBridgeModules(), appId: window.launchFixture.appId }
+  })
+  assert.equal(metadata.appId, appId)
+  assert.equal(metadata.modules.includes('MPP2P'), false)
+  const entries = catalog.modules.flatMap(module => module.events.map(event => {
+    const { request, success } = materializeFixture(catalog, event, ticket)
+    if (request) request.__mp.appId = appId
+    return {
+      name: `${event.module}.${event.event}`, module: event.module, stream: event.event === 'onEvent',
+      request, success, implemented: event.implemented, feature: event.feature,
+      available: metadata.modules.includes(event.module),
+    }
+  }))
+  const workerEntries = entries.filter(entry => entry.available && !entry.stream && !entry.feature)
+  const worker = serviceWorker(page)
+  const workerResponses = await invokeWorker(worker, workerEntries)
+  const stream = entries.find(entry => entry.name === 'MPUpdate.onEvent')
+  const hostEntries = entries.filter(entry => entry !== stream && !workerEntries.includes(entry))
+  const hostResponses = await page.evaluate(async ({ entries, appId, ticket }) => {
+    const { sdk } = await window.hostReady
+    return Promise.all(entries.map(async entry => {
+      try {
+        if (!entry.stream) {
+          const response = await sdk.bridgeInvoke(entry.module, entry.name, JSON.stringify(entry.request), appId)
+          return { success: JSON.parse(response) }
+        }
+        const subscription = sdk.bridgeSubscribe(entry.module, ticket, () => {}, appId)
+        subscription.cancel()
+        subscription.free()
+        return { subscribed: true }
+      } catch (failure) {
+        return { failure }
+      }
+    }))
+  }, { entries: hostEntries, appId, ticket })
+
+  const failure = (name, entry) => fixtureFailure(catalog, name, entry.name, entry.stream)
+
+  for (const [index, entry] of workerEntries.entries()) {
+    const response = workerResponses[index]
+    if (!entry.implemented) {
+      assert.deepEqual(response, { failure: failure('not_implemented', entry) }, entry.name)
+    } else if (entry.name.endsWith('.__hello')) {
+      const { contract_release_id, ...reported } = response.success ?? {}
+      assert.match(contract_release_id ?? '', /^(?:dev|[0-9a-f]{12})-[0-9a-f]{8}$/)
+      const { contract_release_id: _, ...expected } = entry.success
+      assert.deepEqual(reported, { ...expected, modules: metadata.modules, platform: 'web' }, entry.name)
+    } else if (entry.name === 'MPUpdate.watch') {
+      assert.match(response.success?.sub ?? '', /^w_/, entry.name)
+    } else {
+      const expected = entry.name === 'MPUpdate.getLaunchInfo'
+        ? { ...entry.success, version_code: 7, version_name: '7.0.0' } : entry.success
+      assert.deepEqual(response, { success: expected }, entry.name)
+    }
+  }
+  for (const [index, entry] of hostEntries.entries()) {
+    const response = hostResponses[index]
+    const name = entry.available && !entry.feature ? 'not_implemented' : 'surface_disabled'
+    assert.deepEqual(response, { failure: failure(name, entry) }, entry.name)
+  }
+
+  const envelope = { ...catalog.envelope, appId, ticket }
+  const wrongTicket = { module: 'MPUpdate', name: 'MPUpdate.watch', request: { __mp: { ...envelope, ticket: 'invalid' } } }
+  const wrongApp = { module: 'MPUpdate', name: 'MPUpdate.watch',
+    request: { __mp: { ...envelope, appId: 'mp_app_00000000000000000000000001' } } }
+  const oldShell = { module: 'MPAuth', name: 'MPAuth.__hello', request: { __mp: { ...envelope, v: 0 } } }
+  const oversized = { module: 'MPUpdate', name: 'MPUpdate.track', request: { __mp: envelope, extra: 'a'.repeat(512 * 1024 + 1) } }
+  const preflight = await invokeWorker(worker, [wrongTicket, wrongApp, oldShell, oversized])
+  assert.deepEqual(preflight, [
+    { failure: failure('ticket_mismatch', wrongTicket) },
+    { failure: failure('ticket_mismatch', wrongApp) },
+    { failure: failure('bridge_too_old', oldShell) },
+    { failure: failure('payload_too_large', oversized) },
+  ])
+  const watch = workerResponses[workerEntries.findIndex(entry => entry.name === 'MPUpdate.watch')]
+  const hello = workerResponses[workerEntries.findIndex(entry => entry.name === 'MPAuth.__hello')]
+  await verifyReadinessStream(page, worker, envelope, watch.success.sub, stream, hello.success.capabilities)
+  return {
+    total: workerEntries.length + hostEntries.length + 1,
+    worker: workerEntries.length + 1,
+    host: hostEntries.length,
+  }
+}

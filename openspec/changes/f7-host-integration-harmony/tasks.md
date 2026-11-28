@@ -99,6 +99,7 @@
 - [x] 9.2 实现 `startMiniProgram`：宿主 GET 清单 URL（只带 `mt`、`lang`）取 `webBaseUrl` → `openApp({appId, path:"<entry>?__mpt=<T>", resourceBaseUrl})`；`action=uninstall` 只拒绝并清除 `dimina:manifest:<appId>`；验证：Playwright BR-08、BD-02 Web 部分通过
   - 2026-11-28 Playwright 驱动真实 Chrome、生成的 WASM、dimina 容器和编译后的小程序。BR-08 核对逻辑线程读取启动票据、地址栏无票据、销毁后校验返回 1302。BD-02 核对 `keep` 保留清单记录、`uninstall` 清除规范 appId 的清单记录，两种拒绝均返回 9018 且无小程序视图。分发服务用本地 HTTP 夹具。
 - [ ] 9.3 Web 跑全部 bridge fixture；验证：headless Chrome 下 fixture 全绿
+  - 2026-11-28 最小 host 和启用 file 的构建都遍历 80 个事件。最小构建 17 个、file 构建 27 个通过真实 dimina worker，其余通过浏览器 WASM 宿主核对入口错误。共验证 9 个可用失败样本、就绪初值、重复取消和票据结束。9015 溢出、路径校验及 9003、3412、3416 的事件业务路径继续跟踪。
 
 ## 10. Harmony ArkTS 包装与注册（第 7–10 周，C2）
 
