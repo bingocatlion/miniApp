@@ -1,5 +1,9 @@
 //! `dist.events.batch` records (mp-sdk-core.md §2 `updates/events.rs`, §10 queue).
 
+mod queue;
+
+pub use mp_contract::DistEventsBatchRequestEvents as DistEvent;
+pub use queue::AppEventQueue;
 use serde::{Deserialize, Serialize};
 
 /// Maximum number of events in one `dist.events.batch` request.

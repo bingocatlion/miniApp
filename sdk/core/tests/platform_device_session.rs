@@ -349,6 +349,51 @@ impl AppBindingFixture {
     }
 }
 
+/// A host can record a distribution event while the platform origin is unreachable.
+#[cfg(feature = "updates")]
+#[tokio::test]
+async fn should_persist_distribution_events_before_enrollment_or_network_io() {
+    use mp_sdk_core::mini_updates::events::DistEvent;
+
+    // given
+    let fixture = AppBindingFixture::new().await;
+    let events = fixture.sdk.event_queue(&fixture.app_id).unwrap();
+
+    // when
+    let pending = events
+        .enqueue(vec![DistEvent {
+            app_id: fixture.app_id.clone(),
+            event_id: None,
+            locale: "zh-CN".into(),
+            reason: None,
+            scene: "1001".into(),
+            ts: chrono::Utc::now().to_rfc3339(),
+            r#type: "launch".into(),
+            version_code: 1,
+        }])
+        .await
+        .unwrap();
+
+    // then
+    assert_eq!(pending, 1);
+    assert_eq!(
+        fixture
+            .sdk
+            .event_queue(&fixture.app_id)
+            .unwrap()
+            .pending_count()
+            .await
+            .unwrap(),
+        1
+    );
+    assert!(fixture.sdk.event_queue("unresolved_alias").is_err());
+    assert!(
+        tokio::time::timeout(Duration::from_millis(100), fixture.server.accept())
+            .await
+            .is_err()
+    );
+}
+
 /// A bound app applies the signed launch allowlist before sending one developer request.
 #[cfg(all(feature = "updates", feature = "request"))]
 #[tokio::test]

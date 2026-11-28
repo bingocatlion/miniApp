@@ -96,6 +96,24 @@ impl MpSdk {
         &self.storage_root
     }
 
+    /// Opens the scope for one application's durable distribution events.
+    #[cfg(feature = "updates")]
+    pub fn event_queue(
+        &self,
+        app_id: &str,
+    ) -> SdkResult<crate::mini_updates::events::AppEventQueue> {
+        let namespace = crate::AppNamespace::new(app_id)?;
+        Ok(crate::mini_updates::events::AppEventQueue::new(
+            self.storage_root(),
+            self.base_url().as_str(),
+            &self.host_key,
+            self.device_sessions()?.metadata(),
+            namespace,
+            #[cfg(not(target_arch = "wasm32"))]
+            self.runtime().clone(),
+        ))
+    }
+
     /// The native executor for work owned by this SDK instance.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn runtime(&self) -> &Handle {

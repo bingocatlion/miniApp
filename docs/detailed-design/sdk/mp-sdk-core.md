@@ -666,6 +666,26 @@ Rust 宿主在 `prepare_launch` 取得计划后调用 `LaunchPlan::require_allow
 | 文件上传 | [搬: file_transfer.rs `FileTransferQueue` + `SdkStorageFileTransferTaskStore`] | 杀进程后按 part 续传；签名 URL 过期重新 presign 不换 `file_id` |
 | 受信请求 | **不排队**（开发者服务器语义未知） | 直接抛 `9001` |
 
+### Rust 宿主事件入队
+
+`MpSdk::event_queue` 使用已配置设备和规范应用 ID 打开 `evq::v1::{app_id}`。存储按平台 origin、宿主、设备和应用隔离。原生使用 SQLite，浏览器使用 IndexedDB。队列以序列化后的事件数组计量，超过 5,000 条或 2 MiB 时淘汰最早的记录。每批入队使用一个事务。未提供的 `event_id` 在入队时生成，重开后保留供服务端去重。
+
+```rust,ignore
+use mp_sdk_core::mini_updates::events::DistEvent;
+
+let queue = sdk.event_queue(app_id)?;
+let pending = queue.enqueue(vec![DistEvent {
+    app_id: app_id.into(),
+    event_id: None,
+    locale: "zh-CN".into(),
+    reason: None,
+    scene: "1001".into(),
+    ts: chrono::Utc::now().to_rfc3339(),
+    r#type: "launch".into(),
+    version_code: 1,
+}]).await?;
+```
+
 ### Rust 宿主受信请求
 
 已绑定的 Rust 宿主可用 `AppSession::trusted_request` 读取当前启动票据的 `request` 能力及域名白名单。主机名和 HTTPS 端口须匹配，通配符只匹配一层子域名。指定 OAuth scope 时由 SDK 下发自用 Bearer。仅开发者的 401 Bearer `invalid_token` 挑战触发一次刷新与重发。开发者请求返回实际 HTTP 状态，传输失败返回 9001，超过截止时间返回 9002，响应上限 10 MiB。
