@@ -91,3 +91,10 @@
 - RED 为真实 WSS 首连后等待 `CaughtUp` 超时。GREEN 使用两名正式种子账号、实际 OAuth、PG17 和 WSS 验证在线互发、已提交的 SDK 消息事件与离线五条补齐。断线后 PTS 保持，重连后 SQLite 的 PTS 恰好前移五条。历史接口调用前已验证五条本地记录。
 - 本地合同覆盖 sealed 批次返回 9012 及解绑清理本地库。F5 8.1 和 F6 9.5、12.1 继续跟踪宿主演示与预发联调。离线发件箱继续由 F6 9.4 跟踪。 [Rust 接口与示例](../detailed-design/sdk/mp-sdk-core.md#rust-应用消息与断线恢复)
 - PG17 非长连合同 17 项通过，带 IM 的原生 SDK 库和集成回归通过。WASM 在启用及未启用 SQLite 两种配置下编译通过。
+
+## 2026-11-28 · 原生 Rust 应用离线发件箱
+
+- `AppImSession.queue_message` 在 SQLite 提交 UUIDv7 和 canonical PLAIN 请求。原生发件箱按应用、Auth origin 及 Wire2 账号和设备隔离。新连接回放待发请求，遇到暂时错误保留原请求和 `random_id`。匹配的 Wire2 回执写盘后，`outbox_status` 才报告 `Sent`。
+- RED 为真实 WSS 双账号用例在离线提交入口触发未实现。GREEN 验证断线入队 3 条、重连后收件方按序收到三次消息事件且每条在历史中只出现一次。相同 ID 重提保持回执，内容更改返回 409，网关拒绝会持久化错误码。PG17 非长连合同 17 项通过。
+- 带 IM 的原生 SDK 回归 1,297 项通过，76 项沿用已有忽略设置。WASM SQLite 构建通过。
+- F6 9.4 的 WASM 发件箱和宿主公开 `ImClient.send` 仍在跟踪。 [原生 Rust 发件箱示例](../detailed-design/sdk/mp-sdk-core.md#原生-rust-发件箱)

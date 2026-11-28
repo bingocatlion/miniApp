@@ -208,10 +208,10 @@ impl Drop for BindLeader<'_> {
 }
 
 impl ApplicationBindings {
-    /// Serializes native application file creation with an unbind that removes those files.
+    /// Shares the gate used by native application storage and unbind.
     #[cfg(all(feature = "im", not(target_arch = "wasm32")))]
-    pub(crate) async fn lock_app_files(&self) -> tokio::sync::OwnedMutexGuard<()> {
-        self.device_gate.clone().lock_owned().await
+    pub(crate) fn app_files_gate(&self) -> Arc<AsyncMutex<()>> {
+        self.device_gate.clone()
     }
 
     /// Start a new account operation or subscribe to an identical in-flight request.

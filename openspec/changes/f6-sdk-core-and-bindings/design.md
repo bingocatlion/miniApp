@@ -63,7 +63,7 @@
 
 ### D8. IM 客户端运行态
 - 模块：`im/{client.rs, sync/, adapter.rs, transport/, dialog.rs, session.rs, outbox.rs, credentials.rs}`；`credentials.rs` 实现 `ImCredentialProvider`：调用 `oauth.im.credentials`（设备会话头），在 `expires_in - 120s` 时后台续期，并通过 wire2 `wire.Authenticate` 在连接内重认证；`server_static_key` 用于 Noise_XK。
-- 发件箱：持久化在本 namespace 的 Store 侧表 `imq::v1::{app_id}`，`client_message_id` 为 uuidv7，重试复用（`P-MSG-SEND`）。
+- 发件箱：`imq::v1::{app_id}` 按应用隔离，`client_message_id` 为 UUIDv7，重试复用（`P-MSG-SEND`）。原生 Rust 使用应用目录中的独立 SQLite 队列，作用域包含 Auth origin、Wire2 账号和设备。它保存 UUIDv7 对应的 Wire2 `random_id` 和回执。断线期间可从已授权的应用句柄提交请求，恢复连接时按入队顺序恢复。
 - 同步：Rust `AppSession.im()` 装配既有 `UpdatesSyncManager`。本地库以应用目录、容器票据及 Wire2 的账号与设备为隔离域，每个票据有独立的同步游标。同票据重连从已提交游标请求差量。只有当前连接提交首轮差量后，应用快照才报告 `im=CaughtUp`。Rust 宿主可订阅既有 `SdkUpdate` 事件。
 - 推送 token：`ImClient::register_push_token(provider, token)`，认证后调用协议 `account.registerDevice`；`on_host_logout` 调 `account.unregisterDevice`。
 - `encryption=e2ee` 在 F 返回 9012（`e2ee` 未编译即 SurfaceDisabled 语义）。

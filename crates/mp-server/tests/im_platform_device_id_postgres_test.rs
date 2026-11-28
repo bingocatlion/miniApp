@@ -1218,6 +1218,7 @@ async fn exercise_bound_platform_credentials(
                 .await
                 .unwrap();
             verify_bound_app_messages(&protocol, &bound, &peer_bound, &peer_sdk).await;
+            verify_bound_app_outbox(&protocol, &bound, &peer_bound).await;
             peer_sdk.unbind_app(&miniapp_id, false).await.unwrap();
             assert!(!peer_bound
                 .namespace()
@@ -2136,6 +2137,195 @@ async fn verify_bound_app_messages(
         })
         .collect();
     assert_eq!(offline, ["5", "4", "3", "2", "1"]);
+}
+
+/// Persists three offline submissions and dispatches each exactly once after reconnecting.
+async fn verify_bound_app_outbox(
+    protocol: &mp_server::messaging::protocol_server::ProtocolServer,
+    recipient: &mp_sdk_core::app_session::AppSession,
+    sender: &mp_sdk_core::app_session::AppSession,
+) {
+    use im_protocol::protocol::{
+        message_content, message_envelope, ConversationKind, ConversationRef, MessageContent,
+        MessageEnvelope, MessagesGetHistoryRequest, TextContent,
+    };
+    use mp_sdk_core::im::app_runtime::AppOutboxStatus;
+    use mp_sdk_core::updates::{SdkUpdate, UpdateListener};
+    use mp_server::messaging::push_bridge::ConnectionManagerPushBridge;
+
+    let sender_im = sender.im().await.unwrap();
+    let recipient_im = recipient.im().await.unwrap();
+    let sender_ref = sender_im
+        .runtime()
+        .unwrap()
+        .client()
+        .authenticated_account_device_refs()
+        .unwrap()
+        .0;
+    let recipient_ref = recipient_im
+        .runtime()
+        .unwrap()
+        .client()
+        .authenticated_account_device_refs()
+        .unwrap()
+        .0;
+    let account_id = |account: &str| {
+        account
+            .strip_prefix("acct_")
+            .unwrap()
+            .parse::<i64>()
+            .unwrap()
+    };
+    let from = account_id(&sender_ref);
+    let to = account_id(&recipient_ref);
+    let conversation = ConversationRef {
+        kind: ConversationKind::Dm as i32,
+        user_lo: from.min(to),
+        user_hi: from.max(to),
+        ..Default::default()
+    };
+    let (events, mut delivered) = tokio::sync::mpsc::unbounded_channel();
+    let listener: std::sync::Arc<dyn UpdateListener> = std::sync::Arc::new(BoundImListener(events));
+    recipient_im
+        .register_update_listener(listener.clone())
+        .unwrap();
+    sender_im.runtime().unwrap().disconnect().await.unwrap();
+    let mut entries = Vec::new();
+    for index in 1..=3 {
+        let client_id = Uuid::now_v7();
+        let envelope = MessageEnvelope {
+            version: 1,
+            conversation: Some(conversation.clone()),
+            payload: Some(message_envelope::Payload::Plain(MessageContent {
+                kind: Some(message_content::Kind::Text(TextContent {
+                    text: format!("queued-{index}"),
+                    ..Default::default()
+                })),
+                ..Default::default()
+            })),
+            ..Default::default()
+        };
+        sender_im
+            .queue_message(client_id, envelope.clone())
+            .await
+            .unwrap();
+        assert_eq!(
+            sender_im.outbox_status(client_id).await.unwrap(),
+            Some(AppOutboxStatus::Queued)
+        );
+        entries.push((client_id, envelope));
+    }
+
+    let connected = sender.im().await.unwrap();
+    let receipts = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        loop {
+            let mut receipts = Vec::new();
+            for (id, _) in &entries {
+                if let Some(AppOutboxStatus::Sent(receipt)) =
+                    connected.outbox_status(*id).await.unwrap()
+                {
+                    receipts.push(receipt);
+                }
+            }
+            if receipts.len() == 3 {
+                break receipts;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("reconnect drains all three offline sends and persists their receipts");
+    let mut invalid = entries[0].1.clone();
+    invalid.version = 0;
+    for ((id, envelope), receipt) in entries.into_iter().zip(receipts) {
+        connected.queue_message(id, envelope.clone()).await.unwrap();
+        assert_eq!(
+            connected.outbox_status(id).await.unwrap(),
+            Some(AppOutboxStatus::Sent(receipt))
+        );
+        let mut conflict = envelope;
+        conflict.client_ts_ms = 123;
+        assert_eq!(
+            connected
+                .queue_message(id, conflict)
+                .await
+                .unwrap_err()
+                .error_code(),
+            409
+        );
+    }
+    let invalid_id = Uuid::now_v7();
+    assert!(matches!(
+        connected.queue_message(Uuid::nil(), invalid.clone()).await,
+        Err(mp_sdk_core::SdkError::InvalidInput(_))
+    ));
+    assert_eq!(connected.outbox_status(invalid_id).await.unwrap(), None);
+    connected.queue_message(invalid_id, invalid).await.unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        loop {
+            match connected.outbox_status(invalid_id).await.unwrap().unwrap() {
+                AppOutboxStatus::Queued => {
+                    tokio::time::sleep(std::time::Duration::from_millis(10)).await
+                }
+                settled => {
+                    assert_eq!(settled, AppOutboxStatus::Rejected { code: 400 });
+                    break;
+                }
+            }
+        }
+    })
+    .await
+    .expect("outbox records the permanent server rejection");
+    let consumer = protocol
+        .updates_manager()
+        .build_event_consumer()
+        .unwrap()
+        .with_push_delivery(std::sync::Arc::new(ConnectionManagerPushBridge::new(
+            protocol.message_server().clone(),
+        )));
+    assert!(consumer.consume_once_async(32).await > 0);
+    let observed = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        let mut texts = Vec::new();
+        while texts.len() < 3 {
+            if let SdkUpdate::NewMessage { message } = delivered.recv().await.unwrap() {
+                if let Some(text) = message
+                    .message_text
+                    .filter(|text| text.starts_with("queued-"))
+                {
+                    texts.push(text);
+                }
+            }
+        }
+        texts
+    })
+    .await
+    .expect("recipient commits the three messages as live SDK events");
+    assert_eq!(observed, ["queued-1", "queued-2", "queued-3"]);
+    recipient_im.unregister_update_listener(&listener).unwrap();
+    let history = recipient_im
+        .history(MessagesGetHistoryRequest {
+            conversation: Some(conversation),
+            limit: 20,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let queued: Vec<_> = history
+        .messages
+        .iter()
+        .filter_map(|message| {
+            let message_envelope::Payload::Plain(content) =
+                message.envelope.as_ref()?.payload.as_ref()?
+            else {
+                return None;
+            };
+            let message_content::Kind::Text(text) = content.kind.as_ref()? else {
+                return None;
+            };
+            text.text.strip_prefix("queued-")
+        })
+        .collect();
+    assert_eq!(queued, ["3", "2", "1"]);
 }
 
 /// Captures updates delivered by the production SDK event callback.

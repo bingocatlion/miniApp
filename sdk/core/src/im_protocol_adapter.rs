@@ -196,6 +196,8 @@ pub struct ProtocolClientRuntime {
     transport_manager: Arc<Mutex<TransportManager>>,
     account_wakeup_handler: watch::Sender<Option<Weak<dyn AccountWakeupHandler>>>,
     account_catch_up: Arc<Notify>,
+    #[cfg(all(feature = "updates", not(target_arch = "wasm32")))]
+    account_send_queue: watch::Sender<Option<Weak<dyn AccountSendQueue>>>,
     dialog_snapshot_wakeup: Arc<Notify>,
     inbox_confirmation_wakeup: Arc<Notify>,
     inbox_gap_wakeup: Arc<Notify>,
@@ -209,6 +211,14 @@ pub struct ProtocolClientRuntime {
 pub(crate) type ReaderTask = Pin<Box<dyn Future<Output = ()> + Send + 'static>>;
 #[cfg(target_arch = "wasm32")]
 pub(crate) type ReaderTask = Pin<Box<dyn Future<Output = ()> + 'static>>;
+
+/// Dispatches a persisted application queue alongside the Wire2 reader.
+#[cfg(all(feature = "updates", not(target_arch = "wasm32")))]
+#[async_trait(?Send)]
+pub(crate) trait AccountSendQueue: Send + Sync {
+    /// Runs until the transport or application binding ends.
+    async fn drive(&self);
+}
 
 /// Runs account catch-up alongside the wire reader when the server signals durable changes.
 #[async_trait(?Send)]
@@ -342,6 +352,8 @@ impl ProtocolClientRuntime {
             transport_manager: manager,
             account_wakeup_handler,
             account_catch_up: Arc::new(Notify::new()),
+            #[cfg(all(feature = "updates", not(target_arch = "wasm32")))]
+            account_send_queue: watch::Sender::new(None),
             dialog_snapshot_wakeup: Arc::new(Notify::new()),
             inbox_confirmation_wakeup: Arc::new(Notify::new()),
             inbox_gap_wakeup: Arc::new(Notify::new()),
@@ -470,6 +482,12 @@ impl ProtocolClientRuntime {
         self.account_catch_up.notify_one();
     }
 
+    /// Installs the account dispatcher without retaining the application session.
+    #[cfg(all(feature = "updates", not(target_arch = "wasm32")))]
+    pub(crate) fn attach_account_send_queue(&self, handler: Weak<dyn AccountSendQueue>) {
+        self.account_send_queue.send_replace(Some(handler));
+    }
+
     /// Provides the coalescing signal for one pending dialog continuation per runtime.
     pub(crate) fn dialog_snapshot_wakeup(&self) -> Arc<Notify> {
         Arc::clone(&self.dialog_snapshot_wakeup)
@@ -515,6 +533,7 @@ impl ProtocolClientRuntime {
                     }
                 }
                 () = self.drive_account_sync() => {}
+                () = self.drive_account_send_queue() => {}
                 () = self.drive_dialog_snapshots() => {}
                 () = self.drive_inbox_task(&self.inbox_confirmation_wakeup, InboxTask::Confirm) => {}
                 () = self.drive_inbox_task(&self.inbox_gap_wakeup, InboxTask::FillGap) => {}
@@ -531,6 +550,23 @@ impl ProtocolClientRuntime {
             tracing::debug!("application IM transport already closing");
         }
         self.reader_started.store(false, Ordering::Release);
+    }
+
+    /// Polls native outbound RPCs while the independent wire reader processes replies.
+    async fn drive_account_send_queue(&self) {
+        #[cfg(all(feature = "updates", not(target_arch = "wasm32")))]
+        {
+            let mut registration = self.account_send_queue.subscribe();
+            let handler = registration
+                .wait_for(Option::is_some)
+                .await
+                .ok()
+                .and_then(|registered| registered.as_ref().and_then(Weak::upgrade));
+            if let Some(handler) = handler {
+                handler.drive().await;
+            }
+        }
+        std::future::pending::<()>().await;
     }
 
     /// Lets snapshot RPCs run while the wire reader and account stream remain responsive.

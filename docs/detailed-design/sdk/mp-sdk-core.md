@@ -440,7 +440,7 @@ let renewals = im.subscribe_renewals();
 
 `AppSession::readiness()` 分开报告连接和 IM 同步状态。连接认证后为 `Online`，当前连接首轮差量入库前为 `Syncing`，提交后为 `CaughtUp`。连接关闭后，同一票据重新获取 IM 运行时可以恢复同步。宿主可用 `catch_up()` 调度新一轮差量，用 `register_update_listener` 接收已提交的消息事件和差量事件，并用 `unregister_update_listener` 解除订阅。获得新运行时后重新注册监听器。
 
-`send` 使用 Wire2 v2 批量发送，调用方为每条消息提供非零 `random_id`，重试同一消息时复用该 ID。密封消息返回 9012。`history` 读取 PLAIN 私聊的本地覆盖区间，缺页时向网关取回。当前 `send` 需要在线，离线发件箱由 F6 9.4 跟踪。
+`send` 使用在线 Wire2 v2 批量发送，调用方为每条消息提供非零 `random_id`，重试同一消息时复用该 ID。密封消息返回 9012。`history` 读取 PLAIN 私聊的本地覆盖区间，缺页时向网关取回。
 
 ```rust,ignore
 let im = session.im().await?;
@@ -455,6 +455,18 @@ let history = im.history(MessagesGetHistoryRequest {
     ..Default::default()
 }).await?;
 im.unregister_update_listener(&listener)?;
+```
+
+#### 原生 Rust 发件箱
+
+已取得的 `AppImSession` 可在连接中断时调用 `queue_message`。SDK 在本地提交后返回，按应用、Auth origin 及已验证的 Wire2 账号与设备保存队列。新连接打开时会按入队顺序提交待发送消息。输入使用 UUIDv7，SDK 为它生成固定的 Wire2 `random_id`。重复提交相同内容复用本地状态，复用 ID 提交不同内容返回 409。应用解绑并选择清理本地数据时同时清理发件箱。
+
+`outbox_status` 返回 `Queued`、`Sent(SendResult)` 或 `Rejected { code }`。SDK 收到匹配的服务端回执并写盘后才报告 `Sent`。连接问题或不确定的回执保留原始请求，退避后复用同一请求重试。
+
+```rust,ignore
+let client_message_id = uuid::Uuid::now_v7();
+im.queue_message(client_message_id, plain_envelope).await?;
+let state = im.outbox_status(client_message_id).await?;
 ```
 
 `ImCredentialProvider` 接收受信任的 Auth origin。使用当前的 `mpdv_` 设备会话。若同时传入小程序 `mpat_`，请求使用 `Authorization: Bearer` 和 `X-Device-Session`。两种方式都会委托宿主使用登记的 Ed25519 设备密钥签名，绑定当前设备会话摘要和独立持久化的 X25519 公钥。

@@ -15,6 +15,12 @@ use tokio_util::sync::CancellationToken;
 use zeroize::Zeroizing;
 
 use super::credentials::{CredentialExchange, ImCredentialProvider};
+#[cfg(not(target_arch = "wasm32"))]
+use super::outbox::AppOutbox;
+#[cfg(not(target_arch = "wasm32"))]
+pub use super::outbox::AppOutboxStatus;
+#[cfg(not(target_arch = "wasm32"))]
+use crate::im_protocol_adapter::AccountSendQueue;
 use crate::{
     app_namespace::AppNamespace,
     app_session::AppSession,
@@ -74,11 +80,29 @@ pub struct AppImSession {
     runtime: ProtocolClientRuntime,
     messages: AccountSession,
     updates: SdkApi,
+    #[cfg(not(target_arch = "wasm32"))]
+    outbox: AppOutbox,
     lease: ImLease,
     renewals: watch::Receiver<Option<i64>>,
 }
 
 impl AppImSession {
+    /// Persists a PLAIN message for transmission after a connection becomes available.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub async fn queue_message(
+        &self,
+        id: uuid::Uuid,
+        envelope: im_protocol::protocol::MessageEnvelope,
+    ) -> SdkResult<()> {
+        self.outbox.queue(id, envelope).await
+    }
+
+    /// Reads the local status of a previously queued message.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub async fn outbox_status(&self, id: uuid::Uuid) -> SdkResult<Option<AppOutboxStatus>> {
+        self.outbox.status(id).await
+    }
+
     /// Borrows the authenticated runtime for trusted host-side SDK adapters.
     pub fn runtime(&self) -> SdkResult<&ProtocolClientRuntime> {
         self.lease.check()?;
@@ -103,10 +127,7 @@ impl AppImSession {
             .iter()
             .any(|envelope| matches!(envelope.payload, Some(message_envelope::Payload::Sealed(_))))
         {
-            return Err(SdkError::Api {
-                code: 9012,
-                message: "application IM encryption mode is unavailable".into(),
-            });
+            return Err(encryption_disabled());
         }
         let response = self.messages.messages_send(request).await?;
         self.lease.check()?;
@@ -139,6 +160,15 @@ impl AppImSession {
     /// Removes a listener from this session, including after its transport closes.
     pub fn unregister_update_listener(&self, listener: &Arc<dyn UpdateListener>) -> SdkResult<()> {
         Ok(self.updates.unregister_update_listener(listener)?)
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[async_trait::async_trait(?Send)]
+impl AccountSendQueue for AppImSession {
+    /// Runs native outbox replay on the account runtime's local executor.
+    async fn drive(&self) {
+        self.outbox.drive(&self.messages).await;
     }
 }
 
@@ -185,6 +215,11 @@ impl AppSession {
             }
         };
         *current = Some(im.clone());
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let queue: Arc<dyn AccountSendQueue> = im.clone();
+            runtime.attach_account_send_queue(Arc::downgrade(&queue));
+        }
         im.runtime.schedule_account_catch_up();
         Ok(im)
     }
@@ -210,6 +245,8 @@ async fn attach_account(
         .filter(|&id| id > 0)
         .ok_or_else(|| SdkError::AuthenticationError("invalid platform IM account".into()))?;
     let storage = open_account_storage(sdk, namespace, lease, &scope).await?;
+    #[cfg(not(target_arch = "wasm32"))]
+    let outbox = open_account_outbox(sdk, namespace, lease, &scope).await?;
     lease.check()?;
     let updates = SdkApi::with_updates_runtime(
         storage,
@@ -228,6 +265,8 @@ async fn attach_account(
         runtime: runtime.clone(),
         messages: AccountSession::with_transport(user_id, transport),
         updates,
+        #[cfg(not(target_arch = "wasm32"))]
+        outbox,
         lease: lease.clone(),
         renewals,
     })
@@ -237,12 +276,17 @@ async fn attach_account(
 fn account_storage_name(scope: &EnvelopeSyncScope, container: &[u8; 32]) -> String {
     let mut digest = Sha256::new();
     digest.update(container);
+    update_account_digest(&mut digest, scope);
+    format!("im-{}.sqlite3", hex::encode(digest.finalize()))
+}
+
+/// Adds the canonical account and device identity to the namespaced storage key.
+fn update_account_digest(digest: &mut Sha256, scope: &EnvelopeSyncScope) {
     digest.update(scope.app_id.to_be_bytes());
     for part in [&scope.account_ref, &scope.device_ref] {
         digest.update((part.len() as u64).to_be_bytes());
         digest.update(part.as_bytes());
     }
-    format!("im-{}.sqlite3", hex::encode(digest.finalize()))
 }
 
 /// Opens native App-owned storage while serializing file creation with unbind.
@@ -253,12 +297,53 @@ async fn open_account_storage(
     lease: &ImLease,
     scope: &EnvelopeSyncScope,
 ) -> SdkResult<Arc<dyn UpdatesStorage>> {
-    let turn = sdk.bindings.lock_app_files().await;
+    let path = account_storage_name(scope, &lease.container);
+    let app_id = scope.app_id;
+    open_native_app_db(sdk, namespace, lease, path, move |path| {
+        let path = path.to_str().ok_or_else(cache_open_error)?.to_owned();
+        Ok(UpdatesStorageFactory::create(
+            &UpdatesStorageBackend::Rusqlite { path },
+            app_id,
+        )?)
+    })
+    .await
+}
+
+/// Opens the outbox by account and device so a later ticket can deliver the same entries.
+#[cfg(not(target_arch = "wasm32"))]
+async fn open_account_outbox(
+    sdk: &MpSdk,
+    namespace: &AppNamespace,
+    lease: &ImLease,
+    scope: &EnvelopeSyncScope,
+) -> SdkResult<AppOutbox> {
+    let mut digest = Sha256::new();
+    digest.update(sdk.auth_issuer().as_str().as_bytes());
+    update_account_digest(&mut digest, scope);
+    let file = format!("imq-v1-{}.sqlite", hex::encode(digest.finalize()));
+    let handle = sdk.runtime().clone();
+    let app_files = sdk.bindings.app_files_gate();
+    let owned_lease = lease.clone();
+    open_native_app_db(sdk, namespace, lease, file, move |path| {
+        AppOutbox::open(&path, handle, app_files, owned_lease)
+    })
+    .await
+}
+
+/// Opens one canonical native App database without racing unbind's directory cleanup.
+#[cfg(not(target_arch = "wasm32"))]
+async fn open_native_app_db<T: Send + 'static>(
+    sdk: &MpSdk,
+    namespace: &AppNamespace,
+    lease: &ImLease,
+    name: String,
+    open: impl FnOnce(std::path::PathBuf) -> SdkResult<T> + Send + 'static,
+) -> SdkResult<T> {
+    let turn = sdk.bindings.app_files_gate().lock_owned().await;
     lease.check()?;
     let root = sdk.storage_root().to_owned();
     let directory = namespace.file_dir(&root);
-    let path = directory.join(account_storage_name(scope, &lease.container));
-    let app_id = scope.app_id;
+    let path = directory.join(name);
     sdk.runtime()
         .spawn_blocking(move || {
             let _turn = turn;
@@ -271,11 +356,7 @@ async fn open_account_storage(
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
                 _ => return Err(cache_open_error()),
             }
-            let path = path.to_str().ok_or_else(cache_open_error)?.to_owned();
-            Ok(UpdatesStorageFactory::create(
-                &UpdatesStorageBackend::Rusqlite { path },
-                app_id,
-            )?)
+            open(path)
         })
         .await
         .map_err(|_| cache_open_error())?
@@ -404,7 +485,7 @@ impl ImSlot {
 }
 
 #[derive(Clone)]
-struct ImLease {
+pub(super) struct ImLease {
     app: CancellationToken,
     ticket: CancellationToken,
     expires: DateTime<Utc>,
@@ -413,7 +494,7 @@ struct ImLease {
 
 impl ImLease {
     /// Detects invalidation before attempting to use or renew the channel.
-    fn check(&self) -> SdkResult<()> {
+    pub(super) fn check(&self) -> SdkResult<()> {
         if self.app.is_cancelled() {
             return Err(SdkError::Api {
                 code: 9010,
@@ -454,5 +535,13 @@ pub(crate) fn surface_disabled() -> SdkError {
     SdkError::Api {
         code: 9012,
         message: "application IM is not configured".into(),
+    }
+}
+
+/// Rejects sealed messaging through the application surface.
+pub(super) fn encryption_disabled() -> SdkError {
+    SdkError::Api {
+        code: 9012,
+        message: "application IM encryption mode is unavailable".into(),
     }
 }
