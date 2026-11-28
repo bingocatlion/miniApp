@@ -57,6 +57,164 @@ async fn should_restore_both_task_snapshots_after_concurrent_writes() {
     assert_eq!(ids, ["a", "b"]);
 }
 
+/// A persisted upload can resume with the original task ID and bytes after reopening SQLite.
+#[cfg(not(target_arch = "wasm32"))]
+#[tokio::test]
+async fn should_resume_a_pending_upload_after_reopening_the_queue() {
+    use mp_sdk_core::storage::rusqlite_impl::RusqliteSdkStorage;
+
+    struct RecordingUpload(tokio::sync::mpsc::UnboundedSender<(String, FileTransferRequest)>);
+
+    #[async_trait(?Send)]
+    impl FileTransferExecutor for RecordingUpload {
+        /// Captures the request that the restored queue actually dispatches.
+        async fn execute_upload(
+            &self,
+            request: FileTransferRequest,
+            context: TransferExecutionContext,
+        ) -> SdkResult<Option<String>> {
+            self.0
+                .send((context.task_id().to_owned(), request))
+                .unwrap();
+            Ok(Some("restored-server-file".into()))
+        }
+
+        /// The fixture dispatches uploads only.
+        async fn execute_download(
+            &self,
+            _: FileTransferRequest,
+            _: TransferExecutionContext,
+        ) -> SdkResult<Option<String>> {
+            panic!("unexpected download");
+        }
+    }
+
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("tasks.sqlite");
+    let path = path.to_str().unwrap();
+    let data: Vec<_> = (0..2 * 1024 * 1024 + 37)
+        .map(|offset| (offset % 251) as u8)
+        .collect();
+    let (sent, mut uploads) = tokio::sync::mpsc::unbounded_channel();
+    let executor = Arc::new(RecordingUpload(sent));
+    let original = {
+        let storage = Arc::new(RusqliteSdkStorage::new_with_app_id(path, 42).await.unwrap());
+        let store = Arc::new(SdkStorageFileTransferTaskStore::new(storage));
+        let queue = FileTransferQueue::new_with_task_store(executor.clone(), 1, 1, store);
+        queue.pause_all_uploads().await.unwrap();
+        queue
+            .enqueue_upload(
+                FileTransferRequest::upload_bytes(data.clone(), "queued.bin".into())
+                    .with_bucket("private".into()),
+            )
+            .await
+            .unwrap()
+    };
+
+    let storage = Arc::new(RusqliteSdkStorage::new_with_app_id(path, 42).await.unwrap());
+    let store = Arc::new(SdkStorageFileTransferTaskStore::new(storage));
+    let snapshots = store.load_tasks().await.unwrap();
+    let reopened = FileTransferQueue::new_with_task_store_and_restored_tasks(
+        executor,
+        1,
+        1,
+        store.clone(),
+        snapshots,
+    );
+    assert_eq!(
+        reopened.get_task(&original.task_id).await.unwrap().status,
+        FileTransferStatus::Paused
+    );
+    reopened.resume_task(&original.task_id).await.unwrap();
+    let (task_id, request) = tokio::time::timeout(Duration::from_secs(3), uploads.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(task_id, original.task_id);
+    assert_eq!(request.bucket, "private");
+    assert_eq!(request.filename.as_deref(), Some("queued.bin"));
+    assert_eq!(request.file_data.unwrap(), data);
+    tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            let snapshots = store.load_tasks().await.unwrap();
+            if snapshots.iter().any(|task| {
+                task.task_id == original.task_id && task.status == FileTransferStatus::Completed
+            }) {
+                assert!(store
+                    .load_upload_payload(&original.task_id)
+                    .await
+                    .unwrap()
+                    .is_none());
+                break;
+            }
+            sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+}
+
+/// A partially saved payload stays unpublished and can be reclaimed after reopening SQLite.
+#[cfg(not(target_arch = "wasm32"))]
+#[tokio::test]
+async fn should_reclaim_partial_upload_staging_after_reopening_the_queue() {
+    use mp_sdk_core::storage::rusqlite_impl::RusqliteSdkStorage;
+
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("tasks.sqlite");
+    let path = path.to_str().unwrap();
+    let payload = vec![43; 1024 * 1024 + 19];
+    let task = FileTransferTask {
+        task_id: "staged-upload".into(),
+        kind: FileTransferKind::Upload,
+        status: FileTransferStatus::Pending,
+        file_id: None,
+        filename: Some("queued.bin".into()),
+        local_path: None,
+        bucket: "private".into(),
+        total_bytes: payload.len() as u64,
+        transferred_bytes: 0,
+        error_message: None,
+        failure_code: None,
+        dedupe_key: None,
+        created_at: 1,
+        updated_at: 1,
+    };
+    {
+        let storage = Arc::new(RusqliteSdkStorage::new_with_app_id(path, 42).await.unwrap());
+        let store = SdkStorageFileTransferTaskStore::new(storage);
+        let index = rusqlite::Connection::open(path).unwrap();
+        index
+            .execute_batch(
+                "CREATE TRIGGER reject_upload_tail BEFORE INSERT ON session_data
+             WHEN NEW.app_id = 42 AND length(NEW.value) = 19 AND substr(NEW.value, 1, 1) = X'2B'
+             BEGIN SELECT RAISE(ABORT, 'upload tail rejected'); END;",
+            )
+            .unwrap();
+        let failure = store.save_upload(task.clone(), &payload).await.unwrap_err();
+        assert!(failure.to_string().contains("upload tail rejected"));
+        assert!(store.load_upload_payload(&task.task_id).await.is_err());
+    }
+
+    let storage = Arc::new(RusqliteSdkStorage::new_with_app_id(path, 42).await.unwrap());
+    let store = SdkStorageFileTransferTaskStore::new(storage);
+    assert!(store.load_tasks().await.unwrap().is_empty());
+    assert!(store
+        .load_upload_payload(&task.task_id)
+        .await
+        .unwrap()
+        .is_none());
+    let index = rusqlite::Connection::open(path).unwrap();
+    let orphan_chunks: i64 = index
+        .query_row(
+            "SELECT count(*) FROM session_data WHERE app_id = 42 AND length(value) = 1048576",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(orphan_chunks, 0);
+}
+
 /// Concurrent writes must leave both multipart sessions discoverable after reopening SQLite.
 #[cfg(not(target_arch = "wasm32"))]
 #[tokio::test]

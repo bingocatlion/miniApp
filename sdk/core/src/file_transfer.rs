@@ -13,6 +13,8 @@ use tokio_util::sync::CancellationToken;
 
 const TRANSFER_TASK_INDEX_KEY: &str = "__uak_file_transfer_task_index_v1";
 const TRANSFER_TASK_KEY_PREFIX: &str = "__uak_file_transfer_task_v1:";
+const UPLOAD_PAYLOAD_KEY_PREFIX: &str = "__uak_file_transfer_upload_payload_v1:";
+const UPLOAD_PAYLOAD_CHUNK_SIZE: usize = 1024 * 1024;
 const MULTIPART_TRANSFER_SESSION_INDEX_KEY: &str = "__uak_file_multipart_transfer_session_index_v1";
 const MULTIPART_TRANSFER_SESSION_KEY_PREFIX: &str = "__uak_file_multipart_transfer_session_v1:";
 const MAX_UNFINISHED_UPLOADS: usize = 50;
@@ -384,10 +386,8 @@ impl FileTransferTask {
                 | FileTransferStatus::Cancelling
         ) {
             self.status = FileTransferStatus::Paused;
-            self.error_message = Some(
-                "transfer was restored after SDK restart; enqueue a new transfer to continue"
-                    .to_string(),
-            );
+            self.error_message =
+                Some("transfer was restored after SDK restart and is paused".to_string());
             self.touch();
         }
         let changed = self.status != original_status
@@ -406,6 +406,11 @@ fn restored_transfer_context_error(task_id: &str) -> SdkError {
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 struct FileTransferTaskIndex {
     task_ids: Vec<String>,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct UploadPayload {
+    size: u64,
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -477,6 +482,16 @@ pub trait FileTransferTaskStore: Send + Sync + 'static {
     async fn save_task(&self, task: FileTransferTask) -> SdkResult<()>;
     async fn load_tasks(&self) -> SdkResult<Vec<FileTransferTask>>;
     async fn delete_task(&self, task_id: &str) -> SdkResult<()>;
+
+    /// Accepts an upload and its original bytes. Snapshot-only stores may opt out of byte storage.
+    async fn save_upload(&self, task: FileTransferTask, _bytes: &[u8]) -> SdkResult<()> {
+        self.save_task(task).await
+    }
+
+    /// Returns an upload's saved bytes, if this store persisted them.
+    async fn load_upload_payload(&self, _task_id: &str) -> SdkResult<Option<Vec<u8>>> {
+        Ok(None)
+    }
 }
 
 /// Persistent task snapshot store used by the transfer queue.
@@ -486,6 +501,16 @@ pub trait FileTransferTaskStore: 'static {
     async fn save_task(&self, task: FileTransferTask) -> SdkResult<()>;
     async fn load_tasks(&self) -> SdkResult<Vec<FileTransferTask>>;
     async fn delete_task(&self, task_id: &str) -> SdkResult<()>;
+
+    /// Accepts an upload and its original bytes. Snapshot-only stores may opt out of byte storage.
+    async fn save_upload(&self, task: FileTransferTask, _bytes: &[u8]) -> SdkResult<()> {
+        self.save_task(task).await
+    }
+
+    /// Returns an upload's saved bytes, if this store persisted them.
+    async fn load_upload_payload(&self, _task_id: &str) -> SdkResult<Option<Vec<u8>>> {
+        Ok(None)
+    }
 }
 
 /// In-memory task store. Useful for tests and memory-only SDK storage.
@@ -540,6 +565,54 @@ impl SdkStorageFileTransferTaskStore {
         format!("{TRANSFER_TASK_KEY_PREFIX}{task_id}")
     }
 
+    /// Identifies the immutable source manifest for one queued upload.
+    fn upload_payload_key(task_id: &str) -> String {
+        format!("{UPLOAD_PAYLOAD_KEY_PREFIX}{task_id}")
+    }
+
+    /// Reads the source size and validates it against the current address space.
+    async fn upload_payload_size(&self, task_id: &str) -> SdkResult<Option<usize>> {
+        let Some(manifest) = self
+            .storage
+            .load_session_data(&Self::upload_payload_key(task_id))
+            .await?
+        else {
+            return Ok(None);
+        };
+        let payload: UploadPayload = serde_json::from_slice(&manifest)?;
+        let size = usize::try_from(payload.size).map_err(|_| {
+            SdkError::file_operation("upload payload size exceeds available address space")
+        })?;
+        Ok(Some(size))
+    }
+
+    /// Removes source chunks while keeping their manifest available for cleanup retries.
+    async fn delete_upload_payload(&self, task_id: &str) -> SdkResult<()> {
+        let Some(size) = self.upload_payload_size(task_id).await? else {
+            return Ok(());
+        };
+        let key = Self::upload_payload_key(task_id);
+        let count = size.div_ceil(UPLOAD_PAYLOAD_CHUNK_SIZE);
+        for index in 0..count {
+            self.storage
+                .delete_session_data(&format!("{key}:{index}"))
+                .await?;
+            Self::yield_between_upload_chunks(index + 1 < count).await;
+        }
+        self.storage.delete_session_data(&key).await?;
+        Ok(())
+    }
+
+    /// Lets browser callbacks run between persisted upload chunks.
+    async fn yield_between_upload_chunks(more: bool) {
+        #[cfg(not(target_arch = "wasm32"))]
+        let _ = more;
+        #[cfg(target_arch = "wasm32")]
+        if more {
+            crate::time::sleep(std::time::Duration::ZERO).await;
+        }
+    }
+
     async fn load_index(&self) -> SdkResult<BTreeSet<String>> {
         let Some(bytes) = self
             .storage
@@ -562,6 +635,15 @@ impl SdkStorageFileTransferTaskStore {
             .await?;
         Ok(())
     }
+
+    /// Records the task ID before writing its data so interrupted staging can be reclaimed.
+    async fn index_task(&self, task_id: &str) -> SdkResult<()> {
+        let mut index = self.load_index().await?;
+        if index.insert(task_id.to_owned()) {
+            self.save_index(index).await?;
+        }
+        Ok(())
+    }
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), async_trait)]
@@ -570,15 +652,79 @@ impl FileTransferTaskStore for SdkStorageFileTransferTaskStore {
     async fn save_task(&self, task: FileTransferTask) -> SdkResult<()> {
         let task_bytes = serde_json::to_vec(&task)?;
         let _index = self.index_updates.lock().await;
-        let mut index = self.load_index().await?;
-        if index.insert(task.task_id.clone()) {
-            // An interrupted write may leave an index entry that load_tasks can repair.
-            self.save_index(index).await?;
-        }
+        self.index_task(&task.task_id).await?;
         self.storage
             .store_session_data(&Self::task_key(&task.task_id), &task_bytes)
             .await?;
+        if task.kind == FileTransferKind::Upload && task.status == FileTransferStatus::Completed {
+            self.delete_upload_payload(&task.task_id).await?;
+        }
         Ok(())
+    }
+
+    async fn save_upload(&self, task: FileTransferTask, bytes: &[u8]) -> SdkResult<()> {
+        if task.kind != FileTransferKind::Upload {
+            return Err(SdkError::invalid_input(
+                "payload storage requires an upload task",
+            ));
+        }
+        let task_bytes = serde_json::to_vec(&task)?;
+        let _index = self.index_updates.lock().await;
+        let task_key = Self::task_key(&task.task_id);
+        if self.storage.load_session_data(&task_key).await?.is_some() {
+            return Err(SdkError::file_operation(
+                "upload task already has a saved snapshot",
+            ));
+        }
+        // Repair any previous staging attempt with this ID before trying again.
+        self.delete_upload_payload(&task.task_id).await?;
+        self.index_task(&task.task_id).await?;
+        let key = Self::upload_payload_key(&task.task_id);
+        let manifest = serde_json::to_vec(&UploadPayload {
+            size: bytes.len() as u64,
+        })?;
+        self.storage.store_session_data(&key, &manifest).await?;
+        let count = bytes.len().div_ceil(UPLOAD_PAYLOAD_CHUNK_SIZE);
+        for (index, chunk) in bytes.chunks(UPLOAD_PAYLOAD_CHUNK_SIZE).enumerate() {
+            self.storage
+                .store_session_data(&format!("{key}:{index}"), chunk)
+                .await?;
+            Self::yield_between_upload_chunks(index + 1 < count).await;
+        }
+        self.storage
+            .store_session_data(&task_key, &task_bytes)
+            .await?;
+        Ok(())
+    }
+
+    async fn load_upload_payload(&self, task_id: &str) -> SdkResult<Option<Vec<u8>>> {
+        let _index = self.index_updates.lock().await;
+        let Some(size) = self.upload_payload_size(task_id).await? else {
+            return Ok(None);
+        };
+        let key = Self::upload_payload_key(task_id);
+        let mut bytes = Vec::new();
+        bytes.try_reserve_exact(size).map_err(|error| {
+            SdkError::file_operation(format!("allocate restored upload payload: {error}"))
+        })?;
+        let count = size.div_ceil(UPLOAD_PAYLOAD_CHUNK_SIZE);
+        for index in 0..count {
+            let chunk = self
+                .storage
+                .load_session_data(&format!("{key}:{index}"))
+                .await?
+                .ok_or_else(|| {
+                    SdkError::file_operation("restored upload payload is missing a chunk")
+                })?;
+            if chunk.len() != (size - bytes.len()).min(UPLOAD_PAYLOAD_CHUNK_SIZE) {
+                return Err(SdkError::file_operation(
+                    "restored upload payload has an invalid chunk length",
+                ));
+            }
+            bytes.extend_from_slice(&chunk);
+            Self::yield_between_upload_chunks(index + 1 < count).await;
+        }
+        Ok(Some(bytes))
     }
 
     async fn load_tasks(&self) -> SdkResult<Vec<FileTransferTask>> {
@@ -592,8 +738,15 @@ impl FileTransferTaskStore for SdkStorageFileTransferTaskStore {
                 .await?
             {
                 let task: FileTransferTask = serde_json::from_slice(&bytes)?;
+                if task.kind == FileTransferKind::Upload
+                    && task.status == FileTransferStatus::Completed
+                {
+                    self.delete_upload_payload(&task_id).await?;
+                }
                 valid_task_ids.insert(task.task_id.clone());
                 tasks.push(task);
+            } else {
+                self.delete_upload_payload(&task_id).await?;
             }
         }
         self.save_index(valid_task_ids).await?;
@@ -605,6 +758,7 @@ impl FileTransferTaskStore for SdkStorageFileTransferTaskStore {
         self.storage
             .delete_session_data(&Self::task_key(task_id))
             .await?;
+        self.delete_upload_payload(task_id).await?;
         let mut index = self.load_index().await?;
         index.remove(task_id);
         self.save_index(index).await
@@ -999,7 +1153,15 @@ impl FileTransferQueue {
         Self::require_upload_slot(&state, request.kind)?;
         let task_id = uuid::Uuid::new_v4().to_string();
         let task = FileTransferTask::from_request(task_id.clone(), &request);
-        self.inner.task_store.save_task(task.clone()).await?;
+        match (request.kind, request.file_data.as_deref()) {
+            (FileTransferKind::Upload, Some(bytes)) => {
+                self.inner
+                    .task_store
+                    .save_upload(task.clone(), bytes)
+                    .await?;
+            }
+            _ => self.inner.task_store.save_task(task.clone()).await?,
+        }
         let attempt_id = Self::allocate_attempt_id(&mut state);
         let control = Arc::new(TransferControl::new(
             task_id.clone(),
@@ -1075,45 +1237,55 @@ impl FileTransferQueue {
         Ok(())
     }
 
+    /// Reuses the in-memory request or reconstructs an upload from its persisted source.
+    async fn request_for_task(
+        &self,
+        state: &QueueState,
+        task: &FileTransferTask,
+    ) -> SdkResult<FileTransferRequest> {
+        if let Some(queued) = state.requests.get(&task.task_id) {
+            return Ok(queued.request.clone());
+        }
+        let (FileTransferKind::Upload, Some(filename)) = (task.kind, task.filename.as_ref()) else {
+            return Err(restored_transfer_context_error(&task.task_id));
+        };
+        let bytes = self
+            .inner
+            .task_store
+            .load_upload_payload(&task.task_id)
+            .await?
+            .ok_or_else(|| restored_transfer_context_error(&task.task_id))?;
+        let mut request = FileTransferRequest::upload_bytes(bytes, filename.clone())
+            .with_bucket(task.bucket.clone());
+        request.file_id = task.file_id.clone();
+        request.local_path = task.local_path.clone();
+        Ok(request)
+    }
+
     /// Resume a paused transfer task.
     pub async fn resume_task(&self, task_id: &str) -> SdkResult<()> {
         let changed = {
             let mut state = self.inner.state.lock().await;
-            let status = state
-                .tasks
-                .get(task_id)
-                .map(|task| task.status)
-                .ok_or_else(|| {
-                    SdkError::file_operation(format!("transfer task not found: {task_id}"))
-                })?;
-            let old = if matches!(
-                status,
+            let task = state.tasks.get(task_id).ok_or_else(|| {
+                SdkError::file_operation(format!("transfer task not found: {task_id}"))
+            })?;
+            let request = if matches!(
+                task.status,
                 FileTransferStatus::Paused | FileTransferStatus::Pausing
             ) {
-                Some(
-                    state
-                        .requests
-                        .get(task_id)
-                        .cloned()
-                        .ok_or_else(|| restored_transfer_context_error(task_id))?,
-                )
+                Some(self.request_for_task(&state, task).await?)
             } else {
                 None
             };
-            let kind = old.as_ref().map(|old| old.request.kind);
             let mut changed = None;
             if let Some(task) = state.tasks.get_mut(task_id) {
-                if matches!(
-                    task.status,
-                    FileTransferStatus::Paused | FileTransferStatus::Pausing
-                ) {
-                    let old = old.expect("resume request exists for resumable status");
-                    let kind = kind.expect("resume kind exists for resumable status");
+                if let Some(request) = request {
+                    let kind = request.kind;
                     task.status = FileTransferStatus::Pending;
                     task.transferred_bytes = 0;
-                    task.total_bytes = old.request.total_bytes;
-                    task.file_id = old.request.file_id.clone();
-                    task.local_path = old.request.local_path.clone();
+                    task.total_bytes = request.total_bytes;
+                    task.file_id = request.file_id.clone();
+                    task.local_path = request.local_path.clone();
                     task.error_message = None;
                     task.touch();
                     changed = Some(task.clone());
@@ -1126,7 +1298,7 @@ impl FileTransferQueue {
                     state.requests.insert(
                         task_id.to_string(),
                         QueuedTransfer {
-                            request: old.request,
+                            request,
                             control: new_control,
                         },
                     );
@@ -1263,12 +1435,7 @@ impl FileTransferQueue {
         ) {
             return Ok(());
         }
-        let request = state
-            .requests
-            .get(task_id)
-            .ok_or_else(|| restored_transfer_context_error(task_id))?
-            .request
-            .clone();
+        let request = self.request_for_task(&state, &task).await?;
         let kind = request.kind;
         Self::require_upload_slot(&state, kind)?;
         task.status = FileTransferStatus::Pending;

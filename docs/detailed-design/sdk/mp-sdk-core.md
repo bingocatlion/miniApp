@@ -670,6 +670,8 @@ Rust 宿主在 `prepare_launch` 取得计划后调用 `LaunchPlan::require_allow
 | 文件上传 | [搬: file_transfer.rs `FileTransferQueue` + `SdkStorageFileTransferTaskStore`] | 杀进程后按 part 续传；签名 URL 过期重新 presign 不换 `file_id` |
 | 受信请求 | **不排队**（开发者服务器语义未知） | 直接抛 `9001` |
 
+使用持久任务存储时，`FileTransferQueue::enqueue_upload` 在任务可见前将原始字节按 1 MiB 写入独立记录。宿主重开同一应用的队列后，可用原任务 ID 调用 `resume_task`。现有分片会话继续保存已提交的位置。完成或删除任务时会回收原始字节。旧版只有快照的上传仍可查看，继续上传需要可用的数据源。
+
 ### Rust 宿主事件入队
 
 `MpSdk::event_queue` 使用已配置设备和规范应用 ID 打开 `evq::v1::{app_id}`。存储按平台 origin、宿主、设备和应用隔离。原生使用 SQLite，浏览器使用 IndexedDB。队列以序列化后的事件数组计量，超过 5,000 条或 2 MiB 时淘汰最早的记录。每批入队使用一个事务。未提供的 `event_id` 在入队时生成，重开后保留供服务端去重。
