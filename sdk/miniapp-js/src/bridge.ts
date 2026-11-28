@@ -1,6 +1,6 @@
 import { fromWire, record, toWire, type Fields } from './case.js'
 import { promisify, type Callbacks } from './compat.js'
-import { MpError, MpErrorCode } from './errors.js'
+import { MpError, MpErrorCode, surfaceDisabled } from './errors.js'
 import { ModuleSubscriptions, type BridgeStreamEvent } from './subscriptions.js'
 
 const BRIDGE_VERSION = 1
@@ -9,7 +9,7 @@ declare const crypto: { getRandomValues?(bytes: Uint8Array): Uint8Array } | unde
 
 /** The Dimina APIs needed for a bridge tied to one mini-program launch. */
 export interface WxBridge {
-  getLaunchOptionsSync?(): { query?: { __mpt?: unknown } }
+  getLaunchOptionsSync?(): { query?: { __mpt?: unknown; __mpa?: unknown } }
   getAccountInfoSync?(): { miniProgram?: { appId?: unknown } }
   extBridge?(options: {
     module: string
@@ -60,7 +60,7 @@ export class MiniProgramBridge {
   /** Starts a logical watch and returns its idempotent cancellation function. */
   async watch(module: string, fields: Fields, listener: (event: BridgeStreamEvent) => void): Promise<() => void> {
     const extOnBridge = this.wx.extOnBridge
-    if (!extOnBridge) throw unavailable(`${module}.watch`)
+    if (!extOnBridge) throw surfaceDisabled(`${module}.watch`)
     let stream = this.subscriptions.get(module)
     if (!stream) {
       stream = new ModuleSubscriptions(
@@ -81,10 +81,12 @@ export class MiniProgramBridge {
 
   /** Reads the Dimina launch context and selects a version supported by both sides. */
   private async negotiate(): Promise<NegotiatedBridge> {
-    const ticket = this.wx.getLaunchOptionsSync?.()?.query?.__mpt
-    if (typeof ticket !== 'string' || !ticket) throw unavailable('MPAuth.__hello')
-    const appId = this.wx.getAccountInfoSync?.()?.miniProgram?.appId
-    if (typeof appId !== 'string' || !appId) throw unavailable('MPAuth.__hello')
+    const query = this.wx.getLaunchOptionsSync?.()?.query
+    const ticket = query?.__mpt
+    if (typeof ticket !== 'string' || !ticket) throw surfaceDisabled('MPAuth.__hello')
+    // Dimina Web does not provide this synchronous account API. Its launcher supplies __mpa.
+    const appId = query?.__mpa ?? this.wx.getAccountInfoSync?.()?.miniProgram?.appId
+    if (typeof appId !== 'string' || !appId) throw surfaceDisabled('MPAuth.__hello')
     const launch = { appId, ticket }
     const hello = await this.send(launch, this.shellVersion, 'MPAuth', '__hello', {})
     const { bridgeVersion, minBridgeVersion } = hello
@@ -106,7 +108,7 @@ export class MiniProgramBridge {
   private async send(launch: Launch, version: number, module: string, event: string, fields: Fields): Promise<Fields> {
     const qualified = `${module}.${event}`
     const endpoint = this.wx.extBridge
-    if (!endpoint) throw unavailable(qualified)
+    if (!endpoint) throw surfaceDisabled(qualified)
     const data = {
       ...toWire(qualified, fields),
       __mp: { v: version, appId: launch.appId, ticket: launch.ticket, rid: requestId() },
@@ -119,14 +121,6 @@ export class MiniProgramBridge {
     }
     return fromWire(qualified, reply)
   }
-}
-
-/** Builds the local error used when the platform host or its launch context is absent. */
-function unavailable(event: string): MpError {
-  return new MpError({
-    code: MpErrorCode.SurfaceDisabled, errMsg: `${event}:fail surface disabled`,
-    error_key: 'sdk.surface_disabled', retryable: false,
-  })
 }
 
 /** Generates the non-secret UUIDv7 correlation ID used by the bridge. */

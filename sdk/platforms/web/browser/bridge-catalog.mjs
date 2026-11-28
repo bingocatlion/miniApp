@@ -14,6 +14,17 @@ function serviceWorker(page) {
   assert.ok(worker, 'dimina must start its service worker')
   return worker
 }
+
+/** Loads the actual mini-program package in the same worker that owns wx. */
+export async function verifyPublicSdk(page) {
+  const result = await serviceWorker(page).evaluate(async origin => {
+    const { default: mp } = await import(`${origin}/sdk/miniapp-sdk.mjs`)
+    const env = await mp.ready()
+    const login = await mp.auth.login().catch(error => [error.code, error.details?.reason])
+    return { available: env.available, platform: env.platform, auth: mp.canIUse('auth.login'), login }
+  }, new URL(page.url()).origin)
+  assert.deepEqual(result, { available: true, platform: 'web', auth: true, login: [9012, 'not_implemented'] })
+}
 /** Invokes the public wx API in the actual mini-program service worker. */
 async function invokeWorker(worker, entries) {
   return worker.evaluate(entries => Promise.all(entries.map(entry => new Promise(resolve => {

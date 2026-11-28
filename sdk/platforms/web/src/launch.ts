@@ -81,8 +81,8 @@ async function manifestBase(fetchManifest: typeof fetch, value: string, appId: s
   }
 }
 
-/** Injects the authoritative ticket while preserving host entry parameters. */
-function launchPath(entry: string, ticket: string): string {
+/** Injects the authoritative Web launch identifiers while preserving entry parameters. */
+function launchPath(entry: string, appId: string, ticket: string): string {
   const queryStart = entry.indexOf('?')
   const page = queryStart < 0 ? entry : entry.slice(0, queryStart)
   if (!page || /[\\:#%\s\x00-\x1f\x7f]/.test(page) || page.split('/').some(part => !part || part === '.' || part === '..')) {
@@ -90,6 +90,7 @@ function launchPath(entry: string, ticket: string): string {
   }
   const params = new URLSearchParams(queryStart < 0 ? '' : entry.slice(queryStart + 1))
   params.set('__mpt', ticket)
+  params.set('__mpa', appId)
   return `${page}?${params}`
 }
 
@@ -147,7 +148,7 @@ export function createWebLauncher<App extends LaunchApp>(ports: LaunchPorts) {
     const launch = prior?.ticket === ticket ? prior : { ticket }
     try {
       if (!plan.manifest_url || !plan.entry_path) throw launchError(9001, 'incomplete launch receipt')
-      const path = launchPath(entry ?? plan.entry_path, ticket)
+      const path = launchPath(entry ?? plan.entry_path, appId, ticket)
       const resourceBaseUrl = await manifestBase(ports.fetchManifest ?? globalThis.fetch, plan.manifest_url, appId)
       sdk.verifyLaunchTicket(ticket, appId)
       if (prior && prior !== launch) {

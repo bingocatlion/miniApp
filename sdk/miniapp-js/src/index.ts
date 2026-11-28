@@ -1,3 +1,18 @@
+import type { WxBridge } from './bridge.js'
+import type { Fields } from './case.js'
+import { createMiniProgramSdk } from './sdk.js'
+
 export { fromWire, toWire } from './case.js'
 export type { Callbacks } from './compat.js'
 export { MpError, MpErrorCode } from './errors.js'
+export type { MpCapability, MpEnv, MpModule, MpPlatform } from './sdk.js'
+
+declare const wx: WxBridge | undefined
+declare const __wxConfig: Fields | undefined
+
+const mp = createMiniProgramSdk(
+  () => typeof wx === 'undefined' ? undefined : wx,
+  () => typeof __wxConfig === 'undefined' ? undefined : __wxConfig,
+)
+
+export default mp

@@ -341,3 +341,8 @@
 
 - JS-04 在显式桩上失败。进一步复现宿主在一个批次发送 `watch` 回执与初始事件时，后续监听会丢失首帧。实现后每模块复用一个 `extOnBridge`，只发送 `watch`/`unwatch` 并按 `sub`、`seq` 分派。
 - 八项 Vitest 通过。夹具核对 9015 只重建溢出的订阅、取消时释放迟到的 `sub` 及 `extOffBridge` 零调用。F7 2.5 完成。Rust 原生队列及全量 Web 验收仍由 5.6、9.3 跟踪。 [任务](../../openspec/changes/f7-host-integration-harmony/tasks.md)
+
+## 2026-11-28 · F7 2.6 公共 SDK 与 Web 启动发现
+
+- 公共入口接入 `mp.ready()`、`mp.env`、`mp.canIUse()` 和 `auth.login`。无票据时 readiness 返回不可用且零桥调用，登录返回 9012。
+- Chrome RED 中公共 `mp.ready()` 未获得账号 appId。GREEN 后 Web 启动器随票据注入规范 `__mpa`，真实 Dimina worker 完成公共握手并转发登录。其余公共模块映射继续在 F7 2.6 跟踪。 [问题记录](../bugfix/BugFix-20261128-public-miniapp-web-account-id.md)

@@ -5,7 +5,7 @@ import { createServer } from 'node:http'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { chromium } from 'playwright-core'
-import { verifyBridgeCatalog, verifyLegacyLaunchBridge, verifyUnboundBridge } from './bridge-catalog.mjs'
+import { verifyBridgeCatalog, verifyLegacyLaunchBridge, verifyPublicSdk, verifyUnboundBridge } from './bridge-catalog.mjs'
 
 const appId = 'mp_app_01K99YKXYVF3ER0CQ2VP4SH0ZZ'
 const selector = 'demo_app'
@@ -59,6 +59,7 @@ async function fixtureServer(capabilities = [], virtualFilePrefix = 'difile://')
     ['/sdk/index.js', new URL('../dist/index.js', import.meta.url)],
     ['/sdk/launch.js', new URL('../dist/launch.js', import.meta.url)],
     ['/sdk/bridgeEvents.js', new URL('../dist/bridgeEvents.js', import.meta.url)],
+    ['/sdk/miniapp-sdk.mjs', new URL('../../../miniapp-js/dist/index.mjs', import.meta.url)],
     ['/wasm/mp_sdk_wasm.js', join(sdkPath, 'mp_sdk_wasm.js')],
     ['/wasm/mp_sdk_wasm_bg.wasm', join(sdkPath, 'mp_sdk_wasm_bg.wasm')],
   ])
@@ -248,6 +249,7 @@ test('routes the generated bridge catalog through Chrome and the dimina worker',
     window.boundFixture = await host.sdk.bindApp(appId, ticket, hostUser)
   }, { selector, ticket: fixture.ticket, appId, hostUser: fixture.hostUser })
   await page.frameLocator('iframe').getByText('Web bridge handshake confirmed', { exact: true }).waitFor({ timeout: 10_000 })
+  await verifyPublicSdk(page)
   const matrix = await verifyBridgeCatalog(page, { appId, ticket: fixture.ticket, virtualFilePrefix })
   assert.equal(matrix.total, 80)
   t.diagnostic(`${matrix.worker} events through dimina worker, ${matrix.host} through the browser WASM host`)

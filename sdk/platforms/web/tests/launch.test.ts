@@ -51,17 +51,18 @@ async function fixture() {
 describe('Web mini-program launch', () => {
   it('loads the manifest then starts the canonical app with a ticket visible to the first bridge call', async () => {
     const host = await fixture()
-    const app = await host.startMiniProgram('alias', 'pages/profile?mode=compact&__mpt=old')
+    const app = await host.startMiniProgram('alias', 'pages/profile?mode=compact&__mpt=old&__mpa=old')
     expect(host.sdk.prepareLaunch).toHaveBeenCalledWith('alias')
     expect(host.fetchManifest).toHaveBeenCalledWith(manifestUrl, {
       cache: 'no-store', credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer',
     })
     expect(host.fetchManifest).toHaveBeenCalledBefore(host.openApp)
     expect(host.openApp).toHaveBeenCalledWith({
-      appId, path: `pages/profile?mode=compact&__mpt=${ticket}`, resourceBaseUrl: assets, destroy: true,
+      appId, path: `pages/profile?mode=compact&__mpt=${ticket}&__mpa=${appId}`, resourceBaseUrl: assets, destroy: true,
     })
     expect(host.createContainer).toHaveBeenCalledWith(expect.objectContaining({ urlSync: false }))
     expect(app.appInfo.query?.__mpt).toBe(ticket)
+    expect(app.appInfo.query?.__mpa).toBe(appId)
     await vi.waitFor(() => expect(host.extensionSuccess).toHaveBeenCalledWith({ sub: 'w_fixture' }))
   })
 

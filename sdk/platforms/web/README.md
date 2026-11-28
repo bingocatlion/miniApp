@@ -13,6 +13,8 @@ pnpm --filter @mp/host-web test
 Playwright 的 BR-08、BD-02 Web 测试使用本机 Chrome、`mp-sdk-wasm` 的 `--target web` 宿主构建，以及本地 dimina 的 `@dimina/fe-container-sdk` 构建。在 dimina 的 `fe` 工作区按其 `packageManager` 版本构建 `pnpm --filter @dimina/fe-container-sdk... build`。
 
 ```sh
+pnpm --filter @mp/miniapp-sdk build
+pnpm --filter @mp/host-web build
 fixture_dir=$(mktemp -d)
 npm exec --yes --package=@dimina/compiler@1.3.3 -- dmcc build \
   -c sdk/platforms/web/browser/fixture -s "$fixture_dir"

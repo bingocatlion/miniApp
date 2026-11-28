@@ -48,7 +48,7 @@ interface MpEnv {
   available: boolean            // 宿主是否注册了 MP* 模块
   bridgeVersion: number
   sdkVersion: string            // 宿主 SDK 版本
-  platform: 'android' | 'ios' | 'harmony' | 'web' | 'desktop'
+  platform: 'android' | 'ios' | 'harmony' | 'web' | 'desktop' | 'unknown'
   modules: MpModule[]
   capabilities: MpCapability[]  // 审核通过 ∩ 宿主已编译
 }
@@ -66,6 +66,8 @@ export default mp
 ```
 
 一次启动只握手一次，并在握手后使用宿主和 JS 壳均支持的协议版本。每次发送都带上这次启动的 appId 和票据，以及新生成的 UUIDv7 请求 ID。QuickJS 有 Web Crypto 时以它生成请求 ID 的随机字节，其他环境可以用运行时随机数生成仅用于请求关联的 ID。
+
+未完成握手时 `mp.env.platform` 为 `unknown`。Web 由宿主在启动时提供 `__mpa`，其他宿主从 `wx.getAccountInfoSync().miniProgram.appId` 读取 appId。`canIUse` 根据已接入的公共接口、宿主模块、审核策略和可用的应用声明判断当前能力，调用结果以宿主为准。
 
 同一模块的逻辑订阅复用一条 `extOnBridge`，按 `sub` 和递增 `seq` 分派。收到 9015 时，JS 先取消旧 `sub`，再按原参数自动 `watch`。重建期间取消时，已经发出的 `watch` 若稍后成功，也会按返回的 `sub` 清理。`extOnBridge` 随小程序生命周期回收，全程无需 `extOffBridge`。
 

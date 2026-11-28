@@ -1,5 +1,13 @@
 import { record } from './case.js'
 
+/** Reports a local API unavailable in the current launch. */
+export function surfaceDisabled(event: string): MpError {
+  return new MpError({
+    code: MpErrorCode.SurfaceDisabled, errMsg: `${event}:fail surface disabled`,
+    error_key: 'sdk.surface_disabled', retryable: false,
+  })
+}
+
 /** Stable codes surfaced by the mini-program SDK. */
 export const MpErrorCode = {
   CapabilityNotDeclared: 3004,

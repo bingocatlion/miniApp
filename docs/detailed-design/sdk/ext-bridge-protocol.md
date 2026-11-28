@@ -102,6 +102,8 @@ handler 无 appId，可信上下文由**启动票据** `mplt_`（`ids-time-confi
 
 同一宿主内两个小程序伪造对方 appId 也拿不到对方票据（票据只出现在各自的启动 query）。
 
+Dimina Web 未提供同步账号 appId 时，Web 宿主通过 `openApp` 同时注入保留参数 `__mpa`，其值是 `dist.launch.check` 给出的规范 appId。JS 壳以它组成桥信封。Rust 桥仍用本次票据和 Web 宿主实际容器的 appId 校验归属。
+
 ## 5. 订阅模型（R29）
 
 ```
