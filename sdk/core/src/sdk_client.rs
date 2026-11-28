@@ -186,9 +186,26 @@ fn resolve_updates_storage_backend(config: &SdkConfig) -> updates::UpdatesStorag
     }
 }
 
-fn create_updates_storage(config: &SdkConfig) -> SdkResult<Arc<dyn updates::UpdatesStorage>> {
+/// Opens the configured updates store without running native database setup on the executor.
+async fn create_updates_storage(config: &SdkConfig) -> SdkResult<Arc<dyn updates::UpdatesStorage>> {
     let backend = resolve_updates_storage_backend(config);
     let app_id = config.app_id;
+    #[cfg(not(target_arch = "wasm32"))]
+    return tokio::task::spawn_blocking(move || open_updates_storage(backend, app_id))
+        .await
+        .map_err(|error| {
+            SdkError::storage(format!("updates storage initialization failed: {error}"))
+        })?;
+
+    #[cfg(target_arch = "wasm32")]
+    open_updates_storage(backend, app_id)
+}
+
+/// Opens an explicit updates backend and falls back to the same app's in-memory store.
+fn open_updates_storage(
+    backend: updates::UpdatesStorageBackend,
+    app_id: i64,
+) -> SdkResult<Arc<dyn updates::UpdatesStorage>> {
     tracing::info!(
         "Initializing updates storage backend: {:?}, app_id={}",
         backend,
@@ -382,7 +399,7 @@ impl SdkClient {
         // Initialize updates storage with explicit/fallback backend resolution.
         #[cfg(feature = "p2p")]
         let p2p_mailbox_storage = create_p2p_mailbox_storage(&self.config).await?;
-        let updates_storage = create_updates_storage(&self.config)?;
+        let updates_storage = create_updates_storage(&self.config).await?;
         let updates_config = self.config.updates.clone().unwrap_or_default();
         let use_local_rpc_placeholder = rpc_transport_override.is_none();
         if use_local_rpc_placeholder && !self.config.allow_placeholder_rpc_transport {

@@ -19,10 +19,13 @@ use im_protocol::protocol::StateEntry;
 use parking_lot::{MappedMutexGuard, MutexGuard};
 use prost::Message;
 use rusqlite::{params, OptionalExtension};
+use std::sync::Arc;
 
 /// Native 平台 Updates 存储（rusqlite）
 pub struct RusqliteUpdatesStorage {
-    conn: ConnectionSlot,
+    conn: Arc<ConnectionSlot>,
+    // Private worker and transaction views execute directly on the thread with the connection.
+    worker_gate: Option<Arc<tokio::sync::Mutex<()>>>,
     app_id: i64,
 }
 
@@ -55,7 +58,8 @@ impl<'a> BatchTransaction<'a> {
             .map_err(sql_err)?;
         let scoped = RusqliteUpdatesStorage {
             app_id: storage.app_id,
-            conn: ConnectionSlot(Mutex::new(slot.take())),
+            conn: Arc::new(ConnectionSlot(Mutex::new(slot.take()))),
+            worker_gate: None,
         };
         Ok(Self {
             slot,
@@ -106,12 +110,35 @@ impl RusqliteUpdatesStorage {
             .map_err(|err| SdkError::InternalError(err.to_string()))?;
 
         let storage = Self {
-            conn: ConnectionSlot(Mutex::new(Some(conn))),
+            conn: Arc::new(ConnectionSlot(Mutex::new(Some(conn)))),
+            worker_gate: Some(Arc::new(tokio::sync::Mutex::new(()))),
             app_id,
         };
 
         storage.run_pending_migrations()?;
         Ok(storage)
+    }
+
+    /// Schedules standalone reads and writes on a blocking worker in connection order.
+    async fn on_worker<T: Send + 'static>(
+        &self,
+        operation: impl FnOnce(&Self) -> Result<T> + Send + 'static,
+    ) -> Result<T> {
+        let Some(gate) = &self.worker_gate else {
+            return operation(self);
+        };
+        let permit = gate.clone().lock_owned().await;
+        let storage = Self {
+            conn: Arc::clone(&self.conn),
+            worker_gate: None,
+            app_id: self.app_id,
+        };
+        tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            operation(&storage)
+        })
+        .await
+        .map_err(|error| SdkError::StorageError(format!("IM SQLite task failed: {error}")))?
     }
 
     fn run_pending_migrations(&self) -> Result<()> {
@@ -330,6 +357,10 @@ impl RusqliteUpdatesStorage {
 impl UpdatesStorage for RusqliteUpdatesStorage {
     /// Runs the database-local batch while SQLite holds its write transaction.
     async fn try_commit_batch(&self, batch: &mut dyn UpdatesWriteBatch) -> Result<bool> {
+        let _permit = match &self.worker_gate {
+            Some(gate) => Some(gate.lock().await),
+            None => None,
+        };
         let transaction = BatchTransaction::begin(self)?;
         // SQLite operations complete synchronously. A pending future would hold the write lock
         // across an external suspension, so drop it and roll the transaction back.
@@ -352,34 +383,39 @@ impl UpdatesStorage for RusqliteUpdatesStorage {
 
     // 组1: 状态
     async fn get_updates_state(&self) -> Result<LocalUpdatesState> {
-        let conn = self.conn.lock();
-        let state = conn
-            .query_row(
-                "SELECT pts, qts, date, seq FROM updates_state WHERE app_id = ?1",
-                params![self.app_id],
-                |row| {
-                    Ok(LocalUpdatesState {
-                        app_id: self.app_id,
-                        pts: row.get(0)?,
-                        qts: row.get(1)?,
-                        date: row.get(2)?,
-                        seq: row.get(3)?,
-                    })
-                },
-            )
-            .optional()
-            .map_err(sql_err)?;
+        self.on_worker(move |storage| {
+            let conn = storage.conn.lock();
+            let state = conn
+                .query_row(
+                    "SELECT pts, qts, date, seq FROM updates_state WHERE app_id = ?1",
+                    params![storage.app_id],
+                    |row| {
+                        Ok(LocalUpdatesState {
+                            app_id: storage.app_id,
+                            pts: row.get(0)?,
+                            qts: row.get(1)?,
+                            date: row.get(2)?,
+                            seq: row.get(3)?,
+                        })
+                    },
+                )
+                .optional()
+                .map_err(sql_err)?;
 
-        Ok(state.unwrap_or(LocalUpdatesState {
-            app_id: self.app_id,
-            ..LocalUpdatesState::default()
-        }))
+            Ok(state.unwrap_or(LocalUpdatesState {
+                app_id: storage.app_id,
+                ..LocalUpdatesState::default()
+            }))
+        })
+        .await
     }
 
     async fn save_updates_state(&self, state: &LocalUpdatesState) -> Result<()> {
-        let conn = self.conn.lock();
-        conn.execute(
-            "INSERT INTO updates_state (app_id, pts, qts, date, seq, updated_at)
+        let state = *state;
+        self.on_worker(move |storage| {
+            let conn = storage.conn.lock();
+            conn.execute(
+                "INSERT INTO updates_state (app_id, pts, qts, date, seq, updated_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6)
              ON CONFLICT(app_id) DO UPDATE SET
                  pts = excluded.pts,
@@ -387,17 +423,19 @@ impl UpdatesStorage for RusqliteUpdatesStorage {
                  date = excluded.date,
                  seq = excluded.seq,
                  updated_at = excluded.updated_at",
-            params![
-                self.app_id,
-                state.pts,
-                state.qts,
-                state.date,
-                state.seq,
-                now_seconds()
-            ],
-        )
-        .map_err(sql_err)?;
-        Ok(())
+                params![
+                    storage.app_id,
+                    state.pts,
+                    state.qts,
+                    state.date,
+                    state.seq,
+                    now_seconds()
+                ],
+            )
+            .map_err(sql_err)?;
+            Ok(())
+        })
+        .await
     }
 
     /// Reads the full-width cursor for this server-confirmed account and device.
@@ -405,25 +443,30 @@ impl UpdatesStorage for RusqliteUpdatesStorage {
         &self,
         scope: &EnvelopeSyncScope,
     ) -> Result<Option<LocalUpdatesState>> {
-        scope.validate(self.app_id)?;
-        self.conn
-            .lock()
-            .query_row(
-                "SELECT pts, qts, date, seq FROM envelope_sync_state
+        let scope = scope.clone();
+        self.on_worker(move |storage| {
+            scope.validate(storage.app_id)?;
+            storage
+                .conn
+                .lock()
+                .query_row(
+                    "SELECT pts, qts, date, seq FROM envelope_sync_state
              WHERE app_id = ?1 AND account_ref = ?2 AND device_ref = ?3",
-                params![self.app_id, scope.account_ref, scope.device_ref],
-                |row| {
-                    Ok(LocalUpdatesState {
-                        app_id: self.app_id,
-                        pts: row.get(0)?,
-                        qts: row.get(1)?,
-                        date: row.get(2)?,
-                        seq: row.get(3)?,
-                    })
-                },
-            )
-            .optional()
-            .map_err(sql_err)
+                    params![storage.app_id, scope.account_ref, scope.device_ref],
+                    |row| {
+                        Ok(LocalUpdatesState {
+                            app_id: storage.app_id,
+                            pts: row.get(0)?,
+                            qts: row.get(1)?,
+                            date: row.get(2)?,
+                            seq: row.get(3)?,
+                        })
+                    },
+                )
+                .optional()
+                .map_err(sql_err)
+        })
+        .await
     }
 
     /// Writes one device cursor, participating in the active page transaction when present.
@@ -432,61 +475,80 @@ impl UpdatesStorage for RusqliteUpdatesStorage {
         scope: &EnvelopeSyncScope,
         state: &LocalUpdatesState,
     ) -> Result<()> {
-        scope.validate(self.app_id)?;
-        self.conn.lock().execute(
-            "INSERT INTO envelope_sync_state (app_id, account_ref, device_ref, pts, qts, date, seq)
+        let scope = scope.clone();
+        let state = *state;
+        self.on_worker(move |storage| {
+            scope.validate(storage.app_id)?;
+            storage.conn.lock().execute(
+                "INSERT INTO envelope_sync_state (app_id, account_ref, device_ref, pts, qts, date, seq)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
              ON CONFLICT(app_id, account_ref, device_ref) DO UPDATE SET
                  pts = excluded.pts, qts = excluded.qts, date = excluded.date, seq = excluded.seq",
-            params![self.app_id, scope.account_ref, scope.device_ref, state.pts, state.qts, state.date, state.seq],
-        ).map_err(sql_err)?;
-        Ok(())
+                params![storage.app_id, scope.account_ref, scope.device_ref, state.pts, state.qts, state.date, state.seq],
+            ).map_err(sql_err)?;
+            Ok(())
+        })
+        .await
     }
 
     /// Reads the separately persisted confirmation for the authenticated device.
     async fn get_envelope_acked_qts(&self, scope: &EnvelopeSyncScope) -> Result<Option<i64>> {
-        scope.validate(self.app_id)?;
-        self.conn
-            .lock()
-            .query_row(
-                "SELECT qts FROM envelope_acked_qts
+        let scope = scope.clone();
+        self.on_worker(move |storage| {
+            scope.validate(storage.app_id)?;
+            storage
+                .conn
+                .lock()
+                .query_row(
+                    "SELECT qts FROM envelope_acked_qts
              WHERE app_id = ?1 AND account_ref = ?2 AND device_ref = ?3",
-                params![self.app_id, scope.account_ref, scope.device_ref],
-                |row| row.get(0),
-            )
-            .optional()
-            .map_err(sql_err)
+                    params![storage.app_id, scope.account_ref, scope.device_ref],
+                    |row| row.get(0),
+                )
+                .optional()
+                .map_err(sql_err)
+        })
+        .await
     }
 
     /// Stores the server confirmation through the same connection as the cursor batch.
     async fn save_envelope_acked_qts(&self, scope: &EnvelopeSyncScope, qts: i64) -> Result<()> {
-        scope.validate(self.app_id)?;
-        if qts < 0 {
-            return Err(SdkError::invalid_input(
-                "confirmed inbox QTS must be non-negative",
-            ));
-        }
-        self.conn
-            .lock()
-            .execute(
-                "INSERT INTO envelope_acked_qts(app_id, account_ref, device_ref, qts)
+        let scope = scope.clone();
+        self.on_worker(move |storage| {
+            scope.validate(storage.app_id)?;
+            if qts < 0 {
+                return Err(SdkError::invalid_input(
+                    "confirmed inbox QTS must be non-negative",
+                ));
+            }
+            storage
+                .conn
+                .lock()
+                .execute(
+                    "INSERT INTO envelope_acked_qts(app_id, account_ref, device_ref, qts)
              VALUES (?1, ?2, ?3, ?4)
              ON CONFLICT(app_id, account_ref, device_ref) DO UPDATE SET
                 qts = max(envelope_acked_qts.qts, excluded.qts)",
-                params![self.app_id, scope.account_ref, scope.device_ref, qts],
-            )
-            .map_err(sql_err)?;
-        Ok(())
+                    params![storage.app_id, scope.account_ref, scope.device_ref, qts],
+                )
+                .map_err(sql_err)?;
+            Ok(())
+        })
+        .await
     }
 
     /// Removes one device receipt through the active SQLite connection.
     async fn clear_envelope_acked_qts(&self, scope: &EnvelopeSyncScope) -> Result<()> {
-        scope.validate(self.app_id)?;
-        self.conn.lock().execute(
-            "DELETE FROM envelope_acked_qts WHERE app_id = ?1 AND account_ref = ?2 AND device_ref = ?3",
-            params![self.app_id, scope.account_ref, scope.device_ref],
-        ).map_err(sql_err)?;
-        Ok(())
+        let scope = scope.clone();
+        self.on_worker(move |storage| {
+            scope.validate(storage.app_id)?;
+            storage.conn.lock().execute(
+                "DELETE FROM envelope_acked_qts WHERE app_id = ?1 AND account_ref = ?2 AND device_ref = ?3",
+                params![storage.app_id, scope.account_ref, scope.device_ref],
+            ).map_err(sql_err)?;
+            Ok(())
+        })
+        .await
     }
 
     /// Reads an authenticated device's entry by its entity key.
@@ -495,22 +557,33 @@ impl UpdatesStorage for RusqliteUpdatesStorage {
         scope: &EnvelopeSyncScope,
         entity_key: &str,
     ) -> Result<Option<StateEntry>> {
-        scope.validate(self.app_id)?;
-        let payload: Option<Vec<u8>> = self
-            .conn
-            .lock()
-            .query_row(
-                "SELECT payload FROM envelope_state_entries
+        let scope = scope.clone();
+        let entity_key = entity_key.to_owned();
+        self.on_worker(move |storage| {
+            let entity_key = entity_key.as_str();
+            scope.validate(storage.app_id)?;
+            let payload: Option<Vec<u8>> = storage
+                .conn
+                .lock()
+                .query_row(
+                    "SELECT payload FROM envelope_state_entries
              WHERE app_id = ?1 AND account_ref = ?2 AND device_ref = ?3 AND entity_key = ?4",
-                params![self.app_id, scope.account_ref, scope.device_ref, entity_key],
-                |row| row.get(0),
-            )
-            .optional()
-            .map_err(sql_err)?;
-        payload
-            .as_deref()
-            .map(decode_envelope_state_entry)
-            .transpose()
+                    params![
+                        storage.app_id,
+                        scope.account_ref,
+                        scope.device_ref,
+                        entity_key
+                    ],
+                    |row| row.get(0),
+                )
+                .optional()
+                .map_err(sql_err)?;
+            payload
+                .as_deref()
+                .map(decode_envelope_state_entry)
+                .transpose()
+        })
+        .await
     }
 
     /// Reads direct-dialog state within the account and device index range.
@@ -518,28 +591,32 @@ impl UpdatesStorage for RusqliteUpdatesStorage {
         &self,
         scope: &EnvelopeSyncScope,
     ) -> Result<Vec<StateEntry>> {
-        scope.validate(self.app_id)?;
-        let conn = self.conn.lock();
-        let mut stmt = conn
-            .prepare_cached(
-                "SELECT payload FROM envelope_state_entries
+        let scope = scope.clone();
+        self.on_worker(move |storage| {
+            scope.validate(storage.app_id)?;
+            let conn = storage.conn.lock();
+            let mut stmt = conn
+                .prepare_cached(
+                    "SELECT payload FROM envelope_state_entries
              WHERE app_id = ?1 AND account_ref = ?2 AND device_ref = ?3
                AND entity_key >= ?4 AND entity_key < 'dialog:dm;'",
-            )
-            .map_err(sql_err)?;
-        let rows = stmt
-            .query_map(
-                params![
-                    self.app_id,
-                    scope.account_ref,
-                    scope.device_ref,
-                    DM_STATE_PREFIX
-                ],
-                |row| row.get::<_, Vec<u8>>(0),
-            )
-            .map_err(sql_err)?;
-        rows.map(|row| decode_envelope_state_entry(&row.map_err(sql_err)?))
-            .collect()
+                )
+                .map_err(sql_err)?;
+            let rows = stmt
+                .query_map(
+                    params![
+                        storage.app_id,
+                        scope.account_ref,
+                        scope.device_ref,
+                        DM_STATE_PREFIX
+                    ],
+                    |row| row.get::<_, Vec<u8>>(0),
+                )
+                .map_err(sql_err)?;
+            rows.map(|row| decode_envelope_state_entry(&row.map_err(sql_err)?))
+                .collect()
+        })
+        .await
     }
 
     /// Preserves the newest entry for this device and participates in the cursor transaction.
@@ -548,16 +625,21 @@ impl UpdatesStorage for RusqliteUpdatesStorage {
         scope: &EnvelopeSyncScope,
         entry: &StateEntry,
     ) -> Result<()> {
-        scope.validate(self.app_id)?;
-        self.conn.lock().execute(
-            "INSERT INTO envelope_state_entries (app_id, account_ref, device_ref, entity_key, seq, payload)
+        let scope = scope.clone();
+        let entry = entry.clone();
+        self.on_worker(move |storage| {
+            scope.validate(storage.app_id)?;
+            storage.conn.lock().execute(
+                "INSERT INTO envelope_state_entries (app_id, account_ref, device_ref, entity_key, seq, payload)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6)
              ON CONFLICT(app_id, account_ref, device_ref, entity_key) DO UPDATE SET
                  seq = excluded.seq, payload = excluded.payload
              WHERE excluded.seq > envelope_state_entries.seq",
-            params![self.app_id, scope.account_ref, scope.device_ref, entry.entity_key, entry.seq, entry.encode_to_vec()],
-        ).map_err(sql_err)?;
-        Ok(())
+                params![storage.app_id, scope.account_ref, scope.device_ref, entry.entity_key, entry.seq, entry.encode_to_vec()],
+            ).map_err(sql_err)?;
+            Ok(())
+        })
+        .await
     }
 
     /// SQLite stores the scoped dialog and progress records alongside update transactions.
@@ -571,22 +653,26 @@ impl UpdatesStorage for RusqliteUpdatesStorage {
         scope: &EnvelopeSyncScope,
         peer_id: i64,
     ) -> Result<Option<EnvelopeDialogRecord>> {
-        scope.validate(self.app_id)?;
-        let payload: Option<Vec<u8>> = self
-            .conn
-            .lock()
-            .query_row(
-                "SELECT payload FROM envelope_dialog_records
+        let scope = scope.clone();
+        self.on_worker(move |storage| {
+            scope.validate(storage.app_id)?;
+            let payload: Option<Vec<u8>> = storage
+                .conn
+                .lock()
+                .query_row(
+                    "SELECT payload FROM envelope_dialog_records
               WHERE app_id = ?1 AND account_ref = ?2 AND device_ref = ?3 AND peer_id = ?4",
-                params![self.app_id, scope.account_ref, scope.device_ref, peer_id],
-                |row| row.get(0),
-            )
-            .optional()
-            .map_err(sql_err)?;
-        payload
-            .as_deref()
-            .map(decode_envelope_dialog_record)
-            .transpose()
+                    params![storage.app_id, scope.account_ref, scope.device_ref, peer_id],
+                    |row| row.get(0),
+                )
+                .optional()
+                .map_err(sql_err)?;
+            payload
+                .as_deref()
+                .map(decode_envelope_dialog_record)
+                .transpose()
+        })
+        .await
     }
 
     /// Scans only the owner's dialog records, omitting the progress key.
@@ -594,22 +680,26 @@ impl UpdatesStorage for RusqliteUpdatesStorage {
         &self,
         scope: &EnvelopeSyncScope,
     ) -> Result<Vec<EnvelopeDialogRecord>> {
-        scope.validate(self.app_id)?;
-        let conn = self.conn.lock();
-        let mut stmt = conn
-            .prepare_cached(
-                "SELECT payload FROM envelope_dialog_records
+        let scope = scope.clone();
+        self.on_worker(move |storage| {
+            scope.validate(storage.app_id)?;
+            let conn = storage.conn.lock();
+            let mut stmt = conn
+                .prepare_cached(
+                    "SELECT payload FROM envelope_dialog_records
               WHERE app_id = ?1 AND account_ref = ?2 AND device_ref = ?3 AND peer_id > 0",
-            )
-            .map_err(sql_err)?;
-        let rows = stmt
-            .query_map(
-                params![self.app_id, scope.account_ref, scope.device_ref],
-                |row| row.get::<_, Vec<u8>>(0),
-            )
-            .map_err(sql_err)?;
-        rows.map(|row| decode_envelope_dialog_record(&row.map_err(sql_err)?))
-            .collect()
+                )
+                .map_err(sql_err)?;
+            let rows = stmt
+                .query_map(
+                    params![storage.app_id, scope.account_ref, scope.device_ref],
+                    |row| row.get::<_, Vec<u8>>(0),
+                )
+                .map_err(sql_err)?;
+            rows.map(|row| decode_envelope_dialog_record(&row.map_err(sql_err)?))
+                .collect()
+        })
+        .await
     }
 
     /// Writes a record inside the active SQLite batch when present.
@@ -619,33 +709,42 @@ impl UpdatesStorage for RusqliteUpdatesStorage {
         peer_id: i64,
         record: &EnvelopeDialogRecord,
     ) -> Result<()> {
-        scope.validate(self.app_id)?;
-        self.conn.lock().execute(
-            "INSERT INTO envelope_dialog_records (app_id, account_ref, device_ref, peer_id, payload)
+        let scope = scope.clone();
+        let record = record.clone();
+        self.on_worker(move |storage| {
+            scope.validate(storage.app_id)?;
+            storage.conn.lock().execute(
+                "INSERT INTO envelope_dialog_records (app_id, account_ref, device_ref, peer_id, payload)
              VALUES (?1, ?2, ?3, ?4, ?5)
              ON CONFLICT(app_id, account_ref, device_ref, peer_id) DO UPDATE SET payload = excluded.payload",
-            params![self.app_id, scope.account_ref, scope.device_ref, peer_id, record.encode_to_vec()],
-        ).map_err(sql_err)?;
-        Ok(())
+                params![storage.app_id, scope.account_ref, scope.device_ref, peer_id, record.encode_to_vec()],
+            ).map_err(sql_err)?;
+            Ok(())
+        })
+        .await
     }
 
     /// Deletes only the selected scope's canonical rows within the reset transaction.
     async fn invalidate_envelope_plain_cache(&self, scope: &EnvelopeSyncScope) -> Result<()> {
-        scope.validate(self.app_id)?;
-        let conn = self.conn.lock();
-        if conn.is_autocommit() {
-            return Err(SdkError::Config(
-                "Wire2 cache rebuild requires a batch".into(),
-            ));
-        }
-        for sql in [
-            "DELETE FROM envelope_history_records WHERE app_id = ?1 AND account_ref = ?2 AND device_ref = ?3",
-            "DELETE FROM envelope_dialog_records WHERE app_id = ?1 AND account_ref = ?2 AND device_ref = ?3",
-            "DELETE FROM envelope_state_entries WHERE app_id = ?1 AND account_ref = ?2 AND device_ref = ?3",
-        ] {
-            conn.execute(sql, params![self.app_id, scope.account_ref, scope.device_ref]).map_err(sql_err)?;
-        }
-        Ok(())
+        let scope = scope.clone();
+        self.on_worker(move |storage| {
+            scope.validate(storage.app_id)?;
+            let conn = storage.conn.lock();
+            if conn.is_autocommit() {
+                return Err(SdkError::Config(
+                    "Wire2 cache rebuild requires a batch".into(),
+                ));
+            }
+            for sql in [
+                "DELETE FROM envelope_history_records WHERE app_id = ?1 AND account_ref = ?2 AND device_ref = ?3",
+                "DELETE FROM envelope_dialog_records WHERE app_id = ?1 AND account_ref = ?2 AND device_ref = ?3",
+                "DELETE FROM envelope_state_entries WHERE app_id = ?1 AND account_ref = ?2 AND device_ref = ?3",
+            ] {
+                conn.execute(sql, params![storage.app_id, scope.account_ref, scope.device_ref]).map_err(sql_err)?;
+            }
+            Ok(())
+        })
+        .await
     }
 
     /// Uses the scoped primary key for ordered history range reads.
@@ -662,30 +761,34 @@ impl UpdatesStorage for RusqliteUpdatesStorage {
         limit: usize,
         ascending: bool,
     ) -> Result<Vec<Vec<u8>>> {
-        scope.validate(self.app_id)?;
-        let order = if ascending { "ASC" } else { "DESC" };
-        let sql = format!(
-            "SELECT payload FROM envelope_history_records
+        let scope = scope.clone();
+        self.on_worker(move |storage| {
+            scope.validate(storage.app_id)?;
+            let order = if ascending { "ASC" } else { "DESC" };
+            let sql = format!(
+                "SELECT payload FROM envelope_history_records
             WHERE app_id = ?1 AND account_ref = ?2 AND device_ref = ?3 AND peer_id = ?4
             AND conv_seq BETWEEN ?5 AND ?6 ORDER BY conv_seq {order} LIMIT ?7"
-        );
-        let conn = self.conn.lock();
-        let mut stmt = conn.prepare_cached(&sql).map_err(sql_err)?;
-        let rows = stmt
-            .query_map(
-                params![
-                    self.app_id,
-                    scope.account_ref,
-                    scope.device_ref,
-                    peer_id,
-                    positions.start(),
-                    positions.end(),
-                    i64::try_from(limit).unwrap_or(i64::MAX)
-                ],
-                |row| row.get(0),
-            )
-            .map_err(sql_err)?;
-        rows.map(|row| row.map_err(sql_err)).collect()
+            );
+            let conn = storage.conn.lock();
+            let mut stmt = conn.prepare_cached(&sql).map_err(sql_err)?;
+            let rows = stmt
+                .query_map(
+                    params![
+                        storage.app_id,
+                        scope.account_ref,
+                        scope.device_ref,
+                        peer_id,
+                        positions.start(),
+                        positions.end(),
+                        i64::try_from(limit).unwrap_or(i64::MAX)
+                    ],
+                    |row| row.get(0),
+                )
+                .map_err(sql_err)?;
+            rows.map(|row| row.map_err(sql_err)).collect()
+        })
+        .await
     }
 
     /// Writes a message or range metadata through the current SQLite batch.
@@ -696,60 +799,77 @@ impl UpdatesStorage for RusqliteUpdatesStorage {
         position: i64,
         payload: &[u8],
     ) -> Result<()> {
-        scope.validate(self.app_id)?;
-        self.conn.lock().execute(
-            "INSERT INTO envelope_history_records (app_id, account_ref, device_ref, peer_id, conv_seq, payload)
+        let scope = scope.clone();
+        let payload = payload.to_vec();
+        self.on_worker(move |storage| {
+            let payload = payload.as_slice();
+            scope.validate(storage.app_id)?;
+            storage.conn.lock().execute(
+                "INSERT INTO envelope_history_records (app_id, account_ref, device_ref, peer_id, conv_seq, payload)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6)
              ON CONFLICT(app_id, account_ref, device_ref, peer_id, conv_seq) DO UPDATE SET payload = excluded.payload",
-            params![self.app_id, scope.account_ref, scope.device_ref, peer_id, position, payload],
-        ).map_err(sql_err)?;
-        Ok(())
+                params![storage.app_id, scope.account_ref, scope.device_ref, peer_id, position, payload],
+            ).map_err(sql_err)?;
+            Ok(())
+        })
+        .await
     }
 
     async fn get_channel_pts(&self, channel_id: i64) -> Result<i32> {
-        let conn = self.conn.lock();
-        let pts = conn
-            .query_row(
-                "SELECT pts FROM channel_pts_state WHERE channel_id = ?1 AND app_id = ?2",
-                params![channel_id, self.app_id],
-                |row| row.get(0),
-            )
-            .optional()
-            .map_err(sql_err)?;
+        self.on_worker(move |storage| {
+            let conn = storage.conn.lock();
+            let pts = conn
+                .query_row(
+                    "SELECT pts FROM channel_pts_state WHERE channel_id = ?1 AND app_id = ?2",
+                    params![channel_id, storage.app_id],
+                    |row| row.get(0),
+                )
+                .optional()
+                .map_err(sql_err)?;
 
-        Ok(pts.unwrap_or(0))
+            Ok(pts.unwrap_or(0))
+        })
+        .await
     }
 
     async fn save_channel_pts(&self, channel_id: i64, pts: i32) -> Result<()> {
-        let conn = self.conn.lock();
-        conn.execute(
-            "INSERT INTO channel_pts_state (app_id, channel_id, pts, updated_at)
+        self.on_worker(move |storage| {
+            let conn = storage.conn.lock();
+            conn.execute(
+                "INSERT INTO channel_pts_state (app_id, channel_id, pts, updated_at)
              VALUES (?1, ?2, ?3, ?4)
              ON CONFLICT(app_id, channel_id) DO UPDATE SET
                  pts = excluded.pts,
                  updated_at = excluded.updated_at",
-            params![self.app_id, channel_id, pts.max(0), now_seconds()],
-        )
-        .map_err(sql_err)?;
+                params![storage.app_id, channel_id, pts.max(0), now_seconds()],
+            )
+            .map_err(sql_err)?;
 
-        Ok(())
+            Ok(())
+        })
+        .await
     }
 
     async fn delete_all_channel_pts(&self) -> Result<()> {
-        let conn = self.conn.lock();
-        conn.execute(
-            "DELETE FROM channel_pts_state WHERE app_id = ?1",
-            params![self.app_id],
-        )
-        .map_err(sql_err)?;
-        Ok(())
+        self.on_worker(move |storage| {
+            let conn = storage.conn.lock();
+            conn.execute(
+                "DELETE FROM channel_pts_state WHERE app_id = ?1",
+                params![storage.app_id],
+            )
+            .map_err(sql_err)?;
+            Ok(())
+        })
+        .await
     }
 
     // 组2: 消息
     async fn upsert_message(&self, message: &LocalMessage) -> Result<()> {
-        let conn = self.conn.lock();
-        conn.execute(
-            "INSERT INTO messages (
+        let message = message.clone();
+        self.on_worker(move |storage| {
+            let conn = storage.conn.lock();
+            conn.execute(
+                "INSERT INTO messages (
                 message_id, peer_type, peer_id, from_id_type, from_id, date, message_text,
                 media_type, media_data, reply_to_msg_id, reply_to_peer_id, reply_to_type,
                 fwd_from_data, entities_data, reply_markup_data,
@@ -806,64 +926,69 @@ impl UpdatesStorage for RusqliteUpdatesStorage {
                 raw_data = excluded.raw_data,
                 created_at = excluded.created_at,
                 app_id = excluded.app_id",
-            params![
-                message.message_id,
-                message.peer_type,
-                message.peer_id,
-                message.from_id_type,
-                message.from_id,
-                message.date,
-                message.message_text,
-                message.media_type,
-                message.media_data,
-                message.reply_to_msg_id,
-                message.reply_to_peer_id,
-                message.reply_to_type,
-                message.fwd_from_data,
-                message.entities_data,
-                message.reply_markup_data,
-                bool_to_i32(message.is_outgoing),
-                bool_to_i32(message.is_mentioned),
-                bool_to_i32(message.is_media_unread),
-                bool_to_i32(message.is_silent),
-                bool_to_i32(message.is_post),
-                bool_to_i32(message.is_pinned),
-                bool_to_i32(message.is_e2e),
-                bool_to_i32(message.is_pending),
-                bool_to_i32(message.is_service),
-                message.edit_date,
-                message.views,
-                message.forwards,
-                message.grouped_id,
-                message.post_author,
-                message.via_bot_id,
-                message.ttl_period,
-                message.reactions_data,
-                message.replies_data,
-                message.action_type,
-                message.action_data,
-                message.local_request_id,
-                message.raw_data,
-                message.created_at,
-                self.app_id,
-            ],
-        )
-        .map_err(sql_err)?;
+                params![
+                    message.message_id,
+                    message.peer_type,
+                    message.peer_id,
+                    message.from_id_type,
+                    message.from_id,
+                    message.date,
+                    message.message_text,
+                    message.media_type,
+                    message.media_data,
+                    message.reply_to_msg_id,
+                    message.reply_to_peer_id,
+                    message.reply_to_type,
+                    message.fwd_from_data,
+                    message.entities_data,
+                    message.reply_markup_data,
+                    bool_to_i32(message.is_outgoing),
+                    bool_to_i32(message.is_mentioned),
+                    bool_to_i32(message.is_media_unread),
+                    bool_to_i32(message.is_silent),
+                    bool_to_i32(message.is_post),
+                    bool_to_i32(message.is_pinned),
+                    bool_to_i32(message.is_e2e),
+                    bool_to_i32(message.is_pending),
+                    bool_to_i32(message.is_service),
+                    message.edit_date,
+                    message.views,
+                    message.forwards,
+                    message.grouped_id,
+                    message.post_author,
+                    message.via_bot_id,
+                    message.ttl_period,
+                    message.reactions_data,
+                    message.replies_data,
+                    message.action_type,
+                    message.action_data,
+                    message.local_request_id,
+                    message.raw_data,
+                    message.created_at,
+                    storage.app_id,
+                ],
+            )
+            .map_err(sql_err)?;
 
-        Ok(())
+            Ok(())
+        })
+        .await
     }
 
     async fn upsert_messages(&self, messages: &[LocalMessage]) -> Result<()> {
-        if messages.is_empty() {
-            return Ok(());
-        }
+        let messages = messages.to_vec();
+        self.on_worker(move |storage| {
+            let messages = messages.as_slice();
+            if messages.is_empty() {
+                return Ok(());
+            }
 
-        let mut conn = self.conn.lock();
-        let tx = conn.savepoint().map_err(sql_err)?;
-        {
-            let mut stmt = tx
-                .prepare(
-                    "INSERT INTO messages (
+            let mut conn = storage.conn.lock();
+            let tx = conn.savepoint().map_err(sql_err)?;
+            {
+                let mut stmt = tx
+                    .prepare(
+                        "INSERT INTO messages (
                         message_id, peer_type, peer_id, from_id_type, from_id, date, message_text,
                         media_type, media_data, reply_to_msg_id, reply_to_peer_id, reply_to_type,
                         fwd_from_data, entities_data, reply_markup_data,
@@ -920,57 +1045,59 @@ impl UpdatesStorage for RusqliteUpdatesStorage {
                         raw_data = excluded.raw_data,
                         created_at = excluded.created_at,
                         app_id = excluded.app_id",
-                )
-                .map_err(sql_err)?;
+                    )
+                    .map_err(sql_err)?;
 
-            for message in messages {
-                stmt.execute(params![
-                    message.message_id,
-                    message.peer_type,
-                    message.peer_id,
-                    message.from_id_type,
-                    message.from_id,
-                    message.date,
-                    message.message_text,
-                    message.media_type,
-                    message.media_data,
-                    message.reply_to_msg_id,
-                    message.reply_to_peer_id,
-                    message.reply_to_type,
-                    message.fwd_from_data,
-                    message.entities_data,
-                    message.reply_markup_data,
-                    bool_to_i32(message.is_outgoing),
-                    bool_to_i32(message.is_mentioned),
-                    bool_to_i32(message.is_media_unread),
-                    bool_to_i32(message.is_silent),
-                    bool_to_i32(message.is_post),
-                    bool_to_i32(message.is_pinned),
-                    bool_to_i32(message.is_e2e),
-                    bool_to_i32(message.is_pending),
-                    bool_to_i32(message.is_service),
-                    message.edit_date,
-                    message.views,
-                    message.forwards,
-                    message.grouped_id,
-                    message.post_author,
-                    message.via_bot_id,
-                    message.ttl_period,
-                    message.reactions_data,
-                    message.replies_data,
-                    message.action_type,
-                    message.action_data,
-                    message.local_request_id,
-                    message.raw_data,
-                    message.created_at,
-                    self.app_id,
-                ])
-                .map_err(sql_err)?;
+                for message in messages {
+                    stmt.execute(params![
+                        message.message_id,
+                        message.peer_type,
+                        message.peer_id,
+                        message.from_id_type,
+                        message.from_id,
+                        message.date,
+                        message.message_text,
+                        message.media_type,
+                        message.media_data,
+                        message.reply_to_msg_id,
+                        message.reply_to_peer_id,
+                        message.reply_to_type,
+                        message.fwd_from_data,
+                        message.entities_data,
+                        message.reply_markup_data,
+                        bool_to_i32(message.is_outgoing),
+                        bool_to_i32(message.is_mentioned),
+                        bool_to_i32(message.is_media_unread),
+                        bool_to_i32(message.is_silent),
+                        bool_to_i32(message.is_post),
+                        bool_to_i32(message.is_pinned),
+                        bool_to_i32(message.is_e2e),
+                        bool_to_i32(message.is_pending),
+                        bool_to_i32(message.is_service),
+                        message.edit_date,
+                        message.views,
+                        message.forwards,
+                        message.grouped_id,
+                        message.post_author,
+                        message.via_bot_id,
+                        message.ttl_period,
+                        message.reactions_data,
+                        message.replies_data,
+                        message.action_type,
+                        message.action_data,
+                        message.local_request_id,
+                        message.raw_data,
+                        message.created_at,
+                        storage.app_id,
+                    ])
+                    .map_err(sql_err)?;
+                }
             }
-        }
 
-        tx.commit().map_err(sql_err)?;
-        Ok(())
+            tx.commit().map_err(sql_err)?;
+            Ok(())
+        })
+        .await
     }
 
     async fn delete_messages(
@@ -979,112 +1106,132 @@ impl UpdatesStorage for RusqliteUpdatesStorage {
         peer_id: i64,
         message_ids: &[i64],
     ) -> Result<()> {
-        if message_ids.is_empty() {
-            return Ok(());
-        }
-
-        let mut conn = self.conn.lock();
-        let tx = conn.savepoint().map_err(sql_err)?;
-        {
-            let mut stmt = tx
-                .prepare("DELETE FROM messages WHERE peer_type = ?1 AND peer_id = ?2 AND message_id = ?3 AND app_id = ?4")
-                .map_err(sql_err)?;
-            for message_id in message_ids {
-                stmt.execute(params![peer_type, peer_id, message_id, self.app_id])
-                    .map_err(sql_err)?;
+        let message_ids = message_ids.to_vec();
+        self.on_worker(move |storage| {
+            let message_ids = message_ids.as_slice();
+            if message_ids.is_empty() {
+                return Ok(());
             }
-        }
 
-        tx.commit().map_err(sql_err)?;
-        drop(conn);
-        self.recompute_dialog_after_message_delete(peer_type, peer_id)?;
-        Ok(())
+            let mut conn = storage.conn.lock();
+            let tx = conn.savepoint().map_err(sql_err)?;
+            {
+                let mut stmt = tx
+                    .prepare("DELETE FROM messages WHERE peer_type = ?1 AND peer_id = ?2 AND message_id = ?3 AND app_id = ?4")
+                    .map_err(sql_err)?;
+                for message_id in message_ids {
+                    stmt.execute(params![peer_type, peer_id, message_id, storage.app_id])
+                        .map_err(sql_err)?;
+                }
+            }
+
+            tx.commit().map_err(sql_err)?;
+            drop(conn);
+            storage.recompute_dialog_after_message_delete(peer_type, peer_id)?;
+            Ok(())
+        })
+        .await
     }
 
     async fn lookup_message_coords_by_ids(
         &self,
         message_ids: &[i64],
     ) -> Result<Vec<(i32, i64, i64)>> {
-        if message_ids.is_empty() {
-            return Ok(Vec::new());
-        }
+        let message_ids = message_ids.to_vec();
+        self.on_worker(move |storage| {
+            let message_ids = message_ids.as_slice();
+            if message_ids.is_empty() {
+                return Ok(Vec::new());
+            }
 
-        let placeholders = std::iter::repeat("?")
-            .take(message_ids.len())
-            .collect::<Vec<_>>()
-            .join(", ");
-        let sql = format!(
-            "SELECT peer_type, peer_id, message_id
+            let placeholders = std::iter::repeat("?")
+                .take(message_ids.len())
+                .collect::<Vec<_>>()
+                .join(", ");
+            let sql = format!(
+                "SELECT peer_type, peer_id, message_id
              FROM messages
              WHERE message_id IN ({}) AND app_id = ?",
-            placeholders
-        );
+                placeholders
+            );
 
-        let conn = self.conn.lock();
-        let mut stmt = conn.prepare(sql.as_str()).map_err(sql_err)?;
-        let rows = stmt
-            .query_map(
-                rusqlite::params_from_iter(
-                    message_ids
-                        .iter()
-                        .copied()
-                        .chain(std::iter::once(self.app_id)),
-                ),
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-            )
-            .map_err(sql_err)?;
+            let conn = storage.conn.lock();
+            let mut stmt = conn.prepare(sql.as_str()).map_err(sql_err)?;
+            let rows = stmt
+                .query_map(
+                    rusqlite::params_from_iter(
+                        message_ids
+                            .iter()
+                            .copied()
+                            .chain(std::iter::once(storage.app_id)),
+                    ),
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                )
+                .map_err(sql_err)?;
 
-        collect_rows(rows)
+            collect_rows(rows)
+        })
+        .await
     }
 
     async fn delete_messages_by_peer(&self, peer_type: i32, peer_id: i64) -> Result<()> {
-        let conn = self.conn.lock();
-        conn.execute(
-            "DELETE FROM messages WHERE peer_type = ?1 AND peer_id = ?2 AND app_id = ?3",
-            params![peer_type, peer_id, self.app_id],
-        )
-        .map_err(sql_err)?;
-
-        drop(conn);
-        self.recompute_dialog_after_message_delete(peer_type, peer_id)?;
-
-        Ok(())
-    }
-
-    async fn delete_all_non_e2e_messages(&self) -> Result<()> {
-        let conn = self.conn.lock();
-        conn.execute(
-            "DELETE FROM messages WHERE is_e2e = 0 AND app_id = ?1",
-            params![self.app_id],
-        )
-        .map_err(sql_err)?;
-        Ok(())
-    }
-
-    async fn message_exists(&self, peer_type: i32, peer_id: i64, message_id: i64) -> Result<bool> {
-        let conn = self.conn.lock();
-        let exists = conn
-            .query_row(
-                "SELECT EXISTS(
-                    SELECT 1 FROM messages
-                    WHERE peer_type = ?1 AND peer_id = ?2 AND message_id = ?3 AND app_id = ?4
-                )",
-                params![peer_type, peer_id, message_id, self.app_id],
-                |row| row.get::<_, i32>(0),
+        self.on_worker(move |storage| {
+            let conn = storage.conn.lock();
+            conn.execute(
+                "DELETE FROM messages WHERE peer_type = ?1 AND peer_id = ?2 AND app_id = ?3",
+                params![peer_type, peer_id, storage.app_id],
             )
             .map_err(sql_err)?;
 
-        Ok(exists != 0)
+            drop(conn);
+            storage.recompute_dialog_after_message_delete(peer_type, peer_id)?;
+
+            Ok(())
+        })
+        .await
+    }
+
+    async fn delete_all_non_e2e_messages(&self) -> Result<()> {
+        self.on_worker(move |storage| {
+            let conn = storage.conn.lock();
+            conn.execute(
+                "DELETE FROM messages WHERE is_e2e = 0 AND app_id = ?1",
+                params![storage.app_id],
+            )
+            .map_err(sql_err)?;
+            Ok(())
+        })
+        .await
+    }
+
+    async fn message_exists(&self, peer_type: i32, peer_id: i64, message_id: i64) -> Result<bool> {
+        self.on_worker(move |storage| {
+            let conn = storage.conn.lock();
+            let exists = conn
+                .query_row(
+                    "SELECT EXISTS(
+                    SELECT 1 FROM messages
+                    WHERE peer_type = ?1 AND peer_id = ?2 AND message_id = ?3 AND app_id = ?4
+                )",
+                    params![peer_type, peer_id, message_id, storage.app_id],
+                    |row| row.get::<_, i32>(0),
+                )
+                .map_err(sql_err)?;
+
+            Ok(exists != 0)
+        })
+        .await
     }
 
     async fn get_message_by_local_request_id(
         &self,
         local_request_id: i64,
     ) -> Result<Option<LocalMessage>> {
-        let conn = self.conn.lock();
-        let mut stmt = conn
-            .prepare(
-                "SELECT
+        self.on_worker(move |storage| {
+            let conn = storage.conn.lock();
+            let mut stmt = conn
+                .prepare(
+                    "SELECT
                     message_id, peer_type, peer_id, from_id_type, from_id, date, message_text,
                     media_type, media_data, reply_to_msg_id, reply_to_peer_id, reply_to_type,
                     fwd_from_data, entities_data, reply_markup_data,
@@ -1097,12 +1244,17 @@ impl UpdatesStorage for RusqliteUpdatesStorage {
                  WHERE local_request_id = ?1 AND app_id = ?2
                  ORDER BY created_at DESC
                  LIMIT 1",
-            )
-            .map_err(sql_err)?;
+                )
+                .map_err(sql_err)?;
 
-        stmt.query_row(params![local_request_id, self.app_id], row_to_local_message)
+            stmt.query_row(
+                params![local_request_id, storage.app_id],
+                row_to_local_message,
+            )
             .optional()
             .map_err(sql_err)
+        })
+        .await
     }
 
     async fn get_messages_backward(
@@ -1112,10 +1264,11 @@ impl UpdatesStorage for RusqliteUpdatesStorage {
         before_id: i64,
         limit: usize,
     ) -> Result<Vec<LocalMessage>> {
-        let conn = self.conn.lock();
-        let mut stmt = conn
-            .prepare(
-                "SELECT
+        self.on_worker(move |storage| {
+            let conn = storage.conn.lock();
+            let mut stmt = conn
+                .prepare(
+                    "SELECT
                     message_id, peer_type, peer_id, from_id_type, from_id, date, message_text,
                     media_type, media_data, reply_to_msg_id, reply_to_peer_id, reply_to_type,
                     fwd_from_data, entities_data, reply_markup_data,
@@ -1128,17 +1281,19 @@ impl UpdatesStorage for RusqliteUpdatesStorage {
                  WHERE peer_type = ?1 AND peer_id = ?2 AND message_id < ?3 AND app_id = ?4
                  ORDER BY message_id DESC
                  LIMIT ?5",
-            )
-            .map_err(sql_err)?;
+                )
+                .map_err(sql_err)?;
 
-        let rows = stmt
-            .query_map(
-                params![peer_type, peer_id, before_id, self.app_id, limit as i64],
-                row_to_local_message,
-            )
-            .map_err(sql_err)?;
+            let rows = stmt
+                .query_map(
+                    params![peer_type, peer_id, before_id, storage.app_id, limit as i64],
+                    row_to_local_message,
+                )
+                .map_err(sql_err)?;
 
-        collect_rows(rows)
+            collect_rows(rows)
+        })
+        .await
     }
 
     async fn get_messages_forward(
@@ -1148,10 +1303,11 @@ impl UpdatesStorage for RusqliteUpdatesStorage {
         after_id: i64,
         limit: usize,
     ) -> Result<Vec<LocalMessage>> {
-        let conn = self.conn.lock();
-        let mut stmt = conn
-            .prepare(
-                "SELECT
+        self.on_worker(move |storage| {
+            let conn = storage.conn.lock();
+            let mut stmt = conn
+                .prepare(
+                    "SELECT
                     message_id, peer_type, peer_id, from_id_type, from_id, date, message_text,
                     media_type, media_data, reply_to_msg_id, reply_to_peer_id, reply_to_type,
                     fwd_from_data, entities_data, reply_markup_data,
@@ -1164,17 +1320,19 @@ impl UpdatesStorage for RusqliteUpdatesStorage {
                  WHERE peer_type = ?1 AND peer_id = ?2 AND message_id > ?3 AND app_id = ?4
                  ORDER BY message_id ASC
                  LIMIT ?5",
-            )
-            .map_err(sql_err)?;
+                )
+                .map_err(sql_err)?;
 
-        let rows = stmt
-            .query_map(
-                params![peer_type, peer_id, after_id, self.app_id, limit as i64],
-                row_to_local_message,
-            )
-            .map_err(sql_err)?;
+            let rows = stmt
+                .query_map(
+                    params![peer_type, peer_id, after_id, storage.app_id, limit as i64],
+                    row_to_local_message,
+                )
+                .map_err(sql_err)?;
 
-        collect_rows(rows)
+            collect_rows(rows)
+        })
+        .await
     }
 
     async fn get_messages_around(
@@ -1200,26 +1358,32 @@ impl UpdatesStorage for RusqliteUpdatesStorage {
     }
 
     async fn get_max_message_id(&self, peer_type: i32, peer_id: i64) -> Result<Option<i64>> {
-        let conn = self.conn.lock();
-        conn.query_row(
-            "SELECT MAX(message_id) FROM messages WHERE peer_type = ?1 AND peer_id = ?2 AND app_id = ?3",
-            params![peer_type, peer_id, self.app_id],
-            |row| row.get(0),
-        )
-        .optional()
-        .map_err(sql_err)
+        self.on_worker(move |storage| {
+            let conn = storage.conn.lock();
+            conn.query_row(
+                "SELECT MAX(message_id) FROM messages WHERE peer_type = ?1 AND peer_id = ?2 AND app_id = ?3",
+                params![peer_type, peer_id, storage.app_id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(sql_err)
+        })
+        .await
     }
 
     async fn search_messages(&self, query: &str, limit: usize) -> Result<Vec<LocalMessage>> {
-        let query = query.trim();
-        if query.is_empty() || limit == 0 {
-            return Ok(Vec::new());
-        }
+        let query = query.to_owned();
+        self.on_worker(move |storage| {
+            let query = query.as_str();
+            let query = query.trim();
+            if query.is_empty() || limit == 0 {
+                return Ok(Vec::new());
+            }
 
-        let conn = self.conn.lock();
-        let mut stmt = conn
-            .prepare(
-                "SELECT
+            let conn = storage.conn.lock();
+            let mut stmt = conn
+                .prepare(
+                    "SELECT
                     message_id, peer_type, peer_id, from_id_type, from_id, date, message_text,
                     media_type, media_data, reply_to_msg_id, reply_to_peer_id, reply_to_type,
                     fwd_from_data, entities_data, reply_markup_data,
@@ -1234,24 +1398,28 @@ impl UpdatesStorage for RusqliteUpdatesStorage {
                    AND message_text LIKE '%' || ?2 || '%' COLLATE NOCASE
                  ORDER BY date DESC, message_id DESC
                  LIMIT ?3",
-            )
-            .map_err(sql_err)?;
+                )
+                .map_err(sql_err)?;
 
-        let rows = stmt
-            .query_map(
-                params![self.app_id, query, limit as i64],
-                row_to_local_message,
-            )
-            .map_err(sql_err)?;
+            let rows = stmt
+                .query_map(
+                    params![storage.app_id, query, limit as i64],
+                    row_to_local_message,
+                )
+                .map_err(sql_err)?;
 
-        collect_rows(rows)
+            collect_rows(rows)
+        })
+        .await
     }
 
     // 组3: 会话
     async fn upsert_dialog(&self, dialog: &LocalDialog) -> Result<()> {
-        let conn = self.conn.lock();
-        conn.execute(
-            "INSERT INTO dialogs (
+        let dialog = dialog.clone();
+        self.on_worker(move |storage| {
+            let conn = storage.conn.lock();
+            conn.execute(
+                "INSERT INTO dialogs (
                 app_id, peer_type, peer_id, top_message, read_inbox_max, read_outbox_max,
                 unread_count, unread_mentions, unread_reactions, pts, folder_id,
                 ttl_period, has_draft, pinned_order, is_pinned, is_unread_mark,
@@ -1280,31 +1448,33 @@ impl UpdatesStorage for RusqliteUpdatesStorage {
                 notify_mute_until = excluded.notify_mute_until,
                 notify_settings = excluded.notify_settings,
                 updated_at = excluded.updated_at",
-            params![
-                self.app_id,
-                dialog.peer_type,
-                dialog.peer_id,
-                dialog.top_message,
-                dialog.read_inbox_max,
-                dialog.read_outbox_max,
-                dialog.unread_count,
-                dialog.unread_mentions,
-                dialog.unread_reactions,
-                dialog.pts,
-                dialog.folder_id,
-                dialog.ttl_period,
-                bool_to_i32(dialog.has_draft),
-                dialog.pinned_order,
-                bool_to_i32(dialog.is_pinned),
-                bool_to_i32(dialog.is_unread_mark),
-                dialog.notify_mute_until,
-                dialog.notify_settings,
-                dialog.updated_at,
-            ],
-        )
-        .map_err(sql_err)?;
+                params![
+                    storage.app_id,
+                    dialog.peer_type,
+                    dialog.peer_id,
+                    dialog.top_message,
+                    dialog.read_inbox_max,
+                    dialog.read_outbox_max,
+                    dialog.unread_count,
+                    dialog.unread_mentions,
+                    dialog.unread_reactions,
+                    dialog.pts,
+                    dialog.folder_id,
+                    dialog.ttl_period,
+                    bool_to_i32(dialog.has_draft),
+                    dialog.pinned_order,
+                    bool_to_i32(dialog.is_pinned),
+                    bool_to_i32(dialog.is_unread_mark),
+                    dialog.notify_mute_until,
+                    dialog.notify_settings,
+                    dialog.updated_at,
+                ],
+            )
+            .map_err(sql_err)?;
 
-        Ok(())
+            Ok(())
+        })
+        .await
     }
 
     async fn update_dialog_top_message(
@@ -1314,16 +1484,19 @@ impl UpdatesStorage for RusqliteUpdatesStorage {
         top_message: i64,
         date: i64,
     ) -> Result<()> {
-        let conn = self.conn.lock();
-        conn.execute(
-            "UPDATE dialogs
+        self.on_worker(move |storage| {
+            let conn = storage.conn.lock();
+            conn.execute(
+                "UPDATE dialogs
              SET top_message = ?4, updated_at = ?5
              WHERE app_id = ?1 AND peer_type = ?2 AND peer_id = ?3",
-            params![self.app_id, peer_type, peer_id, top_message, date],
-        )
-        .map_err(sql_err)?;
+                params![storage.app_id, peer_type, peer_id, top_message, date],
+            )
+            .map_err(sql_err)?;
 
-        Ok(())
+            Ok(())
+        })
+        .await
     }
 
     async fn update_dialog_read_state(
@@ -1334,49 +1507,55 @@ impl UpdatesStorage for RusqliteUpdatesStorage {
         read_outbox_max: Option<i64>,
         unread_count: Option<i32>,
     ) -> Result<()> {
-        if read_inbox_max.is_none() && read_outbox_max.is_none() && unread_count.is_none() {
-            return Ok(());
-        }
+        self.on_worker(move |storage| {
+            if read_inbox_max.is_none() && read_outbox_max.is_none() && unread_count.is_none() {
+                return Ok(());
+            }
 
-        let conn = self.conn.lock();
-        conn.execute(
-            "UPDATE dialogs
+            let conn = storage.conn.lock();
+            conn.execute(
+                "UPDATE dialogs
              SET
                  read_inbox_max = COALESCE(?4, read_inbox_max),
                  read_outbox_max = COALESCE(?5, read_outbox_max),
                  unread_count = COALESCE(?6, unread_count),
                  updated_at = ?7
              WHERE app_id = ?1 AND peer_type = ?2 AND peer_id = ?3",
-            params![
-                self.app_id,
-                peer_type,
-                peer_id,
-                read_inbox_max,
-                read_outbox_max,
-                unread_count,
-                now_seconds(),
-            ],
-        )
-        .map_err(sql_err)?;
+                params![
+                    storage.app_id,
+                    peer_type,
+                    peer_id,
+                    read_inbox_max,
+                    read_outbox_max,
+                    unread_count,
+                    now_seconds(),
+                ],
+            )
+            .map_err(sql_err)?;
 
-        Ok(())
+            Ok(())
+        })
+        .await
     }
 
     async fn get_dialog(&self, peer_type: i32, peer_id: i64) -> Result<Option<LocalDialog>> {
-        let conn = self.conn.lock();
-        conn.query_row(
-            "SELECT
+        self.on_worker(move |storage| {
+            let conn = storage.conn.lock();
+            conn.query_row(
+                "SELECT
                 app_id, peer_type, peer_id, top_message, read_inbox_max, read_outbox_max,
                 unread_count, unread_mentions, unread_reactions, pts, folder_id,
                 ttl_period, has_draft, pinned_order, is_pinned, is_unread_mark,
                 notify_mute_until, notify_settings, updated_at
              FROM dialogs
              WHERE app_id = ?1 AND peer_type = ?2 AND peer_id = ?3",
-            params![self.app_id, peer_type, peer_id],
-            row_to_local_dialog,
-        )
-        .optional()
-        .map_err(sql_err)
+                params![storage.app_id, peer_type, peer_id],
+                row_to_local_dialog,
+            )
+            .optional()
+            .map_err(sql_err)
+        })
+        .await
     }
 
     async fn get_dialogs(
@@ -1385,10 +1564,11 @@ impl UpdatesStorage for RusqliteUpdatesStorage {
         limit: usize,
         offset: usize,
     ) -> Result<Vec<LocalDialog>> {
-        let conn = self.conn.lock();
-        let mut stmt = conn
-            .prepare(
-                "SELECT
+        self.on_worker(move |storage| {
+            let conn = storage.conn.lock();
+            let mut stmt = conn
+                .prepare(
+                    "SELECT
                     app_id, peer_type, peer_id, top_message, read_inbox_max, read_outbox_max,
                     unread_count, unread_mentions, unread_reactions, pts, folder_id,
                     ttl_period, has_draft, pinned_order, is_pinned, is_unread_mark,
@@ -1397,41 +1577,49 @@ impl UpdatesStorage for RusqliteUpdatesStorage {
                  WHERE app_id = ?1 AND folder_id = ?2
                  ORDER BY pinned_order DESC, updated_at DESC, top_message DESC, peer_type ASC, peer_id ASC
                  LIMIT ?3 OFFSET ?4",
-            )
-            .map_err(sql_err)?;
+                )
+                .map_err(sql_err)?;
 
-        let rows = stmt
-            .query_map(
-                params![self.app_id, folder_id, limit as i64, offset as i64],
-                row_to_local_dialog,
-            )
-            .map_err(sql_err)?;
+            let rows = stmt
+                .query_map(
+                    params![storage.app_id, folder_id, limit as i64, offset as i64],
+                    row_to_local_dialog,
+                )
+                .map_err(sql_err)?;
 
-        collect_rows(rows)
+            collect_rows(rows)
+        })
+        .await
     }
 
     async fn delete_all_dialogs(&self) -> Result<()> {
-        let conn = self.conn.lock();
-        conn.execute(
-            "DELETE FROM dialogs WHERE app_id = ?1",
-            params![self.app_id],
-        )
-        .map_err(sql_err)?;
-        Ok(())
+        self.on_worker(move |storage| {
+            let conn = storage.conn.lock();
+            conn.execute(
+                "DELETE FROM dialogs WHERE app_id = ?1",
+                params![storage.app_id],
+            )
+            .map_err(sql_err)?;
+            Ok(())
+        })
+        .await
     }
 
     // 组4: 用户/群组
     async fn upsert_users(&self, users: &[LocalUser]) -> Result<()> {
-        if users.is_empty() {
-            return Ok(());
-        }
+        let users = users.to_vec();
+        self.on_worker(move |storage| {
+            let users = users.as_slice();
+            if users.is_empty() {
+                return Ok(());
+            }
 
-        let mut conn = self.conn.lock();
-        let tx = conn.savepoint().map_err(sql_err)?;
-        {
-            let mut stmt = tx
-                .prepare(
-                    "INSERT INTO users (
+            let mut conn = storage.conn.lock();
+            let tx = conn.savepoint().map_err(sql_err)?;
+            {
+                let mut stmt = tx
+                    .prepare(
+                        "INSERT INTO users (
                         user_id, access_hash, first_name, last_name, username, phone,
                         photo_id, photo_stripped, status_type, status_expires,
                         is_bot, is_verified, is_premium, is_scam, is_fake,
@@ -1463,166 +1651,191 @@ impl UpdatesStorage for RusqliteUpdatesStorage {
                         raw_data = excluded.raw_data,
                         updated_at = excluded.updated_at,
                         app_id = excluded.app_id",
-                )
-                .map_err(sql_err)?;
+                    )
+                    .map_err(sql_err)?;
 
-            for user in users {
-                let (status_type, status_expires) = user_status_to_db(&user.status);
-                stmt.execute(params![
-                    user.user_id,
-                    user.access_hash,
-                    user.first_name,
-                    user.last_name,
-                    user.username,
-                    user.phone,
-                    user.photo_id,
-                    user.photo_stripped,
-                    status_type,
-                    status_expires,
-                    bool_to_i32(user.is_bot),
-                    bool_to_i32(user.is_verified),
-                    bool_to_i32(user.is_premium),
-                    bool_to_i32(user.is_scam),
-                    bool_to_i32(user.is_fake),
-                    bool_to_i32(user.is_deleted),
-                    bool_to_i32(user.is_restricted),
-                    user.raw_data,
-                    user.updated_at,
-                    self.app_id,
-                ])
-                .map_err(sql_err)?;
+                for user in users {
+                    let (status_type, status_expires) = user_status_to_db(&user.status);
+                    stmt.execute(params![
+                        user.user_id,
+                        user.access_hash,
+                        user.first_name,
+                        user.last_name,
+                        user.username,
+                        user.phone,
+                        user.photo_id,
+                        user.photo_stripped,
+                        status_type,
+                        status_expires,
+                        bool_to_i32(user.is_bot),
+                        bool_to_i32(user.is_verified),
+                        bool_to_i32(user.is_premium),
+                        bool_to_i32(user.is_scam),
+                        bool_to_i32(user.is_fake),
+                        bool_to_i32(user.is_deleted),
+                        bool_to_i32(user.is_restricted),
+                        user.raw_data,
+                        user.updated_at,
+                        storage.app_id,
+                    ])
+                    .map_err(sql_err)?;
+                }
             }
-        }
 
-        tx.commit().map_err(sql_err)?;
-        Ok(())
+            tx.commit().map_err(sql_err)?;
+            Ok(())
+        })
+        .await
     }
 
     async fn get_user(&self, user_id: i64) -> Result<Option<LocalUser>> {
-        let conn = self.conn.lock();
-        conn.query_row(
-            "SELECT
+        self.on_worker(move |storage| {
+            let conn = storage.conn.lock();
+            conn.query_row(
+                "SELECT
                 user_id, access_hash, first_name, last_name, username, phone,
                 photo_id, photo_stripped, status_type, status_expires,
                 is_bot, is_verified, is_premium, is_scam, is_fake,
                 is_deleted, is_restricted, raw_data, updated_at, app_id
              FROM users
              WHERE user_id = ?1 AND app_id = ?2",
-            params![user_id, self.app_id],
-            row_to_local_user,
-        )
-        .optional()
-        .map_err(sql_err)
+                params![user_id, storage.app_id],
+                row_to_local_user,
+            )
+            .optional()
+            .map_err(sql_err)
+        })
+        .await
     }
 
     async fn user_exists(&self, user_id: i64) -> Result<bool> {
-        let conn = self.conn.lock();
-        let exists = conn
-            .query_row(
-                "SELECT EXISTS(SELECT 1 FROM users WHERE user_id = ?1 AND app_id = ?2)",
-                params![user_id, self.app_id],
-                |row| row.get::<_, i32>(0),
-            )
-            .map_err(sql_err)?;
+        self.on_worker(move |storage| {
+            let conn = storage.conn.lock();
+            let exists = conn
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM users WHERE user_id = ?1 AND app_id = ?2)",
+                    params![user_id, storage.app_id],
+                    |row| row.get::<_, i32>(0),
+                )
+                .map_err(sql_err)?;
 
-        Ok(exists != 0)
+            Ok(exists != 0)
+        })
+        .await
     }
 
     async fn upsert_contacts(&self, contacts: &[LocalContact]) -> Result<()> {
-        if contacts.is_empty() {
-            return Ok(());
-        }
+        let contacts = contacts.to_vec();
+        self.on_worker(move |storage| {
+            let contacts = contacts.as_slice();
+            if contacts.is_empty() {
+                return Ok(());
+            }
 
-        let mut conn = self.conn.lock();
-        let tx = conn.savepoint().map_err(sql_err)?;
-        {
-            let mut stmt = tx
-                .prepare(
-                    "INSERT INTO contacts (user_id, is_mutual, is_close_friend, added_at, app_id)
+            let mut conn = storage.conn.lock();
+            let tx = conn.savepoint().map_err(sql_err)?;
+            {
+                let mut stmt = tx
+                    .prepare(
+                        "INSERT INTO contacts (user_id, is_mutual, is_close_friend, added_at, app_id)
                      VALUES (?1, ?2, ?3, ?4, ?5)
                      ON CONFLICT(user_id) DO UPDATE SET
                         is_mutual = excluded.is_mutual,
                         is_close_friend = excluded.is_close_friend,
                         added_at = excluded.added_at,
                         app_id = excluded.app_id",
-                )
-                .map_err(sql_err)?;
+                    )
+                    .map_err(sql_err)?;
 
-            for contact in contacts {
-                stmt.execute(params![
-                    contact.user_id,
-                    bool_to_i32(contact.is_mutual),
-                    bool_to_i32(contact.is_close_friend),
-                    contact.added_at,
-                    self.app_id,
-                ])
-                .map_err(sql_err)?;
+                for contact in contacts {
+                    stmt.execute(params![
+                        contact.user_id,
+                        bool_to_i32(contact.is_mutual),
+                        bool_to_i32(contact.is_close_friend),
+                        contact.added_at,
+                        storage.app_id,
+                    ])
+                    .map_err(sql_err)?;
+                }
             }
-        }
 
-        tx.commit().map_err(sql_err)?;
-        Ok(())
+            tx.commit().map_err(sql_err)?;
+            Ok(())
+        })
+        .await
     }
 
     async fn get_contacts(&self) -> Result<Vec<LocalContact>> {
-        let conn = self.conn.lock();
-        let mut stmt = conn
-            .prepare(
-                "SELECT user_id, is_mutual, is_close_friend, added_at, app_id
+        self.on_worker(move |storage| {
+            let conn = storage.conn.lock();
+            let mut stmt = conn
+                .prepare(
+                    "SELECT user_id, is_mutual, is_close_friend, added_at, app_id
                  FROM contacts
                  WHERE app_id = ?1
                  ORDER BY added_at DESC, user_id ASC",
-            )
-            .map_err(sql_err)?;
+                )
+                .map_err(sql_err)?;
 
-        let rows = stmt
-            .query_map(params![self.app_id], |row| {
-                let is_mutual: i32 = row.get(1)?;
-                let is_close_friend: i32 = row.get(2)?;
-                Ok(LocalContact {
-                    app_id: row.get(4)?,
-                    user_id: row.get(0)?,
-                    is_mutual: is_mutual != 0,
-                    is_close_friend: is_close_friend != 0,
-                    added_at: row.get(3)?,
+            let rows = stmt
+                .query_map(params![storage.app_id], |row| {
+                    let is_mutual: i32 = row.get(1)?;
+                    let is_close_friend: i32 = row.get(2)?;
+                    Ok(LocalContact {
+                        app_id: row.get(4)?,
+                        user_id: row.get(0)?,
+                        is_mutual: is_mutual != 0,
+                        is_close_friend: is_close_friend != 0,
+                        added_at: row.get(3)?,
+                    })
                 })
-            })
-            .map_err(sql_err)?;
+                .map_err(sql_err)?;
 
-        collect_rows(rows)
+            collect_rows(rows)
+        })
+        .await
     }
 
     async fn delete_contact(&self, user_id: i64) -> Result<()> {
-        let conn = self.conn.lock();
-        conn.execute(
-            "DELETE FROM contacts WHERE user_id = ?1 AND app_id = ?2",
-            params![user_id, self.app_id],
-        )
-        .map_err(sql_err)?;
-        Ok(())
+        self.on_worker(move |storage| {
+            let conn = storage.conn.lock();
+            conn.execute(
+                "DELETE FROM contacts WHERE user_id = ?1 AND app_id = ?2",
+                params![user_id, storage.app_id],
+            )
+            .map_err(sql_err)?;
+            Ok(())
+        })
+        .await
     }
 
     async fn clear_contacts(&self) -> Result<()> {
-        let conn = self.conn.lock();
-        conn.execute(
-            "DELETE FROM contacts WHERE app_id = ?1",
-            params![self.app_id],
-        )
-        .map_err(sql_err)?;
-        Ok(())
+        self.on_worker(move |storage| {
+            let conn = storage.conn.lock();
+            conn.execute(
+                "DELETE FROM contacts WHERE app_id = ?1",
+                params![storage.app_id],
+            )
+            .map_err(sql_err)?;
+            Ok(())
+        })
+        .await
     }
 
     async fn upsert_chats(&self, chats: &[LocalChat]) -> Result<()> {
-        if chats.is_empty() {
-            return Ok(());
-        }
+        let chats = chats.to_vec();
+        self.on_worker(move |storage| {
+            let chats = chats.as_slice();
+            if chats.is_empty() {
+                return Ok(());
+            }
 
-        let mut conn = self.conn.lock();
-        let tx = conn.savepoint().map_err(sql_err)?;
-        {
-            let mut stmt = tx
-                .prepare(
-                    "INSERT INTO chats (
+            let mut conn = storage.conn.lock();
+            let tx = conn.savepoint().map_err(sql_err)?;
+            {
+                let mut stmt = tx
+                    .prepare(
+                        "INSERT INTO chats (
                         chat_id, title, photo_id, photo_stripped, participants_count,
                         date, version, is_creator, is_left, is_deactivated,
                         admin_rights, default_banned_rights, raw_data, updated_at, app_id
@@ -1647,39 +1860,42 @@ impl UpdatesStorage for RusqliteUpdatesStorage {
                         raw_data = excluded.raw_data,
                         updated_at = excluded.updated_at,
                         app_id = excluded.app_id",
-                )
-                .map_err(sql_err)?;
+                    )
+                    .map_err(sql_err)?;
 
-            for chat in chats {
-                stmt.execute(params![
-                    chat.chat_id,
-                    chat.title,
-                    chat.photo_id,
-                    chat.photo_stripped,
-                    chat.participants_count,
-                    chat.date,
-                    chat.version,
-                    bool_to_i32(chat.is_creator),
-                    bool_to_i32(chat.is_left),
-                    bool_to_i32(chat.is_deactivated),
-                    chat.admin_rights,
-                    chat.default_banned_rights,
-                    chat.raw_data,
-                    chat.updated_at,
-                    self.app_id,
-                ])
-                .map_err(sql_err)?;
+                for chat in chats {
+                    stmt.execute(params![
+                        chat.chat_id,
+                        chat.title,
+                        chat.photo_id,
+                        chat.photo_stripped,
+                        chat.participants_count,
+                        chat.date,
+                        chat.version,
+                        bool_to_i32(chat.is_creator),
+                        bool_to_i32(chat.is_left),
+                        bool_to_i32(chat.is_deactivated),
+                        chat.admin_rights,
+                        chat.default_banned_rights,
+                        chat.raw_data,
+                        chat.updated_at,
+                        storage.app_id,
+                    ])
+                    .map_err(sql_err)?;
+                }
             }
-        }
 
-        tx.commit().map_err(sql_err)?;
-        Ok(())
+            tx.commit().map_err(sql_err)?;
+            Ok(())
+        })
+        .await
     }
 
     async fn get_chat(&self, chat_id: i64) -> Result<Option<LocalChat>> {
-        let conn = self.conn.lock();
-        conn.query_row(
-            "SELECT
+        self.on_worker(move |storage| {
+            let conn = storage.conn.lock();
+            conn.query_row(
+                "SELECT
                 chat_id,
                 title,
                 photo_id,
@@ -1697,45 +1913,50 @@ impl UpdatesStorage for RusqliteUpdatesStorage {
                 app_id
              FROM chats
              WHERE chat_id = ?1 AND app_id = ?2",
-            params![chat_id, self.app_id],
-            |row| {
-                let is_creator: i32 = row.get(7)?;
-                let is_left: i32 = row.get(8)?;
-                let is_deactivated: i32 = row.get(9)?;
-                Ok(LocalChat {
-                    chat_id: row.get(0)?,
-                    title: row.get(1)?,
-                    photo_id: row.get(2)?,
-                    photo_stripped: row.get(3)?,
-                    participants_count: row.get(4)?,
-                    date: row.get(5)?,
-                    version: row.get(6)?,
-                    is_creator: is_creator != 0,
-                    is_left: is_left != 0,
-                    is_deactivated: is_deactivated != 0,
-                    admin_rights: row.get(10)?,
-                    default_banned_rights: row.get(11)?,
-                    raw_data: row.get(12)?,
-                    updated_at: row.get(13)?,
-                    app_id: row.get(14)?,
-                })
-            },
-        )
-        .optional()
-        .map_err(sql_err)
+                params![chat_id, storage.app_id],
+                |row| {
+                    let is_creator: i32 = row.get(7)?;
+                    let is_left: i32 = row.get(8)?;
+                    let is_deactivated: i32 = row.get(9)?;
+                    Ok(LocalChat {
+                        chat_id: row.get(0)?,
+                        title: row.get(1)?,
+                        photo_id: row.get(2)?,
+                        photo_stripped: row.get(3)?,
+                        participants_count: row.get(4)?,
+                        date: row.get(5)?,
+                        version: row.get(6)?,
+                        is_creator: is_creator != 0,
+                        is_left: is_left != 0,
+                        is_deactivated: is_deactivated != 0,
+                        admin_rights: row.get(10)?,
+                        default_banned_rights: row.get(11)?,
+                        raw_data: row.get(12)?,
+                        updated_at: row.get(13)?,
+                        app_id: row.get(14)?,
+                    })
+                },
+            )
+            .optional()
+            .map_err(sql_err)
+        })
+        .await
     }
 
     async fn upsert_channels(&self, channels: &[LocalChannel]) -> Result<()> {
-        if channels.is_empty() {
-            return Ok(());
-        }
+        let channels = channels.to_vec();
+        self.on_worker(move |storage| {
+            let channels = channels.as_slice();
+            if channels.is_empty() {
+                return Ok(());
+            }
 
-        let mut conn = self.conn.lock();
-        let tx = conn.savepoint().map_err(sql_err)?;
-        {
-            let mut stmt = tx
-                .prepare(
-                    "INSERT INTO channels (
+            let mut conn = storage.conn.lock();
+            let tx = conn.savepoint().map_err(sql_err)?;
+            {
+                let mut stmt = tx
+                    .prepare(
+                        "INSERT INTO channels (
                         channel_id, access_hash, title, username, photo_id, photo_stripped,
                         date, participants_count,
                         is_broadcast, is_megagroup, is_gigagroup, is_forum,
@@ -1773,46 +1994,49 @@ impl UpdatesStorage for RusqliteUpdatesStorage {
                         raw_data = excluded.raw_data,
                         updated_at = excluded.updated_at,
                         app_id = excluded.app_id",
-                )
-                .map_err(sql_err)?;
+                    )
+                    .map_err(sql_err)?;
 
-            for channel in channels {
-                stmt.execute(params![
-                    channel.channel_id,
-                    channel.access_hash,
-                    channel.title,
-                    channel.username,
-                    channel.photo_id,
-                    channel.photo_stripped,
-                    channel.date,
-                    channel.participants_count,
-                    bool_to_i32(channel.is_broadcast),
-                    bool_to_i32(channel.is_megagroup),
-                    bool_to_i32(channel.is_gigagroup),
-                    bool_to_i32(channel.is_forum),
-                    bool_to_i32(channel.is_creator),
-                    bool_to_i32(channel.is_left),
-                    bool_to_i32(channel.is_verified),
-                    bool_to_i32(channel.is_restricted),
-                    channel.admin_rights,
-                    channel.banned_rights,
-                    channel.default_banned_rights,
-                    channel.raw_data,
-                    channel.updated_at,
-                    self.app_id,
-                ])
-                .map_err(sql_err)?;
+                for channel in channels {
+                    stmt.execute(params![
+                        channel.channel_id,
+                        channel.access_hash,
+                        channel.title,
+                        channel.username,
+                        channel.photo_id,
+                        channel.photo_stripped,
+                        channel.date,
+                        channel.participants_count,
+                        bool_to_i32(channel.is_broadcast),
+                        bool_to_i32(channel.is_megagroup),
+                        bool_to_i32(channel.is_gigagroup),
+                        bool_to_i32(channel.is_forum),
+                        bool_to_i32(channel.is_creator),
+                        bool_to_i32(channel.is_left),
+                        bool_to_i32(channel.is_verified),
+                        bool_to_i32(channel.is_restricted),
+                        channel.admin_rights,
+                        channel.banned_rights,
+                        channel.default_banned_rights,
+                        channel.raw_data,
+                        channel.updated_at,
+                        storage.app_id,
+                    ])
+                    .map_err(sql_err)?;
+                }
             }
-        }
 
-        tx.commit().map_err(sql_err)?;
-        Ok(())
+            tx.commit().map_err(sql_err)?;
+            Ok(())
+        })
+        .await
     }
 
     async fn get_channel(&self, channel_id: i64) -> Result<Option<LocalChannel>> {
-        let conn = self.conn.lock();
-        conn.query_row(
-            "SELECT
+        self.on_worker(move |storage| {
+            let conn = storage.conn.lock();
+            conn.query_row(
+                "SELECT
                 channel_id,
                 access_hash,
                 title,
@@ -1837,61 +2061,66 @@ impl UpdatesStorage for RusqliteUpdatesStorage {
                 app_id
              FROM channels
              WHERE channel_id = ?1 AND app_id = ?2",
-            params![channel_id, self.app_id],
-            |row| {
-                let is_broadcast: i32 = row.get(8)?;
-                let is_megagroup: i32 = row.get(9)?;
-                let is_gigagroup: i32 = row.get(10)?;
-                let is_forum: i32 = row.get(11)?;
-                let is_creator: i32 = row.get(12)?;
-                let is_left: i32 = row.get(13)?;
-                let is_verified: i32 = row.get(14)?;
-                let is_restricted: i32 = row.get(15)?;
-                Ok(LocalChannel {
-                    channel_id: row.get(0)?,
-                    access_hash: row.get(1)?,
-                    title: row.get(2)?,
-                    username: row.get(3)?,
-                    photo_id: row.get(4)?,
-                    photo_stripped: row.get(5)?,
-                    date: row.get(6)?,
-                    participants_count: row.get(7)?,
-                    is_broadcast: is_broadcast != 0,
-                    is_megagroup: is_megagroup != 0,
-                    is_gigagroup: is_gigagroup != 0,
-                    is_forum: is_forum != 0,
-                    is_creator: is_creator != 0,
-                    is_left: is_left != 0,
-                    is_verified: is_verified != 0,
-                    is_restricted: is_restricted != 0,
-                    admin_rights: row.get(16)?,
-                    banned_rights: row.get(17)?,
-                    default_banned_rights: row.get(18)?,
-                    raw_data: row.get(19)?,
-                    updated_at: row.get(20)?,
-                    app_id: row.get(21)?,
-                })
-            },
-        )
-        .optional()
-        .map_err(sql_err)
+                params![channel_id, storage.app_id],
+                |row| {
+                    let is_broadcast: i32 = row.get(8)?;
+                    let is_megagroup: i32 = row.get(9)?;
+                    let is_gigagroup: i32 = row.get(10)?;
+                    let is_forum: i32 = row.get(11)?;
+                    let is_creator: i32 = row.get(12)?;
+                    let is_left: i32 = row.get(13)?;
+                    let is_verified: i32 = row.get(14)?;
+                    let is_restricted: i32 = row.get(15)?;
+                    Ok(LocalChannel {
+                        channel_id: row.get(0)?,
+                        access_hash: row.get(1)?,
+                        title: row.get(2)?,
+                        username: row.get(3)?,
+                        photo_id: row.get(4)?,
+                        photo_stripped: row.get(5)?,
+                        date: row.get(6)?,
+                        participants_count: row.get(7)?,
+                        is_broadcast: is_broadcast != 0,
+                        is_megagroup: is_megagroup != 0,
+                        is_gigagroup: is_gigagroup != 0,
+                        is_forum: is_forum != 0,
+                        is_creator: is_creator != 0,
+                        is_left: is_left != 0,
+                        is_verified: is_verified != 0,
+                        is_restricted: is_restricted != 0,
+                        admin_rights: row.get(16)?,
+                        banned_rights: row.get(17)?,
+                        default_banned_rights: row.get(18)?,
+                        raw_data: row.get(19)?,
+                        updated_at: row.get(20)?,
+                        app_id: row.get(21)?,
+                    })
+                },
+            )
+            .optional()
+            .map_err(sql_err)
+        })
+        .await
     }
 
     async fn chat_exists(&self, chat_type: i32, chat_id: i64) -> Result<bool> {
-        let conn = self.conn.lock();
-        let sql = if chat_type == 3 {
-            "SELECT EXISTS(SELECT 1 FROM channels WHERE channel_id = ?1 AND app_id = ?2)"
-        } else {
-            "SELECT EXISTS(SELECT 1 FROM chats WHERE chat_id = ?1 AND app_id = ?2)"
-        };
+        self.on_worker(move |storage| {
+            let conn = storage.conn.lock();
+            let sql = if chat_type == 3 {
+                "SELECT EXISTS(SELECT 1 FROM channels WHERE channel_id = ?1 AND app_id = ?2)"
+            } else {
+                "SELECT EXISTS(SELECT 1 FROM chats WHERE chat_id = ?1 AND app_id = ?2)"
+            };
 
-        let exists = conn
-            .query_row(sql, params![chat_id, self.app_id], |row| {
-                row.get::<_, i32>(0)
-            })
-            .map_err(sql_err)?;
+            let exists = conn
+                .query_row(sql, params![chat_id, storage.app_id], |row| {
+                    row.get::<_, i32>(0)
+                })
+                .map_err(sql_err)?;
 
-        Ok(exists != 0)
+            Ok(exists != 0)
+        })
+        .await
     }
 
     // 组5: 空洞
@@ -1901,29 +2130,31 @@ impl UpdatesStorage for RusqliteUpdatesStorage {
         peer_id: i64,
         top_message_id: i64,
     ) -> Result<()> {
-        if top_message_id <= 1 {
-            return Ok(());
-        }
+        self.on_worker(move |storage| {
+            if top_message_id <= 1 {
+                return Ok(());
+            }
 
-        let has_holes = self.has_holes(peer_type, peer_id).await?;
-        if has_holes {
-            return Ok(());
-        }
+            let conn = storage.conn.lock();
+            conn.execute(
+                "INSERT INTO messages_holes (peer_type, peer_id, hole_start, hole_end, app_id)
+             SELECT ?1, ?2, 1, ?3, ?4
+             WHERE NOT EXISTS (
+                 SELECT 1 FROM messages_holes
+                 WHERE peer_type = ?1 AND peer_id = ?2 AND app_id = ?4
+             )",
+                params![
+                    peer_type,
+                    peer_id,
+                    top_message_id.saturating_sub(1),
+                    storage.app_id
+                ],
+            )
+            .map_err(sql_err)?;
 
-        let conn = self.conn.lock();
-        conn.execute(
-            "INSERT INTO messages_holes (peer_type, peer_id, hole_start, hole_end, app_id)
-             VALUES (?1, ?2, 1, ?3, ?4)",
-            params![
-                peer_type,
-                peer_id,
-                top_message_id.saturating_sub(1),
-                self.app_id
-            ],
-        )
-        .map_err(sql_err)?;
-
-        Ok(())
+            Ok(())
+        })
+        .await
     }
 
     async fn close_holes_in_table(
@@ -1933,9 +2164,12 @@ impl UpdatesStorage for RusqliteUpdatesStorage {
         min_id: i64,
         max_id: i64,
     ) -> Result<()> {
-        let mut holes = self.load_message_holes(peer_type, peer_id)?;
-        close_holes(&mut holes, min_id, max_id);
-        self.replace_message_holes(peer_type, peer_id, &holes)
+        self.on_worker(move |storage| {
+            let mut holes = storage.load_message_holes(peer_type, peer_id)?;
+            close_holes(&mut holes, min_id, max_id);
+            storage.replace_message_holes(peer_type, peer_id, &holes)
+        })
+        .await
     }
 
     async fn close_holes_in_media(
@@ -1946,194 +2180,220 @@ impl UpdatesStorage for RusqliteUpdatesStorage {
         min_id: i64,
         max_id: i64,
     ) -> Result<()> {
-        let mut media_holes = self.load_media_holes(peer_type, peer_id, media_type)?;
-        close_media_holes(&mut media_holes, min_id, max_id);
-        self.replace_media_holes(peer_type, peer_id, media_type, &media_holes)
+        self.on_worker(move |storage| {
+            let mut media_holes = storage.load_media_holes(peer_type, peer_id, media_type)?;
+            close_media_holes(&mut media_holes, min_id, max_id);
+            storage.replace_media_holes(peer_type, peer_id, media_type, &media_holes)
+        })
+        .await
     }
 
     async fn done_holes_in_table(&self, peer_type: i32, peer_id: i64, max_id: i64) -> Result<()> {
-        let holes = self.load_message_holes(peer_type, peer_id)?;
-        let mut next_holes = Vec::with_capacity(holes.len());
+        self.on_worker(move |storage| {
+            let holes = storage.load_message_holes(peer_type, peer_id)?;
+            let mut next_holes = Vec::with_capacity(holes.len());
 
-        for hole in holes {
-            if hole.hole_end <= max_id {
-                continue;
+            for hole in holes {
+                if hole.hole_end <= max_id {
+                    continue;
+                }
+                if hole.hole_start <= max_id {
+                    next_holes.push(MessageHole {
+                        peer_type: hole.peer_type,
+                        peer_id: hole.peer_id,
+                        hole_start: max_id.saturating_add(1),
+                        hole_end: hole.hole_end,
+                    });
+                } else {
+                    next_holes.push(hole);
+                }
             }
-            if hole.hole_start <= max_id {
-                next_holes.push(MessageHole {
-                    peer_type: hole.peer_type,
-                    peer_id: hole.peer_id,
-                    hole_start: max_id.saturating_add(1),
-                    hole_end: hole.hole_end,
-                });
-            } else {
-                next_holes.push(hole);
-            }
-        }
 
-        self.replace_message_holes(peer_type, peer_id, &next_holes)
+            storage.replace_message_holes(peer_type, peer_id, &next_holes)
+        })
+        .await
     }
 
     async fn get_holes(&self, peer_type: i32, peer_id: i64) -> Result<Vec<MessageHole>> {
-        self.load_message_holes(peer_type, peer_id)
+        self.on_worker(move |storage| storage.load_message_holes(peer_type, peer_id))
+            .await
     }
 
     async fn delete_all_holes(&self, peer_type: i32, peer_id: i64) -> Result<()> {
-        let mut conn = self.conn.lock();
-        let tx = conn.savepoint().map_err(sql_err)?;
-        tx.execute(
-            "DELETE FROM messages_holes WHERE peer_type = ?1 AND peer_id = ?2 AND app_id = ?3",
-            params![peer_type, peer_id, self.app_id],
-        )
-        .map_err(sql_err)?;
-        tx.execute(
-            "DELETE FROM media_holes WHERE peer_type = ?1 AND peer_id = ?2 AND app_id = ?3",
-            params![peer_type, peer_id, self.app_id],
-        )
-        .map_err(sql_err)?;
-        tx.commit().map_err(sql_err)?;
-        Ok(())
+        self.on_worker(move |storage| {
+            let mut conn = storage.conn.lock();
+            let tx = conn.savepoint().map_err(sql_err)?;
+            tx.execute(
+                "DELETE FROM messages_holes WHERE peer_type = ?1 AND peer_id = ?2 AND app_id = ?3",
+                params![peer_type, peer_id, storage.app_id],
+            )
+            .map_err(sql_err)?;
+            tx.execute(
+                "DELETE FROM media_holes WHERE peer_type = ?1 AND peer_id = ?2 AND app_id = ?3",
+                params![peer_type, peer_id, storage.app_id],
+            )
+            .map_err(sql_err)?;
+            tx.commit().map_err(sql_err)?;
+            Ok(())
+        })
+        .await
     }
 
     async fn delete_all_holes_global(&self) -> Result<()> {
-        let mut conn = self.conn.lock();
-        let tx = conn.savepoint().map_err(sql_err)?;
-        tx.execute(
-            "DELETE FROM messages_holes WHERE app_id = ?1",
-            params![self.app_id],
-        )
-        .map_err(sql_err)?;
-        tx.execute(
-            "DELETE FROM media_holes WHERE app_id = ?1",
-            params![self.app_id],
-        )
-        .map_err(sql_err)?;
-        tx.execute(
-            "DELETE FROM topic_holes WHERE app_id = ?1",
-            params![self.app_id],
-        )
-        .map_err(sql_err)?;
-        tx.commit().map_err(sql_err)?;
-        Ok(())
+        self.on_worker(move |storage| {
+            let mut conn = storage.conn.lock();
+            let tx = conn.savepoint().map_err(sql_err)?;
+            tx.execute(
+                "DELETE FROM messages_holes WHERE app_id = ?1",
+                params![storage.app_id],
+            )
+            .map_err(sql_err)?;
+            tx.execute(
+                "DELETE FROM media_holes WHERE app_id = ?1",
+                params![storage.app_id],
+            )
+            .map_err(sql_err)?;
+            tx.execute(
+                "DELETE FROM topic_holes WHERE app_id = ?1",
+                params![storage.app_id],
+            )
+            .map_err(sql_err)?;
+            tx.commit().map_err(sql_err)?;
+            Ok(())
+        })
+        .await
     }
 
     async fn has_holes(&self, peer_type: i32, peer_id: i64) -> Result<bool> {
-        let conn = self.conn.lock();
-        let exists = conn
-            .query_row(
-                "SELECT EXISTS(
+        self.on_worker(move |storage| {
+            let conn = storage.conn.lock();
+            let exists = conn
+                .query_row(
+                    "SELECT EXISTS(
                     SELECT 1 FROM messages_holes
                     WHERE peer_type = ?1 AND peer_id = ?2 AND app_id = ?3
                 )",
-                params![peer_type, peer_id, self.app_id],
-                |row| row.get::<_, i32>(0),
-            )
-            .map_err(sql_err)?;
+                    params![peer_type, peer_id, storage.app_id],
+                    |row| row.get::<_, i32>(0),
+                )
+                .map_err(sql_err)?;
 
-        Ok(exists != 0)
+            Ok(exists != 0)
+        })
+        .await
     }
 
     // 组6: 清理 + 队列
     async fn cleanup_for_too_long(&self) -> Result<()> {
-        let mut conn = self.conn.lock();
-        let tx = conn.savepoint().map_err(sql_err)?;
-        tx.execute(
-            "DELETE FROM messages WHERE app_id = ?1",
-            params![self.app_id],
-        )
-        .map_err(sql_err)?;
-        tx.execute(
-            "DELETE FROM dialogs WHERE app_id = ?1",
-            params![self.app_id],
-        )
-        .map_err(sql_err)?;
-        tx.execute(
-            "DELETE FROM channel_pts_state WHERE app_id = ?1",
-            params![self.app_id],
-        )
-        .map_err(sql_err)?;
-        tx.execute(
-            "DELETE FROM messages_holes WHERE app_id = ?1",
-            params![self.app_id],
-        )
-        .map_err(sql_err)?;
-        tx.execute(
-            "DELETE FROM media_holes WHERE app_id = ?1",
-            params![self.app_id],
-        )
-        .map_err(sql_err)?;
-        tx.execute(
-            "DELETE FROM topic_holes WHERE app_id = ?1",
-            params![self.app_id],
-        )
-        .map_err(sql_err)?;
-        tx.execute(
-            "DELETE FROM pending_updates WHERE app_id = ?1",
-            params![self.app_id],
-        )
-        .map_err(sql_err)?;
-        tx.commit().map_err(sql_err)?;
+        self.on_worker(move |storage| {
+            let mut conn = storage.conn.lock();
+            let tx = conn.savepoint().map_err(sql_err)?;
+            tx.execute(
+                "DELETE FROM messages WHERE app_id = ?1",
+                params![storage.app_id],
+            )
+            .map_err(sql_err)?;
+            tx.execute(
+                "DELETE FROM dialogs WHERE app_id = ?1",
+                params![storage.app_id],
+            )
+            .map_err(sql_err)?;
+            tx.execute(
+                "DELETE FROM channel_pts_state WHERE app_id = ?1",
+                params![storage.app_id],
+            )
+            .map_err(sql_err)?;
+            tx.execute(
+                "DELETE FROM messages_holes WHERE app_id = ?1",
+                params![storage.app_id],
+            )
+            .map_err(sql_err)?;
+            tx.execute(
+                "DELETE FROM media_holes WHERE app_id = ?1",
+                params![storage.app_id],
+            )
+            .map_err(sql_err)?;
+            tx.execute(
+                "DELETE FROM topic_holes WHERE app_id = ?1",
+                params![storage.app_id],
+            )
+            .map_err(sql_err)?;
+            tx.execute(
+                "DELETE FROM pending_updates WHERE app_id = ?1",
+                params![storage.app_id],
+            )
+            .map_err(sql_err)?;
+            tx.commit().map_err(sql_err)?;
 
-        Ok(())
+            Ok(())
+        })
+        .await
     }
 
     async fn cleanup_channel_for_too_long(&self, channel_id: i64) -> Result<()> {
-        let mut conn = self.conn.lock();
-        let tx = conn.savepoint().map_err(sql_err)?;
-        tx.execute(
-            "DELETE FROM channel_pts_state WHERE channel_id = ?1 AND app_id = ?2",
-            params![channel_id, self.app_id],
-        )
-        .map_err(sql_err)?;
-        tx.execute(
-            "DELETE FROM messages WHERE peer_type = 3 AND peer_id = ?1 AND app_id = ?2",
-            params![channel_id, self.app_id],
-        )
-        .map_err(sql_err)?;
-        tx.execute(
-            "DELETE FROM dialogs WHERE peer_type = 3 AND peer_id = ?1 AND app_id = ?2",
-            params![channel_id, self.app_id],
-        )
-        .map_err(sql_err)?;
-        tx.execute(
-            "DELETE FROM messages_holes WHERE peer_type = 3 AND peer_id = ?1 AND app_id = ?2",
-            params![channel_id, self.app_id],
-        )
-        .map_err(sql_err)?;
-        tx.execute(
-            "DELETE FROM media_holes WHERE peer_type = 3 AND peer_id = ?1 AND app_id = ?2",
-            params![channel_id, self.app_id],
-        )
-        .map_err(sql_err)?;
-        tx.execute(
-            "DELETE FROM topic_holes WHERE channel_id = ?1 AND app_id = ?2",
-            params![channel_id, self.app_id],
-        )
-        .map_err(sql_err)?;
-        tx.commit().map_err(sql_err)?;
+        self.on_worker(move |storage| {
+            let mut conn = storage.conn.lock();
+            let tx = conn.savepoint().map_err(sql_err)?;
+            tx.execute(
+                "DELETE FROM channel_pts_state WHERE channel_id = ?1 AND app_id = ?2",
+                params![channel_id, storage.app_id],
+            )
+            .map_err(sql_err)?;
+            tx.execute(
+                "DELETE FROM messages WHERE peer_type = 3 AND peer_id = ?1 AND app_id = ?2",
+                params![channel_id, storage.app_id],
+            )
+            .map_err(sql_err)?;
+            tx.execute(
+                "DELETE FROM dialogs WHERE peer_type = 3 AND peer_id = ?1 AND app_id = ?2",
+                params![channel_id, storage.app_id],
+            )
+            .map_err(sql_err)?;
+            tx.execute(
+                "DELETE FROM messages_holes WHERE peer_type = 3 AND peer_id = ?1 AND app_id = ?2",
+                params![channel_id, storage.app_id],
+            )
+            .map_err(sql_err)?;
+            tx.execute(
+                "DELETE FROM media_holes WHERE peer_type = 3 AND peer_id = ?1 AND app_id = ?2",
+                params![channel_id, storage.app_id],
+            )
+            .map_err(sql_err)?;
+            tx.execute(
+                "DELETE FROM topic_holes WHERE channel_id = ?1 AND app_id = ?2",
+                params![channel_id, storage.app_id],
+            )
+            .map_err(sql_err)?;
+            tx.commit().map_err(sql_err)?;
 
-        Ok(())
+            Ok(())
+        })
+        .await
     }
 
     async fn store_pending_update(&self, pending: &PendingUpdate) -> Result<()> {
-        let conn = self.conn.lock();
-        conn.execute(
-            "INSERT INTO pending_updates (
+        let pending = pending.clone();
+        self.on_worker(move |storage| {
+            let conn = storage.conn.lock();
+            conn.execute(
+                "INSERT INTO pending_updates (
                 update_type, sequence_value, channel_id, raw_data, received_at, expires_at, app_id
              ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            params![
-                pending_update_type_name(pending.update_type),
-                pending.sequence_value,
-                pending.channel_id,
-                encode_pending_update_raw(pending),
-                pending.received_at,
-                pending.expires_at,
-                self.app_id,
-            ],
-        )
-        .map_err(sql_err)?;
+                params![
+                    pending_update_type_name(pending.update_type),
+                    pending.sequence_value,
+                    pending.channel_id,
+                    encode_pending_update_raw(&pending),
+                    pending.received_at,
+                    pending.expires_at,
+                    storage.app_id,
+                ],
+            )
+            .map_err(sql_err)?;
 
-        Ok(())
+            Ok(())
+        })
+        .await
     }
 
     async fn drain_applicable_pending_updates(
@@ -2141,73 +2401,81 @@ impl UpdatesStorage for RusqliteUpdatesStorage {
         update_type: &str,
         up_to_seq: i64,
     ) -> Result<Vec<PendingUpdate>> {
-        let mut conn = self.conn.lock();
-        let tx = conn.savepoint().map_err(sql_err)?;
+        let update_type = update_type.to_owned();
+        self.on_worker(move |storage| {
+            let update_type = update_type.as_str();
+            let mut conn = storage.conn.lock();
+            let tx = conn.savepoint().map_err(sql_err)?;
 
-        let mut updates_with_id = Vec::new();
-        {
-            let mut stmt = tx
-                .prepare(
-                    "SELECT id, update_type, sequence_value, channel_id, raw_data, received_at, expires_at
+            let mut updates_with_id = Vec::new();
+            {
+                let mut stmt = tx
+                    .prepare(
+                        "SELECT id, update_type, sequence_value, channel_id, raw_data, received_at, expires_at
                      FROM pending_updates
                      WHERE update_type = ?1 AND sequence_value <= ?2 AND app_id = ?3
                      ORDER BY sequence_value ASC, received_at ASC, id ASC",
-                )
-                .map_err(sql_err)?;
-
-            let rows = stmt
-                .query_map(params![update_type, up_to_seq, self.app_id], |row| {
-                    let id: i64 = row.get(0)?;
-                    let raw_blob: Vec<u8> = row.get(4)?;
-                    let (pts_count, raw_data) = decode_pending_update_raw(&raw_blob);
-                    let update_type =
-                        pending_update_type_from_name(row.get::<_, String>(1)?.as_str())?;
-                    Ok((
-                        id,
-                        PendingUpdate {
-                            update_type,
-                            sequence_value: row.get(2)?,
-                            pts_count,
-                            channel_id: row.get(3)?,
-                            raw_data,
-                            received_at: row.get(5)?,
-                            expires_at: row.get(6)?,
-                        },
-                    ))
-                })
-                .map_err(sql_err)?;
-
-            for row in rows {
-                updates_with_id.push(row.map_err(sql_err)?);
-            }
-        }
-
-        if !updates_with_id.is_empty() {
-            let mut delete_stmt = tx
-                .prepare("DELETE FROM pending_updates WHERE id = ?1 AND app_id = ?2")
-                .map_err(sql_err)?;
-            for (id, _) in &updates_with_id {
-                delete_stmt
-                    .execute(params![id, self.app_id])
+                    )
                     .map_err(sql_err)?;
-            }
-        }
 
-        tx.commit().map_err(sql_err)?;
-        Ok(updates_with_id
-            .into_iter()
-            .map(|(_, update)| update)
-            .collect())
+                let rows = stmt
+                    .query_map(params![update_type, up_to_seq, storage.app_id], |row| {
+                        let id: i64 = row.get(0)?;
+                        let raw_blob: Vec<u8> = row.get(4)?;
+                        let (pts_count, raw_data) = decode_pending_update_raw(&raw_blob);
+                        let update_type =
+                            pending_update_type_from_name(row.get::<_, String>(1)?.as_str())?;
+                        Ok((
+                            id,
+                            PendingUpdate {
+                                update_type,
+                                sequence_value: row.get(2)?,
+                                pts_count,
+                                channel_id: row.get(3)?,
+                                raw_data,
+                                received_at: row.get(5)?,
+                                expires_at: row.get(6)?,
+                            },
+                        ))
+                    })
+                    .map_err(sql_err)?;
+
+                for row in rows {
+                    updates_with_id.push(row.map_err(sql_err)?);
+                }
+            }
+
+            if !updates_with_id.is_empty() {
+                let mut delete_stmt = tx
+                    .prepare("DELETE FROM pending_updates WHERE id = ?1 AND app_id = ?2")
+                    .map_err(sql_err)?;
+                for (id, _) in &updates_with_id {
+                    delete_stmt
+                        .execute(params![id, storage.app_id])
+                        .map_err(sql_err)?;
+                }
+            }
+
+            tx.commit().map_err(sql_err)?;
+            Ok(updates_with_id
+                .into_iter()
+                .map(|(_, update)| update)
+                .collect())
+        })
+        .await
     }
 
     async fn cleanup_expired_pending_updates(&self) -> Result<()> {
-        let conn = self.conn.lock();
-        conn.execute(
-            "DELETE FROM pending_updates WHERE expires_at <= ?1 AND app_id = ?2",
-            params![now_seconds(), self.app_id],
-        )
-        .map_err(sql_err)?;
-        Ok(())
+        self.on_worker(move |storage| {
+            let conn = storage.conn.lock();
+            conn.execute(
+                "DELETE FROM pending_updates WHERE expires_at <= ?1 AND app_id = ?2",
+                params![now_seconds(), storage.app_id],
+            )
+            .map_err(sql_err)?;
+            Ok(())
+        })
+        .await
     }
 
     // 组7: 持久化请求 + 迁移
@@ -2219,124 +2487,147 @@ impl UpdatesStorage for RusqliteUpdatesStorage {
         priority: i32,
         depends_on: Option<i64>,
     ) -> Result<i64> {
-        let conn = self.conn.lock();
-        conn.execute(
-            "INSERT INTO pending_requests (
+        let method_name = method_name.to_owned();
+        let params_data = params_data.to_vec();
+        self.on_worker(move |storage| {
+            let method_name = method_name.as_str();
+            let params_data = params_data.as_slice();
+            let conn = storage.conn.lock();
+            conn.execute(
+                "INSERT INTO pending_requests (
                 method_id, method_name, params_data, created_at,
                 retry_count, max_retries, status, last_error,
                 depends_on, priority, extra_data, app_id
              ) VALUES (?1, ?2, ?3, ?4, 0, 3, ?5, NULL, ?6, ?7, NULL, ?8)",
-            params![
-                method_id,
-                method_name,
-                params_data,
-                now_seconds(),
-                PendingRequestStatus::Pending as i32,
-                depends_on,
-                priority,
-                self.app_id,
-            ],
-        )
-        .map_err(sql_err)?;
+                params![
+                    method_id,
+                    method_name,
+                    params_data,
+                    now_seconds(),
+                    PendingRequestStatus::Pending as i32,
+                    depends_on,
+                    priority,
+                    storage.app_id,
+                ],
+            )
+            .map_err(sql_err)?;
 
-        Ok(conn.last_insert_rowid())
+            Ok(conn.last_insert_rowid())
+        })
+        .await
     }
 
     async fn get_pending_requests(&self) -> Result<Vec<PendingRequest>> {
-        let conn = self.conn.lock();
-        let mut stmt = conn
-            .prepare(
-                "SELECT
+        self.on_worker(move |storage| {
+            let conn = storage.conn.lock();
+            let mut stmt = conn
+                .prepare(
+                    "SELECT
                     local_request_id, method_id, method_name, params_data, created_at,
                     retry_count, max_retries, status, last_error, depends_on, priority, extra_data
                  FROM pending_requests
                  WHERE app_id = ?1
                  ORDER BY priority DESC, created_at ASC, local_request_id ASC",
-            )
-            .map_err(sql_err)?;
+                )
+                .map_err(sql_err)?;
 
-        let rows = stmt
-            .query_map(params![self.app_id], |row| {
-                let status_raw: i32 = row.get(7)?;
-                Ok(PendingRequest {
-                    local_request_id: row.get(0)?,
-                    method_id: row.get(1)?,
-                    method_name: row.get(2)?,
-                    params_data: row.get(3)?,
-                    created_at: row.get(4)?,
-                    retry_count: row.get(5)?,
-                    max_retries: row.get(6)?,
-                    status: pending_request_status_from_i32(status_raw),
-                    last_error: row.get(8)?,
-                    depends_on: row.get(9)?,
-                    priority: row.get(10)?,
-                    extra_data: row.get(11)?,
+            let rows = stmt
+                .query_map(params![storage.app_id], |row| {
+                    let status_raw: i32 = row.get(7)?;
+                    Ok(PendingRequest {
+                        local_request_id: row.get(0)?,
+                        method_id: row.get(1)?,
+                        method_name: row.get(2)?,
+                        params_data: row.get(3)?,
+                        created_at: row.get(4)?,
+                        retry_count: row.get(5)?,
+                        max_retries: row.get(6)?,
+                        status: pending_request_status_from_i32(status_raw),
+                        last_error: row.get(8)?,
+                        depends_on: row.get(9)?,
+                        priority: row.get(10)?,
+                        extra_data: row.get(11)?,
+                    })
                 })
-            })
-            .map_err(sql_err)?;
+                .map_err(sql_err)?;
 
-        collect_rows(rows)
+            collect_rows(rows)
+        })
+        .await
     }
 
     async fn update_pending_status(&self, local_request_id: i64, status: i32) -> Result<()> {
-        let conn = self.conn.lock();
-        if status == PendingRequestStatus::Failed as i32 {
-            conn.execute(
-                "UPDATE pending_requests
+        self.on_worker(move |storage| {
+            let conn = storage.conn.lock();
+            if status == PendingRequestStatus::Failed as i32 {
+                conn.execute(
+                    "UPDATE pending_requests
                  SET status = ?2,
                      retry_count = retry_count + 1
                  WHERE local_request_id = ?1 AND app_id = ?3",
-                params![local_request_id, status, self.app_id],
-            )
-            .map_err(sql_err)?;
-        } else {
-            conn.execute(
-                "UPDATE pending_requests
+                    params![local_request_id, status, storage.app_id],
+                )
+                .map_err(sql_err)?;
+            } else {
+                conn.execute(
+                    "UPDATE pending_requests
                  SET status = ?2
                  WHERE local_request_id = ?1 AND app_id = ?3",
-                params![local_request_id, status, self.app_id],
-            )
-            .map_err(sql_err)?;
-        }
+                    params![local_request_id, status, storage.app_id],
+                )
+                .map_err(sql_err)?;
+            }
 
-        Ok(())
+            Ok(())
+        })
+        .await
     }
 
     async fn reset_sending_requests_to_pending(&self) -> Result<()> {
-        let conn = self.conn.lock();
-        conn.execute(
-            "UPDATE pending_requests
+        self.on_worker(move |storage| {
+            let conn = storage.conn.lock();
+            conn.execute(
+                "UPDATE pending_requests
              SET status = ?1
              WHERE status = ?2 AND app_id = ?3",
-            params![
-                PendingRequestStatus::Pending as i32,
-                PendingRequestStatus::Sending as i32,
-                self.app_id,
-            ],
-        )
-        .map_err(sql_err)?;
+                params![
+                    PendingRequestStatus::Pending as i32,
+                    PendingRequestStatus::Sending as i32,
+                    storage.app_id,
+                ],
+            )
+            .map_err(sql_err)?;
 
-        Ok(())
+            Ok(())
+        })
+        .await
     }
 
     async fn delete_pending_request(&self, local_request_id: i64) -> Result<()> {
-        let conn = self.conn.lock();
-        conn.execute(
-            "DELETE FROM pending_requests WHERE local_request_id = ?1 AND app_id = ?2",
-            params![local_request_id, self.app_id],
-        )
-        .map_err(sql_err)?;
+        self.on_worker(move |storage| {
+            let conn = storage.conn.lock();
+            conn.execute(
+                "DELETE FROM pending_requests WHERE local_request_id = ?1 AND app_id = ?2",
+                params![local_request_id, storage.app_id],
+            )
+            .map_err(sql_err)?;
 
-        Ok(())
+            Ok(())
+        })
+        .await
     }
 
     async fn get_schema_version(&self) -> Result<i32> {
-        let conn = self.conn.lock();
-        current_schema_version(&conn)
+        self.on_worker(move |storage| {
+            let conn = storage.conn.lock();
+            current_schema_version(&conn)
+        })
+        .await
     }
 
     async fn migrate_to_latest(&self) -> Result<()> {
-        self.run_pending_migrations()
+        self.on_worker(move |storage| storage.run_pending_migrations())
+            .await
     }
 
     async fn run_data_retention_cleanup(
@@ -2347,59 +2638,60 @@ impl UpdatesStorage for RusqliteUpdatesStorage {
         now_ts: i64,
         vacuum_interval_secs: i64,
     ) -> Result<UpdatesDataCleanupStats> {
-        let mut conn = self.conn.lock();
-        let mut stats = UpdatesDataCleanupStats::default();
+        self.on_worker(move |storage| {
+            let mut conn = storage.conn.lock();
+            let mut stats = UpdatesDataCleanupStats::default();
 
-        {
-            let tx = conn.savepoint().map_err(sql_err)?;
+            {
+                let tx = conn.savepoint().map_err(sql_err)?;
 
-            if let Some(days) = max_message_age_days {
-                let cutoff = now_ts.saturating_sub(
-                    i64::try_from(days)
-                        .unwrap_or(i64::MAX)
-                        .saturating_mul(24 * 60 * 60),
-                );
-                let deleted = tx
-                    .execute(
-                        "DELETE FROM messages
+                if let Some(days) = max_message_age_days {
+                    let cutoff = now_ts.saturating_sub(
+                        i64::try_from(days)
+                            .unwrap_or(i64::MAX)
+                            .saturating_mul(24 * 60 * 60),
+                    );
+                    let deleted = tx
+                        .execute(
+                            "DELETE FROM messages
                          WHERE is_e2e = 0
                            AND date < ?1
                            AND app_id = ?2",
-                        params![cutoff, self.app_id],
-                    )
-                    .map_err(sql_err)?;
-                stats.deleted_by_age = deleted as u64;
-            }
+                            params![cutoff, storage.app_id],
+                        )
+                        .map_err(sql_err)?;
+                    stats.deleted_by_age = deleted as u64;
+                }
 
-            if let Some(limit_raw) = max_messages_per_dialog {
-                let deleted = if limit_raw == 0 {
-                    tx.execute(
-                        "DELETE FROM messages WHERE is_e2e = 0 AND app_id = ?1",
-                        params![self.app_id],
-                    )
-                    .map_err(sql_err)?
-                } else {
-                    let limit = i64::try_from(limit_raw).unwrap_or(i64::MAX);
-                    let peers = {
-                        let mut stmt = tx
-                            .prepare(
-                                "SELECT DISTINCT peer_type, peer_id
+                if let Some(limit_raw) = max_messages_per_dialog {
+                    let deleted = if limit_raw == 0 {
+                        tx.execute(
+                            "DELETE FROM messages WHERE is_e2e = 0 AND app_id = ?1",
+                            params![storage.app_id],
+                        )
+                        .map_err(sql_err)?
+                    } else {
+                        let limit = i64::try_from(limit_raw).unwrap_or(i64::MAX);
+                        let peers = {
+                            let mut stmt = tx
+                                .prepare(
+                                    "SELECT DISTINCT peer_type, peer_id
                                  FROM messages
                                  WHERE is_e2e = 0 AND app_id = ?1",
-                            )
-                            .map_err(sql_err)?;
-                        let rows = stmt
-                            .query_map(params![self.app_id], |row| {
-                                Ok((row.get::<_, i32>(0)?, row.get::<_, i64>(1)?))
-                            })
-                            .map_err(sql_err)?;
-                        collect_rows(rows)?
-                    };
+                                )
+                                .map_err(sql_err)?;
+                            let rows = stmt
+                                .query_map(params![storage.app_id], |row| {
+                                    Ok((row.get::<_, i32>(0)?, row.get::<_, i64>(1)?))
+                                })
+                                .map_err(sql_err)?;
+                            collect_rows(rows)?
+                        };
 
-                    let mut deleted_total = 0usize;
-                    let mut delete_stmt = tx
-                        .prepare(
-                            "DELETE FROM messages
+                        let mut deleted_total = 0usize;
+                        let mut delete_stmt = tx
+                            .prepare(
+                                "DELETE FROM messages
                              WHERE rowid IN (
                                  SELECT rowid
                                  FROM messages
@@ -2407,31 +2699,31 @@ impl UpdatesStorage for RusqliteUpdatesStorage {
                                  ORDER BY message_id DESC
                                  LIMIT -1 OFFSET ?4
                              )",
-                        )
-                        .map_err(sql_err)?;
-                    for (peer_type, peer_id) in peers {
-                        deleted_total = deleted_total.saturating_add(
-                            delete_stmt
-                                .execute(params![peer_type, peer_id, self.app_id, limit])
-                                .map_err(sql_err)?,
-                        );
-                    }
-                    deleted_total
-                };
-                stats.deleted_by_dialog_cap = deleted as u64;
-            }
+                            )
+                            .map_err(sql_err)?;
+                        for (peer_type, peer_id) in peers {
+                            deleted_total = deleted_total.saturating_add(
+                                delete_stmt
+                                    .execute(params![peer_type, peer_id, storage.app_id, limit])
+                                    .map_err(sql_err)?,
+                            );
+                        }
+                        deleted_total
+                    };
+                    stats.deleted_by_dialog_cap = deleted as u64;
+                }
 
-            if let Some(limit_raw) = max_total_messages {
-                let deleted = if limit_raw == 0 {
-                    tx.execute(
-                        "DELETE FROM messages WHERE is_e2e = 0 AND app_id = ?1",
-                        params![self.app_id],
-                    )
-                    .map_err(sql_err)?
-                } else {
-                    let limit = i64::try_from(limit_raw).unwrap_or(i64::MAX);
-                    tx.execute(
-                        "DELETE FROM messages
+                if let Some(limit_raw) = max_total_messages {
+                    let deleted = if limit_raw == 0 {
+                        tx.execute(
+                            "DELETE FROM messages WHERE is_e2e = 0 AND app_id = ?1",
+                            params![storage.app_id],
+                        )
+                        .map_err(sql_err)?
+                    } else {
+                        let limit = i64::try_from(limit_raw).unwrap_or(i64::MAX);
+                        tx.execute(
+                            "DELETE FROM messages
                          WHERE rowid IN (
                              SELECT rowid
                              FROM messages
@@ -2439,30 +2731,30 @@ impl UpdatesStorage for RusqliteUpdatesStorage {
                              ORDER BY date DESC, message_id DESC
                              LIMIT -1 OFFSET ?2
                          )",
-                        params![self.app_id, limit],
-                    )
-                    .map_err(sql_err)?
-                };
-                stats.deleted_by_total_cap = deleted as u64;
+                            params![storage.app_id, limit],
+                        )
+                        .map_err(sql_err)?
+                    };
+                    stats.deleted_by_total_cap = deleted as u64;
+                }
+
+                tx.commit().map_err(sql_err)?;
             }
 
-            tx.commit().map_err(sql_err)?;
-        }
-
-        let deleted_by_ttl = conn
-            .execute(
-                "DELETE FROM messages
+            let deleted_by_ttl = conn
+                .execute(
+                    "DELETE FROM messages
                  WHERE ttl_period IS NOT NULL
                    AND ttl_period > 0
                    AND date + ttl_period <= ?1
                    AND app_id = ?2",
-                params![now_ts, self.app_id],
-            )
-            .map_err(sql_err)?;
-        stats.deleted_by_ttl = deleted_by_ttl as u64;
+                    params![now_ts, storage.app_id],
+                )
+                .map_err(sql_err)?;
+            stats.deleted_by_ttl = deleted_by_ttl as u64;
 
-        conn.execute(
-            "UPDATE dialogs
+            conn.execute(
+                "UPDATE dialogs
              SET top_message = COALESCE((
                      SELECT MAX(m.message_id)
                      FROM messages m
@@ -2472,48 +2764,56 @@ impl UpdatesStorage for RusqliteUpdatesStorage {
                  ), 0),
                  updated_at = ?1
              WHERE dialogs.app_id = ?2",
-            params![now_seconds(), self.app_id],
-        )
-        .map_err(sql_err)?;
-
-        conn.execute_batch("ANALYZE;").map_err(sql_err)?;
-        let integrity: String = conn
-            .query_row("PRAGMA integrity_check", [], |row| row.get(0))
+                params![now_seconds(), storage.app_id],
+            )
             .map_err(sql_err)?;
-        stats.integrity_ok = integrity.eq_ignore_ascii_case("ok");
 
-        stats.vacuum_executed = vacuum_if_due(&mut conn, now_ts, vacuum_interval_secs.max(0))?;
-        stats.database_size_bytes = database_size_bytes(&conn)?;
-        Ok(stats)
+            conn.execute_batch("ANALYZE;").map_err(sql_err)?;
+            let integrity: String = conn
+                .query_row("PRAGMA integrity_check", [], |row| row.get(0))
+                .map_err(sql_err)?;
+            stats.integrity_ok = integrity.eq_ignore_ascii_case("ok");
+
+            stats.vacuum_executed = vacuum_if_due(&mut conn, now_ts, vacuum_interval_secs.max(0))?;
+            stats.database_size_bytes = database_size_bytes(&conn)?;
+            Ok(stats)
+        })
+        .await
     }
 
     async fn get_database_size_bytes(&self) -> Result<u64> {
-        let conn = self.conn.lock();
-        database_size_bytes(&conn)
+        self.on_worker(move |storage| {
+            let conn = storage.conn.lock();
+            database_size_bytes(&conn)
+        })
+        .await
     }
 
     async fn get_storage_stats(&self) -> Result<UpdatesStorageStats> {
-        let conn = self.conn.lock();
-        let message_count: i64 = conn
-            .query_row(
-                "SELECT COUNT(1) FROM messages WHERE app_id = ?1",
-                params![self.app_id],
-                |row| row.get(0),
-            )
-            .map_err(sql_err)?;
-        let dialog_count: i64 = conn
-            .query_row(
-                "SELECT COUNT(1) FROM dialogs WHERE app_id = ?1",
-                params![self.app_id],
-                |row| row.get(0),
-            )
-            .map_err(sql_err)?;
+        self.on_worker(move |storage| {
+            let conn = storage.conn.lock();
+            let message_count: i64 = conn
+                .query_row(
+                    "SELECT COUNT(1) FROM messages WHERE app_id = ?1",
+                    params![storage.app_id],
+                    |row| row.get(0),
+                )
+                .map_err(sql_err)?;
+            let dialog_count: i64 = conn
+                .query_row(
+                    "SELECT COUNT(1) FROM dialogs WHERE app_id = ?1",
+                    params![storage.app_id],
+                    |row| row.get(0),
+                )
+                .map_err(sql_err)?;
 
-        Ok(UpdatesStorageStats {
-            database_size_bytes: database_size_bytes(&conn)?,
-            message_count: message_count.max(0) as u64,
-            dialog_count: dialog_count.max(0) as u64,
+            Ok(UpdatesStorageStats {
+                database_size_bytes: database_size_bytes(&conn)?,
+                message_count: message_count.max(0) as u64,
+                dialog_count: dialog_count.max(0) as u64,
+            })
         })
+        .await
     }
 }
 
@@ -3014,6 +3314,47 @@ mod tests {
         let storage = RusqliteUpdatesStorage::open(db_path.to_str().expect("db path utf-8"))
             .expect("open db");
         (dir, storage)
+    }
+
+    /// A database writer on another connection must not stop the current-thread executor.
+    #[tokio::test]
+    async fn should_yield_during_scoped_sqlite_cursor_write() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("updates.db");
+        let storage = RusqliteUpdatesStorage::open_with_app_id(path.to_str().unwrap(), 91).unwrap();
+        let scope = crate::wire2_config::EnvelopeSyncScope {
+            app_id: 91,
+            account_ref: "account:123".into(),
+            device_ref: "device:1".into(),
+        };
+        let state = LocalUpdatesState {
+            app_id: 91,
+            pts: (1_i64 << 53) + 1,
+            ..Default::default()
+        };
+
+        let writer = rusqlite::Connection::open(path).unwrap();
+        writer.execute_batch("BEGIN IMMEDIATE").unwrap();
+        let (release, wait) = std::sync::mpsc::channel();
+        let holder = std::thread::spawn(move || {
+            let _ = wait.recv_timeout(std::time::Duration::from_secs(2));
+            writer.execute_batch("ROLLBACK").unwrap();
+        });
+
+        let mut save = std::pin::pin!(storage.save_envelope_sync_state(&scope, &state));
+        tokio::select! {
+            biased;
+            result = &mut save => panic!("cursor write finished before the executor could yield: {result:?}"),
+            _ = tokio::task::yield_now() => release.send(()).unwrap(),
+        }
+        save.await.unwrap();
+        holder.join().unwrap();
+        let restored = storage
+            .get_envelope_sync_state(&scope)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(restored.pts, state.pts);
     }
 
     #[tokio::test]

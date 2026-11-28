@@ -51,6 +51,7 @@
   - 原生 `file_manager::FileManager` 的缓存和 Redb 路径已移出异步执行线程。分片写入与检查点一起完成，验收覆盖磁盘等待、失败清理和复用续传。同名的高层 `file::FileManager`、IM 专用 SQLite 及 WASM 分块继续跟踪。 [回归记录](../../../docs/bugfix/BugFix-20261129-native-file-cache-workers.md)
   - 高层 `file::FileManager` 原生缓存索引、导入、对账、清理及临时明文使用阻塞线程，真实 SQLite 独占锁验证等待时让出执行器。下载到路径和媒体编解码调用、IM 专用 SQLite 及 WASM 分块继续跟踪。 [回归记录](../../../docs/bugfix/BugFix-20261129-file-cache-index-workers.md)
   - 高层 SDK 下载到路径的写入、检查点及取消清理已使用阻塞线程。回环验证多分片、旧版检查点、范围校验和暂停续传。原生媒体编解码、IM 专用 SQLite 及 WASM 分块继续跟踪。 [回归记录](../../../docs/bugfix/BugFix-20261129-native-path-download-resume.md)
+  - IM SQLite 连接初始化、迁移及独立消息、状态、游标与维护操作已移到阻塞线程。真实 SQLite 写锁验证单线程等待让出和 64 位游标恢复。原生 IM 批量事务、媒体编解码和 WASM 分块继续跟踪。 [回归记录](../../../docs/bugfix/BugFix-20261129-im-sqlite-workers.md)
 - [ ] 3.7 `shutdown` 5 秒有界等待并把未完成上传写回持久队列；验证 `should_persist_pending_uploads_when_shutdown` 通过
 - [ ] 3.8 CI 门禁：`grep -R "block_on" sdk/core/src sdk/bindings-*/src` 零命中，命中即失败；验证故意引入 `block_on` 的测试 PR 被拦截
 - [ ] 3.9 debug 构建禁止线程同步等待断言、release 返回 9030；验证 `should_return_9030_when_sync_wait_on_main_thread`（release）通过
