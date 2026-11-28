@@ -72,8 +72,8 @@ public final class MpWebmEmojiPlayerView: UIImageView {
         maxFrames: UInt32 = 120,
         fallbackFrameIntervalMs: UInt32 = 33,
         autoplay: Bool = false
-    ) throws -> MpWebmEmojiFrameSequence {
-        try playerController.loadFromFileManager(
+    ) async throws -> MpWebmEmojiFrameSequence {
+        try await playerController.loadFromFileManager(
             fileManager,
             fileId: fileId,
             maxFrames: maxFrames,

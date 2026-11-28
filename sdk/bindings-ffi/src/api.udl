@@ -1295,26 +1295,26 @@ interface FileManager {
         ProgressListener? progress_listener
     );
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     string import_local_media_file(
         string local_path,
         string? file_id_hint
     );
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     string probe_cached_media_json(string file_id);
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     string decode_cached_webm_first_frame_png(string file_id);
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     string decode_cached_webm_frame_sequence_json(
         string file_id,
         u32 max_frames,
         u32 fallback_frame_interval_ms
     );
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     string decode_cached_webm_rgba_frame_sequence_json(
         string file_id,
         u32 max_frames,

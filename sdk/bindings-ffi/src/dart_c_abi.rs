@@ -2811,7 +2811,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_file_manager_probe_cached_media_json(
         Ok(value) => value,
         Err(code) => return code,
     };
-    match manager.probe_cached_media_json(file_id) {
+    match futures::executor::block_on(manager.probe_cached_media_json(file_id)) {
         Ok(value) => write_c_string(value, result),
         Err(error) => map_error(error),
     }
@@ -3214,7 +3214,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_file_manager_decode_cached_webm_first_frame_
         Ok(value) => value,
         Err(code) => return code,
     };
-    match manager.decode_cached_webm_first_frame_png(file_id) {
+    match futures::executor::block_on(manager.decode_cached_webm_first_frame_png(file_id)) {
         Ok(value) => write_c_string(value, result),
         Err(error) => map_error(error),
     }
@@ -3236,11 +3236,11 @@ pub unsafe extern "C" fn mp_sdk_ffi_file_manager_decode_cached_webm_frame_sequen
         Ok(value) => value,
         Err(code) => return code,
     };
-    match manager.decode_cached_webm_frame_sequence_json(
+    match futures::executor::block_on(manager.decode_cached_webm_frame_sequence_json(
         file_id,
         max_frames,
         fallback_frame_interval_ms,
-    ) {
+    )) {
         Ok(value) => write_c_string(value, result),
         Err(error) => map_error(error),
     }

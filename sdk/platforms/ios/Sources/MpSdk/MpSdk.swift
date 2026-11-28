@@ -2513,11 +2513,11 @@ public protocol FileManagerProtocol : AnyObject {
     
     func cropCachedImage(fileId: String, targetWidth: UInt32, targetHeight: UInt32) async throws  -> String
     
-    func decodeCachedWebmFirstFramePng(fileId: String) throws  -> String
+    func decodeCachedWebmFirstFramePng(fileId: String) async throws  -> String
     
-    func decodeCachedWebmFrameSequenceJson(fileId: String, maxFrames: UInt32, fallbackFrameIntervalMs: UInt32) throws  -> String
+    func decodeCachedWebmFrameSequenceJson(fileId: String, maxFrames: UInt32, fallbackFrameIntervalMs: UInt32) async throws  -> String
     
-    func decodeCachedWebmRgbaFrameSequenceJson(fileId: String, maxFrames: UInt32, fallbackFrameIntervalMs: UInt32) throws  -> String
+    func decodeCachedWebmRgbaFrameSequenceJson(fileId: String, maxFrames: UInt32, fallbackFrameIntervalMs: UInt32) async throws  -> String
     
     func deleteMultipleFiles(fileIds: [String]) async throws
     
@@ -2597,7 +2597,7 @@ public protocol FileManagerProtocol : AnyObject {
     
     func getTransferTask(taskId: String) async throws  -> FileTransferTask
     
-    func importLocalMediaFile(localPath: String, fileIdHint: String?) throws  -> String
+    func importLocalMediaFile(localPath: String, fileIdHint: String?) async throws  -> String
     
     func isFileSynced(fileId: String) async  -> Bool
     
@@ -2635,7 +2635,7 @@ public protocol FileManagerProtocol : AnyObject {
     
     func probeCachedFileJson(fileId: String, variantJson: String?) async throws  -> String
     
-    func probeCachedMediaJson(fileId: String) throws  -> String
+    func probeCachedMediaJson(fileId: String) async throws  -> String
     
     func reconcileCacheIndexJson() async throws  -> String
     
@@ -2901,32 +2901,55 @@ open func cropCachedImage(fileId: String, targetWidth: UInt32, targetHeight: UIn
         )
 }
     
-open func decodeCachedWebmFirstFramePng(fileId: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_filemanager_decode_cached_webm_first_frame_png(self.uniffiClonePointer(),
-        FfiConverterString.lower(fileId),$0
-    )
-})
+open func decodeCachedWebmFirstFramePng(fileId: String)async throws  -> String {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_filemanager_decode_cached_webm_first_frame_png(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(fileId)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterString.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
-open func decodeCachedWebmFrameSequenceJson(fileId: String, maxFrames: UInt32, fallbackFrameIntervalMs: UInt32)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_filemanager_decode_cached_webm_frame_sequence_json(self.uniffiClonePointer(),
-        FfiConverterString.lower(fileId),
-        FfiConverterUInt32.lower(maxFrames),
-        FfiConverterUInt32.lower(fallbackFrameIntervalMs),$0
-    )
-})
+open func decodeCachedWebmFrameSequenceJson(fileId: String, maxFrames: UInt32, fallbackFrameIntervalMs: UInt32)async throws  -> String {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_filemanager_decode_cached_webm_frame_sequence_json(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(fileId),FfiConverterUInt32.lower(maxFrames),FfiConverterUInt32.lower(fallbackFrameIntervalMs)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterString.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
-open func decodeCachedWebmRgbaFrameSequenceJson(fileId: String, maxFrames: UInt32, fallbackFrameIntervalMs: UInt32)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_filemanager_decode_cached_webm_rgba_frame_sequence_json(self.uniffiClonePointer(),
-        FfiConverterString.lower(fileId),
-        FfiConverterUInt32.lower(maxFrames),
-        FfiConverterUInt32.lower(fallbackFrameIntervalMs),$0
-    )
-})
+open func decodeCachedWebmRgbaFrameSequenceJson(fileId: String, maxFrames: UInt32, fallbackFrameIntervalMs: UInt32)async throws  -> String {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_filemanager_decode_cached_webm_rgba_frame_sequence_json(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(fileId),FfiConverterUInt32.lower(maxFrames),FfiConverterUInt32.lower(fallbackFrameIntervalMs)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterString.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
 open func deleteMultipleFiles(fileIds: [String])async throws  {
@@ -3547,13 +3570,21 @@ open func getTransferTask(taskId: String)async throws  -> FileTransferTask {
         )
 }
     
-open func importLocalMediaFile(localPath: String, fileIdHint: String?)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_filemanager_import_local_media_file(self.uniffiClonePointer(),
-        FfiConverterString.lower(localPath),
-        FfiConverterOptionString.lower(fileIdHint),$0
-    )
-})
+open func importLocalMediaFile(localPath: String, fileIdHint: String?)async throws  -> String {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_filemanager_import_local_media_file(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(localPath),FfiConverterOptionString.lower(fileIdHint)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterString.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
 open func isFileSynced(fileId: String)async  -> Bool {
@@ -3854,12 +3885,21 @@ open func probeCachedFileJson(fileId: String, variantJson: String?)async throws 
         )
 }
     
-open func probeCachedMediaJson(fileId: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_filemanager_probe_cached_media_json(self.uniffiClonePointer(),
-        FfiConverterString.lower(fileId),$0
-    )
-})
+open func probeCachedMediaJson(fileId: String)async throws  -> String {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_filemanager_probe_cached_media_json(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(fileId)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterString.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
 open func reconcileCacheIndexJson()async throws  -> String {
@@ -14583,13 +14623,13 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_filemanager_crop_cached_image() != 34616) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_decode_cached_webm_first_frame_png() != 10057) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_decode_cached_webm_first_frame_png() != 42269) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_decode_cached_webm_frame_sequence_json() != 53560) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_decode_cached_webm_frame_sequence_json() != 52954) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_decode_cached_webm_rgba_frame_sequence_json() != 61939) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_decode_cached_webm_rgba_frame_sequence_json() != 28554) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_filemanager_delete_multiple_files() != 28944) {
@@ -14709,7 +14749,7 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_filemanager_get_transfer_task() != 24154) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_import_local_media_file() != 29869) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_import_local_media_file() != 33633) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_filemanager_is_file_synced() != 36624) {
@@ -14766,7 +14806,7 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_filemanager_probe_cached_file_json() != 14661) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_probe_cached_media_json() != 26633) {
+    if (uniffi_mp_sdk_ffi_checksum_method_filemanager_probe_cached_media_json() != 24571) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_filemanager_reconcile_cache_index_json() != 46270) {

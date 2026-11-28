@@ -957,7 +957,7 @@ class SDKViewModel: ObservableObject {
         return url
     }
 
-    func loadBundledWebmEmoji() {
+    func loadBundledWebmEmoji() async {
         guard !isLoadingWebmEmoji else {
             webmEmojiStatus = "WebM custom emoji is already loading"
             return
@@ -971,46 +971,38 @@ class SDKViewModel: ObservableObject {
             return
         }
 
+        isLoadingWebmEmoji = true
+        defer { isLoadingWebmEmoji = false }
         do {
             let fileManager = try ensureWebmDemoFileManager()
             let capabilities = try webmEmojiPlayerController.requireWebmVp9Decoder(fileManager)
             webmEmojiStatus = "FFmpeg media engine ready: \(capabilities.engine)"
-            isLoadingWebmEmoji = true
             webmEmojiRenderedFrameCounter = 0
             webmEmojiRenderedFrames = 0
             lastWebmStatusFrameTime = .distantPast
-            let fileId = try fileManager.importLocalMediaFile(
+            let fileId = try await fileManager.importLocalMediaFile(
                 localPath: url.path,
                 fileIdHint: "ios-demo-webm-custom-emoji"
             )
             webmEmojiPlayerController.setVisible(true)
             webmEmojiStatus = "Imported WebM custom emoji via SDK: \(fileId)"
-            webmEmojiPlayerController.loadFromFileManagerAsync(
+            let sequence = try await webmEmojiPlayerController.loadFromFileManager(
                 fileManager,
                 fileId: fileId,
                 maxFrames: 120,
                 fallbackFrameIntervalMs: 33,
                 autoplay: true
-            ) { [weak self] result in
-                guard let self else { return }
-                self.isLoadingWebmEmoji = false
-                switch result {
-                case let .success(sequence):
-                    self.webmEmojiRenderedFrames = max(self.webmEmojiRenderedFrames, self.webmEmojiRenderedFrameCounter)
-                    self.webmEmojiStatus = "Playing WebM custom emoji via SDK: \(sequence.frames.count) frames"
-                case let .failure(error):
-                    self.webmEmojiStatus = "WebM SDK frame playback failed: \(error.localizedDescription)"
-                }
-            }
+            )
+            webmEmojiRenderedFrames = max(webmEmojiRenderedFrames, webmEmojiRenderedFrameCounter)
+            webmEmojiStatus = "Playing WebM custom emoji via SDK: \(sequence.frames.count) frames"
         } catch {
-            isLoadingWebmEmoji = false
             webmEmojiStatus = "WebM SDK frame playback failed: \(error.localizedDescription)"
         }
     }
 
-    func playWebmEmoji() {
+    func playWebmEmoji() async {
         guard webmEmojiPlayerController.isFrameSequenceLoaded else {
-            loadBundledWebmEmoji()
+            await loadBundledWebmEmoji()
             return
         }
         webmEmojiPlayerController.setVisible(true)
@@ -1246,7 +1238,7 @@ class SDKViewModel: ObservableObject {
         let error: String?
     }
 
-    private struct MediaSmokeRecord: Codable {
+    private struct MediaSmokeRecord: Codable, Sendable {
         let mode: String
         let status: String
         let frameCount: Int?
@@ -1506,13 +1498,12 @@ class SDKViewModel: ObservableObject {
         if fileManager == nil {
             initializeSDK()
         }
+        let tgsUrl = demoResourceUrl(forResource: "20", withExtension: "tgs", subdirectory: "animation_emoji")
         DispatchQueue.global(qos: .utility).async {
-            let records = [
-                self.runTgsSmokeBlocking(),
-                self.runWebmSmokeBlocking(),
-            ]
-            self.writeMediaSmokeRecords(records)
-            DispatchQueue.main.async {
+            let tgs = Self.runTgsSmokeBlocking(url: tgsUrl)
+            Task { @MainActor in
+                let webm = await self.runWebmSmoke()
+                self.writeMediaSmokeRecords([tgs, webm])
                 self.animationStatus = "Example media smoke finished"
                 self.webmEmojiStatus = "Example media smoke finished"
             }
@@ -1523,8 +1514,9 @@ class SDKViewModel: ObservableObject {
         guard ProcessInfo.processInfo.arguments.contains("--run-webm-demo-smoke") else {
             return
         }
-        loadBundledWebmEmoji()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+        Task {
+            await loadBundledWebmEmoji()
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
             self.writeWebmDemoSmokeRecord(
                 WebmDemoSmokeRecord(
                     mode: "webm-demo-ui-path",
@@ -1537,8 +1529,8 @@ class SDKViewModel: ObservableObject {
         }
     }
 
-    private func runTgsSmokeBlocking() -> MediaSmokeRecord {
-        guard let url = demoResourceUrl(forResource: "20", withExtension: "tgs", subdirectory: "animation_emoji") else {
+    private nonisolated static func runTgsSmokeBlocking(url: URL?) -> MediaSmokeRecord {
+        guard let url else {
             return MediaSmokeRecord(mode: "tgs", status: "failed", frameCount: nil, renderedFrames: nil, rendererBackend: nil, error: "missing_fixture")
         }
         do {
@@ -1565,7 +1557,7 @@ class SDKViewModel: ObservableObject {
         }
     }
 
-    private func runWebmSmokeBlocking() -> MediaSmokeRecord {
+    private func runWebmSmoke() async -> MediaSmokeRecord {
         guard let url = demoResourceUrl(forResource: "WEBM_AgADLT8AAgiT0Uk", withExtension: "webm", subdirectory: "animation_emoji") else {
             return MediaSmokeRecord(mode: "webm", status: "failed", frameCount: nil, renderedFrames: nil, rendererBackend: nil, error: "missing_fixture")
         }
@@ -1579,35 +1571,18 @@ class SDKViewModel: ObservableObject {
                 mediaFileManager = try MpSdk.FileManager(fileClient: fileClient)
             }
             let controller = MpWebmEmojiPlayerController()
+            defer { controller.release() }
             var renderedFrames = 0
             controller.onFrame = { _, _ in renderedFrames += 1 }
-            let fileId = try mediaFileManager.importLocalMediaFile(localPath: url.path, fileIdHint: "ios-smoke-webm-custom-emoji")
-            let sequence = try controller.loadFromFileManager(mediaFileManager, fileId: fileId, maxFrames: 8, fallbackFrameIntervalMs: 33, autoplay: false)
-            runWebmPlaybackSmokeOnMain(controller)
+            let fileId = try await mediaFileManager.importLocalMediaFile(localPath: url.path, fileIdHint: "ios-smoke-webm-custom-emoji")
+            let sequence = try await controller.loadFromFileManager(mediaFileManager, fileId: fileId, maxFrames: 8, fallbackFrameIntervalMs: 33, autoplay: false)
+            controller.setVisible(true)
+            controller.play()
+            try await Task.sleep(nanoseconds: 350_000_000)
             return MediaSmokeRecord(mode: "webm", status: "completed", frameCount: sequence.frames.count, renderedFrames: renderedFrames, rendererBackend: nil, error: nil)
         } catch {
             return MediaSmokeRecord(mode: "webm", status: "failed", frameCount: nil, renderedFrames: 0, rendererBackend: nil, error: error.localizedDescription)
         }
-    }
-
-    private func runWebmPlaybackSmokeOnMain(_ controller: MpWebmEmojiPlayerController) {
-        if Thread.isMainThread {
-            controller.setVisible(true)
-            controller.play()
-            RunLoop.current.run(until: Date().addingTimeInterval(0.35))
-            controller.release()
-            return
-        }
-
-        let semaphore = DispatchSemaphore(value: 0)
-        DispatchQueue.main.async {
-            controller.setVisible(true)
-            controller.play()
-            RunLoop.current.run(until: Date().addingTimeInterval(0.35))
-            controller.release()
-            semaphore.signal()
-        }
-        _ = semaphore.wait(timeout: .now() + 2)
     }
 
     private func writeMediaSmokeRecords(_ records: [MediaSmokeRecord]) {

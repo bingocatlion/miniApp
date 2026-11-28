@@ -8,6 +8,9 @@ import co.mp.sdk.FileManager
 import java.io.Closeable
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 class MpWebmEmojiPlayerController : Closeable {
     var onFrame: ((Bitmap, Int) -> Unit)? = null
@@ -21,6 +24,7 @@ class MpWebmEmojiPlayerController : Closeable {
     private var currentFrameIndex = 0
     private var accumulatedMs = 0L
     private var lastFrameNanos = 0L
+    private var loadGeneration = 0L
 
     fun addFrameListener(listener: (Bitmap, Int) -> Unit): Closeable {
         frameListeners.add(listener)
@@ -28,6 +32,12 @@ class MpWebmEmojiPlayerController : Closeable {
     }
 
     fun loadFrameSequence(manifestJson: String, autoplay: Boolean = false): MpWebmEmojiFrameSequence {
+        loadGeneration += 1
+        return installFrameSequence(manifestJson, autoplay)
+    }
+
+    /** Installs a manifest after the caller has verified its load generation. */
+    private fun installFrameSequence(manifestJson: String, autoplay: Boolean): MpWebmEmojiFrameSequence {
         playing = false
         frameCallback?.let { Choreographer.getInstance().removeFrameCallback(it) }
         frameCallback = null
@@ -45,13 +55,15 @@ class MpWebmEmojiPlayerController : Closeable {
         return parsed
     }
 
-    fun loadFromFileManager(
+    /** Awaits native decoding before updating playback on the calling UI dispatcher. */
+    suspend fun loadFromFileManager(
         fileManager: FileManager,
         fileId: String,
         maxFrames: UInt = 120u,
         fallbackFrameIntervalMs: UInt = 33u,
         autoplay: Boolean = false,
     ): MpWebmEmojiFrameSequence {
+        val generation = ++loadGeneration
         requireWebmVp9Decoder(fileManager)
         return try {
             val manifest = fileManager.decodeCachedWebmRgbaFrameSequenceJson(
@@ -59,16 +71,27 @@ class MpWebmEmojiPlayerController : Closeable {
                 maxFrames = maxFrames,
                 fallbackFrameIntervalMs = fallbackFrameIntervalMs,
             )
-            loadFrameSequence(manifest, autoplay)
+            checkCurrentLoad(generation)
+            installFrameSequence(manifest, autoplay)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (t: Throwable) {
+            checkCurrentLoad(generation)
             status("RGBA WebM frame sequence unavailable, falling back to PNG: ${t.message}")
             val manifest = fileManager.decodeCachedWebmFrameSequenceJson(
                 fileId = fileId,
                 maxFrames = maxFrames,
                 fallbackFrameIntervalMs = fallbackFrameIntervalMs,
             )
-            loadFrameSequence(manifest, autoplay)
+            checkCurrentLoad(generation)
+            installFrameSequence(manifest, autoplay)
         }
+    }
+
+    /** Prevents obsolete native results from replacing a newer frame sequence. */
+    private suspend fun checkCurrentLoad(generation: Long) {
+        currentCoroutineContext().ensureActive()
+        if (generation != loadGeneration) throw CancellationException("WebM load was superseded")
     }
 
     fun requireWebmVp9Decoder(fileManager: FileManager): MpMediaEngineCapabilities {
@@ -115,6 +138,7 @@ class MpWebmEmojiPlayerController : Closeable {
     }
 
     override fun close() {
+        loadGeneration += 1
         frameCallback?.let { Choreographer.getInstance().removeFrameCallback(it) }
         frameCallback = null
         sequence = null

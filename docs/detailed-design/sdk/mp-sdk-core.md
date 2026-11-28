@@ -354,6 +354,8 @@ UniFFI `FileManager` 的队列变更在实例上执行完整的持久化步骤�
 
 媒体任务和合成任务可以异步等待终态。调用方停止等待后，已接收的任务继续记录结果。可在另一协程中按状态查询任务，并用任务 ID 请求取消运行中的作业。Swift 使用 `try await fileManager.enqueueMediaTaskJson(requestJson: request)`，Kotlin 在协程里调用 `enqueueMediaTaskJson(request)`。
 
+导入本地媒体、探测媒体及解码 WebM 首帧、PNG 或 RGBA 序列均可异步等待。SDK 解码在缓存线程上完成，Swift 播放器从后台准备首帧，再在主线程显示当前加载结果。Kotlin 播放器由 UI 协程调用。Swift 示例使用 `try await player.loadFromFileManager(fileManager, fileId: id, autoplay: true)`。
+
 ## 8. 凭据提供者与命名空间
 
 ```rust

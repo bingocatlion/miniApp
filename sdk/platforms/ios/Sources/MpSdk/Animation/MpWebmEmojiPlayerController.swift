@@ -151,13 +151,8 @@ public final class MpWebmEmojiPlayerController {
   public func loadFrameSequence(manifestJson: String, autoplay: Bool = false) throws
     -> MpWebmEmojiFrameSequence
   {
-    playing = false
-    displayTicker?.invalidate()
-    displayTicker = nil
-    sequence = nil
-    currentFrameIndex = 0
-    accumulatedMs = 0
-    lastTimestamp = 0
+    _ = nextGeneration()
+    resetPlaybackState()
 
     let parsed = try MpWebmEmojiFrameSequence.fromJson(manifestJson)
     guard !parsed.frames.isEmpty else {
@@ -173,6 +168,8 @@ public final class MpWebmEmojiPlayerController {
     return parsed
   }
 
+  /// Decodes WebM off the UI thread and installs the first frame on the main actor.
+  @MainActor
   @discardableResult
   public func loadFromFileManager(
     _ fileManager: FileManager,
@@ -180,27 +177,20 @@ public final class MpWebmEmojiPlayerController {
     maxFrames: UInt32 = 120,
     fallbackFrameIntervalMs: UInt32 = 33,
     autoplay: Bool = false
-  ) throws -> MpWebmEmojiFrameSequence {
-    try requireWebmVp9Decoder(fileManager)
-    do {
-      let manifest = try fileManager.decodeCachedWebmRgbaFrameSequenceJson(
-        fileId: fileId,
-        maxFrames: maxFrames,
-        fallbackFrameIntervalMs: fallbackFrameIntervalMs
-      )
-      return try loadFrameSequence(manifestJson: manifest, autoplay: autoplay)
-    } catch {
-      onStatusChanged?(
-        "RGBA WebM frame sequence unavailable, falling back to PNG: \(error.localizedDescription)")
-      let manifest = try fileManager.decodeCachedWebmFrameSequenceJson(
-        fileId: fileId,
-        maxFrames: maxFrames,
-        fallbackFrameIntervalMs: fallbackFrameIntervalMs
-      )
-      return try loadFrameSequence(manifestJson: manifest, autoplay: autoplay)
-    }
+  ) async throws -> MpWebmEmojiFrameSequence {
+    let generation = beginLoadingFrames()
+    return try await loadDecodedFrames(
+      fileManager,
+      fileId: fileId,
+      maxFrames: maxFrames,
+      fallbackFrameIntervalMs: fallbackFrameIntervalMs,
+      autoplay: autoplay,
+      generation: generation
+    )
   }
 
+  /// Starts a load and delivers completion for the active request on the main actor.
+  @MainActor
   public func loadFromFileManagerAsync(
     _ fileManager: FileManager,
     fileId: String,
@@ -209,58 +199,95 @@ public final class MpWebmEmojiPlayerController {
     autoplay: Bool = false,
     completion: @escaping (Result<MpWebmEmojiFrameSequence, Error>) -> Void
   ) {
+    let generation = beginLoadingFrames()
+    Task { [weak self] in
+      guard let self, self.generation == generation else { return }
+      do {
+        let sequence = try await self.loadDecodedFrames(
+          fileManager,
+          fileId: fileId,
+          maxFrames: maxFrames,
+          fallbackFrameIntervalMs: fallbackFrameIntervalMs,
+          autoplay: autoplay,
+          generation: generation
+        )
+        guard self.generation == generation else { return }
+        completion(.success(sequence))
+      } catch {
+        guard self.generation == generation else { return }
+        completion(.failure(error))
+      }
+    }
+  }
+
+  /// Invalidates older requests and resets playback for a new load.
+  private func beginLoadingFrames() -> UInt64 {
     let generation = nextGeneration()
     resetPlaybackState()
     onStatusChanged?("Loading WebM custom emoji frames...")
-    decodeQueue.async { [weak self] in
-      do {
-        let manifest: String
-        do {
-          try self?.requireWebmVp9Decoder(fileManager)
-          manifest = try fileManager.decodeCachedWebmRgbaFrameSequenceJson(
-            fileId: fileId,
-            maxFrames: maxFrames,
-            fallbackFrameIntervalMs: fallbackFrameIntervalMs
-          )
-        } catch {
-          DispatchQueue.main.async {
-            guard let self, self.generation == generation else { return }
-            self.onStatusChanged?(
-              "RGBA WebM frame sequence unavailable, falling back to PNG: \(error.localizedDescription)"
-            )
-          }
-          try self?.requireWebmVp9Decoder(fileManager)
-          manifest = try fileManager.decodeCachedWebmFrameSequenceJson(
-            fileId: fileId,
-            maxFrames: maxFrames,
-            fallbackFrameIntervalMs: fallbackFrameIntervalMs
-          )
-        }
+    return generation
+  }
 
-        let parsed = try MpWebmEmojiFrameSequence.fromJson(manifest)
-        guard !parsed.frames.isEmpty else {
-          throw MpAnimationPlayerError.missingField("frames")
-        }
-        let image = try Self.loadImage(frame: parsed.frameRecords[0], frameIndex: 0)
-        DispatchQueue.main.async {
-          guard let self, self.generation == generation else { return }
-          self.sequence = parsed
-          self.currentFrameIndex = 0
-          self.accumulatedMs = 0
-          self.lastTimestamp = 0
-          self.notifyFrame(image, 0)
-          self.onStatusChanged?(
-            "Loaded WebM \(parsed.format) frame sequence: \(parsed.frameRecords.count) frames")
-          if autoplay {
-            self.play()
+  /// Reads the preferred RGBA sequence and falls back to PNG if necessary.
+  @MainActor
+  private func loadDecodedFrames(
+    _ fileManager: FileManager,
+    fileId: String,
+    maxFrames: UInt32,
+    fallbackFrameIntervalMs: UInt32,
+    autoplay: Bool,
+    generation: UInt64
+  ) async throws -> MpWebmEmojiFrameSequence {
+    try checkCurrentLoad(generation)
+    try requireWebmVp9Decoder(fileManager)
+    let prepared: (MpWebmEmojiFrameSequence, CGImage)
+    do {
+      let manifest = try await fileManager.decodeCachedWebmRgbaFrameSequenceJson(
+        fileId: fileId, maxFrames: maxFrames, fallbackFrameIntervalMs: fallbackFrameIntervalMs)
+      try checkCurrentLoad(generation)
+      prepared = try await prepareFirstFrame(manifest)
+    } catch {
+      try checkCurrentLoad(generation)
+      onStatusChanged?(
+        "RGBA WebM frame sequence unavailable, falling back to PNG: \(error.localizedDescription)")
+      let manifest = try await fileManager.decodeCachedWebmFrameSequenceJson(
+        fileId: fileId, maxFrames: maxFrames, fallbackFrameIntervalMs: fallbackFrameIntervalMs)
+      try checkCurrentLoad(generation)
+      prepared = try await prepareFirstFrame(manifest)
+    }
+    try checkCurrentLoad(generation)
+    let (parsed, image) = prepared
+    sequence = parsed
+    notifyFrame(image, 0)
+    try checkCurrentLoad(generation)
+    onStatusChanged?(
+      "Loaded WebM \(parsed.format) frame sequence: \(parsed.frameRecords.count) frames")
+    try checkCurrentLoad(generation)
+    if autoplay {
+      play()
+    }
+    return parsed
+  }
+
+  /// Rejects a cancelled or superseded load before updating playback.
+  private func checkCurrentLoad(_ generation: UInt64) throws {
+    try Task.checkCancellation()
+    guard self.generation == generation else { throw CancellationError() }
+  }
+
+  /// Parses the manifest and opens its first frame on the decoding queue.
+  private func prepareFirstFrame(_ manifest: String) async throws
+    -> (MpWebmEmojiFrameSequence, CGImage)
+  {
+    try await withCheckedThrowingContinuation { continuation in
+      decodeQueue.async {
+        continuation.resume(with: Result {
+          let parsed = try MpWebmEmojiFrameSequence.fromJson(manifest)
+          guard let first = parsed.frameRecords.first else {
+            throw MpAnimationPlayerError.missingField("frames")
           }
-          completion(.success(parsed))
-        }
-      } catch {
-        DispatchQueue.main.async {
-          guard let self, self.generation == generation else { return }
-          completion(.failure(error))
-        }
+          return (parsed, try Self.loadImage(frame: first, frameIndex: 0))
+        })
       }
     }
   }

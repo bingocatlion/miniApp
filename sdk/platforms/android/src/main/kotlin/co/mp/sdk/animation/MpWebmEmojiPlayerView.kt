@@ -34,7 +34,7 @@ class MpWebmEmojiPlayerView @JvmOverloads constructor(
     fun loadFrameSequence(manifestJson: String, autoplay: Boolean = false): MpWebmEmojiFrameSequence =
         playerController.loadFrameSequence(manifestJson, autoplay)
 
-    fun loadFromFileManager(
+    suspend fun loadFromFileManager(
         fileManager: FileManager,
         fileId: String,
         maxFrames: UInt = 120u,

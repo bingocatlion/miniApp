@@ -755,17 +755,19 @@ class AndroidExampleActivity : AppCompatActivity() {
                                 input.copyTo(output)
                             }
                         }
-                        val fileId = manager.importLocalMediaFile(
-                            localWebm.absolutePath,
-                            "android-demo-webm-custom-emoji",
-                        )
-                        val manifest = runCatching {
-                            manager.decodeCachedWebmRgbaFrameSequenceJson(fileId, 120u, 33u)
-                        }.getOrElse { rgbaError ->
-                            runOnUiThread {
-                                webmStatus.text = "RGBA WebM sequence unavailable, falling back to PNG: ${rgbaError.message}"
+                        val manifest = runBlocking {
+                            val fileId = manager.importLocalMediaFile(
+                                localWebm.absolutePath,
+                                "android-demo-webm-custom-emoji",
+                            )
+                            runCatching {
+                                manager.decodeCachedWebmRgbaFrameSequenceJson(fileId, 120u, 33u)
+                            }.getOrElse { rgbaError ->
+                                runOnUiThread {
+                                    webmStatus.text = "RGBA WebM sequence unavailable, falling back to PNG: ${rgbaError.message}"
+                                }
+                                manager.decodeCachedWebmFrameSequenceJson(fileId, 120u, 33u)
                             }
-                            manager.decodeCachedWebmFrameSequenceJson(fileId, 120u, 33u)
                         }
                         runOnUiThread {
                             try {

@@ -2249,12 +2249,12 @@ internal interface UniffiLib : Library {
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_crop_cached_image(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`targetWidth`: Int,`targetHeight`: Int,
     ): Long
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_decode_cached_webm_first_frame_png(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-    ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_decode_cached_webm_frame_sequence_json(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`maxFrames`: Int,`fallbackFrameIntervalMs`: Int,uniffi_out_err: UniffiRustCallStatus, 
-    ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_decode_cached_webm_rgba_frame_sequence_json(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`maxFrames`: Int,`fallbackFrameIntervalMs`: Int,uniffi_out_err: UniffiRustCallStatus, 
-    ): RustBuffer.ByValue
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_decode_cached_webm_first_frame_png(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,
+    ): Long
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_decode_cached_webm_frame_sequence_json(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`maxFrames`: Int,`fallbackFrameIntervalMs`: Int,
+    ): Long
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_decode_cached_webm_rgba_frame_sequence_json(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`maxFrames`: Int,`fallbackFrameIntervalMs`: Int,
+    ): Long
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_delete_multiple_files(`ptr`: Pointer,`fileIds`: RustBuffer.ByValue,
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_download_file(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,
@@ -2333,8 +2333,8 @@ internal interface UniffiLib : Library {
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_get_transfer_task(`ptr`: Pointer,`taskId`: RustBuffer.ByValue,
     ): Long
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_import_local_media_file(`ptr`: Pointer,`localPath`: RustBuffer.ByValue,`fileIdHint`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-    ): RustBuffer.ByValue
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_import_local_media_file(`ptr`: Pointer,`localPath`: RustBuffer.ByValue,`fileIdHint`: RustBuffer.ByValue,
+    ): Long
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_is_file_synced(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_list_file_resource_tasks_json(`ptr`: Pointer,
@@ -2371,8 +2371,8 @@ internal interface UniffiLib : Library {
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_probe_cached_file_json(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`variantJson`: RustBuffer.ByValue,
     ): Long
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_probe_cached_media_json(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-    ): RustBuffer.ByValue
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_probe_cached_media_json(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,
+    ): Long
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_reconcile_cache_index_json(`ptr`: Pointer,
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_record_file_send(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`recipient`: RustBuffer.ByValue,`caption`: RustBuffer.ByValue,`messageId`: RustBuffer.ByValue,`transferTaskId`: RustBuffer.ByValue,
@@ -4376,13 +4376,13 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_crop_cached_image() != 34616.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_decode_cached_webm_first_frame_png() != 10057.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_decode_cached_webm_first_frame_png() != 42269.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_decode_cached_webm_frame_sequence_json() != 53560.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_decode_cached_webm_frame_sequence_json() != 52954.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_decode_cached_webm_rgba_frame_sequence_json() != 61939.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_decode_cached_webm_rgba_frame_sequence_json() != 28554.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_delete_multiple_files() != 28944.toShort()) {
@@ -4502,7 +4502,7 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_get_transfer_task() != 24154.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_import_local_media_file() != 29869.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_import_local_media_file() != 33633.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_is_file_synced() != 36624.toShort()) {
@@ -4559,7 +4559,7 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_probe_cached_file_json() != 14661.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_probe_cached_media_json() != 26633.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_probe_cached_media_json() != 24571.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_reconcile_cache_index_json() != 46270.toShort()) {
@@ -8722,11 +8722,11 @@ public interface FileManagerInterface {
     
     suspend fun `cropCachedImage`(`fileId`: kotlin.String, `targetWidth`: kotlin.UInt, `targetHeight`: kotlin.UInt): kotlin.String
     
-    fun `decodeCachedWebmFirstFramePng`(`fileId`: kotlin.String): kotlin.String
+    suspend fun `decodeCachedWebmFirstFramePng`(`fileId`: kotlin.String): kotlin.String
     
-    fun `decodeCachedWebmFrameSequenceJson`(`fileId`: kotlin.String, `maxFrames`: kotlin.UInt, `fallbackFrameIntervalMs`: kotlin.UInt): kotlin.String
+    suspend fun `decodeCachedWebmFrameSequenceJson`(`fileId`: kotlin.String, `maxFrames`: kotlin.UInt, `fallbackFrameIntervalMs`: kotlin.UInt): kotlin.String
     
-    fun `decodeCachedWebmRgbaFrameSequenceJson`(`fileId`: kotlin.String, `maxFrames`: kotlin.UInt, `fallbackFrameIntervalMs`: kotlin.UInt): kotlin.String
+    suspend fun `decodeCachedWebmRgbaFrameSequenceJson`(`fileId`: kotlin.String, `maxFrames`: kotlin.UInt, `fallbackFrameIntervalMs`: kotlin.UInt): kotlin.String
     
     suspend fun `deleteMultipleFiles`(`fileIds`: List<kotlin.String>)
     
@@ -8806,7 +8806,7 @@ public interface FileManagerInterface {
     
     suspend fun `getTransferTask`(`taskId`: kotlin.String): FileTransferTask
     
-    fun `importLocalMediaFile`(`localPath`: kotlin.String, `fileIdHint`: kotlin.String?): kotlin.String
+    suspend fun `importLocalMediaFile`(`localPath`: kotlin.String, `fileIdHint`: kotlin.String?): kotlin.String
     
     suspend fun `isFileSynced`(`fileId`: kotlin.String): kotlin.Boolean
     
@@ -8844,7 +8844,7 @@ public interface FileManagerInterface {
     
     suspend fun `probeCachedFileJson`(`fileId`: kotlin.String, `variantJson`: kotlin.String?): kotlin.String
     
-    fun `probeCachedMediaJson`(`fileId`: kotlin.String): kotlin.String
+    suspend fun `probeCachedMediaJson`(`fileId`: kotlin.String): kotlin.String
     
     suspend fun `reconcileCacheIndexJson`(): kotlin.String
     
@@ -9175,43 +9175,67 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
 
     
-    @Throws(SdkException::class)override fun `decodeCachedWebmFirstFramePng`(`fileId`: kotlin.String): kotlin.String {
-            return FfiConverterString.lift(
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_decode_cached_webm_first_frame_png(
-        it, FfiConverterString.lower(`fileId`),_status)
-}
-    }
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `decodeCachedWebmFirstFramePng`(`fileId`: kotlin.String) : kotlin.String {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_decode_cached_webm_first_frame_png(
+                thisPtr,
+                FfiConverterString.lower(`fileId`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterString.lift(it) },
+        // Error FFI converter
+        SdkException.ErrorHandler,
     )
     }
-    
 
     
-    @Throws(SdkException::class)override fun `decodeCachedWebmFrameSequenceJson`(`fileId`: kotlin.String, `maxFrames`: kotlin.UInt, `fallbackFrameIntervalMs`: kotlin.UInt): kotlin.String {
-            return FfiConverterString.lift(
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_decode_cached_webm_frame_sequence_json(
-        it, FfiConverterString.lower(`fileId`),FfiConverterUInt.lower(`maxFrames`),FfiConverterUInt.lower(`fallbackFrameIntervalMs`),_status)
-}
-    }
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `decodeCachedWebmFrameSequenceJson`(`fileId`: kotlin.String, `maxFrames`: kotlin.UInt, `fallbackFrameIntervalMs`: kotlin.UInt) : kotlin.String {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_decode_cached_webm_frame_sequence_json(
+                thisPtr,
+                FfiConverterString.lower(`fileId`),FfiConverterUInt.lower(`maxFrames`),FfiConverterUInt.lower(`fallbackFrameIntervalMs`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterString.lift(it) },
+        // Error FFI converter
+        SdkException.ErrorHandler,
     )
     }
-    
 
     
-    @Throws(SdkException::class)override fun `decodeCachedWebmRgbaFrameSequenceJson`(`fileId`: kotlin.String, `maxFrames`: kotlin.UInt, `fallbackFrameIntervalMs`: kotlin.UInt): kotlin.String {
-            return FfiConverterString.lift(
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_decode_cached_webm_rgba_frame_sequence_json(
-        it, FfiConverterString.lower(`fileId`),FfiConverterUInt.lower(`maxFrames`),FfiConverterUInt.lower(`fallbackFrameIntervalMs`),_status)
-}
-    }
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `decodeCachedWebmRgbaFrameSequenceJson`(`fileId`: kotlin.String, `maxFrames`: kotlin.UInt, `fallbackFrameIntervalMs`: kotlin.UInt) : kotlin.String {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_decode_cached_webm_rgba_frame_sequence_json(
+                thisPtr,
+                FfiConverterString.lower(`fileId`),FfiConverterUInt.lower(`maxFrames`),FfiConverterUInt.lower(`fallbackFrameIntervalMs`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterString.lift(it) },
+        // Error FFI converter
+        SdkException.ErrorHandler,
     )
     }
-    
 
     
     @Throws(SdkException::class)
@@ -9986,17 +10010,25 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
 
     
-    @Throws(SdkException::class)override fun `importLocalMediaFile`(`localPath`: kotlin.String, `fileIdHint`: kotlin.String?): kotlin.String {
-            return FfiConverterString.lift(
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_import_local_media_file(
-        it, FfiConverterString.lower(`localPath`),FfiConverterOptionalString.lower(`fileIdHint`),_status)
-}
-    }
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `importLocalMediaFile`(`localPath`: kotlin.String, `fileIdHint`: kotlin.String?) : kotlin.String {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_import_local_media_file(
+                thisPtr,
+                FfiConverterString.lower(`localPath`),FfiConverterOptionalString.lower(`fileIdHint`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterString.lift(it) },
+        // Error FFI converter
+        SdkException.ErrorHandler,
     )
     }
-    
 
 
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -10371,17 +10403,25 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
 
     
-    @Throws(SdkException::class)override fun `probeCachedMediaJson`(`fileId`: kotlin.String): kotlin.String {
-            return FfiConverterString.lift(
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_probe_cached_media_json(
-        it, FfiConverterString.lower(`fileId`),_status)
-}
-    }
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `probeCachedMediaJson`(`fileId`: kotlin.String) : kotlin.String {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_probe_cached_media_json(
+                thisPtr,
+                FfiConverterString.lower(`fileId`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterString.lift(it) },
+        // Error FFI converter
+        SdkException.ErrorHandler,
     )
     }
-    
 
     
     @Throws(SdkException::class)

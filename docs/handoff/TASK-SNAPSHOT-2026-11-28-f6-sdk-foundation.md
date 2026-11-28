@@ -774,3 +774,8 @@
 
 - 媒体和合成任务提交、终态查询、筛选与取消使用异步入口。受控进度回调验证宿主结束等待后仍可查询结果。并行 RPC 回归使用独立文件 ID，避免测试替身覆盖彼此缓存。
 - 原生 IM/P2P 绑定通过 169 项。iOS Simulator Swift SDK 和示例通过类型检查，Android Kotlin SDK、示例和两组设备测试源通过编译。F6 3.3 继续跟踪媒体导入与解码、平台处理器注册、文件管理器初始化及 SDK 辅助方法。总体进度 23/73。 [回归记录](../bugfix/BugFix-20261129-uniffi-async-media-tasks.md)
+
+## 2026-11-29 · F6 3.3 媒体导入与 WebM 解码
+
+- 本地导入、探测、WebM 首帧和 PNG/RGBA 帧序列使用异步入口。播放器优先加载 RGBA，回退支持 PNG，并阻止已作废的加载替换画面。
+- 原生 IM/P2P 绑定通过 170 项，额外的 FFmpeg 链接测试成功解码真实 VP9 样本。iOS Simulator Swift SDK 和示例通过类型检查，Android Kotlin SDK、示例和两组设备测试源通过编译。F6 3.3 继续跟踪平台处理器注册、文件管理器初始化及 SDK 辅助方法。总体进度 23/73。 [回归记录](../bugfix/BugFix-20261129-uniffi-async-media-decoding.md)

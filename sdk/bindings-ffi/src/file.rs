@@ -2449,76 +2449,87 @@ impl FileManager {
     }
 
     /// Import an app-local media file into SDK cache and return its cached file_id.
-    pub fn import_local_media_file(
+    pub async fn import_local_media_file(
         &self,
         local_path: String,
         file_id_hint: Option<String>,
     ) -> FfiResult<String> {
         let inner = Arc::clone(&self.inner);
-        self.executor().block_on(async move {
-            convert_result(
+        let result = self
+            .runtime
+            .run_to_completion(async move {
                 inner
                     .import_local_media_file(&local_path, file_id_hint.as_deref())
-                    .await,
-            )
-        })
+                    .await
+            })
+            .await?;
+        convert_result(result)
     }
 
     /// Probe cached media and return a task/result JSON payload.
-    pub fn probe_cached_media_json(&self, file_id: String) -> FfiResult<String> {
+    pub async fn probe_cached_media_json(&self, file_id: String) -> FfiResult<String> {
         let inner = Arc::clone(&self.inner);
-        self.executor()
-            .block_on(async move { convert_result(inner.probe_cached_media_json(&file_id).await) })
+        let result = self
+            .runtime
+            .run_to_completion(async move { inner.probe_cached_media_json(&file_id).await })
+            .await?;
+        convert_result(result)
     }
 
     /// Decode cached WebM first frame and return local PNG path.
-    pub fn decode_cached_webm_first_frame_png(&self, file_id: String) -> FfiResult<String> {
+    pub async fn decode_cached_webm_first_frame_png(&self, file_id: String) -> FfiResult<String> {
         let inner = Arc::clone(&self.inner);
-        self.executor().block_on(async move {
-            convert_result(inner.decode_cached_webm_first_frame_png(&file_id).await)
-        })
+        let result = self
+            .runtime
+            .run(async move { inner.decode_cached_webm_first_frame_png(&file_id).await })
+            .await?;
+        convert_result(result)
     }
 
     /// Decode cached WebM into a PNG frame sequence manifest JSON.
-    pub fn decode_cached_webm_frame_sequence_json(
+    pub async fn decode_cached_webm_frame_sequence_json(
         &self,
         file_id: String,
         max_frames: u32,
         fallback_frame_interval_ms: u32,
     ) -> FfiResult<String> {
         let inner = Arc::clone(&self.inner);
-        self.executor().block_on(async move {
-            convert_result(
+        let result = self
+            .runtime
+            .run(async move {
                 inner
                     .decode_cached_webm_frame_sequence_json(
                         &file_id,
                         max_frames,
                         fallback_frame_interval_ms,
                     )
-                    .await,
-            )
-        })
+                    .await
+            })
+            .await?;
+        convert_result(result)
     }
 
     /// Decode cached WebM into a raw RGBA frame sequence manifest JSON.
-    pub fn decode_cached_webm_rgba_frame_sequence_json(
+    pub async fn decode_cached_webm_rgba_frame_sequence_json(
         &self,
         file_id: String,
         max_frames: u32,
         fallback_frame_interval_ms: u32,
     ) -> FfiResult<String> {
         let inner = Arc::clone(&self.inner);
-        self.executor().block_on(async move {
-            convert_result(
+        let result = self
+            .runtime
+            .run(async move {
                 inner
                     .decode_cached_webm_rgba_frame_sequence_json(
                         &file_id,
                         max_frames,
                         fallback_frame_interval_ms,
                     )
-                    .await,
-            )
-        })
+                    .await
+            })
+            .await?;
+        convert_result(result)
     }
 
     /// Runs a media task described by JSON and returns its terminal state.
@@ -3448,6 +3459,121 @@ mod tests {
             files.probe_cached_file_json(file_id, None).await.unwrap(),
             "null"
         );
+    }
+
+    /// Imports, probes and checks decode errors from a foreign async task.
+    #[tokio::test]
+    async fn should_import_and_probe_media_from_a_foreign_executor() {
+        let files = tokio::task::spawn_blocking(test_file_manager)
+            .await
+            .unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let source = directory.path().join("fixture.webm");
+        tokio::fs::write(&source, b"placeholder").await.unwrap();
+        let file_id = format!("ffi-media-{}", uuid::Uuid::new_v4());
+        assert_eq!(
+            files
+                .import_local_media_file(
+                    source.to_string_lossy().into_owned(),
+                    Some(file_id.clone()),
+                )
+                .await
+                .unwrap(),
+            file_id
+        );
+        let handle = files
+            .probe_cached_file_json(file_id.clone(), None)
+            .await
+            .unwrap();
+        let handle: serde_json::Value = serde_json::from_str(&handle).unwrap();
+        let local_path = handle["local_path"].as_str().unwrap();
+        assert_eq!(tokio::fs::read(local_path).await.unwrap(), b"placeholder");
+        let task = files
+            .probe_cached_media_json(file_id.clone())
+            .await
+            .unwrap();
+        let task: serde_json::Value = serde_json::from_str(&task).unwrap();
+        assert_eq!(task["input_file_id"], file_id);
+        assert_eq!(task["status"], "failed");
+
+        let missing = format!("{file_id}-missing");
+        assert!(matches!(
+            files
+                .decode_cached_webm_first_frame_png(missing.clone())
+                .await,
+            Err(crate::error::SdkError::NotFound)
+        ));
+        assert!(matches!(
+            files
+                .decode_cached_webm_frame_sequence_json(missing.clone(), 2, 33)
+                .await,
+            Err(crate::error::SdkError::NotFound)
+        ));
+        assert!(matches!(
+            files
+                .decode_cached_webm_rgba_frame_sequence_json(missing, 2, 33)
+                .await,
+            Err(crate::error::SdkError::NotFound)
+        ));
+        files.remove_cached_file_family(file_id).await.unwrap();
+    }
+
+    /// The async binding can decode an actual VP9 asset with linked FFmpeg.
+    #[cfg(feature = "ffmpeg-linked")]
+    #[tokio::test]
+    async fn should_decode_linked_webm_from_a_foreign_executor() {
+        let files = tokio::task::spawn_blocking(test_file_manager)
+            .await
+            .unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let source = directory.path().join("preview-vp9.webm");
+        tokio::fs::write(
+            &source,
+            include_bytes!("../../core/tests/fixtures/media/preview-vp9.webm"),
+        )
+        .await
+        .unwrap();
+        let id = files
+            .import_local_media_file(source.to_string_lossy().into_owned(), None)
+            .await
+            .unwrap();
+        let probe = files.probe_cached_media_json(id.clone()).await.unwrap();
+        let probe: serde_json::Value = serde_json::from_str(&probe).unwrap();
+        assert_eq!(probe["status"], "completed");
+        let first = files
+            .decode_cached_webm_first_frame_png(id.clone())
+            .await
+            .unwrap();
+        assert!(tokio::fs::read(first)
+            .await
+            .unwrap()
+            .starts_with(b"\x89PNG\r\n\x1a\n"));
+        let png = files
+            .decode_cached_webm_frame_sequence_json(id.clone(), 2, 33)
+            .await
+            .unwrap();
+        let rgba = files
+            .decode_cached_webm_rgba_frame_sequence_json(id.clone(), 2, 33)
+            .await
+            .unwrap();
+        let png: serde_json::Value = serde_json::from_str(&png).unwrap();
+        assert_eq!(png["source_file_id"], id);
+        let path = png["frames"][0].as_str().unwrap();
+        assert!(tokio::fs::read(path)
+            .await
+            .unwrap()
+            .starts_with(b"\x89PNG\r\n\x1a\n"));
+        let rgba: serde_json::Value = serde_json::from_str(&rgba).unwrap();
+        assert_eq!(rgba["source_file_id"], id);
+        assert_eq!(rgba["format"], "rgba8_unpremultiplied");
+        let frame = &rgba["frames"][0];
+        let path = frame["path"].as_str().unwrap();
+        let pixels = frame["width"].as_u64().unwrap() * frame["height"].as_u64().unwrap();
+        assert_eq!(
+            tokio::fs::read(path).await.unwrap().len() as u64,
+            pixels * 4
+        );
+        files.remove_cached_file_family(id).await.unwrap();
     }
 
     /// A foreign async caller can upload and download through the file RPC executor.

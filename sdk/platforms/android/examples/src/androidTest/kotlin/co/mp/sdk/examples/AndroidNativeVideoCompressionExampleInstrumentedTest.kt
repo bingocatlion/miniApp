@@ -18,6 +18,7 @@ import co.mp.sdk.animation.MpMediaEngineCapabilities
 import co.mp.sdk.animation.MpWebmEmojiFrameSequence
 import co.mp.sdk.animation.MpWebmEmojiPlayerView
 import co.mp.sdk.media.nativecompressor.MpNativeVideoCompressor
+import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -118,7 +119,7 @@ class AndroidNativeVideoCompressionExampleInstrumentedTest {
     }
 
     @Test
-    fun webmCustomEmojiDemoAssetDecodesFrameSequenceFromImportedLocalCache() {
+    fun webmCustomEmojiDemoAssetDecodesFrameSequenceFromImportedLocalCache() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val authManager = AuthManager("https://api.example.com")
         val fileClient = FileClient("https://api.example.com", authManager)
@@ -151,7 +152,7 @@ class AndroidNativeVideoCompressionExampleInstrumentedTest {
     }
 
     @Test
-    fun webmEmojiPlayerViewKeepsFixedCanvasAndStillDisplaysWhenAppObservesFrames() {
+    fun webmEmojiPlayerViewKeepsFixedCanvasAndStillDisplaysWhenAppObservesFrames() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val authManager = AuthManager("https://api.example.com")
         val fileClient = FileClient("https://api.example.com", authManager)

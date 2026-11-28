@@ -506,12 +506,12 @@ struct AnimationEmojiSection: View {
 
                 HStack {
                     Button("Load WebM via SDK") {
-                        viewModel.loadBundledWebmEmoji()
+                        Task { await viewModel.loadBundledWebmEmoji() }
                     }
                     .buttonStyle(.borderedProminent)
 
                     Button("Play") {
-                        viewModel.playWebmEmoji()
+                        Task { await viewModel.playWebmEmoji() }
                     }
                     .buttonStyle(.bordered)
 
