@@ -34,7 +34,8 @@
 
 ## 3. demo 宿主外壳与 mock 分发服务（第 2–5 周，C2）
 
-- [ ] 3.1 编写本地 mock 分发服务 `examples/host-demo/mock-dist`（返回 fixture 化的 `dist.device.register` / `manifest_token.rotate` / `launch.check` / 清单与包），可切换 `allowed=false`、`action=uninstall`、离线；第 10 周起样本改读 f3 任务 12.5 导出的 `docs/contracts/fixtures/dist/`；验证：`curl` 各端点返回与 `catalog.md` §6 字段一致的信封
+- [x] 3.1 编写本地 mock 分发服务 `examples/host-demo/mock-dist`（返回 fixture 化的 `dist.device.register` / `manifest_token.rotate` / `launch.check` / 清单与包），可切换 `allowed=false`、`action=uninstall`、离线；第 10 周起样本改读 f3 任务 12.5 导出的 `docs/contracts/fixtures/dist/`；验证：`curl` 各端点返回与 `catalog.md` §6 字段一致的信封
+  - 本地服务读取 F3 样本，实时切换正常、拒绝、下架与断开。Node 合约与 `curl` 验证登记、令牌轮换、启动、清单、真实包哈希和 Web 编译资源。
 - [ ] 3.2 Android demo `examples/host-demo/android`：依赖 dimina v1.8.0（JitPack），不改 dimina 源码，能以本地包启动 dimina 示例小程序；验证：`./gradlew :app:connectedCheck` 中启动用例显示首页
 - [ ] 3.3 iOS demo `examples/host-demo/ios`：SwiftPM 依赖 DiminaKit，经 `appWithConfig` + `DMPApp.launch(launchConfig:)` 启动示例小程序；验证：XCUITest 启动用例通过
 - [ ] 3.4 Harmony demo `examples/host-demo/harmony`：依赖 dimina har，创建 `DMPApp` 后启动示例小程序（x86_64 模拟器）；验证：`hvigorw` UI 测试启动用例通过

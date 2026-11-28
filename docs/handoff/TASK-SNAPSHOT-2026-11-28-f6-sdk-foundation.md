@@ -376,3 +376,8 @@
 
 - 新增模块子路径和共享运行时。ESM gzip 为核心 3864 B、完整 15668 B，CommonJS 为 3994 B、17323 B。CI 按 8192 / 18432 B 门禁写出作业摘要。RED 从未实现脚本开始，GREEN 验证两个超限分支均报告失败并返回退出码 1。
 - 实际打包图核对 file-only 只加载文件接口与运行时。二十三项 Vitest、Node CJS 和 QuickJS 通过，Chrome 回归小程序入口、共享实例和 81 个桥事件路由。F7 2.8 本地验收通过。GitHub Actions 返回 `sdk.yml` 为 `disabled_manually`，推送 `166c9c99` 后没有运行记录，远端作业验收继续保留。 [本地命令](../../sdk/miniapp-js/README.md)
+
+## 2026-11-28 · F7 3.1 本地宿主分发服务
+
+- F3 的启动和清单样本由回环 HTTP 服务直接读取。服务生成测试票据，清单记录实际 zip 的长度和 SHA-256，并指向同一个服务的 Web 编译资源。支持正常、拒绝保留、下架卸载与断开四种场景。
+- Node RED 在显式桩上失败，GREEN 覆盖全部路由及场景切换。独立 CLI 用 `curl` 读取真实编译示例和 zip，核对下架与离线恢复。F7 3.1 完成。 [使用说明](../../examples/host-demo/mock-dist/README.md)
