@@ -366,3 +366,8 @@
 
 - RED 中 `MPIM.groupOpen` 被识别为 9013 未知事件。将该操作加入共享目录并生成五端事件表后，默认 SDK 返回 `not_compiled`，使用 `im-group` 时返回 `not_implemented`。群会话 JS 夹具验证每次消息发送使用宿主签发的会话 ID。
 - 二十一项小程序 Vitest、十七项原生签名合约、`im-group` 构建的专用门控、QuickJS 和 Chrome 的 81 事件入口回归通过。公共 API 的无票据路径覆盖各模块，F7 2.6 完成。群会话实际签发及其他宿主处理器按剩余业务任务验收。 [任务](../../openspec/changes/f7-host-integration-harmony/tasks.md)
+
+## 2026-11-28 · F7 2.7 wx 兼容层
+
+- 二十三项 Vitest 通过。普通启动七个接口精确回退，设备权限走原方法，平台调用保留 wx 回调和错误前缀。`getSetting` 合并设备权限和平台 scope。
+- QuickJS RED 发现构建入口重复生成错误类。GREEN 后共享一次握手和同一个 `MpError`，真实 Chrome 验证兼容安装及宿主错误回传。F7 2.7 完成，真实授权码兑换仍按 JS-06、BR-05 验收。 [打包回归记录](../bugfix/BugFix-20261128-wx-compat-shared-sdk.md)

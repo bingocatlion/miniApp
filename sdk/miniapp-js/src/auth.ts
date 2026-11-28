@@ -3,8 +3,11 @@ import { promisify, type CallbackMode, type Callbacks } from './compat.js'
 import { MpError, MpErrorCode } from './errors.js'
 import type { SdkRuntime } from './sdk.js'
 
-export type Scope = 'openid' | 'unionid' | 'profile' | 'phone' | 'email' | 'file.read' | 'file.write'
-  | 'store.sync' | 'im.session' | 'p2p' | 'offline_access'
+export const SCOPES = [
+  'openid', 'unionid', 'profile', 'phone', 'email', 'file.read', 'file.write',
+  'store.sync', 'im.session', 'p2p', 'offline_access',
+] as const
+export type Scope = typeof SCOPES[number]
 
 export interface LoginResult { code: string; codeVerifier: string; expiresIn: number }
 export interface AuthorizeResult extends LoginResult { grantedScopes: Scope[] }

@@ -26,7 +26,8 @@
   - `auth`、`user`、`store` 和 `im` 的工单、通知会话及现有群成员操作已接入。共享夹具验证 IM 消息、历史的会话归属，QuickJS 验证包入口到 Store。
   - `file` 和 `request` 返回 Promise 兼容的任务。夹具覆盖先订阅再上传、进度透传、取消幂等、释放订阅、HTTP 别名和发送前取消。
   - `media`、`p2p` 和 `track` 已接入。媒体流验证任务归属、输出和迟到 ID 取消；P2P 验证 Native 映射和 Web 关闭；埋点验证写入后刷新。新增 `MPIM.groupOpen` 并保留 `im-group` 门控，群会话 JS 夹具使用宿主回传的会话 ID。宿主业务处理器按对应业务任务交付。
-- [ ] 2.7 实现 `wx-compat.ts` 骨架：替换七个 wx 方法，`available=false` 回退原实现，非平台 scope 走原 `wx.authorize`；验证：vitest 断言回退路径调用原实现一次且无 `MPAuth.*` 调用
+- [x] 2.7 实现 `wx-compat.ts` 骨架：替换七个 wx 方法，`available=false` 回退原实现，非平台 scope 走原 `wx.authorize`；验证：vitest 断言回退路径调用原实现一次且无 `MPAuth.*` 调用
+  - Vitest 覆盖七个原方法回退、普通设备 scope、平台错误及权限合并。Chrome 真实 worker 与 QuickJS 共同验证兼容入口和主 SDK 只握手一次，`MpError` 类型及字段保持一致。实际发码兑换由 JS-06 及 BR-05 业务任务跟踪。
 - [ ] 2.8 体积门禁：核心 ≤ 8 KB gzip、全量 ≤ 18 KB gzip 写入 CI；在包 README 记录用法；验证：CI 体积步骤输出报告并在超限时失败（JS-05）
 
 ## 3. demo 宿主外壳与 mock 分发服务（第 2–5 周，C2）

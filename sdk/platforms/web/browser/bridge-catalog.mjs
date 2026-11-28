@@ -18,12 +18,26 @@ function serviceWorker(page) {
 /** Loads the actual mini-program package in the same worker that owns wx. */
 export async function verifyPublicSdk(page) {
   const result = await serviceWorker(page).evaluate(async origin => {
-    const { default: mp } = await import(`${origin}/sdk/miniapp-sdk.mjs`)
-    const env = await mp.ready()
-    const login = await mp.auth.login().catch(error => [error.code, error.details?.reason])
-    return { available: env.available, platform: env.platform, auth: mp.canIUse('auth.login'), login }
+    const { default: mp, MpError } = await import(`${origin}/sdk/miniapp/index.mjs`)
+    const request = globalThis.wx.request
+    const extBridge = globalThis.wx.extBridge
+    let hellos = 0
+    globalThis.wx.extBridge = function (options) {
+      if (options.event === 'MPAuth.__hello') hellos++
+      return extBridge.call(this, options)
+    }
+    try {
+      const env = await mp.ready()
+      await import(`${origin}/sdk/miniapp/wx-compat.mjs`)
+      const login = await globalThis.wx.login().catch(error => [error.code, error.details?.reason, error.errMsg, error instanceof MpError])
+      return { available: env.available, platform: env.platform, auth: mp.canIUse('auth.login'), login, hellos,
+        keepsRequest: request === globalThis.wx.request }
+    } finally {
+      globalThis.wx.extBridge = extBridge
+    }
   }, new URL(page.url()).origin)
-  assert.deepEqual(result, { available: true, platform: 'web', auth: true, login: [9012, 'not_implemented'] })
+  assert.deepEqual(result, { available: true, platform: 'web', auth: true, hellos: 1, keepsRequest: true,
+    login: [9012, 'not_implemented', 'login:fail surface disabled', true] })
 }
 /** Invokes the public wx API in the actual mini-program service worker. */
 async function invokeWorker(worker, entries) {

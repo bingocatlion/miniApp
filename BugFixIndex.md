@@ -262,3 +262,4 @@
 | 2026-11-28 | BF-20261128-43 | 桥文件请求缺少虚拟路径校验 | Rust 和 Web 宿主桥 | 票据能力校验后直接派发到占位处理器 | 已签名启动合同和实跑 Chrome 的 1103 拒绝 | [详情](docs/bugfix/BugFix-20261128-bridge-virtual-path.md) |
 | 2026-11-28 | BF-20261128-44 | Dimina Web 中公共 SDK 握手找不到 appId | Web 宿主与小程序 JS SDK | Web 同步账号接口不提供 appId | Chrome worker 加载公共构建并调用桥 | [详情](docs/bugfix/BugFix-20261128-public-miniapp-web-account-id.md) |
 | 2026-11-28 | BF-20261128-45 | 一次桥调用被登记为常驻回调 | 小程序 JS SDK | Dimina 的 extBridge 默认使用常驻模式 | 回调标记、JSON 和结构化克隆、真实 Chrome | [详情](docs/bugfix/BugFix-20261128-bridge-disposable-callbacks.md) |
+| 2026-11-28 | BF-20261128-46 | wx 兼容构建重复生成错误类型 | 小程序 JS SDK 构建 | 兼容入口把调用适配器和 MpError 一并内联 | QuickJS 和 Chrome 验证共享握手、类型与字段 | [详情](docs/bugfix/BugFix-20261128-wx-compat-shared-sdk.md) |

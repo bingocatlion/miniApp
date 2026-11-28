@@ -304,6 +304,8 @@ wx.authorize = (opts) => isPlatformScope(opts.scope)
 
 `settle` 同时支持回调与 Promise；错误时 `errMsg` 用 wx 习惯（`login:fail …`），附 `errCode`。`isPlatformScope`：`scope.mp.<scope>` 或 `scope.userInfo`（映射 `profile`）。
 
+普通 Dimina 启动继续使用七个原方法，保留调用参数和回调。设备权限等非平台 scope 直接走原 `wx.authorize`。`getSetting` 保留原有设备权限和设置字段，并合入平台 scope。兼容入口与主 SDK 共用启动握手和 `MpError`，原 `wx.request` 保持可用。
+
 ## 14. 示例
 
 ```ts

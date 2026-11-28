@@ -17,7 +17,7 @@ export type { AnimationAsset, AnimationOptions, AnimationPlayer, ComposeOptions,
 declare const wx: WxBridge | undefined
 declare const __wxConfig: Fields | undefined
 
-const mp = createMiniProgramSdk(
+export const mp = createMiniProgramSdk(
   () => typeof wx === 'undefined' ? undefined : wx,
   () => typeof __wxConfig === 'undefined' ? undefined : __wxConfig,
 )

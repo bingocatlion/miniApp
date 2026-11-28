@@ -59,7 +59,8 @@ async function fixtureServer(capabilities = [], virtualFilePrefix = 'difile://')
     ['/sdk/index.js', new URL('../dist/index.js', import.meta.url)],
     ['/sdk/launch.js', new URL('../dist/launch.js', import.meta.url)],
     ['/sdk/bridgeEvents.js', new URL('../dist/bridgeEvents.js', import.meta.url)],
-    ['/sdk/miniapp-sdk.mjs', new URL('../../../miniapp-js/dist/index.mjs', import.meta.url)],
+    ['/sdk/miniapp/index.mjs', new URL('../../../miniapp-js/dist/index.mjs', import.meta.url)],
+    ['/sdk/miniapp/wx-compat.mjs', new URL('../../../miniapp-js/dist/wx-compat.mjs', import.meta.url)],
     ['/wasm/mp_sdk_wasm.js', join(sdkPath, 'mp_sdk_wasm.js')],
     ['/wasm/mp_sdk_wasm_bg.wasm', join(sdkPath, 'mp_sdk_wasm_bg.wasm')],
   ])
