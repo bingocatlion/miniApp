@@ -2672,7 +2672,13 @@ pub unsafe extern "C" fn mp_sdk_ffi_file_manager_record_file_send_json(
         Ok(value) => value,
         Err(code) => return code,
     };
-    match manager.record_file_send(file_id, recipient, caption, message_id, transfer_task_id) {
+    match futures::executor::block_on(manager.record_file_send(
+        file_id,
+        recipient,
+        caption,
+        message_id,
+        transfer_task_id,
+    )) {
         Ok(record) => write_c_string(file_send_record_to_json(record), record_json_result),
         Err(error) => map_error(error),
     }
@@ -2697,7 +2703,8 @@ pub unsafe extern "C" fn mp_sdk_ffi_file_manager_list_file_send_records_json(
         Ok(value) => value,
         Err(code) => return code,
     };
-    let records = match manager.list_file_send_records(file_id, status) {
+    let records = match futures::executor::block_on(manager.list_file_send_records(file_id, status))
+    {
         Ok(records) => records,
         Err(error) => return map_error(error),
     };
@@ -2728,7 +2735,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_file_manager_remove_file_send_record(
         Ok(value) => value,
         Err(code) => return code,
     };
-    match manager.remove_file_send_record(record_id) {
+    match futures::executor::block_on(manager.remove_file_send_record(record_id)) {
         Ok(()) => SDK_ERROR_NONE,
         Err(error) => map_error(error),
     }
@@ -2751,7 +2758,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_file_manager_remove_file_send_records_for_fi
         Ok(value) => value,
         Err(code) => return code,
     };
-    match manager.remove_file_send_records_for_file(file_id) {
+    match futures::executor::block_on(manager.remove_file_send_records_for_file(file_id)) {
         Ok(count) => {
             *removed_count_result = count;
             SDK_ERROR_NONE
@@ -3331,7 +3338,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_file_manager_set_upload_concurrency(
         Ok(value) => value,
         Err(code) => return code,
     };
-    manager.set_upload_concurrency(max_uploads);
+    futures::executor::block_on(manager.set_upload_concurrency(max_uploads));
     SDK_ERROR_NONE
 }
 
@@ -3344,7 +3351,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_file_manager_set_download_concurrency(
         Ok(value) => value,
         Err(code) => return code,
     };
-    manager.set_download_concurrency(max_downloads);
+    futures::executor::block_on(manager.set_download_concurrency(max_downloads));
     SDK_ERROR_NONE
 }
 

@@ -1910,7 +1910,7 @@ impl FileManager {
     }
 
     /// Record an app-level file message send for later querying.
-    pub fn record_file_send(
+    pub async fn record_file_send(
         &self,
         file_id: String,
         recipient: String,
@@ -1919,8 +1919,9 @@ impl FileManager {
         transfer_task_id: Option<String>,
     ) -> FfiResult<FileSendRecord> {
         let inner = Arc::clone(&self.inner);
-        self.executor().block_on(async move {
-            convert_result(
+        let result = self
+            .runtime
+            .run_to_completion(async move {
                 inner
                     .record_file_send(
                         &file_id,
@@ -1929,14 +1930,14 @@ impl FileManager {
                         message_id.as_deref(),
                         transfer_task_id.as_deref(),
                     )
-                    .await,
-            )
-            .map(file_send_record_from_core)
-        })
+                    .await
+            })
+            .await?;
+        convert_result(result).map(file_send_record_from_core)
     }
 
     /// Update a file send record status.
-    pub fn update_file_send_record_status(
+    pub async fn update_file_send_record_status(
         &self,
         record_id: String,
         status: String,
@@ -1944,8 +1945,9 @@ impl FileManager {
         error_message: Option<String>,
     ) -> FfiResult<FileSendRecord> {
         let inner = Arc::clone(&self.inner);
-        self.executor().block_on(async move {
-            convert_result(
+        let result = self
+            .runtime
+            .run_to_completion(async move {
                 inner
                     .update_file_send_record_status(
                         &record_id,
@@ -1953,74 +1955,79 @@ impl FileManager {
                         message_id.as_deref(),
                         error_message.as_deref(),
                     )
-                    .await,
-            )
-            .map(file_send_record_from_core)
-        })
+                    .await
+            })
+            .await?;
+        convert_result(result).map(file_send_record_from_core)
     }
 
     /// Get one file send record.
-    pub fn get_file_send_record(&self, record_id: String) -> FfiResult<FileSendRecord> {
+    pub async fn get_file_send_record(&self, record_id: String) -> FfiResult<FileSendRecord> {
         let inner = Arc::clone(&self.inner);
-        self.executor().block_on(async move {
-            convert_result(inner.get_file_send_record(&record_id).await)
-                .map(file_send_record_from_core)
-        })
+        let result = self
+            .runtime
+            .run(async move { inner.get_file_send_record(&record_id).await })
+            .await?;
+        convert_result(result).map(file_send_record_from_core)
     }
 
     /// List file send records by optional file_id/status.
-    pub fn list_file_send_records(
+    pub async fn list_file_send_records(
         &self,
         file_id: Option<String>,
         status: Option<String>,
     ) -> FfiResult<Vec<FileSendRecord>> {
         let inner = Arc::clone(&self.inner);
-        self.executor().block_on(async move {
-            convert_result(
+        let result = self
+            .runtime
+            .run(async move {
                 inner
                     .list_file_send_records(file_id.as_deref(), status.as_deref())
-                    .await,
-            )
-            .map(|records| {
-                records
-                    .into_iter()
-                    .map(file_send_record_from_core)
-                    .collect()
+                    .await
             })
+            .await?;
+        convert_result(result).map(|records| {
+            records
+                .into_iter()
+                .map(file_send_record_from_core)
+                .collect()
         })
     }
 
     /// Remove one file send record.
-    pub fn remove_file_send_record(&self, record_id: String) -> FfiResult<()> {
+    pub async fn remove_file_send_record(&self, record_id: String) -> FfiResult<()> {
         let inner = Arc::clone(&self.inner);
-        self.executor().block_on(async move {
-            convert_result(inner.remove_file_send_record(&record_id).await)
-        })
+        let result = self
+            .runtime
+            .run_to_completion(async move { inner.remove_file_send_record(&record_id).await })
+            .await?;
+        convert_result(result)
     }
 
     /// Remove all send records linked to a file_id.
-    pub fn remove_file_send_records_for_file(&self, file_id: String) -> FfiResult<u64> {
+    pub async fn remove_file_send_records_for_file(&self, file_id: String) -> FfiResult<u64> {
         let inner = Arc::clone(&self.inner);
-        self.executor().block_on(async move {
-            convert_result(inner.remove_file_send_records_for_file(&file_id).await)
-                .map(|count| count as u64)
-        })
+        let result = self
+            .runtime
+            .run_to_completion(
+                async move { inner.remove_file_send_records_for_file(&file_id).await },
+            )
+            .await?;
+        convert_result(result).map(|count| count as u64)
     }
 
     /// Set upload file-level concurrency.
-    pub fn set_upload_concurrency(&self, max_uploads: u32) {
-        let inner = Arc::clone(&self.inner);
-        self.executor().block_on(async move {
-            inner.set_upload_concurrency(max_uploads as usize).await;
-        });
+    pub async fn set_upload_concurrency(&self, max_uploads: u32) {
+        self.inner
+            .set_upload_concurrency(max_uploads as usize)
+            .await;
     }
 
     /// Set download file-level concurrency.
-    pub fn set_download_concurrency(&self, max_downloads: u32) {
-        let inner = Arc::clone(&self.inner);
-        self.executor().block_on(async move {
-            inner.set_download_concurrency(max_downloads as usize).await;
-        });
+    pub async fn set_download_concurrency(&self, max_downloads: u32) {
+        self.inner
+            .set_download_concurrency(max_downloads as usize)
+            .await;
     }
 
     /// Download file to path
@@ -2090,17 +2097,14 @@ impl FileManager {
     }
 
     /// Get resumable operations
-    pub fn get_resumable_operations(&self) -> Vec<FileOperation> {
-        let recent_operations = Arc::clone(&self.recent_operations);
-        self.executor().block_on(async move {
-            recent_operations
-                .read()
-                .await
-                .values()
-                .filter(|op| op.is_resumable || matches!(op.status, FileOperationStatus::Pending))
-                .cloned()
-                .collect()
-        })
+    pub async fn get_resumable_operations(&self) -> Vec<FileOperation> {
+        self.recent_operations
+            .read()
+            .await
+            .values()
+            .filter(|op| op.is_resumable || matches!(op.status, FileOperationStatus::Pending))
+            .cloned()
+            .collect()
     }
 
     /// Upload multiple files
@@ -2958,6 +2962,60 @@ mod tests {
             .unwrap()
             .contains(&task_id));
         files.inner().shutdown().await.unwrap();
+    }
+
+    /// A host task can record, query and remove a file's send history.
+    #[tokio::test]
+    async fn should_manage_file_send_records_from_a_foreign_executor() {
+        let files = tokio::task::spawn_blocking(test_file_manager)
+            .await
+            .unwrap();
+        let file_id = "ffi-send-record".to_owned();
+        let record = files
+            .record_file_send(
+                file_id.clone(),
+                "user:42".into(),
+                Some("caption".into()),
+                None,
+                None,
+            )
+            .await
+            .unwrap();
+        let record_id = record.record_id;
+        let updated = files
+            .update_file_send_record_status(
+                record_id.clone(),
+                "sent".into(),
+                Some("msg-1".into()),
+                None,
+            )
+            .await
+            .unwrap();
+        assert_eq!(updated.message_id.as_deref(), Some("msg-1"));
+        let listed = files
+            .list_file_send_records(Some(file_id.clone()), Some("sent".into()))
+            .await
+            .unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(
+            files
+                .get_file_send_record(record_id.clone())
+                .await
+                .unwrap()
+                .record_id,
+            listed[0].record_id
+        );
+        assert_eq!(
+            files
+                .remove_file_send_records_for_file(file_id)
+                .await
+                .unwrap(),
+            1
+        );
+        assert!(matches!(
+            files.get_file_send_record(record_id).await,
+            Err(crate::error::SdkError::NotFound)
+        ));
     }
 
     #[test]

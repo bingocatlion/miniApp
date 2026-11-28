@@ -729,3 +729,8 @@
 
 - 文件及媒体资源任务的入队、查询、暂停恢复、移除，以及临时文件句柄释放改为异步。Swift 和 Kotlin facade 已接入异步释放。
 - 原生绑定全量通过 160 项，iOS Simulator Swift 类型检查及 Android Kotlin 编译通过。F6 3.3 继续跟踪立即执行的文件和媒体操作、缓存、SDK 辅助方法及平台入口。总体进度 23/73。 [回归记录](../bugfix/BugFix-20261129-uniffi-async-file-resources.md)
+
+## 2026-11-29 · F6 3.3 文件发送记录和传输设置
+
+- 本地文件发送记录的新增、更新、筛选及删除，以及传输并发设置和可续传状态改为异步。
+- 原生 IM/P2P 绑定通过 161 项，Swift 类型检查及 Android Kotlin 编译通过。F6 3.3 继续跟踪即时文件与媒体操作、缓存、SDK 辅助方法及平台入口。总体进度 23/73。 [回归记录](../bugfix/BugFix-20261129-uniffi-async-file-send-records.md)

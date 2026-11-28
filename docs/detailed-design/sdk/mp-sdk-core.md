@@ -336,6 +336,8 @@ UniFFI `FileManager` 的队列变更在实例上执行完整的持久化步骤�
 
 文件资源任务用可等待的入队、查询、控制和移除方法访问。入队返回资源任务 JSON，请求快照包含重新执行所需的参数。可用文件句柄通过异步 `releaseUsableFile` 释放。
 
+文件消息发送记录使用异步的新增、状态更新、筛选和删除方法。原生 Swift 通过 `try await fileManager.listFileSendRecords(fileId: id, status: "sent")` 获取该文件的本地发送记录。
+
 ## 8. 凭据提供者与命名空间
 
 ```rust

@@ -1119,7 +1119,7 @@ interface FileManager {
         FileTransferStatus? status
     );
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     FileSendRecord record_file_send(
         string file_id,
         string recipient,
@@ -1128,7 +1128,7 @@ interface FileManager {
         string? transfer_task_id
     );
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     FileSendRecord update_file_send_record_status(
         string record_id,
         string status,
@@ -1136,22 +1136,24 @@ interface FileManager {
         string? error_message
     );
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     FileSendRecord get_file_send_record(string record_id);
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     sequence<FileSendRecord> list_file_send_records(
         string? file_id,
         string? status
     );
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void remove_file_send_record(string record_id);
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     u64 remove_file_send_records_for_file(string file_id);
 
+    [Async]
     void set_upload_concurrency(u32 max_uploads);
+    [Async]
     void set_download_concurrency(u32 max_downloads);
     
     [Throws=SdkError]
@@ -1177,6 +1179,7 @@ interface FileManager {
         ProgressListener? progress_listener
     );
     
+    [Async]
     sequence<FileOperation> get_resumable_operations();
     
     // Batch operations

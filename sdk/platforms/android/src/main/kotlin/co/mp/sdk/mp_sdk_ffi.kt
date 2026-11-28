@@ -2311,8 +2311,8 @@ internal interface UniffiLib : Library {
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_get_file_resource_task_request_json(`ptr`: Pointer,`taskId`: RustBuffer.ByValue,
     ): Long
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_get_file_send_record(`ptr`: Pointer,`recordId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-    ): RustBuffer.ByValue
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_get_file_send_record(`ptr`: Pointer,`recordId`: RustBuffer.ByValue,
+    ): Long
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_get_max_concurrent_operations(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_get_media_task_json(`ptr`: Pointer,`taskId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -2327,8 +2327,8 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_get_or_prepare_media_json(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`optionsJson`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_get_resumable_operations(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
-    ): RustBuffer.ByValue
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_get_resumable_operations(`ptr`: Pointer,
+    ): Long
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_get_storage_stats(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_get_transfer_task(`ptr`: Pointer,`taskId`: RustBuffer.ByValue,
@@ -2339,8 +2339,8 @@ internal interface UniffiLib : Library {
     ): Byte
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_list_file_resource_tasks_json(`ptr`: Pointer,
     ): Long
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_list_file_send_records(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`status`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-    ): RustBuffer.ByValue
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_list_file_send_records(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`status`: RustBuffer.ByValue,
+    ): Long
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_list_media_tasks_json(`ptr`: Pointer,`status`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_list_transfer_tasks(`ptr`: Pointer,`kind`: RustBuffer.ByValue,`status`: RustBuffer.ByValue,
@@ -2375,8 +2375,8 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_reconcile_cache_index_json(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_record_file_send(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`recipient`: RustBuffer.ByValue,`caption`: RustBuffer.ByValue,`messageId`: RustBuffer.ByValue,`transferTaskId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-    ): RustBuffer.ByValue
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_record_file_send(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`recipient`: RustBuffer.ByValue,`caption`: RustBuffer.ByValue,`messageId`: RustBuffer.ByValue,`transferTaskId`: RustBuffer.ByValue,
+    ): Long
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_release_usable_file(`ptr`: Pointer,`handleId`: RustBuffer.ByValue,
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_remove_cached_file_family(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -2385,9 +2385,9 @@ internal interface UniffiLib : Library {
     ): Unit
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_remove_file_resource_task(`ptr`: Pointer,`taskId`: RustBuffer.ByValue,
     ): Long
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_remove_file_send_record(`ptr`: Pointer,`recordId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-    ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_remove_file_send_records_for_file(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_remove_file_send_record(`ptr`: Pointer,`recordId`: RustBuffer.ByValue,
+    ): Long
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_remove_file_send_records_for_file(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_remove_transfer(`ptr`: Pointer,`taskId`: RustBuffer.ByValue,
     ): Long
@@ -2413,8 +2413,8 @@ internal interface UniffiLib : Library {
     ): Unit
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_set_chunk_size(`ptr`: Pointer,`chunkSize`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_set_download_concurrency(`ptr`: Pointer,`maxDownloads`: Int,uniffi_out_err: UniffiRustCallStatus, 
-    ): Unit
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_set_download_concurrency(`ptr`: Pointer,`maxDownloads`: Int,
+    ): Long
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_set_file_operation_listener(`ptr`: Pointer,`listener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_set_max_concurrent_operations(`ptr`: Pointer,`maxOperations`: Int,uniffi_out_err: UniffiRustCallStatus, 
@@ -2423,14 +2423,14 @@ internal interface UniffiLib : Library {
     ): Unit
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_set_platform_media_processor(`ptr`: Pointer,`processor`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_set_upload_concurrency(`ptr`: Pointer,`maxUploads`: Int,uniffi_out_err: UniffiRustCallStatus, 
-    ): Unit
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_set_upload_concurrency(`ptr`: Pointer,`maxUploads`: Int,
+    ): Long
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_sync_file(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_sync_with_server(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_update_file_send_record_status(`ptr`: Pointer,`recordId`: RustBuffer.ByValue,`status`: RustBuffer.ByValue,`messageId`: RustBuffer.ByValue,`errorMessage`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-    ): RustBuffer.ByValue
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_update_file_send_record_status(`ptr`: Pointer,`recordId`: RustBuffer.ByValue,`status`: RustBuffer.ByValue,`messageId`: RustBuffer.ByValue,`errorMessage`: RustBuffer.ByValue,
+    ): Long
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_upload_cached_file_json(`ptr`: Pointer,`localFileId`: RustBuffer.ByValue,`optionsJson`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_upload_large_file(`ptr`: Pointer,`fileData`: RustBuffer.ByValue,`filename`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -4469,7 +4469,7 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_get_file_resource_task_request_json() != 37541.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_get_file_send_record() != 57253.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_get_file_send_record() != 64336.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_get_max_concurrent_operations() != 55703.toShort()) {
@@ -4493,7 +4493,7 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_get_or_prepare_media_json() != 23958.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_get_resumable_operations() != 27755.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_get_resumable_operations() != 45263.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_get_storage_stats() != 7952.toShort()) {
@@ -4511,7 +4511,7 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_list_file_resource_tasks_json() != 28915.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_list_file_send_records() != 44840.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_list_file_send_records() != 14350.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_list_media_tasks_json() != 63702.toShort()) {
@@ -4565,7 +4565,7 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_reconcile_cache_index_json() != 10837.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_record_file_send() != 17562.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_record_file_send() != 44624.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_release_usable_file() != 15592.toShort()) {
@@ -4580,10 +4580,10 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_remove_file_resource_task() != 47234.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_remove_file_send_record() != 16056.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_remove_file_send_record() != 9350.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_remove_file_send_records_for_file() != 63801.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_remove_file_send_records_for_file() != 65239.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_remove_transfer() != 17231.toShort()) {
@@ -4622,7 +4622,7 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_set_chunk_size() != 18976.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_set_download_concurrency() != 32700.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_set_download_concurrency() != 22031.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_set_file_operation_listener() != 47918.toShort()) {
@@ -4637,7 +4637,7 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_set_platform_media_processor() != 38120.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_set_upload_concurrency() != 16690.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_set_upload_concurrency() != 24046.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_sync_file() != 10711.toShort()) {
@@ -4646,7 +4646,7 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_sync_with_server() != 58025.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_update_file_send_record_status() != 29398.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_update_file_send_record_status() != 12385.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_filemanager_upload_cached_file_json() != 1153.toShort()) {
@@ -8784,7 +8784,7 @@ public interface FileManagerInterface {
     
     suspend fun `getFileResourceTaskRequestJson`(`taskId`: kotlin.String): kotlin.String?
     
-    fun `getFileSendRecord`(`recordId`: kotlin.String): FileSendRecord
+    suspend fun `getFileSendRecord`(`recordId`: kotlin.String): FileSendRecord
     
     fun `getMaxConcurrentOperations`(): kotlin.UInt
     
@@ -8800,7 +8800,7 @@ public interface FileManagerInterface {
     
     fun `getOrPrepareMediaJson`(`fileId`: kotlin.String, `optionsJson`: kotlin.String?, `progressListener`: ProgressListener?): kotlin.String
     
-    fun `getResumableOperations`(): List<FileOperation>
+    suspend fun `getResumableOperations`(): List<FileOperation>
     
     fun `getStorageStats`(): StorageStats
     
@@ -8812,7 +8812,7 @@ public interface FileManagerInterface {
     
     suspend fun `listFileResourceTasksJson`(): kotlin.String
     
-    fun `listFileSendRecords`(`fileId`: kotlin.String?, `status`: kotlin.String?): List<FileSendRecord>
+    suspend fun `listFileSendRecords`(`fileId`: kotlin.String?, `status`: kotlin.String?): List<FileSendRecord>
     
     fun `listMediaTasksJson`(`status`: kotlin.String?): kotlin.String
     
@@ -8848,7 +8848,7 @@ public interface FileManagerInterface {
     
     fun `reconcileCacheIndexJson`(): kotlin.String
     
-    fun `recordFileSend`(`fileId`: kotlin.String, `recipient`: kotlin.String, `caption`: kotlin.String?, `messageId`: kotlin.String?, `transferTaskId`: kotlin.String?): FileSendRecord
+    suspend fun `recordFileSend`(`fileId`: kotlin.String, `recipient`: kotlin.String, `caption`: kotlin.String?, `messageId`: kotlin.String?, `transferTaskId`: kotlin.String?): FileSendRecord
     
     suspend fun `releaseUsableFile`(`handleId`: kotlin.String)
     
@@ -8858,9 +8858,9 @@ public interface FileManagerInterface {
     
     suspend fun `removeFileResourceTask`(`taskId`: kotlin.String)
     
-    fun `removeFileSendRecord`(`recordId`: kotlin.String)
+    suspend fun `removeFileSendRecord`(`recordId`: kotlin.String)
     
-    fun `removeFileSendRecordsForFile`(`fileId`: kotlin.String): kotlin.ULong
+    suspend fun `removeFileSendRecordsForFile`(`fileId`: kotlin.String): kotlin.ULong
     
     suspend fun `removeTransfer`(`taskId`: kotlin.String)
     
@@ -8886,7 +8886,7 @@ public interface FileManagerInterface {
     
     fun `setChunkSize`(`chunkSize`: kotlin.UInt)
     
-    fun `setDownloadConcurrency`(`maxDownloads`: kotlin.UInt)
+    suspend fun `setDownloadConcurrency`(`maxDownloads`: kotlin.UInt)
     
     fun `setFileOperationListener`(`listener`: FileOperationListener?)
     
@@ -8896,13 +8896,13 @@ public interface FileManagerInterface {
     
     fun `setPlatformMediaProcessor`(`processor`: PlatformMediaProcessor?)
     
-    fun `setUploadConcurrency`(`maxUploads`: kotlin.UInt)
+    suspend fun `setUploadConcurrency`(`maxUploads`: kotlin.UInt)
     
     fun `syncFile`(`fileId`: kotlin.String)
     
     fun `syncWithServer`()
     
-    fun `updateFileSendRecordStatus`(`recordId`: kotlin.String, `status`: kotlin.String, `messageId`: kotlin.String?, `errorMessage`: kotlin.String?): FileSendRecord
+    suspend fun `updateFileSendRecordStatus`(`recordId`: kotlin.String, `status`: kotlin.String, `messageId`: kotlin.String?, `errorMessage`: kotlin.String?): FileSendRecord
     
     fun `uploadCachedFileJson`(`localFileId`: kotlin.String, `optionsJson`: kotlin.String?, `progressListener`: ProgressListener?): kotlin.String
     
@@ -9613,17 +9613,25 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
 
     
-    @Throws(SdkException::class)override fun `getFileSendRecord`(`recordId`: kotlin.String): FileSendRecord {
-            return FfiConverterTypeFileSendRecord.lift(
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_get_file_send_record(
-        it, FfiConverterString.lower(`recordId`),_status)
-}
-    }
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `getFileSendRecord`(`recordId`: kotlin.String) : FileSendRecord {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_get_file_send_record(
+                thisPtr,
+                FfiConverterString.lower(`recordId`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterTypeFileSendRecord.lift(it) },
+        // Error FFI converter
+        SdkException.ErrorHandler,
     )
     }
-    
 
     override fun `getMaxConcurrentOperations`(): kotlin.UInt {
             return FfiConverterUInt.lift(
@@ -9714,17 +9722,25 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
     
 
-    override fun `getResumableOperations`(): List<FileOperation> {
-            return FfiConverterSequenceTypeFileOperation.lift(
-    callWithPointer {
-    uniffiRustCall() { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_get_resumable_operations(
-        it, _status)
-}
-    }
+
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `getResumableOperations`() : List<FileOperation> {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_get_resumable_operations(
+                thisPtr,
+
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterSequenceTypeFileOperation.lift(it) },
+        // Error FFI converter
+        UniffiNullRustCallStatusErrorHandler,
     )
     }
-    
 
     override fun `getStorageStats`(): StorageStats {
             return FfiConverterTypeStorageStats.lift(
@@ -9806,17 +9822,25 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
 
     
-    @Throws(SdkException::class)override fun `listFileSendRecords`(`fileId`: kotlin.String?, `status`: kotlin.String?): List<FileSendRecord> {
-            return FfiConverterSequenceTypeFileSendRecord.lift(
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_list_file_send_records(
-        it, FfiConverterOptionalString.lower(`fileId`),FfiConverterOptionalString.lower(`status`),_status)
-}
-    }
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `listFileSendRecords`(`fileId`: kotlin.String?, `status`: kotlin.String?) : List<FileSendRecord> {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_list_file_send_records(
+                thisPtr,
+                FfiConverterOptionalString.lower(`fileId`),FfiConverterOptionalString.lower(`status`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterSequenceTypeFileSendRecord.lift(it) },
+        // Error FFI converter
+        SdkException.ErrorHandler,
     )
     }
-    
 
     
     @Throws(SdkException::class)override fun `listMediaTasksJson`(`status`: kotlin.String?): kotlin.String {
@@ -10081,17 +10105,25 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     
 
     
-    @Throws(SdkException::class)override fun `recordFileSend`(`fileId`: kotlin.String, `recipient`: kotlin.String, `caption`: kotlin.String?, `messageId`: kotlin.String?, `transferTaskId`: kotlin.String?): FileSendRecord {
-            return FfiConverterTypeFileSendRecord.lift(
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_record_file_send(
-        it, FfiConverterString.lower(`fileId`),FfiConverterString.lower(`recipient`),FfiConverterOptionalString.lower(`caption`),FfiConverterOptionalString.lower(`messageId`),FfiConverterOptionalString.lower(`transferTaskId`),_status)
-}
-    }
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `recordFileSend`(`fileId`: kotlin.String, `recipient`: kotlin.String, `caption`: kotlin.String?, `messageId`: kotlin.String?, `transferTaskId`: kotlin.String?) : FileSendRecord {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_record_file_send(
+                thisPtr,
+                FfiConverterString.lower(`fileId`),FfiConverterString.lower(`recipient`),FfiConverterOptionalString.lower(`caption`),FfiConverterOptionalString.lower(`messageId`),FfiConverterOptionalString.lower(`transferTaskId`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterTypeFileSendRecord.lift(it) },
+        // Error FFI converter
+        SdkException.ErrorHandler,
     )
     }
-    
 
     
     @Throws(SdkException::class)
@@ -10162,29 +10194,47 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
 
     
-    @Throws(SdkException::class)override fun `removeFileSendRecord`(`recordId`: kotlin.String)
-        = 
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_remove_file_send_record(
-        it, FfiConverterString.lower(`recordId`),_status)
-}
-    }
-    
-    
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `removeFileSendRecord`(`recordId`: kotlin.String) {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_remove_file_send_record(
+                thisPtr,
+                FfiConverterString.lower(`recordId`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_void(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_void(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_void(future) },
+        // lift function
+        { Unit },
 
-    
-    @Throws(SdkException::class)override fun `removeFileSendRecordsForFile`(`fileId`: kotlin.String): kotlin.ULong {
-            return FfiConverterULong.lift(
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_remove_file_send_records_for_file(
-        it, FfiConverterString.lower(`fileId`),_status)
-}
-    }
+        // Error FFI converter
+        SdkException.ErrorHandler,
     )
     }
+
     
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `removeFileSendRecordsForFile`(`fileId`: kotlin.String) : kotlin.ULong {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_remove_file_send_records_for_file(
+                thisPtr,
+                FfiConverterString.lower(`fileId`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_u64(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_u64(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_u64(future) },
+        // lift function
+        { FfiConverterULong.lift(it) },
+        // Error FFI converter
+        SdkException.ErrorHandler,
+    )
+    }
 
     
     @Throws(SdkException::class)
@@ -10389,16 +10439,26 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     
     
 
-    override fun `setDownloadConcurrency`(`maxDownloads`: kotlin.UInt)
-        = 
-    callWithPointer {
-    uniffiRustCall() { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_set_download_concurrency(
-        it, FfiConverterUInt.lower(`maxDownloads`),_status)
-}
+    
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `setDownloadConcurrency`(`maxDownloads`: kotlin.UInt) {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_set_download_concurrency(
+                thisPtr,
+                FfiConverterUInt.lower(`maxDownloads`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_void(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_void(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_void(future) },
+        // lift function
+        { Unit },
+
+        // Error FFI converter
+        UniffiNullRustCallStatusErrorHandler,
+    )
     }
-    
-    
 
     override fun `setFileOperationListener`(`listener`: FileOperationListener?)
         = 
@@ -10444,16 +10504,26 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     
     
 
-    override fun `setUploadConcurrency`(`maxUploads`: kotlin.UInt)
-        = 
-    callWithPointer {
-    uniffiRustCall() { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_set_upload_concurrency(
-        it, FfiConverterUInt.lower(`maxUploads`),_status)
-}
+    
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `setUploadConcurrency`(`maxUploads`: kotlin.UInt) {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_set_upload_concurrency(
+                thisPtr,
+                FfiConverterUInt.lower(`maxUploads`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_void(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_void(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_void(future) },
+        // lift function
+        { Unit },
+
+        // Error FFI converter
+        UniffiNullRustCallStatusErrorHandler,
+    )
     }
-    
-    
 
     
     @Throws(SdkException::class)override fun `syncFile`(`fileId`: kotlin.String)
@@ -10480,17 +10550,25 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     
 
     
-    @Throws(SdkException::class)override fun `updateFileSendRecordStatus`(`recordId`: kotlin.String, `status`: kotlin.String, `messageId`: kotlin.String?, `errorMessage`: kotlin.String?): FileSendRecord {
-            return FfiConverterTypeFileSendRecord.lift(
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_update_file_send_record_status(
-        it, FfiConverterString.lower(`recordId`),FfiConverterString.lower(`status`),FfiConverterOptionalString.lower(`messageId`),FfiConverterOptionalString.lower(`errorMessage`),_status)
-}
-    }
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `updateFileSendRecordStatus`(`recordId`: kotlin.String, `status`: kotlin.String, `messageId`: kotlin.String?, `errorMessage`: kotlin.String?) : FileSendRecord {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_update_file_send_record_status(
+                thisPtr,
+                FfiConverterString.lower(`recordId`),FfiConverterString.lower(`status`),FfiConverterOptionalString.lower(`messageId`),FfiConverterOptionalString.lower(`errorMessage`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterTypeFileSendRecord.lift(it) },
+        // Error FFI converter
+        SdkException.ErrorHandler,
     )
     }
-    
 
     
     @Throws(SdkException::class)override fun `uploadCachedFileJson`(`localFileId`: kotlin.String, `optionsJson`: kotlin.String?, `progressListener`: ProgressListener?): kotlin.String {
