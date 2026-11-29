@@ -1,4 +1,4 @@
-use mp_server::p2p::mailbox::{
+use mp_im::p2p::mailbox::{
     MemoryP2pMailboxStore, P2pMailboxItem, P2pMailboxPullQuery, P2pMailboxService, P2pMailboxStore,
 };
 

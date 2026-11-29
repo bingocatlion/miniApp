@@ -88,9 +88,9 @@
 | `otel_tempo_trace_acceptance_test.rs` | required-features | otel |  |
 | `p2p_call_handler_test.rs` | required-features | im | ADR-0001：上游 `p2p` feature 并入 `im` |
 | `p2p_mailbox_handler_test.rs` | required-features | im | ADR-0001：上游 `p2p` feature 并入 `im` |
-| `p2p_mailbox_memory_test.rs` | required-features | im | ADR-0001：上游 `p2p` feature 并入 `im` |
+| `p2p_mailbox_memory_test.rs` | required-features | mp-im/server | 随独立 IM 邮箱模块迁入 `crates/mp-im/tests` |
 | `p2p_mailbox_postgres_test.rs` | required-features | im | ADR-0001：上游 `p2p` feature 并入 `im` |
-| `p2p_mailbox_quota_cleanup_test.rs` | required-features | im | ADR-0001：上游 `p2p` feature 并入 `im` |
+| `p2p_mailbox_quota_cleanup_test.rs` | required-features | mp-im/server | 随独立 IM 邮箱模块迁入 `crates/mp-im/tests` |
 | `p2p_mailbox_schema_contract_test.rs` | required-features | im | ADR-0001：上游 `p2p` feature 并入 `im` |
 | `p2p_peer_handler_test.rs` | required-features | im | ADR-0001：上游 `p2p` feature 并入 `im` |
 | `p2p_peer_memory_test.rs` | required-features | im | ADR-0001：上游 `p2p` feature 并入 `im` |

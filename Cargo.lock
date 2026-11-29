@@ -5130,12 +5130,18 @@ dependencies = [
 name = "mp-im"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "dashmap 5.5.3",
+ "diesel",
  "log",
+ "mp-im-protocol",
  "mp-infra",
+ "parking_lot 0.12.5",
  "serde",
  "serde_json",
+ "thiserror 1.0.69",
  "tokio",
+ "tracing",
  "uuid",
 ]
 

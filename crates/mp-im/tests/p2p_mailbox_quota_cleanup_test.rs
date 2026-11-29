@@ -1,4 +1,4 @@
-use mp_server::p2p::mailbox::{
+use mp_im::p2p::mailbox::{
     MemoryP2pMailboxStore, P2pMailboxCleanupService, P2pMailboxError, P2pMailboxItem,
     P2pMailboxQuotaPolicy, P2pMailboxQuotaService, P2pMailboxStore,
 };

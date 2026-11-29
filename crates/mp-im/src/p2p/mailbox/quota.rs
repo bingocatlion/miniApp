@@ -1,7 +1,8 @@
 use super::traits::{P2pMailboxError, P2pMailboxResult, P2pMailboxStore};
 use super::P2pMailboxItem;
 
-pub(crate) const DEFAULT_MAILBOX_QUOTA_BYTES: u64 = 100 * 1024 * 1024;
+/// Default quota for accounts, devices, items and their encrypted file references.
+pub const DEFAULT_MAILBOX_QUOTA_BYTES: u64 = 100 * 1024 * 1024;
 
 /// Quota limits for P2P mailbox fallback storage.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -26,7 +27,7 @@ impl Default for P2pMailboxQuotaPolicy {
 
 impl P2pMailboxQuotaPolicy {
     /// Checks one item's stored payload and encrypted file references.
-    pub(crate) fn check_item(&self, item: &P2pMailboxItem) -> P2pMailboxResult<()> {
+    pub fn check_item(&self, item: &P2pMailboxItem) -> P2pMailboxResult<()> {
         let payload_bytes = charged_payload_bytes(item);
         if payload_bytes > self.max_item_bytes {
             return Err(P2pMailboxError::QuotaExceeded(
@@ -45,10 +46,7 @@ impl P2pMailboxQuotaPolicy {
     }
 
     /// Checks the projected total for one account and its individual devices.
-    pub(crate) fn check_usage(
-        &self,
-        device_usage: impl IntoIterator<Item = u64>,
-    ) -> P2pMailboxResult<()> {
+    pub fn check_usage(&self, device_usage: impl IntoIterator<Item = u64>) -> P2pMailboxResult<()> {
         let mut account = 0_u64;
         let mut largest_device = 0_u64;
         for used in device_usage {

@@ -19,6 +19,14 @@ pub enum P2pMailboxError {
     Storage(String),
 }
 
+#[cfg(feature = "postgres")]
+impl From<diesel::result::Error> for P2pMailboxError {
+    /// Keeps PostgreSQL transaction failures distinct from a quota decision.
+    fn from(error: diesel::result::Error) -> Self {
+        Self::Storage(format!("mailbox write transaction: {error}"))
+    }
+}
+
 /// Store boundary for encrypted P2P mailbox items.
 #[async_trait]
 pub trait P2pMailboxStore: Clone + Send + Sync + 'static {

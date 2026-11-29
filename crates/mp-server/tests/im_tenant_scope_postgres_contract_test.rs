@@ -138,7 +138,26 @@ fn tenant_tx_pins_the_transaction_tenant_and_discards_it_after_commit() {
         "setting must not outlive the transaction"
     );
 
-    let err = TenantTx::run_for_app(&mut conn, 999, |_, _| Ok(())).expect_err("unbound app");
+    let failure = TenantTx::run_for_app(&mut conn, 101, |c, _| {
+        c.batch_execute("CREATE TEMP TABLE rollback_probe (n bigint)")?;
+        Err::<(), _>(RepositoryError::Validation("rollback probe".into()))
+    });
+    assert!(
+        matches!(failure, Err(RepositoryError::Validation(message)) if message == "rollback probe")
+    );
+    assert_eq!(current_tenant(&mut conn).expect("after rollback"), None);
+    assert_eq!(
+        count(
+            &mut conn,
+            "SELECT count(to_regclass('pg_temp.rollback_probe'))::bigint AS n"
+        ),
+        0
+    );
+
+    let err = TenantTx::run_for_app(&mut conn, 999, |_, _| -> Result<(), RepositoryError> {
+        panic!("an unbound app must not run the operation")
+    })
+    .expect_err("unbound app");
     assert!(
         matches!(err, RepositoryError::Validation(_)),
         "unbound app fails closed: {err:?}"
@@ -163,7 +182,8 @@ fn tenant_tx_first_statement_is_set_config() {
             sink.lock().expect("events").push(line);
         }
     });
-    TenantTx::run(&mut conn, tenant, |c| {
+    TenantTx::run_for_app(&mut conn, 102, |c, bound_tenant| {
+        assert_eq!(bound_tenant, tenant);
         diesel::sql_query("SELECT 1::bigint AS n").get_result::<CountRow>(c)?;
         Ok(())
     })

@@ -93,13 +93,6 @@ struct SenderAuthority {
     allowed: bool,
 }
 
-impl From<diesel::result::Error> for P2pMailboxError {
-    /// Keeps PostgreSQL transaction failures distinct from a quota decision.
-    fn from(error: diesel::result::Error) -> Self {
-        Self::Storage(format!("mailbox write transaction: {error}"))
-    }
-}
-
 /// SQL-backed P2P mailbox store.
 #[derive(Clone)]
 pub struct DieselP2pMailboxStore {

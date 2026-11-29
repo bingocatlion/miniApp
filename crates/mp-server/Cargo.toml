@@ -14,7 +14,7 @@ publish = false
 default = ["diesel-backend", "protocol-storage-postgres", "s3-storage"]
 # 通用数据库 feature，启用任何数据库后端时自动启用
 database = []
-diesel-backend = ["diesel", "database", "dep:ed25519-dalek", "dep:mp-dist", "dep:parquet", "dep:tempfile", "moka/future"]
+diesel-backend = ["diesel", "database", "dep:ed25519-dalek", "dep:mp-dist", "dep:parquet", "dep:tempfile", "moka/future", "mp-im?/postgres"]
 # Optional ScyllaDB repository backend (ADR-0022, user decision 2026-10-27). OFF by default;
 # PostgreSQL stays the authoritative store. Select at runtime with DATABASE_BACKEND=scylla.
 scylla-backend = ["scylla", "database"]
@@ -458,16 +458,8 @@ name = "p2p_mailbox_handler_test"
 required-features = ["im"]
 
 [[test]]
-name = "p2p_mailbox_memory_test"
-required-features = ["im"]
-
-[[test]]
 name = "p2p_mailbox_postgres_test"
 required-features = ["im", "diesel-backend"]
-
-[[test]]
-name = "p2p_mailbox_quota_cleanup_test"
-required-features = ["im"]
 
 [[test]]
 name = "p2p_mailbox_schema_contract_test"

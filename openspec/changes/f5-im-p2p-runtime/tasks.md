@@ -6,6 +6,7 @@
 
 - [ ] 1.1 新建 `crates/mp-im`，把 f2 复制并加了 `cfg(feature="im")` 的 `messaging/**`、`updates/**`、`cluster/**`、`p2p/**` 与 `tenant_tx.rs::run_for_app` 按 design D1 / D2 移入 `src/{protocol,routing,handlers,push,tenancy.rs,mapping.rs,p2p}`；验证 `cargo check -p mp-im --features server` 通过。依赖：f2 任务 2.1、2.3、2.4（backend 整体复制与 `im` 门控）
   - 2026-11-29 建立 `mp-im/server` 并迁入全部集群模块。独立内存配置通过 37 项，实际 Redis 配置通过 38 项。服务端六进程合同通过，覆盖宿主配置、显式物理前缀、命名空间隔离和内存后端。协议、Updates、P2P 与租户事务继续迁移。
+  - 2026-11-29 应用租户解析和事务已迁入 `mp-im/postgres`。P2P 邮箱领域和内存仓储已迁入 `mp-im/server`。独立测试 43 项、服务端 PG17 租户和邮箱合同 23 项通过。网关、Updates、P2P 平台适配和统一启停继续跟踪。
 - [ ] 1.2 `mp-server` 增加 feature `im = ["dep:mp-im", "mp-im/server"]`，`main.rs` 只保留一处 `#[cfg(feature="im")]` 装配（`mp_im::start / stop`），feature 关闭时 `/v1/open/im` 与 `/oauth2/im:credentials` 走 fallback 返回 3800；验证 L0 用例 `should_return_3800_when_im_feature_disabled` 通过
   - 2026-11-29 默认构建实测整段 `/v1/open/im` 路径、通知发送和凭据入口返回 3800。启用 IM 后凭据入口仍校验认证。两种构建各通过 6 项严格回归，默认二进制的路由清单排除回退方法。独立 crate 的启动与关闭装配仍待 1.1。 [回归记录](../../../docs/bugfix/BugFix-20261129-open-im-disabled-fallback.md)
   - 2026-11-29 `mp-server/im` 已选择可选的 `mp-im/server`。默认与仅开启 Redis 的服务依赖树均排除 `mp-im` 和协议 crate。统一启停装配继续跟踪。
@@ -163,6 +164,7 @@
   - 2026-11-28 设备行仍为 active 时更换公钥，旧证书注册和邮箱写入在清理前即返回 2。正常轮询在 30.93 秒内移除旧端点并让同宿主 Wire2 设备收到事件。设备换取新证书后可恢复注册与邮箱写入。 [验收记录](../../../docs/bugfix/BugFix-20261128-p2p-certificate-revocation.md)
 - [x] 7.8 移植上游 8 个 P2P 测试（`p2p_call_handler_test`、`p2p_mailbox_{handler,memory,postgres,quota_cleanup,schema_contract}_test`、`p2p_peer_{handler,memory}_test`），由 `im` 门控；验证全绿
   - 2026-11-25 真实 PG17 上严格执行全部 8 个目标，32 项通过，失败和跳过均为 0。PostgreSQL 仓储目标同时声明 `diesel-backend`。
+  - 2026-11-29 邮箱内存和配额清理目标随领域模块移至 `mp-im/server`，两目标共 6 项通过。服务端邮箱 RPC 和 PG17 仓储两目标共 14 项复跑通过。
 
 ## 8. 与 C1 联调与 G4 闸口（第 11–14 周，BE3 + C1）
 

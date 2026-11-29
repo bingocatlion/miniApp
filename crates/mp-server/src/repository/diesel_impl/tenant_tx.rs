@@ -15,7 +15,7 @@
 
 use diesel::connection::{Connection, SimpleConnection};
 use diesel::pg::PgConnection;
-use diesel::sql_types::{BigInt, Nullable, Text, Uuid as SqlUuid};
+use diesel::sql_types::{Nullable, Text};
 use diesel::RunQueryDsl;
 use uuid::Uuid;
 
@@ -75,12 +75,6 @@ impl SystemScope {
             ))),
         }
     }
-}
-
-#[derive(diesel::QueryableByName)]
-struct TenantRow {
-    #[diesel(sql_type = Nullable<SqlUuid>)]
-    tenant_id: Option<Uuid>,
 }
 
 #[derive(diesel::QueryableByName)]
@@ -207,6 +201,7 @@ impl TenantTx {
     ///
     /// Fails with [`RepositoryError::Validation`] when the `app_id` has no `tenant_app_id_mappings` row: IM data is
     /// never written without a tenant (fail closed, ADR-0005).
+    #[cfg(feature = "im")]
     pub fn run_for_app<T, F>(
         conn: &mut PgConnection,
         app_id: i64,
@@ -215,24 +210,24 @@ impl TenantTx {
     where
         F: FnOnce(&mut PgConnection, Uuid) -> Result<T, RepositoryError>,
     {
-        let tenant_id = resolve_app_tenant(conn, app_id)?.ok_or_else(|| {
-            RepositoryError::Validation(format!("app_id {app_id} is not bound to a tenant"))
-        })?;
-        Self::run(conn, tenant_id, |c| f(c, tenant_id))
+        mp_im::tenancy::run_for_app(
+            conn,
+            app_id,
+            |app_id| {
+                RepositoryError::Validation(format!("app_id {app_id} is not bound to a tenant"))
+            },
+            f,
+        )
     }
 }
 
 /// Tenant bound to a protocol `app_id` (`ab_im.app_tenant_id`), or `None` when the app is not registered.
+#[cfg(feature = "im")]
 pub fn resolve_app_tenant(
     conn: &mut PgConnection,
     app_id: i64,
 ) -> Result<Option<Uuid>, RepositoryError> {
-    let rows = diesel::sql_query("SELECT ab_im.app_tenant_id($1) AS tenant_id")
-        .bind::<BigInt, _>(app_id)
-        .load::<TenantRow>(conn)?;
-    let tenant = rows.into_iter().next().and_then(|row| row.tenant_id);
-    tracing::debug!(target: "repository.tenant_tx", app_id, resolved = tenant.is_some(), "resolve app tenant");
-    Ok(tenant)
+    Ok(mp_im::tenancy::resolve_app_tenant(conn, app_id)?)
 }
 
 /// Current transaction tenant (`current_setting('ab.tenant_id', true)`), `None` when unset or empty.

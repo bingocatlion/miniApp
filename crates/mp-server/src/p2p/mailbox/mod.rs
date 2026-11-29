@@ -1,24 +1,18 @@
-//! P2P mailbox fallback domain.
+//! Platform adapters for the IM crate's P2P mailbox.
 
-pub mod cleanup;
 #[cfg(feature = "diesel-backend")]
 pub mod diesel;
-pub mod memory;
-pub mod quota;
-pub mod service;
-pub mod traits;
-pub mod types;
 #[cfg(feature = "diesel-backend")]
 mod worker;
 
-pub use cleanup::P2pMailboxCleanupService;
 #[cfg(feature = "diesel-backend")]
 pub use diesel::DieselP2pMailboxStore;
-pub use memory::MemoryP2pMailboxStore;
-pub(crate) use quota::DEFAULT_MAILBOX_QUOTA_BYTES;
-pub use quota::{P2pMailboxQuotaPolicy, P2pMailboxQuotaService};
-pub use service::P2pMailboxService;
-pub use traits::{P2pMailboxError, P2pMailboxStore};
-pub use types::{P2pMailboxItem, P2pMailboxPullQuery, P2pMailboxState};
+pub(crate) use mp_im::p2p::mailbox::DEFAULT_MAILBOX_QUOTA_BYTES;
+pub use mp_im::p2p::mailbox::{
+    cleanup, memory, quota, service, traits, types, MemoryP2pMailboxStore,
+    P2pMailboxCleanupService, P2pMailboxError, P2pMailboxItem, P2pMailboxPullQuery,
+    P2pMailboxQuotaPolicy, P2pMailboxQuotaService, P2pMailboxService, P2pMailboxState,
+    P2pMailboxStore,
+};
 #[cfg(feature = "diesel-backend")]
 pub use worker::P2pMailboxCleaner;

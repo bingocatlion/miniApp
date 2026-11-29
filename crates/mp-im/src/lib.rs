@@ -2,3 +2,7 @@
 
 #[cfg(feature = "server")]
 pub mod cluster;
+#[cfg(feature = "server")]
+pub mod p2p;
+#[cfg(feature = "postgres")]
+pub mod tenancy;

@@ -1322,3 +1322,9 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 新建 `mp-im`，迁入节点注册、心跳、分片和故障转移等九个集群文件。宿主启动传入已有 Redis 键前缀解析器。Cargo 元数据确认 `mp-im` 没有反向依赖 `mp-server`。
 - 内存配置 37 项、Redis 8.12 隔离实例 38 项通过。服务端 Redis 合同启动六个子进程，验证同命名空间共享、跨命名空间隔离、平台配置优先、显式物理前缀覆盖和内存模式。
 - `mp-im/server` 独立编译与不含 Redis 的 `mp-server/im` 编译通过。默认与仅启用 Redis 的服务依赖树均排除 `mp-im` 与协议 crate。F5 为 44/58。协议、Updates、P2P、租户事务与统一启停继续由 1.1、1.2 跟踪。 [模块边界](../detailed-design/services/mp-im.md#2a-模块树与-feature-门控)
+
+### 2026-11-29 · F5 1.1 应用租户事务与 P2P 邮箱
+
+- `mp-im/postgres` 接管应用租户解析与事务。服务端继续通过 `TenantTx::run_for_app` 返回原有仓储错误。在 PG17 核对首条事务语句、未绑定应用不执行操作、错误回滚、连接重新使用及跨租户 RLS。
+- 六个邮箱模块和两个测试目标迁入 `mp-im`。配额判断由内存与 PostgreSQL 仓储复用。数据库适配器继续接入平台证书和 worker。独立 crate 43 项通过，服务端三个专项共 23 项通过，均无失败或跳过。
+- F5 为 44/58。协议、Updates、其余 P2P 与统一启停继续由 1.1、1.2 跟踪。 [模块边界](../detailed-design/services/mp-im.md#2a-模块树与-feature-门控)
