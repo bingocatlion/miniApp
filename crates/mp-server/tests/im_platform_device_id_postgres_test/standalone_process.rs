@@ -1,0 +1,303 @@
+//! Standalone gateway process contract using credentials issued by the platform test app.
+
+use super::wire2_socket;
+use awc::ws::Message as WsMessage;
+use futures_util::SinkExt;
+use im_protocol::protocol::{api_response, ApiMethodId, ApiRequest, UpdatesGetStateResponse};
+use im_protocol::server::ServerKeyManager;
+use im_protocol::wire2::channel::now_us;
+use im_protocol::wire2::control::{session_state, ClientAuth};
+use im_protocol::wire2::{uk, ClientHandshakeConfig, SignedKeySet};
+use prost::Message;
+use std::{ffi::OsString, net::TcpListener, path::Path, process::Stdio, sync::Arc, time::Duration};
+use tokio::process::{Child, Command};
+use uuid::Uuid;
+
+struct Node {
+    process: Child,
+    address: String,
+}
+
+impl Node {
+    /// Launches an independently linked gateway with its own Noise key and cluster node ID.
+    fn start(
+        binary: &OsString,
+        directory: &Path,
+        database: &str,
+        redis: &str,
+        prefix: &str,
+        hosts: &str,
+        seed: u8,
+        root: &ed25519_dalek::SigningKey,
+    ) -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        drop(listener);
+        let node_id = u64::from(seed);
+        let noise = hex::encode([seed; 32]);
+        let keys = ServerKeyManager::from_hex_list(&noise).unwrap();
+        let document = serde_json::to_string(&keys.signed_key_set(1, root)).unwrap();
+        let process = Command::new(binary)
+            .env_clear()
+            .env("RUN_MODE", "development")
+            .env("RUST_LOG", "warn")
+            .env("SERVER_PORT", address.port().to_string())
+            .env("APP_TLS_ENABLED", "true")
+            .env("TLS_CERT_PATH", directory.join("cert.pem"))
+            .env("TLS_KEY_PATH", directory.join("tls.key"))
+            .env("IM_JWT_KEY_FILE", directory.join("im-jwt"))
+            .env("DATABASE_URL", database)
+            .env("REDIS_URL", redis)
+            .env("REDIS_KEY_PREFIX", prefix)
+            .env("UPDATES_CLUSTER_NODE_ID", node_id.to_string())
+            .env("UPDATES_CLUSTER_TOTAL_SHARDS", "2")
+            .env("MP_WIRE2_SERVER_STATIC_KEYS", noise)
+            .env("MP_WIRE2_SIGNED_KEYSET", document)
+            .env("MP_WIRE2_ENVELOPE_V2_HOSTS", hosts)
+            .stderr(Stdio::inherit())
+            .kill_on_drop(true)
+            .spawn()
+            .unwrap();
+        Self {
+            process,
+            address: address.to_string(),
+        }
+    }
+
+    /// Waits for both PostgreSQL and the Redis subscription before attempting WSS.
+    async fn wait_ready(&mut self, client: &reqwest::Client) {
+        tokio::time::timeout(Duration::from_secs(12), async {
+            loop {
+                assert!(
+                    self.process.try_wait().unwrap().is_none(),
+                    "standalone gateway exited before readiness"
+                );
+                if let Ok(response) = client
+                    .get(format!("https://{}/api/v1/health/ready", self.address))
+                    .send()
+                    .await
+                {
+                    if let Ok(body) = response.json::<serde_json::Value>().await {
+                        if body["checks"]["im"]["status"] == "ok"
+                            && body["checks"]["redis"]["status"] == "ok"
+                        {
+                            return;
+                        }
+                    }
+                }
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+        })
+        .await
+        .expect("standalone WSS readiness");
+    }
+
+    /// Waits for controlled shutdown and for the process to finish persisting detached sockets.
+    async fn stop(mut self) {
+        let pid = self.process.id().unwrap().to_string();
+        assert!(Command::new("kill")
+            .args(["-TERM", pid.as_str()])
+            .status()
+            .await
+            .unwrap()
+            .success());
+        assert!(
+            tokio::time::timeout(Duration::from_secs(12), self.process.wait())
+                .await
+                .unwrap()
+                .unwrap()
+                .success()
+        );
+    }
+}
+
+/// Exercises real platform JWT authentication, durable baseline and cross-process WSS resume.
+pub(super) async fn verify(
+    binary: OsString,
+    database: &str,
+    jwt_key: &[u8; 32],
+    app_ref: &str,
+    app_id: i64,
+    tenant: Uuid,
+    mut handshake: ClientHandshakeConfig,
+    credential: &str,
+) {
+    let redis = std::env::var("MP_TEST_REDIS_URL").expect("isolated Redis for standalone gateway");
+    let directory = tempfile::tempdir().unwrap();
+    let key_path = directory.path().join("im-jwt");
+    let mut key = std::fs::OpenOptions::new();
+    key.create_new(true).write(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        key.mode(0o600);
+    }
+    use std::io::Write as _;
+    key.open(&key_path).unwrap().write_all(jwt_key).unwrap();
+    let openssl = directory.path().join("tls.conf");
+    std::fs::write(&openssl,
+        "[req]\nprompt = no\ndistinguished_name = dn\nx509_extensions = ext\n[dn]\nCN = localhost\n[ext]\nsubjectAltName = IP:127.0.0.1\nbasicConstraints = critical,CA:FALSE\n").unwrap();
+    let cert_path = directory.path().join("cert.pem");
+    let generated = Command::new("openssl")
+        .args([
+            "req", "-new", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-config",
+        ])
+        .arg(openssl)
+        .arg("-out")
+        .arg(&cert_path)
+        .arg("-keyout")
+        .arg(directory.path().join("tls.key"))
+        .output()
+        .await
+        .unwrap();
+    assert!(
+        generated.status.success(),
+        "{}",
+        String::from_utf8_lossy(&generated.stderr)
+    );
+    let pem = std::fs::read(cert_path).unwrap();
+    let https = reqwest::Client::builder()
+        .add_root_certificate(reqwest::Certificate::from_pem(&pem).unwrap())
+        .timeout(Duration::from_secs(1))
+        .build()
+        .unwrap();
+    let mut trusted = rustls::RootCertStore::empty();
+    for cert in rustls_pemfile::certs(&mut pem.as_slice()) {
+        trusted.add(cert.unwrap()).unwrap();
+    }
+    let tls = rustls::ClientConfig::builder_with_provider(Arc::new(
+        rustls::crypto::ring::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .unwrap()
+    .with_root_certificates(trusted)
+    .with_no_client_auth();
+    let wss = awc::Client::builder()
+        .connector(awc::Connector::new().rustls_0_23(Arc::new(tls)))
+        .finish();
+
+    let prefix = format!("mp:test-standalone-{}:", Uuid::now_v7());
+    let hosts =
+        serde_json::json!([{"app_ref":app_ref,"app_id":app_id,"tenant_id":tenant}]).to_string();
+    let root = ed25519_dalek::SigningKey::from_bytes(&[0x82; 32]);
+    let start = |seed| {
+        Node::start(
+            &binary,
+            directory.path(),
+            database,
+            &redis,
+            &prefix,
+            &hosts,
+            seed,
+            &root,
+        )
+    };
+    let mut origin = start(0x81);
+    let mut target = start(0x83);
+    origin.wait_ready(&https).await;
+    target.wait_ready(&https).await;
+
+    let mut observer = mp_infra::redis_state::RedisStateClient::open(&redis)
+        .unwrap()
+        .connect()
+        .unwrap();
+    let node_key = format!("{prefix}im:cluster:nodes");
+    let nodes = observer.hash_entries(&node_key).unwrap();
+    assert!(
+        nodes.contains_key("129") && nodes.contains_key("131"),
+        "distinct standalone node IDs"
+    );
+    let root_key = root.verifying_key();
+    let discover = |address: String| {
+        let https = https.clone();
+        async move {
+            let keys: SignedKeySet = https
+                .get(format!("https://{address}/v2/wire/keyset"))
+                .send()
+                .await
+                .unwrap()
+                .error_for_status()
+                .unwrap()
+                .json()
+                .await
+                .unwrap();
+            keys.select_active(&root_key, now_us()).unwrap()
+        }
+    };
+    handshake.server_key = discover(origin.address.clone()).await;
+    let (_, mut socket) = wss
+        .ws(format!("wss://{}/ws/integrated", origin.address))
+        .connect()
+        .await
+        .unwrap();
+    let (status, established, session) = wire2_socket::open_wire_with_state(
+        &mut socket,
+        handshake.clone(),
+        ClientAuth {
+            access_token: credential.into(),
+            ..Default::default()
+        },
+    )
+    .await;
+    assert_eq!(
+        status,
+        session_state::AUTHENTICATED,
+        "{:?}",
+        established.reason
+    );
+    let request = uk::request_message(
+        1,
+        &ApiRequest {
+            request_id: 1,
+            method_id: ApiMethodId::ApiUpdatesGetstate as i32,
+            app_id,
+            ..Default::default()
+        },
+        5_000,
+    );
+    for frame in session.seal(&request).unwrap() {
+        socket.send(WsMessage::Binary(frame.into())).await.unwrap();
+    }
+    let received = session
+        .open(&wire2_socket::read_binary(&mut socket).await)
+        .unwrap();
+    let response = uk::decode_response(&received.messages[0]).unwrap();
+    let Some(api_response::Result::Data(bytes)) = response.result else {
+        panic!("standalone getState failed: {response:?}");
+    };
+    assert!(UpdatesGetStateResponse::decode(bytes.as_slice())
+        .unwrap()
+        .sync_state
+        .is_some());
+
+    socket.send(WsMessage::Close(None)).await.unwrap();
+    drop(socket);
+    origin.stop().await;
+    assert!(!observer
+        .hash_entries(&node_key)
+        .unwrap()
+        .contains_key("129"));
+    let new_key = discover(target.address.clone()).await;
+    assert_ne!(handshake.server_key.key_id, new_key.key_id);
+    handshake.server_key = new_key;
+    let (_, mut socket) = wss
+        .ws(format!("wss://{}/ws/integrated", target.address))
+        .connect()
+        .await
+        .unwrap();
+    let (status, resumed, _) = wire2_socket::open_wire_with_state(
+        &mut socket,
+        handshake,
+        ClientAuth {
+            resume_token: established.resume_token,
+            ..Default::default()
+        },
+    )
+    .await;
+    assert_eq!(status, session_state::RESUMED, "{:?}", resumed.reason);
+    socket.send(WsMessage::Close(None)).await.unwrap();
+    drop(socket);
+    target.stop().await;
+    assert!(observer.hash_entries(&node_key).unwrap().is_empty());
+    println!("STANDALONE_PLATFORM_WSS_PROCESS_PASS");
+}

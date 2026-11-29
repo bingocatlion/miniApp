@@ -200,7 +200,7 @@ testcontainers = "0.15"
 # tracing-subscriber already in dependencies but often needed in dev with different features
 tempfile = "3.24.0"
 ureq = "2.10"
-awc = "3.5.1"
+awc = { version = "3.5.1", features = ["rustls-0_23"] }
 actix-test = "0.1.4"
 actix-http = "3.11.2"
 

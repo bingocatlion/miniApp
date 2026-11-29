@@ -231,6 +231,16 @@ pub fn reclaim_orphan_databases() -> usize {
 
 /// Create a fresh, fully migrated database and return its URL.
 pub fn fresh_database_url(label: &str) -> String {
+    fresh_database_with(label, false)
+}
+
+/// Uses the real migration runner and its ledger for contracts that start a service process.
+pub fn fresh_database_url_with_runner(label: &str) -> String {
+    fresh_database_with(label, true)
+}
+
+/// Shares database allocation and fixture post-processing between migration strategies.
+fn fresh_database_with(label: &str, use_runner: bool) -> String {
     RECLAIM_ONCE.call_once(|| {
         reclaim_orphan_databases();
     });
@@ -266,13 +276,17 @@ pub fn fresh_database_url(label: &str) -> String {
     }
     let url = with_database(&server, &name);
     let mut conn = PgConnection::establish(&url).expect("connect to throwaway test database");
-    for file in migration_files() {
-        let sql = std::fs::read_to_string(&file).expect("read migration");
-        conn.batch_execute(&sql)
-            .unwrap_or_else(|e| panic!("apply {}: {e}", file.display()));
-    }
-    if std::env::var_os("MP_TEST_MIGRATIONS_DIR").is_none() {
-        apply_roles_and_rls(&server, &mut conn);
+    if use_runner {
+        migrate_with_runner(&url, &name, &mut conn);
+    } else {
+        for file in migration_files() {
+            let sql = std::fs::read_to_string(&file).expect("read migration");
+            conn.batch_execute(&sql)
+                .unwrap_or_else(|e| panic!("apply {}: {e}", file.display()));
+        }
+        if std::env::var_os("MP_TEST_MIGRATIONS_DIR").is_none() {
+            apply_roles_and_rls(&server, &mut conn);
+        }
     }
     bind_default_test_apps(&mut conn);
     // IM code names ab_im tables unqualified; in deployments the ab_im_app / ab_im_worker roles default to
@@ -291,6 +305,25 @@ pub fn fresh_database_url(label: &str) -> String {
         "throwaway PostgreSQL test database migrated"
     );
     url
+}
+
+/// Prepares the disposable database owner and lets Diesel execute and record each migration.
+fn migrate_with_runner(url: &str, name: &str, conn: &mut PgConnection) {
+    conn.batch_execute(&format!(
+        "DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='mp_migrator') THEN
+           CREATE ROLE mp_migrator NOLOGIN CREATEROLE;
+         END IF; END $$;
+         ALTER DATABASE \"{name}\" OWNER TO mp_migrator;
+         CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public;"
+    ))
+    .expect("prepare throwaway migration owner");
+    let url = url.to_owned();
+    std::thread::spawn(move || {
+        use mp_migrations::runner::{up, MigrationSet};
+        up(&url, MigrationSet::compiled()).expect("apply recorded platform migrations");
+    })
+    .join()
+    .expect("recorded migrations finished");
 }
 
 /// Server limits for diagnostics: `max_connections=N reserved=R in_use=U` (or why they could not be read).

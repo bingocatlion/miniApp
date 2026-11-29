@@ -65,6 +65,27 @@ P0 搬迁第一刀：原 `crates/backend` 中 IM 代码只加 `#[cfg(feature = "
 
 再启用 `redis-cache` 可使用 `with_redis_envelope(pool, config, check_quota, cache, node_id)`。调用方提供部署的 `CacheClient` 和集群节点 ID，并持有返回的 `RedisEnvelopeRelay` 直到关闭。网关把已提交的私聊 PTS 交给本机投递，并通过独立队列发布到 `mp:im:cluster:push`。兼容网关和独立网关共用 Redis 事件格式，订阅端忽略本节点回环。同一订阅在 Redis 恢复后自动接回。客户端按 PostgreSQL 中持久化的 PTS 补齐停机期间遗漏的更新。
 
+### 独立可执行入口
+
+```sh
+cargo build --locked --release -p mp-im --features gateway-bin --bin mp-im-gateway
+docker build -f deploy/staging/im/Dockerfile -t mp-im-gateway:local .
+```
+
+`mp-im-gateway` 从 `IM_JWT_KEY_FILE` 读取由密钥提供方挂载的 32 字节 IM JWT 签名密钥，与平台 Auth 使用同一份密钥。Auth 继续通过 `JWT_SECRET_IM` 和 KMS 信封取得密钥。网关从 `MP_WIRE2_SERVER_STATIC_KEYS` 加载 Noise 密钥，用 `MP_WIRE2_SIGNED_KEYSET` 指向离线签名的密钥文档，并使用 `MP_WIRE2_ENVELOPE_V2_HOSTS` 指定宿主范围。宿主映射须与 PostgreSQL 一致。
+
+用 `DATABASE_URL` 以 `ab_im_app` 连接已迁移数据库。网关先验证当前角色、迁移和 IM 表搜索路径，再启动监听。`REDIS_URL` 和 `REDIS_KEY_PREFIX` 指定共享 Redis。每台网关使用各自的 `UPDATES_CLUSTER_NODE_ID`，也可从 `MP_IM_POD_UID` 派生。`SERVER_HOST` 与 `SERVER_PORT` 默认 `127.0.0.1` 和 `8081`。设置 `APP_TLS_ENABLED=true`、`TLS_CERT_PATH` 和 `TLS_KEY_PATH` 可在进程内终止 WSS。部署在 TLS Ingress 后时，进程使用内部 HTTP。
+
+健康入口沿用 `/api/v1/health/live` 与 `/api/v1/health/ready`。PostgreSQL 可用时就绪返回 200，Redis 订阅不可用时标为 `degraded`。进程收到终止信号后等待断连快照提交，并注销 Redis 节点。
+
+在测试 PostgreSQL 和 `MP_TEST_REDIS_URL` 已配置时，可让平台凭据合同启动两个独立 WSS 进程。
+
+```sh
+MP_TEST_STANDALONE_GATEWAY_BIN="$PWD/target/release/mp-im-gateway" \
+  cargo test --locked -p mp-server --features im,redis-cache,mq-nats \
+  --test im_platform_device_id_postgres_test should_issue_im_credentials_when_device_session_bound
+```
+
 签名密钥集使用同一个 `MessageServer` 的 Noise 密钥管理器。运维通过 `MP_WIRE2_SIGNED_KEYSET` 提供离线签名的 JSON 或文件路径，嵌入方也可用 `with_signed_keyset` 显式指定。客户端用预置的 Ed25519 根公钥验证文档后选择当前密钥。端点返回 ETag 和 300 秒缓存期，匹配 `If-None-Match` 时返回 304。预发 Ingress 将两个路径映射到 `mp-im` Service 的 `http-wire2` 端口。
 
 `mp-im::protocol::websocket::registry` 负责登记临时 Noise 设备、安装已验证授权和加密推送连接、恢复会话角色及推送权限。传输关闭后，调用方在连接锁内调用 `detach` 注销该连接，并在发送锁内保存恢复快照。兼容宿主另行维护平台在线事件和消息路由索引。`cargo test -p mp-im --features websocket --lib protocol::websocket::registry::tests` 覆盖设备替换和同步权限恢复。

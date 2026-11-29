@@ -1,0 +1,344 @@
+//! Independently deployed Wire2 gateway over the shared IM runtime.
+
+use actix_web::{web, App, HttpResponse, HttpServer};
+use diesel::r2d2::{ConnectionManager, Pool};
+use diesel::sql_types::Bool;
+use diesel::{PgConnection, QueryableByName, RunQueryDsl};
+use im_protocol::server::{
+    configured_cluster_node_label, InMemoryServerStorage, MessageServer, ServerConfig,
+    ServerKeyManager,
+};
+use mp_im::cluster::ClusterRuntime;
+use mp_im::envelope::rpc::PgPool;
+use mp_im::protocol::platform_auth::PlatformSessionAuthenticator;
+use mp_im::protocol::websocket::{
+    gateway::{RedisEnvelopeRelay, Wire2WebSocketConfig, Wire2WebSocketGateway},
+    keyset::{resolve_key_set_document, SIGNED_KEYSET_ENV},
+};
+use mp_im::protocol::{PostgresResumeStore, Wire2EnvelopeHost, Wire2Gateway};
+use mp_im::updates::config::UpdatesConfig;
+use mp_infra::cache::{CacheClient, CacheKeyspace};
+use serde_json::json;
+use std::env;
+use std::fs::File;
+use std::io::{self, BufReader, Read};
+use std::process::ExitCode;
+use std::sync::Arc;
+use std::time::Duration;
+use zeroize::Zeroizing;
+
+type Gateway = Wire2WebSocketGateway<InMemoryServerStorage>;
+
+struct Settings {
+    database: String,
+    cache: CacheClient,
+    secret: Zeroizing<[u8; 32]>,
+    keys: ServerKeyManager,
+    signed_keyset: String,
+    hosts: Vec<Wire2EnvelopeHost>,
+    bind_host: String,
+    bind_port: u16,
+    node_id: u64,
+    tls: Option<rustls::ServerConfig>,
+}
+
+impl Settings {
+    /// Validates explicit credential sources and transport settings before accessing the database.
+    fn from_env() -> io::Result<Self> {
+        let secret = load_signing_key()?;
+        let keys = ServerKeyManager::from_env()
+            .map_err(|_| invalid("MP_WIRE2_SERVER_STATIC_KEYS is invalid"))?
+            .ok_or_else(|| invalid("MP_WIRE2_SERVER_STATIC_KEYS must be configured"))?;
+        let signed_keyset = required(SIGNED_KEYSET_ENV)?;
+        resolve_key_set_document(&keys, Some(&signed_keyset), None)
+            .map_err(|_| invalid("MP_WIRE2_SIGNED_KEYSET must contain the active Wire2 key"))?;
+        let hosts: Vec<Wire2EnvelopeHost> =
+            serde_json::from_str(&required("MP_WIRE2_ENVELOPE_V2_HOSTS")?)
+                .map_err(|_| invalid("MP_WIRE2_ENVELOPE_V2_HOSTS is invalid"))?;
+        if hosts.is_empty() {
+            return Err(invalid("MP_WIRE2_ENVELOPE_V2_HOSTS must contain a host"));
+        }
+        let node_id = configured_cluster_node_label()
+            .and_then(|label| label.parse::<u64>().ok())
+            .filter(|id| (1..(1 << 53)).contains(id))
+            .ok_or_else(|| invalid("configure UPDATES_CLUSTER_NODE_ID or MP_IM_POD_UID"))?;
+        let bind_port = env::var("SERVER_PORT")
+            .unwrap_or_else(|_| "8081".into())
+            .parse::<u16>()
+            .ok()
+            .filter(|port| *port != 0)
+            .ok_or_else(|| invalid("SERVER_PORT must be a positive TCP port"))?;
+        let keyspace =
+            CacheKeyspace::from_env().map_err(|_| invalid("invalid Redis deployment keyspace"))?;
+        let cache = CacheClient::open(&required("REDIS_URL")?, keyspace)
+            .map_err(|_| invalid("REDIS_URL is invalid"))?;
+        Ok(Self {
+            database: required("DATABASE_URL")?,
+            cache,
+            secret,
+            keys,
+            signed_keyset,
+            hosts,
+            bind_host: env::var("SERVER_HOST").unwrap_or_else(|_| "127.0.0.1".into()),
+            bind_port,
+            node_id,
+            tls: load_tls()?,
+        })
+    }
+}
+
+/// Reports invalid settings without rendering configured values.
+fn invalid(message: impl Into<String>) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidInput, message.into())
+}
+
+/// Reads one required setting by name.
+fn required(name: &'static str) -> io::Result<String> {
+    env::var(name)
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+        .ok_or_else(|| invalid(format!("{name} must be configured")))
+}
+
+/// Reads the same 32-byte signing secret provisioned to the platform Auth issuer.
+fn load_signing_key() -> io::Result<Zeroizing<[u8; 32]>> {
+    let mut key = Zeroizing::new(Vec::with_capacity(33));
+    File::open(required("IM_JWT_KEY_FILE")?)
+        .and_then(|file| file.take(33).read_to_end(&mut key))
+        .map_err(|_| invalid("IM_JWT_KEY_FILE is unreadable"))?;
+    let bytes = key
+        .as_slice()
+        .try_into()
+        .map_err(|_| invalid("IM_JWT_KEY_FILE must contain exactly 32 bytes"))?;
+    Ok(Zeroizing::new(bytes))
+}
+
+/// Uses the standard TLS file settings when the gateway terminates WSS itself.
+fn load_tls() -> io::Result<Option<rustls::ServerConfig>> {
+    match env::var("APP_TLS_ENABLED").as_deref() {
+        Ok("true" | "1") => {}
+        Ok("false" | "0") | Err(env::VarError::NotPresent) => return Ok(None),
+        _ => return Err(invalid("APP_TLS_ENABLED must be true or false")),
+    }
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let mut certificate = BufReader::new(
+        File::open(required("TLS_CERT_PATH")?)
+            .map_err(|_| invalid("TLS_CERT_PATH is unreadable"))?,
+    );
+    let chain = rustls_pemfile::certs(&mut certificate)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|_| invalid("TLS_CERT_PATH must contain a valid PEM certificate chain"))?;
+    let mut private = BufReader::new(
+        File::open(required("TLS_KEY_PATH")?).map_err(|_| invalid("TLS_KEY_PATH is unreadable"))?,
+    );
+    let key = rustls_pemfile::private_key(&mut private)
+        .ok()
+        .flatten()
+        .ok_or_else(|| invalid("TLS_KEY_PATH must contain a PEM private key"))?;
+    let config = rustls::ServerConfig::builder()
+        .with_no_client_auth()
+        .with_single_cert(chain, key)
+        .map_err(|_| invalid("TLS certificate and key do not match"))?;
+    Ok(Some(config))
+}
+
+#[derive(QueryableByName)]
+struct DatabaseReady {
+    #[diesel(sql_type = Bool)]
+    ready: bool,
+}
+
+/// Confirms the restricted IM role and the search path used by the production write path.
+fn database_ready(conn: &mut PgConnection) -> bool {
+    diesel::sql_query(
+        "SELECT coalesce(current_user = 'ab_im_app'
+            AND to_regclass('pts_counters') = to_regclass('ab_im.pts_counters')
+            AND to_regclass('pts_messages') = to_regclass('ab_im.pts_messages')
+            AND has_table_privilege('ab_im.pts_messages', 'INSERT'), false) AS ready",
+    )
+    .get_result::<DatabaseReady>(conn)
+    .is_ok_and(|probe| probe.ready)
+}
+
+/// Builds the restricted serving pool and validates every configured application mapping.
+fn open_pool(database: String, hosts: &[Wire2EnvelopeHost]) -> io::Result<PgPool> {
+    let pool = Pool::builder()
+        .max_size(8)
+        .min_idle(Some(1))
+        .connection_timeout(Duration::from_secs(2))
+        .build(ConnectionManager::new(database))
+        .map_err(|_| invalid("IM database pool unavailable"))?;
+    let mut conn = pool
+        .get()
+        .map_err(|_| invalid("IM database pool unavailable"))?;
+    if !database_ready(&mut conn) {
+        return Err(invalid(
+            "IM database requires ab_im_app and ab_im in search_path",
+        ));
+    }
+    for host in hosts {
+        let resolved = mp_im::tenancy::resolve_app_tenant(&mut conn, host.app_id)
+            .map_err(|_| invalid("IM host mapping unavailable"))?;
+        if resolved != Some(host.tenant_id) {
+            return Err(invalid("IM host mapping must match its PostgreSQL tenant"));
+        }
+    }
+    Ok(pool)
+}
+
+struct Health {
+    pool: PgPool,
+    relay: RedisEnvelopeRelay,
+}
+
+/// Checks whether the listener is alive.
+async fn live() -> HttpResponse {
+    HttpResponse::Ok().json(json!({"status": "alive"}))
+}
+
+/// Preserves the readiness shape used by IM deployment probes and reports Redis degradation.
+async fn ready(health: web::Data<Health>) -> HttpResponse {
+    let pool = health.pool.clone();
+    let probe = tokio::task::spawn_blocking(move || {
+        pool.get().is_ok_and(|mut conn| database_ready(&mut conn))
+    });
+    let ready = matches!(
+        tokio::time::timeout(Duration::from_secs(2), probe).await,
+        Ok(Ok(true))
+    );
+    let redis = health.relay.is_subscribed();
+    let status = match (ready, redis) {
+        (true, true) => "ready",
+        (true, false) => "degraded",
+        (false, _) => "not_ready",
+    };
+    let mut response = if ready {
+        HttpResponse::Ok()
+    } else {
+        HttpResponse::ServiceUnavailable()
+    };
+    response.json(json!({
+        "status": status,
+        "checks": {
+            "im": {"status": if ready { "ok" } else { "down" }},
+            "redis": {"status": if redis { "ok" } else { "degraded" }}
+        }
+    }))
+}
+
+/// Assembles the runtime, binds the listener and removes this node on graceful shutdown.
+async fn serve(settings: Settings, pool: PgPool) -> io::Result<()> {
+    let mut auth = Wire2Gateway::default();
+    auth.install_envelope_policy(&settings.hosts, &settings.keys)
+        .map_err(|_| invalid("invalid IM Wire2 host policy"))?;
+    auth.set_shared_resume(Arc::new(PostgresResumeStore::new(pool.clone())));
+    let authority =
+        PlatformSessionAuthenticator::new(pool.clone(), &settings.secret, chrono::Utc::now);
+    let auth = auth.session_auth(|policy| Arc::new(authority.with_application_policy(policy)));
+    let server = MessageServer::with_key_manager(
+        Arc::new(InMemoryServerStorage::new()),
+        ServerConfig::default(),
+        settings.keys,
+    );
+    let updates = UpdatesConfig::from_env();
+    let (gateway, relay) = Gateway::new(
+        server,
+        auth,
+        tokio::runtime::Handle::current(),
+        Wire2WebSocketConfig {
+            platform_credentials_only: true,
+            ..Default::default()
+        },
+    )
+    .with_signed_keyset(settings.signed_keyset)
+    .with_redis_envelope(
+        pool.clone(),
+        updates.clone(),
+        |_| Ok(()),
+        settings.cache,
+        settings.node_id,
+    );
+    let health = web::Data::new(Health { pool, relay });
+    let app_gateway = web::Data::from(gateway.clone());
+    let server = HttpServer::new(move || {
+        App::new()
+            .app_data(app_gateway.clone())
+            .app_data(health.clone())
+            .route("/api/v1/health/live", web::get().to(live))
+            .route("/api/v1/health/ready", web::get().to(ready))
+            .configure(Gateway::configure)
+    })
+    .shutdown_timeout(5);
+    let bind = (settings.bind_host.as_str(), settings.bind_port);
+    let address = format!(
+        "{}://{}:{}",
+        if settings.tls.is_some() {
+            "https"
+        } else {
+            "http"
+        },
+        bind.0,
+        bind.1
+    );
+    let server = match settings.tls {
+        Some(tls) => server.bind_rustls_0_23(bind, tls)?,
+        None => server.bind(bind)?,
+    };
+    let node_id = settings.node_id;
+    let cluster = tokio::task::spawn_blocking(move || {
+        ClusterRuntime::start(
+            node_id,
+            address,
+            updates.cluster_total_shards.max(1) as u32,
+            updates.heartbeat_interval_seconds,
+            updates.heartbeat_timeout_multiplier,
+        )
+    })
+    .await
+    .map_err(|_| io::Error::other("IM cluster startup failed"))?;
+    tracing::info!(node_id, port = settings.bind_port, "IM gateway listening");
+    let result = server.run().await;
+    if !gateway.drain(Duration::from_secs(5)).await {
+        tracing::warn!(node_id, "IM connection cleanup deadline elapsed");
+    }
+    tokio::task::spawn_blocking(move || cluster.stop())
+        .await
+        .map_err(|_| io::Error::other("IM cluster shutdown failed"))?;
+    result
+}
+
+/// Runs the read-only migration gate before the Actix runtime and listener start.
+fn main() -> ExitCode {
+    let _ = tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
+        )
+        .with_writer(io::stderr)
+        .try_init();
+    let settings = match Settings::from_env() {
+        Ok(settings) => settings,
+        Err(error) => {
+            eprintln!("IM gateway startup: {error}");
+            return ExitCode::from(2);
+        }
+    };
+    if let Err(error) = mp_migrations::runner::assert_serving_role(&settings.database)
+        .and_then(|_| mp_migrations::runner::assert_no_pending(&settings.database))
+    {
+        eprintln!("IM gateway startup: PostgreSQL role or migration gate failed");
+        return ExitCode::from(error.exit_code() as u8);
+    }
+    let pool = match open_pool(settings.database.clone(), &settings.hosts) {
+        Ok(pool) => pool,
+        Err(error) => {
+            eprintln!("IM gateway startup: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    if let Err(error) = actix_web::rt::System::new().block_on(serve(settings, pool)) {
+        eprintln!("IM gateway runtime: {error}");
+        return ExitCode::FAILURE;
+    }
+    ExitCode::SUCCESS
+}

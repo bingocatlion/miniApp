@@ -12,6 +12,9 @@ mod im_load_spans;
 #[path = "support/wire2_socket.rs"]
 mod wire2_socket;
 
+#[path = "im_platform_device_id_postgres_test/standalone_process.rs"]
+mod standalone_process;
+
 use diesel::connection::SimpleConnection;
 use diesel::sql_types::{BigInt, Nullable, Text, Uuid as SqlUuid};
 use diesel::{Connection, OptionalExtension, PgConnection, QueryableByName, RunQueryDsl};
@@ -1418,7 +1421,13 @@ async fn exercise_bound_platform_credentials(
         }
     }
 
-    let url = pg_test_db::fresh_database_url("im_credentials_oauth");
+    let use_standalone = std::env::var_os("MP_TEST_STANDALONE_GATEWAY_BIN")
+        .filter(|_| demo_user.is_none() && wss.is_none());
+    let url = if use_standalone.is_some() {
+        pg_test_db::fresh_database_url_with_runner("im_credentials_oauth")
+    } else {
+        pg_test_db::fresh_database_url("im_credentials_oauth")
+    };
     if app_session {
         // The WSS harness runs this case in a dedicated child process.
         std::env::set_var("DATABASE_URL", &url);
@@ -3052,6 +3061,23 @@ async fn exercise_bound_platform_credentials(
             jwt,
         )
         .await;
+        if let Some(binary) = use_standalone {
+            // The process uses the real clock and must see the fixture's session start time.
+            if let Ok(until_issued) = (now - Utc::now()).to_std() {
+                tokio::time::sleep(until_issued).await;
+            }
+            Box::pin(standalone_process::verify(
+                binary,
+                &format!("{url}&options=-c%20role%3Dab_im_app"),
+                &secret,
+                &app_ref,
+                app_id,
+                tenant,
+                handshake.clone(),
+                jwt,
+            ))
+            .await;
+        }
     }
     let connect = || awc::Client::new().ws(socket_server.url("/ws")).connect();
     let auth_payload = |token: &str| ClientAuth {

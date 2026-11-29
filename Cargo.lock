@@ -984,6 +984,7 @@ dependencies = [
  "percent-encoding",
  "pin-project-lite",
  "rand 0.10.3",
+ "rustls 0.23.46",
  "serde",
  "serde_json",
  "serde_urlencoded",
@@ -5147,9 +5148,12 @@ dependencies = [
  "mp-im-protocol",
  "mp-infra",
  "mp-kernel",
+ "mp-migrations",
  "parking_lot 0.12.5",
  "prost 0.12.6",
  "rmp-serde",
+ "rustls 0.23.46",
+ "rustls-pemfile 2.2.0",
  "scylla",
  "serde",
  "serde_json",
@@ -5158,7 +5162,9 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
+ "tracing-subscriber",
  "uuid",
+ "zeroize",
 ]
 
 [[package]]

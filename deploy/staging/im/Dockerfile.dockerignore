@@ -1,0 +1,16 @@
+**
+!Cargo.toml
+!Cargo.lock
+!rust-toolchain.toml
+!crates/
+!crates/**
+!db/
+!db/**
+!sdk/
+!sdk/**
+!tools/
+!tools/**
+**/node_modules
+**/target
+**/.env
+**/.env.*
