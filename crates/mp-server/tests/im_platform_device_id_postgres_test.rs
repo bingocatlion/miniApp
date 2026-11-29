@@ -1550,7 +1550,7 @@ async fn exercise_bound_platform_credentials(
                     [0x7b; 32],
                 )
                 .await;
-                verify_bound_native_im(&first, &second, &mut seed, tenant, app_id).await;
+                verify_bound_native_im(&protocol, &first, &second, &mut seed, tenant, app_id).await;
                 gateway.stop(false).await;
                 gateway_task.await.unwrap().unwrap();
                 socket_server.stop().await;
@@ -3291,6 +3291,7 @@ async fn bind_native_im_host(
 
 /// Checks two native hosts, durable replay and the lifetime of their bound handles.
 async fn verify_bound_native_im(
+    protocol: &mp_server::messaging::protocol_server::ProtocolServer,
     (left, first): &(
         std::sync::Arc<mp_sdk_ffi::MpSdk>,
         std::sync::Arc<mp_sdk_ffi::AppSession>,
@@ -3303,7 +3304,9 @@ async fn verify_bound_native_im(
     tenant: Uuid,
     wire_app_id: i64,
 ) {
-    use mp_sdk_ffi::{ImPushTokenProvider, ImSendState, SdkError};
+    use mp_sdk_ffi::{ImHistoryQuery, ImPushTokenProvider, ImSendState, SdkError};
+    use mp_server::messaging::push_bridge::ConnectionManagerPushBridge;
+    use std::{sync::Arc, time::Duration};
 
     let attached = first.im().await.unwrap();
     let peer = second.im().await.unwrap();
@@ -3317,6 +3320,12 @@ async fn verify_bound_native_im(
         panic!("expected two authenticated application accounts");
     };
     let conversation = format!("dm:{}:{}", lo.im_user_id, hi.im_user_id);
+    let latest = |limit| ImHistoryQuery {
+        before_conv_seq: None,
+        after_conv_seq: None,
+        around_conv_seq: None,
+        limit,
+    };
     assert!(matches!(
         attached.configure_outbox("/unused".into()).await,
         Err(SdkError::FeatureNotSupported)
@@ -3350,6 +3359,32 @@ async fn verify_bound_native_im(
         .await
         .unwrap();
     let first_seq = wait_for_native_im_send(&attached, &online).await;
+    let original = attached
+        .history(conversation.clone(), latest(10))
+        .await
+        .unwrap();
+    assert_eq!(original.top_conv_seq, first_seq);
+    let [sent] = original.messages.as_slice() else {
+        panic!("expected one initial message");
+    };
+    assert!(sent.outgoing);
+    assert_eq!(sent.text.as_deref(), Some("first online"));
+    assert!(matches!(
+        attached.history("dm:1:2".into(), latest(10)).await,
+        Err(SdkError::InvalidInput)
+    ));
+    assert!(matches!(
+        attached
+            .history(
+                conversation.clone(),
+                ImHistoryQuery {
+                    before_conv_seq: Some(0),
+                    ..latest(10)
+                }
+            )
+            .await,
+        Err(SdkError::InvalidInput)
+    ));
 
     attached.disconnect().await.unwrap();
     let offline = Uuid::now_v7().to_string();
@@ -3367,14 +3402,63 @@ async fn verify_bound_native_im(
         ImSendState::Queued
     );
 
-    let reply = Uuid::now_v7().to_string();
-    peer.send(conversation.clone(), reply.clone(), "peer online".into())
+    let mut last_reply = String::new();
+    for index in 1..=5 {
+        last_reply = Uuid::now_v7().to_string();
+        peer.send(
+            conversation.clone(),
+            last_reply.clone(),
+            format!("peer offline {index}"),
+        )
         .await
         .unwrap();
-    assert_eq!(wait_for_native_im_send(&peer, &reply).await, first_seq + 1);
+        assert_eq!(
+            wait_for_native_im_send(&peer, &last_reply).await,
+            first_seq + index
+        );
+    }
     let replacement = first.im().await.unwrap();
     let replayed = wait_for_native_im_send(&replacement, &offline).await;
-    assert_eq!(replayed, first_seq + 2);
+    assert_eq!(replayed, first_seq + 6);
+    // The outbox receipt and the verified history head are committed separately.
+    let consumer = protocol
+        .updates_manager()
+        .build_event_consumer()
+        .unwrap()
+        .with_push_delivery(Arc::new(ConnectionManagerPushBridge::new(
+            protocol.message_server().clone(),
+        )));
+    assert!(consumer.consume_once_async(32).await > 0);
+    let query = || ImHistoryQuery {
+        before_conv_seq: Some(replayed),
+        ..latest(5)
+    };
+    let history = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let page = replacement
+                .history(conversation.clone(), query())
+                .await
+                .unwrap();
+            if page.top_conv_seq >= replayed {
+                break page;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the account did not commit the updated history head");
+    assert_eq!(history.top_conv_seq, replayed);
+    assert_eq!(history.messages.len(), 5);
+    for (message, index) in history.messages.iter().zip((1..=5).rev()) {
+        assert!(!message.outgoing);
+        assert_eq!(message.conv_seq, first_seq + index);
+        assert_eq!(
+            message.text.as_deref(),
+            Some(format!("peer offline {index}").as_str())
+        );
+        let json: serde_json::Value = serde_json::from_str(&message.message_json).unwrap();
+        assert_eq!(json["key"]["convSeq"], message.conv_seq.to_string());
+    }
     replacement
         .send(conversation.clone(), offline.clone(), "first queued".into())
         .await
@@ -3385,18 +3469,47 @@ async fn verify_bound_native_im(
     );
     assert!(matches!(
         replacement
-            .send(conversation, offline.clone(), "changed".into())
+            .send(conversation.clone(), offline.clone(), "changed".into())
             .await,
         Err(SdkError::AlreadyExists)
     ));
+    replacement.disconnect().await.unwrap();
+    let cached = replacement
+        .history(conversation.clone(), query())
+        .await
+        .unwrap();
+    assert_eq!(
+        cached
+            .messages
+            .iter()
+            .map(|msg| msg.conv_seq)
+            .collect::<Vec<_>>(),
+        history
+            .messages
+            .iter()
+            .map(|msg| msg.conv_seq)
+            .collect::<Vec<_>>(),
+    );
+    let active = first.im().await.unwrap();
 
     left.on_host_logout().await.unwrap();
     assert_eq!(push_owners(seed), 0);
     assert!(matches!(
-        replacement.send_status(offline).await,
+        active.send_status(offline).await,
         Err(SdkError::ApiError)
     ));
-    assert_eq!(wait_for_native_im_send(&peer, &reply).await, first_seq + 1);
+    assert!(matches!(
+        active.history(conversation.clone(), latest(10)).await,
+        Err(SdkError::ApiError)
+    ));
+    assert!(matches!(
+        replacement.history(conversation, latest(10)).await,
+        Err(SdkError::ApiError)
+    ));
+    assert_eq!(
+        wait_for_native_im_send(&peer, &last_reply).await,
+        first_seq + 5
+    );
     left.shutdown().await.unwrap();
     right.shutdown().await.unwrap();
 }
@@ -3590,6 +3703,23 @@ async fn verify_bound_app_messages(
         recipient_im.runtime().unwrap().disconnect().await.unwrap();
     }
     wait_for_readiness_event(&mut recipient_events, Connection::Offline, Im::Recovering).await;
+    if interrupted.is_some() {
+        let cached = recipient_im
+            .history(MessagesGetHistoryRequest {
+                conversation: Some(conversation.clone()),
+                before_conv_seq: sender_seq + 2,
+                limit: 2,
+                ..Default::default()
+            })
+            .await
+            .expect("the interrupted application can still read verified local history");
+        let positions: Vec<_> = cached
+            .messages
+            .iter()
+            .map(|message| message.key.as_ref().unwrap().conv_seq)
+            .collect();
+        assert_eq!(positions, [sender_seq + 1, sender_seq]);
+    }
     assert_eq!(sender.readiness().unwrap().im, Im::CaughtUp);
     for index in 1..=5 {
         let receipt = sender_im

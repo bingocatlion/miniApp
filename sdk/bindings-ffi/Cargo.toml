@@ -26,7 +26,7 @@ default = ["native-tls", "im", "animation"]
 
 # Messaging client (core `im`); the UDL `@feature(im)` sections and src/messaging/* need it.
 # Legacy MessagingClient includes group and channel operations.
-im = ["mp-sdk-core/im-group", "dep:im-protocol"]
+im = ["mp-sdk-core/im-group", "dep:im-protocol", "im-protocol/descriptor-set", "dep:prost-reflect"]
 # Platform application admission and its host device port.
 host = ["mp-sdk-core/updates", "mp-sdk-core/request"]
 # Animation player (core `animation`); UDL `@feature(animation)` section and src/animation.rs.
@@ -81,6 +81,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = { version = "1.0" }
 prost = "0.12"
+prost-reflect = { version = "0.12", features = ["serde"], optional = true }
 reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "multipart", "rustls-tls"] }
 
 # Utilities

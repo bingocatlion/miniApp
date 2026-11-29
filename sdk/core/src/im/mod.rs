@@ -19,6 +19,43 @@ pub mod transport;
 #[cfg(feature = "updates")]
 pub use session as app_runtime;
 
+/// Parses a canonical DM reference and requires the authenticated account to be a member.
+#[cfg(not(target_arch = "wasm32"))]
+fn private_conversation(
+    conversation: &str,
+    user_id: i64,
+) -> crate::SdkResult<im_protocol::protocol::ConversationRef> {
+    use im_protocol::protocol::{ConversationKind, ConversationRef};
+
+    let invalid = || {
+        crate::SdkError::InvalidInput(
+            "conversation must use dm:<low>:<high> and include this account".into(),
+        )
+    };
+    let mut parts = conversation.split(':');
+    let (Some("dm"), Some(low), Some(high), None) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
+        return Err(invalid());
+    };
+    let user_lo: i64 = low.parse().map_err(|_| invalid())?;
+    let user_hi: i64 = high.parse().map_err(|_| invalid())?;
+    if user_lo <= 0
+        || user_lo > user_hi
+        || ![user_lo, user_hi].contains(&user_id)
+        || user_lo.to_string() != low
+        || user_hi.to_string() != high
+    {
+        return Err(invalid());
+    }
+    Ok(ConversationRef {
+        kind: ConversationKind::Dm as i32,
+        user_lo,
+        user_hi,
+        id: 0,
+    })
+}
+
 /// Requested encryption mode for an application IM channel.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ImEncryption {

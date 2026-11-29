@@ -1645,6 +1645,31 @@ interface PlatformImOpenError {
     OpenFailed(SdkError reason);
 };
 
+// @feature(host) begin
+dictionary ImHistoryQuery {
+    i64? before_conv_seq;
+    i64? after_conv_seq;
+    i64? around_conv_seq;
+    i32 limit;
+};
+
+dictionary ImHistoryMessage {
+    i64 conv_seq;
+    i64 author_user_id;
+    i64 random_id;
+    i64 sent_at_ms;
+    boolean outgoing;
+    string? text;
+    string message_json;
+};
+
+dictionary ImHistoryPage {
+    sequence<ImHistoryMessage> messages;
+    i64 top_conv_seq;
+    i64 e2ee_from_conv_seq;
+};
+// @feature(host) end
+
 interface ImClient {
     [Async, Name=create, Throws=SdkError]
     constructor(i64 app_id, string server_url, string credentials_json);
@@ -1678,6 +1703,11 @@ interface ImClient {
 
     [Async, Throws=SdkError]
     ImSendStatus? send_status(string client_message_id);
+
+    // @feature(host) begin
+    [Async, Throws=SdkError]
+    ImHistoryPage history(string conversation, ImHistoryQuery query);
+    // @feature(host) end
 
     [Async, Throws=SdkError]
     void disconnect();

@@ -24,6 +24,11 @@ use zeroize::Zeroizing;
 
 pub use mp_sdk_core::im::ImEncryption;
 
+#[cfg(feature = "host")]
+mod history;
+#[cfg(feature = "host")]
+pub use history::{ImHistoryMessage, ImHistoryPage, ImHistoryQuery};
+
 /// Failure to open an explicitly configured platform IM session.
 #[derive(Debug, thiserror::Error)]
 pub enum PlatformImOpenError {
@@ -243,6 +248,25 @@ impl ImClient {
             ImBackend::Bound(session) => session.outbox_status(id).await?,
         };
         status.map(ImSendStatus::from_core).transpose()
+    }
+
+    /// Reads a verified history page for the current bound account, including cached pages offline.
+    #[cfg(feature = "host")]
+    pub async fn history(
+        &self,
+        conversation: String,
+        query: ImHistoryQuery,
+    ) -> FfiResult<ImHistoryPage> {
+        let ImBackend::Bound(session) = &self.backend else {
+            return Err(SdkError::FeatureNotSupported);
+        };
+        let request = query.into_request(session.private_conversation(&conversation)?)?;
+        let session = session.clone();
+        let page = self
+            .runtime
+            .run_local(move || async move { session.history(request).await })
+            .await??;
+        self.runtime.run_blocking(move || page.try_into()).await?
     }
 
     /// Disconnects the native socket and retains local access.

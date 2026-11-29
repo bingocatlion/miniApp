@@ -84,6 +84,24 @@ pub fn filter_udl(udl: &str, enabled: &BTreeSet<&str>) -> Result<String, String>
 mod tests {
     use super::*;
 
+    /// History levels and cursors are exported on the bound native IM client.
+    #[test]
+    fn real_udl_exposes_history_only_in_the_native_host_im_build() {
+        let source = include_str!("api.udl");
+        let with_host_im = filter_udl(source, &set(&["host", "im"])).unwrap();
+        let (_, im_section) = with_host_im.split_once("interface ImClient {").unwrap();
+        let (methods, _) = im_section.split_once("\n};").unwrap();
+        assert!(
+            methods.contains("ImHistoryPage history("),
+            "bound native ImClient lacks history"
+        );
+        for features in [set(&["host"]), set(&["im"]), set(&[])] {
+            assert!(!filter_udl(source, &features)
+                .unwrap()
+                .contains("ImHistoryPage"));
+        }
+    }
+
     const SAMPLE: &str = "a\n// @feature(p2p) begin\nP2pX\n// @feature(p2p) end\nb\n";
 
     fn set<'a>(names: &[&'a str]) -> BTreeSet<&'a str> {

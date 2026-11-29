@@ -128,11 +128,11 @@ impl AppImSession {
             .await
     }
 
-    /// Closes this application's Wire2 transport and keeps its local outbox accessible.
+    /// Suspends this application's Wire2 transport while its local lease remains valid.
     #[cfg(not(target_arch = "wasm32"))]
     pub async fn disconnect(&self) -> SdkResult<()> {
         self.lease.check()?;
-        self.runtime.disconnect().await?;
+        self.runtime.suspend_application_bearer().await?;
         Ok(())
     }
 
@@ -204,6 +204,16 @@ impl AppImSession {
         let response = self.updates.get_envelope_history(request).await?;
         self.lease.check()?;
         Ok(response)
+    }
+
+    /// Resolves a private conversation owned by this authenticated application account.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn private_conversation(
+        &self,
+        conversation: &str,
+    ) -> SdkResult<im_protocol::protocol::ConversationRef> {
+        self.lease.check()?;
+        super::private_conversation(conversation, self.messages.user_id())
     }
 
     /// Schedules another account difference from the current committed cursor.

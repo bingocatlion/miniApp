@@ -375,3 +375,4 @@
 | 2026-11-29 | BF-20261129-90 | 原生账号退出后服务端设备凭据仍有效 | SDK 与 Auth | 缺少原生账号登出端点及 SDK 远程接线 | 原子解绑设备并撤销该设备的会话和 OAuth 凭据族 | [详情](docs/bugfix/BugFix-20261129-native-device-logout.md) |
 | 2026-11-29 | BF-20261129-91 | 原生宿主关闭 IM 时无法构建 | SDK UniFFI | 旧集成客户端与 Wire2 配置无条件进入绑定 | 按 IM feature 编译实现与导出，验证依赖树和实际宿主启停 | [详情](docs/bugfix/BugFix-20261129-sdk-native-host-without-im.md) |
 | 2026-11-29 | BF-20261129-92 | 原生绑定应用缺少 IM 入口 | SDK UniFFI | 宿主导出缺少当前应用的 Wire2 会话 | 复用绑定账号的会话与发件箱，验证双向发送、重放和退出 | [详情](docs/bugfix/BugFix-20261129-native-bound-im-client.md) |
+| 2026-11-29 | BF-20261129-93 | 原生宿主无法读取 Wire2 私聊历史 | SDK UniFFI | 生成绑定缺少历史读接口 | 复用规范私聊校验，导出有界分页、64 位位置和消息记录 | [详情](docs/bugfix/BugFix-20261129-native-im-history.md) |

@@ -6,10 +6,7 @@ use std::{
 };
 
 use im_protocol::{
-    protocol::{
-        message_content, message_envelope, ConversationKind, ConversationRef, MessageContent,
-        MessageEnvelope, TextContent,
-    },
+    protocol::{message_content, message_envelope, MessageContent, MessageEnvelope, TextContent},
     wire2::control::MESSAGE_ENVELOPE_V2,
 };
 use rusqlite::{params, Connection, OptionalExtension};
@@ -24,6 +21,7 @@ use super::{
 use crate::im::app_runtime::ImLease;
 use crate::{
     group_channel_session::{AccountSession, ProtocolClientRpcTransport, SessionRpcTransport},
+    im::private_conversation,
     im_protocol_adapter::{AccountSendQueue, ProtocolClientRuntime},
     SdkError, SdkResult,
 };
@@ -160,37 +158,6 @@ pub(in crate::im) fn plain_text_envelope(
             ..Default::default()
         })),
         ..Default::default()
-    })
-}
-
-/// Validates the canonical peer coordinates and binds them to the current sender.
-fn private_conversation(conversation: &str, user_id: i64) -> SdkResult<ConversationRef> {
-    let invalid = || {
-        SdkError::InvalidInput(
-            "conversation must use dm:<low>:<high> and include this account".into(),
-        )
-    };
-    let mut parts = conversation.split(':');
-    let (Some("dm"), Some(low), Some(high), None) =
-        (parts.next(), parts.next(), parts.next(), parts.next())
-    else {
-        return Err(invalid());
-    };
-    let user_lo: i64 = low.parse().map_err(|_| invalid())?;
-    let user_hi: i64 = high.parse().map_err(|_| invalid())?;
-    if user_lo <= 0
-        || user_lo > user_hi
-        || ![user_lo, user_hi].contains(&user_id)
-        || user_lo.to_string() != low
-        || user_hi.to_string() != high
-    {
-        return Err(invalid());
-    }
-    Ok(ConversationRef {
-        kind: ConversationKind::Dm as i32,
-        user_lo,
-        user_hi,
-        id: 0,
     })
 }
 

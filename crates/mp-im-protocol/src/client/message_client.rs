@@ -512,19 +512,31 @@ where
     /// Retires this client's session when its owner permanently closes the transport.
     /// The proven device ID remains available for diagnostics and a new client can reuse its key.
     pub fn retire_transport(&self) {
-        self.retire_transport_inner(false);
+        self.retire_transport_inner(false, false);
     }
 
     /// Retires a failed bearer and transfers any still-authorized envelope resume state.
     pub fn retire_transport_for_reconnect(&self) -> Option<WireResumeState> {
-        self.retire_transport_inner(true)
+        self.retire_transport_inner(true, false)
     }
 
-    /// Records the final receive position and closes the old client's authorization atomically.
-    fn retire_transport_inner(&self, recover: bool) -> Option<WireResumeState> {
+    /// Stops an application-owned bearer while its owner enforces local cache authorization.
+    pub fn retire_application_transport(&self, recover: bool) -> Option<WireResumeState> {
+        self.retire_transport_inner(recover, true)
+    }
+
+    /// Atomically detaches the bearer, records its resume point, and settles cache authorization.
+    fn retire_transport_inner(
+        &self,
+        recover: bool,
+        keep_local_cache: bool,
+    ) -> Option<WireResumeState> {
         let (old_state, resume) = {
             let mut state = self.state.write();
             if state.transport_closed {
+                if !keep_local_cache {
+                    self.close_envelope_cache();
+                }
                 return None;
             }
             state.transport_closed = true;
@@ -549,7 +561,11 @@ where
             self.server_accept.lock().take();
             self.last_session.lock().take();
             self.wire_auth.lock().take();
-            self.close_envelope_cache();
+            if keep_local_cache {
+                self.envelope_cache.lock().closed = true;
+            } else {
+                self.close_envelope_cache();
+            }
             let previous =
                 std::mem::replace(&mut state.connection_state, ConnectionState::Disconnected);
             (previous, resume)
@@ -2556,6 +2572,31 @@ mod tests {
         assert!(auth.resume_token.is_empty());
         assert!(auth.access_token == VALID_TOKEN);
         drop(first_peer);
+    }
+
+    /// An application suspend preserves its verified cache only until final retirement.
+    #[tokio::test]
+    async fn should_retire_application_bearer_without_revoking_its_local_cache() {
+        let mut wire = wire_config();
+        wire.access_token = Some(VALID_TOKEN.into());
+        wire.capabilities.push(MESSAGE_ENVELOPE_V2.into());
+        let (client, _peer) = client_with_capabilities(
+            ClientConfig {
+                wire: Some(wire),
+                ..Default::default()
+            },
+            vec![MESSAGE_ENVELOPE_V2.into()],
+        );
+        client.set_app_id(42).unwrap();
+        client.start().await.unwrap();
+        let identity = client.envelope_cache_identity().unwrap();
+        assert!(client.retire_application_transport(false).is_none());
+        assert_eq!(client.envelope_cache_identity(), Some(identity));
+        assert!(client.authenticated_account_device_refs().is_none());
+        assert!(client.resume_token().is_none());
+
+        client.retire_transport();
+        assert!(client.envelope_cache_identity().is_none());
     }
 
     /// An orderly server drain preserves acknowledged PUSH progress in the next msg3.

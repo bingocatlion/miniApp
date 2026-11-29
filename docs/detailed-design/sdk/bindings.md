@@ -62,6 +62,17 @@ try await im.send(conversation: conversation, clientMessageId: messageId, text: 
 let status = try await im.sendStatus(clientMessageId: messageId)
 ```
 
+原生 `ImClient.history` 返回当前账号的私聊历史。可传一个正数序号读取更早、更新或相邻消息。省略序号时读取最新一页。`limit` 为 0 时取 50 条，单页最多 100 条。连接断开或暂停时，只要应用票据和账号绑定仍有效，就可读取已验证覆盖的本地范围。票据关闭、解绑和宿主退出会终止本地读取。
+
+```swift
+let query = ImHistoryQuery(
+    beforeConvSeq: nil, afterConvSeq: nil, aroundConvSeq: nil, limit: 20
+)
+let page = try await im.history(conversation: conversation, query: query)
+```
+
+Swift 和 Kotlin 保留完整的 64 位会话序号和消息 ID。`text` 提供编辑后的显示文本。`messageJson` 使用 Wire2 `StoredMessage` 的 ProtoJSON，保留位置、附件、回复和注解等字段。
+
 原生 `p2p` feature 启用平台宿主 `AppSession.p2p()`。绑定导出在线发现、`onPeer` 订阅和带显式确认的邮箱同步。额外启用 `p2p-iroh` 时，`listen`、`connect`、`send` 和 `receive` 使用设备证书认证的 Iroh 传输。`send` 接收宿主提供的密文字节并返回 `sent` 或 `queued`。
 
 ```swift

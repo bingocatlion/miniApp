@@ -5356,6 +5356,7 @@ dependencies = [
  "paranoid-android",
  "proptest",
  "prost 0.12.6",
+ "prost-reflect",
  "reqwest 0.12.28",
  "serde",
  "serde_json",

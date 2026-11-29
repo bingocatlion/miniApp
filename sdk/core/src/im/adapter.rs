@@ -214,6 +214,13 @@ pub struct ProtocolClientRuntime {
     resume: Arc<ParkingMutex<Option<WireResumeState>>>,
 }
 
+enum BearerClose {
+    Retire,
+    #[cfg(all(feature = "updates", not(target_arch = "wasm32")))]
+    SuspendApplication,
+    ReconnectApplication,
+}
+
 /// Relays transport changes to the owning application without retaining its session.
 struct TransportReadiness(watch::Sender<()>);
 
@@ -493,18 +500,27 @@ impl ProtocolClientRuntime {
 
     /// Stops the runtime reader, retires authenticated state and closes the bearer.
     pub async fn disconnect(&self) -> Result<()> {
-        self.close_bearer(false).await
+        self.close_bearer(BearerClose::Retire).await
+    }
+
+    /// Stops the bearer while the owning application still authorizes local history.
+    #[cfg(all(feature = "updates", not(target_arch = "wasm32")))]
+    pub(crate) async fn suspend_application_bearer(&self) -> Result<()> {
+        self.close_bearer(BearerClose::SuspendApplication).await
     }
 
     /// Retires lost connections before waking the application to take their resume proof.
-    async fn close_bearer(&self, recover: bool) -> Result<()> {
+    async fn close_bearer(&self, reason: BearerClose) -> Result<()> {
         {
             let mut resume = self.resume.lock();
-            *resume = if recover {
-                self.client.retire_transport_for_reconnect()
-            } else {
-                self.client.retire_transport();
-                None
+            *resume = match reason {
+                BearerClose::Retire => {
+                    self.client.retire_transport();
+                    None
+                }
+                #[cfg(all(feature = "updates", not(target_arch = "wasm32")))]
+                BearerClose::SuspendApplication => self.client.retire_application_transport(false),
+                BearerClose::ReconnectApplication => self.client.retire_application_transport(true),
             };
             self.reader_stop.cancel();
         }
@@ -627,7 +643,12 @@ impl ProtocolClientRuntime {
             recover = active => guarded.then_some(recover),
         };
         if let Some(recover) = close {
-            if self.close_bearer(recover).await.is_err() {
+            let reason = if recover {
+                BearerClose::ReconnectApplication
+            } else {
+                BearerClose::Retire
+            };
+            if self.close_bearer(reason).await.is_err() {
                 tracing::debug!("application IM transport already closing");
             }
         }

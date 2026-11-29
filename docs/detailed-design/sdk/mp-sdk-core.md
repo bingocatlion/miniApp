@@ -643,6 +643,8 @@ cargo test --locked -p mp-server --no-default-features \
 
 `send` 使用在线 Wire2 v2 批量发送。宿主等待 `CaughtUp` 再发送，网关在同步基线建立前返回 `428 SYNC_BASELINE_REQUIRED`。调用方为每条消息提供非零 `random_id`，重试同一消息时复用该 ID。密封消息返回 9012。`history` 读取 PLAIN 私聊的本地覆盖区间，缺页时向网关取回。
 
+在可恢复的承载中断后，应用会话保留已认证的本地历史读取授权，读取时继续校验绑定和启动票据。原生应用的 `AppImSession::disconnect()` 同样可暂停网络并保留本地访问。协议撤销或应用会话结束后，原句柄不能继续读历史。
+
 ```rust,ignore
 let im = session.im().await?;
 im.register_update_listener(listener.clone())?;

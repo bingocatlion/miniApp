@@ -93,6 +93,8 @@ pub use im_client::{
     ImClient, ImEncryption, ImPushTokenProvider, ImSendState, ImSendStatus, PlatformImDeviceSigner,
     PlatformImOpenError,
 };
+#[cfg(all(feature = "host", feature = "im"))]
+pub use im_client::{ImHistoryMessage, ImHistoryPage, ImHistoryQuery};
 #[cfg(feature = "im")]
 pub use messaging::{
     ConnectionState, ConnectionStateListener, E2eeMetricsSnapshot, HoleMetricsSnapshot, Message,
