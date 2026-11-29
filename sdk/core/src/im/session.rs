@@ -497,20 +497,13 @@ async fn open_native_app_db<T: Send + 'static>(
     let turn = sdk.bindings.device_gate().lock_owned().await;
     lease.check()?;
     let root = sdk.storage_root().to_owned();
-    let directory = namespace.file_dir(&root);
-    let path = directory.join(name);
+    let namespace = namespace.clone();
     sdk.runtime()
         .spawn_blocking(move || {
             let _turn = turn;
-            std::fs::create_dir_all(&directory).map_err(|_| cache_open_error())?;
-            if directory.canonicalize().map_err(|_| cache_open_error())? != directory {
-                return Err(cache_open_error());
-            }
-            match path.symlink_metadata() {
-                Ok(metadata) if metadata.is_file() => {}
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-                _ => return Err(cache_open_error()),
-            }
+            let path = namespace
+                .prepare_database_path(&root, &name)
+                .map_err(|_| cache_open_error())?;
             open(path)
         })
         .await

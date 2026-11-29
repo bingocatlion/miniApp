@@ -1178,6 +1178,126 @@ async fn should_allow_only_auth_bridge_calls_when_device_requires_reauthenticati
     .expect("the rejected attempt and recovery should finish");
 }
 
+/// Uses the same KV key in two applications and two independent SDK roots.
+#[cfg(all(feature = "updates", feature = "store"))]
+#[tokio::test]
+async fn should_isolate_app_session_kv_across_apps_and_foundations() {
+    use mp_sdk_core::app_session::{AppSession, BindOptions};
+
+    /// Opens an independently signed launch and binds it to the fixture account.
+    async fn bind(fixture: &AppBindingFixture, enroll: bool) -> AppSession {
+        let ticket = fixture
+            .authorize_with_capabilities(enroll, &["store"])
+            .await;
+        let start = fixture.sdk.bind_app(
+            &fixture.app_id,
+            BindOptions {
+                launch_ticket: &ticket,
+                host_user_token: Some(fixture.host_user.expose()),
+            },
+        );
+        if !enroll {
+            return start.await.unwrap();
+        }
+        let device = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+        let ((), session) = tokio::join!(
+            fixture.reply_to_binding(
+                "200 OK",
+                json!({"code": 0, "data": {
+                    "device_session": device.expose(), "expires_in": 86400,
+                    "user_ref": fixture.user_ref,
+                }})
+            ),
+            start,
+        );
+        session.unwrap()
+    }
+
+    tokio::time::timeout(Duration::from_secs(8), async {
+        let mut first = AppBindingFixture::new().await;
+        let second = AppBindingFixture::new().await;
+        let first_app = first.app_id.clone();
+        let a = bind(&first, true).await.store().unwrap();
+        let c = bind(&second, true).await.store().unwrap();
+        first.app_id = PublicIdKind::MiniApp.encode(434);
+        let sibling = bind(&first, false).await;
+        assert_eq!(
+            sibling.readiness().unwrap().store,
+            mp_sdk_core::readiness::StoreState::Ready
+        );
+        let b = sibling.store().unwrap();
+        let restricted_ticket = first.authorize_with_capabilities(false, &[]).await;
+        let restricted = first
+            .sdk
+            .bind_app(
+                &first.app_id,
+                BindOptions {
+                    launch_ticket: &restricted_ticket,
+                    host_user_token: Some(first.host_user.expose()),
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            restricted.readiness().unwrap().store,
+            mp_sdk_core::readiness::StoreState::Disabled
+        );
+        assert_eq!(restricted.store().err().unwrap().error_code(), 3004);
+
+        let key = "same::key";
+        a.set(key, b"first-a".to_vec(), None).await.unwrap();
+        b.set(key, b"first-b".to_vec(), None).await.unwrap();
+        c.set(key, b"second-a".to_vec(), None).await.unwrap();
+        assert_eq!(
+            a.get(key).await.unwrap().as_deref(),
+            Some(b"first-a".as_slice())
+        );
+        assert_eq!(
+            b.get(key).await.unwrap().as_deref(),
+            Some(b"first-b".as_slice())
+        );
+        assert_eq!(
+            c.get(key).await.unwrap().as_deref(),
+            Some(b"second-a".as_slice())
+        );
+        a.set("expired", b"discard".to_vec(), Some(0))
+            .await
+            .unwrap();
+        assert!(a.get("expired").await.unwrap().is_none());
+        a.set("remove", b"discard".to_vec(), None).await.unwrap();
+        a.delete("remove").await.unwrap();
+        assert!(a.get("remove").await.unwrap().is_none());
+
+        first.sdk.unbind_app(&first_app, true).await.unwrap();
+        assert_eq!(a.get(key).await.unwrap_err().error_code(), 9010);
+        first.app_id = first_app.clone();
+        let reopened = bind(&first, false).await.store().unwrap();
+        assert_eq!(
+            reopened.get(key).await.unwrap().as_deref(),
+            Some(b"first-a".as_slice())
+        );
+        first.sdk.unbind_app(&first_app, false).await.unwrap();
+        assert!(bind(&first, false)
+            .await
+            .store()
+            .unwrap()
+            .get(key)
+            .await
+            .unwrap()
+            .is_none());
+        assert_eq!(
+            b.get(key).await.unwrap().as_deref(),
+            Some(b"first-b".as_slice())
+        );
+        assert_eq!(
+            c.get(key).await.unwrap().as_deref(),
+            Some(b"second-a".as_slice())
+        );
+    })
+    .await
+    .expect("the isolated storage operations should finish");
+}
+
 /// Reads the build handshake and release receipt through the actual authorized bridge.
 #[cfg(feature = "updates")]
 #[tokio::test]

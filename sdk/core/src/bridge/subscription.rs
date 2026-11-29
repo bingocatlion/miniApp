@@ -531,6 +531,7 @@ mod tests {
             BridgeSnapshot::Auth(AuthSnapshot {
                 epoch: Some(epoch),
                 scopes: vec![scope.into()],
+                account_state: AccountState::Authenticated,
             })
         };
         let watches = BridgeWatches::new(BridgeStream::Auth);

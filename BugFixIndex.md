@@ -363,3 +363,4 @@
 | 2026-11-29 | BF-20261129-78 | Dart 消息操作同步等待 | Dart MessagingClient 数据 C ABI | C 入口等待出站队列或查询 | 实例完成回调与输入快照 | [详情](docs/bugfix/BugFix-20261129-dart-async-legacy-messaging-data.md) |
 | 2026-11-29 | BF-20261129-79 | SDK 静态检查仍命中测试同步等待 | 核心与 WASM 原生属性用例 | 生成每个输入后创建运行时并同步等待 | 异步宿主执行用例，独立线程生成并缩减输入 | [详情](docs/bugfix/BugFix-20261129-sdk-static-async-properties.md) |
 | 2026-11-29 | BF-20261129-80 | 设备要求重新认证时桥仍响应其他模块 | SDK 会话就绪与宿主桥 | 调用未检查账户就绪，授权流收不到重新认证状态 | 调用与订阅共享门控，签发成功后恢复 | [详情](docs/bugfix/BugFix-20261129-sdk-bridge-reauth-readiness.md) |
+| 2026-11-29 | BF-20261129-81 | 绑定应用无法打开隔离 KV | SDK 应用存储 | KV 只有显式存储或数字 appId 入口 | 按实例、规范应用和票据打开持久化门面 | [详情](docs/bugfix/BugFix-20261129-sdk-bound-store.md) |

@@ -54,8 +54,8 @@ impl RusqliteSdkStorage {
     ///
     /// Same as [`Self::new_with_app_id`] without the `async` wrapper; used by the
     /// synchronous native `create_storage_manager` factory of non-IM builds.
-    pub fn open_with_app_id(path: &str, app_id: i64) -> Result<Self> {
-        tracing::debug!(path, app_id, "RusqliteSdkStorage::open_with_app_id");
+    pub fn open_with_app_id(path: impl AsRef<std::path::Path>, app_id: i64) -> Result<Self> {
+        tracing::debug!(app_id, "RusqliteSdkStorage::open_with_app_id");
         let normalized_app_id = app_id.max(0);
         let conn = Connection::open(path)
             .map_err(|e| SdkError::StorageError(format!("Failed to open database: {}", e)))?;

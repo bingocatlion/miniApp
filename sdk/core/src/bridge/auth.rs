@@ -29,7 +29,7 @@ pub enum AuthBridgeEvent {
 pub(super) struct AuthSnapshot {
     pub(super) epoch: Option<u64>,
     pub(super) scopes: Vec<String>,
-    account_state: AccountState,
+    pub(super) account_state: AccountState,
 }
 
 impl AuthSnapshot {

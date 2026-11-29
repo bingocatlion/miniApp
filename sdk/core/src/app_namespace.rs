@@ -42,6 +42,38 @@ impl AppNamespace {
         root.join(&self.app_id)
     }
 
+    /// Resolves a named application database without accepting directory or file symlinks.
+    #[cfg(all(
+        not(target_arch = "wasm32"),
+        feature = "updates",
+        any(feature = "im", feature = "store")
+    ))]
+    pub(crate) fn prepare_database_path(
+        &self,
+        root: &Path,
+        name: &str,
+    ) -> std::io::Result<PathBuf> {
+        use std::io::{Error, ErrorKind};
+        let directory = self.file_dir(root);
+        std::fs::create_dir_all(&directory)?;
+        if directory.canonicalize()? != directory {
+            return Err(Error::new(
+                ErrorKind::PermissionDenied,
+                "invalid application directory",
+            ));
+        }
+        let path = directory.join(name);
+        match path.symlink_metadata() {
+            Ok(metadata) if metadata.is_file() => Ok(path),
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(path),
+            Err(error) => Err(error),
+            _ => Err(Error::new(
+                ErrorKind::PermissionDenied,
+                "invalid application database",
+            )),
+        }
+    }
+
     /// The local application scope for IM data.
     pub fn im_scope(&self) -> String {
         format!("im::{}", self.app_id)
@@ -77,5 +109,32 @@ mod tests {
         ] {
             assert!(AppNamespace::new(invalid).is_err());
         }
+    }
+
+    /// An application database must remain in its own canonical directory.
+    #[cfg(all(
+        unix,
+        not(target_arch = "wasm32"),
+        feature = "updates",
+        any(feature = "im", feature = "store")
+    ))]
+    #[test]
+    fn should_reject_an_application_database_outside_its_directory() {
+        let root = tempfile::tempdir().unwrap();
+        let root = root.path().canonicalize().unwrap();
+        let app = AppNamespace::new("mp_app_01K99YKXYVF3ER0CQ2VP4SH0ZZ").unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let external = outside.path().join("unowned.sqlite3");
+        std::fs::write(&external, b"intact").unwrap();
+
+        let directory = app.file_dir(&root);
+        std::os::unix::fs::symlink(outside.path(), &directory).unwrap();
+        assert!(app.prepare_database_path(&root, "app-kv.sqlite3").is_err());
+        std::fs::remove_file(&directory).unwrap();
+
+        let path = app.prepare_database_path(&root, "app-kv.sqlite3").unwrap();
+        std::os::unix::fs::symlink(&external, &path).unwrap();
+        assert!(app.prepare_database_path(&root, "app-kv.sqlite3").is_err());
+        assert_eq!(std::fs::read(&external).unwrap(), b"intact");
     }
 }

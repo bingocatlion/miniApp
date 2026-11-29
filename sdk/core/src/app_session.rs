@@ -92,6 +92,39 @@ impl AppSession {
         self.epoch
     }
 
+    /// Opens the Store facade of the current launch and binding generation.
+    #[cfg(feature = "store")]
+    pub fn store(&self) -> SdkResult<crate::app_store::StoreClient> {
+        self.authorize_store()?;
+        Ok(crate::app_store::StoreClient::new(self.clone()))
+    }
+
+    /// Rechecks Store use against the exact approved launch.
+    #[cfg(feature = "store")]
+    pub(crate) fn authorize_store(&self) -> SdkResult<Arc<MpSdk>> {
+        let sdk = self.sdk.upgrade().ok_or_else(inactive_session)?;
+        sdk.ensure_open()?;
+        sdk.bindings.user(&self.namespace, self.epoch)?;
+        let approved = sdk.tickets.with_digest(
+            &self.ticket,
+            self.namespace.app_id(),
+            crate::time::utc_now(),
+            |policy| {
+                policy
+                    .capabilities
+                    .iter()
+                    .any(|capability| capability == "store")
+            },
+        )?;
+        if !approved {
+            return Err(SdkError::Api {
+                code: 3004,
+                message: "store capability not approved for this launch".into(),
+            });
+        }
+        Ok(sdk)
+    }
+
     /// Read the public account reference from the current binding.
     pub fn user_ref(&self) -> SdkResult<String> {
         let sdk = self.sdk.upgrade().ok_or_else(inactive_session)?;
@@ -111,6 +144,12 @@ impl AppSession {
             |policy| policy.capabilities.clone(),
         )?;
         let readiness = ReadinessVector {
+            #[cfg(feature = "store")]
+            store: if capabilities.iter().any(|capability| capability == "store") {
+                crate::readiness::StoreState::Ready
+            } else {
+                crate::readiness::StoreState::Disabled
+            },
             capabilities,
             ..sdk.readiness()
         };
@@ -322,6 +361,8 @@ struct BoundApp {
     tokens: HashMap<Vec<String>, Arc<crate::app_token::TokenSlot>>,
     closed: tokio_util::sync::CancellationToken,
     containers: HashMap<[u8; 32], BoundContainer>,
+    #[cfg(feature = "store")]
+    store: Arc<crate::app_store::StoreSlot>,
     #[cfg(feature = "im")]
     im: HashMap<[u8; 32], Arc<crate::im::app_runtime::ImSlot>>,
 }
@@ -442,9 +483,24 @@ impl ApplicationBindings {
     }
 
     /// Shares the gate for mutations that depend on the current device binding.
-    #[cfg(feature = "im")]
+    #[cfg(any(feature = "im", feature = "store"))]
     pub(crate) fn device_gate(&self) -> Arc<AsyncMutex<()>> {
         self.device_gate.clone()
+    }
+
+    /// Gets the shared Store connection slot for this bound generation.
+    #[cfg(feature = "store")]
+    pub(crate) fn store_slot(
+        &self,
+        session: &AppSession,
+    ) -> SdkResult<Arc<crate::app_store::StoreSlot>> {
+        let state = self.state.lock().map_err(|_| registry_unavailable())?;
+        state
+            .epochs
+            .get(&session.namespace)
+            .filter(|binding| binding.epoch == session.epoch)
+            .map(|binding| binding.store.clone())
+            .ok_or_else(inactive_session)
     }
 
     /// Start a new account operation or subscribe to an identical in-flight request.
@@ -498,6 +554,8 @@ impl ApplicationBindings {
                     tokens: HashMap::new(),
                     closed: Default::default(),
                     containers: HashMap::new(),
+                    #[cfg(feature = "store")]
+                    store: Default::default(),
                     #[cfg(feature = "im")]
                     im: HashMap::new(),
                 },
@@ -865,7 +923,11 @@ impl MpSdk {
         if !keep_data {
             crate::im::app_runtime::clear_browser_outbox(self, &namespace).await?;
         }
-        #[cfg(all(target_arch = "wasm32", not(feature = "im")))]
+        #[cfg(all(target_arch = "wasm32", feature = "store"))]
+        if !keep_data {
+            crate::app_store::clear_browser_store(self, &namespace).await?;
+        }
+        #[cfg(all(target_arch = "wasm32", not(any(feature = "im", feature = "store"))))]
         let _ = keep_data;
         drop(turn);
         Ok(())

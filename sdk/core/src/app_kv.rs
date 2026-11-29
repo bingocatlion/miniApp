@@ -1,6 +1,8 @@
 use crate::app_namespace::{AppNamespace, APP_KV_PREFIX};
 use crate::error::{SdkError, SdkResult};
 use crate::storage_manager::StorageManager;
+#[cfg(all(feature = "store", feature = "updates"))]
+use crate::SdkStorage;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
@@ -43,22 +45,57 @@ fn decode_envelope(raw: &[u8]) -> SdkResult<AppKvEnvelope> {
 }
 
 async fn load_existing(
-    storage: &dyn StorageManager,
+    storage: &KvStorage<'_>,
     physical_key: &str,
 ) -> SdkResult<Option<AppKvEnvelope>> {
-    let raw = storage
-        .load_session_data(physical_key)
-        .await
-        .map_err(SdkError::from)?;
+    let raw = storage.load(physical_key).await?;
     match raw {
         Some(bytes) => Ok(Some(decode_envelope(&bytes)?)),
         None => Ok(None),
     }
 }
 
+enum KvStorage<'a> {
+    Manager(&'a dyn StorageManager),
+    #[cfg(all(feature = "store", feature = "updates"))]
+    Backend(&'a dyn SdkStorage),
+}
+
+impl KvStorage<'_> {
+    /// Reads the raw envelope from the selected session-data backend.
+    async fn load(&self, key: &str) -> SdkResult<Option<Vec<u8>>> {
+        match self {
+            Self::Manager(storage) => storage.load_session_data(key).await,
+            #[cfg(all(feature = "store", feature = "updates"))]
+            Self::Backend(storage) => storage.load_session_data(key).await,
+        }
+        .map_err(SdkError::from)
+    }
+
+    /// Writes the unchanged serialization to the selected backend.
+    async fn write(&self, key: &str, value: &[u8]) -> SdkResult<()> {
+        match self {
+            Self::Manager(storage) => storage.store_session_data(key, value).await,
+            #[cfg(all(feature = "store", feature = "updates"))]
+            Self::Backend(storage) => storage.store_session_data(key, value).await,
+        }
+        .map_err(SdkError::from)
+    }
+
+    /// Removes an envelope by physical key.
+    async fn delete(&self, key: &str) -> SdkResult<()> {
+        match self {
+            Self::Manager(storage) => storage.delete_session_data(key).await,
+            #[cfg(all(feature = "store", feature = "updates"))]
+            Self::Backend(storage) => storage.delete_session_data(key).await,
+        }
+        .map_err(SdkError::from)
+    }
+}
+
 /// A key-value view scoped to a canonical platform app and its instance storage.
 pub struct AppKv<'a> {
-    storage: &'a dyn StorageManager,
+    storage: KvStorage<'a>,
     prefix: String,
 }
 
@@ -66,7 +103,16 @@ impl<'a> AppKv<'a> {
     /// Build an app-specific view over an SDK instance's storage.
     pub fn new(storage: &'a Arc<dyn StorageManager>, namespace: &AppNamespace) -> Self {
         Self {
-            storage: storage.as_ref(),
+            storage: KvStorage::Manager(storage.as_ref()),
+            prefix: namespace.kv_prefix(),
+        }
+    }
+
+    /// Reuses the envelope on a platform-bound application's dedicated backend.
+    #[cfg(all(feature = "store", feature = "updates"))]
+    pub(crate) fn from_backend(storage: &'a dyn SdkStorage, namespace: &AppNamespace) -> Self {
+        Self {
+            storage: KvStorage::Backend(storage),
             prefix: namespace.kv_prefix(),
         }
     }
@@ -74,7 +120,7 @@ impl<'a> AppKv<'a> {
     /// Preserve the physical keys already written by the numeric-ID SDK.
     fn legacy(storage: &'a Arc<dyn StorageManager>, app_id: i64) -> Self {
         Self {
-            storage: storage.as_ref(),
+            storage: KvStorage::Manager(storage.as_ref()),
             prefix: format!("{APP_KV_PREFIX}::{}::", app_id.max(0)),
         }
     }
@@ -106,25 +152,26 @@ impl<'a> AppKv<'a> {
             updated_at_ms: now,
         };
         self.storage
-            .store_session_data(&physical_key, &encode_envelope(&envelope)?)
+            .write(&physical_key, &encode_envelope(&envelope)?)
             .await
-            .map_err(SdkError::from)
     }
 
     /// Load an unexpired value from the app namespace.
     pub async fn get(&self, key: &str) -> SdkResult<Option<Vec<u8>>> {
         let physical_key = self.key(key)?;
-        let Some(envelope) = load_existing(self.storage, &physical_key).await? else {
+        let Some(envelope) = load_existing(&self.storage, &physical_key).await? else {
             return Ok(None);
         };
         if envelope
             .expires_at_ms
             .is_some_and(|expires_at| now_ms() >= expires_at)
         {
-            self.storage
-                .delete_session_data(&physical_key)
-                .await
-                .map_err(SdkError::from)?;
+            match &self.storage {
+                KvStorage::Manager(_) => self.storage.delete(&physical_key).await?,
+                // An independently opened database may have replaced this read before cleanup.
+                #[cfg(all(feature = "store", feature = "updates"))]
+                KvStorage::Backend(_) => {}
+            }
             return Ok(None);
         }
         Ok(Some(envelope.payload))
@@ -134,25 +181,21 @@ impl<'a> AppKv<'a> {
     async fn set_ttl(&self, key: &str, ttl_secs: u64) -> SdkResult<()> {
         let physical_key = self.key(key)?;
         let ttl_ms = validate_ttl(ttl_secs)?;
-        let Some(mut envelope) = load_existing(self.storage, &physical_key).await? else {
+        let Some(mut envelope) = load_existing(&self.storage, &physical_key).await? else {
             return Err(SdkError::not_found("kv key not found"));
         };
         let now = now_ms();
         envelope.expires_at_ms = Some(now.saturating_add(ttl_ms));
         envelope.updated_at_ms = now;
         self.storage
-            .store_session_data(&physical_key, &encode_envelope(&envelope)?)
+            .write(&physical_key, &encode_envelope(&envelope)?)
             .await
-            .map_err(SdkError::from)
     }
 
     /// Remove a key from the app namespace.
     pub async fn delete(&self, key: &str) -> SdkResult<()> {
         let physical_key = self.key(key)?;
-        self.storage
-            .delete_session_data(&physical_key)
-            .await
-            .map_err(SdkError::from)
+        self.storage.delete(&physical_key).await
     }
 }
 

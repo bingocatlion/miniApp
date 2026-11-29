@@ -402,6 +402,15 @@ impl AppNamespace {
 
 Rust `AppKv` 从实例存储和已解析的 `AppNamespace` 构造，使用相同的 KV envelope 和 TTL。宿主可以用 `AppKv::new(&instance_storage, &namespace).set("theme", b"dark").await?` 写入应用专属键。已有数值 app ID 调用保留原物理键。
 
+绑定后的 Rust 宿主用 `AppSession::store()` 取得本次启动票据的 KV 门面。票据必须批准 `store`，操作执行前重新验证应用绑定代数及票据。实例首次访问时打开应用专属的 SQLite 或 IndexedDB，读写使用规范 KV 前缀。过期记录读取为空。解绑时可保留数据，或清除该应用的持久化存储。旧句柄在解绑后失效。
+
+```rust,ignore
+let store = session.store()?;
+store.set("theme", b"dark".to_vec(), Some(3600)).await?;
+let theme = store.get("theme").await?;
+store.delete("theme").await?;
+```
+
 | 面 | CredentialProvider | 持有 | 刷新 |
 |---|---|---|---|
 | 设备会话 | `DeviceSessionProvider` | `device_key`（`dist.device.register`）、`mpdv_` 设备会话（`oauth.device.session`） | 24h；过期前 1h 或收到 3414 时重做 challenge / session；`device_key` 吊销 → `Revoked` |
