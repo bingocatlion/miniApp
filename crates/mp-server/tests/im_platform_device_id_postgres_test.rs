@@ -641,33 +641,37 @@ async fn assert_independent_gateway_resume(
     };
     use im_protocol::wire2::channel::now_us;
     use im_protocol::wire2::control::{session_state, ClientAuth};
-    use im_protocol::wire2::ServerKeySet;
+    use im_protocol::wire2::{ServerKeySet, SignedKeySet};
     use mp_im::protocol::websocket::gateway::{Wire2WebSocketConfig, Wire2WebSocketGateway};
     use mp_im::protocol::{PostgresResumeStore, Wire2Gateway};
     use std::{net::TcpListener, sync::Arc, time::Duration};
 
-    let start = || {
-        let keys = ServerKeyManager::new(ServerKeySet::single_active([0x81; 32], now_us() - 1));
-        let pinned = keys.pinned_key().unwrap();
+    let root = ed25519_dalek::SigningKey::from_bytes(&[0x82; 32]);
+    let start = |seed| {
+        let keys = ServerKeyManager::new(ServerKeySet::single_active([seed; 32], now_us() - 1));
+        let signed = serde_json::to_string(&keys.signed_key_set(1, &root)).unwrap();
         let mut auth = Wire2Gateway::default();
         auth.install_envelope_policy(std::slice::from_ref(&app_scope), &keys)
             .unwrap();
         auth.set_shared_resume(Arc::new(PostgresResumeStore::new(pool.clone())));
-        let gateway = Arc::new(Wire2WebSocketGateway::new(
-            MessageServer::with_key_manager(
-                Arc::new(InMemoryServerStorage::new()),
-                ServerConfig::default(),
-                keys,
-            ),
-            auth.session_auth(|policy| Arc::new(authority.with_application_policy(policy))),
-            tokio::runtime::Handle::current(),
-            Wire2WebSocketConfig {
-                platform_credentials_only: true,
-                ..Default::default()
-            },
-        ));
+        let gateway = Arc::new(
+            Wire2WebSocketGateway::new(
+                MessageServer::with_key_manager(
+                    Arc::new(InMemoryServerStorage::new()),
+                    ServerConfig::default(),
+                    keys,
+                ),
+                auth.session_auth(|policy| Arc::new(authority.with_application_policy(policy))),
+                tokio::runtime::Handle::current(),
+                Wire2WebSocketConfig {
+                    platform_credentials_only: true,
+                    ..Default::default()
+                },
+            )
+            .with_signed_keyset(signed),
+        );
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let endpoint = format!("ws://{}/ws/integrated", listener.local_addr().unwrap());
+        let address = listener.local_addr().unwrap();
         let app_gateway = gateway.clone();
         let server = HttpServer::new(move || {
             App::new()
@@ -681,12 +685,28 @@ async fn assert_independent_gateway_resume(
         .run();
         let handle = server.handle();
         actix_web::rt::spawn(server);
-        (gateway, endpoint, handle, pinned)
+        (gateway, address, handle)
     };
 
-    let (origin, origin_url, origin_handle, pinned) = start();
-    let (target, target_url, target_handle, _) = start();
-    handshake.server_key = pinned;
+    let client = awc::Client::new();
+    let root_key = root.verifying_key();
+    let discover = |address: std::net::SocketAddr| {
+        let client = client.clone();
+        async move {
+            let mut response = client
+                .get(format!("http://{address}/v2/wire/keyset"))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(response.status().as_u16(), 200);
+            let document: SignedKeySet = response.json().await.unwrap();
+            document.select_active(&root_key, now_us()).unwrap()
+        }
+    };
+    let (origin, origin_address, origin_handle) = start(0x81);
+    let (target, target_address, target_handle) = start(0x83);
+    handshake.server_key = discover(origin_address).await;
+    let origin_url = format!("ws://{origin_address}/ws/integrated");
     let (_, mut socket) = awc::Client::new()
         .ws(origin_url.as_str())
         .connect()
@@ -711,6 +731,10 @@ async fn assert_independent_gateway_resume(
         resume_token: established.resume_token,
         ..Default::default()
     };
+    let target_key = discover(target_address).await;
+    assert_ne!(handshake.server_key.key_id, target_key.key_id);
+    handshake.server_key = target_key;
+    let target_url = format!("ws://{target_address}/ws/integrated");
     let (_, mut socket) = awc::Client::new()
         .ws(target_url.as_str())
         .connect()

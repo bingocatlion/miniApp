@@ -17,3 +17,10 @@ spec:
                 name: mp-im
                 port:
                   name: http-wire2
+          - path: /v2/wire/keyset
+            pathType: Exact
+            backend:
+              service:
+                name: mp-im
+                port:
+                  name: http-wire2

@@ -1,6 +1,7 @@
 //! Standalone Wire2 WebSocket gateway assembly.
 
 use super::actor::{Wire2SocketOutput, Wire2WebSocket, Wire2WebSocketHost, Wire2WebSocketLink};
+use super::keyset::serve_current_key_set;
 use super::registry::{self, Wire2Socket, Wire2SocketBinding};
 use super::SocketCleanup;
 use crate::protocol::connection::{Wire2ConnectionHost, Wire2TransportEvent};
@@ -49,6 +50,7 @@ pub struct Wire2WebSocketGateway<S: ServerStorage + 'static> {
     auth: Arc<Wire2SessionAuth>,
     cleanup: SocketCleanup,
     config: Wire2WebSocketConfig,
+    signed_keyset: Option<String>,
 }
 
 impl<S: ServerStorage + 'static> Wire2WebSocketGateway<S> {
@@ -64,12 +66,30 @@ impl<S: ServerStorage + 'static> Wire2WebSocketGateway<S> {
             auth,
             cleanup: SocketCleanup::new(runtime),
             config,
+            signed_keyset: None,
         }
     }
 
-    /// Mounts the Wire2 WebSocket route for an app with this gateway as Actix data.
+    /// Publishes a supplied offline-signed document or its file path.
+    pub fn with_signed_keyset(mut self, source: String) -> Self {
+        self.signed_keyset = Some(source);
+        self
+    }
+
+    /// Mounts the WebSocket and signed key-set routes using this gateway as Actix data.
     pub fn configure(cfg: &mut web::ServiceConfig) {
-        cfg.route("/ws/integrated", web::get().to(Self::upgrade));
+        cfg.route("/ws/integrated", web::get().to(Self::upgrade))
+            .route("/v2/wire/keyset", web::get().to(Self::keyset));
+    }
+
+    /// Publishes the signed keys for the same key manager used by the Noise endpoint.
+    async fn keyset(request: HttpRequest, gateway: web::Data<Self>) -> HttpResponse {
+        let server = gateway.server.read().await;
+        serve_current_key_set(
+            &request,
+            server.key_manager(),
+            gateway.signed_keyset.as_deref(),
+        )
     }
 
     /// Upgrades the deployed Wire2 route using the gateway's registered service and timeouts.

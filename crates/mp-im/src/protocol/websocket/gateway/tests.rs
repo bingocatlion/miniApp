@@ -1,5 +1,5 @@
 use super::*;
-use actix_web::{App, HttpServer};
+use actix_web::{http::header, App, HttpServer};
 use awc::ws::{Frame, Message};
 use futures_util::{SinkExt, StreamExt};
 use im_protocol::protocol::{api_response, ApiMethodId, ApiRequest};
@@ -11,7 +11,7 @@ use im_protocol::wire2::keys::x25519_public;
 use im_protocol::wire2::noise::RekeyPolicy;
 use im_protocol::wire2::{
     device_id_for_static_key, uk, ClientEndpoint, ClientEvent, ClientHandshakeConfig,
-    PinnedServerKey, ServerKeySet, TransportKind, WireReason,
+    PinnedServerKey, ServerKeySet, SignedKeySet, TransportKind, WireReason,
 };
 use im_protocol::{ProtocolResult, RpcContext};
 use std::net::TcpListener;
@@ -69,14 +69,21 @@ fn should_serve_and_close_a_wire2_socket_without_the_platform_host() {
         message_server
             .rpc_server_mut()
             .register_handler(Box::new(Probe));
-        let gateway = Arc::new(Wire2WebSocketGateway::new(
-            message_server,
-            Arc::new(Wire2SessionAuth::new(Arc::new(FixtureAuthority))),
-            tokio::runtime::Handle::current(),
-            Wire2WebSocketConfig::default(),
-        ));
+        let root = ed25519_dalek::SigningKey::from_bytes(&[0x31; 32]);
+        let document = message_server.key_manager().signed_key_set(7, &root);
+        let gateway = Arc::new(
+            Wire2WebSocketGateway::new(
+                message_server,
+                Arc::new(Wire2SessionAuth::new(Arc::new(FixtureAuthority))),
+                tokio::runtime::Handle::current(),
+                Wire2WebSocketConfig::default(),
+            )
+            .with_signed_keyset(serde_json::to_string(&document).unwrap()),
+        );
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let url = format!("ws://{}/ws/integrated", listener.local_addr().unwrap());
+        let address = listener.local_addr().unwrap();
+        let url = format!("ws://{address}/ws/integrated");
+        let keyset_url = format!("http://{address}/v2/wire/keyset");
         let app_gateway = gateway.clone();
         let server = HttpServer::new(move || {
             App::new()
@@ -92,10 +99,34 @@ fn should_serve_and_close_a_wire2_socket_without_the_platform_host() {
         actix_web::rt::spawn(server);
 
         tokio::time::timeout(Duration::from_secs(5), async {
+            let client = awc::Client::new();
+            let mut reply = client.get(keyset_url.as_str()).send().await.unwrap();
+            assert_eq!(reply.status().as_u16(), 200);
+            assert_eq!(
+                reply.headers().get(header::CACHE_CONTROL).unwrap(),
+                "public, max-age=300"
+            );
+            let etag = reply.headers().get(header::ETAG).unwrap().clone();
+            let signed: SignedKeySet = reply.json().await.unwrap();
+            let pinned = signed
+                .select_active(&root.verifying_key(), now_us())
+                .unwrap();
+            assert_eq!(
+                pinned,
+                PinnedServerKey::from_public(x25519_public(&SERVER_KEY))
+            );
+            let cached = client
+                .get(keyset_url.as_str())
+                .insert_header((header::IF_NONE_MATCH, etag))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(cached.status().as_u16(), 304);
+
             let (_, mut socket) = awc::Client::new().ws(url).connect().await.unwrap();
             let (mut client, init) = ClientEndpoint::connect(
                 ClientHandshakeConfig {
-                    server_key: PinnedServerKey::from_public(x25519_public(&SERVER_KEY)),
+                    server_key: pinned,
                     app_ref: "socket-fixture".into(),
                     client_build: "websocket-contract".into(),
                     transport: TransportKind::Wss,

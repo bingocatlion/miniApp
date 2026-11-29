@@ -16,7 +16,10 @@ server = [
 postgres = ["server", "dep:diesel", "dep:jsonwebtoken", "dep:serde_json"]
 scylla-backend = ["server", "dep:scylla", "dep:serde_json", "tokio/rt-multi-thread"]
 redis-cache = ["server", "dep:mp-infra", "dep:serde_json"]
-websocket = ["server", "dep:actix", "dep:actix-web", "dep:actix-web-actors", "dep:tokio-util"]
+websocket = [
+    "server", "dep:actix", "dep:actix-web", "dep:actix-web-actors", "dep:ed25519-dalek",
+    "dep:hex", "dep:serde_json", "dep:tokio-util",
+]
 otel = []
 
 [dependencies]
@@ -28,7 +31,9 @@ base64 = { version = "0.22.1", optional = true }
 chrono = { workspace = true, optional = true }
 dashmap = { version = "5.0", optional = true }
 diesel = { version = "2.3.5", features = ["postgres", "r2d2", "uuid", "chrono", "serde_json"], optional = true }
+ed25519-dalek = { version = "2.2", optional = true }
 futures-util = { version = "0.3", optional = true }
+hex = { workspace = true, optional = true }
 im-protocol = { package = "mp-im-protocol", path = "../mp-im-protocol", default-features = false, features = ["server"], optional = true }
 jsonwebtoken = { version = "9.0", optional = true }
 log = { version = "0.4", optional = true }

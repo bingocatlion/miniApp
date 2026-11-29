@@ -12,6 +12,7 @@ use tokio_util::task::TaskTracker;
 
 pub mod actor;
 pub mod gateway;
+pub mod keyset;
 mod metadata;
 pub mod registry;
 
