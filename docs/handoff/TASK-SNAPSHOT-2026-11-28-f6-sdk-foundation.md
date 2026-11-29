@@ -1112,3 +1112,8 @@
 
 - 实现 AndroidKeyStore 加密存储和原子写入。默认测试 APK 的 P2P 邮箱断言移入可选源集，同一套件仍执行消息恢复断言。
 - API 34 ARM64 模拟器默认套件 15 项通过，1 项因视频夹具缺失跳过。实际原生 SDK 能使用从 Keystore 重新加载的 Wire2 密钥完成启停。Debug 与 Release Gradle 单测各 53 项通过，ARM64 AAR 中已确认新存储类。F6 仍为 38/73，另两个 ABI 的发布验收和移动宿主实库联调继续跟踪。 [验收记录](../bugfix/BugFix-20261129-android-keystore.md)
+
+## 2026-11-29 · F6 12.1 Android 双宿主实库联调
+
+- API 34 ARM64 模拟器内的两个 SDK 实例经 Auth 换凭据，通过本地 PostgreSQL 17 和 WSS 完成私聊。两个实例使用独立的 SQLite 目录和 Keystore 条目。断开收件端 TCP 后，原订阅在重连时按序收齐五条离线消息，历史页位置一致。退出使旧句柄读取失效。
+- Android 复跑回执为 `BOUND_ANDROID_IM_PASS hosts=2 online=2 offline=5 history=5`，Kotlin JVM 复跑通过。F6 仍为 38/73，预发、移动宿主演示及真机推送验收继续跟踪。 [验收记录](../bugfix/BugFix-20261129-android-wire2-im-contract.md)

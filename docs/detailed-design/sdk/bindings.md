@@ -107,7 +107,7 @@ MP_TEST_F6_IM_SWIFT="$probe_dir/ImPlatformProbe" \
 
 #### Kotlin JVM 私聊实库合同
 
-Kotlin JVM 使用同一 Auth、PostgreSQL 17 和 WSS 合同。运行依赖 JDK 21、Kotlin 标准库、协程、JNA 和 Jackson。将编译器类路径设为 `KOTLIN_COMPILER_CP`，将运行依赖类路径设为 `KOTLIN_RUNTIME_CP`。将 `SDK_DYLIB_DIR` 指向与 `SDK_BUILD_OUT` 同次编译的原生动态库目录。本地 macOS 测试用 Mach-O LLD 从同次静态库重链接动态库。
+Kotlin JVM 使用同一 Auth、PostgreSQL 17 和 WSS 合同。运行依赖 JDK 21、Kotlin 标准库、协程、JNA 和 `org.json`。将编译器类路径设为 `KOTLIN_COMPILER_CP`，将运行依赖类路径设为 `KOTLIN_RUNTIME_CP`。将 `SDK_DYLIB_DIR` 指向与 `SDK_BUILD_OUT` 同次编译的原生动态库目录。本地 macOS 可用 Mach-O LLD 从同次静态库重链接动态库。
 
 ```sh
 probe_dir="$(mktemp -d)"
@@ -117,7 +117,8 @@ CARGO_NET_OFFLINE=true target/debug/uniffi-bindgen generate "$SDK_BUILD_OUT/api.
   --config "$probe_dir/uniffi.toml" --language kotlin --out-dir "$probe_dir"
 java -cp "$KOTLIN_COMPILER_CP" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler \
   -no-stdlib -no-reflect -classpath "$KOTLIN_RUNTIME_CP" -d "$probe_dir/jvm" \
-  "$probe_dir/co/mp/sdk/mp_sdk_ffi.kt" sdk/bindings-ffi/tests/ImPlatformProbe.kt
+  "$probe_dir/co/mp/sdk/mp_sdk_ffi.kt" sdk/bindings-ffi/tests/ImPlatformProbe.kt \
+  sdk/bindings-ffi/tests/kotlin-im/ImPlatformProbeProtocol.kt
 export F6_KOTLIN_CP="$probe_dir/jvm:$KOTLIN_RUNTIME_CP" F6_KOTLIN_LIB="$SDK_DYLIB_DIR"
 cat > "$probe_dir/ImPlatformProbe" <<'SH'
 #!/bin/sh
@@ -131,6 +132,24 @@ MP_TEST_F6_IM_KOTLIN="$probe_dir/ImPlatformProbe" \
 ```
 
 通过时输出 `BOUND_KOTLIN_IM_PASS`。该合同覆盖 JNA 装载、平台签名、消息回调和协程调用。
+
+#### Android 私聊实库合同
+
+Android 仪器测试复用同一 Kotlin 命令协议。两个 SDK 实例各自加载独立的 Keystore 条目和本地目录。Android 测试 APK 使用 Bouncy Castle 签署已登记的 Ed25519 测试身份。真实 Auth 校验设备证明，WSS 连接完成 Wire2 v2 协商和消息同步。
+
+先构建 Android ARM64 原生库和 AAR，再在仓库根目录执行以下命令。将 `TEST_DATABASE_URL` 指向 PostgreSQL 测试库。将 `IM_PLATFORM_TEST_BINARY` 设为 Cargo 输出的测试可执行文件路径。
+
+```sh
+cargo test --locked -p mp-server --features im \
+  --test im_platform_device_id_postgres_test --no-run
+(cd sdk/platforms/android && ./gradlew \
+  -Pmp.android.abis=arm64-v8a -Pmp.android.imProbe=true assembleDebugAndroidTest)
+scripts/test/android-im-probe.py --serial "$ANDROID_SERIAL" \
+  --apk sdk/platforms/android/build/outputs/apk/androidTest/debug/mp-sdk-android-debug-androidTest.apk \
+  --test-binary "$IM_PLATFORM_TEST_BINARY"
+```
+
+测试器用 ADB 映射临时 Auth 和 WSS 回环端口。一次性 TLS 证书的信任范围限于测试进程。验收通过时输出 `BOUND_ANDROID_IM_PASS hosts=2 online=2 offline=5 history=5`。该回执已在 API 34 ARM64 模拟器上复核。
 
 原生 `p2p` feature 启用平台宿主 `AppSession.p2p()`。绑定导出在线发现、`onPeer` 订阅和带显式确认的邮箱同步。额外启用 `p2p-iroh` 时，`listen`、`connect`、`send` 和 `receive` 使用设备证书认证的 Iroh 传输。`send` 接收宿主提供的密文字节并返回 `sent` 或 `queued`。
 

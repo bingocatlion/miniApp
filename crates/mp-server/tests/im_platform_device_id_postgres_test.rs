@@ -685,6 +685,20 @@ async fn should_reconnect_bound_kotlin_im_over_wss() {
     .await;
 }
 
+/// Drives two Android SDK instances running in the instrumentation app.
+#[actix_web::test]
+#[ignore = "requires the Android IM instrumentation APK and an Android device"]
+async fn should_reconnect_bound_android_im_over_wss() {
+    run_platform_wss_case(
+        "should_reconnect_bound_android_im_over_wss",
+        Some(BoundAppCase::GeneratedIm {
+            program_env: "MP_TEST_F6_IM_ANDROID",
+            runtime: "ANDROID",
+        }),
+    )
+    .await;
+}
+
 /// Registers and renews the bound SDK device's signed P2P endpoint on the real gateway.
 #[actix_web::test]
 async fn should_register_a_certified_p2p_endpoint_from_the_bound_sdk() {
@@ -844,6 +858,7 @@ async fn run_platform_wss_case(case: &str, bound_app: Option<BoundAppCase>) {
                 || line.starts_with("BOUND_P2P_LISTENER_PASS ")
                 || line.starts_with("BOUND_SWIFT_IM_PASS ")
                 || line.starts_with("BOUND_KOTLIN_IM_PASS ")
+                || line.starts_with("BOUND_ANDROID_IM_PASS ")
         })
     {
         println!("{line}");
@@ -1576,6 +1591,7 @@ async fn exercise_bound_platform_credentials(
                 serde_json::json!({
                     "app_id": miniapp_id,
                     "wire_app_ref": app_ref,
+                    "wire_endpoint": interrupted_link.as_ref().map(|link| link.endpoint.as_str()),
                     "origin": origin,
                     "host_key": config.host_key,
                     "host_secret": config.secret.as_str(),

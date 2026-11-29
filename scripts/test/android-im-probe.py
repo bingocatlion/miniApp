@@ -1,0 +1,154 @@
+#!/usr/bin/env python3
+"""Connect the PostgreSQL/Wire2 test driver to the SDK inside an Android test APK."""
+
+import argparse
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import selectors
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+from urllib.parse import urlsplit
+
+
+TEST_APP = "co.mp.sdk.test"
+TEST_CLASS = "co.mp.sdk.AndroidImPlatformProbeTest"
+TEST_RUNNER = f"{TEST_APP}/androidx.test.runner.AndroidJUnitRunner"
+RUST_CASE = "should_reconnect_bound_android_im_over_wss"
+
+
+def adb(*args, check=True):
+    """Use the explicitly selected test device for every ADB operation."""
+    return subprocess.run(
+        [os.environ["MP_ANDROID_PROBE_ADB"], "-s", os.environ["MP_ANDROID_PROBE_SERIAL"], *args],
+        check=check, capture_output=True, text=True, timeout=30,
+    ).stdout.strip()
+
+
+def reverse_ports(fixture):
+    """Expose the two ephemeral host endpoints without replacing existing mappings."""
+    endpoints = (
+        (urlsplit(fixture["origin"]), "http"),
+        (urlsplit(fixture["wire_endpoint"]), "wss"),
+    )
+    with open(os.environ["MP_ANDROID_PROBE_REVERSES"], "a+", encoding="ascii") as leases:
+        fcntl.flock(leases, fcntl.LOCK_EX)
+        leases.seek(0)
+        installed = set(leases.read().splitlines())
+        for url, scheme in endpoints:
+            if url.scheme != scheme or url.hostname != "127.0.0.1" or url.port is None:
+                raise ValueError("Android IM fixture endpoints must use explicit loopback ports")
+            target = f"tcp:{url.port}"
+            if target not in installed:
+                adb("reverse", "--no-rebind", target, target)
+                leases.write(target + "\n")
+                leases.flush()
+                installed.add(target)
+
+
+def forward_host():
+    """Transparently exchange the command stream for one Android SDK instance."""
+    fixture = json.loads(sys.stdin.buffer.readline())
+    fixture["tls_certificate"] = Path(os.environ["SSL_CERT_FILE"]).read_text()
+    reverse_ports(fixture)
+    port = int(os.environ["MP_ANDROID_PROBE_FORWARD"])
+    with socket.create_connection(("127.0.0.1", port), timeout=5) as connection:
+        connection.sendall(json.dumps(fixture).encode() + b"\n")
+        with selectors.DefaultSelector() as streams:
+            streams.register(connection, selectors.EVENT_READ)
+            streams.register(sys.stdin, selectors.EVENT_READ)
+            while True:
+                for event, _ in streams.select():
+                    if event.fileobj == connection:
+                        frame = connection.recv(65536)
+                        if not frame:
+                            return
+                        sys.stdout.buffer.write(frame)
+                        sys.stdout.buffer.flush()
+                    else:
+                        frame = os.read(sys.stdin.fileno(), 65536)
+                        if frame:
+                            connection.sendall(frame)
+                        else:
+                            streams.unregister(sys.stdin)
+                            connection.shutdown(socket.SHUT_WR)
+
+
+def await_device_port(process, log):
+    """Wait for the test app to publish its loopback control port."""
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        match = re.search(r"^INSTRUMENTATION_STATUS: MP_ANDROID_IM_PROBE_PORT=(\d+)$", log.read_text(), re.M)
+        if match:
+            return f"tcp:{int(match[1])}"
+        if process.poll() is not None:
+            break
+        time.sleep(0.05)
+    raise RuntimeError("Android IM test did not publish its control port")
+
+
+def run_device(args):
+    """Install the APK, run the complete Rust contract, and remove its port mappings."""
+    os.environ["MP_ANDROID_PROBE_ADB"] = args.adb
+    os.environ["MP_ANDROID_PROBE_SERIAL"] = args.serial
+    adb("install", "-r", str(args.apk))
+    with tempfile.TemporaryDirectory(prefix="mp-android-im-probe-") as directory:
+        root = Path(directory)
+        log = root / "instrumentation.log"
+        reverses = root / "reverses"
+        reverses.touch()
+        forwarded = None
+        with log.open("wb") as instrument_log:
+            instrument = subprocess.Popen(
+                [args.adb, "-s", args.serial, "shell", "am", "instrument", "-w", "-r",
+                 "-e", "class", TEST_CLASS, TEST_RUNNER],
+                stdout=instrument_log, stderr=subprocess.STDOUT,
+            )
+        try:
+            forwarded = f"tcp:{adb('forward', 'tcp:0', await_device_port(instrument, log))}"
+            env = {
+                **os.environ,
+                "MP_TEST_F6_IM_ANDROID": str(Path(__file__).resolve()),
+                "MP_ANDROID_PROBE_FORWARD": forwarded.removeprefix("tcp:"),
+                "MP_ANDROID_PROBE_REVERSES": str(reverses),
+            }
+            subprocess.run(
+                [str(args.test_binary.resolve()), "--exact", RUST_CASE, "--include-ignored", "--nocapture"],
+                check=True, env=env, timeout=150,
+            )
+            if instrument.wait(timeout=15) != 0 or "OK (1 test)" not in log.read_text():
+                raise RuntimeError("Android IM instrumentation did not finish successfully")
+        except Exception:
+            print(log.read_text(), file=sys.stderr)
+            raise
+        finally:
+            if instrument.poll() is None:
+                adb("shell", "am", "force-stop", TEST_APP, check=False)
+                instrument.terminate()
+                instrument.wait(timeout=10)
+            for target in reverses.read_text().splitlines():
+                adb("reverse", "--remove", target, check=False)
+            if forwarded:
+                adb("forward", "--remove", forwarded, check=False)
+
+
+def main():
+    """Run as a host controller or, when started by Rust, as its stream adapter."""
+    if "MP_ANDROID_PROBE_FORWARD" in os.environ:
+        forward_host()
+        return
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--adb", default="adb")
+    parser.add_argument("--serial", required=True)
+    parser.add_argument("--apk", type=Path, required=True)
+    parser.add_argument("--test-binary", type=Path, required=True)
+    run_device(parser.parse_args())
+
+
+if __name__ == "__main__":
+    main()

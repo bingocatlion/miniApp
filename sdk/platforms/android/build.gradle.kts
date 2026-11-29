@@ -50,6 +50,9 @@ android {
             if (providers.gradleProperty("mp.p2p").orNull == "true") {
                 java.srcDir("src/androidTestP2p/kotlin")
             }
+            if (providers.gradleProperty("mp.android.imProbe").orNull == "true") {
+                java.srcDirs("src/androidTestIm/kotlin", "../../bindings-ffi/tests/kotlin-im")
+            }
         }
         getByName("test") {
             resources.srcDirs("../../../demos")
@@ -78,6 +81,9 @@ dependencies {
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.7.3")
     androidTestImplementation("androidx.test.ext:junit:1.1.5")
     androidTestImplementation("androidx.test.espresso:espresso-core:3.5.1")
+    if (providers.gradleProperty("mp.android.imProbe").orNull == "true") {
+        androidTestImplementation("org.bouncycastle:bcprov-jdk15to18:1.81")
+    }
 }
 
 publishing {

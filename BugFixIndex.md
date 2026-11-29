@@ -379,3 +379,4 @@
 | 2026-11-29 | BF-20261129-94 | 原生宿主无法订阅应用私聊消息 | SDK UniFFI | 核心更新监听未接入宿主绑定 | 按应用票据分发已提交消息，覆盖重连、回调积压和撤销 | [详情](docs/bugfix/BugFix-20261129-native-im-message-subscription.md) |
 | 2026-11-29 | BF-20261129-95 | Android AAR 缺少平台 IM 入口 | Kotlin 与 Android 打包 | Android 构建未启用宿主及生成器读取未过滤的 UDL | 按本次 Android 构建生成绑定并验证 ARM64 导出、suspend 和发布坐标 | [详情](docs/bugfix/BugFix-20261129-android-platform-im-aar.md) |
 | 2026-11-29 | BF-20261129-96 | 默认 Android 测试 APK 引用可选 P2P 模型 | Android 绑定与安全存储 | 同一测试源集依赖 P2P 导出，缺少 Keystore 实现 | 分离可选测试源集并用模拟器验证加密存储和原生 SDK 启停 | [详情](docs/bugfix/BugFix-20261129-android-keystore.md) |
+| 2026-11-29 | BF-20261129-97 | Android 实库探针无法用桌面 Ed25519 提供器签名 | Android IM 测试 APK | 模拟器缺少桌面使用的 Ed25519 KeyFactory | Android 测试 APK 使用独立签名回调，双宿主复用同一套收发和重连断言 | [详情](docs/bugfix/BugFix-20261129-android-wire2-im-contract.md) |
