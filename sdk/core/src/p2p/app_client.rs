@@ -42,6 +42,12 @@ impl AppSession {
 }
 
 impl P2pClient {
+    /// Starts a certified native listener and publishes it to the application directory.
+    #[cfg(all(feature = "p2p-iroh", not(target_arch = "wasm32")))]
+    pub async fn listen(&self) -> SdkResult<P2pPeerId> {
+        self.session.listen_p2p().await
+    }
+
     /// Lists online devices in the current Wire2 application, excluding the local device.
     #[cfg(not(target_arch = "wasm32"))]
     pub async fn discover(&self) -> SdkResult<Vec<P2pDiscoveredPeer>> {

@@ -103,6 +103,7 @@ pub struct AppImSession {
 
 #[cfg(all(feature = "p2p", not(target_arch = "wasm32")))]
 struct PeerCertificate {
+    transport: ProtocolClientRpcTransport,
     app_id: i64,
     account_id: i64,
     device_id: i64,
@@ -199,9 +200,7 @@ impl AppImSession {
 
     /// Obtains a current certificate tied to this authenticated Wire2 device.
     #[cfg(all(feature = "p2p", not(target_arch = "wasm32")))]
-    async fn current_peer_certificate(
-        &self,
-    ) -> SdkResult<(ProtocolClientRpcTransport, PeerCertificate)> {
+    async fn current_peer_certificate(&self) -> SdkResult<PeerCertificate> {
         let transport = ProtocolClientRpcTransport::from_runtime(self.runtime()?);
         let identity = transport
             .envelope_sync_scope()
@@ -220,15 +219,13 @@ impl AppImSession {
             message: "P2P device certificate unavailable".into(),
         })?;
         self.runtime()?;
-        Ok((
+        Ok(PeerCertificate {
             transport,
-            PeerCertificate {
-                app_id: receipt.app_id,
-                account_id: receipt.user_id,
-                device_id: receipt.device_id,
-                wire,
-            },
-        ))
+            app_id: receipt.app_id,
+            account_id: receipt.user_id,
+            device_id: receipt.device_id,
+            wire,
+        })
     }
 }
 
@@ -253,16 +250,11 @@ impl AppSession {
         let sdk = self.require_capability("p2p")?;
         let im = self.im().await?;
         let _turn = im.device_gate.lock().await;
-        let (_, certificate) = im.current_peer_certificate().await?;
-        let keys = sdk.auth().device_issuer_jwks(sdk.runtime()).await?;
+        let certificate = im.current_peer_certificate().await?;
+        let identity = certificate.verify_local(&sdk).await?;
         self.require_capability("p2p")?;
         im.runtime()?;
-        let signer = sdk.device_sessions()?.signer();
-        Ok(crate::p2p::P2pCertificateIdentity::from_issuer_response(
-            certificate.wire,
-            signer,
-            &keys,
-        )?)
+        Ok(identity)
     }
 
     /// Opens the application IM channel with the requested encryption mode.
@@ -351,13 +343,8 @@ impl AppSession {
         endpoint: im_protocol::protocol::P2pEndpointInfo,
         ttl_seconds: i64,
     ) -> SdkResult<im_protocol::protocol::P2pEndpointInfo> {
-        use im_protocol::protocol::{
-            ApiMethodId, P2pDevicePeer, P2pPeerRegisterRequest, P2pPeerRegisterResponse,
-        };
-        use prost::Message;
-
         let sdk = self.require_capability("p2p")?;
-        let endpoint_id = endpoint.endpoint_id.clone();
+        let endpoint_id = &endpoint.endpoint_id;
         if endpoint_id.is_empty()
             || endpoint_id.len() > 128
             || !endpoint_id.bytes().all(|byte| byte.is_ascii_graphic())
@@ -369,7 +356,27 @@ impl AppSession {
         }
         let im = self.im().await?;
         let _turn = im.device_gate.lock().await;
-        let (transport, certificate) = im.current_peer_certificate().await?;
+        let certificate = im.current_peer_certificate().await?;
+        self.register_peer(&sdk, &im, certificate, endpoint, ttl_seconds)
+            .await
+    }
+
+    /// Registers the same verified device certificate that the native listener presents.
+    #[cfg(all(feature = "p2p", not(target_arch = "wasm32")))]
+    async fn register_peer(
+        &self,
+        sdk: &MpSdk,
+        im: &AppImSession,
+        certificate: PeerCertificate,
+        endpoint: im_protocol::protocol::P2pEndpointInfo,
+        ttl_seconds: i64,
+    ) -> SdkResult<im_protocol::protocol::P2pEndpointInfo> {
+        use im_protocol::protocol::{
+            ApiMethodId, P2pDevicePeer, P2pPeerRegisterRequest, P2pPeerRegisterResponse,
+        };
+        use prost::Message;
+
+        let endpoint_id = endpoint.endpoint_id.clone();
         let device = sdk.device_sessions()?;
         let signer = device.signer();
         let endpoint_sig = signer.sign(endpoint_id.as_bytes()).await?;
@@ -393,7 +400,8 @@ impl AppSession {
             app_id = certificate.app_id,
             "registering certified application peer"
         );
-        let response = transport
+        let response = certificate
+            .transport
             .call_with_response(
                 ApiMethodId::ApiP2pPeerregister as i32,
                 request.encode_to_vec(),
@@ -407,7 +415,60 @@ impl AppSession {
             .filter(|endpoint| response.success && endpoint.endpoint_id == endpoint_id)
             .ok_or_else(invalid_peer_reply)
     }
+
+    /// Starts and registers one certified listener for this launch ticket.
+    #[cfg(all(feature = "p2p-iroh", not(target_arch = "wasm32")))]
+    pub(crate) async fn listen_p2p(&self) -> SdkResult<crate::p2p::P2pPeerId> {
+        use crate::p2p::P2pPeerId;
+
+        let sdk = self.require_capability("p2p")?;
+        let (_, slot) = self.im_context()?;
+        let mut active = slot.p2p_listener.lock().await;
+        slot.lease.check()?;
+        if let Some(listener) = active.as_ref().filter(|listener| listener.reusable()) {
+            return Ok(listener.peer.clone());
+        }
+        let im = self.im().await?;
+        let _turn = im.device_gate.lock().await;
+        let certificate = im.current_peer_certificate().await?;
+        let identity = certificate.verify_local(&sdk).await?;
+        slot.lease.check()?;
+        let peer = P2pPeerId::new(
+            certificate.app_id,
+            certificate.account_id,
+            certificate.device_id,
+            "",
+        );
+        let (listener, endpoint) =
+            P2pListener::start(sdk.runtime(), slot.lease.clone(), identity, peer).await?;
+        self.register_peer(&sdk, &im, certificate, endpoint, P2P_REGISTRATION_SECONDS)
+            .await?;
+        slot.lease.check()?;
+        listener.check_running()?;
+        let peer = listener.peer.clone();
+        *active = Some(listener);
+        Ok(peer)
+    }
 }
+
+#[cfg(all(feature = "p2p", not(target_arch = "wasm32")))]
+impl PeerCertificate {
+    /// Verifies the current device certificate against the configured Auth issuer.
+    async fn verify_local(&self, sdk: &MpSdk) -> SdkResult<crate::p2p::P2pCertificateIdentity> {
+        let keys = sdk.auth().device_issuer_jwks(sdk.runtime()).await?;
+        let signer = sdk.device_sessions()?.signer();
+        Ok(crate::p2p::P2pCertificateIdentity::from_issuer_response(
+            self.wire.clone(),
+            signer,
+            &keys,
+        )?)
+    }
+}
+
+#[cfg(all(feature = "p2p-iroh", not(target_arch = "wasm32")))]
+mod p2p_listener;
+#[cfg(all(feature = "p2p-iroh", not(target_arch = "wasm32")))]
+use p2p_listener::{P2pListener, P2P_REGISTRATION_SECONDS};
 
 /// Reports a missing or inconsistent endpoint acknowledgement from the gateway.
 #[cfg(all(feature = "p2p", not(target_arch = "wasm32")))]
@@ -733,6 +794,8 @@ pub(crate) struct ImSlot {
     connect: Mutex<()>,
     opening: AtomicBool,
     owned: crate::lock::Mutex<Option<Arc<AppImSession>>>,
+    #[cfg(all(feature = "p2p-iroh", not(target_arch = "wasm32")))]
+    p2p_listener: Mutex<Option<P2pListener>>,
     changed: watch::Sender<()>,
     watches: Arc<crate::bridge::BridgeWatches>,
 }
@@ -754,6 +817,8 @@ impl ImSlot {
             connect: Mutex::new(()),
             opening: AtomicBool::new(false),
             owned: crate::lock::Mutex::new(None),
+            #[cfg(all(feature = "p2p-iroh", not(target_arch = "wasm32")))]
+            p2p_listener: Mutex::new(None),
             changed: watch::Sender::new(()),
             watches,
         }

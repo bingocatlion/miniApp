@@ -796,7 +796,9 @@ async fn run_platform_wss_case(case: &str, bound_app: Option<BoundAppCase>) {
     for line in String::from_utf8_lossy(&test.stdout)
         .lines()
         .filter(|line| {
-            line.starts_with("G3_IM_RECEIPT ") || line.starts_with("WASM_HOST_BRIDGE_RECEIPT ")
+            line.starts_with("G3_IM_RECEIPT ")
+                || line.starts_with("WASM_HOST_BRIDGE_RECEIPT ")
+                || line.starts_with("BOUND_P2P_LISTENER_PASS ")
         })
     {
         println!("{line}");
@@ -1541,26 +1543,46 @@ async fn exercise_bound_platform_credentials(
                 .await
                 .unwrap();
             if peer_registration {
-                let (peer_sdk, peer_bound) = bind_im_peer(
-                    peer.unwrap(),
-                    &origin,
-                    &app_ref,
-                    &miniapp_id,
-                    keys.path().join("peer-sdk"),
-                )
-                .await;
-                verify_sdk_peer_registration(
-                    &bound,
-                    &peer_bound,
-                    &mut seed,
-                    tenant,
-                    app_id,
-                    &publish_foreign_key,
-                )
-                .await;
-                let discovery = peer_bound.p2p().unwrap();
-                peer_sdk.unbind_app(&miniapp_id, true).await.unwrap();
-                assert_eq!(discovery.discover().await.unwrap_err().error_code(), 9010);
+                if let Some(listener_probe) = std::env::var_os("MP_TEST_F6_P2P_LISTENER") {
+                    let (peer_config, peer_signer, peer_token) = peer.unwrap();
+                    let peer_noise = [0x7b_u8; 32];
+                    verify_bound_p2p_listener(
+                        &listener_probe,
+                        &bound,
+                        serde_json::json!({
+                            "app_id": miniapp_id,
+                            "wire_app_ref": app_ref,
+                            "origin": origin,
+                            "host_key": peer_config.host_key,
+                            "host_secret": peer_config.secret.as_str(),
+                            "host_user_token": peer_token.expose(),
+                            "signer_seed": peer_signer.to_bytes(),
+                            "noise_key": peer_noise,
+                        }),
+                    )
+                    .await;
+                } else {
+                    let (peer_sdk, peer_bound) = bind_im_peer(
+                        peer.unwrap(),
+                        &origin,
+                        &app_ref,
+                        &miniapp_id,
+                        keys.path().join("peer-sdk"),
+                    )
+                    .await;
+                    verify_sdk_peer_registration(
+                        &bound,
+                        &peer_bound,
+                        &mut seed,
+                        tenant,
+                        app_id,
+                        &publish_foreign_key,
+                    )
+                    .await;
+                    let discovery = peer_bound.p2p().unwrap();
+                    peer_sdk.unbind_app(&miniapp_id, true).await.unwrap();
+                    assert_eq!(discovery.discover().await.unwrap_err().error_code(), 9010);
+                }
                 sdk.unbind_app(&miniapp_id, true).await.unwrap();
                 gateway.stop(false).await;
                 gateway_task.await.unwrap().unwrap();
@@ -4192,6 +4214,59 @@ impl mp_sdk_core::device_session::DeviceSigner for AppImSigner {
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         Ok(signature)
     }
+}
+
+/// Confirms another process's certified listener via the platform directory.
+async fn verify_bound_p2p_listener(
+    probe: &std::ffi::OsStr,
+    app: &mp_sdk_core::app_session::AppSession,
+    fixture: serde_json::Value,
+) {
+    use std::{process::Stdio, time::Duration};
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+    let discovery = app.p2p().unwrap();
+    assert!(discovery.discover().await.unwrap().is_empty());
+    let mut child = tokio::process::Command::new(probe)
+        .args([
+            "--exact",
+            "should_start_and_reuse_an_application_p2p_listener",
+            "--nocapture",
+            "--ignored",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .expect("start native P2P listener fixture");
+    let mut input = child.stdin.take().unwrap();
+    input
+        .write_all(format!("{fixture}\n").as_bytes())
+        .await
+        .unwrap();
+    let mut output = BufReader::new(child.stdout.take().unwrap()).lines();
+    let endpoint = tokio::time::timeout(Duration::from_secs(30), async {
+        while let Some(line) = output.next_line().await.unwrap() {
+            if let Some(peer) = line.strip_prefix("BOUND_P2P_LISTENER ") {
+                return serde_json::from_str::<mp_sdk_core::p2p::P2pPeerId>(peer)
+                    .expect("structured listener identity");
+            }
+        }
+        panic!("native P2P fixture exited before publishing its listener");
+    })
+    .await
+    .expect("native P2P listener startup timed out");
+    let peer_list = discovery.discover().await.unwrap();
+    assert_eq!(peer_list.len(), 1);
+    assert_eq!(peer_list[0].id, endpoint);
+    assert!(!peer_list[0].same_user);
+    input.write_all(b"unbind\n").await.unwrap();
+    let status = tokio::time::timeout(Duration::from_secs(15), child.wait())
+        .await
+        .expect("native P2P listener shutdown timed out")
+        .unwrap();
+    assert!(status.success());
+    println!("BOUND_P2P_LISTENER_PASS endpoints=1 peer_processes=1");
 }
 
 /// Verifies the gateway only persists valid proofs and updates the device certificate on renewal.
