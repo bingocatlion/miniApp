@@ -1,0 +1,50 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mp-im
+spec:
+  template:
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+      containers:
+        - name: gateway
+          image: mp-im-gateway:staging-placeholder
+          args: null
+          env:
+            - name: MP_ROLE
+              $patch: delete
+            - name: JWT_SECRET_IM
+              $patch: delete
+            - name: SERVER_HOST
+              value: 0.0.0.0
+            - name: SERVER_PORT
+              value: "8081"
+            - name: IM_JWT_KEY_FILE
+              value: /run/secrets/mp-im/im-jwt.key
+            - name: MP_WIRE2_SIGNED_KEYSET
+              value: /etc/mp-im/wire2/keyset.json
+          volumeMounts:
+            - name: gateway-signing
+              mountPath: /run/secrets/mp-im
+              readOnly: true
+            - name: wire-keyset
+              mountPath: /etc/mp-im/wire2
+              readOnly: true
+      volumes:
+        - name: gateway-signing
+          secret:
+            secretName: mp-im-gateway-signing
+            defaultMode: 0440
+            items:
+              - key: im-jwt.key
+                path: im-jwt.key
+        - name: wire-keyset
+          configMap:
+            name: mp-im-wire-keyset
+            items:
+              - key: keyset.json
+                path: keyset.json

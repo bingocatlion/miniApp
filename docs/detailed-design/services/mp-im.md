@@ -80,6 +80,8 @@ docker build -f deploy/staging/im/Dockerfile -t mp-im-gateway:local .
 
 健康入口沿用 `/api/v1/health/live` 与 `/api/v1/health/ready`。PostgreSQL 可用时就绪返回 200，Redis 订阅不可用时标为 `degraded`。进程收到终止信号后等待断连快照提交，并注销 Redis 节点。
 
+预发部署清单将签名密钥和 Wire2 已签名密钥集分别以文件挂载，用 Pod UID 生成节点号，沿用 8081 就绪探针和 WSS 入口。 [独立网关部署](../ops/deployment.md#独立-im-网关)
+
 在测试 PostgreSQL 和 `MP_TEST_REDIS_URL` 已配置时，可让平台凭据合同启动两个独立 WSS 进程。
 
 ```sh

@@ -1496,3 +1496,10 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 独立套件 564 项通过。三进程合同再次通过在线跨节点送达及五条 PTS 补差，Redis 撤销通知和 PostgreSQL 定时复查均发送加密 `SESSION(REVOKED)` 后以 1008 关闭。仅有 Redis 提示时连接可继续调用，撤销第一名用户时另一名用户仍在线。
 - 兼容网关的通知和定时复查两条 WSS 合同通过。另行运行实际 Redis 注册并发用例，验证 PostgreSQL 与 WebSocket 的无 Redis 构建和 Noise 客户端合同。格式、OpenSpec 及详细设计引用校验通过。
 - F5 为 44/59。当前优先级为独立镜像、预发双副本及 G3。本机 Docker 守护进程仍超时，远端 Rust workflow 仍处于手动禁用状态。 [回归记录](../bugfix/BugFix-20261130-standalone-im-online-revocation.md)
+
+### 2026-11-30 · 独立网关双副本部署清单
+
+- 新增 `im-standalone` Kustomize 清单。独立镜像使用自身入口、文件签名密钥和离线签名的 Wire2 密钥集。通过 Pod UID 建立独立节点，Service 和 Ingress 转发到 8081。
+- RED 的渲染结果仍是兼容镜像且缺少文件投影。GREEN 的三项渲染合同验证独立容器入口、只读挂载和文件权限、两副本、探针与入口路由。
+- 三项 PG17 和 Redis 实进程回归通过。每个网关以 Pod UID 和文件配置启动。设备会话和 Bearer 均验证跨进程一次性恢复、节点登记和退出注销。另一个合同以独立 Auth 和两台网关验证在线送达、五条离线补差和在线撤销。
+- F5 为 44/59。本机 Docker 服务探测仍超时，`kubectl` 当前没有集群上下文。镜像构建与启动验证继续由 1.6 跟踪，真实预发继续由 6.1 和 6.2 跟踪。 [部署配置](../detailed-design/ops/deployment.md#独立-im-网关)

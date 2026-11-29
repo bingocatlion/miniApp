@@ -39,6 +39,7 @@
   - 2026-11-30 `mp-im-gateway` 已独立编译和启动，生产依赖图排除 `mp-server`。两条实库合同使用真实平台 Auth 签发的设备会话与 Bearer 凭据。各启动两个 WSS 进程，验证签名密钥发现、受限 PG17、Redis 节点登记与退出注销、`getState` 和跨进程恢复。独立套件 564 项通过。镜像构建遇到 Docker 守护进程无响应，平台 Auth 独立部署及同一次双进程收发补差仍待验收。
   - 2026-11-30 独立 Auth 角色与两个 WSS 可执行进程共用迁移后的 PG17.12 和 Redis。Auth 为两名宿主用户签发绑定 Noise 的凭据。客户端实测跨节点实时收到一条，接收网关退出后在另一节点恢复并按连续 PTS 补齐五条。Docker 守护进程复查仍超时，镜像验收待完成。
   - 2026-11-30 兼容与独立网关共用在线撤销任务。独立三进程合同验证真实 Redis 通知及 PostgreSQL 定时复查分别触发加密终态和 1008 关闭，并验证只有 Redis 提示时连接可继续调用。 [回归记录](../../../docs/bugfix/BugFix-20261130-standalone-im-online-revocation.md)
+  - 2026-11-30 独立镜像的 Kustomize 清单使用原生入口、只读签名密钥文件和 Pod UID 节点标识。三个渲染合同通过，核对挂载权限、双副本、健康探针和两个 Ingress 路径。三个本地 WSS 进程合同使用签名文件和 Pod UID，验证两种凭据、Redis 注册与注销、跨节点收发、补差和撤销。镜像与真实集群仍待验收。 [独立部署清单](../../../deploy/staging/im-standalone/kustomization.yaml)
 
 ## 2. 上游测试移植（第 2–6 周，BE3）
 
@@ -152,6 +153,7 @@
   - 2026-11-28 修复迁移后启动和 Rustls 提供者选择。Compose 中两真实网关用无 schema `CREATE` 权限的 PG17 登录启动，HTTPS 就绪 200 且 `checks.im=ok`，两端均完成 WSS 101。错误 Updates `search_path` 返回 503。两副本、8081 Service 和 TLS Ingress 的 Kubernetes 清单已渲染校验。实际预发仍待 Kubernetes 上下文、镜像与非本地 KMS。
   - 2026-11-29 修复预发两副本共享默认节点号的问题。Kustomize 清单启用两个分片并注入 Pod UID。两个真实 IM 进程通过 PG17 就绪检查后，在共享 Redis 中各自登记并订阅转发频道。独立合同验证 OAuth 认证的两个客户端分别接入两台网关，一条已提交私聊经 Redis 实时送达。 [验收记录](../../../docs/bugfix/BugFix-20261129-im-replica-identity.md)
   - 2026-11-29 授权策略仓储和 worker 使用基线迁移，移除运行时 DDL。两个真实 IM 进程用无 schema `CREATE` 权限的服务登录送达策略事件、撤销过期会话并送达两条撤销通知。29 项本地回归通过。 [验收记录](../../../docs/bugfix/BugFix-20261129-im-authorization-policy-runtime-ddl.md)
+  - 2026-11-30 新增独立网关的双副本清单，验证 `mp-im` Service、8081 探针、`/ws/integrated` 和 `/v2/wire/keyset` 渲染。实际预发继续等待镜像和部署上下文。 [部署文档](../../../docs/detailed-design/ops/deployment.md#独立-im-网关)
 - [ ] 6.2 G3 检查：在 staging 以种子宿主的设备会话调用 `oauth.im.credentials`，用协议客户端完成 Noise_XK 握手、认证并收发一条消息；验证检查脚本 `scripts/gates/g3-im.sh` 退出码 0 并附运行记录。依赖：f3 任务 12.2、12.3、13.3（启动检查与种子，G3 同期交付）
   - 本地真实 WSS 关闭合同复现 Actix worker 退出时丢失恢复快照。协议服务现负责执行断开清理，HTTP worker 停止后可等待 PG17 提交快照。预发 G3 回执继续跟踪。
   - `scripts/gates/g3-im.sh` 已实现。受限 PG17、本地真实 OAuth 与 WSS 网关用两个种子设备验证凭据交换、Noise XK、发送回执、收件方回调及历史。脚本正常时输出 JSON，复用同一设备会话时退出 1 且标准输出为空。实际 staging 仍待环境与种子设备会话。

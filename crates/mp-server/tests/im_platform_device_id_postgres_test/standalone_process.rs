@@ -19,7 +19,7 @@ struct Node {
 }
 
 impl Node {
-    /// Launches an independently linked gateway with its own Noise key and cluster node ID.
+    /// Launches an independently linked gateway with a mounted key set and distinct Pod UID.
     fn start(
         binary: &OsString,
         directory: &Path,
@@ -33,10 +33,12 @@ impl Node {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
         drop(listener);
-        let node_id = u64::from(seed);
+        let pod_uid = Uuid::from_u128(u128::from(seed));
         let noise = hex::encode([seed; 32]);
         let keys = ServerKeyManager::from_hex_list(&noise).unwrap();
         let document = serde_json::to_string(&keys.signed_key_set(1, root)).unwrap();
+        let keyset = directory.join(format!("wire2-{pod_uid}.json"));
+        std::fs::write(&keyset, document).unwrap();
         let process = Command::new(binary)
             .env_clear()
             .env("RUN_MODE", "development")
@@ -49,10 +51,10 @@ impl Node {
             .env("DATABASE_URL", database)
             .env("REDIS_URL", redis)
             .env("REDIS_KEY_PREFIX", prefix)
-            .env("UPDATES_CLUSTER_NODE_ID", node_id.to_string())
+            .env("MP_IM_POD_UID", pod_uid.to_string())
             .env("UPDATES_CLUSTER_TOTAL_SHARDS", "2")
             .env("MP_WIRE2_SERVER_STATIC_KEYS", noise)
-            .env("MP_WIRE2_SIGNED_KEYSET", document)
+            .env("MP_WIRE2_SIGNED_KEYSET", keyset)
             .env("MP_WIRE2_ENVELOPE_V2_HOSTS", hosts)
             .stderr(Stdio::inherit())
             .kill_on_drop(true)
@@ -228,10 +230,7 @@ pub(super) async fn verify(
         .unwrap();
     let node_key = format!("{prefix}im:cluster:nodes");
     let nodes = observer.hash_entries(&node_key).unwrap();
-    assert!(
-        nodes.contains_key("129") && nodes.contains_key("131"),
-        "distinct standalone node IDs"
-    );
+    assert_eq!(nodes.len(), 2, "distinct standalone node IDs");
     handshake.server_key = discover(&https, &origin, &root.verifying_key()).await;
     let (_, mut socket) = wss
         .ws(format!("wss://{}/ws/integrated", origin.address))
@@ -281,10 +280,9 @@ pub(super) async fn verify(
     socket.send(WsMessage::Close(None)).await.unwrap();
     drop(socket);
     origin.stop().await;
-    assert!(!observer
-        .hash_entries(&node_key)
-        .unwrap()
-        .contains_key("129"));
+    let remaining = observer.hash_entries(&node_key).unwrap();
+    assert_eq!(remaining.len(), 1, "only the stopped replica unregisters");
+    assert!(remaining.keys().all(|id| nodes.contains_key(id)));
     let new_key = discover(&https, &target, &root.verifying_key()).await;
     assert_ne!(handshake.server_key.key_id, new_key.key_id);
     handshake.server_key = new_key;

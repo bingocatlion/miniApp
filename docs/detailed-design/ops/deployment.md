@@ -219,6 +219,26 @@ PostgreSQL 服务登录用于 IM 授权策略事件和到期 worker 时，沿用
 
 预发的 `RUN_MODE=staging` 需要已接入的非本地 KMS 实现。开发文件 KMS 只供本地验收。预发验收逐一检查两 Pod 的 `/api/v1/health/ready` 返回 200 且 `checks.im=ok`，再验证入口域名的 WSS 升级。
 
+#### 独立 IM 网关
+
+`im-standalone` 使用独立的 `mp-im-gateway` 镜像。容器使用镜像入口以 UID 和 GID 10001 启动，在 8081 提供 HTTP 供 TLS Ingress 转发。两种清单管理同名的 Deployment、Service 和 Ingress，每个环境选择一个部署入口。发布配置需指定实际镜像版本、Ingress 域名和 TLS Secret。 [独立部署清单](../../../deploy/staging/im-standalone/kustomization.yaml)
+
+```sh
+kubectl kustomize deploy/staging/im-standalone
+python3 scripts/test/im-staging-manifest-test.py
+```
+
+渲染合同需要 `kubectl` 和 PyYAML。部署前在 `mp` 命名空间准备以下输入。
+
+| 资源 | 独立网关使用的内容 |
+|---|---|
+| Secret `mp-im-runtime` | `DATABASE_URL` 以 `ab_im_app` 访问已迁移数据库且使用 `search_path=ab_im,public`，以及 `REDIS_URL` 和 `MP_WIRE2_SERVER_STATIC_KEYS` |
+| Secret `mp-im-gateway-signing` | `im-jwt.key` 的内容为 Auth 签发服务使用的同一份 32 字节原始签名密钥。文件由 Secret 投影至 `/run/secrets/mp-im/im-jwt.key`，权限为 `0440` |
+| ConfigMap `mp-im-wire-keyset` | `keyset.json` 为覆盖活动 Noise 公钥的离线签名文档，挂载至 `/etc/mp-im/wire2/keyset.json` |
+| ConfigMap `mp-im-config` | `MP_WIRE2_ENVELOPE_V2_HOSTS` 与数据库中的宿主映射一致。若显式设置 `REDIS_KEY_PREFIX`，须与 Auth 撤销 worker 使用同一命名空间 |
+
+两个副本从各自的 Pod UID 派生节点号。对每个 Pod 检查 `checks.im.status` 和 `checks.redis.status` 均为 `ok`。随后通过 Ingress 验证 `GET /v2/wire/keyset` 的离线签名和 `/ws/integrated` 的升级，再运行 G3 收发验收。 [独立镜像构建](../services/mp-im.md#独立可执行入口)
+
 ### 3.2 预发 IM 收发验收
 
 `mp-server seed sample-app --with-im` 为演示宿主准备 `sample-alice` 和 `sample-bob`。通过该宿主的设备注册、宿主会话签发及 `oauth.device.session`，分别为两个账号绑定设备会话。`scripts/gates/g3-im.sh` 接收这两个会话、对应的 Ed25519 种子、独立持久化的 Noise X25519 私钥，以及网关配置中的宿主 `wireAppRef`。在已检出的工作目录运行脚本，输入由当前环境的密钥系统提供。 [G3 检查入口](../../../scripts/gates/g3-im.sh)
