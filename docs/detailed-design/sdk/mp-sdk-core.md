@@ -451,7 +451,7 @@ let client = app_session.p2p()?;
 let local_peer = client.listen().await?;
 ```
 
-原生 `connect` 通过当前 Wire2 通道查询目标设备的最新端点，检查它仍与发现回执匹配，然后完成双向设备认证。连接的 `send` 接受至多 64 KiB 的加密字节，只有收到 QUIC 流回执才返回成功。`receive` 只返回发往本监听端点的应用载荷，发送者账号和设备引用来自已验证的设备证书。
+原生 `connect` 通过当前 Wire2 通道查询目标设备的最新端点，检查它仍与发现回执匹配，然后完成双向设备认证。连接的 `send` 接受至多 64 KiB 的加密字节。收到 QUIC 流回执时返回 `Sent`。已认证链路断开或 15 秒内未收到回执时，SDK 用当前 Wire2 设备将原密文和 trace ID 提交至目标邮箱，收到回执后返回 `Queued`。邮箱条目由 SDK 请求保留 24 小时。`receive` 只返回发往本监听端点的应用载荷，发送者账号和设备引用来自已验证的设备证书。
 
 ```rust,ignore
 let connection = client.connect(&peer.id).await?;

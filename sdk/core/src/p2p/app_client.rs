@@ -7,7 +7,7 @@ use super::P2pPeerId;
 #[cfg(all(feature = "p2p-iroh", not(target_arch = "wasm32")))]
 mod direct;
 #[cfg(all(feature = "p2p-iroh", not(target_arch = "wasm32")))]
-pub use direct::{P2pConnection, P2pReceivedMessage};
+pub use direct::{P2pConnection, P2pDelivery, P2pReceivedMessage, P2pSendReceipt};
 #[cfg(not(target_arch = "wasm32"))]
 mod peer_events;
 #[cfg(not(target_arch = "wasm32"))]

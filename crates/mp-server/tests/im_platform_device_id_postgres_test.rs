@@ -4283,8 +4283,37 @@ async fn verify_bound_p2p_link(
     left.write(json!({"action": "peer_event", "peer": right_peer, "found": false}))
         .await;
     assert_eq!(left.read("BOUND_P2P_PEER_EVENT ").await, "false");
+    left.write(json!({"action": "send_offline"})).await;
+    let queued = left.read("BOUND_P2P_QUEUED ").await;
+    assert_ne!(
+        Uuid::parse_str(&queued).unwrap(),
+        Uuid::parse_str(&sent).unwrap()
+    );
+    #[derive(QueryableByName)]
+    struct MailboxReceipt {
+        #[diesel(sql_type = diesel::sql_types::Binary)]
+        encrypted_payload: Vec<u8>,
+        #[diesel(sql_type = Text)]
+        trace_id: String,
+    }
+    let mailbox = diesel::sql_query(
+        "SELECT encrypted_payload, trace_id::text FROM ab_im.p2p_mailbox_items
+         WHERE app_id = $1 AND sender_account_id = $2 AND sender_device_id = $3
+           AND target_account_id = $4 AND target_device_id = $5 AND route = 3",
+    )
+    .bind::<BigInt, _>(left_peer.app_id)
+    .bind::<BigInt, _>(left_peer.account_id)
+    .bind::<BigInt, _>(left_peer.device_id)
+    .bind::<BigInt, _>(right_peer.account_id)
+    .bind::<BigInt, _>(right_peer.device_id)
+    .get_result::<MailboxReceipt>(seed)
+    .expect("offline send accepted by the device mailbox");
+    assert_eq!(mailbox.encrypted_payload, vec![0x71; 1024]);
+    assert_eq!(mailbox.trace_id, queued);
     left.finish().await;
-    println!("BOUND_P2P_LISTENER_PASS endpoints=2 peer_processes=2 bytes=1024 peer_events=2");
+    println!(
+        "BOUND_P2P_LISTENER_PASS endpoints=2 peer_processes=2 bytes=1024 peer_events=2 queued=1"
+    );
 }
 
 struct BoundP2pProbe {

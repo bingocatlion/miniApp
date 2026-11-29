@@ -31,7 +31,7 @@ pub mod transport;
 #[cfg(feature = "updates")]
 pub use app_client::{P2pClient, P2pDiscoveredPeer};
 #[cfg(all(feature = "updates", feature = "p2p-iroh", not(target_arch = "wasm32")))]
-pub use app_client::{P2pConnection, P2pReceivedMessage};
+pub use app_client::{P2pConnection, P2pDelivery, P2pReceivedMessage, P2pSendReceipt};
 #[cfg(all(feature = "updates", not(target_arch = "wasm32")))]
 pub use app_client::{P2pPeerEvent, P2pPeerSubscription};
 pub use call::{

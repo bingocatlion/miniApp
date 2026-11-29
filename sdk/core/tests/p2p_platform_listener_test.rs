@@ -8,7 +8,7 @@ use ed25519_dalek::{Signer, SigningKey};
 use mp_sdk_core::{
     app_session::BindOptions,
     device_session::DeviceSigner,
-    p2p::{P2pPeerEvent, P2pPeerId},
+    p2p::{P2pDelivery, P2pPeerEvent, P2pPeerId},
     MpConfig, MpSdkBuilder,
 };
 use serde::Deserialize;
@@ -33,6 +33,7 @@ enum Command {
     Send { peer: P2pPeerId },
     Receive { peer: P2pPeerId },
     PeerEvent { peer: P2pPeerId, found: bool },
+    SendOffline,
     Unbind,
 }
 
@@ -118,7 +119,7 @@ async fn should_start_and_reuse_an_application_p2p_listener() {
                     4000
                 );
                 let ack = link.send(vec![0x6e; 1024]).await.unwrap();
-                assert!(ack.success);
+                assert_eq!(ack.delivery, P2pDelivery::Sent);
                 println!("BOUND_P2P_SENT {}", ack.trace_id);
                 connection = Some(link);
             }
@@ -152,6 +153,12 @@ async fn should_start_and_reuse_an_application_p2p_listener() {
                 };
                 assert_eq!(observed.id, peer);
                 println!("BOUND_P2P_PEER_EVENT {found}");
+            }
+            Command::SendOffline => {
+                let link = connection.as_ref().expect("retain the old peer connection");
+                let ack = link.send(vec![0x71; 1024]).await.unwrap();
+                assert_eq!(ack.delivery, P2pDelivery::Queued);
+                println!("BOUND_P2P_QUEUED {}", ack.trace_id);
             }
             Command::Unbind => break,
         }

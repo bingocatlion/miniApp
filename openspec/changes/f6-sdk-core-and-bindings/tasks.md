@@ -285,8 +285,9 @@
   - 原生 `P2pClient::discover` 接入实际 WSS 在线目录。两实例验证在线登记与续期同步、排除当前设备、启动能力与租户权限拒绝，以及解绑后句柄失效。
   - 原生 `P2pClient::listen` 在所属 SDK 执行器上启动认证 Iroh，并用同一设备证书登记端点。独立进程经实际 Auth、PG17 和 WSS 验证并发复用、目录发现及解绑失效。
   - 原生 `P2pClient::connect` 核对在线登记后打开认证连接，`P2pConnection::send` 接受加密字节并等待传输回执，`receive` 返回证书认证的发送者标识。两独立进程经实际 Auth、PG17、WSS 和 Iroh 验证 1 KiB 载荷及同一 trace ID。 [回归记录](../../../docs/bugfix/BugFix-20261129-sdk-p2p-stream-receipt.md)
-  - 原生 `P2pClient::on_peer` 监听在线目录变更。双进程合同验证已登记设备的 Found、目录项到期后的 Lost，以及解绑结束等待。UDL 导出和离线排队继续跟踪。
+  - 原生 `P2pClient::on_peer` 监听在线目录变更。双进程合同验证已登记设备的 Found、目录项到期后的 Lost，以及解绑结束等待。宿主 UDL 导出继续跟踪。
 - [ ] 10.5 邮箱回退与同步（未确认重拉）；验证对端离线写入、上线同步 `received=1` 用例通过。依赖：f5 任务 7.6
+  - `P2pConnection::send` 在已认证直连失联后复用原密文和 trace ID 写入目标设备邮箱。实际双进程与 PG17 合同验证 `Queued` 对应正确发送端、目标设备及持久化密文。接收和未确认重拉继续跟踪。
 - [ ] 10.6 迁移上游 SDK P2P 测试（`p2p_*_tests`，排除 `p2p_e2ee_tests`）；验证 `cargo test -p mp-sdk-core --features p2p,p2p-iroh` 全绿
 
 ## 11. 体积与性能基线（第 12–14 周，C1）
