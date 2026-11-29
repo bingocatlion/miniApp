@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "scope": "local_single_instance",
+  "environment": {
+    "hostModel": "Mac16,8",
+    "architecture": "arm64",
+    "logicalCpuCount": 12,
+    "memoryBytes": 25769803776,
+    "postgresVersion": "17.12",
+    "buildProfile": "dev",
+    "debugSymbols": false
+  },
+  "fixture": {
+    "wire2Gateways": 1,
+    "wire2GatewayWorkers": 1,
+    "transport": "WSS Noise XK",
+    "authorization": "platform OAuth im.credentials",
+    "eventBus": "Basu",
+    "eventPumpIntervalMs": 25,
+    "fullSdkConnections": 2,
+    "backgroundReaderThreads": 4,
+    "rampParallelism": 16,
+    "targetHoldSeconds": 30
+  },
+  "receipt": {
+    "appId": 2,
+    "authenticatedConnections": 10000,
+    "checkedAt": "2026-11-29T12:56:52.030859+00:00",
+    "deliveryP95Ms": 38.803083,
+    "gate": "im-load",
+    "holdSeconds": 30.004131291,
+    "peakAuthenticatedConnections": 10000,
+    "pushEnqueueP95Ms": 0.625458,
+    "pushEnqueueSamples": 100,
+    "rampSeconds": 44.656320833,
+    "sampleCount": 50
+  }
+}

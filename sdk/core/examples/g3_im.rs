@@ -11,19 +11,26 @@ fn main() {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+#[path = "support/im_load.rs"]
+mod im_load;
+
+#[cfg(not(target_arch = "wasm32"))]
 mod native {
     use std::{
         io::{self, Read},
         process::ExitCode,
         sync::Arc,
-        time::Duration,
+        time::{Duration, Instant},
     };
 
     use anyhow::{anyhow, ensure, Context, Result};
     use ed25519_dalek::{Signer, SigningKey};
-    use im_protocol::protocol::{
-        message_content, message_envelope, ConversationKind, ConversationRef, MessageContent,
-        MessageEnvelope, MessagesGetHistoryRequest, MessagesSendRequest, TextContent,
+    use im_protocol::{
+        client::ClientConfig,
+        protocol::{
+            message_content, message_envelope, ConversationKind, ConversationRef, MessageContent,
+            MessageEnvelope, MessagesGetHistoryRequest, MessagesSendRequest, TextContent,
+        },
     };
     use mp_kernel::ids::{OpaqueToken, TokenPrefix};
     use mp_sdk_core::{
@@ -36,10 +43,12 @@ mod native {
                 native_storage::RusqliteUpdatesStorage, LocalMessage, SdkUpdate, UpdateListener,
                 UpdatesConfig,
             },
+            transport::manager::TransportConfig,
         },
         sdk_api::SdkApi,
+        TransportType,
     };
-    use serde::{Deserialize, Serialize};
+    use serde::{de::DeserializeOwned, Deserialize, Serialize};
     use tokio::sync::mpsc;
     use uuid::Uuid;
     use zeroize::Zeroizing;
@@ -55,13 +64,13 @@ mod native {
 
     #[derive(Deserialize)]
     #[serde(rename_all = "camelCase", deny_unknown_fields)]
-    struct DeviceInput {
-        device_session: String,
+    pub(super) struct DeviceInput {
+        pub(super) device_session: String,
         ed25519_seed_hex: String,
         noise_private_key_hex: String,
     }
 
-    struct SeedDevice {
+    pub(super) struct SeedDevice {
         session: Zeroizing<String>,
         signer: SeedSigner,
         noise_private_key: Zeroizing<[u8; 32]>,
@@ -94,7 +103,7 @@ mod native {
 
     impl SeedDevice {
         /// Validates a fixture device before the gate contacts Auth.
-        fn parse(input: DeviceInput) -> Result<Self> {
+        pub(super) fn parse(input: DeviceInput) -> Result<Self> {
             let session = Zeroizing::new(input.device_session);
             let signing_seed = Zeroizing::new(input.ed25519_seed_hex);
             let noise_key = Zeroizing::new(input.noise_private_key_hex);
@@ -116,7 +125,7 @@ mod native {
         }
 
         /// Exchanges the device session and authenticates against Auth's pinned WSS endpoint.
-        async fn connect(
+        pub(super) async fn connect(
             self,
             provider: &ImCredentialProvider,
             app_ref: &str,
@@ -132,11 +141,47 @@ mod native {
                 .await?;
             Ok(runtime)
         }
+
+        /// Opens an idle benchmark transport whose reader is driven by the shared load executor.
+        pub(super) async fn connect_background(
+            self,
+            provider: &ImCredentialProvider,
+            app_ref: &str,
+        ) -> Result<ProtocolClientRuntime, SdkError> {
+            let credentials = provider
+                .exchange(
+                    &self.session,
+                    None,
+                    &self.noise_private_key,
+                    |challenge| async move { self.signer.sign(&challenge).await },
+                )
+                .await?;
+            let runtime = ProtocolClientRuntime::connect_with_client_config(
+                TransportConfig {
+                    server_url: credentials.endpoint.to_string(),
+                    preferred_transport: Some(TransportType::WebSocket),
+                    enable_fallback: false,
+                    ..Default::default()
+                },
+                ClientConfig {
+                    wire: Some(credentials.wire_client_config(app_ref)),
+                    ..Default::default()
+                },
+            )
+            .await?;
+            runtime.set_app_id(credentials.app_id)?;
+            runtime
+                .client()
+                .start()
+                .await
+                .map_err(|error| SdkError::ConnectionError(error.to_string()))?;
+            Ok(runtime)
+        }
     }
 
     #[derive(Serialize)]
     #[serde(rename_all = "camelCase")]
-    struct GateReceipt {
+    pub(super) struct GateReceipt {
         gate: &'static str,
         wire_major: u8,
         app_id: i64,
@@ -149,7 +194,7 @@ mod native {
     struct ReceivedProbe {
         sender_id: i64,
         text: String,
-        delivery: mpsc::UnboundedSender<LocalMessage>,
+        delivery: mpsc::UnboundedSender<(LocalMessage, Instant)>,
     }
 
     impl UpdateListener for ReceivedProbe {
@@ -160,14 +205,14 @@ mod native {
                     && message.from_id == self.sender_id
                     && message.message_text.as_deref() == Some(self.text.as_str())
                 {
-                    let _ = self.delivery.send(message);
+                    let _ = self.delivery.send((message, Instant::now()));
                 }
             }
         }
     }
 
     /// Redacts failure details while retaining the SDK's error category and code.
-    fn stage_error(stage: &str, error: SdkError) -> anyhow::Error {
+    pub(super) fn stage_error(stage: &str, error: SdkError) -> anyhow::Error {
         anyhow!(
             "{stage} failed ({} {})",
             error.error_type(),
@@ -176,177 +221,211 @@ mod native {
     }
 
     /// Reads a small private input document without adding credentials to the command line.
-    fn read_input() -> Result<GateInput> {
-        const MAX_INPUT_BYTES: u64 = 16_384;
+    pub(super) fn read_input<T: DeserializeOwned>(max_bytes: u64) -> Result<T> {
         let mut bytes = Zeroizing::new(Vec::new());
         io::stdin()
             .lock()
-            .take(MAX_INPUT_BYTES + 1)
+            .take(max_bytes + 1)
             .read_to_end(&mut bytes)
-            .context("could not read the G3 configuration from stdin")?;
+            .context("could not read the IM gate configuration from stdin")?;
         ensure!(
-            bytes.len() as u64 <= MAX_INPUT_BYTES,
-            "G3 configuration exceeds 16 KiB"
+            bytes.len() as u64 <= max_bytes,
+            "IM gate input exceeds {max_bytes} bytes"
         );
         serde_json::from_slice(&bytes).map_err(|error| {
             anyhow!(
-                "invalid G3 configuration JSON at line {}, column {}",
+                "invalid IM gate JSON at line {}, column {}",
                 error.line(),
                 error.column()
             )
         })
     }
 
-    /// Checks both authenticated scopes, establishes sync, and observes one live PLAIN DM.
-    async fn exchange_message(
-        sender: &ProtocolClientRuntime,
-        recipient: &ProtocolClientRuntime,
-    ) -> Result<GateReceipt> {
-        let sender_rpc = Arc::new(ProtocolClientRpcTransport::from_runtime(sender));
-        let recipient_rpc = Arc::new(ProtocolClientRpcTransport::from_runtime(recipient));
-        let sender_scope = sender_rpc
-            .envelope_sync_scope()
-            .context("sender has no authenticated scope")?;
-        let recipient_scope = recipient_rpc
-            .envelope_sync_scope()
-            .context("recipient has no authenticated scope")?;
-        let sender_id = sender_scope
-            .account_user_id()
-            .context("invalid sender account reference")?;
-        let recipient_id = recipient_scope
-            .account_user_id()
-            .context("invalid recipient account reference")?;
-        let app_id = sender_scope.app_id;
-        ensure!(
-            app_id == recipient_scope.app_id,
-            "seed accounts belong to different IM applications"
-        );
-        ensure!(
-            sender_id != recipient_id,
-            "seed sessions resolved to the same IM account"
-        );
+    /// Two authenticated SDK accounts sharing one verified private delivery path.
+    pub(super) struct DeliveryProbe {
+        sender: AccountSession,
+        _sender_updates: SdkApi,
+        recipient_updates: SdkApi,
+        conversation: ConversationRef,
+        app_id: i64,
+        sender_id: i64,
+    }
 
-        let configure = |rpc: Arc<ProtocolClientRpcTransport>, user_id| {
-            let store = RusqliteUpdatesStorage::open_with_app_id(":memory:", app_id)
-                .map_err(|error| stage_error("updates storage", error))?;
-            Ok::<_, anyhow::Error>(
-                SdkApi::with_updates_runtime(
-                    Arc::new(store),
-                    rpc,
-                    &UpdatesConfig {
-                        current_user_id: Some(user_id),
-                        ..Default::default()
-                    },
+    impl DeliveryProbe {
+        /// Verifies both scopes and prepares persistent sync managers for all samples.
+        pub(super) async fn new(
+            sender: &ProtocolClientRuntime,
+            recipient: &ProtocolClientRuntime,
+        ) -> Result<Self> {
+            let sender_rpc = Arc::new(ProtocolClientRpcTransport::from_runtime(sender));
+            let recipient_rpc = Arc::new(ProtocolClientRpcTransport::from_runtime(recipient));
+            let sender_scope = sender_rpc
+                .envelope_sync_scope()
+                .context("sender has no authenticated scope")?;
+            let recipient_scope = recipient_rpc
+                .envelope_sync_scope()
+                .context("recipient has no authenticated scope")?;
+            let sender_id = sender_scope
+                .account_user_id()
+                .context("invalid sender account reference")?;
+            let recipient_id = recipient_scope
+                .account_user_id()
+                .context("invalid recipient account reference")?;
+            let app_id = sender_scope.app_id;
+            ensure!(
+                app_id == recipient_scope.app_id,
+                "seed accounts belong to different IM applications"
+            );
+            ensure!(
+                sender_id != recipient_id,
+                "seed sessions resolved to the same IM account"
+            );
+
+            let configure = |rpc: Arc<ProtocolClientRpcTransport>, user_id| {
+                let store = RusqliteUpdatesStorage::open_with_app_id(":memory:", app_id)
+                    .map_err(|error| stage_error("updates storage", error))?;
+                Ok::<_, anyhow::Error>(
+                    SdkApi::with_updates_runtime(
+                        Arc::new(store),
+                        rpc,
+                        &UpdatesConfig {
+                            current_user_id: Some(user_id),
+                            ..Default::default()
+                        },
+                    )
+                    .with_app_id(app_id),
                 )
-                .with_app_id(app_id),
-            )
-        };
-        let sender_updates = configure(sender_rpc.clone(), sender_id)?;
-        let recipient_updates = configure(recipient_rpc, recipient_id)?;
-        tokio::try_join!(
-            async {
-                sender_updates
-                    .trigger_updates_sync_once()
-                    .await
-                    .map_err(|error| stage_error("sender baseline", error))
-            },
-            async {
-                recipient_updates
-                    .trigger_updates_sync_once()
-                    .await
-                    .map_err(|error| stage_error("recipient baseline", error))
-            },
-        )?;
+            };
+            let sender_updates = configure(sender_rpc.clone(), sender_id)?;
+            let recipient_updates = configure(recipient_rpc, recipient_id)?;
+            tokio::try_join!(
+                async {
+                    sender_updates
+                        .trigger_updates_sync_once()
+                        .await
+                        .map_err(|error| stage_error("sender baseline", error))
+                },
+                async {
+                    recipient_updates
+                        .trigger_updates_sync_once()
+                        .await
+                        .map_err(|error| stage_error("recipient baseline", error))
+                },
+            )?;
+            let conversation = ConversationRef {
+                kind: ConversationKind::Dm as i32,
+                user_lo: sender_id.min(recipient_id),
+                user_hi: sender_id.max(recipient_id),
+                ..Default::default()
+            };
 
-        let message_ref = Uuid::now_v7();
-        let random_id =
-            (i64::from_be_bytes(message_ref.as_bytes()[8..].try_into()?) & i64::MAX).max(1);
-        let text = format!("g3-im:{message_ref}");
-        let (delivery, mut incoming) = mpsc::unbounded_channel();
-        recipient_updates
-            .register_update_listener(Arc::new(ReceivedProbe {
+            Ok(Self {
+                sender: AccountSession::with_transport(sender_id, sender_rpc),
+                _sender_updates: sender_updates,
+                recipient_updates,
+                conversation,
+                app_id,
                 sender_id,
+            })
+        }
+
+        /// Times a unique DM from submission until the recipient's committed callback.
+        pub(super) async fn send(&self) -> Result<(GateReceipt, Duration)> {
+            let message_ref = Uuid::now_v7();
+            let random_id =
+                (i64::from_be_bytes(message_ref.as_bytes()[8..].try_into()?) & i64::MAX).max(1);
+            let text = format!("g3-im:{message_ref}");
+            let (delivery, mut incoming) = mpsc::unbounded_channel();
+            let listener: Arc<dyn UpdateListener> = Arc::new(ReceivedProbe {
+                sender_id: self.sender_id,
                 text: text.clone(),
                 delivery,
-            }))
-            .map_err(|error| stage_error("recipient listener", error))?;
-        let conversation = ConversationRef {
-            kind: ConversationKind::Dm as i32,
-            user_lo: sender_id.min(recipient_id),
-            user_hi: sender_id.max(recipient_id),
-            ..Default::default()
-        };
-        let response = AccountSession::with_transport(sender_id, sender_rpc)
-            .messages_send(MessagesSendRequest {
-                envelopes: vec![MessageEnvelope {
-                    version: 1,
-                    conversation: Some(conversation.clone()),
-                    random_id,
-                    payload: Some(message_envelope::Payload::Plain(MessageContent {
-                        kind: Some(message_content::Kind::Text(TextContent {
-                            text,
+            });
+            self.recipient_updates
+                .register_update_listener(listener.clone())
+                .map_err(|error| stage_error("recipient listener", error))?;
+            let start = Instant::now();
+            let response = self
+                .sender
+                .messages_send(MessagesSendRequest {
+                    envelopes: vec![MessageEnvelope {
+                        version: 1,
+                        conversation: Some(self.conversation.clone()),
+                        random_id,
+                        payload: Some(message_envelope::Payload::Plain(MessageContent {
+                            kind: Some(message_content::Kind::Text(TextContent {
+                                text,
+                                ..Default::default()
+                            })),
                             ..Default::default()
                         })),
                         ..Default::default()
-                    })),
+                    }],
                     ..Default::default()
-                }],
-                ..Default::default()
-            })
-            .await
-            .map_err(|error| stage_error("message send", error))?;
-        let [receipt] = response.results.as_slice() else {
-            return Err(anyhow!("gateway did not return one send receipt"));
-        };
-        let key = receipt
-            .key
-            .as_ref()
-            .context("send receipt lacks its message key")?;
-        ensure!(
-            !receipt.duplicate
-                && key.author_user_id == sender_id
-                && key.random_id == random_id
-                && key.conv_seq > 0,
-            "gateway returned an unexpected send receipt"
-        );
-        let received = tokio::time::timeout(Duration::from_secs(25), incoming.recv())
-            .await
-            .context("recipient did not observe the committed message")?
-            .context("recipient update subscription closed")?;
-        ensure!(
-            (received.app_id, received.peer_id, received.message_id)
-                == (app_id, sender_id, key.conv_seq),
-            "recipient update does not match the sender receipt"
-        );
-        let history = recipient_updates
-            .get_envelope_history(MessagesGetHistoryRequest {
-                conversation: Some(conversation),
-                before_conv_seq: key
-                    .conv_seq
-                    .checked_add(1)
-                    .context("message exceeds the history position range")?,
-                limit: 1,
-                ..Default::default()
-            })
-            .await
-            .map_err(|error| stage_error("recipient history", error))?;
-        ensure!(
-            history
-                .messages
-                .first()
-                .and_then(|message| message.key.as_ref())
-                == Some(key),
-            "recipient history does not contain the committed message"
-        );
+                })
+                .await
+                .map_err(|error| stage_error("message send", error))?;
+            let [receipt] = response.results.as_slice() else {
+                return Err(anyhow!("gateway did not return one send receipt"));
+            };
+            let key = receipt
+                .key
+                .as_ref()
+                .context("send receipt lacks its message key")?;
+            ensure!(
+                !receipt.duplicate
+                    && key.author_user_id == self.sender_id
+                    && key.random_id == random_id
+                    && key.conv_seq > 0,
+                "gateway returned an unexpected send receipt"
+            );
+            let (received, delivered_at) =
+                tokio::time::timeout(Duration::from_secs(25), incoming.recv())
+                    .await
+                    .context("recipient did not observe the committed message")?
+                    .context("recipient update subscription closed")?;
+            ensure!(
+                (received.app_id, received.peer_id, received.message_id)
+                    == (self.app_id, self.sender_id, key.conv_seq),
+                "recipient update does not match the sender receipt"
+            );
+            self.recipient_updates
+                .unregister_update_listener(&listener)
+                .map_err(|error| stage_error("remove recipient listener", error))?;
+            let history = self
+                .recipient_updates
+                .get_envelope_history(MessagesGetHistoryRequest {
+                    conversation: Some(self.conversation.clone()),
+                    before_conv_seq: key
+                        .conv_seq
+                        .checked_add(1)
+                        .context("message exceeds the history position range")?,
+                    limit: 1,
+                    ..Default::default()
+                })
+                .await
+                .map_err(|error| stage_error("recipient history", error))?;
+            ensure!(
+                history
+                    .messages
+                    .first()
+                    .and_then(|message| message.key.as_ref())
+                    == Some(key),
+                "recipient history does not contain the committed message"
+            );
 
-        Ok(GateReceipt {
-            gate: "g3-im",
-            wire_major: 2,
-            app_id,
-            message_ref,
-            conv_seq: key.conv_seq,
-            checked_at: chrono::Utc::now().to_rfc3339(),
-        })
+            Ok((
+                GateReceipt {
+                    gate: "g3-im",
+                    wire_major: 2,
+                    app_id: self.app_id,
+                    message_ref,
+                    conv_seq: key.conv_seq,
+                    checked_at: chrono::Utc::now().to_rfc3339(),
+                },
+                delivered_at.duration_since(start),
+            ))
+        }
     }
 
     /// Runs the gate under the established SDK connection and teardown lifecycle.
@@ -366,7 +445,11 @@ mod native {
                 .connect(&provider, &input.wire_app_ref)
                 .await
                 .map_err(|error| stage_error("recipient credentials or handshake", error))?;
-            let outcome = exchange_message(&sender, &recipient).await;
+            let outcome = async {
+                let probe = DeliveryProbe::new(&sender, &recipient).await?;
+                probe.send().await.map(|(receipt, _)| receipt)
+            }
+            .await;
             let closed = recipient.disconnect().await;
             let report = outcome?;
             closed.map_err(|error| stage_error("recipient disconnect", error))?;
@@ -387,7 +470,10 @@ mod native {
             .with_writer(io::stderr)
             .try_init();
         let result = async {
-            let input = read_input()?;
+            if std::env::args().nth(1).as_deref() == Some("--load") {
+                return super::im_load::run().await;
+            }
+            let input = read_input(16_384)?;
             let receipt = tokio::time::timeout(Duration::from_secs(90), run(input))
                 .await
                 .context("G3 IM handshake and delivery timed out")??;

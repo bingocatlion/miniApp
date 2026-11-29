@@ -5,6 +5,9 @@ use std::sync::Barrier;
 #[path = "support/pg_test_db.rs"]
 mod pg_test_db;
 
+#[path = "support/im_load_spans.rs"]
+mod im_load_spans;
+
 #[allow(dead_code)]
 #[path = "support/wire2_socket.rs"]
 mod wire2_socket;
@@ -657,6 +660,16 @@ async fn should_complete_g4_im_gate_for_two_bound_hosts() {
     .await;
 }
 
+/// Runs the authenticated protocol load client against the real local gateway.
+#[actix_web::test]
+async fn should_measure_im_delivery_with_authenticated_wire2_connections() {
+    run_platform_wss_case(
+        "should_measure_im_delivery_with_authenticated_wire2_connections",
+        Some(BoundAppCase::LoadGate),
+    )
+    .await;
+}
+
 /// Uses PostgreSQL for both platform authority and the endpoint repository.
 #[actix_web::test]
 async fn should_rotate_and_clear_platform_push_tokens_in_postgres() {
@@ -756,6 +769,7 @@ async fn should_emit_bound_im_readiness_in_a_browser_host() {
 enum BoundAppCase {
     Full,
     Gate,
+    LoadGate,
     NativeBinding,
     PushTokens(PushEndpointStore),
     GeneratedIm {
@@ -896,6 +910,7 @@ async fn run_platform_wss_case(case: &str, bound_app: Option<BoundAppCase>) {
         .filter(|line| {
             line.starts_with("G3_IM_RECEIPT ")
                 || line.starts_with("G4_IM_RECEIPT ")
+                || line.starts_with("IM_LOAD_RECEIPT ")
                 || line.starts_with("WASM_HOST_BRIDGE_RECEIPT ")
                 || line.starts_with("BOUND_P2P_LISTENER_PASS ")
                 || line.starts_with("BOUND_SWIFT_IM_PASS ")
@@ -914,7 +929,7 @@ async fn verify_g3_im_gate(
     fixture: serde_json::Value,
     app_id: i64,
 ) {
-    let receipt = run_im_gate(protocol, "g3-im.sh", fixture).await;
+    let receipt = run_im_gate(protocol, "g3-im.sh", fixture, 120, None).await;
     assert_eq!(receipt["gate"], "g3-im");
     assert_eq!(receipt["wireMajor"], 2);
     assert_eq!(receipt["appId"], app_id);
@@ -928,10 +943,20 @@ async fn run_im_gate(
     protocol: &mp_server::messaging::protocol_server::ProtocolServer,
     gate: &str,
     fixture: serde_json::Value,
+    timeout_seconds: u64,
+    load_connections: Option<&mp_server::messaging::connection_manager::ConnectionManager>,
 ) -> serde_json::Value {
     use mp_server::messaging::push_bridge::ConnectionManagerPushBridge;
-    use std::{path::Path, process::Stdio, sync::Arc, time::Duration};
+    use std::{
+        cell::Cell,
+        path::Path,
+        process::Stdio,
+        sync::Arc,
+        time::{Duration, Instant},
+    };
     use tokio::io::AsyncWriteExt;
+    use tracing::instrument::WithSubscriber;
+    use tracing_subscriber::layer::SubscriberExt;
 
     let script = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../scripts/gates")
@@ -956,14 +981,33 @@ async fn run_im_gate(
         .with_push_delivery(Arc::new(ConnectionManagerPushBridge::new(
             protocol.message_server().clone(),
         )));
+    let load_gate = load_connections.is_some();
+    let enqueue = im_load_spans::PushEnqueueSamples::default();
+    let peak_connections = Cell::new(0);
     let pump = async {
+        let mut last_snapshot = Instant::now();
         loop {
             consumer.consume_once_async(32).await;
+            if let Some(connections) = load_connections {
+                if last_snapshot.elapsed() >= Duration::from_millis(250) {
+                    let online = connections.get_connection_count().await;
+                    peak_connections.set(peak_connections.get().max(online));
+                    last_snapshot = Instant::now();
+                }
+            }
             tokio::time::sleep(Duration::from_millis(25)).await;
         }
     };
+    let pump = async {
+        if load_gate {
+            pump.with_subscriber(tracing_subscriber::registry().with(enqueue.clone()))
+                .await;
+        } else {
+            pump.await;
+        }
+    };
     let output = tokio::select! {
-        completed = tokio::time::timeout(Duration::from_secs(120), child.wait_with_output()) =>
+        completed = tokio::time::timeout(Duration::from_secs(timeout_seconds), child.wait_with_output()) =>
             completed.expect("IM gate must finish before its process timeout").unwrap(),
         () = pump => unreachable!("consumer runs until the gate completes"),
     };
@@ -972,7 +1016,72 @@ async fn run_im_gate(
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    serde_json::from_slice(&output.stdout).unwrap()
+    let mut receipt: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    if load_gate {
+        let (count, p95) = enqueue.summary();
+        receipt["pushEnqueueSamples"] = serde_json::json!(count);
+        receipt["pushEnqueueP95Ms"] = serde_json::json!(p95);
+        receipt["peakAuthenticatedConnections"] = serde_json::json!(peak_connections.get());
+    }
+    receipt
+}
+
+/// Creates additional bound devices in the disposable database using the platform repositories.
+fn seed_im_load_devices(
+    seed: &mut PgConnection,
+    auth: &mut PgConnection,
+    scope: mp_server::repository::diesel_impl::device_key::DeviceScope,
+    connections: usize,
+) -> Vec<serde_json::Value> {
+    use diesel::sql_types::Binary;
+    use ed25519_dalek::SigningKey;
+    use mp_server::repository::diesel_impl::{
+        device_binding::DeviceBindingRepository,
+        host_session::{HostSessionRepository, HostSessionRequest},
+    };
+
+    let mut devices = Vec::with_capacity(connections - 2);
+    for index in 2..connections {
+        let id = Uuid::now_v7();
+        let mut signing_key = [0x53; 32];
+        signing_key[..8].copy_from_slice(&(index as u64).to_be_bytes());
+        let mut noise_key = [0x54; 32];
+        noise_key[8..16].copy_from_slice(&(index as u64).to_be_bytes());
+        let public = SigningKey::from_bytes(&signing_key)
+            .verifying_key()
+            .to_bytes();
+        diesel::sql_query(
+            "INSERT INTO mp_auth.device_key (id, tenant_id, host_app_id, device_hash, public_key)
+             VALUES ($1, $2, $3, $4, $4)",
+        )
+        .bind::<SqlUuid, _>(id)
+        .bind::<SqlUuid, _>(scope.tenant_id)
+        .bind::<SqlUuid, _>(scope.host_app_id)
+        .bind::<Binary, _>(public.as_slice())
+        .execute(seed)
+        .unwrap();
+        let now = chrono::Utc::now();
+        let host = HostSessionRepository::issue(
+            auth,
+            scope,
+            HostSessionRequest {
+                host_user_id: &format!("im-load-{index}"),
+                profile: None,
+                ttl_secs: None,
+            },
+            now,
+        )
+        .unwrap();
+        let device =
+            DeviceBindingRepository::issue(auth, scope, id, &public, Some(&host.token.hash()), now)
+                .unwrap();
+        devices.push(serde_json::json!({
+            "deviceSession": device.token.expose(),
+            "ed25519SeedHex": hex::encode(signing_key),
+            "noisePrivateKeyHex": hex::encode(noise_key),
+        }));
+    }
+    devices
 }
 
 /// Runs the generated browser bindings against the same local platform Auth and gateway.
@@ -1190,6 +1299,7 @@ async fn exercise_bound_platform_credentials(
     let peer_registration = matches!(bound_app, Some(BoundAppCase::PeerRegistration));
     let live_clock = soak
         || peer_registration
+        || matches!(bound_app, Some(BoundAppCase::LoadGate))
         || browser_package.is_some()
         || matches!(bound_app, Some(BoundAppCase::Readiness { .. }));
     let now = DateTime::from_timestamp(Utc::now().timestamp() + if live_clock { 0 } else { 5 }, 0)
@@ -1372,7 +1482,9 @@ async fn exercise_bound_platform_credentials(
             rustls_pemfile::private_key(&mut key).unwrap().unwrap(),
         )
         .unwrap();
-        Some(wire2_socket::start_tls_socket_server(protocol.clone(), connections, tls).await)
+        Some(
+            wire2_socket::start_tls_socket_server(protocol.clone(), connections.clone(), tls).await,
+        )
     } else {
         None
     };
@@ -1401,6 +1513,7 @@ async fn exercise_bound_platform_credentials(
             }) => credential_ttl_secs,
             Some(
                 BoundAppCase::Resume
+                | BoundAppCase::LoadGate
                 | BoundAppCase::GeneratedIm { .. }
                 | BoundAppCase::PushTokens(_)
                 | BoundAppCase::GatewayShutdown
@@ -1568,28 +1681,61 @@ async fn exercise_bound_platform_credentials(
         )
     };
     if let Some((_, gateway, gateway_task)) = tls_gateway {
-        if app_session && std::env::var_os("MP_TEST_G3_IM_GATE").is_some() {
+        let load = matches!(bound_app, Some(BoundAppCase::LoadGate));
+        if load || (app_session && std::env::var_os("MP_TEST_G3_IM_GATE").is_some()) {
             let (peer_config, peer_signer, _) = peer.as_ref().unwrap();
             let peer_device_session = &devices[&peer_config.host_key].session;
-            verify_g3_im_gate(
-                &protocol,
-                serde_json::json!({
-                    "authOrigin": origin,
-                    "wireAppRef": app_ref,
-                    "sender": {
-                        "deviceSession": session.token.expose(),
-                        "ed25519SeedHex": hex::encode(device_signer.to_bytes()),
-                        "noisePrivateKeyHex": hex::encode(noise_private),
-                    },
-                    "recipient": {
-                        "deviceSession": peer_device_session,
-                        "ed25519SeedHex": hex::encode(peer_signer.to_bytes()),
-                        "noisePrivateKeyHex": hex::encode([0x7b; 32]),
-                    },
-                }),
-                app_id,
-            )
-            .await;
+            let sender = serde_json::json!({
+                "deviceSession": session.token.expose(),
+                "ed25519SeedHex": hex::encode(device_signer.to_bytes()),
+                "noisePrivateKeyHex": hex::encode(noise_private),
+            });
+            let recipient = serde_json::json!({
+                "deviceSession": peer_device_session,
+                "ed25519SeedHex": hex::encode(peer_signer.to_bytes()),
+                "noisePrivateKeyHex": hex::encode([0x7b; 32]),
+            });
+            if load {
+                let target_connections = std::env::var("MP_TEST_IM_LOAD_CONNECTIONS")
+                    .map(|value| value.parse::<usize>().expect("numeric connection count"))
+                    .unwrap_or(2);
+                assert!((2..=10_000).contains(&target_connections));
+                let hold_seconds = if target_connections > 2 { 30 } else { 1 };
+                let sample_count = if target_connections > 2 { 50 } else { 3 };
+                let mut devices = vec![sender, recipient];
+                devices.extend(seed_im_load_devices(
+                    &mut seed,
+                    &mut auth,
+                    scope,
+                    target_connections,
+                ));
+                let receipt = run_im_gate(
+                    &protocol,
+                    "im-load.sh",
+                    serde_json::json!({
+                        "authOrigin": origin, "wireAppRef": app_ref, "devices": devices,
+                        "holdSeconds": hold_seconds, "sampleCount": sample_count,
+                        "rampParallelism": target_connections.min(16),
+                    }),
+                    if target_connections > 2 { 1800 } else { 120 },
+                    Some(connections.as_ref()),
+                )
+                .await;
+                assert_eq!(receipt["gate"], "im-load");
+                assert_eq!(receipt["appId"], app_id);
+                assert_eq!(receipt["authenticatedConnections"], target_connections);
+                assert_eq!(receipt["peakAuthenticatedConnections"], target_connections);
+                assert_eq!(receipt["sampleCount"], sample_count);
+                assert!(receipt["holdSeconds"].as_f64().unwrap() >= hold_seconds as f64);
+                assert!(receipt["deliveryP95Ms"].as_f64().unwrap() > 0.0);
+                assert!(receipt["pushEnqueueSamples"].as_u64().unwrap() >= sample_count);
+                assert!(receipt["pushEnqueueP95Ms"].as_f64().unwrap() > 0.0);
+                println!("IM_LOAD_RECEIPT {receipt}");
+            } else {
+                verify_g3_im_gate(&protocol, serde_json::json!({
+                    "authOrigin": origin, "wireAppRef": app_ref, "sender": sender, "recipient": recipient,
+                }), app_id).await;
+            }
             gateway.stop(false).await;
             gateway_task.await.unwrap().unwrap();
             socket_server.stop().await;
@@ -1667,7 +1813,7 @@ async fn exercise_bound_platform_credentials(
                     "sender": account(config_secret, &host_token.token, &device_signer, noise_private),
                     "recipient": account(peer_host, &peer_token, &peer_signer, [0x7b; 32]),
                 });
-                let receipt = run_im_gate(&protocol, "g4-im.sh", fixture).await;
+                let receipt = run_im_gate(&protocol, "g4-im.sh", fixture, 120, None).await;
                 assert_eq!(receipt["gate"], "g4-im");
                 assert_eq!(receipt["wireAppId"], app_id);
                 assert_eq!(receipt["onlineMessages"], 2);
