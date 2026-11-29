@@ -10,8 +10,14 @@ use im_protocol::server::{
 };
 use mp_im::cluster::ClusterRuntime;
 use mp_im::envelope::rpc::PgPool;
+use mp_im::p2p::call::{
+    postgres::DieselP2pCallStateStore, P2pCallCleanupService, P2pCallCleanupWorker,
+    P2pCallCleanupWorkerConfig, P2pCallIceServerConfig, P2pCallService,
+};
 use mp_im::p2p::mailbox::{postgres::DieselP2pMailboxStore, P2pMailboxService};
 use mp_im::p2p::peer::postgres::register_postgres_peer_handlers;
+use mp_im::p2p::peer_certificate::postgres::PostgresPeerRegistrationAuthority;
+use mp_im::p2p::rpc::p2p_call_handlers::register_p2p_call_handlers_with_authority;
 use mp_im::p2p::rpc::p2p_mailbox_handlers::register_p2p_mailbox_handlers;
 use mp_im::protocol::platform_auth::PlatformSessionAuthenticator;
 use mp_im::protocol::websocket::{
@@ -332,11 +338,14 @@ async fn serve(settings: Settings, pool: PgPool) -> io::Result<()> {
         .map_err(|_| io::Error::other("IM peer registry startup failed"))?;
     let mailbox = DieselP2pMailboxStore::new(pool.clone())
         .map_err(|_| io::Error::other("IM mailbox startup failed"))?;
+    let mailbox_service = Arc::new(P2pMailboxService::new(mailbox.clone()));
+    let calls = DieselP2pCallStateStore::new(pool.clone())
+        .map_err(|_| io::Error::other("IM call state startup failed"))?;
     let rpc = server.rpc_server_mut();
     register_p2p_mailbox_handlers(
         |_, handler| rpc.register_handler(handler),
         || 0,
-        Arc::new(P2pMailboxService::new(mailbox.clone())),
+        mailbox_service.clone(),
     );
     let updates = settings.updates;
     let (push_tx, push_events) = tokio::sync::mpsc::channel(OFFLINE_PUSH_QUEUE_CAPACITY);
@@ -369,6 +378,26 @@ async fn serve(settings: Settings, pool: PgPool) -> io::Result<()> {
             }
         },
     );
+    {
+        let mut server = gateway.message_server().write().await;
+        let rpc = server.rpc_server_mut();
+        register_p2p_call_handlers_with_authority(
+            |_, handler| rpc.register_handler(handler),
+            || 0,
+            Arc::new(
+                P2pCallService::with_state_store(
+                    mailbox_service,
+                    P2pCallIceServerConfig::from_env(),
+                    calls.clone(),
+                )
+                .with_relay(relay.call_relay()),
+            ),
+            Some(Arc::new(PostgresPeerRegistrationAuthority::new(
+                pool.clone(),
+                Arc::new(SystemClock),
+            ))),
+        );
+    }
     let presence = relay.device_presence();
     let health = web::Data::new(Health {
         pool: pool.clone(),
@@ -426,6 +455,44 @@ async fn serve(settings: Settings, pool: PgPool) -> io::Result<()> {
                 .await;
         }),
     )];
+    let call_hosts = settings
+        .hosts
+        .iter()
+        .map(|host| (host.app_id, host.tenant_id))
+        .collect::<std::collections::BTreeMap<_, _>>();
+    let mut call_cleanup_config = P2pCallCleanupWorkerConfig::from_env_with_default_app_ids(
+        call_hosts.keys().copied().collect(),
+    );
+    call_cleanup_config
+        .app_ids
+        .retain(|app| call_hosts.contains_key(app));
+    if P2pCallCleanupWorkerConfig::enabled_from_env()
+        && (!P2pCallCleanupWorkerConfig::requires_explicit_app_ids_from_env()
+            || P2pCallCleanupWorkerConfig::has_explicit_app_ids_env())
+        && !call_cleanup_config.app_ids.is_empty()
+    {
+        let cleanup = P2pCallCleanupWorker::new(
+            P2pCallCleanupService::new(calls.with_cleanup_hosts(call_hosts)),
+            call_cleanup_config,
+        );
+        let shutdown = worker_shutdown.subscribe();
+        background.push((
+            "call state expiry",
+            tokio::spawn(async move {
+                let interval = P2pCallCleanupWorkerConfig::interval_from_env();
+                if let Err(error) = cleanup
+                    .run_until_shutdown(interval, shutdown, |stats| {
+                        if let Some(error) = stats.last_error {
+                            tracing::warn!(%error, "IM call state expiry unavailable");
+                        }
+                    })
+                    .await
+                {
+                    tracing::warn!(%error, "IM call state expiry stopped");
+                }
+            }),
+        ));
+    }
     let offline = if local_endpoint_outbox {
         let seq_ttl =
             Duration::from_secs((updates.seq_cache_ttl_hours.max(1) as u64).saturating_mul(3600));

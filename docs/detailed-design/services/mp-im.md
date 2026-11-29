@@ -816,6 +816,10 @@ scripts/migrate/test-env.sh run -- cargo test --locked -p mp-server --features i
 
 ### 通话信令授权
 
+独立与兼容网关共用 `mp-im` 的 PostgreSQL 通话状态、证书授权、设备级转发和 Redis 回执。独立入口注册七个通话方法，并在原有 Redis 频道使用 `call_relay` 消息。远端匹配已认证的宿主、账号和设备后将密文交给 Wire2 连接，再回送投递确认。
+
+例如设备 A 在网关 1 邀请网关 2 的设备 B，B 收到原始加密 offer，可原路返回 answer。B 断线时，新邀请按 60 秒信令有效期进入它的邮箱。对方离线后的挂断仍在同一 PostgreSQL 事务提交终态及该设备的邮箱条目。重连时，支持终态的客户端使用 `include_call_state=true` 拉取并确认。通话状态保留期默认 24 小时，独立网关仅清理配置中的租户和宿主。
+
 平台设备以 `p2p.peerRegister` 登记证明。迁移 `0130` 为每个租户、宿主、账号和设备保存对应的签名证书。证书与对等端注册在同一事务写入。对等端发现 TTL 到期或设备注销发现，不改变证书自身有效期。
 
 `p2p.callRequest`、`p2p.callAccept`、`p2p.callSendSignal`、`p2p.callReject` 和 `p2p.callHangup` 在产生投递前，从 PostgreSQL 主库验证发送设备和所有目标设备的当前证书状态。任一证书缺失、到期、吊销或与映射不符，返回 `PERMISSION_DENIED`（2）。证书依赖出错返回 `UNAVAILABLE`（8）。旧的对等端记录通过再次调用 `p2p.peerRegister` 获得信令所需证书。

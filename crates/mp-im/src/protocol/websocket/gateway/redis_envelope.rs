@@ -2,6 +2,11 @@
 
 use super::Wire2WebSocketGateway;
 use crate::envelope::rpc::PgPool;
+use crate::p2p::call::{
+    redis::{CallRelayEvent, RedisCallRelay},
+    socket::{deliver_local_call, is_call_device_online},
+    P2pCallRelay,
+};
 use crate::push::cluster::{publish_peer_payload, ClusterPush, PUSH_CHANNEL};
 use crate::push::device_presence::{
     local_online_update_devices, ClusterDevicePresence, LocalDevicePresence, PresenceEvent,
@@ -31,6 +36,7 @@ pub struct RedisEnvelopeRelay {
     tasks: [JoinHandle<()>; 3],
     subscribed: Arc<AtomicBool>,
     presence: Arc<ClusterDevicePresence>,
+    calls: Arc<RedisCallRelay>,
 }
 
 impl RedisEnvelopeRelay {
@@ -42,6 +48,11 @@ impl RedisEnvelopeRelay {
     /// Shares the cluster device view with first-attempt and retry delivery workers.
     pub fn device_presence(&self) -> Arc<ClusterDevicePresence> {
         Arc::clone(&self.presence)
+    }
+
+    /// Connects call RPCs to the same node identity, publisher and subscription.
+    pub fn call_relay(&self) -> Arc<dyn P2pCallRelay> {
+        self.calls.clone()
     }
 }
 
@@ -55,6 +66,37 @@ impl Drop for RedisEnvelopeRelay {
 }
 
 struct GatewayDevicePresence<S: ServerStorage + 'static>(Weak<Wire2WebSocketGateway<S>>);
+
+/// Holds the serving sockets without keeping the gateway alive through its RPC registry.
+struct GatewayCallSockets<S: ServerStorage + 'static>(Weak<Wire2WebSocketGateway<S>>);
+
+#[async_trait::async_trait]
+impl<S: ServerStorage + 'static> P2pCallRelay for GatewayCallSockets<S> {
+    /// Checks the authenticated local registry for this call destination.
+    async fn is_online(&self, app: i64, account: i64, device: i64) -> bool {
+        let Some(gateway) = self.0.upgrade() else {
+            return false;
+        };
+        let server = gateway.message_server().read().await;
+        is_call_device_online(&server, app, account, device)
+    }
+
+    /// Reports success only after a local socket accepts the encoded call update.
+    async fn send(
+        &self,
+        app: i64,
+        account: i64,
+        device: i64,
+        expires_at: i64,
+        update: uk_update::Kind,
+    ) -> bool {
+        let Some(gateway) = self.0.upgrade() else {
+            return false;
+        };
+        let server = gateway.message_server().read().await;
+        deliver_local_call(&server, app, account, device, expires_at, update).await
+    }
+}
 
 #[async_trait::async_trait]
 impl<S: ServerStorage + 'static> LocalDevicePresence for GatewayDevicePresence<S> {
@@ -71,6 +113,7 @@ impl<S: ServerStorage + 'static> LocalDevicePresence for GatewayDevicePresence<S
 enum PeerPublication {
     AccountPts(Box<UpdateMessage>),
     Presence(PresenceEvent),
+    Call(CallRelayEvent),
 }
 
 /// Reuses both wire variants emitted by compatibility nodes.
@@ -79,6 +122,7 @@ enum PeerPublication {
 enum PeerEvent {
     Push(ClusterPush),
     Presence(PresenceEvent),
+    Call(CallRelayEvent),
 }
 
 impl<S: ServerStorage + 'static> Wire2WebSocketGateway<S> {
@@ -129,6 +173,14 @@ impl<S: ServerStorage + 'static> Wire2WebSocketGateway<S> {
                 }
             },
         ));
+        let calls = Arc::new(RedisCallRelay::new(
+            node_id,
+            Arc::new(GatewayCallSockets(Arc::downgrade(&gateway))),
+            {
+                let peer = peer.clone();
+                move |event| peer.try_send(PeerPublication::Call(event)).map_err(|_| ())
+            },
+        ));
         let subscribed = Arc::new(AtomicBool::new(false));
         let relay = RedisEnvelopeRelay {
             tasks: [
@@ -140,10 +192,12 @@ impl<S: ServerStorage + 'static> Wire2WebSocketGateway<S> {
                     node_id,
                     subscribed.clone(),
                     Arc::clone(&presence),
+                    Arc::clone(&calls),
                 )),
             ],
             subscribed,
             presence,
+            calls,
         };
         (gateway, relay)
     }
@@ -187,6 +241,7 @@ async fn publish_peer(
                 serde_json::to_vec(&ClusterPush::committed_pts(node_id, &message)),
             ),
             PeerPublication::Presence(event) => (None, serde_json::to_vec(&event)),
+            PeerPublication::Call(event) => (None, serde_json::to_vec(&event)),
         };
         let Ok(payload) = payload else {
             tracing::warn!(node_id, app_id, "could not encode IM envelope peer event");
@@ -273,6 +328,7 @@ async fn receive_peer<S: ServerStorage + 'static>(
     node_id: u64,
     subscribed: Arc<AtomicBool>,
     presence: Arc<ClusterDevicePresence>,
+    calls: Arc<RedisCallRelay>,
 ) {
     loop {
         if let Ok(Ok(mut subscription)) =
@@ -288,6 +344,10 @@ async fn receive_peer<S: ServerStorage + 'static>(
                     PeerEvent::Push(event) => peer_update(event, node_id),
                     PeerEvent::Presence(event) => {
                         presence.receive(event).await;
+                        continue;
+                    }
+                    PeerEvent::Call(event) => {
+                        calls.receive(event).await;
                         continue;
                     }
                 };

@@ -18,14 +18,17 @@ use im_protocol::protocol::{
     MessageContent, MessageEnvelope, MessagesGetDialogsResponse, MessagesGetHistoryRequest,
     MessagesGetHistoryResponse, MessagesGetPeerDialogsRequest, MessagesGetPeerDialogsResponse,
     MessagesReadHistoryRequest, MessagesReadHistoryResponse, MessagesSendRequest,
-    MessagesSendResponse, P2pDevicePeer, P2pEndpointInfo, P2pMailboxAckDeleteRequest,
-    P2pMailboxAckDeleteResponse, P2pMailboxGetStateRequest, P2pMailboxGetStateResponse,
-    P2pMailboxItem, P2pMailboxPullRequest, P2pMailboxPullResponse, P2pMailboxPutBatchRequest,
-    P2pMailboxPutBatchResponse, P2pPayloadTypeValue, P2pPeerGetEndpointRequest,
-    P2pPeerGetEndpointResponse, P2pPeerListRequest, P2pPeerListResponse, P2pPeerRegisterRequest,
-    P2pPeerRegisterResponse, P2pPeerUnregisterRequest, P2pPeerUnregisterResponse, P2pRouteValue,
-    TextContent, UkUpdate, UpdatesGetDifferenceRequest, UpdatesGetDifferenceResponse,
-    UpdatesGetStateResponse,
+    MessagesSendResponse, P2pCallAcceptRequest, P2pCallAcceptResponse, P2pCallDeviceTarget,
+    P2pCallGetStateRequest, P2pCallGetStateResponse, P2pCallHangupRequest, P2pCallHangupResponse,
+    P2pCallRequestRequest, P2pCallRequestResponse, P2pCallSendSignalRequest,
+    P2pCallSendSignalResponse, P2pCallSignal, P2pCallSignalTypeValue, P2pDevicePeer,
+    P2pEndpointInfo, P2pMailboxAckDeleteRequest, P2pMailboxAckDeleteResponse,
+    P2pMailboxGetStateRequest, P2pMailboxGetStateResponse, P2pMailboxItem, P2pMailboxPullRequest,
+    P2pMailboxPullResponse, P2pMailboxPutBatchRequest, P2pMailboxPutBatchResponse,
+    P2pPayloadTypeValue, P2pPeerGetEndpointRequest, P2pPeerGetEndpointResponse, P2pPeerListRequest,
+    P2pPeerListResponse, P2pPeerRegisterRequest, P2pPeerRegisterResponse, P2pPeerUnregisterRequest,
+    P2pPeerUnregisterResponse, P2pRouteValue, TextContent, UkUpdate, UpdateP2pCallStateCtor,
+    UpdatesGetDifferenceRequest, UpdatesGetDifferenceResponse, UpdatesGetStateResponse,
 };
 use im_protocol::wire2::control::{
     error_code, session_state, ClientAuth, ClientOffer, MESSAGE_ENVELOPE_V2,
@@ -69,6 +72,8 @@ use uuid::Uuid;
 const APP_ID: i64 = 714;
 const APP_REF: &str = "standalone-process-delivery";
 const WRAP_REF: &str = "fixture-im-jwt";
+const ONLINE_CALL_ID: &str = "standalone-certified-call";
+const OFFLINE_CALL_ID: &str = "standalone-offline-call";
 type Ws = awc::ws::Message;
 
 struct Account {
@@ -494,7 +499,7 @@ fn mailbox_item(id: &str, sender: (i64, i64), target: (i64, i64)) -> P2pMailboxI
 }
 
 /// Seeds expired, active and unserved rows before a gateway starts its first sweep.
-fn seed_mailbox_expiry(db: &mut PgConnection, tenant: Uuid, unserved: (Uuid, i64)) {
+fn seed_p2p_expiry(db: &mut PgConnection, tenant: Uuid, unserved: (Uuid, i64)) {
     let now = chrono::Utc::now().timestamp_millis();
     for (id, tenant, app, expiry) in [
         ("standalone-expiry-due", tenant, APP_ID, now - 1),
@@ -520,11 +525,28 @@ fn seed_mailbox_expiry(db: &mut PgConnection, tenant: Uuid, unserved: (Uuid, i64
         .bind::<diesel::sql_types::BigInt, _>(expiry)
         .execute(db)
         .unwrap();
+        let updated = if expiry < now {
+            now - 25 * 60 * 60 * 1_000
+        } else {
+            now
+        };
+        diesel::sql_query(
+            "INSERT INTO ab_im.p2p_call_states (
+                tenant_id, app_id, call_id, caller_account_id, caller_device_id,
+                targets_proto, state, updated_at)
+             VALUES ($1,$2,$3,901,902,decode('', 'hex'),'ended',$4)",
+        )
+        .bind::<diesel::sql_types::Uuid, _>(tenant)
+        .bind::<diesel::sql_types::BigInt, _>(app)
+        .bind::<diesel::sql_types::Text, _>(id)
+        .bind::<diesel::sql_types::BigInt, _>(updated)
+        .execute(db)
+        .unwrap();
     }
 }
 
-/// Expects automatic deletion of the due row in the gateway's configured host only.
-async fn verify_mailbox_expiry(db: &mut PgConnection) {
+/// Expects automatic deletion of the expired mailbox item and call in the configured host only.
+async fn verify_p2p_expiry(db: &mut PgConnection) {
     #[derive(diesel::QueryableByName)]
     struct ExpiryItem {
         #[diesel(sql_type = diesel::sql_types::Text)]
@@ -534,7 +556,9 @@ async fn verify_mailbox_expiry(db: &mut PgConnection) {
         loop {
             let rows = diesel::sql_query(
                 "SELECT item_id FROM ab_im.p2p_mailbox_items
-                 WHERE item_id LIKE 'standalone-expiry-%' ORDER BY item_id",
+                 WHERE item_id LIKE 'standalone-expiry-%'
+                 UNION ALL SELECT call_id FROM ab_im.p2p_call_states
+                 WHERE call_id LIKE 'standalone-expiry-%' ORDER BY item_id",
             )
             .load::<ExpiryItem>(db)
             .unwrap();
@@ -546,10 +570,15 @@ async fn verify_mailbox_expiry(db: &mut PgConnection) {
         }
     })
     .await
-    .expect("standalone mailbox expiry worker removed the due item");
+    .expect("standalone expiry workers removed the configured host's expired rows");
     assert_eq!(
         remaining,
-        ["standalone-expiry-live", "standalone-expiry-unserved"]
+        [
+            "standalone-expiry-live",
+            "standalone-expiry-live",
+            "standalone-expiry-unserved",
+            "standalone-expiry-unserved",
+        ]
     );
 }
 
@@ -678,6 +707,147 @@ fn peer_registration(
         device_cert: certificate,
         endpoint_sig: signer.sign(endpoint_id.as_bytes()).to_bytes().to_vec(),
     }
+}
+
+/// Builds a call offer addressed to one certified IM device.
+fn call_offer(caller: (i64, i64), target: (i64, i64)) -> P2pCallRequestRequest {
+    P2pCallRequestRequest {
+        app_id: APP_ID,
+        call_id: ONLINE_CALL_ID.into(),
+        caller_account_id: caller.0,
+        caller_device_id: caller.1,
+        targets: vec![P2pCallDeviceTarget {
+            peer: Some(P2pDevicePeer {
+                app_id: APP_ID,
+                account_id: target.0,
+                device_id: target.1,
+                ..Default::default()
+            }),
+            ..Default::default()
+        }],
+        encrypted_offer: vec![0xb1, 0x0d, 0xf0, 0x17],
+    }
+}
+
+/// Reads a call signal from the authenticated Wire2 socket for the target device.
+async fn next_call_signal<S, E>(socket: &mut S, wire: &SessionHandle) -> P2pCallSignal
+where
+    S: Sink<Ws> + Stream<Item = Result<awc::ws::Frame, E>> + Unpin,
+    S::Error: std::fmt::Debug,
+    E: std::fmt::Debug,
+{
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let message = next_message(socket, wire).await;
+            if !matches!(message.fields, Fields::Push { .. }) {
+                continue;
+            }
+            let Some(uk_updates::Kind::UpdateShort(short)) =
+                uk::decode_push(&message).unwrap().kind
+            else {
+                continue;
+            };
+            if let Some(uk_update::Kind::UpdateP2pCallSignal(update)) =
+                short.update.and_then(|update| update.kind)
+            {
+                return update.signal.unwrap();
+            }
+        }
+    })
+    .await
+    .expect("call signal arrives on the target gateway")
+}
+
+/// Reads and acknowledges the two call items before checking the ordinary mailbox.
+async fn verify_offline_calls<S, E>(
+    socket: &mut S,
+    wire: &SessionHandle,
+    account: (i64, i64),
+    offer: &[u8],
+) where
+    S: Sink<Ws> + Stream<Item = Result<awc::ws::Frame, E>> + Unpin,
+    S::Error: std::fmt::Debug,
+    E: std::fmt::Debug,
+{
+    let state: P2pCallGetStateResponse = rpc(
+        socket,
+        wire,
+        12,
+        ApiMethodId::ApiP2pCallgetstate,
+        P2pCallGetStateRequest {
+            call_id: ONLINE_CALL_ID.into(),
+            app_id: APP_ID,
+            account_id: account.0,
+        }
+        .encode_to_vec(),
+    )
+    .await;
+    assert_eq!(state.state, "ended");
+    let mut pull = P2pMailboxPullRequest {
+        app_id: APP_ID,
+        account_id: account.0,
+        device_id: account.1,
+        ..Default::default()
+    };
+    let legacy: P2pMailboxPullResponse = rpc(
+        socket,
+        wire,
+        13,
+        ApiMethodId::ApiP2pMailboxpull,
+        pull.encode_to_vec(),
+    )
+    .await;
+    assert_eq!(legacy.items.len(), 2);
+    assert!(legacy
+        .items
+        .iter()
+        .all(|item| item.payload_type != P2pPayloadTypeValue::P2pPayloadCallState as i32));
+    pull.include_call_state = true;
+    let pending: P2pMailboxPullResponse = rpc(
+        socket,
+        wire,
+        14,
+        ApiMethodId::ApiP2pMailboxpull,
+        pull.encode_to_vec(),
+    )
+    .await;
+    assert_eq!(pending.items.len(), 3);
+    let invitation = pending
+        .items
+        .iter()
+        .find(|item| item.payload_type == P2pPayloadTypeValue::P2pPayloadCallSignal as i32)
+        .unwrap();
+    let signal = P2pCallSignal::decode(invitation.encrypted_payload.as_slice()).unwrap();
+    assert_eq!(signal.call_id, OFFLINE_CALL_ID);
+    assert_eq!(signal.encrypted_signal, offer);
+    assert_eq!((signal.target_account_id, signal.target_device_id), account);
+    let ended = pending
+        .items
+        .iter()
+        .find(|item| item.payload_type == P2pPayloadTypeValue::P2pPayloadCallState as i32)
+        .unwrap();
+    let terminal = UpdateP2pCallStateCtor::decode(ended.encrypted_payload.as_slice()).unwrap();
+    assert_eq!(
+        (terminal.call_id.as_str(), terminal.state.as_str()),
+        (ONLINE_CALL_ID, "ended")
+    );
+    let item_ids = vec![invitation.item_id.clone(), ended.item_id.clone()];
+    let ack: P2pMailboxAckDeleteResponse = rpc(
+        socket,
+        wire,
+        15,
+        ApiMethodId::ApiP2pMailboxackdelete,
+        P2pMailboxAckDeleteRequest {
+            app_id: APP_ID,
+            account_id: account.0,
+            device_id: account.1,
+            item_ids: item_ids.clone(),
+        }
+        .encode_to_vec(),
+    )
+    .await;
+    assert_eq!(ack.deleted_item_ids, item_ids);
+    assert!(ack.missing_item_ids.is_empty());
 }
 
 /// Registers a signed endpoint on one gateway and discovers it through another.
@@ -1191,7 +1361,7 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
             (&mut recv_socket, &recv_wire),
             (receiver_id, receiver_device),
             (sender_id, sender_device),
-            receiving.device_certificate.unwrap(),
+            receiving.device_certificate.clone().unwrap(),
             &receiver.signer,
         )
         .await;
@@ -1456,6 +1626,158 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
     assert_eq!((repeated.pts, repeated.pts_count), (local.pts, 0));
     println!("STANDALONE_READ_RECEIPT_PASS remote=1 replay_pts=0");
 
+    if p2p_enabled {
+        for (socket, wire, account, certificate, signer, endpoint) in [
+            (
+                &mut send_socket,
+                &send_wire,
+                (sender_id, sender_device),
+                sending.device_certificate.clone().unwrap(),
+                &sender.signer,
+                "standalone-call-left",
+            ),
+            (
+                &mut recv_socket,
+                &recv_wire,
+                (receiver_id, receiver_device),
+                receiving.device_certificate.clone().unwrap(),
+                &receiver.signer,
+                "standalone-call-right",
+            ),
+        ] {
+            let registered: P2pPeerRegisterResponse = rpc(
+                socket,
+                wire,
+                20,
+                ApiMethodId::ApiP2pPeerregister,
+                peer_registration(account, endpoint, certificate, signer).encode_to_vec(),
+            )
+            .await;
+            assert!(registered.success);
+        }
+        let invited: P2pCallRequestResponse = rpc(
+            &mut send_socket,
+            &send_wire,
+            21,
+            ApiMethodId::ApiP2pCallrequest,
+            call_offer((sender_id, sender_device), (receiver_id, receiver_device)).encode_to_vec(),
+        )
+        .await;
+        assert!(invited.success);
+        assert_eq!(invited.delivery_acks.len(), 1);
+        assert_eq!(
+            invited.delivery_acks[0].route,
+            P2pRouteValue::P2pRouteRelay as i32
+        );
+        let offer = next_call_signal(&mut recv_socket, &recv_wire).await;
+        assert_eq!(offer.call_id, ONLINE_CALL_ID);
+        assert_eq!(
+            offer.signal_type,
+            P2pCallSignalTypeValue::P2pCallSignalOffer as i32
+        );
+        assert_eq!(
+            offer.encrypted_signal,
+            call_offer((sender_id, sender_device), (receiver_id, receiver_device)).encrypted_offer
+        );
+        assert_eq!(
+            (offer.target_account_id, offer.target_device_id),
+            (receiver_id, receiver_device)
+        );
+        let answer = P2pCallSignal {
+            call_id: ONLINE_CALL_ID.into(),
+            app_id: APP_ID,
+            sender_account_id: receiver_id,
+            sender_device_id: receiver_device,
+            target_account_id: sender_id,
+            target_device_id: sender_device,
+            signal_type: P2pCallSignalTypeValue::P2pCallSignalAnswer as i32,
+            encrypted_signal: vec![0x27, 0x8b, 0x15],
+            ..Default::default()
+        };
+        let accepted: P2pCallAcceptResponse = rpc(
+            &mut recv_socket,
+            &recv_wire,
+            21,
+            ApiMethodId::ApiP2pCallaccept,
+            P2pCallAcceptRequest {
+                call_id: ONLINE_CALL_ID.into(),
+                answer_signal: Some(answer.clone()),
+            }
+            .encode_to_vec(),
+        )
+        .await;
+        assert!(accepted.success);
+        let received = next_call_signal(&mut send_socket, &send_wire).await;
+        assert_eq!(received.signal_type, answer.signal_type);
+        assert_eq!(received.encrypted_signal, answer.encrypted_signal);
+        assert_eq!(
+            (received.target_account_id, received.target_device_id),
+            (sender_id, sender_device)
+        );
+
+        let ice = P2pCallSignal {
+            call_id: ONLINE_CALL_ID.into(),
+            app_id: APP_ID,
+            sender_account_id: sender_id,
+            sender_device_id: sender_device,
+            target_account_id: receiver_id,
+            target_device_id: receiver_device,
+            signal_type: P2pCallSignalTypeValue::P2pCallSignalIce as i32,
+            encrypted_signal: vec![0x42, 0x9b, 0x16],
+            ..Default::default()
+        };
+        let denied = rpc_response(
+            &mut send_socket,
+            &send_wire,
+            22,
+            ApiMethodId::ApiP2pCallsendsignal,
+            P2pCallSendSignalRequest {
+                signal: Some(P2pCallSignal {
+                    target_device_id: receiver_device.wrapping_add(1),
+                    ..ice.clone()
+                }),
+            }
+            .encode_to_vec(),
+        )
+        .await;
+        assert!(
+            matches!(denied.result, Some(api_response::Result::Error(err))
+            if err.code == error_code::PERMISSION_DENIED)
+        );
+        let ice_ack: P2pCallSendSignalResponse = rpc(
+            &mut send_socket,
+            &send_wire,
+            23,
+            ApiMethodId::ApiP2pCallsendsignal,
+            P2pCallSendSignalRequest {
+                signal: Some(ice.clone()),
+            }
+            .encode_to_vec(),
+        )
+        .await;
+        assert_eq!(
+            ice_ack.ack.unwrap().route,
+            P2pRouteValue::P2pRouteRelay as i32
+        );
+        let received = next_call_signal(&mut recv_socket, &recv_wire).await;
+        assert_eq!(received.signal_type, ice.signal_type);
+        assert_eq!(received.encrypted_signal, ice.encrypted_signal);
+        let state: P2pCallGetStateResponse = rpc(
+            &mut recv_socket,
+            &recv_wire,
+            22,
+            ApiMethodId::ApiP2pCallgetstate,
+            P2pCallGetStateRequest {
+                call_id: ONLINE_CALL_ID.into(),
+                app_id: APP_ID,
+                account_id: receiver_id,
+            }
+            .encode_to_vec(),
+        )
+        .await;
+        assert_eq!(state.state, "connecting");
+    }
+
     recv_socket.send(Ws::Close(None)).await.unwrap();
     drop(recv_socket);
     right.stop().await;
@@ -1467,11 +1789,45 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
         (sender_id, sender_device),
         (receiver_id, receiver_device),
     );
+    let offline_offer = P2pCallRequestRequest {
+        call_id: OFFLINE_CALL_ID.into(),
+        ..call_offer((sender_id, sender_device), (receiver_id, receiver_device))
+    };
     if p2p_enabled {
+        let ended: P2pCallHangupResponse = rpc(
+            &mut send_socket,
+            &send_wire,
+            30,
+            ApiMethodId::ApiP2pCallhangup,
+            P2pCallHangupRequest {
+                call_id: ONLINE_CALL_ID.into(),
+                app_id: APP_ID,
+                account_id: sender_id,
+                device_id: sender_device,
+                ..Default::default()
+            }
+            .encode_to_vec(),
+        )
+        .await;
+        assert!(ended.success);
+        let offline_invited: P2pCallRequestResponse = rpc(
+            &mut send_socket,
+            &send_wire,
+            31,
+            ApiMethodId::ApiP2pCallrequest,
+            offline_offer.encode_to_vec(),
+        )
+        .await;
+        assert!(offline_invited.success);
+        assert_eq!(offline_invited.delivery_acks.len(), 1);
+        assert_eq!(
+            offline_invited.delivery_acks[0].route,
+            P2pRouteValue::P2pRouteMailbox as i32
+        );
         let registration: P2pPeerRegisterResponse = rpc(
             &mut send_socket,
             &send_wire,
-            16,
+            32,
             ApiMethodId::ApiP2pPeerregister,
             peer_registration(
                 (sender_id, sender_device),
@@ -1486,7 +1842,7 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
         let queued: P2pMailboxPutBatchResponse = rpc(
             &mut send_socket,
             &send_wire,
-            17,
+            33,
             ApiMethodId::ApiP2pMailboxputbatch,
             P2pMailboxPutBatchRequest {
                 items: vec![offline_mailbox.clone()],
@@ -1499,7 +1855,7 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
     let offline: MessagesSendResponse = rpc(
         &mut send_socket,
         &send_wire,
-        18,
+        34,
         ApiMethodId::ApiMessagesSend,
         batch(sender_id, receiver_id, 2..=6),
     )
@@ -1646,12 +2002,12 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
     let stale_key = stale.failure_key();
     retry_store.enqueue_retry(stale).unwrap();
     if p2p_enabled {
-        seed_mailbox_expiry(&mut db, tenant, (other_tenant, other_app));
+        seed_p2p_expiry(&mut db, tenant, (other_tenant, other_app));
     }
     let mut restarted = start(0x83, true);
     restarted.wait_ready(&https).await;
     if p2p_enabled {
-        verify_mailbox_expiry(&mut db).await;
+        verify_p2p_expiry(&mut db).await;
     }
     assert_eq!(
         wait_for_retry_status(&mut db, &key, "terminal:device_online").await,
@@ -1958,7 +2314,14 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
     .await;
     assert_eq!(still_active.sync_state.unwrap().pts, from + 5);
     if p2p_enabled {
-        verify_mailbox_delivery(&mut resumed_socket, &resume_wire, 12, &offline_mailbox).await;
+        verify_offline_calls(
+            &mut resumed_socket,
+            &resume_wire,
+            (receiver_id, receiver_device),
+            &offline_offer.encrypted_offer,
+        )
+        .await;
+        verify_mailbox_delivery(&mut resumed_socket, &resume_wire, 16, &offline_mailbox).await;
     }
 
     let mut receipts = cache.subscribe(IM_REVOCATION_CHANNEL).await.unwrap();
@@ -2016,7 +2379,7 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
     let unaffected: UpdatesGetStateResponse = rpc(
         &mut send_socket,
         &send_wire,
-        19,
+        35,
         ApiMethodId::ApiUpdatesGetstate,
         Vec::new(),
     )

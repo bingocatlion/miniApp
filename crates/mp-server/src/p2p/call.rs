@@ -1,8 +1,7 @@
 //! Platform storage adapter and IM call interfaces.
 
 #[cfg(feature = "diesel-backend")]
-mod postgres;
-
+pub use mp_im::p2p::call::postgres::DieselP2pCallStateStore;
 pub(crate) use mp_im::p2p::call::P2pCallRelay;
 pub use mp_im::p2p::call::{
     IssuedP2pCallIceServers, MemoryP2pCallStateStore, P2pCallCleanupRunSummary,
@@ -10,5 +9,3 @@ pub use mp_im::p2p::call::{
     P2pCallCleanupWorkerReport, P2pCallError, P2pCallIceServerConfig, P2pCallResult,
     P2pCallService, P2pCallStateRecord, P2pCallStateStore,
 };
-#[cfg(feature = "diesel-backend")]
-pub use postgres::DieselP2pCallStateStore;

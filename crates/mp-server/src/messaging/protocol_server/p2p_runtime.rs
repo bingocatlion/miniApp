@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use im_protocol::server::{MessageServer, ServerStorage};
 use im_protocol::{ProtocolError, ProtocolResult};
+use mp_im::p2p::call::socket::{deliver_local_call, is_call_device_online};
 use tracing::{debug, info, warn};
 
 use super::ProtocolServer;
@@ -44,37 +45,15 @@ use crate::repository::{DatabaseBackend, DatabaseManager};
 /// Routes P2P signaling through the active Wire2 connections of this gateway.
 struct LocalCallRelay<S: ServerStorage>(Arc<tokio::sync::RwLock<MessageServer<S>>>);
 
-impl<S: ServerStorage> LocalCallRelay<S> {
-    /// Returns only authenticated, ready connections under the canonical app binding.
-    fn connection_ids(
-        server: &MessageServer<S>,
-        app_id: i64,
-        account_id: i64,
-        device_id: i64,
-    ) -> impl Iterator<Item = String> {
-        server
-            .online_registry()
-            .normal_connections_for_device(device_id)
-            .into_iter()
-            .filter(move |connection| {
-                connection.app_id == Some(app_id)
-                    && connection.user_id == Some(account_id)
-                    && connection.tenant_id.is_some()
-                    && connection.auth_session_id.is_some()
-            })
-            .map(|connection| connection.connection_id)
-    }
-}
-
 #[async_trait::async_trait]
 impl<S: ServerStorage + 'static> P2pCallRelay for LocalCallRelay<S> {
+    /// Checks the exact device using the runtime's authenticated connection registry.
     async fn is_online(&self, app_id: i64, account_id: i64, device_id: i64) -> bool {
         let server = self.0.read().await;
-        Self::connection_ids(&server, app_id, account_id, device_id)
-            .next()
-            .is_some()
+        is_call_device_online(&server, app_id, account_id, device_id)
     }
 
+    /// Delivers through the shared local call socket path.
     async fn send(
         &self,
         app_id: i64,
@@ -83,32 +62,8 @@ impl<S: ServerStorage + 'static> P2pCallRelay for LocalCallRelay<S> {
         expires_at: i64,
         update: im_protocol::protocol::uk_update::Kind,
     ) -> bool {
-        use im_protocol::protocol::{uk_updates, UkUpdate, UkUpdates, UpdateShortCtor};
-
         let server = self.0.read().await;
-        let updates = UkUpdates {
-            kind: Some(uk_updates::Kind::UpdateShort(UpdateShortCtor {
-                update: Some(UkUpdate { kind: Some(update) }),
-                date: i32::try_from(chrono::Utc::now().timestamp()).unwrap_or(i32::MAX),
-            })),
-        };
-        let mut delivered = false;
-        for connection_id in Self::connection_ids(&server, app_id, account_id, device_id) {
-            let remaining = expires_at.saturating_sub(chrono::Utc::now().timestamp_millis());
-            if remaining <= 0 {
-                break;
-            }
-            delivered |= matches!(
-                tokio::time::timeout(
-                    Duration::from_millis(remaining as u64),
-                    server.send_update_to_connection(account_id, &connection_id, updates.clone()),
-                )
-                .await,
-                Ok(Ok(()))
-            );
-        }
-        debug!(app_id, delivered, "p2p call update routed to device");
-        delivered
+        deliver_local_call(&server, app_id, account_id, device_id, expires_at, update).await
     }
 }
 

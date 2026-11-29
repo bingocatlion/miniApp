@@ -2,24 +2,24 @@
 
 use async_trait::async_trait;
 use im_protocol::protocol::P2pCallDeviceTarget;
-use mp_im::p2p::call::{
-    ensure_call_revision, map_mailbox_error, validate_call_state_record,
-    validate_call_state_transition,
-};
 use prost::Message;
+use std::{collections::BTreeMap, sync::Arc};
+use uuid::Uuid;
 
-use super::{P2pCallError, P2pCallResult, P2pCallStateRecord, P2pCallStateStore};
+use super::{
+    ensure_call_revision, map_mailbox_error, validate_call_state_record,
+    validate_call_state_transition, P2pCallError, P2pCallResult, P2pCallStateRecord,
+    P2pCallStateStore,
+};
 use crate::p2p::mailbox::{
-    diesel::write_terminal_batch, P2pMailboxItem, P2pMailboxService, P2pMailboxStore,
+    postgres::write_terminal_batch, P2pMailboxItem, P2pMailboxService, P2pMailboxStore,
 };
 
-use crate::db::{DbConnection, DbPool};
-use crate::repository::{
-    diesel_impl::{tenant_tx::resolve_app_tenant, TenantTx},
-    RepositoryError,
-};
+use crate::envelope::rpc::PgPool;
+use crate::tenancy;
 use diesel::r2d2::{ConnectionManager, PooledConnection};
 use diesel::sql_types::{BigInt, Text, Uuid as SqlUuid};
+use diesel::PgConnection as DbConnection;
 use diesel::{sql_query, OptionalExtension, QueryableByName, RunQueryDsl};
 
 type PooledConn = PooledConnection<ConnectionManager<DbConnection>>;
@@ -61,17 +61,27 @@ impl CallStateRow {
 /// SQL-backed P2P call lifecycle state store.
 #[derive(Clone)]
 pub struct DieselP2pCallStateStore {
-    pool: DbPool,
+    pool: PgPool,
+    cleanup_hosts: Option<Arc<BTreeMap<i64, Uuid>>>,
 }
 
 impl DieselP2pCallStateStore {
     /// Opens the call-state repository against the IM schema installed by migrations.
-    pub fn new(pool: DbPool) -> P2pCallResult<Self> {
-        let store = Self { pool };
+    pub fn new(pool: PgPool) -> P2pCallResult<Self> {
+        let store = Self {
+            pool,
+            cleanup_hosts: None,
+        };
         sql_query("SELECT 1 FROM ab_im.p2p_call_states LIMIT 0")
             .execute(&mut store.connection()?)
             .map_err(|err| P2pCallError::Storage(format!("check call state migration: {err}")))?;
         Ok(store)
+    }
+
+    /// Limits standalone cleanup to the gateway's configured tenant and application pairs.
+    pub fn with_cleanup_hosts(mut self, hosts: BTreeMap<i64, Uuid>) -> Self {
+        self.cleanup_hosts = Some(Arc::new(hosts));
+        self
     }
 
     /// Pins the app's mapped tenant for the entire call-state operation.
@@ -82,19 +92,19 @@ impl DieselP2pCallStateStore {
         query: impl FnOnce(&mut DbConnection, uuid::Uuid) -> Result<T, diesel::result::Error>,
     ) -> P2pCallResult<T> {
         let mut conn = self.connection()?;
-        TenantTx::run_for_app(&mut conn, app_id, |conn, tenant_id| {
-            query(conn, tenant_id).map_err(RepositoryError::from)
-        })
+        tenancy::run_for_app(
+            &mut conn,
+            app_id,
+            |_| P2pCallError::Storage("call app is not bound to a tenant".into()),
+            |conn, tenant_id| query(conn, tenant_id).map_err(P2pCallError::from),
+        )
         .map_err(|err| P2pCallError::Storage(format!("{operation}: {err}")))
     }
 
     fn connection(&self) -> P2pCallResult<PooledConn> {
-        let mut conn = self
-            .pool
+        self.pool
             .get()
-            .map_err(|err| P2pCallError::Storage(format!("call state pool: {err}")))?;
-        let _ = &mut conn;
-        Ok(conn)
+            .map_err(|err| P2pCallError::Storage(format!("call state pool: {err}")))
     }
 
     async fn run_blocking<T, F>(&self, op: &'static str, f: F) -> P2pCallResult<T>
@@ -194,10 +204,10 @@ impl P2pCallStateStore for DieselP2pCallStateStore {
         self.run_blocking("commit terminal call", move |store| {
             let app_id = expected.app_id;
             let mut conn = store.connection()?;
-            let tenant = resolve_app_tenant(&mut conn, app_id)
+            let tenant = tenancy::resolve_app_tenant(&mut conn, app_id)
                 .map_err(|err| P2pCallError::Storage(err.to_string()))?
                 .ok_or_else(|| P2pCallError::Storage("call app is not bound to a tenant".into()))?;
-            TenantTx::run_with(&mut conn, tenant, |conn| {
+            tenancy::run_for_tenant(&mut conn, tenant, |conn| {
                 let current = sql_query(format!("{} FOR UPDATE", select_call_state_sql()))
                     .bind::<BigInt, _>(app_id)
                     .bind::<Text, _>(&expected.call_id)
@@ -236,13 +246,23 @@ impl P2pCallStateStore for DieselP2pCallStateStore {
             ));
         }
         self.run_blocking("clear expired p2p call states", move |store| {
-            store.run_for_app(app_id, "clear expired p2p call states", |conn, tenant| {
+            let delete = |conn: &mut DbConnection, tenant| {
                 sql_query(delete_expired_call_states_sql())
                     .bind::<BigInt, _>(app_id)
                     .bind::<BigInt, _>(updated_before_ms)
                     .bind::<SqlUuid, _>(tenant)
                     .execute(conn)
-            })
+            };
+            if let Some(hosts) = &store.cleanup_hosts {
+                let Some(&tenant) = hosts.get(&app_id) else {
+                    return Ok(0);
+                };
+                let mut conn = store.connection()?;
+                return tenancy::run_for_tenant(&mut conn, tenant, |conn| {
+                    delete(conn, tenant).map_err(P2pCallError::from)
+                });
+            }
+            store.run_for_app(app_id, "clear expired p2p call states", delete)
         })
         .await
     }

@@ -45,6 +45,8 @@
 
 离线邮箱处理器、PostgreSQL 仓储以及过期批量删除均由 `mp-im` 提供。独立网关只清理其配置的租户和宿主，在受限事务内处理；平台 worker 以原有租约运行。两个入口的清理都会跳过其他事务持有行锁的条目。
 
+通话状态 PostgreSQL 仓储和设备转发迁入 `mp-im`。独立与兼容入口复用同一 Redis 回执格式、目的设备检查和信令期限。持久终态与邮箱写入共用事务。独立状态清理受网关配置的租户和宿主范围约束。
+
 ### D2. 服务端 P2P 归入 feature `im`，不新增服务端 `p2p` feature
 - 做法：`messaging/p2p_{peer,call,mailbox}_handlers.rs` 与 `p2p/` 保留并移入 `mp-im/src/p2p`，随 `im` 编译；删除上游 `[[test]] required-features=["p2p"]`，改为 `required-features=["im"]`。
 - 理由：`ids-time-config.md` §4 的 `mp-server` feature 清单没有 `p2p`；P2P 信令依赖 IM 协议连接，单独 feature 没有意义。

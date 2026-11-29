@@ -7,24 +7,25 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use im_protocol::protocol::{uk_update, UkUpdate};
 use parking_lot::Mutex;
 use prost::Message;
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::oneshot;
 use uuid::Uuid;
 
-use super::{Outgoing, RedisClusterPushBridge};
-use crate::p2p::call::P2pCallRelay;
+use super::P2pCallRelay;
 
 const REPLY_TIMEOUT_MS: i64 = 700;
 
+/// The exact authenticated call recipient represented in Redis.
 #[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
-pub(super) struct CallDestination {
+pub struct CallDestination {
     app_id: i64,
     account_id: i64,
     device_id: i64,
 }
 
+/// Cluster exchange used by both the standalone and compatibility gateways.
 #[derive(serde::Serialize, serde::Deserialize)]
 #[serde(tag = "call_relay")]
-pub(super) enum CallRelayEvent {
+pub enum CallRelayEvent {
     Request {
         id: Uuid,
         origin: u64,
@@ -39,7 +40,9 @@ pub(super) enum CallRelayEvent {
 }
 
 /// Shares positive delivery replies between the requesting handler and cluster subscriber.
-pub(super) struct CallRelayState {
+pub struct RedisCallRelay {
+    node_id: u64,
+    publish: Box<dyn Fn(CallRelayEvent) -> Result<(), ()> + Send + Sync>,
     local: Arc<dyn P2pCallRelay>,
     replies: Mutex<HashMap<Uuid, oneshot::Sender<()>>>,
 }
@@ -47,7 +50,7 @@ pub(super) struct CallRelayState {
 /// Clears the reply slot when a request completes, times out or is cancelled.
 struct PendingCallReply<'a> {
     id: Uuid,
-    state: &'a CallRelayState,
+    state: &'a RedisCallRelay,
 }
 
 impl Drop for PendingCallReply<'_> {
@@ -56,22 +59,24 @@ impl Drop for PendingCallReply<'_> {
     }
 }
 
-impl CallRelayState {
+impl RedisCallRelay {
     /// Starts with the local-only authenticated socket relay.
-    pub(super) fn new(local: Arc<dyn P2pCallRelay>) -> Self {
+    pub fn new(
+        node_id: u64,
+        local: Arc<dyn P2pCallRelay>,
+        publish: impl Fn(CallRelayEvent) -> Result<(), ()> + Send + Sync + 'static,
+    ) -> Self {
         Self {
+            node_id,
+            publish: Box::new(publish),
             local,
             replies: Mutex::new(HashMap::new()),
         }
     }
 
     /// Responds only after matching an eligible local connection or enqueueing its update.
-    pub(super) async fn receive(
-        &self,
-        node_id: u64,
-        event: CallRelayEvent,
-        publish: &mpsc::Sender<Outgoing>,
-    ) {
+    pub async fn receive(&self, event: CallRelayEvent) {
+        let node_id = self.node_id;
         match event {
             CallRelayEvent::Received { id, origin } if origin == node_id => {
                 if let Some(reply) = self.replies.lock().remove(&id) {
@@ -95,8 +100,9 @@ impl CallRelayState {
                 )
                 .await;
                 if matches!(response, Ok(true)) {
-                    let _ = publish
-                        .try_send(Outgoing::CallRelay(CallRelayEvent::Received { id, origin }));
+                    if (self.publish)(CallRelayEvent::Received { id, origin }).is_err() {
+                        tracing::debug!(node_id, "IM call relay reply queue unavailable");
+                    }
                 }
             }
             _ => {}
@@ -125,9 +131,7 @@ impl CallRelayState {
             .send(app_id, account_id, device_id, deadline_ms, update)
             .await
     }
-}
 
-impl RedisClusterPushBridge {
     /// Waits at most one bounded round trip for a peer to confirm the exact device.
     async fn request_call_delivery(
         &self,
@@ -141,25 +145,20 @@ impl RedisClusterPushBridge {
         if remaining <= 0 {
             return false;
         }
-        let id = Uuid::now_v7();
+        let id = Uuid::new_v4();
         let (reply, wait) = oneshot::channel();
-        self.calls.replies.lock().insert(id, reply);
-        let _pending = PendingCallReply {
-            id,
-            state: &self.calls,
-        };
+        self.replies.lock().insert(id, reply);
+        let _pending = PendingCallReply { id, state: self };
         let update =
             update.map(|kind| STANDARD.encode(UkUpdate { kind: Some(kind) }.encode_to_vec()));
-        if self
-            .publish
-            .try_send(Outgoing::CallRelay(CallRelayEvent::Request {
-                id,
-                origin: self.node_id,
-                destination,
-                deadline_ms,
-                update,
-            }))
-            .is_err()
+        if (self.publish)(CallRelayEvent::Request {
+            id,
+            origin: self.node_id,
+            destination,
+            deadline_ms,
+            update,
+        })
+        .is_err()
         {
             return false;
         }
@@ -171,13 +170,10 @@ impl RedisClusterPushBridge {
 }
 
 #[async_trait]
-impl P2pCallRelay for RedisClusterPushBridge {
+impl P2pCallRelay for RedisCallRelay {
     /// Looks for a live recipient without requiring all other cluster members to respond.
     async fn is_online(&self, app_id: i64, account_id: i64, device_id: i64) -> bool {
-        self.calls
-            .local
-            .is_online(app_id, account_id, device_id)
-            .await
+        self.local.is_online(app_id, account_id, device_id).await
             || self
                 .request_call_delivery(
                     CallDestination {
@@ -200,8 +196,7 @@ impl P2pCallRelay for RedisClusterPushBridge {
         expires_at: i64,
         update: uk_update::Kind,
     ) -> bool {
-        self.calls
-            .local
+        self.local
             .send(app_id, account_id, device_id, expires_at, update.clone())
             .await
             || self

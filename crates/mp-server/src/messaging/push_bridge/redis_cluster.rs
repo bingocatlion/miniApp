@@ -20,8 +20,7 @@ use crate::updates::types::{PushNotification, WirePushNotification};
 
 use super::ConnectionManagerPushBridge;
 
-mod calls;
-use calls::{CallRelayEvent, CallRelayState};
+use mp_im::p2p::call::redis::{CallRelayEvent, RedisCallRelay};
 
 const QUEUE_CAPACITY: usize = 256;
 const SUBSCRIBE_RETRY: Duration = Duration::from_secs(1);
@@ -69,7 +68,29 @@ pub(crate) struct RedisClusterPushBridge {
     presence: Arc<ClusterDevicePresence>,
     routing: PeerPushRouting,
     cache: CacheClient,
-    calls: Arc<CallRelayState>,
+    calls: Arc<RedisCallRelay>,
+}
+
+#[async_trait]
+impl P2pCallRelay for RedisClusterPushBridge {
+    /// Reuses the common app-scoped online probe.
+    async fn is_online(&self, app_id: i64, account_id: i64, device_id: i64) -> bool {
+        self.calls.is_online(app_id, account_id, device_id).await
+    }
+
+    /// Reuses the common peer acknowledgement and deadline.
+    async fn send(
+        &self,
+        app_id: i64,
+        account_id: i64,
+        device_id: i64,
+        expires_at: i64,
+        update: im_protocol::protocol::uk_update::Kind,
+    ) -> bool {
+        self.calls
+            .send(app_id, account_id, device_id, expires_at, update)
+            .await
+    }
 }
 
 #[async_trait]
@@ -165,7 +186,10 @@ pub(crate) fn attach(
                 .map_err(|_| "presence publication queue unavailable")
         }
     }));
-    let calls = Arc::new(CallRelayState::new(local_calls));
+    let calls = Arc::new(RedisCallRelay::new(node_id, local_calls, {
+        let publish = publish.clone();
+        move |event| publish.try_send(Outgoing::CallRelay(event)).map_err(|_| ())
+    }));
     let nats_group = match &routing {
         PeerPushRouting::Nats(group) => group.clone(),
         PeerPushRouting::Redis => None,
@@ -180,7 +204,6 @@ pub(crate) fn attach(
         node_id,
         cache.clone(),
         local.clone(),
-        publish.clone(),
         presence.clone(),
         routing.clone(),
         calls.clone(),
@@ -239,10 +262,9 @@ async fn deliver_peer_notifications(
     node_id: u64,
     cache: CacheClient,
     local: Arc<ConnectionManagerPushBridge>,
-    publish: mpsc::Sender<Outgoing>,
     presence: Arc<ClusterDevicePresence>,
     routing: PeerPushRouting,
-    calls: Arc<CallRelayState>,
+    calls: Arc<RedisCallRelay>,
 ) {
     loop {
         if let Ok(mut subscription) = cache.subscribe(CHANNEL).await {
@@ -273,7 +295,7 @@ async fn deliver_peer_notifications(
                     }
                     ClusterEvent::Presence(event) => presence.receive(event).await,
                     ClusterEvent::CallRelay(event) => {
-                        calls.receive(node_id, event, &publish).await;
+                        calls.receive(event).await;
                     }
                     _ => {}
                 }
