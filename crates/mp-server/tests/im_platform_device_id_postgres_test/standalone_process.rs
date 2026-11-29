@@ -18,6 +18,12 @@ struct Node {
     address: String,
 }
 
+#[derive(Default)]
+struct NodeOptions<'a> {
+    vault: Option<&'a str>,
+    retry_enabled: bool,
+}
+
 impl Node {
     /// Launches an independently linked gateway with a mounted key set and distinct Pod UID.
     fn start(
@@ -29,7 +35,7 @@ impl Node {
         hosts: &str,
         seed: u8,
         root: &ed25519_dalek::SigningKey,
-        vault: Option<&str>,
+        options: NodeOptions<'_>,
     ) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
@@ -57,8 +63,14 @@ impl Node {
             .env("UPDATES_CLUSTER_TOTAL_SHARDS", "2")
             .env("MP_WIRE2_SERVER_STATIC_KEYS", noise)
             .env("MP_WIRE2_SIGNED_KEYSET", keyset)
-            .env("MP_WIRE2_ENVELOPE_V2_HOSTS", hosts);
-        if let Some(vault) = vault {
+            .env("MP_WIRE2_ENVELOPE_V2_HOSTS", hosts)
+            .env(
+                "EXTERNAL_PUSH_RETRY_WORKER_ENABLED",
+                options.retry_enabled.to_string(),
+            )
+            .env("EXTERNAL_PUSH_RETRY_WORKER_INTERVAL_SECONDS", "1")
+            .env("EXTERNAL_PUSH_RETRY_WORKER_BATCH_SIZE", "1");
+        if let Some(vault) = options.vault {
             command
                 .env("DEVICE_TOKEN_KEY_PROVIDER", "vault")
                 .env("DEVICE_TOKEN_VAULT_ADDR", vault)
@@ -226,7 +238,7 @@ pub(super) async fn verify(
             &hosts,
             seed,
             &root,
-            None,
+            NodeOptions::default(),
         )
     };
     let mut origin = start(0x81);

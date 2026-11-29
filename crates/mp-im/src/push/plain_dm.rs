@@ -5,7 +5,7 @@ use im_protocol::protocol::{
     UkUpdate,
 };
 
-const RETRY_PREFIX: &str = "v2-dm:pts:";
+use super::external_push_failure_store::CANONICAL_DM_RETRY_PREFIX as RETRY_PREFIX;
 
 /// Identifies a committed account update, with endpoint-specific fencing added by the store.
 #[cfg(feature = "postgres")]

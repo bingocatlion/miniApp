@@ -20,7 +20,9 @@ use mp_im::push::credential_source::PostgresCredentialSource;
 use mp_im::push::endpoint_outbox::{configured_poll_interval, DeviceTokenEndpointOutboxDispatcher};
 use mp_im::push::plain_dm;
 use mp_im::push::plain_dm_dispatch::PlainDmPushDispatcher;
+use mp_im::push::plain_dm_retry::PlainDmRetryWorker;
 use mp_im::push::postgres_endpoints::PostgresDeviceTokenEndpoints;
+use mp_im::push::retry_config::{ExternalPushRetryRuntimeConfig, ExternalPushRetryWorkerConfig};
 use mp_im::push::token_envelope::configured_device_token_envelope_key_provider;
 use mp_im::push::token_rpc::register_postgres_device_token_handlers;
 use mp_im::updates::config::{EventBusBackend, UpdatesConfig};
@@ -375,29 +377,53 @@ async fn serve(settings: Settings, pool: PgPool) -> io::Result<()> {
     })
     .await
     .map_err(|_| io::Error::other("IM cluster startup failed"))?;
+    let (worker_shutdown, _) = tokio::sync::broadcast::channel(1);
+    let mut background = Vec::new();
     let offline = if local_endpoint_outbox {
         let seq_ttl =
             Duration::from_secs((updates.seq_cache_ttl_hours.max(1) as u64).saturating_mul(3600));
-        let dispatcher = PlainDmPushDispatcher::new(
+        let failures = Arc::new(DieselUpdatesBackend::new(pool.clone(), seq_ttl));
+        let dispatcher = Arc::new(PlainDmPushDispatcher::new(
             pool.clone(),
             envelope_keys,
             Arc::new(PostgresCredentialSource::new(
                 pool.clone(),
                 settings.push_wrapping,
             )),
-            Arc::new(DieselUpdatesBackend::new(pool.clone(), seq_ttl)),
+            failures.clone(),
             authority.clone(),
             presence,
             cluster.registry.clone(),
-        );
+        ));
+        let retry_settings = ExternalPushRetryRuntimeConfig::from_env();
+        if retry_settings.enabled {
+            let worker = PlainDmRetryWorker::new(
+                failures,
+                dispatcher.clone(),
+                settings
+                    .hosts
+                    .iter()
+                    .map(|host| (host.tenant_id, host.app_id))
+                    .collect(),
+                ExternalPushRetryWorkerConfig::from_env(),
+            );
+            let shutdown = worker_shutdown.subscribe();
+            background.push((
+                "offline push retry",
+                tokio::spawn(async move {
+                    worker
+                        .run_until_shutdown(shutdown, retry_settings.interval)
+                        .await;
+                }),
+            ));
+        }
         Some(tokio::spawn(
             async move { dispatcher.run(push_events).await },
         ))
     } else {
         None
     };
-    let (outbox_shutdown, _) = tokio::sync::broadcast::channel(1);
-    let outbox = if local_endpoint_outbox {
+    if local_endpoint_outbox {
         let hosts = settings
             .hosts
             .iter()
@@ -410,34 +436,37 @@ async fn serve(settings: Settings, pool: PgPool) -> io::Result<()> {
             node_id.to_string(),
         )
         .with_owner_activity(Arc::new(authority.clone()));
-        let shutdown = outbox_shutdown.subscribe();
-        Some(tokio::spawn(async move {
-            dispatcher
-                .run_until_shutdown(shutdown, configured_poll_interval(), 64)
-                .await;
-        }))
+        let shutdown = worker_shutdown.subscribe();
+        background.push((
+            "endpoint outbox",
+            tokio::spawn(async move {
+                dispatcher
+                    .run_until_shutdown(shutdown, configured_poll_interval(), 64)
+                    .await;
+            }),
+        ));
     } else {
         tracing::info!("IM endpoint outbox uses the configured broker dispatcher");
-        None
-    };
+    }
     let revocations = gateway.start_platform_revocations(authority, Some(settings.cache));
     tracing::info!(node_id, port = settings.bind_port, "IM gateway listening");
     let result = server.run().await;
     if let Some(offline) = offline {
         offline.abort();
     }
-    drop(outbox_shutdown);
+    drop(worker_shutdown);
     drop(revocations);
     if !gateway.drain(Duration::from_secs(5)).await {
         tracing::warn!(node_id, "IM connection cleanup deadline elapsed");
     }
-    if let Some(mut outbox) = outbox {
-        match tokio::time::timeout(Duration::from_secs(5), &mut outbox).await {
+    let shutdown_deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    for (worker, mut task) in background {
+        match tokio::time::timeout_at(shutdown_deadline, &mut task).await {
             Err(_) => {
-                outbox.abort();
-                tracing::warn!("IM endpoint outbox shutdown deadline elapsed");
+                task.abort();
+                tracing::warn!(worker, "IM worker shutdown deadline elapsed");
             }
-            Ok(Err(error)) => tracing::warn!(%error, "IM endpoint outbox task failed"),
+            Ok(Err(error)) => tracing::warn!(worker, %error, "IM worker task failed"),
             Ok(Ok(())) => {}
         }
     }

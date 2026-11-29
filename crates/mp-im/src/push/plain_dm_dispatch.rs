@@ -1,4 +1,4 @@
-//! First provider delivery of committed canonical private messages.
+//! Provider delivery of committed canonical private messages.
 
 use super::credential_source::HostScopedPushProvider;
 use super::device_presence::ClusterDevicePresence;
@@ -25,6 +25,14 @@ use std::sync::Arc;
 use tokio::sync::mpsc;
 
 const MAX_IN_FLIGHT_EVENTS: usize = 16;
+
+/// Result of revalidating a persisted route and, where eligible, contacting the provider.
+#[cfg(feature = "gateway-bin")]
+pub(crate) enum PlainDmRetryResult {
+    Sent,
+    Terminal(&'static str),
+    Transient(String),
+}
 
 /// Resolves current host credentials and sends a generic alert to confirmed offline endpoints.
 pub struct PlainDmPushDispatcher {
@@ -158,11 +166,7 @@ impl PlainDmPushDispatcher {
         payload: &PushPayload,
         pts: i64,
     ) -> Result<(), &'static str> {
-        let provider = match endpoint.provider {
-            DevicePushProvider::Fcm => &self.providers[0],
-            DevicePushProvider::Apns => &self.providers[1],
-            DevicePushProvider::Harmony => &self.providers[2],
-        };
+        let provider = self.provider(endpoint.provider);
         let result = provider.send_endpoint(endpoint, payload).await;
         let (reason, error) = match result {
             PushResult::Sent => return Ok(()),
@@ -211,6 +215,103 @@ impl PlainDmPushDispatcher {
         .await
         .map_err(|_| "offline push failure storage task unavailable")?
         .map_err(|_| "offline push failure store unavailable")
+    }
+
+    /// Rebuilds the alert from durable state and sends only to the still-current endpoint.
+    #[cfg(feature = "gateway-bin")]
+    pub(crate) async fn retry(&self, record: &ExternalPushFailureRecord) -> PlainDmRetryResult {
+        use super::plain_dm::retry_position;
+        use PlainDmRetryResult::{Sent, Terminal, Transient};
+
+        let Some(device_id) = record.device_id.filter(|id| *id > 0) else {
+            return Terminal("missing_device_id");
+        };
+        let Some(pts) = record
+            .event_id_or_msg_id
+            .as_deref()
+            .and_then(retry_position)
+            .flatten()
+        else {
+            return Terminal("invalid_im_retry_position");
+        };
+        let Some(identity) = &record.endpoint_identity else {
+            return Terminal("missing_endpoint_identity");
+        };
+        let app_id = record.app_id;
+        let user_id = record.user_id;
+        let route = match read_route(self.pool.clone(), app_id, user_id, pts).await {
+            Ok(Some(route)) => route,
+            Ok(None) => return Terminal("no_unread_im_message"),
+            Err(_) => return Transient("im_push_route_unavailable".into()),
+        };
+        let owner = DeviceTokenEndpointOwnerScope {
+            tenant_id: route.tenant_id,
+            app_id,
+            owner: DeviceTokenOwnerRelation { user_id, device_id },
+        };
+        let endpoints = match self
+            .targets
+            .list_for_notification(owner, PushDeliveryClass::Visible)
+            .await
+        {
+            Ok(endpoints) => endpoints,
+            Err(_) => return Transient("device_endpoints_unavailable".into()),
+        };
+        let mut provider_endpoints = endpoints
+            .iter()
+            .filter(|endpoint| endpoint.provider.as_str() == record.provider);
+        let mut matching = provider_endpoints.clone();
+        let Some(endpoint) =
+            matching.find(|endpoint| identity.matches(&endpoint.key, endpoint.version))
+        else {
+            return if provider_endpoints.next().is_some() {
+                Terminal("stale_endpoint_identity")
+            } else {
+                Terminal("missing_device_token")
+            };
+        };
+        match self
+            .presence
+            .online_devices(&self.registry, app_id, user_id)
+            .await
+        {
+            Ok(online) if online.contains(&device_id) => return Terminal("device_online"),
+            Ok(_) => {}
+            Err(_) => return Transient("device_presence_unavailable".into()),
+        }
+        match self
+            .authority
+            .has_active_push_owner(route.tenant_id, app_id, user_id, device_id)
+            .await
+        {
+            Ok(true) => {}
+            Ok(false) => return Terminal("device_authorization_inactive"),
+            Err(_) => return Transient("device_authorization_unavailable".into()),
+        }
+
+        match self
+            .provider(endpoint.provider)
+            .send_endpoint(endpoint, &route.payload)
+            .await
+        {
+            PushResult::Sent => Sent,
+            PushResult::Transient(error) => Transient(error),
+            PushResult::Unavailable(_) => Terminal("provider_unavailable"),
+            PushResult::CredentialRejected => Terminal("credential_rejected"),
+            PushResult::InvalidToken => match self.targets.remove_invalid(endpoint).await {
+                Ok(_) => Terminal("invalid_device_token"),
+                Err(_) => Transient("invalid_endpoint_cleanup_unavailable".into()),
+            },
+        }
+    }
+
+    /// Uses the same configured provider for first and subsequent deliveries.
+    fn provider(&self, kind: DevicePushProvider) -> &HostScopedPushProvider {
+        match kind {
+            DevicePushProvider::Fcm => &self.providers[0],
+            DevicePushProvider::Apns => &self.providers[1],
+            DevicePushProvider::Harmony => &self.providers[2],
+        }
     }
 }
 

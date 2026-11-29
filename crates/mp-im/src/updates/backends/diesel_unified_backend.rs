@@ -5,10 +5,11 @@ use std::time::Duration;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use diesel::r2d2::{ConnectionManager, Pool, PooledConnection};
-use diesel::sql_types::{Array, BigInt, Bool, Int4, Nullable, Text};
+use diesel::sql_types::{Array, BigInt, Bool, Int4, Nullable, Text, Uuid as SqlUuid};
 use diesel::{sql_query, Connection, QueryableByName, RunQueryDsl};
 use im_protocol::protocol::UkUpdate;
 use prost::Message as ProstMessage;
+use uuid::Uuid;
 
 use diesel::connection::SimpleConnection;
 
@@ -16,6 +17,7 @@ use diesel::pg::PgConnection as DbConnection;
 
 use crate::push::external_push_failure_store::{
     ExternalPushFailureRecord, ExternalPushFailureStatus, ExternalPushFailureStore,
+    ExternalPushRetryOutcome, CANONICAL_DM_RETRY_PREFIX,
 };
 use crate::tenancy;
 use crate::updates::config::UpdatesPoolConfig;
@@ -680,6 +682,55 @@ impl DieselUpdatesBackend {
                 .execute(conn)?;
             Ok(())
         })
+    }
+
+    /// Lists due canonical private-message jobs for this gateway's configured tenant and app pairs.
+    pub fn list_due_plain_dm_retries(
+        &self,
+        now: i64,
+        limit: usize,
+        hosts: &[(Uuid, i64)],
+    ) -> Result<Vec<ExternalPushFailureRecord>, UpdatesStorageError> {
+        self.list_due_push_retries(now, limit, Some(hosts))
+    }
+
+    /// Shares ordering and lease eligibility across the compatible and standalone consumers.
+    fn list_due_push_retries(
+        &self,
+        now: i64,
+        limit: usize,
+        hosts: Option<&[(Uuid, i64)]>,
+    ) -> Result<Vec<ExternalPushFailureRecord>, UpdatesStorageError> {
+        let limit = i64::try_from(limit.max(1)).unwrap_or(i64::MAX);
+        let mut sql = sql_query(
+            "SELECT failure_id, app_id, user_id, device_id, device_ids::text AS device_ids, \
+                push_type, provider, provider_error, event_id_or_msg_id, attempt_count, \
+                first_failed_at, last_failed_at, next_retry_at, status, last_error, \
+                next_retry_at_or_status, endpoint_identity FROM external_push_failures \
+             WHERE ((status = 'pending' AND (next_retry_at IS NULL OR next_retry_at <= $1)) \
+                 OR (status = 'retrying' AND next_retry_at <= $1))",
+        )
+        .into_boxed::<diesel::pg::Pg>()
+        .bind::<BigInt, _>(now)
+        .bind::<BigInt, _>(limit);
+        if let Some(hosts) = hosts {
+            let (tenants, apps): (Vec<_>, Vec<_>) = hosts.iter().copied().unzip();
+            sql = sql
+                .sql(
+                    " AND starts_with(event_id_or_msg_id, $5) AND EXISTS ( \
+                          SELECT 1 FROM unnest($3::uuid[], $4::bigint[]) AS host(tenant_id, app_id) \
+                          WHERE host.tenant_id = external_push_failures.tenant_id \
+                            AND host.app_id = external_push_failures.app_id)",
+                )
+                .bind::<Array<SqlUuid>, _>(tenants)
+                .bind::<Array<BigInt>, _>(apps)
+                .bind::<Text, _>(CANONICAL_DM_RETRY_PREFIX);
+        }
+        let rows = self.with_push_retry_conn("list_due_external_push_failures", |conn| {
+            sql.sql(" ORDER BY COALESCE(next_retry_at, first_failed_at), failure_id LIMIT $2")
+                .load(conn)
+        })?;
+        rows.into_iter().map(external_push_row_to_record).collect()
     }
 
     // ─── Counter Internals ────────────────────────────────────
@@ -2169,22 +2220,7 @@ impl ExternalPushFailureStore for DieselUpdatesBackend {
         now_unix_seconds: i64,
         limit: usize,
     ) -> Result<Vec<ExternalPushFailureRecord>, UpdatesStorageError> {
-        let limit = limit.max(1) as i64;
-        let sql = "SELECT failure_id, app_id, user_id, device_id, device_ids::text AS device_ids, \
-            push_type, provider, provider_error, event_id_or_msg_id, attempt_count, \
-            first_failed_at, last_failed_at, next_retry_at, status, last_error, next_retry_at_or_status, endpoint_identity \
-            FROM external_push_failures \
-            WHERE (status = 'pending' AND (next_retry_at IS NULL OR next_retry_at <= $1)) \
-                OR (status = 'retrying' AND next_retry_at <= $1) \
-            ORDER BY COALESCE(next_retry_at, first_failed_at) ASC LIMIT $2";
-
-        let rows = self.with_push_retry_conn("list_due_external_push_failures", |conn| {
-            let query = sql_query(sql)
-                .bind::<BigInt, _>(now_unix_seconds)
-                .bind::<BigInt, _>(limit);
-            query.load(conn)
-        })?;
-        rows.into_iter().map(external_push_row_to_record).collect()
+        self.list_due_push_retries(now_unix_seconds, limit, None)
     }
 
     fn mark_retrying(
@@ -2316,6 +2352,54 @@ impl ExternalPushFailureStore for DieselUpdatesBackend {
             Some(reason),
             &format!("terminal:{reason}"),
         )
+    }
+
+    /// Only the owner of the current lease can settle its result, even after a process stall.
+    fn settle_attempt(
+        &self,
+        key: &str,
+        attempt: u32,
+        outcome: ExternalPushRetryOutcome<'_>,
+    ) -> Result<bool, UpdatesStorageError> {
+        use ExternalPushRetryOutcome::{Pending, Succeeded, Terminal};
+
+        let (status, due, error, status_line) = match outcome {
+            Succeeded => (
+                ExternalPushFailureStatus::Succeeded,
+                None,
+                None,
+                "succeeded".to_owned(),
+            ),
+            Terminal(reason) => (
+                ExternalPushFailureStatus::Terminal,
+                None,
+                Some(reason),
+                format!("terminal:{reason}"),
+            ),
+            Pending { due, error } => (
+                ExternalPushFailureStatus::Pending,
+                Some(due),
+                Some(error),
+                format!("pending:{due}"),
+            ),
+        };
+        self.with_push_retry_conn("settle_external_push_failure_attempt", |conn| {
+            let affected = sql_query(
+                "UPDATE external_push_failures \
+                 SET status = $1, next_retry_at = $2, last_error = $3, next_retry_at_or_status = $4, \
+                     last_failed_at = COALESCE($2, last_failed_at), \
+                     provider_error = CASE WHEN $2 IS NULL THEN provider_error ELSE $3 END \
+                 WHERE failure_id = $5 AND status = 'retrying' AND attempt_count = $6",
+            )
+            .bind::<Text, _>(status.as_str())
+            .bind::<Nullable<BigInt>, _>(due)
+            .bind::<Nullable<Text>, _>(error)
+            .bind::<Text, _>(status_line)
+            .bind::<Text, _>(key)
+            .bind::<Int4, _>(i32::try_from(attempt).unwrap_or(i32::MAX))
+            .execute(conn)?;
+            Ok(affected != 0)
+        })
     }
 
     fn len(&self) -> Result<usize, UpdatesStorageError> {

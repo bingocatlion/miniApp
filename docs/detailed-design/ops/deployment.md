@@ -242,12 +242,14 @@ python3 scripts/test/im-staging-manifest-test.py
 
 宿主供应商凭据与设备令牌分别解密。开发环境可在独立进程配置 `KMS_BACKEND=local`、`KMS_LOCAL_KEY_FILE` 和 `KMS_PUSH_CREDENTIAL_WRAP_REF`。Auth 或控制台的凭据写入端须使用同一包装密钥和引用。预发和生产仍需注入已接入的非本地 `KmsEnvelope`。宿主凭据不可用时，独立派发器记录供应商不可用结果。
 
-独立网关使用 PostgreSQL 的租约处理设备端点 outbox。数据库连接在日常请求中以 `ab_im_app` 执行，在领取和确认事件的事务内切换身份。以下示例使用 `im_service_login` 代表实际网关登录。
+独立网关使用 PostgreSQL 的租约处理设备端点 outbox 和规范私聊推送重试。数据库连接在日常请求中以 `ab_im_app` 执行，在领取和确认事件的事务内切换身份。以下示例使用 `im_service_login` 代表实际网关登录。
 
 ```sql
 GRANT ab_im_app TO im_service_login;
 GRANT ab_im_worker TO im_service_login WITH INHERIT FALSE, SET TRUE;
 ```
+
+默认 Redis 部署可用 `EXTERNAL_PUSH_RETRY_WORKER_ENABLED=false` 暂停重试轮询。默认每 30 秒读取最多 100 条当前宿主的任务，最多重试 3 次。分别通过 `EXTERNAL_PUSH_RETRY_WORKER_INTERVAL_SECONDS`、`EXTERNAL_PUSH_RETRY_WORKER_BATCH_SIZE`、`EXTERNAL_PUSH_RETRY_WORKER_MAX_ATTEMPTS` 调整。首次等待由 `EXTERNAL_PUSH_RETRY_WORKER_BASE_BACKOFF_SECONDS` 控制，默认 60 秒。使用外部消息总线时由既有 broker 装配负责重试。
 
 两个副本从各自的 Pod UID 派生节点号。对每个 Pod 检查 `checks.im.status` 和 `checks.redis.status` 均为 `ok`。随后通过 Ingress 验证 `GET /v2/wire/keyset` 的离线签名和 `/ws/integrated` 的升级，再运行 G3 收发验收。 [独立镜像构建](../services/mp-im.md#独立可执行入口)
 

@@ -2,6 +2,11 @@
 
 use std::time::Duration;
 
+use super::external_push_failure_store::{
+    ExternalPushFailureRecord, ExternalPushFailureStatus, ExternalPushFailureStore,
+};
+use crate::updates::types::UpdatesStorageError;
+
 /// 外部 push 重试 worker 配置。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ExternalPushRetryWorkerConfig {
@@ -66,6 +71,31 @@ impl ExternalPushRetryWorkerConfig {
             ),
         }
     }
+}
+
+/// Returns the next due time using the bounded exponential schedule shared by both gateways.
+pub fn next_retry_at(now: i64, base_backoff_seconds: i64, attempt: u32) -> i64 {
+    let multiplier = 2_i64.pow(attempt.saturating_sub(1).min(10));
+    now.saturating_add(base_backoff_seconds.max(1).saturating_mul(multiplier))
+}
+
+/// Reclaims an expired lease and claims the next attempt through conditional updates.
+pub fn claim_due_retry(
+    store: &dyn ExternalPushFailureStore,
+    record: &ExternalPushFailureRecord,
+    now: i64,
+    lease_until: i64,
+) -> Result<Option<u32>, UpdatesStorageError> {
+    let key = record.failure_key();
+    if record.status == ExternalPushFailureStatus::Retrying
+        && !store.recover_expired_retrying(&key, record.attempt_count, now)?
+    {
+        return Ok(None);
+    }
+    let attempt = record.attempt_count.saturating_add(1);
+    Ok(store
+        .claim_retrying(&key, record.attempt_count, attempt, lease_until)?
+        .then_some(attempt))
 }
 
 fn env_bool(key: &str, default: bool) -> bool {

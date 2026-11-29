@@ -22,6 +22,8 @@ pub mod harmony;
 pub mod plain_dm;
 #[cfg(all(feature = "external-push", feature = "postgres"))]
 pub mod plain_dm_dispatch;
+#[cfg(feature = "gateway-bin")]
+pub mod plain_dm_retry;
 #[cfg(feature = "postgres")]
 pub mod postgres_endpoints;
 #[cfg(feature = "external-push")]

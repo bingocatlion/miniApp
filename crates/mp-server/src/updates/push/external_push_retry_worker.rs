@@ -14,6 +14,8 @@ use crate::updates::push::provider::{ExternalPushProvider, PushPayload, PushResu
 use crate::updates::push::{ExternalPushTokenResolver, ResolvedExternalPushTarget};
 use crate::updates::traits::push_delivery::PushDeliveryBridge;
 use crate::updates::types::UpdatesStorageError;
+use mp_im::push::external_push_failure_store::ExternalPushRetryOutcome;
+use mp_im::push::retry_config::{claim_due_retry, next_retry_at};
 
 pub use mp_im::push::retry_config::{
     ExternalPushRetryRuntimeConfig, ExternalPushRetryWorkerConfig,
@@ -177,45 +179,31 @@ impl ExternalPushRetryWorker {
         report: &mut ExternalPushRetryWorkerReport,
     ) -> Result<(), UpdatesStorageError> {
         let failure_key = record.failure_key();
-        if record.status == crate::updates::push::ExternalPushFailureStatus::Retrying
-            && !self.store.recover_expired_retrying(
-                &failure_key,
-                record.attempt_count,
-                now_unix_seconds,
-            )?
-        {
-            return Ok(());
-        }
-        let attempt = record.attempt_count.saturating_add(1);
-        let lease_until =
-            next_retry_at(now_unix_seconds, self.config.base_backoff_seconds, attempt);
+        let lease_until = next_retry_at(
+            now_unix_seconds,
+            self.config.base_backoff_seconds,
+            record.attempt_count.saturating_add(1),
+        );
 
-        if !self
-            .store
-            .claim_retrying(&failure_key, record.attempt_count, attempt, lease_until)?
-        {
+        let Some(attempt) =
+            claim_due_retry(self.store.as_ref(), &record, now_unix_seconds, lease_until)?
+        else {
             return Ok(());
-        }
+        };
         report.retrying += 1;
 
         if attempt > self.config.max_attempts {
-            self.store
-                .mark_terminal(&failure_key, "retry_attempts_exhausted")?;
-            report.terminal += 1;
+            self.settle_terminal(&failure_key, attempt, "retry_attempts_exhausted", report)?;
             return Ok(());
         }
 
         let Some(device_id) = record.device_id else {
-            self.store
-                .mark_terminal(&failure_key, "missing_device_id")?;
-            report.terminal += 1;
+            self.settle_terminal(&failure_key, attempt, "missing_device_id", report)?;
             return Ok(());
         };
 
         let Some((payload, tenant)) = self.retry_payload(&record).await? else {
-            self.store
-                .mark_terminal(&failure_key, "no_unread_im_message")?;
-            report.terminal += 1;
+            self.settle_terminal(&failure_key, attempt, "no_unread_im_message", report)?;
             return Ok(());
         };
         let endpoint_candidates = visible_endpoints(
@@ -245,9 +233,7 @@ impl ExternalPushRetryWorker {
                     && record.endpoint_identity.is_some()
                     && provider_endpoint_exists
                 {
-                    self.store
-                        .mark_terminal(&failure_key, "stale_endpoint_identity")?;
-                    report.terminal += 1;
+                    self.settle_terminal(&failure_key, attempt, "stale_endpoint_identity", report)?;
                     return Ok(());
                 }
                 target
@@ -264,20 +250,18 @@ impl ExternalPushRetryWorker {
         let Some(target) =
             target.filter(|target| tenant.is_none_or(|tenant| target.tenant_id() == tenant))
         else {
-            self.store
-                .mark_terminal(&failure_key, "missing_device_token")?;
-            report.terminal += 1;
-            report.missing_token += 1;
+            if self.settle_terminal(&failure_key, attempt, "missing_device_token", report)? {
+                report.missing_token += 1;
+            }
             return Ok(());
         };
 
         let Some(provider) =
             select_provider(&self.providers, record.provider.as_str(), target.provider())
         else {
-            self.store
-                .mark_terminal(&failure_key, "missing_available_provider")?;
-            report.terminal += 1;
-            report.missing_provider += 1;
+            if self.settle_terminal(&failure_key, attempt, "missing_available_provider", report)? {
+                report.missing_provider += 1;
+            }
             return Ok(());
         };
 
@@ -287,8 +271,7 @@ impl ExternalPushRetryWorker {
                 .await
             {
                 Ok(Some(online)) if online.contains(&device_id) => {
-                    self.store.mark_terminal(&failure_key, "device_online")?;
-                    report.terminal += 1;
+                    self.settle_terminal(&failure_key, attempt, "device_online", report)?;
                     tracing::debug!(
                         app_id = record.app_id,
                         "skipped IM push retry for an online device"
@@ -311,37 +294,54 @@ impl ExternalPushRetryWorker {
 
         match target.send(provider.as_ref(), &payload).await {
             PushResult::Sent => {
-                self.store.mark_succeeded(&failure_key)?;
-                report.succeeded += 1;
+                if self.store.settle_attempt(
+                    &failure_key,
+                    attempt,
+                    ExternalPushRetryOutcome::Succeeded,
+                )? {
+                    report.succeeded += 1;
+                }
             }
             PushResult::InvalidToken => {
                 target
                     .remove_invalid(self.token_resolver.as_ref())
                     .await
                     .map_err(|error| UpdatesStorageError::Unavailable(error.to_string()))?;
-                self.store
-                    .mark_terminal(&failure_key, "invalid_device_token")?;
-                report.terminal += 1;
+                self.settle_terminal(&failure_key, attempt, "invalid_device_token", report)?;
             }
             PushResult::CredentialRejected => {
-                self.store
-                    .mark_terminal(&failure_key, "credential_rejected")?;
-                if let Some(metrics) = &self.metrics {
-                    metrics.record_push_credential_invalid(target.provider());
+                if self.settle_terminal(&failure_key, attempt, "credential_rejected", report)? {
+                    if let Some(metrics) = &self.metrics {
+                        metrics.record_push_credential_invalid(target.provider());
+                    }
                 }
-                report.terminal += 1;
             }
             PushResult::Transient(error) => {
                 self.retry_transient(&failure_key, attempt, now_unix_seconds, &error, report)?;
             }
             PushResult::Unavailable(_) => {
-                self.store
-                    .mark_terminal(&failure_key, "provider_unavailable")?;
-                report.terminal += 1;
+                self.settle_terminal(&failure_key, attempt, "provider_unavailable", report)?;
             }
         }
 
         Ok(())
+    }
+
+    /// Counts only terminal outcomes recorded by the current lease owner.
+    fn settle_terminal(
+        &self,
+        failure_key: &str,
+        attempt: u32,
+        reason: &str,
+        report: &mut ExternalPushRetryWorkerReport,
+    ) -> Result<bool, UpdatesStorageError> {
+        let settled = self.store.settle_attempt(
+            failure_key,
+            attempt,
+            ExternalPushRetryOutcome::Terminal(reason),
+        )?;
+        report.terminal += usize::from(settled);
+        Ok(settled)
     }
 
     /// Applies the same bounded backoff to a supplier failure or an inconclusive presence check.
@@ -354,18 +354,19 @@ impl ExternalPushRetryWorker {
         report: &mut ExternalPushRetryWorkerReport,
     ) -> Result<(), UpdatesStorageError> {
         if attempt >= self.config.max_attempts {
-            self.store
-                .mark_terminal(failure_key, "retry_attempts_exhausted")?;
-            report.terminal += 1;
+            self.settle_terminal(failure_key, attempt, "retry_attempts_exhausted", report)?;
         } else {
             let due = next_retry_at(
                 now_unix_seconds,
                 self.config.base_backoff_seconds,
                 attempt.saturating_add(1),
             );
-            self.store
-                .reschedule_pending(failure_key, attempt, due, error)?;
-            report.rescheduled += 1;
+            let settled = self.store.settle_attempt(
+                failure_key,
+                attempt,
+                ExternalPushRetryOutcome::Pending { due, error },
+            )?;
+            report.rescheduled += usize::from(settled);
         }
         Ok(())
     }
@@ -429,12 +430,6 @@ fn select_provider(
                 && (provider.name() == stored_provider || provider.name() == platform_name)
         })
         .cloned()
-}
-
-fn next_retry_at(now_unix_seconds: i64, base_backoff_seconds: i64, attempt: u32) -> i64 {
-    let exponent = attempt.saturating_sub(1).min(10);
-    let multiplier = 2_i64.saturating_pow(exponent);
-    now_unix_seconds.saturating_add(base_backoff_seconds.max(1).saturating_mul(multiplier))
 }
 
 fn retry_payload_data(

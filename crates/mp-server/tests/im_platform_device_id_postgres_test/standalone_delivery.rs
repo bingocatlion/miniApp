@@ -1,6 +1,6 @@
 //! End-to-end contract across the deployed Auth and Wire2 executables.
 
-use super::{discover, prepare_tls, wire2_socket, Node};
+use super::{discover, prepare_tls, wire2_socket, Node, NodeOptions};
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use diesel::{
     connection::SimpleConnection,
@@ -32,8 +32,14 @@ use mp_im::push::{
         DeviceTokenEndpoint, DeviceTokenEndpointKey, DeviceTokenEndpointOutboxStatus,
         DeviceTokenEndpointOwnerScope, DeviceTokenOwnerRelation, RegisterDeviceTokenEndpoint,
     },
+    external_push_failure_store::{
+        ExternalPushEndpointIdentity, ExternalPushFailureRecord, ExternalPushFailureStore,
+        ExternalPushRetryOutcome,
+    },
+    plain_dm::retry_event_id,
     postgres_endpoints::PostgresDeviceTokenEndpoints,
 };
+use mp_im::updates::{backends::diesel_unified_backend::DieselUpdatesBackend, types::PushType};
 use mp_infra::cache::{CacheClient, CacheKeyspace};
 use mp_kernel::ids::{OpaqueToken, PublicIdKind, TokenPrefix};
 use mp_server::oauth_revocation::{OAuthRevocationWorker, IM_REVOCATION_CHANNEL};
@@ -328,6 +334,37 @@ async fn wait_for_endpoint_events(
             events.len()
         );
         tokio::time::sleep(Duration::from_millis(40)).await;
+    }
+}
+
+/// Reads one durable retry until the independently deployed worker settles it.
+async fn wait_for_retry_status(db: &mut PgConnection, key: &str, expected: &str) -> i32 {
+    #[derive(diesel::QueryableByName)]
+    struct RetryRow {
+        #[diesel(sql_type = diesel::sql_types::Text)]
+        next_retry_at_or_status: String,
+        #[diesel(sql_type = diesel::sql_types::Integer)]
+        attempt_count: i32,
+    }
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(6);
+    loop {
+        let row = diesel::sql_query(
+            "SELECT next_retry_at_or_status, attempt_count
+             FROM ab_im.external_push_failures WHERE failure_id = $1",
+        )
+        .bind::<diesel::sql_types::Text, _>(key)
+        .get_result::<RetryRow>(db)
+        .unwrap();
+        if row.next_retry_at_or_status == expected {
+            return row.attempt_count;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "expected {expected}, actual {} after {} attempts",
+            row.next_retry_at_or_status,
+            row.attempt_count
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
     }
 }
 
@@ -637,7 +674,7 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
     .run();
     let vault_handle = vault_server.handle();
     actix_web::rt::spawn(vault_server);
-    let start = |seed| {
+    let start = |seed, retry_enabled| {
         Node::start(
             &binary,
             directory.path(),
@@ -647,11 +684,14 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
             &hosts,
             seed,
             &root,
-            (seed == 0x83).then_some(vault_origin.as_str()),
+            NodeOptions {
+                vault: (seed == 0x83).then_some(vault_origin.as_str()),
+                retry_enabled,
+            },
         )
     };
-    let mut left = start(0x81);
-    let mut right = start(0x83);
+    let mut left = start(0x81, false);
+    let mut right = start(0x83, false);
     left.wait_ready(&https).await;
     right.wait_ready(&https).await;
     let left_key = discover(&https, &left, &root.verifying_key()).await;
@@ -1057,6 +1097,131 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
     let retained = endpoints.list_for_owner(&ownership).await.unwrap();
     assert_eq!(retained.len(), 1);
     assert_eq!(Some(retained[0].version), replacement.endpoint_version);
+    let online = probe_peer_presence(&cache, APP_ID, receiver_id, 1).await;
+    assert!(online
+        .values()
+        .any(|devices| devices.contains(&receiver_device)));
+    let retry_store = DieselUpdatesBackend::new(
+        Pool::builder()
+            .max_size(1)
+            .build(ConnectionManager::new(gateway_db.clone()))
+            .unwrap(),
+        Duration::from_secs(60),
+    );
+    let now = chrono::Utc::now().timestamp();
+    let mut retry = ExternalPushFailureRecord::terminal(
+        APP_ID,
+        receiver_id,
+        vec![receiver_device],
+        Some(receiver_device),
+        PushType::PtsUpdate,
+        "fcm",
+        "fixture HTTP 503",
+        now - 2,
+        "transient",
+    );
+    retry.endpoint_identity = Some(ExternalPushEndpointIdentity::new(
+        retained[0].key.clone(),
+        retained[0].version,
+    ));
+    let queued = retry
+        .clone()
+        .schedule_retry(retry_event_id(local.pts + 1), now - 2);
+    let key = queued.failure_key();
+    retry_store.enqueue_retry(queued).unwrap();
+    assert!(retry_store.claim_retrying(&key, 0, 1, now - 1).unwrap());
+
+    let legacy = retry
+        .clone()
+        .schedule_retry("legacy-msg-503".into(), now - 20);
+    let legacy_key = legacy.failure_key();
+    retry_store.enqueue_retry(legacy).unwrap();
+    let other = ExternalPushFailureRecord {
+        app_id: other_app,
+        endpoint_identity: Some(ExternalPushEndpointIdentity::new(
+            other_key.clone(),
+            other_endpoint.version,
+        )),
+        ..retry.clone()
+    }
+    .schedule_retry(retry_event_id(local.pts + 1), now - 20);
+    let other_retry_key = other.failure_key();
+    retry_store.enqueue_retry(other).unwrap();
+
+    let stale = ExternalPushFailureRecord {
+        endpoint_identity: Some(ExternalPushEndpointIdentity::new(
+            retained[0].key.clone(),
+            registration.endpoint_version.unwrap(),
+        )),
+        ..retry
+    }
+    .schedule_retry(retry_event_id(local.pts + 2), now);
+    let stale_key = stale.failure_key();
+    retry_store.enqueue_retry(stale).unwrap();
+    let mut restarted = start(0x83, true);
+    restarted.wait_ready(&https).await;
+    assert_eq!(
+        wait_for_retry_status(&mut db, &key, "terminal:device_online").await,
+        2
+    );
+    assert_eq!(
+        wait_for_retry_status(&mut db, &stale_key, "terminal:stale_endpoint_identity").await,
+        1
+    );
+    restarted.stop().await;
+    for key in [&legacy_key, &other_retry_key] {
+        assert_eq!(
+            wait_for_retry_status(&mut db, key, &format!("pending:{}", now - 20)).await,
+            0
+        );
+    }
+    assert!(!retry_store
+        .settle_attempt(&key, 1, ExternalPushRetryOutcome::Succeeded)
+        .unwrap());
+    assert_eq!(
+        wait_for_retry_status(&mut db, &key, "terminal:device_online").await,
+        2
+    );
+    // Simulate two lease owners finishing out of order while the new lease is still active.
+    assert!(retry_store
+        .claim_retrying(&legacy_key, 0, 1, now - 1)
+        .unwrap());
+    assert!(retry_store
+        .recover_expired_retrying(&legacy_key, 1, now)
+        .unwrap());
+    assert!(retry_store
+        .claim_retrying(&legacy_key, 1, 2, now + 60)
+        .unwrap());
+    assert!(!retry_store
+        .settle_attempt(&legacy_key, 1, ExternalPushRetryOutcome::Succeeded)
+        .unwrap());
+    let due = now + 240;
+    assert!(retry_store
+        .settle_attempt(
+            &legacy_key,
+            2,
+            ExternalPushRetryOutcome::Pending {
+                due,
+                error: "fixture HTTP 503"
+            },
+        )
+        .unwrap());
+    assert_eq!(
+        wait_for_retry_status(&mut db, &legacy_key, &format!("pending:{due}")).await,
+        2
+    );
+    assert!(retry_store
+        .claim_retrying(&legacy_key, 2, 3, due + 60)
+        .unwrap());
+    assert!(retry_store
+        .settle_attempt(&legacy_key, 3, ExternalPushRetryOutcome::Succeeded)
+        .unwrap());
+    assert_eq!(
+        wait_for_retry_status(&mut db, &legacy_key, "succeeded").await,
+        3
+    );
+    println!("STANDALONE_OFFLINE_RETRY_PASS recovered=1 online=1 stale=1 untouched=2");
+
     let logout: AccountUnregisterDeviceResponse = rpc(
         &mut resumed_socket,
         &resume_wire,

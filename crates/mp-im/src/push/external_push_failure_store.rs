@@ -183,6 +183,17 @@ fn build_failure_id(
     )
 }
 
+/// Reserved event namespace for persisted v2 private-message notifications.
+#[cfg(any(feature = "external-push", feature = "postgres"))]
+pub(crate) const CANONICAL_DM_RETRY_PREFIX: &str = "v2-dm:pts:";
+
+/// State to persist when the worker finishes one claimed attempt.
+pub enum ExternalPushRetryOutcome<'a> {
+    Succeeded,
+    Terminal(&'a str),
+    Pending { due: i64, error: &'a str },
+}
+
 /// 外部推送失败记录存储 trait。
 pub trait ExternalPushFailureStore: Send + Sync + std::fmt::Debug {
     /// 该 store 的 `claim_retrying(...)` 是否具备可用于多 worker 的原子 CAS 语义。
@@ -239,6 +250,24 @@ pub trait ExternalPushFailureStore: Send + Sync + std::fmt::Debug {
     ) -> Result<(), UpdatesStorageError>;
     fn mark_succeeded(&self, failure_key: &str) -> Result<(), UpdatesStorageError>;
     fn mark_terminal(&self, failure_key: &str, reason: &str) -> Result<(), UpdatesStorageError>;
+
+    /// Persists the result of a claimed attempt. Stores with lease fencing override this.
+    fn settle_attempt(
+        &self,
+        key: &str,
+        attempt: u32,
+        outcome: ExternalPushRetryOutcome<'_>,
+    ) -> Result<bool, UpdatesStorageError> {
+        match outcome {
+            ExternalPushRetryOutcome::Succeeded => self.mark_succeeded(key)?,
+            ExternalPushRetryOutcome::Terminal(reason) => self.mark_terminal(key, reason)?,
+            ExternalPushRetryOutcome::Pending { due, error } => {
+                self.reschedule_pending(key, attempt, due, error)?;
+            }
+        }
+        Ok(true)
+    }
+
     fn len(&self) -> Result<usize, UpdatesStorageError>;
     fn is_empty(&self) -> Result<bool, UpdatesStorageError> {
         Ok(self.len()? == 0)
