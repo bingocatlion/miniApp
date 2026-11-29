@@ -148,7 +148,7 @@ impl ImHost {
                     ),
                 ) as Arc<dyn crate::updates::push::provider::CredentialSource>
             });
-            self.gateway = runtime::bootstrap_im(
+            let gateway = runtime::bootstrap_im(
                 _launch.database,
                 _launch.bind.0,
                 _launch.bind.1,
@@ -160,8 +160,8 @@ impl ImHost {
                 #[cfg(feature = "diesel-backend")]
                 push_credentials,
             )
-            .await
-            .map(Arc::new);
+            .await?;
+            self.gateway = Some(Arc::new(gateway));
         }
         Ok(())
     }
@@ -273,7 +273,7 @@ impl ImHost {
             _cfg.app_data(web::Data::new(gateway.connection_manager.clone()))
                 .app_data(web::Data::new(gateway.msg_auth_service.clone()))
                 .app_data(web::Data::new(gateway.integrated_messaging.clone()));
-            if let Some(cluster) = &gateway.cluster_runtime {
+            if let Some(cluster) = gateway.cluster() {
                 _cfg.app_data(web::Data::new(cluster.clone()));
             }
             runtime::configure_routes(_cfg);

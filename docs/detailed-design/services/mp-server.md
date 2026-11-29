@@ -312,7 +312,7 @@ async fn receive_hint(bus: &MqClient, apply: impl FnOnce(&[u8]) -> bool) -> MqRe
 
 1. SIGINT / SIGTERM → `ready=false`（`/ready` 立即 503，LB 摘流）；等待 `SHUTDOWN_DRAIN_SECS`（默认 5s）。
 2. `cancel` 所有 worker（§8 第 5 步）。运行中的 tick 最多等待 25 秒，剩余时间释放租约。整个 worker 阶段最多 30 秒。数据库无法在期限内删除租约时，由租约 TTL 兜底。
-3. `ImHost::stop()` 停止兼容 IM 协议服务，并注销当前 Redis 集群节点。
+3. `ImHost::stop()` 通过 `mp_im::stop` 停止兼容 IM 协议服务，并注销当前 Redis 集群节点。协议停止报错时仍执行节点注销。
 4. `server.stop(graceful=true)` 等待在途请求，上限 15s [搬]。
 5. `ImHost::drain_socket_cleanup()` 等待 HTTP 结束后的断连清理与恢复快照。释放 Redis 连接，flush tracing，正常退出。
 

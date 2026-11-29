@@ -35,6 +35,8 @@
 
 独立 IM 网关是由 `mp-im` 运行时组成的可执行产物和镜像。生产依赖图排除 `mp-server`，平台服务通过适配器提供 JWT 授权、租户与应用映射、证书和推送凭据。首个版本继续使用当前 PostgreSQL IM 迁移、Redis 集群和 Auth 签发接口。网关保持 8081、WSS 与现有就绪检查，`MP_ROLE=im` 在迁移期间继续可用。
 
+`mp_im::start` 管理可选的集群注册后再运行网关启动适配器。`mp_im::stop` 等待停止适配器并注销节点。启动错误、取消或停止错误均触发节点回收，重复停止共用同一次注销。PostgreSQL、平台身份、HTTP 服务及各自后台任务由宿主适配器注入。
+
 独立镜像在 Linux 构建和验收。测试 Auth 在宿主机运行，网关用同一个镜像 ID 启动两个副本，以镜像默认的非 root 身份读取只读挂载的测试文件。真实 PostgreSQL 与 Redis 让换节点后的恢复、PTS 补齐和跨节点 P2P 通知经过生产可执行入口。验收成功后以相同镜像 ID 生成供后续发布的归档。
 
 预发可通过 `KMS_BACKEND=vault` 使用 Vault Transit。平台写入的宿主推送凭据和独立网关读取的凭据使用同一个 `vault:<key>` 引用，Vault 密钥及版本由 Vault 保存。KMS 验证绑定引用的附加认证数据，使用 HTTPS 并禁止重定向。独立网关只需该推送密钥的解密权限，设备令牌 KV 密钥与 Transit 权限分别配置。Auth 设备证书签名以 `vault:<key>#<version>` 固定 Ed25519 公钥版本，启动时读取公钥，每次签发请求同一版本。 [Vault Transit 接口](https://developer.hashicorp.com/vault/api-docs/secret/transit)

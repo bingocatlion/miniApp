@@ -425,7 +425,7 @@ async fn serve(settings: Settings, pool: PgPool) -> io::Result<()> {
         None => server.bind(bind)?,
     };
     let node_id = settings.node_id;
-    let cluster = tokio::task::spawn_blocking(move || {
+    let cluster = move || {
         ClusterRuntime::start(
             node_id,
             address,
@@ -433,9 +433,12 @@ async fn serve(settings: Settings, pool: PgPool) -> io::Result<()> {
             updates.heartbeat_interval_seconds,
             updates.heartbeat_timeout_multiplier,
         )
+    };
+    let (runtime, revocations) = mp_im::start(Some(cluster), async |_| {
+        Ok(gateway.start_platform_revocations(authority.clone(), Some(settings.cache)))
     })
-    .await
-    .map_err(|_| io::Error::other("IM cluster startup failed"))?;
+    .await?;
+    let cluster = runtime.cluster().expect("standalone IM uses a cluster");
     let (worker_shutdown, _) = tokio::sync::broadcast::channel(1);
     let mailbox_hosts = settings
         .hosts
@@ -577,31 +580,31 @@ async fn serve(settings: Settings, pool: PgPool) -> io::Result<()> {
     } else {
         tracing::info!("IM endpoint outbox uses the configured broker dispatcher");
     }
-    let revocations = gateway.start_platform_revocations(authority, Some(settings.cache));
     tracing::info!(node_id, port = settings.bind_port, "IM gateway listening");
     let result = server.run().await;
-    if let Some(offline) = offline {
-        offline.abort();
-    }
-    drop(worker_shutdown);
-    drop(revocations);
-    if !gateway.drain(Duration::from_secs(5)).await {
-        tracing::warn!(node_id, "IM connection cleanup deadline elapsed");
-    }
-    let shutdown_deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    for (worker, mut task) in background {
-        match tokio::time::timeout_at(shutdown_deadline, &mut task).await {
-            Err(_) => {
-                task.abort();
-                tracing::warn!(worker, "IM worker shutdown deadline elapsed");
-            }
-            Ok(Err(error)) => tracing::warn!(worker, %error, "IM worker task failed"),
-            Ok(Ok(())) => {}
+    mp_im::stop(&runtime, async {
+        if let Some(offline) = offline {
+            offline.abort();
         }
-    }
-    tokio::task::spawn_blocking(move || cluster.stop())
-        .await
-        .map_err(|_| io::Error::other("IM cluster shutdown failed"))?;
+        drop(worker_shutdown);
+        drop(revocations);
+        if !gateway.drain(Duration::from_secs(5)).await {
+            tracing::warn!(node_id, "IM connection cleanup deadline elapsed");
+        }
+        let shutdown_deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        for (worker, mut task) in background {
+            match tokio::time::timeout_at(shutdown_deadline, &mut task).await {
+                Err(_) => {
+                    task.abort();
+                    tracing::warn!(worker, "IM worker shutdown deadline elapsed");
+                }
+                Ok(Err(error)) => tracing::warn!(worker, %error, "IM worker task failed"),
+                Ok(Ok(())) => {}
+            }
+        }
+        Ok(())
+    })
+    .await?;
     result
 }
 

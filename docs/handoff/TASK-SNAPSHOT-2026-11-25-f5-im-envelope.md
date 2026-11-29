@@ -1610,3 +1610,9 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 默认构建通过 6 项 3800 与路由回归，生产依赖树排除 `mp-im` 和协议 crate。启用 IM、Redis 和 NATS 时通过 6 项路径与鉴权合同、4 项 PostgreSQL 就绪合同。两个兼容网关在 SIGTERM 后分别验证 Redis 节点注销。
 - 独立 Auth 与双 WSS 网关用文件 KMS 和 TLS Vault 完成实库复验。Vault 并行测试曾有一次 Redis 撤销回执超时，串行重跑验证到回执及加密关闭。Scylla feature 组合通过编译检查。
 - F5 为 44/59。兼容装配已集中到一个平台入口，`mp-im` 共享生命周期和剩余宿主适配继续跟踪。 [装配与关停说明](../detailed-design/services/mp-server.md#10-优雅关停)
+
+### 2026-11-30 · IM 共享启停接口
+
+- `mp_im::start / stop` 已接入兼容与独立入口，管理 Redis 或内存集群节点的登记、启动回滚、取消回收和幂等注销。两种入口保留各自的 HTTP、协议和套接字收尾顺序。
+- 独立网关套件 638 项通过。默认路由 6 项、启用 IM 的兼容合同 10 项与独立网关设备会话、用户令牌两个真实进程合同通过，验证 SIGTERM 后各自注销 Redis 节点。独立 Auth 与双 WSS 复验跨节点收发和五条 PTS 补齐。
+- F5 任务 1.2 已闭环，整体 45/59，剩余 14 项。剩余宿主适配、镜像与预发验收继续跟踪。 [验证记录](../bugfix/BugFix-20261130-im-runtime-lifecycle.md)

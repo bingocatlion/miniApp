@@ -48,7 +48,7 @@ pub struct ImRuntime {
     pub connection_manager: Arc<ConnectionManager>,
     pub msg_auth_service: Arc<MessageAuthService>,
     pub integrated_messaging: Arc<IntegratedMessagingService>,
-    pub cluster_runtime: Option<Arc<ClusterRuntime>>,
+    lifecycle: mp_im::Runtime,
 }
 
 /// Protocol user-id allocator for `UserService` (former `main.rs` 411–438).
@@ -76,8 +76,7 @@ pub async fn user_id_allocator(db_manager: &DatabaseManager) -> Option<Arc<dyn U
     }
 }
 
-/// Start the IM runtime (former `main.rs` 501–635). Exits the process when the integrated messaging
-/// service cannot start, as before.
+/// Assembles platform services, then starts the shared IM lifecycle.
 pub async fn bootstrap_im(
     db_manager: DatabaseManager,
     host: &str,
@@ -91,7 +90,7 @@ pub async fn bootstrap_im(
     #[cfg(feature = "diesel-backend")] push_credentials: Option<
         Arc<dyn crate::updates::push::provider::CredentialSource>,
     >,
-) -> Option<ImRuntime> {
+) -> std::io::Result<ImRuntime> {
     #[cfg(all(feature = "diesel-backend", feature = "redis-cache"))]
     let platform_auth = platform_session_authenticator.is_some();
     let updates_config = crate::updates::config::UpdatesConfig::from_env();
@@ -175,53 +174,59 @@ pub async fn bootstrap_im(
             .protocol_server()
             .updates_manager()
             .uses_nats_event_bus();
-    let cluster_runtime = if updates_config.cluster_total_shards > 1 || nats_needs_shared_presence {
-        Some(Arc::new(ClusterRuntime::start_configured(
-            updates_config.cluster_node_id,
-            format!("http://{}:{}", host, port),
-            updates_config.cluster_total_shards as u32,
-            updates_config.heartbeat_interval_seconds,
-            updates_config.heartbeat_timeout_multiplier,
-            #[cfg(feature = "redis-cache")]
-            crate::config::redis_cache_keyspace,
-        )))
-    } else {
-        None
-    };
-    if let Some(runtime) = &cluster_runtime {
-        log::info!(
-            "Cluster runtime enabled: node_id={} total_shards={}",
-            runtime.local_node_id,
-            updates_config.cluster_total_shards
-        );
-    }
+    let address = format!("http://{host}:{port}");
+    let cluster = (updates_config.cluster_total_shards > 1 || nats_needs_shared_presence)
+        .then_some(move || {
+            ClusterRuntime::start_configured(
+                updates_config.cluster_node_id,
+                address,
+                updates_config.cluster_total_shards as u32,
+                updates_config.heartbeat_interval_seconds,
+                updates_config.heartbeat_timeout_multiplier,
+                #[cfg(feature = "redis-cache")]
+                crate::config::redis_cache_keyspace,
+            )
+        });
 
-    #[cfg(feature = "redis-cache")]
-    if let Some(cache) = im_redis_cache() {
-        let server = integrated_messaging.protocol_server();
-        #[cfg(feature = "diesel-backend")]
-        if platform_auth {
-            server.set_platform_revocation_cache(cache.clone());
+    let (lifecycle, ()) = mp_im::start(cluster, async |cluster| {
+        if let Some(cluster) = &cluster {
+            log::info!(
+                "Cluster runtime enabled: node_id={} total_shards={}",
+                cluster.local_node_id,
+                updates_config.cluster_total_shards
+            );
         }
-        if let Some(cluster) = cluster_runtime.as_ref() {
-            server.set_redis_cluster_push(cluster.local_node_id, cache, cluster.registry.clone());
+
+        #[cfg(feature = "redis-cache")]
+        if let Some(cache) = im_redis_cache() {
+            let server = integrated_messaging.protocol_server();
+            #[cfg(feature = "diesel-backend")]
+            if platform_auth {
+                server.set_platform_revocation_cache(cache.clone());
+            }
+            if let Some(cluster) = &cluster {
+                server.set_redis_cluster_push(
+                    cluster.local_node_id,
+                    cache,
+                    cluster.registry.clone(),
+                );
+            }
+        } else if cluster.is_some() {
+            log::warn!("IM cluster push Redis configuration is unavailable");
         }
-    } else if cluster_runtime.is_some() {
-        log::warn!("IM cluster push Redis configuration is unavailable");
-    }
 
-    // Start the integrated messaging service
-    if let Err(e) = integrated_messaging.start().await {
-        log::error!("Failed to start integrated messaging service: {}", e);
-        std::process::exit(1);
-    }
-    log::info!("Integrated messaging service started successfully");
+        integrated_messaging.start().await.map_err(|error| {
+            log::error!("Failed to start integrated messaging service: {error}");
+            std::io::Error::other("IM protocol startup failed")
+        })
+    })
+    .await?;
 
-    Some(ImRuntime {
+    Ok(ImRuntime {
         connection_manager,
         msg_auth_service,
         integrated_messaging,
-        cluster_runtime,
+        lifecycle,
     })
 }
 
@@ -244,6 +249,11 @@ pub fn configure_routes(cfg: &mut web::ServiceConfig) {
 }
 
 impl ImRuntime {
+    /// Returns shared cluster state for the platform's HTTP handlers.
+    pub fn cluster(&self) -> Option<&Arc<ClusterRuntime>> {
+        self.lifecycle.cluster()
+    }
+
     /// Lets the protocol executor finish socket detachments after Actix drains its workers.
     pub async fn drain_socket_cleanup(&self) {
         let protocol = self.integrated_messaging.protocol_server();
@@ -257,14 +267,15 @@ impl ImRuntime {
 
     /// IM part of the graceful shutdown (former `main.rs` 862–870).
     pub async fn shutdown(&self) {
-        log::info!("Shutting down integrated messaging service...");
-        if let Err(e) = self.integrated_messaging.stop().await {
-            log::error!("Error stopping integrated messaging service: {}", e);
-        }
-
-        if let Some(runtime) = &self.cluster_runtime {
-            log::info!("Shutting down cluster runtime...");
-            runtime.stop();
+        let stop_protocol = async {
+            log::info!("Shutting down integrated messaging service...");
+            self.integrated_messaging
+                .stop()
+                .await
+                .map_err(|error| std::io::Error::other(error.to_string()))
+        };
+        if let Err(error) = mp_im::stop(&self.lifecycle, stop_protocol).await {
+            log::error!("Error stopping IM services: {error}");
         }
     }
 }

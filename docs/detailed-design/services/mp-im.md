@@ -80,6 +80,10 @@ let online = presence.online_devices(&cluster.registry, app_id, user_id).await?;
 
 ### 独立可执行入口
 
+独立网关和平台兼容入口使用 `mp_im::start` 和 `mp_im::stop` 管理 IM 生命周期。宿主可传入建群函数和启动 future。注册集群节点后执行启动 future，并把集群句柄交给路由与任务装配。启动失败时等待节点注销并返回原始错误。启动取消时安排注销。单节点宿主可以省略集群。
+
+`mp_im::stop` 先等待宿主停止服务，再注销当前节点。停止服务返回错误时仍执行注销。集群注册与注销使用阻塞执行池，并发或重复停止只会注销一次。宿主继续掌握 HTTP 接受连接、后台任务和套接字清理的顺序。独立入口在 HTTP 结束后停止后台任务并收尾套接字。兼容入口先停止协议服务和集群，再让 HTTP 工作者退出并等待断连快照。 [独立入口示例](../../../crates/mp-im/src/bin/mp-im-gateway.rs) [平台入口示例](../../../crates/mp-server/src/im_bootstrap/runtime.rs)
+
 ```sh
 cargo build --locked --release -p mp-im --features gateway-bin --bin mp-im-gateway
 docker build -f deploy/staging/im/Dockerfile -t mp-im-gateway:local .

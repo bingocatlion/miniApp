@@ -404,3 +404,4 @@
 | 2026-11-30 | BF-20261130-12 | 独立 IM 网关缺少 P2P 离线邮箱 | Wire2 / PostgreSQL | 邮箱仓储和过期清理只装配在兼容入口 | 双 WSS 实测跨节点密文、设备重连、重复确认及宿主范围清理 | [详情](docs/bugfix/BugFix-20261130-standalone-im-p2p-mailbox.md) |
 | 2026-11-30 | BF-20261130-13 | 独立 IM 网关缺少 P2P 通话信令 | Wire2 / Redis / PostgreSQL | 通话状态仓储与回执转发只装配在兼容入口 | 双网关验证邀请、应答、ICE、离线邀请和挂断恢复 | [详情](docs/bugfix/BugFix-20261130-standalone-im-p2p-call-signaling.md) |
 | 2026-11-30 | BF-20261130-14 | 独立 IM 网关漏发 P2P 吊销通知 | Wire2 / PostgreSQL | 证书扫描和事件订阅只装配在兼容入口 | 双网关验证换钥、旧证明拒绝、按宿主清理和在线通知 | [详情](docs/bugfix/BugFix-20261130-standalone-im-p2p-peer-revocation.md) |
+| 2026-11-30 | BF-20261130-15 | IM 启动取消或服务停止报错后留下集群登记 | IM 集群生命周期 | 节点登记缺少负责回滚和失败清理的共享句柄 | 取消启动、停止报错、重复停止和真实 Redis 双副本注销 | [详情](docs/bugfix/BugFix-20261130-im-runtime-lifecycle.md) |
