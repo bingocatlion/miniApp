@@ -2448,15 +2448,15 @@ interface SdkClient {
     [Async, Throws=SdkError]
     void initialize_with_options(record<string, string>? options);
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void set_update_listener(SdkUpdateListener? listener);
 
     // Pending queue management
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     string get_pending_requests_json();
 
 // @feature(p2p) begin
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     P2pMailboxSyncSummary sync_p2p_mailbox_once(
         i64 account_id,
         i64 device_id,
@@ -2465,19 +2465,19 @@ interface SdkClient {
     );
 // @feature(p2p) end
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void trigger_updates_sync_once();
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     u64 pending_request_count();
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     u32 retry_all_failed_requests();
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void retry_failed_request(i64 local_request_id);
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void cancel_failed_request(i64 local_request_id);
     
     // Component access
@@ -2576,26 +2576,26 @@ interface SdkClient {
     [Throws=SdkError]
     record<string, string> get_diagnostics();
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     sequence<FileRuntimeDiagnostic> drain_file_runtime_diagnostics();
     
     [Async, Throws=SdkError]
     void run_health_check();
 
     // App KV operations
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void kv_set(string key, bytes value);
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     bytes? kv_get(string key);
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void kv_set_ttl(string key, u64 ttl_secs);
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void kv_set_with_ttl(string key, bytes value, u64 ttl_secs);
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void kv_delete(string key);
     
     // Statistics and monitoring

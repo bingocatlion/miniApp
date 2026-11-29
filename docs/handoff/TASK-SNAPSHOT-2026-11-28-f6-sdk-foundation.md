@@ -799,3 +799,8 @@
 
 - 配置、统计、功能开关、事件订阅、缓存清理和备份使用异步入口。用临时文件验证导出与恢复，检查缓存统计和清理只处理 SDK 文件。
 - 原生 IM/P2P 绑定通过 171 项。iOS Simulator Swift SDK 与示例类型检查通过，Android Kotlin SDK、示例与两组设备测试源通过编译。F6 3.3 继续跟踪 SDK 请求队列、协议同步、KV 和平台入口。总体进度 23/73。 [回归记录](../bugfix/BugFix-20261129-uniffi-async-sdk-data.md)
+
+## 2026-11-29 · F6 3.3 请求与 KV
+
+- 原生请求队列、KV、更新同步、监听及诊断迁移完成。SQLite 验证持久化、重开、应用隔离和 TTL。重试使用线程绑定执行器推进已接收的协议任务。四个指定模块的同步等待零命中。
+- 原生 IM/P2P 绑定 172 项通过，其中认证与文件属性测试模块共 9 项。Swift 默认绑定、iOS Simulator SDK 与示例、Android 默认绑定及启用 P2P 的 SDK、示例和设备测试源均通过编译。F6 3.3 完成，总体进度 24/73。下一阶段跟踪消息、P2P 和其余 C ABI 等待。 [回归记录](../bugfix/BugFix-20261129-uniffi-async-sdk-requests.md)

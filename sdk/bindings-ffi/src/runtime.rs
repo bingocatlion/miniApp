@@ -49,6 +49,25 @@ impl InstanceRuntime {
         Self::wait(local.spawn_pinned(spawn)).await
     }
 
+    /// Finishes a pinned protocol command after accepting its durable state change.
+    pub(crate) async fn run_local_to_completion<F, Fut>(&self, spawn: F) -> FfiResult<Fut::Output>
+    where
+        F: FnOnce() -> Fut + Send + 'static,
+        Fut: Future + 'static,
+        Fut::Output: Send + 'static,
+    {
+        let owner = self.clone();
+        self.0
+            .local
+            .get_or_init(|| LocalPoolHandle::new(1))
+            .spawn_pinned(move || async move {
+                let _owner = owner;
+                spawn().await
+            })
+            .await
+            .map_err(Self::worker_error)
+    }
+
     /// Offloads finite synchronous work while the foreign future waits asynchronously.
     pub(crate) async fn run_blocking<F, T>(&self, work: F) -> FfiResult<T>
     where
@@ -152,5 +171,32 @@ mod tests {
             .await
             .expect("accepted command completes")
             .expect("command retains the runtime");
+    }
+
+    /// A durable protocol command can keep thread-local data across its awaits.
+    #[tokio::test]
+    async fn should_finish_pinned_command_after_the_foreign_future_is_dropped() {
+        let runtime = InstanceRuntime::default();
+        let (started, ready) = tokio::sync::oneshot::channel();
+        let (release, proceed) = tokio::sync::oneshot::channel();
+        let (finished, result) = tokio::sync::oneshot::channel();
+        let mut command = Box::pin(runtime.run_local_to_completion(move || async move {
+            let data = std::rc::Rc::new(42);
+            started.send(()).unwrap();
+            proceed.await.unwrap();
+            finished.send(*data).unwrap();
+        }));
+        tokio::select! {
+            ready = ready => ready.unwrap(),
+            outcome = &mut command => panic!("command unexpectedly exited: {outcome:?}"),
+        }
+        drop(command);
+        drop(runtime);
+        release.send(()).unwrap();
+        let data = tokio::time::timeout(std::time::Duration::from_secs(3), result)
+            .await
+            .expect("accepted protocol command completes")
+            .unwrap();
+        assert_eq!(data, 42);
     }
 }

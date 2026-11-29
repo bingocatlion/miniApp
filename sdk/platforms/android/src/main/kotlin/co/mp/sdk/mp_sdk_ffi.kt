@@ -2923,8 +2923,8 @@ internal interface UniffiLib : Library {
     ): Pointer
     fun uniffi_mp_sdk_ffi_fn_free_sdkclient(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_cancel_failed_request(`ptr`: Pointer,`localRequestId`: Long,uniffi_out_err: UniffiRustCallStatus, 
-    ): Unit
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_cancel_failed_request(`ptr`: Pointer,`localRequestId`: Long,
+    ): Long
     fun uniffi_mp_sdk_ffi_fn_method_sdkclient_clear_all_data(`ptr`: Pointer,
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_sdkclient_clear_cache(`ptr`: Pointer,
@@ -2935,8 +2935,8 @@ internal interface UniffiLib : Library {
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_sdkclient_disable_feature(`ptr`: Pointer,`featureName`: RustBuffer.ByValue,
     ): Long
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_drain_file_runtime_diagnostics(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
-    ): RustBuffer.ByValue
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_drain_file_runtime_diagnostics(`ptr`: Pointer,
+    ): Long
     fun uniffi_mp_sdk_ffi_fn_method_sdkclient_e2ee_attach_private_runtime_to_updates(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     fun uniffi_mp_sdk_ffi_fn_method_sdkclient_e2ee_decrypt_private(`ptr`: Pointer,`peerUserId`: Long,`ciphertext`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -2973,8 +2973,8 @@ internal interface UniffiLib : Library {
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_sdkclient_get_network_stats(`ptr`: Pointer,
     ): Long
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_get_pending_requests_json(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
-    ): RustBuffer.ByValue
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_get_pending_requests_json(`ptr`: Pointer,
+    ): Long
     fun uniffi_mp_sdk_ffi_fn_method_sdkclient_get_performance_metrics(`ptr`: Pointer,
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_sdkclient_get_sdk_version(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
@@ -2995,21 +2995,21 @@ internal interface UniffiLib : Library {
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_sdkclient_is_ready(`ptr`: Pointer,
     ): Long
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_kv_delete(`ptr`: Pointer,`key`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-    ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_kv_get(`ptr`: Pointer,`key`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-    ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_kv_set(`ptr`: Pointer,`key`: RustBuffer.ByValue,`value`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-    ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_kv_set_ttl(`ptr`: Pointer,`key`: RustBuffer.ByValue,`ttlSecs`: Long,uniffi_out_err: UniffiRustCallStatus, 
-    ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_kv_set_with_ttl(`ptr`: Pointer,`key`: RustBuffer.ByValue,`value`: RustBuffer.ByValue,`ttlSecs`: Long,uniffi_out_err: UniffiRustCallStatus, 
-    ): Unit
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_kv_delete(`ptr`: Pointer,`key`: RustBuffer.ByValue,
+    ): Long
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_kv_get(`ptr`: Pointer,`key`: RustBuffer.ByValue,
+    ): Long
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_kv_set(`ptr`: Pointer,`key`: RustBuffer.ByValue,`value`: RustBuffer.ByValue,
+    ): Long
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_kv_set_ttl(`ptr`: Pointer,`key`: RustBuffer.ByValue,`ttlSecs`: Long,
+    ): Long
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_kv_set_with_ttl(`ptr`: Pointer,`key`: RustBuffer.ByValue,`value`: RustBuffer.ByValue,`ttlSecs`: Long,
+    ): Long
     fun uniffi_mp_sdk_ffi_fn_method_sdkclient_on_app_background(`ptr`: Pointer,
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_sdkclient_on_app_foreground(`ptr`: Pointer,
     ): Long
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_pending_request_count(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_pending_request_count(`ptr`: Pointer,
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_sdkclient_reset_to_defaults(`ptr`: Pointer,
     ): Long
@@ -3017,24 +3017,24 @@ internal interface UniffiLib : Library {
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_sdkclient_restore_from_backup(`ptr`: Pointer,`backupData`: RustBuffer.ByValue,
     ): Long
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_retry_all_failed_requests(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
-    ): Int
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_retry_failed_request(`ptr`: Pointer,`localRequestId`: Long,uniffi_out_err: UniffiRustCallStatus, 
-    ): Unit
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_retry_all_failed_requests(`ptr`: Pointer,
+    ): Long
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_retry_failed_request(`ptr`: Pointer,`localRequestId`: Long,
+    ): Long
     fun uniffi_mp_sdk_ffi_fn_method_sdkclient_run_health_check(`ptr`: Pointer,
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_sdkclient_set_lifecycle_policy(`ptr`: Pointer,`softPauseWindowSecs`: Long,`autoHardPause`: Byte,`autoResume`: Byte,
     ): Long
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_set_update_listener(`ptr`: Pointer,`listener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-    ): Unit
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_set_update_listener(`ptr`: Pointer,`listener`: RustBuffer.ByValue,
+    ): Long
     fun uniffi_mp_sdk_ffi_fn_method_sdkclient_shutdown(`ptr`: Pointer,
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_sdkclient_subscribe_to_events(`ptr`: Pointer,`eventType`: RustBuffer.ByValue,`callbackId`: RustBuffer.ByValue,
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_sdkclient_test_connectivity(`ptr`: Pointer,
     ): Long
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_trigger_updates_sync_once(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
-    ): Unit
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_trigger_updates_sync_once(`ptr`: Pointer,
+    ): Long
     fun uniffi_mp_sdk_ffi_fn_method_sdkclient_unsubscribe_from_events(`ptr`: Pointer,`eventType`: RustBuffer.ByValue,`callbackId`: RustBuffer.ByValue,
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_sdkclient_update_config(`ptr`: Pointer,`newConfig`: RustBuffer.ByValue,
@@ -5303,7 +5303,7 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_mp_sdk_ffi_checksum_method_progresslistener_on_stage_changed() != 45064.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_cancel_failed_request() != 33334.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_cancel_failed_request() != 41283.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_clear_all_data() != 50254.toShort()) {
@@ -5321,7 +5321,7 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_disable_feature() != 52460.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_drain_file_runtime_diagnostics() != 14257.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_drain_file_runtime_diagnostics() != 4635.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_e2ee_attach_private_runtime_to_updates() != 12259.toShort()) {
@@ -5378,7 +5378,7 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_network_stats() != 28512.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_pending_requests_json() != 16234.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_pending_requests_json() != 19771.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_performance_metrics() != 44356.toShort()) {
@@ -5411,19 +5411,19 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_is_ready() != 32468.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_kv_delete() != 61177.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_kv_delete() != 54800.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_kv_get() != 53790.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_kv_get() != 20271.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_kv_set() != 24499.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_kv_set() != 14682.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_kv_set_ttl() != 56509.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_kv_set_ttl() != 22587.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_kv_set_with_ttl() != 11554.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_kv_set_with_ttl() != 12164.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_on_app_background() != 21064.toShort()) {
@@ -5432,7 +5432,7 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_on_app_foreground() != 4188.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_pending_request_count() != 19977.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_pending_request_count() != 20788.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_reset_to_defaults() != 23614.toShort()) {
@@ -5444,10 +5444,10 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_restore_from_backup() != 56007.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_retry_all_failed_requests() != 15829.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_retry_all_failed_requests() != 10676.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_retry_failed_request() != 21742.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_retry_failed_request() != 2716.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_run_health_check() != 65441.toShort()) {
@@ -5456,7 +5456,7 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_set_lifecycle_policy() != 56399.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_set_update_listener() != 199.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_set_update_listener() != 25936.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_shutdown() != 52444.toShort()) {
@@ -5468,7 +5468,7 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_test_connectivity() != 6459.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_trigger_updates_sync_once() != 10709.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_trigger_updates_sync_once() != 35962.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkclient_unsubscribe_from_events() != 50758.toShort()) {
@@ -16669,7 +16669,7 @@ public object FfiConverterTypeProgressListener: FfiConverter<ProgressListener, P
 
 public interface SdkClientInterface {
     
-    fun `cancelFailedRequest`(`localRequestId`: kotlin.Long)
+    suspend fun `cancelFailedRequest`(`localRequestId`: kotlin.Long)
     
     suspend fun `clearAllData`()
     
@@ -16681,7 +16681,7 @@ public interface SdkClientInterface {
     
     suspend fun `disableFeature`(`featureName`: kotlin.String)
     
-    fun `drainFileRuntimeDiagnostics`(): List<FileRuntimeDiagnostic>
+    suspend fun `drainFileRuntimeDiagnostics`(): List<FileRuntimeDiagnostic>
     
     fun `e2eeAttachPrivateRuntimeToUpdates`()
     
@@ -16719,7 +16719,7 @@ public interface SdkClientInterface {
     
     suspend fun `getNetworkStats`(): NetworkStats
     
-    fun `getPendingRequestsJson`(): kotlin.String
+    suspend fun `getPendingRequestsJson`(): kotlin.String
     
     suspend fun `getPerformanceMetrics`(): Map<kotlin.String, kotlin.String>
     
@@ -16741,21 +16741,21 @@ public interface SdkClientInterface {
     
     suspend fun `isReady`(): kotlin.Boolean
     
-    fun `kvDelete`(`key`: kotlin.String)
+    suspend fun `kvDelete`(`key`: kotlin.String)
     
-    fun `kvGet`(`key`: kotlin.String): kotlin.ByteArray?
+    suspend fun `kvGet`(`key`: kotlin.String): kotlin.ByteArray?
     
-    fun `kvSet`(`key`: kotlin.String, `value`: kotlin.ByteArray)
+    suspend fun `kvSet`(`key`: kotlin.String, `value`: kotlin.ByteArray)
     
-    fun `kvSetTtl`(`key`: kotlin.String, `ttlSecs`: kotlin.ULong)
+    suspend fun `kvSetTtl`(`key`: kotlin.String, `ttlSecs`: kotlin.ULong)
     
-    fun `kvSetWithTtl`(`key`: kotlin.String, `value`: kotlin.ByteArray, `ttlSecs`: kotlin.ULong)
+    suspend fun `kvSetWithTtl`(`key`: kotlin.String, `value`: kotlin.ByteArray, `ttlSecs`: kotlin.ULong)
     
     suspend fun `onAppBackground`()
     
     suspend fun `onAppForeground`()
     
-    fun `pendingRequestCount`(): kotlin.ULong
+    suspend fun `pendingRequestCount`(): kotlin.ULong
     
     suspend fun `resetToDefaults`()
     
@@ -16763,15 +16763,15 @@ public interface SdkClientInterface {
     
     suspend fun `restoreFromBackup`(`backupData`: kotlin.String)
     
-    fun `retryAllFailedRequests`(): kotlin.UInt
+    suspend fun `retryAllFailedRequests`(): kotlin.UInt
     
-    fun `retryFailedRequest`(`localRequestId`: kotlin.Long)
+    suspend fun `retryFailedRequest`(`localRequestId`: kotlin.Long)
     
     suspend fun `runHealthCheck`()
     
     suspend fun `setLifecyclePolicy`(`softPauseWindowSecs`: kotlin.ULong, `autoHardPause`: kotlin.Boolean, `autoResume`: kotlin.Boolean)
     
-    fun `setUpdateListener`(`listener`: SdkUpdateListener?)
+    suspend fun `setUpdateListener`(`listener`: SdkUpdateListener?)
     
     suspend fun `shutdown`()
     
@@ -16779,7 +16779,7 @@ public interface SdkClientInterface {
     
     suspend fun `testConnectivity`()
     
-    fun `triggerUpdatesSyncOnce`()
+    suspend fun `triggerUpdatesSyncOnce`()
     
     suspend fun `unsubscribeFromEvents`(`eventType`: kotlin.String, `callbackId`: kotlin.String)
     
@@ -16874,16 +16874,26 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     }
 
     
-    @Throws(SdkException::class)override fun `cancelFailedRequest`(`localRequestId`: kotlin.Long)
-        = 
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_sdkclient_cancel_failed_request(
-        it, FfiConverterLong.lower(`localRequestId`),_status)
-}
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `cancelFailedRequest`(`localRequestId`: kotlin.Long) {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_sdkclient_cancel_failed_request(
+                thisPtr,
+                FfiConverterLong.lower(`localRequestId`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_void(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_void(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_void(future) },
+        // lift function
+        { Unit },
+
+        // Error FFI converter
+        SdkException.ErrorHandler,
+    )
     }
-    
-    
 
     
     @Throws(SdkException::class)
@@ -16995,17 +17005,25 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     }
 
     
-    @Throws(SdkException::class)override fun `drainFileRuntimeDiagnostics`(): List<FileRuntimeDiagnostic> {
-            return FfiConverterSequenceTypeFileRuntimeDiagnostic.lift(
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_sdkclient_drain_file_runtime_diagnostics(
-        it, _status)
-}
-    }
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `drainFileRuntimeDiagnostics`() : List<FileRuntimeDiagnostic> {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_sdkclient_drain_file_runtime_diagnostics(
+                thisPtr,
+
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterSequenceTypeFileRuntimeDiagnostic.lift(it) },
+        // Error FFI converter
+        SdkException.ErrorHandler,
     )
     }
-    
 
     
     @Throws(SdkException::class)override fun `e2eeAttachPrivateRuntimeToUpdates`()
@@ -17307,17 +17325,25 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     }
 
     
-    @Throws(SdkException::class)override fun `getPendingRequestsJson`(): kotlin.String {
-            return FfiConverterString.lift(
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_sdkclient_get_pending_requests_json(
-        it, _status)
-}
-    }
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `getPendingRequestsJson`() : kotlin.String {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_sdkclient_get_pending_requests_json(
+                thisPtr,
+
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterString.lift(it) },
+        // Error FFI converter
+        SdkException.ErrorHandler,
     )
     }
-    
 
     
     @Throws(SdkException::class)
@@ -17512,65 +17538,113 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     }
 
     
-    @Throws(SdkException::class)override fun `kvDelete`(`key`: kotlin.String)
-        = 
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_sdkclient_kv_delete(
-        it, FfiConverterString.lower(`key`),_status)
-}
-    }
-    
-    
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `kvDelete`(`key`: kotlin.String) {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_sdkclient_kv_delete(
+                thisPtr,
+                FfiConverterString.lower(`key`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_void(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_void(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_void(future) },
+        // lift function
+        { Unit },
 
-    
-    @Throws(SdkException::class)override fun `kvGet`(`key`: kotlin.String): kotlin.ByteArray? {
-            return FfiConverterOptionalByteArray.lift(
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_sdkclient_kv_get(
-        it, FfiConverterString.lower(`key`),_status)
-}
-    }
+        // Error FFI converter
+        SdkException.ErrorHandler,
     )
     }
-    
 
     
-    @Throws(SdkException::class)override fun `kvSet`(`key`: kotlin.String, `value`: kotlin.ByteArray)
-        = 
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_sdkclient_kv_set(
-        it, FfiConverterString.lower(`key`),FfiConverterByteArray.lower(`value`),_status)
-}
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `kvGet`(`key`: kotlin.String) : kotlin.ByteArray? {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_sdkclient_kv_get(
+                thisPtr,
+                FfiConverterString.lower(`key`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterOptionalByteArray.lift(it) },
+        // Error FFI converter
+        SdkException.ErrorHandler,
+    )
     }
-    
-    
 
     
-    @Throws(SdkException::class)override fun `kvSetTtl`(`key`: kotlin.String, `ttlSecs`: kotlin.ULong)
-        = 
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_sdkclient_kv_set_ttl(
-        it, FfiConverterString.lower(`key`),FfiConverterULong.lower(`ttlSecs`),_status)
-}
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `kvSet`(`key`: kotlin.String, `value`: kotlin.ByteArray) {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_sdkclient_kv_set(
+                thisPtr,
+                FfiConverterString.lower(`key`),FfiConverterByteArray.lower(`value`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_void(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_void(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_void(future) },
+        // lift function
+        { Unit },
+
+        // Error FFI converter
+        SdkException.ErrorHandler,
+    )
     }
-    
-    
 
     
-    @Throws(SdkException::class)override fun `kvSetWithTtl`(`key`: kotlin.String, `value`: kotlin.ByteArray, `ttlSecs`: kotlin.ULong)
-        = 
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_sdkclient_kv_set_with_ttl(
-        it, FfiConverterString.lower(`key`),FfiConverterByteArray.lower(`value`),FfiConverterULong.lower(`ttlSecs`),_status)
-}
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `kvSetTtl`(`key`: kotlin.String, `ttlSecs`: kotlin.ULong) {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_sdkclient_kv_set_ttl(
+                thisPtr,
+                FfiConverterString.lower(`key`),FfiConverterULong.lower(`ttlSecs`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_void(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_void(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_void(future) },
+        // lift function
+        { Unit },
+
+        // Error FFI converter
+        SdkException.ErrorHandler,
+    )
     }
+
     
-    
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `kvSetWithTtl`(`key`: kotlin.String, `value`: kotlin.ByteArray, `ttlSecs`: kotlin.ULong) {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_sdkclient_kv_set_with_ttl(
+                thisPtr,
+                FfiConverterString.lower(`key`),FfiConverterByteArray.lower(`value`),FfiConverterULong.lower(`ttlSecs`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_void(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_void(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_void(future) },
+        // lift function
+        { Unit },
+
+        // Error FFI converter
+        SdkException.ErrorHandler,
+    )
+    }
 
     
     @Throws(SdkException::class)
@@ -17617,17 +17691,25 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     }
 
     
-    @Throws(SdkException::class)override fun `pendingRequestCount`(): kotlin.ULong {
-            return FfiConverterULong.lift(
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_sdkclient_pending_request_count(
-        it, _status)
-}
-    }
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `pendingRequestCount`() : kotlin.ULong {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_sdkclient_pending_request_count(
+                thisPtr,
+
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_u64(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_u64(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_u64(future) },
+        // lift function
+        { FfiConverterULong.lift(it) },
+        // Error FFI converter
+        SdkException.ErrorHandler,
     )
     }
-    
 
     
     @Throws(SdkException::class)
@@ -17696,29 +17778,47 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     }
 
     
-    @Throws(SdkException::class)override fun `retryAllFailedRequests`(): kotlin.UInt {
-            return FfiConverterUInt.lift(
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_sdkclient_retry_all_failed_requests(
-        it, _status)
-}
-    }
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `retryAllFailedRequests`() : kotlin.UInt {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_sdkclient_retry_all_failed_requests(
+                thisPtr,
+
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_u32(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_u32(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_u32(future) },
+        // lift function
+        { FfiConverterUInt.lift(it) },
+        // Error FFI converter
+        SdkException.ErrorHandler,
     )
     }
-    
 
     
-    @Throws(SdkException::class)override fun `retryFailedRequest`(`localRequestId`: kotlin.Long)
-        = 
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_sdkclient_retry_failed_request(
-        it, FfiConverterLong.lower(`localRequestId`),_status)
-}
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `retryFailedRequest`(`localRequestId`: kotlin.Long) {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_sdkclient_retry_failed_request(
+                thisPtr,
+                FfiConverterLong.lower(`localRequestId`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_void(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_void(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_void(future) },
+        // lift function
+        { Unit },
+
+        // Error FFI converter
+        SdkException.ErrorHandler,
+    )
     }
-    
-    
 
     
     @Throws(SdkException::class)
@@ -17765,16 +17865,26 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     }
 
     
-    @Throws(SdkException::class)override fun `setUpdateListener`(`listener`: SdkUpdateListener?)
-        = 
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_sdkclient_set_update_listener(
-        it, FfiConverterOptionalTypeSdkUpdateListener.lower(`listener`),_status)
-}
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `setUpdateListener`(`listener`: SdkUpdateListener?) {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_sdkclient_set_update_listener(
+                thisPtr,
+                FfiConverterOptionalTypeSdkUpdateListener.lower(`listener`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_void(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_void(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_void(future) },
+        // lift function
+        { Unit },
+
+        // Error FFI converter
+        SdkException.ErrorHandler,
+    )
     }
-    
-    
 
     
     @Throws(SdkException::class)
@@ -17843,16 +17953,26 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     }
 
     
-    @Throws(SdkException::class)override fun `triggerUpdatesSyncOnce`()
-        = 
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_sdkclient_trigger_updates_sync_once(
-        it, _status)
-}
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `triggerUpdatesSyncOnce`() {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_sdkclient_trigger_updates_sync_once(
+                thisPtr,
+
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_void(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_void(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_void(future) },
+        // lift function
+        { Unit },
+
+        // Error FFI converter
+        SdkException.ErrorHandler,
+    )
     }
-    
-    
 
     
     @Throws(SdkException::class)

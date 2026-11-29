@@ -8434,7 +8434,7 @@ public func FfiConverterTypeProgressListener_lower(_ value: ProgressListener) ->
 
 public protocol SdkClientProtocol : AnyObject {
     
-    func cancelFailedRequest(localRequestId: Int64) throws 
+    func cancelFailedRequest(localRequestId: Int64) async throws
     
     func clearAllData() async throws
     
@@ -8446,7 +8446,7 @@ public protocol SdkClientProtocol : AnyObject {
     
     func disableFeature(featureName: String) async throws
     
-    func drainFileRuntimeDiagnostics() throws  -> [FileRuntimeDiagnostic]
+    func drainFileRuntimeDiagnostics() async throws  -> [FileRuntimeDiagnostic]
     
     func e2eeAttachPrivateRuntimeToUpdates() throws 
     
@@ -8484,7 +8484,7 @@ public protocol SdkClientProtocol : AnyObject {
     
     func getNetworkStats() async  -> NetworkStats
     
-    func getPendingRequestsJson() throws  -> String
+    func getPendingRequestsJson() async throws  -> String
     
     func getPerformanceMetrics() async throws  -> [String: String]
     
@@ -8506,21 +8506,21 @@ public protocol SdkClientProtocol : AnyObject {
     
     func isReady() async  -> Bool
     
-    func kvDelete(key: String) throws 
+    func kvDelete(key: String) async throws
     
-    func kvGet(key: String) throws  -> Data?
+    func kvGet(key: String) async throws  -> Data?
     
-    func kvSet(key: String, value: Data) throws 
+    func kvSet(key: String, value: Data) async throws
     
-    func kvSetTtl(key: String, ttlSecs: UInt64) throws 
+    func kvSetTtl(key: String, ttlSecs: UInt64) async throws
     
-    func kvSetWithTtl(key: String, value: Data, ttlSecs: UInt64) throws 
+    func kvSetWithTtl(key: String, value: Data, ttlSecs: UInt64) async throws
     
     func onAppBackground() async throws
     
     func onAppForeground() async throws
     
-    func pendingRequestCount() throws  -> UInt64
+    func pendingRequestCount() async throws  -> UInt64
     
     func resetToDefaults() async throws
     
@@ -8528,15 +8528,15 @@ public protocol SdkClientProtocol : AnyObject {
     
     func restoreFromBackup(backupData: String) async throws
     
-    func retryAllFailedRequests() throws  -> UInt32
+    func retryAllFailedRequests() async throws  -> UInt32
     
-    func retryFailedRequest(localRequestId: Int64) throws 
+    func retryFailedRequest(localRequestId: Int64) async throws
     
     func runHealthCheck() async throws
     
     func setLifecyclePolicy(softPauseWindowSecs: UInt64, autoHardPause: Bool, autoResume: Bool) async throws
     
-    func setUpdateListener(listener: SdkUpdateListener?) throws 
+    func setUpdateListener(listener: SdkUpdateListener?) async throws
     
     func shutdown() async throws
     
@@ -8544,7 +8544,7 @@ public protocol SdkClientProtocol : AnyObject {
     
     func testConnectivity() async throws
     
-    func triggerUpdatesSyncOnce() throws 
+    func triggerUpdatesSyncOnce() async throws
     
     func unsubscribeFromEvents(eventType: String, callbackId: String) async throws
     
@@ -8606,11 +8606,21 @@ open class SdkClient:
     
 
     
-open func cancelFailedRequest(localRequestId: Int64)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_sdkclient_cancel_failed_request(self.uniffiClonePointer(),
-        FfiConverterInt64.lower(localRequestId),$0
-    )
-}
+open func cancelFailedRequest(localRequestId: Int64)async throws  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_sdkclient_cancel_failed_request(
+                    self.uniffiClonePointer(),
+                    FfiConverterInt64.lower(localRequestId)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
 open func clearAllData()async throws  {
@@ -8698,11 +8708,21 @@ open func disableFeature(featureName: String)async throws  {
         )
 }
     
-open func drainFileRuntimeDiagnostics()throws  -> [FileRuntimeDiagnostic] {
-    return try  FfiConverterSequenceTypeFileRuntimeDiagnostic.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_sdkclient_drain_file_runtime_diagnostics(self.uniffiClonePointer(),$0
-    )
-})
+open func drainFileRuntimeDiagnostics()async throws  -> [FileRuntimeDiagnostic] {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_sdkclient_drain_file_runtime_diagnostics(
+                    self.uniffiClonePointer()
+
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterSequenceTypeFileRuntimeDiagnostic.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
 open func e2eeAttachPrivateRuntimeToUpdates()throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
@@ -8936,11 +8956,21 @@ open func getNetworkStats()async  -> NetworkStats {
         )
 }
     
-open func getPendingRequestsJson()throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_sdkclient_get_pending_requests_json(self.uniffiClonePointer(),$0
-    )
-})
+open func getPendingRequestsJson()async throws  -> String {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_sdkclient_get_pending_requests_json(
+                    self.uniffiClonePointer()
+
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterString.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
 open func getPerformanceMetrics()async throws  -> [String: String] {
@@ -9098,44 +9128,89 @@ open func isReady()async  -> Bool {
         )
 }
     
-open func kvDelete(key: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_sdkclient_kv_delete(self.uniffiClonePointer(),
-        FfiConverterString.lower(key),$0
-    )
-}
-}
-    
-open func kvGet(key: String)throws  -> Data? {
-    return try  FfiConverterOptionData.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_sdkclient_kv_get(self.uniffiClonePointer(),
-        FfiConverterString.lower(key),$0
-    )
-})
-}
-    
-open func kvSet(key: String, value: Data)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_sdkclient_kv_set(self.uniffiClonePointer(),
-        FfiConverterString.lower(key),
-        FfiConverterData.lower(value),$0
-    )
-}
+open func kvDelete(key: String)async throws  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_sdkclient_kv_delete(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(key)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
-open func kvSetTtl(key: String, ttlSecs: UInt64)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_sdkclient_kv_set_ttl(self.uniffiClonePointer(),
-        FfiConverterString.lower(key),
-        FfiConverterUInt64.lower(ttlSecs),$0
-    )
-}
+open func kvGet(key: String)async throws  -> Data? {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_sdkclient_kv_get(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(key)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterOptionData.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
-open func kvSetWithTtl(key: String, value: Data, ttlSecs: UInt64)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_sdkclient_kv_set_with_ttl(self.uniffiClonePointer(),
-        FfiConverterString.lower(key),
-        FfiConverterData.lower(value),
-        FfiConverterUInt64.lower(ttlSecs),$0
-    )
+open func kvSet(key: String, value: Data)async throws  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_sdkclient_kv_set(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(key),FfiConverterData.lower(value)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
+    
+open func kvSetTtl(key: String, ttlSecs: UInt64)async throws  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_sdkclient_kv_set_ttl(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(key),FfiConverterUInt64.lower(ttlSecs)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
+}
+    
+open func kvSetWithTtl(key: String, value: Data, ttlSecs: UInt64)async throws  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_sdkclient_kv_set_with_ttl(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(key),FfiConverterData.lower(value),FfiConverterUInt64.lower(ttlSecs)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
 open func onAppBackground()async throws  {
@@ -9172,11 +9247,21 @@ open func onAppForeground()async throws  {
         )
 }
     
-open func pendingRequestCount()throws  -> UInt64 {
-    return try  FfiConverterUInt64.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_sdkclient_pending_request_count(self.uniffiClonePointer(),$0
-    )
-})
+open func pendingRequestCount()async throws  -> UInt64 {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_sdkclient_pending_request_count(
+                    self.uniffiClonePointer()
+
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_u64,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_u64,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_u64,
+            liftFunc: FfiConverterUInt64.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
 open func resetToDefaults()async throws  {
@@ -9230,18 +9315,38 @@ open func restoreFromBackup(backupData: String)async throws  {
         )
 }
     
-open func retryAllFailedRequests()throws  -> UInt32 {
-    return try  FfiConverterUInt32.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_sdkclient_retry_all_failed_requests(self.uniffiClonePointer(),$0
-    )
-})
+open func retryAllFailedRequests()async throws  -> UInt32 {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_sdkclient_retry_all_failed_requests(
+                    self.uniffiClonePointer()
+
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_u32,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_u32,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_u32,
+            liftFunc: FfiConverterUInt32.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
-open func retryFailedRequest(localRequestId: Int64)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_sdkclient_retry_failed_request(self.uniffiClonePointer(),
-        FfiConverterInt64.lower(localRequestId),$0
-    )
-}
+open func retryFailedRequest(localRequestId: Int64)async throws  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_sdkclient_retry_failed_request(
+                    self.uniffiClonePointer(),
+                    FfiConverterInt64.lower(localRequestId)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
 open func runHealthCheck()async throws  {
@@ -9278,11 +9383,21 @@ open func setLifecyclePolicy(softPauseWindowSecs: UInt64, autoHardPause: Bool, a
         )
 }
     
-open func setUpdateListener(listener: SdkUpdateListener?)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_sdkclient_set_update_listener(self.uniffiClonePointer(),
-        FfiConverterOptionTypeSdkUpdateListener.lower(listener),$0
-    )
-}
+open func setUpdateListener(listener: SdkUpdateListener?)async throws  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_sdkclient_set_update_listener(
+                    self.uniffiClonePointer(),
+                    FfiConverterOptionTypeSdkUpdateListener.lower(listener)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
 open func shutdown()async throws  {
@@ -9336,10 +9451,21 @@ open func testConnectivity()async throws  {
         )
 }
     
-open func triggerUpdatesSyncOnce()throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_sdkclient_trigger_updates_sync_once(self.uniffiClonePointer(),$0
-    )
-}
+open func triggerUpdatesSyncOnce()async throws  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_sdkclient_trigger_updates_sync_once(
+                    self.uniffiClonePointer()
+
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
 open func unsubscribeFromEvents(eventType: String, callbackId: String)async throws  {
@@ -15954,7 +16080,7 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_progresslistener_on_stage_changed() != 45064) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_cancel_failed_request() != 33334) {
+    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_cancel_failed_request() != 41283) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_clear_all_data() != 50254) {
@@ -15972,7 +16098,7 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_disable_feature() != 52460) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_drain_file_runtime_diagnostics() != 14257) {
+    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_drain_file_runtime_diagnostics() != 4635) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_e2ee_attach_private_runtime_to_updates() != 12259) {
@@ -16029,7 +16155,7 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_network_stats() != 28512) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_pending_requests_json() != 16234) {
+    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_pending_requests_json() != 19771) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_get_performance_metrics() != 44356) {
@@ -16062,19 +16188,19 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_is_ready() != 32468) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_kv_delete() != 61177) {
+    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_kv_delete() != 54800) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_kv_get() != 53790) {
+    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_kv_get() != 20271) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_kv_set() != 24499) {
+    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_kv_set() != 14682) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_kv_set_ttl() != 56509) {
+    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_kv_set_ttl() != 22587) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_kv_set_with_ttl() != 11554) {
+    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_kv_set_with_ttl() != 12164) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_on_app_background() != 21064) {
@@ -16083,7 +16209,7 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_on_app_foreground() != 4188) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_pending_request_count() != 19977) {
+    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_pending_request_count() != 20788) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_reset_to_defaults() != 23614) {
@@ -16095,10 +16221,10 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_restore_from_backup() != 56007) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_retry_all_failed_requests() != 15829) {
+    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_retry_all_failed_requests() != 10676) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_retry_failed_request() != 21742) {
+    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_retry_failed_request() != 2716) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_run_health_check() != 65441) {
@@ -16107,7 +16233,7 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_set_lifecycle_policy() != 56399) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_set_update_listener() != 199) {
+    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_set_update_listener() != 25936) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_shutdown() != 52444) {
@@ -16119,7 +16245,7 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_test_connectivity() != 6459) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_trigger_updates_sync_once() != 10709) {
+    if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_trigger_updates_sync_once() != 35962) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_sdkclient_unsubscribe_from_events() != 50758) {

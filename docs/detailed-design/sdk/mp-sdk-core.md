@@ -364,6 +364,8 @@ UniFFI `FileManager` 的队列变更在实例上执行完整的持久化步骤�
 
 SDK 配置、统计、功能开关与事件订阅通过异步接口访问。文件统计、缓存清理和备份文件读写使用阻塞线程。备份只包含 SDK 配置、功能开关和订阅数据，导出与恢复共用生命周期锁读取或更新这些状态。Swift 可用 `try await client.exportData(filePath: path)` 生成 JSON，再通过 `try await client.importData(filePath: path)` 恢复。
 
+SDK KV、待处理请求及更新同步入口可异步等待。应用进入暂停状态后拒绝提交新的应用操作。已开始的请求重试由线程绑定的协议执行器推进到终态，避免调用方停止等待后留下发送中状态。Swift 可用 `try await client.kvSet(key: key, value: data)` 写入应用 KV，再通过 `try await client.pendingRequestCount()` 查询队列深度。Android JNI 平台入口在调用线程登记 JVM 和 Context。
+
 ## 8. 凭据提供者与命名空间
 
 ```rust

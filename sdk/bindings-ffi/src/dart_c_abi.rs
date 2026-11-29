@@ -696,8 +696,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_client_kv_set(
         slice::from_raw_parts(value, value_len).to_vec()
     };
 
-    client
-        .kv_set(key, value)
+    futures::executor::block_on(client.kv_set(key, value))
         .map(|_| SDK_ERROR_NONE)
         .unwrap_or_else(map_error)
 }
@@ -721,7 +720,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_client_kv_get(
         Err(code) => return code,
     };
 
-    match client.kv_get(key) {
+    match futures::executor::block_on(client.kv_get(key)) {
         Ok(Some(bytes)) => write_bytes(bytes, result, result_len),
         Ok(None) => {
             *result = ptr::null_mut();
@@ -746,8 +745,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_client_kv_delete(
         Err(code) => return code,
     };
 
-    client
-        .kv_delete(key)
+    futures::executor::block_on(client.kv_delete(key))
         .map(|_| SDK_ERROR_NONE)
         .unwrap_or_else(map_error)
 }
@@ -756,7 +754,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_client_kv_delete(
 pub unsafe extern "C" fn mp_sdk_ffi_client_pending_request_count(client: *mut SdkClient) -> u64 {
     sdk_client_arc(client)
         .ok()
-        .and_then(|client| client.pending_request_count().ok())
+        .and_then(|client| futures::executor::block_on(client.pending_request_count()).ok())
         .unwrap_or(0)
 }
 
@@ -770,7 +768,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_client_get_pending_requests_json(
         Err(code) => return code,
     };
 
-    match client.get_pending_requests_json() {
+    match futures::executor::block_on(client.get_pending_requests_json()) {
         Ok(json) => write_c_string(json, result),
         Err(error) => map_error(error),
     }
@@ -791,7 +789,9 @@ pub unsafe extern "C" fn mp_sdk_ffi_client_sync_p2p_mailbox_once_json(
         Err(code) => return code,
     };
 
-    match client.sync_p2p_mailbox_once(account_id, device_id, limit, now_ms) {
+    match futures::executor::block_on(
+        client.sync_p2p_mailbox_once(account_id, device_id, limit, now_ms),
+    ) {
         Ok(summary) => write_c_string(p2p_mailbox_sync_summary_to_json(summary), result),
         Err(error) => map_error(error),
     }
@@ -827,8 +827,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_client_trigger_updates_sync_once(
         Err(code) => return code,
     };
 
-    client
-        .trigger_updates_sync_once()
+    futures::executor::block_on(client.trigger_updates_sync_once())
         .map(|_| SDK_ERROR_NONE)
         .unwrap_or_else(map_error)
 }
@@ -843,7 +842,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_client_get_e2ee_metrics_snapshot_json(
         Err(code) => return code,
     };
 
-    match client.get_e2ee_metrics_snapshot() {
+    match futures::executor::block_on(client.get_e2ee_metrics_snapshot()) {
         Ok(metrics) => {
             let payload = serde_json::json!({
                 "e2ee_sync_batch_total": metrics.e2ee_sync_batch_total,
@@ -896,17 +895,16 @@ pub unsafe extern "C" fn mp_sdk_ffi_client_configure_protocol_runtime_with_stora
     };
     let app_id = if app_id > 0 { Some(app_id) } else { None };
 
-    client
-        .configure_protocol_runtime_with_storage_and_app_id(
-            user_id,
-            access_token,
-            server_url,
-            backend,
-            storage_path,
-            app_id,
-        )
-        .map(|_| SDK_ERROR_NONE)
-        .unwrap_or_else(map_error)
+    futures::executor::block_on(client.configure_protocol_runtime_with_storage_and_app_id(
+        user_id,
+        access_token,
+        server_url,
+        backend,
+        storage_path,
+        app_id,
+    ))
+    .map(|_| SDK_ERROR_NONE)
+    .unwrap_or_else(map_error)
 }
 
 #[no_mangle]
@@ -915,7 +913,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_client_retry_all_failed_requests(
 ) -> u32 {
     sdk_client_arc(client)
         .ok()
-        .and_then(|client| client.retry_all_failed_requests().ok())
+        .and_then(|client| futures::executor::block_on(client.retry_all_failed_requests()).ok())
         .unwrap_or(0)
 }
 
@@ -937,8 +935,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_client_set_update_listener(
         }) as Arc<dyn SdkUpdateListener>
     });
 
-    client
-        .set_update_listener(listener)
+    futures::executor::block_on(client.set_update_listener(listener))
         .map(|_| SDK_ERROR_NONE)
         .unwrap_or_else(map_error)
 }
@@ -950,8 +947,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_client_clear_update_listener(client: *mut Sd
         Err(code) => return code,
     };
 
-    client
-        .set_update_listener(None)
+    futures::executor::block_on(client.set_update_listener(None))
         .map(|_| SDK_ERROR_NONE)
         .unwrap_or_else(map_error)
 }
@@ -966,7 +962,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_client_drain_file_runtime_diagnostics_json(
         Err(code) => return code,
     };
 
-    match client.drain_file_runtime_diagnostics() {
+    match futures::executor::block_on(client.drain_file_runtime_diagnostics()) {
         Ok(diagnostics) => match file_runtime_diagnostics_to_json(diagnostics) {
             Ok(json) => write_c_string(json, result),
             Err(code) => code,

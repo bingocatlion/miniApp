@@ -1377,10 +1377,6 @@ impl SdkClient {
         }
     }
 
-    fn ensure_operation_allowed(&self) -> FfiResult<()> {
-        self.executor().block_on(self.check_operation_allowed())
-    }
-
     /// Checks whether the current lifecycle allows application operations.
     async fn check_operation_allowed(&self) -> FfiResult<()> {
         match *self.lifecycle_state.read().await {
@@ -1487,186 +1483,158 @@ impl SdkClient {
         .await
     }
 
-    /// Set or clear SDK updates listener.
-    pub fn set_update_listener(
+    /// Sets or clears the SDK updates listener.
+    pub async fn set_update_listener(
         &self,
         listener: Option<Arc<dyn SdkUpdateListener>>,
     ) -> FfiResult<()> {
-        let inner = self.inner.clone();
-        let update_listener = self.update_listener.clone();
-        let callback_dispatch_enabled = self.callback_dispatch_enabled.clone();
+        let inner = self.inner.read().await;
+        let client = inner.as_ref().ok_or(core::SdkError::NotInitialized)?;
+        let mut current = self.update_listener.write().await;
 
-        self.executor().block_on(async move {
-            let inner_guard = inner.read().await;
-            let client = inner_guard
-                .as_ref()
-                .ok_or(crate::error::SdkError::NotInitialized)?;
+        if let Some(existing) = current.as_ref() {
+            let existing: Arc<dyn core::updates::UpdateListener> = existing.clone();
+            client.unregister_update_listener(&existing)?;
+            *current = None;
+        }
 
-            let mut listener_guard = update_listener.write().await;
-
-            if let Some(existing) = listener_guard.take() {
-                let existing_trait: Arc<dyn core::updates::UpdateListener> = existing.clone();
-                client
-                    .unregister_update_listener(&existing_trait)
-                    .map_err(crate::error::SdkError::from)?;
-            }
-
-            if let Some(listener_value) = listener {
-                let adapter = Arc::new(CoreUpdateListenerAdapter::new(
-                    listener_value,
-                    callback_dispatch_enabled,
-                ));
-                let adapter_trait: Arc<dyn core::updates::UpdateListener> = adapter.clone();
-                client
-                    .register_update_listener(adapter_trait)
-                    .map_err(crate::error::SdkError::from)?;
-                *listener_guard = Some(adapter);
-            }
-
-            Ok(())
-        })
+        if let Some(listener) = listener {
+            let adapter = Arc::new(CoreUpdateListenerAdapter::new(
+                listener,
+                self.callback_dispatch_enabled.clone(),
+            ));
+            client.register_update_listener(adapter.clone())?;
+            *current = Some(adapter);
+        }
+        Ok(())
     }
 
     /// Return all pending requests as JSON array string.
-    pub fn get_pending_requests_json(&self) -> FfiResult<String> {
-        self.ensure_operation_allowed()?;
+    pub async fn get_pending_requests_json(&self) -> FfiResult<String> {
+        self.check_operation_allowed().await?;
         let inner = self.inner.clone();
-        self.executor().block_on(async move {
-            let inner_guard = inner.read().await;
-            let client = inner_guard
-                .as_ref()
-                .ok_or(crate::error::SdkError::NotInitialized)?;
-            let pending = client
-                .get_pending_requests()
-                .await
-                .map_err(crate::error::SdkError::from)?;
-            serde_json::to_string(&pending).map_err(|_| crate::error::SdkError::SerializationError)
-        })
+        let result = self
+            .runtime
+            .run(async move {
+                let inner = inner.read().await;
+                let client = inner.as_ref().ok_or(core::SdkError::NotInitialized)?;
+                client.get_pending_requests().await
+            })
+            .await?;
+        serde_json::to_string(&convert_result(result)?)
+            .map_err(|_| crate::error::SdkError::SerializationError)
     }
 
     /// Pull P2P mailbox envelopes, persist them locally, then ack-delete server mailbox rows.
     #[cfg(feature = "p2p")]
-    pub fn sync_p2p_mailbox_once(
+    pub async fn sync_p2p_mailbox_once(
         &self,
         account_id: i64,
         device_id: i64,
         limit: i32,
         now_ms: u64,
     ) -> FfiResult<P2pMailboxSyncSummary> {
-        self.ensure_operation_allowed()?;
+        self.check_operation_allowed().await?;
         let inner = self.inner.clone();
-        self.executor().block_on(async move {
-            let inner_guard = inner.read().await;
-            let client = inner_guard
-                .as_ref()
-                .ok_or(crate::error::SdkError::NotInitialized)?;
-            let summary = client
-                .sdk_api()
-                .map_err(crate::error::SdkError::from)?
-                .sync_p2p_mailbox_once(account_id, device_id, limit, now_ms)
-                .await
-                .map_err(map_core_runtime_error)?;
-            Ok(P2pMailboxSyncSummary::from(summary))
-        })
+        let result = self
+            .runtime
+            .run_local(move || async move {
+                let inner = inner.read().await;
+                let client = inner.as_ref().ok_or(core::SdkError::NotInitialized)?;
+                Ok(client
+                    .sdk_api()?
+                    .sync_p2p_mailbox_once(account_id, device_id, limit, now_ms)
+                    .await)
+            })
+            .await?;
+        convert_result(result)?
+            .map(P2pMailboxSyncSummary::from)
+            .map_err(map_core_runtime_error)
     }
 
     /// Trigger one updates.getDifference synchronization cycle through the core SDK runtime.
-    pub fn trigger_updates_sync_once(&self) -> FfiResult<()> {
-        self.ensure_operation_allowed()?;
+    pub async fn trigger_updates_sync_once(&self) -> FfiResult<()> {
+        self.check_operation_allowed().await?;
         let inner = self.inner.clone();
-        self.executor().block_on(async move {
-            let inner_guard = inner.read().await;
-            let client = inner_guard
-                .as_ref()
-                .ok_or(crate::error::SdkError::NotInitialized)?;
-            client
-                .sdk_api()
-                .map_err(crate::error::SdkError::from)?
-                .trigger_updates_sync_once()
-                .await
-                .map_err(map_core_runtime_error)
-        })
+        let result = self
+            .runtime
+            .run_local(move || async move {
+                let inner = inner.read().await;
+                let client = inner.as_ref().ok_or(core::SdkError::NotInitialized)?;
+                Ok(client.sdk_api()?.trigger_updates_sync_once().await)
+            })
+            .await?;
+        convert_result(result)?.map_err(map_core_runtime_error)
     }
 
     /// Return SDK E2EE/QTS sync metrics from the core updates runtime.
-    pub fn get_e2ee_metrics_snapshot(&self) -> FfiResult<core::sdk_api::SdkE2eeMetricsSnapshot> {
-        self.ensure_operation_allowed()?;
-        let inner = self.inner.clone();
-        self.executor().block_on(async move {
-            let inner_guard = inner.read().await;
-            let client = inner_guard
-                .as_ref()
-                .ok_or(crate::error::SdkError::NotInitialized)?;
-            let metrics = client
-                .sdk_api()
-                .map_err(crate::error::SdkError::from)?
-                .e2ee_metrics_snapshot();
-            Ok(metrics)
-        })
+    pub async fn get_e2ee_metrics_snapshot(
+        &self,
+    ) -> FfiResult<core::sdk_api::SdkE2eeMetricsSnapshot> {
+        self.check_operation_allowed().await?;
+        let inner = self.inner.read().await;
+        let client = inner.as_ref().ok_or(core::SdkError::NotInitialized)?;
+        Ok(client.sdk_api()?.e2ee_metrics_snapshot())
     }
 
     /// Get pending request count.
-    pub fn pending_request_count(&self) -> FfiResult<u64> {
-        self.ensure_operation_allowed()?;
+    pub async fn pending_request_count(&self) -> FfiResult<u64> {
+        self.check_operation_allowed().await?;
         let inner = self.inner.clone();
-        self.executor().block_on(async move {
-            let inner_guard = inner.read().await;
-            let client = inner_guard
-                .as_ref()
-                .ok_or(crate::error::SdkError::NotInitialized)?;
-            client
-                .pending_request_count()
-                .await
-                .map_err(crate::error::SdkError::from)
-        })
+        let result = self
+            .runtime
+            .run(async move {
+                let inner = inner.read().await;
+                let client = inner.as_ref().ok_or(core::SdkError::NotInitialized)?;
+                client.pending_request_count().await
+            })
+            .await?;
+        convert_result(result)
     }
 
     /// Retry all failed requests.
-    pub fn retry_all_failed_requests(&self) -> FfiResult<u32> {
-        self.ensure_operation_allowed()?;
+    pub async fn retry_all_failed_requests(&self) -> FfiResult<u32> {
+        self.check_operation_allowed().await?;
         let inner = self.inner.clone();
-        self.executor().block_on(async move {
-            let inner_guard = inner.read().await;
-            let client = inner_guard
-                .as_ref()
-                .ok_or(crate::error::SdkError::NotInitialized)?;
-            client
-                .retry_all_failed_requests()
-                .await
-                .map_err(crate::error::SdkError::from)
-        })
+        let result = self
+            .runtime
+            .run_local_to_completion(move || async move {
+                let inner = inner.read().await;
+                let client = inner.as_ref().ok_or(core::SdkError::NotInitialized)?;
+                client.retry_all_failed_requests().await
+            })
+            .await?;
+        convert_result(result)
     }
 
     /// Retry one failed request.
-    pub fn retry_failed_request(&self, local_request_id: i64) -> FfiResult<()> {
-        self.ensure_operation_allowed()?;
+    pub async fn retry_failed_request(&self, local_request_id: i64) -> FfiResult<()> {
+        self.check_operation_allowed().await?;
         let inner = self.inner.clone();
-        self.executor().block_on(async move {
-            let inner_guard = inner.read().await;
-            let client = inner_guard
-                .as_ref()
-                .ok_or(crate::error::SdkError::NotInitialized)?;
-            client
-                .retry_failed_request(local_request_id)
-                .await
-                .map_err(crate::error::SdkError::from)
-        })
+        let result = self
+            .runtime
+            .run_local_to_completion(move || async move {
+                let inner = inner.read().await;
+                let client = inner.as_ref().ok_or(core::SdkError::NotInitialized)?;
+                client.retry_failed_request(local_request_id).await
+            })
+            .await?;
+        convert_result(result)
     }
 
     /// Cancel one failed request.
-    pub fn cancel_failed_request(&self, local_request_id: i64) -> FfiResult<()> {
-        self.ensure_operation_allowed()?;
+    pub async fn cancel_failed_request(&self, local_request_id: i64) -> FfiResult<()> {
+        self.check_operation_allowed().await?;
         let inner = self.inner.clone();
-        self.executor().block_on(async move {
-            let inner_guard = inner.read().await;
-            let client = inner_guard
-                .as_ref()
-                .ok_or(crate::error::SdkError::NotInitialized)?;
-            client
-                .cancel_failed_request(local_request_id)
-                .await
-                .map_err(crate::error::SdkError::from)
-        })
+        let result = self
+            .runtime
+            .run_to_completion(async move {
+                let inner = inner.read().await;
+                let client = inner.as_ref().ok_or(core::SdkError::NotInitialized)?;
+                client.cancel_failed_request(local_request_id).await
+            })
+            .await?;
+        convert_result(result)
     }
 
     /// Retrieves the active instance's authentication handle.
@@ -1697,7 +1665,7 @@ impl SdkClient {
     /// and local APIs can initialize without a websocket. This method rewires the
     /// updates runtime to the same authenticated websocket path used by
     /// `MessagingClient.configureProtocolRuntimeWithStorage`.
-    pub fn configure_protocol_runtime_with_storage_and_app_id(
+    pub async fn configure_protocol_runtime_with_storage_and_app_id(
         &self,
         user_id: String,
         access_token: String,
@@ -1706,7 +1674,7 @@ impl SdkClient {
         storage_path: Option<String>,
         app_id: Option<i64>,
     ) -> FfiResult<()> {
-        self.ensure_operation_allowed()?;
+        self.check_operation_allowed().await?;
         let protocol_user_id =
             parse_user_id(&user_id).ok_or(crate::error::SdkError::InvalidInput)?;
         let app_id = app_id.unwrap_or(protocol_user_id);
@@ -1721,35 +1689,43 @@ impl SdkClient {
             parse_auth_json_token(&access_token)?.ok_or(crate::error::SdkError::InvalidInput)?;
         let endpoint = match server_url {
             Some(value) => value,
-            None => self
-                .executor()
-                .block_on(async { self.config.read().await.api_endpoint.clone() }),
+            None => self.config.read().await.api_endpoint.clone(),
         };
         let resolved_server_url = resolve_protocol_ws_url(&endpoint)?;
-        prepare_ffi_storage_dir(storage_path.as_deref())?;
+        let path_for_setup = storage_path.clone();
+        self.runtime
+            .run_blocking(move || prepare_ffi_storage_dir(path_for_setup.as_deref()))
+            .await??;
         let updates_storage_backend =
             ffi_updates_storage_backend(preferred_storage_backend, storage_path);
 
         let inner = self.inner.clone();
         let auth_json = auth_json.to_string();
-        self.executor().block_on(async move {
-            let mut inner_guard = inner.write().await;
-            let client = inner_guard
-                .as_mut()
-                .ok_or(crate::error::SdkError::NotInitialized)?;
-            let updates_storage =
-                core::updates::UpdatesStorageFactory::create(&updates_storage_backend, app_id)
-                    .map_err(map_core_runtime_error)?;
-            let rpc = Arc::new(TextAuthWsRpcTransport {
-                url: resolved_server_url,
-                auth_json,
-                app_id,
-                pts_total_limit_override,
-            });
-            client
-                .rewire_sdk_api_with_updates_storage_and_transport(updates_storage, rpc)
-                .map_err(crate::error::SdkError::from)
-        })
+        let result = self
+            .runtime
+            .run_to_completion(async move {
+                let mut inner_guard = inner.write().await;
+                let client = inner_guard
+                    .as_mut()
+                    .ok_or(crate::error::SdkError::NotInitialized)?;
+                let updates_storage = tokio::task::spawn_blocking(move || {
+                    core::updates::UpdatesStorageFactory::create(&updates_storage_backend, app_id)
+                })
+                .await
+                .map_err(|_| crate::error::SdkError::Internal)?
+                .map_err(map_core_runtime_error)?;
+                let rpc = Arc::new(TextAuthWsRpcTransport {
+                    url: resolved_server_url,
+                    auth_json,
+                    app_id,
+                    pts_total_limit_override,
+                });
+                Ok::<_, crate::error::SdkError>(
+                    client.rewire_sdk_api_with_updates_storage_and_transport(updates_storage, rpc),
+                )
+            })
+            .await??;
+        convert_result(result)
     }
 
     /// Initialize private E2EE runtime for local encryption/decryption.
@@ -2001,21 +1977,15 @@ impl SdkClient {
     }
 
     /// Drain diagnostic events captured by the dedicated file-transfer runtime.
-    pub fn drain_file_runtime_diagnostics(&self) -> FfiResult<Vec<FileRuntimeDiagnostic>> {
-        self.ensure_operation_allowed()?;
-        let inner = self.inner.clone();
-        self.executor().block_on(async move {
-            let inner_guard = inner.read().await;
-            let client = inner_guard
-                .as_ref()
-                .ok_or(crate::error::SdkError::NotInitialized)?;
-            Ok(client
-                .drain_file_runtime_diagnostics()
-                .map_err(crate::error::SdkError::from)?
-                .into_iter()
-                .map(FileRuntimeDiagnostic::from)
-                .collect())
-        })
+    pub async fn drain_file_runtime_diagnostics(&self) -> FfiResult<Vec<FileRuntimeDiagnostic>> {
+        self.check_operation_allowed().await?;
+        let inner = self.inner.read().await;
+        let client = inner.as_ref().ok_or(core::SdkError::NotInitialized)?;
+        Ok(client
+            .drain_file_runtime_diagnostics()?
+            .into_iter()
+            .map(FileRuntimeDiagnostic::from)
+            .collect())
     }
 
     /// Run health check
@@ -2131,83 +2101,83 @@ impl SdkClient {
     }
 
     /// Set app KV entry.
-    pub fn kv_set(&self, key: String, value: Vec<u8>) -> FfiResult<()> {
-        self.ensure_operation_allowed()?;
+    pub async fn kv_set(&self, key: String, value: Vec<u8>) -> FfiResult<()> {
+        self.check_operation_allowed().await?;
         let inner = self.inner.clone();
-        self.executor().block_on(async move {
-            let inner_guard = inner.read().await;
-            let client = inner_guard
-                .as_ref()
-                .ok_or(crate::error::SdkError::NotInitialized)?;
-            client
-                .kv_set(&key, &value)
-                .await
-                .map_err(crate::error::SdkError::from)
-        })
+        let result = self
+            .runtime
+            .run_to_completion(async move {
+                let inner = inner.read().await;
+                let client = inner.as_ref().ok_or(core::SdkError::NotInitialized)?;
+                client.kv_set(&key, &value).await
+            })
+            .await?;
+        convert_result(result)
     }
 
     /// Get app KV entry.
-    pub fn kv_get(&self, key: String) -> FfiResult<Option<Vec<u8>>> {
-        self.ensure_operation_allowed()?;
+    pub async fn kv_get(&self, key: String) -> FfiResult<Option<Vec<u8>>> {
+        self.check_operation_allowed().await?;
         let inner = self.inner.clone();
-        self.executor().block_on(async move {
-            let inner_guard = inner.read().await;
-            let client = inner_guard
-                .as_ref()
-                .ok_or(crate::error::SdkError::NotInitialized)?;
-            client
-                .kv_get(&key)
-                .await
-                .map_err(crate::error::SdkError::from)
-        })
+        let result = self
+            .runtime
+            .run(async move {
+                let inner = inner.read().await;
+                let client = inner.as_ref().ok_or(core::SdkError::NotInitialized)?;
+                client.kv_get(&key).await
+            })
+            .await?;
+        convert_result(result)
     }
 
     /// Set TTL for existing app KV entry.
-    pub fn kv_set_ttl(&self, key: String, ttl_secs: u64) -> FfiResult<()> {
-        self.ensure_operation_allowed()?;
+    pub async fn kv_set_ttl(&self, key: String, ttl_secs: u64) -> FfiResult<()> {
+        self.check_operation_allowed().await?;
         let inner = self.inner.clone();
-        self.executor().block_on(async move {
-            let inner_guard = inner.read().await;
-            let client = inner_guard
-                .as_ref()
-                .ok_or(crate::error::SdkError::NotInitialized)?;
-            client
-                .kv_set_ttl(&key, ttl_secs)
-                .await
-                .map_err(crate::error::SdkError::from)
-        })
+        let result = self
+            .runtime
+            .run_to_completion(async move {
+                let inner = inner.read().await;
+                let client = inner.as_ref().ok_or(core::SdkError::NotInitialized)?;
+                client.kv_set_ttl(&key, ttl_secs).await
+            })
+            .await?;
+        convert_result(result)
     }
 
     /// Set app KV entry with TTL.
-    pub fn kv_set_with_ttl(&self, key: String, value: Vec<u8>, ttl_secs: u64) -> FfiResult<()> {
-        self.ensure_operation_allowed()?;
+    pub async fn kv_set_with_ttl(
+        &self,
+        key: String,
+        value: Vec<u8>,
+        ttl_secs: u64,
+    ) -> FfiResult<()> {
+        self.check_operation_allowed().await?;
         let inner = self.inner.clone();
-        self.executor().block_on(async move {
-            let inner_guard = inner.read().await;
-            let client = inner_guard
-                .as_ref()
-                .ok_or(crate::error::SdkError::NotInitialized)?;
-            client
-                .kv_set_with_ttl(&key, &value, ttl_secs)
-                .await
-                .map_err(crate::error::SdkError::from)
-        })
+        let result = self
+            .runtime
+            .run_to_completion(async move {
+                let inner = inner.read().await;
+                let client = inner.as_ref().ok_or(core::SdkError::NotInitialized)?;
+                client.kv_set_with_ttl(&key, &value, ttl_secs).await
+            })
+            .await?;
+        convert_result(result)
     }
 
     /// Delete app KV entry.
-    pub fn kv_delete(&self, key: String) -> FfiResult<()> {
-        self.ensure_operation_allowed()?;
+    pub async fn kv_delete(&self, key: String) -> FfiResult<()> {
+        self.check_operation_allowed().await?;
         let inner = self.inner.clone();
-        self.executor().block_on(async move {
-            let inner_guard = inner.read().await;
-            let client = inner_guard
-                .as_ref()
-                .ok_or(crate::error::SdkError::NotInitialized)?;
-            client
-                .kv_delete(&key)
-                .await
-                .map_err(crate::error::SdkError::from)
-        })
+        let result = self
+            .runtime
+            .run_to_completion(async move {
+                let inner = inner.read().await;
+                let client = inner.as_ref().ok_or(core::SdkError::NotInitialized)?;
+                client.kv_delete(&key).await
+            })
+            .await?;
+        convert_result(result)
     }
 
     /// Counts SDK-owned entries of the storage directory on a blocking worker.
@@ -2560,7 +2530,6 @@ impl SdkClient {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use futures::executor::block_on as wait_for_native;
     use mp_sdk_core::updates::{LocalMessage, SdkUpdate};
     use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -2999,13 +2968,14 @@ mod tests {
             .contains(&"feature-for-backup".into()));
     }
 
-    #[test]
-    fn test_trigger_updates_sync_once_requires_initialized_runtime() {
+    #[tokio::test]
+    async fn test_trigger_updates_sync_once_requires_initialized_runtime() {
         let config = SdkConfig::default();
         let client = SdkClient::new(config);
 
         let err = client
             .trigger_updates_sync_once()
+            .await
             .expect_err("uninitialized client should not trigger updates sync");
         assert!(matches!(err, crate::error::SdkError::NotInitialized));
     }
@@ -3103,26 +3073,40 @@ mod tests {
         client.shutdown().await.expect("shutdown should succeed");
     }
 
-    #[test]
-    fn test_lifecycle_blocks_operations_while_soft_paused() {
+    /// Exercises the lifecycle gate on async KV and request APIs.
+    #[tokio::test]
+    async fn test_lifecycle_blocks_operations_while_soft_paused() {
         let mut config = SdkConfig::default();
         config.allow_placeholder_rpc_transport = true;
         config.preferred_storage_backend = Some(StorageBackendType::Memory);
 
         let client = SdkClient::new(config);
-        wait_for_native(client.initialize()).expect("initialize should succeed");
-        wait_for_native(client.on_app_background()).expect("background should succeed");
+        client
+            .initialize()
+            .await
+            .expect("initialize should succeed");
+        client
+            .on_app_background()
+            .await
+            .expect("background should succeed");
 
         let err = client
             .kv_set("lifecycle-key".to_string(), vec![1, 2, 3])
+            .await
             .expect_err("kv_set should be blocked in paused state");
         assert!(matches!(err, crate::error::SdkError::OperationCancelled));
 
-        wait_for_native(client.on_app_foreground()).expect("foreground should succeed");
+        client
+            .on_app_foreground()
+            .await
+            .expect("foreground should succeed");
         client
             .kv_set("lifecycle-key".to_string(), vec![1, 2, 3])
+            .await
             .expect("kv_set should succeed after resume");
-        wait_for_native(client.shutdown()).expect("shutdown should succeed");
+        assert_eq!(client.pending_request_count().await.unwrap(), 0);
+        assert_eq!(client.get_pending_requests_json().await.unwrap(), "[]");
+        client.shutdown().await.expect("shutdown should succeed");
     }
 
     #[test]
@@ -3224,63 +3208,72 @@ mod tests {
         assert_eq!(parsed, dialog);
     }
 
-    #[test]
-    fn test_sdk_client_kv_roundtrip_with_memory_backend() {
+    #[tokio::test]
+    async fn test_sdk_client_kv_roundtrip_with_memory_backend() {
         let mut config = SdkConfig::default();
         config.allow_placeholder_rpc_transport = true;
         config.preferred_storage_backend = Some(StorageBackendType::Memory);
 
         let client = SdkClient::new(config);
-        wait_for_native(client.initialize()).expect("initialize sdk client");
+        client.initialize().await.expect("initialize sdk client");
 
         client
             .kv_set("demo-key".to_string(), vec![1, 2, 3, 4])
+            .await
             .expect("kv_set should succeed");
         let value = client
             .kv_get("demo-key".to_string())
+            .await
             .expect("kv_get should succeed");
         assert_eq!(value, Some(vec![1, 2, 3, 4]));
 
         client
             .kv_set_ttl("demo-key".to_string(), 0)
+            .await
             .expect("kv_set_ttl should succeed");
         let value_after_ttl = client
             .kv_get("demo-key".to_string())
+            .await
             .expect("kv_get after ttl should succeed");
         assert_eq!(value_after_ttl, None);
 
         client
             .kv_set_with_ttl("demo-key-2".to_string(), vec![9, 8, 7], 3600)
+            .await
             .expect("kv_set_with_ttl should succeed");
         let value2 = client
             .kv_get("demo-key-2".to_string())
+            .await
             .expect("kv_get for key2 should succeed");
         assert_eq!(value2, Some(vec![9, 8, 7]));
 
         client
             .kv_delete("demo-key-2".to_string())
+            .await
             .expect("kv_delete should succeed");
         let deleted = client
             .kv_get("demo-key-2".to_string())
+            .await
             .expect("kv_get after delete should succeed");
         assert_eq!(deleted, None);
 
-        wait_for_native(client.shutdown()).expect("shutdown sdk client");
+        client.shutdown().await.expect("shutdown sdk client");
     }
 
-    #[test]
-    fn test_sdk_client_kv_set_ttl_missing_key_returns_not_found() {
+    #[tokio::test]
+    async fn test_sdk_client_kv_set_ttl_missing_key_returns_not_found() {
         let mut config = SdkConfig::default();
         config.allow_placeholder_rpc_transport = true;
         config.preferred_storage_backend = Some(StorageBackendType::Memory);
 
         let client = SdkClient::new(config);
-        wait_for_native(client.initialize()).expect("initialize sdk client");
+        client.initialize().await.expect("initialize sdk client");
         let err = client
             .kv_set_ttl("missing-key".to_string(), 10)
+            .await
             .expect_err("missing key should return error");
         assert!(matches!(err, crate::error::SdkError::NotFound));
-        wait_for_native(client.shutdown()).expect("shutdown sdk client");
+        client.shutdown().await.expect("shutdown sdk client");
     }
 
     /// SQLite-backed client config for the given app whose storage directory is `dir` (a private
@@ -3296,8 +3289,8 @@ mod tests {
     }
 
     #[cfg(not(target_arch = "wasm32"))]
-    #[test]
-    fn test_sdk_client_kv_roundtrip_with_sqlite_backend() {
+    #[tokio::test]
+    async fn test_sdk_client_kv_roundtrip_with_sqlite_backend() {
         let dir = tempfile::tempdir().expect("tempdir");
         let config = sqlite_config_in_dir(SdkConfig::default().app_id, dir.path());
         let suffix = SystemTime::now()
@@ -3307,18 +3300,19 @@ mod tests {
         let key = format!("persist-key-{suffix}");
 
         let client = SdkClient::new(config);
-        wait_for_native(client.initialize()).expect("initialize client");
+        client.initialize().await.expect("initialize client");
         client
             .kv_set(key.clone(), vec![5, 4, 3, 2, 1])
+            .await
             .expect("kv_set should succeed");
-        let loaded = client.kv_get(key).expect("kv_get should succeed");
+        let loaded = client.kv_get(key).await.expect("kv_get should succeed");
         assert_eq!(loaded, Some(vec![5, 4, 3, 2, 1]));
-        let _ = wait_for_native(client.shutdown());
+        let _ = client.shutdown().await;
     }
 
     #[cfg(not(target_arch = "wasm32"))]
-    #[test]
-    fn test_sdk_client_kv_sqlite_backend_app_id_isolation() {
+    #[tokio::test]
+    async fn test_sdk_client_kv_sqlite_backend_app_id_isolation() {
         let suffix = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .expect("system time")
@@ -3330,41 +3324,51 @@ mod tests {
 
         let config_a = sqlite_config_in_dir(101, shared_dir.path());
         let client_a = SdkClient::new(config_a);
-        wait_for_native(client_a.initialize()).expect("initialize client_a");
+        client_a.initialize().await.expect("initialize client_a");
         client_a
             .kv_set(shared_key.clone(), vec![1, 0, 1])
+            .await
             .expect("client_a kv_set");
-        let _ = wait_for_native(client_a.shutdown());
+        let _ = client_a.shutdown().await;
 
         let config_b = sqlite_config_in_dir(202, shared_dir.path());
         let client_b = SdkClient::new(config_b);
-        wait_for_native(client_b.initialize()).expect("initialize client_b");
+        client_b.initialize().await.expect("initialize client_b");
         client_b
             .kv_set(shared_key.clone(), vec![2, 0, 2])
+            .await
             .expect("client_b kv_set");
-        let _ = wait_for_native(client_b.shutdown());
+        let _ = client_b.shutdown().await;
 
         let config_a_verify = sqlite_config_in_dir(101, shared_dir.path());
         let client_a_verify = SdkClient::new(config_a_verify);
-        wait_for_native(client_a_verify.initialize()).expect("initialize client_a_verify");
+        client_a_verify
+            .initialize()
+            .await
+            .expect("initialize client_a_verify");
         assert_eq!(
             client_a_verify
                 .kv_get(shared_key.clone())
+                .await
                 .expect("client_a_verify kv_get"),
             Some(vec![1, 0, 1])
         );
-        let _ = wait_for_native(client_a_verify.shutdown());
+        let _ = client_a_verify.shutdown().await;
 
         let config_b_verify = sqlite_config_in_dir(202, shared_dir.path());
         let client_b_verify = SdkClient::new(config_b_verify);
-        wait_for_native(client_b_verify.initialize()).expect("initialize client_b_verify");
+        client_b_verify
+            .initialize()
+            .await
+            .expect("initialize client_b_verify");
         assert_eq!(
             client_b_verify
                 .kv_get(shared_key)
+                .await
                 .expect("client_b_verify kv_get"),
             Some(vec![2, 0, 2])
         );
-        let _ = wait_for_native(client_b_verify.shutdown());
+        let _ = client_b_verify.shutdown().await;
     }
 
     /// Names of SDK-owned storage entries in the process CWD with their size and mtime, used to
@@ -3395,8 +3399,8 @@ mod tests {
     /// directory (`messaging_storage.db`, `updates_storage.db`, `file_cache/`), touching nothing in
     /// the CWD.
     #[cfg(not(target_arch = "wasm32"))]
-    #[test]
-    fn test_sdk_client_sqlite_storage_path_is_directory_and_keeps_files_inside_it() {
+    #[tokio::test]
+    async fn test_sdk_client_sqlite_storage_path_is_directory_and_keeps_files_inside_it() {
         let cwd_before = cwd_sdk_storage_snapshot();
         let root = tempfile::tempdir().expect("tempdir");
         let storage_dir = root.path().join("sdk-storage");
@@ -3406,19 +3410,29 @@ mod tests {
         config.storage_path = Some(storage_dir.to_string_lossy().to_string());
 
         let client = SdkClient::new(config.clone());
-        wait_for_native(client.initialize()).expect("initialize with a directory storage_path");
+        client
+            .initialize()
+            .await
+            .expect("initialize with a directory storage_path");
         client
             .kv_set("dir-key".to_string(), vec![7, 7, 7])
+            .await
             .expect("kv_set");
-        let _ = wait_for_native(client.shutdown());
+        let _ = client.shutdown().await;
 
         let reopened = SdkClient::new(config);
-        wait_for_native(reopened.initialize()).expect("reinitialize from same dir");
+        reopened
+            .initialize()
+            .await
+            .expect("reinitialize from same dir");
         assert_eq!(
-            reopened.kv_get("dir-key".to_string()).expect("kv_get"),
+            reopened
+                .kv_get("dir-key".to_string())
+                .await
+                .expect("kv_get"),
             Some(vec![7, 7, 7])
         );
-        let _ = wait_for_native(reopened.shutdown());
+        let _ = reopened.shutdown().await;
 
         assert!(storage_dir.is_dir(), "storage_path directory is created");
         assert!(storage_dir.join("messaging_storage.db").is_file());
@@ -3434,8 +3448,8 @@ mod tests {
     /// D-SDK-FFI-01: an app that still passes a database *file* as `storage_path` gets a clear
     /// `ConfigurationError` ("storage_path must be a directory") and its file is left untouched.
     #[cfg(not(target_arch = "wasm32"))]
-    #[test]
-    fn test_sdk_client_rejects_existing_file_as_storage_path() {
+    #[tokio::test]
+    async fn test_sdk_client_rejects_existing_file_as_storage_path() {
         let root = tempfile::tempdir().expect("tempdir");
         let legacy_file = root.path().join("legacy-storage");
         fs::write(&legacy_file, b"SQLite format 3\0").expect("write legacy file");
@@ -3445,8 +3459,10 @@ mod tests {
         config.storage_path = Some(legacy_file.to_string_lossy().to_string());
 
         let client = SdkClient::new(config);
-        let err =
-            wait_for_native(client.initialize()).expect_err("a file storage_path must be rejected");
+        let err = client
+            .initialize()
+            .await
+            .expect_err("a file storage_path must be rejected");
         assert!(
             matches!(err, crate::error::SdkError::ConfigurationError),
             "got {err:?}"
@@ -3465,8 +3481,8 @@ mod tests {
     /// D-SDK-FFI-01: a database file *name* (pre-2026-10-28 style, e.g. `.../updates.db`) is
     /// rejected even when the file does not exist yet, so fresh installs and upgrades behave alike.
     #[cfg(not(target_arch = "wasm32"))]
-    #[test]
-    fn test_sdk_client_rejects_database_file_name_as_storage_path() {
+    #[tokio::test]
+    async fn test_sdk_client_rejects_database_file_name_as_storage_path() {
         let root = tempfile::tempdir().expect("tempdir");
         let file_like = root.path().join("updates.db");
         let mut config = SdkConfig::default();
@@ -3474,7 +3490,9 @@ mod tests {
         config.preferred_storage_backend = Some(StorageBackendType::Sqlite);
         config.storage_path = Some(file_like.to_string_lossy().to_string());
 
-        let err = wait_for_native(SdkClient::new(config).initialize())
+        let err = SdkClient::new(config)
+            .initialize()
+            .await
             .expect_err("a database file name must be rejected");
         assert!(matches!(err, crate::error::SdkError::ConfigurationError));
         let detail = crate::error::last_error_detail().unwrap_or_default();
