@@ -215,7 +215,11 @@ void main() {
         appId: 9,
       );
 
-      const request = <int>[0x08, 0xa9, 0x46, 0x52, 0x01, 0x01];
+      const request = <int>[
+        0x08, 0xa9, 0x46,
+        0x12, 0x01, 0x78,
+        0x52, 0x01, 0x01,
+      ];
       await expectLater(
         messagingClient.initConnectionRaw(Uint8List.fromList(request)),
         throwsA(isA<NetworkError>()),

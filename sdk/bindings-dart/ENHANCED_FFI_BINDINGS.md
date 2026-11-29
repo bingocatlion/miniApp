@@ -202,6 +202,10 @@ await messaging.triggerUpdatesSyncOnce();
 await messaging.disconnect();
 ```
 
+```dart
+final protobufResponse = await messaging.initConnectionRaw(protobufRequest);
+```
+
 ### 3. Memory Management
 
 Automatic memory management with proper cleanup:

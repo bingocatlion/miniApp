@@ -434,6 +434,8 @@ F6 3.4 的认证操作通过 `mp_sdk_ffi_auth_manager_*_async` 提交到实例�
 
 旧版 Dart 协议配置、连接、断开和主动更新同步由原生执行器完成。Dart 按提交顺序处理协议和监听变化，失败的连接回到断开状态，配置成功后才更新认证标记和连接状态。
 
+旧版 protobuf 和频道举报接口采用相同的完成机制。C 入口复制请求缓冲区或消息 ID 列表，Dart 复制 protobuf 响应并释放原生缓冲区。协议及后端错误详情随完成状态返回。
+
 ## 8. PlatformMediaProcessor 原生实现
 
 接口不变（`probe_capabilities_json` / `process_video_upload_json` / `cancel_media_task`），请求 JSON 即 `MediaTaskRequest`（[搬: media/types.rs]）：`{op, input:{kind:"local_file", local_path}, output:{container, width, height, bitrate_kbps}, options:{quality}}`；返回 `{task_id, status, output_path, width, height, duration_ms, size}`。进度通过 SDK 传入的 `task_id` 用 `ProgressListener` 回报。

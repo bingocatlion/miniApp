@@ -1112,59 +1112,52 @@ class MpSdkBindings {
             ffi.Pointer<ffi.Char>,
           )>('mp_sdk_ffi_messaging_client_send_message');
 
-  late final mp_sdk_ffi_messaging_client_account_set_authorization_ttl_raw =
-      _library.lookupFunction<
-              ffi.Int32 Function(
-                ffi.Pointer<MessagingClient>,
-                ffi.Pointer<ffi.Uint8>,
-                ffi.Size,
-                ffi.Pointer<ffi.Pointer<ffi.Uint8>>,
-                ffi.Pointer<ffi.Size>,
-              ),
-              int Function(
-                ffi.Pointer<MessagingClient>,
-                ffi.Pointer<ffi.Uint8>,
-                int,
-                ffi.Pointer<ffi.Pointer<ffi.Uint8>>,
-                ffi.Pointer<ffi.Size>,
-              )>(
-          'mp_sdk_ffi_messaging_client_account_set_authorization_ttl_raw');
-
-  late final mp_sdk_ffi_messaging_client_init_connection_raw =
+  late final mp_sdk_ffi_messaging_client_account_set_authorization_ttl_raw_async =
       _library.lookupFunction<
           ffi.Int32 Function(
             ffi.Pointer<MessagingClient>,
             ffi.Pointer<ffi.Uint8>,
             ffi.Size,
-            ffi.Pointer<ffi.Pointer<ffi.Uint8>>,
-            ffi.Pointer<ffi.Size>,
+            BytesResultCallbackPointer,
           ),
           int Function(
             ffi.Pointer<MessagingClient>,
             ffi.Pointer<ffi.Uint8>,
             int,
-            ffi.Pointer<ffi.Pointer<ffi.Uint8>>,
-            ffi.Pointer<ffi.Size>,
-          )>('mp_sdk_ffi_messaging_client_init_connection_raw');
+            BytesResultCallbackPointer,
+          )>('mp_sdk_ffi_messaging_client_account_set_authorization_ttl_raw_async');
 
-  late final mp_sdk_ffi_messaging_client_messages_get_dh_config_raw =
+  late final mp_sdk_ffi_messaging_client_init_connection_raw_async =
       _library.lookupFunction<
           ffi.Int32 Function(
             ffi.Pointer<MessagingClient>,
             ffi.Pointer<ffi.Uint8>,
             ffi.Size,
-            ffi.Pointer<ffi.Pointer<ffi.Uint8>>,
-            ffi.Pointer<ffi.Size>,
+            BytesResultCallbackPointer,
           ),
           int Function(
             ffi.Pointer<MessagingClient>,
             ffi.Pointer<ffi.Uint8>,
             int,
-            ffi.Pointer<ffi.Pointer<ffi.Uint8>>,
-            ffi.Pointer<ffi.Size>,
-          )>('mp_sdk_ffi_messaging_client_messages_get_dh_config_raw');
+            BytesResultCallbackPointer,
+          )>('mp_sdk_ffi_messaging_client_init_connection_raw_async');
 
-  late final mp_sdk_ffi_messaging_client_report_channel_spam =
+  late final mp_sdk_ffi_messaging_client_messages_get_dh_config_raw_async =
+      _library.lookupFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<MessagingClient>,
+            ffi.Pointer<ffi.Uint8>,
+            ffi.Size,
+            BytesResultCallbackPointer,
+          ),
+          int Function(
+            ffi.Pointer<MessagingClient>,
+            ffi.Pointer<ffi.Uint8>,
+            int,
+            BytesResultCallbackPointer,
+          )>('mp_sdk_ffi_messaging_client_messages_get_dh_config_raw_async');
+
+  late final mp_sdk_ffi_messaging_client_report_channel_spam_async =
       _library.lookupFunction<
           ffi.Int32 Function(
             ffi.Pointer<MessagingClient>,
@@ -1173,6 +1166,7 @@ class MpSdkBindings {
             ffi.Int64,
             ffi.Pointer<ffi.Int64>,
             ffi.Size,
+            StringResultCallbackPointer,
           ),
           int Function(
             ffi.Pointer<MessagingClient>,
@@ -1181,23 +1175,25 @@ class MpSdkBindings {
             int,
             ffi.Pointer<ffi.Int64>,
             int,
-          )>('mp_sdk_ffi_messaging_client_report_channel_spam');
+            StringResultCallbackPointer,
+          )>('mp_sdk_ffi_messaging_client_report_channel_spam_async');
 
-  late final mp_sdk_ffi_messaging_client_report_channel_antispam_false_positive =
+  late final mp_sdk_ffi_messaging_client_report_channel_antispam_false_positive_async =
       _library.lookupFunction<
-              ffi.Int32 Function(
-                ffi.Pointer<MessagingClient>,
-                ffi.Int64,
-                ffi.Int64,
-                ffi.Int64,
-              ),
-              int Function(
-                ffi.Pointer<MessagingClient>,
-                int,
-                int,
-                int,
-              )>(
-          'mp_sdk_ffi_messaging_client_report_channel_antispam_false_positive');
+          ffi.Int32 Function(
+            ffi.Pointer<MessagingClient>,
+            ffi.Int64,
+            ffi.Int64,
+            ffi.Int64,
+            StringResultCallbackPointer,
+          ),
+          int Function(
+            ffi.Pointer<MessagingClient>,
+            int,
+            int,
+            int,
+            StringResultCallbackPointer,
+          )>('mp_sdk_ffi_messaging_client_report_channel_antispam_false_positive_async');
 
   late final mp_sdk_ffi_messaging_client_connect_async =
       _library.lookupFunction<

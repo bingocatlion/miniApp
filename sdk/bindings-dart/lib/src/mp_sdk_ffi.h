@@ -228,11 +228,11 @@ SdkError mp_sdk_ffi_messaging_client_get_e2ee_metrics_snapshot_json_async(Messag
 SdkError mp_sdk_ffi_messaging_client_set_update_listener_async(MessagingClient* client, void* context, void (*callback)(void* context, char* kind, char* payload_json), MpSdkStringResultCallback completion);
 void mp_sdk_ffi_messaging_client_free(MessagingClient* client);
 SdkError mp_sdk_ffi_messaging_client_send_message(MessagingClient* client, const char* content, const char* recipient);
-SdkError mp_sdk_ffi_messaging_client_account_set_authorization_ttl_raw(MessagingClient* client, const uint8_t* request, size_t request_len, uint8_t** result, size_t* result_len);
-SdkError mp_sdk_ffi_messaging_client_init_connection_raw(MessagingClient* client, const uint8_t* request, size_t request_len, uint8_t** result, size_t* result_len);
-SdkError mp_sdk_ffi_messaging_client_messages_get_dh_config_raw(MessagingClient* client, const uint8_t* request, size_t request_len, uint8_t** result, size_t* result_len);
-SdkError mp_sdk_ffi_messaging_client_report_channel_spam(MessagingClient* client, int64_t channel_id, int64_t channel_access_hash, int64_t target_user_id, const int64_t* message_ids, size_t message_ids_len);
-SdkError mp_sdk_ffi_messaging_client_report_channel_antispam_false_positive(MessagingClient* client, int64_t channel_id, int64_t channel_access_hash, int64_t message_id);
+SdkError mp_sdk_ffi_messaging_client_account_set_authorization_ttl_raw_async(MessagingClient* client, const uint8_t* request, size_t request_len, MpSdkBytesResultCallback callback);
+SdkError mp_sdk_ffi_messaging_client_init_connection_raw_async(MessagingClient* client, const uint8_t* request, size_t request_len, MpSdkBytesResultCallback callback);
+SdkError mp_sdk_ffi_messaging_client_messages_get_dh_config_raw_async(MessagingClient* client, const uint8_t* request, size_t request_len, MpSdkBytesResultCallback callback);
+SdkError mp_sdk_ffi_messaging_client_report_channel_spam_async(MessagingClient* client, int64_t channel_id, int64_t channel_access_hash, int64_t target_user_id, const int64_t* message_ids, size_t message_ids_len, MpSdkStringResultCallback callback);
+SdkError mp_sdk_ffi_messaging_client_report_channel_antispam_false_positive_async(MessagingClient* client, int64_t channel_id, int64_t channel_access_hash, int64_t message_id, MpSdkStringResultCallback callback);
 SdkError mp_sdk_ffi_messaging_client_connect_async(MessagingClient* client, MpSdkStringResultCallback callback);
 SdkError mp_sdk_ffi_messaging_client_disconnect_async(MessagingClient* client, MpSdkStringResultCallback callback);
 SdkError mp_sdk_ffi_messaging_client_trigger_updates_sync_once_async(MessagingClient* client, MpSdkStringResultCallback callback);

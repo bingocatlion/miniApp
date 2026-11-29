@@ -939,3 +939,8 @@
 
 - 旧版 Dart 协议配置、连接、断开及主动同步由实例回调完成。协议操作按 Dart 调用顺序执行，连接失败恢复断开状态。
 - 179 项 Rust 和 34 项 Dart 原生专项通过。回环测试验证升级请求与 403 详情、失败配置回退及监听释放。C ABI 还剩 14 处等待，总体进度 24/73。 [回归记录](../bugfix/BugFix-20261129-dart-async-legacy-messaging-protocol.md)
+
+## 2026-11-29 · F6 3.4 Dart 旧版 protobuf 与频道举报
+
+- 三个 protobuf RPC 及两种频道举报走实例异步回调，保留二进制结果和错误详情。修正缺少设备型号字段的 Dart 协议测试。
+- Rust 179 项和 Dart 消息专项 18 项通过，1 项跳过。真实回环确认五次 WebSocket 升级收到 403。C ABI 还剩 9 处等待，总体进度 24/73。 [回归记录](../bugfix/BugFix-20261129-dart-async-legacy-messaging-raw.md)

@@ -1462,140 +1462,135 @@ pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_send_message(
         .unwrap_or_else(map_error)
 }
 
-/// Invoke `account.setAuthorizationTTL` with protobuf request/response payloads.
-#[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_account_set_authorization_ttl_raw(
+/// Copies a protobuf buffer and runs its operation on the owning client.
+unsafe fn start_messaging_bytes_action<F>(
     client: *mut MessagingClient,
     request: *const u8,
     request_len: usize,
-    result: *mut *mut u8,
-    result_len: *mut usize,
-) -> i32 {
-    if (request.is_null() && request_len > 0) || result.is_null() || result_len.is_null() {
+    callback: Option<BytesResultCallback>,
+    action: impl FnOnce(Arc<MessagingClient>, Vec<u8>) -> F,
+) -> i32
+where
+    F: Future<Output = FfiResult<Vec<u8>>> + Send + 'static,
+{
+    clear_last_error();
+    let (Ok(client), Some(callback), Ok(request)) = (
+        messaging_client_arc(client),
+        callback,
+        copy_input_bytes(request, request_len),
+    ) else {
         return SDK_ERROR_INVALID_INPUT;
-    }
-    let client = match messaging_client_arc(client) {
-        Ok(value) => value,
-        Err(code) => return code,
     };
-    let request = if request_len == 0 {
-        Vec::new()
-    } else {
-        slice::from_raw_parts(request, request_len).to_vec()
-    };
-
-    match futures::executor::block_on(client.account_set_authorization_ttl_raw(request)) {
-        Ok(response) => write_bytes(response, result, result_len),
-        Err(error) => map_error(error),
-    }
+    let operation = action(client.clone(), request);
+    spawn_bytes_action(client.executor(), callback, async move {
+        operation.await.map(Some)
+    });
+    SDK_ERROR_NONE
 }
 
-/// Invoke `initConnection` with protobuf request/response payloads.
+/// Invokes `account.setAuthorizationTTL` with owned protobuf input and output buffers.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_init_connection_raw(
+pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_account_set_authorization_ttl_raw_async(
     client: *mut MessagingClient,
     request: *const u8,
     request_len: usize,
-    result: *mut *mut u8,
-    result_len: *mut usize,
+    callback: Option<BytesResultCallback>,
 ) -> i32 {
-    if (request.is_null() && request_len > 0) || result.is_null() || result_len.is_null() {
-        return SDK_ERROR_INVALID_INPUT;
-    }
-    let client = match messaging_client_arc(client) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-    let request = if request_len == 0 {
-        Vec::new()
-    } else {
-        slice::from_raw_parts(request, request_len).to_vec()
-    };
-
-    match futures::executor::block_on(client.init_connection_raw(request)) {
-        Ok(response) => write_bytes(response, result, result_len),
-        Err(error) => map_error(error),
-    }
+    start_messaging_bytes_action(
+        client,
+        request,
+        request_len,
+        callback,
+        |client, request| async move { client.account_set_authorization_ttl_raw(request).await },
+    )
 }
 
-/// Invoke `messages.getDhConfig` with protobuf request/response payloads.
+/// Invokes `initConnection` with owned protobuf input and output buffers.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_messages_get_dh_config_raw(
+pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_init_connection_raw_async(
     client: *mut MessagingClient,
     request: *const u8,
     request_len: usize,
-    result: *mut *mut u8,
-    result_len: *mut usize,
+    callback: Option<BytesResultCallback>,
 ) -> i32 {
-    if (request.is_null() && request_len > 0) || result.is_null() || result_len.is_null() {
-        return SDK_ERROR_INVALID_INPUT;
-    }
-    let client = match messaging_client_arc(client) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-    let request = if request_len == 0 {
-        Vec::new()
-    } else {
-        slice::from_raw_parts(request, request_len).to_vec()
-    };
-
-    match futures::executor::block_on(client.messages_get_dh_config_raw(request)) {
-        Ok(response) => write_bytes(response, result, result_len),
-        Err(error) => map_error(error),
-    }
+    start_messaging_bytes_action(
+        client,
+        request,
+        request_len,
+        callback,
+        |client, request| async move { client.init_connection_raw(request).await },
+    )
 }
 
-/// Report channel spam and preserve the backend API error for Dart callers.
+/// Invokes `messages.getDhConfig` with owned protobuf input and output buffers.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_report_channel_spam(
+pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_messages_get_dh_config_raw_async(
+    client: *mut MessagingClient,
+    request: *const u8,
+    request_len: usize,
+    callback: Option<BytesResultCallback>,
+) -> i32 {
+    start_messaging_bytes_action(
+        client,
+        request,
+        request_len,
+        callback,
+        |client, request| async move { client.messages_get_dh_config_raw(request).await },
+    )
+}
+
+/// Submits a channel spam report and returns the backend outcome.
+#[no_mangle]
+pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_report_channel_spam_async(
     client: *mut MessagingClient,
     channel_id: i64,
     channel_access_hash: i64,
     target_user_id: i64,
     message_ids: *const i64,
     message_ids_len: usize,
+    callback: Option<StringResultCallback>,
 ) -> i32 {
-    if message_ids.is_null() || message_ids_len == 0 {
+    clear_last_error();
+    if message_ids.is_null()
+        || message_ids_len == 0
+        || message_ids_len > isize::MAX as usize / std::mem::size_of::<i64>()
+    {
         return SDK_ERROR_INVALID_INPUT;
     }
-    let client = match messaging_client_arc(client) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
     let message_ids = slice::from_raw_parts(message_ids, message_ids_len).to_vec();
     let peer = FfiPeerId {
         peer_type: FfiPeerType::Channel,
         id: channel_id,
         access_hash: channel_access_hash,
     };
-
-    futures::executor::block_on(client.report_channel_spam(peer, target_user_id, message_ids))
-        .map(|_| SDK_ERROR_NONE)
-        .unwrap_or_else(map_error)
+    start_messaging_action(client, callback, |client| async move {
+        client
+            .report_channel_spam(peer, target_user_id, message_ids)
+            .await
+            .map(|_| None)
+    })
 }
 
-/// Report a channel anti-spam false positive and preserve backend API errors.
+/// Submits a channel false-positive report and returns the backend outcome.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_report_channel_antispam_false_positive(
+pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_report_channel_antispam_false_positive_async(
     client: *mut MessagingClient,
     channel_id: i64,
     channel_access_hash: i64,
     message_id: i64,
+    callback: Option<StringResultCallback>,
 ) -> i32 {
-    let client = match messaging_client_arc(client) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
     let peer = FfiPeerId {
         peer_type: FfiPeerType::Channel,
         id: channel_id,
         access_hash: channel_access_hash,
     };
-
-    futures::executor::block_on(client.report_channel_antispam_false_positive(peer, message_id))
-        .map(|_| SDK_ERROR_NONE)
-        .unwrap_or_else(map_error)
+    start_messaging_action(client, callback, |client| async move {
+        client
+            .report_channel_antispam_false_positive(peer, message_id)
+            .await
+            .map(|_| None)
+    })
 }
 
 /// Connects with the current authenticated messaging client.

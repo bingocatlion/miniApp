@@ -848,23 +848,20 @@ class MessagingClient {
       throw InvalidInputError('invalid channel spam report parameters');
     }
     _requireNativeClient('reportChannelSpam');
-    await _afterNativeInitialization(() {
-      final ids = calloc<ffi.Int64>(messageIds.length);
-      try {
-        ids.asTypedList(messageIds.length).setAll(0, messageIds);
-        _checkError(_bindingsInstance
-            .mp_sdk_ffi_messaging_client_report_channel_spam(
-          _nativePtr!,
-          channelId,
-          channelAccessHash,
-          targetUserId,
-          ids,
-          messageIds.length,
-        ));
-      } finally {
-        calloc.free(ids);
-      }
-    });
+    final snapshot = List<int>.of(messageIds);
+    await _withProtocolChange(() => _nativeStringRequest((client, callback) {
+          final ids = calloc<ffi.Int64>(snapshot.length);
+          try {
+            ids.asTypedList(snapshot.length).setAll(0, snapshot);
+            return _bindingsInstance
+                .mp_sdk_ffi_messaging_client_report_channel_spam_async(
+              client, channelId, channelAccessHash, targetUserId,
+              ids, snapshot.length, callback,
+            );
+          } finally {
+            calloc.free(ids);
+          }
+        }));
   }
 
   /// Report an anti-spam false positive and wait for the backend response.
@@ -878,134 +875,70 @@ class MessagingClient {
       throw InvalidInputError('invalid anti-spam false-positive parameters');
     }
     _requireNativeClient('reportChannelAntiSpamFalsePositive');
-    await _afterNativeInitialization(() {
-      _checkError(_bindingsInstance
-          .mp_sdk_ffi_messaging_client_report_channel_antispam_false_positive(
-        _nativePtr!,
-        channelId,
-        channelAccessHash,
-        messageId,
-      ));
-    });
+    await _withProtocolChange(() => _nativeStringRequest(
+          (client, callback) => _bindingsInstance
+              .mp_sdk_ffi_messaging_client_report_channel_antispam_false_positive_async(
+            client, channelId, channelAccessHash, messageId, callback,
+          ),
+        ));
   }
 
-  /// Invoke `account.setAuthorizationTTL` with its protobuf request payload.
-  ///
-  /// The response is protobuf-encoded `AccountSetAuthorizationTtlResponse`.
-  Future<Uint8List> accountSetAuthorizationTtlRaw(Uint8List request) async {
-    _checkDisposed();
-    _requireNativeClient('accountSetAuthorizationTtlRaw');
-    return _afterNativeInitialization(() {
-      final requestPtr =
-          request.isEmpty ? ffi.nullptr : calloc<ffi.Uint8>(request.length);
-      final resultPtr = calloc<ffi.Pointer<ffi.Uint8>>();
-      final resultLen = calloc<ffi.Size>();
-      try {
-        if (request.isNotEmpty) {
-          requestPtr.asTypedList(request.length).setAll(0, request);
-        }
-        _checkError(_bindingsInstance
-            .mp_sdk_ffi_messaging_client_account_set_authorization_ttl_raw(
-          _nativePtr!,
-          requestPtr,
-          request.length,
-          resultPtr,
-          resultLen,
-        ));
-        if (resultPtr.value == ffi.nullptr) {
-          return Uint8List(0);
-        }
-        return Uint8List.fromList(resultPtr.value.asTypedList(resultLen.value));
-      } finally {
-        if (resultPtr.value != ffi.nullptr) {
-          _bindingsInstance.mp_sdk_ffi_free_bytes(resultPtr.value);
-        }
-        if (requestPtr != ffi.nullptr) {
-          calloc.free(requestPtr);
-        }
-        calloc.free(resultPtr);
-        calloc.free(resultLen);
-      }
-    });
-  }
+  /// Invokes `account.setAuthorizationTTL` with its protobuf request and response.
+  Future<Uint8List> accountSetAuthorizationTtlRaw(Uint8List request) =>
+      _rawProtobufRequest(
+        'accountSetAuthorizationTtlRaw', request,
+        (client, buffer, length, callback) => _bindingsInstance
+            .mp_sdk_ffi_messaging_client_account_set_authorization_ttl_raw_async(
+          client, buffer, length, callback,
+        ),
+      );
 
-  /// Invoke `initConnection` with its protobuf request payload.
-  ///
-  /// The response is protobuf-encoded `InitConnectionResponse`.
-  Future<Uint8List> initConnectionRaw(Uint8List request) async {
-    _checkDisposed();
-    _requireNativeClient('initConnectionRaw');
-    return _afterNativeInitialization(() {
-      final requestPtr =
-          request.isEmpty ? ffi.nullptr : calloc<ffi.Uint8>(request.length);
-      final resultPtr = calloc<ffi.Pointer<ffi.Uint8>>();
-      final resultLen = calloc<ffi.Size>();
-      try {
-        if (request.isNotEmpty) {
-          requestPtr.asTypedList(request.length).setAll(0, request);
-        }
-        _checkError(_bindingsInstance
-            .mp_sdk_ffi_messaging_client_init_connection_raw(
-          _nativePtr!,
-          requestPtr,
-          request.length,
-          resultPtr,
-          resultLen,
-        ));
-        if (resultPtr.value == ffi.nullptr) {
-          return Uint8List(0);
-        }
-        return Uint8List.fromList(resultPtr.value.asTypedList(resultLen.value));
-      } finally {
-        if (resultPtr.value != ffi.nullptr) {
-          _bindingsInstance.mp_sdk_ffi_free_bytes(resultPtr.value);
-        }
-        if (requestPtr != ffi.nullptr) {
-          calloc.free(requestPtr);
-        }
-        calloc.free(resultPtr);
-        calloc.free(resultLen);
-      }
-    });
-  }
+  /// Invokes `initConnection` with its protobuf request and response.
+  Future<Uint8List> initConnectionRaw(Uint8List request) =>
+      _rawProtobufRequest(
+        'initConnectionRaw', request,
+        (client, buffer, length, callback) => _bindingsInstance
+            .mp_sdk_ffi_messaging_client_init_connection_raw_async(
+          client, buffer, length, callback,
+        ),
+      );
 
-  /// Invoke `messages.getDhConfig` with its protobuf request payload.
-  ///
-  /// The response is protobuf-encoded `MessagesGetDhConfigResponse`.
-  Future<Uint8List> messagesGetDhConfigRaw(Uint8List request) async {
+  /// Invokes `messages.getDhConfig` with its protobuf request and response.
+  Future<Uint8List> messagesGetDhConfigRaw(Uint8List request) =>
+      _rawProtobufRequest(
+        'messagesGetDhConfigRaw', request,
+        (client, buffer, length, callback) => _bindingsInstance
+            .mp_sdk_ffi_messaging_client_messages_get_dh_config_raw_async(
+          client, buffer, length, callback,
+        ),
+      );
+
+  /// Copies the request before queuing and owns the native response until copying.
+  Future<Uint8List> _rawProtobufRequest(
+    String operation,
+    Uint8List request,
+    int Function(ffi.Pointer<bindings.MessagingClient>, ffi.Pointer<ffi.Uint8>,
+            int, bindings.BytesResultCallbackPointer)
+        submit,
+  ) async {
     _checkDisposed();
-    _requireNativeClient('messagesGetDhConfigRaw');
-    return _afterNativeInitialization(() {
-      final requestPtr =
-          request.isEmpty ? ffi.nullptr : calloc<ffi.Uint8>(request.length);
-      final resultPtr = calloc<ffi.Pointer<ffi.Uint8>>();
-      final resultLen = calloc<ffi.Size>();
-      try {
-        if (request.isNotEmpty) {
-          requestPtr.asTypedList(request.length).setAll(0, request);
+    _requireNativeClient(operation);
+    final snapshot = Uint8List.fromList(request);
+    return _withProtocolChange(() async {
+      final client = _nativePtr!;
+      final response = await awaitNativeBytes(_bindingsInstance, (callback) {
+        final buffer =
+            snapshot.isEmpty ? ffi.nullptr : calloc<ffi.Uint8>(snapshot.length);
+        try {
+          if (buffer != ffi.nullptr) {
+            buffer.asTypedList(snapshot.length).setAll(0, snapshot);
+          }
+          return submit(client, buffer, snapshot.length, callback);
+        } finally {
+          if (buffer != ffi.nullptr) calloc.free(buffer);
         }
-        _checkError(_bindingsInstance
-            .mp_sdk_ffi_messaging_client_messages_get_dh_config_raw(
-          _nativePtr!,
-          requestPtr,
-          request.length,
-          resultPtr,
-          resultLen,
-        ));
-        if (resultPtr.value == ffi.nullptr) {
-          return Uint8List(0);
-        }
-        return Uint8List.fromList(resultPtr.value.asTypedList(resultLen.value));
-      } finally {
-        if (resultPtr.value != ffi.nullptr) {
-          _bindingsInstance.mp_sdk_ffi_free_bytes(resultPtr.value);
-        }
-        if (requestPtr != ffi.nullptr) {
-          calloc.free(requestPtr);
-        }
-        calloc.free(resultPtr);
-        calloc.free(resultLen);
-      }
+      }, _checkError);
+      return response ?? Uint8List(0);
     });
   }
 
