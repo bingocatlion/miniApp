@@ -6,7 +6,6 @@ use std::sync::Arc;
 use actix_web::web;
 use tokio::sync::RwLock;
 
-use crate::audit::AuditLogManager;
 use crate::cluster::ClusterRuntime;
 use crate::messaging::connection_adapter::ConnectionAdapterConfig;
 use crate::messaging::connection_manager::ConnectionManager;
@@ -83,7 +82,6 @@ pub async fn bootstrap_im(
     port: u16,
     system_metrics: Arc<SystemMetrics>,
     file_service: Arc<RwLock<FileService>>,
-    audit_manager: Option<Arc<AuditLogManager>>,
     #[cfg(feature = "diesel-backend")] platform_session_authenticator: Option<
         Arc<crate::messaging::wire2_auth::PlatformSessionAuthenticator>,
     >,
@@ -155,7 +153,6 @@ pub async fn bootstrap_im(
             permission_integrator,
             repository_manager,
             file_service,
-            audit_manager,
         )
         .await
         .expect("Failed to create integrated messaging service"),

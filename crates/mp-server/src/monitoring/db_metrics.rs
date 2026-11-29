@@ -425,7 +425,6 @@ fn normalize_repository(value: &str) -> String {
         | "admin_bot"
         | "join_request"
         | "forum_topic"
-        | "feed_interaction"
         | "auth_refresh_session"
         | "admin_bot_account" => value.trim().to_ascii_lowercase(),
         label if is_allowed_metric_label(label) => label.to_string(),
@@ -482,7 +481,7 @@ mod tests {
         metrics.record_operation("mysql", "channel_participant", "read", "error", 11);
         metrics.record_operation("sqlite", "join_request", "write", "ok", 7);
         metrics.record_operation("mongodb", "forum_topic", "write", "ok", 13);
-        metrics.record_operation("scylladb", "feed_interaction", "update", "ok", 15);
+        metrics.record_operation("scylladb", "document", "update", "ok", 15);
         metrics.record_operation("postgres", "auth_refresh_session", "write", "ok", 6);
         metrics.record_operation("mysql", "admin_bot_account", "write", "ok", 10);
         metrics.record_operation("foundationdb", "casbin", "read", "error", 32);
@@ -520,7 +519,7 @@ mod tests {
             "backend_db_operations_total{db_backend=\"mongodb\",repository=\"forum_topic\",operation=\"write\",status=\"ok\"} 1"
         ));
         assert!(output.contains(
-            "backend_db_operations_total{db_backend=\"scylladb\",repository=\"feed_interaction\",operation=\"update\",status=\"ok\"} 1"
+            "backend_db_operations_total{db_backend=\"scylladb\",repository=\"document\",operation=\"update\",status=\"ok\"} 1"
         ));
         assert!(output.contains(
             "backend_db_operations_total{db_backend=\"postgres\",repository=\"auth_refresh_session\",operation=\"write\",status=\"ok\"} 1"

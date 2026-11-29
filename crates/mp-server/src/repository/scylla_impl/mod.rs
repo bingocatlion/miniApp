@@ -27,8 +27,6 @@ mod device_token_endpoint;
 mod dialog;
 #[cfg(feature = "im")] // ab_im table (ADR-0007), f2 task 6.15
 mod document;
-#[cfg(feature = "im")]
-mod feed_interaction;
 mod file;
 #[cfg(feature = "im")]
 mod forum_topic;
@@ -76,8 +74,6 @@ pub use device_token_endpoint::ScyllaDeviceTokenEndpointRepository;
 pub use dialog::ScyllaDialogRepository;
 #[cfg(feature = "im")] // ab_im table (ADR-0007), f2 task 6.15
 pub use document::ScyllaDocumentRepository;
-#[cfg(feature = "im")]
-pub use feed_interaction::ScyllaFeedInteractionRepository;
 pub use file::ScyllaFileRepository;
 #[cfg(feature = "im")]
 pub use forum_topic::ScyllaForumTopicRepository;

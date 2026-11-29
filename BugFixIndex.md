@@ -410,3 +410,4 @@
 | 2026-11-30 | BF-20261130-18 | 兼容 IM 仍受理退役的预密钥和秘密聊天 RPC | Wire2 / IM | 兼容网关继续注册两个旧加密处理器 | 两种网关拒绝旧方法并验证 SDK 私聊补差与证书 P2P | [详情](docs/bugfix/BugFix-20261130-retired-im-legacy-encryption.md) |
 | 2026-11-30 | BF-20261130-19 | 离线外推终态追踪丢失父上下文 | IM 外推 / OpenTelemetry | Tokio 后台派发未继承入队 span 与订阅器 | 等待失败记录写入后验证入队与终态 span 的 trace ID 一致 | [详情](docs/bugfix/BugFix-20261130-retired-im-legacy-encryption.md#外推追踪回归) |
 | 2026-11-30 | BF-20261130-20 | 兼容 IM 仍注册旧机器人、贴纸和 GIF 方法 | Wire2 / IM | 六个旧模块和通用消息路由仍安装旧处理器 | 真实待认证连接确认退役错误，私聊、会话欢迎消息与通用反应继续通过 | [详情](docs/bugfix/BugFix-20261130-retired-im-animation-and-bots.md) |
+| 2026-11-30 | BF-20261130-21 | 兼容 IM 暴露旧 Feed 和联系人占位入口 | Wire2 / HTTP / 仓储 | 旧路由仍安装，媒体事务后仍写 Feed 关联 | 验证退役状态、媒体前置拒绝和快照历史数据保留 | [详情](docs/bugfix/BugFix-20261130-retired-im-feed-contact-stubs.md) |

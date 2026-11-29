@@ -9,14 +9,12 @@ use crate::messaging::update_state::UpdateStateManager;
 use crate::observability::tracing::UPDATES_WRITE_SPAN;
 use crate::repository::chat_channel_entities::{
     AdminLogEventEntity, ChannelEntity, ChannelParticipantEntity, ChannelParticipantRole,
-    ChannelType, ChatEntity, ChatParticipantEntity, ChatType, FeedAuthorFollowStateEntity,
-    FeedMessageRefEntity, FeedPostInteractionEntity, FeedShareEntity, NewChannelEntity,
-    NewChatEntity, NewChatParticipantEntity, ParticipantRole, UpdateChannelEntity,
-    UpdateChatEntity,
+    ChannelType, ChatEntity, ChatParticipantEntity, ChatType, NewChannelEntity, NewChatEntity,
+    NewChatParticipantEntity, ParticipantRole, UpdateChannelEntity, UpdateChatEntity,
 };
 use crate::repository::chat_channel_traits::{
     ChannelFilter, ChannelParticipantRepository, ChannelRepository, ChatFilter,
-    ChatParticipantRepository, ChatRepository, ContactRepository, FeedInteractionRepository,
+    ChatParticipantRepository, ChatRepository, ContactRepository,
 };
 use crate::repository::dialog_repository::{paginate_dialog_list, sort_dialog_list};
 use crate::repository::{
@@ -1601,195 +1599,9 @@ struct StubUserRepo {
 }
 
 #[derive(Default)]
-struct StubFeedRepo {
-    message_refs: RwLock<HashMap<(i64, i64), FeedMessageRefEntity>>,
-    favorites: RwLock<HashSet<(String, i64)>>,
-    shares: RwLock<Vec<FeedShareEntity>>,
-    follows: RwLock<HashSet<(i64, i64)>>,
-}
-
-#[derive(Default)]
 struct StubMessageRepo {
     by_id: RwLock<HashMap<Uuid, MessageEntity>>,
     by_target: RwLock<HashMap<(i64, String, String), Vec<Uuid>>>,
-}
-
-#[async_trait::async_trait]
-impl FeedInteractionRepository for StubFeedRepo {
-    async fn bind_message_feed(
-        &self,
-        channel_id: i64,
-        message_id: i64,
-        feed_id: String,
-        source_channel_id: Option<i64>,
-        source_message_id: Option<i64>,
-    ) -> Result<FeedMessageRefEntity, RepositoryError> {
-        if feed_id.trim().is_empty() {
-            return Err(RepositoryError::Validation(
-                "feed_id must not be empty".to_string(),
-            ));
-        }
-        let entity = FeedMessageRefEntity {
-            channel_id,
-            message_id,
-            feed_id,
-            source_channel_id,
-            source_message_id,
-            created_at: Utc::now(),
-            updated_at: Utc::now(),
-        };
-        self.message_refs
-            .write()
-            .expect("lock poisoned")
-            .insert((channel_id, message_id), entity.clone());
-        Ok(entity)
-    }
-
-    async fn get_message_feed(
-        &self,
-        channel_id: i64,
-        message_id: i64,
-    ) -> Result<Option<FeedMessageRefEntity>, RepositoryError> {
-        Ok(self
-            .message_refs
-            .read()
-            .expect("lock poisoned")
-            .get(&(channel_id, message_id))
-            .cloned())
-    }
-
-    async fn list_message_feeds(
-        &self,
-        feed_id: Option<String>,
-        pagination: Pagination,
-    ) -> Result<PagedResult<FeedMessageRefEntity>, RepositoryError> {
-        let mut items = self
-            .message_refs
-            .read()
-            .expect("lock poisoned")
-            .values()
-            .filter(|item| {
-                feed_id
-                    .as_deref()
-                    .map(|expected| item.feed_id == expected)
-                    .unwrap_or(true)
-            })
-            .cloned()
-            .collect::<Vec<_>>();
-        items.sort_by_key(|item| (item.channel_id, item.message_id));
-        let total = items.len() as i64;
-        let start = ((pagination.page.saturating_sub(1)) * pagination.page_size) as usize;
-        let page_size = pagination.page_size as usize;
-        let page_items = items.into_iter().skip(start).take(page_size).collect();
-        Ok(PagedResult::new(page_items, total, &pagination))
-    }
-
-    async fn get_post_interaction(
-        &self,
-        feed_id: &str,
-        user_id: Option<i64>,
-    ) -> Result<FeedPostInteractionEntity, RepositoryError> {
-        let favorites = self.favorites.read().expect("lock poisoned");
-        let shares = self.shares.read().expect("lock poisoned");
-        let favorite_count = favorites
-            .iter()
-            .filter(|(item_feed_id, _)| item_feed_id == feed_id)
-            .count() as i64;
-        let share_count = shares.iter().filter(|item| item.feed_id == feed_id).count() as i64;
-        let favorited = user_id
-            .map(|uid| favorites.contains(&(feed_id.to_string(), uid)))
-            .unwrap_or(false);
-        Ok(FeedPostInteractionEntity {
-            feed_id: feed_id.to_string(),
-            favorite_count,
-            share_count,
-            favorited,
-        })
-    }
-
-    async fn set_post_favorite(
-        &self,
-        user_id: i64,
-        feed_id: &str,
-        favorited: bool,
-    ) -> Result<FeedPostInteractionEntity, RepositoryError> {
-        if favorited {
-            self.favorites
-                .write()
-                .expect("lock poisoned")
-                .insert((feed_id.to_string(), user_id));
-        } else {
-            self.favorites
-                .write()
-                .expect("lock poisoned")
-                .remove(&(feed_id.to_string(), user_id));
-        }
-        self.get_post_interaction(feed_id, Some(user_id)).await
-    }
-
-    async fn create_post_share(
-        &self,
-        user_id: i64,
-        feed_id: &str,
-        target: Option<String>,
-    ) -> Result<FeedShareEntity, RepositoryError> {
-        let share_id = self.shares.read().expect("lock poisoned").len() as i64 + 1;
-        let entity = FeedShareEntity {
-            share_id,
-            feed_id: feed_id.to_string(),
-            user_id,
-            target,
-            favorited: false,
-            favorite_count: 0,
-            share_count: share_id,
-            created_at: Utc::now(),
-        };
-        self.shares
-            .write()
-            .expect("lock poisoned")
-            .push(entity.clone());
-        Ok(entity)
-    }
-
-    async fn get_author_follow_state(
-        &self,
-        author_id: i64,
-        user_id: Option<i64>,
-    ) -> Result<FeedAuthorFollowStateEntity, RepositoryError> {
-        let follows = self.follows.read().expect("lock poisoned");
-        let follower_count = follows
-            .iter()
-            .filter(|(item_author_id, _)| *item_author_id == author_id)
-            .count() as i64;
-        let followed = user_id
-            .map(|uid| follows.contains(&(author_id, uid)))
-            .unwrap_or(false);
-        Ok(FeedAuthorFollowStateEntity {
-            author_id,
-            follower_count,
-            followed,
-        })
-    }
-
-    async fn set_author_follow(
-        &self,
-        user_id: i64,
-        author_id: i64,
-        followed: bool,
-    ) -> Result<FeedAuthorFollowStateEntity, RepositoryError> {
-        if followed {
-            self.follows
-                .write()
-                .expect("lock poisoned")
-                .insert((author_id, user_id));
-        } else {
-            self.follows
-                .write()
-                .expect("lock poisoned")
-                .remove(&(author_id, user_id));
-        }
-        self.get_author_follow_state(author_id, Some(user_id)).await
-    }
 }
 
 impl StubMessageRepo {
@@ -2472,10 +2284,6 @@ fn make_updates_manager_with_new_backend() -> Arc<UpdatesManager> {
     ))
 }
 
-fn make_feed_repo() -> Arc<StubFeedRepo> {
-    Arc::new(StubFeedRepo::default())
-}
-
 fn make_message_repo() -> Arc<StubMessageRepo> {
     Arc::new(StubMessageRepo::default())
 }
@@ -2783,6 +2591,31 @@ fn make_input_file(file_id: i64) -> InputFile {
             name: format!("upload-{}", file_id),
             md5_checksum: "md5".to_string(),
         })),
+    }
+}
+
+/// Supplies an ordinary uploaded photo for media send tests.
+fn make_input_photo_media() -> InputMedia {
+    InputMedia {
+        kind: Some(input_media::Kind::InputMediaUploadedPhoto(
+            protocol::InputMediaUploadedPhotoCtor {
+                file: Some(make_input_file(1)),
+                ..Default::default()
+            },
+        )),
+    }
+}
+
+/// Builds an album entry without using the retired Feed media variant.
+fn make_input_single_media_photo(random_id: i64) -> InputSingleMedia {
+    InputSingleMedia {
+        kind: Some(input_single_media::Kind::InputSingleMedia(
+            InputSingleMediaCtor {
+                media: Some(make_input_photo_media()),
+                random_id,
+                ..Default::default()
+            },
+        )),
     }
 }
 

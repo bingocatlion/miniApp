@@ -162,7 +162,7 @@ use crate::repository::chat_channel_entities::{
 };
 use crate::repository::chat_channel_traits::{
     AdminLogRepository, ChannelParticipantRepository, ChannelRepository, ChatParticipantRepository,
-    ChatRepository, ContactRepository, FeedInteractionRepository,
+    ChatRepository, ContactRepository,
 };
 use crate::repository::dialog_repository::{DialogData, DialogRepository};
 use crate::repository::traits::{MessageRepository, Pagination, TenantAppMappingRepository};
@@ -2585,109 +2585,21 @@ fn split_real_name(real_name: Option<&str>) -> (Option<String>, Option<String>) 
     (first, last)
 }
 
-#[derive(Debug, Clone)]
-struct FeedBindingPayload {
-    feed_id: String,
-    source_channel_id: Option<i64>,
-    source_message_id: Option<i64>,
-}
-
-fn extract_feed_binding_payload(
-    media: Option<&im_protocol::protocol::InputMedia>,
-) -> ProtocolResult<Option<FeedBindingPayload>> {
-    let Some(media) = media else {
-        return Ok(None);
-    };
-
-    let Some(kind) = media.kind.as_ref() else {
-        return Ok(None);
-    };
-
-    let input_media::Kind::InputMediaFeed(feed_media) = kind else {
-        return Ok(None);
-    };
-
-    let feed_id = feed_media.feed_id.trim().to_string();
-    if feed_id.is_empty() {
+/// Rejects the retired Feed media variant before allocating a message or update.
+fn reject_feed_media(media: &im_protocol::protocol::InputMedia) -> ProtocolResult<()> {
+    if matches!(media.kind, Some(input_media::Kind::InputMediaFeed(_))) {
         return Err(ProtocolError::RpcError {
             code: 400,
-            message: "feed_id must not be empty".to_string(),
+            message: "feed media is not supported".to_string(),
         });
     }
-
-    let (source_channel_id, source_message_id) = feed_media
-        .source_ref
-        .as_ref()
-        .map(|source_ref| (source_ref.source_channel_id, source_ref.source_message_id))
-        .unwrap_or((None, None));
-    if source_channel_id.is_some() ^ source_message_id.is_some() {
-        return Err(ProtocolError::RpcError {
-            code: 400,
-            message: "source_channel_id/source_message_id must both be set or both be empty"
-                .to_string(),
-        });
-    }
-    if source_channel_id.is_some_and(|value| value <= 0) {
-        return Err(ProtocolError::RpcError {
-            code: 400,
-            message: "source_channel_id must be positive".to_string(),
-        });
-    }
-    if source_message_id.is_some_and(|value| value <= 0) {
-        return Err(ProtocolError::RpcError {
-            code: 400,
-            message: "source_message_id must be positive".to_string(),
-        });
-    }
-
-    Ok(Some(FeedBindingPayload {
-        feed_id,
-        source_channel_id,
-        source_message_id,
-    }))
+    Ok(())
 }
 
 fn stable_i64_hash(input: &str) -> i64 {
     let mut hasher = DefaultHasher::new();
     input.hash(&mut hasher);
     (hasher.finish() & 0x7fff_ffff_ffff_ffff) as i64
-}
-
-fn extract_media_metadata(
-    media: Option<&im_protocol::protocol::InputMedia>,
-) -> Option<serde_json::Value> {
-    let media = media?;
-    let kind = media.kind.as_ref()?;
-    let input_media::Kind::InputMediaFeed(feed) = kind else {
-        return None;
-    };
-    let payload = feed.payload.as_ref()?;
-    if payload.is_empty() {
-        return None;
-    }
-    let parsed: serde_json::Value = serde_json::from_slice(payload).ok()?;
-    let obj = parsed.as_object()?;
-    let file_id = obj
-        .get("file_id")
-        .and_then(|v| v.as_str())
-        .map(str::trim)
-        .filter(|v| !v.is_empty())
-        .map(str::to_string)?;
-    let encrypt_type = obj
-        .get("encrypt_type")
-        .and_then(|v| v.as_i64())
-        .unwrap_or(0_i64);
-    let encryption_key = obj
-        .get("encryption_key")
-        .and_then(|v| v.as_str())
-        .map(str::trim)
-        .filter(|v| !v.is_empty())
-        .map(str::to_string);
-    Some(serde_json::json!({
-        "file_id": file_id,
-        "encrypt_type": encrypt_type,
-        "encryption_key": encryption_key,
-    }))
 }
 
 fn build_protocol_message_metadata(
@@ -4101,7 +4013,6 @@ pub use send::*;
 pub fn register_message_op_handlers_with_manager(
     admin_log: Arc<dyn AdminLogRepository + Send + Sync>,
     updates_manager: Arc<UpdatesManager>,
-    feed_repo: Arc<dyn FeedInteractionRepository>,
     message_repo: Arc<dyn MessageRepository>,
     chat_repo: Arc<dyn ChatRepository>,
     chat_participant_repo: Arc<dyn ChatParticipantRepository>,
@@ -4116,7 +4027,6 @@ pub fn register_message_op_handlers_with_manager(
     let deps = MessageOpHandlerDeps {
         admin_log,
         updates_manager,
-        feed_repo,
         message_repo,
         chat_repo,
         chat_participant_repo,

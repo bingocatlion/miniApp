@@ -485,6 +485,42 @@ async fn should_report_method_not_supported_when_pending_wire2_calls_legacy_sign
         ]
         .map(|method| serde_json::json!({"method_id": method as i32, "wire_name": method.as_str_name()})),
     );
+    methods.extend(
+        [
+            ApiMethodId::ApiContactsAcceptcontact,
+            ApiMethodId::ApiContactsAddcontact,
+            ApiMethodId::ApiContactsBlockfromreplies,
+            ApiMethodId::ApiContactsDeletebyphones,
+            ApiMethodId::ApiContactsEditclosefriends,
+            ApiMethodId::ApiContactsExportcontacttoken,
+            ApiMethodId::ApiContactsGetbirthdays,
+            ApiMethodId::ApiContactsGetcontactids,
+            ApiMethodId::ApiContactsGetlocated,
+            ApiMethodId::ApiContactsGetsaved,
+            ApiMethodId::ApiContactsGetsponsoredpeers,
+            ApiMethodId::ApiContactsGettoppeers,
+            ApiMethodId::ApiContactsImportcontacttoken,
+            ApiMethodId::ApiContactsResetsaved,
+            ApiMethodId::ApiContactsResettoppeerrating,
+            ApiMethodId::ApiContactsResolvephone,
+            ApiMethodId::ApiContactsResolveusername,
+            ApiMethodId::ApiContactsSearch,
+            ApiMethodId::ApiContactsSetblocked,
+            ApiMethodId::ApiContactsToggletoppeers,
+            ApiMethodId::ApiContactsUpdatecontactnote,
+            ApiMethodId::ApiUsersGetrequirementstocontact,
+            ApiMethodId::ApiUsersGetsavedmusic,
+            ApiMethodId::ApiUsersGetsavedmusicbyid,
+            ApiMethodId::ApiUsersGetusers,
+            ApiMethodId::ApiUsersSetsecurevalueerrors,
+            ApiMethodId::ApiUsersSuggestbirthday,
+            ApiMethodId::ApiFeedBindMessage,
+            ApiMethodId::ApiFeedGetMessageRef,
+            ApiMethodId::ApiFeedGetInteraction,
+            ApiMethodId::ApiFeedSetFavorite,
+        ]
+        .map(|method| serde_json::json!({"method_id": method as i32, "wire_name": method.as_str_name()})),
+    );
     let pinned = {
         let server = protocol.message_server().read().await;
         for method in &methods {
@@ -503,6 +539,7 @@ async fn should_report_method_not_supported_when_pending_wire2_calls_legacy_sign
             ApiMethodId::ApiUkAuthLogout,
             ApiMethodId::ApiMessagesGetdhconfig,
             ApiMethodId::ApiUpdatesGetstate,
+            ApiMethodId::ApiUsersGetfulluser,
             ApiMethodId::ApiMessagesGetpeersettings,
             ApiMethodId::ApiMessagesGetcustomemojidocuments,
             ApiMethodId::ApiMessagesClearalldrafts,
@@ -594,6 +631,15 @@ async fn should_report_method_not_supported_when_pending_wire2_calls_legacy_sign
         test::TestRequest::post().uri("/matchmaking/1/cancel"),
         test::TestRequest::get().uri("/matchmaking/1"),
         test::TestRequest::get().uri("/matchmaking/search"),
+        test::TestRequest::post().uri("/feed/posts/1/2/favorite"),
+        test::TestRequest::post().uri("/feed/messages/bind"),
+        test::TestRequest::get().uri("/feed/messages/1/2/reference"),
+        test::TestRequest::post().uri("/feed/posts/1/2/unfavorite"),
+        test::TestRequest::post().uri("/feed/posts/1/2/share"),
+        test::TestRequest::get().uri("/feed/posts/1/2/interaction"),
+        test::TestRequest::post().uri("/feed/authors/1/follow"),
+        test::TestRequest::post().uri("/feed/authors/1/unfollow"),
+        test::TestRequest::get().uri("/feed/authors/1/follow-state"),
     ] {
         assert_eq!(
             test::call_service(&app, request.to_request())
@@ -606,7 +652,7 @@ async fn should_report_method_not_supported_when_pending_wire2_calls_legacy_sign
 
 /// Scylla snapshots written before retirement retain their opaque fields when other state changes.
 #[test]
-fn retired_group_session_fields_survive_snapshot_updates() {
+fn retired_social_fields_survive_snapshot_updates() {
     use mp_server::repository::state_backed_chat_channel::PersistedChatChannelState;
     use serde_json::{json, to_value};
 
@@ -615,6 +661,33 @@ fn retired_group_session_fields_survive_snapshot_updates() {
     previous["next_matchmaking_template_id"] = json!(4);
     previous["matchmaking"] = json!({"10": {"title": "Group session"}});
     previous["matchmaking_templates"] = json!({"3": {"title": "Template"}});
+    let timestamp = "2026-11-30T00:00:00Z";
+    previous["next_feed_share_id"] = json!(7);
+    previous["feed_message_refs"] = json!({
+        "1:2": {
+            "channel_id": 1,
+            "message_id": 2,
+            "feed_id": "feed-1",
+            "source_channel_id": null,
+            "source_message_id": null,
+            "created_at": timestamp,
+            "updated_at": timestamp
+        }
+    });
+    previous["feed_item_favorites"] = json!({"23|feed-1": timestamp});
+    previous["feed_item_shares"] = json!({
+        "6": {
+            "share_id": 6,
+            "feed_id": "feed-1",
+            "user_id": 23,
+            "target": null,
+            "favorited": true,
+            "favorite_count": 1,
+            "share_count": 1,
+            "created_at": timestamp
+        }
+    });
+    previous["feed_author_follows"] = json!({"23:42": timestamp});
     let mut snapshot: PersistedChatChannelState = serde_json::from_value(previous.clone()).unwrap();
     snapshot.next_chat_id += 1;
     previous["next_chat_id"] = json!(snapshot.next_chat_id);

@@ -6,7 +6,6 @@ use actix_web::web;
 use tokio::sync::RwLock;
 
 use crate::{
-    audit::AuditLogManager,
     health::{self, ReadinessProbe},
     monitoring::SystemMetrics,
     repository::DatabaseManager,
@@ -34,7 +33,6 @@ pub(super) struct ImLaunch<'a> {
     pub bind: (&'a str, u16),
     pub metrics: Arc<SystemMetrics>,
     pub files: Arc<RwLock<FileService>>,
-    pub audit: Option<Arc<AuditLogManager>>,
     #[cfg(feature = "diesel-backend")]
     pub postgres: Option<&'a DbPool>,
     #[cfg(feature = "diesel-backend")]
@@ -154,7 +152,6 @@ impl ImHost {
                 _launch.bind.1,
                 _launch.metrics,
                 _launch.files,
-                _launch.audit,
                 #[cfg(feature = "diesel-backend")]
                 auth,
                 #[cfg(feature = "diesel-backend")]

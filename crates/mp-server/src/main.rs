@@ -744,7 +744,6 @@ async fn main() -> std::io::Result<()> {
             bind: (&host, port),
             metrics: system_metrics.clone(),
             files: file_service.clone(),
-            audit: audit_manager.clone(),
             #[cfg(feature = "diesel-backend")]
             postgres: postgres_pool.as_ref(),
             #[cfg(feature = "diesel-backend")]

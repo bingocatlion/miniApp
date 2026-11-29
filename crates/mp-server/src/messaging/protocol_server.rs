@@ -69,9 +69,7 @@ use crate::messaging::auth_handlers::{register_account_security_handlers, regist
 use crate::messaging::channel_handlers::register_channel_handlers;
 use crate::messaging::chat_handlers::register_chat_handlers;
 use crate::messaging::connection_manager::ConnectionManager;
-use crate::messaging::contacts_users_handlers::register_contacts_users_handlers;
 use crate::messaging::device_token_handlers::register_public_device_token_handlers;
-use crate::messaging::feed_handlers::register_feed_handlers;
 use crate::messaging::file_gateway_handlers::register_file_handlers;
 use crate::messaging::gateway::audit::TracingAuditSink;
 use crate::messaging::gateway::rate_limiter::RateLimitConfig;
@@ -89,7 +87,6 @@ use crate::messaging::messages_received_queue_handler::{
 use crate::messaging::messages_stub_handlers::register_messages_unsupported_handlers;
 use crate::messaging::misc_stub_handlers::register_misc_unsupported_handlers_except;
 use crate::messaging::performance::{MessageDeliveryOptimizer, OptimizationConfig};
-use crate::messaging::protocol_id_allocator::ProtocolIdAllocator;
 use crate::messaging::protocol_storage::{
     build_protocol_storage, ProtocolStorageConfig, SharedServerStorage,
 };
@@ -869,7 +866,6 @@ impl ProtocolServer {
         db_manager: Arc<DatabaseManager>,
         chat_repo: Arc<dyn ChatRepository>,
         chat_participant_repo: Arc<dyn ChatParticipantRepository>,
-        feed_interaction_repo: Arc<dyn FeedInteractionRepository>,
         message_repo: Arc<dyn crate::repository::traits::MessageRepository>,
         contact_repo: Arc<dyn ContactRepository>,
         dialog_repo: Arc<dyn crate::repository::dialog_repository::DialogRepository>,
@@ -882,16 +878,7 @@ impl ProtocolServer {
     ) -> ProtocolResult<()> {
         self.ensure_gateway_registration_is_new()?;
 
-        debug!("Registering gateway handlers (chat + channel + feed + message-ops + file)");
-
-        let protocol_id_allocator = Arc::new(
-            ProtocolIdAllocator::from_database_manager(&db_manager)
-                .map_err(|e| ProtocolError::InternalError(e.to_string()))?,
-        );
-        protocol_id_allocator
-            .ensure_schema(crate::config::get_default_app_id())
-            .await
-            .map_err(|e| ProtocolError::InternalError(e.to_string()))?;
+        debug!("Registering gateway handlers (chat + channel + message-ops + file)");
 
         let rate_limiter = Arc::new(RateLimiter::from_env(RateLimitConfig::default()));
         let mut audit_logger = GatewayAuditLogger::new();
@@ -905,11 +892,6 @@ impl ProtocolServer {
             &mut registry,
             Arc::clone(&chat_repo),
             Arc::clone(&chat_participant_repo),
-        );
-        register_feed_handlers(
-            &mut registry,
-            feed_interaction_repo.clone(),
-            channel_repo.clone(),
         );
 
         let connection_manager = self
@@ -982,13 +964,6 @@ impl ProtocolServer {
             account_security_service,
             db_manager.tenant_app_mapping_repository(),
         );
-        register_contacts_users_handlers(
-            &mut registry,
-            contact_repo.clone(),
-            user_repo.clone(),
-            connection_manager.clone(),
-            Arc::clone(&protocol_id_allocator),
-        );
         register_channel_handlers(
             &mut registry,
             channel_repo.clone(),
@@ -1003,7 +978,6 @@ impl ProtocolServer {
         let msg_op_entries = register_message_op_handlers_with_manager(
             admin_log,
             self.updates_manager.clone(),
-            feed_interaction_repo,
             message_repo,
             chat_repo,
             chat_participant_repo,
@@ -1110,9 +1084,7 @@ impl ProtocolServer {
             );
         }
 
-        info!(
-            "Gateway registry initialized with chat + channel + feed + message-ops + file handlers"
-        );
+        info!("Gateway registry initialized with chat + channel + message-ops + file handlers");
         self.gateway_registry = Some(registry);
 
         Ok(())

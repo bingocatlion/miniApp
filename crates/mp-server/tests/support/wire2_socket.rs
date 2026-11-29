@@ -111,7 +111,6 @@ pub(super) async fn register_public_gateway_with_connections(
             db.clone(),
             db.chat_repository(),
             db.chat_participant_repository(),
-            db.feed_interaction_repository(),
             db.message_repository(),
             db.contact_repository(),
             db.dialog_repository(),

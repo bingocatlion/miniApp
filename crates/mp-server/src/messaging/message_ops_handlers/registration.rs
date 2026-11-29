@@ -11,8 +11,6 @@ pub(super) struct MessageOpHandlerDeps {
     pub(super) admin_log: Arc<dyn AdminLogRepository + Send + Sync>,
     /// Injected `updates_manager` dependency.
     pub(super) updates_manager: Arc<UpdatesManager>,
-    /// Injected `feed_repo` dependency.
-    pub(super) feed_repo: Arc<dyn FeedInteractionRepository>,
     /// Injected `message_repo` dependency.
     pub(super) message_repo: Arc<dyn MessageRepository>,
     /// Injected `chat_repo` dependency.
@@ -1365,7 +1363,6 @@ pub(super) fn register_send_handlers(
             MessagesSendMediaHandler::new_with_manager_contact_chat_and_channel_participants(
                 Arc::clone(&deps.admin_log),
                 Arc::clone(&deps.updates_manager),
-                Arc::clone(&deps.feed_repo),
                 Arc::clone(&deps.message_repo),
                 Arc::clone(&deps.dialog_repo),
                 Some(Arc::clone(&deps.contact_repo)),
@@ -1387,7 +1384,6 @@ pub(super) fn register_send_handlers(
             MessagesSendMultiMediaHandler::new_with_manager_contact_chat_and_channel_participants(
                 Arc::clone(&deps.admin_log),
                 Arc::clone(&deps.updates_manager),
-                Arc::clone(&deps.feed_repo),
                 Arc::clone(&deps.message_repo),
                 Arc::clone(&deps.dialog_repo),
                 Some(Arc::clone(&deps.contact_repo)),
@@ -1420,7 +1416,6 @@ pub(super) fn register_send_handlers(
             MessagesForwardMessagesHandler::new_with_manager_and_contact_repo(
                 Arc::clone(&deps.admin_log),
                 Arc::clone(&deps.updates_manager),
-                Arc::clone(&deps.feed_repo),
                 Arc::clone(&deps.message_repo),
                 Arc::clone(&deps.dialog_repo),
                 Some(Arc::clone(&deps.contact_repo)),

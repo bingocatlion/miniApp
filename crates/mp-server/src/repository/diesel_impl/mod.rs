@@ -48,8 +48,6 @@ pub(crate) mod envelope_send;
 mod envelope_state;
 #[cfg(all(feature = "diesel-backend", feature = "im"))]
 pub mod envelope_sync;
-#[cfg(all(feature = "diesel-backend", feature = "im"))]
-mod feed_interaction;
 #[cfg(feature = "diesel-backend")]
 mod file;
 #[cfg(all(feature = "diesel-backend", feature = "im"))]
@@ -136,8 +134,6 @@ pub use dialog::DieselDialogRepository;
 #[cfg(feature = "diesel-backend")]
 #[cfg(feature = "im")] // ab_im table (ADR-0007), f2 task 6.15
 pub use document::DieselDocumentRepository;
-#[cfg(all(feature = "diesel-backend", feature = "im"))]
-pub use feed_interaction::DieselFeedInteractionRepository;
 #[cfg(feature = "diesel-backend")]
 pub use file::DieselFileRepository;
 #[cfg(all(feature = "diesel-backend", feature = "im"))]

@@ -1107,7 +1107,6 @@ fn messages_send_message_channel_peer_updates_participant_dialog_snapshot() {
     let entries = register_message_op_handlers_with_manager(
         make_admin_log(),
         make_updates_manager(),
-        make_feed_repo(),
         make_message_repo(),
         chat_repo,
         chat_participant_repo,
@@ -1176,7 +1175,6 @@ fn messages_send_media_requires_media() {
     let handler = MessagesSendMediaHandler::new_with_manager(
         make_admin_log(),
         make_updates_manager(),
-        make_feed_repo(),
         make_message_repo(),
         Arc::new(StubDialogRepo::default()),
     );
@@ -1218,15 +1216,14 @@ fn messages_send_media_requires_media() {
 }
 
 #[test]
-fn messages_send_media_auto_binds_feed_for_channel_peer() {
-    let feed_repo = make_feed_repo();
-    let feed_repo_trait: Arc<dyn FeedInteractionRepository> = feed_repo.clone();
+fn messages_send_media_rejects_legacy_feed() {
+    let message_repo = make_message_repo();
+    let dialog_repo = Arc::new(StubDialogRepo::default());
     let handler = MessagesSendMediaHandler::new_with_manager(
         make_admin_log(),
         make_updates_manager(),
-        feed_repo_trait,
-        make_message_repo(),
-        Arc::new(StubDialogRepo::default()),
+        message_repo.clone(),
+        dialog_repo.clone(),
     );
     let req = MessagesSendMediaRequest {
         silent: None,
@@ -1271,27 +1268,12 @@ fn messages_send_media_auto_binds_feed_for_channel_peer() {
     };
     let context = context_for_user(1, ApiMethodId::ApiMessagesSendmedia as i32);
 
-    let encoded = handler
-        .handle(&context, &req.encode_to_vec())
-        .expect("send media should succeed");
-    let decoded =
-        MessagesSendMediaResponse::decode(encoded.as_slice()).expect("response should decode");
-    let updates = decoded.result.expect("result should exist");
-    let uk_updates::Kind::Updates(inner) = updates.kind.expect("updates should exist") else {
-        panic!("unexpected updates kind");
-    };
-    assert_eq!(inner.updates.len(), 1);
-
-    let bound = feed_repo
-        .message_refs
-        .read()
-        .expect("lock poisoned")
-        .get(&(300, 1))
-        .cloned()
-        .expect("feed binding should exist");
-    assert_eq!(bound.feed_id, "feed-auto-bind");
-    assert_eq!(bound.source_channel_id, Some(101));
-    assert_eq!(bound.source_message_id, Some(202));
+    let error = handler.handle(&context, &req.encode_to_vec()).unwrap_err();
+    assert!(
+        matches!(error, ProtocolError::RpcError { code: 400, message } if message == "feed media is not supported")
+    );
+    assert!(message_repo.by_id.read().unwrap().is_empty());
+    assert!(dialog_repo.by_key.read().unwrap().is_empty());
 }
 
 #[test]
@@ -1301,7 +1283,6 @@ fn messages_send_media_creates_dialogs_for_user_peer() {
     let handler = MessagesSendMediaHandler::new_with_manager(
         make_admin_log(),
         Arc::new(UpdatesManager::in_memory_legacy(updates_state)),
-        make_feed_repo(),
         make_message_repo(),
         dialog_repo.clone(),
     );
@@ -1315,16 +1296,7 @@ fn messages_send_media_creates_dialogs_for_user_peer() {
         allow_paid_floodskip: None,
         peer: Some(make_input_peer_user(2)),
         reply_to: None,
-        media: Some(InputMedia {
-            kind: Some(input_media::Kind::InputMediaFeed(InputMediaFeedCtor {
-                feed_id: "feed-direct-media".to_string(),
-                content_kind: 0,
-                title: None,
-                summary: None,
-                source_ref: None,
-                payload: None,
-            })),
-        }),
+        media: Some(make_input_photo_media()),
         message: "photo".to_string(),
         random_id: 4242,
         reply_markup: None,
@@ -1394,7 +1366,6 @@ fn messages_send_media_chat_peer_updates_recipient_dialog_snapshot() {
     let handler = MessagesSendMediaHandler::new_with_manager_and_chat_participants(
         make_admin_log(),
         updates_manager,
-        make_feed_repo(),
         make_message_repo(),
         dialog_repo_trait,
         chat_participant_repo,
@@ -1409,16 +1380,7 @@ fn messages_send_media_chat_peer_updates_recipient_dialog_snapshot() {
         allow_paid_floodskip: None,
         peer: Some(make_input_peer_chat(chat_id)),
         reply_to: None,
-        media: Some(InputMedia {
-            kind: Some(input_media::Kind::InputMediaFeed(InputMediaFeedCtor {
-                feed_id: "chat-media-dialog".to_string(),
-                content_kind: 0,
-                title: None,
-                summary: None,
-                source_ref: None,
-                payload: None,
-            })),
-        }),
+        media: Some(make_input_photo_media()),
         message: "photo".to_string(),
         random_id: 779001,
         reply_markup: None,
@@ -1497,7 +1459,6 @@ fn messages_send_media_channel_peer_updates_participant_dialog_snapshot() {
     let entries = register_message_op_handlers_with_manager(
         make_admin_log(),
         make_updates_manager(),
-        make_feed_repo(),
         make_message_repo(),
         chat_repo,
         chat_participant_repo,
@@ -1523,16 +1484,7 @@ fn messages_send_media_channel_peer_updates_participant_dialog_snapshot() {
         allow_paid_floodskip: None,
         peer: Some(make_input_peer_channel(channel_id)),
         reply_to: None,
-        media: Some(InputMedia {
-            kind: Some(input_media::Kind::InputMediaFeed(InputMediaFeedCtor {
-                feed_id: "channel-media-dialog".to_string(),
-                content_kind: 0,
-                title: None,
-                summary: None,
-                source_ref: None,
-                payload: None,
-            })),
-        }),
+        media: Some(make_input_photo_media()),
         message: "channel photo".to_string(),
         random_id: 779201,
         reply_markup: None,
@@ -1571,98 +1523,10 @@ fn messages_send_media_channel_peer_updates_participant_dialog_snapshot() {
 }
 
 #[test]
-fn messages_send_media_persists_media_encryption_metadata() {
-    let message_repo = make_message_repo();
-    let message_repo_trait: Arc<dyn MessageRepository> = message_repo.clone();
-    let handler = MessagesSendMediaHandler::new_with_manager(
-        make_admin_log(),
-        make_updates_manager(),
-        make_feed_repo(),
-        message_repo_trait,
-        Arc::new(StubDialogRepo::default()),
-    );
-    let payload = serde_json::json!({
-        "file_id": "rpc-file-001",
-        "encrypt_type": 2,
-        "encryption_key": "base64-media-key"
-    })
-    .to_string()
-    .into_bytes();
-    let req = MessagesSendMediaRequest {
-        silent: None,
-        background: None,
-        clear_draft: None,
-        noforwards: None,
-        update_stickersets_order: None,
-        invert_media: None,
-        allow_paid_floodskip: None,
-        peer: Some(make_input_peer_user(2)),
-        reply_to: None,
-        media: Some(InputMedia {
-            kind: Some(input_media::Kind::InputMediaFeed(InputMediaFeedCtor {
-                feed_id: "feed-media-meta".to_string(),
-                content_kind: 0,
-                title: None,
-                summary: None,
-                source_ref: None,
-                payload: Some(payload),
-            })),
-        }),
-        message: "encrypted-media".to_string(),
-        random_id: 812345,
-        reply_markup: None,
-        entities: vec![],
-        schedule_date: None,
-        schedule_repeat_period: None,
-        send_as: None,
-        quick_reply_shortcut: None,
-        effect: None,
-        allow_paid_stars: None,
-        suggested_post: None,
-    };
-    let context = context_for_user(1, ApiMethodId::ApiMessagesSendmedia as i32);
-
-    handler
-        .handle(&context, &req.encode_to_vec())
-        .expect("send media should succeed");
-
-    let messages = message_repo
-        .by_id
-        .read()
-        .expect("lock poisoned")
-        .values()
-        .cloned()
-        .collect::<Vec<_>>();
-    assert_eq!(messages.len(), 1, "expected one persisted message");
-
-    let metadata = messages[0]
-        .metadata
-        .as_ref()
-        .expect("message metadata should exist");
-    let media = metadata
-        .get("media")
-        .and_then(|value| value.as_object())
-        .expect("media metadata should exist");
-    assert_eq!(
-        media.get("file_id").and_then(|value| value.as_str()),
-        Some("rpc-file-001")
-    );
-    assert_eq!(
-        media.get("encrypt_type").and_then(|value| value.as_i64()),
-        Some(2)
-    );
-    assert_eq!(
-        media.get("encryption_key").and_then(|value| value.as_str()),
-        Some("base64-media-key")
-    );
-}
-
-#[test]
 fn messages_send_multi_media_method_id() {
     let handler = MessagesSendMultiMediaHandler::new_with_manager(
         make_admin_log(),
         make_updates_manager(),
-        make_feed_repo(),
         make_message_repo(),
         Arc::new(StubDialogRepo::default()),
     );
@@ -1677,7 +1541,6 @@ fn messages_send_multi_media_requires_items() {
     let handler = MessagesSendMultiMediaHandler::new_with_manager(
         make_admin_log(),
         make_updates_manager(),
-        make_feed_repo(),
         make_message_repo(),
         Arc::new(StubDialogRepo::default()),
     );
@@ -1713,15 +1576,14 @@ fn messages_send_multi_media_requires_items() {
 }
 
 #[test]
-fn messages_send_multi_media_auto_binds_feed_for_channel_peer() {
-    let feed_repo = make_feed_repo();
-    let feed_repo_trait: Arc<dyn FeedInteractionRepository> = feed_repo.clone();
+fn messages_send_multi_media_rejects_legacy_feed() {
+    let message_repo = make_message_repo();
+    let dialog_repo = Arc::new(StubDialogRepo::default());
     let handler = MessagesSendMultiMediaHandler::new_with_manager(
         make_admin_log(),
         make_updates_manager(),
-        feed_repo_trait,
-        make_message_repo(),
-        Arc::new(StubDialogRepo::default()),
+        message_repo.clone(),
+        dialog_repo.clone(),
     );
     let req = MessagesSendMultiMediaRequest {
         silent: None,
@@ -1740,7 +1602,7 @@ fn messages_send_multi_media_auto_binds_feed_for_channel_peer() {
         }),
         reply_to: None,
         multi_media: vec![
-            make_input_single_media_feed("feed-multi-1", 90001),
+            make_input_single_media_photo(90001),
             make_input_single_media_feed("feed-multi-2", 90002),
         ],
         schedule_date: None,
@@ -1751,36 +1613,12 @@ fn messages_send_multi_media_auto_binds_feed_for_channel_peer() {
     };
     let context = context_for_user(1, ApiMethodId::ApiMessagesSendmultimedia as i32);
 
-    let encoded = handler
-        .handle(&context, &req.encode_to_vec())
-        .expect("send multi media should succeed");
-    let decoded =
-        MessagesSendMultiMediaResponse::decode(encoded.as_slice()).expect("response should decode");
-    let updates = decoded.result.expect("result should exist");
-    let uk_updates::Kind::Updates(inner) = updates.kind.expect("updates should exist") else {
-        panic!("unexpected updates kind");
-    };
-    assert_eq!(inner.updates.len(), 1);
-
-    let first_bound = feed_repo
-        .message_refs
-        .read()
-        .expect("lock poisoned")
-        .get(&(330, 1))
-        .cloned()
-        .expect("first feed binding should exist");
-    assert_eq!(first_bound.feed_id, "feed-multi-1");
-    assert_eq!(first_bound.source_channel_id, Some(101));
-    assert_eq!(first_bound.source_message_id, Some(202));
-
-    let second_bound = feed_repo
-        .message_refs
-        .read()
-        .expect("lock poisoned")
-        .get(&(330, 2))
-        .cloned()
-        .expect("second feed binding should exist");
-    assert_eq!(second_bound.feed_id, "feed-multi-2");
+    let error = handler.handle(&context, &req.encode_to_vec()).unwrap_err();
+    assert!(
+        matches!(error, ProtocolError::RpcError { code: 400, message } if message == "feed media is not supported")
+    );
+    assert!(message_repo.by_id.read().unwrap().is_empty());
+    assert!(dialog_repo.by_key.read().unwrap().is_empty());
 }
 
 #[test]
@@ -1815,7 +1653,6 @@ fn messages_send_multi_media_chat_peer_updates_recipient_dialog_snapshot() {
     let handler = MessagesSendMultiMediaHandler::new_with_manager_and_chat_participants(
         make_admin_log(),
         make_updates_manager(),
-        make_feed_repo(),
         make_message_repo(),
         dialog_repo_trait,
         chat_participant_repo,
@@ -1831,8 +1668,8 @@ fn messages_send_multi_media_chat_peer_updates_recipient_dialog_snapshot() {
         peer: Some(make_input_peer_chat(77)),
         reply_to: None,
         multi_media: vec![
-            make_input_single_media_feed("feed-chat-multi-1", 0),
-            make_input_single_media_feed("feed-chat-multi-2", 0),
+            make_input_single_media_photo(0),
+            make_input_single_media_photo(0),
         ],
         schedule_date: None,
         send_as: None,
@@ -1902,7 +1739,6 @@ fn messages_send_multi_media_channel_peer_updates_participant_dialog_snapshot() 
     let entries = register_message_op_handlers_with_manager(
         make_admin_log(),
         make_updates_manager(),
-        make_feed_repo(),
         make_message_repo(),
         chat_repo,
         chat_participant_repo,
@@ -1929,8 +1765,8 @@ fn messages_send_multi_media_channel_peer_updates_participant_dialog_snapshot() 
         peer: Some(make_input_peer_channel(channel_id)),
         reply_to: None,
         multi_media: vec![
-            make_input_single_media_feed("feed-channel-multi-1", 0),
-            make_input_single_media_feed("feed-channel-multi-2", 0),
+            make_input_single_media_photo(0),
+            make_input_single_media_photo(0),
         ],
         schedule_date: None,
         send_as: None,
@@ -1961,125 +1797,6 @@ fn messages_send_multi_media_channel_peer_updates_participant_dialog_snapshot() 
     assert_eq!(recipient_dialog.top_message, 2);
     assert_eq!(recipient_dialog.read_inbox_max, 0);
     assert_eq!(recipient_dialog.unread_count, 2);
-}
-
-#[test]
-fn messages_send_multi_media_persists_media_encryption_metadata_per_item() {
-    let message_repo = make_message_repo();
-    let message_repo_trait: Arc<dyn MessageRepository> = message_repo.clone();
-    let handler = MessagesSendMultiMediaHandler::new_with_manager(
-        make_admin_log(),
-        make_updates_manager(),
-        make_feed_repo(),
-        message_repo_trait,
-        Arc::new(StubDialogRepo::default()),
-    );
-    let payload = serde_json::json!({
-        "file_id": "rpc-file-multi-01",
-        "encrypt_type": 4,
-        "encryption_key": "multi-key-01"
-    })
-    .to_string()
-    .into_bytes();
-    let req = MessagesSendMultiMediaRequest {
-        silent: None,
-        background: None,
-        clear_draft: None,
-        noforwards: None,
-        update_stickersets_order: None,
-        invert_media: None,
-        allow_paid_floodskip: None,
-        peer: Some(make_input_peer_user(2)),
-        reply_to: None,
-        multi_media: vec![
-            InputSingleMedia {
-                kind: Some(input_single_media::Kind::InputSingleMedia(
-                    InputSingleMediaCtor {
-                        media: Some(InputMedia {
-                            kind: Some(input_media::Kind::InputMediaFeed(InputMediaFeedCtor {
-                                feed_id: "feed-multi-meta-1".to_string(),
-                                content_kind: 0,
-                                title: None,
-                                summary: None,
-                                source_ref: None,
-                                payload: Some(payload),
-                            })),
-                        }),
-                        random_id: 900001,
-                        message: "multi-media-1".to_string(),
-                        entities: vec![],
-                    },
-                )),
-            },
-            InputSingleMedia {
-                kind: Some(input_single_media::Kind::InputSingleMedia(
-                    InputSingleMediaCtor {
-                        media: Some(InputMedia {
-                            kind: Some(input_media::Kind::InputMediaFeed(InputMediaFeedCtor {
-                                feed_id: "feed-multi-meta-2".to_string(),
-                                content_kind: 0,
-                                title: None,
-                                summary: None,
-                                source_ref: None,
-                                payload: None,
-                            })),
-                        }),
-                        random_id: 900002,
-                        message: "multi-media-2".to_string(),
-                        entities: vec![],
-                    },
-                )),
-            },
-        ],
-        schedule_date: None,
-        send_as: None,
-        quick_reply_shortcut: None,
-        effect: None,
-        allow_paid_stars: None,
-    };
-    let context = context_for_user(1, ApiMethodId::ApiMessagesSendmultimedia as i32);
-
-    handler
-        .handle(&context, &req.encode_to_vec())
-        .expect("send multi media should succeed");
-
-    let messages = message_repo
-        .by_id
-        .read()
-        .expect("lock poisoned")
-        .values()
-        .cloned()
-        .collect::<Vec<_>>();
-    assert_eq!(messages.len(), 2, "expected two persisted messages");
-
-    let with_media_metadata = messages
-        .iter()
-        .filter_map(|message| {
-            message
-                .metadata
-                .as_ref()
-                .and_then(|metadata| metadata.get("media"))
-                .and_then(|media| media.as_object())
-        })
-        .collect::<Vec<_>>();
-    assert_eq!(
-        with_media_metadata.len(),
-        1,
-        "only one item should include media metadata"
-    );
-    let media = with_media_metadata[0];
-    assert_eq!(
-        media.get("file_id").and_then(|value| value.as_str()),
-        Some("rpc-file-multi-01")
-    );
-    assert_eq!(
-        media.get("encrypt_type").and_then(|value| value.as_i64()),
-        Some(4)
-    );
-    assert_eq!(
-        media.get("encryption_key").and_then(|value| value.as_str()),
-        Some("multi-key-01")
-    );
 }
 
 #[test]
@@ -2136,22 +1853,10 @@ fn messages_upload_encrypted_file_returns_encrypted_file() {
 }
 
 #[test]
-fn messages_forward_messages_auto_binds_feed_for_channel_target() {
-    let feed_repo = make_feed_repo();
-    let feed_repo_trait: Arc<dyn FeedInteractionRepository> = feed_repo.clone();
-    block_on_repo(feed_repo.bind_message_feed(
-        100,
-        55,
-        "feed-forward".to_string(),
-        Some(7),
-        Some(8),
-    ))
-    .expect("source feed bind should succeed");
-
+fn messages_forward_messages_to_channel_returns_update() {
     let handler = MessagesForwardMessagesHandler::new_with_manager(
         make_admin_log(),
         make_updates_manager(),
-        feed_repo_trait,
         make_message_repo(),
         Arc::new(StubDialogRepo::default()),
     );
@@ -2202,15 +1907,4 @@ fn messages_forward_messages_auto_binds_feed_for_channel_target() {
         panic!("unexpected updates kind");
     };
     assert_eq!(inner.updates.len(), 1);
-
-    let bound = feed_repo
-        .message_refs
-        .read()
-        .expect("lock poisoned")
-        .get(&(200, 1))
-        .cloned()
-        .expect("forwarded feed binding should exist");
-    assert_eq!(bound.feed_id, "feed-forward");
-    assert_eq!(bound.source_channel_id, Some(7));
-    assert_eq!(bound.source_message_id, Some(8));
 }

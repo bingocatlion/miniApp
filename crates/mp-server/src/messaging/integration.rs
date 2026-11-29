@@ -13,15 +13,6 @@
 
 #![allow(dead_code)]
 
-use actix_web::{get, post, web, Error, HttpRequest, HttpResponse};
-use std::collections::HashMap;
-use std::sync::atomic::{AtomicI64, Ordering};
-use std::sync::Arc;
-use tokio::sync::RwLock;
-use tracing::{error, info, warn};
-use uuid::Uuid;
-
-use crate::audit::{AuditAction, AuditLog, AuditLogManager};
 use crate::messaging::{
     backend_callback_provider::BackendCallbackProvider,
     connection_adapter::{ConnectionAdapterConfig, WsConnectionHandler},
@@ -33,12 +24,12 @@ use crate::messaging::{
     repository_manager::RepositoryManager,
 };
 use crate::repository::chat_channel_entities::{
-    ChannelEntity, ChannelParticipantEntity, ChannelParticipantRole, ChannelType,
-    FeedMessageRefEntity, NewChannelEntity, NewChannelParticipantEntity, UpdateChannelEntity,
+    ChannelEntity, ChannelParticipantEntity, ChannelParticipantRole, ChannelType, NewChannelEntity,
+    NewChannelParticipantEntity, UpdateChannelEntity,
 };
 use crate::repository::chat_channel_traits::{
     ChannelFilter, ChannelParticipantRepository, ChannelRepository, ChatParticipantRepository,
-    ChatRepository, FeedInteractionRepository,
+    ChatRepository,
 };
 use crate::repository::traits::{PagedResult, Pagination};
 use crate::services::{message_auth::MessageAuthService, DeviceTokenEndpointInvalidationPublisher};
@@ -47,6 +38,12 @@ use crate::services::{
     MqDeviceTokenEndpointInvalidationPublisher, DEVICE_TOKEN_ENDPOINT_INVALIDATION_MQ_TOPIC,
 };
 use crate::updates::{config::EventBusBackend, manager::UpdatesManager};
+use actix_web::{get, web, Error, HttpRequest, HttpResponse};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::Arc;
+use tokio::sync::RwLock;
+use tracing::{error, info, warn};
 
 /// Resolves optional fan-out without disabling durable endpoint recovery.
 async fn device_token_invalidation_publisher(
@@ -103,39 +100,9 @@ pub struct IntegratedMessagingService {
 
     /// Configuration for connection adapters
     connection_config: ConnectionAdapterConfig,
-
-    /// Feed interactions repository (基于频道消息流).
-    feed_interaction_repository: Arc<dyn FeedInteractionRepository>,
-    audit_manager: Option<Arc<AuditLogManager>>,
 }
 
 impl IntegratedMessagingService {
-    fn default_feed_id(channel_id: i64, message_id: i64) -> String {
-        format!("feed:{channel_id}:{message_id}")
-    }
-
-    async fn resolve_feed_message_ref(
-        &self,
-        channel_id: i64,
-        message_id: i64,
-    ) -> Result<FeedMessageRefEntity, String> {
-        let now = chrono::Utc::now();
-        let entity = self
-            .feed_interaction_repository
-            .get_message_feed(channel_id, message_id)
-            .await
-            .map_err(|err| err.to_string())?;
-        Ok(entity.unwrap_or(FeedMessageRefEntity {
-            channel_id,
-            message_id,
-            feed_id: Self::default_feed_id(channel_id, message_id),
-            source_channel_id: None,
-            source_message_id: None,
-            created_at: now,
-            updated_at: now,
-        }))
-    }
-
     /// Creates a new integrated messaging service
     ///
     /// This method initializes and wires together all messaging components:
@@ -153,7 +120,6 @@ impl IntegratedMessagingService {
     /// * `permission_integrator` - Permission integrator for policy compatibility
     /// * `repository_manager` - Repository manager for data coordination
     /// * `file_service` - 文件服务（协议文件网关）
-    /// * `audit_manager` - 审计日志管理器（可选）
     ///
     /// # Returns
     /// * `Ok(IntegratedMessagingService)` - Successfully created service
@@ -172,7 +138,6 @@ impl IntegratedMessagingService {
         permission_integrator: Arc<PermissionIntegrator>,
         repository_manager: Arc<RepositoryManager>,
         file_service: Arc<RwLock<crate::services::FileService>>,
-        audit_manager: Option<Arc<AuditLogManager>>,
     ) -> Result<Self, Box<dyn std::error::Error>> {
         info!("Creating IntegratedMessagingService");
 
@@ -244,7 +209,6 @@ impl IntegratedMessagingService {
         let message_repo = db_manager.message_repository();
         let user_repo = db_manager.user_repository();
         let dialog_repo = db_manager.dialog_repository();
-        let feed_interaction_repository = db_manager.feed_interaction_repository();
         let join_request_repo: Arc<
             dyn crate::repository::chat_channel_traits::JoinRequestRepository,
         > = db_manager.join_request_repository();
@@ -256,7 +220,6 @@ impl IntegratedMessagingService {
                 db_manager.clone(),
                 chat_repo,
                 chat_participant_repo,
-                feed_interaction_repository.clone(),
                 message_repo,
                 contact_repo,
                 dialog_repo,
@@ -292,38 +255,7 @@ impl IntegratedMessagingService {
             channel_participant_repository: channel_participant_repo,
             message_auth_service,
             connection_config,
-            feed_interaction_repository,
-            audit_manager,
         })
-    }
-
-    fn feed_actor_id(user_id: i64) -> i64 {
-        user_id
-    }
-
-    async fn log_feed_audit(
-        &self,
-        user_id: i64,
-        action: AuditAction,
-        resource_type: &str,
-        resource_id: Option<String>,
-        details: serde_json::Value,
-    ) {
-        let Some(audit_manager) = &self.audit_manager else {
-            return;
-        };
-
-        let audit_log = AuditLog::new(
-            Uuid::nil(),
-            Self::feed_actor_id(user_id),
-            action,
-            resource_type.to_string(),
-            resource_id,
-        )
-        .with_success(true)
-        .with_details(details);
-
-        audit_manager.log(audit_log).await;
     }
 
     /// Starts the integrated messaging service
@@ -592,311 +524,6 @@ impl IntegratedMessagingService {
         self.channel_participant_repository
             .update_role(channel_id, user_id, role, admin_rights, banned_rights)
             .await
-    }
-
-    async fn ensure_feed_channel(&self, channel_id: i64) -> Result<(), String> {
-        let channel = self
-            .channel_repository
-            .find_by_id(channel_id)
-            .await
-            .map_err(|err| err.to_string())?
-            .ok_or_else(|| format!("channel {} not found", channel_id))?;
-
-        if channel.channel_type != ChannelType::Broadcast {
-            return Err("feed only supports broadcast channel mode".to_string());
-        }
-        Ok(())
-    }
-
-    pub async fn bind_feed_message_ref(
-        &self,
-        channel_id: i64,
-        message_id: i64,
-        feed_id: String,
-        source_channel_id: Option<i64>,
-        source_message_id: Option<i64>,
-    ) -> Result<FeedMessageRefState, String> {
-        if channel_id <= 0 || message_id <= 0 {
-            return Err("channel_id/message_id must be positive".to_string());
-        }
-        self.ensure_feed_channel(channel_id).await?;
-        if let Some(src_channel_id) = source_channel_id {
-            self.ensure_feed_channel(src_channel_id).await?;
-        }
-        if source_channel_id.is_some() ^ source_message_id.is_some() {
-            return Err(
-                "source_channel_id/source_message_id must both be set or both be empty".to_string(),
-            );
-        }
-
-        let entity = self
-            .feed_interaction_repository
-            .bind_message_feed(
-                channel_id,
-                message_id,
-                feed_id,
-                source_channel_id,
-                source_message_id,
-            )
-            .await
-            .map_err(|err| err.to_string())?;
-
-        Ok(FeedMessageRefState {
-            channel_id: entity.channel_id,
-            message_id: entity.message_id,
-            feed_id: entity.feed_id,
-            source_channel_id: entity.source_channel_id,
-            source_message_id: entity.source_message_id,
-        })
-    }
-
-    pub async fn get_feed_message_ref(
-        &self,
-        channel_id: i64,
-        message_id: i64,
-    ) -> Result<FeedMessageRefState, String> {
-        if channel_id <= 0 || message_id <= 0 {
-            return Err("channel_id/message_id must be positive".to_string());
-        }
-        self.ensure_feed_channel(channel_id).await?;
-        let entity = self
-            .resolve_feed_message_ref(channel_id, message_id)
-            .await?;
-        Ok(FeedMessageRefState {
-            channel_id: entity.channel_id,
-            message_id: entity.message_id,
-            feed_id: entity.feed_id,
-            source_channel_id: entity.source_channel_id,
-            source_message_id: entity.source_message_id,
-        })
-    }
-
-    /// Feed post interaction state (favorite/share) for a given user.
-    pub async fn get_feed_post_interaction(
-        &self,
-        channel_id: i64,
-        message_id: i64,
-        user_id: Option<i64>,
-    ) -> Result<FeedPostInteractionState, String> {
-        if channel_id <= 0 {
-            return Err("channel_id must be positive".to_string());
-        }
-        if message_id <= 0 {
-            return Err("message_id must be positive".to_string());
-        }
-        if user_id.is_some_and(|id| id <= 0) {
-            return Err("user_id must be positive".to_string());
-        }
-        self.ensure_feed_channel(channel_id).await?;
-        let feed_ref = self
-            .resolve_feed_message_ref(channel_id, message_id)
-            .await?;
-
-        let entity = self
-            .feed_interaction_repository
-            .get_post_interaction(&feed_ref.feed_id, user_id)
-            .await
-            .map_err(|err| err.to_string())?;
-
-        Ok(FeedPostInteractionState {
-            channel_id,
-            message_id,
-            feed_id: entity.feed_id,
-            source_channel_id: feed_ref.source_channel_id,
-            source_message_id: feed_ref.source_message_id,
-            favorited: entity.favorited,
-            favorite_count: entity.favorite_count,
-            share_count: entity.share_count,
-        })
-    }
-
-    /// Toggle feed post favorite status.
-    pub async fn set_feed_post_favorite(
-        &self,
-        user_id: i64,
-        channel_id: i64,
-        message_id: i64,
-        favorited: bool,
-    ) -> Result<FeedPostInteractionState, String> {
-        if user_id <= 0 {
-            return Err("user_id must be positive".to_string());
-        }
-        if channel_id <= 0 {
-            return Err("channel_id must be positive".to_string());
-        }
-        if message_id <= 0 {
-            return Err("message_id must be positive".to_string());
-        }
-        self.ensure_feed_channel(channel_id).await?;
-        let feed_ref = self
-            .resolve_feed_message_ref(channel_id, message_id)
-            .await?;
-
-        let entity = self
-            .feed_interaction_repository
-            .set_post_favorite(user_id, &feed_ref.feed_id, favorited)
-            .await
-            .map_err(|err| err.to_string())?;
-
-        let result = FeedPostInteractionState {
-            channel_id,
-            message_id,
-            feed_id: entity.feed_id.clone(),
-            source_channel_id: feed_ref.source_channel_id,
-            source_message_id: feed_ref.source_message_id,
-            favorited: entity.favorited,
-            favorite_count: entity.favorite_count,
-            share_count: entity.share_count,
-        };
-
-        self.log_feed_audit(
-            user_id,
-            AuditAction::Update,
-            "feed_post",
-            Some(format!("{channel_id}:{message_id}")),
-            serde_json::json!({
-                "action": if favorited { "favorite" } else { "unfavorite" },
-                "channel_id": channel_id,
-                "message_id": message_id,
-                "feed_id": result.feed_id,
-                "favorited": result.favorited,
-                "favorite_count": result.favorite_count,
-                "share_count": result.share_count
-            }),
-        )
-        .await;
-
-        Ok(result)
-    }
-
-    /// Share a feed post and return latest interaction state.
-    pub async fn share_feed_post(
-        &self,
-        user_id: i64,
-        channel_id: i64,
-        message_id: i64,
-        target: Option<String>,
-    ) -> Result<FeedShareResult, String> {
-        if user_id <= 0 {
-            return Err("user_id must be positive".to_string());
-        }
-        if channel_id <= 0 {
-            return Err("channel_id must be positive".to_string());
-        }
-        if message_id <= 0 {
-            return Err("message_id must be positive".to_string());
-        }
-        self.ensure_feed_channel(channel_id).await?;
-        let feed_ref = self
-            .resolve_feed_message_ref(channel_id, message_id)
-            .await?;
-
-        let entity = self
-            .feed_interaction_repository
-            .create_post_share(user_id, &feed_ref.feed_id, target)
-            .await
-            .map_err(|err| err.to_string())?;
-
-        let result = FeedShareResult {
-            share_id: entity.share_id,
-            channel_id,
-            message_id,
-            feed_id: entity.feed_id,
-            source_channel_id: feed_ref.source_channel_id,
-            source_message_id: feed_ref.source_message_id,
-            user_id: entity.user_id,
-            target: entity.target,
-            favorited: entity.favorited,
-            favorite_count: entity.favorite_count,
-            share_count: entity.share_count,
-        };
-
-        self.log_feed_audit(
-            user_id,
-            AuditAction::Create,
-            "feed_share",
-            Some(result.share_id.to_string()),
-            serde_json::json!({
-                "channel_id": channel_id,
-                "message_id": message_id,
-                "feed_id": result.feed_id,
-                "target": result.target.clone(),
-                "favorite_count": result.favorite_count,
-                "share_count": result.share_count
-            }),
-        )
-        .await;
-
-        Ok(result)
-    }
-
-    /// Feed author follow state for a given user.
-    pub async fn get_feed_author_follow_state(
-        &self,
-        author_id: i64,
-        user_id: Option<i64>,
-    ) -> Result<FeedAuthorFollowState, String> {
-        if author_id <= 0 {
-            return Err("author_id must be positive".to_string());
-        }
-        if user_id.is_some_and(|id| id <= 0) {
-            return Err("user_id must be positive".to_string());
-        }
-
-        let entity = self
-            .feed_interaction_repository
-            .get_author_follow_state(author_id, user_id)
-            .await
-            .map_err(|err| err.to_string())?;
-
-        Ok(FeedAuthorFollowState {
-            author_id: entity.author_id,
-            followed: entity.followed,
-            follower_count: entity.follower_count,
-        })
-    }
-
-    /// Toggle feed author follow status.
-    pub async fn set_feed_author_follow(
-        &self,
-        user_id: i64,
-        author_id: i64,
-        followed: bool,
-    ) -> Result<FeedAuthorFollowState, String> {
-        if user_id <= 0 {
-            return Err("user_id must be positive".to_string());
-        }
-        if author_id <= 0 {
-            return Err("author_id must be positive".to_string());
-        }
-
-        let entity = self
-            .feed_interaction_repository
-            .set_author_follow(user_id, author_id, followed)
-            .await
-            .map_err(|err| err.to_string())?;
-
-        let result = FeedAuthorFollowState {
-            author_id: entity.author_id,
-            followed: entity.followed,
-            follower_count: entity.follower_count,
-        };
-
-        self.log_feed_audit(
-            user_id,
-            AuditAction::Update,
-            "feed_author",
-            Some(author_id.to_string()),
-            serde_json::json!({
-                "action": if followed { "follow" } else { "unfollow" },
-                "author_id": author_id,
-                "followed": result.followed,
-                "follower_count": result.follower_count
-            }),
-        )
-        .await;
-
-        Ok(result)
     }
 
     /// Gets service health status
@@ -2343,74 +1970,6 @@ pub struct RecommendChannelsQuery {
     pub page_size: Option<u32>,
 }
 
-#[derive(Debug, serde::Deserialize)]
-pub struct FeedUserActionBody {
-    pub user_id: i64,
-}
-
-#[derive(Debug, serde::Deserialize)]
-pub struct FeedShareBody {
-    pub user_id: i64,
-    pub target: Option<String>,
-}
-
-#[derive(Debug, serde::Deserialize)]
-pub struct FeedInteractionQuery {
-    pub user_id: Option<i64>,
-}
-
-#[derive(Debug, serde::Deserialize)]
-pub struct FeedBindMessageBody {
-    pub channel_id: i64,
-    pub message_id: i64,
-    pub feed_id: String,
-    pub source_channel_id: Option<i64>,
-    pub source_message_id: Option<i64>,
-}
-
-#[derive(Debug, serde::Serialize)]
-pub struct FeedMessageRefState {
-    pub channel_id: i64,
-    pub message_id: i64,
-    pub feed_id: String,
-    pub source_channel_id: Option<i64>,
-    pub source_message_id: Option<i64>,
-}
-
-#[derive(Debug, serde::Serialize)]
-pub struct FeedPostInteractionState {
-    pub channel_id: i64,
-    pub message_id: i64,
-    pub feed_id: String,
-    pub source_channel_id: Option<i64>,
-    pub source_message_id: Option<i64>,
-    pub favorited: bool,
-    pub favorite_count: i64,
-    pub share_count: i64,
-}
-
-#[derive(Debug, serde::Serialize)]
-pub struct FeedShareResult {
-    pub share_id: i64,
-    pub channel_id: i64,
-    pub message_id: i64,
-    pub feed_id: String,
-    pub source_channel_id: Option<i64>,
-    pub source_message_id: Option<i64>,
-    pub user_id: i64,
-    pub target: Option<String>,
-    pub favorited: bool,
-    pub favorite_count: i64,
-    pub share_count: i64,
-}
-
-#[derive(Debug, serde::Serialize)]
-pub struct FeedAuthorFollowState {
-    pub author_id: i64,
-    pub followed: bool,
-    pub follower_count: i64,
-}
-
 #[derive(Debug, serde::Serialize)]
 pub struct ChannelListResponse {
     pub items: Vec<ChannelEntity>,
@@ -2447,180 +2006,6 @@ fn normalize_pagination(page: Option<u32>, page_size: Option<u32>) -> Pagination
     let page = page.unwrap_or(1).max(1);
     let page_size = page_size.unwrap_or(20).clamp(1, 100);
     Pagination { page, page_size }
-}
-
-/// Feed favorite API.
-#[post("/feed/posts/{channel_id}/{message_id}/favorite")]
-pub async fn feed_favorite_post(
-    messaging_service: web::Data<Arc<IntegratedMessagingService>>,
-    path: web::Path<(i64, i64)>,
-    body: web::Json<FeedUserActionBody>,
-) -> Result<HttpResponse, Error> {
-    let (channel_id, message_id) = path.into_inner();
-    match messaging_service
-        .set_feed_post_favorite(body.user_id, channel_id, message_id, true)
-        .await
-    {
-        Ok(state) => Ok(HttpResponse::Ok().json(state)),
-        Err(message) => Ok(HttpResponse::BadRequest().json(serde_json::json!({
-            "error": message,
-        }))),
-    }
-}
-
-/// Feed message reference bind API.
-#[post("/feed/messages/bind")]
-pub async fn feed_bind_message_ref(
-    messaging_service: web::Data<Arc<IntegratedMessagingService>>,
-    body: web::Json<FeedBindMessageBody>,
-) -> Result<HttpResponse, Error> {
-    match messaging_service
-        .bind_feed_message_ref(
-            body.channel_id,
-            body.message_id,
-            body.feed_id.clone(),
-            body.source_channel_id,
-            body.source_message_id,
-        )
-        .await
-    {
-        Ok(state) => Ok(HttpResponse::Ok().json(state)),
-        Err(message) => Ok(HttpResponse::BadRequest().json(serde_json::json!({
-            "error": message,
-        }))),
-    }
-}
-
-/// Feed message reference query API.
-#[get("/feed/messages/{channel_id}/{message_id}/reference")]
-pub async fn feed_get_message_ref(
-    messaging_service: web::Data<Arc<IntegratedMessagingService>>,
-    path: web::Path<(i64, i64)>,
-) -> Result<HttpResponse, Error> {
-    let (channel_id, message_id) = path.into_inner();
-    match messaging_service
-        .get_feed_message_ref(channel_id, message_id)
-        .await
-    {
-        Ok(state) => Ok(HttpResponse::Ok().json(state)),
-        Err(message) => Ok(HttpResponse::BadRequest().json(serde_json::json!({
-            "error": message,
-        }))),
-    }
-}
-
-/// Feed unfavorite API.
-#[post("/feed/posts/{channel_id}/{message_id}/unfavorite")]
-pub async fn feed_unfavorite_post(
-    messaging_service: web::Data<Arc<IntegratedMessagingService>>,
-    path: web::Path<(i64, i64)>,
-    body: web::Json<FeedUserActionBody>,
-) -> Result<HttpResponse, Error> {
-    let (channel_id, message_id) = path.into_inner();
-    match messaging_service
-        .set_feed_post_favorite(body.user_id, channel_id, message_id, false)
-        .await
-    {
-        Ok(state) => Ok(HttpResponse::Ok().json(state)),
-        Err(message) => Ok(HttpResponse::BadRequest().json(serde_json::json!({
-            "error": message,
-        }))),
-    }
-}
-
-/// Feed share API.
-#[post("/feed/posts/{channel_id}/{message_id}/share")]
-pub async fn feed_share_post(
-    messaging_service: web::Data<Arc<IntegratedMessagingService>>,
-    path: web::Path<(i64, i64)>,
-    body: web::Json<FeedShareBody>,
-) -> Result<HttpResponse, Error> {
-    let (channel_id, message_id) = path.into_inner();
-    match messaging_service
-        .share_feed_post(body.user_id, channel_id, message_id, body.target.clone())
-        .await
-    {
-        Ok(result) => Ok(HttpResponse::Ok().json(result)),
-        Err(message) => Ok(HttpResponse::BadRequest().json(serde_json::json!({
-            "error": message,
-        }))),
-    }
-}
-
-/// Feed post interaction state API.
-#[get("/feed/posts/{channel_id}/{message_id}/interaction")]
-pub async fn feed_post_interaction(
-    messaging_service: web::Data<Arc<IntegratedMessagingService>>,
-    path: web::Path<(i64, i64)>,
-    query: web::Query<FeedInteractionQuery>,
-) -> Result<HttpResponse, Error> {
-    let (channel_id, message_id) = path.into_inner();
-    match messaging_service
-        .get_feed_post_interaction(channel_id, message_id, query.user_id)
-        .await
-    {
-        Ok(state) => Ok(HttpResponse::Ok().json(state)),
-        Err(message) => Ok(HttpResponse::BadRequest().json(serde_json::json!({
-            "error": message,
-        }))),
-    }
-}
-
-/// Feed follow author API.
-#[post("/feed/authors/{author_id}/follow")]
-pub async fn feed_follow_author(
-    messaging_service: web::Data<Arc<IntegratedMessagingService>>,
-    path: web::Path<i64>,
-    body: web::Json<FeedUserActionBody>,
-) -> Result<HttpResponse, Error> {
-    let author_id = path.into_inner();
-    match messaging_service
-        .set_feed_author_follow(body.user_id, author_id, true)
-        .await
-    {
-        Ok(state) => Ok(HttpResponse::Ok().json(state)),
-        Err(message) => Ok(HttpResponse::BadRequest().json(serde_json::json!({
-            "error": message,
-        }))),
-    }
-}
-
-/// Feed unfollow author API.
-#[post("/feed/authors/{author_id}/unfollow")]
-pub async fn feed_unfollow_author(
-    messaging_service: web::Data<Arc<IntegratedMessagingService>>,
-    path: web::Path<i64>,
-    body: web::Json<FeedUserActionBody>,
-) -> Result<HttpResponse, Error> {
-    let author_id = path.into_inner();
-    match messaging_service
-        .set_feed_author_follow(body.user_id, author_id, false)
-        .await
-    {
-        Ok(state) => Ok(HttpResponse::Ok().json(state)),
-        Err(message) => Ok(HttpResponse::BadRequest().json(serde_json::json!({
-            "error": message,
-        }))),
-    }
-}
-
-/// Feed author follow state API.
-#[get("/feed/authors/{author_id}/follow-state")]
-pub async fn feed_author_follow_state(
-    messaging_service: web::Data<Arc<IntegratedMessagingService>>,
-    path: web::Path<i64>,
-    query: web::Query<FeedInteractionQuery>,
-) -> Result<HttpResponse, Error> {
-    let author_id = path.into_inner();
-    match messaging_service
-        .get_feed_author_follow_state(author_id, query.user_id)
-        .await
-    {
-        Ok(state) => Ok(HttpResponse::Ok().json(state)),
-        Err(message) => Ok(HttpResponse::BadRequest().json(serde_json::json!({
-            "error": message,
-        }))),
-    }
 }
 
 /// Channel discover API (MVP).
@@ -2690,15 +2075,6 @@ pub fn configure_integrated_messaging(cfg: &mut web::ServiceConfig) {
         .service(crate::messaging::wire2_keyset::wire2_keyset)
         .service(messaging_health_check)
         .service(messaging_stats)
-        .service(feed_bind_message_ref)
-        .service(feed_get_message_ref)
-        .service(feed_favorite_post)
-        .service(feed_unfavorite_post)
-        .service(feed_share_post)
-        .service(feed_post_interaction)
-        .service(feed_follow_author)
-        .service(feed_unfollow_author)
-        .service(feed_author_follow_state)
         .service(channel_discover)
         .service(channel_recommend);
 }
@@ -3172,7 +2548,6 @@ mod tests {
                 permission_integrator,
                 repository_manager,
                 file_service,
-                None,
             )
             .await
             .expect("integrated service should build"),
@@ -3507,7 +2882,6 @@ mod tests {
                 permission_integrator,
                 repository_manager,
                 file_service,
-                None,
             )
             .await
             .expect("integrated service should build"),
@@ -4273,7 +3647,6 @@ mod tests {
             permission_integrator,
             repository_manager,
             file_service,
-            None,
         )
         .await?;
 
@@ -4381,188 +3754,6 @@ mod tests {
 
         // Handler should be created successfully
         // We can't test much more without actually starting a WebSocket connection
-    }
-
-    #[tokio::test]
-    async fn test_feed_post_interaction_closed_loop() {
-        if std::env::var("DATABASE_URL").is_err() {
-            return;
-        }
-        let service = create_test_messaging_service().await.unwrap();
-        let channel = service
-            .create_channel(NewChannelEntity::new_broadcast(
-                "feed-posts".to_string(),
-                2001,
-            ))
-            .await
-            .expect("create broadcast channel");
-
-        let initial = service
-            .get_feed_post_interaction(channel.id, 100, Some(2001))
-            .await
-            .expect("initial interaction should succeed");
-        assert!(!initial.favorited);
-        assert_eq!(initial.favorite_count, 0);
-        assert_eq!(initial.share_count, 0);
-
-        let favored = service
-            .set_feed_post_favorite(2001, channel.id, 100, true)
-            .await
-            .expect("favorite should succeed");
-        assert_eq!(favored.feed_id, format!("feed:{}:{}", channel.id, 100));
-        assert!(favored.favorited);
-        assert_eq!(favored.favorite_count, 1);
-
-        let favored_again = service
-            .set_feed_post_favorite(2001, channel.id, 100, true)
-            .await
-            .expect("idempotent favorite should succeed");
-        assert_eq!(favored_again.favorite_count, 1);
-
-        let shared = service
-            .share_feed_post(2001, channel.id, 100, Some("chat:3001".to_string()))
-            .await
-            .expect("share should succeed");
-        assert_eq!(shared.favorite_count, 1);
-        assert_eq!(shared.share_count, 1);
-        assert_eq!(shared.target.as_deref(), Some("chat:3001"));
-
-        let unfavored = service
-            .set_feed_post_favorite(2001, channel.id, 100, false)
-            .await
-            .expect("unfavorite should succeed");
-        assert!(!unfavored.favorited);
-        assert_eq!(unfavored.favorite_count, 0);
-        assert_eq!(unfavored.share_count, 1);
-    }
-
-    #[tokio::test]
-    async fn test_feed_shared_interaction_via_feed_id_binding() {
-        if std::env::var("DATABASE_URL").is_err() {
-            return;
-        }
-        let service = create_test_messaging_service().await.unwrap();
-        let source_channel = service
-            .create_channel(NewChannelEntity::new_broadcast(
-                "feed-source".to_string(),
-                2001,
-            ))
-            .await
-            .expect("create source channel");
-        let forward_channel = service
-            .create_channel(NewChannelEntity::new_broadcast(
-                "feed-forward".to_string(),
-                2001,
-            ))
-            .await
-            .expect("create forward channel");
-
-        let feed_id = "feed:review:valorant:demo".to_string();
-        service
-            .bind_feed_message_ref(
-                source_channel.id,
-                101,
-                feed_id.clone(),
-                Some(source_channel.id),
-                Some(101),
-            )
-            .await
-            .expect("bind source feed ref");
-        service
-            .bind_feed_message_ref(
-                forward_channel.id,
-                501,
-                feed_id.clone(),
-                Some(source_channel.id),
-                Some(101),
-            )
-            .await
-            .expect("bind forwarded feed ref");
-
-        let source_favored = service
-            .set_feed_post_favorite(2001, source_channel.id, 101, true)
-            .await
-            .expect("favorite source feed");
-        assert_eq!(source_favored.feed_id, feed_id);
-        assert_eq!(source_favored.favorite_count, 1);
-
-        let forwarded_state = service
-            .get_feed_post_interaction(forward_channel.id, 501, Some(2001))
-            .await
-            .expect("query forwarded feed interaction");
-        assert!(forwarded_state.favorited);
-        assert_eq!(forwarded_state.favorite_count, 1);
-        assert_eq!(forwarded_state.source_channel_id, Some(source_channel.id));
-        assert_eq!(forwarded_state.source_message_id, Some(101));
-
-        let shared_from_forward = service
-            .share_feed_post(2001, forward_channel.id, 501, Some("chat:3001".to_string()))
-            .await
-            .expect("share forwarded feed");
-        assert_eq!(shared_from_forward.feed_id, "feed:review:valorant:demo");
-        assert_eq!(shared_from_forward.share_count, 1);
-
-        let source_after_share = service
-            .get_feed_post_interaction(source_channel.id, 101, Some(2001))
-            .await
-            .expect("query source after forwarded share");
-        assert_eq!(source_after_share.share_count, 1);
-    }
-
-    #[tokio::test]
-    async fn test_feed_author_follow_closed_loop() {
-        if std::env::var("DATABASE_URL").is_err() {
-            return;
-        }
-        let service = create_test_messaging_service().await.unwrap();
-
-        let initial = service
-            .get_feed_author_follow_state(9001, Some(2001))
-            .await
-            .expect("initial follow state should succeed");
-        assert!(!initial.followed);
-        assert_eq!(initial.follower_count, 0);
-
-        let followed = service
-            .set_feed_author_follow(2001, 9001, true)
-            .await
-            .expect("follow should succeed");
-        assert!(followed.followed);
-        assert_eq!(followed.follower_count, 1);
-
-        let followed_again = service
-            .set_feed_author_follow(2001, 9001, true)
-            .await
-            .expect("idempotent follow should succeed");
-        assert_eq!(followed_again.follower_count, 1);
-
-        let unfollowed = service
-            .set_feed_author_follow(2001, 9001, false)
-            .await
-            .expect("unfollow should succeed");
-        assert!(!unfollowed.followed);
-        assert_eq!(unfollowed.follower_count, 0);
-    }
-
-    #[tokio::test]
-    async fn test_feed_rejects_non_broadcast_channel() {
-        if std::env::var("DATABASE_URL").is_err() {
-            return;
-        }
-        let service = create_test_messaging_service().await.unwrap();
-        let channel = service
-            .create_channel(NewChannelEntity::new_megagroup(
-                "chat-group".to_string(),
-                2001,
-            ))
-            .await
-            .expect("create megagroup channel");
-
-        let error = service
-            .set_feed_post_favorite(2001, channel.id, 100, true)
-            .await
-            .expect_err("megagroup should be rejected by feed endpoint");
-        assert!(error.contains("broadcast"));
     }
 
     #[tokio::test]

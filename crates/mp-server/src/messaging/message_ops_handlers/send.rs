@@ -555,7 +555,6 @@ impl RpcHandler for MessagesSendScreenshotNotificationHandler {
 pub struct MessagesSendMediaHandler {
     pub(super) admin_log: Arc<dyn AdminLogRepository + Send + Sync>,
     pub(super) updates_manager: Arc<UpdatesManager>,
-    pub(super) feed_repo: Arc<dyn FeedInteractionRepository>,
     pub(super) dialog_repo: Arc<dyn DialogRepository>,
     pub(super) contact_repo: Option<Arc<dyn ContactRepository>>,
     pub(super) chat_participant_repo: Option<Arc<dyn ChatParticipantRepository>>,
@@ -568,14 +567,12 @@ impl MessagesSendMediaHandler {
     pub fn new_with_manager(
         admin_log: Arc<dyn AdminLogRepository + Send + Sync>,
         updates_manager: Arc<UpdatesManager>,
-        feed_repo: Arc<dyn FeedInteractionRepository>,
         message_repo: Arc<dyn MessageRepository>,
         dialog_repo: Arc<dyn DialogRepository>,
     ) -> Self {
         Self::new_with_manager_contact_chat_and_channel_participants(
             admin_log,
             updates_manager,
-            feed_repo,
             message_repo,
             dialog_repo,
             None,
@@ -588,7 +585,6 @@ impl MessagesSendMediaHandler {
     pub fn new_with_manager_and_chat_participants(
         admin_log: Arc<dyn AdminLogRepository + Send + Sync>,
         updates_manager: Arc<UpdatesManager>,
-        feed_repo: Arc<dyn FeedInteractionRepository>,
         message_repo: Arc<dyn MessageRepository>,
         dialog_repo: Arc<dyn DialogRepository>,
         chat_participant_repo: Arc<dyn ChatParticipantRepository>,
@@ -596,7 +592,6 @@ impl MessagesSendMediaHandler {
         Self::new_with_manager_contact_chat_and_channel_participants(
             admin_log,
             updates_manager,
-            feed_repo,
             message_repo,
             dialog_repo,
             None,
@@ -611,7 +606,6 @@ impl MessagesSendMediaHandler {
     pub fn new_with_manager_contact_chat_and_channel_participants(
         admin_log: Arc<dyn AdminLogRepository + Send + Sync>,
         updates_manager: Arc<UpdatesManager>,
-        feed_repo: Arc<dyn FeedInteractionRepository>,
         message_repo: Arc<dyn MessageRepository>,
         dialog_repo: Arc<dyn DialogRepository>,
         contact_repo: Option<Arc<dyn ContactRepository>>,
@@ -622,7 +616,6 @@ impl MessagesSendMediaHandler {
         Self {
             admin_log,
             updates_manager,
-            feed_repo,
             dialog_repo,
             contact_repo,
             chat_participant_repo,
@@ -640,13 +633,11 @@ impl RpcHandler for MessagesSendMediaHandler {
         let req = MessagesSendMediaRequest::decode(params)
             .map_err(|e| ProtocolError::DecodingError(e.to_string()))?;
 
-        if req.media.is_none() {
-            return Err(ProtocolError::RpcError {
-                code: 400,
-                message: "media is required".to_string(),
-            });
-        }
-        let feed_payload = extract_feed_binding_payload(req.media.as_ref())?;
+        let media = req.media.as_ref().ok_or_else(|| ProtocolError::RpcError {
+            code: 400,
+            message: "media is required".to_string(),
+        })?;
+        reject_feed_media(media)?;
         let peer_input = req.peer.as_ref().ok_or_else(|| ProtocolError::RpcError {
             code: 400,
             message: "peer is required".to_string(),
@@ -736,12 +727,12 @@ impl RpcHandler for MessagesSendMediaHandler {
                 peer_type,
                 peer_id,
                 media_content,
-                extract_media_metadata(req.media.as_ref()),
+                None,
                 req.random_id,
             )],
             build_update: &build_update,
         };
-        let (updates, seq, channel_message_id) = match self.send_store.accept(&plan)? {
+        let (updates, seq) = match self.send_store.accept(&plan)? {
             SendOutcome::Duplicate { message_ids, date } => {
                 let message_id = message_ids.first().copied().unwrap_or_default();
                 let user_id = if peer_type == "channel" { 0 } else { caller_id };
@@ -753,7 +744,6 @@ impl RpcHandler for MessagesSendMediaHandler {
                         date,
                     })],
                     0,
-                    None,
                 )
             }
             SendOutcome::Accepted {
@@ -776,32 +766,20 @@ impl RpcHandler for MessagesSendMediaHandler {
                 let first = updates
                     .first()
                     .ok_or_else(|| ProtocolError::InternalError("send without updates".into()))?;
-                let (seq, channel_message_id) = if peer_type == "channel" {
-                    (0, Some(message_id))
+                let seq = if peer_type == "channel" {
+                    0
                 } else {
-                    (clamp_i64_to_i32(first.seq), None)
+                    clamp_i64_to_i32(first.seq)
                 };
-                (vec![first.message.update.clone()], seq, channel_message_id)
+                (vec![first.message.update.clone()], seq)
             }
         };
-
-        if let (Some(feed_payload), Some(message_id)) = (feed_payload.as_ref(), channel_message_id)
-        {
-            block_on_repo(self.feed_repo.bind_message_feed(
-                peer_id,
-                message_id,
-                feed_payload.feed_id.clone(),
-                feed_payload.source_channel_id,
-                feed_payload.source_message_id,
-            ))?;
-        }
 
         debug!(
             caller_id,
             peer_id,
             peer_type,
             caption_len = req.message.len(),
-            feed_auto_bound = feed_payload.is_some() && channel_message_id.is_some(),
             "handling messages.sendMedia"
         );
 
@@ -836,7 +814,6 @@ impl RpcHandler for MessagesSendMediaHandler {
 pub struct MessagesSendMultiMediaHandler {
     pub(super) admin_log: Arc<dyn AdminLogRepository + Send + Sync>,
     pub(super) updates_manager: Arc<UpdatesManager>,
-    pub(super) feed_repo: Arc<dyn FeedInteractionRepository>,
     pub(super) dialog_repo: Arc<dyn DialogRepository>,
     pub(super) contact_repo: Option<Arc<dyn ContactRepository>>,
     pub(super) chat_participant_repo: Option<Arc<dyn ChatParticipantRepository>>,
@@ -849,14 +826,12 @@ impl MessagesSendMultiMediaHandler {
     pub fn new_with_manager(
         admin_log: Arc<dyn AdminLogRepository + Send + Sync>,
         updates_manager: Arc<UpdatesManager>,
-        feed_repo: Arc<dyn FeedInteractionRepository>,
         message_repo: Arc<dyn MessageRepository>,
         dialog_repo: Arc<dyn DialogRepository>,
     ) -> Self {
         Self::new_with_manager_contact_chat_and_channel_participants(
             admin_log,
             updates_manager,
-            feed_repo,
             message_repo,
             dialog_repo,
             None,
@@ -869,7 +844,6 @@ impl MessagesSendMultiMediaHandler {
     pub fn new_with_manager_and_chat_participants(
         admin_log: Arc<dyn AdminLogRepository + Send + Sync>,
         updates_manager: Arc<UpdatesManager>,
-        feed_repo: Arc<dyn FeedInteractionRepository>,
         message_repo: Arc<dyn MessageRepository>,
         dialog_repo: Arc<dyn DialogRepository>,
         chat_participant_repo: Arc<dyn ChatParticipantRepository>,
@@ -877,7 +851,6 @@ impl MessagesSendMultiMediaHandler {
         Self::new_with_manager_contact_chat_and_channel_participants(
             admin_log,
             updates_manager,
-            feed_repo,
             message_repo,
             dialog_repo,
             None,
@@ -892,7 +865,6 @@ impl MessagesSendMultiMediaHandler {
     pub fn new_with_manager_contact_chat_and_channel_participants(
         admin_log: Arc<dyn AdminLogRepository + Send + Sync>,
         updates_manager: Arc<UpdatesManager>,
-        feed_repo: Arc<dyn FeedInteractionRepository>,
         message_repo: Arc<dyn MessageRepository>,
         dialog_repo: Arc<dyn DialogRepository>,
         contact_repo: Option<Arc<dyn ContactRepository>>,
@@ -903,7 +875,6 @@ impl MessagesSendMultiMediaHandler {
         Self {
             admin_log,
             updates_manager,
-            feed_repo,
             dialog_repo,
             contact_repo,
             chat_participant_repo,
@@ -937,19 +908,16 @@ impl RpcHandler for MessagesSendMultiMediaHandler {
             normalized_context_app_id(context),
         )?;
 
-        let mut feed_payloads = Vec::with_capacity(req.multi_media.len());
         for single in &req.multi_media {
             let media = match single.kind.as_ref() {
                 Some(input_single_media::Kind::InputSingleMedia(inner)) => inner.media.as_ref(),
                 None => None,
             };
-            if media.is_none() {
-                return Err(ProtocolError::RpcError {
-                    code: 400,
-                    message: "multi_media item requires media".to_string(),
-                });
-            }
-            feed_payloads.push(extract_feed_binding_payload(media)?);
+            let media = media.ok_or_else(|| ProtocolError::RpcError {
+                code: 400,
+                message: "multi_media item requires media".to_string(),
+            })?;
+            reject_feed_media(media)?;
         }
 
         use super::send_store::{
@@ -1018,27 +986,19 @@ impl RpcHandler for MessagesSendMultiMediaHandler {
             .multi_media
             .iter()
             .map(|single| {
-                let (content, media_metadata, random_id) = match single.kind.as_ref() {
+                let (content, random_id) = match single.kind.as_ref() {
                     Some(input_single_media::Kind::InputSingleMedia(inner)) => (
                         if inner.message.trim().is_empty() {
                             "[media]".to_string()
                         } else {
                             inner.message.clone()
                         },
-                        extract_media_metadata(inner.media.as_ref()),
                         inner.random_id,
                     ),
-                    None => ("[media]".to_string(), None, 0),
+                    None => ("[media]".to_string(), 0),
                 };
                 plan_message(
-                    app_id,
-                    caller_id,
-                    "media",
-                    peer_type,
-                    peer_id,
-                    content,
-                    media_metadata,
-                    random_id,
+                    app_id, caller_id, "media", peer_type, peer_id, content, None, random_id,
                 )
             })
             .collect();
@@ -1050,7 +1010,7 @@ impl RpcHandler for MessagesSendMultiMediaHandler {
             messages,
             build_update: &build_update,
         };
-        let (updates, seq, channel_message_ids) = match self.send_store.accept(&plan)? {
+        let (updates, seq) = match self.send_store.accept(&plan)? {
             SendOutcome::Duplicate { message_ids, date } => {
                 let message_id = message_ids.first().copied().unwrap_or_default();
                 let last = message_ids.last().copied().unwrap_or_default();
@@ -1063,7 +1023,6 @@ impl RpcHandler for MessagesSendMultiMediaHandler {
                         date,
                     })],
                     0,
-                    Vec::new(),
                 )
             }
             SendOutcome::Accepted {
@@ -1094,37 +1053,21 @@ impl RpcHandler for MessagesSendMultiMediaHandler {
                     .first()
                     .ok_or_else(|| ProtocolError::InternalError("send without updates".into()))?;
                 if peer_type == "channel" {
-                    (vec![first.message.update.clone()], 0, message_ids)
+                    (vec![first.message.update.clone()], 0)
                 } else {
                     (
                         vec![first.message.update.clone()],
                         clamp_i64_to_i32(first.seq),
-                        Vec::new(),
                     )
                 }
             }
         };
-
-        let mut auto_bound_count = 0_i64;
-        for (payload, message_id) in feed_payloads.iter().zip(channel_message_ids.iter()) {
-            if let Some(feed_payload) = payload {
-                block_on_repo(self.feed_repo.bind_message_feed(
-                    peer_id,
-                    *message_id,
-                    feed_payload.feed_id.clone(),
-                    feed_payload.source_channel_id,
-                    feed_payload.source_message_id,
-                ))?;
-                auto_bound_count = auto_bound_count.saturating_add(1);
-            }
-        }
 
         debug!(
             caller_id,
             peer_id,
             peer_type,
             media_count = req.multi_media.len(),
-            auto_bound_count,
             "handling messages.sendMultiMedia"
         );
 
@@ -1132,7 +1075,6 @@ impl RpcHandler for MessagesSendMultiMediaHandler {
             "peer_id": peer_id,
             "peer_type": peer_type,
             "media_count": req.multi_media.len(),
-            "auto_bound_count": auto_bound_count,
         });
         write_admin_log(
             &self.admin_log,
@@ -1242,7 +1184,6 @@ impl RpcHandler for MessagesUploadEncryptedFileHandler {
 pub struct MessagesForwardMessagesHandler {
     pub(super) admin_log: Arc<dyn AdminLogRepository + Send + Sync>,
     pub(super) updates_manager: Arc<UpdatesManager>,
-    pub(super) feed_repo: Arc<dyn FeedInteractionRepository>,
     pub(super) dialog_repo: Arc<dyn DialogRepository>,
     pub(super) contact_repo: Option<Arc<dyn ContactRepository>>,
     pub(super) send_store: Arc<dyn super::send_store::SendStore>,
@@ -1253,14 +1194,12 @@ impl MessagesForwardMessagesHandler {
     pub fn new_with_manager(
         admin_log: Arc<dyn AdminLogRepository + Send + Sync>,
         updates_manager: Arc<UpdatesManager>,
-        feed_repo: Arc<dyn FeedInteractionRepository>,
         message_repo: Arc<dyn MessageRepository>,
         dialog_repo: Arc<dyn DialogRepository>,
     ) -> Self {
         Self::new_with_manager_and_contact_repo(
             admin_log,
             updates_manager,
-            feed_repo,
             message_repo,
             dialog_repo,
             None,
@@ -1271,7 +1210,6 @@ impl MessagesForwardMessagesHandler {
     pub fn new_with_manager_and_contact_repo(
         admin_log: Arc<dyn AdminLogRepository + Send + Sync>,
         updates_manager: Arc<UpdatesManager>,
-        feed_repo: Arc<dyn FeedInteractionRepository>,
         message_repo: Arc<dyn MessageRepository>,
         dialog_repo: Arc<dyn DialogRepository>,
         contact_repo: Option<Arc<dyn ContactRepository>>,
@@ -1280,7 +1218,6 @@ impl MessagesForwardMessagesHandler {
         Self {
             admin_log,
             updates_manager,
-            feed_repo,
             dialog_repo,
             contact_repo,
             send_store,
@@ -1335,15 +1272,12 @@ impl RpcHandler for MessagesForwardMessagesHandler {
             caller_id,
             normalized_context_app_id(context),
         )?;
-        let (source_peer_id, source_peer_type, source_channel_id_opt) =
-            match from_peer.kind.as_ref() {
-                Some(peer::Kind::PeerChannel(channel)) => {
-                    (channel.channel_id, "channel", Some(channel.channel_id))
-                }
-                Some(peer::Kind::PeerChat(chat)) => (chat.chat_id, "chat", None),
-                Some(peer::Kind::PeerUser(user)) => (user.user_id, "user", None),
-                _ => (caller_id, "messages", None),
-            };
+        let (source_peer_id, source_peer_type) = match from_peer.kind.as_ref() {
+            Some(peer::Kind::PeerChannel(channel)) => (channel.channel_id, "channel"),
+            Some(peer::Kind::PeerChat(chat)) => (chat.chat_id, "chat"),
+            Some(peer::Kind::PeerUser(user)) => (user.user_id, "user"),
+            _ => (caller_id, "messages"),
+        };
 
         let (to_peer, to_is_channel) = resolve_input_peer_with_default(
             to_peer_input,
@@ -1423,7 +1357,7 @@ impl RpcHandler for MessagesForwardMessagesHandler {
             messages,
             build_update: &build_update,
         };
-        let (updates, seq, generated_message_ids) = match self.send_store.accept(&plan)? {
+        let (updates, seq) = match self.send_store.accept(&plan)? {
             SendOutcome::Duplicate { message_ids, date } => {
                 let message_id = message_ids.first().copied().unwrap_or_default();
                 let last = message_ids.last().copied().unwrap_or_default();
@@ -1440,7 +1374,6 @@ impl RpcHandler for MessagesForwardMessagesHandler {
                         date,
                     })],
                     0,
-                    Vec::new(),
                 )
             }
             SendOutcome::Accepted {
@@ -1477,36 +1410,9 @@ impl RpcHandler for MessagesForwardMessagesHandler {
                 } else {
                     clamp_i64_to_i32(first.seq)
                 };
-                (vec![first.message.update.clone()], seq, message_ids)
+                (vec![first.message.update.clone()], seq)
             }
         };
-
-        let mut auto_bound_count = 0_i64;
-        if let (Some(source_channel_id), "channel") = (source_channel_id_opt, target_peer_type) {
-            for (source_message_id, generated_message_id) in
-                req.id.iter().zip(generated_message_ids.iter())
-            {
-                if let Some(source_feed_ref) = block_on_repo(
-                    self.feed_repo
-                        .get_message_feed(source_channel_id, *source_message_id as i64),
-                )? {
-                    block_on_repo(
-                        self.feed_repo.bind_message_feed(
-                            target_peer_id,
-                            *generated_message_id,
-                            source_feed_ref.feed_id,
-                            source_feed_ref
-                                .source_channel_id
-                                .or(Some(source_channel_id)),
-                            source_feed_ref
-                                .source_message_id
-                                .or(Some(*source_message_id as i64)),
-                        ),
-                    )?;
-                    auto_bound_count = auto_bound_count.saturating_add(1);
-                }
-            }
-        }
 
         debug!(
             caller_id,
@@ -1515,7 +1421,6 @@ impl RpcHandler for MessagesForwardMessagesHandler {
             target_peer_id,
             target_peer_type,
             forwarded_count = req.id.len(),
-            auto_bound_count,
             "handling messages.forwardMessages"
         );
 
@@ -1525,7 +1430,6 @@ impl RpcHandler for MessagesForwardMessagesHandler {
             "to_peer_id": target_peer_id,
             "to_peer_type": target_peer_type,
             "forwarded_count": req.id.len(),
-            "auto_bound_count": auto_bound_count,
         });
         write_admin_log(
             &self.admin_log,

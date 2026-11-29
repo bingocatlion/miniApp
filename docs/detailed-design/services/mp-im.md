@@ -232,6 +232,8 @@ SDK 通过 OAuth 换取平台 IM 凭据，再通过握手或 `wire.Authenticate`
 
 旧机器人管理、贴纸和 GIF 方法也使用状态 12。例如，待认证连接调用 `bots.addPreviewMedia`、`stickers.createStickerSet` 或 `messages.getSavedGifs` 都会收到 `METHOD_NOT_SUPPORTED`。平台小程序机器人通过客服和通知入口发送，通用表情与消息反应沿用现有路由。
 
+旧联系人和资料占位 RPC 及四个 Feed 方法也返回状态 12。例如，`contacts.acceptContact` 与 `feed.bindMessage` 在两种网关均返回 `METHOD_NOT_SUPPORTED`。历史 `/feed/*` HTTP 入口返回 404。向 `messages.sendMedia` 或 `messages.sendMultiMedia` 传入 `InputMediaFeed` 时，兼容网关在写入前返回 400。平台范围内的 `users.getFullUser` 继续提供资料查询。
+
 ## 4. 授权与配额
 
 历史独立账号计费服务已从兼容网关退役。旧 `BILLING_*` 环境变量不参与网关启动或生产环境校验。私聊和文件使用平台认证、数据校验与各自仓储规则，P2P 邮箱继续按应用和收件账号限制密文用量。下文的小程序服务端发送套餐规则属于平台侧。

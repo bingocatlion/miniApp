@@ -104,21 +104,6 @@ fn channel_handlers_do_not_fall_back_to_raw_app_zero() {
 }
 
 #[test]
-fn contacts_users_handlers_do_not_fall_back_to_raw_app_zero() {
-    for forbidden in [
-        "context.app_id().unwrap_or(0)",
-        "context.app_id().filter(|value| *value > 0).unwrap_or(0)",
-        "normalized_context_app_id(context).unwrap_or(0)",
-    ] {
-        assert_absent(
-            "src/messaging/contacts_users_handlers.rs",
-            forbidden,
-            "contacts search, resolve, and top peers responses must use a normalized app scope and must not reintroduce raw app_id=0 fallback",
-        );
-    }
-}
-
-#[test]
 fn p2p_handlers_do_not_fall_back_to_raw_app_zero() {
     for (relative_path, forbidden, reason) in [
         (

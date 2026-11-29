@@ -162,20 +162,6 @@ impl DatabaseManager {
         }
     }
 
-    fn observe_feed_interaction_repository(
-        &self,
-        repository: Arc<dyn FeedInteractionRepository>,
-    ) -> Arc<dyn FeedInteractionRepository> {
-        match &self.system_metrics {
-            Some(metrics) => Arc::new(ObservedFeedInteractionRepository::new(
-                repository,
-                self.backend.metric_label(),
-                Arc::clone(metrics),
-            )),
-            None => repository,
-        }
-    }
-
     fn observe_admin_bot_account_repository(
         &self,
         repository: Arc<dyn AdminBotAccountRepository>,
@@ -431,24 +417,6 @@ impl DatabaseManager {
             _ => panic!("Contact repository backend not supported"),
         };
         self.observe_contact_repository(repository)
-    }
-
-    /// 获取资讯流互动 Repository（基于频道消息）
-    pub fn feed_interaction_repository(&self) -> Arc<dyn FeedInteractionRepository> {
-        let repository: Arc<dyn FeedInteractionRepository> = match self.backend {
-            #[cfg(feature = "diesel-backend")]
-            DatabaseBackend::Diesel => Arc::new(diesel_impl::DieselFeedInteractionRepository::new(
-                self.diesel_pool.clone().unwrap(),
-            )),
-            #[cfg(feature = "scylla-backend")]
-            DatabaseBackend::ScyllaDB => {
-                Arc::new(scylla_impl::ScyllaFeedInteractionRepository::new(
-                    self.scylla_session.clone().unwrap(),
-                ))
-            }
-            _ => panic!("Feed interaction repository backend not supported"),
-        };
-        self.observe_feed_interaction_repository(repository)
     }
 
     /// 获取频道 Repository

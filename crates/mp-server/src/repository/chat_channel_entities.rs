@@ -495,48 +495,6 @@ pub struct NewAdminLogEventEntity {
 }
 
 // ============================================================================
-// Feed Interaction Entity (资讯流互动，基于 feed_id 聚合)
-// ============================================================================
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct FeedPostInteractionEntity {
-    pub feed_id: String,
-    pub favorited: bool,
-    pub favorite_count: i64,
-    pub share_count: i64,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct FeedShareEntity {
-    pub share_id: i64,
-    pub feed_id: String,
-    pub user_id: i64,
-    pub target: Option<String>,
-    pub favorited: bool,
-    pub favorite_count: i64,
-    pub share_count: i64,
-    pub created_at: DateTime<Utc>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct FeedMessageRefEntity {
-    pub channel_id: i64,
-    pub message_id: i64,
-    pub feed_id: String,
-    pub source_channel_id: Option<i64>,
-    pub source_message_id: Option<i64>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct FeedAuthorFollowStateEntity {
-    pub author_id: i64,
-    pub followed: bool,
-    pub follower_count: i64,
-}
-
-// ============================================================================
 // Tests
 // ============================================================================
 

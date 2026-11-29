@@ -10,12 +10,10 @@ fn register_produces_expected_handlers() {
     let channel_participant_repo: Arc<dyn ChannelParticipantRepository> =
         Arc::new(StubChannelParticipantRepo::default());
     let user_repo = make_user_repo_with_mapping(&connection_manager, 1, "user_1", None);
-    let feed_repo = make_feed_repo();
     let dialog_repo: Arc<dyn DialogRepository> = Arc::new(StubDialogRepo::default());
     let entries = register_message_op_handlers_with_manager(
         make_admin_log(),
         make_updates_manager(),
-        feed_repo,
         make_message_repo(),
         chat_repo,
         chat_participant_repo,

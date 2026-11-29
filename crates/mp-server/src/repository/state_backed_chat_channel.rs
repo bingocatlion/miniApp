@@ -19,17 +19,16 @@ use uuid::Uuid;
 use crate::messaging::offline_handler::OfflineMessage;
 use crate::repository::chat_channel_entities::{
     AdminLogEventEntity, ChannelEntity, ChannelParticipantEntity, ChannelParticipantRole,
-    ChatEntity, ChatParticipantEntity, FeedAuthorFollowStateEntity, FeedMessageRefEntity,
-    FeedPostInteractionEntity, FeedShareEntity, ForumTopicEntity, JoinRequestEntity,
-    NewAdminLogEventEntity, NewChannelEntity, NewChannelParticipantEntity, NewChatEntity,
-    NewChatParticipantEntity, NewForumTopicEntity, NewModerationKeywordEntity, NewReportEntity,
-    ParticipantRole, PrivacyRuleEntity, ReportEntity, ReportFilter, ReportStatus,
-    UpdateChannelEntity, UpdateChatEntity, UpdateForumTopicEntity, UpdateModerationKeywordEntity,
+    ChatEntity, ChatParticipantEntity, ForumTopicEntity, JoinRequestEntity, NewAdminLogEventEntity,
+    NewChannelEntity, NewChannelParticipantEntity, NewChatEntity, NewChatParticipantEntity,
+    NewForumTopicEntity, NewModerationKeywordEntity, NewReportEntity, ParticipantRole,
+    PrivacyRuleEntity, ReportEntity, ReportFilter, ReportStatus, UpdateChannelEntity,
+    UpdateChatEntity, UpdateForumTopicEntity, UpdateModerationKeywordEntity,
 };
 use crate::repository::chat_channel_traits::{
     AdminLogRepository, ChannelFilter, ChannelParticipantRepository, ChannelRepository, ChatFilter,
-    ChatParticipantRepository, ChatRepository, ContactRepository, FeedInteractionRepository,
-    ForumTopicRepository, JoinRequestRepository, ModerationKeywordRepository, ReportRepository,
+    ChatParticipantRepository, ChatRepository, ContactRepository, ForumTopicRepository,
+    JoinRequestRepository, ModerationKeywordRepository, ReportRepository,
 };
 use crate::repository::dialog_repository::{
     paginate_dialog_list, sort_dialog_list, DialogData, DialogRepository,
@@ -71,18 +70,6 @@ fn user_scope_key(user_id: i64, scope: &str) -> String {
     format!("{}:{}", user_id, scope)
 }
 
-fn feed_message_ref_key(channel_id: i64, message_id: i64) -> String {
-    format!("{}:{}", channel_id, message_id)
-}
-
-fn feed_user_item_key(user_id: i64, feed_id: &str) -> String {
-    format!("{}|{}", user_id, feed_id)
-}
-
-fn feed_user_author_key(user_id: i64, author_id: i64) -> String {
-    format!("{}:{}", user_id, author_id)
-}
-
 fn dialog_key(app_id: i64, peer_type: &str, peer_id: i64) -> String {
     format!("{}:{}:{}", app_id, peer_type, peer_id)
 }
@@ -116,25 +103,6 @@ fn dialog_matches_identity(
 fn dialog_visible_for_owner(dialog: &DialogData, owner_user_id: i64) -> bool {
     dialog.owner_user_id == Some(owner_user_id)
         || (dialog.owner_user_id.is_none() && !dialog.peer_type.eq_ignore_ascii_case("user"))
-}
-
-fn parse_feed_user_item_key(key: &str) -> Option<(i64, &str)> {
-    let (user_id_raw, feed_id) = key.split_once('|')?;
-    if feed_id.is_empty() {
-        return None;
-    }
-    let user_id = user_id_raw.parse::<i64>().ok()?;
-    Some((user_id, feed_id))
-}
-
-fn parse_feed_message_ref_key(key: &str) -> Option<(i64, i64)> {
-    let mut iter = key.split(':');
-    let channel_id = iter.next()?.parse::<i64>().ok()?;
-    let message_id = iter.next()?.parse::<i64>().ok()?;
-    if iter.next().is_some() {
-        return None;
-    }
-    Some((channel_id, message_id))
 }
 
 fn parse_pair_key(pair: &str) -> Option<(i64, i64)> {
@@ -177,8 +145,6 @@ pub struct PersistedChatChannelState {
     pub next_report_id: i64,
     #[serde(default = "default_next_moderation_keyword_id")]
     pub next_moderation_keyword_id: i64,
-    #[serde(default = "default_next_feed_share_id")]
-    pub next_feed_share_id: i64,
     #[serde(default = "default_next_admin_log_id")]
     pub next_admin_log_id: i64,
     pub chats: HashMap<i64, ChatEntity>,
@@ -206,14 +172,6 @@ pub struct PersistedChatChannelState {
     #[serde(default)]
     pub privacy_rules: HashMap<String, Vec<PrivacyRuleEntity>>,
     #[serde(default)]
-    pub feed_message_refs: HashMap<String, FeedMessageRefEntity>,
-    #[serde(default)]
-    pub feed_item_favorites: HashMap<String, DateTime<Utc>>,
-    #[serde(default)]
-    pub feed_item_shares: HashMap<i64, FeedShareEntity>,
-    #[serde(default)]
-    pub feed_author_follows: HashMap<String, DateTime<Utc>>,
-    #[serde(default)]
     pub admin_logs: HashMap<i64, AdminLogEventEntity>,
     #[serde(default)]
     pub dialogs: HashMap<String, DialogData>,
@@ -230,7 +188,6 @@ impl Default for PersistedChatChannelState {
             next_topic_id: 1,
             next_report_id: 1,
             next_moderation_keyword_id: 1,
-            next_feed_share_id: 1,
             next_admin_log_id: 1,
             chats: HashMap::new(),
             chat_participants: HashMap::new(),
@@ -247,10 +204,6 @@ impl Default for PersistedChatChannelState {
             contacts: HashMap::new(),
             blocked_users: HashMap::new(),
             privacy_rules: HashMap::new(),
-            feed_message_refs: HashMap::new(),
-            feed_item_favorites: HashMap::new(),
-            feed_item_shares: HashMap::new(),
-            feed_author_follows: HashMap::new(),
             admin_logs: HashMap::new(),
             dialogs: HashMap::new(),
             unknown_fields: HashMap::new(),
@@ -305,15 +258,6 @@ impl PersistedChatChannelState {
                 .unwrap_or(0)
                 .saturating_add(1);
         }
-        if self.next_feed_share_id <= 0 {
-            self.next_feed_share_id = self
-                .feed_item_shares
-                .keys()
-                .max()
-                .copied()
-                .unwrap_or(0)
-                .saturating_add(1);
-        }
         if self.next_admin_log_id <= 0 {
             self.next_admin_log_id = self
                 .admin_logs
@@ -360,13 +304,6 @@ impl PersistedChatChannelState {
         id
     }
 
-    fn alloc_feed_share_id(&mut self) -> i64 {
-        self.normalize_counters();
-        let id = self.next_feed_share_id;
-        self.next_feed_share_id = self.next_feed_share_id.saturating_add(1);
-        id
-    }
-
     fn alloc_admin_log_id(&mut self) -> i64 {
         self.normalize_counters();
         let id = self.next_admin_log_id;
@@ -380,10 +317,6 @@ fn default_next_moderation_keyword_id() -> i64 {
 }
 
 fn default_next_report_id() -> i64 {
-    1
-}
-
-fn default_next_feed_share_id() -> i64 {
     1
 }
 
@@ -444,11 +377,6 @@ pub struct StateBackedMessageRepository<S: ChatChannelStateStorage> {
 
 #[derive(Clone)]
 pub struct StateBackedContactRepository<S: ChatChannelStateStorage> {
-    storage: Arc<S>,
-}
-
-#[derive(Clone)]
-pub struct StateBackedFeedInteractionRepository<S: ChatChannelStateStorage> {
     storage: Arc<S>,
 }
 
@@ -517,12 +445,6 @@ impl<S: ChatChannelStateStorage> StateBackedMessageRepository<S> {
 }
 
 impl<S: ChatChannelStateStorage> StateBackedContactRepository<S> {
-    pub fn new(storage: Arc<S>) -> Self {
-        Self { storage }
-    }
-}
-
-impl<S: ChatChannelStateStorage> StateBackedFeedInteractionRepository<S> {
     pub fn new(storage: Arc<S>) -> Self {
         Self { storage }
     }
@@ -1527,372 +1449,6 @@ impl<S: ChatChannelStateStorage + 'static> ContactRepository for StateBackedCont
                 .get(&user_scope_key(user_id, &normalized_key))
                 .cloned()
                 .unwrap_or_default())
-        })
-        .await
-    }
-}
-
-#[async_trait]
-impl<S: ChatChannelStateStorage + 'static> FeedInteractionRepository
-    for StateBackedFeedInteractionRepository<S>
-{
-    async fn bind_message_feed(
-        &self,
-        channel_id: i64,
-        message_id: i64,
-        feed_id: String,
-        source_channel_id: Option<i64>,
-        source_message_id: Option<i64>,
-    ) -> Result<FeedMessageRefEntity, RepositoryError> {
-        if channel_id <= 0 || message_id <= 0 {
-            return Err(RepositoryError::Validation(
-                "channel_id/message_id must be positive".to_string(),
-            ));
-        }
-        let feed_id = feed_id.trim().to_string();
-        if feed_id.is_empty() {
-            return Err(RepositoryError::Validation(
-                "feed_id must not be empty".to_string(),
-            ));
-        }
-        if source_channel_id.is_some() ^ source_message_id.is_some() {
-            return Err(RepositoryError::Validation(
-                "source_channel_id/source_message_id must both be set or both be empty".to_string(),
-            ));
-        }
-        if source_channel_id.is_some_and(|value| value <= 0)
-            || source_message_id.is_some_and(|value| value <= 0)
-        {
-            return Err(RepositoryError::Validation(
-                "source_channel_id/source_message_id must be positive".to_string(),
-            ));
-        }
-
-        write_state(&self.storage, |state| {
-            let now = Utc::now();
-            let key = feed_message_ref_key(channel_id, message_id);
-            let entity = match state.feed_message_refs.get(&key) {
-                Some(existing) => FeedMessageRefEntity {
-                    channel_id,
-                    message_id,
-                    feed_id: feed_id.clone(),
-                    source_channel_id,
-                    source_message_id,
-                    created_at: existing.created_at,
-                    updated_at: now,
-                },
-                None => FeedMessageRefEntity {
-                    channel_id,
-                    message_id,
-                    feed_id: feed_id.clone(),
-                    source_channel_id,
-                    source_message_id,
-                    created_at: now,
-                    updated_at: now,
-                },
-            };
-            state.feed_message_refs.insert(key, entity.clone());
-            Ok(entity)
-        })
-        .await
-    }
-
-    async fn get_message_feed(
-        &self,
-        channel_id: i64,
-        message_id: i64,
-    ) -> Result<Option<FeedMessageRefEntity>, RepositoryError> {
-        if channel_id <= 0 || message_id <= 0 {
-            return Err(RepositoryError::Validation(
-                "channel_id/message_id must be positive".to_string(),
-            ));
-        }
-
-        read_state(&self.storage, |state| {
-            let key = feed_message_ref_key(channel_id, message_id);
-            Ok(state.feed_message_refs.get(&key).cloned())
-        })
-        .await
-    }
-
-    async fn list_message_feeds(
-        &self,
-        feed_id: Option<String>,
-        pagination: Pagination,
-    ) -> Result<PagedResult<FeedMessageRefEntity>, RepositoryError> {
-        let feed_id = feed_id.and_then(|value| {
-            let normalized = value.trim().to_string();
-            (!normalized.is_empty()).then_some(normalized)
-        });
-        read_state(&self.storage, |state| {
-            let page = pagination.page.max(1);
-            let page_size = pagination.page_size.max(1);
-            let offset = ((page - 1) * page_size) as usize;
-            let mut items = state
-                .feed_message_refs
-                .values()
-                .filter(|item| {
-                    feed_id
-                        .as_deref()
-                        .map(|expected| item.feed_id == expected)
-                        .unwrap_or(true)
-                })
-                .cloned()
-                .collect::<Vec<_>>();
-            items.sort_by(|left, right| {
-                right
-                    .updated_at
-                    .cmp(&left.updated_at)
-                    .then(right.created_at.cmp(&left.created_at))
-                    .then(left.feed_id.cmp(&right.feed_id))
-            });
-            let total = items.len() as i64;
-            let page_items = items
-                .into_iter()
-                .skip(offset)
-                .take(page_size as usize)
-                .collect();
-            Ok(PagedResult {
-                items: page_items,
-                total,
-                page,
-                page_size,
-            })
-        })
-        .await
-    }
-
-    async fn get_post_interaction(
-        &self,
-        feed_id: &str,
-        user_id: Option<i64>,
-    ) -> Result<FeedPostInteractionEntity, RepositoryError> {
-        let feed_id = feed_id.trim().to_string();
-        if feed_id.is_empty() {
-            return Err(RepositoryError::Validation(
-                "feed_id must not be empty".to_string(),
-            ));
-        }
-        if user_id.is_some_and(|id| id <= 0) {
-            return Err(RepositoryError::Validation(
-                "user_id must be positive".to_string(),
-            ));
-        }
-
-        read_state(&self.storage, |state| {
-            let favorite_count = state
-                .feed_item_favorites
-                .keys()
-                .filter_map(|key| parse_feed_user_item_key(key))
-                .filter(|(_, item_feed_id)| *item_feed_id == feed_id)
-                .count() as i64;
-
-            let share_count = state
-                .feed_item_shares
-                .values()
-                .filter(|share| share.feed_id == feed_id)
-                .count() as i64;
-
-            let favorited = user_id
-                .map(|uid| {
-                    state
-                        .feed_item_favorites
-                        .contains_key(&feed_user_item_key(uid, &feed_id))
-                })
-                .unwrap_or(false);
-
-            Ok(FeedPostInteractionEntity {
-                feed_id: feed_id.clone(),
-                favorited,
-                favorite_count,
-                share_count,
-            })
-        })
-        .await
-    }
-
-    async fn set_post_favorite(
-        &self,
-        user_id: i64,
-        feed_id: &str,
-        favorited: bool,
-    ) -> Result<FeedPostInteractionEntity, RepositoryError> {
-        if user_id <= 0 {
-            return Err(RepositoryError::Validation(
-                "user_id must be positive".to_string(),
-            ));
-        }
-        let feed_id = feed_id.trim().to_string();
-        if feed_id.is_empty() {
-            return Err(RepositoryError::Validation(
-                "feed_id must not be empty".to_string(),
-            ));
-        }
-
-        write_state(&self.storage, |state| {
-            let key = feed_user_item_key(user_id, &feed_id);
-            if favorited {
-                state.feed_item_favorites.insert(key, Utc::now());
-            } else {
-                state.feed_item_favorites.remove(&key);
-            }
-
-            let favorite_count = state
-                .feed_item_favorites
-                .keys()
-                .filter_map(|item| parse_feed_user_item_key(item))
-                .filter(|(_, item_feed_id)| *item_feed_id == feed_id)
-                .count() as i64;
-
-            let share_count = state
-                .feed_item_shares
-                .values()
-                .filter(|share| share.feed_id == feed_id)
-                .count() as i64;
-
-            Ok(FeedPostInteractionEntity {
-                feed_id: feed_id.clone(),
-                favorited: state
-                    .feed_item_favorites
-                    .contains_key(&feed_user_item_key(user_id, &feed_id)),
-                favorite_count,
-                share_count,
-            })
-        })
-        .await
-    }
-
-    async fn create_post_share(
-        &self,
-        user_id: i64,
-        feed_id: &str,
-        target: Option<String>,
-    ) -> Result<FeedShareEntity, RepositoryError> {
-        if user_id <= 0 {
-            return Err(RepositoryError::Validation(
-                "user_id must be positive".to_string(),
-            ));
-        }
-        let feed_id = feed_id.trim().to_string();
-        if feed_id.is_empty() {
-            return Err(RepositoryError::Validation(
-                "feed_id must not be empty".to_string(),
-            ));
-        }
-
-        write_state(&self.storage, |state| {
-            let share_id = state.alloc_feed_share_id();
-            let now = Utc::now();
-
-            let favorite_count = state
-                .feed_item_favorites
-                .keys()
-                .filter_map(|item| parse_feed_user_item_key(item))
-                .filter(|(_, item_feed_id)| *item_feed_id == feed_id)
-                .count() as i64;
-
-            let share_count = state
-                .feed_item_shares
-                .values()
-                .filter(|share| share.feed_id == feed_id)
-                .count() as i64
-                + 1;
-
-            let favorited = state
-                .feed_item_favorites
-                .contains_key(&feed_user_item_key(user_id, &feed_id));
-
-            let entity = FeedShareEntity {
-                share_id,
-                feed_id: feed_id.clone(),
-                user_id,
-                target,
-                favorited,
-                favorite_count,
-                share_count,
-                created_at: now,
-            };
-            state.feed_item_shares.insert(share_id, entity.clone());
-            Ok(entity)
-        })
-        .await
-    }
-
-    async fn get_author_follow_state(
-        &self,
-        author_id: i64,
-        user_id: Option<i64>,
-    ) -> Result<FeedAuthorFollowStateEntity, RepositoryError> {
-        if author_id <= 0 {
-            return Err(RepositoryError::Validation(
-                "author_id must be positive".to_string(),
-            ));
-        }
-        if user_id.is_some_and(|id| id <= 0) {
-            return Err(RepositoryError::Validation(
-                "user_id must be positive".to_string(),
-            ));
-        }
-
-        read_state(&self.storage, |state| {
-            let follower_count = state
-                .feed_author_follows
-                .keys()
-                .filter_map(|key| parse_pair_key(key))
-                .filter(|(_, followed_author_id)| *followed_author_id == author_id)
-                .count() as i64;
-
-            let followed = user_id
-                .map(|uid| {
-                    state
-                        .feed_author_follows
-                        .contains_key(&feed_user_author_key(uid, author_id))
-                })
-                .unwrap_or(false);
-
-            Ok(FeedAuthorFollowStateEntity {
-                author_id,
-                followed,
-                follower_count,
-            })
-        })
-        .await
-    }
-
-    async fn set_author_follow(
-        &self,
-        user_id: i64,
-        author_id: i64,
-        followed: bool,
-    ) -> Result<FeedAuthorFollowStateEntity, RepositoryError> {
-        if user_id <= 0 || author_id <= 0 {
-            return Err(RepositoryError::Validation(
-                "user_id/author_id must be positive".to_string(),
-            ));
-        }
-
-        write_state(&self.storage, |state| {
-            let key = feed_user_author_key(user_id, author_id);
-            if followed {
-                state.feed_author_follows.insert(key, Utc::now());
-            } else {
-                state.feed_author_follows.remove(&key);
-            }
-
-            let follower_count = state
-                .feed_author_follows
-                .keys()
-                .filter_map(|item| parse_pair_key(item))
-                .filter(|(_, followed_author_id)| *followed_author_id == author_id)
-                .count() as i64;
-
-            Ok(FeedAuthorFollowStateEntity {
-                author_id,
-                followed: state
-                    .feed_author_follows
-                    .contains_key(&feed_user_author_key(user_id, author_id)),
-                follower_count,
-            })
         })
         .await
     }

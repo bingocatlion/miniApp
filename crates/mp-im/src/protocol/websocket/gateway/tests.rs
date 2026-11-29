@@ -217,6 +217,8 @@ fn should_serve_and_close_a_wire2_socket_without_the_platform_host() {
                 ApiMethodId::ApiStickersCreatestickerset,
                 ApiMethodId::ApiMessagesGetsavedgifs,
                 ApiMethodId::ApiMessagesGetstickerset,
+                ApiMethodId::ApiContactsAcceptcontact,
+                ApiMethodId::ApiFeedBindMessage,
             ]
             .into_iter()
             .enumerate()

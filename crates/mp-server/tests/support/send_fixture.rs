@@ -22,8 +22,7 @@ use mp_server::messaging::message_ops_handlers::{
 };
 use mp_server::messaging::update_state::UpdateStateManager;
 use mp_server::repository::diesel_impl::{
-    DieselChatParticipantRepository, DieselDialogRepository, DieselFeedInteractionRepository,
-    DieselMessageRepository,
+    DieselChatParticipantRepository, DieselDialogRepository, DieselMessageRepository,
 };
 use mp_server::repository::{
     AdminLogEventEntity, AdminLogRepository, ChatParticipantRepository, NewAdminLogEventEntity,
@@ -135,7 +134,6 @@ impl Fixture {
         MessagesSendMediaHandler::new_with_manager_and_chat_participants(
             self.admin_log(),
             Arc::clone(&self.manager),
-            Arc::new(DieselFeedInteractionRepository::new(self.pool.clone())),
             Arc::new(DieselMessageRepository::new(self.pool.clone())),
             Arc::new(DieselDialogRepository::new(self.pool.clone())),
             self.chat_participants(),
@@ -146,7 +144,6 @@ impl Fixture {
         MessagesSendMultiMediaHandler::new_with_manager_and_chat_participants(
             self.admin_log(),
             Arc::clone(&self.manager),
-            Arc::new(DieselFeedInteractionRepository::new(self.pool.clone())),
             Arc::new(DieselMessageRepository::new(self.pool.clone())),
             Arc::new(DieselDialogRepository::new(self.pool.clone())),
             self.chat_participants(),
@@ -157,7 +154,6 @@ impl Fixture {
         MessagesForwardMessagesHandler::new_with_manager(
             self.admin_log(),
             Arc::clone(&self.manager),
-            Arc::new(DieselFeedInteractionRepository::new(self.pool.clone())),
             Arc::new(DieselMessageRepository::new(self.pool.clone())),
             Arc::new(DieselDialogRepository::new(self.pool.clone())),
         )

@@ -29,17 +29,16 @@ use super::{
 use super::{
     chat_channel_entities::{
         ChannelEntity, ChannelParticipantEntity, ChannelParticipantRole, ChatEntity,
-        ChatParticipantEntity, FeedAuthorFollowStateEntity, FeedMessageRefEntity,
-        FeedPostInteractionEntity, FeedShareEntity, ForumTopicEntity, JoinRequestEntity,
-        NewChannelEntity, NewChannelParticipantEntity, NewChatEntity, NewChatParticipantEntity,
-        NewForumTopicEntity, NewModerationKeywordEntity, NewReportEntity, ParticipantRole,
-        PrivacyRuleEntity, ReportFilter, ReportStatus, UpdateChannelEntity, UpdateChatEntity,
-        UpdateForumTopicEntity, UpdateModerationKeywordEntity,
+        ChatParticipantEntity, ForumTopicEntity, JoinRequestEntity, NewChannelEntity,
+        NewChannelParticipantEntity, NewChatEntity, NewChatParticipantEntity, NewForumTopicEntity,
+        NewModerationKeywordEntity, NewReportEntity, ParticipantRole, PrivacyRuleEntity,
+        ReportFilter, ReportStatus, UpdateChannelEntity, UpdateChatEntity, UpdateForumTopicEntity,
+        UpdateModerationKeywordEntity,
     },
     chat_channel_traits::{
         ChannelFilter, ChannelParticipantRepository, ChannelRepository, ChatFilter,
-        ChatParticipantRepository, ChatRepository, ContactRepository, FeedInteractionRepository,
-        ForumTopicRepository, JoinRequestRepository, ModerationKeywordRepository, ReportRepository,
+        ChatParticipantRepository, ChatRepository, ContactRepository, ForumTopicRepository,
+        JoinRequestRepository, ModerationKeywordRepository, ReportRepository,
     },
     dialog_repository::{DialogData, DialogRepository, EnvelopeDmRead},
     AdminBotAccountEntity, AdminBotAccountFilter, AdminBotAccountRepository, AdminLogEventEntity,
@@ -1834,153 +1833,6 @@ impl ForumTopicRepository for ObservedForumTopicRepository {
     }
 }
 
-#[cfg(feature = "im")]
-pub struct ObservedFeedInteractionRepository {
-    inner: Arc<dyn FeedInteractionRepository>,
-    db_backend: &'static str,
-    metrics: Arc<SystemMetrics>,
-}
-
-#[cfg(feature = "im")]
-impl ObservedFeedInteractionRepository {
-    pub fn new(
-        inner: Arc<dyn FeedInteractionRepository>,
-        db_backend: &'static str,
-        metrics: Arc<SystemMetrics>,
-    ) -> Self {
-        Self {
-            inner,
-            db_backend,
-            metrics,
-        }
-    }
-
-    async fn observe<T, Fut>(
-        &self,
-        operation: &'static str,
-        future: Fut,
-    ) -> Result<T, RepositoryError>
-    where
-        Fut: std::future::Future<Output = Result<T, RepositoryError>>,
-    {
-        let started_at = Instant::now();
-        let result = future.await;
-        let duration_ms = started_at.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
-        let status = if result.is_ok() { "ok" } else { "error" };
-        self.metrics.record_db_operation(
-            self.db_backend,
-            "feed_interaction",
-            operation,
-            status,
-            duration_ms,
-        );
-        result
-    }
-}
-
-#[cfg(feature = "im")]
-#[async_trait]
-impl FeedInteractionRepository for ObservedFeedInteractionRepository {
-    async fn bind_message_feed(
-        &self,
-        channel_id: i64,
-        message_id: i64,
-        feed_id: String,
-        source_channel_id: Option<i64>,
-        source_message_id: Option<i64>,
-    ) -> Result<FeedMessageRefEntity, RepositoryError> {
-        self.observe(
-            "write",
-            self.inner.bind_message_feed(
-                channel_id,
-                message_id,
-                feed_id,
-                source_channel_id,
-                source_message_id,
-            ),
-        )
-        .await
-    }
-
-    async fn get_message_feed(
-        &self,
-        channel_id: i64,
-        message_id: i64,
-    ) -> Result<Option<FeedMessageRefEntity>, RepositoryError> {
-        self.observe("read", self.inner.get_message_feed(channel_id, message_id))
-            .await
-    }
-
-    async fn list_message_feeds(
-        &self,
-        feed_id: Option<String>,
-        pagination: Pagination,
-    ) -> Result<PagedResult<FeedMessageRefEntity>, RepositoryError> {
-        self.observe("read", self.inner.list_message_feeds(feed_id, pagination))
-            .await
-    }
-
-    async fn get_post_interaction(
-        &self,
-        feed_id: &str,
-        user_id: Option<i64>,
-    ) -> Result<FeedPostInteractionEntity, RepositoryError> {
-        self.observe("read", self.inner.get_post_interaction(feed_id, user_id))
-            .await
-    }
-
-    async fn set_post_favorite(
-        &self,
-        user_id: i64,
-        feed_id: &str,
-        favorited: bool,
-    ) -> Result<FeedPostInteractionEntity, RepositoryError> {
-        self.observe(
-            "update",
-            self.inner.set_post_favorite(user_id, feed_id, favorited),
-        )
-        .await
-    }
-
-    async fn create_post_share(
-        &self,
-        user_id: i64,
-        feed_id: &str,
-        target: Option<String>,
-    ) -> Result<FeedShareEntity, RepositoryError> {
-        self.observe(
-            "write",
-            self.inner.create_post_share(user_id, feed_id, target),
-        )
-        .await
-    }
-
-    async fn get_author_follow_state(
-        &self,
-        author_id: i64,
-        user_id: Option<i64>,
-    ) -> Result<FeedAuthorFollowStateEntity, RepositoryError> {
-        self.observe(
-            "read",
-            self.inner.get_author_follow_state(author_id, user_id),
-        )
-        .await
-    }
-
-    async fn set_author_follow(
-        &self,
-        user_id: i64,
-        author_id: i64,
-        followed: bool,
-    ) -> Result<FeedAuthorFollowStateEntity, RepositoryError> {
-        self.observe(
-            "update",
-            self.inner.set_author_follow(user_id, author_id, followed),
-        )
-        .await
-    }
-}
-
 pub struct ObservedDocumentRepository {
     inner: Arc<dyn DocumentRepository>,
     db_backend: &'static str,
@@ -2993,12 +2845,6 @@ mod tests {
     #[cfg(feature = "im")]
     #[derive(Default)]
     struct StubForumTopicRepository {
-        fail_reads: bool,
-    }
-
-    #[cfg(feature = "im")]
-    #[derive(Default)]
-    struct StubFeedInteractionRepository {
         fail_reads: bool,
     }
 
@@ -4345,142 +4191,6 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "im")]
-    impl StubFeedInteractionRepository {
-        fn message_ref(
-            channel_id: i64,
-            message_id: i64,
-            feed_id: impl Into<String>,
-        ) -> FeedMessageRefEntity {
-            let now = Utc::now();
-            FeedMessageRefEntity {
-                channel_id,
-                message_id,
-                feed_id: feed_id.into(),
-                source_channel_id: None,
-                source_message_id: None,
-                created_at: now,
-                updated_at: now,
-            }
-        }
-    }
-
-    #[cfg(feature = "im")]
-    #[async_trait]
-    impl FeedInteractionRepository for StubFeedInteractionRepository {
-        async fn bind_message_feed(
-            &self,
-            channel_id: i64,
-            message_id: i64,
-            feed_id: String,
-            source_channel_id: Option<i64>,
-            source_message_id: Option<i64>,
-        ) -> Result<FeedMessageRefEntity, RepositoryError> {
-            let mut entity = Self::message_ref(channel_id, message_id, feed_id);
-            entity.source_channel_id = source_channel_id;
-            entity.source_message_id = source_message_id;
-            Ok(entity)
-        }
-
-        async fn get_message_feed(
-            &self,
-            channel_id: i64,
-            message_id: i64,
-        ) -> Result<Option<FeedMessageRefEntity>, RepositoryError> {
-            if self.fail_reads {
-                Err(RepositoryError::Query("boom".to_string()))
-            } else {
-                Ok(Some(Self::message_ref(channel_id, message_id, "feed-1")))
-            }
-        }
-
-        async fn list_message_feeds(
-            &self,
-            feed_id: Option<String>,
-            pagination: Pagination,
-        ) -> Result<PagedResult<FeedMessageRefEntity>, RepositoryError> {
-            Ok(PagedResult::new(
-                vec![Self::message_ref(
-                    1,
-                    2,
-                    feed_id.unwrap_or_else(|| "feed-1".to_string()),
-                )],
-                1,
-                &pagination,
-            ))
-        }
-
-        async fn get_post_interaction(
-            &self,
-            feed_id: &str,
-            _user_id: Option<i64>,
-        ) -> Result<FeedPostInteractionEntity, RepositoryError> {
-            Ok(FeedPostInteractionEntity {
-                feed_id: feed_id.to_string(),
-                favorited: false,
-                favorite_count: 0,
-                share_count: 0,
-            })
-        }
-
-        async fn set_post_favorite(
-            &self,
-            _user_id: i64,
-            feed_id: &str,
-            favorited: bool,
-        ) -> Result<FeedPostInteractionEntity, RepositoryError> {
-            Ok(FeedPostInteractionEntity {
-                feed_id: feed_id.to_string(),
-                favorited,
-                favorite_count: i64::from(favorited),
-                share_count: 0,
-            })
-        }
-
-        async fn create_post_share(
-            &self,
-            user_id: i64,
-            feed_id: &str,
-            target: Option<String>,
-        ) -> Result<FeedShareEntity, RepositoryError> {
-            Ok(FeedShareEntity {
-                share_id: 1,
-                feed_id: feed_id.to_string(),
-                user_id,
-                target,
-                favorited: false,
-                favorite_count: 0,
-                share_count: 1,
-                created_at: Utc::now(),
-            })
-        }
-
-        async fn get_author_follow_state(
-            &self,
-            author_id: i64,
-            _user_id: Option<i64>,
-        ) -> Result<FeedAuthorFollowStateEntity, RepositoryError> {
-            Ok(FeedAuthorFollowStateEntity {
-                author_id,
-                followed: false,
-                follower_count: 0,
-            })
-        }
-
-        async fn set_author_follow(
-            &self,
-            _user_id: i64,
-            author_id: i64,
-            followed: bool,
-        ) -> Result<FeedAuthorFollowStateEntity, RepositoryError> {
-            Ok(FeedAuthorFollowStateEntity {
-                author_id,
-                followed,
-                follower_count: i64::from(followed),
-            })
-        }
-    }
-
     #[async_trait]
     impl DocumentRepository for StubDocumentRepository {
         async fn find_by_id(&self, id: Uuid) -> Result<Option<DocumentEntity>, RepositoryError> {
@@ -5586,53 +5296,6 @@ mod tests {
         metrics.db.append_prometheus_metrics(&mut output);
         assert!(output.contains(
             "backend_db_operations_total{db_backend=\"mysql\",repository=\"forum_topic\",operation=\"read\",status=\"error\"} 1"
-        ));
-        assert!(output.contains(
-            "backend_db_errors_total{db_backend=\"mysql\",error_class=\"repository_error\"} 1"
-        ));
-    }
-
-    #[cfg(feature = "im")]
-    #[tokio::test]
-    async fn observed_feed_interaction_repository_records_successful_write() {
-        let metrics = Arc::new(SystemMetrics::default());
-        let repo = ObservedFeedInteractionRepository::new(
-            Arc::new(StubFeedInteractionRepository::default()),
-            "postgres",
-            metrics.clone(),
-        );
-
-        repo.bind_message_feed(1, 2, "feed-1".to_string(), None, None)
-            .await
-            .expect("write feed interaction");
-
-        let mut output = String::new();
-        metrics.db.append_prometheus_metrics(&mut output);
-        assert!(output.contains(
-            "backend_db_operations_total{db_backend=\"postgres\",repository=\"feed_interaction\",operation=\"write\",status=\"ok\"} 1"
-        ));
-    }
-
-    #[cfg(feature = "im")]
-    #[tokio::test]
-    async fn observed_feed_interaction_repository_records_failed_read() {
-        let metrics = Arc::new(SystemMetrics::default());
-        let repo = ObservedFeedInteractionRepository::new(
-            Arc::new(StubFeedInteractionRepository { fail_reads: true }),
-            "mysql",
-            metrics.clone(),
-        );
-
-        let error = repo
-            .get_message_feed(1, 2)
-            .await
-            .expect_err("read should fail");
-        assert!(matches!(error, RepositoryError::Query(_)));
-
-        let mut output = String::new();
-        metrics.db.append_prometheus_metrics(&mut output);
-        assert!(output.contains(
-            "backend_db_operations_total{db_backend=\"mysql\",repository=\"feed_interaction\",operation=\"read\",status=\"error\"} 1"
         ));
         assert!(output.contains(
             "backend_db_errors_total{db_backend=\"mysql\",error_class=\"repository_error\"} 1"
