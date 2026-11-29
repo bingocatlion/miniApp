@@ -474,10 +474,6 @@ name = "p2p_peer_certificate_postgres_contract_test"
 required-features = ["im", "diesel-backend"]
 
 [[test]]
-name = "p2p_peer_memory_test"
-required-features = ["im"]
-
-[[test]]
 name = "protocol_id_allocator_scylla_contract_test"
 required-features = ["scylla-backend", "im"]
 

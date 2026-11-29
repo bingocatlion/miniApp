@@ -1,4 +1,4 @@
-use mp_server::p2p::peer::{MemoryP2pPeerStore, P2pPeerRecord, P2pPeerService, P2pPeerStore};
+use mp_im::p2p::peer::{MemoryP2pPeerStore, P2pPeerRecord, P2pPeerService, P2pPeerStore};
 
 fn peer(
     app_id: i64,

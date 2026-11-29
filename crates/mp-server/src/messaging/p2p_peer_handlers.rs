@@ -17,7 +17,7 @@ use prost::Message;
 use tracing::debug;
 
 use crate::messaging::gateway::method_registry::{MethodMeta, MethodRegistry};
-use crate::p2p::peer::{P2pPeerError, P2pPeerRecord, P2pPeerService, P2pPeerStore};
+use crate::p2p::peer::{P2pPeerRecord, P2pPeerService, P2pPeerStore};
 use crate::p2p::peer_certificate::{self, PeerRegistrationAuthority};
 
 fn now_ms() -> i64 {
@@ -49,19 +49,6 @@ where
         }
     } else {
         run()
-    }
-}
-
-impl From<P2pPeerError> for ProtocolError {
-    /// Preserves the peer registry's client errors and storage diagnostics.
-    fn from(error: P2pPeerError) -> Self {
-        match error {
-            P2pPeerError::InvalidPeer(message) => Self::RpcError {
-                code: error_code::VALIDATION_FAILED,
-                message,
-            },
-            P2pPeerError::Storage(message) => Self::InternalError(message),
-        }
     }
 }
 

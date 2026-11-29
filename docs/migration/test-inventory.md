@@ -93,7 +93,7 @@
 | `p2p_mailbox_quota_cleanup_test.rs` | required-features | mp-im/server | 随独立 IM 邮箱模块迁入 `crates/mp-im/tests` |
 | `p2p_mailbox_schema_contract_test.rs` | required-features | im | ADR-0001：上游 `p2p` feature 并入 `im` |
 | `p2p_peer_handler_test.rs` | required-features | im | ADR-0001：上游 `p2p` feature 并入 `im` |
-| `p2p_peer_memory_test.rs` | required-features | im | ADR-0001：上游 `p2p` feature 并入 `im` |
+| `p2p_peer_memory_test.rs` | required-features | mp-im/server | 随独立 IM 对等端模块迁入 `crates/mp-im/tests` |
 | `pg_test_db_harness_contract_test.rs` | keep |  |  |
 | `production_repository_backend_contract_test.rs` | keep |  |  |
 | `protocol_id_allocator_scylla_contract_test.rs` | gate-scylla | scylla, im |  |

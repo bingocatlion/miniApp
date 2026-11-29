@@ -8,20 +8,28 @@ rust-version.workspace = true
 
 [features]
 default = []
-server = ["dep:async-trait", "dep:dashmap", "dep:im-protocol", "dep:log", "dep:parking_lot", "dep:serde", "dep:thiserror", "dep:tokio", "dep:uuid"]
-postgres = ["server", "dep:diesel", "dep:tracing"]
+server = [
+    "dep:async-trait", "dep:chrono", "dep:dashmap", "dep:futures-util", "dep:im-protocol",
+    "dep:log", "dep:parking_lot", "dep:prost", "dep:serde", "dep:sha2", "dep:thiserror",
+    "dep:tokio", "dep:tracing", "dep:uuid",
+]
+postgres = ["server", "dep:diesel"]
 redis-cache = ["server", "dep:mp-infra", "dep:serde_json"]
 
 [dependencies]
 async-trait = { workspace = true, optional = true }
+chrono = { workspace = true, optional = true }
 dashmap = { version = "5.0", optional = true }
 diesel = { version = "2.3.5", features = ["postgres", "uuid"], optional = true }
+futures-util = { version = "0.3", optional = true }
 im-protocol = { package = "mp-im-protocol", path = "../mp-im-protocol", default-features = false, optional = true }
 log = { version = "0.4", optional = true }
 mp-infra = { path = "../infra", features = ["redis"], optional = true }
 parking_lot = { version = "0.12", optional = true }
+prost = { version = "0.12", optional = true }
 serde = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
+sha2 = { workspace = true, optional = true }
 thiserror = { workspace = true, optional = true }
 tokio = { workspace = true, optional = true }
 tracing = { workspace = true, optional = true }
@@ -36,4 +44,8 @@ required-features = ["server"]
 
 [[test]]
 name = "p2p_mailbox_quota_cleanup_test"
+required-features = ["server"]
+
+[[test]]
+name = "p2p_peer_memory_test"
 required-features = ["server"]
