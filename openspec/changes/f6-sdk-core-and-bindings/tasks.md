@@ -275,7 +275,7 @@
 ## 10. P2P 客户端运行态（第 10–13 周，C1）
 
 - [x] 10.1 平台 P2P 传输只在 native 目标编译，wasm 下 `P2pClient` 返回 9012
-  - `tree/p2p-carrier` 矩阵断言确认 Iroh 仅出现在 native 依赖图。实际 Chrome 验证启用 `p2p-iroh` 后，有 P2P 票据的 `AppSession.p2p()` 和 `MPP2P.discover` 均返回 9012。Web 旧版邮箱兼容接口继续使用原有事件循环。 [回归记录](../../../docs/bugfix/BugFix-20261129-sdk-wasm-mailbox-affinity.md)
+  - `tree/p2p-carrier` 矩阵断言确认 Iroh 仅出现在 native 依赖图。`p2p_feature_gate_test` 两项通过。实际 Chrome 验证启用 `p2p-iroh` 后，有 P2P 票据的 `AppSession.p2p()` 和 `MPP2P.discover` 均返回 9012。Web 旧版邮箱兼容接口继续使用原有事件循环。 [回归记录](../../../docs/bugfix/BugFix-20261129-sdk-wasm-mailbox-affinity.md)
 - [ ] 10.2 设备证书获取与续签，`peerRegister` 附证书与经 `SecureStorage` 签名的 `endpoint_sig`；验证对 f5 staging 注册成功、篡改签名被拒。依赖：f3 任务 10.1、10.2（设备证书）；f5 任务 7.2
   - 原生 `AppSession::register_p2p_endpoint` 要求票据批准 P2P，使用当前 IM 通道、平台设备证书及登记的签名端口。再次登记会签发并登记新证书。真实本地 Auth、PG17 与 WSS 合同验证成功登记、篡改拒绝和策略停用。预发回执待验收。 [回归记录](../../../docs/bugfix/BugFix-20261129-sdk-certified-peer-registration.md)
 - [x] 10.3 iroh 连接 ALPN `mp-p2p/1` 首帧证书交换与校验（签名、有效期、同租户同宿主、挑战签名）；验证跨宿主与重放证书两用例被拒
@@ -288,7 +288,8 @@
   - 原生 `P2pClient::on_peer` 监听在线目录变更。双进程合同验证已登记设备的 Found、目录项到期后的 Lost，以及解绑结束等待。宿主 UDL 导出继续跟踪。
 - [x] 10.5 邮箱回退与同步（未确认重拉）；验证对端离线写入、上线同步 `received=1` 用例通过。依赖：f5 任务 7.6
   - `P2pConnection::send` 在已认证直连失联后复用原密文和 trace ID 写入目标设备邮箱。接收设备重启并重新绑定后通过 `mailbox_sync` 读取，处理后显式确认。实际 Auth、PG17、WSS 和 Iroh 验证 `queued=1 received=1 replayed=1`、发送端隔离、重复确认和确认后的空邮箱。
-- [ ] 10.6 迁移上游 SDK P2P 测试（`p2p_*_tests`，排除 `p2p_e2ee_tests`）；验证 `cargo test -p mp-sdk-core --features p2p,p2p-iroh` 全绿
+- [x] 10.6 迁移上游 SDK P2P 测试（`p2p_*_tests`，排除 `p2p_e2ee_tests`）；验证 `cargo test -p mp-sdk-core --features p2p,p2p-iroh` 全绿
+  - 原生 P2P 专项 97 项通过。完整 `p2p,p2p-iroh` SDK 运行 66 个测试目标，1,511 项通过、69 项跳过、0 失败。双进程平台夹具单独运行并通过。预留 E2EE 功能未启用。
 
 ## 11. 体积与性能基线（第 12–14 周，C1）
 
