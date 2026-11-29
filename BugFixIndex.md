@@ -330,3 +330,4 @@
 | 2026-11-29 | BF-20261129-45 | 异步宿主无法初始化文件管理器 | UniFFI 文件构造 | 同步构造等待缓存索引初始化 | 独立工厂、运行时继承、SDK A 退出后 SDK B 继续运行 | [详情](docs/bugfix/BugFix-20261129-uniffi-async-file-create.md) |
 | 2026-11-29 | BF-20261129-46 | 异步宿主注册平台媒体处理器时 panic | UniFFI 媒体注册 | 同步入口嵌套 Tokio | 注册后立即合成、清除后立即拒绝及生成绑定编译 | [详情](docs/bugfix/BugFix-20261129-uniffi-async-media-registration.md) |
 | 2026-11-29 | BF-20261129-47 | 异步宿主启动 SDK 时 panic，前台恢复可能打断硬暂停 | UniFFI SDK 生命周期 | 同步等待 Tokio，硬暂停和恢复缺少共同操作锁 | 启动、前后台转换、放弃等待、两实例隔离及移动端编译 | [详情](docs/bugfix/BugFix-20261129-uniffi-async-sdk-lifecycle.md) |
+| 2026-11-29 | BF-20261129-48 | 异步宿主读取功能开关或备份时 panic | UniFFI SDK 数据管理 | 配置和统计同步进入 Tokio，备份 I/O 阻塞调用线程 | 导出恢复、订阅与开关、统计及只清理 SDK 数据 | [详情](docs/bugfix/BugFix-20261129-uniffi-async-sdk-data.md) |

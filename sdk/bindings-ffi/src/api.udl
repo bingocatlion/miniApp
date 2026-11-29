@@ -2560,6 +2560,7 @@ interface SdkClient {
     void restart();
     
     // Configuration management
+    [Async]
     SdkConfig get_config();
     
     [Async, Throws=SdkError]
@@ -2598,40 +2599,44 @@ interface SdkClient {
     void kv_delete(string key);
     
     // Statistics and monitoring
+    [Async]
     StorageStats get_storage_stats();
+    [Async]
     NetworkStats get_network_stats();
     
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     record<string, string> get_performance_metrics();
     
     // Feature management
+    [Async]
     sequence<string> get_enabled_features();
+    [Async]
     boolean is_feature_enabled(string feature_name);
     
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void enable_feature(string feature_name);
     
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void disable_feature(string feature_name);
     
     // Data management
     [Async, Throws=SdkError]
     void clear_all_data();
     
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void clear_cache();
     
     [Async, Throws=SdkError]
     void clear_user_data();
     
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void export_data(string file_path);
     
     [Async, Throws=SdkError]
     void import_data(string file_path);
     
     // Backup and restore
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     string create_backup();
     
     [Async, Throws=SdkError]
@@ -2645,17 +2650,17 @@ interface SdkClient {
     boolean is_api_compatible(string required_version);
     
     // Event system
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void subscribe_to_events(string event_type, string callback_id);
     
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void unsubscribe_from_events(string event_type, string callback_id);
     
     // Utility methods
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void validate_configuration();
     
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void test_connectivity();
     
     [Async, Throws=SdkError]

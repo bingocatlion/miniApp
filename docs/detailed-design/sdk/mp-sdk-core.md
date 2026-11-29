@@ -362,6 +362,8 @@ UniFFI `FileManager` 的队列变更在实例上执行完整的持久化步骤�
 
 原生 `SdkClient` 的初始化、关闭、重启及前后台切换在实例运行时依次完成。宿主停止等待后，已接收的生命周期变更继续执行。硬暂停计时器和前台恢复共用实例的生命周期锁，前台恢复等待正在进行的关闭。Swift 可调用 `try await client.initialize()`，再通过 `await client.isReady()` 查询状态。Kotlin 在协程中调用 `initialize()` 和 `isReady()`。
 
+SDK 配置、统计、功能开关与事件订阅通过异步接口访问。文件统计、缓存清理和备份文件读写使用阻塞线程。备份只包含 SDK 配置、功能开关和订阅数据，导出与恢复共用生命周期锁读取或更新这些状态。Swift 可用 `try await client.exportData(filePath: path)` 生成 JSON，再通过 `try await client.importData(filePath: path)` 恢复。
+
 ## 8. 凭据提供者与命名空间
 
 ```rust

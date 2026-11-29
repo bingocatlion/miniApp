@@ -1377,14 +1377,13 @@ impl SdkClient {
         }
     }
 
-    fn get_lifecycle_state_snapshot(&self) -> SdkLifecycleState {
-        let lifecycle_state = self.lifecycle_state.clone();
-        self.executor()
-            .block_on(async move { lifecycle_state.read().await.clone() })
+    fn ensure_operation_allowed(&self) -> FfiResult<()> {
+        self.executor().block_on(self.check_operation_allowed())
     }
 
-    fn ensure_operation_allowed(&self) -> FfiResult<()> {
-        match self.get_lifecycle_state_snapshot() {
+    /// Checks whether the current lifecycle allows application operations.
+    async fn check_operation_allowed(&self) -> FfiResult<()> {
+        match *self.lifecycle_state.read().await {
             SdkLifecycleState::Active => Ok(()),
             SdkLifecycleState::SoftPaused
             | SdkLifecycleState::HardPaused
@@ -1919,11 +1918,9 @@ impl SdkClient {
         self.initialize_core().await
     }
 
-    /// Get the current configuration
-    pub fn get_config(&self) -> SdkConfig {
-        let config = self.config.clone();
-        self.executor()
-            .block_on(async move { config.read().await.clone() })
+    /// Returns a snapshot of the current SDK configuration.
+    pub async fn get_config(&self) -> SdkConfig {
+        self.config.read().await.clone()
     }
 
     /// Updates configuration and restarts a running SDK as one operation.
@@ -2213,19 +2210,25 @@ impl SdkClient {
         })
     }
 
-    /// Get storage statistics
-    ///
-    /// Counts only SDK-owned entries of the storage directory, not host files sharing it.
-    pub fn get_storage_stats(&self) -> StorageStats {
-        let config = self.get_config();
-        let owned = sdk_owned_storage_entries(config.storage_path.as_deref());
-        let used_size = owned
-            .iter()
-            .fold(0u64, |acc, path| acc.saturating_add(path_usage_bytes(path)));
-        let file_count = owned
-            .iter()
-            .fold(0u32, |acc, path| acc.saturating_add(path_file_count(path)));
-        let total_size = config.cache_size_limit.max(used_size).max(1);
+    /// Counts SDK-owned entries of the storage directory on a blocking worker.
+    pub async fn get_storage_stats(&self) -> StorageStats {
+        let config = self.get_config().await;
+        let cache_size_limit = config.cache_size_limit;
+        let (used_size, file_count) = self
+            .runtime
+            .run_blocking(move || {
+                let owned = sdk_owned_storage_entries(config.storage_path.as_deref());
+                let used_size = owned
+                    .iter()
+                    .fold(0u64, |acc, path| acc.saturating_add(path_usage_bytes(path)));
+                let file_count = owned
+                    .iter()
+                    .fold(0u32, |acc, path| acc.saturating_add(path_file_count(path)));
+                (used_size, file_count)
+            })
+            .await
+            .unwrap_or_default();
+        let total_size = cache_size_limit.max(used_size).max(1);
         let available_size = total_size.saturating_sub(used_size);
         let usage_percentage = (used_size as f64 / total_size as f64) * 100.0;
         StorageStats {
@@ -2234,35 +2237,29 @@ impl SdkClient {
             available_size,
             file_count,
             message_count: 0,
-            cache_size: used_size.min(config.cache_size_limit),
+            cache_size: used_size.min(cache_size_limit),
             usage_percentage,
         }
     }
 
-    /// Get network statistics
-    pub fn get_network_stats(&self) -> NetworkStats {
-        let network_state = self.network_state.clone();
-        self.executor().block_on(async move {
-            let mut guard = network_state.write().await;
-            if guard.last_activity_at == 0 {
-                guard.last_activity_at = now_ms();
-            }
-            guard.snapshot()
-        })
+    /// Reports network statistics for this SDK instance.
+    pub async fn get_network_stats(&self) -> NetworkStats {
+        let mut state = self.network_state.write().await;
+        if state.last_activity_at == 0 {
+            state.last_activity_at = now_ms();
+        }
+        state.snapshot()
     }
 
     /// Get performance metrics
-    pub fn get_performance_metrics(&self) -> FfiResult<HashMap<String, String>> {
-        let initialized_at = self.initialized_at.clone();
-        let uptime_ms = self.executor().block_on(async move {
-            initialized_at
-                .read()
-                .await
-                .map(|started| now_ms().saturating_sub(started))
-                .unwrap_or(0)
-        });
+    pub async fn get_performance_metrics(&self) -> FfiResult<HashMap<String, String>> {
+        let uptime_ms = self
+            .initialized_at
+            .read()
+            .await
+            .map_or(0, |started| now_ms().saturating_sub(started));
 
-        let storage_stats = self.get_storage_stats();
+        let storage_stats = self.get_storage_stats().await;
         let mut metrics = HashMap::new();
         metrics.insert("uptime_ms".to_string(), uptime_ms.to_string());
         metrics.insert(
@@ -2274,49 +2271,39 @@ impl SdkClient {
     }
 
     /// Get enabled features
-    pub fn get_enabled_features(&self) -> Vec<String> {
-        let enabled_features = self.enabled_features.clone();
-        self.executor().block_on(async move {
-            let mut features: Vec<String> = enabled_features.read().await.iter().cloned().collect();
-            features.sort();
-            features
-        })
+    pub async fn get_enabled_features(&self) -> Vec<String> {
+        let mut features: Vec<String> =
+            self.enabled_features.read().await.iter().cloned().collect();
+        features.sort();
+        features
     }
 
     /// Check if feature is enabled
-    pub fn is_feature_enabled(&self, feature_name: String) -> bool {
-        let normalized = feature_name.trim().to_string();
+    pub async fn is_feature_enabled(&self, feature_name: String) -> bool {
+        let normalized = feature_name.trim();
         if normalized.is_empty() {
             return false;
         }
-        let enabled_features = self.enabled_features.clone();
-        self.executor()
-            .block_on(async move { enabled_features.read().await.contains(&normalized) })
+        self.enabled_features.read().await.contains(normalized)
     }
 
     /// Enable feature
-    pub fn enable_feature(&self, feature_name: String) -> FfiResult<()> {
+    pub async fn enable_feature(&self, feature_name: String) -> FfiResult<()> {
         let normalized = feature_name.trim().to_string();
         if normalized.is_empty() {
             return Err(crate::error::SdkError::InvalidInput);
         }
-        let enabled_features = self.enabled_features.clone();
-        self.executor().block_on(async move {
-            enabled_features.write().await.insert(normalized);
-        });
+        self.enabled_features.write().await.insert(normalized);
         Ok(())
     }
 
     /// Disable feature
-    pub fn disable_feature(&self, feature_name: String) -> FfiResult<()> {
+    pub async fn disable_feature(&self, feature_name: String) -> FfiResult<()> {
         let normalized = feature_name.trim().to_string();
         if normalized.is_empty() {
             return Err(crate::error::SdkError::InvalidInput);
         }
-        let enabled_features = self.enabled_features.clone();
-        self.executor().block_on(async move {
-            enabled_features.write().await.remove(&normalized);
-        });
+        self.enabled_features.write().await.remove(&normalized);
         Ok(())
     }
 
@@ -2347,11 +2334,14 @@ impl SdkClient {
     /// Clear cache
     ///
     /// Removes `<storage_path>/file_cache/` only; databases are kept (D-SDK-FFI-01).
-    pub fn clear_cache(&self) -> FfiResult<()> {
-        let cache_dir = ffi_storage_layout(self.get_config().storage_path.as_deref())
+    pub async fn clear_cache(&self) -> FfiResult<()> {
+        let config = self.get_config().await;
+        let cache_dir = ffi_storage_layout(config.storage_path.as_deref())
             .and_then(|layout| layout.file_cache_dir());
         if let Some(path) = cache_dir {
-            remove_storage_path(&path)?;
+            self.runtime
+                .run_blocking(move || remove_storage_path(&path))
+                .await??;
         }
         Ok(())
     }
@@ -2361,39 +2351,22 @@ impl SdkClient {
         self.clear_all_data().await
     }
 
-    /// Export data
-    pub fn export_data(&self, file_path: String) -> FfiResult<()> {
+    /// Exports settings and subscriptions to a JSON file.
+    pub async fn export_data(&self, file_path: String) -> FfiResult<()> {
         let normalized = file_path.trim().to_string();
         if normalized.is_empty() {
             return Err(crate::error::SdkError::InvalidInput);
         }
 
-        let enabled_features = self.get_enabled_features();
-        let event_subscriptions = {
-            let event_subscriptions = self.event_subscriptions.clone();
-            self.executor().block_on(async move {
-                event_subscriptions
-                    .read()
-                    .await
-                    .iter()
-                    .map(|(event_type, callbacks)| {
-                        let mut values = callbacks.iter().cloned().collect::<Vec<_>>();
-                        values.sort();
-                        (event_type.clone(), values)
-                    })
-                    .collect::<HashMap<_, _>>()
+        let payload = self.backup_payload().await;
+        self.runtime
+            .run_blocking(move || {
+                let encoded = serde_json::to_vec_pretty(&payload)
+                    .map_err(|_| crate::error::SdkError::SerializationError)?;
+                fs::write(normalized, encoded)
+                    .map_err(|_| crate::error::SdkError::FileOperationError)
             })
-        };
-        let payload = SdkBackupPayload {
-            version: 1,
-            exported_at: now_ms(),
-            config: self.get_config(),
-            enabled_features,
-            event_subscriptions,
-        };
-        let encoded = serde_json::to_vec_pretty(&payload)
-            .map_err(|_| crate::error::SdkError::SerializationError)?;
-        fs::write(normalized, encoded).map_err(|_| crate::error::SdkError::FileOperationError)
+            .await?
     }
 
     /// Import data
@@ -2412,32 +2385,40 @@ impl SdkClient {
         self.apply_backup_payload(payload).await
     }
 
-    /// Create backup
-    pub fn create_backup(&self) -> FfiResult<String> {
-        let enabled_features = self.get_enabled_features();
-        let event_subscriptions = {
-            let event_subscriptions = self.event_subscriptions.clone();
-            self.executor().block_on(async move {
-                event_subscriptions
-                    .read()
-                    .await
-                    .iter()
-                    .map(|(event_type, callbacks)| {
-                        let mut values = callbacks.iter().cloned().collect::<Vec<_>>();
-                        values.sort();
-                        (event_type.clone(), values)
-                    })
-                    .collect::<HashMap<_, _>>()
+    /// Returns a JSON backup of the current settings and subscriptions.
+    pub async fn create_backup(&self) -> FfiResult<String> {
+        let payload = self.backup_payload().await;
+        self.runtime
+            .run_blocking(move || {
+                serde_json::to_string(&payload)
+                    .map_err(|_| crate::error::SdkError::SerializationError)
             })
-        };
-        let payload = SdkBackupPayload {
+            .await?
+    }
+
+    /// Captures the common backup shape without interleaving a restore.
+    async fn backup_payload(&self) -> SdkBackupPayload {
+        let _operation = self.lifecycle_operation.lock().await;
+        let config = self.get_config().await;
+        let features = self.enabled_features.read().await;
+        let subscriptions = self.event_subscriptions.read().await;
+        let mut enabled_features: Vec<_> = features.iter().cloned().collect();
+        enabled_features.sort();
+        let event_subscriptions = subscriptions
+            .iter()
+            .map(|(event_type, callbacks)| {
+                let mut callbacks: Vec<_> = callbacks.iter().cloned().collect();
+                callbacks.sort();
+                (event_type.clone(), callbacks)
+            })
+            .collect();
+        SdkBackupPayload {
             version: 1,
             exported_at: now_ms(),
-            config: self.get_config(),
+            config,
             enabled_features,
             event_subscriptions,
-        };
-        serde_json::to_string(&payload).map_err(|_| crate::error::SdkError::SerializationError)
+        }
     }
 
     /// Restore from backup
@@ -2487,26 +2468,7 @@ impl SdkClient {
     }
 
     /// Subscribe to events
-    pub fn subscribe_to_events(&self, event_type: String, callback_id: String) -> FfiResult<()> {
-        let normalized_event = event_type.trim().to_string();
-        let normalized_callback = callback_id.trim().to_string();
-        if normalized_event.is_empty() || normalized_callback.is_empty() {
-            return Err(crate::error::SdkError::InvalidInput);
-        }
-        let subscriptions = self.event_subscriptions.clone();
-        self.executor().block_on(async move {
-            subscriptions
-                .write()
-                .await
-                .entry(normalized_event)
-                .or_default()
-                .insert(normalized_callback);
-        });
-        Ok(())
-    }
-
-    /// Unsubscribe from events
-    pub fn unsubscribe_from_events(
+    pub async fn subscribe_to_events(
         &self,
         event_type: String,
         callback_id: String,
@@ -2516,22 +2478,39 @@ impl SdkClient {
         if normalized_event.is_empty() || normalized_callback.is_empty() {
             return Err(crate::error::SdkError::InvalidInput);
         }
-        let subscriptions = self.event_subscriptions.clone();
-        self.executor().block_on(async move {
-            let mut guard = subscriptions.write().await;
-            if let Some(callbacks) = guard.get_mut(&normalized_event) {
-                callbacks.remove(&normalized_callback);
-                if callbacks.is_empty() {
-                    guard.remove(&normalized_event);
-                }
+        self.event_subscriptions
+            .write()
+            .await
+            .entry(normalized_event)
+            .or_default()
+            .insert(normalized_callback);
+        Ok(())
+    }
+
+    /// Unsubscribe from events
+    pub async fn unsubscribe_from_events(
+        &self,
+        event_type: String,
+        callback_id: String,
+    ) -> FfiResult<()> {
+        let normalized_event = event_type.trim().to_string();
+        let normalized_callback = callback_id.trim().to_string();
+        if normalized_event.is_empty() || normalized_callback.is_empty() {
+            return Err(crate::error::SdkError::InvalidInput);
+        }
+        let mut subscriptions = self.event_subscriptions.write().await;
+        if let Some(callbacks) = subscriptions.get_mut(&normalized_event) {
+            callbacks.remove(&normalized_callback);
+            if callbacks.is_empty() {
+                subscriptions.remove(&normalized_event);
             }
-        });
+        }
         Ok(())
     }
 
     /// Validate configuration
-    pub fn validate_configuration(&self) -> FfiResult<()> {
-        let config = self.get_config();
+    pub async fn validate_configuration(&self) -> FfiResult<()> {
+        let config = self.config.read().await;
 
         if config.api_endpoint.trim().is_empty() {
             return Err(crate::error::SdkError::ConfigurationError);
@@ -2551,22 +2530,19 @@ impl SdkClient {
     }
 
     /// Test connectivity
-    pub fn test_connectivity(&self) -> FfiResult<()> {
-        self.ensure_operation_allowed()?;
-        self.validate_configuration()?;
-        let config = self.get_config();
+    pub async fn test_connectivity(&self) -> FfiResult<()> {
+        self.check_operation_allowed().await?;
+        self.validate_configuration().await?;
+        let config = self.get_config().await;
         let endpoint = config.api_endpoint.trim().to_string();
         let request_start = std::time::Instant::now();
         let success = endpoint.starts_with("http://") || endpoint.starts_with("https://");
-        let network_state = self.network_state.clone();
-        self.executor().block_on(async move {
-            network_state.write().await.record_request(
-                endpoint.len() as u64,
-                0,
-                request_start.elapsed().as_secs_f64() * 1000.0,
-                success,
-            );
-        });
+        self.network_state.write().await.record_request(
+            endpoint.len() as u64,
+            0,
+            request_start.elapsed().as_secs_f64() * 1000.0,
+            success,
+        );
 
         if success {
             Ok(())
@@ -2939,29 +2915,88 @@ mod tests {
         assert!(!client.is_initialized().await);
     }
 
-    #[test]
-    fn test_sdk_client_validation() {
+    #[tokio::test]
+    async fn test_sdk_client_validation() {
         let mut config = SdkConfig::default();
         let client = SdkClient::new(config.clone());
-        assert!(client.validate_configuration().is_ok());
+        assert!(client.validate_configuration().await.is_ok());
 
         config.api_endpoint = "".to_string();
         let client = SdkClient::new(config);
-        assert!(client.validate_configuration().is_err());
+        assert!(client.validate_configuration().await.is_err());
     }
 
-    #[test]
-    fn test_sdk_client_features() {
+    /// Reads configuration and exports feature state from an async host.
+    #[tokio::test]
+    async fn test_sdk_client_features() {
         let config = SdkConfig::default();
         let client = SdkClient::new(config);
 
-        let features = client.get_enabled_features();
+        let features = client.get_enabled_features().await;
         assert!(features.contains(&"authentication".to_string()));
         assert!(features.contains(&"file_management".to_string()));
         assert!(features.contains(&"messaging".to_string()));
 
-        assert!(client.is_feature_enabled("authentication".to_string()));
-        assert!(!client.is_feature_enabled("nonexistent_feature".to_string()));
+        assert!(
+            client
+                .is_feature_enabled("authentication".to_string())
+                .await
+        );
+        assert!(
+            !client
+                .is_feature_enabled("nonexistent_feature".to_string())
+                .await
+        );
+
+        let directory = tempfile::tempdir().unwrap();
+        let backup_path = directory.path().join("sdk-backup.json");
+        client
+            .enable_feature("feature-for-backup".into())
+            .await
+            .unwrap();
+        client
+            .subscribe_to_events("files".into(), "test-callback".into())
+            .await
+            .unwrap();
+        client
+            .export_data(backup_path.to_string_lossy().into_owned())
+            .await
+            .unwrap();
+        let payload = tokio::fs::read(&backup_path).await.unwrap();
+        let payload: SdkBackupPayload = serde_json::from_slice(&payload).unwrap();
+        assert_eq!(payload.version, 1);
+        assert_eq!(
+            payload.config.api_endpoint,
+            client.get_config().await.api_endpoint
+        );
+        assert!(payload
+            .enabled_features
+            .contains(&"feature-for-backup".into()));
+        assert_eq!(payload.event_subscriptions["files"], vec!["test-callback"]);
+        let restored = SdkClient::new(SdkConfig::default());
+        restored
+            .import_data(backup_path.to_string_lossy().into_owned())
+            .await
+            .unwrap();
+        assert!(
+            restored
+                .is_feature_enabled("feature-for-backup".into())
+                .await
+        );
+        restored
+            .unsubscribe_from_events("files".into(), "test-callback".into())
+            .await
+            .unwrap();
+        restored
+            .disable_feature("feature-for-backup".into())
+            .await
+            .unwrap();
+        let json = restored.create_backup().await.unwrap();
+        let after: SdkBackupPayload = serde_json::from_str(&json).unwrap();
+        assert!(!after.event_subscriptions.contains_key("files"));
+        assert!(!after
+            .enabled_features
+            .contains(&"feature-for-backup".into()));
     }
 
     #[test]
@@ -3104,23 +3139,23 @@ mod tests {
         assert!(client.is_api_compatible("1.0".to_string()).unwrap());
     }
 
-    #[test]
-    fn test_storage_stats() {
+    #[tokio::test]
+    async fn test_storage_stats() {
         let config = SdkConfig::default();
         let client = SdkClient::new(config);
 
-        let stats = client.get_storage_stats();
+        let stats = client.get_storage_stats().await;
         assert!(stats.total_size > 0);
         assert!(stats.usage_percentage >= 0.0);
         assert!(stats.usage_percentage <= 100.0);
     }
 
-    #[test]
-    fn test_network_stats() {
+    #[tokio::test]
+    async fn test_network_stats() {
         let config = SdkConfig::default();
         let client = SdkClient::new(config);
 
-        let stats = client.get_network_stats();
+        let stats = client.get_network_stats().await;
         assert!(stats.last_activity_at > 0);
         assert!(stats.average_response_time_ms >= 0.0);
     }
@@ -3500,8 +3535,8 @@ mod tests {
     /// D-SDK-FFI-01: with a directory `storage_path`, `clear_cache` removes only `file_cache/`
     /// and `clear_all_data` removes only SDK-owned entries, never host files in the directory.
     #[cfg(not(target_arch = "wasm32"))]
-    #[test]
-    fn test_clear_cache_and_clear_all_data_only_touch_sdk_owned_entries() {
+    #[tokio::test]
+    async fn test_clear_cache_and_clear_all_data_only_touch_sdk_owned_entries() {
         let root = tempfile::tempdir().expect("tempdir");
         let dir = root.path();
         fs::create_dir_all(dir.join("file_cache")).unwrap();
@@ -3513,15 +3548,15 @@ mod tests {
         config.storage_path = Some(dir.to_string_lossy().to_string());
         let client = SdkClient::new(config);
 
-        let stats = client.get_storage_stats();
+        let stats = client.get_storage_stats().await;
         assert_eq!(stats.file_count, 3, "host file is not counted");
 
-        client.clear_cache().expect("clear_cache");
+        client.clear_cache().await.expect("clear_cache");
         assert!(!dir.join("file_cache").exists());
         assert!(dir.join("messaging_storage.db").exists());
         assert!(dir.join("host-owned.txt").exists());
 
-        wait_for_native(client.clear_all_data()).expect("clear_all_data");
+        client.clear_all_data().await.expect("clear_all_data");
         assert!(!dir.join("messaging_storage.db").exists());
         assert!(!dir.join("updates_storage.db").exists());
         assert!(dir.join("host-owned.txt").exists(), "host file survives");

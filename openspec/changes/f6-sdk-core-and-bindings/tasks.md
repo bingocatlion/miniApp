@@ -63,6 +63,7 @@
   - `FileManager.create` 和 `SdkClient.getFileManager` 异步初始化文件管理器，沿用所属实例运行时。 [文件初始化回归](../../../docs/bugfix/BugFix-20261129-uniffi-async-file-create.md)
   - Swift 和 Kotlin 文件资源 facade 等待原生处理器注册。 `file.rs` 已无同步运行时等待，SDK 辅助方法继续迁移。 [处理器注册回归](../../../docs/bugfix/BugFix-20261129-uniffi-async-media-registration.md)
   - `SdkClient` 初始化、关闭、重启、配置更新及前后台状态操作已异步。已接收的切换依次执行。Swift、Kotlin、Flutter 适配同步更新，默认绑定按 Cargo 功能过滤生成。 [生命周期回归](../../../docs/bugfix/BugFix-20261129-uniffi-async-sdk-lifecycle.md)
+  - SDK 配置、诊断统计、功能开关、订阅、备份与缓存路径维护已异步。I/O 使用阻塞线程，备份以一致的实例配置生成。 [SDK 数据管理回归](../../../docs/bugfix/BugFix-20261129-uniffi-async-sdk-data.md)
 - [ ] 3.4 绑定 `messaging/*`、`messaging.rs`、`p2p.rs`、`p2p_discovery.rs` 改异步；验证 `sdk/bindings-ffi/src` 全目录 `block_on` 零命中、`messaging_property_tests` / `p2p_property_tests` 绿
 - [x] 3.5 删除 `api_client.rs` 同步 `ureq` 路径与 `ureq` 依赖；验证 `cargo tree -i ureq` 在默认与 `im,p2p` 组合均为空
   - 已将原生文件配置接到异步 Reqwest，实现原生 `HttpClient`。回环验证取消关闭连接、成功配置保留、错误映射与拒绝重定向。 [回归记录](../../../docs/bugfix/BugFix-20261129-file-config-request-cancellation.md)
