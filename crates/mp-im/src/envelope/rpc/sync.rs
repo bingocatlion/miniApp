@@ -17,9 +17,78 @@ use crate::protocol::auth_scope::{auth_session_scope_from_context, AuthSessionSc
 use crate::updates::computation::{build_updates_difference_empty, build_updates_state};
 use crate::updates::config::UpdatesConfig;
 use im_protocol::protocol::UpdatesGetDifferenceRequest;
+use im_protocol::protocol::{ApiMethodId, UpdatesGetStateResponse};
+use im_protocol::server::RpcHandler;
 use im_protocol::RpcContext;
+use prost::Message;
+use std::time::Duration;
 
 use super::{rpc_error, sync_position_ahead_error, PgPool};
+
+/// Establishes the v2 synchronization baseline using the serving pool.
+pub(super) struct GetState(pub PgPool);
+
+impl RpcHandler for GetState {
+    /// Returns the full-width cursor and its compatibility projection.
+    fn handle(&self, context: &RpcContext, _params: &[u8]) -> ProtocolResult<Vec<u8>> {
+        if !context.message_envelope_v2() {
+            return Err(rpc_error(501, "IM_ENVELOPE_SYNC_V2_NOT_NEGOTIATED"));
+        }
+        let positions = state(Some(&self.0), context)?;
+        let mut projected =
+            build_updates_state(positions.pts, positions.qts, positions.date, positions.seq);
+        if let Some(updates_state::Kind::UpdatesState(legacy)) = &mut projected.kind {
+            legacy.has_im_state = true;
+        }
+        Ok(UpdatesGetStateResponse {
+            result: Some(projected),
+            sync_state: Some(positions),
+        }
+        .encode_to_vec())
+    }
+
+    /// Selects the baseline method from the IM protocol catalog.
+    fn method_id(&self) -> i32 {
+        ApiMethodId::ApiUpdatesGetstate as i32
+    }
+
+    /// Uses the existing synchronous Updates deadline.
+    fn timeout(&self) -> Duration {
+        Duration::from_secs(5)
+    }
+}
+
+/// Reads the v2 PTS, SEQ and QTS interval for a connection.
+pub(super) struct GetDifference {
+    pub pool: PgPool,
+    pub config: UpdatesConfig,
+}
+
+impl RpcHandler for GetDifference {
+    /// Requires the negotiated capability and the protocol's full-width cursor.
+    fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
+        if !context.message_envelope_v2() {
+            return Err(rpc_error(501, "IM_ENVELOPE_DIFFERENCE_V2_NOT_IMPLEMENTED"));
+        }
+        let request = UpdatesGetDifferenceRequest::decode(params)
+            .map_err(|error| ProtocolError::DecodingError(error.to_string()))?;
+        let from = request
+            .from_state
+            .as_ref()
+            .ok_or_else(|| rpc_error(400, "IM_ENVELOPE_DIFFERENCE_POSITION_REQUIRED"))?;
+        Ok(difference(Some(&self.pool), &self.config, context, &request, from)?.encode_to_vec())
+    }
+
+    /// Selects the difference method from the IM protocol catalog.
+    fn method_id(&self) -> i32 {
+        ApiMethodId::ApiUpdatesGetdifference as i32
+    }
+
+    /// Uses the existing synchronous Updates deadline.
+    fn timeout(&self) -> Duration {
+        Duration::from_secs(5)
+    }
+}
 
 /// Maps one scoped difference read to the appropriate v2 wire constructor.
 fn compose(

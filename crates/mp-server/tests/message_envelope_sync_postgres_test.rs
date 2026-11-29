@@ -1,6 +1,13 @@
 #[path = "support/pg_test_db.rs"]
 mod pg_test_db;
 
+#[path = "support/wire2_socket.rs"]
+#[allow(dead_code)]
+mod wire2_socket;
+
+#[path = "message_envelope_sync_postgres_test/standalone.rs"]
+mod standalone;
+
 use std::sync::{Arc, Barrier};
 
 use diesel::connection::SimpleConnection;

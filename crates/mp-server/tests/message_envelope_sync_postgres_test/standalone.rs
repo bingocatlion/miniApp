@@ -1,0 +1,529 @@
+//! Production envelope RPCs on two Wire2 listeners backed by one migrated PostgreSQL database.
+
+use super::{envelope_test_pool, first_sync_fixture, wire2_socket};
+use actix_web::{dev::ServerHandle, web, App, HttpServer};
+use awc::ws::{Frame, Message as WsMessage};
+use diesel::connection::SimpleConnection;
+use diesel::{Connection, PgConnection, QueryableByName, RunQueryDsl};
+use futures_util::{Sink, SinkExt, Stream};
+use im_protocol::protocol::{
+    api_response, message_content, message_envelope, uk_update, uk_updates, updates_difference,
+    ApiMethodId, ApiRequest, ApiResponse, ConversationKind, ConversationRef, MessageContent,
+    MessageEnvelope, MessagesAckInboxRequest, MessagesAckInboxResponse, MessagesGetInboxRequest,
+    MessagesGetInboxResponse, MessagesSendRequest, MessagesSendResponse, TextContent,
+    UpdateMessageCtor, UpdatesGetDifferenceRequest, UpdatesGetDifferenceResponse,
+    UpdatesGetStateResponse,
+};
+use im_protocol::server::session_auth::{AuthFuture, AuthenticatedIdentity, SessionAuthenticator};
+use im_protocol::server::{InMemoryServerStorage, MessageServer, ServerConfig, ServerKeyManager};
+use im_protocol::wire2::auth::credentials_rejected;
+use im_protocol::wire2::channel::now_us;
+use im_protocol::wire2::control::{session_state, ClientAuth, ClientOffer, MESSAGE_ENVELOPE_V2};
+use im_protocol::wire2::{
+    device_id_for_static_key, keys::x25519_public, uk, ClientHandshakeConfig, Fields,
+    PinnedServerKey, ServerKeySet, SessionHandle, TransportKind, WireMessage,
+};
+use mp_im::envelope::rpc::PgPool;
+use mp_im::protocol::websocket::gateway::{Wire2WebSocketConfig, Wire2WebSocketGateway};
+use mp_im::protocol::{PostgresResumeStore, Wire2EnvelopeHost, Wire2Gateway};
+use mp_im::updates::types::{UpdateMessage, UpdatesStorageError};
+use prost::Message;
+use std::{net::TcpListener, sync::Arc, time::Duration};
+use tokio::sync::mpsc;
+use uuid::Uuid;
+
+const APP_ID: i64 = 7;
+const APP_REF: &str = "independent-envelope";
+const SENDER_KEY: [u8; 32] = [0x3d; 32];
+const RECIPIENT_KEY: [u8; 32] = [0x3e; 32];
+
+struct Authority {
+    sender: AuthenticatedIdentity,
+    recipient: AuthenticatedIdentity,
+}
+
+impl SessionAuthenticator for Authority {
+    /// Supplies fixture principals already bound to their Noise devices.
+    fn verify_access_token<'a>(&'a self, token: &'a str) -> AuthFuture<'a, AuthenticatedIdentity> {
+        Box::pin(async move {
+            match token {
+                "sender" => Ok(self.sender.clone()),
+                "recipient" => Ok(self.recipient.clone()),
+                _ => Err(credentials_rejected()),
+            }
+        })
+    }
+}
+
+type Gateway = Wire2WebSocketGateway<InMemoryServerStorage>;
+
+struct Listener {
+    gateway: Arc<Gateway>,
+    url: String,
+    key: PinnedServerKey,
+    handle: ServerHandle,
+}
+
+impl Listener {
+    /// Starts a real TCP listener with the shared PostgreSQL runtime and app allowlist.
+    fn start(
+        seed: u8,
+        pool: PgPool,
+        authority: Arc<Authority>,
+        tenant: Uuid,
+        publish: mpsc::Sender<UpdateMessage>,
+    ) -> Self {
+        let keys = ServerKeyManager::new(ServerKeySet::single_active([seed; 32], now_us() - 1));
+        let key = keys.pinned_key().unwrap();
+        let mut auth = Wire2Gateway::default();
+        auth.install_envelope_policy(
+            &[Wire2EnvelopeHost {
+                app_ref: APP_REF.into(),
+                app_id: APP_ID,
+                tenant_id: tenant,
+            }],
+            &keys,
+        )
+        .unwrap();
+        auth.set_shared_resume(Arc::new(PostgresResumeStore::new(pool.clone())));
+        let gateway = Arc::new(
+            Wire2WebSocketGateway::new(
+                MessageServer::with_key_manager(
+                    Arc::new(InMemoryServerStorage::new()),
+                    ServerConfig::default(),
+                    keys,
+                ),
+                auth.session_auth(|_| authority),
+                tokio::runtime::Handle::current(),
+                Wire2WebSocketConfig::default(),
+            )
+            .with_postgres_envelope(
+                pool,
+                Default::default(),
+                |app_id| {
+                    assert_eq!(app_id, APP_ID);
+                    Ok(())
+                },
+                move |message| {
+                    publish
+                        .try_send(message.clone())
+                        .map_err(|error| UpdatesStorageError::Unavailable(error.to_string()))
+                },
+            ),
+        );
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("ws://{}/ws/integrated", listener.local_addr().unwrap());
+        let app_gateway = gateway.clone();
+        let server = HttpServer::new(move || {
+            App::new()
+                .app_data(web::Data::from(app_gateway.clone()))
+                .configure(Gateway::configure)
+        })
+        .workers(1)
+        .disable_signals()
+        .listen(listener)
+        .unwrap()
+        .run();
+        let handle = server.handle();
+        actix_web::rt::spawn(server);
+        Self {
+            gateway,
+            url,
+            key,
+            handle,
+        }
+    }
+
+    /// Uses this node's static key and the client's unchanged Noise device key.
+    fn handshake(&self, client_static_private: [u8; 32]) -> ClientHandshakeConfig {
+        ClientHandshakeConfig {
+            server_key: self.key.clone(),
+            app_ref: APP_REF.into(),
+            client_build: "envelope-standalone-test".into(),
+            transport: TransportKind::Wss,
+            client_static_private,
+            offer: ClientOffer {
+                capabilities: vec![MESSAGE_ENVELOPE_V2.into()],
+                ..Default::default()
+            },
+            rekey: Default::default(),
+        }
+    }
+
+    /// Stops the worker and waits for the shared resume snapshot to commit.
+    async fn stop(&self) {
+        self.handle.stop(false).await;
+        assert!(self.gateway.drain(Duration::from_secs(3)).await);
+    }
+}
+
+/// Produces a principal whose device ID matches the independently negotiated Noise key.
+fn identity(tenant: Uuid, user_id: i64, key: [u8; 32]) -> AuthenticatedIdentity {
+    AuthenticatedIdentity {
+        user_id,
+        device_id: device_id_for_static_key(&x25519_public(&key)),
+        session_id: user_id + 40,
+        app_id: APP_ID,
+        auth_session_id: Uuid::now_v7().to_string(),
+        tenant_id: tenant.to_string(),
+        account_ref: format!("acct_{user_id}"),
+        session_expires_at_us: now_us() + 900_000_000,
+        platform_binding: None,
+    }
+}
+
+/// Reads the next non-control message and enqueues any Wire2 frames it produced.
+async fn receive<S, E>(socket: &mut S, session: &SessionHandle) -> WireMessage
+where
+    S: Sink<WsMessage> + Stream<Item = Result<Frame, E>> + Unpin,
+    S::Error: std::fmt::Debug,
+    E: std::fmt::Debug,
+{
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let opened = session
+                .open(&wire2_socket::read_binary(socket).await)
+                .unwrap();
+            for followup in opened.outbound {
+                socket
+                    .send(WsMessage::Binary(followup.into()))
+                    .await
+                    .unwrap();
+            }
+            if let Some(message) = opened.messages.into_iter().next() {
+                return message;
+            }
+        }
+    })
+    .await
+    .expect("Wire2 application message in time")
+}
+
+/// Sends one encrypted request and awaits its matching response, allowing queued PUSHes.
+async fn request<S, E>(
+    socket: &mut S,
+    session: &SessionHandle,
+    id: u64,
+    method: ApiMethodId,
+    params: Vec<u8>,
+) -> ApiResponse
+where
+    S: Sink<WsMessage> + Stream<Item = Result<Frame, E>> + Unpin,
+    S::Error: std::fmt::Debug,
+    E: std::fmt::Debug,
+{
+    let message = uk::request_message(
+        id,
+        &ApiRequest {
+            request_id: id as i64,
+            method_id: method as i32,
+            app_id: APP_ID,
+            params,
+            ..Default::default()
+        },
+        5_000,
+    );
+    for frame in session.seal(&message).unwrap() {
+        socket.send(WsMessage::Binary(frame.into())).await.unwrap();
+    }
+    loop {
+        let reply = receive(socket, session).await;
+        match reply.fields {
+            Fields::Response { request_id, .. } if request_id == id => {
+                return uk::decode_response(&reply).unwrap();
+            }
+            Fields::Push { .. } => {}
+            _ => panic!("unexpected Wire2 reply: {:?}", reply.fields),
+        }
+    }
+}
+
+/// Extracts a successful protobuf reply with a readable failure at the call site.
+fn decode<T: Message + Default>(reply: ApiResponse) -> T {
+    let Some(api_response::Result::Data(bytes)) = reply.result else {
+        panic!("expected successful RPC: {reply:?}");
+    };
+    T::decode(bytes.as_slice()).unwrap()
+}
+
+/// Encodes the canonical private-message batch from user 10 to user 20.
+fn batch(ids: &[i64]) -> Vec<u8> {
+    MessagesSendRequest {
+        envelopes: ids
+            .iter()
+            .map(|&random_id| MessageEnvelope {
+                version: 1,
+                conversation: Some(ConversationRef {
+                    kind: ConversationKind::Dm as i32,
+                    user_lo: 10,
+                    user_hi: 20,
+                    ..Default::default()
+                }),
+                random_id,
+                payload: Some(message_envelope::Payload::Plain(MessageContent {
+                    kind: Some(message_content::Kind::Text(TextContent {
+                        text: format!("message-{random_id}"),
+                        ..Default::default()
+                    })),
+                    ..Default::default()
+                })),
+                ..Default::default()
+            })
+            .collect(),
+        e2ee: None,
+    }
+    .encode_to_vec()
+}
+
+/// Reads the canonical message position and text from a realtime or difference update.
+fn message_position(update: &im_protocol::protocol::UkUpdate) -> (i64, String) {
+    let Some(uk_update::Kind::UpdateMessage(UpdateMessageCtor {
+        pts,
+        message: Some(message),
+        ..
+    })) = &update.kind
+    else {
+        panic!("expected a canonical update: {update:?}");
+    };
+    let Some(message_envelope::Payload::Plain(content)) = message
+        .envelope
+        .as_ref()
+        .and_then(|envelope| envelope.payload.as_ref())
+    else {
+        panic!("expected a plain envelope");
+    };
+    let Some(message_content::Kind::Text(text)) = &content.kind else {
+        panic!("expected a plain text message");
+    };
+    (*pts, text.text.clone())
+}
+
+/// Runs v2 baseline, device inbox, online delivery and cross-listener offline recovery over real TCP.
+#[actix_web::test]
+async fn standalone_wire2_delivers_and_recovers_committed_envelopes() {
+    let device = device_id_for_static_key(&x25519_public(&SENDER_KEY));
+    let (url, tenant, _) = first_sync_fixture("standalone_envelope", device);
+    let mut setup = PgConnection::establish(&url).unwrap();
+    setup
+        .batch_execute(&format!(
+            "WITH recipient AS (
+           INSERT INTO mp_auth.mp_user(tenant_id,user_ref,source,host_app_id,host_user_id)
+           SELECT tenant_id,'standalone_recipient','host',ab_app_id,'receiver'
+           FROM ab_im.tenant_app_id_mappings WHERE tenant_id='{tenant}' AND app_id=7
+           RETURNING id,tenant_id
+         )
+         INSERT INTO mp_im.user_map(mp_user_id,tenant_id,im_user_id)
+         SELECT id,tenant_id,20 FROM recipient;"
+        ))
+        .unwrap();
+    let pool = envelope_test_pool(&url);
+    let authority = Arc::new(Authority {
+        sender: identity(tenant, 10, SENDER_KEY),
+        recipient: identity(tenant, 20, RECIPIENT_KEY),
+    });
+    let (publish, mut events) = mpsc::channel(16);
+    let left = Listener::start(
+        0x52,
+        pool.clone(),
+        authority.clone(),
+        tenant,
+        publish.clone(),
+    );
+    let right = Listener::start(0x53, pool, authority, tenant, publish);
+    let client = awc::Client::new();
+    let (_, mut sender) = client.ws(left.url.as_str()).connect().await.unwrap();
+    let (status, _, sender_session) = wire2_socket::open_wire_with_state(
+        &mut sender,
+        left.handshake(SENDER_KEY),
+        ClientAuth {
+            access_token: "sender".into(),
+            ..Default::default()
+        },
+    )
+    .await;
+    assert_eq!(status, session_state::AUTHENTICATED);
+    let (_, mut recipient) = client.ws(right.url.as_str()).connect().await.unwrap();
+    let (status, connected, recipient_session) = wire2_socket::open_wire_with_state(
+        &mut recipient,
+        right.handshake(RECIPIENT_KEY),
+        ClientAuth {
+            access_token: "recipient".into(),
+            ..Default::default()
+        },
+    )
+    .await;
+    assert_eq!(status, session_state::AUTHENTICATED);
+    assert!(!connected.resume_token.is_empty());
+
+    let denied = request(
+        &mut sender,
+        &sender_session,
+        1,
+        ApiMethodId::ApiMessagesSend,
+        batch(&[999]),
+    )
+    .await;
+    assert!(matches!(denied.result, Some(api_response::Result::Error(error)) if error.code == 428));
+    let sender_state = decode::<UpdatesGetStateResponse>(
+        request(
+            &mut sender,
+            &sender_session,
+            2,
+            ApiMethodId::ApiUpdatesGetstate,
+            Vec::new(),
+        )
+        .await,
+    )
+    .sync_state
+    .unwrap();
+    assert_eq!(sender_state.pts, (1 << 32) + 33);
+    let inbox = decode::<MessagesGetInboxResponse>(
+        request(
+            &mut sender,
+            &sender_session,
+            3,
+            ApiMethodId::ApiMessagesGetInbox,
+            MessagesGetInboxRequest {
+                after_qts: sender_state.qts,
+                limit: 10,
+            }
+            .encode_to_vec(),
+        )
+        .await,
+    );
+    assert_eq!(inbox.entries.len(), 2);
+    let ack = decode::<MessagesAckInboxResponse>(
+        request(
+            &mut sender,
+            &sender_session,
+            4,
+            ApiMethodId::ApiMessagesAckInbox,
+            MessagesAckInboxRequest {
+                max_qts: inbox.covered_qts,
+            }
+            .encode_to_vec(),
+        )
+        .await,
+    );
+    assert_eq!(ack.acked, 2);
+    let mut recipient_state = decode::<UpdatesGetStateResponse>(
+        request(
+            &mut recipient,
+            &recipient_session,
+            1,
+            ApiMethodId::ApiUpdatesGetstate,
+            Vec::new(),
+        )
+        .await,
+    )
+    .sync_state
+    .unwrap();
+    assert_eq!(recipient_state.pts, 3);
+
+    let first = decode::<MessagesSendResponse>(
+        request(
+            &mut sender,
+            &sender_session,
+            5,
+            ApiMethodId::ApiMessagesSend,
+            batch(&[101]),
+        )
+        .await,
+    );
+    assert_eq!(first.results[0].pts, sender_state.pts + 1);
+    for _ in 0..2 {
+        let message = tokio::time::timeout(Duration::from_secs(4), events.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        match message.user_id {
+            10 => assert_eq!(
+                left.gateway.deliver_committed_pts(message).await.unwrap(),
+                1
+            ),
+            20 => assert_eq!(
+                right.gateway.deliver_committed_pts(message).await.unwrap(),
+                1
+            ),
+            owner => panic!("unexpected PTS owner {owner}"),
+        }
+    }
+    let live = receive(&mut recipient, &recipient_session).await;
+    assert!(matches!(live.fields, Fields::Push { .. }));
+    let packet = uk::decode_push(&live).unwrap();
+    let Some(uk_updates::Kind::Updates(updates)) = packet.kind else {
+        panic!("expected batched push");
+    };
+    recipient_state.pts += 1;
+    assert_eq!(
+        message_position(&updates.updates[0]),
+        (recipient_state.pts, "message-101".into())
+    );
+
+    right.stop().await;
+    drop(recipient);
+    let offline = decode::<MessagesSendResponse>(
+        request(
+            &mut sender,
+            &sender_session,
+            6,
+            ApiMethodId::ApiMessagesSend,
+            batch(&[102, 103]),
+        )
+        .await,
+    );
+    assert_eq!(offline.results.len(), 2);
+    let (_, mut resumed) = client.ws(left.url.as_str()).connect().await.unwrap();
+    let (status, _, resumed_session) = wire2_socket::open_wire_with_state(
+        &mut resumed,
+        left.handshake(RECIPIENT_KEY),
+        ClientAuth {
+            resume_token: connected.resume_token,
+            ..Default::default()
+        },
+    )
+    .await;
+    assert_eq!(status, session_state::RESUMED);
+    let from_pts = recipient_state.pts;
+    let delta = decode::<UpdatesGetDifferenceResponse>(
+        request(
+            &mut resumed,
+            &resumed_session,
+            1,
+            ApiMethodId::ApiUpdatesGetdifference,
+            UpdatesGetDifferenceRequest {
+                from_state: Some(recipient_state),
+                ..Default::default()
+            }
+            .encode_to_vec(),
+        )
+        .await,
+    );
+    assert_eq!(delta.sync_state.unwrap().pts, from_pts + 2);
+    let Some(updates_difference::Kind::UpdatesDifference(page)) = delta.result.unwrap().kind else {
+        panic!("expected completed difference page");
+    };
+    assert_eq!(
+        page.other_updates
+            .iter()
+            .map(message_position)
+            .collect::<Vec<_>>(),
+        [
+            (from_pts + 1, "message-102".into()),
+            (from_pts + 2, "message-103".into()),
+        ]
+    );
+
+    #[derive(QueryableByName)]
+    struct ReadyCount {
+        #[diesel(sql_type = diesel::sql_types::BigInt)]
+        count: i64,
+    }
+    let jobs: ReadyCount = diesel::sql_query(
+        "SELECT count(*) AS count FROM mp_platform.async_job
+         WHERE tenant_id = $1 AND kind = 'im.device_ready' AND params->>'response_enqueued' = 'true'",
+    ).bind::<diesel::sql_types::Uuid, _>(tenant).get_result(&mut setup).unwrap();
+    assert_eq!(jobs.count, 2);
+    left.stop().await;
+    println!("STANDALONE_ENVELOPE_WIRE2_PASS");
+}

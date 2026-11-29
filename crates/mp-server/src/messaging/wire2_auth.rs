@@ -75,23 +75,8 @@ pub fn scope_of(identity: &AuthenticatedIdentity) -> Option<AuthSessionScope> {
     })
 }
 
-/// Extracts the scope bound by the server on a negotiated v2 connection.
 #[cfg(all(feature = "im", feature = "diesel-backend"))]
-pub(super) fn envelope_scope_of_connection(
-    context: &im_protocol::server::ConnectionContext,
-) -> Option<AuthSessionScope> {
-    if !context.message_envelope_v2() {
-        return None;
-    }
-    Some(AuthSessionScope {
-        tenant_id: Uuid::parse_str(context.tenant_id.as_deref()?).ok()?,
-        app_id: context.app_id?,
-        user_id: context.user_id?,
-        device_id: context.device_id,
-        protocol_session_id: context.session_id,
-        auth_session_id: Uuid::parse_str(context.auth_session_id.as_deref()?).ok()?,
-    })
-}
+pub(super) use mp_im::protocol::auth_scope::envelope_scope_of_connection;
 
 impl SessionAuthenticator for BackendSessionAuthenticator {
     fn verify_access_token<'a>(

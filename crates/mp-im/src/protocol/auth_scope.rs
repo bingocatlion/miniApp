@@ -5,6 +5,23 @@ use uuid::Uuid;
 
 pub use mp_kernel::im_session::AuthSessionScope;
 
+/// Extracts the scope bound by the server on a negotiated v2 connection.
+pub fn envelope_scope_of_connection(
+    context: &im_protocol::server::ConnectionContext,
+) -> Option<AuthSessionScope> {
+    if !context.message_envelope_v2() {
+        return None;
+    }
+    Some(AuthSessionScope {
+        tenant_id: Uuid::parse_str(context.tenant_id.as_deref()?).ok()?,
+        app_id: context.app_id?,
+        user_id: context.user_id?,
+        device_id: context.device_id,
+        protocol_session_id: context.session_id,
+        auth_session_id: Uuid::parse_str(context.auth_session_id.as_deref()?).ok()?,
+    })
+}
+
 /// Convert only the gateway-verified RPC identity into a durable auth scope.
 /// Missing or malformed fields fail closed instead of falling back to defaults.
 pub fn auth_session_scope_from_context(context: &RpcContext) -> ProtocolResult<AuthSessionScope> {

@@ -20,6 +20,9 @@ use tokio::{
 };
 use tracing::warn;
 
+#[cfg(feature = "postgres")]
+mod envelope;
+
 /// Transport and authentication behavior for the gateway's sockets.
 pub struct Wire2WebSocketConfig {
     /// Heartbeat interval for idle sockets.
@@ -51,6 +54,8 @@ pub struct Wire2WebSocketGateway<S: ServerStorage + 'static> {
     cleanup: SocketCleanup,
     config: Wire2WebSocketConfig,
     signed_keyset: Option<String>,
+    #[cfg(feature = "postgres")]
+    envelope_pool: Option<crate::envelope::rpc::PgPool>,
 }
 
 impl<S: ServerStorage + 'static> Wire2WebSocketGateway<S> {
@@ -67,6 +72,8 @@ impl<S: ServerStorage + 'static> Wire2WebSocketGateway<S> {
             cleanup: SocketCleanup::new(runtime),
             config,
             signed_keyset: None,
+            #[cfg(feature = "postgres")]
+            envelope_pool: None,
         }
     }
 
@@ -223,6 +230,8 @@ impl<S: ServerStorage + 'static> Wire2ConnectionHost for GatewayConnection<'_, S
                 resume_gate,
             )
             .await?;
+        #[cfg(feature = "postgres")]
+        self.observe_authentication().await;
         Ok(())
     }
 
@@ -233,12 +242,16 @@ impl<S: ServerStorage + 'static> Wire2ConnectionHost for GatewayConnection<'_, S
         identity: Option<&AuthenticatedIdentity>,
     ) {
         let runtime_ids = self.link.metadata.read().await.protocol_runtime_ids();
+        #[cfg(feature = "postgres")]
+        let observer = self;
+        #[cfg(not(feature = "postgres"))]
+        let observer = &();
         Wire2RpcDispatcher::new(
             &self.gateway.server,
             &self.link.connection_id,
             self.outbound,
         )
-        .dispatch(message, session, identity, runtime_ids, &())
+        .dispatch(message, session, identity, runtime_ids, observer)
         .await;
     }
 

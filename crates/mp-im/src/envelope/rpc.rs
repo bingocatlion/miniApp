@@ -12,7 +12,8 @@ mod inbox;
 mod send;
 pub mod sync;
 
-type PgPool = Pool<ConnectionManager<PgConnection>>;
+/// Connection pool for tenant-scoped IM PostgreSQL operations.
+pub type PgPool = Pool<ConnectionManager<PgConnection>>;
 
 /// Creates the PostgreSQL send, inbox, and acknowledge handlers for a Wire2 registry.
 pub fn message_handlers(
@@ -33,6 +34,17 @@ pub fn inbox_handlers(pool: PgPool) -> [Box<dyn RpcHandler>; 2] {
     [
         Box::new(inbox::MessagesGetInboxHandler::new(pool.clone())),
         Box::new(inbox::MessagesAckInboxHandler::new(pool)),
+    ]
+}
+
+/// Creates the negotiated v2 baseline and difference RPCs for a standalone registry.
+pub fn sync_handlers(
+    pool: PgPool,
+    config: crate::updates::config::UpdatesConfig,
+) -> [Box<dyn RpcHandler>; 2] {
+    [
+        Box::new(sync::GetState(pool.clone())),
+        Box::new(sync::GetDifference { pool, config }),
     ]
 }
 
@@ -68,6 +80,33 @@ mod tests {
     use super::*;
     use im_protocol::protocol::ApiMethodId;
     use im_protocol::RpcContext;
+
+    /// Checks the sync methods and rejects requests without the negotiated capability.
+    #[test]
+    fn registers_negotiated_sync_methods_without_a_host() {
+        let pool =
+            Pool::builder().min_idle(Some(0)).build_unchecked(
+                ConnectionManager::<PgConnection>::new("postgres://127.0.0.1:1/unused"),
+            );
+        for (handler, method) in sync_handlers(pool, Default::default()).into_iter().zip([
+            ApiMethodId::ApiUpdatesGetstate,
+            ApiMethodId::ApiUpdatesGetdifference,
+        ]) {
+            assert_eq!(handler.method_id(), method as i32);
+            let context = RpcContext::builder()
+                .connection_id("legacy-fixture".to_string())
+                .session_id(1)
+                .device_id(1)
+                .user_id(Some(1))
+                .request_id(1)
+                .method_id(method as i32)
+                .build();
+            assert!(matches!(
+                handler.handle(&context, &[]),
+                Err(ProtocolError::RpcError { code: 501, .. })
+            ));
+        }
+    }
 
     /// Uses the real handler assembly and verifies that legacy sessions cannot enter v2 storage.
     #[test]
