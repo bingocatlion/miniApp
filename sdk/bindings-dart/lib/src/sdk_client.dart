@@ -17,6 +17,7 @@ import 'file.dart' as file;
 import 'library_loader.dart';
 import 'messaging.dart' as messaging;
 import 'messaging.dart' show E2eeMetricsSnapshot;
+import 'native_async.dart';
 import 'product_facade.dart';
 import 'updates.dart';
 export 'updates.dart';
@@ -87,6 +88,8 @@ class SdkClient {
 
   bool _initialized = false;
   bool _disposed = false;
+  Future<void> _lifecycleTail = Future<void>.value();
+  Future<void>? _shutdown;
 
   /// Return the native SDK version when the FFI library is available.
   static String? getVersion() =>
@@ -129,25 +132,22 @@ class SdkClient {
   /// SDK configuration used by this client.
   SdkConfig get config => _config;
 
-  /// Initialize the SDK
-  Future<void> initialize() async {
-    if (_disposed) {
-      throw StateError('SDK client has been disposed');
-    }
-    if (_initialized) return;
-    if (!LibraryLoader.hasExplicitLibraryPath) {
-      throw ConfigurationError(
-        'Native SDK library path is not configured. Set '
-        'MP_SDK_FFI_LIB_PATH before initializing SdkClient.',
-      );
-    }
-    _ensureNativeClient();
-    _checkError(
-      _bindingsInstance.mp_sdk_ffi_client_initialize(nativePtr),
-      'initialize SDK client',
-    );
-    _initialized = true;
-  }
+  /// Initializes the SDK and awaits its native resources.
+  Future<void> initialize() => _runLifecycle(() async {
+        if (_initialized) return;
+        if (!LibraryLoader.hasExplicitLibraryPath) {
+          throw ConfigurationError(
+            'Native SDK library path is not configured. Set '
+            'MP_SDK_FFI_LIB_PATH before initializing SdkClient.',
+          );
+        }
+        _ensureNativeClient();
+        await _nativeLifecycle(
+          _bindingsInstance.mp_sdk_ffi_client_initialize_async,
+          'initialize SDK client',
+        );
+        _initialized = true;
+      });
 
   /// Get the authentication manager
   auth.AuthManager get authManager {
@@ -198,67 +198,102 @@ class SdkClient {
   /// Check if the SDK has been disposed.
   bool get isDisposed => _disposed;
 
-  /// Shutdown the SDK
-  Future<void> shutdown() async {
-    if (_disposed) return;
-    if (_initialized) {
-      clearUpdateListener();
-      _messagingClient?.dispose();
-      _fileManager?.dispose();
-      _fileClient?.dispose();
-      _authManager?.dispose();
-      _bindingsInstance.mp_sdk_ffi_client_shutdown(nativePtr);
-    }
-    if (_nativePtr != null && _nativePtr != nullptr) {
-      _bindingsInstance.mp_sdk_ffi_client_free(_nativePtr!);
-      _nativePtr = null;
-    }
-    _initialized = false;
+  /// Stops accepting lifecycle operations and then releases native resources.
+  Future<void> shutdown() {
     _disposed = true;
+    return _shutdown ??= _queueLifecycle(_finishShutdown);
   }
 
-  /// Compatibility alias for callers that use the dispose pattern.
-  void dispose() {
-    shutdown();
-  }
-
-  /// Notify the SDK that the host app moved to background.
-  void onAppBackground() {
-    _checkReady();
-    _checkError(
-      _bindingsInstance.mp_sdk_ffi_client_on_app_background(nativePtr),
-      'move SDK client to background',
-    );
-  }
-
-  /// Notify the SDK that the host app returned to foreground.
-  void onAppForeground() {
-    if (_disposed) {
-      throw StateError('SDK client has been disposed');
-    }
-    _checkError(
-      _bindingsInstance.mp_sdk_ffi_client_on_app_foreground(nativePtr),
-      'move SDK client to foreground',
-    );
-    _initialized = true;
-  }
-
-  /// Current native lifecycle state.
-  String get lifecycleState {
-    if (_disposed) {
-      throw StateError('SDK client has been disposed');
-    }
-    final statePtr =
-        _bindingsInstance.mp_sdk_ffi_client_get_lifecycle_state(nativePtr);
-    if (statePtr == nullptr) {
-      throw InternalError('Failed to read SDK lifecycle state');
-    }
+  /// Completes teardown after previously accepted lifecycle operations finish.
+  Future<void> _finishShutdown() async {
+    final ptr = _nativePtr;
     try {
-      return statePtr.cast<Utf8>().toDartString();
+      if (_initialized) {
+        _messagingClient?.dispose();
+        _fileManager?.dispose();
+        _fileClient?.dispose();
+        _authManager?.dispose();
+        await _nativeLifecycle(
+          _bindingsInstance.mp_sdk_ffi_client_shutdown_async,
+          'shut down SDK client',
+        );
+      }
     } finally {
-      _bindingsInstance.mp_sdk_ffi_free_string(statePtr);
+      if (ptr != null) {
+        _bindingsInstance.mp_sdk_ffi_client_free(ptr);
+        _nativePtr = null;
+      }
+      _updateCallback?.close();
+      _updateCallback = null;
+      _updateListener = null;
+      _initialized = false;
+      unawaited(_updatesController.close());
     }
   }
+
+  /// Requests shutdown for callers using the synchronous dispose pattern.
+  void dispose() {
+    unawaited(shutdown().then<void>((_) {}, onError: (Object _, StackTrace __) {}));
+  }
+
+  /// Waits for the host background transition to complete.
+  Future<void> onAppBackground() => _runLifecycle(() async {
+        _checkInitialized();
+        await _nativeLifecycle(
+          _bindingsInstance.mp_sdk_ffi_client_on_app_background_async,
+          'move SDK client to background',
+        );
+      });
+
+  /// Waits for the host foreground transition to complete.
+  Future<void> onAppForeground() => _runLifecycle(() async {
+        _checkInitialized();
+        await _nativeLifecycle(
+          _bindingsInstance.mp_sdk_ffi_client_on_app_foreground_async,
+          'move SDK client to foreground',
+        );
+      });
+
+  /// Reads the current native lifecycle state, including automatic transitions.
+  Future<String> get lifecycleState => _runLifecycle(() async {
+        _checkInitialized();
+        final state = await _nativeLifecycle(
+          _bindingsInstance.mp_sdk_ffi_client_get_lifecycle_state_async,
+          'read SDK lifecycle state',
+        );
+        if (state == null) {
+          throw InternalError('Failed to read SDK lifecycle state');
+        }
+        return state;
+      });
+
+  /// Rejects new lifecycle operations when shutdown has been requested.
+  Future<T> _runLifecycle<T>(Future<T> Function() operation) async {
+    if (_disposed) {
+      throw StateError('SDK client has been disposed');
+    }
+    return _queueLifecycle(operation);
+  }
+
+  /// Preserves submission order for this SDK's lifecycle transitions and reads.
+  Future<T> _queueLifecycle<T>(Future<T> Function() operation) {
+    final result = _lifecycleTail.then((_) => operation());
+    _lifecycleTail =
+        result.then<void>((_) {}, onError: (Object _, StackTrace __) {});
+    return result;
+  }
+
+  /// Submits a lifecycle operation to the native SDK executor.
+  Future<String?> _nativeLifecycle(
+    int Function(Pointer<bindings.SdkClient>, bindings.StringResultCallbackPointer)
+        submit,
+    String operation,
+  ) =>
+      awaitNativeString(
+        _bindingsInstance,
+        (callback) => submit(nativePtr, callback),
+        (code, detail) => _checkError(code, operation, detail),
+      );
 
   /// Store an application-scoped KV value.
   void kvSet(String key, Uint8List value) {
@@ -763,6 +798,11 @@ class SdkClient {
     if (_disposed) {
       throw StateError('SDK client has been disposed');
     }
+    _checkInitialized();
+  }
+
+  /// Validates initialization when executing a previously accepted operation.
+  void _checkInitialized() {
     if (!_initialized) {
       throw const NotInitializedError();
     }
@@ -907,10 +947,10 @@ class SdkClient {
     return bindings;
   }
 
-  void _checkError(int errorCode, String operation) {
+  void _checkError(int errorCode, String operation, [String? completedDetail]) {
     final nativeDetail = errorCode == bindings.SdkError.SDK_ERROR_NONE
         ? null
-        : _takeNativeLastError();
+        : completedDetail ?? _takeNativeLastError();
     String message(String fallback) {
       if (nativeDetail == null || nativeDetail.isEmpty) {
         return fallback;
@@ -1004,6 +1044,7 @@ class SdkClient {
       _bindingsInstance.mp_sdk_ffi_free_string(payloadJsonPtr);
     }
 
+    if (_disposed) return;
     final event = SdkUpdateEvent(kind: kind, payloadJson: payloadJson);
     _updateListener?.call(event);
     if (!_updatesController.isClosed) {

@@ -86,6 +86,20 @@ try {
 }
 ```
 
+Await SDK lifecycle transitions from the host. Read `isReady` for an immediate
+readiness snapshot. Await shutdown before removing the SDK storage directory.
+
+```dart
+await client.initialize();
+try {
+  await client.onAppBackground();
+  final pausedState = await client.lifecycleState;
+  await client.onAppForeground();
+} finally {
+  await client.shutdown();
+}
+```
+
 ### 3. Memory Management
 
 Automatic memory management with proper cleanup:

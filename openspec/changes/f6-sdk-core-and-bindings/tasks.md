@@ -80,6 +80,7 @@
   - 认证和文件属性用例直接等待 SDK 操作。Proptest 保留每项 100 个随机输入及反例缩减。原生绑定源码剩余同步等待集中在 Dart C ABI。 [属性用例回归](../../../docs/bugfix/BugFix-20261129-async-ffi-properties.md)
   - Dart Wire2 凭据构造、推送令牌登记及宿主退出改用完成回调。平台和原始凭据构造复用宿主回调协议。真实 Dart、PostgreSQL 17 和 WebSocket 验证续期、离线出站重放、推送令牌轮换及退出解绑。 [Dart IM 回归](../../../docs/bugfix/BugFix-20261129-dart-async-wire2.md)
   - Dart 认证的登录、令牌恢复、续期、读取状态和退出改用实例执行器及完成回调。真实原生库与 Dart 回环 HTTP 验证同一 isolate 可处理网络请求、会话操作有序、失败后可重试及释放时在途调用完成。 [Dart 认证回归](../../../docs/bugfix/BugFix-20261129-dart-async-auth.md)
+  - Dart SDK 实例初始化、前后台切换、状态读取和关闭改用实例执行器及完成回调。保留 `isReady` 的即时读取，验证并发初始化、按序切换、共享关闭结果及定时硬暂停。 [Dart SDK 生命周期回归](../../../docs/bugfix/BugFix-20261129-dart-async-sdk-lifecycle.md)
 - [x] 3.5 删除 `api_client.rs` 同步 `ureq` 路径与 `ureq` 依赖；验证 `cargo tree -i ureq` 在默认与 `im,p2p` 组合均为空
   - 已将原生文件配置接到异步 Reqwest，实现原生 `HttpClient`。回环验证取消关闭连接、成功配置保留、错误映射与拒绝重定向。 [回归记录](../../../docs/bugfix/BugFix-20261129-file-config-request-cancellation.md)
   - 原生文件详情和 Range 已复用异步传输。回环验证取消和重开续传、异常范围、同文件并发、解密重试。 [回归记录](../../../docs/bugfix/BugFix-20261129-async-file-range-resume.md)

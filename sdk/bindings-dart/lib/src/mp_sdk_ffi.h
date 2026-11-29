@@ -62,15 +62,19 @@ typedef enum {
     CONNECTION_STATE_RECONNECTING = 3,
 } ConnectionState;
 
+// A successful submission invokes completion once. Free a non-null payload
+// with mp_sdk_ffi_free_string. Error completions carry diagnostic text.
+typedef void (*MpSdkStringResultCallback)(int32_t code, char* payload);
+
 // Function declarations
 SdkClient* mp_sdk_ffi_create_client(SdkConfig config);
 void mp_sdk_ffi_client_free(SdkClient* client);
-SdkError mp_sdk_ffi_client_initialize(SdkClient* client);
+SdkError mp_sdk_ffi_client_initialize_async(SdkClient* client, MpSdkStringResultCallback callback);
 bool mp_sdk_ffi_client_is_ready(SdkClient* client);
-void mp_sdk_ffi_client_shutdown(SdkClient* client);
-SdkError mp_sdk_ffi_client_on_app_background(SdkClient* client);
-SdkError mp_sdk_ffi_client_on_app_foreground(SdkClient* client);
-char* mp_sdk_ffi_client_get_lifecycle_state(SdkClient* client);
+SdkError mp_sdk_ffi_client_shutdown_async(SdkClient* client, MpSdkStringResultCallback callback);
+SdkError mp_sdk_ffi_client_on_app_background_async(SdkClient* client, MpSdkStringResultCallback callback);
+SdkError mp_sdk_ffi_client_on_app_foreground_async(SdkClient* client, MpSdkStringResultCallback callback);
+SdkError mp_sdk_ffi_client_get_lifecycle_state_async(SdkClient* client, MpSdkStringResultCallback callback);
 SdkError mp_sdk_ffi_client_kv_set(SdkClient* client, const char* key, const uint8_t* value, size_t value_len);
 SdkError mp_sdk_ffi_client_kv_get(SdkClient* client, const char* key, uint8_t** result, size_t* result_len);
 SdkError mp_sdk_ffi_client_kv_delete(SdkClient* client, const char* key);
@@ -95,10 +99,7 @@ FileManager* mp_sdk_ffi_client_get_file_manager(SdkClient* client);
 // Auth Manager functions
 AuthManager* mp_sdk_ffi_auth_manager_new(const char* api_endpoint);
 void mp_sdk_ffi_auth_manager_free(AuthManager* auth);
-// A successful submission invokes the completion once. Free a non-null payload
-// with mp_sdk_ffi_free_string. Error completions carry diagnostics. Successful
-// get_token carries the token, and is_authenticated carries a JSON boolean.
-typedef void (*MpSdkStringResultCallback)(int32_t code, char* payload);
+// Successful get_token carries the token, and is_authenticated a JSON boolean.
 SdkError mp_sdk_ffi_auth_manager_login_async(AuthManager* auth, const char* username, const char* password, MpSdkStringResultCallback callback);
 SdkError mp_sdk_ffi_auth_manager_login_with_token_async(AuthManager* auth, const char* token, MpSdkStringResultCallback callback);
 SdkError mp_sdk_ffi_auth_manager_logout_async(AuthManager* auth, MpSdkStringResultCallback callback);

@@ -1345,7 +1345,7 @@ pub struct SdkClient {
 
 impl SdkClient {
     /// Returns the executor used by this instance.
-    fn executor(&self) -> &tokio::runtime::Handle {
+    pub(crate) fn executor(&self) -> &tokio::runtime::Handle {
         self.runtime.executor()
     }
 
@@ -1841,6 +1841,13 @@ impl SdkClient {
             .await
             .as_ref()
             .is_some_and(|client| client.is_ready())
+    }
+
+    /// Reads readiness without waiting while the core is being replaced.
+    pub(crate) fn is_ready_snapshot(&self) -> bool {
+        self.inner
+            .try_read()
+            .is_ok_and(|inner| inner.as_ref().is_some_and(core::SdkClient::is_ready))
     }
 
     /// Reports whether the SDK has finished initialization.

@@ -206,35 +206,38 @@ class MpSdkBindings {
       ffi.Void Function(ffi.Pointer<SdkClient>),
       void Function(ffi.Pointer<SdkClient>)>('mp_sdk_ffi_client_free');
 
-  late final mp_sdk_ffi_client_initialize = _library.lookupFunction<
-      ffi.Int32 Function(ffi.Pointer<SdkClient>),
-      int Function(ffi.Pointer<SdkClient>)>('mp_sdk_ffi_client_initialize');
-
   late final mp_sdk_ffi_client_is_ready = _library.lookupFunction<
       ffi.Bool Function(ffi.Pointer<SdkClient>),
       bool Function(ffi.Pointer<SdkClient>)>('mp_sdk_ffi_client_is_ready');
 
-  late final mp_sdk_ffi_client_shutdown = _library.lookupFunction<
-      ffi.Void Function(ffi.Pointer<SdkClient>),
-      void Function(ffi.Pointer<SdkClient>)>('mp_sdk_ffi_client_shutdown');
-
-  late final mp_sdk_ffi_client_on_app_background = _library.lookupFunction<
-      ffi.Int32 Function(ffi.Pointer<SdkClient>),
-      int Function(ffi.Pointer<SdkClient>)>(
-    'mp_sdk_ffi_client_on_app_background',
+  late final mp_sdk_ffi_client_initialize_async = _library.lookupFunction<
+      ffi.Int32 Function(ffi.Pointer<SdkClient>, StringResultCallbackPointer),
+      int Function(ffi.Pointer<SdkClient>, StringResultCallbackPointer)>(
+    'mp_sdk_ffi_client_initialize_async',
   );
 
-  late final mp_sdk_ffi_client_on_app_foreground = _library.lookupFunction<
-      ffi.Int32 Function(ffi.Pointer<SdkClient>),
-      int Function(ffi.Pointer<SdkClient>)>(
-    'mp_sdk_ffi_client_on_app_foreground',
+  late final mp_sdk_ffi_client_shutdown_async = _library.lookupFunction<
+      ffi.Int32 Function(ffi.Pointer<SdkClient>, StringResultCallbackPointer),
+      int Function(ffi.Pointer<SdkClient>, StringResultCallbackPointer)>(
+    'mp_sdk_ffi_client_shutdown_async',
   );
 
-  late final mp_sdk_ffi_client_get_lifecycle_state =
-      _library.lookupFunction<
-          ffi.Pointer<ffi.Char> Function(ffi.Pointer<SdkClient>),
-          ffi.Pointer<ffi.Char> Function(ffi.Pointer<SdkClient>)>(
-    'mp_sdk_ffi_client_get_lifecycle_state',
+  late final mp_sdk_ffi_client_on_app_background_async = _library.lookupFunction<
+      ffi.Int32 Function(ffi.Pointer<SdkClient>, StringResultCallbackPointer),
+      int Function(ffi.Pointer<SdkClient>, StringResultCallbackPointer)>(
+    'mp_sdk_ffi_client_on_app_background_async',
+  );
+
+  late final mp_sdk_ffi_client_on_app_foreground_async = _library.lookupFunction<
+      ffi.Int32 Function(ffi.Pointer<SdkClient>, StringResultCallbackPointer),
+      int Function(ffi.Pointer<SdkClient>, StringResultCallbackPointer)>(
+    'mp_sdk_ffi_client_on_app_foreground_async',
+  );
+
+  late final mp_sdk_ffi_client_get_lifecycle_state_async = _library.lookupFunction<
+      ffi.Int32 Function(ffi.Pointer<SdkClient>, StringResultCallbackPointer),
+      int Function(ffi.Pointer<SdkClient>, StringResultCallbackPointer)>(
+    'mp_sdk_ffi_client_get_lifecycle_state_async',
   );
 
   late final mp_sdk_ffi_client_kv_set = _library.lookupFunction<

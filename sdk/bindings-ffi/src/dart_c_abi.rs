@@ -662,68 +662,84 @@ pub unsafe extern "C" fn mp_sdk_ffi_client_free(client: *mut SdkClient) {
     }
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_client_initialize(client: *mut SdkClient) -> i32 {
+/// Retains the SDK and submits an operation to its executor.
+unsafe fn start_sdk_action<F>(
+    client: *mut SdkClient,
+    callback: Option<StringResultCallback>,
+    action: impl FnOnce(Arc<SdkClient>) -> F,
+) -> i32
+where
+    F: Future<Output = FfiResult<Option<String>>> + Send + 'static,
+{
     clear_last_error();
-    let client = match sdk_client_arc(client) {
-        Ok(value) => value,
-        Err(code) => return code,
+    let (Ok(client), Some(callback)) = (sdk_client_arc(client), callback) else {
+        return SDK_ERROR_INVALID_INPUT;
     };
-
-    futures::executor::block_on(client.initialize())
-        .map(|_| SDK_ERROR_NONE)
-        .unwrap_or_else(map_error)
+    spawn_string_action(client.executor(), callback, action(client.clone()));
+    SDK_ERROR_NONE
 }
 
+/// Starts SDK initialization and posts the result when its components are ready.
+#[no_mangle]
+pub unsafe extern "C" fn mp_sdk_ffi_client_initialize_async(
+    client: *mut SdkClient,
+    callback: Option<StringResultCallback>,
+) -> i32 {
+    start_sdk_action(client, callback, |client| async move {
+        client.initialize().await.map(|_| None)
+    })
+}
+
+/// Reads a nonblocking snapshot for callers displaying SDK readiness.
 #[no_mangle]
 pub unsafe extern "C" fn mp_sdk_ffi_client_is_ready(client: *mut SdkClient) -> bool {
-    sdk_client_arc(client)
-        .map(|client| futures::executor::block_on(client.is_ready()))
-        .unwrap_or(false)
+    sdk_client_arc(client).is_ok_and(|client| client.is_ready_snapshot())
 }
 
+/// Detaches Dart updates and waits for SDK shutdown on the instance executor.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_client_shutdown(client: *mut SdkClient) {
-    if let Ok(client) = sdk_client_arc(client) {
-        let _ = futures::executor::block_on(client.shutdown());
-    }
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_client_on_app_background(client: *mut SdkClient) -> i32 {
-    let client = match sdk_client_arc(client) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-
-    futures::executor::block_on(client.on_app_background())
-        .map(|_| SDK_ERROR_NONE)
-        .unwrap_or_else(map_error)
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_client_on_app_foreground(client: *mut SdkClient) -> i32 {
-    let client = match sdk_client_arc(client) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-
-    futures::executor::block_on(client.on_app_foreground())
-        .map(|_| SDK_ERROR_NONE)
-        .unwrap_or_else(map_error)
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_client_get_lifecycle_state(
+pub unsafe extern "C" fn mp_sdk_ffi_client_shutdown_async(
     client: *mut SdkClient,
-) -> *mut c_char {
-    sdk_client_arc(client)
-        .ok()
-        .and_then(|client| {
-            CString::new(futures::executor::block_on(client.get_lifecycle_state())).ok()
-        })
-        .map(CString::into_raw)
-        .unwrap_or(ptr::null_mut())
+    callback: Option<StringResultCallback>,
+) -> i32 {
+    start_sdk_action(client, callback, |client| async move {
+        // A background escalation can already have dropped the active core.
+        let _ = client.set_update_listener(None).await;
+        client.shutdown().await.map(|_| None)
+    })
+}
+
+/// Starts the background transition and reports its completion.
+#[no_mangle]
+pub unsafe extern "C" fn mp_sdk_ffi_client_on_app_background_async(
+    client: *mut SdkClient,
+    callback: Option<StringResultCallback>,
+) -> i32 {
+    start_sdk_action(client, callback, |client| async move {
+        client.on_app_background().await.map(|_| None)
+    })
+}
+
+/// Starts the foreground transition and reports its completion.
+#[no_mangle]
+pub unsafe extern "C" fn mp_sdk_ffi_client_on_app_foreground_async(
+    client: *mut SdkClient,
+    callback: Option<StringResultCallback>,
+) -> i32 {
+    start_sdk_action(client, callback, |client| async move {
+        client.on_app_foreground().await.map(|_| None)
+    })
+}
+
+/// Reports the native state, including transitions initiated by timers.
+#[no_mangle]
+pub unsafe extern "C" fn mp_sdk_ffi_client_get_lifecycle_state_async(
+    client: *mut SdkClient,
+    callback: Option<StringResultCallback>,
+) -> i32 {
+    start_sdk_action(client, callback, |client| async move {
+        Ok(Some(client.get_lifecycle_state().await))
+    })
 }
 
 #[no_mangle]
