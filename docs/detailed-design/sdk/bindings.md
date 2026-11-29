@@ -424,6 +424,8 @@ F6 3.4 的认证操作通过 `mp_sdk_ffi_auth_manager_*_async` 提交到实例�
 
 队列控制、任务快照、并发限制和缓存管理由完成回调返回。宿主可等待 `pauseTransfer()` 或 `clearCache()`，再读取任务状态或缓存大小。
 
+本地文件准备、缓存查找与下载、文件或媒体租约以及删除变体采用实例完成回调。Dart 的包入口提供缓存查找选项、变体和结果类型。调用者使用完 `getOrPrepareFileJson()` 或媒体返回的租约后，等待 `releaseUsableFile()`。
+
 ## 8. PlatformMediaProcessor 原生实现
 
 接口不变（`probe_capabilities_json` / `process_video_upload_json` / `cancel_media_task`），请求 JSON 即 `MediaTaskRequest`（[搬: media/types.rs]）：`{op, input:{kind:"local_file", local_path}, output:{container, width, height, bitrate_kbps}, options:{quality}}`；返回 `{task_id, status, output_path, width, height, duration_ms, size}`。进度通过 SDK 传入的 `task_id` 用 `ProgressListener` 回报。

@@ -2401,68 +2401,55 @@ pub unsafe extern "C" fn mp_sdk_ffi_file_manager_enqueue_download_file_to_path_j
     })
 }
 
+/// Prepares a local cache entry from a copy of the supplied bytes.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_file_manager_prepare_local_file_from_bytes_json(
+pub unsafe extern "C" fn mp_sdk_ffi_file_manager_prepare_local_file_from_bytes_json_async(
     manager: *mut FileManager,
     file_data: *const u8,
     data_len: usize,
     filename: *const c_char,
     mime_type: *const c_char,
-    result: *mut *mut c_char,
+    callback: Option<StringResultCallback>,
 ) -> i32 {
-    if file_data.is_null() {
+    clear_last_error();
+    let Ok(filename) = cstr_to_string(filename) else {
         return SDK_ERROR_INVALID_INPUT;
-    }
-    let manager = match file_manager_arc(manager) {
-        Ok(value) => value,
-        Err(code) => return code,
     };
-    let filename = match cstr_to_string(filename) {
-        Ok(value) => value,
-        Err(code) => return code,
+    let Ok(mime_type) = cstr_to_optional_string(mime_type) else {
+        return SDK_ERROR_INVALID_INPUT;
     };
-    let mime_type = match cstr_to_optional_string(mime_type) {
-        Ok(value) => value,
-        Err(code) => return code,
+    let Ok(data) = copy_input_bytes(file_data, data_len) else {
+        return SDK_ERROR_INVALID_INPUT;
     };
-    let data = slice::from_raw_parts(file_data, data_len).to_vec();
-
-    match futures::executor::block_on(
-        manager.prepare_local_file_from_bytes_json(data, filename, mime_type),
-    ) {
-        Ok(value) => write_c_string(value, result),
-        Err(error) => map_error(error),
-    }
+    start_file_manager_action(manager, callback, |manager| async move {
+        manager
+            .prepare_local_file_from_bytes_json(data, filename, mime_type)
+            .await
+            .map(Some)
+    })
 }
 
+/// Uploads a cache entry using the requested upload options.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_file_manager_upload_cached_file_json(
+pub unsafe extern "C" fn mp_sdk_ffi_file_manager_upload_cached_file_json_async(
     manager: *mut FileManager,
     local_file_id: *const c_char,
     options_json: *const c_char,
-    result: *mut *mut c_char,
+    callback: Option<StringResultCallback>,
 ) -> i32 {
-    let manager = match file_manager_arc(manager) {
-        Ok(value) => value,
-        Err(code) => return code,
+    clear_last_error();
+    let Ok(local_file_id) = cstr_to_string(local_file_id) else {
+        return SDK_ERROR_INVALID_INPUT;
     };
-    let local_file_id = match cstr_to_string(local_file_id) {
-        Ok(value) => value,
-        Err(code) => return code,
+    let Ok(options_json) = cstr_to_optional_string(options_json) else {
+        return SDK_ERROR_INVALID_INPUT;
     };
-    let options_json = match cstr_to_optional_string(options_json) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-
-    match futures::executor::block_on(manager.upload_cached_file_json(
-        local_file_id,
-        options_json,
-        None,
-    )) {
-        Ok(value) => write_c_string(value, result),
-        Err(error) => map_error(error),
-    }
+    start_file_manager_action(manager, callback, |manager| async move {
+        manager
+            .upload_cached_file_json(local_file_id, options_json, None)
+            .await
+            .map(Some)
+    })
 }
 
 #[no_mangle]
@@ -2897,217 +2884,178 @@ pub unsafe extern "C" fn mp_sdk_ffi_file_manager_media_composition_capabilities_
     write_c_string(manager.media_composition_capabilities_json(), result)
 }
 
+/// Returns the indexed state of a cached media asset.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_file_manager_probe_cached_media_json(
+pub unsafe extern "C" fn mp_sdk_ffi_file_manager_probe_cached_media_json_async(
     manager: *mut FileManager,
     file_id: *const c_char,
-    result: *mut *mut c_char,
+    callback: Option<StringResultCallback>,
 ) -> i32 {
-    let manager = match file_manager_arc(manager) {
-        Ok(value) => value,
-        Err(code) => return code,
+    clear_last_error();
+    let Ok(file_id) = cstr_to_string(file_id) else {
+        return SDK_ERROR_INVALID_INPUT;
     };
-    let file_id = match cstr_to_string(file_id) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-    match futures::executor::block_on(manager.probe_cached_media_json(file_id)) {
-        Ok(value) => write_c_string(value, result),
-        Err(error) => map_error(error),
-    }
+    start_file_manager_action(manager, callback, |manager| async move {
+        manager.probe_cached_media_json(file_id).await.map(Some)
+    })
 }
 
+/// Reports whether the selected file variant is available in cache.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_file_manager_probe_cached_file_json(
+pub unsafe extern "C" fn mp_sdk_ffi_file_manager_probe_cached_file_json_async(
     manager: *mut FileManager,
     file_id: *const c_char,
     variant_json: *const c_char,
-    result: *mut *mut c_char,
+    callback: Option<StringResultCallback>,
 ) -> i32 {
-    let manager = match file_manager_arc(manager) {
-        Ok(value) => value,
-        Err(code) => return code,
+    clear_last_error();
+    let Ok(file_id) = cstr_to_string(file_id) else {
+        return SDK_ERROR_INVALID_INPUT;
     };
-    let file_id = match cstr_to_string(file_id) {
-        Ok(value) => value,
-        Err(code) => return code,
+    let Ok(variant_json) = cstr_to_optional_string(variant_json) else {
+        return SDK_ERROR_INVALID_INPUT;
     };
-    let variant_json = match cstr_to_optional_string(variant_json) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-    match futures::executor::block_on(manager.probe_cached_file_json(file_id, variant_json)) {
-        Ok(value) => write_c_string(value, result),
-        Err(error) => map_error(error),
-    }
+    start_file_manager_action(manager, callback, |manager| async move {
+        manager
+            .probe_cached_file_json(file_id, variant_json)
+            .await
+            .map(Some)
+    })
 }
 
+/// Obtains the original file from the cache or origin.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_file_manager_get_or_download_cached_file_json(
+pub unsafe extern "C" fn mp_sdk_ffi_file_manager_get_or_download_cached_file_json_async(
     manager: *mut FileManager,
     file_id: *const c_char,
     options_json: *const c_char,
-    result: *mut *mut c_char,
+    callback: Option<StringResultCallback>,
 ) -> i32 {
-    let manager = match file_manager_arc(manager) {
-        Ok(value) => value,
-        Err(code) => return code,
+    clear_last_error();
+    let Ok(file_id) = cstr_to_string(file_id) else {
+        return SDK_ERROR_INVALID_INPUT;
     };
-    let file_id = match cstr_to_string(file_id) {
-        Ok(value) => value,
-        Err(code) => return code,
+    let Ok(options_json) = cstr_to_optional_string(options_json) else {
+        return SDK_ERROR_INVALID_INPUT;
     };
-    let options_json = match cstr_to_optional_string(options_json) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-    match futures::executor::block_on(manager.get_or_download_cached_file_json(
-        file_id,
-        options_json,
-        None,
-    )) {
-        Ok(value) => write_c_string(value, result),
-        Err(error) => map_error(error),
-    }
+    start_file_manager_action(manager, callback, |manager| async move {
+        manager
+            .get_or_download_cached_file_json(file_id, options_json, None)
+            .await
+            .map(Some)
+    })
 }
 
+/// Obtains or creates a cached file variant.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_file_manager_get_or_download_cached_variant_json(
+pub unsafe extern "C" fn mp_sdk_ffi_file_manager_get_or_download_cached_variant_json_async(
     manager: *mut FileManager,
     file_id: *const c_char,
     variant_json: *const c_char,
     options_json: *const c_char,
-    result: *mut *mut c_char,
+    callback: Option<StringResultCallback>,
 ) -> i32 {
-    let manager = match file_manager_arc(manager) {
-        Ok(value) => value,
-        Err(code) => return code,
+    clear_last_error();
+    let Ok(file_id) = cstr_to_string(file_id) else {
+        return SDK_ERROR_INVALID_INPUT;
     };
-    let file_id = match cstr_to_string(file_id) {
-        Ok(value) => value,
-        Err(code) => return code,
+    let Ok(variant_json) = cstr_to_string(variant_json) else {
+        return SDK_ERROR_INVALID_INPUT;
     };
-    let variant_json = match cstr_to_string(variant_json) {
-        Ok(value) => value,
-        Err(code) => return code,
+    let Ok(options_json) = cstr_to_optional_string(options_json) else {
+        return SDK_ERROR_INVALID_INPUT;
     };
-    let options_json = match cstr_to_optional_string(options_json) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-    match futures::executor::block_on(manager.get_or_download_cached_variant_json(
-        file_id,
-        variant_json,
-        options_json,
-        None,
-    )) {
-        Ok(value) => write_c_string(value, result),
-        Err(error) => map_error(error),
-    }
+    start_file_manager_action(manager, callback, |manager| async move {
+        manager
+            .get_or_download_cached_variant_json(file_id, variant_json, options_json, None)
+            .await
+            .map(Some)
+    })
 }
 
+/// Prepares a usable file and returns its native lease.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_file_manager_get_or_prepare_file_json(
+pub unsafe extern "C" fn mp_sdk_ffi_file_manager_get_or_prepare_file_json_async(
     manager: *mut FileManager,
     file_id: *const c_char,
     options_json: *const c_char,
-    result: *mut *mut c_char,
+    callback: Option<StringResultCallback>,
 ) -> i32 {
-    let manager = match file_manager_arc(manager) {
-        Ok(value) => value,
-        Err(code) => return code,
+    clear_last_error();
+    let Ok(file_id) = cstr_to_string(file_id) else {
+        return SDK_ERROR_INVALID_INPUT;
     };
-    let file_id = match cstr_to_string(file_id) {
-        Ok(value) => value,
-        Err(code) => return code,
+    let Ok(options_json) = cstr_to_optional_string(options_json) else {
+        return SDK_ERROR_INVALID_INPUT;
     };
-    let options_json = match cstr_to_optional_string(options_json) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-
-    match futures::executor::block_on(manager.get_or_prepare_file_json(file_id, options_json, None))
-    {
-        Ok(value) => write_c_string(value, result),
-        Err(error) => map_error(error),
-    }
+    start_file_manager_action(manager, callback, |manager| async move {
+        manager
+            .get_or_prepare_file_json(file_id, options_json, None)
+            .await
+            .map(Some)
+    })
 }
 
+/// Prepares the requested media sections and returns their leases.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_file_manager_get_or_prepare_media_json(
+pub unsafe extern "C" fn mp_sdk_ffi_file_manager_get_or_prepare_media_json_async(
     manager: *mut FileManager,
     file_id: *const c_char,
     options_json: *const c_char,
-    result: *mut *mut c_char,
+    callback: Option<StringResultCallback>,
 ) -> i32 {
-    let manager = match file_manager_arc(manager) {
-        Ok(value) => value,
-        Err(code) => return code,
+    clear_last_error();
+    let Ok(file_id) = cstr_to_string(file_id) else {
+        return SDK_ERROR_INVALID_INPUT;
     };
-    let file_id = match cstr_to_string(file_id) {
-        Ok(value) => value,
-        Err(code) => return code,
+    let Ok(options_json) = cstr_to_optional_string(options_json) else {
+        return SDK_ERROR_INVALID_INPUT;
     };
-    let options_json = match cstr_to_optional_string(options_json) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-
-    match futures::executor::block_on(manager.get_or_prepare_media_json(
-        file_id,
-        options_json,
-        None,
-    )) {
-        Ok(value) => write_c_string(value, result),
-        Err(error) => map_error(error),
-    }
+    start_file_manager_action(manager, callback, |manager| async move {
+        manager
+            .get_or_prepare_media_json(file_id, options_json, None)
+            .await
+            .map(Some)
+    })
 }
 
+/// Persists the requested media preparation task.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_file_manager_enqueue_get_or_prepare_media_json(
+pub unsafe extern "C" fn mp_sdk_ffi_file_manager_enqueue_get_or_prepare_media_json_async(
     manager: *mut FileManager,
     file_id: *const c_char,
     options_json: *const c_char,
-    result: *mut *mut c_char,
+    callback: Option<StringResultCallback>,
 ) -> i32 {
-    let manager = match file_manager_arc(manager) {
-        Ok(value) => value,
-        Err(code) => return code,
+    clear_last_error();
+    let Ok(file_id) = cstr_to_string(file_id) else {
+        return SDK_ERROR_INVALID_INPUT;
     };
-    let file_id = match cstr_to_string(file_id) {
-        Ok(value) => value,
-        Err(code) => return code,
+    let Ok(options_json) = cstr_to_optional_string(options_json) else {
+        return SDK_ERROR_INVALID_INPUT;
     };
-    let options_json = match cstr_to_optional_string(options_json) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-
-    match futures::executor::block_on(
-        manager.enqueue_get_or_prepare_media_json(file_id, options_json),
-    ) {
-        Ok(value) => write_c_string(value, result),
-        Err(error) => map_error(error),
-    }
+    start_file_manager_action(manager, callback, |manager| async move {
+        manager
+            .enqueue_get_or_prepare_media_json(file_id, options_json)
+            .await
+            .map(Some)
+    })
 }
 
+/// Releases the named native lease after use.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_file_manager_release_usable_file(
+pub unsafe extern "C" fn mp_sdk_ffi_file_manager_release_usable_file_async(
     manager: *mut FileManager,
     handle_id: *const c_char,
+    callback: Option<StringResultCallback>,
 ) -> i32 {
-    let manager = match file_manager_arc(manager) {
-        Ok(value) => value,
-        Err(code) => return code,
+    clear_last_error();
+    let Ok(handle_id) = cstr_to_string(handle_id) else {
+        return SDK_ERROR_INVALID_INPUT;
     };
-    let handle_id = match cstr_to_string(handle_id) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-
-    futures::executor::block_on(manager.release_usable_file(handle_id))
-        .map(|_| SDK_ERROR_NONE)
-        .unwrap_or_else(map_error)
+    start_file_manager_action(manager, callback, |manager| async move {
+        manager.release_usable_file(handle_id).await.map(|_| None)
+    })
 }
 
 #[no_mangle]
@@ -3242,62 +3190,57 @@ pub unsafe extern "C" fn mp_sdk_ffi_file_manager_enqueue_prepare_and_upload_vide
     }
 }
 
+/// Removes the requested variant from the cache.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_file_manager_remove_cached_variant_json(
+pub unsafe extern "C" fn mp_sdk_ffi_file_manager_remove_cached_variant_json_async(
     manager: *mut FileManager,
     file_id: *const c_char,
     variant_json: *const c_char,
+    callback: Option<StringResultCallback>,
 ) -> i32 {
-    let manager = match file_manager_arc(manager) {
-        Ok(value) => value,
-        Err(code) => return code,
+    clear_last_error();
+    let Ok(file_id) = cstr_to_string(file_id) else {
+        return SDK_ERROR_INVALID_INPUT;
     };
-    let file_id = match cstr_to_string(file_id) {
-        Ok(value) => value,
-        Err(code) => return code,
+    let Ok(variant_json) = cstr_to_string(variant_json) else {
+        return SDK_ERROR_INVALID_INPUT;
     };
-    let variant_json = match cstr_to_string(variant_json) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-    match futures::executor::block_on(manager.remove_cached_variant_json(file_id, variant_json)) {
-        Ok(()) => SDK_ERROR_NONE,
-        Err(error) => map_error(error),
-    }
+    start_file_manager_action(manager, callback, |manager| async move {
+        manager
+            .remove_cached_variant_json(file_id, variant_json)
+            .await
+            .map(|_| None)
+    })
 }
 
+/// Removes all locally cached variants of the file.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_file_manager_remove_cached_file_family(
+pub unsafe extern "C" fn mp_sdk_ffi_file_manager_remove_cached_file_family_async(
     manager: *mut FileManager,
     file_id: *const c_char,
+    callback: Option<StringResultCallback>,
 ) -> i32 {
-    let manager = match file_manager_arc(manager) {
-        Ok(value) => value,
-        Err(code) => return code,
+    clear_last_error();
+    let Ok(file_id) = cstr_to_string(file_id) else {
+        return SDK_ERROR_INVALID_INPUT;
     };
-    let file_id = match cstr_to_string(file_id) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-    match futures::executor::block_on(manager.remove_cached_file_family(file_id)) {
-        Ok(()) => SDK_ERROR_NONE,
-        Err(error) => map_error(error),
-    }
+    start_file_manager_action(manager, callback, |manager| async move {
+        manager
+            .remove_cached_file_family(file_id)
+            .await
+            .map(|_| None)
+    })
 }
 
+/// Reconciles the native cache and returns the repair counts.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_file_manager_reconcile_cache_index_json(
+pub unsafe extern "C" fn mp_sdk_ffi_file_manager_reconcile_cache_index_json_async(
     manager: *mut FileManager,
-    result: *mut *mut c_char,
+    callback: Option<StringResultCallback>,
 ) -> i32 {
-    let manager = match file_manager_arc(manager) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-    match futures::executor::block_on(manager.reconcile_cache_index_json()) {
-        Ok(value) => write_c_string(value, result),
-        Err(error) => map_error(error),
-    }
+    start_file_manager_action(manager, callback, |manager| async move {
+        manager.reconcile_cache_index_json().await.map(Some)
+    })
 }
 
 #[no_mangle]

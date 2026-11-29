@@ -802,39 +802,27 @@ class FileManager {
     return _decodeTransferTask(task);
   }
 
+  /// Prepares a file cache entry from a snapshot of the supplied bytes.
   Future<String> prepareLocalFileFromBytesJson(
     Uint8List fileData,
     String filename, {
     String? mimeType,
   }) async {
-    _checkDisposed();
-    final filenamePtr = filename.toNativeUtf8();
-    final mimeTypePtr = _nullableStringToNative(mimeType);
-    final resultPtr = malloc<ffi.Pointer<ffi.Char>>();
-    final dataPtr = malloc<ffi.Uint8>(fileData.length);
-    dataPtr.asTypedList(fileData.length).setAll(0, fileData);
-
-    try {
-      if (_nativePtr == null) await ready;
-      final result = _bindings
-          .mp_sdk_ffi_file_manager_prepare_local_file_from_bytes_json(
-        nativePtr,
-        dataPtr,
-        fileData.length,
-        filenamePtr.cast(),
-        mimeTypePtr,
-        resultPtr,
-      );
-      _checkError(result);
-      return _readCString(resultPtr.value);
-    } finally {
-      malloc.free(filenamePtr);
-      if (mimeTypePtr != ffi.nullptr) {
-        malloc.free(mimeTypePtr);
-      }
-      malloc.free(dataPtr);
-      malloc.free(resultPtr);
-    }
+    final data = _snapshotForInitialization(fileData);
+    final mime = mimeType?.trim();
+    final result = await _nativeStringRequest(
+      (manager, callback) => _submitFileBuffer(data, filename,
+          (dataPtr, length, filenamePtr) {
+        return _submitOptionalFileString(
+          mime == null || mime.isEmpty ? null : mime,
+          (mimePtr) => _bindings
+              .mp_sdk_ffi_file_manager_prepare_local_file_from_bytes_json_async(
+            manager, dataPtr, length, filenamePtr, mimePtr, callback,
+          ),
+        );
+      }),
+    );
+    return _requireNativeString(result);
   }
 
   Future<String> uploadCachedFileJson(
@@ -844,7 +832,7 @@ class FileManager {
     return _cacheStringCommand(
       localFileId,
       optionsJson,
-      _bindings.mp_sdk_ffi_file_manager_upload_cached_file_json,
+      _bindings.mp_sdk_ffi_file_manager_upload_cached_file_json_async,
     );
   }
 
@@ -1191,8 +1179,11 @@ class FileManager {
     }
   }
 
-  Future<String> probeCachedMediaJson(String fileId) => _stringCommand(
-      fileId, _bindings.mp_sdk_ffi_file_manager_probe_cached_media_json);
+  /// Reads the cached media metadata snapshot.
+  Future<String> probeCachedMediaJson(String fileId) async =>
+      _requireNativeString(await _nativeIdRequest(
+        fileId, _bindings.mp_sdk_ffi_file_manager_probe_cached_media_json_async,
+      ));
 
   Future<CachedFileHandle?> probeCachedFile(
     String fileId, {
@@ -1201,7 +1192,7 @@ class FileManager {
     final jsonText = await _cacheStringCommand(
       fileId,
       variant?.toJsonString(),
-      _bindings.mp_sdk_ffi_file_manager_probe_cached_file_json,
+      _bindings.mp_sdk_ffi_file_manager_probe_cached_file_json_async,
     );
     if (jsonText.trim() == 'null') {
       return null;
@@ -1218,43 +1209,34 @@ class FileManager {
     final jsonText = await _cacheStringCommand(
       fileId,
       options.toJsonString(),
-      _bindings.mp_sdk_ffi_file_manager_get_or_download_cached_file_json,
+      _bindings.mp_sdk_ffi_file_manager_get_or_download_cached_file_json_async,
     );
     return CachedFileHandle.fromJson(
       jsonDecode(jsonText) as Map<String, dynamic>,
     );
   }
 
+  /// Obtains a cached or newly prepared file variant.
   Future<CachedFileHandle> getOrDownloadCachedVariant(
     String fileId,
     FileVariantSpec variant, {
     FileCacheLookupOptions options = const FileCacheLookupOptions(),
   }) async {
-    _checkDisposed();
-    final fileIdPtr = fileId.toNativeUtf8();
-    final variantPtr = variant.toJsonString().toNativeUtf8();
-    final optionsPtr = options.toJsonString().toNativeUtf8();
-    final resultPtr = malloc<ffi.Pointer<ffi.Char>>();
-    try {
-      if (_nativePtr == null) await ready;
-      final result = _bindings
-          .mp_sdk_ffi_file_manager_get_or_download_cached_variant_json(
-        nativePtr,
-        fileIdPtr.cast(),
-        variantPtr.cast(),
-        optionsPtr.cast(),
-        resultPtr,
-      );
-      _checkError(result);
-      return CachedFileHandle.fromJson(
-        jsonDecode(_readCString(resultPtr.value)) as Map<String, dynamic>,
-      );
-    } finally {
-      malloc.free(fileIdPtr);
-      malloc.free(variantPtr);
-      malloc.free(optionsPtr);
-      malloc.free(resultPtr);
-    }
+    final result = await _nativeStringRequest(
+      (manager, callback) => _submitFileString(fileId, (fileIdPtr) {
+        return _submitFileString(variant.toJsonString(), (variantPtr) {
+          return _submitFileString(options.toJsonString(), (optionsPtr) {
+            return _bindings
+                .mp_sdk_ffi_file_manager_get_or_download_cached_variant_json_async(
+              manager, fileIdPtr, variantPtr, optionsPtr, callback,
+            );
+          });
+        });
+      }),
+    );
+    return CachedFileHandle.fromJson(
+      jsonDecode(_requireNativeString(result)) as Map<String, dynamic>,
+    );
   }
 
   Future<String> getOrPrepareFileJson(
@@ -1265,7 +1247,7 @@ class FileManager {
     return _cacheStringCommand(
       fileId,
       optionsJson,
-      _bindings.mp_sdk_ffi_file_manager_get_or_prepare_file_json,
+      _bindings.mp_sdk_ffi_file_manager_get_or_prepare_file_json_async,
     );
   }
 
@@ -1277,14 +1259,15 @@ class FileManager {
     return _cacheStringCommand(
       fileId,
       optionsJson,
-      _bindings.mp_sdk_ffi_file_manager_get_or_prepare_media_json,
+      _bindings.mp_sdk_ffi_file_manager_get_or_prepare_media_json_async,
     );
   }
 
-  Future<void> releaseUsableFile(String handleId) => _taskCommand(
-        handleId,
-        _bindings.mp_sdk_ffi_file_manager_release_usable_file,
-      );
+  /// Releases the native lease for an opened usable file.
+  Future<void> releaseUsableFile(String handleId) async {
+    await _nativeIdRequest(
+        handleId, _bindings.mp_sdk_ffi_file_manager_release_usable_file_async);
+  }
 
   Future<String> prepareAndUploadVideoWithCoverJson(
     String videoLocalFileId,
@@ -1348,50 +1331,36 @@ class FileManager {
     }
   }
 
+  /// Removes one cached variant.
   Future<void> removeCachedVariant(
     String fileId,
     FileVariantSpec variant,
   ) async {
-    _checkDisposed();
-    final fileIdPtr = fileId.toNativeUtf8();
-    final variantPtr = variant.toJsonString().toNativeUtf8();
-    try {
-      if (_nativePtr == null) await ready;
-      _checkError(
-        _bindings.mp_sdk_ffi_file_manager_remove_cached_variant_json(
-          nativePtr,
-          fileIdPtr.cast(),
-          variantPtr.cast(),
-        ),
-      );
-    } finally {
-      malloc.free(fileIdPtr);
-      malloc.free(variantPtr);
-    }
+    await _nativeStringRequest(
+      (manager, callback) => _submitFileString(fileId, (fileIdPtr) {
+        return _submitFileString(variant.toJsonString(), (variantPtr) {
+          return _bindings.mp_sdk_ffi_file_manager_remove_cached_variant_json_async(
+            manager, fileIdPtr, variantPtr, callback,
+          );
+        });
+      }),
+    );
   }
 
-  Future<void> removeCachedFileFamily(String fileId) => _taskCommand(
-        fileId,
-        _bindings.mp_sdk_ffi_file_manager_remove_cached_file_family,
-      );
+  /// Removes all cached variants of the given source file.
+  Future<void> removeCachedFileFamily(String fileId) async {
+    await _nativeIdRequest(
+      fileId, _bindings.mp_sdk_ffi_file_manager_remove_cached_file_family_async,
+    );
+  }
 
+  /// Reconciles the native index against files on disk.
   Future<FileCacheReconcileReport> reconcileCacheIndex() async {
-    _checkDisposed();
-    final resultPtr = malloc<ffi.Pointer<ffi.Char>>();
-    try {
-      if (_nativePtr == null) await ready;
-      final result =
-          _bindings.mp_sdk_ffi_file_manager_reconcile_cache_index_json(
-        nativePtr,
-        resultPtr,
-      );
-      _checkError(result);
-      return FileCacheReconcileReport.fromJson(
-        jsonDecode(_readCString(resultPtr.value)) as Map<String, dynamic>,
-      );
-    } finally {
-      malloc.free(resultPtr);
-    }
+    final report = await _nativeStringRequest(
+        _bindings.mp_sdk_ffi_file_manager_reconcile_cache_index_json_async);
+    return FileCacheReconcileReport.fromJson(
+      jsonDecode(_requireNativeString(report)) as Map<String, dynamic>,
+    );
   }
 
   Future<String> decodeCachedWebmFirstFramePng(String fileId) => _stringCommand(
@@ -1564,34 +1533,29 @@ class FileManager {
     }
   }
 
+  /// Submits a cache request with optional JSON and requires its text result.
   Future<String> _cacheStringCommand(
     String fileId,
     String? payloadJson,
-    int Function(
-      ffi.Pointer<ffi_bindings.FileManager>,
-      ffi.Pointer<ffi.Char>,
-      ffi.Pointer<ffi.Char>,
-      ffi.Pointer<ffi.Pointer<ffi.Char>>,
-    )
-        command,
+    int Function(ffi.Pointer<ffi_bindings.FileManager>, ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Char>, ffi_bindings.StringResultCallbackPointer)
+        submit,
   ) async {
-    _checkDisposed();
-    final fileIdPtr = fileId.toNativeUtf8();
-    final payloadPtr = payloadJson == null
-        ? ffi.nullptr
-        : payloadJson.toNativeUtf8().cast<ffi.Char>();
-    final resultPtr = malloc<ffi.Pointer<ffi.Char>>();
-    try {
-      if (_nativePtr == null) await ready;
-      _checkError(command(nativePtr, fileIdPtr.cast(), payloadPtr, resultPtr));
-      return _readCString(resultPtr.value);
-    } finally {
-      malloc.free(fileIdPtr);
-      if (payloadPtr != ffi.nullptr) {
-        malloc.free(payloadPtr);
-      }
-      malloc.free(resultPtr);
+    return _requireNativeString(await _nativeStringRequest(
+      (manager, callback) => _submitFileString(fileId, (fileIdPtr) {
+        return _submitOptionalFileString(
+          payloadJson, (payloadPtr) => submit(manager, fileIdPtr, payloadPtr, callback),
+        );
+      }),
+    ));
+  }
+
+  /// Unwraps a successful text completion required by this operation.
+  static String _requireNativeString(String? payload) {
+    if (payload == null) {
+      throw FileOperationError('Native string result was not returned');
     }
+    return payload;
   }
 
   ffi.Pointer<ffi.Char> _nullableStringToNative(String? value) {
@@ -1659,6 +1623,11 @@ int _submitFileString(String value, int Function(ffi.Pointer<ffi.Char>) submit) 
     malloc.free(ptr);
   }
 }
+
+/// Submits an optional C string as a copied UTF-8 value or a null pointer.
+int _submitOptionalFileString(
+    String? value, int Function(ffi.Pointer<ffi.Char>) submit) =>
+    value == null ? submit(ffi.nullptr) : _submitFileString(value, submit);
 
 /// Holds an upload buffer only while the native bridge is copying it.
 int _submitFileBuffer(

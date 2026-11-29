@@ -165,6 +165,16 @@ await manager.clearCache();
 final remainingCacheBytes = await manager.getCacheSize();
 ```
 
+Cache queries and variant requests can be awaited through the package API.
+
+```dart
+final cached = await manager.getOrDownloadCachedVariant(
+  fileId,
+  const FileVariantSpec.original(),
+);
+print(cached.localPath);
+```
+
 ### 3. Memory Management
 
 Automatic memory management with proper cleanup:

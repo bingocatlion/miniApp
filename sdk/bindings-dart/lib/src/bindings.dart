@@ -716,7 +716,7 @@ class MpSdkBindings {
             StringResultCallbackPointer,
           )>('mp_sdk_ffi_file_manager_enqueue_download_file_to_path_json_async');
 
-  late final mp_sdk_ffi_file_manager_prepare_local_file_from_bytes_json =
+  late final mp_sdk_ffi_file_manager_prepare_local_file_from_bytes_json_async =
       _library.lookupFunction<
           ffi.Int32 Function(
             ffi.Pointer<FileManager>,
@@ -724,7 +724,7 @@ class MpSdkBindings {
             ffi.Size,
             ffi.Pointer<ffi.Char>,
             ffi.Pointer<ffi.Char>,
-            ffi.Pointer<ffi.Pointer<ffi.Char>>,
+            StringResultCallbackPointer,
           ),
           int Function(
             ffi.Pointer<FileManager>,
@@ -732,23 +732,11 @@ class MpSdkBindings {
             int,
             ffi.Pointer<ffi.Char>,
             ffi.Pointer<ffi.Char>,
-            ffi.Pointer<ffi.Pointer<ffi.Char>>,
-          )>('mp_sdk_ffi_file_manager_prepare_local_file_from_bytes_json');
+            StringResultCallbackPointer,
+          )>('mp_sdk_ffi_file_manager_prepare_local_file_from_bytes_json_async');
 
-  late final mp_sdk_ffi_file_manager_upload_cached_file_json =
-      _library.lookupFunction<
-          ffi.Int32 Function(
-            ffi.Pointer<FileManager>,
-            ffi.Pointer<ffi.Char>,
-            ffi.Pointer<ffi.Char>,
-            ffi.Pointer<ffi.Pointer<ffi.Char>>,
-          ),
-          int Function(
-            ffi.Pointer<FileManager>,
-            ffi.Pointer<ffi.Char>,
-            ffi.Pointer<ffi.Char>,
-            ffi.Pointer<ffi.Pointer<ffi.Char>>,
-          )>('mp_sdk_ffi_file_manager_upload_cached_file_json');
+  late final mp_sdk_ffi_file_manager_upload_cached_file_json_async =
+      _fileManagerStringPairAsync('mp_sdk_ffi_file_manager_upload_cached_file_json_async');
 
   late final mp_sdk_ffi_file_manager_prepare_and_upload_file_from_bytes_json =
       _library.lookupFunction<
@@ -881,92 +869,40 @@ class MpSdkBindings {
     'mp_sdk_ffi_file_manager_media_composition_capabilities_json',
   );
 
-  late final mp_sdk_ffi_file_manager_probe_cached_media_json =
-      _fileManagerStringResultFn(
-    'mp_sdk_ffi_file_manager_probe_cached_media_json',
-  );
+  late final mp_sdk_ffi_file_manager_probe_cached_media_json_async =
+      _fileManagerStringArgumentAsync('mp_sdk_ffi_file_manager_probe_cached_media_json_async');
 
-  late final mp_sdk_ffi_file_manager_probe_cached_file_json =
-      _library.lookupFunction<
-          ffi.Int32 Function(
-            ffi.Pointer<FileManager>,
-            ffi.Pointer<ffi.Char>,
-            ffi.Pointer<ffi.Char>,
-            ffi.Pointer<ffi.Pointer<ffi.Char>>,
-          ),
-          int Function(
-            ffi.Pointer<FileManager>,
-            ffi.Pointer<ffi.Char>,
-            ffi.Pointer<ffi.Char>,
-            ffi.Pointer<ffi.Pointer<ffi.Char>>,
-          )>('mp_sdk_ffi_file_manager_probe_cached_file_json');
+  late final mp_sdk_ffi_file_manager_probe_cached_file_json_async =
+      _fileManagerStringPairAsync('mp_sdk_ffi_file_manager_probe_cached_file_json_async');
 
-  late final mp_sdk_ffi_file_manager_get_or_download_cached_file_json =
-      _library.lookupFunction<
-          ffi.Int32 Function(
-            ffi.Pointer<FileManager>,
-            ffi.Pointer<ffi.Char>,
-            ffi.Pointer<ffi.Char>,
-            ffi.Pointer<ffi.Pointer<ffi.Char>>,
-          ),
-          int Function(
-            ffi.Pointer<FileManager>,
-            ffi.Pointer<ffi.Char>,
-            ffi.Pointer<ffi.Char>,
-            ffi.Pointer<ffi.Pointer<ffi.Char>>,
-          )>('mp_sdk_ffi_file_manager_get_or_download_cached_file_json');
+  late final mp_sdk_ffi_file_manager_get_or_download_cached_file_json_async =
+      _fileManagerStringPairAsync('mp_sdk_ffi_file_manager_get_or_download_cached_file_json_async');
 
-  late final mp_sdk_ffi_file_manager_get_or_download_cached_variant_json =
+  late final mp_sdk_ffi_file_manager_get_or_download_cached_variant_json_async =
       _library.lookupFunction<
           ffi.Int32 Function(
             ffi.Pointer<FileManager>,
             ffi.Pointer<ffi.Char>,
             ffi.Pointer<ffi.Char>,
             ffi.Pointer<ffi.Char>,
-            ffi.Pointer<ffi.Pointer<ffi.Char>>,
+            StringResultCallbackPointer,
           ),
           int Function(
             ffi.Pointer<FileManager>,
             ffi.Pointer<ffi.Char>,
             ffi.Pointer<ffi.Char>,
             ffi.Pointer<ffi.Char>,
-            ffi.Pointer<ffi.Pointer<ffi.Char>>,
-          )>('mp_sdk_ffi_file_manager_get_or_download_cached_variant_json');
+            StringResultCallbackPointer,
+          )>('mp_sdk_ffi_file_manager_get_or_download_cached_variant_json_async');
 
-  late final mp_sdk_ffi_file_manager_get_or_prepare_file_json =
-      _library.lookupFunction<
-          ffi.Int32 Function(
-            ffi.Pointer<FileManager>,
-            ffi.Pointer<ffi.Char>,
-            ffi.Pointer<ffi.Char>,
-            ffi.Pointer<ffi.Pointer<ffi.Char>>,
-          ),
-          int Function(
-            ffi.Pointer<FileManager>,
-            ffi.Pointer<ffi.Char>,
-            ffi.Pointer<ffi.Char>,
-            ffi.Pointer<ffi.Pointer<ffi.Char>>,
-          )>('mp_sdk_ffi_file_manager_get_or_prepare_file_json');
+  late final mp_sdk_ffi_file_manager_get_or_prepare_file_json_async =
+      _fileManagerStringPairAsync('mp_sdk_ffi_file_manager_get_or_prepare_file_json_async');
 
-  late final mp_sdk_ffi_file_manager_get_or_prepare_media_json =
-      _library.lookupFunction<
-          ffi.Int32 Function(
-            ffi.Pointer<FileManager>,
-            ffi.Pointer<ffi.Char>,
-            ffi.Pointer<ffi.Char>,
-            ffi.Pointer<ffi.Pointer<ffi.Char>>,
-          ),
-          int Function(
-            ffi.Pointer<FileManager>,
-            ffi.Pointer<ffi.Char>,
-            ffi.Pointer<ffi.Char>,
-            ffi.Pointer<ffi.Pointer<ffi.Char>>,
-          )>('mp_sdk_ffi_file_manager_get_or_prepare_media_json');
+  late final mp_sdk_ffi_file_manager_get_or_prepare_media_json_async =
+      _fileManagerStringPairAsync('mp_sdk_ffi_file_manager_get_or_prepare_media_json_async');
 
-  late final mp_sdk_ffi_file_manager_release_usable_file =
-      _fileManagerTaskFn(
-    'mp_sdk_ffi_file_manager_release_usable_file',
-  );
+  late final mp_sdk_ffi_file_manager_release_usable_file_async =
+      _fileManagerStringArgumentAsync('mp_sdk_ffi_file_manager_release_usable_file_async');
 
   late final mp_sdk_ffi_file_manager_prepare_and_upload_video_with_cover_json =
       _library.lookupFunction<
@@ -1004,34 +940,14 @@ class MpSdkBindings {
     'mp_sdk_ffi_file_manager_prepare_and_upload_video_extracting_cover_json',
   );
 
-  late final mp_sdk_ffi_file_manager_remove_cached_variant_json =
-      _library.lookupFunction<
-          ffi.Int32 Function(
-            ffi.Pointer<FileManager>,
-            ffi.Pointer<ffi.Char>,
-            ffi.Pointer<ffi.Char>,
-          ),
-          int Function(
-            ffi.Pointer<FileManager>,
-            ffi.Pointer<ffi.Char>,
-            ffi.Pointer<ffi.Char>,
-          )>('mp_sdk_ffi_file_manager_remove_cached_variant_json');
+  late final mp_sdk_ffi_file_manager_remove_cached_variant_json_async =
+      _fileManagerStringPairAsync('mp_sdk_ffi_file_manager_remove_cached_variant_json_async');
 
-  late final mp_sdk_ffi_file_manager_remove_cached_file_family =
-      _fileManagerTaskFn(
-    'mp_sdk_ffi_file_manager_remove_cached_file_family',
-  );
+  late final mp_sdk_ffi_file_manager_remove_cached_file_family_async =
+      _fileManagerStringArgumentAsync('mp_sdk_ffi_file_manager_remove_cached_file_family_async');
 
-  late final mp_sdk_ffi_file_manager_reconcile_cache_index_json =
-      _library.lookupFunction<
-          ffi.Int32 Function(
-            ffi.Pointer<FileManager>,
-            ffi.Pointer<ffi.Pointer<ffi.Char>>,
-          ),
-          int Function(
-            ffi.Pointer<FileManager>,
-            ffi.Pointer<ffi.Pointer<ffi.Char>>,
-          )>('mp_sdk_ffi_file_manager_reconcile_cache_index_json');
+  late final mp_sdk_ffi_file_manager_reconcile_cache_index_json_async =
+      _fileManagerNoArgAsync('mp_sdk_ffi_file_manager_reconcile_cache_index_json_async');
 
   late final mp_sdk_ffi_file_manager_decode_cached_webm_first_frame_png =
       _fileManagerStringResultFn(
@@ -1651,5 +1567,15 @@ class MpSdkBindings {
             StringResultCallbackPointer),
         int Function(ffi.Pointer<FileManager>, ffi.Pointer<ffi.Char>,
             StringResultCallbackPointer)>(name);
+  }
+
+  int Function(ffi.Pointer<FileManager>, ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Char>, StringResultCallbackPointer)
+      _fileManagerStringPairAsync(String name) {
+    return _library.lookupFunction<
+        ffi.Int32 Function(ffi.Pointer<FileManager>, ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Char>, StringResultCallbackPointer),
+        int Function(ffi.Pointer<FileManager>, ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Char>, StringResultCallbackPointer)>(name);
   }
 }

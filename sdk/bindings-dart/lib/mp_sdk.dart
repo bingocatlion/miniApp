@@ -11,13 +11,18 @@ export 'src/im_client.dart'
     show ImClient, ImEncryption, ImPushTokenProvider, ImSendState, ImSendStatus;
 export 'src/file.dart'
     show
+        CachedFileHandle,
+        FileCacheLookupOptions,
+        FileCacheReconcileReport,
         FileClient,
         FileManager,
         MediaTask,
         MediaTaskStatus,
         FileTransferKind,
         FileTransferStatus,
-        FileTransferTask;
+        FileTransferTask,
+        FileVariantKind,
+        FileVariantSpec;
 export 'src/messaging.dart'
     show
         MessagingClient,

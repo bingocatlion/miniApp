@@ -10,8 +10,8 @@ void main() {
   test('native file manager transfers retain their original app and lifetime',
       () async {
     expect(
-      LibraryLoader.library
-          .providesSymbol('mp_sdk_ffi_file_manager_upload_large_file_async'),
+      LibraryLoader.library.providesSymbol(
+          'mp_sdk_ffi_file_manager_probe_cached_file_json_async'),
       isTrue,
     );
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
@@ -69,6 +69,46 @@ void main() {
     final upload = manager.uploadLargeFile(input, 'fixture.bin');
     input.fillRange(0, input.length, 2);
     expect(await upload, uploadedId);
+    final prepared = jsonDecode(await manager.prepareLocalFileFromBytesJson(
+      Uint8List.fromList(fixtureBytes),
+      'fixture-local.bin',
+      mimeType: 'application/octet-stream',
+    )) as Map<String, dynamic>;
+    expect(await File(prepared['local_path'] as String).readAsBytes(),
+        fixtureBytes);
+    final saved = jsonDecode(await manager.uploadCachedFileJson(
+      prepared['file_id'] as String,
+    )) as Map<String, dynamic>;
+    expect(saved['server_file_id'], uploadedId);
+    final cached = await manager.probeCachedFile(uploadedId);
+    expect(cached?.size, fixtureBytes.length);
+    final hit = await manager.getOrDownloadCachedFile(uploadedId);
+    expect(hit.cacheHit, isTrue);
+    final variant = await manager.getOrDownloadCachedVariant(
+      uploadedId,
+      const FileVariantSpec.original(),
+    );
+    expect(variant.localPath, hit.localPath);
+    final fileLease = jsonDecode(await manager.getOrPrepareFileJson(uploadedId))
+        as Map<String, dynamic>;
+    expect(await File(fileLease['local_path'] as String).readAsBytes(),
+        fixtureBytes);
+    await manager.releaseUsableFile(fileLease['handle_id'] as String);
+    final media = jsonDecode(await manager.getOrPrepareMediaJson(uploadedId))
+        as Map<String, dynamic>;
+    expect(media['primary_file_id'], uploadedId);
+    final primary = media['primary'] as Map<String, dynamic>;
+    await manager.releaseUsableFile(primary['handle_id'] as String);
+    expect(jsonDecode(await manager.probeCachedMediaJson(uploadedId)),
+        isA<Map<String, dynamic>>());
+    expect(
+        await manager.reconcileCacheIndex(), isA<FileCacheReconcileReport>());
+    await manager.removeCachedVariant(
+        uploadedId, const FileVariantSpec.original());
+    await manager.removeCachedFileFamily(uploadedId);
+    expect(await manager.probeCachedFile(uploadedId), isNull);
+    await manager.prepareLocalFileFromBytesJson(
+        Uint8List.fromList(fixtureBytes), 'fixture-to-clear.bin');
     expect(await manager.getCacheSize(), greaterThan(0));
     await manager.clearCache();
     expect(await manager.getCacheSize(), 0);
