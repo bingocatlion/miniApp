@@ -132,7 +132,7 @@ impl PushDeliveryBridge for ConnectionManagerPushBridge {
             .map(UpdateMessage::kind_for_delivery_log)
             .unwrap_or_else(|| "None".to_string());
 
-        let result = run_async_bridge(async move {
+        let result = run_async_bridge(move || async move {
             let server = message_server.read().await;
             let app_id = normalize_app_id(notification.app_id);
             let target_all_devices = notification.device_ids.is_empty()
@@ -316,9 +316,11 @@ fn notification_seq_or_zero(seq: i64) -> i32 {
     }
 }
 
-fn run_async_bridge<F, T>(future: F) -> Result<T, String>
+/// Creates the delivery future on the thread that polls it, keeping the handoff small.
+fn run_async_bridge<MakeFuture, F, T>(make_future: MakeFuture) -> Result<T, String>
 where
-    F: Future<Output = Result<T, String>> + Send,
+    MakeFuture: FnOnce() -> F + Send,
+    F: Future<Output = Result<T, String>>,
     T: Send,
 {
     let run = || {
@@ -326,7 +328,7 @@ where
             .enable_all()
             .build()
             .map_err(|error| format!("DELIVERY_RUNTIME_UNAVAILABLE: {error}"))?;
-        runtime.block_on(future)
+        runtime.block_on(make_future())
     };
 
     if tokio::runtime::Handle::try_current().is_ok() {

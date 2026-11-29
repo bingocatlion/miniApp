@@ -384,3 +384,4 @@
 | 2026-11-29 | BF-20261129-99 | 平台 OAuth 推送令牌缺少双库合同 | Wire2 与端点仓储 | 旧 Scylla 合同使用协议侧登录会话 | 在同一平台授权夹具验证端点换绑、重试与退出隔离 | [详情](docs/bugfix/BugFix-20261129-platform-push-lifecycle.md) |
 | 2026-11-29 | BF-20261129-100 | 动画推进丢帧与缓存超限 | SDK animation | 逐帧浮点减法累积误差，最旧资源被引用时停止清理 | 整段时间计算帧位置，按顺序清理空闲资源 | [详情](docs/bugfix/BugFix-20261129-animation-clock-and-cache.md) |
 | 2026-11-29 | BF-20261129-101 | IM 编译关闭时部分路径返回 1002 | Open API 回退路由 | 仅覆盖已登记的发送路径 | 按 IM 子 scope 回退并登记通知方法 | [详情](docs/bugfix/BugFix-20261129-open-im-disabled-fallback.md) |
+| 2026-11-29 | BF-20261129-102 | 推送桥交接异步任务时栈溢出 | IM 推送与 Wire2 恢复 | 线程交接搬移已构造的异步任务 | 在执行线程构造任务，真实 WSS 回归五条离线消息补齐 | [详情](docs/bugfix/BugFix-20261129-im-push-bridge-stack.md) |
