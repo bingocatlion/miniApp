@@ -26,11 +26,11 @@ use super::adapter::ProtocolClientRuntime;
 use super::credentials::{CredentialExchange, ImCredentialProvider, ImCredentials};
 use super::encryption_disabled;
 use super::group::{AccountSession, ProtocolClientRpcTransport, SessionRpcTransport};
-#[cfg(not(target_arch = "wasm32"))]
-use super::outbox::AppOutbox;
 pub use super::outbox::AppOutboxStatus;
 #[cfg(target_arch = "wasm32")]
 use super::outbox::BrowserImOutbox;
+#[cfg(not(target_arch = "wasm32"))]
+use super::outbox::{plain_text_envelope, AppOutbox};
 use super::sync::updates::{
     SdkUpdate, UpdateListener, UpdatesConfig, UpdatesStorage, UpdatesStorageBackend,
     UpdatesStorageFactory,
@@ -111,6 +111,31 @@ struct PeerCertificate {
 }
 
 impl AppImSession {
+    /// Queues a private PLAIN text message under this application's authenticated account.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub async fn queue_text(
+        &self,
+        conversation: &str,
+        id: uuid::Uuid,
+        text: String,
+    ) -> SdkResult<()> {
+        self.lease.check()?;
+        self.outbox
+            .queue(
+                id,
+                plain_text_envelope(conversation, self.messages.user_id(), text)?,
+            )
+            .await
+    }
+
+    /// Closes this application's Wire2 transport and keeps its local outbox accessible.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub async fn disconnect(&self) -> SdkResult<()> {
+        self.lease.check()?;
+        self.runtime.disconnect().await?;
+        Ok(())
+    }
+
     /// Persists a PLAIN message for transmission after a connection becomes available.
     pub async fn queue_message(
         &self,

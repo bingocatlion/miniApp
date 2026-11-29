@@ -346,6 +346,20 @@ impl MpSdk {
 }
 
 impl AppSession {
+    /// Opens the PLAIN Wire2 channel and its persistent outbox for this launch.
+    #[cfg(feature = "im")]
+    pub async fn im(&self) -> FfiResult<Arc<crate::ImClient>> {
+        let app = self.core.clone();
+        let session = self
+            .runtime
+            .run_local(move || async move { app.im().await })
+            .await??;
+        Ok(Arc::new(crate::ImClient::bound(
+            session,
+            self.runtime.clone(),
+        )))
+    }
+
     /// Registers a system notification token under this application's bound IM device.
     #[cfg(feature = "im")]
     pub async fn register_push_token(

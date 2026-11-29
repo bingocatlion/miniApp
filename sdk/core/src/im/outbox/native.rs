@@ -82,27 +82,10 @@ impl NativeImOutbox {
 
     /// Commits one PLAIN text message for this account, including while disconnected.
     pub async fn queue_text(&self, conversation: &str, id: Uuid, text: String) -> SdkResult<()> {
-        let conversation = private_conversation(conversation, self.messages.user_id())?;
-        if text.trim().is_empty() || text.chars().take(4097).count() > 4096 {
-            return Err(SdkError::InvalidInput(
-                "message text must contain 1 to 4096 characters".into(),
-            ));
-        }
         self.store
             .queue(
                 id,
-                MessageEnvelope {
-                    version: 1,
-                    conversation: Some(conversation),
-                    payload: Some(message_envelope::Payload::Plain(MessageContent {
-                        kind: Some(message_content::Kind::Text(TextContent {
-                            text,
-                            ..Default::default()
-                        })),
-                        ..Default::default()
-                    })),
-                    ..Default::default()
-                },
+                plain_text_envelope(conversation, self.messages.user_id(), text)?,
             )
             .await
     }
@@ -152,6 +135,32 @@ fn storage_path(root: &Path, name: &str) -> SdkResult<PathBuf> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(path),
         _ => Err(unavailable()),
     }
+}
+
+/// Builds the canonical PLAIN text envelope for the authenticated sender.
+pub(in crate::im) fn plain_text_envelope(
+    conversation: &str,
+    user_id: i64,
+    text: String,
+) -> SdkResult<MessageEnvelope> {
+    let conversation = private_conversation(conversation, user_id)?;
+    if text.trim().is_empty() || text.chars().take(4097).count() > 4096 {
+        return Err(SdkError::InvalidInput(
+            "message text must contain 1 to 4096 characters".into(),
+        ));
+    }
+    Ok(MessageEnvelope {
+        version: 1,
+        conversation: Some(conversation),
+        payload: Some(message_envelope::Payload::Plain(MessageContent {
+            kind: Some(message_content::Kind::Text(TextContent {
+                text,
+                ..Default::default()
+            })),
+            ..Default::default()
+        })),
+        ..Default::default()
+    })
 }
 
 /// Validates the canonical peer coordinates and binds them to the current sender.

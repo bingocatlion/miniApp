@@ -374,3 +374,4 @@
 | 2026-11-29 | BF-20261129-89 | 宿主无法提交刷新后的映射令牌 | SDK 设备会话 | 更新凭据只能走重新绑定 | 串行签署挑战并校验账号，保留同账号绑定，退出后拒绝续期 | [详情](docs/bugfix/BugFix-20261129-sdk-host-token-rotation.md) |
 | 2026-11-29 | BF-20261129-90 | 原生账号退出后服务端设备凭据仍有效 | SDK 与 Auth | 缺少原生账号登出端点及 SDK 远程接线 | 原子解绑设备并撤销该设备的会话和 OAuth 凭据族 | [详情](docs/bugfix/BugFix-20261129-native-device-logout.md) |
 | 2026-11-29 | BF-20261129-91 | 原生宿主关闭 IM 时无法构建 | SDK UniFFI | 旧集成客户端与 Wire2 配置无条件进入绑定 | 按 IM feature 编译实现与导出，验证依赖树和实际宿主启停 | [详情](docs/bugfix/BugFix-20261129-sdk-native-host-without-im.md) |
+| 2026-11-29 | BF-20261129-92 | 原生绑定应用缺少 IM 入口 | SDK UniFFI | 宿主导出缺少当前应用的 Wire2 会话 | 复用绑定账号的会话与发件箱，验证双向发送、重放和退出 | [详情](docs/bugfix/BugFix-20261129-native-bound-im-client.md) |

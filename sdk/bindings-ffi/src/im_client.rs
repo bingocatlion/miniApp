@@ -9,6 +9,8 @@ use mp_sdk_core::errors::{Result as ProtocolResult, SdkError as ProtocolError};
 use mp_sdk_core::group_channel_session::{ProtocolClientRpcTransport, SessionRpcTransport};
 use mp_sdk_core::im::credentials::{ImCredentialProvider, ImDeviceSigner};
 use mp_sdk_core::im::outbox::{AppOutboxStatus, NativeImOutbox};
+#[cfg(feature = "host")]
+use mp_sdk_core::im::session::AppImSession;
 use mp_sdk_core::im_protocol_adapter::ProtocolClientRuntime;
 use mp_sdk_core::platform_adapter::TransportType;
 use mp_sdk_core::transport_manager::TransportConfig;
@@ -125,8 +127,14 @@ impl ImDeviceSigner for HostDeviceSigner {
 
 /// A host-owned IM session for one app and authenticated device.
 pub struct ImClient {
-    state: Arc<Mutex<HostImState>>,
+    backend: ImBackend,
     runtime: InstanceRuntime,
+}
+
+enum ImBackend {
+    Standalone(Arc<Mutex<HostImState>>),
+    #[cfg(feature = "host")]
+    Bound(Arc<AppImSession>),
 }
 
 #[derive(Default)]
@@ -139,9 +147,27 @@ impl ImClient {
     /// Allocates a native handle before the connection is opened.
     pub(crate) fn new_instance() -> FfiResult<Self> {
         Ok(Self {
-            state: Arc::new(Mutex::new(HostImState::default())),
+            backend: ImBackend::Standalone(Arc::new(Mutex::new(HostImState::default()))),
             runtime: InstanceRuntime::try_new()?,
         })
+    }
+
+    /// Uses the channel and outbox owned by the admitted application.
+    #[cfg(feature = "host")]
+    pub(crate) fn bound(session: Arc<AppImSession>, runtime: InstanceRuntime) -> Self {
+        Self {
+            backend: ImBackend::Bound(session),
+            runtime,
+        }
+    }
+
+    /// Returns standalone state for operations that own an independent IM session.
+    fn standalone_state(&self) -> FfiResult<&Arc<Mutex<HostImState>>> {
+        match &self.backend {
+            ImBackend::Standalone(state) => Ok(state),
+            #[cfg(feature = "host")]
+            ImBackend::Bound(_) => Err(SdkError::FeatureNotSupported),
+        }
     }
 
     /// Returns the executor used by this handle.
@@ -156,7 +182,7 @@ impl ImClient {
 
     /// Opens this authenticated host's persistent queue.
     pub async fn configure_outbox(&self, storage_root: String) -> FfiResult<()> {
-        let mut state = self.state.lock().await;
+        let mut state = self.standalone_state()?.lock().await;
         if let Some((root, _)) = &state.outbox {
             return if root == &storage_root {
                 Ok(())
@@ -185,36 +211,51 @@ impl ImClient {
         text: String,
     ) -> FfiResult<()> {
         let id = Uuid::parse_str(&client_message_id).map_err(|_| SdkError::InvalidInput)?;
-        let state = self.state.lock().await;
-        let (_, outbox) = state.outbox.as_ref().ok_or(SdkError::NotInitialized)?;
-        outbox
-            .queue_text(&conversation, id, text)
-            .await
-            .map_err(|error| {
-                if matches!(error, mp_sdk_core::SdkError::Api { code: 409, .. }) {
-                    crate::error::set_last_error_detail(error.to_string());
-                    SdkError::AlreadyExists
-                } else {
-                    error.into()
-                }
-            })
+        let result = match &self.backend {
+            ImBackend::Standalone(state) => {
+                let state = state.lock().await;
+                let (_, outbox) = state.outbox.as_ref().ok_or(SdkError::NotInitialized)?;
+                outbox.queue_text(&conversation, id, text).await
+            }
+            #[cfg(feature = "host")]
+            ImBackend::Bound(session) => session.queue_text(&conversation, id, text).await,
+        };
+        result.map_err(|error| {
+            if matches!(error, mp_sdk_core::SdkError::Api { code: 409, .. }) {
+                crate::error::set_last_error_detail(error.to_string());
+                SdkError::AlreadyExists
+            } else {
+                error.into()
+            }
+        })
     }
 
     /// Reads the current status of a queued host submission.
     pub async fn send_status(&self, client_message_id: String) -> FfiResult<Option<ImSendStatus>> {
         let id = Uuid::parse_str(&client_message_id).map_err(|_| SdkError::InvalidInput)?;
-        let state = self.state.lock().await;
-        let (_, outbox) = state.outbox.as_ref().ok_or(SdkError::NotInitialized)?;
-        outbox
-            .status(id)
-            .await?
-            .map(ImSendStatus::from_core)
-            .transpose()
+        let status = match &self.backend {
+            ImBackend::Standalone(state) => {
+                let state = state.lock().await;
+                let (_, outbox) = state.outbox.as_ref().ok_or(SdkError::NotInitialized)?;
+                outbox.status(id).await?
+            }
+            #[cfg(feature = "host")]
+            ImBackend::Bound(session) => session.outbox_status(id).await?,
+        };
+        status.map(ImSendStatus::from_core).transpose()
     }
 
     /// Disconnects the native socket and retains local access.
     pub async fn disconnect(&self) -> FfiResult<()> {
-        let mut state = self.state.lock().await;
+        #[cfg(feature = "host")]
+        if let ImBackend::Bound(session) = &self.backend {
+            let session = session.clone();
+            return Ok(self
+                .runtime
+                .run_local_to_completion(move || async move { session.disconnect().await })
+                .await??);
+        }
+        let mut state = self.standalone_state()?.lock().await;
         let Some(session) = state.session.take() else {
             return Ok(());
         };
@@ -482,7 +523,12 @@ impl ImClient {
         authority: Vec<String>,
         authorization: HostImAuthorization,
     ) -> Self {
-        Arc::get_mut(&mut self.state)
+        let state = match &mut self.backend {
+            ImBackend::Standalone(state) => state,
+            #[cfg(feature = "host")]
+            ImBackend::Bound(_) => unreachable!("only standalone clients own their connections"),
+        };
+        Arc::get_mut(state)
             .expect("unpublished native IM session")
             .get_mut()
             .session = Some(HostImSession {
@@ -500,7 +546,17 @@ impl ImClient {
         provider: ImPushTokenProvider,
         token: String,
     ) -> FfiResult<()> {
-        let state = self.state.clone();
+        #[cfg(feature = "host")]
+        if let ImBackend::Bound(session) = &self.backend {
+            let session = session.clone();
+            return Ok(self
+                .runtime
+                .run_local_to_completion(move || async move {
+                    session.register_push_token(provider.into(), token).await
+                })
+                .await??);
+        }
+        let state = self.standalone_state()?.clone();
         let result = self
             .runtime
             .run_local_to_completion(move || async move {
@@ -519,7 +575,7 @@ impl ImClient {
 
     /// Detach only this account's device relations before invalidating the session.
     pub async fn on_host_logout(&self) -> FfiResult<()> {
-        let state = self.state.clone();
+        let state = self.standalone_state()?.clone();
         let result = self
             .runtime
             .run_local_to_completion(move || async move {
@@ -546,7 +602,9 @@ impl ImClient {
 impl Drop for ImClient {
     /// Release the transport when a host drops the handle without logging out.
     fn drop(&mut self) {
-        let state = self.state.clone();
+        let Ok(state) = self.standalone_state().cloned() else {
+            return;
+        };
         let owner = self.runtime.clone();
         self.executor().spawn(async move {
             let _owner = owner;

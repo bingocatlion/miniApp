@@ -1075,3 +1075,8 @@
 
 - 原生 FFI 的 `host,rustls-tls` 可单独启用。该产物提供 `MpSdkBuilder`、`AppSession` 和媒体端口。旧集成客户端、Dart 兼容 ABI、Wire2 配置及文件协议诊断随 IM feature 编译。
 - 无 IM 的 68 项库测试和 2 项宿主合同通过。生成的 Swift 和 Kotlin JVM 均通过实际动态库启动与停止探针。原生产物编译和依赖树反向断言通过。F6 仍为 38/73，7.2 继续跟踪强类型门面与旧 API 迁移。 [构建与验收记录](../bugfix/BugFix-20261129-sdk-native-host-without-im.md)
+
+## 2026-11-29 · F6 12.1 原生应用 IM 入口
+
+- Swift 和 Kotlin 导出异步 `AppSession.im()`。绑定复用当前应用的 Wire2 会话和发件箱。断线后可入队，同一绑定重开后恢复投递。宿主退出收回应用句柄的授权。
+- 原生 FFI 171 项库测试和 2 项宿主合同通过。两个原生绑定在本机 Auth、WSS 和 PG17 验证双向发送回执、队列重放、幂等和推送解绑。F6 仍为 38/73，宿主 demo 与预发验收由 12.1 跟踪。 [原生宿主合同](../bugfix/BugFix-20261129-native-bound-im-client.md)

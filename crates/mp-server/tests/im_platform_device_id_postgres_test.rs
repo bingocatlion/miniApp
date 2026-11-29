@@ -647,6 +647,16 @@ async fn should_open_and_close_bound_app_session_im_over_wss() {
     .await;
 }
 
+/// The native host binding opens the app's Wire2 link and retains its offline queue.
+#[actix_web::test]
+async fn should_reconnect_bound_native_im_over_wss() {
+    run_platform_wss_case(
+        "should_reconnect_bound_native_im_over_wss",
+        Some(BoundAppCase::NativeBinding),
+    )
+    .await;
+}
+
 /// Registers and renews the bound SDK device's signed P2P endpoint on the real gateway.
 #[actix_web::test]
 async fn should_register_a_certified_p2p_endpoint_from_the_bound_sdk() {
@@ -672,6 +682,7 @@ async fn should_emit_bound_im_readiness_in_a_browser_host() {
 #[derive(Clone, Copy)]
 enum BoundAppCase {
     Full,
+    NativeBinding,
     PeerRegistration,
     BrowserHost,
     Resume,
@@ -1520,6 +1531,33 @@ async fn exercise_bound_platform_credentials(
             return;
         }
         if let Some(config_secret) = host_config {
+            if matches!(bound_app, Some(BoundAppCase::NativeBinding)) {
+                let first = bind_native_im_host(
+                    (config_secret, device_signer, host_token.token),
+                    &origin,
+                    &app_ref,
+                    &miniapp_id,
+                    &keys.path().join("ffi-alice"),
+                    noise_private,
+                )
+                .await;
+                let second = bind_native_im_host(
+                    peer.unwrap(),
+                    &origin,
+                    &app_ref,
+                    &miniapp_id,
+                    &keys.path().join("ffi-bob"),
+                    [0x7b; 32],
+                )
+                .await;
+                verify_bound_native_im(&first, &second, &mut seed, tenant, app_id).await;
+                gateway.stop(false).await;
+                gateway_task.await.unwrap().unwrap();
+                socket_server.stop().await;
+                http_handle.stop(false).await;
+                http_task.await.unwrap().unwrap();
+                return;
+            }
             if let Some(package) = browser_host_package {
                 let listener = browser_request_listener.unwrap();
                 let developer = tokio::spawn(async move {
@@ -3199,6 +3237,191 @@ async fn bind_im_peer(
     (sdk, peer)
 }
 
+/// Prepares and binds a native SDK with the host's existing device authority.
+async fn bind_native_im_host(
+    (config, signer, host_token): (
+        mp_kernel::host_key::GeneratedHostKey,
+        ed25519_dalek::SigningKey,
+        mp_kernel::ids::OpaqueToken,
+    ),
+    origin: &str,
+    app_ref: &str,
+    miniapp_id: &str,
+    storage_root: &std::path::Path,
+    noise_key: [u8; 32],
+) -> (
+    std::sync::Arc<mp_sdk_ffi::MpSdk>,
+    std::sync::Arc<mp_sdk_ffi::AppSession>,
+) {
+    let sdk = mp_sdk_ffi::MpSdkBuilder::new(
+        mp_sdk_ffi::MpConfig {
+            host_key: config.host_key,
+            host_secret: config.secret.as_str().to_owned(),
+            base_url: origin.into(),
+            auth_issuer: None,
+            storage_root: storage_root.to_str().unwrap().into(),
+            device_id: "native-ffi-im-device".into(),
+            platform: "ios".into(),
+            device_public_key: signer.verifying_key().to_bytes().to_vec(),
+            virtual_file_prefix: None,
+            im: Some(mp_sdk_ffi::MpWire2Config {
+                app_ref: app_ref.into(),
+                noise_private_key: noise_key.to_vec(),
+            }),
+        },
+        std::sync::Arc::new(AppImSigner::new(signer)),
+    )
+    .unwrap()
+    .build()
+    .await
+    .unwrap();
+    let plan = sdk.prepare_launch(miniapp_id.into()).await.unwrap();
+    let bound = sdk
+        .bind_app(
+            miniapp_id.into(),
+            mp_sdk_ffi::BindOptions {
+                launch_ticket: plan.ticket.unwrap(),
+                host_user_token: Some(host_token.expose().into()),
+            },
+        )
+        .await
+        .unwrap();
+    (sdk, bound)
+}
+
+/// Checks two native hosts, durable replay and the lifetime of their bound handles.
+async fn verify_bound_native_im(
+    (left, first): &(
+        std::sync::Arc<mp_sdk_ffi::MpSdk>,
+        std::sync::Arc<mp_sdk_ffi::AppSession>,
+    ),
+    (right, second): &(
+        std::sync::Arc<mp_sdk_ffi::MpSdk>,
+        std::sync::Arc<mp_sdk_ffi::AppSession>,
+    ),
+    seed: &mut PgConnection,
+    tenant: Uuid,
+    wire_app_id: i64,
+) {
+    use mp_sdk_ffi::{ImPushTokenProvider, ImSendState, SdkError};
+
+    let attached = first.im().await.unwrap();
+    let peer = second.im().await.unwrap();
+    let users = diesel::sql_query(
+        "SELECT im_user_id FROM mp_im.user_map WHERE tenant_id = $1 ORDER BY im_user_id",
+    )
+    .bind::<SqlUuid, _>(tenant)
+    .load::<ProtocolUserId>(seed)
+    .unwrap();
+    let [lo, hi] = users.as_slice() else {
+        panic!("expected two authenticated application accounts");
+    };
+    let conversation = format!("dm:{}:{}", lo.im_user_id, hi.im_user_id);
+    assert!(matches!(
+        attached.configure_outbox("/unused".into()).await,
+        Err(SdkError::FeatureNotSupported)
+    ));
+
+    // Releasing one foreign wrapper must leave the admitted app's link intact.
+    drop(first.im().await.unwrap());
+    attached
+        .register_push_token(
+            ImPushTokenProvider::Fcm,
+            format!("native-fixture-{}", Uuid::now_v7()),
+        )
+        .await
+        .unwrap();
+    let push_owners = |seed: &mut PgConnection| {
+        diesel::sql_query(
+            "SELECT count(*) AS total FROM ab_im.device_token_endpoint_owners
+             WHERE tenant_id = $1 AND app_id = $2",
+        )
+        .bind::<SqlUuid, _>(tenant)
+        .bind::<BigInt, _>(wire_app_id)
+        .get_result::<AllocationCount>(seed)
+        .unwrap()
+        .total
+    };
+    assert_eq!(push_owners(seed), 1);
+
+    let online = Uuid::now_v7().to_string();
+    attached
+        .send(conversation.clone(), online.clone(), "first online".into())
+        .await
+        .unwrap();
+    let first_seq = wait_for_native_im_send(&attached, &online).await;
+
+    attached.disconnect().await.unwrap();
+    let offline = Uuid::now_v7().to_string();
+    attached
+        .send(conversation.clone(), offline.clone(), "first queued".into())
+        .await
+        .unwrap();
+    assert_eq!(
+        attached
+            .send_status(offline.clone())
+            .await
+            .unwrap()
+            .unwrap()
+            .state,
+        ImSendState::Queued
+    );
+
+    let reply = Uuid::now_v7().to_string();
+    peer.send(conversation.clone(), reply.clone(), "peer online".into())
+        .await
+        .unwrap();
+    assert_eq!(wait_for_native_im_send(&peer, &reply).await, first_seq + 1);
+    let replacement = first.im().await.unwrap();
+    let replayed = wait_for_native_im_send(&replacement, &offline).await;
+    assert_eq!(replayed, first_seq + 2);
+    replacement
+        .send(conversation.clone(), offline.clone(), "first queued".into())
+        .await
+        .unwrap();
+    assert_eq!(
+        wait_for_native_im_send(&replacement, &offline).await,
+        replayed
+    );
+    assert!(matches!(
+        replacement
+            .send(conversation, offline.clone(), "changed".into())
+            .await,
+        Err(SdkError::AlreadyExists)
+    ));
+
+    left.on_host_logout().await.unwrap();
+    assert_eq!(push_owners(seed), 0);
+    assert!(matches!(
+        replacement.send_status(offline).await,
+        Err(SdkError::ApiError)
+    ));
+    assert_eq!(wait_for_native_im_send(&peer, &reply).await, first_seq + 1);
+    left.shutdown().await.unwrap();
+    right.shutdown().await.unwrap();
+}
+
+/// Waits for Wire2 to commit a native submission and return its canonical sequence.
+async fn wait_for_native_im_send(im: &mp_sdk_ffi::ImClient, id: &str) -> i64 {
+    use mp_sdk_ffi::ImSendState;
+    use std::time::Duration;
+
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            if let Some(status) = im.send_status(id.into()).await.unwrap() {
+                match status.state {
+                    ImSendState::Sent => return status.conv_seq.unwrap(),
+                    ImSendState::Rejected => panic!("native IM send rejected: {status:?}"),
+                    ImSendState::Queued => {}
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("native IM send was not committed")
+}
+
 /// Opens the WSS session and waits for the initial difference before sending any messages.
 async fn open_caught_up_app_im(
     session: &mp_sdk_core::app_session::AppSession,
@@ -4257,6 +4480,14 @@ impl AppImSigner {
     /// Reports the number of proofs completed through the SDK signing port.
     fn signatures(&self) -> usize {
         self.signatures.load(std::sync::atomic::Ordering::Relaxed)
+    }
+}
+
+impl mp_sdk_ffi::PlatformDeviceSigner for AppImSigner {
+    /// Signs the FFI launch and Wire2 challenges with the fixture's enrolled key.
+    fn sign_device(&self, input: Vec<u8>) -> Result<Vec<u8>, mp_sdk_ffi::SdkError> {
+        use ed25519_dalek::Signer;
+        Ok(self.key.sign(&input).to_bytes().to_vec())
     }
 }
 

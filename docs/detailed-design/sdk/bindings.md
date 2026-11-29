@@ -54,6 +54,14 @@ if let ticket = plan.ticket {
 }
 ```
 
+启用 `host,im` 时，Swift 和 Kotlin 可等待 `AppSession.im()` 打开当前应用的 Wire2 会话。应用绑定同时决定发件箱的账号与存储位置。断开期间可通过已取到的句柄入队，再次调用 `AppSession.im()` 后继续投递。宿主退出使用 `MpSdk.onHostLogout()`。
+
+```swift
+let im = try await appSession.im()
+try await im.send(conversation: conversation, clientMessageId: messageId, text: text)
+let status = try await im.sendStatus(clientMessageId: messageId)
+```
+
 原生 `p2p` feature 启用平台宿主 `AppSession.p2p()`。绑定导出在线发现、`onPeer` 订阅和带显式确认的邮箱同步。额外启用 `p2p-iroh` 时，`listen`、`connect`、`send` 和 `receive` 使用设备证书认证的 Iroh 传输。`send` 接收宿主提供的密文字节并返回 `sent` 或 `queued`。
 
 ```swift

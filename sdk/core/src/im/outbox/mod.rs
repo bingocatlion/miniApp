@@ -20,10 +20,10 @@ mod native;
 
 #[cfg(target_arch = "wasm32")]
 pub use browser::BrowserImOutbox;
-#[cfg(all(not(target_arch = "wasm32"), feature = "updates"))]
-pub(super) use native::AppOutbox;
 #[cfg(not(target_arch = "wasm32"))]
 pub use native::NativeImOutbox;
+#[cfg(all(not(target_arch = "wasm32"), feature = "updates"))]
+pub(super) use native::{plain_text_envelope, AppOutbox};
 
 /// Delivery state for a client message ID in the application outbox.
 #[derive(Debug, PartialEq)]

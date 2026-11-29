@@ -279,6 +279,7 @@
   - 平台 Wire2 网关选择 ScyllaDB 仓储时，可从现有 `DATABASE_URL` 打开 PostgreSQL 授权池，并复用该池完成宿主推送凭据、审计和数据库探针。生产启动选择通过真实 PG17 合同，ScyllaDB 端点的双库运行时仍待验收。
   - 修复本地 `scylla-init` 挂载路径及空迁移目录的错误退出。Compose 配置与脚本合同通过，实际双库运行待复验。 [修复记录](../../../docs/bugfix/BugFix-20261128-scylla-compose-migrations.md)
   - Kotlin、Swift 和 Web 宿主的绑定 `AppSession` 提供 `registerPushToken`。生成的 Swift 和 Kotlin JVM 调用样例通过编译。Chrome 经本地 Auth、PG17 和 WSS 验证登记后产生 1 条端点归属，退出后归属清除，旧会话再次登记返回 9010。平台 ScyllaDB 与真机送达待验收。
+  - Kotlin 与 Swift 的 `AppSession.im()` 可通过共享 IM 会话登记推送令牌。原生绑定在真实本地 WSS、Auth 和 PG17 验证端点登记与宿主退出清理。 [原生宿主合同](../../../docs/bugfix/BugFix-20261129-native-bound-im-client.md)
 
 ## 10. P2P 客户端运行态（第 10–13 周，C1）
 
@@ -310,6 +311,7 @@
 
 - [ ] 12.1 IM 端到端：两个宿主 demo 用户经 `AppSession.im()` 换凭据、互发消息、断线补齐；验证联调记录与 f5 侧日志一致。依赖：f5 任务 8.1；f7 任务 3.2–3.5、11.1（demo 宿主）
   - 两名正式种子账号已通过原生 Rust、实际 Auth、受限 PG17 与本地 WSS 完成互发和离线补齐。启动与设备登记使用测试夹具。宿主 demo 和预发 F5 侧联调仍由本项验收。
+  - Swift 与 Kotlin 生成异步 `AppSession.im()`。两个原生绑定实例经本地 Auth、PG17 和 WSS 获得会话，验证双向发送回执、断线入队、同绑定重开后的重放和幂等。 [原生宿主合同](../../../docs/bugfix/BugFix-20261129-native-bound-im-client.md)
 - [ ] 12.2 推送端到端：三端 demo 登记推送 token，离线收到通知并点击后补齐消息；验证真机记录入库。依赖：f5 任务 8.2
 - [ ] 12.3 P2P 端到端：两台原生设备证书认证直连收发、离线走邮箱；验证联调记录入库。依赖：f5 任务 8.3
 - [ ] 12.4 G4 闸口：SDK 零 `block_on`、体积在预算内、IM / P2P 客户端端到端完成（F 退出标准第 8 条及第 7 条客户端部分）；验证 G4 检查表 f6 项全部勾选并附 CI 与联调证据链接。依赖：任务 3.8、11.1、11.3、12.1–12.3

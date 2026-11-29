@@ -130,6 +130,9 @@ interface AppSession {
 
     // @feature(im) begin
     [Async, Throws=SdkError]
+    ImClient im();
+
+    [Async, Throws=SdkError]
     void register_push_token(ImPushTokenProvider provider, string token);
     // @feature(im) end
 
