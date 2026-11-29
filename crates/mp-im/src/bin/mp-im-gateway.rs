@@ -17,6 +17,7 @@ use mp_im::p2p::call::{
 use mp_im::p2p::mailbox::{postgres::DieselP2pMailboxStore, P2pMailboxService};
 use mp_im::p2p::peer::postgres::register_postgres_peer_handlers;
 use mp_im::p2p::peer_certificate::postgres::PostgresPeerRegistrationAuthority;
+use mp_im::p2p::peer_revocation::run_host_scans;
 use mp_im::p2p::rpc::p2p_call_handlers::register_p2p_call_handlers_with_authority;
 use mp_im::p2p::rpc::p2p_mailbox_handlers::register_p2p_mailbox_handlers;
 use mp_im::protocol::platform_auth::PlatformSessionAuthenticator;
@@ -234,11 +235,7 @@ fn database_ready(conn: &mut PgConnection) -> bool {
 }
 
 /// Builds the restricted serving pool and validates every configured application mapping.
-fn open_pool(
-    database: String,
-    hosts: &[Wire2EnvelopeHost],
-    local_endpoint_outbox: bool,
-) -> io::Result<PgPool> {
+fn open_pool(database: String, hosts: &[Wire2EnvelopeHost]) -> io::Result<PgPool> {
     let pool = Pool::builder()
         .max_size(8)
         .min_idle(Some(1))
@@ -253,10 +250,9 @@ fn open_pool(
             "IM database requires ab_im_app and ab_im in search_path",
         ));
     }
-    if local_endpoint_outbox
-        && !diesel::sql_query("SELECT pg_has_role(session_user, 'ab_im_worker', 'SET') AS ready")
-            .get_result::<DatabaseReady>(&mut conn)
-            .is_ok_and(|probe| probe.ready)
+    if !diesel::sql_query("SELECT pg_has_role(session_user, 'ab_im_worker', 'SET') AS ready")
+        .get_result::<DatabaseReady>(&mut conn)
+        .is_ok_and(|probe| probe.ready)
     {
         return Err(invalid(
             "IM database login must be able to SET ROLE ab_im_worker",
@@ -455,24 +451,43 @@ async fn serve(settings: Settings, pool: PgPool) -> io::Result<()> {
                 .await;
         }),
     )];
-    let call_hosts = settings
+    let hosts = settings
         .hosts
         .iter()
         .map(|host| (host.app_id, host.tenant_id))
         .collect::<std::collections::BTreeMap<_, _>>();
-    let mut call_cleanup_config = P2pCallCleanupWorkerConfig::from_env_with_default_app_ids(
-        call_hosts.keys().copied().collect(),
-    );
+    background.push((
+        "peer revocation scan",
+        tokio::spawn(run_host_scans(
+            pool.clone(),
+            hosts.clone(),
+            worker_shutdown.subscribe(),
+        )),
+    ));
+    let delivery_gateway = gateway.clone();
+    let delivery_pool = pool.clone();
+    let delivery_hosts = hosts.clone();
+    let shutdown = worker_shutdown.subscribe();
+    background.push((
+        "peer revocation delivery",
+        tokio::spawn(async move {
+            delivery_gateway
+                .run_peer_revocation_delivery(delivery_pool, delivery_hosts, shutdown)
+                .await;
+        }),
+    ));
+    let mut call_cleanup_config =
+        P2pCallCleanupWorkerConfig::from_env_with_default_app_ids(hosts.keys().copied().collect());
     call_cleanup_config
         .app_ids
-        .retain(|app| call_hosts.contains_key(app));
+        .retain(|app| hosts.contains_key(app));
     if P2pCallCleanupWorkerConfig::enabled_from_env()
         && (!P2pCallCleanupWorkerConfig::requires_explicit_app_ids_from_env()
             || P2pCallCleanupWorkerConfig::has_explicit_app_ids_env())
         && !call_cleanup_config.app_ids.is_empty()
     {
         let cleanup = P2pCallCleanupWorker::new(
-            P2pCallCleanupService::new(calls.with_cleanup_hosts(call_hosts)),
+            P2pCallCleanupService::new(calls.with_cleanup_hosts(hosts)),
             call_cleanup_config,
         );
         let shutdown = worker_shutdown.subscribe();
@@ -612,11 +627,7 @@ fn main() -> ExitCode {
         eprintln!("IM gateway startup: PostgreSQL role or migration gate failed");
         return ExitCode::from(error.exit_code() as u8);
     }
-    let pool = match open_pool(
-        settings.database.clone(),
-        &settings.hosts,
-        settings.uses_local_endpoint_outbox(),
-    ) {
+    let pool = match open_pool(settings.database.clone(), &settings.hosts) {
         Ok(pool) => pool,
         Err(error) => {
             eprintln!("IM gateway startup: {error}");

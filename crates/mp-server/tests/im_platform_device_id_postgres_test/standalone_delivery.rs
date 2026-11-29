@@ -1832,7 +1832,7 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
             peer_registration(
                 (sender_id, sender_device),
                 "standalone-p2p-offline-sender",
-                sending.device_certificate.unwrap(),
+                sending.device_certificate.clone().unwrap(),
                 &sender.signer,
             )
             .encode_to_vec(),
@@ -2322,6 +2322,124 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
         )
         .await;
         verify_mailbox_delivery(&mut resumed_socket, &resume_wire, 16, &offline_mailbox).await;
+        #[derive(diesel::QueryableByName)]
+        struct RetentionRow {
+            #[diesel(sql_type = BigInt)]
+            app_id: i64,
+        }
+        let stale_events = "SELECT app_id FROM ab_im.p2p_peer_revocation_events
+            WHERE account_id = 1 AND device_id = 1 ORDER BY app_id";
+        diesel::sql_query(
+            "INSERT INTO ab_im.p2p_peer_revocation_events
+             (tenant_id, app_id, account_id, device_id, created_at)
+             VALUES ($1, $2, 1, 1, now() - interval '6 minutes'),
+                    ($3, $4, 1, 1, now() - interval '6 minutes')",
+        )
+        .bind::<SqlUuid, _>(tenant)
+        .bind::<BigInt, _>(APP_ID)
+        .bind::<SqlUuid, _>(other_tenant)
+        .bind::<BigInt, _>(other_app)
+        .execute(&mut db)
+        .unwrap();
+        let mut serving = PgConnection::establish(&gateway_db).unwrap();
+        let denied =
+            diesel::sql_query("SELECT * FROM mp_im.purge_revoked_p2p_peers_for_host($1,$2,1000)")
+                .bind::<SqlUuid, _>(tenant)
+                .bind::<BigInt, _>(APP_ID)
+                .execute(&mut serving)
+                .unwrap_err();
+        assert!(denied.to_string().contains("permission denied"));
+        let replacement = SigningKey::from_bytes(&[0x6b; 32]).verifying_key();
+        let changed = diesel::sql_query(
+            "UPDATE mp_auth.device_key SET public_key = $1
+             WHERE tenant_id = $2 AND public_key = $3",
+        )
+        .bind::<diesel::sql_types::Binary, _>(replacement.as_bytes().as_slice())
+        .bind::<SqlUuid, _>(tenant)
+        .bind::<diesel::sql_types::Binary, _>(sender.signer.verifying_key().as_bytes().as_slice())
+        .execute(&mut db)
+        .unwrap();
+        assert_eq!(changed, 1);
+        let mut revocation_node = start(0x83, false);
+        revocation_node.wait_ready(&https).await;
+        let message = next_message(&mut resumed_socket, &resume_wire).await;
+        let Some(uk_updates::Kind::UpdateShort(update)) = uk::decode_push(&message).unwrap().kind
+        else {
+            panic!("expected a standalone peer revocation update");
+        };
+        let Some(uk_update::Kind::UpdateP2pPeerExpired(expired)) = update.update.unwrap().kind
+        else {
+            panic!("expected a standalone peer revocation update");
+        };
+        let peer = expired.peer.unwrap();
+        assert_eq!(
+            (peer.app_id, peer.account_id, peer.device_id),
+            (APP_ID, sender_id, sender_device)
+        );
+        assert_eq!(expired.reason, "device_revoked");
+        assert!(!peer.same_user && peer.endpoint.is_none());
+        assert_eq!(
+            diesel::sql_query(stale_events)
+                .load::<RetentionRow>(&mut db)
+                .unwrap()
+                .into_iter()
+                .map(|row| row.app_id)
+                .collect::<Vec<_>>(),
+            [other_app]
+        );
+        let discovered: P2pPeerListResponse = rpc(
+            &mut resumed_socket,
+            &resume_wire,
+            23,
+            ApiMethodId::ApiP2pPeerlist,
+            P2pPeerListRequest {
+                app_id: APP_ID,
+                account_id: sender_id,
+                online_only: false,
+            }
+            .encode_to_vec(),
+        )
+        .await;
+        assert!(discovered.peers.is_empty());
+        let denied = rpc_response(
+            &mut send_socket,
+            &send_wire,
+            35,
+            ApiMethodId::ApiP2pPeerregister,
+            peer_registration(
+                (sender_id, sender_device),
+                "old-proof-after-rekey",
+                sending.device_certificate.unwrap(),
+                &sender.signer,
+            )
+            .encode_to_vec(),
+        )
+        .await;
+        assert!(
+            matches!(denied.result, Some(api_response::Result::Error(err))
+            if err.code == error_code::PERMISSION_DENIED)
+        );
+        let denied = rpc_response(
+            &mut send_socket,
+            &send_wire,
+            36,
+            ApiMethodId::ApiP2pMailboxputbatch,
+            P2pMailboxPutBatchRequest {
+                items: vec![mailbox_item(
+                    "after-device-rekey",
+                    (sender_id, sender_device),
+                    (receiver_id, receiver_device),
+                )],
+            }
+            .encode_to_vec(),
+        )
+        .await;
+        assert!(
+            matches!(denied.result, Some(api_response::Result::Error(err))
+            if err.code == error_code::PERMISSION_DENIED)
+        );
+        revocation_node.stop().await;
+        println!("STANDALONE_P2P_PEER_REVOCATION_PASS delivered=1 removed=1 scope_isolated=1 old_proof_denied=2");
     }
 
     let mut receipts = cache.subscribe(IM_REVOCATION_CHANNEL).await.unwrap();
@@ -2379,7 +2497,7 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
     let unaffected: UpdatesGetStateResponse = rpc(
         &mut send_socket,
         &send_wire,
-        35,
+        37,
         ApiMethodId::ApiUpdatesGetstate,
         Vec::new(),
     )

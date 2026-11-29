@@ -698,6 +698,22 @@ impl OnlineDeviceRegistry {
             .collect()
     }
 
+    /// Snapshots authenticated platform business connections that can receive live updates.
+    pub fn pushable_platform_connections(&self) -> Vec<ConnectionContext> {
+        self.connection_contexts
+            .read()
+            .values()
+            .filter(|context| {
+                context.accepts_updates()
+                    && context.user_id.is_some()
+                    && context.app_id.is_some()
+                    && context.tenant_id.is_some()
+                    && context.auth_session_id.is_some()
+            })
+            .cloned()
+            .collect()
+    }
+
     pub fn connection_metadata(&self, connection_id: &str) -> Option<ConnectionMetadata> {
         self.get_connection_context(connection_id)
             .map(|context| ConnectionMetadata {

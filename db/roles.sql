@@ -363,6 +363,9 @@ BEGIN
   IF to_regprocedure('mp_im.invalidate_p2p_peer_proof(uuid,bigint,bigint,bigint,text)') IS NOT NULL THEN
     GRANT EXECUTE ON FUNCTION mp_im.invalidate_p2p_peer_proof(uuid,bigint,bigint,bigint,text) TO ab_im_worker;
   END IF;
+  IF to_regprocedure('mp_im.purge_revoked_p2p_peers_for_host(uuid,bigint,bigint)') IS NOT NULL THEN
+    GRANT EXECUTE ON FUNCTION mp_im.purge_revoked_p2p_peers_for_host(uuid,bigint,bigint) TO ab_im_worker;
+  END IF;
   IF to_regclass('ab_im.p2p_peer_revocation_events') IS NOT NULL THEN
     REVOKE INSERT, UPDATE, DELETE ON ab_im.p2p_peer_revocation_events FROM ab_im_app;
   END IF;

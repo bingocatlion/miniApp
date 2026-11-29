@@ -26,6 +26,8 @@ use tracing::warn;
 
 #[cfg(feature = "postgres")]
 mod envelope;
+#[cfg(feature = "postgres")]
+mod peer_revocation;
 #[cfg(all(feature = "postgres", feature = "redis-cache"))]
 mod redis_envelope;
 #[cfg(all(feature = "postgres", feature = "redis-cache"))]

@@ -232,7 +232,7 @@ python3 scripts/test/im-staging-manifest-test.py
 
 | 资源 | 独立网关使用的内容 |
 |---|---|
-| Secret `mp-im-runtime` | `DATABASE_URL` 以 `ab_im_app` 访问已迁移数据库且使用 `search_path=ab_im,public`。默认端点 outbox 派发的登录需具备事务内切换到 `ab_im_worker` 的权限。该 Secret 还提供 `REDIS_URL` 和 `MP_WIRE2_SERVER_STATIC_KEYS` |
+| Secret `mp-im-runtime` | `DATABASE_URL` 以 `ab_im_app` 访问已迁移数据库且使用 `search_path=ab_im,public`。P2P 吊销扫描和本地端点 outbox 派发需要登录具备事务内切换到 `ab_im_worker` 的权限。该 Secret 还提供 `REDIS_URL` 和 `MP_WIRE2_SERVER_STATIC_KEYS` |
 | Secret `mp-im-gateway-signing` | `im-jwt.key` 的内容为 Auth 签发服务使用的同一份 32 字节原始签名密钥。文件由 Secret 投影至 `/run/secrets/mp-im/im-jwt.key`，权限为 `0440` |
 | 可选 Secret `mp-im-device-token-vault` | 设置 `DEVICE_TOKEN_KEY_PROVIDER=vault`、`DEVICE_TOKEN_VAULT_ADDR` 和 `DEVICE_TOKEN_VAULT_TOKEN` 启用设备令牌登记。若使用自定义 KV 挂载、路径或命名空间，可另设 `DEVICE_TOKEN_VAULT_MOUNT`、`DEVICE_TOKEN_VAULT_PATH` 和 `VAULT_NAMESPACE` |
 | 可选 Secret `mp-im-push-kms` | 提供 `KMS_BACKEND=vault`、`KMS_VAULT_ADDR`、`KMS_VAULT_TOKEN` 和 `KMS_PUSH_CREDENTIAL_WRAP_REF`。网关令牌只需该 Transit 密钥的解密权限 |
@@ -243,7 +243,7 @@ python3 scripts/test/im-staging-manifest-test.py
 
 宿主供应商凭据与设备令牌分别解密。控制台和网关使用同一个 `KMS_PUSH_CREDENTIAL_WRAP_REF` 指向 Transit 包装密钥。已配置包装引用的网关在配置无效时退出。宿主凭据不可用时，独立派发器记录供应商不可用结果。开发环境亦可使用文件后端。 [Vault Transit 配置](#vault-transit)
 
-独立网关使用 PostgreSQL 的租约处理设备端点 outbox 和规范私聊推送重试。数据库连接在日常请求中以 `ab_im_app` 执行，在领取和确认事件的事务内切换身份。以下示例使用 `im_service_login` 代表实际网关登录。
+独立网关使用 PostgreSQL 的租约处理设备端点 outbox 和规范私聊推送重试。数据库连接在日常请求中以 `ab_im_app` 执行，在处理 outbox 或执行 P2P 吊销扫描的事务内切换身份。外部消息总线配置也需要此权限，以便网关清理其宿主的 P2P 发现记录。升级时先应用 IM 迁移 `0134` 和运行时授权，再启动新网关。以下示例使用 `im_service_login` 代表实际网关登录。
 
 ```sql
 GRANT ab_im_app TO im_service_login;

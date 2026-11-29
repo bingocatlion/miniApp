@@ -47,6 +47,8 @@
 
 通话状态 PostgreSQL 仓储和设备转发迁入 `mp-im`。独立与兼容入口复用同一 Redis 回执格式、目的设备检查和信令期限。持久终态与邮箱写入共用事务。独立状态清理受网关配置的租户和宿主范围约束。
 
+P2P 证书复核、精确版本失效和事件编码由 `mp-im` 提供。独立网关在配置的租户与宿主内执行清理，事务内切换到 `ab_im_worker`。删除和事件写入共同提交，各节点按认证连接的宿主读取事件。独立网关对近期记录去重回扫，覆盖并行事务的乱序提交。
+
 ### D2. 服务端 P2P 归入 feature `im`，不新增服务端 `p2p` feature
 - 做法：`messaging/p2p_{peer,call,mailbox}_handlers.rs` 与 `p2p/` 保留并移入 `mp-im/src/p2p`，随 `im` 编译；删除上游 `[[test]] required-features=["p2p"]`，改为 `required-features=["im"]`。
 - 理由：`ids-time-config.md` §4 的 `mp-server` feature 清单没有 `p2p`；P2P 信令依赖 IM 协议连接，单独 feature 没有意义。

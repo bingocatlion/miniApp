@@ -772,11 +772,19 @@ let request = P2pPeerRegisterRequest {
 
 `p2p.peerList` 的 `account_id` 省略或为 0 时返回当前 app 的在线对等端。正数可限定到该 app 内的一个账号。`p2p.peerList` 和 `p2p.peerGetEndpoint` 均由服务端比较调用账号与目标账号后返回 `same_user`。已到期的记录从列表移除，端点查询返回 `online=false`。注册给出非正数或溢出的 TTL 时返回 `VALIDATION_FAILED`（4）。
 
+### 对等端证书吊销
+
 启用 `im` 后，`worker` 和 `all` 角色通过 `p2p_peer_revocation` 在空闲时每 30 秒检查已吊销设备和已登记证书。任务按租户和宿主读取当前 F3 证书状态，使用已有 PostgreSQL 租约，每事务最多处理 1,000 条，满批后立即继续。跨租户设备清理函数随 `0110_p2p_peer_revocation` 安装。`0131` 增加精确证书版本的删除能力，仅 IM worker 角色获执行权限。
+
+独立 `mp-im-gateway` 启动时检查一轮，随后每 30 秒检查已配置的租户与宿主。扫描与兼容 worker 共用证书复核和精确版本删除逻辑。迁移 `0134` 提供按宿主清理已吊销设备和过期事件的函数。数据库登录在扫描事务内切换到 `ab_im_worker` 执行，网关副本通过行锁跳过其他事务正在处理的记录。
 
 `0111_p2p_peer_revocation_delivery` 在删除事务内记录无端点凭据的失效事件，保留 5 分钟供各节点读取。IM 节点只读取当前有认证业务连接的 app，常规每秒拉取一次，单 app 每批 256 条。收到满批后立即轮询。节点以连接的 app 身份发送 Wire2 `UpdateP2pPeerExpired`，其中 `reason=device_revoked`。其他 app 与文件传输连接不接收该事件。节点短时失去数据库连接时可续读尚在保留期内的记录。
 
-例如设备更换 Ed25519 公钥后，worker 用现有证书核对新公钥并删除失效的发现记录。同宿主在线设备收到失效事件。设备重新换取证书并完成注册后，节点跳过排队中的旧失效事件。
+独立网关每 10 秒回扫近期记录，并按事件 ID 去重。并行事务可能先提交 ID 较大的事件，回扫可补发之后才提交的较小 ID。
+
+例如设备更换 Ed25519 公钥后，worker 用现有证书核对新公钥并删除失效的发现记录。同宿主在线设备收到 `UpdateP2pPeerExpired`，可按 `peer.app_id`、`peer.account_id` 和 `peer.device_id` 从本地发现列表移除端点。网关按接收连接设置 `peer.same_user`。设备重新换取证书并完成注册后，节点跳过排队中的旧失效事件。
+
+### 通话信令与邮箱
 
 进入离线邮箱的通话信令使用服务端接收时间，60 秒后查询即隐藏该条信令。下发确认的 `acked_at` 与该记录的创建时间一致。
 
