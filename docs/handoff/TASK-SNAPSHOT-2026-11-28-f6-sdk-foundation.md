@@ -1096,3 +1096,9 @@
 - macOS 运行两个静态链接生成 Swift SDK 的进程。本地 Auth 验证设备签名，PG17 与 WSS 验证在线双向发送和回调。网关切断收件端 TCP，Swift 报告离线后，另一账号成功提交五条私聊。
 - 收件端重连后通过原订阅按序收到五条，随后用历史页核对同一批消息位置。退出使旧句柄的历史读取失效。成功回执为 `BOUND_SWIFT_IM_PASS hosts=2 online=2 offline=5 history=5`。F6 仍为 38/73，移动宿主演示与预发继续验收。 [Swift 合同](../detailed-design/sdk/bindings.md#swift-私聊实库合同)
 - 同一 PostgreSQL 测试目标的默认组通过 22 项，4 项需单独运行。Swift 合同已单独通过。复用进程驱动的原生 P2P 合同也通过 1 KiB 直连、离线邮箱与确认回归。
+
+## 2026-11-29 · F6 12.1 Kotlin JVM 双宿主实库联调
+
+- 两个 Kotlin/JVM 进程使用生成的 UniFFI/JNA 绑定。设备签名由 JDK 21 Ed25519 提供，WSS 网关验证平台凭据和双向私聊。
+- 网关实际切断一端的 TCP，重连后原订阅按序收到五条离线消息，历史页位置一致，退出后旧句柄被拒绝。成功回执为 `BOUND_KOTLIN_IM_PASS hosts=2 online=2 offline=5 history=5`。F6 仍为 38/73，移动设备与预发继续验收。 [Kotlin 合同](../detailed-design/sdk/bindings.md#kotlin-jvm-私聊实库合同)
+- PostgreSQL 合同默认组 22 项通过，包含共享进程驱动下的 P2P 直连和离线邮箱。另有 5 项需单独运行，生成的 Swift 与 Kotlin 两项均已单独通过。

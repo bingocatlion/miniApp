@@ -663,7 +663,24 @@ async fn should_reconnect_bound_native_im_over_wss() {
 async fn should_reconnect_bound_swift_im_over_wss() {
     run_platform_wss_case(
         "should_reconnect_bound_swift_im_over_wss",
-        Some(BoundAppCase::SwiftBinding),
+        Some(BoundAppCase::GeneratedIm {
+            program_env: "MP_TEST_F6_IM_SWIFT",
+            runtime: "SWIFT",
+        }),
+    )
+    .await;
+}
+
+/// Runs the same dual-host contract through the generated Kotlin/JNA SDK.
+#[actix_web::test]
+#[ignore = "requires an SDK compiled with the generated Kotlin JVM bindings"]
+async fn should_reconnect_bound_kotlin_im_over_wss() {
+    run_platform_wss_case(
+        "should_reconnect_bound_kotlin_im_over_wss",
+        Some(BoundAppCase::GeneratedIm {
+            program_env: "MP_TEST_F6_IM_KOTLIN",
+            runtime: "KOTLIN",
+        }),
     )
     .await;
 }
@@ -694,7 +711,10 @@ async fn should_emit_bound_im_readiness_in_a_browser_host() {
 enum BoundAppCase {
     Full,
     NativeBinding,
-    SwiftBinding,
+    GeneratedIm {
+        program_env: &'static str,
+        runtime: &'static str,
+    },
     PeerRegistration,
     BrowserHost,
     Resume,
@@ -823,6 +843,7 @@ async fn run_platform_wss_case(case: &str, bound_app: Option<BoundAppCase>) {
                 || line.starts_with("WASM_HOST_BRIDGE_RECEIPT ")
                 || line.starts_with("BOUND_P2P_LISTENER_PASS ")
                 || line.starts_with("BOUND_SWIFT_IM_PASS ")
+                || line.starts_with("BOUND_KOTLIN_IM_PASS ")
         })
     {
         println!("{line}");
@@ -1281,7 +1302,7 @@ async fn exercise_bound_platform_credentials(
     };
     let interrupted_link = if matches!(
         bound_app,
-        Some(BoundAppCase::Resume | BoundAppCase::SwiftBinding)
+        Some(BoundAppCase::Resume | BoundAppCase::GeneratedIm { .. })
     ) {
         Some(InterruptedWssLink::relay(&tls_gateway.as_ref().unwrap().0).await)
     } else {
@@ -1304,7 +1325,7 @@ async fn exercise_bound_platform_credentials(
             }) => credential_ttl_secs,
             Some(
                 BoundAppCase::Resume
-                | BoundAppCase::SwiftBinding
+                | BoundAppCase::GeneratedIm { .. }
                 | BoundAppCase::GatewayShutdown
                 | BoundAppCase::PeerRegistration,
             ) => 900,
@@ -1560,16 +1581,21 @@ async fn exercise_bound_platform_credentials(
                     "host_secret": config.secret.as_str(),
                     "host_user_token": token.expose(),
                     "signer_seed": signer.to_bytes(),
+                    "signer_public_key": signer.verifying_key().to_bytes(),
                     "noise_key": noise_key,
                     "bridge_request_id": Uuid::now_v7(),
                 })
             };
-            if matches!(bound_app, Some(BoundAppCase::SwiftBinding)) {
-                let program = std::env::var_os("MP_TEST_F6_IM_SWIFT")
-                    .expect("path to the generated Swift IM probe");
+            if let Some(BoundAppCase::GeneratedIm {
+                program_env,
+                runtime,
+            }) = bound_app
+            {
+                let program = std::env::var_os(program_env)
+                    .unwrap_or_else(|| panic!("{program_env} must point to the native IM probe"));
                 let (other_config, other_signer, other_token) = peer.unwrap();
-                verify_bound_swift_im(
-                    &program,
+                verify_bound_generated_im(
+                    (&program, runtime),
                     native_fixture(
                         config_secret,
                         device_signer,
@@ -4921,9 +4947,9 @@ impl NativeHostProbe {
     }
 }
 
-/// Checks real callbacks, physical bearer loss, resume and history through Swift's FFI.
-async fn verify_bound_swift_im(
-    program: &std::ffi::OsStr,
+/// Checks real callbacks, physical bearer loss, resume and history through generated FFI.
+async fn verify_bound_generated_im(
+    (program, runtime): (&std::ffi::OsStr, &str),
     first: serde_json::Value,
     second: serde_json::Value,
     protocol: &mp_server::messaging::protocol_server::ProtocolServer,
@@ -4935,10 +4961,14 @@ async fn verify_bound_swift_im(
     use serde_json::{json, Value};
     use std::sync::Arc;
 
+    let marker = |event| format!("{runtime}_IM_{event} ");
+    let ready = marker("READY");
+    let sent = marker("SENT");
+    let message = marker("MESSAGE");
     let mut left = NativeHostProbe::start(program, &[], first).await;
-    left.read("SWIFT_IM_READY ").await;
+    left.read(&ready).await;
     let mut right = NativeHostProbe::start(program, &[], second).await;
-    right.read("SWIFT_IM_READY ").await;
+    right.read(&ready).await;
     let users = diesel::sql_query(
         "SELECT im_user_id FROM mp_im.user_map WHERE tenant_id = $1 ORDER BY im_user_id",
     )
@@ -4946,7 +4976,7 @@ async fn verify_bound_swift_im(
     .load::<ProtocolUserId>(seed)
     .unwrap();
     let [lo, hi] = users.as_slice() else {
-        panic!("expected two Swift accounts authenticated through Auth");
+        panic!("expected two independent {runtime} accounts authenticated through Auth");
     };
     let conversation = format!("dm:{}:{}", lo.im_user_id, hi.im_user_id);
     let consumer = protocol
@@ -4962,59 +4992,57 @@ async fn verify_bound_swift_im(
             "action": "send", "conversation": conversation, "id": Uuid::now_v7(), "text": text,
         })
     };
-    left.write(command("swift-left-online")).await;
-    let first_seq: i64 = left.read("SWIFT_IM_SENT ").await.parse().unwrap();
+    left.write(command("left-online")).await;
+    let first_seq: i64 = left.read(&sent).await.parse().unwrap();
     assert!(consumer.consume_once_async(32).await > 0);
-    let incoming: Value = serde_json::from_str(&right.read("SWIFT_IM_MESSAGE ").await).unwrap();
+    let incoming: Value = serde_json::from_str(&right.read(&message).await).unwrap();
     assert_eq!(
         incoming,
-        json!({"conversation": conversation, "seq": first_seq, "text": "swift-left-online"})
+        json!({"conversation": conversation, "seq": first_seq, "text": "left-online"})
     );
-    right.write(command("swift-right-online")).await;
-    let second_seq: i64 = right.read("SWIFT_IM_SENT ").await.parse().unwrap();
+    right.write(command("right-online")).await;
+    let second_seq: i64 = right.read(&sent).await.parse().unwrap();
     assert_eq!(second_seq, first_seq + 1);
     assert!(consumer.consume_once_async(32).await > 0);
-    let incoming: Value = serde_json::from_str(&left.read("SWIFT_IM_MESSAGE ").await).unwrap();
+    let incoming: Value = serde_json::from_str(&left.read(&message).await).unwrap();
     assert_eq!(
         incoming,
-        json!({"conversation": conversation, "seq": second_seq, "text": "swift-right-online"})
+        json!({"conversation": conversation, "seq": second_seq, "text": "right-online"})
     );
 
     link.interrupt.cancel();
-    left.read("SWIFT_IM_OFFLINE ").await;
+    left.read(&marker("OFFLINE")).await;
     for index in 1..=5 {
-        right
-            .write(command(&format!("swift-offline-{index}")))
-            .await;
-        let received: i64 = right.read("SWIFT_IM_SENT ").await.parse().unwrap();
+        right.write(command(&format!("offline-{index}"))).await;
+        let received: i64 = right.read(&sent).await.parse().unwrap();
         assert_eq!(received, second_seq + index);
     }
     assert!(consumer.consume_once_async(32).await > 0);
     left.write(json!({"action": "reconnect"})).await;
     // The reader may receive catch-up callbacks before the connect call returns.
     for index in 1..=5 {
-        let received: Value = serde_json::from_str(&left.read("SWIFT_IM_MESSAGE ").await).unwrap();
+        let received: Value = serde_json::from_str(&left.read(&message).await).unwrap();
         assert_eq!(
             received,
             json!({
                 "conversation": conversation, "seq": second_seq + index,
-                "text": format!("swift-offline-{index}"),
+                "text": format!("offline-{index}"),
             })
         );
     }
     left.write(json!({"action": "history", "conversation": conversation}))
         .await;
-    let history: Vec<i64> = serde_json::from_str(&left.read("SWIFT_IM_HISTORY ").await).unwrap();
+    let history: Vec<i64> = serde_json::from_str(&left.read(&marker("HISTORY")).await).unwrap();
     assert_eq!(
         history,
         (second_seq + 1..=second_seq + 5).rev().collect::<Vec<_>>()
     );
     left.write(json!({"action": "logout", "conversation": conversation}))
         .await;
-    left.read("SWIFT_IM_LOGOUT ").await;
+    left.read(&marker("LOGOUT")).await;
     left.finish().await;
     right.finish().await;
-    println!("BOUND_SWIFT_IM_PASS hosts=2 online=2 offline=5 history=5");
+    println!("BOUND_{runtime}_IM_PASS hosts=2 online=2 offline=5 history=5");
 }
 
 /// Verifies the gateway only persists valid proofs and updates the device certificate on renewal.

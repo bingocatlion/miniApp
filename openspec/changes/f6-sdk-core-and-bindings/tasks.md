@@ -318,6 +318,7 @@
   - Swift 与 Kotlin 的 `ImClient.history` 已接入。同一双宿主合同通过原生接口读取重连前的五条离线私聊，以及暂停连接后已覆盖的同一页。移动宿主演示与预发仍待联调。 [历史读取合同](../../../docs/bugfix/BugFix-20261129-native-im-history.md)
   - Swift 与 Kotlin 的原生消息订阅已生成并通过调用样例编译。双宿主合同以同一订阅读取在线以及重连补齐的消息。 [原生订阅合同](../../../docs/bugfix/BugFix-20261129-native-im-message-subscription.md)
   - macOS 运行两个静态链接生成 SDK 的 Swift 宿主，分别签名换凭据后双向发送。真实 TCP 断链再重连，核对五条回调、五条历史和退出后拒绝旧读取。iOS、Android 真机与预发依旧按本项验收。 [Swift 合同](../../../docs/detailed-design/sdk/bindings.md#swift-私聊实库合同)
+  - Kotlin/JVM 两个独立进程通过生成绑定和本机原生库运行同一合同。JNA 设备签名、双向收发、真实 TCP 断链后五条回调和历史页均已核验，退出拒绝旧句柄。Android 设备和预发仍待验收。 [Kotlin 合同](../../../docs/detailed-design/sdk/bindings.md#kotlin-jvm-私聊实库合同)
 - [ ] 12.2 推送端到端：三端 demo 登记推送 token，离线收到通知并点击后补齐消息；验证真机记录入库。依赖：f5 任务 8.2
 - [ ] 12.3 P2P 端到端：两台原生设备证书认证直连收发、离线走邮箱；验证联调记录入库。依赖：f5 任务 8.3
 - [ ] 12.4 G4 闸口：SDK 零 `block_on`、体积在预算内、IM / P2P 客户端端到端完成（F 退出标准第 8 条及第 7 条客户端部分）；验证 G4 检查表 f6 项全部勾选并附 CI 与联调证据链接。依赖：任务 3.8、11.1、11.3、12.1–12.3

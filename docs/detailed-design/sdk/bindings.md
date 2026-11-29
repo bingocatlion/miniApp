@@ -105,6 +105,33 @@ MP_TEST_F6_IM_SWIFT="$probe_dir/ImPlatformProbe" \
 
 合同启动两个独立的 Swift 进程。网关先验证在线双向私聊，再切断一端的 TCP 连接。SDK 报告离线后，对端提交五条消息。恢复连接后，原订阅按序收到消息，历史页返回相同位置。成功回执为 `BOUND_SWIFT_IM_PASS`。
 
+#### Kotlin JVM 私聊实库合同
+
+Kotlin JVM 使用同一 Auth、PostgreSQL 17 和 WSS 合同。运行依赖 JDK 21、Kotlin 标准库、协程、JNA 和 Jackson。将编译器类路径设为 `KOTLIN_COMPILER_CP`，将运行依赖类路径设为 `KOTLIN_RUNTIME_CP`。将 `SDK_DYLIB_DIR` 指向与 `SDK_BUILD_OUT` 同次编译的原生动态库目录。本地 macOS 测试用 Mach-O LLD 从同次静态库重链接动态库。
+
+```sh
+probe_dir="$(mktemp -d)"
+sed 's/android_cleaner = true/android_cleaner = false/' \
+  sdk/bindings-ffi/uniffi.toml > "$probe_dir/uniffi.toml"
+CARGO_NET_OFFLINE=true target/debug/uniffi-bindgen generate "$SDK_BUILD_OUT/api.udl" \
+  --config "$probe_dir/uniffi.toml" --language kotlin --out-dir "$probe_dir"
+java -cp "$KOTLIN_COMPILER_CP" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler \
+  -no-stdlib -no-reflect -classpath "$KOTLIN_RUNTIME_CP" -d "$probe_dir/jvm" \
+  "$probe_dir/co/mp/sdk/mp_sdk_ffi.kt" sdk/bindings-ffi/tests/ImPlatformProbe.kt
+export F6_KOTLIN_CP="$probe_dir/jvm:$KOTLIN_RUNTIME_CP" F6_KOTLIN_LIB="$SDK_DYLIB_DIR"
+cat > "$probe_dir/ImPlatformProbe" <<'SH'
+#!/bin/sh
+exec java "-Djna.library.path=$F6_KOTLIN_LIB" -cp "$F6_KOTLIN_CP" ImPlatformProbeKt
+SH
+chmod +x "$probe_dir/ImPlatformProbe"
+MP_TEST_F6_IM_KOTLIN="$probe_dir/ImPlatformProbe" \
+  cargo test --locked -p mp-server --features im \
+  --test im_platform_device_id_postgres_test \
+  -- --exact should_reconnect_bound_kotlin_im_over_wss --include-ignored --nocapture
+```
+
+通过时输出 `BOUND_KOTLIN_IM_PASS`。该合同覆盖 JNA 装载、平台签名、消息回调和协程调用。
+
 原生 `p2p` feature 启用平台宿主 `AppSession.p2p()`。绑定导出在线发现、`onPeer` 订阅和带显式确认的邮箱同步。额外启用 `p2p-iroh` 时，`listen`、`connect`、`send` 和 `receive` 使用设备证书认证的 Iroh 传输。`send` 接收宿主提供的密文字节并返回 `sent` 或 `queued`。
 
 ```swift
