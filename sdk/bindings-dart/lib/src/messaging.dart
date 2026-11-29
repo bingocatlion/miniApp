@@ -396,7 +396,7 @@ class MessagingClient {
 
   /// Current SDK update listener.
   Future<void>? _initialization;
-  Future<void> _listenerTail = Future<void>.value();
+  Future<void> _protocolTail = Future<void>.value();
   Future<void>? _disposal;
 
   /// Native callback for SDK update events.
@@ -600,12 +600,7 @@ class MessagingClient {
   Future<void> setUpdateListener(SdkUpdateListener? listener) async {
     _checkDisposed();
     _requireNativeClient('setUpdateListener');
-    final result = _listenerTail.then((_) => _afterNativeInitialization(() async {
-          await _replaceUpdateListener(_nativePtr!, listener);
-        }));
-    _listenerTail =
-        result.then<void>((_) {}, onError: (Object _, StackTrace __) {});
-    return result;
+    return _withProtocolChange(() => _replaceUpdateListener(_nativePtr!, listener));
   }
 
   /// Clears the native registration and closes its Dart callback.
@@ -681,52 +676,48 @@ class MessagingClient {
     }
     _requireNativeClient('configureProtocolRuntimeWithStorage');
 
-    return _afterNativeInitialization(() {
-      final userIdPtr = normalizedUserId.toNativeUtf8();
-      final accessTokenPtr = normalizedAccessToken.toNativeUtf8();
-      final serverUrlPtr = serverUrl?.toNativeUtf8();
-      final storagePathPtr = storagePath?.toNativeUtf8();
-      try {
-        final backend = preferredStorageBackend ?? this.preferredStorageBackend;
-        final result = appId != null && appId > 0
-            ? _bindingsInstance
-                .mp_sdk_ffi_messaging_client_configure_protocol_runtime_with_storage_and_app_id(
-                _nativePtr!,
-                userIdPtr.cast(),
-                accessTokenPtr.cast(),
-                serverUrlPtr?.cast() ?? ffi.nullptr,
-                backend.ffiValue,
-                storagePathPtr?.cast() ?? ffi.nullptr,
-                appId,
-              )
-            : _bindingsInstance
-                .mp_sdk_ffi_messaging_client_configure_protocol_runtime_with_storage(
-                _nativePtr!,
-                userIdPtr.cast(),
-                accessTokenPtr.cast(),
-                serverUrlPtr?.cast() ?? ffi.nullptr,
-                backend.ffiValue,
-                storagePathPtr?.cast() ?? ffi.nullptr,
-              );
-        _checkError(result);
+    if ([normalizedUserId, normalizedAccessToken, serverUrl, storagePath]
+        .whereType<String>()
+        .any((value) => value.contains('\u0000'))) {
+      throw InvalidInputError('Protocol configuration cannot contain a NUL character');
+    }
+
+    return _withProtocolChange(() async {
+      await _nativeStringRequest((client, callback) {
+        final userIdPtr = normalizedUserId.toNativeUtf8();
+        final accessTokenPtr = normalizedAccessToken.toNativeUtf8();
+        final serverUrlPtr = serverUrl?.toNativeUtf8();
+        final storagePathPtr = storagePath?.toNativeUtf8();
+        try {
+          final backend = preferredStorageBackend ?? this.preferredStorageBackend;
+          return _bindingsInstance
+              .mp_sdk_ffi_messaging_client_configure_protocol_runtime_with_storage_and_app_id_async(
+            client,
+            userIdPtr.cast(),
+            accessTokenPtr.cast(),
+            serverUrlPtr?.cast() ?? ffi.nullptr,
+            backend.ffiValue,
+            storagePathPtr?.cast() ?? ffi.nullptr,
+            appId ?? 0,
+            callback,
+          );
+        } finally {
+          malloc.free(userIdPtr);
+          freeNativeSecret(accessTokenPtr);
+          if (serverUrlPtr != null) malloc.free(serverUrlPtr);
+          if (storagePathPtr != null) malloc.free(storagePathPtr);
+        }
+      });
+      if (!_disposed) {
         authManager.markProtocolRuntimeAuthenticated(normalizedAccessToken);
         _setConnectionState(ConnectionState.connected);
-      } finally {
-        malloc.free(userIdPtr);
-        malloc.free(accessTokenPtr);
-        if (serverUrlPtr != null) {
-          malloc.free(serverUrlPtr);
-        }
-        if (storagePathPtr != null) {
-          malloc.free(storagePathPtr);
-        }
       }
     });
   }
 
   /// Returns the native updates storage backend name.
   Future<String> getUpdatesStorageBackendName() =>
-      _afterNativeInitialization(() async {
+      _withProtocolChange(() async {
         _requireNativeClient('getUpdatesStorageBackendName');
         return await _nativeStringRequest(
               _bindingsInstance
@@ -737,7 +728,7 @@ class MessagingClient {
 
   /// Reads the native hole-aware history metrics.
   Future<HoleMetricsSnapshot> getHoleMetricsSnapshot() =>
-      _afterNativeInitialization(() async {
+      _withProtocolChange(() async {
         if (!_hasNativeClient) return const HoleMetricsSnapshot.zero();
         final value = await _nativeStringRequest(
           _bindingsInstance
@@ -751,7 +742,7 @@ class MessagingClient {
 
   /// Reads the native E2EE and QTS synchronization metrics.
   Future<E2eeMetricsSnapshot> getE2eeMetricsSnapshot() =>
-      _afterNativeInitialization(() async {
+      _withProtocolChange(() async {
         if (!_hasNativeClient) return const E2eeMetricsSnapshot.zero();
         final value = await _nativeStringRequest(
           _bindingsInstance
@@ -1388,63 +1379,41 @@ class MessagingClient {
     });
   }
 
-  /// Connect to the messaging service
-  ///
-  /// Establishes a connection to the messaging service with proper
-  /// authentication and error handling.
-  Future<void> connect() async {
-    _checkDisposed();
+  /// Connects using the current session and publishes the settled state.
+  Future<void> connect() => _withProtocolChange(() async {
+        if (!await authManager.isAuthenticated()) {
+          throw AuthenticationError('Not authenticated');
+        }
+        _checkDisposed();
+        _setConnectionState(ConnectionState.connecting);
+        try {
+          if (_hasNativeClient) {
+            await _nativeStringRequest(
+                _bindingsInstance.mp_sdk_ffi_messaging_client_connect_async);
+          }
+          _setConnectionState(ConnectionState.connected);
+        } catch (_) {
+          _setConnectionState(ConnectionState.disconnected);
+          rethrow;
+        }
+      });
 
-    // Check authentication
-    if (!await authManager.isAuthenticated()) {
-      throw AuthenticationError('Not authenticated');
-    }
+  /// Waits for the current connection to close.
+  Future<void> disconnect() => _withProtocolChange(() async {
+        if (_hasNativeClient) {
+          await _nativeStringRequest(
+              _bindingsInstance.mp_sdk_ffi_messaging_client_disconnect_async);
+        }
+        _setConnectionState(ConnectionState.disconnected);
+      });
 
-    _setConnectionState(ConnectionState.connecting);
-
-    return _afterNativeInitialization(() {
-      if (!_hasNativeClient) {
-        _setConnectionState(ConnectionState.connected);
-        return;
-      }
-      final result = _bindingsInstance
-          .mp_sdk_ffi_messaging_client_connect(_nativePtr!);
-      _checkError(result);
-
-      // Connection successful
-      _setConnectionState(ConnectionState.connected);
-    });
-  }
-
-  /// Disconnect from the messaging service
-  ///
-  /// Cleanly disconnects from the messaging service.
-  Future<void> disconnect() async {
-    _checkDisposed();
-
-    return _afterNativeInitialization(() {
-      if (_hasNativeClient) {
-        _bindingsInstance
-            .mp_sdk_ffi_messaging_client_disconnect(_nativePtr!);
-      }
-      _setConnectionState(ConnectionState.disconnected);
-    });
-  }
-
-  /// Trigger one native `updates.getDifference` sync cycle.
-  ///
-  /// This is a diagnostic and recovery hook for app-level reconnect flows.
-  Future<void> triggerUpdatesSyncOnce() {
+  /// Runs one updates.getDifference synchronization on the configured runtime.
+  Future<void> triggerUpdatesSyncOnce() async {
     _checkDisposed();
     _requireNativeClient('triggerUpdatesSyncOnce');
-
-    return _afterNativeInitialization(() {
-      final result = _bindingsInstance
-          .mp_sdk_ffi_messaging_client_trigger_updates_sync_once(
-        _nativePtr!,
-      );
-      _checkError(result);
-    });
+    await _withProtocolChange(() => _nativeStringRequest(
+      _bindingsInstance.mp_sdk_ffi_messaging_client_trigger_updates_sync_once_async,
+    ));
   }
 
   /// Get current connection state
@@ -1489,6 +1458,7 @@ class MessagingClient {
 
   /// Set connection state and notify listeners
   void _setConnectionState(ConnectionState state) {
+    if (_disposed) return;
     _connectionState = state;
     _connectionStateListener?.call(state);
     _connectionStateStreamController.add(state);
@@ -1588,6 +1558,15 @@ class MessagingClient {
     }
   }
 
+  /// Applies protocol and listener changes in the order received by Dart.
+  Future<T> _withProtocolChange<T>(FutureOr<T> Function() operation) async {
+    _checkDisposed();
+    final result = _protocolTail.then((_) => _afterNativeInitialization(operation));
+    _protocolTail =
+        result.then<void>((_) {}, onError: (Object _, StackTrace __) {});
+    return result;
+  }
+
   /// Waits for native initialization when required before running the operation.
   Future<T> _afterNativeInitialization<T>(FutureOr<T> Function() operation) async {
     _checkDisposed();
@@ -1599,10 +1578,10 @@ class MessagingClient {
   /// Rejects new calls and waits for native listener and handle release.
   Future<void> dispose() {
     _disposed = true;
-    return _disposal ??= _listenerTail.then((_) => _finishDisposal());
+    return _disposal ??= _protocolTail.then((_) => _finishDisposal());
   }
 
-  /// Releases resources after outstanding listener changes have settled.
+  /// Releases resources after outstanding protocol changes have settled.
   Future<void> _finishDisposal() async {
     final startup = _initialization;
     if (_nativePtr == null && startup != null) {

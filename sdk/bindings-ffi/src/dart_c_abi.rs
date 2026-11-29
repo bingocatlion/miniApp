@@ -1598,99 +1598,64 @@ pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_report_channel_antispam_fal
         .unwrap_or_else(map_error)
 }
 
+/// Connects with the current authenticated messaging client.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_connect(client: *mut MessagingClient) -> i32 {
-    let client = match messaging_client_arc(client) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-
-    futures::executor::block_on(client.connect())
-        .map(|_| SDK_ERROR_NONE)
-        .unwrap_or_else(map_error)
+pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_connect_async(
+    client: *mut MessagingClient,
+    callback: Option<StringResultCallback>,
+) -> i32 {
+    start_messaging_action(client, callback, |client| async move {
+        client.connect().await.map(|_| None)
+    })
 }
 
+/// Configures protocol updates with the instance's default storage.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_configure_protocol_runtime(
+pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_configure_protocol_runtime_async(
     client: *mut MessagingClient,
     user_id: *const c_char,
     access_token: *const c_char,
     server_url: *const c_char,
+    callback: Option<StringResultCallback>,
 ) -> i32 {
-    let client = match messaging_client_arc(client) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-    let user_id = match cstr_to_string(user_id) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-    let access_token = match cstr_to_string(access_token) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-    let server_url = match cstr_to_optional_string(server_url) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-
-    futures::executor::block_on(client.configure_protocol_runtime(
+    mp_sdk_ffi_messaging_client_configure_protocol_runtime_with_storage_and_app_id_async(
+        client,
         user_id,
         access_token,
         server_url,
-    ))
-    .map(|_| SDK_ERROR_NONE)
-    .unwrap_or_else(map_error)
+        -1,
+        ptr::null(),
+        0,
+        callback,
+    )
 }
 
+/// Configures protocol updates with explicitly selected storage.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_configure_protocol_runtime_with_storage(
+pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_configure_protocol_runtime_with_storage_async(
     client: *mut MessagingClient,
     user_id: *const c_char,
     access_token: *const c_char,
     server_url: *const c_char,
     preferred_storage_backend: i32,
     storage_path: *const c_char,
+    callback: Option<StringResultCallback>,
 ) -> i32 {
-    let client = match messaging_client_arc(client) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-    let user_id = match cstr_to_string(user_id) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-    let access_token = match cstr_to_string(access_token) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-    let server_url = match cstr_to_optional_string(server_url) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-    let backend = match storage_backend_from_i32(preferred_storage_backend) {
-        Some(value) => Some(value),
-        None if preferred_storage_backend == -1 => None,
-        None => return SDK_ERROR_INVALID_INPUT,
-    };
-    let storage_path = match cstr_to_optional_string(storage_path) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-
-    futures::executor::block_on(client.configure_protocol_runtime_with_storage(
+    mp_sdk_ffi_messaging_client_configure_protocol_runtime_with_storage_and_app_id_async(
+        client,
         user_id,
         access_token,
         server_url,
-        backend,
+        preferred_storage_backend,
         storage_path,
-    ))
-    .map(|_| SDK_ERROR_NONE)
-    .unwrap_or_else(map_error)
+        0,
+        callback,
+    )
 }
 
+/// Copies protocol credentials and installs the scoped runtime on completion.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_configure_protocol_runtime_with_storage_and_app_id(
+pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_configure_protocol_runtime_with_storage_and_app_id_async(
     client: *mut MessagingClient,
     user_id: *const c_char,
     access_token: *const c_char,
@@ -1698,44 +1663,36 @@ pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_configure_protocol_runtime_
     preferred_storage_backend: i32,
     storage_path: *const c_char,
     app_id: i64,
+    callback: Option<StringResultCallback>,
 ) -> i32 {
-    let client = match messaging_client_arc(client) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-    let user_id = match cstr_to_string(user_id) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-    let access_token = match cstr_to_string(access_token) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-    let server_url = match cstr_to_optional_string(server_url) {
-        Ok(value) => value,
-        Err(code) => return code,
+    clear_last_error();
+    let (Ok(user_id), Ok(access_token), Ok(server_url), Ok(storage_path)) = (
+        cstr_to_string(user_id),
+        cstr_to_string(access_token),
+        cstr_to_optional_string(server_url),
+        cstr_to_optional_string(storage_path),
+    ) else {
+        return SDK_ERROR_INVALID_INPUT;
     };
     let backend = match storage_backend_from_i32(preferred_storage_backend) {
         Some(value) => Some(value),
         None if preferred_storage_backend == -1 => None,
         None => return SDK_ERROR_INVALID_INPUT,
     };
-    let storage_path = match cstr_to_optional_string(storage_path) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-    let app_id = if app_id > 0 { Some(app_id) } else { None };
-
-    futures::executor::block_on(client.configure_protocol_runtime_with_storage_and_app_id(
-        user_id,
-        access_token,
-        server_url,
-        backend,
-        storage_path,
-        app_id,
-    ))
-    .map(|_| SDK_ERROR_NONE)
-    .unwrap_or_else(map_error)
+    let app_id = (app_id > 0).then_some(app_id);
+    start_messaging_action(client, callback, |client| async move {
+        client
+            .configure_protocol_runtime_with_storage_and_app_id(
+                user_id,
+                access_token,
+                server_url,
+                backend,
+                storage_path,
+                app_id,
+            )
+            .await
+            .map(|_| None)
+    })
 }
 
 /// Schedules a text or status operation and owns the legacy client until it completes.
@@ -1824,11 +1781,16 @@ pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_get_e2ee_metrics_snapshot_j
     })
 }
 
+/// Waits for the legacy core connection to close before completing.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_disconnect(client: *mut MessagingClient) {
-    if let Ok(client) = messaging_client_arc(client) {
-        client.schedule_disconnect();
-    }
+pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_disconnect_async(
+    client: *mut MessagingClient,
+    callback: Option<StringResultCallback>,
+) -> i32 {
+    start_messaging_action(client, callback, |client| async move {
+        client.disconnect().await;
+        Ok(None)
+    })
 }
 
 #[no_mangle]
@@ -1941,19 +1903,15 @@ pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_get_dialog_by_id_json(
     }
 }
 
+/// Runs one update synchronization pass through the configured runtime.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_trigger_updates_sync_once(
+pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_trigger_updates_sync_once_async(
     client: *mut MessagingClient,
+    callback: Option<StringResultCallback>,
 ) -> i32 {
-    let client = match messaging_client_arc(client) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-
-    match futures::executor::block_on(client.trigger_updates_sync_once()) {
-        Ok(()) => 0,
-        Err(error) => map_error(error),
-    }
+    start_messaging_action(client, callback, |client| async move {
+        client.trigger_updates_sync_once().await.map(|_| None)
+    })
 }
 
 #[no_mangle]

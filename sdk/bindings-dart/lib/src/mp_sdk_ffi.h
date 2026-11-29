@@ -233,8 +233,12 @@ SdkError mp_sdk_ffi_messaging_client_init_connection_raw(MessagingClient* client
 SdkError mp_sdk_ffi_messaging_client_messages_get_dh_config_raw(MessagingClient* client, const uint8_t* request, size_t request_len, uint8_t** result, size_t* result_len);
 SdkError mp_sdk_ffi_messaging_client_report_channel_spam(MessagingClient* client, int64_t channel_id, int64_t channel_access_hash, int64_t target_user_id, const int64_t* message_ids, size_t message_ids_len);
 SdkError mp_sdk_ffi_messaging_client_report_channel_antispam_false_positive(MessagingClient* client, int64_t channel_id, int64_t channel_access_hash, int64_t message_id);
-SdkError mp_sdk_ffi_messaging_client_connect(MessagingClient* client);
-void mp_sdk_ffi_messaging_client_disconnect(MessagingClient* client);
+SdkError mp_sdk_ffi_messaging_client_connect_async(MessagingClient* client, MpSdkStringResultCallback callback);
+SdkError mp_sdk_ffi_messaging_client_disconnect_async(MessagingClient* client, MpSdkStringResultCallback callback);
+SdkError mp_sdk_ffi_messaging_client_trigger_updates_sync_once_async(MessagingClient* client, MpSdkStringResultCallback callback);
+SdkError mp_sdk_ffi_messaging_client_configure_protocol_runtime_async(MessagingClient* client, const char* user_id, const char* access_token, const char* server_url, MpSdkStringResultCallback callback);
+SdkError mp_sdk_ffi_messaging_client_configure_protocol_runtime_with_storage_async(MessagingClient* client, const char* user_id, const char* access_token, const char* server_url, int32_t backend, const char* storage_path, MpSdkStringResultCallback callback);
+SdkError mp_sdk_ffi_messaging_client_configure_protocol_runtime_with_storage_and_app_id_async(MessagingClient* client, const char* user_id, const char* access_token, const char* server_url, int32_t backend, const char* storage_path, int64_t app_id, MpSdkStringResultCallback callback);
 SdkError mp_sdk_ffi_messaging_client_get_message_history_json(MessagingClient* client, uint32_t limit, char** result);
 SdkError mp_sdk_ffi_messaging_client_get_message_history_with_cursor_json(MessagingClient* client, uint32_t limit, const char* cursor, const char* conversation_id, char** result);
 SdkError mp_sdk_ffi_messaging_client_get_dialogs_page_json(MessagingClient* client, int32_t folder_id, uint32_t limit, uint32_t offset, char** result);

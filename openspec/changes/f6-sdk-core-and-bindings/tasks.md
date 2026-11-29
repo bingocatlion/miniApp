@@ -92,6 +92,7 @@
   - Dart 文件发送记录的写入、按文件及状态查询、单项和批量删除通过完成回调；从 Dart 包入口导出记录类型。 [Dart 文件发送记录回归](../../../docs/bugfix/BugFix-20261129-dart-async-file-manager-records.md)
   - Dart 组合文件上传、视频封面、WebM 解码与媒体任务改用完成回调。复用原生任务结果与失败详情，文件管理器 C ABI 清除同步等待。 [Dart 文件媒体回归](../../../docs/bugfix/BugFix-20261129-dart-async-file-manager-media.md)
   - Dart 旧版消息创建、存储和指标读取、监听注册与清理改用完成回调。首次操作等待初始化，旧回调在原生解除注册后释放。 [Dart 旧版消息初始化回归](../../../docs/bugfix/BugFix-20261129-dart-async-legacy-messaging-open.md)
+  - Dart 旧版消息协议配置、连接、断开和同步通过实例完成回调。按提交顺序执行，验证真实回环 WebSocket 升级和失败后的连接状态。 [Dart 旧版协议回归](../../../docs/bugfix/BugFix-20261129-dart-async-legacy-messaging-protocol.md)
 - [x] 3.5 删除 `api_client.rs` 同步 `ureq` 路径与 `ureq` 依赖；验证 `cargo tree -i ureq` 在默认与 `im,p2p` 组合均为空
   - 已将原生文件配置接到异步 Reqwest，实现原生 `HttpClient`。回环验证取消关闭连接、成功配置保留、错误映射与拒绝重定向。 [回归记录](../../../docs/bugfix/BugFix-20261129-file-config-request-cancellation.md)
   - 原生文件详情和 Range 已复用异步传输。回环验证取消和重开续传、异常范围、同文件并发、解密重试。 [回归记录](../../../docs/bugfix/BugFix-20261129-async-file-range-resume.md)

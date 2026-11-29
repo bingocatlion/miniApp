@@ -358,3 +358,4 @@
 | 2026-11-29 | BF-20261129-73 | Dart 记录文件发送时同步等待本地存储 | Dart FileManager 发送记录 C ABI | C 入口同步等待数据库操作 | 完成回调、可选字段、过滤与删除计数 | [详情](docs/bugfix/BugFix-20261129-dart-async-file-manager-records.md) |
 | 2026-11-29 | BF-20261129-74 | Dart 媒体任务和封面操作同步等待 | Dart FileManager 媒体 C ABI | C 入口等待资源准备、编码与持久任务 | 原生回调、任务快照和错误详情 | [详情](docs/bugfix/BugFix-20261129-dart-async-file-manager-media.md) |
 | 2026-11-29 | BF-20261129-75 | Dart 旧版消息构造与监听同步等待 | Dart MessagingClient C ABI | 原生构造等待存储，旧事件回调提前关闭 | 异步句柄、诊断和监听器回调所有权 | [详情](docs/bugfix/BugFix-20261129-dart-async-legacy-messaging-open.md) |
+| 2026-11-29 | BF-20261129-76 | Dart 旧版消息协议切换与同步阻塞 | Dart MessagingClient 协议 C ABI | 连接和同步等待网络，断开过早返回 | 实例回调、串行协议切换和错误状态 | [详情](docs/bugfix/BugFix-20261129-dart-async-legacy-messaging-protocol.md) |

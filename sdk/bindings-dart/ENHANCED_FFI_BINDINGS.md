@@ -192,6 +192,16 @@ await messaging.setUpdateListener(handleUpdate);
 final storage = await messaging.getUpdatesStorageBackendName();
 ```
 
+```dart
+await messaging.configureProtocolRuntimeWithStorage(
+  userId: userId,
+  accessToken: protocolCredential,
+  serverUrl: serverUrl,
+);
+await messaging.triggerUpdatesSyncOnce();
+await messaging.disconnect();
+```
+
 ### 3. Memory Management
 
 Automatic memory management with proper cleanup:

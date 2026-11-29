@@ -628,12 +628,6 @@ impl MessagingClient {
             .await;
     }
 
-    /// Queue a disconnect for the legacy Dart C ABI.
-    pub(crate) fn schedule_disconnect(self: &Arc<Self>) {
-        let client = self.clone();
-        self.executor().spawn(async move { client.disconnect().await });
-    }
-
     /// Replace the active session using the configured endpoint.
     pub async fn reconnect(&self) -> FfiResult<()> {
         self.open_connection(self.api_endpoint.clone(), true).await

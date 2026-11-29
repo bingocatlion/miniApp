@@ -432,6 +432,8 @@ F6 3.4 的认证操作通过 `mp_sdk_ffi_auth_manager_*_async` 提交到实例�
 
 旧版 `MessagingClient` 的构造提交存储初始化。可以等待 `ready` 获取初始化结果，原生消息操作也会等待共享的初始化。存储后端、历史和 E2EE 指标、监听器操作均返回 Future。关闭消息客户端会先解除原生更新监听，再释放句柄。
 
+旧版 Dart 协议配置、连接、断开和主动更新同步由原生执行器完成。Dart 按提交顺序处理协议和监听变化，失败的连接回到断开状态，配置成功后才更新认证标记和连接状态。
+
 ## 8. PlatformMediaProcessor 原生实现
 
 接口不变（`probe_capabilities_json` / `process_video_upload_json` / `cancel_media_task`），请求 JSON 即 `MediaTaskRequest`（[搬: media/types.rs]）：`{op, input:{kind:"local_file", local_path}, output:{container, width, height, bitrate_kbps}, options:{quality}}`；返回 `{task_id, status, output_path, width, height, duration_ms, size}`。进度通过 SDK 传入的 `task_id` 用 `ProgressListener` 回报。
