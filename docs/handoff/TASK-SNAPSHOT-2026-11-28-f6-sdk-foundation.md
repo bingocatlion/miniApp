@@ -854,3 +854,8 @@
 
 - 频道举报、误判反馈、授权 TTL、连接初始化和 DH 配置使用异步协议请求。宿主回归验证畸形输入、缺少协议、有效参数和回环网络错误。消息客户端实现文件同步等待零命中。
 - 原生 IM/P2P 绑定通过 179 项。iOS Simulator SDK、示例及测试源通过类型检查，Android SDK、示例、单测及设备测试源通过编译。F6 3.4 继续跟踪 `messaging/preamble.rs` 的兼容接口、Dart C ABI 及两组属性用例。总体进度 24/73。 [回归记录](../bugfix/BugFix-20261129-uniffi-async-legacy-rpc.md)
+
+## 2026-11-29 · F6 3.4 旧版消息兼容接口
+
+- 115 个兼容导出完成异步迁移，消息模块同步等待零命中。非 Tokio 宿主验证原生调用的本地请求 ID，以及执行器间传递的错误详情。
+- 原生 IM/P2P 绑定通过 179 项。iOS Simulator SDK、示例和测试源通过类型检查，Android SDK、示例、单测及设备测试源通过编译。F6 3.4 继续跟踪 Dart C ABI 和认证与文件属性用例。总体进度 24/73。 [回归记录](../bugfix/BugFix-20261129-uniffi-async-legacy-compat.md)

@@ -1953,7 +1953,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_send_feed_media_to_channel(
     let source_channel_id = (source_channel_id > 0).then_some(source_channel_id);
     let source_message_id = (source_message_id > 0).then_some(source_message_id);
 
-    match crate::messaging::send_feed_media_for_dart_c_abi(
+    match futures::executor::block_on(crate::messaging::send_feed_media_for_dart_c_abi(
         channel_id,
         channel_access_hash,
         feed_id,
@@ -1964,7 +1964,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_send_feed_media_to_channel(
         payload,
         source_channel_id,
         source_message_id,
-    ) {
+    )) {
         Ok(request_id) => write_c_string(request_id, result),
         Err(error) => map_error(error),
     }

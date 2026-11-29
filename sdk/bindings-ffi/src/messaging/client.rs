@@ -38,6 +38,30 @@ impl MessagingClient {
         self.auth_manager.executor()
     }
 
+    /// Polls the compatibility session on an executor that supports thread-local futures.
+    async fn run_legacy_compatibility<F, Fut, T>(&self, operation: F) -> FfiResult<T>
+    where
+        F: FnOnce() -> Fut + Send + 'static,
+        Fut: std::future::Future<Output = FfiResult<T>> + 'static,
+        T: Send + 'static,
+    {
+        let (result, detail) = self
+            .auth_manager
+            .runtime()
+            .run_local(move || async move {
+                crate::error::clear_last_error_detail();
+                let result = operation().await;
+                let detail = result.as_ref().err().and_then(|_| crate::error::last_error_detail());
+                crate::error::clear_last_error_detail();
+                (result, detail)
+            })
+            .await?;
+        if let Some(detail) = detail {
+            crate::error::set_last_error_detail(detail);
+        }
+        result
+    }
+
     /// Connects the legacy core client or opens the configured text RPC transport.
     async fn open_protocol_transport(
         inner: Arc<tokio::sync::RwLock<CoreMessagingClient>>,
@@ -861,7 +885,7 @@ impl MessagingClient {
     /// Send feed media message (channel-oriented).
     ///
     /// Compatibility entrypoint. Prefer `send_feed_media_to_peer` for new integrations.
-    pub fn send_feed_media(
+    pub async fn send_feed_media(
         &self,
         channel_id: i64,
         channel_access_hash: i64,
@@ -875,22 +899,25 @@ impl MessagingClient {
         source_message_id: Option<i64>,
     ) -> FfiResult<String> {
         FEED_COMPAT_SEND_MEDIA_CALLS.fetch_add(1, Ordering::Relaxed);
-        send_feed_media_impl(
-            channel_id,
-            channel_access_hash,
-            feed_id,
-            content_kind,
-            title,
-            summary,
-            caption,
-            payload,
-            source_channel_id,
-            source_message_id,
-        )
+        self.run_legacy_compatibility(move || {
+            send_feed_media_impl(
+                channel_id,
+                channel_access_hash,
+                feed_id,
+                content_kind,
+                title,
+                summary,
+                caption,
+                payload,
+                source_channel_id,
+                source_message_id,
+            )
+        })
+        .await
     }
 
     /// Send feed media using unified peer reference.
-    pub fn send_feed_media_to_peer(
+    pub async fn send_feed_media_to_peer(
         &self,
         peer: FfiPeerId,
         feed_id: String,
@@ -903,24 +930,27 @@ impl MessagingClient {
         source_message_id: Option<i64>,
     ) -> FfiResult<String> {
         let (channel_id, channel_access_hash) = peer.require_channel()?;
-        send_feed_media_impl(
-            channel_id,
-            channel_access_hash,
-            feed_id,
-            content_kind,
-            title,
-            summary,
-            caption,
-            payload,
-            source_channel_id,
-            source_message_id,
-        )
+        self.run_legacy_compatibility(move || {
+            send_feed_media_impl(
+                channel_id,
+                channel_access_hash,
+                feed_id,
+                content_kind,
+                title,
+                summary,
+                caption,
+                payload,
+                source_channel_id,
+                source_message_id,
+            )
+        })
+        .await
     }
 
     /// Forward messages from source channel to target channel.
     ///
     /// Compatibility entrypoint. Prefer `forward_messages_between_peers` for new integrations.
-    pub fn forward_messages_from_channel(
+    pub async fn forward_messages_from_channel(
         &self,
         from_channel_id: i64,
         from_access_hash: i64,
@@ -929,17 +959,20 @@ impl MessagingClient {
         message_ids: Vec<i64>,
     ) -> FfiResult<String> {
         FEED_COMPAT_FORWARD_CALLS.fetch_add(1, Ordering::Relaxed);
-        forward_messages_from_channel_impl(
-            from_channel_id,
-            from_access_hash,
-            to_channel_id,
-            to_access_hash,
-            message_ids,
-        )
+        self.run_legacy_compatibility(move || {
+            forward_messages_from_channel_impl(
+                from_channel_id,
+                from_access_hash,
+                to_channel_id,
+                to_access_hash,
+                message_ids,
+            )
+        })
+        .await
     }
 
     /// Forward messages using unified peer references.
-    pub fn forward_messages_between_peers(
+    pub async fn forward_messages_between_peers(
         &self,
         from_peer: FfiPeerId,
         to_peer: FfiPeerId,
@@ -947,18 +980,26 @@ impl MessagingClient {
     ) -> FfiResult<String> {
         let (from_channel_id, from_access_hash) = from_peer.require_channel()?;
         let (to_channel_id, to_access_hash) = to_peer.require_channel()?;
-        forward_messages_from_channel_impl(
-            from_channel_id,
-            from_access_hash,
-            to_channel_id,
-            to_access_hash,
-            message_ids,
-        )
+        self.run_legacy_compatibility(move || {
+            forward_messages_from_channel_impl(
+                from_channel_id,
+                from_access_hash,
+                to_channel_id,
+                to_access_hash,
+                message_ids,
+            )
+        })
+        .await
     }
 
     /// Send a protocol-style message to chat/channel peer.
-    pub fn send_message_to_peer(&self, peer: FfiPeerId, content: String) -> FfiResult<String> {
-        send_message_to_peer_impl(peer, content)
+    pub async fn send_message_to_peer(
+        &self,
+        peer: FfiPeerId,
+        content: String,
+    ) -> FfiResult<String> {
+        self.run_legacy_compatibility(move || send_message_to_peer_impl(peer, content))
+            .await
     }
 
     /// Report channel spam and wait for the backend response.
@@ -1020,78 +1061,93 @@ impl MessagingClient {
     }
 
     /// Edit message in chat/channel peer.
-    pub fn edit_peer_message(
+    pub async fn edit_peer_message(
         &self,
         peer: FfiPeerId,
         message_id: i64,
         new_content: String,
     ) -> FfiResult<()> {
-        edit_peer_message_impl(peer, message_id, new_content)
+        self.run_legacy_compatibility(move || edit_peer_message_impl(peer, message_id, new_content))
+            .await
     }
 
     /// Delete messages in chat/channel peer.
-    pub fn delete_peer_messages(
+    pub async fn delete_peer_messages(
         &self,
         peer: FfiPeerId,
         message_ids: Vec<i64>,
         revoke: bool,
     ) -> FfiResult<()> {
-        delete_peer_messages_impl(peer, message_ids, revoke)
+        self.run_legacy_compatibility(move || delete_peer_messages_impl(peer, message_ids, revoke))
+            .await
     }
 
     /// Mark chat/channel history as read up to `max_id`.
-    pub fn read_peer_history(&self, peer: FfiPeerId, max_id: i64) -> FfiResult<()> {
-        read_peer_history_impl(peer, max_id)
+    pub async fn read_peer_history(&self, peer: FfiPeerId, max_id: i64) -> FfiResult<()> {
+        self.run_legacy_compatibility(move || read_peer_history_impl(peer, max_id))
+            .await
     }
 
     /// Mark selected chat/channel message contents as read.
-    pub fn read_peer_message_contents(
+    pub async fn read_peer_message_contents(
         &self,
         peer: FfiPeerId,
         message_ids: Vec<i64>,
     ) -> FfiResult<()> {
-        read_peer_message_contents_impl(peer, message_ids)
+        self.run_legacy_compatibility(move || read_peer_message_contents_impl(peer, message_ids))
+            .await
     }
 
     /// Acknowledge received notifications in chat/channel.
-    pub fn received_peer_messages(&self, peer: FfiPeerId, max_id: i64) -> FfiResult<()> {
-        received_peer_messages_impl(peer, max_id)
+    pub async fn received_peer_messages(&self, peer: FfiPeerId, max_id: i64) -> FfiResult<()> {
+        self.run_legacy_compatibility(move || received_peer_messages_impl(peer, max_id))
+            .await
     }
 
     /// Set typing state in chat/channel peer.
-    pub fn set_peer_typing(&self, peer: FfiPeerId, is_typing: bool) -> FfiResult<()> {
-        set_peer_typing_impl(peer, is_typing)
+    pub async fn set_peer_typing(&self, peer: FfiPeerId, is_typing: bool) -> FfiResult<()> {
+        self.run_legacy_compatibility(move || set_peer_typing_impl(peer, is_typing))
+            .await
     }
 
     /// Query message view counts in chat/channel peer (`messages.getMessagesViews`).
-    pub fn get_peer_message_views(
+    pub async fn get_peer_message_views(
         &self,
         peer: FfiPeerId,
         message_ids: Vec<i64>,
         increment: bool,
     ) -> FfiResult<Vec<i32>> {
-        get_peer_message_views_impl(peer, message_ids, increment)
+        self.run_legacy_compatibility(move || {
+            get_peer_message_views_impl(peer, message_ids, increment)
+        })
+        .await
     }
 
     /// Query message view summary in chat/channel peer (`messages.getMessagesViews`).
-    pub fn get_peer_message_views_summary(
+    pub async fn get_peer_message_views_summary(
         &self,
         peer: FfiPeerId,
         message_ids: Vec<i64>,
         increment: bool,
     ) -> FfiResult<String> {
-        get_peer_message_views_summary_impl(peer, message_ids, increment)
+        self.run_legacy_compatibility(move || {
+            get_peer_message_views_summary_impl(peer, message_ids, increment)
+        })
+        .await
     }
 
     /// Query reply count for one message in chat/channel peer (`messages.getReplies`).
-    pub fn get_peer_replies_count(
+    pub async fn get_peer_replies_count(
         &self,
         peer: FfiPeerId,
         msg_id: i64,
         limit: i32,
         offset_id: i32,
     ) -> FfiResult<i32> {
-        get_peer_replies_count_impl(peer, msg_id, limit, offset_id)
+        self.run_legacy_compatibility(move || {
+            get_peer_replies_count_impl(peer, msg_id, limit, offset_id)
+        })
+        .await
     }
 
 
@@ -1166,116 +1222,154 @@ impl MessagingClient {
     }
 
     /// Query reply summary for one message in chat/channel peer (`messages.getReplies`).
-    pub fn get_peer_replies_summary(
+    pub async fn get_peer_replies_summary(
         &self,
         peer: FfiPeerId,
         msg_id: i64,
         limit: i32,
         offset_id: i32,
     ) -> FfiResult<String> {
-        get_peer_replies_summary_impl(peer, msg_id, limit, offset_id)
+        self.run_legacy_compatibility(move || {
+            get_peer_replies_summary_impl(peer, msg_id, limit, offset_id)
+        })
+        .await
     }
 
     /// Query discussion unread count for one message (`messages.getDiscussionMessage`).
-    pub fn get_peer_discussion_unread_count(&self, peer: FfiPeerId, msg_id: i64) -> FfiResult<i32> {
-        get_peer_discussion_unread_count_impl(peer, msg_id)
+    pub async fn get_peer_discussion_unread_count(
+        &self,
+        peer: FfiPeerId,
+        msg_id: i64,
+    ) -> FfiResult<i32> {
+        self.run_legacy_compatibility(move || get_peer_discussion_unread_count_impl(peer, msg_id))
+            .await
     }
 
     /// Query discussion summary for one message (`messages.getDiscussionMessage`).
-    pub fn get_peer_discussion_summary(&self, peer: FfiPeerId, msg_id: i64) -> FfiResult<String> {
-        get_peer_discussion_summary_impl(peer, msg_id)
+    pub async fn get_peer_discussion_summary(
+        &self,
+        peer: FfiPeerId,
+        msg_id: i64,
+    ) -> FfiResult<String> {
+        self.run_legacy_compatibility(move || get_peer_discussion_summary_impl(peer, msg_id))
+            .await
     }
 
     /// Query unread mentions count in chat/channel peer (`messages.getUnreadMentions`).
-    pub fn get_peer_unread_mentions_count(
+    pub async fn get_peer_unread_mentions_count(
         &self,
         peer: FfiPeerId,
         limit: i32,
         offset_id: i32,
         top_msg_id: Option<i32>,
     ) -> FfiResult<i32> {
-        get_peer_unread_mentions_count_impl(peer, limit, offset_id, top_msg_id)
+        self.run_legacy_compatibility(move || {
+            get_peer_unread_mentions_count_impl(peer, limit, offset_id, top_msg_id)
+        })
+        .await
     }
 
     /// Query unread mentions summary in chat/channel peer (`messages.getUnreadMentions`).
-    pub fn get_peer_unread_mentions_summary(
+    pub async fn get_peer_unread_mentions_summary(
         &self,
         peer: FfiPeerId,
         limit: i32,
         offset_id: i32,
         top_msg_id: Option<i32>,
     ) -> FfiResult<String> {
-        get_peer_unread_mentions_summary_impl(peer, limit, offset_id, top_msg_id)
+        self.run_legacy_compatibility(move || {
+            get_peer_unread_mentions_summary_impl(peer, limit, offset_id, top_msg_id)
+        })
+        .await
     }
 
     /// Mark mentions as read in chat/channel peer (`messages.readMentions`).
-    pub fn read_peer_mentions(&self, peer: FfiPeerId, top_msg_id: Option<i32>) -> FfiResult<i32> {
-        read_peer_mentions_impl(peer, top_msg_id)
+    pub async fn read_peer_mentions(
+        &self,
+        peer: FfiPeerId,
+        top_msg_id: Option<i32>,
+    ) -> FfiResult<i32> {
+        self.run_legacy_compatibility(move || read_peer_mentions_impl(peer, top_msg_id))
+            .await
     }
 
     /// Query recent locations count in chat/channel peer (`messages.getRecentLocations`).
-    pub fn get_peer_recent_locations_count(
+    pub async fn get_peer_recent_locations_count(
         &self,
         peer: FfiPeerId,
         limit: i32,
         hash: i64,
     ) -> FfiResult<i32> {
-        get_peer_recent_locations_count_impl(peer, limit, hash)
+        self.run_legacy_compatibility(move || {
+            get_peer_recent_locations_count_impl(peer, limit, hash)
+        })
+        .await
     }
 
     /// Query recent locations summary in chat/channel peer (`messages.getRecentLocations`).
-    pub fn get_peer_recent_locations_summary(
+    pub async fn get_peer_recent_locations_summary(
         &self,
         peer: FfiPeerId,
         limit: i32,
         hash: i64,
     ) -> FfiResult<String> {
-        get_peer_recent_locations_summary_impl(peer, limit, hash)
+        self.run_legacy_compatibility(move || {
+            get_peer_recent_locations_summary_impl(peer, limit, hash)
+        })
+        .await
     }
 
     /// Query peer settings related entity count (`messages.getPeerSettings`).
-    pub fn get_peer_settings_related_count(&self, peer: FfiPeerId) -> FfiResult<i32> {
-        get_peer_settings_related_count_impl(peer)
+    pub async fn get_peer_settings_related_count(&self, peer: FfiPeerId) -> FfiResult<i32> {
+        self.run_legacy_compatibility(move || get_peer_settings_related_count_impl(peer))
+            .await
     }
 
     /// Query peer settings summary (`messages.getPeerSettings`).
-    pub fn get_peer_settings_summary(&self, peer: FfiPeerId) -> FfiResult<String> {
-        get_peer_settings_summary_impl(peer)
+    pub async fn get_peer_settings_summary(&self, peer: FfiPeerId) -> FfiResult<String> {
+        self.run_legacy_compatibility(move || get_peer_settings_summary_impl(peer))
+            .await
     }
 
     /// Query peer dialogs count (`messages.getPeerDialogs`).
-    pub fn get_peer_dialogs_count(&self, peer: FfiPeerId) -> FfiResult<i32> {
-        get_peer_dialogs_count_impl(peer)
+    pub async fn get_peer_dialogs_count(&self, peer: FfiPeerId) -> FfiResult<i32> {
+        self.run_legacy_compatibility(move || get_peer_dialogs_count_impl(peer))
+            .await
     }
 
     /// Query peer dialogs summary (`messages.getPeerDialogs`).
-    pub fn get_peer_dialogs_summary(&self, peer: FfiPeerId) -> FfiResult<String> {
-        get_peer_dialogs_summary_impl(peer)
+    pub async fn get_peer_dialogs_summary(&self, peer: FfiPeerId) -> FfiResult<String> {
+        self.run_legacy_compatibility(move || get_peer_dialogs_summary_impl(peer))
+            .await
     }
 
     /// Upload local identity key material (`e2ee.uploadIdentityKey`).
-    pub fn e2ee_upload_identity_key(
+    pub async fn e2ee_upload_identity_key(
         &self,
         ed25519_public_key: Vec<u8>,
         x25519_public_key: Vec<u8>,
         registration_id: u32,
         force_replace: bool,
     ) -> FfiResult<String> {
-        e2ee_upload_identity_key_impl(
-            ed25519_public_key,
-            x25519_public_key,
-            registration_id,
-            force_replace,
-        )
+        self.run_legacy_compatibility(move || {
+            e2ee_upload_identity_key_impl(
+                ed25519_public_key,
+                x25519_public_key,
+                registration_id,
+                force_replace,
+            )
+        })
+        .await
     }
 
     /// Check whether identity key exists on server (`e2ee.checkIdentityKey`).
-    pub fn e2ee_check_identity_key(&self) -> FfiResult<String> {
-        e2ee_check_identity_key_impl()
+    pub async fn e2ee_check_identity_key(&self) -> FfiResult<String> {
+        self.run_legacy_compatibility(move || e2ee_check_identity_key_impl())
+            .await
     }
 
     /// Upload one signed prekey for one device (`e2ee.uploadSignedPreKey`).
-    pub fn e2ee_upload_signed_prekey(
+    pub async fn e2ee_upload_signed_prekey(
         &self,
         device_id: String,
         key_id: u32,
@@ -1283,77 +1377,93 @@ impl MessagingClient {
         signature: Vec<u8>,
         timestamp: i64,
     ) -> FfiResult<String> {
-        e2ee_upload_signed_prekey_impl(device_id, key_id, public_key, signature, timestamp)
+        self.run_legacy_compatibility(move || {
+            e2ee_upload_signed_prekey_impl(device_id, key_id, public_key, signature, timestamp)
+        })
+        .await
     }
 
     /// Upload one-time prekeys for one device (`e2ee.uploadOneTimePreKeys`).
     ///
     /// `prekeys_json` should be a JSON array: `[{"key_id":1,"public_key":[...]}]`.
-    pub fn e2ee_upload_one_time_prekeys(
+    pub async fn e2ee_upload_one_time_prekeys(
         &self,
         device_id: String,
         prekeys_json: String,
     ) -> FfiResult<String> {
-        e2ee_upload_one_time_prekeys_impl(device_id, prekeys_json)
+        self.run_legacy_compatibility(move || {
+            e2ee_upload_one_time_prekeys_impl(device_id, prekeys_json)
+        })
+        .await
     }
 
     /// Query one peer's key bundle list (`e2ee.getKeyBundle`).
-    pub fn e2ee_get_key_bundle(
+    pub async fn e2ee_get_key_bundle(
         &self,
         user_id: i64,
         device_id: Option<String>,
     ) -> FfiResult<String> {
-        e2ee_get_key_bundle_impl(user_id, device_id)
+        self.run_legacy_compatibility(move || e2ee_get_key_bundle_impl(user_id, device_id))
+            .await
     }
 
     /// Query server one-time prekey count for one device (`e2ee.getPreKeyCount`).
-    pub fn e2ee_get_prekey_count(&self, device_id: String) -> FfiResult<String> {
-        e2ee_get_prekey_count_impl(device_id)
+    pub async fn e2ee_get_prekey_count(&self, device_id: String) -> FfiResult<String> {
+        self.run_legacy_compatibility(move || e2ee_get_prekey_count_impl(device_id))
+            .await
     }
 
     /// Query user device list and prekey status (`e2ee.getDevices`).
-    pub fn e2ee_get_devices(&self, user_id: Option<i64>) -> FfiResult<String> {
-        e2ee_get_devices_impl(user_id)
+    pub async fn e2ee_get_devices(&self, user_id: Option<i64>) -> FfiResult<String> {
+        self.run_legacy_compatibility(move || e2ee_get_devices_impl(user_id))
+            .await
     }
 
     /// Query dialog filters count (`messages.getDialogFilters`).
-    pub fn get_dialog_filters_count(&self) -> FfiResult<i32> {
-        get_dialog_filters_count_impl()
+    pub async fn get_dialog_filters_count(&self) -> FfiResult<i32> {
+        self.run_legacy_compatibility(move || get_dialog_filters_count_impl())
+            .await
     }
 
     /// Query suggested dialog filters count (`messages.getSuggestedDialogFilters`).
-    pub fn get_suggested_dialog_filters_count(&self) -> FfiResult<i32> {
-        get_suggested_dialog_filters_count_impl()
+    pub async fn get_suggested_dialog_filters_count(&self) -> FfiResult<i32> {
+        self.run_legacy_compatibility(move || get_suggested_dialog_filters_count_impl())
+            .await
     }
 
     /// Query dialog filters summary (`messages.getDialogFilters`).
-    pub fn get_dialog_filters_summary(&self) -> FfiResult<String> {
-        get_dialog_filters_summary_impl()
+    pub async fn get_dialog_filters_summary(&self) -> FfiResult<String> {
+        self.run_legacy_compatibility(move || get_dialog_filters_summary_impl())
+            .await
     }
 
     /// Query suggested dialog filters summary (`messages.getSuggestedDialogFilters`).
-    pub fn get_suggested_dialog_filters_summary(&self) -> FfiResult<String> {
-        get_suggested_dialog_filters_summary_impl()
+    pub async fn get_suggested_dialog_filters_summary(&self) -> FfiResult<String> {
+        self.run_legacy_compatibility(move || get_suggested_dialog_filters_summary_impl())
+            .await
     }
 
     /// Remove one dialog filter by id (`messages.updateDialogFilter` with empty filter).
-    pub fn remove_dialog_filter(&self, id: i32) -> FfiResult<bool> {
-        remove_dialog_filter_impl(id)
+    pub async fn remove_dialog_filter(&self, id: i32) -> FfiResult<bool> {
+        self.run_legacy_compatibility(move || remove_dialog_filter_impl(id))
+            .await
     }
 
     /// Update dialog filter order (`messages.updateDialogFiltersOrder`).
-    pub fn update_dialog_filters_order(&self, order: Vec<i32>) -> FfiResult<bool> {
-        update_dialog_filters_order_impl(order)
+    pub async fn update_dialog_filters_order(&self, order: Vec<i32>) -> FfiResult<bool> {
+        self.run_legacy_compatibility(move || update_dialog_filters_order_impl(order))
+            .await
     }
 
     /// Toggle dialog filter tags (`messages.toggleDialogFilterTags`).
-    pub fn toggle_dialog_filter_tags(&self, enabled: bool) -> FfiResult<bool> {
-        toggle_dialog_filter_tags_impl(enabled)
+    pub async fn toggle_dialog_filter_tags(&self, enabled: bool) -> FfiResult<bool> {
+        self.run_legacy_compatibility(move || toggle_dialog_filter_tags_impl(enabled))
+            .await
     }
 
     /// Create/update one basic dialog filter (`messages.updateDialogFilter`).
     #[allow(clippy::too_many_arguments)]
-    pub fn upsert_dialog_filter_basic(
+    pub async fn upsert_dialog_filter_basic(
         &self,
         id: i32,
         title: String,
@@ -1369,26 +1479,29 @@ impl MessagingClient {
         exclude_read: bool,
         exclude_archived: bool,
     ) -> FfiResult<bool> {
-        upsert_dialog_filter_basic_impl(
-            id,
-            title,
-            emoticon,
-            title_noanimate,
-            color,
-            contacts,
-            non_contacts,
-            groups,
-            broadcasts,
-            bots,
-            exclude_muted,
-            exclude_read,
-            exclude_archived,
-        )
+        self.run_legacy_compatibility(move || {
+            upsert_dialog_filter_basic_impl(
+                id,
+                title,
+                emoticon,
+                title_noanimate,
+                color,
+                contacts,
+                non_contacts,
+                groups,
+                broadcasts,
+                bots,
+                exclude_muted,
+                exclude_read,
+                exclude_archived,
+            )
+        })
+        .await
     }
 
     /// Create/update one dialog filter with peer lists (`messages.updateDialogFilter`).
     #[allow(clippy::too_many_arguments)]
-    pub fn upsert_dialog_filter_with_peers(
+    pub async fn upsert_dialog_filter_with_peers(
         &self,
         id: i32,
         title: String,
@@ -1407,29 +1520,32 @@ impl MessagingClient {
         include_peers: Vec<FfiPeerId>,
         exclude_peers: Vec<FfiPeerId>,
     ) -> FfiResult<bool> {
-        upsert_dialog_filter_with_peers_impl(
-            id,
-            title,
-            emoticon,
-            title_noanimate,
-            color,
-            contacts,
-            non_contacts,
-            groups,
-            broadcasts,
-            bots,
-            exclude_muted,
-            exclude_read,
-            exclude_archived,
-            pinned_peers,
-            include_peers,
-            exclude_peers,
-        )
+        self.run_legacy_compatibility(move || {
+            upsert_dialog_filter_with_peers_impl(
+                id,
+                title,
+                emoticon,
+                title_noanimate,
+                color,
+                contacts,
+                non_contacts,
+                groups,
+                broadcasts,
+                bots,
+                exclude_muted,
+                exclude_read,
+                exclude_archived,
+                pinned_peers,
+                include_peers,
+                exclude_peers,
+            )
+        })
+        .await
     }
 
     /// Create/update one chatlist-kind dialog filter (`messages.updateDialogFilter`).
     #[allow(clippy::too_many_arguments)]
-    pub fn upsert_dialog_filter_chatlist(
+    pub async fn upsert_dialog_filter_chatlist(
         &self,
         id: i32,
         title: String,
@@ -1440,60 +1556,70 @@ impl MessagingClient {
         pinned_peers: Vec<FfiPeerId>,
         include_peers: Vec<FfiPeerId>,
     ) -> FfiResult<bool> {
-        upsert_dialog_filter_chatlist_impl(
-            id,
-            title,
-            emoticon,
-            title_noanimate,
-            color,
-            has_my_invites,
-            pinned_peers,
-            include_peers,
-        )
+        self.run_legacy_compatibility(move || {
+            upsert_dialog_filter_chatlist_impl(
+                id,
+                title,
+                emoticon,
+                title_noanimate,
+                color,
+                has_my_invites,
+                pinned_peers,
+                include_peers,
+            )
+        })
+        .await
     }
 
     /// Query dialog unread marks count in chat/channel peer (`messages.getDialogUnreadMarks`).
-    pub fn get_peer_dialog_unread_marks_count(&self, peer: FfiPeerId) -> FfiResult<i32> {
-        get_peer_dialog_unread_marks_count_impl(peer)
+    pub async fn get_peer_dialog_unread_marks_count(&self, peer: FfiPeerId) -> FfiResult<i32> {
+        self.run_legacy_compatibility(move || get_peer_dialog_unread_marks_count_impl(peer))
+            .await
     }
 
     /// Query dialog unread marks count (`messages.getDialogUnreadMarks`).
-    pub fn get_dialog_unread_marks_count(&self) -> FfiResult<i32> {
-        get_dialog_unread_marks_count_impl()
+    pub async fn get_dialog_unread_marks_count(&self) -> FfiResult<i32> {
+        self.run_legacy_compatibility(move || get_dialog_unread_marks_count_impl())
+            .await
     }
 
     /// Query dialog unread marks summary (`messages.getDialogUnreadMarks`).
-    pub fn get_dialog_unread_marks_summary(&self) -> FfiResult<String> {
-        get_dialog_unread_marks_summary_impl()
+    pub async fn get_dialog_unread_marks_summary(&self) -> FfiResult<String> {
+        self.run_legacy_compatibility(move || get_dialog_unread_marks_summary_impl())
+            .await
     }
 
     /// Query dialog unread marks summary in chat/channel peer (`messages.getDialogUnreadMarks`).
-    pub fn get_peer_dialog_unread_marks_summary(&self, peer: FfiPeerId) -> FfiResult<String> {
-        get_peer_dialog_unread_marks_summary_impl(peer)
+    pub async fn get_peer_dialog_unread_marks_summary(&self, peer: FfiPeerId) -> FfiResult<String> {
+        self.run_legacy_compatibility(move || get_peer_dialog_unread_marks_summary_impl(peer))
+            .await
     }
 
     /// Mark/unmark dialog unread in chat/channel peer (`messages.markDialogUnread`).
-    pub fn mark_peer_dialog_unread(&self, peer: FfiPeerId, unread: bool) -> FfiResult<bool> {
-        mark_peer_dialog_unread_impl(peer, unread)
+    pub async fn mark_peer_dialog_unread(&self, peer: FfiPeerId, unread: bool) -> FfiResult<bool> {
+        self.run_legacy_compatibility(move || mark_peer_dialog_unread_impl(peer, unread))
+            .await
     }
 
     /// Query chat list summary (`chat.getList`).
-    pub fn get_chat_list_summary(
+    pub async fn get_chat_list_summary(
         &self,
         page: i32,
         page_size: i32,
         query: Option<String>,
     ) -> FfiResult<String> {
-        get_chat_list_summary_impl(page, page_size, query)
+        self.run_legacy_compatibility(move || get_chat_list_summary_impl(page, page_size, query))
+            .await
     }
 
     /// Delete chat (`chat.delete`).
-    pub fn delete_chat(&self, chat_id: i64, hard_delete: Option<bool>) -> FfiResult<bool> {
-        delete_chat_impl(chat_id, hard_delete)
+    pub async fn delete_chat(&self, chat_id: i64, hard_delete: Option<bool>) -> FfiResult<bool> {
+        self.run_legacy_compatibility(move || delete_chat_impl(chat_id, hard_delete))
+            .await
     }
 
     /// Update chat settings (`chat.updateSettings`).
-    pub fn update_chat_settings(
+    pub async fn update_chat_settings(
         &self,
         chat_id: i64,
         title: Option<String>,
@@ -1502,407 +1628,523 @@ impl MessagingClient {
         pinned: Option<bool>,
         archived: Option<bool>,
     ) -> FfiResult<bool> {
-        update_chat_settings_impl(chat_id, title, description, mute, pinned, archived)
+        self.run_legacy_compatibility(move || {
+            update_chat_settings_impl(chat_id, title, description, mute, pinned, archived)
+        })
+        .await
     }
 
     /// Query saved dialogs count in chat/channel peer (`messages.getSavedDialogs`).
-    pub fn get_peer_saved_dialogs_count(
+    pub async fn get_peer_saved_dialogs_count(
         &self,
         peer: FfiPeerId,
         limit: i32,
         hash: i64,
     ) -> FfiResult<i32> {
-        get_peer_saved_dialogs_count_impl(peer, limit, hash)
+        self.run_legacy_compatibility(move || get_peer_saved_dialogs_count_impl(peer, limit, hash))
+            .await
     }
 
     /// Query saved dialogs count by id in chat/channel peer (`messages.getSavedDialogsByID`).
-    pub fn get_peer_saved_dialogs_by_id_count(&self, peer: FfiPeerId) -> FfiResult<i32> {
-        get_peer_saved_dialogs_by_id_count_impl(peer)
+    pub async fn get_peer_saved_dialogs_by_id_count(&self, peer: FfiPeerId) -> FfiResult<i32> {
+        self.run_legacy_compatibility(move || get_peer_saved_dialogs_by_id_count_impl(peer))
+            .await
     }
 
     /// Query saved dialogs summary by id in chat/channel peer (`messages.getSavedDialogsByID`).
-    pub fn get_peer_saved_dialogs_by_id_summary(&self, peer: FfiPeerId) -> FfiResult<String> {
-        get_peer_saved_dialogs_by_id_summary_impl(peer)
+    pub async fn get_peer_saved_dialogs_by_id_summary(&self, peer: FfiPeerId) -> FfiResult<String> {
+        self.run_legacy_compatibility(move || get_peer_saved_dialogs_by_id_summary_impl(peer))
+            .await
     }
 
     /// Query saved dialogs summary in chat/channel peer (`messages.getSavedDialogs`).
-    pub fn get_peer_saved_dialogs_summary(
+    pub async fn get_peer_saved_dialogs_summary(
         &self,
         peer: FfiPeerId,
         limit: i32,
         hash: i64,
     ) -> FfiResult<String> {
-        get_peer_saved_dialogs_summary_impl(peer, limit, hash)
+        self.run_legacy_compatibility(move || {
+            get_peer_saved_dialogs_summary_impl(peer, limit, hash)
+        })
+        .await
     }
 
     /// Query saved dialogs summary (`messages.getSavedDialogs`).
-    pub fn get_saved_dialogs_summary(&self, limit: i32, hash: i64) -> FfiResult<String> {
-        get_saved_dialogs_summary_impl(limit, hash)
+    pub async fn get_saved_dialogs_summary(&self, limit: i32, hash: i64) -> FfiResult<String> {
+        self.run_legacy_compatibility(move || get_saved_dialogs_summary_impl(limit, hash))
+            .await
     }
 
     /// Query saved dialogs count (`messages.getSavedDialogs`).
-    pub fn get_saved_dialogs_count(&self, limit: i32, hash: i64) -> FfiResult<i32> {
-        get_saved_dialogs_count_impl(limit, hash)
+    pub async fn get_saved_dialogs_count(&self, limit: i32, hash: i64) -> FfiResult<i32> {
+        self.run_legacy_compatibility(move || get_saved_dialogs_count_impl(limit, hash))
+            .await
     }
 
     /// Query pinned saved dialogs count (`messages.getPinnedSavedDialogs`).
-    pub fn get_pinned_saved_dialogs_count(&self) -> FfiResult<i32> {
-        get_pinned_saved_dialogs_count_impl()
+    pub async fn get_pinned_saved_dialogs_count(&self) -> FfiResult<i32> {
+        self.run_legacy_compatibility(move || get_pinned_saved_dialogs_count_impl())
+            .await
     }
 
     /// Query pinned saved dialogs summary (`messages.getPinnedSavedDialogs`).
-    pub fn get_pinned_saved_dialogs_summary(&self) -> FfiResult<String> {
-        get_pinned_saved_dialogs_summary_impl()
+    pub async fn get_pinned_saved_dialogs_summary(&self) -> FfiResult<String> {
+        self.run_legacy_compatibility(move || get_pinned_saved_dialogs_summary_impl())
+            .await
     }
 
     /// Toggle one peer pin state in saved dialogs (`messages.toggleSavedDialogPin`).
-    pub fn toggle_peer_saved_dialog_pin(&self, peer: FfiPeerId, pinned: bool) -> FfiResult<bool> {
-        toggle_peer_saved_dialog_pin_impl(peer, pinned)
+    pub async fn toggle_peer_saved_dialog_pin(
+        &self,
+        peer: FfiPeerId,
+        pinned: bool,
+    ) -> FfiResult<bool> {
+        self.run_legacy_compatibility(move || toggle_peer_saved_dialog_pin_impl(peer, pinned))
+            .await
     }
 
     /// Reorder pinned saved dialogs (`messages.reorderPinnedSavedDialogs`).
-    pub fn reorder_pinned_saved_dialogs(
+    pub async fn reorder_pinned_saved_dialogs(
         &self,
         order: Vec<FfiPeerId>,
         force: bool,
     ) -> FfiResult<bool> {
-        reorder_pinned_saved_dialogs_impl(order, force)
+        self.run_legacy_compatibility(move || reorder_pinned_saved_dialogs_impl(order, force))
+            .await
     }
 
     /// Search sticker sets and return matched set count (`messages.searchStickerSets`).
-    pub fn search_sticker_sets_count(
+    pub async fn search_sticker_sets_count(
         &self,
         query: String,
         exclude_featured: bool,
         hash: i64,
     ) -> FfiResult<i32> {
-        search_sticker_sets_count_impl(query, exclude_featured, hash)
+        self.run_legacy_compatibility(move || {
+            search_sticker_sets_count_impl(query, exclude_featured, hash)
+        })
+        .await
     }
 
     /// Search sticker sets and return structured summaries (`messages.searchStickerSets`).
-    pub fn search_sticker_sets_summary(
+    pub async fn search_sticker_sets_summary(
         &self,
         query: String,
         exclude_featured: bool,
         hash: i64,
     ) -> FfiResult<String> {
-        search_sticker_sets_summary_impl(query, exclude_featured, hash)
+        self.run_legacy_compatibility(move || {
+            search_sticker_sets_summary_impl(query, exclude_featured, hash)
+        })
+        .await
     }
 
     /// Clear recent stickers (`messages.clearRecentStickers`).
-    pub fn clear_recent_stickers(&self, attached: bool) -> FfiResult<bool> {
-        clear_recent_stickers_impl(attached)
+    pub async fn clear_recent_stickers(&self, attached: bool) -> FfiResult<bool> {
+        self.run_legacy_compatibility(move || clear_recent_stickers_impl(attached))
+            .await
     }
 
     /// Query recent stickers count (`messages.getRecentStickers`).
-    pub fn get_recent_stickers_count(&self, attached: bool, hash: i64) -> FfiResult<i32> {
-        get_recent_stickers_count_impl(attached, hash)
+    pub async fn get_recent_stickers_count(&self, attached: bool, hash: i64) -> FfiResult<i32> {
+        self.run_legacy_compatibility(move || get_recent_stickers_count_impl(attached, hash))
+            .await
     }
 
     /// Query recent stickers summary (`messages.getRecentStickers`).
-    pub fn get_recent_stickers_summary(&self, attached: bool, hash: i64) -> FfiResult<String> {
-        get_recent_stickers_summary_impl(attached, hash)
+    pub async fn get_recent_stickers_summary(
+        &self,
+        attached: bool,
+        hash: i64,
+    ) -> FfiResult<String> {
+        self.run_legacy_compatibility(move || get_recent_stickers_summary_impl(attached, hash))
+            .await
     }
 
     /// Query all stickers count (`messages.getAllStickers`).
-    pub fn get_all_stickers_count(&self, hash: i64) -> FfiResult<i32> {
-        get_all_stickers_count_impl(hash)
+    pub async fn get_all_stickers_count(&self, hash: i64) -> FfiResult<i32> {
+        self.run_legacy_compatibility(move || get_all_stickers_count_impl(hash))
+            .await
     }
 
     /// Query all stickers summary (`messages.getAllStickers`).
-    pub fn get_all_stickers_summary(&self, hash: i64) -> FfiResult<String> {
-        get_all_stickers_summary_impl(hash)
+    pub async fn get_all_stickers_summary(&self, hash: i64) -> FfiResult<String> {
+        self.run_legacy_compatibility(move || get_all_stickers_summary_impl(hash))
+            .await
     }
 
     /// Query one sticker set document count (`messages.getStickerSet`).
-    pub fn get_sticker_set_documents_count(&self, short_name: String, hash: i32) -> FfiResult<i32> {
-        get_sticker_set_documents_count_impl(short_name, hash)
+    pub async fn get_sticker_set_documents_count(
+        &self,
+        short_name: String,
+        hash: i32,
+    ) -> FfiResult<i32> {
+        self.run_legacy_compatibility(move || {
+            get_sticker_set_documents_count_impl(short_name, hash)
+        })
+        .await
     }
 
     /// Query one sticker set document summary (`messages.getStickerSet`).
-    pub fn get_sticker_set_documents_summary(
+    pub async fn get_sticker_set_documents_summary(
         &self,
         short_name: String,
         hash: i32,
     ) -> FfiResult<String> {
-        get_sticker_set_documents_summary_impl(short_name, hash)
+        self.run_legacy_compatibility(move || {
+            get_sticker_set_documents_summary_impl(short_name, hash)
+        })
+        .await
     }
 
     /// Query saved GIFs count (`messages.getSavedGifs`).
-    pub fn get_saved_gifs_count(&self, hash: i64) -> FfiResult<i32> {
-        get_saved_gifs_count_impl(hash)
+    pub async fn get_saved_gifs_count(&self, hash: i64) -> FfiResult<i32> {
+        self.run_legacy_compatibility(move || get_saved_gifs_count_impl(hash))
+            .await
     }
 
     /// Query saved GIFs summary (`messages.getSavedGifs`).
-    pub fn get_saved_gifs_summary(&self, hash: i64) -> FfiResult<String> {
-        get_saved_gifs_summary_impl(hash)
+    pub async fn get_saved_gifs_summary(&self, hash: i64) -> FfiResult<String> {
+        self.run_legacy_compatibility(move || get_saved_gifs_summary_impl(hash))
+            .await
     }
 
     /// Query faved stickers count (`messages.getFavedStickers`).
-    pub fn get_faved_stickers_count(&self, hash: i64) -> FfiResult<i32> {
-        get_faved_stickers_count_impl(hash)
+    pub async fn get_faved_stickers_count(&self, hash: i64) -> FfiResult<i32> {
+        self.run_legacy_compatibility(move || get_faved_stickers_count_impl(hash))
+            .await
     }
 
     /// Query faved stickers summary (`messages.getFavedStickers`).
-    pub fn get_faved_stickers_summary(&self, hash: i64) -> FfiResult<String> {
-        get_faved_stickers_summary_impl(hash)
+    pub async fn get_faved_stickers_summary(&self, hash: i64) -> FfiResult<String> {
+        self.run_legacy_compatibility(move || get_faved_stickers_summary_impl(hash))
+            .await
     }
 
     /// Save/unsave one recent sticker (`messages.saveRecentSticker`).
-    pub fn save_recent_sticker(
+    pub async fn save_recent_sticker(
         &self,
         attached: bool,
         document_id: i64,
         document_access_hash: i64,
         unsave: bool,
     ) -> FfiResult<bool> {
-        save_recent_sticker_impl(attached, document_id, document_access_hash, unsave)
+        self.run_legacy_compatibility(move || {
+            save_recent_sticker_impl(attached, document_id, document_access_hash, unsave)
+        })
+        .await
     }
 
     /// Query attached sticker set count for one media document (`messages.getAttachedStickers`).
-    pub fn get_attached_stickers_count(
+    pub async fn get_attached_stickers_count(
         &self,
         document_id: i64,
         document_access_hash: i64,
     ) -> FfiResult<i32> {
-        get_attached_stickers_count_impl(document_id, document_access_hash)
+        self.run_legacy_compatibility(move || {
+            get_attached_stickers_count_impl(document_id, document_access_hash)
+        })
+        .await
     }
 
     /// Query attached sticker set summary for one media document (`messages.getAttachedStickers`).
-    pub fn get_attached_stickers_summary(
+    pub async fn get_attached_stickers_summary(
         &self,
         document_id: i64,
         document_access_hash: i64,
     ) -> FfiResult<String> {
-        get_attached_stickers_summary_impl(document_id, document_access_hash)
+        self.run_legacy_compatibility(move || {
+            get_attached_stickers_summary_impl(document_id, document_access_hash)
+        })
+        .await
     }
 
     /// Query featured stickers count (`messages.getFeaturedStickers`).
-    pub fn get_featured_stickers_count(&self, hash: i64) -> FfiResult<i32> {
-        get_featured_stickers_count_impl(hash)
+    pub async fn get_featured_stickers_count(&self, hash: i64) -> FfiResult<i32> {
+        self.run_legacy_compatibility(move || get_featured_stickers_count_impl(hash))
+            .await
     }
 
     /// Query featured stickers summary (`messages.getFeaturedStickers`).
-    pub fn get_featured_stickers_summary(&self, hash: i64) -> FfiResult<String> {
-        get_featured_stickers_summary_impl(hash)
+    pub async fn get_featured_stickers_summary(&self, hash: i64) -> FfiResult<String> {
+        self.run_legacy_compatibility(move || get_featured_stickers_summary_impl(hash))
+            .await
     }
 
     /// Query old featured stickers count (`messages.getOldFeaturedStickers`).
-    pub fn get_old_featured_stickers_count(
+    pub async fn get_old_featured_stickers_count(
         &self,
         offset: i32,
         limit: i32,
         hash: i64,
     ) -> FfiResult<i32> {
-        get_old_featured_stickers_count_impl(offset, limit, hash)
+        self.run_legacy_compatibility(move || {
+            get_old_featured_stickers_count_impl(offset, limit, hash)
+        })
+        .await
     }
 
     /// Query old featured stickers summary (`messages.getOldFeaturedStickers`).
-    pub fn get_old_featured_stickers_summary(
+    pub async fn get_old_featured_stickers_summary(
         &self,
         offset: i32,
         limit: i32,
         hash: i64,
     ) -> FfiResult<String> {
-        get_old_featured_stickers_summary_impl(offset, limit, hash)
+        self.run_legacy_compatibility(move || {
+            get_old_featured_stickers_summary_impl(offset, limit, hash)
+        })
+        .await
     }
 
     /// Query archived stickers count (`messages.getArchivedStickers`).
-    pub fn get_archived_stickers_count(
+    pub async fn get_archived_stickers_count(
         &self,
         masks: bool,
         emojis: bool,
         offset_id: i64,
         limit: i32,
     ) -> FfiResult<i32> {
-        get_archived_stickers_count_impl(masks, emojis, offset_id, limit)
+        self.run_legacy_compatibility(move || {
+            get_archived_stickers_count_impl(masks, emojis, offset_id, limit)
+        })
+        .await
     }
 
     /// Query archived stickers summary (`messages.getArchivedStickers`).
-    pub fn get_archived_stickers_summary(
+    pub async fn get_archived_stickers_summary(
         &self,
         masks: bool,
         emojis: bool,
         offset_id: i64,
         limit: i32,
     ) -> FfiResult<String> {
-        get_archived_stickers_summary_impl(masks, emojis, offset_id, limit)
+        self.run_legacy_compatibility(move || {
+            get_archived_stickers_summary_impl(masks, emojis, offset_id, limit)
+        })
+        .await
     }
 
     /// Mark featured sticker sets as read (`messages.readFeaturedStickers`).
-    pub fn read_featured_stickers(&self, sticker_set_ids: Vec<i64>) -> FfiResult<bool> {
-        read_featured_stickers_impl(sticker_set_ids)
+    pub async fn read_featured_stickers(&self, sticker_set_ids: Vec<i64>) -> FfiResult<bool> {
+        self.run_legacy_compatibility(move || read_featured_stickers_impl(sticker_set_ids))
+            .await
     }
 
     /// Query mask stickers count (`messages.getMaskStickers`).
-    pub fn get_mask_stickers_count(&self, hash: i64) -> FfiResult<i32> {
-        get_mask_stickers_count_impl(hash)
+    pub async fn get_mask_stickers_count(&self, hash: i64) -> FfiResult<i32> {
+        self.run_legacy_compatibility(move || get_mask_stickers_count_impl(hash))
+            .await
     }
 
     /// Query mask stickers summary (`messages.getMaskStickers`).
-    pub fn get_mask_stickers_summary(&self, hash: i64) -> FfiResult<String> {
-        get_mask_stickers_summary_impl(hash)
+    pub async fn get_mask_stickers_summary(&self, hash: i64) -> FfiResult<String> {
+        self.run_legacy_compatibility(move || get_mask_stickers_summary_impl(hash))
+            .await
     }
 
     /// Query emoji stickers count (`messages.getEmojiStickers`).
-    pub fn get_emoji_stickers_count(&self, hash: i64) -> FfiResult<i32> {
-        get_emoji_stickers_count_impl(hash)
+    pub async fn get_emoji_stickers_count(&self, hash: i64) -> FfiResult<i32> {
+        self.run_legacy_compatibility(move || get_emoji_stickers_count_impl(hash))
+            .await
     }
 
     /// Query emoji stickers summary (`messages.getEmojiStickers`).
-    pub fn get_emoji_stickers_summary(&self, hash: i64) -> FfiResult<String> {
-        get_emoji_stickers_summary_impl(hash)
+    pub async fn get_emoji_stickers_summary(&self, hash: i64) -> FfiResult<String> {
+        self.run_legacy_compatibility(move || get_emoji_stickers_summary_impl(hash))
+            .await
     }
 
     /// Query featured emoji stickers count (`messages.getFeaturedEmojiStickers`).
-    pub fn get_featured_emoji_stickers_count(&self, hash: i64) -> FfiResult<i32> {
-        get_featured_emoji_stickers_count_impl(hash)
+    pub async fn get_featured_emoji_stickers_count(&self, hash: i64) -> FfiResult<i32> {
+        self.run_legacy_compatibility(move || get_featured_emoji_stickers_count_impl(hash))
+            .await
     }
 
     /// Query featured emoji stickers summary (`messages.getFeaturedEmojiStickers`).
-    pub fn get_featured_emoji_stickers_summary(&self, hash: i64) -> FfiResult<String> {
-        get_featured_emoji_stickers_summary_impl(hash)
+    pub async fn get_featured_emoji_stickers_summary(&self, hash: i64) -> FfiResult<String> {
+        self.run_legacy_compatibility(move || get_featured_emoji_stickers_summary_impl(hash))
+            .await
     }
 
     /// Query custom emoji document count (`messages.getCustomEmojiDocuments`).
-    pub fn get_custom_emoji_documents_count(&self, document_ids: Vec<i64>) -> FfiResult<i32> {
-        get_custom_emoji_documents_count_impl(document_ids)
+    pub async fn get_custom_emoji_documents_count(&self, document_ids: Vec<i64>) -> FfiResult<i32> {
+        self.run_legacy_compatibility(move || get_custom_emoji_documents_count_impl(document_ids))
+            .await
     }
 
     /// Query custom emoji document summary (`messages.getCustomEmojiDocuments`).
-    pub fn get_custom_emoji_documents_summary(&self, document_ids: Vec<i64>) -> FfiResult<String> {
-        get_custom_emoji_documents_summary_impl(document_ids)
+    pub async fn get_custom_emoji_documents_summary(
+        &self,
+        document_ids: Vec<i64>,
+    ) -> FfiResult<String> {
+        self.run_legacy_compatibility(move || get_custom_emoji_documents_summary_impl(document_ids))
+            .await
     }
 
     /// Query emoji groups count (`messages.getEmojiGroups`).
-    pub fn get_emoji_groups_count(&self, hash: i32) -> FfiResult<i32> {
-        get_emoji_groups_count_impl(hash)
+    pub async fn get_emoji_groups_count(&self, hash: i32) -> FfiResult<i32> {
+        self.run_legacy_compatibility(move || get_emoji_groups_count_impl(hash))
+            .await
     }
 
     /// Query emoji groups summary (`messages.getEmojiGroups`).
-    pub fn get_emoji_groups_summary(&self, hash: i32) -> FfiResult<String> {
-        get_emoji_groups_summary_impl(hash)
+    pub async fn get_emoji_groups_summary(&self, hash: i32) -> FfiResult<String> {
+        self.run_legacy_compatibility(move || get_emoji_groups_summary_impl(hash))
+            .await
     }
 
     /// Query emoji status groups count (`messages.getEmojiStatusGroups`).
-    pub fn get_emoji_status_groups_count(&self, hash: i32) -> FfiResult<i32> {
-        get_emoji_status_groups_count_impl(hash)
+    pub async fn get_emoji_status_groups_count(&self, hash: i32) -> FfiResult<i32> {
+        self.run_legacy_compatibility(move || get_emoji_status_groups_count_impl(hash))
+            .await
     }
 
     /// Query emoji status groups summary (`messages.getEmojiStatusGroups`).
-    pub fn get_emoji_status_groups_summary(&self, hash: i32) -> FfiResult<String> {
-        get_emoji_status_groups_summary_impl(hash)
+    pub async fn get_emoji_status_groups_summary(&self, hash: i32) -> FfiResult<String> {
+        self.run_legacy_compatibility(move || get_emoji_status_groups_summary_impl(hash))
+            .await
     }
 
     /// Query top reactions count (`messages.getTopReactions`).
-    pub fn get_top_reactions_count(&self, limit: i32, hash: i64) -> FfiResult<i32> {
-        get_top_reactions_count_impl(limit, hash)
+    pub async fn get_top_reactions_count(&self, limit: i32, hash: i64) -> FfiResult<i32> {
+        self.run_legacy_compatibility(move || get_top_reactions_count_impl(limit, hash))
+            .await
     }
 
     /// Query top reactions summary (`messages.getTopReactions`).
-    pub fn get_top_reactions_summary(&self, limit: i32, hash: i64) -> FfiResult<String> {
-        get_top_reactions_summary_impl(limit, hash)
+    pub async fn get_top_reactions_summary(&self, limit: i32, hash: i64) -> FfiResult<String> {
+        self.run_legacy_compatibility(move || get_top_reactions_summary_impl(limit, hash))
+            .await
     }
 
     /// Query recent reactions count (`messages.getRecentReactions`).
-    pub fn get_recent_reactions_count(&self, limit: i32, hash: i64) -> FfiResult<i32> {
-        get_recent_reactions_count_impl(limit, hash)
+    pub async fn get_recent_reactions_count(&self, limit: i32, hash: i64) -> FfiResult<i32> {
+        self.run_legacy_compatibility(move || get_recent_reactions_count_impl(limit, hash))
+            .await
     }
 
     /// Query recent reactions summary (`messages.getRecentReactions`).
-    pub fn get_recent_reactions_summary(&self, limit: i32, hash: i64) -> FfiResult<String> {
-        get_recent_reactions_summary_impl(limit, hash)
+    pub async fn get_recent_reactions_summary(&self, limit: i32, hash: i64) -> FfiResult<String> {
+        self.run_legacy_compatibility(move || get_recent_reactions_summary_impl(limit, hash))
+            .await
     }
 
     /// Query default tag reactions count (`messages.getDefaultTagReactions`).
-    pub fn get_default_tag_reactions_count(&self, hash: i64) -> FfiResult<i32> {
-        get_default_tag_reactions_count_impl(hash)
+    pub async fn get_default_tag_reactions_count(&self, hash: i64) -> FfiResult<i32> {
+        self.run_legacy_compatibility(move || get_default_tag_reactions_count_impl(hash))
+            .await
     }
 
     /// Query default tag reactions summary (`messages.getDefaultTagReactions`).
-    pub fn get_default_tag_reactions_summary(&self, hash: i64) -> FfiResult<String> {
-        get_default_tag_reactions_summary_impl(hash)
+    pub async fn get_default_tag_reactions_summary(&self, hash: i64) -> FfiResult<String> {
+        self.run_legacy_compatibility(move || get_default_tag_reactions_summary_impl(hash))
+            .await
     }
 
     /// Query emoji profile photo groups count (`messages.getEmojiProfilePhotoGroups`).
-    pub fn get_emoji_profile_photo_groups_count(&self, hash: i32) -> FfiResult<i32> {
-        get_emoji_profile_photo_groups_count_impl(hash)
+    pub async fn get_emoji_profile_photo_groups_count(&self, hash: i32) -> FfiResult<i32> {
+        self.run_legacy_compatibility(move || get_emoji_profile_photo_groups_count_impl(hash))
+            .await
     }
 
     /// Query emoji profile photo groups summary (`messages.getEmojiProfilePhotoGroups`).
-    pub fn get_emoji_profile_photo_groups_summary(&self, hash: i32) -> FfiResult<String> {
-        get_emoji_profile_photo_groups_summary_impl(hash)
+    pub async fn get_emoji_profile_photo_groups_summary(&self, hash: i32) -> FfiResult<String> {
+        self.run_legacy_compatibility(move || get_emoji_profile_photo_groups_summary_impl(hash))
+            .await
     }
 
     /// Query custom emoji search count (`messages.searchCustomEmoji`).
-    pub fn search_custom_emoji_count(&self, emoticon: String, hash: i64) -> FfiResult<i32> {
-        search_custom_emoji_count_impl(emoticon, hash)
+    pub async fn search_custom_emoji_count(&self, emoticon: String, hash: i64) -> FfiResult<i32> {
+        self.run_legacy_compatibility(move || search_custom_emoji_count_impl(emoticon, hash))
+            .await
     }
 
     /// Query custom emoji search summary (`messages.searchCustomEmoji`).
-    pub fn search_custom_emoji_summary(&self, emoticon: String, hash: i64) -> FfiResult<String> {
-        search_custom_emoji_summary_impl(emoticon, hash)
+    pub async fn search_custom_emoji_summary(
+        &self,
+        emoticon: String,
+        hash: i64,
+    ) -> FfiResult<String> {
+        self.run_legacy_compatibility(move || search_custom_emoji_summary_impl(emoticon, hash))
+            .await
     }
 
     /// Clear all drafts (`messages.clearAllDrafts`).
-    pub fn clear_all_drafts(&self) -> FfiResult<bool> {
-        clear_all_drafts_impl()
+    pub async fn clear_all_drafts(&self) -> FfiResult<bool> {
+        self.run_legacy_compatibility(move || clear_all_drafts_impl())
+            .await
     }
 
     /// Clear recent reactions (`messages.clearRecentReactions`).
-    pub fn clear_recent_reactions(&self) -> FfiResult<bool> {
-        clear_recent_reactions_impl()
+    pub async fn clear_recent_reactions(&self) -> FfiResult<bool> {
+        self.run_legacy_compatibility(move || clear_recent_reactions_impl())
+            .await
     }
 
     /// Upload encrypted file metadata for secret chat routing (`messages.uploadEncryptedFile`).
-    pub fn upload_encrypted_file(
+    pub async fn upload_encrypted_file(
         &self,
         encrypted_chat_id: i32,
         encrypted_chat_access_hash: i64,
         backend_file_id: String,
         key_fingerprint: i32,
     ) -> FfiResult<String> {
-        upload_encrypted_file_impl(
-            encrypted_chat_id,
-            encrypted_chat_access_hash,
-            backend_file_id,
-            key_fingerprint,
-        )
+        self.run_legacy_compatibility(move || {
+            upload_encrypted_file_impl(
+                encrypted_chat_id,
+                encrypted_chat_access_hash,
+                backend_file_id,
+                key_fingerprint,
+            )
+        })
+        .await
     }
 
     /// Mark discussion as read for one message (`messages.readDiscussion`).
-    pub fn read_peer_discussion(
+    pub async fn read_peer_discussion(
         &self,
         peer: FfiPeerId,
         msg_id: i64,
         read_max_id: i64,
     ) -> FfiResult<bool> {
-        read_peer_discussion_impl(peer, msg_id, read_max_id)
+        self.run_legacy_compatibility(move || read_peer_discussion_impl(peer, msg_id, read_max_id))
+            .await
     }
 
     /// Join a channel peer (`channels.joinChannel`).
-    pub fn join_channel_peer(&self, peer: FfiPeerId) -> FfiResult<()> {
-        join_channel_peer_impl(peer)
+    pub async fn join_channel_peer(&self, peer: FfiPeerId) -> FfiResult<()> {
+        self.run_legacy_compatibility(move || join_channel_peer_impl(peer))
+            .await
     }
 
     /// Leave a channel peer (`channels.leaveChannel`).
-    pub fn leave_channel_peer(&self, peer: FfiPeerId) -> FfiResult<()> {
-        leave_channel_peer_impl(peer)
+    pub async fn leave_channel_peer(&self, peer: FfiPeerId) -> FfiResult<()> {
+        self.run_legacy_compatibility(move || leave_channel_peer_impl(peer))
+            .await
     }
 
     /// Toggle channel join request (`channels.toggleJoinRequest`).
-    pub fn toggle_channel_join_request(&self, peer: FfiPeerId, enabled: bool) -> FfiResult<()> {
-        toggle_channel_join_request_impl(peer, enabled)
+    pub async fn toggle_channel_join_request(
+        &self,
+        peer: FfiPeerId,
+        enabled: bool,
+    ) -> FfiResult<()> {
+        self.run_legacy_compatibility(move || toggle_channel_join_request_impl(peer, enabled))
+            .await
     }
 
     /// Set channel slow mode (`channels.toggleSlowMode`).
-    pub fn set_channel_slow_mode(&self, peer: FfiPeerId, seconds: i32) -> FfiResult<()> {
-        set_channel_slow_mode_impl(peer, seconds)
+    pub async fn set_channel_slow_mode(&self, peer: FfiPeerId, seconds: i32) -> FfiResult<()> {
+        self.run_legacy_compatibility(move || set_channel_slow_mode_impl(peer, seconds))
+            .await
     }
 
     /// Toggle channel forum mode (`channels.toggleForum`).
-    pub fn toggle_channel_forum(&self, peer: FfiPeerId, enabled: bool) -> FfiResult<()> {
-        toggle_channel_forum_impl(peer, enabled)
+    pub async fn toggle_channel_forum(&self, peer: FfiPeerId, enabled: bool) -> FfiResult<()> {
+        self.run_legacy_compatibility(move || toggle_channel_forum_impl(peer, enabled))
+            .await
     }
 
     /// Get compatibility API usage stats for feed-related legacy methods.
@@ -3075,16 +3317,34 @@ mod tests {
         assert_eq!(discovery.executor().spawn(async { 42 }).await.unwrap(), 42);
     }
 
-    /// Stateless compatibility calls can run in a host task with no SDK runtime.
-    #[tokio::test]
-    async fn should_allow_unbound_message_compatibility_on_host_executor() {
-        let peer = FfiPeerId {
-            peer_type: FfiPeerType::Chat,
-            id: 100,
-            access_hash: 0,
-        };
-        let local_request = send_message_to_peer_impl(peer, "hello".into()).unwrap();
-        assert!(local_request.parse::<i64>().unwrap() > 0);
+    /// Stateless compatibility calls can run on a non-Tokio host executor.
+    #[test]
+    fn should_allow_unbound_message_compatibility_on_host_executor() {
+        futures::executor::LocalPool::new().run_until(async {
+            let peer = FfiPeerId {
+                peer_type: FfiPeerType::Chat,
+                id: 100,
+                access_hash: 0,
+            };
+            let local_request = send_message_to_peer_impl(peer.clone(), "hello".into())
+                .await
+                .unwrap();
+            assert!(local_request.parse::<i64>().unwrap() > 0);
+
+            let endpoint = "ws://127.0.0.1:1".to_owned();
+            let auth = Arc::new(AuthManager::new(endpoint.clone()).unwrap());
+            let client = MessagingClient::create(endpoint, auth).await.unwrap();
+            let request = client.send_message_to_peer(peer, "hello".into()).await.unwrap();
+            assert_ne!(request, local_request);
+            assert!(matches!(
+                client.get_dialog_filters_count().await,
+                Err(crate::error::SdkError::Internal)
+            ));
+            assert!(crate::error::last_error_detail()
+                .unwrap()
+                .contains("transport does not support awaiting rpc responses"));
+            crate::error::clear_last_error_detail();
+        });
     }
 
     #[test]
@@ -3169,75 +3429,75 @@ mod tests {
         assert_eq!(FEED_COMPAT_FORWARD_CALLS.load(Ordering::Relaxed), 0);
     }
 
-    #[test]
-    fn test_read_peer_history_rejects_user_peer() {
+    #[tokio::test]
+    async fn test_read_peer_history_rejects_user_peer() {
         let peer = FfiPeerId {
             peer_type: FfiPeerType::User,
             id: 42,
             access_hash: 0,
         };
-        let result = read_peer_history_impl(peer, 10);
+        let result = read_peer_history_impl(peer, 10).await;
         assert!(matches!(
             result,
             Err(crate::error::SdkError::FeatureNotSupported)
         ));
     }
 
-    #[test]
-    fn test_read_peer_message_contents_rejects_empty_ids() {
+    #[tokio::test]
+    async fn test_read_peer_message_contents_rejects_empty_ids() {
         let peer = FfiPeerId {
             peer_type: FfiPeerType::Chat,
             id: 1001,
             access_hash: 0,
         };
-        let result = read_peer_message_contents_impl(peer, vec![]);
+        let result = read_peer_message_contents_impl(peer, vec![]).await;
         assert!(matches!(result, Err(crate::error::SdkError::InvalidInput)));
     }
 
-    #[test]
-    fn test_received_peer_messages_rejects_invalid_max_id() {
+    #[tokio::test]
+    async fn test_received_peer_messages_rejects_invalid_max_id() {
         let peer = FfiPeerId {
             peer_type: FfiPeerType::Channel,
             id: 2002,
             access_hash: 3003,
         };
-        let result = received_peer_messages_impl(peer, 0);
+        let result = received_peer_messages_impl(peer, 0).await;
         assert!(matches!(result, Err(crate::error::SdkError::InvalidInput)));
     }
 
-    #[test]
-    fn test_set_peer_typing_rejects_user_peer() {
+    #[tokio::test]
+    async fn test_set_peer_typing_rejects_user_peer() {
         let peer = FfiPeerId {
             peer_type: FfiPeerType::User,
             id: 1001,
             access_hash: 0,
         };
-        let result = set_peer_typing_impl(peer, true);
+        let result = set_peer_typing_impl(peer, true).await;
         assert!(matches!(
             result,
             Err(crate::error::SdkError::FeatureNotSupported)
         ));
     }
 
-    #[test]
-    fn test_join_channel_peer_rejects_non_channel() {
+    #[tokio::test]
+    async fn test_join_channel_peer_rejects_non_channel() {
         let peer = FfiPeerId {
             peer_type: FfiPeerType::Chat,
             id: 1001,
             access_hash: 0,
         };
-        let result = join_channel_peer_impl(peer);
+        let result = join_channel_peer_impl(peer).await;
         assert!(matches!(result, Err(crate::error::SdkError::InvalidInput)));
     }
 
-    #[test]
-    fn test_set_channel_slow_mode_rejects_invalid_seconds() {
+    #[tokio::test]
+    async fn test_set_channel_slow_mode_rejects_invalid_seconds() {
         let peer = FfiPeerId {
             peer_type: FfiPeerType::Channel,
             id: 2002,
             access_hash: 3003,
         };
-        let result = set_channel_slow_mode_impl(peer, 11);
+        let result = set_channel_slow_mode_impl(peer, 11).await;
         assert!(matches!(result, Err(crate::error::SdkError::InvalidInput)));
     }
 

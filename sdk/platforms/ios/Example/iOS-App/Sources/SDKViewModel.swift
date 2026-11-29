@@ -759,7 +759,7 @@ class SDKViewModel: ObservableObject {
                 return
             }
             let peer = PeerId(peerType: .user, id: recipientId, accessHash: 0)
-            let messageId = try messagingClient.sendMessageToPeer(peer: peer, content: content)
+            let messageId = try await messagingClient.sendMessageToPeer(peer: peer, content: content)
             statusMessage = "P2P message sent: \(messageId)"
         } catch {
             statusMessage = "Failed to send P2P message: \(error.localizedDescription)"
