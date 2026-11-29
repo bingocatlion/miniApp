@@ -226,6 +226,8 @@ curl --request POST "${OAUTH_BASE_URL}/oauth2/im:credentials" \
 
 SDK 通过 OAuth 换取平台 IM 凭据，再通过握手或 `wire.Authenticate` 认证。已认证的 `auth.logout` 和 `auth.logOut` 继续处理会话退出。
 
+平台同时退役了 `matchmaking.create` 至 `matchmaking.search`（500–506）、`bots.sendCustomRequest` 和 `bots.getBotCommands`。例如，旧客户端在 Noise 会话建立后发送方法 500，兼容网关和独立网关均返回 Wire2 状态 12 `METHOD_NOT_SUPPORTED`。原匹配 HTTP 路径返回 404。协议文件保留这些编号，数据库升级沿用现有迁移。
+
 ## 4. 授权与配额
 
 历史独立账号计费服务已从兼容网关退役。旧 `BILLING_*` 环境变量不参与网关启动或生产环境校验。私聊和文件使用平台认证、数据校验与各自仓储规则，P2P 邮箱继续按应用和收件账号限制密文用量。下文的小程序服务端发送套餐规则属于平台侧。

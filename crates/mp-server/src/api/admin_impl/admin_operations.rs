@@ -1357,26 +1357,6 @@ mod tests {
 
     #[cfg(feature = "im")]
     #[test]
-    fn parse_preferred_creator_ids_accepts_and_deduplicates() {
-        let parsed = parse_preferred_creator_ids_query(Some(" 7,9,7, 11 ")).unwrap();
-        let set = parsed.expect("should parse positive ids");
-        assert_eq!(set.len(), 3);
-        assert!(set.contains(&7));
-        assert!(set.contains(&9));
-        assert!(set.contains(&11));
-    }
-
-    #[cfg(feature = "im")]
-    #[test]
-    fn parse_preferred_creator_ids_rejects_invalid_or_non_positive() {
-        let err = parse_preferred_creator_ids_query(Some("x,2")).unwrap_err();
-        assert!(err.contains("invalid preferred_creator_id"));
-        let err = parse_preferred_creator_ids_query(Some("0")).unwrap_err();
-        assert!(err.contains("must be positive"));
-    }
-
-    #[cfg(feature = "im")]
-    #[test]
     fn normalize_positive_ids_deduplicates_and_filters_non_positive() {
         let normalized = normalize_positive_ids(vec![3, 0, -1, 3, 5, 2, 5]);
         assert_eq!(normalized, vec![3, 5, 2]);
@@ -1398,27 +1378,6 @@ mod tests {
         assert!(valid_tenant_app_mapping_identity(tenant_id, 600));
         assert!(!valid_tenant_app_mapping_identity(tenant_id, 0));
         assert!(!valid_tenant_app_mapping_identity(uuid::Uuid::nil(), -10));
-    }
-
-    #[cfg(feature = "im")]
-    #[test]
-    fn build_admin_assistant_commands_config_contains_core_commands() {
-        let config = build_admin_assistant_commands_config();
-        assert!(config.commands.len() >= 6);
-        assert!(
-            config.commands.iter().any(|item| item.command == "/help"),
-            "expected /help command in assistant catalog"
-        );
-        assert!(
-            config.commands.iter().all(|item| {
-                if item.command == "/help" {
-                    item.enabled
-                } else {
-                    true
-                }
-            }),
-            "expected /help command enabled by default"
-        );
     }
 
     #[cfg(feature = "im")]

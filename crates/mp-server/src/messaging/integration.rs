@@ -14,7 +14,7 @@
 #![allow(dead_code)]
 
 use actix_web::{get, post, web, Error, HttpRequest, HttpResponse};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::Arc;
 use tokio::sync::RwLock;
@@ -26,11 +26,6 @@ use crate::messaging::{
     backend_callback_provider::BackendCallbackProvider,
     connection_adapter::{ConnectionAdapterConfig, WsConnectionHandler},
     connection_manager::ConnectionManager,
-    matchmaking_discovery_config::{get_matchmaking_discovery_config, MatchmakingSortStrategy},
-    matchmaking_query_codec::{
-        parse_matchmaking_sort_query, parse_preferred_creator_ids_query, resolve_search_sort,
-    },
-    matchmaking_service::{CreateMatchmakingRequest, MatchmakingError, MatchmakingService},
     message_router::{MessageRouter, MessageRouterConfig},
     ordering_deduplication::OrderingStats,
     permission_integrator::PermissionIntegrator,
@@ -39,12 +34,11 @@ use crate::messaging::{
 };
 use crate::repository::chat_channel_entities::{
     ChannelEntity, ChannelParticipantEntity, ChannelParticipantRole, ChannelType,
-    FeedMessageRefEntity, MatchmakingEntity, MatchmakingFilter, MatchmakingStatus,
-    NewChannelEntity, NewChannelParticipantEntity, UpdateChannelEntity, UpdateMatchmakingEntity,
+    FeedMessageRefEntity, NewChannelEntity, NewChannelParticipantEntity, UpdateChannelEntity,
 };
 use crate::repository::chat_channel_traits::{
     ChannelFilter, ChannelParticipantRepository, ChannelRepository, ChatParticipantRepository,
-    ChatRepository, FeedInteractionRepository, MatchmakingRepository,
+    ChatRepository, FeedInteractionRepository,
 };
 use crate::repository::traits::{PagedResult, Pagination};
 use crate::services::{message_auth::MessageAuthService, DeviceTokenEndpointInvalidationPublisher};
@@ -103,9 +97,6 @@ pub struct IntegratedMessagingService {
 
     /// Channel participant repository for recommendation filtering
     channel_participant_repository: Arc<dyn ChannelParticipantRepository>,
-
-    /// Matchmaking service for game/group session flows
-    matchmaking_service: Arc<MatchmakingService>,
 
     /// Message authentication service
     message_auth_service: Arc<MessageAuthService>,
@@ -239,7 +230,7 @@ impl IntegratedMessagingService {
 
         // Register gateway handlers with the active database backend.
         info!(
-            "Using {:?} repositories for chat/channel/matchmaking",
+            "Using {:?} repositories for chat and channel",
             db_manager.backend()
         );
 
@@ -260,20 +251,11 @@ impl IntegratedMessagingService {
         let forum_topic_repo: Arc<
             dyn crate::repository::chat_channel_traits::ForumTopicRepository,
         > = db_manager.forum_topic_repository();
-        let matchmaking_repo: Arc<dyn MatchmakingRepository> = db_manager.matchmaking_repository();
-
-        let matchmaking_service = Arc::new(MatchmakingService::new(
-            matchmaking_repo.clone(),
-            chat_repo.clone(),
-            chat_participant_repo.clone(),
-        ));
-
         protocol_server
             .register_gateway_handlers(
                 db_manager.clone(),
                 chat_repo,
                 chat_participant_repo,
-                matchmaking_repo,
                 feed_interaction_repository.clone(),
                 message_repo,
                 contact_repo,
@@ -308,7 +290,6 @@ impl IntegratedMessagingService {
             repository_manager,
             channel_repository: channel_repo,
             channel_participant_repository: channel_participant_repo,
-            matchmaking_service,
             message_auth_service,
             connection_config,
             feed_interaction_repository,
@@ -611,103 +592,6 @@ impl IntegratedMessagingService {
         self.channel_participant_repository
             .update_role(channel_id, user_id, role, admin_rights, banned_rights)
             .await
-    }
-
-    /// Force update matchmaking status (admin usage).
-    pub async fn admin_update_matchmaking_status(
-        &self,
-        id: i64,
-        status: MatchmakingStatus,
-    ) -> Result<MatchmakingEntity, crate::repository::RepositoryError> {
-        let repo: Arc<dyn MatchmakingRepository> = self
-            .repository_manager
-            .database_manager()
-            .matchmaking_repository();
-        let update = UpdateMatchmakingEntity {
-            status: Some(status),
-            ..Default::default()
-        };
-        repo.update(id, update).await
-    }
-
-    /// 创建组局
-    pub async fn create_matchmaking(
-        &self,
-        req: CreateMatchmakingRequest,
-    ) -> Result<crate::messaging::matchmaking_service::MatchmakingResponse, MatchmakingError> {
-        self.matchmaking_service.create(req).await
-    }
-
-    /// 加入组局
-    pub async fn join_matchmaking(
-        &self,
-        matchmaking_id: i64,
-        user_id: i64,
-    ) -> Result<crate::messaging::matchmaking_service::MatchmakingResponse, MatchmakingError> {
-        self.matchmaking_service.join(matchmaking_id, user_id).await
-    }
-
-    /// 退出组局
-    pub async fn leave_matchmaking(
-        &self,
-        matchmaking_id: i64,
-        user_id: i64,
-    ) -> Result<MatchmakingEntity, MatchmakingError> {
-        self.matchmaking_service
-            .leave(matchmaking_id, user_id)
-            .await
-    }
-
-    /// 完成组局
-    pub async fn finish_matchmaking(
-        &self,
-        matchmaking_id: i64,
-        caller_id: i64,
-    ) -> Result<MatchmakingEntity, MatchmakingError> {
-        self.matchmaking_service
-            .finish(matchmaking_id, caller_id)
-            .await
-    }
-
-    /// 取消组局
-    pub async fn cancel_matchmaking(
-        &self,
-        matchmaking_id: i64,
-        caller_id: i64,
-    ) -> Result<MatchmakingEntity, MatchmakingError> {
-        self.matchmaking_service
-            .cancel(matchmaking_id, caller_id)
-            .await
-    }
-
-    /// 组局搜索
-    pub async fn search_matchmaking(
-        &self,
-        filter: MatchmakingFilter,
-        pagination: Pagination,
-    ) -> Result<PagedResult<MatchmakingEntity>, MatchmakingError> {
-        self.matchmaking_service.search(filter, pagination).await
-    }
-
-    /// 组局搜索（支持排序策略）
-    pub async fn search_matchmaking_with_sort(
-        &self,
-        filter: MatchmakingFilter,
-        pagination: Pagination,
-        sort: MatchmakingSortStrategy,
-        preferred_creator_ids: Option<HashSet<i64>>,
-    ) -> Result<PagedResult<MatchmakingEntity>, MatchmakingError> {
-        self.matchmaking_service
-            .search_with_sort(filter, pagination, sort, preferred_creator_ids)
-            .await
-    }
-
-    /// 获取组局详情
-    pub async fn get_matchmaking(
-        &self,
-        id: i64,
-    ) -> Result<Option<MatchmakingEntity>, MatchmakingError> {
-        self.matchmaking_service.find_by_id(id).await
     }
 
     async fn ensure_feed_channel(&self, channel_id: i64) -> Result<(), String> {
@@ -2460,40 +2344,6 @@ pub struct RecommendChannelsQuery {
 }
 
 #[derive(Debug, serde::Deserialize)]
-pub struct MatchmakingCreateBody {
-    pub title: String,
-    pub game: String,
-    pub mode: Option<String>,
-    pub rank: Option<String>,
-    pub start_time: Option<chrono::DateTime<chrono::Utc>>,
-    pub total_seats: i32,
-    pub chat_id: i64,
-    pub creator_id: i64,
-    pub template_id: Option<i64>,
-    pub metadata: Option<serde_json::Value>,
-}
-
-#[derive(Debug, serde::Deserialize)]
-pub struct MatchmakingJoinBody {
-    pub user_id: i64,
-}
-
-#[derive(Debug, serde::Deserialize)]
-pub struct MatchmakingSearchQuery {
-    pub game: Option<String>,
-    pub mode: Option<String>,
-    pub status: Option<String>,
-    pub sort: Option<String>,
-    pub creator_id: Option<i64>,
-    pub start_time_after: Option<chrono::DateTime<chrono::Utc>>,
-    pub start_time_before: Option<chrono::DateTime<chrono::Utc>>,
-    pub has_open_seats: Option<bool>,
-    pub preferred_creator_ids: Option<String>,
-    pub page: Option<u32>,
-    pub page_size: Option<u32>,
-}
-
-#[derive(Debug, serde::Deserialize)]
 pub struct FeedUserActionBody {
     pub user_id: i64,
 }
@@ -2569,25 +2419,6 @@ pub struct ChannelListResponse {
     pub page_size: u32,
 }
 
-#[derive(Debug, serde::Serialize)]
-pub struct MatchmakingListResponse {
-    pub items: Vec<MatchmakingEntity>,
-    pub total: i64,
-    pub page: u32,
-    pub page_size: u32,
-}
-
-impl From<PagedResult<MatchmakingEntity>> for MatchmakingListResponse {
-    fn from(result: PagedResult<MatchmakingEntity>) -> Self {
-        Self {
-            items: result.items,
-            total: result.total,
-            page: result.page,
-            page_size: result.page_size,
-        }
-    }
-}
-
 impl From<PagedResult<ChannelEntity>> for ChannelListResponse {
     fn from(result: PagedResult<ChannelEntity>) -> Self {
         Self {
@@ -2616,57 +2447,6 @@ fn normalize_pagination(page: Option<u32>, page_size: Option<u32>) -> Pagination
     let page = page.unwrap_or(1).max(1);
     let page_size = page_size.unwrap_or(20).clamp(1, 100);
     Pagination { page, page_size }
-}
-
-fn parse_matchmaking_status(status: Option<&str>) -> Result<Option<MatchmakingStatus>, String> {
-    let Some(raw) = status else {
-        return Ok(None);
-    };
-
-    let normalized = raw.trim().to_ascii_lowercase();
-    match normalized.as_str() {
-        "waiting" => Ok(Some(MatchmakingStatus::Waiting)),
-        "in_progress" => Ok(Some(MatchmakingStatus::InProgress)),
-        "finished" => Ok(Some(MatchmakingStatus::Finished)),
-        "cancelled" => Ok(Some(MatchmakingStatus::Cancelled)),
-        _ => Err(format!("invalid matchmaking status: {}", raw)),
-    }
-}
-
-fn map_matchmaking_error(err: MatchmakingError) -> HttpResponse {
-    match err {
-        MatchmakingError::Validation(message) => {
-            HttpResponse::BadRequest().json(serde_json::json!({
-                "error": message,
-            }))
-        }
-        MatchmakingError::PermissionDenied(message) => {
-            HttpResponse::Forbidden().json(serde_json::json!({
-                "error": message,
-            }))
-        }
-        MatchmakingError::NotFound(id) => HttpResponse::NotFound().json(serde_json::json!({
-            "error": format!("matchmaking {} not found", id),
-        })),
-        MatchmakingError::Full { filled, total } => {
-            HttpResponse::Conflict().json(serde_json::json!({
-                "error": "matchmaking is full",
-                "filled": filled,
-                "total": total,
-            }))
-        }
-        MatchmakingError::InvalidTransition { from, to } => {
-            HttpResponse::Conflict().json(serde_json::json!({
-                "error": format!("invalid state transition: {} -> {}", from, to),
-            }))
-        }
-        MatchmakingError::Repository(message) => {
-            error!("matchmaking repository error: {}", message);
-            HttpResponse::InternalServerError().json(serde_json::json!({
-                "error": "matchmaking storage error",
-            }))
-        }
-    }
 }
 
 /// Feed favorite API.
@@ -2904,169 +2684,6 @@ pub async fn channel_recommend(
     }
 }
 
-/// Matchmaking create API.
-#[post("/matchmaking/create")]
-pub async fn matchmaking_create(
-    messaging_service: web::Data<Arc<IntegratedMessagingService>>,
-    body: web::Json<MatchmakingCreateBody>,
-) -> Result<HttpResponse, Error> {
-    let request = CreateMatchmakingRequest {
-        title: body.title.clone(),
-        game: body.game.clone(),
-        mode: body.mode.clone(),
-        rank: body.rank.clone(),
-        start_time: body.start_time,
-        total_seats: body.total_seats,
-        chat_id: body.chat_id,
-        creator_id: body.creator_id,
-        template_id: body.template_id,
-        metadata: body.metadata.clone(),
-    };
-
-    match messaging_service.create_matchmaking(request).await {
-        Ok(result) => Ok(HttpResponse::Ok().json(result)),
-        Err(err) => Ok(map_matchmaking_error(err)),
-    }
-}
-
-/// Matchmaking join API.
-#[post("/matchmaking/{id}/join")]
-pub async fn matchmaking_join(
-    messaging_service: web::Data<Arc<IntegratedMessagingService>>,
-    path: web::Path<i64>,
-    body: web::Json<MatchmakingJoinBody>,
-) -> Result<HttpResponse, Error> {
-    let id = path.into_inner();
-    match messaging_service.join_matchmaking(id, body.user_id).await {
-        Ok(result) => Ok(HttpResponse::Ok().json(result)),
-        Err(err) => Ok(map_matchmaking_error(err)),
-    }
-}
-
-/// Matchmaking leave API.
-#[post("/matchmaking/{id}/leave")]
-pub async fn matchmaking_leave(
-    messaging_service: web::Data<Arc<IntegratedMessagingService>>,
-    path: web::Path<i64>,
-    body: web::Json<MatchmakingJoinBody>,
-) -> Result<HttpResponse, Error> {
-    let id = path.into_inner();
-    match messaging_service.leave_matchmaking(id, body.user_id).await {
-        Ok(result) => Ok(HttpResponse::Ok().json(result)),
-        Err(err) => Ok(map_matchmaking_error(err)),
-    }
-}
-
-/// Matchmaking finish API.
-#[post("/matchmaking/{id}/finish")]
-pub async fn matchmaking_finish(
-    messaging_service: web::Data<Arc<IntegratedMessagingService>>,
-    path: web::Path<i64>,
-    body: web::Json<MatchmakingJoinBody>,
-) -> Result<HttpResponse, Error> {
-    let id = path.into_inner();
-    match messaging_service.finish_matchmaking(id, body.user_id).await {
-        Ok(result) => Ok(HttpResponse::Ok().json(result)),
-        Err(err) => Ok(map_matchmaking_error(err)),
-    }
-}
-
-/// Matchmaking cancel API.
-#[post("/matchmaking/{id}/cancel")]
-pub async fn matchmaking_cancel(
-    messaging_service: web::Data<Arc<IntegratedMessagingService>>,
-    path: web::Path<i64>,
-    body: web::Json<MatchmakingJoinBody>,
-) -> Result<HttpResponse, Error> {
-    let id = path.into_inner();
-    match messaging_service.cancel_matchmaking(id, body.user_id).await {
-        Ok(result) => Ok(HttpResponse::Ok().json(result)),
-        Err(err) => Ok(map_matchmaking_error(err)),
-    }
-}
-
-/// Matchmaking detail API.
-#[get("/matchmaking/{id}")]
-pub async fn matchmaking_get(
-    messaging_service: web::Data<Arc<IntegratedMessagingService>>,
-    path: web::Path<i64>,
-) -> Result<HttpResponse, Error> {
-    let id = path.into_inner();
-    match messaging_service.get_matchmaking(id).await {
-        Ok(Some(entity)) => Ok(HttpResponse::Ok().json(entity)),
-        Ok(None) => Ok(HttpResponse::NotFound().json(serde_json::json!({
-            "error": format!("matchmaking {} not found", id),
-        }))),
-        Err(err) => Ok(map_matchmaking_error(err)),
-    }
-}
-
-/// Matchmaking search API.
-#[get("/matchmaking/search")]
-pub async fn matchmaking_search(
-    messaging_service: web::Data<Arc<IntegratedMessagingService>>,
-    query: web::Query<MatchmakingSearchQuery>,
-) -> Result<HttpResponse, Error> {
-    let discovery_config = get_matchmaking_discovery_config();
-
-    let status = match parse_matchmaking_status(query.status.as_deref()) {
-        Ok(value) => value,
-        Err(message) => {
-            return Ok(HttpResponse::BadRequest().json(serde_json::json!({
-                "error": message,
-            })));
-        }
-    };
-    let requested_sort = match parse_matchmaking_sort_query(query.sort.as_deref()) {
-        Ok(value) => value,
-        Err(message) => {
-            return Ok(HttpResponse::BadRequest().json(serde_json::json!({
-                "error": message,
-            })));
-        }
-    };
-    let preferred_creator_ids =
-        match parse_preferred_creator_ids_query(query.preferred_creator_ids.as_deref()) {
-            Ok(value) => value,
-            Err(message) => {
-                return Ok(HttpResponse::BadRequest().json(serde_json::json!({
-                    "error": message,
-                })));
-            }
-        };
-    let effective_sort = resolve_search_sort(
-        requested_sort,
-        discovery_config.default_sort,
-        discovery_config.recommend_enabled,
-    );
-
-    let filter = MatchmakingFilter {
-        game: query.game.clone(),
-        mode: query.mode.clone(),
-        status: status.or(discovery_config.default_status),
-        creator_id: query.creator_id,
-        start_time_after: query.start_time_after,
-        start_time_before: query.start_time_before,
-        has_open_seats: query
-            .has_open_seats
-            .or(discovery_config.default_has_open_seats),
-    };
-    let page = query.page.unwrap_or(1).max(1);
-    let page_size = query
-        .page_size
-        .unwrap_or(discovery_config.default_page_size)
-        .clamp(1, discovery_config.max_page_size.max(1));
-    let pagination = Pagination { page, page_size };
-
-    match messaging_service
-        .search_matchmaking_with_sort(filter, pagination, effective_sort, preferred_creator_ids)
-        .await
-    {
-        Ok(result) => Ok(HttpResponse::Ok().json(MatchmakingListResponse::from(result))),
-        Err(err) => Ok(map_matchmaking_error(err)),
-    }
-}
-
 /// Configures the integrated messaging routes
 pub fn configure_integrated_messaging(cfg: &mut web::ServiceConfig) {
     cfg.service(integrated_websocket_route)
@@ -3083,14 +2700,7 @@ pub fn configure_integrated_messaging(cfg: &mut web::ServiceConfig) {
         .service(feed_unfollow_author)
         .service(feed_author_follow_state)
         .service(channel_discover)
-        .service(channel_recommend)
-        .service(matchmaking_create)
-        .service(matchmaking_join)
-        .service(matchmaking_leave)
-        .service(matchmaking_finish)
-        .service(matchmaking_cancel)
-        .service(matchmaking_get)
-        .service(matchmaking_search);
+        .service(channel_recommend);
 }
 
 // Test-only: std Mutex guards serialize env/fixture state for the whole async test body by design.
@@ -5009,41 +4619,5 @@ mod tests {
 
         let users = repo.take_all(88).await.unwrap();
         assert_eq!(users, vec![10, 20, 30]);
-    }
-
-    #[test]
-    fn parse_matchmaking_sort_accepts_known_values() {
-        assert_eq!(
-            parse_matchmaking_sort_query(Some("recommended")).unwrap(),
-            Some(MatchmakingSortStrategy::Recommended)
-        );
-        assert_eq!(
-            parse_matchmaking_sort_query(Some(" start_time ")).unwrap(),
-            Some(MatchmakingSortStrategy::StartTime)
-        );
-    }
-
-    #[test]
-    fn parse_matchmaking_sort_rejects_unknown_values() {
-        let err = parse_matchmaking_sort_query(Some("unknown")).unwrap_err();
-        assert!(err.contains("invalid sort"));
-    }
-
-    #[test]
-    fn parse_preferred_creator_ids_accepts_and_deduplicates() {
-        let parsed = parse_preferred_creator_ids_query(Some(" 1001,1002,1001, ,1003 ")).unwrap();
-        let set = parsed.expect("should parse positive creator ids");
-        assert_eq!(set.len(), 3);
-        assert!(set.contains(&1001));
-        assert!(set.contains(&1002));
-        assert!(set.contains(&1003));
-    }
-
-    #[test]
-    fn parse_preferred_creator_ids_rejects_invalid_values() {
-        let err = parse_preferred_creator_ids_query(Some("abc")).unwrap_err();
-        assert!(err.contains("invalid preferred_creator_id"));
-        let err = parse_preferred_creator_ids_query(Some("0,1001")).unwrap_err();
-        assert!(err.contains("must be positive"));
     }
 }

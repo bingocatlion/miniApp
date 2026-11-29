@@ -8,7 +8,6 @@ fn diesel_search_filters_escape_like_literals() {
         "src/repository/diesel_impl/chat_channel.rs",
         "src/repository/diesel_impl/tenant.rs",
         "src/repository/diesel_impl/user.rs",
-        "src/repository/diesel_impl/matchmaking.rs",
     ] {
         let source = fs::read_to_string(format!("{}/{}", root, path)).expect("read source");
         assert!(

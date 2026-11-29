@@ -31,25 +31,21 @@ use super::{
         ChannelEntity, ChannelParticipantEntity, ChannelParticipantRole, ChatEntity,
         ChatParticipantEntity, FeedAuthorFollowStateEntity, FeedMessageRefEntity,
         FeedPostInteractionEntity, FeedShareEntity, ForumTopicEntity, JoinRequestEntity,
-        MatchmakingFilter, NewChannelEntity, NewChannelParticipantEntity, NewChatEntity,
-        NewChatParticipantEntity, NewForumTopicEntity, NewMatchmakingEntity,
-        NewMatchmakingTemplateEntity, NewModerationKeywordEntity, NewReportEntity, ParticipantRole,
+        NewChannelEntity, NewChannelParticipantEntity, NewChatEntity, NewChatParticipantEntity,
+        NewForumTopicEntity, NewModerationKeywordEntity, NewReportEntity, ParticipantRole,
         PrivacyRuleEntity, ReportFilter, ReportStatus, UpdateChannelEntity, UpdateChatEntity,
-        UpdateForumTopicEntity, UpdateMatchmakingEntity, UpdateMatchmakingTemplateEntity,
-        UpdateModerationKeywordEntity,
+        UpdateForumTopicEntity, UpdateModerationKeywordEntity,
     },
     chat_channel_traits::{
         ChannelFilter, ChannelParticipantRepository, ChannelRepository, ChatFilter,
         ChatParticipantRepository, ChatRepository, ContactRepository, FeedInteractionRepository,
-        ForumTopicRepository, JoinRequestRepository, MatchmakingRepository,
-        MatchmakingTemplateRepository, ModerationKeywordRepository, ReportRepository,
+        ForumTopicRepository, JoinRequestRepository, ModerationKeywordRepository, ReportRepository,
     },
     dialog_repository::{DialogData, DialogRepository, EnvelopeDmRead},
     AdminBotAccountEntity, AdminBotAccountFilter, AdminBotAccountRepository, AdminLogEventEntity,
     AdminLogRepository, EnvelopeHistoryPage, EnvelopeHistoryQuery, HistoryDeleteScope,
-    MatchmakingEntity, MatchmakingTemplateEntity, MessageEntity, MessageRepository,
-    ModerationKeywordEntity, NewAdminLogEventEntity, NewMessageEntity, PrivateHistoryQuery,
-    ReportEntity,
+    MessageEntity, MessageRepository, ModerationKeywordEntity, NewAdminLogEventEntity,
+    NewMessageEntity, PrivateHistoryQuery, ReportEntity,
 };
 
 pub struct ObservedUserRepository {
@@ -2085,180 +2081,6 @@ impl DocumentRepository for ObservedDocumentRepository {
 }
 
 #[cfg(feature = "im")]
-pub struct ObservedMatchmakingRepository {
-    inner: Arc<dyn MatchmakingRepository>,
-    db_backend: &'static str,
-    metrics: Arc<SystemMetrics>,
-}
-
-#[cfg(feature = "im")]
-impl ObservedMatchmakingRepository {
-    pub fn new(
-        inner: Arc<dyn MatchmakingRepository>,
-        db_backend: &'static str,
-        metrics: Arc<SystemMetrics>,
-    ) -> Self {
-        Self {
-            inner,
-            db_backend,
-            metrics,
-        }
-    }
-
-    async fn observe<T, Fut>(
-        &self,
-        operation: &'static str,
-        future: Fut,
-    ) -> Result<T, RepositoryError>
-    where
-        Fut: std::future::Future<Output = Result<T, RepositoryError>>,
-    {
-        let started_at = Instant::now();
-        let result = future.await;
-        let duration_ms = started_at.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
-        let status = if result.is_ok() { "ok" } else { "error" };
-        self.metrics.record_db_operation(
-            self.db_backend,
-            "matchmaking",
-            operation,
-            status,
-            duration_ms,
-        );
-        result
-    }
-}
-
-#[cfg(feature = "im")]
-#[async_trait]
-impl MatchmakingRepository for ObservedMatchmakingRepository {
-    async fn find_by_id(&self, id: i64) -> Result<Option<MatchmakingEntity>, RepositoryError> {
-        self.observe("read", self.inner.find_by_id(id)).await
-    }
-
-    async fn find_by_chat_message(
-        &self,
-        chat_id: i64,
-        message_id: i64,
-    ) -> Result<Option<MatchmakingEntity>, RepositoryError> {
-        self.observe("read", self.inner.find_by_chat_message(chat_id, message_id))
-            .await
-    }
-
-    async fn create(
-        &self,
-        entity: NewMatchmakingEntity,
-    ) -> Result<MatchmakingEntity, RepositoryError> {
-        self.observe("write", self.inner.create(entity)).await
-    }
-
-    async fn update(
-        &self,
-        id: i64,
-        update: UpdateMatchmakingEntity,
-    ) -> Result<MatchmakingEntity, RepositoryError> {
-        self.observe("update", self.inner.update(id, update)).await
-    }
-
-    async fn search(
-        &self,
-        filter: MatchmakingFilter,
-        pagination: Pagination,
-    ) -> Result<PagedResult<MatchmakingEntity>, RepositoryError> {
-        self.observe("read", self.inner.search(filter, pagination))
-            .await
-    }
-
-    async fn increment_seats(&self, id: i64) -> Result<i32, RepositoryError> {
-        self.observe("update", self.inner.increment_seats(id)).await
-    }
-
-    async fn decrement_seats(&self, id: i64) -> Result<i32, RepositoryError> {
-        self.observe("update", self.inner.decrement_seats(id)).await
-    }
-}
-
-#[cfg(feature = "im")]
-pub struct ObservedMatchmakingTemplateRepository {
-    inner: Arc<dyn MatchmakingTemplateRepository>,
-    db_backend: &'static str,
-    metrics: Arc<SystemMetrics>,
-}
-
-#[cfg(feature = "im")]
-impl ObservedMatchmakingTemplateRepository {
-    pub fn new(
-        inner: Arc<dyn MatchmakingTemplateRepository>,
-        db_backend: &'static str,
-        metrics: Arc<SystemMetrics>,
-    ) -> Self {
-        Self {
-            inner,
-            db_backend,
-            metrics,
-        }
-    }
-
-    async fn observe<T, Fut>(
-        &self,
-        operation: &'static str,
-        future: Fut,
-    ) -> Result<T, RepositoryError>
-    where
-        Fut: std::future::Future<Output = Result<T, RepositoryError>>,
-    {
-        let started_at = Instant::now();
-        let result = future.await;
-        let duration_ms = started_at.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
-        let status = if result.is_ok() { "ok" } else { "error" };
-        self.metrics.record_db_operation(
-            self.db_backend,
-            "matchmaking_template",
-            operation,
-            status,
-            duration_ms,
-        );
-        result
-    }
-}
-
-#[cfg(feature = "im")]
-#[async_trait]
-impl MatchmakingTemplateRepository for ObservedMatchmakingTemplateRepository {
-    async fn find_by_id(
-        &self,
-        id: i64,
-    ) -> Result<Option<MatchmakingTemplateEntity>, RepositoryError> {
-        self.observe("read", self.inner.find_by_id(id)).await
-    }
-
-    async fn create(
-        &self,
-        entity: NewMatchmakingTemplateEntity,
-    ) -> Result<MatchmakingTemplateEntity, RepositoryError> {
-        self.observe("write", self.inner.create(entity)).await
-    }
-
-    async fn update(
-        &self,
-        id: i64,
-        update: UpdateMatchmakingTemplateEntity,
-    ) -> Result<MatchmakingTemplateEntity, RepositoryError> {
-        self.observe("update", self.inner.update(id, update)).await
-    }
-
-    async fn delete(&self, id: i64) -> Result<(), RepositoryError> {
-        self.observe("delete", self.inner.delete(id)).await
-    }
-
-    async fn list(
-        &self,
-        pagination: Pagination,
-    ) -> Result<PagedResult<MatchmakingTemplateEntity>, RepositoryError> {
-        self.observe("read", self.inner.list(pagination)).await
-    }
-}
-
-#[cfg(feature = "im")]
 pub struct ObservedReportRepository {
     inner: Arc<dyn ReportRepository>,
     db_backend: &'static str,
@@ -3203,18 +3025,6 @@ mod tests {
 
     #[cfg(feature = "im")]
     #[derive(Default)]
-    struct StubMatchmakingRepository {
-        fail_reads: bool,
-    }
-
-    #[cfg(feature = "im")]
-    #[derive(Default)]
-    struct StubMatchmakingTemplateRepository {
-        fail_reads: bool,
-    }
-
-    #[cfg(feature = "im")]
-    #[derive(Default)]
     struct StubReportRepository {
         fail_reads: bool,
     }
@@ -3738,51 +3548,6 @@ mod tests {
                 updated_at: now,
                 deleted_at: None,
                 app_id: 100,
-            }
-        }
-    }
-
-    #[cfg(feature = "im")]
-    impl StubMatchmakingRepository {
-        fn entity(id: i64) -> MatchmakingEntity {
-            let now = Utc::now();
-            MatchmakingEntity {
-                id,
-                title: "Match".to_string(),
-                game: "Game".to_string(),
-                mode: None,
-                rank: None,
-                start_time: None,
-                total_seats: 5,
-                filled_seats: 1,
-                chat_id: 10,
-                message_id: 20,
-                status: super::super::MatchmakingStatus::Waiting,
-                creator_id: 1,
-                template_id: None,
-                metadata: None,
-                created_at: now,
-                updated_at: now,
-            }
-        }
-    }
-
-    #[cfg(feature = "im")]
-    impl StubMatchmakingTemplateRepository {
-        fn entity(id: i64) -> MatchmakingTemplateEntity {
-            let now = Utc::now();
-            MatchmakingTemplateEntity {
-                id,
-                title: "Template".to_string(),
-                game: "Game".to_string(),
-                mode: None,
-                rank: None,
-                total_seats: 5,
-                enabled: true,
-                source_matchmaking_id: None,
-                metadata: None,
-                created_at: now,
-                updated_at: now,
             }
         }
     }
@@ -4788,98 +4553,6 @@ mod tests {
 
     #[cfg(feature = "im")]
     #[async_trait]
-    impl MatchmakingRepository for StubMatchmakingRepository {
-        async fn find_by_id(&self, id: i64) -> Result<Option<MatchmakingEntity>, RepositoryError> {
-            if self.fail_reads {
-                Err(RepositoryError::Query("boom".to_string()))
-            } else {
-                Ok(Some(Self::entity(id)))
-            }
-        }
-
-        async fn find_by_chat_message(
-            &self,
-            _chat_id: i64,
-            _message_id: i64,
-        ) -> Result<Option<MatchmakingEntity>, RepositoryError> {
-            Ok(Some(Self::entity(1)))
-        }
-
-        async fn create(
-            &self,
-            _entity: NewMatchmakingEntity,
-        ) -> Result<MatchmakingEntity, RepositoryError> {
-            Ok(Self::entity(1))
-        }
-
-        async fn update(
-            &self,
-            id: i64,
-            _update: UpdateMatchmakingEntity,
-        ) -> Result<MatchmakingEntity, RepositoryError> {
-            Ok(Self::entity(id))
-        }
-
-        async fn search(
-            &self,
-            _filter: MatchmakingFilter,
-            pagination: Pagination,
-        ) -> Result<PagedResult<MatchmakingEntity>, RepositoryError> {
-            Ok(PagedResult::new(vec![Self::entity(1)], 1, &pagination))
-        }
-
-        async fn increment_seats(&self, _id: i64) -> Result<i32, RepositoryError> {
-            Ok(2)
-        }
-
-        async fn decrement_seats(&self, _id: i64) -> Result<i32, RepositoryError> {
-            Ok(1)
-        }
-    }
-
-    #[cfg(feature = "im")]
-    #[async_trait]
-    impl MatchmakingTemplateRepository for StubMatchmakingTemplateRepository {
-        async fn find_by_id(
-            &self,
-            id: i64,
-        ) -> Result<Option<MatchmakingTemplateEntity>, RepositoryError> {
-            if self.fail_reads {
-                Err(RepositoryError::Query("boom".to_string()))
-            } else {
-                Ok(Some(Self::entity(id)))
-            }
-        }
-
-        async fn create(
-            &self,
-            _entity: NewMatchmakingTemplateEntity,
-        ) -> Result<MatchmakingTemplateEntity, RepositoryError> {
-            Ok(Self::entity(1))
-        }
-
-        async fn update(
-            &self,
-            id: i64,
-            _update: UpdateMatchmakingTemplateEntity,
-        ) -> Result<MatchmakingTemplateEntity, RepositoryError> {
-            Ok(Self::entity(id))
-        }
-
-        async fn delete(&self, _id: i64) -> Result<(), RepositoryError> {
-            Ok(())
-        }
-
-        async fn list(
-            &self,
-            pagination: Pagination,
-        ) -> Result<PagedResult<MatchmakingTemplateEntity>, RepositoryError> {
-            Ok(PagedResult::new(vec![Self::entity(1)], 1, &pagination))
-        }
-    }
-
-    #[cfg(feature = "im")]
-    #[async_trait]
     impl ReportRepository for StubReportRepository {
         async fn find_by_id(
             &self,
@@ -5118,7 +4791,7 @@ mod tests {
                 username: username.into(),
                 display_name: Some("Admin Bot".to_string()),
                 active: true,
-                capabilities: vec!["matchmaking".to_string()],
+                capabilities: vec!["text_commands".to_string()],
                 created_at: now,
                 updated_at: now,
             }
@@ -6039,7 +5712,7 @@ mod tests {
             "admin_bot".to_string(),
             Some("Admin Bot".to_string()),
             true,
-            vec!["matchmaking".to_string()],
+            vec!["text_commands".to_string()],
         )
         .await
         .expect("write admin bot account");
@@ -6176,115 +5849,6 @@ mod tests {
         ));
         assert!(output.contains(
             "backend_db_errors_total{db_backend=\"mysql\",error_class=\"repository_error\"} 1"
-        ));
-    }
-
-    #[cfg(feature = "im")]
-    #[tokio::test]
-    async fn observed_matchmaking_repository_records_successful_write() {
-        let metrics = Arc::new(SystemMetrics::default());
-        let repo = ObservedMatchmakingRepository::new(
-            Arc::new(StubMatchmakingRepository::default()),
-            "scylladb",
-            metrics.clone(),
-        );
-
-        repo.create(NewMatchmakingEntity {
-            title: "Match".to_string(),
-            game: "Game".to_string(),
-            mode: None,
-            rank: None,
-            start_time: None,
-            total_seats: 5,
-            chat_id: 10,
-            message_id: 20,
-            creator_id: 1,
-            template_id: None,
-            metadata: None,
-        })
-        .await
-        .expect("write matchmaking");
-
-        let mut output = String::new();
-        metrics.db.append_prometheus_metrics(&mut output);
-        assert!(output.contains(
-            "backend_db_operations_total{db_backend=\"scylladb\",repository=\"matchmaking\",operation=\"write\",status=\"ok\"} 1"
-        ));
-    }
-
-    #[cfg(feature = "im")]
-    #[tokio::test]
-    async fn observed_matchmaking_repository_records_failed_read() {
-        let metrics = Arc::new(SystemMetrics::default());
-        let repo = ObservedMatchmakingRepository::new(
-            Arc::new(StubMatchmakingRepository { fail_reads: true }),
-            "mongodb",
-            metrics.clone(),
-        );
-
-        let error = repo.find_by_id(1).await.expect_err("read should fail");
-        assert!(matches!(error, RepositoryError::Query(_)));
-
-        let mut output = String::new();
-        metrics.db.append_prometheus_metrics(&mut output);
-        assert!(output.contains(
-            "backend_db_operations_total{db_backend=\"mongodb\",repository=\"matchmaking\",operation=\"read\",status=\"error\"} 1"
-        ));
-        assert!(output.contains(
-            "backend_db_errors_total{db_backend=\"mongodb\",error_class=\"repository_error\"} 1"
-        ));
-    }
-
-    #[cfg(feature = "im")]
-    #[tokio::test]
-    async fn observed_matchmaking_template_repository_records_successful_write() {
-        let metrics = Arc::new(SystemMetrics::default());
-        let repo = ObservedMatchmakingTemplateRepository::new(
-            Arc::new(StubMatchmakingTemplateRepository::default()),
-            "foundationdb",
-            metrics.clone(),
-        );
-
-        repo.create(NewMatchmakingTemplateEntity {
-            title: "Template".to_string(),
-            game: "Game".to_string(),
-            mode: None,
-            rank: None,
-            total_seats: 5,
-            enabled: true,
-            source_matchmaking_id: None,
-            metadata: None,
-        })
-        .await
-        .expect("write matchmaking template");
-
-        let mut output = String::new();
-        metrics.db.append_prometheus_metrics(&mut output);
-        assert!(output.contains(
-            "backend_db_operations_total{db_backend=\"foundationdb\",repository=\"matchmaking_template\",operation=\"write\",status=\"ok\"} 1"
-        ));
-    }
-
-    #[cfg(feature = "im")]
-    #[tokio::test]
-    async fn observed_matchmaking_template_repository_records_failed_read() {
-        let metrics = Arc::new(SystemMetrics::default());
-        let repo = ObservedMatchmakingTemplateRepository::new(
-            Arc::new(StubMatchmakingTemplateRepository { fail_reads: true }),
-            "sqlite",
-            metrics.clone(),
-        );
-
-        let error = repo.find_by_id(1).await.expect_err("read should fail");
-        assert!(matches!(error, RepositoryError::Query(_)));
-
-        let mut output = String::new();
-        metrics.db.append_prometheus_metrics(&mut output);
-        assert!(output.contains(
-            "backend_db_operations_total{db_backend=\"sqlite\",repository=\"matchmaking_template\",operation=\"read\",status=\"error\"} 1"
-        ));
-        assert!(output.contains(
-            "backend_db_errors_total{db_backend=\"sqlite\",error_class=\"repository_error\"} 1"
         ));
     }
 

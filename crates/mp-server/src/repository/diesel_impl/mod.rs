@@ -66,10 +66,6 @@ pub mod launch_ticket;
 mod like_utils;
 #[cfg(feature = "diesel-backend")]
 pub mod manifest_token;
-#[cfg(all(feature = "diesel-backend", feature = "im"))]
-mod matchmaking;
-#[cfg(all(feature = "diesel-backend", feature = "im"))]
-mod matchmaking_template;
 #[cfg(feature = "diesel-backend")]
 mod menu;
 #[cfg(all(feature = "diesel-backend", feature = "im"))]
@@ -148,10 +144,6 @@ pub use file::DieselFileRepository;
 pub use group_membership::DieselGroupMembershipRepository;
 #[cfg(all(feature = "diesel-backend", feature = "im"))]
 pub use join_request::DieselJoinRequestRepository;
-#[cfg(all(feature = "diesel-backend", feature = "im"))]
-pub use matchmaking::DieselMatchmakingRepository;
-#[cfg(all(feature = "diesel-backend", feature = "im"))]
-pub use matchmaking_template::DieselMatchmakingTemplateRepository;
 #[cfg(feature = "diesel-backend")]
 pub use menu::DieselMenuRepository;
 #[cfg(all(feature = "diesel-backend", feature = "im"))]
@@ -254,22 +246,6 @@ mod tests {
         assert!(type_name.contains("DieselJoinRequestRepository"));
     }
 
-    /// 测试组局索引存储库实现
-    #[cfg(feature = "im")]
-    #[test]
-    fn test_diesel_matchmaking_repository_exists() {
-        let type_name = std::any::type_name::<DieselMatchmakingRepository>();
-        assert!(type_name.contains("DieselMatchmakingRepository"));
-    }
-
-    /// 测试组局模板存储库实现
-    #[cfg(feature = "im")]
-    #[test]
-    fn test_diesel_matchmaking_template_repository_exists() {
-        let type_name = std::any::type_name::<DieselMatchmakingTemplateRepository>();
-        assert!(type_name.contains("DieselMatchmakingTemplateRepository"));
-    }
-
     /// 测试消息存储库实现
     #[cfg(feature = "im")]
     #[test]
@@ -323,7 +299,5 @@ mod tests {
         assert!(!std::any::type_name::<DieselReportRepository>().is_empty());
         assert!(!std::any::type_name::<DieselContactRepository>().is_empty());
         assert!(!std::any::type_name::<DieselJoinRequestRepository>().is_empty());
-        assert!(!std::any::type_name::<DieselMatchmakingRepository>().is_empty());
-        assert!(!std::any::type_name::<DieselMatchmakingTemplateRepository>().is_empty());
     }
 }

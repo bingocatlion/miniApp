@@ -1450,8 +1450,6 @@ diesel::allow_tables_to_appear_in_same_query!(
     im_message_hidden,
     im_send_dedup,
     inbox_key_cursor,
-    matchmaking,
-    matchmaking_templates,
     moderation_keywords,
     moderation_report_outbox,
     moderation_reports,

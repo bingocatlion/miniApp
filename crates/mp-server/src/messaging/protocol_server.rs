@@ -66,7 +66,6 @@ use tracing::{debug, info, warn};
 use uuid::Uuid;
 
 use crate::messaging::auth_handlers::{register_account_security_handlers, register_auth_handlers};
-use crate::messaging::bot_assistant_handlers::register_bot_assistant_handlers;
 use crate::messaging::bots_stickers_handlers::register_bots_stickers_handlers;
 use crate::messaging::channel_handlers::register_channel_handlers;
 use crate::messaging::chat_handlers::register_chat_handlers;
@@ -86,8 +85,6 @@ use crate::messaging::init_connection_handler::{
     production_nested_method_policies, InitConnectionHandler,
 };
 use crate::messaging::legacy_secret_chat_handlers::register_legacy_secret_chat_handlers_with_metrics;
-use crate::messaging::matchmaking_handlers::register_matchmaking_handlers;
-use crate::messaging::matchmaking_service::MatchmakingService;
 use crate::messaging::message_ops_handlers::register_message_op_handlers_with_manager;
 use crate::messaging::messages_received_queue_handler::{
     register_messages_msgs_ack_handler, register_messages_received_queue_handler,
@@ -875,7 +872,6 @@ impl ProtocolServer {
         db_manager: Arc<DatabaseManager>,
         chat_repo: Arc<dyn ChatRepository>,
         chat_participant_repo: Arc<dyn ChatParticipantRepository>,
-        matchmaking_repo: Arc<dyn MatchmakingRepository>,
         feed_interaction_repo: Arc<dyn FeedInteractionRepository>,
         message_repo: Arc<dyn crate::repository::traits::MessageRepository>,
         contact_repo: Arc<dyn ContactRepository>,
@@ -889,9 +885,7 @@ impl ProtocolServer {
     ) -> ProtocolResult<()> {
         self.ensure_gateway_registration_is_new()?;
 
-        debug!(
-            "Registering gateway handlers (chat + channel + matchmaking + feed + message-ops + file)"
-        );
+        debug!("Registering gateway handlers (chat + channel + feed + message-ops + file)");
 
         let protocol_id_allocator = Arc::new(
             ProtocolIdAllocator::from_database_manager(&db_manager)
@@ -915,13 +909,6 @@ impl ProtocolServer {
             Arc::clone(&chat_repo),
             Arc::clone(&chat_participant_repo),
         );
-        let matchmaking_service = Arc::new(MatchmakingService::new(
-            matchmaking_repo,
-            Arc::clone(&chat_repo),
-            Arc::clone(&chat_participant_repo),
-        ));
-        register_matchmaking_handlers(&mut registry, matchmaking_service.clone());
-        register_bot_assistant_handlers(&mut registry, matchmaking_service);
         register_feed_handlers(
             &mut registry,
             feed_interaction_repo.clone(),
@@ -1167,7 +1154,7 @@ impl ProtocolServer {
         }
 
         info!(
-            "Gateway registry initialized with chat + channel + matchmaking + feed + message-ops + file handlers"
+            "Gateway registry initialized with chat + channel + feed + message-ops + file handlers"
         );
         self.gateway_registry = Some(registry);
 

@@ -342,7 +342,7 @@ impl Wire2ConnectionHost for Wire2Ctx<'_> {
     }
 
     fn unavailable_methods(&self) -> &'static [u32] {
-        super::auth_handlers::RETIRED_AUTH_METHODS
+        mp_im::protocol::RETIRED_UPSTREAM_METHODS
     }
 
     async fn register_pending(&mut self, device_id: i64, session: &SessionHandle) {

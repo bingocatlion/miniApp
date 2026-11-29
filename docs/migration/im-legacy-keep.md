@@ -8,15 +8,13 @@ f5 任务 1.4 删除 messaging 社交 handler 时，同步删除本清单全部�
 
 | 文件 | 门控 | 被谁依赖 |
 |---|---|---|
-| `crates/mp-server/src/api/assistant.rs` | im | `messaging/bot_assistant_handlers.rs` |
-| `crates/mp-server/src/repository/diesel_impl/{admin_bot_account,contact,contact_request,feed_interaction,join_request,matchmaking,matchmaking_template}.rs` | im | messaging 社交 handler 的仓储 |
-| `crates/mp-server/src/repository/scylla_impl/{admin_bot_account,channel,chat,contact,feed_interaction,forum_topic,join_request,matchmaking}.rs` | scylla-backend + im | 同上（Scylla 实现） |
+| `crates/mp-server/src/repository/diesel_impl/{admin_bot_account,contact,contact_request,feed_interaction,join_request}.rs` | im | messaging 社交 handler 的仓储 |
+| `crates/mp-server/src/repository/scylla_impl/{admin_bot_account,channel,chat,contact,feed_interaction,forum_topic,join_request}.rs` | scylla-backend + im | 同上（Scylla 实现） |
 
 ## f2 任务 6.15 增补
 
-- `crates/mp-server/src/schema_im.rs` 末尾的 `matchmaking`、`matchmaking_templates` 是编译占位（ADR-0007 不建这两张表，查询会在运行时失败），由 `scripts/migrate/gen-diesel-schema.mjs` 的 `LEGACY_SHIMS` 生成。
-- `cfg(any())` 屏蔽的用例：`db_connection_test` 的 `test_diesel_matchmaking_repository_{roundtrip,search_and_bounds}`、`im_alignment_repository_postgres_contract_test` 的 `c04_new_users_get_a_subject_and_ab_defaults_without_a_core_tenant_row`（ADR-0007：`users` 留在 public，无 IM 列）。
-- 以上由 f5 任务 1.4 一并删除。
+- `im_alignment_repository_postgres_contract_test` 的 `c04_new_users_get_a_subject_and_ab_defaults_without_a_core_tenant_row` 仍由 `cfg(any())` 屏蔽。ADR-0007 将核心 `users` 留在 `public`，身份映射使用平台表。由 f5 任务 1.4 处理。
+- 匹配仓储、编译占位表、两项对应的停用数据库用例和助手入口已退役。 [回归记录](../bugfix/BugFix-20261130-retired-im-matchmaking.md)
 
 ## 迁移收尾增补（2026-11-02）
 

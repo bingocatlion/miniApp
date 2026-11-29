@@ -34,8 +34,6 @@ mod file;
 mod forum_topic;
 #[cfg(feature = "im")]
 mod join_request;
-#[cfg(feature = "im")]
-mod matchmaking;
 mod menu;
 #[cfg(feature = "im")]
 mod message;
@@ -85,8 +83,6 @@ pub use file::ScyllaFileRepository;
 pub use forum_topic::ScyllaForumTopicRepository;
 #[cfg(feature = "im")]
 pub use join_request::ScyllaJoinRequestRepository;
-#[cfg(feature = "im")]
-pub use matchmaking::{ScyllaMatchmakingRepository, ScyllaMatchmakingTemplateRepository};
 pub use menu::ScyllaMenuRepository;
 #[cfg(feature = "im")]
 pub use message::ScyllaMessageRepository;
@@ -386,7 +382,6 @@ mod tests {
         let channel_participant = std::any::type_name::<ScyllaChannelParticipantRepository>();
         let forum_topic = std::any::type_name::<ScyllaForumTopicRepository>();
         let join_request = std::any::type_name::<ScyllaJoinRequestRepository>();
-        let matchmaking = std::any::type_name::<ScyllaMatchmakingRepository>();
         let message = std::any::type_name::<ScyllaMessageRepository>();
 
         assert!(chat.contains("ScyllaChatRepository"));
@@ -395,10 +390,6 @@ mod tests {
         assert!(channel_participant.contains("ScyllaChannelParticipantRepository"));
         assert!(forum_topic.contains("ScyllaForumTopicRepository"));
         assert!(join_request.contains("ScyllaJoinRequestRepository"));
-        // D-SCY-02: upstream replaced the StateBacked<ScyllaChatChannelStateStorage> alias with a native
-        // Scylla repository (matchmaking.rs); the stale upstream assertion named the old alias.
-        assert!(matchmaking.contains("ScyllaMatchmakingRepository"));
-        assert!(!matchmaking.contains("StateBacked"));
         assert!(message.contains("ScyllaMessageRepository"));
     }
 }

@@ -406,3 +406,4 @@
 | 2026-11-30 | BF-20261130-14 | 独立 IM 网关漏发 P2P 吊销通知 | Wire2 / PostgreSQL | 证书扫描和事件订阅只装配在兼容入口 | 双网关验证换钥、旧证明拒绝、按宿主清理和在线通知 | [详情](docs/bugfix/BugFix-20261130-standalone-im-p2p-peer-revocation.md) |
 | 2026-11-30 | BF-20261130-15 | IM 启动取消或服务停止报错后留下集群登记 | IM 集群生命周期 | 节点登记缺少负责回滚和失败清理的共享句柄 | 取消启动、停止报错、重复停止和真实 Redis 双副本注销 | [详情](docs/bugfix/BugFix-20261130-im-runtime-lifecycle.md) |
 | 2026-11-30 | BF-20261130-16 | 上线校验仍要求旧 IM 计费变量 | IM 兼容网关 / 部署校验 | 上游计费检查、用量计数和建表逻辑仍在编译及上线链路中 | 无旧变量的配置通过，回归消息事务、文件 RPC 与受限数据库就绪 | [详情](docs/bugfix/BugFix-20261130-retired-im-billing.md) |
+| 2026-11-30 | BF-20261130-17 | 兼容 IM 仍暴露旧匹配和助手入口 | Wire2 / HTTP / 仓储 | 上游功能仍注册，PostgreSQL 仓储依赖未建表的编译占位 | 两种网关确认退役状态，HTTP 404，旧 Scylla 快照数据保持可读写 | [详情](docs/bugfix/BugFix-20261130-retired-im-matchmaking.md) |

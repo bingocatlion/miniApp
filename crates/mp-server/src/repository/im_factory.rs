@@ -120,34 +120,6 @@ impl DatabaseManager {
         }
     }
 
-    fn observe_matchmaking_repository(
-        &self,
-        repository: Arc<dyn MatchmakingRepository>,
-    ) -> Arc<dyn MatchmakingRepository> {
-        match &self.system_metrics {
-            Some(metrics) => Arc::new(ObservedMatchmakingRepository::new(
-                repository,
-                self.backend.metric_label(),
-                Arc::clone(metrics),
-            )),
-            None => repository,
-        }
-    }
-
-    fn observe_matchmaking_template_repository(
-        &self,
-        repository: Arc<dyn MatchmakingTemplateRepository>,
-    ) -> Arc<dyn MatchmakingTemplateRepository> {
-        match &self.system_metrics {
-            Some(metrics) => Arc::new(ObservedMatchmakingTemplateRepository::new(
-                repository,
-                self.backend.metric_label(),
-                Arc::clone(metrics),
-            )),
-            None => repository,
-        }
-    }
-
     fn observe_report_repository(
         &self,
         repository: Arc<dyn ReportRepository>,
@@ -545,42 +517,6 @@ impl DatabaseManager {
             _ => panic!("Join request repository backend not supported"),
         };
         self.observe_join_request_repository(repository)
-    }
-
-    /// 获取组局索引 Repository
-    pub fn matchmaking_repository(&self) -> Arc<dyn MatchmakingRepository> {
-        let repository: Arc<dyn MatchmakingRepository> = match self.backend {
-            #[cfg(feature = "diesel-backend")]
-            DatabaseBackend::Diesel => Arc::new(diesel_impl::DieselMatchmakingRepository::new(
-                self.diesel_pool.clone().unwrap(),
-            )),
-            #[cfg(feature = "scylla-backend")]
-            DatabaseBackend::ScyllaDB => Arc::new(scylla_impl::ScyllaMatchmakingRepository::new(
-                self.scylla_session.clone().unwrap(),
-            )),
-            _ => panic!("Matchmaking repository backend not supported"),
-        };
-        self.observe_matchmaking_repository(repository)
-    }
-
-    /// 获取组局模板 Repository
-    pub fn matchmaking_template_repository(&self) -> Arc<dyn MatchmakingTemplateRepository> {
-        let repository: Arc<dyn MatchmakingTemplateRepository> = match self.backend {
-            #[cfg(feature = "diesel-backend")]
-            DatabaseBackend::Diesel => {
-                Arc::new(diesel_impl::DieselMatchmakingTemplateRepository::new(
-                    self.diesel_pool.clone().unwrap(),
-                ))
-            }
-            #[cfg(feature = "scylla-backend")]
-            DatabaseBackend::ScyllaDB => {
-                Arc::new(scylla_impl::ScyllaMatchmakingTemplateRepository::new(
-                    self.scylla_session.clone().unwrap(),
-                ))
-            }
-            _ => panic!("Matchmaking template repository backend not supported"),
-        };
-        self.observe_matchmaking_template_repository(repository)
     }
 
     /// 获取举报审核 Repository

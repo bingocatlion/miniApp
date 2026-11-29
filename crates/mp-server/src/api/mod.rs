@@ -2,9 +2,6 @@
 
 pub mod admin;
 pub mod analytics;
-// assistant 仅供 IM 代码编译，不挂 HTTP 路由（backend-copy-plan §2.2，contacts 已删除）
-#[cfg(feature = "im")]
-pub mod assistant;
 pub mod auth;
 pub mod casbin;
 pub mod file;

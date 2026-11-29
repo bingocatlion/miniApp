@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};
 
+use im_protocol::protocol::ApiMethodId;
 use im_protocol::server::session_auth::{
     AuthenticatedIdentity, SessionAuthenticator, SharedResumeStore, Wire2SessionAuth,
 };
@@ -25,6 +26,47 @@ pub mod rpc;
 pub use postgres_resume::PostgresResumeStore;
 #[cfg(feature = "websocket")]
 pub mod websocket;
+
+/// Wire IDs retired by the platform. Both gateway modes reject them before authorization.
+pub const RETIRED_UPSTREAM_METHODS: &[u32] = &[
+    ApiMethodId::ApiAuthRegister as i32 as u32, // auth.register
+    ApiMethodId::ApiAuthLogin as i32 as u32,    // auth.login
+    ApiMethodId::ApiAuthImportauthorization as i32 as u32, // auth.importAuthorization
+    ApiMethodId::ApiAuthBindtempauthkey as i32 as u32, // auth.bindTempAuthKey
+    ApiMethodId::ApiAuthImportbotauthorization as i32 as u32, // auth.importBotAuthorization
+    ApiMethodId::ApiAuthExportlogintoken as i32 as u32, // auth.exportLoginToken
+    ApiMethodId::ApiAuthImportlogintoken as i32 as u32, // auth.importLoginToken
+    ApiMethodId::ApiAuthAcceptlogintoken as i32 as u32, // auth.acceptLoginToken
+    ApiMethodId::ApiAuthCheckrecoverypassword as i32 as u32, // auth.checkRecoveryPassword
+    ApiMethodId::ApiAuthImportwebtokenauthorization as i32 as u32, // auth.importWebTokenAuthorization
+    ApiMethodId::ApiAuthInitpasskeylogin as i32 as u32,            // auth.initPasskeyLogin
+    ApiMethodId::ApiAuthFinishpasskeylogin as i32 as u32,          // auth.finishPasskeyLogin
+    ApiMethodId::ApiAuthSendcode as i32 as u32,                    // auth.sendCode
+    ApiMethodId::ApiAuthResendcode as i32 as u32,                  // auth.resendCode
+    ApiMethodId::ApiAuthCancelcode as i32 as u32,                  // auth.cancelCode
+    ApiMethodId::ApiAuthSignin as i32 as u32,                      // auth.signIn
+    ApiMethodId::ApiAuthSignup as i32 as u32,                      // auth.signUp
+    ApiMethodId::ApiAuthRefreshToken as i32 as u32,                // auth.refreshToken
+    ApiMethodId::ApiAuthCheckpassword as i32 as u32,               // auth.checkPassword
+    ApiMethodId::ApiAuthRequestpasswordrecovery as i32 as u32,     // auth.requestPasswordRecovery
+    ApiMethodId::ApiAuthRecoverpassword as i32 as u32,             // auth.recoverPassword
+    ApiMethodId::ApiAuthRequestfirebasesms as i32 as u32,          // auth.requestFirebaseSms
+    ApiMethodId::ApiAuthResetloginemail as i32 as u32,             // auth.resetLoginEmail
+    ApiMethodId::ApiAuthReportmissingcode as i32 as u32,           // auth.reportMissingCode
+    ApiMethodId::ApiAuthCheckpaidauth as i32 as u32,               // auth.checkPaidAuth
+    ApiMethodId::ApiAuthDroptempauthkeys as i32 as u32,            // auth.dropTempAuthKeys
+    ApiMethodId::ApiAuthVerifyDevice as i32 as u32,                // auth.verifyDevice
+    // The original group-session method range, kept reserved for existing clients.
+    500,
+    501,
+    502,
+    503,
+    504,
+    505,
+    506,
+    ApiMethodId::ApiBotsSendcustomrequest as i32 as u32,
+    ApiMethodId::ApiBotsGetbotcommands as i32 as u32,
+];
 
 /// Status for an auth store outage (retryable; never the internal cause).
 pub fn auth_unavailable() -> Status {

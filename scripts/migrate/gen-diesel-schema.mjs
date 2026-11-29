@@ -78,58 +78,6 @@ diesel::table! {
     }
 }`;
 
-// Tables of im-legacy-keep code (docs/migration/im-legacy-keep.md) that ADR-0007 does not build. They exist only so
-// that code compiles until f5 task 1.4 deletes it; any query against them fails at runtime.
-const LEGACY_SHIMS = `// ---- not built (ADR-0007): compile shims for im-legacy-keep code, deleted by f5 task 1.4 ----
-diesel::table! {
-    ab_im.matchmaking (id) {
-        id -> Int8,
-        #[max_length = 255]
-        title -> Varchar,
-        #[max_length = 100]
-        game -> Varchar,
-        #[max_length = 100]
-        mode -> Nullable<Varchar>,
-        #[max_length = 100]
-        rank -> Nullable<Varchar>,
-        start_time -> Nullable<Timestamptz>,
-        total_seats -> Int4,
-        filled_seats -> Int4,
-        chat_id -> Int8,
-        message_id -> Int8,
-        #[max_length = 32]
-        status -> Varchar,
-        creator_id -> Int8,
-        template_id -> Nullable<Int8>,
-        metadata -> Nullable<Jsonb>,
-        created_at -> Timestamptz,
-        updated_at -> Timestamptz,
-        app_id -> Int8,
-    }
-}
-
-diesel::table! {
-    ab_im.matchmaking_templates (id) {
-        id -> Int8,
-        #[max_length = 255]
-        title -> Varchar,
-        #[max_length = 100]
-        game -> Varchar,
-        #[max_length = 100]
-        mode -> Nullable<Varchar>,
-        #[max_length = 100]
-        rank -> Nullable<Varchar>,
-        total_seats -> Int4,
-        enabled -> Bool,
-        source_matchmaking_id -> Nullable<Int8>,
-        metadata -> Nullable<Jsonb>,
-        created_at -> Timestamptz,
-        updated_at -> Timestamptz,
-        app_id -> Int8,
-    }
-}`;
-const LEGACY_SHIM_TABLES = ['matchmaking', 'matchmaking_templates'];
-
 // Foreign keys from ab_im to public tables: diesel prints joinable! only within one schema.
 const CROSS_JOINABLE = [
   ['documents', 'files', 'file_id'],
@@ -152,7 +100,7 @@ export function assemble(dir) {
 
   const [publicBody, publicTables] = takeAllowTables(unwrapModule(read('public.rs'), 'public'));
   const [imBody] = takeAllowTables(unwrapModule(read('ab_im.rs'), 'ab_im'));
-  const imTables = [...tableNames(imBody), 'dialogs', ...LEGACY_SHIM_TABLES].sort();
+  const imTables = [...tableNames(imBody), 'dialogs'].sort();
   const crossJoinable = CROSS_JOINABLE.filter(([a, b]) => imTables.includes(a) && publicTables.includes(b));
 
   const domainModules = files
@@ -183,8 +131,6 @@ export function assemble(dir) {
     imBody,
     '',
     DIALOGS,
-    '',
-    LEGACY_SHIMS,
     '',
   ].join('\n');
 

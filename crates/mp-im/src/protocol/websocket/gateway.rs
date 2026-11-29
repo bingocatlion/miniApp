@@ -52,7 +52,7 @@ impl Default for Wire2WebSocketConfig {
             heartbeat_interval: Duration::from_secs(30),
             connection_timeout: Duration::from_secs(60),
             platform_credentials_only: false,
-            unavailable_methods: &[],
+            unavailable_methods: crate::protocol::RETIRED_UPSTREAM_METHODS,
         }
     }
 }

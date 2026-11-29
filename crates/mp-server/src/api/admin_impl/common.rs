@@ -1,6 +1,6 @@
 /// 管理后台 API
 ///
-/// 提供频道/组局等管理端接口（默认仅骨架）
+/// 提供频道等管理端接口（默认仅骨架）
 use actix_web::http::StatusCode;
 #[cfg(feature = "im")]
 use actix_web::{delete, put};
@@ -15,8 +15,6 @@ use std::sync::atomic::{AtomicI64, AtomicU64, Ordering as AtomicOrdering};
 use std::sync::Arc;
 
 use crate::analytics::AnalyticsQueryService;
-#[cfg(all(feature = "im", test))]
-use crate::api::assistant::{assistant_command_catalog, assistant_runtime_config};
 #[cfg(feature = "diesel-backend")]
 use crate::audit::AuditLogger;
 #[cfg(feature = "diesel-backend")]
@@ -33,8 +31,6 @@ use crate::errors::{ErrorCode, ErrorResponse, PagedResponse, SuccessResponse};
 use crate::i18n::I18n;
 #[cfg(feature = "im")]
 use crate::messaging::integration::IntegratedMessagingService;
-#[cfg(all(feature = "im", test))]
-use crate::messaging::matchmaking_query_codec::parse_preferred_creator_ids_query;
 use crate::middleware::i18n::get_locale;
 use crate::middleware::{AuthenticatedUser, Permission};
 #[cfg(feature = "im")]
@@ -42,7 +38,7 @@ use crate::monitoring::SystemMetrics;
 #[cfg(feature = "im")]
 use crate::repository::chat_channel_entities::{
     ChannelEntity, ChannelParticipantRole, ChannelType, ChatEntity, ChatParticipantEntity,
-    ChatType, MatchmakingEntity, MatchmakingStatus, NewChatEntity, NewChatParticipantEntity, NewModerationKeywordEntity, NewReportEntity, ParticipantRole,
+    ChatType, NewChatEntity, NewChatParticipantEntity, NewModerationKeywordEntity, NewReportEntity, ParticipantRole,
     PrivacyRuleEntity, ReportStatus, UpdateChatEntity, UpdateModerationKeywordEntity,
 };
 #[cfg(feature = "im")]
@@ -1011,51 +1007,6 @@ pub struct AdminJoinRequestBatchBody {
 }
 
 #[cfg(feature = "im")]
-#[derive(Debug, Deserialize)]
-pub struct AdminMatchmakingQuery {
-    pub game: Option<String>,
-    pub mode: Option<String>,
-    pub status: Option<MatchmakingStatus>,
-    pub sort: Option<String>,
-    pub preferred_creator_ids: Option<String>,
-    pub creator_id: Option<i64>,
-    pub start_time_after: Option<chrono::DateTime<chrono::Utc>>,
-    pub start_time_before: Option<chrono::DateTime<chrono::Utc>>,
-    pub has_open_seats: Option<bool>,
-    pub page: Option<u32>,
-    pub page_size: Option<u32>,
-}
-
-#[cfg(feature = "im")]
-#[derive(Debug, Serialize)]
-pub struct AdminMatchmakingResponse {
-    pub matchmaking: AdminMatchmakingItem,
-}
-
-#[cfg(feature = "im")]
-#[derive(Debug, Serialize)]
-pub struct AdminMatchmakingItem {
-    #[serde(flatten)]
-    pub matchmaking: MatchmakingEntity,
-    pub chat_access_hash: Option<i64>,
-}
-
-#[cfg(feature = "im")]
-#[derive(Debug, Deserialize, Default)]
-pub struct AdminMatchmakingDiscoveryConfigUpdateBody {
-    pub default_page_size: Option<u32>,
-    pub max_page_size: Option<u32>,
-    pub default_status: Option<Option<MatchmakingStatus>>,
-    pub default_has_open_seats: Option<Option<bool>>,
-    pub default_sort: Option<String>,
-    pub recommend_enabled: Option<bool>,
-    pub open_seats_weight: Option<f32>,
-    pub start_time_weight: Option<f32>,
-    pub waiting_status_weight: Option<f32>,
-    pub preferred_creator_weight: Option<f32>,
-}
-
-#[cfg(feature = "im")]
 #[derive(Debug, Serialize)]
 pub struct AdminJoinRequestBatchResult {
     pub approved: Vec<i64>,
@@ -1142,80 +1093,6 @@ pub struct AdminModerationKeywordBatchResult {
 }
 
 #[cfg(feature = "im")]
-#[derive(Debug, Deserialize)]
-pub struct AdminMatchmakingTemplateCreateBody {
-    pub title: String,
-    pub game: String,
-    pub mode: Option<String>,
-    pub rank: Option<String>,
-    pub total_seats: i32,
-    pub enabled: Option<bool>,
-    pub source_matchmaking_id: Option<i64>,
-    pub metadata: Option<serde_json::Value>,
-}
-
-#[cfg(feature = "im")]
-#[derive(Debug, Deserialize, Default)]
-pub struct AdminMatchmakingTemplateUpdateBody {
-    pub title: Option<String>,
-    pub game: Option<String>,
-    pub mode: Option<String>,
-    pub rank: Option<String>,
-    pub total_seats: Option<i32>,
-    pub enabled: Option<bool>,
-    pub source_matchmaking_id: Option<Option<i64>>,
-    pub metadata: Option<Option<serde_json::Value>>,
-}
-
-#[cfg(feature = "im")]
-#[derive(Debug, Deserialize)]
-pub struct AdminMatchmakingTemplateBatchUpdateBody {
-    pub ids: Vec<i64>,
-    pub enabled: Option<bool>,
-    pub total_seats: Option<i32>,
-    pub operation_note: Option<String>,
-}
-
-#[cfg(feature = "im")]
-#[derive(Debug, Deserialize)]
-pub struct AdminMatchmakingTemplateBatchDeleteBody {
-    pub ids: Vec<i64>,
-}
-
-#[cfg(feature = "im")]
-#[derive(Debug, Serialize)]
-pub struct AdminMatchmakingTemplateBatchFailureDetail {
-    pub id: i64,
-    pub reason: String,
-}
-
-#[cfg(feature = "im")]
-#[derive(Debug, Serialize)]
-pub struct AdminAssistantRateLimit {
-    pub max_per_minute: usize,
-    pub window_seconds: u64,
-}
-
-#[cfg(feature = "im")]
-#[derive(Debug, Serialize)]
-pub struct AdminAssistantCommandItem {
-    pub command: String,
-    pub description: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub action: Option<String>,
-    pub supports_argument: bool,
-    pub enabled: bool,
-}
-
-#[cfg(feature = "im")]
-#[derive(Debug, Serialize)]
-pub struct AdminAssistantCommandsConfig {
-    pub rate_limit: AdminAssistantRateLimit,
-    pub max_argument_length: usize,
-    pub commands: Vec<AdminAssistantCommandItem>,
-}
-
-#[cfg(feature = "im")]
 #[derive(Debug, Deserialize, Default)]
 pub struct AdminBotListQuery {
     pub q: Option<String>,
@@ -1270,24 +1147,6 @@ pub struct AdminBotCatalog {
     pub capabilities: Vec<AdminBotCapabilityItem>,
     pub source: String,
     pub total: usize,
-}
-
-#[cfg(feature = "im")]
-#[derive(Debug, Deserialize, Default)]
-pub struct AdminAssistantCommandsConfigUpdateBody {
-    pub enabled_commands: Option<Vec<String>>,
-    pub max_argument_length: Option<usize>,
-    pub rate_limit_max_per_minute: Option<usize>,
-    pub rate_limit_window_seconds: Option<u64>,
-}
-
-#[cfg(feature = "im")]
-#[derive(Debug, Serialize)]
-pub struct AdminMatchmakingTemplateBatchResult {
-    pub updated: Vec<i64>,
-    pub not_found: Vec<i64>,
-    pub failed: Vec<i64>,
-    pub failed_details: Vec<AdminMatchmakingTemplateBatchFailureDetail>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1681,35 +1540,6 @@ pub(super) async fn delete_device_push_token(
             .map_err(|error| error.to_string())?;
     }
     Ok(removed)
-}
-
-#[cfg(all(feature = "im", test))]
-fn build_admin_assistant_commands_config() -> AdminAssistantCommandsConfig {
-    let runtime = assistant_runtime_config();
-    let enabled_commands: HashSet<&str> = runtime
-        .enabled_commands
-        .iter()
-        .map(String::as_str)
-        .collect();
-    let commands = assistant_command_catalog()
-        .into_iter()
-        .map(|item| AdminAssistantCommandItem {
-            command: item.command.to_string(),
-            description: item.description.to_string(),
-            action: item.action.map(|value| value.to_string()),
-            supports_argument: item.supports_argument,
-            enabled: enabled_commands.contains(item.command),
-        })
-        .collect();
-
-    AdminAssistantCommandsConfig {
-        rate_limit: AdminAssistantRateLimit {
-            max_per_minute: runtime.rate_limit_max_per_minute,
-            window_seconds: runtime.rate_limit_window_seconds,
-        },
-        max_argument_length: runtime.max_argument_length,
-        commands,
-    }
 }
 
 #[cfg(feature = "im")]

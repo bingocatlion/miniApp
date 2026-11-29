@@ -1740,37 +1740,6 @@ impl RpcHandler for AuthDropTempAuthKeysHandler {
     }
 }
 
-/// Wire IDs of independent IM auth methods retired in favor of platform credentials.
-pub(super) const RETIRED_AUTH_METHODS: &[u32] = &[
-    ApiMethodId::ApiAuthRegister as i32 as u32, // auth.register
-    ApiMethodId::ApiAuthLogin as i32 as u32,    // auth.login
-    ApiMethodId::ApiAuthImportauthorization as i32 as u32, // auth.importAuthorization
-    ApiMethodId::ApiAuthBindtempauthkey as i32 as u32, // auth.bindTempAuthKey
-    ApiMethodId::ApiAuthImportbotauthorization as i32 as u32, // auth.importBotAuthorization
-    ApiMethodId::ApiAuthExportlogintoken as i32 as u32, // auth.exportLoginToken
-    ApiMethodId::ApiAuthImportlogintoken as i32 as u32, // auth.importLoginToken
-    ApiMethodId::ApiAuthAcceptlogintoken as i32 as u32, // auth.acceptLoginToken
-    ApiMethodId::ApiAuthCheckrecoverypassword as i32 as u32, // auth.checkRecoveryPassword
-    ApiMethodId::ApiAuthImportwebtokenauthorization as i32 as u32, // auth.importWebTokenAuthorization
-    ApiMethodId::ApiAuthInitpasskeylogin as i32 as u32,            // auth.initPasskeyLogin
-    ApiMethodId::ApiAuthFinishpasskeylogin as i32 as u32,          // auth.finishPasskeyLogin
-    ApiMethodId::ApiAuthSendcode as i32 as u32,                    // auth.sendCode
-    ApiMethodId::ApiAuthResendcode as i32 as u32,                  // auth.resendCode
-    ApiMethodId::ApiAuthCancelcode as i32 as u32,                  // auth.cancelCode
-    ApiMethodId::ApiAuthSignin as i32 as u32,                      // auth.signIn
-    ApiMethodId::ApiAuthSignup as i32 as u32,                      // auth.signUp
-    ApiMethodId::ApiAuthRefreshToken as i32 as u32,                // auth.refreshToken
-    ApiMethodId::ApiAuthCheckpassword as i32 as u32,               // auth.checkPassword
-    ApiMethodId::ApiAuthRequestpasswordrecovery as i32 as u32,     // auth.requestPasswordRecovery
-    ApiMethodId::ApiAuthRecoverpassword as i32 as u32,             // auth.recoverPassword
-    ApiMethodId::ApiAuthRequestfirebasesms as i32 as u32,          // auth.requestFirebaseSms
-    ApiMethodId::ApiAuthResetloginemail as i32 as u32,             // auth.resetLoginEmail
-    ApiMethodId::ApiAuthReportmissingcode as i32 as u32,           // auth.reportMissingCode
-    ApiMethodId::ApiAuthCheckpaidauth as i32 as u32,               // auth.checkPaidAuth
-    ApiMethodId::ApiAuthDroptempauthkeys as i32 as u32,            // auth.dropTempAuthKeys
-    ApiMethodId::ApiAuthVerifyDevice as i32 as u32,                // auth.verifyDevice
-];
-
 /// Registers the remaining account and session operations.
 pub fn register_auth_handlers(registry: &mut MethodRegistry, auth_service: Arc<AuthService>) {
     registry.register(

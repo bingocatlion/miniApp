@@ -413,8 +413,6 @@ fn normalize_repository(value: &str) -> String {
         | "tenant_app_mapping"
         | "menu"
         | "document"
-        | "matchmaking"
-        | "matchmaking_template"
         | "report"
         | "moderation_keyword"
         | "admin_log"
@@ -491,8 +489,8 @@ mod tests {
         metrics.record_operation("scylladb", "tenant_app_mapping", "read", "ok", 14);
         metrics.record_operation("mongodb", "menu", "write", "ok", 16);
         metrics.record_operation("postgres", "document", "write", "ok", 17);
-        metrics.record_operation("mysql", "matchmaking", "read", "ok", 19);
-        metrics.record_operation("sqlite", "matchmaking_template", "write", "ok", 21);
+        metrics.record_operation("mysql", "menu", "read", "ok", 19);
+        metrics.record_operation("sqlite", "forum_topic", "write", "ok", 21);
         metrics.record_operation("foundationdb", "report", "update", "ok", 23);
         metrics.record_operation("scylladb", "moderation_keyword", "write", "ok", 24);
         metrics.record_operation("mongodb", "admin_log", "read", "ok", 26);
@@ -540,10 +538,10 @@ mod tests {
             "backend_db_operations_total{db_backend=\"postgres\",repository=\"document\",operation=\"write\",status=\"ok\"} 1"
         ));
         assert!(output.contains(
-            "backend_db_operations_total{db_backend=\"mysql\",repository=\"matchmaking\",operation=\"read\",status=\"ok\"} 1"
+            "backend_db_operations_total{db_backend=\"mysql\",repository=\"menu\",operation=\"read\",status=\"ok\"} 1"
         ));
         assert!(output.contains(
-            "backend_db_operations_total{db_backend=\"sqlite\",repository=\"matchmaking_template\",operation=\"write\",status=\"ok\"} 1"
+            "backend_db_operations_total{db_backend=\"sqlite\",repository=\"forum_topic\",operation=\"write\",status=\"ok\"} 1"
         ));
         assert!(output.contains(
             "backend_db_operations_total{db_backend=\"foundationdb\",repository=\"report\",operation=\"update\",status=\"ok\"} 1"

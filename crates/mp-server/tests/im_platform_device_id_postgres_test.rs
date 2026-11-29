@@ -290,11 +290,12 @@ fn owner(conn: &mut PgConnection, device_id: i64) -> Option<Uuid> {
         .device_key_id
 }
 
-/// A pending Wire2 connection cannot create a platform or legacy identity through auth.signUp.
+/// A pending Wire2 connection cannot invoke retired upstream methods or change identity stores.
 #[actix_web::test]
 async fn should_report_method_not_supported_when_pending_wire2_calls_legacy_signup() {
     use std::sync::Arc;
 
+    use actix_web::{http::StatusCode, test, App};
     use awc::ws::Message as WsMessage;
     use diesel::r2d2::{ConnectionManager, Pool};
     use futures_util::SinkExt;
@@ -359,11 +360,31 @@ async fn should_report_method_not_supported_when_pending_wire2_calls_legacy_sign
         "../docs/Backend_RPC_Stub方法清单_2026-07-14.json"
     ))
     .unwrap();
-    let methods = inventory["retired_auth_methods"].as_array().unwrap();
+    let mut methods = inventory["retired_auth_methods"]
+        .as_array()
+        .unwrap()
+        .clone();
     assert_eq!(methods.len(), 27);
+    methods.extend(
+        [
+            (ApiMethodId::ApiMatchmakingCreate, "matchmaking.create"),
+            (ApiMethodId::ApiMatchmakingJoin, "matchmaking.join"),
+            (ApiMethodId::ApiMatchmakingLeave, "matchmaking.leave"),
+            (ApiMethodId::ApiMatchmakingFinish, "matchmaking.finish"),
+            (ApiMethodId::ApiMatchmakingCancel, "matchmaking.cancel"),
+            (ApiMethodId::ApiMatchmakingGet, "matchmaking.get"),
+            (ApiMethodId::ApiMatchmakingSearch, "matchmaking.search"),
+            (
+                ApiMethodId::ApiBotsSendcustomrequest,
+                "bots.sendCustomRequest",
+            ),
+            (ApiMethodId::ApiBotsGetbotcommands, "bots.getBotCommands"),
+        ]
+        .map(|(method, name)| serde_json::json!({"method_id": method as i32, "wire_name": name})),
+    );
     let pinned = {
         let server = protocol.message_server().read().await;
-        for method in methods {
+        for method in &methods {
             let id = i32::try_from(method["method_id"].as_i64().unwrap()).unwrap();
             assert!(
                 !server.rpc_server().has_handler(id),
@@ -451,6 +472,42 @@ async fn should_report_method_not_supported_when_pending_wire2_calls_legacy_sign
     assert_eq!(identity_counts(&mut observer), before);
     socket.send(WsMessage::Close(None)).await.unwrap();
     server.stop().await;
+
+    use mp_server::messaging::integration::configure_integrated_messaging;
+    let app = test::init_service(App::new().configure(configure_integrated_messaging)).await;
+    for request in [
+        test::TestRequest::post().uri("/matchmaking/create"),
+        test::TestRequest::post().uri("/matchmaking/1/join"),
+        test::TestRequest::post().uri("/matchmaking/1/leave"),
+        test::TestRequest::post().uri("/matchmaking/1/finish"),
+        test::TestRequest::post().uri("/matchmaking/1/cancel"),
+        test::TestRequest::get().uri("/matchmaking/1"),
+        test::TestRequest::get().uri("/matchmaking/search"),
+    ] {
+        assert_eq!(
+            test::call_service(&app, request.to_request())
+                .await
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+    }
+}
+
+/// Scylla snapshots written before retirement retain their opaque fields when other state changes.
+#[test]
+fn retired_group_session_fields_survive_snapshot_updates() {
+    use mp_server::repository::state_backed_chat_channel::PersistedChatChannelState;
+    use serde_json::{json, to_value};
+
+    let mut previous = to_value(PersistedChatChannelState::default()).unwrap();
+    previous["next_matchmaking_id"] = json!(11);
+    previous["next_matchmaking_template_id"] = json!(4);
+    previous["matchmaking"] = json!({"10": {"title": "Group session"}});
+    previous["matchmaking_templates"] = json!({"3": {"title": "Template"}});
+    let mut snapshot: PersistedChatChannelState = serde_json::from_value(previous.clone()).unwrap();
+    snapshot.next_chat_id += 1;
+    previous["next_chat_id"] = json!(snapshot.next_chat_id);
+    assert_eq!(to_value(snapshot).unwrap(), previous);
 }
 
 /// Platform activation rejects both fresh legacy authentication and old shared resume tokens.

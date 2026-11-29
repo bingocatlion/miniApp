@@ -6,7 +6,7 @@ use im_protocol::protocol::{api_response, ApiMethodId, ApiRequest};
 use im_protocol::server::session_auth::{AuthFuture, AuthenticatedIdentity, SessionAuthenticator};
 use im_protocol::server::{InMemoryServerStorage, RpcHandler, ServerConfig, ServerKeyManager};
 use im_protocol::wire2::channel::now_us;
-use im_protocol::wire2::control::ClientAuth;
+use im_protocol::wire2::control::{error_code, session_state, ClientAuth};
 use im_protocol::wire2::keys::x25519_public;
 use im_protocol::wire2::noise::RekeyPolicy;
 use im_protocol::wire2::{
@@ -123,36 +123,55 @@ fn should_serve_and_close_a_wire2_socket_without_the_platform_host() {
                 .unwrap();
             assert_eq!(cached.status().as_u16(), 304);
 
-            let (_, mut socket) = awc::Client::new().ws(url).connect().await.unwrap();
-            let (mut client, init) = ClientEndpoint::connect(
-                ClientHandshakeConfig {
-                    server_key: pinned,
-                    app_ref: "socket-fixture".into(),
-                    client_build: "websocket-contract".into(),
-                    transport: TransportKind::Wss,
-                    client_static_private: CLIENT_KEY,
-                    offer: Default::default(),
-                    rekey: RekeyPolicy::default(),
-                },
+            let connect = |client_static_private, auth| {
+                let url = &url;
+                let pinned = pinned.clone();
+                async move {
+                    let (_, mut socket) = awc::Client::new().ws(url).connect().await.unwrap();
+                    let (mut client, init) = ClientEndpoint::connect(
+                        ClientHandshakeConfig {
+                            server_key: pinned,
+                            app_ref: "socket-fixture".into(),
+                            client_build: "websocket-contract".into(),
+                            transport: TransportKind::Wss,
+                            client_static_private,
+                            offer: Default::default(),
+                            rekey: RekeyPolicy::default(),
+                        },
+                        auth,
+                    )
+                    .unwrap();
+                    socket.send(Message::Binary(init.into())).await.unwrap();
+                    let Frame::Binary(reply) = socket.next().await.unwrap().unwrap() else {
+                        panic!("expected Noise reply")
+                    };
+                    let (_, finish) = client.on_frame(&reply).unwrap();
+                    for frame in finish {
+                        socket.send(Message::Binary(frame.into())).await.unwrap();
+                    }
+                    let Frame::Binary(reply) = socket.next().await.unwrap().unwrap() else {
+                        panic!("expected sealed SESSION")
+                    };
+                    let (ClientEvent::Messages(messages), _) = client.on_frame(&reply).unwrap()
+                    else {
+                        panic!("expected SESSION message")
+                    };
+                    let (status, _) = messages
+                        .iter()
+                        .find_map(im_protocol::wire2::auth::decode_session_state)
+                        .expect("session state");
+                    (socket, client, status)
+                }
+            };
+            let (mut socket, mut client, status) = connect(
+                CLIENT_KEY,
                 ClientAuth {
                     access_token: "socket-fixture".into(),
                     ..Default::default()
                 },
             )
-            .unwrap();
-            socket.send(Message::Binary(init.into())).await.unwrap();
-            let Frame::Binary(reply) = socket.next().await.unwrap().unwrap() else {
-                panic!("expected Noise reply")
-            };
-            let (_, finish) = client.on_frame(&reply).unwrap();
-            socket
-                .send(Message::Binary(finish.into_iter().next().unwrap().into()))
-                .await
-                .unwrap();
-            let Frame::Binary(reply) = socket.next().await.unwrap().unwrap() else {
-                panic!("expected sealed SESSION")
-            };
-            client.on_frame(&reply).unwrap();
+            .await;
+            assert_eq!(status, session_state::AUTHENTICATED);
             let session = client.session().unwrap();
             session.set_authenticated(true);
             let request = ApiRequest {
@@ -184,6 +203,44 @@ fn should_serve_and_close_a_wire2_socket_without_the_platform_host() {
                 reason.description.as_deref(),
                 Some(WireReason::WireUnexpectedFrame.name())
             );
+
+            let (mut pending_socket, mut pending, status) =
+                connect([0x73; 32], ClientAuth::default()).await;
+            assert_eq!(status, session_state::PENDING_AUTH);
+            let session = pending.session().unwrap();
+            for (index, method) in [
+                ApiMethodId::ApiMatchmakingCreate,
+                ApiMethodId::ApiBotsGetbotcommands,
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let request = ApiRequest {
+                    request_id: index as i64 + 1,
+                    method_id: method as i32,
+                    ..Default::default()
+                };
+                for frame in session
+                    .seal(&uk::request_message(index as u64 + 1, &request, 5_000))
+                    .unwrap()
+                {
+                    pending_socket
+                        .send(Message::Binary(frame.into()))
+                        .await
+                        .unwrap();
+                }
+                let Frame::Binary(reply) = pending_socket.next().await.unwrap().unwrap() else {
+                    panic!("expected encrypted error for {method:?}")
+                };
+                let (ClientEvent::Messages(messages), _) = pending.on_frame(&reply).unwrap() else {
+                    panic!("expected RPC error for {method:?}")
+                };
+                assert_eq!(
+                    uk::decode_status(&messages[0]).unwrap().code,
+                    error_code::METHOD_NOT_SUPPORTED
+                );
+            }
+            pending_socket.send(Message::Close(None)).await.unwrap();
         })
         .await
         .unwrap();

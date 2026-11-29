@@ -6,7 +6,6 @@
 //! - Chat / ChatParticipant
 //! - Channel / ChannelParticipant
 //! - JoinRequest / ForumTopic
-//! - Matchmaking
 
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
@@ -22,19 +21,15 @@ use crate::repository::chat_channel_entities::{
     AdminLogEventEntity, ChannelEntity, ChannelParticipantEntity, ChannelParticipantRole,
     ChatEntity, ChatParticipantEntity, FeedAuthorFollowStateEntity, FeedMessageRefEntity,
     FeedPostInteractionEntity, FeedShareEntity, ForumTopicEntity, JoinRequestEntity,
-    MatchmakingEntity, MatchmakingFilter, MatchmakingStatus, MatchmakingTemplateEntity,
     NewAdminLogEventEntity, NewChannelEntity, NewChannelParticipantEntity, NewChatEntity,
-    NewChatParticipantEntity, NewForumTopicEntity, NewMatchmakingEntity,
-    NewMatchmakingTemplateEntity, NewModerationKeywordEntity, NewReportEntity, ParticipantRole,
-    PrivacyRuleEntity, ReportEntity, ReportFilter, ReportStatus, UpdateChannelEntity,
-    UpdateChatEntity, UpdateForumTopicEntity, UpdateMatchmakingEntity,
-    UpdateMatchmakingTemplateEntity, UpdateModerationKeywordEntity,
+    NewChatParticipantEntity, NewForumTopicEntity, NewModerationKeywordEntity, NewReportEntity,
+    ParticipantRole, PrivacyRuleEntity, ReportEntity, ReportFilter, ReportStatus,
+    UpdateChannelEntity, UpdateChatEntity, UpdateForumTopicEntity, UpdateModerationKeywordEntity,
 };
 use crate::repository::chat_channel_traits::{
     AdminLogRepository, ChannelFilter, ChannelParticipantRepository, ChannelRepository, ChatFilter,
     ChatParticipantRepository, ChatRepository, ContactRepository, FeedInteractionRepository,
-    ForumTopicRepository, JoinRequestRepository, MatchmakingRepository,
-    MatchmakingTemplateRepository, ModerationKeywordRepository, ReportRepository,
+    ForumTopicRepository, JoinRequestRepository, ModerationKeywordRepository, ReportRepository,
 };
 use crate::repository::dialog_repository::{
     paginate_dialog_list, sort_dialog_list, DialogData, DialogRepository,
@@ -178,9 +173,6 @@ pub struct PersistedChatChannelState {
     pub next_chat_id: i64,
     pub next_channel_id: i64,
     pub next_topic_id: i64,
-    pub next_matchmaking_id: i64,
-    #[serde(default = "default_next_matchmaking_template_id")]
-    pub next_matchmaking_template_id: i64,
     #[serde(default = "default_next_report_id")]
     pub next_report_id: i64,
     #[serde(default = "default_next_moderation_keyword_id")]
@@ -195,9 +187,6 @@ pub struct PersistedChatChannelState {
     pub channel_participants: HashMap<String, ChannelParticipantEntity>,
     pub join_requests: HashMap<String, JoinRequestEntity>,
     pub topics: HashMap<i64, ForumTopicEntity>,
-    pub matchmaking: HashMap<i64, MatchmakingEntity>,
-    #[serde(default)]
-    pub matchmaking_templates: HashMap<i64, MatchmakingTemplateEntity>,
     #[serde(default)]
     pub reports: HashMap<i64, ReportEntity>,
     #[serde(default)]
@@ -228,6 +217,9 @@ pub struct PersistedChatChannelState {
     pub admin_logs: HashMap<i64, AdminLogEventEntity>,
     #[serde(default)]
     pub dialogs: HashMap<String, DialogData>,
+    /// Carries retired fields through updates to existing Scylla snapshot rows.
+    #[serde(flatten)]
+    unknown_fields: HashMap<String, serde_json::Value>,
 }
 
 impl Default for PersistedChatChannelState {
@@ -236,8 +228,6 @@ impl Default for PersistedChatChannelState {
             next_chat_id: 1,
             next_channel_id: 1,
             next_topic_id: 1,
-            next_matchmaking_id: 1,
-            next_matchmaking_template_id: 1,
             next_report_id: 1,
             next_moderation_keyword_id: 1,
             next_feed_share_id: 1,
@@ -248,8 +238,6 @@ impl Default for PersistedChatChannelState {
             channel_participants: HashMap::new(),
             join_requests: HashMap::new(),
             topics: HashMap::new(),
-            matchmaking: HashMap::new(),
-            matchmaking_templates: HashMap::new(),
             reports: HashMap::new(),
             moderation_keywords: HashMap::new(),
             files: HashMap::new(),
@@ -265,6 +253,7 @@ impl Default for PersistedChatChannelState {
             feed_author_follows: HashMap::new(),
             admin_logs: HashMap::new(),
             dialogs: HashMap::new(),
+            unknown_fields: HashMap::new(),
         }
     }
 }
@@ -292,24 +281,6 @@ impl PersistedChatChannelState {
         if self.next_topic_id <= 0 {
             self.next_topic_id = self
                 .topics
-                .keys()
-                .max()
-                .copied()
-                .unwrap_or(0)
-                .saturating_add(1);
-        }
-        if self.next_matchmaking_id <= 0 {
-            self.next_matchmaking_id = self
-                .matchmaking
-                .keys()
-                .max()
-                .copied()
-                .unwrap_or(0)
-                .saturating_add(1);
-        }
-        if self.next_matchmaking_template_id <= 0 {
-            self.next_matchmaking_template_id = self
-                .matchmaking_templates
                 .keys()
                 .max()
                 .copied()
@@ -375,20 +346,6 @@ impl PersistedChatChannelState {
         id
     }
 
-    fn alloc_matchmaking_id(&mut self) -> i64 {
-        self.normalize_counters();
-        let id = self.next_matchmaking_id;
-        self.next_matchmaking_id = self.next_matchmaking_id.saturating_add(1);
-        id
-    }
-
-    fn alloc_matchmaking_template_id(&mut self) -> i64 {
-        self.normalize_counters();
-        let id = self.next_matchmaking_template_id;
-        self.next_matchmaking_template_id = self.next_matchmaking_template_id.saturating_add(1);
-        id
-    }
-
     fn alloc_report_id(&mut self) -> i64 {
         self.normalize_counters();
         let id = self.next_report_id;
@@ -419,10 +376,6 @@ impl PersistedChatChannelState {
 }
 
 fn default_next_moderation_keyword_id() -> i64 {
-    1
-}
-
-fn default_next_matchmaking_template_id() -> i64 {
     1
 }
 
@@ -471,16 +424,6 @@ pub struct StateBackedJoinRequestRepository<S: ChatChannelStateStorage> {
 
 #[derive(Clone)]
 pub struct StateBackedForumTopicRepository<S: ChatChannelStateStorage> {
-    storage: Arc<S>,
-}
-
-#[derive(Clone)]
-pub struct StateBackedMatchmakingRepository<S: ChatChannelStateStorage> {
-    storage: Arc<S>,
-}
-
-#[derive(Clone)]
-pub struct StateBackedMatchmakingTemplateRepository<S: ChatChannelStateStorage> {
     storage: Arc<S>,
 }
 
@@ -550,18 +493,6 @@ impl<S: ChatChannelStateStorage> StateBackedJoinRequestRepository<S> {
 }
 
 impl<S: ChatChannelStateStorage> StateBackedForumTopicRepository<S> {
-    pub fn new(storage: Arc<S>) -> Self {
-        Self { storage }
-    }
-}
-
-impl<S: ChatChannelStateStorage> StateBackedMatchmakingRepository<S> {
-    pub fn new(storage: Arc<S>) -> Self {
-        Self { storage }
-    }
-}
-
-impl<S: ChatChannelStateStorage> StateBackedMatchmakingTemplateRepository<S> {
     pub fn new(storage: Arc<S>) -> Self {
         Self { storage }
     }
@@ -2713,432 +2644,6 @@ impl<S: ChatChannelStateStorage + 'static> ForumTopicRepository
 }
 
 #[async_trait]
-impl<S: ChatChannelStateStorage + 'static> MatchmakingRepository
-    for StateBackedMatchmakingRepository<S>
-{
-    async fn find_by_id(&self, id: i64) -> Result<Option<MatchmakingEntity>, RepositoryError> {
-        read_state(&self.storage, |state| {
-            Ok(state.matchmaking.get(&id).cloned())
-        })
-        .await
-    }
-
-    async fn find_by_chat_message(
-        &self,
-        chat_id: i64,
-        message_id: i64,
-    ) -> Result<Option<MatchmakingEntity>, RepositoryError> {
-        read_state(&self.storage, |state| {
-            Ok(state
-                .matchmaking
-                .values()
-                .find(|entity| entity.chat_id == chat_id && entity.message_id == message_id)
-                .cloned())
-        })
-        .await
-    }
-
-    async fn create(
-        &self,
-        entity: NewMatchmakingEntity,
-    ) -> Result<MatchmakingEntity, RepositoryError> {
-        write_state(&self.storage, |state| {
-            if entity.total_seats < 1 {
-                return Err(RepositoryError::Validation(
-                    "total_seats must be greater than 0".to_string(),
-                ));
-            }
-
-            let duplicated = state.matchmaking.values().any(|existing| {
-                existing.chat_id == entity.chat_id && existing.message_id == entity.message_id
-            });
-            if duplicated {
-                return Err(RepositoryError::AlreadyExists(format!(
-                    "matchmaking already exists for chat_id={} message_id={}",
-                    entity.chat_id, entity.message_id
-                )));
-            }
-
-            let id = state.alloc_matchmaking_id();
-            let now = Utc::now();
-            let created = MatchmakingEntity {
-                id,
-                title: entity.title,
-                game: entity.game,
-                mode: entity.mode,
-                rank: entity.rank,
-                start_time: entity.start_time,
-                total_seats: entity.total_seats,
-                filled_seats: 1,
-                chat_id: entity.chat_id,
-                message_id: entity.message_id,
-                status: MatchmakingStatus::Waiting,
-                creator_id: entity.creator_id,
-                template_id: entity.template_id,
-                metadata: entity.metadata,
-                created_at: now,
-                updated_at: now,
-            };
-
-            state.matchmaking.insert(id, created.clone());
-            Ok(created)
-        })
-        .await
-    }
-
-    async fn update(
-        &self,
-        id: i64,
-        update: UpdateMatchmakingEntity,
-    ) -> Result<MatchmakingEntity, RepositoryError> {
-        write_state(&self.storage, |state| {
-            let entity = state.matchmaking.get_mut(&id).ok_or_else(|| {
-                RepositoryError::NotFound(format!("matchmaking {} not found", id))
-            })?;
-
-            if let Some(title) = update.title {
-                entity.title = title;
-            }
-            if let Some(filled_seats) = update.filled_seats {
-                if filled_seats < 0 {
-                    return Err(RepositoryError::Validation(
-                        "filled_seats cannot be negative".to_string(),
-                    ));
-                }
-                if filled_seats > entity.total_seats {
-                    return Err(RepositoryError::Validation(format!(
-                        "filled_seats {} exceeds total_seats {}",
-                        filled_seats, entity.total_seats
-                    )));
-                }
-                entity.filled_seats = filled_seats;
-            }
-            if let Some(status) = update.status {
-                entity.status = status;
-            }
-            if let Some(start_time) = update.start_time {
-                entity.start_time = Some(start_time);
-            }
-            if let Some(metadata) = update.metadata {
-                entity.metadata = Some(metadata);
-            }
-            entity.updated_at = Utc::now();
-
-            Ok(entity.clone())
-        })
-        .await
-    }
-
-    async fn search(
-        &self,
-        filter: MatchmakingFilter,
-        pagination: Pagination,
-    ) -> Result<PagedResult<MatchmakingEntity>, RepositoryError> {
-        read_state(&self.storage, |state| {
-            let game = filter.game.map(|value| value.to_ascii_lowercase());
-            let mode = filter.mode.map(|value| value.to_ascii_lowercase());
-
-            let mut items: Vec<_> = state
-                .matchmaking
-                .values()
-                .filter(|entity| {
-                    game.as_ref()
-                        .map(|value| entity.game.to_ascii_lowercase().contains(value))
-                        .unwrap_or(true)
-                })
-                .filter(|entity| {
-                    mode.as_ref()
-                        .map(|value| {
-                            entity
-                                .mode
-                                .as_ref()
-                                .map(|mode_value| mode_value.to_ascii_lowercase().contains(value))
-                                .unwrap_or(false)
-                        })
-                        .unwrap_or(true)
-                })
-                .filter(|entity| {
-                    filter
-                        .status
-                        .map(|status| entity.status == status)
-                        .unwrap_or(true)
-                })
-                .filter(|entity| {
-                    filter
-                        .creator_id
-                        .map(|creator_id| entity.creator_id == creator_id)
-                        .unwrap_or(true)
-                })
-                .filter(|entity| {
-                    filter
-                        .start_time_after
-                        .map(|start_time_after| {
-                            entity
-                                .start_time
-                                .map(|start_time| start_time >= start_time_after)
-                                .unwrap_or(false)
-                        })
-                        .unwrap_or(true)
-                })
-                .filter(|entity| {
-                    filter
-                        .start_time_before
-                        .map(|start_time_before| {
-                            entity
-                                .start_time
-                                .map(|start_time| start_time <= start_time_before)
-                                .unwrap_or(false)
-                        })
-                        .unwrap_or(true)
-                })
-                .filter(|entity| {
-                    filter
-                        .has_open_seats
-                        .map(|has_open_seats| {
-                            if has_open_seats {
-                                entity.filled_seats < entity.total_seats
-                            } else {
-                                entity.filled_seats >= entity.total_seats
-                            }
-                        })
-                        .unwrap_or(true)
-                })
-                .cloned()
-                .collect();
-
-            items.sort_by(|left, right| {
-                right
-                    .updated_at
-                    .cmp(&left.updated_at)
-                    .then(right.id.cmp(&left.id))
-            });
-
-            Ok(paginate_vec(items, pagination))
-        })
-        .await
-    }
-
-    async fn increment_seats(&self, id: i64) -> Result<i32, RepositoryError> {
-        write_state(&self.storage, |state| {
-            let entity = state.matchmaking.get_mut(&id).ok_or_else(|| {
-                RepositoryError::NotFound(format!("matchmaking {} not found", id))
-            })?;
-            if entity.filled_seats >= entity.total_seats {
-                return Err(RepositoryError::Validation(format!(
-                    "matchmaking {} is already full ({}/{})",
-                    id, entity.filled_seats, entity.total_seats
-                )));
-            }
-            entity.filled_seats += 1;
-            entity.updated_at = Utc::now();
-            Ok(entity.filled_seats)
-        })
-        .await
-    }
-
-    async fn decrement_seats(&self, id: i64) -> Result<i32, RepositoryError> {
-        write_state(&self.storage, |state| {
-            let entity = state.matchmaking.get_mut(&id).ok_or_else(|| {
-                RepositoryError::NotFound(format!("matchmaking {} not found", id))
-            })?;
-            if entity.filled_seats <= 0 {
-                return Err(RepositoryError::Validation(format!(
-                    "matchmaking {} has no participants to remove",
-                    id
-                )));
-            }
-            entity.filled_seats -= 1;
-            entity.updated_at = Utc::now();
-            Ok(entity.filled_seats)
-        })
-        .await
-    }
-}
-
-fn normalize_matchmaking_template_text(raw: &str) -> String {
-    raw.trim().to_string()
-}
-
-#[async_trait]
-impl<S: ChatChannelStateStorage + 'static> MatchmakingTemplateRepository
-    for StateBackedMatchmakingTemplateRepository<S>
-{
-    async fn find_by_id(
-        &self,
-        id: i64,
-    ) -> Result<Option<MatchmakingTemplateEntity>, RepositoryError> {
-        read_state(&self.storage, |state| {
-            Ok(state.matchmaking_templates.get(&id).cloned())
-        })
-        .await
-    }
-
-    async fn create(
-        &self,
-        entity: NewMatchmakingTemplateEntity,
-    ) -> Result<MatchmakingTemplateEntity, RepositoryError> {
-        write_state(&self.storage, |state| {
-            let title = normalize_matchmaking_template_text(&entity.title);
-            if title.is_empty() {
-                return Err(RepositoryError::Validation(
-                    "matchmaking template title cannot be empty".to_string(),
-                ));
-            }
-            let game = normalize_matchmaking_template_text(&entity.game);
-            if game.is_empty() {
-                return Err(RepositoryError::Validation(
-                    "matchmaking template game cannot be empty".to_string(),
-                ));
-            }
-            if entity.total_seats < 1 {
-                return Err(RepositoryError::Validation(
-                    "matchmaking template total_seats must be greater than 0".to_string(),
-                ));
-            }
-
-            let id = state.alloc_matchmaking_template_id();
-            let now = Utc::now();
-            let created = MatchmakingTemplateEntity {
-                id,
-                title,
-                game,
-                mode: entity.mode.and_then(|value| {
-                    let normalized = normalize_matchmaking_template_text(&value);
-                    if normalized.is_empty() {
-                        None
-                    } else {
-                        Some(normalized)
-                    }
-                }),
-                rank: entity.rank.and_then(|value| {
-                    let normalized = normalize_matchmaking_template_text(&value);
-                    if normalized.is_empty() {
-                        None
-                    } else {
-                        Some(normalized)
-                    }
-                }),
-                total_seats: entity.total_seats,
-                enabled: entity.enabled,
-                source_matchmaking_id: entity.source_matchmaking_id,
-                metadata: entity.metadata,
-                created_at: now,
-                updated_at: now,
-            };
-            state.matchmaking_templates.insert(id, created.clone());
-            Ok(created)
-        })
-        .await
-    }
-
-    async fn update(
-        &self,
-        id: i64,
-        update: UpdateMatchmakingTemplateEntity,
-    ) -> Result<MatchmakingTemplateEntity, RepositoryError> {
-        write_state(&self.storage, |state| {
-            let entity = state
-                .matchmaking_templates
-                .get_mut(&id)
-                .ok_or_else(|| RepositoryError::NotFound(format!("template {} not found", id)))?;
-
-            if let Some(title) = update.title {
-                let normalized = normalize_matchmaking_template_text(&title);
-                if normalized.is_empty() {
-                    return Err(RepositoryError::Validation(
-                        "matchmaking template title cannot be empty".to_string(),
-                    ));
-                }
-                entity.title = normalized;
-            }
-
-            if let Some(game) = update.game {
-                let normalized = normalize_matchmaking_template_text(&game);
-                if normalized.is_empty() {
-                    return Err(RepositoryError::Validation(
-                        "matchmaking template game cannot be empty".to_string(),
-                    ));
-                }
-                entity.game = normalized;
-            }
-
-            if let Some(mode) = update.mode {
-                let normalized = normalize_matchmaking_template_text(&mode);
-                entity.mode = if normalized.is_empty() {
-                    None
-                } else {
-                    Some(normalized)
-                };
-            }
-
-            if let Some(rank) = update.rank {
-                let normalized = normalize_matchmaking_template_text(&rank);
-                entity.rank = if normalized.is_empty() {
-                    None
-                } else {
-                    Some(normalized)
-                };
-            }
-
-            if let Some(total_seats) = update.total_seats {
-                if total_seats < 1 {
-                    return Err(RepositoryError::Validation(
-                        "matchmaking template total_seats must be greater than 0".to_string(),
-                    ));
-                }
-                entity.total_seats = total_seats;
-            }
-
-            if let Some(enabled) = update.enabled {
-                entity.enabled = enabled;
-            }
-
-            if let Some(source_matchmaking_id) = update.source_matchmaking_id {
-                entity.source_matchmaking_id = source_matchmaking_id;
-            }
-
-            if let Some(metadata) = update.metadata {
-                entity.metadata = metadata;
-            }
-
-            entity.updated_at = Utc::now();
-            Ok(entity.clone())
-        })
-        .await
-    }
-
-    async fn delete(&self, id: i64) -> Result<(), RepositoryError> {
-        write_state(&self.storage, |state| {
-            if state.matchmaking_templates.remove(&id).is_none() {
-                return Err(RepositoryError::NotFound(format!(
-                    "template {} not found",
-                    id
-                )));
-            }
-            Ok(())
-        })
-        .await
-    }
-
-    async fn list(
-        &self,
-        pagination: Pagination,
-    ) -> Result<PagedResult<MatchmakingTemplateEntity>, RepositoryError> {
-        read_state(&self.storage, |state| {
-            let mut items: Vec<_> = state.matchmaking_templates.values().cloned().collect();
-            items.sort_by(|left, right| {
-                right
-                    .updated_at
-                    .cmp(&left.updated_at)
-                    .then(right.id.cmp(&left.id))
-            });
-            Ok(paginate_vec(items, pagination))
-        })
-        .await
-    }
-}
-
-#[async_trait]
 impl<S: ChatChannelStateStorage + 'static> ReportRepository for StateBackedReportRepository<S> {
     async fn find_by_id(
         &self,
@@ -3994,85 +3499,6 @@ mod tests {
             .expect("load all offline messages");
         assert_eq!(all.len(), 1);
         assert_eq!(all[0].id, offline_a.id);
-    }
-
-    #[tokio::test]
-    async fn state_backed_matchmaking_template_repository_supports_crud() {
-        let storage = Arc::new(InMemoryStateStorage::new());
-        let repo = StateBackedMatchmakingTemplateRepository::new(storage);
-
-        let created = repo
-            .create(NewMatchmakingTemplateEntity {
-                title: "Ranked 5v5".to_string(),
-                game: "MOBA".to_string(),
-                mode: Some("5v5".to_string()),
-                rank: Some("diamond".to_string()),
-                total_seats: 10,
-                enabled: true,
-                source_matchmaking_id: Some(42),
-                metadata: Some(serde_json::json!({ "region": "asia" })),
-            })
-            .await
-            .expect("create template");
-        assert_eq!(created.title, "Ranked 5v5");
-        assert_eq!(created.total_seats, 10);
-        assert_eq!(created.source_matchmaking_id, Some(42));
-
-        let updated = repo
-            .update(
-                created.id,
-                UpdateMatchmakingTemplateEntity {
-                    title: Some("Ranked 3v3".to_string()),
-                    game: Some("Arena".to_string()),
-                    mode: Some("3v3".to_string()),
-                    rank: Some("master".to_string()),
-                    total_seats: Some(6),
-                    enabled: Some(false),
-                    source_matchmaking_id: Some(None),
-                    metadata: Some(Some(serde_json::json!({ "region": "eu" }))),
-                },
-            )
-            .await
-            .expect("update template");
-        assert_eq!(updated.title, "Ranked 3v3");
-        assert_eq!(updated.game, "Arena");
-        assert_eq!(updated.total_seats, 6);
-        assert!(!updated.enabled);
-        assert!(updated.source_matchmaking_id.is_none());
-
-        let listed = repo
-            .list(Pagination::new(1, 20))
-            .await
-            .expect("list templates");
-        assert_eq!(listed.total, 1);
-        assert_eq!(listed.items[0].id, created.id);
-
-        repo.delete(created.id).await.expect("delete template");
-        let listed_after_delete = repo
-            .list(Pagination::new(1, 20))
-            .await
-            .expect("list templates after delete");
-        assert_eq!(listed_after_delete.total, 0);
-    }
-
-    #[tokio::test]
-    async fn state_backed_matchmaking_template_repository_validates_payload() {
-        let storage = Arc::new(InMemoryStateStorage::new());
-        let repo = StateBackedMatchmakingTemplateRepository::new(storage);
-
-        let invalid = repo
-            .create(NewMatchmakingTemplateEntity {
-                title: " ".to_string(),
-                game: " ".to_string(),
-                mode: None,
-                rank: None,
-                total_seats: 0,
-                enabled: true,
-                source_matchmaking_id: None,
-                metadata: None,
-            })
-            .await;
-        assert!(matches!(invalid, Err(RepositoryError::Validation(_))));
     }
 
     #[tokio::test]

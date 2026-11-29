@@ -41,7 +41,7 @@ pub trait Wire2ConnectionHost: Send + Sync {
     /// Returns whether rejected platform credentials close the connection after the reply.
     fn requires_platform_credentials(&self) -> bool;
 
-    /// Lists the gateway's retired authentication methods.
+    /// Lists the gateway's retired upstream methods.
     fn unavailable_methods(&self) -> &'static [u32];
 
     /// Admits a handshake-complete socket for the pre-authentication RPC allowlist.

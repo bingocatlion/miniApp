@@ -270,9 +270,7 @@ fn build_wildcard_object(path: &str) -> String {
     format!("{}/**", normalized.trim_end_matches('/'))
 }
 
-/// API source files whose routes are compiled into this build, relative to `src/api/`. Files that stay on disk
-/// but are not mounted (`assistant.rs`, compiled for IM code only) or belong to the IM stack in a
-/// non-`im` build must not contribute permission resources (backend-copy-plan §2.2).
+/// API source files contributing mounted routes to permission resources, relative to `src/api/`.
 fn mounted_api_source_files() -> Vec<&'static str> {
     #[allow(unused_mut)]
     let mut files = vec![

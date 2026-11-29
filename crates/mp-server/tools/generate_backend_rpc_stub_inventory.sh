@@ -9,7 +9,7 @@ MD_OUT="${ROOT}/docs/Backend_RPC_Stub方法Checklist明细_2026-07-14.md"
 MANIFEST_OUT="${ROOT}/config/rpc_method_manifest.json"
 EVIDENCE="${ROOT}/config/rpc_acceptance_evidence.json"
 API_PROTO="${ROOT}/../mp-im-protocol/proto/api.proto"
-AUTH_REGISTRY="${ROOT}/src/messaging/auth_handlers.rs"
+RETIRED_METHODS="${ROOT}/../mp-im/src/protocol.rs"
 
 # The migrated workspace retains the reviewed SDK-reference counts in its inventory.
 if [[ ! -f "${CATALOG}" ]]; then
@@ -32,9 +32,9 @@ retired_auth_methods="$(
       }
       next
     }
-    /^pub\(super\) const RETIRED_AUTH_METHODS:/ { retired = 1; next }
+    /^pub const RETIRED_UPSTREAM_METHODS:/ { retired = 1; next }
     retired && /^];/ { exit }
-    retired && $1 ~ /^ApiMethodId::/ {
+    retired && $1 ~ /^ApiMethodId::ApiAuth/ {
       name = tolower($1)
       sub(/^apimethodid::/, "", name)
       if (!(name in ids)) {
@@ -43,7 +43,7 @@ retired_auth_methods="$(
       }
       print $NF "\t" ids[name]
     }
-  ' "${API_PROTO}" "${AUTH_REGISTRY}" |
+  ' "${API_PROTO}" "${RETIRED_METHODS}" |
     jq -Rn '[inputs | split("\t") | { wire_name: .[0], method_id: (.[1] | tonumber) }] | sort_by(.wire_name)'
 )"
 
