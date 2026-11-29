@@ -36,6 +36,7 @@
   - 2026-11-30 初次离线派发接入独立进程。规范私聊路由、端点解析、宿主凭据和三家供应商适配器迁入 `mp-im/external-push`。暂时失败写入原 PostgreSQL 重试仓储。独立重试消费、非本地 KMS 与真机验收继续跟踪。 [回归记录](../../../docs/bugfix/BugFix-20261130-standalone-im-first-offline-push.md)
   - 2026-11-30 默认 Redis 部署的独立网关已消费规范私聊重试。受限 PG17 双网关验证重启接管租约、设备上线和换绑后的终止、宿主隔离及兼容任务保留。非本地 KMS、独立镜像、预发和真机门禁继续跟踪。 [回归记录](../../../docs/bugfix/BugFix-20261130-standalone-im-offline-retry.md)
   - 2026-11-30 平台和独立网关可选择 Vault Transit。真实 TLS Vault、独立 Auth、双 WSS 网关、PG17 和 Redis 验证设备证书固定版本签名、控制台加密及独立网关以解密权限读取宿主凭据。独立镜像、实际预发和真机门禁继续跟踪。 [回归记录](../../../docs/bugfix/BugFix-20261130-im-vault-transit-kms.md)
+  - 2026-11-30 对等端 PostgreSQL 仓储、证书授权及四个 Wire2 方法接入独立网关。独立 Auth 与双 WSS 验证登记、跨节点发现、解绑、拒绝伪造端点签名和跨宿主访问。独立邮箱、通话转发和证书吊销事件继续跟踪。 [回归记录](../../../docs/bugfix/BugFix-20261130-standalone-im-p2p-peer-registry.md)
 - [ ] 1.2 `mp-server` 增加 feature `im = ["dep:mp-im", "mp-im/server"]`，`main.rs` 只保留一处 `#[cfg(feature="im")]` 装配（`mp_im::start / stop`），feature 关闭时 `/v1/open/im` 与 `/oauth2/im:credentials` 走 fallback 返回 3800；验证 L0 用例 `should_return_3800_when_im_feature_disabled` 通过
   - 2026-11-29 默认构建实测整段 `/v1/open/im` 路径、通知发送和凭据入口返回 3800。启用 IM 后凭据入口仍校验认证。两种构建各通过 6 项严格回归，默认二进制的路由清单排除回退方法。独立 crate 的启动与关闭装配仍待 1.1。 [回归记录](../../../docs/bugfix/BugFix-20261129-open-im-disabled-fallback.md)
   - 2026-11-29 `mp-server/im` 已选择可选的 `mp-im/server`。默认与仅开启 Redis 的服务依赖树均排除 `mp-im` 和协议 crate。统一启停装配继续跟踪。

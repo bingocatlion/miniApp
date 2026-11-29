@@ -131,19 +131,6 @@ impl DeviceCertificateKeyRepository {
             .collect()
     }
 
-    /// Loads one currently published platform verification key.
-    #[cfg(feature = "im")]
-    pub(crate) fn verification_key(
-        conn: &mut PgConnection,
-        now: DateTime<Utc>,
-        kid: &str,
-    ) -> Result<Option<DeviceCertificateKey>, RepositoryError> {
-        Self::eligible_keys(conn, now, Some(kid))?
-            .pop()
-            .map(DeviceCertificateKey::try_from)
-            .transpose()
-    }
-
     /// Loads public coordinates through the same database capability for JWKS and IM.
     fn eligible_keys(
         conn: &mut PgConnection,

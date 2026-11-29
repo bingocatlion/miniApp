@@ -400,3 +400,4 @@
 | 2026-11-30 | BF-20261130-08 | 独立 IM 网关未评估已提交私聊的离线端点 | Wire2 / 宿主外推 | 提交后只装配实时转发 | 独立双网关、受限 PG17、宿主凭据选择和首发失败合同 | [详情](docs/bugfix/BugFix-20261130-standalone-im-first-offline-push.md) |
 | 2026-11-30 | BF-20261130-09 | 独立 IM 网关重启后没有继续离线推送重试 | 私聊重试 / PostgreSQL | 独立进程只记录首次失败，未启动重试消费者 | 双 WSS 网关验证租约接管、设备上线、端点换绑和租户隔离 | [详情](docs/bugfix/BugFix-20261130-standalone-im-offline-retry.md) |
 | 2026-11-30 | BF-20261130-10 | IM 预发进程无法使用非本地 KMS | IM / Vault Transit | 平台包装、证书签名和独立网关仅支持本地文件 | TLS Vault 验证跨角色密文读写、只解密权限和设备证书版本固定 | [详情](docs/bugfix/BugFix-20261130-im-vault-transit-kms.md) |
+| 2026-11-30 | BF-20261130-11 | 独立 IM 网关未登记 P2P 对等端方法 | Wire2 / P2P 证书 | 对等端 PostgreSQL 仓储和证书授权留在兼容入口 | 双网关实测跨节点发现、解绑、伪造签名及跨宿主拒绝 | [详情](docs/bugfix/BugFix-20261130-standalone-im-p2p-peer-registry.md) |

@@ -7,6 +7,9 @@ use im_protocol::{
 
 use super::peer::P2pPeerRecord;
 
+#[cfg(feature = "postgres")]
+pub mod postgres;
+
 /// Authorizes access to peer registration and discovery in the gateway scope.
 #[async_trait]
 pub trait PeerRegistrationAuthority: Send + Sync {

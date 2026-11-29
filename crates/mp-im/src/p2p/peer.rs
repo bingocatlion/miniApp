@@ -7,6 +7,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::Arc;
 
+#[cfg(feature = "postgres")]
+pub mod postgres;
+
 type PeerKey = (i64, i64, i64);
 /// Backend record for a registered P2P device peer.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

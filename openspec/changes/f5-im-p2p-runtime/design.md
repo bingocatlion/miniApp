@@ -41,6 +41,8 @@
 
 首个小程序 Wire2 业务方法加入时，在 `proto/miniapp/v1/` 增加 `api.proto` 和 `types.proto`，采用 `mp.miniapp.v1` package。生成独立 Rust 模块和描述符。两个业务包分别拥有请求、响应与实体；同一 Wire2 网关分发的 ID 在现有方法清单内保持唯一。旧 IM 路径、全限定名、方法号与字段编号保持兼容。
 
+独立与兼容入口共用 `mp-im` 的对等端处理器、PostgreSQL 仓储和证书授权。对等端授权使用已认证的 Wire2 租户、宿主、账号和设备，调用平台授予的宿主映射、证书验签公钥与当前状态查询。注册事务同时持久化端点和用于通话授权的证明。
+
 ### D2. 服务端 P2P 归入 feature `im`，不新增服务端 `p2p` feature
 - 做法：`messaging/p2p_{peer,call,mailbox}_handlers.rs` 与 `p2p/` 保留并移入 `mp-im/src/p2p`，随 `im` 编译；删除上游 `[[test]] required-features=["p2p"]`，改为 `required-features=["im"]`。
 - 理由：`ids-time-config.md` §4 的 `mp-server` feature 清单没有 `p2p`；P2P 信令依赖 IM 协议连接，单独 feature 没有意义。

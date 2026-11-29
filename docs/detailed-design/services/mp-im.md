@@ -741,6 +741,10 @@ PostgreSQL 的旧版会话接口按宿主映射进入 `TenantTx::run_for_app`。
 
 ## P2P（ADR-0001）
 
+独立网关和兼容网关共用 `mp-im/p2p` 的 PostgreSQL 对等端仓储及证书授权。独立网关注册 `p2p.peerRegister`、`p2p.peerList`、`p2p.peerGetEndpoint` 和 `p2p.peerUnregister`。启动前应用 IM 迁移，并通过平台证书密钥仓储发布签发公钥。运行时使用受限 IM 登录调用宿主映射、验签公钥和设备状态查询。
+
+例如设备 B 用 Auth 签发的证书和设备私钥对端点 ID 签名，在网关 2 调用 `p2p.peerRegister`。服务同时提交端点和证书。相同宿主的设备 A 可在网关 1 按 B 的 IM 账号和设备查到端点。若替换端点 ID 后沿用原签名，注册返回 `PERMISSION_DENIED`。B 解除登记后，A 的下一次查询返回离线。
+
 服务端 `p2p/**`、`messaging/p2p_*` 处理器由 feature `im` 管理。`0105_ab_im_p2p` 迁移为 `ab_im.p2p_peers`、`ab_im.p2p_mailbox_items` 建立租户绑定与 RLS。PostgreSQL 仓储根据请求的协议 app 解析租户。全局邮箱过期清理由 `ab_im_worker` 执行。设备证书校验见 OpenSpec `f3-identity-base` 的 `identity/device-certificate`。行为规格见 `f5-im-p2p-runtime` 的 `p2p/peer-connectivity`。
 
 对等端和邮箱按 app 读取、计算配额或删除时，查询同时绑定同一 `TenantTx` 解析出的 `tenant_id`。插入由映射触发器设置租户并通过 RLS 写检查。受限 PG17 契约以 Diesel Instrumentation 检查实际发出的 SQL。

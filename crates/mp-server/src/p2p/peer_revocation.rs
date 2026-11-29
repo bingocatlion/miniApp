@@ -201,9 +201,11 @@ fn invalidate_stale_proofs(
             account: peer.account_id,
             device: peer.device_id,
         };
-        if !registered_certificate_is_active(conn, scope, &peer.certificate, now)?
-            && invalidate_peer(conn, peer)?
-        {
+        let active = registered_certificate_is_active(conn, scope, &peer.certificate, now)
+            .map_err(|error| {
+                RepositoryError::Internal(format!("peer certificate status: {error}"))
+            })?;
+        if !active && invalidate_peer(conn, peer)? {
             removed += 1;
         }
     }

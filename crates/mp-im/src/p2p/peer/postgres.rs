@@ -1,17 +1,47 @@
 //! PostgreSQL adapter for P2P peer storage.
 
+use std::sync::Arc;
+
 use async_trait::async_trait;
-use mp_im::p2p::peer::validate_peer_record;
+use im_protocol::server::rpc::RpcServer;
+use mp_kernel::clock::Clock;
 
-use super::{P2pPeerError, P2pPeerRecord, P2pPeerResult, P2pPeerStore};
+use super::{
+    validate_peer_record, P2pPeerError, P2pPeerRecord, P2pPeerResult, P2pPeerService, P2pPeerStore,
+};
 
-use crate::db::{DbConnection, DbPool};
-use crate::repository::{diesel_impl::TenantTx, RepositoryError};
-use diesel::r2d2::{ConnectionManager, PooledConnection};
+use crate::envelope::rpc::PgPool;
+use crate::p2p::peer_certificate::postgres::PostgresPeerRegistrationAuthority;
+use crate::p2p::rpc::p2p_peer_handlers::register_p2p_peer_handlers;
+use crate::tenancy;
 use diesel::sql_types::{BigInt, Bool, Text, Uuid as SqlUuid};
+use diesel::PgConnection as DbConnection;
 use diesel::{sql_query, QueryableByName, RunQueryDsl};
 
-type PooledConn = PooledConnection<ConnectionManager<DbConnection>>;
+#[derive(Debug, thiserror::Error)]
+enum PeerQueryError {
+    #[error("app ID {0} has no tenant mapping")]
+    UnboundApp(i64),
+    #[error(transparent)]
+    Database(#[from] diesel::result::Error),
+}
+
+/// Installs the peer registry RPCs with the same persistent store and proof policy as the platform host.
+pub fn register_postgres_peer_handlers(
+    rpc: &mut RpcServer,
+    pool: PgPool,
+    clock: Arc<dyn Clock>,
+) -> P2pPeerResult<()> {
+    let store = DieselP2pPeerStore::new(pool.clone())?;
+    register_p2p_peer_handlers(
+        |_, handler| rpc.register_handler(handler),
+        Arc::new(P2pPeerService::new(store)),
+        Some(Arc::new(PostgresPeerRegistrationAuthority::new(
+            pool, clock,
+        ))),
+    );
+    Ok(())
+}
 
 #[derive(Debug, QueryableByName)]
 struct PeerRow {
@@ -42,6 +72,7 @@ struct PeerRow {
 }
 
 impl PeerRow {
+    /// Decodes endpoint address metadata from a PostgreSQL registry row.
     fn into_record(self) -> P2pPeerResult<P2pPeerRecord> {
         let direct_addrs = serde_json::from_str::<Vec<String>>(&self.direct_addrs_json)
             .map_err(|err| P2pPeerError::Storage(format!("decode peer direct_addrs: {err}")))?;
@@ -65,12 +96,12 @@ impl PeerRow {
 /// SQL-backed P2P peer registry store.
 #[derive(Clone)]
 pub struct DieselP2pPeerStore {
-    pool: DbPool,
+    pool: PgPool,
 }
 
 impl DieselP2pPeerStore {
     /// Connect a peer store to the migrated IM schema without running DDL.
-    pub fn new(pool: DbPool) -> P2pPeerResult<Self> {
+    pub fn new(pool: PgPool) -> P2pPeerResult<Self> {
         let mut conn = pool
             .get()
             .map_err(|err| P2pPeerError::Storage(format!("peer pool: {err}")))?;
@@ -87,22 +118,20 @@ impl DieselP2pPeerStore {
         operation: &'static str,
         query: impl FnOnce(&mut DbConnection, uuid::Uuid) -> Result<T, diesel::result::Error>,
     ) -> P2pPeerResult<T> {
-        let mut conn = self.connection()?;
-        TenantTx::run_for_app(&mut conn, app_id, |conn, tenant_id| {
-            query(conn, tenant_id).map_err(RepositoryError::from)
-        })
-        .map_err(|err| P2pPeerError::Storage(format!("{operation}: {err}")))
-    }
-
-    fn connection(&self) -> P2pPeerResult<PooledConn> {
         let mut conn = self
             .pool
             .get()
             .map_err(|err| P2pPeerError::Storage(format!("peer pool: {err}")))?;
-        let _ = &mut conn;
-        Ok(conn)
+        tenancy::run_for_app(
+            &mut conn,
+            app_id,
+            PeerQueryError::UnboundApp,
+            |conn, tenant| query(conn, tenant).map_err(PeerQueryError::from),
+        )
+        .map_err(|err| P2pPeerError::Storage(format!("{operation}: {err}")))
     }
 
+    /// Runs synchronous PostgreSQL work away from the network runtime.
     async fn run_blocking<T, F>(&self, op: &'static str, f: F) -> P2pPeerResult<T>
     where
         T: Send + 'static,
@@ -235,6 +264,7 @@ impl P2pPeerStore for DieselP2pPeerStore {
     }
 }
 
+/// Writes the current endpoint for a previously bound IM account and device.
 fn execute_peer_upsert(
     conn: &mut DbConnection,
     peer: &P2pPeerRecord,
@@ -274,11 +304,13 @@ fn execute_peer_upsert(
     }
 }
 
+/// Lists the shared projection for peer reads.
 fn select_columns_sql() -> &'static str {
     "app_id, account_id, device_id, endpoint_id, endpoint_ticket, relay_url, \
         direct_addrs_json, device_name, platform, updated_at, expires_at, web_relay_only"
 }
 
+/// Selects one active endpoint for this account and application.
 fn select_peer_sql() -> String {
     return format!(
         "SELECT {} FROM ab_im.p2p_peers \
@@ -287,6 +319,7 @@ fn select_peer_sql() -> String {
     );
 }
 
+/// Selects unexpired peers in a single tenant and application.
 fn select_peers_sql() -> String {
     return format!(
         "SELECT {} FROM ab_im.p2p_peers \
@@ -296,6 +329,7 @@ fn select_peers_sql() -> String {
     );
 }
 
+/// Deletes only the endpoint that still matches the request.
 fn delete_peer_sql() -> &'static str {
     {
         "DELETE FROM ab_im.p2p_peers \

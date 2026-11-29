@@ -13,7 +13,7 @@ server = [
     "dep:log", "dep:mp-kernel", "dep:parking_lot", "dep:prost", "dep:rmp-serde", "dep:serde", "dep:sha2", "dep:thiserror",
     "dep:tokio", "dep:tracing", "dep:uuid",
 ]
-postgres = ["server", "dep:diesel", "dep:jsonwebtoken", "dep:serde_json"]
+postgres = ["server", "dep:diesel", "dep:jsonwebtoken", "dep:serde_json", "mp-kernel/clock"]
 push-tokens = ["server", "dep:aes-gcm", "dep:rand", "dep:reqwest", "dep:serde_json"]
 external-push = [
     "push-tokens", "mp-kernel/clock", "mp-kernel/kms", "dep:jsonwebtoken", "dep:moka",

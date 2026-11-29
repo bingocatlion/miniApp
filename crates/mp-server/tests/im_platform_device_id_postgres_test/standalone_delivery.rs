@@ -18,10 +18,14 @@ use im_protocol::protocol::{
     MessageContent, MessageEnvelope, MessagesGetDialogsResponse, MessagesGetHistoryRequest,
     MessagesGetHistoryResponse, MessagesGetPeerDialogsRequest, MessagesGetPeerDialogsResponse,
     MessagesReadHistoryRequest, MessagesReadHistoryResponse, MessagesSendRequest,
-    MessagesSendResponse, TextContent, UkUpdate, UpdatesGetDifferenceRequest,
-    UpdatesGetDifferenceResponse, UpdatesGetStateResponse,
+    MessagesSendResponse, P2pDevicePeer, P2pEndpointInfo, P2pPeerGetEndpointRequest,
+    P2pPeerGetEndpointResponse, P2pPeerListRequest, P2pPeerListResponse, P2pPeerRegisterRequest,
+    P2pPeerRegisterResponse, P2pPeerUnregisterRequest, P2pPeerUnregisterResponse, TextContent,
+    UkUpdate, UpdatesGetDifferenceRequest, UpdatesGetDifferenceResponse, UpdatesGetStateResponse,
 };
-use im_protocol::wire2::control::{session_state, ClientAuth, ClientOffer, MESSAGE_ENVELOPE_V2};
+use im_protocol::wire2::control::{
+    error_code, session_state, ClientAuth, ClientOffer, MESSAGE_ENVELOPE_V2,
+};
 use im_protocol::wire2::{
     keys::x25519_public, uk, ClientHandshakeConfig, Fields, PinnedServerKey, SessionHandle,
     TransportKind, WireMessage,
@@ -45,6 +49,7 @@ use mp_kernel::ids::{OpaqueToken, PublicIdKind, TokenPrefix};
 use mp_server::oauth_revocation::{OAuthRevocationWorker, IM_REVOCATION_CHANNEL};
 use mp_server::repository::diesel_impl::{
     device_binding::DeviceBindingRepository,
+    device_certificate_keys::DeviceCertificateKeyRepository,
     device_key::DeviceScope,
     host_session::{HostSessionRepository, HostSessionRequest},
 };
@@ -180,6 +185,7 @@ struct Credential {
     im_user_id: String,
     im_device_id: String,
     protocol_token: String,
+    device_certificate: Option<String>,
 }
 
 struct Auth {
@@ -463,6 +469,148 @@ fn replay_endpoint(
     }
 }
 
+/// Registers a signed endpoint on one gateway and discovers it through another.
+async fn verify_peer_registry<S, E>(
+    left: (&mut S, &SessionHandle),
+    right: (&mut S, &SessionHandle),
+    (account_id, device_id): (i64, i64),
+    certificate: String,
+    signer: &SigningKey,
+) where
+    S: Sink<Ws> + Stream<Item = Result<awc::ws::Frame, E>> + Unpin,
+    S::Error: std::fmt::Debug,
+    E: std::fmt::Debug,
+{
+    let (left, left_wire) = left;
+    let (right, right_wire) = right;
+    let endpoint_id = "standalone-p2p-endpoint";
+    let registration = P2pPeerRegisterRequest {
+        peer: Some(P2pDevicePeer {
+            app_id: APP_ID,
+            account_id,
+            device_id,
+            endpoint: Some(P2pEndpointInfo {
+                endpoint_id: endpoint_id.into(),
+                endpoint_ticket: "standalone-p2p-ticket".into(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        }),
+        ttl_seconds: 60,
+        device_cert: certificate,
+        endpoint_sig: signer.sign(endpoint_id.as_bytes()).to_bytes().to_vec(),
+    };
+    let saved: P2pPeerRegisterResponse = rpc(
+        right,
+        right_wire,
+        2,
+        ApiMethodId::ApiP2pPeerregister,
+        registration.encode_to_vec(),
+    )
+    .await;
+    assert!(saved.success);
+
+    let mut forged = registration;
+    forged
+        .peer
+        .as_mut()
+        .unwrap()
+        .endpoint
+        .as_mut()
+        .unwrap()
+        .endpoint_id = "unsigned-replacement".into();
+    let denied = rpc_response(
+        right,
+        right_wire,
+        3,
+        ApiMethodId::ApiP2pPeerregister,
+        forged.encode_to_vec(),
+    )
+    .await;
+    assert!(
+        matches!(denied.result, Some(api_response::Result::Error(err))
+        if err.code == error_code::PERMISSION_DENIED)
+    );
+
+    let mut list_request = P2pPeerListRequest {
+        app_id: APP_ID,
+        account_id,
+        online_only: true,
+    };
+    let listed: P2pPeerListResponse = rpc(
+        left,
+        left_wire,
+        2,
+        ApiMethodId::ApiP2pPeerlist,
+        list_request.encode_to_vec(),
+    )
+    .await;
+    assert_eq!(listed.peers.len(), 1);
+    assert_eq!(listed.peers[0].device_id, device_id);
+    assert!(!listed.peers[0].same_user);
+    assert_eq!(
+        listed.peers[0].endpoint.as_ref().unwrap().endpoint_id,
+        endpoint_id
+    );
+    list_request.app_id += 1;
+    let wrong_app = rpc_response(
+        left,
+        left_wire,
+        3,
+        ApiMethodId::ApiP2pPeerlist,
+        list_request.encode_to_vec(),
+    )
+    .await;
+    assert!(
+        matches!(wrong_app.result, Some(api_response::Result::Error(err))
+        if err.code == error_code::PERMISSION_DENIED)
+    );
+
+    let get = P2pPeerGetEndpointRequest {
+        app_id: APP_ID,
+        account_id,
+        device_id,
+    };
+    let found: P2pPeerGetEndpointResponse = rpc(
+        left,
+        left_wire,
+        4,
+        ApiMethodId::ApiP2pPeergetendpoint,
+        get.encode_to_vec(),
+    )
+    .await;
+    assert!(found.online);
+    assert_eq!(
+        found.endpoint.unwrap().endpoint_ticket,
+        "standalone-p2p-ticket"
+    );
+    let removed: P2pPeerUnregisterResponse = rpc(
+        right,
+        right_wire,
+        4,
+        ApiMethodId::ApiP2pPeerunregister,
+        P2pPeerUnregisterRequest {
+            app_id: APP_ID,
+            account_id,
+            device_id,
+            endpoint_id: endpoint_id.into(),
+        }
+        .encode_to_vec(),
+    )
+    .await;
+    assert!(removed.success);
+    let absent: P2pPeerGetEndpointResponse = rpc(
+        left,
+        left_wire,
+        5,
+        ApiMethodId::ApiP2pPeergetendpoint,
+        get.encode_to_vec(),
+    )
+    .await;
+    assert!(!absent.online);
+    assert!(absent.endpoint.is_none());
+}
+
 impl Drop for Login {
     /// Removes the generated fixture role after the Auth child has exited.
     fn drop(&mut self) {
@@ -647,6 +795,8 @@ fn position(update: &UkUpdate) -> (i64, String) {
 #[ignore = "requires a built MP_TEST_STANDALONE_GATEWAY_BIN and isolated PostgreSQL and Redis"]
 async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() {
     let transit = TransitFixture::from_env();
+    let p2p_enabled =
+        transit.is_some() || std::env::var("MP_TEST_STANDALONE_P2P").as_deref() == Ok("1");
     let binary = std::env::var_os("MP_TEST_STANDALONE_GATEWAY_BIN").expect("build the gateway");
     let redis = std::env::var("MP_TEST_REDIS_URL").expect("isolated Redis");
     let database = super::super::pg_test_db::fresh_database_url_with_runner("im_process_delivery");
@@ -655,7 +805,7 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
     let im_login = Login::create_im(&database, &mut db);
     let tenant = Uuid::now_v7();
     let host = Uuid::now_v7();
-    let auth_policy = if transit.is_some() {
+    let auth_policy = if p2p_enabled {
         "{}"
     } else {
         r#"{"disabled_scopes":["p2p"]}"#
@@ -759,6 +909,18 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
     )
     .await;
     auth.wait_live(&https).await;
+    if p2p_enabled {
+        let issuer = auth
+            .transit_certificate_key
+            .unwrap_or_else(|| SigningKey::from_bytes(&[0x21; 32]).verifying_key());
+        DeviceCertificateKeyRepository::activate(
+            &mut db,
+            "fixture:standalone-p2p",
+            &issuer.to_bytes(),
+            chrono::Utc::now(),
+        )
+        .unwrap();
+    }
     let sending = sender.issue(&https, &auth, &left_url, &left_key).await;
     let receiving = receiver.issue(&https, &auth, &left_url, &left_key).await;
     let sender_id = sending.im_user_id.parse().unwrap();
@@ -810,6 +972,16 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
     )
     .await;
     let mut local = recv_start.sync_state.unwrap();
+    if p2p_enabled {
+        verify_peer_registry(
+            (&mut send_socket, &send_wire),
+            (&mut recv_socket, &recv_wire),
+            (receiver_id, receiver_device),
+            receiving.device_certificate.unwrap(),
+            &receiver.signer,
+        )
+        .await;
+    }
     let cache =
         CacheClient::open(&redis, CacheKeyspace::new("test", Some(&prefix)).unwrap()).unwrap();
     let presence = probe_peer_presence(&cache, APP_ID, receiver_id, 2).await;
@@ -838,7 +1010,7 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
     let registration: AccountRegisterDeviceResponse = rpc(
         &mut recv_socket,
         &recv_wire,
-        2,
+        6,
         ApiMethodId::ApiAccountRegisterdevice,
         register_request.encode_to_vec(),
     )
@@ -901,7 +1073,7 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
     let replay: AccountRegisterDeviceResponse = rpc(
         &mut recv_socket,
         &recv_wire,
-        3,
+        7,
         ApiMethodId::ApiAccountRegisterdevice,
         register_request.encode_to_vec(),
     )
@@ -911,7 +1083,7 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
     let unrelated: AccountUnregisterDeviceResponse = rpc(
         &mut send_socket,
         &send_wire,
-        2,
+        6,
         ApiMethodId::ApiAccountUnregisterdevice,
         AccountUnregisterDeviceRequest {
             token_type: 2,
@@ -927,7 +1099,7 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
     let stale = rpc_response(
         &mut recv_socket,
         &recv_wire,
-        4,
+        8,
         ApiMethodId::ApiAccountUnregisterdevice,
         AccountUnregisterDeviceRequest {
             token_type: 2,
@@ -946,7 +1118,7 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
     let removed: AccountUnregisterDeviceResponse = rpc(
         &mut recv_socket,
         &recv_wire,
-        5,
+        9,
         ApiMethodId::ApiAccountUnregisterdevice,
         AccountUnregisterDeviceRequest {
             token_type: 2,
@@ -966,7 +1138,7 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
     let replacement: AccountRegisterDeviceResponse = rpc(
         &mut recv_socket,
         &recv_wire,
-        6,
+        10,
         ApiMethodId::ApiAccountRegisterdevice,
         register_request.encode_to_vec(),
     )
@@ -976,7 +1148,7 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
     let first: MessagesSendResponse = rpc(
         &mut send_socket,
         &send_wire,
-        3,
+        7,
         ApiMethodId::ApiMessagesSend,
         batch(sender_id, receiver_id, 1..=1),
     )
@@ -1009,7 +1181,7 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
     let receipt: MessagesReadHistoryResponse = rpc(
         &mut recv_socket,
         &recv_wire,
-        7,
+        11,
         ApiMethodId::ApiMessagesReadhistory,
         mark_read.clone(),
     )
@@ -1048,7 +1220,7 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
     let sender_dialogs: MessagesGetDialogsResponse = rpc(
         &mut send_socket,
         &send_wire,
-        4,
+        8,
         ApiMethodId::ApiMessagesGetdialogs,
         Vec::new(),
     )
@@ -1057,7 +1229,7 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
     let repeated: MessagesReadHistoryResponse = rpc(
         &mut recv_socket,
         &recv_wire,
-        8,
+        12,
         ApiMethodId::ApiMessagesReadhistory,
         mark_read,
     )
@@ -1079,7 +1251,7 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
     let offline: MessagesSendResponse = rpc(
         &mut send_socket,
         &send_wire,
-        5,
+        9,
         ApiMethodId::ApiMessagesSend,
         batch(sender_id, receiver_id, 2..=6),
     )
@@ -1587,7 +1759,7 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
     let unaffected: UpdatesGetStateResponse = rpc(
         &mut send_socket,
         &send_wire,
-        6,
+        10,
         ApiMethodId::ApiUpdatesGetstate,
         Vec::new(),
     )

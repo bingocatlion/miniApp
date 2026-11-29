@@ -10,6 +10,7 @@ use im_protocol::server::{
 };
 use mp_im::cluster::ClusterRuntime;
 use mp_im::envelope::rpc::PgPool;
+use mp_im::p2p::peer::postgres::register_postgres_peer_handlers;
 use mp_im::protocol::platform_auth::PlatformSessionAuthenticator;
 use mp_im::protocol::websocket::{
     gateway::{RedisEnvelopeRelay, Wire2WebSocketConfig, Wire2WebSocketGateway},
@@ -30,6 +31,7 @@ use mp_im::updates::{
     backends::diesel_unified_backend::DieselUpdatesBackend, types::UpdateMessage,
 };
 use mp_infra::cache::{CacheClient, CacheKeyspace};
+use mp_kernel::clock::SystemClock;
 use mp_kernel::kms::vault::VaultTransit;
 use mp_kernel::kms::{KmsEnvelope, LocalKmsEnvelope};
 use serde_json::json;
@@ -324,6 +326,8 @@ async fn serve(settings: Settings, pool: PgPool) -> io::Result<()> {
         authority.clone(),
         Arc::clone(&envelope_keys),
     );
+    register_postgres_peer_handlers(server.rpc_server_mut(), pool.clone(), Arc::new(SystemClock))
+        .map_err(|_| io::Error::other("IM peer registry startup failed"))?;
     let updates = settings.updates;
     let (push_tx, push_events) = tokio::sync::mpsc::channel(OFFLINE_PUSH_QUEUE_CAPACITY);
     let (gateway, relay) = Gateway::new(
