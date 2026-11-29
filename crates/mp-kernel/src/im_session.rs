@@ -2,6 +2,9 @@
 
 use uuid::Uuid;
 
+/// Namespaced Redis channel used by IM gateways for prompt authority rechecks.
+pub const IM_REVOCATION_CHANNEL: &str = "mp:im:revoke";
+
 /// Exact, server-verified identity of a revocable authorization session.
 ///
 /// ApiMethodId deliberately does not appear here: it is a fixed wire routing

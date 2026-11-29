@@ -3,9 +3,8 @@
 #[cfg(feature = "redis-cache")]
 mod notifications;
 
-/// Namespaced Redis channel used by IM gateways for prompt authority rechecks.
 #[cfg(feature = "redis-cache")]
-pub const IM_REVOCATION_CHANNEL: &str = "mp:im:revoke";
+pub use mp_kernel::im_session::IM_REVOCATION_CHANNEL;
 
 use std::{sync::Arc, time::Duration};
 

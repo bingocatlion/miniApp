@@ -1489,3 +1489,10 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 一台 Auth 角色进程和两台 `mp-im-gateway` 进程各自以受限角色访问 PG17.12，共用 Redis。真实 OAuth 路由为两个账号签发绑定 Noise 的凭据。两台网关分别通过就绪检查和签名密钥发现。
 - 发送端在线提交一条私聊，接收端通过另一进程实时收到。接收网关退出后，发送端又提交五条。接收端换网关恢复并按连续 PTS 补齐五条。实测回执 `STANDALONE_AUTH_REDIS_WSS_DELIVERY_PASS live=1 caught_up=5`。
 - 设备会话和 Bearer 两条兼容合同复跑通过。F5 为 44/59。Docker 守护进程复查仍超时，1.6 继续跟踪镜像验证。
+
+### 2026-11-30 · 独立 Wire2 网关在线撤销
+
+- RED 先由实际 OAuth worker 转发已提交的 `host_session_revoked`，独立网关在五秒内未发送终态与关闭。两个网关入口改用 `mp-im` 的共享授权复查任务。
+- 独立套件 564 项通过。三进程合同再次通过在线跨节点送达及五条 PTS 补差，Redis 撤销通知和 PostgreSQL 定时复查均发送加密 `SESSION(REVOKED)` 后以 1008 关闭。仅有 Redis 提示时连接可继续调用，撤销第一名用户时另一名用户仍在线。
+- 兼容网关的通知和定时复查两条 WSS 合同通过。另行运行实际 Redis 注册并发用例，验证 PostgreSQL 与 WebSocket 的无 Redis 构建和 Noise 客户端合同。格式、OpenSpec 及详细设计引用校验通过。
+- F5 为 44/59。当前优先级为独立镜像、预发双副本及 G3。本机 Docker 守护进程仍超时，远端 Rust workflow 仍处于手动禁用状态。 [回归记录](../bugfix/BugFix-20261130-standalone-im-online-revocation.md)

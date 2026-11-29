@@ -482,7 +482,7 @@ pub struct ProtocolServer {
     #[cfg(all(feature = "diesel-backend", feature = "redis-cache"))]
     platform_revocation_cache: parking_lot::RwLock<Option<mp_infra::cache::CacheClient>>,
     #[cfg(feature = "diesel-backend")]
-    platform_revocation_tasks: parking_lot::Mutex<Vec<tokio::task::JoinHandle<()>>>,
+    platform_revocation_tasks: parking_lot::Mutex<Option<platform_revocation::PlatformRevocations>>,
 
     /// Redis namespace and identity for forwarding push to peers in this cluster.
     #[cfg(feature = "redis-cache")]
@@ -716,7 +716,7 @@ impl ProtocolServer {
             #[cfg(all(feature = "diesel-backend", feature = "redis-cache"))]
             platform_revocation_cache: parking_lot::RwLock::new(None),
             #[cfg(feature = "diesel-backend")]
-            platform_revocation_tasks: parking_lot::Mutex::new(Vec::new()),
+            platform_revocation_tasks: parking_lot::Mutex::new(None),
             config,
             p2p_call_relay: Arc::new(p2p_runtime::GatewayCallRelay::new(message_server.clone())),
             message_server,

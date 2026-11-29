@@ -65,6 +65,8 @@ P0 搬迁第一刀：原 `crates/backend` 中 IM 代码只加 `#[cfg(feature = "
 
 再启用 `redis-cache` 可使用 `with_redis_envelope(pool, config, check_quota, cache, node_id)`。调用方提供部署的 `CacheClient` 和集群节点 ID，并持有返回的 `RedisEnvelopeRelay` 直到关闭。网关把已提交的私聊 PTS 交给本机投递，并通过独立队列发布到 `mp:im:cluster:push`。兼容网关和独立网关共用 Redis 事件格式，订阅端忽略本节点回环。同一订阅在 Redis 恢复后自动接回。客户端按 PostgreSQL 中持久化的 PTS 补齐停机期间遗漏的更新。
 
+使用平台凭据的嵌入方调用 `start_platform_revocations(authority, Some(cache))`，持有返回的任务句柄直到监听停止。启用 `postgres` 即可运行每 30 秒一次的授权复查。启用 `redis-cache` 时可传入与 OAuth 撤销 worker 同命名空间的缓存，收到通知即触发一轮 PostgreSQL 复查。两种网关共用授权检查。确认失效的连接先收到加密的 `SESSION(REVOKED)`，随后收到 WebSocket 1008 关闭帧。
+
 ### 独立可执行入口
 
 ```sh
@@ -86,7 +88,7 @@ MP_TEST_STANDALONE_GATEWAY_BIN="$PWD/target/release/mp-im-gateway" \
   --test im_platform_device_id_postgres_test should_issue_im_credentials_when_device_session_bound
 ```
 
-在同一测试环境运行三进程合同。它启动独立 Auth 和两台 WSS 网关，通过 OAuth 为两个账号换取凭据，验证跨节点在线送达。接收节点退出后，客户端换节点恢复并用 PostgreSQL 中的 PTS 补齐五条消息。
+在同一测试环境运行三进程合同。它启动独立 Auth 和两台 WSS 网关，通过 OAuth 为两个账号换取凭据，验证跨节点在线送达。接收节点退出后，客户端换节点恢复并用 PostgreSQL 中的 PTS 补齐五条消息。随后分别验证真实 Redis 撤销通知和 PostgreSQL 定时复查触发的加密关闭。
 
 ```sh
 MP_TEST_STANDALONE_GATEWAY_BIN="$PWD/target/release/mp-im-gateway" \
@@ -117,7 +119,7 @@ Updates 编解码、差量、状态计算和写入在 `mp-im` 内运行。独立
 
 `routing::update_state::UpdateStateManager` 维护内存中的账号 PTS/SEQ、设备 QTS 和频道 PTS。调用方可注入默认应用的解析器。`mp-server` 的兼容入口继续使用平台配置，Rust 调用路径和已有范围语义随适配器保留。
 
-当前 IM 网关由 `mp-server` 的 `MP_ROLE=im` 单独运行。`mp-im` 已能独立构建，网关装配及平台依赖接入继续拆分。独立镜像的验收要求见 [F5 D1.1](../../../openspec/changes/f5-im-p2p-runtime/design.md#d11-独立网关与业务协议包)。
+`mp-server` 的 `MP_ROLE=im` 提供兼容入口。独立可执行文件 `mp-im-gateway` 装配 Wire2、PostgreSQL 平台授权和 Redis 投递。兼容入口的统一启停与独立镜像继续按 F5 验收。 [F5 D1.1](../../../openspec/changes/f5-im-p2p-runtime/design.md#d11-独立网关与业务协议包)
 
 `mp-im::protocol::Wire2Gateway` 应用同一份宿主映射完成 Noise 能力协商，再把映射交给调用方的凭据验证器。每个网关持有一个会话编排器和本地恢复缓存。启用 `postgres` 时可以注入 `PostgresResumeStore`，通过租户事务保存已断开的 v2 会话，并借助迁移定义的函数完成一次性兑换与过期清理。`mp-server` 仍负责选择平台或旧版凭据验证器，并提供 PostgreSQL 连接池。
 

@@ -14,6 +14,8 @@ pub mod actor;
 pub mod gateway;
 pub mod keyset;
 mod metadata;
+#[cfg(feature = "postgres")]
+pub mod platform_revocation;
 pub mod registry;
 
 pub use metadata::{ConnectionMetadata, AUTHENTICATED_FALLBACK_DEVICE_ID, CLIENT_SESSION_ID};

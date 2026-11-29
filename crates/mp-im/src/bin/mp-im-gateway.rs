@@ -255,7 +255,7 @@ async fn serve(settings: Settings, pool: PgPool) -> io::Result<()> {
         pool.clone(),
         updates.clone(),
         |_| Ok(()),
-        settings.cache,
+        settings.cache.clone(),
         settings.node_id,
     );
     let health = web::Data::new(Health { pool, relay });
@@ -296,8 +296,10 @@ async fn serve(settings: Settings, pool: PgPool) -> io::Result<()> {
     })
     .await
     .map_err(|_| io::Error::other("IM cluster startup failed"))?;
+    let revocations = gateway.start_platform_revocations(authority, Some(settings.cache));
     tracing::info!(node_id, port = settings.bind_port, "IM gateway listening");
     let result = server.run().await;
+    drop(revocations);
     if !gateway.drain(Duration::from_secs(5)).await {
         tracing::warn!(node_id, "IM connection cleanup deadline elapsed");
     }

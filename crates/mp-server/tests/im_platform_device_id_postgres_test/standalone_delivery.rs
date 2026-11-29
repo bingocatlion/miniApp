@@ -2,7 +2,11 @@
 
 use super::{discover, prepare_tls, wire2_socket, Node};
 use base64::{engine::general_purpose::STANDARD, Engine as _};
-use diesel::{connection::SimpleConnection, Connection, PgConnection};
+use diesel::{
+    connection::SimpleConnection,
+    r2d2::{ConnectionManager, Pool},
+    Connection, PgConnection,
+};
 use ed25519_dalek::{Signer, SigningKey};
 use futures_util::{Sink, SinkExt, Stream};
 use im_protocol::protocol::{
@@ -16,16 +20,19 @@ use im_protocol::wire2::{
     keys::x25519_public, uk, ClientHandshakeConfig, Fields, PinnedServerKey, SessionHandle,
     TransportKind, WireMessage,
 };
+use mp_infra::cache::{CacheClient, CacheKeyspace};
 use mp_kernel::ids::{OpaqueToken, TokenPrefix};
+use mp_server::oauth_revocation::{OAuthRevocationWorker, IM_REVOCATION_CHANNEL};
 use mp_server::repository::diesel_impl::{
     device_binding::DeviceBindingRepository,
     device_key::DeviceScope,
     host_session::{HostSessionRepository, HostSessionRequest},
 };
 use mp_server::security::kms::{KmsEnvelope, LocalKmsEnvelope};
+use mp_server::worker::{lease, SystemClock, Worker, WorkerCtx};
 use prost::Message;
 use serde::Deserialize;
-use std::{net::TcpListener, path::Path, process::Stdio, time::Duration};
+use std::{net::TcpListener, path::Path, process::Stdio, sync::Arc, time::Duration};
 use tokio::process::{Child, Command};
 use uuid::Uuid;
 
@@ -248,8 +255,10 @@ impl Login {
         let password = Uuid::new_v4().simple().to_string();
         db.batch_execute(&format!(
             "CREATE ROLE {name} LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD '{password}';
-             GRANT mp_auth_app, mp_auth_worker, mp_identity_app, mp_audit_app, mp_file_app, mp_ops_readonly TO {name}"
-        )).unwrap();
+             GRANT mp_auth_app, mp_auth_worker, mp_identity_app, mp_audit_app, mp_file_app,
+                   mp_ops_readonly, mp_platform_app TO {name}"
+        ))
+        .unwrap();
         let mut url = url::Url::parse(admin).unwrap();
         url.set_username(&name).unwrap();
         url.set_password(Some(&password)).unwrap();
@@ -560,11 +569,135 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
             .collect::<Vec<_>>()
     );
 
-    for socket in [&mut send_socket, &mut resumed_socket] {
-        socket.send(Ws::Close(None)).await.unwrap();
-    }
+    let cache =
+        CacheClient::open(&redis, CacheKeyspace::new("test", Some(&prefix)).unwrap()).unwrap();
+    cache
+        .connect()
+        .await
+        .unwrap()
+        .publish(IM_REVOCATION_CHANNEL, b"{}")
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    let still_active: UpdatesGetStateResponse = rpc(
+        &mut resumed_socket,
+        &resume_wire,
+        2,
+        ApiMethodId::ApiUpdatesGetstate,
+        Vec::new(),
+    )
+    .await;
+    assert_eq!(still_active.sync_state.unwrap().pts, from + 5);
+
+    let mut receipts = cache.subscribe(IM_REVOCATION_CHANNEL).await.unwrap();
+    let (worker, context) = attach_revocation_worker(&login.url, cache).await;
+    assert!(HostSessionRepository::revoke(
+        &mut db,
+        scope,
+        "standalone-receiver",
+        chrono::Utc::now()
+    )
+    .unwrap());
+    assert_eq!(worker.tick(&context).await.unwrap(), 0);
+    let receipt = tokio::time::timeout(Duration::from_secs(2), receipts.next_payload())
+        .await
+        .expect("worker posted committed revocation receipt")
+        .unwrap()
+        .unwrap();
+    let receipt: serde_json::Value = serde_json::from_slice(&receipt).unwrap();
+    assert!(receipt["job_id"].as_i64().unwrap() > 0);
+    assert_eq!(receipt["reason"], "host_session_revoked");
+    expect_revoked(&mut resumed_socket, &resume_wire, Duration::from_secs(5)).await;
+    let unaffected: UpdatesGetStateResponse = rpc(
+        &mut send_socket,
+        &send_wire,
+        4,
+        ApiMethodId::ApiUpdatesGetstate,
+        Vec::new(),
+    )
+    .await;
+    assert!(unaffected.sync_state.is_some());
+
+    // Stop the publisher before revoking the second session to exercise the PostgreSQL sweep.
+    drop((worker, context, receipts));
+    assert!(
+        HostSessionRepository::revoke(&mut db, scope, "standalone-sender", chrono::Utc::now())
+            .unwrap()
+    );
+    expect_revoked(&mut send_socket, &send_wire, Duration::from_secs(35)).await;
     drop((send_socket, resumed_socket));
     left.stop().await;
     auth.process.kill().await.unwrap();
     println!("STANDALONE_AUTH_REDIS_WSS_DELIVERY_PASS live=1 caught_up=5");
+    println!("STANDALONE_PLATFORM_REVOCATION_PASS redis=1 sweep=1");
+}
+
+/// Activates the production receipt publisher using the restricted fixture login.
+async fn attach_revocation_worker(
+    url: &str,
+    cache: CacheClient,
+) -> (OAuthRevocationWorker, WorkerCtx) {
+    let worker =
+        OAuthRevocationWorker::new(Arc::new(SystemClock)).with_notifications(url.to_owned(), cache);
+    let pool = Pool::builder()
+        .max_size(2)
+        .build(ConnectionManager::new(url.to_owned()))
+        .unwrap();
+    let holder = "standalone-im-revocation";
+    let fencing = lease::acquire(
+        &mut pool.get().unwrap(),
+        worker.name(),
+        holder,
+        Duration::from_secs(30),
+    )
+    .unwrap()
+    .unwrap();
+    let context = WorkerCtx {
+        pool,
+        name: worker.name(),
+        domain: worker.domain(),
+        holder: holder.into(),
+        fencing,
+        cancel: tokio_util::sync::CancellationToken::new(),
+    };
+    assert_eq!(worker.tick(&context).await.unwrap(), 0);
+    (worker, context)
+}
+
+/// Requires the encrypted terminal state to precede the WebSocket policy close.
+async fn expect_revoked<S, E>(socket: &mut S, session: &SessionHandle, deadline: Duration)
+where
+    S: Stream<Item = Result<awc::ws::Frame, E>> + Unpin,
+    E: std::fmt::Debug,
+{
+    use futures_util::StreamExt;
+    let confirmed = tokio::time::timeout(deadline, async {
+        let mut revoked = false;
+        while let Some(frame) = socket.next().await {
+            match frame.unwrap() {
+                awc::ws::Frame::Binary(frame) => {
+                    for message in session.open(&frame).unwrap().messages {
+                        if let Some((session_state::REVOKED, state)) =
+                            im_protocol::wire2::auth::decode_session_state(&message)
+                        {
+                            assert_eq!(state.reason.unwrap().safe_message, "SESSION_REVOKED");
+                            revoked = true;
+                        }
+                    }
+                }
+                awc::ws::Frame::Close(reason) => {
+                    assert_eq!(reason.unwrap().code, awc::ws::CloseCode::Policy);
+                    return revoked;
+                }
+                _ => {}
+            }
+        }
+        false
+    })
+    .await;
+    assert_eq!(
+        confirmed.ok(),
+        Some(true),
+        "online connection did not receive REVOKED followed by policy close"
+    );
 }

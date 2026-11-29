@@ -2,9 +2,13 @@
 
 use super::actor::{Wire2SocketOutput, Wire2WebSocket, Wire2WebSocketHost, Wire2WebSocketLink};
 use super::keyset::serve_current_key_set;
+#[cfg(feature = "postgres")]
+use super::platform_revocation::{PlatformRevocations, PlatformSocket, PlatformSockets};
 use super::registry::{self, Wire2Socket, Wire2SocketBinding};
 use super::SocketCleanup;
 use crate::protocol::connection::{Wire2ConnectionHost, Wire2TransportEvent};
+#[cfg(feature = "postgres")]
+use crate::protocol::platform_auth::PlatformSessionAuthenticator;
 use crate::protocol::rpc::Wire2RpcDispatcher;
 use actix::Recipient;
 use actix_web::{web, Error, HttpRequest, HttpResponse};
@@ -60,6 +64,8 @@ pub struct Wire2WebSocketGateway<S: ServerStorage + 'static> {
     signed_keyset: Option<String>,
     #[cfg(feature = "postgres")]
     envelope_pool: Option<crate::envelope::rpc::PgPool>,
+    #[cfg(feature = "postgres")]
+    platform_sockets: Arc<PlatformSockets>,
 }
 
 impl<S: ServerStorage + 'static> Wire2WebSocketGateway<S> {
@@ -78,6 +84,8 @@ impl<S: ServerStorage + 'static> Wire2WebSocketGateway<S> {
             signed_keyset: None,
             #[cfg(feature = "postgres")]
             envelope_pool: None,
+            #[cfg(feature = "postgres")]
+            platform_sockets: Arc::new(PlatformSockets::default()),
         }
     }
 
@@ -125,6 +133,22 @@ impl<S: ServerStorage + 'static> Wire2WebSocketGateway<S> {
         &self.server
     }
 
+    /// Starts online checks for a platform-credentials-only gateway. Hold the result while serving.
+    #[cfg(feature = "postgres")]
+    pub fn start_platform_revocations(
+        &self,
+        authority: PlatformSessionAuthenticator,
+        #[cfg(feature = "redis-cache")] cache: Option<mp_infra::cache::CacheClient>,
+    ) -> PlatformRevocations {
+        PlatformRevocations::start(
+            self.platform_sockets.clone(),
+            authority,
+            None,
+            #[cfg(feature = "redis-cache")]
+            cache,
+        )
+    }
+
     /// Waits for detached sockets after stopping the HTTP listener.
     pub async fn drain(&self, timeout: Duration) -> bool {
         self.cleanup.drain(timeout).await
@@ -135,6 +159,21 @@ impl<S: ServerStorage + 'static> Wire2WebSocketGateway<S> {
 impl<S: ServerStorage + 'static> Wire2WebSocketHost for Wire2WebSocketGateway<S> {
     fn cleanup(&self) -> &SocketCleanup {
         &self.cleanup
+    }
+
+    #[cfg(feature = "postgres")]
+    fn started(&self, link: &Wire2WebSocketLink, outbound: &mpsc::UnboundedSender<Vec<u8>>) {
+        if self.config.platform_credentials_only {
+            self.platform_sockets.lock().insert(
+                link.connection_id.clone(),
+                PlatformSocket::new(link, outbound),
+            );
+        }
+    }
+
+    #[cfg(feature = "postgres")]
+    fn stopping(&self, link: &Wire2WebSocketLink) {
+        self.platform_sockets.lock().remove(&link.connection_id);
     }
 
     async fn input(

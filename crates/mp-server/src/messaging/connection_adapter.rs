@@ -36,6 +36,8 @@ use mp_im::protocol::rpc::{Wire2RpcDispatcher, Wire2RpcObserver};
 use mp_im::protocol::websocket::actor::{
     Wire2SocketMetric, Wire2SocketOutput, Wire2WebSocket, Wire2WebSocketHost, Wire2WebSocketLink,
 };
+#[cfg(feature = "diesel-backend")]
+use mp_im::protocol::websocket::platform_revocation::PlatformSocket;
 use mp_im::protocol::websocket::registry::{self, Wire2Socket, Wire2SocketBinding};
 pub use mp_im::protocol::websocket::ConnectionMetadata;
 use mp_im::protocol::websocket::SocketCleanup;
@@ -147,42 +149,6 @@ impl Default for ConnectionAdapterConfig {
     }
 }
 
-/// Weak control handle for an online socket, owned by the gateway's revocation sweep.
-#[cfg(feature = "diesel-backend")]
-#[derive(Clone)]
-pub(super) struct PlatformSocket {
-    link: std::sync::Weak<TokioMutex<Wire2Socket>>,
-    outbound: mpsc::WeakUnboundedSender<Vec<u8>>,
-}
-
-#[cfg(feature = "diesel-backend")]
-impl PlatformSocket {
-    /// Snapshots the latest platform identity with a bounded wait for an in-flight record.
-    pub(super) async fn identity(&self) -> Option<AuthenticatedIdentity> {
-        let link = self.link.upgrade()?;
-        let link = tokio::time::timeout(std::time::Duration::from_secs(1), link.lock())
-            .await
-            .ok()?;
-        link.channel
-            .identity()
-            .cloned()
-            .filter(|identity| identity.platform_binding.is_some())
-    }
-
-    /// Queues the terminal SESSION and close in nonce order if the checked identity is still bound.
-    pub(super) async fn revoke(&self, expected: &AuthenticatedIdentity) -> bool {
-        let (Some(link), Some(outbound)) = (self.link.upgrade(), self.outbound.upgrade()) else {
-            return false;
-        };
-        let Ok(mut link) =
-            tokio::time::timeout(std::time::Duration::from_secs(1), link.lock()).await
-        else {
-            return false;
-        };
-        link.channel.revoke(expected, &outbound).await
-    }
-}
-
 /// Compatibility actor for the existing platform routes and administrative messages.
 pub struct WsConnectionHandler {
     transport: Wire2WebSocket<PlatformWebSocketHost>,
@@ -261,10 +227,7 @@ impl Wire2WebSocketHost for PlatformWebSocketHost {
         if self.protocol_server.requires_platform_wire2_credentials() {
             self.protocol_server.track_platform_socket(
                 link.connection_id.clone(),
-                PlatformSocket {
-                    link: Arc::downgrade(&link.state),
-                    outbound: outbound.downgrade(),
-                },
+                PlatformSocket::new(link, outbound),
             );
         }
     }

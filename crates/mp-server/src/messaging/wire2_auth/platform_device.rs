@@ -35,12 +35,9 @@ impl PlatformSessionAuthenticator {
         self.0.with_application_policy(policy)
     }
 
-    /// Returns the positions of detached or revoked accounts in this batch.
-    pub(in crate::messaging) async fn inactive_online_positions(
-        &self,
-        identities: Vec<AuthenticatedIdentity>,
-    ) -> Result<Vec<usize>, Status> {
-        self.0.inactive_online_positions(identities).await
+    /// Shares the verifier with the online authorization sweep.
+    pub(in crate::messaging) fn shared(&self) -> SharedAuthenticator {
+        self.0.clone()
     }
 
     /// Rechecks the scope used by a host RPC against the current platform authority.
