@@ -7,6 +7,7 @@ use diesel::r2d2::{ConnectionManager as DieselConnectionManager, CustomizeConnec
 use diesel::sql_types::{Nullable, Timestamptz, Uuid as SqlUuid};
 use diesel::{Connection as _, PgConnection, QueryableByName, RunQueryDsl};
 use im_protocol::protocol::ApiInvokeModeValue;
+use im_protocol::wire2::channel::now_us;
 use im_protocol::wire2::control::MESSAGE_ENVELOPE_V2;
 use im_protocol::wire2::{session::DefaultAcceptPolicy, ClientEndpoint};
 

@@ -22,17 +22,19 @@ use tokio::sync::{mpsc, Mutex as TokioMutex, RwLock as TokioRwLock};
 use tracing::{debug, error, info, warn};
 use uuid::Uuid;
 
-use im_protocol::protocol::ApiMethodId;
 use im_protocol::server::session_auth::{AuthenticatedIdentity, Wire2SessionAuth};
 use im_protocol::wire2::channel::SealingConnection;
 use im_protocol::wire2::resume::ResumeGate;
-use im_protocol::wire2::{uk, Fields, ServerEndpoint, SessionHandle, TransportKind, WireMessage};
+#[cfg(test)]
+use im_protocol::wire2::{uk, Fields};
+use im_protocol::wire2::{ServerEndpoint, SessionHandle, TransportKind, WireMessage};
 use im_protocol::{transport::Connection, ProtocolError, ProtocolResult};
 #[cfg(feature = "diesel-backend")]
 use mp_im::protocol::connection::CLOSE_AFTER_PLATFORM_REVOCATION;
 use mp_im::protocol::connection::{
     Wire2Connection, Wire2ConnectionHost, Wire2TransportEvent, CLOSE_AFTER_CREDENTIAL_REJECTION,
 };
+use mp_im::protocol::rpc::{Wire2RpcDispatcher, Wire2RpcObserver};
 use mp_im::protocol::websocket::{SocketLifetime, WsOutboundConnection};
 
 #[cfg(test)]
@@ -184,29 +186,6 @@ pub struct ConnectionMetadata {
 
 const CLIENT_SESSION_ID: i64 = 1;
 const AUTHENTICATED_FALLBACK_DEVICE_ID: i64 = 1;
-
-/// Mirrors the selected role and observes a main-connection transition on the verified registry entry.
-async fn sync_connection_role_from_protocol(
-    cx: &Wire2Ctx<'_>,
-    _previous_role: Option<im_protocol::server::ConnectionRole>,
-    context: &im_protocol::server::ConnectionContext,
-) {
-    cx.connection_manager
-        .mark_connection_role(cx.connection_id, context.role.into());
-    #[cfg(all(feature = "im", feature = "diesel-backend"))]
-    if _previous_role == Some(im_protocol::server::ConnectionRole::Pending)
-        && context.role == im_protocol::server::ConnectionRole::Normal
-    {
-        if let Some(scope) = super::wire2_auth::envelope_scope_of_connection(context) {
-            cx.protocol_server
-                .observe_envelope_activity(
-                    scope,
-                    super::protocol_server::EnvelopeActivityObservation::SelectedMain,
-                )
-                .await;
-        }
-    }
-}
 
 /// Wire2 channel and the platform sink attached to its verified identity.
 #[derive(Default)]
@@ -856,14 +835,6 @@ enum CloseAfterProtocolResponse {
     PlatformRevoked,
 }
 
-/// Whether a logout request succeeded (the socket is closed after the response is written).
-fn is_successful_logout_api_response(
-    response: &im_protocol::protocol::ApiResponse,
-    request_id: i64,
-) -> bool {
-    response.request_id == request_id && response.success
-}
-
 /// Outcome of a wire2 credential check on this socket (connection metrics).
 #[derive(actix::Message)]
 #[rtype(result = "()")]
@@ -908,23 +879,6 @@ impl Handler<Wire2Close> for WsConnectionHandler {
         self.record_ws_connection_close("protocol_error");
         ctx.stop();
     }
-}
-
-/// Seal one message with the connection session and enqueue its frames (under the session send lock so that
-/// frame order on the socket equals nonce order).
-async fn seal_and_enqueue(
-    session: &SessionHandle,
-    tx: &mpsc::UnboundedSender<Vec<u8>>,
-    message: &WireMessage,
-    allow_compression: bool,
-) -> ProtocolResult<()> {
-    let _order = session.send_lock.lock().await;
-    for frame in session.seal_with(message, allow_compression)? {
-        tx.send(frame).map_err(|_| {
-            ProtocolError::InternalError("websocket outbound channel closed".to_string())
-        })?;
-    }
-    Ok(())
 }
 
 /// Connects the shared Wire2 state machine to the platform connection registry and RPC handlers.
@@ -988,7 +942,14 @@ impl Wire2ConnectionHost for Wire2Ctx<'_> {
         session: &SessionHandle,
         identity: Option<&AuthenticatedIdentity>,
     ) {
-        handle_wire2_message(message, session, identity, self).await;
+        let runtime_ids = self.metadata.read().await.protocol_runtime_ids();
+        Wire2RpcDispatcher::new(
+            self.protocol_server.message_server(),
+            self.connection_id,
+            self.tx,
+        )
+        .dispatch(message, session, identity, runtime_ids, self)
+        .await;
     }
 
     fn notify(&self, event: Wire2TransportEvent) {
@@ -1000,6 +961,43 @@ impl Wire2ConnectionHost for Wire2Ctx<'_> {
             Wire2TransportEvent::Authentication { authenticated } => {
                 self.addr.do_send(Wire2AuthOutcome { authenticated })
             }
+        }
+    }
+}
+
+#[async_trait]
+impl Wire2RpcObserver for Wire2Ctx<'_> {
+    async fn role_selected(
+        &self,
+        _previous: Option<im_protocol::server::ConnectionRole>,
+        context: &im_protocol::server::ConnectionContext,
+    ) {
+        self.connection_manager
+            .mark_connection_role(self.connection_id, context.role.into());
+        #[cfg(feature = "diesel-backend")]
+        if _previous == Some(im_protocol::server::ConnectionRole::Pending)
+            && context.role == im_protocol::server::ConnectionRole::Normal
+        {
+            if let Some(scope) = super::wire2_auth::envelope_scope_of_connection(context) {
+                self.protocol_server
+                    .observe_envelope_activity(
+                        scope,
+                        super::protocol_server::EnvelopeActivityObservation::SelectedMain,
+                    )
+                    .await;
+            }
+        }
+    }
+
+    #[cfg(feature = "diesel-backend")]
+    async fn sync_response_enqueued(&self, context: &im_protocol::server::ConnectionContext) {
+        if let Some(scope) = super::wire2_auth::envelope_scope_of_connection(context) {
+            self.protocol_server
+                .observe_envelope_activity(
+                    scope,
+                    super::protocol_server::EnvelopeActivityObservation::SyncResponseEnqueued,
+                )
+                .await;
         }
     }
 }
@@ -1122,245 +1120,6 @@ async fn handle_wire2_binary(
         push_registered,
     };
     channel.receive(connection_id, bin, tx, &mut ctx).await;
-}
-
-/// Dispatch one application message of an established wire2 session (unary Uk request or server stream).
-async fn handle_wire2_message(
-    message: WireMessage,
-    session: &SessionHandle,
-    identity: Option<&AuthenticatedIdentity>,
-    cx: &Wire2Ctx<'_>,
-) {
-    let connection_id = cx.connection_id;
-    let Fields::Request {
-        request_id: wire_request_id,
-        method_id,
-        ..
-    } = message.fields
-    else {
-        debug!(
-            "wire2 message ignored: connection_id={} kind={}",
-            connection_id,
-            message.kind().name()
-        );
-        return;
-    };
-    let api_request = match uk::decode_request(&message) {
-        Ok((_, request)) => request,
-        Err(error) => {
-            let reply = im_protocol::wire2::session::request_error(
-                wire_request_id,
-                method_id,
-                error.reason,
-                0,
-            );
-            if let Err(e) = seal_and_enqueue(session, cx.tx, &reply, false).await {
-                warn!(
-                    "wire2 ERROR not sent: connection_id={} {}",
-                    connection_id, e
-                );
-            }
-            return;
-        }
-    };
-    let (device_id, session_id) = cx.metadata.read().await.protocol_runtime_ids();
-    info!(
-        "ws wire2 request: connection_id={} method_id={} device_id={} session_id={}",
-        connection_id, api_request.method_id, device_id, session_id
-    );
-    let (streaming, previous_role) = {
-        let server = cx.protocol_server.message_server().read().await;
-        // The wire2 link lock serializes RPC admissions on this connection.
-        let previous_role = if cfg!(all(feature = "im", feature = "diesel-backend"))
-            && session.has_capability(im_protocol::wire2::control::MESSAGE_ENVELOPE_V2)
-        {
-            server.online_registry().connection_role(connection_id)
-        } else {
-            None
-        };
-        (
-            server
-                .rpc_server()
-                .has_stream_handler(api_request.method_id),
-            previous_role,
-        )
-    };
-    if streaming {
-        serve_wire2_stream(
-            wire_request_id,
-            api_request,
-            device_id,
-            session_id,
-            session,
-            cx,
-            previous_role,
-        )
-        .await;
-        return;
-    }
-    let logout_request_id = (api_request.method_id == ApiMethodId::ApiAuthLogout as i32
-        || api_request.method_id == ApiMethodId::ApiUkAuthLogout as i32)
-        .then_some(api_request.request_id);
-    let response = {
-        let server = cx.protocol_server.message_server().read().await;
-        server
-            .dispatch_identified_request(
-                connection_id,
-                device_id,
-                session_id,
-                identity.filter(|identity| identity.platform_binding.is_some()),
-                api_request.clone(),
-            )
-            .await
-    };
-    let protocol_context = {
-        let server = cx.protocol_server.message_server().read().await;
-        server
-            .online_registry()
-            .get_connection_context(connection_id)
-    };
-    if let Some(context) = &protocol_context {
-        sync_connection_role_from_protocol(cx, previous_role, context).await;
-    }
-    let reply = uk::response_message(wire_request_id, api_request.method_id, &response);
-    if let Err(error) = seal_and_enqueue(
-        session,
-        cx.tx,
-        &reply,
-        uk::method_allows_compression(api_request.method_id),
-    )
-    .await
-    {
-        warn!(
-            "wire2 RESPONSE not sent: connection_id={} {}",
-            connection_id, error
-        );
-        return;
-    }
-    if let Some(context) = protocol_context
-        .filter(|context| context.device_id == device_id && context.session_id == session_id)
-    {
-        context.record_enqueued_inbox_response(&api_request, &response);
-        #[cfg(all(feature = "im", feature = "diesel-backend"))]
-        if response.success && api_request.method_id == ApiMethodId::ApiUpdatesGetstate as i32 {
-            if let Some(scope) = super::wire2_auth::envelope_scope_of_connection(&context) {
-                cx.protocol_server
-                    .observe_envelope_activity(
-                        scope,
-                        super::protocol_server::EnvelopeActivityObservation::SyncResponseEnqueued,
-                    )
-                    .await;
-            }
-        }
-    }
-    if logout_request_id
-        .is_some_and(|request_id| is_successful_logout_api_response(&response, request_id))
-    {
-        // close after the response frames already queued (empty frame = sentinel)
-        let _ = cx.tx.send(Vec::new());
-    }
-}
-
-/// Serve a server-stream method: RESPONSE per item, END_STREAM last, pumped by a detached task so that the
-/// connection keeps reading (CANCEL, PING, other requests) while the stream runs.
-async fn serve_wire2_stream(
-    wire_request_id: u64,
-    api_request: im_protocol::protocol::ApiRequest,
-    device_id: i64,
-    session_id: i64,
-    session: &SessionHandle,
-    cx: &Wire2Ctx<'_>,
-    previous_role: Option<im_protocol::server::ConnectionRole>,
-) {
-    use futures_util::StreamExt;
-    let (opened, context) = {
-        let server = cx.protocol_server.message_server().read().await;
-        let opened = server.open_connection_stream(
-            cx.connection_id,
-            device_id,
-            session_id,
-            None,
-            &api_request,
-        );
-        let context = server
-            .online_registry()
-            .get_connection_context(cx.connection_id);
-        (opened, context)
-    };
-    if let Some(context) = &context {
-        sync_connection_role_from_protocol(cx, previous_role, context).await;
-    }
-    let (mut stream, app_id) = match opened {
-        Ok(opened) => opened,
-        Err(refused) => {
-            let reply = uk::response_message(wire_request_id, api_request.method_id, &refused);
-            if let Err(e) = seal_and_enqueue(session, cx.tx, &reply, false).await {
-                warn!(
-                    "wire2 stream refusal not sent: connection_id={} {}",
-                    cx.connection_id, e
-                );
-            }
-            return;
-        }
-    };
-    if let Err(error) = session.session.lock().begin_stream(wire_request_id) {
-        warn!(
-            "wire2 stream not started: connection_id={} {}",
-            cx.connection_id, error
-        );
-        return;
-    }
-    info!(
-        "wire2 stream opened: connection_id={} method_id={}",
-        cx.connection_id, api_request.method_id
-    );
-    let session = session.clone();
-    let tx = cx.tx.clone();
-    let connection_id = cx.connection_id.to_string();
-    tokio::spawn(async move {
-        let compress = uk::method_allows_compression(api_request.method_id);
-        let mut failure = None;
-        let mut items = 0usize;
-        while let Some(item) = stream.next().await {
-            match item {
-                Ok(data) => {
-                    let response = im_protocol::server::stream_rpc::stream_item_response(
-                        &api_request,
-                        app_id,
-                        data,
-                    );
-                    let reply =
-                        uk::response_message(wire_request_id, api_request.method_id, &response);
-                    if let Err(e) = seal_and_enqueue(&session, &tx, &reply, compress).await {
-                        debug!(
-                            "wire2 stream ended by transport: connection_id={} {}",
-                            connection_id, e
-                        );
-                        return;
-                    }
-                    items += 1;
-                }
-                Err(e) => {
-                    failure = Some((e.error_code(), e.to_string()));
-                    break;
-                }
-            }
-        }
-        let end =
-            im_protocol::server::stream_rpc::stream_end_response(&api_request, app_id, failure);
-        let mut reply = uk::response_message(wire_request_id, api_request.method_id, &end);
-        reply.end_stream = true;
-        if let Err(e) = seal_and_enqueue(&session, &tx, &reply, false).await {
-            debug!(
-                "wire2 END_STREAM not sent: connection_id={} {}",
-                connection_id, e
-            );
-        }
-        debug!(
-            "wire2 stream closed: connection_id={} items={}",
-            connection_id, items
-        );
-    });
 }
 
 impl Handler<ProtocolMessage> for WsConnectionHandler {
