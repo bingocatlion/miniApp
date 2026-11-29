@@ -151,6 +151,13 @@ await manager.ready;
 final runningTransfers = await manager.listTransferTasks();
 ```
 
+Queue submissions resolve with persisted task snapshots.
+
+```dart
+final upload = await manager.enqueueUploadFile(bytes, filename);
+final download = await manager.enqueueDownloadFileToPath(fileId, localPath);
+```
+
 ### 3. Memory Management
 
 Automatic memory management with proper cleanup:

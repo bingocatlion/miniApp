@@ -544,23 +544,10 @@ class FileClient {
   }) async {
     final client = nativePtr;
     final fileId = await awaitNativeString(_bindings, (callback) {
-      return _submitFileString(filename, (filenamePtr) {
-        final dataPtr =
-            fileData.isEmpty ? ffi.nullptr : malloc<ffi.Uint8>(fileData.length);
-        try {
-          if (dataPtr != ffi.nullptr) {
-            dataPtr.asTypedList(fileData.length).setAll(0, fileData);
-          }
-          return _bindings.mp_sdk_ffi_file_client_upload_with_progress_async(
-            client,
-            dataPtr,
-            fileData.length,
-            filenamePtr,
-            callback,
-          );
-        } finally {
-          if (dataPtr != ffi.nullptr) malloc.free(dataPtr);
-        }
+      return _submitFileBuffer(fileData, filename, (data, length, filenamePtr) {
+        return _bindings.mp_sdk_ffi_file_client_upload_with_progress_async(
+          client, data, length, filenamePtr, callback,
+        );
       });
     }, _checkError);
     if (fileId == null) {
@@ -707,42 +694,25 @@ class FileManager {
     _checkFileError(errorCode, 'file management', detail);
   }
 
+  /// Starts a managed upload and waits for its file ID.
   Future<String> uploadLargeFile(
     Uint8List fileData,
     String filename, {
     ProgressCallback? progressCallback,
   }) async {
-    _checkDisposed();
-    final filenamePtr = filename.toNativeUtf8();
-    final resultPtr = malloc<ffi.Pointer<ffi.Char>>();
-    final dataPtr = malloc<ffi.Uint8>(fileData.length);
-    dataPtr.asTypedList(fileData.length).setAll(0, fileData);
-
-    try {
-      if (_nativePtr == null) await ready;
-      final result = _bindings.mp_sdk_ffi_file_manager_upload_large_file(
-        nativePtr,
-        dataPtr,
-        fileData.length,
-        filenamePtr.cast(),
-        resultPtr,
-      );
-      _checkError(result);
-      final fileIdPtr = resultPtr.value;
-      if (fileIdPtr == ffi.nullptr) {
-        throw FileOperationError(
-            'Large file upload failed - no file ID returned');
-      }
-      try {
-        return fileIdPtr.cast<Utf8>().toDartString();
-      } finally {
-        _bindings.mp_sdk_ffi_free_string(fileIdPtr);
-      }
-    } finally {
-      malloc.free(filenamePtr);
-      malloc.free(dataPtr);
-      malloc.free(resultPtr);
+    final data = _snapshotForInitialization(fileData);
+    final fileId = await _nativeStringRequest(
+      (manager, callback) => _submitFileBuffer(data, filename,
+          (dataPtr, length, filenamePtr) {
+        return _bindings.mp_sdk_ffi_file_manager_upload_large_file_async(
+          manager, dataPtr, length, filenamePtr, callback,
+        );
+      }),
+    );
+    if (fileId == null) {
+      throw FileOperationError('Large file upload failed - no file ID returned');
     }
+    return fileId;
   }
 
   Future<String> uploadFile(
@@ -789,71 +759,47 @@ class FileManager {
     }
   }
 
+  /// Downloads into Dart-owned memory and reports final transfer progress.
   Future<Uint8List> downloadFile(
     String fileId, {
     ProgressCallback? progressCallback,
     ProgressInfoCallback? onProgress,
   }) async {
-    _checkDisposed();
-    final fileIdPtr = fileId.toNativeUtf8();
-    final resultPtr = malloc<ffi.Pointer<ffi.Uint8>>();
-    final resultLenPtr = malloc<ffi.Size>();
-
-    try {
-      if (_nativePtr == null) await ready;
-      final result = _bindings.mp_sdk_ffi_file_manager_download_file(
-        nativePtr,
-        fileIdPtr.cast(),
-        resultPtr,
-        resultLenPtr,
-      );
-      _checkError(result);
-      final dataPtr = resultPtr.value;
-      final dataLen = resultLenPtr.value;
-      if (dataPtr == ffi.nullptr || dataLen == 0) {
-        throw FileOperationError('File download failed - no data returned');
-      }
-      progressCallback?.call(dataLen, dataLen);
-      onProgress?.call(ProgressInfo(current: dataLen, total: dataLen));
-      try {
-        return Uint8List.fromList(dataPtr.asTypedList(dataLen));
-      } finally {
-        _bindings.mp_sdk_ffi_free_bytes(dataPtr);
-      }
-    } finally {
-      malloc.free(fileIdPtr);
-      malloc.free(resultPtr);
-      malloc.free(resultLenPtr);
+    if (_nativePtr == null) await ready;
+    final manager = nativePtr;
+    final bytes = await awaitNativeBytes(
+      _bindings,
+      (callback) => _submitFileString(
+        fileId,
+        (fileIdPtr) => _bindings.mp_sdk_ffi_file_manager_download_file_async(
+          manager, fileIdPtr, callback,
+        ),
+      ),
+      _checkError,
+    );
+    if (bytes == null) {
+      throw FileOperationError('File download failed - no data returned');
     }
+    progressCallback?.call(bytes.length, bytes.length);
+    onProgress?.call(ProgressInfo(current: bytes.length, total: bytes.length));
+    return bytes;
   }
 
+  /// Persists an upload and returns the native task snapshot.
   Future<FileTransferTask> enqueueUploadFile(
     Uint8List fileData,
     String filename,
   ) async {
-    _checkDisposed();
-    final filenamePtr = filename.toNativeUtf8();
-    final resultPtr = malloc<ffi.Pointer<ffi.Char>>();
-    final dataPtr = malloc<ffi.Uint8>(fileData.length);
-    dataPtr.asTypedList(fileData.length).setAll(0, fileData);
-
-    try {
-      if (_nativePtr == null) await ready;
-      final result =
-          _bindings.mp_sdk_ffi_file_manager_enqueue_upload_file_json(
-        nativePtr,
-        dataPtr,
-        fileData.length,
-        filenamePtr.cast(),
-        resultPtr,
-      );
-      _checkError(result);
-      return _readTransferTask(resultPtr.value);
-    } finally {
-      malloc.free(filenamePtr);
-      malloc.free(dataPtr);
-      malloc.free(resultPtr);
-    }
+    final data = _snapshotForInitialization(fileData);
+    final task = await _nativeStringRequest(
+      (manager, callback) => _submitFileBuffer(data, filename,
+          (dataPtr, length, filenamePtr) {
+        return _bindings.mp_sdk_ffi_file_manager_enqueue_upload_file_json_async(
+          manager, dataPtr, length, filenamePtr, callback,
+        );
+      }),
+    );
+    return _decodeTransferTask(task);
   }
 
   Future<String> prepareLocalFileFromBytesJson(
@@ -944,52 +890,38 @@ class FileManager {
     }
   }
 
+  /// Persists a cache download and returns its task snapshot.
   Future<FileTransferTask> enqueueDownloadFile(String fileId) async {
-    _checkDisposed();
-    final fileIdPtr = fileId.toNativeUtf8();
-    final resultPtr = malloc<ffi.Pointer<ffi.Char>>();
-
-    try {
-      if (_nativePtr == null) await ready;
-      final result =
-          _bindings.mp_sdk_ffi_file_manager_enqueue_download_file_json(
-        nativePtr,
-        fileIdPtr.cast(),
-        resultPtr,
-      );
-      _checkError(result);
-      return _readTransferTask(resultPtr.value);
-    } finally {
-      malloc.free(fileIdPtr);
-      malloc.free(resultPtr);
-    }
+    final task = await _nativeStringRequest(
+      (manager, callback) => _submitFileString(
+        fileId,
+        (fileIdPtr) =>
+            _bindings.mp_sdk_ffi_file_manager_enqueue_download_file_json_async(
+          manager, fileIdPtr, callback,
+        ),
+      ),
+    );
+    return _decodeTransferTask(task);
   }
 
+  /// Persists a download with a local file destination.
   Future<FileTransferTask> enqueueDownloadFileToPath(
     String fileId,
     String localPath,
   ) async {
-    _checkDisposed();
-    final fileIdPtr = fileId.toNativeUtf8();
-    final localPathPtr = localPath.toNativeUtf8();
-    final resultPtr = malloc<ffi.Pointer<ffi.Char>>();
-
-    try {
-      if (_nativePtr == null) await ready;
-      final result = _bindings
-          .mp_sdk_ffi_file_manager_enqueue_download_file_to_path_json(
-        nativePtr,
-        fileIdPtr.cast(),
-        localPathPtr.cast(),
-        resultPtr,
-      );
-      _checkError(result);
-      return _readTransferTask(resultPtr.value);
-    } finally {
-      malloc.free(fileIdPtr);
-      malloc.free(localPathPtr);
-      malloc.free(resultPtr);
-    }
+    final task = await _nativeStringRequest(
+      (manager, callback) => _submitFileString(
+        fileId,
+        (fileIdPtr) => _submitFileString(
+          localPath,
+          (localPathPtr) => _bindings
+              .mp_sdk_ffi_file_manager_enqueue_download_file_to_path_json_async(
+            manager, fileIdPtr, localPathPtr, callback,
+          ),
+        ),
+      ),
+    );
+    return _decodeTransferTask(task);
   }
 
   Future<void> pauseTransfer(String taskId) => _taskCommand(
@@ -1587,17 +1519,35 @@ class FileManager {
     }
   }
 
-  FileTransferTask _readTransferTask(ffi.Pointer<ffi.Char> ptr) {
-    if (ptr == ffi.nullptr) {
+  /// Keeps mutable input stable when the native handle is still opening.
+  Uint8List _snapshotForInitialization(Uint8List data) =>
+      _nativePtr == null ? Uint8List.fromList(data) : data;
+
+  /// Submits a native completion after ensuring the manager is open.
+  Future<String?> _nativeStringRequest(
+    int Function(ffi.Pointer<ffi_bindings.FileManager>,
+            ffi_bindings.StringResultCallbackPointer)
+        submit,
+  ) async {
+    if (_nativePtr == null) await ready;
+    final manager = nativePtr;
+    return awaitNativeString(
+      _bindings, (callback) => submit(manager, callback), _checkError,
+    );
+  }
+
+  /// Decodes and releases a synchronous task snapshot.
+  FileTransferTask _readTransferTask(ffi.Pointer<ffi.Char> ptr) =>
+      _decodeTransferTask(ptr == ffi.nullptr ? null : _readCString(ptr));
+
+  /// Decodes the task snapshot returned from native code.
+  static FileTransferTask _decodeTransferTask(String? task) {
+    if (task == null) {
       throw FileOperationError('File transfer task was not returned');
     }
-    try {
-      return FileTransferTask.fromJson(
-        jsonDecode(ptr.cast<Utf8>().toDartString()) as Map<String, dynamic>,
-      );
-    } finally {
-      _bindings.mp_sdk_ffi_free_string(ptr);
-    }
+    return FileTransferTask.fromJson(
+      jsonDecode(task) as Map<String, dynamic>,
+    );
   }
 
   Future<String> _stringCommand(
@@ -1716,6 +1666,25 @@ int _submitFileString(String value, int Function(ffi.Pointer<ffi.Char>) submit) 
   } finally {
     malloc.free(ptr);
   }
+}
+
+/// Holds an upload buffer only while the native bridge is copying it.
+int _submitFileBuffer(
+  Uint8List bytes,
+  String filename,
+  int Function(ffi.Pointer<ffi.Uint8>, int, ffi.Pointer<ffi.Char>) submit,
+) {
+  return _submitFileString(filename, (filenamePtr) {
+    final data = bytes.isEmpty ? ffi.nullptr : malloc<ffi.Uint8>(bytes.length);
+    try {
+      if (data != ffi.nullptr) {
+        data.asTypedList(bytes.length).setAll(0, bytes);
+      }
+      return submit(data, bytes.length, filenamePtr);
+    } finally {
+      if (data != ffi.nullptr) malloc.free(data);
+    }
+  });
 }
 
 /// Maps native file status and optional callback diagnostics to Dart errors.

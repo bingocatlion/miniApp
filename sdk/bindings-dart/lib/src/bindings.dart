@@ -641,82 +641,80 @@ class MpSdkBindings {
     'mp_sdk_ffi_file_manager_free',
   );
 
-  late final mp_sdk_ffi_file_manager_upload_large_file =
+  late final mp_sdk_ffi_file_manager_upload_large_file_async =
       _library.lookupFunction<
           ffi.Int32 Function(
             ffi.Pointer<FileManager>,
             ffi.Pointer<ffi.Uint8>,
             ffi.Size,
             ffi.Pointer<ffi.Char>,
-            ffi.Pointer<ffi.Pointer<ffi.Char>>,
+            StringResultCallbackPointer,
           ),
           int Function(
             ffi.Pointer<FileManager>,
             ffi.Pointer<ffi.Uint8>,
             int,
             ffi.Pointer<ffi.Char>,
-            ffi.Pointer<ffi.Pointer<ffi.Char>>,
-          )>('mp_sdk_ffi_file_manager_upload_large_file');
+            StringResultCallbackPointer,
+          )>('mp_sdk_ffi_file_manager_upload_large_file_async');
 
-  late final mp_sdk_ffi_file_manager_download_file =
+  late final mp_sdk_ffi_file_manager_download_file_async =
       _library.lookupFunction<
           ffi.Int32 Function(
             ffi.Pointer<FileManager>,
             ffi.Pointer<ffi.Char>,
-            ffi.Pointer<ffi.Pointer<ffi.Uint8>>,
-            ffi.Pointer<ffi.Size>,
+            BytesResultCallbackPointer,
           ),
           int Function(
             ffi.Pointer<FileManager>,
             ffi.Pointer<ffi.Char>,
-            ffi.Pointer<ffi.Pointer<ffi.Uint8>>,
-            ffi.Pointer<ffi.Size>,
-          )>('mp_sdk_ffi_file_manager_download_file');
+            BytesResultCallbackPointer,
+          )>('mp_sdk_ffi_file_manager_download_file_async');
 
-  late final mp_sdk_ffi_file_manager_enqueue_upload_file_json =
+  late final mp_sdk_ffi_file_manager_enqueue_upload_file_json_async =
       _library.lookupFunction<
           ffi.Int32 Function(
             ffi.Pointer<FileManager>,
             ffi.Pointer<ffi.Uint8>,
             ffi.Size,
             ffi.Pointer<ffi.Char>,
-            ffi.Pointer<ffi.Pointer<ffi.Char>>,
+            StringResultCallbackPointer,
           ),
           int Function(
             ffi.Pointer<FileManager>,
             ffi.Pointer<ffi.Uint8>,
             int,
             ffi.Pointer<ffi.Char>,
-            ffi.Pointer<ffi.Pointer<ffi.Char>>,
-          )>('mp_sdk_ffi_file_manager_enqueue_upload_file_json');
+            StringResultCallbackPointer,
+          )>('mp_sdk_ffi_file_manager_enqueue_upload_file_json_async');
 
-  late final mp_sdk_ffi_file_manager_enqueue_download_file_json =
+  late final mp_sdk_ffi_file_manager_enqueue_download_file_json_async =
       _library.lookupFunction<
           ffi.Int32 Function(
             ffi.Pointer<FileManager>,
             ffi.Pointer<ffi.Char>,
-            ffi.Pointer<ffi.Pointer<ffi.Char>>,
+            StringResultCallbackPointer,
           ),
           int Function(
             ffi.Pointer<FileManager>,
             ffi.Pointer<ffi.Char>,
-            ffi.Pointer<ffi.Pointer<ffi.Char>>,
-          )>('mp_sdk_ffi_file_manager_enqueue_download_file_json');
+            StringResultCallbackPointer,
+          )>('mp_sdk_ffi_file_manager_enqueue_download_file_json_async');
 
-  late final mp_sdk_ffi_file_manager_enqueue_download_file_to_path_json =
+  late final mp_sdk_ffi_file_manager_enqueue_download_file_to_path_json_async =
       _library.lookupFunction<
           ffi.Int32 Function(
             ffi.Pointer<FileManager>,
             ffi.Pointer<ffi.Char>,
             ffi.Pointer<ffi.Char>,
-            ffi.Pointer<ffi.Pointer<ffi.Char>>,
+            StringResultCallbackPointer,
           ),
           int Function(
             ffi.Pointer<FileManager>,
             ffi.Pointer<ffi.Char>,
             ffi.Pointer<ffi.Char>,
-            ffi.Pointer<ffi.Pointer<ffi.Char>>,
-          )>('mp_sdk_ffi_file_manager_enqueue_download_file_to_path_json');
+            StringResultCallbackPointer,
+          )>('mp_sdk_ffi_file_manager_enqueue_download_file_to_path_json_async');
 
   late final mp_sdk_ffi_file_manager_prepare_local_file_from_bytes_json =
       _library.lookupFunction<

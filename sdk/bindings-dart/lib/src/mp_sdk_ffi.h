@@ -119,14 +119,12 @@ SdkError mp_sdk_ffi_auth_manager_refresh_token_async(AuthManager* auth, MpSdkStr
 // File Manager functions
 SdkError mp_sdk_ffi_file_manager_new_async(FileClient* file_client, MpSdkHandleResultCallback callback);
 void mp_sdk_ffi_file_manager_free(FileManager* manager);
-SdkError mp_sdk_ffi_file_manager_upload_large_file(FileManager* manager, const uint8_t* file_data, size_t data_len, const char* filename, char** result);
-SdkError mp_sdk_ffi_file_manager_download_file(FileManager* manager, const char* file_id, uint8_t** result, size_t* result_len);
+SdkError mp_sdk_ffi_file_manager_upload_large_file_async(FileManager* manager, const uint8_t* file_data, size_t data_len, const char* filename, MpSdkStringResultCallback callback);
+SdkError mp_sdk_ffi_file_manager_download_file_async(FileManager* manager, const char* file_id, MpSdkBytesResultCallback callback);
 SdkError mp_sdk_ffi_file_manager_drain_file_runtime_diagnostics_json(FileManager* manager, char** result);
-SdkError mp_sdk_ffi_file_manager_enqueue_upload_file(FileManager* manager, const uint8_t* file_data, size_t data_len, const char* filename, char** task_id_result);
-SdkError mp_sdk_ffi_file_manager_enqueue_upload_file_json(FileManager* manager, const uint8_t* file_data, size_t data_len, const char* filename, char** task_json_result);
-SdkError mp_sdk_ffi_file_manager_enqueue_download_file(FileManager* manager, const char* file_id, char** task_id_result);
-SdkError mp_sdk_ffi_file_manager_enqueue_download_file_json(FileManager* manager, const char* file_id, char** task_json_result);
-SdkError mp_sdk_ffi_file_manager_enqueue_download_file_to_path_json(FileManager* manager, const char* file_id, const char* local_path, char** task_json_result);
+SdkError mp_sdk_ffi_file_manager_enqueue_upload_file_json_async(FileManager* manager, const uint8_t* file_data, size_t data_len, const char* filename, MpSdkStringResultCallback callback);
+SdkError mp_sdk_ffi_file_manager_enqueue_download_file_json_async(FileManager* manager, const char* file_id, MpSdkStringResultCallback callback);
+SdkError mp_sdk_ffi_file_manager_enqueue_download_file_to_path_json_async(FileManager* manager, const char* file_id, const char* local_path, MpSdkStringResultCallback callback);
 SdkError mp_sdk_ffi_file_manager_pause_transfer(FileManager* manager, const char* task_id);
 SdkError mp_sdk_ffi_file_manager_resume_transfer(FileManager* manager, const char* task_id);
 SdkError mp_sdk_ffi_file_manager_cancel_transfer(FileManager* manager, const char* task_id);

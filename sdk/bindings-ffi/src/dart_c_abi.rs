@@ -69,6 +69,17 @@ unsafe fn cstr_to_optional_string(ptr: *const c_char) -> Result<Option<String>, 
     cstr_to_string(ptr).map(Some)
 }
 
+/// Copies an input buffer before returning to the caller.
+unsafe fn copy_input_bytes(data: *const u8, len: usize) -> Result<Vec<u8>, i32> {
+    if len == 0 {
+        return Ok(Vec::new());
+    }
+    if data.is_null() || len > isize::MAX as usize {
+        return Err(SDK_ERROR_INVALID_INPUT);
+    }
+    Ok(slice::from_raw_parts(data, len).to_vec())
+}
+
 fn write_c_string(value: String, out: *mut *mut c_char) -> i32 {
     if out.is_null() {
         return SDK_ERROR_INVALID_INPUT;
@@ -752,16 +763,8 @@ pub unsafe extern "C" fn mp_sdk_ffi_client_kv_set_async(
     callback: Option<StringResultCallback>,
 ) -> i32 {
     clear_last_error();
-    if (value.is_null() && value_len != 0) || value_len > isize::MAX as usize {
+    let (Ok(key), Ok(value)) = (cstr_to_string(key), copy_input_bytes(value, value_len)) else {
         return SDK_ERROR_INVALID_INPUT;
-    }
-    let Ok(key) = cstr_to_string(key) else {
-        return SDK_ERROR_INVALID_INPUT;
-    };
-    let value = if value_len == 0 {
-        Vec::new()
-    } else {
-        slice::from_raw_parts(value, value_len).to_vec()
     };
     start_sdk_action(client, callback, |client| async move {
         client.kv_set(key, value).await.map(|_| None)
@@ -2149,13 +2152,8 @@ pub unsafe extern "C" fn mp_sdk_ffi_file_client_upload_with_progress_async(
     else {
         return SDK_ERROR_INVALID_INPUT;
     };
-    if (file_data.is_null() && data_len != 0) || data_len > isize::MAX as usize {
+    let Ok(data) = copy_input_bytes(file_data, data_len) else {
         return SDK_ERROR_INVALID_INPUT;
-    }
-    let data = if data_len == 0 {
-        Vec::new()
-    } else {
-        slice::from_raw_parts(file_data, data_len).to_vec()
     };
     let client = client.clone();
     let executor = client.executor().clone();
@@ -2278,127 +2276,126 @@ pub unsafe extern "C" fn mp_sdk_ffi_file_manager_free(manager: *mut FileManager)
     }
 }
 
+/// Keeps a manager alive while its accepted operation returns a text result.
+unsafe fn start_file_manager_action<F>(
+    manager: *mut FileManager,
+    callback: Option<StringResultCallback>,
+    action: impl FnOnce(Arc<FileManager>) -> F,
+) -> i32
+where
+    F: Future<Output = FfiResult<Option<String>>> + Send + 'static,
+{
+    clear_last_error();
+    let (Ok(manager), Some(callback)) = (file_manager_arc(manager), callback) else {
+        return SDK_ERROR_INVALID_INPUT;
+    };
+    spawn_string_action(manager.executor(), callback, action(manager.clone()));
+    SDK_ERROR_NONE
+}
+
+/// Submits a direct managed upload and reports the resulting file ID.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_file_manager_upload_large_file(
+pub unsafe extern "C" fn mp_sdk_ffi_file_manager_upload_large_file_async(
     manager: *mut FileManager,
     file_data: *const u8,
     data_len: usize,
     filename: *const c_char,
-    result: *mut *mut c_char,
+    callback: Option<StringResultCallback>,
 ) -> i32 {
-    if file_data.is_null() {
+    clear_last_error();
+    let (Ok(filename), Ok(data)) = (
+        cstr_to_string(filename),
+        copy_input_bytes(file_data, data_len),
+    ) else {
         return SDK_ERROR_INVALID_INPUT;
-    }
-    let manager = match file_manager_arc(manager) {
-        Ok(value) => value,
-        Err(code) => return code,
     };
-    let filename = match cstr_to_string(filename) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-    let data = slice::from_raw_parts(file_data, data_len).to_vec();
-
-    match futures::executor::block_on(manager.upload_large_file(data, filename, None)) {
-        Ok(file_id) => write_c_string(file_id, result),
-        Err(error) => map_error(error),
-    }
+    start_file_manager_action(manager, callback, |manager| async move {
+        manager
+            .upload_large_file(data, filename, None)
+            .await
+            .map(Some)
+    })
 }
 
+/// Downloads through the manager and transfers an owned result buffer.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_file_manager_download_file(
+pub unsafe extern "C" fn mp_sdk_ffi_file_manager_download_file_async(
     manager: *mut FileManager,
     file_id: *const c_char,
-    result: *mut *mut u8,
-    result_len: *mut usize,
+    callback: Option<BytesResultCallback>,
 ) -> i32 {
-    let manager = match file_manager_arc(manager) {
-        Ok(value) => value,
-        Err(code) => return code,
+    clear_last_error();
+    let (Ok(manager), Ok(file_id), Some(callback)) =
+        (file_manager_arc(manager), cstr_to_string(file_id), callback)
+    else {
+        return SDK_ERROR_INVALID_INPUT;
     };
-    let file_id = match cstr_to_string(file_id) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-
-    match futures::executor::block_on(manager.download_file(file_id, None)) {
-        Ok(bytes) => write_bytes(bytes, result, result_len),
-        Err(error) => map_error(error),
-    }
+    let manager = manager.clone();
+    let executor = manager.executor().clone();
+    spawn_bytes_action(&executor, callback, async move {
+        manager.download_file(file_id, None).await.map(Some)
+    });
+    SDK_ERROR_NONE
 }
 
+/// Persists a queued upload before returning its task snapshot.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_file_manager_enqueue_upload_file_json(
+pub unsafe extern "C" fn mp_sdk_ffi_file_manager_enqueue_upload_file_json_async(
     manager: *mut FileManager,
     file_data: *const u8,
     data_len: usize,
     filename: *const c_char,
-    task_json_result: *mut *mut c_char,
+    callback: Option<StringResultCallback>,
 ) -> i32 {
-    if file_data.is_null() {
+    clear_last_error();
+    let (Ok(filename), Ok(data)) = (
+        cstr_to_string(filename),
+        copy_input_bytes(file_data, data_len),
+    ) else {
         return SDK_ERROR_INVALID_INPUT;
-    }
-    let manager = match file_manager_arc(manager) {
-        Ok(value) => value,
-        Err(code) => return code,
     };
-    let filename = match cstr_to_string(filename) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-    let data = slice::from_raw_parts(file_data, data_len).to_vec();
-
-    match futures::executor::block_on(manager.enqueue_upload_file(data, filename)) {
-        Ok(task) => write_c_string(transfer_task_to_json(task), task_json_result),
-        Err(error) => map_error(error),
-    }
+    start_file_manager_action(manager, callback, |manager| async move {
+        let task = manager.enqueue_upload_file(data, filename).await?;
+        Ok(Some(transfer_task_to_json(task)))
+    })
 }
 
+/// Persists a queued download into the manager's cache.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_file_manager_enqueue_download_file_json(
+pub unsafe extern "C" fn mp_sdk_ffi_file_manager_enqueue_download_file_json_async(
     manager: *mut FileManager,
     file_id: *const c_char,
-    task_json_result: *mut *mut c_char,
+    callback: Option<StringResultCallback>,
 ) -> i32 {
-    let manager = match file_manager_arc(manager) {
-        Ok(value) => value,
-        Err(code) => return code,
+    clear_last_error();
+    let Ok(file_id) = cstr_to_string(file_id) else {
+        return SDK_ERROR_INVALID_INPUT;
     };
-    let file_id = match cstr_to_string(file_id) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-
-    match futures::executor::block_on(manager.enqueue_download_file(file_id)) {
-        Ok(task) => write_c_string(transfer_task_to_json(task), task_json_result),
-        Err(error) => map_error(error),
-    }
+    start_file_manager_action(manager, callback, |manager| async move {
+        let task = manager.enqueue_download_file(file_id).await?;
+        Ok(Some(transfer_task_to_json(task)))
+    })
 }
 
+/// Persists a queued download with an explicit local destination.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_file_manager_enqueue_download_file_to_path_json(
+pub unsafe extern "C" fn mp_sdk_ffi_file_manager_enqueue_download_file_to_path_json_async(
     manager: *mut FileManager,
     file_id: *const c_char,
     local_path: *const c_char,
-    task_json_result: *mut *mut c_char,
+    callback: Option<StringResultCallback>,
 ) -> i32 {
-    let manager = match file_manager_arc(manager) {
-        Ok(value) => value,
-        Err(code) => return code,
+    clear_last_error();
+    let (Ok(file_id), Ok(local_path)) = (cstr_to_string(file_id), cstr_to_string(local_path))
+    else {
+        return SDK_ERROR_INVALID_INPUT;
     };
-    let file_id = match cstr_to_string(file_id) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-    let local_path = match cstr_to_string(local_path) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-
-    match futures::executor::block_on(manager.enqueue_download_file_to_path(file_id, local_path)) {
-        Ok(task) => write_c_string(transfer_task_to_json(task), task_json_result),
-        Err(error) => map_error(error),
-    }
+    start_file_manager_action(manager, callback, |manager| async move {
+        let task = manager
+            .enqueue_download_file_to_path(file_id, local_path)
+            .await?;
+        Ok(Some(transfer_task_to_json(task)))
+    })
 }
 
 #[no_mangle]
