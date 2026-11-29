@@ -440,8 +440,10 @@ Web 宿主的 `MPP2P` 直连与发现入口返回 9012。可选的旧版邮箱�
 
 原生 `IrohNativeP2pTransport::with_certificate_identity` 使用 `mp-p2p/1` 的首个双向流交换平台设备证书及独立随机挑战。校验使用本地可信 issuer 公钥和当前证书的租户、宿主。设备签名覆盖 QUIC 连接派生值、双方随机挑战、双方证书摘要及签名者角色。接收端确认双方证明后才接收载荷。拨号前，SDK 核对目标票据中的 Iroh ID 与登记端点。
 
+原生 `AppSession::p2p_certificate_identity()` 复用当前 Wire2 账号和设备绑定。SDK 从已配置的 Auth origin 匿名请求 `/.well-known/jwks.json`，限制响应为 64 KiB，并禁止重定向。证书对应的 Ed25519 issuer 公钥必须存在于该响应，证书内设备公钥须与登记签名端口一致。
+
 ```rust,ignore
-let identity = P2pCertificateIdentity::new(device_certificate, device_signer, issuer_keys)?;
+let identity = app_session.p2p_certificate_identity().await?;
 let transport = IrohNativeP2pTransport::with_certificate_identity(identity);
 transport.start(&local_peer).await?;
 ```

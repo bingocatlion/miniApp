@@ -53,6 +53,44 @@ impl PlatformOrigin {
         &self.url
     }
 
+    /// Downloads the bounded public key set from the configured issuer's origin.
+    #[cfg(all(feature = "p2p", feature = "updates", not(target_arch = "wasm32")))]
+    pub(crate) async fn device_issuer_jwks(
+        &self,
+        runtime: &tokio::runtime::Handle,
+    ) -> SdkResult<Vec<u8>> {
+        use mp_contract::{MethodSpec, OauthJwks};
+        use tokio_util::task::AbortOnDropHandle;
+
+        const MAX_JWKS_BYTES: usize = 64 * 1024;
+        let mut url = self.url.clone();
+        url.set_path(OauthJwks::PATH);
+        let request = self
+            .client
+            .get(url)
+            .header(reqwest::header::ACCEPT, "application/json");
+        AbortOnDropHandle::new(runtime.spawn(async move {
+            let mut response = request.send().await.map_err(|_| transport_error())?;
+            if !response.status().is_success() {
+                return Err(SdkError::AuthenticationError(
+                    "platform device issuer keys unavailable".into(),
+                ));
+            }
+            let mut body = Vec::new();
+            while let Some(chunk) = response.chunk().await.map_err(|_| transport_error())? {
+                if chunk.len() > MAX_JWKS_BYTES - body.len() {
+                    return Err(SdkError::SerializationError(
+                        "platform device issuer key set is too large".into(),
+                    ));
+                }
+                body.extend_from_slice(&chunk);
+            }
+            Ok(body)
+        }))
+        .await
+        .map_err(|_| transport_error())?
+    }
+
     /// Send one authenticated platform POST on the native SDK runtime.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) async fn post(

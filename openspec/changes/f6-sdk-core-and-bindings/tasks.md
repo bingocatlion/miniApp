@@ -281,6 +281,7 @@
 - [x] 10.3 iroh 连接 ALPN `mp-p2p/1` 首帧证书交换与校验（签名、有效期、同租户同宿主、挑战签名）；验证跨宿主与重放证书两用例被拒
   - 原生证书传输在首个双向流核对平台证书与双向持钥证明。真实 Iroh 回环验证 1 KiB 载荷、跨宿主拒绝、端点 ID 与票据一致性及上一连接的证明重放拒绝。应用客户端装配继续由 10.4 跟踪。 [回归记录](../../../docs/bugfix/BugFix-20261129-sdk-iroh-device-handshake.md)
 - [ ] 10.4 `discover`、`connect`、`send`（`delivery=sent|queued`）、`onPeer` 接口与 UDL `@feature(p2p)` 导出；验证两进程本地直连收发用例通过
+  - 原生绑定应用使用已配置 Auth origin 的 JWKS 生成直连身份。真实本地 Auth、PG17 与 WSS 验证当前设备可生成身份，JWKS 缺少签发公钥或租户停用 P2P 时拒绝。 [回归记录](../../../docs/bugfix/BugFix-20261129-sdk-p2p-issuer-identity.md)
 - [ ] 10.5 邮箱回退与同步（未确认重拉）；验证对端离线写入、上线同步 `received=1` 用例通过。依赖：f5 任务 7.6
 - [ ] 10.6 迁移上游 SDK P2P 测试（`p2p_*_tests`，排除 `p2p_e2ee_tests`）；验证 `cargo test -p mp-sdk-core --features p2p,p2p-iroh` 全绿
 

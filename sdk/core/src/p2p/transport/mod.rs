@@ -7,7 +7,7 @@ mod certificate;
 pub mod iroh_native;
 
 #[cfg(all(feature = "p2p-iroh", not(target_arch = "wasm32")))]
-pub use certificate::P2pCertificateIdentity;
+pub use super::certificate_identity::P2pCertificateIdentity;
 #[cfg(all(feature = "p2p-iroh", not(target_arch = "wasm32")))]
 pub use iroh_native::IrohNativeP2pTransport;
 pub use mock::MockP2pTransport;

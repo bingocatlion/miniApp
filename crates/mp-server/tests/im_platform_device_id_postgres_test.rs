@@ -1333,12 +1333,20 @@ async fn exercise_bound_platform_credentials(
         (peer_config, peer_signer, peer_host_token.token)
     });
     let devices = Arc::new(devices);
+    let publish_foreign_key = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let http = {
+        use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+
         let verifier = verifier.clone();
         let issuer = issuer.clone();
         let chains = chains.clone();
         let served = served.clone();
         let devices = devices.clone();
+        let publish_foreign_key = publish_foreign_key.clone();
+        let issuer_public_key = certificate_key.to_bytes();
+        let foreign_public_key = SigningKey::from_bytes(&[0x46; 32])
+            .verifying_key()
+            .to_bytes();
         actix_web::HttpServer::new(move || {
             App::new()
                 .app_data(verifier.clone())
@@ -1346,6 +1354,30 @@ async fn exercise_bound_platform_credentials(
                 .configure(|cfg| {
                     if !devices.is_empty() {
                         AppImBindingFixture::mount(cfg, &devices);
+                    }
+                    if peer_registration {
+                        let publish_foreign_key = publish_foreign_key.clone();
+                        cfg.route("/.well-known/jwks.json", web::get().to(move |request: actix_web::HttpRequest| {
+                            let key = if publish_foreign_key.load(std::sync::atomic::Ordering::SeqCst) {
+                                foreign_public_key
+                            } else {
+                                issuer_public_key
+                            };
+                            async move {
+                                assert!(!request.headers().contains_key("authorization"));
+                                assert!(!request.headers().contains_key("x-device-session"));
+                                actix_web::HttpResponse::Ok().json(serde_json::json!({
+                                "keys": [
+                                    {"kty": "RSA", "alg": "RS256", "kid": "unused"},
+                                    {
+                                        "kty": "OKP", "crv": "Ed25519", "alg": "EdDSA", "use": "sig",
+                                        "kid": mp_kernel::device_certificate::signing_key_id(&key),
+                                        "x": URL_SAFE_NO_PAD.encode(key),
+                                    },
+                                ],
+                                }))
+                            }
+                        }));
                     }
                     surfaces::configure(cfg, &served, &chains, surfaces::mount_all);
                 })
@@ -1508,7 +1540,14 @@ async fn exercise_bound_platform_credentials(
                 .await
                 .unwrap();
             if peer_registration {
-                verify_sdk_peer_registration(&bound, &mut seed, tenant, app_id).await;
+                verify_sdk_peer_registration(
+                    &bound,
+                    &mut seed,
+                    tenant,
+                    app_id,
+                    &publish_foreign_key,
+                )
+                .await;
                 sdk.unbind_app(&miniapp_id, true).await.unwrap();
                 gateway.stop(false).await;
                 gateway_task.await.unwrap().unwrap();
@@ -4147,6 +4186,7 @@ async fn verify_sdk_peer_registration(
     seed: &mut PgConnection,
     tenant: Uuid,
     app_id: i64,
+    publish_foreign_key: &std::sync::atomic::AtomicBool,
 ) {
     use diesel::sql_types::Text;
     use im_protocol::protocol::P2pEndpointInfo;
@@ -4176,6 +4216,16 @@ async fn verify_sdk_peer_registration(
         ..Default::default()
     };
 
+    bound
+        .p2p_certificate_identity()
+        .await
+        .expect("current platform device and issuer key");
+    publish_foreign_key.store(true, std::sync::atomic::Ordering::SeqCst);
+    assert!(matches!(
+        bound.p2p_certificate_identity().await,
+        Err(mp_sdk_core::SdkError::AuthenticationError(_))
+    ));
+    publish_foreign_key.store(false, std::sync::atomic::Ordering::SeqCst);
     assert!(matches!(
         bound.register_p2p_endpoint(endpoint(""), 60).await,
         Err(mp_sdk_core::SdkError::InvalidInput(_))
@@ -4222,6 +4272,15 @@ async fn verify_sdk_peer_registration(
             .register_p2p_endpoint(endpoint("policy-denied-peer"), 60)
             .await
             .unwrap_err()
+            .error_code(),
+        9012
+    );
+    assert_eq!(
+        bound
+            .p2p_certificate_identity()
+            .await
+            .err()
+            .unwrap()
             .error_code(),
         9012
     );

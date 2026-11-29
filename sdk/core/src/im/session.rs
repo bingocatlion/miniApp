@@ -101,6 +101,14 @@ pub struct AppImSession {
     p2p_exchange: Arc<BoundImExchange>,
 }
 
+#[cfg(all(feature = "p2p", not(target_arch = "wasm32")))]
+struct PeerCertificate {
+    app_id: i64,
+    account_id: i64,
+    device_id: i64,
+    wire: String,
+}
+
 impl AppImSession {
     /// Persists a PLAIN message for transmission after a connection becomes available.
     pub async fn queue_message(
@@ -188,6 +196,40 @@ impl AppImSession {
     pub fn unregister_update_listener(&self, listener: &Arc<dyn UpdateListener>) -> SdkResult<()> {
         Ok(self.updates.unregister_update_listener(listener)?)
     }
+
+    /// Obtains a current certificate tied to this authenticated Wire2 device.
+    #[cfg(all(feature = "p2p", not(target_arch = "wasm32")))]
+    async fn current_peer_certificate(
+        &self,
+    ) -> SdkResult<(ProtocolClientRpcTransport, PeerCertificate)> {
+        let transport = ProtocolClientRpcTransport::from_runtime(self.runtime()?);
+        let identity = transport
+            .envelope_sync_scope()
+            .ok_or_else(|| SdkError::NetworkError("application IM connection closed".into()))?;
+        let receipt = self.p2p_exchange.exchange().await?;
+        if receipt.app_id != identity.app_id
+            || Some(receipt.user_id) != identity.account_user_id()
+            || im_protocol::wire2::auth::device_ref(receipt.device_id) != identity.device_ref
+        {
+            return Err(SdkError::AuthenticationError(
+                "P2P credential does not match the active device".into(),
+            ));
+        }
+        let wire = receipt.device_certificate.ok_or_else(|| SdkError::Api {
+            code: 9012,
+            message: "P2P device certificate unavailable".into(),
+        })?;
+        self.runtime()?;
+        Ok((
+            transport,
+            PeerCertificate {
+                app_id: receipt.app_id,
+                account_id: receipt.user_id,
+                device_id: receipt.device_id,
+                wire,
+            },
+        ))
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -203,6 +245,24 @@ impl AppSession {
     /// Opens or reuses the PLAIN Wire2 channel for this admitted application container.
     pub async fn im(&self) -> SdkResult<Arc<AppImSession>> {
         self.im_with_encryption(ImEncryption::Plain).await
+    }
+
+    /// Creates a direct-transport identity from the current bound device and Auth issuer keys.
+    #[cfg(all(feature = "p2p", not(target_arch = "wasm32")))]
+    pub async fn p2p_certificate_identity(&self) -> SdkResult<crate::p2p::P2pCertificateIdentity> {
+        let sdk = self.require_capability("p2p")?;
+        let im = self.im().await?;
+        let _turn = im.device_gate.lock().await;
+        let (_, certificate) = im.current_peer_certificate().await?;
+        let keys = sdk.auth().device_issuer_jwks(sdk.runtime()).await?;
+        self.require_capability("p2p")?;
+        im.runtime()?;
+        let signer = sdk.device_sessions()?.signer();
+        Ok(crate::p2p::P2pCertificateIdentity::from_issuer_response(
+            certificate.wire,
+            signer,
+            &keys,
+        )?)
     }
 
     /// Opens the application IM channel with the requested encryption mode.
@@ -309,23 +369,7 @@ impl AppSession {
         }
         let im = self.im().await?;
         let _turn = im.device_gate.lock().await;
-        let transport = ProtocolClientRpcTransport::from_runtime(im.runtime()?);
-        let identity = transport
-            .envelope_sync_scope()
-            .ok_or_else(|| SdkError::NetworkError("application IM connection closed".into()))?;
-        let receipt = im.p2p_exchange.exchange().await?;
-        if receipt.app_id != identity.app_id
-            || Some(receipt.user_id) != identity.account_user_id()
-            || im_protocol::wire2::auth::device_ref(receipt.device_id) != identity.device_ref
-        {
-            return Err(SdkError::AuthenticationError(
-                "P2P credential does not match the active device".into(),
-            ));
-        }
-        let device_cert = receipt.device_certificate.ok_or_else(|| SdkError::Api {
-            code: 9012,
-            message: "P2P device certificate unavailable".into(),
-        })?;
+        let (transport, certificate) = im.current_peer_certificate().await?;
         let device = sdk.device_sessions()?;
         let signer = device.signer();
         let endpoint_sig = signer.sign(endpoint_id.as_bytes()).await?;
@@ -333,20 +377,20 @@ impl AppSession {
         im.runtime()?;
         let request = P2pPeerRegisterRequest {
             peer: Some(P2pDevicePeer {
-                app_id: identity.app_id,
-                account_id: receipt.user_id,
-                device_id: receipt.device_id,
+                app_id: certificate.app_id,
+                account_id: certificate.account_id,
+                device_id: certificate.device_id,
                 endpoint: Some(endpoint),
                 device_name: device.metadata().device.clone(),
                 platform: device.metadata().platform.clone(),
                 same_user: false,
             }),
             ttl_seconds,
-            device_cert,
+            device_cert: certificate.wire,
             endpoint_sig: endpoint_sig.to_vec(),
         };
         tracing::debug!(
-            app_id = identity.app_id,
+            app_id = certificate.app_id,
             "registering certified application peer"
         );
         let response = transport

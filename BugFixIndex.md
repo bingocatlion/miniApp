@@ -367,3 +367,4 @@
 | 2026-11-29 | BF-20261129-82 | 原生绑定应用缺少证书端点登记 | SDK P2P 与 Wire2 | 缺少当前通道、平台证书和端点签名的装配 | 按票据和设备绑定组合凭据并登记 | [详情](docs/bugfix/BugFix-20261129-sdk-certified-peer-registration.md) |
 | 2026-11-29 | BF-20261129-83 | WASM 宿主与可选 P2P 邮箱组合无法编译 | SDK 浏览器线程与邮箱 | 邮箱句柄直接进入实例注册表的共享类型 | 浏览器邮箱句柄保留创建线程亲和性 | [详情](docs/bugfix/BugFix-20261129-sdk-wasm-mailbox-affinity.md) |
 | 2026-11-29 | BF-20261129-84 | 平台 Iroh 直连缺少设备验证 | SDK P2P 传输 | 传输层缺少平台证书与应用层持钥证明 | 交换证书并为当前连接生成双向挑战签名 | [详情](docs/bugfix/BugFix-20261129-sdk-iroh-device-handshake.md) |
+| 2026-11-29 | BF-20261129-85 | 应用 P2P 直连需要可信签发公钥 | SDK P2P 身份 | 已登记设备和 Auth 公钥未接入原生直连身份 | 从配置的 Auth origin 获取 JWKS 并校验当前设备证书 | [详情](docs/bugfix/BugFix-20261129-sdk-p2p-issuer-identity.md) |

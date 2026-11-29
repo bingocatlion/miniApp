@@ -1,89 +1,19 @@
 //! Platform device authentication over a native peer connection.
 
-use std::{collections::HashMap, sync::Arc};
-
 use iroh::endpoint::{Connection, RecvStream, SendStream};
-use mp_kernel::device_certificate::{
-    signing_key_id, SignedDeviceCertificate, VerifiedDeviceCertificate,
-};
+use mp_kernel::device_certificate::VerifiedDeviceCertificate;
 use rand::{rngs::OsRng, RngCore};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::{
-    device_session::DeviceSigner,
-    errors::{Result, SdkError},
+use crate::errors::Result;
+use crate::p2p::certificate_identity::{
+    authentication_failed, decode_certificate, P2pCertificateIdentity,
 };
 
 const MAX_FRAME_BYTES: usize = 4096;
 const EXPORT_LABEL: &[u8] = b"EXPORTER-mp-p2p/1";
 const PROOF_DOMAIN: &[u8] = b"mp-p2p/1/device-proof\0";
-
-/// A platform certificate, its local signing port and trusted platform issuer keys.
-pub struct P2pCertificateIdentity {
-    wire: String,
-    signer: Arc<dyn DeviceSigner>,
-    issuers: HashMap<String, [u8; 32]>,
-    tenant: String,
-    host: String,
-}
-
-impl P2pCertificateIdentity {
-    /// Verifies the device certificate with public keys from the trusted platform issuer.
-    pub fn new(
-        wire: String,
-        signer: Arc<dyn DeviceSigner>,
-        issuer_keys: Vec<[u8; 32]>,
-    ) -> Result<Self> {
-        let certificate = decode_certificate(&wire)?;
-        let claims = certificate.payload.claims();
-        let identity = Self {
-            wire,
-            signer,
-            issuers: issuer_keys
-                .into_iter()
-                .map(|key| (signing_key_id(&key), key))
-                .collect(),
-            tenant: claims.tenant_ref.clone(),
-            host: claims.host_ref.clone(),
-        };
-        let verified = identity.verify_certificate(&certificate)?;
-        if verified.claims().public_key != identity.signer.public_key() {
-            return Err(authentication_failed());
-        }
-        Ok(identity)
-    }
-
-    /// Checks signature, validity and host scope for a presented certificate.
-    fn verify_certificate<'a>(
-        &self,
-        certificate: &'a SignedDeviceCertificate,
-    ) -> Result<VerifiedDeviceCertificate<'a>> {
-        let key = self
-            .issuers
-            .get(&certificate.payload.claims().kid)
-            .ok_or_else(authentication_failed)?;
-        certificate
-            .verify(
-                key,
-                &self.tenant,
-                &self.host,
-                crate::time::utc_now().timestamp(),
-            )
-            .map_err(|_| authentication_failed())
-    }
-
-    /// Signs the current channel's role-specific challenge with the enrolled device.
-    async fn sign(&self, proof: &Proof, role: Role) -> Result<Vec<u8>> {
-        let local = decode_certificate(&self.wire)?;
-        self.verify_certificate(&local)?;
-        self.signer
-            .sign(&proof.signing_input(role))
-            .await
-            .map(|signature| signature.to_vec())
-            .map_err(|_| authentication_failed())
-    }
-}
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -169,7 +99,7 @@ pub(super) async fn initiate(
         .await
         .map_err(|_| authentication_failed())?;
     let challenge = Challenge {
-        certificate: local.wire.clone(),
+        certificate: local.wire().to_owned(),
         nonce: nonce()?,
     };
     send_frame(&mut send, &challenge).await?;
@@ -178,7 +108,11 @@ pub(super) async fn initiate(
     let peer = local.verify_certificate(&certificate)?;
     let proof = Proof::new(connection, &challenge, &answer.challenge)?;
     proof.verify(&peer, Role::Responder, &answer.signature)?;
-    send_frame(&mut send, &local.sign(&proof, Role::Initiator).await?).await?;
+    send_frame(
+        &mut send,
+        &local.sign(&proof.signing_input(Role::Initiator)).await?,
+    )
+    .await?;
     send.finish().map_err(|_| authentication_failed())?;
     if receive_frame::<bool>(&mut receive).await? {
         Ok(())
@@ -197,13 +131,13 @@ pub(super) async fn accept(connection: &Connection, local: &P2pCertificateIdenti
     let certificate = decode_certificate(&challenge.certificate)?;
     let peer = local.verify_certificate(&certificate)?;
     let response = Challenge {
-        certificate: local.wire.clone(),
+        certificate: local.wire().to_owned(),
         nonce: nonce()?,
     };
     let proof = Proof::new(connection, &challenge, &response)?;
     let answer = Answer {
         challenge: response,
-        signature: local.sign(&proof, Role::Responder).await?,
+        signature: local.sign(&proof.signing_input(Role::Responder)).await?,
     };
     send_frame(&mut send, &answer).await?;
     let signature: Vec<u8> = receive_frame(&mut receive).await?;
@@ -254,14 +188,4 @@ async fn receive_frame<T: DeserializeOwned>(stream: &mut RecvStream) -> Result<T
         .await
         .map_err(|_| authentication_failed())?;
     serde_json::from_slice(&bytes).map_err(|_| authentication_failed())
-}
-
-/// Parses a certificate without logging its contents.
-fn decode_certificate(wire: &str) -> Result<SignedDeviceCertificate> {
-    SignedDeviceCertificate::decode(wire).map_err(|_| authentication_failed())
-}
-
-/// Returns a stable failure without disclosing certificate or challenge data.
-fn authentication_failed() -> SdkError {
-    SdkError::Auth("P2P device authentication failed".into())
 }

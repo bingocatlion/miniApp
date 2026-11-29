@@ -5,6 +5,8 @@
 //! integration are implemented in later phases behind these boundaries.
 
 pub mod call;
+#[cfg(not(target_arch = "wasm32"))]
+mod certificate_identity;
 pub mod clipboard;
 pub mod config;
 pub mod discovery;
@@ -31,6 +33,8 @@ pub use call::{
     P2pCallTransition, P2pMediaEngineAdapter, P2pMediaEngineKind, P2pMediaEngineProfile,
     P2pPlatformCallSignal, P2pPlatformCallSignalJson, P2pRecordingMediaEngineAdapter,
 };
+#[cfg(not(target_arch = "wasm32"))]
+pub use certificate_identity::P2pCertificateIdentity;
 pub use clipboard::{
     clipboard_payload_to_sync_item, fingerprint_clipboard_payload, is_duplicate_clipboard_payload,
     P2pClipboardFingerprint, P2pClipboardPayload, P2pClipboardPayloadKind, P2pClipboardProvider,
@@ -72,7 +76,7 @@ pub use storage::{
 };
 pub use sync_space::{P2pSyncItem, P2pSyncItemKind, P2pSyncItemStatus, P2pSyncSpace};
 #[cfg(all(feature = "p2p-iroh", not(target_arch = "wasm32")))]
-pub use transport::{IrohNativeP2pTransport, P2pCertificateIdentity};
+pub use transport::IrohNativeP2pTransport;
 pub use transport::{
     MockP2pTransport, P2pDeliveryAck, P2pTransport, P2pTransportCapability, P2pTransportEnvelope,
 };
