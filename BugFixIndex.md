@@ -335,3 +335,4 @@
 | 2026-11-29 | BF-20261129-50 | 异步宿主调用 IM 推送登记时 panic | UniFFI Wire2 IM | 从宿主执行器同步进入 SDK Tokio 运行时 | 外部执行器调用、结构化错误和 9012、Swift 静态库调用 | [详情](docs/bugfix/BugFix-20261129-uniffi-async-im-host.md) |
 | 2026-11-29 | BF-20261129-51 | 异步宿主启动 LAN 发现时 panic | UniFFI P2P 发现 | LAN 发包与事件轮询同步进入 SDK Tokio 运行时 | 异步启停、设备列表、并发事件提取、停止幂等 | [详情](docs/bugfix/BugFix-20261129-uniffi-async-p2p-discovery.md) |
 | 2026-11-29 | BF-20261129-52 | 异步宿主启动 P2P 聊天时 panic | UniFFI P2P 聊天 | 聊天传输同步进入 SDK Tokio 运行时 | 并发启停顺序、登记、发送回执、收件箱并发提取 | [详情](docs/bugfix/BugFix-20261129-uniffi-async-p2p-chat.md) |
+| 2026-11-29 | BF-20261129-53 | 异步宿主读取旧版 IM 连接状态时 panic | UniFFI 旧版消息连接 | 进入实例 Tokio 同步等待核心状态锁 | 外部执行器让出、认证拒绝、监听登记及异步断开 | [详情](docs/bugfix/BugFix-20261129-uniffi-async-legacy-connection.md) |

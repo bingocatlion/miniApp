@@ -1467,14 +1467,16 @@ interface MessagingClient {
     );
     
     // Event listeners
+    [Async]
     void set_message_listener(MessageListener? listener);
+    [Async]
     void set_connection_state_listener(ConnectionStateListener? listener);
     
     // Connection management
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void connect();
     
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void connect_with_options(record<string, string>? connection_options);
 
     // Configure protocol runtime for raw protocol calls.
@@ -1555,13 +1557,16 @@ interface MessagingClient {
     [Throws=SdkError]
     void set_update_listener(SdkUpdateListener? listener);
     
+    [Async]
     void disconnect();
     
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void reconnect();
     
+    [Async]
     ConnectionState get_connection_state();
     
+    [Async]
     boolean is_connected();
     
     // Message operations

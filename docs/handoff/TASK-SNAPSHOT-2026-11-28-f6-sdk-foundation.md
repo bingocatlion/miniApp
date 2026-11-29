@@ -819,3 +819,8 @@
 
 - 聊天启停、设备登记、发送及读取改为异步。回归验证并发启停顺序、登记与发送回执、并发收件箱只提取一次。两端示例按序执行操作，Android 自动刷新随宿主协程释放。
 - 原生 IM/P2P 绑定通过 174 项，原生 Iroh 配置通过 5 项聊天契约，包含实际回环收发。iOS Simulator SDK 与示例、Android SDK、示例及设备测试源通过编译。F6 3.4 继续跟踪旧版消息和 Dart C ABI。总体进度 24/73。 [回归记录](../bugfix/BugFix-20261129-uniffi-async-p2p-chat.md)
+
+## 2026-11-29 · F6 3.4 旧版消息连接
+
+- 连接、重连、断开、状态和消息与连接监听登记改为异步。回归验证状态锁让出、三个连接入口拒绝未认证会话、监听可等待和断开后的查询。
+- 原生 IM/P2P 绑定通过 175 项。iOS Simulator SDK 与示例、Android SDK、示例及设备测试源通过编译。macOS Swift 使用实际静态库验证连接拒绝和断开状态。F6 3.4 继续跟踪旧版消息创建与协议操作及 Dart C ABI。总体进度 24/73。 [回归记录](../bugfix/BugFix-20261129-uniffi-async-legacy-connection.md)

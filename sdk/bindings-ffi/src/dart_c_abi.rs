@@ -1496,8 +1496,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_connect(client: *mut Messag
         Err(code) => return code,
     };
 
-    client
-        .connect()
+    futures::executor::block_on(client.connect())
         .map(|_| SDK_ERROR_NONE)
         .unwrap_or_else(map_error)
 }
@@ -1725,7 +1724,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_get_e2ee_metrics_snapshot_j
 #[no_mangle]
 pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_disconnect(client: *mut MessagingClient) {
     if let Ok(client) = messaging_client_arc(client) {
-        client.disconnect();
+        client.schedule_disconnect();
     }
 }
 

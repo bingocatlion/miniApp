@@ -1538,7 +1538,8 @@ class AndroidExampleActivity : AppCompatActivity() {
         }
     }
 
-    private fun connectP2pChat(status: TextView) {
+    /** Waits for the selected legacy messaging transport to connect. */
+    private suspend fun connectP2pChat(status: TextView) {
         try {
             if (p2pAutoDiscoveryMode) {
                 val p2p = p2pChatService ?: throw IllegalStateException("Build P2P auto-discovery service first")
@@ -1549,6 +1550,8 @@ class AndroidExampleActivity : AppCompatActivity() {
             val client = p2pMessagingClient ?: throw IllegalStateException("Build P2P client first")
             client.connect()
             status.text = "P2P connecting..."
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (t: Throwable) {
             status.text = "P2P connect failed: ${t.message}"
             Log.e(TAG, "Failed to connect P2P chat", t)

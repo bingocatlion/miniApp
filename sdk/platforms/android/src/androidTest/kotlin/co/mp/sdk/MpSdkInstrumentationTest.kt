@@ -71,7 +71,7 @@ class MpSdkInstrumentationTest {
     }
 
     @Test
-    fun testMessagingClientUsesCurrentGeneratedConstructors() {
+    fun testMessagingClientUsesCurrentGeneratedConstructors() = runBlocking {
         val authManager = AuthManager("https://api.example.com")
         val messagingClient = MessagingClient("https://api.example.com", authManager)
 

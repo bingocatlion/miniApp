@@ -557,72 +557,61 @@ impl MessagingClient {
         }
     }
 
-    /// Set message listener
-    pub fn set_message_listener(&self, listener: Option<Arc<dyn MessageListener>>) {
+    /// Install or clear the message listener before returning to the caller.
+    pub async fn set_message_listener(&self, listener: Option<Arc<dyn MessageListener>>) {
         let message_listener = self.message_listener.clone();
         let inner = Arc::clone(&self.inner);
 
-        self.executor().spawn(async move {
-            let mut guard = message_listener.write().await;
-            *guard = listener.clone();
+        let _ = self
+            .auth_manager
+            .runtime()
+            .run_to_completion(async move {
+                let mut guard = message_listener.write().await;
+                *guard = listener.clone();
 
-            let mut client = inner.write().await;
-            if let Some(callback_listener) = listener {
+                let mut client = inner.write().await;
                 client
                     .on_message_received(Box::new(move |message: CoreMessage| {
-                        callback_listener.on_message(Message::from(message));
+                        if let Some(callback_listener) = &listener {
+                            callback_listener.on_message(Message::from(message));
+                        }
                     }))
                     .await;
-            } else {
-                client.on_message_received(Box::new(|_| {})).await;
-            }
-        });
+            })
+            .await;
     }
 
-    /// Set connection state listener
-    pub fn set_connection_state_listener(
-        &self,
-        listener: Option<Arc<dyn ConnectionStateListener>>,
-    ) {
+    /// Install or clear the listener before subsequent connection operations.
+    pub async fn set_connection_state_listener(&self, listener: Option<Arc<dyn ConnectionStateListener>>) {
         let connection_listener = self.connection_listener.clone();
         let inner = Arc::clone(&self.inner);
 
-        self.executor().spawn(async move {
-            let mut guard = connection_listener.write().await;
-            *guard = listener.clone();
+        let _ = self
+            .auth_manager
+            .runtime()
+            .run_to_completion(async move {
+                let mut guard = connection_listener.write().await;
+                *guard = listener.clone();
 
-            let mut client = inner.write().await;
-            if let Some(callback_listener) = listener {
+                let mut client = inner.write().await;
                 client
                     .on_connection_state_changed(Box::new(move |state: CoreConnectionState| {
-                        callback_listener.on_state_change(ConnectionState::from(state));
+                        if let Some(callback_listener) = &listener {
+                            callback_listener.on_state_change(ConnectionState::from(state));
+                        }
                     }))
                     .await;
-            } else {
-                client.on_connection_state_changed(Box::new(|_| {})).await;
-            }
-        });
+            })
+            .await;
     }
 
-    /// Connect to messaging service
-    pub fn connect(&self) -> FfiResult<()> {
-        if !futures::executor::block_on(self.auth_manager.is_authenticated()) {
-            return Err(crate::error::SdkError::AuthenticationError);
-        }
-
-        let inner = Arc::clone(&self.inner);
-        let endpoint = self.api_endpoint.clone();
-        self.executor().block_on(async move {
-            let mut client = inner.write().await;
-            client
-                .connect(&endpoint)
-                .await
-                .map_err(map_channel_session_error)
-        })
+    /// Connect to the configured messaging service after checking authentication.
+    pub async fn connect(&self) -> FfiResult<()> {
+        self.open_connection(self.api_endpoint.clone(), false).await
     }
 
-    /// Connect with options
-    pub fn connect_with_options(
+    /// Connect using the optional server URL override.
+    pub async fn connect_with_options(
         &self,
         connection_options: Option<HashMap<String, String>>,
     ) -> FfiResult<()> {
@@ -631,60 +620,60 @@ impl MessagingClient {
             .and_then(|options| options.get("server_url").cloned())
             .unwrap_or_else(|| self.api_endpoint.clone());
 
-        if !futures::executor::block_on(self.auth_manager.is_authenticated()) {
+        self.open_connection(endpoint, false).await
+    }
+
+    /// Wait for the active messaging connection to close.
+    pub async fn disconnect(&self) {
+        let inner = Arc::clone(&self.inner);
+        tracing::debug!("disconnecting legacy SDK messaging");
+        let _ = self
+            .auth_manager
+            .runtime()
+            .run_to_completion(async move { inner.write().await.disconnect().await })
+            .await;
+    }
+
+    /// Queue a disconnect for the legacy Dart C ABI.
+    pub(crate) fn schedule_disconnect(self: &Arc<Self>) {
+        let client = self.clone();
+        self.executor().spawn(async move { client.disconnect().await });
+    }
+
+    /// Replace the active session using the configured endpoint.
+    pub async fn reconnect(&self) -> FfiResult<()> {
+        self.open_connection(self.api_endpoint.clone(), true).await
+    }
+
+    /// Runs the authenticated connection change while holding the core client's write lock.
+    async fn open_connection(&self, endpoint: String, reconnect: bool) -> FfiResult<()> {
+        if !self.auth_manager.is_authenticated().await {
             return Err(crate::error::SdkError::AuthenticationError);
         }
 
         let inner = Arc::clone(&self.inner);
-        self.executor().block_on(async move {
-            let mut client = inner.write().await;
-            client
-                .connect(&endpoint)
-                .await
-                .map_err(map_channel_session_error)
-        })
+        tracing::debug!(reconnect, "opening legacy SDK messaging connection");
+        self.auth_manager
+            .runtime()
+            .run_to_completion(async move {
+                let mut client = inner.write().await;
+                if reconnect {
+                    let _ = client.disconnect().await;
+                }
+                client.connect(&endpoint).await
+            })
+            .await?
+            .map_err(map_channel_session_error)
     }
 
-    /// Disconnect from messaging service
-    pub fn disconnect(&self) {
-        let inner = Arc::clone(&self.inner);
-        self.executor().spawn(async move {
-            let mut client = inner.write().await;
-            let _ = client.disconnect().await;
-        });
+    /// Read the state after any core connection update holding the lock.
+    pub async fn get_connection_state(&self) -> ConnectionState {
+        ConnectionState::from(self.inner.read().await.get_connection_state())
     }
 
-    /// Reconnect to messaging service
-    pub fn reconnect(&self) -> FfiResult<()> {
-        if !futures::executor::block_on(self.auth_manager.is_authenticated()) {
-            return Err(crate::error::SdkError::AuthenticationError);
-        }
-
-        let inner = Arc::clone(&self.inner);
-        let endpoint = self.api_endpoint.clone();
-        self.executor().block_on(async move {
-            // First disconnect, then connect
-            let mut client = inner.write().await;
-            let _ = client.disconnect().await;
-            client
-                .connect(&endpoint)
-                .await
-                .map_err(map_channel_session_error)
-        })
-    }
-
-    /// Get current connection state
-    pub fn get_connection_state(&self) -> ConnectionState {
-        let inner = Arc::clone(&self.inner);
-        self.executor().block_on(async move {
-            let client = inner.read().await;
-            ConnectionState::from(client.get_connection_state())
-        })
-    }
-
-    /// Check if connected
-    pub fn is_connected(&self) -> bool {
-        matches!(self.get_connection_state(), ConnectionState::Connected)
+    /// Report whether the current core connection is active.
+    pub async fn is_connected(&self) -> bool {
+        matches!(self.get_connection_state().await, ConnectionState::Connected)
     }
 
     /// Send a message
@@ -2836,6 +2825,46 @@ impl MessagingClient {
 mod tests {
     use super::*;
     use mp_sdk_core::errors::SdkError as CoreSessionError;
+
+    /// Legacy connection state can be queried on an asynchronous host.
+    #[tokio::test]
+    async fn should_query_legacy_messaging_connection_on_foreign_executor() {
+        let client = tokio::task::spawn_blocking(|| {
+            let endpoint = "https://example.test".to_owned();
+            let auth = Arc::new(AuthManager::new(endpoint.clone()).unwrap());
+            MessagingClient::new(endpoint, auth).unwrap()
+        })
+        .await
+        .unwrap();
+
+        let write_guard = client.inner.write().await;
+        let mut state = Box::pin(client.get_connection_state());
+        assert!(futures::poll!(state.as_mut()).is_pending());
+        drop(write_guard);
+        assert!(matches!(state.await, ConnectionState::Disconnected));
+        assert!(!client.is_connected().await);
+        assert!(matches!(
+            client.connect().await,
+            Err(crate::error::SdkError::AuthenticationError)
+        ));
+        assert!(matches!(
+            client
+                .connect_with_options(Some(HashMap::from([(
+                    "server_url".into(),
+                    "ws://127.0.0.1:1".into(),
+                )])))
+                .await,
+            Err(crate::error::SdkError::AuthenticationError)
+        ));
+        assert!(matches!(
+            client.reconnect().await,
+            Err(crate::error::SdkError::AuthenticationError)
+        ));
+        client.set_message_listener(None).await;
+        client.set_connection_state_listener(None).await;
+        client.disconnect().await;
+        assert!(!client.is_connected().await);
+    }
 
     /// Messaging shares its authentication executor, while local P2P services own theirs.
     #[cfg(feature = "p2p")]

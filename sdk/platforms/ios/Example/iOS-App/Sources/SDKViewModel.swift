@@ -255,8 +255,8 @@ class SDKViewModel: ObservableObject {
             self.messagingClient = messagingClient
 
             // Set up messaging listeners
-            messagingClient.setMessageListener(listener: messageListener)
-            messagingClient.setConnectionStateListener(listener: connectionListener)
+            await messagingClient.setMessageListener(listener: messageListener)
+            await messagingClient.setConnectionStateListener(listener: connectionListener)
 
             isSDKReady = await sdkClient.isReady()
             await updateCacheSize()
@@ -631,7 +631,7 @@ class SDKViewModel: ObservableObject {
         )
 
         do {
-            messagingClient?.disconnect()
+            await messagingClient?.disconnect()
             try? await p2pChatService?.stop()
             p2pChatService = nil
             p2pAutoDiscoveryMode = false
@@ -666,8 +666,8 @@ class SDKViewModel: ObservableObject {
                 return
             }
             let messagingClient = try MessagingClient(apiEndpoint: endpoint, authManager: authManager)
-            messagingClient.setMessageListener(listener: messageListener)
-            messagingClient.setConnectionStateListener(listener: connectionListener)
+            await messagingClient.setMessageListener(listener: messageListener)
+            await messagingClient.setConnectionStateListener(listener: connectionListener)
             self.messagingClient = messagingClient
             messages.removeAll()
             isSDKReady = await client.isReady()
@@ -701,7 +701,7 @@ class SDKViewModel: ObservableObject {
         }
 
         do {
-            try messagingClient.connect()
+            try await messagingClient.connect()
             statusMessage = "Connecting to P2P messaging service..."
         } catch {
             statusMessage = "Connection failed: \(error.localizedDescription)"
@@ -710,7 +710,7 @@ class SDKViewModel: ObservableObject {
 
     /// Waits for the P2P chat endpoint to close before clearing its handle.
     private func disconnectNow() async {
-        messagingClient?.disconnect()
+        await messagingClient?.disconnect()
         try? await p2pChatService?.stop()
         p2pChatService = nil
         p2pAutoDiscoveryMode = false
