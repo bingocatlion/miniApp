@@ -395,3 +395,4 @@
 | 2026-11-30 | BF-20261130-03 | 独立 IM 缺少私聊已读与跨节点回执 | Wire2 v2 / Redis | 已读 RPC 和事务由兼容入口提供，独立转发只接收消息更新 | 真实双网关验证发方回执、重复读零 PTS 和重连后未读数 | [详情](docs/bugfix/BugFix-20261130-standalone-im-read-receipts.md) |
 | 2026-11-30 | BF-20261130-04 | 独立 IM 无法按对端或通知引用打开会话 | Wire2 会话查询 | 独立网关未注册指定会话 RPC | 独立 Auth 和双 WSS 网关验证引用、对端去重、非法选择器和参与者隔离 | [详情](docs/bugfix/BugFix-20261130-standalone-im-peer-dialogs.md) |
 | 2026-11-30 | BF-20261130-05 | 独立 IM 缺少设备推送令牌登记和解绑 | Wire2 / Vault / PostgreSQL | 两条 RPC 及密钥封装只由兼容网关装配 | 独立 Auth 和双 WSS 网关验证密文登记、CAS、跨账号隔离与跨网关退出 | [详情](docs/bugfix/BugFix-20261130-standalone-im-device-tokens.md) |
+| 2026-11-30 | BF-20261130-06 | 独立 IM 的端点变更事件停在待确认 | IM 设备端点 outbox | 独立网关未启动归属复核和派发 | 受限 PG17 双网关确认、授权撤销清理及租户隔离合同 | [详情](docs/bugfix/BugFix-20261130-standalone-im-endpoint-outbox.md) |

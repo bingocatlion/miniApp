@@ -76,7 +76,7 @@ docker build -f deploy/staging/im/Dockerfile -t mp-im-gateway:local .
 
 `mp-im-gateway` 从 `IM_JWT_KEY_FILE` 读取由密钥提供方挂载的 32 字节 IM JWT 签名密钥，与平台 Auth 使用同一份密钥。Auth 继续通过 `JWT_SECRET_IM` 和 KMS 信封取得密钥。网关从 `MP_WIRE2_SERVER_STATIC_KEYS` 加载 Noise 密钥，用 `MP_WIRE2_SIGNED_KEYSET` 指向离线签名的密钥文档，并使用 `MP_WIRE2_ENVELOPE_V2_HOSTS` 指定宿主范围。宿主映射须与 PostgreSQL 一致。
 
-用 `DATABASE_URL` 以 `ab_im_app` 连接已迁移数据库。网关先验证当前角色、迁移和 IM 表搜索路径，再启动监听。`REDIS_URL` 和 `REDIS_KEY_PREFIX` 指定共享 Redis。每台网关使用各自的 `UPDATES_CLUSTER_NODE_ID`，也可从 `MP_IM_POD_UID` 派生。`SERVER_HOST` 与 `SERVER_PORT` 默认 `127.0.0.1` 和 `8081`。设置 `APP_TLS_ENABLED=true`、`TLS_CERT_PATH` 和 `TLS_KEY_PATH` 可在进程内终止 WSS。部署在 TLS Ingress 后时，进程使用内部 HTTP。
+用 `DATABASE_URL` 以 `ab_im_app` 连接已迁移数据库。默认端点 outbox 派发需要登录能在事务内切换到 `ab_im_worker`。网关验证当前角色、迁移和 IM 表搜索路径后启动监听。`REDIS_URL` 和 `REDIS_KEY_PREFIX` 指定共享 Redis。每台网关使用各自的 `UPDATES_CLUSTER_NODE_ID`，也可从 `MP_IM_POD_UID` 派生。`SERVER_HOST` 与 `SERVER_PORT` 默认 `127.0.0.1` 和 `8081`。设置 `APP_TLS_ENABLED=true`、`TLS_CERT_PATH` 和 `TLS_KEY_PATH` 可在进程内终止 WSS。部署在 TLS Ingress 后时，进程使用内部 HTTP。
 
 健康入口沿用 `/api/v1/health/live` 与 `/api/v1/health/ready`。PostgreSQL 可用时就绪返回 200，Redis 订阅不可用时标为 `degraded`。进程收到终止信号后等待断连快照提交，并注销 Redis 节点。
 
@@ -512,6 +512,8 @@ IM 的退出处理器撤销当前会话时，先提交授权撤销与会话 outb
 端点 outbox 派发器在确认登记或所有者变更事件前，按端点版本复查所有者的活跃授权。即使退出事件已经完成，旧账号集合在其后写入且登记进程中断，端点事件仍可清理已退出账号。PostgreSQL 仅在认领与确认 outbox 的事务内切换到 `ab_im_worker`，端点写操作继续按租户设定范围。本地事件总线在清理后确认。共享总线不可用时可补做清理，失效事件保留到可投递为止。
 
 平台凭据网关通过 PostgreSQL 的 `mp_im.has_active_platform_push_owner` 复查登记事件（迁移 0133）。该过程只返回当前租户、协议应用、账号和设备的活跃状态，沿用平台设备会话校验并考虑 IM scope 停用。宿主绑定有效时，应用 OAuth 令牌续期不会清理推送端点。宿主绑定撤销后，待处理登记事件会按端点版本移除失效归属。端点的读写和事件确认仍由网关选用的仓储执行。
+
+兼容和独立网关共用 `mp-im::push::endpoint_outbox` 的租约处理、授权复查和确认逻辑。独立网关按 `MP_WIRE2_ENVELOPE_V2_HOSTS` 中的租户和应用领取事件。默认模式在本地完成确认，每秒扫描一次，可通过 `DEVICE_TOKEN_ENDPOINT_OUTBOX_POLL_INTERVAL_MS` 配置。使用共享 broker 的环境由 broker 派发器发布事件并等待回执。
 
 PostgreSQL IM 节点的首次外推与重试共用 `PostgresCredentialSource`。每次交付先读取已提交版本，按宿主、通道、版本和协议环境缓存 APNs 或 FCM 实例五分钟。版本 2 替换版本 1 后，下一次交付立即用版本 2。删除或停用使宿主进入无凭据状态。历史映射可使用进程级通道配置。
 

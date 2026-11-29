@@ -1,79 +1,37 @@
-//! Durable dispatcher for device-token endpoint invalidation intents.
+//! Host broker and authority adapters for endpoint invalidation intents.
 
-use std::sync::Arc;
-use std::time::Duration;
+use std::{ops::Deref, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
-use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast;
-use tracing::{debug, warn};
 use uuid::Uuid;
 
 #[cfg(feature = "mq-nats")]
 use crate::mq::{Message, MessageQueueAdapter};
 use crate::repository::{
-    AuthRefreshSessionRepository, DevicePushTokenScope, DeviceTokenEndpointKey,
-    DeviceTokenEndpointOutboxEntity, DeviceTokenEndpointOutboxKind, DeviceTokenEndpointRepository,
-    RepositoryError,
+    AuthRefreshSessionRepository, DevicePushTokenScope, DeviceTokenEndpointOutboxEntity,
+    DeviceTokenEndpointRepository, RepositoryError,
 };
+#[cfg(test)]
+use crate::repository::{DeviceTokenEndpointKey, DeviceTokenEndpointOutboxKind};
+use crate::services::device_token_registration::HostEndpointStore;
 #[cfg(feature = "mq-nats")]
 use crate::updates::event_bus::mq_adapter::MqEventProducerAdapter;
+pub use mp_im::push::endpoint_outbox::{
+    DeviceTokenEndpointInvalidation, DeviceTokenEndpointInvalidationEnvelope,
+    DeviceTokenEndpointInvalidationPublisher,
+};
+use mp_im::push::{
+    endpoint_outbox::{
+        DeviceTokenEndpointOutboxDispatcher as SharedDispatcher, DeviceTokenOutboxStore,
+    },
+    token_registration::DeviceTokenLogoutAuthority,
+};
 
 /// Dedicated internal topic for device-token endpoint cache invalidations.
 #[cfg(feature = "mq-nats")]
 pub const DEVICE_TOKEN_ENDPOINT_INVALIDATION_MQ_TOPIC: &str = "device-token.invalidations";
-
-/// Opaque cluster invalidation payload emitted after an endpoint mutation.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DeviceTokenEndpointInvalidation {
-    pub event_id: Uuid,
-    pub key: DeviceTokenEndpointKey,
-    pub version: u64,
-    pub kind: DeviceTokenEndpointOutboxKind,
-}
-
-/// Versioned wire envelope for the internal endpoint invalidation topic.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct DeviceTokenEndpointInvalidationEnvelope {
-    pub event_id: Uuid,
-    pub tenant_id: Uuid,
-    pub app_id: i64,
-    pub token_type: i32,
-    pub app_sandbox: bool,
-    pub token_hash: String,
-    pub version: u64,
-    pub kind: String,
-}
-
-impl DeviceTokenEndpointInvalidationEnvelope {
-    /// Build an opaque envelope without including raw token material.
-    pub fn from_invalidation(event: &DeviceTokenEndpointInvalidation) -> Self {
-        Self {
-            event_id: event.event_id,
-            tenant_id: event.key.tenant_id,
-            app_id: event.key.app_id,
-            token_type: event.key.token_type,
-            app_sandbox: event.key.app_sandbox,
-            token_hash: event.key.token_hash.clone(),
-            version: event.version,
-            kind: match event.kind {
-                DeviceTokenEndpointOutboxKind::Registered => "registered",
-                DeviceTokenEndpointOutboxKind::OwnerSetReplaced => "owner_set_replaced",
-                DeviceTokenEndpointOutboxKind::OwnerRemoved => "owner_removed",
-                DeviceTokenEndpointOutboxKind::EndpointRemoved => "endpoint_removed",
-                DeviceTokenEndpointOutboxKind::Reencrypted => "reencrypted",
-            }
-            .to_string(),
-        }
-    }
-
-    /// Encode the internal envelope for the broker payload.
-    pub fn encode(event: &DeviceTokenEndpointInvalidation) -> Result<Vec<u8>, String> {
-        let envelope = Self::from_invalidation(event);
-        rmp_serde::to_vec_named(&envelope).map_err(|error| error.to_string())
-    }
-}
 
 /// Durable MQ publisher for the internal endpoint invalidation topic.
 #[cfg(feature = "mq-nats")]
@@ -124,49 +82,71 @@ impl DeviceTokenEndpointInvalidationPublisher for MqDeviceTokenEndpointInvalidat
     }
 }
 
-/// Transport boundary for endpoint invalidation fan-out.
+/// Adapts the host's refresh-session lookup to the shared owner check.
+struct GatewayOwners(Arc<dyn AuthRefreshSessionRepository>);
+
 #[async_trait]
-pub trait DeviceTokenEndpointInvalidationPublisher: Send + Sync {
-    async fn publish(&self, event: DeviceTokenEndpointInvalidation) -> Result<(), String>;
-}
-
-/// Verifies a platform endpoint owner from current device authority.
-#[cfg(feature = "diesel-backend")]
-#[async_trait]
-pub(crate) trait PlatformPushOwnerActivity: Send + Sync {
-    /// Reports whether the exact owner can retain its endpoint.
-    async fn is_active(&self, scope: &DevicePushTokenScope) -> Result<bool, RepositoryError>;
-}
-
-enum RegistrationOwners {
-    Gateway(Arc<dyn AuthRefreshSessionRepository>),
-    #[cfg(feature = "diesel-backend")]
-    Platform(Arc<dyn PlatformPushOwnerActivity>),
-}
-
-impl RegistrationOwners {
-    /// Rechecks ownership through the source configured for this Wire2 gateway.
-    async fn is_active(&self, scope: &DevicePushTokenScope) -> Result<bool, RepositoryError> {
-        match self {
-            Self::Gateway(sessions) => sessions.has_active_device_owner(scope).await,
-            #[cfg(feature = "diesel-backend")]
-            Self::Platform(authority) => authority.is_active(scope).await,
-        }
+impl DeviceTokenLogoutAuthority<RepositoryError> for GatewayOwners {
+    /// Checks the current legacy authorization for the exact device owner.
+    async fn has_active_device_owner(
+        &self,
+        scope: &DevicePushTokenScope,
+    ) -> Result<bool, RepositoryError> {
+        self.0.has_active_device_owner(scope).await
     }
 }
 
-/// Claims, publishes, and acknowledges endpoint invalidation intents.
-pub struct DeviceTokenEndpointOutboxDispatcher {
-    repository: Arc<dyn DeviceTokenEndpointRepository>,
-    publisher: Result<Option<Arc<dyn DeviceTokenEndpointInvalidationPublisher>>, String>,
-    active_owners: Option<RegistrationOwners>,
-    lease_owner: String,
-    lease_duration: Duration,
-    retry_delay: Duration,
+#[async_trait]
+impl<R> DeviceTokenOutboxStore for HostEndpointStore<R>
+where
+    R: Deref + Send + Sync,
+    R::Target: DeviceTokenEndpointRepository,
+{
+    /// Claims outbox rows with the host's current native backend.
+    async fn claim_due(
+        &self,
+        lease_owner: &str,
+        now: DateTime<Utc>,
+        lease_duration: Duration,
+        limit: usize,
+    ) -> Result<Vec<DeviceTokenEndpointOutboxEntity>, RepositoryError> {
+        self.0
+            .claim_due(lease_owner, now, lease_duration, limit)
+            .await
+    }
+
+    /// Records a failed publish or owner lookup using the same lease.
+    async fn mark_delivery_failed(
+        &self,
+        event_id: Uuid,
+        lease_owner: &str,
+        lease_token: &str,
+        error: &str,
+        next_attempt_at: DateTime<Utc>,
+    ) -> Result<(), RepositoryError> {
+        self.0
+            .mark_delivery_failed(event_id, lease_owner, lease_token, error, next_attempt_at)
+            .await
+    }
+
+    /// Confirms delivery under the current lease.
+    async fn mark_delivered(
+        &self,
+        event_id: Uuid,
+        lease_owner: &str,
+        lease_token: &str,
+    ) -> Result<(), RepositoryError> {
+        self.0
+            .mark_delivered(event_id, lease_owner, lease_token)
+            .await
+    }
 }
 
+/// Adapts host storage, authority and broker configuration to the shared dispatcher.
+pub struct DeviceTokenEndpointOutboxDispatcher(SharedDispatcher<RepositoryError>);
+
 impl DeviceTokenEndpointOutboxDispatcher {
-    /// Construct a dispatcher with a stable node-scoped lease owner.
+    /// Constructs a dispatcher with a stable node-scoped lease owner.
     pub fn new(
         repository: Arc<dyn DeviceTokenEndpointRepository>,
         publisher: Arc<dyn DeviceTokenEndpointInvalidationPublisher>,
@@ -174,47 +154,42 @@ impl DeviceTokenEndpointOutboxDispatcher {
         Self::new_with_lease_owner(repository, publisher, Self::node_lease_owner())
     }
 
-    /// Construct a dispatcher with an explicit lease owner for cluster wiring and tests.
+    /// Constructs a dispatcher with an explicit lease owner.
     pub fn new_with_lease_owner(
         repository: Arc<dyn DeviceTokenEndpointRepository>,
         publisher: Arc<dyn DeviceTokenEndpointInvalidationPublisher>,
         lease_owner: impl Into<String>,
     ) -> Self {
-        Self {
-            repository,
-            publisher: Ok(Some(publisher)),
-            active_owners: None,
-            lease_owner: lease_owner.into(),
-            lease_duration: Duration::from_secs(30),
-            retry_delay: Duration::from_secs(5),
-        }
+        Self(SharedDispatcher::new(
+            Arc::new(HostEndpointStore(repository)),
+            Ok(Some(publisher)),
+            lease_owner.into(),
+        ))
     }
 
-    /// Recovers registered owners before completing invalidation delivery.
-    /// A local bus completes without fan-out. A configured broker error leaves delivery pending.
+    /// Validates active legacy owners before completing an intent.
     pub fn new_for_registration_recovery(
         repository: Arc<dyn DeviceTokenEndpointRepository>,
         sessions: Arc<dyn AuthRefreshSessionRepository>,
         publisher: Result<Option<Arc<dyn DeviceTokenEndpointInvalidationPublisher>>, String>,
     ) -> Self {
-        Self {
-            repository,
-            publisher,
-            active_owners: Some(RegistrationOwners::Gateway(sessions)),
-            lease_owner: Self::node_lease_owner(),
-            lease_duration: Duration::from_secs(30),
-            retry_delay: Duration::from_secs(5),
-        }
+        Self(
+            SharedDispatcher::new(
+                Arc::new(HostEndpointStore(repository)),
+                publisher,
+                Self::node_lease_owner(),
+            )
+            .with_owner_activity(Arc::new(GatewayOwners(sessions))),
+        )
     }
 
     /// Selects platform device authority for gateways that accept platform credentials.
     #[cfg(feature = "diesel-backend")]
     pub(crate) fn with_platform_owners(
-        mut self,
-        authority: Arc<dyn PlatformPushOwnerActivity>,
+        self,
+        authority: Arc<dyn DeviceTokenLogoutAuthority<RepositoryError>>,
     ) -> Self {
-        self.active_owners = Some(RegistrationOwners::Platform(authority));
-        self
+        Self(self.0.with_owner_activity(authority))
     }
 
     /// Chooses a stable process identity for outbox leases.
@@ -223,184 +198,30 @@ impl DeviceTokenEndpointOutboxDispatcher {
             .unwrap_or_else(|| format!("device-token-endpoint-outbox:{}", std::process::id()))
     }
 
-    /// Override the retry delay for runtime tuning and deterministic tests.
-    pub fn with_retry_delay(mut self, retry_delay: Duration) -> Self {
-        if !retry_delay.is_zero() {
-            self.retry_delay = retry_delay;
-        }
-        self
+    /// Overrides the retry delay for runtime tuning and deterministic tests.
+    pub fn with_retry_delay(self, retry_delay: Duration) -> Self {
+        Self(self.0.with_retry_delay(retry_delay))
     }
 
-    /// Deliver one bounded due batch; publish failures remain retryable.
+    /// Delivers one bounded due batch and retains failures for retry.
     pub async fn dispatch_due(
         &self,
         now: DateTime<Utc>,
         limit: usize,
     ) -> Result<usize, RepositoryError> {
-        let started_at = std::time::Instant::now();
-        debug!(
-            lease_owner = %self.lease_owner,
-            limit,
-            "device-token endpoint outbox dispatch started"
-        );
-        let events = self
-            .repository
-            .claim_due(&self.lease_owner, now, self.lease_duration, limit)
-            .await?;
-        let mut delivered = 0;
-        for event in events {
-            if self.deliver_one(event, now).await? {
-                delivered += 1;
-            }
-        }
-        debug!(
-            delivered,
-            cost_time_ms = started_at.elapsed().as_millis(),
-            "device-token endpoint outbox dispatch completed"
-        );
-        Ok(delivered)
+        self.0.dispatch_due(now, limit).await
     }
 
-    /// Recover durable intents until the owning protocol server shuts down.
+    /// Recovers durable intents until the owning gateway shuts down.
     pub async fn run_until_shutdown(
         &self,
-        mut shutdown_rx: broadcast::Receiver<()>,
+        shutdown_rx: broadcast::Receiver<()>,
         poll_interval: Duration,
         batch_limit: usize,
     ) {
-        let mut interval = tokio::time::interval(poll_interval.max(Duration::from_millis(1)));
-        loop {
-            tokio::select! {
-                _ = interval.tick() => {
-                    if let Err(error) = self.dispatch_due(Utc::now(), batch_limit.max(1)).await {
-                        warn!(error = %error, "device-token endpoint outbox dispatcher tick failed");
-                    }
-                }
-                shutdown = shutdown_rx.recv() => match shutdown {
-                    Ok(()) | Err(broadcast::error::RecvError::Closed) => break,
-                    Err(broadcast::error::RecvError::Lagged(_)) => continue,
-                },
-            }
-        }
-    }
-
-    async fn deliver_one(
-        &self,
-        event: DeviceTokenEndpointOutboxEntity,
-        now: DateTime<Utc>,
-    ) -> Result<bool, RepositoryError> {
-        let started_at = std::time::Instant::now();
-        let lease_token = event.lease_token.ok_or_else(|| {
-            RepositoryError::Internal(
-                "claimed device-token endpoint outbox event has no lease token".into(),
-            )
-        })?;
-        match self.reconcile_and_publish(&event).await {
-            Ok(()) => {
-                self.repository
-                    .mark_delivered(event.event_id, &self.lease_owner, &lease_token.to_string())
-                    .await?;
-                debug!(
-                    event_id = %event.event_id,
-                    version = event.version,
-                    kind = ?event.kind,
-                    cost_time_ms = started_at.elapsed().as_millis(),
-                    "device-token endpoint invalidation delivered"
-                );
-                Ok(true)
-            }
-            Err(error) => {
-                self.repository
-                    .mark_delivery_failed(
-                        event.event_id,
-                        &self.lease_owner,
-                        &lease_token.to_string(),
-                        &error,
-                        now + chrono::Duration::from_std(self.retry_delay).unwrap_or_default(),
-                    )
-                    .await?;
-                debug!(
-                    event_id = %event.event_id,
-                    version = event.version,
-                    kind = ?event.kind,
-                    cost_time_ms = started_at.elapsed().as_millis(),
-                    "device-token endpoint invalidation queued for retry"
-                );
-                Ok(false)
-            }
-        }
-    }
-
-    /// Rechecks the live endpoint before acknowledging a registration event, even if fan-out is unavailable.
-    async fn reconcile_and_publish(
-        &self,
-        event: &DeviceTokenEndpointOutboxEntity,
-    ) -> Result<(), String> {
-        if let Some(owners) = &self.active_owners {
-            if matches!(
-                event.kind,
-                DeviceTokenEndpointOutboxKind::Registered
-                    | DeviceTokenEndpointOutboxKind::OwnerSetReplaced
-            ) {
-                self.reconcile_registration(event, owners)
-                    .await
-                    .map_err(|error| error.to_string())?;
-            }
-        }
-        if let Some(publisher) = self.publisher.as_ref().map_err(Clone::clone)? {
-            publisher
-                .publish(DeviceTokenEndpointInvalidation {
-                    event_id: event.event_id,
-                    key: event.key.clone(),
-                    version: event.version,
-                    kind: event.kind,
-                })
-                .await?;
-        }
-        Ok(())
-    }
-
-    /// Removes only inactive owner relations using the version read before the authorization lookup.
-    async fn reconcile_registration(
-        &self,
-        event: &DeviceTokenEndpointOutboxEntity,
-        owners: &RegistrationOwners,
-    ) -> Result<(), RepositoryError> {
-        let Some(mut endpoint) = self.repository.find(&event.key).await? else {
-            return Ok(());
-        };
-        if endpoint.version < event.version {
-            return Err(RepositoryError::Validation(
-                "committed device-token registration version is not visible".into(),
-            ));
-        }
-        for owner in endpoint.owner_snapshot.clone() {
-            if !endpoint.owner_snapshot.contains(&owner)
-                || owners
-                    .is_active(&DevicePushTokenScope {
-                        tenant_id: event.key.tenant_id,
-                        app_id: event.key.app_id,
-                        user_id: owner.user_id,
-                        device_id: owner.device_id,
-                    })
-                    .await?
-            {
-                continue;
-            }
-            self.repository
-                .unregister(
-                    &event.key,
-                    owner,
-                    endpoint.owner_snapshot,
-                    Some(endpoint.version),
-                )
-                .await?;
-            let Some(current) = self.repository.find(&event.key).await? else {
-                break;
-            };
-            endpoint = current;
-        }
-        Ok(())
+        self.0
+            .run_until_shutdown(shutdown_rx, poll_interval, batch_limit)
+            .await;
     }
 }
 

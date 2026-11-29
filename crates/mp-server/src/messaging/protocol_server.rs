@@ -2048,12 +2048,7 @@ impl ProtocolServer {
         *started = true;
         drop(started);
 
-        let poll_interval = std::env::var("DEVICE_TOKEN_ENDPOINT_OUTBOX_POLL_INTERVAL_MS")
-            .ok()
-            .and_then(|value| value.parse::<u64>().ok())
-            .filter(|value| *value > 0)
-            .map(Duration::from_millis)
-            .unwrap_or_else(|| Duration::from_secs(1));
+        let poll_interval = mp_im::push::endpoint_outbox::configured_poll_interval();
         tokio::spawn(async move {
             dispatcher
                 .run_until_shutdown(shutdown_rx, poll_interval, 64)

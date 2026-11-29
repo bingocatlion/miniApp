@@ -4,7 +4,7 @@ use chrono::{DateTime, Utc};
 use diesel::connection::SimpleConnection;
 use diesel::prelude::*;
 use diesel::r2d2::{ConnectionManager, Pool};
-use diesel::sql_types::{BigInt, Binary, Bool, Integer, Nullable, Text};
+use diesel::sql_types::{Array, BigInt, Binary, Bool, Integer, Nullable, Text, Uuid as SqlUuid};
 use std::collections::BTreeSet;
 use std::time::Duration;
 use uuid::Uuid;
@@ -51,6 +51,7 @@ enum DeviceTokenEndpointSqlDialect {
 pub struct PostgresDeviceTokenEndpoints {
     pool: PgPool,
     dialect: DeviceTokenEndpointSqlDialect,
+    outbox_hosts: Option<Vec<(Uuid, i64)>>,
 }
 
 impl PostgresDeviceTokenEndpoints {
@@ -60,7 +61,17 @@ impl PostgresDeviceTokenEndpoints {
     }
 
     fn new_with_dialect(pool: PgPool, dialect: DeviceTokenEndpointSqlDialect) -> Self {
-        Self { pool, dialect }
+        Self {
+            pool,
+            dialect,
+            outbox_hosts: None,
+        }
+    }
+
+    /// Limits outbox leases to the tenant/app pairs served by this gateway.
+    pub fn with_outbox_hosts(mut self, hosts: Vec<(Uuid, i64)>) -> Self {
+        self.outbox_hosts = Some(hosts);
+        self
     }
 }
 
@@ -616,11 +627,20 @@ impl PostgresDeviceTokenEndpoints {
         let owner = lease_owner.to_owned();
         let pool = self.pool.clone();
         let dialect = self.dialect;
+        let hosts = self.outbox_hosts.clone();
         tokio::task::spawn_blocking(move || {
             let mut connection = pool.get()?;
             ensure_schema(&mut connection, dialect)?;
             outbox_worker_transaction(&mut connection, dialect, |connection| {
-                claim_due_in_transaction(connection, dialect, &owner, now, lease_duration, limit)
+                claim_due_in_transaction(
+                    connection,
+                    dialect,
+                    &owner,
+                    now,
+                    lease_duration,
+                    limit,
+                    hosts,
+                )
             })
         })
         .await
@@ -992,6 +1012,7 @@ fn claim_due_in_transaction(
     now: DateTime<Utc>,
     lease_duration: Duration,
     limit: usize,
+    hosts: Option<Vec<(Uuid, i64)>>,
 ) -> Result<Vec<DeviceTokenEndpointOutboxEntity>, EndpointStoreError> {
     let lease_expires_at = now
         .checked_add_signed(
@@ -1000,11 +1021,20 @@ fn claim_due_in_transaction(
         )
         .ok_or_else(|| EndpointStoreError::Validation("outbox lease overflow".into()))?;
     let now_value = now.to_rfc3339();
-    let rows = diesel::sql_query(outbox_claim_select_sql(dialect))
+    let query = diesel::sql_query(outbox_claim_select_sql(dialect, hosts.is_some()))
         .bind::<Text, _>(&now_value)
         .bind::<Text, _>(&now_value)
-        .bind::<BigInt, _>(limit.min(i64::MAX as usize) as i64)
-        .load::<OutboxRow>(connection)?;
+        .bind::<BigInt, _>(limit.min(i64::MAX as usize) as i64);
+    let rows = match hosts {
+        Some(hosts) => {
+            let (tenants, apps): (Vec<_>, Vec<_>) = hosts.into_iter().unzip();
+            query
+                .bind::<Array<SqlUuid>, _>(tenants)
+                .bind::<Array<BigInt>, _>(apps)
+                .load::<OutboxRow>(connection)?
+        }
+        None => query.load::<OutboxRow>(connection)?,
+    };
     let mut claimed = Vec::with_capacity(rows.len());
     for row in rows {
         let token = Uuid::new_v4();
@@ -2161,7 +2191,7 @@ fn list_outbox_sql(dialect: DeviceTokenEndpointSqlDialect) -> String {
     )
 }
 
-fn outbox_claim_select_sql(dialect: DeviceTokenEndpointSqlDialect) -> String {
+fn outbox_claim_select_sql(dialect: DeviceTokenEndpointSqlDialect, scoped: bool) -> String {
     let now_pending = time_placeholder(dialect, 1);
     let now_leased = time_placeholder(dialect, 2);
     let limit = placeholder(dialect, 3);
@@ -2170,9 +2200,16 @@ fn outbox_claim_select_sql(dialect: DeviceTokenEndpointSqlDialect) -> String {
     } else {
         " FOR UPDATE SKIP LOCKED"
     };
+    let scope = if scoped {
+        " AND EXISTS (SELECT 1 FROM unnest($4::uuid[], $5::bigint[]) AS hosts(tenant_id, app_id) \
+         WHERE hosts.tenant_id = device_token_endpoint_outbox.tenant_id \
+           AND hosts.app_id = device_token_endpoint_outbox.app_id)"
+    } else {
+        ""
+    };
     format!(
-        "{} WHERE (status = 'pending' AND next_attempt_at <= {now_pending}) \
-         OR (status = 'leased' AND lease_expires_at <= {now_leased}) \
+        "{} WHERE ((status = 'pending' AND next_attempt_at <= {now_pending}) \
+         OR (status = 'leased' AND lease_expires_at <= {now_leased})){scope} \
          ORDER BY created_at, event_id LIMIT {limit}{lock}",
         outbox_select_sql(dialect)
     )
@@ -2392,13 +2429,58 @@ impl super::token_registration::DeviceTokenMutations for PostgresDeviceTokenEndp
     }
 }
 
+#[cfg(feature = "push-tokens")]
+#[async_trait::async_trait]
+impl super::endpoint_outbox::DeviceTokenOutboxStore for PostgresDeviceTokenEndpoints {
+    /// Claims a due batch with a transaction-local worker role.
+    async fn claim_due(
+        &self,
+        lease_owner: &str,
+        now: DateTime<Utc>,
+        lease_duration: Duration,
+        limit: usize,
+    ) -> Result<Vec<DeviceTokenEndpointOutboxEntity>, Self::Error> {
+        Self::claim_due(self, lease_owner, now, lease_duration, limit).await
+    }
+
+    /// Reschedules work while the dispatcher still holds its lease.
+    async fn mark_delivery_failed(
+        &self,
+        event_id: Uuid,
+        lease_owner: &str,
+        lease_token: &str,
+        error: &str,
+        next_attempt_at: DateTime<Utc>,
+    ) -> Result<(), Self::Error> {
+        Self::mark_delivery_failed(
+            self,
+            event_id,
+            lease_owner,
+            lease_token,
+            error,
+            next_attempt_at,
+        )
+        .await
+    }
+
+    /// Acknowledges delivery using the current lease capability.
+    async fn mark_delivered(
+        &self,
+        event_id: Uuid,
+        lease_owner: &str,
+        lease_token: &str,
+    ) -> Result<(), Self::Error> {
+        Self::mark_delivered(self, event_id, lease_owner, lease_token).await
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn should_separate_postgres_outbox_projection_from_source_when_claiming_due() {
-        let sql = outbox_claim_select_sql(DeviceTokenEndpointSqlDialect::Postgres);
+        let sql = outbox_claim_select_sql(DeviceTokenEndpointSqlDialect::Postgres, false);
 
         assert!(
             sql.contains("delivered_at::text AS delivered_at FROM device_token_endpoint_outbox")

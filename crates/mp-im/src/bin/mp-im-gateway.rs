@@ -16,9 +16,11 @@ use mp_im::protocol::websocket::{
     keyset::{resolve_key_set_document, SIGNED_KEYSET_ENV},
 };
 use mp_im::protocol::{PostgresResumeStore, Wire2EnvelopeHost, Wire2Gateway};
+use mp_im::push::endpoint_outbox::{configured_poll_interval, DeviceTokenEndpointOutboxDispatcher};
+use mp_im::push::postgres_endpoints::PostgresDeviceTokenEndpoints;
 use mp_im::push::token_envelope::configured_device_token_envelope_key_provider;
 use mp_im::push::token_rpc::register_postgres_device_token_handlers;
-use mp_im::updates::config::UpdatesConfig;
+use mp_im::updates::config::{EventBusBackend, UpdatesConfig};
 use mp_infra::cache::{CacheClient, CacheKeyspace};
 use serde_json::json;
 use std::env;
@@ -42,6 +44,7 @@ struct Settings {
     bind_port: u16,
     node_id: u64,
     tls: Option<rustls::ServerConfig>,
+    updates: UpdatesConfig,
 }
 
 impl Settings {
@@ -85,7 +88,13 @@ impl Settings {
             bind_port,
             node_id,
             tls: load_tls()?,
+            updates: UpdatesConfig::from_env(),
         })
+    }
+
+    /// Selects local settlement only where endpoint events do not require a broker acknowledgement.
+    fn uses_local_endpoint_outbox(&self) -> bool {
+        self.updates.event_bus.backend == EventBusBackend::Basu
     }
 }
 
@@ -163,7 +172,11 @@ fn database_ready(conn: &mut PgConnection) -> bool {
 }
 
 /// Builds the restricted serving pool and validates every configured application mapping.
-fn open_pool(database: String, hosts: &[Wire2EnvelopeHost]) -> io::Result<PgPool> {
+fn open_pool(
+    database: String,
+    hosts: &[Wire2EnvelopeHost],
+    local_endpoint_outbox: bool,
+) -> io::Result<PgPool> {
     let pool = Pool::builder()
         .max_size(8)
         .min_idle(Some(1))
@@ -176,6 +189,15 @@ fn open_pool(database: String, hosts: &[Wire2EnvelopeHost]) -> io::Result<PgPool
     if !database_ready(&mut conn) {
         return Err(invalid(
             "IM database requires ab_im_app and ab_im in search_path",
+        ));
+    }
+    if local_endpoint_outbox
+        && !diesel::sql_query("SELECT pg_has_role(session_user, 'ab_im_worker', 'SET') AS ready")
+            .get_result::<DatabaseReady>(&mut conn)
+            .is_ok_and(|probe| probe.ready)
+    {
+        return Err(invalid(
+            "IM database login must be able to SET ROLE ab_im_worker",
         ));
     }
     for host in hosts {
@@ -230,6 +252,7 @@ async fn ready(health: web::Data<Health>) -> HttpResponse {
 
 /// Assembles the runtime, binds the listener and removes this node on graceful shutdown.
 async fn serve(settings: Settings, pool: PgPool) -> io::Result<()> {
+    let local_endpoint_outbox = settings.uses_local_endpoint_outbox();
     let mut auth = Wire2Gateway::default();
     auth.install_envelope_policy(&settings.hosts, &settings.keys)
         .map_err(|_| invalid("invalid IM Wire2 host policy"))?;
@@ -248,7 +271,7 @@ async fn serve(settings: Settings, pool: PgPool) -> io::Result<()> {
         authority.clone(),
         configured_device_token_envelope_key_provider(),
     );
-    let updates = UpdatesConfig::from_env();
+    let updates = settings.updates;
     let (gateway, relay) = Gateway::new(
         server,
         auth,
@@ -266,7 +289,10 @@ async fn serve(settings: Settings, pool: PgPool) -> io::Result<()> {
         settings.cache.clone(),
         settings.node_id,
     );
-    let health = web::Data::new(Health { pool, relay });
+    let health = web::Data::new(Health {
+        pool: pool.clone(),
+        relay,
+    });
     let app_gateway = web::Data::from(gateway.clone());
     let server = HttpServer::new(move || {
         App::new()
@@ -304,12 +330,47 @@ async fn serve(settings: Settings, pool: PgPool) -> io::Result<()> {
     })
     .await
     .map_err(|_| io::Error::other("IM cluster startup failed"))?;
+    let (outbox_shutdown, _) = tokio::sync::broadcast::channel(1);
+    let outbox = if local_endpoint_outbox {
+        let hosts = settings
+            .hosts
+            .iter()
+            .map(|host| (host.tenant_id, host.app_id))
+            .collect();
+        let repository = PostgresDeviceTokenEndpoints::new(pool).with_outbox_hosts(hosts);
+        let dispatcher = DeviceTokenEndpointOutboxDispatcher::new(
+            Arc::new(repository),
+            Ok(None),
+            node_id.to_string(),
+        )
+        .with_owner_activity(Arc::new(authority.clone()));
+        let shutdown = outbox_shutdown.subscribe();
+        Some(tokio::spawn(async move {
+            dispatcher
+                .run_until_shutdown(shutdown, configured_poll_interval(), 64)
+                .await;
+        }))
+    } else {
+        tracing::info!("IM endpoint outbox uses the configured broker dispatcher");
+        None
+    };
     let revocations = gateway.start_platform_revocations(authority, Some(settings.cache));
     tracing::info!(node_id, port = settings.bind_port, "IM gateway listening");
     let result = server.run().await;
+    drop(outbox_shutdown);
     drop(revocations);
     if !gateway.drain(Duration::from_secs(5)).await {
         tracing::warn!(node_id, "IM connection cleanup deadline elapsed");
+    }
+    if let Some(mut outbox) = outbox {
+        match tokio::time::timeout(Duration::from_secs(5), &mut outbox).await {
+            Err(_) => {
+                outbox.abort();
+                tracing::warn!("IM endpoint outbox shutdown deadline elapsed");
+            }
+            Ok(Err(error)) => tracing::warn!(%error, "IM endpoint outbox task failed"),
+            Ok(Ok(())) => {}
+        }
     }
     tokio::task::spawn_blocking(move || cluster.stop())
         .await
@@ -339,7 +400,11 @@ fn main() -> ExitCode {
         eprintln!("IM gateway startup: PostgreSQL role or migration gate failed");
         return ExitCode::from(error.exit_code() as u8);
     }
-    let pool = match open_pool(settings.database.clone(), &settings.hosts) {
+    let pool = match open_pool(
+        settings.database.clone(),
+        &settings.hosts,
+        settings.uses_local_endpoint_outbox(),
+    ) {
         Ok(pool) => pool,
         Err(error) => {
             eprintln!("IM gateway startup: {error}");

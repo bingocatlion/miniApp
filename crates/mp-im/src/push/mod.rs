@@ -4,6 +4,8 @@
 pub mod cluster;
 pub mod endpoint;
 pub mod endpoint_contract;
+#[cfg(feature = "push-tokens")]
+pub mod endpoint_outbox;
 pub mod external_push_failure_store;
 #[cfg(feature = "postgres")]
 pub mod postgres_endpoints;

@@ -27,7 +27,10 @@ use im_protocol::wire2::{
     TransportKind, WireMessage,
 };
 use mp_im::push::{
-    endpoint_contract::{DeviceTokenEndpointOwnerScope, DeviceTokenOwnerRelation},
+    endpoint_contract::{
+        DeviceTokenEndpoint, DeviceTokenEndpointKey, DeviceTokenEndpointOutboxStatus,
+        DeviceTokenEndpointOwnerScope, DeviceTokenOwnerRelation, RegisterDeviceTokenEndpoint,
+    },
     postgres_endpoints::PostgresDeviceTokenEndpoints,
 };
 use mp_infra::cache::{CacheClient, CacheKeyspace};
@@ -262,12 +265,32 @@ struct Login {
 impl Login {
     /// Creates a unique, non-owner Auth role on the disposable PostgreSQL cluster.
     fn create(admin: &str, db: &mut PgConnection) -> Self {
-        let name = format!("im_auth_{}", Uuid::new_v4().simple());
+        Self::create_with_grants(
+            admin,
+            db,
+            "GRANT mp_auth_app, mp_auth_worker, mp_identity_app, mp_audit_app, mp_file_app,
+                   mp_ops_readonly, mp_platform_app TO",
+        )
+    }
+
+    /// Creates an IM login with a transaction-local grant for outbox leasing.
+    fn create_im(admin: &str, db: &mut PgConnection) -> Self {
+        let login = Self::create_with_grants(admin, db, "GRANT ab_im_app TO");
+        db.batch_execute(&format!(
+            "GRANT ab_im_worker TO {} WITH INHERIT FALSE, SET TRUE",
+            login.name
+        ))
+        .unwrap();
+        login
+    }
+
+    /// Creates a disposable login and grants exactly the supplied runtime roles.
+    fn create_with_grants(admin: &str, db: &mut PgConnection, grants: &str) -> Self {
+        let name = format!("im_fixture_{}", Uuid::new_v4().simple());
         let password = Uuid::new_v4().simple().to_string();
         db.batch_execute(&format!(
             "CREATE ROLE {name} LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD '{password}';
-             GRANT mp_auth_app, mp_auth_worker, mp_identity_app, mp_audit_app, mp_file_app,
-                   mp_ops_readonly, mp_platform_app TO {name}"
+             {grants} {name}"
         ))
         .unwrap();
         let mut url = url::Url::parse(admin).unwrap();
@@ -278,6 +301,50 @@ impl Login {
             admin: admin.into(),
             url: url.to_string(),
         }
+    }
+}
+
+/// Waits for every intent written for the endpoint to be durably acknowledged.
+async fn wait_for_endpoint_events(
+    observation: &PostgresDeviceTokenEndpoints,
+    key: &DeviceTokenEndpointKey,
+    expected_count: usize,
+) {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let events = observation.list_outbox(key).await.unwrap();
+        let acknowledged = events
+            .iter()
+            .filter(|event| event.status == DeviceTokenEndpointOutboxStatus::Delivered)
+            .count();
+        if acknowledged == expected_count && events.len() == expected_count {
+            return;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "standalone endpoint outbox acknowledged {acknowledged} of {} events, expected {expected_count}",
+            events.len()
+        );
+        tokio::time::sleep(Duration::from_millis(40)).await;
+    }
+}
+
+/// Replays a committed registration using the original encrypted material.
+fn replay_endpoint(
+    stored: &DeviceTokenEndpoint,
+    key: DeviceTokenEndpointKey,
+    owner: DeviceTokenOwnerRelation,
+) -> RegisterDeviceTokenEndpoint {
+    RegisterDeviceTokenEndpoint {
+        key,
+        encrypted_token: stored.encrypted_token.clone(),
+        token_key_version: stored.token_key_version,
+        encrypted_secret: stored.encrypted_secret.clone(),
+        secret_key_version: stored.secret_key_version,
+        no_muted: stored.no_muted,
+        caller: owner,
+        owner_snapshot: [owner].into(),
+        expected_version: None,
     }
 }
 
@@ -469,6 +536,7 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
     let database = super::super::pg_test_db::fresh_database_url_with_runner("im_process_delivery");
     let mut db = PgConnection::establish(&database).unwrap();
     let login = Login::create(&database, &mut db);
+    let im_login = Login::create_im(&database, &mut db);
     let tenant = Uuid::now_v7();
     let host = Uuid::now_v7();
     db.batch_execute(&format!(
@@ -492,7 +560,10 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
     let hosts = serde_json::json!([{ "app_ref": APP_REF, "app_id": APP_ID, "tenant_id": tenant }])
         .to_string();
     let root = SigningKey::from_bytes(&[0x72; 32]);
-    let gateway_db = format!("{database}&options=-c%20role%3Dab_im_app");
+    let gateway_db = format!(
+        "{}&options=-c%20role%3Dab_im_app%20-c%20search_path%3Dab_im%2Cpublic",
+        im_login.url
+    );
     let vault = TcpListener::bind("127.0.0.1:0").unwrap();
     let vault_origin = format!("http://{}", vault.local_addr().unwrap());
     let vault_server = actix_web::HttpServer::new(|| {
@@ -631,6 +702,39 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
     assert_eq!(stored[0].owner_snapshot, [ownership.owner].into());
     assert_eq!(stored[0].token_key_version, 1);
     assert_ne!(stored[0].encrypted_token, token.as_bytes());
+    let observation = PostgresDeviceTokenEndpoints::new(
+        Pool::builder()
+            .max_size(1)
+            .build(ConnectionManager::new(database.clone()))
+            .unwrap(),
+    );
+    let other_app = APP_ID + 1;
+    let other_tenant = Uuid::now_v7();
+    let other_host = Uuid::now_v7();
+    db.batch_execute(&format!(
+        "INSERT INTO public.tenants(id,name,domain) VALUES ('{other_tenant}','Another tenant','other.example');
+         INSERT INTO mp_identity.host_app(id,tenant_id,host_ref,name,platforms)
+         VALUES ('{other_host}','{other_tenant}','hosts_other_e2e','Other E2E',ARRAY['web']);
+         INSERT INTO ab_im.tenant_app_id_mappings (tenant_id, app_id, ab_app_id, environment)
+         VALUES ('{other_tenant}', {other_app}, '{other_host}', 'production');"
+    ))
+    .unwrap();
+    let other_key = DeviceTokenEndpointKey {
+        tenant_id: other_tenant,
+        app_id: other_app,
+        ..stored[0].key.clone()
+    };
+    let other_endpoint = endpoints
+        .register_for_device(replay_endpoint(
+            &stored[0],
+            other_key.clone(),
+            ownership.owner,
+        ))
+        .await
+        .unwrap();
+    wait_for_endpoint_events(&observation, &stored[0].key, 1).await;
+    assert_eq!(endpoints.list_for_owner(&ownership).await.unwrap(), stored);
+
     let replay: AccountRegisterDeviceResponse = rpc(
         &mut recv_socket,
         &recv_wire,
@@ -1109,6 +1213,39 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
     assert!(receipt["job_id"].as_i64().unwrap() > 0);
     assert_eq!(receipt["reason"], "host_session_revoked");
     expect_revoked(&mut resumed_socket, &resume_wire, Duration::from_secs(5)).await;
+    assert!(endpoints
+        .list_for_owner(&ownership)
+        .await
+        .unwrap()
+        .is_empty());
+    // A delayed commit can outlive its authorization. The surviving gateway must reconcile it.
+    let delayed = endpoints
+        .register_for_device(replay_endpoint(
+            &stored[0],
+            stored[0].key.clone(),
+            ownership.owner,
+        ))
+        .await
+        .unwrap();
+    assert!(delayed.version > replacement.endpoint_version.unwrap());
+    wait_for_endpoint_events(&observation, &stored[0].key, 6).await;
+    assert!(endpoints
+        .list_for_owner(&ownership)
+        .await
+        .unwrap()
+        .is_empty());
+    let other_events = observation.list_outbox(&other_key).await.unwrap();
+    assert_eq!(other_events.len(), 1);
+    assert_eq!(
+        other_events[0].status,
+        DeviceTokenEndpointOutboxStatus::Pending
+    );
+    assert_eq!(
+        endpoints.find(&other_key).await.unwrap(),
+        Some(other_endpoint)
+    );
+    println!("STANDALONE_ENDPOINT_OUTBOX_PASS acknowledged=6 revoked_owner=1 tenant_isolated=1");
+
     let unaffected: UpdatesGetStateResponse = rpc(
         &mut send_socket,
         &send_wire,

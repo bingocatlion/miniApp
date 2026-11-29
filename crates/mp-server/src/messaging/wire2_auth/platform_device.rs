@@ -11,9 +11,9 @@ use mp_im::protocol::{
 use crate::{
     db::DbPool,
     repository::{DevicePushTokenScope, RepositoryError},
-    services::device_token_endpoint_outbox_dispatcher::PlatformPushOwnerActivity,
     worker::Clock,
 };
+use mp_im::push::token_registration::DeviceTokenLogoutAuthority;
 
 /// Adapts the platform's database and clock to the shared Wire2 gateway.
 #[derive(Clone, Debug)]
@@ -40,19 +40,16 @@ impl PlatformSessionAuthenticator {
 }
 
 #[async_trait::async_trait]
-impl PlatformPushOwnerActivity for PlatformSessionAuthenticator {
+impl DeviceTokenLogoutAuthority<RepositoryError> for PlatformSessionAuthenticator {
     /// Rechecks the host account's device session before delivering an external push.
-    async fn is_active(&self, scope: &DevicePushTokenScope) -> Result<bool, RepositoryError> {
-        scope.validate().map_err(RepositoryError::Validation)?;
+    async fn has_active_device_owner(
+        &self,
+        scope: &DevicePushTokenScope,
+    ) -> Result<bool, RepositoryError> {
         self.0
-            .has_active_push_owner(
-                scope.tenant_id,
-                scope.app_id,
-                scope.user_id,
-                scope.device_id,
-            )
+            .has_active_device_owner(scope)
             .await
-            .map_err(|status| RepositoryError::Connection(status.safe_message))
+            .map_err(RepositoryError::from)
     }
 }
 
