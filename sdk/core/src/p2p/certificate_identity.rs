@@ -15,6 +15,8 @@ use crate::{
 pub struct P2pCertificateIdentity {
     #[cfg(feature = "p2p-iroh")]
     wire: String,
+    #[cfg(feature = "p2p-iroh")]
+    not_after: i64,
     signer: Arc<dyn DeviceSigner>,
     issuers: HashMap<String, [u8; 32]>,
     tenant: String,
@@ -33,6 +35,8 @@ impl P2pCertificateIdentity {
         let identity = Self {
             #[cfg(feature = "p2p-iroh")]
             wire,
+            #[cfg(feature = "p2p-iroh")]
+            not_after: claims.not_after,
             signer,
             issuers: issuer_keys
                 .into_iter()
@@ -112,6 +116,12 @@ impl P2pCertificateIdentity {
     #[cfg(feature = "p2p-iroh")]
     pub(super) fn wire(&self) -> &str {
         &self.wire
+    }
+
+    /// Returns the end of the local certificate's validity period.
+    #[cfg(feature = "p2p-iroh")]
+    pub(super) fn not_after(&self) -> i64 {
+        self.not_after
     }
 
     /// Signs a challenge after checking that the local certificate is still valid.

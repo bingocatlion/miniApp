@@ -418,7 +418,7 @@ impl AppSession {
 
     /// Starts and registers one certified listener for this launch ticket.
     #[cfg(all(feature = "p2p-iroh", not(target_arch = "wasm32")))]
-    pub(crate) async fn listen_p2p(&self) -> SdkResult<crate::p2p::P2pPeerId> {
+    pub(crate) async fn listen_p2p(&self) -> SdkResult<P2pListenerHandle> {
         use crate::p2p::P2pPeerId;
 
         let sdk = self.require_capability("p2p")?;
@@ -426,7 +426,7 @@ impl AppSession {
         let mut active = slot.p2p_listener.lock().await;
         slot.lease.check()?;
         if let Some(listener) = active.as_ref().filter(|listener| listener.reusable()) {
-            return Ok(listener.peer.clone());
+            return Ok(listener.handle.clone());
         }
         let im = self.im().await?;
         let _turn = im.device_gate.lock().await;
@@ -444,10 +444,10 @@ impl AppSession {
         self.register_peer(&sdk, &im, certificate, endpoint, P2P_REGISTRATION_SECONDS)
             .await?;
         slot.lease.check()?;
-        listener.check_running()?;
-        let peer = listener.peer.clone();
+        listener.handle.check_running()?;
+        let handle = listener.handle.clone();
         *active = Some(listener);
-        Ok(peer)
+        Ok(handle)
     }
 }
 
@@ -467,6 +467,8 @@ impl PeerCertificate {
 
 #[cfg(all(feature = "p2p-iroh", not(target_arch = "wasm32")))]
 mod p2p_listener;
+#[cfg(all(feature = "p2p-iroh", not(target_arch = "wasm32")))]
+pub(crate) use p2p_listener::P2pListenerHandle;
 #[cfg(all(feature = "p2p-iroh", not(target_arch = "wasm32")))]
 use p2p_listener::{P2pListener, P2P_REGISTRATION_SECONDS};
 

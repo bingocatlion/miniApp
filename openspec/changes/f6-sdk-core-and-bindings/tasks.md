@@ -284,6 +284,7 @@
   - 原生绑定应用使用已配置 Auth origin 的 JWKS 生成直连身份。真实本地 Auth、PG17 与 WSS 验证当前设备可生成身份，JWKS 缺少签发公钥或租户停用 P2P 时拒绝。 [回归记录](../../../docs/bugfix/BugFix-20261129-sdk-p2p-issuer-identity.md)
   - 原生 `P2pClient::discover` 接入实际 WSS 在线目录。两实例验证在线登记与续期同步、排除当前设备、启动能力与租户权限拒绝，以及解绑后句柄失效。
   - 原生 `P2pClient::listen` 在所属 SDK 执行器上启动认证 Iroh，并用同一设备证书登记端点。独立进程经实际 Auth、PG17 和 WSS 验证并发复用、目录发现及解绑失效。
+  - 原生 `P2pClient::connect` 核对在线登记后打开认证连接，`P2pConnection::send` 接受加密字节并等待传输回执，`receive` 返回证书认证的发送者标识。两独立进程经实际 Auth、PG17、WSS 和 Iroh 验证 1 KiB 载荷及同一 trace ID。 [回归记录](../../../docs/bugfix/BugFix-20261129-sdk-p2p-stream-receipt.md)
 - [ ] 10.5 邮箱回退与同步（未确认重拉）；验证对端离线写入、上线同步 `received=1` 用例通过。依赖：f5 任务 7.6
 - [ ] 10.6 迁移上游 SDK P2P 测试（`p2p_*_tests`，排除 `p2p_e2ee_tests`）；验证 `cargo test -p mp-sdk-core --features p2p,p2p-iroh` 全绿
 

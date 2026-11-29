@@ -1519,6 +1519,43 @@ async fn exercise_bound_platform_credentials(
                 http_task.await.unwrap().unwrap();
                 return;
             }
+            if let Some(probe) =
+                std::env::var_os("MP_TEST_F6_P2P_LISTENER").filter(|_| peer_registration)
+            {
+                let (other_config, other_signer, other_token) = peer.unwrap();
+                let fixture = |config: mp_kernel::host_key::GeneratedHostKey,
+                               signer: SigningKey,
+                               token: &OpaqueToken,
+                               noise_key: [u8; 32]| {
+                    serde_json::json!({
+                        "app_id": miniapp_id,
+                        "wire_app_ref": app_ref,
+                        "origin": origin,
+                        "host_key": config.host_key,
+                        "host_secret": config.secret.as_str(),
+                        "host_user_token": token.expose(),
+                        "signer_seed": signer.to_bytes(),
+                        "noise_key": noise_key,
+                    })
+                };
+                verify_bound_p2p_link(
+                    &probe,
+                    fixture(
+                        config_secret,
+                        device_signer,
+                        &host_token.token,
+                        noise_private,
+                    ),
+                    fixture(other_config, other_signer, &other_token, [0x7b; 32]),
+                )
+                .await;
+                gateway.stop(false).await;
+                gateway_task.await.unwrap().unwrap();
+                socket_server.stop().await;
+                http_handle.stop(false).await;
+                http_task.await.unwrap().unwrap();
+                return;
+            }
             let bound_signer = Arc::new(AppImSigner::new(device_signer.clone()));
             let sdk = mp_sdk_core::MpSdkBuilder::new(mp_sdk_core::MpConfig {
                 host_key: config_secret.host_key,
@@ -1543,46 +1580,26 @@ async fn exercise_bound_platform_credentials(
                 .await
                 .unwrap();
             if peer_registration {
-                if let Some(listener_probe) = std::env::var_os("MP_TEST_F6_P2P_LISTENER") {
-                    let (peer_config, peer_signer, peer_token) = peer.unwrap();
-                    let peer_noise = [0x7b_u8; 32];
-                    verify_bound_p2p_listener(
-                        &listener_probe,
-                        &bound,
-                        serde_json::json!({
-                            "app_id": miniapp_id,
-                            "wire_app_ref": app_ref,
-                            "origin": origin,
-                            "host_key": peer_config.host_key,
-                            "host_secret": peer_config.secret.as_str(),
-                            "host_user_token": peer_token.expose(),
-                            "signer_seed": peer_signer.to_bytes(),
-                            "noise_key": peer_noise,
-                        }),
-                    )
-                    .await;
-                } else {
-                    let (peer_sdk, peer_bound) = bind_im_peer(
-                        peer.unwrap(),
-                        &origin,
-                        &app_ref,
-                        &miniapp_id,
-                        keys.path().join("peer-sdk"),
-                    )
-                    .await;
-                    verify_sdk_peer_registration(
-                        &bound,
-                        &peer_bound,
-                        &mut seed,
-                        tenant,
-                        app_id,
-                        &publish_foreign_key,
-                    )
-                    .await;
-                    let discovery = peer_bound.p2p().unwrap();
-                    peer_sdk.unbind_app(&miniapp_id, true).await.unwrap();
-                    assert_eq!(discovery.discover().await.unwrap_err().error_code(), 9010);
-                }
+                let (peer_sdk, peer_bound) = bind_im_peer(
+                    peer.unwrap(),
+                    &origin,
+                    &app_ref,
+                    &miniapp_id,
+                    keys.path().join("peer-sdk"),
+                )
+                .await;
+                verify_sdk_peer_registration(
+                    &bound,
+                    &peer_bound,
+                    &mut seed,
+                    tenant,
+                    app_id,
+                    &publish_foreign_key,
+                )
+                .await;
+                let discovery = peer_bound.p2p().unwrap();
+                peer_sdk.unbind_app(&miniapp_id, true).await.unwrap();
+                assert_eq!(discovery.discover().await.unwrap_err().error_code(), 9010);
                 sdk.unbind_app(&miniapp_id, true).await.unwrap();
                 gateway.stop(false).await;
                 gateway_task.await.unwrap().unwrap();
@@ -4216,57 +4233,111 @@ impl mp_sdk_core::device_session::DeviceSigner for AppImSigner {
     }
 }
 
-/// Confirms another process's certified listener via the platform directory.
-async fn verify_bound_p2p_listener(
+/// Sends an encrypted 1 KiB payload between two independently bound native SDK processes.
+async fn verify_bound_p2p_link(
     probe: &std::ffi::OsStr,
-    app: &mp_sdk_core::app_session::AppSession,
-    fixture: serde_json::Value,
+    first: serde_json::Value,
+    second: serde_json::Value,
 ) {
-    use std::{process::Stdio, time::Duration};
-    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    use mp_sdk_core::p2p::P2pPeerId;
+    use serde_json::json;
 
-    let discovery = app.p2p().unwrap();
-    assert!(discovery.discover().await.unwrap().is_empty());
-    let mut child = tokio::process::Command::new(probe)
-        .args([
-            "--exact",
-            "should_start_and_reuse_an_application_p2p_listener",
-            "--nocapture",
-            "--ignored",
-        ])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .kill_on_drop(true)
-        .spawn()
-        .expect("start native P2P listener fixture");
-    let mut input = child.stdin.take().unwrap();
-    input
-        .write_all(format!("{fixture}\n").as_bytes())
-        .await
-        .unwrap();
-    let mut output = BufReader::new(child.stdout.take().unwrap()).lines();
-    let endpoint = tokio::time::timeout(Duration::from_secs(30), async {
-        while let Some(line) = output.next_line().await.unwrap() {
-            if let Some(peer) = line.strip_prefix("BOUND_P2P_LISTENER ") {
-                return serde_json::from_str::<mp_sdk_core::p2p::P2pPeerId>(peer)
-                    .expect("structured listener identity");
+    let mut left = BoundP2pProbe::start(probe, first).await;
+    let mut right = BoundP2pProbe::start(probe, second).await;
+    let (left_peer, right_peer) = tokio::join!(
+        left.read("BOUND_P2P_LISTENER "),
+        right.read("BOUND_P2P_LISTENER "),
+    );
+    let left_peer: P2pPeerId = serde_json::from_str(&left_peer).unwrap();
+    let right_peer: P2pPeerId = serde_json::from_str(&right_peer).unwrap();
+    assert_ne!(left_peer.account_id, right_peer.account_id);
+    assert_ne!(left_peer.endpoint_id, right_peer.endpoint_id);
+    left.write(json!({"action": "send", "peer": right_peer}))
+        .await;
+    right
+        .write(json!({"action": "receive", "peer": left_peer}))
+        .await;
+    let (sent, received) = tokio::join!(
+        left.read("BOUND_P2P_SENT "),
+        right.read("BOUND_P2P_RECEIVED "),
+    );
+    assert_eq!(
+        Uuid::parse_str(&sent).unwrap(),
+        Uuid::parse_str(&received).unwrap()
+    );
+    tokio::join!(left.finish(), right.finish());
+    println!("BOUND_P2P_LISTENER_PASS endpoints=2 peer_processes=2 bytes=1024");
+}
+
+struct BoundP2pProbe {
+    child: tokio::process::Child,
+    input: tokio::process::ChildStdin,
+    output: tokio::io::Lines<tokio::io::BufReader<tokio::process::ChildStdout>>,
+}
+
+impl BoundP2pProbe {
+    /// Starts an isolated SDK process and supplies ephemeral credentials over stdin.
+    async fn start(program: &std::ffi::OsStr, fixture: serde_json::Value) -> Self {
+        use std::process::Stdio;
+        use tokio::io::{AsyncBufReadExt, BufReader};
+
+        let mut child = tokio::process::Command::new(program)
+            .args([
+                "--exact",
+                "should_start_and_reuse_an_application_p2p_listener",
+                "--nocapture",
+                "--ignored",
+            ])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
+            .expect("start native P2P fixture");
+        let input = child.stdin.take().unwrap();
+        let output = BufReader::new(child.stdout.take().unwrap()).lines();
+        let mut probe = Self {
+            child,
+            input,
+            output,
+        };
+        probe.write(fixture).await;
+        probe
+    }
+
+    /// Sends one fixture command or its initial configuration.
+    async fn write(&mut self, value: serde_json::Value) {
+        use tokio::io::AsyncWriteExt;
+        self.input
+            .write_all(format!("{value}\n").as_bytes())
+            .await
+            .unwrap();
+    }
+
+    /// Awaits a structured receipt while skipping the test runner's progress lines.
+    async fn read(&mut self, prefix: &str) -> String {
+        use std::time::Duration;
+        tokio::time::timeout(Duration::from_secs(30), async {
+            while let Some(line) = self.output.next_line().await.unwrap() {
+                if let Some(receipt) = line.strip_prefix(prefix) {
+                    return receipt.to_string();
+                }
             }
-        }
-        panic!("native P2P fixture exited before publishing its listener");
-    })
-    .await
-    .expect("native P2P listener startup timed out");
-    let peer_list = discovery.discover().await.unwrap();
-    assert_eq!(peer_list.len(), 1);
-    assert_eq!(peer_list[0].id, endpoint);
-    assert!(!peer_list[0].same_user);
-    input.write_all(b"unbind\n").await.unwrap();
-    let status = tokio::time::timeout(Duration::from_secs(15), child.wait())
+            panic!("native P2P probe exited before publishing {prefix}");
+        })
         .await
-        .expect("native P2P listener shutdown timed out")
-        .unwrap();
-    assert!(status.success());
-    println!("BOUND_P2P_LISTENER_PASS endpoints=1 peer_processes=1");
+        .expect("native P2P probe timed out")
+    }
+
+    /// Unbinds the SDK and waits for it to exit after its stale-handle checks.
+    async fn finish(mut self) {
+        use std::time::Duration;
+        self.write(serde_json::json!({"action": "unbind"})).await;
+        let status = tokio::time::timeout(Duration::from_secs(15), self.child.wait())
+            .await
+            .expect("native P2P fixture shutdown timed out")
+            .unwrap();
+        assert!(status.success());
+    }
 }
 
 /// Verifies the gateway only persists valid proofs and updates the device certificate on renewal.

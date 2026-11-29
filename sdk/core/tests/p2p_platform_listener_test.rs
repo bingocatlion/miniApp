@@ -2,10 +2,12 @@
 
 #![cfg(all(feature = "p2p-iroh", feature = "updates", not(target_arch = "wasm32")))]
 
-use std::{io, sync::Arc};
+use std::{io, sync::Arc, time::Duration};
 
 use ed25519_dalek::{Signer, SigningKey};
-use mp_sdk_core::{app_session::BindOptions, device_session::DeviceSigner, MpConfig, MpSdkBuilder};
+use mp_sdk_core::{
+    app_session::BindOptions, device_session::DeviceSigner, p2p::P2pPeerId, MpConfig, MpSdkBuilder,
+};
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -21,6 +23,14 @@ struct Fixture {
 }
 
 struct FixtureSigner(SigningKey);
+
+#[derive(Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case")]
+enum Command {
+    Send { peer: P2pPeerId },
+    Receive { peer: P2pPeerId },
+    Unbind,
+}
 
 #[async_trait::async_trait]
 impl DeviceSigner for FixtureSigner {
@@ -80,15 +90,68 @@ async fn should_start_and_reuse_an_application_p2p_listener() {
         serde_json::to_string(&first).unwrap()
     );
 
-    let command = tokio::task::spawn_blocking(|| {
-        let mut line = String::new();
-        io::stdin().read_line(&mut line).unwrap();
-        line
-    })
-    .await
-    .unwrap();
-    assert_eq!(command.trim(), "unbind");
+    let mut connection = None;
+    loop {
+        match read_command().await {
+            Command::Send { peer } => {
+                let peers = p2p.discover().await.unwrap();
+                assert!(peers
+                    .iter()
+                    .any(|entry| entry.id == peer && !entry.same_user));
+                let mut foreign = peer.clone();
+                foreign.app_id += 1;
+                assert!(p2p.connect(&foreign).await.is_err());
+                let link = p2p
+                    .connect(&peer)
+                    .await
+                    .expect("certified application link");
+                assert_eq!(
+                    link.send(vec![0; 64 * 1024 + 1])
+                        .await
+                        .unwrap_err()
+                        .error_code(),
+                    4000
+                );
+                let ack = link.send(vec![0x6e; 1024]).await.unwrap();
+                assert!(ack.success);
+                println!("BOUND_P2P_SENT {}", ack.trace_id);
+                connection = Some(link);
+            }
+            Command::Receive { peer } => {
+                let received = tokio::time::timeout(Duration::from_secs(15), async {
+                    loop {
+                        let mut messages = p2p.receive().await.unwrap();
+                        if !messages.is_empty() {
+                            assert_eq!(messages.len(), 1);
+                            return messages.pop().unwrap();
+                        }
+                        tokio::time::sleep(Duration::from_millis(20)).await;
+                    }
+                })
+                .await
+                .expect("receive the authenticated direct payload");
+                assert_eq!(received.endpoint_id, peer.endpoint_id);
+                assert_eq!(received.encrypted_payload, vec![0x6e; 1024]);
+                println!("BOUND_P2P_RECEIVED {}", received.trace_id);
+            }
+            Command::Unbind => break,
+        }
+    }
     sdk.unbind_app(&fixture.app_id, true).await.unwrap();
     assert_eq!(p2p.listen().await.unwrap_err().error_code(), 9010);
+    if let Some(link) = connection {
+        assert_eq!(link.send(vec![0x6e]).await.unwrap_err().error_code(), 9010);
+    }
     sdk.shutdown().await.unwrap();
+}
+
+/// Receives the gateway fixture's next command without blocking the SDK executor.
+async fn read_command() -> Command {
+    tokio::task::spawn_blocking(|| {
+        let mut line = String::new();
+        io::stdin().read_line(&mut line).unwrap();
+        serde_json::from_str(&line).expect("read P2P fixture command")
+    })
+    .await
+    .unwrap()
 }

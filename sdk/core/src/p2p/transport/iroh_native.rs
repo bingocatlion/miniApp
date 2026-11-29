@@ -8,7 +8,7 @@ use crate::p2p::{P2pDevicePeer, P2pLocalIdentity};
 use async_trait::async_trait;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use iroh::{
-    endpoint::{presets, VarInt},
+    endpoint::{presets, Connection, VarInt},
     Endpoint, EndpointAddr, SecretKey,
 };
 use std::sync::Arc;
@@ -30,9 +30,26 @@ const DEVICE_AUTH_TIMEOUT: Duration = Duration::from_secs(5);
 /// chat, file, sync-space, and call semantics outside the transport boundary.
 pub struct IrohNativeP2pTransport {
     endpoint: Mutex<Option<Endpoint>>,
-    inbound: Arc<Mutex<Vec<P2pTransportEnvelope>>>,
+    inbound: Arc<Mutex<Vec<ReceivedIrohEnvelope>>>,
     accept_task: Mutex<Option<JoinHandle<()>>>,
     certificate_identity: Option<Arc<P2pCertificateIdentity>>,
+}
+
+/// An inbound envelope and its independently authenticated connection identity.
+pub(crate) struct ReceivedIrohEnvelope {
+    pub(crate) envelope: P2pTransportEnvelope,
+    #[cfg(feature = "updates")]
+    pub(crate) endpoint_id: String,
+    #[cfg(feature = "updates")]
+    pub(crate) user_ref: String,
+    #[cfg(feature = "updates")]
+    pub(crate) device_key_ref: String,
+}
+
+/// A native peer link that completed its configured handshake.
+pub(crate) struct IrohPeerConnection {
+    connection: Connection,
+    certificate_expiry: Option<i64>,
 }
 
 impl IrohNativeP2pTransport {
@@ -73,12 +90,66 @@ impl IrohNativeP2pTransport {
 
     /// Return a snapshot of inbound encrypted envelopes accepted by this endpoint.
     pub fn inbound_envelopes(&self) -> Vec<P2pTransportEnvelope> {
-        self.inbound.lock().clone()
+        self.inbound
+            .lock()
+            .iter()
+            .map(|item| item.envelope.clone())
+            .collect()
     }
 
     /// Drain and return inbound encrypted envelopes accepted by this endpoint.
     pub fn drain_inbound_envelopes(&self) -> Vec<P2pTransportEnvelope> {
+        self.drain_peer_envelopes()
+            .into_iter()
+            .map(|item| item.envelope)
+            .collect()
+    }
+
+    /// Drains received envelopes with the authenticated connection identity.
+    pub(crate) fn drain_peer_envelopes(&self) -> Vec<ReceivedIrohEnvelope> {
         std::mem::take(&mut *self.inbound.lock())
+    }
+
+    /// Completes the configured device handshake on the registered peer's link.
+    pub(crate) async fn connect_peer(&self, peer: &P2pDevicePeer) -> Result<IrohPeerConnection> {
+        let endpoint = self.endpoint.lock().as_ref().cloned().ok_or_else(|| {
+            SdkError::NotConnected("iroh p2p transport is not running".to_string())
+        })?;
+        let addr = Self::parse_peer_addr(peer)?;
+        if self.certificate_identity.is_some() && addr.id.to_string() != peer.endpoint.endpoint_id {
+            return Err(SdkError::Auth(
+                "P2P endpoint does not match the registered identity".into(),
+            ));
+        }
+        let connection = endpoint.connect(addr, MP_P2P_ALPN).await.map_err(|e| {
+            SdkError::ConnectionError(format!(
+                "failed to connect iroh peer account_id={}, device_id={}: {e}",
+                peer.account_id, peer.device_id
+            ))
+        })?;
+        let certificate_expiry = if let Some(identity) = &self.certificate_identity {
+            match timeout(
+                DEVICE_AUTH_TIMEOUT,
+                certificate::initiate(&connection, identity),
+            )
+            .await
+            {
+                Ok(Ok(expiry)) => {
+                    tracing::debug!("iroh outbound device authenticated");
+                    Some(expiry.min(identity.not_after()))
+                }
+                _ => {
+                    connection.close(VarInt::from_u32(1), b"device authentication failed");
+                    return Err(SdkError::Auth("P2P device authentication failed".into()));
+                }
+            }
+        } else {
+            None
+        };
+        Ok(IrohPeerConnection {
+            connection,
+            certificate_expiry,
+        })
     }
 
     fn parse_peer_addr(peer: &P2pDevicePeer) -> Result<EndpointAddr> {
@@ -118,7 +189,7 @@ impl IrohNativeP2pTransport {
 
     fn spawn_accept_loop(
         endpoint: Endpoint,
-        inbound: Arc<Mutex<Vec<P2pTransportEnvelope>>>,
+        inbound: Arc<Mutex<Vec<ReceivedIrohEnvelope>>>,
         certificate_identity: Option<Arc<P2pCertificateIdentity>>,
     ) -> JoinHandle<()> {
         tokio::spawn(async move {
@@ -140,19 +211,33 @@ impl IrohNativeP2pTransport {
                             return;
                         }
                     };
-                    if let Some(identity) = identity {
+                    let certificate = if let Some(identity) = &identity {
                         let proved = timeout(
                             DEVICE_AUTH_TIMEOUT,
-                            certificate::accept(&connection, &identity),
+                            certificate::accept(&connection, identity),
                         )
                         .await;
-                        if !matches!(proved, Ok(Ok(()))) {
-                            tracing::debug!("iroh inbound device authentication rejected");
-                            connection.close(VarInt::from_u32(1), b"device authentication failed");
-                            return;
+                        match proved {
+                            Ok(Ok(certificate)) => {
+                                tracing::debug!("iroh inbound device authenticated");
+                                Some(certificate)
+                            }
+                            _ => {
+                                tracing::debug!("iroh inbound device authentication rejected");
+                                connection
+                                    .close(VarInt::from_u32(1), b"device authentication failed");
+                                return;
+                            }
                         }
-                        tracing::debug!("iroh inbound device authenticated");
-                    }
+                    } else {
+                        None
+                    };
+                    #[cfg(feature = "updates")]
+                    let endpoint_id = connection.remote_id().to_string();
+                    let certificate_expiry = certificate
+                        .as_ref()
+                        .zip(identity.as_ref())
+                        .map(|(remote, local)| remote.not_after.min(local.not_after()));
 
                     loop {
                         let mut stream = match connection.accept_uni().await {
@@ -171,6 +256,12 @@ impl IrohNativeP2pTransport {
                                 continue;
                             }
                         };
+                        if certificate_expiry
+                            .is_some_and(|expiry| expiry <= crate::time::utc_now().timestamp())
+                        {
+                            connection.close(VarInt::from_u32(1), b"device certificate expired");
+                            return;
+                        }
                         let envelope = match serde_json::from_slice::<P2pTransportEnvelope>(&bytes)
                         {
                             Ok(envelope) => envelope,
@@ -180,7 +271,21 @@ impl IrohNativeP2pTransport {
                             }
                         };
                         let mut inbound = inbound.lock();
-                        inbound.push(envelope);
+                        inbound.push(ReceivedIrohEnvelope {
+                            envelope,
+                            #[cfg(feature = "updates")]
+                            endpoint_id: endpoint_id.clone(),
+                            #[cfg(feature = "updates")]
+                            user_ref: certificate
+                                .as_ref()
+                                .map(|cert| cert.user_ref.clone())
+                                .unwrap_or_default(),
+                            #[cfg(feature = "updates")]
+                            device_key_ref: certificate
+                                .as_ref()
+                                .map(|cert| cert.device_key_ref.clone())
+                                .unwrap_or_default(),
+                        });
                         if inbound.len() > MAX_INBOUND_ENVELOPES {
                             let overflow = inbound.len() - MAX_INBOUND_ENVELOPES;
                             inbound.drain(0..overflow);
@@ -247,38 +352,28 @@ impl P2pTransport for IrohNativeP2pTransport {
         peer: &P2pDevicePeer,
         envelope: P2pTransportEnvelope,
     ) -> Result<P2pDeliveryAck> {
-        let trace_id = envelope.trace_id.clone();
-        let endpoint = self.endpoint.lock().as_ref().cloned().ok_or_else(|| {
-            SdkError::NotConnected("iroh p2p transport is not running".to_string())
-        })?;
-        let addr = Self::parse_peer_addr(peer)?;
-        if self.certificate_identity.is_some() && addr.id.to_string() != peer.endpoint.endpoint_id {
-            return Err(SdkError::Auth(
-                "P2P endpoint does not match the registered identity".into(),
-            ));
+        self.connect_peer(peer).await?.send(envelope).await
+    }
+
+    async fn drain_inbound_envelopes(&self) -> Result<Vec<P2pTransportEnvelope>> {
+        Ok(IrohNativeP2pTransport::drain_inbound_envelopes(self))
+    }
+}
+
+impl IrohPeerConnection {
+    /// Sends one envelope on the authenticated link and waits for QUIC stream receipt.
+    pub(crate) async fn send(&self, envelope: P2pTransportEnvelope) -> Result<P2pDeliveryAck> {
+        if self
+            .certificate_expiry
+            .is_some_and(|expiry| expiry <= crate::time::utc_now().timestamp())
+        {
+            return Err(SdkError::Auth("P2P device certificate expired".into()));
         }
+        let trace_id = envelope.trace_id.clone();
         let bytes = serde_json::to_vec(&envelope).map_err(|e| {
             SdkError::Serialization(format!("failed to encode p2p transport envelope: {e}"))
         })?;
-        let connection = endpoint.connect(addr, MP_P2P_ALPN).await.map_err(|e| {
-            SdkError::ConnectionError(format!(
-                "failed to connect iroh peer account_id={}, device_id={}: {e}",
-                peer.account_id, peer.device_id
-            ))
-        })?;
-        if let Some(identity) = &self.certificate_identity {
-            let proved = timeout(
-                DEVICE_AUTH_TIMEOUT,
-                certificate::initiate(&connection, identity),
-            )
-            .await;
-            if !matches!(proved, Ok(Ok(()))) {
-                connection.close(VarInt::from_u32(1), b"device authentication failed");
-                return Err(SdkError::Auth("P2P device authentication failed".into()));
-            }
-            tracing::debug!("iroh outbound device authenticated");
-        }
-        let mut stream = connection.open_uni().await.map_err(|e| {
+        let mut stream = self.connection.open_uni().await.map_err(|e| {
             SdkError::ConnectionError(format!("failed to open iroh send stream: {e}"))
         })?;
         stream.write_all(&bytes).await.map_err(|e| {
@@ -287,7 +382,7 @@ impl P2pTransport for IrohNativeP2pTransport {
         stream.finish().map_err(|e| {
             SdkError::ConnectionError(format!("failed to finish iroh send stream: {e}"))
         })?;
-        timeout(DELIVERY_CONFIRM_TIMEOUT, stream.stopped())
+        let rejected = timeout(DELIVERY_CONFIRM_TIMEOUT, stream.stopped())
             .await
             .map_err(|_| {
                 SdkError::ConnectionError("timed out confirming iroh send stream delivery".into())
@@ -297,14 +392,15 @@ impl P2pTransport for IrohNativeP2pTransport {
                     "failed to confirm iroh send stream delivery: {e}"
                 ))
             })?;
+        if rejected.is_some() {
+            return Err(SdkError::ConnectionError(
+                "iroh peer stopped the send stream".into(),
+            ));
+        }
 
         Ok(P2pDeliveryAck {
             trace_id,
             success: true,
         })
-    }
-
-    async fn drain_inbound_envelopes(&self) -> Result<Vec<P2pTransportEnvelope>> {
-        Ok(std::mem::take(&mut *self.inbound.lock()))
     }
 }

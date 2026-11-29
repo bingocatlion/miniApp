@@ -4,6 +4,11 @@ use crate::{app_session::AppSession, SdkError, SdkResult};
 
 use super::P2pPeerId;
 
+#[cfg(all(feature = "p2p-iroh", not(target_arch = "wasm32")))]
+mod direct;
+#[cfg(all(feature = "p2p-iroh", not(target_arch = "wasm32")))]
+pub use direct::{P2pConnection, P2pReceivedMessage};
+
 /// An online peer discovered by the authenticated platform gateway.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct P2pDiscoveredPeer {
@@ -45,25 +50,20 @@ impl P2pClient {
     /// Starts a certified native listener and publishes it to the application directory.
     #[cfg(all(feature = "p2p-iroh", not(target_arch = "wasm32")))]
     pub async fn listen(&self) -> SdkResult<P2pPeerId> {
-        self.session.listen_p2p().await
+        Ok(self.session.listen_p2p().await?.peer)
     }
 
     /// Lists online devices in the current Wire2 application, excluding the local device.
     #[cfg(not(target_arch = "wasm32"))]
     pub async fn discover(&self) -> SdkResult<Vec<P2pDiscoveredPeer>> {
-        use crate::im::group::{ProtocolClientRpcTransport, SessionRpcTransport};
+        use crate::im::group::SessionRpcTransport;
         use im_protocol::{
             protocol::{ApiMethodId, P2pPeerListRequest, P2pPeerListResponse},
             wire2::auth::device_ref,
         };
         use prost::Message;
 
-        self.session.require_capability("p2p")?;
-        let im = self.session.im().await?;
-        let transport = ProtocolClientRpcTransport::from_runtime(im.runtime()?);
-        let scope = transport
-            .envelope_sync_scope()
-            .ok_or_else(|| SdkError::NetworkError("application IM connection closed".into()))?;
+        let (transport, scope) = self.wire_context().await?;
         let account = scope.account_user_id().ok_or_else(invalid_peer_list)?;
         let request = P2pPeerListRequest {
             app_id: scope.app_id,
@@ -117,6 +117,25 @@ impl P2pClient {
     #[cfg(target_arch = "wasm32")]
     pub async fn discover(&self) -> SdkResult<Vec<P2pDiscoveredPeer>> {
         Err(web_disabled())
+    }
+
+    /// Gets the current approved Wire2 device without accepting scope from the caller.
+    #[cfg(not(target_arch = "wasm32"))]
+    async fn wire_context(
+        &self,
+    ) -> SdkResult<(
+        crate::im::group::ProtocolClientRpcTransport,
+        crate::im::transport::wire2::EnvelopeSyncScope,
+    )> {
+        use crate::im::group::{ProtocolClientRpcTransport, SessionRpcTransport};
+
+        self.session.require_capability("p2p")?;
+        let im = self.session.im().await?;
+        let transport = ProtocolClientRpcTransport::from_runtime(im.runtime()?);
+        let scope = transport
+            .envelope_sync_scope()
+            .ok_or_else(|| SdkError::NetworkError("application IM connection closed".into()))?;
+        Ok((transport, scope))
     }
 }
 

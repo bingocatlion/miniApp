@@ -1,7 +1,7 @@
 //! Platform device authentication over a native peer connection.
 
 use iroh::endpoint::{Connection, RecvStream, SendStream};
-use mp_kernel::device_certificate::VerifiedDeviceCertificate;
+use mp_kernel::device_certificate::{DeviceCertificateClaims, VerifiedDeviceCertificate};
 use rand::{rngs::OsRng, RngCore};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -93,7 +93,7 @@ impl Proof {
 pub(super) async fn initiate(
     connection: &Connection,
     local: &P2pCertificateIdentity,
-) -> Result<()> {
+) -> Result<i64> {
     let (mut send, mut receive) = connection
         .open_bi()
         .await
@@ -115,14 +115,17 @@ pub(super) async fn initiate(
     .await?;
     send.finish().map_err(|_| authentication_failed())?;
     if receive_frame::<bool>(&mut receive).await? {
-        Ok(())
+        Ok(peer.claims().not_after)
     } else {
         Err(authentication_failed())
     }
 }
 
 /// Verifies the joining device and acknowledges it before any payload is read.
-pub(super) async fn accept(connection: &Connection, local: &P2pCertificateIdentity) -> Result<()> {
+pub(super) async fn accept(
+    connection: &Connection,
+    local: &P2pCertificateIdentity,
+) -> Result<DeviceCertificateClaims> {
     let (mut send, mut receive) = connection
         .accept_bi()
         .await
@@ -143,7 +146,8 @@ pub(super) async fn accept(connection: &Connection, local: &P2pCertificateIdenti
     let signature: Vec<u8> = receive_frame(&mut receive).await?;
     proof.verify(&peer, Role::Initiator, &signature)?;
     send_frame(&mut send, &true).await?;
-    send.finish().map_err(|_| authentication_failed())
+    send.finish().map_err(|_| authentication_failed())?;
+    Ok(peer.claims().clone())
 }
 
 /// Generates a fresh challenge without depending on an application clock.
