@@ -971,6 +971,14 @@ async fn exercise_bound_platform_credentials(
     let browser_host_package = matches!(bound_app, Some(BoundAppCase::BrowserHost)).then(|| {
         std::env::var_os("MP_TEST_WASM_HOST_PKG").expect("path to generated Web host bindings")
     });
+    let browser_request_listener = if browser_host_package.is_some() {
+        Some(tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap())
+    } else {
+        None
+    };
+    let browser_request_port = browser_request_listener
+        .as_ref()
+        .map(|listener| listener.local_addr().unwrap().port());
 
     struct FixturePushKey;
 
@@ -1299,6 +1307,7 @@ async fn exercise_bound_platform_credentials(
         let mut fixture =
             AppImBindingFixture::new(&miniapp_id, user, device, session.token.expose(), &device_signer);
         fixture.p2p_enabled = peer_registration;
+        fixture.request_port = browser_request_port;
         devices.insert(config.host_key.clone(), fixture);
         let peer_config = mp_kernel::host_key::GeneratedHostKey::generate().unwrap();
         let peer_signer = SigningKey::from_bytes(&[0x43; 32]);
@@ -1490,6 +1499,14 @@ async fn exercise_bound_platform_credentials(
         }
         if let Some(config_secret) = host_config {
             if let Some(package) = browser_host_package {
+                let listener = browser_request_listener.unwrap();
+                let developer = tokio::spawn(async move {
+                    use tokio::io::AsyncReadExt;
+
+                    // Drop the connected TLS peer as soon as Fetch starts its handshake.
+                    let (mut socket, _) = listener.accept().await.unwrap();
+                    assert_eq!(socket.read_u8().await.unwrap(), 0x16);
+                });
                 let result = run_browser_platform_case(
                     &package,
                     serde_json::json!({
@@ -1498,6 +1515,7 @@ async fn exercise_bound_platform_credentials(
                         "certificate": wss.unwrap().join("cert.pem"),
                         "appId": miniapp_id,
                         "requestId": Uuid::now_v7(),
+                        "requestUrl": format!("https://localhost:{}/", browser_request_port.unwrap()),
                         "hostKey": config_secret.host_key,
                         "hostSecret": config_secret.secret.as_str(),
                         "hostUserToken": host_token.token.expose(),
@@ -1509,8 +1527,10 @@ async fn exercise_bound_platform_credentials(
                 )
                 .await;
                 assert!(result["error"].is_null(), "{result}");
+                developer.await.unwrap();
                 assert!(result["signatures"].as_i64().unwrap() >= 2);
                 assert!(result["packets"].as_i64().unwrap() >= 3);
+                assert_eq!(result["offlineRequestCode"], 9001);
                 println!("WASM_HOST_BRIDGE_RECEIPT {result}");
                 gateway.stop(false).await;
                 gateway_task.await.unwrap().unwrap();
@@ -4528,6 +4548,7 @@ struct AppImBindingFixture {
     manifest: String,
     ticket: String,
     p2p_enabled: bool,
+    request_port: Option<u16>,
     verifying_key: ed25519_dalek::VerifyingKey,
 }
 
@@ -4556,6 +4577,7 @@ impl AppImBindingFixture {
                 .expose()
                 .to_owned(),
             p2p_enabled: false,
+            request_port: None,
             verifying_key: signer.verifying_key(),
         }
     }
@@ -4584,12 +4606,23 @@ impl AppImBindingFixture {
                     "device_key_ref": device.device_ref, "manifest_token": device.manifest,
                     "manifest_token_expires_at": (Utc::now() + Duration::days(30)).to_rfc3339()
                         }),
-                        "/v1/dist/launch:check" => json!({
-                    "allowed": true, "app_id": device.app_id, "launch_ticket": device.ticket,
-                    "ticket_expires_at": (Utc::now() + Duration::hours(1)).to_rfc3339(),
-                    "path": "pages/index", "capabilities": if device.p2p_enabled { vec!["im", "p2p"] } else { vec!["im"] }, "scopes": ["im.session"],
-                    "allowed_domains": {"request": [], "upload": [], "download": [], "socket": []}
-                        }),
+                        "/v1/dist/launch:check" => {
+                            let mut capabilities = vec!["im"];
+                            if device.p2p_enabled {
+                                capabilities.push("p2p");
+                            }
+                            let mut request_domains = Vec::new();
+                            if let Some(port) = device.request_port {
+                                capabilities.push("request");
+                                request_domains.push(format!("localhost:{port}"));
+                            }
+                            json!({
+                                "allowed": true, "app_id": device.app_id, "launch_ticket": device.ticket,
+                                "ticket_expires_at": (Utc::now() + Duration::hours(1)).to_rfc3339(),
+                                "path": "pages/index", "capabilities": capabilities, "scopes": ["im.session"],
+                                "allowed_domains": {"request": request_domains, "upload": [], "download": [], "socket": []}
+                            })
+                        }
                         _ => json!({"challenge":URL_SAFE_NO_PAD.encode([0x77; 32]), "expires_in":60}),
                     };
                     HttpResponse::Ok().json(json!({"code": 0, "data": data}))

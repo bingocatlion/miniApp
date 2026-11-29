@@ -15,6 +15,9 @@ pub(crate) use subscription::{BridgeStream, BridgeWatches};
 
 use std::sync::Arc;
 
+#[cfg(feature = "request")]
+pub(crate) mod request;
+
 use mp_kernel::ids::{OpaqueToken, TokenPrefix};
 use serde_json::{json, Map, Value};
 use uuid::Uuid;
@@ -171,6 +174,10 @@ enum Rejection {
     InvalidVirtualPath,
     SurfaceDisabled(&'static str),
     UnknownEvent,
+    RequestDomain,
+    RequestNetwork,
+    RequestTimeout,
+    RequestCancelled,
     Unavailable,
 }
 
@@ -200,6 +207,10 @@ impl BridgeError {
     fn from_sdk(error: SdkError, request_id: Option<Uuid>) -> Self {
         let rejection = match error.error_code() {
             1302 => Rejection::TicketMismatch,
+            3416 => Rejection::RequestDomain,
+            9001 => Rejection::RequestNetwork,
+            9002 => Rejection::RequestTimeout,
+            9003 => Rejection::RequestCancelled,
             9010 => Rejection::NotInitialized,
             9011 => Rejection::AccountNotBound,
             _ => Rejection::Unavailable,
@@ -222,6 +233,10 @@ impl BridgeError {
             Rejection::NotInitialized => 9010,
             Rejection::SurfaceDisabled(_) => 9012,
             Rejection::UnknownEvent => 9013,
+            Rejection::RequestDomain => 3416,
+            Rejection::RequestNetwork => 9001,
+            Rejection::RequestTimeout => 9002,
+            Rejection::RequestCancelled => 9003,
             Rejection::Unavailable => 1000,
         }
     }
@@ -281,6 +296,14 @@ impl BridgeError {
                 "unknown bridge event",
                 Value::Null,
             ),
+            Rejection::RequestDomain => ("error.oauth.domain", "domain not allowed", Value::Null),
+            Rejection::RequestNetwork => (
+                "sdk.network_unreachable",
+                "network unreachable",
+                Value::Null,
+            ),
+            Rejection::RequestTimeout => ("sdk.timeout", "request timed out", Value::Null),
+            Rejection::RequestCancelled => ("sdk.cancelled", "request cancelled", Value::Null),
             Rejection::Unavailable => ("error.general", "bridge unavailable", Value::Null),
         };
         let err_msg = match self.rejection {
@@ -295,7 +318,7 @@ impl BridgeError {
             "code": self.error_code(),
             "error_key": key,
             "request_id": self.request_id,
-            "retryable": false,
+            "retryable": matches!(self.rejection, Rejection::RequestNetwork | Rejection::RequestTimeout),
             "details": details,
         })
     }
@@ -315,6 +338,41 @@ pub struct AuthorizedBridgeCall {
 }
 
 impl MpSdk {
+    /// Runs a bridge operation that may need asynchronous SDK I/O.
+    pub async fn bridge_invoke_async(
+        self: &Arc<Self>,
+        module: &str,
+        event: &str,
+        data_json: &str,
+        platform_app_id: Option<&str>,
+    ) -> Result<Value, BridgeError> {
+        #[cfg(feature = "request")]
+        if event == "MPRequest.request" {
+            let (call, _) = self.bridge_handler(module, event, data_json, platform_app_id)?;
+            return request::invoke(self, call).await;
+        }
+        self.bridge_invoke(module, event, data_json, platform_app_id)
+    }
+
+    /// Admits a bridge operation using the same policy for synchronous and asynchronous events.
+    fn bridge_handler(
+        &self,
+        module: &str,
+        event: &str,
+        data_json: &str,
+        platform_app_id: Option<&str>,
+    ) -> Result<(AuthorizedBridgeCall, &'static BridgeEventSpec), BridgeError> {
+        let call = self.authorize_bridge_call(data_json, platform_app_id)?;
+        let request_id = Some(call.request_id);
+        let entry = authorize_event(module, Some(event), &call.policy, request_id)?;
+        self.check_bridge_account(entry, request_id)?;
+        self.virtual_file_prefix
+            .check(entry.name, &call.parameters, &call.policy.namespace)
+            .map_err(|reason| BridgeError::new(reason, request_id))?;
+        entry.require_handler(request_id)?;
+        Ok((call, entry))
+    }
+
     /// Allows only the recovery module while the host needs a new device session.
     fn check_bridge_account(
         &self,
@@ -338,15 +396,9 @@ impl MpSdk {
         data_json: &str,
         platform_app_id: Option<&str>,
     ) -> Result<Value, BridgeError> {
-        let call = self.authorize_bridge_call(data_json, platform_app_id)?;
+        let (call, entry) = self.bridge_handler(module, event, data_json, platform_app_id)?;
         let request_id = Some(call.request_id);
         let error = |reason| BridgeError::new(reason, request_id);
-        let entry = authorize_event(module, Some(event), &call.policy, request_id)?;
-        self.check_bridge_account(entry, request_id)?;
-        self.virtual_file_prefix
-            .check(entry.name, &call.parameters, &call.policy.namespace)
-            .map_err(error)?;
-        entry.require_handler(request_id)?;
         if entry.handshake() {
             let device = self
                 .device_sessions()
@@ -363,6 +415,8 @@ impl MpSdk {
             }));
         }
         match entry.name {
+            #[cfg(feature = "request")]
+            "MPRequest.abort" => request::abort(self, call),
             "MPAuth.watch" => {
                 let watches = self
                     .tickets

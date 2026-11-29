@@ -273,12 +273,15 @@ impl MpSdk {
         platform_app_id: Option<String>,
     ) -> Result<String, JsValue> {
         self.state
-            .sdk()?
-            .bridge_invoke(module, event, data_json, platform_app_id.as_deref())
-            .map(|value| value.to_string())
-            .map_err(|error| {
-                bridge_failure(error, mp_sdk_core::bridge::qualified_bridge_event(event))
+            .run(|sdk| async move {
+                sdk.bridge_invoke_async(module, event, data_json, platform_app_id.as_deref())
+                    .await
+                    .map(|value| value.to_string())
+                    .map_err(|error| {
+                        bridge_failure(error, mp_sdk_core::bridge::qualified_bridge_event(event))
+                    })
             })
+            .await
     }
 
     /// Applies one host callback to all readiness watches under the exact same ticket.

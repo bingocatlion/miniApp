@@ -1008,6 +1008,100 @@ async fn should_return_9001_from_the_bound_request_when_tls_is_unavailable() {
             .error_code(),
         3416
     );
+    let rid = uuid::Uuid::now_v7();
+    let bridge = |url: String, headers: serde_json::Value| {
+        json!({
+            "__mp": {"v": 1, "appId": fixture.app_id, "ticket": ticket, "rid": rid},
+            "url": url, "method": "POST", "headers": headers,
+            "data": {"body": "once"}, "timeout_ms": 2000,
+        })
+        .to_string()
+    };
+    let denied = fixture
+        .sdk
+        .bridge_invoke_async(
+            "MPRequest",
+            "MPRequest.request",
+            &bridge("https://localhost/".into(), json!({})),
+            Some(&fixture.app_id),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(denied.error_code(), 3416);
+    let url = format!("https://localhost:{port}/");
+    let bad_headers = fixture
+        .sdk
+        .bridge_invoke_async(
+            "MPRequest",
+            "MPRequest.request",
+            &bridge(url.clone(), json!({"Authorization": "denied"})),
+            Some(&fixture.app_id),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(bad_headers.error_code(), 1001);
+    let payload = bridge(url, json!({}));
+    let routed = fixture.sdk.bridge_invoke_async(
+        "MPRequest",
+        "MPRequest.request",
+        &payload,
+        Some(&fixture.app_id),
+    );
+    let (routed, ()) = tokio::time::timeout(Duration::from_secs(4), async {
+        tokio::join!(routed, async {
+            let (mut stream, _) = developer.accept().await.unwrap();
+            assert_eq!(
+                stream.read_u8().await.unwrap(),
+                0x16,
+                "bridge TLS ClientHello"
+            );
+        })
+    })
+    .await
+    .unwrap();
+    let failure = routed.unwrap_err().to_failure_body("MPRequest.request");
+    assert_eq!(failure["code"], 9001);
+    assert_eq!(failure["error_key"], "sdk.network_unreachable");
+    assert_eq!(failure["request_id"], json!(rid));
+    assert_eq!(failure["retryable"], true);
+    let task_id = uuid::Uuid::now_v7();
+    let mut pending: serde_json::Value =
+        serde_json::from_str(&bridge(format!("https://localhost:{port}/"), json!({}))).unwrap();
+    pending["task_id"] = json!(task_id);
+    let pending = pending.to_string();
+    let send = fixture.sdk.bridge_invoke_async(
+        "MPRequest",
+        "MPRequest.request",
+        &pending,
+        Some(&fixture.app_id),
+    );
+    let abort = async {
+        let (mut stream, _) = developer.accept().await.unwrap();
+        assert_eq!(
+            stream.read_u8().await.unwrap(),
+            0x16,
+            "active request TLS ClientHello"
+        );
+        let cancellation = json!({
+            "__mp": {"v": 1, "appId": fixture.app_id, "ticket": ticket, "rid": uuid::Uuid::now_v7()},
+            "task_id": task_id,
+        });
+        let reply = fixture
+            .sdk
+            .bridge_invoke(
+                "MPRequest",
+                "MPRequest.abort",
+                &cancellation.to_string(),
+                Some(&fixture.app_id),
+            )
+            .unwrap();
+        assert_eq!(reply, json!({}));
+    };
+    let (cancelled, ()) =
+        tokio::time::timeout(Duration::from_secs(4), async { tokio::join!(send, abort) })
+            .await
+            .unwrap();
+    assert_eq!(cancelled.unwrap_err().error_code(), 9003);
     assert!(
         tokio::time::timeout(Duration::from_millis(100), developer.accept())
             .await

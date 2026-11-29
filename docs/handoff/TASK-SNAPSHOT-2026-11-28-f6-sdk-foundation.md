@@ -1038,3 +1038,8 @@
 
 - `@feature(p2p)` 将 `AppSession.p2p()`、发现、监听、连接、发送、接收、设备订阅和邮箱批次接入原生宿主。Iroh 直连由 `p2p-iroh` 提供。
 - Kotlin JVM 调用样例编译通过。由 UDL 生成并链接原生 SDK 的 Swift 夹具在本地 Auth、PG17、WSS 和 Iroh 环境中用两个进程完成 1 KiB 收发与 Found/Lost，再验证 `queued=1 received=1 replayed=1`。F6 10.4 完成，总体进度 34/73。
+
+## 2026-11-29 · F6 6.3 小程序受信请求
+
+- 原生和 Web 宿主通过异步桥接调用受信 HTTP 内核，按启动票据检查 HTTPS 域名和端口。需要凭据的请求使用当前应用和设备签发的最小 `openid` scope。
+- 原生绑定会话 34 项和桥请求单测 3 项通过。实际 TLS 断开返回 9001，执行中取消返回 9003，监听窗口无补发。Chrome 在本地 Auth、PG17 和 WSS 夹具内从真实 TLS 握手失败收到 9001，继续收到五个 IM 就绪桥回调。小程序 JS 23 项测试和类型检查通过。F6 6.3 完成，总体进度 35/73。 [桥接回归](../bugfix/BugFix-20261129-sdk-trusted-request-bridge.md)

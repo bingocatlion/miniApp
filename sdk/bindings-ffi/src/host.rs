@@ -264,10 +264,16 @@ impl MpSdk {
         data_json: String,
         platform_app_id: Option<String>,
     ) -> FfiResult<String> {
-        self.core
-            .bridge_invoke(&module, &event, &data_json, platform_app_id.as_deref())
+        let core = self.core.clone();
+        let qualified = qualified_bridge_event(&event);
+        self.runtime
+            .run_local(move || async move {
+                core.bridge_invoke_async(&module, &event, &data_json, platform_app_id.as_deref())
+                    .await
+            })
+            .await?
             .map(|reply| reply.to_string())
-            .map_err(|error| bridge_failure(error, qualified_bridge_event(&event)))
+            .map_err(|error| bridge_failure(error, qualified))
     }
 
     /// Sends authorized bridge events to an off-thread native callback.

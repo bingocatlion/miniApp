@@ -220,7 +220,19 @@ extBridge(MPIM, 'MPIM.unwatch', {sub,__mp})       ─▶ 取消 sub；最后一�
 | `request` | `{url, method, headers?, data?, data_type?:"json"\|"text", timeout_ms?, with_token?:true, task_id?}` | `{status_code, headers, data}` |
 | `abort` | `{task_id}` | `{}` |
 
-规则：URL host 必须在 `allowed_domains.request` 白名单（HTTPS，端口匹配），否则 3416；白名单来源为 `dist.launch.check` 返回的 `allowed_domains`（每次启动刷新；未拿到白名单时一律 3416，失败关闭）；`with_token=true` 时附 `Authorization: Bearer mpat_…`，开发者服务器 401 且 `WWW-Authenticate` 含 `invalid_token` → SDK 刷新后重放一次；禁止覆盖 `Authorization`/`Cookie`/`Host` 头；响应体 ≤ 10 MB。HTTP 非 2xx 不算失败（与 wx.request 一致），只有网络 / 白名单 / 超时进 fail。
+请求沿用当前容器票据的 `allowed_domains.request`。每次启动从 `dist.launch.check` 刷新白名单，仅允许匹配主机和端口的 HTTPS URL。名单缺失或目标未获授权时返回 3416。SDK 管理 `Authorization`、`Cookie`、`Host` 和 `Proxy-Authorization`，调用方传入这些头时返回 1001。`with_token=true` 使用当前账号和应用的最小 `openid` scope，附带 `Authorization: Bearer mpat_…`。开发者服务器返回 401 且 `WWW-Authenticate` 指明 `invalid_token` 时，SDK 刷新凭据后重放一次。
+
+原生和 Web 宿主在异步桥执行请求。网络不可达直接返回 9001，调用结束后没有待发送记录。默认超时为 60 秒，超时返回 9002。应用可以提供 UUID `task_id`，用同一容器票据调用 `abort` 中止执行中的任务，被中止的调用返回 9003。响应体上限为 10 MiB，HTTP 状态和正文通过成功回执返回，包括非 2xx 状态。GET 的 `data` 作为查询参数，其他方法以 UTF-8 文本或 JSON 发送。响应默认尝试解析 JSON，解析失败时保留文本。`data_type=text` 始终返回文本。
+
+```js
+const response = await mp.request({
+  url: 'https://api.example/status',
+  method: 'GET',
+  data: { page: 1 },
+  timeout: 3000,
+})
+console.log(response.statusCode, response.data)
+```
 
 ### MPUpdate
 

@@ -98,8 +98,27 @@ try {
   stage = 'bind';
   const bound = await sdk.bindApp(appId, plan.ticket, fixture.hostUserToken);
   check(bound.readiness().account === 'authenticated', 'device account is not bound');
+  stage = 'request';
+  const envelope = { v: 1, appId, ticket: plan.ticket, rid: fixture.requestId };
+  const expectRequestFailure = async (url, code) => {
+    try {
+      await sdk.bridgeInvoke('MPRequest', 'MPRequest.request', JSON.stringify({
+        __mp: envelope, url, method: 'POST', data: { attempt: 1 }, timeout_ms: 5000,
+      }), appId);
+      throw new Error('developer request unexpectedly succeeded');
+    } catch (error) {
+      check(error.code === code && error.request_id === fixture.requestId,
+        'unexpected request failure ' + JSON.stringify(error));
+      check(error.retryable === (code === 9001), 'unexpected request retryability');
+      return error.code;
+    }
+  };
+  const wrongPort = new URL(fixture.requestUrl);
+  wrongPort.port = wrongPort.port === '443' ? '444' : '443';
+  await expectRequestFailure(wrongPort.href, 3416);
+  const offlineRequestCode = await expectRequestFailure(fixture.requestUrl, 9001);
   stage = 'watch';
-  const data = JSON.stringify({ __mp: { v: 1, appId, ticket: plan.ticket, rid: fixture.requestId } });
+  const data = JSON.stringify({ __mp: envelope });
   try {
     await sdk.bridgeInvoke('MPUpdate', 'MPUpdate.watch', data, 'other-app');
     throw new Error('bridge accepted a different container app ID');
@@ -138,7 +157,7 @@ try {
     check(error.code === 9010, 'closed host must reject with 9010');
   }
   check(signatures >= 2, 'device challenge and Wire2 proof must both be signed');
-  await fetch('/result', { method: 'POST', body: JSON.stringify({ signatures, packets: packets.length }) });
+  await fetch('/result', { method: 'POST', body: JSON.stringify({ signatures, packets: packets.length, offlineRequestCode }) });
 } catch (error) {
   await fetch('/result', { method: 'POST', body: JSON.stringify({ stage, code: error?.code, error: error?.message }) });
 }

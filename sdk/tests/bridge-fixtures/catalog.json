@@ -86,8 +86,8 @@
     {"module":"MPRequest","feature":"request","capability":"request","native_only":false,
       "events": [
         {"module":"MPRequest","event":"__hello","request":{},"success":{"bridge_version":1,"min_bridge_version":1,"sdk_version":"0.1.0","contract_release_id":"cr_fixture","modules":["MPAuth","MPFile","MPMedia","MPStore","MPRequest","MPUpdate"],"capabilities":["file","media","store","request"],"platform":"android","errMsg":"MPRequest.__hello:ok"},"capability":null,"feature":null,"implemented":true,"fail":["ticket_mismatch","bridge_too_old"]},
-        {"module":"MPRequest","event":"request","request":{"url":"https://api.example/status","method":"GET","with_token":true},"success":{"status_code":200,"headers":{"content-type":"application/json"},"data":{"isReady":true}},"capability":null,"feature":null,"implemented":false,"fail":["ticket_mismatch","not_implemented","manifest_domain_denied"]},
-        {"module":"MPRequest","event":"abort","request":{"task_id":"task_fixture"},"success":{},"capability":null,"feature":null,"implemented":false,"fail":["ticket_mismatch","not_implemented"]}
+        {"module":"MPRequest","event":"request","request":{"url":"https://api.example/status","method":"GET","with_token":true},"success":{"status_code":200,"headers":{"content-type":"application/json"},"data":{"isReady":true}},"capability":null,"feature":null,"implemented":true,"fail":["ticket_mismatch","manifest_domain_denied"]},
+        {"module":"MPRequest","event":"abort","request":{"task_id":"0193fc00-0000-7000-8000-000000000002"},"success":{},"capability":null,"feature":null,"implemented":true,"fail":["ticket_mismatch"]}
       ]
     },
     {"module":"MPUpdate","feature":"updates","capability":null,"native_only":false,

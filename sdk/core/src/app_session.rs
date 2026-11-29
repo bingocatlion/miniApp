@@ -379,6 +379,8 @@ struct BoundContainer {
     ticket: tokio_util::sync::CancellationToken,
     expires: chrono::DateTime<chrono::Utc>,
     watches: Arc<crate::bridge::BridgeWatches>,
+    #[cfg(feature = "request")]
+    requests: Arc<crate::bridge::request::RequestTasks>,
     #[cfg(feature = "im")]
     im_watches: Arc<crate::bridge::BridgeWatches>,
 }
@@ -582,6 +584,8 @@ impl ApplicationBindings {
                 watches: Arc::new(crate::bridge::BridgeWatches::new(
                     crate::bridge::BridgeStream::Update,
                 )),
+                #[cfg(feature = "request")]
+                requests: Default::default(),
                 #[cfg(feature = "im")]
                 im_watches: Arc::new(crate::bridge::BridgeWatches::new(
                     crate::bridge::BridgeStream::Im,
@@ -757,6 +761,36 @@ impl MpSdk {
         ticket: [u8; 32],
         stream: crate::bridge::BridgeStream,
     ) -> SdkResult<(AppSession, Arc<crate::bridge::BridgeWatches>)> {
+        self.with_bound_bridge_container(namespace, ticket, |session, container| {
+            let watches = match stream {
+                crate::bridge::BridgeStream::Auth => return Err(bridge_account_not_bound()),
+                crate::bridge::BridgeStream::Update => container.watches.clone(),
+                #[cfg(feature = "im")]
+                crate::bridge::BridgeStream::Im => container.im_watches.clone(),
+            };
+            Ok((session, watches))
+        })
+    }
+
+    /// Resolves the application and active request tasks for the exact bridge ticket.
+    #[cfg(feature = "request")]
+    pub(crate) fn bound_bridge_request(
+        self: &Arc<Self>,
+        namespace: &AppNamespace,
+        ticket: [u8; 32],
+    ) -> SdkResult<(AppSession, Arc<crate::bridge::request::RequestTasks>)> {
+        self.with_bound_bridge_container(namespace, ticket, |session, container| {
+            Ok((session, container.requests.clone()))
+        })
+    }
+
+    /// Authorizes bridge work against a live, already-bound container.
+    fn with_bound_bridge_container<T>(
+        self: &Arc<Self>,
+        namespace: &AppNamespace,
+        ticket: [u8; 32],
+        resolved: impl FnOnce(AppSession, &BoundContainer) -> SdkResult<T>,
+    ) -> SdkResult<T> {
         let state = self
             .bindings
             .state
@@ -776,20 +810,15 @@ impl MpSdk {
             container.expires,
         );
         lifetime.check()?;
-        Ok((
+        resolved(
             AppSession {
                 sdk: Arc::downgrade(self),
                 namespace: namespace.clone(),
                 epoch: binding.epoch,
                 ticket,
             },
-            match stream {
-                crate::bridge::BridgeStream::Auth => return Err(bridge_account_not_bound()),
-                crate::bridge::BridgeStream::Update => container.watches.clone(),
-                #[cfg(feature = "im")]
-                crate::bridge::BridgeStream::Im => container.im_watches.clone(),
-            },
-        ))
+            container,
+        )
     }
 
     /// Establish a session for the canonical app admitted by the launch ticket.

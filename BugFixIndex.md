@@ -370,3 +370,4 @@
 | 2026-11-29 | BF-20261129-85 | 应用 P2P 直连需要可信签发公钥 | SDK P2P 身份 | 已登记设备和 Auth 公钥未接入原生直连身份 | 从配置的 Auth origin 获取 JWKS 并校验当前设备证书 | [详情](docs/bugfix/BugFix-20261129-sdk-p2p-issuer-identity.md) |
 | 2026-11-29 | BF-20261129-86 | Iroh 停止发送流可能被当作成功 | SDK P2P 传输 | 未检查 QUIC 的停止错误码 | 区分完整流回执和对端停止，并复用已认证连接 | [详情](docs/bugfix/BugFix-20261129-sdk-p2p-stream-receipt.md) |
 | 2026-11-29 | BF-20261129-87 | UniFFI 无法从 Cargo 输出目录生成绑定 | SDK UniFFI 工具 | UDL 模式读取全工作区元数据并要求文件在 crate 中 | UDL 模式只读取接口和配置，使用临时 crate 布局解析外部文件 | [详情](docs/bugfix/BugFix-20261129-sdk-uniffi-filtered-udl.md) |
+| 2026-11-29 | BF-20261129-88 | 小程序受信请求返回接口未实现 | SDK 宿主桥 | 已有 HTTP 内核缺少异步桥路由 | 复用当前票据域名校验及 HTTP 内核，网络失败直接返回 9001 | [详情](docs/bugfix/BugFix-20261129-sdk-trusted-request-bridge.md) |

@@ -17,7 +17,7 @@ crate-type = ["cdylib", "rlib"]
 # wasm SdkClient no longer wrapping the IM client).
 default = ["indexeddb", "js", "single-threaded", "client-storage-indexeddb", "im", "animation"]
 # Platform host facade and launch/bridge APIs, also usable without IM.
-host = ["mp-sdk-core/updates", "indexeddb", "dep:send_wrapper"]
+host = ["mp-sdk-core/updates", "mp-sdk-core/request", "indexeddb", "dep:send_wrapper"]
 # Messaging client (core `im`): src/messaging.rs, src/messaging_impl/* and the IM SdkClient.
 im = ["mp-sdk-core/im", "dep:im-protocol", "dep:prost-reflect", "dep:send_wrapper"]
 # Animation player (core `animation`): src/animation.rs.
