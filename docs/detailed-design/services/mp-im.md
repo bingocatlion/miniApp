@@ -135,7 +135,7 @@ SDK 通过 OAuth 换取平台 IM 凭据，再通过握手或 `wire.Authenticate`
 
 `POST /v1/open/im/messages:send`（client token，scope `im.session`）`{openid, content{type:"text"|"card", text?, card?{title, desc, page_path, thumb_file_ref?}}, request_id}`：
 
-1. feature 关闭 → 路由不注册，返回 `ImDisabled`（统一由 fallback handler 返回 3800）。
+1. feature 关闭时，`/v1/open/im` 和其子路径由 fallback 返回 HTTP 404、`code=3800`、`error_key=error.im.disabled`。
 2. `openid → user_id`（`openid_mapping`）；该用户对本小程序 consent 含 `im.session`，否则 3801。
 3. 文本 ≤ 2000 字符；card 的 `page_path` 必须在最新 online 版本 `pages` 中。
 4. 内容审核钩子（§6）同步执行。
@@ -143,7 +143,7 @@ SDK 通过 OAuth 换取平台 IM 凭据，再通过握手或 `wire.Authenticate`
 6. 通过 `IntegratedMessagingService` 的服务端发送路径写消息（`TenantTx::run_for_app`），离线用户走 `push_bridge` 推送；返回 `{message_ref, session_ref}`。
 7. `QuotaGuard::reserve(MessagesMonth)`；analytics `ImMessageSent`。
 
-`POST /v1/open/notify:send`：同上但写通知会话，`content.type` 仅 `card`；频控：每 (小程序, 用户) 每日 ≤ 20 条。
+`POST /v1/open/notify:send` 写入通知会话，`content.type` 仅允许 `card`。每个小程序对每个用户每日最多发送 20 条。feature 关闭时同样返回 HTTP 404 和 `code=3800`。
 
 用户发来的消息（客服会话）→ webhook `im.message.received{openid, session_ref, message_ref, text}`（`mp-notify`）；开发者通过 `messages:send` 回复。
 

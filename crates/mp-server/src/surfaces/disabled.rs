@@ -8,7 +8,7 @@
 
 use crate::config::AppConfig;
 use crate::errors::{ErrorCode, JsonApiError};
-use actix_web::{web, HttpRequest, ResponseError};
+use actix_web::{web, HttpRequest, HttpResponse, ResponseError};
 use mp_contract::{HttpMethod, MethodSpec, Surface};
 
 /// Which optional capabilities this process serves.
@@ -71,6 +71,13 @@ fn disabled<M: MethodSpec>(cfg: &mut web::ServiceConfig, scope_prefix: &str, cod
     );
 }
 
+/// Answers for the Open IM path and its descendants when IM is compiled out.
+async fn open_im_disabled(req: HttpRequest) -> HttpResponse {
+    let code = ErrorCode::ImDisabled;
+    tracing::debug!(method = %req.method(), code = code.code(), "Open IM disabled");
+    JsonApiError::new(code).error_response()
+}
+
 /// Mounts the disabled-capability routes of `surface` into the scope being built.
 pub fn mount(
     surface: Surface,
@@ -88,7 +95,10 @@ pub fn mount(
             }
             Surface::Admin => disabled::<AdminRealtimeCredentialsIssue>(cfg, scope_prefix, c),
             Surface::Oauth => disabled::<OauthImCredentials>(cfg, scope_prefix, c),
-            Surface::Open => disabled::<OpenImMessagesSend>(cfg, scope_prefix, c),
+            Surface::Open => {
+                cfg.service(web::scope("/im").default_service(web::to(open_im_disabled)));
+                disabled::<OpenNotifySend>(cfg, scope_prefix, c);
+            }
             _ => {}
         }
     }

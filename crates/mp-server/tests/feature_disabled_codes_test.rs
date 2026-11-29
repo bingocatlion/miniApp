@@ -58,7 +58,6 @@ fn switches(search: bool, analytics: bool) -> FeatureSwitches {
 }
 
 const GET: actix_web::http::Method = actix_web::http::Method::GET;
-#[cfg_attr(feature = "im", allow(dead_code))] // IM routes are live with `im`
 const POST: actix_web::http::Method = actix_web::http::Method::POST;
 
 #[cfg(not(feature = "im"))]
@@ -76,6 +75,42 @@ async fn feature_disabled_codes_test() {
     ] {
         let (status, body) = call(switches(true, true), method, uri, token).await;
         assert_eq!((status, body["code"].as_i64()), (404, Some(3800)), "{uri}");
+        assert_eq!(body["error_key"], "error.im.disabled");
+    }
+}
+
+/// The entire Open IM scope reports the disabled capability without claiming adjacent paths.
+#[actix_web::test]
+async fn should_return_3800_when_im_feature_disabled() {
+    let features = switches(true, true);
+    let expected_im_code = if features.im { 1002 } else { 3800 };
+    for uri in ["/v1/open/im", "/v1/open/im/", "/v1/open/im/messages"] {
+        let (status, body) = call(features, GET, uri, None).await;
+        assert_eq!(
+            (status, body["code"].as_i64()),
+            (404, Some(expected_im_code)),
+            "{uri}"
+        );
+        if !features.im {
+            assert_eq!(body["error_key"], "error.im.disabled", "{uri}");
+        }
+    }
+
+    let (status, body) = call(features, GET, "/v1/open/imitation", None).await;
+    assert_eq!((status, body["code"].as_i64()), (404, Some(1002)));
+}
+
+/// The notification conversation uses IM even though its endpoint is outside the IM path.
+#[actix_web::test]
+async fn notification_send_reports_disabled_im() {
+    let features = switches(true, true);
+    let (status, body) = call(features, POST, "/v1/open/notify:send", None).await;
+    let expected_im_code = if features.im { 1002 } else { 3800 };
+    assert_eq!(
+        (status, body["code"].as_i64()),
+        (404, Some(expected_im_code))
+    );
+    if !features.im {
         assert_eq!(body["error_key"], "error.im.disabled");
     }
 }

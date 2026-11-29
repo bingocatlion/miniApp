@@ -143,7 +143,8 @@ jobs:
           read -r -a args <<< "$CARGO_CHECK_ARGS"
           scripts/test/run-cargo-test-strict.sh --label im-rpc -- \
             cargo test --locked -p mp-server "${args[@]}" \
-            --test message_envelope_runtime_contract_test --test p2p_call_handler_test -- --nocapture --test-threads=1
+            --test message_envelope_runtime_contract_test --test p2p_call_handler_test \
+            --test feature_disabled_codes_test -- --nocapture --test-threads=1
       - name: Assert the default server excludes the IM protocol
         if: matrix.name == 'default'
         run: |
