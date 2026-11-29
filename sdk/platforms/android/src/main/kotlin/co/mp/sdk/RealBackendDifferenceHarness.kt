@@ -408,7 +408,7 @@ object RealBackendDifferenceHarness {
         }
     }
 
-    private fun requireApi501(operation: String, call: () -> Unit) {
+    private suspend fun requireApi501(operation: String, call: suspend () -> Unit) {
         try {
             call()
         } catch (error: SdkException.ApiError501) {

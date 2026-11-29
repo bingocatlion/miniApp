@@ -1377,7 +1377,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_account_set_authorization_t
         slice::from_raw_parts(request, request_len).to_vec()
     };
 
-    match client.account_set_authorization_ttl_raw(request) {
+    match futures::executor::block_on(client.account_set_authorization_ttl_raw(request)) {
         Ok(response) => write_bytes(response, result, result_len),
         Err(error) => map_error(error),
     }
@@ -1405,7 +1405,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_init_connection_raw(
         slice::from_raw_parts(request, request_len).to_vec()
     };
 
-    match client.init_connection_raw(request) {
+    match futures::executor::block_on(client.init_connection_raw(request)) {
         Ok(response) => write_bytes(response, result, result_len),
         Err(error) => map_error(error),
     }
@@ -1433,7 +1433,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_messages_get_dh_config_raw(
         slice::from_raw_parts(request, request_len).to_vec()
     };
 
-    match client.messages_get_dh_config_raw(request) {
+    match futures::executor::block_on(client.messages_get_dh_config_raw(request)) {
         Ok(response) => write_bytes(response, result, result_len),
         Err(error) => map_error(error),
     }
@@ -1463,8 +1463,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_report_channel_spam(
         access_hash: channel_access_hash,
     };
 
-    client
-        .report_channel_spam(peer, target_user_id, message_ids)
+    futures::executor::block_on(client.report_channel_spam(peer, target_user_id, message_ids))
         .map(|_| SDK_ERROR_NONE)
         .unwrap_or_else(map_error)
 }
@@ -1487,8 +1486,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_report_channel_antispam_fal
         access_hash: channel_access_hash,
     };
 
-    client
-        .report_channel_antispam_false_positive(peer, message_id)
+    futures::executor::block_on(client.report_channel_antispam_false_positive(peer, message_id))
         .map(|_| SDK_ERROR_NONE)
         .unwrap_or_else(map_error)
 }

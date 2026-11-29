@@ -299,15 +299,15 @@ public enum RealBackendDifferenceHarness {
             appId: config.appId
         )
         let peer = PeerId(peerType: .channel, id: 7001, accessHash: 1)
-        try requireApi501("channels.reportSpam") {
-            try messagingClient.reportChannelSpam(
+        try await requireApi501("channels.reportSpam") {
+            try await messagingClient.reportChannelSpam(
                 peer: peer,
                 targetUserId: config.senderUserId,
                 messageIds: [1]
             )
         }
-        try requireApi501("channels.reportAntiSpamFalsePositive") {
-            try messagingClient.reportChannelAntispamFalsePositive(peer: peer, messageId: 1)
+        try await requireApi501("channels.reportAntiSpamFalsePositive") {
+            try await messagingClient.reportChannelAntispamFalsePositive(peer: peer, messageId: 1)
         }
         return RealBackendDifferenceHarnessResult(
             peerId: config.senderUserId,
@@ -343,11 +343,11 @@ public enum RealBackendDifferenceHarness {
             storagePath: config.storageDir,
             appId: config.appId
         )
-        guard try messagingClient.accountSetAuthorizationTtlRaw(requestBytes: [0x08, 30]) == [0x08, 0x01] else {
+        guard try await messagingClient.accountSetAuthorizationTtlRaw(requestBytes: [0x08, 30]) == [0x08, 0x01] else {
             throw HarnessError.assertionFailed("account.setAuthorizationTTL did not return protobuf Bool=true")
         }
         do {
-            _ = try messagingClient.accountSetAuthorizationTtlRaw(requestBytes: [0x08, 0])
+            _ = try await messagingClient.accountSetAuthorizationTtlRaw(requestBytes: [0x08, 0])
             throw HarnessError.assertionFailed("zero authorization TTL was not rejected locally")
         } catch HarnessError.assertionFailed {
             throw HarnessError.assertionFailed("zero authorization TTL was not rejected locally")
@@ -396,7 +396,7 @@ public enum RealBackendDifferenceHarness {
             0xfc, 0xff, 0xff, 0xff, 0xff, 0x01
         ]
         do {
-            _ = try client.initConnectionRaw(requestBytes: request)
+            _ = try await client.initConnectionRaw(requestBytes: request)
             throw HarnessError.assertionFailed("initConnection unexpectedly succeeded; expected API 403")
         // Non-501 protocol failures are intentionally represented by the
         // generated generic API error; the smoke runner verifies 403 against
@@ -413,10 +413,10 @@ public enum RealBackendDifferenceHarness {
 
     private static func requireApi501(
         _ operation: String,
-        _ call: () throws -> Void
-    ) throws {
+        _ call: () async throws -> Void
+    ) async throws {
         do {
-            try call()
+            try await call()
         } catch SdkError.ApiError501(let message) {
             guard message.contains("501") else {
                 throw HarnessError.assertionFailed(

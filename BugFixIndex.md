@@ -341,3 +341,4 @@
 | 2026-11-29 | BF-20261129-56 | 异步宿主配置旧版消息协议时 panic | UniFFI 旧版消息协议 | 协议装配同步进入认证实例 Tokio | 异步配置、账号及传输一致发布、无效令牌、监听迁移和摘除 | [详情](docs/bugfix/BugFix-20261129-uniffi-async-legacy-protocol.md) |
 | 2026-11-29 | BF-20261129-57 | 异步宿主发送旧版直聊消息时 panic | UniFFI 旧版消息收发 | 长度检查和消息处理同步进入认证实例 Tokio | 认证拒绝、持久化出站队列、回复和文件元数据、历史恢复 | [详情](docs/bugfix/BugFix-20261129-uniffi-async-legacy-message-flow.md) |
 | 2026-11-29 | BF-20261129-58 | 异步宿主修改旧版消息设置时 panic | UniFFI 旧版消息状态 | 内存状态锁经实例 Tokio 同步等待 | 并发会话成员变更、保留期清理、反应、状态隔离 | [详情](docs/bugfix/BugFix-20261129-uniffi-async-legacy-local-state.md) |
+| 2026-11-29 | BF-20261129-59 | 异步宿主使用旧版原始 RPC 时 panic | UniFFI 旧版消息 RPC | 读取已配置会话时同步进入实例 Tokio | 外部执行器、Protobuf 解码、参数验证、未初始化及连接错误 | [详情](docs/bugfix/BugFix-20261129-uniffi-async-legacy-rpc.md) |

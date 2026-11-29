@@ -5411,7 +5411,7 @@ public func FfiConverterTypeMessageListener_lower(_ value: MessageListener) -> U
 
 public protocol MessagingClientProtocol : AnyObject {
     
-    func accountSetAuthorizationTtlRaw(requestBytes: [UInt8]) throws  -> [UInt8]
+    func accountSetAuthorizationTtlRaw(requestBytes: [UInt8]) async throws  -> [UInt8]
     
     func addParticipant(conversationId: String, userId: String) async throws
     
@@ -5665,7 +5665,7 @@ public protocol MessagingClientProtocol : AnyObject {
     
     func importMessageHistory(filePath: String) async throws
     
-    func initConnectionRaw(requestBytes: [UInt8]) throws  -> [UInt8]
+    func initConnectionRaw(requestBytes: [UInt8]) async throws  -> [UInt8]
     
     func isConnected() async  -> Bool
     
@@ -5681,7 +5681,7 @@ public protocol MessagingClientProtocol : AnyObject {
     
     func markPeerDialogUnread(peer: PeerId, unread: Bool) throws  -> Bool
     
-    func messagesGetDhConfigRaw(requestBytes: [UInt8]) throws  -> [UInt8]
+    func messagesGetDhConfigRaw(requestBytes: [UInt8]) async throws  -> [UInt8]
     
     func readFeaturedStickers(stickerSetIds: [Int64]) throws  -> Bool
     
@@ -5705,9 +5705,9 @@ public protocol MessagingClientProtocol : AnyObject {
     
     func reorderPinnedSavedDialogs(order: [PeerId], force: Bool) throws  -> Bool
     
-    func reportChannelAntispamFalsePositive(peer: PeerId, messageId: Int64) throws 
+    func reportChannelAntispamFalsePositive(peer: PeerId, messageId: Int64) async throws
     
-    func reportChannelSpam(peer: PeerId, targetUserId: Int64, messageIds: [Int64]) throws 
+    func reportChannelSpam(peer: PeerId, targetUserId: Int64, messageIds: [Int64]) async throws
     
     func resetFeedCompatUsageStats() 
     
@@ -5861,12 +5861,21 @@ public static func newWithStorageConfig(apiEndpoint: String, authManager: AuthMa
     
 
     
-open func accountSetAuthorizationTtlRaw(requestBytes: [UInt8])throws  -> [UInt8] {
-    return try  FfiConverterSequenceUInt8.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_messagingclient_account_set_authorization_ttl_raw(self.uniffiClonePointer(),
-        FfiConverterSequenceUInt8.lower(requestBytes),$0
-    )
-})
+open func accountSetAuthorizationTtlRaw(requestBytes: [UInt8])async throws  -> [UInt8] {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_messagingclient_account_set_authorization_ttl_raw(
+                    self.uniffiClonePointer(),
+                    FfiConverterSequenceUInt8.lower(requestBytes)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterSequenceUInt8.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
 open func addParticipant(conversationId: String, userId: String)async throws  {
@@ -7279,12 +7288,21 @@ open func importMessageHistory(filePath: String)async throws  {
         )
 }
     
-open func initConnectionRaw(requestBytes: [UInt8])throws  -> [UInt8] {
-    return try  FfiConverterSequenceUInt8.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_messagingclient_init_connection_raw(self.uniffiClonePointer(),
-        FfiConverterSequenceUInt8.lower(requestBytes),$0
-    )
-})
+open func initConnectionRaw(requestBytes: [UInt8])async throws  -> [UInt8] {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_messagingclient_init_connection_raw(
+                    self.uniffiClonePointer(),
+                    FfiConverterSequenceUInt8.lower(requestBytes)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterSequenceUInt8.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
 open func isConnected()async  -> Bool {
@@ -7379,12 +7397,21 @@ open func markPeerDialogUnread(peer: PeerId, unread: Bool)throws  -> Bool {
 })
 }
     
-open func messagesGetDhConfigRaw(requestBytes: [UInt8])throws  -> [UInt8] {
-    return try  FfiConverterSequenceUInt8.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_messagingclient_messages_get_dh_config_raw(self.uniffiClonePointer(),
-        FfiConverterSequenceUInt8.lower(requestBytes),$0
-    )
-})
+open func messagesGetDhConfigRaw(requestBytes: [UInt8])async throws  -> [UInt8] {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_messagingclient_messages_get_dh_config_raw(
+                    self.uniffiClonePointer(),
+                    FfiConverterSequenceUInt8.lower(requestBytes)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterSequenceUInt8.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
 open func readFeaturedStickers(stickerSetIds: [Int64])throws  -> Bool {
@@ -7506,21 +7533,38 @@ open func reorderPinnedSavedDialogs(order: [PeerId], force: Bool)throws  -> Bool
 })
 }
     
-open func reportChannelAntispamFalsePositive(peer: PeerId, messageId: Int64)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_messagingclient_report_channel_antispam_false_positive(self.uniffiClonePointer(),
-        FfiConverterTypePeerId.lower(peer),
-        FfiConverterInt64.lower(messageId),$0
-    )
-}
+open func reportChannelAntispamFalsePositive(peer: PeerId, messageId: Int64)async throws  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_messagingclient_report_channel_antispam_false_positive(
+                    self.uniffiClonePointer(),
+                    FfiConverterTypePeerId.lower(peer),FfiConverterInt64.lower(messageId)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
-open func reportChannelSpam(peer: PeerId, targetUserId: Int64, messageIds: [Int64])throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_messagingclient_report_channel_spam(self.uniffiClonePointer(),
-        FfiConverterTypePeerId.lower(peer),
-        FfiConverterInt64.lower(targetUserId),
-        FfiConverterSequenceInt64.lower(messageIds),$0
-    )
-}
+open func reportChannelSpam(peer: PeerId, targetUserId: Int64, messageIds: [Int64])async throws  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_messagingclient_report_channel_spam(
+                    self.uniffiClonePointer(),
+                    FfiConverterTypePeerId.lower(peer),FfiConverterInt64.lower(targetUserId),FfiConverterSequenceInt64.lower(messageIds)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
 open func resetFeedCompatUsageStats() {try! rustCall() {
@@ -16227,7 +16271,7 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_messagelistener_on_typing_indicator() != 17916) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_account_set_authorization_ttl_raw() != 47999) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_account_set_authorization_ttl_raw() != 31893) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_add_participant() != 59171) {
@@ -16608,7 +16652,7 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_import_message_history() != 15525) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_init_connection_raw() != 54807) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_init_connection_raw() != 47038) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_is_connected() != 28557) {
@@ -16632,7 +16676,7 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_mark_peer_dialog_unread() != 63644) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_messages_get_dh_config_raw() != 26695) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_messages_get_dh_config_raw() != 57545) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_read_featured_stickers() != 7819) {
@@ -16668,10 +16712,10 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_reorder_pinned_saved_dialogs() != 30197) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_report_channel_antispam_false_positive() != 40465) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_report_channel_antispam_false_positive() != 24230) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_report_channel_spam() != 41756) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_report_channel_spam() != 33562) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_reset_feed_compat_usage_stats() != 33487) {

@@ -1649,29 +1649,29 @@ interface MessagingClient {
 
     // Checked moderation-report calls. These wait for the backend response so callers can
     // observe fail-closed API errors such as the current 501 contract.
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void report_channel_spam(
         PeerId peer,
         i64 target_user_id,
         sequence<i64> message_ids
     );
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void report_channel_antispam_false_positive(
         PeerId peer,
         i64 message_id
     );
 
     // Raw protobuf account call: `account.setAuthorizationTTL`.
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     sequence<u8> account_set_authorization_ttl_raw(sequence<u8> request_bytes);
 
     // Raw protobuf protocol call: `initConnection`.
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     sequence<u8> init_connection_raw(sequence<u8> request_bytes);
 
     // Raw protobuf protocol call: `messages.getDhConfig`.
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     sequence<u8> messages_get_dh_config_raw(sequence<u8> request_bytes);
 
     [Throws=SdkError]

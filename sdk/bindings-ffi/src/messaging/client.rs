@@ -962,7 +962,7 @@ impl MessagingClient {
     }
 
     /// Report channel spam and wait for the backend response.
-    pub fn report_channel_spam(
+    pub async fn report_channel_spam(
         &self,
         peer: FfiPeerId,
         target_user_id: i64,
@@ -978,16 +978,23 @@ impl MessagingClient {
             return Err(crate::error::SdkError::InvalidInput);
         }
 
-        self.executor().block_on(async move {
-            let api = self.updates_api().await?;
-            api.report_channel_spam(peer.id, peer.access_hash, target_user_id, &message_ids)
-                .await
-                .map_err(map_channel_session_error)
-        })
+        let api = self.updates_api().await?;
+        tracing::debug!(
+            messages = message_ids.len(),
+            "reporting legacy SDK channel spam"
+        );
+        self.auth_manager
+            .runtime()
+            .run_local_to_completion(move || async move {
+                api.report_channel_spam(peer.id, peer.access_hash, target_user_id, &message_ids)
+                    .await
+            })
+            .await?
+            .map_err(map_channel_session_error)
     }
 
     /// Report a channel anti-spam false positive and wait for the backend response.
-    pub fn report_channel_antispam_false_positive(
+    pub async fn report_channel_antispam_false_positive(
         &self,
         peer: FfiPeerId,
         message_id: i64,
@@ -1000,12 +1007,16 @@ impl MessagingClient {
             return Err(crate::error::SdkError::InvalidInput);
         }
 
-        self.executor().block_on(async move {
-            let api = self.updates_api().await?;
-            api.report_channel_antispam_false_positive(peer.id, peer.access_hash, message_id)
-                .await
-                .map_err(map_channel_session_error)
-        })
+        let api = self.updates_api().await?;
+        tracing::debug!("reporting legacy SDK channel spam false positive");
+        self.auth_manager
+            .runtime()
+            .run_local_to_completion(move || async move {
+                api.report_channel_antispam_false_positive(peer.id, peer.access_hash, message_id)
+                    .await
+            })
+            .await?
+            .map_err(map_channel_session_error)
     }
 
     /// Edit message in chat/channel peer.
@@ -1085,55 +1096,73 @@ impl MessagingClient {
 
 
     /// Raw protobuf account call: `account.setAuthorizationTTL`.
-    pub fn account_set_authorization_ttl_raw(&self, request_bytes: Vec<u8>) -> FfiResult<Vec<u8>> {
-        let request = decode_raw_request::<
-            im_protocol::protocol::AccountSetAuthorizationTtlRequest,
-        >("account.setAuthorizationTTL", request_bytes.as_slice())?;
-        self.executor().block_on(async move {
-            let sdk_api = self.updates_api().await?;
-            let result = sdk_api
-                .account_set_authorization_ttl(request.authorization_ttl_days)
-                .await
-                .map_err(map_channel_session_error)?;
-            encode_raw_response(
-                "account.setAuthorizationTTL",
-                &im_protocol::protocol::AccountSetAuthorizationTtlResponse { result },
-            )
-        })
+    pub async fn account_set_authorization_ttl_raw(
+        &self,
+        request_bytes: Vec<u8>,
+    ) -> FfiResult<Vec<u8>> {
+        let request = decode_raw_request::<im_protocol::protocol::AccountSetAuthorizationTtlRequest>(
+            "account.setAuthorizationTTL",
+            request_bytes.as_slice(),
+        )?;
+        let api = self.updates_api().await?;
+        let result = self
+            .auth_manager
+            .runtime()
+            .run_local_to_completion(move || async move {
+                api.account_set_authorization_ttl(request.authorization_ttl_days)
+                    .await
+            })
+            .await?
+            .map_err(map_channel_session_error)?;
+        encode_raw_response(
+            "account.setAuthorizationTTL",
+            &im_protocol::protocol::AccountSetAuthorizationTtlResponse { result },
+        )
     }
 
     /// Raw protobuf protocol call: `initConnection`.
-    pub fn init_connection_raw(&self, request_bytes: Vec<u8>) -> FfiResult<Vec<u8>> {
+    pub async fn init_connection_raw(&self, request_bytes: Vec<u8>) -> FfiResult<Vec<u8>> {
         let request = decode_raw_request::<im_protocol::protocol::InitConnectionRequest>(
             "initConnection",
             request_bytes.as_slice(),
         )?;
-        self.executor().block_on(async move {
-            let session = self.protocol.read().await.session.clone()
-                .ok_or(crate::error::SdkError::NotInitialized)?;
-            let response = AccountSession::with_transport(session.user_id, session.transport)
-                .init_connection(request)
-                .await
-                .map_err(map_channel_session_error)?;
-            encode_raw_response("initConnection", &response)
-        })
+        let account = self.protocol_account().await?;
+        let response = self
+            .auth_manager
+            .runtime()
+            .run_local_to_completion(move || async move { account.init_connection(request).await })
+            .await?
+            .map_err(map_channel_session_error)?;
+        encode_raw_response("initConnection", &response)
     }
 
     /// Raw protobuf protocol call: `messages.getDhConfig`.
-    pub fn messages_get_dh_config_raw(&self, request_bytes: Vec<u8>) -> FfiResult<Vec<u8>> {
+    pub async fn messages_get_dh_config_raw(&self, request_bytes: Vec<u8>) -> FfiResult<Vec<u8>> {
         let request = decode_raw_request::<im_protocol::protocol::MessagesGetDhConfigRequest>(
             "messages.getDhConfig",
             request_bytes.as_slice(),
         )?;
-        self.executor().block_on(async move {
-            let session = self.protocol.read().await.session.clone()
-                .ok_or(crate::error::SdkError::NotInitialized)?;
-            let response = AccountSession::with_transport(session.user_id, session.transport)
-                .messages_get_dh_config(request)
-                .await
-                .map_err(map_channel_session_error)?;
-            encode_raw_response("messages.getDhConfig", &response)
-        })
+        let account = self.protocol_account().await?;
+        let response = self
+            .auth_manager
+            .runtime()
+            .run_local(move || async move { account.messages_get_dh_config(request).await })
+            .await?
+            .map_err(map_channel_session_error)?;
+        encode_raw_response("messages.getDhConfig", &response)
+    }
+
+    /// Captures the account and RPC transport from the same configured session.
+    async fn protocol_account(&self) -> FfiResult<AccountSession> {
+        let protocol = self.protocol.read().await;
+        let session = protocol
+            .session
+            .as_ref()
+            .ok_or(crate::error::SdkError::NotInitialized)?;
+        Ok(AccountSession::with_transport(
+            session.user_id,
+            session.transport.clone(),
+        ))
     }
 
     /// Query reply summary for one message in chat/channel peer (`messages.getReplies`).
@@ -2705,12 +2734,6 @@ mod tests {
     use super::*;
     use mp_sdk_core::errors::SdkError as CoreSessionError;
 
-    /// Creates a fixture for tests whose remaining legacy RPC methods are synchronous.
-    fn create_sync_test_client(endpoint: String, auth: Arc<AuthManager>) -> MessagingClient {
-        futures::executor::block_on(MessagingClient::create(endpoint, auth))
-            .expect("create messaging client")
-    }
-
     /// Local settings can be read and updated by a host that is already async.
     #[tokio::test]
     async fn should_update_legacy_message_state_from_foreign_executor() {
@@ -3347,15 +3370,19 @@ mod tests {
         assert!(encoded.is_empty());
     }
 
-    #[test]
-    fn test_authorization_ttl_raw_rejects_invalid_payload_and_requires_runtime() {
+    #[tokio::test]
+    async fn test_authorization_ttl_raw_rejects_invalid_payload_and_requires_runtime() {
         let auth = Arc::new(
             crate::auth::AuthManager::new("http://127.0.0.1:8081".to_string())
                 .expect("create auth manager"),
         );
-        let client = create_sync_test_client("ws://127.0.0.1:8081".to_string(), auth);
+        let client = MessagingClient::create("ws://127.0.0.1:8081".into(), auth)
+            .await
+            .expect("create messaging client");
 
-        let invalid = client.account_set_authorization_ttl_raw(vec![0xFF, 0xFF, 0xFF]);
+        let invalid = client
+            .account_set_authorization_ttl_raw(vec![0xFF, 0xFF, 0xFF])
+            .await;
         assert!(matches!(
             invalid,
             Err(crate::error::SdkError::SerializationError)
@@ -3364,22 +3391,43 @@ mod tests {
         let request = im_protocol::protocol::AccountSetAuthorizationTtlRequest {
             authorization_ttl_days: 30,
         };
-        let unconfigured = client.account_set_authorization_ttl_raw(request.encode_to_vec());
+        let unconfigured = client
+            .account_set_authorization_ttl_raw(request.encode_to_vec())
+            .await;
         assert!(matches!(
             unconfigured,
             Err(crate::error::SdkError::NotInitialized)
         ));
+        let channel = FfiPeerId {
+            peer_type: FfiPeerType::Channel,
+            id: 20,
+            access_hash: 15,
+        };
+        assert!(matches!(
+            client.report_channel_spam(channel.clone(), 1002, vec![0]).await,
+            Err(crate::error::SdkError::InvalidInput)
+        ));
+        assert!(matches!(
+            client.report_channel_spam(channel.clone(), 1002, vec![1]).await,
+            Err(crate::error::SdkError::NotInitialized)
+        ));
+        assert!(matches!(
+            client.report_channel_antispam_false_positive(channel, 1).await,
+            Err(crate::error::SdkError::NotInitialized)
+        ));
     }
 
-    #[test]
-    fn init_connection_raw_rejects_invalid_payload_and_requires_runtime() {
+    #[tokio::test]
+    async fn init_connection_raw_rejects_invalid_payload_and_requires_runtime() {
         let auth = Arc::new(
             crate::auth::AuthManager::new("http://127.0.0.1:8081".to_string())
                 .expect("create auth manager"),
         );
-        let client = create_sync_test_client("ws://127.0.0.1:8081".to_string(), auth);
+        let client = MessagingClient::create("ws://127.0.0.1:8081".into(), auth)
+            .await
+            .unwrap();
 
-        let invalid = client.init_connection_raw(vec![0xFF, 0xFF, 0xFF]);
+        let invalid = client.init_connection_raw(vec![0xFF, 0xFF, 0xFF]).await;
         assert!(matches!(
             invalid,
             Err(crate::error::SdkError::SerializationError)
@@ -3391,22 +3439,26 @@ mod tests {
             query: vec![1],
             ..Default::default()
         };
-        let unconfigured = client.init_connection_raw(request.encode_to_vec());
+        let unconfigured = client.init_connection_raw(request.encode_to_vec()).await;
         assert!(matches!(
             unconfigured,
             Err(crate::error::SdkError::NotInitialized)
         ));
     }
 
-    #[test]
-    fn messages_get_dh_config_raw_rejects_malformed_payload_and_requires_runtime() {
+    #[tokio::test]
+    async fn messages_get_dh_config_raw_rejects_malformed_payload_and_requires_runtime() {
         let auth = Arc::new(
             crate::auth::AuthManager::new("http://127.0.0.1:8081".to_string())
                 .expect("create auth manager"),
         );
-        let client = create_sync_test_client("ws://127.0.0.1:8081".to_string(), auth);
+        let client = MessagingClient::create("ws://127.0.0.1:8081".into(), auth)
+            .await
+            .unwrap();
 
-        let result = client.messages_get_dh_config_raw(vec![0xFF, 0xFF, 0xFF]);
+        let result = client
+            .messages_get_dh_config_raw(vec![0xFF, 0xFF, 0xFF])
+            .await;
 
         assert!(matches!(
             result,
@@ -3417,7 +3469,9 @@ mod tests {
             version: 0,
             random_length: 256,
         };
-        let unconfigured = client.messages_get_dh_config_raw(request.encode_to_vec());
+        let unconfigured = client
+            .messages_get_dh_config_raw(request.encode_to_vec())
+            .await;
         assert!(matches!(
             unconfigured,
             Err(crate::error::SdkError::NotInitialized)
@@ -3452,9 +3506,7 @@ mod tests {
             ..Default::default()
         };
 
-        let result = tokio::task::spawn_blocking(move || client.init_connection_raw(request.encode_to_vec()))
-            .await
-            .unwrap();
+        let result = client.init_connection_raw(request.encode_to_vec()).await;
         assert!(matches!(result, Err(crate::error::SdkError::NetworkError)));
     }
 
