@@ -416,6 +416,11 @@ impl SdkHoleMetrics {
     }
 }
 
+#[cfg(all(feature = "p2p", not(target_arch = "wasm32")))]
+type MailboxStorage = Arc<dyn P2pMailboxStore>;
+#[cfg(all(feature = "p2p", target_arch = "wasm32"))]
+type MailboxStorage = send_wrapper::SendWrapper<Arc<dyn P2pMailboxStore>>;
+
 /// SDK 对外公共 API
 ///
 /// 应用层通过此结构调用所有 SDK 功能。
@@ -434,7 +439,7 @@ pub struct SdkApi {
     updates_sync_manager: Option<Arc<UpdatesSyncManager>>,
     /// P2P 存储（用于 mailbox pull 后本地持久化再 ack-delete）
     #[cfg(feature = "p2p")]
-    p2p_mailbox_storage: Option<Arc<dyn P2pMailboxStore>>,
+    p2p_mailbox_storage: Option<MailboxStorage>,
     /// 正在执行的历史补洞请求；相同 app/peer/range/方向并发时只允许一个 RPC。
     in_flight_history_fetches:
         Arc<Mutex<std::collections::HashMap<HistoryFetchKey, Arc<tokio::sync::Notify>>>>,
@@ -546,6 +551,9 @@ impl SdkApi {
         mut self,
         p2p_mailbox_storage: Arc<dyn P2pMailboxStore>,
     ) -> Self {
+        // The browser backend stays on the event loop where it was created.
+        #[cfg(target_arch = "wasm32")]
+        let p2p_mailbox_storage = send_wrapper::SendWrapper::new(p2p_mailbox_storage);
         self.p2p_mailbox_storage = Some(p2p_mailbox_storage);
         self
     }
@@ -564,7 +572,10 @@ impl SdkApi {
     #[cfg(feature = "p2p")]
     /// 获取已注入的 P2P mailbox 存储。
     pub fn p2p_mailbox_storage(&self) -> Option<&Arc<dyn P2pMailboxStore>> {
-        self.p2p_mailbox_storage.as_ref()
+        #[cfg(not(target_arch = "wasm32"))]
+        return self.p2p_mailbox_storage.as_ref();
+        #[cfg(target_arch = "wasm32")]
+        self.p2p_mailbox_storage.as_deref()
     }
 
     /// 读取 SDK 普通消息空洞指标快照。
@@ -733,8 +744,7 @@ impl SdkApi {
         &self,
         operation: &'static str,
     ) -> std::result::Result<&Arc<dyn P2pMailboxStore>, SdkError> {
-        self.p2p_mailbox_storage
-            .as_ref()
+        self.p2p_mailbox_storage()
             .ok_or_else(|| unwired_error(operation))
     }
 

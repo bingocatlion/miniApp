@@ -61,3 +61,15 @@ async fn should_release_the_browser_host_on_shutdown() {
         Some(9010.0)
     );
 }
+
+/// Uses the optional legacy mailbox on the browser event loop that created it.
+#[cfg(feature = "p2p")]
+#[wasm_bindgen_test]
+fn should_keep_the_p2p_mailbox_available_on_its_browser_thread() {
+    use mp_sdk_core::p2p::{MemoryP2pStorage, P2pMailboxStore};
+    use std::sync::Arc;
+
+    let storage: Arc<dyn P2pMailboxStore> = Arc::new(MemoryP2pStorage::new(81));
+    let api = mp_sdk_core::SdkApi::new().with_p2p_mailbox_storage(storage.clone());
+    assert!(Arc::ptr_eq(api.p2p_mailbox_storage().unwrap(), &storage));
+}

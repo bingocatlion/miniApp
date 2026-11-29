@@ -364,3 +364,5 @@
 | 2026-11-29 | BF-20261129-79 | SDK 静态检查仍命中测试同步等待 | 核心与 WASM 原生属性用例 | 生成每个输入后创建运行时并同步等待 | 异步宿主执行用例，独立线程生成并缩减输入 | [详情](docs/bugfix/BugFix-20261129-sdk-static-async-properties.md) |
 | 2026-11-29 | BF-20261129-80 | 设备要求重新认证时桥仍响应其他模块 | SDK 会话就绪与宿主桥 | 调用未检查账户就绪，授权流收不到重新认证状态 | 调用与订阅共享门控，签发成功后恢复 | [详情](docs/bugfix/BugFix-20261129-sdk-bridge-reauth-readiness.md) |
 | 2026-11-29 | BF-20261129-81 | 绑定应用无法打开隔离 KV | SDK 应用存储 | KV 只有显式存储或数字 appId 入口 | 按实例、规范应用和票据打开持久化门面 | [详情](docs/bugfix/BugFix-20261129-sdk-bound-store.md) |
+| 2026-11-29 | BF-20261129-82 | 原生绑定应用缺少证书端点登记 | SDK P2P 与 Wire2 | 缺少当前通道、平台证书和端点签名的装配 | 按票据和设备绑定组合凭据并登记 | [详情](docs/bugfix/BugFix-20261129-sdk-certified-peer-registration.md) |
+| 2026-11-29 | BF-20261129-83 | WASM 宿主与可选 P2P 邮箱组合无法编译 | SDK 浏览器线程与邮箱 | 邮箱句柄直接进入实例注册表的共享类型 | 浏览器邮箱句柄保留创建线程亲和性 | [详情](docs/bugfix/BugFix-20261129-sdk-wasm-mailbox-affinity.md) |

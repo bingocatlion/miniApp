@@ -23,7 +23,7 @@ use zeroize::Zeroizing;
 #[cfg(not(target_arch = "wasm32"))]
 use super::adapter::AccountSendQueue;
 use super::adapter::ProtocolClientRuntime;
-use super::credentials::{CredentialExchange, ImCredentialProvider};
+use super::credentials::{CredentialExchange, ImCredentialProvider, ImCredentials};
 use super::encryption_disabled;
 use super::group::{AccountSession, ProtocolClientRpcTransport, SessionRpcTransport};
 #[cfg(not(target_arch = "wasm32"))]
@@ -97,6 +97,8 @@ pub struct AppImSession {
     outbox: Arc<BrowserImOutbox>,
     lease: ImLease,
     renewals: watch::Receiver<Option<i64>>,
+    #[cfg(all(feature = "p2p", not(target_arch = "wasm32")))]
+    p2p_exchange: Arc<BoundImExchange>,
 }
 
 impl AppImSession {
@@ -233,6 +235,8 @@ impl AppSession {
             lease: slot.lease.clone(),
             watches: slot.watches.clone(),
         });
+        #[cfg(all(feature = "p2p", not(target_arch = "wasm32")))]
+        let p2p_exchange = source.clone();
         let lease = slot.lease.clone();
         let aborted = CancellationToken::new();
         let attempt = slot.opening(aborted.clone().drop_guard());
@@ -250,7 +254,17 @@ impl AppSession {
                 previous.as_ref().map(|im| &im.runtime),
             )
             .await?;
-        let im = match attach_account(&sdk, self.namespace(), &slot, &runtime, renewals).await {
+        let im = match attach_account(
+            &sdk,
+            self.namespace(),
+            &slot,
+            &runtime,
+            renewals,
+            #[cfg(all(feature = "p2p", not(target_arch = "wasm32")))]
+            p2p_exchange,
+        )
+        .await
+        {
             Ok(im) => Arc::new(im),
             Err(error) => {
                 if runtime.disconnect().await.is_err() {
@@ -269,6 +283,92 @@ impl AppSession {
         im.runtime.schedule_account_catch_up();
         Ok(im)
     }
+
+    /// Registers a native endpoint with a fresh certificate and proof from the enrolled device.
+    #[cfg(all(feature = "p2p", not(target_arch = "wasm32")))]
+    pub async fn register_p2p_endpoint(
+        &self,
+        endpoint: im_protocol::protocol::P2pEndpointInfo,
+        ttl_seconds: i64,
+    ) -> SdkResult<im_protocol::protocol::P2pEndpointInfo> {
+        use im_protocol::protocol::{
+            ApiMethodId, P2pDevicePeer, P2pPeerRegisterRequest, P2pPeerRegisterResponse,
+        };
+        use prost::Message;
+
+        let sdk = self.require_capability("p2p")?;
+        let endpoint_id = endpoint.endpoint_id.clone();
+        if endpoint_id.is_empty()
+            || endpoint_id.len() > 128
+            || !endpoint_id.bytes().all(|byte| byte.is_ascii_graphic())
+            || ttl_seconds <= 0
+        {
+            return Err(SdkError::InvalidInput(
+                "invalid P2P endpoint ID or lifetime".into(),
+            ));
+        }
+        let im = self.im().await?;
+        let _turn = im.device_gate.lock().await;
+        let transport = ProtocolClientRpcTransport::from_runtime(im.runtime()?);
+        let identity = transport
+            .envelope_sync_scope()
+            .ok_or_else(|| SdkError::NetworkError("application IM connection closed".into()))?;
+        let receipt = im.p2p_exchange.exchange().await?;
+        if receipt.app_id != identity.app_id
+            || Some(receipt.user_id) != identity.account_user_id()
+            || im_protocol::wire2::auth::device_ref(receipt.device_id) != identity.device_ref
+        {
+            return Err(SdkError::AuthenticationError(
+                "P2P credential does not match the active device".into(),
+            ));
+        }
+        let device_cert = receipt.device_certificate.ok_or_else(|| SdkError::Api {
+            code: 9012,
+            message: "P2P device certificate unavailable".into(),
+        })?;
+        let device = sdk.device_sessions()?;
+        let signer = device.signer();
+        let endpoint_sig = signer.sign(endpoint_id.as_bytes()).await?;
+        self.require_capability("p2p")?;
+        im.runtime()?;
+        let request = P2pPeerRegisterRequest {
+            peer: Some(P2pDevicePeer {
+                app_id: identity.app_id,
+                account_id: receipt.user_id,
+                device_id: receipt.device_id,
+                endpoint: Some(endpoint),
+                device_name: device.metadata().device.clone(),
+                platform: device.metadata().platform.clone(),
+                same_user: false,
+            }),
+            ttl_seconds,
+            device_cert,
+            endpoint_sig: endpoint_sig.to_vec(),
+        };
+        tracing::debug!(
+            app_id = identity.app_id,
+            "registering certified application peer"
+        );
+        let response = transport
+            .call_with_response(
+                ApiMethodId::ApiP2pPeerregister as i32,
+                request.encode_to_vec(),
+            )
+            .await?;
+        im.lease.check()?;
+        let response = P2pPeerRegisterResponse::decode(response.as_slice())
+            .map_err(|_| invalid_peer_reply())?;
+        response
+            .endpoint
+            .filter(|endpoint| response.success && endpoint.endpoint_id == endpoint_id)
+            .ok_or_else(invalid_peer_reply)
+    }
+}
+
+/// Reports a missing or inconsistent endpoint acknowledgement from the gateway.
+#[cfg(all(feature = "p2p", not(target_arch = "wasm32")))]
+fn invalid_peer_reply() -> SdkError {
+    SdkError::SerializationError("invalid peer registration response".into())
 }
 
 /// Removes the exiting account's endpoint bindings even after its app channel disconnected.
@@ -354,6 +454,7 @@ async fn attach_account(
     slot: &ImSlot,
     runtime: &ProtocolClientRuntime,
     renewals: watch::Receiver<Option<i64>>,
+    #[cfg(all(feature = "p2p", not(target_arch = "wasm32")))] p2p_exchange: Arc<BoundImExchange>,
 ) -> SdkResult<AppImSession> {
     let lease = &slot.lease;
     let transport = Arc::new(ProtocolClientRpcTransport::from_runtime(runtime));
@@ -402,6 +503,8 @@ async fn attach_account(
         outbox,
         lease: lease.clone(),
         renewals,
+        #[cfg(all(feature = "p2p", not(target_arch = "wasm32")))]
+        p2p_exchange,
     })
 }
 
@@ -551,31 +654,32 @@ impl BoundImExchange {
     /// Obtains authorization on the first handshake and again on every renewal.
     fn next(self: &Arc<Self>) -> CredentialExchange {
         let source = self.clone();
-        Box::pin(async move {
-            source.lease.check().map_err(im_error)?;
-            let receipt = source
-                .tokens
-                .current_for(MIN_ACCESS_LIFETIME)
-                .await
-                .map_err(im_error)?;
-            source.lease.check().map_err(im_error)?;
-            let signer = &source.signer;
-            let outcome = source
-                .provider
-                .exchange(
-                    receipt.device_session().token(),
-                    Some(receipt.access_token()),
-                    &source.config.noise,
-                    |proof| async move { signer.sign(&proof).await.map_err(im_error) },
-                )
-                .await;
-            if matches!(&outcome, Err(ImError::Api { code: 3801, .. }))
-                && source.lease.check().is_ok()
-            {
-                source.watches.publish_im_denied();
-            }
-            outcome
-        })
+        Box::pin(async move { source.exchange().await })
+    }
+
+    /// Exchanges credentials with the enrolled device proof and current approved OAuth scope.
+    async fn exchange(&self) -> Result<ImCredentials, ImError> {
+        self.lease.check().map_err(im_error)?;
+        let receipt = self
+            .tokens
+            .current_for(MIN_ACCESS_LIFETIME)
+            .await
+            .map_err(im_error)?;
+        self.lease.check().map_err(im_error)?;
+        let signer = &self.signer;
+        let outcome = self
+            .provider
+            .exchange(
+                receipt.device_session().token(),
+                Some(receipt.access_token()),
+                &self.config.noise,
+                |proof| async move { signer.sign(&proof).await.map_err(im_error) },
+            )
+            .await;
+        if matches!(&outcome, Err(ImError::Api { code: 3801, .. })) && self.lease.check().is_ok() {
+            self.watches.publish_im_denied();
+        }
+        outcome
     }
 }
 

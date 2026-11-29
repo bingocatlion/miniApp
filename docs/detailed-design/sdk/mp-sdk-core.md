@@ -424,6 +424,20 @@ store.delete("theme").await?;
 
 应用 OAuth 回执由实例内的应用绑定和 scope 集合持有。即使同一进程中 app ID 和 scope 同时相同，另一实例的 SDK 子客户端仍需用自己的设备授权请求凭据。解绑使指定应用代数的凭据门面失效，退出清除当前实例剩余应用的授权缓存。
 
+启用原生 `p2p` 时，`AppSession::register_p2p_endpoint` 要求启动票据批准 `p2p` 和当前 IM 会话。SDK 从平台获取新设备证书，确认回执的应用、账号和设备与已认证 Wire2 通道一致，通过登记时配置的 `DeviceSigner` 签署端点 ID。重新调用会更新端点与证书。租户停用 P2P 时，端点登记返回 9012，已有普通 IM 通道保持可用。
+
+```rust,ignore
+use im_protocol::protocol::P2pEndpointInfo;
+
+let registered = app_session.register_p2p_endpoint(P2pEndpointInfo {
+    endpoint_id,
+    endpoint_ticket,
+    ..Default::default()
+}, 60).await?;
+```
+
+Web 宿主的 `MPP2P` 直连与发现入口返回 9012。可选的旧版邮箱兼容接口使用创建存储句柄的浏览器事件循环。
+
 **AuthClient（OAuth 2.0 授权码 + PKCE）**：
 
 ```rust

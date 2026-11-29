@@ -48,20 +48,20 @@ impl StoreClient {
 
     /// Lets accepted storage work finish before unbind may clear the app.
     async fn execute(&self, key: &str, command: Command) -> SdkResult<Option<Vec<u8>>> {
-        let sdk = self.session.authorize_store()?;
+        let sdk = self.session.require_capability("store")?;
         let session = self.session.clone();
         let key = key.to_owned();
         #[cfg(not(target_arch = "wasm32"))]
         let runtime = sdk.runtime().clone();
         let operation = async move {
             let _turn = sdk.bindings.device_gate().lock_owned().await;
-            session.authorize_store()?;
+            session.require_capability("store")?;
             let slot = sdk.bindings.store_slot(&session)?;
             let namespace = session.namespace();
             let storage = slot
                 .get_or_try_init(|| open_backend(&sdk, namespace))
                 .await?;
-            session.authorize_store()?;
+            session.require_capability("store")?;
             tracing::debug!(
                 app_id = namespace.app_id(),
                 "executing application Store operation"

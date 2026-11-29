@@ -95,13 +95,13 @@ impl AppSession {
     /// Opens the Store facade of the current launch and binding generation.
     #[cfg(feature = "store")]
     pub fn store(&self) -> SdkResult<crate::app_store::StoreClient> {
-        self.authorize_store()?;
+        self.require_capability("store")?;
         Ok(crate::app_store::StoreClient::new(self.clone()))
     }
 
-    /// Rechecks Store use against the exact approved launch.
+    /// Rechecks a module's capability against the exact approved launch.
     #[cfg(feature = "store")]
-    pub(crate) fn authorize_store(&self) -> SdkResult<Arc<MpSdk>> {
+    pub(crate) fn require_capability(&self, capability: &'static str) -> SdkResult<Arc<MpSdk>> {
         let sdk = self.sdk.upgrade().ok_or_else(inactive_session)?;
         sdk.ensure_open()?;
         sdk.bindings.user(&self.namespace, self.epoch)?;
@@ -113,13 +113,13 @@ impl AppSession {
                 policy
                     .capabilities
                     .iter()
-                    .any(|capability| capability == "store")
+                    .any(|approved| approved == capability)
             },
         )?;
         if !approved {
             return Err(SdkError::Api {
                 code: 3004,
-                message: "store capability not approved for this launch".into(),
+                message: format!("{capability} capability not approved for this launch"),
             });
         }
         Ok(sdk)

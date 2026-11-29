@@ -647,6 +647,16 @@ async fn should_open_and_close_bound_app_session_im_over_wss() {
     .await;
 }
 
+/// Registers and renews the bound SDK device's signed P2P endpoint on the real gateway.
+#[actix_web::test]
+async fn should_register_a_certified_p2p_endpoint_from_the_bound_sdk() {
+    run_platform_wss_case(
+        "should_register_a_certified_p2p_endpoint_from_the_bound_sdk",
+        Some(BoundAppCase::PeerRegistration),
+    )
+    .await;
+}
+
 /// Exercises signed launches and ticket-scoped IM callbacks in the generated browser host.
 #[actix_web::test]
 #[ignore = "requires Chrome and a generated MP_TEST_WASM_HOST_PKG"]
@@ -662,6 +672,7 @@ async fn should_emit_bound_im_readiness_in_a_browser_host() {
 #[derive(Clone, Copy)]
 enum BoundAppCase {
     Full,
+    PeerRegistration,
     BrowserHost,
     Resume,
     GatewayShutdown,
@@ -1052,7 +1063,9 @@ async fn exercise_bound_platform_credentials(
         .max_size(3)
         .build(PoolManager::new(restricted))
         .unwrap();
+    let peer_registration = matches!(bound_app, Some(BoundAppCase::PeerRegistration));
     let live_clock = soak
+        || peer_registration
         || browser_package.is_some()
         || matches!(bound_app, Some(BoundAppCase::Readiness { .. }));
     let now = DateTime::from_timestamp(Utc::now().timestamp() + if live_clock { 0 } else { 5 }, 0)
@@ -1144,6 +1157,16 @@ async fn exercise_bound_platform_credentials(
         &mp_server::security::kms::DeviceCertificateSigningKey::public_key(signer.as_ref()),
     )
     .unwrap();
+    if peer_registration {
+        use mp_server::repository::diesel_impl::device_certificate_keys::DeviceCertificateKeyRepository;
+        DeviceCertificateKeyRepository::activate(
+            &mut seed,
+            "fixture:sdk-p2p-registration",
+            &certificate_key.to_bytes(),
+            Utc::now(),
+        )
+        .unwrap();
+    }
     let secret = [0x29; 32];
     let gateway_pool = Pool::builder()
         .max_size(4)
@@ -1242,7 +1265,11 @@ async fn exercise_bound_platform_credentials(
                 credential_ttl_secs,
                 ..
             }) => credential_ttl_secs,
-            Some(BoundAppCase::Resume | BoundAppCase::GatewayShutdown) => 900,
+            Some(
+                BoundAppCase::Resume
+                | BoundAppCase::GatewayShutdown
+                | BoundAppCase::PeerRegistration,
+            ) => 900,
             _ if wss.is_some() => 121,
             _ => 900,
         },
@@ -1267,10 +1294,10 @@ async fn exercise_bound_platform_credentials(
         app_session.then(|| mp_kernel::host_key::GeneratedHostKey::generate().unwrap());
     let mut devices = std::collections::HashMap::new();
     let peer = host_config.as_ref().map(|config| {
-        devices.insert(
-            config.host_key.clone(),
-            AppImBindingFixture::new(&miniapp_id, user, device, session.token.expose(), &device_signer),
-        );
+        let mut fixture =
+            AppImBindingFixture::new(&miniapp_id, user, device, session.token.expose(), &device_signer);
+        fixture.p2p_enabled = peer_registration;
+        devices.insert(config.host_key.clone(), fixture);
         let peer_config = mp_kernel::host_key::GeneratedHostKey::generate().unwrap();
         let peer_signer = SigningKey::from_bytes(&[0x43; 32]);
         let peer_device = Uuid::now_v7();
@@ -1480,6 +1507,16 @@ async fn exercise_bound_platform_credentials(
                 )
                 .await
                 .unwrap();
+            if peer_registration {
+                verify_sdk_peer_registration(&bound, &mut seed, tenant, app_id).await;
+                sdk.unbind_app(&miniapp_id, true).await.unwrap();
+                gateway.stop(false).await;
+                gateway_task.await.unwrap().unwrap();
+                socket_server.stop().await;
+                http_handle.stop(false).await;
+                http_task.await.unwrap().unwrap();
+                return;
+            }
             use mp_sdk_core::readiness::{ConnectionState as Connection, ImState as Im};
             let mut events = bound.subscribe_readiness().unwrap();
             let initial = events.current().unwrap();
@@ -4094,11 +4131,102 @@ impl mp_sdk_core::device_session::DeviceSigner for AppImSigner {
 
     async fn sign(&self, input: &[u8]) -> mp_sdk_core::SdkResult<[u8; 64]> {
         use ed25519_dalek::Signer;
-        let signature = self.key.sign(input).to_bytes();
+        let mut signature = self.key.sign(input).to_bytes();
+        if input == b"tampered-peer" {
+            signature[0] ^= 1;
+        }
         self.signatures
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         Ok(signature)
     }
+}
+
+/// Verifies the gateway only persists valid proofs and updates the device certificate on renewal.
+async fn verify_sdk_peer_registration(
+    bound: &mp_sdk_core::app_session::AppSession,
+    seed: &mut PgConnection,
+    tenant: Uuid,
+    app_id: i64,
+) {
+    use diesel::sql_types::Text;
+    use im_protocol::protocol::P2pEndpointInfo;
+
+    #[derive(QueryableByName)]
+    struct Registration {
+        #[diesel(sql_type = Text)]
+        endpoint_id: String,
+        #[diesel(sql_type = Text)]
+        certificate: String,
+    }
+    let stored = |connection: &mut PgConnection| {
+        diesel::sql_query(
+            "SELECT p.endpoint_id::text, c.certificate
+             FROM ab_im.p2p_peers p JOIN ab_im.p2p_call_certificates c
+             USING (tenant_id, app_id, account_id, device_id)
+             WHERE p.tenant_id = $1 AND p.app_id = $2",
+        )
+        .bind::<SqlUuid, _>(tenant)
+        .bind::<BigInt, _>(app_id)
+        .get_result::<Registration>(connection)
+        .unwrap()
+    };
+    let endpoint = |id: &str| P2pEndpointInfo {
+        endpoint_id: id.into(),
+        endpoint_ticket: "test-native-peer-ticket".into(),
+        ..Default::default()
+    };
+
+    assert!(matches!(
+        bound.register_p2p_endpoint(endpoint(""), 60).await,
+        Err(mp_sdk_core::SdkError::InvalidInput(_))
+    ));
+    let registered = bound
+        .register_p2p_endpoint(endpoint("bound-peer"), 60)
+        .await
+        .unwrap();
+    assert_eq!(registered.endpoint_id, "bound-peer");
+    let initial = stored(seed);
+    assert_eq!(initial.endpoint_id, "bound-peer");
+    assert_eq!(
+        bound
+            .register_p2p_endpoint(endpoint("tampered-peer"), 60)
+            .await
+            .unwrap_err()
+            .error_code(),
+        2
+    );
+    let preserved = stored(seed);
+    assert_eq!(preserved.endpoint_id, initial.endpoint_id);
+    assert!(preserved.certificate == initial.certificate);
+
+    let renewal = bound
+        .register_p2p_endpoint(endpoint("renewed-peer"), 60)
+        .await
+        .unwrap();
+    assert_eq!(renewal.endpoint_id, "renewed-peer");
+    let renewed = stored(seed);
+    assert_eq!(renewed.endpoint_id, "renewed-peer");
+    assert!(renewed.certificate != initial.certificate);
+
+    diesel::sql_query(
+        "INSERT INTO mp_saas.tenant_settings (tenant_id, auth_policy)
+         VALUES ($1, '{\"disabled_scopes\":[\"p2p\"]}')
+         ON CONFLICT (tenant_id) DO UPDATE SET auth_policy = EXCLUDED.auth_policy",
+    )
+    .bind::<SqlUuid, _>(tenant)
+    .execute(seed)
+    .unwrap();
+    let im = bound.im().await.unwrap();
+    assert_eq!(
+        bound
+            .register_p2p_endpoint(endpoint("policy-denied-peer"), 60)
+            .await
+            .unwrap_err()
+            .error_code(),
+        9012
+    );
+    assert!(im.runtime().is_ok());
+    assert_eq!(stored(seed).endpoint_id, "renewed-peer");
 }
 
 /// Admits the SDK to the PostgreSQL device seeded by the IM gateway fixture.
@@ -4110,6 +4238,7 @@ struct AppImBindingFixture {
     session: String,
     manifest: String,
     ticket: String,
+    p2p_enabled: bool,
     verifying_key: ed25519_dalek::VerifyingKey,
 }
 
@@ -4137,6 +4266,7 @@ impl AppImBindingFixture {
                 .unwrap()
                 .expose()
                 .to_owned(),
+            p2p_enabled: false,
             verifying_key: signer.verifying_key(),
         }
     }
@@ -4168,7 +4298,7 @@ impl AppImBindingFixture {
                         "/v1/dist/launch:check" => json!({
                     "allowed": true, "app_id": device.app_id, "launch_ticket": device.ticket,
                     "ticket_expires_at": (Utc::now() + Duration::hours(1)).to_rfc3339(),
-                    "path": "pages/index", "capabilities": ["im"], "scopes": ["im.session"],
+                    "path": "pages/index", "capabilities": if device.p2p_enabled { vec!["im", "p2p"] } else { vec!["im"] }, "scopes": ["im.session"],
                     "allowed_domains": {"request": [], "upload": [], "download": [], "socket": []}
                         }),
                         _ => json!({"challenge":URL_SAFE_NO_PAD.encode([0x77; 32]), "expires_in":60}),

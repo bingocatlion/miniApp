@@ -51,7 +51,7 @@ export function installAppStoreFixture(fixtureJson) {
                 return reply({
                     allowed: true, app_id: body.app_id, path: 'pages/index',
                     launch_ticket: ticket, ticket_expires_at: fixture.ticket_expires_at,
-                    capabilities: ['store'], scopes: [],
+                    capabilities: ['store', 'p2p'], scopes: [],
                     allowed_domains: {request: [], download: [], upload: [], socket: []},
                 });
             }
@@ -108,6 +108,25 @@ async fn host(origin: &str) -> Arc<MpSdk> {
 /// Obtains a launch ticket and device binding for the selected application.
 async fn bind(sdk: &Arc<MpSdk>, app_id: &str) -> AppSession {
     let ticket = sdk.prepare_launch(app_id).await.unwrap().ticket.unwrap();
+    #[cfg(feature = "p2p")]
+    {
+        let request = json!({"__mp": {
+            "v": 1, "appId": app_id, "ticket": ticket, "rid": uuid::Uuid::now_v7()
+        }});
+        let rejected = sdk
+            .bridge_invoke(
+                "MPP2P",
+                "MPP2P.discover",
+                &request.to_string(),
+                Some(app_id),
+            )
+            .unwrap_err();
+        assert_eq!(rejected.error_code(), 9012);
+        assert_eq!(
+            rejected.to_failure_body("MPP2P.discover")["details"]["reason"],
+            "not_compiled"
+        );
+    }
     sdk.bind_app(
         app_id,
         BindOptions {
