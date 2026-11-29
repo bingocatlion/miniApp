@@ -1602,3 +1602,4 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 
 - 独立 GitHub Actions 工作流以 Linux 默认非 root 用户启动镜像中的两个网关，通用测试继续使用原生可执行入口。镜像合同共用独立 Auth、真实 PostgreSQL 和 Redis，以及收发、切换补齐和设备吊销断言。
 - 验收后保存同一个镜像的归档、SHA-256、镜像 ID 和日志。镜像导入后的预发部署继续使用独立网关 Kustomize 清单。 [运行与产物说明](../detailed-design/ops/deployment.md#独立-im-网关)
+- 本地启动脚本合同 2 项、Kustomize 合同 5 项、双网关实库合同和工作流静态检查通过。远端运行因账户付款或支出限额未启动，未生成镜像产物。F5 为 44/59。 [远端运行回执](https://github.com/bingocatlion/miniApp/actions/runs/46311534844)
