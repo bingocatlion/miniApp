@@ -5,27 +5,20 @@ use std::fmt;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use actix::{Actor, Context, Handler};
 use async_trait::async_trait;
 use im_protocol::error::ProtocolResult;
 use im_protocol::protocol::{
-    encrypted_chat, input_encrypted_chat, input_user, peer, uk_message, uk_update, ApiMethodId,
-    InputEncryptedChat, InputEncryptedChatCtor, InputUser, InputUserCtor, MessageZymixCtor,
-    MessagesAcceptEncryptionRequest, MessagesRequestEncryptionRequest,
-    MessagesRequestEncryptionResponse, MessagesSendEncryptedRequest, Peer, PeerUserCtor, UkMessage,
+    peer, uk_message, uk_update, ApiMethodId, MessageZymixCtor, Peer, PeerUserCtor, UkMessage,
     UkUpdate, UpdateNewMessageCtor, UpdatesGetDifferenceRequest,
 };
 use im_protocol::rpc_context::RpcContext;
-use im_protocol::server::{rpc::RpcHandler, InMemoryServerStorage};
-use mp_server::messaging::connection_manager::{Connection, ConnectionManager, ConnectionRole};
+use im_protocol::server::rpc::RpcHandler;
 use mp_server::messaging::gateway::audit::GatewayAuditLogger;
 use mp_server::messaging::gateway::method_registry::{MethodMeta, MethodRegistry};
 use mp_server::messaging::gateway::rate_limiter::{RateLimitConfig, RateLimiter};
-use mp_server::messaging::legacy_secret_chat_handlers::register_legacy_secret_chat_handlers;
 use mp_server::messaging::update_state::UpdateStateManager;
 use mp_server::messaging::updates_handlers::UpdatesGetDifferenceHandler;
 use mp_server::observability::tracing::{PUSH_ENQUEUE_SPAN, PUSH_TERMINAL_FAILURE_SPAN};
-use mp_server::repository::dialog_repository::{DialogData, DialogRepository};
 use mp_server::repository::DevicePushProvider;
 use mp_server::updates::backends::memory::{MemoryCleanupTaskStore, MemoryQtsCounter};
 use mp_server::updates::event_bus::consumer::WriteEventConsumer;
@@ -53,20 +46,20 @@ use opentelemetry_otlp::{Protocol, SpanExporter, WithExportConfig, WithHttpConfi
 use opentelemetry_proto::tonic::collector::trace::v1::ExportTraceServiceRequest;
 use opentelemetry_proto::tonic::common::v1::{any_value, AnyValue, KeyValue};
 use opentelemetry_sdk::{trace::SdkTracerProvider, Resource};
-use prost::Message as ProtocolMessage;
 use prost013::Message;
 use serde_json::Value;
 use tokio::sync::{Mutex as AsyncMutex, MutexGuard as AsyncMutexGuard};
+use tracing::instrument::WithSubscriber;
 use tracing_subscriber::{layer::SubscriberExt, EnvFilter};
 
 const FILE_API_SOURCE: &str = include_str!("../src/api/file.rs");
 const UPDATES_HANDLERS_SOURCE: &str = include_str!("../src/messaging/updates_handlers.rs");
 const UPDATES_GET_STATE_SOURCE: &str =
     include_str!("../../mp-im/src/updates/computation/get_state.rs");
-const SECRET_CHAT_SOURCE: &str = include_str!("../src/messaging/legacy_secret_chat_handlers.rs");
 const METHOD_REGISTRY_SOURCE: &str = include_str!("../src/messaging/gateway/method_registry.rs");
 const OBSERVABILITY_TRACING_SOURCE: &str = include_str!("../src/observability/tracing.rs");
 const PUSH_CONSUMER_SOURCE: &str = include_str!("../src/updates/event_bus/consumer.rs");
+const PUSH_RETRY_SOURCE: &str = include_str!("../src/updates/push/external_push_retry_worker.rs");
 
 static OTEL_TEST_LOCK: AsyncMutex<()> = AsyncMutex::const_new(());
 
@@ -111,6 +104,7 @@ impl CapturedOtlpRequests {
 #[derive(Debug, Clone)]
 struct SpanSnapshot {
     name: String,
+    trace_id: Vec<u8>,
     attributes: HashMap<String, String>,
     resource_attributes: HashMap<String, String>,
 }
@@ -238,8 +232,8 @@ const BUSINESS_TRACE_SPECS: &[BusinessTraceAcceptanceSpec] = &[
         ],
         tempo_query: r#"{ resource.service.namespace="mp-platform" && name="push.terminal_failure" && span.delivery.stage="push_terminal_failure" }"#,
         source_markers: &[
-            "retry_exhausted",
             "provider_unavailable",
+            "no_available_provider",
             "invalid_token",
             "bridge_missing",
         ],
@@ -247,30 +241,6 @@ const BUSINESS_TRACE_SPECS: &[BusinessTraceAcceptanceSpec] = &[
             "resource.service.namespace=\"mp-platform\"",
             "name=\"push.terminal_failure\"",
             "span.delivery.stage=\"push_terminal_failure\"",
-        ],
-    },
-    BusinessTraceAcceptanceSpec {
-        domain: "e2ee",
-        span_names: &["backend.e2ee.secret_chat"],
-        required_attributes: &[
-            "chat_type",
-            "operation",
-            "app_scope",
-            "status",
-            "failure_reason",
-        ],
-        tempo_query: r#"{ resource.service.namespace="mp-platform" && name="backend.e2ee.secret_chat" }"#,
-        source_markers: &[
-            "secret_chat_span(\"create\"",
-            "secret_chat_span(\"accept\"",
-            "send_message",
-            "send_file",
-            "send_service",
-            "record_secret_chat_failure",
-        ],
-        tempo_query_terms: &[
-            "resource.service.namespace=\"mp-platform\"",
-            "name=\"backend.e2ee.secret_chat\"",
         ],
     },
     BusinessTraceAcceptanceSpec {
@@ -315,6 +285,7 @@ fn resource_spans_to_snapshots(request: &ExportTraceServiceRequest) -> Vec<SpanS
                     let resource_attributes = resource_attributes.clone();
                     scope_span.spans.iter().map(move |span| SpanSnapshot {
                         name: span.name.clone(),
+                        trace_id: span.trace_id.clone(),
                         attributes: key_values_to_map(&span.attributes),
                         resource_attributes: resource_attributes.clone(),
                     })
@@ -818,115 +789,6 @@ fn validate_updates_slow_trace_detail(detail: &Value, service_name: &str) -> Res
     Ok(())
 }
 
-fn validate_e2ee_secret_chat_trace_detail(
-    detail: &Value,
-    service_name: &str,
-) -> Result<(), String> {
-    let expected_environment = env_or_default("MP_LIVE_EXPECTED_DEPLOYMENT_ENVIRONMENT", "dev");
-    let batches = detail
-        .get("batches")
-        .and_then(Value::as_array)
-        .ok_or_else(|| "Tempo trace detail should contain batches".to_string())?;
-    let mut operations = std::collections::HashSet::new();
-    let mut found_error = false;
-
-    for batch in batches {
-        let resource_attributes = batch
-            .get("resource")
-            .and_then(|resource| resource.get("attributes"))
-            .and_then(Value::as_array)
-            .ok_or_else(|| "Tempo trace detail resource should contain attributes".to_string())?;
-        if json_attribute_value(resource_attributes, "service.name").as_deref()
-            != Some(service_name)
-        {
-            continue;
-        }
-        require_attribute(resource_attributes, "service.namespace", "mp-platform")?;
-        require_attribute(
-            resource_attributes,
-            "deployment.environment",
-            &expected_environment,
-        )?;
-        require_attribute(
-            resource_attributes,
-            "lane",
-            "business-e2ee-secret-chat-live",
-        )?;
-
-        for span in batch
-            .get("scopeSpans")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .flat_map(|scope_span| scope_span.get("spans").and_then(Value::as_array))
-            .flatten()
-        {
-            if span.get("name").and_then(Value::as_str) != Some("backend.e2ee.secret_chat") {
-                continue;
-            }
-            let attributes = span
-                .get("attributes")
-                .and_then(Value::as_array)
-                .ok_or_else(|| "E2EE secret-chat span should contain attributes".to_string())?;
-            require_attribute(attributes, "chat_type", "secret")?;
-            require_attribute(attributes, "app_scope", "tenant")?;
-            let operation = json_attribute_value(attributes, "operation")
-                .ok_or_else(|| "E2EE secret-chat span should contain operation".to_string())?;
-            operations.insert(operation);
-            if json_attribute_value(attributes, "status").as_deref() == Some("error") {
-                let failure_reason = json_attribute_value(attributes, "failure_reason");
-                if failure_reason
-                    .as_deref()
-                    .is_some_and(|reason| reason != "none")
-                {
-                    found_error = true;
-                }
-            }
-            for forbidden in [
-                "app_id",
-                "user_id",
-                "device_id",
-                "chat_id",
-                "access_hash",
-                "random_id",
-                "data",
-                "ciphertext",
-            ] {
-                reject_attribute(attributes, forbidden)?;
-            }
-        }
-    }
-
-    for expected in ["create", "accept", "send_message"] {
-        if !operations.contains(expected) {
-            return Err(format!(
-                "E2EE trace should contain operation {expected}; got {operations:?}"
-            ));
-        }
-    }
-    if !found_error {
-        return Err("E2EE trace should contain status=error with failure_reason".to_string());
-    }
-    let detail_text = detail.to_string();
-    for forbidden in [
-        "\"app_id\"",
-        "\"user_id\"",
-        "\"device_id\"",
-        "\"chat_id\"",
-        "\"access_hash\"",
-        "\"random_id\"",
-        "\"data\"",
-        "ciphertext",
-    ] {
-        if detail_text.contains(forbidden) {
-            return Err(format!(
-                "E2EE trace detail must not contain sensitive or high-cardinality value {forbidden}"
-            ));
-        }
-    }
-    Ok(())
-}
-
 fn require_attribute(attributes: &[Value], key: &str, expected: &str) -> Result<(), String> {
     let actual = json_attribute_value(attributes, key);
     if actual.as_deref() == Some(expected) {
@@ -1121,7 +983,9 @@ fn consumer_with_bridge() -> (
     (bus, consumer)
 }
 
-fn run_no_available_provider_terminal_push_failure() -> Arc<InMemoryExternalPushFailureStore> {
+/// Waits for the detached delivery worker to record terminal failure before flushing traces.
+async fn run_no_available_provider_terminal_push_failure() -> Arc<InMemoryExternalPushFailureStore>
+{
     let failure_store = Arc::new(InMemoryExternalPushFailureStore::new(10));
     let token_resolver = Arc::new(InMemoryExternalPushTokenResolver::new());
     token_resolver.insert(test_resolved_device_push_token(
@@ -1154,6 +1018,17 @@ fn run_no_available_provider_terminal_push_failure() -> Arc<InMemoryExternalPush
     .expect("publish push notification");
 
     assert_eq!(consumer.consume_once(10), 1);
+    tokio::time::timeout(Duration::from_secs(3), async {
+        while failure_store
+            .list_failures(1)
+            .expect("read push failure store")
+            .is_empty()
+        {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("push worker should record terminal failure");
     failure_store
 }
 
@@ -1185,263 +1060,6 @@ fn run_updates_slow_difference_request() {
     handler
         .handle(&context, &prost::Message::encode_to_vec(&request))
         .expect("Updates slow acceptance request should succeed");
-}
-
-#[derive(Default)]
-struct LiveE2eeDialogRepository {
-    dialogs: Mutex<HashMap<(i64, Option<i64>, String, i64), DialogData>>,
-}
-
-struct LiveE2eeNoopActor;
-
-impl Actor for LiveE2eeNoopActor {
-    type Context = Context<Self>;
-}
-
-impl Handler<mp_server::messaging::models::Message> for LiveE2eeNoopActor {
-    type Result = ();
-
-    fn handle(
-        &mut self,
-        _message: mp_server::messaging::models::Message,
-        _context: &mut Self::Context,
-    ) {
-    }
-}
-
-impl DialogRepository for LiveE2eeDialogRepository {
-    fn upsert_dialog(&self, dialog: &DialogData) -> ProtocolResult<()> {
-        self.dialogs
-            .lock()
-            .expect("E2EE dialog repository lock should not be poisoned")
-            .insert(
-                (
-                    dialog.app_id,
-                    dialog.owner_user_id,
-                    dialog.peer_type.clone(),
-                    dialog.peer_id,
-                ),
-                dialog.clone(),
-            );
-        Ok(())
-    }
-
-    fn get_dialog(
-        &self,
-        app_id: i64,
-        peer_type: &str,
-        peer_id: i64,
-    ) -> ProtocolResult<Option<DialogData>> {
-        Ok(self
-            .dialogs
-            .lock()
-            .expect("E2EE dialog repository lock should not be poisoned")
-            .values()
-            .find(|dialog| {
-                dialog.app_id == app_id
-                    && dialog.peer_type == peer_type
-                    && dialog.peer_id == peer_id
-            })
-            .cloned())
-    }
-
-    fn get_dialog_for_owner(
-        &self,
-        app_id: i64,
-        owner_user_id: Option<i64>,
-        peer_type: &str,
-        peer_id: i64,
-    ) -> ProtocolResult<Option<DialogData>> {
-        Ok(self
-            .dialogs
-            .lock()
-            .expect("E2EE dialog repository lock should not be poisoned")
-            .get(&(app_id, owner_user_id, peer_type.to_string(), peer_id))
-            .cloned())
-    }
-
-    fn get_pinned_dialogs(&self, _app_id: i64, _limit: i32) -> ProtocolResult<Vec<DialogData>> {
-        Ok(Vec::new())
-    }
-
-    fn list_dialogs_by_folder(
-        &self,
-        _app_id: i64,
-        _folder_id: i32,
-        _limit: i32,
-    ) -> ProtocolResult<Vec<DialogData>> {
-        Ok(Vec::new())
-    }
-
-    fn list_all_dialogs(
-        &self,
-        _app_id: i64,
-        _offset: i32,
-        _limit: i32,
-    ) -> ProtocolResult<Vec<DialogData>> {
-        Ok(Vec::new())
-    }
-
-    fn list_all_dialogs_for_owner(
-        &self,
-        _app_id: i64,
-        _owner_user_id: i64,
-        _offset: i32,
-        _limit: i32,
-    ) -> ProtocolResult<Vec<DialogData>> {
-        Ok(Vec::new())
-    }
-
-    fn update_pinned_order(
-        &self,
-        _app_id: i64,
-        _peer_type: &str,
-        _peer_id: i64,
-        _pinned_order: Option<i32>,
-    ) -> ProtocolResult<()> {
-        Ok(())
-    }
-
-    fn bulk_update_pinned_orders(
-        &self,
-        _app_id: i64,
-        _updates: Vec<(String, i64, i32)>,
-    ) -> ProtocolResult<()> {
-        Ok(())
-    }
-
-    fn update_dialog_fields(
-        &self,
-        _app_id: i64,
-        _peer_type: &str,
-        _peer_id: i64,
-        _unread_count: Option<i32>,
-        _read_inbox_max: Option<i64>,
-        _pts: Option<i64>,
-        _folder_id: Option<i32>,
-    ) -> ProtocolResult<()> {
-        Ok(())
-    }
-
-    fn delete_dialog(&self, _app_id: i64, _peer_type: &str, _peer_id: i64) -> ProtocolResult<()> {
-        Ok(())
-    }
-
-    fn get_next_pinned_order(&self, _app_id: i64) -> ProtocolResult<i32> {
-        Ok(1)
-    }
-
-    fn count_dialogs(&self, _app_id: i64) -> ProtocolResult<i64> {
-        Ok(0)
-    }
-}
-
-fn live_e2ee_context(user_id: i64, method_id: ApiMethodId) -> RpcContext {
-    RpcContext::builder()
-        .connection_id("e2ee-live-acceptance".to_string())
-        .session_id(1)
-        .device_id(7)
-        .user_id(Some(user_id))
-        .app_id(Some(9))
-        .request_id(1)
-        .method_id(method_id as i32)
-        .build()
-}
-
-fn run_e2ee_secret_chat_operations(
-    recipient: actix::Recipient<mp_server::messaging::models::Message>,
-) {
-    let mut registry = MethodRegistry::new(
-        Arc::new(RateLimiter::new(RateLimitConfig::default())),
-        Arc::new(GatewayAuditLogger::new()),
-    );
-    let connection_manager = Arc::new(ConnectionManager::new());
-    connection_manager.register_connection(
-        77,
-        Connection::new_with_metadata("e2ee-live-online-77", 7, ConnectionRole::Normal, recipient),
-    );
-    register_legacy_secret_chat_handlers(
-        &mut registry,
-        Arc::new(InMemoryServerStorage::new()),
-        Arc::new(UpdatesManager::from_legacy_state(Arc::new(
-            UpdateStateManager::new(),
-        ))),
-        Arc::new(LiveE2eeDialogRepository::default()),
-    );
-
-    let trace = tracing::info_span!("e2ee.live.acceptance");
-    let _entered = trace.enter();
-    let create_raw = registry
-        .handle_request(
-            &live_e2ee_context(42, ApiMethodId::ApiMessagesRequestencryption),
-            ApiMethodId::ApiMessagesRequestencryption as i32,
-            &MessagesRequestEncryptionRequest {
-                user_id: Some(InputUser {
-                    kind: Some(input_user::Kind::InputUser(InputUserCtor {
-                        user_id: 77,
-                        access_hash: 7,
-                        app_id: None,
-                    })),
-                }),
-                random_id: 100,
-                g_a: vec![1, 2, 3],
-            }
-            .encode_to_vec(),
-        )
-        .expect("E2EE create operation should succeed");
-    let create = MessagesRequestEncryptionResponse::decode(create_raw.as_slice())
-        .expect("E2EE create response should decode");
-    let requested = match create.result.and_then(|chat| chat.kind) {
-        Some(encrypted_chat::Kind::EncryptedChatRequested(requested)) => requested,
-        other => panic!("expected requested encrypted chat, got {other:?}"),
-    };
-    let peer = InputEncryptedChat {
-        kind: Some(input_encrypted_chat::Kind::InputEncryptedChat(
-            InputEncryptedChatCtor {
-                chat_id: requested.id,
-                access_hash: requested.access_hash,
-            },
-        )),
-    };
-
-    registry
-        .handle_request(
-            &live_e2ee_context(77, ApiMethodId::ApiMessagesAcceptencryption),
-            ApiMethodId::ApiMessagesAcceptencryption as i32,
-            &MessagesAcceptEncryptionRequest {
-                peer: Some(peer.clone()),
-                g_b: vec![4, 5, 6],
-                key_fingerprint: 99,
-            }
-            .encode_to_vec(),
-        )
-        .expect("E2EE accept operation should succeed");
-    registry
-        .handle_request(
-            &live_e2ee_context(42, ApiMethodId::ApiMessagesSendencrypted),
-            ApiMethodId::ApiMessagesSendencrypted as i32,
-            &MessagesSendEncryptedRequest {
-                silent: Some(false),
-                peer: Some(peer.clone()),
-                random_id: 101,
-                data: b"ciphertext".to_vec(),
-            }
-            .encode_to_vec(),
-        )
-        .expect("E2EE send_message operation should succeed");
-    registry
-        .handle_request(
-            &live_e2ee_context(88, ApiMethodId::ApiMessagesSendencrypted),
-            ApiMethodId::ApiMessagesSendencrypted as i32,
-            &MessagesSendEncryptedRequest {
-                silent: Some(false),
-                peer: Some(peer),
-                random_id: 102,
-                data: b"failure-ciphertext".to_vec(),
-            }
-            .encode_to_vec(),
-        )
-        .expect_err("E2EE non-member send should produce the failure span");
 }
 
 fn assert_no_available_provider_terminal_failure_store(
@@ -1504,12 +1122,12 @@ fn updates_get_state_span_does_not_export_tenant_or_user_identifiers() {
 }
 
 #[test]
-fn tempo_business_trace_specs_cover_file_updates_push_e2ee_and_rpc_entrypoints() {
+fn tempo_business_trace_specs_cover_file_updates_push_and_rpc_entrypoints() {
     let domains = BUSINESS_TRACE_SPECS
         .iter()
         .map(|spec| spec.domain)
         .collect::<Vec<_>>();
-    assert_eq!(domains, ["file", "updates", "push", "e2ee", "rpc"]);
+    assert_eq!(domains, ["file", "updates", "push", "rpc"]);
 
     for spec in BUSINESS_TRACE_SPECS {
         assert_tempo_query_contract(*spec);
@@ -1585,29 +1203,10 @@ fn tempo_business_trace_specs_cover_file_updates_push_e2ee_and_rpc_entrypoints()
             "push trace source should expose failure marker {marker}"
         );
     }
-
-    let e2ee_spec = BUSINESS_TRACE_SPECS
-        .iter()
-        .find(|spec| spec.domain == "e2ee")
-        .expect("e2ee trace spec should exist");
-    for span_name in e2ee_spec.span_names {
-        assert!(
-            SECRET_CHAT_SOURCE.contains(span_name),
-            "e2ee trace source should expose span {span_name}"
-        );
-    }
-    for attr in e2ee_spec.required_attributes {
-        assert!(
-            SECRET_CHAT_SOURCE.contains(attr),
-            "e2ee trace source should expose {attr}"
-        );
-    }
-    for marker in e2ee_spec.source_markers {
-        assert!(
-            SECRET_CHAT_SOURCE.contains(marker),
-            "e2ee trace source should expose failure marker {marker}"
-        );
-    }
+    assert!(
+        PUSH_RETRY_SOURCE.contains("retry_attempts_exhausted"),
+        "push retries must settle a terminal failure when the retry limit is reached"
+    );
 
     let rpc_spec = BUSINESS_TRACE_SPECS
         .iter()
@@ -1757,9 +1356,10 @@ async fn push_terminal_failure_span_exports_no_available_provider_to_configured_
     )
     .expect("tracing should initialize");
 
-    tracing::subscriber::with_default(subscriber, || {
-        run_no_available_provider_terminal_push_failure()
-    });
+    let failure_store = run_no_available_provider_terminal_push_failure()
+        .with_subscriber(subscriber)
+        .await;
+    assert_no_available_provider_terminal_failure_store(&failure_store);
 
     shutdown_provider(provider).await;
 
@@ -1769,6 +1369,8 @@ async fn push_terminal_failure_span_exports_no_available_provider_to_configured_
         PUSH_TERMINAL_FAILURE_SPAN,
         &captured.decode_errors(),
     );
+    let enqueue_span = find_span(&spans, PUSH_ENQUEUE_SPAN);
+    assert_eq!(terminal_span.trace_id, enqueue_span.trace_id);
     assert_eq!(
         terminal_span.resource_attr("service.name"),
         Some("mp-server-business-trace-acceptance")
@@ -1812,9 +1414,9 @@ async fn push_terminal_failure_span_is_queryable_in_live_tempo_and_grafana_proxy
     let (provider, subscriber) = init_live_tracing(&otlp_endpoint, &service_name, lane)
         .expect("live tracing should initialize");
 
-    let failure_store = tracing::subscriber::with_default(subscriber, || {
-        run_no_available_provider_terminal_push_failure()
-    });
+    let failure_store = run_no_available_provider_terminal_push_failure()
+        .with_subscriber(subscriber)
+        .await;
     assert_no_available_provider_terminal_failure_store(&failure_store);
 
     shutdown_provider(provider).await;
@@ -1871,53 +1473,6 @@ async fn updates_slow_request_span_is_queryable_in_live_tempo_and_grafana_proxy(
     .unwrap_or_else(|error| panic!("{error}"));
     eprintln!(
         "live Updates slow request trace verified: service_name={service_name}, trace_id={trace_id}"
-    );
-}
-
-#[actix_rt::test]
-#[ignore = "slow: requires live Collector, Tempo, and Grafana; run explicitly with --ignored --exact"]
-async fn e2ee_secret_chat_spans_are_queryable_in_live_tempo_and_grafana_proxy() {
-    let _guard = otel_test_lock().await;
-    let started_at_unix_seconds = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .expect("system clock should be after unix epoch")
-        .as_secs()
-        .saturating_sub(1);
-    let otlp_endpoint = env_or_default("MP_LIVE_OTLP_TRACES_ENDPOINT", "http://127.0.0.1:14319");
-    let tempo_base_url = env_or_default("MP_LIVE_TEMPO_URL", "http://127.0.0.1:13202");
-    let grafana_base_url = env_or_default("MP_LIVE_GRAFANA_URL", "http://127.0.0.1:13002");
-    let grafana_user = env_or_default("MP_LIVE_GRAFANA_USER", "admin");
-    let grafana_password = env_or_default("MP_LIVE_GRAFANA_PASSWORD", "admin");
-    let service_name = "mp-server-live-e2ee-secret-chat".to_string();
-    let lane = "business-e2ee-secret-chat-live";
-
-    let (provider, subscriber) = init_live_tracing(&otlp_endpoint, &service_name, lane)
-        .expect("live tracing should initialize");
-    let recipient = LiveE2eeNoopActor.start().recipient();
-    tokio::task::spawn_blocking(move || {
-        tracing::subscriber::with_default(subscriber, || {
-            run_e2ee_secret_chat_operations(recipient)
-        });
-    })
-    .await
-    .expect("E2EE live operations should complete");
-    shutdown_provider(provider).await;
-
-    let query = format!(
-        r#"{{ resource.service.name="{service_name}" && resource.lane="{lane}" && name="backend.e2ee.secret_chat" }}"#
-    );
-    let trace_id = wait_for_tempo_and_grafana_trace(
-        tempo_base_url,
-        grafana_base_url,
-        service_name.clone(),
-        query,
-        started_at_unix_seconds,
-        (&grafana_user, &grafana_password),
-        validate_e2ee_secret_chat_trace_detail,
-    )
-    .unwrap_or_else(|error| panic!("{error}"));
-    eprintln!(
-        "live E2EE secret-chat trace verified: service_name={service_name}, trace_id={trace_id}"
     );
 }
 

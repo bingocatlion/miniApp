@@ -213,61 +213,6 @@ fn message_ops_handlers_do_not_call_legacy_dialog_delete_or_count() {
 }
 
 #[test]
-fn legacy_secret_chat_send_updates_dialog_repository_snapshot() {
-    let source = production_source_before_tests("src/messaging/legacy_secret_chat_handlers.rs");
-
-    assert!(
-        source
-            .contains("use crate::repository::dialog_repository::{DialogData, DialogRepository};"),
-        "legacy secret chat handlers must depend on DialogRepository for dialog state snapshots"
-    );
-    assert!(
-        source.contains("dialog_repo: Arc<dyn DialogRepository>"),
-        "LegacySecretChatDeps must carry DialogRepository"
-    );
-    assert!(
-        source.contains("fn upsert_secret_dialog_snapshot"),
-        "secret encrypted sends must use a dedicated dialog snapshot helper"
-    );
-    assert!(
-        source.contains("fn touch_secret_dialog_lifecycle_snapshots"),
-        "secret chat request/accept/discard lifecycle must use a dedicated dialog snapshot touch helper"
-    );
-    assert!(
-        source.contains("fn discard_secret_dialog_snapshots"),
-        "secret chat discard with history deletion must use a dedicated dialog snapshot delete helper"
-    );
-    assert!(
-        source.contains("upsert_secret_dialog_snapshot("),
-        "messages.sendEncrypted/sendEncryptedFile/sendEncryptedService must refresh dialog snapshots"
-    );
-    assert!(
-        source.contains("touch_secret_dialog_lifecycle_snapshots(&self.deps.dialog_repo"),
-        "messages.requestEncryption/messages.acceptEncryption/messages.discardEncryption must refresh owner-scoped secret chat snapshots"
-    );
-    assert!(
-        source.contains("discard_secret_dialog_snapshots(")
-            && source.contains("&self.deps.dialog_repo")
-            && source.contains("history_deleted"),
-        "messages.discardEncryption delete_history=true must delete owner-scoped secret chat snapshots"
-    );
-    assert!(
-        source.contains("delete_dialog_for_owner(")
-            || source.contains("im secret dialog snapshot deleted"),
-        "secret chat discard must delete owner-scoped dialog rows instead of leaving stale snapshots"
-    );
-    assert!(
-        source.contains(r#"const SECRET_CHAT_PEER_TYPE: &str = "secret_chat";"#)
-            && source.contains("peer_type: SECRET_CHAT_PEER_TYPE.to_string()"),
-        "secret chat dialogs must use a dedicated peer_type constant instead of colliding with normal user dialogs"
-    );
-    assert!(
-        source.contains("dialog_repo: Arc<dyn DialogRepository>,"),
-        "register_legacy_secret_chat_handlers must receive the active DialogRepository"
-    );
-}
-
-#[test]
 fn protocol_storage_postgres_records_slow_query_observability() {
     let source = production_source_before_tests("src/messaging/protocol_storage.rs");
 

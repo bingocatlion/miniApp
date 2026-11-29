@@ -66,6 +66,19 @@ pub const RETIRED_UPSTREAM_METHODS: &[u32] = &[
     506,
     ApiMethodId::ApiBotsSendcustomrequest as i32 as u32,
     ApiMethodId::ApiBotsGetbotcommands as i32 as u32,
+    ApiMethodId::ApiE2eeUploadidentitykey as i32 as u32,
+    ApiMethodId::ApiE2eeCheckidentitykey as i32 as u32,
+    ApiMethodId::ApiE2eeUploadsignedprekey as i32 as u32,
+    ApiMethodId::ApiE2eeUploadonetimeprekeys as i32 as u32,
+    ApiMethodId::ApiE2eeGetkeybundle as i32 as u32,
+    ApiMethodId::ApiE2eeGetprekeycount as i32 as u32,
+    ApiMethodId::ApiE2eeGetdevices as i32 as u32,
+    ApiMethodId::ApiMessagesDiscardencryption as i32 as u32,
+    ApiMethodId::ApiMessagesSetencryptedtyping as i32 as u32,
+    ApiMethodId::ApiMessagesReadencryptedhistory as i32 as u32,
+    ApiMethodId::ApiMessagesSendencrypted as i32 as u32,
+    ApiMethodId::ApiMessagesSendencryptedfile as i32 as u32,
+    ApiMethodId::ApiMessagesSendencryptedservice as i32 as u32,
 ];
 
 /// Status for an auth store outage (retryable; never the internal cause).

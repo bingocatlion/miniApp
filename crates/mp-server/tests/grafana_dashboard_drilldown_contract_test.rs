@@ -85,13 +85,13 @@ fn files_push_dashboard_exposes_file_and_push_trace_drilldowns() {
 }
 
 #[test]
-fn im_core_dashboard_exposes_updates_and_e2ee_trace_drilldowns() {
+fn im_core_dashboard_exposes_updates_and_historical_secret_chat_trace_drilldowns() {
     let dashboard = dashboard("config/grafana/dashboards/backend-im-core.json");
 
     let updates_url = dashboard_link_url(&dashboard, "Updates getChannelDifference traces");
     assert_tempo_explore_link(updates_url, &["handle", "mp-platform"]);
     assert_no_ephemeral_service_name(updates_url);
-    let e2ee_url = dashboard_link_url(&dashboard, "E2EE traces");
+    let e2ee_url = dashboard_link_url(&dashboard, "Historical secret chat traces");
     assert_tempo_explore_link(e2ee_url, &["backend.e2ee.secret_chat", "mp-platform"]);
     assert_no_ephemeral_service_name(e2ee_url);
     let updates_panel_url = panel_link_url(

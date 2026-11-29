@@ -211,6 +211,8 @@ fn should_serve_and_close_a_wire2_socket_without_the_platform_host() {
             for (index, method) in [
                 ApiMethodId::ApiMatchmakingCreate,
                 ApiMethodId::ApiBotsGetbotcommands,
+                ApiMethodId::ApiE2eeGetdevices,
+                ApiMethodId::ApiMessagesSendencrypted,
             ]
             .into_iter()
             .enumerate()

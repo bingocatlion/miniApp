@@ -72,7 +72,6 @@ use crate::messaging::chat_handlers::register_chat_handlers;
 use crate::messaging::connection_manager::ConnectionManager;
 use crate::messaging::contacts_users_handlers::register_contacts_users_handlers;
 use crate::messaging::device_token_handlers::register_public_device_token_handlers;
-use crate::messaging::e2ee_handlers::register_e2ee_handlers_with_manager_and_dialogs;
 use crate::messaging::feed_handlers::register_feed_handlers;
 use crate::messaging::file_gateway_handlers::register_file_handlers;
 use crate::messaging::gateway::audit::TracingAuditSink;
@@ -84,7 +83,6 @@ use crate::messaging::gateway::{
 use crate::messaging::init_connection_handler::{
     production_nested_method_policies, InitConnectionHandler,
 };
-use crate::messaging::legacy_secret_chat_handlers::register_legacy_secret_chat_handlers_with_metrics;
 use crate::messaging::message_ops_handlers::register_message_op_handlers_with_manager;
 use crate::messaging::messages_received_queue_handler::{
     register_messages_msgs_ack_handler, register_messages_received_queue_handler,
@@ -985,12 +983,6 @@ impl ProtocolServer {
             account_security_service,
             db_manager.tenant_app_mapping_repository(),
         );
-        register_e2ee_handlers_with_manager_and_dialogs(
-            &mut registry,
-            self.storage.inner(),
-            Some(self.updates_manager.clone()),
-            Some(dialog_repo.clone()),
-        );
         register_bots_stickers_handlers(
             &mut registry,
             user_repo.clone(),
@@ -1033,14 +1025,6 @@ impl ProtocolServer {
         for (meta, handler) in msg_op_entries {
             registry.register_catalogued("message_ops_handlers", meta, handler);
         }
-        register_legacy_secret_chat_handlers_with_metrics(
-            &mut registry,
-            self.storage.inner(),
-            self.updates_manager.clone(),
-            Arc::clone(&dialog_repo),
-            Some(db_manager.tenant_app_mapping_repository()),
-            Arc::clone(&self.system_metrics),
-        );
         register_messages_received_queue_handler(&mut registry, self.updates_manager.clone());
         register_messages_msgs_ack_handler(&mut registry, self.updates_manager.clone());
         crate::messaging::all_stickers_handlers::register_all_stickers_handlers(

@@ -1107,61 +1107,23 @@ fn production_stub_registrars_cannot_restore_soft_success_or_secret_chat_duplica
         "tl.auth.logOut must return a typed acknowledgement after revoking the session"
     );
 
-    for (path, retired_handler) in [
-        (
-            "src/messaging/account_handlers.rs",
-            "pub struct AccountReportPeerHandler",
-        ),
-        (
-            "src/messaging/account_handlers.rs",
-            "pub struct AccountReportProfilePhotoHandler",
-        ),
-    ] {
-        assert!(
-            !read(path).contains(retired_handler),
-            "{retired_handler} must not remain after its catalogued RPC is downgraded to unsupported"
-        );
-    }
-
-    let legacy_secret_chat = read("src/messaging/legacy_secret_chat_handlers.rs");
-    for retired_handler in [
-        "struct MessagesReportEncryptedSpamHandler",
-        "struct MessagesReportEncryptedSpamOutboxUnavailableHandler",
-        "struct MessagesRequestEncryptionHandler",
-        "struct MessagesAcceptEncryptionHandler",
-        "ModerationReportOutboxRepository",
-        "MessagesReportEncryptedSpamRequest",
-        "MessagesReportEncryptedSpamResponse",
-    ] {
-        assert!(
-            !legacy_secret_chat.contains(retired_handler),
-            "{retired_handler} must not remain after messages.reportEncryptedSpam is owned by the unsupported fallback"
-        );
-    }
-    let legacy_registrar = legacy_secret_chat
-        .split("pub fn register_legacy_secret_chat_handlers_with_metrics")
-        .nth(1)
-        .expect("legacy secret-chat registrar must exist")
-        .split("#[cfg(test)]")
-        .next()
-        .expect("legacy secret-chat registrar test boundary must exist");
     assert!(
-        !legacy_registrar.contains("reports:"),
-        "legacy secret-chat registrar must not retain a moderation outbox dependency for an unsupported RPC"
+        !backend_root()
+            .join("src/messaging/account_handlers.rs")
+            .is_file(),
+        "the account-report shim must remain retired with its last secret-chat caller"
     );
 
     let protocol_server = read("src/messaging/protocol_server.rs");
-    let legacy_registrar_call = protocol_server
-        .split("register_legacy_secret_chat_handlers_with_metrics(")
-        .nth(1)
-        .expect("ProtocolServer must register legacy secret-chat handlers")
-        .split(");")
-        .next()
-        .expect("legacy secret-chat registration call must close");
-    assert!(
-        !legacy_registrar_call.contains("moderation_report_outbox"),
-        "ProtocolServer must not inject moderation outbox into legacy secret-chat registration"
-    );
+    for registrar in [
+        "register_legacy_secret_chat_handlers",
+        "register_e2ee_handlers",
+    ] {
+        assert!(
+            !protocol_server.contains(registrar),
+            "{registrar} must remain retired in the platform registry"
+        );
+    }
 }
 
 #[test]
@@ -1297,18 +1259,6 @@ fn device_token_rpcs_follow_platform_public_acceptance() {
         ),
         "the fallback must skip the public registrar's method IDs"
     );
-
-    let account = read("src/messaging/account_handlers.rs");
-    for forbidden_handler in [
-        "AccountRegisterDeviceHandler",
-        "AccountUnregisterDeviceHandler",
-        "DeviceTokenRepository",
-    ] {
-        assert!(
-            !account.contains(forbidden_handler),
-            "{forbidden_handler} must not add a premature device-token RPC success path"
-        );
-    }
 }
 
 /// Reads the four terminal gates controlling public device-token registration.

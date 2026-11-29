@@ -379,6 +379,49 @@ async fn should_report_method_not_supported_when_pending_wire2_calls_legacy_sign
                 "bots.sendCustomRequest",
             ),
             (ApiMethodId::ApiBotsGetbotcommands, "bots.getBotCommands"),
+            (
+                ApiMethodId::ApiE2eeUploadidentitykey,
+                "e2ee.uploadIdentityKey",
+            ),
+            (
+                ApiMethodId::ApiE2eeCheckidentitykey,
+                "e2ee.checkIdentityKey",
+            ),
+            (
+                ApiMethodId::ApiE2eeUploadsignedprekey,
+                "e2ee.uploadSignedPreKey",
+            ),
+            (
+                ApiMethodId::ApiE2eeUploadonetimeprekeys,
+                "e2ee.uploadOneTimePreKeys",
+            ),
+            (ApiMethodId::ApiE2eeGetkeybundle, "e2ee.getKeyBundle"),
+            (ApiMethodId::ApiE2eeGetprekeycount, "e2ee.getPreKeyCount"),
+            (ApiMethodId::ApiE2eeGetdevices, "e2ee.getDevices"),
+            (
+                ApiMethodId::ApiMessagesDiscardencryption,
+                "messages.discardEncryption",
+            ),
+            (
+                ApiMethodId::ApiMessagesSetencryptedtyping,
+                "messages.setEncryptedTyping",
+            ),
+            (
+                ApiMethodId::ApiMessagesReadencryptedhistory,
+                "messages.readEncryptedHistory",
+            ),
+            (
+                ApiMethodId::ApiMessagesSendencrypted,
+                "messages.sendEncrypted",
+            ),
+            (
+                ApiMethodId::ApiMessagesSendencryptedfile,
+                "messages.sendEncryptedFile",
+            ),
+            (
+                ApiMethodId::ApiMessagesSendencryptedservice,
+                "messages.sendEncryptedService",
+            ),
         ]
         .map(|(method, name)| serde_json::json!({"method_id": method as i32, "wire_name": name})),
     );
@@ -395,7 +438,12 @@ async fn should_report_method_not_supported_when_pending_wire2_calls_legacy_sign
                 "{method} is still registered as a stream"
             );
         }
-        for method in [ApiMethodId::ApiAuthLogout, ApiMethodId::ApiUkAuthLogout] {
+        for method in [
+            ApiMethodId::ApiAuthLogout,
+            ApiMethodId::ApiUkAuthLogout,
+            ApiMethodId::ApiMessagesGetdhconfig,
+            ApiMethodId::ApiUpdatesGetstate,
+        ] {
             assert!(server.rpc_server().has_handler(method as i32));
         }
         server.key_manager().pinned_key().unwrap()

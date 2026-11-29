@@ -3,7 +3,7 @@
 //!
 //! Contract per task:
 //! * C03 tenant_app_id_mappings upsert binds a platform app + environment (deterministic interim binding).
-//! * C04 new users get a subject and the AB defaults; no FK to Core tenants.
+//! * C04 core users require a public tenant and do not allocate platform terminal identities.
 //! * C05 messages: UUIDv7 msg_uid; idempotent send by (app, sender, client_message_id) with the same content;
 //!   a different content is REQUEST_CONFLICT; im_send_dedup and domain_outbox commit with the message (C16).
 //! * C06/C07 member intervals + member_revision; 201st member CutoverGroup; set-once cutover pointers.
@@ -26,13 +26,13 @@ use mp_server::repository::dialog_repository::{DialogData, DialogRepository};
 use mp_server::repository::diesel_impl::{
     DieselChatParticipantRepository, DieselContactRepository, DieselContactRequestRepository,
     DieselDialogRepository, DieselGroupMembershipRepository, DieselMessageRepository,
-    DieselMessageVisibilityRepository, DieselTenantAppMappingRepository,
+    DieselMessageVisibilityRepository, DieselTenantAppMappingRepository, DieselUserRepository,
 };
 use mp_server::repository::{
     ChatParticipantRepository, ContactRepository, ContactRequestRepository, ContactSource,
     ContactState, GroupMembershipRepository, GroupPeer, MessageRepository,
-    MessageVisibilityRepository, NewChatParticipantEntity, NewMessageEntity, ParticipantRole,
-    RepositoryError, TenantAppMappingRepository,
+    MessageVisibilityRepository, NewChatParticipantEntity, NewMessageEntity, NewUserEntity,
+    ParticipantRole, RepositoryError, TenantAppMappingRepository, UserRepository,
 };
 use uuid::Uuid;
 
@@ -160,43 +160,61 @@ async fn c03_mapping_upsert_binds_an_platform_app_and_environment() {
     assert!(err.is_err(), "UNIQUE(ab_app_id, environment)");
 }
 
-// Compiled out (f2 task 6.15): ADR-0007 keeps `users` in public with a tenants FK and without the upstream IM
-// columns (subject_id, age_band, state, revision); f5 task 1.4 rewrites or deletes this upstream assertion.
-#[cfg(any())]
+/// Protects the core account and terminal identity boundary in ADR-0007.
 #[tokio::test]
-async fn c04_new_users_get_a_subject_and_ab_defaults_without_a_core_tenant_row() {
+async fn c04_core_users_require_public_tenant_and_do_not_allocate_im_identity() {
     let pool = pool("c04_users");
-    let tenant = Uuid::now_v7(); // no row in tenants: the cross-domain FK is dropped
+    let tenant = Uuid::now_v7();
     let repo = DieselUserRepository::new(pool.clone());
-    let user = repo
-        .create(NewUserEntity::new(
+    let new_user = || {
+        NewUserEntity::new(
             9_001,
             tenant,
             "alice".into(),
             "alice@example.test".into(),
             "x".into(),
-        ))
-        .await
-        .expect("create user without a Core tenants row");
-    assert_eq!(user.id, 9_001);
-    let row = text(
-        &pool,
-        "SELECT account_kind || '/' || age_band || '/' || state || '/' || revision || '/' || (subject_id IS NOT NULL) AS v FROM users WHERE id = 9001",
-    )
-    .expect("row");
-    assert_eq!(row, "human/unknown/active/0/true");
-    assert!(
-        try_exec(&pool, "UPDATE users SET age_band = '>=18' WHERE id = 9001").is_err(),
-        "known age needs a source"
-    );
-    assert!(
-        try_exec(
-            &pool,
-            "UPDATE users SET account_kind = 'agent' WHERE id = 9001"
         )
-        .is_err(),
-        "agent reserved"
+    };
+    let missing_tenant = repo.create(new_user()).await.unwrap_err();
+    assert!(
+        matches!(missing_tenant, RepositoryError::Query(ref message) if message.contains("users_tenant_id_fkey")),
+        "unexpected missing-tenant result: {missing_tenant}"
     );
+    assert_eq!(
+        count(
+            &pool,
+            "SELECT count(*) AS n FROM public.users WHERE id = 9001"
+        ),
+        0
+    );
+
+    exec(&pool, &format!(
+        "INSERT INTO public.tenants (id, name, domain) VALUES ('{tenant}', 'Core Accounts', 'c04.example')"
+    ));
+    let user = repo
+        .create(new_user())
+        .await
+        .expect("create a core user with an existing tenant");
+    assert_eq!(user.id, 9_001);
+    assert_eq!(user.tenant_id, tenant);
+    assert_eq!(
+        text(
+            &pool,
+            "SELECT account_kind AS v FROM public.users WHERE id = 9001 AND public_id IS NOT NULL",
+        )
+        .as_deref(),
+        Some("developer")
+    );
+    for table in ["mp_auth.mp_user", "mp_im.user_map"] {
+        assert_eq!(
+            count(
+                &pool,
+                &format!("SELECT count(*) AS n FROM {table} WHERE tenant_id = '{tenant}'")
+            ),
+            0,
+            "creating a core account must not insert into {table}"
+        );
+    }
 }
 
 // ---------------------------------------------------------------- C05 / C16

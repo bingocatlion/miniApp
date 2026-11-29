@@ -13,7 +13,7 @@ f5 任务 1.4 删除 messaging 社交 handler 时，同步删除本清单全部�
 
 ## f2 任务 6.15 增补
 
-- `im_alignment_repository_postgres_contract_test` 的 `c04_new_users_get_a_subject_and_ab_defaults_without_a_core_tenant_row` 仍由 `cfg(any())` 屏蔽。ADR-0007 将核心 `users` 留在 `public`，身份映射使用平台表。由 f5 任务 1.4 处理。
+- `im_alignment_repository_postgres_contract_test` 的 c04 已按 ADR-0007 恢复。核心账号依赖 `public.tenants`，创建后保留平台开发者默认值，终端用户和 IM 映射表保持原有行数。 [回归记录](../bugfix/BugFix-20261130-retired-im-legacy-encryption.md)
 - 匹配仓储、编译占位表、两项对应的停用数据库用例和助手入口已退役。 [回归记录](../bugfix/BugFix-20261130-retired-im-matchmaking.md)
 
 ## 迁移收尾增补（2026-11-02）

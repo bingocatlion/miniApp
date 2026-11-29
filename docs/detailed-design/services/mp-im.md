@@ -228,6 +228,8 @@ SDK 通过 OAuth 换取平台 IM 凭据，再通过握手或 `wire.Authenticate`
 
 平台同时退役了 `matchmaking.create` 至 `matchmaking.search`（500–506）、`bots.sendCustomRequest` 和 `bots.getBotCommands`。例如，旧客户端在 Noise 会话建立后发送方法 500，兼容网关和独立网关均返回 Wire2 状态 12 `METHOD_NOT_SUPPORTED`。原匹配 HTTP 路径返回 404。协议文件保留这些编号，数据库升级沿用现有迁移。
 
+旧应用层预密钥和秘密聊天 RPC 沿用同一退役响应。调用 `e2ee.getKeyBundle` 或 `messages.sendEncrypted` 会收到状态 12。私聊使用 Noise 加密传输和普通消息信封，设备间加密数据使用证书 P2P 的直连或邮箱。
+
 ## 4. 授权与配额
 
 历史独立账号计费服务已从兼容网关退役。旧 `BILLING_*` 环境变量不参与网关启动或生产环境校验。私聊和文件使用平台认证、数据校验与各自仓储规则，P2P 邮箱继续按应用和收件账号限制密文用量。下文的小程序服务端发送套餐规则属于平台侧。

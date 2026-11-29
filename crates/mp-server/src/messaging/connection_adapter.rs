@@ -768,7 +768,6 @@ mod tests {
     mod envelope_activity;
 
     use super::*;
-    use crate::messaging::e2ee_handlers::register_e2ee_handlers_with_manager_and_dialogs;
     use crate::messaging::gateway::{GatewayAuditLogger, MethodRegistry, RateLimiter};
     use crate::messaging::messages_received_queue_handler::MessagesMsgsAckHandler;
     use crate::messaging::protocol_server::ProtocolServerConfig;
@@ -811,28 +810,26 @@ mod tests {
         ChatParticipantAdminCtor, ChatParticipantCreatorCtor, ChatParticipantCtor,
         ChatParticipants, ChatParticipantsCtor, DataJson, DataJsonCtor, DcEndpointRoleValue,
         DcOption, DcOptionCtor, DcTransportTypeValue, DeviceInfo, DialogPeer, DialogPeerCtor,
-        DraftMessage, DraftMessageCtor, E2eeGetKeyBundleRequest, E2eeGetKeyBundleResponse,
-        E2eeIdentityKey, E2eeOneTimePreKey, E2eeSignedPreKey, E2eeUploadIdentityKeyRequest,
-        E2eeUploadOneTimePreKeysRequest, E2eeUploadSignedPreKeyRequest, EmojiStatus,
-        EmojiStatusCtor, EncryptedChat, EncryptedChatEmptyCtor, EncryptedMessage,
-        EncryptedMessageCtor, ExportedChatInvite, FolderPeer, FolderPeerCtor, GroupCall,
-        GroupCallCtor, GroupCallMessage, GroupCallMessageCtor, GroupCallParticipant,
-        GroupCallParticipantCtor, InputBotInlineMessageId, InputBotInlineMessageIdCtor,
-        InputGroupCall, InputGroupCallCtor, LangPackDifference, LangPackDifferenceCtor,
-        LangPackString, LangPackStringCtor, MessageContainer, MessageCtor, MessageExtendedMedia,
-        MessageExtendedMediaPreviewCtor, MessageMedia, MessageMediaEmptyCtor, MessageReactions,
-        MessageReactionsCtor, MessageZymixCtor, MessagesMsgsAckRequest, MessagesMsgsAckResponse,
-        MessagesStickerSet, MessagesStickerSetCtor, NotifyPeer, NotifyPeerCtor,
-        P2pCallDeviceTarget, P2pCallSignal, P2pCallSignalTypeValue, P2pDeliveryAck, P2pDevicePeer,
-        P2pDiscoveryAdvertisement, P2pDiscoveryCapability, P2pEndpointInfo, P2pPayloadTypeValue,
-        P2pRouteValue, P2pSyncItem, P2pSyncItemStateValue, P2pTransportEnvelope,
-        PaidReactionPrivacy, PaidReactionPrivacyDefaultCtor, Peer, PeerChannelCtor, PeerChatCtor,
-        PeerLocated, PeerLocatedCtor, PeerNotifySettings, PeerNotifySettingsCtor,
-        PeerSelfLocatedCtor, PeerSettings, PeerSettingsCtor, PeerUserCtor, PhoneCall,
-        PhoneCallAcceptedCtor, PhoneCallProtocol, PhoneCallProtocolCtor, Poll, PollAnswer,
-        PollAnswerCtor, PollAnswerVoters, PollAnswerVotersCtor, PollCtor, PollResults,
-        PollResultsCtor, PostAddress, PostAddressCtor, PrivacyKey, PrivacyKeyPhoneNumberCtor,
-        PrivacyRule, PrivacyValueAllowAllCtor, QuickReply, QuickReplyCtor, Reaction, ReactionCount,
+        DraftMessage, DraftMessageCtor, EmojiStatus, EmojiStatusCtor, EncryptedChat,
+        EncryptedChatEmptyCtor, EncryptedMessage, EncryptedMessageCtor, ExportedChatInvite,
+        FolderPeer, FolderPeerCtor, GroupCall, GroupCallCtor, GroupCallMessage,
+        GroupCallMessageCtor, GroupCallParticipant, GroupCallParticipantCtor,
+        InputBotInlineMessageId, InputBotInlineMessageIdCtor, InputGroupCall, InputGroupCallCtor,
+        LangPackDifference, LangPackDifferenceCtor, LangPackString, LangPackStringCtor,
+        MessageContainer, MessageCtor, MessageExtendedMedia, MessageExtendedMediaPreviewCtor,
+        MessageMedia, MessageMediaEmptyCtor, MessageReactions, MessageReactionsCtor,
+        MessageZymixCtor, MessagesMsgsAckRequest, MessagesMsgsAckResponse, MessagesStickerSet,
+        MessagesStickerSetCtor, NotifyPeer, NotifyPeerCtor, P2pCallDeviceTarget, P2pCallSignal,
+        P2pCallSignalTypeValue, P2pDeliveryAck, P2pDevicePeer, P2pDiscoveryAdvertisement,
+        P2pDiscoveryCapability, P2pEndpointInfo, P2pPayloadTypeValue, P2pRouteValue, P2pSyncItem,
+        P2pSyncItemStateValue, P2pTransportEnvelope, PaidReactionPrivacy,
+        PaidReactionPrivacyDefaultCtor, Peer, PeerChannelCtor, PeerChatCtor, PeerLocated,
+        PeerLocatedCtor, PeerNotifySettings, PeerNotifySettingsCtor, PeerSelfLocatedCtor,
+        PeerSettings, PeerSettingsCtor, PeerUserCtor, PhoneCall, PhoneCallAcceptedCtor,
+        PhoneCallProtocol, PhoneCallProtocolCtor, Poll, PollAnswer, PollAnswerCtor,
+        PollAnswerVoters, PollAnswerVotersCtor, PollCtor, PollResults, PollResultsCtor,
+        PostAddress, PostAddressCtor, PrivacyKey, PrivacyKeyPhoneNumberCtor, PrivacyRule,
+        PrivacyValueAllowAllCtor, QuickReply, QuickReplyCtor, Reaction, ReactionCount,
         ReactionCountCtor, ReactionEmojiCtor, StarGiftAuctionState, StarGiftAuctionStateCtor,
         StarGiftAuctionUserState, StarGiftAuctionUserStateCtor, StarsAmount, StarsAmountCtor,
         StarsRevenueStatus, StarsRevenueStatusCtor, StickerSet, StickerSetCtor, StoriesStealthMode,
@@ -1826,30 +1823,6 @@ mod tests {
         match response_message.payload.as_ref() {
             Some(message::Payload::ApiResponse(response)) => response.clone(),
             other => panic!("expected ApiResponse payload, got {other:?}"),
-        }
-    }
-
-    fn e2ee_identity(seed: u8) -> E2eeIdentityKey {
-        E2eeIdentityKey {
-            ed25519_public_key: vec![seed; 32],
-            x25519_public_key: vec![seed.saturating_add(1); 32],
-            registration_id: 10_000 + seed as u32,
-        }
-    }
-
-    fn e2ee_signed_prekey(key_id: u32) -> E2eeSignedPreKey {
-        E2eeSignedPreKey {
-            key_id,
-            public_key: vec![key_id as u8; 32],
-            signature: vec![key_id as u8; 64],
-            timestamp: key_id as i64,
-        }
-    }
-
-    fn e2ee_one_time_prekey(key_id: u32) -> E2eeOneTimePreKey {
-        E2eeOneTimePreKey {
-            key_id,
-            public_key: vec![key_id as u8; 32],
         }
     }
 
@@ -23774,185 +23747,6 @@ mod tests {
         }
 
         let _ = framed.send(WsMessage::Close(None)).await;
-    }
-
-    #[actix_rt::test]
-    async fn test_ws_e2ee_get_key_bundle_opk_low_reaches_service_notification_frame() {
-        let _guard = connection_adapter_test_lock();
-        let _storage_backend = EnvVarGuard::set("PROTOCOL_STORAGE_BACKEND", Some("memory"));
-        let _jwt_secret = EnvVarGuard::set("JWT_SECRET", Some("default-secret"));
-
-        let (srv, _connection_manager, protocol_server, storage) =
-            start_test_ws_server_with_options_protocol_and_storage(
-                build_test_message_auth_service_for_ws().await,
-                ConnectionAdapterConfig::default(),
-                false,
-            )
-            .await;
-
-        let owner_user_id = 9291_i64;
-        let caller_user_id = 9292_i64;
-        let owner_device_id = ws_test_device_id();
-        let caller_device_id = 2002_i64;
-        let owner_device_label = owner_device_id.to_string();
-
-        storage
-            .store_device_record(DeviceRecord {
-                device_id: owner_device_id,
-                symmetric_key: vec![8u8; 32],
-                device_info: Some("ws-opk-low-owner-device".to_string()),
-                user_id: Some(owner_user_id),
-                created_at: 0,
-                expires_at: i64::MAX,
-            })
-            .await
-            .expect("owner device key should be stored before websocket auth");
-        storage
-            .store_device_record(DeviceRecord {
-                device_id: caller_device_id,
-                symmetric_key: vec![9u8; 32],
-                device_info: Some("ws-opk-low-caller-device".to_string()),
-                user_id: Some(caller_user_id),
-                created_at: 0,
-                expires_at: i64::MAX,
-            })
-            .await
-            .expect("caller device key should be stored before websocket auth");
-
-        let (_owner_resp, mut owner_framed) = awc::Client::new()
-            .ws(srv.url("/ws"))
-            .connect()
-            .await
-            .expect("owner websocket should connect");
-        send_ws_auth_and_expect_success(&mut owner_framed, owner_user_id, owner_user_id).await;
-
-        let mut registry = MethodRegistry::new(
-            Arc::new(RateLimiter::new(Default::default())),
-            Arc::new(GatewayAuditLogger::new()),
-        );
-        register_e2ee_handlers_with_manager_and_dialogs(
-            &mut registry,
-            storage.inner(),
-            Some(Arc::clone(protocol_server.updates_manager())),
-            None,
-        );
-        let owner_ctx = RpcContext::builder()
-            .connection_id("ws-opk-low-owner".to_string())
-            .session_id(3001)
-            .device_id(owner_device_id)
-            .user_id(Some(owner_user_id))
-            .app_id(Some(1))
-            .request_id(10_001)
-            .method_id(ApiMethodId::ApiE2eeUploadidentitykey as i32)
-            .timestamp(0)
-            .build();
-        let caller_ctx = RpcContext::builder()
-            .connection_id("ws-opk-low-caller".to_string())
-            .session_id(3002)
-            .device_id(caller_device_id)
-            .user_id(Some(caller_user_id))
-            .app_id(Some(1))
-            .request_id(10_004)
-            .method_id(ApiMethodId::ApiE2eeGetkeybundle as i32)
-            .timestamp(0)
-            .build();
-
-        registry
-            .handle_request(
-                &owner_ctx,
-                ApiMethodId::ApiE2eeUploadidentitykey as i32,
-                E2eeUploadIdentityKeyRequest {
-                    identity_key: Some(e2ee_identity(11)),
-                    force_replace: false,
-                }
-                .encode_to_vec()
-                .as_slice(),
-            )
-            .expect("identity upload should succeed");
-        registry
-            .handle_request(
-                &owner_ctx,
-                ApiMethodId::ApiE2eeUploadsignedprekey as i32,
-                E2eeUploadSignedPreKeyRequest {
-                    device_id: owner_device_label.clone(),
-                    signed_prekey: Some(e2ee_signed_prekey(1)),
-                }
-                .encode_to_vec()
-                .as_slice(),
-            )
-            .expect("signed prekey upload should succeed");
-        registry
-            .handle_request(
-                &owner_ctx,
-                ApiMethodId::ApiE2eeUploadonetimeprekeys as i32,
-                E2eeUploadOneTimePreKeysRequest {
-                    device_id: owner_device_label.clone(),
-                    prekeys: (1..=26).map(e2ee_one_time_prekey).collect(),
-                }
-                .encode_to_vec()
-                .as_slice(),
-            )
-            .expect("opk upload should succeed");
-
-        let bundle_raw = registry
-            .handle_request(
-                &caller_ctx,
-                ApiMethodId::ApiE2eeGetkeybundle as i32,
-                E2eeGetKeyBundleRequest {
-                    user_id: owner_user_id,
-                    device_id: owner_device_label.clone(),
-                }
-                .encode_to_vec()
-                .as_slice(),
-            )
-            .expect("getKeyBundle should succeed");
-        let bundle =
-            E2eeGetKeyBundleResponse::decode(bundle_raw.as_slice()).expect("bundle should decode");
-        assert_eq!(bundle.bundles.len(), 1);
-        assert!(bundle.bundles[0].one_time_prekey.is_some());
-
-        let consumer = protocol_server
-            .updates_manager()
-            .build_event_consumer()
-            .expect("test protocol server should expose basu consumer")
-            .with_push_delivery(Arc::new(ConnectionManagerPushBridge::new(Arc::clone(
-                protocol_server.message_server(),
-            ))));
-        assert!(consumer.consume_once(10) >= 2);
-        assert!(consumer.dead_letters().is_empty());
-
-        let push_frame = timeout(Duration::from_secs(3), owner_framed.next())
-            .await
-            .expect("should receive websocket push frame in time")
-            .expect("stream should yield push frame")
-            .expect("push frame should be ok");
-        let payload = match push_frame {
-            WsFrame::Binary(bytes) => bytes.to_vec(),
-            other => panic!("expected binary protocol push frame, got {:?}", other),
-        };
-        let container = WireProtocol::decode(&payload).expect("push frame should decode");
-        assert_eq!(container.message_count, 1);
-        assert_eq!(container.messages.len(), 1);
-        match container.messages[0].payload.as_ref() {
-            Some(message::Payload::UkUpdates(updates)) => match updates.kind.as_ref() {
-                Some(uk_updates::Kind::Updates(inner)) => {
-                    assert_eq!(inner.updates.len(), 1);
-                    match inner.updates[0].kind.as_ref() {
-                        Some(uk_update::Kind::UpdateServiceNotification(notification)) => {
-                            assert_eq!(notification.r#type, "e2ee.opk_low");
-                            assert!(notification.message.contains("updateOPKLow"));
-                            assert!(notification.message.contains(&owner_device_label));
-                            assert!(notification.message.contains("\"remaining_count\":25"));
-                        }
-                        other => panic!("expected service notification update, got {other:?}"),
-                    }
-                }
-                other => panic!("expected updates wrapper, got {other:?}"),
-            },
-            other => panic!("expected UkUpdates websocket payload, got {other:?}"),
-        }
-
-        let _ = owner_framed.send(WsMessage::Close(None)).await;
     }
 
     #[actix_rt::test]

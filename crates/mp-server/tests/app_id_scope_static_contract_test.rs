@@ -62,15 +62,6 @@ fn message_and_dialog_handlers_do_not_fall_back_to_raw_app_zero() {
 }
 
 #[test]
-fn e2ee_service_notification_dialogs_use_normalized_app_scope() {
-    assert_absent(
-        "src/messaging/e2ee_handlers.rs",
-        "context.app_id().unwrap_or(0)",
-        "OPK-low service notification dialog snapshots must not write app_id=0 when the request context lacks a positive app_id",
-    );
-}
-
-#[test]
 fn updates_rpc_handlers_do_not_read_or_diff_against_raw_app_zero() {
     assert_absent(
         "src/messaging/updates_handlers.rs",
@@ -101,15 +92,6 @@ fn file_upload_handlers_do_not_fall_back_to_raw_app_zero() {
             "file metadata, quota, multipart, and legacy upload paths must use a normalized non-zero app scope",
         );
     }
-}
-
-#[test]
-fn legacy_secret_chat_handlers_do_not_fall_back_to_raw_app_zero() {
-    assert_absent(
-        "src/messaging/legacy_secret_chat_handlers.rs",
-        "context.app_id().filter(|value| *value > 0).unwrap_or(0)",
-        "legacy secret chat sessions, dialog snapshots, and QTS updates must use a normalized non-zero app scope",
-    );
 }
 
 #[test]

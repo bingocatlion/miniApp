@@ -44,6 +44,7 @@ use crate::updates::types::{
 };
 use crate::updates::write::seq_deliverer::SeqDeliverer;
 use crate::updates::write::seq_drain::SeqDrainer;
+use tracing::{instrument::WithSubscriber, Instrument};
 #[cfg(feature = "otel")]
 use tracing_opentelemetry::OpenTelemetrySpanExt;
 
@@ -978,7 +979,7 @@ where
         let failure_store = self.external_push_failure_store.clone();
         let metrics = self.metrics.clone();
 
-        tokio::spawn(async move {
+        let dispatch = async move {
             let (payload, event_id, tenant, device_ids) = match work {
                 ExternalPushWork::Legacy { payload, event_id } => {
                     (payload, event_id, None, notification.device_ids.clone())
@@ -1132,7 +1133,7 @@ where
                     let event_id = event_id.clone();
                     let bridge = bridge.clone();
 
-                    tokio::spawn(async move {
+                    let deliver = async move {
                         let endpoint_identity = resolved_target.endpoint_identity();
                         if let Some(bridge) = bridge {
                             let mut delivery_key = format!(
@@ -1164,9 +1165,9 @@ where
                             status = tracing::field::Empty,
                             error.type = tracing::field::Empty
                         );
-                        let _external_guard = external_span.enter();
                         let result = resolved_target
                             .send(provider.as_ref(), &payload_clone)
+                            .instrument(external_span.clone())
                             .await;
                         let transient = matches!(result, PushResult::Transient(_));
                         let (reason, error) = match result {
@@ -1180,6 +1181,7 @@ where
                                 external_span.record("error.type", "invalid_token");
                                 if let Err(error) = resolved_target
                                     .remove_invalid(token_resolver_clone.as_ref())
+                                    .instrument(external_span.clone())
                                     .await
                                 {
                                     log::warn!(
@@ -1242,7 +1244,8 @@ where
                             }
                         }
                         record_push_terminal_failure_span(push_type, provider.name(), reason);
-                    });
+                    };
+                    tokio::spawn(deliver.in_current_span().with_current_subscriber());
                 } else {
                     let context = format_external_push_failure_context(
                         notification.app_id,
@@ -1270,15 +1273,16 @@ where
                         "no_available_provider",
                     );
                     failure.endpoint_identity = target.endpoint_identity();
-                    record_external_push_failure(failure_store.as_deref(), failure);
                     record_push_terminal_failure_span(
                         notification.push_type,
                         "none",
                         "no_available_provider",
                     );
+                    record_external_push_failure(failure_store.as_deref(), failure);
                 }
             }
-        });
+        };
+        tokio::spawn(dispatch.in_current_span().with_current_subscriber());
     }
 
     fn handle_qts_confirmed(

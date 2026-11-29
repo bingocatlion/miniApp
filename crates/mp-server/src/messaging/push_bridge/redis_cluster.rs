@@ -61,7 +61,6 @@ enum Outgoing {
 }
 
 pub(crate) struct RedisClusterPushBridge {
-    node_id: u64,
     registry: SharedClusterRegistry,
     local: Arc<ConnectionManagerPushBridge>,
     publish: mpsc::Sender<Outgoing>,
@@ -210,7 +209,6 @@ pub(crate) fn attach(
     ));
     (
         Arc::new(RedisClusterPushBridge {
-            node_id,
             registry,
             local,
             publish,
