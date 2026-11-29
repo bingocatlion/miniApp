@@ -28,8 +28,8 @@ fn register_produces_expected_handlers() {
         mapped_tenant_app_mappings(),
     );
     assert!(
-        entries.len() >= 98,
-        "expected at least 98 handlers, got {}",
+        entries.len() >= 87,
+        "expected at least 87 handlers, got {}",
         entries.len()
     );
 
@@ -55,13 +55,6 @@ fn register_produces_expected_handlers() {
         "messages.getReplies",
         "messages.getUnreadMentions",
         "messages.getRecentLocations",
-        "messages.searchStickerSets",
-        "messages.getOldFeaturedStickers",
-        "messages.getArchivedStickers",
-        "messages.readFeaturedStickers",
-        "messages.getMaskStickers",
-        "messages.getEmojiStickers",
-        "messages.getFeaturedEmojiStickers",
         "messages.getCustomEmojiDocuments",
         "messages.getEmojiGroups",
         "messages.getEmojiStatusGroups",
@@ -84,10 +77,6 @@ fn register_produces_expected_handlers() {
         "messages.getTopReactions",
         "messages.getRecentReactions",
         "messages.getDefaultTagReactions",
-        "messages.getStickerSet",
-        "messages.saveRecentSticker",
-        "messages.getAttachedStickers",
-        "messages.clearRecentStickers",
         "messages.clearAllDrafts",
         "messages.clearRecentReactions",
         "messages.getDiscussionMessage",
@@ -113,6 +102,24 @@ fn register_produces_expected_handlers() {
             by_name.contains_key(required),
             "missing handler registration: {}",
             required
+        );
+    }
+    for retired in [
+        "messages.searchStickerSets",
+        "messages.getOldFeaturedStickers",
+        "messages.getArchivedStickers",
+        "messages.readFeaturedStickers",
+        "messages.getMaskStickers",
+        "messages.getEmojiStickers",
+        "messages.getFeaturedEmojiStickers",
+        "messages.getStickerSet",
+        "messages.saveRecentSticker",
+        "messages.getAttachedStickers",
+        "messages.clearRecentStickers",
+    ] {
+        assert!(
+            !by_name.contains_key(retired),
+            "retired handler registered: {retired}"
         );
     }
 }

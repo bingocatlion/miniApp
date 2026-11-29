@@ -213,6 +213,10 @@ fn should_serve_and_close_a_wire2_socket_without_the_platform_host() {
                 ApiMethodId::ApiBotsGetbotcommands,
                 ApiMethodId::ApiE2eeGetdevices,
                 ApiMethodId::ApiMessagesSendencrypted,
+                ApiMethodId::ApiBotsAddpreviewmedia,
+                ApiMethodId::ApiStickersCreatestickerset,
+                ApiMethodId::ApiMessagesGetsavedgifs,
+                ApiMethodId::ApiMessagesGetstickerset,
             ]
             .into_iter()
             .enumerate()

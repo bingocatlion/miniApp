@@ -85,40 +85,35 @@ use im_protocol::protocol::{
     MessageServiceCtor, MessageViews, MessageViewsCtor, MessageZymixCtor, MessagesAffectedMessages,
     MessagesAffectedMessagesCtor, MessagesChatFull, MessagesChatFullCtor, MessagesChats,
     MessagesChatsCtor, MessagesClearAllDraftsRequest, MessagesClearRecentReactionsRequest,
-    MessagesClearRecentStickersRequest, MessagesDeleteMessagesRequest,
-    MessagesDeleteMessagesResponse, MessagesDialogs, MessagesDialogsCtor, MessagesDialogsSliceCtor,
-    MessagesDiscussionMessage, MessagesDiscussionMessageCtor, MessagesForwardMessagesRequest,
-    MessagesForwardMessagesResponse, MessagesGetArchivedStickersRequest,
-    MessagesGetAttachedStickersRequest, MessagesGetChatsRequest, MessagesGetChatsResponse,
-    MessagesGetCustomEmojiDocumentsRequest, MessagesGetDefaultTagReactionsRequest,
-    MessagesGetDialogFiltersRequest, MessagesGetDialogUnreadMarksRequest,
-    MessagesGetDialogUnreadMarksResponse, MessagesGetDialogsRequest,
-    MessagesGetDiscussionMessageRequest, MessagesGetDiscussionMessageResponse,
-    MessagesGetEmojiGroupsRequest, MessagesGetEmojiProfilePhotoGroupsRequest,
-    MessagesGetEmojiStatusGroupsRequest, MessagesGetEmojiStickersRequest,
-    MessagesGetFeaturedEmojiStickersRequest, MessagesGetFullChatRequest,
-    MessagesGetFullChatResponse, MessagesGetHistoryRequest, MessagesGetHistoryResponse,
-    MessagesGetMaskStickersRequest, MessagesGetMessagesRequest, MessagesGetMessagesResponse,
+    MessagesDeleteMessagesRequest, MessagesDeleteMessagesResponse, MessagesDialogs,
+    MessagesDialogsCtor, MessagesDialogsSliceCtor, MessagesDiscussionMessage,
+    MessagesDiscussionMessageCtor, MessagesForwardMessagesRequest, MessagesForwardMessagesResponse,
+    MessagesGetChatsRequest, MessagesGetChatsResponse, MessagesGetCustomEmojiDocumentsRequest,
+    MessagesGetDefaultTagReactionsRequest, MessagesGetDialogFiltersRequest,
+    MessagesGetDialogUnreadMarksRequest, MessagesGetDialogUnreadMarksResponse,
+    MessagesGetDialogsRequest, MessagesGetDiscussionMessageRequest,
+    MessagesGetDiscussionMessageResponse, MessagesGetEmojiGroupsRequest,
+    MessagesGetEmojiProfilePhotoGroupsRequest, MessagesGetEmojiStatusGroupsRequest,
+    MessagesGetFullChatRequest, MessagesGetFullChatResponse, MessagesGetHistoryRequest,
+    MessagesGetHistoryResponse, MessagesGetMessagesRequest, MessagesGetMessagesResponse,
     MessagesGetMessagesViewsRequest, MessagesGetMessagesViewsResponse,
-    MessagesGetOldFeaturedStickersRequest, MessagesGetPeerDialogsRequest,
-    MessagesGetPeerDialogsResponse, MessagesGetPeerSettingsRequest,
+    MessagesGetPeerDialogsRequest, MessagesGetPeerDialogsResponse, MessagesGetPeerSettingsRequest,
     MessagesGetPinnedDialogsRequest, MessagesGetPinnedSavedDialogsRequest,
     MessagesGetRecentLocationsRequest, MessagesGetRecentLocationsResponse,
     MessagesGetRecentReactionsRequest, MessagesGetRepliesRequest, MessagesGetRepliesResponse,
     MessagesGetSavedDialogsByIdRequest, MessagesGetSavedDialogsByIdResponse,
-    MessagesGetSavedDialogsRequest, MessagesGetSavedDialogsResponse, MessagesGetStickerSetRequest,
+    MessagesGetSavedDialogsRequest, MessagesGetSavedDialogsResponse,
     MessagesGetSuggestedDialogFiltersRequest, MessagesGetTopReactionsRequest,
     MessagesGetUnreadMentionsRequest, MessagesGetUnreadMentionsResponse,
     MessagesMarkDialogUnreadRequest, MessagesMarkDialogUnreadResponse, MessagesMessageViews,
     MessagesMessageViewsCtor, MessagesMessages, MessagesMessagesCtor, MessagesPeerDialogs,
-    MessagesPeerDialogsCtor, MessagesReadDiscussionRequest, MessagesReadFeaturedStickersRequest,
-    MessagesReadHistoryRequest, MessagesReadMentionsRequest, MessagesReadMessageContentsRequest,
+    MessagesPeerDialogsCtor, MessagesReadDiscussionRequest, MessagesReadHistoryRequest,
+    MessagesReadMentionsRequest, MessagesReadMessageContentsRequest,
     MessagesReadMessageContentsResponse, MessagesReceivedMessagesRequest,
     MessagesReceivedMessagesResponse, MessagesReorderPinnedDialogsRequest,
     MessagesReorderPinnedDialogsResponse, MessagesReorderPinnedSavedDialogsRequest,
-    MessagesSaveRecentStickerRequest, MessagesSavedDialogs, MessagesSavedDialogsCtor,
-    MessagesSavedDialogsNotModifiedCtor, MessagesSavedDialogsSliceCtor,
-    MessagesSearchCustomEmojiRequest, MessagesSearchStickerSetsRequest, MessagesSendMediaRequest,
+    MessagesSavedDialogs, MessagesSavedDialogsCtor, MessagesSavedDialogsNotModifiedCtor,
+    MessagesSavedDialogsSliceCtor, MessagesSearchCustomEmojiRequest, MessagesSendMediaRequest,
     MessagesSendMediaResponse, MessagesSendMessageRequest, MessagesSendMessageResponse,
     MessagesSendMultiMediaRequest, MessagesSendMultiMediaResponse,
     MessagesSendScreenshotNotificationRequest, MessagesSendScreenshotNotificationResponse,
@@ -4080,6 +4075,7 @@ fn write_admin_log(
 mod account;
 mod contacts;
 mod dialogs;
+mod emoji_reactions;
 mod history;
 mod message_mutations;
 mod queries;
@@ -4087,18 +4083,17 @@ mod read_state;
 mod registration;
 mod send;
 mod send_store;
-mod stickers_reactions;
 
 pub use account::*;
 pub use contacts::*;
 pub use dialogs::*;
+pub use emoji_reactions::*;
 pub use history::*;
 pub use message_mutations::*;
 pub use queries::*;
 pub use read_state::*;
 use registration::*;
 pub use send::*;
-pub use stickers_reactions::*;
 
 /// Registers message op handlers with manager.
 // Established signature; bundling these parameters into a struct would change its API.
@@ -4136,9 +4131,9 @@ pub fn register_message_op_handlers_with_manager(
     let mut entries: Vec<(MethodMeta, Box<dyn RpcHandler>)> = Vec::with_capacity(98);
     register_message_mutation_handlers(&mut entries, &deps);
     register_message_query_handlers(&mut entries, &deps);
-    register_sticker_emoji_handlers(&mut entries, &deps);
+    register_emoji_peer_settings_handlers(&mut entries);
     register_dialog_handlers(&mut entries, &deps);
-    register_reaction_sticker_draft_handlers(&mut entries, &deps);
+    register_reaction_draft_handlers(&mut entries);
     register_read_state_handlers(&mut entries, &deps);
     register_contact_handlers(&mut entries, &deps);
     register_account_handlers(&mut entries, &deps);

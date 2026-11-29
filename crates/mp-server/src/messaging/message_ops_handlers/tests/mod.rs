@@ -37,13 +37,12 @@ use im_protocol::protocol::{
     input_privacy_key, input_privacy_rule, input_reply_to, input_single_media, input_user,
     message_action, message_peer_reaction, messages_affected_history, messages_affected_messages,
     messages_chat_full, messages_chats, messages_dialogs, messages_discussion_message,
-    messages_emoji_groups, messages_faved_stickers, messages_featured_stickers,
-    messages_found_sticker_sets, messages_saved_dialogs, messages_sticker_set,
-    peer_notify_settings, peer_settings, photo, photos_photo, photos_photos, privacy_rule,
-    reaction, received_notify_message, send_message_action, uk_message, user, user_full,
-    user_status, users_user_full, AccountChangePhoneRequest, AccountCheckUsernameRequest,
-    AccountCheckUsernameResponse, AccountConfirmPasswordEmailRequest, AccountConfirmPhoneRequest,
-    AccountDeleteAccountRequest, AccountDeleteAccountResponse, AccountGetAuthorizationsRequest,
+    messages_emoji_groups, messages_saved_dialogs, peer_notify_settings, peer_settings, photo,
+    photos_photo, photos_photos, privacy_rule, reaction, received_notify_message,
+    send_message_action, uk_message, user, user_full, user_status, users_user_full,
+    AccountChangePhoneRequest, AccountCheckUsernameRequest, AccountCheckUsernameResponse,
+    AccountConfirmPasswordEmailRequest, AccountConfirmPhoneRequest, AccountDeleteAccountRequest,
+    AccountDeleteAccountResponse, AccountGetAuthorizationsRequest,
     AccountGetGlobalPrivacySettingsRequest, AccountGetGlobalPrivacySettingsResponse,
     AccountGetNotifySettingsRequest, AccountGetNotifySettingsResponse, AccountGetPasswordRequest,
     AccountGetPasswordSettingsRequest, AccountGetPrivacyRequest, AccountGetPrivacyResponse,
@@ -68,43 +67,35 @@ use im_protocol::protocol::{
     EmailVerifyPurposeLoginChangeCtor, FeedSourceRef, FoldersEditPeerFoldersRequest,
     FoldersEditPeerFoldersResponse, GlobalPrivacySettings, GlobalPrivacySettingsCtor,
     ImportedContactCtor, InputChannel, InputChannelCtor, InputCheckPasswordEmptyCtor,
-    InputCheckPasswordSrp, InputContact, InputDocument, InputDocumentCtor, InputFile,
-    InputFileCtor, InputFolderPeerCtor, InputMedia, InputMediaFeedCtor, InputNotifyPeer,
-    InputNotifyPeerCtor, InputPeer, InputPeerChannelCtor, InputPeerChatCtor,
-    InputPeerNotifySettings, InputPeerNotifySettingsCtor, InputPeerSelfCtor, InputPeerUserCtor,
-    InputPhoneContactCtor, InputPhoto, InputPhotoCtor, InputPrivacyKey,
+    InputCheckPasswordSrp, InputContact, InputFile, InputFileCtor, InputFolderPeerCtor, InputMedia,
+    InputMediaFeedCtor, InputNotifyPeer, InputNotifyPeerCtor, InputPeer, InputPeerChannelCtor,
+    InputPeerChatCtor, InputPeerNotifySettings, InputPeerNotifySettingsCtor, InputPeerSelfCtor,
+    InputPeerUserCtor, InputPhoneContactCtor, InputPhoto, InputPhotoCtor, InputPrivacyKey,
     InputPrivacyKeyStatusTimestampCtor, InputPrivacyRule, InputPrivacyValueAllowAllCtor,
     InputPrivacyValueAllowUsersCtor, InputPrivacyValueDisallowContactsCtor, InputReplyTo,
-    InputReplyToMessageCtor, InputSingleMedia, InputSingleMediaCtor, InputStickeredMedia,
-    InputStickeredMediaDocumentCtor, InputUser, InputUserCtor, MessageActionScreenshotTakenCtor,
-    MessagePeerReaction, MessagePeerReactionCtor, MessageReactions, MessageReactionsCtor,
-    MessagesClearAllDraftsRequest, MessagesClearRecentReactionsRequest,
-    MessagesClearRecentStickersRequest, MessagesForwardMessagesRequest,
-    MessagesForwardMessagesResponse, MessagesGetAllStickersRequest, MessagesGetAllStickersResponse,
-    MessagesGetArchivedStickersRequest, MessagesGetAttachedStickersRequest,
-    MessagesGetChatsRequest, MessagesGetChatsResponse, MessagesGetCustomEmojiDocumentsRequest,
-    MessagesGetDialogsRequest, MessagesGetDialogsResponse, MessagesGetDiscussionMessageRequest,
-    MessagesGetDiscussionMessageResponse, MessagesGetEmojiGroupsRequest,
-    MessagesGetEmojiStatusGroupsRequest, MessagesGetEmojiStickersRequest,
-    MessagesGetFeaturedEmojiStickersRequest, MessagesGetFullChatRequest,
+    InputReplyToMessageCtor, InputSingleMedia, InputSingleMediaCtor, InputUser, InputUserCtor,
+    MessageActionScreenshotTakenCtor, MessagePeerReaction, MessagePeerReactionCtor,
+    MessageReactions, MessageReactionsCtor, MessagesClearAllDraftsRequest,
+    MessagesClearRecentReactionsRequest, MessagesForwardMessagesRequest,
+    MessagesForwardMessagesResponse, MessagesGetChatsRequest, MessagesGetChatsResponse,
+    MessagesGetCustomEmojiDocumentsRequest, MessagesGetDialogsRequest, MessagesGetDialogsResponse,
+    MessagesGetDiscussionMessageRequest, MessagesGetDiscussionMessageResponse,
+    MessagesGetEmojiGroupsRequest, MessagesGetEmojiStatusGroupsRequest, MessagesGetFullChatRequest,
     MessagesGetFullChatResponse, MessagesGetHistoryRequest, MessagesGetHistoryResponse,
-    MessagesGetMaskStickersRequest, MessagesGetOldFeaturedStickersRequest,
     MessagesGetPinnedSavedDialogsRequest, MessagesGetPinnedSavedDialogsResponse,
     MessagesGetRecentLocationsRequest, MessagesGetRecentLocationsResponse,
     MessagesGetRepliesRequest, MessagesGetRepliesResponse, MessagesGetSavedDialogsByIdRequest,
     MessagesGetSavedDialogsByIdResponse, MessagesGetSavedDialogsRequest,
-    MessagesGetSavedDialogsResponse, MessagesGetStickerSetRequest,
-    MessagesGetUnreadMentionsRequest, MessagesGetUnreadMentionsResponse,
-    MessagesReadDiscussionRequest, MessagesReadFeaturedStickersRequest,
-    MessagesReadHistoryResponse, MessagesReadMentionsRequest, MessagesReadMessageContentsRequest,
+    MessagesGetSavedDialogsResponse, MessagesGetUnreadMentionsRequest,
+    MessagesGetUnreadMentionsResponse, MessagesReadDiscussionRequest, MessagesReadHistoryResponse,
+    MessagesReadMentionsRequest, MessagesReadMessageContentsRequest,
     MessagesReadMessageContentsResponse, MessagesReceivedMessagesRequest,
     MessagesReceivedMessagesResponse, MessagesReorderPinnedSavedDialogsRequest,
-    MessagesSaveRecentStickerRequest, MessagesSearchStickerSetsRequest, MessagesSendMediaRequest,
-    MessagesSendMediaResponse, MessagesSendMessageRequest, MessagesSendMessageResponse,
-    MessagesSendMultiMediaRequest, MessagesSendMultiMediaResponse, MessagesSendReactionRequest,
-    MessagesSendReactionResponse, MessagesSendScreenshotNotificationRequest,
-    MessagesSendScreenshotNotificationResponse, MessagesSetTypingRequest,
-    MessagesSetTypingResponse, MessagesToggleSavedDialogPinRequest,
+    MessagesSendMediaRequest, MessagesSendMediaResponse, MessagesSendMessageRequest,
+    MessagesSendMessageResponse, MessagesSendMultiMediaRequest, MessagesSendMultiMediaResponse,
+    MessagesSendReactionRequest, MessagesSendReactionResponse,
+    MessagesSendScreenshotNotificationRequest, MessagesSendScreenshotNotificationResponse,
+    MessagesSetTypingRequest, MessagesSetTypingResponse, MessagesToggleSavedDialogPinRequest,
     MessagesUploadEncryptedFileRequest, MessagesUploadEncryptedFileResponse,
     PeerNotifySettingsCtor, PeerSettingsCtor, PhotoEmptyCtor, PhotosDeletePhotosRequest,
     PhotosDeletePhotosResponse, PhotosGetUserPhotosRequest, PhotosGetUserPhotosResponse,
@@ -2795,42 +2786,6 @@ fn make_input_file(file_id: i64) -> InputFile {
     }
 }
 
-fn make_input_document(document_id: i64) -> InputDocument {
-    InputDocument {
-        kind: Some(im_protocol::protocol::input_document::Kind::InputDocument(
-            InputDocumentCtor {
-                id: document_id,
-                access_hash: 0,
-                file_reference: vec![],
-            },
-        )),
-    }
-}
-
-fn make_input_sticker_set_short_name(short_name: &str) -> protocol::InputStickerSet {
-    protocol::InputStickerSet {
-        kind: Some(
-            im_protocol::protocol::input_sticker_set::Kind::InputStickerSetShortName(
-                protocol::InputStickerSetShortNameCtor {
-                    short_name: short_name.to_string(),
-                },
-            ),
-        ),
-    }
-}
-
-fn make_input_stickered_media_document(document_id: i64) -> InputStickeredMedia {
-    InputStickeredMedia {
-        kind: Some(
-            im_protocol::protocol::input_stickered_media::Kind::InputStickeredMediaDocument(
-                InputStickeredMediaDocumentCtor {
-                    id: Some(make_input_document(document_id)),
-                },
-            ),
-        ),
-    }
-}
-
 fn make_input_single_media_feed(feed_id: &str, random_id: i64) -> InputSingleMedia {
     InputSingleMedia {
         kind: Some(input_single_media::Kind::InputSingleMedia(
@@ -2901,6 +2856,7 @@ fn make_typing_action() -> SendMessageAction {
 mod account;
 mod contacts;
 mod dialogs;
+mod emoji_reactions;
 mod history_queries;
 mod message_mutations;
 mod misc;
@@ -2908,4 +2864,3 @@ mod read_state;
 mod registration;
 mod saved_dialogs;
 mod send;
-mod stickers_reactions;

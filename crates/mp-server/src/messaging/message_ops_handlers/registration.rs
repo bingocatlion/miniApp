@@ -259,90 +259,8 @@ pub(super) fn register_message_query_handlers(
     ));
 }
 
-/// Registers the sticker, emoji and peer-settings handlers.
-///
-/// Methods (in order): `messages.searchStickerSets`, `messages.getOldFeaturedStickers`, `messages.getArchivedStickers`, `messages.readFeaturedStickers`, `messages.getMaskStickers`, `messages.getEmojiStickers`, `messages.getFeaturedEmojiStickers`, `messages.getCustomEmojiDocuments`, `messages.getEmojiGroups`, `messages.getEmojiStatusGroups`, `messages.getEmojiProfilePhotoGroups`, `messages.searchCustomEmoji`, `messages.getPeerSettings`.
-pub(super) fn register_sticker_emoji_handlers(
-    entries: &mut Vec<MessageOpHandlerEntry>,
-    _deps: &MessageOpHandlerDeps,
-) {
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiMessagesSearchstickersets as i32,
-            name: "messages.searchStickerSets".to_string(),
-            mutating: false,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(MessagesSearchStickerSetsHandler::new()),
-    ));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiMessagesGetoldfeaturedstickers as i32,
-            name: "messages.getOldFeaturedStickers".to_string(),
-            mutating: false,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(MessagesGetOldFeaturedStickersHandler::new()),
-    ));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiMessagesGetarchivedstickers as i32,
-            name: "messages.getArchivedStickers".to_string(),
-            mutating: false,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(MessagesGetArchivedStickersHandler::new()),
-    ));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiMessagesReadfeaturedstickers as i32,
-            name: "messages.readFeaturedStickers".to_string(),
-            mutating: true,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(MessagesReadFeaturedStickersHandler::new()),
-    ));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiMessagesGetmaskstickers as i32,
-            name: "messages.getMaskStickers".to_string(),
-            mutating: false,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(MessagesGetMaskStickersHandler::new()),
-    ));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiMessagesGetemojistickers as i32,
-            name: "messages.getEmojiStickers".to_string(),
-            mutating: false,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(MessagesGetEmojiStickersHandler::new()),
-    ));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiMessagesGetfeaturedemojistickers as i32,
-            name: "messages.getFeaturedEmojiStickers".to_string(),
-            mutating: false,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(MessagesGetFeaturedEmojiStickersHandler::new()),
-    ));
-
+/// Registers emoji lookup and peer settings.
+pub(super) fn register_emoji_peer_settings_handlers(entries: &mut Vec<MessageOpHandlerEntry>) {
     entries.push((
         MethodMeta {
             method_id: ApiMethodId::ApiMessagesGetcustomemojidocuments as i32,
@@ -661,13 +579,8 @@ pub(super) fn register_dialog_handlers(
     ));
 }
 
-/// Registers the reaction, sticker-set and draft handlers.
-///
-/// Methods (in order): `messages.getTopReactions`, `messages.getRecentReactions`, `messages.getDefaultTagReactions`, `messages.getStickerSet`, `messages.saveRecentSticker`, `messages.getAttachedStickers`, `messages.clearRecentStickers`, `messages.clearAllDrafts`, `messages.clearRecentReactions`.
-pub(super) fn register_reaction_sticker_draft_handlers(
-    entries: &mut Vec<MessageOpHandlerEntry>,
-    _deps: &MessageOpHandlerDeps,
-) {
+/// Registers reaction lookups and draft and reaction cleanup.
+pub(super) fn register_reaction_draft_handlers(entries: &mut Vec<MessageOpHandlerEntry>) {
     entries.push((
         MethodMeta {
             method_id: ApiMethodId::ApiMessagesGettopreactions as i32,
@@ -699,50 +612,6 @@ pub(super) fn register_reaction_sticker_draft_handlers(
             revoke_time_limit: None,
         },
         Box::new(MessagesGetDefaultTagReactionsHandler::new()),
-    ));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiMessagesGetstickerset as i32,
-            name: "messages.getStickerSet".to_string(),
-            mutating: false,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(MessagesGetStickerSetHandler::new()),
-    ));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiMessagesSaverecentsticker as i32,
-            name: "messages.saveRecentSticker".to_string(),
-            mutating: true,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(MessagesSaveRecentStickerHandler::new()),
-    ));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiMessagesGetattachedstickers as i32,
-            name: "messages.getAttachedStickers".to_string(),
-            mutating: false,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(MessagesGetAttachedStickersHandler::new()),
-    ));
-
-    entries.push((
-        MethodMeta {
-            method_id: ApiMethodId::ApiMessagesClearrecentstickers as i32,
-            name: "messages.clearRecentStickers".to_string(),
-            mutating: true,
-            requires_auth: true,
-            revoke_time_limit: None,
-        },
-        Box::new(MessagesClearRecentStickersHandler::new()),
     ));
 
     entries.push((

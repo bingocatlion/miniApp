@@ -66,7 +66,6 @@ use tracing::{debug, info, warn};
 use uuid::Uuid;
 
 use crate::messaging::auth_handlers::{register_account_security_handlers, register_auth_handlers};
-use crate::messaging::bots_stickers_handlers::register_bots_stickers_handlers;
 use crate::messaging::channel_handlers::register_channel_handlers;
 use crate::messaging::chat_handlers::register_chat_handlers;
 use crate::messaging::connection_manager::ConnectionManager;
@@ -983,12 +982,6 @@ impl ProtocolServer {
             account_security_service,
             db_manager.tenant_app_mapping_repository(),
         );
-        register_bots_stickers_handlers(
-            &mut registry,
-            user_repo.clone(),
-            connection_manager.clone(),
-            Arc::clone(&protocol_id_allocator),
-        );
         register_contacts_users_handlers(
             &mut registry,
             contact_repo.clone(),
@@ -1027,27 +1020,7 @@ impl ProtocolServer {
         }
         register_messages_received_queue_handler(&mut registry, self.updates_manager.clone());
         register_messages_msgs_ack_handler(&mut registry, self.updates_manager.clone());
-        crate::messaging::all_stickers_handlers::register_all_stickers_handlers(
-            &mut registry,
-            db_manager.tenant_app_mapping_repository(),
-        );
-        crate::messaging::featured_stickers_handlers::register_featured_stickers_handlers(
-            &mut registry,
-            db_manager.tenant_app_mapping_repository(),
-        );
-        crate::messaging::faved_stickers_handlers::register_faved_stickers_handlers(
-            &mut registry,
-            db_manager.tenant_app_mapping_repository(),
-        );
-        crate::messaging::saved_gifs_handlers::register_saved_gifs_handlers(
-            &mut registry,
-            db_manager.tenant_app_mapping_repository(),
-        );
         crate::messaging::dh_config_handlers::register_dh_config_handlers(
-            &mut registry,
-            db_manager.tenant_app_mapping_repository(),
-        );
-        crate::messaging::recent_stickers_handlers::register_recent_stickers_handlers(
             &mut registry,
             db_manager.tenant_app_mapping_repository(),
         );

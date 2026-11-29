@@ -230,6 +230,8 @@ SDK 通过 OAuth 换取平台 IM 凭据，再通过握手或 `wire.Authenticate`
 
 旧应用层预密钥和秘密聊天 RPC 沿用同一退役响应。调用 `e2ee.getKeyBundle` 或 `messages.sendEncrypted` 会收到状态 12。私聊使用 Noise 加密传输和普通消息信封，设备间加密数据使用证书 P2P 的直连或邮箱。
 
+旧机器人管理、贴纸和 GIF 方法也使用状态 12。例如，待认证连接调用 `bots.addPreviewMedia`、`stickers.createStickerSet` 或 `messages.getSavedGifs` 都会收到 `METHOD_NOT_SUPPORTED`。平台小程序机器人通过客服和通知入口发送，通用表情与消息反应沿用现有路由。
+
 ## 4. 授权与配额
 
 历史独立账号计费服务已从兼容网关退役。旧 `BILLING_*` 环境变量不参与网关启动或生产环境校验。私聊和文件使用平台认证、数据校验与各自仓储规则，P2P 邮箱继续按应用和收件账号限制密文用量。下文的小程序服务端发送套餐规则属于平台侧。
