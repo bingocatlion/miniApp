@@ -214,6 +214,7 @@
 - [ ] 7.8 native 产物（APK、xcframework、Dart 库）`strings` 扫描三个管理面路径零命中；验证 CI 扫描 job 绿
   - 进展（2026-11-02）：Android `libmp_sdk_ffi.so`、iOS 三个切片的 `libmp_sdk_ffi.a`、wasm 包的 `strings` 扫描三个管理面路径均为 0 命中（删除了上游 feed 兼容统计上报 `/api/v1/admin/metrics/feed-compat/report`）；Dart 库待第 7.5 后扫描；CI 扫描 job 待 CI 恢复。
 - [ ] 7.9 预发布流水线：`0.x` 版本与 `mp-sdk-core` 同号发布到 JitPack、SwiftPM、npm 私有 registry，`X-SDK-Version` 一致；验证版本一致性检查脚本通过
+  - 进展（2026-11-29）：Android CI 配置三 ABI AAR、Kotlin 单测、Maven POM、JNI 导出和版本检查。GitHub 的 `sdk.yml` 处于手动停用状态。远程三 ABI 验收与各平台预发布仍待完成。 [Android 发布检查](../../../docs/bugfix/BugFix-20261129-android-release-aar-gate.md)
 - [ ] 7.10 G3 闸口（第 10 周）：Kotlin、Swift、Dart 三套绑定可生成并单测通过，wasm host 与三个 console 构建可加载；验证 G3 检查表 f6 项勾选并附 CI 链接
   - 决定（2026-11-02）：过渡期 ffi / wasm 绑定默认含 `im`；第 4 组 MpSdk 门面完成后默认改为不含 IM，在本闸口前完成，并按不含 IM 的构建对照 `sdk-fork-plan.md` §6 体积预算。
 

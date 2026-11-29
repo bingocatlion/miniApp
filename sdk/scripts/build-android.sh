@@ -195,7 +195,7 @@ install_uniffi_bindgen() {
     # The generator consumes the Android build's UDL and needs no runtime features.
     print_status "Building custom uniffi-bindgen binary..."
     cd "$FFI_DIR"
-    cargo build --bin uniffi-bindgen --no-default-features || return 1
+    cargo build --locked --bin uniffi-bindgen --no-default-features || return 1
     
     # Check if the binary was built successfully
     local bindgen_binary="$BUILD_TARGET_DIR/debug/uniffi-bindgen"
@@ -282,7 +282,7 @@ build_target() {
     local out_dir
     if ! out_dir=$(
         set -o pipefail
-        cargo rustc --lib --crate-type cdylib --target "$target" --release \
+        cargo rustc --locked --lib --crate-type cdylib --target "$target" --release \
             --no-default-features --features "$(build_features)" \
             --message-format=json-render-diagnostics -- -Clink-arg=-Wl,-z,max-page-size=16384 |
             jq -er --arg package "$FFI_PACKAGE_ID" \
@@ -449,8 +449,8 @@ package_android_aar() {
 
     # Gradle needs Android SDK path; prefer explicit env, then infer from detected NDK.
     local sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+    local ndk_path="${ANDROID_NDK_HOME:-$ANDROID_NDK_ROOT}"
     if [ -z "$sdk_root" ] || [ ! -d "$sdk_root" ]; then
-        local ndk_path="${ANDROID_NDK_HOME:-$ANDROID_NDK_ROOT}"
         if [ -n "$ndk_path" ] && [ -d "$ndk_path" ]; then
             sdk_root="$(dirname "$(dirname "$ndk_path")")"
         fi
@@ -472,7 +472,7 @@ package_android_aar() {
     done
     local abi_property
     abi_property="$(IFS=,; echo "${abis[*]}")"
-    if ! ./gradlew --no-daemon "-Pmp.android.abis=$abi_property" assembleRelease; then
+    if ! ./gradlew --no-daemon "-Pmp.android.abis=$abi_property" "-Pmp.android.ndkDir=$ndk_path" assembleRelease; then
         print_error "❌ Android AAR packaging failed: Gradle assembleRelease exited non-zero"
         return 1
     fi

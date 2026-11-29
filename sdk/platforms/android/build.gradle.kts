@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.library") version "8.2.2"
     kotlin("android") version "1.9.22"
@@ -8,6 +10,12 @@ plugins {
 android {
     namespace = "co.mp.sdk"
     compileSdk = 34
+    providers.gradleProperty("mp.android.ndkDir").orNull?.let { path ->
+        val properties = Properties()
+        file("$path/source.properties").inputStream().use { properties.load(it) }
+        ndkVersion = requireNotNull(properties.getProperty("Pkg.Revision"))
+        ndkPath = path
+    }
     
     defaultConfig {
         minSdk = 21

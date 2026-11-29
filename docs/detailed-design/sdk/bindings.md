@@ -620,6 +620,20 @@ F6 3.4 的认证操作通过 `mp_sdk_ffi_auth_manager_*_async` 提交到实例�
 
 兼容：服务端按 `X-SDK-Version` 保证最近 4 个 minor（api-conventions §8）；`mp-sdk-dimina` 声明支持的 dimina 版本区间（首版 `[1.8.0, 1.9.0)`），宿主启动时检查 `Dimina` 版本不在区间内打 warn 并上报。
 
+### Android 发布产物校验
+
+`sdk-android` 作业使用 JDK 17、Android SDK 34 和固定的 NDK r27c 版本，调用 `build-android.sh --all-abis`。Gradle 从同一 NDK 的 `source.properties` 取得版本，用该工具链处理原生符号。作业执行 Debug 与 Release 单测并生成发布 POM。校验器核对包内的三个 ABI、ELF 架构、生成绑定所需的全部 UniFFI 导出及宿主 Kotlin 类。Maven 版本须与 `mp-sdk-core`、`mp-sdk-ffi` 一致。两份文件作为同一个 CI 产物上传。 [Ubuntu runner 的 Android 工具](https://github.com/actions/runner-images/blob/main/images/ubuntu/Ubuntu2404-Readme.md#android)
+
+本地按既定范围构建 ARM64，并使用相同校验器核对该切片。在仓库根目录执行以下命令，将 `ANDROID_LLVM_NM` 指向当前 NDK 的 `llvm-nm`。
+
+```sh
+sdk/scripts/build-android.sh
+(cd sdk/platforms/android && ./gradlew \
+  -Pmp.android.abis=arm64-v8a "-Pmp.android.ndkDir=$ANDROID_NDK_HOME" \
+  test generatePomFileForReleasePublication)
+python3 scripts/ci/verify_android_aar.py --abi arm64-v8a --llvm-nm "$ANDROID_LLVM_NM"
+```
+
 ## 10. CI 矩阵
 
 | 维度 | 取值 |

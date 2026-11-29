@@ -67,17 +67,44 @@ jobs:
 
   sdk-android:
     runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      ANDROID_NDK_VERSION: '27.2.12479018'
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.96.0
         with:
-          targets: aarch64-linux-android,x86_64-linux-android
-      - uses: taiki-e/install-action@v2
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+      - uses: actions/setup-java@v4
         with:
-          tool: cargo-ndk
-      - run: |
-          if [ ! -f sdk/core/Cargo.toml ]; then echo NOT_YET_PRESENT sdk/core; exit 0; fi
-          cargo ndk -t arm64-v8a -t x86_64 build -p mp-sdk-core
+          distribution: temurin
+          java-version: '17'
+      - name: Install Android build tools
+        run: |
+          sdkmanager --install "platforms;android-34" "build-tools;34.0.0" "ndk;$ANDROID_NDK_VERSION"
+          ndk="$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION"
+          printf 'ANDROID_NDK_HOME=%s\nANDROID_NDK_ROOT=%s\n' "$ndk" "$ndk" >> "$GITHUB_ENV"
+      - name: Package the three-ABI Android AAR
+        run: sdk/scripts/build-android.sh --all-abis
+      - name: Test the Kotlin bindings and generate the publication POM
+        working-directory: sdk/platforms/android
+        run: >
+          ./gradlew --no-daemon -Pmp.android.abis=arm64-v8a,armeabi-v7a,x86_64
+          "-Pmp.android.ndkDir=$ANDROID_NDK_HOME" test generatePomFileForReleasePublication
+      - name: Verify the Android release artifact
+        run: |
+          python3 -m unittest discover -s scripts/ci -p test_verify_android_aar.py
+          python3 scripts/ci/verify_android_aar.py \
+            --llvm-nm "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sdk-android-${{ github.sha }}
+          if-no-files-found: error
+          path: |
+            sdk/platforms/android/build/outputs/aar/mp-sdk-android-release.aar
+            sdk/platforms/android/build/publications/release/pom-default.xml
 
   sdk-ios:
     runs-on: macos-14

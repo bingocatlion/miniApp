@@ -1117,3 +1117,8 @@
 
 - API 34 ARM64 模拟器内的两个 SDK 实例经 Auth 换凭据，通过本地 PostgreSQL 17 和 WSS 完成私聊。两个实例使用独立的 SQLite 目录和 Keystore 条目。断开收件端 TCP 后，原订阅在重连时按序收齐五条离线消息，历史页位置一致。退出使旧句柄读取失效。
 - Android 复跑回执为 `BOUND_ANDROID_IM_PASS hosts=2 online=2 offline=5 history=5`，Kotlin JVM 复跑通过。F6 仍为 38/73，预发、移动宿主演示及真机推送验收继续跟踪。 [验收记录](../bugfix/BugFix-20261129-android-wire2-im-contract.md)
+
+## 2026-11-29 · F6 7.9 Android 发布产物检查
+
+- CI 已接入三 ABI 构建、Kotlin 单测、ELF 与 JNI 导出检查、Rust 与 Maven 版本核对及产物上传。Gradle 复用原生编译的 NDK 路径和版本。
+- 本机 ARM64 AAR 及 POM 通过检查，四项发布校验回归通过。GitHub SDK 工作流仍处于手动停用状态。三 ABI 的远程验收与各平台发布仍待完成，F6 为 38/73。 [验收记录](../bugfix/BugFix-20261129-android-release-aar-gate.md)
