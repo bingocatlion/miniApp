@@ -8,7 +8,9 @@ use std::{
 use serde::Serialize;
 use tokio::sync::watch;
 
-use crate::{app_session::AppLifetime, AppNamespace, MpSdk, SdkError, SdkResult};
+use crate::{
+    app_session::AppLifetime, readiness::AccountState, AppNamespace, MpSdk, SdkError, SdkResult,
+};
 
 /// One authorization event for the current mini-program container.
 #[derive(Debug, Clone, Eq, PartialEq, Serialize)]
@@ -27,19 +29,14 @@ pub enum AuthBridgeEvent {
 pub(super) struct AuthSnapshot {
     pub(super) epoch: Option<u64>,
     pub(super) scopes: Vec<String>,
+    account_state: AccountState,
 }
 
 impl AuthSnapshot {
     /// Projects the local binding without exposing its identity or generation.
     pub(super) fn into_event(self) -> AuthBridgeEvent {
-        use crate::readiness::AccountState;
-        let account_state = if self.epoch.is_some() {
-            AccountState::Authenticated
-        } else {
-            AccountState::Unbound
-        };
         AuthBridgeEvent::AuthChanged {
-            account_state,
+            account_state: self.account_state,
             scopes: self.scopes,
         }
     }
@@ -104,10 +101,32 @@ pub(super) fn snapshot(
         crate::time::utc_now(),
         |policy| policy.scopes.clone(),
     )?;
+    if sdk.readiness.borrow().account == AccountState::ReauthRequired {
+        return Ok((
+            AuthSnapshot {
+                epoch: None,
+                scopes: Vec::new(),
+                account_state: AccountState::ReauthRequired,
+            },
+            None,
+        ));
+    }
     let (epoch, scopes, expiry) = sdk
         .bindings
         .bridge_auth_snapshot(namespace, ticket, &approved)?;
-    Ok((AuthSnapshot { epoch, scopes }, expiry))
+    let account_state = if epoch.is_some() {
+        AccountState::Authenticated
+    } else {
+        AccountState::Unbound
+    };
+    Ok((
+        AuthSnapshot {
+            epoch,
+            scopes,
+            account_state,
+        },
+        expiry,
+    ))
 }
 
 /// With no active receipt there is no independent scope expiration to observe.

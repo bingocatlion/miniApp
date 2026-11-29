@@ -163,7 +163,9 @@ extBridge(MPIM, 'MPIM.unwatch', {sub,__mp})       ─▶ 取消 sub；最后一�
 | `openAuthorizations` | `{}` | `{changed:boolean}`（UI Kit 页面关闭时返回） | — |
 | `watch`/`unwatch` + `onEvent` | — | payload `{kind:"auth_changed", account_state, scopes[]}` / `{kind:"authorization_revoked"}` | — |
 
-`MPAuth.watch` 使用本次启动票据，允许在绑定前注册。首次 `auth_changed` 会报告 `unbound`；绑定后，`scopes` 取当前应用账号中未过期的 SDK access receipt 与启动批准范围的交集。scope 到期会触发新的快照。OAuth 兑换返回 3414 时，发起兑换的同一票据在回调中收到 `authorization_revoked`。切换账号时，回调清除旧绑定仍排队的授权数据。票据关闭或过期时交付 `end`。
+`MPAuth.watch` 使用本次启动票据，允许在绑定前注册。绑定前的 `auth_changed` 报告 `unbound`。绑定后，`scopes` 取当前应用账号中未过期的 SDK access receipt 与启动批准范围的交集。scope 到期会触发新的快照。OAuth 兑换收到授权撤销时，发起兑换的同一票据在回调中收到 `authorization_revoked`。切换账号时，回调清除旧绑定仍排队的授权数据。票据关闭或过期时交付 `end`。
+
+设备会话签发返回 3414 后，`auth_changed` 报告 `reauth_required`，`scopes` 为空。完成启动票据和能力校验后，宿主桥只放行 `MPAuth` 调用和订阅。其他通过这些校验的模块返回 `9011 sdk.account_not_bound`。等待新的设备会话时沿用这一门控，绑定成功后仍有效的启动票据恢复调用。
 
 ### MPFile `[C:file]`
 

@@ -393,8 +393,6 @@ impl ApplicationBindings {
                 container.watches.publish_account(account);
             }
         }
-        drop(state);
-        self.notify_auth_changes();
     }
 
     /// Wakes the auth streams without broadcasting any account or credential data.
@@ -780,10 +778,17 @@ impl MpSdk {
         };
         verify()?;
         let device = self.device_sessions()?;
-        self.set_account_state(AccountState::Binding);
+        let reauth = self.readiness.borrow().account == AccountState::ReauthRequired;
+        if !reauth {
+            self.set_account_state(AccountState::Binding);
+        }
         let mut pending = PendingAccount {
             sdk: self,
-            failed_state: Some(AccountState::Unbound),
+            failed_state: Some(if reauth {
+                AccountState::ReauthRequired
+            } else {
+                AccountState::Unbound
+            }),
         };
         let authenticated = match device.current(host_user_token).await {
             Ok(session) => session,

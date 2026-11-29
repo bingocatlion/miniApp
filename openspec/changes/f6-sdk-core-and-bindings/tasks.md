@@ -135,9 +135,10 @@
   - 进展（2026-11-28）：Rust Foundation 通过五路并发复用、同存储根冲突、跨环境根目录隔离、零 HTTP 请求和零存储写入合同。支持原生独立或宿主注入执行器，构建时配置签名 HTTP 客户端及 Dist/Auth origin，WASM 核心编译通过。存储工厂、模块配置和其余宿主端口还需接入。
 - [x] 4.2 `host_secret` 经 HKDF 派生 `sign_key` 后 `zeroize`；验证内存快照测试中 `host_secret` 原值不可见
   - 证据（2026-11-28）：`should_clear_the_original_host_secret_buffer_after_hkdf` 使用共享签名密钥向量，在释放分配前检查实际原始口令缓冲区的 43 个字节全部为零。解码暂存、派生密钥与错误路径的原始口令均由 `Zeroizing` 持有。
-- [ ] 4.3 实现 `ReadinessVector` 与 `EventKind::Readiness` 推送，`im=Disabled` 返回 9012、`ReauthRequired` 只放行 auth；验证 3 个就绪用例通过
+- [x] 4.3 实现 `ReadinessVector` 与 `EventKind::Readiness` 推送，`im=Disabled` 返回 9012、`ReauthRequired` 只放行 auth；验证 3 个就绪用例通过
   - Rust 已提供就绪快照和账户状态订阅。签名 HTTP 契约验证从 Unbound 到 Binding、成功后的 Authenticated，以及 1206 后回到 Unbound。模块门控与 `EventKind::Readiness` 仍待接入。
-  - Rust `AppSession::subscribe_readiness` 输出 `kind=readiness` 的票据级事件。签名 HTTP 验证 IM 未配置返回 9012，同一绑定的不同票据独立终止。宿主桥接及 `ReauthRequired` 的模块门控验证继续跟踪。
+  - Rust `AppSession::subscribe_readiness` 输出 `kind=readiness` 的票据级事件。签名 HTTP 验证 IM 未配置返回 9012，同一绑定的不同票据独立终止。
+  - 共享宿主桥已验证就绪事件、禁用 IM 及重新认证门控。设备会话返回 3414 时，调用与订阅只放行 `MPAuth`，已有授权流收到 `reauth_required`。重新绑定成功恢复其他模块。 [回归记录](../../../docs/bugfix/BugFix-20261129-sdk-bridge-reauth-readiness.md)
 - [x] 4.4 实现 `bind_app` 单飞、`AppSession{ns, epoch}`、`unbind_app`，1206 → `account=Unbound`；验证并发 5 次只发一次 `oauth.device.session` 与 1206 用例通过（mock 服务端）
   - 五路相同绑定共享签发结果或 1206 拒绝。解绑作废旧句柄和票据。重新启动并绑定后得到新代数。已绑定设备可复用平台账户，交互式登录及用户令牌续期由 4.7 跟踪。
 - [ ] 4.5 实现 `AppNamespace`（kv 前缀、文件目录、IM 域、token 键）与跨实例隔离；验证 SC-02 与 `P-ENV-ISO` 双实例用例通过

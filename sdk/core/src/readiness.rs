@@ -194,6 +194,7 @@ impl MpSdk {
             state.account = account;
             true
         });
+        self.bindings.notify_auth_changes();
         tracing::debug!(?account, "platform account readiness updated");
     }
 }

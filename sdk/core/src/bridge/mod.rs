@@ -21,6 +21,7 @@ use uuid::Uuid;
 
 use crate::{
     mini_updates::launch::{ticket_mismatch, LaunchPolicy},
+    readiness::AccountState,
     AppNamespace, MpSdk, SdkError,
 };
 
@@ -314,6 +315,21 @@ pub struct AuthorizedBridgeCall {
 }
 
 impl MpSdk {
+    /// Allows only the recovery module while the host needs a new device session.
+    fn check_bridge_account(
+        &self,
+        entry: &BridgeEventSpec,
+        request_id: Option<Uuid>,
+    ) -> Result<(), BridgeError> {
+        if entry.module != "MPAuth"
+            && self.readiness.borrow().account == AccountState::ReauthRequired
+        {
+            tracing::debug!(event = entry.name, "host bridge requires reauthentication");
+            return Err(BridgeError::new(Rejection::AccountNotBound, request_id));
+        }
+        Ok(())
+    }
+
     /// Dispatches a qualified host bridge call after verifying launch authority.
     pub fn bridge_invoke(
         self: &Arc<Self>,
@@ -326,6 +342,7 @@ impl MpSdk {
         let request_id = Some(call.request_id);
         let error = |reason| BridgeError::new(reason, request_id);
         let entry = authorize_event(module, Some(event), &call.policy, request_id)?;
+        self.check_bridge_account(entry, request_id)?;
         self.virtual_file_prefix
             .check(entry.name, &call.parameters, &call.policy.namespace)
             .map_err(error)?;
@@ -413,7 +430,9 @@ impl MpSdk {
             .policy_for_digest(&ticket)
             .map_err(|cause| BridgeError::from_sdk(cause, None))?;
         verify_container(&policy.namespace, platform_app_id, None)?;
-        authorize_event(module, None, &policy, None)?.require_handler(None)?;
+        let entry = authorize_event(module, None, &policy, None)?;
+        self.check_bridge_account(entry, None)?;
+        entry.require_handler(None)?;
         let stream =
             subscription_stream(module).map_err(|reason| BridgeError::new(reason, None))?;
         let failure = |cause| BridgeError::from_sdk(cause, None);

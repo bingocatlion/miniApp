@@ -1085,6 +1085,99 @@ async fn should_validate_the_launch_ticket_before_bridge_watch_dispatch() {
     assert_eq!(missing.unwrap_err().error_code(), 1302);
 }
 
+/// A device rejection leaves the ticket usable only for the auth bridge until rebinding.
+#[cfg(feature = "updates")]
+#[tokio::test]
+async fn should_allow_only_auth_bridge_calls_when_device_requires_reauthentication() {
+    use mp_sdk_core::{app_session::BindOptions, readiness::AccountState};
+
+    let fixture = AppBindingFixture::new().await;
+    let ticket = fixture
+        .authorize_for_release(true, &["im"], Some((1, "1.0.0")), None)
+        .await;
+    let invoke = |module, event| {
+        let data = json!({"__mp": {
+            "v": 1, "appId": fixture.app_id, "ticket": ticket, "rid": uuid::Uuid::now_v7()
+        }});
+        fixture
+            .sdk
+            .bridge_invoke(module, event, &data.to_string(), Some(&fixture.app_id))
+    };
+    let bind = || {
+        fixture.sdk.bind_app(
+            &fixture.app_id,
+            BindOptions {
+                launch_ticket: &ticket,
+                host_user_token: Some(fixture.host_user.expose()),
+            },
+        )
+    };
+    let info = || invoke("MPUpdate", "MPUpdate.getLaunchInfo");
+    assert_eq!(info().unwrap()["version_code"], 1);
+
+    tokio::time::timeout(Duration::from_secs(5), async {
+        let auth = invoke("MPAuth", "MPAuth.watch").unwrap();
+        let mut events = fixture
+            .sdk
+            .bridge_subscribe("MPAuth", &ticket, Some(&fixture.app_id))
+            .unwrap();
+        let initial = serde_json::to_value(events.next().await.unwrap()).unwrap();
+        assert_eq!(initial["sub"], auth["sub"]);
+        assert_eq!(initial["payload"]["account_state"], "unbound");
+
+        let ((), rejected) = tokio::join!(
+            fixture.reply_to_binding(
+                "401 Unauthorized",
+                json!({"code":3414, "message":"device session invalid"}),
+            ),
+            bind(),
+        );
+        assert_eq!(rejected.unwrap_err().error_code(), 3414);
+        assert_eq!(
+            fixture.sdk.readiness().account,
+            AccountState::ReauthRequired
+        );
+
+        assert_eq!(info().unwrap_err().error_code(), 9011);
+        let rejected_stream = fixture
+            .sdk
+            .bridge_subscribe("MPUpdate", &ticket, Some(&fixture.app_id))
+            .err()
+            .expect("only the auth stream may attach");
+        assert_eq!(rejected_stream.error_code(), 9011);
+
+        let event = serde_json::to_value(events.next().await.unwrap()).unwrap();
+        assert_eq!(event["sub"], auth["sub"]);
+        assert_eq!(event["payload"]["account_state"], "reauth_required");
+        assert_eq!(event["payload"]["scopes"], json!([]));
+
+        let device = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+        let (rebound, ()) = tokio::join!(
+            biased;
+            bind(),
+            async {
+                assert_eq!(info().unwrap_err().error_code(), 9011);
+                fixture
+                    .reply_to_binding(
+                        "200 OK",
+                        json!({"code": 0, "data": {
+                            "device_session": device.expose(), "expires_in": 86400,
+                            "user_ref": fixture.user_ref,
+                        }}),
+                    )
+                    .await;
+            },
+        );
+        assert_eq!(rebound.unwrap().user_ref().unwrap(), fixture.user_ref);
+        assert_eq!(fixture.sdk.readiness().account, AccountState::Authenticated);
+        let event = serde_json::to_value(events.next().await.unwrap()).unwrap();
+        assert_eq!(event["payload"]["account_state"], "authenticated");
+        assert_eq!(info().unwrap()["version_code"], 1);
+    })
+    .await
+    .expect("the rejected attempt and recovery should finish");
+}
+
 /// Reads the build handshake and release receipt through the actual authorized bridge.
 #[cfg(feature = "updates")]
 #[tokio::test]

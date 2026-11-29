@@ -960,3 +960,8 @@
 
 - 按实际构建选择的 Port 策略验证 BD-04。debug 断言，release 返回不可重试的 `9030 sdk.binding_thread` 并附端口名，两种构建均未进入宿主回调。
 - debug 和 release 各通过 51 项 C ABI 测试，既有工作线程上的成功回调继续通过。F6 3.9 完成，总体进度 26/73。 [线程策略测试](../../sdk/c-abi-core/src/ports.rs)
+
+## 2026-11-29 · F6 4.3 宿主桥就绪与重新认证
+
+- 实际签名 HTTP 返回 3414 后，原授权订阅收到 `reauth_required`，其他模块调用和订阅在重新绑定成功前返回 9011。绑定后恢复同一票据的调用和授权快照。
+- 原生默认 32 项和 IM 33 项通过，包含就绪订阅及禁用 IM 的 9012。Chrome 的 WASM 宿主合同 2 项通过。F6 4.3 完成，总体进度 27/73。 [回归记录](../bugfix/BugFix-20261129-sdk-bridge-reauth-readiness.md)
