@@ -23,6 +23,9 @@ pub(super) enum RevocationCause {
         host_app_id: Uuid,
         device_key_id: Uuid,
     },
+    DeviceLoggedOut {
+        device_key_id: Uuid,
+    },
     HostSessionRevoked {
         host_app_id: Uuid,
         user_id: Uuid,
@@ -37,6 +40,9 @@ impl RevocationCause {
             Self::UserDeleted { user_id } => ("user_deleted", json!({ "user_id": user_id })),
             Self::DeviceRevoked { device_key_id, .. } => {
                 ("device_revoked", json!({ "device_key_id": device_key_id }))
+            }
+            Self::DeviceLoggedOut { device_key_id } => {
+                ("device_logout", json!({ "device_key_id": device_key_id }))
             }
             Self::HostSessionRevoked {
                 host_app_id,
@@ -83,6 +89,10 @@ impl RevocationChain {
                 device_key_id,
             } => {
                 revoke_device(conn, tenant_id, host_app_id, device_key_id, reason, now)?;
+                true
+            }
+            RevocationCause::DeviceLoggedOut { device_key_id } => {
+                revoke_device_sessions(conn, tenant_id, device_key_id, reason, now)?;
                 true
             }
             RevocationCause::HostSessionRevoked {
@@ -176,6 +186,17 @@ fn revoke_device(
         .bind::<SqlUuid, _>(device_key_id)
         .bind::<Timestamptz, _>(now)
         .execute(conn)?;
+    revoke_device_sessions(conn, tenant_id, device_key_id, reason, now)
+}
+
+/// Revokes the device's OAuth families and sessions while retaining its enrollment.
+fn revoke_device_sessions(
+    conn: &mut PgConnection,
+    tenant_id: Uuid,
+    device_key_id: Uuid,
+    reason: &'static str,
+    now: DateTime<Utc>,
+) -> Result<(), RepositoryError> {
     diesel::sql_query(
         "WITH families AS MATERIALIZED (
             SELECT id FROM mp_auth.refresh_family WHERE tenant_id = $1 AND device_key_id = $2

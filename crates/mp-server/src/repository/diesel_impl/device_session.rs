@@ -8,7 +8,12 @@ use diesel::{
 use mp_kernel::ids::{OpaqueToken, TokenPrefix};
 use uuid::Uuid;
 
-use super::{device_key::DeviceScope, host_app::RedactedBind, TenantTx};
+use super::{
+    device_key::DeviceScope,
+    host_app::RedactedBind,
+    revocation::{RevocationCause, RevocationChain},
+    TenantTx,
+};
 use crate::repository::RepositoryError;
 
 /// Device and public key observed by the verified proof of possession.
@@ -103,6 +108,13 @@ pub struct DeviceProofAuthority {
 
 /// PostgreSQL repository for partitioned device sessions.
 pub struct DeviceSessionRepository;
+
+/// Authorization result for a logout by the currently bound native device.
+pub(crate) enum DeviceLogout {
+    Revoked,
+    Inactive,
+    NotNative,
+}
 
 /// One online authorization scope to check within its tenant transaction.
 #[cfg(feature = "im")]
@@ -390,6 +402,62 @@ impl DeviceSessionRepository {
             "platform device session lookup resolved"
         );
         Ok(active)
+    }
+
+    /// Unbinds the current native user and retires that device's credentials atomically.
+    pub(crate) fn logout_native(
+        conn: &mut PgConnection,
+        binding: DeviceSessionBinding,
+        digest: &[u8; 32],
+        now: DateTime<Utc>,
+    ) -> Result<DeviceLogout, RepositoryError> {
+        let Some(user_id) = binding
+            .user_id
+            .filter(|_| binding.host_session_id.is_none())
+        else {
+            return Ok(DeviceLogout::NotNative);
+        };
+        TenantTx::run(conn, binding.tenant_id, |conn| {
+            let device = diesel::sql_query(
+                "SELECT d.user_id FROM mp_auth.device_key d
+                 JOIN mp_identity.host_app h ON h.tenant_id = d.tenant_id AND h.id = d.host_app_id
+                 JOIN mp_auth.mp_user u ON u.tenant_id = d.tenant_id AND u.id = d.user_id
+                 WHERE d.tenant_id = $1 AND d.host_app_id = $2 AND d.id = $3 AND d.user_id = $4
+                   AND d.state = 'active' AND d.bound_host_session_id IS NULL
+                   AND h.user_source = 'native' AND u.source = 'native'
+                 FOR NO KEY UPDATE OF d",
+            )
+            .bind::<SqlUuid, _>(binding.tenant_id)
+            .bind::<SqlUuid, _>(binding.host_app_id)
+            .bind::<SqlUuid, _>(binding.device_key_id)
+            .bind::<SqlUuid, _>(user_id)
+            .get_result::<IssuedBinding>(conn)
+            .optional()?;
+            if Self::lookup_digest(conn, digest, now)? != Some(binding) {
+                return Ok(DeviceLogout::Inactive);
+            }
+            if device.is_none() {
+                return Ok(DeviceLogout::NotNative);
+            }
+            diesel::sql_query(
+                "UPDATE mp_auth.device_key SET user_id = NULL, bound_host_session_id = NULL
+                 WHERE tenant_id = $1 AND host_app_id = $2 AND id = $3 AND user_id = $4",
+            )
+            .bind::<SqlUuid, _>(binding.tenant_id)
+            .bind::<SqlUuid, _>(binding.host_app_id)
+            .bind::<SqlUuid, _>(binding.device_key_id)
+            .bind::<SqlUuid, _>(user_id)
+            .execute(conn)?;
+            RevocationChain::execute(
+                conn,
+                binding.tenant_id,
+                RevocationCause::DeviceLoggedOut {
+                    device_key_id: binding.device_key_id,
+                },
+                now,
+            )?;
+            Ok(DeviceLogout::Revoked)
+        })
     }
 
     /// Rechecks the device session and reserves the credentials inside the caller's transaction.

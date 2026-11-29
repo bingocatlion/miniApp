@@ -1053,3 +1053,8 @@
 
 - 节点发现读取 `help.getDcOptions` 和回退 `help.getConfig`，复用账号与同步使用的异步 RPC 传输。协议传输管理请求回执，平台适配器解析节点配置。已有群组模块导出兼容调用路径。
 - 原生 IM 库测试 1,109 项通过，7 项沿用默认忽略标记。原生 FFI 和 WASM Host 编译通过。Host 和 WASM 非 IM 依赖树均无 `mp-im-protocol`。F6 2.6 完成，总体进度 36/73。 [迁移结构](../detailed-design/migration/sdk-fork-plan.md)
+
+## 2026-11-29 · F6 4.9 Native 登出
+
+- Native SDK 模式在本地清除设备会话、应用凭据和启动票据后，调用 Auth 登出。Auth 只撤销当前原生设备的会话和 OAuth 族，另一设备、公钥与清单令牌保留。
+- 受限 PG17 设备会话和设备公钥合同各 3 项通过。SDK 绑定会话 37 项与 Foundation 合同 4 项通过。生成的 Swift、Kotlin JVM 示例与 Web Host 均通过编译。F6 4.9 完成，总体进度 37/73。Native 注册和登录端口由 F6 4.7 跟踪。 [登出回归](../bugfix/BugFix-20261129-native-device-logout.md)

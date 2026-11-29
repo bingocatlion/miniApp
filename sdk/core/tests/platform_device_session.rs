@@ -390,12 +390,17 @@ impl AppBindingFixture {
 
     /// Check the enrollment proof and respond with the requested Auth outcome.
     async fn reply_to_binding(&self, status: &str, response: Value) {
-        self.reply_to_host_binding(self.host_user.expose(), status, response)
+        self.reply_to_host_binding(Some(self.host_user.expose()), status, response)
             .await;
     }
 
     /// Checks that the device signed a fresh challenge for the supplied host account token.
-    async fn reply_to_host_binding(&self, host_user_token: &str, status: &str, response: Value) {
+    async fn reply_to_host_binding(
+        &self,
+        host_user_token: Option<&str>,
+        status: &str,
+        response: Value,
+    ) {
         let raw = [22; 32];
         let challenge = URL_SAFE_NO_PAD.encode(raw);
         let request = exchange(
@@ -418,7 +423,7 @@ impl AppBindingFixture {
         .await;
         assert_eq!(request.body["device_key_ref"], self.device_ref);
         assert_eq!(request.body["challenge"], challenge);
-        assert!(request.body["host_user_token"] == host_user_token);
+        assert!(request.body["host_user_token"].as_str() == host_user_token);
         let mut message = raw.to_vec();
         message.extend_from_slice(b"https://127.0.0.1");
         let signature = URL_SAFE_NO_PAD
@@ -486,7 +491,7 @@ async fn should_refresh_the_mapped_host_account_without_rebinding_its_apps() {
             refresh(),
             refresh(),
             fixture.reply_to_host_binding(
-                rotated.expose(),
+                Some(rotated.expose()),
                 "200 OK",
                 json!({"code": 0, "data": {
                     "device_session": rotated_session.expose(), "expires_in": 86400,
@@ -552,7 +557,7 @@ async fn should_revoke_existing_launches_when_a_refresh_changes_the_host_account
                 .sdk
                 .update_host_user_token(replacement.expose().to_owned()),
             fixture.reply_to_host_binding(
-                replacement.expose(),
+                Some(replacement.expose()),
                 "401 Unauthorized",
                 json!({"code": 3414, "message": "host token rejected"}),
             ),
@@ -573,7 +578,7 @@ async fn should_revoke_existing_launches_when_a_refresh_changes_the_host_account
                 .sdk
                 .update_host_user_token(replacement.expose().to_owned()),
             fixture.reply_to_host_binding(
-                replacement.expose(),
+                Some(replacement.expose()),
                 "200 OK",
                 json!({"code": 0, "data": {
                     "device_session": replacement_session.expose(), "expires_in": 86400,
@@ -591,6 +596,63 @@ async fn should_revoke_existing_launches_when_a_refresh_changes_the_host_account
         .verify_launch_ticket(&ticket, &fixture.app_id)
         .is_err());
     assert_eq!(fixture.sdk.readiness().account, AccountState::Unbound);
+}
+
+/// Native logout uses the last device credential after clearing all local app authority.
+#[cfg(feature = "updates")]
+#[tokio::test]
+async fn should_send_native_logout_to_auth_even_when_it_rejects_the_request() {
+    use mp_sdk_core::{app_session::BindOptions, readiness::AccountState, HostIdentity};
+
+    for (status, code) in [("200 OK", 0), ("503 Service Unavailable", 1003)] {
+        let fixture =
+            AppBindingFixture::with_builder(|builder| builder.identity(HostIdentity::Native)).await;
+        let ticket = fixture.authorize_with_capabilities(true, &[]).await;
+        let device = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+        let ((), bound) = tokio::time::timeout(Duration::from_secs(5), async {
+            tokio::join!(
+                fixture.reply_to_host_binding(
+                    None,
+                    "200 OK",
+                    json!({"code":0,"data":{
+                        "device_session": device.expose(), "expires_in": 86400,
+                        "user_ref": fixture.user_ref,
+                    }})
+                ),
+                fixture.sdk.bind_app(
+                    &fixture.app_id,
+                    BindOptions {
+                        launch_ticket: &ticket,
+                        host_user_token: None,
+                    }
+                ),
+            )
+        })
+        .await
+        .unwrap();
+        let bound = bound.unwrap();
+        let (result, ()) = tokio::time::timeout(Duration::from_secs(5), async {
+            tokio::join!(fixture.sdk.on_host_logout(), async {
+                let (mut stream, headers, bytes) =
+                    read_request(&fixture.server, "/oauth2/session:logout").await;
+                assert!(headers["authorization"] == format!("Device {}", device.expose()));
+                assert_eq!(serde_json::from_slice::<Value>(&bytes).unwrap(), json!({}));
+                assert_eq!(fixture.sdk.readiness().account, AccountState::Unbound);
+                assert!(bound.user_ref().is_err());
+                assert!(fixture
+                    .sdk
+                    .verify_launch_ticket(&ticket, &fixture.app_id)
+                    .is_err());
+                reply(&mut stream, status, json!({"code": code, "data": {}})).await;
+            })
+        })
+        .await
+        .unwrap();
+        assert_eq!(
+            result.err().map(|error| error.error_code()),
+            (code != 0).then_some(code)
+        );
+    }
 }
 
 /// A host can record a distribution event while the platform origin is unreachable.
@@ -1421,7 +1483,7 @@ async fn should_allow_only_auth_bridge_calls_when_device_requires_reauthenticati
                 assert_eq!(info().unwrap_err().error_code(), 9011);
                 fixture
                     .reply_to_host_binding(
-                        rotated.expose(),
+                        Some(rotated.expose()),
                         "200 OK",
                         json!({"code": 0, "data": {
                             "device_session": device.expose(), "expires_in": 86400,

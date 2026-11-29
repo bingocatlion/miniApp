@@ -8,8 +8,8 @@ use std::{
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use mp_contract::{
-    MethodSpec, OauthAuthorize, OauthAuthorizeRequest, OauthAuthorizeResponse, OauthTokenDevice,
-    OauthTokenDeviceRequest, OauthTokenDeviceResponse,
+    MethodSpec, OauthAuthorize, OauthAuthorizeRequest, OauthAuthorizeResponse, OauthSessionLogout,
+    OauthTokenDevice, OauthTokenDeviceRequest, OauthTokenDeviceResponse,
 };
 use mp_kernel::ids::{OpaqueToken, TokenPrefix};
 use rand::{rngs::OsRng, RngCore};
@@ -324,6 +324,23 @@ fn encode_form(form: &OauthTokenDeviceRequest) -> Zeroizing<Vec<u8>> {
         }
     }
     Zeroizing::new(body.finish().into_bytes())
+}
+
+/// Retires the native account's server-side device family using its captured session.
+pub(crate) async fn logout_native(sdk: &MpSdk, device: &DeviceSession) -> SdkResult<()> {
+    let (status, body) = post(
+        sdk,
+        device,
+        OauthSessionLogout::PATH,
+        "application/json",
+        Zeroizing::new(b"{}".to_vec()),
+    )
+    .await?;
+    let reply: AuthError = decode(status, &body)?;
+    if reply.code != 0 {
+        return Err(auth_rejected(reply.code));
+    }
+    Ok(())
 }
 
 /// Makes a device-authenticated request only to the configured Auth origin.

@@ -74,6 +74,9 @@ interface MpSdkBuilder {
     [Throws=SdkError]
     constructor(MpConfig config, PlatformDeviceSigner signer);
 
+    [Name=for_native_account, Throws=SdkError]
+    constructor(MpConfig config, PlatformDeviceSigner signer);
+
     [Async, Throws=SdkError]
     MpSdk build();
 };

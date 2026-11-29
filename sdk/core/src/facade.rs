@@ -42,6 +42,17 @@ pub struct MpConfig {
     pub storage_root: PathBuf,
 }
 
+/// Account authority configured by the trusted host.
+#[cfg(feature = "updates")]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum HostIdentity {
+    /// The host owns its account session and revokes it on its server.
+    #[default]
+    Mapped,
+    /// The platform owns the device's signed-in account.
+    Native,
+}
+
 /// Platform SDK instance.
 pub struct MpSdk {
     host_key: String,
@@ -52,6 +63,8 @@ pub struct MpSdk {
     storage_root: PathBuf,
     sign_key: Zeroizing<[u8; 32]>,
     device: Option<DeviceSessionProvider>,
+    #[cfg(feature = "updates")]
+    pub(crate) identity: HostIdentity,
     #[cfg(all(feature = "im", feature = "updates"))]
     pub(crate) app_im: Option<Arc<crate::im::app_runtime::AppImConfig>>,
     #[cfg(feature = "updates")]
@@ -365,6 +378,8 @@ pub struct MpSdkBuilder {
     auth_issuer: Option<String>,
     device: Option<DeviceConfig>,
     #[cfg(feature = "updates")]
+    identity: HostIdentity,
+    #[cfg(feature = "updates")]
     virtual_file_prefix: String,
     #[cfg(all(feature = "im", feature = "updates"))]
     app_im: Option<Arc<crate::im::app_runtime::AppImConfig>>,
@@ -385,6 +400,8 @@ impl MpSdkBuilder {
             config,
             auth_issuer: None,
             device: None,
+            #[cfg(feature = "updates")]
+            identity: HostIdentity::default(),
             #[cfg(feature = "updates")]
             virtual_file_prefix: "difile://".into(),
             #[cfg(all(feature = "im", feature = "updates"))]
@@ -407,6 +424,13 @@ impl MpSdkBuilder {
     /// Configure the trusted origin of the platform Auth service.
     pub fn auth_issuer(mut self, issuer: impl Into<String>) -> Self {
         self.auth_issuer = Some(issuer.into());
+        self
+    }
+
+    /// Selects the account mode registered for this host.
+    #[cfg(feature = "updates")]
+    pub fn identity(mut self, identity: HostIdentity) -> Self {
+        self.identity = identity;
         self
     }
 
@@ -496,9 +520,14 @@ impl MpSdkBuilder {
             let same_prefix = virtual_file_prefix == instance.virtual_file_prefix;
             #[cfg(not(feature = "updates"))]
             let same_prefix = true;
+            #[cfg(feature = "updates")]
+            let same_identity = self.identity == instance.identity;
+            #[cfg(not(feature = "updates"))]
+            let same_identity = true;
             if same_runtime
                 && same_im
                 && same_prefix
+                && same_identity
                 && host_key == instance.host_key
                 && &base_url == instance.base_url()
                 && issuer.as_ref().unwrap_or(&base_url) == instance.auth_issuer()
@@ -535,6 +564,8 @@ impl MpSdkBuilder {
             device: device.map(|(metadata, signer)| {
                 DeviceSessionProvider::configured(weak.clone(), metadata, signer)
             }),
+            #[cfg(feature = "updates")]
+            identity: self.identity,
             #[cfg(all(feature = "im", feature = "updates"))]
             app_im: self.app_im,
             #[cfg(feature = "updates")]

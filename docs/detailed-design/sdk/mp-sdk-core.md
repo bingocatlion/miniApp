@@ -248,6 +248,8 @@ sdk.update_host_user_token(refreshed_mapped_token).await?;
 sdk.on_host_logout().await?;
 ```
 
+使用平台原生账号的宿主在 Rust 构建时选择 `.identity(HostIdentity::Native)`，在 Kotlin 和 Swift 使用 `MpSdkBuilder.forNativeAccount`，在 Web 设置 `nativeAccount: true`。此模式绑定已登录设备时省略 `host_user_token`。登出先清除当前实例的应用凭据、设备会话和票据，再使用退出前的设备会话调用 `oauth.session.logout`。Auth 返回失败时，SDK 保持本地退出并将错误返回给宿主。
+
 `AppSession` 是每个 appId 的句柄，所有模块 facade 从它派生，天然带 namespace：
 
 ```rust

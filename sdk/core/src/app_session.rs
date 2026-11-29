@@ -12,7 +12,7 @@ use tokio::sync::{watch, Mutex as AsyncMutex};
 use crate::{
     mini_updates::launch::ticket_mismatch,
     readiness::{AccountState, ReadinessVector},
-    AppNamespace, MpSdk, SdkError, SdkResult,
+    AppNamespace, HostIdentity, MpSdk, SdkError, SdkResult,
 };
 
 /// Authority supplied by the host when binding an admitted mini-app.
@@ -848,6 +848,11 @@ impl MpSdk {
         self.ensure_open()?;
         let namespace = AppNamespace::new(app_id)?;
         self.verify_launch_ticket(options.launch_ticket, app_id)?;
+        if self.identity == HostIdentity::Native && options.host_user_token.is_some() {
+            return Err(SdkError::ConfigurationError(
+                "native account does not accept a mapped host token".into(),
+            ));
+        }
         let ticket = OpaqueToken::presented_hash(TokenPrefix::LaunchTicket, options.launch_ticket)
             .ok_or_else(ticket_mismatch)?;
         let host_user = options
@@ -937,6 +942,11 @@ impl MpSdk {
         let token = zeroize::Zeroizing::new(token);
         let _turn = self.bindings.device_gate.lock().await;
         self.ensure_open()?;
+        if self.identity == HostIdentity::Native {
+            return Err(SdkError::ConfigurationError(
+                "native account does not accept a mapped host token".into(),
+            ));
+        }
         if !matches!(
             self.readiness.borrow().account,
             AccountState::Authenticated | AccountState::ReauthRequired
@@ -983,13 +993,18 @@ impl MpSdk {
         self.set_account_state(AccountState::Unbound);
         self.tickets.revoke_all()?;
         drop(launches);
+        let Some(device) = device else {
+            return Ok(());
+        };
         #[cfg(feature = "im")]
-        if let Some(device) = device {
-            crate::im::app_runtime::unregister_device_on_host_logout(self, device).await?;
-        }
+        let push_result =
+            crate::im::app_runtime::unregister_device_on_host_logout(self, device.clone()).await;
         #[cfg(not(feature = "im"))]
-        drop(device);
-        Ok(())
+        let push_result = Ok(());
+        if self.identity == HostIdentity::Native && device.user_ref().is_some() {
+            crate::app_token::logout_native(self, &device).await?;
+        }
+        push_result
     }
 
     /// Close this application's binding and optionally clear its local file directory.

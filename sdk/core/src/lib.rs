@@ -174,6 +174,8 @@ pub use conversations::{
 #[cfg(feature = "im")]
 pub use dialog_id::{DialogId, PeerType as DialogPeerType};
 pub use error::{SdkError, SdkResult};
+#[cfg(feature = "updates")]
+pub use facade::HostIdentity;
 pub use facade::{MpConfig, MpSdk, MpSdkBuilder};
 pub use file::{FileClient, FileManager, FileSendRecord, ProgressCallback, ProgressHandler};
 #[cfg(not(target_arch = "wasm32"))]

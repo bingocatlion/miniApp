@@ -29,6 +29,7 @@ export interface HostConfiguration {
     authIssuer?: string;
     storageRoot: string;
     deviceId: string;
+    nativeAccount?: boolean;
     virtualFilePrefix?: string;
     im?: { wireAppRef: string; noisePrivateKey: Uint8Array | number[] };
 }
@@ -68,6 +69,8 @@ struct HostConfig {
     auth_issuer: Option<String>,
     storage_root: String,
     device_id: String,
+    #[serde(default)]
+    native_account: bool,
     virtual_file_prefix: Option<String>,
     im: Option<ImConfig>,
 }
@@ -176,6 +179,9 @@ impl MpSdk {
             callback: SendWrapper::new(callback),
         });
         let mut builder = MpSdkBuilder::new(config).device(&input.device_id, "web", signer);
+        if input.native_account {
+            builder = builder.identity(mp_sdk_core::HostIdentity::Native);
+        }
         if let Some(issuer) = input.auth_issuer {
             builder = builder.auth_issuer(issuer);
         }

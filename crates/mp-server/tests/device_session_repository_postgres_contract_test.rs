@@ -140,6 +140,151 @@ async fn should_return_3414_when_session_expired_by_1s() {
     assert_eq!(expired["code"], 3414);
 }
 
+/// Retires a native device's session family and preserves its registration.
+#[actix_web::test]
+async fn should_log_out_only_the_native_device_and_keep_its_enrollment() {
+    use std::{collections::BTreeSet, sync::Arc};
+
+    use actix_web::{test, web, App};
+    use diesel::r2d2::{ConnectionManager, Pool};
+    use mp_server::{
+        roles::Surface, surfaces, surfaces::device_session::DeviceSessionVerifier,
+        worker::SystemClock,
+    };
+    use serde_json::{json, Value};
+
+    let url = pg_test_db::fresh_database_url("native_device_logout");
+    let mut owner = PgConnection::establish(&url).unwrap();
+    let tenant = Uuid::now_v7();
+    let host = Uuid::now_v7();
+    let mapped_host = Uuid::now_v7();
+    let user = Uuid::now_v7();
+    let mapped_user = Uuid::now_v7();
+    let mapped_host_session = Uuid::now_v7();
+    let first = Uuid::now_v7();
+    let second = Uuid::now_v7();
+    let mapped_device = Uuid::now_v7();
+    let first_family = Uuid::now_v7();
+    let second_family = Uuid::now_v7();
+    let role = format!("native_device_logout_{}", Uuid::new_v4().simple());
+    owner.batch_execute(&format!(
+        "CREATE ROLE {role} LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD 'local_logout_fixture';
+         GRANT mp_auth_app TO {role};
+         INSERT INTO public.tenants (id,name,domain)
+           VALUES ('{tenant}','Native logout','native-logout.example');
+         INSERT INTO mp_identity.host_app (id,tenant_id,host_ref,name,platforms,user_source)
+           VALUES ('{host}','{tenant}','native-logout','Native',ARRAY['web'],'native'),
+                  ('{mapped_host}','{tenant}','mapped-logout','Mapped',ARRAY['web'],'host');
+         INSERT INTO mp_auth.mp_user (id,tenant_id,user_ref,source,host_app_id,host_user_id)
+           VALUES ('{user}','{tenant}','native-logout-user','native',NULL,NULL),
+                  ('{mapped_user}','{tenant}','mapped-logout-user','host','{mapped_host}','host-user');
+         INSERT INTO mp_dist.host_session (id,tenant_id,host_app_id,user_id,host_user_id,token_hash,expires_at)
+           VALUES ('{mapped_host_session}','{tenant}','{mapped_host}','{mapped_user}','host-user',
+                   decode(repeat('12',32),'hex'),now()+interval '1 day');
+         INSERT INTO mp_auth.device_key
+            (id,tenant_id,host_app_id,user_id,bound_host_session_id,device_hash,public_key)
+           VALUES ('{first}','{tenant}','{host}','{user}',NULL,decode(repeat('01',32),'hex'),decode(repeat('02',32),'hex')),
+                  ('{second}','{tenant}','{host}','{user}',NULL,decode(repeat('02',32),'hex'),decode(repeat('02',32),'hex')),
+                  ('{mapped_device}','{tenant}','{mapped_host}','{mapped_user}','{mapped_host_session}',
+                   decode(repeat('03',32),'hex'),decode(repeat('02',32),'hex'));
+         INSERT INTO mp_auth.refresh_family (id,tenant_id,user_id,client_id,device_key_id,absolute_expires_at)
+           VALUES ('{first_family}','{tenant}','{user}','logout.sdk','{first}',now()+interval '1 day'),
+                  ('{second_family}','{tenant}','{user}','logout.sdk','{second}',now()+interval '1 day');
+         INSERT INTO mp_auth.access_token (token_hash,tenant_id,kind,user_id,client_id,scopes,refresh_family_id,expires_at)
+           VALUES (decode(repeat('10',32),'hex'),'{tenant}','user','{user}','logout.sdk',ARRAY['openid'],'{first_family}',now()+interval '15 minutes'),
+                  (decode(repeat('11',32),'hex'),'{tenant}','user','{user}','logout.sdk',ARRAY['openid'],'{second_family}',now()+interval '15 minutes');
+         INSERT INTO mp_dist.manifest_token (token_hash,tenant_id,host_app_id,device_key_id,expires_at)
+           VALUES (decode(repeat('13',32),'hex'),'{tenant}','{host}','{first}',now()+interval '1 day');"
+    )).unwrap();
+    let now = Utc.timestamp_micros(Utc::now().timestamp_micros()).unwrap();
+    let mut issue = |host_app_id, device_key_id, host_session_id| {
+        DeviceSessionRepository::issue(
+            &mut owner,
+            DeviceScope {
+                tenant_id: tenant,
+                host_app_id,
+            },
+            DeviceSessionProof {
+                device_key_id,
+                public_key: &[2; 32],
+                host_session_id,
+            },
+            now,
+        )
+        .unwrap()
+    };
+    let first_session = issue(host, first, None);
+    let sibling_session = issue(host, first, None);
+    let second_session = issue(host, second, None);
+    let mapped_session = issue(mapped_host, mapped_device, Some(mapped_host_session));
+    let mut restricted = reqwest::Url::parse(&url).unwrap();
+    restricted.set_username(&role).unwrap();
+    restricted
+        .set_password(Some("local_logout_fixture"))
+        .unwrap();
+    let pool = Pool::builder()
+        .max_size(2)
+        .build(ConnectionManager::new(restricted.as_str()))
+        .unwrap();
+    let app = test::init_service(
+        App::new()
+            .app_data(web::Data::new(DeviceSessionVerifier::new(
+                pool,
+                Arc::new(SystemClock),
+            )))
+            .configure(|cfg| {
+                surfaces::configure(
+                    cfg,
+                    &BTreeSet::from([Surface::OAuth]),
+                    &surfaces::SurfaceChains::offline(),
+                    surfaces::mount_all,
+                )
+            }),
+    )
+    .await;
+    let request = |token: &OpaqueToken| {
+        test::TestRequest::post()
+            .uri("/oauth2/session:logout")
+            .insert_header(("Authorization", format!("Device {}", token.expose())))
+            .set_json(json!({}))
+            .to_request()
+    };
+    let denied = test::call_service(&app, request(&mapped_session.token)).await;
+    assert_eq!(denied.status().as_u16(), 403);
+    let response = test::call_service(&app, request(&first_session.token)).await;
+    assert_eq!(response.status().as_u16(), 200);
+    let body: Value = test::read_body_json(response).await;
+    assert_eq!(body["code"], 0);
+    for expired in [&first_session, &sibling_session] {
+        assert!(
+            DeviceSessionRepository::lookup(&mut owner, expired.token.expose(), now)
+                .unwrap()
+                .is_none()
+        );
+    }
+    for active in [&second_session, &mapped_session] {
+        assert!(
+            DeviceSessionRepository::lookup(&mut owner, active.token.expose(), now)
+                .unwrap()
+                .is_some()
+        );
+    }
+    let replay = test::call_service(&app, request(&first_session.token)).await;
+    assert_eq!(replay.status().as_u16(), 401);
+    let changed = diesel::sql_query(format!(
+        "SELECT EXISTS (SELECT 1 FROM mp_auth.device_key WHERE id = '{first}'
+          AND user_id IS NULL AND state = 'active' AND public_key = decode(repeat('02',32),'hex'))
+         AND EXISTS (SELECT 1 FROM mp_auth.device_key WHERE id = '{second}' AND user_id = '{user}')
+         AND EXISTS (SELECT 1 FROM mp_auth.refresh_family WHERE id = '{first_family}' AND state = 'revoked')
+         AND EXISTS (SELECT 1 FROM mp_auth.refresh_family WHERE id = '{second_family}' AND state = 'active')
+         AND EXISTS (SELECT 1 FROM mp_auth.access_token WHERE refresh_family_id = '{first_family}' AND revoked_at IS NOT NULL)
+         AND EXISTS (SELECT 1 FROM mp_auth.access_token WHERE refresh_family_id = '{second_family}' AND revoked_at IS NULL)
+         AND EXISTS (SELECT 1 FROM mp_dist.manifest_token WHERE device_key_id = '{first}' AND revoked_at IS NULL)
+         AND (SELECT count(*) FROM mp_auth.revocation_job WHERE tenant_id = '{tenant}' AND state = 'done') = 1 AS ok"
+    )).get_result::<Check>(&mut owner).unwrap();
+    assert!(changed.ok);
+}
+
 /// Verifies hash-only storage, host isolation, expiry and live device revocation.
 #[test]
 fn should_issue_hash_only_daily_device_sessions_and_reject_revoked_devices() {

@@ -11,7 +11,8 @@ use chrono::SecondsFormat;
 use futures_util::future::LocalBoxFuture;
 use mp_contract::{
     server::{mount_scoped_resource, Handle},
-    OauthSessionMe, OauthSessionMeRequest, OauthSessionMeResponse,
+    OauthSessionLogout, OauthSessionLogoutRequest, OauthSessionLogoutResponse, OauthSessionMe,
+    OauthSessionMeRequest, OauthSessionMeResponse,
 };
 use mp_kernel::ids::{OpaqueToken, PublicIdKind, TokenPrefix};
 use serde_json::json;
@@ -20,7 +21,9 @@ use crate::{
     db::DbPool,
     errors::{ErrorCode, JsonApiError},
     repository::{
-        diesel_impl::device_session::{DeviceSessionBinding, DeviceSessionRepository},
+        diesel_impl::device_session::{
+            DeviceLogout, DeviceSessionBinding, DeviceSessionRepository,
+        },
         RepositoryError,
     },
     worker::Clock,
@@ -117,9 +120,16 @@ async fn resolve_binding(
     .ok_or(ErrorCode::OAuthTokenRevoked)
 }
 
-/// Mounts session inspection using the generated OAuth catalog entry.
+/// Mounts session inspection and native logout using the generated OAuth catalog entries.
 pub fn mount(cfg: &mut web::ServiceConfig, prefix: &str) {
     mount_scoped_resource::<OauthSessionMe, _, _, _>(
+        cfg,
+        prefix,
+        SessionEndpoint,
+        Envelope,
+        |resource| resource.wrap(DefaultHeaders::new().add((CACHE_CONTROL, "no-store"))),
+    );
+    mount_scoped_resource::<OauthSessionLogout, _, _, _>(
         cfg,
         prefix,
         SessionEndpoint,
@@ -141,21 +151,84 @@ impl Handle<OauthSessionMe> for SessionEndpoint {
         path: Vec<String>,
         body: OauthSessionMeRequest,
     ) -> Result<OauthSessionMeResponse, Self::Error> {
-        let verifier = request
-            .app_data::<web::Data<DeviceSessionVerifier>>()
-            .cloned()
-            .ok_or_else(|| {
-                let kind = CredentialKind::DeviceSession;
-                let error = if kind.is_present(&request) {
-                    dependency_failure("runtime")
-                } else {
-                    kind.missing_code()
-                };
-                JsonApiError::new(error)
-            })?;
+        let verifier = verifier(&request)?;
         WithCredential::new(ReadSession, verifier.into_inner())
             .handle(request, path, body)
             .await
+    }
+}
+
+impl Handle<OauthSessionLogout> for SessionEndpoint {
+    type Error = JsonApiError;
+
+    /// Applies the device credential guard before attempting native logout.
+    async fn handle(
+        &self,
+        request: HttpRequest,
+        path: Vec<String>,
+        body: OauthSessionLogoutRequest,
+    ) -> Result<OauthSessionLogoutResponse, Self::Error> {
+        let verifier = verifier(&request)?;
+        let (pool, clock) = verifier.authority();
+        WithCredential::new(LogoutSession { pool, clock }, verifier.into_inner())
+            .handle(request, path, body)
+            .await
+    }
+}
+
+/// Uses the Auth process's configured device authority or a stable failure envelope.
+fn verifier(request: &HttpRequest) -> Result<web::Data<DeviceSessionVerifier>, JsonApiError> {
+    request
+        .app_data::<web::Data<DeviceSessionVerifier>>()
+        .cloned()
+        .ok_or_else(|| {
+            let kind = CredentialKind::DeviceSession;
+            let error = if kind.is_present(request) {
+                dependency_failure("runtime")
+            } else {
+                kind.missing_code()
+            };
+            JsonApiError::new(error)
+        })
+}
+
+#[derive(Clone)]
+struct LogoutSession {
+    pool: DbPool,
+    clock: Arc<dyn Clock>,
+}
+
+impl Handle<OauthSessionLogout> for LogoutSession {
+    type Error = JsonApiError;
+
+    /// Revokes the credential family of the verified native device.
+    async fn handle(
+        &self,
+        request: HttpRequest,
+        _path: Vec<String>,
+        _body: OauthSessionLogoutRequest,
+    ) -> Result<OauthSessionLogoutResponse, Self::Error> {
+        let inactive = || JsonApiError::new(ErrorCode::OAuthTokenRevoked);
+        let binding = request
+            .extensions()
+            .get::<DeviceSessionBinding>()
+            .copied()
+            .ok_or_else(inactive)?;
+        let digest = session_digest(&request).ok_or_else(inactive)?;
+        let pool = self.pool.clone();
+        let now = self.clock.now();
+        let outcome = web::block(move || {
+            let mut connection = pool.get()?;
+            DeviceSessionRepository::logout_native(&mut connection, binding, &digest, now)
+        })
+        .await
+        .map_err(|_| JsonApiError::new(dependency_failure("logout task")))?
+        .map_err(|_: RepositoryError| JsonApiError::new(dependency_failure("logout database")))?;
+        match outcome {
+            DeviceLogout::Revoked => Ok(json!({})),
+            DeviceLogout::Inactive => Err(inactive()),
+            DeviceLogout::NotNative => Err(JsonApiError::new(ErrorCode::PermissionDenied)),
+        }
     }
 }
 

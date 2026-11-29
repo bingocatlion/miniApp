@@ -80,6 +80,7 @@ impl DeviceSigner for NativeDeviceSigner {
 pub struct MpSdkBuilder {
     foundation: tokio::sync::Mutex<HostFoundation>,
     auth_issuer: Option<String>,
+    identity: mp_sdk_core::HostIdentity,
     device_id: String,
     platform: String,
     signer: Arc<NativeDeviceSigner>,
@@ -120,6 +121,7 @@ impl MpSdkBuilder {
                 storage_root: config.storage_root.into(),
             })),
             auth_issuer: config.auth_issuer,
+            identity: mp_sdk_core::HostIdentity::Mapped,
             device_id: config.device_id,
             platform: config.platform,
             signer: Arc::new(NativeDeviceSigner {
@@ -130,6 +132,16 @@ impl MpSdkBuilder {
             im,
             runtime: InstanceRuntime::default(),
         })
+    }
+
+    /// Builds a host whose account session is issued and revoked by the platform.
+    pub fn for_native_account(
+        config: MpConfig,
+        signer: Arc<dyn PlatformDeviceSigner>,
+    ) -> FfiResult<Self> {
+        let mut builder = Self::new(config, signer)?;
+        builder.identity = mp_sdk_core::HostIdentity::Native;
+        Ok(builder)
     }
 
     /// Initializes without contacting the platform and preserves core instance reuse.
@@ -151,7 +163,8 @@ impl MpSdkBuilder {
             base_url: config.base_url.clone(),
             storage_root: config.storage_root.clone(),
         })
-        .device(&self.device_id, &self.platform, self.signer.clone());
+        .device(&self.device_id, &self.platform, self.signer.clone())
+        .identity(self.identity);
         if let Some(issuer) = &self.auth_issuer {
             builder = builder.auth_issuer(issuer);
         }
