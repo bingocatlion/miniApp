@@ -27,6 +27,8 @@ use im_protocol::wire2::{
 #[path = "../support/fixture_proxy.rs"]
 mod fixture_proxy;
 
+#[cfg(feature = "redis-cache")]
+use mp_im::cluster::{ClusterNodeInfo, RedisClusterRegistry, SharedClusterRegistry};
 use mp_im::envelope::rpc::PgPool;
 #[cfg(feature = "redis-cache")]
 use mp_im::protocol::websocket::gateway::RedisEnvelopeRelay;
@@ -420,6 +422,13 @@ async fn exercise_delivery(use_redis: bool) {
             .or_else(|_| std::env::var("REDIS_URL"))
             .expect("Redis fixture for standalone gateway");
         let mut url = url::Url::parse(&url).expect("valid Redis fixture URI");
+        let keys = CacheKeyspace::new("test", Some(&format!("mp:standalone:{tenant}:"))).unwrap();
+        let registry_key = keys.key("mp:im:cluster").unwrap();
+        let registry: SharedClusterRegistry = Arc::new(
+            RedisClusterRegistry::new(url.as_str(), registry_key.as_str(), 0x52, "left".into(), 2)
+                .unwrap(),
+        );
+        registry.register_node(ClusterNodeInfo::new(0x53, "right".into()));
         let upstream =
             tokio::net::lookup_host((url.host_str().unwrap(), url.port().unwrap_or(6379)))
                 .await
@@ -429,9 +438,11 @@ async fn exercise_delivery(use_redis: bool) {
         let proxy = fixture_proxy::FixtureProxy::start(upstream).await;
         url.set_host(Some("127.0.0.1")).unwrap();
         url.set_port(Some(proxy.address.port())).unwrap();
-        let keys = CacheKeyspace::new("test", Some(&format!("mp:standalone:{tenant}:"))).unwrap();
         let cache = CacheClient::open(url.as_str(), keys).unwrap();
-        (DeliveryFixture::Redis(cache), Some((proxy, upstream)))
+        (
+            DeliveryFixture::Redis(cache),
+            Some((proxy, upstream, registry)),
+        )
     } else {
         (delivery, None)
     };
@@ -536,6 +547,14 @@ async fn exercise_delivery(use_redis: bool) {
     .sync_state
     .unwrap();
     assert_eq!(recipient_state.pts, 3);
+    #[cfg(feature = "redis-cache")]
+    let recipient_device = device_id_for_static_key(&x25519_public(&RECIPIENT_KEY));
+    #[cfg(feature = "redis-cache")]
+    if let Some((_, _, registry)) = &redis {
+        let presence = left.relay.as_ref().unwrap().device_presence();
+        let devices = presence.online_devices(registry, APP_ID, 20).await.unwrap();
+        assert_eq!(devices, [recipient_device].into());
+    }
 
     let first = decode::<MessagesSendResponse>(
         request(
@@ -576,10 +595,16 @@ async fn exercise_delivery(use_redis: bool) {
 
     // Keep the restored proxy alive until both socket phases finish.
     #[cfg(feature = "redis-cache")]
-    let _restored_proxy = if let Some((proxy, upstream)) = redis {
+    let _restored_proxy = if let Some((proxy, upstream, registry)) = redis {
         let address = proxy.address;
         proxy.stop().await;
         wait_for_subscriptions(&left, &right, false).await;
+        let presence = left.relay.as_ref().unwrap().device_presence();
+        assert_eq!(
+            presence.online_devices(&registry, APP_ID, 20).await,
+            Err("peer presence timeout"),
+            "live devices cannot be classified when a registered peer cannot reply"
+        );
         let (partitioned, pushes) = request_with_pushes(
             &mut sender,
             &sender_session,
@@ -620,6 +645,11 @@ async fn exercise_delivery(use_redis: bool) {
 
         let proxy = fixture_proxy::FixtureProxy::start_at(address, upstream).await;
         wait_for_subscriptions(&left, &right, true).await;
+        let devices = presence
+            .online_devices(&registry, APP_ID, 20)
+            .await
+            .unwrap();
+        assert_eq!(devices, [recipient_device].into());
         let recovered = decode::<MessagesSendResponse>(
             request(
                 &mut sender,

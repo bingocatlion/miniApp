@@ -1,9 +1,29 @@
 //! Wire format used by Redis peers to exchange IM push notifications.
 
 use crate::updates::types::{PushNotification, PushType, UpdateMessage, WirePushNotification};
+use mp_infra::cache::{CacheClient, CacheConnection, CacheOperationError};
 
 /// Logical namespaced Redis channel shared by compatibility and standalone gateways.
 pub const PUSH_CHANNEL: &str = "mp:im:cluster:push";
+
+/// Publishes a peer event, reconnecting once for replay-safe presence requests and replies.
+pub async fn publish_peer_payload(
+    cache: &CacheClient,
+    cached: Option<CacheConnection>,
+    payload: &[u8],
+    is_presence: bool,
+) -> Result<CacheConnection, CacheOperationError> {
+    if let Some(mut connection) = cached {
+        match connection.publish(PUSH_CHANNEL, payload).await {
+            Ok(_) => return Ok(connection),
+            Err(error) if !is_presence => return Err(error),
+            Err(_) => {}
+        }
+    }
+    let mut connection = cache.connect().await?;
+    connection.publish(PUSH_CHANNEL, payload).await?;
+    Ok(connection)
+}
 
 /// Push variant of the existing Redis cluster event protocol.
 #[derive(serde::Serialize, serde::Deserialize)]

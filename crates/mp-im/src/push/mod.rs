@@ -2,6 +2,7 @@
 
 #[cfg(feature = "redis-cache")]
 pub mod cluster;
+pub mod device_presence;
 pub mod endpoint;
 pub mod endpoint_contract;
 #[cfg(feature = "push-tokens")]

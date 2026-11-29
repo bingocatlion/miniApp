@@ -27,6 +27,7 @@ use im_protocol::wire2::{
     TransportKind, WireMessage,
 };
 use mp_im::push::{
+    cluster::PUSH_CHANNEL,
     endpoint_contract::{
         DeviceTokenEndpoint, DeviceTokenEndpointKey, DeviceTokenEndpointOutboxStatus,
         DeviceTokenEndpointOwnerScope, DeviceTokenOwnerRelation, RegisterDeviceTokenEndpoint,
@@ -45,6 +46,7 @@ use mp_server::security::kms::{KmsEnvelope, LocalKmsEnvelope};
 use mp_server::worker::{lease, SystemClock, Worker, WorkerCtx};
 use prost::Message;
 use serde::Deserialize;
+use std::collections::{HashMap, HashSet};
 use std::{net::TcpListener, path::Path, process::Stdio, sync::Arc, time::Duration};
 use tokio::process::{Child, Command};
 use uuid::Uuid;
@@ -327,6 +329,51 @@ async fn wait_for_endpoint_events(
         );
         tokio::time::sleep(Duration::from_millis(40)).await;
     }
+}
+
+/// Queries the production peer wire format and records each responding node's devices.
+async fn probe_peer_presence(
+    cache: &CacheClient,
+    app_id: i64,
+    user_id: i64,
+    expected_nodes: usize,
+) -> HashMap<u64, HashSet<i64>> {
+    let mut replies = cache.subscribe(PUSH_CHANNEL).await.unwrap();
+    let request = Uuid::now_v7();
+    let payload = serde_json::to_vec(&serde_json::json!({
+        "presence": "Query",
+        "request": request,
+        "origin": (1u64 << 53) - 1,
+        "app_id": app_id,
+        "user_id": user_id,
+    }))
+    .unwrap();
+    cache
+        .connect()
+        .await
+        .unwrap()
+        .publish(PUSH_CHANNEL, &payload)
+        .await
+        .unwrap();
+    let mut present = HashMap::new();
+    let received = tokio::time::timeout(Duration::from_secs(2), async {
+        while present.len() < expected_nodes {
+            let payload = replies.next_payload().await.unwrap().unwrap();
+            let message: serde_json::Value = serde_json::from_slice(&payload).unwrap();
+            if message["presence"] == "Reply" && message["request"] == request.to_string() {
+                let node = message["node"].as_u64().unwrap();
+                let devices = serde_json::from_value(message["devices"].clone()).unwrap();
+                present.insert(node, devices);
+            }
+        }
+    })
+    .await;
+    assert!(
+        received.is_ok(),
+        "received {} of {expected_nodes} standalone peer presence replies",
+        present.len()
+    );
+    present
 }
 
 /// Replays a committed registration using the original encrypted material.
@@ -665,6 +712,24 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
     )
     .await;
     let mut local = recv_start.sync_state.unwrap();
+    let cache =
+        CacheClient::open(&redis, CacheKeyspace::new("test", Some(&prefix)).unwrap()).unwrap();
+    let presence = probe_peer_presence(&cache, APP_ID, receiver_id, 2).await;
+    let online: HashSet<_> = presence
+        .values()
+        .flat_map(|devices| devices.iter().copied())
+        .collect();
+    assert_eq!(online, [receiver_device].into());
+    assert_eq!(
+        presence
+            .values()
+            .filter(|devices| !devices.is_empty())
+            .count(),
+        1
+    );
+    let other_app_presence = probe_peer_presence(&cache, APP_ID + 1, receiver_id, 2).await;
+    assert!(other_app_presence.values().all(HashSet::is_empty));
+
     let token = "standalone-process-fcm-fixture";
     let register_request = AccountRegisterDeviceRequest {
         token_type: 2,
@@ -910,6 +975,9 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
     recv_socket.send(Ws::Close(None)).await.unwrap();
     drop(recv_socket);
     right.stop().await;
+    let disconnected = probe_peer_presence(&cache, APP_ID, receiver_id, 1).await;
+    assert!(disconnected.values().all(HashSet::is_empty));
+    println!("STANDALONE_PEER_PRESENCE_PASS peers=2 remote_devices=1 scope_isolated=1 stopped=1");
     let offline: MessagesSendResponse = rpc(
         &mut send_socket,
         &send_wire,
@@ -1174,8 +1242,6 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
     drop(outsider_socket);
     println!("STANDALONE_PEER_DIALOG_PASS reference=1 peers=1 isolation=1");
 
-    let cache =
-        CacheClient::open(&redis, CacheKeyspace::new("test", Some(&prefix)).unwrap()).unwrap();
     cache
         .connect()
         .await

@@ -1,18 +1,17 @@
 //! Redis peer delivery for the same notifications used by the local WebSocket bridge.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use mp_im::push::cluster::{ClusterPush, PUSH_CHANNEL as CHANNEL};
+use mp_im::push::cluster::{publish_peer_payload, ClusterPush, PUSH_CHANNEL as CHANNEL};
+use mp_im::push::device_presence::{ClusterDevicePresence, PresenceEvent};
 use mp_infra::cache::{CacheClient, CacheConnection};
-use parking_lot::Mutex;
 use sha2::{Digest, Sha256};
-use tokio::sync::{mpsc, Mutex as AsyncMutex};
+use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tracing::{debug, warn};
-use uuid::Uuid;
 
 use crate::cluster::SharedClusterRegistry;
 use crate::p2p::call::P2pCallRelay;
@@ -56,48 +55,18 @@ enum ClusterEvent {
     CallRelay(CallRelayEvent),
 }
 
-#[derive(serde::Serialize, serde::Deserialize)]
-#[serde(tag = "presence")]
-enum PresenceEvent {
-    Query {
-        request: Uuid,
-        origin: u64,
-        app_id: i64,
-        user_id: i64,
-    },
-    Reply {
-        request: Uuid,
-        node: u64,
-        devices: HashSet<i64>,
-    },
-}
-
 enum Outgoing {
     Push(Box<PushNotification>),
     Presence(PresenceEvent),
     CallRelay(CallRelayEvent),
 }
 
-type PresenceReplies = Mutex<HashMap<Uuid, mpsc::UnboundedSender<(u64, HashSet<i64>)>>>;
-
-/// Removes a response subscription even when its caller times out or is cancelled.
-struct PendingPresence<'a> {
-    id: Uuid,
-    replies: &'a PresenceReplies,
-}
-
-impl Drop for PendingPresence<'_> {
-    fn drop(&mut self) {
-        self.replies.lock().remove(&self.id);
-    }
-}
-
 pub(crate) struct RedisClusterPushBridge {
     node_id: u64,
-    registry: Arc<AsyncMutex<SharedClusterRegistry>>,
+    registry: SharedClusterRegistry,
     local: Arc<ConnectionManagerPushBridge>,
     publish: mpsc::Sender<Outgoing>,
-    replies: Arc<PresenceReplies>,
+    presence: Arc<ClusterDevicePresence>,
     routing: PeerPushRouting,
     cache: CacheClient,
     calls: Arc<CallRelayState>,
@@ -127,9 +96,9 @@ impl PushDeliveryBridge for RedisClusterPushBridge {
         app_id: i64,
         user_id: i64,
     ) -> Result<Option<HashSet<i64>>, &'static str> {
-        tokio::time::timeout(PRESENCE_DEADLINE, self.query_devices(app_id, user_id))
+        self.presence
+            .online_devices(&self.registry, app_id, user_id)
             .await
-            .map_err(|_| "peer presence timeout")?
             .map(Some)
     }
 
@@ -152,65 +121,6 @@ impl PushDeliveryBridge for RedisClusterPushBridge {
         .await
         .map_err(|_| "external push claim timeout")?
         .map_err(|_| "external push claim unavailable")
-    }
-}
-
-impl RedisClusterPushBridge {
-    /// Combines current app-scoped device sets, accepting one response per member.
-    async fn query_devices(&self, app_id: i64, user_id: i64) -> Result<HashSet<i64>, &'static str> {
-        // Hold the guard in the blocking task so a timed-out caller cannot leave a queue
-        // of detached Redis reads contending for the registry connection.
-        let registry = self.registry.clone().lock_owned().await;
-        let mut expected = tokio::task::spawn_blocking(move || registry.push_presence_members())
-            .await
-            .map_err(|_| "membership task")?
-            .ok_or("shared membership unavailable")?;
-        if !expected.remove(&self.node_id) {
-            return Err("local node missing from membership");
-        }
-        if expected.is_empty() {
-            return Ok(self
-                .local
-                .local_online_update_devices(app_id, user_id)
-                .await);
-        }
-
-        let mut devices = HashSet::new();
-        let request = Uuid::now_v7();
-        let (send, mut receive) = mpsc::unbounded_channel();
-        self.replies.lock().insert(request, send);
-        let _pending = PendingPresence {
-            id: request,
-            replies: &self.replies,
-        };
-        self.publish
-            .try_send(Outgoing::Presence(PresenceEvent::Query {
-                request,
-                origin: self.node_id,
-                app_id,
-                user_id,
-            }))
-            .map_err(|_| "presence query queue unavailable")?;
-        while !expected.is_empty() {
-            let (node, present) = receive
-                .recv()
-                .await
-                .ok_or("presence response unavailable")?;
-            if expected.remove(&node) {
-                devices.extend(present);
-            }
-        }
-        devices.extend(
-            self.local
-                .local_online_update_devices(app_id, user_id)
-                .await,
-        );
-        debug!(
-            app_id,
-            online_devices = devices.len(),
-            "checked cluster IM device presence"
-        );
-        Ok(devices)
     }
 }
 
@@ -247,7 +157,14 @@ pub(crate) fn attach(
     local_calls: Arc<dyn P2pCallRelay>,
 ) -> (Arc<RedisClusterPushBridge>, RedisPushTasks) {
     let (publish, pending) = mpsc::channel(QUEUE_CAPACITY);
-    let replies = Arc::new(PresenceReplies::default());
+    let presence = Arc::new(ClusterDevicePresence::new(node_id, local.clone(), {
+        let publish = publish.clone();
+        move |event| {
+            publish
+                .try_send(Outgoing::Presence(event))
+                .map_err(|_| "presence publication queue unavailable")
+        }
+    }));
     let calls = Arc::new(CallRelayState::new(local_calls));
     let nats_group = match &routing {
         PeerPushRouting::Nats(group) => group.clone(),
@@ -264,17 +181,17 @@ pub(crate) fn attach(
         cache.clone(),
         local.clone(),
         publish.clone(),
-        replies.clone(),
+        presence.clone(),
         routing.clone(),
         calls.clone(),
     ));
     (
         Arc::new(RedisClusterPushBridge {
             node_id,
-            registry: Arc::new(AsyncMutex::new(registry)),
+            registry,
             local,
             publish,
-            replies,
+            presence,
             routing,
             cache,
             calls,
@@ -301,26 +218,19 @@ async fn publish_notifications(
             Outgoing::Presence(presence) => ClusterEvent::Presence(presence),
             Outgoing::CallRelay(event) => ClusterEvent::CallRelay(event),
         };
+        let is_presence = matches!(&event, ClusterEvent::Presence(_));
         let Ok(payload) = serde_json::to_vec(&event) else {
             warn!(origin, "could not encode IM cluster event");
             continue;
         };
-        let mut active = match connection.take() {
-            Some(active) => active,
-            None => match cache.connect().await {
-                Ok(active) => active,
-                Err(_) => {
-                    debug!(origin, "IM cluster push Redis connection unavailable");
-                    continue;
-                }
-            },
-        };
-        if active.publish(CHANNEL, &payload).await.is_ok() {
-            debug!(origin, "published IM cluster event");
-            connection = Some(active);
-        } else {
-            debug!(origin, "could not publish IM cluster event");
-        }
+        connection = publish_peer_payload(&cache, connection.take(), &payload, is_presence)
+            .await
+            .ok();
+        debug!(
+            origin,
+            published = connection.is_some(),
+            "IM cluster event publication"
+        );
     }
 }
 
@@ -330,7 +240,7 @@ async fn deliver_peer_notifications(
     cache: CacheClient,
     local: Arc<ConnectionManagerPushBridge>,
     publish: mpsc::Sender<Outgoing>,
-    replies: Arc<PresenceReplies>,
+    presence: Arc<ClusterDevicePresence>,
     routing: PeerPushRouting,
     calls: Arc<CallRelayState>,
 ) {
@@ -361,35 +271,7 @@ async fn deliver_peer_notifications(
                             "handled peer IM push"
                         );
                     }
-                    ClusterEvent::Presence(PresenceEvent::Query {
-                        request,
-                        origin,
-                        app_id,
-                        user_id,
-                    }) if origin != node_id => {
-                        let devices = local.local_online_update_devices(app_id, user_id).await;
-                        if publish
-                            .try_send(Outgoing::Presence(PresenceEvent::Reply {
-                                request,
-                                node: node_id,
-                                devices,
-                            }))
-                            .is_err()
-                        {
-                            debug!(node_id, "IM presence reply queue unavailable");
-                        }
-                    }
-                    ClusterEvent::Presence(PresenceEvent::Reply {
-                        request,
-                        node,
-                        devices,
-                    }) => {
-                        if let Some(receiver) = replies.lock().get(&request) {
-                            if receiver.send((node, devices)).is_err() {
-                                debug!(node_id, "IM presence query already ended");
-                            }
-                        }
-                    }
+                    ClusterEvent::Presence(event) => presence.receive(event).await,
                     ClusterEvent::CallRelay(event) => {
                         calls.receive(node_id, event, &publish).await;
                     }

@@ -9,6 +9,9 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use im_protocol::protocol::{uk_updates, UkUpdate, UkUpdates, UpdateShortCtor, UpdatesCtor};
+use mp_im::push::device_presence::local_online_update_devices;
+#[cfg(feature = "redis-cache")]
+use mp_im::push::device_presence::LocalDevicePresence;
 
 use crate::messaging::protocol_storage::SharedServerStorage;
 use crate::observability::tracing::{
@@ -70,19 +73,24 @@ impl ConnectionManagerPushBridge {
 
     /// Returns the devices accepting updates on this node for one application and account.
     async fn local_online_update_devices(&self, app_id: i64, user_id: i64) -> HashSet<i64> {
-        let server = self.message_server.read().await;
-        let devices: HashSet<_> = server
-            .online_registry()
-            .normal_connections_for_user_for_app(user_id, normalize_app_id(app_id))
-            .into_iter()
-            .map(|connection| connection.device_id)
-            .collect();
+        let devices =
+            local_online_update_devices(&self.message_server, normalize_app_id(app_id), user_id)
+                .await;
         tracing::debug!(
             app_id,
             online_devices = devices.len(),
             "checked IM device presence"
         );
         devices
+    }
+}
+
+#[cfg(feature = "redis-cache")]
+#[async_trait]
+impl LocalDevicePresence for ConnectionManagerPushBridge {
+    /// Preserves the host's normal connection and legacy app normalization rules.
+    async fn devices(&self, app_id: i64, user_id: i64) -> Result<HashSet<i64>, &'static str> {
+        Ok(self.local_online_update_devices(app_id, user_id).await)
     }
 }
 

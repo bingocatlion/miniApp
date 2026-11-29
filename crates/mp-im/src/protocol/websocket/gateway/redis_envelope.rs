@@ -2,13 +2,17 @@
 
 use super::Wire2WebSocketGateway;
 use crate::envelope::rpc::PgPool;
-use crate::push::cluster::{ClusterPush, PUSH_CHANNEL};
+use crate::push::cluster::{publish_peer_payload, ClusterPush, PUSH_CHANNEL};
+use crate::push::device_presence::{
+    local_online_update_devices, ClusterDevicePresence, LocalDevicePresence, PresenceEvent,
+};
 use crate::updates::config::UpdatesConfig;
 use crate::updates::types::{PushType, UpdateMessage, UpdatesStorageError};
 use im_protocol::protocol::{uk_update, ConversationKind, ConversationRef};
 use im_protocol::server::ServerStorage;
 use im_protocol::ProtocolResult;
 use mp_infra::cache::{CacheClient, CacheConnection};
+use std::collections::HashSet;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc, Weak,
@@ -26,12 +30,18 @@ const SUBSCRIBE_RETRY: Duration = Duration::from_secs(1);
 pub struct RedisEnvelopeRelay {
     tasks: [JoinHandle<()>; 3],
     subscribed: Arc<AtomicBool>,
+    presence: Arc<ClusterDevicePresence>,
 }
 
 impl RedisEnvelopeRelay {
     /// Reports whether the node is currently subscribed to peer notifications.
     pub fn is_subscribed(&self) -> bool {
         self.subscribed.load(Ordering::Relaxed)
+    }
+
+    /// Shares the cluster device view with first-attempt and retry delivery workers.
+    pub fn device_presence(&self) -> Arc<ClusterDevicePresence> {
+        Arc::clone(&self.presence)
     }
 }
 
@@ -42,6 +52,33 @@ impl Drop for RedisEnvelopeRelay {
             task.abort();
         }
     }
+}
+
+struct GatewayDevicePresence<S: ServerStorage + 'static>(Weak<Wire2WebSocketGateway<S>>);
+
+#[async_trait::async_trait]
+impl<S: ServerStorage + 'static> LocalDevicePresence for GatewayDevicePresence<S> {
+    /// Reads app-scoped update connections from the live gateway.
+    async fn devices(&self, app_id: i64, user_id: i64) -> Result<HashSet<i64>, &'static str> {
+        let gateway = self
+            .0
+            .upgrade()
+            .ok_or("local IM device registry unavailable")?;
+        Ok(local_online_update_devices(gateway.message_server(), app_id, user_id).await)
+    }
+}
+
+enum PeerPublication {
+    AccountPts(Box<UpdateMessage>),
+    Presence(PresenceEvent),
+}
+
+/// Reuses both wire variants emitted by compatibility nodes.
+#[derive(serde::Deserialize)]
+#[serde(untagged)]
+enum PeerEvent {
+    Push(ClusterPush),
+    Presence(PresenceEvent),
 }
 
 impl<S: ServerStorage + 'static> Wire2WebSocketGateway<S> {
@@ -67,6 +104,17 @@ impl<S: ServerStorage + 'static> Wire2WebSocketGateway<S> {
                 }),
             );
         let (peer, peer_pending) = mpsc::channel(QUEUE_CAPACITY);
+        let presence = Arc::new(ClusterDevicePresence::new(
+            node_id,
+            Arc::new(GatewayDevicePresence(Arc::downgrade(&gateway))),
+            {
+                let peer = peer.clone();
+                move |event| {
+                    peer.try_send(PeerPublication::Presence(event))
+                        .map_err(|_| "presence publication queue unavailable")
+                }
+            },
+        ));
         let subscribed = Arc::new(AtomicBool::new(false));
         let relay = RedisEnvelopeRelay {
             tasks: [
@@ -77,9 +125,11 @@ impl<S: ServerStorage + 'static> Wire2WebSocketGateway<S> {
                     cache,
                     node_id,
                     subscribed.clone(),
+                    Arc::clone(&presence),
                 )),
             ],
             subscribed,
+            presence,
         };
         (gateway, relay)
     }
@@ -89,14 +139,17 @@ impl<S: ServerStorage + 'static> Wire2WebSocketGateway<S> {
 async fn deliver_local<S: ServerStorage + 'static>(
     gateway: Weak<Wire2WebSocketGateway<S>>,
     mut pending: mpsc::Receiver<UpdateMessage>,
-    peer: mpsc::Sender<UpdateMessage>,
+    peer: mpsc::Sender<PeerPublication>,
 ) {
     while let Some(message) = pending.recv().await {
         let Some(gateway) = gateway.upgrade() else {
             return;
         };
         let app_id = message.app_id;
-        if peer.try_send(message.clone()).is_err() {
+        if peer
+            .try_send(PeerPublication::AccountPts(Box::new(message.clone())))
+            .is_err()
+        {
             tracing::debug!(app_id, "IM Redis peer queue unavailable");
         }
         if gateway.deliver_committed_pts(message).await.is_err() {
@@ -105,35 +158,36 @@ async fn deliver_local<S: ServerStorage + 'static>(
     }
 }
 
-/// Publishes once per committed update with a bounded Redis deadline and lazy reconnect.
+/// Publishes updates and presence messages with a bounded Redis deadline and lazy reconnect.
 async fn publish_peer(
     cache: CacheClient,
     node_id: u64,
-    mut pending: mpsc::Receiver<UpdateMessage>,
+    mut pending: mpsc::Receiver<PeerPublication>,
 ) {
     let mut connection: Option<CacheConnection> = None;
-    while let Some(message) = pending.recv().await {
-        let Ok(payload) = serde_json::to_vec(&ClusterPush::committed_pts(node_id, &message)) else {
-            tracing::warn!(
-                node_id,
-                app_id = message.app_id,
-                "could not encode IM envelope peer event"
-            );
+    while let Some(event) = pending.recv().await {
+        let is_presence = matches!(&event, PeerPublication::Presence(_));
+        let (app_id, payload) = match event {
+            PeerPublication::AccountPts(message) => (
+                Some(message.app_id),
+                serde_json::to_vec(&ClusterPush::committed_pts(node_id, &message)),
+            ),
+            PeerPublication::Presence(event) => (None, serde_json::to_vec(&event)),
+        };
+        let Ok(payload) = payload else {
+            tracing::warn!(node_id, app_id, "could not encode IM envelope peer event");
             continue;
         };
-        let published = timeout(REDIS_DEADLINE, async {
-            let mut active = match connection.take() {
-                Some(active) => active,
-                None => cache.connect().await.ok()?,
-            };
-            active.publish(PUSH_CHANNEL, &payload).await.ok()?;
-            Some(active)
-        })
-        .await;
-        connection = published.ok().flatten();
+        connection = timeout(
+            REDIS_DEADLINE,
+            publish_peer_payload(&cache, connection.take(), &payload, is_presence),
+        )
+        .await
+        .ok()
+        .and_then(Result::ok);
         tracing::debug!(
             node_id,
-            app_id = message.app_id,
+            app_id,
             published = connection.is_some(),
             "IM envelope peer publication"
         );
@@ -141,8 +195,7 @@ async fn publish_peer(
 }
 
 /// Accepts only Redis broadcasts of well-scoped canonical account PTS from other nodes.
-fn peer_update(payload: &[u8], node_id: u64) -> Option<UpdateMessage> {
-    let event = serde_json::from_slice::<ClusterPush>(payload).ok()?;
+fn peer_update(event: ClusterPush, node_id: u64) -> Option<UpdateMessage> {
     if event.origin == node_id || event.nats_group.is_some() {
         return None;
     }
@@ -205,6 +258,7 @@ async fn receive_peer<S: ServerStorage + 'static>(
     cache: CacheClient,
     node_id: u64,
     subscribed: Arc<AtomicBool>,
+    presence: Arc<ClusterDevicePresence>,
 ) {
     loop {
         if let Ok(Ok(mut subscription)) =
@@ -213,7 +267,17 @@ async fn receive_peer<S: ServerStorage + 'static>(
             subscribed.store(true, Ordering::Relaxed);
             tracing::debug!(node_id, "subscribed to IM envelope peer events");
             while let Ok(Some(payload)) = subscription.next_payload().await {
-                let Some(message) = peer_update(&payload, node_id) else {
+                let Ok(event) = serde_json::from_slice::<PeerEvent>(&payload) else {
+                    continue;
+                };
+                let message = match event {
+                    PeerEvent::Push(event) => peer_update(event, node_id),
+                    PeerEvent::Presence(event) => {
+                        presence.receive(event).await;
+                        continue;
+                    }
+                };
+                let Some(message) = message else {
                     continue;
                 };
                 let Some(gateway) = gateway.upgrade() else {

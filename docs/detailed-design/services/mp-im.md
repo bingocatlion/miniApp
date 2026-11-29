@@ -65,6 +65,13 @@ P0 搬迁第一刀：原 `crates/backend` 中 IM 代码只加 `#[cfg(feature = "
 
 再启用 `redis-cache` 可使用 `with_redis_envelope(pool, config, check_quota, cache, node_id)`。调用方提供部署的 `CacheClient` 和集群节点 ID，并持有返回的 `RedisEnvelopeRelay` 直到关闭。网关把已提交的私聊 PTS 交给本机投递，并通过独立队列发布到 `mp:im:cluster:push`。兼容网关和独立网关共用 Redis 事件格式，订阅端忽略本节点回环。同一订阅在 Redis 恢复后自动接回。客户端按 PostgreSQL 中持久化的 PTS 补齐停机期间遗漏的更新。
 
+Redis 通道同时承载设备在线查询。兼容与独立网关复用 `mp-im::push::device_presence`，两者都按应用与账号读取本机可接收更新的连接。发起节点用共享注册表确定应答节点，并在一秒内收齐回复。注册表读取失败或缺少回复时返回错误，调用方可以推迟设备外推。旧发布连接失败时，在线查询和回包可在新连接重发一次，按查询 ID 和节点去重。
+
+```rust
+let presence = relay.device_presence();
+let online = presence.online_devices(&cluster.registry, app_id, user_id).await?;
+```
+
 使用平台凭据的嵌入方调用 `start_platform_revocations(authority, Some(cache))`，持有返回的任务句柄直到监听停止。启用 `postgres` 即可运行每 30 秒一次的授权复查。启用 `redis-cache` 时可传入与 OAuth 撤销 worker 同命名空间的缓存，收到通知即触发一轮 PostgreSQL 复查。两种网关共用授权检查。确认失效的连接先收到加密的 `SESSION(REVOKED)`，随后收到 WebSocket 1008 关闭帧。
 
 ### 独立可执行入口
