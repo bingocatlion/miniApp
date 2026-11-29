@@ -389,4 +389,4 @@
 | 2026-11-29 | BF-20261129-104 | Wire2 认证后设备重复登记、断开后出口残留 | IM 在线索引 | 同一连接切换设备号及断开时未同步设备索引 | 检查同设备连接接续、万连接设备峰值和断开后清零 | [详情](docs/bugfix/BugFix-20261129-im-device-registry-rebind.md) |
 | 2026-11-29 | BF-20261129-105 | IM 两副本共享注册表只有一个节点 | IM 集群部署 | 两副本使用同一个默认节点号，后启动覆盖先启动 | 分片配置、Pod UID 派生和真实双进程 Redis 注册合同 | [详情](docs/bugfix/BugFix-20261129-im-replica-identity.md) |
 | 2026-11-29 | BF-20261129-106 | 授权策略和过期 worker 在运行时执行 DDL | PostgreSQL IM 授权策略 | 仓储反复安装基线表、索引和核心会话触发器 | 受限登录双副本领取、事件确认和到期会话逐批补齐 | [详情](docs/bugfix/BugFix-20261129-im-authorization-policy-runtime-ddl.md) |
-| 2026-11-29 | BF-20261129-107 | 拆分后宿主 `--lib` 测试找不到 `now_us` | IM WebSocket 测试 | PostgreSQL 活动测试通过父模块隐式引用时钟函数 | 直接导入协议时钟，重新编译完整宿主测试目标 | [详情](docs/bugfix/BugFix-20261129-im-wire2-test-clock-import.md) |
+| 2026-11-29 | BF-20261129-107 | 拆分后宿主 `--lib` 测试找不到协议时钟和出站连接类型 | IM WebSocket 测试 | PostgreSQL 活动测试通过父模块隐式引用实现依赖 | 从所属模块显式导入，重新编译完整宿主测试目标 | [详情](docs/bugfix/BugFix-20261129-im-wire2-test-clock-import.md) |

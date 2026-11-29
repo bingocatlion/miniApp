@@ -20,6 +20,7 @@
   - 2026-11-29 HTTP 升级、出站帧队列和连接清理迁入 `mp-im/websocket`。现有 `/ws/integrated` 注入宿主 actor，停止监听后由协议运行时收尾。独立套件 538 项与宿主 8 项通过，覆盖 HTTP 101/400、HTTP worker 强制退出后的 PostgreSQL 恢复快照、OAuth/WSS 收发及断线后补齐 5 条消息。
   - 2026-11-29 Noise 入站握手、二进制帧、认证、恢复与撤销关闭迁入 `mp-im/protocol/connection`。宿主连接 actor 注入设备登记、身份绑定和 RPC 分发。独立配置 539 项与宿主 15 项通过，覆盖真实 Noise 握手、OAuth/WSS 续期与恢复、双网关转发、在线撤销和断线补齐 5 条消息。
   - 2026-11-29 Uk 请求解码、网关一元及流式响应、角色选定和首同步响应入队迁入 `mp-im/protocol/rpc`。宿主通过观察回调接入在线登记及会话活动。独立套件 540 项、宿主 13 项通过，覆盖 v2 角色选择和恢复、流式 END_STREAM、退出响应先于关闭、受限 PG17 首次同步活动及双宿主断线补齐 5 条消息。
+  - 2026-11-29 WebSocket 连接元数据、设备登记、授权绑定、恢复权限和断连快照交由 `mp-im/protocol/websocket`。兼容宿主继续发布设备在线事件。独立套件 541 项、宿主 25 项通过，覆盖临时设备改绑、强制停止 HTTP worker 后保存快照、PG17 跨节点单次兑换、角色与推送恢复，以及双宿主补差。
 - [ ] 1.2 `mp-server` 增加 feature `im = ["dep:mp-im", "mp-im/server"]`，`main.rs` 只保留一处 `#[cfg(feature="im")]` 装配（`mp_im::start / stop`），feature 关闭时 `/v1/open/im` 与 `/oauth2/im:credentials` 走 fallback 返回 3800；验证 L0 用例 `should_return_3800_when_im_feature_disabled` 通过
   - 2026-11-29 默认构建实测整段 `/v1/open/im` 路径、通知发送和凭据入口返回 3800。启用 IM 后凭据入口仍校验认证。两种构建各通过 6 项严格回归，默认二进制的路由清单排除回退方法。独立 crate 的启动与关闭装配仍待 1.1。 [回归记录](../../../docs/bugfix/BugFix-20261129-open-im-disabled-fallback.md)
   - 2026-11-29 `mp-server/im` 已选择可选的 `mp-im/server`。默认与仅开启 Redis 的服务依赖树均排除 `mp-im` 和协议 crate。统一启停装配继续跟踪。

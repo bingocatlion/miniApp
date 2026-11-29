@@ -10,6 +10,10 @@ use std::{future::Future, sync::Arc, time::Duration};
 use tokio::{runtime::Handle, sync::mpsc};
 use tokio_util::task::TaskTracker;
 
+mod metadata;
+pub mod registry;
+
+pub use metadata::{ConnectionMetadata, AUTHENTICATED_FALLBACK_DEVICE_ID, CLIENT_SESSION_ID};
 pub use tokio_util::task::task_tracker::TaskTrackerToken as SocketLifetime;
 
 /// Upgrades HTTP to WebSocket with a host-supplied Wire2 connection actor.

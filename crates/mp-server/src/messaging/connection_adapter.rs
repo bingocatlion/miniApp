@@ -20,10 +20,10 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::{mpsc, Mutex as TokioMutex, RwLock as TokioRwLock};
 use tracing::{debug, error, info, warn};
+#[cfg(test)]
 use uuid::Uuid;
 
 use im_protocol::server::session_auth::{AuthenticatedIdentity, Wire2SessionAuth};
-use im_protocol::wire2::channel::SealingConnection;
 use im_protocol::wire2::resume::ResumeGate;
 #[cfg(test)]
 use im_protocol::wire2::{uk, Fields};
@@ -32,10 +32,14 @@ use im_protocol::{transport::Connection, ProtocolError, ProtocolResult};
 #[cfg(feature = "diesel-backend")]
 use mp_im::protocol::connection::CLOSE_AFTER_PLATFORM_REVOCATION;
 use mp_im::protocol::connection::{
-    Wire2Connection, Wire2ConnectionHost, Wire2TransportEvent, CLOSE_AFTER_CREDENTIAL_REJECTION,
+    Wire2ConnectionHost, Wire2TransportEvent, CLOSE_AFTER_CREDENTIAL_REJECTION,
 };
 use mp_im::protocol::rpc::{Wire2RpcDispatcher, Wire2RpcObserver};
-use mp_im::protocol::websocket::{SocketLifetime, WsOutboundConnection};
+use mp_im::protocol::websocket::registry::{self, Wire2Socket, Wire2SocketBinding};
+pub use mp_im::protocol::websocket::ConnectionMetadata;
+use mp_im::protocol::websocket::SocketLifetime;
+#[cfg(test)]
+use mp_im::protocol::websocket::{AUTHENTICATED_FALLBACK_DEVICE_ID, CLIENT_SESSION_ID};
 
 #[cfg(test)]
 use crate::messaging::models::MessageTarget;
@@ -143,65 +147,14 @@ impl Default for ConnectionAdapterConfig {
     }
 }
 
-/// Connection metadata for tracking and debugging
-#[derive(Debug, Clone)]
-pub struct ConnectionMetadata {
-    /// Unique connection identifier
-    pub connection_id: String,
-
-    /// User ID associated with this connection (if authenticated)
-    pub user_id: Option<Uuid>,
-
-    /// Protocol user ID associated with this connection (if authenticated)
-    pub protocol_user_id: Option<i64>,
-
-    /// App ID bound to this protocol session (if authenticated)
-    pub app_id: Option<i64>,
-
-    /// Device ID for im-protocol integration
-    pub device_id: Option<i64>,
-
-    /// Session ID for im-protocol integration
-    pub session_id: Option<i64>,
-
-    /// Server-verified JWT authorization session id, never supplied by control JSON.
-    pub auth_session_id: Option<String>,
-
-    /// Server-verified tenant of the same authorization session (used when the wire2 binding is installed after
-    /// the token auth).
-    pub tenant_id: Option<String>,
-
-    /// Remote address of the client
-    pub remote_addr: Option<String>,
-
-    /// Connection establishment timestamp
-    pub connected_at: Instant,
-
-    /// Last activity timestamp
-    pub last_activity: Instant,
-
-    /// Authentication status
-    pub is_authenticated: bool,
-}
-
-const CLIENT_SESSION_ID: i64 = 1;
-const AUTHENTICATED_FALLBACK_DEVICE_ID: i64 = 1;
-
-/// Wire2 channel and the platform sink attached to its verified identity.
-#[derive(Default)]
-pub(crate) struct Wire2Link {
-    channel: Wire2Connection,
-    push_registered: bool,
-}
-
-/// Shared per-connection wire2 state.
-pub(crate) type SharedWire2Link = Arc<TokioMutex<Wire2Link>>;
+/// Shared per-connection Wire2 state.
+pub(crate) type SharedWire2Link = Arc<TokioMutex<Wire2Socket>>;
 
 /// Weak control handle for an online socket, owned by the gateway's revocation sweep.
 #[cfg(feature = "diesel-backend")]
 #[derive(Clone)]
 pub(super) struct PlatformSocket {
-    link: std::sync::Weak<TokioMutex<Wire2Link>>,
+    link: std::sync::Weak<TokioMutex<Wire2Socket>>,
     outbound: mpsc::WeakUnboundedSender<Vec<u8>>,
 }
 
@@ -230,172 +183,6 @@ impl PlatformSocket {
             return false;
         };
         link.channel.revoke(expected, &outbound).await
-    }
-}
-
-/// Installs the sealed push sink and the server-verified connection binding once the wire2 channel is
-/// authenticated (the handshake always precedes authentication: credentials only travel in msg3 or a sealed
-/// `wire.Authenticate`). The caller holds the link lock.
-async fn install_secure_binding(
-    push_registered: &mut bool,
-    session: &SessionHandle,
-    metadata: &Arc<TokioRwLock<ConnectionMetadata>>,
-    protocol_server: &Arc<ProtocolServer>,
-    ws_outbound_tx: mpsc::UnboundedSender<Vec<u8>>,
-    initial_role: ConnectionRole,
-    resume_gate: Option<ResumeGate>,
-) -> Result<(), String> {
-    if *push_registered {
-        return Ok(());
-    }
-    let (
-        connection_id,
-        device_id,
-        session_id,
-        protocol_user_id,
-        app_id,
-        auth_session_id,
-        tenant_id,
-    ) = {
-        let meta = metadata.read().await;
-        if !meta.is_authenticated {
-            return Ok(());
-        }
-        (
-            meta.connection_id.clone(),
-            meta.device_id.unwrap_or(AUTHENTICATED_FALLBACK_DEVICE_ID),
-            meta.session_id.unwrap_or(CLIENT_SESSION_ID),
-            meta.protocol_user_id.unwrap_or_default(),
-            meta.app_id.unwrap_or_default(),
-            meta.auth_session_id.clone().unwrap_or_default(),
-            meta.tenant_id.clone().unwrap_or_default(),
-        )
-    };
-    let server = protocol_server.message_server().read().await;
-    let sink = SealingConnection::new(
-        WsOutboundConnection::new(connection_id.clone(), None, ws_outbound_tx),
-        session.clone(),
-    );
-    server
-        .register_device_connection(device_id, sink)
-        .await
-        .map_err(|error| format!("failed to register wire2 push sink: {error}"))?;
-    if resume_gate.is_none()
-        && initial_role != ConnectionRole::Pending
-        && server
-            .online_registry()
-            .mark_connection_role(&connection_id, initial_role.into())
-            .is_err()
-    {
-        warn!(
-            "wire2 push sink registered but connection role could not be set: connection_id={}",
-            connection_id
-        );
-    }
-    server
-        .bind_authenticated_connection(
-            &connection_id,
-            device_id,
-            session_id,
-            protocol_user_id,
-            app_id,
-            auth_session_id,
-            tenant_id,
-        )
-        .map_err(|error| format!("failed to bind verified connection: {error}"))?;
-    if let Some(gate) = resume_gate {
-        if !server
-            .online_registry()
-            .restore_resume_gate(&connection_id, gate)
-        {
-            return Err("failed to restore the verified wire2 gate".to_owned());
-        }
-    }
-    session.set_authenticated(true);
-    *push_registered = true;
-    info!(
-        "wire2 secure binding installed: connection_id={} device_id={} app_scope={}",
-        connection_id,
-        device_id,
-        if app_id > 0 { "tenant" } else { "default" }
-    );
-    Ok(())
-}
-
-impl ConnectionMetadata {
-    /// Creates new connection metadata with a unique ID
-    pub fn new(remote_addr: Option<String>) -> Self {
-        let now = Instant::now();
-        Self {
-            connection_id: Uuid::new_v4().to_string(),
-            user_id: None,
-            protocol_user_id: None,
-            app_id: None,
-            device_id: None,
-            session_id: None,
-            auth_session_id: None,
-            tenant_id: None,
-            remote_addr,
-            connected_at: now,
-            last_activity: now,
-            is_authenticated: false,
-        }
-    }
-
-    /// Updates the last activity timestamp
-    pub fn update_activity(&mut self) {
-        self.last_activity = Instant::now();
-    }
-
-    /// Marks the connection as authenticated
-    pub fn authenticate(
-        &mut self,
-        user_id: Uuid,
-        protocol_user_id: i64,
-        device_id: i64,
-        session_id: i64,
-    ) {
-        let normalized_device_id = if device_id > 0 {
-            device_id
-        } else {
-            AUTHENTICATED_FALLBACK_DEVICE_ID
-        };
-        let normalized_session_id = if session_id > 0 {
-            session_id
-        } else {
-            CLIENT_SESSION_ID
-        };
-        self.user_id = Some(user_id);
-        self.protocol_user_id = Some(protocol_user_id);
-        self.device_id = Some(normalized_device_id);
-        self.session_id = Some(normalized_session_id);
-        self.is_authenticated = true;
-        self.update_activity();
-    }
-
-    /// Returns `(device_id, session_id)` for protocol runtime calls.
-    ///
-    /// Keep unauthenticated flows backward-compatible with `0` sentinel values
-    /// (handshake/bootstrapping). For authenticated flows, avoid falling back to 0.
-    pub fn protocol_runtime_ids(&self) -> (i64, i64) {
-        if !self.is_authenticated {
-            return (self.device_id.unwrap_or(0), self.session_id.unwrap_or(0));
-        }
-
-        let device_id = self
-            .device_id
-            .filter(|value| *value > 0)
-            .unwrap_or(AUTHENTICATED_FALLBACK_DEVICE_ID);
-        let session_id = self
-            .session_id
-            .filter(|value| *value > 0)
-            .unwrap_or(CLIENT_SESSION_ID);
-        (device_id, session_id)
-    }
-
-    /// Checks if the connection has timed out
-    pub fn is_timed_out(&self, timeout: Duration) -> bool {
-        self.last_activity.elapsed() > timeout
     }
 }
 
@@ -486,7 +273,7 @@ impl WsConnectionHandler {
             authenticated_metric_open: false,
             close_metric_recorded: false,
             message_lock: Arc::new(TokioMutex::new(())),
-            wire2: Arc::new(TokioMutex::new(Wire2Link::default())),
+            wire2: Arc::new(TokioMutex::new(Wire2Socket::default())),
             lifetime: None,
         }
     }
@@ -636,27 +423,13 @@ impl Actor for WsConnectionHandler {
         cleanup.finish(lifetime, async move {
             let resume = async {
                 let link = wire2.lock().await;
-                let context = protocol_server
-                    .message_server()
-                    .read()
-                    .await
-                    .online_registry()
-                    .unregister_connection(&connection_id);
-                if let (Some(session), Some(_)) = (link.channel.session(), link.channel.identity())
-                {
-                    let gate = context
-                        .as_ref()
-                        .map_or(ResumeGate::Pending, |context| context.resume_gate());
-                    let _send_order = session.send_lock.lock().await;
-                    let detached = protocol_server
-                        .wire2_session_auth()
-                        .detach_connection(&connection_id, session, gate)
-                        .await;
-                    debug!(
-                        "wire2 resume state detached: connection_id={} detached={}",
-                        connection_id, detached
-                    );
-                }
+                registry::detach(
+                    protocol_server.message_server(),
+                    &connection_id,
+                    &link.channel,
+                    || protocol_server.wire2_session_auth(),
+                )
+                .await;
             };
             let offline = async {
                 let meta = metadata.read().await;
@@ -889,7 +662,7 @@ struct Wire2Ctx<'a> {
     connection_manager: &'a Arc<ConnectionManager>,
     tx: &'a mpsc::UnboundedSender<Vec<u8>>,
     addr: &'a actix::Addr<WsConnectionHandler>,
-    push_registered: &'a mut bool,
+    binding: &'a mut Wire2SocketBinding,
 }
 
 #[async_trait]
@@ -912,17 +685,16 @@ impl Wire2ConnectionHost for Wire2Ctx<'_> {
     }
 
     async fn register_pending(&mut self, device_id: i64, session: &SessionHandle) {
+        if let Err(error) = registry::register_pending(
+            self.protocol_server.message_server(),
+            self.metadata,
+            self.connection_id,
+            self.tx,
+            device_id,
+            session,
+        )
+        .await
         {
-            let mut meta = self.metadata.write().await;
-            meta.device_id = Some(device_id);
-            meta.session_id = Some(CLIENT_SESSION_ID);
-        }
-        let server = self.protocol_server.message_server().read().await;
-        let sink = SealingConnection::new(
-            WsOutboundConnection::new(self.connection_id.to_string(), None, self.tx.clone()),
-            session.clone(),
-        );
-        if let Err(error) = server.register_device_connection(device_id, sink).await {
             warn!(connection_id = self.connection_id, %error, "wire2 pending connection registration failed");
         }
     }
@@ -1017,39 +789,22 @@ async fn apply_wire2_identity(
             .get_protocol_user_id(&identity.user_id)
             .unwrap_or(identity.user_id)
     };
-    let auth_session_uuid = Uuid::parse_str(&identity.auth_session_id)
-        .ok()
-        .filter(|id| !id.is_nil())
-        .ok_or_else(|| "invalid verified authorization session identity".to_string())?;
-    {
-        let mut meta = cx.metadata.write().await;
-        meta.authenticate(
-            Uuid::from_u128(identity.user_id as u128),
-            protocol_user_id,
-            identity.device_id,
-            identity.session_id,
-        );
-        meta.app_id = Some(identity.app_id);
-        meta.auth_session_id = Some(identity.auth_session_id.clone());
-        meta.tenant_id = Some(identity.tenant_id.clone());
-    }
-    let initial_role = if let Some(gate) = resume_gate {
-        im_protocol::server::ConnectionRole::from(gate).into()
-    } else if session.has_capability(im_protocol::wire2::control::MESSAGE_ENVELOPE_V2) {
-        ConnectionRole::Pending
-    } else {
-        ConnectionRole::Normal
-    };
-    install_secure_binding(
-        cx.push_registered,
-        session,
-        cx.metadata,
-        cx.protocol_server,
-        cx.tx.clone(),
-        initial_role,
-        resume_gate,
-    )
-    .await?;
+    let auth_session_uuid = cx
+        .metadata
+        .write()
+        .await
+        .authenticate_wire2(identity, protocol_user_id)?;
+    let initial_role: ConnectionRole = cx
+        .binding
+        .bind(
+            cx.protocol_server.message_server(),
+            cx.metadata,
+            cx.tx,
+            session,
+            resume_gate,
+        )
+        .await?
+        .into();
     #[cfg(all(feature = "im", feature = "diesel-backend"))]
     if initial_role == ConnectionRole::Pending && resume_gate.is_none() {
         if let Some(mut scope) = super::wire2_auth::scope_of(identity) {
@@ -1106,10 +861,7 @@ async fn handle_wire2_binary(
     addr: &actix::Addr<WsConnectionHandler>,
 ) {
     let mut link = wire2.lock().await;
-    let Wire2Link {
-        channel,
-        push_registered,
-    } = &mut *link;
+    let Wire2Socket { channel, binding } = &mut *link;
     let mut ctx = Wire2Ctx {
         connection_id,
         metadata,
@@ -1117,7 +869,7 @@ async fn handle_wire2_binary(
         connection_manager,
         tx,
         addr,
-        push_registered,
+        binding,
     };
     channel.receive(connection_id, bin, tx, &mut ctx).await;
 }

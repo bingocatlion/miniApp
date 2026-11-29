@@ -9,7 +9,8 @@ use diesel::{Connection as _, PgConnection, QueryableByName, RunQueryDsl};
 use im_protocol::protocol::ApiInvokeModeValue;
 use im_protocol::wire2::channel::now_us;
 use im_protocol::wire2::control::MESSAGE_ENVELOPE_V2;
-use im_protocol::wire2::{session::DefaultAcceptPolicy, ClientEndpoint};
+use im_protocol::wire2::{session::DefaultAcceptPolicy, ClientEndpoint, SealingConnection};
+use mp_im::protocol::websocket::WsOutboundConnection;
 
 #[derive(Debug)]
 pub(super) struct ImAppRole;
