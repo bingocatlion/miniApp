@@ -1,22 +1,27 @@
 //! Scoped dialog and history reads for negotiated Wire2 sessions.
 
-use std::time::Duration;
+use std::{collections::BTreeSet, time::Duration};
 
+use diesel::PgConnection;
 use im_protocol::protocol::{
-    user, ApiMethodId, ConversationKind, MessagesGetDialogsRequest, MessagesGetHistoryRequest,
-    MessagesGetHistoryResponse, User, UserEmptyCtor,
+    input_dialog_peer, user, ApiMethodId, ConversationKind, InputDialogPeer,
+    MessagesGetDialogsRequest, MessagesGetHistoryRequest, MessagesGetHistoryResponse,
+    MessagesGetPeerDialogsRequest, User, UserEmptyCtor,
 };
 use im_protocol::server::rpc::RpcHandler;
 use im_protocol::{ProtocolError, ProtocolResult, RpcContext};
+use mp_kernel::ids::PublicIdKind;
 use prost::Message;
 use tracing::debug;
+use uuid::Uuid;
 
-use crate::envelope::dialogs::read_dialog_page;
+use crate::envelope::dialogs::{read_dialog_page, read_peer_dialogs};
 use crate::envelope::history::{
     read_page, EnvelopeHistoryPage, EnvelopeHistoryPosition, EnvelopeHistoryQuery,
 };
 use crate::envelope::EnvelopeStorageError;
 use crate::protocol::auth_scope::{auth_session_scope_from_context, AuthSessionScope};
+use crate::routing::{enforce_user_peer_app, resolve_user_peer};
 
 use super::{rpc_error, PgPool};
 
@@ -33,6 +38,61 @@ pub fn dialog_snapshot_scope(context: &RpcContext) -> ProtocolResult<Option<Auth
         });
     }
     Ok(Some(scope))
+}
+
+/// Validates the mutually exclusive dialog selectors and decodes an opaque notification reference.
+pub fn peer_dialog_push_ref(
+    request: &MessagesGetPeerDialogsRequest,
+    envelope_v2: bool,
+) -> ProtocolResult<Option<Uuid>> {
+    if let Some(session_ref) = request.session_ref.as_deref() {
+        if !request.peers.is_empty() {
+            return Err(rpc_error(400, "DIALOG_SELECTOR_CONFLICT"));
+        }
+        if !envelope_v2 {
+            return Err(rpc_error(501, "MESSAGE_ENVELOPE_V2_REQUIRED"));
+        }
+        return PublicIdKind::ImConversation
+            .decode(session_ref)
+            .map(|value| Some(Uuid::from_u128(value)))
+            .ok_or_else(|| rpc_error(400, "SESSION_REF_INVALID"));
+    }
+    if request.peers.is_empty() {
+        return Err(rpc_error(400, "peers must not be empty"));
+    }
+    if envelope_v2 && request.peers.len() > 100 {
+        return Err(rpc_error(400, "LIMIT_INVALID"));
+    }
+    Ok(None)
+}
+
+/// Resolves canonical private account selectors within the verified host.
+fn resolve_dialog_peers(
+    peers: &[InputDialogPeer],
+    scope: &AuthSessionScope,
+) -> ProtocolResult<Vec<i64>> {
+    let mut accounts = BTreeSet::new();
+    for peer in peers {
+        match peer.kind.as_ref() {
+            Some(input_dialog_peer::Kind::InputDialogPeer(dialog)) => {
+                let peer = dialog
+                    .peer
+                    .as_ref()
+                    .ok_or_else(|| rpc_error(400, "input dialog peer is missing peer"))?;
+                let user = resolve_user_peer(peer, scope.user_id, Some(scope.app_id))?
+                    .ok_or_else(|| rpc_error(400, "invalid or missing peer"))?;
+                enforce_user_peer_app(&user, scope.app_id)?;
+                accounts.insert(user.user_id);
+            }
+            Some(input_dialog_peer::Kind::InputDialogPeerFolder(folder)) => {
+                if folder.folder_id < 0 {
+                    return Err(rpc_error(400, "folder_id must be non-negative"));
+                }
+            }
+            None => return Err(rpc_error(400, "invalid input dialog peer")),
+        }
+    }
+    Ok(accounts.into_iter().collect())
 }
 
 /// Serves an explicitly selected Wire2 timeline using the authenticated session's scope.
@@ -101,7 +161,7 @@ pub fn read_canonical_history(
         .messages
         .iter()
         .filter_map(|message| message.key.as_ref().map(|key| key.author_user_id))
-        .collect::<std::collections::BTreeSet<_>>()
+        .collect::<BTreeSet<_>>()
         .into_iter()
         .map(|id| User {
             kind: Some(user::Kind::UserEmpty(UserEmptyCtor { id })),
@@ -136,18 +196,9 @@ impl RpcHandler for GetDialogs {
             .ok_or_else(|| rpc_error(501, "MESSAGE_ENVELOPE_V2_REQUIRED"))?;
         let request = MessagesGetDialogsRequest::decode(params)
             .map_err(|error| ProtocolError::DecodingError(error.to_string()))?;
-        let unavailable = || rpc_error(503, "IM_DIALOG_SNAPSHOT_UNAVAILABLE");
-        let mut conn = self.0.get().map_err(|_| unavailable())?;
-        let page = read_dialog_page(&mut conn, &scope, &request).map_err(|error| match error {
-            EnvelopeStorageError::Validation(reason) if reason == "LIMIT_INVALID" => {
-                rpc_error(400, reason)
-            }
-            error => {
-                debug!(app_id = scope.app_id, %error, "Wire2 dialog snapshot unavailable");
-                unavailable()
-            }
-        })?;
-        Ok(page.encode_to_vec())
+        encode_dialog_snapshot(&self.0, &scope, |conn| {
+            read_dialog_page(conn, &scope, &request)
+        })
     }
 
     /// Returns the existing dialog-list method number.
@@ -159,6 +210,58 @@ impl RpcHandler for GetDialogs {
     fn timeout(&self) -> Duration {
         Duration::from_secs(10)
     }
+}
+
+/// Serves a stored private dialog by account selector or notification reference.
+pub(super) struct GetPeerDialogs(pub(super) PgPool);
+
+impl RpcHandler for GetPeerDialogs {
+    /// Resolves only dialogs visible to the authenticated host and participant.
+    fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
+        let scope = dialog_snapshot_scope(context)?;
+        let request = MessagesGetPeerDialogsRequest::decode(params)
+            .map_err(|error| ProtocolError::DecodingError(error.to_string()))?;
+        let push_ref = peer_dialog_push_ref(&request, scope.is_some())?;
+        let scope = scope.ok_or_else(|| rpc_error(501, "MESSAGE_ENVELOPE_V2_REQUIRED"))?;
+        let peers = if push_ref.is_some() {
+            Vec::new()
+        } else {
+            resolve_dialog_peers(&request.peers, &scope)?
+        };
+        encode_dialog_snapshot(&self.0, &scope, |conn| {
+            read_peer_dialogs(conn, &scope, &peers, push_ref)
+        })
+    }
+
+    /// Returns the existing peer-dialog method number.
+    fn method_id(&self) -> i32 {
+        ApiMethodId::ApiMessagesGetpeerdialogs as i32
+    }
+
+    /// Uses the same deadline as the compatibility gateway.
+    fn timeout(&self) -> Duration {
+        Duration::from_secs(10)
+    }
+}
+
+/// Executes a dialog snapshot and encodes it without exposing storage errors on the wire.
+fn encode_dialog_snapshot<T: Message>(
+    pool: &PgPool,
+    scope: &AuthSessionScope,
+    read: impl FnOnce(&mut PgConnection) -> Result<T, EnvelopeStorageError>,
+) -> ProtocolResult<Vec<u8>> {
+    let unavailable = || rpc_error(503, "IM_DIALOG_SNAPSHOT_UNAVAILABLE");
+    let mut conn = pool.get().map_err(|_| unavailable())?;
+    let page = read(&mut conn).map_err(|error| match error {
+        EnvelopeStorageError::Validation(reason) if reason == "LIMIT_INVALID" => {
+            rpc_error(400, reason)
+        }
+        error => {
+            debug!(app_id = scope.app_id, %error, "Wire2 dialog snapshot unavailable");
+            unavailable()
+        }
+    })?;
+    Ok(page.encode_to_vec())
 }
 
 /// Serves canonical private history for independent gateways.

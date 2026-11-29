@@ -5,7 +5,7 @@
 use super::*;
 use crate::messaging::auth_handlers::auth_session_scope_from_context;
 use crate::repository::PrivateHistoryQuery;
-use mp_im::envelope::rpc::read::dialog_snapshot_scope;
+use mp_im::envelope::rpc::read::{dialog_snapshot_scope, peer_dialog_push_ref};
 
 pub struct MessagesGetDialogsHandler {
     pub(super) dialog_repo: Arc<dyn DialogRepository>,
@@ -815,44 +815,16 @@ impl RpcHandler for MessagesGetPeerDialogsHandler {
         let envelope_scope = dialog_snapshot_scope(context)?;
         let req = MessagesGetPeerDialogsRequest::decode(params)
             .map_err(|e| ProtocolError::DecodingError(e.to_string()))?;
-        if let Some(session_ref) = req.session_ref.as_deref() {
-            if !req.peers.is_empty() {
-                return Err(ProtocolError::RpcError {
-                    code: 400,
-                    message: "DIALOG_SELECTOR_CONFLICT".into(),
-                });
-            }
-            let scope = envelope_scope.ok_or_else(|| ProtocolError::RpcError {
-                code: 501,
-                message: "MESSAGE_ENVELOPE_V2_REQUIRED".into(),
-            })?;
-            let push_ref = mp_kernel::ids::PublicIdKind::ImConversation
-                .decode(session_ref)
-                .map(uuid::Uuid::from_u128)
-                .ok_or_else(|| ProtocolError::RpcError {
-                    code: 400,
-                    message: "SESSION_REF_INVALID".into(),
-                })?;
+        let push_ref = peer_dialog_push_ref(&req, envelope_scope.is_some())?;
+        if let (Some(scope), Some(push_ref)) = (&envelope_scope, push_ref) {
             let response = self
                 .dialog_repo
-                .read_envelope_peer_dialogs(&scope, &[], Some(push_ref))?
+                .read_envelope_peer_dialogs(scope, &[], Some(push_ref))?
                 .ok_or_else(|| ProtocolError::RpcError {
                     code: 501,
                     message: "IM_DIALOG_SNAPSHOT_UNAVAILABLE".into(),
                 })?;
             return Ok(response.encode_to_vec());
-        }
-        if req.peers.is_empty() {
-            return Err(ProtocolError::RpcError {
-                code: 400,
-                message: "peers must not be empty".to_string(),
-            });
-        }
-        if envelope_scope.is_some() && req.peers.len() > 100 {
-            return Err(ProtocolError::RpcError {
-                code: 400,
-                message: "LIMIT_INVALID".into(),
-            });
         }
         let mut envelope_peer_ids = Vec::new();
         let mut dialogs = Vec::<Dialog>::new();

@@ -39,10 +39,11 @@ pub fn inbox_handlers(pool: PgPool) -> [Box<dyn RpcHandler>; 2] {
     ]
 }
 
-/// Creates the negotiated dialog snapshot and canonical history RPCs.
-pub fn read_handlers(pool: PgPool) -> [Box<dyn RpcHandler>; 2] {
+/// Creates the negotiated dialog snapshot, peer dialog and canonical history RPCs.
+pub fn read_handlers(pool: PgPool) -> [Box<dyn RpcHandler>; 3] {
     [
         Box::new(read::GetDialogs(pool.clone())),
+        Box::new(read::GetPeerDialogs(pool.clone())),
         Box::new(read::GetHistory(pool)),
     ]
 }

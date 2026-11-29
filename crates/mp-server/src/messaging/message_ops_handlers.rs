@@ -1812,12 +1812,7 @@ fn resolve_messages_peer_scope_for_app(
             )
         }
         Some(peer::Kind::PeerUser(user_peer)) => {
-            if user_peer.user_id <= 0 || user_peer.app_id != Some(app_id) {
-                return Err(ProtocolError::RpcError {
-                    code: 403,
-                    message: "PEER_APP_SCOPE_MISMATCH".to_string(),
-                });
-            }
+            mp_im::routing::enforce_user_peer_app(user_peer, app_id)?;
             (
                 "user",
                 user_peer.user_id.to_string(),
@@ -3828,54 +3823,15 @@ fn resolve_input_peer_with_default(
     default_app_id: Option<i64>,
 ) -> ProtocolResult<(Peer, bool)> {
     let default_app_id = normalize_optional_app_id(default_app_id);
+    if let Some(user) = mp_im::routing::resolve_user_peer(input, caller_id, default_app_id)? {
+        return Ok((
+            Peer {
+                kind: Some(peer::Kind::PeerUser(user)),
+            },
+            false,
+        ));
+    }
     match input.kind.as_ref() {
-        Some(input_peer::Kind::InputPeerSelf(_)) => Ok((
-            Peer {
-                kind: Some(peer::Kind::PeerUser(PeerUserCtor {
-                    user_id: caller_id,
-                    app_id: default_app_id,
-                })),
-            },
-            false,
-        )),
-        Some(input_peer::Kind::InputPeerUser(peer_user)) => Ok((
-            Peer {
-                kind: Some(peer::Kind::PeerUser(PeerUserCtor {
-                    user_id: peer_user.user_id,
-                    app_id: normalize_optional_app_id(peer_user.app_id).or(default_app_id),
-                })),
-            },
-            false,
-        )),
-        Some(input_peer::Kind::InputPeerUserFromMessage(peer_user)) => Ok((
-            Peer {
-                kind: Some(peer::Kind::PeerUser(PeerUserCtor {
-                    user_id: peer_user.user_id,
-                    app_id: default_app_id,
-                })),
-            },
-            false,
-        )),
-        Some(input_peer::Kind::InputPeerExtendedUser(peer_user)) => {
-            let user_id =
-                peer_user
-                    .user_id
-                    .parse::<i64>()
-                    .map_err(|_| ProtocolError::RpcError {
-                        code: 400,
-                        message: "invalid peer user id".to_string(),
-                    })?;
-
-            Ok((
-                Peer {
-                    kind: Some(peer::Kind::PeerUser(PeerUserCtor {
-                        user_id,
-                        app_id: default_app_id,
-                    })),
-                },
-                false,
-            ))
-        }
         Some(input_peer::Kind::InputPeerChat(peer_chat)) => Ok((
             Peer {
                 kind: Some(peer::Kind::PeerChat(PeerChatCtor {

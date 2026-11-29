@@ -393,3 +393,4 @@
 | 2026-11-30 | BF-20261130-01 | 独立 IM 网关未关闭已撤销的在线会话 | IM WebSocket / OAuth 撤销 | 在线授权复查只在兼容网关运行 | 独立 Auth 和双 WSS 网关验证 Redis 通知与 PostgreSQL 定时复查均触发加密终态和 1008 关闭 | [详情](docs/bugfix/BugFix-20261130-standalone-im-online-revocation.md) |
 | 2026-11-30 | BF-20261130-02 | 独立 IM 网关缺少会话首屏和私聊历史 | Wire2 v2 会话读取 | 独立网关尚未注册两个方法，规范读取留在兼容仓储 | 真实双网关恢复后读取会话和前向历史页，兼容 SDK 实库回归 | [详情](docs/bugfix/BugFix-20261130-standalone-im-conversation-reads.md) |
 | 2026-11-30 | BF-20261130-03 | 独立 IM 缺少私聊已读与跨节点回执 | Wire2 v2 / Redis | 已读 RPC 和事务由兼容入口提供，独立转发只接收消息更新 | 真实双网关验证发方回执、重复读零 PTS 和重连后未读数 | [详情](docs/bugfix/BugFix-20261130-standalone-im-read-receipts.md) |
+| 2026-11-30 | BF-20261130-04 | 独立 IM 无法按对端或通知引用打开会话 | Wire2 会话查询 | 独立网关未注册指定会话 RPC | 独立 Auth 和双 WSS 网关验证引用、对端去重、非法选择器和参与者隔离 | [详情](docs/bugfix/BugFix-20261130-standalone-im-peer-dialogs.md) |

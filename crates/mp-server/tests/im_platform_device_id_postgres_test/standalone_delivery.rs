@@ -5,15 +5,17 @@ use base64::{engine::general_purpose::STANDARD, Engine as _};
 use diesel::{
     connection::SimpleConnection,
     r2d2::{ConnectionManager, Pool},
-    Connection, PgConnection,
+    Connection, PgConnection, RunQueryDsl,
 };
 use ed25519_dalek::{Signer, SigningKey};
 use futures_util::{Sink, SinkExt, Stream};
 use im_protocol::protocol::{
-    api_response, message_content, message_envelope, messages_affected_messages, uk_update,
-    uk_updates, updates_difference, ApiMethodId, ApiRequest, ConversationKind, ConversationRef,
-    MessageContent, MessageEnvelope, MessagesGetDialogsResponse, MessagesGetHistoryRequest,
-    MessagesGetHistoryResponse, MessagesReadHistoryRequest, MessagesReadHistoryResponse,
+    api_response, input_dialog_peer, input_peer, message_content, message_envelope,
+    messages_affected_messages, uk_update, uk_updates, updates_difference, ApiMethodId, ApiRequest,
+    ApiResponse, ConversationKind, ConversationRef, InputDialogPeer, InputDialogPeerCtor,
+    InputPeer, InputPeerUserCtor, MessageContent, MessageEnvelope, MessagesGetDialogsResponse,
+    MessagesGetHistoryRequest, MessagesGetHistoryResponse, MessagesGetPeerDialogsRequest,
+    MessagesGetPeerDialogsResponse, MessagesReadHistoryRequest, MessagesReadHistoryResponse,
     MessagesSendRequest, MessagesSendResponse, TextContent, UkUpdate, UpdatesGetDifferenceRequest,
     UpdatesGetDifferenceResponse, UpdatesGetStateResponse,
 };
@@ -23,7 +25,7 @@ use im_protocol::wire2::{
     TransportKind, WireMessage,
 };
 use mp_infra::cache::{CacheClient, CacheKeyspace};
-use mp_kernel::ids::{OpaqueToken, TokenPrefix};
+use mp_kernel::ids::{OpaqueToken, PublicIdKind, TokenPrefix};
 use mp_server::oauth_revocation::{OAuthRevocationWorker, IM_REVOCATION_CHANNEL};
 use mp_server::repository::diesel_impl::{
     device_binding::DeviceBindingRepository,
@@ -319,6 +321,26 @@ where
     E: std::fmt::Debug,
     T: Message + Default,
 {
+    let response = rpc_response(socket, session, id, method, params).await;
+    let Some(api_response::Result::Data(bytes)) = response.result else {
+        panic!("standalone RPC failed: {response:?}");
+    };
+    T::decode(bytes.as_slice()).unwrap()
+}
+
+/// Reads the full RPC reply to assert both successful and refused requests.
+async fn rpc_response<S, E>(
+    socket: &mut S,
+    session: &SessionHandle,
+    id: u64,
+    method: ApiMethodId,
+    params: Vec<u8>,
+) -> ApiResponse
+where
+    S: Sink<Ws> + Stream<Item = Result<awc::ws::Frame, E>> + Unpin,
+    S::Error: std::fmt::Debug,
+    E: std::fmt::Debug,
+{
     let request = uk::request_message(
         id,
         &ApiRequest {
@@ -337,15 +359,49 @@ where
         let reply = next_message(socket, session).await;
         match reply.fields {
             Fields::Response { request_id, .. } if request_id == id => {
-                let response = uk::decode_response(&reply).unwrap();
-                let Some(api_response::Result::Data(bytes)) = response.result else {
-                    panic!("standalone RPC failed: {response:?}");
-                };
-                return T::decode(bytes.as_slice()).unwrap();
+                return uk::decode_response(&reply).unwrap();
             }
             Fields::Push { .. } => {}
             _ => panic!("unexpected Wire2 response: {:?}", reply.fields),
         }
+    }
+}
+
+/// Reads the persisted notification reference from the same row used by push delivery.
+fn dialog_push_ref(db: &mut PgConnection, tenant: Uuid, user_lo: i64, user_hi: i64) -> String {
+    #[derive(diesel::QueryableByName)]
+    struct Reference {
+        #[diesel(sql_type = diesel::sql_types::Uuid)]
+        push_ref: Uuid,
+    }
+    use diesel::sql_types::{BigInt, Uuid as SqlUuid};
+    let row: Reference = diesel::sql_query(
+        "SELECT push_ref FROM ab_im.im_conversations
+          WHERE tenant_id = $1 AND app_id = $2 AND user_lo = $3 AND user_hi = $4",
+    )
+    .bind::<SqlUuid, _>(tenant)
+    .bind::<BigInt, _>(APP_ID)
+    .bind::<BigInt, _>(user_lo)
+    .bind::<BigInt, _>(user_hi)
+    .get_result(db)
+    .unwrap();
+    PublicIdKind::ImConversation.encode(row.push_ref.as_u128())
+}
+
+/// Selects a specific private account, optionally carrying its explicit application scope.
+fn dialog_peer(user_id: i64, app_id: Option<i64>) -> InputDialogPeer {
+    InputDialogPeer {
+        kind: Some(input_dialog_peer::Kind::InputDialogPeer(
+            InputDialogPeerCtor {
+                peer: Some(InputPeer {
+                    kind: Some(input_peer::Kind::InputPeerUser(InputPeerUserCtor {
+                        user_id,
+                        app_id,
+                        ..Default::default()
+                    })),
+                }),
+            },
+        )),
     }
 }
 
@@ -615,7 +671,7 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
     let (_, mut resumed_socket) = wss.ws(left_url.as_str()).connect().await.unwrap();
     let (status, resumed, resume_wire) = wire2_socket::open_wire_with_state(
         &mut resumed_socket,
-        receiver.handshake(left_key),
+        receiver.handshake(left_key.clone()),
         ClientAuth {
             resume_token: receiver_open.resume_token,
             ..Default::default()
@@ -710,6 +766,125 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
     );
     println!("STANDALONE_CONVERSATION_VIEW_PASS dialogs=1 history=2");
 
+    let conversation = dialog.conversation.as_ref().unwrap();
+    let session_ref = dialog_push_ref(&mut db, tenant, conversation.user_lo, conversation.user_hi);
+    let resolve = MessagesGetPeerDialogsRequest {
+        session_ref: Some(session_ref),
+        peers: Vec::new(),
+    };
+    let by_ref: MessagesGetPeerDialogsResponse = rpc(
+        &mut resumed_socket,
+        &resume_wire,
+        4,
+        ApiMethodId::ApiMessagesGetpeerdialogs,
+        resolve.encode_to_vec(),
+    )
+    .await;
+    assert_eq!(by_ref.items.as_slice(), std::slice::from_ref(dialog));
+    assert_eq!(by_ref.state.unwrap().pts, from + 5);
+    assert!(!by_ref.has_more);
+    let peer = dialog_peer(sender_id, Some(APP_ID));
+    let by_peers: MessagesGetPeerDialogsResponse = rpc(
+        &mut resumed_socket,
+        &resume_wire,
+        5,
+        ApiMethodId::ApiMessagesGetpeerdialogs,
+        MessagesGetPeerDialogsRequest {
+            peers: vec![peer.clone(), peer.clone(), dialog_peer(i64::MAX, None)],
+            session_ref: None,
+        }
+        .encode_to_vec(),
+    )
+    .await;
+    assert_eq!(by_peers.items.as_slice(), std::slice::from_ref(dialog));
+    for (request_id, request, code, reason) in [
+        (
+            6,
+            MessagesGetPeerDialogsRequest {
+                peers: vec![peer],
+                ..resolve.clone()
+            },
+            400,
+            "DIALOG_SELECTOR_CONFLICT",
+        ),
+        (
+            7,
+            MessagesGetPeerDialogsRequest {
+                session_ref: Some("mp_ses_wrong_kind".into()),
+                peers: Vec::new(),
+            },
+            400,
+            "SESSION_REF_INVALID",
+        ),
+        (
+            8,
+            MessagesGetPeerDialogsRequest {
+                peers: vec![dialog_peer(sender_id, Some(APP_ID + 1))],
+                session_ref: None,
+            },
+            403,
+            "PEER_APP_SCOPE_MISMATCH",
+        ),
+    ] {
+        let response = rpc_response(
+            &mut resumed_socket,
+            &resume_wire,
+            request_id,
+            ApiMethodId::ApiMessagesGetpeerdialogs,
+            request.encode_to_vec(),
+        )
+        .await;
+        assert!(matches!(
+            response.result,
+            Some(api_response::Result::Error(error)) if error.code == code && error.message.ends_with(reason)
+        ));
+    }
+
+    let outsider = Account::seed(&mut db, scope, "standalone-outsider", 0x44);
+    let credential = outsider.issue(&https, &auth, &left_url, &left_key).await;
+    let (_, mut outsider_socket) = wss.ws(left_url.as_str()).connect().await.unwrap();
+    let (status, opened, outsider_wire) = wire2_socket::open_wire_with_state(
+        &mut outsider_socket,
+        outsider.handshake(left_key),
+        ClientAuth {
+            access_token: credential.protocol_token,
+            ..Default::default()
+        },
+    )
+    .await;
+    assert_eq!(status, session_state::AUTHENTICATED, "{:?}", opened.reason);
+    let _: UpdatesGetStateResponse = rpc(
+        &mut outsider_socket,
+        &outsider_wire,
+        1,
+        ApiMethodId::ApiUpdatesGetstate,
+        Vec::new(),
+    )
+    .await;
+    for (request_id, request) in [
+        (2, resolve),
+        (
+            3,
+            MessagesGetPeerDialogsRequest {
+                session_ref: Some(PublicIdKind::ImConversation.encode(Uuid::now_v7().as_u128())),
+                peers: Vec::new(),
+            },
+        ),
+    ] {
+        let invisible: MessagesGetPeerDialogsResponse = rpc(
+            &mut outsider_socket,
+            &outsider_wire,
+            request_id,
+            ApiMethodId::ApiMessagesGetpeerdialogs,
+            request.encode_to_vec(),
+        )
+        .await;
+        assert!(invisible.items.is_empty() && invisible.state.is_some() && !invisible.has_more);
+    }
+    outsider_socket.send(Ws::Close(None)).await.unwrap();
+    drop(outsider_socket);
+    println!("STANDALONE_PEER_DIALOG_PASS reference=1 peers=1 isolation=1");
+
     let cache =
         CacheClient::open(&redis, CacheKeyspace::new("test", Some(&prefix)).unwrap()).unwrap();
     cache
@@ -723,7 +898,7 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
     let still_active: UpdatesGetStateResponse = rpc(
         &mut resumed_socket,
         &resume_wire,
-        4,
+        9,
         ApiMethodId::ApiUpdatesGetstate,
         Vec::new(),
     )

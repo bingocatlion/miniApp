@@ -61,7 +61,7 @@ P0 搬迁第一刀：原 `crates/backend` 中 IM 代码只加 `#[cfg(feature = "
 
 `Wire2WebSocketGateway` 接收已注册业务处理器的 `MessageServer`、`Wire2SessionAuth`、网关运行时句柄及传输设置。Actix 应用以 `web::Data` 提供实例，并调用 `Wire2WebSocketGateway::<S>::configure` 挂载 `/ws/integrated` 和 `GET /v2/wire/keyset`。HTTP 监听停止后调用 `drain`，等待断连注销和恢复快照完成。`cargo test -p mp-im --features websocket --lib protocol::websocket::gateway::tests` 在真实回环监听器上验证签名密钥发现、加密 RPC 和断连清理。
 
-启用 `websocket,postgres` 后，`with_postgres_envelope(pool, config, check_quota, publish)` 在独立网关注册发送、收件箱读取与确认、首次同步、差量、会话列表、私聊历史和私聊已读。连接认证后登记授权活动，首次同步响应入队后释放对应的 `DeviceReady` 作业。发布回调只接收已提交的 PTS。投递端调用 `deliver_committed_pts`，按当前宿主和账号选择连接，并沿用设备级投递 ID。独立进程需要提供发布与消费通道。
+启用 `websocket,postgres` 后，`with_postgres_envelope(pool, config, check_quota, publish)` 在独立网关注册发送、收件箱读取与确认、首次同步、差量、会话列表、指定会话查询、私聊历史和私聊已读。连接认证后登记授权活动，首次同步响应入队后释放对应的 `DeviceReady` 作业。发布回调只接收已提交的 PTS。投递端调用 `deliver_committed_pts`，按当前宿主和账号选择连接，并沿用设备级投递 ID。独立进程需要提供发布与消费通道。
 
 再启用 `redis-cache` 可使用 `with_redis_envelope(pool, config, check_quota, cache, node_id)`。调用方提供部署的 `CacheClient` 和集群节点 ID，并持有返回的 `RedisEnvelopeRelay` 直到关闭。网关把已提交的私聊 PTS 交给本机投递，并通过独立队列发布到 `mp:im:cluster:push`。兼容网关和独立网关共用 Redis 事件格式，订阅端忽略本节点回环。同一订阅在 Redis 恢复后自动接回。客户端按 PostgreSQL 中持久化的 PTS 补齐停机期间遗漏的更新。
 
@@ -512,7 +512,7 @@ HarmonyOS NEXT/5.x 使用 Push Kit v3。`token_type=13` 选择 Harmony，设备�
 
 普通 PLAIN V2 私聊使用迁移 0122 保存的会话 UUID，按 `conv_` 加 26 位 Crockford Base32 编码，通过 `session_ref` 下发。外推从已提交的接收方 PTS 读取当前会话未读数。在租户和宿主内从令牌所有者索引查找已登记设备。静默消息、发给自己的消息及已读消息不会触发外推。供应商自定义数据例如 `{"type":"im","session_ref":"conv_01K99YKXYVF3ER0CQ2VP4SH0ZZ","unread":"2"}`。客服和通知会话继续使用 §3 的 `mp_ses_` 规则。
 
-宿主点击普通私聊通知后先恢复已认证的 Wire2 主连接并完成 `updates.getState`。再调用 `messages.getPeerDialogs`，请求只带字段 10 的 `session_ref`。服务端在同一个租户事务中验证当前应用和账号对私聊的可见性，并返回一个包含历史位置的 `DialogItem`。未知引用与无权访问的引用均返回空列表。格式错误或同时指定 `peers` 返回 400。
+宿主点击普通私聊通知后先恢复已认证的 Wire2 主连接并完成 `updates.getState`。再调用 `messages.getPeerDialogs`，请求只带字段 10 的 `session_ref`。兼容和独立网关共用引用解析和可见快照检查，在同一个租户事务中验证当前应用和账号对私聊的可见性，并返回一个包含历史位置的 `DialogItem`。未知引用与无权访问的引用均返回空列表。格式错误或同时指定 `peers` 返回 400。
 
 Rust SDK 可用 `AccountSession::resolve_push_dialog` 把通知引用转为当前宿主的 `DialogId`。拿到会话坐标后，宿主可打开现有聊天页并按正常会话历史流程补齐消息。
 

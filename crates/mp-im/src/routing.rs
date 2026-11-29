@@ -3,7 +3,10 @@
 pub mod update_state;
 
 use im_protocol::{
-    rpc_context::RpcContext, wire2::control::error_code, ProtocolError, ProtocolResult,
+    protocol::{input_peer, InputPeer, PeerUserCtor},
+    rpc_context::RpcContext,
+    wire2::control::error_code,
+    ProtocolError, ProtocolResult,
 };
 
 /// 方法元数据
@@ -25,6 +28,44 @@ pub fn enforce_platform_app(context: &RpcContext, app_id: i64) -> ProtocolResult
         return Err(ProtocolError::RpcError {
             code: error_code::PERMISSION_DENIED,
             message: "TENANT_APP_SCOPE_MISMATCH".to_string(),
+        });
+    }
+    Ok(())
+}
+
+/// Resolves user peer variants, filling their app from the active context when omitted.
+pub fn resolve_user_peer(
+    input: &InputPeer,
+    caller_id: i64,
+    default_app_id: Option<i64>,
+) -> ProtocolResult<Option<PeerUserCtor>> {
+    let (user_id, explicit_app) = match input.kind.as_ref() {
+        Some(input_peer::Kind::InputPeerSelf(_)) => (caller_id, None),
+        Some(input_peer::Kind::InputPeerUser(peer)) => (peer.user_id, peer.app_id),
+        Some(input_peer::Kind::InputPeerUserFromMessage(peer)) => (peer.user_id, None),
+        Some(input_peer::Kind::InputPeerExtendedUser(peer)) => {
+            let user_id = peer.user_id.parse().map_err(|_| ProtocolError::RpcError {
+                code: 400,
+                message: "invalid peer user id".into(),
+            })?;
+            (user_id, None)
+        }
+        _ => return Ok(None),
+    };
+    Ok(Some(PeerUserCtor {
+        user_id,
+        app_id: explicit_app
+            .filter(|app_id| *app_id > 0)
+            .or(default_app_id.filter(|app_id| *app_id > 0)),
+    }))
+}
+
+/// Requires a positive peer ID in the host already authenticated by the gateway.
+pub fn enforce_user_peer_app(peer: &PeerUserCtor, app_id: i64) -> ProtocolResult<()> {
+    if peer.user_id <= 0 || peer.app_id != Some(app_id) {
+        return Err(ProtocolError::RpcError {
+            code: 403,
+            message: "PEER_APP_SCOPE_MISMATCH".into(),
         });
     }
     Ok(())

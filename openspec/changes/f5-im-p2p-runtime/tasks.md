@@ -28,6 +28,7 @@
   - 2026-11-30 独立网关统一注册五个 v2 收发和同步方法，并在首次同步回复入队后释放 `DeviceReady`。独立套件 548 项、兼容及实库合同 26 项通过。实库用例以两个回环监听器、测试凭据适配器和可注入投递通道验证在线送达、强制停止后的跨监听器恢复和连续 PTS 补差。独立可执行产物与 Redis 通道继续由 1.6 跟踪。
   - 2026-11-30 规范会话快照及私聊历史仓储迁入 `mp-im`。兼容入口复用快照和历史请求校验，独立网关注册 `messages.getDialogs` 和 `messages.getHistory`。双网关恢复后以受限 PostgreSQL 读取六条未读消息的会话及头消息之前的两条历史。 [回归记录](../../../docs/bugfix/BugFix-20261130-standalone-im-conversation-reads.md)
   - 2026-11-30 规范私聊已读事务和校验迁入 `mp-im`。独立网关注册 `messages.readHistory`，Redis 转发已提交的读方与发方 PTS。双进程合同验证发方收到远端回执、重复请求零推进及恢复后的未读数和已读位置。 [回归记录](../../../docs/bugfix/BugFix-20261130-standalone-im-read-receipts.md)
+  - 2026-11-30 独立网关注册 `messages.getPeerDialogs`，两种入口共用对端应用校验与不透明引用解析。独立双网关验证恢复后按 `conv_…` 或对端读取同一会话快照，确认参与者隔离及非法选择器回执。 [回归记录](../../../docs/bugfix/BugFix-20261130-standalone-im-peer-dialogs.md)
 - [ ] 1.2 `mp-server` 增加 feature `im = ["dep:mp-im", "mp-im/server"]`，`main.rs` 只保留一处 `#[cfg(feature="im")]` 装配（`mp_im::start / stop`），feature 关闭时 `/v1/open/im` 与 `/oauth2/im:credentials` 走 fallback 返回 3800；验证 L0 用例 `should_return_3800_when_im_feature_disabled` 通过
   - 2026-11-29 默认构建实测整段 `/v1/open/im` 路径、通知发送和凭据入口返回 3800。启用 IM 后凭据入口仍校验认证。两种构建各通过 6 项严格回归，默认二进制的路由清单排除回退方法。独立 crate 的启动与关闭装配仍待 1.1。 [回归记录](../../../docs/bugfix/BugFix-20261129-open-im-disabled-fallback.md)
   - 2026-11-29 `mp-server/im` 已选择可选的 `mp-im/server`。默认与仅开启 Redis 的服务依赖树均排除 `mp-im` 和协议 crate。统一启停装配继续跟踪。
