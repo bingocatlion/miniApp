@@ -47,6 +47,9 @@ android {
         }
         getByName("androidTest") {
             assets.srcDirs("../../../demos")
+            if (providers.gradleProperty("mp.p2p").orNull == "true") {
+                java.srcDir("src/androidTestP2p/kotlin")
+            }
         }
         getByName("test") {
             resources.srcDirs("../../../demos")

@@ -17,6 +17,7 @@ import org.junit.runners.Suite
 @Suite.SuiteClasses(
     MpSdkInstrumentationTest::class,
     CallbackInstrumentationTest::class,
-    MessagingInstrumentationTest::class
+    MessagingInstrumentationTest::class,
+    KeystoreSecureStorageTest::class
 )
 class MpSdkInstrumentationTestSuite

@@ -1107,3 +1107,8 @@
 
 - Android 打包启用宿主入口，使用同次目标构建的过滤 UDL 生成 Kotlin。默认只打包 `arm64-v8a`，发布可用 `--all-abis` 加入其余两个 ABI。POM 验证坐标 `co.mp:mp-sdk:0.1.0`。
 - ARM64 AAR 的 1,097 个 UniFFI 符号与生成绑定一致。Gradle 单测 53 项通过，1 项因缺少演示视频夹具跳过。已验证 `MpSdkBuilder.build`、`MpSdk.bindApp` 和 `AppSession.im` 为 suspend。F6 仍为 38/73，Keystore、另外两个 ABI 和移动宿主实库验收继续跟踪。 [构建与验收记录](../bugfix/BugFix-20261129-android-platform-im-aar.md)
+
+## 2026-11-29 · F6 7.3 Android Keystore
+
+- 实现 AndroidKeyStore 加密存储和原子写入。默认测试 APK 的 P2P 邮箱断言移入可选源集，同一套件仍执行消息恢复断言。
+- API 34 ARM64 模拟器默认套件 15 项通过，1 项因视频夹具缺失跳过。实际原生 SDK 能使用从 Keystore 重新加载的 Wire2 密钥完成启停。Debug 与 Release Gradle 单测各 53 项通过，ARM64 AAR 中已确认新存储类。F6 仍为 38/73，另两个 ABI 的发布验收和移动宿主实库联调继续跟踪。 [验收记录](../bugfix/BugFix-20261129-android-keystore.md)

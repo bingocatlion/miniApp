@@ -236,6 +236,27 @@ val appSession = sdk.bindApp(appId, bindOptions)
 val im = appSession.im()
 ```
 
+### Android Keystore 凭据存储
+
+`KeystoreSecureStorage` 在 Android API 23 及以上可用。宿主使用自己的命名空间保存凭据。实现用 AndroidKeyStore 的 AES-GCM 密钥加密，并将密文放入应用的 `noBackupFilesDir`。命名空间与键共同参与认证。读取缺失的键返回 `null`。认证失败和存储错误交由调用方处理。
+
+当前宿主可在 I/O 协程加载已配发的 Wire2 密钥，再通过 `MpConfig` 传入。初始化完成后清理宿主持有的密钥副本。
+
+```kotlin
+val storage = KeystoreSecureStorage(context)
+val noiseKey = withContext(Dispatchers.IO) {
+    checkNotNull(storage.get(deviceNamespace, "wire2-noise-key"))
+}
+val sdk = try {
+    val wire2Config = config.copy(im = MpWire2Config(wireAppRef, noiseKey))
+    MpSdkBuilder(wire2Config, signer).use { it.build() }
+} finally {
+    noiseKey.fill(0)
+}
+```
+
+凭据配发用 `put(namespace, key, bytes)` 持久化，撤销用 `delete(namespace, key)` 清理。F6 7.2 继续跟踪由 SDK 调用的统一 `SecureStorage` 端口。
+
 ```
 platforms/android/
 ├── mp-sdk/              co.mp:mp-sdk          UniFFI 生成代码 + jniLibs(arm64-v8a, armeabi-v7a, x86_64) + KeystoreSecureStorage + MediaCodecProcessor + ConsentActivity(UI Kit)

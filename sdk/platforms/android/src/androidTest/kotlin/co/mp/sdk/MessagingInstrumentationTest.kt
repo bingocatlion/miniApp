@@ -51,7 +51,7 @@ class MessagingInstrumentationTest {
     }
 
     @Test
-    fun recoveryListenerAndP2pMailboxModelsAreUsableOnAndroid() {
+    fun recoveryListenerIsUsableOnAndroid() {
         val receivedEvents = mutableListOf<SdkUpdateEvent>()
         val listener =
             object : SdkUpdateListener {
@@ -71,14 +71,6 @@ class MessagingInstrumentationTest {
                 payloadJson =
                     """{"kind":"encrypted_session_gap","chat_id":77,"from_qts":5,"to_qts":8,"reason":"qts_gap_detected"}""",
             )
-        val mailboxSummary =
-            P2pMailboxSyncSummary(
-                pulledCount = 2UL,
-                ackedCount = 1UL,
-                deletedItemIds = listOf("mailbox-item-1"),
-                missingItemIds = listOf("mailbox-item-2"),
-            )
-
         listener.`onUpdate`(historyInvalidated)
         listener.`onUpdate`(encryptedSessionGap)
 
@@ -87,9 +79,5 @@ class MessagingInstrumentationTest {
         assertTrue(receivedEvents[0].payloadJson.contains("local_history_rebuilt"))
         assertEquals("encrypted_session_gap", receivedEvents[1].kind)
         assertTrue(receivedEvents[1].payloadJson.contains("qts_gap_detected"))
-        assertEquals(2UL, mailboxSummary.pulledCount)
-        assertEquals(1UL, mailboxSummary.ackedCount)
-        assertEquals(listOf("mailbox-item-1"), mailboxSummary.deletedItemIds)
-        assertEquals(listOf("mailbox-item-2"), mailboxSummary.missingItemIds)
     }
 }
