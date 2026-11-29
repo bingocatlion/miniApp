@@ -78,7 +78,7 @@ async fn postgres_should_replace_only_the_current_device_token_in_its_scope() {
     };
     use std::collections::BTreeSet;
 
-    let url = pg_test_db::fresh_database_url("device_token_rotation");
+    let url = pg_test_db::fresh_database_url_with_runner("device_token_rotation");
     let tenant_id: Uuid = pg_test_db::DEFAULT_TEST_TENANT.parse().unwrap();
     let host = 81;
     let other_host = 82;
@@ -97,9 +97,12 @@ async fn postgres_should_replace_only_the_current_device_token_in_its_scope() {
             .unwrap()
     };
     let admin = DieselDeviceTokenEndpointRepository::new(pool(url.clone()));
-    let reader = DieselDeviceTokenEndpointRepository::new(pool(format!(
+    let serving_pool = pool(format!(
         "{url}&options=-c%20role%3Dab_im_app%20-c%20search_path%3Dab_im%2Cpublic"
-    )));
+    ));
+    let reader = DieselDeviceTokenEndpointRepository::new(serving_pool.clone());
+    let independent =
+        mp_im::push::postgres_endpoints::PostgresDeviceTokenEndpoints::new(serving_pool);
     let caller = DeviceTokenOwnerRelation {
         user_id: 9,
         device_id: 13,
@@ -134,7 +137,7 @@ async fn postgres_should_replace_only_the_current_device_token_in_its_scope() {
     }
 
     let new = key(host, 2, "new-fcm");
-    reader
+    independent
         .register_for_device(contract::request(new.clone(), caller))
         .await
         .expect("register fresh token with a restricted IM role");
@@ -255,4 +258,19 @@ async fn postgres_should_replace_only_the_current_device_token_in_its_scope() {
     );
     assert!(admin.find(&concurrent_a).await.unwrap().is_none());
     assert!(admin.find(&concurrent_b).await.unwrap().is_none());
+
+    assert!(independent
+        .unregister(
+            &new,
+            caller,
+            reactivated.owner_snapshot,
+            Some(reactivated.version)
+        )
+        .await
+        .expect("remove the current endpoint with the restricted serving role"));
+    assert!(reader.find(&new).await.unwrap().is_none());
+    assert!(admin.find(&foreign_host).await.unwrap().is_some());
+    assert!(admin.list_outbox(&new).await.unwrap().iter().any(|event| {
+        event.kind == DeviceTokenEndpointOutboxKind::EndpointRemoved && event.version == 4
+    }));
 }

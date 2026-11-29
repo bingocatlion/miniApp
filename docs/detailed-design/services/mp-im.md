@@ -480,6 +480,15 @@ pub enum ModerationVerdict { Allow, Block { reason: String }, Review }
 
 IM 的凭据查找调用 `mp_im.read_host_push_credential(tenant_id, app_id, provider)`。例如宿主 740 的 APNs 查找先进入宿主所属租户事务，再使用该宿主的协议映射读取密文和版本。宿主或租户暂停时，函数只返回停用状态。未设置租户、跨租户或无对应宿主映射时返回零行。`ab_im_app` 的访问权限限于该函数。
 
+PostgreSQL 端点实体及仓储位于 `mp-im`。`PostgresDeviceTokenEndpoints` 接收 IM 连接池，提供按所有者查询、设备令牌轮换、解绑、密钥版本保护和 outbox 租约。轮换与解绑使用当前租户的端点版本，并在同一事务记录失效事件。平台仓储适配器继续提供原有方法及错误类型。
+
+```rust
+use mp_im::push::postgres_endpoints::PostgresDeviceTokenEndpoints;
+
+let store = PostgresDeviceTokenEndpoints::new(im_pool);
+let endpoints = store.list_for_owner(&verified_owner_scope).await?;
+```
+
 PostgreSQL 原生换绑入口按租户、宿主、设备、令牌类型和沙箱环境串行。新端点登记、旧端点的该设备关系移除和失效 outbox 记录在同一租户事务提交。旧令牌仍属于另一设备时保留该关系。再次使用已删除的物理令牌时，从既有失效记录继续递增版本。迁移 0123 用复合索引查找该设备的历史端点。
 
 Wire2 的 `account.registerDevice` 和 `account.unregisterDevice` 使用连接中已经验证的租户、宿主、账号与设备。PostgreSQL 的 `mp_im.read_device_push_owners`（迁移 0124）和 ScyllaDB 的活跃设备会话索引在当前授权有效时提供同设备账号集合。常规请求的 `other_uids` 必须与服务端结果一致，按令牌解绑须携带登记返回的 `endpoint_version`。

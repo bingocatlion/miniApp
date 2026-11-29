@@ -82,6 +82,24 @@ impl From<serde_json::Error> for RepositoryError {
     }
 }
 
+#[cfg(feature = "im")]
+impl From<mp_im::push::endpoint_contract::EndpointStoreError> for RepositoryError {
+    /// Preserves the host's repository error categories for shared endpoint operations.
+    fn from(error: mp_im::push::endpoint_contract::EndpointStoreError) -> Self {
+        use mp_im::push::endpoint_contract::EndpointStoreError;
+        match error {
+            EndpointStoreError::NotFound(reason) => Self::NotFound(reason),
+            EndpointStoreError::AlreadyExists(reason) => Self::AlreadyExists(reason),
+            EndpointStoreError::Connection(reason) => Self::Connection(reason),
+            EndpointStoreError::Query(reason) => Self::Query(reason),
+            EndpointStoreError::Configuration(reason) => Self::Configuration(reason),
+            EndpointStoreError::Serialization(reason) => Self::Serialization(reason),
+            EndpointStoreError::Validation(reason) => Self::Validation(reason),
+            EndpointStoreError::Internal(reason) => Self::Internal(reason),
+        }
+    }
+}
+
 #[cfg(all(feature = "im", feature = "diesel-backend"))]
 impl From<mp_im::envelope::EnvelopeStorageError> for RepositoryError {
     /// Preserves the platform repository error contract for shared IM operations.
