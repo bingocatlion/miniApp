@@ -17,7 +17,7 @@ database = []
 diesel-backend = ["diesel", "database", "dep:ed25519-dalek", "dep:mp-dist", "dep:parquet", "dep:tempfile", "moka/future", "mp-im?/postgres"]
 # Optional ScyllaDB repository backend (ADR-0022, user decision 2026-10-27). OFF by default;
 # PostgreSQL stays the authoritative store. Select at runtime with DATABASE_BACKEND=scylla.
-scylla-backend = ["scylla", "database"]
+scylla-backend = ["scylla", "database", "mp-im?/scylla-backend"]
 # Redis shared state: cache + cluster registry (multi-instance monolith).
 redis-cache = ["mp-infra/redis-runtime", "mp-im?/redis-cache"]
 # Storage backends
@@ -86,7 +86,7 @@ parquet = { version = "60.1.0", default-features = false, features = ["snap"], o
 tempfile = { version = "3.24.0", optional = true }
 r2d2 = "0.8.10"
 # ScyllaDB driver (optional, feature scylla-backend; ADR-0022)
-scylla = { version = "1.4.1", features = ["chrono-04"], optional = true }
+scylla = { workspace = true, optional = true }
 
 
 # S3 storage (feature-gated)

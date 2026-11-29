@@ -26,19 +26,19 @@ use counter_cache::{
     CachedSeqCounter, FollowStorageCounterSegmentStore, InMemoryCounterCache,
 };
 
-pub use mp_im::updates::backends::{counter_cache, memory};
-#[cfg(feature = "diesel")]
-pub use mp_im::updates::backends::{diesel_pg_backend, diesel_unified_backend};
-#[cfg(feature = "redis-cache")]
-pub use mp_im::updates::backends::{redis_counter, redis_seq_queue};
-#[cfg(feature = "scylla-backend")]
-pub mod scylla_backend;
 use memory::MemoryUpdatesBackend;
 use memory::{
     MemoryChannelMessageStore, MemoryCleanupTaskStore, MemoryDeliveryMsgIdMapStore,
     MemoryDevicePushProgress, MemoryEventDedupStore, MemoryPtsCounter, MemoryPtsMessageStore,
     MemoryQtsCounter, MemoryQtsMessageStore, MemorySeqCounter, MemorySeqQueueStore,
 };
+#[cfg(feature = "scylla-backend")]
+pub use mp_im::updates::backends::scylla_backend;
+pub use mp_im::updates::backends::{counter_cache, memory};
+#[cfg(feature = "diesel")]
+pub use mp_im::updates::backends::{diesel_pg_backend, diesel_unified_backend};
+#[cfg(feature = "redis-cache")]
+pub use mp_im::updates::backends::{redis_counter, redis_seq_queue};
 
 fn seq_cache_ttl(config: &UpdatesConfig) -> std::time::Duration {
     std::time::Duration::from_secs((config.seq_cache_ttl_hours.max(1) as u64).saturating_mul(3600))

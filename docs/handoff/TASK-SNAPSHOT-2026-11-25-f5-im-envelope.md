@@ -1358,3 +1358,10 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - `mp-im/postgres` 接管 PostgreSQL Updates 生产后端和旧适配器。配置、推送端点标识和失败记录一并迁移，宿主继续使用原导入路径与事务授权。
 - 独立 PostgreSQL 配置 304 项、结合实际 Redis 的配置 319 项通过。服务端 PG17 和 Wire2 五个目标共 55 项通过，覆盖普通应用写入、受限 worker 读取重试记录及消息与计数的原子性。
 - `mp-server` 的 `im,scylla-backend` 配置通过编译，ScyllaDB 实库尚待验收。F5 为 44/58。Updates 消费装配、协议网关和统一启停继续跟踪。 [模块边界](../detailed-design/services/mp-im.md#2a-模块树与-feature-门控)
+
+### 2026-11-29 · F5 1.1 ScyllaDB Updates 后端
+
+- `mp-im/scylla-backend` 接管 ScyllaDB Updates、CQL 和驱动生命周期。宿主沿用原有工厂入口和导入路径。关闭 IM 时，即使同时启用 ScyllaDB、Redis 和 NATS，生产依赖树也排除 `mp-im` 与协议 crate。
+- 独立套件 324 项通过，其中 26 项覆盖 ScyllaDB 的表、查询、行解码和仓储契约。宿主 Scylla runtime 与双库 parity 测试目标编译通过。Rust CI 增加独立 Scylla 配置的测试步骤。
+- `mp-im` 自身的严格 Clippy 通过。包含依赖的检查命中 `mp-im-protocol::SharedResumeTake` 的既有 `large_enum_variant`。
+- Docker Engine 未响应，当前迁移后的 ScyllaDB 实库回归待跑。远端 Rust workflow 仍为 `disabled_manually`。F5 为 44/58。 [模块边界](../detailed-design/services/mp-im.md#2a-模块树与-feature-门控)

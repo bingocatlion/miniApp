@@ -12,6 +12,7 @@
   - 2026-11-29 Updates 类型、存储契约、MessagePack 编解码、状态和差量计算、计数缓存及 Basu 总线已迁至 `mp-im`。独立默认配置 204 项，Redis 与追踪配置 207 项，服务端 PG17、Redis 和 NATS 合同共 31 项通过。平台存储与消费装配待继续拆分。
   - 2026-11-29 Updates 内存仓储、Redis 计数器与 SEQ 队列，以及 PTS、QTS、SEQ 和频道写入模块已迁至 `mp-im`。独立测试 289 项，Redis 与追踪配置 304 项。服务端组合回归和 PG17、Redis、NATS 合同共 33 项通过。
   - 2026-11-29 PostgreSQL Updates 生产后端、旧适配器、配置、推送端点标识与失败记录已迁至 `mp-im`。独立 PostgreSQL 配置通过 304 项，加入实际 Redis 后通过 319 项。服务端 PG17 和 Wire2 五个目标共 55 项通过。ScyllaDB 实库、消费装配和网关继续跟踪。
+  - 2026-11-29 ScyllaDB Updates 适配器已迁至 `mp-im/scylla-backend`，沿用原有宿主工厂。独立套件 324 项通过，包含 26 项 Scylla 契约。宿主 Scylla runtime 和双库 parity 两个测试目标编译通过，适配器迁移后的 ScyllaDB 实库回归待跑。
 - [ ] 1.2 `mp-server` 增加 feature `im = ["dep:mp-im", "mp-im/server"]`，`main.rs` 只保留一处 `#[cfg(feature="im")]` 装配（`mp_im::start / stop`），feature 关闭时 `/v1/open/im` 与 `/oauth2/im:credentials` 走 fallback 返回 3800；验证 L0 用例 `should_return_3800_when_im_feature_disabled` 通过
   - 2026-11-29 默认构建实测整段 `/v1/open/im` 路径、通知发送和凭据入口返回 3800。启用 IM 后凭据入口仍校验认证。两种构建各通过 6 项严格回归，默认二进制的路由清单排除回退方法。独立 crate 的启动与关闭装配仍待 1.1。 [回归记录](../../../docs/bugfix/BugFix-20261129-open-im-disabled-fallback.md)
   - 2026-11-29 `mp-server/im` 已选择可选的 `mp-im/server`。默认与仅开启 Redis 的服务依赖树均排除 `mp-im` 和协议 crate。统一启停装配继续跟踪。

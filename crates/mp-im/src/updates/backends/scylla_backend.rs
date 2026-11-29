@@ -13,7 +13,7 @@ use scylla::value::{CqlValue, Row};
 use scylla::{DeserializeRow, SerializeRow};
 use tokio::runtime::{Handle, Runtime, RuntimeFlavor};
 
-use crate::updates::push::external_push_failure_store::{
+use crate::push::external_push_failure_store::{
     ExternalPushEndpointIdentity, ExternalPushFailureRecord, ExternalPushFailureStatus,
     ExternalPushFailureStore,
 };
@@ -273,7 +273,7 @@ impl CounterColumn {
 
 impl ScyllaUpdatesBackend {
     /// Opens and retains a factory-owned driver for the synchronous storage API.
-    pub(super) fn connect(
+    pub fn connect(
         contact_points: String,
         keyspace: String,
         init_schema: bool,

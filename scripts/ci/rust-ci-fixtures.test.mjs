@@ -54,6 +54,11 @@ test('the independent IM crate exercises the in-memory and Redis cluster registr
   assert.match(section, /--label im-cluster-redis[\s\S]*cargo test --locked -p mp-im --features postgres,redis-cache -- --include-ignored/);
 });
 
+test('the Scylla feature job runs the independent IM storage contracts', () => {
+  const section = job('test-features');
+  assert.match(section, /if: matrix\.name == 'im-scylla'\s+run: cargo test --locked -p mp-im --features scylla-backend/);
+});
+
 test('analytics parity provisions both stores and runs strict integration contracts', () => {
   const section = job('analytics-parity');
   assert.match(section, /docker compose --profile analytics up -d --wait .*clickhouse/);
