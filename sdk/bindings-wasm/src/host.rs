@@ -400,6 +400,24 @@ impl WasmAppSession {
         host.run(|_sdk| async { self.session.im().await.map(|_| ()).map_err(sdk_failure) })
             .await
     }
+
+    /// Registers a system notification token under this application's bound IM device.
+    #[cfg(feature = "im")]
+    #[wasm_bindgen(js_name = registerPushToken)]
+    pub async fn register_push_token(
+        &self,
+        provider: crate::ImPushTokenProvider,
+        token: String,
+    ) -> Result<(), JsValue> {
+        let host = self.host.upgrade().ok_or_else(stopped)?;
+        host.run(|_sdk| async {
+            let im = self.session.im().await.map_err(sdk_failure)?;
+            im.register_push_token(provider.into(), token)
+                .await
+                .map_err(sdk_failure)
+        })
+        .await
+    }
 }
 
 /// Cancellation handle retained by the browser's module callback.

@@ -1036,6 +1036,13 @@ im.register_push_token(PushTokenProvider::Fcm, system_token).await?;
 sdk.on_host_logout().await?;
 ```
 
+Kotlin、Swift 和 Web 宿主在启用 IM 后，可在已绑定的 `AppSession` 调用异步 `registerPushToken`。入口复用当前绑定的 IM 通道，或在首次调用时建连。退出调用宿主 SDK 的 `onHostLogout`。
+
+```ts
+await appSession.registerPushToken(ImPushTokenProvider.Fcm, systemToken)
+await sdk.onHostLogout()
+```
+
 SDK 将令牌登记与宿主账号切换串行化。退出会使全部应用绑定、OAuth 缓存、设备会话缓存和启动票据失效，并终止绑定的 IM 连接。设备登记、清单令牌和持久化应用数据保留。如果配置了平台 IM，SDK 使用退出账号的设备会话和已登记的签名端口建立临时 Wire2 通道，按当前设备解绑其推送端点。这个流程适用于原应用通道已经断开的场景。远端解绑失败时，SDK 返回错误，本地账号仍然退出。
 
 使用 UniFFI `ImClient.fromPlatform` 打开的活跃会话可等待 `registerPushToken` 和 `onHostLogout()`。SDK 先按当前认证账号和设备解绑，再关闭 IM 句柄。宿主结束等待后，已接收的登记或退出继续执行。平台账号凭据由提供它们的宿主执行服务端退出。
@@ -1066,7 +1073,7 @@ try {
 
 `onHostLogout()` 和 `dispose()` 关闭该句柄的签名监听器。签名回调抛出错误或返回无效长度时，当前证明失败。
 
-映射宿主的服务端会话吊销由宿主调用 `dist.host_sessions.revoke` 完成。Native 服务端退出以及已离线的服务端端点清理继续按 F3 和 F6 验收。
+映射宿主的服务端会话吊销由宿主调用 `dist.host_sessions.revoke` 完成。Native 模式的 `MpSdk` 调用 `oauth.session.logout` 解绑当前设备并撤销其会话族。
 
 ## 11. 日志与脱敏
 

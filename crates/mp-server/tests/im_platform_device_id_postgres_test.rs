@@ -1354,6 +1354,7 @@ async fn exercise_bound_platform_credentials(
         let chains = chains.clone();
         let served = served.clone();
         let devices = devices.clone();
+        let push_owner_pool = browser_request_port.map(|_| gateway_pool.clone());
         let publish_foreign_key = publish_foreign_key.clone();
         let issuer_public_key = certificate_key.to_bytes();
         let foreign_public_key = SigningKey::from_bytes(&[0x46; 32])
@@ -1366,6 +1367,27 @@ async fn exercise_bound_platform_credentials(
                 .configure(|cfg| {
                     if !devices.is_empty() {
                         AppImBindingFixture::mount(cfg, &devices);
+                    }
+                    if let Some(pool) = push_owner_pool.clone() {
+                        cfg.route("/fixture/push-owners", web::get().to(move || {
+                            let pool = pool.clone();
+                            async move {
+                                let total = web::block(move || {
+                                    let mut connection = pool.get().unwrap();
+                                    mp_server::repository::diesel_impl::TenantTx::run(
+                                        &mut connection,
+                                        tenant,
+                                        |conn| Ok(diesel::sql_query(format!(
+                                            "SELECT count(*) AS total FROM ab_im.device_token_endpoint_owners
+                                             WHERE tenant_id = '{tenant}' AND app_id = {app_id}"
+                                        ))
+                                        .get_result::<AllocationCount>(conn)?
+                                        .total),
+                                    ).unwrap()
+                                }).await.unwrap();
+                                web::Json(total)
+                            }
+                        }));
                     }
                     if peer_registration {
                         let publish_foreign_key = publish_foreign_key.clone();
@@ -1531,6 +1553,8 @@ async fn exercise_bound_platform_credentials(
                 assert!(result["signatures"].as_i64().unwrap() >= 2);
                 assert!(result["packets"].as_i64().unwrap() >= 3);
                 assert_eq!(result["offlineRequestCode"], 9001);
+                assert_eq!(result["registeredPushOwners"], 1);
+                assert_eq!(result["loggedOutPushOwners"], 0);
                 println!("WASM_HOST_BRIDGE_RECEIPT {result}");
                 gateway.stop(false).await;
                 gateway_task.await.unwrap().unwrap();

@@ -122,6 +122,11 @@ interface AppSession {
     [Throws=SdkError]
     string user_ref();
 
+    // @feature(im) begin
+    [Async, Throws=SdkError]
+    void register_push_token(ImPushTokenProvider provider, string token);
+    // @feature(im) end
+
     // @feature(p2p) begin
     [Throws=SdkError]
     P2pClient p2p();

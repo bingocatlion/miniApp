@@ -154,6 +154,15 @@ try {
   check(bound.readiness().connection === 'online', 'bound IM is not online');
   check(packets.every((packet, index) => packet.sub === sub && packet.seq === index + 1),
     'watch ID and sequence must stay scoped to this subscription');
+  stage = 'push';
+  await bound.registerPushToken(wasm.ImPushTokenProvider.Fcm, 'browser-bound-host-notification');
+  const pushOwners = async () => {
+    const response = await fetch('/fixture/push-owners', { cache: 'no-store' });
+    check(response.ok, 'could not read the active push owner count');
+    return await response.json();
+  };
+  const registeredPushOwners = await pushOwners();
+  check(registeredPushOwners === 1, 'registration must create a device push owner');
   stage = 'close';
   sdk.closeLaunchTicket(plan.ticket, appId);
   await waitFor(packet => packet.type === 'end' && packet.sub === sub);
@@ -163,6 +172,14 @@ try {
   await sdk.onHostLogout();
   const accountAfterLogout = sdk.readiness().account;
   check(accountAfterLogout === 'unbound', 'logout did not clear the host account');
+  const loggedOutPushOwners = await pushOwners();
+  check(loggedOutPushOwners === 0, 'logout must remove the device push owner');
+  try {
+    await bound.registerPushToken(wasm.ImPushTokenProvider.Fcm, 'browser-bound-host-notification');
+    throw new Error('logged out app accepted a push token');
+  } catch (error) {
+    check(error.code === 9010, 'logged out app must reject push registration with 9010');
+  }
   try {
     await sdk.updateHostUserToken(refreshed);
     throw new Error('logged out host accepted a credential refresh');
@@ -177,7 +194,10 @@ try {
     check(error.code === 9010, 'closed host must reject with 9010');
   }
   check(signatures >= 2, 'device challenge and Wire2 proof must both be signed');
-  await fetch('/result', { method: 'POST', body: JSON.stringify({ signatures, packets: packets.length, offlineRequestCode, hostRefreshProofs, accountAfterLogout }) });
+  await fetch('/result', { method: 'POST', body: JSON.stringify({
+    signatures, packets: packets.length, offlineRequestCode, hostRefreshProofs,
+    accountAfterLogout, registeredPushOwners, loggedOutPushOwners,
+  }) });
 } catch (error) {
   await fetch('/result', { method: 'POST', body: JSON.stringify({ stage, code: error?.code, error: error?.message }) });
 }
@@ -235,6 +255,10 @@ const server = http.createServer(async (request, response) => {
         expiries.push(expiry);
       }
       response.writeHead(upstream.status, { 'content-type': 'application/json' }).end(body);
+    } else if (hostBridge && request.method === 'GET' && request.url === '/fixture/push-owners') {
+      const upstream = await fetch(new URL(request.url, authOrigin), { redirect: 'error' });
+      response.writeHead(upstream.status, { 'content-type': 'application/json', 'cache-control': 'no-store' })
+        .end(await upstream.text());
     } else if (request.url === '/fixture') {
       response.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' })
         .end(JSON.stringify(fixture));

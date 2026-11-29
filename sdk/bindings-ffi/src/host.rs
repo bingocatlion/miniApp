@@ -193,7 +193,7 @@ pub struct MpSdk {
 /// An admitted native application on the current host.
 pub struct AppSession {
     core: CoreAppSession,
-    #[cfg(feature = "p2p")]
+    #[cfg(feature = "im")]
     runtime: InstanceRuntime,
 }
 
@@ -241,7 +241,7 @@ impl MpSdk {
             .await??;
         Ok(Arc::new(AppSession {
             core,
-            #[cfg(feature = "p2p")]
+            #[cfg(feature = "im")]
             runtime: self.runtime.clone(),
         }))
     }
@@ -340,6 +340,25 @@ impl MpSdk {
 }
 
 impl AppSession {
+    /// Registers a system notification token under this application's bound IM device.
+    #[cfg(feature = "im")]
+    pub async fn register_push_token(
+        &self,
+        provider: crate::ImPushTokenProvider,
+        token: String,
+    ) -> FfiResult<()> {
+        let app = self.core.clone();
+        Ok(self
+            .runtime
+            .run_local_to_completion(move || async move {
+                app.im()
+                    .await?
+                    .register_push_token(provider.into(), token)
+                    .await
+            })
+            .await??)
+    }
+
     /// Opens the approved application's P2P client.
     #[cfg(feature = "p2p")]
     pub fn p2p(&self) -> FfiResult<Arc<crate::app_p2p::P2pClient>> {

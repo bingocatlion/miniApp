@@ -1063,3 +1063,10 @@
 
 - 群组、频道和对等会话在 Rust 中由 `im-group` 导出。IM 单独构建可访问账号与共享 RPC。旧原生和 Web `MessagingClient` 接线启用群组与频道。
 - 原生仅 IM 的库测试 902 项通过，启用 `im-group,p2p,animation` 的库测试 1,121 项通过。Rust 导出探针验证两种构建，原生 FFI 与 WASM Host 通过编译。F6 2.5 完成，总体进度 38/73。
+
+## 2026-11-29 · F6 9.7 宿主应用登记推送令牌
+
+- Kotlin、Swift 和 Web 宿主的绑定 `AppSession` 提供异步 `registerPushToken`，复用应用的 IM 连接和设备归属。宿主退出继续走 `MpSdk.onHostLogout`。
+- Chrome 在同一 Auth、PG17 和 WSS 夹具验证端点归属从 1 变为 0，退出后的旧会话返回 9010。原生 Core IM 的实际 WSS 登记和退出回归通过。生成的 Swift 和 Kotlin JVM 调用样例通过编译。
+- Web Host 无 IM 构建通过。原生 FFI 无 IM 构建仍触发旧 `SdkClient` 的编译门槛，由 F6 2.9 和 7.2 跟踪。
+- 平台 ScyllaDB 与真机推送继续按 F6 9.7 和 F5 8.2 跟踪。F6 已完成 38/73。

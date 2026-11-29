@@ -276,6 +276,7 @@
   - 平台网关的端点登记 outbox 使用当前平台设备绑定进行核对。真实 WSS 覆盖活跃端点通过后台确认，以及已撤销宿主的待处理端点清理。平台 ScyllaDB 仍待运行时验收。
   - 平台 Wire2 网关选择 ScyllaDB 仓储时，可从现有 `DATABASE_URL` 打开 PostgreSQL 授权池，并复用该池完成宿主推送凭据、审计和数据库探针。生产启动选择通过真实 PG17 合同，ScyllaDB 端点的双库运行时仍待验收。
   - 修复本地 `scylla-init` 挂载路径及空迁移目录的错误退出。Compose 配置与脚本合同通过，实际双库运行待复验。 [修复记录](../../../docs/bugfix/BugFix-20261128-scylla-compose-migrations.md)
+  - Kotlin、Swift 和 Web 宿主的绑定 `AppSession` 提供 `registerPushToken`。生成的 Swift 和 Kotlin JVM 调用样例通过编译。Chrome 经本地 Auth、PG17 和 WSS 验证登记后产生 1 条端点归属，退出后归属清除，旧会话再次登记返回 9010。平台 ScyllaDB 与真机送达待验收。
 
 ## 10. P2P 客户端运行态（第 10–13 周，C1）
 
