@@ -4245,7 +4245,7 @@ async fn verify_bound_p2p_link(
     use serde_json::json;
 
     let mut left = BoundP2pProbe::start(probe, first).await;
-    let mut right = BoundP2pProbe::start(probe, second).await;
+    let mut right = BoundP2pProbe::start(probe, second.clone()).await;
     let (left_peer, right_peer) = tokio::join!(
         left.read("BOUND_P2P_LISTENER "),
         right.read("BOUND_P2P_LISTENER "),
@@ -4310,9 +4310,21 @@ async fn verify_bound_p2p_link(
     .expect("offline send accepted by the device mailbox");
     assert_eq!(mailbox.encrypted_payload, vec![0x71; 1024]);
     assert_eq!(mailbox.trace_id, queued);
+    left.write(json!({"action": "check_mailbox_empty"})).await;
+    left.read("BOUND_P2P_MAILBOX_EMPTY").await;
     left.finish().await;
+    let mut restarted = BoundP2pProbe::start(probe, second).await;
+    let restarted_peer: P2pPeerId =
+        serde_json::from_str(&restarted.read("BOUND_P2P_LISTENER ").await).unwrap();
+    assert_eq!(restarted_peer.device_id, right_peer.device_id);
+    assert_ne!(restarted_peer.endpoint_id, right_peer.endpoint_id);
+    restarted
+        .write(json!({"action": "sync_mailbox", "trace_id": queued}))
+        .await;
+    assert_eq!(restarted.read("BOUND_P2P_MAILBOX_SYNC ").await, queued);
+    restarted.finish().await;
     println!(
-        "BOUND_P2P_LISTENER_PASS endpoints=2 peer_processes=2 bytes=1024 peer_events=2 queued=1"
+        "BOUND_P2P_LISTENER_PASS endpoints=2 peer_processes=2 bytes=1024 peer_events=2 queued=1 received=1 replayed=1"
     );
 }
 

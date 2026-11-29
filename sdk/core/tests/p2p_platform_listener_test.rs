@@ -34,6 +34,8 @@ enum Command {
     Receive { peer: P2pPeerId },
     PeerEvent { peer: P2pPeerId, found: bool },
     SendOffline,
+    CheckMailboxEmpty,
+    SyncMailbox { trace_id: String },
     Unbind,
 }
 
@@ -159,6 +161,38 @@ async fn should_start_and_reuse_an_application_p2p_listener() {
                 let ack = link.send(vec![0x71; 1024]).await.unwrap();
                 assert_eq!(ack.delivery, P2pDelivery::Queued);
                 println!("BOUND_P2P_QUEUED {}", ack.trace_id);
+            }
+            Command::CheckMailboxEmpty => {
+                assert_eq!(p2p.mailbox_sync(Some(10)).await.unwrap().received(), 0);
+                println!("BOUND_P2P_MAILBOX_EMPTY");
+            }
+            Command::SyncMailbox { trace_id } => {
+                let batch = p2p.mailbox_sync(Some(10)).await.unwrap();
+                assert_eq!(batch.received(), 1);
+                let item = &batch.items()[0];
+                assert_eq!(item.trace_id, trace_id);
+                assert_eq!(item.target_device_id, first.device_id);
+                assert_eq!(item.encrypted_payload, vec![0x71; 1024]);
+
+                let repeated = p2p.mailbox_sync(Some(10)).await.unwrap();
+                assert_eq!(repeated.received(), 1);
+                assert_eq!(&repeated.items()[0].item_id, &item.item_id);
+                assert_eq!(
+                    repeated.items()[0].encrypted_payload,
+                    item.encrypted_payload
+                );
+                let ack = repeated.acknowledge().await.unwrap();
+                assert_eq!(
+                    ack.deleted_item_ids.as_slice(),
+                    std::slice::from_ref(&item.item_id)
+                );
+                let again = batch.acknowledge().await.unwrap();
+                assert_eq!(
+                    again.missing_item_ids.as_slice(),
+                    std::slice::from_ref(&item.item_id)
+                );
+                assert_eq!(p2p.mailbox_sync(Some(10)).await.unwrap().received(), 0);
+                println!("BOUND_P2P_MAILBOX_SYNC {trace_id}");
             }
             Command::Unbind => break,
         }

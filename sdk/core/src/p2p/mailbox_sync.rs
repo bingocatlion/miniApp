@@ -42,6 +42,36 @@ pub struct P2pMailboxSyncService<S> {
     config: P2pMailboxSyncConfig,
 }
 
+/// Pulls a device's mailbox using the supplied authenticated session.
+pub(super) async fn pull_mailbox(
+    rpc: &dyn SessionRpcTransport,
+    request: P2pMailboxPullRequest,
+) -> Result<P2pMailboxPullResponse> {
+    let raw = rpc
+        .call_with_response(
+            ApiMethodId::ApiP2pMailboxpull as i32,
+            request.encode_to_vec(),
+        )
+        .await?;
+    P2pMailboxPullResponse::decode(raw.as_slice())
+        .map_err(|err| SdkError::Serialization(err.to_string()))
+}
+
+/// Confirms completed mailbox items using the same authenticated device scope.
+pub(super) async fn acknowledge_mailbox(
+    rpc: &dyn SessionRpcTransport,
+    request: P2pMailboxAckDeleteRequest,
+) -> Result<P2pMailboxAckDeleteResponse> {
+    let raw = rpc
+        .call_with_response(
+            ApiMethodId::ApiP2pMailboxackdelete as i32,
+            request.encode_to_vec(),
+        )
+        .await?;
+    P2pMailboxAckDeleteResponse::decode(raw.as_slice())
+        .map_err(|err| SdkError::Serialization(err.to_string()))
+}
+
 impl<S> P2pMailboxSyncService<S> {
     pub fn new(
         rpc: Arc<dyn SessionRpcTransport>,
@@ -126,15 +156,7 @@ where
             limit: self.config.limit,
             include_call_state: true,
         };
-        let raw = self
-            .rpc
-            .call_with_response(
-                ApiMethodId::ApiP2pMailboxpull as i32,
-                request.encode_to_vec(),
-            )
-            .await?;
-        P2pMailboxPullResponse::decode(raw.as_slice())
-            .map_err(|err| SdkError::Serialization(err.to_string()))
+        pull_mailbox(self.rpc.as_ref(), request).await
     }
 
     async fn ack_delete(&self, item_ids: Vec<String>) -> Result<P2pMailboxAckDeleteResponse> {
@@ -144,15 +166,7 @@ where
             device_id: self.config.device_id,
             item_ids,
         };
-        let raw = self
-            .rpc
-            .call_with_response(
-                ApiMethodId::ApiP2pMailboxackdelete as i32,
-                request.encode_to_vec(),
-            )
-            .await?;
-        P2pMailboxAckDeleteResponse::decode(raw.as_slice())
-            .map_err(|err| SdkError::Serialization(err.to_string()))
+        acknowledge_mailbox(self.rpc.as_ref(), request).await
     }
 
     async fn upsert_cursor(&self, pulled_count: u64, acked_count: u64) -> Result<()> {

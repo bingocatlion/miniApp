@@ -459,6 +459,16 @@ let receipt = connection.send(encrypted_payload).await?;
 let messages = client.receive().await?;
 ```
 
+原生 `mailbox_sync` 从当前 Wire2 设备拉取待处理密文。默认单批 100 条，服务端上限 500 条。应用处理后调用该批的 `acknowledge`，SDK 复核当前的应用、账号和设备。未确认的条目会再次返回。相同批次的重复确认会将先前已删除的条目标为缺失。
+
+```rust,ignore
+let batch = client.mailbox_sync(Some(10)).await?;
+for item in batch.items() {
+    process_encrypted_item(item).await?;
+}
+batch.acknowledge().await?;
+```
+
 原生 `P2pClient::on_peer()` 返回独立订阅。调用 `next().await` 时查询当前在线目录，同一个订阅每 3 秒最多查询一次。设备出现时返回 `Found`，离开目录时返回 `Lost`。同设备的地址更新沿用设备标识。目录查询出错时保留上次状态；应用解绑或启动票据到期会结束等待。
 
 ```rust,ignore
