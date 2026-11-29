@@ -244,6 +244,41 @@ scripts/gates/g3-im.sh < "$G3_IM_SEED_INPUT" > g3-im-receipt.json
 
 检查使用 Auth 返回的 WSS 端点和服务端固定公钥完成 Noise XK，验证两个账号属于同一 IM App 并建立增量同步基线。发送方提交一条 PLAIN 消息，收件方的实时更新和历史页必须匹配同一个回执。成功退出码为 0，输出包含 `appId`、`messageRef`、`convSeq`、`wireMajor` 和核验时间。失败时标准错误显示失败阶段与错误类别。
 
+### 3.3 双宿主 IM 收发与重连验收
+
+在目标环境发布可启动的小程序，并为两个 demo 账号授予 `im.session`。为这两个账号准备宿主凭据、宿主用户令牌和对应设备密钥。验收期间让两个 demo 账号专用于检查，以便核对连续位置与 PTS 增量。
+
+```sh
+scripts/gates/g4-im.sh < "$G4_IM_SEED_INPUT" > g4-im-receipt.json
+```
+
+```json
+{
+  "platformOrigin": "https://api.staging.example.com",
+  "authOrigin": "https://auth.staging.example.com",
+  "appId": "<published miniapp ID>",
+  "wireAppRef": "sample-host",
+  "sender": {
+    "hostKey": "<demo host key>",
+    "hostSecret": "<demo host secret>",
+    "hostUserToken": "<sender host user token>",
+    "ed25519SeedHex": "<sender 32-byte signing seed in hex>",
+    "noisePrivateKeyHex": "<sender 32-byte Noise key in hex>"
+  },
+  "recipient": {
+    "hostKey": "<demo host key>",
+    "hostSecret": "<demo host secret>",
+    "hostUserToken": "<recipient host user token>",
+    "ed25519SeedHex": "<recipient 32-byte signing seed in hex>",
+    "noisePrivateKeyHex": "<recipient 32-byte Noise key in hex>"
+  }
+}
+```
+
+平台与 Auth 使用同一地址时可省略 `authOrigin`。脚本从标准输入读取凭据，用两个独立 SDK 实例启动并绑定小程序。两端通过 `AppSession.im()` 连接，分别发送并观察对方收到一条在线消息。收件端挂起连接后，发件端再提交五条。
+
+收件端重新连接同一账号并报告 `CaughtUp` 后，脚本从本地缓存核对五条连续位置、按顺序送达的回调和 PTS 变化。成功回执记录 `runRef`、两段消息位置、消息数和 `ptsDelta`。探针消息会留在两个 demo 账号的会话中。 [双宿主检查入口](../../../scripts/gates/g4-im.sh)
+
 ## 4. mp-server 角色、扩缩与规格
 
 | `MP_ROLE` | 监听 | 启动的 worker | 副本（默认值） | 请求 / 限制（默认值） | HPA 指标 |

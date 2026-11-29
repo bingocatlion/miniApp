@@ -385,3 +385,4 @@
 | 2026-11-29 | BF-20261129-100 | 动画推进丢帧与缓存超限 | SDK animation | 逐帧浮点减法累积误差，最旧资源被引用时停止清理 | 整段时间计算帧位置，按顺序清理空闲资源 | [详情](docs/bugfix/BugFix-20261129-animation-clock-and-cache.md) |
 | 2026-11-29 | BF-20261129-101 | IM 编译关闭时部分路径返回 1002 | Open API 回退路由 | 仅覆盖已登记的发送路径 | 按 IM 子 scope 回退并登记通知方法 | [详情](docs/bugfix/BugFix-20261129-open-im-disabled-fallback.md) |
 | 2026-11-29 | BF-20261129-102 | 推送桥交接异步任务时栈溢出 | IM 推送与 Wire2 恢复 | 线程交接搬移已构造的异步任务 | 在执行线程构造任务，真实 WSS 回归五条离线消息补齐 | [详情](docs/bugfix/BugFix-20261129-im-push-bridge-stack.md) |
+| 2026-11-29 | BF-20261129-103 | G3 验收回执混入协议日志 | IM 验收脚本 | 协议默认日志与 JSON 共用标准输出 | G3 和 G4 将日志写入标准错误，逐个解析完整回执 | [详情](docs/bugfix/BugFix-20261129-im-gate-stdout.md) |

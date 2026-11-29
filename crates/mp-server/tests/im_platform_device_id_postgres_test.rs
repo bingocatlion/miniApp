@@ -647,6 +647,16 @@ async fn should_open_and_close_bound_app_session_im_over_wss() {
     .await;
 }
 
+/// Runs the staged two-host acceptance command against real Auth, PostgreSQL and Wire2.
+#[actix_web::test]
+async fn should_complete_g4_im_gate_for_two_bound_hosts() {
+    run_platform_wss_case(
+        "should_complete_g4_im_gate_for_two_bound_hosts",
+        Some(BoundAppCase::Gate),
+    )
+    .await;
+}
+
 /// Uses PostgreSQL for both platform authority and the endpoint repository.
 #[actix_web::test]
 async fn should_rotate_and_clear_platform_push_tokens_in_postgres() {
@@ -745,6 +755,7 @@ async fn should_emit_bound_im_readiness_in_a_browser_host() {
 #[derive(Clone, Copy)]
 enum BoundAppCase {
     Full,
+    Gate,
     NativeBinding,
     PushTokens(PushEndpointStore),
     GeneratedIm {
@@ -884,6 +895,7 @@ async fn run_platform_wss_case(case: &str, bound_app: Option<BoundAppCase>) {
         .lines()
         .filter(|line| {
             line.starts_with("G3_IM_RECEIPT ")
+                || line.starts_with("G4_IM_RECEIPT ")
                 || line.starts_with("WASM_HOST_BRIDGE_RECEIPT ")
                 || line.starts_with("BOUND_P2P_LISTENER_PASS ")
                 || line.starts_with("BOUND_SWIFT_IM_PASS ")
@@ -902,18 +914,35 @@ async fn verify_g3_im_gate(
     fixture: serde_json::Value,
     app_id: i64,
 ) {
+    let receipt = run_im_gate(protocol, "g3-im.sh", fixture).await;
+    assert_eq!(receipt["gate"], "g3-im");
+    assert_eq!(receipt["wireMajor"], 2);
+    assert_eq!(receipt["appId"], app_id);
+    assert!(receipt["convSeq"].as_i64().unwrap() > 0);
+    assert!(Uuid::parse_str(receipt["messageRef"].as_str().unwrap()).is_ok());
+    println!("G3_IM_RECEIPT {receipt}");
+}
+
+/// Invokes an operator gate while delivering committed updates from the real local gateway.
+async fn run_im_gate(
+    protocol: &mp_server::messaging::protocol_server::ProtocolServer,
+    gate: &str,
+    fixture: serde_json::Value,
+) -> serde_json::Value {
     use mp_server::messaging::push_bridge::ConnectionManagerPushBridge;
     use std::{path::Path, process::Stdio, sync::Arc, time::Duration};
     use tokio::io::AsyncWriteExt;
 
-    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/gates/g3-im.sh");
+    let script = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../scripts/gates")
+        .join(gate);
     let mut child = tokio::process::Command::new(script)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true)
         .spawn()
-        .expect("launch the G3 gate");
+        .expect("launch the IM gate");
     let mut input = child.stdin.take().unwrap();
     input
         .write_all(format!("{fixture}\n").as_bytes())
@@ -934,8 +963,8 @@ async fn verify_g3_im_gate(
         }
     };
     let output = tokio::select! {
-        completed = tokio::time::timeout(Duration::from_secs(100), child.wait_with_output()) =>
-            completed.expect("G3 gate must finish before its process timeout").unwrap(),
+        completed = tokio::time::timeout(Duration::from_secs(120), child.wait_with_output()) =>
+            completed.expect("IM gate must finish before its process timeout").unwrap(),
         () = pump => unreachable!("consumer runs until the gate completes"),
     };
     assert!(
@@ -943,13 +972,7 @@ async fn verify_g3_im_gate(
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    let receipt: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(receipt["gate"], "g3-im");
-    assert_eq!(receipt["wireMajor"], 2);
-    assert_eq!(receipt["appId"], app_id);
-    assert!(receipt["convSeq"].as_i64().unwrap() > 0);
-    assert!(Uuid::parse_str(receipt["messageRef"].as_str().unwrap()).is_ok());
-    println!("G3_IM_RECEIPT {receipt}");
+    serde_json::from_slice(&output.stdout).unwrap()
 }
 
 /// Runs the generated browser bindings against the same local platform Auth and gateway.
@@ -1623,6 +1646,41 @@ async fn exercise_bound_platform_credentials(
             return;
         }
         if let Some(config_secret) = host_config {
+            if matches!(bound_app, Some(BoundAppCase::Gate)) {
+                let (peer_host, peer_signer, peer_token) = peer.unwrap();
+                let account = |host: mp_kernel::host_key::GeneratedHostKey,
+                               token: &OpaqueToken,
+                               signer: &SigningKey,
+                               noise: [u8; 32]| {
+                    serde_json::json!({
+                        "hostKey": host.host_key,
+                        "hostSecret": host.secret.as_str(),
+                        "hostUserToken": token.expose(),
+                        "ed25519SeedHex": hex::encode(signer.to_bytes()),
+                        "noisePrivateKeyHex": hex::encode(noise),
+                    })
+                };
+                let fixture = serde_json::json!({
+                    "platformOrigin": origin,
+                    "appId": miniapp_id,
+                    "wireAppRef": app_ref,
+                    "sender": account(config_secret, &host_token.token, &device_signer, noise_private),
+                    "recipient": account(peer_host, &peer_token, &peer_signer, [0x7b; 32]),
+                });
+                let receipt = run_im_gate(&protocol, "g4-im.sh", fixture).await;
+                assert_eq!(receipt["gate"], "g4-im");
+                assert_eq!(receipt["wireAppId"], app_id);
+                assert_eq!(receipt["onlineMessages"], 2);
+                assert_eq!(receipt["offlineMessages"], 5);
+                assert_eq!(receipt["ptsDelta"], 5);
+                println!("G4_IM_RECEIPT {receipt}");
+                gateway.stop(false).await;
+                gateway_task.await.unwrap().unwrap();
+                socket_server.stop().await;
+                http_handle.stop(false).await;
+                http_task.await.unwrap().unwrap();
+                return;
+            }
             let native_fixture = |config: mp_kernel::host_key::GeneratedHostKey,
                                   signer: SigningKey,
                                   token: &OpaqueToken,

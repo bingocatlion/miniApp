@@ -169,6 +169,10 @@ required-features = ["im"]
 name = "g3_im"
 required-features = ["im"]
 
+[[example]]
+name = "g4_im"
+required-features = ["im", "updates"]
+
 [dev-dependencies]
 data-encoding = "2"
 wasm-bindgen-test = "0.3"

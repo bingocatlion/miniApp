@@ -382,6 +382,10 @@ mod native {
     /// Reports one JSON receipt on success and a nonzero exit on any failed contract.
     #[tokio::main(flavor = "current_thread")]
     pub(super) async fn run_main() -> ExitCode {
+        // Reserve stdout for the receipt before the protocol initializes its subscriber.
+        let _ = mp_sdk_core::tracing_subscriber::fmt()
+            .with_writer(io::stderr)
+            .try_init();
         let result = async {
             let input = read_input()?;
             let receipt = tokio::time::timeout(Duration::from_secs(90), run(input))
