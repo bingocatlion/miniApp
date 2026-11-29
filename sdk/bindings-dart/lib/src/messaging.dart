@@ -766,29 +766,29 @@ class MessagingClient {
         _checkError,
       );
 
-  /// Send a message
-  ///
-  /// Sends a message to the specified recipient with proper error handling.
-  ///
-  /// [content] - The message content
-  /// [recipient] - The recipient identifier
-  Future<void> sendMessage(String content, String recipient) async {
-    _checkDisposed();
-
-    // Check authentication
-    if (!await authManager.isAuthenticated()) {
-      throw AuthenticationError('Not authenticated');
-    }
-
-    // Check connection state
-    if (_connectionState != ConnectionState.connected) {
-      throw NetworkError('Not connected');
-    }
-
-    final sender = await authManager.getCurrentUser() ?? 'unknown';
-
-    return _afterNativeInitialization(() {
-      if (!_hasNativeClient) {
+  /// Sends a message and records it locally after native acceptance.
+  Future<void> sendMessage(String content, String recipient) =>
+      _withProtocolChange(() async {
+        if (!await authManager.isAuthenticated()) {
+          throw AuthenticationError('Not authenticated');
+        }
+        if (_connectionState != ConnectionState.connected) {
+          throw NetworkError('Not connected');
+        }
+        final sender = await authManager.getCurrentUser() ?? 'unknown';
+        _checkDisposed();
+        if (_hasNativeClient) {
+          await _nativeStringRequest(
+            (client, callback) => _submitNativeString(content, (contentPtr) {
+              return _submitNativeString(recipient, (recipientPtr) {
+                return _bindingsInstance.mp_sdk_ffi_messaging_client_send_message_async(
+                  client, contentPtr, recipientPtr, callback,
+                );
+              });
+            }),
+          );
+        }
+        if (_disposed) return;
         final message = Message.withDateTime(
           id: _generateMessageId(),
           content: content,
@@ -798,39 +798,7 @@ class MessagingClient {
         );
         _addMessageToHistory(message);
         _notifyMessageListeners(message);
-        return;
-      }
-      final contentPtr = content.toNativeUtf8();
-      final recipientPtr = recipient.toNativeUtf8();
-
-      try {
-        final result =
-            _bindingsInstance.mp_sdk_ffi_messaging_client_send_message(
-          _nativePtr!,
-          contentPtr.cast(),
-          recipientPtr.cast(),
-        );
-
-        _checkError(result);
-
-        // Create message for local history
-        final message = Message.withDateTime(
-          id: _generateMessageId(),
-          content: content,
-          sender: sender,
-          recipient: recipient,
-          timestamp: DateTime.now(),
-        );
-
-        // Add to history and notify listeners
-        _addMessageToHistory(message);
-        _notifyMessageListeners(message);
-      } finally {
-        malloc.free(contentPtr);
-        malloc.free(recipientPtr);
-      }
-    });
-  }
+      });
 
   /// Report channel spam and wait for the backend response.
   Future<void> reportChannelSpam({
@@ -954,27 +922,15 @@ class MessagingClient {
       return const [];
     }
 
-    return _afterNativeInitialization(() {
-      if (!_hasNativeClient) {
-        return List<Message>.unmodifiable(
-          _messageHistory.length <= limit
-              ? _messageHistory
-              : _messageHistory.sublist(_messageHistory.length - limit),
-        );
-      }
-      final resultPtr = calloc<ffi.Pointer<ffi.Char>>();
-      try {
-        final result = _bindingsInstance
-            .mp_sdk_ffi_messaging_client_get_message_history_json(
-          _nativePtr!,
-          limit,
-          resultPtr,
-        );
-        _checkError(result);
-        return _decodeNativeHistoryJson(resultPtr.value);
-      } finally {
-        calloc.free(resultPtr);
-      }
+    return _withProtocolChange(() async {
+      if (!_hasNativeClient) return _localHistory(limit);
+      final history = await _nativeStringRequest(
+        (client, callback) =>
+            _bindingsInstance.mp_sdk_ffi_messaging_client_get_message_history_json_async(
+          client, limit, callback,
+        ),
+      );
+      return _decodeNativeHistoryJson(history);
     });
   }
 
@@ -1015,35 +971,19 @@ class MessagingClient {
     if (limit <= 0) {
       return const [];
     }
-    if (_initialization != null && !_hasNativeClient) await ready;
-    if (!_hasNativeClient) {
-      return getMessageHistory(limit: limit);
-    }
-
-    return _afterNativeInitialization(() {
-      final cursorPtr = cursor?.toNativeUtf8();
-      final conversationPtr = conversationId?.toNativeUtf8();
-      final resultPtr = calloc<ffi.Pointer<ffi.Char>>();
-      try {
-        final result = _bindingsInstance
-            .mp_sdk_ffi_messaging_client_get_message_history_with_cursor_json(
-          _nativePtr!,
-          limit,
-          cursorPtr?.cast() ?? ffi.nullptr,
-          conversationPtr?.cast() ?? ffi.nullptr,
-          resultPtr,
-        );
-        _checkError(result);
-        return _decodeNativeHistoryJson(resultPtr.value);
-      } finally {
-        if (cursorPtr != null) {
-          malloc.free(cursorPtr);
-        }
-        if (conversationPtr != null) {
-          malloc.free(conversationPtr);
-        }
-        calloc.free(resultPtr);
-      }
+    return _withProtocolChange(() async {
+      if (!_hasNativeClient) return _localHistory(limit);
+      final history = await _nativeStringRequest(
+        (client, callback) => _submitNativeString(cursor, (cursorPtr) {
+          return _submitNativeString(conversationId, (scopePtr) {
+            return _bindingsInstance
+                .mp_sdk_ffi_messaging_client_get_message_history_with_cursor_json_async(
+              client, limit, cursorPtr, scopePtr, callback,
+            );
+          });
+        }),
+      );
+      return _decodeNativeHistoryJson(history);
     });
   }
 
@@ -1066,23 +1006,18 @@ class MessagingClient {
     }
     _requireNativeClient('getLocalDialogsPage');
 
-    return _afterNativeInitialization(() {
-      final resultPtr = calloc<ffi.Pointer<ffi.Char>>();
-      try {
-        final result = _bindingsInstance
-            .mp_sdk_ffi_messaging_client_get_dialogs_page_json(
-          _nativePtr!,
-          folderId,
-          limit,
-          offset,
-          resultPtr,
-        );
-        _checkError(result);
-        final decoded = _decodeNativeJsonObject(resultPtr.value);
-        return SdkDialogPage.fromJson(decoded);
-      } finally {
-        calloc.free(resultPtr);
+    return _withProtocolChange(() async {
+      final page = await _nativeStringRequest(
+        (client, callback) => _bindingsInstance
+            .mp_sdk_ffi_messaging_client_get_dialogs_page_json_async(
+          client, folderId, limit, offset, callback,
+        ),
+      );
+      final decoded = _decodeNativeNullableJson(page);
+      if (decoded == null) {
+        throw InternalError('Native JSON response was null');
       }
+      return SdkDialogPage.fromJson(decoded);
     });
   }
 
@@ -1101,22 +1036,15 @@ class MessagingClient {
     }
     _requireNativeClient('getLocalDialog');
 
-    return _afterNativeInitialization(() {
-      final resultPtr = calloc<ffi.Pointer<ffi.Char>>();
-      try {
-        final result =
-            _bindingsInstance.mp_sdk_ffi_messaging_client_get_dialog_json(
-          _nativePtr!,
-          peerType,
-          peerId,
-          resultPtr,
-        );
-        _checkError(result);
-        final decoded = _decodeNativeNullableJson(resultPtr.value);
-        return decoded == null ? null : SdkDialogSummary.fromJson(decoded);
-      } finally {
-        calloc.free(resultPtr);
-      }
+    return _withProtocolChange(() async {
+      final dialog = await _nativeStringRequest(
+        (client, callback) =>
+            _bindingsInstance.mp_sdk_ffi_messaging_client_get_dialog_json_async(
+          client, peerType, peerId, callback,
+        ),
+      );
+      final decoded = _decodeNativeNullableJson(dialog);
+      return decoded == null ? null : SdkDialogSummary.fromJson(decoded);
     });
   }
 
@@ -1129,23 +1057,18 @@ class MessagingClient {
     }
     _requireNativeClient('getLocalDialogById');
 
-    return _afterNativeInitialization(() {
-      final dialogIdPtr = dialogId.key.toNativeUtf8();
-      final resultPtr = calloc<ffi.Pointer<ffi.Char>>();
-      try {
-        final result = _bindingsInstance
-            .mp_sdk_ffi_messaging_client_get_dialog_by_id_json(
-          _nativePtr!,
-          dialogIdPtr.cast(),
-          resultPtr,
-        );
-        _checkError(result);
-        final decoded = _decodeNativeNullableJson(resultPtr.value);
-        return decoded == null ? null : SdkDialogSummary.fromJson(decoded);
-      } finally {
-        malloc.free(dialogIdPtr);
-        calloc.free(resultPtr);
-      }
+    return _withProtocolChange(() async {
+      final dialog = await _nativeStringRequest(
+        (client, callback) => _submitNativeString(
+          dialogId.key,
+          (key) => _bindingsInstance
+              .mp_sdk_ffi_messaging_client_get_dialog_by_id_json_async(
+            client, key, callback,
+          ),
+        ),
+      );
+      final decoded = _decodeNativeNullableJson(dialog);
+      return decoded == null ? null : SdkDialogSummary.fromJson(decoded);
     });
   }
 
@@ -1168,16 +1091,12 @@ class MessagingClient {
     }
     _requireNativeClient('markAsRead');
 
-    return _afterNativeInitialization(() {
-      final result =
-          _bindingsInstance.mp_sdk_ffi_messaging_client_mark_as_read(
-        _nativePtr!,
-        peerType,
-        peerId,
-        maxMessageId,
-      );
-      _checkError(result);
-    });
+    await _withProtocolChange(() => _nativeStringRequest(
+          (client, callback) =>
+              _bindingsInstance.mp_sdk_ffi_messaging_client_mark_as_read_async(
+            client, peerType, peerId, maxMessageId, callback,
+          ),
+        ));
   }
 
   /// Delete messages through the native protocol runtime.
@@ -1200,30 +1119,20 @@ class MessagingClient {
     }
     _requireNativeClient('deleteMessages');
 
-    return _afterNativeInitialization(() {
-      final idsPtr = malloc<ffi.Int64>(messageIds.length);
-      final resultPtr = calloc<ffi.Pointer<ffi.Char>>();
-      try {
-        final ids = idsPtr.asTypedList(messageIds.length);
-        for (var i = 0; i < messageIds.length; i++) {
-          ids[i] = messageIds[i];
+    final snapshot = List<int>.of(messageIds);
+    return _withProtocolChange(() async {
+      final receipt = await _nativeStringRequest((client, callback) {
+        final ids = malloc<ffi.Int64>(snapshot.length);
+        try {
+          ids.asTypedList(snapshot.length).setAll(0, snapshot);
+          return _bindingsInstance.mp_sdk_ffi_messaging_client_delete_messages_async(
+            client, peerType, peerId, ids, snapshot.length, revoke, callback,
+          );
+        } finally {
+          malloc.free(ids);
         }
-        final result =
-            _bindingsInstance.mp_sdk_ffi_messaging_client_delete_messages(
-          _nativePtr!,
-          peerType,
-          peerId,
-          idsPtr,
-          messageIds.length,
-          revoke,
-          resultPtr,
-        );
-        _checkError(result);
-        return _readNativeString(resultPtr.value);
-      } finally {
-        malloc.free(idsPtr);
-        calloc.free(resultPtr);
-      }
+      });
+      return _requireNativeString(receipt);
     });
   }
 
@@ -1260,55 +1169,43 @@ class MessagingClient {
           'sourceChannelId and sourceMessageId must be provided together');
     }
 
-    return _afterNativeInitialization(() {
+    final snapshot = payload == null ? null : Uint8List.fromList(payload);
+    return _withProtocolChange(() async {
       if (!_hasNativeClient) {
         return 'feed_${DateTime.now().millisecondsSinceEpoch}';
       }
-      final feedIdPtr = feedId.trim().toNativeUtf8();
-      final titlePtr = title?.toNativeUtf8();
-      final summaryPtr = summary?.toNativeUtf8();
-      final captionPtr = caption?.toNativeUtf8();
-      final payloadPtr =
-          payload == null ? ffi.nullptr : malloc<ffi.Uint8>(payload.length);
-      final resultPtr = calloc<ffi.Pointer<ffi.Char>>();
-      try {
-        if (payload != null) {
-          payloadPtr.asTypedList(payload.length).setAll(0, payload);
+      final receipt = await _nativeStringRequest((client, callback) {
+        final id = feedId.trim();
+        if ([id, title, summary, caption].whereType<String>()
+            .any((value) => value.contains('\u0000'))) {
+          throw InvalidInputError('Feed fields cannot contain a NUL character');
         }
-        final result = _bindingsInstance
-            .mp_sdk_ffi_messaging_client_send_feed_media_to_channel(
-          _nativePtr!,
-          channelId,
-          channelAccessHash,
-          feedIdPtr.cast(),
-          contentKind,
-          titlePtr?.cast() ?? ffi.nullptr,
-          summaryPtr?.cast() ?? ffi.nullptr,
-          captionPtr?.cast() ?? ffi.nullptr,
-          payloadPtr,
-          payload?.length ?? 0,
-          sourceChannelId ?? 0,
-          sourceMessageId ?? 0,
-          resultPtr,
-        );
-        _checkError(result);
-        return _readNativeString(resultPtr.value);
-      } finally {
-        malloc.free(feedIdPtr);
-        if (titlePtr != null) {
-          malloc.free(titlePtr);
+        final feedIdPtr = id.toNativeUtf8();
+        final titlePtr = title?.toNativeUtf8();
+        final summaryPtr = summary?.toNativeUtf8();
+        final captionPtr = caption?.toNativeUtf8();
+        final payloadPtr =
+            snapshot == null ? ffi.nullptr : malloc<ffi.Uint8>(snapshot.length);
+        try {
+          if (snapshot != null && snapshot.isNotEmpty) {
+            payloadPtr.asTypedList(snapshot.length).setAll(0, snapshot);
+          }
+          return _bindingsInstance
+              .mp_sdk_ffi_messaging_client_send_feed_media_to_channel_async(
+            client, channelId, channelAccessHash, feedIdPtr.cast(), contentKind,
+            titlePtr?.cast() ?? ffi.nullptr, summaryPtr?.cast() ?? ffi.nullptr,
+            captionPtr?.cast() ?? ffi.nullptr, payloadPtr, snapshot?.length ?? 0,
+            sourceChannelId ?? 0, sourceMessageId ?? 0, callback,
+          );
+        } finally {
+          malloc.free(feedIdPtr);
+          if (titlePtr != null) malloc.free(titlePtr);
+          if (summaryPtr != null) malloc.free(summaryPtr);
+          if (captionPtr != null) malloc.free(captionPtr);
+          if (payloadPtr != ffi.nullptr) malloc.free(payloadPtr);
         }
-        if (summaryPtr != null) {
-          malloc.free(summaryPtr);
-        }
-        if (captionPtr != null) {
-          malloc.free(captionPtr);
-        }
-        if (payloadPtr != ffi.nullptr) {
-          malloc.free(payloadPtr);
-        }
-        calloc.free(resultPtr);
-      }
+      });
+      return _requireNativeString(receipt);
     });
   }
 
@@ -1433,61 +1330,55 @@ class MessagingClient {
     return '${DateTime.now().millisecondsSinceEpoch}_${_messageHistory.length}';
   }
 
-  List<Message> _decodeNativeHistoryJson(ffi.Pointer<ffi.Char> historyJsonPtr) {
-    if (historyJsonPtr == ffi.nullptr) {
-      return const [];
-    }
+  /// Returns a snapshot of the local fallback history.
+  List<Message> _localHistory(int limit) => List<Message>.unmodifiable(
+        _messageHistory.length <= limit
+            ? _messageHistory
+            : _messageHistory.sublist(_messageHistory.length - limit),
+      );
 
-    try {
-      final decoded = jsonDecode(historyJsonPtr.cast<Utf8>().toDartString());
-      if (decoded is! List) {
-        throw InternalError('Native message history response was not a list');
-      }
-      return decoded
-          .whereType<Map>()
-          .map((entry) => Message.fromJson(Map<String, dynamic>.from(entry)))
-          .toList(growable: false);
-    } finally {
-      _bindingsInstance.mp_sdk_ffi_free_string(historyJsonPtr);
+  /// Decodes the history snapshot returned through the native callback.
+  List<Message> _decodeNativeHistoryJson(String? history) {
+    if (history == null) return const [];
+    final decoded = jsonDecode(history);
+    if (decoded is! List) {
+      throw InternalError('Native message history was not a JSON array');
     }
+    return decoded.whereType<Map>()
+        .map((entry) => Message.fromJson(Map<String, dynamic>.from(entry)))
+        .toList(growable: false);
   }
 
-  Map<String, dynamic> _decodeNativeJsonObject(ffi.Pointer<ffi.Char> jsonPtr) {
-    final decoded = _decodeNativeNullableJson(jsonPtr);
-    if (decoded == null) {
-      throw InternalError('Native JSON response was null');
+  /// Reads an object or the native null representation for an unknown dialog.
+  Map<String, dynamic>? _decodeNativeNullableJson(String? text) {
+    if (text == null) return null;
+    final decoded = jsonDecode(text);
+    if (decoded == null) return null;
+    if (decoded is! Map) {
+      throw InternalError('Native JSON response was not an object');
     }
-    return decoded;
+    return Map<String, dynamic>.from(decoded);
   }
 
-  Map<String, dynamic>? _decodeNativeNullableJson(
-      ffi.Pointer<ffi.Char> jsonPtr) {
-    if (jsonPtr == ffi.nullptr) {
-      return null;
-    }
-
-    try {
-      final decoded = jsonDecode(jsonPtr.cast<Utf8>().toDartString());
-      if (decoded == null) {
-        return null;
-      }
-      if (decoded is! Map) {
-        throw InternalError('Native JSON response was not an object');
-      }
-      return Map<String, dynamic>.from(decoded);
-    } finally {
-      _bindingsInstance.mp_sdk_ffi_free_string(jsonPtr);
-    }
-  }
-
-  String _readNativeString(ffi.Pointer<ffi.Char> valuePtr) {
-    if (valuePtr == ffi.nullptr) {
+  /// Requires the text payload of a completed native operation.
+  String _requireNativeString(String? value) {
+    if (value == null) {
       throw InternalError('Native string response was null');
     }
+    return value;
+  }
+
+  /// Allocates a UTF-8 input for one native submission.
+  int _submitNativeString(String? value, int Function(ffi.Pointer<ffi.Char>) submit) {
+    if (value == null) return submit(ffi.nullptr);
+    if (value.contains('\u0000')) {
+      throw InvalidInputError('Messaging fields cannot contain a NUL character');
+    }
+    final ptr = value.toNativeUtf8();
     try {
-      return valuePtr.cast<Utf8>().toDartString();
+      return submit(ptr.cast());
     } finally {
-      _bindingsInstance.mp_sdk_ffi_free_string(valuePtr);
+      malloc.free(ptr);
     }
   }
 

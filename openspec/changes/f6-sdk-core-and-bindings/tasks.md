@@ -65,7 +65,7 @@
   - `SdkClient` 初始化、关闭、重启、配置更新及前后台状态操作已异步。已接收的切换依次执行。Swift、Kotlin、Flutter 适配同步更新，默认绑定按 Cargo 功能过滤生成。 [生命周期回归](../../../docs/bugfix/BugFix-20261129-uniffi-async-sdk-lifecycle.md)
   - SDK 配置、诊断统计、功能开关、订阅、备份与缓存路径维护已异步。I/O 使用阻塞线程，备份以一致的实例配置生成。 [SDK 数据管理回归](../../../docs/bugfix/BugFix-20261129-uniffi-async-sdk-data.md)
   - 更新监听、请求队列、更新同步、文件诊断及 KV 全部异步。平台入口在线程中登记 JVM/Context，四个指定模块同步等待零命中。认证与文件属性测试模块共 9 项通过。 [请求与 KV 回归](../../../docs/bugfix/BugFix-20261129-uniffi-async-sdk-requests.md)
-- [ ] 3.4 绑定 `messaging/*`、`messaging.rs`、`p2p.rs`、`p2p_discovery.rs` 改异步；验证 `sdk/bindings-ffi/src` 全目录 `block_on` 零命中、`messaging_property_tests` / `p2p_property_tests` 绿
+- [x] 3.4 绑定 `messaging/*`、`messaging.rs`、`p2p.rs`、`p2p_discovery.rs` 改异步；验证 `sdk/bindings-ffi/src` 全目录 `block_on` 零命中、`messaging_property_tests` / `p2p_property_tests` 绿
   - 原生 Wire2 `ImClient` 的创建、平台凭据交换、推送登记和退出使用异步入口。验证外部执行器调用、错误详情和 9012。后续迁移旧版 `MessagingClient`、P2P 及 Dart C ABI 中的同步等待。 [IM 宿主回归](../../../docs/bugfix/BugFix-20261129-uniffi-async-im-host.md)
   - P2P LAN 发现的生命周期、设备列表和事件提取已异步。原生示例按顺序等待同一实例的操作，验证 SDK 本地事件在并发提取时只交付一次。 [发现回归](../../../docs/bugfix/BugFix-20261129-uniffi-async-p2p-discovery.md)
   - P2P 聊天的启停、登记、发送和收件箱已异步。验证连接启停顺序、登记后发送和并发读取只提取一次。Android 收件箱由随宿主生命周期结束的协程轮询。 [聊天回归](../../../docs/bugfix/BugFix-20261129-uniffi-async-p2p-chat.md)
@@ -94,6 +94,7 @@
   - Dart 旧版消息创建、存储和指标读取、监听注册与清理改用完成回调。首次操作等待初始化，旧回调在原生解除注册后释放。 [Dart 旧版消息初始化回归](../../../docs/bugfix/BugFix-20261129-dart-async-legacy-messaging-open.md)
   - Dart 旧版消息协议配置、连接、断开和同步通过实例完成回调。按提交顺序执行，验证真实回环 WebSocket 升级和失败后的连接状态。 [Dart 旧版协议回归](../../../docs/bugfix/BugFix-20261129-dart-async-legacy-messaging-protocol.md)
   - Dart 三个旧版 protobuf 调用、频道举报及误报回执通过实例完成回调，验证真实回环升级与原生错误详情。 [Dart protobuf 和举报回归](../../../docs/bugfix/BugFix-20261129-dart-async-legacy-messaging-raw.md)
+  - Dart 文本发送、历史、会话、已读、删除及 Feed 发布通过实例完成回调。原生绑定目录同步等待清零，消息和 Iroh P2P 属性用例全部通过。 [Dart 消息数据回归](../../../docs/bugfix/BugFix-20261129-dart-async-legacy-messaging-data.md)
 - [x] 3.5 删除 `api_client.rs` 同步 `ureq` 路径与 `ureq` 依赖；验证 `cargo tree -i ureq` 在默认与 `im,p2p` 组合均为空
   - 已将原生文件配置接到异步 Reqwest，实现原生 `HttpClient`。回环验证取消关闭连接、成功配置保留、错误映射与拒绝重定向。 [回归记录](../../../docs/bugfix/BugFix-20261129-file-config-request-cancellation.md)
   - 原生文件详情和 Range 已复用异步传输。回环验证取消和重开续传、异常范围、同文件并发、解密重试。 [回归记录](../../../docs/bugfix/BugFix-20261129-async-file-range-resume.md)

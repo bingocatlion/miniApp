@@ -206,6 +206,17 @@ await messaging.disconnect();
 final protobufResponse = await messaging.initConnectionRaw(protobufRequest);
 ```
 
+Message submission, history, dialogs, read markers, and deletion await native completion. Successful submission updates the Dart message history. A delete receipt identifies the submitted request.
+
+```dart
+await messaging.sendMessage('Hello', '9');
+final history = await messaging.getMessageHistoryWithCursor(limit: 20);
+final dialogs = await messaging.getLocalDialogsPage(limit: 20);
+await messaging.markAsRead(peerType: 1, peerId: 9, maxMessageId: 21);
+final receipt =
+    await messaging.deleteMessages(peerType: 1, peerId: 9, messageIds: [21]);
+```
+
 ### 3. Memory Management
 
 Automatic memory management with proper cleanup:

@@ -944,3 +944,9 @@
 
 - 三个 protobuf RPC 及两种频道举报走实例异步回调，保留二进制结果和错误详情。修正缺少设备型号字段的 Dart 协议测试。
 - Rust 179 项和 Dart 消息专项 18 项通过，1 项跳过。真实回环确认五次 WebSocket 升级收到 403。C ABI 还剩 9 处等待，总体进度 24/73。 [回归记录](../bugfix/BugFix-20261129-dart-async-legacy-messaging-raw.md)
+
+## 2026-11-29 · F6 3.4 原生绑定异步验收
+
+- Dart 的发送、历史、会话、已读、删除和 Feed 已使用实例完成回调。SDK 核心与绑定源码的同步运行时等待清零。
+- 179 项 Rust 绑定、5 项 Iroh P2P 属性、51 项 Dart 原生专项、2 项 PostgreSQL 17 上的 WS/WSS 平台 IM 验收通过。Dart 挂载原生库的全量测试 201 项通过、19 项跳过、20 项失败，失败项均在 `c081c855` 基线中。
+- F6 3.4 完成，总体进度 25/73。F6 3.8 继续跟踪全 SDK 门禁中的属性测试执行器。 [回归记录](../bugfix/BugFix-20261129-dart-async-legacy-messaging-data.md)

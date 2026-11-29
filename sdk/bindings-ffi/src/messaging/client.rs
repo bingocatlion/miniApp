@@ -39,7 +39,7 @@ impl MessagingClient {
     }
 
     /// Polls the compatibility session on an executor that supports thread-local futures.
-    async fn run_legacy_compatibility<F, Fut, T>(&self, operation: F) -> FfiResult<T>
+    pub(crate) async fn run_legacy_compatibility<F, Fut, T>(&self, operation: F) -> FfiResult<T>
     where
         F: FnOnce() -> Fut + Send + 'static,
         Fut: std::future::Future<Output = FfiResult<T>> + 'static,

@@ -80,6 +80,14 @@ unsafe fn copy_input_bytes(data: *const u8, len: usize) -> Result<Vec<u8>, i32> 
     Ok(slice::from_raw_parts(data, len).to_vec())
 }
 
+/// Copies a nonempty list of message IDs before returning to C.
+unsafe fn copy_input_message_ids(ids: *const i64, len: usize) -> Result<Vec<i64>, i32> {
+    if ids.is_null() || len == 0 || len > isize::MAX as usize / std::mem::size_of::<i64>() {
+        return Err(SDK_ERROR_INVALID_INPUT);
+    }
+    Ok(slice::from_raw_parts(ids, len).to_vec())
+}
+
 fn write_c_string(value: String, out: *mut *mut c_char) -> i32 {
     if out.is_null() {
         return SDK_ERROR_INVALID_INPUT;
@@ -1438,28 +1446,24 @@ pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_free(client: *mut Messaging
     }
 }
 
+/// Submits a legacy message on its owning client.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_send_message(
+pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_send_message_async(
     client: *mut MessagingClient,
     content: *const c_char,
     recipient: *const c_char,
+    callback: Option<StringResultCallback>,
 ) -> i32 {
-    let client = match messaging_client_arc(client) {
-        Ok(value) => value,
-        Err(code) => return code,
+    clear_last_error();
+    let Ok(content) = cstr_to_string(content) else {
+        return SDK_ERROR_INVALID_INPUT;
     };
-    let content = match cstr_to_string(content) {
-        Ok(value) => value,
-        Err(code) => return code,
+    let Ok(recipient) = cstr_to_string(recipient) else {
+        return SDK_ERROR_INVALID_INPUT;
     };
-    let recipient = match cstr_to_string(recipient) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-
-    futures::executor::block_on(client.send_message(content, recipient))
-        .map(|_| SDK_ERROR_NONE)
-        .unwrap_or_else(map_error)
+    start_messaging_action(client, callback, |client| async move {
+        client.send_message(content, recipient).await.map(|_| None)
+    })
 }
 
 /// Copies a protobuf buffer and runs its operation on the owning client.
@@ -1551,13 +1555,9 @@ pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_report_channel_spam_async(
     callback: Option<StringResultCallback>,
 ) -> i32 {
     clear_last_error();
-    if message_ids.is_null()
-        || message_ids_len == 0
-        || message_ids_len > isize::MAX as usize / std::mem::size_of::<i64>()
-    {
+    let Ok(message_ids) = copy_input_message_ids(message_ids, message_ids_len) else {
         return SDK_ERROR_INVALID_INPUT;
-    }
-    let message_ids = slice::from_raw_parts(message_ids, message_ids_len).to_vec();
+    };
     let peer = FfiPeerId {
         peer_type: FfiPeerType::Channel,
         id: channel_id,
@@ -1788,114 +1788,91 @@ pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_disconnect_async(
     })
 }
 
+/// Returns the current local history as JSON.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_get_message_history_json(
+pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_get_message_history_json_async(
     client: *mut MessagingClient,
     limit: u32,
-    result: *mut *mut c_char,
+    callback: Option<StringResultCallback>,
 ) -> i32 {
-    let client = match messaging_client_arc(client) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-
-    match futures::executor::block_on(client.get_message_history(limit))
-        .and_then(|messages| messages_to_json(messages).map_err(|_| SdkError::Internal))
-    {
-        Ok(json) => write_c_string(json, result),
-        Err(error) => map_error(error),
-    }
+    start_messaging_action(client, callback, |client| async move {
+        let messages = client.get_message_history(limit).await?;
+        messages_to_json(messages)
+            .map(Some)
+            .map_err(|_| SdkError::Internal)
+    })
 }
 
+/// Loads scoped native history with an optional cursor.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_get_message_history_with_cursor_json(
+pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_get_message_history_with_cursor_json_async(
     client: *mut MessagingClient,
     limit: u32,
     cursor: *const c_char,
     conversation_id: *const c_char,
-    result: *mut *mut c_char,
+    callback: Option<StringResultCallback>,
 ) -> i32 {
-    let client = match messaging_client_arc(client) {
-        Ok(value) => value,
-        Err(code) => return code,
+    clear_last_error();
+    let Ok(cursor) = cstr_to_optional_string(cursor) else {
+        return SDK_ERROR_INVALID_INPUT;
     };
-    let cursor = match cstr_to_optional_string(cursor) {
-        Ok(value) => value,
-        Err(code) => return code,
+    let Ok(conversation_id) = cstr_to_optional_string(conversation_id) else {
+        return SDK_ERROR_INVALID_INPUT;
     };
-    let conversation_id = match cstr_to_optional_string(conversation_id) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-
-    match futures::executor::block_on(client.get_message_history_with_cursor(
-        limit,
-        cursor,
-        conversation_id,
-    ))
-    .and_then(|messages| messages_to_json(messages).map_err(|_| SdkError::Internal))
-    {
-        Ok(json) => write_c_string(json, result),
-        Err(error) => map_error(error),
-    }
+    start_messaging_action(client, callback, |client| async move {
+        let messages = client
+            .get_message_history_with_cursor(limit, cursor, conversation_id)
+            .await?;
+        messages_to_json(messages)
+            .map(Some)
+            .map_err(|_| SdkError::Internal)
+    })
 }
 
+/// Reads one native dialog page.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_get_dialogs_page_json(
+pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_get_dialogs_page_json_async(
     client: *mut MessagingClient,
     folder_id: i32,
     limit: u32,
     offset: u32,
-    result: *mut *mut c_char,
+    callback: Option<StringResultCallback>,
 ) -> i32 {
-    let client = match messaging_client_arc(client) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-
-    match futures::executor::block_on(client.get_dialogs_page_json(folder_id, limit, offset)) {
-        Ok(json) => write_c_string(json, result),
-        Err(error) => map_error(error),
-    }
+    start_messaging_action(client, callback, |client| async move {
+        client
+            .get_dialogs_page_json(folder_id, limit, offset)
+            .await
+            .map(Some)
+    })
 }
 
+/// Finds a native dialog by peer coordinates.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_get_dialog_json(
+pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_get_dialog_json_async(
     client: *mut MessagingClient,
     peer_type: i32,
     peer_id: i64,
-    result: *mut *mut c_char,
+    callback: Option<StringResultCallback>,
 ) -> i32 {
-    let client = match messaging_client_arc(client) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-
-    match futures::executor::block_on(client.get_dialog_json(peer_type, peer_id)) {
-        Ok(json) => write_c_string(json, result),
-        Err(error) => map_error(error),
-    }
+    start_messaging_action(client, callback, |client| async move {
+        client.get_dialog_json(peer_type, peer_id).await.map(Some)
+    })
 }
 
+/// Finds a native dialog by its canonical key.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_get_dialog_by_id_json(
+pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_get_dialog_by_id_json_async(
     client: *mut MessagingClient,
     dialog_id: *const c_char,
-    result: *mut *mut c_char,
+    callback: Option<StringResultCallback>,
 ) -> i32 {
-    let client = match messaging_client_arc(client) {
-        Ok(value) => value,
-        Err(code) => return code,
+    clear_last_error();
+    let Ok(dialog_id) = cstr_to_string(dialog_id) else {
+        return SDK_ERROR_INVALID_INPUT;
     };
-    let dialog_id = match cstr_to_string(dialog_id) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-
-    match futures::executor::block_on(client.get_dialog_by_id_json(dialog_id)) {
-        Ok(json) => write_c_string(json, result),
-        Err(error) => map_error(error),
-    }
+    start_messaging_action(client, callback, |client| async move {
+        client.get_dialog_by_id_json(dialog_id).await.map(Some)
+    })
 }
 
 /// Runs one update synchronization pass through the configured runtime.
@@ -1909,56 +1886,49 @@ pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_trigger_updates_sync_once_a
     })
 }
 
+/// Marks the peer history position as read.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_mark_as_read(
+pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_mark_as_read_async(
     client: *mut MessagingClient,
     peer_type: i32,
     peer_id: i64,
     max_message_id: i64,
+    callback: Option<StringResultCallback>,
 ) -> i32 {
-    let client = match messaging_client_arc(client) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-
-    match futures::executor::block_on(client.mark_as_read(peer_type, peer_id, max_message_id)) {
-        Ok(()) => SDK_ERROR_NONE,
-        Err(error) => map_error(error),
-    }
+    start_messaging_action(client, callback, |client| async move {
+        client
+            .mark_as_read(peer_type, peer_id, max_message_id)
+            .await
+            .map(|_| None)
+    })
 }
 
+/// Submits a delete request and returns its receipt.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_delete_messages(
+pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_delete_messages_async(
     client: *mut MessagingClient,
     peer_type: i32,
     peer_id: i64,
     message_ids: *const i64,
     message_ids_len: usize,
     revoke: bool,
-    result: *mut *mut c_char,
+    callback: Option<StringResultCallback>,
 ) -> i32 {
-    let client = match messaging_client_arc(client) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-    if message_ids.is_null() || message_ids_len == 0 {
+    clear_last_error();
+    let Ok(message_ids) = copy_input_message_ids(message_ids, message_ids_len) else {
         return SDK_ERROR_INVALID_INPUT;
-    }
-    let message_ids = slice::from_raw_parts(message_ids, message_ids_len).to_vec();
-
-    match futures::executor::block_on(client.delete_messages(
-        peer_type,
-        peer_id,
-        message_ids,
-        revoke,
-    )) {
-        Ok(request_id) => write_c_string(request_id, result),
-        Err(error) => map_error(error),
-    }
+    };
+    start_messaging_action(client, callback, |client| async move {
+        client
+            .delete_messages(peer_type, peer_id, message_ids, revoke)
+            .await
+            .map(Some)
+    })
 }
 
+/// Submits a Feed media request through the compatibility worker.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_send_feed_media_to_channel(
+pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_send_feed_media_to_channel_async(
     client: *mut MessagingClient,
     channel_id: i64,
     channel_access_hash: i64,
@@ -1971,26 +1941,20 @@ pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_send_feed_media_to_channel(
     payload_len: usize,
     source_channel_id: i64,
     source_message_id: i64,
-    result: *mut *mut c_char,
+    callback: Option<StringResultCallback>,
 ) -> i32 {
-    if let Err(code) = messaging_client_arc(client) {
-        return code;
-    }
-    let feed_id = match cstr_to_string(feed_id) {
-        Ok(value) => value,
-        Err(code) => return code,
+    clear_last_error();
+    let Ok(feed_id) = cstr_to_string(feed_id) else {
+        return SDK_ERROR_INVALID_INPUT;
     };
-    let title = match cstr_to_optional_string(title) {
-        Ok(value) => value,
-        Err(code) => return code,
+    let Ok(title) = cstr_to_optional_string(title) else {
+        return SDK_ERROR_INVALID_INPUT;
     };
-    let summary = match cstr_to_optional_string(summary) {
-        Ok(value) => value,
-        Err(code) => return code,
+    let Ok(summary) = cstr_to_optional_string(summary) else {
+        return SDK_ERROR_INVALID_INPUT;
     };
-    let caption = match cstr_to_optional_string(caption) {
-        Ok(value) => value,
-        Err(code) => return code,
+    let Ok(caption) = cstr_to_optional_string(caption) else {
+        return SDK_ERROR_INVALID_INPUT;
     };
     let payload = if payload.is_null() {
         if payload_len != 0 {
@@ -1998,26 +1962,32 @@ pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_send_feed_media_to_channel(
         }
         None
     } else {
-        Some(slice::from_raw_parts(payload, payload_len).to_vec())
+        let Ok(bytes) = copy_input_bytes(payload, payload_len) else {
+            return SDK_ERROR_INVALID_INPUT;
+        };
+        Some(bytes)
     };
     let source_channel_id = (source_channel_id > 0).then_some(source_channel_id);
     let source_message_id = (source_message_id > 0).then_some(source_message_id);
-
-    match futures::executor::block_on(crate::messaging::send_feed_media_for_dart_c_abi(
-        channel_id,
-        channel_access_hash,
-        feed_id,
-        content_kind,
-        title,
-        summary,
-        caption,
-        payload,
-        source_channel_id,
-        source_message_id,
-    )) {
-        Ok(request_id) => write_c_string(request_id, result),
-        Err(error) => map_error(error),
-    }
+    start_messaging_action(client, callback, |client| async move {
+        client
+            .run_legacy_compatibility(move || {
+                crate::messaging::send_feed_media_for_dart_c_abi(
+                    channel_id,
+                    channel_access_hash,
+                    feed_id,
+                    content_kind,
+                    title,
+                    summary,
+                    caption,
+                    payload,
+                    source_channel_id,
+                    source_message_id,
+                )
+            })
+            .await
+            .map(Some)
+    })
 }
 
 #[no_mangle]

@@ -436,6 +436,8 @@ F6 3.4 的认证操作通过 `mp_sdk_ffi_auth_manager_*_async` 提交到实例�
 
 旧版 protobuf 和频道举报接口采用相同的完成机制。C 入口复制请求缓冲区或消息 ID 列表，Dart 复制 protobuf 响应并释放原生缓冲区。协议及后端错误详情随完成状态返回。
 
+旧版文本发送、历史与会话查询、标记已读、删除及 Feed 发布也使用实例完成回调。发送在原生出站队列接受后更新 Dart 本地历史。删除和 Feed 返回请求回执。Dart 在操作排队时复制列表和二进制输入，会话查询保留缺失时的空值。
+
 ## 8. PlatformMediaProcessor 原生实现
 
 接口不变（`probe_capabilities_json` / `process_video_upload_json` / `cancel_media_task`），请求 JSON 即 `MediaTaskRequest`（[搬: media/types.rs]）：`{op, input:{kind:"local_file", local_path}, output:{container, width, height, bitrate_kbps}, options:{quality}}`；返回 `{task_id, status, output_path, width, height, duration_ms, size}`。进度通过 SDK 传入的 `task_id` 用 `ProgressListener` 回报。

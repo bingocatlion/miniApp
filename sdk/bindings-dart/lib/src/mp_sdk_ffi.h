@@ -227,24 +227,26 @@ SdkError mp_sdk_ffi_messaging_client_get_hole_metrics_snapshot_json_async(Messag
 SdkError mp_sdk_ffi_messaging_client_get_e2ee_metrics_snapshot_json_async(MessagingClient* client, MpSdkStringResultCallback callback);
 SdkError mp_sdk_ffi_messaging_client_set_update_listener_async(MessagingClient* client, void* context, void (*callback)(void* context, char* kind, char* payload_json), MpSdkStringResultCallback completion);
 void mp_sdk_ffi_messaging_client_free(MessagingClient* client);
-SdkError mp_sdk_ffi_messaging_client_send_message(MessagingClient* client, const char* content, const char* recipient);
+SdkError mp_sdk_ffi_messaging_client_send_message_async(MessagingClient* client, const char* content, const char* recipient, MpSdkStringResultCallback callback);
 SdkError mp_sdk_ffi_messaging_client_account_set_authorization_ttl_raw_async(MessagingClient* client, const uint8_t* request, size_t request_len, MpSdkBytesResultCallback callback);
 SdkError mp_sdk_ffi_messaging_client_init_connection_raw_async(MessagingClient* client, const uint8_t* request, size_t request_len, MpSdkBytesResultCallback callback);
 SdkError mp_sdk_ffi_messaging_client_messages_get_dh_config_raw_async(MessagingClient* client, const uint8_t* request, size_t request_len, MpSdkBytesResultCallback callback);
 SdkError mp_sdk_ffi_messaging_client_report_channel_spam_async(MessagingClient* client, int64_t channel_id, int64_t channel_access_hash, int64_t target_user_id, const int64_t* message_ids, size_t message_ids_len, MpSdkStringResultCallback callback);
 SdkError mp_sdk_ffi_messaging_client_report_channel_antispam_false_positive_async(MessagingClient* client, int64_t channel_id, int64_t channel_access_hash, int64_t message_id, MpSdkStringResultCallback callback);
+SdkError mp_sdk_ffi_messaging_client_mark_as_read_async(MessagingClient* client, int32_t peer_type, int64_t peer_id, int64_t max_message_id, MpSdkStringResultCallback callback);
+SdkError mp_sdk_ffi_messaging_client_delete_messages_async(MessagingClient* client, int32_t peer_type, int64_t peer_id, const int64_t* message_ids, size_t message_ids_len, bool revoke, MpSdkStringResultCallback callback);
 SdkError mp_sdk_ffi_messaging_client_connect_async(MessagingClient* client, MpSdkStringResultCallback callback);
 SdkError mp_sdk_ffi_messaging_client_disconnect_async(MessagingClient* client, MpSdkStringResultCallback callback);
 SdkError mp_sdk_ffi_messaging_client_trigger_updates_sync_once_async(MessagingClient* client, MpSdkStringResultCallback callback);
 SdkError mp_sdk_ffi_messaging_client_configure_protocol_runtime_async(MessagingClient* client, const char* user_id, const char* access_token, const char* server_url, MpSdkStringResultCallback callback);
 SdkError mp_sdk_ffi_messaging_client_configure_protocol_runtime_with_storage_async(MessagingClient* client, const char* user_id, const char* access_token, const char* server_url, int32_t backend, const char* storage_path, MpSdkStringResultCallback callback);
 SdkError mp_sdk_ffi_messaging_client_configure_protocol_runtime_with_storage_and_app_id_async(MessagingClient* client, const char* user_id, const char* access_token, const char* server_url, int32_t backend, const char* storage_path, int64_t app_id, MpSdkStringResultCallback callback);
-SdkError mp_sdk_ffi_messaging_client_get_message_history_json(MessagingClient* client, uint32_t limit, char** result);
-SdkError mp_sdk_ffi_messaging_client_get_message_history_with_cursor_json(MessagingClient* client, uint32_t limit, const char* cursor, const char* conversation_id, char** result);
-SdkError mp_sdk_ffi_messaging_client_get_dialogs_page_json(MessagingClient* client, int32_t folder_id, uint32_t limit, uint32_t offset, char** result);
-SdkError mp_sdk_ffi_messaging_client_get_dialog_json(MessagingClient* client, int32_t peer_type, int64_t peer_id, char** result);
-SdkError mp_sdk_ffi_messaging_client_get_dialog_by_id_json(MessagingClient* client, const char* dialog_id, char** result);
-SdkError mp_sdk_ffi_messaging_client_send_feed_media_to_channel(MessagingClient* client, int64_t channel_id, int64_t channel_access_hash, const char* feed_id, int32_t content_kind, const char* title, const char* summary, const char* caption, const uint8_t* payload, size_t payload_len, int64_t source_channel_id, int64_t source_message_id, char** result);
+SdkError mp_sdk_ffi_messaging_client_get_message_history_json_async(MessagingClient* client, uint32_t limit, MpSdkStringResultCallback callback);
+SdkError mp_sdk_ffi_messaging_client_get_message_history_with_cursor_json_async(MessagingClient* client, uint32_t limit, const char* cursor, const char* conversation_id, MpSdkStringResultCallback callback);
+SdkError mp_sdk_ffi_messaging_client_get_dialogs_page_json_async(MessagingClient* client, int32_t folder_id, uint32_t limit, uint32_t offset, MpSdkStringResultCallback callback);
+SdkError mp_sdk_ffi_messaging_client_get_dialog_json_async(MessagingClient* client, int32_t peer_type, int64_t peer_id, MpSdkStringResultCallback callback);
+SdkError mp_sdk_ffi_messaging_client_get_dialog_by_id_json_async(MessagingClient* client, const char* dialog_id, MpSdkStringResultCallback callback);
+SdkError mp_sdk_ffi_messaging_client_send_feed_media_to_channel_async(MessagingClient* client, int64_t channel_id, int64_t channel_access_hash, const char* feed_id, int32_t content_kind, const char* title, const char* summary, const char* caption, const uint8_t* payload, size_t payload_len, int64_t source_channel_id, int64_t source_message_id, MpSdkStringResultCallback callback);
 
 // Utility functions
 const char* mp_sdk_ffi_version(void);

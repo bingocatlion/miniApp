@@ -118,6 +118,41 @@ void main() {
     expect(requests, startRaw + 5);
     await expectLater(client.initConnectionRaw(Uint8List.fromList([0xff])),
         throwsA(isA<InvalidInputError>()));
+    expect(
+      LibraryLoader.library.providesSymbol(
+          'mp_sdk_ffi_messaging_client_get_message_history_json_async'),
+      isTrue,
+    );
+    expect(await client.getMessageHistory(), isEmpty);
+    expect(await client.getMessageHistoryWithCursor(limit: 3), isEmpty);
+    expect((await client.getLocalDialogsPage(limit: 3)).dialogs, isEmpty);
+    expect(await client.getLocalDialog(peerType: 1, peerId: 9), isNull);
+    expect(
+      await client.getLocalDialogById(const SdkDialogId(
+          appId: 73, peerType: 'user', peerId: 9, key: '73:user:9')),
+      isNull,
+    );
+    await expectLater(
+        client.sendMessage(' ', '9'), throwsA(isA<InvalidInputError>()));
+    expect(client.getMessageCount(), 0);
+    await expectLater(
+      client.markAsRead(peerType: 1, peerId: 9, maxMessageId: 21),
+      networkRejection,
+    );
+    await client.sendMessage('fixture', '9');
+    expect(client.getMessageCount(), 1);
+    final deletion = await client
+        .deleteMessages(peerType: 1, peerId: 9, messageIds: [21, 22]);
+    expect(int.tryParse(deletion), isNotNull);
+    await expectLater(
+      client.sendFeedMediaToChannel(
+        channelId: 8,
+        channelAccessHash: 12,
+        feedId: 'fixture-feed',
+        contentKind: -1,
+      ),
+      throwsA(isA<InvalidInputError>()),
+    );
     await client.setUpdateListener((_) {});
     await client.disconnect();
     expect(client.connectionState, ConnectionState.disconnected);
