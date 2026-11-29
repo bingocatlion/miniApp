@@ -8,6 +8,10 @@ use super::P2pPeerId;
 mod direct;
 #[cfg(all(feature = "p2p-iroh", not(target_arch = "wasm32")))]
 pub use direct::{P2pConnection, P2pReceivedMessage};
+#[cfg(not(target_arch = "wasm32"))]
+mod peer_events;
+#[cfg(not(target_arch = "wasm32"))]
+pub use peer_events::{P2pPeerEvent, P2pPeerSubscription};
 
 /// An online peer discovered by the authenticated platform gateway.
 #[derive(Debug, Clone, PartialEq, Eq)]

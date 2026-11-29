@@ -6,7 +6,10 @@ use std::{io, sync::Arc, time::Duration};
 
 use ed25519_dalek::{Signer, SigningKey};
 use mp_sdk_core::{
-    app_session::BindOptions, device_session::DeviceSigner, p2p::P2pPeerId, MpConfig, MpSdkBuilder,
+    app_session::BindOptions,
+    device_session::DeviceSigner,
+    p2p::{P2pPeerEvent, P2pPeerId},
+    MpConfig, MpSdkBuilder,
 };
 use serde::Deserialize;
 
@@ -29,6 +32,7 @@ struct FixtureSigner(SigningKey);
 enum Command {
     Send { peer: P2pPeerId },
     Receive { peer: P2pPeerId },
+    PeerEvent { peer: P2pPeerId, found: bool },
     Unbind,
 }
 
@@ -91,6 +95,7 @@ async fn should_start_and_reuse_an_application_p2p_listener() {
     );
 
     let mut connection = None;
+    let mut subscription = None;
     loop {
         match read_command().await {
             Command::Send { peer } => {
@@ -134,10 +139,30 @@ async fn should_start_and_reuse_an_application_p2p_listener() {
                 assert_eq!(received.encrypted_payload, vec![0x6e; 1024]);
                 println!("BOUND_P2P_RECEIVED {}", received.trace_id);
             }
+            Command::PeerEvent { peer, found } => {
+                let watch = subscription.get_or_insert_with(|| p2p.on_peer().unwrap());
+                let event = tokio::time::timeout(Duration::from_secs(8), watch.next())
+                    .await
+                    .expect("directory peer transition deadline")
+                    .unwrap();
+                let observed = match event {
+                    P2pPeerEvent::Found(observed) if found => observed,
+                    P2pPeerEvent::Lost(observed) if !found => observed,
+                    other => panic!("unexpected peer event {other:?}"),
+                };
+                assert_eq!(observed.id, peer);
+                println!("BOUND_P2P_PEER_EVENT {found}");
+            }
             Command::Unbind => break,
         }
     }
-    sdk.unbind_app(&fixture.app_id, true).await.unwrap();
+    if let Some(watch) = subscription.as_mut() {
+        let (event, unbound) = tokio::join!(watch.next(), sdk.unbind_app(&fixture.app_id, true));
+        unbound.unwrap();
+        assert_eq!(event.unwrap_err().error_code(), 9010);
+    } else {
+        sdk.unbind_app(&fixture.app_id, true).await.unwrap();
+    }
     assert_eq!(p2p.listen().await.unwrap_err().error_code(), 9010);
     if let Some(link) = connection {
         assert_eq!(link.send(vec![0x6e]).await.unwrap_err().error_code(), 9010);

@@ -1547,6 +1547,7 @@ async fn exercise_bound_platform_credentials(
                         noise_private,
                     ),
                     fixture(other_config, other_signer, &other_token, [0x7b; 32]),
+                    &mut seed,
                 )
                 .await;
                 gateway.stop(false).await;
@@ -4238,6 +4239,7 @@ async fn verify_bound_p2p_link(
     probe: &std::ffi::OsStr,
     first: serde_json::Value,
     second: serde_json::Value,
+    seed: &mut PgConnection,
 ) {
     use mp_sdk_core::p2p::P2pPeerId;
     use serde_json::json;
@@ -4252,6 +4254,9 @@ async fn verify_bound_p2p_link(
     let right_peer: P2pPeerId = serde_json::from_str(&right_peer).unwrap();
     assert_ne!(left_peer.account_id, right_peer.account_id);
     assert_ne!(left_peer.endpoint_id, right_peer.endpoint_id);
+    left.write(json!({"action": "peer_event", "peer": right_peer, "found": true}))
+        .await;
+    assert_eq!(left.read("BOUND_P2P_PEER_EVENT ").await, "true");
     left.write(json!({"action": "send", "peer": right_peer}))
         .await;
     right
@@ -4265,8 +4270,21 @@ async fn verify_bound_p2p_link(
         Uuid::parse_str(&sent).unwrap(),
         Uuid::parse_str(&received).unwrap()
     );
-    tokio::join!(left.finish(), right.finish());
-    println!("BOUND_P2P_LISTENER_PASS endpoints=2 peer_processes=2 bytes=1024");
+    right.finish().await;
+    // The fixture advances the online directory lifetime without waiting 120 seconds.
+    let expired = diesel::sql_query(
+        "UPDATE ab_im.p2p_peers SET expires_at = 0 WHERE app_id = $1 AND endpoint_id = $2",
+    )
+    .bind::<BigInt, _>(right_peer.app_id)
+    .bind::<Text, _>(&right_peer.endpoint_id)
+    .execute(seed)
+    .unwrap();
+    assert_eq!(expired, 1);
+    left.write(json!({"action": "peer_event", "peer": right_peer, "found": false}))
+        .await;
+    assert_eq!(left.read("BOUND_P2P_PEER_EVENT ").await, "false");
+    left.finish().await;
+    println!("BOUND_P2P_LISTENER_PASS endpoints=2 peer_processes=2 bytes=1024 peer_events=2");
 }
 
 struct BoundP2pProbe {

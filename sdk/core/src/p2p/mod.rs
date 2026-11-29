@@ -32,6 +32,8 @@ pub mod transport;
 pub use app_client::{P2pClient, P2pDiscoveredPeer};
 #[cfg(all(feature = "updates", feature = "p2p-iroh", not(target_arch = "wasm32")))]
 pub use app_client::{P2pConnection, P2pReceivedMessage};
+#[cfg(all(feature = "updates", not(target_arch = "wasm32")))]
+pub use app_client::{P2pPeerEvent, P2pPeerSubscription};
 pub use call::{
     record_p2p_call_media_commands_json, P2pCallAction, P2pCallMachine, P2pCallMediaCommand,
     P2pCallMediaCommandJson, P2pCallMediaRecorderJsonRequest, P2pCallMediaRecorderJsonResponse,

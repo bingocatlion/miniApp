@@ -49,11 +49,7 @@ impl AppSession {
     pub fn subscribe_readiness(&self) -> SdkResult<crate::readiness::ReadinessSubscription> {
         let sdk = self.sdk.upgrade().ok_or_else(inactive_session)?;
         let host = sdk.subscribe_readiness();
-        let binding = sdk.bindings.binding_lifetime(self)?;
-        let (ticket, expires) = sdk
-            .tickets
-            .lifetime(&self.ticket, self.namespace.app_id())?;
-        let lifetime = AppLifetime::new(binding, ticket.clone(), expires);
+        let lifetime = self.lifetime(&sdk)?;
         let initial = self.readiness()?;
         #[cfg(feature = "im")]
         let im = if sdk.app_im.is_some()
@@ -64,7 +60,7 @@ impl AppSession {
         {
             Some(
                 sdk.bindings
-                    .im_slot(self, ticket, expires)?
+                    .im_slot(self, lifetime.ticket.clone(), lifetime.expires)?
                     .subscribe_readiness(),
             )
         } else {
@@ -80,6 +76,17 @@ impl AppSession {
             im,
             initial,
         ))
+    }
+
+    /// Resolves revocation and expiry for this exact application launch.
+    pub(crate) fn lifetime(&self, sdk: &MpSdk) -> SdkResult<AppLifetime> {
+        let binding = sdk.bindings.binding_lifetime(self)?;
+        let (ticket, expires) = sdk
+            .tickets
+            .lifetime(&self.ticket, self.namespace.app_id())?;
+        let lifetime = AppLifetime::new(binding, ticket, expires);
+        lifetime.check()?;
+        Ok(lifetime)
     }
 
     /// The canonical application namespace.
