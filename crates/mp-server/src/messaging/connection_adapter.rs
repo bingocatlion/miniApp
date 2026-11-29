@@ -12,14 +12,16 @@
 //! - 1.4: Message routing using im-protocol's routing logic
 //! - 1.5: Compatibility with existing Actix Web infrastructure
 
-use actix::{Actor, ActorContext, AsyncContext, Handler, StreamHandler};
+use actix::{Actor, AsyncContext, Handler, Recipient, StreamHandler, WeakRecipient};
 use actix_web_actors::ws;
 use async_trait::async_trait;
-use parking_lot::{Mutex as ParkingMutex, RwLock as ParkingRwLock};
-use std::sync::Arc;
-use std::time::{Duration, Instant};
+use parking_lot::RwLock as ParkingRwLock;
+use std::sync::{Arc, OnceLock};
+use std::time::Duration;
+#[cfg(test)]
+use std::time::Instant;
 use tokio::sync::{mpsc, Mutex as TokioMutex, RwLock as TokioRwLock};
-use tracing::{debug, error, info, warn};
+use tracing::{debug, info, warn};
 #[cfg(test)]
 use uuid::Uuid;
 
@@ -29,15 +31,14 @@ use im_protocol::wire2::resume::ResumeGate;
 use im_protocol::wire2::{uk, Fields};
 use im_protocol::wire2::{ServerEndpoint, SessionHandle, TransportKind, WireMessage};
 use im_protocol::{transport::Connection, ProtocolError, ProtocolResult};
-#[cfg(feature = "diesel-backend")]
-use mp_im::protocol::connection::CLOSE_AFTER_PLATFORM_REVOCATION;
-use mp_im::protocol::connection::{
-    Wire2ConnectionHost, Wire2TransportEvent, CLOSE_AFTER_CREDENTIAL_REJECTION,
-};
+use mp_im::protocol::connection::{Wire2ConnectionHost, Wire2TransportEvent};
 use mp_im::protocol::rpc::{Wire2RpcDispatcher, Wire2RpcObserver};
+use mp_im::protocol::websocket::actor::{
+    Wire2SocketMetric, Wire2SocketOutput, Wire2WebSocket, Wire2WebSocketHost, Wire2WebSocketLink,
+};
 use mp_im::protocol::websocket::registry::{self, Wire2Socket, Wire2SocketBinding};
 pub use mp_im::protocol::websocket::ConnectionMetadata;
-use mp_im::protocol::websocket::SocketLifetime;
+use mp_im::protocol::websocket::SocketCleanup;
 #[cfg(test)]
 use mp_im::protocol::websocket::{AUTHENTICATED_FALLBACK_DEVICE_ID, CLIENT_SESSION_ID};
 
@@ -48,7 +49,6 @@ use crate::messaging::{
     models::{is_admin_disconnect_command, Message},
     protocol_server::ProtocolServer,
 };
-use crate::monitoring::SystemMetrics;
 use crate::services::message_auth::MessageAuthService;
 
 /// Configuration for WebSocket connection adapter
@@ -147,9 +147,6 @@ impl Default for ConnectionAdapterConfig {
     }
 }
 
-/// Shared per-connection Wire2 state.
-pub(crate) type SharedWire2Link = Arc<TokioMutex<Wire2Socket>>;
-
 /// Weak control handle for an online socket, owned by the gateway's revocation sweep.
 #[cfg(feature = "diesel-backend")]
 #[derive(Clone)]
@@ -186,171 +183,33 @@ impl PlatformSocket {
     }
 }
 
-/// WebSocket message handler that integrates with im-protocol
-///
-/// This actor handles WebSocket connections and bridges them to the im-protocol
-/// system through the ConnectionAdapter. It manages connection lifecycle,
-/// authentication, and message routing.
+/// Compatibility actor for the existing platform routes and administrative messages.
 pub struct WsConnectionHandler {
-    /// Connection metadata
-    metadata: Arc<TokioRwLock<ConnectionMetadata>>,
-
-    /// Cached connection identifier for non-async contexts
-    connection_id: String,
-
-    /// Configuration for the connection
-    config: ConnectionAdapterConfig,
-
-    /// Reference to the protocol server
-    protocol_server: Arc<ProtocolServer>,
-
-    /// Connection manager for integration with existing messaging
-    connection_manager: Arc<ConnectionManager>,
-
-    /// Message authentication service
-    message_auth_service: Arc<MessageAuthService>,
-
-    /// Channel for sending data to im-protocol
-    protocol_tx: Option<mpsc::UnboundedSender<Vec<u8>>>,
-
-    /// Channel for receiving data from im-protocol
-    protocol_rx: Arc<ParkingMutex<Option<mpsc::UnboundedReceiver<Vec<u8>>>>>,
-
-    /// Heartbeat tracking
-    heartbeat: Instant,
-
-    /// Whether an authenticated connection open metric has been recorded
-    authenticated_metric_open: bool,
-
-    /// Whether a close metric has already been recorded
-    close_metric_recorded: bool,
-
-    /// Serialize inbound protocol message handling
-    message_lock: Arc<TokioMutex<()>>,
-
-    /// wire2 handshake / session state of this WebSocket (ADR-0019)
-    wire2: SharedWire2Link,
-    /// Releases the protocol shutdown wait after the detached link has been saved.
-    lifetime: Option<SocketLifetime>,
+    transport: Wire2WebSocket<PlatformWebSocketHost>,
 }
 
 impl WsConnectionHandler {
-    /// Creates a new WebSocket connection handler
-    ///
-    /// # Arguments
-    /// * `remote_addr` - Remote address of the client
-    /// * `config` - Connection configuration
-    /// * `protocol_server` - Reference to the protocol server
-    /// * `connection_manager` - Connection manager for existing messaging
-    /// * `message_auth_service` - Message authentication service
-    ///
-    /// # Requirements
-    /// Validates: Requirements 1.2, 1.5
+    /// Creates the shared Wire2 transport with the platform registry and metrics hooks.
     pub fn new(
         remote_addr: Option<String>,
         config: ConnectionAdapterConfig,
         protocol_server: Arc<ProtocolServer>,
         connection_manager: Arc<ConnectionManager>,
-        message_auth_service: Arc<MessageAuthService>,
+        _message_auth_service: Arc<MessageAuthService>,
     ) -> Self {
-        let metadata = Arc::new(TokioRwLock::new(ConnectionMetadata::new(remote_addr)));
-        let (protocol_tx, protocol_rx) = mpsc::unbounded_channel();
-        let connection_id = metadata
-            .try_read()
-            .map(|meta| meta.connection_id.clone())
-            .unwrap_or_else(|_| "unknown".to_string());
-
-        Self {
-            metadata,
-            connection_id,
-            config,
+        let host = Arc::new(PlatformWebSocketHost {
             protocol_server,
             connection_manager,
-            message_auth_service,
-            protocol_tx: Some(protocol_tx),
-            protocol_rx: Arc::new(ParkingMutex::new(Some(protocol_rx))),
-            heartbeat: Instant::now(),
-            authenticated_metric_open: false,
-            close_metric_recorded: false,
-            message_lock: Arc::new(TokioMutex::new(())),
-            wire2: Arc::new(TokioMutex::new(Wire2Socket::default())),
-            lifetime: None,
-        }
-    }
-
-    fn system_metrics(&self) -> Option<Arc<SystemMetrics>> {
-        self.connection_manager.system_metrics()
-    }
-
-    fn record_ws_connection_open(&mut self) {
-        if self.authenticated_metric_open {
-            return;
-        }
-        self.authenticated_metric_open = true;
-        if let Some(metrics) = self.system_metrics() {
-            metrics.record_ws_connection_open("authenticated", "ok");
-        }
-    }
-
-    fn record_ws_connection_close(&mut self, reason: &str) {
-        if self.close_metric_recorded || !self.authenticated_metric_open {
-            return;
-        }
-        self.close_metric_recorded = true;
-        if let Some(metrics) = self.system_metrics() {
-            metrics.record_ws_connection_close(reason);
-        }
-    }
-
-    fn record_ws_frame(&self, direction: &str, frame_type: &str, bytes: usize) {
-        if let Some(metrics) = self.system_metrics() {
-            metrics.record_ws_frame(direction, frame_type, bytes as u64);
-        }
-    }
-
-    fn record_ws_send_error(&self, error: &str) {
-        if let Some(metrics) = self.system_metrics() {
-            metrics.record_ws_send_error(error);
-        }
-    }
-
-    fn record_ws_auth_failure(&self, reason: &str) {
-        if let Some(metrics) = self.system_metrics() {
-            metrics.record_ws_auth_failure(reason);
-        }
-    }
-
-    /// Starts the heartbeat mechanism for the WebSocket connection
-    fn start_heartbeat(&self, ctx: &mut ws::WebsocketContext<Self>) {
-        let interval = self.config.heartbeat_interval;
-        let timeout = self.config.connection_timeout;
-        let metadata = Arc::clone(&self.metadata);
-        let connection_id = self.connection_id.clone();
-
-        ctx.run_interval(interval, move |_act, ctx| {
-            let is_timed_out = metadata
-                .try_read()
-                .map(|meta| meta.is_timed_out(timeout))
-                .unwrap_or(false);
-
-            if is_timed_out {
-                warn!("Connection {} timed out, closing", connection_id);
-                ctx.close(Some(ws::CloseReason {
-                    code: ws::CloseCode::Error,
-                    description: Some("timeout".to_string()),
-                }));
-                ctx.stop();
-                return;
-            }
-
-            ctx.ping(b"");
+            legacy_recipient: OnceLock::new(),
         });
-    }
-
-    /// Updates activity timestamp
-    async fn update_activity(&self) {
-        let mut meta = self.metadata.write().await;
-        meta.update_activity();
+        Self {
+            transport: Wire2WebSocket::new(
+                remote_addr,
+                config.heartbeat_interval,
+                config.connection_timeout,
+                host,
+            ),
+        }
     }
 }
 
@@ -358,299 +217,137 @@ impl Actor for WsConnectionHandler {
     type Context = ws::WebsocketContext<Self>;
 
     fn started(&mut self, ctx: &mut Self::Context) {
-        self.lifetime = Some(self.protocol_server.socket_cleanup().track());
-        let connection_id = self.connection_id.clone();
-
-        info!("WebSocket connection {} established", connection_id);
-
-        // Start heartbeat mechanism
-        self.start_heartbeat(ctx);
-
-        #[cfg(feature = "diesel-backend")]
-        if self.protocol_server.requires_platform_wire2_credentials() {
-            if let Some(outbound) = &self.protocol_tx {
-                self.protocol_server.track_platform_socket(
-                    connection_id.clone(),
-                    PlatformSocket {
-                        link: Arc::downgrade(&self.wire2),
-                        outbound: outbound.downgrade(),
-                    },
-                );
-            }
-        }
-
-        // Start protocol message handling task
-        if let Some(mut rx) = self.protocol_rx.lock().take() {
-            let addr = ctx.address();
-
-            tokio::spawn(async move {
-                while let Some(data) = rx.recv().await {
-                    if data.is_empty() {
-                        // sentinel (never a valid wire2 frame): close after every frame queued before it
-                        addr.do_send(CloseAfterProtocolResponse::Administrative);
-                        continue;
-                    }
-                    if data == CLOSE_AFTER_CREDENTIAL_REJECTION {
-                        addr.do_send(CloseAfterProtocolResponse::CredentialsRejected);
-                        continue;
-                    }
-                    #[cfg(feature = "diesel-backend")]
-                    if data == CLOSE_AFTER_PLATFORM_REVOCATION {
-                        addr.do_send(CloseAfterProtocolResponse::PlatformRevoked);
-                        continue;
-                    }
-                    // Send wire2 frames to the WebSocket client in production (= nonce) order
-                    addr.do_send(ProtocolMessage::new(data));
-                }
-            });
-        }
+        self.transport
+            .host()
+            .legacy_recipient
+            .get_or_init(|| ctx.address().recipient::<Message>().downgrade());
+        self.transport.start_in(ctx);
     }
 
-    fn stopped(&mut self, _ctx: &mut Self::Context) {
-        let connection_id = self.connection_id.clone();
-
-        #[cfg(feature = "diesel-backend")]
-        self.protocol_server.untrack_platform_socket(&connection_id);
-
-        info!("WebSocket connection {} closed", connection_id);
-        self.record_ws_connection_close("client_close");
-        let wire2 = self.wire2.clone();
-        let metadata = self.metadata.clone();
-        let protocol_server = self.protocol_server.clone();
-        let connection_manager = self.connection_manager.clone();
-        let lifetime = self.lifetime.take();
-        let cleanup = self.protocol_server.socket_cleanup();
-        cleanup.finish(lifetime, async move {
-            let resume = async {
-                let link = wire2.lock().await;
-                registry::detach(
-                    protocol_server.message_server(),
-                    &connection_id,
-                    &link.channel,
-                    || protocol_server.wire2_session_auth(),
-                )
-                .await;
-            };
-            let offline = async {
-                let meta = metadata.read().await;
-                if let Some(protocol_user_id) = meta.protocol_user_id {
-                    let device_id = meta.device_id.unwrap_or(0);
-                    protocol_server.publish_device_offline_event_with_tenant(
-                        meta.app_id.unwrap_or(0),
-                        protocol_user_id,
-                        device_id,
-                        meta.tenant_id
-                            .as_deref()
-                            .and_then(|value| value.parse().ok()),
-                    );
-                    connection_manager
-                        .unregister_connection_for_user_by_id(protocol_user_id, &connection_id);
-                }
-            };
-            tokio::join!(resume, offline);
-        });
+    fn stopped(&mut self, _: &mut Self::Context) {
+        self.transport.stop();
     }
 }
 
 impl StreamHandler<Result<ws::Message, ws::ProtocolError>> for WsConnectionHandler {
-    fn handle(&mut self, msg: Result<ws::Message, ws::ProtocolError>, ctx: &mut Self::Context) {
-        match msg {
-            Ok(ws::Message::Ping(msg)) => {
-                self.heartbeat = Instant::now();
-                self.record_ws_frame("in", "ping", msg.len());
-                ctx.pong(&msg);
-                self.record_ws_frame("out", "pong", msg.len());
-
-                // Update activity asynchronously
-                let metadata = Arc::clone(&self.metadata);
-                tokio::spawn(async move {
-                    let mut meta = metadata.write().await;
-                    meta.update_activity();
-                });
-            }
-            Ok(ws::Message::Pong(msg)) => {
-                self.heartbeat = Instant::now();
-                self.record_ws_frame("in", "pong", msg.len());
-
-                // Update activity asynchronously
-                let metadata = Arc::clone(&self.metadata);
-                tokio::spawn(async move {
-                    let mut meta = metadata.write().await;
-                    meta.update_activity();
-                });
-            }
-            Ok(ws::Message::Text(text)) => {
-                // wire2-spec §2: only binary wire2 frames are protocol input. The retired JSON text auth/control
-                // channel (auth, subscribe, unsubscribe, send_channel) is rejected: close WIRE_UNEXPECTED_FRAME.
-                self.heartbeat = Instant::now();
-                self.record_ws_frame("in", "text", text.len());
-                warn!(
-                    "ws text frame rejected (wire2 binary only): connection_id={} bytes={}",
-                    self.connection_id,
-                    text.len()
-                );
-                self.record_ws_auth_failure("text_frame_rejected");
-                ctx.notify(Wire2Close {
-                    reason: im_protocol::wire2::WireReason::WireUnexpectedFrame,
-                });
-            }
-            Ok(ws::Message::Binary(bin)) => {
-                self.heartbeat = Instant::now();
-                self.record_ws_frame("in", "binary", bin.len());
-
-                // wire2 frames only (ADR-0019): Noise XK handshake, then AEAD RECORDs. The retired MCAV / ECDH /
-                // AES-IGE / plaintext-container paths are gone; such input is rejected and the socket closed.
-                let metadata = Arc::clone(&self.metadata);
-                let protocol_server = Arc::clone(&self.protocol_server);
-                let connection_manager = Arc::clone(&self.connection_manager);
-                let addr = ctx.address();
-                let protocol_tx = self.protocol_tx.clone();
-                let message_lock = Arc::clone(&self.message_lock);
-                let wire2 = Arc::clone(&self.wire2);
-                let connection_id = self.connection_id.clone();
-
-                tokio::spawn(async move {
-                    let _guard = message_lock.lock().await;
-                    let Some(tx) = protocol_tx else {
-                        warn!(
-                            "ws binary inbound without an outbound channel: connection_id={}",
-                            connection_id
-                        );
-                        return;
-                    };
-                    handle_wire2_binary(
-                        &bin,
-                        &connection_id,
-                        &metadata,
-                        &protocol_server,
-                        &connection_manager,
-                        &wire2,
-                        &tx,
-                        &addr,
-                    )
-                    .await;
-                    metadata.write().await.update_activity();
-                });
-            }
-            Ok(ws::Message::Close(reason)) => {
-                let connection_id = self.connection_id.clone();
-
-                info!(
-                    "WebSocket connection {} closed by client: {:?}",
-                    connection_id, reason
-                );
-                self.record_ws_frame("in", "close", 0);
-                let close_reason = reason
-                    .as_ref()
-                    .map(|reason| match reason.code {
-                        ws::CloseCode::Normal => "normal",
-                        ws::CloseCode::Policy | ws::CloseCode::Protocol => "protocol_error",
-                        ws::CloseCode::Error => "transport_error",
-                        _ => "client_close",
-                    })
-                    .unwrap_or("client_close");
-                self.record_ws_connection_close(close_reason);
-                ctx.stop();
-            }
-            Ok(ws::Message::Continuation(_)) => {
-                // Handle continuation frames (usually not needed for simple implementations)
-                self.heartbeat = Instant::now();
-                self.record_ws_frame("in", "other", 0);
-            }
-            Ok(ws::Message::Nop) => {
-                // Handle no-op frames
-                self.heartbeat = Instant::now();
-                self.record_ws_frame("in", "other", 0);
-            }
-            Err(e) => {
-                let connection_id = self.connection_id.clone();
-
-                error!(
-                    "WebSocket protocol error for connection {}: {}",
-                    connection_id, e
-                );
-                self.record_ws_connection_close("protocol_error");
-                ctx.stop();
-            }
-        }
+    fn handle(&mut self, message: Result<ws::Message, ws::ProtocolError>, ctx: &mut Self::Context) {
+        self.transport.on_input(message, ctx);
     }
 }
 
-/// Message type for sending protocol data to WebSocket client
-#[derive(actix::Message)]
-#[rtype(result = "()")]
-struct ProtocolMessage {
-    payload: Vec<u8>,
-    policy_close_after_write: bool,
-}
+impl Handler<Wire2SocketOutput> for WsConnectionHandler {
+    type Result = ();
 
-impl ProtocolMessage {
-    fn new(payload: Vec<u8>) -> Self {
-        Self {
-            payload,
-            policy_close_after_write: false,
-        }
-    }
-
-    fn with_policy_close_after_write(mut self, policy_close_after_write: bool) -> Self {
-        self.policy_close_after_write = policy_close_after_write;
-        self
+    fn handle(&mut self, output: Wire2SocketOutput, ctx: &mut Self::Context) {
+        self.transport.on_output(output, ctx);
     }
 }
 
-/// Close notifications queued after the final protocol response.
-#[derive(actix::Message)]
-#[rtype(result = "()")]
-enum CloseAfterProtocolResponse {
-    Administrative,
-    CredentialsRejected,
+/// Supplies platform socket controls, message routing and metrics to the shared actor.
+struct PlatformWebSocketHost {
+    protocol_server: Arc<ProtocolServer>,
+    connection_manager: Arc<ConnectionManager>,
+    legacy_recipient: OnceLock<WeakRecipient<Message>>,
+}
+
+#[async_trait]
+impl Wire2WebSocketHost for PlatformWebSocketHost {
+    fn cleanup(&self) -> &SocketCleanup {
+        self.protocol_server.socket_cleanup()
+    }
+
     #[cfg(feature = "diesel-backend")]
-    PlatformRevoked,
-}
-
-/// Outcome of a wire2 credential check on this socket (connection metrics).
-#[derive(actix::Message)]
-#[rtype(result = "()")]
-struct Wire2AuthOutcome {
-    authenticated: bool,
-}
-
-impl Handler<Wire2AuthOutcome> for WsConnectionHandler {
-    type Result = ();
-
-    fn handle(&mut self, msg: Wire2AuthOutcome, _ctx: &mut Self::Context) {
-        if msg.authenticated {
-            self.record_ws_connection_open();
-        } else {
-            self.record_ws_auth_failure("auth_failed");
+    fn started(&self, link: &Wire2WebSocketLink, outbound: &mpsc::UnboundedSender<Vec<u8>>) {
+        if self.protocol_server.requires_platform_wire2_credentials() {
+            self.protocol_server.track_platform_socket(
+                link.connection_id.clone(),
+                PlatformSocket {
+                    link: Arc::downgrade(&link.state),
+                    outbound: outbound.downgrade(),
+                },
+            );
         }
     }
-}
 
-/// Close the WebSocket after a fatal wire2 violation (WS close codes per wire2-spec §2).
-#[derive(actix::Message)]
-#[rtype(result = "()")]
-struct Wire2Close {
-    reason: im_protocol::wire2::WireReason,
-}
+    #[cfg(feature = "diesel-backend")]
+    fn stopping(&self, link: &Wire2WebSocketLink) {
+        self.protocol_server
+            .untrack_platform_socket(&link.connection_id);
+    }
 
-impl Handler<Wire2Close> for WsConnectionHandler {
-    type Result = ();
+    fn uses_platform_revocation_marker(&self) -> bool {
+        cfg!(feature = "diesel-backend")
+    }
 
-    fn handle(&mut self, msg: Wire2Close, ctx: &mut Self::Context) {
-        use im_protocol::wire2::WireReason;
-        let code = match msg.reason {
-            WireReason::WireFrameTooLarge | WireReason::MsgTooLarge => ws::CloseCode::Size,
-            WireReason::SessionAuthTimeout | WireReason::SessionRevoked => ws::CloseCode::Policy,
-            _ => ws::CloseCode::Protocol,
+    fn observe(&self, metric: Wire2SocketMetric) {
+        if let Some(metrics) = self.connection_manager.system_metrics() {
+            match metric {
+                Wire2SocketMetric::Open => metrics.record_ws_connection_open("authenticated", "ok"),
+                Wire2SocketMetric::Close(reason) => metrics.record_ws_connection_close(reason),
+                Wire2SocketMetric::Frame(direction, kind, bytes) => {
+                    metrics.record_ws_frame(direction, kind, bytes as u64)
+                }
+                Wire2SocketMetric::AuthFailure(reason) => metrics.record_ws_auth_failure(reason),
+            }
+        }
+    }
+
+    async fn input(
+        &self,
+        link: &Wire2WebSocketLink,
+        bin: &[u8],
+        tx: &mpsc::UnboundedSender<Vec<u8>>,
+        output: &Recipient<Wire2SocketOutput>,
+    ) {
+        let Some(legacy_recipient) = self.legacy_recipient.get().and_then(WeakRecipient::upgrade)
+        else {
+            return;
         };
-        ctx.close(Some(ws::CloseReason {
-            code,
-            description: Some(msg.reason.name().to_string()),
-        }));
-        self.record_ws_frame("out", "close", 0);
-        self.record_ws_connection_close("protocol_error");
-        ctx.stop();
+        let mut state = link.state.lock().await;
+        let Wire2Socket { channel, binding } = &mut *state;
+        let mut ctx = Wire2Ctx {
+            connection_id: &link.connection_id,
+            metadata: &link.metadata,
+            protocol_server: &self.protocol_server,
+            connection_manager: &self.connection_manager,
+            tx,
+            output,
+            legacy_recipient: &legacy_recipient,
+            binding,
+        };
+        channel
+            .receive(&link.connection_id, bin, tx, &mut ctx)
+            .await;
+    }
+
+    async fn disconnected(&self, link: &Wire2WebSocketLink) {
+        let resume = async {
+            let state = link.state.lock().await;
+            registry::detach(
+                self.protocol_server.message_server(),
+                &link.connection_id,
+                &state.channel,
+                || self.protocol_server.wire2_session_auth(),
+            )
+            .await;
+        };
+        let offline = async {
+            let meta = link.metadata.read().await;
+            if let Some(protocol_user_id) = meta.protocol_user_id {
+                self.protocol_server
+                    .publish_device_offline_event_with_tenant(
+                        meta.app_id.unwrap_or(0),
+                        protocol_user_id,
+                        meta.device_id.unwrap_or(0),
+                        meta.tenant_id
+                            .as_deref()
+                            .and_then(|value| value.parse().ok()),
+                    );
+                self.connection_manager
+                    .unregister_connection_for_user_by_id(protocol_user_id, &link.connection_id);
+            }
+        };
+        tokio::join!(resume, offline);
     }
 }
 
@@ -661,7 +358,8 @@ struct Wire2Ctx<'a> {
     protocol_server: &'a Arc<ProtocolServer>,
     connection_manager: &'a Arc<ConnectionManager>,
     tx: &'a mpsc::UnboundedSender<Vec<u8>>,
-    addr: &'a actix::Addr<WsConnectionHandler>,
+    output: &'a Recipient<Wire2SocketOutput>,
+    legacy_recipient: &'a Recipient<Message>,
     binding: &'a mut Wire2SocketBinding,
 }
 
@@ -725,15 +423,7 @@ impl Wire2ConnectionHost for Wire2Ctx<'_> {
     }
 
     fn notify(&self, event: Wire2TransportEvent) {
-        match event {
-            Wire2TransportEvent::HandshakeRejected(frame) => {
-                self.addr.do_send(ProtocolMessage::new(frame))
-            }
-            Wire2TransportEvent::Close(reason) => self.addr.do_send(Wire2Close { reason }),
-            Wire2TransportEvent::Authentication { authenticated } => {
-                self.addr.do_send(Wire2AuthOutcome { authenticated })
-            }
-        }
+        self.output.do_send(event.into());
     }
 }
 
@@ -825,7 +515,7 @@ async fn apply_wire2_identity(
             cx.connection_id.to_string(),
             identity.device_id,
             initial_role,
-            cx.addr.clone().recipient(),
+            cx.legacy_recipient.clone(),
         )
         .with_authorization_session(identity.app_id, auth_session_uuid),
     );
@@ -848,93 +538,27 @@ async fn apply_wire2_identity(
     Ok(())
 }
 
-/// Serializes inbound connection state and supplies the platform gateway hooks.
-#[allow(clippy::too_many_arguments)]
-async fn handle_wire2_binary(
-    bin: &[u8],
-    connection_id: &str,
-    metadata: &Arc<TokioRwLock<ConnectionMetadata>>,
-    protocol_server: &Arc<ProtocolServer>,
-    connection_manager: &Arc<ConnectionManager>,
-    wire2: &SharedWire2Link,
-    tx: &mpsc::UnboundedSender<Vec<u8>>,
-    addr: &actix::Addr<WsConnectionHandler>,
-) {
-    let mut link = wire2.lock().await;
-    let Wire2Socket { channel, binding } = &mut *link;
-    let mut ctx = Wire2Ctx {
-        connection_id,
-        metadata,
-        protocol_server,
-        connection_manager,
-        tx,
-        addr,
-        binding,
-    };
-    channel.receive(connection_id, bin, tx, &mut ctx).await;
-}
-
-impl Handler<ProtocolMessage> for WsConnectionHandler {
-    type Result = ();
-
-    fn handle(&mut self, msg: ProtocolMessage, ctx: &mut Self::Context) {
-        // Send protocol data to WebSocket client
-        self.record_ws_frame("out", "binary", msg.payload.len());
-        ctx.binary(msg.payload);
-        if msg.policy_close_after_write {
-            // The close is processed in the next actor turn, after this binary
-            // response has been appended to the WebSocket context output queue.
-            ctx.notify(CloseAfterProtocolResponse::Administrative);
-        }
-    }
-}
-
-impl Handler<CloseAfterProtocolResponse> for WsConnectionHandler {
-    type Result = ();
-
-    fn handle(&mut self, msg: CloseAfterProtocolResponse, ctx: &mut Self::Context) {
-        let description = match msg {
-            CloseAfterProtocolResponse::Administrative => "admin_disconnect",
-            CloseAfterProtocolResponse::CredentialsRejected => "credentials_rejected",
-            #[cfg(feature = "diesel-backend")]
-            CloseAfterProtocolResponse::PlatformRevoked => "SESSION_REVOKED",
-        };
-        ctx.close(Some(ws::CloseReason {
-            code: ws::CloseCode::Policy,
-            description: Some(description.to_string()),
-        }));
-        self.record_ws_frame("out", "close", 0);
-        self.record_ws_connection_close("client_close");
-        ctx.stop();
-    }
-}
-
 impl Handler<Message> for WsConnectionHandler {
     type Result = ();
 
     fn handle(&mut self, msg: Message, ctx: &mut Self::Context) {
+        let connection_id = self.transport.connection_id();
         if is_admin_disconnect_command(&msg) {
             info!(
-                "WebSocket connection {} closed by admin disconnect command",
-                self.connection_id
+                connection_id,
+                "WebSocket closed by admin disconnect command"
             );
-            ctx.close(Some(ws::CloseReason {
-                code: ws::CloseCode::Policy,
-                description: Some("admin_disconnect".to_string()),
-            }));
-            self.record_ws_frame("out", "close", 0);
-            self.record_ws_connection_close("client_close");
-            ctx.stop();
+            self.transport
+                .on_output(Wire2SocketOutput::PolicyClose("admin_disconnect"), ctx);
             return;
         }
-
-        // wire2 (ADR-0019 / spec §17 G16): nothing leaves a wire2 socket unsealed. Legacy JSON `Message` routing
-        // has no wire2 message kind, so it is dropped here (pushes travel as sealed PUSH records instead).
         warn!(
-            "legacy JSON message not delivered on a wire2 socket: connection_id={}",
-            self.connection_id
+            connection_id,
+            "legacy JSON message not delivered on a wire2 socket"
         );
-        self.record_ws_send_error("legacy_text_message_dropped");
+        if let Some(metrics) = self.transport.host().connection_manager.system_metrics() {
+            metrics.record_ws_send_error("legacy_text_message_dropped");
+        }
     }
 }
 
@@ -1029,8 +653,7 @@ impl WebSocketConnectionAdapter {
             connection_manager,
             message_auth_service,
         );
-        ws_handler.protocol_tx = Some(from_ws_tx);
-        ws_handler.protocol_rx = Arc::new(ParkingMutex::new(Some(to_ws_rx)));
+        ws_handler.transport.replace_channels(from_ws_tx, to_ws_rx);
 
         // Create connection adapter
         let adapter = Self::new(Arc::clone(&metadata), to_ws_tx, from_ws_rx);
@@ -1846,7 +1469,7 @@ mod tests {
         );
         if deps.force_stale_on_start {
             let stale_by = deps.connection_config.connection_timeout + Duration::from_millis(5);
-            let mut meta = handler.metadata.write().await;
+            let mut meta = handler.transport.metadata().write().await;
             meta.last_activity = Instant::now() - stale_by;
         }
 

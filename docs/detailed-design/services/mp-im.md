@@ -57,7 +57,7 @@ P0 搬迁第一刀：原 `crates/backend` 中 IM 代码只加 `#[cfg(feature = "
 
 `mp-im::protocol::platform_auth::PlatformSessionAuthenticator` 验证平台签发的 IM JWT、Noise 设备绑定和宿主应用范围，并通过租户事务检查 PostgreSQL 会话、续期凭据、在线撤销及推送设备。Auth 签发方复用该模块的 JWT 声明结构。宿主提供签名密钥、受限数据库连接池和时钟。
 
-`mp-im/websocket` 提供 HTTP 升级、出站帧队列和 `SocketCleanup`。兼容宿主的 `/ws/integrated` 注入连接 actor 和协议运行时。宿主停止 HTTP 监听后调用 `drain`，等待断连注销及恢复快照完成。独立入口可通过 `cargo test -p mp-im --features websocket --lib protocol::websocket::tests` 验证升级和跨运行时清理契约。
+`mp-im/websocket` 提供 HTTP 升级、出站帧队列、共享 `Wire2WebSocket` actor 和 `SocketCleanup`。actor 串行接收入站二进制帧，维护心跳、出站顺序与关闭原因，并把断连处理移交给网关运行时。兼容宿主的 `/ws/integrated` 通过 `Wire2WebSocketHost` 注入协议处理、在线事件和指标。宿主停止 HTTP 监听后调用 `drain`，等待断连注销及恢复快照完成。`cargo test -p mp-im --features websocket --lib protocol::websocket::actor::tests` 通过真实回环 HTTP 监听器验证独立接入、加密 RPC 和断连清理。
 
 `mp-im::protocol::websocket::registry` 负责登记临时 Noise 设备、安装已验证授权和加密推送连接、恢复会话角色及推送权限。传输关闭后，调用方在连接锁内调用 `detach` 注销该连接，并在发送锁内保存恢复快照。兼容宿主另行维护平台在线事件和消息路由索引。`cargo test -p mp-im --features websocket --lib protocol::websocket::registry::tests` 覆盖设备替换和同步权限恢复。
 

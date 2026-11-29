@@ -5134,6 +5134,7 @@ dependencies = [
  "actix-web",
  "actix-web-actors",
  "async-trait",
+ "awc",
  "base64 0.22.1",
  "chrono",
  "dashmap 5.5.3",
