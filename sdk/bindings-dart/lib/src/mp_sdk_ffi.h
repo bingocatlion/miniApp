@@ -220,7 +220,12 @@ SdkError mp_sdk_ffi_im_client_send_status(const ImClient* client, const char* cl
 SdkError mp_sdk_ffi_im_client_disconnect(const ImClient* client, ImOutboxCallback callback);
 
 // Messaging Client functions
-MessagingClient* mp_sdk_ffi_messaging_client_new(const char* api_endpoint, AuthManager* auth_manager);
+SdkError mp_sdk_ffi_messaging_client_new_async(const char* api_endpoint, AuthManager* auth_manager, MpSdkHandleResultCallback callback);
+SdkError mp_sdk_ffi_messaging_client_new_with_storage_config_async(const char* api_endpoint, AuthManager* auth_manager, int32_t preferred_storage_backend, const char* storage_path, MpSdkHandleResultCallback callback);
+SdkError mp_sdk_ffi_messaging_client_get_updates_storage_backend_name_async(MessagingClient* client, MpSdkStringResultCallback callback);
+SdkError mp_sdk_ffi_messaging_client_get_hole_metrics_snapshot_json_async(MessagingClient* client, MpSdkStringResultCallback callback);
+SdkError mp_sdk_ffi_messaging_client_get_e2ee_metrics_snapshot_json_async(MessagingClient* client, MpSdkStringResultCallback callback);
+SdkError mp_sdk_ffi_messaging_client_set_update_listener_async(MessagingClient* client, void* context, void (*callback)(void* context, char* kind, char* payload_json), MpSdkStringResultCallback completion);
 void mp_sdk_ffi_messaging_client_free(MessagingClient* client);
 SdkError mp_sdk_ffi_messaging_client_send_message(MessagingClient* client, const char* content, const char* recipient);
 SdkError mp_sdk_ffi_messaging_client_account_set_authorization_ttl_raw(MessagingClient* client, const uint8_t* request, size_t request_len, uint8_t** result, size_t* result_len);

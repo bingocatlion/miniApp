@@ -208,7 +208,7 @@ class SdkClient {
     final ptr = _nativePtr;
     try {
       if (_initialized) {
-        _messagingClient?.dispose();
+        await _messagingClient?.dispose();
         _fileManager?.dispose();
         _fileClient?.dispose();
         _authManager?.dispose();

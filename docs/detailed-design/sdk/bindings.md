@@ -430,6 +430,8 @@ F6 3.4 的认证操作通过 `mp_sdk_ffi_auth_manager_*_async` 提交到实例�
 
 组合文件上传、视频封面、WebM 帧解码与媒体任务使用相同的实例完成回调。媒体任务提交返回当前状态快照，后台处理结果通过 `getMediaTask()`、`listMediaTasks()` 查询。
 
+旧版 `MessagingClient` 的构造提交存储初始化。可以等待 `ready` 获取初始化结果，原生消息操作也会等待共享的初始化。存储后端、历史和 E2EE 指标、监听器操作均返回 Future。关闭消息客户端会先解除原生更新监听，再释放句柄。
+
 ## 8. PlatformMediaProcessor 原生实现
 
 接口不变（`probe_capabilities_json` / `process_video_upload_json` / `cancel_media_task`），请求 JSON 即 `MediaTaskRequest`（[搬: media/types.rs]）：`{op, input:{kind:"local_file", local_path}, output:{container, width, height, bitrate_kbps}, options:{quality}}`；返回 `{task_id, status, output_path, width, height, duration_ms, size}`。进度通过 SDK 传入的 `task_id` 用 `ProgressListener` 回报。

@@ -102,16 +102,16 @@ void main() {
         ),
         throwsA(isA<InvalidInputError>()),
       );
-      expect(
-        () => messagingClient.getUpdatesStorageBackendName(),
+      await expectLater(
+        messagingClient.getUpdatesStorageBackendName(),
         throwsA(isA<ConfigurationError>()),
       );
       expect(
-        messagingClient.getHoleMetricsSnapshot(),
+        await messagingClient.getHoleMetricsSnapshot(),
         equals(const HoleMetricsSnapshot.zero()),
       );
       expect(
-        messagingClient.getE2eeMetricsSnapshot(),
+        await messagingClient.getE2eeMetricsSnapshot(),
         equals(const E2eeMetricsSnapshot.zero()),
       );
     });
@@ -153,21 +153,21 @@ void main() {
       });
     });
 
-    test('native storage backend diagnostics are available', () {
+    test('native storage backend diagnostics are available', () async {
       if (!LibraryLoader.hasExplicitLibraryPath) {
         markTestSkipped('MP_SDK_FFI_LIB_PATH is not set');
         return;
       }
 
-      final backendName = messagingClient.getUpdatesStorageBackendName();
+      final backendName = await messagingClient.getUpdatesStorageBackendName();
       expect(backendName, isNotEmpty);
       expect(
         backendName,
         isIn(['memory', 'rusqlite', 'redb', 'indexeddb', 'sqlite_wasm']),
       );
-      expect(messagingClient.getHoleMetricsSnapshot(),
+      expect(await messagingClient.getHoleMetricsSnapshot(),
           equals(const HoleMetricsSnapshot.zero()));
-      expect(messagingClient.getE2eeMetricsSnapshot(),
+      expect(await messagingClient.getE2eeMetricsSnapshot(),
           equals(const E2eeMetricsSnapshot.zero()));
     });
 

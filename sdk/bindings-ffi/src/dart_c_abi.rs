@@ -1384,60 +1384,51 @@ pub unsafe extern "C" fn mp_sdk_ffi_auth_manager_refresh_token_async(
     })
 }
 
+/// Opens a legacy client with default storage on the owning auth executor.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_new(
+pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_new_async(
     api_endpoint: *const c_char,
     auth_manager: *mut AuthManager,
-) -> *mut MessagingClient {
-    let endpoint = match cstr_to_string(api_endpoint) {
-        Ok(value) => value,
-        Err(_) => return ptr::null_mut(),
-    };
-    let auth = match auth_arc(auth_manager) {
-        Ok(value) => Arc::clone(value),
-        Err(_) => return ptr::null_mut(),
-    };
-
-    match futures::executor::block_on(MessagingClient::create(endpoint, auth)) {
-        Ok(client) => Box::into_raw(Box::new(Arc::new(client))) as *mut MessagingClient,
-        Err(_) => ptr::null_mut(),
-    }
+    callback: Option<HandleResultCallback>,
+) -> i32 {
+    mp_sdk_ffi_messaging_client_new_with_storage_config_async(
+        api_endpoint,
+        auth_manager,
+        -1,
+        ptr::null(),
+        callback,
+    )
 }
 
+/// Copies storage configuration and opens the legacy client asynchronously.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_new_with_storage_config(
+pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_new_with_storage_config_async(
     api_endpoint: *const c_char,
     auth_manager: *mut AuthManager,
     preferred_storage_backend: i32,
     storage_path: *const c_char,
-) -> *mut MessagingClient {
-    let endpoint = match cstr_to_string(api_endpoint) {
-        Ok(value) => value,
-        Err(_) => return ptr::null_mut(),
-    };
-    let auth = match auth_arc(auth_manager) {
-        Ok(value) => Arc::clone(value),
-        Err(_) => return ptr::null_mut(),
+    callback: Option<HandleResultCallback>,
+) -> i32 {
+    clear_last_error();
+    let (Ok(endpoint), Ok(auth), Ok(storage_path), Some(callback)) = (
+        cstr_to_string(api_endpoint),
+        auth_arc(auth_manager),
+        cstr_to_optional_string(storage_path),
+        callback,
+    ) else {
+        return SDK_ERROR_INVALID_INPUT;
     };
     let backend = match storage_backend_from_i32(preferred_storage_backend) {
         Some(value) => Some(value),
         None if preferred_storage_backend == -1 => None,
-        None => return ptr::null_mut(),
+        None => return SDK_ERROR_INVALID_INPUT,
     };
-    let storage_path = match cstr_to_optional_string(storage_path) {
-        Ok(value) => value,
-        Err(_) => return ptr::null_mut(),
-    };
-
-    match futures::executor::block_on(MessagingClient::create_with_storage_config(
-        endpoint,
-        auth,
-        backend,
-        storage_path,
-    )) {
-        Ok(client) => Box::into_raw(Box::new(Arc::new(client))) as *mut MessagingClient,
-        Err(_) => ptr::null_mut(),
-    }
+    spawn_handle_action(
+        auth.executor(),
+        callback,
+        MessagingClient::create_with_storage_config(endpoint, auth.clone(), backend, storage_path),
+    );
+    SDK_ERROR_NONE
 }
 
 #[no_mangle]
@@ -1747,100 +1738,90 @@ pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_configure_protocol_runtime_
     .unwrap_or_else(map_error)
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_get_updates_storage_backend_name(
+/// Schedules a text or status operation and owns the legacy client until it completes.
+unsafe fn start_messaging_action<F>(
     client: *mut MessagingClient,
-) -> *mut c_char {
-    messaging_client_arc(client)
-        .ok()
-        .and_then(|client| {
-            CString::new(futures::executor::block_on(
-                client.get_updates_storage_backend_name(),
-            ))
-            .ok()
-        })
-        .map(CString::into_raw)
-        .unwrap_or(ptr::null_mut())
+    callback: Option<StringResultCallback>,
+    action: impl FnOnce(Arc<MessagingClient>) -> F,
+) -> i32
+where
+    F: Future<Output = FfiResult<Option<String>>> + Send + 'static,
+{
+    clear_last_error();
+    let (Ok(client), Some(callback)) = (messaging_client_arc(client), callback) else {
+        return SDK_ERROR_INVALID_INPUT;
+    };
+    spawn_string_action(client.executor(), callback, action(client.clone()));
+    SDK_ERROR_NONE
 }
 
+/// Returns the storage backend name after reading native runtime state.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_set_update_listener(
+pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_get_updates_storage_backend_name_async(
+    client: *mut MessagingClient,
+    callback: Option<StringResultCallback>,
+) -> i32 {
+    start_messaging_action(client, callback, |client| async move {
+        Ok(Some(client.get_updates_storage_backend_name().await))
+    })
+}
+
+/// Replaces the legacy update listener. A null listener detaches the old registration.
+#[no_mangle]
+pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_set_update_listener_async(
     client: *mut MessagingClient,
     context: *mut c_void,
     callback: Option<DartUpdateCallback>,
+    completion: Option<StringResultCallback>,
 ) -> i32 {
-    let client = match messaging_client_arc(client) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-
     let listener = callback.map(|callback| {
         Arc::new(DartUpdateListener {
             context: context as usize,
             callback,
         }) as Arc<dyn SdkUpdateListener>
     });
-
-    futures::executor::block_on(client.set_update_listener(listener))
-        .map(|_| SDK_ERROR_NONE)
-        .unwrap_or_else(map_error)
+    start_messaging_action(client, completion, |client| async move {
+        client.set_update_listener(listener).await.map(|_| None)
+    })
 }
 
+/// Reports the current hole-aware history metrics.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_clear_update_listener(
+pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_get_hole_metrics_snapshot_json_async(
     client: *mut MessagingClient,
+    callback: Option<StringResultCallback>,
 ) -> i32 {
-    let client = match messaging_client_arc(client) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-
-    futures::executor::block_on(client.set_update_listener(None))
-        .map(|_| SDK_ERROR_NONE)
-        .unwrap_or_else(map_error)
+    start_messaging_action(client, callback, |client| async move {
+        let metrics = client.get_hole_metrics_snapshot().await;
+        Ok(Some(
+            serde_json::json!({
+                "hole_open_total": metrics.hole_open_total,
+                "hole_hit_total": metrics.hole_hit_total,
+                "hole_close_total": metrics.hole_close_total,
+                "history_fetch_total": metrics.history_fetch_total,
+            })
+            .to_string(),
+        ))
+    })
 }
 
+/// Reports the current E2EE synchronization metrics.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_get_hole_metrics_snapshot_json(
+pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_get_e2ee_metrics_snapshot_json_async(
     client: *mut MessagingClient,
-    result: *mut *mut c_char,
+    callback: Option<StringResultCallback>,
 ) -> i32 {
-    let client = match messaging_client_arc(client) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-    let metrics = futures::executor::block_on(client.get_hole_metrics_snapshot());
-    let payload = serde_json::json!({
-        "hole_open_total": metrics.hole_open_total,
-        "hole_hit_total": metrics.hole_hit_total,
-        "hole_close_total": metrics.hole_close_total,
-        "history_fetch_total": metrics.history_fetch_total,
-    });
-    match serde_json::to_string(&payload) {
-        Ok(json) => write_c_string(json, result),
-        Err(_) => SDK_ERROR_UNKNOWN,
-    }
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_get_e2ee_metrics_snapshot_json(
-    client: *mut MessagingClient,
-    result: *mut *mut c_char,
-) -> i32 {
-    let client = match messaging_client_arc(client) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-    let metrics = futures::executor::block_on(client.get_e2ee_metrics_snapshot());
-    let payload = serde_json::json!({
-        "e2ee_sync_batch_total": metrics.e2ee_sync_batch_total,
-        "e2ee_sync_rollback_total": metrics.e2ee_sync_rollback_total,
-        "decrypt_failure_total": metrics.decrypt_failure_total,
-    });
-    match serde_json::to_string(&payload) {
-        Ok(json) => write_c_string(json, result),
-        Err(_) => SDK_ERROR_UNKNOWN,
-    }
+    start_messaging_action(client, callback, |client| async move {
+        let metrics = client.get_e2ee_metrics_snapshot().await;
+        Ok(Some(
+            serde_json::json!({
+                "e2ee_sync_batch_total": metrics.e2ee_sync_batch_total,
+                "e2ee_sync_rollback_total": metrics.e2ee_sync_rollback_total,
+                "decrypt_failure_total": metrics.decrypt_failure_total,
+            })
+            .to_string(),
+        ))
+    })
 }
 
 #[no_mangle]

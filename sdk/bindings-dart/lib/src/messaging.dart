@@ -8,6 +8,7 @@ import 'auth.dart';
 import 'bindings.dart' as bindings;
 import 'error.dart';
 import 'library_loader.dart';
+import 'native_async.dart';
 import 'types.dart' show ConnectionState, Message, StorageBackendType;
 import 'updates.dart';
 
@@ -394,7 +395,9 @@ class MessagingClient {
   ConnectionStateListener? _connectionStateListener;
 
   /// Current SDK update listener.
-  SdkUpdateListener? _updateListener;
+  Future<void>? _initialization;
+  Future<void> _listenerTail = Future<void>.value();
+  Future<void>? _disposal;
 
   /// Native callback for SDK update events.
   ffi.NativeCallable<bindings.DartUpdateCallbackNative>? _updateCallback;
@@ -428,29 +431,48 @@ class MessagingClient {
       return;
     }
     _bindings = bindings.MpSdkBindings(LibraryLoader.library);
-    _initializeNative();
+    final initialization = _initializeNative();
+    _initialization = initialization;
+    unawaited(initialization.then<void>(
+      (_) {},
+      onError: (Object _, StackTrace __) {},
+    ));
   }
 
-  /// Initialize the native MessagingClient
-  void _initializeNative() {
-    final apiEndpointPtr = apiEndpoint.toNativeUtf8();
-    final storagePathPtr = storagePath?.toNativeUtf8();
-    try {
-      _nativePtr = _bindingsInstance
-          .mp_sdk_ffi_messaging_client_new_with_storage_config(
-        apiEndpointPtr.cast(),
-        authManager.nativePtr,
-        preferredStorageBackend.ffiValue,
-        storagePathPtr?.cast() ?? ffi.nullptr,
-      );
-      if (_nativePtr == ffi.nullptr) {
-        throw InternalError('Failed to create native MessagingClient');
+  /// Waits for native storage initialization when the SDK library is loaded.
+  Future<void> get ready async {
+    _checkDisposed();
+    await _initialization;
+  }
+
+  /// Installs or releases the handle returned by asynchronous initialization.
+  Future<void> _initializeNative() async {
+    final auth = authManager.nativePtr;
+    final handle = await awaitNativeHandle(_bindingsInstance, (callback) {
+      final apiEndpointPtr = apiEndpoint.toNativeUtf8();
+      final storagePathPtr = storagePath?.toNativeUtf8();
+      try {
+        return _bindingsInstance
+            .mp_sdk_ffi_messaging_client_new_with_storage_config_async(
+          apiEndpointPtr.cast(),
+          auth,
+          preferredStorageBackend.ffiValue,
+          storagePathPtr?.cast() ?? ffi.nullptr,
+          callback,
+        );
+      } finally {
+        malloc.free(apiEndpointPtr);
+        if (storagePathPtr != null) malloc.free(storagePathPtr);
       }
-    } finally {
-      malloc.free(apiEndpointPtr);
-      if (storagePathPtr != null) {
-        malloc.free(storagePathPtr);
-      }
+    }, _checkError);
+    if (handle == ffi.nullptr) {
+      throw InternalError('Failed to create native MessagingClient');
+    }
+    final client = handle.cast<bindings.MessagingClient>();
+    if (_disposed) {
+      _bindingsInstance.mp_sdk_ffi_messaging_client_free(client);
+    } else {
+      _nativePtr = client;
     }
   }
 
@@ -476,7 +498,7 @@ class MessagingClient {
       _nativePtr != null && _nativePtr != ffi.nullptr && _bindings != null;
 
   void _requireNativeClient(String operation) {
-    if (!_hasNativeClient) {
+    if (_bindings == null) {
       throw ConfigurationError(
         '$operation requires a loaded native SDK library. Set '
         'MP_SDK_FFI_LIB_PATH before using protocol runtime APIs.',
@@ -485,9 +507,9 @@ class MessagingClient {
   }
 
   /// Convert FFI error code to Dart exception
-  void _checkError(int errorCode) {
+  void _checkError(int errorCode, [String? completedDetail]) {
     String withNativeDetail(String fallback) {
-      final detail = _takeNativeLastError();
+      final detail = completedDetail ?? _takeNativeLastError();
       if (detail == null || detail.trim().isEmpty) {
         return fallback;
       }
@@ -510,7 +532,7 @@ class MessagingClient {
           withNativeDetail('Invalid messaging parameters'),
         );
       case 5: // SDK_ERROR_OPERATION_CANCELLED
-        throw OperationCancelledError(_takeNativeLastError());
+        throw OperationCancelledError(completedDetail ?? _takeNativeLastError());
       case 6: // SDK_ERROR_STORAGE
         throw StorageError(
           withNativeDetail('Storage error during messaging operation'),
@@ -574,39 +596,53 @@ class MessagingClient {
   /// Broadcast stream for native SDK update events.
   Stream<SdkUpdateEvent> get updatesStream => _updatesController.stream;
 
-  /// Register or replace the native SDK update listener.
-  void setUpdateListener(SdkUpdateListener? listener) {
+  /// Registers a listener and releases the previous callback after detachment.
+  Future<void> setUpdateListener(SdkUpdateListener? listener) async {
     _checkDisposed();
     _requireNativeClient('setUpdateListener');
-    _updateListener = listener;
-    _updateCallback?.close();
-
-    if (listener == null) {
-      _updateCallback = null;
-      _checkError(
-        _bindingsInstance.mp_sdk_ffi_messaging_client_clear_update_listener(
-          _nativePtr!,
-        ),
-      );
-      return;
-    }
-
-    final callback =
-        ffi.NativeCallable<bindings.DartUpdateCallbackNative>.listener(
-      _handleNativeUpdate,
-    );
-    _updateCallback = callback;
-    _checkError(
-      _bindingsInstance.mp_sdk_ffi_messaging_client_set_update_listener(
-        _nativePtr!,
-        ffi.nullptr,
-        callback.nativeFunction,
-      ),
-    );
+    final result = _listenerTail.then((_) => _afterNativeInitialization(() async {
+          await _replaceUpdateListener(_nativePtr!, listener);
+        }));
+    _listenerTail =
+        result.then<void>((_) {}, onError: (Object _, StackTrace __) {});
+    return result;
   }
 
-  /// Clear the native SDK update listener.
-  void clearUpdateListener() => setUpdateListener(null);
+  /// Clears the native registration and closes its Dart callback.
+  Future<void> clearUpdateListener() => setUpdateListener(null);
+
+  /// Submits the replacement while retaining the old callback until confirmation.
+  Future<void> _replaceUpdateListener(
+    ffi.Pointer<bindings.MessagingClient> client,
+    SdkUpdateListener? listener,
+  ) async {
+    if (listener == null && _updateCallback == null) return;
+    final callback = listener == null
+        ? null
+        : ffi.NativeCallable<bindings.DartUpdateCallbackNative>.listener(
+            (ffi.Pointer<ffi.Void> _, ffi.Pointer<ffi.Char> kind,
+                    ffi.Pointer<ffi.Char> payload) =>
+                _handleNativeUpdate(listener, kind, payload),
+          );
+    try {
+      await awaitNativeString(
+        _bindingsInstance,
+        (completion) =>
+            _bindingsInstance.mp_sdk_ffi_messaging_client_set_update_listener_async(
+          client,
+          ffi.nullptr,
+          callback?.nativeFunction ?? ffi.nullptr,
+          completion,
+        ),
+        _checkError,
+      );
+    } catch (_) {
+      callback?.close();
+      rethrow;
+    }
+    _updateCallback?.close();
+    _updateCallback = callback;
+  }
 
   /// Configure the native protocol runtime used by scoped history recovery.
   ///
@@ -645,7 +681,7 @@ class MessagingClient {
     }
     _requireNativeClient('configureProtocolRuntimeWithStorage');
 
-    return _runInIsolate(() {
+    return _afterNativeInitialization(() {
       final userIdPtr = normalizedUserId.toNativeUtf8();
       final accessTokenPtr = normalizedAccessToken.toNativeUtf8();
       final serverUrlPtr = serverUrl?.toNativeUtf8();
@@ -688,64 +724,56 @@ class MessagingClient {
     });
   }
 
-  /// Return the native updates storage backend name for diagnostics.
-  String getUpdatesStorageBackendName() {
-    _checkDisposed();
-    _requireNativeClient('getUpdatesStorageBackendName');
-    final result = _bindingsInstance
-        .mp_sdk_ffi_messaging_client_get_updates_storage_backend_name(
-      _nativePtr!,
-    );
-    return _readNativeString(result);
-  }
+  /// Returns the native updates storage backend name.
+  Future<String> getUpdatesStorageBackendName() =>
+      _afterNativeInitialization(() async {
+        _requireNativeClient('getUpdatesStorageBackendName');
+        return await _nativeStringRequest(
+              _bindingsInstance
+                  .mp_sdk_ffi_messaging_client_get_updates_storage_backend_name_async,
+            ) ??
+            '';
+      });
 
-  /// Return SDK hole-aware history metrics for diagnostics.
-  HoleMetricsSnapshot getHoleMetricsSnapshot() {
-    _checkDisposed();
-    if (!_hasNativeClient) {
-      return const HoleMetricsSnapshot.zero();
-    }
-    final resultPtr = calloc<ffi.Pointer<ffi.Char>>();
-    try {
-      final result = _bindingsInstance
-          .mp_sdk_ffi_messaging_client_get_hole_metrics_snapshot_json(
-        _nativePtr!,
-        resultPtr,
-      );
-      _checkError(result);
-      final decoded = jsonDecode(_readNativeString(resultPtr.value));
-      if (decoded is Map<String, dynamic>) {
-        return HoleMetricsSnapshot.fromJson(decoded);
-      }
-      return const HoleMetricsSnapshot.zero();
-    } finally {
-      calloc.free(resultPtr);
-    }
-  }
+  /// Reads the native hole-aware history metrics.
+  Future<HoleMetricsSnapshot> getHoleMetricsSnapshot() =>
+      _afterNativeInitialization(() async {
+        if (!_hasNativeClient) return const HoleMetricsSnapshot.zero();
+        final value = await _nativeStringRequest(
+          _bindingsInstance
+              .mp_sdk_ffi_messaging_client_get_hole_metrics_snapshot_json_async,
+        );
+        final decoded = jsonDecode(value ?? '{}');
+        return decoded is Map<String, dynamic>
+            ? HoleMetricsSnapshot.fromJson(decoded)
+            : const HoleMetricsSnapshot.zero();
+      });
 
-  /// Return SDK E2EE/QTS sync metrics for diagnostics.
-  E2eeMetricsSnapshot getE2eeMetricsSnapshot() {
-    _checkDisposed();
-    if (!_hasNativeClient) {
-      return const E2eeMetricsSnapshot.zero();
-    }
-    final resultPtr = calloc<ffi.Pointer<ffi.Char>>();
-    try {
-      final result = _bindingsInstance
-          .mp_sdk_ffi_messaging_client_get_e2ee_metrics_snapshot_json(
-        _nativePtr!,
-        resultPtr,
+  /// Reads the native E2EE and QTS synchronization metrics.
+  Future<E2eeMetricsSnapshot> getE2eeMetricsSnapshot() =>
+      _afterNativeInitialization(() async {
+        if (!_hasNativeClient) return const E2eeMetricsSnapshot.zero();
+        final value = await _nativeStringRequest(
+          _bindingsInstance
+              .mp_sdk_ffi_messaging_client_get_e2ee_metrics_snapshot_json_async,
+        );
+        final decoded = jsonDecode(value ?? '{}');
+        return decoded is Map<String, dynamic>
+            ? E2eeMetricsSnapshot.fromJson(decoded)
+            : const E2eeMetricsSnapshot.zero();
+      });
+
+  /// Submits an operation after the native handle is available.
+  Future<String?> _nativeStringRequest(
+    int Function(ffi.Pointer<bindings.MessagingClient>,
+            bindings.StringResultCallbackPointer)
+        submit,
+  ) =>
+      awaitNativeString(
+        _bindingsInstance,
+        (callback) => submit(_nativePtr!, callback),
+        _checkError,
       );
-      _checkError(result);
-      final decoded = jsonDecode(_readNativeString(resultPtr.value));
-      if (decoded is Map<String, dynamic>) {
-        return E2eeMetricsSnapshot.fromJson(decoded);
-      }
-      return const E2eeMetricsSnapshot.zero();
-    } finally {
-      calloc.free(resultPtr);
-    }
-  }
 
   /// Send a message
   ///
@@ -768,7 +796,7 @@ class MessagingClient {
 
     final sender = await authManager.getCurrentUser() ?? 'unknown';
 
-    return _runInIsolate(() {
+    return _afterNativeInitialization(() {
       if (!_hasNativeClient) {
         final message = Message.withDateTime(
           id: _generateMessageId(),
@@ -829,7 +857,7 @@ class MessagingClient {
       throw InvalidInputError('invalid channel spam report parameters');
     }
     _requireNativeClient('reportChannelSpam');
-    await _runInIsolate(() {
+    await _afterNativeInitialization(() {
       final ids = calloc<ffi.Int64>(messageIds.length);
       try {
         ids.asTypedList(messageIds.length).setAll(0, messageIds);
@@ -859,7 +887,7 @@ class MessagingClient {
       throw InvalidInputError('invalid anti-spam false-positive parameters');
     }
     _requireNativeClient('reportChannelAntiSpamFalsePositive');
-    await _runInIsolate(() {
+    await _afterNativeInitialization(() {
       _checkError(_bindingsInstance
           .mp_sdk_ffi_messaging_client_report_channel_antispam_false_positive(
         _nativePtr!,
@@ -876,7 +904,7 @@ class MessagingClient {
   Future<Uint8List> accountSetAuthorizationTtlRaw(Uint8List request) async {
     _checkDisposed();
     _requireNativeClient('accountSetAuthorizationTtlRaw');
-    return _runInIsolate(() {
+    return _afterNativeInitialization(() {
       final requestPtr =
           request.isEmpty ? ffi.nullptr : calloc<ffi.Uint8>(request.length);
       final resultPtr = calloc<ffi.Pointer<ffi.Uint8>>();
@@ -916,7 +944,7 @@ class MessagingClient {
   Future<Uint8List> initConnectionRaw(Uint8List request) async {
     _checkDisposed();
     _requireNativeClient('initConnectionRaw');
-    return _runInIsolate(() {
+    return _afterNativeInitialization(() {
       final requestPtr =
           request.isEmpty ? ffi.nullptr : calloc<ffi.Uint8>(request.length);
       final resultPtr = calloc<ffi.Pointer<ffi.Uint8>>();
@@ -956,7 +984,7 @@ class MessagingClient {
   Future<Uint8List> messagesGetDhConfigRaw(Uint8List request) async {
     _checkDisposed();
     _requireNativeClient('messagesGetDhConfigRaw');
-    return _runInIsolate(() {
+    return _afterNativeInitialization(() {
       final requestPtr =
           request.isEmpty ? ffi.nullptr : calloc<ffi.Uint8>(request.length);
       final resultPtr = calloc<ffi.Pointer<ffi.Uint8>>();
@@ -1002,7 +1030,7 @@ class MessagingClient {
       return const [];
     }
 
-    return _runInIsolate(() {
+    return _afterNativeInitialization(() {
       if (!_hasNativeClient) {
         return List<Message>.unmodifiable(
           _messageHistory.length <= limit
@@ -1063,11 +1091,12 @@ class MessagingClient {
     if (limit <= 0) {
       return const [];
     }
+    if (_initialization != null && !_hasNativeClient) await ready;
     if (!_hasNativeClient) {
       return getMessageHistory(limit: limit);
     }
 
-    return _runInIsolate(() {
+    return _afterNativeInitialization(() {
       final cursorPtr = cursor?.toNativeUtf8();
       final conversationPtr = conversationId?.toNativeUtf8();
       final resultPtr = calloc<ffi.Pointer<ffi.Char>>();
@@ -1113,7 +1142,7 @@ class MessagingClient {
     }
     _requireNativeClient('getLocalDialogsPage');
 
-    return _runInIsolate(() {
+    return _afterNativeInitialization(() {
       final resultPtr = calloc<ffi.Pointer<ffi.Char>>();
       try {
         final result = _bindingsInstance
@@ -1148,7 +1177,7 @@ class MessagingClient {
     }
     _requireNativeClient('getLocalDialog');
 
-    return _runInIsolate(() {
+    return _afterNativeInitialization(() {
       final resultPtr = calloc<ffi.Pointer<ffi.Char>>();
       try {
         final result =
@@ -1176,7 +1205,7 @@ class MessagingClient {
     }
     _requireNativeClient('getLocalDialogById');
 
-    return _runInIsolate(() {
+    return _afterNativeInitialization(() {
       final dialogIdPtr = dialogId.key.toNativeUtf8();
       final resultPtr = calloc<ffi.Pointer<ffi.Char>>();
       try {
@@ -1215,7 +1244,7 @@ class MessagingClient {
     }
     _requireNativeClient('markAsRead');
 
-    return _runInIsolate(() {
+    return _afterNativeInitialization(() {
       final result =
           _bindingsInstance.mp_sdk_ffi_messaging_client_mark_as_read(
         _nativePtr!,
@@ -1247,7 +1276,7 @@ class MessagingClient {
     }
     _requireNativeClient('deleteMessages');
 
-    return _runInIsolate(() {
+    return _afterNativeInitialization(() {
       final idsPtr = malloc<ffi.Int64>(messageIds.length);
       final resultPtr = calloc<ffi.Pointer<ffi.Char>>();
       try {
@@ -1307,7 +1336,7 @@ class MessagingClient {
           'sourceChannelId and sourceMessageId must be provided together');
     }
 
-    return _runInIsolate(() {
+    return _afterNativeInitialization(() {
       if (!_hasNativeClient) {
         return 'feed_${DateTime.now().millisecondsSinceEpoch}';
       }
@@ -1373,7 +1402,7 @@ class MessagingClient {
 
     _setConnectionState(ConnectionState.connecting);
 
-    return _runInIsolate(() {
+    return _afterNativeInitialization(() {
       if (!_hasNativeClient) {
         _setConnectionState(ConnectionState.connected);
         return;
@@ -1393,7 +1422,7 @@ class MessagingClient {
   Future<void> disconnect() async {
     _checkDisposed();
 
-    return _runInIsolate(() {
+    return _afterNativeInitialization(() {
       if (_hasNativeClient) {
         _bindingsInstance
             .mp_sdk_ffi_messaging_client_disconnect(_nativePtr!);
@@ -1409,7 +1438,7 @@ class MessagingClient {
     _checkDisposed();
     _requireNativeClient('triggerUpdatesSyncOnce');
 
-    return _runInIsolate(() {
+    return _afterNativeInitialization(() {
       final result = _bindingsInstance
           .mp_sdk_ffi_messaging_client_trigger_updates_sync_once(
         _nativePtr!,
@@ -1472,7 +1501,7 @@ class MessagingClient {
   }
 
   void _handleNativeUpdate(
-    ffi.Pointer<ffi.Void> context,
+    SdkUpdateListener listener,
     ffi.Pointer<ffi.Char> kindPtr,
     ffi.Pointer<ffi.Char> payloadJsonPtr,
   ) {
@@ -1489,7 +1518,8 @@ class MessagingClient {
     }
 
     final event = SdkUpdateEvent(kind: kind, payloadJson: payloadJson);
-    _updateListener?.call(event);
+    if (_disposed) return;
+    listener(event);
     if (!_updatesController.isClosed) {
       _updatesController.add(event);
     }
@@ -1558,32 +1588,39 @@ class MessagingClient {
     }
   }
 
-  /// Run operation in isolate for async support
-  Future<T> _runInIsolate<T>(T Function() operation) async {
+  /// Waits for native initialization when required before running the operation.
+  Future<T> _afterNativeInitialization<T>(FutureOr<T> Function() operation) async {
+    _checkDisposed();
+    if (_initialization != null && !_hasNativeClient) await ready;
+    _checkDisposed();
     return operation();
   }
 
-  /// Dispose of native resources
-  ///
-  /// This method must be called to properly clean up native memory and streams.
-  /// After calling dispose(), this MessagingClient instance cannot be used.
-  void dispose() {
-    if (_disposed) {
-      return;
-    }
-
-    // Close stream controllers
-    clearUpdateListener();
-    _messageStreamController.close();
-    _connectionStateStreamController.close();
-    _updatesController.close();
-
-    // Free native resources
-    if (_nativePtr != null && _nativePtr != ffi.nullptr) {
-      _bindingsInstance.mp_sdk_ffi_messaging_client_free(_nativePtr!);
-      _nativePtr = null;
-    }
-
+  /// Rejects new calls and waits for native listener and handle release.
+  Future<void> dispose() {
     _disposed = true;
+    return _disposal ??= _listenerTail.then((_) => _finishDisposal());
+  }
+
+  /// Releases resources after outstanding listener changes have settled.
+  Future<void> _finishDisposal() async {
+    final startup = _initialization;
+    if (_nativePtr == null && startup != null) {
+      await startup.then<void>((_) {}, onError: (Object _, StackTrace __) {});
+    }
+    final ptr = _nativePtr;
+    try {
+      if (ptr != null) await _replaceUpdateListener(ptr, null);
+    } finally {
+      if (ptr != null) {
+        _bindingsInstance.mp_sdk_ffi_messaging_client_free(ptr);
+        _nativePtr = null;
+      }
+      _updateCallback?.close();
+      _updateCallback = null;
+      unawaited(_messageStreamController.close());
+      unawaited(_connectionStateStreamController.close());
+      unawaited(_updatesController.close());
+    }
   }
 }

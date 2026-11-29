@@ -34,7 +34,7 @@ enum LegacyProtocolAuthorization {
 
 impl MessagingClient {
     /// Returns the executor used by the messaging handle.
-    fn executor(&self) -> &tokio::runtime::Handle {
+    pub(crate) fn executor(&self) -> &tokio::runtime::Handle {
         self.auth_manager.executor()
     }
 

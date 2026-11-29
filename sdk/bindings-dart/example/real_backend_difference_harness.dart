@@ -238,7 +238,7 @@ Future<void> main() async {
       );
       return;
     } finally {
-      messagingClient.dispose();
+      await messagingClient.dispose();
     }
   }
 
@@ -286,7 +286,7 @@ Future<void> main() async {
       return;
     } finally {
       logoutAuth.dispose();
-      messagingClient.dispose();
+      await messagingClient.dispose();
     }
   }
 
@@ -329,7 +329,7 @@ Future<void> main() async {
       return;
     } finally {
       senderMessagingClient.dispose();
-      messagingClient.dispose();
+      await messagingClient.dispose();
     }
   }
 
@@ -380,11 +380,11 @@ Future<void> main() async {
         storagePath: storagePath,
         appId: appId,
       );
-      final backendName = messagingClient.getUpdatesStorageBackendName();
+      final backendName = await messagingClient.getUpdatesStorageBackendName();
       if (backendName != 'rusqlite') {
         throw StateError('expected rusqlite updates storage, got $backendName');
       }
-      final before = messagingClient.getHoleMetricsSnapshot();
+      final before = await messagingClient.getHoleMetricsSnapshot();
       List<Message> messages = const [];
       for (var attempt = 0; attempt < 20; attempt++) {
         messages = await messagingClient.getUserMessageHistory(
@@ -396,7 +396,7 @@ Future<void> main() async {
         }
         await Future<void>.delayed(const Duration(milliseconds: 250));
       }
-      final after = messagingClient.getHoleMetricsSnapshot();
+      final after = await messagingClient.getHoleMetricsSnapshot();
       final recovered = messages
           .where((message) => message.content == expectedText)
           .toList(growable: false);
@@ -525,13 +525,13 @@ Future<void> main() async {
       return;
     } finally {
       senderMessagingClient.dispose();
-      messagingClient.dispose();
+      await messagingClient.dispose();
     }
   }
 
   final receivedEvents = <SdkUpdateEvent>[];
   if (requireTooLongListener) {
-    messagingClient.setUpdateListener(receivedEvents.add);
+    await messagingClient.setUpdateListener(receivedEvents.add);
   }
 
   Future<void> configureRuntime() {
@@ -604,7 +604,7 @@ Future<void> main() async {
         );
       }
       print('dart_real_backend_init_connection_403_harness ok');
-      messagingClient.dispose();
+      await messagingClient.dispose();
       return;
     } catch (error) {
       throw StateError('initConnection did not reach Backend API 403: $error');
@@ -659,21 +659,21 @@ Future<void> main() async {
       'dart_real_backend_moderation_501_harness ok: '
       'channel_id=$channelId message_id=$messageId',
     );
-    messagingClient.dispose();
+    await messagingClient.dispose();
     return;
   }
 
-  final backendName = messagingClient.getUpdatesStorageBackendName();
+  final backendName = await messagingClient.getUpdatesStorageBackendName();
   if (backendName != 'rusqlite') {
     throw StateError('expected rusqlite updates storage, got $backendName');
   }
 
-  final before = messagingClient.getHoleMetricsSnapshot();
+  final before = await messagingClient.getHoleMetricsSnapshot();
   final messages = await messagingClient.getUserMessageHistory(
     userId: senderUserId.toString(),
     limit: 20,
   );
-  final after = messagingClient.getHoleMetricsSnapshot();
+  final after = await messagingClient.getHoleMetricsSnapshot();
 
   if (requireTooLongListener) {
     final recoveryKinds = await waitForTooLongRecoveryKinds(receivedEvents);
@@ -706,7 +706,7 @@ Future<void> main() async {
       'history_fetch_total=${after.historyFetchTotal} '
       'events=${recoveryKinds.join(",")}',
     );
-    messagingClient.dispose();
+    await messagingClient.dispose();
     return;
   }
 
@@ -740,12 +740,12 @@ Future<void> main() async {
   if (requireExplicitReconnect) {
     await messagingClient.disconnect();
     await configureRuntime();
-    final reconnectBefore = messagingClient.getHoleMetricsSnapshot();
+    final reconnectBefore = await messagingClient.getHoleMetricsSnapshot();
     final messagesAfterReconnect = await messagingClient.getUserMessageHistory(
       userId: senderUserId.toString(),
       limit: 20,
     );
-    final reconnectAfter = messagingClient.getHoleMetricsSnapshot();
+    final reconnectAfter = await messagingClient.getHoleMetricsSnapshot();
     final recoveredAfterReconnect = messagesAfterReconnect
         .where((message) => message.content == expectedText)
         .toList();
@@ -775,7 +775,7 @@ Future<void> main() async {
       'second_hole_close_total=${reconnectAfter.holeCloseTotal} '
       'text=$expectedText',
     );
-    messagingClient.dispose();
+    await messagingClient.dispose();
     return;
   }
 

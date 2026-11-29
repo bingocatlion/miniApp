@@ -423,24 +423,20 @@ class MpSdkBindings {
             StringResultCallbackPointer,
           )>('mp_sdk_ffi_client_drain_file_runtime_diagnostics_json_async');
 
-  late final mp_sdk_ffi_messaging_client_set_update_listener =
+  late final mp_sdk_ffi_messaging_client_set_update_listener_async =
       _library.lookupFunction<
           ffi.Int32 Function(
             ffi.Pointer<MessagingClient>,
             ffi.Pointer<ffi.Void>,
             ffi.Pointer<ffi.NativeFunction<DartUpdateCallbackNative>>,
+            StringResultCallbackPointer,
           ),
           int Function(
             ffi.Pointer<MessagingClient>,
             ffi.Pointer<ffi.Void>,
             ffi.Pointer<ffi.NativeFunction<DartUpdateCallbackNative>>,
-          )>('mp_sdk_ffi_messaging_client_set_update_listener');
-
-  late final mp_sdk_ffi_messaging_client_clear_update_listener =
-      _library.lookupFunction<ffi.Int32 Function(ffi.Pointer<MessagingClient>),
-          int Function(ffi.Pointer<MessagingClient>)>(
-    'mp_sdk_ffi_messaging_client_clear_update_listener',
-  );
+            StringResultCallbackPointer,
+          )>('mp_sdk_ffi_messaging_client_set_update_listener_async');
 
   late final mp_sdk_ffi_client_e2ee_runtime_capabilities_json =
       _library.lookupFunction<
@@ -1067,30 +1063,35 @@ class MpSdkBindings {
             StringResultCallbackPointer,
           )>('mp_sdk_ffi_auth_manager_refresh_token_async');
 
-  late final mp_sdk_ffi_messaging_client_new = _library.lookupFunction<
-      ffi.Pointer<MessagingClient> Function(
-        ffi.Pointer<ffi.Char>,
-        ffi.Pointer<AuthManager>,
-      ),
-      ffi.Pointer<MessagingClient> Function(
-        ffi.Pointer<ffi.Char>,
-        ffi.Pointer<AuthManager>,
-      )>('mp_sdk_ffi_messaging_client_new');
-
-  late final mp_sdk_ffi_messaging_client_new_with_storage_config =
+  late final mp_sdk_ffi_messaging_client_new_async =
       _library.lookupFunction<
-          ffi.Pointer<MessagingClient> Function(
+          ffi.Int32 Function(
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<AuthManager>,
+            HandleResultCallbackPointer,
+          ),
+          int Function(
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<AuthManager>,
+            HandleResultCallbackPointer,
+          )>('mp_sdk_ffi_messaging_client_new_async');
+
+  late final mp_sdk_ffi_messaging_client_new_with_storage_config_async =
+      _library.lookupFunction<
+          ffi.Int32 Function(
             ffi.Pointer<ffi.Char>,
             ffi.Pointer<AuthManager>,
             ffi.Int32,
             ffi.Pointer<ffi.Char>,
+            HandleResultCallbackPointer,
           ),
-          ffi.Pointer<MessagingClient> Function(
+          int Function(
             ffi.Pointer<ffi.Char>,
             ffi.Pointer<AuthManager>,
             int,
             ffi.Pointer<ffi.Char>,
-          )>('mp_sdk_ffi_messaging_client_new_with_storage_config');
+            HandleResultCallbackPointer,
+          )>('mp_sdk_ffi_messaging_client_new_with_storage_config_async');
 
   late final mp_sdk_ffi_messaging_client_free = _library.lookupFunction<
       ffi.Void Function(ffi.Pointer<MessagingClient>),
@@ -1263,38 +1264,38 @@ class MpSdkBindings {
     'mp_sdk_ffi_messaging_client_configure_protocol_runtime_with_storage_and_app_id',
   );
 
-  late final mp_sdk_ffi_messaging_client_get_updates_storage_backend_name =
-      _library.lookupFunction<
-          ffi.Pointer<ffi.Char> Function(ffi.Pointer<MessagingClient>),
-          ffi.Pointer<ffi.Char> Function(ffi.Pointer<MessagingClient>)>(
-    'mp_sdk_ffi_messaging_client_get_updates_storage_backend_name',
-  );
-
-  late final mp_sdk_ffi_messaging_client_get_hole_metrics_snapshot_json =
+  late final mp_sdk_ffi_messaging_client_get_updates_storage_backend_name_async =
       _library.lookupFunction<
           ffi.Int32 Function(
             ffi.Pointer<MessagingClient>,
-            ffi.Pointer<ffi.Pointer<ffi.Char>>,
+            StringResultCallbackPointer,
           ),
           int Function(
             ffi.Pointer<MessagingClient>,
-            ffi.Pointer<ffi.Pointer<ffi.Char>>,
-          )>(
-    'mp_sdk_ffi_messaging_client_get_hole_metrics_snapshot_json',
-  );
+            StringResultCallbackPointer,
+          )>('mp_sdk_ffi_messaging_client_get_updates_storage_backend_name_async');
 
-  late final mp_sdk_ffi_messaging_client_get_e2ee_metrics_snapshot_json =
+  late final mp_sdk_ffi_messaging_client_get_hole_metrics_snapshot_json_async =
       _library.lookupFunction<
           ffi.Int32 Function(
             ffi.Pointer<MessagingClient>,
-            ffi.Pointer<ffi.Pointer<ffi.Char>>,
+            StringResultCallbackPointer,
           ),
           int Function(
             ffi.Pointer<MessagingClient>,
-            ffi.Pointer<ffi.Pointer<ffi.Char>>,
-          )>(
-    'mp_sdk_ffi_messaging_client_get_e2ee_metrics_snapshot_json',
-  );
+            StringResultCallbackPointer,
+          )>('mp_sdk_ffi_messaging_client_get_hole_metrics_snapshot_json_async');
+
+  late final mp_sdk_ffi_messaging_client_get_e2ee_metrics_snapshot_json_async =
+      _library.lookupFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<MessagingClient>,
+            StringResultCallbackPointer,
+          ),
+          int Function(
+            ffi.Pointer<MessagingClient>,
+            StringResultCallbackPointer,
+          )>('mp_sdk_ffi_messaging_client_get_e2ee_metrics_snapshot_json_async');
 
   late final mp_sdk_ffi_messaging_client_disconnect =
       _library.lookupFunction<ffi.Void Function(ffi.Pointer<MessagingClient>),

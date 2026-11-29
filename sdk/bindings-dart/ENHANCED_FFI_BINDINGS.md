@@ -185,6 +185,13 @@ final task = await manager.enqueueMediaTaskJson(requestJson);
 final snapshot = await manager.getMediaTask(task.taskId);
 ```
 
+```dart
+final messaging = client.messagingClient;
+await messaging.ready;
+await messaging.setUpdateListener(handleUpdate);
+final storage = await messaging.getUpdatesStorageBackendName();
+```
+
 ### 3. Memory Management
 
 Automatic memory management with proper cleanup:
