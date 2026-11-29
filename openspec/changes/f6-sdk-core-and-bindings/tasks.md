@@ -201,6 +201,7 @@
 - [ ] 7.3 Kotlin 绑定生成与 `co.mp:mp-sdk` 打包（三个 ABI、`KeystoreSecureStorage` 骨架）；验证 `./gradlew :mp-sdk:test` 通过且 `build`、`bindApp` 为 `suspend`
   - 决定（2026-11-02）：本机只构建 arm64-v8a；armeabi-v7a 与 x86_64 进入任务 7.9 的发布流水线。
   - 进展（2026-11-02）：arm64-v8a `.so` 由 cargo ndk 构建（`android,im,animation`）；Kotlin 绑定从过滤后的 UDL 生成（`co.mp.sdk`）；`./gradlew assembleRelease` 产出 `mp-sdk-android-release.aar`，`testReleaseUnitTest` 53 个用例 52 通过、1 个忽略（`demos/demos_video.mov` 夹具缺失，上游同样缺失）。未完成：armeabi-v7a / x86_64 两个 ABI、`KeystoreSecureStorage` 骨架、`build` / `bindApp` 为 `suspend`（依赖第 4 组 MpSdk 门面）。
+  - 进展（2026-11-29）：Android ARM64 AAR 从同次目标构建的过滤 UDL 生成 Kotlin，包含平台 IM。Gradle 53 项通过，1 项因缺少演示视频跳过。已验证 `build`、`bindApp`、`im` 的 suspend 签名、1,097 个 UniFFI 导出和 `co.mp:mp-sdk:0.1.0` 的 POM。Keystore 骨架与另外两个 ABI 的发布验收仍待完成。 [验收记录](../../../docs/bugfix/BugFix-20261129-android-platform-im-aar.md)
 - [x] 7.4 Swift 绑定与 xcframework（`ios-arm64`、`ios-arm64_x86_64-simulator`、`macos-arm64`）、SwiftPM 产品 `MpSdk`；验证 `build-xcframework.sh` 后 `swift test` 通过
   - 完成（2026-11-02）：`sdk/scripts/build-xcframework.sh` 重写为四个 target、从按 feature 过滤后的 UDL 生成 Swift、lipo 合并模拟器切片；产物为 `macos-arm64`、`ios-arm64`、`ios-arm64_x86_64-simulator` 三个切片；`swift build` 通过，`swift test` 39 个用例 0 失败（4 个为上游即跳过）。features 为 `native-tls,im,animation`（MpSdk 门面前 ffi 的 SdkClient 仍包 IM 客户端）。
 - [ ] 7.5 把 Dart 绑定迁到 f7 任务 4.1 建立的 `sdk/c-abi-core`（design D7），删除 UakWeb 专用导出；验证符号检查只含 `mp_sdk_ffi_` 前缀、`bindings-dart` 单测通过。依赖：f7 任务 4.1

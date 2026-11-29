@@ -127,7 +127,8 @@ Options:
 Builds Android bindings with JNI libraries and Kotlin bindings.
 
 **Features:**
-- 🤖 Multi-architecture support (ARM64, ARMv7, x86_64, x86)
+- 🤖 Local builds target `arm64-v8a`. Pass `--all-abis` for `arm64-v8a`, `armeabi-v7a` and `x86_64`.
+- The build uses `jq` to read Cargo's output and generates Kotlin from the filtered UDL for the Android library.
 - 📱 Android NDK integration
 - 🔧 Automatic tool installation
 - 📦 AAR package preparation

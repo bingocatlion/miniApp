@@ -229,7 +229,7 @@ device = "pixel_3"
 # Maven Central deployment
 maven_central = true
 group_id = "co.mp"
-artifact_id = "sdk-android"
+artifact_id = "mp-sdk"
 
 # GitHub Packages as backup
 github_packages = true

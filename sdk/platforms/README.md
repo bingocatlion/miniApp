@@ -23,7 +23,7 @@ These packages are built on top of the core FFI bindings and provide platform-sp
 ### Android
 
 ```kotlin
-implementation 'co.mp:sdk-android:0.1.0'
+implementation 'co.mp:mp-sdk:0.1.0'
 ```
 
 ### iOS (CocoaPods)

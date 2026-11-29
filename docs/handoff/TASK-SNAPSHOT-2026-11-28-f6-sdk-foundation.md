@@ -1102,3 +1102,8 @@
 - 两个 Kotlin/JVM 进程使用生成的 UniFFI/JNA 绑定。设备签名由 JDK 21 Ed25519 提供，WSS 网关验证平台凭据和双向私聊。
 - 网关实际切断一端的 TCP，重连后原订阅按序收到五条离线消息，历史页位置一致，退出后旧句柄被拒绝。成功回执为 `BOUND_KOTLIN_IM_PASS hosts=2 online=2 offline=5 history=5`。F6 仍为 38/73，移动设备与预发继续验收。 [Kotlin 合同](../detailed-design/sdk/bindings.md#kotlin-jvm-私聊实库合同)
 - PostgreSQL 合同默认组 22 项通过，包含共享进程驱动下的 P2P 直连和离线邮箱。另有 5 项需单独运行，生成的 Swift 与 Kotlin 两项均已单独通过。
+
+## 2026-11-29 · F6 7.3 Android ARM64 AAR
+
+- Android 打包启用宿主入口，使用同次目标构建的过滤 UDL 生成 Kotlin。默认只打包 `arm64-v8a`，发布可用 `--all-abis` 加入其余两个 ABI。POM 验证坐标 `co.mp:mp-sdk:0.1.0`。
+- ARM64 AAR 的 1,097 个 UniFFI 符号与生成绑定一致。Gradle 单测 53 项通过，1 项因缺少演示视频夹具跳过。已验证 `MpSdkBuilder.build`、`MpSdk.bindApp` 和 `AppSession.im` 为 suspend。F6 仍为 38/73，Keystore、另外两个 ABI 和移动宿主实库验收继续跟踪。 [构建与验收记录](../bugfix/BugFix-20261129-android-platform-im-aar.md)

@@ -226,6 +226,16 @@ interface Subscription { void cancel(); };                  // 幂等，任意�
 
 ## 3. Android（Kotlin）
 
+从仓库根目录运行 `sdk/scripts/build-android.sh`。需要 Android SDK、NDK、JDK 17 和 `jq`。本机默认构建 `arm64-v8a`。发布流水线可用 `--all-abis` 加入 `armeabi-v7a` 和 `x86_64`。
+
+Android 原生库启用 `android,host,im,animation`。脚本从同次 Cargo 构建读取 `OUT_DIR/api.udl`，据此生成 Kotlin。Gradle 按本次请求的 ABI 打包 AAR。现有宿主可以在协程中使用平台入口。
+
+```kotlin
+val sdk = MpSdkBuilder(config, signer).build()
+val appSession = sdk.bindApp(appId, bindOptions)
+val im = appSession.im()
+```
+
 ```
 platforms/android/
 ├── mp-sdk/              co.mp:mp-sdk          UniFFI 生成代码 + jniLibs(arm64-v8a, armeabi-v7a, x86_64) + KeystoreSecureStorage + MediaCodecProcessor + ConsentActivity(UI Kit)

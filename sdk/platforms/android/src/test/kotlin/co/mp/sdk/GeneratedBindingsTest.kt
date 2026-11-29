@@ -7,6 +7,25 @@ import org.junit.Test
 
 class GeneratedBindingsTest {
     @Test
+    fun `platform IM binding exposes suspend host entry points`() {
+        val signatures = mapOf(
+            "MpSdkBuilder" to "build",
+            "MpSdk" to "bindApp",
+            "AppSession" to "im",
+        )
+        for ((className, methodName) in signatures) {
+            val binding = Class.forName("co.mp.sdk.$className", false, javaClass.classLoader)
+            assertTrue(
+                "$className.$methodName must be generated as suspend",
+                binding.methods.any {
+                    it.name == methodName &&
+                        it.parameterTypes.lastOrNull() == kotlin.coroutines.Continuation::class.java
+                },
+            )
+        }
+    }
+
+    @Test
     fun `top level bindings are reachable`() {
         val versionFn: () -> String = ::sdkVersion
         val shaFn: () -> String = ::sdkGitSha

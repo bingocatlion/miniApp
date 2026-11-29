@@ -15,6 +15,11 @@ android {
         
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         consumerProguardFiles("consumer-rules.pro")
+        providers.gradleProperty("mp.android.abis").orNull?.let { abis ->
+            ndk {
+                abiFilters += abis.split(',')
+            }
+        }
     }
     
     buildTypes {
@@ -76,7 +81,7 @@ publishing {
     publications {
         create<MavenPublication>("release") {
             groupId = "co.mp"
-            artifactId = "sdk-android"
+            artifactId = "mp-sdk"
             version = "0.1.0"
             
             afterEvaluate {

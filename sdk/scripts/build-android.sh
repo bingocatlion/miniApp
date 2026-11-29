@@ -13,14 +13,19 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WORKSPACE_DIR="$(dirname "$SCRIPT_DIR")"
 FFI_DIR="$WORKSPACE_DIR/bindings-ffi"
 ANDROID_DIR="$WORKSPACE_DIR/platforms/android"
-BUILD_TARGET_DIR="${CARGO_TARGET_DIR:-$WORKSPACE_DIR/target}"
+BUILD_TARGET_DIR="${CARGO_TARGET_DIR:-$(dirname "$WORKSPACE_DIR")/target}"
+case "$BUILD_TARGET_DIR" in
+    /*) ;;
+    *) BUILD_TARGET_DIR="$PWD/$BUILD_TARGET_DIR" ;;
+esac
+export CARGO_TARGET_DIR="$BUILD_TARGET_DIR"
 FFMPEG_ROOT="${MP_FFMPEG_ROOT:-$(cd "$WORKSPACE_DIR/.." && pwd)/ffmpeg_lib}"
 DEFAULT_RLOTTIE_SOURCE_DIR="$(cd "$WORKSPACE_DIR/.." && pwd)/third_party/rlottie"
 RLOTTIE_SOURCE_DIR="${RLOTTIE_SOURCE_DIR:-$DEFAULT_RLOTTIE_SOURCE_DIR}"
 
-# Android target architectures
-ANDROID_TARGETS="aarch64-linux-android armv7-linux-androideabi x86_64-linux-android i686-linux-android"
-ANDROID_ABIS="arm64-v8a armeabi-v7a x86_64 x86"
+# Local builds use the ARM64 device ABI. Release builds opt in to the full matrix.
+ANDROID_TARGETS="aarch64-linux-android"
+FILTERED_UDL=""
 
 # Function to get ABI for target
 get_abi_for_target() {
@@ -63,15 +68,6 @@ get_cc_target_env_suffix() {
 
 target_artifact_path() {
     echo "$BUILD_TARGET_DIR/$1/release/libmp_sdk_ffi.so"
-}
-
-host_artifact_path() {
-    case "$(uname -s)" in
-        Darwin) echo "$BUILD_TARGET_DIR/release/libmp_sdk_ffi.dylib" ;;
-        Linux) echo "$BUILD_TARGET_DIR/release/libmp_sdk_ffi.so" ;;
-        MINGW*|MSYS*|CYGWIN*) echo "$BUILD_TARGET_DIR/release/mp_sdk_ffi.dll" ;;
-        *) echo "" ;;
-    esac
 }
 
 get_ndk_host_tag() {
@@ -137,24 +133,12 @@ print_error() {
 }
 
 build_features() {
-    # im + animation: the ffi SdkClient still wraps the IM client until the MpSdk facade (f6 groups 4 / 7).
-    local features="android,im,animation"
-    if [ "$ANIMATION_RLOTTIE" != true ]; then
-        features="bundled-sqlite,rustls-tls,im,animation"
-    fi
+    local features="android,host,im,animation"
     if [ "${MP_P2P_IROH:-false}" = true ]; then
         features="$features,p2p-iroh"
     fi
     if [ "$FFMPEG_LINKED" = true ]; then
         features="$features,ffmpeg-linked"
-    fi
-    echo "$features"
-}
-
-bindgen_host_features() {
-    local features="bundled-sqlite,rustls-tls,im,animation"
-    if [ "${MP_P2P_IROH:-false}" = true ]; then
-        features="$features,p2p-iroh"
     fi
     echo "$features"
 }
@@ -208,13 +192,13 @@ command_exists() {
 
 # Function to install uniffi-bindgen CLI if needed
 install_uniffi_bindgen() {
-    # Build our custom uniffi-bindgen binary
+    # The generator consumes the Android build's UDL and needs no runtime features.
     print_status "Building custom uniffi-bindgen binary..."
     cd "$FFI_DIR"
-    cargo build --bin uniffi-bindgen --release --no-default-features --features "$(bindgen_host_features)"
+    cargo build --bin uniffi-bindgen --no-default-features || return 1
     
     # Check if the binary was built successfully
-    local bindgen_binary="$BUILD_TARGET_DIR/release/uniffi-bindgen"
+    local bindgen_binary="$BUILD_TARGET_DIR/debug/uniffi-bindgen"
     if [ -f "$bindgen_binary" ]; then
         print_status "✅ Custom uniffi-bindgen binary built successfully"
     else
@@ -294,18 +278,31 @@ build_target() {
     
     export_android_target_toolchain "$target" || return 1
     
-    # Build with cargo-ndk, using Android-specific features
-    cargo ndk \
-        --target "$target" \
-        --platform "$MIN_API_LEVEL" \
-        build --release --no-default-features --features "$(build_features)"
-    
-    if [ $? -eq 0 ]; then
-        print_status "✅ Successfully built for $target"
-    else
+    # Use this invocation's OUT_DIR, including when Cargo reuses its build-script result.
+    local out_dir
+    if ! out_dir=$(
+        set -o pipefail
+        cargo rustc --lib --crate-type cdylib --target "$target" --release \
+            --no-default-features --features "$(build_features)" \
+            --message-format=json-render-diagnostics -- -Clink-arg=-Wl,-z,max-page-size=16384 |
+            jq -er --arg package "$FFI_PACKAGE_ID" \
+                'select(.reason == "build-script-executed" and .package_id == $package) | .out_dir'
+    ); then
         print_error "❌ Failed to build for $target"
         return 1
     fi
+    local udl="$out_dir/api.udl"
+    if [ ! -s "$udl" ]; then
+        print_error "No filtered UniFFI definition for $target at $udl"
+        return 1
+    fi
+    if [ -z "$FILTERED_UDL" ]; then
+        FILTERED_UDL="$udl"
+    elif ! cmp -s "$FILTERED_UDL" "$udl"; then
+        print_error "UniFFI definitions differ across Android targets: $udl"
+        return 1
+    fi
+    print_status "✅ Successfully built for $target"
 }
 
 # Function to build all Android targets
@@ -328,17 +325,6 @@ build_all_targets() {
     print_status "✅ All targets built successfully"
 }
 
-# Function to install cargo-ndk if not present
-install_cargo_ndk() {
-    if ! command_exists cargo-ndk; then
-        print_status "Installing cargo-ndk..."
-        cargo install cargo-ndk
-    else
-        local version=$(cargo-ndk --version 2>/dev/null | head -1 | awk '{print $2}' || echo "unknown")
-        print_status "cargo-ndk is already installed (version: $version)"
-    fi
-}
-
 # Function to generate Kotlin bindings
 generate_kotlin_bindings() {
     print_status "Generating Kotlin bindings..."
@@ -349,57 +335,24 @@ generate_kotlin_bindings() {
     local kotlin_output_dir="$ANDROID_DIR/src/main/kotlin"
     mkdir -p "$kotlin_output_dir"
     
-    # Generate Kotlin bindings using our custom uniffi-bindgen binary
-    print_status "Generating Kotlin bindings from UDL..."
-    local bindgen_binary="$BUILD_TARGET_DIR/release/uniffi-bindgen"
-    
-    if [ ! -f "$bindgen_binary" ]; then
-        print_error "uniffi-bindgen binary not found. Building it first..."
-        install_uniffi_bindgen || return 1
-    fi
-    
-    # IMPORTANT:
-    # UniFFI bindgen must introspect a host-loadable library artifact.
-    # Using an Android-target ELF (.so under aarch64-linux-android/*) can
-    # silently produce zero Kotlin files on macOS host.
-    local host_library_path
-    host_library_path="$(host_artifact_path)"
-
-    if [ -n "$host_library_path" ]; then
-        print_status "Building host release library for bindgen..."
-        rm -f "$host_library_path"
-        cargo build --release --no-default-features --features "$(bindgen_host_features)"
-    fi
-
-    if [ -n "$host_library_path" ] && [ -f "$host_library_path" ]; then
-        "$bindgen_binary" generate \
-            --library "$host_library_path" \
-            --language kotlin \
-            --out-dir "$kotlin_output_dir" \
-            src/api.udl
-    else
-        print_warning "Host library unavailable, fallback to Android target library for bindgen"
-        "$bindgen_binary" generate \
-            --library "$(target_artifact_path aarch64-linux-android)" \
-            --language kotlin \
-            --out-dir "$kotlin_output_dir" \
-            src/api.udl
-    fi
-    
-    if [ $? -eq 0 ]; then
-        find "$kotlin_output_dir" -type f -name "*.kt" -exec perl -0pi -e 's/[ \t]+\n/\n/g' {} +
-        local kt_files=$(find "$kotlin_output_dir" -name "*.kt" | wc -l | tr -d ' ')
-        local java_files=$(find "$kotlin_output_dir" -name "*.java" | wc -l | tr -d ' ')
-        print_status "✅ Kotlin bindings generated successfully"
-        print_status "Output directory: $kotlin_output_dir"
-        if [ "$kt_files" -eq 0 ] && [ "$java_files" -eq 0 ]; then
-            print_error "未检测到 Kotlin/Java 绑定文件，停止构建（避免产生陈旧绑定）"
-            return 1
-        fi
-    else
+    local generated_dir
+    generated_dir="$(mktemp -d)" || return 1
+    local generated="$generated_dir/co/mp/sdk/mp_sdk_ffi.kt"
+    if ! "$BUILD_TARGET_DIR/debug/uniffi-bindgen" generate "$FILTERED_UDL" \
+        --language kotlin --out-dir "$generated_dir" || [ ! -s "$generated" ]; then
         print_error "❌ Failed to generate Kotlin bindings"
+        rm -rf "$generated_dir"
         return 1
     fi
+    if ! { perl -0pi -e 's/[ \t]+\n/\n/g' "$generated" &&
+        mkdir -p "$kotlin_output_dir/co/mp/sdk" &&
+        cp "$generated" "$kotlin_output_dir/co/mp/sdk/mp_sdk_ffi.kt"; }; then
+        print_error "❌ Failed to install generated Kotlin bindings"
+        rm -rf "$generated_dir"
+        return 1
+    fi
+    rm -rf "$generated_dir"
+    print_status "✅ Kotlin bindings generated from $FILTERED_UDL"
 }
 
 # Function to copy JNI libraries to Android project
@@ -473,9 +426,12 @@ sync_consumer_jni_libraries() {
         "$WORKSPACE_DIR/platforms/flutter/android/src/main/jniLibs"
     )
 
+    local target dst_dir
     for dst_dir in "${targets[@]}"; do
         mkdir -p "$dst_dir"
-        cp -R "$src_dir"/* "$dst_dir"/
+        for target in $ANDROID_TARGETS; do
+            cp -R "$src_dir/$(get_abi_for_target "$target")" "$dst_dir"/
+        done
         print_status "✅ Synced JNI libraries to: $dst_dir"
     done
 }
@@ -509,7 +465,14 @@ package_android_aar() {
         return 1
     fi
 
-    if ! ./gradlew --no-daemon assembleRelease; then
+    local abis=()
+    local target
+    for target in $ANDROID_TARGETS; do
+        abis+=("$(get_abi_for_target "$target")")
+    done
+    local abi_property
+    abi_property="$(IFS=,; echo "${abis[*]}")"
+    if ! ./gradlew --no-daemon "-Pmp.android.abis=$abi_property" assembleRelease; then
         print_error "❌ Android AAR packaging failed: Gradle assembleRelease exited non-zero"
         return 1
     fi
@@ -540,6 +503,9 @@ verify_build_outputs() {
     local required_ffi_symbols=(
         "trigger_updates_sync_once"
         "configure_protocol_runtime_with_storage_and_app_id"
+        "uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_build"
+        "uniffi_mp_sdk_ffi_fn_method_mpsdk_bind_app"
+        "uniffi_mp_sdk_ffi_fn_method_appsession_im"
     )
 
     # Check FFI libraries
@@ -671,6 +637,7 @@ show_usage() {
     echo "  -h, --help     Show this help message"
     echo "  --clean        Clean build artifacts before building"
     echo "  --verify-only  Only verify existing build outputs"
+    echo "  --all-abis     Build arm64-v8a, armeabi-v7a and x86_64"
     echo "  --no-copy      Skip copying JNI libraries"
     echo "  --ffmpeg-linked    Enable linked FFmpeg C API feature"
     echo "  --require-libvpx   Require libvpx-enabled FFmpeg bundle before building"
@@ -705,6 +672,10 @@ while [[ $# -gt 0 ]]; do
             ;;
         --verify-only)
             VERIFY_ONLY=true
+            shift
+            ;;
+        --all-abis)
+            ANDROID_TARGETS="aarch64-linux-android armv7-linux-androideabi x86_64-linux-android"
             shift
             ;;
         --no-copy)
@@ -747,16 +718,19 @@ main() {
         print_status "Cleaning previous build artifacts..."
         cd "$FFI_DIR"
         cargo clean
-        rm -rf "$ANDROID_DIR/src/main/kotlin"
         rm -rf "$ANDROID_DIR/src/main/jniLibs"
     fi
     
     # Pre-build checks
+    if ! command_exists jq; then
+        print_error "jq is required to read the filtered UniFFI definition from Cargo output"
+        exit 1
+    fi
+    FFI_PACKAGE_ID="$(cargo pkgid -p mp-sdk-ffi)" || exit 1
     verify_android_ndk || exit 1
     check_rlottie_bundle || exit 1
     check_ffmpeg_bundle || exit 1
-    install_cargo_ndk
-    install_uniffi_bindgen
+    install_uniffi_bindgen || exit 1
     add_android_targets
     
     # Build process

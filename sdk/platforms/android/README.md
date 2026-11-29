@@ -23,7 +23,7 @@ A comprehensive Android SDK for authentication, file management, and real-time m
 
 ```kotlin
 dependencies {
-    implementation("co.mp:sdk-android:0.1.0")
+    implementation("co.mp:mp-sdk:0.1.0")
 }
 ```
 
@@ -32,7 +32,7 @@ dependencies {
 ```xml
 <dependency>
     <groupId>co.mp</groupId>
-    <artifactId>sdk-android</artifactId>
+    <artifactId>mp-sdk</artifactId>
     <version>0.1.0</version>
 </dependency>
 ```

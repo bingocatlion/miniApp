@@ -693,6 +693,9 @@ internal interface UniffiCallbackInterfaceConnectionStateListenerMethod2 : com.s
 internal interface UniffiCallbackInterfaceConnectionStateListenerMethod3 : com.sun.jna.Callback {
     fun callback(`uniffiHandle`: Long,`state`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
 }
+internal interface UniffiCallbackInterfaceEventListenerMethod0 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`eventJson`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
+}
 internal interface UniffiCallbackInterfaceFileOperationListenerMethod0 : com.sun.jna.Callback {
     fun callback(`uniffiHandle`: Long,`operation`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
 }
@@ -707,6 +710,12 @@ internal interface UniffiCallbackInterfaceFileOperationListenerMethod3 : com.sun
 }
 internal interface UniffiCallbackInterfaceFileOperationListenerMethod4 : com.sun.jna.Callback {
     fun callback(`uniffiHandle`: Long,`operation`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
+}
+internal interface UniffiCallbackInterfaceImMessageListenerMethod0 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`skipped`: Long,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
+}
+internal interface UniffiCallbackInterfaceImMessageListenerMethod1 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`message`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
 }
 internal interface UniffiCallbackInterfaceMessageListenerMethod0 : com.sun.jna.Callback {
     fun callback(`uniffiHandle`: Long,`message`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
@@ -725,6 +734,9 @@ internal interface UniffiCallbackInterfaceMessageListenerMethod4 : com.sun.jna.C
 }
 internal interface UniffiCallbackInterfaceMessageListenerMethod5 : com.sun.jna.Callback {
     fun callback(`uniffiHandle`: Long,`userId`: RustBuffer.ByValue,`isTyping`: Byte,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
+}
+internal interface UniffiCallbackInterfacePlatformDeviceSignerMethod0 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`input`: RustBuffer.ByValue,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,)
 }
 internal interface UniffiCallbackInterfacePlatformImDeviceSignerMethod0 : com.sun.jna.Callback {
     fun callback(`uniffiHandle`: Long,`input`: RustBuffer.ByValue,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,)
@@ -824,6 +836,22 @@ internal open class UniffiVTableCallbackInterfaceConnectionStateListener(
     }
 
 }
+@Structure.FieldOrder("onEvent", "uniffiFree")
+internal open class UniffiVTableCallbackInterfaceEventListener(
+    @JvmField internal var `onEvent`: UniffiCallbackInterfaceEventListenerMethod0? = null,
+    @JvmField internal var `uniffiFree`: UniffiCallbackInterfaceFree? = null,
+) : Structure() {
+    class UniffiByValue(
+        `onEvent`: UniffiCallbackInterfaceEventListenerMethod0? = null,
+        `uniffiFree`: UniffiCallbackInterfaceFree? = null,
+    ): UniffiVTableCallbackInterfaceEventListener(`onEvent`,`uniffiFree`,), Structure.ByValue
+
+   internal fun uniffiSetValue(other: UniffiVTableCallbackInterfaceEventListener) {
+        `onEvent` = other.`onEvent`
+        `uniffiFree` = other.`uniffiFree`
+    }
+
+}
 @Structure.FieldOrder("onOperationCancelled", "onOperationCompleted", "onOperationFailed", "onOperationProgress", "onOperationStarted", "uniffiFree")
 internal open class UniffiVTableCallbackInterfaceFileOperationListener(
     @JvmField internal var `onOperationCancelled`: UniffiCallbackInterfaceFileOperationListenerMethod0? = null,
@@ -848,6 +876,25 @@ internal open class UniffiVTableCallbackInterfaceFileOperationListener(
         `onOperationFailed` = other.`onOperationFailed`
         `onOperationProgress` = other.`onOperationProgress`
         `onOperationStarted` = other.`onOperationStarted`
+        `uniffiFree` = other.`uniffiFree`
+    }
+
+}
+@Structure.FieldOrder("onHistoryRequired", "onMessage", "uniffiFree")
+internal open class UniffiVTableCallbackInterfaceImMessageListener(
+    @JvmField internal var `onHistoryRequired`: UniffiCallbackInterfaceImMessageListenerMethod0? = null,
+    @JvmField internal var `onMessage`: UniffiCallbackInterfaceImMessageListenerMethod1? = null,
+    @JvmField internal var `uniffiFree`: UniffiCallbackInterfaceFree? = null,
+) : Structure() {
+    class UniffiByValue(
+        `onHistoryRequired`: UniffiCallbackInterfaceImMessageListenerMethod0? = null,
+        `onMessage`: UniffiCallbackInterfaceImMessageListenerMethod1? = null,
+        `uniffiFree`: UniffiCallbackInterfaceFree? = null,
+    ): UniffiVTableCallbackInterfaceImMessageListener(`onHistoryRequired`,`onMessage`,`uniffiFree`,), Structure.ByValue
+
+   internal fun uniffiSetValue(other: UniffiVTableCallbackInterfaceImMessageListener) {
+        `onHistoryRequired` = other.`onHistoryRequired`
+        `onMessage` = other.`onMessage`
         `uniffiFree` = other.`uniffiFree`
     }
 
@@ -879,6 +926,22 @@ internal open class UniffiVTableCallbackInterfaceMessageListener(
         `onMessageReadReceipt` = other.`onMessageReadReceipt`
         `onMessageUpdated` = other.`onMessageUpdated`
         `onTypingIndicator` = other.`onTypingIndicator`
+        `uniffiFree` = other.`uniffiFree`
+    }
+
+}
+@Structure.FieldOrder("signDevice", "uniffiFree")
+internal open class UniffiVTableCallbackInterfacePlatformDeviceSigner(
+    @JvmField internal var `signDevice`: UniffiCallbackInterfacePlatformDeviceSignerMethod0? = null,
+    @JvmField internal var `uniffiFree`: UniffiCallbackInterfaceFree? = null,
+) : Structure() {
+    class UniffiByValue(
+        `signDevice`: UniffiCallbackInterfacePlatformDeviceSignerMethod0? = null,
+        `uniffiFree`: UniffiCallbackInterfaceFree? = null,
+    ): UniffiVTableCallbackInterfacePlatformDeviceSigner(`signDevice`,`uniffiFree`,), Structure.ByValue
+
+   internal fun uniffiSetValue(other: UniffiVTableCallbackInterfacePlatformDeviceSigner) {
+        `signDevice` = other.`signDevice`
         `uniffiFree` = other.`uniffiFree`
     }
 
@@ -2021,6 +2084,73 @@ internal open class UniffiVTableCallbackInterfaceSdkUpdateListener(
 
 
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 // A JNA Library to expose the extern-C FFI definitions.
 // This is an implementation detail which will be called internally by the public API.
 
@@ -2033,8 +2163,11 @@ internal interface UniffiLib : Library {
                 uniffiCheckApiChecksums(lib)
                 uniffiCallbackInterfaceAuthEventListener.register(lib)
                 uniffiCallbackInterfaceConnectionStateListener.register(lib)
+                uniffiCallbackInterfaceEventListener.register(lib)
                 uniffiCallbackInterfaceFileOperationListener.register(lib)
+                uniffiCallbackInterfaceImMessageListener.register(lib)
                 uniffiCallbackInterfaceMessageListener.register(lib)
+                uniffiCallbackInterfacePlatformDeviceSigner.register(lib)
                 uniffiCallbackInterfacePlatformImDeviceSigner.register(lib)
                 uniffiCallbackInterfacePlatformMediaCompositionProcessor.register(lib)
                 uniffiCallbackInterfacePlatformMediaProcessor.register(lib)
@@ -2042,94 +2175,108 @@ internal interface UniffiLib : Library {
                 uniffiCallbackInterfaceSdkUpdateListener.register(lib)
                 }
         }
-        
+
         // The Cleaner for the whole library
         internal val CLEANER: UniffiCleaner by lazy {
             UniffiCleaner.create()
         }
     }
 
-    fun uniffi_mp_sdk_ffi_fn_clone_animationmanager(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_clone_animationmanager(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Pointer
-    fun uniffi_mp_sdk_ffi_fn_free_animationmanager(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_free_animationmanager(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_constructor_animationmanager_new(uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_constructor_animationmanager_new(uniffi_out_err: UniffiRustCallStatus,
     ): Pointer
-    fun uniffi_mp_sdk_ffi_fn_method_animationmanager_cache_stats_json(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_animationmanager_cache_stats_json(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_animationmanager_clear_frame_cache(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_animationmanager_clear_frame_cache(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_animationmanager_create_player_json(`ptr`: Pointer,`assetId`: RustBuffer.ByValue,`optionsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_animationmanager_create_player_json(`ptr`: Pointer,`assetId`: RustBuffer.ByValue,`optionsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_animationmanager_get_player_json(`ptr`: Pointer,`playerId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_animationmanager_get_player_json(`ptr`: Pointer,`playerId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_animationmanager_load_animation_json(`ptr`: Pointer,`data`: RustBuffer.ByValue,`cacheKeyHint`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_animationmanager_load_animation_json(`ptr`: Pointer,`data`: RustBuffer.ByValue,`cacheKeyHint`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_animationmanager_pause(`ptr`: Pointer,`playerId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_animationmanager_pause(`ptr`: Pointer,`playerId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_animationmanager_play(`ptr`: Pointer,`playerId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_animationmanager_play(`ptr`: Pointer,`playerId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_animationmanager_release_player(`ptr`: Pointer,`playerId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_animationmanager_release_player(`ptr`: Pointer,`playerId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_animationmanager_render_current_frame_json(`ptr`: Pointer,`playerId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_animationmanager_render_current_frame_json(`ptr`: Pointer,`playerId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_animationmanager_runtime_info_json(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_animationmanager_runtime_info_json(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_animationmanager_seek(`ptr`: Pointer,`playerId`: RustBuffer.ByValue,`frameIndex`: Int,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_animationmanager_seek(`ptr`: Pointer,`playerId`: RustBuffer.ByValue,`frameIndex`: Int,uniffi_out_err: UniffiRustCallStatus,
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_animationmanager_set_loop(`ptr`: Pointer,`playerId`: RustBuffer.ByValue,`loopEnabled`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_animationmanager_set_loop(`ptr`: Pointer,`playerId`: RustBuffer.ByValue,`loopEnabled`: Byte,uniffi_out_err: UniffiRustCallStatus,
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_animationmanager_set_speed(`ptr`: Pointer,`playerId`: RustBuffer.ByValue,`speed`: Float,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_animationmanager_set_speed(`ptr`: Pointer,`playerId`: RustBuffer.ByValue,`speed`: Float,uniffi_out_err: UniffiRustCallStatus,
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_animationmanager_set_visible(`ptr`: Pointer,`playerId`: RustBuffer.ByValue,`visible`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_animationmanager_set_visible(`ptr`: Pointer,`playerId`: RustBuffer.ByValue,`visible`: Byte,uniffi_out_err: UniffiRustCallStatus,
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_animationmanager_stop(`ptr`: Pointer,`playerId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_animationmanager_stop(`ptr`: Pointer,`playerId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_animationmanager_tick_visible_players_json(`ptr`: Pointer,`deltaMs`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_animationmanager_tick_visible_players_json(`ptr`: Pointer,`deltaMs`: Long,uniffi_out_err: UniffiRustCallStatus,
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_clone_autheventlistener(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_clone_appsession(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Pointer
-    fun uniffi_mp_sdk_ffi_fn_free_autheventlistener(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_free_appsession(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    ): Unit
+    fun uniffi_mp_sdk_ffi_fn_method_appsession_app_id(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
+    fun uniffi_mp_sdk_ffi_fn_method_appsession_im(`ptr`: Pointer,
+    ): Long
+    fun uniffi_mp_sdk_ffi_fn_method_appsession_register_push_token(`ptr`: Pointer,`provider`: RustBuffer.ByValue,`token`: RustBuffer.ByValue,
+    ): Long
+    fun uniffi_mp_sdk_ffi_fn_method_appsession_subscribe_im_messages(`ptr`: Pointer,`listener`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    ): Pointer
+    fun uniffi_mp_sdk_ffi_fn_method_appsession_user_ref(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
+    fun uniffi_mp_sdk_ffi_fn_clone_autheventlistener(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    ): Pointer
+    fun uniffi_mp_sdk_ffi_fn_free_autheventlistener(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
     fun uniffi_mp_sdk_ffi_fn_init_callback_vtable_autheventlistener(`vtable`: UniffiVTableCallbackInterfaceAuthEventListener,
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_autheventlistener_on_auth_status_changed(`ptr`: Pointer,`status`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_autheventlistener_on_auth_status_changed(`ptr`: Pointer,`status`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_autheventlistener_on_login_failed(`ptr`: Pointer,`errorMessage`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_autheventlistener_on_login_failed(`ptr`: Pointer,`errorMessage`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_autheventlistener_on_login_success(`ptr`: Pointer,`session`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_autheventlistener_on_login_success(`ptr`: Pointer,`session`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_autheventlistener_on_logout(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_autheventlistener_on_logout(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_autheventlistener_on_token_expired(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_autheventlistener_on_token_expired(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_autheventlistener_on_token_refreshed(`ptr`: Pointer,`token`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_autheventlistener_on_token_refreshed(`ptr`: Pointer,`token`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_clone_authmanager(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_clone_authmanager(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Pointer
-    fun uniffi_mp_sdk_ffi_fn_free_authmanager(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_free_authmanager(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
     fun uniffi_mp_sdk_ffi_fn_constructor_authmanager_create(`apiEndpoint`: RustBuffer.ByValue,
     ): Long
-    fun uniffi_mp_sdk_ffi_fn_constructor_authmanager_new(`apiEndpoint`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_constructor_authmanager_new(`apiEndpoint`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
     ): Pointer
-    fun uniffi_mp_sdk_ffi_fn_method_authmanager_change_password(`ptr`: Pointer,`oldPassword`: RustBuffer.ByValue,`newPassword`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_authmanager_change_password(`ptr`: Pointer,`oldPassword`: RustBuffer.ByValue,`newPassword`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_authmanager_disable_mfa(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_authmanager_disable_mfa(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_authmanager_enable_mfa(`ptr`: Pointer,`method`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_authmanager_enable_mfa(`ptr`: Pointer,`method`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
     fun uniffi_mp_sdk_ffi_fn_method_authmanager_get_access_token(`ptr`: Pointer,
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_authmanager_get_auth_status(`ptr`: Pointer,
     ): Long
-    fun uniffi_mp_sdk_ffi_fn_method_authmanager_get_refresh_token(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_authmanager_get_refresh_token(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): RustBuffer.ByValue
     fun uniffi_mp_sdk_ffi_fn_method_authmanager_get_session_info(`ptr`: Pointer,
     ): Long
-    fun uniffi_mp_sdk_ffi_fn_method_authmanager_get_supported_auth_methods(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_authmanager_get_supported_auth_methods(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_authmanager_get_token_expiry(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_authmanager_get_token_expiry(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): RustBuffer.ByValue
     fun uniffi_mp_sdk_ffi_fn_method_authmanager_get_token_info(`ptr`: Pointer,
     ): Long
@@ -2147,41 +2294,49 @@ internal interface UniffiLib : Library {
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_authmanager_refresh_token(`ptr`: Pointer,
     ): Long
-    fun uniffi_mp_sdk_ffi_fn_method_authmanager_reset_password(`ptr`: Pointer,`email`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_authmanager_reset_password(`ptr`: Pointer,`email`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
     fun uniffi_mp_sdk_ffi_fn_method_authmanager_revoke_token(`ptr`: Pointer,
     ): Long
-    fun uniffi_mp_sdk_ffi_fn_method_authmanager_set_auth_event_listener(`ptr`: Pointer,`listener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_authmanager_set_auth_event_listener(`ptr`: Pointer,`listener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_authmanager_update_session_metadata(`ptr`: Pointer,`metadata`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_authmanager_update_session_metadata(`ptr`: Pointer,`metadata`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_authmanager_validate_credentials(`ptr`: Pointer,`username`: RustBuffer.ByValue,`password`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_authmanager_validate_credentials(`ptr`: Pointer,`username`: RustBuffer.ByValue,`password`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_authmanager_verify_mfa_code(`ptr`: Pointer,`code`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_authmanager_verify_mfa_code(`ptr`: Pointer,`code`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_clone_connectionstatelistener(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_clone_connectionstatelistener(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Pointer
-    fun uniffi_mp_sdk_ffi_fn_free_connectionstatelistener(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_free_connectionstatelistener(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
     fun uniffi_mp_sdk_ffi_fn_init_callback_vtable_connectionstatelistener(`vtable`: UniffiVTableCallbackInterfaceConnectionStateListener,
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_connectionstatelistener_on_connection_error(`ptr`: Pointer,`errorMessage`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_connectionstatelistener_on_connection_error(`ptr`: Pointer,`errorMessage`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_connectionstatelistener_on_network_quality_changed(`ptr`: Pointer,`qualityScore`: Double,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_connectionstatelistener_on_network_quality_changed(`ptr`: Pointer,`qualityScore`: Double,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_connectionstatelistener_on_reconnect_attempt(`ptr`: Pointer,`attemptNumber`: Int,`maxAttempts`: Int,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_connectionstatelistener_on_reconnect_attempt(`ptr`: Pointer,`attemptNumber`: Int,`maxAttempts`: Int,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_connectionstatelistener_on_state_change(`ptr`: Pointer,`state`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_connectionstatelistener_on_state_change(`ptr`: Pointer,`state`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_clone_fileclient(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_clone_eventlistener(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Pointer
-    fun uniffi_mp_sdk_ffi_fn_free_fileclient(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_free_eventlistener(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_constructor_fileclient_new(`apiEndpoint`: RustBuffer.ByValue,`authManager`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_init_callback_vtable_eventlistener(`vtable`: UniffiVTableCallbackInterfaceEventListener,
+    ): Unit
+    fun uniffi_mp_sdk_ffi_fn_method_eventlistener_on_event(`ptr`: Pointer,`eventJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    ): Unit
+    fun uniffi_mp_sdk_ffi_fn_clone_fileclient(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    ): Pointer
+    fun uniffi_mp_sdk_ffi_fn_free_fileclient(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    ): Unit
+    fun uniffi_mp_sdk_ffi_fn_constructor_fileclient_new(`apiEndpoint`: RustBuffer.ByValue,`authManager`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Pointer
     fun uniffi_mp_sdk_ffi_fn_method_fileclient_abort_chunked_upload(`ptr`: Pointer,`uploadId`: RustBuffer.ByValue,
     ): Long
-    fun uniffi_mp_sdk_ffi_fn_method_fileclient_app_id(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_fileclient_app_id(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_fileclient_calculate_file_checksum(`ptr`: Pointer,`fileData`: RustBuffer.ByValue,
     ): Long
@@ -2197,9 +2352,9 @@ internal interface UniffiLib : Library {
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_fileclient_download_with_progress(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,
     ): Long
-    fun uniffi_mp_sdk_ffi_fn_method_fileclient_drain_file_runtime_diagnostics(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_fileclient_drain_file_runtime_diagnostics(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_fileclient_generate_file_id(`ptr`: Pointer,`appId`: Long,`userId`: Long,`encryptType`: Int,`contentType`: Int,`bucket`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_fileclient_generate_file_id(`ptr`: Pointer,`appId`: Long,`userId`: Long,`encryptType`: Int,`contentType`: Int,`bucket`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
     ): RustBuffer.ByValue
     fun uniffi_mp_sdk_ffi_fn_method_fileclient_get_active_operations(`ptr`: Pointer,
     ): Long
@@ -2213,9 +2368,9 @@ internal interface UniffiLib : Library {
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_fileclient_resume_operation(`ptr`: Pointer,`operationId`: RustBuffer.ByValue,
     ): Long
-    fun uniffi_mp_sdk_ffi_fn_method_fileclient_set_app_id(`ptr`: Pointer,`appId`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_fileclient_set_app_id(`ptr`: Pointer,`appId`: Long,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_fileclient_set_file_operation_listener(`ptr`: Pointer,`listener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_fileclient_set_file_operation_listener(`ptr`: Pointer,`listener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
     fun uniffi_mp_sdk_ffi_fn_method_fileclient_start_chunked_upload(`ptr`: Pointer,`filename`: RustBuffer.ByValue,`totalSize`: Long,`metadata`: RustBuffer.ByValue,
     ): Long
@@ -2229,9 +2384,9 @@ internal interface UniffiLib : Library {
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_fileclient_verify_file_integrity(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`expectedChecksum`: RustBuffer.ByValue,
     ): Long
-    fun uniffi_mp_sdk_ffi_fn_clone_filemanager(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_clone_filemanager(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Pointer
-    fun uniffi_mp_sdk_ffi_fn_free_filemanager(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_free_filemanager(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
     fun uniffi_mp_sdk_ffi_fn_constructor_filemanager_create(`fileClient`: Pointer,
     ): Long
@@ -2267,7 +2422,7 @@ internal interface UniffiLib : Library {
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_download_multiple_files(`ptr`: Pointer,`fileIds`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,
     ): Long
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_drain_file_runtime_diagnostics(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_drain_file_runtime_diagnostics(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): RustBuffer.ByValue
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_enqueue_download_file(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,
     ): Long
@@ -2297,9 +2452,9 @@ internal interface UniffiLib : Library {
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_enqueue_upload_file(`ptr`: Pointer,`fileData`: RustBuffer.ByValue,`filename`: RustBuffer.ByValue,
     ): Long
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_ffmpeg_probe_json(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_ffmpeg_probe_json(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_get_cache_limit(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_get_cache_limit(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_get_cache_size(`ptr`: Pointer,
     ): Long
@@ -2307,7 +2462,7 @@ internal interface UniffiLib : Library {
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_get_cached_files(`ptr`: Pointer,
     ): Long
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_get_chunk_size(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_get_chunk_size(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Int
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_get_file_resource_task_json(`ptr`: Pointer,`taskId`: RustBuffer.ByValue,
     ): Long
@@ -2315,7 +2470,7 @@ internal interface UniffiLib : Library {
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_get_file_send_record(`ptr`: Pointer,`recordId`: RustBuffer.ByValue,
     ): Long
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_get_max_concurrent_operations(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_get_max_concurrent_operations(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Int
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_get_media_task_json(`ptr`: Pointer,`taskId`: RustBuffer.ByValue,
     ): Long
@@ -2347,7 +2502,7 @@ internal interface UniffiLib : Library {
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_list_transfer_tasks(`ptr`: Pointer,`kind`: RustBuffer.ByValue,`status`: RustBuffer.ByValue,
     ): Long
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_media_composition_capabilities_json(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_media_composition_capabilities_json(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): RustBuffer.ByValue
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_optimize_cache(`ptr`: Pointer,
     ): Long
@@ -2411,15 +2566,15 @@ internal interface UniffiLib : Library {
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_set_cache_cleanup_policy(`ptr`: Pointer,`maxSizeBytes`: Long,`targetSizeBytes`: Long,`strategy`: Int,`keepRecentFiles`: Int,
     ): Long
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_set_cache_limit(`ptr`: Pointer,`limit`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_set_cache_limit(`ptr`: Pointer,`limit`: Long,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_set_chunk_size(`ptr`: Pointer,`chunkSize`: Int,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_set_chunk_size(`ptr`: Pointer,`chunkSize`: Int,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_set_download_concurrency(`ptr`: Pointer,`maxDownloads`: Int,
     ): Long
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_set_file_operation_listener(`ptr`: Pointer,`listener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_set_file_operation_listener(`ptr`: Pointer,`listener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_filemanager_set_max_concurrent_operations(`ptr`: Pointer,`maxOperations`: Int,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_filemanager_set_max_concurrent_operations(`ptr`: Pointer,`maxOperations`: Int,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_set_platform_media_composition_processor(`ptr`: Pointer,`processor`: RustBuffer.ByValue,
     ): Long
@@ -2441,21 +2596,21 @@ internal interface UniffiLib : Library {
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_filemanager_upload_multiple_files(`ptr`: Pointer,`filesData`: RustBuffer.ByValue,`filenames`: RustBuffer.ByValue,`progressListener`: RustBuffer.ByValue,
     ): Long
-    fun uniffi_mp_sdk_ffi_fn_clone_fileoperationlistener(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_clone_fileoperationlistener(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Pointer
-    fun uniffi_mp_sdk_ffi_fn_free_fileoperationlistener(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_free_fileoperationlistener(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
     fun uniffi_mp_sdk_ffi_fn_init_callback_vtable_fileoperationlistener(`vtable`: UniffiVTableCallbackInterfaceFileOperationListener,
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_fileoperationlistener_on_operation_cancelled(`ptr`: Pointer,`operation`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_fileoperationlistener_on_operation_cancelled(`ptr`: Pointer,`operation`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_fileoperationlistener_on_operation_completed(`ptr`: Pointer,`operation`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_fileoperationlistener_on_operation_completed(`ptr`: Pointer,`operation`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_fileoperationlistener_on_operation_failed(`ptr`: Pointer,`operation`: RustBuffer.ByValue,`errorMessage`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_fileoperationlistener_on_operation_failed(`ptr`: Pointer,`operation`: RustBuffer.ByValue,`errorMessage`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_fileoperationlistener_on_operation_progress(`ptr`: Pointer,`operation`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_fileoperationlistener_on_operation_progress(`ptr`: Pointer,`operation`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_fileoperationlistener_on_operation_started(`ptr`: Pointer,`operation`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_fileoperationlistener_on_operation_started(`ptr`: Pointer,`operation`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
     fun uniffi_mp_sdk_ffi_fn_clone_imclient(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Pointer
@@ -2471,6 +2626,8 @@ internal interface UniffiLib : Library {
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_imclient_disconnect(`ptr`: Pointer,
     ): Long
+    fun uniffi_mp_sdk_ffi_fn_method_imclient_history(`ptr`: Pointer,`conversation`: RustBuffer.ByValue,`query`: RustBuffer.ByValue,
+    ): Long
     fun uniffi_mp_sdk_ffi_fn_method_imclient_on_host_logout(`ptr`: Pointer,
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_imclient_register_push_token(`ptr`: Pointer,`provider`: RustBuffer.ByValue,`token`: RustBuffer.ByValue,
@@ -2479,27 +2636,37 @@ internal interface UniffiLib : Library {
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_imclient_send_status(`ptr`: Pointer,`clientMessageId`: RustBuffer.ByValue,
     ): Long
-    fun uniffi_mp_sdk_ffi_fn_clone_messagelistener(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_clone_immessagelistener(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Pointer
-    fun uniffi_mp_sdk_ffi_fn_free_messagelistener(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_free_immessagelistener(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    ): Unit
+    fun uniffi_mp_sdk_ffi_fn_init_callback_vtable_immessagelistener(`vtable`: UniffiVTableCallbackInterfaceImMessageListener,
+    ): Unit
+    fun uniffi_mp_sdk_ffi_fn_method_immessagelistener_on_history_required(`ptr`: Pointer,`skipped`: Long,uniffi_out_err: UniffiRustCallStatus,
+    ): Unit
+    fun uniffi_mp_sdk_ffi_fn_method_immessagelistener_on_message(`ptr`: Pointer,`message`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    ): Unit
+    fun uniffi_mp_sdk_ffi_fn_clone_messagelistener(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    ): Pointer
+    fun uniffi_mp_sdk_ffi_fn_free_messagelistener(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
     fun uniffi_mp_sdk_ffi_fn_init_callback_vtable_messagelistener(`vtable`: UniffiVTableCallbackInterfaceMessageListener,
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_messagelistener_on_message(`ptr`: Pointer,`message`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_messagelistener_on_message(`ptr`: Pointer,`message`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_messagelistener_on_message_deleted(`ptr`: Pointer,`messageId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_messagelistener_on_message_deleted(`ptr`: Pointer,`messageId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_messagelistener_on_message_delivery_receipt(`ptr`: Pointer,`messageId`: RustBuffer.ByValue,`deliveredAt`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_messagelistener_on_message_delivery_receipt(`ptr`: Pointer,`messageId`: RustBuffer.ByValue,`deliveredAt`: Long,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_messagelistener_on_message_read_receipt(`ptr`: Pointer,`messageId`: RustBuffer.ByValue,`userId`: RustBuffer.ByValue,`readAt`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_messagelistener_on_message_read_receipt(`ptr`: Pointer,`messageId`: RustBuffer.ByValue,`userId`: RustBuffer.ByValue,`readAt`: Long,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_messagelistener_on_message_updated(`ptr`: Pointer,`message`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_messagelistener_on_message_updated(`ptr`: Pointer,`message`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_messagelistener_on_typing_indicator(`ptr`: Pointer,`userId`: RustBuffer.ByValue,`isTyping`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_messagelistener_on_typing_indicator(`ptr`: Pointer,`userId`: RustBuffer.ByValue,`isTyping`: Byte,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_clone_messagingclient(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_clone_messagingclient(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Pointer
-    fun uniffi_mp_sdk_ffi_fn_free_messagingclient(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_free_messagingclient(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
     fun uniffi_mp_sdk_ffi_fn_constructor_messagingclient_create(`apiEndpoint`: RustBuffer.ByValue,`authManager`: Pointer,
     ): Long
@@ -2541,7 +2708,7 @@ internal interface UniffiLib : Library {
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_messagingclient_disconnect(`ptr`: Pointer,
     ): Long
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_attach_private_runtime_to_updates(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_attach_private_runtime_to_updates(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
     fun uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_check_identity_key(`ptr`: Pointer,
     ): Long
@@ -2551,11 +2718,11 @@ internal interface UniffiLib : Library {
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_get_prekey_count(`ptr`: Pointer,`deviceId`: RustBuffer.ByValue,
     ): Long
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_init_private_runtime(`ptr`: Pointer,`userId`: Long,`deviceId`: RustBuffer.ByValue,`storeBackend`: RustBuffer.ByValue,`storePath`: RustBuffer.ByValue,`storageKeyHex`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_init_private_runtime(`ptr`: Pointer,`userId`: Long,`deviceId`: RustBuffer.ByValue,`storeBackend`: RustBuffer.ByValue,`storePath`: RustBuffer.ByValue,`storageKeyHex`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_set_chat_peer_candidates(`ptr`: Pointer,`chatId`: Long,`peerUserIds`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_set_chat_peer_candidates(`ptr`: Pointer,`chatId`: Long,`peerUserIds`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_set_chat_peer_mapping(`ptr`: Pointer,`chatId`: Long,`peerUserId`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_set_chat_peer_mapping(`ptr`: Pointer,`chatId`: Long,`peerUserId`: Long,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
     fun uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_upload_identity_key(`ptr`: Pointer,`ed25519PublicKey`: RustBuffer.ByValue,`x25519PublicKey`: RustBuffer.ByValue,`registrationId`: Int,`forceReplace`: Byte,
     ): Long
@@ -2641,7 +2808,7 @@ internal interface UniffiLib : Library {
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_featured_stickers_summary(`ptr`: Pointer,`hash`: Long,
     ): Long
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_feed_compat_usage_stats(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_feed_compat_usage_stats(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): RustBuffer.ByValue
     fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_hole_metrics_snapshot(`ptr`: Pointer,
     ): Long
@@ -2803,7 +2970,7 @@ internal interface UniffiLib : Library {
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_messagingclient_report_channel_spam(`ptr`: Pointer,`peer`: RustBuffer.ByValue,`targetUserId`: Long,`messageIds`: RustBuffer.ByValue,
     ): Long
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_reset_feed_compat_usage_stats(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_reset_feed_compat_usage_stats(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
     fun uniffi_mp_sdk_ffi_fn_method_messagingclient_save_recent_sticker(`ptr`: Pointer,`attached`: Byte,`documentId`: Long,`documentAccessHash`: Long,`unsave`: Byte,
     ): Long
@@ -2873,6 +3040,50 @@ internal interface UniffiLib : Library {
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_messagingclient_upsert_dialog_filter_with_peers(`ptr`: Pointer,`id`: Int,`title`: RustBuffer.ByValue,`emoticon`: RustBuffer.ByValue,`titleNoanimate`: Byte,`color`: RustBuffer.ByValue,`contacts`: Byte,`nonContacts`: Byte,`groups`: Byte,`broadcasts`: Byte,`bots`: Byte,`excludeMuted`: Byte,`excludeRead`: Byte,`excludeArchived`: Byte,`pinnedPeers`: RustBuffer.ByValue,`includePeers`: RustBuffer.ByValue,`excludePeers`: RustBuffer.ByValue,
     ): Long
+    fun uniffi_mp_sdk_ffi_fn_clone_mpsdk(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    ): Pointer
+    fun uniffi_mp_sdk_ffi_fn_free_mpsdk(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    ): Unit
+    fun uniffi_mp_sdk_ffi_fn_method_mpsdk_bind_app(`ptr`: Pointer,`appId`: RustBuffer.ByValue,`options`: RustBuffer.ByValue,
+    ): Long
+    fun uniffi_mp_sdk_ffi_fn_method_mpsdk_bridge_invoke(`ptr`: Pointer,`module`: RustBuffer.ByValue,`event`: RustBuffer.ByValue,`dataJson`: RustBuffer.ByValue,`platformAppId`: RustBuffer.ByValue,
+    ): Long
+    fun uniffi_mp_sdk_ffi_fn_method_mpsdk_bridge_subscribe(`ptr`: Pointer,`module`: RustBuffer.ByValue,`ticket`: RustBuffer.ByValue,`listener`: Pointer,`platformAppId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    ): Pointer
+    fun uniffi_mp_sdk_ffi_fn_method_mpsdk_close_launch_ticket(`ptr`: Pointer,`ticket`: RustBuffer.ByValue,`appId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    ): Unit
+    fun uniffi_mp_sdk_ffi_fn_method_mpsdk_on_host_logout(`ptr`: Pointer,
+    ): Long
+    fun uniffi_mp_sdk_ffi_fn_method_mpsdk_prepare_launch(`ptr`: Pointer,`appId`: RustBuffer.ByValue,
+    ): Long
+    fun uniffi_mp_sdk_ffi_fn_method_mpsdk_readiness_json(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
+    fun uniffi_mp_sdk_ffi_fn_method_mpsdk_shutdown(`ptr`: Pointer,
+    ): Long
+    fun uniffi_mp_sdk_ffi_fn_method_mpsdk_unbind_app(`ptr`: Pointer,`appId`: RustBuffer.ByValue,`keepData`: Byte,
+    ): Long
+    fun uniffi_mp_sdk_ffi_fn_method_mpsdk_update_host_user_token(`ptr`: Pointer,`token`: RustBuffer.ByValue,
+    ): Long
+    fun uniffi_mp_sdk_ffi_fn_method_mpsdk_verify_launch_ticket(`ptr`: Pointer,`ticket`: RustBuffer.ByValue,`appId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    ): Unit
+    fun uniffi_mp_sdk_ffi_fn_clone_mpsdkbuilder(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    ): Pointer
+    fun uniffi_mp_sdk_ffi_fn_free_mpsdkbuilder(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    ): Unit
+    fun uniffi_mp_sdk_ffi_fn_constructor_mpsdkbuilder_for_native_account(`config`: RustBuffer.ByValue,`signer`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    ): Pointer
+    fun uniffi_mp_sdk_ffi_fn_constructor_mpsdkbuilder_new(`config`: RustBuffer.ByValue,`signer`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    ): Pointer
+    fun uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_build(`ptr`: Pointer,
+    ): Long
+    fun uniffi_mp_sdk_ffi_fn_clone_platformdevicesigner(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    ): Pointer
+    fun uniffi_mp_sdk_ffi_fn_free_platformdevicesigner(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    ): Unit
+    fun uniffi_mp_sdk_ffi_fn_init_callback_vtable_platformdevicesigner(`vtable`: UniffiVTableCallbackInterfacePlatformDeviceSigner,
+    ): Unit
+    fun uniffi_mp_sdk_ffi_fn_method_platformdevicesigner_sign_device(`ptr`: Pointer,`input`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
     fun uniffi_mp_sdk_ffi_fn_clone_platformimdevicesigner(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Pointer
     fun uniffi_mp_sdk_ffi_fn_free_platformimdevicesigner(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
@@ -2881,51 +3092,51 @@ internal interface UniffiLib : Library {
     ): Unit
     fun uniffi_mp_sdk_ffi_fn_method_platformimdevicesigner_sign_im_device_proof(`ptr`: Pointer,`input`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_clone_platformmediacompositionprocessor(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_clone_platformmediacompositionprocessor(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Pointer
-    fun uniffi_mp_sdk_ffi_fn_free_platformmediacompositionprocessor(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_free_platformmediacompositionprocessor(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
     fun uniffi_mp_sdk_ffi_fn_init_callback_vtable_platformmediacompositionprocessor(`vtable`: UniffiVTableCallbackInterfacePlatformMediaCompositionProcessor,
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_platformmediacompositionprocessor_cancel_composition_task(`ptr`: Pointer,`taskId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_platformmediacompositionprocessor_cancel_composition_task(`ptr`: Pointer,`taskId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
     ): Byte
-    fun uniffi_mp_sdk_ffi_fn_method_platformmediacompositionprocessor_compose_media_json(`ptr`: Pointer,`requestJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_platformmediacompositionprocessor_compose_media_json(`ptr`: Pointer,`requestJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_platformmediacompositionprocessor_probe_composition_capabilities_json(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_platformmediacompositionprocessor_probe_composition_capabilities_json(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_clone_platformmediaprocessor(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_clone_platformmediaprocessor(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Pointer
-    fun uniffi_mp_sdk_ffi_fn_free_platformmediaprocessor(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_free_platformmediaprocessor(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
     fun uniffi_mp_sdk_ffi_fn_init_callback_vtable_platformmediaprocessor(`vtable`: UniffiVTableCallbackInterfacePlatformMediaProcessor,
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_platformmediaprocessor_cancel_media_task(`ptr`: Pointer,`taskId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_platformmediaprocessor_cancel_media_task(`ptr`: Pointer,`taskId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_platformmediaprocessor_probe_capabilities_json(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_platformmediaprocessor_probe_capabilities_json(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_platformmediaprocessor_process_video_upload_json(`ptr`: Pointer,`requestJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_platformmediaprocessor_process_video_upload_json(`ptr`: Pointer,`requestJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_clone_progresslistener(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_clone_progresslistener(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Pointer
-    fun uniffi_mp_sdk_ffi_fn_free_progresslistener(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_free_progresslistener(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
     fun uniffi_mp_sdk_ffi_fn_init_callback_vtable_progresslistener(`vtable`: UniffiVTableCallbackInterfaceProgressListener,
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_progresslistener_on_cancelled(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_progresslistener_on_cancelled(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_progresslistener_on_completed(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_progresslistener_on_completed(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_progresslistener_on_error(`ptr`: Pointer,`errorMessage`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_progresslistener_on_error(`ptr`: Pointer,`errorMessage`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_progresslistener_on_progress(`ptr`: Pointer,`current`: Long,`total`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_progresslistener_on_progress(`ptr`: Pointer,`current`: Long,`total`: Long,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_progresslistener_on_progress_with_speed(`ptr`: Pointer,`current`: Long,`total`: Long,`speedBytesPerSec`: Double,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_progresslistener_on_progress_with_speed(`ptr`: Pointer,`current`: Long,`total`: Long,`speedBytesPerSec`: Double,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_progresslistener_on_stage_changed(`ptr`: Pointer,`stageName`: RustBuffer.ByValue,`stageDescription`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_progresslistener_on_stage_changed(`ptr`: Pointer,`stageName`: RustBuffer.ByValue,`stageDescription`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_clone_sdkclient(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_clone_sdkclient(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Pointer
-    fun uniffi_mp_sdk_ffi_fn_free_sdkclient(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_free_sdkclient(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
     fun uniffi_mp_sdk_ffi_fn_method_sdkclient_cancel_failed_request(`ptr`: Pointer,`localRequestId`: Long,
     ): Long
@@ -2941,31 +3152,31 @@ internal interface UniffiLib : Library {
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_sdkclient_drain_file_runtime_diagnostics(`ptr`: Pointer,
     ): Long
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_e2ee_attach_private_runtime_to_updates(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_e2ee_attach_private_runtime_to_updates(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_e2ee_decrypt_private(`ptr`: Pointer,`peerUserId`: Long,`ciphertext`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_e2ee_decrypt_private(`ptr`: Pointer,`peerUserId`: Long,`ciphertext`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_e2ee_encrypt_private_with_auto_session(`ptr`: Pointer,`localDeviceId`: RustBuffer.ByValue,`peerUserId`: Long,`peerDeviceId`: RustBuffer.ByValue,`plaintext`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_e2ee_encrypt_private_with_auto_session(`ptr`: Pointer,`localDeviceId`: RustBuffer.ByValue,`peerUserId`: Long,`peerDeviceId`: RustBuffer.ByValue,`plaintext`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_e2ee_init_private_runtime(`ptr`: Pointer,`userId`: Long,`deviceId`: RustBuffer.ByValue,`storeBackend`: RustBuffer.ByValue,`storePath`: RustBuffer.ByValue,`storageKeyHex`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_e2ee_init_private_runtime(`ptr`: Pointer,`userId`: Long,`deviceId`: RustBuffer.ByValue,`storeBackend`: RustBuffer.ByValue,`storePath`: RustBuffer.ByValue,`storageKeyHex`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_e2ee_runtime_capabilities(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_e2ee_runtime_capabilities(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_e2ee_set_chat_peer_candidates(`ptr`: Pointer,`chatId`: Long,`peerUserIds`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_e2ee_set_chat_peer_candidates(`ptr`: Pointer,`chatId`: Long,`peerUserIds`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_e2ee_set_chat_peer_mapping(`ptr`: Pointer,`chatId`: Long,`peerUserId`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_e2ee_set_chat_peer_mapping(`ptr`: Pointer,`chatId`: Long,`peerUserId`: Long,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
     fun uniffi_mp_sdk_ffi_fn_method_sdkclient_enable_feature(`ptr`: Pointer,`featureName`: RustBuffer.ByValue,
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_sdkclient_export_data(`ptr`: Pointer,`filePath`: RustBuffer.ByValue,
     ): Long
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_get_api_version(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_get_api_version(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): RustBuffer.ByValue
     fun uniffi_mp_sdk_ffi_fn_method_sdkclient_get_auth_manager(`ptr`: Pointer,
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_sdkclient_get_config(`ptr`: Pointer,
     ): Long
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_get_diagnostics(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_get_diagnostics(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): RustBuffer.ByValue
     fun uniffi_mp_sdk_ffi_fn_method_sdkclient_get_enabled_features(`ptr`: Pointer,
     ): Long
@@ -2981,7 +3192,7 @@ internal interface UniffiLib : Library {
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_sdkclient_get_performance_metrics(`ptr`: Pointer,
     ): Long
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_get_sdk_version(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_get_sdk_version(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): RustBuffer.ByValue
     fun uniffi_mp_sdk_ffi_fn_method_sdkclient_get_storage_stats(`ptr`: Pointer,
     ): Long
@@ -2991,7 +3202,7 @@ internal interface UniffiLib : Library {
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_sdkclient_initialize_with_options(`ptr`: Pointer,`options`: RustBuffer.ByValue,
     ): Long
-    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_is_api_compatible(`ptr`: Pointer,`requiredVersion`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_sdkclient_is_api_compatible(`ptr`: Pointer,`requiredVersion`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
     ): Byte
     fun uniffi_mp_sdk_ffi_fn_method_sdkclient_is_feature_enabled(`ptr`: Pointer,`featureName`: RustBuffer.ByValue,
     ): Long
@@ -3047,29 +3258,35 @@ internal interface UniffiLib : Library {
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_sdkclient_validate_configuration(`ptr`: Pointer,
     ): Long
-    fun uniffi_mp_sdk_ffi_fn_clone_sdkupdatelistener(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_clone_sdkupdatelistener(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Pointer
-    fun uniffi_mp_sdk_ffi_fn_free_sdkupdatelistener(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_free_sdkupdatelistener(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
     fun uniffi_mp_sdk_ffi_fn_init_callback_vtable_sdkupdatelistener(`vtable`: UniffiVTableCallbackInterfaceSdkUpdateListener,
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_sdkupdatelistener_on_update(`ptr`: Pointer,`event`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_sdkupdatelistener_on_update(`ptr`: Pointer,`event`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_func_create_client(`config`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_clone_subscription(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Pointer
-    fun uniffi_mp_sdk_ffi_fn_func_init_logging(`level`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_free_subscription(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_func_sdk_git_sha(uniffi_out_err: UniffiRustCallStatus, 
-    ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_func_sdk_version(uniffi_out_err: UniffiRustCallStatus, 
-    ): RustBuffer.ByValue
-    fun ffi_mp_sdk_ffi_rustbuffer_alloc(`size`: Long,uniffi_out_err: UniffiRustCallStatus, 
-    ): RustBuffer.ByValue
-    fun ffi_mp_sdk_ffi_rustbuffer_from_bytes(`bytes`: ForeignBytes.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-    ): RustBuffer.ByValue
-    fun ffi_mp_sdk_ffi_rustbuffer_free(`buf`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_method_subscription_cancel(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
-    fun ffi_mp_sdk_ffi_rustbuffer_reserve(`buf`: RustBuffer.ByValue,`additional`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_mp_sdk_ffi_fn_func_create_client(`config`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    ): Pointer
+    fun uniffi_mp_sdk_ffi_fn_func_init_logging(`level`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    ): Unit
+    fun uniffi_mp_sdk_ffi_fn_func_sdk_git_sha(uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
+    fun uniffi_mp_sdk_ffi_fn_func_sdk_version(uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
+    fun ffi_mp_sdk_ffi_rustbuffer_alloc(`size`: Long,uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
+    fun ffi_mp_sdk_ffi_rustbuffer_from_bytes(`bytes`: ForeignBytes.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
+    fun ffi_mp_sdk_ffi_rustbuffer_free(`buf`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    ): Unit
+    fun ffi_mp_sdk_ffi_rustbuffer_reserve(`buf`: RustBuffer.ByValue,`additional`: Long,uniffi_out_err: UniffiRustCallStatus,
     ): RustBuffer.ByValue
     fun ffi_mp_sdk_ffi_rust_future_poll_u8(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
     ): Unit
@@ -3077,7 +3294,7 @@ internal interface UniffiLib : Library {
     ): Unit
     fun ffi_mp_sdk_ffi_rust_future_free_u8(`handle`: Long,
     ): Unit
-    fun ffi_mp_sdk_ffi_rust_future_complete_u8(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    fun ffi_mp_sdk_ffi_rust_future_complete_u8(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
     ): Byte
     fun ffi_mp_sdk_ffi_rust_future_poll_i8(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
     ): Unit
@@ -3085,7 +3302,7 @@ internal interface UniffiLib : Library {
     ): Unit
     fun ffi_mp_sdk_ffi_rust_future_free_i8(`handle`: Long,
     ): Unit
-    fun ffi_mp_sdk_ffi_rust_future_complete_i8(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    fun ffi_mp_sdk_ffi_rust_future_complete_i8(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
     ): Byte
     fun ffi_mp_sdk_ffi_rust_future_poll_u16(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
     ): Unit
@@ -3093,7 +3310,7 @@ internal interface UniffiLib : Library {
     ): Unit
     fun ffi_mp_sdk_ffi_rust_future_free_u16(`handle`: Long,
     ): Unit
-    fun ffi_mp_sdk_ffi_rust_future_complete_u16(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    fun ffi_mp_sdk_ffi_rust_future_complete_u16(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
     ): Short
     fun ffi_mp_sdk_ffi_rust_future_poll_i16(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
     ): Unit
@@ -3101,7 +3318,7 @@ internal interface UniffiLib : Library {
     ): Unit
     fun ffi_mp_sdk_ffi_rust_future_free_i16(`handle`: Long,
     ): Unit
-    fun ffi_mp_sdk_ffi_rust_future_complete_i16(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    fun ffi_mp_sdk_ffi_rust_future_complete_i16(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
     ): Short
     fun ffi_mp_sdk_ffi_rust_future_poll_u32(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
     ): Unit
@@ -3109,7 +3326,7 @@ internal interface UniffiLib : Library {
     ): Unit
     fun ffi_mp_sdk_ffi_rust_future_free_u32(`handle`: Long,
     ): Unit
-    fun ffi_mp_sdk_ffi_rust_future_complete_u32(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    fun ffi_mp_sdk_ffi_rust_future_complete_u32(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
     ): Int
     fun ffi_mp_sdk_ffi_rust_future_poll_i32(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
     ): Unit
@@ -3117,7 +3334,7 @@ internal interface UniffiLib : Library {
     ): Unit
     fun ffi_mp_sdk_ffi_rust_future_free_i32(`handle`: Long,
     ): Unit
-    fun ffi_mp_sdk_ffi_rust_future_complete_i32(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    fun ffi_mp_sdk_ffi_rust_future_complete_i32(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
     ): Int
     fun ffi_mp_sdk_ffi_rust_future_poll_u64(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
     ): Unit
@@ -3125,7 +3342,7 @@ internal interface UniffiLib : Library {
     ): Unit
     fun ffi_mp_sdk_ffi_rust_future_free_u64(`handle`: Long,
     ): Unit
-    fun ffi_mp_sdk_ffi_rust_future_complete_u64(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    fun ffi_mp_sdk_ffi_rust_future_complete_u64(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
     ): Long
     fun ffi_mp_sdk_ffi_rust_future_poll_i64(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
     ): Unit
@@ -3133,7 +3350,7 @@ internal interface UniffiLib : Library {
     ): Unit
     fun ffi_mp_sdk_ffi_rust_future_free_i64(`handle`: Long,
     ): Unit
-    fun ffi_mp_sdk_ffi_rust_future_complete_i64(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    fun ffi_mp_sdk_ffi_rust_future_complete_i64(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
     ): Long
     fun ffi_mp_sdk_ffi_rust_future_poll_f32(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
     ): Unit
@@ -3141,7 +3358,7 @@ internal interface UniffiLib : Library {
     ): Unit
     fun ffi_mp_sdk_ffi_rust_future_free_f32(`handle`: Long,
     ): Unit
-    fun ffi_mp_sdk_ffi_rust_future_complete_f32(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    fun ffi_mp_sdk_ffi_rust_future_complete_f32(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
     ): Float
     fun ffi_mp_sdk_ffi_rust_future_poll_f64(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
     ): Unit
@@ -3149,7 +3366,7 @@ internal interface UniffiLib : Library {
     ): Unit
     fun ffi_mp_sdk_ffi_rust_future_free_f64(`handle`: Long,
     ): Unit
-    fun ffi_mp_sdk_ffi_rust_future_complete_f64(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    fun ffi_mp_sdk_ffi_rust_future_complete_f64(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
     ): Double
     fun ffi_mp_sdk_ffi_rust_future_poll_pointer(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
     ): Unit
@@ -3157,7 +3374,7 @@ internal interface UniffiLib : Library {
     ): Unit
     fun ffi_mp_sdk_ffi_rust_future_free_pointer(`handle`: Long,
     ): Unit
-    fun ffi_mp_sdk_ffi_rust_future_complete_pointer(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    fun ffi_mp_sdk_ffi_rust_future_complete_pointer(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
     ): Pointer
     fun ffi_mp_sdk_ffi_rust_future_poll_rust_buffer(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
     ): Unit
@@ -3165,7 +3382,7 @@ internal interface UniffiLib : Library {
     ): Unit
     fun ffi_mp_sdk_ffi_rust_future_free_rust_buffer(`handle`: Long,
     ): Unit
-    fun ffi_mp_sdk_ffi_rust_future_complete_rust_buffer(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    fun ffi_mp_sdk_ffi_rust_future_complete_rust_buffer(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
     ): RustBuffer.ByValue
     fun ffi_mp_sdk_ffi_rust_future_poll_void(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
     ): Unit
@@ -3173,7 +3390,7 @@ internal interface UniffiLib : Library {
     ): Unit
     fun ffi_mp_sdk_ffi_rust_future_free_void(`handle`: Long,
     ): Unit
-    fun ffi_mp_sdk_ffi_rust_future_complete_void(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    fun ffi_mp_sdk_ffi_rust_future_complete_void(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
     fun uniffi_mp_sdk_ffi_checksum_func_create_client(
     ): Short
@@ -3214,6 +3431,16 @@ internal interface UniffiLib : Library {
     fun uniffi_mp_sdk_ffi_checksum_method_animationmanager_stop(
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_animationmanager_tick_visible_players_json(
+    ): Short
+    fun uniffi_mp_sdk_ffi_checksum_method_appsession_app_id(
+    ): Short
+    fun uniffi_mp_sdk_ffi_checksum_method_appsession_im(
+    ): Short
+    fun uniffi_mp_sdk_ffi_checksum_method_appsession_register_push_token(
+    ): Short
+    fun uniffi_mp_sdk_ffi_checksum_method_appsession_subscribe_im_messages(
+    ): Short
+    fun uniffi_mp_sdk_ffi_checksum_method_appsession_user_ref(
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_autheventlistener_on_auth_status_changed(
     ): Short
@@ -3280,6 +3507,8 @@ internal interface UniffiLib : Library {
     fun uniffi_mp_sdk_ffi_checksum_method_connectionstatelistener_on_reconnect_attempt(
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_connectionstatelistener_on_state_change(
+    ): Short
+    fun uniffi_mp_sdk_ffi_checksum_method_eventlistener_on_event(
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_fileclient_abort_chunked_upload(
     ): Short
@@ -3551,6 +3780,8 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_imclient_disconnect(
     ): Short
+    fun uniffi_mp_sdk_ffi_checksum_method_imclient_history(
+    ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_imclient_on_host_logout(
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_imclient_register_push_token(
@@ -3558,6 +3789,10 @@ internal interface UniffiLib : Library {
     fun uniffi_mp_sdk_ffi_checksum_method_imclient_send(
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_imclient_send_status(
+    ): Short
+    fun uniffi_mp_sdk_ffi_checksum_method_immessagelistener_on_history_required(
+    ): Short
+    fun uniffi_mp_sdk_ffi_checksum_method_immessagelistener_on_message(
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_messagelistener_on_message(
     ): Short
@@ -3939,6 +4174,32 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_messagingclient_upsert_dialog_filter_with_peers(
     ): Short
+    fun uniffi_mp_sdk_ffi_checksum_method_mpsdk_bind_app(
+    ): Short
+    fun uniffi_mp_sdk_ffi_checksum_method_mpsdk_bridge_invoke(
+    ): Short
+    fun uniffi_mp_sdk_ffi_checksum_method_mpsdk_bridge_subscribe(
+    ): Short
+    fun uniffi_mp_sdk_ffi_checksum_method_mpsdk_close_launch_ticket(
+    ): Short
+    fun uniffi_mp_sdk_ffi_checksum_method_mpsdk_on_host_logout(
+    ): Short
+    fun uniffi_mp_sdk_ffi_checksum_method_mpsdk_prepare_launch(
+    ): Short
+    fun uniffi_mp_sdk_ffi_checksum_method_mpsdk_readiness_json(
+    ): Short
+    fun uniffi_mp_sdk_ffi_checksum_method_mpsdk_shutdown(
+    ): Short
+    fun uniffi_mp_sdk_ffi_checksum_method_mpsdk_unbind_app(
+    ): Short
+    fun uniffi_mp_sdk_ffi_checksum_method_mpsdk_update_host_user_token(
+    ): Short
+    fun uniffi_mp_sdk_ffi_checksum_method_mpsdk_verify_launch_ticket(
+    ): Short
+    fun uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_build(
+    ): Short
+    fun uniffi_mp_sdk_ffi_checksum_method_platformdevicesigner_sign_device(
+    ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_platformimdevicesigner_sign_im_device_proof(
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_platformmediacompositionprocessor_cancel_composition_task(
@@ -4087,6 +4348,8 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_method_sdkupdatelistener_on_update(
     ): Short
+    fun uniffi_mp_sdk_ffi_checksum_method_subscription_cancel(
+    ): Short
     fun uniffi_mp_sdk_ffi_checksum_constructor_animationmanager_new(
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_constructor_authmanager_create(
@@ -4107,9 +4370,13 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_constructor_messagingclient_newwithstorageconfig(
     ): Short
+    fun uniffi_mp_sdk_ffi_checksum_constructor_mpsdkbuilder_for_native_account(
+    ): Short
+    fun uniffi_mp_sdk_ffi_checksum_constructor_mpsdkbuilder_new(
+    ): Short
     fun ffi_mp_sdk_ffi_uniffi_contract_version(
     ): Int
-    
+
 }
 
 private fun uniffiCheckContractApiVersion(lib: UniffiLib) {
@@ -4182,6 +4449,21 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_animationmanager_tick_visible_players_json() != 19765.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_appsession_app_id() != 7260.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_appsession_im() != 14740.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_appsession_register_push_token() != 58993.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_appsession_subscribe_im_messages() != 52258.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_appsession_user_ref() != 55654.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_autheventlistener_on_auth_status_changed() != 56065.toShort()) {
@@ -4281,6 +4563,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_connectionstatelistener_on_state_change() != 55127.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_eventlistener_on_event() != 26130.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_fileclient_abort_chunked_upload() != 57941.toShort()) {
@@ -4688,6 +4973,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_mp_sdk_ffi_checksum_method_imclient_disconnect() != 535.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_imclient_history() != 36241.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_imclient_on_host_logout() != 38909.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -4698,6 +4986,12 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_imclient_send_status() != 15983.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_immessagelistener_on_history_required() != 4347.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_immessagelistener_on_message() != 53892.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_messagelistener_on_message() != 60022.toShort()) {
@@ -5270,6 +5564,45 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_upsert_dialog_filter_with_peers() != 22095.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_mpsdk_bind_app() != 34042.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_mpsdk_bridge_invoke() != 53991.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_mpsdk_bridge_subscribe() != 21016.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_mpsdk_close_launch_ticket() != 33383.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_mpsdk_on_host_logout() != 30375.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_mpsdk_prepare_launch() != 27530.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_mpsdk_readiness_json() != 12697.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_mpsdk_shutdown() != 20309.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_mpsdk_unbind_app() != 36053.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_mpsdk_update_host_user_token() != 24810.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_mpsdk_verify_launch_ticket() != 38128.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_mpsdkbuilder_build() != 27595.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_platformdevicesigner_sign_device() != 50966.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_platformimdevicesigner_sign_im_device_proof() != 3544.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -5492,6 +5825,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_mp_sdk_ffi_checksum_method_sdkupdatelistener_on_update() != 54576.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_subscription_cancel() != 31607.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_mp_sdk_ffi_checksum_constructor_animationmanager_new() != 23880.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -5520,6 +5856,12 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_constructor_messagingclient_newwithstorageconfig() != 55147.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_mp_sdk_ffi_checksum_constructor_mpsdkbuilder_for_native_account() != 49198.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_mp_sdk_ffi_checksum_constructor_mpsdkbuilder_new() != 3188.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
 }
@@ -5602,7 +5944,7 @@ inline fun <T : Disposable?, R> T.use(block: (T) -> R) =
         }
     }
 
-/** 
+/**
  * Used to instantiate an interface without an actual pointer, for fakes in tests, mostly.
  *
  * @suppress
@@ -6032,39 +6374,39 @@ private class AndroidSystemCleanable(
     override fun clean() = cleanable.clean()
 }
 public interface AnimationManagerInterface {
-    
+
     fun `cacheStatsJson`(): kotlin.String
-    
+
     fun `clearFrameCache`()
-    
+
     fun `createPlayerJson`(`assetId`: kotlin.String, `optionsJson`: kotlin.String?): kotlin.String
-    
+
     fun `getPlayerJson`(`playerId`: kotlin.String): kotlin.String
-    
+
     fun `loadAnimationJson`(`data`: kotlin.ByteArray, `cacheKeyHint`: kotlin.String?): kotlin.String
-    
+
     fun `pause`(`playerId`: kotlin.String): kotlin.String
-    
+
     fun `play`(`playerId`: kotlin.String): kotlin.String
-    
+
     fun `releasePlayer`(`playerId`: kotlin.String)
-    
+
     fun `renderCurrentFrameJson`(`playerId`: kotlin.String): kotlin.String
-    
+
     fun `runtimeInfoJson`(): kotlin.String
-    
+
     fun `seek`(`playerId`: kotlin.String, `frameIndex`: kotlin.UInt): kotlin.String
-    
+
     fun `setLoop`(`playerId`: kotlin.String, `loopEnabled`: kotlin.Boolean): kotlin.String
-    
+
     fun `setSpeed`(`playerId`: kotlin.String, `speed`: kotlin.Float): kotlin.String
-    
+
     fun `setVisible`(`playerId`: kotlin.String, `visible`: kotlin.Boolean): kotlin.String
-    
+
     fun `stop`(`playerId`: kotlin.String): kotlin.String
-    
+
     fun `tickVisiblePlayersJson`(`deltaMs`: kotlin.ULong): kotlin.String
-    
+
     companion object
 }
 
@@ -6156,7 +6498,7 @@ open class AnimationManager: Disposable, AutoCloseable, AnimationManagerInterfac
         }
     }
 
-    
+
     @Throws(SdkException::class)override fun `cacheStatsJson`(): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -6167,21 +6509,21 @@ open class AnimationManager: Disposable, AutoCloseable, AnimationManagerInterfac
     }
     )
     }
-    
 
-    
+
+
     @Throws(SdkException::class)override fun `clearFrameCache`()
-        = 
+        =
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_animationmanager_clear_frame_cache(
         it, _status)
 }
     }
-    
-    
 
-    
+
+
+
     @Throws(SdkException::class)override fun `createPlayerJson`(`assetId`: kotlin.String, `optionsJson`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -6192,9 +6534,9 @@ open class AnimationManager: Disposable, AutoCloseable, AnimationManagerInterfac
     }
     )
     }
-    
 
-    
+
+
     @Throws(SdkException::class)override fun `getPlayerJson`(`playerId`: kotlin.String): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -6205,9 +6547,9 @@ open class AnimationManager: Disposable, AutoCloseable, AnimationManagerInterfac
     }
     )
     }
-    
 
-    
+
+
     @Throws(SdkException::class)override fun `loadAnimationJson`(`data`: kotlin.ByteArray, `cacheKeyHint`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -6218,9 +6560,9 @@ open class AnimationManager: Disposable, AutoCloseable, AnimationManagerInterfac
     }
     )
     }
-    
 
-    
+
+
     @Throws(SdkException::class)override fun `pause`(`playerId`: kotlin.String): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -6231,9 +6573,9 @@ open class AnimationManager: Disposable, AutoCloseable, AnimationManagerInterfac
     }
     )
     }
-    
 
-    
+
+
     @Throws(SdkException::class)override fun `play`(`playerId`: kotlin.String): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -6244,21 +6586,21 @@ open class AnimationManager: Disposable, AutoCloseable, AnimationManagerInterfac
     }
     )
     }
-    
 
-    
+
+
     @Throws(SdkException::class)override fun `releasePlayer`(`playerId`: kotlin.String)
-        = 
+        =
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_animationmanager_release_player(
         it, FfiConverterString.lower(`playerId`),_status)
 }
     }
-    
-    
 
-    
+
+
+
     @Throws(SdkException::class)override fun `renderCurrentFrameJson`(`playerId`: kotlin.String): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -6269,9 +6611,9 @@ open class AnimationManager: Disposable, AutoCloseable, AnimationManagerInterfac
     }
     )
     }
-    
 
-    
+
+
     @Throws(SdkException::class)override fun `runtimeInfoJson`(): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -6282,9 +6624,9 @@ open class AnimationManager: Disposable, AutoCloseable, AnimationManagerInterfac
     }
     )
     }
-    
 
-    
+
+
     @Throws(SdkException::class)override fun `seek`(`playerId`: kotlin.String, `frameIndex`: kotlin.UInt): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -6295,9 +6637,9 @@ open class AnimationManager: Disposable, AutoCloseable, AnimationManagerInterfac
     }
     )
     }
-    
 
-    
+
+
     @Throws(SdkException::class)override fun `setLoop`(`playerId`: kotlin.String, `loopEnabled`: kotlin.Boolean): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -6308,9 +6650,9 @@ open class AnimationManager: Disposable, AutoCloseable, AnimationManagerInterfac
     }
     )
     }
-    
 
-    
+
+
     @Throws(SdkException::class)override fun `setSpeed`(`playerId`: kotlin.String, `speed`: kotlin.Float): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -6321,9 +6663,9 @@ open class AnimationManager: Disposable, AutoCloseable, AnimationManagerInterfac
     }
     )
     }
-    
 
-    
+
+
     @Throws(SdkException::class)override fun `setVisible`(`playerId`: kotlin.String, `visible`: kotlin.Boolean): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -6334,9 +6676,9 @@ open class AnimationManager: Disposable, AutoCloseable, AnimationManagerInterfac
     }
     )
     }
-    
 
-    
+
+
     @Throws(SdkException::class)override fun `stop`(`playerId`: kotlin.String): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -6347,9 +6689,9 @@ open class AnimationManager: Disposable, AutoCloseable, AnimationManagerInterfac
     }
     )
     }
-    
 
-    
+
+
     @Throws(SdkException::class)override fun `tickVisiblePlayersJson`(`deltaMs`: kotlin.ULong): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -6360,14 +6702,14 @@ open class AnimationManager: Disposable, AutoCloseable, AnimationManagerInterfac
     }
     )
     }
-    
 
-    
 
-    
-    
+
+
+
+
     companion object
-    
+
 }
 
 /**
@@ -6497,20 +6839,332 @@ public object FfiConverterTypeAnimationManager: FfiConverter<AnimationManager, P
 //
 
 
+public interface AppSessionInterface {
+
+    fun `appId`(): kotlin.String
+
+    suspend fun `im`(): ImClient
+
+    suspend fun `registerPushToken`(`provider`: ImPushTokenProvider, `token`: kotlin.String)
+
+    fun `subscribeImMessages`(`listener`: ImMessageListener): Subscription
+
+    fun `userRef`(): kotlin.String
+
+    companion object
+}
+
+open class AppSession: Disposable, AutoCloseable, AppSessionInterface {
+
+    constructor(pointer: Pointer) {
+        this.pointer = pointer
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(pointer))
+    }
+
+    /**
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    constructor(noPointer: NoPointer) {
+        this.pointer = null
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(pointer))
+    }
+
+    protected val pointer: Pointer?
+    protected val cleanable: UniffiCleaner.Cleanable
+
+    private val wasDestroyed = AtomicBoolean(false)
+    private val callCounter = AtomicLong(1)
+
+    override fun destroy() {
+        // Only allow a single call to this method.
+        // TODO: maybe we should log a warning if called more than once?
+        if (this.wasDestroyed.compareAndSet(false, true)) {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable.clean()
+            }
+        }
+    }
+
+    @Synchronized
+    override fun close() {
+        this.destroy()
+    }
+
+    internal inline fun <R> callWithPointer(block: (ptr: Pointer) -> R): R {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        do {
+            val c = this.callCounter.get()
+            if (c == 0L) {
+                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
+            }
+            if (c == Long.MAX_VALUE) {
+                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
+            }
+        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        // Now we can safely do the method call without the pointer being freed concurrently.
+        try {
+            return block(this.uniffiClonePointer())
+        } finally {
+            // This decrement always matches the increment we performed above.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable.clean()
+            }
+        }
+    }
+
+    // Use a static inner class instead of a closure so as not to accidentally
+    // capture `this` as part of the cleanable's action.
+    private class UniffiCleanAction(private val pointer: Pointer?) : Runnable {
+        override fun run() {
+            pointer?.let { ptr ->
+                uniffiRustCall { status ->
+                    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_free_appsession(ptr, status)
+                }
+            }
+        }
+    }
+
+    fun uniffiClonePointer(): Pointer {
+        return uniffiRustCall() { status ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_clone_appsession(pointer!!, status)
+        }
+    }
+
+    override fun `appId`(): kotlin.String {
+            return FfiConverterString.lift(
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_appsession_app_id(
+        it, _status)
+}
+    }
+    )
+    }
+
+
+
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `im`() : ImClient {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_appsession_im(
+                thisPtr,
+
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_pointer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_pointer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_pointer(future) },
+        // lift function
+        { FfiConverterTypeImClient.lift(it) },
+        // Error FFI converter
+        SdkException.ErrorHandler,
+    )
+    }
+
+
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `registerPushToken`(`provider`: ImPushTokenProvider, `token`: kotlin.String) {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_appsession_register_push_token(
+                thisPtr,
+                FfiConverterTypeImPushTokenProvider.lower(`provider`),FfiConverterString.lower(`token`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_void(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_void(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_void(future) },
+        // lift function
+        { Unit },
+
+        // Error FFI converter
+        SdkException.ErrorHandler,
+    )
+    }
+
+
+    @Throws(SdkException::class)override fun `subscribeImMessages`(`listener`: ImMessageListener): Subscription {
+            return FfiConverterTypeSubscription.lift(
+    callWithPointer {
+    uniffiRustCallWithError(SdkException) { _status ->
+    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_appsession_subscribe_im_messages(
+        it, FfiConverterTypeImMessageListener.lower(`listener`),_status)
+}
+    }
+    )
+    }
+
+
+
+    @Throws(SdkException::class)override fun `userRef`(): kotlin.String {
+            return FfiConverterString.lift(
+    callWithPointer {
+    uniffiRustCallWithError(SdkException) { _status ->
+    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_appsession_user_ref(
+        it, _status)
+}
+    }
+    )
+    }
+
+
+
+
+
+
+    companion object
+
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeAppSession: FfiConverter<AppSession, Pointer> {
+
+    override fun lower(value: AppSession): Pointer {
+        return value.uniffiClonePointer()
+    }
+
+    override fun lift(value: Pointer): AppSession {
+        return AppSession(value)
+    }
+
+    override fun read(buf: ByteBuffer): AppSession {
+        // The Rust code always writes pointers as 8 bytes, and will
+        // fail to compile if they don't fit.
+        return lift(Pointer(buf.getLong()))
+    }
+
+    override fun allocationSize(value: AppSession) = 8UL
+
+    override fun write(value: AppSession, buf: ByteBuffer) {
+        // The Rust code always expects pointers written as 8 bytes,
+        // and will fail to compile if they don't fit.
+        buf.putLong(Pointer.nativeValue(lower(value)))
+    }
+}
+
+
+// This template implements a class for working with a Rust struct via a Pointer/Arc<T>
+// to the live Rust struct on the other side of the FFI.
+//
+// Each instance implements core operations for working with the Rust `Arc<T>` and the
+// Kotlin Pointer to work with the live Rust struct on the other side of the FFI.
+//
+// There's some subtlety here, because we have to be careful not to operate on a Rust
+// struct after it has been dropped, and because we must expose a public API for freeing
+// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
+//
+//   * Each instance holds an opaque pointer to the underlying Rust struct.
+//     Method calls need to read this pointer from the object's state and pass it in to
+//     the Rust FFI.
+//
+//   * When an instance is no longer needed, its pointer should be passed to a
+//     special destructor function provided by the Rust FFI, which will drop the
+//     underlying Rust struct.
+//
+//   * Given an instance, calling code is expected to call the special
+//     `destroy` method in order to free it after use, either by calling it explicitly
+//     or by using a higher-level helper like the `use` method. Failing to do so risks
+//     leaking the underlying Rust struct.
+//
+//   * We can't assume that calling code will do the right thing, and must be prepared
+//     to handle Kotlin method calls executing concurrently with or even after a call to
+//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
+//
+//   * We must never allow Rust code to operate on the underlying Rust struct after
+//     the destructor has been called, and must never call the destructor more than once.
+//     Doing so may trigger memory unsafety.
+//
+//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
+//     is implemented to call the destructor when the Kotlin object becomes unreachable.
+//     This is done in a background thread. This is not a panacea, and client code should be aware that
+//      1. the thread may starve if some there are objects that have poorly performing
+//     `drop` methods or do significant work in their `drop` methods.
+//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
+//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
+//
+// If we try to implement this with mutual exclusion on access to the pointer, there is the
+// possibility of a race between a method call and a concurrent call to `destroy`:
+//
+//    * Thread A starts a method call, reads the value of the pointer, but is interrupted
+//      before it can pass the pointer over the FFI to Rust.
+//    * Thread B calls `destroy` and frees the underlying Rust struct.
+//    * Thread A resumes, passing the already-read pointer value to Rust and triggering
+//      a use-after-free.
+//
+// One possible solution would be to use a `ReadWriteLock`, with each method call taking
+// a read lock (and thus allowed to run concurrently) and the special `destroy` method
+// taking a write lock (and thus blocking on live method calls). However, we aim not to
+// generate methods with any hidden blocking semantics, and a `destroy` method that might
+// block if called incorrectly seems to meet that bar.
+//
+// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
+// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
+// has been called. These are updated according to the following rules:
+//
+//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
+//      The initial value for the flag is false.
+//
+//    * At the start of each method call, we atomically check the counter.
+//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
+//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
+//
+//    * At the end of each method call, we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+//    * When `destroy` is called, we atomically flip the flag from false to true.
+//      If the flag was already true we silently fail.
+//      Otherwise we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
+// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
+//
+// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
+// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
+// of the underlying Rust code.
+//
+// This makes a cleaner a better alternative to _not_ calling `destroy()` as
+// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
+// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
+// thread may be starved, and the app will leak memory.
+//
+// In this case, `destroy`ing manually may be a better solution.
+//
+// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
+// with Rust peers are reclaimed:
+//
+// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
+// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
+// 3. The memory is reclaimed when the process terminates.
+//
+// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
+//
+
+
 public interface AuthEventListener {
-    
+
     fun `onAuthStatusChanged`(`status`: AuthStatus)
-    
+
     fun `onLoginFailed`(`errorMessage`: kotlin.String)
-    
+
     fun `onLoginSuccess`(`session`: SessionInfo)
-    
+
     fun `onLogout`()
-    
+
     fun `onTokenExpired`()
-    
+
     fun `onTokenRefreshed`(`token`: AuthToken)
-    
+
     companion object
 }
 
@@ -6596,77 +7250,77 @@ open class AuthEventListenerImpl: Disposable, AutoCloseable, AuthEventListener {
     }
 
     override fun `onAuthStatusChanged`(`status`: AuthStatus)
-        = 
+        =
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_autheventlistener_on_auth_status_changed(
         it, FfiConverterTypeAuthStatus.lower(`status`),_status)
 }
     }
-    
-    
+
+
 
     override fun `onLoginFailed`(`errorMessage`: kotlin.String)
-        = 
+        =
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_autheventlistener_on_login_failed(
         it, FfiConverterString.lower(`errorMessage`),_status)
 }
     }
-    
-    
+
+
 
     override fun `onLoginSuccess`(`session`: SessionInfo)
-        = 
+        =
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_autheventlistener_on_login_success(
         it, FfiConverterTypeSessionInfo.lower(`session`),_status)
 }
     }
-    
-    
+
+
 
     override fun `onLogout`()
-        = 
+        =
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_autheventlistener_on_logout(
         it, _status)
 }
     }
-    
-    
+
+
 
     override fun `onTokenExpired`()
-        = 
+        =
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_autheventlistener_on_token_expired(
         it, _status)
 }
     }
-    
-    
+
+
 
     override fun `onTokenRefreshed`(`token`: AuthToken)
-        = 
+        =
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_autheventlistener_on_token_refreshed(
         it, FfiConverterTypeAuthToken.lower(`token`),_status)
 }
     }
-    
-    
 
-    
 
-    
-    
+
+
+
+
+
     companion object
-    
+
 }
 // Magic number for the Rust proxy to call using the same mechanism as every other method,
 // to free the callback once it's dropped by Rust.
@@ -6926,25 +7580,25 @@ public object FfiConverterTypeAuthEventListener: FfiConverter<AuthEventListener,
 
 
 public interface AuthManagerInterface {
-    
+
     fun `changePassword`(`oldPassword`: kotlin.String, `newPassword`: kotlin.String)
-    
+
     fun `disableMfa`()
-    
+
     fun `enableMfa`(`method`: kotlin.String)
-    
+
     suspend fun `getAccessToken`(): kotlin.String?
 
     suspend fun `getAuthStatus`(): AuthStatus
-    
+
     fun `getRefreshToken`(): kotlin.String?
-    
+
     suspend fun `getSessionInfo`(): SessionInfo?
-    
+
     fun `getSupportedAuthMethods`(): List<kotlin.String>
-    
+
     fun `getTokenExpiry`(): kotlin.ULong?
-    
+
     suspend fun `getTokenInfo`(): AuthToken?
 
     suspend fun `isAuthenticated`(): kotlin.Boolean
@@ -6960,19 +7614,19 @@ public interface AuthManagerInterface {
     suspend fun `logoutAllDevices`()
 
     suspend fun `refreshToken`()
-    
+
     fun `resetPassword`(`email`: kotlin.String)
-    
+
     suspend fun `revokeToken`()
-    
+
     fun `setAuthEventListener`(`listener`: AuthEventListener?)
-    
+
     fun `updateSessionMetadata`(`metadata`: Map<kotlin.String, kotlin.String>)
-    
+
     fun `validateCredentials`(`username`: kotlin.String, `password`: kotlin.String)
-    
+
     fun `verifyMfaCode`(`code`: kotlin.String)
-    
+
     companion object
 }
 
@@ -7064,41 +7718,41 @@ open class AuthManager: Disposable, AutoCloseable, AuthManagerInterface {
         }
     }
 
-    
+
     @Throws(SdkException::class)override fun `changePassword`(`oldPassword`: kotlin.String, `newPassword`: kotlin.String)
-        = 
+        =
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_authmanager_change_password(
         it, FfiConverterString.lower(`oldPassword`),FfiConverterString.lower(`newPassword`),_status)
 }
     }
-    
-    
 
-    
+
+
+
     @Throws(SdkException::class)override fun `disableMfa`()
-        = 
+        =
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_authmanager_disable_mfa(
         it, _status)
 }
     }
-    
-    
 
-    
+
+
+
     @Throws(SdkException::class)override fun `enableMfa`(`method`: kotlin.String)
-        = 
+        =
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_authmanager_enable_mfa(
         it, FfiConverterString.lower(`method`),_status)
 }
     }
-    
-    
+
+
 
 
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -7150,7 +7804,7 @@ open class AuthManager: Disposable, AutoCloseable, AuthManagerInterface {
     }
     )
     }
-    
+
 
 
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -7182,7 +7836,7 @@ open class AuthManager: Disposable, AutoCloseable, AuthManagerInterface {
     }
     )
     }
-    
+
 
     override fun `getTokenExpiry`(): kotlin.ULong? {
             return FfiConverterOptionalULong.lift(
@@ -7194,7 +7848,7 @@ open class AuthManager: Disposable, AutoCloseable, AuthManagerInterface {
     }
     )
     }
-    
+
 
 
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -7256,7 +7910,7 @@ open class AuthManager: Disposable, AutoCloseable, AuthManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `login`(`username`: kotlin.String, `password`: kotlin.String) {
@@ -7278,7 +7932,7 @@ open class AuthManager: Disposable, AutoCloseable, AuthManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `loginWithToken`(`token`: kotlin.String) {
@@ -7300,7 +7954,7 @@ open class AuthManager: Disposable, AutoCloseable, AuthManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `logout`() {
@@ -7322,7 +7976,7 @@ open class AuthManager: Disposable, AutoCloseable, AuthManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `logoutAllDevices`() {
@@ -7344,7 +7998,7 @@ open class AuthManager: Disposable, AutoCloseable, AuthManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `refreshToken`() {
@@ -7366,19 +8020,19 @@ open class AuthManager: Disposable, AutoCloseable, AuthManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)override fun `resetPassword`(`email`: kotlin.String)
-        = 
+        =
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_authmanager_reset_password(
         it, FfiConverterString.lower(`email`),_status)
 }
     }
-    
-    
 
-    
+
+
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `revokeToken`() {
@@ -7401,55 +8055,55 @@ open class AuthManager: Disposable, AutoCloseable, AuthManagerInterface {
     }
 
     override fun `setAuthEventListener`(`listener`: AuthEventListener?)
-        = 
+        =
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_authmanager_set_auth_event_listener(
         it, FfiConverterOptionalTypeAuthEventListener.lower(`listener`),_status)
 }
     }
-    
-    
 
-    
+
+
+
     @Throws(SdkException::class)override fun `updateSessionMetadata`(`metadata`: Map<kotlin.String, kotlin.String>)
-        = 
+        =
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_authmanager_update_session_metadata(
         it, FfiConverterMapStringString.lower(`metadata`),_status)
 }
     }
-    
-    
 
-    
+
+
+
     @Throws(SdkException::class)override fun `validateCredentials`(`username`: kotlin.String, `password`: kotlin.String)
-        = 
+        =
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_authmanager_validate_credentials(
         it, FfiConverterString.lower(`username`),FfiConverterString.lower(`password`),_status)
 }
     }
-    
-    
 
-    
+
+
+
     @Throws(SdkException::class)override fun `verifyMfaCode`(`code`: kotlin.String)
-        = 
+        =
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_authmanager_verify_mfa_code(
         it, FfiConverterString.lower(`code`),_status)
 }
     }
-    
-    
 
-    
 
-    
+
+
+
+
     companion object {
 
     @Throws(SdkException::class)
@@ -7469,7 +8123,7 @@ open class AuthManager: Disposable, AutoCloseable, AuthManagerInterface {
 
 
     }
-    
+
 }
 
 /**
@@ -7600,15 +8254,15 @@ public object FfiConverterTypeAuthManager: FfiConverter<AuthManager, Pointer> {
 
 
 public interface ConnectionStateListener {
-    
+
     fun `onConnectionError`(`errorMessage`: kotlin.String)
-    
+
     fun `onNetworkQualityChanged`(`qualityScore`: kotlin.Double)
-    
+
     fun `onReconnectAttempt`(`attemptNumber`: kotlin.UInt, `maxAttempts`: kotlin.UInt)
-    
+
     fun `onStateChange`(`state`: ConnectionState)
-    
+
     companion object
 }
 
@@ -7694,55 +8348,55 @@ open class ConnectionStateListenerImpl: Disposable, AutoCloseable, ConnectionSta
     }
 
     override fun `onConnectionError`(`errorMessage`: kotlin.String)
-        = 
+        =
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_connectionstatelistener_on_connection_error(
         it, FfiConverterString.lower(`errorMessage`),_status)
 }
     }
-    
-    
+
+
 
     override fun `onNetworkQualityChanged`(`qualityScore`: kotlin.Double)
-        = 
+        =
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_connectionstatelistener_on_network_quality_changed(
         it, FfiConverterDouble.lower(`qualityScore`),_status)
 }
     }
-    
-    
+
+
 
     override fun `onReconnectAttempt`(`attemptNumber`: kotlin.UInt, `maxAttempts`: kotlin.UInt)
-        = 
+        =
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_connectionstatelistener_on_reconnect_attempt(
         it, FfiConverterUInt.lower(`attemptNumber`),FfiConverterUInt.lower(`maxAttempts`),_status)
 }
     }
-    
-    
+
+
 
     override fun `onStateChange`(`state`: ConnectionState)
-        = 
+        =
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_connectionstatelistener_on_state_change(
         it, FfiConverterTypeConnectionState.lower(`state`),_status)
 }
     }
-    
-    
 
-    
 
-    
-    
+
+
+
+
+
     companion object
-    
+
 }
 
 
@@ -7947,30 +8601,299 @@ public object FfiConverterTypeConnectionStateListener: FfiConverter<ConnectionSt
 //
 
 
+public interface EventListener {
+
+    fun `onEvent`(`eventJson`: kotlin.String)
+
+    companion object
+}
+
+open class EventListenerImpl: Disposable, AutoCloseable, EventListener {
+
+    constructor(pointer: Pointer) {
+        this.pointer = pointer
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(pointer))
+    }
+
+    /**
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    constructor(noPointer: NoPointer) {
+        this.pointer = null
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(pointer))
+    }
+
+    protected val pointer: Pointer?
+    protected val cleanable: UniffiCleaner.Cleanable
+
+    private val wasDestroyed = AtomicBoolean(false)
+    private val callCounter = AtomicLong(1)
+
+    override fun destroy() {
+        // Only allow a single call to this method.
+        // TODO: maybe we should log a warning if called more than once?
+        if (this.wasDestroyed.compareAndSet(false, true)) {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable.clean()
+            }
+        }
+    }
+
+    @Synchronized
+    override fun close() {
+        this.destroy()
+    }
+
+    internal inline fun <R> callWithPointer(block: (ptr: Pointer) -> R): R {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        do {
+            val c = this.callCounter.get()
+            if (c == 0L) {
+                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
+            }
+            if (c == Long.MAX_VALUE) {
+                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
+            }
+        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        // Now we can safely do the method call without the pointer being freed concurrently.
+        try {
+            return block(this.uniffiClonePointer())
+        } finally {
+            // This decrement always matches the increment we performed above.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable.clean()
+            }
+        }
+    }
+
+    // Use a static inner class instead of a closure so as not to accidentally
+    // capture `this` as part of the cleanable's action.
+    private class UniffiCleanAction(private val pointer: Pointer?) : Runnable {
+        override fun run() {
+            pointer?.let { ptr ->
+                uniffiRustCall { status ->
+                    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_free_eventlistener(ptr, status)
+                }
+            }
+        }
+    }
+
+    fun uniffiClonePointer(): Pointer {
+        return uniffiRustCall() { status ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_clone_eventlistener(pointer!!, status)
+        }
+    }
+
+    override fun `onEvent`(`eventJson`: kotlin.String)
+        =
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_eventlistener_on_event(
+        it, FfiConverterString.lower(`eventJson`),_status)
+}
+    }
+
+
+
+
+
+
+
+    companion object
+
+}
+
+
+// Put the implementation in an object so we don't pollute the top-level namespace
+internal object uniffiCallbackInterfaceEventListener {
+    internal object `onEvent`: UniffiCallbackInterfaceEventListenerMethod0 {
+        override fun callback(`uniffiHandle`: Long,`eventJson`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypeEventListener.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`onEvent`(
+                    FfiConverterString.lift(`eventJson`),
+                )
+            }
+            val writeReturn = { _: Unit -> Unit }
+            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
+        }
+    }
+
+    internal object uniffiFree: UniffiCallbackInterfaceFree {
+        override fun callback(handle: Long) {
+            FfiConverterTypeEventListener.handleMap.remove(handle)
+        }
+    }
+
+    internal var vtable = UniffiVTableCallbackInterfaceEventListener.UniffiByValue(
+        `onEvent`,
+        uniffiFree,
+    )
+
+    // Registers the foreign callback with the Rust side.
+    // This method is generated for each callback interface.
+    internal fun register(lib: UniffiLib) {
+        lib.uniffi_mp_sdk_ffi_fn_init_callback_vtable_eventlistener(vtable)
+    }
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeEventListener: FfiConverter<EventListener, Pointer> {
+    internal val handleMap = UniffiHandleMap<EventListener>()
+
+    override fun lower(value: EventListener): Pointer {
+        return Pointer(handleMap.insert(value))
+    }
+
+    override fun lift(value: Pointer): EventListener {
+        return EventListenerImpl(value)
+    }
+
+    override fun read(buf: ByteBuffer): EventListener {
+        // The Rust code always writes pointers as 8 bytes, and will
+        // fail to compile if they don't fit.
+        return lift(Pointer(buf.getLong()))
+    }
+
+    override fun allocationSize(value: EventListener) = 8UL
+
+    override fun write(value: EventListener, buf: ByteBuffer) {
+        // The Rust code always expects pointers written as 8 bytes,
+        // and will fail to compile if they don't fit.
+        buf.putLong(Pointer.nativeValue(lower(value)))
+    }
+}
+
+
+// This template implements a class for working with a Rust struct via a Pointer/Arc<T>
+// to the live Rust struct on the other side of the FFI.
+//
+// Each instance implements core operations for working with the Rust `Arc<T>` and the
+// Kotlin Pointer to work with the live Rust struct on the other side of the FFI.
+//
+// There's some subtlety here, because we have to be careful not to operate on a Rust
+// struct after it has been dropped, and because we must expose a public API for freeing
+// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
+//
+//   * Each instance holds an opaque pointer to the underlying Rust struct.
+//     Method calls need to read this pointer from the object's state and pass it in to
+//     the Rust FFI.
+//
+//   * When an instance is no longer needed, its pointer should be passed to a
+//     special destructor function provided by the Rust FFI, which will drop the
+//     underlying Rust struct.
+//
+//   * Given an instance, calling code is expected to call the special
+//     `destroy` method in order to free it after use, either by calling it explicitly
+//     or by using a higher-level helper like the `use` method. Failing to do so risks
+//     leaking the underlying Rust struct.
+//
+//   * We can't assume that calling code will do the right thing, and must be prepared
+//     to handle Kotlin method calls executing concurrently with or even after a call to
+//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
+//
+//   * We must never allow Rust code to operate on the underlying Rust struct after
+//     the destructor has been called, and must never call the destructor more than once.
+//     Doing so may trigger memory unsafety.
+//
+//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
+//     is implemented to call the destructor when the Kotlin object becomes unreachable.
+//     This is done in a background thread. This is not a panacea, and client code should be aware that
+//      1. the thread may starve if some there are objects that have poorly performing
+//     `drop` methods or do significant work in their `drop` methods.
+//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
+//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
+//
+// If we try to implement this with mutual exclusion on access to the pointer, there is the
+// possibility of a race between a method call and a concurrent call to `destroy`:
+//
+//    * Thread A starts a method call, reads the value of the pointer, but is interrupted
+//      before it can pass the pointer over the FFI to Rust.
+//    * Thread B calls `destroy` and frees the underlying Rust struct.
+//    * Thread A resumes, passing the already-read pointer value to Rust and triggering
+//      a use-after-free.
+//
+// One possible solution would be to use a `ReadWriteLock`, with each method call taking
+// a read lock (and thus allowed to run concurrently) and the special `destroy` method
+// taking a write lock (and thus blocking on live method calls). However, we aim not to
+// generate methods with any hidden blocking semantics, and a `destroy` method that might
+// block if called incorrectly seems to meet that bar.
+//
+// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
+// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
+// has been called. These are updated according to the following rules:
+//
+//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
+//      The initial value for the flag is false.
+//
+//    * At the start of each method call, we atomically check the counter.
+//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
+//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
+//
+//    * At the end of each method call, we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+//    * When `destroy` is called, we atomically flip the flag from false to true.
+//      If the flag was already true we silently fail.
+//      Otherwise we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
+// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
+//
+// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
+// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
+// of the underlying Rust code.
+//
+// This makes a cleaner a better alternative to _not_ calling `destroy()` as
+// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
+// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
+// thread may be starved, and the app will leak memory.
+//
+// In this case, `destroy`ing manually may be a better solution.
+//
+// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
+// with Rust peers are reclaimed:
+//
+// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
+// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
+// 3. The memory is reclaimed when the process terminates.
+//
+// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
+//
+
+
 public interface FileClientInterface {
-    
+
     suspend fun `abortChunkedUpload`(`uploadId`: kotlin.String)
-    
+
     fun `appId`(): kotlin.Long
-    
+
     suspend fun `calculateFileChecksum`(`fileData`: kotlin.ByteArray): kotlin.String
-    
+
     suspend fun `cancelOperation`(`operationId`: kotlin.String)
-    
+
     suspend fun `completeChunkedUpload`(`uploadId`: kotlin.String): kotlin.String
-    
+
     suspend fun `copyFile`(`fileId`: kotlin.String, `newFilename`: kotlin.String): kotlin.String
 
     suspend fun `deleteFile`(`fileId`: kotlin.String)
-    
+
     suspend fun `downloadRange`(`fileId`: kotlin.String, `startByte`: kotlin.ULong, `endByte`: kotlin.ULong, `progressListener`: ProgressListener?): kotlin.ByteArray
-    
+
     suspend fun `downloadWithProgress`(`fileId`: kotlin.String, `progressListener`: ProgressListener?): kotlin.ByteArray
-    
+
     fun `drainFileRuntimeDiagnostics`(): List<FileRuntimeDiagnostic>
-    
+
     fun `generateFileId`(`appId`: kotlin.Long, `userId`: kotlin.Long, `encryptType`: kotlin.Int, `contentType`: kotlin.Int, `bucket`: kotlin.String): kotlin.String
-    
+
     suspend fun `getActiveOperations`(): List<FileOperation>
 
     suspend fun `getFileInfo`(`fileId`: kotlin.String): FileInfo
@@ -7982,23 +8905,23 @@ public interface FileClientInterface {
     suspend fun `pauseOperation`(`operationId`: kotlin.String)
 
     suspend fun `resumeOperation`(`operationId`: kotlin.String)
-    
+
     fun `setAppId`(`appId`: kotlin.Long)
-    
+
     fun `setFileOperationListener`(`listener`: FileOperationListener?)
-    
+
     suspend fun `startChunkedUpload`(`filename`: kotlin.String, `totalSize`: kotlin.ULong, `metadata`: Map<kotlin.String, kotlin.String>?): kotlin.String
 
     suspend fun `updateFileMetadata`(`fileId`: kotlin.String, `metadata`: Map<kotlin.String, kotlin.String>)
 
     suspend fun `uploadChunk`(`uploadId`: kotlin.String, `chunkIndex`: kotlin.UInt, `chunkData`: kotlin.ByteArray, `progressListener`: ProgressListener?)
-    
+
     suspend fun `uploadFileWithMetadata`(`fileData`: kotlin.ByteArray, `filename`: kotlin.String, `metadata`: Map<kotlin.String, kotlin.String>?, `progressListener`: ProgressListener?): kotlin.String
-    
+
     suspend fun `uploadWithProgress`(`fileData`: kotlin.ByteArray, `filename`: kotlin.String, `progressListener`: ProgressListener?): kotlin.String
-    
+
     suspend fun `verifyFileIntegrity`(`fileId`: kotlin.String, `expectedChecksum`: kotlin.String)
-    
+
     companion object
 }
 
@@ -8090,7 +9013,7 @@ open class FileClient: Disposable, AutoCloseable, FileClientInterface {
         }
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `abortChunkedUpload`(`uploadId`: kotlin.String) {
@@ -8122,9 +9045,9 @@ open class FileClient: Disposable, AutoCloseable, FileClientInterface {
     }
     )
     }
-    
 
-    
+
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `calculateFileChecksum`(`fileData`: kotlin.ByteArray) : kotlin.String {
@@ -8145,7 +9068,7 @@ open class FileClient: Disposable, AutoCloseable, FileClientInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `cancelOperation`(`operationId`: kotlin.String) {
@@ -8167,7 +9090,7 @@ open class FileClient: Disposable, AutoCloseable, FileClientInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `completeChunkedUpload`(`uploadId`: kotlin.String) : kotlin.String {
@@ -8188,7 +9111,7 @@ open class FileClient: Disposable, AutoCloseable, FileClientInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `copyFile`(`fileId`: kotlin.String, `newFilename`: kotlin.String) : kotlin.String {
@@ -8231,7 +9154,7 @@ open class FileClient: Disposable, AutoCloseable, FileClientInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `downloadRange`(`fileId`: kotlin.String, `startByte`: kotlin.ULong, `endByte`: kotlin.ULong, `progressListener`: ProgressListener?) : kotlin.ByteArray {
@@ -8252,7 +9175,7 @@ open class FileClient: Disposable, AutoCloseable, FileClientInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `downloadWithProgress`(`fileId`: kotlin.String, `progressListener`: ProgressListener?) : kotlin.ByteArray {
@@ -8273,7 +9196,7 @@ open class FileClient: Disposable, AutoCloseable, FileClientInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)override fun `drainFileRuntimeDiagnostics`(): List<FileRuntimeDiagnostic> {
             return FfiConverterSequenceTypeFileRuntimeDiagnostic.lift(
     callWithPointer {
@@ -8284,9 +9207,9 @@ open class FileClient: Disposable, AutoCloseable, FileClientInterface {
     }
     )
     }
-    
 
-    
+
+
     @Throws(SdkException::class)override fun `generateFileId`(`appId`: kotlin.Long, `userId`: kotlin.Long, `encryptType`: kotlin.Int, `contentType`: kotlin.Int, `bucket`: kotlin.String): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -8297,7 +9220,7 @@ open class FileClient: Disposable, AutoCloseable, FileClientInterface {
     }
     )
     }
-    
+
 
 
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -8426,30 +9349,30 @@ open class FileClient: Disposable, AutoCloseable, FileClientInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)override fun `setAppId`(`appId`: kotlin.Long)
-        = 
+        =
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_fileclient_set_app_id(
         it, FfiConverterLong.lower(`appId`),_status)
 }
     }
-    
-    
+
+
 
     override fun `setFileOperationListener`(`listener`: FileOperationListener?)
-        = 
+        =
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_fileclient_set_file_operation_listener(
         it, FfiConverterOptionalTypeFileOperationListener.lower(`listener`),_status)
 }
     }
-    
-    
 
-    
+
+
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `startChunkedUpload`(`filename`: kotlin.String, `totalSize`: kotlin.ULong, `metadata`: Map<kotlin.String, kotlin.String>?) : kotlin.String {
@@ -8514,7 +9437,7 @@ open class FileClient: Disposable, AutoCloseable, FileClientInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `uploadFileWithMetadata`(`fileData`: kotlin.ByteArray, `filename`: kotlin.String, `metadata`: Map<kotlin.String, kotlin.String>?, `progressListener`: ProgressListener?) : kotlin.String {
@@ -8535,7 +9458,7 @@ open class FileClient: Disposable, AutoCloseable, FileClientInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `uploadWithProgress`(`fileData`: kotlin.ByteArray, `filename`: kotlin.String, `progressListener`: ProgressListener?) : kotlin.String {
@@ -8556,7 +9479,7 @@ open class FileClient: Disposable, AutoCloseable, FileClientInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `verifyFileIntegrity`(`fileId`: kotlin.String, `expectedChecksum`: kotlin.String) {
@@ -8578,12 +9501,12 @@ open class FileClient: Disposable, AutoCloseable, FileClientInterface {
     )
     }
 
-    
 
-    
-    
+
+
+
     companion object
-    
+
 }
 
 /**
@@ -8714,213 +9637,213 @@ public object FfiConverterTypeFileClient: FfiConverter<FileClient, Pointer> {
 
 
 public interface FileManagerInterface {
-    
+
     suspend fun `applyCacheCleanupPolicy`(): kotlin.ULong
-    
+
     suspend fun `cancelFileResourceTask`(`taskId`: kotlin.String)
-    
+
     suspend fun `cancelMediaTask`(`taskId`: kotlin.String)
-    
+
     suspend fun `cancelTransfer`(`taskId`: kotlin.String)
-    
+
     suspend fun `clearCache`()
-    
+
     suspend fun `clearCacheForFile`(`fileId`: kotlin.String)
-    
+
     suspend fun `compressCachedImage`(`fileId`: kotlin.String, `quality`: kotlin.UByte): kotlin.String
-    
+
     suspend fun `cropCachedImage`(`fileId`: kotlin.String, `targetWidth`: kotlin.UInt, `targetHeight`: kotlin.UInt): kotlin.String
-    
+
     suspend fun `decodeCachedWebmFirstFramePng`(`fileId`: kotlin.String): kotlin.String
-    
+
     suspend fun `decodeCachedWebmFrameSequenceJson`(`fileId`: kotlin.String, `maxFrames`: kotlin.UInt, `fallbackFrameIntervalMs`: kotlin.UInt): kotlin.String
-    
+
     suspend fun `decodeCachedWebmRgbaFrameSequenceJson`(`fileId`: kotlin.String, `maxFrames`: kotlin.UInt, `fallbackFrameIntervalMs`: kotlin.UInt): kotlin.String
-    
+
     suspend fun `deleteMultipleFiles`(`fileIds`: List<kotlin.String>)
-    
+
     suspend fun `downloadFile`(`fileId`: kotlin.String, `progressListener`: ProgressListener?): kotlin.ByteArray
-    
+
     suspend fun `downloadFileChunkedToPath`(`fileId`: kotlin.String, `localPath`: kotlin.String, `chunkSize`: kotlin.ULong, `progressListener`: ProgressListener?)
-    
+
     suspend fun `downloadFileToPath`(`fileId`: kotlin.String, `localPath`: kotlin.String, `progressListener`: ProgressListener?): kotlin.ByteArray
-    
+
     suspend fun `downloadMultipleFiles`(`fileIds`: List<kotlin.String>, `progressListener`: ProgressListener?): List<kotlin.ByteArray>
-    
+
     fun `drainFileRuntimeDiagnostics`(): List<FileRuntimeDiagnostic>
-    
+
     suspend fun `enqueueDownloadFile`(`fileId`: kotlin.String): FileTransferTask
-    
+
     suspend fun `enqueueDownloadFileToPath`(`fileId`: kotlin.String, `localPath`: kotlin.String): FileTransferTask
-    
+
     suspend fun `enqueueGetOrPrepareFileToPathJson`(`fileId`: kotlin.String, `localPath`: kotlin.String, `optionsJson`: kotlin.String?): kotlin.String
-    
+
     suspend fun `enqueueGetOrPrepareMediaJson`(`fileId`: kotlin.String, `optionsJson`: kotlin.String?): kotlin.String
-    
+
     suspend fun `enqueueMediaCompositionJson`(`requestJson`: kotlin.String): MediaTask
-    
+
     suspend fun `enqueueMediaCompositionJsonWithProgress`(`requestJson`: kotlin.String, `progressListener`: ProgressListener?): MediaTask
-    
+
     suspend fun `enqueueMediaTaskJson`(`requestJson`: kotlin.String): MediaTask
-    
+
     suspend fun `enqueueMediaTaskJsonWithProgress`(`requestJson`: kotlin.String, `progressListener`: ProgressListener?): MediaTask
-    
+
     suspend fun `enqueuePrepareAndUploadFileFromBytesJson`(`fileData`: kotlin.ByteArray, `filename`: kotlin.String, `mimeType`: kotlin.String?, `uploadOptionsJson`: kotlin.String?): kotlin.String
-    
+
     suspend fun `enqueuePrepareAndUploadFileFromPathJson`(`localPath`: kotlin.String, `mimeType`: kotlin.String?, `uploadOptionsJson`: kotlin.String?): kotlin.String
-    
+
     suspend fun `enqueuePrepareAndUploadVideoExtractingCoverJson`(`videoLocalFileId`: kotlin.String, `optionsJson`: kotlin.String?): kotlin.String
-    
+
     suspend fun `enqueuePrepareAndUploadVideoWithCoverJson`(`videoLocalFileId`: kotlin.String, `coverLocalFileId`: kotlin.String, `optionsJson`: kotlin.String?): kotlin.String
-    
+
     suspend fun `enqueueUploadCachedFileJson`(`localFileId`: kotlin.String, `optionsJson`: kotlin.String?): kotlin.String
-    
+
     suspend fun `enqueueUploadFile`(`fileData`: kotlin.ByteArray, `filename`: kotlin.String): FileTransferTask
-    
+
     fun `ffmpegProbeJson`(): kotlin.String
-    
+
     fun `getCacheLimit`(): kotlin.ULong
-    
+
     suspend fun `getCacheSize`(): kotlin.ULong
-    
+
     suspend fun `getCacheStatsReportJson`(): kotlin.String
-    
+
     suspend fun `getCachedFiles`(): List<FileInfo>
-    
+
     fun `getChunkSize`(): kotlin.UInt
-    
+
     suspend fun `getFileResourceTaskJson`(`taskId`: kotlin.String): kotlin.String
-    
+
     suspend fun `getFileResourceTaskRequestJson`(`taskId`: kotlin.String): kotlin.String?
-    
+
     suspend fun `getFileSendRecord`(`recordId`: kotlin.String): FileSendRecord
-    
+
     fun `getMaxConcurrentOperations`(): kotlin.UInt
-    
+
     suspend fun `getMediaTaskJson`(`taskId`: kotlin.String): kotlin.String
-    
+
     suspend fun `getNetworkStats`(): NetworkStats
-    
+
     suspend fun `getOrDownloadCachedFileJson`(`fileId`: kotlin.String, `optionsJson`: kotlin.String?, `progressListener`: ProgressListener?): kotlin.String
-    
+
     suspend fun `getOrDownloadCachedVariantJson`(`fileId`: kotlin.String, `variantJson`: kotlin.String, `optionsJson`: kotlin.String?, `progressListener`: ProgressListener?): kotlin.String
-    
+
     suspend fun `getOrPrepareFileJson`(`fileId`: kotlin.String, `optionsJson`: kotlin.String?, `progressListener`: ProgressListener?): kotlin.String
-    
+
     suspend fun `getOrPrepareMediaJson`(`fileId`: kotlin.String, `optionsJson`: kotlin.String?, `progressListener`: ProgressListener?): kotlin.String
-    
+
     suspend fun `getResumableOperations`(): List<FileOperation>
-    
+
     suspend fun `getStorageStats`(): StorageStats
-    
+
     suspend fun `getTransferTask`(`taskId`: kotlin.String): FileTransferTask
-    
+
     suspend fun `importLocalMediaFile`(`localPath`: kotlin.String, `fileIdHint`: kotlin.String?): kotlin.String
-    
+
     suspend fun `isFileSynced`(`fileId`: kotlin.String): kotlin.Boolean
-    
+
     suspend fun `listFileResourceTasksJson`(): kotlin.String
-    
+
     suspend fun `listFileSendRecords`(`fileId`: kotlin.String?, `status`: kotlin.String?): List<FileSendRecord>
-    
+
     suspend fun `listMediaTasksJson`(`status`: kotlin.String?): kotlin.String
-    
+
     suspend fun `listTransferTasks`(`kind`: FileTransferKind?, `status`: FileTransferStatus?): List<FileTransferTask>
-    
+
     fun `mediaCompositionCapabilitiesJson`(): kotlin.String
-    
+
     suspend fun `optimizeCache`()
-    
+
     suspend fun `pauseAllDownloads`()
-    
+
     suspend fun `pauseAllUploads`()
-    
+
     suspend fun `pauseFileResourceTask`(`taskId`: kotlin.String)
-    
+
     suspend fun `pauseTransfer`(`taskId`: kotlin.String)
-    
+
     suspend fun `prepareAndUploadFileFromBytesJson`(`fileData`: kotlin.ByteArray, `filename`: kotlin.String, `mimeType`: kotlin.String?, `uploadOptionsJson`: kotlin.String?, `progressListener`: ProgressListener?): kotlin.String
-    
+
     suspend fun `prepareAndUploadFileFromPathJson`(`localPath`: kotlin.String, `mimeType`: kotlin.String?, `uploadOptionsJson`: kotlin.String?, `progressListener`: ProgressListener?): kotlin.String
-    
+
     suspend fun `prepareAndUploadVideoExtractingCoverJson`(`videoLocalFileId`: kotlin.String, `optionsJson`: kotlin.String?, `progressListener`: ProgressListener?): kotlin.String
-    
+
     suspend fun `prepareAndUploadVideoWithCoverJson`(`videoLocalFileId`: kotlin.String, `coverLocalFileId`: kotlin.String, `optionsJson`: kotlin.String?, `progressListener`: ProgressListener?): kotlin.String
-    
+
     suspend fun `prepareLocalFileFromBytesJson`(`fileData`: kotlin.ByteArray, `filename`: kotlin.String, `mimeType`: kotlin.String?): kotlin.String
-    
+
     suspend fun `prepareLocalFileFromPathJson`(`localPath`: kotlin.String, `mimeType`: kotlin.String?): kotlin.String
-    
+
     suspend fun `probeCachedFileJson`(`fileId`: kotlin.String, `variantJson`: kotlin.String?): kotlin.String
-    
+
     suspend fun `probeCachedMediaJson`(`fileId`: kotlin.String): kotlin.String
-    
+
     suspend fun `reconcileCacheIndexJson`(): kotlin.String
-    
+
     suspend fun `recordFileSend`(`fileId`: kotlin.String, `recipient`: kotlin.String, `caption`: kotlin.String?, `messageId`: kotlin.String?, `transferTaskId`: kotlin.String?): FileSendRecord
-    
+
     suspend fun `releaseUsableFile`(`handleId`: kotlin.String)
-    
+
     suspend fun `removeCachedFileFamily`(`fileId`: kotlin.String)
-    
+
     suspend fun `removeCachedVariantJson`(`fileId`: kotlin.String, `variantJson`: kotlin.String)
-    
+
     suspend fun `removeFileResourceTask`(`taskId`: kotlin.String)
-    
+
     suspend fun `removeFileSendRecord`(`recordId`: kotlin.String)
-    
+
     suspend fun `removeFileSendRecordsForFile`(`fileId`: kotlin.String): kotlin.ULong
-    
+
     suspend fun `removeTransfer`(`taskId`: kotlin.String)
-    
+
     suspend fun `resumeAllDownloads`()
-    
+
     suspend fun `resumeAllUploads`()
-    
+
     suspend fun `resumeDownload`(`downloadId`: kotlin.String, `progressListener`: ProgressListener?)
-    
+
     suspend fun `resumeFileResourceTask`(`taskId`: kotlin.String)
-    
+
     suspend fun `resumeTransfer`(`taskId`: kotlin.String)
-    
+
     suspend fun `resumeUpload`(`uploadId`: kotlin.String, `progressListener`: ProgressListener?)
-    
+
     suspend fun `retryTransfer`(`taskId`: kotlin.String)
-    
+
     suspend fun `searchCachedFilesJson`(`keyword`: kotlin.String?, `bucket`: kotlin.String?, `domain`: kotlin.String?, `sceneKey`: kotlin.String?, `mimePrefix`: kotlin.String?, `limit`: kotlin.UInt): kotlin.String
-    
+
     suspend fun `setCacheCleanupPolicy`(`maxSizeBytes`: kotlin.ULong, `targetSizeBytes`: kotlin.ULong, `strategy`: kotlin.Int, `keepRecentFiles`: kotlin.UInt)
-    
+
     fun `setCacheLimit`(`limit`: kotlin.ULong)
-    
+
     fun `setChunkSize`(`chunkSize`: kotlin.UInt)
-    
+
     suspend fun `setDownloadConcurrency`(`maxDownloads`: kotlin.UInt)
-    
+
     fun `setFileOperationListener`(`listener`: FileOperationListener?)
-    
+
     fun `setMaxConcurrentOperations`(`maxOperations`: kotlin.UInt)
-    
+
     suspend fun `setPlatformMediaCompositionProcessor`(`processor`: PlatformMediaCompositionProcessor?)
-    
+
     suspend fun `setPlatformMediaProcessor`(`processor`: PlatformMediaProcessor?)
-    
+
     suspend fun `setUploadConcurrency`(`maxUploads`: kotlin.UInt)
-    
+
     suspend fun `syncFile`(`fileId`: kotlin.String)
-    
+
     suspend fun `syncWithServer`()
-    
+
     suspend fun `updateFileSendRecordStatus`(`recordId`: kotlin.String, `status`: kotlin.String, `messageId`: kotlin.String?, `errorMessage`: kotlin.String?): FileSendRecord
-    
+
     suspend fun `uploadCachedFileJson`(`localFileId`: kotlin.String, `optionsJson`: kotlin.String?, `progressListener`: ProgressListener?): kotlin.String
-    
+
     suspend fun `uploadLargeFile`(`fileData`: kotlin.ByteArray, `filename`: kotlin.String, `progressListener`: ProgressListener?): kotlin.String
-    
+
     suspend fun `uploadLargeFileWithOptions`(`fileData`: kotlin.ByteArray, `filename`: kotlin.String, `metadata`: Map<kotlin.String, kotlin.String>?, `enableCompression`: kotlin.Boolean, `enableEncryption`: kotlin.Boolean, `progressListener`: ProgressListener?): kotlin.String
-    
+
     suspend fun `uploadMultipleFiles`(`filesData`: List<kotlin.ByteArray>, `filenames`: List<kotlin.String>, `progressListener`: ProgressListener?): List<kotlin.String>
-    
+
     companion object
 }
 
@@ -9005,7 +9928,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
         }
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `applyCacheCleanupPolicy`() : kotlin.ULong {
@@ -9026,7 +9949,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `cancelFileResourceTask`(`taskId`: kotlin.String) {
@@ -9048,7 +9971,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `cancelMediaTask`(`taskId`: kotlin.String) {
@@ -9070,7 +9993,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `cancelTransfer`(`taskId`: kotlin.String) {
@@ -9092,7 +10015,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `clearCache`() {
         return uniffiRustCallAsync(
@@ -9113,7 +10036,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `clearCacheForFile`(`fileId`: kotlin.String) {
         return uniffiRustCallAsync(
@@ -9134,7 +10057,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `compressCachedImage`(`fileId`: kotlin.String, `quality`: kotlin.UByte) : kotlin.String {
@@ -9155,7 +10078,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `cropCachedImage`(`fileId`: kotlin.String, `targetWidth`: kotlin.UInt, `targetHeight`: kotlin.UInt) : kotlin.String {
@@ -9176,7 +10099,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `decodeCachedWebmFirstFramePng`(`fileId`: kotlin.String) : kotlin.String {
@@ -9197,7 +10120,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `decodeCachedWebmFrameSequenceJson`(`fileId`: kotlin.String, `maxFrames`: kotlin.UInt, `fallbackFrameIntervalMs`: kotlin.UInt) : kotlin.String {
@@ -9218,7 +10141,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `decodeCachedWebmRgbaFrameSequenceJson`(`fileId`: kotlin.String, `maxFrames`: kotlin.UInt, `fallbackFrameIntervalMs`: kotlin.UInt) : kotlin.String {
@@ -9239,7 +10162,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `deleteMultipleFiles`(`fileIds`: List<kotlin.String>) {
@@ -9261,7 +10184,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `downloadFile`(`fileId`: kotlin.String, `progressListener`: ProgressListener?) : kotlin.ByteArray {
@@ -9282,7 +10205,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `downloadFileChunkedToPath`(`fileId`: kotlin.String, `localPath`: kotlin.String, `chunkSize`: kotlin.ULong, `progressListener`: ProgressListener?) {
@@ -9304,7 +10227,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `downloadFileToPath`(`fileId`: kotlin.String, `localPath`: kotlin.String, `progressListener`: ProgressListener?) : kotlin.ByteArray {
@@ -9325,7 +10248,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `downloadMultipleFiles`(`fileIds`: List<kotlin.String>, `progressListener`: ProgressListener?) : List<kotlin.ByteArray> {
@@ -9346,7 +10269,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)override fun `drainFileRuntimeDiagnostics`(): List<FileRuntimeDiagnostic> {
             return FfiConverterSequenceTypeFileRuntimeDiagnostic.lift(
     callWithPointer {
@@ -9357,9 +10280,9 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
     )
     }
-    
 
-    
+
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `enqueueDownloadFile`(`fileId`: kotlin.String) : FileTransferTask {
@@ -9380,7 +10303,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `enqueueDownloadFileToPath`(`fileId`: kotlin.String, `localPath`: kotlin.String) : FileTransferTask {
@@ -9401,7 +10324,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `enqueueGetOrPrepareFileToPathJson`(`fileId`: kotlin.String, `localPath`: kotlin.String, `optionsJson`: kotlin.String?) : kotlin.String {
@@ -9422,7 +10345,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `enqueueGetOrPrepareMediaJson`(`fileId`: kotlin.String, `optionsJson`: kotlin.String?) : kotlin.String {
@@ -9443,7 +10366,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `enqueueMediaCompositionJson`(`requestJson`: kotlin.String) : MediaTask {
@@ -9464,7 +10387,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `enqueueMediaCompositionJsonWithProgress`(`requestJson`: kotlin.String, `progressListener`: ProgressListener?) : MediaTask {
@@ -9485,7 +10408,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `enqueueMediaTaskJson`(`requestJson`: kotlin.String) : MediaTask {
@@ -9506,7 +10429,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `enqueueMediaTaskJsonWithProgress`(`requestJson`: kotlin.String, `progressListener`: ProgressListener?) : MediaTask {
@@ -9527,7 +10450,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `enqueuePrepareAndUploadFileFromBytesJson`(`fileData`: kotlin.ByteArray, `filename`: kotlin.String, `mimeType`: kotlin.String?, `uploadOptionsJson`: kotlin.String?) : kotlin.String {
@@ -9548,7 +10471,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `enqueuePrepareAndUploadFileFromPathJson`(`localPath`: kotlin.String, `mimeType`: kotlin.String?, `uploadOptionsJson`: kotlin.String?) : kotlin.String {
@@ -9569,7 +10492,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `enqueuePrepareAndUploadVideoExtractingCoverJson`(`videoLocalFileId`: kotlin.String, `optionsJson`: kotlin.String?) : kotlin.String {
@@ -9590,7 +10513,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `enqueuePrepareAndUploadVideoWithCoverJson`(`videoLocalFileId`: kotlin.String, `coverLocalFileId`: kotlin.String, `optionsJson`: kotlin.String?) : kotlin.String {
@@ -9611,7 +10534,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `enqueueUploadCachedFileJson`(`localFileId`: kotlin.String, `optionsJson`: kotlin.String?) : kotlin.String {
@@ -9632,7 +10555,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `enqueueUploadFile`(`fileData`: kotlin.ByteArray, `filename`: kotlin.String) : FileTransferTask {
@@ -9663,7 +10586,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
     )
     }
-    
+
 
     override fun `getCacheLimit`(): kotlin.ULong {
             return FfiConverterULong.lift(
@@ -9675,7 +10598,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
     )
     }
-    
+
 
 
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -9697,7 +10620,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `getCacheStatsReportJson`() : kotlin.String {
@@ -9748,9 +10671,9 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
     )
     }
-    
 
-    
+
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `getFileResourceTaskJson`(`taskId`: kotlin.String) : kotlin.String {
@@ -9771,7 +10694,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `getFileResourceTaskRequestJson`(`taskId`: kotlin.String) : kotlin.String? {
@@ -9792,7 +10715,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `getFileSendRecord`(`recordId`: kotlin.String) : FileSendRecord {
@@ -9823,9 +10746,9 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
     )
     }
-    
 
-    
+
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `getMediaTaskJson`(`taskId`: kotlin.String) : kotlin.String {
@@ -9846,7 +10769,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `getNetworkStats`() : NetworkStats {
         return uniffiRustCallAsync(
@@ -9866,7 +10789,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `getOrDownloadCachedFileJson`(`fileId`: kotlin.String, `optionsJson`: kotlin.String?, `progressListener`: ProgressListener?) : kotlin.String {
@@ -9887,7 +10810,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `getOrDownloadCachedVariantJson`(`fileId`: kotlin.String, `variantJson`: kotlin.String, `optionsJson`: kotlin.String?, `progressListener`: ProgressListener?) : kotlin.String {
@@ -9908,7 +10831,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `getOrPrepareFileJson`(`fileId`: kotlin.String, `optionsJson`: kotlin.String?, `progressListener`: ProgressListener?) : kotlin.String {
@@ -9929,7 +10852,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `getOrPrepareMediaJson`(`fileId`: kotlin.String, `optionsJson`: kotlin.String?, `progressListener`: ProgressListener?) : kotlin.String {
@@ -9990,7 +10913,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `getTransferTask`(`taskId`: kotlin.String) : FileTransferTask {
@@ -10011,7 +10934,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `importLocalMediaFile`(`localPath`: kotlin.String, `fileIdHint`: kotlin.String?) : kotlin.String {
@@ -10052,7 +10975,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `listFileResourceTasksJson`() : kotlin.String {
@@ -10073,7 +10996,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `listFileSendRecords`(`fileId`: kotlin.String?, `status`: kotlin.String?) : List<FileSendRecord> {
@@ -10094,7 +11017,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `listMediaTasksJson`(`status`: kotlin.String?) : kotlin.String {
@@ -10145,9 +11068,9 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
     )
     }
-    
 
-    
+
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `optimizeCache`() {
@@ -10169,7 +11092,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `pauseAllDownloads`() {
@@ -10191,7 +11114,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `pauseAllUploads`() {
@@ -10213,7 +11136,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `pauseFileResourceTask`(`taskId`: kotlin.String) {
@@ -10235,7 +11158,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `pauseTransfer`(`taskId`: kotlin.String) {
@@ -10257,7 +11180,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `prepareAndUploadFileFromBytesJson`(`fileData`: kotlin.ByteArray, `filename`: kotlin.String, `mimeType`: kotlin.String?, `uploadOptionsJson`: kotlin.String?, `progressListener`: ProgressListener?) : kotlin.String {
@@ -10278,7 +11201,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `prepareAndUploadFileFromPathJson`(`localPath`: kotlin.String, `mimeType`: kotlin.String?, `uploadOptionsJson`: kotlin.String?, `progressListener`: ProgressListener?) : kotlin.String {
@@ -10299,7 +11222,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `prepareAndUploadVideoExtractingCoverJson`(`videoLocalFileId`: kotlin.String, `optionsJson`: kotlin.String?, `progressListener`: ProgressListener?) : kotlin.String {
@@ -10320,7 +11243,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `prepareAndUploadVideoWithCoverJson`(`videoLocalFileId`: kotlin.String, `coverLocalFileId`: kotlin.String, `optionsJson`: kotlin.String?, `progressListener`: ProgressListener?) : kotlin.String {
@@ -10341,7 +11264,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `prepareLocalFileFromBytesJson`(`fileData`: kotlin.ByteArray, `filename`: kotlin.String, `mimeType`: kotlin.String?) : kotlin.String {
@@ -10362,7 +11285,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `prepareLocalFileFromPathJson`(`localPath`: kotlin.String, `mimeType`: kotlin.String?) : kotlin.String {
@@ -10383,7 +11306,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `probeCachedFileJson`(`fileId`: kotlin.String, `variantJson`: kotlin.String?) : kotlin.String {
@@ -10404,7 +11327,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `probeCachedMediaJson`(`fileId`: kotlin.String) : kotlin.String {
@@ -10425,7 +11348,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `reconcileCacheIndexJson`() : kotlin.String {
@@ -10446,7 +11369,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `recordFileSend`(`fileId`: kotlin.String, `recipient`: kotlin.String, `caption`: kotlin.String?, `messageId`: kotlin.String?, `transferTaskId`: kotlin.String?) : FileSendRecord {
@@ -10467,7 +11390,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `releaseUsableFile`(`handleId`: kotlin.String) {
@@ -10489,7 +11412,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `removeCachedFileFamily`(`fileId`: kotlin.String) {
@@ -10511,7 +11434,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `removeCachedVariantJson`(`fileId`: kotlin.String, `variantJson`: kotlin.String) {
@@ -10533,7 +11456,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `removeFileResourceTask`(`taskId`: kotlin.String) {
@@ -10555,7 +11478,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `removeFileSendRecord`(`recordId`: kotlin.String) {
@@ -10577,7 +11500,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `removeFileSendRecordsForFile`(`fileId`: kotlin.String) : kotlin.ULong {
@@ -10598,7 +11521,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `removeTransfer`(`taskId`: kotlin.String) {
@@ -10620,7 +11543,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `resumeAllDownloads`() {
@@ -10642,7 +11565,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `resumeAllUploads`() {
@@ -10664,7 +11587,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `resumeDownload`(`downloadId`: kotlin.String, `progressListener`: ProgressListener?) {
@@ -10686,7 +11609,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `resumeFileResourceTask`(`taskId`: kotlin.String) {
@@ -10708,7 +11631,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `resumeTransfer`(`taskId`: kotlin.String) {
@@ -10730,7 +11653,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `resumeUpload`(`uploadId`: kotlin.String, `progressListener`: ProgressListener?) {
@@ -10752,7 +11675,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `retryTransfer`(`taskId`: kotlin.String) {
@@ -10774,7 +11697,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `searchCachedFilesJson`(`keyword`: kotlin.String?, `bucket`: kotlin.String?, `domain`: kotlin.String?, `sceneKey`: kotlin.String?, `mimePrefix`: kotlin.String?, `limit`: kotlin.UInt) : kotlin.String {
@@ -10795,7 +11718,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `setCacheCleanupPolicy`(`maxSizeBytes`: kotlin.ULong, `targetSizeBytes`: kotlin.ULong, `strategy`: kotlin.Int, `keepRecentFiles`: kotlin.UInt) {
@@ -10818,28 +11741,28 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
 
     override fun `setCacheLimit`(`limit`: kotlin.ULong)
-        = 
+        =
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_set_cache_limit(
         it, FfiConverterULong.lower(`limit`),_status)
 }
     }
-    
-    
+
+
 
     override fun `setChunkSize`(`chunkSize`: kotlin.UInt)
-        = 
+        =
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_set_chunk_size(
         it, FfiConverterUInt.lower(`chunkSize`),_status)
 }
     }
-    
-    
 
-    
+
+
+
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `setDownloadConcurrency`(`maxDownloads`: kotlin.UInt) {
         return uniffiRustCallAsync(
@@ -10861,28 +11784,28 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     }
 
     override fun `setFileOperationListener`(`listener`: FileOperationListener?)
-        = 
+        =
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_set_file_operation_listener(
         it, FfiConverterOptionalTypeFileOperationListener.lower(`listener`),_status)
 }
     }
-    
-    
+
+
 
     override fun `setMaxConcurrentOperations`(`maxOperations`: kotlin.UInt)
-        = 
+        =
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_filemanager_set_max_concurrent_operations(
         it, FfiConverterUInt.lower(`maxOperations`),_status)
 }
     }
-    
-    
 
-    
+
+
+
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `setPlatformMediaCompositionProcessor`(`processor`: PlatformMediaCompositionProcessor?) {
         return uniffiRustCallAsync(
@@ -10903,7 +11826,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `setPlatformMediaProcessor`(`processor`: PlatformMediaProcessor?) {
         return uniffiRustCallAsync(
@@ -10924,7 +11847,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `setUploadConcurrency`(`maxUploads`: kotlin.UInt) {
         return uniffiRustCallAsync(
@@ -10945,7 +11868,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `syncFile`(`fileId`: kotlin.String) {
@@ -10967,7 +11890,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `syncWithServer`() {
@@ -10989,7 +11912,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `updateFileSendRecordStatus`(`recordId`: kotlin.String, `status`: kotlin.String, `messageId`: kotlin.String?, `errorMessage`: kotlin.String?) : FileSendRecord {
@@ -11010,7 +11933,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `uploadCachedFileJson`(`localFileId`: kotlin.String, `optionsJson`: kotlin.String?, `progressListener`: ProgressListener?) : kotlin.String {
@@ -11031,7 +11954,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `uploadLargeFile`(`fileData`: kotlin.ByteArray, `filename`: kotlin.String, `progressListener`: ProgressListener?) : kotlin.String {
@@ -11052,7 +11975,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `uploadLargeFileWithOptions`(`fileData`: kotlin.ByteArray, `filename`: kotlin.String, `metadata`: Map<kotlin.String, kotlin.String>?, `enableCompression`: kotlin.Boolean, `enableEncryption`: kotlin.Boolean, `progressListener`: ProgressListener?) : kotlin.String {
@@ -11073,7 +11996,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `uploadMultipleFiles`(`filesData`: List<kotlin.ByteArray>, `filenames`: List<kotlin.String>, `progressListener`: ProgressListener?) : List<kotlin.String> {
@@ -11094,9 +12017,9 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
     )
     }
 
-    
 
-    
+
+
     companion object {
 
     @Throws(SdkException::class)
@@ -11116,7 +12039,7 @@ open class FileManager: Disposable, AutoCloseable, FileManagerInterface {
 
 
     }
-    
+
 }
 
 /**
@@ -11247,17 +12170,17 @@ public object FfiConverterTypeFileManager: FfiConverter<FileManager, Pointer> {
 
 
 public interface FileOperationListener {
-    
+
     fun `onOperationCancelled`(`operation`: FileOperation)
-    
+
     fun `onOperationCompleted`(`operation`: FileOperation)
-    
+
     fun `onOperationFailed`(`operation`: FileOperation, `errorMessage`: kotlin.String)
-    
+
     fun `onOperationProgress`(`operation`: FileOperation)
-    
+
     fun `onOperationStarted`(`operation`: FileOperation)
-    
+
     companion object
 }
 
@@ -11343,66 +12266,66 @@ open class FileOperationListenerImpl: Disposable, AutoCloseable, FileOperationLi
     }
 
     override fun `onOperationCancelled`(`operation`: FileOperation)
-        = 
+        =
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_fileoperationlistener_on_operation_cancelled(
         it, FfiConverterTypeFileOperation.lower(`operation`),_status)
 }
     }
-    
-    
+
+
 
     override fun `onOperationCompleted`(`operation`: FileOperation)
-        = 
+        =
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_fileoperationlistener_on_operation_completed(
         it, FfiConverterTypeFileOperation.lower(`operation`),_status)
 }
     }
-    
-    
+
+
 
     override fun `onOperationFailed`(`operation`: FileOperation, `errorMessage`: kotlin.String)
-        = 
+        =
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_fileoperationlistener_on_operation_failed(
         it, FfiConverterTypeFileOperation.lower(`operation`),FfiConverterString.lower(`errorMessage`),_status)
 }
     }
-    
-    
+
+
 
     override fun `onOperationProgress`(`operation`: FileOperation)
-        = 
+        =
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_fileoperationlistener_on_operation_progress(
         it, FfiConverterTypeFileOperation.lower(`operation`),_status)
 }
     }
-    
-    
+
+
 
     override fun `onOperationStarted`(`operation`: FileOperation)
-        = 
+        =
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_fileoperationlistener_on_operation_started(
         it, FfiConverterTypeFileOperation.lower(`operation`),_status)
 }
     }
-    
-    
 
-    
 
-    
-    
+
+
+
+
+
     companion object
-    
+
 }
 
 
@@ -11626,6 +12549,8 @@ public interface ImClientInterface {
 
     suspend fun `disconnect`()
 
+    suspend fun `history`(`conversation`: kotlin.String, `query`: ImHistoryQuery): ImHistoryPage
+
     suspend fun `onHostLogout`()
 
     suspend fun `registerPushToken`(`provider`: ImPushTokenProvider, `token`: kotlin.String)
@@ -11757,6 +12682,27 @@ open class ImClient: Disposable, AutoCloseable, ImClientInterface {
         // lift function
         { Unit },
 
+        // Error FFI converter
+        SdkException.ErrorHandler,
+    )
+    }
+
+
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `history`(`conversation`: kotlin.String, `query`: ImHistoryQuery) : ImHistoryPage {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_imclient_history(
+                thisPtr,
+                FfiConverterString.lower(`conversation`),FfiConverterTypeImHistoryQuery.lower(`query`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterTypeImHistoryPage.lift(it) },
         // Error FFI converter
         SdkException.ErrorHandler,
     )
@@ -12033,20 +12979,315 @@ public object FfiConverterTypeImClient: FfiConverter<ImClient, Pointer> {
 //
 
 
+public interface ImMessageListener {
+
+    fun `onHistoryRequired`(`skipped`: kotlin.ULong)
+
+    fun `onMessage`(`message`: ImMessageEvent)
+
+    companion object
+}
+
+open class ImMessageListenerImpl: Disposable, AutoCloseable, ImMessageListener {
+
+    constructor(pointer: Pointer) {
+        this.pointer = pointer
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(pointer))
+    }
+
+    /**
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    constructor(noPointer: NoPointer) {
+        this.pointer = null
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(pointer))
+    }
+
+    protected val pointer: Pointer?
+    protected val cleanable: UniffiCleaner.Cleanable
+
+    private val wasDestroyed = AtomicBoolean(false)
+    private val callCounter = AtomicLong(1)
+
+    override fun destroy() {
+        // Only allow a single call to this method.
+        // TODO: maybe we should log a warning if called more than once?
+        if (this.wasDestroyed.compareAndSet(false, true)) {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable.clean()
+            }
+        }
+    }
+
+    @Synchronized
+    override fun close() {
+        this.destroy()
+    }
+
+    internal inline fun <R> callWithPointer(block: (ptr: Pointer) -> R): R {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        do {
+            val c = this.callCounter.get()
+            if (c == 0L) {
+                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
+            }
+            if (c == Long.MAX_VALUE) {
+                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
+            }
+        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        // Now we can safely do the method call without the pointer being freed concurrently.
+        try {
+            return block(this.uniffiClonePointer())
+        } finally {
+            // This decrement always matches the increment we performed above.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable.clean()
+            }
+        }
+    }
+
+    // Use a static inner class instead of a closure so as not to accidentally
+    // capture `this` as part of the cleanable's action.
+    private class UniffiCleanAction(private val pointer: Pointer?) : Runnable {
+        override fun run() {
+            pointer?.let { ptr ->
+                uniffiRustCall { status ->
+                    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_free_immessagelistener(ptr, status)
+                }
+            }
+        }
+    }
+
+    fun uniffiClonePointer(): Pointer {
+        return uniffiRustCall() { status ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_clone_immessagelistener(pointer!!, status)
+        }
+    }
+
+    override fun `onHistoryRequired`(`skipped`: kotlin.ULong)
+        =
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_immessagelistener_on_history_required(
+        it, FfiConverterULong.lower(`skipped`),_status)
+}
+    }
+
+
+
+    override fun `onMessage`(`message`: ImMessageEvent)
+        =
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_immessagelistener_on_message(
+        it, FfiConverterTypeImMessageEvent.lower(`message`),_status)
+}
+    }
+
+
+
+
+
+
+
+    companion object
+
+}
+
+
+// Put the implementation in an object so we don't pollute the top-level namespace
+internal object uniffiCallbackInterfaceImMessageListener {
+    internal object `onHistoryRequired`: UniffiCallbackInterfaceImMessageListenerMethod0 {
+        override fun callback(`uniffiHandle`: Long,`skipped`: Long,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypeImMessageListener.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`onHistoryRequired`(
+                    FfiConverterULong.lift(`skipped`),
+                )
+            }
+            val writeReturn = { _: Unit -> Unit }
+            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
+        }
+    }
+    internal object `onMessage`: UniffiCallbackInterfaceImMessageListenerMethod1 {
+        override fun callback(`uniffiHandle`: Long,`message`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypeImMessageListener.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`onMessage`(
+                    FfiConverterTypeImMessageEvent.lift(`message`),
+                )
+            }
+            val writeReturn = { _: Unit -> Unit }
+            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
+        }
+    }
+
+    internal object uniffiFree: UniffiCallbackInterfaceFree {
+        override fun callback(handle: Long) {
+            FfiConverterTypeImMessageListener.handleMap.remove(handle)
+        }
+    }
+
+    internal var vtable = UniffiVTableCallbackInterfaceImMessageListener.UniffiByValue(
+        `onHistoryRequired`,
+        `onMessage`,
+        uniffiFree,
+    )
+
+    // Registers the foreign callback with the Rust side.
+    // This method is generated for each callback interface.
+    internal fun register(lib: UniffiLib) {
+        lib.uniffi_mp_sdk_ffi_fn_init_callback_vtable_immessagelistener(vtable)
+    }
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeImMessageListener: FfiConverter<ImMessageListener, Pointer> {
+    internal val handleMap = UniffiHandleMap<ImMessageListener>()
+
+    override fun lower(value: ImMessageListener): Pointer {
+        return Pointer(handleMap.insert(value))
+    }
+
+    override fun lift(value: Pointer): ImMessageListener {
+        return ImMessageListenerImpl(value)
+    }
+
+    override fun read(buf: ByteBuffer): ImMessageListener {
+        // The Rust code always writes pointers as 8 bytes, and will
+        // fail to compile if they don't fit.
+        return lift(Pointer(buf.getLong()))
+    }
+
+    override fun allocationSize(value: ImMessageListener) = 8UL
+
+    override fun write(value: ImMessageListener, buf: ByteBuffer) {
+        // The Rust code always expects pointers written as 8 bytes,
+        // and will fail to compile if they don't fit.
+        buf.putLong(Pointer.nativeValue(lower(value)))
+    }
+}
+
+
+// This template implements a class for working with a Rust struct via a Pointer/Arc<T>
+// to the live Rust struct on the other side of the FFI.
+//
+// Each instance implements core operations for working with the Rust `Arc<T>` and the
+// Kotlin Pointer to work with the live Rust struct on the other side of the FFI.
+//
+// There's some subtlety here, because we have to be careful not to operate on a Rust
+// struct after it has been dropped, and because we must expose a public API for freeing
+// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
+//
+//   * Each instance holds an opaque pointer to the underlying Rust struct.
+//     Method calls need to read this pointer from the object's state and pass it in to
+//     the Rust FFI.
+//
+//   * When an instance is no longer needed, its pointer should be passed to a
+//     special destructor function provided by the Rust FFI, which will drop the
+//     underlying Rust struct.
+//
+//   * Given an instance, calling code is expected to call the special
+//     `destroy` method in order to free it after use, either by calling it explicitly
+//     or by using a higher-level helper like the `use` method. Failing to do so risks
+//     leaking the underlying Rust struct.
+//
+//   * We can't assume that calling code will do the right thing, and must be prepared
+//     to handle Kotlin method calls executing concurrently with or even after a call to
+//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
+//
+//   * We must never allow Rust code to operate on the underlying Rust struct after
+//     the destructor has been called, and must never call the destructor more than once.
+//     Doing so may trigger memory unsafety.
+//
+//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
+//     is implemented to call the destructor when the Kotlin object becomes unreachable.
+//     This is done in a background thread. This is not a panacea, and client code should be aware that
+//      1. the thread may starve if some there are objects that have poorly performing
+//     `drop` methods or do significant work in their `drop` methods.
+//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
+//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
+//
+// If we try to implement this with mutual exclusion on access to the pointer, there is the
+// possibility of a race between a method call and a concurrent call to `destroy`:
+//
+//    * Thread A starts a method call, reads the value of the pointer, but is interrupted
+//      before it can pass the pointer over the FFI to Rust.
+//    * Thread B calls `destroy` and frees the underlying Rust struct.
+//    * Thread A resumes, passing the already-read pointer value to Rust and triggering
+//      a use-after-free.
+//
+// One possible solution would be to use a `ReadWriteLock`, with each method call taking
+// a read lock (and thus allowed to run concurrently) and the special `destroy` method
+// taking a write lock (and thus blocking on live method calls). However, we aim not to
+// generate methods with any hidden blocking semantics, and a `destroy` method that might
+// block if called incorrectly seems to meet that bar.
+//
+// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
+// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
+// has been called. These are updated according to the following rules:
+//
+//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
+//      The initial value for the flag is false.
+//
+//    * At the start of each method call, we atomically check the counter.
+//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
+//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
+//
+//    * At the end of each method call, we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+//    * When `destroy` is called, we atomically flip the flag from false to true.
+//      If the flag was already true we silently fail.
+//      Otherwise we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
+// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
+//
+// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
+// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
+// of the underlying Rust code.
+//
+// This makes a cleaner a better alternative to _not_ calling `destroy()` as
+// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
+// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
+// thread may be starved, and the app will leak memory.
+//
+// In this case, `destroy`ing manually may be a better solution.
+//
+// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
+// with Rust peers are reclaimed:
+//
+// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
+// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
+// 3. The memory is reclaimed when the process terminates.
+//
+// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
+//
+
+
 public interface MessageListener {
-    
+
     fun `onMessage`(`message`: Message)
-    
+
     fun `onMessageDeleted`(`messageId`: kotlin.String)
-    
+
     fun `onMessageDeliveryReceipt`(`messageId`: kotlin.String, `deliveredAt`: kotlin.ULong)
-    
+
     fun `onMessageReadReceipt`(`messageId`: kotlin.String, `userId`: kotlin.String, `readAt`: kotlin.ULong)
-    
+
     fun `onMessageUpdated`(`message`: Message)
-    
+
     fun `onTypingIndicator`(`userId`: kotlin.String, `isTyping`: kotlin.Boolean)
-    
+
     companion object
 }
 
@@ -12132,77 +13373,77 @@ open class MessageListenerImpl: Disposable, AutoCloseable, MessageListener {
     }
 
     override fun `onMessage`(`message`: Message)
-        = 
+        =
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagelistener_on_message(
         it, FfiConverterTypeMessage.lower(`message`),_status)
 }
     }
-    
-    
+
+
 
     override fun `onMessageDeleted`(`messageId`: kotlin.String)
-        = 
+        =
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagelistener_on_message_deleted(
         it, FfiConverterString.lower(`messageId`),_status)
 }
     }
-    
-    
+
+
 
     override fun `onMessageDeliveryReceipt`(`messageId`: kotlin.String, `deliveredAt`: kotlin.ULong)
-        = 
+        =
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagelistener_on_message_delivery_receipt(
         it, FfiConverterString.lower(`messageId`),FfiConverterULong.lower(`deliveredAt`),_status)
 }
     }
-    
-    
+
+
 
     override fun `onMessageReadReceipt`(`messageId`: kotlin.String, `userId`: kotlin.String, `readAt`: kotlin.ULong)
-        = 
+        =
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagelistener_on_message_read_receipt(
         it, FfiConverterString.lower(`messageId`),FfiConverterString.lower(`userId`),FfiConverterULong.lower(`readAt`),_status)
 }
     }
-    
-    
+
+
 
     override fun `onMessageUpdated`(`message`: Message)
-        = 
+        =
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagelistener_on_message_updated(
         it, FfiConverterTypeMessage.lower(`message`),_status)
 }
     }
-    
-    
+
+
 
     override fun `onTypingIndicator`(`userId`: kotlin.String, `isTyping`: kotlin.Boolean)
-        = 
+        =
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagelistener_on_typing_indicator(
         it, FfiConverterString.lower(`userId`),FfiConverterBoolean.lower(`isTyping`),_status)
 }
     }
-    
-    
 
-    
 
-    
-    
+
+
+
+
+
     companion object
-    
+
 }
 
 
@@ -12437,375 +13678,375 @@ public object FfiConverterTypeMessageListener: FfiConverter<MessageListener, Poi
 
 
 public interface MessagingClientInterface {
-    
+
     suspend fun `accountSetAuthorizationTtlRaw`(`requestBytes`: List<kotlin.UByte>): List<kotlin.UByte>
-    
+
     suspend fun `addParticipant`(`conversationId`: kotlin.String, `userId`: kotlin.String)
-    
+
     suspend fun `addReaction`(`messageId`: kotlin.String, `reaction`: kotlin.String)
-    
+
     suspend fun `clearAllDrafts`(): kotlin.Boolean
-    
+
     suspend fun `clearConversationHistory`(`conversationId`: kotlin.String)
-    
+
     suspend fun `clearMessageHistory`()
-    
+
     suspend fun `clearRecentReactions`(): kotlin.Boolean
-    
+
     suspend fun `clearRecentStickers`(`attached`: kotlin.Boolean): kotlin.Boolean
-    
+
     suspend fun `configureProtocolRuntime`(`userId`: kotlin.String, `accessToken`: kotlin.String, `serverUrl`: kotlin.String?)
-    
+
     suspend fun `configureProtocolRuntimeWithStorage`(`userId`: kotlin.String, `accessToken`: kotlin.String, `serverUrl`: kotlin.String?, `preferredStorageBackend`: StorageBackendType?, `storagePath`: kotlin.String?)
-    
+
     suspend fun `configureProtocolRuntimeWithStorageAndAppId`(`userId`: kotlin.String, `accessToken`: kotlin.String, `serverUrl`: kotlin.String?, `preferredStorageBackend`: StorageBackendType?, `storagePath`: kotlin.String?, `appId`: kotlin.Long?)
-    
+
     suspend fun `connect`()
-    
+
     suspend fun `connectWithOptions`(`connectionOptions`: Map<kotlin.String, kotlin.String>?)
-    
+
     suspend fun `createConversation`(`participants`: List<kotlin.String>)
-    
+
     suspend fun `deleteChat`(`chatId`: kotlin.Long, `hardDelete`: kotlin.Boolean?): kotlin.Boolean
-    
+
     suspend fun `deleteMessage`(`messageId`: kotlin.String)
-    
+
     suspend fun `deletePeerMessages`(`peer`: PeerId, `messageIds`: List<kotlin.Long>, `revoke`: kotlin.Boolean)
-    
+
     suspend fun `disconnect`()
-    
+
     fun `e2eeAttachPrivateRuntimeToUpdates`()
-    
+
     suspend fun `e2eeCheckIdentityKey`(): kotlin.String
-    
+
     suspend fun `e2eeGetDevices`(`userId`: kotlin.Long?): kotlin.String
-    
+
     suspend fun `e2eeGetKeyBundle`(`userId`: kotlin.Long, `deviceId`: kotlin.String?): kotlin.String
-    
+
     suspend fun `e2eeGetPrekeyCount`(`deviceId`: kotlin.String): kotlin.String
-    
+
     fun `e2eeInitPrivateRuntime`(`userId`: kotlin.Long, `deviceId`: kotlin.String, `storeBackend`: E2eePrivateStoreBackendType, `storePath`: kotlin.String?, `storageKeyHex`: kotlin.String?)
-    
+
     fun `e2eeSetChatPeerCandidates`(`chatId`: kotlin.Long, `peerUserIds`: List<kotlin.Long>)
-    
+
     fun `e2eeSetChatPeerMapping`(`chatId`: kotlin.Long, `peerUserId`: kotlin.Long)
-    
+
     suspend fun `e2eeUploadIdentityKey`(`ed25519PublicKey`: List<kotlin.UByte>, `x25519PublicKey`: List<kotlin.UByte>, `registrationId`: kotlin.UInt, `forceReplace`: kotlin.Boolean): kotlin.String
-    
+
     suspend fun `e2eeUploadOneTimePrekeys`(`deviceId`: kotlin.String, `prekeysJson`: kotlin.String): kotlin.String
-    
+
     suspend fun `e2eeUploadSignedPrekey`(`deviceId`: kotlin.String, `keyId`: kotlin.UInt, `publicKey`: List<kotlin.UByte>, `signature`: List<kotlin.UByte>, `timestamp`: kotlin.Long): kotlin.String
-    
+
     suspend fun `editMessage`(`messageId`: kotlin.String, `newContent`: kotlin.String)
-    
+
     suspend fun `editPeerMessage`(`peer`: PeerId, `messageId`: kotlin.Long, `newContent`: kotlin.String)
-    
+
     suspend fun `exportMessageHistory`(`filePath`: kotlin.String)
-    
+
     suspend fun `forwardMessagesBetweenPeers`(`fromPeer`: PeerId, `toPeer`: PeerId, `messageIds`: List<kotlin.Long>): kotlin.String
-    
+
     suspend fun `forwardMessagesFromChannel`(`fromChannelId`: kotlin.Long, `fromAccessHash`: kotlin.Long, `toChannelId`: kotlin.Long, `toAccessHash`: kotlin.Long, `messageIds`: List<kotlin.Long>): kotlin.String
-    
+
     suspend fun `getAllStickersCount`(`hash`: kotlin.Long): kotlin.Int
-    
+
     suspend fun `getAllStickersSummary`(`hash`: kotlin.Long): kotlin.String
-    
+
     suspend fun `getArchivedStickersCount`(`masks`: kotlin.Boolean, `emojis`: kotlin.Boolean, `offsetId`: kotlin.Long, `limit`: kotlin.Int): kotlin.Int
-    
+
     suspend fun `getArchivedStickersSummary`(`masks`: kotlin.Boolean, `emojis`: kotlin.Boolean, `offsetId`: kotlin.Long, `limit`: kotlin.Int): kotlin.String
-    
+
     suspend fun `getAttachedStickersCount`(`documentId`: kotlin.Long, `documentAccessHash`: kotlin.Long): kotlin.Int
-    
+
     suspend fun `getAttachedStickersSummary`(`documentId`: kotlin.Long, `documentAccessHash`: kotlin.Long): kotlin.String
-    
+
     suspend fun `getAutoReconnect`(): kotlin.Boolean
-    
+
     suspend fun `getChatListSummary`(`page`: kotlin.Int, `pageSize`: kotlin.Int, `query`: kotlin.String?): kotlin.String
-    
+
     suspend fun `getConnectionState`(): ConnectionState
-    
+
     suspend fun `getConversationMessages`(`conversationId`: kotlin.String, `limit`: kotlin.UInt?, `cursor`: kotlin.String?): List<Message>
-    
+
     suspend fun `getConversations`(): List<kotlin.String>
-    
+
     suspend fun `getCustomEmojiDocumentsCount`(`documentIds`: List<kotlin.Long>): kotlin.Int
-    
+
     suspend fun `getCustomEmojiDocumentsSummary`(`documentIds`: List<kotlin.Long>): kotlin.String
-    
+
     suspend fun `getDefaultTagReactionsCount`(`hash`: kotlin.Long): kotlin.Int
-    
+
     suspend fun `getDefaultTagReactionsSummary`(`hash`: kotlin.Long): kotlin.String
-    
+
     suspend fun `getDialogFiltersCount`(): kotlin.Int
-    
+
     suspend fun `getDialogFiltersSummary`(): kotlin.String
-    
+
     suspend fun `getDialogUnreadMarksCount`(): kotlin.Int
-    
+
     suspend fun `getDialogUnreadMarksSummary`(): kotlin.String
-    
+
     suspend fun `getE2eeMetricsSnapshot`(): E2eeMetricsSnapshot
-    
+
     suspend fun `getEmojiGroupsCount`(`hash`: kotlin.Int): kotlin.Int
-    
+
     suspend fun `getEmojiGroupsSummary`(`hash`: kotlin.Int): kotlin.String
-    
+
     suspend fun `getEmojiProfilePhotoGroupsCount`(`hash`: kotlin.Int): kotlin.Int
-    
+
     suspend fun `getEmojiProfilePhotoGroupsSummary`(`hash`: kotlin.Int): kotlin.String
-    
+
     suspend fun `getEmojiStatusGroupsCount`(`hash`: kotlin.Int): kotlin.Int
-    
+
     suspend fun `getEmojiStatusGroupsSummary`(`hash`: kotlin.Int): kotlin.String
-    
+
     suspend fun `getEmojiStickersCount`(`hash`: kotlin.Long): kotlin.Int
-    
+
     suspend fun `getEmojiStickersSummary`(`hash`: kotlin.Long): kotlin.String
-    
+
     suspend fun `getFavedStickersCount`(`hash`: kotlin.Long): kotlin.Int
-    
+
     suspend fun `getFavedStickersSummary`(`hash`: kotlin.Long): kotlin.String
-    
+
     suspend fun `getFeaturedEmojiStickersCount`(`hash`: kotlin.Long): kotlin.Int
-    
+
     suspend fun `getFeaturedEmojiStickersSummary`(`hash`: kotlin.Long): kotlin.String
-    
+
     suspend fun `getFeaturedStickersCount`(`hash`: kotlin.Long): kotlin.Int
-    
+
     suspend fun `getFeaturedStickersSummary`(`hash`: kotlin.Long): kotlin.String
-    
+
     fun `getFeedCompatUsageStats`(): Map<kotlin.String, kotlin.String>
-    
+
     suspend fun `getHoleMetricsSnapshot`(): HoleMetricsSnapshot
-    
+
     suspend fun `getLastActivityTimestamp`(): kotlin.ULong
-    
+
     suspend fun `getLocalDialog`(`peerType`: kotlin.Int, `peerId`: kotlin.Long): SdkDialogSummary?
-    
+
     suspend fun `getLocalDialogById`(`dialogId`: SdkDialogId): SdkDialogSummary?
-    
+
     suspend fun `getLocalDialogsPage`(`folderId`: kotlin.Int, `limit`: kotlin.UInt, `offset`: kotlin.UInt): SdkDialogPage
-    
+
     suspend fun `getMaskStickersCount`(`hash`: kotlin.Long): kotlin.Int
-    
+
     suspend fun `getMaskStickersSummary`(`hash`: kotlin.Long): kotlin.String
-    
+
     suspend fun `getMaxMessageSize`(): kotlin.UInt
-    
+
     suspend fun `getMessage`(`messageId`: kotlin.String): Message?
-    
+
     suspend fun `getMessageHistory`(`limit`: kotlin.UInt): List<Message>
-    
+
     suspend fun `getMessageHistoryWithCursor`(`limit`: kotlin.UInt, `cursor`: kotlin.String?, `conversationId`: kotlin.String?): List<Message>
-    
+
     suspend fun `getMessageReactions`(`messageId`: kotlin.String): List<kotlin.String>
-    
+
     suspend fun `getMessageRetentionDays`(): kotlin.UInt
-    
+
     suspend fun `getNetworkStats`(): NetworkStats
-    
+
     suspend fun `getOldFeaturedStickersCount`(`offset`: kotlin.Int, `limit`: kotlin.Int, `hash`: kotlin.Long): kotlin.Int
-    
+
     suspend fun `getOldFeaturedStickersSummary`(`offset`: kotlin.Int, `limit`: kotlin.Int, `hash`: kotlin.Long): kotlin.String
-    
+
     suspend fun `getPeerDialogUnreadMarksCount`(`peer`: PeerId): kotlin.Int
-    
+
     suspend fun `getPeerDialogUnreadMarksSummary`(`peer`: PeerId): kotlin.String
-    
+
     suspend fun `getPeerDialogsCount`(`peer`: PeerId): kotlin.Int
-    
+
     suspend fun `getPeerDialogsSummary`(`peer`: PeerId): kotlin.String
-    
+
     suspend fun `getPeerDiscussionSummary`(`peer`: PeerId, `msgId`: kotlin.Long): kotlin.String
-    
+
     suspend fun `getPeerDiscussionUnreadCount`(`peer`: PeerId, `msgId`: kotlin.Long): kotlin.Int
-    
+
     suspend fun `getPeerMessageViews`(`peer`: PeerId, `messageIds`: List<kotlin.Long>, `increment`: kotlin.Boolean): List<kotlin.Int>
-    
+
     suspend fun `getPeerMessageViewsSummary`(`peer`: PeerId, `messageIds`: List<kotlin.Long>, `increment`: kotlin.Boolean): kotlin.String
-    
+
     suspend fun `getPeerRecentLocationsCount`(`peer`: PeerId, `limit`: kotlin.Int, `hash`: kotlin.Long): kotlin.Int
-    
+
     suspend fun `getPeerRecentLocationsSummary`(`peer`: PeerId, `limit`: kotlin.Int, `hash`: kotlin.Long): kotlin.String
-    
+
     suspend fun `getPeerRepliesCount`(`peer`: PeerId, `msgId`: kotlin.Long, `limit`: kotlin.Int, `offsetId`: kotlin.Int): kotlin.Int
-    
+
     suspend fun `getPeerRepliesSummary`(`peer`: PeerId, `msgId`: kotlin.Long, `limit`: kotlin.Int, `offsetId`: kotlin.Int): kotlin.String
-    
+
     suspend fun `getPeerSavedDialogsByIdCount`(`peer`: PeerId): kotlin.Int
-    
+
     suspend fun `getPeerSavedDialogsByIdSummary`(`peer`: PeerId): kotlin.String
-    
+
     suspend fun `getPeerSavedDialogsCount`(`peer`: PeerId, `limit`: kotlin.Int, `hash`: kotlin.Long): kotlin.Int
-    
+
     suspend fun `getPeerSavedDialogsSummary`(`peer`: PeerId, `limit`: kotlin.Int, `hash`: kotlin.Long): kotlin.String
-    
+
     suspend fun `getPeerSettingsRelatedCount`(`peer`: PeerId): kotlin.Int
-    
+
     suspend fun `getPeerSettingsSummary`(`peer`: PeerId): kotlin.String
-    
+
     suspend fun `getPeerUnreadMentionsCount`(`peer`: PeerId, `limit`: kotlin.Int, `offsetId`: kotlin.Int, `topMsgId`: kotlin.Int?): kotlin.Int
-    
+
     suspend fun `getPeerUnreadMentionsSummary`(`peer`: PeerId, `limit`: kotlin.Int, `offsetId`: kotlin.Int, `topMsgId`: kotlin.Int?): kotlin.String
-    
+
     suspend fun `getPinnedSavedDialogsCount`(): kotlin.Int
-    
+
     suspend fun `getPinnedSavedDialogsSummary`(): kotlin.String
-    
+
     suspend fun `getRecentReactionsCount`(`limit`: kotlin.Int, `hash`: kotlin.Long): kotlin.Int
-    
+
     suspend fun `getRecentReactionsSummary`(`limit`: kotlin.Int, `hash`: kotlin.Long): kotlin.String
-    
+
     suspend fun `getRecentStickersCount`(`attached`: kotlin.Boolean, `hash`: kotlin.Long): kotlin.Int
-    
+
     suspend fun `getRecentStickersSummary`(`attached`: kotlin.Boolean, `hash`: kotlin.Long): kotlin.String
-    
+
     suspend fun `getSavedDialogsCount`(`limit`: kotlin.Int, `hash`: kotlin.Long): kotlin.Int
-    
+
     suspend fun `getSavedDialogsSummary`(`limit`: kotlin.Int, `hash`: kotlin.Long): kotlin.String
-    
+
     suspend fun `getSavedGifsCount`(`hash`: kotlin.Long): kotlin.Int
-    
+
     suspend fun `getSavedGifsSummary`(`hash`: kotlin.Long): kotlin.String
-    
+
     suspend fun `getStickerSetDocumentsCount`(`shortName`: kotlin.String, `hash`: kotlin.Int): kotlin.Int
-    
+
     suspend fun `getStickerSetDocumentsSummary`(`shortName`: kotlin.String, `hash`: kotlin.Int): kotlin.String
-    
+
     suspend fun `getSuggestedDialogFiltersCount`(): kotlin.Int
-    
+
     suspend fun `getSuggestedDialogFiltersSummary`(): kotlin.String
-    
+
     suspend fun `getTopReactionsCount`(`limit`: kotlin.Int, `hash`: kotlin.Long): kotlin.Int
-    
+
     suspend fun `getTopReactionsSummary`(`limit`: kotlin.Int, `hash`: kotlin.Long): kotlin.String
-    
+
     suspend fun `getTotalMessageCount`(): kotlin.UInt
-    
+
     suspend fun `getUnreadMessageCount`(): kotlin.UInt
-    
+
     suspend fun `getUnreadMessages`(): List<Message>
-    
+
     suspend fun `getUpdatesStorageBackendName`(): kotlin.String
-    
+
     suspend fun `getUserPresence`(`userId`: kotlin.String): kotlin.String
-    
+
     suspend fun `importMessageHistory`(`filePath`: kotlin.String)
-    
+
     suspend fun `initConnectionRaw`(`requestBytes`: List<kotlin.UByte>): List<kotlin.UByte>
-    
+
     suspend fun `isConnected`(): kotlin.Boolean
-    
+
     suspend fun `joinChannelPeer`(`peer`: PeerId)
-    
+
     suspend fun `leaveChannelPeer`(`peer`: PeerId)
-    
+
     suspend fun `leaveConversation`(`conversationId`: kotlin.String)
-    
+
     suspend fun `markAllMessagesAsRead`(`conversationId`: kotlin.String?)
-    
+
     suspend fun `markMessageAsRead`(`messageId`: kotlin.String)
-    
+
     suspend fun `markPeerDialogUnread`(`peer`: PeerId, `unread`: kotlin.Boolean): kotlin.Boolean
-    
+
     suspend fun `messagesGetDhConfigRaw`(`requestBytes`: List<kotlin.UByte>): List<kotlin.UByte>
-    
+
     suspend fun `readFeaturedStickers`(`stickerSetIds`: List<kotlin.Long>): kotlin.Boolean
-    
+
     suspend fun `readPeerDiscussion`(`peer`: PeerId, `msgId`: kotlin.Long, `readMaxId`: kotlin.Long): kotlin.Boolean
-    
+
     suspend fun `readPeerHistory`(`peer`: PeerId, `maxId`: kotlin.Long)
-    
+
     suspend fun `readPeerMentions`(`peer`: PeerId, `topMsgId`: kotlin.Int?): kotlin.Int
-    
+
     suspend fun `readPeerMessageContents`(`peer`: PeerId, `messageIds`: List<kotlin.Long>)
-    
+
     suspend fun `receivedPeerMessages`(`peer`: PeerId, `maxId`: kotlin.Long)
-    
+
     suspend fun `reconnect`()
-    
+
     suspend fun `removeDialogFilter`(`id`: kotlin.Int): kotlin.Boolean
-    
+
     suspend fun `removeParticipant`(`conversationId`: kotlin.String, `userId`: kotlin.String)
-    
+
     suspend fun `removeReaction`(`messageId`: kotlin.String, `reaction`: kotlin.String)
-    
+
     suspend fun `reorderPinnedSavedDialogs`(`order`: List<PeerId>, `force`: kotlin.Boolean): kotlin.Boolean
-    
+
     suspend fun `reportChannelAntispamFalsePositive`(`peer`: PeerId, `messageId`: kotlin.Long)
-    
+
     suspend fun `reportChannelSpam`(`peer`: PeerId, `targetUserId`: kotlin.Long, `messageIds`: List<kotlin.Long>)
-    
+
     fun `resetFeedCompatUsageStats`()
-    
+
     suspend fun `saveRecentSticker`(`attached`: kotlin.Boolean, `documentId`: kotlin.Long, `documentAccessHash`: kotlin.Long, `unsave`: kotlin.Boolean): kotlin.Boolean
-    
+
     suspend fun `searchCustomEmojiCount`(`emoticon`: kotlin.String, `hash`: kotlin.Long): kotlin.Int
-    
+
     suspend fun `searchCustomEmojiSummary`(`emoticon`: kotlin.String, `hash`: kotlin.Long): kotlin.String
-    
+
     suspend fun `searchMessages`(`query`: kotlin.String, `limit`: kotlin.UInt?, `conversationId`: kotlin.String?): List<Message>
-    
+
     suspend fun `searchStickerSetsCount`(`query`: kotlin.String, `excludeFeatured`: kotlin.Boolean, `hash`: kotlin.Long): kotlin.Int
-    
+
     suspend fun `searchStickerSetsSummary`(`query`: kotlin.String, `excludeFeatured`: kotlin.Boolean, `hash`: kotlin.Long): kotlin.String
-    
+
     suspend fun `sendFeedMedia`(`channelId`: kotlin.Long, `channelAccessHash`: kotlin.Long, `feedId`: kotlin.String, `contentKind`: kotlin.Int, `title`: kotlin.String?, `summary`: kotlin.String?, `caption`: kotlin.String?, `payload`: List<kotlin.UByte>?, `sourceChannelId`: kotlin.Long?, `sourceMessageId`: kotlin.Long?): kotlin.String
-    
+
     suspend fun `sendFeedMediaToPeer`(`peer`: PeerId, `feedId`: kotlin.String, `contentKind`: kotlin.Int, `title`: kotlin.String?, `summary`: kotlin.String?, `caption`: kotlin.String?, `payload`: List<kotlin.UByte>?, `sourceChannelId`: kotlin.Long?, `sourceMessageId`: kotlin.Long?): kotlin.String
-    
+
     suspend fun `sendFileMessage`(`fileId`: kotlin.String, `recipient`: kotlin.String, `caption`: kotlin.String?): kotlin.String
-    
+
     suspend fun `sendMessage`(`content`: kotlin.String, `recipient`: kotlin.String): kotlin.String
-    
+
     suspend fun `sendMessageToPeer`(`peer`: PeerId, `content`: kotlin.String): kotlin.String
-    
+
     suspend fun `sendMessageWithMetadata`(`content`: kotlin.String, `recipient`: kotlin.String, `metadata`: Map<kotlin.String, kotlin.String>?): kotlin.String
-    
+
     suspend fun `sendReply`(`content`: kotlin.String, `originalMessageId`: kotlin.String): kotlin.String
-    
+
     suspend fun `sendTypingIndicator`(`recipient`: kotlin.String, `isTyping`: kotlin.Boolean)
-    
+
     suspend fun `setAutoReconnect`(`enabled`: kotlin.Boolean)
-    
+
     suspend fun `setChannelSlowMode`(`peer`: PeerId, `seconds`: kotlin.Int)
-    
+
     suspend fun `setConnectionStateListener`(`listener`: ConnectionStateListener?)
-    
+
     suspend fun `setMaxMessageSize`(`maxSizeBytes`: kotlin.UInt)
-    
+
     suspend fun `setMessageListener`(`listener`: MessageListener?)
-    
+
     suspend fun `setMessageRetentionDays`(`days`: kotlin.UInt)
-    
+
     suspend fun `setPeerTyping`(`peer`: PeerId, `isTyping`: kotlin.Boolean)
-    
+
     suspend fun `setPresenceStatus`(`status`: kotlin.String)
-    
+
     suspend fun `setUpdateListener`(`listener`: SdkUpdateListener?)
-    
+
     suspend fun `toggleChannelForum`(`peer`: PeerId, `enabled`: kotlin.Boolean)
-    
+
     suspend fun `toggleChannelJoinRequest`(`peer`: PeerId, `enabled`: kotlin.Boolean)
-    
+
     suspend fun `toggleDialogFilterTags`(`enabled`: kotlin.Boolean): kotlin.Boolean
-    
+
     suspend fun `togglePeerSavedDialogPin`(`peer`: PeerId, `pinned`: kotlin.Boolean): kotlin.Boolean
-    
+
     suspend fun `triggerUpdatesSyncOnce`()
-    
+
     suspend fun `updateChatSettings`(`chatId`: kotlin.Long, `title`: kotlin.String?, `description`: kotlin.String?, `mute`: kotlin.Boolean?, `pinned`: kotlin.Boolean?, `archived`: kotlin.Boolean?): kotlin.Boolean
-    
+
     suspend fun `updateDialogFiltersOrder`(`order`: List<kotlin.Int>): kotlin.Boolean
-    
+
     suspend fun `uploadEncryptedFile`(`encryptedChatId`: kotlin.Int, `encryptedChatAccessHash`: kotlin.Long, `backendFileId`: kotlin.String, `keyFingerprint`: kotlin.Int): kotlin.String
-    
+
     suspend fun `upsertDialogFilterBasic`(`id`: kotlin.Int, `title`: kotlin.String, `emoticon`: kotlin.String?, `titleNoanimate`: kotlin.Boolean, `color`: kotlin.Int?, `contacts`: kotlin.Boolean, `nonContacts`: kotlin.Boolean, `groups`: kotlin.Boolean, `broadcasts`: kotlin.Boolean, `bots`: kotlin.Boolean, `excludeMuted`: kotlin.Boolean, `excludeRead`: kotlin.Boolean, `excludeArchived`: kotlin.Boolean): kotlin.Boolean
-    
+
     suspend fun `upsertDialogFilterChatlist`(`id`: kotlin.Int, `title`: kotlin.String, `emoticon`: kotlin.String?, `titleNoanimate`: kotlin.Boolean, `color`: kotlin.Int?, `hasMyInvites`: kotlin.Boolean, `pinnedPeers`: List<PeerId>, `includePeers`: List<PeerId>): kotlin.Boolean
-    
+
     suspend fun `upsertDialogFilterWithPeers`(`id`: kotlin.Int, `title`: kotlin.String, `emoticon`: kotlin.String?, `titleNoanimate`: kotlin.Boolean, `color`: kotlin.Int?, `contacts`: kotlin.Boolean, `nonContacts`: kotlin.Boolean, `groups`: kotlin.Boolean, `broadcasts`: kotlin.Boolean, `bots`: kotlin.Boolean, `excludeMuted`: kotlin.Boolean, `excludeRead`: kotlin.Boolean, `excludeArchived`: kotlin.Boolean, `pinnedPeers`: List<PeerId>, `includePeers`: List<PeerId>, `excludePeers`: List<PeerId>): kotlin.Boolean
-    
+
     companion object
 }
 
@@ -12890,7 +14131,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         }
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `accountSetAuthorizationTtlRaw`(`requestBytes`: List<kotlin.UByte>) : List<kotlin.UByte> {
@@ -12911,7 +14152,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `addParticipant`(`conversationId`: kotlin.String, `userId`: kotlin.String) {
@@ -12933,7 +14174,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `addReaction`(`messageId`: kotlin.String, `reaction`: kotlin.String) {
@@ -12955,7 +14196,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `clearAllDrafts`() : kotlin.Boolean {
@@ -12976,7 +14217,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `clearConversationHistory`(`conversationId`: kotlin.String) {
@@ -12998,7 +14239,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `clearMessageHistory`() {
@@ -13020,7 +14261,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `clearRecentReactions`() : kotlin.Boolean {
@@ -13040,7 +14281,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         SdkException.ErrorHandler,
     )
     }
-    
+
 
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -13062,7 +14303,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `configureProtocolRuntime`(`userId`: kotlin.String, `accessToken`: kotlin.String, `serverUrl`: kotlin.String?) {
@@ -13084,7 +14325,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `configureProtocolRuntimeWithStorage`(`userId`: kotlin.String, `accessToken`: kotlin.String, `serverUrl`: kotlin.String?, `preferredStorageBackend`: StorageBackendType?, `storagePath`: kotlin.String?) {
@@ -13106,7 +14347,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `configureProtocolRuntimeWithStorageAndAppId`(`userId`: kotlin.String, `accessToken`: kotlin.String, `serverUrl`: kotlin.String?, `preferredStorageBackend`: StorageBackendType?, `storagePath`: kotlin.String?, `appId`: kotlin.Long?) {
@@ -13128,7 +14369,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `connect`() {
@@ -13150,7 +14391,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `connectWithOptions`(`connectionOptions`: Map<kotlin.String, kotlin.String>?) {
@@ -13172,7 +14413,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `createConversation`(`participants`: List<kotlin.String>) {
@@ -13194,7 +14435,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `deleteChat`(`chatId`: kotlin.Long, `hardDelete`: kotlin.Boolean?) : kotlin.Boolean {
@@ -13215,7 +14456,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `deleteMessage`(`messageId`: kotlin.String) {
@@ -13237,7 +14478,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `deletePeerMessages`(`peer`: PeerId, `messageIds`: List<kotlin.Long>, `revoke`: kotlin.Boolean) {
@@ -13259,7 +14500,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     )
     }
 
-    
+
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `disconnect`() {
         return uniffiRustCallAsync(
@@ -13280,19 +14521,19 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     )
     }
 
-    
+
     @Throws(SdkException::class)override fun `e2eeAttachPrivateRuntimeToUpdates`()
-        = 
+        =
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_attach_private_runtime_to_updates(
         it, _status)
 }
     }
-    
-    
 
-    
+
+
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `e2eeCheckIdentityKey`() : kotlin.String {
@@ -13312,7 +14553,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         SdkException.ErrorHandler,
     )
     }
-    
+
 
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -13333,7 +14574,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         SdkException.ErrorHandler,
     )
     }
-    
+
 
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -13354,7 +14595,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         SdkException.ErrorHandler,
     )
     }
-    
+
 
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -13376,43 +14617,43 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     )
     }
 
-    
+
     @Throws(SdkException::class)override fun `e2eeInitPrivateRuntime`(`userId`: kotlin.Long, `deviceId`: kotlin.String, `storeBackend`: E2eePrivateStoreBackendType, `storePath`: kotlin.String?, `storageKeyHex`: kotlin.String?)
-        = 
+        =
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_init_private_runtime(
         it, FfiConverterLong.lower(`userId`),FfiConverterString.lower(`deviceId`),FfiConverterTypeE2eePrivateStoreBackendType.lower(`storeBackend`),FfiConverterOptionalString.lower(`storePath`),FfiConverterOptionalString.lower(`storageKeyHex`),_status)
 }
     }
-    
-    
 
-    
+
+
+
     @Throws(SdkException::class)override fun `e2eeSetChatPeerCandidates`(`chatId`: kotlin.Long, `peerUserIds`: List<kotlin.Long>)
-        = 
+        =
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_set_chat_peer_candidates(
         it, FfiConverterLong.lower(`chatId`),FfiConverterSequenceLong.lower(`peerUserIds`),_status)
 }
     }
-    
-    
 
-    
+
+
+
     @Throws(SdkException::class)override fun `e2eeSetChatPeerMapping`(`chatId`: kotlin.Long, `peerUserId`: kotlin.Long)
-        = 
+        =
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_set_chat_peer_mapping(
         it, FfiConverterLong.lower(`chatId`),FfiConverterLong.lower(`peerUserId`),_status)
 }
     }
-    
-    
 
-    
+
+
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `e2eeUploadIdentityKey`(`ed25519PublicKey`: List<kotlin.UByte>, `x25519PublicKey`: List<kotlin.UByte>, `registrationId`: kotlin.UInt, `forceReplace`: kotlin.Boolean) : kotlin.String {
@@ -13432,7 +14673,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         SdkException.ErrorHandler,
     )
     }
-    
+
 
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -13453,7 +14694,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         SdkException.ErrorHandler,
     )
     }
-    
+
 
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -13475,7 +14716,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `editMessage`(`messageId`: kotlin.String, `newContent`: kotlin.String) {
@@ -13497,7 +14738,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `editPeerMessage`(`peer`: PeerId, `messageId`: kotlin.Long, `newContent`: kotlin.String) {
@@ -13519,7 +14760,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `exportMessageHistory`(`filePath`: kotlin.String) {
@@ -13541,7 +14782,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `forwardMessagesBetweenPeers`(`fromPeer`: PeerId, `toPeer`: PeerId, `messageIds`: List<kotlin.Long>) : kotlin.String {
@@ -13561,7 +14802,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         SdkException.ErrorHandler,
     )
     }
-    
+
 
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -13582,7 +14823,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         SdkException.ErrorHandler,
     )
     }
-    
+
 
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -13603,7 +14844,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         SdkException.ErrorHandler,
     )
     }
-    
+
 
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -13624,7 +14865,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         SdkException.ErrorHandler,
     )
     }
-    
+
 
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -13645,7 +14886,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         SdkException.ErrorHandler,
     )
     }
-    
+
 
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -13666,7 +14907,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         SdkException.ErrorHandler,
     )
     }
-    
+
 
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -13687,7 +14928,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         SdkException.ErrorHandler,
     )
     }
-    
+
 
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -13729,7 +14970,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `getChatListSummary`(`page`: kotlin.Int, `pageSize`: kotlin.Int, `query`: kotlin.String?) : kotlin.String {
@@ -13770,7 +15011,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `getConversationMessages`(`conversationId`: kotlin.String, `limit`: kotlin.UInt?, `cursor`: kotlin.String?) : List<Message> {
@@ -13791,7 +15032,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `getConversations`() : List<kotlin.String> {
@@ -13812,7 +15053,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `getCustomEmojiDocumentsCount`(`documentIds`: List<kotlin.Long>) : kotlin.Int {
@@ -13832,7 +15073,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         SdkException.ErrorHandler,
     )
     }
-    
+
 
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -13853,7 +15094,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         SdkException.ErrorHandler,
     )
     }
-    
+
 
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -13874,7 +15115,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         SdkException.ErrorHandler,
     )
     }
-    
+
 
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -13895,7 +15136,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         SdkException.ErrorHandler,
     )
     }
-    
+
 
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -13904,7 +15145,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         callWithPointer { thisPtr ->
             UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_get_dialog_filters_count(
                 thisPtr,
-    
+
             )
         },
         { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_i32(future, callback, continuation) },
@@ -13916,7 +15157,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         SdkException.ErrorHandler,
     )
     }
-    
+
 
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -13925,7 +15166,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         callWithPointer { thisPtr ->
             UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_get_dialog_filters_summary(
                 thisPtr,
-    
+
             )
         },
         { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
@@ -13937,7 +15178,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         SdkException.ErrorHandler,
     )
     }
-    
+
 
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -13946,7 +15187,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         callWithPointer { thisPtr ->
             UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_get_dialog_unread_marks_count(
                 thisPtr,
-    
+
             )
         },
         { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_i32(future, callback, continuation) },
@@ -13958,7 +15199,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         SdkException.ErrorHandler,
     )
     }
-    
+
 
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -13967,7 +15208,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         callWithPointer { thisPtr ->
             UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_get_dialog_unread_marks_summary(
                 thisPtr,
-    
+
             )
         },
         { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
@@ -14000,7 +15241,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `getEmojiGroupsCount`(`hash`: kotlin.Int) : kotlin.Int {
@@ -14020,7 +15261,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         SdkException.ErrorHandler,
     )
     }
-    
+
 
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -14041,7 +15282,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         SdkException.ErrorHandler,
     )
     }
-    
+
 
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -14062,7 +15303,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         SdkException.ErrorHandler,
     )
     }
-    
+
 
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -14104,7 +15345,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         SdkException.ErrorHandler,
     )
     }
-    
+
 
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -14125,7 +15366,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         SdkException.ErrorHandler,
     )
     }
-    
+
 
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -14146,7 +15387,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         SdkException.ErrorHandler,
     )
     }
-    
+
 
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -14230,7 +15471,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         SdkException.ErrorHandler,
     )
     }
-    
+
 
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -14251,7 +15492,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         SdkException.ErrorHandler,
     )
     }
-    
+
 
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -14304,7 +15545,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     )
     }
-    
+
 
 
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -14471,7 +15712,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `getMessage`(`messageId`: kotlin.String) : Message? {
@@ -14492,7 +15733,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `getMessageHistory`(`limit`: kotlin.UInt) : List<Message> {
@@ -14513,7 +15754,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `getMessageHistoryWithCursor`(`limit`: kotlin.UInt, `cursor`: kotlin.String?, `conversationId`: kotlin.String?) : List<Message> {
@@ -14534,7 +15775,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `getMessageReactions`(`messageId`: kotlin.String) : List<kotlin.String> {
@@ -14555,7 +15796,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     )
     }
 
-    
+
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `getMessageRetentionDays`() : kotlin.UInt {
         return uniffiRustCallAsync(
@@ -14575,7 +15816,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     )
     }
 
-    
+
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `getNetworkStats`() : NetworkStats {
         return uniffiRustCallAsync(
@@ -14595,7 +15836,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `getOldFeaturedStickersCount`(`offset`: kotlin.Int, `limit`: kotlin.Int, `hash`: kotlin.Long) : kotlin.Int {
@@ -14615,7 +15856,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         SdkException.ErrorHandler,
     )
     }
-    
+
 
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -14636,7 +15877,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         SdkException.ErrorHandler,
     )
     }
-    
+
 
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -14657,7 +15898,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         SdkException.ErrorHandler,
     )
     }
-    
+
 
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -14678,7 +15919,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         SdkException.ErrorHandler,
     )
     }
-    
+
 
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -14699,7 +15940,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         SdkException.ErrorHandler,
     )
     }
-    
+
 
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -14720,7 +15961,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         SdkException.ErrorHandler,
     )
     }
-    
+
 
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -14741,7 +15982,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         SdkException.ErrorHandler,
     )
     }
-    
+
 
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -14762,7 +16003,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         SdkException.ErrorHandler,
     )
     }
-    
+
 
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -14783,7 +16024,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         SdkException.ErrorHandler,
     )
     }
-    
+
 
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -14804,7 +16045,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         SdkException.ErrorHandler,
     )
     }
-    
+
 
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -14825,7 +16066,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         SdkException.ErrorHandler,
     )
     }
-    
+
 
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -14846,7 +16087,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         SdkException.ErrorHandler,
     )
     }
-    
+
 
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -14867,7 +16108,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         SdkException.ErrorHandler,
     )
     }
-    
+
 
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -14888,7 +16129,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         SdkException.ErrorHandler,
     )
     }
-    
+
 
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -14909,7 +16150,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         SdkException.ErrorHandler,
     )
     }
-    
+
 
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -14930,7 +16171,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         SdkException.ErrorHandler,
     )
     }
-    
+
 
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -14951,7 +16192,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         SdkException.ErrorHandler,
     )
     }
-    
+
 
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -14972,7 +16213,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         SdkException.ErrorHandler,
     )
     }
-    
+
 
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -14993,7 +16234,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         SdkException.ErrorHandler,
     )
     }
-    
+
 
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -15014,7 +16255,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         SdkException.ErrorHandler,
     )
     }
-    
+
 
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -15035,7 +16276,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         SdkException.ErrorHandler,
     )
     }
-    
+
 
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -15056,7 +16297,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         SdkException.ErrorHandler,
     )
     }
-    
+
 
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -15065,7 +16306,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         callWithPointer { thisPtr ->
             UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_get_pinned_saved_dialogs_count(
                 thisPtr,
-    
+
             )
         },
         { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_i32(future, callback, continuation) },
@@ -15077,7 +16318,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         SdkException.ErrorHandler,
     )
     }
-    
+
 
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -15086,7 +16327,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         callWithPointer { thisPtr ->
             UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_get_pinned_saved_dialogs_summary(
                 thisPtr,
-    
+
             )
         },
         { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
@@ -15098,7 +16339,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         SdkException.ErrorHandler,
     )
     }
-    
+
 
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -15119,7 +16360,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         SdkException.ErrorHandler,
     )
     }
-    
+
 
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -15140,7 +16381,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         SdkException.ErrorHandler,
     )
     }
-    
+
 
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -15161,7 +16402,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         SdkException.ErrorHandler,
     )
     }
-    
+
 
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -15182,7 +16423,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         SdkException.ErrorHandler,
     )
     }
-    
+
 
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -15203,7 +16444,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         SdkException.ErrorHandler,
     )
     }
-    
+
 
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -15224,7 +16465,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         SdkException.ErrorHandler,
     )
     }
-    
+
 
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -15245,7 +16486,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         SdkException.ErrorHandler,
     )
     }
-    
+
 
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -15287,7 +16528,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         SdkException.ErrorHandler,
     )
     }
-    
+
 
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -15308,7 +16549,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         SdkException.ErrorHandler,
     )
     }
-    
+
 
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -15317,7 +16558,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         callWithPointer { thisPtr ->
             UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_get_suggested_dialog_filters_count(
                 thisPtr,
-    
+
             )
         },
         { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_i32(future, callback, continuation) },
@@ -15329,7 +16570,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         SdkException.ErrorHandler,
     )
     }
-    
+
 
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -15338,7 +16579,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         callWithPointer { thisPtr ->
             UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_get_suggested_dialog_filters_summary(
                 thisPtr,
-    
+
             )
         },
         { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
@@ -15350,7 +16591,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         SdkException.ErrorHandler,
     )
     }
-    
+
 
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -15371,7 +16612,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         SdkException.ErrorHandler,
     )
     }
-    
+
 
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -15433,7 +16674,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `getUnreadMessages`() : List<Message> {
@@ -15474,7 +16715,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `getUserPresence`(`userId`: kotlin.String) : kotlin.String {
@@ -15495,7 +16736,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `importMessageHistory`(`filePath`: kotlin.String) {
@@ -15517,7 +16758,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `initConnectionRaw`(`requestBytes`: List<kotlin.UByte>) : List<kotlin.UByte> {
@@ -15558,7 +16799,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `joinChannelPeer`(`peer`: PeerId) {
@@ -15579,8 +16820,8 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         SdkException.ErrorHandler,
     )
     }
-    
-    
+
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `leaveChannelPeer`(`peer`: PeerId) {
@@ -15602,7 +16843,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `leaveConversation`(`conversationId`: kotlin.String) {
@@ -15624,7 +16865,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `markAllMessagesAsRead`(`conversationId`: kotlin.String?) {
@@ -15646,7 +16887,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `markMessageAsRead`(`messageId`: kotlin.String) {
@@ -15668,7 +16909,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `markPeerDialogUnread`(`peer`: PeerId, `unread`: kotlin.Boolean) : kotlin.Boolean {
@@ -15816,8 +17057,8 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         SdkException.ErrorHandler,
     )
     }
-    
-    
+
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `receivedPeerMessages`(`peer`: PeerId, `maxId`: kotlin.Long) {
@@ -15839,7 +17080,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `reconnect`() {
@@ -15861,7 +17102,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `removeDialogFilter`(`id`: kotlin.Int) : kotlin.Boolean {
@@ -15882,7 +17123,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `removeParticipant`(`conversationId`: kotlin.String, `userId`: kotlin.String) {
@@ -15904,7 +17145,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `removeReaction`(`messageId`: kotlin.String, `reaction`: kotlin.String) {
@@ -15926,7 +17167,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `reorderPinnedSavedDialogs`(`order`: List<PeerId>, `force`: kotlin.Boolean) : kotlin.Boolean {
@@ -15947,7 +17188,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `reportChannelAntispamFalsePositive`(`peer`: PeerId, `messageId`: kotlin.Long) {
@@ -15969,7 +17210,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `reportChannelSpam`(`peer`: PeerId, `targetUserId`: kotlin.Long, `messageIds`: List<kotlin.Long>) {
@@ -15992,17 +17233,17 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
 
     override fun `resetFeedCompatUsageStats`()
-        = 
+        =
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_reset_feed_compat_usage_stats(
         it, _status)
 }
     }
-    
-    
 
-    
+
+
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `saveRecentSticker`(`attached`: kotlin.Boolean, `documentId`: kotlin.Long, `documentAccessHash`: kotlin.Long, `unsave`: kotlin.Boolean) : kotlin.Boolean {
@@ -16022,7 +17263,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         SdkException.ErrorHandler,
     )
     }
-    
+
 
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -16043,7 +17284,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         SdkException.ErrorHandler,
     )
     }
-    
+
 
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -16065,7 +17306,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `searchMessages`(`query`: kotlin.String, `limit`: kotlin.UInt?, `conversationId`: kotlin.String?) : List<Message> {
@@ -16086,7 +17327,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `searchStickerSetsCount`(`query`: kotlin.String, `excludeFeatured`: kotlin.Boolean, `hash`: kotlin.Long) : kotlin.Int {
@@ -16106,7 +17347,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         SdkException.ErrorHandler,
     )
     }
-    
+
 
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -16127,7 +17368,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         SdkException.ErrorHandler,
     )
     }
-    
+
 
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -16148,7 +17389,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         SdkException.ErrorHandler,
     )
     }
-    
+
 
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -16170,7 +17411,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `sendFileMessage`(`fileId`: kotlin.String, `recipient`: kotlin.String, `caption`: kotlin.String?) : kotlin.String {
@@ -16191,7 +17432,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `sendMessage`(`content`: kotlin.String, `recipient`: kotlin.String) : kotlin.String {
@@ -16212,7 +17453,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `sendMessageToPeer`(`peer`: PeerId, `content`: kotlin.String) : kotlin.String {
@@ -16233,7 +17474,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `sendMessageWithMetadata`(`content`: kotlin.String, `recipient`: kotlin.String, `metadata`: Map<kotlin.String, kotlin.String>?) : kotlin.String {
@@ -16254,7 +17495,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `sendReply`(`content`: kotlin.String, `originalMessageId`: kotlin.String) : kotlin.String {
@@ -16275,7 +17516,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `sendTypingIndicator`(`recipient`: kotlin.String, `isTyping`: kotlin.Boolean) {
@@ -16297,7 +17538,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     )
     }
 
-    
+
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `setAutoReconnect`(`enabled`: kotlin.Boolean) {
         return uniffiRustCallAsync(
@@ -16318,7 +17559,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `setChannelSlowMode`(`peer`: PeerId, `seconds`: kotlin.Int) {
@@ -16340,7 +17581,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     )
     }
 
-    
+
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `setConnectionStateListener`(`listener`: ConnectionStateListener?) {
         return uniffiRustCallAsync(
@@ -16361,7 +17602,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     )
     }
 
-    
+
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `setMaxMessageSize`(`maxSizeBytes`: kotlin.UInt) {
         return uniffiRustCallAsync(
@@ -16382,7 +17623,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     )
     }
 
-    
+
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `setMessageListener`(`listener`: MessageListener?) {
         return uniffiRustCallAsync(
@@ -16403,7 +17644,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     )
     }
 
-    
+
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `setMessageRetentionDays`(`days`: kotlin.UInt) {
         return uniffiRustCallAsync(
@@ -16424,7 +17665,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `setPeerTyping`(`peer`: PeerId, `isTyping`: kotlin.Boolean) {
@@ -16446,7 +17687,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `setPresenceStatus`(`status`: kotlin.String) {
@@ -16468,7 +17709,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `setUpdateListener`(`listener`: SdkUpdateListener?) {
@@ -16490,7 +17731,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `toggleChannelForum`(`peer`: PeerId, `enabled`: kotlin.Boolean) {
@@ -16506,12 +17747,12 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_void(future) },
         // lift function
         { Unit },
-    
+
         // Error FFI converter
         SdkException.ErrorHandler,
     )
     }
-    
+
 
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -16528,12 +17769,12 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_void(future) },
         // lift function
         { Unit },
-    
+
         // Error FFI converter
         SdkException.ErrorHandler,
     )
     }
-    
+
 
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -16576,7 +17817,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `triggerUpdatesSyncOnce`() {
@@ -16598,7 +17839,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `updateChatSettings`(`chatId`: kotlin.Long, `title`: kotlin.String?, `description`: kotlin.String?, `mute`: kotlin.Boolean?, `pinned`: kotlin.Boolean?, `archived`: kotlin.Boolean?) : kotlin.Boolean {
@@ -16618,7 +17859,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         SdkException.ErrorHandler,
     )
     }
-    
+
 
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -16639,7 +17880,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         SdkException.ErrorHandler,
     )
     }
-    
+
 
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -16660,7 +17901,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         SdkException.ErrorHandler,
     )
     }
-    
+
 
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -16681,7 +17922,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         SdkException.ErrorHandler,
     )
     }
-    
+
 
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -16702,7 +17943,7 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
         SdkException.ErrorHandler,
     )
     }
-    
+
 
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -16724,11 +17965,11 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     )
     }
 
-    
 
-    
+
+
     companion object {
-        
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
      suspend fun `create`(`apiEndpoint`: kotlin.String, `authManager`: AuthManager) : MessagingClient {
@@ -16760,9 +18001,9 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     )
     }
 
-        
+
     }
-    
+
 }
 
 /**
@@ -16787,6 +18028,989 @@ public object FfiConverterTypeMessagingClient: FfiConverter<MessagingClient, Poi
     override fun allocationSize(value: MessagingClient) = 8UL
 
     override fun write(value: MessagingClient, buf: ByteBuffer) {
+        // The Rust code always expects pointers written as 8 bytes,
+        // and will fail to compile if they don't fit.
+        buf.putLong(Pointer.nativeValue(lower(value)))
+    }
+}
+
+
+// This template implements a class for working with a Rust struct via a Pointer/Arc<T>
+// to the live Rust struct on the other side of the FFI.
+//
+// Each instance implements core operations for working with the Rust `Arc<T>` and the
+// Kotlin Pointer to work with the live Rust struct on the other side of the FFI.
+//
+// There's some subtlety here, because we have to be careful not to operate on a Rust
+// struct after it has been dropped, and because we must expose a public API for freeing
+// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
+//
+//   * Each instance holds an opaque pointer to the underlying Rust struct.
+//     Method calls need to read this pointer from the object's state and pass it in to
+//     the Rust FFI.
+//
+//   * When an instance is no longer needed, its pointer should be passed to a
+//     special destructor function provided by the Rust FFI, which will drop the
+//     underlying Rust struct.
+//
+//   * Given an instance, calling code is expected to call the special
+//     `destroy` method in order to free it after use, either by calling it explicitly
+//     or by using a higher-level helper like the `use` method. Failing to do so risks
+//     leaking the underlying Rust struct.
+//
+//   * We can't assume that calling code will do the right thing, and must be prepared
+//     to handle Kotlin method calls executing concurrently with or even after a call to
+//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
+//
+//   * We must never allow Rust code to operate on the underlying Rust struct after
+//     the destructor has been called, and must never call the destructor more than once.
+//     Doing so may trigger memory unsafety.
+//
+//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
+//     is implemented to call the destructor when the Kotlin object becomes unreachable.
+//     This is done in a background thread. This is not a panacea, and client code should be aware that
+//      1. the thread may starve if some there are objects that have poorly performing
+//     `drop` methods or do significant work in their `drop` methods.
+//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
+//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
+//
+// If we try to implement this with mutual exclusion on access to the pointer, there is the
+// possibility of a race between a method call and a concurrent call to `destroy`:
+//
+//    * Thread A starts a method call, reads the value of the pointer, but is interrupted
+//      before it can pass the pointer over the FFI to Rust.
+//    * Thread B calls `destroy` and frees the underlying Rust struct.
+//    * Thread A resumes, passing the already-read pointer value to Rust and triggering
+//      a use-after-free.
+//
+// One possible solution would be to use a `ReadWriteLock`, with each method call taking
+// a read lock (and thus allowed to run concurrently) and the special `destroy` method
+// taking a write lock (and thus blocking on live method calls). However, we aim not to
+// generate methods with any hidden blocking semantics, and a `destroy` method that might
+// block if called incorrectly seems to meet that bar.
+//
+// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
+// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
+// has been called. These are updated according to the following rules:
+//
+//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
+//      The initial value for the flag is false.
+//
+//    * At the start of each method call, we atomically check the counter.
+//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
+//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
+//
+//    * At the end of each method call, we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+//    * When `destroy` is called, we atomically flip the flag from false to true.
+//      If the flag was already true we silently fail.
+//      Otherwise we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
+// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
+//
+// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
+// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
+// of the underlying Rust code.
+//
+// This makes a cleaner a better alternative to _not_ calling `destroy()` as
+// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
+// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
+// thread may be starved, and the app will leak memory.
+//
+// In this case, `destroy`ing manually may be a better solution.
+//
+// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
+// with Rust peers are reclaimed:
+//
+// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
+// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
+// 3. The memory is reclaimed when the process terminates.
+//
+// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
+//
+
+
+public interface MpSdkInterface {
+
+    suspend fun `bindApp`(`appId`: kotlin.String, `options`: BindOptions): AppSession
+
+    suspend fun `bridgeInvoke`(`module`: kotlin.String, `event`: kotlin.String, `dataJson`: kotlin.String, `platformAppId`: kotlin.String?): kotlin.String
+
+    fun `bridgeSubscribe`(`module`: kotlin.String, `ticket`: kotlin.String, `listener`: EventListener, `platformAppId`: kotlin.String?): Subscription
+
+    fun `closeLaunchTicket`(`ticket`: kotlin.String, `appId`: kotlin.String)
+
+    suspend fun `onHostLogout`()
+
+    suspend fun `prepareLaunch`(`appId`: kotlin.String): LaunchPlan
+
+    fun `readinessJson`(): kotlin.String
+
+    suspend fun `shutdown`()
+
+    suspend fun `unbindApp`(`appId`: kotlin.String, `keepData`: kotlin.Boolean)
+
+    suspend fun `updateHostUserToken`(`token`: kotlin.String)
+
+    fun `verifyLaunchTicket`(`ticket`: kotlin.String, `appId`: kotlin.String)
+
+    companion object
+}
+
+open class MpSdk: Disposable, AutoCloseable, MpSdkInterface {
+
+    constructor(pointer: Pointer) {
+        this.pointer = pointer
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(pointer))
+    }
+
+    /**
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    constructor(noPointer: NoPointer) {
+        this.pointer = null
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(pointer))
+    }
+
+    protected val pointer: Pointer?
+    protected val cleanable: UniffiCleaner.Cleanable
+
+    private val wasDestroyed = AtomicBoolean(false)
+    private val callCounter = AtomicLong(1)
+
+    override fun destroy() {
+        // Only allow a single call to this method.
+        // TODO: maybe we should log a warning if called more than once?
+        if (this.wasDestroyed.compareAndSet(false, true)) {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable.clean()
+            }
+        }
+    }
+
+    @Synchronized
+    override fun close() {
+        this.destroy()
+    }
+
+    internal inline fun <R> callWithPointer(block: (ptr: Pointer) -> R): R {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        do {
+            val c = this.callCounter.get()
+            if (c == 0L) {
+                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
+            }
+            if (c == Long.MAX_VALUE) {
+                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
+            }
+        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        // Now we can safely do the method call without the pointer being freed concurrently.
+        try {
+            return block(this.uniffiClonePointer())
+        } finally {
+            // This decrement always matches the increment we performed above.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable.clean()
+            }
+        }
+    }
+
+    // Use a static inner class instead of a closure so as not to accidentally
+    // capture `this` as part of the cleanable's action.
+    private class UniffiCleanAction(private val pointer: Pointer?) : Runnable {
+        override fun run() {
+            pointer?.let { ptr ->
+                uniffiRustCall { status ->
+                    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_free_mpsdk(ptr, status)
+                }
+            }
+        }
+    }
+
+    fun uniffiClonePointer(): Pointer {
+        return uniffiRustCall() { status ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_clone_mpsdk(pointer!!, status)
+        }
+    }
+
+
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `bindApp`(`appId`: kotlin.String, `options`: BindOptions) : AppSession {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_mpsdk_bind_app(
+                thisPtr,
+                FfiConverterString.lower(`appId`),FfiConverterTypeBindOptions.lower(`options`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_pointer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_pointer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_pointer(future) },
+        // lift function
+        { FfiConverterTypeAppSession.lift(it) },
+        // Error FFI converter
+        SdkException.ErrorHandler,
+    )
+    }
+
+
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `bridgeInvoke`(`module`: kotlin.String, `event`: kotlin.String, `dataJson`: kotlin.String, `platformAppId`: kotlin.String?) : kotlin.String {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_mpsdk_bridge_invoke(
+                thisPtr,
+                FfiConverterString.lower(`module`),FfiConverterString.lower(`event`),FfiConverterString.lower(`dataJson`),FfiConverterOptionalString.lower(`platformAppId`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterString.lift(it) },
+        // Error FFI converter
+        SdkException.ErrorHandler,
+    )
+    }
+
+
+    @Throws(SdkException::class)override fun `bridgeSubscribe`(`module`: kotlin.String, `ticket`: kotlin.String, `listener`: EventListener, `platformAppId`: kotlin.String?): Subscription {
+            return FfiConverterTypeSubscription.lift(
+    callWithPointer {
+    uniffiRustCallWithError(SdkException) { _status ->
+    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_mpsdk_bridge_subscribe(
+        it, FfiConverterString.lower(`module`),FfiConverterString.lower(`ticket`),FfiConverterTypeEventListener.lower(`listener`),FfiConverterOptionalString.lower(`platformAppId`),_status)
+}
+    }
+    )
+    }
+
+
+
+    @Throws(SdkException::class)override fun `closeLaunchTicket`(`ticket`: kotlin.String, `appId`: kotlin.String)
+        =
+    callWithPointer {
+    uniffiRustCallWithError(SdkException) { _status ->
+    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_mpsdk_close_launch_ticket(
+        it, FfiConverterString.lower(`ticket`),FfiConverterString.lower(`appId`),_status)
+}
+    }
+
+
+
+
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `onHostLogout`() {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_mpsdk_on_host_logout(
+                thisPtr,
+
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_void(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_void(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_void(future) },
+        // lift function
+        { Unit },
+
+        // Error FFI converter
+        SdkException.ErrorHandler,
+    )
+    }
+
+
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `prepareLaunch`(`appId`: kotlin.String) : LaunchPlan {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_mpsdk_prepare_launch(
+                thisPtr,
+                FfiConverterString.lower(`appId`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterTypeLaunchPlan.lift(it) },
+        // Error FFI converter
+        SdkException.ErrorHandler,
+    )
+    }
+
+
+    @Throws(SdkException::class)override fun `readinessJson`(): kotlin.String {
+            return FfiConverterString.lift(
+    callWithPointer {
+    uniffiRustCallWithError(SdkException) { _status ->
+    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_mpsdk_readiness_json(
+        it, _status)
+}
+    }
+    )
+    }
+
+
+
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `shutdown`() {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_mpsdk_shutdown(
+                thisPtr,
+
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_void(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_void(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_void(future) },
+        // lift function
+        { Unit },
+
+        // Error FFI converter
+        SdkException.ErrorHandler,
+    )
+    }
+
+
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `unbindApp`(`appId`: kotlin.String, `keepData`: kotlin.Boolean) {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_mpsdk_unbind_app(
+                thisPtr,
+                FfiConverterString.lower(`appId`),FfiConverterBoolean.lower(`keepData`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_void(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_void(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_void(future) },
+        // lift function
+        { Unit },
+
+        // Error FFI converter
+        SdkException.ErrorHandler,
+    )
+    }
+
+
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `updateHostUserToken`(`token`: kotlin.String) {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_mpsdk_update_host_user_token(
+                thisPtr,
+                FfiConverterString.lower(`token`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_void(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_void(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_void(future) },
+        // lift function
+        { Unit },
+
+        // Error FFI converter
+        SdkException.ErrorHandler,
+    )
+    }
+
+
+    @Throws(SdkException::class)override fun `verifyLaunchTicket`(`ticket`: kotlin.String, `appId`: kotlin.String)
+        =
+    callWithPointer {
+    uniffiRustCallWithError(SdkException) { _status ->
+    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_mpsdk_verify_launch_ticket(
+        it, FfiConverterString.lower(`ticket`),FfiConverterString.lower(`appId`),_status)
+}
+    }
+
+
+
+
+
+
+
+    companion object
+
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeMpSdk: FfiConverter<MpSdk, Pointer> {
+
+    override fun lower(value: MpSdk): Pointer {
+        return value.uniffiClonePointer()
+    }
+
+    override fun lift(value: Pointer): MpSdk {
+        return MpSdk(value)
+    }
+
+    override fun read(buf: ByteBuffer): MpSdk {
+        // The Rust code always writes pointers as 8 bytes, and will
+        // fail to compile if they don't fit.
+        return lift(Pointer(buf.getLong()))
+    }
+
+    override fun allocationSize(value: MpSdk) = 8UL
+
+    override fun write(value: MpSdk, buf: ByteBuffer) {
+        // The Rust code always expects pointers written as 8 bytes,
+        // and will fail to compile if they don't fit.
+        buf.putLong(Pointer.nativeValue(lower(value)))
+    }
+}
+
+
+// This template implements a class for working with a Rust struct via a Pointer/Arc<T>
+// to the live Rust struct on the other side of the FFI.
+//
+// Each instance implements core operations for working with the Rust `Arc<T>` and the
+// Kotlin Pointer to work with the live Rust struct on the other side of the FFI.
+//
+// There's some subtlety here, because we have to be careful not to operate on a Rust
+// struct after it has been dropped, and because we must expose a public API for freeing
+// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
+//
+//   * Each instance holds an opaque pointer to the underlying Rust struct.
+//     Method calls need to read this pointer from the object's state and pass it in to
+//     the Rust FFI.
+//
+//   * When an instance is no longer needed, its pointer should be passed to a
+//     special destructor function provided by the Rust FFI, which will drop the
+//     underlying Rust struct.
+//
+//   * Given an instance, calling code is expected to call the special
+//     `destroy` method in order to free it after use, either by calling it explicitly
+//     or by using a higher-level helper like the `use` method. Failing to do so risks
+//     leaking the underlying Rust struct.
+//
+//   * We can't assume that calling code will do the right thing, and must be prepared
+//     to handle Kotlin method calls executing concurrently with or even after a call to
+//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
+//
+//   * We must never allow Rust code to operate on the underlying Rust struct after
+//     the destructor has been called, and must never call the destructor more than once.
+//     Doing so may trigger memory unsafety.
+//
+//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
+//     is implemented to call the destructor when the Kotlin object becomes unreachable.
+//     This is done in a background thread. This is not a panacea, and client code should be aware that
+//      1. the thread may starve if some there are objects that have poorly performing
+//     `drop` methods or do significant work in their `drop` methods.
+//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
+//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
+//
+// If we try to implement this with mutual exclusion on access to the pointer, there is the
+// possibility of a race between a method call and a concurrent call to `destroy`:
+//
+//    * Thread A starts a method call, reads the value of the pointer, but is interrupted
+//      before it can pass the pointer over the FFI to Rust.
+//    * Thread B calls `destroy` and frees the underlying Rust struct.
+//    * Thread A resumes, passing the already-read pointer value to Rust and triggering
+//      a use-after-free.
+//
+// One possible solution would be to use a `ReadWriteLock`, with each method call taking
+// a read lock (and thus allowed to run concurrently) and the special `destroy` method
+// taking a write lock (and thus blocking on live method calls). However, we aim not to
+// generate methods with any hidden blocking semantics, and a `destroy` method that might
+// block if called incorrectly seems to meet that bar.
+//
+// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
+// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
+// has been called. These are updated according to the following rules:
+//
+//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
+//      The initial value for the flag is false.
+//
+//    * At the start of each method call, we atomically check the counter.
+//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
+//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
+//
+//    * At the end of each method call, we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+//    * When `destroy` is called, we atomically flip the flag from false to true.
+//      If the flag was already true we silently fail.
+//      Otherwise we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
+// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
+//
+// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
+// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
+// of the underlying Rust code.
+//
+// This makes a cleaner a better alternative to _not_ calling `destroy()` as
+// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
+// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
+// thread may be starved, and the app will leak memory.
+//
+// In this case, `destroy`ing manually may be a better solution.
+//
+// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
+// with Rust peers are reclaimed:
+//
+// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
+// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
+// 3. The memory is reclaimed when the process terminates.
+//
+// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
+//
+
+
+public interface MpSdkBuilderInterface {
+
+    suspend fun `build`(): MpSdk
+
+    companion object
+}
+
+open class MpSdkBuilder: Disposable, AutoCloseable, MpSdkBuilderInterface {
+
+    constructor(pointer: Pointer) {
+        this.pointer = pointer
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(pointer))
+    }
+
+    /**
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    constructor(noPointer: NoPointer) {
+        this.pointer = null
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(pointer))
+    }
+    constructor(`config`: MpConfig, `signer`: PlatformDeviceSigner) :
+        this(
+    uniffiRustCallWithError(SdkException) { _status ->
+    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_constructor_mpsdkbuilder_new(
+        FfiConverterTypeMpConfig.lower(`config`),FfiConverterTypePlatformDeviceSigner.lower(`signer`),_status)
+}
+    )
+
+    protected val pointer: Pointer?
+    protected val cleanable: UniffiCleaner.Cleanable
+
+    private val wasDestroyed = AtomicBoolean(false)
+    private val callCounter = AtomicLong(1)
+
+    override fun destroy() {
+        // Only allow a single call to this method.
+        // TODO: maybe we should log a warning if called more than once?
+        if (this.wasDestroyed.compareAndSet(false, true)) {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable.clean()
+            }
+        }
+    }
+
+    @Synchronized
+    override fun close() {
+        this.destroy()
+    }
+
+    internal inline fun <R> callWithPointer(block: (ptr: Pointer) -> R): R {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        do {
+            val c = this.callCounter.get()
+            if (c == 0L) {
+                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
+            }
+            if (c == Long.MAX_VALUE) {
+                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
+            }
+        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        // Now we can safely do the method call without the pointer being freed concurrently.
+        try {
+            return block(this.uniffiClonePointer())
+        } finally {
+            // This decrement always matches the increment we performed above.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable.clean()
+            }
+        }
+    }
+
+    // Use a static inner class instead of a closure so as not to accidentally
+    // capture `this` as part of the cleanable's action.
+    private class UniffiCleanAction(private val pointer: Pointer?) : Runnable {
+        override fun run() {
+            pointer?.let { ptr ->
+                uniffiRustCall { status ->
+                    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_free_mpsdkbuilder(ptr, status)
+                }
+            }
+        }
+    }
+
+    fun uniffiClonePointer(): Pointer {
+        return uniffiRustCall() { status ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_clone_mpsdkbuilder(pointer!!, status)
+        }
+    }
+
+
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `build`() : MpSdk {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_mpsdkbuilder_build(
+                thisPtr,
+
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_pointer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_pointer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_pointer(future) },
+        // lift function
+        { FfiConverterTypeMpSdk.lift(it) },
+        // Error FFI converter
+        SdkException.ErrorHandler,
+    )
+    }
+
+
+
+
+    companion object {
+
+    @Throws(SdkException::class) fun `forNativeAccount`(`config`: MpConfig, `signer`: PlatformDeviceSigner): MpSdkBuilder {
+            return FfiConverterTypeMpSdkBuilder.lift(
+    uniffiRustCallWithError(SdkException) { _status ->
+    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_constructor_mpsdkbuilder_for_native_account(
+        FfiConverterTypeMpConfig.lower(`config`),FfiConverterTypePlatformDeviceSigner.lower(`signer`),_status)
+}
+    )
+    }
+
+
+
+    }
+
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeMpSdkBuilder: FfiConverter<MpSdkBuilder, Pointer> {
+
+    override fun lower(value: MpSdkBuilder): Pointer {
+        return value.uniffiClonePointer()
+    }
+
+    override fun lift(value: Pointer): MpSdkBuilder {
+        return MpSdkBuilder(value)
+    }
+
+    override fun read(buf: ByteBuffer): MpSdkBuilder {
+        // The Rust code always writes pointers as 8 bytes, and will
+        // fail to compile if they don't fit.
+        return lift(Pointer(buf.getLong()))
+    }
+
+    override fun allocationSize(value: MpSdkBuilder) = 8UL
+
+    override fun write(value: MpSdkBuilder, buf: ByteBuffer) {
+        // The Rust code always expects pointers written as 8 bytes,
+        // and will fail to compile if they don't fit.
+        buf.putLong(Pointer.nativeValue(lower(value)))
+    }
+}
+
+
+// This template implements a class for working with a Rust struct via a Pointer/Arc<T>
+// to the live Rust struct on the other side of the FFI.
+//
+// Each instance implements core operations for working with the Rust `Arc<T>` and the
+// Kotlin Pointer to work with the live Rust struct on the other side of the FFI.
+//
+// There's some subtlety here, because we have to be careful not to operate on a Rust
+// struct after it has been dropped, and because we must expose a public API for freeing
+// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
+//
+//   * Each instance holds an opaque pointer to the underlying Rust struct.
+//     Method calls need to read this pointer from the object's state and pass it in to
+//     the Rust FFI.
+//
+//   * When an instance is no longer needed, its pointer should be passed to a
+//     special destructor function provided by the Rust FFI, which will drop the
+//     underlying Rust struct.
+//
+//   * Given an instance, calling code is expected to call the special
+//     `destroy` method in order to free it after use, either by calling it explicitly
+//     or by using a higher-level helper like the `use` method. Failing to do so risks
+//     leaking the underlying Rust struct.
+//
+//   * We can't assume that calling code will do the right thing, and must be prepared
+//     to handle Kotlin method calls executing concurrently with or even after a call to
+//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
+//
+//   * We must never allow Rust code to operate on the underlying Rust struct after
+//     the destructor has been called, and must never call the destructor more than once.
+//     Doing so may trigger memory unsafety.
+//
+//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
+//     is implemented to call the destructor when the Kotlin object becomes unreachable.
+//     This is done in a background thread. This is not a panacea, and client code should be aware that
+//      1. the thread may starve if some there are objects that have poorly performing
+//     `drop` methods or do significant work in their `drop` methods.
+//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
+//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
+//
+// If we try to implement this with mutual exclusion on access to the pointer, there is the
+// possibility of a race between a method call and a concurrent call to `destroy`:
+//
+//    * Thread A starts a method call, reads the value of the pointer, but is interrupted
+//      before it can pass the pointer over the FFI to Rust.
+//    * Thread B calls `destroy` and frees the underlying Rust struct.
+//    * Thread A resumes, passing the already-read pointer value to Rust and triggering
+//      a use-after-free.
+//
+// One possible solution would be to use a `ReadWriteLock`, with each method call taking
+// a read lock (and thus allowed to run concurrently) and the special `destroy` method
+// taking a write lock (and thus blocking on live method calls). However, we aim not to
+// generate methods with any hidden blocking semantics, and a `destroy` method that might
+// block if called incorrectly seems to meet that bar.
+//
+// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
+// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
+// has been called. These are updated according to the following rules:
+//
+//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
+//      The initial value for the flag is false.
+//
+//    * At the start of each method call, we atomically check the counter.
+//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
+//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
+//
+//    * At the end of each method call, we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+//    * When `destroy` is called, we atomically flip the flag from false to true.
+//      If the flag was already true we silently fail.
+//      Otherwise we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
+// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
+//
+// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
+// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
+// of the underlying Rust code.
+//
+// This makes a cleaner a better alternative to _not_ calling `destroy()` as
+// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
+// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
+// thread may be starved, and the app will leak memory.
+//
+// In this case, `destroy`ing manually may be a better solution.
+//
+// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
+// with Rust peers are reclaimed:
+//
+// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
+// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
+// 3. The memory is reclaimed when the process terminates.
+//
+// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
+//
+
+
+public interface PlatformDeviceSigner {
+
+    fun `signDevice`(`input`: kotlin.ByteArray): kotlin.ByteArray
+
+    companion object
+}
+
+open class PlatformDeviceSignerImpl: Disposable, AutoCloseable, PlatformDeviceSigner {
+
+    constructor(pointer: Pointer) {
+        this.pointer = pointer
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(pointer))
+    }
+
+    /**
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    constructor(noPointer: NoPointer) {
+        this.pointer = null
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(pointer))
+    }
+
+    protected val pointer: Pointer?
+    protected val cleanable: UniffiCleaner.Cleanable
+
+    private val wasDestroyed = AtomicBoolean(false)
+    private val callCounter = AtomicLong(1)
+
+    override fun destroy() {
+        // Only allow a single call to this method.
+        // TODO: maybe we should log a warning if called more than once?
+        if (this.wasDestroyed.compareAndSet(false, true)) {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable.clean()
+            }
+        }
+    }
+
+    @Synchronized
+    override fun close() {
+        this.destroy()
+    }
+
+    internal inline fun <R> callWithPointer(block: (ptr: Pointer) -> R): R {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        do {
+            val c = this.callCounter.get()
+            if (c == 0L) {
+                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
+            }
+            if (c == Long.MAX_VALUE) {
+                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
+            }
+        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        // Now we can safely do the method call without the pointer being freed concurrently.
+        try {
+            return block(this.uniffiClonePointer())
+        } finally {
+            // This decrement always matches the increment we performed above.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable.clean()
+            }
+        }
+    }
+
+    // Use a static inner class instead of a closure so as not to accidentally
+    // capture `this` as part of the cleanable's action.
+    private class UniffiCleanAction(private val pointer: Pointer?) : Runnable {
+        override fun run() {
+            pointer?.let { ptr ->
+                uniffiRustCall { status ->
+                    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_free_platformdevicesigner(ptr, status)
+                }
+            }
+        }
+    }
+
+    fun uniffiClonePointer(): Pointer {
+        return uniffiRustCall() { status ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_clone_platformdevicesigner(pointer!!, status)
+        }
+    }
+
+
+    @Throws(SdkException::class)override fun `signDevice`(`input`: kotlin.ByteArray): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    callWithPointer {
+    uniffiRustCallWithError(SdkException) { _status ->
+    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_platformdevicesigner_sign_device(
+        it, FfiConverterByteArray.lower(`input`),_status)
+}
+    }
+    )
+    }
+
+
+
+
+
+
+    companion object
+
+}
+
+
+// Put the implementation in an object so we don't pollute the top-level namespace
+internal object uniffiCallbackInterfacePlatformDeviceSigner {
+    internal object `signDevice`: UniffiCallbackInterfacePlatformDeviceSignerMethod0 {
+        override fun callback(`uniffiHandle`: Long,`input`: RustBuffer.ByValue,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypePlatformDeviceSigner.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`signDevice`(
+                    FfiConverterByteArray.lift(`input`),
+                )
+            }
+            val writeReturn = { value: kotlin.ByteArray -> uniffiOutReturn.setValue(FfiConverterByteArray.lower(value)) }
+            uniffiTraitInterfaceCallWithError(
+                uniffiCallStatus,
+                makeCall,
+                writeReturn,
+                { e: SdkException -> FfiConverterTypeSdkError.lower(e) }
+            )
+        }
+    }
+
+    internal object uniffiFree: UniffiCallbackInterfaceFree {
+        override fun callback(handle: Long) {
+            FfiConverterTypePlatformDeviceSigner.handleMap.remove(handle)
+        }
+    }
+
+    internal var vtable = UniffiVTableCallbackInterfacePlatformDeviceSigner.UniffiByValue(
+        `signDevice`,
+        uniffiFree,
+    )
+
+    // Registers the foreign callback with the Rust side.
+    // This method is generated for each callback interface.
+    internal fun register(lib: UniffiLib) {
+        lib.uniffi_mp_sdk_ffi_fn_init_callback_vtable_platformdevicesigner(vtable)
+    }
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypePlatformDeviceSigner: FfiConverter<PlatformDeviceSigner, Pointer> {
+    internal val handleMap = UniffiHandleMap<PlatformDeviceSigner>()
+
+    override fun lower(value: PlatformDeviceSigner): Pointer {
+        return Pointer(handleMap.insert(value))
+    }
+
+    override fun lift(value: Pointer): PlatformDeviceSigner {
+        return PlatformDeviceSignerImpl(value)
+    }
+
+    override fun read(buf: ByteBuffer): PlatformDeviceSigner {
+        // The Rust code always writes pointers as 8 bytes, and will
+        // fail to compile if they don't fit.
+        return lift(Pointer(buf.getLong()))
+    }
+
+    override fun allocationSize(value: PlatformDeviceSigner) = 8UL
+
+    override fun write(value: PlatformDeviceSigner, buf: ByteBuffer) {
         // The Rust code always expects pointers written as 8 bytes,
         // and will fail to compile if they don't fit.
         buf.putLong(Pointer.nativeValue(lower(value)))
@@ -17169,13 +19393,13 @@ public object FfiConverterTypePlatformImDeviceSigner: FfiConverter<PlatformImDev
 
 
 public interface PlatformMediaCompositionProcessor {
-    
+
     fun `cancelCompositionTask`(`taskId`: kotlin.String): kotlin.Boolean
-    
+
     fun `composeMediaJson`(`requestJson`: kotlin.String): kotlin.String
-    
+
     fun `probeCompositionCapabilitiesJson`(): kotlin.String
-    
+
     companion object
 }
 
@@ -17260,7 +19484,7 @@ open class PlatformMediaCompositionProcessorImpl: Disposable, AutoCloseable, Pla
         }
     }
 
-    
+
     @Throws(SdkException::class)override fun `cancelCompositionTask`(`taskId`: kotlin.String): kotlin.Boolean {
             return FfiConverterBoolean.lift(
     callWithPointer {
@@ -17271,9 +19495,9 @@ open class PlatformMediaCompositionProcessorImpl: Disposable, AutoCloseable, Pla
     }
     )
     }
-    
 
-    
+
+
     @Throws(SdkException::class)override fun `composeMediaJson`(`requestJson`: kotlin.String): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -17284,9 +19508,9 @@ open class PlatformMediaCompositionProcessorImpl: Disposable, AutoCloseable, Pla
     }
     )
     }
-    
 
-    
+
+
     @Throws(SdkException::class)override fun `probeCompositionCapabilitiesJson`(): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -17297,14 +19521,14 @@ open class PlatformMediaCompositionProcessorImpl: Disposable, AutoCloseable, Pla
     }
     )
     }
-    
 
-    
 
-    
-    
+
+
+
+
     companion object
-    
+
 }
 
 
@@ -17510,13 +19734,13 @@ public object FfiConverterTypePlatformMediaCompositionProcessor: FfiConverter<Pl
 
 
 public interface PlatformMediaProcessor {
-    
+
     fun `cancelMediaTask`(`taskId`: kotlin.String)
-    
+
     fun `probeCapabilitiesJson`(): kotlin.String
-    
+
     fun `processVideoUploadJson`(`requestJson`: kotlin.String): kotlin.String
-    
+
     companion object
 }
 
@@ -17601,19 +19825,19 @@ open class PlatformMediaProcessorImpl: Disposable, AutoCloseable, PlatformMediaP
         }
     }
 
-    
+
     @Throws(SdkException::class)override fun `cancelMediaTask`(`taskId`: kotlin.String)
-        = 
+        =
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_platformmediaprocessor_cancel_media_task(
         it, FfiConverterString.lower(`taskId`),_status)
 }
     }
-    
-    
 
-    
+
+
+
     @Throws(SdkException::class)override fun `probeCapabilitiesJson`(): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -17624,9 +19848,9 @@ open class PlatformMediaProcessorImpl: Disposable, AutoCloseable, PlatformMediaP
     }
     )
     }
-    
 
-    
+
+
     @Throws(SdkException::class)override fun `processVideoUploadJson`(`requestJson`: kotlin.String): kotlin.String {
             return FfiConverterString.lift(
     callWithPointer {
@@ -17637,14 +19861,14 @@ open class PlatformMediaProcessorImpl: Disposable, AutoCloseable, PlatformMediaP
     }
     )
     }
-    
 
-    
 
-    
-    
+
+
+
+
     companion object
-    
+
 }
 
 
@@ -17850,19 +20074,19 @@ public object FfiConverterTypePlatformMediaProcessor: FfiConverter<PlatformMedia
 
 
 public interface ProgressListener {
-    
+
     fun `onCancelled`()
-    
+
     fun `onCompleted`()
-    
+
     fun `onError`(`errorMessage`: kotlin.String)
-    
+
     fun `onProgress`(`current`: kotlin.ULong, `total`: kotlin.ULong)
-    
+
     fun `onProgressWithSpeed`(`current`: kotlin.ULong, `total`: kotlin.ULong, `speedBytesPerSec`: kotlin.Double)
-    
+
     fun `onStageChanged`(`stageName`: kotlin.String, `stageDescription`: kotlin.String)
-    
+
     companion object
 }
 
@@ -17948,77 +20172,77 @@ open class ProgressListenerImpl: Disposable, AutoCloseable, ProgressListener {
     }
 
     override fun `onCancelled`()
-        = 
+        =
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_progresslistener_on_cancelled(
         it, _status)
 }
     }
-    
-    
+
+
 
     override fun `onCompleted`()
-        = 
+        =
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_progresslistener_on_completed(
         it, _status)
 }
     }
-    
-    
+
+
 
     override fun `onError`(`errorMessage`: kotlin.String)
-        = 
+        =
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_progresslistener_on_error(
         it, FfiConverterString.lower(`errorMessage`),_status)
 }
     }
-    
-    
+
+
 
     override fun `onProgress`(`current`: kotlin.ULong, `total`: kotlin.ULong)
-        = 
+        =
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_progresslistener_on_progress(
         it, FfiConverterULong.lower(`current`),FfiConverterULong.lower(`total`),_status)
 }
     }
-    
-    
+
+
 
     override fun `onProgressWithSpeed`(`current`: kotlin.ULong, `total`: kotlin.ULong, `speedBytesPerSec`: kotlin.Double)
-        = 
+        =
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_progresslistener_on_progress_with_speed(
         it, FfiConverterULong.lower(`current`),FfiConverterULong.lower(`total`),FfiConverterDouble.lower(`speedBytesPerSec`),_status)
 }
     }
-    
-    
+
+
 
     override fun `onStageChanged`(`stageName`: kotlin.String, `stageDescription`: kotlin.String)
-        = 
+        =
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_progresslistener_on_stage_changed(
         it, FfiConverterString.lower(`stageName`),FfiConverterString.lower(`stageDescription`),_status)
 }
     }
-    
-    
 
-    
 
-    
-    
+
+
+
+
+
     companion object
-    
+
 }
 
 
@@ -18251,127 +20475,127 @@ public object FfiConverterTypeProgressListener: FfiConverter<ProgressListener, P
 
 
 public interface SdkClientInterface {
-    
+
     suspend fun `cancelFailedRequest`(`localRequestId`: kotlin.Long)
-    
+
     suspend fun `clearAllData`()
-    
+
     suspend fun `clearCache`()
-    
+
     suspend fun `clearUserData`()
-    
+
     suspend fun `createBackup`(): kotlin.String
-    
+
     suspend fun `disableFeature`(`featureName`: kotlin.String)
-    
+
     suspend fun `drainFileRuntimeDiagnostics`(): List<FileRuntimeDiagnostic>
-    
+
     fun `e2eeAttachPrivateRuntimeToUpdates`()
-    
+
     fun `e2eeDecryptPrivate`(`peerUserId`: kotlin.Long, `ciphertext`: List<kotlin.UByte>): List<kotlin.UByte>
-    
+
     fun `e2eeEncryptPrivateWithAutoSession`(`localDeviceId`: kotlin.String, `peerUserId`: kotlin.Long, `peerDeviceId`: kotlin.String, `plaintext`: List<kotlin.UByte>): List<kotlin.UByte>
-    
+
     fun `e2eeInitPrivateRuntime`(`userId`: kotlin.Long, `deviceId`: kotlin.String, `storeBackend`: E2eePrivateStoreBackendType, `storePath`: kotlin.String?, `storageKeyHex`: kotlin.String?)
-    
+
     fun `e2eeRuntimeCapabilities`(): Map<kotlin.String, kotlin.String>
-    
+
     fun `e2eeSetChatPeerCandidates`(`chatId`: kotlin.Long, `peerUserIds`: List<kotlin.Long>)
-    
+
     fun `e2eeSetChatPeerMapping`(`chatId`: kotlin.Long, `peerUserId`: kotlin.Long)
-    
+
     suspend fun `enableFeature`(`featureName`: kotlin.String)
-    
+
     suspend fun `exportData`(`filePath`: kotlin.String)
-    
+
     fun `getApiVersion`(): kotlin.String
-    
+
     suspend fun `getAuthManager`(): AuthManager
-    
+
     suspend fun `getConfig`(): SdkConfig
-    
+
     fun `getDiagnostics`(): Map<kotlin.String, kotlin.String>
-    
+
     suspend fun `getEnabledFeatures`(): List<kotlin.String>
-    
+
     suspend fun `getFileManager`(): FileManager
-    
+
     suspend fun `getHealthStatus`(): Map<kotlin.String, kotlin.String>
-    
+
     suspend fun `getLifecycleState`(): kotlin.String
-    
+
     suspend fun `getNetworkStats`(): NetworkStats
-    
+
     suspend fun `getPendingRequestsJson`(): kotlin.String
-    
+
     suspend fun `getPerformanceMetrics`(): Map<kotlin.String, kotlin.String>
-    
+
     fun `getSdkVersion`(): kotlin.String
-    
+
     suspend fun `getStorageStats`(): StorageStats
-    
+
     suspend fun `importData`(`filePath`: kotlin.String)
-    
+
     suspend fun `initialize`()
-    
+
     suspend fun `initializeWithOptions`(`options`: Map<kotlin.String, kotlin.String>?)
-    
+
     fun `isApiCompatible`(`requiredVersion`: kotlin.String): kotlin.Boolean
-    
+
     suspend fun `isFeatureEnabled`(`featureName`: kotlin.String): kotlin.Boolean
-    
+
     suspend fun `isInitialized`(): kotlin.Boolean
-    
+
     suspend fun `isReady`(): kotlin.Boolean
-    
+
     suspend fun `kvDelete`(`key`: kotlin.String)
-    
+
     suspend fun `kvGet`(`key`: kotlin.String): kotlin.ByteArray?
-    
+
     suspend fun `kvSet`(`key`: kotlin.String, `value`: kotlin.ByteArray)
-    
+
     suspend fun `kvSetTtl`(`key`: kotlin.String, `ttlSecs`: kotlin.ULong)
-    
+
     suspend fun `kvSetWithTtl`(`key`: kotlin.String, `value`: kotlin.ByteArray, `ttlSecs`: kotlin.ULong)
-    
+
     suspend fun `onAppBackground`()
-    
+
     suspend fun `onAppForeground`()
-    
+
     suspend fun `pendingRequestCount`(): kotlin.ULong
-    
+
     suspend fun `resetToDefaults`()
-    
+
     suspend fun `restart`()
-    
+
     suspend fun `restoreFromBackup`(`backupData`: kotlin.String)
-    
+
     suspend fun `retryAllFailedRequests`(): kotlin.UInt
-    
+
     suspend fun `retryFailedRequest`(`localRequestId`: kotlin.Long)
-    
+
     suspend fun `runHealthCheck`()
-    
+
     suspend fun `setLifecyclePolicy`(`softPauseWindowSecs`: kotlin.ULong, `autoHardPause`: kotlin.Boolean, `autoResume`: kotlin.Boolean)
-    
+
     suspend fun `setUpdateListener`(`listener`: SdkUpdateListener?)
-    
+
     suspend fun `shutdown`()
-    
+
     suspend fun `subscribeToEvents`(`eventType`: kotlin.String, `callbackId`: kotlin.String)
-    
+
     suspend fun `testConnectivity`()
-    
+
     suspend fun `triggerUpdatesSyncOnce`()
-    
+
     suspend fun `unsubscribeFromEvents`(`eventType`: kotlin.String, `callbackId`: kotlin.String)
-    
+
     suspend fun `updateConfig`(`newConfig`: SdkConfig)
-    
+
     suspend fun `updateConfigPartial`(`configUpdates`: Map<kotlin.String, kotlin.String>)
-    
+
     suspend fun `validateConfiguration`()
-    
+
     companion object
 }
 
@@ -18456,7 +20680,7 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
         }
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `cancelFailedRequest`(`localRequestId`: kotlin.Long) {
@@ -18478,7 +20702,7 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `clearAllData`() {
@@ -18500,7 +20724,7 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `clearCache`() {
@@ -18522,7 +20746,7 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `clearUserData`() {
@@ -18544,7 +20768,7 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `createBackup`() : kotlin.String {
@@ -18565,7 +20789,7 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `disableFeature`(`featureName`: kotlin.String) {
@@ -18587,7 +20811,7 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `drainFileRuntimeDiagnostics`() : List<FileRuntimeDiagnostic> {
@@ -18608,19 +20832,19 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)override fun `e2eeAttachPrivateRuntimeToUpdates`()
-        = 
+        =
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_sdkclient_e2ee_attach_private_runtime_to_updates(
         it, _status)
 }
     }
-    
-    
 
-    
+
+
+
     @Throws(SdkException::class)override fun `e2eeDecryptPrivate`(`peerUserId`: kotlin.Long, `ciphertext`: List<kotlin.UByte>): List<kotlin.UByte> {
             return FfiConverterSequenceUByte.lift(
     callWithPointer {
@@ -18631,9 +20855,9 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     }
     )
     }
-    
 
-    
+
+
     @Throws(SdkException::class)override fun `e2eeEncryptPrivateWithAutoSession`(`localDeviceId`: kotlin.String, `peerUserId`: kotlin.Long, `peerDeviceId`: kotlin.String, `plaintext`: List<kotlin.UByte>): List<kotlin.UByte> {
             return FfiConverterSequenceUByte.lift(
     callWithPointer {
@@ -18644,21 +20868,21 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     }
     )
     }
-    
 
-    
+
+
     @Throws(SdkException::class)override fun `e2eeInitPrivateRuntime`(`userId`: kotlin.Long, `deviceId`: kotlin.String, `storeBackend`: E2eePrivateStoreBackendType, `storePath`: kotlin.String?, `storageKeyHex`: kotlin.String?)
-        = 
+        =
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_sdkclient_e2ee_init_private_runtime(
         it, FfiConverterLong.lower(`userId`),FfiConverterString.lower(`deviceId`),FfiConverterTypeE2eePrivateStoreBackendType.lower(`storeBackend`),FfiConverterOptionalString.lower(`storePath`),FfiConverterOptionalString.lower(`storageKeyHex`),_status)
 }
     }
-    
-    
 
-    
+
+
+
     @Throws(SdkException::class)override fun `e2eeRuntimeCapabilities`(): Map<kotlin.String, kotlin.String> {
             return FfiConverterMapStringString.lift(
     callWithPointer {
@@ -18669,33 +20893,33 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     }
     )
     }
-    
 
-    
+
+
     @Throws(SdkException::class)override fun `e2eeSetChatPeerCandidates`(`chatId`: kotlin.Long, `peerUserIds`: List<kotlin.Long>)
-        = 
+        =
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_sdkclient_e2ee_set_chat_peer_candidates(
         it, FfiConverterLong.lower(`chatId`),FfiConverterSequenceLong.lower(`peerUserIds`),_status)
 }
     }
-    
-    
 
-    
+
+
+
     @Throws(SdkException::class)override fun `e2eeSetChatPeerMapping`(`chatId`: kotlin.Long, `peerUserId`: kotlin.Long)
-        = 
+        =
     callWithPointer {
     uniffiRustCallWithError(SdkException) { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_sdkclient_e2ee_set_chat_peer_mapping(
         it, FfiConverterLong.lower(`chatId`),FfiConverterLong.lower(`peerUserId`),_status)
 }
     }
-    
-    
 
-    
+
+
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `enableFeature`(`featureName`: kotlin.String) {
@@ -18717,7 +20941,7 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `exportData`(`filePath`: kotlin.String) {
@@ -18749,9 +20973,9 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     }
     )
     }
-    
 
-    
+
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `getAuthManager`() : AuthManager {
@@ -18792,7 +21016,7 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)override fun `getDiagnostics`(): Map<kotlin.String, kotlin.String> {
             return FfiConverterMapStringString.lift(
     callWithPointer {
@@ -18803,7 +21027,7 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     }
     )
     }
-    
+
 
 
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -18825,7 +21049,7 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `getFileManager`() : FileManager {
@@ -18846,7 +21070,7 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `getHealthStatus`() : Map<kotlin.String, kotlin.String> {
@@ -18907,7 +21131,7 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `getPendingRequestsJson`() : kotlin.String {
@@ -18928,7 +21152,7 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `getPerformanceMetrics`() : Map<kotlin.String, kotlin.String> {
@@ -18959,7 +21183,7 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     }
     )
     }
-    
+
 
 
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -18981,7 +21205,7 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `importData`(`filePath`: kotlin.String) {
@@ -19003,7 +21227,7 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `initialize`() {
@@ -19025,7 +21249,7 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `initializeWithOptions`(`options`: Map<kotlin.String, kotlin.String>?) {
@@ -19047,7 +21271,7 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)override fun `isApiCompatible`(`requiredVersion`: kotlin.String): kotlin.Boolean {
             return FfiConverterBoolean.lift(
     callWithPointer {
@@ -19058,7 +21282,7 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     }
     )
     }
-    
+
 
 
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -19120,7 +21344,7 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `kvDelete`(`key`: kotlin.String) {
@@ -19142,7 +21366,7 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `kvGet`(`key`: kotlin.String) : kotlin.ByteArray? {
@@ -19163,7 +21387,7 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `kvSet`(`key`: kotlin.String, `value`: kotlin.ByteArray) {
@@ -19185,7 +21409,7 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `kvSetTtl`(`key`: kotlin.String, `ttlSecs`: kotlin.ULong) {
@@ -19207,7 +21431,7 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `kvSetWithTtl`(`key`: kotlin.String, `value`: kotlin.ByteArray, `ttlSecs`: kotlin.ULong) {
@@ -19229,7 +21453,7 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `onAppBackground`() {
@@ -19251,7 +21475,7 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `onAppForeground`() {
@@ -19273,7 +21497,7 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `pendingRequestCount`() : kotlin.ULong {
@@ -19294,7 +21518,7 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `resetToDefaults`() {
@@ -19316,7 +21540,7 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `restart`() {
@@ -19338,7 +21562,7 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `restoreFromBackup`(`backupData`: kotlin.String) {
@@ -19360,7 +21584,7 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `retryAllFailedRequests`() : kotlin.UInt {
@@ -19381,7 +21605,7 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `retryFailedRequest`(`localRequestId`: kotlin.Long) {
@@ -19403,7 +21627,7 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `runHealthCheck`() {
@@ -19425,7 +21649,7 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `setLifecyclePolicy`(`softPauseWindowSecs`: kotlin.ULong, `autoHardPause`: kotlin.Boolean, `autoResume`: kotlin.Boolean) {
@@ -19447,7 +21671,7 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `setUpdateListener`(`listener`: SdkUpdateListener?) {
@@ -19469,7 +21693,7 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `shutdown`() {
@@ -19491,7 +21715,7 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `subscribeToEvents`(`eventType`: kotlin.String, `callbackId`: kotlin.String) {
@@ -19513,7 +21737,7 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `testConnectivity`() {
@@ -19535,7 +21759,7 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `triggerUpdatesSyncOnce`() {
@@ -19557,7 +21781,7 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `unsubscribeFromEvents`(`eventType`: kotlin.String, `callbackId`: kotlin.String) {
@@ -19579,7 +21803,7 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `updateConfig`(`newConfig`: SdkConfig) {
@@ -19601,7 +21825,7 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `updateConfigPartial`(`configUpdates`: Map<kotlin.String, kotlin.String>) {
@@ -19623,7 +21847,7 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     )
     }
 
-    
+
     @Throws(SdkException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `validateConfiguration`() {
@@ -19645,12 +21869,12 @@ open class SdkClient: Disposable, AutoCloseable, SdkClientInterface {
     )
     }
 
-    
 
-    
-    
+
+
+
     companion object
-    
+
 }
 
 /**
@@ -19781,9 +22005,9 @@ public object FfiConverterTypeSdkClient: FfiConverter<SdkClient, Pointer> {
 
 
 public interface SdkUpdateListener {
-    
+
     fun `onUpdate`(`event`: SdkUpdateEvent)
-    
+
     companion object
 }
 
@@ -19869,22 +22093,22 @@ open class SdkUpdateListenerImpl: Disposable, AutoCloseable, SdkUpdateListener {
     }
 
     override fun `onUpdate`(`event`: SdkUpdateEvent)
-        = 
+        =
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_sdkupdatelistener_on_update(
         it, FfiConverterTypeSdkUpdateEvent.lower(`event`),_status)
 }
     }
-    
-    
 
-    
 
-    
-    
+
+
+
+
+
     companion object
-    
+
 }
 
 
@@ -19951,17 +22175,251 @@ public object FfiConverterTypeSdkUpdateListener: FfiConverter<SdkUpdateListener,
 }
 
 
+// This template implements a class for working with a Rust struct via a Pointer/Arc<T>
+// to the live Rust struct on the other side of the FFI.
+//
+// Each instance implements core operations for working with the Rust `Arc<T>` and the
+// Kotlin Pointer to work with the live Rust struct on the other side of the FFI.
+//
+// There's some subtlety here, because we have to be careful not to operate on a Rust
+// struct after it has been dropped, and because we must expose a public API for freeing
+// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
+//
+//   * Each instance holds an opaque pointer to the underlying Rust struct.
+//     Method calls need to read this pointer from the object's state and pass it in to
+//     the Rust FFI.
+//
+//   * When an instance is no longer needed, its pointer should be passed to a
+//     special destructor function provided by the Rust FFI, which will drop the
+//     underlying Rust struct.
+//
+//   * Given an instance, calling code is expected to call the special
+//     `destroy` method in order to free it after use, either by calling it explicitly
+//     or by using a higher-level helper like the `use` method. Failing to do so risks
+//     leaking the underlying Rust struct.
+//
+//   * We can't assume that calling code will do the right thing, and must be prepared
+//     to handle Kotlin method calls executing concurrently with or even after a call to
+//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
+//
+//   * We must never allow Rust code to operate on the underlying Rust struct after
+//     the destructor has been called, and must never call the destructor more than once.
+//     Doing so may trigger memory unsafety.
+//
+//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
+//     is implemented to call the destructor when the Kotlin object becomes unreachable.
+//     This is done in a background thread. This is not a panacea, and client code should be aware that
+//      1. the thread may starve if some there are objects that have poorly performing
+//     `drop` methods or do significant work in their `drop` methods.
+//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
+//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
+//
+// If we try to implement this with mutual exclusion on access to the pointer, there is the
+// possibility of a race between a method call and a concurrent call to `destroy`:
+//
+//    * Thread A starts a method call, reads the value of the pointer, but is interrupted
+//      before it can pass the pointer over the FFI to Rust.
+//    * Thread B calls `destroy` and frees the underlying Rust struct.
+//    * Thread A resumes, passing the already-read pointer value to Rust and triggering
+//      a use-after-free.
+//
+// One possible solution would be to use a `ReadWriteLock`, with each method call taking
+// a read lock (and thus allowed to run concurrently) and the special `destroy` method
+// taking a write lock (and thus blocking on live method calls). However, we aim not to
+// generate methods with any hidden blocking semantics, and a `destroy` method that might
+// block if called incorrectly seems to meet that bar.
+//
+// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
+// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
+// has been called. These are updated according to the following rules:
+//
+//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
+//      The initial value for the flag is false.
+//
+//    * At the start of each method call, we atomically check the counter.
+//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
+//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
+//
+//    * At the end of each method call, we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+//    * When `destroy` is called, we atomically flip the flag from false to true.
+//      If the flag was already true we silently fail.
+//      Otherwise we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
+// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
+//
+// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
+// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
+// of the underlying Rust code.
+//
+// This makes a cleaner a better alternative to _not_ calling `destroy()` as
+// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
+// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
+// thread may be starved, and the app will leak memory.
+//
+// In this case, `destroy`ing manually may be a better solution.
+//
+// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
+// with Rust peers are reclaimed:
+//
+// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
+// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
+// 3. The memory is reclaimed when the process terminates.
+//
+// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
+//
+
+
+public interface SubscriptionInterface {
+
+    fun `cancel`()
+
+    companion object
+}
+
+open class Subscription: Disposable, AutoCloseable, SubscriptionInterface {
+
+    constructor(pointer: Pointer) {
+        this.pointer = pointer
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(pointer))
+    }
+
+    /**
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    constructor(noPointer: NoPointer) {
+        this.pointer = null
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(pointer))
+    }
+
+    protected val pointer: Pointer?
+    protected val cleanable: UniffiCleaner.Cleanable
+
+    private val wasDestroyed = AtomicBoolean(false)
+    private val callCounter = AtomicLong(1)
+
+    override fun destroy() {
+        // Only allow a single call to this method.
+        // TODO: maybe we should log a warning if called more than once?
+        if (this.wasDestroyed.compareAndSet(false, true)) {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable.clean()
+            }
+        }
+    }
+
+    @Synchronized
+    override fun close() {
+        this.destroy()
+    }
+
+    internal inline fun <R> callWithPointer(block: (ptr: Pointer) -> R): R {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        do {
+            val c = this.callCounter.get()
+            if (c == 0L) {
+                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
+            }
+            if (c == Long.MAX_VALUE) {
+                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
+            }
+        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        // Now we can safely do the method call without the pointer being freed concurrently.
+        try {
+            return block(this.uniffiClonePointer())
+        } finally {
+            // This decrement always matches the increment we performed above.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable.clean()
+            }
+        }
+    }
+
+    // Use a static inner class instead of a closure so as not to accidentally
+    // capture `this` as part of the cleanable's action.
+    private class UniffiCleanAction(private val pointer: Pointer?) : Runnable {
+        override fun run() {
+            pointer?.let { ptr ->
+                uniffiRustCall { status ->
+                    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_free_subscription(ptr, status)
+                }
+            }
+        }
+    }
+
+    fun uniffiClonePointer(): Pointer {
+        return uniffiRustCall() { status ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_clone_subscription(pointer!!, status)
+        }
+    }
+
+    override fun `cancel`()
+        =
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_subscription_cancel(
+        it, _status)
+}
+    }
+
+
+
+
+
+
+
+    companion object
+
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSubscription: FfiConverter<Subscription, Pointer> {
+
+    override fun lower(value: Subscription): Pointer {
+        return value.uniffiClonePointer()
+    }
+
+    override fun lift(value: Pointer): Subscription {
+        return Subscription(value)
+    }
+
+    override fun read(buf: ByteBuffer): Subscription {
+        // The Rust code always writes pointers as 8 bytes, and will
+        // fail to compile if they don't fit.
+        return lift(Pointer(buf.getLong()))
+    }
+
+    override fun allocationSize(value: Subscription) = 8UL
+
+    override fun write(value: Subscription, buf: ByteBuffer) {
+        // The Rust code always expects pointers written as 8 bytes,
+        // and will fail to compile if they don't fit.
+        buf.putLong(Pointer.nativeValue(lower(value)))
+    }
+}
+
+
 
 data class AuthToken (
-    val `accessToken`: kotlin.String, 
-    val `refreshToken`: kotlin.String?, 
-    val `expiresAt`: kotlin.ULong, 
-    val `tokenType`: kotlin.String, 
-    val `scopes`: List<kotlin.String>?, 
-    val `userId`: kotlin.String?, 
+    val `accessToken`: kotlin.String,
+    val `refreshToken`: kotlin.String?,
+    val `expiresAt`: kotlin.ULong,
+    val `tokenType`: kotlin.String,
+    val `scopes`: List<kotlin.String>?,
+    val `userId`: kotlin.String?,
     val `claims`: Map<kotlin.String, kotlin.String>?
 ) {
-    
+
     companion object
 }
 
@@ -20004,12 +22462,44 @@ public object FfiConverterTypeAuthToken: FfiConverterRustBuffer<AuthToken> {
 
 
 
+data class BindOptions (
+    val `launchTicket`: kotlin.String,
+    val `hostUserToken`: kotlin.String?
+) {
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeBindOptions: FfiConverterRustBuffer<BindOptions> {
+    override fun read(buf: ByteBuffer): BindOptions {
+        return BindOptions(
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: BindOptions) = (
+            FfiConverterString.allocationSize(value.`launchTicket`) +
+            FfiConverterOptionalString.allocationSize(value.`hostUserToken`)
+    )
+
+    override fun write(value: BindOptions, buf: ByteBuffer) {
+            FfiConverterString.write(value.`launchTicket`, buf)
+            FfiConverterOptionalString.write(value.`hostUserToken`, buf)
+    }
+}
+
+
+
 data class DialogId (
-    val `appId`: kotlin.Long, 
-    val `peerType`: DialogPeerType, 
+    val `appId`: kotlin.Long,
+    val `peerType`: DialogPeerType,
     val `peerId`: kotlin.Long
 ) {
-    
+
     companion object
 }
 
@@ -20041,11 +22531,11 @@ public object FfiConverterTypeDialogId: FfiConverterRustBuffer<DialogId> {
 
 
 data class E2eeMetricsSnapshot (
-    val `e2eeSyncBatchTotal`: kotlin.ULong, 
-    val `e2eeSyncRollbackTotal`: kotlin.ULong, 
+    val `e2eeSyncBatchTotal`: kotlin.ULong,
+    val `e2eeSyncRollbackTotal`: kotlin.ULong,
     val `decryptFailureTotal`: kotlin.ULong
 ) {
-    
+
     companion object
 }
 
@@ -20077,19 +22567,19 @@ public object FfiConverterTypeE2eeMetricsSnapshot: FfiConverterRustBuffer<E2eeMe
 
 
 data class FileInfo (
-    val `id`: kotlin.String, 
-    val `filename`: kotlin.String, 
-    val `originalFilename`: kotlin.String?, 
-    val `size`: kotlin.ULong, 
-    val `mimeType`: kotlin.String?, 
-    val `checksum`: kotlin.String?, 
-    val `createdAt`: kotlin.ULong, 
-    val `modifiedAt`: kotlin.ULong?, 
-    val `metadata`: Map<kotlin.String, kotlin.String>?, 
-    val `isEncrypted`: kotlin.Boolean, 
+    val `id`: kotlin.String,
+    val `filename`: kotlin.String,
+    val `originalFilename`: kotlin.String?,
+    val `size`: kotlin.ULong,
+    val `mimeType`: kotlin.String?,
+    val `checksum`: kotlin.String?,
+    val `createdAt`: kotlin.ULong,
+    val `modifiedAt`: kotlin.ULong?,
+    val `metadata`: Map<kotlin.String, kotlin.String>?,
+    val `isEncrypted`: kotlin.Boolean,
     val `encryptionKeyId`: kotlin.String?
 ) {
-    
+
     companion object
 }
 
@@ -20145,20 +22635,20 @@ public object FfiConverterTypeFileInfo: FfiConverterRustBuffer<FileInfo> {
 
 
 data class FileOperation (
-    val `id`: kotlin.String, 
-    val `fileId`: kotlin.String, 
-    val `filename`: kotlin.String, 
-    val `status`: FileOperationStatus, 
-    val `totalBytes`: kotlin.ULong, 
-    val `transferredBytes`: kotlin.ULong, 
-    val `progressPercentage`: kotlin.Double, 
-    val `startedAt`: kotlin.ULong, 
-    val `completedAt`: kotlin.ULong?, 
-    val `errorMessage`: kotlin.String?, 
-    val `isResumable`: kotlin.Boolean, 
+    val `id`: kotlin.String,
+    val `fileId`: kotlin.String,
+    val `filename`: kotlin.String,
+    val `status`: FileOperationStatus,
+    val `totalBytes`: kotlin.ULong,
+    val `transferredBytes`: kotlin.ULong,
+    val `progressPercentage`: kotlin.Double,
+    val `startedAt`: kotlin.ULong,
+    val `completedAt`: kotlin.ULong?,
+    val `errorMessage`: kotlin.String?,
+    val `isResumable`: kotlin.Boolean,
     val `resumeOffset`: kotlin.ULong?
 ) {
-    
+
     companion object
 }
 
@@ -20217,10 +22707,10 @@ public object FfiConverterTypeFileOperation: FfiConverterRustBuffer<FileOperatio
 
 
 data class FileRuntimeDiagnostic (
-    val `connectionId`: kotlin.String, 
+    val `connectionId`: kotlin.String,
     val `reason`: kotlin.String
 ) {
-    
+
     companion object
 }
 
@@ -20249,18 +22739,18 @@ public object FfiConverterTypeFileRuntimeDiagnostic: FfiConverterRustBuffer<File
 
 
 data class FileSendRecord (
-    val `recordId`: kotlin.String, 
-    val `fileId`: kotlin.String, 
-    val `recipient`: kotlin.String, 
-    val `caption`: kotlin.String?, 
-    val `messageId`: kotlin.String?, 
-    val `transferTaskId`: kotlin.String?, 
-    val `status`: kotlin.String, 
-    val `errorMessage`: kotlin.String?, 
-    val `createdAt`: kotlin.Long, 
+    val `recordId`: kotlin.String,
+    val `fileId`: kotlin.String,
+    val `recipient`: kotlin.String,
+    val `caption`: kotlin.String?,
+    val `messageId`: kotlin.String?,
+    val `transferTaskId`: kotlin.String?,
+    val `status`: kotlin.String,
+    val `errorMessage`: kotlin.String?,
+    val `createdAt`: kotlin.Long,
     val `updatedAt`: kotlin.Long
 ) {
-    
+
     companion object
 }
 
@@ -20313,11 +22803,11 @@ public object FfiConverterTypeFileSendRecord: FfiConverterRustBuffer<FileSendRec
 
 
 data class FileTransferConnectionConfig (
-    val `maxConnectionsPerDevice`: kotlin.UInt, 
-    val `idleTimeoutMs`: kotlin.ULong, 
+    val `maxConnectionsPerDevice`: kotlin.UInt,
+    val `idleTimeoutMs`: kotlin.ULong,
     val `requestTimeoutMs`: kotlin.ULong
 ) {
-    
+
     companion object
 }
 
@@ -20349,22 +22839,22 @@ public object FfiConverterTypeFileTransferConnectionConfig: FfiConverterRustBuff
 
 
 data class FileTransferTask (
-    val `taskId`: kotlin.String, 
-    val `kind`: FileTransferKind, 
-    val `status`: FileTransferStatus, 
-    val `fileId`: kotlin.String?, 
-    val `filename`: kotlin.String?, 
-    val `localPath`: kotlin.String?, 
-    val `bucket`: kotlin.String, 
-    val `totalBytes`: kotlin.ULong, 
-    val `transferredBytes`: kotlin.ULong, 
-    val `errorMessage`: kotlin.String?, 
-    val `failureCode`: kotlin.String?, 
-    val `dedupeKey`: kotlin.String?, 
-    val `createdAt`: kotlin.ULong, 
+    val `taskId`: kotlin.String,
+    val `kind`: FileTransferKind,
+    val `status`: FileTransferStatus,
+    val `fileId`: kotlin.String?,
+    val `filename`: kotlin.String?,
+    val `localPath`: kotlin.String?,
+    val `bucket`: kotlin.String,
+    val `totalBytes`: kotlin.ULong,
+    val `transferredBytes`: kotlin.ULong,
+    val `errorMessage`: kotlin.String?,
+    val `failureCode`: kotlin.String?,
+    val `dedupeKey`: kotlin.String?,
+    val `createdAt`: kotlin.ULong,
     val `updatedAt`: kotlin.ULong
 ) {
-    
+
     companion object
 }
 
@@ -20429,12 +22919,12 @@ public object FfiConverterTypeFileTransferTask: FfiConverterRustBuffer<FileTrans
 
 
 data class HoleMetricsSnapshot (
-    val `holeOpenTotal`: kotlin.ULong, 
-    val `holeHitTotal`: kotlin.ULong, 
-    val `holeCloseTotal`: kotlin.ULong, 
+    val `holeOpenTotal`: kotlin.ULong,
+    val `holeHitTotal`: kotlin.ULong,
+    val `holeCloseTotal`: kotlin.ULong,
     val `historyFetchTotal`: kotlin.ULong
 ) {
-    
+
     companion object
 }
 
@@ -20463,6 +22953,178 @@ public object FfiConverterTypeHoleMetricsSnapshot: FfiConverterRustBuffer<HoleMe
             FfiConverterULong.write(value.`holeHitTotal`, buf)
             FfiConverterULong.write(value.`holeCloseTotal`, buf)
             FfiConverterULong.write(value.`historyFetchTotal`, buf)
+    }
+}
+
+
+
+data class ImHistoryMessage (
+    val `convSeq`: kotlin.Long,
+    val `authorUserId`: kotlin.Long,
+    val `randomId`: kotlin.Long,
+    val `sentAtMs`: kotlin.Long,
+    val `outgoing`: kotlin.Boolean,
+    val `text`: kotlin.String?,
+    val `messageJson`: kotlin.String
+) {
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeImHistoryMessage: FfiConverterRustBuffer<ImHistoryMessage> {
+    override fun read(buf: ByteBuffer): ImHistoryMessage {
+        return ImHistoryMessage(
+            FfiConverterLong.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: ImHistoryMessage) = (
+            FfiConverterLong.allocationSize(value.`convSeq`) +
+            FfiConverterLong.allocationSize(value.`authorUserId`) +
+            FfiConverterLong.allocationSize(value.`randomId`) +
+            FfiConverterLong.allocationSize(value.`sentAtMs`) +
+            FfiConverterBoolean.allocationSize(value.`outgoing`) +
+            FfiConverterOptionalString.allocationSize(value.`text`) +
+            FfiConverterString.allocationSize(value.`messageJson`)
+    )
+
+    override fun write(value: ImHistoryMessage, buf: ByteBuffer) {
+            FfiConverterLong.write(value.`convSeq`, buf)
+            FfiConverterLong.write(value.`authorUserId`, buf)
+            FfiConverterLong.write(value.`randomId`, buf)
+            FfiConverterLong.write(value.`sentAtMs`, buf)
+            FfiConverterBoolean.write(value.`outgoing`, buf)
+            FfiConverterOptionalString.write(value.`text`, buf)
+            FfiConverterString.write(value.`messageJson`, buf)
+    }
+}
+
+
+
+data class ImHistoryPage (
+    val `messages`: List<ImHistoryMessage>,
+    val `topConvSeq`: kotlin.Long,
+    val `e2eeFromConvSeq`: kotlin.Long
+) {
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeImHistoryPage: FfiConverterRustBuffer<ImHistoryPage> {
+    override fun read(buf: ByteBuffer): ImHistoryPage {
+        return ImHistoryPage(
+            FfiConverterSequenceTypeImHistoryMessage.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterLong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: ImHistoryPage) = (
+            FfiConverterSequenceTypeImHistoryMessage.allocationSize(value.`messages`) +
+            FfiConverterLong.allocationSize(value.`topConvSeq`) +
+            FfiConverterLong.allocationSize(value.`e2eeFromConvSeq`)
+    )
+
+    override fun write(value: ImHistoryPage, buf: ByteBuffer) {
+            FfiConverterSequenceTypeImHistoryMessage.write(value.`messages`, buf)
+            FfiConverterLong.write(value.`topConvSeq`, buf)
+            FfiConverterLong.write(value.`e2eeFromConvSeq`, buf)
+    }
+}
+
+
+
+data class ImHistoryQuery (
+    val `beforeConvSeq`: kotlin.Long?,
+    val `afterConvSeq`: kotlin.Long?,
+    val `aroundConvSeq`: kotlin.Long?,
+    val `limit`: kotlin.Int
+) {
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeImHistoryQuery: FfiConverterRustBuffer<ImHistoryQuery> {
+    override fun read(buf: ByteBuffer): ImHistoryQuery {
+        return ImHistoryQuery(
+            FfiConverterOptionalLong.read(buf),
+            FfiConverterOptionalLong.read(buf),
+            FfiConverterOptionalLong.read(buf),
+            FfiConverterInt.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: ImHistoryQuery) = (
+            FfiConverterOptionalLong.allocationSize(value.`beforeConvSeq`) +
+            FfiConverterOptionalLong.allocationSize(value.`afterConvSeq`) +
+            FfiConverterOptionalLong.allocationSize(value.`aroundConvSeq`) +
+            FfiConverterInt.allocationSize(value.`limit`)
+    )
+
+    override fun write(value: ImHistoryQuery, buf: ByteBuffer) {
+            FfiConverterOptionalLong.write(value.`beforeConvSeq`, buf)
+            FfiConverterOptionalLong.write(value.`afterConvSeq`, buf)
+            FfiConverterOptionalLong.write(value.`aroundConvSeq`, buf)
+            FfiConverterInt.write(value.`limit`, buf)
+    }
+}
+
+
+
+data class ImMessageEvent (
+    val `conversation`: kotlin.String,
+    val `convSeq`: kotlin.Long,
+    val `authorUserId`: kotlin.Long,
+    val `outgoing`: kotlin.Boolean,
+    val `text`: kotlin.String?
+) {
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeImMessageEvent: FfiConverterRustBuffer<ImMessageEvent> {
+    override fun read(buf: ByteBuffer): ImMessageEvent {
+        return ImMessageEvent(
+            FfiConverterString.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: ImMessageEvent) = (
+            FfiConverterString.allocationSize(value.`conversation`) +
+            FfiConverterLong.allocationSize(value.`convSeq`) +
+            FfiConverterLong.allocationSize(value.`authorUserId`) +
+            FfiConverterBoolean.allocationSize(value.`outgoing`) +
+            FfiConverterOptionalString.allocationSize(value.`text`)
+    )
+
+    override fun write(value: ImMessageEvent, buf: ByteBuffer) {
+            FfiConverterString.write(value.`conversation`, buf)
+            FfiConverterLong.write(value.`convSeq`, buf)
+            FfiConverterLong.write(value.`authorUserId`, buf)
+            FfiConverterBoolean.write(value.`outgoing`, buf)
+            FfiConverterOptionalString.write(value.`text`, buf)
     }
 }
 
@@ -20516,20 +23178,80 @@ public object FfiConverterTypeImSendStatus: FfiConverterRustBuffer<ImSendStatus>
 
 
 
+data class LaunchPlan (
+    val `allowed`: kotlin.Boolean,
+    val `appId`: kotlin.String?,
+    val `reason`: kotlin.String?,
+    val `action`: kotlin.String?,
+    val `ticket`: kotlin.String?,
+    val `manifestUrl`: kotlin.String?,
+    val `entryPath`: kotlin.String?,
+    val `fromCache`: kotlin.Boolean,
+    val `versionCode`: kotlin.Long?
+) {
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeLaunchPlan: FfiConverterRustBuffer<LaunchPlan> {
+    override fun read(buf: ByteBuffer): LaunchPlan {
+        return LaunchPlan(
+            FfiConverterBoolean.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterOptionalLong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: LaunchPlan) = (
+            FfiConverterBoolean.allocationSize(value.`allowed`) +
+            FfiConverterOptionalString.allocationSize(value.`appId`) +
+            FfiConverterOptionalString.allocationSize(value.`reason`) +
+            FfiConverterOptionalString.allocationSize(value.`action`) +
+            FfiConverterOptionalString.allocationSize(value.`ticket`) +
+            FfiConverterOptionalString.allocationSize(value.`manifestUrl`) +
+            FfiConverterOptionalString.allocationSize(value.`entryPath`) +
+            FfiConverterBoolean.allocationSize(value.`fromCache`) +
+            FfiConverterOptionalLong.allocationSize(value.`versionCode`)
+    )
+
+    override fun write(value: LaunchPlan, buf: ByteBuffer) {
+            FfiConverterBoolean.write(value.`allowed`, buf)
+            FfiConverterOptionalString.write(value.`appId`, buf)
+            FfiConverterOptionalString.write(value.`reason`, buf)
+            FfiConverterOptionalString.write(value.`action`, buf)
+            FfiConverterOptionalString.write(value.`ticket`, buf)
+            FfiConverterOptionalString.write(value.`manifestUrl`, buf)
+            FfiConverterOptionalString.write(value.`entryPath`, buf)
+            FfiConverterBoolean.write(value.`fromCache`, buf)
+            FfiConverterOptionalLong.write(value.`versionCode`, buf)
+    }
+}
+
+
+
 data class MediaTask (
-    val `taskId`: kotlin.String, 
-    val `op`: kotlin.String, 
-    val `status`: MediaTaskStatus, 
-    val `progress`: kotlin.Float, 
-    val `inputFileId`: kotlin.String?, 
-    val `outputFileId`: kotlin.String?, 
-    val `outputLocalPath`: kotlin.String?, 
-    val `resultJson`: kotlin.String?, 
-    val `error`: kotlin.String?, 
-    val `createdAtMs`: kotlin.Long, 
+    val `taskId`: kotlin.String,
+    val `op`: kotlin.String,
+    val `status`: MediaTaskStatus,
+    val `progress`: kotlin.Float,
+    val `inputFileId`: kotlin.String?,
+    val `outputFileId`: kotlin.String?,
+    val `outputLocalPath`: kotlin.String?,
+    val `resultJson`: kotlin.String?,
+    val `error`: kotlin.String?,
+    val `createdAtMs`: kotlin.Long,
     val `updatedAtMs`: kotlin.Long
 ) {
-    
+
     companion object
 }
 
@@ -20585,21 +23307,21 @@ public object FfiConverterTypeMediaTask: FfiConverterRustBuffer<MediaTask> {
 
 
 data class Message (
-    val `id`: kotlin.String, 
-    val `content`: kotlin.String, 
-    val `sender`: kotlin.String, 
-    val `recipient`: kotlin.String, 
-    val `timestamp`: kotlin.ULong, 
-    val `messageType`: kotlin.String?, 
-    val `metadata`: Map<kotlin.String, kotlin.String>?, 
-    val `isEncrypted`: kotlin.Boolean, 
-    val `replyToId`: kotlin.String?, 
-    val `attachments`: List<kotlin.String>?, 
-    val `expiresAt`: kotlin.ULong?, 
-    val `isRead`: kotlin.Boolean, 
+    val `id`: kotlin.String,
+    val `content`: kotlin.String,
+    val `sender`: kotlin.String,
+    val `recipient`: kotlin.String,
+    val `timestamp`: kotlin.ULong,
+    val `messageType`: kotlin.String?,
+    val `metadata`: Map<kotlin.String, kotlin.String>?,
+    val `isEncrypted`: kotlin.Boolean,
+    val `replyToId`: kotlin.String?,
+    val `attachments`: List<kotlin.String>?,
+    val `expiresAt`: kotlin.ULong?,
+    val `isRead`: kotlin.Boolean,
     val `isDelivered`: kotlin.Boolean
 ) {
-    
+
     companion object
 }
 
@@ -20660,16 +23382,112 @@ public object FfiConverterTypeMessage: FfiConverterRustBuffer<Message> {
 
 
 
+data class MpConfig (
+    val `hostKey`: kotlin.String,
+    val `hostSecret`: kotlin.String,
+    val `baseUrl`: kotlin.String,
+    val `authIssuer`: kotlin.String?,
+    val `storageRoot`: kotlin.String,
+    val `deviceId`: kotlin.String,
+    val `platform`: kotlin.String,
+    val `devicePublicKey`: kotlin.ByteArray,
+    val `virtualFilePrefix`: kotlin.String?,
+    val `im`: MpWire2Config?
+) {
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeMpConfig: FfiConverterRustBuffer<MpConfig> {
+    override fun read(buf: ByteBuffer): MpConfig {
+        return MpConfig(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterByteArray.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalTypeMpWire2Config.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: MpConfig) = (
+            FfiConverterString.allocationSize(value.`hostKey`) +
+            FfiConverterString.allocationSize(value.`hostSecret`) +
+            FfiConverterString.allocationSize(value.`baseUrl`) +
+            FfiConverterOptionalString.allocationSize(value.`authIssuer`) +
+            FfiConverterString.allocationSize(value.`storageRoot`) +
+            FfiConverterString.allocationSize(value.`deviceId`) +
+            FfiConverterString.allocationSize(value.`platform`) +
+            FfiConverterByteArray.allocationSize(value.`devicePublicKey`) +
+            FfiConverterOptionalString.allocationSize(value.`virtualFilePrefix`) +
+            FfiConverterOptionalTypeMpWire2Config.allocationSize(value.`im`)
+    )
+
+    override fun write(value: MpConfig, buf: ByteBuffer) {
+            FfiConverterString.write(value.`hostKey`, buf)
+            FfiConverterString.write(value.`hostSecret`, buf)
+            FfiConverterString.write(value.`baseUrl`, buf)
+            FfiConverterOptionalString.write(value.`authIssuer`, buf)
+            FfiConverterString.write(value.`storageRoot`, buf)
+            FfiConverterString.write(value.`deviceId`, buf)
+            FfiConverterString.write(value.`platform`, buf)
+            FfiConverterByteArray.write(value.`devicePublicKey`, buf)
+            FfiConverterOptionalString.write(value.`virtualFilePrefix`, buf)
+            FfiConverterOptionalTypeMpWire2Config.write(value.`im`, buf)
+    }
+}
+
+
+
+data class MpWire2Config (
+    val `appRef`: kotlin.String,
+    val `noisePrivateKey`: kotlin.ByteArray
+) {
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeMpWire2Config: FfiConverterRustBuffer<MpWire2Config> {
+    override fun read(buf: ByteBuffer): MpWire2Config {
+        return MpWire2Config(
+            FfiConverterString.read(buf),
+            FfiConverterByteArray.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: MpWire2Config) = (
+            FfiConverterString.allocationSize(value.`appRef`) +
+            FfiConverterByteArray.allocationSize(value.`noisePrivateKey`)
+    )
+
+    override fun write(value: MpWire2Config, buf: ByteBuffer) {
+            FfiConverterString.write(value.`appRef`, buf)
+            FfiConverterByteArray.write(value.`noisePrivateKey`, buf)
+    }
+}
+
+
+
 data class NetworkStats (
-    val `bytesSent`: kotlin.ULong, 
-    val `bytesReceived`: kotlin.ULong, 
-    val `requestsSent`: kotlin.UInt, 
-    val `requestsReceived`: kotlin.UInt, 
-    val `failedRequests`: kotlin.UInt, 
-    val `averageResponseTimeMs`: kotlin.Double, 
+    val `bytesSent`: kotlin.ULong,
+    val `bytesReceived`: kotlin.ULong,
+    val `requestsSent`: kotlin.UInt,
+    val `requestsReceived`: kotlin.UInt,
+    val `failedRequests`: kotlin.UInt,
+    val `averageResponseTimeMs`: kotlin.Double,
     val `lastActivityAt`: kotlin.ULong
 ) {
-    
+
     companion object
 }
 
@@ -20713,11 +23531,11 @@ public object FfiConverterTypeNetworkStats: FfiConverterRustBuffer<NetworkStats>
 
 
 data class PeerId (
-    val `peerType`: PeerType, 
-    val `id`: kotlin.Long, 
+    val `peerType`: PeerType,
+    val `id`: kotlin.Long,
     val `accessHash`: kotlin.Long
 ) {
-    
+
     companion object
 }
 
@@ -20749,48 +23567,48 @@ public object FfiConverterTypePeerId: FfiConverterRustBuffer<PeerId> {
 
 
 data class SdkConfig (
-    val `appId`: kotlin.Long, 
-    val `invokeLayer`: kotlin.Int, 
-    val `apiEndpoint`: kotlin.String, 
-    val `storagePath`: kotlin.String?, 
-    val `cacheSizeLimit`: kotlin.ULong, 
-    val `chunkSize`: kotlin.UInt, 
-    val `enableAutoRetry`: kotlin.Boolean, 
-    val `maxConcurrentUploads`: kotlin.UInt, 
-    val `maxConcurrentDownloads`: kotlin.UInt, 
-    val `messagingServerUrl`: kotlin.String?, 
-    val `maxMessageHistorySize`: kotlin.UInt, 
-    val `reconnectMaxAttempts`: kotlin.UInt, 
-    val `reconnectDelayMs`: kotlin.ULong, 
-    val `deviceName`: kotlin.String, 
-    val `systemVersion`: kotlin.String?, 
-    val `appVersion`: kotlin.String?, 
-    val `deviceId`: kotlin.String?, 
-    val `refreshBeforeExpirySecs`: kotlin.Long, 
-    val `connectTimeoutSecs`: kotlin.ULong, 
-    val `requestTimeoutSecs`: kotlin.ULong, 
-    val `fileOperationTimeoutSecs`: kotlin.ULong, 
-    val `authTimeoutSecs`: kotlin.ULong, 
-    val `messagingTimeoutSecs`: kotlin.ULong, 
-    val `debugLogging`: kotlin.Boolean, 
-    val `enableMetrics`: kotlin.Boolean, 
-    val `enableCrashReporting`: kotlin.Boolean, 
-    val `preferredStorageBackend`: StorageBackendType?, 
-    val `fileTransportMode`: FileTransportMode?, 
-    val `fileTransferConnections`: FileTransferConnectionConfig, 
-    val `storageEncryptionKeySize`: kotlin.ULong, 
-    val `enableStorageCompression`: kotlin.Boolean, 
-    val `maxRetryAttempts`: kotlin.UInt, 
-    val `retryDelayMs`: kotlin.ULong, 
-    val `enableNetworkCaching`: kotlin.Boolean, 
-    val `networkCacheSizeLimit`: kotlin.ULong, 
-    val `verifySslCertificates`: kotlin.Boolean, 
-    val `trustedCaCertificates`: List<kotlin.String>?, 
-    val `enableCertificatePinning`: kotlin.Boolean, 
-    val `legacySecretChatEnabled`: kotlin.Boolean, 
+    val `appId`: kotlin.Long,
+    val `invokeLayer`: kotlin.Int,
+    val `apiEndpoint`: kotlin.String,
+    val `storagePath`: kotlin.String?,
+    val `cacheSizeLimit`: kotlin.ULong,
+    val `chunkSize`: kotlin.UInt,
+    val `enableAutoRetry`: kotlin.Boolean,
+    val `maxConcurrentUploads`: kotlin.UInt,
+    val `maxConcurrentDownloads`: kotlin.UInt,
+    val `messagingServerUrl`: kotlin.String?,
+    val `maxMessageHistorySize`: kotlin.UInt,
+    val `reconnectMaxAttempts`: kotlin.UInt,
+    val `reconnectDelayMs`: kotlin.ULong,
+    val `deviceName`: kotlin.String,
+    val `systemVersion`: kotlin.String?,
+    val `appVersion`: kotlin.String?,
+    val `deviceId`: kotlin.String?,
+    val `refreshBeforeExpirySecs`: kotlin.Long,
+    val `connectTimeoutSecs`: kotlin.ULong,
+    val `requestTimeoutSecs`: kotlin.ULong,
+    val `fileOperationTimeoutSecs`: kotlin.ULong,
+    val `authTimeoutSecs`: kotlin.ULong,
+    val `messagingTimeoutSecs`: kotlin.ULong,
+    val `debugLogging`: kotlin.Boolean,
+    val `enableMetrics`: kotlin.Boolean,
+    val `enableCrashReporting`: kotlin.Boolean,
+    val `preferredStorageBackend`: StorageBackendType?,
+    val `fileTransportMode`: FileTransportMode?,
+    val `fileTransferConnections`: FileTransferConnectionConfig,
+    val `storageEncryptionKeySize`: kotlin.ULong,
+    val `enableStorageCompression`: kotlin.Boolean,
+    val `maxRetryAttempts`: kotlin.UInt,
+    val `retryDelayMs`: kotlin.ULong,
+    val `enableNetworkCaching`: kotlin.Boolean,
+    val `networkCacheSizeLimit`: kotlin.ULong,
+    val `verifySslCertificates`: kotlin.Boolean,
+    val `trustedCaCertificates`: List<kotlin.String>?,
+    val `enableCertificatePinning`: kotlin.Boolean,
+    val `legacySecretChatEnabled`: kotlin.Boolean,
     val `allowPlaceholderRpcTransport`: kotlin.Boolean
 ) {
-    
+
     companion object
 }
 
@@ -20933,12 +23751,12 @@ public object FfiConverterTypeSdkConfig: FfiConverterRustBuffer<SdkConfig> {
 
 
 data class SdkDialogId (
-    val `appId`: kotlin.Long, 
-    val `peerType`: DialogPeerType, 
-    val `peerId`: kotlin.Long, 
+    val `appId`: kotlin.Long,
+    val `peerType`: DialogPeerType,
+    val `peerId`: kotlin.Long,
     val `key`: kotlin.String
 ) {
-    
+
     companion object
 }
 
@@ -20973,13 +23791,13 @@ public object FfiConverterTypeSdkDialogId: FfiConverterRustBuffer<SdkDialogId> {
 
 
 data class SdkDialogPage (
-    val `dialogs`: List<SdkDialogSummary>, 
-    val `folderId`: kotlin.Int, 
-    val `limit`: kotlin.UInt, 
-    val `offset`: kotlin.UInt, 
+    val `dialogs`: List<SdkDialogSummary>,
+    val `folderId`: kotlin.Int,
+    val `limit`: kotlin.UInt,
+    val `offset`: kotlin.UInt,
     val `nextOffset`: kotlin.UInt?
 ) {
-    
+
     companion object
 }
 
@@ -21017,28 +23835,28 @@ public object FfiConverterTypeSdkDialogPage: FfiConverterRustBuffer<SdkDialogPag
 
 
 data class SdkDialogSummary (
-    val `dialogId`: SdkDialogId, 
-    val `appId`: kotlin.Long, 
-    val `peerType`: kotlin.Int, 
-    val `peerTypeName`: kotlin.String, 
-    val `peerId`: kotlin.Long, 
-    val `topMessage`: kotlin.Long, 
-    val `readInboxMax`: kotlin.Long, 
-    val `readOutboxMax`: kotlin.Long, 
-    val `unreadCount`: kotlin.Int, 
-    val `unreadMentions`: kotlin.Int, 
-    val `unreadReactions`: kotlin.Int, 
-    val `pts`: kotlin.Int, 
-    val `folderId`: kotlin.Int, 
-    val `ttlPeriod`: kotlin.Int?, 
-    val `hasDraft`: kotlin.Boolean, 
-    val `pinnedOrder`: kotlin.Int, 
-    val `isPinned`: kotlin.Boolean, 
-    val `isUnreadMark`: kotlin.Boolean, 
-    val `notifyMuteUntil`: kotlin.Long?, 
+    val `dialogId`: SdkDialogId,
+    val `appId`: kotlin.Long,
+    val `peerType`: kotlin.Int,
+    val `peerTypeName`: kotlin.String,
+    val `peerId`: kotlin.Long,
+    val `topMessage`: kotlin.Long,
+    val `readInboxMax`: kotlin.Long,
+    val `readOutboxMax`: kotlin.Long,
+    val `unreadCount`: kotlin.Int,
+    val `unreadMentions`: kotlin.Int,
+    val `unreadReactions`: kotlin.Int,
+    val `pts`: kotlin.Int,
+    val `folderId`: kotlin.Int,
+    val `ttlPeriod`: kotlin.Int?,
+    val `hasDraft`: kotlin.Boolean,
+    val `pinnedOrder`: kotlin.Int,
+    val `isPinned`: kotlin.Boolean,
+    val `isUnreadMark`: kotlin.Boolean,
+    val `notifyMuteUntil`: kotlin.Long?,
     val `updatedAt`: kotlin.Long
 ) {
-    
+
     companion object
 }
 
@@ -21121,10 +23939,10 @@ public object FfiConverterTypeSdkDialogSummary: FfiConverterRustBuffer<SdkDialog
 
 
 data class SdkUpdateEvent (
-    val `kind`: kotlin.String, 
+    val `kind`: kotlin.String,
     val `payloadJson`: kotlin.String
 ) {
-    
+
     companion object
 }
 
@@ -21153,18 +23971,18 @@ public object FfiConverterTypeSdkUpdateEvent: FfiConverterRustBuffer<SdkUpdateEv
 
 
 data class SessionInfo (
-    val `userId`: kotlin.String, 
-    val `username`: kotlin.String, 
-    val `displayName`: kotlin.String?, 
-    val `email`: kotlin.String?, 
-    val `createdAt`: kotlin.ULong, 
-    val `lastAccessed`: kotlin.ULong, 
-    val `expiresAt`: kotlin.ULong?, 
-    val `deviceId`: kotlin.String, 
-    val `deviceName`: kotlin.String, 
+    val `userId`: kotlin.String,
+    val `username`: kotlin.String,
+    val `displayName`: kotlin.String?,
+    val `email`: kotlin.String?,
+    val `createdAt`: kotlin.ULong,
+    val `lastAccessed`: kotlin.ULong,
+    val `expiresAt`: kotlin.ULong?,
+    val `deviceId`: kotlin.String,
+    val `deviceName`: kotlin.String,
     val `userMetadata`: Map<kotlin.String, kotlin.String>?
 ) {
-    
+
     companion object
 }
 
@@ -21217,15 +24035,15 @@ public object FfiConverterTypeSessionInfo: FfiConverterRustBuffer<SessionInfo> {
 
 
 data class StorageStats (
-    val `totalSize`: kotlin.ULong, 
-    val `usedSize`: kotlin.ULong, 
-    val `availableSize`: kotlin.ULong, 
-    val `fileCount`: kotlin.UInt, 
-    val `messageCount`: kotlin.UInt, 
-    val `cacheSize`: kotlin.ULong, 
+    val `totalSize`: kotlin.ULong,
+    val `usedSize`: kotlin.ULong,
+    val `availableSize`: kotlin.ULong,
+    val `fileCount`: kotlin.UInt,
+    val `messageCount`: kotlin.UInt,
+    val `cacheSize`: kotlin.ULong,
     val `usagePercentage`: kotlin.Double
 ) {
-    
+
     companion object
 }
 
@@ -21270,7 +24088,7 @@ public object FfiConverterTypeStorageStats: FfiConverterRustBuffer<StorageStats>
 
 
 enum class AuthStatus {
-    
+
     NOT_AUTHENTICATED,
     AUTHENTICATING,
     AUTHENTICATED,
@@ -21304,7 +24122,7 @@ public object FfiConverterTypeAuthStatus: FfiConverterRustBuffer<AuthStatus> {
 
 
 enum class ConnectionState {
-    
+
     DISCONNECTED,
     CONNECTING,
     CONNECTED,
@@ -21337,7 +24155,7 @@ public object FfiConverterTypeConnectionState: FfiConverterRustBuffer<Connection
 
 
 enum class DialogPeerType {
-    
+
     USER,
     CHAT,
     CHANNEL,
@@ -21369,7 +24187,7 @@ public object FfiConverterTypeDialogPeerType: FfiConverterRustBuffer<DialogPeerT
 
 
 enum class E2eePrivateStoreBackendType {
-    
+
     MEMORY,
     SQLITE,
     REDB;
@@ -21400,7 +24218,7 @@ public object FfiConverterTypeE2eePrivateStoreBackendType: FfiConverterRustBuffe
 
 
 enum class FileOperationStatus {
-    
+
     PENDING,
     IN_PROGRESS,
     COMPLETED,
@@ -21433,7 +24251,7 @@ public object FfiConverterTypeFileOperationStatus: FfiConverterRustBuffer<FileOp
 
 
 enum class FileTransferKind {
-    
+
     UPLOAD,
     DOWNLOAD;
     companion object
@@ -21463,7 +24281,7 @@ public object FfiConverterTypeFileTransferKind: FfiConverterRustBuffer<FileTrans
 
 
 enum class FileTransferStatus {
-    
+
     PENDING,
     RUNNING,
     PAUSING,
@@ -21499,7 +24317,7 @@ public object FfiConverterTypeFileTransferStatus: FfiConverterRustBuffer<FileTra
 
 
 enum class FileTransportMode {
-    
+
     AUTO,
     HTTP,
     RPC;
@@ -21623,7 +24441,7 @@ public object FfiConverterTypeImSendState: FfiConverterRustBuffer<ImSendState> {
 
 
 enum class LogLevel {
-    
+
     TRACE,
     DEBUG,
     INFO,
@@ -21656,7 +24474,7 @@ public object FfiConverterTypeLogLevel: FfiConverterRustBuffer<LogLevel> {
 
 
 enum class MediaTaskStatus {
-    
+
     PENDING,
     RUNNING,
     CANCELLED,
@@ -21689,7 +24507,7 @@ public object FfiConverterTypeMediaTaskStatus: FfiConverterRustBuffer<MediaTaskS
 
 
 enum class PeerType {
-    
+
     USER,
     CHAT,
     CHANNEL;
@@ -21801,61 +24619,61 @@ public object FfiConverterTypePlatformImOpenError : FfiConverterRustBuffer<Platf
 
 
 sealed class SdkException(message: String): kotlin.Exception(message) {
-        
+
         class NetworkException(message: String) : SdkException(message)
-        
+
         class AuthenticationException(message: String) : SdkException(message)
-        
+
         class FileOperationException(message: String) : SdkException(message)
-        
+
         class InvalidInput(message: String) : SdkException(message)
-        
+
         class OperationCancelled(message: String) : SdkException(message)
-        
+
         class StorageException(message: String) : SdkException(message)
-        
+
         class NotInitialized(message: String) : SdkException(message)
-        
+
         class ConfigurationException(message: String) : SdkException(message)
-        
+
         class SerializationException(message: String) : SdkException(message)
-        
+
         class Timeout(message: String) : SdkException(message)
-        
+
         class PermissionDenied(message: String) : SdkException(message)
-        
+
         class NotFound(message: String) : SdkException(message)
-        
+
         class AlreadyExists(message: String) : SdkException(message)
-        
+
         class Internal(message: String) : SdkException(message)
-        
+
         class Unknown(message: String) : SdkException(message)
-        
+
         class ApiException(message: String) : SdkException(message)
-        
+
         class ApiError501(message: String) : SdkException(message)
-        
+
         class RateLimitExceeded(message: String) : SdkException(message)
-        
+
         class QuotaExceeded(message: String) : SdkException(message)
-        
+
         class ServiceUnavailable(message: String) : SdkException(message)
-        
+
         class MaintenanceMode(message: String) : SdkException(message)
-        
+
         class VersionMismatch(message: String) : SdkException(message)
-        
+
         class FeatureNotSupported(message: String) : SdkException(message)
-        
+
         class CryptographicException(message: String) : SdkException(message)
-        
+
         class DatabaseException(message: String) : SdkException(message)
-        
+
         class NetworkConnectivityException(message: String) : SdkException(message)
-        
+
         class CertificateException(message: String) : SdkException(message)
-        
+
 
     companion object ErrorHandler : UniffiRustCallStatusErrorHandler<SdkException> {
         override fun lift(error_buf: RustBuffer.ByValue): SdkException = FfiConverterTypeSdkError.lift(error_buf)
@@ -21867,7 +24685,7 @@ sealed class SdkException(message: String): kotlin.Exception(message) {
  */
 public object FfiConverterTypeSdkError : FfiConverterRustBuffer<SdkException> {
     override fun read(buf: ByteBuffer): SdkException {
-        
+
             return when(buf.getInt()) {
             1 -> SdkException.NetworkException(FfiConverterString.read(buf))
             2 -> SdkException.AuthenticationException(FfiConverterString.read(buf))
@@ -21898,7 +24716,7 @@ public object FfiConverterTypeSdkError : FfiConverterRustBuffer<SdkException> {
             27 -> SdkException.CertificateException(FfiConverterString.read(buf))
             else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
         }
-        
+
     }
 
     override fun allocationSize(value: SdkException): ULong {
@@ -22024,7 +24842,7 @@ public object FfiConverterTypeSdkError : FfiConverterRustBuffer<SdkException> {
 
 
 enum class StorageBackendType {
-    
+
     MEMORY,
     SQLITE,
     INDEXED_DB;
@@ -22633,6 +25451,38 @@ public object FfiConverterOptionalTypeMessage: FfiConverterRustBuffer<Message?> 
 /**
  * @suppress
  */
+public object FfiConverterOptionalTypeMpWire2Config: FfiConverterRustBuffer<MpWire2Config?> {
+    override fun read(buf: ByteBuffer): MpWire2Config? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeMpWire2Config.read(buf)
+    }
+
+    override fun allocationSize(value: MpWire2Config?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeMpWire2Config.allocationSize(value)
+        }
+    }
+
+    override fun write(value: MpWire2Config?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeMpWire2Config.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalTypeSdkDialogSummary: FfiConverterRustBuffer<SdkDialogSummary?> {
     override fun read(buf: ByteBuffer): SdkDialogSummary? {
         if (buf.get().toInt() == 0) {
@@ -23201,6 +26051,34 @@ public object FfiConverterSequenceTypeFileTransferTask: FfiConverterRustBuffer<L
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypeImHistoryMessage: FfiConverterRustBuffer<List<ImHistoryMessage>> {
+    override fun read(buf: ByteBuffer): List<ImHistoryMessage> {
+        val len = buf.getInt()
+        return List<ImHistoryMessage>(len) {
+            FfiConverterTypeImHistoryMessage.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<ImHistoryMessage>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeImHistoryMessage.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<ImHistoryMessage>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeImHistoryMessage.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypeMessage: FfiConverterRustBuffer<List<Message>> {
     override fun read(buf: ByteBuffer): List<Message> {
         val len = buf.getInt()
@@ -23332,15 +26210,15 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
 }
     )
     }
-    
+
  fun `initLogging`(`level`: LogLevel)
-        = 
+        =
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_func_init_logging(
         FfiConverterTypeLogLevel.lower(`level`),_status)
 }
-    
-    
+
+
  fun `sdkGitSha`(): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCall() { _status ->
@@ -23349,7 +26227,7 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
 }
     )
     }
-    
+
  fun `sdkVersion`(): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCall() { _status ->
@@ -23358,6 +26236,6 @@ public object FfiConverterMapStringString: FfiConverterRustBuffer<Map<kotlin.Str
 }
     )
     }
-    
+
 
 
