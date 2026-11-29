@@ -25,7 +25,7 @@
 ```text
 mp-im/                      # crate 整体 optional：mp-server/im 通过 mp-im/websocket 启用 server
   src/lib.rs                pub fn configure(cfg: &mut ServiceConfig, state: &ImServices)；pub async fn start(...)/stop()
-  src/protocol/             [已搬: Wire2 会话装配、Noise 入站处理、平台鉴权、跨节点恢复、WebSocket 端点与设备生命周期、RPC 分发；待搬: 独立监听与业务处理器装配]
+  src/protocol/             [已搬: Wire2 会话装配、Noise 入站、平台鉴权、跨节点恢复、WebSocket 路由与设备生命周期、RPC 分发；待接入: 独立进程和生产业务处理器]
   src/routing/              [已搬: 更新状态；待搬: messaging/{message_router.rs, ordering_deduplication.rs, offline_handler.rs}]
   src/cluster/              [已搬: 节点注册、心跳、分片路由、故障转移]
   src/updates/              [已搬: 类型与契约、计算、计数缓存、内存、Redis、PostgreSQL、ScyllaDB、Basu、写入]
@@ -57,7 +57,9 @@ P0 搬迁第一刀：原 `crates/backend` 中 IM 代码只加 `#[cfg(feature = "
 
 `mp-im::protocol::platform_auth::PlatformSessionAuthenticator` 验证平台签发的 IM JWT、Noise 设备绑定和宿主应用范围，并通过租户事务检查 PostgreSQL 会话、续期凭据、在线撤销及推送设备。Auth 签发方复用该模块的 JWT 声明结构。宿主提供签名密钥、受限数据库连接池和时钟。
 
-`mp-im/websocket` 提供 HTTP 升级、出站帧队列、共享 `Wire2WebSocket` actor 和 `SocketCleanup`。actor 串行接收入站二进制帧，维护心跳、出站顺序与关闭原因，并把断连处理移交给网关运行时。兼容宿主的 `/ws/integrated` 通过 `Wire2WebSocketHost` 注入协议处理、在线事件和指标。宿主停止 HTTP 监听后调用 `drain`，等待断连注销及恢复快照完成。`cargo test -p mp-im --features websocket --lib protocol::websocket::actor::tests` 通过真实回环 HTTP 监听器验证独立接入、加密 RPC 和断连清理。
+`mp-im/websocket` 提供 HTTP 升级、出站帧队列、共享 `Wire2WebSocket` actor 和 `SocketCleanup`。actor 串行接收入站二进制帧，维护心跳、出站顺序与关闭原因，并把断连处理移交给网关运行时。兼容宿主的 `/ws/integrated` 通过 `Wire2WebSocketHost` 注入协议处理、在线事件和指标。
+
+`Wire2WebSocketGateway` 接收已注册业务处理器的 `MessageServer`、`Wire2SessionAuth`、网关运行时句柄及传输设置。Actix 应用以 `web::Data` 提供实例，并调用 `Wire2WebSocketGateway::<S>::configure` 挂载 `/ws/integrated`。HTTP 监听停止后调用 `drain`，等待断连注销和恢复快照完成。`cargo test -p mp-im --features websocket --lib protocol::websocket::gateway::tests` 在真实回环监听器上验证这条接入路径、加密 RPC 和断连清理。
 
 `mp-im::protocol::websocket::registry` 负责登记临时 Noise 设备、安装已验证授权和加密推送连接、恢复会话角色及推送权限。传输关闭后，调用方在连接锁内调用 `detach` 注销该连接，并在发送锁内保存恢复快照。兼容宿主另行维护平台在线事件和消息路由索引。`cargo test -p mp-im --features websocket --lib protocol::websocket::registry::tests` 覆盖设备替换和同步权限恢复。
 

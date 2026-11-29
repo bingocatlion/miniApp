@@ -627,6 +627,116 @@ async fn should_issue_im_credentials_when_device_session_bound(
     exercise_bound_platform_credentials(user_access, demo_user, false, None, None).await;
 }
 
+/// Connects two independent Wire2 listeners to the same authoritative platform sessions and resume store.
+async fn assert_independent_gateway_resume(
+    pool: &mp_server::db::DbPool,
+    authority: &mp_im::protocol::platform_auth::PlatformSessionAuthenticator,
+    app_scope: mp_im::protocol::Wire2EnvelopeHost,
+    mut handshake: im_protocol::wire2::ClientHandshakeConfig,
+    credential: &str,
+) {
+    use actix_web::{web, App, HttpServer};
+    use im_protocol::server::{
+        InMemoryServerStorage, MessageServer, ServerConfig, ServerKeyManager,
+    };
+    use im_protocol::wire2::channel::now_us;
+    use im_protocol::wire2::control::{session_state, ClientAuth};
+    use im_protocol::wire2::ServerKeySet;
+    use mp_im::protocol::websocket::gateway::{Wire2WebSocketConfig, Wire2WebSocketGateway};
+    use mp_im::protocol::{PostgresResumeStore, Wire2Gateway};
+    use std::{net::TcpListener, sync::Arc, time::Duration};
+
+    let start = || {
+        let keys = ServerKeyManager::new(ServerKeySet::single_active([0x81; 32], now_us() - 1));
+        let pinned = keys.pinned_key().unwrap();
+        let mut auth = Wire2Gateway::default();
+        auth.install_envelope_policy(std::slice::from_ref(&app_scope), &keys)
+            .unwrap();
+        auth.set_shared_resume(Arc::new(PostgresResumeStore::new(pool.clone())));
+        let gateway = Arc::new(Wire2WebSocketGateway::new(
+            MessageServer::with_key_manager(
+                Arc::new(InMemoryServerStorage::new()),
+                ServerConfig::default(),
+                keys,
+            ),
+            auth.session_auth(|policy| Arc::new(authority.with_application_policy(policy))),
+            tokio::runtime::Handle::current(),
+            Wire2WebSocketConfig {
+                platform_credentials_only: true,
+                ..Default::default()
+            },
+        ));
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let endpoint = format!("ws://{}/ws/integrated", listener.local_addr().unwrap());
+        let app_gateway = gateway.clone();
+        let server = HttpServer::new(move || {
+            App::new()
+                .app_data(web::Data::from(app_gateway.clone()))
+                .configure(Wire2WebSocketGateway::<InMemoryServerStorage>::configure)
+        })
+        .workers(1)
+        .disable_signals()
+        .listen(listener)
+        .unwrap()
+        .run();
+        let handle = server.handle();
+        actix_web::rt::spawn(server);
+        (gateway, endpoint, handle, pinned)
+    };
+
+    let (origin, origin_url, origin_handle, pinned) = start();
+    let (target, target_url, target_handle, _) = start();
+    handshake.server_key = pinned;
+    let (_, mut socket) = awc::Client::new()
+        .ws(origin_url.as_str())
+        .connect()
+        .await
+        .unwrap();
+    let (state, established, _) = wire2_socket::open_wire_with_state(
+        &mut socket,
+        handshake.clone(),
+        ClientAuth {
+            access_token: credential.to_owned(),
+            ..Default::default()
+        },
+    )
+    .await;
+    assert_eq!(state, session_state::AUTHENTICATED);
+    assert!(!established.resume_token.is_empty());
+    origin_handle.stop(false).await;
+    assert!(origin.drain(Duration::from_secs(3)).await);
+    drop(socket);
+
+    let resume = ClientAuth {
+        resume_token: established.resume_token,
+        ..Default::default()
+    };
+    let (_, mut socket) = awc::Client::new()
+        .ws(target_url.as_str())
+        .connect()
+        .await
+        .unwrap();
+    let (state, resumed, _) =
+        wire2_socket::open_wire_with_state(&mut socket, handshake.clone(), resume.clone()).await;
+    assert_eq!(state, session_state::RESUMED);
+    assert_ne!(resumed.resume_token, resume.resume_token);
+    let (_, mut replay) = awc::Client::new()
+        .ws(target_url.as_str())
+        .connect()
+        .await
+        .unwrap();
+    let (state, rejected, _) =
+        wire2_socket::open_wire_with_state(&mut replay, handshake, resume).await;
+    assert_eq!(state, session_state::RESUME_REJECTED);
+    assert_eq!(
+        rejected.reason.unwrap().safe_message,
+        "RESUME_TOKEN_UNKNOWN"
+    );
+    target_handle.stop(false).await;
+    assert!(target.drain(Duration::from_secs(3)).await);
+    println!("INDEPENDENT_GATEWAY_RESUME_PASS");
+}
+
 /// Exercises the release-length connection with a real clock and standard 900-second credentials.
 #[actix_web::test]
 #[ignore = "20-minute platform IM soak test"]
@@ -1561,7 +1671,7 @@ async fn exercise_bound_platform_credentials(
     let mut chains = SurfaceChains::offline();
     chains.features.im = true;
     let served = BTreeSet::from([Surface::OAuth]);
-    let verifier = web::Data::new(DeviceSessionVerifier::new(pool, clock));
+    let verifier = web::Data::new(DeviceSessionVerifier::new(pool, clock.clone()));
     let issuer = web::Data::new(issuer);
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let origin = format!("http://{}", listener.local_addr().unwrap());
@@ -2899,6 +3009,26 @@ async fn exercise_bound_platform_credentials(
         },
         rekey: Default::default(),
     };
+    if demo_user.is_none() && wss.is_none() {
+        let authority_clock = clock.clone();
+        let authority = mp_im::protocol::platform_auth::PlatformSessionAuthenticator::new(
+            gateway_pool.clone(),
+            &secret,
+            move || authority_clock.now(),
+        );
+        assert_independent_gateway_resume(
+            &gateway_pool,
+            &authority,
+            Wire2EnvelopeHost {
+                app_ref: app_ref.clone(),
+                app_id,
+                tenant_id: tenant,
+            },
+            handshake.clone(),
+            jwt,
+        )
+        .await;
+    }
     let connect = || awc::Client::new().ws(socket_server.url("/ws")).connect();
     let auth_payload = |token: &str| ClientAuth {
         access_token: token.to_owned(),

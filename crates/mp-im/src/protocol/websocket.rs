@@ -11,6 +11,7 @@ use tokio::{runtime::Handle, sync::mpsc};
 use tokio_util::task::TaskTracker;
 
 pub mod actor;
+pub mod gateway;
 mod metadata;
 pub mod registry;
 

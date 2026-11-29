@@ -1,24 +1,17 @@
 use super::*;
-use crate::protocol::connection::{Wire2ConnectionHost, Wire2TransportEvent};
-use crate::protocol::rpc::Wire2RpcDispatcher;
-use crate::protocol::websocket::registry;
-use actix_web::{web, App, HttpRequest, HttpServer};
+use actix_web::{App, HttpServer};
 use awc::ws::{Frame, Message};
 use futures_util::{SinkExt, StreamExt};
 use im_protocol::protocol::{api_response, ApiMethodId, ApiRequest};
-use im_protocol::server::session_auth::{
-    AuthFuture, AuthenticatedIdentity, SessionAuthenticator, Wire2SessionAuth,
-};
-use im_protocol::server::{InMemoryServerStorage, MessageServer, RpcHandler, ServerConfig};
+use im_protocol::server::session_auth::{AuthFuture, AuthenticatedIdentity, SessionAuthenticator};
+use im_protocol::server::{InMemoryServerStorage, RpcHandler, ServerConfig, ServerKeyManager};
 use im_protocol::wire2::channel::now_us;
 use im_protocol::wire2::control::ClientAuth;
 use im_protocol::wire2::keys::x25519_public;
 use im_protocol::wire2::noise::RekeyPolicy;
-use im_protocol::wire2::resume::ResumeGate;
 use im_protocol::wire2::{
     device_id_for_static_key, uk, ClientEndpoint, ClientEvent, ClientHandshakeConfig,
-    DefaultAcceptPolicy, PinnedServerKey, ServerEndpoint, ServerKeySet, SessionHandle,
-    TransportKind, WireMessage,
+    PinnedServerKey, ServerKeySet, TransportKind, WireReason,
 };
 use im_protocol::{ProtocolResult, RpcContext};
 use std::net::TcpListener;
@@ -64,175 +57,31 @@ impl RpcHandler for Probe {
     }
 }
 
-struct FixtureGateway {
-    auth: Arc<Wire2SessionAuth>,
-    server: RwLock<MessageServer<InMemoryServerStorage>>,
-    cleanup: SocketCleanup,
-}
-
-struct FixtureConnection<'a> {
-    gateway: &'a FixtureGateway,
-    link: &'a Wire2WebSocketLink,
-    output: &'a Recipient<Wire2SocketOutput>,
-    outbound: &'a mpsc::UnboundedSender<Vec<u8>>,
-    binding: &'a mut registry::Wire2SocketBinding,
-}
-
-#[async_trait]
-impl Wire2WebSocketHost for FixtureGateway {
-    fn cleanup(&self) -> &SocketCleanup {
-        &self.cleanup
-    }
-
-    async fn input(
-        &self,
-        link: &Wire2WebSocketLink,
-        data: &[u8],
-        outbound: &mpsc::UnboundedSender<Vec<u8>>,
-        output: &Recipient<Wire2SocketOutput>,
-    ) {
-        let mut state = link.state.lock().await;
-        let Wire2Socket { channel, binding } = &mut *state;
-        let mut connection = FixtureConnection {
-            gateway: self,
-            link,
-            output,
-            outbound,
-            binding,
-        };
-        channel
-            .receive(&link.connection_id, data, outbound, &mut connection)
-            .await;
-    }
-
-    async fn disconnected(&self, link: &Wire2WebSocketLink) {
-        let state = link.state.lock().await;
-        registry::detach(&self.server, &link.connection_id, &state.channel, || {
-            self.auth.clone()
-        })
-        .await;
-    }
-}
-
-#[async_trait]
-impl Wire2ConnectionHost for FixtureConnection<'_> {
-    async fn endpoint(&self) -> ServerEndpoint {
-        ServerEndpoint::new(
-            Arc::new(ServerKeySet::single_active(SERVER_KEY, now_us() - 1)),
-            Arc::new(DefaultAcceptPolicy::default()),
-            TransportKind::Wss,
-            RekeyPolicy::default(),
-        )
-    }
-
-    fn session_auth(&self) -> Arc<Wire2SessionAuth> {
-        self.gateway.auth.clone()
-    }
-
-    fn requires_platform_credentials(&self) -> bool {
-        false
-    }
-
-    fn unavailable_methods(&self) -> &'static [u32] {
-        &[]
-    }
-
-    async fn register_pending(&mut self, device: i64, session: &SessionHandle) {
-        registry::register_pending(
-            &self.gateway.server,
-            &self.link.metadata,
-            &self.link.connection_id,
-            self.outbound,
-            device,
-            session,
-        )
-        .await
-        .unwrap();
-    }
-
-    async fn install_identity(
-        &mut self,
-        identity: &AuthenticatedIdentity,
-        session: &SessionHandle,
-        gate: Option<ResumeGate>,
-    ) -> Result<(), String> {
-        self.link
-            .metadata
-            .write()
-            .await
-            .authenticate_wire2(identity, identity.user_id)?;
-        self.binding
-            .bind(
-                &self.gateway.server,
-                &self.link.metadata,
-                self.outbound,
-                session,
-                gate,
-            )
-            .await?;
-        Ok(())
-    }
-
-    async fn dispatch(
-        &self,
-        message: WireMessage,
-        session: &SessionHandle,
-        identity: Option<&AuthenticatedIdentity>,
-    ) {
-        let runtime_ids = self.link.metadata.read().await.protocol_runtime_ids();
-        Wire2RpcDispatcher::new(
-            &self.gateway.server,
-            &self.link.connection_id,
-            self.outbound,
-        )
-        .dispatch(message, session, identity, runtime_ids, &())
-        .await;
-    }
-
-    fn notify(&self, event: Wire2TransportEvent) {
-        self.output.do_send(event.into());
-    }
-}
-
 /// Runs encrypted unary RPC and cleans up a socket on a real independent TCP listener.
 #[test]
 fn should_serve_and_close_a_wire2_socket_without_the_platform_host() {
     actix::System::new().block_on(async {
-        let mut message_server = MessageServer::new(
+        let mut message_server = MessageServer::with_key_manager(
             Arc::new(InMemoryServerStorage::new()),
             ServerConfig::default(),
+            ServerKeyManager::new(ServerKeySet::single_active(SERVER_KEY, now_us() - 1)),
         );
         message_server
             .rpc_server_mut()
             .register_handler(Box::new(Probe));
-        let gateway = Arc::new(FixtureGateway {
-            auth: Arc::new(Wire2SessionAuth::new(Arc::new(FixtureAuthority))),
-            server: RwLock::new(message_server),
-            cleanup: SocketCleanup::new(tokio::runtime::Handle::current()),
-        });
+        let gateway = Arc::new(Wire2WebSocketGateway::new(
+            message_server,
+            Arc::new(Wire2SessionAuth::new(Arc::new(FixtureAuthority))),
+            tokio::runtime::Handle::current(),
+            Wire2WebSocketConfig::default(),
+        ));
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let url = format!("ws://{}/wire2", listener.local_addr().unwrap());
+        let url = format!("ws://{}/ws/integrated", listener.local_addr().unwrap());
         let app_gateway = gateway.clone();
         let server = HttpServer::new(move || {
             App::new()
-                .app_data(web::Data::new(app_gateway.clone()))
-                .route(
-                    "/wire2",
-                    web::get().to(
-                        |req: HttpRequest,
-                         payload: web::Payload,
-                         gateway: web::Data<Arc<FixtureGateway>>| async move {
-                            super::super::upgrade(&req, payload, |peer| {
-                                Wire2WebSocket::new(
-                                    peer,
-                                    Duration::from_secs(10),
-                                    Duration::from_secs(20),
-                                    gateway.get_ref().clone(),
-                                )
-                            })
-                        },
-                    ),
-                )
+                .app_data(web::Data::from(app_gateway.clone()))
+                .configure(Wire2WebSocketGateway::<InMemoryServerStorage>::configure)
         })
         .workers(1)
         .disable_signals()
@@ -309,10 +158,10 @@ fn should_serve_and_close_a_wire2_socket_without_the_platform_host() {
         .unwrap();
 
         handle.stop(true).await;
-        assert!(gateway.cleanup.drain(Duration::from_secs(1)).await);
+        assert!(gateway.drain(Duration::from_secs(1)).await);
         let device = device_id_for_static_key(&x25519_public(&CLIENT_KEY));
         assert!(gateway
-            .server
+            .message_server()
             .read()
             .await
             .get_device_context(device)

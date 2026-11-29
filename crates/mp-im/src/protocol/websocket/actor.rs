@@ -393,6 +393,3 @@ impl<H: Wire2WebSocketHost> Handler<Wire2SocketOutput> for Wire2WebSocket<H> {
         self.on_output(output, ctx);
     }
 }
-
-#[cfg(test)]
-mod tests;
