@@ -10,9 +10,10 @@ use diesel::{
 use ed25519_dalek::{Signer, SigningKey};
 use futures_util::{Sink, SinkExt, Stream};
 use im_protocol::protocol::{
-    api_response, message_content, message_envelope, uk_update, uk_updates, updates_difference,
-    ApiMethodId, ApiRequest, ConversationKind, ConversationRef, MessageContent, MessageEnvelope,
-    MessagesGetDialogsResponse, MessagesGetHistoryRequest, MessagesGetHistoryResponse,
+    api_response, message_content, message_envelope, messages_affected_messages, uk_update,
+    uk_updates, updates_difference, ApiMethodId, ApiRequest, ConversationKind, ConversationRef,
+    MessageContent, MessageEnvelope, MessagesGetDialogsResponse, MessagesGetHistoryRequest,
+    MessagesGetHistoryResponse, MessagesReadHistoryRequest, MessagesReadHistoryResponse,
     MessagesSendRequest, MessagesSendResponse, TextContent, UkUpdate, UpdatesGetDifferenceRequest,
     UpdatesGetDifferenceResponse, UpdatesGetStateResponse,
 };
@@ -522,13 +523,90 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
         [(local.pts, "standalone-message-1".into())]
     );
 
+    let conversation = ConversationRef {
+        kind: ConversationKind::Dm as i32,
+        user_lo: sender_id.min(receiver_id),
+        user_hi: sender_id.max(receiver_id),
+        ..Default::default()
+    };
+    let first_seq = first.results[0].key.as_ref().unwrap().conv_seq;
+    let mark_read = MessagesReadHistoryRequest {
+        conversation: Some(conversation.clone()),
+        max_conv_seq: first_seq,
+        ..Default::default()
+    }
+    .encode_to_vec();
+    let receipt: MessagesReadHistoryResponse = rpc(
+        &mut recv_socket,
+        &recv_wire,
+        2,
+        ApiMethodId::ApiMessagesReadhistory,
+        mark_read.clone(),
+    )
+    .await;
+    let Some(messages_affected_messages::Kind::MessagesAffectedMessages(receipt)) =
+        receipt.result.unwrap().kind
+    else {
+        panic!("expected the reader PTS receipt");
+    };
+    local.pts += 1;
+    assert_eq!((receipt.pts, receipt.pts_count), (local.pts, 1));
+    let outbox = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let push = next_message(&mut send_socket, &send_wire).await;
+            let Some(uk_updates::Kind::Updates(packet)) = uk::decode_push(&push).unwrap().kind
+            else {
+                continue;
+            };
+            if let Some(receipt) = packet
+                .updates
+                .into_iter()
+                .find_map(|update| match update.kind {
+                    Some(uk_update::Kind::UpdateReadHistoryOutbox(receipt)) => Some(receipt),
+                    _ => None,
+                })
+            {
+                return receipt;
+            }
+        }
+    })
+    .await
+    .expect("sender on the other gateway receives the read receipt");
+    assert_eq!(outbox.conversation, Some(conversation.clone()));
+    assert_eq!(outbox.max_conv_seq, first_seq);
+    assert_eq!(outbox.pts, first.results[0].pts + 1);
+    let sender_dialogs: MessagesGetDialogsResponse = rpc(
+        &mut send_socket,
+        &send_wire,
+        3,
+        ApiMethodId::ApiMessagesGetdialogs,
+        Vec::new(),
+    )
+    .await;
+    assert_eq!(sender_dialogs.items[0].read_outbox_max_conv_seq, first_seq);
+    let repeated: MessagesReadHistoryResponse = rpc(
+        &mut recv_socket,
+        &recv_wire,
+        3,
+        ApiMethodId::ApiMessagesReadhistory,
+        mark_read,
+    )
+    .await;
+    let Some(messages_affected_messages::Kind::MessagesAffectedMessages(repeated)) =
+        repeated.result.unwrap().kind
+    else {
+        panic!("expected the repeated reader PTS receipt");
+    };
+    assert_eq!((repeated.pts, repeated.pts_count), (local.pts, 0));
+    println!("STANDALONE_READ_RECEIPT_PASS remote=1 replay_pts=0");
+
     recv_socket.send(Ws::Close(None)).await.unwrap();
     drop(recv_socket);
     right.stop().await;
     let offline: MessagesSendResponse = rpc(
         &mut send_socket,
         &send_wire,
-        3,
+        4,
         ApiMethodId::ApiMessagesSend,
         batch(sender_id, receiver_id, 2..=6),
     )
@@ -590,7 +668,8 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
         .unwrap()
         .conv_seq;
     assert_eq!(dialog.top_conv_seq, head);
-    assert_eq!(dialog.unread_count, 6);
+    assert_eq!(dialog.unread_count, 5);
+    assert_eq!(dialog.read_inbox_max_conv_seq, first_seq);
     assert_eq!(
         dialog
             .top_message
@@ -673,7 +752,7 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
     let unaffected: UpdatesGetStateResponse = rpc(
         &mut send_socket,
         &send_wire,
-        4,
+        5,
         ApiMethodId::ApiUpdatesGetstate,
         Vec::new(),
     )

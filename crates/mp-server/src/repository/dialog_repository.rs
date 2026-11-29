@@ -20,11 +20,7 @@ use std::time::Duration;
 
 use super::AuthSessionScope;
 
-/// The current reader position and any PTS records committed by one canonical read.
-pub struct EnvelopeDmRead {
-    pub pts: i64,
-    pub updates: Vec<crate::updates::types::UpdateMessage>,
-}
+pub use mp_im::envelope::read_receipt::EnvelopeDmRead;
 
 const DEFAULT_DIALOG_REPOSITORY_SLOW_QUERY_MS: u64 = 100;
 

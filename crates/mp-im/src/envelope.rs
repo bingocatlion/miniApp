@@ -4,6 +4,7 @@ pub mod dialogs;
 pub mod difference;
 pub mod history;
 pub mod inbox;
+pub mod read_receipt;
 pub mod rpc;
 pub mod send;
 pub mod sync;

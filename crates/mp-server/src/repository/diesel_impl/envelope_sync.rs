@@ -7,9 +7,7 @@ use crate::repository::{AuthSessionScope, RepositoryError};
 use crate::updates::config::UpdatesConfig;
 
 pub(crate) use shared::SyncSessionKey;
-pub(super) use shared::{
-    has_sync_baseline_in_scope, read_sync_positions_in_scope, with_envelope_scope,
-};
+pub(super) use shared::{has_sync_baseline_in_scope, with_envelope_scope};
 pub use shared::{AccountPtsDifference, AccountStateDifference, InitialSyncPositions};
 
 /// Reads a bounded page of persistent account updates for a verified authorization.

@@ -1,7 +1,9 @@
 //! PostgreSQL envelope RPCs and lifecycle on an independent Wire2 listener.
 
 use super::{GatewayConnection, Wire2WebSocketGateway};
-use crate::envelope::rpc::{message_handlers, read_handlers, sync_handlers, PgPool};
+use crate::envelope::rpc::{
+    message_handlers, read_handlers, read_receipt_handler, sync_handlers, PgPool,
+};
 use crate::envelope::sync::{
     record_sync_authentication, refresh_main_connection_activity, release_device_ready,
 };
@@ -15,9 +17,10 @@ use async_trait::async_trait;
 use diesel::PgConnection;
 use im_protocol::server::{ConnectionContext, ConnectionRole, ServerStorage};
 use im_protocol::ProtocolResult;
+use std::sync::Arc;
 
 impl<S: ServerStorage + 'static> Wire2WebSocketGateway<S> {
-    /// Registers v2 send, inbox, sync and conversation reads using the serving pool.
+    /// Registers v2 send, inbox, sync, conversation reads and read receipts using the serving pool.
     pub fn with_postgres_envelope(
         mut self,
         pool: PgPool,
@@ -26,13 +29,18 @@ impl<S: ServerStorage + 'static> Wire2WebSocketGateway<S> {
         publish: impl Fn(&UpdateMessage) -> Result<(), UpdatesStorageError> + Send + Sync + 'static,
     ) -> Self {
         let rpc = self.server.get_mut().rpc_server_mut();
-        for handler in message_handlers(pool.clone(), check_quota, publish)
+        let publish = Arc::new(publish);
+        let publish_receipt = Arc::clone(&publish);
+        for handler in message_handlers(pool.clone(), check_quota, move |message| publish(message))
             .into_iter()
             .chain(sync_handlers(pool.clone(), config))
             .chain(read_handlers(pool.clone()))
         {
             rpc.register_handler(handler);
         }
+        rpc.register_handler(read_receipt_handler(pool.clone(), move |message| {
+            publish_receipt(message)
+        }));
         self.envelope_pool = Some(pool);
         self
     }

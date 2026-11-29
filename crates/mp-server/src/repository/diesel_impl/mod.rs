@@ -43,8 +43,6 @@ pub mod envelope_difference;
 #[cfg(all(feature = "diesel-backend", feature = "im"))]
 pub mod envelope_inbox;
 #[cfg(all(feature = "diesel-backend", feature = "im"))]
-mod envelope_read;
-#[cfg(all(feature = "diesel-backend", feature = "im"))]
 pub(crate) mod envelope_send;
 #[cfg(all(feature = "diesel-backend", feature = "im"))]
 mod envelope_state;

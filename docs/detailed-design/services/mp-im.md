@@ -61,7 +61,7 @@ P0 搬迁第一刀：原 `crates/backend` 中 IM 代码只加 `#[cfg(feature = "
 
 `Wire2WebSocketGateway` 接收已注册业务处理器的 `MessageServer`、`Wire2SessionAuth`、网关运行时句柄及传输设置。Actix 应用以 `web::Data` 提供实例，并调用 `Wire2WebSocketGateway::<S>::configure` 挂载 `/ws/integrated` 和 `GET /v2/wire/keyset`。HTTP 监听停止后调用 `drain`，等待断连注销和恢复快照完成。`cargo test -p mp-im --features websocket --lib protocol::websocket::gateway::tests` 在真实回环监听器上验证签名密钥发现、加密 RPC 和断连清理。
 
-启用 `websocket,postgres` 后，`with_postgres_envelope(pool, config, check_quota, publish)` 在独立网关注册发送、收件箱读取与确认、首次同步、差量、会话列表和私聊历史。连接认证后登记授权活动，首次同步响应入队后释放对应的 `DeviceReady` 作业。发布回调只接收已提交的 PTS。投递端调用 `deliver_committed_pts`，按当前宿主和账号选择连接，并沿用设备级投递 ID。独立进程需要提供发布与消费通道。
+启用 `websocket,postgres` 后，`with_postgres_envelope(pool, config, check_quota, publish)` 在独立网关注册发送、收件箱读取与确认、首次同步、差量、会话列表、私聊历史和私聊已读。连接认证后登记授权活动，首次同步响应入队后释放对应的 `DeviceReady` 作业。发布回调只接收已提交的 PTS。投递端调用 `deliver_committed_pts`，按当前宿主和账号选择连接，并沿用设备级投递 ID。独立进程需要提供发布与消费通道。
 
 再启用 `redis-cache` 可使用 `with_redis_envelope(pool, config, check_quota, cache, node_id)`。调用方提供部署的 `CacheClient` 和集群节点 ID，并持有返回的 `RedisEnvelopeRelay` 直到关闭。网关把已提交的私聊 PTS 交给本机投递，并通过独立队列发布到 `mp:im:cluster:push`。兼容网关和独立网关共用 Redis 事件格式，订阅端忽略本节点回环。同一订阅在 Redis 恢复后自动接回。客户端按 PostgreSQL 中持久化的 PTS 补齐停机期间遗漏的更新。
 
@@ -393,6 +393,8 @@ Web 运行时在握手前绑定 RPC 使用的宿主 ID。已协商的 Wire2 连�
 PLAIN 私聊在认证且完成首次同步的 Wire2 连接上使用规范 `conversation` 与正值 `max_conv_seq`。例如读取至 `9007199254741003`，请求可直接填写该 64 位值。混合旧坐标、HLC 或未读提示的请求返回 400。请求位置高于会话当前顶层位置时按顶层位置处理，相同或更早的位置返回 `pts_count = 0`。
 
 网关在同一 PostgreSQL 事务按账号 ID 顺序锁定私聊的双方会话行，更新读方的收件位置并重算其剩余未读。对端的已发位置推进时为对端记一条 PTS，读方总在位置推进时记一条 PTS。事务提交后才投递实时消息，规范回执通过已协商的连接或规范差量恢复。迁移 0119 在会话行保存已发位置，并以既有快照可见值回填。会话列表和按对端查询使用同一个持久化值。
+
+独立网关和兼容网关共用规范已读事务。独立网关以已提交的账号 PTS 发布收件和已发回执。另一节点接收 Redis 事件时核对会话参与者及 PTS，再投递到该宿主下已完成同步的连接。
 
 Rust 调用方通过 `AccountSession::messages_read_history` 提交已读位置并读取完整回执。账号会话使用当前 Wire2 的认证传输。
 

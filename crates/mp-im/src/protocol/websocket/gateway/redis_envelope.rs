@@ -5,7 +5,7 @@ use crate::envelope::rpc::PgPool;
 use crate::push::cluster::{ClusterPush, PUSH_CHANNEL};
 use crate::updates::config::UpdatesConfig;
 use crate::updates::types::{PushType, UpdateMessage, UpdatesStorageError};
-use im_protocol::protocol::uk_update;
+use im_protocol::protocol::{uk_update, ConversationKind, ConversationRef};
 use im_protocol::server::ServerStorage;
 use im_protocol::ProtocolResult;
 use mp_infra::cache::{CacheClient, CacheConnection};
@@ -160,8 +160,43 @@ fn peer_update(payload: &[u8], node_id: u64) -> Option<UpdateMessage> {
     {
         return None;
     }
-    matches!(message.update.kind.as_ref(), Some(uk_update::Kind::UpdateMessage(update)) if update.pts == message.pts)
-        .then_some(message)
+    let matches_account_pts = match message.update.kind.as_ref() {
+        Some(uk_update::Kind::UpdateMessage(update)) => update.pts == message.pts,
+        Some(uk_update::Kind::UpdateReadHistoryInbox(receipt)) => {
+            receipt.pts == message.pts
+                && valid_read_receipt(
+                    &message,
+                    receipt.conversation.as_ref(),
+                    receipt.max_conv_seq,
+                )
+        }
+        Some(uk_update::Kind::UpdateReadHistoryOutbox(receipt)) => {
+            receipt.pts == message.pts
+                && valid_read_receipt(
+                    &message,
+                    receipt.conversation.as_ref(),
+                    receipt.max_conv_seq,
+                )
+        }
+        _ => false,
+    };
+    matches_account_pts.then_some(message)
+}
+
+/// Checks that a peer receipt identifies a canonical DM for its recipient account.
+fn valid_read_receipt(
+    message: &UpdateMessage,
+    conversation: Option<&ConversationRef>,
+    max_conv_seq: i64,
+) -> bool {
+    max_conv_seq > 0
+        && conversation.is_some_and(|conversation| {
+            conversation.kind == ConversationKind::Dm as i32
+                && conversation.id == 0
+                && conversation.user_lo > 0
+                && conversation.user_hi >= conversation.user_lo
+                && [conversation.user_lo, conversation.user_hi].contains(&message.user_id)
+        })
 }
 
 /// Rejoins the shared channel after disconnect and delivers only to this node's local registry.

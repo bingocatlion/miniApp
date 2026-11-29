@@ -112,18 +112,17 @@ use im_protocol::protocol::{
     MessagesMarkDialogUnreadRequest, MessagesMarkDialogUnreadResponse, MessagesMessageViews,
     MessagesMessageViewsCtor, MessagesMessages, MessagesMessagesCtor, MessagesPeerDialogs,
     MessagesPeerDialogsCtor, MessagesReadDiscussionRequest, MessagesReadFeaturedStickersRequest,
-    MessagesReadHistoryRequest, MessagesReadHistoryResponse, MessagesReadMentionsRequest,
-    MessagesReadMessageContentsRequest, MessagesReadMessageContentsResponse,
-    MessagesReceivedMessagesRequest, MessagesReceivedMessagesResponse,
-    MessagesReorderPinnedDialogsRequest, MessagesReorderPinnedDialogsResponse,
-    MessagesReorderPinnedSavedDialogsRequest, MessagesSaveRecentStickerRequest,
-    MessagesSavedDialogs, MessagesSavedDialogsCtor, MessagesSavedDialogsNotModifiedCtor,
-    MessagesSavedDialogsSliceCtor, MessagesSearchCustomEmojiRequest,
-    MessagesSearchStickerSetsRequest, MessagesSendMediaRequest, MessagesSendMediaResponse,
-    MessagesSendMessageRequest, MessagesSendMessageResponse, MessagesSendMultiMediaRequest,
-    MessagesSendMultiMediaResponse, MessagesSendScreenshotNotificationRequest,
-    MessagesSendScreenshotNotificationResponse, MessagesSetTypingRequest,
-    MessagesSetTypingResponse, MessagesToggleDialogFilterTagsRequest,
+    MessagesReadHistoryRequest, MessagesReadMentionsRequest, MessagesReadMessageContentsRequest,
+    MessagesReadMessageContentsResponse, MessagesReceivedMessagesRequest,
+    MessagesReceivedMessagesResponse, MessagesReorderPinnedDialogsRequest,
+    MessagesReorderPinnedDialogsResponse, MessagesReorderPinnedSavedDialogsRequest,
+    MessagesSaveRecentStickerRequest, MessagesSavedDialogs, MessagesSavedDialogsCtor,
+    MessagesSavedDialogsNotModifiedCtor, MessagesSavedDialogsSliceCtor,
+    MessagesSearchCustomEmojiRequest, MessagesSearchStickerSetsRequest, MessagesSendMediaRequest,
+    MessagesSendMediaResponse, MessagesSendMessageRequest, MessagesSendMessageResponse,
+    MessagesSendMultiMediaRequest, MessagesSendMultiMediaResponse,
+    MessagesSendScreenshotNotificationRequest, MessagesSendScreenshotNotificationResponse,
+    MessagesSetTypingRequest, MessagesSetTypingResponse, MessagesToggleDialogFilterTagsRequest,
     MessagesToggleDialogPinRequest, MessagesToggleDialogPinResponse,
     MessagesToggleSavedDialogPinRequest, MessagesUpdateDialogFilterRequest,
     MessagesUpdateDialogFiltersOrderRequest, MessagesUpdatePinnedMessageRequest,
@@ -2479,18 +2478,6 @@ fn get_full_chat_response(full_chat: ChatFull, chats: Vec<Chat>, users: Vec<User
         }),
     }
     .encode_to_vec()
-}
-
-/// Encodes the read receipt with its account position at wire width.
-fn read_history_response(pts: i64, pts_count: i32) -> Vec<u8> {
-    let resp = MessagesReadHistoryResponse {
-        result: Some(MessagesAffectedMessages {
-            kind: Some(messages_affected_messages::Kind::MessagesAffectedMessages(
-                MessagesAffectedMessagesCtor { pts, pts_count },
-            )),
-        }),
-    };
-    resp.encode_to_vec()
 }
 
 fn read_message_contents_response(pts: i32, pts_count: i32) -> Vec<u8> {

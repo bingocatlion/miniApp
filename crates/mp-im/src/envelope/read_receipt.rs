@@ -7,16 +7,21 @@ use im_protocol::protocol::{
     UpdateReadHistoryOutboxCtor,
 };
 
-use super::envelope_send::dm_conversation_id;
-use super::envelope_sync::{
-    has_sync_baseline_in_scope, read_sync_positions_in_scope, with_envelope_scope,
-};
-use crate::repository::{dialog_repository::EnvelopeDmRead, AuthSessionScope, RepositoryError};
+use super::send::dm_conversation_id;
+use super::sync::{has_sync_baseline_in_scope, read_sync_positions_in_scope, with_envelope_scope};
+use super::EnvelopeStorageError;
+use crate::protocol::auth_scope::AuthSessionScope;
 use crate::updates::backends::diesel_unified_backend::{
     append_pts_message_on, next_counter_on, PTS_COUNTERS_TABLE,
 };
 use crate::updates::types::{UpdateMessage, UpdatePartitionKey, UpdatesEvent};
 use crate::updates::write::build_write_pts_event;
+
+/// The current reader position and any PTS records committed by one canonical read.
+pub struct EnvelopeDmRead {
+    pub pts: i64,
+    pub updates: Vec<UpdateMessage>,
+}
 
 #[derive(QueryableByName)]
 struct DialogReadPosition {
@@ -43,16 +48,18 @@ struct RemainingUnread {
 }
 
 /// Advances monotonic dialog positions and the account PTS records in one tenant transaction.
-pub(super) fn mark_dm_read(
+pub fn mark_dm_read(
     conn: &mut PgConnection,
     scope: &AuthSessionScope,
     peer_id: i64,
     max_conv_seq: i64,
-) -> Result<EnvelopeDmRead, RepositoryError> {
+) -> Result<EnvelopeDmRead, EnvelopeStorageError> {
     let conversation_id = dm_conversation_id(scope.user_id, peer_id);
     with_envelope_scope(conn, scope, |tx| {
         if !has_sync_baseline_in_scope(tx, scope)? {
-            return Err(RepositoryError::Validation("SYNC_BASELINE_REQUIRED".into()));
+            return Err(EnvelopeStorageError::Validation(
+                "SYNC_BASELINE_REQUIRED".into(),
+            ));
         }
         // L2 precedes both PTS locks. The send path locks the same dialog rows in this order.
         let dialogs = lock_dialog_positions(tx, scope, peer_id, &conversation_id)?;
@@ -60,10 +67,10 @@ pub(super) fn mark_dm_read(
             .iter()
             .find(|row| row.user_id == scope.user_id)
             .filter(|_| dialogs.len() == if scope.user_id == peer_id { 1 } else { 2 })
-            .ok_or_else(|| RepositoryError::Validation("NOT_A_MEMBER".into()))?;
+            .ok_or_else(|| EnvelopeStorageError::Validation("NOT_A_MEMBER".into()))?;
         let head = read_head(tx, scope, &conversation_id)?;
         if head.policy != 1 {
-            return Err(RepositoryError::Validation(
+            return Err(EnvelopeStorageError::Validation(
                 "IM_READ_POLICY_UNSUPPORTED".into(),
             ));
         }
@@ -107,7 +114,7 @@ pub(super) fn mark_dm_read(
         }
         Ok(EnvelopeDmRead {
             pts: reader_pts
-                .ok_or_else(|| RepositoryError::Internal("reader PTS missing".into()))?,
+                .ok_or_else(|| EnvelopeStorageError::Internal("reader PTS missing".into()))?,
             updates,
         })
     })
@@ -204,7 +211,7 @@ fn append_receipt(
     conversation: &ConversationRef,
     position: i64,
     unread_count: i32,
-) -> Result<UpdateMessage, RepositoryError> {
+) -> Result<UpdateMessage, EnvelopeStorageError> {
     let key = UpdatePartitionKey::User {
         app_id: scope.app_id,
         user_id,

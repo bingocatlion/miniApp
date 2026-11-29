@@ -22,9 +22,10 @@ use im_protocol::{
     ProtocolError, ProtocolResult,
 };
 
-use super::{envelope_read, envelope_state};
+use super::envelope_state;
 use crate::repository::AuthSessionScope;
 use mp_im::envelope::dialogs as envelope_dialogs;
+use mp_im::envelope::rpc::read_receipt::mark_dm_read_with_pool;
 // ─── Row 定义 ──────────────────────────────────────────────────────────────
 
 /// Stored owner of a conversation-wide (shared chat/channel) dialog: upstream wrote NULL, ab_im.dialogs.owner_user_id
@@ -244,32 +245,6 @@ fn envelope_snapshot_error(scope: &AuthSessionScope, error: RepositoryError) -> 
     }
 }
 
-/// Maps read transaction failures to stable public errors.
-fn envelope_read_error(scope: &AuthSessionScope, error: RepositoryError) -> ProtocolError {
-    if let RepositoryError::Validation(message) = &error {
-        let code = match message.as_str() {
-            "SYNC_BASELINE_REQUIRED" => Some(428),
-            "NOT_A_MEMBER" => Some(403),
-            "IM_READ_POLICY_UNSUPPORTED" => Some(501),
-            _ => None,
-        };
-        if let Some(code) = code {
-            return ProtocolError::RpcError {
-                code,
-                message: message.clone(),
-            };
-        }
-    }
-    tracing::warn!(
-        app_id = scope.app_id,
-        "canonical private read transaction failed"
-    );
-    ProtocolError::RpcError {
-        code: 503,
-        message: "IM_READ_UNAVAILABLE".into(),
-    }
-}
-
 impl DialogRepository for DieselDialogRepository {
     /// Reads the negotiated Wire2 page through the authenticated account's IM connection.
     fn read_envelope_dialog_page(
@@ -315,22 +290,7 @@ impl DialogRepository for DieselDialogRepository {
         peer_id: i64,
         max_conv_seq: i64,
     ) -> ProtocolResult<Option<EnvelopeDmRead>> {
-        let receipt = self
-            .pool
-            .get()
-            .map_err(RepositoryError::from)
-            .and_then(|mut conn| {
-                envelope_read::mark_dm_read(&mut conn, scope, peer_id, max_conv_seq)
-            })
-            .map_err(|error| envelope_read_error(scope, error))?;
-        tracing::debug!(
-            app_id = scope.app_id,
-            max_conv_seq,
-            pts = receipt.pts,
-            update_count = receipt.updates.len(),
-            "finished canonical private read transaction"
-        );
-        Ok(Some(receipt))
+        mark_dm_read_with_pool(&self.pool, scope, peer_id, max_conv_seq).map(Some)
     }
 
     /// Commits the pin and its SEQ through the same tenant-scoped connection.

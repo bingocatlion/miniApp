@@ -10,6 +10,7 @@ use super::difference::EnvelopeQueue;
 
 mod inbox;
 pub mod read;
+pub mod read_receipt;
 mod send;
 pub mod sync;
 
@@ -44,6 +45,14 @@ pub fn read_handlers(pool: PgPool) -> [Box<dyn RpcHandler>; 2] {
         Box::new(read::GetDialogs(pool.clone())),
         Box::new(read::GetHistory(pool)),
     ]
+}
+
+/// Creates the canonical private read receipt RPC with a committed account update publisher.
+pub fn read_receipt_handler(
+    pool: PgPool,
+    publish: impl Fn(&UpdateMessage) -> Result<(), UpdatesStorageError> + Send + Sync + 'static,
+) -> Box<dyn RpcHandler> {
+    Box::new(read_receipt::ReadHistory { pool, publish })
 }
 
 /// Creates the negotiated v2 baseline and difference RPCs for a standalone registry.
