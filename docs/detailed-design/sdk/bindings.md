@@ -414,6 +414,8 @@ F6 3.4 的认证操作通过 `mp_sdk_ffi_auth_manager_*_async` 提交到实例�
 
 协议运行时配置、更新同步、E2EE 指标与文件运行时诊断采用同样的完成回调。先等待 `configureProtocolRuntimeWithStorage()` 再使用更新同步。P2P 邮箱同步由启用 `p2p` 的原生库提供。
 
+宿主等待 `setUpdateListener()` 或 `clearUpdateListener()` 完成后，即可视为注册更换或清理已生效。旧 Dart 回调在原生取消注册后关闭。SDK 在硬暂停时解除对当前内核的监听，恢复或更换协议运行时后重新注册仍有效的监听器。
+
 ## 8. PlatformMediaProcessor 原生实现
 
 接口不变（`probe_capabilities_json` / `process_video_upload_json` / `cancel_media_task`），请求 JSON 即 `MediaTaskRequest`（[搬: media/types.rs]）：`{op, input:{kind:"local_file", local_path}, output:{container, width, height, bitrate_kbps}, options:{quality}}`；返回 `{task_id, status, output_path, width, height, duration_ms, size}`。进度通过 SDK 传入的 `task_id` 用 `ProgressListener` 回报。

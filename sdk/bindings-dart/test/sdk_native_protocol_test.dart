@@ -25,6 +25,7 @@ void main() {
     });
 
     await sdk.initialize();
+    await sdk.setUpdateListener((_) {});
     final configured = sdk.configureProtocolRuntimeWithStorage(
       userId: '11',
       accessToken: 'AUTH_JSON:{}',
@@ -55,6 +56,7 @@ void main() {
       )),
     );
     expect((await sdk.getE2eeMetricsSnapshot()).decryptFailureTotal, 0);
+    await sdk.clearUpdateListener();
   }, skip: !LibraryLoader.hasExplicitLibraryPath);
 
   test('native P2P mailbox reports the paused SDK state asynchronously',

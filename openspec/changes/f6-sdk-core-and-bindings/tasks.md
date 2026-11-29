@@ -83,6 +83,7 @@
   - Dart SDK 实例初始化、前后台切换、状态读取和关闭改用实例执行器及完成回调。保留 `isReady` 的即时读取，验证并发初始化、按序切换、共享关闭结果及定时硬暂停。 [Dart SDK 生命周期回归](../../../docs/bugfix/BugFix-20261129-dart-async-sdk-lifecycle.md)
   - Dart SDK 及产品门面的应用 KV、待处理请求与重试接口改为异步。原生完成回调支持二进制值，SQLite 用例验证写入快照、关闭时排队操作、应用隔离和重启后读取。 [Dart KV 与待处理请求回归](../../../docs/bugfix/BugFix-20261129-dart-async-sdk-kv.md)
   - Dart SDK 协议运行时配置、更新同步、E2EE 指标、文件诊断及可选 P2P 邮箱使用异步完成回调。回环 HTTP 服务验证同步时 Dart 能处理 WebSocket 升级请求及接收失败详情。 [Dart 协议与诊断回归](../../../docs/bugfix/BugFix-20261129-dart-async-sdk-protocol.md)
+  - Dart SDK 更新监听器异步注册、替换与清理。原生解除注册后释放旧 Dart 回调，硬暂停或更换协议运行时时保留仍有效的订阅。 [Dart SDK 更新监听回归](../../../docs/bugfix/BugFix-20261129-dart-async-sdk-listener.md)
 - [x] 3.5 删除 `api_client.rs` 同步 `ureq` 路径与 `ureq` 依赖；验证 `cargo tree -i ureq` 在默认与 `im,p2p` 组合均为空
   - 已将原生文件配置接到异步 Reqwest，实现原生 `HttpClient`。回环验证取消关闭连接、成功配置保留、错误映射与拒绝重定向。 [回归记录](../../../docs/bugfix/BugFix-20261129-file-config-request-cancellation.md)
   - 原生文件详情和 Range 已复用异步传输。回环验证取消和重开续传、异常范围、同文件并发、解密重试。 [回归记录](../../../docs/bugfix/BugFix-20261129-async-file-range-resume.md)

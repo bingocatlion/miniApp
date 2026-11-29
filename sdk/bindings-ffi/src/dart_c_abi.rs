@@ -950,39 +950,23 @@ pub unsafe extern "C" fn mp_sdk_ffi_client_retry_all_failed_requests_async(
     })
 }
 
+/// Replaces or detaches the native event callback before reporting completion.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_client_set_update_listener(
+pub unsafe extern "C" fn mp_sdk_ffi_client_set_update_listener_async(
     client: *mut SdkClient,
     context: *mut c_void,
     callback: Option<DartUpdateCallback>,
+    completion: Option<StringResultCallback>,
 ) -> i32 {
-    let client = match sdk_client_arc(client) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-
     let listener = callback.map(|callback| {
         Arc::new(DartUpdateListener {
             context: context as usize,
             callback,
         }) as Arc<dyn SdkUpdateListener>
     });
-
-    futures::executor::block_on(client.set_update_listener(listener))
-        .map(|_| SDK_ERROR_NONE)
-        .unwrap_or_else(map_error)
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_client_clear_update_listener(client: *mut SdkClient) -> i32 {
-    let client = match sdk_client_arc(client) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-
-    futures::executor::block_on(client.set_update_listener(None))
-        .map(|_| SDK_ERROR_NONE)
-        .unwrap_or_else(map_error)
+    start_sdk_action(client, completion, |client| async move {
+        client.set_update_listener(listener).await.map(|_| None)
+    })
 }
 
 /// Drains the file runtime diagnostics through a JSON completion.

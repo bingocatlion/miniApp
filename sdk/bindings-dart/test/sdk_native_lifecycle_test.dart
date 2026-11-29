@@ -46,6 +46,9 @@ void main() {
     );
     addTearDown(sdk.shutdown);
     await sdk.initialize();
+    final set = sdk.setUpdateListener((_) {});
+    final replace = sdk.setUpdateListener((_) {});
+    await Future.wait([set, replace]);
     await sdk.onAppBackground();
     expect(sdk.isReady, isTrue);
 
@@ -55,8 +58,12 @@ void main() {
       return true;
     }).timeout(const Duration(seconds: 23));
     expect(sdk.isReady, isFalse);
+    await sdk.clearUpdateListener();
     await sdk.onAppForeground();
     expect(await sdk.lifecycleState, 'active');
     expect(sdk.isReady, isTrue);
+    await sdk.setUpdateListener((_) {});
+    await sdk.shutdown();
+    await sdk.clearUpdateListener();
   }, skip: !LibraryLoader.hasExplicitLibraryPath);
 }

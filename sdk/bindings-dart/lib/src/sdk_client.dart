@@ -82,7 +82,6 @@ class SdkClient {
   messaging.MessagingClient? _messagingClient;
   Pointer<bindings.SdkClient>? _nativePtr;
   NativeCallable<bindings.DartUpdateCallbackNative>? _updateCallback;
-  SdkUpdateListener? _updateListener;
   final StreamController<SdkUpdateEvent> _updatesController =
       StreamController<SdkUpdateEvent>.broadcast();
 
@@ -225,7 +224,6 @@ class SdkClient {
       }
       _updateCallback?.close();
       _updateCallback = null;
-      _updateListener = null;
       _initialized = false;
       unawaited(_updatesController.close());
     }
@@ -552,46 +550,45 @@ class SdkClient {
   /// Broadcast stream for native SDK update events.
   Stream<SdkUpdateEvent> get updatesStream => _updatesController.stream;
 
-  /// Register or replace the native SDK update listener.
-  void setUpdateListener(SdkUpdateListener? listener) {
-    _checkReady();
-    _updateListener = listener;
-    _updateCallback?.close();
+  /// Registers or replaces the native SDK update listener.
+  Future<void> setUpdateListener(SdkUpdateListener? listener) =>
+      _runSdkOperation(() {
+        _checkInitialized();
+        return _replaceUpdateListener(listener);
+      });
 
-    if (listener == null) {
-      _updateCallback = null;
-      _checkError(
-        _bindingsInstance.mp_sdk_ffi_client_clear_update_listener(
-          nativePtr,
-        ),
-        'clear SDK update listener',
-      );
-      return;
-    }
-
-    final callback = NativeCallable<bindings.DartUpdateCallbackNative>.listener(
-      _handleNativeUpdate,
-    );
-    _updateCallback = callback;
-    _checkError(
-      _bindingsInstance.mp_sdk_ffi_client_set_update_listener(
-        nativePtr,
-        nullptr,
-        callback.nativeFunction,
-      ),
-      'set SDK update listener',
-    );
+  /// Detaches the native listener before releasing its callback.
+  Future<void> clearUpdateListener() async {
+    if (_disposed) return;
+    return _queueOperation(() => _replaceUpdateListener(null));
   }
 
-  /// Clear the native SDK update listener.
-  void clearUpdateListener() {
-    if (_disposed || _nativePtr == null || _nativePtr == nullptr) {
-      return;
+  /// Updates the native registration before closing the previous callback.
+  Future<void> _replaceUpdateListener(SdkUpdateListener? listener) async {
+    if (listener == null && _updateCallback == null) return;
+    final callback = listener == null
+        ? null
+        : NativeCallable<bindings.DartUpdateCallbackNative>.listener(
+            (Pointer<Void> _, Pointer<Char> kind, Pointer<Char> payload) =>
+                _handleNativeUpdate(listener, kind, payload),
+          );
+    try {
+      await _nativeStringRequest(
+        (client, completion) =>
+            _bindingsInstance.mp_sdk_ffi_client_set_update_listener_async(
+          client,
+          nullptr,
+          callback?.nativeFunction ?? nullptr,
+          completion,
+        ),
+        listener == null ? 'clear SDK update listener' : 'set SDK update listener',
+      );
+    } catch (_) {
+      callback?.close();
+      rethrow;
     }
-    _bindingsInstance.mp_sdk_ffi_client_clear_update_listener(nativePtr);
     _updateCallback?.close();
-    _updateCallback = null;
-    _updateListener = null;
+    _updateCallback = callback;
   }
 
   /// Native private E2EE runtime capability snapshot.
@@ -1016,7 +1013,7 @@ class SdkClient {
   }
 
   void _handleNativeUpdate(
-    Pointer<Void> context,
+    SdkUpdateListener listener,
     Pointer<Char> kindPtr,
     Pointer<Char> payloadJsonPtr,
   ) {
@@ -1033,7 +1030,7 @@ class SdkClient {
 
     if (_disposed) return;
     final event = SdkUpdateEvent(kind: kind, payloadJson: payloadJson);
-    _updateListener?.call(event);
+    listener(event);
     if (!_updatesController.isClosed) {
       _updatesController.add(event);
     }

@@ -154,7 +154,7 @@ class _MpSdkFlutterExampleState extends State<MpSdkFlutterExample>
       _setupMessagingListeners();
 
       // Set up Updates recovery listener
-      _setupUpdateRecoveryListeners();
+      await _setupUpdateRecoveryListeners();
 
       setState(() {
         _isInitialized = true;
@@ -253,7 +253,7 @@ class _MpSdkFlutterExampleState extends State<MpSdkFlutterExample>
     }
   }
 
-  void _setupUpdateRecoveryListeners() {
+  Future<void> _setupUpdateRecoveryListeners() async {
     final client = _sdkClient;
     if (client == null) {
       return;
@@ -261,7 +261,7 @@ class _MpSdkFlutterExampleState extends State<MpSdkFlutterExample>
 
     // The native listener activates the FFI callback; the app consumes the
     // broadcast stream so UI code has one event path.
-    client.setUpdateListener((_) {});
+    await client.setUpdateListener((_) {});
     _updatesSubscription = client.updatesStream.listen(
       _handleSdkUpdateEvent,
       onError: (error) {

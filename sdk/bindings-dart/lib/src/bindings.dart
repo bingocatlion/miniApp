@@ -392,23 +392,20 @@ class MpSdkBindings {
             StringResultCallbackPointer,
           )>('mp_sdk_ffi_client_retry_all_failed_requests_async');
 
-  late final mp_sdk_ffi_client_set_update_listener = _library.lookupFunction<
-      ffi.Int32 Function(
-        ffi.Pointer<SdkClient>,
-        ffi.Pointer<ffi.Void>,
-        ffi.Pointer<ffi.NativeFunction<DartUpdateCallbackNative>>,
-      ),
-      int Function(
-        ffi.Pointer<SdkClient>,
-        ffi.Pointer<ffi.Void>,
-        ffi.Pointer<ffi.NativeFunction<DartUpdateCallbackNative>>,
-      )>('mp_sdk_ffi_client_set_update_listener');
-
-  late final mp_sdk_ffi_client_clear_update_listener = _library.lookupFunction<
-      ffi.Int32 Function(ffi.Pointer<SdkClient>),
-      int Function(ffi.Pointer<SdkClient>)>(
-    'mp_sdk_ffi_client_clear_update_listener',
-  );
+  late final mp_sdk_ffi_client_set_update_listener_async =
+      _library.lookupFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<SdkClient>,
+            ffi.Pointer<ffi.Void>,
+            ffi.Pointer<ffi.NativeFunction<DartUpdateCallbackNative>>,
+            StringResultCallbackPointer,
+          ),
+          int Function(
+            ffi.Pointer<SdkClient>,
+            ffi.Pointer<ffi.Void>,
+            ffi.Pointer<ffi.NativeFunction<DartUpdateCallbackNative>>,
+            StringResultCallbackPointer,
+          )>('mp_sdk_ffi_client_set_update_listener_async');
 
   late final mp_sdk_ffi_client_drain_file_runtime_diagnostics_json_async =
       _library.lookupFunction<

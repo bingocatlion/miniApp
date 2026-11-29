@@ -1394,10 +1394,19 @@ impl SdkClient {
         initialized: Arc<RwLock<bool>>,
         initialized_at: Arc<RwLock<Option<u64>>>,
         network_state: Arc<RwLock<SdkNetworkState>>,
+        update_listener: Arc<RwLock<Option<Arc<CoreUpdateListenerAdapter>>>>,
     ) -> Result<(), core::SdkError> {
         let request_start = std::time::Instant::now();
         let mut inner_guard = inner.write().await;
         let client = inner_guard.take();
+        if let (Some(client), Some(listener)) =
+            (client.as_ref(), update_listener.read().await.as_ref())
+        {
+            let listener: Arc<dyn core::updates::UpdateListener> = listener.clone();
+            if let Err(error) = client.unregister_update_listener(&listener) {
+                tracing::debug!(%error, "SDK update listener was unavailable during teardown");
+            }
+        }
         *initialized.write().await = false;
         *initialized_at.write().await = None;
         drop(inner_guard);
@@ -1449,6 +1458,9 @@ impl SdkClient {
         client.initialize().await?;
 
         let mut inner = self.inner.write().await;
+        if let Some(listener) = self.update_listener.read().await.as_ref() {
+            client.register_update_listener(listener.clone())?;
+        }
         *self.initialized.write().await = true;
         *self.initialized_at.write().await = Some(now_ms());
         self.network_state.write().await.record_request(
@@ -1490,8 +1502,14 @@ impl SdkClient {
         listener: Option<Arc<dyn SdkUpdateListener>>,
     ) -> FfiResult<()> {
         let inner = self.inner.read().await;
-        let client = inner.as_ref().ok_or(core::SdkError::NotInitialized)?;
         let mut current = self.update_listener.write().await;
+        let Some(client) = inner.as_ref() else {
+            if listener.is_none() {
+                *current = None;
+                return Ok(());
+            }
+            return Err(crate::error::SdkError::NotInitialized);
+        };
 
         if let Some(existing) = current.as_ref() {
             let existing: Arc<dyn core::updates::UpdateListener> = existing.clone();
@@ -1701,6 +1719,7 @@ impl SdkClient {
             ffi_updates_storage_backend(preferred_storage_backend, storage_path);
 
         let inner = self.inner.clone();
+        let update_listener = self.update_listener.clone();
         let auth_json = auth_json.to_string();
         let result = self
             .runtime
@@ -1721,9 +1740,14 @@ impl SdkClient {
                     app_id,
                     pts_total_limit_override,
                 });
-                Ok::<_, crate::error::SdkError>(
-                    client.rewire_sdk_api_with_updates_storage_and_transport(updates_storage, rpc),
-                )
+                let result =
+                    client.rewire_sdk_api_with_updates_storage_and_transport(updates_storage, rpc);
+                if result.is_ok() {
+                    if let Some(listener) = update_listener.read().await.as_ref() {
+                        return Ok(client.register_update_listener(listener.clone()));
+                    }
+                }
+                Ok::<_, crate::error::SdkError>(result)
             })
             .await??;
         convert_result(result)
@@ -1873,6 +1897,7 @@ impl SdkClient {
             self.initialized.clone(),
             self.initialized_at.clone(),
             self.network_state.clone(),
+            self.update_listener.clone(),
         )
         .await;
         *self.lifecycle_state.write().await = SdkLifecycleState::Active;
@@ -2045,15 +2070,21 @@ impl SdkClient {
         let initialized = self.initialized.clone();
         let initialized_at = self.initialized_at.clone();
         let network_state = self.network_state.clone();
+        let update_listener = self.update_listener.clone();
         let handle = self.executor().spawn(async move {
             tokio::time::sleep(Duration::from_secs(seconds)).await;
             let _operation = operation.lock().await;
             if !matches!(*lifecycle_state.read().await, SdkLifecycleState::SoftPaused) {
                 return;
             }
-            if let Err(err) =
-                Self::hard_pause_shutdown_core(inner, initialized, initialized_at, network_state)
-                    .await
+            if let Err(err) = Self::hard_pause_shutdown_core(
+                inner,
+                initialized,
+                initialized_at,
+                network_state,
+                update_listener,
+            )
+            .await
             {
                 tracing::warn!("hard pause shutdown failed: {err}");
             }

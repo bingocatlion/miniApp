@@ -84,8 +84,8 @@ SdkError mp_sdk_ffi_client_pending_request_count_async(SdkClient* client, MpSdkS
 SdkError mp_sdk_ffi_client_get_pending_requests_json_async(SdkClient* client, MpSdkStringResultCallback callback);
 SdkError mp_sdk_ffi_record_p2p_call_media_commands_json(const char* input_json, char** result);
 SdkError mp_sdk_ffi_client_retry_all_failed_requests_async(SdkClient* client, MpSdkStringResultCallback callback);
-SdkError mp_sdk_ffi_client_set_update_listener(SdkClient* client, void* context, void (*callback)(void* context, char* kind, char* payload_json));
-SdkError mp_sdk_ffi_client_clear_update_listener(SdkClient* client);
+// Passing NULL as callback detaches the current listener before completion.
+SdkError mp_sdk_ffi_client_set_update_listener_async(SdkClient* client, void* context, void (*callback)(void* context, char* kind, char* payload_json), MpSdkStringResultCallback completion);
 SdkError mp_sdk_ffi_client_trigger_updates_sync_once_async(SdkClient* client, MpSdkStringResultCallback callback);
 SdkError mp_sdk_ffi_client_get_e2ee_metrics_snapshot_json_async(SdkClient* client, MpSdkStringResultCallback callback);
 SdkError mp_sdk_ffi_client_configure_protocol_runtime_with_storage_and_app_id_async(SdkClient* client, const char* user_id, const char* access_token, const char* server_url, int32_t backend, const char* storage_path, int64_t app_id, MpSdkStringResultCallback callback);

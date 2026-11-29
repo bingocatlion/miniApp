@@ -123,6 +123,17 @@ await client.triggerUpdatesSyncOnce();
 final syncMetrics = await client.getE2eeMetricsSnapshot();
 ```
 
+Update listener replacement and removal complete after native detachment.
+
+```dart
+await client.setUpdateListener(handleUpdate);
+try {
+  await client.triggerUpdatesSyncOnce();
+} finally {
+  await client.clearUpdateListener();
+}
+```
+
 ### 3. Memory Management
 
 Automatic memory management with proper cleanup:
