@@ -326,6 +326,8 @@ Rust 宿主通过 `MpSdk::shutdown().await` 关闭 Foundation。关闭开始后�
 
 UniFFI `P2pDiscoveryService` 的启动、停止、已发现设备查询和发现事件提取使用异步调用。实例按顺序处理生命周期和后端事件。宿主结束等待后，已接收的生命周期命令会完成，轮询取得的事件保留在 SDK 队列。Swift 可用 `try await discovery.start()` 启动，再调用 `try await discovery.discoveredPeersJson()`；Kotlin 在协程中调用对应方法。`localAdvertisementJson()` 从本地配置立即生成。
 
+UniFFI `P2pChatService` 的启停、设备票据登记、发送与收件箱读取同样可等待。已接收的启停命令按顺序完成。收件箱先把传输包交给实例缓存，再由当前读取者提取。Swift 宿主可用 `try await chat.registerDiscoveryPeerJson(peerJson: peerJson)` 登记发现结果，通过 `try await chat.sendTextToPeer(accountId: accountId, deviceId: deviceId, content: text, endpointTicket: ticket)` 等待发送回执。
+
 UniFFI 认证提供异步工厂 `AuthManager.create`。登录、凭据恢复、刷新和退出提交给该 SDK 实例，外部调用等待任务完成。查询在异步方法中等待认证状态锁。同步构造器只配置客户端连接参数，供已有调用方继续创建句柄。Swift 用 `try await AuthManager.create(apiEndpoint: endpoint)`，Kotlin 在协程里调用 `AuthManager.create(endpoint)`。
 
 UniFFI `FileClient` 的本地文件元数据和分片控制通过异步锁访问。分片及暂停状态记录在同一个会话中。Swift 使用 `try await fileClient.startChunkedUpload(filename: name, totalSize: size, metadata: nil)`，Kotlin 可在协程中调用 `startChunkedUpload(name, size, null)`。

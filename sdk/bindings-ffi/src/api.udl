@@ -360,10 +360,10 @@ interface P2pChatService {
     P2pTransportCapability capability();
     P2pServerState state();
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void start();
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void stop();
 
     string local_endpoint_ticket();
@@ -372,19 +372,19 @@ interface P2pChatService {
     [Throws=SdkError]
     void advertise_local_peer(string discovery_scope);
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void register_peer_ticket(i64 app_id, i64 account_id, i64 device_id, string endpoint_id, string endpoint_ticket);
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void register_discovery_peer_json(string peer_json);
 
     [Throws=SdkError]
     string discover_peers_json(string discovery_scope, i64 account_id);
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     P2pDeliveryAck send_text_to_peer(i64 account_id, i64 device_id, string content, string? endpoint_ticket);
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     string drain_inbound_text_messages_json();
 };
 // @feature(p2p) end

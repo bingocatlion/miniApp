@@ -14,8 +14,6 @@ import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.provider.Settings
 import android.text.InputType
 import android.util.Log
@@ -62,9 +60,12 @@ import co.mp.sdk.media.nativecompressor.MpNativeVideoCompressor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
@@ -395,6 +396,7 @@ class AndroidExampleActivity : AppCompatActivity() {
     private var p2pAuthManager: AuthManager? = null
     private var p2pMessagingClient: MessagingClient? = null
     private var p2pChatService: P2pChatService? = null
+    private val p2pChatMutex = Mutex()
     private var p2pMessageListener: MessageListener? = null
     private var p2pConnectionStateListener: ConnectionStateListener? = null
     private var p2pDiscoveryService: P2pDiscoveryService? = null
@@ -406,8 +408,7 @@ class AndroidExampleActivity : AppCompatActivity() {
     private val p2pDiscoveryUpdates = ArrayDeque<String>()
     private val p2pLanDiscoveredPeers = LinkedHashMap<String, JSONObject>()
     private val p2pConnectedPeerKeys = LinkedHashSet<String>()
-    private val p2pInboxPollHandler = Handler(Looper.getMainLooper())
-    private var p2pInboxPollRunnable: Runnable? = null
+    private var p2pInboxPollJob: Job? = null
     private var p2pLocalAppId = 0L
     private var p2pRecipientInput: EditText? = null
     private var p2pSelectedPeerKey: String? = null
@@ -542,7 +543,7 @@ class AndroidExampleActivity : AppCompatActivity() {
                     p2pLocalDevice.text.toString(),
                     p2pRecipient.text.toString(),
                 )
-                sdkScope.launch {
+                queueP2pChatAction {
                     startP2pGuidedFlow(
                         serverUrl = p2pServerUrl.text.toString(),
                         appIdText = p2pAppId.text.toString(),
@@ -558,7 +559,7 @@ class AndroidExampleActivity : AppCompatActivity() {
         }
         val p2pBuildButton = secondaryButton("Advanced: Start Transport").apply {
             setOnClickListener {
-                sdkScope.launch {
+                queueP2pChatAction {
                     buildP2pChatClient(
                         serverUrl = p2pServerUrl.text.toString(),
                         appIdText = p2pAppId.text.toString(),
@@ -571,22 +572,21 @@ class AndroidExampleActivity : AppCompatActivity() {
             }
         }
         val p2pConnectButton = secondaryButton("Advanced: Connect").apply {
-            setOnClickListener { connectP2pChat(p2pStatus) }
+            setOnClickListener { queueP2pChatAction { connectP2pChat(p2pStatus) } }
         }
         val p2pDisconnectButton = secondaryButton("Stop Chat").apply {
-            setOnClickListener { disconnectP2pChat(p2pStatus) }
+            setOnClickListener { queueP2pChatAction { disconnectP2pChat(p2pStatus) } }
         }
         val p2pSendButton = primaryButton("Send").apply {
             setOnClickListener {
-                sendP2pChatMessage(
-                    content = p2pMessage.text.toString(),
-                    status = p2pStatus,
-                    messages = p2pMessages,
-                )
+                val content = p2pMessage.text.toString()
+                queueP2pChatAction { sendP2pChatMessage(content, p2pStatus, p2pMessages) }
             }
         }
         val p2pRefreshInboxButton = secondaryButton("Inbox").apply {
-            setOnClickListener { refreshP2pAutoDiscoveryInbox(p2pStatus, p2pMessages) }
+            setOnClickListener {
+                queueP2pChatAction { refreshP2pAutoDiscoveryInbox(p2pStatus, p2pMessages) }
+            }
         }
         val p2pStartLanDiscoveryButton = secondaryButton("Restart Discovery").apply {
             setOnClickListener {
@@ -1339,26 +1339,36 @@ class AndroidExampleActivity : AppCompatActivity() {
             val action = if (connected) secondaryButton(buttonText) else primaryButton(buttonText)
             action.isEnabled = !selected
             action.setOnClickListener {
-                connectP2pDiscoveredPeer(peer, status)
-                renderP2pPeerList(peerList, status)
+                queueP2pChatAction {
+                    connectP2pDiscoveredPeer(peer, status)
+                    renderP2pPeerList(peerList, status)
+                }
             }
             peerList.addView(horizontalControls(peerInfo, action))
         }
     }
 
-    private fun connectP2pDiscoveredPeer(peer: JSONObject, status: TextView) {
+    /** Queues a chat action for the Activity's current transport. */
+    private fun queueP2pChatAction(action: suspend () -> Unit) {
+        sdkScope.launch { p2pChatMutex.withLock { action() } }
+    }
+
+    /** Registers the selected peer before enabling sends to it. */
+    private suspend fun connectP2pDiscoveredPeer(peer: JSONObject, status: TextView) {
         try {
             val p2p = p2pChatService ?: throw IllegalStateException("Tap Start Chat before connecting a node.")
             val key = p2pPeerKey(peer)
             if (!p2pConnectedPeerKeys.contains(key)) {
                 p2p.registerDiscoveryPeerJson(peer.toString())
                 p2pConnectedPeerKeys.add(key)
-                Log.i(TAG, "P2P peer connected key=$key peer=$peer")
+                Log.i(TAG, "P2P peer registered")
             }
             p2pSelectedPeerKey = key
             p2pRecipientInput?.setText(peer.getLong("account_id").toString())
             p2pSelectedPeerStatus?.text = "Selected node: ${p2pPeerLabel(peer)}"
             status.text = "Connected to ${p2pPeerLabel(peer)}. You can send a message now."
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (t: Throwable) {
             status.text = "Connect node failed: ${t.message}"
             Log.e(TAG, "Failed to connect P2P discovered peer", t)
@@ -1397,9 +1407,9 @@ class AndroidExampleActivity : AppCompatActivity() {
             if (isP2pAutoDiscoveryEndpoint(resolvedEndpoint)) {
                 val endpointId = createLocalP2pDemoEndpointId(appId, localAccountId, localDeviceId)
                 val p2p = P2pChatService(appId, localAccountId, localDeviceId, endpointId)
+                p2pChatService = p2p
                 p2p.start()
                 p2p.advertiseLocalPeer("demo-room-$appId")
-                p2pChatService = p2p
                 p2pLocalAppId = appId
                 p2pAutoDiscoveryMode = true
                 p2pRecentMessages.clear()
@@ -1463,8 +1473,10 @@ class AndroidExampleActivity : AppCompatActivity() {
             val source = if (isP2pAutoDiscoveryEndpoint(resolvedEndpoint)) "auto-discovery" else "manual-override"
             status.text = "P2P client ready: appId=$appId source=$source endpoint=$resolvedEndpoint"
         } catch (cancelled: CancellationException) {
+            closeP2pChatClient()
             throw cancelled
         } catch (t: Throwable) {
+            closeP2pChatClient()
             status.text = "P2P client build failed: ${t.message}"
             Log.e(TAG, "Failed to build P2P chat demo client", t)
         }
@@ -1543,19 +1555,15 @@ class AndroidExampleActivity : AppCompatActivity() {
         }
     }
 
-    private fun disconnectP2pChat(status: TextView) {
-        p2pMessagingClient?.disconnect()
-        stopP2pInboxAutoRefresh()
-        p2pChatService?.stop()
-        p2pAutoDiscoveryMode = false
-        p2pConnectedPeerKeys.clear()
-        p2pSelectedPeerKey = null
-        p2pSelectedPeerStatus?.text = "Selected node: none"
+    /** Waits for the local chat endpoint to stop before refreshing the UI. */
+    private suspend fun disconnectP2pChat(status: TextView) {
+        closeP2pChatClient()
         p2pPeerListContainer?.let { renderP2pPeerList(it, status) }
         status.text = "P2P disconnected"
     }
 
-    private fun sendP2pChatMessage(
+    /** Sends a message and displays the transport acknowledgement. */
+    private suspend fun sendP2pChatMessage(
         content: String,
         status: TextView,
         messages: TextView,
@@ -1594,20 +1602,26 @@ class AndroidExampleActivity : AppCompatActivity() {
             val messageId = client.sendMessageToPeer(peer, content)
             appendP2pMessage(messages, "me -> $recipientId: $content (#$messageId)")
             status.text = "P2P message sent: $messageId"
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (t: Throwable) {
             status.text = "P2P send failed: ${t.message}"
             Log.e(TAG, "Failed to send P2P chat message", t)
         }
     }
 
-    private fun refreshP2pAutoDiscoveryInbox(status: TextView, messages: TextView) {
+    /** Awaits one inbox batch for a manual refresh or a background poll. */
+    private suspend fun refreshP2pAutoDiscoveryInbox(
+        status: TextView,
+        messages: TextView,
+        automatic: Boolean = false,
+    ) {
         try {
             val p2p = p2pChatService ?: throw IllegalStateException("Build P2P auto-discovery service first")
             val inboundJson = p2p.drainInboundTextMessagesJson()
             val inbound = org.json.JSONArray(inboundJson)
             if (inbound.length() == 0) {
-                status.text = "P2P inbox empty: backend=not used"
-                Log.i(TAG, "P2P inbox refresh: empty")
+                if (!automatic) status.text = "P2P inbox empty: backend=not used"
                 return
             }
             for (index in 0 until inbound.length()) {
@@ -1617,49 +1631,39 @@ class AndroidExampleActivity : AppCompatActivity() {
                     "${message.getLong("sender_account_id")} -> me: ${message.getString("content")} (#${message.getString("trace_id")})",
                 )
             }
-            status.text = "P2P inbox refreshed: ${inbound.length()} message(s), backend=not used"
-            Log.i(TAG, "P2P inbox refreshed count=${inbound.length()} payload=$inboundJson")
+            status.text = if (automatic) {
+                "Received ${inbound.length()} P2P message(s)"
+            } else {
+                "P2P inbox refreshed: ${inbound.length()} message(s), backend=not used"
+            }
+            Log.i(TAG, "P2P inbox refreshed count=${inbound.length()}")
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (t: Throwable) {
-            status.text = "P2P inbox refresh failed: ${t.message}"
+            if (!automatic) status.text = "P2P inbox refresh failed: ${t.message}"
             Log.e(TAG, "Failed to refresh P2P auto-discovery inbox", t)
         }
     }
 
+    /** Starts one coroutine for inbox polling until the chat transport is closed. */
     private fun startP2pInboxAutoRefresh(status: TextView, messages: TextView) {
         stopP2pInboxAutoRefresh()
-        val runnable = object : Runnable {
-            override fun run() {
-                try {
-                    val p2p = p2pChatService
-                    if (p2pAutoDiscoveryMode && p2p != null) {
-                        val inboundJson = p2p.drainInboundTextMessagesJson()
-                        val inbound = JSONArray(inboundJson)
-                        if (inbound.length() > 0) {
-                            for (index in 0 until inbound.length()) {
-                                val message = inbound.getJSONObject(index)
-                                appendP2pMessage(
-                                    messages,
-                                    "${message.getLong("sender_account_id")} -> me: ${message.getString("content")} (#${message.getString("trace_id")})",
-                                )
-                            }
-                            status.text = "Received ${inbound.length()} P2P message(s)"
-                            Log.i(TAG, "P2P inbox auto-refresh received count=${inbound.length()} payload=$inboundJson")
-                        }
+        p2pInboxPollJob = sdkScope.launch {
+            while (isActive) {
+                delay(1_000L)
+                p2pChatMutex.withLock {
+                    if (p2pAutoDiscoveryMode && p2pChatService != null) {
+                        refreshP2pAutoDiscoveryInbox(status, messages, automatic = true)
                     }
-                } catch (t: Throwable) {
-                    Log.e(TAG, "P2P inbox auto-refresh failed", t)
-                } finally {
-                    p2pInboxPollRunnable?.let { p2pInboxPollHandler.postDelayed(it, 1_000L) }
                 }
             }
         }
-        p2pInboxPollRunnable = runnable
-        p2pInboxPollHandler.postDelayed(runnable, 1_000L)
     }
 
+    /** Cancels the Activity's current inbox polling coroutine. */
     private fun stopP2pInboxAutoRefresh() {
-        p2pInboxPollRunnable?.let { p2pInboxPollHandler.removeCallbacks(it) }
-        p2pInboxPollRunnable = null
+        p2pInboxPollJob?.cancel()
+        p2pInboxPollJob = null
     }
 
     private fun appendP2pMessage(messages: TextView, line: String) {
@@ -1853,20 +1857,34 @@ class AndroidExampleActivity : AppCompatActivity() {
         }
     }
 
-    private fun closeP2pChatClient() {
-        try {
-            p2pMessagingClient?.disconnect()
-            p2pMessagingClient?.close()
-            p2pChatService?.stop()
-        } catch (_: Throwable) {
-            // Best effort cleanup in example app.
-        }
+    /** Closes the active chat transport even if the Activity scope was cancelled. */
+    private suspend fun closeP2pChatClient() {
+        stopP2pInboxAutoRefresh()
+        val client = p2pMessagingClient
+        val p2p = p2pChatService
         p2pMessagingClient = null
         p2pChatService = null
         p2pAutoDiscoveryMode = false
         p2pMessageListener = null
         p2pConnectionStateListener = null
         p2pAuthManager = null
+        p2pConnectedPeerKeys.clear()
+        p2pSelectedPeerKey = null
+        p2pSelectedPeerStatus?.text = "Selected node: none"
+        withContext(NonCancellable) {
+            try {
+                client?.disconnect()
+            } finally {
+                client?.close()
+                try {
+                    p2p?.stop()
+                } catch (error: Exception) {
+                    Log.w(TAG, "P2P transport stop failed", error)
+                } finally {
+                    p2p?.close()
+                }
+            }
+        }
     }
 
     private fun showGeneratedVideoPreview(status: TextView, label: String, outputFile: File) {
@@ -2402,6 +2420,7 @@ class AndroidExampleActivity : AppCompatActivity() {
         sdkClient = null
         CoroutineScope(Dispatchers.Main.immediate).launch {
             p2pDiscoveryMutex.withLock { closeP2pDiscoveryService() }
+            p2pChatMutex.withLock { closeP2pChatClient() }
             if (client != null) {
                 try {
                     client.shutdown()
@@ -2427,8 +2446,6 @@ class AndroidExampleActivity : AppCompatActivity() {
         generatedVideoPreviewContainer = null
         try {
             nativeVideoCompressionHandle?.cancel()
-            stopP2pInboxAutoRefresh()
-            closeP2pChatClient()
             mediaDemoFileManager?.close()
             mediaDemoFileClient?.close()
             mediaDemoAuthManager?.close()

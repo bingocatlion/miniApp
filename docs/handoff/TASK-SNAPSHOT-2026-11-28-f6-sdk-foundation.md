@@ -814,3 +814,8 @@
 
 - 发现启停、设备列表及事件提取使用异步入口。Swift 与 Kotlin 示例串行执行界面操作，关闭时回收发现句柄。测试从外部 Tokio 执行器验证并发提取只交付一次，以及停止幂等。
 - 原生 IM/P2P 绑定通过 174 项。iOS Simulator SDK 与示例、Android SDK、示例及设备测试源通过编译。F6 3.4 继续跟踪 P2P 聊天、旧版消息和 Dart C ABI。总体进度 24/73。 [回归记录](../bugfix/BugFix-20261129-uniffi-async-p2p-discovery.md)
+
+## 2026-11-29 · F6 3.4 P2P 聊天
+
+- 聊天启停、设备登记、发送及读取改为异步。回归验证并发启停顺序、登记与发送回执、并发收件箱只提取一次。两端示例按序执行操作，Android 自动刷新随宿主协程释放。
+- 原生 IM/P2P 绑定通过 174 项，原生 Iroh 配置通过 5 项聊天契约，包含实际回环收发。iOS Simulator SDK 与示例、Android SDK、示例及设备测试源通过编译。F6 3.4 继续跟踪旧版消息和 Dart C ABI。总体进度 24/73。 [回归记录](../bugfix/BugFix-20261129-uniffi-async-p2p-chat.md)

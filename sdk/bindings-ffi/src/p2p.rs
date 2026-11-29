@@ -145,6 +145,7 @@ struct InboundTextMessage {
     created_at: i64,
 }
 
+#[derive(Clone)]
 enum P2pTransportHandle {
     Mock(MockP2pTransport),
     #[cfg(all(feature = "p2p-iroh", not(target_arch = "wasm32")))]
@@ -222,10 +223,13 @@ pub struct P2pChatService {
     endpoint_id: String,
     transport: P2pTransportHandle,
     service: Arc<P2pService>,
+    lifecycle: Arc<tokio::sync::Mutex<()>>,
+    inbound: Arc<tokio::sync::Mutex<Vec<P2pTransportEnvelope>>>,
 }
 
 impl P2pChatService {
     /// Returns the executor used by this peer service.
+    #[cfg(test)]
     pub(crate) fn executor(&self) -> &tokio::runtime::Handle {
         self.runtime.executor()
     }
@@ -259,6 +263,8 @@ impl P2pChatService {
             endpoint_id,
             transport,
             service,
+            lifecycle: Arc::default(),
+            inbound: Arc::default(),
         }
     }
 
@@ -273,16 +279,30 @@ impl P2pChatService {
     }
 
     /// Start the local P2P service.
-    pub fn start(&self) -> FfiResult<()> {
-        self.executor()
-            .block_on(self.service.start())
+    pub async fn start(&self) -> FfiResult<()> {
+        let lifecycle = self.lifecycle.clone().lock_owned().await;
+        let service = self.service.clone();
+        tracing::debug!("starting SDK P2P chat");
+        self.runtime
+            .run_local_to_completion(move || async move {
+                let _lifecycle = lifecycle;
+                service.start().await
+            })
+            .await?
             .map_err(map_core_error)
     }
 
     /// Stop the local P2P service.
-    pub fn stop(&self) -> FfiResult<()> {
-        self.executor()
-            .block_on(self.service.stop())
+    pub async fn stop(&self) -> FfiResult<()> {
+        let lifecycle = self.lifecycle.clone().lock_owned().await;
+        let service = self.service.clone();
+        tracing::debug!("stopping SDK P2P chat");
+        self.runtime
+            .run_local_to_completion(move || async move {
+                let _lifecycle = lifecycle;
+                service.stop().await
+            })
+            .await?
             .map_err(map_core_error)
     }
 
@@ -317,7 +337,7 @@ impl P2pChatService {
     }
 
     /// Register an explicit peer endpoint ticket for direct P2P sends.
-    pub fn register_peer_ticket(
+    pub async fn register_peer_ticket(
         &self,
         app_id: i64,
         account_id: i64,
@@ -343,13 +363,11 @@ impl P2pChatService {
             device_name: self.endpoint_id.clone(),
             platform: "native".to_string(),
         };
-        self.executor()
-            .block_on(self.transport.register_peer(peer))
-            .map_err(map_core_error)
+        self.register_transport_peer(peer).await
     }
 
     /// Register one peer snapshot emitted by P2pDiscoveryService.discovered_peers_json().
-    pub fn register_discovery_peer_json(&self, peer_json: String) -> FfiResult<()> {
+    pub async fn register_discovery_peer_json(&self, peer_json: String) -> FfiResult<()> {
         let peer: DiscoveryPeerInput =
             serde_json::from_str(&peer_json).map_err(|_| crate::error::SdkError::InvalidInput)?;
         if peer.app_id != self.app_id
@@ -382,8 +400,16 @@ impl P2pChatService {
                 peer.platform
             },
         };
-        self.executor()
-            .block_on(self.transport.register_peer(device_peer))
+        self.register_transport_peer(device_peer).await
+    }
+
+    /// Applies an accepted peer registration on this chat instance.
+    async fn register_transport_peer(&self, peer: P2pDevicePeer) -> FfiResult<()> {
+        let transport = self.transport.clone();
+        tracing::debug!("registering SDK P2P peer");
+        self.runtime
+            .run_local_to_completion(move || async move { transport.register_peer(peer).await })
+            .await?
             .map_err(map_core_error)
     }
 
@@ -413,7 +439,7 @@ impl P2pChatService {
     }
 
     /// Send one text message to a registered or explicitly described peer.
-    pub fn send_text_to_peer(
+    pub async fn send_text_to_peer(
         &self,
         account_id: i64,
         device_id: i64,
@@ -453,18 +479,31 @@ impl P2pChatService {
             created_at: now_ms() as i64,
             ttl_seconds: DEFAULT_TTL_SECONDS,
         };
-        self.executor()
-            .block_on(self.transport.send_envelope(&peer, envelope))
+        let transport = self.transport.clone();
+        tracing::debug!("sending SDK P2P text");
+        self.runtime
+            .run_local_to_completion(move || async move {
+                transport.send_envelope(&peer, envelope).await
+            })
+            .await?
             .map(P2pDeliveryAck::from)
             .map_err(map_core_error)
     }
 
     /// Drain inbound text messages accepted by this local P2P endpoint as JSON.
-    pub fn drain_inbound_text_messages_json(&self) -> FfiResult<String> {
-        let envelopes = self
-            .executor()
-            .block_on(self.transport.drain_inbound_envelopes())
+    pub async fn drain_inbound_text_messages_json(&self) -> FfiResult<String> {
+        let mut inbound = self.inbound.clone().lock_owned().await;
+        let transport = self.transport.clone();
+        let mut inbound = self
+            .runtime
+            .run_local_to_completion(move || async move {
+                inbound.extend(transport.drain_inbound_envelopes().await?);
+                Ok::<_, mp_sdk_core::errors::SdkError>(inbound)
+            })
+            .await?
             .map_err(map_core_error)?;
+        let envelopes = std::mem::take(&mut *inbound);
+        tracing::debug!(envelopes = envelopes.len(), "drained SDK P2P text inbox");
         let mut messages = Vec::new();
         for envelope in envelopes {
             if envelope.payload_type != TEXT_PAYLOAD_TYPE {

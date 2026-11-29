@@ -272,7 +272,7 @@ struct MessagingSection: View {
                 }
 
                 Button("Start Auto Discovery") {
-                    Task { await viewModel.rebuildP2pMessagingClient() }
+                    viewModel.rebuildP2pMessagingClient()
                 }
                 .buttonStyle(.bordered)
             }
@@ -289,7 +289,7 @@ struct MessagingSection: View {
                     if viewModel.isConnected {
                         viewModel.disconnect()
                     } else {
-                        Task { await viewModel.connect() }
+                        viewModel.connect()
                     }
                 }
                 .buttonStyle(.bordered)

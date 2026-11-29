@@ -12,6 +12,7 @@ class SDKViewModel: ObservableObject {
     private var fileManager: MpSdk.FileManager?
     private var messagingClient: MessagingClient?
     private var p2pChatService: P2pChatService?
+    private var p2pChatTask: Task<Void, Never>?
     private var p2pDiscoveryService: P2pDiscoveryService?
     private var lanDiscoveryTask: Task<Void, Never>?
     private var p2pAutoDiscoveryMode = false
@@ -533,7 +534,43 @@ class SDKViewModel: ObservableObject {
     
     // MARK: - Messaging Methods
 
-    func rebuildP2pMessagingClient() async {
+    /// Rebuilds the chat session after any queued action.
+    func rebuildP2pMessagingClient() {
+        enqueueP2pChat { await $0.rebuildP2pMessagingClientNow() }
+    }
+
+    /// Connects the configured chat session.
+    func connect() {
+        enqueueP2pChat { await $0.connectNow() }
+    }
+
+    /// Stops the active session and clears its connection state.
+    func disconnect() {
+        enqueueP2pChat { await $0.disconnectNow() }
+    }
+
+    /// Retains the submitted text and recipient while the chat worker is busy.
+    func sendMessage(content: String, recipient: String) {
+        enqueueP2pChat { await $0.sendMessageNow(content: content, recipient: recipient) }
+    }
+
+    /// Waits for the active session's next inbox batch.
+    func refreshP2pInbox() {
+        enqueueP2pChat { await $0.refreshP2pInboxNow() }
+    }
+
+    /// Preserves the order of chat actions across suspension points.
+    private func enqueueP2pChat(_ operation: @escaping @MainActor (SDKViewModel) async -> Void) {
+        let previous = p2pChatTask
+        p2pChatTask = Task { [weak self] in
+            await previous?.value
+            guard let self else { return }
+            await operation(self)
+        }
+    }
+
+    /// Replaces the current chat transport with one using the example's configuration.
+    private func rebuildP2pMessagingClientNow() async {
         let endpointOverride = p2pServerUrl.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let appId = Int64(p2pAppId.trimmingCharacters(in: .whitespacesAndNewlines)) else {
             statusMessage = "Invalid P2P app ID"
@@ -595,11 +632,19 @@ class SDKViewModel: ObservableObject {
 
         do {
             messagingClient?.disconnect()
+            try? await p2pChatService?.stop()
+            p2pChatService = nil
+            p2pAutoDiscoveryMode = false
             if endpoint == Self.p2pAutoDiscoveryEndpoint {
                 messagingClient = nil
                 let p2p = P2pChatService(appId: appId, accountId: localAccountId, deviceId: localDeviceId, endpointId: "ios-demo")
-                try p2p.start()
-                try p2p.advertiseLocalPeer(discoveryScope: "demo-room-\(appId)")
+                do {
+                    try await p2p.start()
+                    try p2p.advertiseLocalPeer(discoveryScope: "demo-room-\(appId)")
+                } catch {
+                    try? await p2p.stop()
+                    throw error
+                }
                 p2pChatService = p2p
                 p2pLocalAppId = appId
                 p2pAutoDiscoveryMode = true
@@ -620,7 +665,6 @@ class SDKViewModel: ObservableObject {
                 statusMessage = "P2P auth manager unavailable"
                 return
             }
-            p2pAutoDiscoveryMode = false
             let messagingClient = try MessagingClient(apiEndpoint: endpoint, authManager: authManager)
             messagingClient.setMessageListener(listener: messageListener)
             messagingClient.setConnectionStateListener(listener: connectionListener)
@@ -633,9 +677,10 @@ class SDKViewModel: ObservableObject {
         }
     }
 
-    func connect() async {
+    /// Starts the chat connection using the selected transport.
+    private func connectNow() async {
         if messagingClient == nil && !p2pAutoDiscoveryMode {
-            await rebuildP2pMessagingClient()
+            await rebuildP2pMessagingClientNow()
         }
 
         if p2pAutoDiscoveryMode {
@@ -663,9 +708,10 @@ class SDKViewModel: ObservableObject {
         }
     }
 
-    func disconnect() {
+    /// Waits for the P2P chat endpoint to close before clearing its handle.
+    private func disconnectNow() async {
         messagingClient?.disconnect()
-        try? p2pChatService?.stop()
+        try? await p2pChatService?.stop()
         p2pChatService = nil
         p2pAutoDiscoveryMode = false
         isConnected = false
@@ -673,7 +719,8 @@ class SDKViewModel: ObservableObject {
         statusMessage = "Disconnected from P2P messaging service"
     }
 
-    func sendMessage(content: String, recipient: String) {
+    /// Resolves the recipient and waits for the transport acknowledgement.
+    private func sendMessageNow(content: String, recipient: String) async {
         guard let recipientId = Int64(recipient.trimmingCharacters(in: .whitespacesAndNewlines)),
               !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             statusMessage = "Invalid P2P recipient or message"
@@ -687,9 +734,6 @@ class SDKViewModel: ObservableObject {
                     return
                 }
                 let lanPeer = p2pLanDiscoveredPeersByAccount[recipientId]
-                if let lanPeer {
-                    try p2p.registerDiscoveryPeerJson(peerJson: try encodeJsonObject(lanPeer))
-                }
                 let peersJson: String
                 if let lanPeer {
                     peersJson = try encodeJsonArray([lanPeer])
@@ -705,8 +749,8 @@ class SDKViewModel: ObservableObject {
                     statusMessage = "No P2P peer discovered for recipient \(recipientId). Start LAN Discovery on both devices and refresh updates first."
                     return
                 }
-                try p2p.registerDiscoveryPeerJson(peerJson: try encodeJsonObject(peer))
-                let ack = try p2p.sendTextToPeer(accountId: recipientId, deviceId: deviceId, content: content, endpointTicket: endpointTicket)
+                try await p2p.registerDiscoveryPeerJson(peerJson: try encodeJsonObject(peer))
+                let ack = try await p2p.sendTextToPeer(accountId: recipientId, deviceId: deviceId, content: content, endpointTicket: endpointTicket)
                 statusMessage = "P2P message sent via \(lanPeer == nil ? "local registry" : "LAN discovery"): trace=\(ack.traceId) backend=not used"
                 return
             }
@@ -723,13 +767,14 @@ class SDKViewModel: ObservableObject {
     }
 
 
-    func refreshP2pInbox() {
+    /// Appends an awaited inbox batch to the displayed messages.
+    private func refreshP2pInboxNow() async {
         do {
             guard let p2p = p2pChatService else {
                 statusMessage = "P2P auto-discovery service unavailable"
                 return
             }
-            let inboundJson = try p2p.drainInboundTextMessagesJson()
+            let inboundJson = try await p2p.drainInboundTextMessagesJson()
             guard let data = inboundJson.data(using: .utf8),
                   let inbound = try JSONSerialization.jsonObject(with: data) as? [[String: Any]],
                   !inbound.isEmpty else {
@@ -1745,11 +1790,15 @@ class SDKViewModel: ObservableObject {
     
     deinit {
         nativeVideoCompressionHandle?.cancel()
+        let chatTask = p2pChatTask
+        let chat = p2pChatService
         let discoveryTask = lanDiscoveryTask
         let discovery = p2pDiscoveryService
         let update = appLifecycleUpdate
         let client = sdkClient
         Task {
+            await chatTask?.value
+            try? await chat?.stop()
             await discoveryTask?.value
             try? await discovery?.stop()
             await update?.value
