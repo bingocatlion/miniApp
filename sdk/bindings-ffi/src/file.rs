@@ -1008,10 +1008,27 @@ impl FileManager {
 
     /// Opens the file cache on the owning SDK runtime and returns a file manager.
     pub async fn create(file_client: Arc<FileClient>) -> FfiResult<Self> {
+        let app_id = file_client.app_id();
+        Self::create_for_app(file_client, app_id).await
+    }
+
+    /// Opens the manager with the app scope captured when the request was accepted.
+    pub(crate) async fn create_for_app(
+        file_client: Arc<FileClient>,
+        app_id: i64,
+    ) -> FfiResult<Self> {
         let inner_client = file_client.inner().as_ref().clone();
         let runtime = file_client.runtime.clone();
         let result = runtime
-            .run(async move { CoreFileManager::new(inner_client).await })
+            .run(async move {
+                CoreFileManager::new_with_storage_options_and_app_id(
+                    inner_client,
+                    None,
+                    None,
+                    app_id,
+                )
+                .await
+            })
             .await?;
         Ok(Self::from_core(convert_result(result)?, runtime))
     }

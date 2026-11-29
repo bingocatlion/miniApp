@@ -418,6 +418,8 @@ F6 3.4 的认证操作通过 `mp_sdk_ffi_auth_manager_*_async` 提交到实例�
 
 `FileClient` 的直接上传、下载和取消在认证实例的执行器提交。Dart 上传的数据在提交时复制，下载数据通过二进制完成回调返回。释放 Dart 句柄后，原生任务持有必要的文件和认证实例直到返回结果。
 
+`FileManager(fileClient)` 提交缓存初始化，文件方法在首次调用时等待初始化完成。调用者可等待 `ready` 单独检查结果，访问原生指针前也应等待 `ready`。文件客户端与文件管理器各自持有原生句柄，可以独立释放。管理器使用初始化提交时的 appId 访问缓存和发起请求。
+
 ## 8. PlatformMediaProcessor 原生实现
 
 接口不变（`probe_capabilities_json` / `process_video_upload_json` / `cancel_media_task`），请求 JSON 即 `MediaTaskRequest`（[搬: media/types.rs]）：`{op, input:{kind:"local_file", local_path}, output:{container, width, height, bitrate_kbps}, options:{quality}}`；返回 `{task_id, status, output_path, width, height, duration_ms, size}`。进度通过 SDK 传入的 `task_id` 用 `ProgressListener` 回报。

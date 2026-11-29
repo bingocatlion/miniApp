@@ -78,6 +78,11 @@ typedef BytesResultCallbackNative = ffi.Void Function(
 typedef BytesResultCallbackPointer
     = ffi.Pointer<ffi.NativeFunction<BytesResultCallbackNative>>;
 
+typedef HandleResultCallbackNative = ffi.Void Function(
+    ffi.Int32, ffi.Pointer<ffi.Void>, ffi.Pointer<ffi.Char>);
+typedef HandleResultCallbackPointer
+    = ffi.Pointer<ffi.NativeFunction<HandleResultCallbackNative>>;
+
 final class FileClient extends ffi.Opaque {}
 
 typedef DartUpdateCallbackNative = ffi.Void Function(
@@ -624,11 +629,11 @@ class MpSdkBindings {
             ffi.Pointer<ffi.Pointer<ffi.Char>>,
           )>('mp_sdk_ffi_file_client_drain_file_runtime_diagnostics_json');
 
-  late final mp_sdk_ffi_file_manager_new = _library.lookupFunction<
-      ffi.Pointer<FileManager> Function(ffi.Pointer<FileClient>),
-      ffi.Pointer<FileManager> Function(
-        ffi.Pointer<FileClient>,
-      )>('mp_sdk_ffi_file_manager_new');
+  late final mp_sdk_ffi_file_manager_new_async = _library.lookupFunction<
+      ffi.Int32 Function(ffi.Pointer<FileClient>, HandleResultCallbackPointer),
+      int Function(ffi.Pointer<FileClient>, HandleResultCallbackPointer)>(
+    'mp_sdk_ffi_file_manager_new_async',
+  );
 
   late final mp_sdk_ffi_file_manager_free = _library.lookupFunction<
       ffi.Void Function(ffi.Pointer<FileManager>),

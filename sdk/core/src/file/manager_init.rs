@@ -337,13 +337,14 @@ impl FileManager {
 
     /// Create a file manager with explicit app_id scope for cache namespace isolation.
     pub async fn new_with_storage_options_and_app_id(
-        file_client: FileClient,
+        mut file_client: FileClient,
         _storage_path: Option<String>,
         _storage_backend: Option<crate::storage::StorageBackend>,
         app_id: i64,
     ) -> SdkResult<Self> {
         let normalized_app_id = app_id.max(0);
-        file_client.set_app_id(normalized_app_id);
+        // Keep requests on the same app as the cache even if a caller reconfigures a clone.
+        file_client.app_id = Arc::new(AtomicI64::new(normalized_app_id));
         #[cfg(not(target_arch = "wasm32"))]
         let cache_index_backend = match _storage_backend.as_ref() {
             Some(crate::storage::StorageBackend::Memory) => NativeCacheIndexBackend::Memory,

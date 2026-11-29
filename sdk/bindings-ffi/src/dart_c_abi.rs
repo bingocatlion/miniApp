@@ -1202,6 +1202,10 @@ type StringResultCallback = unsafe extern "C" fn(code: i32, payload: *mut c_char
 type BytesResultCallback =
     unsafe extern "C" fn(code: i32, bytes: *mut u8, len: usize, error: *mut c_char);
 
+/// Transfers an opaque native handle or an owned error string to the caller.
+type HandleResultCallback =
+    unsafe extern "C" fn(code: i32, handle: *mut c_void, error: *mut c_char);
+
 /// Allocates an owned C string for a callback payload.
 fn into_c_string(text: Option<String>) -> *mut c_char {
     text.and_then(|text| CString::new(text).ok())
@@ -1252,6 +1256,32 @@ fn spawn_bytes_action(
         };
         // The SDK caller frees the transferred bytes or error after reading it.
         unsafe { callback(code, bytes, len, error) };
+    });
+}
+
+/// Runs native initialization and transfers the resulting boxed SDK handle.
+fn spawn_handle_action<T>(
+    executor: &tokio::runtime::Handle,
+    callback: HandleResultCallback,
+    operation: impl Future<Output = FfiResult<T>> + Send + 'static,
+) where
+    T: Send + Sync + 'static,
+{
+    executor.spawn(async move {
+        let (result, detail) = capture_async_result(operation).await;
+        let (code, handle, error) = match result {
+            Ok(value) => (
+                SDK_ERROR_NONE,
+                Box::into_raw(Box::new(Arc::new(value))).cast(),
+                ptr::null_mut(),
+            ),
+            Err(error) => {
+                let (code, detail) = async_error_payload(error, detail);
+                (code, ptr::null_mut(), detail)
+            }
+        };
+        // A successful callback owns the handle and uses its corresponding free function.
+        unsafe { callback(code, handle, error) };
     });
 }
 
@@ -2223,22 +2253,22 @@ fn write_bytes(bytes: Vec<u8>, result: *mut *mut u8, result_len: *mut usize) -> 
     }
 }
 
+/// Opens the cache with a retained file client and returns an independent manager handle.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_file_manager_new(
+pub unsafe extern "C" fn mp_sdk_ffi_file_manager_new_async(
     file_client: *mut FileClient,
-) -> *mut FileManager {
-    let client = match file_client_arc(file_client) {
-        Ok(value) => Arc::clone(value),
-        Err(_) => return ptr::null_mut(),
+    callback: Option<HandleResultCallback>,
+) -> i32 {
+    clear_last_error();
+    let (Ok(client), Some(callback)) = (file_client_arc(file_client), callback) else {
+        return SDK_ERROR_INVALID_INPUT;
     };
-
-    match futures::executor::block_on(FileManager::create(client)) {
-        Ok(manager) => {
-            let _ = Box::from_raw(file_client as *mut Arc<FileClient>);
-            Box::into_raw(Box::new(Arc::new(manager))) as *mut FileManager
-        }
-        Err(_) => ptr::null_mut(),
-    }
+    spawn_handle_action(
+        client.executor(),
+        callback,
+        FileManager::create_for_app(client.clone(), client.app_id()),
+    );
+    SDK_ERROR_NONE
 }
 
 #[no_mangle]

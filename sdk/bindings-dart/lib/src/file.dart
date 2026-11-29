@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:ffi' as ffi;
 import 'dart:typed_data';
@@ -481,7 +482,6 @@ class FileClient {
   ffi.Pointer<ffi_bindings.FileClient>? _nativePtr;
   late final ffi_bindings.MpSdkBindings _bindings;
   bool _disposed = false;
-  bool _transferredToManager = false;
 
   ffi.Pointer<ffi_bindings.FileClient> get nativePtr {
     _checkDisposed();
@@ -490,11 +490,6 @@ class FileClient {
       throw InternalError('FileClient native pointer is not initialized');
     }
     return ptr;
-  }
-
-  void markTransferredToManager() {
-    _transferredToManager = true;
-    _nativePtr = null;
   }
 
   void _initializeNative() {
@@ -640,9 +635,7 @@ class FileClient {
     if (_disposed) {
       return;
     }
-    if (!_transferredToManager &&
-        _nativePtr != null &&
-        _nativePtr != ffi.nullptr) {
+    if (_nativePtr != null && _nativePtr != ffi.nullptr) {
       _bindings.mp_sdk_ffi_file_client_free(_nativePtr!);
     }
     _nativePtr = null;
@@ -652,23 +645,47 @@ class FileClient {
 
 /// High-level file manager with transfer queues and cache helpers.
 class FileManager {
+  /// Starts opening the native file cache.
   FileManager(this.fileClient) {
     _bindings = ffi_bindings.MpSdkBindings(LibraryLoader.library);
-    _initializeNative();
+    _initialization = _initializeNative();
+    // Each file operation observes the initialization result when it needs it.
+    unawaited(_initialization.then<void>(
+      (_) {},
+      onError: (Object _, StackTrace __) {},
+    ));
   }
 
   final FileClient fileClient;
   ffi.Pointer<ffi_bindings.FileManager>? _nativePtr;
   late final ffi_bindings.MpSdkBindings _bindings;
+  late final Future<void> _initialization;
   bool _disposed = false;
 
-  void _initializeNative() {
+  /// Waits for the cache and transfer manager to open on the native executor.
+  Future<void> get ready async {
+    _checkDisposed();
+    await _initialization;
+  }
+
+  /// Installs or releases the handle returned by asynchronous initialization.
+  Future<void> _initializeNative() async {
     final fileClientPtr = fileClient.nativePtr;
-    _nativePtr = _bindings.mp_sdk_ffi_file_manager_new(fileClientPtr);
-    if (_nativePtr == ffi.nullptr) {
+    final handle = await awaitNativeHandle(
+      _bindings,
+      (callback) =>
+          _bindings.mp_sdk_ffi_file_manager_new_async(fileClientPtr, callback),
+      _checkError,
+    );
+    if (handle == ffi.nullptr) {
       throw InternalError('Failed to create native FileManager');
     }
-    fileClient.markTransferredToManager();
+    final manager = handle.cast<ffi_bindings.FileManager>();
+    if (_disposed) {
+      _bindings.mp_sdk_ffi_file_manager_free(manager);
+    } else {
+      _nativePtr = manager;
+    }
   }
 
   ffi.Pointer<ffi_bindings.FileManager> get nativePtr {
@@ -686,8 +703,8 @@ class FileManager {
     }
   }
 
-  void _checkError(int errorCode) {
-    _checkFileError(errorCode, 'file management');
+  void _checkError(int errorCode, [String? detail]) {
+    _checkFileError(errorCode, 'file management', detail);
   }
 
   Future<String> uploadLargeFile(
@@ -702,6 +719,7 @@ class FileManager {
     dataPtr.asTypedList(fileData.length).setAll(0, fileData);
 
     try {
+      if (_nativePtr == null) await ready;
       final result = _bindings.mp_sdk_ffi_file_manager_upload_large_file(
         nativePtr,
         dataPtr,
@@ -751,10 +769,11 @@ class FileManager {
     );
   }
 
-  List<FileRuntimeDiagnostic> drainFileRuntimeDiagnostics() {
+  Future<List<FileRuntimeDiagnostic>> drainFileRuntimeDiagnostics() async {
     _checkDisposed();
     final resultPtr = malloc<ffi.Pointer<ffi.Char>>();
     try {
+      if (_nativePtr == null) await ready;
       final result = _bindings
           .mp_sdk_ffi_file_manager_drain_file_runtime_diagnostics_json(
         nativePtr,
@@ -781,6 +800,7 @@ class FileManager {
     final resultLenPtr = malloc<ffi.Size>();
 
     try {
+      if (_nativePtr == null) await ready;
       final result = _bindings.mp_sdk_ffi_file_manager_download_file(
         nativePtr,
         fileIdPtr.cast(),
@@ -818,6 +838,7 @@ class FileManager {
     dataPtr.asTypedList(fileData.length).setAll(0, fileData);
 
     try {
+      if (_nativePtr == null) await ready;
       final result =
           _bindings.mp_sdk_ffi_file_manager_enqueue_upload_file_json(
         nativePtr,
@@ -848,6 +869,7 @@ class FileManager {
     dataPtr.asTypedList(fileData.length).setAll(0, fileData);
 
     try {
+      if (_nativePtr == null) await ready;
       final result = _bindings
           .mp_sdk_ffi_file_manager_prepare_local_file_from_bytes_json(
         nativePtr,
@@ -896,6 +918,7 @@ class FileManager {
     dataPtr.asTypedList(fileData.length).setAll(0, fileData);
 
     try {
+      if (_nativePtr == null) await ready;
       final result = _bindings
           .mp_sdk_ffi_file_manager_prepare_and_upload_file_from_bytes_json(
         nativePtr,
@@ -927,6 +950,7 @@ class FileManager {
     final resultPtr = malloc<ffi.Pointer<ffi.Char>>();
 
     try {
+      if (_nativePtr == null) await ready;
       final result =
           _bindings.mp_sdk_ffi_file_manager_enqueue_download_file_json(
         nativePtr,
@@ -951,6 +975,7 @@ class FileManager {
     final resultPtr = malloc<ffi.Pointer<ffi.Char>>();
 
     try {
+      if (_nativePtr == null) await ready;
       final result = _bindings
           .mp_sdk_ffi_file_manager_enqueue_download_file_to_path_json(
         nativePtr,
@@ -993,21 +1018,25 @@ class FileManager {
       );
 
   Future<void> pauseAllUploads() async {
+    if (_nativePtr == null) await ready;
     _checkError(
         _bindings.mp_sdk_ffi_file_manager_pause_all_uploads(nativePtr));
   }
 
   Future<void> resumeAllUploads() async {
+    if (_nativePtr == null) await ready;
     _checkError(
         _bindings.mp_sdk_ffi_file_manager_resume_all_uploads(nativePtr));
   }
 
   Future<void> pauseAllDownloads() async {
+    if (_nativePtr == null) await ready;
     _checkError(
         _bindings.mp_sdk_ffi_file_manager_pause_all_downloads(nativePtr));
   }
 
   Future<void> resumeAllDownloads() async {
+    if (_nativePtr == null) await ready;
     _checkError(
         _bindings.mp_sdk_ffi_file_manager_resume_all_downloads(nativePtr));
   }
@@ -1017,6 +1046,7 @@ class FileManager {
     final taskIdPtr = taskId.toNativeUtf8();
     final resultPtr = malloc<ffi.Pointer<ffi.Char>>();
     try {
+      if (_nativePtr == null) await ready;
       final result =
           _bindings.mp_sdk_ffi_file_manager_get_transfer_task_json(
         nativePtr,
@@ -1038,6 +1068,7 @@ class FileManager {
     _checkDisposed();
     final resultPtr = malloc<ffi.Pointer<ffi.Char>>();
     try {
+      if (_nativePtr == null) await ready;
       final result =
           _bindings.mp_sdk_ffi_file_manager_list_transfer_tasks_json(
         nativePtr,
@@ -1085,6 +1116,7 @@ class FileManager {
         : transferTaskId.toNativeUtf8().cast<ffi.Char>();
     final resultPtr = malloc<ffi.Pointer<ffi.Char>>();
     try {
+      if (_nativePtr == null) await ready;
       final result =
           _bindings.mp_sdk_ffi_file_manager_record_file_send_json(
         nativePtr,
@@ -1126,6 +1158,7 @@ class FileManager {
         status == null ? ffi.nullptr : status.toNativeUtf8().cast<ffi.Char>();
     final resultPtr = malloc<ffi.Pointer<ffi.Char>>();
     try {
+      if (_nativePtr == null) await ready;
       final result =
           _bindings.mp_sdk_ffi_file_manager_list_file_send_records_json(
         nativePtr,
@@ -1161,6 +1194,7 @@ class FileManager {
     final fileIdPtr = fileId.toNativeUtf8();
     final countPtr = malloc<ffi.Uint64>();
     try {
+      if (_nativePtr == null) await ready;
       final result = _bindings
           .mp_sdk_ffi_file_manager_remove_file_send_records_for_file(
         nativePtr,
@@ -1176,6 +1210,7 @@ class FileManager {
   }
 
   Future<void> setUploadConcurrency(int limit) async {
+    if (_nativePtr == null) await ready;
     if (limit <= 0) {
       throw InvalidInputError('Upload concurrency must be positive');
     }
@@ -1186,6 +1221,7 @@ class FileManager {
   }
 
   Future<void> setDownloadConcurrency(int limit) async {
+    if (_nativePtr == null) await ready;
     if (limit <= 0) {
       throw InvalidInputError('Download concurrency must be positive');
     }
@@ -1196,11 +1232,13 @@ class FileManager {
   }
 
   Future<void> clearCache() async {
+    if (_nativePtr == null) await ready;
     _checkDisposed();
     _bindings.mp_sdk_ffi_file_manager_clear_cache(nativePtr);
   }
 
   Future<int> getCacheSize() async {
+    if (_nativePtr == null) await ready;
     _checkDisposed();
     return _bindings.mp_sdk_ffi_file_manager_get_cache_size(nativePtr);
   }
@@ -1209,6 +1247,7 @@ class FileManager {
     _checkDisposed();
     final resultPtr = malloc<ffi.Pointer<ffi.Char>>();
     try {
+      if (_nativePtr == null) await ready;
       final result = _bindings.mp_sdk_ffi_file_manager_ffmpeg_probe_json(
         nativePtr,
         resultPtr,
@@ -1224,6 +1263,7 @@ class FileManager {
     _checkDisposed();
     final resultPtr = malloc<ffi.Pointer<ffi.Char>>();
     try {
+      if (_nativePtr == null) await ready;
       final result = _bindings
           .mp_sdk_ffi_file_manager_media_composition_capabilities_json(
         nativePtr,
@@ -1281,6 +1321,7 @@ class FileManager {
     final optionsPtr = options.toJsonString().toNativeUtf8();
     final resultPtr = malloc<ffi.Pointer<ffi.Char>>();
     try {
+      if (_nativePtr == null) await ready;
       final result = _bindings
           .mp_sdk_ffi_file_manager_get_or_download_cached_variant_json(
         nativePtr,
@@ -1342,6 +1383,7 @@ class FileManager {
     final optionsPtr = _nullableStringToNative(optionsJson);
     final resultPtr = malloc<ffi.Pointer<ffi.Char>>();
     try {
+      if (_nativePtr == null) await ready;
       final result = _bindings
           .mp_sdk_ffi_file_manager_prepare_and_upload_video_with_cover_json(
         nativePtr,
@@ -1372,6 +1414,7 @@ class FileManager {
     final optionsPtr = _nullableStringToNative(optionsJson);
     final resultPtr = malloc<ffi.Pointer<ffi.Char>>();
     try {
+      if (_nativePtr == null) await ready;
       final result = _bindings
           .mp_sdk_ffi_file_manager_prepare_and_upload_video_extracting_cover_json(
         nativePtr,
@@ -1398,6 +1441,7 @@ class FileManager {
     final fileIdPtr = fileId.toNativeUtf8();
     final variantPtr = variant.toJsonString().toNativeUtf8();
     try {
+      if (_nativePtr == null) await ready;
       _checkError(
         _bindings.mp_sdk_ffi_file_manager_remove_cached_variant_json(
           nativePtr,
@@ -1420,6 +1464,7 @@ class FileManager {
     _checkDisposed();
     final resultPtr = malloc<ffi.Pointer<ffi.Char>>();
     try {
+      if (_nativePtr == null) await ready;
       final result =
           _bindings.mp_sdk_ffi_file_manager_reconcile_cache_index_json(
         nativePtr,
@@ -1449,6 +1494,7 @@ class FileManager {
     final fileIdPtr = fileId.toNativeUtf8();
     final resultPtr = malloc<ffi.Pointer<ffi.Char>>();
     try {
+      if (_nativePtr == null) await ready;
       final result = _bindings
           .mp_sdk_ffi_file_manager_decode_cached_webm_frame_sequence_json(
         nativePtr,
@@ -1496,6 +1542,7 @@ class FileManager {
         : status.name.toNativeUtf8().cast<ffi.Char>();
     final resultPtr = malloc<ffi.Pointer<ffi.Char>>();
     try {
+      if (_nativePtr == null) await ready;
       final result =
           _bindings.mp_sdk_ffi_file_manager_list_media_tasks_json(
         nativePtr,
@@ -1533,6 +1580,7 @@ class FileManager {
     _checkDisposed();
     final taskIdPtr = taskId.toNativeUtf8();
     try {
+      if (_nativePtr == null) await ready;
       _checkError(command(nativePtr, taskIdPtr.cast()));
     } finally {
       malloc.free(taskIdPtr);
@@ -1565,6 +1613,7 @@ class FileManager {
     final inputPtr = input.toNativeUtf8();
     final resultPtr = malloc<ffi.Pointer<ffi.Char>>();
     try {
+      if (_nativePtr == null) await ready;
       _checkError(command(nativePtr, inputPtr.cast(), resultPtr));
       return _readCString(resultPtr.value);
     } finally {
@@ -1591,6 +1640,7 @@ class FileManager {
         : payloadJson.toNativeUtf8().cast<ffi.Char>();
     final resultPtr = malloc<ffi.Pointer<ffi.Char>>();
     try {
+      if (_nativePtr == null) await ready;
       _checkError(command(nativePtr, fileIdPtr.cast(), payloadPtr, resultPtr));
       return _readCString(resultPtr.value);
     } finally {
@@ -1621,15 +1671,15 @@ class FileManager {
     }
   }
 
+  /// Releases the manager even if native initialization is still in progress.
   void dispose() {
-    if (_disposed) {
-      return;
-    }
-    if (_nativePtr != null && _nativePtr != ffi.nullptr) {
-      _bindings.mp_sdk_ffi_file_manager_free(_nativePtr!);
-    }
-    _nativePtr = null;
+    if (_disposed) return;
     _disposed = true;
+    final ptr = _nativePtr;
+    if (ptr != null) {
+      _bindings.mp_sdk_ffi_file_manager_free(ptr);
+      _nativePtr = null;
+    }
   }
 }
 

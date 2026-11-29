@@ -33,6 +33,28 @@ use std::sync::{
 #[cfg(not(target_arch = "wasm32"))]
 use tempfile::tempdir;
 
+/// Updating a shared direct client does not change the manager's cache and request scope.
+#[tokio::test]
+async fn should_pin_file_manager_request_app_id() {
+    let endpoint = "http://127.0.0.1:1".to_string();
+    let auth = AuthManager::from_endpoint(endpoint.clone()).unwrap();
+    let file_client = FileClient::from_endpoint(endpoint, auth).unwrap();
+    file_client.set_app_id(19);
+    let manager = FileManager::new_with_storage_options_and_app_id(
+        file_client.clone(),
+        None,
+        Some(crate::storage::StorageBackend::Memory),
+        19,
+    )
+    .await
+    .unwrap();
+
+    file_client.set_app_id(23);
+
+    assert_eq!(file_client.app_id(), 23);
+    assert_eq!(manager.file_client.app_id(), 19);
+}
+
 /// Concurrent resource snapshot writes keep both IDs reachable after reopening SQLite.
 #[cfg(not(target_arch = "wasm32"))]
 #[tokio::test]

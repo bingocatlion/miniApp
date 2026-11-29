@@ -67,6 +67,8 @@ typedef enum {
 typedef void (*MpSdkStringResultCallback)(int32_t code, char* payload);
 // Free non-null bytes with mp_sdk_ffi_free_bytes and detail with mp_sdk_ffi_free_string.
 typedef void (*MpSdkBytesResultCallback)(int32_t code, uint8_t* data, size_t data_len, char* detail);
+// A successful completion owns the new handle and uses its typed free function.
+typedef void (*MpSdkHandleResultCallback)(int32_t code, void* handle, char* detail);
 
 // Function declarations
 SdkClient* mp_sdk_ffi_create_client(SdkConfig config);
@@ -115,7 +117,7 @@ SdkError mp_sdk_ffi_auth_manager_is_authenticated_async(AuthManager* auth, MpSdk
 SdkError mp_sdk_ffi_auth_manager_refresh_token_async(AuthManager* auth, MpSdkStringResultCallback callback);
 
 // File Manager functions
-FileManager* mp_sdk_ffi_file_manager_new(FileClient* file_client);
+SdkError mp_sdk_ffi_file_manager_new_async(FileClient* file_client, MpSdkHandleResultCallback callback);
 void mp_sdk_ffi_file_manager_free(FileManager* manager);
 SdkError mp_sdk_ffi_file_manager_upload_large_file(FileManager* manager, const uint8_t* file_data, size_t data_len, const char* filename, char** result);
 SdkError mp_sdk_ffi_file_manager_download_file(FileManager* manager, const char* file_id, uint8_t** result, size_t* result_len);

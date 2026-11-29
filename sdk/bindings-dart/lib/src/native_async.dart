@@ -70,6 +70,36 @@ Future<Uint8List?> awaitNativeBytes(
   }
 }
 
+/// Awaits native initialization and takes ownership of the returned handle.
+Future<ffi.Pointer<ffi.Void>> awaitNativeHandle(
+  bindings.MpSdkBindings sdk,
+  int Function(bindings.HandleResultCallbackPointer) submit,
+  void Function(int, String?) checkError,
+) async {
+  final result = Completer<ffi.Pointer<ffi.Void>>();
+  final callback =
+      ffi.NativeCallable<bindings.HandleResultCallbackNative>.listener(
+    (int code, ffi.Pointer<ffi.Void> handle, ffi.Pointer<ffi.Char> err) {
+      try {
+        final detail =
+            err == ffi.nullptr ? null : err.cast<Utf8>().toDartString();
+        checkError(code, detail);
+        result.complete(handle);
+      } catch (error, trace) {
+        result.completeError(error, trace);
+      } finally {
+        if (err != ffi.nullptr) sdk.mp_sdk_ffi_free_string(err);
+      }
+    },
+  );
+  try {
+    checkError(submit(callback.nativeFunction), null);
+    return await result.future;
+  } finally {
+    callback.close();
+  }
+}
+
 /// Erases a temporary UTF-8 credential after the native bridge copies it.
 void freeNativeSecret(ffi.Pointer<Utf8> value) {
   if (value == ffi.nullptr) return;

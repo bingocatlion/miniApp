@@ -142,6 +142,15 @@ final fileId = await client.fileClient.uploadWithProgress(bytes, filename);
 final content = await client.fileClient.downloadWithProgress(fileId);
 ```
 
+File manager operations await native cache initialization when needed. Callers
+that want to observe startup separately can await `ready`.
+
+```dart
+final manager = client.fileManager;
+await manager.ready;
+final runningTransfers = await manager.listTransferTasks();
+```
+
 ### 3. Memory Management
 
 Automatic memory management with proper cleanup:
