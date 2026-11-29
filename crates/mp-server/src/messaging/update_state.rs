@@ -6,13 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use im_protocol::protocol::UkUpdate;
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct UpdateStateSnapshot {
-    pub pts: i64,
-    pub seq: i64,
-    pub qts: i64,
-    pub date: i64,
-}
+pub use mp_im::updates::types::UpdateStateSnapshot;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChannelStateSnapshot {

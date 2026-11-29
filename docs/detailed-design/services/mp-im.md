@@ -28,6 +28,7 @@ mp-im/                      # crate 整体 optional：mp-server 的 feature im =
   src/protocol/             [搬: messaging/{protocol_server.rs, protocol_server/, wire2_*.rs, session.rs, connection_*.rs}]
   src/routing/              [搬: messaging/{message_router.rs, ordering_deduplication.rs, offline_handler.rs, update_state.rs}]
   src/cluster/              [已搬: 节点注册、心跳、分片路由、故障转移]
+  src/updates/              [已搬: 领域类型、存储契约、计算、计数缓存与 Basu 总线]
   src/handlers/             [搬: messaging/{auth_handlers.rs, account_handlers.rs, chat_handlers.rs, message_ops_handlers*, updates_handlers.rs, device_token_handlers.rs}]
   src/push/                 [搬: updates/push、messaging/push_bridge.rs]
   src/p2p/mailbox/          [已搬: 邮箱类型、仓储接口、配额、内存实现及清理服务]
@@ -57,6 +58,8 @@ P0 搬迁第一刀：原 `crates/backend` 中 IM 代码只加 `#[cfg(feature = "
 `mp-im/server` 提供 P2P 对等端发现、通话生命周期、信令投递和证书授权接口。宿主通过 `P2pCallRelay` 接入在线连接。PostgreSQL 适配器继续调用宿主的证书服务，并在同一事务提交通话终态和离线邮箱记录。
 
 P2P RPC 处理器通过回调把原有方法元数据交给宿主网关注册表。宿主提供默认应用 ID 解析器与证书授权实现。平台连接的应用范围通过共享的 `routing::enforce_platform_app` 验证。
+
+Updates 编解码、差量和状态计算、计数缓存与 Basu 队列在 `mp-im` 内运行。PostgreSQL、ScyllaDB、Redis 队列及 NATS 适配器通过同一组存储和事件契约接入。宿主启用 `otel` 时会转发 Updates 计算层的追踪开关。
 
 ## 2b. 平台 IM 表（迁移 0102，仅 feature im）
 

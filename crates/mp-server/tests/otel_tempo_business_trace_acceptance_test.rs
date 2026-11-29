@@ -61,7 +61,8 @@ use tracing_subscriber::{layer::SubscriberExt, EnvFilter};
 
 const FILE_API_SOURCE: &str = include_str!("../src/api/file.rs");
 const UPDATES_HANDLERS_SOURCE: &str = include_str!("../src/messaging/updates_handlers.rs");
-const UPDATES_GET_STATE_SOURCE: &str = include_str!("../src/updates/computation/get_state.rs");
+const UPDATES_GET_STATE_SOURCE: &str =
+    include_str!("../../mp-im/src/updates/computation/get_state.rs");
 const SECRET_CHAT_SOURCE: &str = include_str!("../src/messaging/legacy_secret_chat_handlers.rs");
 const METHOD_REGISTRY_SOURCE: &str = include_str!("../src/messaging/gateway/method_registry.rs");
 const OBSERVABILITY_TRACING_SOURCE: &str = include_str!("../src/observability/tracing.rs");

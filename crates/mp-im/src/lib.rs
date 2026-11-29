@@ -8,3 +8,5 @@ pub mod p2p;
 pub mod routing;
 #[cfg(feature = "postgres")]
 pub mod tenancy;
+#[cfg(feature = "server")]
+pub mod updates;

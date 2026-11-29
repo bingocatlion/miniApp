@@ -2,6 +2,16 @@
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use im_protocol::protocol::{uk_update, UkUpdate, UpdatesChannelDifference, UpdatesDifference};
+use serde::{Deserialize, Serialize};
+
+/// Protocol counters and server timestamp read from one device's Updates state.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UpdateStateSnapshot {
+    pub pts: i64,
+    pub seq: i64,
+    pub qts: i64,
+    pub date: i64,
+}
 
 /// Updates 分区键。
 ///
@@ -293,7 +303,7 @@ pub struct UpdateMessage {
 
 impl UpdateMessage {
     /// Labels state delivery without logging the entity's serialized user data.
-    pub(crate) fn kind_for_delivery_log(&self) -> String {
+    pub fn kind_for_delivery_log(&self) -> String {
         match self.update.kind.as_ref() {
             Some(uk_update::Kind::UpdateState(_)) => "UpdateState".into(),
             Some(kind) => format!("{kind:?}"),

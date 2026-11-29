@@ -2,8 +2,7 @@
 
 use im_protocol::protocol::{updates_state, UpdatesState, UpdatesStateCtor};
 
-use crate::messaging::update_state::UpdateStateSnapshot;
-use crate::updates::types::{GetStateContext, UpdatesStateResult};
+use crate::updates::types::{GetStateContext, UpdateStateSnapshot, UpdatesStateResult};
 
 /// getState 计算输出（状态 + unread_count）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

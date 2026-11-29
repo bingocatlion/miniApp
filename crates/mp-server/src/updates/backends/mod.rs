@@ -26,7 +26,7 @@ use counter_cache::{
     CachedSeqCounter, FollowStorageCounterSegmentStore, InMemoryCounterCache,
 };
 
-pub mod counter_cache;
+pub use mp_im::updates::backends::counter_cache;
 pub mod diesel_pg_backend;
 pub mod diesel_unified_backend;
 pub mod memory;

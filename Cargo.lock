@@ -5131,6 +5131,7 @@ name = "mp-im"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "base64 0.22.1",
  "chrono",
  "dashmap 5.5.3",
  "diesel",
@@ -5140,6 +5141,7 @@ dependencies = [
  "mp-infra",
  "parking_lot 0.12.5",
  "prost 0.12.6",
+ "rmp-serde",
  "serde",
  "serde_json",
  "sha2 0.10.9",

@@ -30,7 +30,7 @@ mq-nats = ["async-nats"]
 tenant-audit = ["dep:pg_query", "diesel-backend"]
 
 # OpenTelemetry
-otel = ["opentelemetry", "opentelemetry_sdk", "opentelemetry-otlp", "opentelemetry-proto", "tracing-opentelemetry"]
+otel = ["opentelemetry", "opentelemetry_sdk", "opentelemetry-otlp", "opentelemetry-proto", "tracing-opentelemetry", "mp-im?/otel"]
 
 # Search Engine features
 search-typesense = ["typesense-rs", "whatlang", "dep:mp-infra"]

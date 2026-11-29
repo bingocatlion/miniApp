@@ -8,7 +8,6 @@
 pub mod backends;
 pub mod backlog;
 pub mod cleanup;
-pub mod computation;
 pub mod config;
 pub mod config_center;
 pub mod event_bus;
@@ -16,6 +15,6 @@ pub mod manager;
 pub mod migration;
 pub mod perf;
 pub mod push;
-pub mod traits;
-pub mod types;
 pub mod write;
+
+pub use mp_im::updates::{computation, traits, types};

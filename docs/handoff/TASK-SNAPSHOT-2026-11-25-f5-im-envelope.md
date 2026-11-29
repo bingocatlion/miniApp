@@ -1340,3 +1340,9 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - `mp-im` 处理通话、邮箱和对等端的 16 个 RPC。宿主继续注册方法、提供默认应用 ID 和接入证书服务。独立回归确认普通连接可用宿主配置，平台连接缺少绑定时拒绝请求。
 - 独立 crate 48 项通过。服务端 68 项合同覆盖应用范围、P2P RPC、PG17 仓储、证书和方法清单。真实 Auth、PG17、Wire2 另验证在线邀请及拒绝。
 - F5 为 44/58。协议网关、Updates、数据库及 worker 适配和统一启停继续由 1.1、1.2 跟踪。 [模块边界](../detailed-design/services/mp-im.md#2a-模块树与-feature-门控)
+
+### 2026-11-29 · F5 1.1 Updates 领域与计算
+
+- `mp-im/server` 接管 Updates 类型、存储契约、MessagePack 编解码、状态和差量计算、计数缓存与 Basu。宿主保留原导入路径并转发追踪 feature。
+- 独立配置通过 204 项。启用 Redis 和追踪后通过 207 项。宿主异步差量 5 项、PG17 持久化 11 项、Redis 队列 4 项、NATS JetStream 双节点合同 11 项通过。
+- PostgreSQL 运行测试设置 `UPDATES_POSTGRES_URL`，并用 `--nocapture` 检查无实库跳过。F5 为 44/58。网关、Updates 存储及消费装配和统一启停继续跟踪。 [模块边界](../detailed-design/services/mp-im.md#2a-模块树与-feature-门控)
