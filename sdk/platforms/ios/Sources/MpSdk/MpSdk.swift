@@ -4800,9 +4800,9 @@ public protocol ImClientProtocol : AnyObject {
 
     func disconnect() async throws
 
-    func onHostLogout() throws
+    func onHostLogout() async throws
 
-    func registerPushToken(provider: ImPushTokenProvider, token: String) throws
+    func registerPushToken(provider: ImPushTokenProvider, token: String) async throws
 
     func send(conversation: String, clientMessageId: String, text: String) async throws
 
@@ -4847,17 +4847,7 @@ open class ImClient:
     public func uniffiClonePointer() -> UnsafeMutableRawPointer {
         return try! rustCall { uniffi_mp_sdk_ffi_fn_clone_imclient(self.pointer, $0) }
     }
-public convenience init(appId: Int64, serverUrl: String, credentialsJson: String)throws  {
-    let pointer =
-        try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_constructor_imclient_new(
-        FfiConverterInt64.lower(appId),
-        FfiConverterString.lower(serverUrl),
-        FfiConverterString.lower(credentialsJson),$0
-    )
-}
-    self.init(unsafeFromRawPointer: pointer)
-}
+    // No primary constructor declared for this class.
 
     deinit {
         guard let pointer = pointer else {
@@ -4868,17 +4858,49 @@ public convenience init(appId: Int64, serverUrl: String, credentialsJson: String
     }
 
 
-public static func fromPlatform(authOrigin: String, wireAppRef: String, deviceSession: String, appAccessToken: String?, noisePrivateKey: Data, deviceSigner: PlatformImDeviceSigner)throws  -> ImClient {
-    return try  FfiConverterTypeImClient.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_constructor_imclient_from_platform(
-        FfiConverterString.lower(authOrigin),
-        FfiConverterString.lower(wireAppRef),
-        FfiConverterString.lower(deviceSession),
-        FfiConverterOptionString.lower(appAccessToken),
-        FfiConverterData.lower(noisePrivateKey),
-        FfiConverterTypePlatformImDeviceSigner.lower(deviceSigner),$0
-    )
-})
+public static func create(appId: Int64, serverUrl: String, credentialsJson: String)async throws  -> ImClient {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_constructor_imclient_create(FfiConverterInt64.lower(appId),FfiConverterString.lower(serverUrl),FfiConverterString.lower(credentialsJson)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_pointer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_pointer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_pointer,
+            liftFunc: FfiConverterTypeImClient.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
+}
+
+public static func fromPlatform(authOrigin: String, wireAppRef: String, deviceSession: String, appAccessToken: String?, noisePrivateKey: Data, deviceSigner: PlatformImDeviceSigner)async throws  -> ImClient {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_constructor_imclient_from_platform(FfiConverterString.lower(authOrigin),FfiConverterString.lower(wireAppRef),FfiConverterString.lower(deviceSession),FfiConverterOptionString.lower(appAccessToken),FfiConverterData.lower(noisePrivateKey),FfiConverterTypePlatformImDeviceSigner.lower(deviceSigner)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_pointer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_pointer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_pointer,
+            liftFunc: FfiConverterTypeImClient.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
+}
+
+public static func fromPlatformWithEncryption(authOrigin: String, wireAppRef: String, deviceSession: String, appAccessToken: String?, noisePrivateKey: Data, deviceSigner: PlatformImDeviceSigner, encryption: ImEncryption)async throws  -> ImClient {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_constructor_imclient_from_platform_with_encryption(FfiConverterString.lower(authOrigin),FfiConverterString.lower(wireAppRef),FfiConverterString.lower(deviceSession),FfiConverterOptionString.lower(appAccessToken),FfiConverterData.lower(noisePrivateKey),FfiConverterTypePlatformImDeviceSigner.lower(deviceSigner),FfiConverterTypeImEncryption.lower(encryption)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_pointer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_pointer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_pointer,
+            liftFunc: FfiConverterTypeImClient.lift,
+            errorHandler: FfiConverterTypePlatformImOpenError.lift
+        )
 }
 
 
@@ -4917,18 +4939,38 @@ open func disconnect()async throws  {
         )
 }
 
-open func onHostLogout()throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_imclient_on_host_logout(self.uniffiClonePointer(),$0
-    )
-}
+open func onHostLogout()async throws  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_imclient_on_host_logout(
+                    self.uniffiClonePointer()
+
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
 
-open func registerPushToken(provider: ImPushTokenProvider, token: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_imclient_register_push_token(self.uniffiClonePointer(),
-        FfiConverterTypeImPushTokenProvider.lower(provider),
-        FfiConverterString.lower(token),$0
-    )
-}
+open func registerPushToken(provider: ImPushTokenProvider, token: String)async throws  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_imclient_register_push_token(
+                    self.uniffiClonePointer(),
+                    FfiConverterTypeImPushTokenProvider.lower(provider),FfiConverterString.lower(token)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
 
 open func send(conversation: String, clientMessageId: String, text: String)async throws  {
@@ -13089,6 +13131,70 @@ extension FileTransportMode: Equatable, Hashable {}
 // Note that we don't yet support `indirect` for enums.
 // See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
 
+public enum ImEncryption {
+
+    case plain
+    case e2ee
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeImEncryption: FfiConverterRustBuffer {
+    typealias SwiftType = ImEncryption
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ImEncryption {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+        case 1: return .plain
+
+        case 2: return .e2ee
+
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: ImEncryption, into buf: inout [UInt8]) {
+        switch value {
+
+
+        case .plain:
+            writeInt(&buf, Int32(1))
+
+
+        case .e2ee:
+            writeInt(&buf, Int32(2))
+
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeImEncryption_lift(_ buf: RustBuffer) throws -> ImEncryption {
+    return try FfiConverterTypeImEncryption.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeImEncryption_lower(_ value: ImEncryption) -> RustBuffer {
+    return FfiConverterTypeImEncryption.lower(value)
+}
+
+
+
+extension ImEncryption: Equatable, Hashable {}
+
+
+
+// Note that we don't yet support `indirect` for enums.
+// See https://github.com/mozilla/uniffi-rs/issues/396 for further discussion.
+
 public enum ImPushTokenProvider {
 
     case apns
@@ -13475,6 +13581,71 @@ public func FfiConverterTypePeerType_lower(_ value: PeerType) -> RustBuffer {
 extension PeerType: Equatable, Hashable {}
 
 
+
+
+public enum PlatformImOpenError {
+
+
+
+    case EncryptionUnavailable(code: Int32
+    )
+    case OpenFailed(reason: SdkError
+    )
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePlatformImOpenError: FfiConverterRustBuffer {
+    typealias SwiftType = PlatformImOpenError
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PlatformImOpenError {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+
+
+
+
+        case 1: return .EncryptionUnavailable(
+            code: try FfiConverterInt32.read(from: &buf)
+            )
+        case 2: return .OpenFailed(
+            reason: try FfiConverterTypeSdkError.read(from: &buf)
+            )
+
+         default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: PlatformImOpenError, into buf: inout [UInt8]) {
+        switch value {
+
+
+
+
+
+        case let .EncryptionUnavailable(code):
+            writeInt(&buf, Int32(1))
+            FfiConverterInt32.write(code, into: &buf)
+
+
+        case let .OpenFailed(reason):
+            writeInt(&buf, Int32(2))
+            FfiConverterTypeSdkError.write(reason, into: &buf)
+
+        }
+    }
+}
+
+
+extension PlatformImOpenError: Equatable, Hashable {}
+
+extension PlatformImOpenError: Foundation.LocalizedError {
+    public var errorDescription: String? {
+        String(reflecting: self)
+    }
+}
 
 
 public enum SdkError {
@@ -15459,10 +15630,10 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_imclient_disconnect() != 535) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_imclient_on_host_logout() != 29876) {
+    if (uniffi_mp_sdk_ffi_checksum_method_imclient_on_host_logout() != 38909) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_imclient_register_push_token() != 60386) {
+    if (uniffi_mp_sdk_ffi_checksum_method_imclient_register_push_token() != 34550) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_imclient_send() != 35278) {
@@ -16278,10 +16449,13 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_constructor_filemanager_create() != 25480) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_constructor_imclient_from_platform() != 56064) {
+    if (uniffi_mp_sdk_ffi_checksum_constructor_imclient_create() != 40980) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_constructor_imclient_new() != 2145) {
+    if (uniffi_mp_sdk_ffi_checksum_constructor_imclient_from_platform() != 63111) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_mp_sdk_ffi_checksum_constructor_imclient_from_platform_with_encryption() != 47472) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_constructor_messagingclient_new() != 12243) {

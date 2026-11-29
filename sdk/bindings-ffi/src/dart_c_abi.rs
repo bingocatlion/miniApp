@@ -156,7 +156,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_im_client_new(
         Ok(value) => value,
         Err(code) => return code,
     };
-    match ImClient::new(app_id, server_url, credentials_json) {
+    match futures::executor::block_on(ImClient::create(app_id, server_url, credentials_json)) {
         Ok(client) => {
             *out = Arc::into_raw(Arc::new(client)).cast_mut();
             SDK_ERROR_NONE
@@ -306,8 +306,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_im_client_register_push_token(
         Ok(value) => value,
         Err(code) => return code,
     };
-    client
-        .register_push_token(provider, token)
+    futures::executor::block_on(client.register_push_token(provider, token))
         .map(|_| SDK_ERROR_NONE)
         .unwrap_or_else(map_error)
 }
@@ -319,8 +318,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_im_client_on_host_logout(client: *const ImCl
     let Some(client) = client.as_ref() else {
         return SDK_ERROR_INVALID_INPUT;
     };
-    client
-        .on_host_logout()
+    futures::executor::block_on(client.on_host_logout())
         .map(|_| SDK_ERROR_NONE)
         .unwrap_or_else(map_error)
 }

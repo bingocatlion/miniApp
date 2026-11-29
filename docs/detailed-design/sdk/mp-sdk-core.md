@@ -600,7 +600,7 @@ let (runtime, renewals) = provider
 runtime.disconnect().await?;
 ```
 
-Kotlin 和 Swift 宿主可用 UniFFI 的 `ImClient.fromPlatform`。传入已绑定设备会话、可选小程序令牌、持久化的 32 字节 Noise 私钥和 `PlatformImDeviceSigner`。签名接口接收待签名字节，返回宿主密钥库生成的 64 字节 Ed25519 签名。宿主在后台调用同步构造器，SDK 的阻塞工作线程调用签名器。释放 IM 句柄时断开连接并结束续期。
+Kotlin 和 Swift 宿主可等待 UniFFI 的 `ImClient.fromPlatform`。传入已绑定设备会话、可选小程序令牌、持久化的 32 字节 Noise 私钥和 `PlatformImDeviceSigner`。签名接口接收待签名字节，返回宿主密钥库生成的 64 字节 Ed25519 签名。SDK 的阻塞工作线程调用签名器，实例的本地协议线程推进凭据交换和连接。已有 Wire2 凭据的宿主可等待 `ImClient.create`，传入应用 ID、连接地址和凭据 JSON。释放 IM 句柄会调度断开连接并结束续期。
 
 需要显式选择加密模式时，调用异步的 `ImClient.fromPlatformWithEncryption`。Kotlin 接收 `ImEncryption.PLAIN` 或 `ImEncryption.E2EE`，Swift 接收 `.plain` 或 `.e2ee`。请求 E2EE 在签名和交换凭据前返回 `EncryptionUnavailable`，其中 `code` 为 9012。PLAIN 打开失败时，`OpenFailed.reason` 保留 SDK 错误类型。
 
@@ -929,7 +929,7 @@ sdk.on_host_logout().await?;
 
 SDK 将令牌登记与宿主账号切换串行化。退出会使全部应用绑定、OAuth 缓存、设备会话缓存和启动票据失效，并终止绑定的 IM 连接。设备登记、清单令牌和持久化应用数据保留。如果配置了平台 IM，SDK 使用退出账号的设备会话和已登记的签名端口建立临时 Wire2 通道，按当前设备解绑其推送端点。这个流程适用于原应用通道已经断开的场景。远端解绑失败时，SDK 返回错误，本地账号仍然退出。
 
-使用 UniFFI `ImClient.fromPlatform` 打开的活跃会话可调用 `onHostLogout()`。SDK 先按当前认证账号和设备解绑，再关闭 IM 句柄。平台账号凭据由提供它们的宿主执行服务端退出。
+使用 UniFFI `ImClient.fromPlatform` 打开的活跃会话可等待 `registerPushToken` 和 `onHostLogout()`。SDK 先按当前认证账号和设备解绑，再关闭 IM 句柄。宿主结束等待后，已接收的登记或退出继续执行。平台账号凭据由提供它们的宿主执行服务端退出。
 
 Dart 和 Flutter 宿主可异步调用 `ImClient.fromPlatform`，把设备证明交给宿主密钥库。签名回调接收待签名的完整字节，在首次交换和续期时返回 64 字节 Ed25519 签名。
 

@@ -1410,10 +1410,10 @@ interface PlatformImOpenError {
 };
 
 interface ImClient {
-    [Throws=SdkError]
+    [Async, Name=create, Throws=SdkError]
     constructor(i64 app_id, string server_url, string credentials_json);
 
-    [Name=from_platform, Throws=SdkError]
+    [Async, Name=from_platform, Throws=SdkError]
     constructor(
         string auth_origin,
         string wire_app_ref,
@@ -1446,10 +1446,10 @@ interface ImClient {
     [Async, Throws=SdkError]
     void disconnect();
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void register_push_token(ImPushTokenProvider provider, string token);
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void on_host_logout();
 };
 

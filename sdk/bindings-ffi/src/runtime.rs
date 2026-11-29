@@ -19,6 +19,16 @@ struct InstanceExecutors {
 }
 
 impl InstanceRuntime {
+    /// Starts an owned instance runtime and reports a startup failure to the caller.
+    #[cfg(feature = "im")]
+    pub(crate) fn try_new() -> FfiResult<Self> {
+        let runtime = RuntimeHolder::new(None)?;
+        Ok(Self(Arc::new(InstanceExecutors {
+            runtime: OnceLock::from(runtime),
+            local: OnceLock::new(),
+        })))
+    }
+
     /// Starts the runtime at the first operation, including for infallible constructors.
     pub(crate) fn executor(&self) -> &tokio::runtime::Handle {
         self.0

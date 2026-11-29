@@ -2019,6 +2019,8 @@ internal open class UniffiVTableCallbackInterfaceSdkUpdateListener(
 
 
 
+
+
 // A JNA Library to expose the extern-C FFI definitions.
 // This is an implementation detail which will be called internally by the public API.
 
@@ -2459,18 +2461,20 @@ internal interface UniffiLib : Library {
     ): Pointer
     fun uniffi_mp_sdk_ffi_fn_free_imclient(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_constructor_imclient_from_platform(`authOrigin`: RustBuffer.ByValue,`wireAppRef`: RustBuffer.ByValue,`deviceSession`: RustBuffer.ByValue,`appAccessToken`: RustBuffer.ByValue,`noisePrivateKey`: RustBuffer.ByValue,`deviceSigner`: Pointer,uniffi_out_err: UniffiRustCallStatus,
-    ): Pointer
-    fun uniffi_mp_sdk_ffi_fn_constructor_imclient_new(`appId`: Long,`serverUrl`: RustBuffer.ByValue,`credentialsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
-    ): Pointer
+    fun uniffi_mp_sdk_ffi_fn_constructor_imclient_create(`appId`: Long,`serverUrl`: RustBuffer.ByValue,`credentialsJson`: RustBuffer.ByValue,
+    ): Long
+    fun uniffi_mp_sdk_ffi_fn_constructor_imclient_from_platform(`authOrigin`: RustBuffer.ByValue,`wireAppRef`: RustBuffer.ByValue,`deviceSession`: RustBuffer.ByValue,`appAccessToken`: RustBuffer.ByValue,`noisePrivateKey`: RustBuffer.ByValue,`deviceSigner`: Pointer,
+    ): Long
+    fun uniffi_mp_sdk_ffi_fn_constructor_imclient_from_platform_with_encryption(`authOrigin`: RustBuffer.ByValue,`wireAppRef`: RustBuffer.ByValue,`deviceSession`: RustBuffer.ByValue,`appAccessToken`: RustBuffer.ByValue,`noisePrivateKey`: RustBuffer.ByValue,`deviceSigner`: Pointer,`encryption`: RustBuffer.ByValue,
+    ): Long
     fun uniffi_mp_sdk_ffi_fn_method_imclient_configure_outbox(`ptr`: Pointer,`storageRoot`: RustBuffer.ByValue,
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_imclient_disconnect(`ptr`: Pointer,
     ): Long
-    fun uniffi_mp_sdk_ffi_fn_method_imclient_on_host_logout(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
-    ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_imclient_register_push_token(`ptr`: Pointer,`provider`: RustBuffer.ByValue,`token`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
-    ): Unit
+    fun uniffi_mp_sdk_ffi_fn_method_imclient_on_host_logout(`ptr`: Pointer,
+    ): Long
+    fun uniffi_mp_sdk_ffi_fn_method_imclient_register_push_token(`ptr`: Pointer,`provider`: RustBuffer.ByValue,`token`: RustBuffer.ByValue,
+    ): Long
     fun uniffi_mp_sdk_ffi_fn_method_imclient_send(`ptr`: Pointer,`conversation`: RustBuffer.ByValue,`clientMessageId`: RustBuffer.ByValue,`text`: RustBuffer.ByValue,
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_imclient_send_status(`ptr`: Pointer,`clientMessageId`: RustBuffer.ByValue,
@@ -4093,9 +4097,11 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_constructor_filemanager_create(
     ): Short
+    fun uniffi_mp_sdk_ffi_checksum_constructor_imclient_create(
+    ): Short
     fun uniffi_mp_sdk_ffi_checksum_constructor_imclient_from_platform(
     ): Short
-    fun uniffi_mp_sdk_ffi_checksum_constructor_imclient_new(
+    fun uniffi_mp_sdk_ffi_checksum_constructor_imclient_from_platform_with_encryption(
     ): Short
     fun uniffi_mp_sdk_ffi_checksum_constructor_messagingclient_new(
     ): Short
@@ -4682,10 +4688,10 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_mp_sdk_ffi_checksum_method_imclient_disconnect() != 535.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_imclient_on_host_logout() != 29876.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_imclient_on_host_logout() != 38909.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_imclient_register_push_token() != 60386.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_imclient_register_push_token() != 34550.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_imclient_send() != 35278.toShort()) {
@@ -5501,10 +5507,13 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_mp_sdk_ffi_checksum_constructor_filemanager_create() != 25480.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_constructor_imclient_from_platform() != 56064.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_constructor_imclient_create() != 40980.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_constructor_imclient_new() != 2145.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_constructor_imclient_from_platform() != 63111.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_mp_sdk_ffi_checksum_constructor_imclient_from_platform_with_encryption() != 47472.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_constructor_messagingclient_new() != 12243.toShort()) {
@@ -11617,9 +11626,9 @@ public interface ImClientInterface {
 
     suspend fun `disconnect`()
 
-    fun `onHostLogout`()
+    suspend fun `onHostLogout`()
 
-    fun `registerPushToken`(`provider`: ImPushTokenProvider, `token`: kotlin.String)
+    suspend fun `registerPushToken`(`provider`: ImPushTokenProvider, `token`: kotlin.String)
 
     suspend fun `send`(`conversation`: kotlin.String, `clientMessageId`: kotlin.String, `text`: kotlin.String)
 
@@ -11645,13 +11654,6 @@ open class ImClient: Disposable, AutoCloseable, ImClientInterface {
         this.pointer = null
         this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(pointer))
     }
-    constructor(`appId`: kotlin.Long, `serverUrl`: kotlin.String, `credentialsJson`: kotlin.String) :
-        this(
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_constructor_imclient_new(
-        FfiConverterLong.lower(`appId`),FfiConverterString.lower(`serverUrl`),FfiConverterString.lower(`credentialsJson`),_status)
-}
-    )
 
     protected val pointer: Pointer?
     protected val cleanable: UniffiCleaner.Cleanable
@@ -11761,28 +11763,48 @@ open class ImClient: Disposable, AutoCloseable, ImClientInterface {
     }
 
 
-    @Throws(SdkException::class)override fun `onHostLogout`()
-        =
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_imclient_on_host_logout(
-        it, _status)
-}
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `onHostLogout`() {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_imclient_on_host_logout(
+                thisPtr,
+
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_void(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_void(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_void(future) },
+        // lift function
+        { Unit },
+
+        // Error FFI converter
+        SdkException.ErrorHandler,
+    )
     }
 
 
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `registerPushToken`(`provider`: ImPushTokenProvider, `token`: kotlin.String) {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_imclient_register_push_token(
+                thisPtr,
+                FfiConverterTypeImPushTokenProvider.lower(`provider`),FfiConverterString.lower(`token`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_void(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_void(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_void(future) },
+        // lift function
+        { Unit },
 
-
-    @Throws(SdkException::class)override fun `registerPushToken`(`provider`: ImPushTokenProvider, `token`: kotlin.String)
-        =
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_imclient_register_push_token(
-        it, FfiConverterTypeImPushTokenProvider.lower(`provider`),FfiConverterString.lower(`token`),_status)
-}
+        // Error FFI converter
+        SdkException.ErrorHandler,
+    )
     }
-
-
 
 
     @Throws(SdkException::class)
@@ -11832,15 +11854,52 @@ open class ImClient: Disposable, AutoCloseable, ImClientInterface {
 
     companion object {
 
-    @Throws(SdkException::class) fun `fromPlatform`(`authOrigin`: kotlin.String, `wireAppRef`: kotlin.String, `deviceSession`: kotlin.String, `appAccessToken`: kotlin.String?, `noisePrivateKey`: kotlin.ByteArray, `deviceSigner`: PlatformImDeviceSigner): ImClient {
-            return FfiConverterTypeImClient.lift(
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_constructor_imclient_from_platform(
-        FfiConverterString.lower(`authOrigin`),FfiConverterString.lower(`wireAppRef`),FfiConverterString.lower(`deviceSession`),FfiConverterOptionalString.lower(`appAccessToken`),FfiConverterByteArray.lower(`noisePrivateKey`),FfiConverterTypePlatformImDeviceSigner.lower(`deviceSigner`),_status)
-}
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+     suspend fun `create`(`appId`: kotlin.Long, `serverUrl`: kotlin.String, `credentialsJson`: kotlin.String) : ImClient {
+        return uniffiRustCallAsync(
+        UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_constructor_imclient_create(FfiConverterLong.lower(`appId`),FfiConverterString.lower(`serverUrl`),FfiConverterString.lower(`credentialsJson`),),
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_pointer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_pointer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_pointer(future) },
+        // lift function
+        { FfiConverterTypeImClient.lift(it) },
+        // Error FFI converter
+        SdkException.ErrorHandler,
     )
     }
 
+
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+     suspend fun `fromPlatform`(`authOrigin`: kotlin.String, `wireAppRef`: kotlin.String, `deviceSession`: kotlin.String, `appAccessToken`: kotlin.String?, `noisePrivateKey`: kotlin.ByteArray, `deviceSigner`: PlatformImDeviceSigner) : ImClient {
+        return uniffiRustCallAsync(
+        UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_constructor_imclient_from_platform(FfiConverterString.lower(`authOrigin`),FfiConverterString.lower(`wireAppRef`),FfiConverterString.lower(`deviceSession`),FfiConverterOptionalString.lower(`appAccessToken`),FfiConverterByteArray.lower(`noisePrivateKey`),FfiConverterTypePlatformImDeviceSigner.lower(`deviceSigner`),),
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_pointer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_pointer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_pointer(future) },
+        // lift function
+        { FfiConverterTypeImClient.lift(it) },
+        // Error FFI converter
+        SdkException.ErrorHandler,
+    )
+    }
+
+
+    @Throws(PlatformImOpenException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+     suspend fun `fromPlatformWithEncryption`(`authOrigin`: kotlin.String, `wireAppRef`: kotlin.String, `deviceSession`: kotlin.String, `appAccessToken`: kotlin.String?, `noisePrivateKey`: kotlin.ByteArray, `deviceSigner`: PlatformImDeviceSigner, `encryption`: ImEncryption) : ImClient {
+        return uniffiRustCallAsync(
+        UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_constructor_imclient_from_platform_with_encryption(FfiConverterString.lower(`authOrigin`),FfiConverterString.lower(`wireAppRef`),FfiConverterString.lower(`deviceSession`),FfiConverterOptionalString.lower(`appAccessToken`),FfiConverterByteArray.lower(`noisePrivateKey`),FfiConverterTypePlatformImDeviceSigner.lower(`deviceSigner`),FfiConverterTypeImEncryption.lower(`encryption`),),
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_pointer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_pointer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_pointer(future) },
+        // lift function
+        { FfiConverterTypeImClient.lift(it) },
+        // Error FFI converter
+        PlatformImOpenException.ErrorHandler,
+    )
+    }
 
 
     }
@@ -19946,6 +20005,36 @@ public object FfiConverterTypeFileTransportMode: FfiConverterRustBuffer<FileTran
 
 
 
+enum class ImEncryption {
+
+    PLAIN,
+    E2EE;
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeImEncryption: FfiConverterRustBuffer<ImEncryption> {
+    override fun read(buf: ByteBuffer) = try {
+        ImEncryption.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: ImEncryption) = 4UL
+
+    override fun write(value: ImEncryption, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+
 enum class ImPushTokenProvider {
 
     APNS,
@@ -20102,6 +20191,86 @@ public object FfiConverterTypePeerType: FfiConverterRustBuffer<PeerType> {
 }
 
 
+
+
+
+
+
+sealed class PlatformImOpenException: kotlin.Exception() {
+
+    class EncryptionUnavailable(
+
+        val `code`: kotlin.Int
+        ) : PlatformImOpenException() {
+        override val message
+            get() = "code=${ `code` }"
+    }
+
+    class OpenFailed(
+
+        val `reason`: SdkException
+        ) : PlatformImOpenException() {
+        override val message
+            get() = "reason=${ `reason` }"
+    }
+
+
+    companion object ErrorHandler : UniffiRustCallStatusErrorHandler<PlatformImOpenException> {
+        override fun lift(error_buf: RustBuffer.ByValue): PlatformImOpenException = FfiConverterTypePlatformImOpenError.lift(error_buf)
+    }
+
+
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypePlatformImOpenError : FfiConverterRustBuffer<PlatformImOpenException> {
+    override fun read(buf: ByteBuffer): PlatformImOpenException {
+
+
+        return when(buf.getInt()) {
+            1 -> PlatformImOpenException.EncryptionUnavailable(
+                FfiConverterInt.read(buf),
+                )
+            2 -> PlatformImOpenException.OpenFailed(
+                FfiConverterTypeSdkError.read(buf),
+                )
+            else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: PlatformImOpenException): ULong {
+        return when(value) {
+            is PlatformImOpenException.EncryptionUnavailable -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+                + FfiConverterInt.allocationSize(value.`code`)
+            )
+            is PlatformImOpenException.OpenFailed -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+                + FfiConverterTypeSdkError.allocationSize(value.`reason`)
+            )
+        }
+    }
+
+    override fun write(value: PlatformImOpenException, buf: ByteBuffer) {
+        when(value) {
+            is PlatformImOpenException.EncryptionUnavailable -> {
+                buf.putInt(1)
+                FfiConverterInt.write(value.`code`, buf)
+                Unit
+            }
+            is PlatformImOpenException.OpenFailed -> {
+                buf.putInt(2)
+                FfiConverterTypeSdkError.write(value.`reason`, buf)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+
+}
 
 
 

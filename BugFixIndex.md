@@ -332,3 +332,4 @@
 | 2026-11-29 | BF-20261129-47 | 异步宿主启动 SDK 时 panic，前台恢复可能打断硬暂停 | UniFFI SDK 生命周期 | 同步等待 Tokio，硬暂停和恢复缺少共同操作锁 | 启动、前后台转换、放弃等待、两实例隔离及移动端编译 | [详情](docs/bugfix/BugFix-20261129-uniffi-async-sdk-lifecycle.md) |
 | 2026-11-29 | BF-20261129-48 | 异步宿主读取功能开关或备份时 panic | UniFFI SDK 数据管理 | 配置和统计同步进入 Tokio，备份 I/O 阻塞调用线程 | 导出恢复、订阅与开关、统计及只清理 SDK 数据 | [详情](docs/bugfix/BugFix-20261129-uniffi-async-sdk-data.md) |
 | 2026-11-29 | BF-20261129-49 | 异步 SDK 宿主调用 KV 或队列时 panic | UniFFI SDK 请求与 KV | 生命周期检查及后续请求同步进入 Tokio | 暂停拒绝、恢复读写、待处理队列、原生属性和协议任务完成 | [详情](docs/bugfix/BugFix-20261129-uniffi-async-sdk-requests.md) |
+| 2026-11-29 | BF-20261129-50 | 异步宿主调用 IM 推送登记时 panic | UniFFI Wire2 IM | 从宿主执行器同步进入 SDK Tokio 运行时 | 外部执行器调用、结构化错误和 9012、Swift 静态库调用 | [详情](docs/bugfix/BugFix-20261129-uniffi-async-im-host.md) |
