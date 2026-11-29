@@ -93,7 +93,11 @@ async fn sweep_loop(
             let positions = match authority.inactive_online_positions(identities).await {
                 Ok(positions) => positions,
                 Err(error) => {
-                    tracing::debug!(count = batch.len(), error = %error, "online IM revocation authority unavailable");
+                    tracing::debug!(
+                        count = batch.len(),
+                        status = error.code,
+                        "online IM revocation authority unavailable"
+                    );
                     continue;
                 }
             };

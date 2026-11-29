@@ -45,13 +45,25 @@ where
     E: From<diesel::result::Error>,
 {
     let tenant_id = resolve_app_tenant(conn, app_id)?.ok_or_else(|| unbound(app_id))?;
+    run_for_tenant(conn, tenant_id, |conn| operation(conn, tenant_id))
+}
+
+/// Pins an already authenticated tenant for one PostgreSQL transaction.
+pub fn run_for_tenant<T, E>(
+    conn: &mut PgConnection,
+    tenant_id: Uuid,
+    operation: impl FnOnce(&mut PgConnection) -> Result<T, E>,
+) -> Result<T, E>
+where
+    E: From<diesel::result::Error>,
+{
     tracing::debug!(target: "repository.tenant_tx", %tenant_id, "tenant transaction: begin");
     let result = conn.transaction::<T, E, _>(|conn| {
         diesel::sql_query("SELECT set_config($1, $2, true) AS value")
             .bind::<Text, _>("ab.tenant_id")
             .bind::<Text, _>(tenant_id.to_string())
             .execute(conn)?;
-        operation(conn, tenant_id)
+        operation(conn)
     });
     tracing::debug!(target: "repository.tenant_tx", %tenant_id, ok = result.is_ok(), "tenant transaction: end");
     result

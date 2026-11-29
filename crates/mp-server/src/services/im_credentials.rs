@@ -7,7 +7,6 @@ use chrono::{DateTime, Utc};
 use ed25519_dalek::{Signature, VerifyingKey};
 use jsonwebtoken::{encode, Algorithm, EncodingKey, Header};
 use mp_contract::OauthImCredentialsResponse;
-use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::{
@@ -30,9 +29,8 @@ use crate::{
 
 use super::{device_certificate::DeviceCertificateService, tenant_key::TenantKeyService};
 
-pub const IM_AUDIENCE: &str = "mp-im";
-pub(crate) const IM_JWT_TYPE: &str = "mp-im+jwt";
-pub const DEFAULT_IM_CREDENTIAL_TTL: i64 = 900;
+pub(crate) use mp_im::protocol::platform_auth::{PlatformImClaims, IM_JWT_TYPE};
+pub use mp_im::protocol::platform_auth::{DEFAULT_IM_CREDENTIAL_TTL, IM_AUDIENCE};
 
 /// Proof that the enrolled platform device authorized this Noise static key.
 pub struct Wire2DeviceProof {
@@ -82,25 +80,6 @@ impl ImCredentialSettings {
             ttl_seconds,
         })
     }
-}
-
-/// The signed IM identity and exact underlying platform session, independent of core login JWTs.
-#[derive(Debug, Serialize, Deserialize)]
-pub(crate) struct PlatformImClaims {
-    pub aud: String,
-    pub sub: String,
-    pub tenant_id: Uuid,
-    pub host_app_id: Uuid,
-    pub device_key_id: Uuid,
-    pub app_id: i64,
-    pub device_id: i64,
-    pub noise_key_hash: [u8; 32],
-    pub auth_session_id: Uuid,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub device_auth_session_id: Option<Uuid>,
-    pub jti: Uuid,
-    pub iat: i64,
-    pub exp: i64,
 }
 
 /// Coordinate certificate policy, identity allocation and IM JWT signing.

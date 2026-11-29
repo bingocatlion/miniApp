@@ -14,10 +14,10 @@ use im_protocol::server::session_auth::{
     AuthFuture, AuthenticatedIdentity, SessionAuthenticator, Wire2SessionAuth,
 };
 use im_protocol::wire2::auth::credentials_rejected;
-use im_protocol::wire2::control::{error_code, Status};
+use im_protocol::wire2::control::Status;
 use im_protocol::ProtocolResult;
 pub use mp_im::protocol::Wire2EnvelopeHost;
-use mp_im::protocol::{Wire2EnvelopePolicy, Wire2Gateway as GatewayRuntime};
+use mp_im::protocol::{auth_unavailable, Wire2EnvelopePolicy, Wire2Gateway as GatewayRuntime};
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -39,17 +39,6 @@ impl BackendSessionAuthenticator {
             auth_service,
             envelope_policy: None,
         }
-    }
-}
-
-/// Status for an auth store outage (retryable; never the internal cause).
-fn auth_unavailable() -> Status {
-    Status {
-        code: error_code::UNAVAILABLE,
-        safe_message: "AUTH_SESSION_SERVICE_UNAVAILABLE".to_string(),
-        retryable: true,
-        retry_after_ms: 1_000,
-        ..Default::default()
     }
 }
 
@@ -215,6 +204,7 @@ impl Wire2Gateway {
 mod tests {
     use super::*;
     use crate::services::auth::Claims;
+    use im_protocol::wire2::control::error_code;
 
     fn claims(sub: &str, auth_session_id: &str) -> Claims {
         Claims {

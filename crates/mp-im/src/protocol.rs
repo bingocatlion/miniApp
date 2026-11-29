@@ -7,15 +7,30 @@ use im_protocol::server::session_auth::{
     AuthenticatedIdentity, SessionAuthenticator, SharedResumeStore, Wire2SessionAuth,
 };
 use im_protocol::server::ServerKeyManager;
-use im_protocol::wire2::control::{ClientOffer, ServerAccept, MESSAGE_ENVELOPE_V2};
+use im_protocol::wire2::control::{
+    error_code, ClientOffer, ServerAccept, Status, MESSAGE_ENVELOPE_V2,
+};
 use im_protocol::wire2::{prologue::Prologue, AcceptPolicy, DefaultAcceptPolicy, WireResult};
 use im_protocol::{ProtocolError, ProtocolResult};
 use uuid::Uuid;
 
 #[cfg(feature = "postgres")]
+pub mod platform_auth;
+#[cfg(feature = "postgres")]
 mod postgres_resume;
 #[cfg(feature = "postgres")]
 pub use postgres_resume::PostgresResumeStore;
+
+/// Status for an auth store outage (retryable; never the internal cause).
+pub fn auth_unavailable() -> Status {
+    Status {
+        code: error_code::UNAVAILABLE,
+        safe_message: "AUTH_SESSION_SERVICE_UNAVAILABLE".to_string(),
+        retryable: true,
+        retry_after_ms: 1_000,
+        ..Default::default()
+    }
+}
 
 /// An exact Noise application reference and its authenticated host scope.
 #[derive(Debug, Clone, serde::Deserialize)]

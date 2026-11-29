@@ -5136,6 +5136,7 @@ dependencies = [
  "dashmap 5.5.3",
  "diesel",
  "futures-util",
+ "jsonwebtoken",
  "log",
  "mp-im-protocol",
  "mp-infra",
