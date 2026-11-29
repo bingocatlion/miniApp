@@ -1,0 +1,167 @@
+//! Wire2 gateway state shared by server hosts.
+
+use std::collections::BTreeMap;
+use std::sync::{Arc, OnceLock};
+
+use im_protocol::server::session_auth::{
+    AuthenticatedIdentity, SessionAuthenticator, SharedResumeStore, Wire2SessionAuth,
+};
+use im_protocol::server::ServerKeyManager;
+use im_protocol::wire2::control::{ClientOffer, ServerAccept, MESSAGE_ENVELOPE_V2};
+use im_protocol::wire2::{prologue::Prologue, AcceptPolicy, DefaultAcceptPolicy, WireResult};
+use im_protocol::{ProtocolError, ProtocolResult};
+use uuid::Uuid;
+
+#[cfg(feature = "postgres")]
+mod postgres_resume;
+#[cfg(feature = "postgres")]
+pub use postgres_resume::PostgresResumeStore;
+
+/// An exact Noise application reference and its authenticated host scope.
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Wire2EnvelopeHost {
+    /// Exact application reference carried in the Noise prologue.
+    pub app_ref: String,
+    /// Protocol app ID issued for this host and environment.
+    pub app_id: i64,
+    /// Tenant owning the protocol app binding.
+    pub tenant_id: Uuid,
+}
+
+/// Immutable allowlist shared by Noise capability selection and credential verification.
+pub struct Wire2EnvelopePolicy(BTreeMap<String, (i64, Uuid)>);
+
+impl Wire2EnvelopePolicy {
+    /// Validates each reference and scope before installing the startup policy.
+    fn new(hosts: &[Wire2EnvelopeHost]) -> ProtocolResult<Self> {
+        let mut bindings = BTreeMap::new();
+        for host in hosts {
+            if host.app_ref.is_empty()
+                || host.app_ref.trim() != host.app_ref
+                || host.app_ref.len() > usize::from(u16::MAX)
+                || host.app_ref.chars().any(char::is_control)
+                || host.app_id <= 0
+                || host.tenant_id.is_nil()
+            {
+                return Err(ProtocolError::InternalError(
+                    "invalid Wire2 envelope host binding".into(),
+                ));
+            }
+            if bindings
+                .insert(host.app_ref.clone(), (host.app_id, host.tenant_id))
+                .is_some()
+            {
+                return Err(ProtocolError::InternalError(
+                    "duplicate Wire2 envelope application reference".into(),
+                ));
+            }
+        }
+        Ok(Self(bindings))
+    }
+
+    /// Proves that an offered application names the same tenant and host as the credential.
+    pub fn matches_identity(&self, app_ref: &str, identity: &AuthenticatedIdentity) -> bool {
+        let Some((app_id, tenant_id)) = self.0.get(app_ref) else {
+            return false;
+        };
+        identity.app_id == *app_id && Uuid::parse_str(&identity.tenant_id).ok() == Some(*tenant_id)
+    }
+}
+
+impl AcceptPolicy for Wire2EnvelopePolicy {
+    /// Selects the capability only for allowlisted references whose clients offered it.
+    fn accept(&self, prologue: &Prologue, offer: &ClientOffer) -> WireResult<ServerAccept> {
+        let mut accept = DefaultAcceptPolicy::default().accept(prologue, offer)?;
+        if self.0.contains_key(&prologue.app_ref)
+            && offer
+                .capabilities
+                .iter()
+                .any(|name| name == MESSAGE_ENVELOPE_V2)
+        {
+            accept.capabilities.push(MESSAGE_ENVELOPE_V2.to_owned());
+        }
+        Ok(accept)
+    }
+}
+
+/// Owns one Wire2 session orchestrator for a gateway.
+#[derive(Default)]
+pub struct Wire2Gateway {
+    auth: OnceLock<Arc<Wire2SessionAuth>>,
+    envelope_policy: Option<Arc<Wire2EnvelopePolicy>>,
+    shared_resume: Option<Arc<dyn SharedResumeStore>>,
+}
+
+impl Wire2Gateway {
+    /// Shares the host allowlist between the Noise handshake and credential checks.
+    pub fn install_envelope_policy(
+        &mut self,
+        hosts: &[Wire2EnvelopeHost],
+        keys: &ServerKeyManager,
+    ) -> ProtocolResult<()> {
+        if !hosts.is_empty() {
+            let policy = Arc::new(Wire2EnvelopePolicy::new(hosts)?);
+            keys.set_accept_policy(policy.clone());
+            self.envelope_policy = Some(policy);
+        }
+        Ok(())
+    }
+
+    /// Installs detached-session storage before initializing the gateway.
+    pub fn set_shared_resume(&mut self, store: Arc<dyn SharedResumeStore>) {
+        self.shared_resume = Some(store);
+    }
+
+    /// Lazily selects the host's authority and shares one orchestrator per gateway.
+    pub fn session_auth(
+        &self,
+        authority: impl FnOnce(Option<Arc<Wire2EnvelopePolicy>>) -> Arc<dyn SessionAuthenticator>,
+    ) -> Arc<Wire2SessionAuth> {
+        Arc::clone(self.auth.get_or_init(|| {
+            let mut auth = Wire2SessionAuth::new(authority(self.envelope_policy.clone()));
+            if let Some(store) = &self.shared_resume {
+                auth = auth.with_shared_resume(store.clone());
+            }
+            Arc::new(auth)
+        }))
+    }
+}
+
+impl std::fmt::Debug for Wire2Gateway {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Wire2Gateway")
+            .field("initialized", &self.auth.get().is_some())
+            .finish()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use im_protocol::server::session_auth::{AuthFuture, AuthenticatedIdentity};
+
+    struct RejectsUnknownCredentials;
+
+    impl SessionAuthenticator for RejectsUnknownCredentials {
+        /// Supplies a fail-closed authority for the gateway lifecycle contract.
+        fn verify_access_token<'a>(
+            &'a self,
+            _access_token: &'a str,
+        ) -> AuthFuture<'a, AuthenticatedIdentity> {
+            Box::pin(async { Err(im_protocol::wire2::auth::credentials_rejected()) })
+        }
+    }
+
+    /// Each gateway constructs its authority once and owns a separate local resume cache.
+    #[test]
+    fn should_bind_one_authority_and_local_resume_cache_per_gateway() {
+        let first = Wire2Gateway::default();
+        let second = Wire2Gateway::default();
+        let active = first.session_auth(|_| Arc::new(RejectsUnknownCredentials));
+        let again = first.session_auth(|_| panic!("authority was already initialized"));
+        let peer = second.session_auth(|_| Arc::new(RejectsUnknownCredentials));
+        assert!(Arc::ptr_eq(&active, &again));
+        assert!(!Arc::ptr_eq(active.resume_store(), peer.resume_store()));
+    }
+}

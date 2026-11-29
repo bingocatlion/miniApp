@@ -1412,3 +1412,8 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 内存 Updates 状态和既有 219 项状态测试迁入 `mp-im/routing`。独立调用方可注入默认应用解析器，宿主继续通过现有入口使用平台配置。
 - `mp-im/server` 通过 528 项测试。宿主 32 项通过，包含 PostgreSQL、Redis、实际 NATS JetStream、G3、G4 和意外断线后补齐五条消息。独立 crate 的生产依赖图排除 `mp-server`。
 - F5 加入 1.6 独立可执行产物和镜像门禁，进度为 44/59。保留当前 `im.protocol`；首个小程序 Wire2 业务方法使用独立 `api.proto`、`types.proto`、package 与描述符。 [独立网关设计](../../openspec/changes/f5-im-p2p-runtime/design.md#d11-独立网关与业务协议包)
+
+### 2026-11-29 · 独立网关的 Wire2 会话与恢复
+
+- `mp-im/protocol` 接管会话装配、信封协商，以及 PostgreSQL 恢复仓储的保存、一次性兑换和清理。宿主负责选择凭据验证器和提供连接池，恢复快照及迁移保持兼容。
+- 独立 PostgreSQL 配置 535 项通过。宿主 13 项通过，覆盖受限 PG17 跨节点恢复、会话角色与推送重放、网关停止时持久化、平台鉴权拒绝旧凭据、双宿主收发及断线补齐。F5 仍为 44/59，独立 HTTP/WSS 监听、平台适配器与镜像继续由 1.1、1.2、1.6 跟踪。

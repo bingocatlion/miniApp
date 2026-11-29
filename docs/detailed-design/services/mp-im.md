@@ -25,7 +25,7 @@
 ```text
 mp-im/                      # crate 整体 optional：mp-server 的 feature im = ["dep:mp-im", "mp-im/server"]
   src/lib.rs                pub fn configure(cfg: &mut ServiceConfig, state: &ImServices)；pub async fn start(...)/stop()
-  src/protocol/             [搬: messaging/{protocol_server.rs, protocol_server/, wire2_*.rs, session.rs, connection_*.rs}]
+  src/protocol/             [已搬: Wire2 会话装配、信封协商、PostgreSQL 跨节点恢复；待搬: 网关监听与平台适配]
   src/routing/              [已搬: 更新状态；待搬: messaging/{message_router.rs, ordering_deduplication.rs, offline_handler.rs}]
   src/cluster/              [已搬: 节点注册、心跳、分片路由、故障转移]
   src/updates/              [已搬: 类型与契约、计算、计数缓存、内存、Redis、PostgreSQL、ScyllaDB、Basu、写入]
@@ -70,6 +70,8 @@ Updates 编解码、差量、状态计算和写入在 `mp-im` 内运行。独立
 `routing::update_state::UpdateStateManager` 维护内存中的账号 PTS/SEQ、设备 QTS 和频道 PTS。调用方可注入默认应用的解析器。`mp-server` 的兼容入口继续使用平台配置，Rust 调用路径和已有范围语义随适配器保留。
 
 当前 IM 网关由 `mp-server` 的 `MP_ROLE=im` 单独运行。`mp-im` 已能独立构建，网关装配及平台依赖接入继续拆分。独立镜像的验收要求见 [F5 D1.1](../../../openspec/changes/f5-im-p2p-runtime/design.md#d11-独立网关与业务协议包)。
+
+`mp-im::protocol::Wire2Gateway` 应用同一份宿主映射完成 Noise 能力协商，再把映射交给调用方的凭据验证器。每个网关持有一个会话编排器和本地恢复缓存。启用 `postgres` 时可以注入 `PostgresResumeStore`，通过租户事务保存已断开的 v2 会话，并借助迁移定义的函数完成一次性兑换与过期清理。`mp-server` 仍负责选择平台或旧版凭据验证器，并提供 PostgreSQL 连接池。
 
 ## 2b. 平台 IM 表（迁移 0102，仅 feature im）
 

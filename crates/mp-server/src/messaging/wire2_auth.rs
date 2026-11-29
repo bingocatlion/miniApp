@@ -14,89 +14,17 @@ use im_protocol::server::session_auth::{
     AuthFuture, AuthenticatedIdentity, SessionAuthenticator, Wire2SessionAuth,
 };
 use im_protocol::wire2::auth::credentials_rejected;
-use im_protocol::wire2::control::{
-    error_code, ClientOffer, ServerAccept, Status, MESSAGE_ENVELOPE_V2,
-};
-use im_protocol::wire2::{prologue::Prologue, AcceptPolicy, DefaultAcceptPolicy, WireResult};
-use im_protocol::{ProtocolError, ProtocolResult};
-use std::collections::BTreeMap;
-use std::sync::{Arc, OnceLock};
+use im_protocol::wire2::control::{error_code, Status};
+use im_protocol::ProtocolResult;
+pub use mp_im::protocol::Wire2EnvelopeHost;
+use mp_im::protocol::{Wire2EnvelopePolicy, Wire2Gateway as GatewayRuntime};
+use std::sync::Arc;
 use uuid::Uuid;
 
 #[cfg(feature = "diesel-backend")]
 mod platform_device;
-#[cfg(all(feature = "im", feature = "diesel-backend"))]
-pub(super) mod postgres_resume;
 #[cfg(feature = "diesel-backend")]
 pub use platform_device::PlatformSessionAuthenticator;
-
-/// An exact Noise application reference and its authenticated host scope.
-#[derive(Debug, Clone, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Wire2EnvelopeHost {
-    /// Exact application reference carried in the Noise prologue.
-    pub app_ref: String,
-    /// Protocol app ID issued for this host and environment.
-    pub app_id: i64,
-    /// Tenant owning the protocol app binding.
-    pub tenant_id: Uuid,
-}
-
-/// Immutable allowlist shared by Noise capability selection and credential verification.
-pub(super) struct Wire2EnvelopePolicy(BTreeMap<String, (i64, Uuid)>);
-
-impl Wire2EnvelopePolicy {
-    /// Validates each reference and scope before installing the startup policy.
-    fn new(hosts: &[Wire2EnvelopeHost]) -> ProtocolResult<Self> {
-        let mut bindings = BTreeMap::new();
-        for host in hosts {
-            if host.app_ref.is_empty()
-                || host.app_ref.trim() != host.app_ref
-                || host.app_ref.len() > usize::from(u16::MAX)
-                || host.app_ref.chars().any(char::is_control)
-                || host.app_id <= 0
-                || host.tenant_id.is_nil()
-            {
-                return Err(ProtocolError::InternalError(
-                    "invalid Wire2 envelope host binding".into(),
-                ));
-            }
-            if bindings
-                .insert(host.app_ref.clone(), (host.app_id, host.tenant_id))
-                .is_some()
-            {
-                return Err(ProtocolError::InternalError(
-                    "duplicate Wire2 envelope application reference".into(),
-                ));
-            }
-        }
-        Ok(Self(bindings))
-    }
-
-    /// Proves that an offered application names the same tenant and host as the credential.
-    fn matches_identity(&self, app_ref: &str, identity: &AuthenticatedIdentity) -> bool {
-        let Some((app_id, tenant_id)) = self.0.get(app_ref) else {
-            return false;
-        };
-        identity.app_id == *app_id && Uuid::parse_str(&identity.tenant_id).ok() == Some(*tenant_id)
-    }
-}
-
-impl AcceptPolicy for Wire2EnvelopePolicy {
-    /// Selects the capability only for allowlisted references whose clients offered it.
-    fn accept(&self, prologue: &Prologue, offer: &ClientOffer) -> WireResult<ServerAccept> {
-        let mut accept = DefaultAcceptPolicy::default().accept(prologue, offer)?;
-        if self.0.contains_key(&prologue.app_ref)
-            && offer
-                .capabilities
-                .iter()
-                .any(|name| name == MESSAGE_ENVELOPE_V2)
-        {
-            accept.capabilities.push(MESSAGE_ENVELOPE_V2.to_owned());
-        }
-        Ok(accept)
-    }
-}
 
 /// Verifies legacy gateway JWTs on a node without a configured platform authority.
 pub struct BackendSessionAuthenticator {
@@ -243,15 +171,12 @@ impl SessionAuthenticator for BackendSessionAuthenticator {
     }
 }
 
-/// Per-`ProtocolServer` wire2 authentication state (lazily bound to the gateway auth service).
-#[derive(Default)]
+/// Chooses the platform or legacy credential authority for the shared gateway runtime.
+#[derive(Debug, Default)]
 pub struct Wire2Gateway {
-    auth: OnceLock<Arc<Wire2SessionAuth>>,
-    envelope_policy: Option<Arc<Wire2EnvelopePolicy>>,
+    runtime: GatewayRuntime,
     #[cfg(feature = "diesel-backend")]
     pub(super) platform: Option<Arc<PlatformSessionAuthenticator>>,
-    #[cfg(all(feature = "im", feature = "diesel-backend"))]
-    shared_resume: Option<Arc<postgres_resume::PostgresResumeStore>>,
 }
 
 impl Wire2Gateway {
@@ -261,54 +186,28 @@ impl Wire2Gateway {
         host_bindings: &[Wire2EnvelopeHost],
         keys: &im_protocol::server::ServerKeyManager,
     ) -> ProtocolResult<()> {
-        if !host_bindings.is_empty() {
-            let policy = Arc::new(Wire2EnvelopePolicy::new(host_bindings)?);
-            keys.set_accept_policy(policy.clone());
-            self.envelope_policy = Some(policy);
-        }
-        Ok(())
+        self.runtime.install_envelope_policy(host_bindings, keys)
     }
 
     /// Configures shared v2 resume before the gateway starts handling sockets.
     #[cfg(all(feature = "im", feature = "diesel-backend"))]
     pub(super) fn set_resume_pool(&mut self, pool: crate::db::DbPool) {
-        self.shared_resume = Some(Arc::new(postgres_resume::PostgresResumeStore(pool)));
+        self.runtime
+            .set_shared_resume(Arc::new(mp_im::protocol::PostgresResumeStore::new(pool)));
     }
 
-    /// Selects the configured authority once for this gateway and its shared resume store.
+    /// Binds the configured credential authority to this node's session orchestrator.
     pub fn session_auth(&self, auth_service: Option<Arc<AuthService>>) -> Arc<Wire2SessionAuth> {
-        Arc::clone(self.auth.get_or_init(|| {
+        self.runtime.session_auth(|envelope_policy| {
             #[cfg(feature = "diesel-backend")]
-            let platform: Option<Arc<dyn SessionAuthenticator>> =
-                self.platform.as_ref().map(|authority| {
-                    Arc::new(authority.with_application_policy(self.envelope_policy.clone()))
-                        as Arc<dyn SessionAuthenticator>
-                });
-            #[cfg(not(feature = "diesel-backend"))]
-            let platform: Option<Arc<dyn SessionAuthenticator>> = None;
-            let authority = platform.unwrap_or_else(|| {
-                Arc::new(BackendSessionAuthenticator {
-                    auth_service,
-                    envelope_policy: self.envelope_policy.clone(),
-                })
-            });
-            let auth = Wire2SessionAuth::new(authority);
-            #[cfg(all(feature = "im", feature = "diesel-backend"))]
-            let auth = if let Some(store) = &self.shared_resume {
-                auth.with_shared_resume(store.clone())
-            } else {
-                auth
-            };
-            Arc::new(auth)
-        }))
-    }
-}
-
-impl std::fmt::Debug for Wire2Gateway {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Wire2Gateway")
-            .field("initialized", &self.auth.get().is_some())
-            .finish()
+            if let Some(platform) = &self.platform {
+                return Arc::new(platform.with_application_policy(envelope_policy));
+            }
+            Arc::new(BackendSessionAuthenticator {
+                auth_service,
+                envelope_policy,
+            })
+        })
     }
 }
 

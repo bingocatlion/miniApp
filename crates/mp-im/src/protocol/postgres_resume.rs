@@ -12,13 +12,36 @@ use im_protocol::wire2::PushResumeState;
 use prost::Message;
 use uuid::Uuid;
 
-use super::scope_of;
-use crate::db::DbPool;
-use crate::repository::diesel_impl::tenant_tx::TenantTx;
-use crate::repository::RepositoryError;
+use diesel::r2d2::{ConnectionManager, Pool};
+use diesel::PgConnection;
 
-/// Shares only detached v2 sessions through the existing IM connection pool.
-pub(in crate::messaging) struct PostgresResumeStore(pub DbPool);
+type PgPool = Pool<ConnectionManager<PgConnection>>;
+
+/// Shares detached v2 sessions through an IM PostgreSQL pool.
+pub struct PostgresResumeStore(PgPool);
+
+impl PostgresResumeStore {
+    /// Uses the caller's pool and the installed IM resume migration.
+    pub fn new(pool: PgPool) -> Self {
+        Self(pool)
+    }
+
+    /// Prunes one bounded batch and reports whether the database filled it.
+    pub async fn purge_expired(&self) -> Result<bool, Status> {
+        let pool = self.0.clone();
+        tokio::task::spawn_blocking(move || {
+            let mut conn = pool.get().map_err(|_| unavailable())?;
+            let batch: PurgeBatch =
+                diesel::sql_query("SELECT ab_im.purge_expired_wire2_resumes() AS more")
+                    .get_result(&mut conn)
+                    .map_err(|_| unavailable())?;
+            tracing::debug!(full_batch = batch.more, "pruned expired Wire2 resume state");
+            Ok(batch.more)
+        })
+        .await
+        .map_err(|_| unavailable())?
+    }
+}
 
 #[derive(QueryableByName)]
 struct TakenResume {
@@ -186,13 +209,17 @@ impl SharedResumeStore for PostgresResumeStore {
     fn save(&self, entry: SharedResumeEntry) -> AuthFuture<'_, ()> {
         let pool = self.0.clone();
         Box::pin(async move {
-            let scope = scope_of(&entry.identity).ok_or_else(unavailable)?;
+            let tenant_id =
+                Uuid::parse_str(&entry.identity.tenant_id).map_err(|_| unavailable())?;
+            let authorization_id =
+                Uuid::parse_str(&entry.identity.auth_session_id).map_err(|_| unavailable())?;
             let ttl = i32::try_from(entry.ttl_ms).map_err(|_| unavailable())?;
             tokio::task::spawn_blocking(move || {
-                let mut conn = pool.get().map_err(|error| RepositoryError::Connection(error.to_string()))?;
-                TenantTx::run_for_app(&mut conn, scope.app_id, |tx, mapped_tenant| {
-                    if mapped_tenant != scope.tenant_id {
-                        return Err(RepositoryError::Validation("IM app scope mismatch".into()));
+                let not_bound = || diesel::result::Error::NotFound;
+                let mut conn = pool.get().map_err(|_| not_bound())?;
+                crate::tenancy::run_for_app(&mut conn, entry.identity.app_id, |_| not_bound(), |tx, mapped_tenant| {
+                    if mapped_tenant != tenant_id {
+                        return Err(not_bound());
                     }
                     let gate = match entry.gate {
                         ResumeGate::Pending => 0,
@@ -212,12 +239,12 @@ impl SharedResumeStore for PostgresResumeStore {
                     .bind::<Binary, _>(entry.token_hash.as_slice())
                     .bind::<Text, _>(entry.app_ref)
                     .bind::<Binary, _>(entry.static_key_hash.as_slice())
-                    .bind::<SqlUuid, _>(scope.tenant_id)
-                    .bind::<BigInt, _>(scope.app_id)
-                    .bind::<BigInt, _>(scope.user_id)
-                    .bind::<BigInt, _>(scope.device_id)
-                    .bind::<BigInt, _>(scope.protocol_session_id)
-                    .bind::<SqlUuid, _>(scope.auth_session_id)
+                    .bind::<SqlUuid, _>(tenant_id)
+                    .bind::<BigInt, _>(entry.identity.app_id)
+                    .bind::<BigInt, _>(entry.identity.user_id)
+                    .bind::<BigInt, _>(entry.identity.device_id)
+                    .bind::<BigInt, _>(entry.identity.session_id)
+                    .bind::<SqlUuid, _>(authorization_id)
                     .bind::<Text, _>(entry.identity.account_ref)
                     .bind::<BigInt, _>(entry.identity.session_expires_at_us)
                     .bind::<SmallInt, _>(gate)
@@ -269,20 +296,4 @@ impl SharedResumeStore for PostgresResumeStore {
 struct PurgeBatch {
     #[diesel(sql_type = Bool)]
     more: bool,
-}
-
-/// Prunes one bounded batch, returning whether the database filled it.
-pub(in crate::messaging) async fn purge_expired(pool: DbPool) -> Result<bool, RepositoryError> {
-    tokio::task::spawn_blocking(move || {
-        let mut conn = pool
-            .get()
-            .map_err(|error| RepositoryError::Connection(error.to_string()))?;
-        let batch: PurgeBatch =
-            diesel::sql_query("SELECT ab_im.purge_expired_wire2_resumes() AS more")
-                .get_result(&mut conn)?;
-        tracing::debug!(full_batch = batch.more, "pruned expired Wire2 resume state");
-        Ok(batch.more)
-    })
-    .await
-    .map_err(|error| RepositoryError::Internal(error.to_string()))?
 }

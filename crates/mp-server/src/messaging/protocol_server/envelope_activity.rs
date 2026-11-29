@@ -10,9 +10,10 @@ use tracing::{debug, warn};
 use uuid::Uuid;
 
 use super::ProtocolServer;
-use crate::messaging::wire2_auth::{envelope_scope_of_connection, postgres_resume};
+use crate::messaging::wire2_auth::envelope_scope_of_connection;
 use crate::repository::diesel_impl::envelope_sync::{refresh_online_sync_activity, SyncSessionKey};
 use crate::repository::RepositoryError;
+use mp_im::protocol::PostgresResumeStore;
 
 const ONLINE_REFRESH_INTERVAL: Duration = Duration::from_secs(3600);
 const ONLINE_REFRESH_BATCH_SIZE: usize = 500;
@@ -32,6 +33,7 @@ impl ProtocolServer {
             return;
         }
         let message_server = Arc::clone(&self.message_server);
+        let resume_store = PostgresResumeStore::new(pool.clone());
         let mut interval = time::interval_at(
             Instant::now() + ONLINE_REFRESH_INTERVAL,
             ONLINE_REFRESH_INTERVAL,
@@ -80,7 +82,7 @@ impl ProtocolServer {
                     if !matches!(shutdown.try_recv(), Err(TryRecvError::Empty)) {
                         return;
                     }
-                    match postgres_resume::purge_expired(pool.clone()).await {
+                    match resume_store.purge_expired().await {
                         Ok(true) => continue,
                         Ok(false) => break,
                         Err(_) => {
