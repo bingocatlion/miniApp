@@ -33,6 +33,7 @@ mp-im/                      # crate 整体 optional：mp-server 的 feature im =
   src/p2p/mailbox/          [已搬: 邮箱类型、仓储接口、配额、内存实现及清理服务]
   src/p2p/{call,peer,peer_certificate}.rs
                             [已搬: 通话、对等端发现、内存仓储和证书授权接口]
+  src/p2p/rpc/              [已搬: 通话、对等端和邮箱的 Wire2 RPC 处理器]
   src/tenancy.rs            [已搬: app_id 解析与租户事务；待搬: messaging/tenant_app_scope.rs]
   src/mapping.rs            [新] user_map、miniapp_bot、host_app ↔ 协议 app 分配
   src/open_api.rs           [新] /v1/open/im/messages:send、/v1/open/notify:send
@@ -54,6 +55,8 @@ P0 搬迁第一刀：原 `crates/backend` 中 IM 代码只加 `#[cfg(feature = "
 `mp-im/postgres` 通过 `ab_im.app_tenant_id` 解析协议应用，绑定 `ab.tenant_id` 后执行仓储操作。服务端保留 `TenantTx::run_for_app` 的入口与错误类型。邮箱的 PostgreSQL 仓储和后台清理适配器仍位于 `mp-server`，复用独立 crate 提供的仓储契约与配额规则。
 
 `mp-im/server` 提供 P2P 对等端发现、通话生命周期、信令投递和证书授权接口。宿主通过 `P2pCallRelay` 接入在线连接。PostgreSQL 适配器继续调用宿主的证书服务，并在同一事务提交通话终态和离线邮箱记录。
+
+P2P RPC 处理器通过回调把原有方法元数据交给宿主网关注册表。宿主提供默认应用 ID 解析器与证书授权实现。平台连接的应用范围通过共享的 `routing::enforce_platform_app` 验证。
 
 ## 2b. 平台 IM 表（迁移 0102，仅 feature im）
 

@@ -7,7 +7,6 @@ mod worker;
 
 #[cfg(feature = "diesel-backend")]
 pub use diesel::DieselP2pMailboxStore;
-pub(crate) use mp_im::p2p::mailbox::DEFAULT_MAILBOX_QUOTA_BYTES;
 pub use mp_im::p2p::mailbox::{
     cleanup, memory, quota, service, traits, types, MemoryP2pMailboxStore,
     P2pMailboxCleanupService, P2pMailboxError, P2pMailboxItem, P2pMailboxPullQuery,

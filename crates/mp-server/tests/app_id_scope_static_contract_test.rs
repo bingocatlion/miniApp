@@ -140,12 +140,12 @@ fn contacts_users_handlers_do_not_fall_back_to_raw_app_zero() {
 fn p2p_handlers_do_not_fall_back_to_raw_app_zero() {
     for (relative_path, forbidden, reason) in [
         (
-            "src/messaging/p2p_call_handlers.rs",
+            "../mp-im/src/p2p/rpc/p2p_call_handlers.rs",
             "context.app_id().filter(|value| *value != 0).unwrap_or_else(crate::config::get_default_app_id)",
             "p2p.call handlers must use a normalized non-zero app scope for call signaling and ICE server access",
         ),
         (
-            "src/messaging/p2p_peer_handlers.rs",
+            "../mp-im/src/p2p/rpc/p2p_peer_handlers.rs",
             "context.app_id().filter(|value| *value > 0).unwrap_or_else(crate::config::get_default_app_id)",
             "p2p.peer handlers must use a normalized non-zero app scope for peer registration and lookup",
         ),
@@ -156,6 +156,7 @@ fn p2p_handlers_do_not_fall_back_to_raw_app_zero() {
         ),
     ] {
         assert_absent(relative_path, forbidden, reason);
+        assert_absent(relative_path, ".unwrap_or(0)", reason);
     }
 }
 

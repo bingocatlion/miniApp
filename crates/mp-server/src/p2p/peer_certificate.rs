@@ -1,25 +1,9 @@
 //! Platform certificate authority for P2P peer registration.
 
-use im_protocol::{wire2::control::error_code, ProtocolError};
-
 pub use mp_im::p2p::peer_certificate::{P2pCallCertificateAuthority, PeerRegistrationAuthority};
 
-/// Reports any absent or invalid proof without echoing identity or endpoint data.
-pub(crate) fn denied() -> ProtocolError {
-    ProtocolError::RpcError {
-        code: error_code::PERMISSION_DENIED,
-        message: "PEER_CERTIFICATE_INVALID".into(),
-    }
-}
-
-/// Reports a retryable dependency failure with a bounded diagnostic label.
-pub(crate) fn unavailable(stage: &'static str) -> ProtocolError {
-    tracing::warn!(stage, "peer certificate authority unavailable");
-    ProtocolError::RpcError {
-        code: error_code::UNAVAILABLE,
-        message: "PEER_CERTIFICATE_UNAVAILABLE".into(),
-    }
-}
+#[cfg(feature = "diesel-backend")]
+use mp_im::p2p::peer_certificate::{denied, unavailable};
 
 #[cfg(feature = "diesel-backend")]
 pub use postgres::PostgresPeerRegistrationAuthority;

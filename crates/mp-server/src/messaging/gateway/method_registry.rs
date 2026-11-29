@@ -32,18 +32,7 @@ use super::audit::{AuditEvent, AuditEventKind, GatewayAuditLogger};
 use super::method_descriptor::{find_method_descriptor, ImplementationStatus, METHOD_DESCRIPTORS};
 use super::rate_limiter::{RateLimitResult, RateLimiter};
 
-/// 方法元数据
-#[derive(Debug, Clone)]
-pub struct MethodMeta {
-    pub method_id: i32,
-    pub name: String,
-    /// 是否为 mutating 方法（写操作需审计）
-    pub mutating: bool,
-    /// 是否需要认证
-    pub requires_auth: bool,
-    /// 撤回时限（秒），仅用于 deleteMessages 类方法
-    pub revoke_time_limit: Option<u64>,
-}
+pub use mp_im::routing::MethodMeta;
 
 /// 方法注册条目
 struct MethodEntry {

@@ -3,9 +3,7 @@
 #[cfg(feature = "diesel-backend")]
 mod postgres;
 
-pub(crate) use mp_im::p2p::call::{
-    call_counterpart_devices, target_identity, CallTermination, P2pCallRelay,
-};
+pub(crate) use mp_im::p2p::call::P2pCallRelay;
 pub use mp_im::p2p::call::{
     IssuedP2pCallIceServers, MemoryP2pCallStateStore, P2pCallCleanupRunSummary,
     P2pCallCleanupService, P2pCallCleanupStats, P2pCallCleanupWorker, P2pCallCleanupWorkerConfig,

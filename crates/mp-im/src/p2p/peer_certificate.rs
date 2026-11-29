@@ -1,7 +1,9 @@
 //! Platform proof interfaces for P2P registration and calling.
 
 use async_trait::async_trait;
-use im_protocol::{rpc_context::RpcContext, ProtocolResult};
+use im_protocol::{
+    rpc_context::RpcContext, wire2::control::error_code, ProtocolError, ProtocolResult,
+};
 
 use super::peer::P2pPeerRecord;
 
@@ -32,4 +34,21 @@ pub trait P2pCallCertificateAuthority: Send + Sync {
         account_id: i64,
         device_id: i64,
     ) -> ProtocolResult<()>;
+}
+
+/// Reports any absent or invalid proof without echoing identity or endpoint data.
+pub fn denied() -> ProtocolError {
+    ProtocolError::RpcError {
+        code: error_code::PERMISSION_DENIED,
+        message: "PEER_CERTIFICATE_INVALID".into(),
+    }
+}
+
+/// Reports a retryable dependency failure with a bounded diagnostic label.
+pub fn unavailable(stage: &'static str) -> ProtocolError {
+    tracing::warn!(stage, "peer certificate authority unavailable");
+    ProtocolError::RpcError {
+        code: error_code::UNAVAILABLE,
+        message: "PEER_CERTIFICATE_UNAVAILABLE".into(),
+    }
 }

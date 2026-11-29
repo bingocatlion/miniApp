@@ -22,7 +22,7 @@ chrono = { workspace = true, optional = true }
 dashmap = { version = "5.0", optional = true }
 diesel = { version = "2.3.5", features = ["postgres", "uuid"], optional = true }
 futures-util = { version = "0.3", optional = true }
-im-protocol = { package = "mp-im-protocol", path = "../mp-im-protocol", default-features = false, optional = true }
+im-protocol = { package = "mp-im-protocol", path = "../mp-im-protocol", default-features = false, features = ["server"], optional = true }
 log = { version = "0.4", optional = true }
 mp-infra = { path = "../infra", features = ["redis"], optional = true }
 parking_lot = { version = "0.12", optional = true }

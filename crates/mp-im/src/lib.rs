@@ -4,5 +4,7 @@
 pub mod cluster;
 #[cfg(feature = "server")]
 pub mod p2p;
+#[cfg(feature = "server")]
+pub mod routing;
 #[cfg(feature = "postgres")]
 pub mod tenancy;
