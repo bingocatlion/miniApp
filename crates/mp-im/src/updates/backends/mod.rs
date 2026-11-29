@@ -12,3 +12,4 @@ pub mod redis_counter;
 pub mod redis_seq_queue;
 #[cfg(feature = "scylla-backend")]
 pub mod scylla_backend;
+pub mod storage;

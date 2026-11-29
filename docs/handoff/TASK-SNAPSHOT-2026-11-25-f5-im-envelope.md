@@ -1365,3 +1365,8 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 独立套件 324 项通过，其中 26 项覆盖 ScyllaDB 的表、查询、行解码和仓储契约。宿主 Scylla runtime 与双库 parity 测试目标编译通过。Rust CI 增加独立 Scylla 配置的测试步骤。
 - `mp-im` 自身的严格 Clippy 通过。包含依赖的检查命中 `mp-im-protocol::SharedResumeTake` 的既有 `large_enum_variant`。
 - Docker Engine 未响应，当前迁移后的 ScyllaDB 实库回归待跑。远端 Rust workflow 仍为 `disabled_manually`。F5 为 44/58。 [模块边界](../detailed-design/services/mp-im.md#2a-模块树与-feature-门控)
+
+### 2026-11-29 · F5 1.1 Updates 存储工厂
+
+- `mp-im` 接管同一套基础存储选型、连接和 trace bundle 构建，宿主沿用仓储入口并装配 Basu 或 NATS。
+- 独立配置通过 354 项。实际 PG17、Redis、NATS 与 Wire2 的六个宿主目标通过 52 项，包含消息和游标原子性、差量、Redis 队列和 JetStream 双节点投递。F5 为 44/58。

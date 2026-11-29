@@ -65,6 +65,8 @@ Updates 编解码、差量、状态计算和写入在 `mp-im` 内运行。独立
 
 `mp-im/scylla-backend` 提供 ScyllaDB Updates 适配器。宿主同时启用 `im` 和 `scylla-backend` 时转发此 feature。启动工厂沿用原有连接和 keyspace 配置。`ScyllaUpdatesBackend::connect` 持有独立驱动 runtime，调用方也可通过 `new` 注入已建立的驱动会话。
 
+`updates::backends::storage::UpdatesStorage::new(config)` 根据 `UpdatesConfig` 创建内存、PostgreSQL 或 ScyllaDB 实例，并组合同一组计数器和仓储。`build_trait_bundle` 返回共享句柄。宿主复用该入口，再装配 Basu 或 NATS 事件总线及监控。
+
 ## 2b. 平台 IM 表（迁移 0102，仅 feature im）
 
 ```sql
