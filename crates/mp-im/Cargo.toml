@@ -14,6 +14,7 @@ server = [
     "dep:tokio", "dep:tracing", "dep:uuid",
 ]
 postgres = ["server", "dep:diesel", "dep:jsonwebtoken", "dep:serde_json"]
+push-tokens = ["server", "dep:aes-gcm", "dep:rand", "dep:reqwest", "dep:serde_json"]
 scylla-backend = ["server", "dep:scylla", "dep:serde_json", "tokio/rt-multi-thread"]
 redis-cache = ["server", "dep:mp-infra", "dep:serde_json"]
 websocket = [
@@ -21,7 +22,7 @@ websocket = [
     "dep:hex", "dep:serde_json", "dep:tokio-util",
 ]
 gateway-bin = [
-    "websocket", "postgres", "redis-cache", "actix-web/rustls-0_23",
+    "websocket", "postgres", "push-tokens", "redis-cache", "actix-web/rustls-0_23",
     "dep:mp-migrations", "dep:rustls", "dep:rustls-pemfile", "dep:tracing-subscriber", "dep:zeroize",
 ]
 otel = []
@@ -30,6 +31,7 @@ otel = []
 actix = { version = "0.13", optional = true }
 actix-web = { version = "4.0", default-features = false, features = ["ws"], optional = true }
 actix-web-actors = { version = "4.0", optional = true }
+aes-gcm = { version = "0.10.3", optional = true }
 async-trait = { workspace = true, optional = true }
 base64 = { version = "0.22.1", optional = true }
 chrono = { workspace = true, optional = true }
@@ -46,6 +48,8 @@ mp-kernel = { path = "../mp-kernel", optional = true }
 mp-migrations = { path = "../infra/migrations", features = ["im"], optional = true }
 parking_lot = { version = "0.12", optional = true }
 prost = { version = "0.12", optional = true }
+rand = { version = "0.8", optional = true }
+reqwest = { workspace = true, features = ["blocking", "rustls-tls"], optional = true }
 rmp-serde = { version = "1.3", optional = true }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"], optional = true }
 rustls-pemfile = { version = "2.2", optional = true }

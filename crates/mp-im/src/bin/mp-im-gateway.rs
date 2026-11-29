@@ -16,6 +16,8 @@ use mp_im::protocol::websocket::{
     keyset::{resolve_key_set_document, SIGNED_KEYSET_ENV},
 };
 use mp_im::protocol::{PostgresResumeStore, Wire2EnvelopeHost, Wire2Gateway};
+use mp_im::push::token_envelope::configured_device_token_envelope_key_provider;
+use mp_im::push::token_rpc::register_postgres_device_token_handlers;
 use mp_im::updates::config::UpdatesConfig;
 use mp_infra::cache::{CacheClient, CacheKeyspace};
 use serde_json::json;
@@ -235,10 +237,16 @@ async fn serve(settings: Settings, pool: PgPool) -> io::Result<()> {
     let authority =
         PlatformSessionAuthenticator::new(pool.clone(), &settings.secret, chrono::Utc::now);
     let auth = auth.session_auth(|policy| Arc::new(authority.with_application_policy(policy)));
-    let server = MessageServer::with_key_manager(
+    let mut server = MessageServer::with_key_manager(
         Arc::new(InMemoryServerStorage::new()),
         ServerConfig::default(),
         settings.keys,
+    );
+    register_postgres_device_token_handlers(
+        server.rpc_server_mut(),
+        pool.clone(),
+        authority.clone(),
+        configured_device_token_envelope_key_provider(),
     );
     let updates = UpdatesConfig::from_env();
     let (gateway, relay) = Gateway::new(

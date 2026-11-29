@@ -11,18 +11,24 @@ use ed25519_dalek::{Signer, SigningKey};
 use futures_util::{Sink, SinkExt, Stream};
 use im_protocol::protocol::{
     api_response, input_dialog_peer, input_peer, message_content, message_envelope,
-    messages_affected_messages, uk_update, uk_updates, updates_difference, ApiMethodId, ApiRequest,
-    ApiResponse, ConversationKind, ConversationRef, InputDialogPeer, InputDialogPeerCtor,
-    InputPeer, InputPeerUserCtor, MessageContent, MessageEnvelope, MessagesGetDialogsResponse,
-    MessagesGetHistoryRequest, MessagesGetHistoryResponse, MessagesGetPeerDialogsRequest,
-    MessagesGetPeerDialogsResponse, MessagesReadHistoryRequest, MessagesReadHistoryResponse,
-    MessagesSendRequest, MessagesSendResponse, TextContent, UkUpdate, UpdatesGetDifferenceRequest,
+    messages_affected_messages, uk_update, uk_updates, updates_difference,
+    AccountRegisterDeviceRequest, AccountRegisterDeviceResponse, AccountUnregisterDeviceRequest,
+    AccountUnregisterDeviceResponse, ApiMethodId, ApiRequest, ApiResponse, ConversationKind,
+    ConversationRef, InputDialogPeer, InputDialogPeerCtor, InputPeer, InputPeerUserCtor,
+    MessageContent, MessageEnvelope, MessagesGetDialogsResponse, MessagesGetHistoryRequest,
+    MessagesGetHistoryResponse, MessagesGetPeerDialogsRequest, MessagesGetPeerDialogsResponse,
+    MessagesReadHistoryRequest, MessagesReadHistoryResponse, MessagesSendRequest,
+    MessagesSendResponse, TextContent, UkUpdate, UpdatesGetDifferenceRequest,
     UpdatesGetDifferenceResponse, UpdatesGetStateResponse,
 };
 use im_protocol::wire2::control::{session_state, ClientAuth, ClientOffer, MESSAGE_ENVELOPE_V2};
 use im_protocol::wire2::{
     keys::x25519_public, uk, ClientHandshakeConfig, Fields, PinnedServerKey, SessionHandle,
     TransportKind, WireMessage,
+};
+use mp_im::push::{
+    endpoint_contract::{DeviceTokenEndpointOwnerScope, DeviceTokenOwnerRelation},
+    postgres_endpoints::PostgresDeviceTokenEndpoints,
 };
 use mp_infra::cache::{CacheClient, CacheKeyspace};
 use mp_kernel::ids::{OpaqueToken, PublicIdKind, TokenPrefix};
@@ -150,6 +156,7 @@ impl Account {
 #[derive(Deserialize)]
 struct Credential {
     im_user_id: String,
+    im_device_id: String,
     protocol_token: String,
 }
 
@@ -486,6 +493,32 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
         .to_string();
     let root = SigningKey::from_bytes(&[0x72; 32]);
     let gateway_db = format!("{database}&options=-c%20role%3Dab_im_app");
+    let vault = TcpListener::bind("127.0.0.1:0").unwrap();
+    let vault_origin = format!("http://{}", vault.local_addr().unwrap());
+    let vault_server = actix_web::HttpServer::new(|| {
+        actix_web::App::new().route(
+            "/v1/secret/data/mp/device-token-envelope",
+            actix_web::web::get().to(|request: actix_web::HttpRequest| async move {
+                assert_eq!(
+                    request.headers().get("X-Vault-Token").unwrap(),
+                    "fixture-vault-token"
+                );
+                actix_web::web::Json(serde_json::json!({
+                    "data": {
+                        "data": { "current_version": 1, "keys": { "1": STANDARD.encode([0x68; 32]) } },
+                        "metadata": { "version": 1 }
+                    }
+                }))
+            }),
+        )
+    })
+    .workers(1)
+    .disable_signals()
+    .listen(vault)
+    .unwrap()
+    .run();
+    let vault_handle = vault_server.handle();
+    actix_web::rt::spawn(vault_server);
     let start = |seed| {
         Node::start(
             &binary,
@@ -496,6 +529,7 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
             &hosts,
             seed,
             &root,
+            (seed == 0x83).then_some(vault_origin.as_str()),
         )
     };
     let mut left = start(0x81);
@@ -513,6 +547,7 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
     let receiving = receiver.issue(&https, &auth, &left_url, &left_key).await;
     let sender_id = sending.im_user_id.parse().unwrap();
     let receiver_id = receiving.im_user_id.parse().unwrap();
+    let receiver_device = receiving.im_device_id.parse().unwrap();
     assert_ne!(sender_id, receiver_id);
     let (_, mut send_socket) = wss.ws(left_url.as_str()).connect().await.unwrap();
     let (status, session, send_wire) = wire2_socket::open_wire_with_state(
@@ -559,10 +594,122 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
     )
     .await;
     let mut local = recv_start.sync_state.unwrap();
-    let first: MessagesSendResponse = rpc(
+    let token = "standalone-process-fcm-fixture";
+    let register_request = AccountRegisterDeviceRequest {
+        token_type: 2,
+        token: token.into(),
+        use_verified_device_owners: true,
+        ..Default::default()
+    };
+    let registration: AccountRegisterDeviceResponse = rpc(
+        &mut recv_socket,
+        &recv_wire,
+        2,
+        ApiMethodId::ApiAccountRegisterdevice,
+        register_request.encode_to_vec(),
+    )
+    .await;
+    assert!(registration.result);
+    assert!(registration.endpoint_version.unwrap() > 0);
+
+    let endpoints = PostgresDeviceTokenEndpoints::new(
+        Pool::builder()
+            .max_size(1)
+            .build(ConnectionManager::new(gateway_db.clone()))
+            .unwrap(),
+    );
+    let ownership = DeviceTokenEndpointOwnerScope {
+        tenant_id: tenant,
+        app_id: APP_ID,
+        owner: DeviceTokenOwnerRelation {
+            user_id: receiver_id,
+            device_id: receiver_device,
+        },
+    };
+    let stored = endpoints.list_for_owner(&ownership).await.unwrap();
+    assert_eq!(stored.len(), 1);
+    assert_eq!(stored[0].owner_snapshot, [ownership.owner].into());
+    assert_eq!(stored[0].token_key_version, 1);
+    assert_ne!(stored[0].encrypted_token, token.as_bytes());
+    let replay: AccountRegisterDeviceResponse = rpc(
+        &mut recv_socket,
+        &recv_wire,
+        3,
+        ApiMethodId::ApiAccountRegisterdevice,
+        register_request.encode_to_vec(),
+    )
+    .await;
+    assert_eq!(replay, registration);
+
+    let unrelated: AccountUnregisterDeviceResponse = rpc(
         &mut send_socket,
         &send_wire,
         2,
+        ApiMethodId::ApiAccountUnregisterdevice,
+        AccountUnregisterDeviceRequest {
+            token_type: 2,
+            token: token.into(),
+            expected_version: registration.endpoint_version,
+            ..Default::default()
+        }
+        .encode_to_vec(),
+    )
+    .await;
+    assert!(!unrelated.result);
+
+    let stale = rpc_response(
+        &mut recv_socket,
+        &recv_wire,
+        4,
+        ApiMethodId::ApiAccountUnregisterdevice,
+        AccountUnregisterDeviceRequest {
+            token_type: 2,
+            token: token.into(),
+            expected_version: Some(registration.endpoint_version.unwrap() + 1),
+            ..Default::default()
+        }
+        .encode_to_vec(),
+    )
+    .await;
+    assert!(matches!(
+        stale.result,
+        Some(api_response::Result::Error(error)) if error.code == 409
+    ));
+
+    let removed: AccountUnregisterDeviceResponse = rpc(
+        &mut recv_socket,
+        &recv_wire,
+        5,
+        ApiMethodId::ApiAccountUnregisterdevice,
+        AccountUnregisterDeviceRequest {
+            token_type: 2,
+            token: token.into(),
+            expected_version: registration.endpoint_version,
+            ..Default::default()
+        }
+        .encode_to_vec(),
+    )
+    .await;
+    assert!(removed.result);
+    assert!(endpoints
+        .list_for_owner(&ownership)
+        .await
+        .unwrap()
+        .is_empty());
+    let replacement: AccountRegisterDeviceResponse = rpc(
+        &mut recv_socket,
+        &recv_wire,
+        6,
+        ApiMethodId::ApiAccountRegisterdevice,
+        register_request.encode_to_vec(),
+    )
+    .await;
+    assert!(replacement.result);
+    assert!(replacement.endpoint_version.unwrap() > registration.endpoint_version.unwrap());
+    let first: MessagesSendResponse = rpc(
+        &mut send_socket,
+        &send_wire,
+        3,
         ApiMethodId::ApiMessagesSend,
         batch(sender_id, receiver_id, 1..=1),
     )
@@ -595,7 +742,7 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
     let receipt: MessagesReadHistoryResponse = rpc(
         &mut recv_socket,
         &recv_wire,
-        2,
+        7,
         ApiMethodId::ApiMessagesReadhistory,
         mark_read.clone(),
     )
@@ -634,7 +781,7 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
     let sender_dialogs: MessagesGetDialogsResponse = rpc(
         &mut send_socket,
         &send_wire,
-        3,
+        4,
         ApiMethodId::ApiMessagesGetdialogs,
         Vec::new(),
     )
@@ -643,7 +790,7 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
     let repeated: MessagesReadHistoryResponse = rpc(
         &mut recv_socket,
         &recv_wire,
-        3,
+        8,
         ApiMethodId::ApiMessagesReadhistory,
         mark_read,
     )
@@ -662,7 +809,7 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
     let offline: MessagesSendResponse = rpc(
         &mut send_socket,
         &send_wire,
-        4,
+        5,
         ApiMethodId::ApiMessagesSend,
         batch(sender_id, receiver_id, 2..=6),
     )
@@ -679,11 +826,49 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
     )
     .await;
     assert_eq!(status, session_state::RESUMED, "{:?}", resumed.reason);
+    let unavailable = rpc_response(
+        &mut resumed_socket,
+        &resume_wire,
+        1,
+        ApiMethodId::ApiAccountRegisterdevice,
+        register_request.encode_to_vec(),
+    )
+    .await;
+    assert!(
+        matches!(
+            &unavailable.result,
+            Some(api_response::Result::Error(error))
+                if error.code == 503 && error.message == "RPC error: 503 - DEVICE_TOKEN_KEY_UNAVAILABLE"
+        ),
+        "unexpected response from keyless gateway: {unavailable:?}"
+    );
+    let retained = endpoints.list_for_owner(&ownership).await.unwrap();
+    assert_eq!(retained.len(), 1);
+    assert_eq!(Some(retained[0].version), replacement.endpoint_version);
+    let logout: AccountUnregisterDeviceResponse = rpc(
+        &mut resumed_socket,
+        &resume_wire,
+        2,
+        ApiMethodId::ApiAccountUnregisterdevice,
+        AccountUnregisterDeviceRequest {
+            unregister_current_device: true,
+            ..Default::default()
+        }
+        .encode_to_vec(),
+    )
+    .await;
+    assert!(logout.result);
+    assert!(endpoints
+        .list_for_owner(&ownership)
+        .await
+        .unwrap()
+        .is_empty());
+
     let from = local.pts;
     let difference: UpdatesGetDifferenceResponse = rpc(
         &mut resumed_socket,
         &resume_wire,
-        1,
+        3,
         ApiMethodId::ApiUpdatesGetdifference,
         UpdatesGetDifferenceRequest {
             from_state: Some(local),
@@ -707,7 +892,7 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
     let dialogs: MessagesGetDialogsResponse = rpc(
         &mut resumed_socket,
         &resume_wire,
-        2,
+        4,
         ApiMethodId::ApiMessagesGetdialogs,
         Vec::new(),
     )
@@ -740,7 +925,7 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
     let history: MessagesGetHistoryResponse = rpc(
         &mut resumed_socket,
         &resume_wire,
-        3,
+        5,
         ApiMethodId::ApiMessagesGethistory,
         MessagesGetHistoryRequest {
             conversation: dialog.conversation.clone(),
@@ -775,7 +960,7 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
     let by_ref: MessagesGetPeerDialogsResponse = rpc(
         &mut resumed_socket,
         &resume_wire,
-        4,
+        6,
         ApiMethodId::ApiMessagesGetpeerdialogs,
         resolve.encode_to_vec(),
     )
@@ -787,7 +972,7 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
     let by_peers: MessagesGetPeerDialogsResponse = rpc(
         &mut resumed_socket,
         &resume_wire,
-        5,
+        7,
         ApiMethodId::ApiMessagesGetpeerdialogs,
         MessagesGetPeerDialogsRequest {
             peers: vec![peer.clone(), peer.clone(), dialog_peer(i64::MAX, None)],
@@ -799,7 +984,7 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
     assert_eq!(by_peers.items.as_slice(), std::slice::from_ref(dialog));
     for (request_id, request, code, reason) in [
         (
-            6,
+            8,
             MessagesGetPeerDialogsRequest {
                 peers: vec![peer],
                 ..resolve.clone()
@@ -808,7 +993,7 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
             "DIALOG_SELECTOR_CONFLICT",
         ),
         (
-            7,
+            9,
             MessagesGetPeerDialogsRequest {
                 session_ref: Some("mp_ses_wrong_kind".into()),
                 peers: Vec::new(),
@@ -817,7 +1002,7 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
             "SESSION_REF_INVALID",
         ),
         (
-            8,
+            10,
             MessagesGetPeerDialogsRequest {
                 peers: vec![dialog_peer(sender_id, Some(APP_ID + 1))],
                 session_ref: None,
@@ -898,7 +1083,7 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
     let still_active: UpdatesGetStateResponse = rpc(
         &mut resumed_socket,
         &resume_wire,
-        9,
+        11,
         ApiMethodId::ApiUpdatesGetstate,
         Vec::new(),
     )
@@ -927,7 +1112,7 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
     let unaffected: UpdatesGetStateResponse = rpc(
         &mut send_socket,
         &send_wire,
-        5,
+        6,
         ApiMethodId::ApiUpdatesGetstate,
         Vec::new(),
     )
@@ -943,6 +1128,7 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
     expect_revoked(&mut send_socket, &send_wire, Duration::from_secs(35)).await;
     drop((send_socket, resumed_socket));
     left.stop().await;
+    vault_handle.stop(false).await;
     auth.process.kill().await.unwrap();
     println!("STANDALONE_AUTH_REDIS_WSS_DELIVERY_PASS live=1 caught_up=5");
     println!("STANDALONE_PLATFORM_REVOCATION_PASS redis=1 sweep=1");

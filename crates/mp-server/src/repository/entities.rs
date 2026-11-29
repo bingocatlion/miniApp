@@ -309,36 +309,7 @@ pub struct AuthorizationPolicyUpdateOutcome {
 // Device Push Token Entity
 // ============================================================================
 
-/// Server-verified ownership scope for one device push token.
-///
-/// ApiMethodId is intentionally absent: it only identifies the wire request
-/// type and must never become persisted authorization or token state.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct DevicePushTokenScope {
-    pub tenant_id: Uuid,
-    pub app_id: i64,
-    pub user_id: i64,
-    pub device_id: i64,
-}
-
-impl DevicePushTokenScope {
-    /// Reject invalid identity before dispatching a repository request.
-    pub fn validate(&self) -> Result<(), String> {
-        if self.tenant_id.is_nil() {
-            return Err("tenant_id must not be nil".to_string());
-        }
-        if self.app_id <= 0 {
-            return Err("app_id must be positive".to_string());
-        }
-        if self.user_id <= 0 {
-            return Err("user_id must be positive".to_string());
-        }
-        if self.device_id <= 0 {
-            return Err("device_id must be positive".to_string());
-        }
-        Ok(())
-    }
-}
+pub use mp_kernel::im_push::DevicePushTokenScope;
 
 /// Server-verified ownership scope for all of one user's device tokens.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -364,24 +335,7 @@ impl DevicePushTokenUserScope {
     }
 }
 
-/// External push provider selected by an explicitly configured mapping.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum DevicePushProvider {
-    Fcm,
-    Apns,
-    Harmony,
-}
-
-impl DevicePushProvider {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Fcm => "fcm",
-            Self::Apns => "apns",
-            Self::Harmony => "harmony",
-        }
-    }
-}
+pub use mp_kernel::im_push::DevicePushProvider;
 
 /// Persisted push token record. Token access is restricted to the delivery boundary.
 #[derive(Debug, Clone)]

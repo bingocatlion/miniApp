@@ -112,6 +112,23 @@ class GatewayManifestTest(unittest.TestCase):
                 item["backend"]["service"], {"name": "mp-im", "port": {"name": "http-wire2"}}
             )
 
+    def test_standalone_device_token_vault_settings_reference_an_optional_secret(self):
+        """A deployment can grant Vault read access without embedding key material."""
+        for name in (
+            "DEVICE_TOKEN_KEY_PROVIDER",
+            "DEVICE_TOKEN_VAULT_ADDR",
+            "DEVICE_TOKEN_VAULT_TOKEN",
+            "DEVICE_TOKEN_VAULT_MOUNT",
+            "DEVICE_TOKEN_VAULT_PATH",
+            "VAULT_NAMESPACE",
+        ):
+            with self.subTest(setting=name):
+                self.assertEqual(
+                    self.env[name]["valueFrom"]["secretKeyRef"],
+                    {"name": "mp-im-device-token-vault", "key": name, "optional": True},
+                )
+                self.assertNotIn("value", self.env[name])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -27,6 +27,42 @@ spec:
               value: /run/secrets/mp-im/im-jwt.key
             - name: MP_WIRE2_SIGNED_KEYSET
               value: /etc/mp-im/wire2/keyset.json
+            - name: DEVICE_TOKEN_KEY_PROVIDER
+              valueFrom:
+                secretKeyRef:
+                  name: mp-im-device-token-vault
+                  key: DEVICE_TOKEN_KEY_PROVIDER
+                  optional: true
+            - name: DEVICE_TOKEN_VAULT_ADDR
+              valueFrom:
+                secretKeyRef:
+                  name: mp-im-device-token-vault
+                  key: DEVICE_TOKEN_VAULT_ADDR
+                  optional: true
+            - name: DEVICE_TOKEN_VAULT_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: mp-im-device-token-vault
+                  key: DEVICE_TOKEN_VAULT_TOKEN
+                  optional: true
+            - name: DEVICE_TOKEN_VAULT_MOUNT
+              valueFrom:
+                secretKeyRef:
+                  name: mp-im-device-token-vault
+                  key: DEVICE_TOKEN_VAULT_MOUNT
+                  optional: true
+            - name: DEVICE_TOKEN_VAULT_PATH
+              valueFrom:
+                secretKeyRef:
+                  name: mp-im-device-token-vault
+                  key: DEVICE_TOKEN_VAULT_PATH
+                  optional: true
+            - name: VAULT_NAMESPACE
+              valueFrom:
+                secretKeyRef:
+                  name: mp-im-device-token-vault
+                  key: VAULT_NAMESPACE
+                  optional: true
           volumeMounts:
             - name: gateway-signing
               mountPath: /run/secrets/mp-im

@@ -234,8 +234,11 @@ python3 scripts/test/im-staging-manifest-test.py
 |---|---|
 | Secret `mp-im-runtime` | `DATABASE_URL` 以 `ab_im_app` 访问已迁移数据库且使用 `search_path=ab_im,public`，以及 `REDIS_URL` 和 `MP_WIRE2_SERVER_STATIC_KEYS` |
 | Secret `mp-im-gateway-signing` | `im-jwt.key` 的内容为 Auth 签发服务使用的同一份 32 字节原始签名密钥。文件由 Secret 投影至 `/run/secrets/mp-im/im-jwt.key`，权限为 `0440` |
+| 可选 Secret `mp-im-device-token-vault` | 设置 `DEVICE_TOKEN_KEY_PROVIDER=vault`、`DEVICE_TOKEN_VAULT_ADDR` 和 `DEVICE_TOKEN_VAULT_TOKEN` 启用设备令牌登记。若使用自定义 KV 挂载、路径或命名空间，可另设 `DEVICE_TOKEN_VAULT_MOUNT`、`DEVICE_TOKEN_VAULT_PATH` 和 `VAULT_NAMESPACE` |
 | ConfigMap `mp-im-wire-keyset` | `keyset.json` 为覆盖活动 Noise 公钥的离线签名文档，挂载至 `/etc/mp-im/wire2/keyset.json` |
 | ConfigMap `mp-im-config` | `MP_WIRE2_ENVELOPE_V2_HOSTS` 与数据库中的宿主映射一致。若显式设置 `REDIS_KEY_PREFIX`，须与 Auth 撤销 worker 使用同一命名空间 |
+
+预发和生产使用 HTTPS Vault 地址。默认密钥文档位于 KV v2 的 `secret/data/mp/device-token-envelope`。为网关凭据授予该路径的读取权限。密钥不可用时，登记返回 503 并保留已有绑定。显式解绑与退出清理仍可使用。
 
 两个副本从各自的 Pod UID 派生节点号。对每个 Pod 检查 `checks.im.status` 和 `checks.redis.status` 均为 `ok`。随后通过 Ingress 验证 `GET /v2/wire/keyset` 的离线签名和 `/ws/integrated` 的升级，再运行 G3 收发验收。 [独立镜像构建](../services/mp-im.md#独立可执行入口)
 

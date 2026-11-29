@@ -5,14 +5,12 @@ use std::sync::Arc;
 use im_protocol::server::session_auth::{AuthFuture, AuthenticatedIdentity, SessionAuthenticator};
 use im_protocol::wire2::control::Status;
 use mp_im::protocol::{
-    platform_auth::{PlatformSessionAuthenticator as SharedAuthenticator, PlatformSessionScope},
-    Wire2EnvelopePolicy,
+    platform_auth::PlatformSessionAuthenticator as SharedAuthenticator, Wire2EnvelopePolicy,
 };
-use uuid::Uuid;
 
 use crate::{
     db::DbPool,
-    repository::{AuthSessionScope, DevicePushTokenScope, RepositoryError},
+    repository::{DevicePushTokenScope, RepositoryError},
     services::device_token_endpoint_outbox_dispatcher::PlatformPushOwnerActivity,
     worker::Clock,
 };
@@ -38,29 +36,6 @@ impl PlatformSessionAuthenticator {
     /// Shares the verifier with the online authorization sweep.
     pub(in crate::messaging) fn shared(&self) -> SharedAuthenticator {
         self.0.clone()
-    }
-
-    /// Rechecks the scope used by a host RPC against the current platform authority.
-    pub(in crate::messaging) async fn read_scoped_authority(
-        &self,
-        scope: AuthSessionScope,
-        device_session_id: Option<Uuid>,
-        expires_at_us: i64,
-    ) -> Result<(), Status> {
-        self.0
-            .check_scoped_authority(
-                PlatformSessionScope {
-                    tenant_id: scope.tenant_id,
-                    app_id: scope.app_id,
-                    user_id: scope.user_id,
-                    device_id: scope.device_id,
-                    protocol_session_id: scope.protocol_session_id,
-                    auth_session_id: scope.auth_session_id,
-                },
-                device_session_id,
-                expires_at_us,
-            )
-            .await
     }
 }
 

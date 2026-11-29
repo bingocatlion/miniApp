@@ -29,6 +29,7 @@ impl Node {
         hosts: &str,
         seed: u8,
         root: &ed25519_dalek::SigningKey,
+        vault: Option<&str>,
     ) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
@@ -39,7 +40,8 @@ impl Node {
         let document = serde_json::to_string(&keys.signed_key_set(1, root)).unwrap();
         let keyset = directory.join(format!("wire2-{pod_uid}.json"));
         std::fs::write(&keyset, document).unwrap();
-        let process = Command::new(binary)
+        let mut command = Command::new(binary);
+        command
             .env_clear()
             .env("RUN_MODE", "development")
             .env("RUST_LOG", "warn")
@@ -55,7 +57,14 @@ impl Node {
             .env("UPDATES_CLUSTER_TOTAL_SHARDS", "2")
             .env("MP_WIRE2_SERVER_STATIC_KEYS", noise)
             .env("MP_WIRE2_SIGNED_KEYSET", keyset)
-            .env("MP_WIRE2_ENVELOPE_V2_HOSTS", hosts)
+            .env("MP_WIRE2_ENVELOPE_V2_HOSTS", hosts);
+        if let Some(vault) = vault {
+            command
+                .env("DEVICE_TOKEN_KEY_PROVIDER", "vault")
+                .env("DEVICE_TOKEN_VAULT_ADDR", vault)
+                .env("DEVICE_TOKEN_VAULT_TOKEN", "fixture-vault-token");
+        }
+        let process = command
             .stderr(Stdio::inherit())
             .kill_on_drop(true)
             .spawn()
@@ -217,6 +226,7 @@ pub(super) async fn verify(
             &hosts,
             seed,
             &root,
+            None,
         )
     };
     let mut origin = start(0x81);

@@ -10,44 +10,42 @@
 use async_trait::async_trait;
 use chrono::Utc;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
 
 use im_protocol::error::{ProtocolError, ProtocolResult};
+use im_protocol::protocol::ApiMethodId;
+#[cfg(test)]
 use im_protocol::protocol::{
     AccountRegisterDeviceRequest, AccountRegisterDeviceResponse, AccountUnregisterDeviceRequest,
-    AccountUnregisterDeviceResponse, ApiMethodId,
+    AccountUnregisterDeviceResponse,
 };
 use im_protocol::rpc_context::RpcContext;
-use im_protocol::server::rpc::{RpcCancellationToken, RpcHandler, RpcHandlerFuture};
+#[cfg(test)]
+use im_protocol::server::rpc::{RpcCancellationToken, RpcHandler};
+#[cfg(test)]
 use prost::Message;
 use uuid::Uuid;
 
 use crate::messaging::auth_handlers::auth_session_scope_from_context;
 use crate::messaging::gateway::method_registry::{MethodMeta, MethodRegistry};
 use crate::repository::{
-    AuthRefreshSessionFilter, AuthRefreshSessionRepository, AuthSessionScope, DevicePushTokenScope,
+    AuthRefreshSessionFilter, AuthRefreshSessionRepository, AuthSessionScope,
     DeviceTokenEndpointRepository, Pagination, RepositoryError, TenantAppMappingRepository,
 };
-use crate::services::device_token_envelope::{
-    DeviceTokenEnvelopeError, DeviceTokenEnvelopeKeyProvider,
-};
+use crate::services::device_token_envelope::DeviceTokenEnvelopeKeyProvider;
 use crate::services::device_token_registration::{
-    DevicePushRegistrationError, DevicePushRegistrationRequest, DevicePushUnregistrationError,
-    DevicePushUnregistrationRequest, DeviceTokenRegistrationService,
-    ServerIssuedDevicePushOwnerScope, ServerVerifiedDevicePushOwners,
+    HostEndpointStore, ServerIssuedDevicePushOwnerScope,
 };
-
-/// Authentication-owned source of same-device owner evidence.
-///
-/// Implementations must derive the scope from the authenticated session, not
-/// from the request payload.
-#[async_trait]
-pub(crate) trait DevicePushOwnerAuthority: Send + Sync {
-    async fn issue_scope(
-        &self,
-        context: &RpcContext,
-    ) -> ProtocolResult<ServerIssuedDevicePushOwnerScope>;
-}
+#[cfg(test)]
+use crate::services::{
+    device_token_envelope::DeviceTokenEnvelopeError,
+    device_token_registration::{
+        DevicePushRegistrationError, DevicePushRegistrationRequest,
+        DevicePushUnregistrationRequest, ServerVerifiedDevicePushOwners,
+    },
+};
+use mp_im::push::token_rpc::{
+    map_registration_validation_error, DevicePushOwnerAuthority, DeviceTokenRpcMethod,
+};
 
 /// Resolves token ownership against the authority that authenticated the channel.
 struct DevicePushOwnerAuthorities {
@@ -78,53 +76,6 @@ fn platform_push_authority_unavailable() -> ProtocolError {
     ProtocolError::RpcError {
         code: 503,
         message: "PLATFORM_IM_AUTHORITY_UNAVAILABLE".into(),
-    }
-}
-
-#[cfg(feature = "diesel-backend")]
-pub(super) struct PlatformPushOwnerAuthority(
-    pub Arc<super::wire2_auth::PlatformSessionAuthenticator>,
-);
-
-#[cfg(feature = "diesel-backend")]
-#[async_trait]
-impl DevicePushOwnerAuthority for PlatformPushOwnerAuthority {
-    /// Proves the exact current platform authorization and issues evidence for its account.
-    async fn issue_scope(
-        &self,
-        context: &RpcContext,
-    ) -> ProtocolResult<ServerIssuedDevicePushOwnerScope> {
-        let platform = context.platform_session().ok_or_else(|| {
-            ProtocolError::AuthenticationFailed("platform authorization session required".into())
-        })?;
-        let mut scope = auth_session_scope_from_context(context)?;
-        scope.auth_session_id = platform.authorization_id;
-        self.0
-            .read_scoped_authority(
-                scope.clone(),
-                platform.device_session_id,
-                platform.expires_at_us,
-            )
-            .await
-            .map_err(|status| {
-                if status.code == im_protocol::wire2::control::error_code::UNAVAILABLE {
-                    platform_push_authority_unavailable()
-                } else {
-                    ProtocolError::AuthenticationFailed("authorization session inactive".into())
-                }
-            })?;
-        tracing::debug!(
-            app_id = scope.app_id,
-            "verified platform IM device-token ownership"
-        );
-        ServerIssuedDevicePushOwnerScope::from_server(
-            scope.tenant_id,
-            scope.app_id,
-            scope.user_id,
-            scope.device_id,
-            Vec::new(),
-        )
-        .map_err(map_registration_validation_error)
     }
 }
 
@@ -302,16 +253,6 @@ impl DevicePushOwnerAuthority for PostgresDevicePushOwnerAuthority {
     }
 }
 
-/// Typed Account device-token handlers backed by verified owner evidence.
-pub(crate) struct DeviceTokenHandlers {
-    method: DeviceTokenRpcMethod,
-    service: DeviceTokenRegistrationService,
-    endpoint_repository: Arc<dyn DeviceTokenEndpointRepository>,
-    key_provider: Arc<dyn DeviceTokenEnvelopeKeyProvider>,
-    tenant_app_mappings: Arc<dyn TenantAppMappingRepository>,
-    owner_authority: Arc<dyn DevicePushOwnerAuthority>,
-}
-
 /// Register the authenticated Account device-token handlers on a gateway.
 #[cfg(test)]
 pub(crate) fn register_device_token_handlers(
@@ -356,7 +297,7 @@ fn register_device_token_handlers_with_probe(
                 requires_auth: true,
                 revoke_time_limit: None,
             },
-            Box::new(DeviceTokenHandlers::new(
+            Box::new(device_token_handler(
                 method,
                 Arc::clone(&endpoint_repository),
                 Arc::clone(&key_provider),
@@ -427,69 +368,21 @@ pub(crate) fn register_public_device_token_handlers(
     Ok(&DEVICE_TOKEN_METHOD_IDS)
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum DeviceTokenRpcMethod {
-    Register,
-    Unregister,
+type DeviceTokenHandlers = mp_im::push::token_rpc::DeviceTokenHandlers<RepositoryError>;
+
+/// Checks the host's tenant/app mapping before consulting the selected owner authority.
+struct MappedDevicePushOwnerAuthority {
+    tenant_app_mappings: Arc<dyn TenantAppMappingRepository>,
+    owner_authority: Arc<dyn DevicePushOwnerAuthority>,
 }
 
-impl DeviceTokenRpcMethod {
-    fn method_id(self) -> i32 {
-        match self {
-            Self::Register => ApiMethodId::ApiAccountRegisterdevice as i32,
-            Self::Unregister => ApiMethodId::ApiAccountUnregisterdevice as i32,
-        }
-    }
-}
-
-impl DeviceTokenHandlers {
-    /// Construct the adapter without registering either public RPC.
-    pub(crate) fn new(
-        method: DeviceTokenRpcMethod,
-        endpoint_repository: Arc<dyn DeviceTokenEndpointRepository>,
-        key_provider: Arc<dyn DeviceTokenEnvelopeKeyProvider>,
-        tenant_app_mappings: Arc<dyn TenantAppMappingRepository>,
-        owner_authority: Arc<dyn DevicePushOwnerAuthority>,
-    ) -> Self {
-        Self {
-            method,
-            service: DeviceTokenRegistrationService::new(),
-            endpoint_repository,
-            key_provider,
-            tenant_app_mappings,
-            owner_authority,
-        }
-    }
-
-    fn registration_request(
-        request: AccountRegisterDeviceRequest,
-    ) -> DevicePushRegistrationRequest {
-        DevicePushRegistrationRequest {
-            token_type: request.token_type,
-            token: request.token,
-            app_sandbox: request.app_sandbox,
-            secret: request.secret,
-            no_muted: request.no_muted.unwrap_or(false),
-            other_uids: request.other_uids,
-            expected_version: request.expected_version,
-        }
-    }
-
-    fn unregistration_request(
-        request: AccountUnregisterDeviceRequest,
-    ) -> DevicePushUnregistrationRequest {
-        DevicePushUnregistrationRequest {
-            token_type: request.token_type,
-            token: request.token,
-            other_uids: request.other_uids,
-            expected_version: request.expected_version,
-        }
-    }
-
-    async fn scope_and_owners(
+#[async_trait]
+impl DevicePushOwnerAuthority for MappedDevicePushOwnerAuthority {
+    /// Checks that the repository binds the application to the authenticated tenant.
+    async fn issue_scope(
         &self,
         context: &RpcContext,
-    ) -> ProtocolResult<(DevicePushTokenScope, ServerVerifiedDevicePushOwners)> {
+    ) -> ProtocolResult<ServerIssuedDevicePushOwnerScope> {
         let scope = auth_session_scope_from_context(context)?;
         if !self
             .tenant_app_mappings
@@ -501,265 +394,35 @@ impl DeviceTokenHandlers {
                 "TENANT_APP_SCOPE_MISMATCH".into(),
             ));
         }
-        let issued_scope = self.owner_authority.issue_scope(context).await?;
-        let owners =
-            ServerVerifiedDevicePushOwners::from_authenticated_context(context, &issued_scope)
-                .map_err(map_registration_validation_error)?;
-        Ok((
-            DevicePushTokenScope {
-                tenant_id: scope.tenant_id,
-                app_id: scope.app_id,
-                user_id: scope.user_id,
-                device_id: scope.device_id,
-            },
-            owners,
-        ))
-    }
-
-    async fn register(
-        &self,
-        context: &RpcContext,
-        params: &[u8],
-        cancellation: &RpcCancellationToken,
-    ) -> ProtocolResult<Vec<u8>> {
-        let started = Instant::now();
-        if cancellation.is_cancelled() {
-            return Err(ProtocolError::RpcError {
-                code: 408,
-                message: "RPC_CANCELLED".into(),
-            });
-        }
-        let request = AccountRegisterDeviceRequest::decode(params)
-            .map_err(|error| ProtocolError::DecodingError(error.to_string()))?;
-        let (scope, owners) = self.scope_and_owners(context).await?;
-        if cancellation.is_cancelled() {
-            return Err(ProtocolError::RpcError {
-                code: 408,
-                message: "RPC_CANCELLED".into(),
-            });
-        }
-        let use_verified_device_owners = request.use_verified_device_owners;
-        let request = Self::registration_request(request);
-        let mut endpoint = if use_verified_device_owners {
-            self.service
-                .register_for_verified_host(
-                    &*self.endpoint_repository,
-                    &*self.key_provider,
-                    scope,
-                    request,
-                    &owners,
-                )
-                .await
-        } else {
-            self.service
-                .register_for_device(
-                    &*self.endpoint_repository,
-                    &*self.key_provider,
-                    scope,
-                    request,
-                    Some(&owners),
-                )
-                .await
-        }
-        .map_err(map_registration_persistence_error)?;
-        if endpoint.owner_snapshot.len() > 1 {
-            // The owner proof was captured before persistence. Check it again
-            // before acknowledging a shared endpoint, including legacy claims.
-            let (scope, current_owners) = self.scope_and_owners(context).await?;
-            endpoint = self
-                .service
-                .prune_inactive_siblings(
-                    &*self.endpoint_repository,
-                    endpoint,
-                    scope,
-                    &current_owners,
-                )
-                .await
-                .map_err(map_repository_error)?;
-        }
-        tracing::debug!(
-            method = "account.registerDevice",
-            user_id = endpoint
-                .owner_snapshot
-                .iter()
-                .next()
-                .map(|owner| owner.user_id),
-            token_type = endpoint.key.token_type,
-            app_sandbox = endpoint.key.app_sandbox,
-            owner_count = endpoint.owner_snapshot.len(),
-            version = endpoint.version,
-            duration_ms = started.elapsed().as_millis() as u64,
-            "device-token registration adapter completed"
-        );
-        Ok(AccountRegisterDeviceResponse {
-            result: true,
-            endpoint_version: Some(endpoint.version),
-        }
-        .encode_to_vec())
-    }
-
-    async fn unregister(
-        &self,
-        context: &RpcContext,
-        params: &[u8],
-        cancellation: &RpcCancellationToken,
-    ) -> ProtocolResult<Vec<u8>> {
-        let started = Instant::now();
-        if cancellation.is_cancelled() {
-            return Err(ProtocolError::RpcError {
-                code: 408,
-                message: "RPC_CANCELLED".into(),
-            });
-        }
-        let request = AccountUnregisterDeviceRequest::decode(params)
-            .map_err(|error| ProtocolError::DecodingError(error.to_string()))?;
-        let (scope, owners) = self.scope_and_owners(context).await?;
-        if cancellation.is_cancelled() {
-            return Err(ProtocolError::RpcError {
-                code: 408,
-                message: "RPC_CANCELLED".into(),
-            });
-        }
-        let removed = if request.unregister_current_device {
-            if request.token_type != 0
-                || !request.token.is_empty()
-                || !request.other_uids.is_empty()
-                || request.expected_version.is_some()
-            {
-                return Err(ProtocolError::RpcError {
-                    code: 400,
-                    message: "DEVICE_TOKEN_REQUEST_INVALID".into(),
-                });
-            }
-            self.service
-                .unregister_current_device(&*self.endpoint_repository, scope)
-                .await
-        } else {
-            self.service
-                .unregister(
-                    &*self.endpoint_repository,
-                    scope,
-                    Self::unregistration_request(request),
-                    Some(&owners),
-                )
-                .await
-        }
-        .map_err(map_unregistration_error)?;
-        tracing::debug!(
-            method = "account.unregisterDevice",
-            user_id = context.user_id(),
-            removed,
-            duration_ms = started.elapsed().as_millis() as u64,
-            "device-token unregistration adapter completed"
-        );
-        Ok(AccountUnregisterDeviceResponse { result: removed }.encode_to_vec())
+        self.owner_authority.issue_scope(context).await
     }
 }
 
-impl RpcHandler for DeviceTokenHandlers {
-    fn handle(&self, _context: &RpcContext, _params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        Err(ProtocolError::InternalError(
-            "device-token handlers require asynchronous dispatch".into(),
-        ))
-    }
-
-    fn supports_async_dispatch(&self) -> bool {
-        true
-    }
-
-    fn handle_async<'a>(
-        &'a self,
-        context: &'a RpcContext,
-        params: &'a [u8],
-        cancellation: RpcCancellationToken,
-    ) -> RpcHandlerFuture<'a> {
-        Box::pin(async move {
-            match self.method {
-                DeviceTokenRpcMethod::Register => {
-                    self.register(context, params, &cancellation).await
-                }
-                DeviceTokenRpcMethod::Unregister => {
-                    self.unregister(context, params, &cancellation).await
-                }
-            }
-        })
-    }
-
-    fn method_id(&self) -> i32 {
-        self.method.method_id()
-    }
-
-    fn timeout(&self) -> Duration {
-        Duration::from_secs(5)
-    }
+/// Adapts host storage and owner lookup to the shared Account handler.
+fn device_token_handler(
+    method: DeviceTokenRpcMethod,
+    endpoint_repository: Arc<dyn DeviceTokenEndpointRepository>,
+    key_provider: Arc<dyn DeviceTokenEnvelopeKeyProvider>,
+    tenant_app_mappings: Arc<dyn TenantAppMappingRepository>,
+    owner_authority: Arc<dyn DevicePushOwnerAuthority>,
+) -> DeviceTokenHandlers {
+    DeviceTokenHandlers::new(
+        method,
+        Arc::new(HostEndpointStore(endpoint_repository)),
+        key_provider,
+        Arc::new(MappedDevicePushOwnerAuthority {
+            tenant_app_mappings,
+            owner_authority,
+        }),
+        map_repository_error,
+    )
 }
 
-fn map_registration_validation_error(error: DevicePushRegistrationError) -> ProtocolError {
-    match error {
-        DevicePushRegistrationError::InvalidScope(message) => {
-            ProtocolError::RpcError { code: 401, message }
-        }
-        DevicePushRegistrationError::OwnerProofMismatch
-        | DevicePushRegistrationError::InvalidOtherUid(_) => ProtocolError::RpcError {
-            code: 403,
-            message: "DEVICE_TOKEN_OWNER_PROOF_INVALID".into(),
-        },
-        DevicePushRegistrationError::ExpectedVersionRequired => ProtocolError::RpcError {
-            code: 409,
-            message: "DEVICE_TOKEN_EXPECTED_VERSION_REQUIRED".into(),
-        },
-        DevicePushRegistrationError::MissingSameDeviceProof => ProtocolError::RpcError {
-            code: 501,
-            message: "DEVICE_TOKEN_OWNER_AUTHORITY_NOT_READY".into(),
-        },
-        DevicePushRegistrationError::SecretKeyUnavailable => ProtocolError::RpcError {
-            code: 503,
-            message: "DEVICE_TOKEN_KEY_UNAVAILABLE".into(),
-        },
-        DevicePushRegistrationError::UnsupportedTokenType(_) => ProtocolError::RpcError {
-            code: 501,
-            message: "DEVICE_TOKEN_TYPE_UNSUPPORTED".into(),
-        },
-        DevicePushRegistrationError::EmptyToken
-        | DevicePushRegistrationError::InvalidFcmSandbox
-        | DevicePushRegistrationError::InvalidHarmonyEndpoint
-        | DevicePushRegistrationError::InvalidSecretForApns => ProtocolError::RpcError {
-            code: 400,
-            message: "DEVICE_TOKEN_REQUEST_INVALID".into(),
-        },
-    }
-}
-
+#[cfg(test)]
 fn map_registration_persistence_error(
     error: crate::services::device_token_registration::DevicePushRegistrationPersistenceError,
 ) -> ProtocolError {
-    use crate::services::device_token_registration::DevicePushRegistrationPersistenceError;
-    match error {
-        DevicePushRegistrationPersistenceError::Validation(error) => {
-            map_registration_validation_error(error)
-        }
-        DevicePushRegistrationPersistenceError::Envelope(error) => match error {
-            DeviceTokenEnvelopeError::KeyUnavailable => ProtocolError::RpcError {
-                code: 503,
-                message: "DEVICE_TOKEN_KEY_UNAVAILABLE".into(),
-            },
-            _ => ProtocolError::InternalError("device-token envelope failed".into()),
-        },
-        DevicePushRegistrationPersistenceError::Repository(error) => map_repository_error(error),
-    }
-}
-
-fn map_unregistration_error(error: DevicePushUnregistrationError) -> ProtocolError {
-    match error {
-        DevicePushUnregistrationError::Validation(error) => {
-            map_registration_validation_error(error)
-        }
-        DevicePushUnregistrationError::AmbiguousEndpoint => ProtocolError::RpcError {
-            code: 409,
-            message: "DEVICE_TOKEN_ENDPOINT_AMBIGUOUS".into(),
-        },
-        DevicePushUnregistrationError::Repository(error) => map_repository_error(error),
-    }
+    mp_im::push::token_rpc::map_registration_persistence_error(error, map_repository_error)
 }
 
 fn map_repository_error(error: RepositoryError) -> ProtocolError {
@@ -1234,7 +897,7 @@ mod tests {
             scope: ServerIssuedDevicePushOwnerScope::from_server(tenant_id, 7, 10, 44, vec![20])
                 .expect("server-owned same-device scope"),
         });
-        let handler = DeviceTokenHandlers::new(
+        let handler = device_token_handler(
             DeviceTokenRpcMethod::Register,
             repository.clone(),
             Arc::new(TestKeyProvider),
@@ -1338,7 +1001,7 @@ mod tests {
             scope: ServerIssuedDevicePushOwnerScope::from_server(tenant_id, 7, 10, 44, vec![20])
                 .expect("server-owned same-device scope"),
         });
-        let handler = DeviceTokenHandlers::new(
+        let handler = device_token_handler(
             DeviceTokenRpcMethod::Unregister,
             repository.clone(),
             Arc::new(TestKeyProvider),
@@ -1400,7 +1063,7 @@ mod tests {
                 .expect("server-owned same-device scope"),
             issued_scopes: AtomicUsize::new(0),
         });
-        let handler = DeviceTokenHandlers::new(
+        let handler = device_token_handler(
             DeviceTokenRpcMethod::Register,
             repository.clone(),
             Arc::new(TestKeyProvider),
@@ -1460,7 +1123,7 @@ mod tests {
                 .expect("server-owned same-device scope"),
             issued_scopes: AtomicUsize::new(0),
         });
-        let handler = DeviceTokenHandlers::new(
+        let handler = device_token_handler(
             DeviceTokenRpcMethod::Unregister,
             repository,
             Arc::new(TestKeyProvider),
@@ -1508,7 +1171,7 @@ mod tests {
         let tenant_id = Uuid::new_v4();
         let repository = Arc::new(RecordingEndpointRepository::default());
         let cancellation = RpcCancellationToken::default();
-        let handler = DeviceTokenHandlers::new(
+        let handler = device_token_handler(
             DeviceTokenRpcMethod::Register,
             repository.clone(),
             Arc::new(TestKeyProvider),
@@ -1574,7 +1237,7 @@ mod tests {
                 .expect("server-owned same-device scope"),
             issued_scopes: AtomicUsize::new(0),
         });
-        let handler = DeviceTokenHandlers::new(
+        let handler = device_token_handler(
             DeviceTokenRpcMethod::Register,
             Arc::new(RecordingEndpointRepository::default()),
             Arc::new(TestKeyProvider),
@@ -1613,7 +1276,7 @@ mod tests {
                 .expect("server-owned same-device scope"),
             issued_scopes: AtomicUsize::new(0),
         });
-        let handler = DeviceTokenHandlers::new(
+        let handler = device_token_handler(
             DeviceTokenRpcMethod::Unregister,
             Arc::new(RecordingEndpointRepository::default()),
             Arc::new(TestKeyProvider),
@@ -1648,7 +1311,7 @@ mod tests {
         // given
         let tenant_id = Uuid::new_v4();
         let cancellation = RpcCancellationToken::default();
-        let handler = DeviceTokenHandlers::new(
+        let handler = device_token_handler(
             DeviceTokenRpcMethod::Unregister,
             Arc::new(RecordingEndpointRepository::default()),
             Arc::new(TestKeyProvider),

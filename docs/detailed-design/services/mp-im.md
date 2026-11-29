@@ -482,12 +482,16 @@ IM 的凭据查找调用 `mp_im.read_host_push_credential(tenant_id, app_id, pro
 
 PostgreSQL 端点实体及仓储位于 `mp-im`。`PostgresDeviceTokenEndpoints` 接收 IM 连接池，提供按所有者查询、设备令牌轮换、解绑、密钥版本保护和 outbox 租约。轮换与解绑使用当前租户的端点版本，并在同一事务记录失效事件。平台仓储适配器继续提供原有方法及错误类型。
 
+`mp-im/push-tokens` 提供两条 Wire2 设备令牌 RPC、AES-256-GCM 封装和 Vault KV v2 密钥读取。独立网关与兼容网关使用相同的请求校验、端点版本规则、密文格式和 RPC 回执。独立入口注入受限 PostgreSQL 连接池与平台授权复核，兼容入口通过仓储适配器接入 PostgreSQL 或 ScyllaDB。
+
 ```rust
 use mp_im::push::postgres_endpoints::PostgresDeviceTokenEndpoints;
 
 let store = PostgresDeviceTokenEndpoints::new(im_pool);
 let endpoints = store.list_for_owner(&verified_owner_scope).await?;
 ```
+
+宿主完成认证后，可用 `account.registerDevice` 提交 `token_type=2`、FCM 令牌及 `use_verified_device_owners=true`。服务端返回 `endpoint_version`。解绑单个令牌时提交该版本和同一令牌。退出当前设备时只提交 `unregister_current_device=true`，网关按账号和设备清理其关系。 [Vault 部署配置](../ops/deployment.md#独立-im-网关)
 
 PostgreSQL 原生换绑入口按租户、宿主、设备、令牌类型和沙箱环境串行。新端点登记、旧端点的该设备关系移除和失效 outbox 记录在同一租户事务提交。旧令牌仍属于另一设备时保留该关系。再次使用已删除的物理令牌时，从既有失效记录继续递增版本。迁移 0123 用复合索引查找该设备的历史端点。
 

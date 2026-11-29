@@ -1103,9 +1103,9 @@ impl ProtocolServer {
         register_messages_unsupported_handlers(&mut registry);
         #[cfg(feature = "diesel-backend")]
         let platform_push_owners = self.wire2_gateway.platform.as_ref().map(|authority| {
-            Arc::new(super::device_token_handlers::PlatformPushOwnerAuthority(
-                authority.clone(),
-            )) as Arc<dyn super::device_token_handlers::DevicePushOwnerAuthority>
+            use mp_im::push::token_rpc::{DevicePushOwnerAuthority, PlatformPushOwnerAuthority};
+            Arc::new(PlatformPushOwnerAuthority::new(authority.shared()))
+                as Arc<dyn DevicePushOwnerAuthority>
         });
         #[cfg(not(feature = "diesel-backend"))]
         let platform_push_owners = None;

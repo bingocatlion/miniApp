@@ -1528,3 +1528,10 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - RED 在受限数据库合同中直接调用独立仓储，命中未装配的轮换入口。GREEN 的独立套件 565 项通过。生产迁移后的 PG17 验证令牌替换、并发轮换、跨宿主隔离、回滚、解绑和 outbox 版本。兼容仓储完成独立进程重启后的端点读回。
 - 实际 PostgreSQL 与 NATS JetStream 验证收到 broker 确认后才结算 outbox，以及首节点失败后由第二节点重试。ScyllaDB 端点合同目标编译通过。
 - F5 为 44/59。独立 Wire2 端点登记和解绑仍由 1.1 跟踪。 [仓储接口](../detailed-design/services/mp-im.md#7-部署与运行)
+
+### 2026-11-30 · 独立网关的设备推送令牌
+
+- 独立与兼容网关共用 `mp-im/push-tokens` 的 Account RPC、端点变更、Vault KV v2 和 AES-256-GCM。独立入口按当前平台授权验证账号与设备，并用受限 PostgreSQL 提交变更及相应的 outbox。
+- 独立 Auth 和双 WSS 进程通过密文登记、CAS、跨账号隔离与跨网关退出。无密钥节点拒绝登记并保留端点，同时可解绑当前设备。兼容入口 PostgreSQL 轮换和退出通过。独立套件通过 589 项，其中 Redis 并发合同在实库单独运行。
+- 预发独立网关通过可选 Secret 读取 Vault 配置。Kustomize 渲染合同共通过 4 项。
+- F5 为 44/59。独立外推投递与 outbox 消费、镜像启动和预发验收仍待完成。 [回归记录](../bugfix/BugFix-20261130-standalone-im-device-tokens.md)

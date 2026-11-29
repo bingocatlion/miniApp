@@ -2343,6 +2343,55 @@ fn join_error(error: tokio::task::JoinError) -> EndpointStoreError {
     EndpointStoreError::Internal(error.to_string())
 }
 
+#[cfg(feature = "push-tokens")]
+#[async_trait::async_trait]
+impl super::token_registration::DeviceTokenMutations for PostgresDeviceTokenEndpoints {
+    type Error = EndpointStoreError;
+
+    /// Registers or updates one physical endpoint.
+    async fn register(
+        &self,
+        request: RegisterDeviceTokenEndpoint,
+    ) -> Result<DeviceTokenEndpoint, Self::Error> {
+        Self::register(self, request).await
+    }
+
+    /// Atomically replaces older endpoint bindings in the authenticated device slot.
+    async fn register_for_device(
+        &self,
+        request: RegisterDeviceTokenEndpoint,
+    ) -> Result<DeviceTokenEndpoint, Self::Error> {
+        Self::register_for_device(self, request).await
+    }
+
+    /// Returns the current endpoint for a complete scoped key.
+    async fn find(
+        &self,
+        key: &DeviceTokenEndpointKey,
+    ) -> Result<Option<DeviceTokenEndpoint>, Self::Error> {
+        Self::find(self, key).await
+    }
+
+    /// Returns the endpoints for exactly one authenticated owner.
+    async fn list_for_owner(
+        &self,
+        scope: &DeviceTokenEndpointOwnerScope,
+    ) -> Result<Vec<DeviceTokenEndpoint>, Self::Error> {
+        Self::list_for_owner(self, scope).await
+    }
+
+    /// Removes one owner under the snapshot and version fence.
+    async fn unregister(
+        &self,
+        key: &DeviceTokenEndpointKey,
+        caller: DeviceTokenOwnerRelation,
+        owner_snapshot: BTreeSet<DeviceTokenOwnerRelation>,
+        expected_version: Option<u64>,
+    ) -> Result<bool, Self::Error> {
+        Self::unregister(self, key, caller, owner_snapshot, expected_version).await
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
