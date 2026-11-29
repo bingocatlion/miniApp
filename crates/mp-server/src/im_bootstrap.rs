@@ -180,12 +180,14 @@ pub async fn bootstrap_im(
             .updates_manager()
             .uses_nats_event_bus();
     let cluster_runtime = if updates_config.cluster_total_shards > 1 || nats_needs_shared_presence {
-        Some(Arc::new(ClusterRuntime::start(
+        Some(Arc::new(ClusterRuntime::start_configured(
             updates_config.cluster_node_id as u64,
             format!("http://{}:{}", host, port),
             updates_config.cluster_total_shards as u32,
             updates_config.heartbeat_interval_seconds,
             updates_config.heartbeat_timeout_multiplier,
+            #[cfg(feature = "redis-cache")]
+            crate::config::redis_cache_keyspace,
         )))
     } else {
         None

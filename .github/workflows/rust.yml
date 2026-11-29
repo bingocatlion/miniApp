@@ -145,14 +145,20 @@ jobs:
             cargo test --locked -p mp-server "${args[@]}" \
             --test message_envelope_runtime_contract_test --test p2p_call_handler_test \
             --test feature_disabled_codes_test -- --nocapture --test-threads=1
-      - name: Assert the default server excludes the IM protocol
+      - name: Assert the default server excludes IM
         if: matrix.name == 'default'
         run: |
           deps=$(cargo tree --locked -p mp-server --prefix none --edges normal,build --format '{p}')
-          if grep -q '^mp-im-protocol ' <<< "$deps"; then
-            echo 'mp-im-protocol is present in the default mp-server dependency graph' >&2
+          if grep -Eq '^mp-im(-protocol)? ' <<< "$deps"; then
+            echo 'IM is present in the default mp-server dependency graph' >&2
             exit 1
           fi
+      - name: Test the independent IM crate
+        if: matrix.name == 'im'
+        run: |
+          cargo test --locked -p mp-im --features server
+          scripts/migrate/test-env.sh run -- scripts/test/run-cargo-test-strict.sh --label im-cluster-redis -- \
+            cargo test --locked -p mp-im --features server,redis-cache -- --include-ignored
       - name: Run IM PostgreSQL contracts
         if: matrix.name == 'im'
         run: |
@@ -161,6 +167,7 @@ jobs:
             --test p2p_peer_certificate_postgres_contract_test --test p2p_mailbox_postgres_test \
             --test im_platform_online_delivery_postgres_test --test im_runtime_readiness_postgres_contract_test \
             --test im_platform_device_id_postgres_test \
+            --test cluster_redis_runtime_contract_test \
             -- --nocapture --test-threads=1
       - name: Lint the full mp-server feature combination
         if: matrix.name == 'all'

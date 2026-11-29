@@ -85,7 +85,7 @@ pub mod updates;
 
 // 集群管理（只服务 updates 分片，feature `im`，backend-copy-plan §2.6）
 #[cfg(feature = "im")]
-pub mod cluster;
+pub use mp_im::cluster;
 
 // 启动迁移断言（mp-server.md §3 第 6 步）
 #[cfg(feature = "diesel-backend")]

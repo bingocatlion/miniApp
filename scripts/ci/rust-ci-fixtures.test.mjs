@@ -32,7 +32,7 @@ test('the IM feature combinations run RPC contracts and the default server exclu
     assert.match(section, new RegExp(`name: ${name}\\s+args: --features ${features}\\s+im_tests: true`));
   }
   assert.match(section, /if: matrix\.im_tests\s+env:[\s\S]*--test message_envelope_runtime_contract_test --test p2p_call_handler_test/);
-  assert.match(section, /if: matrix\.name == 'default'\s+run: \|\s+deps=\$\(cargo tree --locked -p mp-server .*\)\s+if grep -q '\^mp-im-protocol '/);
+  assert.match(section, /if: matrix\.name == 'default'\s+run: \|\s+deps=\$\(cargo tree --locked -p mp-server .*\)\s+if grep -Eq '\^mp-im\(-protocol\)\? '/);
 });
 
 test('the IM feature gate runs device readiness, peer certificate and mailbox contracts on PostgreSQL', () => {
@@ -40,10 +40,17 @@ test('the IM feature gate runs device readiness, peer certificate and mailbox co
   assert.match(section, /name: Run IM PostgreSQL contracts\s+if: matrix\.name == 'im'/);
   assert.match(section, /scripts\/migrate\/test-env\.sh run -- scripts\/test\/run-cargo-test-strict\.sh --label im-p2p-postgres/);
   assert.match(section, /--test p2p_peer_certificate_postgres_contract_test --test p2p_mailbox_postgres_test/);
+  assert.match(section, /--test cluster_redis_runtime_contract_test/);
   assert.match(
     section,
     /--label im-p2p-postgres[\s\S]*--test im_platform_device_id_postgres_test[\s\S]*-- --nocapture --test-threads=1/,
   );
+});
+
+test('the independent IM crate exercises the in-memory and Redis cluster registries', () => {
+  const section = job('test-features');
+  assert.match(section, /cargo test --locked -p mp-im --features server\n/);
+  assert.match(section, /--label im-cluster-redis[\s\S]*cargo test --locked -p mp-im --features server,redis-cache -- --include-ignored/);
 });
 
 test('analytics parity provisions both stores and runs strict integration contracts', () => {

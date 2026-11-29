@@ -107,8 +107,7 @@ mod audit;
 #[allow(dead_code, unused_imports)] // shared with the library; the binary uses a subset
 mod cli;
 #[cfg(feature = "im")]
-#[allow(dead_code, unused_imports)] // shared with the library; the binary uses a subset
-mod cluster;
+use mp_im::cluster;
 #[allow(unused_imports)]
 // shared with the library (dead_code already allowed inside); the binary uses a subset
 mod repository;

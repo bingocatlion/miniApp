@@ -7,6 +7,7 @@ use uuid::Uuid;
 
 const NODE_ENV: &str = "MP_TEST_CLUSTER_REGISTRY_NODE";
 const EXPECTED_NODES_ENV: &str = "MP_TEST_CLUSTER_REGISTRY_EXPECTED_NODES";
+const CONFIGURED_PREFIX_ENV: &str = "MP_TEST_CLUSTER_CONFIGURED_PREFIX";
 const CONTRACT: &str = "should_isolate_cluster_nodes_and_shards_when_deployment_prefixes_differ";
 
 /// Starts the actual cluster runtime in separate processes connected to a single Redis fixture.
@@ -19,7 +20,22 @@ async fn should_isolate_cluster_nodes_and_shards_when_deployment_prefixes_differ
             .split(',')
             .map(|id| id.parse().unwrap())
             .collect();
-        let cluster = ClusterRuntime::start(node, format!("http://node{node}.example"), 2, 30, 3);
+        let address = format!("http://node{node}.example");
+        let cluster = if let Ok(prefix) = env::var(CONFIGURED_PREFIX_ENV) {
+            let mut config = mp_server::config::AppConfig::default();
+            config.redis.key_prefix = Some(prefix);
+            assert!(mp_server::config::init_config(config));
+            ClusterRuntime::start_configured(
+                node,
+                address,
+                2,
+                30,
+                3,
+                mp_server::config::redis_cache_keyspace,
+            )
+        } else {
+            ClusterRuntime::start(node, address, 2, 30, 3)
+        };
         let mut observed = cluster
             .registry
             .list_nodes()
@@ -38,18 +54,27 @@ async fn should_isolate_cluster_nodes_and_shards_when_deployment_prefixes_differ
     let second_prefix = format!("mp-test-{key}:second:");
     let explicit_prefix = format!("mp-test-{key}:explicit");
     let executable = env::current_exe().unwrap();
-    for (prefix, backend, legacy_override, node, expected) in [
-        (&first_prefix, None, None, "10", "10"),
-        (&first_prefix, None, None, "11", "10,11"),
-        (&second_prefix, Some("redis"), None, "20", "20"),
+    for (prefix, backend, legacy_override, configured_prefix, node, expected) in [
+        (&first_prefix, None, None, None, "10", "10"),
+        (&first_prefix, None, None, None, "11", "10,11"),
+        (&second_prefix, Some("redis"), None, None, "20", "20"),
+        (
+            &first_prefix,
+            None,
+            None,
+            Some(&second_prefix),
+            "21",
+            "20,21",
+        ),
         (
             &first_prefix,
             Some("redis"),
             Some(&explicit_prefix),
+            Some(&second_prefix),
             "30",
             "30",
         ),
-        (&first_prefix, Some("inmemory"), None, "40", "40"),
+        (&first_prefix, Some("inmemory"), None, None, "40", "40"),
     ] {
         let mut child = Command::new(&executable);
         child
@@ -58,6 +83,7 @@ async fn should_isolate_cluster_nodes_and_shards_when_deployment_prefixes_differ
             .env("REDIS_KEY_PREFIX", prefix)
             .env_remove("CLUSTER_REGISTRY_BACKEND")
             .env_remove("CLUSTER_REDIS_PREFIX")
+            .env_remove(CONFIGURED_PREFIX_ENV)
             .env(NODE_ENV, node)
             .env(EXPECTED_NODES_ENV, expected);
         if let Some(backend) = backend {
@@ -65,6 +91,9 @@ async fn should_isolate_cluster_nodes_and_shards_when_deployment_prefixes_differ
         }
         if let Some(legacy_override) = legacy_override {
             child.env("CLUSTER_REDIS_PREFIX", legacy_override);
+        }
+        if let Some(configured_prefix) = configured_prefix {
+            child.env(CONFIGURED_PREFIX_ENV, configured_prefix);
         }
         assert!(child.status().unwrap().success(), "cluster process {node}");
     }
@@ -75,7 +104,7 @@ async fn should_isolate_cluster_nodes_and_shards_when_deployment_prefixes_differ
         .unwrap();
     for (prefix, count, owner) in [
         (format!("{first_prefix}im:cluster"), 2, "10"),
-        (format!("{second_prefix}im:cluster"), 1, "20"),
+        (format!("{second_prefix}im:cluster"), 2, "20"),
         (explicit_prefix, 1, "30"),
     ] {
         let nodes = connection.hash_entries(&format!("{prefix}:nodes")).unwrap();

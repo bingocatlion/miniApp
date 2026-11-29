@@ -19,7 +19,7 @@ diesel-backend = ["diesel", "database", "dep:ed25519-dalek", "dep:mp-dist", "dep
 # PostgreSQL stays the authoritative store. Select at runtime with DATABASE_BACKEND=scylla.
 scylla-backend = ["scylla", "database"]
 # Redis shared state: cache + cluster registry (multi-instance monolith).
-redis-cache = ["mp-infra/redis-runtime"]
+redis-cache = ["mp-infra/redis-runtime", "mp-im?/redis-cache"]
 # Storage backends
 s3-storage = ["aws-sdk-s3", "aws-config"]
 # Node bus (optional): NATS only; in-memory/PG outbox otherwise.
@@ -44,6 +44,8 @@ analytics-clickhouse = ["dep:clickhouse"]
 # IM protocol server, updates, cluster sharding and server-side P2P (backend-copy-plan §3, ADR-0001:
 # there is no separate `p2p` feature any more).
 im = [
+    "dep:mp-im",
+    "mp-im/server",
     "dep:im-protocol",
     "dep:prost",
     "dep:tokio-tungstenite",
@@ -65,6 +67,7 @@ actix-web = { version = "4.0", features = ["rustls-0_23"] }
 mp-contract = { path = "../mp-contract", features = ["server"] }
 mp-dist = { path = "../mp-dist", optional = true }
 mp-kernel = { path = "../mp-kernel" }
+mp-im = { path = "../mp-im", optional = true }
 mp-infra = { path = "../infra", features = ["redis"], optional = true }
 mp-observability = { path = "../infra/observability" }
 pg_query = { version = "18.1", optional = true }

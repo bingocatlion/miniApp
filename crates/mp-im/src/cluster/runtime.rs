@@ -1,5 +1,3 @@
-#![allow(dead_code)]
-
 //! 集群运行时管理（G-10/G-11/G-13）
 //!
 //! 负责：
@@ -18,6 +16,8 @@ use super::registry::{InMemoryClusterRegistry, NodeStatus, SharedClusterRegistry
 
 #[cfg(feature = "redis-cache")]
 use super::redis_registry::RedisClusterRegistry;
+#[cfg(feature = "redis-cache")]
+use mp_infra::cache::{CacheKeyspace, CachePolicyError};
 
 #[derive(Debug)]
 pub struct ClusterRuntime {
@@ -27,6 +27,7 @@ pub struct ClusterRuntime {
 }
 
 impl ClusterRuntime {
+    /// Starts a cluster using the deployment environment for its registry.
     pub fn start(
         local_node_id: u64,
         local_address: String,
@@ -34,7 +35,36 @@ impl ClusterRuntime {
         heartbeat_interval_seconds: i32,
         heartbeat_timeout_multiplier: i32,
     ) -> Self {
-        let registry = build_registry(local_node_id, local_address, total_shards);
+        Self::start_configured(
+            local_node_id,
+            local_address,
+            total_shards,
+            heartbeat_interval_seconds,
+            heartbeat_timeout_multiplier,
+            #[cfg(feature = "redis-cache")]
+            CacheKeyspace::from_env,
+        )
+    }
+
+    /// Starts a cluster with the host's keyspace resolver when Redis is enabled.
+    pub fn start_configured(
+        local_node_id: u64,
+        local_address: String,
+        total_shards: u32,
+        heartbeat_interval_seconds: i32,
+        heartbeat_timeout_multiplier: i32,
+        #[cfg(feature = "redis-cache")] cache_keyspace: impl FnOnce() -> Result<
+            CacheKeyspace,
+            CachePolicyError,
+        >,
+    ) -> Self {
+        let registry = build_registry(
+            local_node_id,
+            local_address,
+            total_shards,
+            #[cfg(feature = "redis-cache")]
+            cache_keyspace,
+        );
 
         let hb_config = HeartbeatConfig::from_updates_config(
             heartbeat_interval_seconds,
@@ -77,6 +107,7 @@ impl ClusterRuntime {
         }
     }
 
+    /// Stops the heartbeat and removes the local node from the registry.
     pub fn stop(&self) {
         let _ = self.heartbeat_shutdown.send(());
         self.registry.unregister_node(self.local_node_id);
@@ -89,6 +120,10 @@ fn build_registry(
     local_node_id: u64,
     local_address: String,
     total_shards: u32,
+    #[cfg(feature = "redis-cache")] cache_keyspace: impl FnOnce() -> Result<
+        CacheKeyspace,
+        CachePolicyError,
+    >,
 ) -> SharedClusterRegistry {
     let default_backend = if cfg!(feature = "redis-cache") {
         "redis"
@@ -102,8 +137,12 @@ fn build_registry(
     if backend == "redis" {
         #[cfg(feature = "redis-cache")]
         {
-            match RedisClusterRegistry::from_env(local_node_id, local_address.clone(), total_shards)
-            {
+            match RedisClusterRegistry::from_env_with_keyspace(
+                local_node_id,
+                local_address.clone(),
+                total_shards,
+                cache_keyspace,
+            ) {
                 Ok(registry) => {
                     info!("Cluster registry backend: redis");
                     return Arc::new(registry);

@@ -1,5 +1,3 @@
-#![allow(dead_code)]
-
 //! Redis 集群注册中心实现（G-10）
 //!
 //! 通过 Redis Hash 存储节点信息与分片映射，实现多节点共享视图。
@@ -9,6 +7,7 @@ use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use log::{debug, info, warn};
+use mp_infra::cache::{CacheKeyspace, CachePolicyError};
 use mp_infra::redis_state::{RedisStateClient, RedisStateConnection};
 use serde::{Deserialize, Serialize};
 
@@ -149,12 +148,27 @@ impl RedisClusterRegistry {
         local_address: String,
         total_shards: u32,
     ) -> Result<Self, String> {
+        Self::from_env_with_keyspace(
+            local_node_id,
+            local_address,
+            total_shards,
+            CacheKeyspace::from_env,
+        )
+    }
+
+    /// Opens the registry using the host's shared keyspace unless a physical override is set.
+    pub(super) fn from_env_with_keyspace(
+        local_node_id: u64,
+        local_address: String,
+        total_shards: u32,
+        cache_keyspace: impl FnOnce() -> Result<CacheKeyspace, CachePolicyError>,
+    ) -> Result<Self, String> {
         let redis_url = std::env::var("REDIS_URL")
             .or_else(|_| std::env::var("CLUSTER_REDIS_URL"))
             .unwrap_or_else(|_| "redis://127.0.0.1:6379".to_string());
         let prefix = match std::env::var("CLUSTER_REDIS_PREFIX") {
             Ok(prefix) => prefix,
-            Err(_) => crate::config::redis_cache_keyspace()
+            Err(_) => cache_keyspace()
                 .and_then(|keyspace| keyspace.key("mp:im:cluster"))
                 .map_err(|error| error.to_string())?
                 .as_str()

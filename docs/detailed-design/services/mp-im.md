@@ -27,6 +27,7 @@ mp-im/                      # crate 整体 optional：mp-server 的 feature im =
   src/lib.rs                pub fn configure(cfg: &mut ServiceConfig, state: &ImServices)；pub async fn start(...)/stop()
   src/protocol/             [搬: messaging/{protocol_server.rs, protocol_server/, wire2_*.rs, session.rs, connection_*.rs}]
   src/routing/              [搬: messaging/{message_router.rs, ordering_deduplication.rs, offline_handler.rs, update_state.rs}]
+  src/cluster/              [已搬: 节点注册、心跳、分片路由、故障转移]
   src/handlers/             [搬: messaging/{auth_handlers.rs, account_handlers.rs, chat_handlers.rs, message_ops_handlers*, updates_handlers.rs, device_token_handlers.rs}]
   src/push/                 [搬: updates/push、messaging/push_bridge.rs]
   src/tenancy.rs            [搬: tenant_tx.rs::run_for_app、messaging/tenant_app_scope.rs]
@@ -44,6 +45,8 @@ mp-im/                      # crate 整体 optional：mp-server 的 feature im =
 ```
 
 P0 搬迁第一刀：原 `crates/backend` 中 IM 代码只加 `#[cfg(feature = "im")]`，不删除（架构 §R），P7 前再移动到 `mp-im` crate。
+
+集群实现由 `mp-im/server` 导出，Redis 适配由 `mp-im/redis-cache` 启用。启用了 IM 与 Redis 的服务启动时通过 `ClusterRuntime::start_configured` 传入平台键前缀解析器。环境变量 `CLUSTER_REDIS_PREFIX` 保持物理前缀覆盖优先级。注册表复用 `mp-infra` 的 Redis 连接与键映射。
 
 ## 2b. 平台 IM 表（迁移 0102，仅 feature im）
 

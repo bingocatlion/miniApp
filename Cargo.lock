@@ -5127,6 +5127,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "mp-im"
+version = "0.1.0"
+dependencies = [
+ "dashmap 5.5.3",
+ "log",
+ "mp-infra",
+ "serde",
+ "serde_json",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
 name = "mp-im-protocol"
 version = "0.1.0"
 dependencies = [
@@ -5464,6 +5477,7 @@ dependencies = [
  "moka",
  "mp-contract",
  "mp-dist",
+ "mp-im",
  "mp-im-protocol",
  "mp-infra",
  "mp-kernel",

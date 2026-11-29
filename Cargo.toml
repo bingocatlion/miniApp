@@ -7,6 +7,7 @@ members = [
     "crates/mp-dist",
     "crates/mp-kernel",
     "crates/mp-server",
+    "crates/mp-im",
     "crates/mp-im-protocol",
     "crates/infra",
     "crates/infra/migrations",
