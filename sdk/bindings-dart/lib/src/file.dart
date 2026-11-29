@@ -836,6 +836,7 @@ class FileManager {
     );
   }
 
+  /// Prepares a cache entry from bytes and uploads it.
   Future<String> prepareAndUploadFileFromBytesJson(
     Uint8List fileData,
     String filename, {
@@ -843,39 +844,22 @@ class FileManager {
     String? uploadOptionsJson,
     ProgressCallback? progressCallback,
   }) async {
-    _checkDisposed();
-    final filenamePtr = filename.toNativeUtf8();
-    final mimeTypePtr = _nullableStringToNative(mimeType);
-    final uploadOptionsPtr = _nullableStringToNative(uploadOptionsJson);
-    final resultPtr = malloc<ffi.Pointer<ffi.Char>>();
-    final dataPtr = malloc<ffi.Uint8>(fileData.length);
-    dataPtr.asTypedList(fileData.length).setAll(0, fileData);
-
-    try {
-      if (_nativePtr == null) await ready;
-      final result = _bindings
-          .mp_sdk_ffi_file_manager_prepare_and_upload_file_from_bytes_json(
-        nativePtr,
-        dataPtr,
-        fileData.length,
-        filenamePtr.cast(),
-        mimeTypePtr,
-        uploadOptionsPtr,
-        resultPtr,
-      );
-      _checkError(result);
-      return _readCString(resultPtr.value);
-    } finally {
-      malloc.free(filenamePtr);
-      if (mimeTypePtr != ffi.nullptr) {
-        malloc.free(mimeTypePtr);
-      }
-      if (uploadOptionsPtr != ffi.nullptr) {
-        malloc.free(uploadOptionsPtr);
-      }
-      malloc.free(dataPtr);
-      malloc.free(resultPtr);
-    }
+    final data = _snapshotForInitialization(fileData);
+    final result = await _nativeStringRequest(
+      (manager, callback) => _submitFileBuffer(data, filename,
+          (dataPtr, length, filenamePtr) {
+        return _submitOptionalFileString(_nonEmptyTrimmed(mimeType), (mimePtr) {
+          return _submitOptionalFileString(
+            _nonEmptyTrimmed(uploadOptionsJson),
+            (optionsPtr) => _bindings
+                .mp_sdk_ffi_file_manager_prepare_and_upload_file_from_bytes_json_async(
+              manager, dataPtr, length, filenamePtr, mimePtr, optionsPtr, callback,
+            ),
+          );
+        });
+      }),
+    );
+    return _requireNativeString(result);
   }
 
   /// Persists a cache download and returns its task snapshot.
@@ -1234,67 +1218,41 @@ class FileManager {
         handleId, _bindings.mp_sdk_ffi_file_manager_release_usable_file_async);
   }
 
+  /// Uploads a prepared video and an explicit cover.
   Future<String> prepareAndUploadVideoWithCoverJson(
     String videoLocalFileId,
     String coverLocalFileId, {
     String? optionsJson,
     ProgressCallback? progressCallback,
   }) async {
-    _checkDisposed();
-    final videoLocalFileIdPtr = videoLocalFileId.toNativeUtf8();
-    final coverLocalFileIdPtr = coverLocalFileId.toNativeUtf8();
-    final optionsPtr = _nullableStringToNative(optionsJson);
-    final resultPtr = malloc<ffi.Pointer<ffi.Char>>();
-    try {
-      if (_nativePtr == null) await ready;
-      final result = _bindings
-          .mp_sdk_ffi_file_manager_prepare_and_upload_video_with_cover_json(
-        nativePtr,
-        videoLocalFileIdPtr.cast(),
-        coverLocalFileIdPtr.cast(),
-        optionsPtr,
-        resultPtr,
-      );
-      _checkError(result);
-      return _readCString(resultPtr.value);
-    } finally {
-      malloc.free(videoLocalFileIdPtr);
-      malloc.free(coverLocalFileIdPtr);
-      if (optionsPtr != ffi.nullptr) {
-        malloc.free(optionsPtr);
-      }
-      malloc.free(resultPtr);
-    }
+    final result = await _nativeStringRequest(
+      (manager, callback) => _submitFileString(videoLocalFileId, (videoPtr) {
+        return _submitFileString(coverLocalFileId, (coverPtr) {
+          return _submitOptionalFileString(
+            _nonEmptyTrimmed(optionsJson),
+            (optionsPtr) => _bindings
+                .mp_sdk_ffi_file_manager_prepare_and_upload_video_with_cover_json_async(
+              manager, videoPtr, coverPtr, optionsPtr, callback,
+            ),
+          );
+        });
+      }),
+    );
+    return _requireNativeString(result);
   }
 
+  /// Uploads a prepared video and generates its cover.
   Future<String> prepareAndUploadVideoExtractingCoverJson(
     String videoLocalFileId, {
     String? optionsJson,
     ProgressCallback? progressCallback,
-  }) async {
-    _checkDisposed();
-    final videoLocalFileIdPtr = videoLocalFileId.toNativeUtf8();
-    final optionsPtr = _nullableStringToNative(optionsJson);
-    final resultPtr = malloc<ffi.Pointer<ffi.Char>>();
-    try {
-      if (_nativePtr == null) await ready;
-      final result = _bindings
-          .mp_sdk_ffi_file_manager_prepare_and_upload_video_extracting_cover_json(
-        nativePtr,
-        videoLocalFileIdPtr.cast(),
-        optionsPtr,
-        resultPtr,
+  }) =>
+      _cacheStringCommand(
+        videoLocalFileId,
+        _nonEmptyTrimmed(optionsJson),
+        _bindings
+            .mp_sdk_ffi_file_manager_prepare_and_upload_video_extracting_cover_json_async,
       );
-      _checkError(result);
-      return _readCString(resultPtr.value);
-    } finally {
-      malloc.free(videoLocalFileIdPtr);
-      if (optionsPtr != ffi.nullptr) {
-        malloc.free(optionsPtr);
-      }
-      malloc.free(resultPtr);
-    }
-  }
 
   /// Removes one cached variant.
   Future<void> removeCachedVariant(
@@ -1328,113 +1286,81 @@ class FileManager {
     );
   }
 
-  Future<String> decodeCachedWebmFirstFramePng(String fileId) => _stringCommand(
+  /// Decodes the first frame of a cached WebM video.
+  Future<String> decodeCachedWebmFirstFramePng(String fileId) async =>
+      _requireNativeString(await _nativeIdRequest(
         fileId,
         _bindings
-            .mp_sdk_ffi_file_manager_decode_cached_webm_first_frame_png,
-      );
+            .mp_sdk_ffi_file_manager_decode_cached_webm_first_frame_png_async,
+      ));
 
+  /// Decodes and returns a bounded frame sequence from cached media.
   Future<String> decodeCachedWebmFrameSequenceJson(
     String fileId, {
     int maxFrames = 120,
     int fallbackFrameIntervalMs = 33,
   }) async {
-    _checkDisposed();
-    final fileIdPtr = fileId.toNativeUtf8();
-    final resultPtr = malloc<ffi.Pointer<ffi.Char>>();
-    try {
-      if (_nativePtr == null) await ready;
-      final result = _bindings
-          .mp_sdk_ffi_file_manager_decode_cached_webm_frame_sequence_json(
-        nativePtr,
-        fileIdPtr.cast(),
-        maxFrames,
-        fallbackFrameIntervalMs,
-        resultPtr,
-      );
-      _checkError(result);
-      return _readCString(resultPtr.value);
-    } finally {
-      malloc.free(fileIdPtr);
-      malloc.free(resultPtr);
+    if (maxFrames < 0 || maxFrames > 0xffffffff ||
+        fallbackFrameIntervalMs < 0 || fallbackFrameIntervalMs > 0xffffffff) {
+      throw InvalidInputError('Frame settings must be unsigned 32-bit values');
     }
-  }
-
-  Future<MediaTask> enqueueMediaTaskJson(String requestJson) async {
-    final jsonText = await _stringCommand(
-      requestJson,
-      _bindings.mp_sdk_ffi_file_manager_enqueue_media_task_json,
+    final result = await _nativeStringRequest(
+      (manager, callback) => _submitFileString(
+        fileId,
+        (fileIdPtr) => _bindings
+            .mp_sdk_ffi_file_manager_decode_cached_webm_frame_sequence_json_async(
+          manager, fileIdPtr, maxFrames, fallbackFrameIntervalMs, callback,
+        ),
+      ),
     );
-    return MediaTask.fromJson(jsonDecode(jsonText) as Map<String, dynamic>);
+    return _requireNativeString(result);
   }
 
-  Future<MediaTask> enqueueMediaCompositionJson(String requestJson) async {
-    final jsonText = await _stringCommand(
-      requestJson,
-      _bindings.mp_sdk_ffi_file_manager_enqueue_media_composition_json,
-    );
-    return MediaTask.fromJson(jsonDecode(jsonText) as Map<String, dynamic>);
-  }
+  /// Submits a media operation and reads its current task snapshot.
+  Future<MediaTask> enqueueMediaTaskJson(String requestJson) async =>
+      _decodeMediaTask(await _nativeIdRequest(
+        requestJson, _bindings.mp_sdk_ffi_file_manager_enqueue_media_task_json_async,
+      ));
 
-  Future<MediaTask> getMediaTask(String taskId) async {
-    final jsonText = await _stringCommand(
-      taskId,
-      _bindings.mp_sdk_ffi_file_manager_get_media_task_json,
-    );
-    return MediaTask.fromJson(jsonDecode(jsonText) as Map<String, dynamic>);
-  }
+  /// Submits a composition through the native media task queue.
+  Future<MediaTask> enqueueMediaCompositionJson(String requestJson) async =>
+      _decodeMediaTask(await _nativeIdRequest(
+        requestJson,
+        _bindings.mp_sdk_ffi_file_manager_enqueue_media_composition_json_async,
+      ));
 
+  /// Reads a task and its current status from the native media queue.
+  Future<MediaTask> getMediaTask(String taskId) async =>
+      _decodeMediaTask(await _nativeIdRequest(
+        taskId, _bindings.mp_sdk_ffi_file_manager_get_media_task_json_async,
+      ));
+
+  /// Reads the media tasks matching the optional status.
   Future<List<MediaTask>> listMediaTasks({MediaTaskStatus? status}) async {
-    _checkDisposed();
-    final statusPtr = status == null
-        ? ffi.nullptr
-        : status.name.toNativeUtf8().cast<ffi.Char>();
-    final resultPtr = malloc<ffi.Pointer<ffi.Char>>();
-    try {
-      if (_nativePtr == null) await ready;
-      final result =
-          _bindings.mp_sdk_ffi_file_manager_list_media_tasks_json(
-        nativePtr,
-        statusPtr,
-        resultPtr,
-      );
-      _checkError(result);
-      final decoded =
-          jsonDecode(_readCString(resultPtr.value)) as List<dynamic>;
-      return decoded
-          .cast<Map<String, dynamic>>()
-          .map(MediaTask.fromJson)
-          .toList();
-    } finally {
-      if (statusPtr != ffi.nullptr) {
-        malloc.free(statusPtr);
-      }
-      malloc.free(resultPtr);
-    }
+    final result = await _nativeStringRequest(
+      (manager, callback) => _submitOptionalFileString(
+        status?.name,
+        (statusPtr) => _bindings.mp_sdk_ffi_file_manager_list_media_tasks_json_async(
+          manager, statusPtr, callback,
+        ),
+      ),
+    );
+    final decoded = jsonDecode(_requireNativeString(result)) as List<dynamic>;
+    return decoded.cast<Map<String, dynamic>>().map(MediaTask.fromJson)
+        .toList();
   }
 
-  Future<void> cancelMediaTask(String taskId) => _taskCommand(
-        taskId,
-        _bindings.mp_sdk_ffi_file_manager_cancel_media_task,
-      );
-
-  Future<void> _taskCommand(
-    String taskId,
-    int Function(
-      ffi.Pointer<ffi_bindings.FileManager>,
-      ffi.Pointer<ffi.Char>,
-    )
-        command,
-  ) async {
-    _checkDisposed();
-    final taskIdPtr = taskId.toNativeUtf8();
-    try {
-      if (_nativePtr == null) await ready;
-      _checkError(command(nativePtr, taskIdPtr.cast()));
-    } finally {
-      malloc.free(taskIdPtr);
-    }
+  /// Requests cancellation of a native media task.
+  Future<void> cancelMediaTask(String taskId) async {
+    await _nativeIdRequest(
+      taskId, _bindings.mp_sdk_ffi_file_manager_cancel_media_task_async,
+    );
   }
+
+  /// Decodes a single native media task snapshot.
+  static MediaTask _decodeMediaTask(String? result) => MediaTask.fromJson(
+        jsonDecode(_requireNativeString(result)) as Map<String, dynamic>,
+      );
 
   /// Keeps mutable input stable when the native handle is still opening.
   Uint8List _snapshotForInitialization(Uint8List data) =>
@@ -1476,28 +1402,6 @@ class FileManager {
     );
   }
 
-  Future<String> _stringCommand(
-    String input,
-    int Function(
-      ffi.Pointer<ffi_bindings.FileManager>,
-      ffi.Pointer<ffi.Char>,
-      ffi.Pointer<ffi.Pointer<ffi.Char>>,
-    )
-        command,
-  ) async {
-    _checkDisposed();
-    final inputPtr = input.toNativeUtf8();
-    final resultPtr = malloc<ffi.Pointer<ffi.Char>>();
-    try {
-      if (_nativePtr == null) await ready;
-      _checkError(command(nativePtr, inputPtr.cast(), resultPtr));
-      return _readCString(resultPtr.value);
-    } finally {
-      malloc.free(inputPtr);
-      malloc.free(resultPtr);
-    }
-  }
-
   /// Submits a cache request with optional JSON and requires its text result.
   Future<String> _cacheStringCommand(
     String fileId,
@@ -1523,12 +1427,10 @@ class FileManager {
     return payload;
   }
 
-  ffi.Pointer<ffi.Char> _nullableStringToNative(String? value) {
+  /// Normalizes an optional value whose empty string means absent.
+  static String? _nonEmptyTrimmed(String? value) {
     final trimmed = value?.trim();
-    if (trimmed == null || trimmed.isEmpty) {
-      return ffi.nullptr;
-    }
-    return trimmed.toNativeUtf8().cast<ffi.Char>();
+    return trimmed == null || trimmed.isEmpty ? null : trimmed;
   }
 
   String _readCString(ffi.Pointer<ffi.Char> ptr) {

@@ -2451,124 +2451,110 @@ pub unsafe extern "C" fn mp_sdk_ffi_file_manager_upload_cached_file_json_async(
     })
 }
 
+/// Prepares the supplied bytes and uploads the resulting cached file.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_file_manager_prepare_and_upload_file_from_bytes_json(
+pub unsafe extern "C" fn mp_sdk_ffi_file_manager_prepare_and_upload_file_from_bytes_json_async(
     manager: *mut FileManager,
     file_data: *const u8,
     data_len: usize,
     filename: *const c_char,
     mime_type: *const c_char,
     upload_options_json: *const c_char,
-    result: *mut *mut c_char,
+    callback: Option<StringResultCallback>,
 ) -> i32 {
-    if file_data.is_null() {
+    clear_last_error();
+    let Ok(filename) = cstr_to_string(filename) else {
         return SDK_ERROR_INVALID_INPUT;
-    }
-    let manager = match file_manager_arc(manager) {
-        Ok(value) => value,
-        Err(code) => return code,
     };
-    let filename = match cstr_to_string(filename) {
-        Ok(value) => value,
-        Err(code) => return code,
+    let Ok(mime_type) = cstr_to_optional_string(mime_type) else {
+        return SDK_ERROR_INVALID_INPUT;
     };
-    let mime_type = match cstr_to_optional_string(mime_type) {
-        Ok(value) => value,
-        Err(code) => return code,
+    let Ok(upload_options_json) = cstr_to_optional_string(upload_options_json) else {
+        return SDK_ERROR_INVALID_INPUT;
     };
-    let upload_options_json = match cstr_to_optional_string(upload_options_json) {
-        Ok(value) => value,
-        Err(code) => return code,
+    let Ok(data) = copy_input_bytes(file_data, data_len) else {
+        return SDK_ERROR_INVALID_INPUT;
     };
-    let data = slice::from_raw_parts(file_data, data_len).to_vec();
-
-    match futures::executor::block_on(manager.prepare_and_upload_file_from_bytes_json(
-        data,
-        filename,
-        mime_type,
-        upload_options_json,
-        None,
-    )) {
-        Ok(value) => write_c_string(value, result),
-        Err(error) => map_error(error),
-    }
+    start_file_manager_action(manager, callback, |manager| async move {
+        manager
+            .prepare_and_upload_file_from_bytes_json(
+                data,
+                filename,
+                mime_type,
+                upload_options_json,
+                None,
+            )
+            .await
+            .map(Some)
+    })
 }
 
+/// Persists a preparation and upload request with owned bytes.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_file_manager_enqueue_prepare_and_upload_file_from_bytes_json(
+pub unsafe extern "C" fn mp_sdk_ffi_file_manager_enqueue_prepare_and_upload_file_from_bytes_json_async(
     manager: *mut FileManager,
     file_data: *const u8,
     data_len: usize,
     filename: *const c_char,
     mime_type: *const c_char,
     upload_options_json: *const c_char,
-    result: *mut *mut c_char,
+    callback: Option<StringResultCallback>,
 ) -> i32 {
-    if file_data.is_null() {
+    clear_last_error();
+    let Ok(filename) = cstr_to_string(filename) else {
         return SDK_ERROR_INVALID_INPUT;
-    }
-    let manager = match file_manager_arc(manager) {
-        Ok(value) => value,
-        Err(code) => return code,
     };
-    let filename = match cstr_to_string(filename) {
-        Ok(value) => value,
-        Err(code) => return code,
+    let Ok(mime_type) = cstr_to_optional_string(mime_type) else {
+        return SDK_ERROR_INVALID_INPUT;
     };
-    let mime_type = match cstr_to_optional_string(mime_type) {
-        Ok(value) => value,
-        Err(code) => return code,
+    let Ok(upload_options_json) = cstr_to_optional_string(upload_options_json) else {
+        return SDK_ERROR_INVALID_INPUT;
     };
-    let upload_options_json = match cstr_to_optional_string(upload_options_json) {
-        Ok(value) => value,
-        Err(code) => return code,
+    let Ok(data) = copy_input_bytes(file_data, data_len) else {
+        return SDK_ERROR_INVALID_INPUT;
     };
-    let data = slice::from_raw_parts(file_data, data_len).to_vec();
-
-    match futures::executor::block_on(manager.enqueue_prepare_and_upload_file_from_bytes_json(
-        data,
-        filename,
-        mime_type,
-        upload_options_json,
-    )) {
-        Ok(value) => write_c_string(value, result),
-        Err(error) => map_error(error),
-    }
+    start_file_manager_action(manager, callback, |manager| async move {
+        manager
+            .enqueue_prepare_and_upload_file_from_bytes_json(
+                data,
+                filename,
+                mime_type,
+                upload_options_json,
+            )
+            .await
+            .map(Some)
+    })
 }
 
+/// Persists a preparation and upload request for a local path.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_file_manager_enqueue_prepare_and_upload_file_from_path_json(
+pub unsafe extern "C" fn mp_sdk_ffi_file_manager_enqueue_prepare_and_upload_file_from_path_json_async(
     manager: *mut FileManager,
     local_path: *const c_char,
     mime_type: *const c_char,
     upload_options_json: *const c_char,
-    result: *mut *mut c_char,
+    callback: Option<StringResultCallback>,
 ) -> i32 {
-    let manager = match file_manager_arc(manager) {
-        Ok(value) => value,
-        Err(code) => return code,
+    clear_last_error();
+    let Ok(local_path) = cstr_to_string(local_path) else {
+        return SDK_ERROR_INVALID_INPUT;
     };
-    let local_path = match cstr_to_string(local_path) {
-        Ok(value) => value,
-        Err(code) => return code,
+    let Ok(mime_type) = cstr_to_optional_string(mime_type) else {
+        return SDK_ERROR_INVALID_INPUT;
     };
-    let mime_type = match cstr_to_optional_string(mime_type) {
-        Ok(value) => value,
-        Err(code) => return code,
+    let Ok(upload_options_json) = cstr_to_optional_string(upload_options_json) else {
+        return SDK_ERROR_INVALID_INPUT;
     };
-    let upload_options_json = match cstr_to_optional_string(upload_options_json) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-
-    match futures::executor::block_on(manager.enqueue_prepare_and_upload_file_from_path_json(
-        local_path,
-        mime_type,
-        upload_options_json,
-    )) {
-        Ok(value) => write_c_string(value, result),
-        Err(error) => map_error(error),
-    }
+    start_file_manager_action(manager, callback, |manager| async move {
+        manager
+            .enqueue_prepare_and_upload_file_from_path_json(
+                local_path,
+                mime_type,
+                upload_options_json,
+            )
+            .await
+            .map(Some)
+    })
 }
 
 /// Copies a task ID and dispatches its operation on the manager executor.
@@ -3019,136 +3005,116 @@ pub unsafe extern "C" fn mp_sdk_ffi_file_manager_release_usable_file_async(
     })
 }
 
+/// Prepares and uploads a video and the supplied cover.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_file_manager_prepare_and_upload_video_with_cover_json(
+pub unsafe extern "C" fn mp_sdk_ffi_file_manager_prepare_and_upload_video_with_cover_json_async(
     manager: *mut FileManager,
     video_local_file_id: *const c_char,
     cover_local_file_id: *const c_char,
     options_json: *const c_char,
-    result: *mut *mut c_char,
+    callback: Option<StringResultCallback>,
 ) -> i32 {
-    let manager = match file_manager_arc(manager) {
-        Ok(value) => value,
-        Err(code) => return code,
+    clear_last_error();
+    let Ok(video_local_file_id) = cstr_to_string(video_local_file_id) else {
+        return SDK_ERROR_INVALID_INPUT;
     };
-    let video_local_file_id = match cstr_to_string(video_local_file_id) {
-        Ok(value) => value,
-        Err(code) => return code,
+    let Ok(cover_local_file_id) = cstr_to_string(cover_local_file_id) else {
+        return SDK_ERROR_INVALID_INPUT;
     };
-    let cover_local_file_id = match cstr_to_string(cover_local_file_id) {
-        Ok(value) => value,
-        Err(code) => return code,
+    let Ok(options_json) = cstr_to_optional_string(options_json) else {
+        return SDK_ERROR_INVALID_INPUT;
     };
-    let options_json = match cstr_to_optional_string(options_json) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-
-    match futures::executor::block_on(manager.prepare_and_upload_video_with_cover_json(
-        video_local_file_id,
-        cover_local_file_id,
-        options_json,
-        None,
-    )) {
-        Ok(value) => write_c_string(value, result),
-        Err(error) => map_error(error),
-    }
+    start_file_manager_action(manager, callback, |manager| async move {
+        manager
+            .prepare_and_upload_video_with_cover_json(
+                video_local_file_id,
+                cover_local_file_id,
+                options_json,
+                None,
+            )
+            .await
+            .map(Some)
+    })
 }
 
+/// Persists an upload request with an explicit video cover.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_file_manager_enqueue_prepare_and_upload_video_with_cover_json(
+pub unsafe extern "C" fn mp_sdk_ffi_file_manager_enqueue_prepare_and_upload_video_with_cover_json_async(
     manager: *mut FileManager,
     video_local_file_id: *const c_char,
     cover_local_file_id: *const c_char,
     options_json: *const c_char,
-    result: *mut *mut c_char,
+    callback: Option<StringResultCallback>,
 ) -> i32 {
-    let manager = match file_manager_arc(manager) {
-        Ok(value) => value,
-        Err(code) => return code,
+    clear_last_error();
+    let Ok(video_local_file_id) = cstr_to_string(video_local_file_id) else {
+        return SDK_ERROR_INVALID_INPUT;
     };
-    let video_local_file_id = match cstr_to_string(video_local_file_id) {
-        Ok(value) => value,
-        Err(code) => return code,
+    let Ok(cover_local_file_id) = cstr_to_string(cover_local_file_id) else {
+        return SDK_ERROR_INVALID_INPUT;
     };
-    let cover_local_file_id = match cstr_to_string(cover_local_file_id) {
-        Ok(value) => value,
-        Err(code) => return code,
+    let Ok(options_json) = cstr_to_optional_string(options_json) else {
+        return SDK_ERROR_INVALID_INPUT;
     };
-    let options_json = match cstr_to_optional_string(options_json) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-
-    match futures::executor::block_on(manager.enqueue_prepare_and_upload_video_with_cover_json(
-        video_local_file_id,
-        cover_local_file_id,
-        options_json,
-    )) {
-        Ok(value) => write_c_string(value, result),
-        Err(error) => map_error(error),
-    }
+    start_file_manager_action(manager, callback, |manager| async move {
+        manager
+            .enqueue_prepare_and_upload_video_with_cover_json(
+                video_local_file_id,
+                cover_local_file_id,
+                options_json,
+            )
+            .await
+            .map(Some)
+    })
 }
 
+/// Prepares and uploads a video and a generated cover.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_file_manager_prepare_and_upload_video_extracting_cover_json(
+pub unsafe extern "C" fn mp_sdk_ffi_file_manager_prepare_and_upload_video_extracting_cover_json_async(
     manager: *mut FileManager,
     video_local_file_id: *const c_char,
     options_json: *const c_char,
-    result: *mut *mut c_char,
+    callback: Option<StringResultCallback>,
 ) -> i32 {
-    let manager = match file_manager_arc(manager) {
-        Ok(value) => value,
-        Err(code) => return code,
+    clear_last_error();
+    let Ok(video_local_file_id) = cstr_to_string(video_local_file_id) else {
+        return SDK_ERROR_INVALID_INPUT;
     };
-    let video_local_file_id = match cstr_to_string(video_local_file_id) {
-        Ok(value) => value,
-        Err(code) => return code,
+    let Ok(options_json) = cstr_to_optional_string(options_json) else {
+        return SDK_ERROR_INVALID_INPUT;
     };
-    let options_json = match cstr_to_optional_string(options_json) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-
-    match futures::executor::block_on(manager.prepare_and_upload_video_extracting_cover_json(
-        video_local_file_id,
-        options_json,
-        None,
-    )) {
-        Ok(value) => write_c_string(value, result),
-        Err(error) => map_error(error),
-    }
+    start_file_manager_action(manager, callback, |manager| async move {
+        manager
+            .prepare_and_upload_video_extracting_cover_json(video_local_file_id, options_json, None)
+            .await
+            .map(Some)
+    })
 }
 
+/// Persists an upload request that generates a video cover.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_file_manager_enqueue_prepare_and_upload_video_extracting_cover_json(
+pub unsafe extern "C" fn mp_sdk_ffi_file_manager_enqueue_prepare_and_upload_video_extracting_cover_json_async(
     manager: *mut FileManager,
     video_local_file_id: *const c_char,
     options_json: *const c_char,
-    result: *mut *mut c_char,
+    callback: Option<StringResultCallback>,
 ) -> i32 {
-    let manager = match file_manager_arc(manager) {
-        Ok(value) => value,
-        Err(code) => return code,
+    clear_last_error();
+    let Ok(video_local_file_id) = cstr_to_string(video_local_file_id) else {
+        return SDK_ERROR_INVALID_INPUT;
     };
-    let video_local_file_id = match cstr_to_string(video_local_file_id) {
-        Ok(value) => value,
-        Err(code) => return code,
+    let Ok(options_json) = cstr_to_optional_string(options_json) else {
+        return SDK_ERROR_INVALID_INPUT;
     };
-    let options_json = match cstr_to_optional_string(options_json) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-
-    match futures::executor::block_on(
-        manager.enqueue_prepare_and_upload_video_extracting_cover_json(
-            video_local_file_id,
-            options_json,
-        ),
-    ) {
-        Ok(value) => write_c_string(value, result),
-        Err(error) => map_error(error),
-    }
+    start_file_manager_action(manager, callback, |manager| async move {
+        manager
+            .enqueue_prepare_and_upload_video_extracting_cover_json(
+                video_local_file_id,
+                options_json,
+            )
+            .await
+            .map(Some)
+    })
 }
 
 /// Removes the requested variant from the cache.
@@ -3204,153 +3170,134 @@ pub unsafe extern "C" fn mp_sdk_ffi_file_manager_reconcile_cache_index_json_asyn
     })
 }
 
+/// Decodes the first frame of a cached WebM file into PNG.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_file_manager_decode_cached_webm_first_frame_png(
+pub unsafe extern "C" fn mp_sdk_ffi_file_manager_decode_cached_webm_first_frame_png_async(
     manager: *mut FileManager,
     file_id: *const c_char,
-    result: *mut *mut c_char,
+    callback: Option<StringResultCallback>,
 ) -> i32 {
-    let manager = match file_manager_arc(manager) {
-        Ok(value) => value,
-        Err(code) => return code,
+    clear_last_error();
+    let Ok(file_id) = cstr_to_string(file_id) else {
+        return SDK_ERROR_INVALID_INPUT;
     };
-    let file_id = match cstr_to_string(file_id) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-    match futures::executor::block_on(manager.decode_cached_webm_first_frame_png(file_id)) {
-        Ok(value) => write_c_string(value, result),
-        Err(error) => map_error(error),
-    }
+    start_file_manager_action(manager, callback, |manager| async move {
+        manager
+            .decode_cached_webm_first_frame_png(file_id)
+            .await
+            .map(Some)
+    })
 }
 
+/// Decodes a frame sequence from a cached WebM file.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_file_manager_decode_cached_webm_frame_sequence_json(
+pub unsafe extern "C" fn mp_sdk_ffi_file_manager_decode_cached_webm_frame_sequence_json_async(
     manager: *mut FileManager,
     file_id: *const c_char,
     max_frames: u32,
     fallback_frame_interval_ms: u32,
-    result: *mut *mut c_char,
+    callback: Option<StringResultCallback>,
 ) -> i32 {
-    let manager = match file_manager_arc(manager) {
-        Ok(value) => value,
-        Err(code) => return code,
+    clear_last_error();
+    let Ok(file_id) = cstr_to_string(file_id) else {
+        return SDK_ERROR_INVALID_INPUT;
     };
-    let file_id = match cstr_to_string(file_id) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-    match futures::executor::block_on(manager.decode_cached_webm_frame_sequence_json(
-        file_id,
-        max_frames,
-        fallback_frame_interval_ms,
-    )) {
-        Ok(value) => write_c_string(value, result),
-        Err(error) => map_error(error),
-    }
+    start_file_manager_action(manager, callback, |manager| async move {
+        manager
+            .decode_cached_webm_frame_sequence_json(file_id, max_frames, fallback_frame_interval_ms)
+            .await
+            .map(Some)
+    })
 }
 
+/// Accepts a native media request and returns the current task snapshot.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_file_manager_enqueue_media_task_json(
+pub unsafe extern "C" fn mp_sdk_ffi_file_manager_enqueue_media_task_json_async(
     manager: *mut FileManager,
     request_json: *const c_char,
-    result: *mut *mut c_char,
+    callback: Option<StringResultCallback>,
 ) -> i32 {
-    let manager = match file_manager_arc(manager) {
-        Ok(value) => value,
-        Err(code) => return code,
+    clear_last_error();
+    let Ok(request_json) = cstr_to_string(request_json) else {
+        return SDK_ERROR_INVALID_INPUT;
     };
-    let request_json = match cstr_to_string(request_json) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-    match futures::executor::block_on(manager.enqueue_media_task_json(request_json)) {
-        Ok(task) => match serde_json::to_string(&serde_json::json!({
-            "task_id": task.task_id,
-            "op": task.op,
-            "status": format!("{:?}", task.status).to_ascii_lowercase(),
-            "progress": task.progress,
-            "input_file_id": task.input_file_id,
-            "output_file_id": task.output_file_id,
-            "output_local_path": task.output_local_path,
-            "result_json": task.result_json,
-            "error": task.error,
-            "created_at_ms": task.created_at_ms,
-            "updated_at_ms": task.updated_at_ms,
-        })) {
-            Ok(value) => write_c_string(value, result),
-            Err(_) => SDK_ERROR_UNKNOWN,
-        },
-        Err(error) => map_error(error),
-    }
+    start_file_manager_action(manager, callback, |manager| async move {
+        let task = manager.enqueue_media_task_json(request_json).await?;
+        Ok(Some(
+            serde_json::json!({
+                "task_id": task.task_id,
+                "op": task.op,
+                "status": format!("{:?}", task.status).to_ascii_lowercase(),
+                "progress": task.progress,
+                "input_file_id": task.input_file_id,
+                "output_file_id": task.output_file_id,
+                "output_local_path": task.output_local_path,
+                "result_json": task.result_json,
+                "error": task.error,
+                "created_at_ms": task.created_at_ms,
+                "updated_at_ms": task.updated_at_ms,
+            })
+            .to_string(),
+        ))
+    })
 }
 
+/// Uses the same native queue for composition requests.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_file_manager_enqueue_media_composition_json(
+pub unsafe extern "C" fn mp_sdk_ffi_file_manager_enqueue_media_composition_json_async(
     manager: *mut FileManager,
     request_json: *const c_char,
-    result: *mut *mut c_char,
+    callback: Option<StringResultCallback>,
 ) -> i32 {
-    mp_sdk_ffi_file_manager_enqueue_media_task_json(manager, request_json, result)
+    mp_sdk_ffi_file_manager_enqueue_media_task_json_async(manager, request_json, callback)
 }
 
+/// Reports the current status and output of a media task.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_file_manager_get_media_task_json(
+pub unsafe extern "C" fn mp_sdk_ffi_file_manager_get_media_task_json_async(
     manager: *mut FileManager,
     task_id: *const c_char,
-    result: *mut *mut c_char,
+    callback: Option<StringResultCallback>,
 ) -> i32 {
-    let manager = match file_manager_arc(manager) {
-        Ok(value) => value,
-        Err(code) => return code,
+    clear_last_error();
+    let Ok(task_id) = cstr_to_string(task_id) else {
+        return SDK_ERROR_INVALID_INPUT;
     };
-    let task_id = match cstr_to_string(task_id) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-    match futures::executor::block_on(manager.get_media_task_json(task_id)) {
-        Ok(value) => write_c_string(value, result),
-        Err(error) => map_error(error),
-    }
+    start_file_manager_action(manager, callback, |manager| async move {
+        manager.get_media_task_json(task_id).await.map(Some)
+    })
 }
 
+/// Lists media tasks matching the optional status.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_file_manager_list_media_tasks_json(
+pub unsafe extern "C" fn mp_sdk_ffi_file_manager_list_media_tasks_json_async(
     manager: *mut FileManager,
     status: *const c_char,
-    result: *mut *mut c_char,
+    callback: Option<StringResultCallback>,
 ) -> i32 {
-    let manager = match file_manager_arc(manager) {
-        Ok(value) => value,
-        Err(code) => return code,
+    clear_last_error();
+    let Ok(status) = cstr_to_optional_string(status) else {
+        return SDK_ERROR_INVALID_INPUT;
     };
-    let status = match cstr_to_optional_string(status) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-    match futures::executor::block_on(manager.list_media_tasks_json(status)) {
-        Ok(value) => write_c_string(value, result),
-        Err(error) => map_error(error),
-    }
+    start_file_manager_action(manager, callback, |manager| async move {
+        manager.list_media_tasks_json(status).await.map(Some)
+    })
 }
 
+/// Requests cancellation of the named media task.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_file_manager_cancel_media_task(
+pub unsafe extern "C" fn mp_sdk_ffi_file_manager_cancel_media_task_async(
     manager: *mut FileManager,
     task_id: *const c_char,
+    callback: Option<StringResultCallback>,
 ) -> i32 {
-    let manager = match file_manager_arc(manager) {
-        Ok(value) => value,
-        Err(code) => return code,
+    clear_last_error();
+    let Ok(task_id) = cstr_to_string(task_id) else {
+        return SDK_ERROR_INVALID_INPUT;
     };
-    let task_id = match cstr_to_string(task_id) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-    match futures::executor::block_on(manager.cancel_media_task(task_id)) {
-        Ok(()) => SDK_ERROR_NONE,
-        Err(error) => map_error(error),
-    }
+    start_file_manager_action(manager, callback, |manager| async move {
+        manager.cancel_media_task(task_id).await.map(|_| None)
+    })
 }
 
 /// Updates the limit for concurrent upload jobs.

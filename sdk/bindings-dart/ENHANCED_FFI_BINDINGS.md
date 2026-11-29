@@ -180,6 +180,11 @@ final record = await manager.recordFileSend(fileId: fileId, recipient: userId);
 final records = await manager.listFileSendRecords(fileId: record.fileId);
 ```
 
+```dart
+final task = await manager.enqueueMediaTaskJson(requestJson);
+final snapshot = await manager.getMediaTask(task.taskId);
+```
+
 ### 3. Memory Management
 
 Automatic memory management with proper cleanup:

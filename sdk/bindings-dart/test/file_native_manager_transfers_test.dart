@@ -80,6 +80,11 @@ void main() {
       prepared['file_id'] as String,
     )) as Map<String, dynamic>;
     expect(saved['server_file_id'], uploadedId);
+    final combined = jsonDecode(await manager.prepareAndUploadFileFromBytesJson(
+      Uint8List.fromList(fixtureBytes),
+      'combined.bin',
+    )) as Map<String, dynamic>;
+    expect(combined['server_file_id'], uploadedId);
     final cached = await manager.probeCachedFile(uploadedId);
     expect(cached?.size, fixtureBytes.length);
     final hit = await manager.getOrDownloadCachedFile(uploadedId);
@@ -222,5 +227,61 @@ void main() {
     expect(await manager.removeFileSendRecordsForFile(key), 1);
     expect(await manager.removeFileSendRecordsForFile(key), 0);
     expect(await manager.listFileSendRecords(fileId: key), isEmpty);
+  }, skip: !LibraryLoader.hasExplicitLibraryPath);
+
+  test('native media commands preserve typed task snapshots and errors',
+      () async {
+    expect(
+      LibraryLoader.library.providesSymbol(
+          'mp_sdk_ffi_file_manager_enqueue_media_task_json_async'),
+      isTrue,
+    );
+    const endpoint = 'http://127.0.0.1:1';
+    final auth = AuthManager(endpoint);
+    addTearDown(auth.dispose);
+    final file = FileClient(endpoint, auth, appId: 73423);
+    addTearDown(file.dispose);
+    final manager = FileManager(file);
+    addTearDown(manager.dispose);
+    final request = jsonEncode({
+      'op': 'compose',
+      'output': {
+        'container': 'mov',
+        'video_codec': 'h264',
+        'audio_codec': 'aac',
+        'orientation_policy': 'bake',
+      },
+      'timeline': {
+        'duration_ms': 1000,
+        'canvas': {'width': 640, 'height': 360},
+        'tracks': [
+          {
+            'id': 'main-video',
+            'kind': 'video',
+            'source': {'kind': 'cached_file', 'file_id': 'video-id'},
+            'transform': {'coordinate_space': 'normalized', 'opacity': 1.0},
+          },
+        ],
+      },
+    });
+    final enqueued = await manager.enqueueMediaTaskJson(request);
+    final composed = await manager.enqueueMediaCompositionJson(request);
+    for (final task in [enqueued, composed]) {
+      expect(task.status, MediaTaskStatus.failed);
+      expect(task.error, contains('UnsupportedCodec'));
+      await manager.cancelMediaTask(task.taskId);
+      expect((await manager.getMediaTask(task.taskId)).status, task.status);
+    }
+    final failed = await manager.listMediaTasks(status: MediaTaskStatus.failed);
+    expect(failed.map((task) => task.taskId),
+        containsAll([enqueued.taskId, composed.taskId]));
+    await expectLater(manager.decodeCachedWebmFirstFramePng('missing-webm'),
+        throwsA(isA<SdkError>()));
+    await expectLater(manager.decodeCachedWebmFrameSequenceJson('missing-webm'),
+        throwsA(isA<SdkError>()));
+    await expectLater(manager.prepareAndUploadVideoWithCoverJson('', 'cover'),
+        throwsA(isA<SdkError>()));
+    await expectLater(manager.prepareAndUploadVideoExtractingCoverJson(''),
+        throwsA(isA<SdkError>()));
   }, skip: !LibraryLoader.hasExplicitLibraryPath);
 }
