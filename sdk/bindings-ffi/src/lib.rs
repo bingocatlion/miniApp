@@ -42,6 +42,8 @@ mod udl_filter;
 
 // Property-based tests (only in test builds)
 #[cfg(test)]
+mod async_property_test;
+#[cfg(test)]
 mod auth_property_tests;
 #[cfg(test)]
 mod error_property_tests;

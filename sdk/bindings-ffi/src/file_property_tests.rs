@@ -3,6 +3,7 @@
 //! These tests validate file operation invariants without relying on a live backend.
 //! The round-trip integrity property is modeled using an in-memory store.
 
+use crate::async_property_test::run_property;
 use crate::auth::AuthManager;
 use crate::file::FileClient;
 use proptest::prelude::*;
@@ -40,42 +41,54 @@ fn filename_strategy() -> impl Strategy<Value = String> {
     prop::string::string_regex("[a-zA-Z0-9_-]{1,40}\\.(txt|bin|dat)").expect("Valid filename regex")
 }
 
-proptest! {
-    #![proptest_config(ProptestConfig::with_cases(100))]
+/// **Property 2: File upload/download round-trip integrity**
+/// **Validates: Requirements 1.5, 13.2**
+///
+/// For any file data, upload followed by download should return identical bytes.
+/// This test models the round-trip using an in-memory store and validates integrity
+/// using the FFI checksum utility.
+#[tokio::test]
+async fn property_file_round_trip_integrity() {
+    run_property(
+        || {
+            (
+                prop::collection::vec(any::<u8>(), 0..10_000),
+                filename_strategy(),
+            )
+        },
+        file!(),
+        concat!(module_path!(), "::property_file_round_trip_integrity"),
+        |(file_data, filename)| async move {
+            let client = create_test_file_client();
+            let mut store = TestFileStore::default();
 
-    /// **Property 2: File upload/download round-trip integrity**
-    /// **Validates: Requirements 1.5, 13.2**
-    ///
-    /// For any file data, upload followed by download should return identical bytes.
-    /// This test models the round-trip using an in-memory store and validates integrity
-    /// using the FFI checksum utility.
-    #[test]
-    fn property_file_round_trip_integrity(
-        file_data in prop::collection::vec(any::<u8>(), 0..10_000),
-        filename in filename_strategy(),
-    ) {
-        let client = create_test_file_client();
-        let mut store = TestFileStore::default();
+            let file_id = store.upload(&filename, &file_data);
+            let downloaded = store
+                .download(&file_id)
+                .expect("Downloaded data should be present");
 
-        let file_id = store.upload(&filename, &file_data);
-        let downloaded = store.download(&file_id)
-            .expect("Downloaded data should be present");
+            prop_assert_eq!(
+                downloaded.as_slice(),
+                file_data.as_slice(),
+                "Downloaded data should match uploaded data"
+            );
 
-        prop_assert_eq!(
-            downloaded.as_slice(),
-            file_data.as_slice(),
-            "Downloaded data should match uploaded data"
-        );
+            let original_checksum = client
+                .calculate_file_checksum(file_data.clone())
+                .await
+                .expect("Checksum should be computed");
+            let downloaded_checksum = client
+                .calculate_file_checksum(downloaded.clone())
+                .await
+                .expect("Checksum should be computed");
 
-        let original_checksum = futures::executor::block_on(client.calculate_file_checksum(file_data.clone()))
-            .expect("Checksum should be computed");
-        let downloaded_checksum = futures::executor::block_on(client.calculate_file_checksum(downloaded.clone()))
-            .expect("Checksum should be computed");
-
-        prop_assert_eq!(
-            original_checksum,
-            downloaded_checksum,
-            "Checksums should match after round-trip"
-        );
-    }
+            prop_assert_eq!(
+                original_checksum,
+                downloaded_checksum,
+                "Checksums should match after round-trip"
+            );
+            Ok(())
+        },
+    )
+    .await;
 }

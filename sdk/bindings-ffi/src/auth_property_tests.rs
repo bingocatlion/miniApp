@@ -3,6 +3,7 @@
 //! This module contains property-based tests that validate authentication behavior
 //! across different inputs and scenarios using the proptest framework.
 
+use crate::async_property_test::run_property;
 use crate::auth::AuthManager;
 use crate::helpers::AuthStatus;
 use proptest::prelude::*;
@@ -44,105 +45,152 @@ fn invalid_password() -> impl Strategy<Value = String> {
     Just("".to_string())
 }
 
+/// **Property 1: Authentication state consistency**
+/// **Validates: Requirements 1.5**
+///
+/// Valid credentials alone leave a fresh manager unauthenticated across repeated reads.
+#[tokio::test]
+async fn test_authentication_state_consistency() {
+    run_property(
+        || (valid_api_endpoint(), valid_credentials()),
+        file!(),
+        concat!(module_path!(), "::test_authentication_state_consistency"),
+        |(api_endpoint, (username, password))| async move {
+            // Create authentication manager
+            let auth_manager =
+                AuthManager::new(api_endpoint).expect("Failed to create auth manager");
+
+            // Initially should not be authenticated
+            prop_assert!(!auth_manager.is_authenticated().await);
+            prop_assert_eq!(
+                auth_manager.get_auth_status().await,
+                AuthStatus::NotAuthenticated
+            );
+            prop_assert!(auth_manager.get_access_token().await.is_none());
+
+            // Note: Since we don't have a real backend, we can't test actual login
+            // but we can test the validation and state consistency logic
+
+            // Test credential validation
+            let validation_result =
+                auth_manager.validate_credentials(username.clone(), password.clone());
+            prop_assert!(
+                validation_result.is_ok(),
+                "Valid credentials should pass validation"
+            );
+
+            // Test that authentication state remains consistent across multiple checks
+            for _ in 0..10 {
+                prop_assert!(
+                    !auth_manager.is_authenticated().await,
+                    "Authentication state should remain consistent across multiple checks"
+                );
+                prop_assert_eq!(
+                    auth_manager.get_auth_status().await,
+                    AuthStatus::NotAuthenticated,
+                    "Auth status should remain NotAuthenticated across multiple checks"
+                );
+                prop_assert!(
+                    auth_manager.get_access_token().await.is_none(),
+                    "Access token should remain None across multiple checks"
+                );
+            }
+            Ok(())
+        },
+    )
+    .await;
+}
+
+/// **Property 2: Invalid credentials should be rejected consistently**
+/// **Validates: Requirements 1.5, 14.1**
+///
+/// Invalid credentials should always be rejected by validation,
+/// regardless of the specific invalid values.
+#[tokio::test]
+async fn test_invalid_credentials_rejection() {
+    run_property(
+        || (valid_api_endpoint(), invalid_username(), invalid_password()),
+        file!(),
+        concat!(module_path!(), "::test_invalid_credentials_rejection"),
+        |(api_endpoint, invalid_username, invalid_password)| async move {
+            let auth_manager =
+                AuthManager::new(api_endpoint).expect("Failed to create auth manager");
+
+            // Test empty username
+            let result =
+                auth_manager.validate_credentials(invalid_username, "validpass123".to_string());
+            prop_assert!(result.is_err(), "Empty username should be rejected");
+
+            // Test empty password
+            let result =
+                auth_manager.validate_credentials("validuser".to_string(), invalid_password);
+            prop_assert!(result.is_err(), "Empty password should be rejected");
+
+            // Authentication state should remain unchanged
+            prop_assert!(
+                !auth_manager.is_authenticated().await,
+                "Authentication state should not change after validation failures"
+            );
+            Ok(())
+        },
+    )
+    .await;
+}
+
+/// **Property 3: Authentication manager creation consistency**
+/// **Validates: Requirements 1.5**
+///
+/// Authentication managers should be created consistently with valid endpoints
+/// and should have consistent initial state.
+#[tokio::test]
+async fn test_auth_manager_creation_consistency() {
+    run_property(
+        valid_api_endpoint,
+        file!(),
+        concat!(module_path!(), "::test_auth_manager_creation_consistency"),
+        |api_endpoint| async move {
+            let auth_manager = AuthManager::new(api_endpoint);
+            prop_assert!(
+                auth_manager.is_ok(),
+                "Valid API endpoint should create auth manager"
+            );
+
+            let auth_manager = auth_manager.unwrap();
+
+            // Initial state should be consistent
+            prop_assert!(
+                !auth_manager.is_authenticated().await,
+                "New auth manager should not be authenticated"
+            );
+            prop_assert_eq!(
+                auth_manager.get_auth_status().await,
+                AuthStatus::NotAuthenticated,
+                "New auth manager should have NotAuthenticated status"
+            );
+            prop_assert!(
+                auth_manager.get_access_token().await.is_none(),
+                "New auth manager should have no access token"
+            );
+            prop_assert!(
+                auth_manager.get_refresh_token().is_none(),
+                "New auth manager should have no refresh token"
+            );
+            prop_assert!(
+                auth_manager.get_token_expiry().is_none(),
+                "New auth manager should have no token expiry"
+            );
+            prop_assert!(
+                auth_manager.is_token_expired().await,
+                "New auth manager should consider token expired"
+            );
+            Ok(())
+        },
+    )
+    .await;
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(100))]
-
-    /// **Property 1: Authentication state consistency**
-    /// **Validates: Requirements 1.5**
-    ///
-    /// For any valid credentials, login followed by is_authenticated() should return true
-    /// across all operations. This property ensures that the authentication state remains
-    /// consistent throughout the session lifecycle.
-    #[test]
-    fn test_authentication_state_consistency(
-        api_endpoint in valid_api_endpoint(),
-        (username, password) in valid_credentials()
-    ) {
-        // Create authentication manager
-        let auth_manager = AuthManager::new(api_endpoint)
-            .expect("Failed to create auth manager");
-
-        // Initially should not be authenticated
-        prop_assert!(!futures::executor::block_on(auth_manager.is_authenticated()));
-        prop_assert_eq!(futures::executor::block_on(auth_manager.get_auth_status()), AuthStatus::NotAuthenticated);
-        prop_assert!(futures::executor::block_on(auth_manager.get_access_token()).is_none());
-
-        // Note: Since we don't have a real backend, we can't test actual login
-        // but we can test the validation and state consistency logic
-
-        // Test credential validation
-        let validation_result = auth_manager.validate_credentials(username.clone(), password.clone());
-        prop_assert!(validation_result.is_ok(),
-            "Valid credentials should pass validation");
-
-        // Test that authentication state remains consistent across multiple checks
-        for _ in 0..10 {
-            prop_assert!(!futures::executor::block_on(auth_manager.is_authenticated()),
-                "Authentication state should remain consistent across multiple checks");
-            prop_assert_eq!(futures::executor::block_on(auth_manager.get_auth_status()), AuthStatus::NotAuthenticated,
-                "Auth status should remain NotAuthenticated across multiple checks");
-            prop_assert!(futures::executor::block_on(auth_manager.get_access_token()).is_none(),
-                "Access token should remain None across multiple checks");
-        }
-    }
-
-    /// **Property 2: Invalid credentials should be rejected consistently**
-    /// **Validates: Requirements 1.5, 14.1**
-    ///
-    /// Invalid credentials should always be rejected by validation,
-    /// regardless of the specific invalid values.
-    #[test]
-    fn test_invalid_credentials_rejection(
-        api_endpoint in valid_api_endpoint(),
-        invalid_username in invalid_username(),
-        invalid_password in invalid_password()
-    ) {
-        let auth_manager = AuthManager::new(api_endpoint)
-            .expect("Failed to create auth manager");
-
-        // Test empty username
-        let result = auth_manager.validate_credentials(invalid_username, "validpass123".to_string());
-        prop_assert!(result.is_err(),
-            "Empty username should be rejected");
-
-        // Test empty password
-        let result = auth_manager.validate_credentials("validuser".to_string(), invalid_password);
-        prop_assert!(result.is_err(),
-            "Empty password should be rejected");
-
-        // Authentication state should remain unchanged
-        prop_assert!(!futures::executor::block_on(auth_manager.is_authenticated()),
-            "Authentication state should not change after validation failures");
-    }
-
-    /// **Property 3: Authentication manager creation consistency**
-    /// **Validates: Requirements 1.5**
-    ///
-    /// Authentication managers should be created consistently with valid endpoints
-    /// and should have consistent initial state.
-    #[test]
-    fn test_auth_manager_creation_consistency(
-        api_endpoint in valid_api_endpoint()
-    ) {
-        let auth_manager = AuthManager::new(api_endpoint);
-        prop_assert!(auth_manager.is_ok(), "Valid API endpoint should create auth manager");
-
-        let auth_manager = auth_manager.unwrap();
-
-        // Initial state should be consistent
-        prop_assert!(!futures::executor::block_on(auth_manager.is_authenticated()),
-            "New auth manager should not be authenticated");
-        prop_assert_eq!(futures::executor::block_on(auth_manager.get_auth_status()), AuthStatus::NotAuthenticated,
-            "New auth manager should have NotAuthenticated status");
-        prop_assert!(futures::executor::block_on(auth_manager.get_access_token()).is_none(),
-            "New auth manager should have no access token");
-        prop_assert!(auth_manager.get_refresh_token().is_none(),
-            "New auth manager should have no refresh token");
-        prop_assert!(auth_manager.get_token_expiry().is_none(),
-            "New auth manager should have no token expiry");
-        prop_assert!(futures::executor::block_on(auth_manager.is_token_expired()),
-            "New auth manager should consider token expired");
-    }
 
     /// **Property 4: Supported authentication methods consistency**
     /// **Validates: Requirements 1.5**
@@ -216,17 +264,17 @@ mod unit_tests {
 
     #[test]
     fn test_auth_manager_creation() {
-        let auth_manager = AuthManager::new("https://api.example.com".to_string());
-        assert!(auth_manager.is_ok());
+        futures::executor::LocalPool::new().run_until(async {
+            let auth_manager = AuthManager::new("https://api.example.com".to_string());
+            assert!(auth_manager.is_ok());
 
-        let auth_manager = auth_manager.unwrap();
-        assert!(!futures::executor::block_on(
-            auth_manager.is_authenticated()
-        ));
-        assert_eq!(
-            futures::executor::block_on(auth_manager.get_auth_status()),
-            AuthStatus::NotAuthenticated
-        );
+            let auth_manager = auth_manager.unwrap();
+            assert!(!auth_manager.is_authenticated().await);
+            assert_eq!(
+                auth_manager.get_auth_status().await,
+                AuthStatus::NotAuthenticated
+            );
+        });
     }
 
     #[test]

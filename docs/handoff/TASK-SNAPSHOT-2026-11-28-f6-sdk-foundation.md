@@ -859,3 +859,8 @@
 
 - 115 个兼容导出完成异步迁移，消息模块同步等待零命中。非 Tokio 宿主验证原生调用的本地请求 ID，以及执行器间传递的错误详情。
 - 原生 IM/P2P 绑定通过 179 项。iOS Simulator SDK、示例和测试源通过类型检查，Android SDK、示例、单测及设备测试源通过编译。F6 3.4 继续跟踪 Dart C ABI 和认证与文件属性用例。总体进度 24/73。 [回归记录](../bugfix/BugFix-20261129-uniffi-async-legacy-compat.md)
+
+## 2026-11-29 · F6 3.4 异步属性用例
+
+- 认证和文件属性用例等待实际 SDK 操作，保留 100 个随机输入与反例缩减。非 Tokio 执行器验证认证状态读取。原生 IM/P2P 绑定通过 179 项。
+- F6 3.4 的同步等待仅剩 Dart C ABI。总体进度 24/73。 [回归记录](../bugfix/BugFix-20261129-async-ffi-properties.md)
