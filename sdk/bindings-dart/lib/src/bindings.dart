@@ -773,58 +773,35 @@ class MpSdkBindings {
     'mp_sdk_ffi_file_manager_prepare_and_upload_file_from_bytes_json',
   );
 
-  late final mp_sdk_ffi_file_manager_pause_transfer = _fileManagerTaskFn(
-    'mp_sdk_ffi_file_manager_pause_transfer',
-  );
-  late final mp_sdk_ffi_file_manager_resume_transfer = _fileManagerTaskFn(
-    'mp_sdk_ffi_file_manager_resume_transfer',
-  );
-  late final mp_sdk_ffi_file_manager_cancel_transfer = _fileManagerTaskFn(
-    'mp_sdk_ffi_file_manager_cancel_transfer',
-  );
-  late final mp_sdk_ffi_file_manager_retry_transfer = _fileManagerTaskFn(
-    'mp_sdk_ffi_file_manager_retry_transfer',
-  );
-  late final mp_sdk_ffi_file_manager_remove_transfer = _fileManagerTaskFn(
-    'mp_sdk_ffi_file_manager_remove_transfer',
-  );
+  late final mp_sdk_ffi_file_manager_pause_transfer_async =
+      _fileManagerStringArgumentAsync('mp_sdk_ffi_file_manager_pause_transfer_async');
+  late final mp_sdk_ffi_file_manager_resume_transfer_async =
+      _fileManagerStringArgumentAsync('mp_sdk_ffi_file_manager_resume_transfer_async');
+  late final mp_sdk_ffi_file_manager_cancel_transfer_async =
+      _fileManagerStringArgumentAsync('mp_sdk_ffi_file_manager_cancel_transfer_async');
+  late final mp_sdk_ffi_file_manager_retry_transfer_async =
+      _fileManagerStringArgumentAsync('mp_sdk_ffi_file_manager_retry_transfer_async');
+  late final mp_sdk_ffi_file_manager_remove_transfer_async =
+      _fileManagerStringArgumentAsync('mp_sdk_ffi_file_manager_remove_transfer_async');
+  late final mp_sdk_ffi_file_manager_get_transfer_task_json_async =
+      _fileManagerStringArgumentAsync('mp_sdk_ffi_file_manager_get_transfer_task_json_async');
+  late final mp_sdk_ffi_file_manager_pause_all_uploads_async =
+      _fileManagerNoArgAsync('mp_sdk_ffi_file_manager_pause_all_uploads_async');
+  late final mp_sdk_ffi_file_manager_pause_all_downloads_async =
+      _fileManagerNoArgAsync('mp_sdk_ffi_file_manager_pause_all_downloads_async');
+  late final mp_sdk_ffi_file_manager_resume_all_uploads_async =
+      _fileManagerNoArgAsync('mp_sdk_ffi_file_manager_resume_all_uploads_async');
+  late final mp_sdk_ffi_file_manager_resume_all_downloads_async =
+      _fileManagerNoArgAsync('mp_sdk_ffi_file_manager_resume_all_downloads_async');
 
-  late final mp_sdk_ffi_file_manager_pause_all_uploads =
-      _fileManagerNoArgFn('mp_sdk_ffi_file_manager_pause_all_uploads');
-  late final mp_sdk_ffi_file_manager_resume_all_uploads =
-      _fileManagerNoArgFn('mp_sdk_ffi_file_manager_resume_all_uploads');
-  late final mp_sdk_ffi_file_manager_pause_all_downloads =
-      _fileManagerNoArgFn('mp_sdk_ffi_file_manager_pause_all_downloads');
-  late final mp_sdk_ffi_file_manager_resume_all_downloads =
-      _fileManagerNoArgFn('mp_sdk_ffi_file_manager_resume_all_downloads');
-
-  late final mp_sdk_ffi_file_manager_get_transfer_task_json =
+  late final mp_sdk_ffi_file_manager_list_transfer_tasks_json_async =
       _library.lookupFunction<
-          ffi.Int32 Function(
-            ffi.Pointer<FileManager>,
-            ffi.Pointer<ffi.Char>,
-            ffi.Pointer<ffi.Pointer<ffi.Char>>,
-          ),
-          int Function(
-            ffi.Pointer<FileManager>,
-            ffi.Pointer<ffi.Char>,
-            ffi.Pointer<ffi.Pointer<ffi.Char>>,
-          )>('mp_sdk_ffi_file_manager_get_transfer_task_json');
-
-  late final mp_sdk_ffi_file_manager_list_transfer_tasks_json =
-      _library.lookupFunction<
-          ffi.Int32 Function(
-            ffi.Pointer<FileManager>,
-            ffi.Int32,
-            ffi.Int32,
-            ffi.Pointer<ffi.Pointer<ffi.Char>>,
-          ),
-          int Function(
-            ffi.Pointer<FileManager>,
-            int,
-            int,
-            ffi.Pointer<ffi.Pointer<ffi.Char>>,
-          )>('mp_sdk_ffi_file_manager_list_transfer_tasks_json');
+          ffi.Int32 Function(ffi.Pointer<FileManager>, ffi.Int32, ffi.Int32,
+              StringResultCallbackPointer),
+          int Function(ffi.Pointer<FileManager>, int, int,
+              StringResultCallbackPointer)>(
+    'mp_sdk_ffi_file_manager_list_transfer_tasks_json_async',
+  );
 
   late final mp_sdk_ffi_file_manager_record_file_send_json =
       _library.lookupFunction<
@@ -1103,31 +1080,25 @@ class MpSdkBindings {
     'mp_sdk_ffi_file_manager_cancel_media_task',
   );
 
-  late final mp_sdk_ffi_file_manager_set_upload_concurrency =
+  late final mp_sdk_ffi_file_manager_set_upload_concurrency_async =
       _library.lookupFunction<
-          ffi.Int32 Function(ffi.Pointer<FileManager>, ffi.Uint32),
-          int Function(ffi.Pointer<FileManager>, int)>(
-    'mp_sdk_ffi_file_manager_set_upload_concurrency',
+          ffi.Int32 Function(ffi.Pointer<FileManager>, ffi.Uint32, StringResultCallbackPointer),
+          int Function(ffi.Pointer<FileManager>, int, StringResultCallbackPointer)>(
+    'mp_sdk_ffi_file_manager_set_upload_concurrency_async',
   );
 
-  late final mp_sdk_ffi_file_manager_set_download_concurrency =
+  late final mp_sdk_ffi_file_manager_set_download_concurrency_async =
       _library.lookupFunction<
-          ffi.Int32 Function(ffi.Pointer<FileManager>, ffi.Uint32),
-          int Function(ffi.Pointer<FileManager>, int)>(
-    'mp_sdk_ffi_file_manager_set_download_concurrency',
+          ffi.Int32 Function(ffi.Pointer<FileManager>, ffi.Uint32, StringResultCallbackPointer),
+          int Function(ffi.Pointer<FileManager>, int, StringResultCallbackPointer)>(
+    'mp_sdk_ffi_file_manager_set_download_concurrency_async',
   );
 
-  late final mp_sdk_ffi_file_manager_clear_cache = _library.lookupFunction<
-      ffi.Void Function(ffi.Pointer<FileManager>),
-      void Function(ffi.Pointer<FileManager>)>(
-    'mp_sdk_ffi_file_manager_clear_cache',
-  );
+  late final mp_sdk_ffi_file_manager_clear_cache_async =
+      _fileManagerNoArgAsync('mp_sdk_ffi_file_manager_clear_cache_async');
 
-  late final mp_sdk_ffi_file_manager_get_cache_size =
-      _library.lookupFunction<ffi.Uint64 Function(ffi.Pointer<FileManager>),
-          int Function(ffi.Pointer<FileManager>)>(
-    'mp_sdk_ffi_file_manager_get_cache_size',
-  );
+  late final mp_sdk_ffi_file_manager_get_cache_size_async =
+      _fileManagerNoArgAsync('mp_sdk_ffi_file_manager_get_cache_size_async');
 
   late final mp_sdk_ffi_file_manager_drain_file_runtime_diagnostics_json =
       _library.lookupFunction<
@@ -1665,8 +1636,20 @@ class MpSdkBindings {
         )>(name);
   }
 
-  int Function(ffi.Pointer<FileManager>) _fileManagerNoArgFn(String name) {
-    return _library.lookupFunction<ffi.Int32 Function(ffi.Pointer<FileManager>),
-        int Function(ffi.Pointer<FileManager>)>(name);
+  int Function(ffi.Pointer<FileManager>, StringResultCallbackPointer)
+      _fileManagerNoArgAsync(String name) {
+    return _library.lookupFunction<
+        ffi.Int32 Function(ffi.Pointer<FileManager>, StringResultCallbackPointer),
+        int Function(ffi.Pointer<FileManager>, StringResultCallbackPointer)>(name);
+  }
+
+  int Function(ffi.Pointer<FileManager>, ffi.Pointer<ffi.Char>,
+          StringResultCallbackPointer)
+      _fileManagerStringArgumentAsync(String name) {
+    return _library.lookupFunction<
+        ffi.Int32 Function(ffi.Pointer<FileManager>, ffi.Pointer<ffi.Char>,
+            StringResultCallbackPointer),
+        int Function(ffi.Pointer<FileManager>, ffi.Pointer<ffi.Char>,
+            StringResultCallbackPointer)>(name);
   }
 }

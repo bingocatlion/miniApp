@@ -451,7 +451,7 @@ fn storage_backend_from_i32(value: i32) -> Option<crate::helpers::StorageBackend
     }
 }
 
-fn transfer_task_to_json(task: FileTransferTask) -> String {
+fn transfer_task_to_value(task: FileTransferTask) -> serde_json::Value {
     serde_json::json!({
         "task_id": task.task_id,
         "kind": transfer_kind_to_json(task.kind),
@@ -468,7 +468,10 @@ fn transfer_task_to_json(task: FileTransferTask) -> String {
         "created_at": task.created_at,
         "updated_at": task.updated_at,
     })
-    .to_string()
+}
+
+fn transfer_task_to_json(task: FileTransferTask) -> String {
+    transfer_task_to_value(task).to_string()
 }
 
 fn file_send_record_to_json(record: FileSendRecord) -> String {
@@ -2582,186 +2585,163 @@ pub unsafe extern "C" fn mp_sdk_ffi_file_manager_enqueue_prepare_and_upload_file
     }
 }
 
-unsafe fn run_task_command(
+/// Copies a task ID and dispatches its operation on the manager executor.
+unsafe fn start_transfer_task_action<F>(
     manager: *mut FileManager,
     task_id: *const c_char,
-    command: fn(&FileManager, String) -> Result<(), SdkError>,
-) -> i32 {
-    let manager = match file_manager_arc(manager) {
-        Ok(value) => value,
-        Err(code) => return code,
+    callback: Option<StringResultCallback>,
+    action: impl FnOnce(Arc<FileManager>, String) -> F,
+) -> i32
+where
+    F: Future<Output = FfiResult<Option<String>>> + Send + 'static,
+{
+    clear_last_error();
+    let Ok(task_id) = cstr_to_string(task_id) else {
+        return SDK_ERROR_INVALID_INPUT;
     };
-    let task_id = match cstr_to_string(task_id) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-
-    command(manager.as_ref(), task_id)
-        .map(|_| SDK_ERROR_NONE)
-        .unwrap_or_else(map_error)
+    start_file_manager_action(manager, callback, |manager| action(manager, task_id))
 }
 
+/// Submits the pause command for a single transfer.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_file_manager_pause_transfer(
+pub unsafe extern "C" fn mp_sdk_ffi_file_manager_pause_transfer_async(
     manager: *mut FileManager,
     task_id: *const c_char,
+    callback: Option<StringResultCallback>,
 ) -> i32 {
-    run_task_command(manager, task_id, |manager, task_id| {
-        futures::executor::block_on(manager.pause_transfer(task_id))
+    start_transfer_task_action(manager, task_id, callback, |manager, task_id| async move {
+        manager.pause_transfer(task_id).await.map(|_| None)
     })
 }
 
+/// Submits the resume command for a single transfer.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_file_manager_resume_transfer(
+pub unsafe extern "C" fn mp_sdk_ffi_file_manager_resume_transfer_async(
     manager: *mut FileManager,
     task_id: *const c_char,
+    callback: Option<StringResultCallback>,
 ) -> i32 {
-    run_task_command(manager, task_id, |manager, task_id| {
-        futures::executor::block_on(manager.resume_transfer(task_id))
+    start_transfer_task_action(manager, task_id, callback, |manager, task_id| async move {
+        manager.resume_transfer(task_id).await.map(|_| None)
     })
 }
 
+/// Submits the cancel command for a single transfer.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_file_manager_cancel_transfer(
+pub unsafe extern "C" fn mp_sdk_ffi_file_manager_cancel_transfer_async(
     manager: *mut FileManager,
     task_id: *const c_char,
+    callback: Option<StringResultCallback>,
 ) -> i32 {
-    run_task_command(manager, task_id, |manager, task_id| {
-        futures::executor::block_on(manager.cancel_transfer(task_id))
+    start_transfer_task_action(manager, task_id, callback, |manager, task_id| async move {
+        manager.cancel_transfer(task_id).await.map(|_| None)
     })
 }
 
+/// Submits the retry command for a single transfer.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_file_manager_retry_transfer(
+pub unsafe extern "C" fn mp_sdk_ffi_file_manager_retry_transfer_async(
     manager: *mut FileManager,
     task_id: *const c_char,
+    callback: Option<StringResultCallback>,
 ) -> i32 {
-    run_task_command(manager, task_id, |manager, task_id| {
-        futures::executor::block_on(manager.retry_transfer(task_id))
+    start_transfer_task_action(manager, task_id, callback, |manager, task_id| async move {
+        manager.retry_transfer(task_id).await.map(|_| None)
     })
 }
 
+/// Submits the remove command for a single transfer.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_file_manager_remove_transfer(
+pub unsafe extern "C" fn mp_sdk_ffi_file_manager_remove_transfer_async(
     manager: *mut FileManager,
     task_id: *const c_char,
+    callback: Option<StringResultCallback>,
 ) -> i32 {
-    run_task_command(manager, task_id, |manager, task_id| {
-        futures::executor::block_on(manager.remove_transfer(task_id))
+    start_transfer_task_action(manager, task_id, callback, |manager, task_id| async move {
+        manager.remove_transfer(task_id).await.map(|_| None)
     })
 }
 
-unsafe fn run_manager_command(
-    manager: *mut FileManager,
-    command: fn(&FileManager) -> Result<(), SdkError>,
-) -> i32 {
-    let manager = match file_manager_arc(manager) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-
-    command(manager.as_ref())
-        .map(|_| SDK_ERROR_NONE)
-        .unwrap_or_else(map_error)
-}
-
+/// Submits the command to pause all uploads.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_file_manager_pause_all_uploads(
+pub unsafe extern "C" fn mp_sdk_ffi_file_manager_pause_all_uploads_async(
     manager: *mut FileManager,
+    callback: Option<StringResultCallback>,
 ) -> i32 {
-    run_manager_command(manager, |manager| {
-        futures::executor::block_on(manager.pause_all_uploads())
+    start_file_manager_action(manager, callback, |manager| async move {
+        manager.pause_all_uploads().await.map(|_| None)
     })
 }
 
+/// Submits the command to pause all downloads.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_file_manager_resume_all_uploads(
+pub unsafe extern "C" fn mp_sdk_ffi_file_manager_pause_all_downloads_async(
     manager: *mut FileManager,
+    callback: Option<StringResultCallback>,
 ) -> i32 {
-    run_manager_command(manager, |manager| {
-        futures::executor::block_on(manager.resume_all_uploads())
+    start_file_manager_action(manager, callback, |manager| async move {
+        manager.pause_all_downloads().await.map(|_| None)
     })
 }
 
+/// Submits the command to resume all uploads.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_file_manager_pause_all_downloads(
+pub unsafe extern "C" fn mp_sdk_ffi_file_manager_resume_all_uploads_async(
     manager: *mut FileManager,
+    callback: Option<StringResultCallback>,
 ) -> i32 {
-    run_manager_command(manager, |manager| {
-        futures::executor::block_on(manager.pause_all_downloads())
+    start_file_manager_action(manager, callback, |manager| async move {
+        manager.resume_all_uploads().await.map(|_| None)
     })
 }
 
+/// Submits the command to resume all downloads.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_file_manager_resume_all_downloads(
+pub unsafe extern "C" fn mp_sdk_ffi_file_manager_resume_all_downloads_async(
     manager: *mut FileManager,
+    callback: Option<StringResultCallback>,
 ) -> i32 {
-    run_manager_command(manager, |manager| {
-        futures::executor::block_on(manager.resume_all_downloads())
+    start_file_manager_action(manager, callback, |manager| async move {
+        manager.resume_all_downloads().await.map(|_| None)
     })
 }
 
+/// Reports the snapshot of a single transfer.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_file_manager_get_transfer_task_json(
+pub unsafe extern "C" fn mp_sdk_ffi_file_manager_get_transfer_task_json_async(
     manager: *mut FileManager,
     task_id: *const c_char,
-    task_json_result: *mut *mut c_char,
+    callback: Option<StringResultCallback>,
 ) -> i32 {
-    let manager = match file_manager_arc(manager) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-    let task_id = match cstr_to_string(task_id) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-
-    match futures::executor::block_on(manager.get_transfer_task(task_id)) {
-        Ok(task) => write_c_string(transfer_task_to_json(task), task_json_result),
-        Err(error) => map_error(error),
-    }
+    start_transfer_task_action(manager, task_id, callback, |manager, task_id| async move {
+        let task = manager.get_transfer_task(task_id).await?;
+        Ok(Some(transfer_task_to_json(task)))
+    })
 }
 
+/// Reports all transfer snapshots matching the requested filters.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_file_manager_list_transfer_tasks_json(
+pub unsafe extern "C" fn mp_sdk_ffi_file_manager_list_transfer_tasks_json_async(
     manager: *mut FileManager,
     kind_filter: i32,
     status_filter: i32,
-    tasks_json_result: *mut *mut c_char,
+    callback: Option<StringResultCallback>,
 ) -> i32 {
-    let manager = match file_manager_arc(manager) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-    let kind = if kind_filter < 0 {
-        None
-    } else {
-        match transfer_kind_from_i32(kind_filter) {
-            Some(value) => Some(value),
-            None => return SDK_ERROR_INVALID_INPUT,
-        }
-    };
-    let status = if status_filter < 0 {
-        None
-    } else {
-        match transfer_status_from_i32(status_filter) {
-            Some(value) => Some(value),
-            None => return SDK_ERROR_INVALID_INPUT,
-        }
-    };
-
-    let tasks = futures::executor::block_on(manager.list_transfer_tasks(kind, status))
-        .into_iter()
-        .map(|task| serde_json::from_str::<serde_json::Value>(&transfer_task_to_json(task)))
-        .collect::<Result<Vec<_>, _>>();
-
-    match tasks {
-        Ok(tasks) => write_c_string(
-            serde_json::Value::Array(tasks).to_string(),
-            tasks_json_result,
-        ),
-        Err(_) => SDK_ERROR_UNKNOWN,
+    clear_last_error();
+    let kind = transfer_kind_from_i32(kind_filter);
+    let status = transfer_status_from_i32(status_filter);
+    if (kind_filter >= 0 && kind.is_none()) || (status_filter >= 0 && status.is_none()) {
+        return SDK_ERROR_INVALID_INPUT;
     }
+    start_file_manager_action(manager, callback, |manager| async move {
+        let tasks = manager
+            .list_transfer_tasks(kind, status)
+            .await
+            .into_iter()
+            .map(transfer_task_to_value)
+            .collect();
+        Ok(Some(serde_json::Value::Array(tasks).to_string()))
+    })
 }
 
 #[no_mangle]
@@ -3469,46 +3449,54 @@ pub unsafe extern "C" fn mp_sdk_ffi_file_manager_cancel_media_task(
     }
 }
 
+/// Updates the limit for concurrent upload jobs.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_file_manager_set_upload_concurrency(
+pub unsafe extern "C" fn mp_sdk_ffi_file_manager_set_upload_concurrency_async(
     manager: *mut FileManager,
-    max_uploads: u32,
+    concurrency: u32,
+    callback: Option<StringResultCallback>,
 ) -> i32 {
-    let manager = match file_manager_arc(manager) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-    futures::executor::block_on(manager.set_upload_concurrency(max_uploads));
-    SDK_ERROR_NONE
+    start_file_manager_action(manager, callback, |manager| async move {
+        manager.set_upload_concurrency(concurrency).await;
+        Ok(None)
+    })
 }
 
+/// Updates the limit for concurrent download jobs.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_file_manager_set_download_concurrency(
+pub unsafe extern "C" fn mp_sdk_ffi_file_manager_set_download_concurrency_async(
     manager: *mut FileManager,
-    max_downloads: u32,
+    concurrency: u32,
+    callback: Option<StringResultCallback>,
 ) -> i32 {
-    let manager = match file_manager_arc(manager) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-    futures::executor::block_on(manager.set_download_concurrency(max_downloads));
-    SDK_ERROR_NONE
+    start_file_manager_action(manager, callback, |manager| async move {
+        manager.set_download_concurrency(concurrency).await;
+        Ok(None)
+    })
 }
 
+/// Clears the cache on the owning runtime and retains its handle until it finishes.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_file_manager_clear_cache(manager: *mut FileManager) {
-    if let Ok(manager) = file_manager_arc(manager) {
-        manager.executor().clone().spawn(async move {
-            manager.clear_cache().await;
-        });
-    }
+pub unsafe extern "C" fn mp_sdk_ffi_file_manager_clear_cache_async(
+    manager: *mut FileManager,
+    callback: Option<StringResultCallback>,
+) -> i32 {
+    start_file_manager_action(manager, callback, |manager| async move {
+        manager.clear_cache().await;
+        Ok(None)
+    })
 }
 
+/// Reports the current cache size in bytes.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_file_manager_get_cache_size(manager: *mut FileManager) -> u64 {
-    file_manager_arc(manager)
-        .map(|manager| futures::executor::block_on(manager.get_cache_size()))
-        .unwrap_or(0)
+pub unsafe extern "C" fn mp_sdk_ffi_file_manager_get_cache_size_async(
+    manager: *mut FileManager,
+    callback: Option<StringResultCallback>,
+) -> i32 {
+    start_file_manager_action(manager, callback, |manager| async move {
+        let size = manager.get_cache_size().await;
+        Ok(Some((size as i64).to_string()))
+    })
 }
 
 #[no_mangle]

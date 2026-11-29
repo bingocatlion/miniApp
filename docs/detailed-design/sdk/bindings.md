@@ -422,6 +422,8 @@ F6 3.4 的认证操作通过 `mp_sdk_ffi_auth_manager_*_async` 提交到实例�
 
 管理器的直接上传和下载在实例执行器上完成，Dart 复制原生下载缓冲区后报告最终进度。新建上传、下载和写入指定路径的下载任务，在任务快照持久化后通过回调返回。
 
+队列控制、任务快照、并发限制和缓存管理由完成回调返回。宿主可等待 `pauseTransfer()` 或 `clearCache()`，再读取任务状态或缓存大小。
+
 ## 8. PlatformMediaProcessor 原生实现
 
 接口不变（`probe_capabilities_json` / `process_video_upload_json` / `cancel_media_task`），请求 JSON 即 `MediaTaskRequest`（[搬: media/types.rs]）：`{op, input:{kind:"local_file", local_path}, output:{container, width, height, bitrate_kbps}, options:{quality}}`；返回 `{task_id, status, output_path, width, height, duration_ms, size}`。进度通过 SDK 传入的 `task_id` 用 `ProgressListener` 回报。

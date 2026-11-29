@@ -87,6 +87,7 @@
   - Dart `FileClient` 直接上传、下载与取消改用异步回调。真实 Dart 回环服务验证认证、二进制数据、SDK 错误详情和释放时在途下载。 [Dart FileClient 回归](../../../docs/bugfix/BugFix-20261129-dart-async-file-client.md)
   - Dart `FileManager` 缓存和传输任务初始化改用原生句柄完成回调。首次调用等待同一个初始化结果，文件客户端与管理器各自保留句柄。 [Dart FileManager 初始化回归](../../../docs/bugfix/BugFix-20261129-dart-async-file-manager-open.md)
   - Dart `FileManager` 直接上传、下载及三个队列入口改用完成回调。回环 HTTP 验证应用范围、上传输入快照及释放时在途下载，队列用例验证任务找回。 [Dart 管理器传输回归](../../../docs/bugfix/BugFix-20261129-dart-async-file-manager-transfers.md)
+  - Dart 文件队列的任务控制、过滤、并发上限与缓存管理改用完成回调。清理缓存持有原生句柄并等待清理结束后通知 Dart。 [Dart 队列控制回归](../../../docs/bugfix/BugFix-20261129-dart-async-file-manager-controls.md)
 - [x] 3.5 删除 `api_client.rs` 同步 `ureq` 路径与 `ureq` 依赖；验证 `cargo tree -i ureq` 在默认与 `im,p2p` 组合均为空
   - 已将原生文件配置接到异步 Reqwest，实现原生 `HttpClient`。回环验证取消关闭连接、成功配置保留、错误映射与拒绝重定向。 [回归记录](../../../docs/bugfix/BugFix-20261129-file-config-request-cancellation.md)
   - 原生文件详情和 Range 已复用异步传输。回环验证取消和重开续传、异常范围、同文件并发、解密重试。 [回归记录](../../../docs/bugfix/BugFix-20261129-async-file-range-resume.md)

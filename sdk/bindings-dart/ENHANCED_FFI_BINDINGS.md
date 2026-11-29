@@ -158,6 +158,13 @@ final upload = await manager.enqueueUploadFile(bytes, filename);
 final download = await manager.enqueueDownloadFileToPath(fileId, localPath);
 ```
 
+```dart
+await manager.pauseTransfer(upload.taskId);
+final paused = await manager.getTransferTask(upload.taskId);
+await manager.clearCache();
+final remainingCacheBytes = await manager.getCacheSize();
+```
+
 ### 3. Memory Management
 
 Automatic memory management with proper cleanup:

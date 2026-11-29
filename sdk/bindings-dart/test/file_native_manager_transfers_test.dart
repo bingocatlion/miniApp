@@ -69,6 +69,9 @@ void main() {
     final upload = manager.uploadLargeFile(input, 'fixture.bin');
     input.fillRange(0, input.length, 2);
     expect(await upload, uploadedId);
+    expect(await manager.getCacheSize(), greaterThan(0));
+    await manager.clearCache();
+    expect(await manager.getCacheSize(), 0);
     final progress = <(int, int)>[];
     final download = manager.downloadFile(
       transferId,
@@ -84,6 +87,11 @@ void main() {
 
   test('native enqueue callbacks return durable transfer task snapshots',
       () async {
+    expect(
+      LibraryLoader.library
+          .providesSymbol('mp_sdk_ffi_file_manager_pause_transfer_async'),
+      isTrue,
+    );
     const endpoint = 'http://127.0.0.1:1';
     final storage = await Directory.systemTemp.createTemp('mp-sdk-file-queue-');
     addTearDown(() => storage.delete(recursive: true));
@@ -93,6 +101,10 @@ void main() {
     addTearDown(file.dispose);
     final manager = FileManager(file);
     addTearDown(manager.dispose);
+    await manager.setUploadConcurrency(2);
+    await manager.setDownloadConcurrency(2);
+    await expectLater(
+        manager.setUploadConcurrency(0), throwsA(isA<InvalidInputError>()));
     await manager.pauseAllUploads();
     await manager.pauseAllDownloads();
     final bytes = Uint8List.fromList([1, 0, 2]);
@@ -106,9 +118,28 @@ void main() {
     expect(download.fileId, 'remote-cache');
     expect(local.fileId, 'remote-path');
     expect(local.localPath, path);
+
+    await manager.pauseTransfer(upload.taskId);
+    final paused = await manager.listTransferTasks(
+      kind: FileTransferKind.upload,
+      status: FileTransferStatus.paused,
+    );
+    expect(paused.map((task) => task.taskId), contains(upload.taskId));
+    await manager.resumeTransfer(upload.taskId);
+    expect((await manager.getTransferTask(upload.taskId)).status,
+        FileTransferStatus.pending);
+    await manager.cancelTransfer(upload.taskId);
+    expect((await manager.getTransferTask(upload.taskId)).status,
+        FileTransferStatus.cancelled);
+    await manager.retryTransfer(upload.taskId);
+    expect((await manager.getTransferTask(upload.taskId)).status,
+        FileTransferStatus.pending);
+
     for (final task in [upload, download, local]) {
       expect((await manager.getTransferTask(task.taskId)).taskId, task.taskId);
       await manager.removeTransfer(task.taskId);
     }
+    await manager.resumeAllUploads();
+    await manager.resumeAllDownloads();
   }, skip: !LibraryLoader.hasExplicitLibraryPath);
 }

@@ -924,108 +924,87 @@ class FileManager {
     return _decodeTransferTask(task);
   }
 
-  Future<void> pauseTransfer(String taskId) => _taskCommand(
-        taskId,
-        _bindings.mp_sdk_ffi_file_manager_pause_transfer,
-      );
+  /// Requests pause for a single transfer and waits for its state update.
+  Future<void> pauseTransfer(String taskId) async {
+    await _nativeIdRequest(
+      taskId, _bindings.mp_sdk_ffi_file_manager_pause_transfer_async,
+    );
+  }
 
-  Future<void> resumeTransfer(String taskId) => _taskCommand(
-        taskId,
-        _bindings.mp_sdk_ffi_file_manager_resume_transfer,
-      );
+  /// Requests resume for a single transfer and waits for its state update.
+  Future<void> resumeTransfer(String taskId) async {
+    await _nativeIdRequest(
+      taskId, _bindings.mp_sdk_ffi_file_manager_resume_transfer_async,
+    );
+  }
 
-  Future<void> cancelTransfer(String taskId) => _taskCommand(
-        taskId,
-        _bindings.mp_sdk_ffi_file_manager_cancel_transfer,
-      );
+  /// Requests cancel for a single transfer and waits for its state update.
+  Future<void> cancelTransfer(String taskId) async {
+    await _nativeIdRequest(
+      taskId, _bindings.mp_sdk_ffi_file_manager_cancel_transfer_async,
+    );
+  }
 
-  Future<void> retryTransfer(String taskId) => _taskCommand(
-        taskId,
-        _bindings.mp_sdk_ffi_file_manager_retry_transfer,
-      );
+  /// Requests retry for a single transfer and waits for its state update.
+  Future<void> retryTransfer(String taskId) async {
+    await _nativeIdRequest(
+      taskId, _bindings.mp_sdk_ffi_file_manager_retry_transfer_async,
+    );
+  }
 
-  Future<void> removeTransfer(String taskId) => _taskCommand(
-        taskId,
-        _bindings.mp_sdk_ffi_file_manager_remove_transfer,
-      );
+  /// Requests remove for a single transfer and waits for its state update.
+  Future<void> removeTransfer(String taskId) async {
+    await _nativeIdRequest(
+      taskId, _bindings.mp_sdk_ffi_file_manager_remove_transfer_async,
+    );
+  }
 
+  /// Updates the scheduler to pause all uploads.
   Future<void> pauseAllUploads() async {
-    if (_nativePtr == null) await ready;
-    _checkError(
-        _bindings.mp_sdk_ffi_file_manager_pause_all_uploads(nativePtr));
+    await _nativeStringRequest(
+        _bindings.mp_sdk_ffi_file_manager_pause_all_uploads_async);
   }
 
-  Future<void> resumeAllUploads() async {
-    if (_nativePtr == null) await ready;
-    _checkError(
-        _bindings.mp_sdk_ffi_file_manager_resume_all_uploads(nativePtr));
-  }
-
+  /// Updates the scheduler to pause all downloads.
   Future<void> pauseAllDownloads() async {
-    if (_nativePtr == null) await ready;
-    _checkError(
-        _bindings.mp_sdk_ffi_file_manager_pause_all_downloads(nativePtr));
+    await _nativeStringRequest(
+        _bindings.mp_sdk_ffi_file_manager_pause_all_downloads_async);
   }
 
+  /// Updates the scheduler to resume all uploads.
+  Future<void> resumeAllUploads() async {
+    await _nativeStringRequest(
+        _bindings.mp_sdk_ffi_file_manager_resume_all_uploads_async);
+  }
+
+  /// Updates the scheduler to resume all downloads.
   Future<void> resumeAllDownloads() async {
-    if (_nativePtr == null) await ready;
-    _checkError(
-        _bindings.mp_sdk_ffi_file_manager_resume_all_downloads(nativePtr));
+    await _nativeStringRequest(
+        _bindings.mp_sdk_ffi_file_manager_resume_all_downloads_async);
   }
 
+  /// Reads the persisted state of one transfer.
   Future<FileTransferTask> getTransferTask(String taskId) async {
-    _checkDisposed();
-    final taskIdPtr = taskId.toNativeUtf8();
-    final resultPtr = malloc<ffi.Pointer<ffi.Char>>();
-    try {
-      if (_nativePtr == null) await ready;
-      final result =
-          _bindings.mp_sdk_ffi_file_manager_get_transfer_task_json(
-        nativePtr,
-        taskIdPtr.cast(),
-        resultPtr,
-      );
-      _checkError(result);
-      return _readTransferTask(resultPtr.value);
-    } finally {
-      malloc.free(taskIdPtr);
-      malloc.free(resultPtr);
-    }
+    final snapshot = await _nativeIdRequest(
+      taskId, _bindings.mp_sdk_ffi_file_manager_get_transfer_task_json_async,
+    );
+    return _decodeTransferTask(snapshot);
   }
 
+  /// Reads the current tasks matching the optional kind and status filters.
   Future<List<FileTransferTask>> listTransferTasks({
     FileTransferKind? kind,
     FileTransferStatus? status,
   }) async {
-    _checkDisposed();
-    final resultPtr = malloc<ffi.Pointer<ffi.Char>>();
-    try {
-      if (_nativePtr == null) await ready;
-      final result =
-          _bindings.mp_sdk_ffi_file_manager_list_transfer_tasks_json(
-        nativePtr,
-        kind?.ffiValue ?? -1,
-        status?.ffiValue ?? -1,
-        resultPtr,
-      );
-      _checkError(result);
-      final jsonPtr = resultPtr.value;
-      if (jsonPtr == ffi.nullptr) {
-        return const [];
-      }
-      try {
-        final decoded =
-            jsonDecode(jsonPtr.cast<Utf8>().toDartString()) as List<dynamic>;
-        return decoded
-            .cast<Map<String, dynamic>>()
-            .map(FileTransferTask.fromJson)
-            .toList();
-      } finally {
-        _bindings.mp_sdk_ffi_free_string(jsonPtr);
-      }
-    } finally {
-      malloc.free(resultPtr);
-    }
+    final snapshot = await _nativeStringRequest(
+      (manager, callback) =>
+          _bindings.mp_sdk_ffi_file_manager_list_transfer_tasks_json_async(
+        manager, kind?.ffiValue ?? -1, status?.ffiValue ?? -1, callback,
+      ),
+    );
+    final decoded = jsonDecode(snapshot ?? '[]') as List<dynamic>;
+    return decoded.cast<Map<String, dynamic>>().map(FileTransferTask.fromJson)
+        .toList();
   }
 
   Future<FileSendRecord> recordFileSend({
@@ -1141,38 +1120,42 @@ class FileManager {
     }
   }
 
+  /// Applies a new limit for simultaneous uploads.
   Future<void> setUploadConcurrency(int limit) async {
-    if (_nativePtr == null) await ready;
-    if (limit <= 0) {
-      throw InvalidInputError('Upload concurrency must be positive');
+    if (limit <= 0 || limit > 0xffffffff) {
+      throw InvalidInputError('Upload concurrency must be a positive 32-bit value');
     }
-    _checkError(_bindings.mp_sdk_ffi_file_manager_set_upload_concurrency(
-      nativePtr,
-      limit,
-    ));
+    await _nativeStringRequest(
+      (manager, callback) =>
+          _bindings.mp_sdk_ffi_file_manager_set_upload_concurrency_async(
+        manager, limit, callback,
+      ),
+    );
   }
 
+  /// Applies a new limit for simultaneous downloads.
   Future<void> setDownloadConcurrency(int limit) async {
-    if (_nativePtr == null) await ready;
-    if (limit <= 0) {
-      throw InvalidInputError('Download concurrency must be positive');
+    if (limit <= 0 || limit > 0xffffffff) {
+      throw InvalidInputError('Download concurrency must be a positive 32-bit value');
     }
-    _checkError(_bindings.mp_sdk_ffi_file_manager_set_download_concurrency(
-      nativePtr,
-      limit,
-    ));
+    await _nativeStringRequest(
+      (manager, callback) =>
+          _bindings.mp_sdk_ffi_file_manager_set_download_concurrency_async(
+        manager, limit, callback,
+      ),
+    );
   }
 
+  /// Clears the cache and completes after its entries have been removed.
   Future<void> clearCache() async {
-    if (_nativePtr == null) await ready;
-    _checkDisposed();
-    _bindings.mp_sdk_ffi_file_manager_clear_cache(nativePtr);
+    await _nativeStringRequest(_bindings.mp_sdk_ffi_file_manager_clear_cache_async);
   }
 
+  /// Reads the current size of the cache in bytes.
   Future<int> getCacheSize() async {
-    if (_nativePtr == null) await ready;
-    _checkDisposed();
-    return _bindings.mp_sdk_ffi_file_manager_get_cache_size(nativePtr);
+    final size = await _nativeStringRequest(
+        _bindings.mp_sdk_ffi_file_manager_get_cache_size_async);
+    return int.parse(size ?? '0');
   }
 
   Future<Map<String, dynamic>> ffmpegProbe() async {
@@ -1536,9 +1519,18 @@ class FileManager {
     );
   }
 
-  /// Decodes and releases a synchronous task snapshot.
-  FileTransferTask _readTransferTask(ffi.Pointer<ffi.Char> ptr) =>
-      _decodeTransferTask(ptr == ffi.nullptr ? null : _readCString(ptr));
+  /// Submits a native operation with an owned copy of the identifier.
+  Future<String?> _nativeIdRequest(
+    String id,
+    int Function(ffi.Pointer<ffi_bindings.FileManager>, ffi.Pointer<ffi.Char>,
+            ffi_bindings.StringResultCallbackPointer)
+        submit,
+  ) =>
+      _nativeStringRequest(
+        (manager, callback) => _submitFileString(
+          id, (ptr) => submit(manager, ptr, callback),
+        ),
+      );
 
   /// Decodes the task snapshot returned from native code.
   static FileTransferTask _decodeTransferTask(String? task) {

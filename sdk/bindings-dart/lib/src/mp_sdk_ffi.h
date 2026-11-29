@@ -125,17 +125,17 @@ SdkError mp_sdk_ffi_file_manager_drain_file_runtime_diagnostics_json(FileManager
 SdkError mp_sdk_ffi_file_manager_enqueue_upload_file_json_async(FileManager* manager, const uint8_t* file_data, size_t data_len, const char* filename, MpSdkStringResultCallback callback);
 SdkError mp_sdk_ffi_file_manager_enqueue_download_file_json_async(FileManager* manager, const char* file_id, MpSdkStringResultCallback callback);
 SdkError mp_sdk_ffi_file_manager_enqueue_download_file_to_path_json_async(FileManager* manager, const char* file_id, const char* local_path, MpSdkStringResultCallback callback);
-SdkError mp_sdk_ffi_file_manager_pause_transfer(FileManager* manager, const char* task_id);
-SdkError mp_sdk_ffi_file_manager_resume_transfer(FileManager* manager, const char* task_id);
-SdkError mp_sdk_ffi_file_manager_cancel_transfer(FileManager* manager, const char* task_id);
-SdkError mp_sdk_ffi_file_manager_retry_transfer(FileManager* manager, const char* task_id);
-SdkError mp_sdk_ffi_file_manager_remove_transfer(FileManager* manager, const char* task_id);
-SdkError mp_sdk_ffi_file_manager_pause_all_uploads(FileManager* manager);
-SdkError mp_sdk_ffi_file_manager_resume_all_uploads(FileManager* manager);
-SdkError mp_sdk_ffi_file_manager_pause_all_downloads(FileManager* manager);
-SdkError mp_sdk_ffi_file_manager_resume_all_downloads(FileManager* manager);
-SdkError mp_sdk_ffi_file_manager_get_transfer_task_json(FileManager* manager, const char* task_id, char** task_json_result);
-SdkError mp_sdk_ffi_file_manager_list_transfer_tasks_json(FileManager* manager, int32_t kind_filter, int32_t status_filter, char** tasks_json_result);
+SdkError mp_sdk_ffi_file_manager_pause_transfer_async(FileManager* manager, const char* task_id, MpSdkStringResultCallback callback);
+SdkError mp_sdk_ffi_file_manager_resume_transfer_async(FileManager* manager, const char* task_id, MpSdkStringResultCallback callback);
+SdkError mp_sdk_ffi_file_manager_cancel_transfer_async(FileManager* manager, const char* task_id, MpSdkStringResultCallback callback);
+SdkError mp_sdk_ffi_file_manager_retry_transfer_async(FileManager* manager, const char* task_id, MpSdkStringResultCallback callback);
+SdkError mp_sdk_ffi_file_manager_remove_transfer_async(FileManager* manager, const char* task_id, MpSdkStringResultCallback callback);
+SdkError mp_sdk_ffi_file_manager_pause_all_uploads_async(FileManager* manager, MpSdkStringResultCallback callback);
+SdkError mp_sdk_ffi_file_manager_resume_all_uploads_async(FileManager* manager, MpSdkStringResultCallback callback);
+SdkError mp_sdk_ffi_file_manager_pause_all_downloads_async(FileManager* manager, MpSdkStringResultCallback callback);
+SdkError mp_sdk_ffi_file_manager_resume_all_downloads_async(FileManager* manager, MpSdkStringResultCallback callback);
+SdkError mp_sdk_ffi_file_manager_get_transfer_task_json_async(FileManager* manager, const char* task_id, MpSdkStringResultCallback callback);
+SdkError mp_sdk_ffi_file_manager_list_transfer_tasks_json_async(FileManager* manager, int32_t kind_filter, int32_t status_filter, MpSdkStringResultCallback callback);
 SdkError mp_sdk_ffi_file_manager_record_file_send_json(FileManager* manager, const char* file_id, const char* recipient, const char* caption, const char* message_id, const char* transfer_task_id, char** record_json_result);
 SdkError mp_sdk_ffi_file_manager_list_file_send_records_json(FileManager* manager, const char* file_id, const char* status, char** records_json_result);
 SdkError mp_sdk_ffi_file_manager_remove_file_send_record(FileManager* manager, const char* record_id);
@@ -156,10 +156,10 @@ SdkError mp_sdk_ffi_file_manager_enqueue_media_composition_json(FileManager* man
 SdkError mp_sdk_ffi_file_manager_get_media_task_json(FileManager* manager, const char* task_id, char** result);
 SdkError mp_sdk_ffi_file_manager_list_media_tasks_json(FileManager* manager, const char* status, char** result);
 SdkError mp_sdk_ffi_file_manager_cancel_media_task(FileManager* manager, const char* task_id);
-SdkError mp_sdk_ffi_file_manager_set_upload_concurrency(FileManager* manager, uint32_t max_uploads);
-SdkError mp_sdk_ffi_file_manager_set_download_concurrency(FileManager* manager, uint32_t max_downloads);
-void mp_sdk_ffi_file_manager_clear_cache(FileManager* manager);
-uint64_t mp_sdk_ffi_file_manager_get_cache_size(FileManager* manager);
+SdkError mp_sdk_ffi_file_manager_set_upload_concurrency_async(FileManager* manager, uint32_t max_uploads, MpSdkStringResultCallback callback);
+SdkError mp_sdk_ffi_file_manager_set_download_concurrency_async(FileManager* manager, uint32_t max_downloads, MpSdkStringResultCallback callback);
+SdkError mp_sdk_ffi_file_manager_clear_cache_async(FileManager* manager, MpSdkStringResultCallback callback);
+SdkError mp_sdk_ffi_file_manager_get_cache_size_async(FileManager* manager, MpSdkStringResultCallback callback);
 
 // File Client functions
 FileClient* mp_sdk_ffi_file_client_new(const char* api_endpoint, AuthManager* auth_manager);
