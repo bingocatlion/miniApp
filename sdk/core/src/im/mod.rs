@@ -11,6 +11,7 @@ pub mod group;
 pub mod outbox;
 #[cfg(feature = "updates")]
 pub mod session;
+pub(crate) mod session_rpc;
 pub mod sync;
 pub mod transport;
 

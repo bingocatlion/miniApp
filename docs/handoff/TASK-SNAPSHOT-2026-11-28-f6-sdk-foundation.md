@@ -1048,3 +1048,8 @@
 
 - Rust 和生成的宿主绑定提供异步续期。已绑定的同账号保持应用会话，两个并发更新共用一次设备挑战。拒绝后进入重新认证，下一次成功签发可重新绑定。账号变化清除旧绑定、设备会话和启动票据。
 - 原生绑定会话 36 项、Foundation 合同 4 项通过。生成的 Swift 和 Kotlin JVM 调用样例通过编译。Chrome 在本地 Auth 夹具与 PG17/WSS 上验证两路续期一次签名、5 个 IM 就绪桥回调和 `onHostLogout` 后的 `unbound` 状态。F6 4.9 继续跟踪 Native 服务端退出，总体进度 35/73。 [续期回归](../bugfix/BugFix-20261129-sdk-host-token-rotation.md)
+
+## 2026-11-29 · F6 2.6 IM 节点发现传输
+
+- 节点发现读取 `help.getDcOptions` 和回退 `help.getConfig`，复用账号与同步使用的异步 RPC 传输。协议传输管理请求回执，平台适配器解析节点配置。已有群组模块导出兼容调用路径。
+- 原生 IM 库测试 1,109 项通过，7 项沿用默认忽略标记。原生 FFI 和 WASM Host 编译通过。Host 和 WASM 非 IM 依赖树均无 `mp-im-protocol`。F6 2.6 完成，总体进度 36/73。 [迁移结构](../detailed-design/migration/sdk-fork-plan.md)

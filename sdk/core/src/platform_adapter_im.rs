@@ -12,28 +12,28 @@ use im_protocol::client::storage::{
     ClientStorage as ImClientStorage, DeviceInfo as ImDeviceInfo, IndexedDbClientStorage,
     SessionKey as ImSessionKey,
 };
-use im_protocol::client::ResponseCallback;
 use im_protocol::protocol::{
-    api_response, dc_option, encrypted_message, group_call_message, input_group_call, peer,
-    text_with_entities, uk_message, uk_update, uk_updates, ApiError, ApiMethodId, ApiResponse,
-    Config, DcEndpointRoleValue, DcOptionsSnapshot, DcTransportTypeValue, EncryptedMessage,
-    HelpGetConfigRequest, HelpGetConfigResponse, HelpGetDcOptionsRequest, HelpGetDcOptionsResponse,
-    InputGroupCall, MessageServiceCtor, TextWithEntities, UkMessage, UkUpdate, UkUpdates,
+    dc_option, encrypted_message, group_call_message, input_group_call, peer, text_with_entities,
+    uk_message, uk_update, uk_updates, ApiMethodId, Config, DcEndpointRoleValue, DcOptionsSnapshot,
+    DcTransportTypeValue, EncryptedMessage, HelpGetConfigRequest, HelpGetConfigResponse,
+    HelpGetDcOptionsRequest, HelpGetDcOptionsResponse, InputGroupCall, MessageServiceCtor,
+    TextWithEntities, UkMessage, UkUpdate, UkUpdates,
 };
 use prost::Message as ProstMessage;
 use std::collections::{HashMap, HashSet};
+use std::future::Future;
 use std::hash::{Hash, Hasher};
-use std::sync::{Arc, Mutex};
-use tokio::sync::{oneshot, RwLock};
+use std::sync::Arc;
+use tokio::sync::RwLock;
 use tracing::{debug, info, warn};
 
 use crate::errors::{Result, SdkError};
+use crate::im::session_rpc::ProtocolClientRpcTransport;
 use crate::im_protocol_adapter::ProtocolClientRuntime;
 use crate::messaging_client::{
     ClientDeviceInfo, ClientStats, ConnectionState, Message, MessageHistoryPage,
     MessagingClientConfig,
 };
-use crate::time::timeout;
 use crate::transport_manager::TransportConfig;
 
 fn protocol_client_config_from_messaging(
@@ -98,68 +98,6 @@ struct DcDiscoveryResult {
     preferred_transport: Option<TransportType>,
     discovered_server_url: Option<String>,
     snapshot: Option<DcOptionsSnapshot>,
-}
-
-enum RpcCallbackOutcome {
-    Success(Vec<u8>),
-    Error { code: i32, message: String },
-    Timeout,
-}
-
-struct OneshotResponseCallback {
-    sender: Mutex<Option<oneshot::Sender<RpcCallbackOutcome>>>,
-}
-
-impl OneshotResponseCallback {
-    fn new(sender: oneshot::Sender<RpcCallbackOutcome>) -> Self {
-        Self {
-            sender: Mutex::new(Some(sender)),
-        }
-    }
-
-    fn complete(&self, outcome: RpcCallbackOutcome) {
-        if let Ok(mut guard) = self.sender.lock() {
-            if let Some(sender) = guard.take() {
-                let _ = sender.send(outcome);
-            }
-        }
-    }
-}
-
-fn format_api_error(error: &ApiError) -> String {
-    if error.details.trim().is_empty() {
-        error.message.clone()
-    } else {
-        format!("{}: {}", error.message, error.details)
-    }
-}
-
-impl ResponseCallback for OneshotResponseCallback {
-    fn on_success(&self, response: &ApiResponse) {
-        let outcome = match response.result.as_ref() {
-            Some(api_response::Result::Data(data)) => RpcCallbackOutcome::Success(data.clone()),
-            Some(api_response::Result::Error(error)) => RpcCallbackOutcome::Error {
-                code: error.code,
-                message: format_api_error(error),
-            },
-            None => RpcCallbackOutcome::Error {
-                code: 500,
-                message: "missing rpc response payload".into(),
-            },
-        };
-        self.complete(outcome);
-    }
-
-    fn on_error(&self, error: &ApiError) {
-        self.complete(RpcCallbackOutcome::Error {
-            code: error.code,
-            message: format_api_error(error),
-        });
-    }
-
-    fn on_timeout(&self) {
-        self.complete(RpcCallbackOutcome::Timeout);
-    }
 }
 
 fn dc_options_cache_key(server_url: &str, supports_tcp: bool) -> String {
@@ -238,54 +176,6 @@ async fn load_cached_dc_snapshot<S: PlatformStorage + ?Sized>(
         return None;
     }
     Some(record.snapshot)
-}
-
-async fn call_runtime_with_response<TReq, TResp>(
-    runtime: &ProtocolClientRuntime,
-    method_id: i32,
-    request: TReq,
-) -> Result<TResp>
-where
-    TReq: ProstMessage,
-    TResp: ProstMessage + Default,
-{
-    let (sender, receiver) = oneshot::channel();
-    let callback: Box<dyn ResponseCallback> = Box::new(OneshotResponseCallback::new(sender));
-    let client = runtime.client();
-    let request_id = client
-        .send_request(method_id, request.encode_to_vec(), Some(callback))
-        .await
-        .map_err(|err| SdkError::InternalError(format!("rpc call failed: {}", err)))?;
-
-    match timeout(std::time::Duration::from_secs(15), receiver).await {
-        Ok(Ok(RpcCallbackOutcome::Success(data))) => {
-            TResp::decode(data.as_slice()).map_err(|err| {
-                SdkError::Serialization(format!(
-                    "failed to decode rpc response (method_id={}): {}",
-                    method_id, err
-                ))
-            })
-        }
-        Ok(Ok(RpcCallbackOutcome::Error { code, message })) => Err(SdkError::Api { code, message }),
-        Ok(Ok(RpcCallbackOutcome::Timeout)) => {
-            let _ = client.rpc_client().cancel_request(request_id);
-            Err(SdkError::Network(format!(
-                "rpc timeout: method_id={}, request_id={}",
-                method_id, request_id
-            )))
-        }
-        Ok(Err(_)) => Err(SdkError::InternalError(format!(
-            "rpc callback dropped: method_id={}, request_id={}",
-            method_id, request_id
-        ))),
-        Err(_) => {
-            let _ = client.rpc_client().cancel_request(request_id);
-            Err(SdkError::Network(format!(
-                "rpc response wait timeout: method_id={}, request_id={}",
-                method_id, request_id
-            )))
-        }
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -597,35 +487,60 @@ fn apply_discovery_to_transport_config(
     }
 }
 
+/// Decodes a DC discovery reply from the shared IM response transport.
+async fn call_dc_config<TResp: ProstMessage + Default>(
+    method_id: i32,
+    response: impl Future<Output = Result<Vec<u8>>>,
+) -> Result<TResp> {
+    let data = response.await?;
+    TResp::decode(data.as_slice()).map_err(|error| {
+        SdkError::Serialization(format!(
+            "failed to decode rpc response (method_id={method_id}): {error}"
+        ))
+    })
+}
+
+/// Requests published DC options and falls back to the legacy service config on error.
+async fn request_dc_snapshot<Fut>(
+    send: impl Fn(i32, Vec<u8>) -> Fut,
+) -> Result<Option<DcOptionsSnapshot>>
+where
+    Fut: Future<Output = Result<Vec<u8>>>,
+{
+    let result = call_dc_config::<HelpGetDcOptionsResponse>(
+        UK_METHOD_HELP_GETDCOPTIONS,
+        send(
+            UK_METHOD_HELP_GETDCOPTIONS,
+            HelpGetDcOptionsRequest {}.encode_to_vec(),
+        ),
+    )
+    .await;
+    match result {
+        Ok(response) => Ok(response.result),
+        Err(error) => {
+            warn!(%error, "help.getDcOptions failed, trying help.getConfig");
+            let config = call_dc_config::<HelpGetConfigResponse>(
+                UK_METHOD_HELP_GETCONFIG,
+                send(
+                    UK_METHOD_HELP_GETCONFIG,
+                    HelpGetConfigRequest {}.encode_to_vec(),
+                ),
+            )
+            .await?;
+            Ok(normalize_dc_snapshot_from_config(config.result))
+        }
+    }
+}
+
+/// Applies discovered endpoints to the transport selection for this platform.
 async fn discover_dc_options_from_runtime(
     runtime: &ProtocolClientRuntime,
     server_url: &str,
     supports_tcp: bool,
 ) -> Result<DcDiscoveryResult> {
+    let transport = ProtocolClientRpcTransport::from_runtime(runtime);
     let snapshot =
-        match call_runtime_with_response::<HelpGetDcOptionsRequest, HelpGetDcOptionsResponse>(
-            runtime,
-            UK_METHOD_HELP_GETDCOPTIONS,
-            HelpGetDcOptionsRequest {},
-        )
-        .await
-        {
-            Ok(response) => response.result,
-            Err(help_dc_err) => {
-                warn!(
-                    "help.getDcOptions failed: {}; fallback to help.getConfig + file.getFsConfig",
-                    help_dc_err
-                );
-                let config_response = call_runtime_with_response::<
-                    HelpGetConfigRequest,
-                    HelpGetConfigResponse,
-                >(
-                    runtime, UK_METHOD_HELP_GETCONFIG, HelpGetConfigRequest {}
-                )
-                .await?;
-                normalize_dc_snapshot_from_config(config_response.result)
-            }
-        };
+        request_dc_snapshot(|method, payload| transport.request_response(method, payload)).await?;
 
     let discovery = apply_dc_discovery(server_url, supports_tcp, snapshot);
     if let Some(snapshot) = &discovery.snapshot {
@@ -4267,6 +4182,66 @@ mod tests {
         UpdateReadMonoForumOutboxCtor, UpdateShortChatMessageCtor, UpdateShortMessageCtor,
         UpdatesCtor,
     };
+
+    /// Discovers the preferred snapshot and uses the older config RPC after a failed lookup.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[tokio::test]
+    async fn should_query_dc_options_before_falling_back_to_config() {
+        use std::collections::VecDeque;
+        use std::sync::Mutex;
+
+        /// Supplies the next encoded reply and verifies method order and request contents.
+        async fn receive(
+            replies: &Mutex<VecDeque<(i32, Result<Vec<u8>>)>>,
+            method_id: i32,
+            payload: Vec<u8>,
+        ) -> Result<Vec<u8>> {
+            let (expected_id, result) = replies.lock().unwrap().pop_front().unwrap();
+            assert_eq!(method_id, expected_id);
+            assert!(payload.is_empty());
+            result
+        }
+
+        let options = DcOptionsSnapshot {
+            this_dc: 7,
+            ..Default::default()
+        };
+        let current = Mutex::new(VecDeque::from([(
+            UK_METHOD_HELP_GETDCOPTIONS,
+            Ok(HelpGetDcOptionsResponse {
+                result: Some(options.clone()),
+            }
+            .encode_to_vec()),
+        )]));
+        assert_eq!(
+            request_dc_snapshot(|method, payload| receive(&current, method, payload))
+                .await
+                .unwrap(),
+            Some(options)
+        );
+        assert!(current.lock().unwrap().is_empty());
+
+        let fallback = Mutex::new(VecDeque::from([
+            (
+                UK_METHOD_HELP_GETDCOPTIONS,
+                Err(SdkError::Api {
+                    code: 404,
+                    message: "DC options unavailable".into(),
+                }),
+            ),
+            (
+                UK_METHOD_HELP_GETCONFIG,
+                Ok(HelpGetConfigResponse::default().encode_to_vec()),
+            ),
+        ]));
+        assert!(
+            request_dc_snapshot(|method, payload| receive(&fallback, method, payload))
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert!(fallback.lock().unwrap().is_empty());
+    }
 
     #[test]
     fn test_platform_config_default() {
