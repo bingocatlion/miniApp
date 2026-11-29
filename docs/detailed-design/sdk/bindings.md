@@ -438,6 +438,8 @@ F6 3.4 的认证操作通过 `mp_sdk_ffi_auth_manager_*_async` 提交到实例�
 
 旧版文本发送、历史与会话查询、标记已读、删除及 Feed 发布也使用实例完成回调。发送在原生出站队列接受后更新 Dart 本地历史。删除和 Feed 返回请求回执。Dart 在操作排队时复制列表和二进制输入，会话查询保留缺失时的空值。
 
+共享 C ABI 的同步宿主 Port 仅在 SDK 阻塞工作线程调用。发起等待的线程不在该工作池时，debug 触发 BD-04 断言，release 提前返回 `9030 sdk.binding_thread`，错误详情包含端口名。两种构建都在判断之后才调用宿主回调。
+
 ## 8. PlatformMediaProcessor 原生实现
 
 接口不变（`probe_capabilities_json` / `process_video_upload_json` / `cancel_media_task`），请求 JSON 即 `MediaTaskRequest`（[搬: media/types.rs]）：`{op, input:{kind:"local_file", local_path}, output:{container, width, height, bitrate_kbps}, options:{quality}}`；返回 `{task_id, status, output_path, width, height, duration_ms, size}`。进度通过 SDK 传入的 `task_id` 用 `ProgressListener` 回报。

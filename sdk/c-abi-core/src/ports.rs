@@ -94,6 +94,7 @@ impl HostPorts for CPortBridge {
 mod tests {
     use super::*;
     use crate::threading::spawn_blocking;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::mpsc;
 
     extern "C" {
@@ -124,6 +125,51 @@ mod tests {
 
     fn bridge(cb: mp_port_cb, policy: ThreadPolicy) -> CPortBridge {
         CPortBridge::from_c(cb, UserData(std::ptr::null_mut()), policy).expect("callback")
+    }
+
+    /// Records whether the port crossed the host boundary.
+    unsafe extern "C" fn record_port_call(
+        _port: *const c_char,
+        _request: *const c_char,
+        _response: *mut *mut c_char,
+        user: *mut c_void,
+    ) -> i32 {
+        // The test retains the flag for the duration of the synchronous call.
+        unsafe { &*user.cast::<AtomicBool>() }.store(true, Ordering::Relaxed);
+        codes::OK
+    }
+
+    /// Calls the bridge with the same build policy used by the C ABI constructor.
+    fn call_port_with_build_policy(called: &AtomicBool) -> Result<Option<String>, FfiError> {
+        let user = UserData(std::ptr::from_ref(called).cast_mut().cast());
+        let bridge = CPortBridge::from_c(Some(record_port_call), user, ThreadPolicy::for_build())
+            .expect("callback");
+        bridge.call(PORT_SECURE_STORAGE_GET, "{}")
+    }
+
+    /// Release rejects the wait before invoking the host callback.
+    #[cfg(not(debug_assertions))]
+    #[test]
+    fn should_return_9030_when_sync_wait_on_main_thread() {
+        let called = AtomicBool::new(false);
+        let err = call_port_with_build_policy(&called).expect_err("forbidden thread");
+        let response: serde_json::Value = serde_json::from_str(&err.to_json()).unwrap();
+        assert_eq!(response["code"], 9030);
+        assert_eq!(response["error_key"], "sdk.binding_thread");
+        assert_eq!(response["details"]["port"], PORT_SECURE_STORAGE_GET);
+        assert_eq!(response["retryable"], false);
+        assert!(!called.load(Ordering::Relaxed));
+    }
+
+    /// Debug surfaces the same misuse before invoking the host callback.
+    #[cfg(debug_assertions)]
+    #[test]
+    fn should_assert_when_sync_wait_on_main_thread() {
+        let called = AtomicBool::new(false);
+        let panic = std::panic::catch_unwind(|| call_port_with_build_policy(&called))
+            .expect_err("forbidden thread must assert");
+        assert!(panic.downcast_ref::<String>().unwrap().contains("BD-04"));
+        assert!(!called.load(Ordering::Relaxed));
     }
 
     #[test]
