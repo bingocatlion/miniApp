@@ -574,6 +574,10 @@ name = "updates_store_parity_contract_test"
 required-features = ["im"]
 
 [[test]]
+name = "updates_write_storage_contract_test"
+required-features = ["im"]
+
+[[test]]
 name = "user_repository_scylla_observability_test"
 required-features = ["scylla-backend"]
 

@@ -32,6 +32,7 @@ test('the IM feature combinations run RPC contracts and the default server exclu
     assert.match(section, new RegExp(`name: ${name}\\s+args: --features ${features}\\s+im_tests: true`));
   }
   assert.match(section, /if: matrix\.im_tests\s+env:[\s\S]*--test message_envelope_runtime_contract_test --test p2p_call_handler_test/);
+  assert.match(section, /--test updates_write_storage_contract_test/);
   assert.match(section, /if: matrix\.name == 'default'\s+run: \|\s+deps=\$\(cargo tree --locked -p mp-server .*\)\s+if grep -Eq '\^mp-im\(-protocol\)\? '/);
 });
 

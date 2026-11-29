@@ -26,14 +26,11 @@ use counter_cache::{
     CachedSeqCounter, FollowStorageCounterSegmentStore, InMemoryCounterCache,
 };
 
-pub use mp_im::updates::backends::counter_cache;
+pub use mp_im::updates::backends::{counter_cache, memory};
 pub mod diesel_pg_backend;
 pub mod diesel_unified_backend;
-pub mod memory;
 #[cfg(feature = "redis-cache")]
-pub mod redis_counter;
-#[cfg(feature = "redis-cache")]
-pub mod redis_seq_queue;
+pub use mp_im::updates::backends::{redis_counter, redis_seq_queue};
 #[cfg(feature = "scylla-backend")]
 pub mod scylla_backend;
 use memory::MemoryUpdatesBackend;

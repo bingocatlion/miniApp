@@ -15,6 +15,5 @@ pub mod manager;
 pub mod migration;
 pub mod perf;
 pub mod push;
-pub mod write;
 
-pub use mp_im::updates::{computation, traits, types};
+pub use mp_im::updates::{computation, traits, types, write};

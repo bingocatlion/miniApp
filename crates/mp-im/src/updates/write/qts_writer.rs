@@ -148,24 +148,16 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::messaging::update_state::UpdateStateManager;
     use crate::updates::backends::memory::{
         MemoryQtsCounter, MemoryQtsMessageStore, MemorySeqCounter,
     };
-    use crate::updates::computation::{
-        build_fetched_slice_fields, get_difference::compute_get_difference_with_fetchers,
-    };
     use crate::updates::event_bus::InMemoryBasuEventBus;
-    use crate::updates::manager::UpdatesManager;
     use crate::updates::traits::counters::SeqCounter;
     use crate::updates::traits::event_bus::UpdatesEventConsumer;
-    use crate::updates::types::{CleanupTaskType, UpdatesEvent};
+    use crate::updates::types::UpdatesEvent;
     use im_protocol::protocol::{
-        uk_update, uk_updates, updates_difference, updates_state, UpdateNewEncryptedMessageCtor,
-        UpdateUserTypingCtor, UpdatesGetDifferenceRequest,
+        uk_update, uk_updates, UpdateNewEncryptedMessageCtor, UpdateUserTypingCtor,
     };
-    use serde_json::Value;
-    use std::sync::Arc;
 
     #[derive(Debug, Clone, Copy)]
     struct FailingEventProducer;
@@ -176,12 +168,6 @@ mod tests {
                 "publish failed".to_string(),
             ))
         }
-    }
-
-    fn task_confirmed_qts(task: &crate::updates::types::CleanupTask) -> Option<i64> {
-        serde_json::from_str::<Value>(&task.parameters)
-            .ok()
-            .and_then(|value| value.get("confirmed_qts").and_then(Value::as_i64))
     }
 
     fn qts_update() -> UkUpdate {
@@ -463,92 +449,5 @@ mod tests {
             .write_qts_update(9, 42, 3, 100, qts_update())
             .expect_err("write should fail when event publishing fails");
         assert!(matches!(error, UpdatesStorageError::Unavailable(_)));
-    }
-
-    #[test]
-    fn qts_write_confirm_and_cleanup_task_stay_consistent() {
-        let writer = QtsWriter::new(
-            MemoryQtsCounter::default(),
-            MemorySeqCounter::default(),
-            MemoryQtsMessageStore::default(),
-            InMemoryBasuEventBus::new(),
-        );
-        writer
-            .write_qts_update(9, 42, 3, 100, qts_update())
-            .expect("first write should succeed");
-        writer
-            .write_qts_update(9, 42, 3, 101, qts_update())
-            .expect("second write should succeed");
-
-        let account_partition = UpdatePartitionKey::User {
-            app_id: 9,
-            user_id: 42,
-        };
-        let device_partition = UpdatePartitionKey::Device {
-            app_id: 9,
-            user_id: 42,
-            device_id: 3,
-        };
-        let request = UpdatesGetDifferenceRequest {
-            pts: 0,
-            pts_limit: Some(100),
-            pts_total_limit: Some(100),
-            date: 0,
-            qts: 0,
-            qts_limit: Some(100),
-            ..Default::default()
-        };
-        let difference = compute_get_difference_with_fetchers(
-            &request,
-            0,
-            writer.qts_counter.current_qts(device_partition).unwrap(),
-            101,
-            writer
-                .seq_counter
-                .current_account_seq(account_partition)
-                .unwrap(),
-            |from_qts| {
-                let messages = writer
-                    .qts_store
-                    .list_qts_messages_since(device_partition, from_qts)
-                    .unwrap();
-                let earliest_pts = messages.first().map(|message| message.qts);
-                let has_gap = earliest_pts
-                    .map(|qts| qts > from_qts.saturating_add(1))
-                    .unwrap_or(false);
-                let updates = messages.into_iter().map(|message| message.update).collect();
-                build_fetched_slice_fields(earliest_pts, has_gap, updates)
-            },
-            |_from_pts| build_fetched_slice_fields(None, false, Vec::new()),
-        )
-        .expect("difference should succeed");
-
-        match difference.kind {
-            Some(updates_difference::Kind::UpdatesDifference(inner)) => {
-                assert_eq!(inner.other_updates.len(), 2);
-                let state = inner.state.expect("difference should carry final state");
-                match state.kind {
-                    Some(updates_state::Kind::UpdatesState(value)) => {
-                        assert_eq!(value.pts, 0);
-                        assert_eq!(value.qts, 2);
-                        assert_eq!(value.seq, 2);
-                    }
-                    other => panic!("unexpected state kind: {:?}", other),
-                }
-            }
-            other => panic!("unexpected difference kind: {:?}", other),
-        }
-
-        let manager = UpdatesManager::in_memory_legacy(Arc::new(UpdateStateManager::new()));
-        manager
-            .confirm_qts_for_app_device(9, 42, 3, 2)
-            .expect("confirm qts should succeed");
-        assert_eq!(manager.current_confirmed_qts_for_app_device(9, 42, 3), 2);
-        assert_eq!(manager.current_confirmed_qts_for_app_user(9, 42), 0);
-        let tasks = manager.pending_cleanup_tasks(10);
-        assert_eq!(tasks.len(), 1);
-        assert_eq!(tasks[0].task_type, CleanupTaskType::QtsConfirmedCleanup);
-        assert_eq!(task_confirmed_qts(&tasks[0]), Some(2));
-        assert_eq!(tasks[0].partition, device_partition);
     }
 }
