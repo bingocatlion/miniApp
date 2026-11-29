@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
+use mp_im::push::cluster::{ClusterPush, PUSH_CHANNEL as CHANNEL};
 use mp_infra::cache::{CacheClient, CacheConnection};
 use parking_lot::Mutex;
 use sha2::{Digest, Sha256};
@@ -23,19 +24,10 @@ use super::ConnectionManagerPushBridge;
 mod calls;
 use calls::{CallRelayEvent, CallRelayState};
 
-const CHANNEL: &str = "mp:im:cluster:push";
 const QUEUE_CAPACITY: usize = 256;
 const SUBSCRIBE_RETRY: Duration = Duration::from_secs(1);
 const PRESENCE_DEADLINE: Duration = Duration::from_secs(1);
 const EXTERNAL_PUSH_CLAIM_TTL_SECONDS: u64 = 7 * 24 * 60 * 60;
-
-#[derive(serde::Serialize, serde::Deserialize)]
-struct ClusterPush {
-    origin: u64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    nats_group: Option<String>,
-    notification: WirePushNotification,
-}
 
 /// Selects which peers still need the notification after the initial event bus delivery.
 #[derive(Clone)]

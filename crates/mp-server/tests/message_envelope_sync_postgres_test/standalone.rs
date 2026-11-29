@@ -23,10 +23,18 @@ use im_protocol::wire2::{
     device_id_for_static_key, keys::x25519_public, uk, ClientHandshakeConfig, Fields,
     PinnedServerKey, ServerKeySet, SessionHandle, TransportKind, WireMessage,
 };
+#[cfg(feature = "redis-cache")]
+#[path = "../support/fixture_proxy.rs"]
+mod fixture_proxy;
+
 use mp_im::envelope::rpc::PgPool;
+#[cfg(feature = "redis-cache")]
+use mp_im::protocol::websocket::gateway::RedisEnvelopeRelay;
 use mp_im::protocol::websocket::gateway::{Wire2WebSocketConfig, Wire2WebSocketGateway};
 use mp_im::protocol::{PostgresResumeStore, Wire2EnvelopeHost, Wire2Gateway};
 use mp_im::updates::types::{UpdateMessage, UpdatesStorageError};
+#[cfg(feature = "redis-cache")]
+use mp_infra::cache::{CacheClient, CacheKeyspace};
 use prost::Message;
 use std::{net::TcpListener, sync::Arc, time::Duration};
 use tokio::sync::mpsc;
@@ -57,11 +65,20 @@ impl SessionAuthenticator for Authority {
 
 type Gateway = Wire2WebSocketGateway<InMemoryServerStorage>;
 
+#[derive(Clone)]
+enum DeliveryFixture {
+    InProcess(mpsc::Sender<UpdateMessage>),
+    #[cfg(feature = "redis-cache")]
+    Redis(CacheClient),
+}
+
 struct Listener {
     gateway: Arc<Gateway>,
     url: String,
     key: PinnedServerKey,
     handle: ServerHandle,
+    #[cfg(feature = "redis-cache")]
+    relay: Option<RedisEnvelopeRelay>,
 }
 
 impl Listener {
@@ -71,7 +88,7 @@ impl Listener {
         pool: PgPool,
         authority: Arc<Authority>,
         tenant: Uuid,
-        publish: mpsc::Sender<UpdateMessage>,
+        delivery: DeliveryFixture,
     ) -> Self {
         let keys = ServerKeyManager::new(ServerKeySet::single_active([seed; 32], now_us() - 1));
         let key = keys.pinned_key().unwrap();
@@ -86,31 +103,46 @@ impl Listener {
         )
         .unwrap();
         auth.set_shared_resume(Arc::new(PostgresResumeStore::new(pool.clone())));
-        let gateway = Arc::new(
-            Wire2WebSocketGateway::new(
-                MessageServer::with_key_manager(
-                    Arc::new(InMemoryServerStorage::new()),
-                    ServerConfig::default(),
-                    keys,
-                ),
-                auth.session_auth(|_| authority),
-                tokio::runtime::Handle::current(),
-                Wire2WebSocketConfig::default(),
-            )
-            .with_postgres_envelope(
+        let gateway = Wire2WebSocketGateway::new(
+            MessageServer::with_key_manager(
+                Arc::new(InMemoryServerStorage::new()),
+                ServerConfig::default(),
+                keys,
+            ),
+            auth.session_auth(|_| authority),
+            tokio::runtime::Handle::current(),
+            Wire2WebSocketConfig::default(),
+        );
+        let check_quota = |app_id| {
+            assert_eq!(app_id, APP_ID);
+            Ok(())
+        };
+        #[cfg(feature = "redis-cache")]
+        let mut relay = None;
+        let gateway = match delivery {
+            DeliveryFixture::InProcess(publish) => Arc::new(gateway.with_postgres_envelope(
                 pool,
                 Default::default(),
-                |app_id| {
-                    assert_eq!(app_id, APP_ID);
-                    Ok(())
-                },
+                check_quota,
                 move |message| {
                     publish
                         .try_send(message.clone())
                         .map_err(|error| UpdatesStorageError::Unavailable(error.to_string()))
                 },
-            ),
-        );
+            )),
+            #[cfg(feature = "redis-cache")]
+            DeliveryFixture::Redis(cache) => {
+                let (gateway, handle) = gateway.with_redis_envelope(
+                    pool,
+                    Default::default(),
+                    check_quota,
+                    cache,
+                    u64::from(seed),
+                );
+                relay = Some(handle);
+                gateway
+            }
+        };
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("ws://{}/ws/integrated", listener.local_addr().unwrap());
         let app_gateway = gateway.clone();
@@ -131,6 +163,8 @@ impl Listener {
             url,
             key,
             handle,
+            #[cfg(feature = "redis-cache")]
+            relay,
         }
     }
 
@@ -151,7 +185,7 @@ impl Listener {
     }
 
     /// Stops the worker and waits for the shared resume snapshot to commit.
-    async fn stop(&self) {
+    async fn stop(self) {
         self.handle.stop(false).await;
         assert!(self.gateway.drain(Duration::from_secs(3)).await);
     }
@@ -199,7 +233,7 @@ where
     .expect("Wire2 application message in time")
 }
 
-/// Sends one encrypted request and awaits its matching response, allowing queued PUSHes.
+/// Sends one encrypted request and awaits its matching response, while skipping interleaved pushes.
 async fn request<S, E>(
     socket: &mut S,
     session: &SessionHandle,
@@ -207,6 +241,24 @@ async fn request<S, E>(
     method: ApiMethodId,
     params: Vec<u8>,
 ) -> ApiResponse
+where
+    S: Sink<WsMessage> + Stream<Item = Result<Frame, E>> + Unpin,
+    S::Error: std::fmt::Debug,
+    E: std::fmt::Debug,
+{
+    request_with_pushes(socket, session, id, method, params)
+        .await
+        .0
+}
+
+/// Sends one encrypted request and awaits its matching response, allowing queued PUSHes.
+async fn request_with_pushes<S, E>(
+    socket: &mut S,
+    session: &SessionHandle,
+    id: u64,
+    method: ApiMethodId,
+    params: Vec<u8>,
+) -> (ApiResponse, Vec<WireMessage>)
 where
     S: Sink<WsMessage> + Stream<Item = Result<Frame, E>> + Unpin,
     S::Error: std::fmt::Debug,
@@ -226,13 +278,14 @@ where
     for frame in session.seal(&message).unwrap() {
         socket.send(WsMessage::Binary(frame.into())).await.unwrap();
     }
+    let mut pushes = Vec::new();
     loop {
         let reply = receive(socket, session).await;
         match reply.fields {
             Fields::Response { request_id, .. } if request_id == id => {
-                return uk::decode_response(&reply).unwrap();
+                return (uk::decode_response(&reply).unwrap(), pushes);
             }
-            Fields::Push { .. } => {}
+            Fields::Push { .. } => pushes.push(reply),
             _ => panic!("unexpected Wire2 reply: {:?}", reply.fields),
         }
     }
@@ -298,9 +351,47 @@ fn message_position(update: &im_protocol::protocol::UkUpdate) -> (i64, String) {
     (*pts, text.text.clone())
 }
 
-/// Runs v2 baseline, device inbox, online delivery and cross-listener offline recovery over real TCP.
+/// Extracts the single canonical account update carried in a Wire2 push.
+fn push_position(event: WireMessage) -> (i64, String) {
+    assert!(matches!(event.fields, Fields::Push { .. }));
+    let packet = uk::decode_push(&event).unwrap();
+    let Some(uk_updates::Kind::Updates(updates)) = packet.kind else {
+        panic!("expected batched push");
+    };
+    assert_eq!(updates.updates.len(), 1);
+    message_position(&updates.updates[0])
+}
+
+/// Runs v2 baseline, inbox, online delivery and cross-listener recovery over real TCP.
 #[actix_web::test]
 async fn standalone_wire2_delivers_and_recovers_committed_envelopes() {
+    exercise_delivery(false).await;
+}
+
+/// Runs the shared delivery contract over real Redis and across a temporary network partition.
+#[cfg(feature = "redis-cache")]
+#[actix_web::test]
+async fn standalone_wire2_redis_delivers_and_recovers_committed_envelopes() {
+    exercise_delivery(true).await;
+}
+
+/// Waits for both nodes to enter the expected subscription state.
+#[cfg(feature = "redis-cache")]
+async fn wait_for_subscriptions(left: &Listener, right: &Listener, subscribed: bool) {
+    tokio::time::timeout(Duration::from_secs(6), async {
+        while [left, right]
+            .iter()
+            .any(|node| node.relay.as_ref().unwrap().is_subscribed() != subscribed)
+        {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("Redis subscription state changed");
+}
+
+/// Runs the same plaintext send and sync contract through both delivery configurations.
+async fn exercise_delivery(use_redis: bool) {
     let device = device_id_for_static_key(&x25519_public(&SENDER_KEY));
     let (url, tenant, _) = first_sync_fixture("standalone_envelope", device);
     let mut setup = PgConnection::establish(&url).unwrap();
@@ -322,14 +413,40 @@ async fn standalone_wire2_delivers_and_recovers_committed_envelopes() {
         recipient: identity(tenant, 20, RECIPIENT_KEY),
     });
     let (publish, mut events) = mpsc::channel(16);
+    let delivery = DeliveryFixture::InProcess(publish);
+    #[cfg(feature = "redis-cache")]
+    let (delivery, redis) = if use_redis {
+        let url = std::env::var("MP_TEST_REDIS_URL")
+            .or_else(|_| std::env::var("REDIS_URL"))
+            .expect("Redis fixture for standalone gateway");
+        let mut url = url::Url::parse(&url).expect("valid Redis fixture URI");
+        let upstream =
+            tokio::net::lookup_host((url.host_str().unwrap(), url.port().unwrap_or(6379)))
+                .await
+                .unwrap()
+                .next()
+                .unwrap();
+        let proxy = fixture_proxy::FixtureProxy::start(upstream).await;
+        url.set_host(Some("127.0.0.1")).unwrap();
+        url.set_port(Some(proxy.address.port())).unwrap();
+        let keys = CacheKeyspace::new("test", Some(&format!("mp:standalone:{tenant}:"))).unwrap();
+        let cache = CacheClient::open(url.as_str(), keys).unwrap();
+        (DeliveryFixture::Redis(cache), Some((proxy, upstream)))
+    } else {
+        (delivery, None)
+    };
     let left = Listener::start(
         0x52,
         pool.clone(),
         authority.clone(),
         tenant,
-        publish.clone(),
+        delivery.clone(),
     );
-    let right = Listener::start(0x53, pool, authority, tenant, publish);
+    let right = Listener::start(0x53, pool, authority, tenant, delivery);
+    #[cfg(feature = "redis-cache")]
+    if use_redis {
+        wait_for_subscriptions(&left, &right, true).await;
+    }
     let client = awc::Client::new();
     let (_, mut sender) = client.ws(left.url.as_str()).connect().await.unwrap();
     let (status, _, sender_session) = wire2_socket::open_wire_with_state(
@@ -431,44 +548,109 @@ async fn standalone_wire2_delivers_and_recovers_committed_envelopes() {
         .await,
     );
     assert_eq!(first.results[0].pts, sender_state.pts + 1);
-    for _ in 0..2 {
-        let message = tokio::time::timeout(Duration::from_secs(4), events.recv())
-            .await
-            .unwrap()
-            .unwrap();
-        match message.user_id {
-            10 => assert_eq!(
-                left.gateway.deliver_committed_pts(message).await.unwrap(),
-                1
-            ),
-            20 => assert_eq!(
-                right.gateway.deliver_committed_pts(message).await.unwrap(),
-                1
-            ),
-            owner => panic!("unexpected PTS owner {owner}"),
+    if !use_redis {
+        for _ in 0..2 {
+            let message = tokio::time::timeout(Duration::from_secs(4), events.recv())
+                .await
+                .unwrap()
+                .unwrap();
+            match message.user_id {
+                10 => assert_eq!(
+                    left.gateway.deliver_committed_pts(message).await.unwrap(),
+                    1
+                ),
+                20 => assert_eq!(
+                    right.gateway.deliver_committed_pts(message).await.unwrap(),
+                    1
+                ),
+                owner => panic!("unexpected PTS owner {owner}"),
+            }
         }
     }
     let live = receive(&mut recipient, &recipient_session).await;
-    assert!(matches!(live.fields, Fields::Push { .. }));
-    let packet = uk::decode_push(&live).unwrap();
-    let Some(uk_updates::Kind::Updates(updates)) = packet.kind else {
-        panic!("expected batched push");
-    };
     recipient_state.pts += 1;
     assert_eq!(
-        message_position(&updates.updates[0]),
+        push_position(live),
         (recipient_state.pts, "message-101".into())
     );
 
-    right.stop().await;
-    drop(recipient);
-    let offline = decode::<MessagesSendResponse>(
-        request(
+    // Keep the restored proxy alive until both socket phases finish.
+    #[cfg(feature = "redis-cache")]
+    let _restored_proxy = if let Some((proxy, upstream)) = redis {
+        let address = proxy.address;
+        proxy.stop().await;
+        wait_for_subscriptions(&left, &right, false).await;
+        let (partitioned, pushes) = request_with_pushes(
             &mut sender,
             &sender_session,
             6,
             ApiMethodId::ApiMessagesSend,
-            batch(&[102, 103]),
+            batch(&[102]),
+        )
+        .await;
+        let partitioned = decode::<MessagesSendResponse>(partitioned);
+        assert_eq!(partitioned.results[0].pts, sender_state.pts + 2);
+        // The same-node sender still receives this PTS and the remote connection has no push.
+        let expected = (sender_state.pts + 2, "message-102".into());
+        if !pushes
+            .into_iter()
+            .map(push_position)
+            .any(|position| position == expected)
+        {
+            tokio::time::timeout(Duration::from_secs(5), async {
+                loop {
+                    let event = receive(&mut sender, &sender_session).await;
+                    if push_position(event) == expected {
+                        break;
+                    }
+                }
+            })
+            .await
+            .expect("same-node push during Redis outage");
+        }
+        assert!(
+            tokio::time::timeout(
+                Duration::from_millis(200),
+                receive(&mut recipient, &recipient_session),
+            )
+            .await
+            .is_err(),
+            "peer must not receive the partitioned update"
+        );
+
+        let proxy = fixture_proxy::FixtureProxy::start_at(address, upstream).await;
+        wait_for_subscriptions(&left, &right, true).await;
+        let recovered = decode::<MessagesSendResponse>(
+            request(
+                &mut sender,
+                &sender_session,
+                7,
+                ApiMethodId::ApiMessagesSend,
+                batch(&[103]),
+            )
+            .await,
+        );
+        assert_eq!(recovered.results[0].pts, sender_state.pts + 3);
+        let after_rejoin = receive(&mut recipient, &recipient_session).await;
+        assert_eq!(
+            push_position(after_rejoin),
+            (recipient_state.pts + 2, "message-103".into())
+        );
+        Some(proxy)
+    } else {
+        None
+    };
+
+    right.stop().await;
+    drop(recipient);
+    let offline_ids: &[i64] = if use_redis { &[104, 105] } else { &[102, 103] };
+    let offline = decode::<MessagesSendResponse>(
+        request(
+            &mut sender,
+            &sender_session,
+            8,
+            ApiMethodId::ApiMessagesSend,
+            batch(offline_ids),
         )
         .await,
     );
@@ -499,19 +681,20 @@ async fn standalone_wire2_delivers_and_recovers_committed_envelopes() {
         )
         .await,
     );
-    assert_eq!(delta.sync_state.unwrap().pts, from_pts + 2);
+    let missing = if use_redis { 4 } else { 2 };
+    assert_eq!(delta.sync_state.unwrap().pts, from_pts + missing);
     let Some(updates_difference::Kind::UpdatesDifference(page)) = delta.result.unwrap().kind else {
         panic!("expected completed difference page");
     };
+    let expected: Vec<_> = (1..=missing)
+        .map(|offset| (from_pts + offset, format!("message-{}", 101 + offset)))
+        .collect();
     assert_eq!(
         page.other_updates
             .iter()
             .map(message_position)
             .collect::<Vec<_>>(),
-        [
-            (from_pts + 1, "message-102".into()),
-            (from_pts + 2, "message-103".into()),
-        ]
+        expected
     );
 
     #[derive(QueryableByName)]
@@ -525,5 +708,9 @@ async fn standalone_wire2_delivers_and_recovers_committed_envelopes() {
     ).bind::<diesel::sql_types::Uuid, _>(tenant).get_result(&mut setup).unwrap();
     assert_eq!(jobs.count, 2);
     left.stop().await;
-    println!("STANDALONE_ENVELOPE_WIRE2_PASS");
+    if use_redis {
+        println!("STANDALONE_REDIS_ENVELOPE_WIRE2_PASS");
+    } else {
+        println!("STANDALONE_ENVELOPE_WIRE2_PASS");
+    }
 }

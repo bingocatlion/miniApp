@@ -35,6 +35,7 @@
 - [ ] 1.5 CI 增加 `im`、`im,scylla-backend`、`im,mq-nats` 编译与测试组合，以及 `cargo tree -p mp-server -i mp-im-protocol` 默认 feature 为空的断言；验证 CI 对应 job 绿。依赖：f1 任务 2.6（CI 编译矩阵）
   - 2026-11-25 已加入三种 feature 的编译与 RPC 合同矩阵和默认依赖树断言。三个组合在本机各通过 19 项。GitHub Rust workflow 处于手动禁用状态，等待远端验收。
 - [ ] 1.6 交付独立 IM 网关可执行产物和镜像，生产依赖图排除 `mp-server`。用独立 Auth、两网关、迁移后的 PostgreSQL 和 Redis 验证就绪、跨节点消息送达及网关切换后的恢复和补差。约束见 design D1.1，兼容角色入口继续验收。
+  - 2026-11-30 独立网关的 v2 私聊使用现有 Redis 频道和消息格式。两个回环监听器在 PG17 和真实 Redis 上通过跨节点推送、Redis 分区时本机投递、恢复订阅和四条 PTS 补差。夹具注入测试凭据。独立套件共通过 564 项，实库与兼容套件共通过 28 项。独立进程、镜像和平台 Auth 双进程 WSS 仍待验收。
 
 ## 2. 上游测试移植（第 2–6 周，BE3）
 

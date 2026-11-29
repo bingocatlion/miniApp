@@ -63,6 +63,8 @@ P0 搬迁第一刀：原 `crates/backend` 中 IM 代码只加 `#[cfg(feature = "
 
 启用 `websocket,postgres` 后，`with_postgres_envelope(pool, config, check_quota, publish)` 在独立网关注册发送、收件箱读取与确认、首次同步和差量。连接认证后登记授权活动，首次同步响应入队后释放对应的 `DeviceReady` 作业。发布回调只接收已提交的 PTS。投递端调用 `deliver_committed_pts`，按当前宿主和账号选择连接，并沿用设备级投递 ID。独立进程需要提供发布与消费通道。
 
+再启用 `redis-cache` 可使用 `with_redis_envelope(pool, config, check_quota, cache, node_id)`。调用方提供部署的 `CacheClient` 和集群节点 ID，并持有返回的 `RedisEnvelopeRelay` 直到关闭。网关把已提交的私聊 PTS 交给本机投递，并通过独立队列发布到 `mp:im:cluster:push`。兼容网关和独立网关共用 Redis 事件格式，订阅端忽略本节点回环。同一订阅在 Redis 恢复后自动接回。客户端按 PostgreSQL 中持久化的 PTS 补齐停机期间遗漏的更新。
+
 签名密钥集使用同一个 `MessageServer` 的 Noise 密钥管理器。运维通过 `MP_WIRE2_SIGNED_KEYSET` 提供离线签名的 JSON 或文件路径，嵌入方也可用 `with_signed_keyset` 显式指定。客户端用预置的 Ed25519 根公钥验证文档后选择当前密钥。端点返回 ETag 和 300 秒缓存期，匹配 `If-None-Match` 时返回 304。预发 Ingress 将两个路径映射到 `mp-im` Service 的 `http-wire2` 端口。
 
 `mp-im::protocol::websocket::registry` 负责登记临时 Noise 设备、安装已验证授权和加密推送连接、恢复会话角色及推送权限。传输关闭后，调用方在连接锁内调用 `detach` 注销该连接，并在发送锁内保存恢复快照。兼容宿主另行维护平台在线事件和消息路由索引。`cargo test -p mp-im --features websocket --lib protocol::websocket::registry::tests` 覆盖设备替换和同步权限恢复。

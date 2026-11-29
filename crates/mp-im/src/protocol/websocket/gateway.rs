@@ -22,6 +22,10 @@ use tracing::warn;
 
 #[cfg(feature = "postgres")]
 mod envelope;
+#[cfg(all(feature = "postgres", feature = "redis-cache"))]
+mod redis_envelope;
+#[cfg(all(feature = "postgres", feature = "redis-cache"))]
+pub use redis_envelope::RedisEnvelopeRelay;
 
 /// Transport and authentication behavior for the gateway's sockets.
 pub struct Wire2WebSocketConfig {
