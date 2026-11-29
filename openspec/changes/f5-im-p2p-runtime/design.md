@@ -116,6 +116,7 @@ P2P 证书复核、精确版本失效和事件编码由 `mp-im` 提供。独立�
 ### D10. 上游独立账号入口的处理
 - 网关从 `MethodRegistry` 移除 27 个独立账号凭据方法，包括注册、登录、验证码、passkey、Web token、bot 导入及旧令牌续期。Wire2 在认证检查前为这些方法返回 `METHOD_NOT_SUPPORTED`。协议编号保留，退役项写入 RPC 清单快照。`auth.logout` 和 `auth.logOut` 继续使用已认证的会话范围。`auth.exportAuthorization` 与 `auth.resetAuthorizations` 沿用现有账号安全拒绝行为。
 - 超出 D9 范围的 `channel_*`、`matchmaking_*`、`feed_handlers`、`bot_assistant_handlers`、`contacts_users_handlers`、`*stickers_handlers`、`saved_gifs_handlers`、`legacy_secret_chat_handlers`、`e2ee_handlers` 按 `mp-im.md` §2 删除或 `cfg(any())`；代码迁移完整性以 git 历史为准。
+- 按平台架构决策 D7 退役上游独立账号计费域。移除兼容网关旧计费服务、启动持久化和用量计数，继续使用平台认证、文件输入校验、消息仓储及 P2P 邮箱配额。旧上线校验接受省略计费配置。
 
 ### D11. P2P 证书认证接入
 - 注册：`p2p.peerRegister` 请求增加 `device_cert` 与 `endpoint_sig`（设备私钥对 `endpoint_id` 的签名），服务端调用 f3 的证书状态查询；信令转发前对双方证书查询状态（f3 契约要求）。

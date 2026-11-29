@@ -1,6 +1,6 @@
 //! Per-RPC-area registration of the message-op handlers.
 //!
-//! `register_message_op_handlers_with_manager_and_billing` composes these functions in the original
+//! `register_message_op_handlers_with_manager` composes these functions in the original
 //! order, so the produced `(MethodMeta, handler)` list is identical to the former single function.
 
 use super::*;
@@ -33,8 +33,6 @@ pub(super) struct MessageOpHandlerDeps {
     pub(super) dialog_repo: Arc<dyn DialogRepository>,
     /// Injected `tenant_app_mappings` dependency.
     pub(super) tenant_app_mappings: Arc<dyn TenantAppMappingRepository>,
-    /// Injected `billing_checker` dependency.
-    pub(super) billing_checker: Arc<dyn BillingChecker>,
 }
 
 /// One registry entry: method metadata plus the boxed RPC handler.
@@ -1457,7 +1455,7 @@ pub(super) fn register_send_handlers(
             revoke_time_limit: None,
         },
         Box::new(
-            MessagesSendMessageHandler::new_with_manager_contact_channel_participants_and_billing(
+            MessagesSendMessageHandler::new_with_manager_contact_channel_participants(
                 Arc::clone(&deps.admin_log),
                 Arc::clone(&deps.updates_manager),
                 Arc::clone(&deps.message_repo),
@@ -1465,7 +1463,6 @@ pub(super) fn register_send_handlers(
                 Some(Arc::clone(&deps.contact_repo)),
                 Arc::clone(&deps.chat_participant_repo),
                 Some(Arc::clone(&deps.channel_participant_repo)),
-                Arc::clone(&deps.billing_checker),
             ),
         ),
     ));
@@ -1496,7 +1493,7 @@ pub(super) fn register_send_handlers(
             revoke_time_limit: None,
         },
         Box::new(
-            MessagesSendMediaHandler::new_with_manager_contact_chat_and_channel_participants_and_billing(
+            MessagesSendMediaHandler::new_with_manager_contact_chat_and_channel_participants(
                 Arc::clone(&deps.admin_log),
                 Arc::clone(&deps.updates_manager),
                 Arc::clone(&deps.feed_repo),
@@ -1505,7 +1502,6 @@ pub(super) fn register_send_handlers(
                 Some(Arc::clone(&deps.contact_repo)),
                 Some(Arc::clone(&deps.chat_participant_repo)),
                 Some(Arc::clone(&deps.channel_participant_repo)),
-                Arc::clone(&deps.billing_checker),
             ),
         ),
     ));
@@ -1519,7 +1515,7 @@ pub(super) fn register_send_handlers(
             revoke_time_limit: None,
         },
         Box::new(
-            MessagesSendMultiMediaHandler::new_with_manager_contact_chat_and_channel_participants_and_billing(
+            MessagesSendMultiMediaHandler::new_with_manager_contact_chat_and_channel_participants(
                 Arc::clone(&deps.admin_log),
                 Arc::clone(&deps.updates_manager),
                 Arc::clone(&deps.feed_repo),
@@ -1528,7 +1524,6 @@ pub(super) fn register_send_handlers(
                 Some(Arc::clone(&deps.contact_repo)),
                 Some(Arc::clone(&deps.chat_participant_repo)),
                 Some(Arc::clone(&deps.channel_participant_repo)),
-                Arc::clone(&deps.billing_checker),
             ),
         ),
     ));
@@ -1541,9 +1536,7 @@ pub(super) fn register_send_handlers(
             requires_auth: true,
             revoke_time_limit: None,
         },
-        Box::new(MessagesUploadEncryptedFileHandler::new_with_billing(
-            Arc::clone(&deps.billing_checker),
-        )),
+        Box::new(MessagesUploadEncryptedFileHandler::new()),
     ));
 
     entries.push((

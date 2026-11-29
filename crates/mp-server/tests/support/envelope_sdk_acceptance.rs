@@ -51,7 +51,7 @@ use mp_server::repository::diesel_impl::{
     DieselContactRepository, DieselMessageRepository, DieselTenantAppMappingRepository,
 };
 use mp_server::repository::{AuthSessionScope, DatabaseManager};
-use mp_server::services::{auth::AuthService, billing_checker::NoOpBillingChecker};
+use mp_server::services::auth::AuthService;
 use mp_server::updates::traits::push_delivery::PushDeliveryBridge;
 use mp_server::updates::types::{PushNotification, UpdatePartitionKey};
 use prost::Message;
@@ -822,7 +822,6 @@ async fn should_apply_postgres_wire2_dm_push_and_offline_difference_in_the_sdk()
             &mut registry,
             im_pool.clone(),
             fixture.manager.clone(),
-            Arc::new(NoOpBillingChecker),
         );
         let rpc = server.rpc_server_mut();
         for handler in registry.take_handlers() {

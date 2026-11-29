@@ -55,22 +55,10 @@ pub fn register_messages_with_envelope_runtime(
     registry: &mut MethodRegistry,
     pool: crate::db::DbPool,
     updates: std::sync::Arc<crate::updates::manager::UpdatesManager>,
-    billing: std::sync::Arc<dyn crate::services::billing_checker::BillingChecker>,
 ) {
-    use super::message_ops_handlers::block_on_billing;
-    use crate::services::billing_checker::quota_error_to_protocol_error;
-
     let [send, get_inbox, ack_inbox] = mp_im::envelope::rpc::message_handlers(
         pool,
-        move |app_id| {
-            block_on_billing(billing.check_message_quota(app_id)).map_err(|error| {
-                quota_error_to_protocol_error(
-                    error
-                        .with_scope(app_id.to_string())
-                        .with_resource("message_send"),
-                )
-            })
-        },
+        |_| Ok(()),
         move |update| updates.publish_pts_push(update),
     );
     register_messages_handlers(registry, Some(send), Some(get_inbox), Some(ack_inbox));

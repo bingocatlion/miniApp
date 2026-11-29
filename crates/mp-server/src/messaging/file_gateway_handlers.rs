@@ -42,9 +42,6 @@ use crate::models::file::{
 #[cfg(feature = "database")]
 use crate::models::file::{ConfirmMultipartRequest, ConfirmUploadRequest};
 use crate::repository::{RepositoryError, UserRepository};
-use crate::services::billing_checker::{
-    quota_error_to_protocol_error, BillingChecker, BillingResult, NoOpBillingChecker, QuotaError,
-};
 use crate::services::file::FileService;
 
 #[derive(Clone)]
@@ -52,7 +49,6 @@ struct FileGatewayDeps {
     file_service: Arc<RwLock<FileService>>,
     connection_manager: Arc<ConnectionManager>,
     user_repo: Arc<dyn UserRepository>,
-    billing_checker: Arc<dyn BillingChecker>,
 }
 
 fn map_app_error(err: AppError) -> ProtocolError {
@@ -125,34 +121,6 @@ where
     }
 }
 
-fn block_on_billing<F>(future: F) -> Result<(), QuotaError>
-where
-    F: Future<Output = BillingResult<()>> + Send,
-{
-    let run = || {
-        let runtime = build_runtime().map_err(|err| {
-            QuotaError::new(
-                crate::services::billing_checker::QuotaErrorCode::Internal,
-                err.to_string(),
-            )
-        })?;
-        runtime.block_on(future)
-    };
-
-    if tokio::runtime::Handle::try_current().is_ok() {
-        let joined = std::thread::scope(|scope| scope.spawn(run).join());
-        match joined {
-            Ok(result) => result,
-            Err(_) => Err(QuotaError::new(
-                crate::services::billing_checker::QuotaErrorCode::Internal,
-                "billing runtime bridge thread panicked",
-            )),
-        }
-    } else {
-        run()
-    }
-}
-
 fn require_protocol_user_id(context: &RpcContext) -> ProtocolResult<i64> {
     context
         .user_id()
@@ -184,13 +152,6 @@ fn resolve_user_identity(
 
 fn decode_params<T: Message + Default>(params: &[u8]) -> ProtocolResult<T> {
     T::decode(params).map_err(|e| ProtocolError::DecodingError(e.to_string()))
-}
-
-fn normalized_context_app_id(context: &RpcContext) -> i64 {
-    context
-        .app_id()
-        .filter(|value| *value > 0)
-        .unwrap_or_else(crate::config::get_default_app_id)
 }
 
 fn to_proto_storage_mode(value: &str) -> i32 {
@@ -632,23 +593,6 @@ impl RpcHandler for FileUploadHandler {
         let req = decode_params::<FileUploadRequest>(params)?;
         let media_metadata = from_proto_media_metadata(req.media_metadata);
         let media_relation = from_proto_media_relation(req.media_relation);
-        let app_id = normalized_context_app_id(context);
-        if let Err(quota_error) = block_on_billing(
-            self.deps
-                .billing_checker
-                .check_upload_quota(app_id, req.data.len() as u64),
-        ) {
-            let denied = quota_error
-                .with_scope(app_id.to_string())
-                .with_resource("file_upload");
-            tracing::warn!(
-                app_id,
-                error_code = ?denied.code,
-                error_message = %denied.message,
-                "billing denied file.upload"
-            );
-            return Err(quota_error_to_protocol_error(denied));
-        }
         let (tenant_id, user_id) = resolve_user_identity(&self.deps, context)?;
 
         let upload_req = UploadRequest {
@@ -808,23 +752,6 @@ impl RpcHandler for FileMultipartInitHandler {
         let req = decode_params::<FileMultipartInitRequest>(params)?;
         let media_metadata = from_proto_media_metadata(req.media_metadata);
         let media_relation = from_proto_media_relation(req.media_relation);
-        let app_id = normalized_context_app_id(context);
-        if let Err(quota_error) = block_on_billing(
-            self.deps
-                .billing_checker
-                .check_upload_quota(app_id, req.size.max(0) as u64),
-        ) {
-            let denied = quota_error
-                .with_scope(app_id.to_string())
-                .with_resource("file_multipart_init");
-            tracing::warn!(
-                app_id,
-                error_code = ?denied.code,
-                error_message = %denied.message,
-                "billing denied file.multipartInit"
-            );
-            return Err(quota_error_to_protocol_error(denied));
-        }
         let (tenant_id, user_id) = resolve_user_identity(&self.deps, context)?;
         let init_req = InitMultipartRequest {
             bucket: req.bucket,
@@ -994,23 +921,6 @@ impl RpcHandler for FilePresignedUploadHandler {
         let req = decode_params::<FilePresignedUploadRequest>(params)?;
         let media_metadata = from_proto_media_metadata(req.media_metadata);
         let media_relation = from_proto_media_relation(req.media_relation);
-        let app_id = normalized_context_app_id(context);
-        if let Err(quota_error) = block_on_billing(
-            self.deps
-                .billing_checker
-                .check_upload_quota(app_id, req.size.max(0) as u64),
-        ) {
-            let denied = quota_error
-                .with_scope(app_id.to_string())
-                .with_resource("file_presigned_upload");
-            tracing::warn!(
-                app_id,
-                error_code = ?denied.code,
-                error_message = %denied.message,
-                "billing denied file.presignedUpload"
-            );
-            return Err(quota_error_to_protocol_error(denied));
-        }
         let (tenant_id, user_id) = resolve_user_identity(&self.deps, context)?;
         let service_req = PresignedUploadRequest {
             bucket: req.bucket,
@@ -1108,23 +1018,6 @@ impl RpcHandler for FilePresignedMultipartInitHandler {
         let req = decode_params::<FilePresignedMultipartInitRequest>(params)?;
         let media_metadata = from_proto_media_metadata(req.media_metadata);
         let media_relation = from_proto_media_relation(req.media_relation);
-        let app_id = normalized_context_app_id(context);
-        if let Err(quota_error) = block_on_billing(
-            self.deps
-                .billing_checker
-                .check_upload_quota(app_id, req.size.max(0) as u64),
-        ) {
-            let denied = quota_error
-                .with_scope(app_id.to_string())
-                .with_resource("file_presigned_multipart_init");
-            tracing::warn!(
-                app_id,
-                error_code = ?denied.code,
-                error_message = %denied.message,
-                "billing denied file.presignedMultipartInit"
-            );
-            return Err(quota_error_to_protocol_error(denied));
-        }
         let (tenant_id, user_id) = resolve_user_identity(&self.deps, context)?;
         let service_req = PresignedMultipartInitRequest {
             bucket: req.bucket,
@@ -1349,27 +1242,10 @@ pub fn register_file_handlers(
     connection_manager: Arc<ConnectionManager>,
     user_repo: Arc<dyn UserRepository>,
 ) {
-    register_file_handlers_with_billing(
-        registry,
-        file_service,
-        connection_manager,
-        user_repo,
-        Arc::new(NoOpBillingChecker),
-    );
-}
-
-pub fn register_file_handlers_with_billing(
-    registry: &mut MethodRegistry,
-    file_service: Arc<RwLock<FileService>>,
-    connection_manager: Arc<ConnectionManager>,
-    user_repo: Arc<dyn UserRepository>,
-    billing_checker: Arc<dyn BillingChecker>,
-) {
     let deps = FileGatewayDeps {
         file_service,
         connection_manager,
         user_repo,
-        billing_checker,
     };
 
     let handlers: Vec<(MethodMeta, Box<dyn RpcHandler>)> = vec![

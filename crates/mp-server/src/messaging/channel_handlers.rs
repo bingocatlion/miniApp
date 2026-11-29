@@ -33,7 +33,6 @@ use crate::repository::chat_channel_entities::*;
 use crate::repository::chat_channel_traits::*;
 use crate::repository::traits::MessageRepository;
 use crate::repository::RepositoryError;
-use crate::services::billing_checker::BillingChecker;
 
 const RIGHT_CHANGE_INFO: i64 = 1 << 0;
 const RIGHT_EDIT_MESSAGES: i64 = 1 << 2;
@@ -659,7 +658,6 @@ pub fn register_channel_handlers(
     _forum_topic_repo: Arc<dyn ForumTopicRepository>,
     _connection_manager: Arc<ConnectionManager>,
     _admin_log: Arc<dyn AdminLogRepository + Send + Sync>,
-    _billing_checker: Arc<dyn BillingChecker>,
 ) {
     let methods: Vec<(MethodMeta, Box<dyn RpcHandler>)> = vec![
         (

@@ -271,7 +271,7 @@ fn build_wildcard_object(path: &str) -> String {
 }
 
 /// API source files whose routes are compiled into this build, relative to `src/api/`. Files that stay on disk
-/// but are not mounted (`assistant.rs` / `billing.rs`, compiled for IM code only) or belong to the IM stack in a
+/// but are not mounted (`assistant.rs`, compiled for IM code only) or belong to the IM stack in a
 /// non-`im` build must not contribute permission resources (backend-copy-plan §2.2).
 fn mounted_api_source_files() -> Vec<&'static str> {
     #[allow(unused_mut)]
@@ -1070,7 +1070,7 @@ mod tests {
                 "{path} must be a permission resource exactly when feature `im` is enabled"
             );
         }
-        // Deleted features (backend-copy-plan §2.2: admin_feed.rs deleted; billing.rs is never mounted) must not
+        // Retired features must not
         // be exposed as permission resources.
         for prefix in ["/api/v1/admin/feed", "/api/v1/admin/billing"] {
             assert!(

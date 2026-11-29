@@ -242,17 +242,15 @@ fn messages_send_message_does_not_auto_archive_without_scoped_settings() {
     let updates_state = make_updates_state();
     let dialog_repo = Arc::new(StubDialogRepo::default());
     let contact_repo = Arc::new(StubContactRepo::default());
-    let handler =
-        MessagesSendMessageHandler::new_with_manager_contact_channel_participants_and_billing(
-            make_admin_log(),
-            Arc::new(UpdatesManager::in_memory_legacy(updates_state)),
-            make_message_repo(),
-            dialog_repo.clone(),
-            Some(contact_repo),
-            Arc::new(StubChatParticipantRepo::default()),
-            None,
-            Arc::new(NoOpBillingChecker),
-        );
+    let handler = MessagesSendMessageHandler::new_with_manager_contact_channel_participants(
+        make_admin_log(),
+        Arc::new(UpdatesManager::in_memory_legacy(updates_state)),
+        make_message_repo(),
+        dialog_repo.clone(),
+        Some(contact_repo),
+        Arc::new(StubChatParticipantRepo::default()),
+        None,
+    );
     let req = MessagesSendMessageRequest {
         no_webpage: None,
         silent: None,
@@ -318,17 +316,15 @@ fn messages_send_message_auto_archive_preserves_existing_private_folder() {
         },
     ]));
     let contact_repo = Arc::new(StubContactRepo::default());
-    let handler =
-        MessagesSendMessageHandler::new_with_manager_contact_channel_participants_and_billing(
-            make_admin_log(),
-            Arc::new(UpdatesManager::in_memory_legacy(updates_state)),
-            make_message_repo(),
-            dialog_repo.clone(),
-            Some(contact_repo),
-            Arc::new(StubChatParticipantRepo::default()),
-            None,
-            Arc::new(NoOpBillingChecker),
-        );
+    let handler = MessagesSendMessageHandler::new_with_manager_contact_channel_participants(
+        make_admin_log(),
+        Arc::new(UpdatesManager::in_memory_legacy(updates_state)),
+        make_message_repo(),
+        dialog_repo.clone(),
+        Some(contact_repo),
+        Arc::new(StubChatParticipantRepo::default()),
+        None,
+    );
     let req = MessagesSendMessageRequest {
         no_webpage: None,
         silent: None,
@@ -373,17 +369,15 @@ fn messages_send_message_keeps_new_private_dialog_in_inbox_without_scoped_settin
     let updates_state = make_updates_state();
     let dialog_repo = Arc::new(StubDialogRepo::default());
     let contact_repo = Arc::new(StubContactRepo::default());
-    let handler =
-        MessagesSendMessageHandler::new_with_manager_contact_channel_participants_and_billing(
-            make_admin_log(),
-            Arc::new(UpdatesManager::in_memory_legacy(updates_state)),
-            make_message_repo(),
-            dialog_repo.clone(),
-            Some(contact_repo),
-            Arc::new(StubChatParticipantRepo::default()),
-            None,
-            Arc::new(NoOpBillingChecker),
-        );
+    let handler = MessagesSendMessageHandler::new_with_manager_contact_channel_participants(
+        make_admin_log(),
+        Arc::new(UpdatesManager::in_memory_legacy(updates_state)),
+        make_message_repo(),
+        dialog_repo.clone(),
+        Some(contact_repo),
+        Arc::new(StubChatParticipantRepo::default()),
+        None,
+    );
     let req = MessagesSendMessageRequest {
         no_webpage: None,
         silent: None,
@@ -1175,77 +1169,6 @@ fn messages_send_message_channel_peer_updates_participant_dialog_snapshot() {
     assert_eq!(recipient_dialog.top_message, 1);
     assert_eq!(recipient_dialog.read_inbox_max, 0);
     assert_eq!(recipient_dialog.unread_count, 1);
-}
-
-#[test]
-fn messages_send_message_billing_quota_denied_then_recovers_after_quota_update() {
-    let app_id = 91001;
-    let billing_service = Arc::new(BillingService::new(BillingQuotaConfig::default()));
-    billing_service.set_quota(
-        app_id,
-        BillingQuotaConfig {
-            message_per_minute: 1,
-            ..Default::default()
-        },
-    );
-    let billing_checker = Arc::new(InMemoryBillingChecker::new(billing_service.clone()));
-
-    let handler = MessagesSendMessageHandler::new_with_manager_and_billing(
-        make_admin_log(),
-        make_updates_manager(),
-        make_message_repo(),
-        Arc::new(StubDialogRepo::default()),
-        Arc::new(StubChatParticipantRepo::default()),
-        billing_checker,
-    );
-    let context = context_for_user_with_app(1, app_id, ApiMethodId::ApiMessagesSendmessage as i32);
-
-    let make_req = |random_id: i64, message: &str| MessagesSendMessageRequest {
-        no_webpage: None,
-        silent: None,
-        background: None,
-        clear_draft: None,
-        noforwards: None,
-        update_stickersets_order: None,
-        invert_media: None,
-        allow_paid_floodskip: None,
-        peer: Some(make_input_peer_user(2)),
-        reply_to: None,
-        message: message.to_string(),
-        random_id,
-        reply_markup: None,
-        entities: vec![],
-        schedule_date: None,
-        schedule_repeat_period: None,
-        send_as: None,
-        quick_reply_shortcut: None,
-        effect: None,
-        allow_paid_stars: None,
-        suggested_post: None,
-    };
-
-    let first = handler.handle(&context, &make_req(1001, "first").encode_to_vec());
-    assert!(first.is_ok(), "first send should pass under quota");
-
-    let denied = handler
-        .handle(&context, &make_req(1002, "second").encode_to_vec())
-        .expect_err("second send should be denied by quota");
-    assert!(matches!(denied, ProtocolError::RpcError { code: 429, .. }));
-
-    billing_service.set_quota(
-        app_id,
-        BillingQuotaConfig {
-            message_per_minute: 3,
-            ..Default::default()
-        },
-    );
-
-    let recovered = handler.handle(&context, &make_req(1003, "third").encode_to_vec());
-    assert!(
-        recovered.is_ok(),
-        "send should recover after increasing quota: {:?}",
-        recovered
-    );
 }
 
 #[test]

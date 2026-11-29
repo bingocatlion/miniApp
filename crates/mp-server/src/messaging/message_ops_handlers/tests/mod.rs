@@ -23,7 +23,6 @@ use crate::repository::{
     NewUserEntity, PagedResult, Pagination, TenantAppMappingEntity, TenantAppMappingFilter,
     TenantAppMappingRepository, UpdateUserEntity, UserEntity, UserFilter, UserRepository,
 };
-use crate::services::{BillingQuotaConfig, BillingService, InMemoryBillingChecker};
 use crate::updates::traits::callbacks::UpdatesCallbackProvider;
 use crate::updates::traits::event_bus::UpdatesEventConsumer;
 use base64::Engine;

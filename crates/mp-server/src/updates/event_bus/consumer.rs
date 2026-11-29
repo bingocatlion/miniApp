@@ -490,8 +490,6 @@ where
             self.legacy_state
                 .record_update(message.user_id, message.pts, message.update.clone());
         }
-        // 递增计费用量计数
-        crate::services::billing::global_billing_service().increment_message_count(message.app_id);
         Ok(())
     }
 

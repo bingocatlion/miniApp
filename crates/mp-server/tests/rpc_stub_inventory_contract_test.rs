@@ -1284,7 +1284,7 @@ fn device_token_rpcs_follow_platform_public_acceptance() {
         .split("register_messages_unsupported_handlers(&mut registry);")
         .nth(1)
         .expect("gateway must register message unsupported handlers")
-        .split("register_file_handlers_with_billing(")
+        .split("register_file_handlers(")
         .next()
         .expect("device-token fallback must precede file handler registration");
     assert!(

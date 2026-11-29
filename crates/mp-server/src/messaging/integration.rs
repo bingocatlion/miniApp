@@ -47,12 +47,7 @@ use crate::repository::chat_channel_traits::{
     ChatRepository, FeedInteractionRepository, MatchmakingRepository,
 };
 use crate::repository::traits::{PagedResult, Pagination};
-#[cfg(feature = "diesel-backend")]
-use crate::services::configure_global_billing_sql_pool;
-use crate::services::{
-    global_billing_service, message_auth::MessageAuthService,
-    DeviceTokenEndpointInvalidationPublisher, InMemoryBillingChecker,
-};
+use crate::services::{message_auth::MessageAuthService, DeviceTokenEndpointInvalidationPublisher};
 #[cfg(feature = "mq-nats")]
 use crate::services::{
     MqDeviceTokenEndpointInvalidationPublisher, DEVICE_TOKEN_ENDPOINT_INVALIDATION_MQ_TOPIC,
@@ -81,29 +76,6 @@ async fn device_token_invalidation_publisher(
     }
     #[cfg(not(feature = "mq-nats"))]
     Err("shared device-token invalidations require the MQ runtime".into())
-}
-
-fn billing_enforcement_enabled() -> bool {
-    matches!(
-        std::env::var("BILLING_ENFORCEMENT_ENABLED")
-            .ok()
-            .map(|value| value.trim().to_ascii_lowercase())
-            .as_deref(),
-        Some("1" | "true" | "yes" | "on")
-    )
-}
-
-fn billing_quota_sql_persistence_enabled() -> bool {
-    let persisted_flag = std::env::var("BILLING_QUOTA_SQL_PERSISTENCE_ENABLED")
-        .ok()
-        .or_else(|| std::env::var("BILLING_QUOTA_DB_PERSIST_ENABLED").ok());
-    !matches!(
-        persisted_flag
-            .as_deref()
-            .map(|value| value.trim().to_ascii_lowercase())
-            .as_deref(),
-        Some("0" | "false" | "no" | "off")
-    )
 }
 
 /// Integrated messaging service that coordinates all backend messaging components
@@ -214,20 +186,6 @@ impl IntegratedMessagingService {
         info!("Creating IntegratedMessagingService");
 
         let db_manager = repository_manager.database_manager();
-        #[cfg(feature = "diesel-backend")]
-        if billing_quota_sql_persistence_enabled() {
-            if let Some(pool) = db_manager.diesel_pool().cloned() {
-                if let Err(err) = configure_global_billing_sql_pool(pool) {
-                    warn!("billing sql persistence initialization failed: {}", err);
-                } else {
-                    tracing::debug!("Billing SQL quota persistence checked");
-                }
-            } else {
-                info!("Billing SQL quota persistence skipped: diesel pool unavailable");
-            }
-        } else {
-            info!("Billing SQL quota persistence disabled by env");
-        }
 
         // Step 1: Create and initialize ProtocolServer
         // Reuse repository manager protocol storage to avoid opening the same
@@ -267,13 +225,6 @@ impl IntegratedMessagingService {
         #[cfg(feature = "diesel-backend")]
         if let Some(pool) = db_manager.diesel_pool().cloned() {
             protocol_server.set_device_profile_pool(pool);
-        }
-        if billing_enforcement_enabled() {
-            let checker = Arc::new(InMemoryBillingChecker::new(global_billing_service()));
-            protocol_server.set_billing_checker(checker);
-            info!("Billing enforcement enabled for ProtocolServer");
-        } else {
-            info!("Billing enforcement disabled, using NoOp checker");
         }
         protocol_server.initialize().await?;
 
@@ -3147,7 +3098,6 @@ pub fn configure_integrated_messaging(cfg: &mut web::ServiceConfig) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::api::billing::UpdateBillingQuotaRequest;
     use crate::i18n::I18n;
     use crate::messaging::update_state::UpdateStateManager;
     use crate::messaging::{
@@ -3386,13 +3336,6 @@ mod tests {
         }
     }
 
-    fn unique_app_id() -> i64 {
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .expect("time should be after epoch");
-        9_100_000_000_i64 + (now.as_nanos() % 1_000_000) as i64
-    }
-
     #[cfg(feature = "diesel-backend")]
     fn ensure_protocol_message_schema(db_manager: &crate::repository::DatabaseManager) {
         use diesel::RunQueryDsl;
@@ -3446,32 +3389,6 @@ mod tests {
                     .expect("protocol message schema init should succeed for postgres");
             }
         }
-    }
-
-    async fn update_quota_via_admin_api(
-        app_id: i64,
-        body: UpdateBillingQuotaRequest,
-    ) -> (StatusCode, Value) {
-        let tenant_ctx = system_admin_ctx();
-        let app = test::init_service(
-            App::new()
-                .app_data(i18n_data())
-                .wrap_fn(move |req, srv| {
-                    req.extensions_mut().insert(tenant_ctx.clone());
-                    srv.call(req)
-                })
-                .configure(crate::api::billing::configure),
-        )
-        .await;
-
-        let req = TestRequest::put()
-            .uri(&format!("/api/v1/admin/billing/quotas/{app_id}"))
-            .set_json(body)
-            .to_request();
-        let resp = test::call_service(&app, req).await;
-        let status = resp.status();
-        let json: Value = test::read_body_json(resp).await;
-        (status, json)
     }
 
     async fn allow_admin_updates_diagnostic_enforcer(
@@ -3726,11 +3643,8 @@ mod tests {
             return;
         }
         let previous_backend = std::env::var("DATABASE_BACKEND").ok();
-        let previous_billing_persistence =
-            std::env::var("BILLING_QUOTA_SQL_PERSISTENCE_ENABLED").ok();
         unsafe {
             std::env::set_var("DATABASE_BACKEND", "postgres");
-            std::env::set_var("BILLING_QUOTA_SQL_PERSISTENCE_ENABLED", "false");
         }
 
         let tenant_id = Uuid::new_v4();
@@ -3832,11 +3746,6 @@ mod tests {
         } else {
             unsafe { std::env::remove_var("DATABASE_BACKEND") };
         }
-        if let Some(value) = previous_billing_persistence {
-            unsafe { std::env::set_var("BILLING_QUOTA_SQL_PERSISTENCE_ENABLED", value) };
-        } else {
-            unsafe { std::env::remove_var("BILLING_QUOTA_SQL_PERSISTENCE_ENABLED") };
-        }
     }
 
     #[cfg(feature = "diesel-backend")]
@@ -3851,11 +3760,8 @@ mod tests {
             return;
         }
         let previous_backend = std::env::var("DATABASE_BACKEND").ok();
-        let previous_billing_persistence =
-            std::env::var("BILLING_QUOTA_SQL_PERSISTENCE_ENABLED").ok();
         unsafe {
             std::env::set_var("DATABASE_BACKEND", "postgres");
-            std::env::set_var("BILLING_QUOTA_SQL_PERSISTENCE_ENABLED", "false");
         }
 
         let tenant_id = Uuid::new_v4();
@@ -3942,11 +3848,6 @@ mod tests {
             unsafe { std::env::set_var("DATABASE_BACKEND", value) };
         } else {
             unsafe { std::env::remove_var("DATABASE_BACKEND") };
-        }
-        if let Some(value) = previous_billing_persistence {
-            unsafe { std::env::set_var("BILLING_QUOTA_SQL_PERSISTENCE_ENABLED", value) };
-        } else {
-            unsafe { std::env::remove_var("BILLING_QUOTA_SQL_PERSISTENCE_ENABLED") };
         }
     }
 
@@ -4830,226 +4731,6 @@ mod tests {
         }
         let service = create_test_messaging_service().await;
         assert!(service.is_ok());
-    }
-
-    #[tokio::test]
-    async fn test_admin_billing_update_drives_protocol_quota_denied_then_recovered() {
-        if !billing_enforcement_enabled() {
-            return;
-        }
-
-        let service = create_test_messaging_service().await.unwrap();
-        let gateway_registry = service
-            .protocol_server()
-            .gateway_registry()
-            .expect("gateway registry should be available");
-        let local_app_id = crate::config::get_default_app_id();
-
-        let app_id = local_app_id;
-        let method_id = im_protocol::protocol::ApiMethodId::ApiMessagesEditmessage as i32;
-        let rpc_context = im_protocol::rpc_context::RpcContext::builder()
-            .connection_id("sdk-backend-billing-e2e".to_string())
-            .session_id(1)
-            .device_id(1)
-            .user_id(Some(42))
-            .app_id(Some(app_id))
-            .request_id(1)
-            .method_id(method_id)
-            .timestamp(chrono::Utc::now().timestamp())
-            .build();
-        let request = im_protocol::protocol::MessagesEditMessageRequest {
-            no_webpage: None,
-            invert_media: None,
-            peer: Some(im_protocol::protocol::InputPeer {
-                kind: Some(im_protocol::protocol::input_peer::Kind::InputPeerUser(
-                    im_protocol::protocol::InputPeerUserCtor {
-                        user_id: 1001,
-                        access_hash: 0,
-                        app_id: Some(app_id),
-                    },
-                )),
-            }),
-            id: 9001,
-            message: Some("quota-e2e-edit".to_string()),
-            media: None,
-            reply_markup: None,
-            entities: vec![],
-            schedule_date: None,
-            schedule_repeat_period: None,
-            quick_reply_shortcut_id: None,
-        };
-        let payload = request.encode_to_vec();
-
-        let (deny_status, deny_body) = update_quota_via_admin_api(
-            app_id,
-            UpdateBillingQuotaRequest {
-                message_per_minute: None,
-                upload_bytes_per_day: None,
-                supergroup_total: None,
-                disabled_features: Some(vec!["messages.edit".to_string()]),
-            },
-        )
-        .await;
-        assert_eq!(deny_status, StatusCode::OK);
-        assert_eq!(deny_body["code"].as_i64(), Some(0));
-
-        let denied = gateway_registry
-            .handle_request(&rpc_context, method_id, payload.as_slice())
-            .expect_err("messages.edit should be denied after admin disables feature");
-        match denied {
-            im_protocol::error::ProtocolError::RpcError { code, message } => {
-                assert_eq!(code, 403);
-                assert!(
-                    message.contains("feature disabled"),
-                    "unexpected denied message: {message}"
-                );
-            }
-            other => panic!("unexpected protocol error: {other:?}"),
-        }
-
-        let (recover_status, recover_body) = update_quota_via_admin_api(
-            app_id,
-            UpdateBillingQuotaRequest {
-                message_per_minute: None,
-                upload_bytes_per_day: None,
-                supergroup_total: None,
-                disabled_features: Some(vec![]),
-            },
-        )
-        .await;
-        assert_eq!(recover_status, StatusCode::OK);
-        assert_eq!(recover_body["code"].as_i64(), Some(0));
-
-        let recovered = gateway_registry
-            .handle_request(&rpc_context, method_id, payload.as_slice())
-            .expect("messages.edit should recover after admin re-enables feature");
-        let decoded =
-            im_protocol::protocol::MessagesEditMessageResponse::decode(recovered.as_slice())
-                .expect("messages.edit response should decode");
-        assert!(
-            decoded.result.is_some(),
-            "messages.edit should return updates payload"
-        );
-    }
-
-    #[tokio::test]
-    async fn test_admin_billing_update_drives_send_message_quota_denied_then_recovered() {
-        if !billing_enforcement_enabled() {
-            return;
-        }
-
-        let service = create_test_messaging_service().await.unwrap();
-        let gateway_registry = service
-            .protocol_server()
-            .gateway_registry()
-            .expect("gateway registry should be available");
-
-        let app_id = unique_app_id();
-        let method_id = im_protocol::protocol::ApiMethodId::ApiMessagesSendmessage as i32;
-        let rpc_context = im_protocol::rpc_context::RpcContext::builder()
-            .connection_id("sdk-backend-billing-send-message".to_string())
-            .session_id(11)
-            .device_id(22)
-            .user_id(Some(42))
-            .app_id(Some(app_id))
-            .request_id(101)
-            .method_id(method_id)
-            .timestamp(chrono::Utc::now().timestamp())
-            .build();
-        let make_payload = |random_id: i64, message: &str| {
-            im_protocol::protocol::MessagesSendMessageRequest {
-                no_webpage: None,
-                silent: None,
-                background: None,
-                clear_draft: None,
-                noforwards: None,
-                update_stickersets_order: None,
-                invert_media: None,
-                allow_paid_floodskip: None,
-                peer: Some(im_protocol::protocol::InputPeer {
-                    kind: Some(im_protocol::protocol::input_peer::Kind::InputPeerUser(
-                        im_protocol::protocol::InputPeerUserCtor {
-                            user_id: 1002,
-                            access_hash: 0,
-                            app_id: Some(app_id),
-                        },
-                    )),
-                }),
-                reply_to: None,
-                message: message.to_string(),
-                random_id,
-                reply_markup: None,
-                entities: vec![],
-                schedule_date: None,
-                schedule_repeat_period: None,
-                send_as: None,
-                quick_reply_shortcut: None,
-                effect: None,
-                allow_paid_stars: None,
-                suggested_post: None,
-            }
-            .encode_to_vec()
-        };
-
-        let (set_status, set_body) = update_quota_via_admin_api(
-            app_id,
-            UpdateBillingQuotaRequest {
-                message_per_minute: Some(1),
-                upload_bytes_per_day: None,
-                supergroup_total: None,
-                disabled_features: None,
-            },
-        )
-        .await;
-        assert_eq!(set_status, StatusCode::OK);
-        assert_eq!(set_body["code"].as_i64(), Some(0));
-
-        let first = gateway_registry.handle_request(
-            &rpc_context,
-            method_id,
-            make_payload(501, "first").as_slice(),
-        );
-        assert!(
-            first.is_ok(),
-            "first sendMessage should pass under message_per_minute=1, got: {:?}",
-            first
-        );
-
-        let denied = gateway_registry
-            .handle_request(
-                &rpc_context,
-                method_id,
-                make_payload(502, "second").as_slice(),
-            )
-            .expect_err("second sendMessage should be denied by quota");
-        match denied {
-            im_protocol::error::ProtocolError::RpcError { code, .. } => assert_eq!(code, 429),
-            other => panic!("unexpected protocol error: {other:?}"),
-        }
-
-        let (recover_status, recover_body) = update_quota_via_admin_api(
-            app_id,
-            UpdateBillingQuotaRequest {
-                message_per_minute: Some(3),
-                upload_bytes_per_day: None,
-                supergroup_total: None,
-                disabled_features: None,
-            },
-        )
-        .await;
-        assert_eq!(recover_status, StatusCode::OK);
-        assert_eq!(recover_body["code"].as_i64(), Some(0));
-
-        let recovered = gateway_registry.handle_request(
-            &rpc_context,
-            method_id,
-            make_payload(503, "third").as_slice(),
-        );
-        assert!(
-            recovered.is_ok(),
-            "sendMessage should recover after raising message quota, got: {:?}",
-            recovered
-        );
     }
 
     #[tokio::test]

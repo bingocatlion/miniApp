@@ -404,12 +404,23 @@ async fn should_serve_im_readiness_without_schema_create_grants() {
         .add_root_certificate(certificate)
         .build()
         .unwrap();
-    let (mut child, port) = serve(ready.path(), &scoped_url, true, &[]).await;
+    let (mut child, port) = serve(
+        ready.path(),
+        &scoped_url,
+        true,
+        &[("BILLING_QUOTA_SQL_PERSISTENCE_ENABLED", "true")],
+    )
+    .await;
     let origin = format!("https://127.0.0.1:{port}");
     let (status, body) = readiness(ready.path(), &mut child, &origin, &client).await;
     assert_eq!(status, 200, "{body}");
     assert_eq!(body["checks"]["im"]["status"], "ok");
     assert_eq!(body["checks"]["migrations"]["status"], "ok");
+    let startup_log = fs::read_to_string(ready.path().join("runtime.log")).unwrap();
+    assert!(
+        !startup_log.contains("billing sql persistence initialization failed"),
+        "the retired configuration must not initialize a quota table"
+    );
     let upgrade = client
         .get(format!("{origin}/ws/integrated"))
         .header("Connection", "Upgrade")

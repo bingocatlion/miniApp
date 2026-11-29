@@ -75,7 +75,7 @@ use crate::messaging::contacts_users_handlers::register_contacts_users_handlers;
 use crate::messaging::device_token_handlers::register_public_device_token_handlers;
 use crate::messaging::e2ee_handlers::register_e2ee_handlers_with_manager_and_dialogs;
 use crate::messaging::feed_handlers::register_feed_handlers;
-use crate::messaging::file_gateway_handlers::register_file_handlers_with_billing;
+use crate::messaging::file_gateway_handlers::register_file_handlers;
 use crate::messaging::gateway::audit::TracingAuditSink;
 use crate::messaging::gateway::rate_limiter::RateLimitConfig;
 use crate::messaging::gateway::{
@@ -88,7 +88,7 @@ use crate::messaging::init_connection_handler::{
 use crate::messaging::legacy_secret_chat_handlers::register_legacy_secret_chat_handlers_with_metrics;
 use crate::messaging::matchmaking_handlers::register_matchmaking_handlers;
 use crate::messaging::matchmaking_service::MatchmakingService;
-use crate::messaging::message_ops_handlers::register_message_op_handlers_with_manager_and_billing;
+use crate::messaging::message_ops_handlers::register_message_op_handlers_with_manager;
 use crate::messaging::messages_received_queue_handler::{
     register_messages_msgs_ack_handler, register_messages_received_queue_handler,
 };
@@ -125,7 +125,6 @@ use crate::repository::{
 };
 use crate::security::{SecurityIsolationConfig, SecurityIsolationManager, SecurityViolation};
 use crate::services::account_security::AccountSecurityService;
-use crate::services::billing_checker::{BillingChecker, NoOpBillingChecker};
 use crate::services::device_token_envelope::{
     DeviceTokenEnvelopeKeyProvider, UnavailableDeviceTokenEnvelopeKeyProvider,
 };
@@ -557,9 +556,6 @@ pub struct ProtocolServer {
     /// Performance optimizer for message delivery
     performance_optimizer: Arc<MessageDeliveryOptimizer>,
 
-    /// Billing/quota checker for mutating gateway operations.
-    billing_checker: Arc<dyn BillingChecker>,
-
     /// Updates manager facade（统一 updates 读写入口）
     updates_manager: Arc<UpdatesManager>,
 
@@ -753,7 +749,6 @@ impl ProtocolServer {
             device_profile_pool: None,
             security_isolation,
             performance_optimizer,
-            billing_checker: Arc::new(NoOpBillingChecker),
             updates_manager,
             #[cfg(feature = "redis-cache")]
             redis_cluster_push: parking_lot::RwLock::new(None),
@@ -1031,10 +1026,9 @@ impl ProtocolServer {
             forum_topic_repo.clone(),
             Arc::clone(&connection_manager),
             admin_log.clone(),
-            Arc::clone(&self.billing_checker),
         );
 
-        let msg_op_entries = register_message_op_handlers_with_manager_and_billing(
+        let msg_op_entries = register_message_op_handlers_with_manager(
             admin_log,
             self.updates_manager.clone(),
             feed_interaction_repo,
@@ -1048,7 +1042,6 @@ impl ProtocolServer {
             Arc::clone(&user_repo),
             Arc::clone(&dialog_repo),
             db_manager.tenant_app_mapping_repository(),
-            Arc::clone(&self.billing_checker),
         );
         for (meta, handler) in msg_op_entries {
             registry.register_catalogued("message_ops_handlers", meta, handler);
@@ -1094,7 +1087,6 @@ impl ProtocolServer {
                     &mut registry,
                     pool.clone(),
                     self.updates_manager.clone(),
-                    self.billing_checker.clone(),
                 )
             }
             None => register_messages_unsupported_handlers(&mut registry),
@@ -1117,12 +1109,11 @@ impl ProtocolServer {
         )?;
         register_misc_unsupported_handlers_except(&mut registry, device_token_method_ids);
 
-        register_file_handlers_with_billing(
+        register_file_handlers(
             &mut registry,
             Arc::clone(&file_service),
             Arc::clone(&connection_manager),
             Arc::clone(&user_repo),
-            Arc::clone(&self.billing_checker),
         );
         register_upload_compat_handlers(
             &mut registry,
@@ -1385,11 +1376,6 @@ impl ProtocolServer {
         key_provider: Arc<dyn DeviceTokenEnvelopeKeyProvider>,
     ) {
         self.device_token_key_provider = key_provider;
-    }
-
-    /// 注入配额/计费检查器（默认 NoOp，不拦截请求）。
-    pub fn set_billing_checker(&mut self, checker: Arc<dyn BillingChecker>) {
-        self.billing_checker = checker;
     }
 
     /// 注入 updates 外部数据回调（unread/device_ids 等）。

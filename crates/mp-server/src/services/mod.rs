@@ -1,6 +1,6 @@
 //! 业务服务模块
 //!
-//! IM / 推送 / 授权策略 / billing（仅供 IM 代码编译）服务只在 feature `im` 下编译（backend-copy-plan §2.3）。
+//! IM / 推送 / 授权策略服务只在 feature `im` 下编译（backend-copy-plan §2.3）。
 
 pub mod casbin;
 pub mod casbin_adapter;
@@ -28,10 +28,6 @@ pub mod authorization_policy_cache;
 pub mod authorization_policy_event_outbox_dispatcher;
 #[cfg(feature = "im")]
 pub mod authorization_policy_expiry_dispatcher;
-#[cfg(feature = "im")]
-pub mod billing;
-#[cfg(feature = "im")]
-pub mod billing_checker;
 #[cfg(feature = "diesel-backend")]
 pub mod device_certificate;
 #[cfg(feature = "redis-cache")]
@@ -76,13 +72,6 @@ pub use authorization_policy_event_outbox_dispatcher::{
 };
 #[cfg(feature = "im")]
 pub use authorization_policy_expiry_dispatcher::AuthorizationPolicyExpiryDispatcher;
-#[cfg(all(feature = "diesel-backend", feature = "im"))]
-pub use billing::configure_global_billing_sql_pool;
-#[allow(unused_imports)]
-#[cfg(feature = "im")]
-pub use billing::{
-    global_billing_service, BillingQuotaConfig, BillingService, BillingTier, InMemoryBillingChecker,
-};
 #[cfg(feature = "im")]
 pub use device_token_endpoint_outbox_dispatcher::{
     DeviceTokenEndpointInvalidation, DeviceTokenEndpointInvalidationEnvelope,

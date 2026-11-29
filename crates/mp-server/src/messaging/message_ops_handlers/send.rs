@@ -11,7 +11,6 @@ pub struct MessagesSendMessageHandler {
     pub(super) contact_repo: Option<Arc<dyn ContactRepository>>,
     pub(super) chat_participant_repo: Arc<dyn ChatParticipantRepository>,
     pub(super) channel_participant_repo: Option<Arc<dyn ChannelParticipantRepository>>,
-    pub(super) billing_checker: Arc<dyn BillingChecker>,
     pub(super) send_store: Arc<dyn super::send_store::SendStore>,
 }
 
@@ -24,63 +23,21 @@ impl MessagesSendMessageHandler {
         dialog_repo: Arc<dyn DialogRepository>,
         chat_participant_repo: Arc<dyn ChatParticipantRepository>,
     ) -> Self {
-        Self::new_with_manager_channel_participants_and_billing(
-            admin_log,
-            updates_manager,
-            message_repo,
-            dialog_repo,
-            chat_participant_repo,
-            None,
-            Arc::new(NoOpBillingChecker),
-        )
-    }
-
-    /// Creates a `MessagesSendMessageHandler` wired with the given manager and billing.
-    pub fn new_with_manager_and_billing(
-        admin_log: Arc<dyn AdminLogRepository + Send + Sync>,
-        updates_manager: Arc<UpdatesManager>,
-        message_repo: Arc<dyn MessageRepository>,
-        dialog_repo: Arc<dyn DialogRepository>,
-        chat_participant_repo: Arc<dyn ChatParticipantRepository>,
-        billing_checker: Arc<dyn BillingChecker>,
-    ) -> Self {
-        Self::new_with_manager_channel_participants_and_billing(
-            admin_log,
-            updates_manager,
-            message_repo,
-            dialog_repo,
-            chat_participant_repo,
-            None,
-            billing_checker,
-        )
-    }
-
-    /// Creates a `MessagesSendMessageHandler` wired with the given manager channel participants and billing.
-    pub fn new_with_manager_channel_participants_and_billing(
-        admin_log: Arc<dyn AdminLogRepository + Send + Sync>,
-        updates_manager: Arc<UpdatesManager>,
-        message_repo: Arc<dyn MessageRepository>,
-        dialog_repo: Arc<dyn DialogRepository>,
-        chat_participant_repo: Arc<dyn ChatParticipantRepository>,
-        channel_participant_repo: Option<Arc<dyn ChannelParticipantRepository>>,
-        billing_checker: Arc<dyn BillingChecker>,
-    ) -> Self {
-        Self::new_with_manager_contact_channel_participants_and_billing(
+        Self::new_with_manager_contact_channel_participants(
             admin_log,
             updates_manager,
             message_repo,
             dialog_repo,
             None,
             chat_participant_repo,
-            channel_participant_repo,
-            billing_checker,
+            None,
         )
     }
 
-    /// Creates a `MessagesSendMessageHandler` wired with the given manager contact channel participants and billing.
+    /// Creates a `MessagesSendMessageHandler` wired with the given manager contact and channel participants.
     // Established signature; bundling these parameters into a struct would change its API.
     #[allow(clippy::too_many_arguments)]
-    pub fn new_with_manager_contact_channel_participants_and_billing(
+    pub fn new_with_manager_contact_channel_participants(
         admin_log: Arc<dyn AdminLogRepository + Send + Sync>,
         updates_manager: Arc<UpdatesManager>,
         message_repo: Arc<dyn MessageRepository>,
@@ -88,7 +45,6 @@ impl MessagesSendMessageHandler {
         contact_repo: Option<Arc<dyn ContactRepository>>,
         chat_participant_repo: Arc<dyn ChatParticipantRepository>,
         channel_participant_repo: Option<Arc<dyn ChannelParticipantRepository>>,
-        billing_checker: Arc<dyn BillingChecker>,
     ) -> Self {
         let send_store = super::send_store::select_send_store(&message_repo, &updates_manager);
         Self {
@@ -98,7 +54,6 @@ impl MessagesSendMessageHandler {
             contact_repo,
             chat_participant_repo,
             channel_participant_repo,
-            billing_checker,
             send_store,
         }
     }
@@ -352,28 +307,6 @@ impl RpcHandler for MessagesSendMessageHandler {
             caller_id,
             normalized_context_app_id(context),
         )?;
-        let (quota_peer_id, quota_peer_type) = match peer.kind.as_ref() {
-            Some(peer::Kind::PeerChannel(channel)) => (channel.channel_id, "channel"),
-            Some(peer::Kind::PeerChat(chat)) => (chat.chat_id, "chat"),
-            Some(peer::Kind::PeerUser(user)) => (user.user_id, "user"),
-            _ => (0, "messages"),
-        };
-        if let Err(quota_error) = block_on_billing(self.billing_checker.check_message_quota(app_id))
-        {
-            let denied = quota_error
-                .with_scope(app_id.to_string())
-                .with_resource("message_send");
-            log_billing_denied(
-                &self.admin_log,
-                quota_peer_id,
-                quota_peer_type,
-                caller_id,
-                "messages.sendMessage",
-                app_id,
-                &denied,
-            );
-            return Err(quota_error_to_protocol_error(denied));
-        }
         let route_span = tracing::info_span!(
             MESSAGE_ROUTE_SPAN,
             delivery.stage = "route",
@@ -627,7 +560,6 @@ pub struct MessagesSendMediaHandler {
     pub(super) contact_repo: Option<Arc<dyn ContactRepository>>,
     pub(super) chat_participant_repo: Option<Arc<dyn ChatParticipantRepository>>,
     pub(super) channel_participant_repo: Option<Arc<dyn ChannelParticipantRepository>>,
-    pub(super) billing_checker: Arc<dyn BillingChecker>,
     pub(super) send_store: Arc<dyn super::send_store::SendStore>,
 }
 
@@ -640,13 +572,15 @@ impl MessagesSendMediaHandler {
         message_repo: Arc<dyn MessageRepository>,
         dialog_repo: Arc<dyn DialogRepository>,
     ) -> Self {
-        Self::new_with_manager_and_billing(
+        Self::new_with_manager_contact_chat_and_channel_participants(
             admin_log,
             updates_manager,
             feed_repo,
             message_repo,
             dialog_repo,
-            Arc::new(NoOpBillingChecker),
+            None,
+            None,
+            None,
         )
     }
 
@@ -659,91 +593,22 @@ impl MessagesSendMediaHandler {
         dialog_repo: Arc<dyn DialogRepository>,
         chat_participant_repo: Arc<dyn ChatParticipantRepository>,
     ) -> Self {
-        Self::new_with_manager_chat_and_channel_participants_and_billing(
+        Self::new_with_manager_contact_chat_and_channel_participants(
             admin_log,
             updates_manager,
             feed_repo,
             message_repo,
             dialog_repo,
+            None,
             Some(chat_participant_repo),
             None,
-            Arc::new(NoOpBillingChecker),
         )
     }
 
-    /// Creates a `MessagesSendMediaHandler` wired with the given manager and billing.
-    pub fn new_with_manager_and_billing(
-        admin_log: Arc<dyn AdminLogRepository + Send + Sync>,
-        updates_manager: Arc<UpdatesManager>,
-        feed_repo: Arc<dyn FeedInteractionRepository>,
-        message_repo: Arc<dyn MessageRepository>,
-        dialog_repo: Arc<dyn DialogRepository>,
-        billing_checker: Arc<dyn BillingChecker>,
-    ) -> Self {
-        Self::new_with_manager_chat_and_channel_participants_and_billing(
-            admin_log,
-            updates_manager,
-            feed_repo,
-            message_repo,
-            dialog_repo,
-            None,
-            None,
-            billing_checker,
-        )
-    }
-
-    /// Creates a `MessagesSendMediaHandler` wired with the given manager chat participants and billing.
-    pub fn new_with_manager_chat_participants_and_billing(
-        admin_log: Arc<dyn AdminLogRepository + Send + Sync>,
-        updates_manager: Arc<UpdatesManager>,
-        feed_repo: Arc<dyn FeedInteractionRepository>,
-        message_repo: Arc<dyn MessageRepository>,
-        dialog_repo: Arc<dyn DialogRepository>,
-        chat_participant_repo: Option<Arc<dyn ChatParticipantRepository>>,
-        billing_checker: Arc<dyn BillingChecker>,
-    ) -> Self {
-        Self::new_with_manager_chat_and_channel_participants_and_billing(
-            admin_log,
-            updates_manager,
-            feed_repo,
-            message_repo,
-            dialog_repo,
-            chat_participant_repo,
-            None,
-            billing_checker,
-        )
-    }
-
-    /// Creates a `MessagesSendMediaHandler` wired with the given manager chat and channel participants and billing.
+    /// Creates a `MessagesSendMediaHandler` wired with the given manager contact, chat and channel participants.
     // Established signature; bundling these parameters into a struct would change its API.
     #[allow(clippy::too_many_arguments)]
-    pub fn new_with_manager_chat_and_channel_participants_and_billing(
-        admin_log: Arc<dyn AdminLogRepository + Send + Sync>,
-        updates_manager: Arc<UpdatesManager>,
-        feed_repo: Arc<dyn FeedInteractionRepository>,
-        message_repo: Arc<dyn MessageRepository>,
-        dialog_repo: Arc<dyn DialogRepository>,
-        chat_participant_repo: Option<Arc<dyn ChatParticipantRepository>>,
-        channel_participant_repo: Option<Arc<dyn ChannelParticipantRepository>>,
-        billing_checker: Arc<dyn BillingChecker>,
-    ) -> Self {
-        Self::new_with_manager_contact_chat_and_channel_participants_and_billing(
-            admin_log,
-            updates_manager,
-            feed_repo,
-            message_repo,
-            dialog_repo,
-            None,
-            chat_participant_repo,
-            channel_participant_repo,
-            billing_checker,
-        )
-    }
-
-    /// Creates a `MessagesSendMediaHandler` wired with the given manager contact chat and channel participants and billing.
-    // Established signature; bundling these parameters into a struct would change its API.
-    #[allow(clippy::too_many_arguments)]
-    pub fn new_with_manager_contact_chat_and_channel_participants_and_billing(
+    pub fn new_with_manager_contact_chat_and_channel_participants(
         admin_log: Arc<dyn AdminLogRepository + Send + Sync>,
         updates_manager: Arc<UpdatesManager>,
         feed_repo: Arc<dyn FeedInteractionRepository>,
@@ -752,7 +617,6 @@ impl MessagesSendMediaHandler {
         contact_repo: Option<Arc<dyn ContactRepository>>,
         chat_participant_repo: Option<Arc<dyn ChatParticipantRepository>>,
         channel_participant_repo: Option<Arc<dyn ChannelParticipantRepository>>,
-        billing_checker: Arc<dyn BillingChecker>,
     ) -> Self {
         let send_store = super::send_store::select_send_store(&message_repo, &updates_manager);
         Self {
@@ -763,7 +627,6 @@ impl MessagesSendMediaHandler {
             contact_repo,
             chat_participant_repo,
             channel_participant_repo,
-            billing_checker,
             send_store,
         }
     }
@@ -794,28 +657,6 @@ impl RpcHandler for MessagesSendMediaHandler {
             caller_id,
             normalized_context_app_id(context),
         )?;
-        let (quota_peer_id, quota_peer_type) = match peer.kind.as_ref() {
-            Some(peer::Kind::PeerChannel(channel)) => (channel.channel_id, "channel"),
-            Some(peer::Kind::PeerChat(chat)) => (chat.chat_id, "chat"),
-            Some(peer::Kind::PeerUser(user)) => (user.user_id, "user"),
-            _ => (0, "messages"),
-        };
-        if let Err(quota_error) = block_on_billing(self.billing_checker.check_message_quota(app_id))
-        {
-            let denied = quota_error
-                .with_scope(app_id.to_string())
-                .with_resource("message_send_media");
-            log_billing_denied(
-                &self.admin_log,
-                quota_peer_id,
-                quota_peer_type,
-                caller_id,
-                "messages.sendMedia",
-                app_id,
-                &denied,
-            );
-            return Err(quota_error_to_protocol_error(denied));
-        }
         use super::send_store::{
             publish_after_commit, SendOutcome, SendPlan, SendTarget, UpdateTarget,
         };
@@ -1000,7 +841,6 @@ pub struct MessagesSendMultiMediaHandler {
     pub(super) contact_repo: Option<Arc<dyn ContactRepository>>,
     pub(super) chat_participant_repo: Option<Arc<dyn ChatParticipantRepository>>,
     pub(super) channel_participant_repo: Option<Arc<dyn ChannelParticipantRepository>>,
-    pub(super) billing_checker: Arc<dyn BillingChecker>,
     pub(super) send_store: Arc<dyn super::send_store::SendStore>,
 }
 
@@ -1013,7 +853,7 @@ impl MessagesSendMultiMediaHandler {
         message_repo: Arc<dyn MessageRepository>,
         dialog_repo: Arc<dyn DialogRepository>,
     ) -> Self {
-        Self::new_with_manager_chat_and_channel_participants_and_billing(
+        Self::new_with_manager_contact_chat_and_channel_participants(
             admin_log,
             updates_manager,
             feed_repo,
@@ -1021,28 +861,7 @@ impl MessagesSendMultiMediaHandler {
             dialog_repo,
             None,
             None,
-            Arc::new(NoOpBillingChecker),
-        )
-    }
-
-    /// Creates a `MessagesSendMultiMediaHandler` wired with the given manager and billing.
-    pub fn new_with_manager_and_billing(
-        admin_log: Arc<dyn AdminLogRepository + Send + Sync>,
-        updates_manager: Arc<UpdatesManager>,
-        feed_repo: Arc<dyn FeedInteractionRepository>,
-        message_repo: Arc<dyn MessageRepository>,
-        dialog_repo: Arc<dyn DialogRepository>,
-        billing_checker: Arc<dyn BillingChecker>,
-    ) -> Self {
-        Self::new_with_manager_chat_and_channel_participants_and_billing(
-            admin_log,
-            updates_manager,
-            feed_repo,
-            message_repo,
-            dialog_repo,
             None,
-            None,
-            billing_checker,
         )
     }
 
@@ -1055,69 +874,22 @@ impl MessagesSendMultiMediaHandler {
         dialog_repo: Arc<dyn DialogRepository>,
         chat_participant_repo: Arc<dyn ChatParticipantRepository>,
     ) -> Self {
-        Self::new_with_manager_chat_participants_and_billing(
+        Self::new_with_manager_contact_chat_and_channel_participants(
             admin_log,
             updates_manager,
             feed_repo,
             message_repo,
             dialog_repo,
+            None,
             Some(chat_participant_repo),
-            Arc::new(NoOpBillingChecker),
-        )
-    }
-
-    /// Creates a `MessagesSendMultiMediaHandler` wired with the given manager chat participants and billing.
-    pub fn new_with_manager_chat_participants_and_billing(
-        admin_log: Arc<dyn AdminLogRepository + Send + Sync>,
-        updates_manager: Arc<UpdatesManager>,
-        feed_repo: Arc<dyn FeedInteractionRepository>,
-        message_repo: Arc<dyn MessageRepository>,
-        dialog_repo: Arc<dyn DialogRepository>,
-        chat_participant_repo: Option<Arc<dyn ChatParticipantRepository>>,
-        billing_checker: Arc<dyn BillingChecker>,
-    ) -> Self {
-        Self::new_with_manager_chat_and_channel_participants_and_billing(
-            admin_log,
-            updates_manager,
-            feed_repo,
-            message_repo,
-            dialog_repo,
-            chat_participant_repo,
             None,
-            billing_checker,
         )
     }
 
-    /// Creates a `MessagesSendMultiMediaHandler` wired with the given manager chat and channel participants and billing.
+    /// Creates a `MessagesSendMultiMediaHandler` wired with the given manager contact, chat and channel participants.
     // Established signature; bundling these parameters into a struct would change its API.
     #[allow(clippy::too_many_arguments)]
-    pub fn new_with_manager_chat_and_channel_participants_and_billing(
-        admin_log: Arc<dyn AdminLogRepository + Send + Sync>,
-        updates_manager: Arc<UpdatesManager>,
-        feed_repo: Arc<dyn FeedInteractionRepository>,
-        message_repo: Arc<dyn MessageRepository>,
-        dialog_repo: Arc<dyn DialogRepository>,
-        chat_participant_repo: Option<Arc<dyn ChatParticipantRepository>>,
-        channel_participant_repo: Option<Arc<dyn ChannelParticipantRepository>>,
-        billing_checker: Arc<dyn BillingChecker>,
-    ) -> Self {
-        Self::new_with_manager_contact_chat_and_channel_participants_and_billing(
-            admin_log,
-            updates_manager,
-            feed_repo,
-            message_repo,
-            dialog_repo,
-            None,
-            chat_participant_repo,
-            channel_participant_repo,
-            billing_checker,
-        )
-    }
-
-    /// Creates a `MessagesSendMultiMediaHandler` wired with the given manager contact chat and channel participants and billing.
-    // Established signature; bundling these parameters into a struct would change its API.
-    #[allow(clippy::too_many_arguments)]
-    pub fn new_with_manager_contact_chat_and_channel_participants_and_billing(
+    pub fn new_with_manager_contact_chat_and_channel_participants(
         admin_log: Arc<dyn AdminLogRepository + Send + Sync>,
         updates_manager: Arc<UpdatesManager>,
         feed_repo: Arc<dyn FeedInteractionRepository>,
@@ -1126,7 +898,6 @@ impl MessagesSendMultiMediaHandler {
         contact_repo: Option<Arc<dyn ContactRepository>>,
         chat_participant_repo: Option<Arc<dyn ChatParticipantRepository>>,
         channel_participant_repo: Option<Arc<dyn ChannelParticipantRepository>>,
-        billing_checker: Arc<dyn BillingChecker>,
     ) -> Self {
         let send_store = super::send_store::select_send_store(&message_repo, &updates_manager);
         Self {
@@ -1137,7 +908,6 @@ impl MessagesSendMultiMediaHandler {
             contact_repo,
             chat_participant_repo,
             channel_participant_repo,
-            billing_checker,
             send_store,
         }
     }
@@ -1166,28 +936,6 @@ impl RpcHandler for MessagesSendMultiMediaHandler {
             caller_id,
             normalized_context_app_id(context),
         )?;
-        let (quota_peer_id, quota_peer_type) = match peer.kind.as_ref() {
-            Some(peer::Kind::PeerChannel(channel)) => (channel.channel_id, "channel"),
-            Some(peer::Kind::PeerChat(chat)) => (chat.chat_id, "chat"),
-            Some(peer::Kind::PeerUser(user)) => (user.user_id, "user"),
-            _ => (0, "messages"),
-        };
-        if let Err(quota_error) = block_on_billing(self.billing_checker.check_message_quota(app_id))
-        {
-            let denied = quota_error
-                .with_scope(app_id.to_string())
-                .with_resource("message_send_multi_media");
-            log_billing_denied(
-                &self.admin_log,
-                quota_peer_id,
-                quota_peer_type,
-                caller_id,
-                "messages.sendMultiMedia",
-                app_id,
-                &denied,
-            );
-            return Err(quota_error_to_protocol_error(denied));
-        }
 
         let mut feed_payloads = Vec::with_capacity(req.multi_media.len());
         for single in &req.multi_media {
@@ -1407,47 +1155,18 @@ impl RpcHandler for MessagesSendMultiMediaHandler {
     }
 }
 
-pub struct MessagesUploadEncryptedFileHandler {
-    pub(super) billing_checker: Arc<dyn BillingChecker>,
-}
+#[derive(Default)]
+pub struct MessagesUploadEncryptedFileHandler;
 
 impl MessagesUploadEncryptedFileHandler {
-    /// Creates a new `MessagesUploadEncryptedFileHandler`.
+    /// Creates a legacy encrypted-file handler.
     pub fn new() -> Self {
-        Self {
-            billing_checker: Arc::new(NoOpBillingChecker),
-        }
-    }
-
-    /// Creates a `MessagesUploadEncryptedFileHandler` wired with the given billing.
-    pub fn new_with_billing(billing_checker: Arc<dyn BillingChecker>) -> Self {
-        Self { billing_checker }
-    }
-}
-
-impl Default for MessagesUploadEncryptedFileHandler {
-    fn default() -> Self {
-        Self::new()
+        Self
     }
 }
 
 impl RpcHandler for MessagesUploadEncryptedFileHandler {
-    fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        let app_id = required_context_app_id(context);
-        if let Err(quota_error) =
-            block_on_billing(self.billing_checker.check_upload_quota(app_id, 0))
-        {
-            let denied = quota_error
-                .with_scope(app_id.to_string())
-                .with_resource("encrypted_file_upload");
-            warn!(
-                app_id,
-                error_code = ?denied.code,
-                error_message = %denied.message,
-                "billing denied messages.uploadEncryptedFile"
-            );
-            return Err(quota_error_to_protocol_error(denied));
-        }
+    fn handle(&self, _context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
         let req = MessagesUploadEncryptedFileRequest::decode(params)
             .map_err(|e| ProtocolError::DecodingError(e.to_string()))?;
 

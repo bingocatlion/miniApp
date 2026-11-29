@@ -173,9 +173,6 @@ use crate::repository::dialog_repository::{DialogData, DialogRepository};
 use crate::repository::traits::{MessageRepository, Pagination, TenantAppMappingRepository};
 use crate::repository::RepositoryError;
 use crate::repository::{MessageEntity, NewMessageEntity, UpdateUserEntity, UserRepository};
-use crate::services::billing_checker::{
-    quota_error_to_protocol_error, BillingChecker, BillingResult, NoOpBillingChecker, QuotaError,
-};
 use crate::updates::manager::UpdatesManager;
 
 pub const REVOKE_TIME_LIMIT_SECS: u64 = 120;
@@ -2545,37 +2542,6 @@ where
     }
 }
 
-pub(super) fn block_on_billing<F>(future: F) -> Result<(), QuotaError>
-where
-    F: Future<Output = BillingResult<()>> + Send,
-{
-    let run = || {
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .map_err(|e| {
-                QuotaError::new(
-                    crate::services::billing_checker::QuotaErrorCode::Internal,
-                    format!("runtime build failed: {e}"),
-                )
-            })?;
-        runtime.block_on(future)
-    };
-
-    if tokio::runtime::Handle::try_current().is_ok() {
-        let joined = std::thread::scope(|scope| scope.spawn(run).join());
-        match joined {
-            Ok(result) => result,
-            Err(_) => Err(QuotaError::new(
-                crate::services::billing_checker::QuotaErrorCode::Internal,
-                "billing runtime bridge thread panicked",
-            )),
-        }
-    } else {
-        run()
-    }
-}
-
 fn validate_account_username(username: &str) -> ProtocolResult<String> {
     let normalized = username.trim();
     let len = normalized.chars().count();
@@ -4111,33 +4077,6 @@ fn write_admin_log(
     }
 }
 
-fn log_billing_denied(
-    admin_log: &Arc<dyn AdminLogRepository + Send + Sync>,
-    peer_id: i64,
-    peer_type: &str,
-    user_id: i64,
-    action: &str,
-    app_id: i64,
-    error: &QuotaError,
-) {
-    write_admin_log(
-        admin_log,
-        peer_id,
-        peer_type,
-        user_id,
-        "billing.quota_denied",
-        Some(serde_json::json!({
-            "operation": action,
-            "app_id": app_id,
-            "error_code": format!("{:?}", error.code),
-            "message": error.message,
-            "scope": error.scope,
-            "resource": error.resource,
-            "retry_after_seconds": error.retry_after_seconds,
-        })),
-    );
-}
-
 mod account;
 mod contacts;
 mod dialogs;
@@ -4179,43 +4118,6 @@ pub fn register_message_op_handlers_with_manager(
     dialog_repo: Arc<dyn DialogRepository>,
     tenant_app_mappings: Arc<dyn TenantAppMappingRepository>,
 ) -> Vec<(MethodMeta, Box<dyn RpcHandler>)> {
-    register_message_op_handlers_with_manager_and_billing(
-        admin_log,
-        updates_manager,
-        feed_repo,
-        message_repo,
-        chat_repo,
-        chat_participant_repo,
-        channel_repo,
-        channel_participant_repo,
-        connection_manager,
-        contact_repo,
-        user_repo,
-        dialog_repo,
-        tenant_app_mappings,
-        Arc::new(NoOpBillingChecker),
-    )
-}
-
-/// Registers message op handlers with manager and billing.
-// Established signature; bundling these parameters into a struct would change its API.
-#[allow(clippy::too_many_arguments)]
-pub fn register_message_op_handlers_with_manager_and_billing(
-    admin_log: Arc<dyn AdminLogRepository + Send + Sync>,
-    updates_manager: Arc<UpdatesManager>,
-    feed_repo: Arc<dyn FeedInteractionRepository>,
-    message_repo: Arc<dyn MessageRepository>,
-    chat_repo: Arc<dyn ChatRepository>,
-    chat_participant_repo: Arc<dyn ChatParticipantRepository>,
-    channel_repo: Arc<dyn ChannelRepository>,
-    channel_participant_repo: Arc<dyn ChannelParticipantRepository>,
-    connection_manager: Arc<ConnectionManager>,
-    contact_repo: Arc<dyn ContactRepository>,
-    user_repo: Arc<dyn UserRepository>,
-    dialog_repo: Arc<dyn DialogRepository>,
-    tenant_app_mappings: Arc<dyn TenantAppMappingRepository>,
-    billing_checker: Arc<dyn BillingChecker>,
-) -> Vec<(MethodMeta, Box<dyn RpcHandler>)> {
     let deps = MessageOpHandlerDeps {
         admin_log,
         updates_manager,
@@ -4230,7 +4132,6 @@ pub fn register_message_op_handlers_with_manager_and_billing(
         user_repo,
         dialog_repo,
         tenant_app_mappings,
-        billing_checker,
     };
     let mut entries: Vec<(MethodMeta, Box<dyn RpcHandler>)> = Vec::with_capacity(98);
     register_message_mutation_handlers(&mut entries, &deps);

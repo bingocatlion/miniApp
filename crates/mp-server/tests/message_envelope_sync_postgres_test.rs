@@ -1871,12 +1871,7 @@ async fn should_commit_plain_dm_batch_and_read_it_for_both_participants() {
             Duration::from_secs(300),
         )))
         .with_plain_dm_push_pool(pool.clone());
-    register_messages_with_envelope_runtime(
-        &mut registry,
-        pool.clone(),
-        manager.clone(),
-        Arc::new(mp_server::services::billing_checker::NoOpBillingChecker),
-    );
+    register_messages_with_envelope_runtime(&mut registry, pool.clone(), manager.clone());
     let method = ApiMethodId::ApiMessagesSend as i32;
     let meta = registry.get_meta(method).unwrap();
     assert!(meta.mutating && meta.requires_auth);

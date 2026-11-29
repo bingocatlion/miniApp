@@ -8,10 +8,7 @@ f5 任务 1.4 删除 messaging 社交 handler 时，同步删除本清单全部�
 
 | 文件 | 门控 | 被谁依赖 |
 |---|---|---|
-| `crates/mp-server/src/services/billing.rs` | im | `messaging/integration.rs`（配额服务） |
-| `crates/mp-server/src/services/billing_checker.rs` | im | `messaging/{protocol_server,message_ops_handlers,file_gateway_handlers,channel_handlers}.rs` |
 | `crates/mp-server/src/api/assistant.rs` | im | `messaging/bot_assistant_handlers.rs` |
-| `crates/mp-server/src/api/billing.rs` | im | `messaging/integration.rs` 测试 |
 | `crates/mp-server/src/repository/diesel_impl/{admin_bot_account,contact,contact_request,feed_interaction,join_request,matchmaking,matchmaking_template}.rs` | im | messaging 社交 handler 的仓储 |
 | `crates/mp-server/src/repository/scylla_impl/{admin_bot_account,channel,chat,contact,feed_interaction,forum_topic,join_request,matchmaking}.rs` | scylla-backend + im | 同上（Scylla 实现） |
 

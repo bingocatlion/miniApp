@@ -228,6 +228,8 @@ SDK 通过 OAuth 换取平台 IM 凭据，再通过握手或 `wire.Authenticate`
 
 ## 4. 授权与配额
 
+历史独立账号计费服务已从兼容网关退役。旧 `BILLING_*` 环境变量不参与网关启动或生产环境校验。私聊和文件使用平台认证、数据校验与各自仓储规则，P2P 邮箱继续按应用和收件账号限制密文用量。下文的小程序服务端发送套餐规则属于平台侧。
+
 - 用户侧：SDK 进入小程序客服页前，小程序必须已获 `im.session` scope（consent）；无 → `ImSessionNotAllowed`（3801）。用户撤销 consent → 撤销链 R1 附加动作：关闭该会话（不删历史，用户端隐藏）。
 - 套餐：`im_tier=none` → 所有 IM 接口 `ImDisabled`（3800）；`max_messages_month` 由 `QuotaGuard::reserve(MessagesMonth, 1)` 在开发者服务器发送路径计数（用户发的消息不计），超限 `ImQuotaExceeded`（3802）。
 - 租户可在 `auth_policy.disabled_scopes` 中禁用 `im.session`（撤销链 R6）。
