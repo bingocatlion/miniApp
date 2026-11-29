@@ -127,15 +127,19 @@ async fn bind(sdk: &Arc<MpSdk>, app_id: &str) -> AppSession {
             "not_compiled"
         );
     }
-    sdk.bind_app(
-        app_id,
-        BindOptions {
-            launch_ticket: &ticket,
-            host_user_token: None,
-        },
-    )
-    .await
-    .unwrap()
+    let session = sdk
+        .bind_app(
+            app_id,
+            BindOptions {
+                launch_ticket: &ticket,
+                host_user_token: None,
+            },
+        )
+        .await
+        .unwrap();
+    #[cfg(feature = "p2p")]
+    assert_eq!(session.p2p().err().unwrap().error_code(), 9012);
+    session
 }
 
 /// Validates same-key isolation, persisted reopen and selective clearing in Chromium.

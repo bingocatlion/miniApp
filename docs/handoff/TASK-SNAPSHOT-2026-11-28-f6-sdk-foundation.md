@@ -993,3 +993,8 @@
 
 - `AppSession::p2p_certificate_identity()` 关联已认证 Wire2 设备和配置的 Auth issuer。原生 `p2p` 构建可验证证书，`p2p-iroh` 构建可将身份用于直连传输。
 - 实际本地 PG17 与 WSS 验证签发公钥匹配、无匹配公钥时拒绝、租户停用后返回 9012，以及普通 IM 断线后补齐五条消息。JWKS 使用本地 HTTP 夹具发布实际签发公钥。总体进度 29/73。 [回归记录](../bugfix/BugFix-20261129-sdk-p2p-issuer-identity.md)
+
+## 2026-11-29 · F6 10.1 平台 P2P 门控与 10.4 在线发现
+
+- 原生 `AppSession.p2p().discover()` 复用当前绑定和 Wire2 在线目录。两实例通过本地 Auth、PG17 和 WSS 验证新端点和续期、当前设备排除、权限拒绝及解绑后的句柄失效。
+- `tree/p2p-carrier` 校验原生与 WASM 依赖图。实际 Chrome 用启用 `p2p-iroh` 的产物验证应用门面和宿主事件都返回 9012，IndexedDB 合同通过。F6 10.1 完成，总体进度 30/73。F6 10.4 继续推进直连、发送、订阅和宿主导出。

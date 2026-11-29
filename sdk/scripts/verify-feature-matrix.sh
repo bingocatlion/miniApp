@@ -201,6 +201,18 @@ if selected "tree/host/im-control"; then
         record_fail "tree/host/im-control (im build does not show mp-im-protocol)"
     fi
 fi
+# F6 10.1 exercises the optional carrier on both sides of the target boundary.
+if selected "tree/p2p-carrier"; then
+    carrier_args=(--locked -p mp-sdk-core --no-default-features --features p2p-iroh,updates --prefix none -e normal)
+    if native_tree="$(cargo tree "${carrier_args[@]}")" &&
+        wasm_tree="$(cargo tree "${carrier_args[@]}" --target "$WASM")" &&
+        grep -q '^iroh v' <<<"$native_tree" &&
+        ! grep -q '^iroh v' <<<"$wasm_tree"; then
+        record_pass "tree/p2p-carrier"
+    else
+        record_fail "tree/p2p-carrier (expected iroh only on native)"
+    fi
+fi
 # SC-04: native default feature graph has no management feature.
 if selected "tree/host/no-management (SC-04)"; then
     if cargo tree -q -p mp-sdk-core -e features 2>/dev/null | grep -q 'management'; then

@@ -438,6 +438,12 @@ let registered = app_session.register_p2p_endpoint(P2pEndpointInfo {
 
 Web 宿主的 `MPP2P` 直连与发现入口返回 9012。可选的旧版邮箱兼容接口使用创建存储句柄的浏览器事件循环。
 
+原生 `AppSession::p2p()` 按启动票据校验 `p2p` 能力。`P2pClient::discover()` 通过当前应用的 Wire2 通道查询服务端在线设备，排除调用设备，并按当前账号标记 `same_user`。租户策略在服务端核对，解绑后旧句柄失效。Web 即使启用 `p2p-iroh` feature 也不链接 Iroh，`AppSession::p2p()` 返回 9012。
+
+```rust,ignore
+let peers = app_session.p2p()?.discover().await?;
+```
+
 原生 `IrohNativeP2pTransport::with_certificate_identity` 使用 `mp-p2p/1` 的首个双向流交换平台设备证书及独立随机挑战。校验使用本地可信 issuer 公钥和当前证书的租户、宿主。设备签名覆盖 QUIC 连接派生值、双方随机挑战、双方证书摘要及签名者角色。接收端确认双方证明后才接收载荷。拨号前，SDK 核对目标票据中的 Iroh ID 与登记端点。
 
 原生 `AppSession::p2p_certificate_identity()` 复用当前 Wire2 账号和设备绑定。SDK 从已配置的 Auth origin 匿名请求 `/.well-known/jwks.json`，限制响应为 64 KiB，并禁止重定向。证书对应的 Ed25519 issuer 公钥必须存在于该响应，证书内设备公钥须与登记签名端口一致。

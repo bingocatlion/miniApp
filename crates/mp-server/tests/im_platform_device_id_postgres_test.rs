@@ -1326,10 +1326,11 @@ async fn exercise_bound_platform_credentials(
             "INSERT INTO mp_auth.consent (tenant_id, user_id, miniapp_id, scopes)
              VALUES ('{tenant}', '{peer_user}', '{miniapp}', ARRAY['im.session']);"
         )).unwrap();
-        devices.insert(
-            peer_config.host_key.clone(),
-            AppImBindingFixture::new(&miniapp_id, peer_user, peer_device, peer_session.token.expose(), &peer_signer),
+        let mut peer_fixture = AppImBindingFixture::new(
+            &miniapp_id, peer_user, peer_device, peer_session.token.expose(), &peer_signer,
         );
+        peer_fixture.p2p_enabled = peer_registration;
+        devices.insert(peer_config.host_key.clone(), peer_fixture);
         (peer_config, peer_signer, peer_host_token.token)
     });
     let devices = Arc::new(devices);
@@ -1540,14 +1541,26 @@ async fn exercise_bound_platform_credentials(
                 .await
                 .unwrap();
             if peer_registration {
+                let (peer_sdk, peer_bound) = bind_im_peer(
+                    peer.unwrap(),
+                    &origin,
+                    &app_ref,
+                    &miniapp_id,
+                    keys.path().join("peer-sdk"),
+                )
+                .await;
                 verify_sdk_peer_registration(
                     &bound,
+                    &peer_bound,
                     &mut seed,
                     tenant,
                     app_id,
                     &publish_foreign_key,
                 )
                 .await;
+                let discovery = peer_bound.p2p().unwrap();
+                peer_sdk.unbind_app(&miniapp_id, true).await.unwrap();
+                assert_eq!(discovery.discover().await.unwrap_err().error_code(), 9010);
                 sdk.unbind_app(&miniapp_id, true).await.unwrap();
                 gateway.stop(false).await;
                 gateway_task.await.unwrap().unwrap();
@@ -1556,6 +1569,7 @@ async fn exercise_bound_platform_credentials(
                 http_task.await.unwrap().unwrap();
                 return;
             }
+            assert_eq!(bound.p2p().err().unwrap().error_code(), 3004);
             use mp_sdk_core::readiness::{ConnectionState as Connection, ImState as Im};
             let mut events = bound.subscribe_readiness().unwrap();
             let initial = events.current().unwrap();
@@ -4183,6 +4197,7 @@ impl mp_sdk_core::device_session::DeviceSigner for AppImSigner {
 /// Verifies the gateway only persists valid proofs and updates the device certificate on renewal.
 async fn verify_sdk_peer_registration(
     bound: &mp_sdk_core::app_session::AppSession,
+    other: &mp_sdk_core::app_session::AppSession,
     seed: &mut PgConnection,
     tenant: Uuid,
     app_id: i64,
@@ -4216,6 +4231,9 @@ async fn verify_sdk_peer_registration(
         ..Default::default()
     };
 
+    let local = bound.p2p().unwrap();
+    let other = other.p2p().unwrap();
+    assert!(other.discover().await.unwrap().is_empty());
     bound
         .p2p_certificate_identity()
         .await
@@ -4257,6 +4275,12 @@ async fn verify_sdk_peer_registration(
     let renewed = stored(seed);
     assert_eq!(renewed.endpoint_id, "renewed-peer");
     assert!(renewed.certificate != initial.certificate);
+    assert!(local.discover().await.unwrap().is_empty());
+    let listed = other.discover().await.unwrap();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].id.app_id, app_id);
+    assert_eq!(listed[0].id.endpoint_id, "renewed-peer");
+    assert!(!listed[0].same_user);
 
     diesel::sql_query(
         "INSERT INTO mp_saas.tenant_settings (tenant_id, auth_policy)
@@ -4286,6 +4310,7 @@ async fn verify_sdk_peer_registration(
     );
     assert!(im.runtime().is_ok());
     assert_eq!(stored(seed).endpoint_id, "renewed-peer");
+    assert_eq!(other.discover().await.unwrap_err().error_code(), 2);
 }
 
 /// Admits the SDK to the PostgreSQL device seeded by the IM gateway fixture.

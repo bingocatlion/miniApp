@@ -4,6 +4,8 @@
 //! storage contracts, and transport contracts. Real iroh transport and E2EE
 //! integration are implemented in later phases behind these boundaries.
 
+#[cfg(feature = "updates")]
+mod app_client;
 pub mod call;
 #[cfg(not(target_arch = "wasm32"))]
 mod certificate_identity;
@@ -26,6 +28,8 @@ pub mod storage;
 pub mod sync_space;
 pub mod transport;
 
+#[cfg(feature = "updates")]
+pub use app_client::{P2pClient, P2pDiscoveredPeer};
 pub use call::{
     record_p2p_call_media_commands_json, P2pCallAction, P2pCallMachine, P2pCallMediaCommand,
     P2pCallMediaCommandJson, P2pCallMediaRecorderJsonRequest, P2pCallMediaRecorderJsonResponse,
