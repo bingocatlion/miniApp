@@ -175,6 +175,11 @@ final cached = await manager.getOrDownloadCachedVariant(
 print(cached.localPath);
 ```
 
+```dart
+final record = await manager.recordFileSend(fileId: fileId, recipient: userId);
+final records = await manager.listFileSendRecords(fileId: record.fileId);
+```
+
 ### 3. Memory Management
 
 Automatic memory management with proper cleanup:

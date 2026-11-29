@@ -995,6 +995,7 @@ class FileManager {
         .toList();
   }
 
+  /// Persists the file send record and returns its stored snapshot.
   Future<FileSendRecord> recordFileSend({
     required String fileId,
     required String recipient,
@@ -1002,110 +1003,74 @@ class FileManager {
     String? messageId,
     String? transferTaskId,
   }) async {
-    _checkDisposed();
-    final fileIdPtr = fileId.toNativeUtf8();
-    final recipientPtr = recipient.toNativeUtf8();
-    final captionPtr =
-        caption == null ? ffi.nullptr : caption.toNativeUtf8().cast<ffi.Char>();
-    final messageIdPtr = messageId == null
-        ? ffi.nullptr
-        : messageId.toNativeUtf8().cast<ffi.Char>();
-    final transferTaskIdPtr = transferTaskId == null
-        ? ffi.nullptr
-        : transferTaskId.toNativeUtf8().cast<ffi.Char>();
-    final resultPtr = malloc<ffi.Pointer<ffi.Char>>();
-    try {
-      if (_nativePtr == null) await ready;
-      final result =
-          _bindings.mp_sdk_ffi_file_manager_record_file_send_json(
-        nativePtr,
-        fileIdPtr.cast(),
-        recipientPtr.cast(),
-        captionPtr,
-        messageIdPtr,
-        transferTaskIdPtr,
-        resultPtr,
-      );
-      _checkError(result);
-      return FileSendRecord.fromJson(
-        jsonDecode(_readCString(resultPtr.value)) as Map<String, dynamic>,
-      );
-    } finally {
-      malloc.free(fileIdPtr);
-      malloc.free(recipientPtr);
-      if (captionPtr != ffi.nullptr) {
-        malloc.free(captionPtr);
+    final result = await _nativeStringRequest((manager, callback) {
+      if ([fileId, recipient, caption, messageId, transferTaskId]
+          .whereType<String>()
+          .any((value) => value.contains('\u0000'))) {
+        throw InvalidInputError('File parameters cannot contain a NUL character');
       }
-      if (messageIdPtr != ffi.nullptr) {
-        malloc.free(messageIdPtr);
+      final fileIdPtr = fileId.toNativeUtf8();
+      final recipientPtr = recipient.toNativeUtf8();
+      final captionPtr = caption?.toNativeUtf8();
+      final messageIdPtr = messageId?.toNativeUtf8();
+      final transferTaskIdPtr = transferTaskId?.toNativeUtf8();
+      try {
+        return _bindings.mp_sdk_ffi_file_manager_record_file_send_json_async(
+          manager,
+          fileIdPtr.cast(),
+          recipientPtr.cast(),
+          captionPtr?.cast() ?? ffi.nullptr,
+          messageIdPtr?.cast() ?? ffi.nullptr,
+          transferTaskIdPtr?.cast() ?? ffi.nullptr,
+          callback,
+        );
+      } finally {
+        malloc.free(fileIdPtr);
+        malloc.free(recipientPtr);
+        if (captionPtr != null) malloc.free(captionPtr);
+        if (messageIdPtr != null) malloc.free(messageIdPtr);
+        if (transferTaskIdPtr != null) malloc.free(transferTaskIdPtr);
       }
-      if (transferTaskIdPtr != ffi.nullptr) {
-        malloc.free(transferTaskIdPtr);
-      }
-      malloc.free(resultPtr);
-    }
+    });
+    return FileSendRecord.fromJson(
+      jsonDecode(_requireNativeString(result)) as Map<String, dynamic>,
+    );
   }
 
+  /// Lists recorded file sends, optionally filtering by file and status.
   Future<List<FileSendRecord>> listFileSendRecords({
     String? fileId,
     String? status,
   }) async {
-    _checkDisposed();
-    final fileIdPtr =
-        fileId == null ? ffi.nullptr : fileId.toNativeUtf8().cast<ffi.Char>();
-    final statusPtr =
-        status == null ? ffi.nullptr : status.toNativeUtf8().cast<ffi.Char>();
-    final resultPtr = malloc<ffi.Pointer<ffi.Char>>();
-    try {
-      if (_nativePtr == null) await ready;
-      final result =
-          _bindings.mp_sdk_ffi_file_manager_list_file_send_records_json(
-        nativePtr,
-        fileIdPtr,
-        statusPtr,
-        resultPtr,
-      );
-      _checkError(result);
-      final decoded =
-          jsonDecode(_readCString(resultPtr.value)) as List<dynamic>;
-      return decoded
-          .cast<Map<String, dynamic>>()
-          .map(FileSendRecord.fromJson)
-          .toList();
-    } finally {
-      if (fileIdPtr != ffi.nullptr) {
-        malloc.free(fileIdPtr);
-      }
-      if (statusPtr != ffi.nullptr) {
-        malloc.free(statusPtr);
-      }
-      malloc.free(resultPtr);
-    }
+    final result = await _nativeStringRequest(
+      (manager, callback) => _submitOptionalFileString(fileId, (fileIdPtr) {
+        return _submitOptionalFileString(status, (statusPtr) {
+          return _bindings
+              .mp_sdk_ffi_file_manager_list_file_send_records_json_async(
+            manager, fileIdPtr, statusPtr, callback,
+          );
+        });
+      }),
+    );
+    final decoded = jsonDecode(_requireNativeString(result)) as List<dynamic>;
+    return decoded.cast<Map<String, dynamic>>().map(FileSendRecord.fromJson)
+        .toList();
   }
 
-  Future<void> removeFileSendRecord(String recordId) => _taskCommand(
-        recordId,
-        _bindings.mp_sdk_ffi_file_manager_remove_file_send_record,
-      );
+  /// Removes a single file send record.
+  Future<void> removeFileSendRecord(String recordId) async {
+    await _nativeIdRequest(
+      recordId, _bindings.mp_sdk_ffi_file_manager_remove_file_send_record_async,
+    );
+  }
 
+  /// Removes a file's send records and returns the number removed.
   Future<int> removeFileSendRecordsForFile(String fileId) async {
-    _checkDisposed();
-    final fileIdPtr = fileId.toNativeUtf8();
-    final countPtr = malloc<ffi.Uint64>();
-    try {
-      if (_nativePtr == null) await ready;
-      final result = _bindings
-          .mp_sdk_ffi_file_manager_remove_file_send_records_for_file(
-        nativePtr,
-        fileIdPtr.cast(),
-        countPtr,
-      );
-      _checkError(result);
-      return countPtr.value;
-    } finally {
-      malloc.free(fileIdPtr);
-      malloc.free(countPtr);
-    }
+    final count = await _nativeIdRequest(
+      fileId,
+      _bindings.mp_sdk_ffi_file_manager_remove_file_send_records_for_file_async,
+    );
+    return int.parse(_requireNativeString(count));
   }
 
   /// Applies a new limit for simultaneous uploads.

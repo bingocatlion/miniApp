@@ -791,7 +791,7 @@ class MpSdkBindings {
     'mp_sdk_ffi_file_manager_list_transfer_tasks_json_async',
   );
 
-  late final mp_sdk_ffi_file_manager_record_file_send_json =
+  late final mp_sdk_ffi_file_manager_record_file_send_json_async =
       _library.lookupFunction<
           ffi.Int32 Function(
             ffi.Pointer<FileManager>,
@@ -800,7 +800,7 @@ class MpSdkBindings {
             ffi.Pointer<ffi.Char>,
             ffi.Pointer<ffi.Char>,
             ffi.Pointer<ffi.Char>,
-            ffi.Pointer<ffi.Pointer<ffi.Char>>,
+            StringResultCallbackPointer,
           ),
           int Function(
             ffi.Pointer<FileManager>,
@@ -809,41 +809,18 @@ class MpSdkBindings {
             ffi.Pointer<ffi.Char>,
             ffi.Pointer<ffi.Char>,
             ffi.Pointer<ffi.Char>,
-            ffi.Pointer<ffi.Pointer<ffi.Char>>,
-          )>('mp_sdk_ffi_file_manager_record_file_send_json');
+            StringResultCallbackPointer,
+          )>('mp_sdk_ffi_file_manager_record_file_send_json_async');
 
-  late final mp_sdk_ffi_file_manager_list_file_send_records_json =
-      _library.lookupFunction<
-          ffi.Int32 Function(
-            ffi.Pointer<FileManager>,
-            ffi.Pointer<ffi.Char>,
-            ffi.Pointer<ffi.Char>,
-            ffi.Pointer<ffi.Pointer<ffi.Char>>,
-          ),
-          int Function(
-            ffi.Pointer<FileManager>,
-            ffi.Pointer<ffi.Char>,
-            ffi.Pointer<ffi.Char>,
-            ffi.Pointer<ffi.Pointer<ffi.Char>>,
-          )>('mp_sdk_ffi_file_manager_list_file_send_records_json');
-
-  late final mp_sdk_ffi_file_manager_remove_file_send_record =
-      _fileManagerTaskFn(
-    'mp_sdk_ffi_file_manager_remove_file_send_record',
-  );
-
-  late final mp_sdk_ffi_file_manager_remove_file_send_records_for_file =
-      _library.lookupFunction<
-          ffi.Int32 Function(
-            ffi.Pointer<FileManager>,
-            ffi.Pointer<ffi.Char>,
-            ffi.Pointer<ffi.Uint64>,
-          ),
-          int Function(
-            ffi.Pointer<FileManager>,
-            ffi.Pointer<ffi.Char>,
-            ffi.Pointer<ffi.Uint64>,
-          )>('mp_sdk_ffi_file_manager_remove_file_send_records_for_file');
+  late final mp_sdk_ffi_file_manager_list_file_send_records_json_async =
+      _fileManagerStringPairAsync(
+          'mp_sdk_ffi_file_manager_list_file_send_records_json_async');
+  late final mp_sdk_ffi_file_manager_remove_file_send_record_async =
+      _fileManagerStringArgumentAsync(
+          'mp_sdk_ffi_file_manager_remove_file_send_record_async');
+  late final mp_sdk_ffi_file_manager_remove_file_send_records_for_file_async =
+      _fileManagerStringArgumentAsync(
+          'mp_sdk_ffi_file_manager_remove_file_send_records_for_file_async');
 
   late final mp_sdk_ffi_file_manager_ffmpeg_probe_json =
       _library.lookupFunction<

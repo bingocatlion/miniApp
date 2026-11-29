@@ -136,10 +136,10 @@ SdkError mp_sdk_ffi_file_manager_pause_all_downloads_async(FileManager* manager,
 SdkError mp_sdk_ffi_file_manager_resume_all_downloads_async(FileManager* manager, MpSdkStringResultCallback callback);
 SdkError mp_sdk_ffi_file_manager_get_transfer_task_json_async(FileManager* manager, const char* task_id, MpSdkStringResultCallback callback);
 SdkError mp_sdk_ffi_file_manager_list_transfer_tasks_json_async(FileManager* manager, int32_t kind_filter, int32_t status_filter, MpSdkStringResultCallback callback);
-SdkError mp_sdk_ffi_file_manager_record_file_send_json(FileManager* manager, const char* file_id, const char* recipient, const char* caption, const char* message_id, const char* transfer_task_id, char** record_json_result);
-SdkError mp_sdk_ffi_file_manager_list_file_send_records_json(FileManager* manager, const char* file_id, const char* status, char** records_json_result);
-SdkError mp_sdk_ffi_file_manager_remove_file_send_record(FileManager* manager, const char* record_id);
-SdkError mp_sdk_ffi_file_manager_remove_file_send_records_for_file(FileManager* manager, const char* file_id, uint64_t* removed_count_result);
+SdkError mp_sdk_ffi_file_manager_record_file_send_json_async(FileManager* manager, const char* file_id, const char* recipient, const char* caption, const char* message_id, const char* transfer_task_id, MpSdkStringResultCallback callback);
+SdkError mp_sdk_ffi_file_manager_list_file_send_records_json_async(FileManager* manager, const char* file_id, const char* status, MpSdkStringResultCallback callback);
+SdkError mp_sdk_ffi_file_manager_remove_file_send_record_async(FileManager* manager, const char* record_id, MpSdkStringResultCallback callback);
+SdkError mp_sdk_ffi_file_manager_remove_file_send_records_for_file_async(FileManager* manager, const char* file_id, MpSdkStringResultCallback callback);
 SdkError mp_sdk_ffi_file_manager_ffmpeg_probe_json(FileManager* manager, char** result);
 SdkError mp_sdk_ffi_file_manager_media_composition_capabilities_json(FileManager* manager, char** result);
 SdkError mp_sdk_ffi_file_manager_prepare_local_file_from_bytes_json_async(FileManager* manager, const uint8_t* file_data, size_t data_len, const char* filename, const char* mime_type, MpSdkStringResultCallback callback);

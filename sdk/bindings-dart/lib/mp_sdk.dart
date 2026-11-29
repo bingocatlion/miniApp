@@ -16,6 +16,7 @@ export 'src/file.dart'
         FileCacheReconcileReport,
         FileClient,
         FileManager,
+        FileSendRecord,
         MediaTask,
         MediaTaskStatus,
         FileTransferKind,

@@ -474,7 +474,7 @@ fn transfer_task_to_json(task: FileTransferTask) -> String {
     transfer_task_to_value(task).to_string()
 }
 
-fn file_send_record_to_json(record: FileSendRecord) -> String {
+fn file_send_record_to_value(record: FileSendRecord) -> serde_json::Value {
     serde_json::json!({
         "record_id": record.record_id,
         "file_id": record.file_id,
@@ -487,7 +487,6 @@ fn file_send_record_to_json(record: FileSendRecord) -> String {
         "created_at": record.created_at,
         "updated_at": record.updated_at,
     })
-    .to_string()
 }
 
 #[cfg(feature = "p2p")]
@@ -2731,133 +2730,95 @@ pub unsafe extern "C" fn mp_sdk_ffi_file_manager_list_transfer_tasks_json_async(
     })
 }
 
+/// Writes a file send record and returns its persisted snapshot.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_file_manager_record_file_send_json(
+pub unsafe extern "C" fn mp_sdk_ffi_file_manager_record_file_send_json_async(
     manager: *mut FileManager,
     file_id: *const c_char,
     recipient: *const c_char,
     caption: *const c_char,
     message_id: *const c_char,
     transfer_task_id: *const c_char,
-    record_json_result: *mut *mut c_char,
+    callback: Option<StringResultCallback>,
 ) -> i32 {
-    let manager = match file_manager_arc(manager) {
-        Ok(value) => value,
-        Err(code) => return code,
+    clear_last_error();
+    let (Ok(file_id), Ok(recipient), Ok(caption), Ok(message_id), Ok(transfer_task_id)) = (
+        cstr_to_string(file_id),
+        cstr_to_string(recipient),
+        cstr_to_optional_string(caption),
+        cstr_to_optional_string(message_id),
+        cstr_to_optional_string(transfer_task_id),
+    ) else {
+        return SDK_ERROR_INVALID_INPUT;
     };
-    let file_id = match cstr_to_string(file_id) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-    let recipient = match cstr_to_string(recipient) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-    let caption = match cstr_to_optional_string(caption) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-    let message_id = match cstr_to_optional_string(message_id) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-    let transfer_task_id = match cstr_to_optional_string(transfer_task_id) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-    match futures::executor::block_on(manager.record_file_send(
-        file_id,
-        recipient,
-        caption,
-        message_id,
-        transfer_task_id,
-    )) {
-        Ok(record) => write_c_string(file_send_record_to_json(record), record_json_result),
-        Err(error) => map_error(error),
-    }
+    start_file_manager_action(manager, callback, |manager| async move {
+        let record = manager
+            .record_file_send(file_id, recipient, caption, message_id, transfer_task_id)
+            .await?;
+        Ok(Some(file_send_record_to_value(record).to_string()))
+    })
 }
 
+/// Lists persisted send records matching optional file and status filters.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_file_manager_list_file_send_records_json(
+pub unsafe extern "C" fn mp_sdk_ffi_file_manager_list_file_send_records_json_async(
     manager: *mut FileManager,
     file_id: *const c_char,
     status: *const c_char,
-    records_json_result: *mut *mut c_char,
+    callback: Option<StringResultCallback>,
 ) -> i32 {
-    let manager = match file_manager_arc(manager) {
-        Ok(value) => value,
-        Err(code) => return code,
+    clear_last_error();
+    let (Ok(file_id), Ok(status)) = (
+        cstr_to_optional_string(file_id),
+        cstr_to_optional_string(status),
+    ) else {
+        return SDK_ERROR_INVALID_INPUT;
     };
-    let file_id = match cstr_to_optional_string(file_id) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-    let status = match cstr_to_optional_string(status) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-    let records = match futures::executor::block_on(manager.list_file_send_records(file_id, status))
-    {
-        Ok(records) => records,
-        Err(error) => return map_error(error),
-    };
-    let json_records = records
-        .into_iter()
-        .map(|record| serde_json::from_str::<serde_json::Value>(&file_send_record_to_json(record)))
-        .collect::<Result<Vec<_>, _>>();
-
-    match json_records {
-        Ok(records) => write_c_string(
-            serde_json::Value::Array(records).to_string(),
-            records_json_result,
-        ),
-        Err(_) => SDK_ERROR_UNKNOWN,
-    }
+    start_file_manager_action(manager, callback, |manager| async move {
+        let records = manager
+            .list_file_send_records(file_id, status)
+            .await?
+            .into_iter()
+            .map(file_send_record_to_value)
+            .collect();
+        Ok(Some(serde_json::Value::Array(records).to_string()))
+    })
 }
 
+/// Removes one send record by its persisted identifier.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_file_manager_remove_file_send_record(
+pub unsafe extern "C" fn mp_sdk_ffi_file_manager_remove_file_send_record_async(
     manager: *mut FileManager,
     record_id: *const c_char,
+    callback: Option<StringResultCallback>,
 ) -> i32 {
-    let manager = match file_manager_arc(manager) {
-        Ok(value) => value,
-        Err(code) => return code,
+    clear_last_error();
+    let Ok(record_id) = cstr_to_string(record_id) else {
+        return SDK_ERROR_INVALID_INPUT;
     };
-    let record_id = match cstr_to_string(record_id) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-    match futures::executor::block_on(manager.remove_file_send_record(record_id)) {
-        Ok(()) => SDK_ERROR_NONE,
-        Err(error) => map_error(error),
-    }
+    start_file_manager_action(manager, callback, |manager| async move {
+        manager
+            .remove_file_send_record(record_id)
+            .await
+            .map(|_| None)
+    })
 }
 
+/// Removes the records for a file and reports the number affected.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_file_manager_remove_file_send_records_for_file(
+pub unsafe extern "C" fn mp_sdk_ffi_file_manager_remove_file_send_records_for_file_async(
     manager: *mut FileManager,
     file_id: *const c_char,
-    removed_count_result: *mut u64,
+    callback: Option<StringResultCallback>,
 ) -> i32 {
-    if removed_count_result.is_null() {
+    clear_last_error();
+    let Ok(file_id) = cstr_to_string(file_id) else {
         return SDK_ERROR_INVALID_INPUT;
-    }
-    let manager = match file_manager_arc(manager) {
-        Ok(value) => value,
-        Err(code) => return code,
     };
-    let file_id = match cstr_to_string(file_id) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-    match futures::executor::block_on(manager.remove_file_send_records_for_file(file_id)) {
-        Ok(count) => {
-            *removed_count_result = count;
-            SDK_ERROR_NONE
-        }
-        Err(error) => map_error(error),
-    }
+    start_file_manager_action(manager, callback, |manager| async move {
+        let count = manager.remove_file_send_records_for_file(file_id).await?;
+        Ok(Some((count as i64).to_string()))
+    })
 }
 
 #[no_mangle]

@@ -182,4 +182,45 @@ void main() {
     await manager.resumeAllUploads();
     await manager.resumeAllDownloads();
   }, skip: !LibraryLoader.hasExplicitLibraryPath);
+
+  test('native file send record callbacks keep filtering and counts', () async {
+    expect(
+      LibraryLoader.library.providesSymbol(
+          'mp_sdk_ffi_file_manager_record_file_send_json_async'),
+      isTrue,
+    );
+    const endpoint = 'http://127.0.0.1:1';
+    final auth = AuthManager(endpoint);
+    addTearDown(auth.dispose);
+    final file = FileClient(endpoint, auth, appId: 73422);
+    addTearDown(file.dispose);
+    final manager = FileManager(file);
+    addTearDown(manager.dispose);
+    final key = 'send-file-${DateTime.now().microsecondsSinceEpoch}';
+    addTearDown(() => manager.removeFileSendRecordsForFile(key));
+    final first = await manager.recordFileSend(
+      fileId: key,
+      recipient: 'recipient-1',
+      caption: '发送记录',
+      messageId: 'message-1',
+    );
+    final second = await manager.recordFileSend(
+      fileId: key,
+      recipient: 'recipient-2',
+    );
+    expect(first.caption, '发送记录');
+    expect(first.messageId, 'message-1');
+    expect(second.caption, isNull);
+    final filtered = await manager.listFileSendRecords(
+      fileId: key,
+      status: first.status,
+    );
+    expect(filtered.map((record) => record.recordId), contains(first.recordId));
+    await manager.removeFileSendRecord(first.recordId);
+    final left = await manager.listFileSendRecords(fileId: key);
+    expect(left.map((record) => record.recordId), [second.recordId]);
+    expect(await manager.removeFileSendRecordsForFile(key), 1);
+    expect(await manager.removeFileSendRecordsForFile(key), 0);
+    expect(await manager.listFileSendRecords(fileId: key), isEmpty);
+  }, skip: !LibraryLoader.hasExplicitLibraryPath);
 }
