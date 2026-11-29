@@ -606,6 +606,8 @@ export MP_WIRE2_ENVELOPE_V2_HOSTS='[{"app_ref":"app_demo_sandbox","app_id":91,"t
 
 `PROTOCOL_SERVER_HOST/PORT`、`PROTOCOL_STORAGE_BACKEND`、`PROTOCOL_DEBUG` [搬: main.rs:574-588]、`IM_NOTIFY_DAILY_LIMIT`（20）、`IM_TEXT_MAX_CHARS`（2000）、`IM_MODERATION_MODE`（`keywords|external|off`）。
 
+`UPDATES_CLUSTER_TOTAL_SHARDS` 控制 IM 集群分片数。`UPDATES_CLUSTER_NODE_ID` 指定实例节点号。预发 Deployment 通过 `MP_IM_POD_UID` 提供 Pod UID，未显式指定节点号时由 UID 派生正整数。集群注册、连接元数据以及鉴权和推送 outbox 租约复用同一身份。
+
 ## 10. 指标
 
 沿用 [搬: `monitoring::SystemMetrics` 的 `connection_established/closed`、`message_sent/delivered`、`delivery_error`]；新增 `mp_im_open_send_total{kind,result}`、`mp_im_moderation_total{verdict}`、`mp_im_quota_rejected_total`。

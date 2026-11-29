@@ -47,9 +47,7 @@ impl AuthorizationPolicyEventOutboxDispatcher {
         repository: Arc<dyn AuthorizationPolicyEventOutboxRepository>,
         publisher: Arc<dyn AuthorizationPolicyEventPublisher>,
     ) -> Self {
-        let lease_owner = std::env::var("UPDATES_CLUSTER_NODE_ID")
-            .ok()
-            .filter(|value| !value.trim().is_empty())
+        let lease_owner = im_protocol::server::configured_cluster_node_label()
             .unwrap_or_else(|| format!("authorization-policy-outbox:{}", std::process::id()));
         Self::with_lease_owner(repository, publisher, lease_owner)
     }
@@ -171,9 +169,7 @@ impl AuthorizationPolicyEventOutboxDispatcher {
             user_id: event.scope.user_id,
             policy_version: event.policy_version,
             request_id: format!("authorization-policy-outbox:{}", event.event_id),
-            origin_node_id: std::env::var("UPDATES_CLUSTER_NODE_ID")
-                .ok()
-                .filter(|value| !value.trim().is_empty()),
+            origin_node_id: im_protocol::server::configured_cluster_node_label(),
         };
         validate_policy_changed_event(&updates_event)
             .map_err(|error| RepositoryError::Serialization(error.to_string()))?;

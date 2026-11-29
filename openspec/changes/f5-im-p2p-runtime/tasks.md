@@ -133,6 +133,7 @@
 - [ ] 6.1 staging 部署 `MP_ROLE=im` 2 副本（compose `--profile im` 与 k8s Deployment），8081 经 WSS 暴露，就绪检查含 `im`；验证 `/api/v1/health/ready` 200 且 `checks.im` 通过
   - 2026-11-28 使用受限 PostgreSQL 登录启动完整 IM 网关时，`device_ids` 和 `protocol_id_allocators` 的旧启动 DDL 尝试写入 `public` 并被拒绝。切换内存协议存储后，分配器 DDL 仍阻止启动，日志也记录了 `public.billing_quotas` 的 DDL 权限错误。预发前须完成基于迁移的受限启动，并以真实进程验证。
   - 2026-11-28 修复迁移后启动和 Rustls 提供者选择。Compose 中两真实网关用无 schema `CREATE` 权限的 PG17 登录启动，HTTPS 就绪 200 且 `checks.im=ok`，两端均完成 WSS 101。错误 Updates `search_path` 返回 503。两副本、8081 Service 和 TLS Ingress 的 Kubernetes 清单已渲染校验。实际预发仍待 Kubernetes 上下文、镜像与非本地 KMS。
+  - 2026-11-29 修复预发两副本共享默认节点号的问题。Kustomize 清单启用两个分片并注入 Pod UID。两个真实 IM 进程通过 PG17 就绪检查后，在共享 Redis 中各自登记并订阅转发频道。独立合同验证 OAuth 认证的两个客户端分别接入两台网关，一条已提交私聊经 Redis 实时送达。 [验收记录](../../../docs/bugfix/BugFix-20261129-im-replica-identity.md)
 - [ ] 6.2 G3 检查：在 staging 以种子宿主的设备会话调用 `oauth.im.credentials`，用协议客户端完成 Noise_XK 握手、认证并收发一条消息；验证检查脚本 `scripts/gates/g3-im.sh` 退出码 0 并附运行记录。依赖：f3 任务 12.2、12.3、13.3（启动检查与种子，G3 同期交付）
   - 本地真实 WSS 关闭合同复现 Actix worker 退出时丢失恢复快照。协议服务现负责执行断开清理，HTTP worker 停止后可等待 PG17 提交快照。预发 G3 回执继续跟踪。
   - `scripts/gates/g3-im.sh` 已实现。受限 PG17、本地真实 OAuth 与 WSS 网关用两个种子设备验证凭据交换、Noise XK、发送回执、收件方回调及历史。脚本正常时输出 JSON，复用同一设备会话时退出 1 且标准输出为空。实际 staging 仍待环境与种子设备会话。

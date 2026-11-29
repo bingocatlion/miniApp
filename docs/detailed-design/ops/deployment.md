@@ -213,6 +213,8 @@ kubectl kustomize deploy/staging/im
 
 `mp-im-runtime` Secret 提供 `DATABASE_URL`、`REDIS_URL`、`JWT_SECRET_IM` 和 `MP_WIRE2_SERVER_STATIC_KEYS`。数据库连接使用受限登录及 `search_path=ab_im,public`。`mp-im-config` ConfigMap 配置 `MP_WIRE2_ENVELOPE_V2_HOSTS`、`IM_JWT_WRAP_KEY_REF`、环境 Redis 命名空间和部署需要的其他运行参数。Auth 与两副本使用相同的 IM 签名信封和引用。发布时通过环境覆盖实际镜像、域名和入口类。
 
+清单设置 `UPDATES_CLUSTER_TOTAL_SHARDS=2`，并通过 Downward API 将每个 Pod 的 `metadata.uid` 注入 `MP_IM_POD_UID`。两个副本在同一 Redis 命名空间各自注册独立节点号，并使用 Redis 转发实时更新。显式 `UPDATES_CLUSTER_NODE_ID` 优先，采用显式配置时须为每个实例指定独立数字。验收时同时检查 Redis 注册表中的两个节点。
+
 预发的 `RUN_MODE=staging` 需要已接入的非本地 KMS 实现。开发文件 KMS 只供本地验收。预发验收逐一检查两 Pod 的 `/api/v1/health/ready` 返回 200 且 `checks.im=ok`，再验证入口域名的 WSS 升级。
 
 ### 3.2 预发 IM 收发验收

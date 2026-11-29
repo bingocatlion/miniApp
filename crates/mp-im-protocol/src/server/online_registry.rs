@@ -246,10 +246,7 @@ impl ConnectionContext {
 }
 
 fn local_connection_node_id() -> Option<String> {
-    std::env::var("UPDATES_CLUSTER_NODE_ID")
-        .ok()
-        .filter(|value| !value.trim().is_empty())
-        .or_else(|| Some("local".to_string()))
+    super::configured_cluster_node_label().or_else(|| Some("local".to_string()))
 }
 
 impl OnlineDeviceRegistry {

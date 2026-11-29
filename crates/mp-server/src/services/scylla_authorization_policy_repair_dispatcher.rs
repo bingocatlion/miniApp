@@ -40,7 +40,7 @@ impl ScyllaAuthorizationPolicyRepairDispatcher {
             repository,
             system_metrics: Arc::new(parking_lot::RwLock::new(None)),
             lease_owner: repair_lease_owner_from_env(
-                std::env::var("UPDATES_CLUSTER_NODE_ID").ok().as_deref(),
+                im_protocol::server::configured_cluster_node_label().as_deref(),
                 std::process::id(),
             ),
             lease_duration: repair_lease_duration_from_env(

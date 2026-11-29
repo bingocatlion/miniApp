@@ -182,7 +182,7 @@ pub struct UpdatesConfig {
     /// 集群分片总数（单机模式为 1）。
     pub cluster_total_shards: usize,
     /// 当前节点 ID（从 0 开始）。
-    pub cluster_node_id: usize,
+    pub cluster_node_id: u64,
     /// 故障切换超时（秒）。
     pub failover_timeout_seconds: i32,
     /// 数据复制因子。
@@ -671,7 +671,9 @@ impl UpdatesConfig {
         if let Some(v) = env_usize("UPDATES_CLUSTER_TOTAL_SHARDS") {
             config.cluster_total_shards = v.max(1);
         }
-        if let Some(v) = env_usize("UPDATES_CLUSTER_NODE_ID") {
+        if let Some(v) = im_protocol::server::configured_cluster_node_label()
+            .and_then(|label| label.trim().parse().ok())
+        {
             config.cluster_node_id = v;
         }
         if let Some(v) = env_i32("UPDATES_FAILOVER_TIMEOUT_SECONDS") {

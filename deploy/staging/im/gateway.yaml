@@ -33,6 +33,12 @@ spec:
               value: "false"
             - name: MP_INSTANCE_COUNT
               value: "2"
+            - name: UPDATES_CLUSTER_TOTAL_SHARDS
+              value: "2"
+            - name: MP_IM_POD_UID
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.uid
             - name: CACHE_BACKEND
               value: redis
             - name: UPDATES_STORAGE_BACKEND

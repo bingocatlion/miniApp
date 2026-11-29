@@ -29,9 +29,7 @@ impl ModerationReportOutboxDispatcher {
         repository: Arc<dyn ModerationReportOutboxRepository>,
         updates_manager: Arc<UpdatesManager>,
     ) -> Self {
-        let lease_owner = std::env::var("UPDATES_CLUSTER_NODE_ID")
-            .ok()
-            .filter(|value| !value.trim().is_empty())
+        let lease_owner = im_protocol::server::configured_cluster_node_label()
             .unwrap_or_else(|| format!("moderation-report-outbox:{}", std::process::id()));
         Self {
             repository,

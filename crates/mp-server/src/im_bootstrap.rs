@@ -181,7 +181,7 @@ pub async fn bootstrap_im(
             .uses_nats_event_bus();
     let cluster_runtime = if updates_config.cluster_total_shards > 1 || nats_needs_shared_presence {
         Some(Arc::new(ClusterRuntime::start_configured(
-            updates_config.cluster_node_id as u64,
+            updates_config.cluster_node_id,
             format!("http://{}:{}", host, port),
             updates_config.cluster_total_shards as u32,
             updates_config.heartbeat_interval_seconds,

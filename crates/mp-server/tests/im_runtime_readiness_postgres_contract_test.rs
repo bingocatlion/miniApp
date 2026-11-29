@@ -99,7 +99,7 @@ async fn tls_identity(dir: &Path) -> reqwest::Certificate {
 }
 
 /// Starts a real platform-authorized IM gateway using an isolated working directory.
-async fn serve(dir: &Path, url: &str, tls: bool) -> (Child, u16) {
+async fn serve(dir: &Path, url: &str, tls: bool, deployment: &[(&str, &str)]) -> (Child, u16) {
     let repo = Path::new(env!("CARGO_MANIFEST_DIR"));
     let locales = dir.join("locales");
     fs::create_dir_all(&locales).unwrap();
@@ -133,6 +133,7 @@ async fn serve(dir: &Path, url: &str, tls: bool) -> (Child, u16) {
         .env("JWT_SECRET_IM", STANDARD.encode(envelope))
         .env("PROTOCOL_STORAGE_BACKEND", "postgres")
         .env("UPDATES_STORAGE_BACKEND", "diesel")
+        .envs(deployment.iter().copied())
         .args(["serve", "--host", "127.0.0.1", "--port", &port.to_string()])
         .stdout(Stdio::from(log.try_clone().unwrap()))
         .stderr(Stdio::from(log))
@@ -287,7 +288,7 @@ async fn should_serve_im_readiness_without_schema_create_grants() {
         .timeout(Duration::from_secs(3))
         .build()
         .unwrap();
-    let (mut child, port) = serve(invalid.path(), &unscoped_url, false).await;
+    let (mut child, port) = serve(invalid.path(), &unscoped_url, false, &[]).await;
     let (status, body) = readiness(
         invalid.path(),
         &mut child,
@@ -311,7 +312,7 @@ async fn should_serve_im_readiness_without_schema_create_grants() {
         .add_root_certificate(certificate)
         .build()
         .unwrap();
-    let (mut child, port) = serve(ready.path(), &scoped_url, true).await;
+    let (mut child, port) = serve(ready.path(), &scoped_url, true, &[]).await;
     let origin = format!("https://127.0.0.1:{port}");
     let (status, body) = readiness(ready.path(), &mut child, &origin, &client).await;
     assert_eq!(status, 200, "{body}");
@@ -333,4 +334,84 @@ async fn should_serve_im_readiness_without_schema_create_grants() {
     drop(upgrade);
     child.kill().await.unwrap();
     assert_no_runtime_ddl(&mut runtime);
+}
+
+/// Replica identities supplied by the deployment must survive as two distinct Redis nodes.
+#[cfg(feature = "redis-cache")]
+#[tokio::test]
+async fn should_register_both_im_replicas_in_shared_redis() {
+    use mp_infra::{cache::CacheKeyspace, redis_state::RedisStateClient};
+
+    let redis_url = std::env::var("MP_TEST_REDIS_URL").expect("start the disposable Redis fixture");
+    let url = pg_test_db::fresh_database_url("im_replica_identity");
+    let mut admin = PgConnection::establish(&url).unwrap();
+    record_migrations(&mut admin);
+    let runtime_url = runtime_url(&mut admin, &url);
+    let scoped_url = format!("{runtime_url}&options=-c%20search_path%3Dab_im,public");
+    let prefix = format!("mp-test-{}:", Uuid::now_v7().simple());
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(3))
+        .build()
+        .unwrap();
+
+    let mut replicas = Vec::new();
+    for uid in [Uuid::new_v4(), Uuid::new_v4()] {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut child, port) = serve(
+            dir.path(),
+            &scoped_url,
+            false,
+            &[
+                ("MP_INSTANCE_COUNT", "2"),
+                ("CACHE_BACKEND", "redis"),
+                ("REDIS_URL", &redis_url),
+                ("REDIS_KEY_PREFIX", &prefix),
+                ("UPDATES_CLUSTER_TOTAL_SHARDS", "2"),
+                ("MP_IM_POD_UID", &uid.to_string()),
+            ],
+        )
+        .await;
+        let (status, body) = readiness(
+            dir.path(),
+            &mut child,
+            &format!("http://127.0.0.1:{port}"),
+            &client,
+        )
+        .await;
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(body["checks"]["im"]["status"], "ok");
+        replicas.push((dir, child, port));
+    }
+
+    let mut redis = RedisStateClient::open(&redis_url)
+        .unwrap()
+        .connect()
+        .unwrap();
+    let nodes = redis
+        .hash_entries(&format!("{prefix}im:cluster:nodes"))
+        .unwrap();
+    assert_eq!(
+        nodes.len(),
+        2,
+        "both ready gateways must have their own Redis node"
+    );
+    let channel = CacheKeyspace::new("development", Some(&prefix))
+        .unwrap()
+        .key("mp:im:cluster:push")
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(3), async {
+        while redis.publish(channel.as_str(), b"").unwrap() != 2 {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("both ready gateways subscribe to cross-node delivery");
+    for (_, mut child, port) in replicas {
+        let address = format!("http://127.0.0.1:{port}");
+        assert!(
+            nodes.values().any(|entry| entry.contains(&address)),
+            "missing {address}"
+        );
+        child.kill().await.unwrap();
+    }
 }

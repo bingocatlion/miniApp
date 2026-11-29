@@ -77,6 +77,8 @@ static UPDATES_ENV: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Scenario {
     Delivery,
+    #[cfg(feature = "redis-cache")]
+    CrossGatewayDelivery,
     CallSignaling,
     PeerCertificateRevocation,
     #[cfg(feature = "redis-cache")]
@@ -87,6 +89,22 @@ enum Scenario {
 }
 
 impl Scenario {
+    /// Selects a committed direct message, with or without a peer gateway.
+    fn sends_dm(self) -> bool {
+        match self {
+            Self::Delivery => true,
+            #[cfg(feature = "redis-cache")]
+            Self::CrossGatewayDelivery => true,
+            _ => false,
+        }
+    }
+
+    /// Runs both gateway lifecycles and routes the second user to the peer.
+    #[cfg(feature = "redis-cache")]
+    fn uses_peer_gateway(self) -> bool {
+        matches!(self, Self::CrossGatewayDelivery | Self::CrossGatewayCall)
+    }
+
     /// Selects the call contract with either one or two gateways.
     fn call_signaling(self) -> bool {
         match self {
@@ -384,6 +402,13 @@ async fn should_deliver_text_when_both_users_online() {
     exercise_two_host_users(Scenario::Delivery).await;
 }
 
+/// A committed DM is delivered in real time when the users connect to different gateways.
+#[cfg(feature = "redis-cache")]
+#[actix_web::test]
+async fn should_deliver_direct_messages_between_gateways() {
+    exercise_two_host_users(Scenario::CrossGatewayDelivery).await;
+}
+
 /// Exchanges an offer and a rejection between two authenticated P2P call participants.
 #[actix_web::test]
 async fn should_relay_call_signaling_to_the_online_device() {
@@ -519,7 +544,7 @@ async fn exercise_two_host_users(scenario: Scenario) {
         None
     };
     #[cfg(feature = "redis-cache")]
-    let remote = if scenario == Scenario::CrossGatewayCall {
+    let remote = if scenario.uses_peer_gateway() {
         use mp_infra::cache::{CacheClient, CacheKeyspace};
         use mp_infra::redis_state::RedisStateClient;
         use mp_server::cluster::RedisClusterRegistry;
@@ -552,7 +577,7 @@ async fn exercise_two_host_users(scenario: Scenario) {
             }
         })
         .await
-        .expect("both gateways subscribe before calls");
+        .expect("both gateways subscribe before sending updates");
         let server_key = remote
             .message_server()
             .read()
@@ -567,7 +592,7 @@ async fn exercise_two_host_users(scenario: Scenario) {
     } else {
         None
     };
-    if scenario != Scenario::Delivery && !scenario.requires_peers() {
+    if !scenario.sends_dm() && !scenario.requires_peers() {
         protocol.start_shared().await.unwrap();
     }
     let gateway =
@@ -1338,7 +1363,7 @@ async fn exercise_two_host_users(scenario: Scenario) {
         return;
     }
 
-    if scenario != Scenario::Delivery {
+    if !scenario.sends_dm() {
         let scope = DeviceScope {
             tenant_id,
             host_app_id,
@@ -1468,7 +1493,9 @@ async fn exercise_two_host_users(scenario: Scenario) {
         panic!("one committed DM")
     };
     assert!(!receipt.duplicate);
-    assert!(consumer.consume_once_async(32).await > 0);
+    if scenario == Scenario::Delivery {
+        assert!(consumer.consume_once_async(32).await > 0);
+    }
     let delivered = tokio::time::timeout(std::time::Duration::from_secs(5), async {
         loop {
             let opened = recipient_session
@@ -1500,4 +1527,10 @@ async fn exercise_two_host_users(scenario: Scenario) {
     close_socket(sender_socket).await;
     close_socket(recipient_socket).await;
     gateway.stop().await;
+    #[cfg(feature = "redis-cache")]
+    if let Some((remote, socket_server, _)) = remote {
+        socket_server.stop().await;
+        remote.request_shutdown().await.unwrap();
+        protocol.request_shutdown().await.unwrap();
+    }
 }

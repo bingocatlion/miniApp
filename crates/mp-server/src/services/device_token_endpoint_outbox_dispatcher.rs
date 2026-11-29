@@ -219,9 +219,7 @@ impl DeviceTokenEndpointOutboxDispatcher {
 
     /// Chooses a stable process identity for outbox leases.
     fn node_lease_owner() -> String {
-        std::env::var("UPDATES_CLUSTER_NODE_ID")
-            .ok()
-            .filter(|value| !value.trim().is_empty())
+        im_protocol::server::configured_cluster_node_label()
             .unwrap_or_else(|| format!("device-token-endpoint-outbox:{}", std::process::id()))
     }
 

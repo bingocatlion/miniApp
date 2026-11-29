@@ -27,6 +27,12 @@ pub mod key_manager;
 pub mod message_id;
 
 #[cfg(feature = "server")]
+mod node_identity;
+
+#[cfg(feature = "server")]
+pub use node_identity::configured_cluster_node_label;
+
+#[cfg(feature = "server")]
 pub mod device_registry;
 
 #[cfg(feature = "server")]

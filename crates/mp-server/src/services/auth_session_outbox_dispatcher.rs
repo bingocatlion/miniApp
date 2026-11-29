@@ -39,9 +39,7 @@ impl AuthSessionOutboxDispatcher {
         repository: Arc<dyn AuthSessionOutboxRepository>,
         updates_manager: Arc<UpdatesManager>,
     ) -> Self {
-        let lease_owner = std::env::var("UPDATES_CLUSTER_NODE_ID")
-            .ok()
-            .filter(|value| !value.trim().is_empty())
+        let lease_owner = im_protocol::server::configured_cluster_node_label()
             .unwrap_or_else(|| format!("auth-session-outbox:{}", std::process::id()));
         Self {
             repository,
@@ -154,9 +152,7 @@ impl AuthSessionOutboxDispatcher {
                     user_id: event.user_id,
                     auth_session_id: event.auth_session_id.to_string(),
                     request_id: format!("auth-session-outbox:{}", event.event_id),
-                    origin_node_id: std::env::var("UPDATES_CLUSTER_NODE_ID")
-                        .ok()
-                        .filter(|value| !value.trim().is_empty()),
+                    origin_node_id: im_protocol::server::configured_cluster_node_label(),
                 }
             }
         };
