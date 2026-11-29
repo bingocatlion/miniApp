@@ -1,6 +1,6 @@
 // Sections between `// @feature(<name>) begin` and `// @feature(<name>) end` are compiled only with
 // cargo feature <name> of this crate (build.rs filters them out, src/udl_filter.rs): `im` for the
-// messaging client, `p2p` for SDK P2P (off by default, user decision 2026-10-27) and `animation`
+// messaging client, `host` for platform applications, `p2p` for SDK P2P and `animation`
 // for the animation player (f6 design D7).
 // Owl SDK UniFFI Interface Definition
 // This file defines the comprehensive public API that will be exposed to all target languages
@@ -27,6 +27,105 @@ namespace mp_sdk_ffi {
 
     // Plugin package crypto verification JSON APIs.
 };
+
+// @feature(host) begin
+dictionary MpWire2Config {
+    string app_ref;
+    bytes noise_private_key;
+};
+
+dictionary MpConfig {
+    string host_key;
+    string host_secret;
+    string base_url;
+    string? auth_issuer;
+    string storage_root;
+    string device_id;
+    string platform;
+    bytes device_public_key;
+    string? virtual_file_prefix;
+    MpWire2Config? im;
+};
+
+dictionary BindOptions {
+    string launch_ticket;
+    string? host_user_token;
+};
+
+dictionary LaunchPlan {
+    boolean allowed;
+    string? app_id;
+    string? reason;
+    string? action;
+    string? ticket;
+    string? manifest_url;
+    string? entry_path;
+    boolean from_cache;
+    i64? version_code;
+};
+
+[Trait, WithForeign]
+interface PlatformDeviceSigner {
+    [Throws=SdkError]
+    bytes sign_device(bytes input);
+};
+
+interface MpSdkBuilder {
+    [Throws=SdkError]
+    constructor(MpConfig config, PlatformDeviceSigner signer);
+
+    [Async, Throws=SdkError]
+    MpSdk build();
+};
+
+interface MpSdk {
+    [Async, Throws=SdkError]
+    LaunchPlan prepare_launch(string app_id);
+
+    [Throws=SdkError]
+    void verify_launch_ticket(string ticket, string app_id);
+
+    [Throws=SdkError]
+    void close_launch_ticket(string ticket, string app_id);
+
+    [Async, Throws=SdkError]
+    AppSession bind_app(string app_id, BindOptions options);
+
+    [Async, Throws=SdkError]
+    void unbind_app(string app_id, boolean keep_data);
+
+    [Async, Throws=SdkError]
+    void on_host_logout();
+
+    [Throws=SdkError]
+    string readiness_json();
+
+    [Async, Throws=SdkError]
+    string bridge_invoke(string module, string event, string data_json, string? platform_app_id);
+
+    [Throws=SdkError]
+    Subscription bridge_subscribe(string module, string ticket, EventListener listener, string? platform_app_id);
+
+    [Async, Throws=SdkError]
+    void shutdown();
+};
+
+interface AppSession {
+    string app_id();
+
+    [Throws=SdkError]
+    string user_ref();
+};
+
+[Trait, WithForeign]
+interface EventListener {
+    void on_event(string event_json);
+};
+
+interface Subscription {
+    void cancel();
+};
+// @feature(host) end
 
 // Logging level enumeration
 enum LogLevel {

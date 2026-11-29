@@ -1028,3 +1028,8 @@
 
 - `cargo test --locked -p mp-sdk-core --features p2p,p2p-iroh` 覆盖 66 个测试目标，1,511 项通过、69 项跳过、0 失败。P2P 专项 97 项通过，包含两项 feature 门控。
 - 平台 P2P 双进程夹具按实际 PG17/WSS 方式另行执行并通过。旧版外部服务测试及预留 E2EE 沿用各自的测试条件。F6 10.6 完成，总体进度 32/73。
+
+## 2026-11-29 · F6 4.10 原生宿主桥导出
+
+- UniFFI 的 `host` feature 提供原生构建、启动与绑定、四个宿主桥入口及设备签名回调。Foundation 首次初始化使用网络为零，成功后释放构建器持有的原始宿主密钥。重复构建复用同一宿主。
+- 两项原生测试及八项 UDL 门控通过。Swift 与 Kotlin JVM 生成调用样例编译通过。当前 WASM 包在真实 Chrome 调用四个入口，Auth、PG17 与 WSS 返回五个桥事件和两次设备签名。F6 4.10 完成，总体进度 33/73。 [生成回归](../bugfix/BugFix-20261129-sdk-uniffi-filtered-udl.md)

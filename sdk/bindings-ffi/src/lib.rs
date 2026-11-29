@@ -25,6 +25,8 @@ mod dart_c_abi;
 mod error;
 mod file;
 mod helpers;
+#[cfg(feature = "host")]
+mod host;
 #[cfg(feature = "im")]
 mod im_client;
 #[cfg(feature = "im")]
@@ -74,6 +76,11 @@ pub use helpers::{
     FileTransportMode, LogLevel, MediaTask, MediaTaskStatus, NetworkStats, PeerId, PeerType,
     SdkClient, SdkConfig, SdkUpdateEvent, SdkUpdateListener, SessionInfo, StorageBackendType,
     StorageStats,
+};
+#[cfg(feature = "host")]
+pub use host::{
+    AppSession, BindOptions, EventListener, LaunchPlan, MpConfig, MpSdk, MpSdkBuilder,
+    MpWire2Config, PlatformDeviceSigner, Subscription,
 };
 #[cfg(feature = "im")]
 pub use im_client::{

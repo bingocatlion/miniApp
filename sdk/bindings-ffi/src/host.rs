@@ -1,0 +1,352 @@
+//! UniFFI host entry point for platform application sessions.
+
+use std::sync::Arc;
+
+use mp_sdk_core::{
+    app_session::{AppSession as CoreAppSession, BindOptions as CoreBindOptions},
+    bridge::{qualified_bridge_event, qualified_bridge_subscription, BridgeError},
+    device_session::DeviceSigner,
+    MpConfig as CoreConfig, MpSdk as CoreSdk, MpSdkBuilder as CoreBuilder, SdkError as CoreError,
+};
+use zeroize::Zeroizing;
+
+use crate::{error::FfiResult, runtime::InstanceRuntime, SdkError};
+
+pub use mp_sdk_core::mini_updates::launch::LaunchPlan;
+
+/// Host configuration accepted by the native SDK.
+#[derive(Clone)]
+pub struct MpConfig {
+    pub host_key: String,
+    pub host_secret: String,
+    pub base_url: String,
+    pub auth_issuer: Option<String>,
+    pub storage_root: String,
+    pub device_id: String,
+    pub platform: String,
+    pub device_public_key: Vec<u8>,
+    pub virtual_file_prefix: Option<String>,
+    pub im: Option<MpWire2Config>,
+}
+
+/// Optional Wire2 configuration for the application's IM and P2P channels.
+#[derive(Clone)]
+pub struct MpWire2Config {
+    pub app_ref: String,
+    pub noise_private_key: Vec<u8>,
+}
+
+/// Authority used to admit an application container.
+pub struct BindOptions {
+    pub launch_ticket: String,
+    pub host_user_token: Option<String>,
+}
+
+/// Platform-keystore port for the enrolled Ed25519 device key.
+pub trait PlatformDeviceSigner: Send + Sync {
+    /// Signs the exact SDK challenge and returns the raw 64-byte signature.
+    fn sign_device(&self, input: Vec<u8>) -> FfiResult<Vec<u8>>;
+}
+
+struct NativeDeviceSigner {
+    key: [u8; 32],
+    callback: Arc<dyn PlatformDeviceSigner>,
+}
+
+#[async_trait::async_trait]
+impl DeviceSigner for NativeDeviceSigner {
+    /// Supplies the public key registered for the device.
+    fn public_key(&self) -> [u8; 32] {
+        self.key
+    }
+
+    /// Invokes the foreign keystore callback on a blocking worker.
+    async fn sign(&self, input: &[u8]) -> mp_sdk_core::SdkResult<[u8; 64]> {
+        let callback = self.callback.clone();
+        let proof = input.to_vec();
+        let signature = tokio::task::spawn_blocking(move || callback.sign_device(proof))
+            .await
+            .map_err(|_| CoreError::Internal("native device signer stopped".into()))?
+            .map_err(|_| {
+                CoreError::AuthenticationError("native device signer rejected proof".into())
+            })?;
+        signature.try_into().map_err(|_| {
+            CoreError::AuthenticationError("invalid native device signature length".into())
+        })
+    }
+}
+
+/// Builds or reuses the native platform foundation.
+pub struct MpSdkBuilder {
+    foundation: tokio::sync::Mutex<HostFoundation>,
+    auth_issuer: Option<String>,
+    device_id: String,
+    platform: String,
+    signer: Arc<NativeDeviceSigner>,
+    virtual_file_prefix: Option<String>,
+    im: Option<(String, Zeroizing<[u8; 32]>)>,
+    runtime: InstanceRuntime,
+}
+
+enum HostFoundation {
+    Configured(CoreConfig),
+    Ready(Arc<MpSdk>),
+}
+
+impl MpSdkBuilder {
+    /// Validates port key lengths and retains device credentials in zeroizing storage.
+    pub fn new(config: MpConfig, signer: Arc<dyn PlatformDeviceSigner>) -> FfiResult<Self> {
+        let host_secret = Zeroizing::new(config.host_secret);
+        let im = config
+            .im
+            .map(|im| {
+                let bytes = Zeroizing::new(im.noise_private_key);
+                let key = bytes
+                    .as_slice()
+                    .try_into()
+                    .map_err(|_| SdkError::ConfigurationError)?;
+                Ok::<_, SdkError>((im.app_ref, Zeroizing::new(key)))
+            })
+            .transpose()?;
+        let key = config
+            .device_public_key
+            .try_into()
+            .map_err(|_| SdkError::ConfigurationError)?;
+        Ok(Self {
+            foundation: tokio::sync::Mutex::new(HostFoundation::Configured(CoreConfig {
+                host_key: config.host_key,
+                host_secret,
+                base_url: config.base_url,
+                storage_root: config.storage_root.into(),
+            })),
+            auth_issuer: config.auth_issuer,
+            device_id: config.device_id,
+            platform: config.platform,
+            signer: Arc::new(NativeDeviceSigner {
+                key,
+                callback: signer,
+            }),
+            virtual_file_prefix: config.virtual_file_prefix,
+            im,
+            runtime: InstanceRuntime::default(),
+        })
+    }
+
+    /// Initializes without contacting the platform and preserves core instance reuse.
+    pub async fn build(&self) -> FfiResult<Arc<MpSdk>> {
+        let mut foundation = self.foundation.lock().await;
+        let config = match &*foundation {
+            HostFoundation::Configured(config) => config,
+            HostFoundation::Ready(sdk) => {
+                if sdk.core.readiness().foundation != mp_sdk_core::readiness::FoundationState::Ready
+                {
+                    return Err(SdkError::AlreadyExists);
+                }
+                return Ok(sdk.clone());
+            }
+        };
+        let mut builder = CoreBuilder::new(CoreConfig {
+            host_key: config.host_key.clone(),
+            host_secret: config.host_secret.clone(),
+            base_url: config.base_url.clone(),
+            storage_root: config.storage_root.clone(),
+        })
+        .device(&self.device_id, &self.platform, self.signer.clone());
+        if let Some(issuer) = &self.auth_issuer {
+            builder = builder.auth_issuer(issuer);
+        }
+        if let Some(prefix) = &self.virtual_file_prefix {
+            builder = builder.virtual_file_prefix(prefix);
+        }
+        if let Some((app_ref, key)) = &self.im {
+            builder = builder.im_wire2(app_ref, **key);
+        }
+        let core = self.runtime.run_local(move || builder.build()).await??;
+        let sdk = Arc::new(MpSdk {
+            core,
+            runtime: self.runtime.clone(),
+        });
+        *foundation = HostFoundation::Ready(sdk.clone());
+        Ok(sdk)
+    }
+}
+
+/// Owns one native platform host instance.
+pub struct MpSdk {
+    core: Arc<CoreSdk>,
+    runtime: InstanceRuntime,
+}
+
+/// An admitted native application on the current host.
+pub struct AppSession {
+    core: CoreAppSession,
+}
+
+impl MpSdk {
+    /// Gets the launch plan after authenticating the host's device.
+    pub async fn prepare_launch(&self, app_id: String) -> FfiResult<LaunchPlan> {
+        let core = self.core.clone();
+        Ok(self
+            .runtime
+            .run_local(move || async move { core.prepare_launch(&app_id).await })
+            .await??)
+    }
+
+    /// Checks this host's ticket and application before opening the container.
+    pub fn verify_launch_ticket(&self, ticket: String, app_id: String) -> FfiResult<()> {
+        Ok(self.core.verify_launch_ticket(&ticket, &app_id)?)
+    }
+
+    /// Invalidates a closed application container's launch ticket.
+    pub fn close_launch_ticket(&self, ticket: String, app_id: String) -> FfiResult<()> {
+        Ok(self.core.close_launch_ticket(&ticket, &app_id)?)
+    }
+
+    /// Binds the approved launch to a device account.
+    pub async fn bind_app(
+        &self,
+        app_id: String,
+        options: BindOptions,
+    ) -> FfiResult<Arc<AppSession>> {
+        let core = self.core.clone();
+        let core = self
+            .runtime
+            .run_local(move || async move {
+                let ticket = Zeroizing::new(options.launch_ticket);
+                let host_token = options.host_user_token.map(Zeroizing::new);
+                core.bind_app(
+                    &app_id,
+                    CoreBindOptions {
+                        launch_ticket: &ticket,
+                        host_user_token: host_token.as_ref().map(|token| token.as_str()),
+                    },
+                )
+                .await
+            })
+            .await??;
+        Ok(Arc::new(AppSession { core }))
+    }
+
+    /// Ends an application binding and optionally clears its local data.
+    pub async fn unbind_app(&self, app_id: String, keep_data: bool) -> FfiResult<()> {
+        let core = self.core.clone();
+        Ok(self
+            .runtime
+            .run_local(move || async move { core.unbind_app(&app_id, keep_data).await })
+            .await??)
+    }
+
+    /// Revokes the current host account and its bound applications.
+    pub async fn on_host_logout(&self) -> FfiResult<()> {
+        let core = self.core.clone();
+        Ok(self
+            .runtime
+            .run_local(move || async move { core.on_host_logout().await })
+            .await??)
+    }
+
+    /// Serializes the platform host's readiness axes.
+    pub fn readiness_json(&self) -> FfiResult<String> {
+        serde_json::to_string(&self.core.readiness()).map_err(|_| SdkError::SerializationError)
+    }
+
+    /// Dispatches one JSON event for the exact approved container.
+    pub async fn bridge_invoke(
+        &self,
+        module: String,
+        event: String,
+        data_json: String,
+        platform_app_id: Option<String>,
+    ) -> FfiResult<String> {
+        self.core
+            .bridge_invoke(&module, &event, &data_json, platform_app_id.as_deref())
+            .map(|reply| reply.to_string())
+            .map_err(|error| bridge_failure(error, qualified_bridge_event(&event)))
+    }
+
+    /// Sends authorized bridge events to an off-thread native callback.
+    pub fn bridge_subscribe(
+        &self,
+        module: String,
+        ticket: String,
+        listener: Arc<dyn EventListener>,
+        platform_app_id: Option<String>,
+    ) -> FfiResult<Arc<Subscription>> {
+        let mut stream = self
+            .core
+            .bridge_subscribe(&module, &ticket, platform_app_id.as_deref())
+            .map_err(|error| bridge_failure(error, qualified_bridge_subscription(&module)))?;
+        let cancel = Box::new(stream.cancellation());
+        self.core.runtime().spawn(async move {
+            while let Some(event) = stream.next().await {
+                let Ok(json) = serde_json::to_string(&event) else {
+                    break;
+                };
+                let listener = listener.clone();
+                if tokio::task::spawn_blocking(move || listener.on_event(json))
+                    .await
+                    .is_err()
+                {
+                    tracing::debug!("native host bridge callback failed");
+                    break;
+                }
+            }
+        });
+        Ok(Arc::new(Subscription { cancel }))
+    }
+
+    /// Stops the platform SDK instance and releases its active work.
+    pub async fn shutdown(&self) -> FfiResult<()> {
+        let core = self.core.clone();
+        Ok(self
+            .runtime
+            .run_local(move || async move { core.shutdown().await })
+            .await??)
+    }
+}
+
+impl AppSession {
+    /// Returns the canonical application ID.
+    pub fn app_id(&self) -> String {
+        self.core.namespace().app_id().to_owned()
+    }
+
+    /// Reads the account reference while the application remains bound.
+    pub fn user_ref(&self) -> FfiResult<String> {
+        Ok(self.core.user_ref()?)
+    }
+}
+
+/// Native callback for an authorized platform bridge subscription.
+pub trait EventListener: Send + Sync {
+    /// Receives one JSON event on an SDK worker.
+    fn on_event(&self, event_json: String);
+}
+
+/// Releases the logical bridge watches when cancelled or dropped.
+pub struct Subscription {
+    cancel: Box<dyn Fn() + Send + Sync>,
+}
+
+impl Subscription {
+    /// Ends this subscription from any thread.
+    pub fn cancel(&self) {
+        (self.cancel)();
+    }
+}
+
+impl Drop for Subscription {
+    /// Cancels pending delivery when the foreign owner releases the subscription.
+    fn drop(&mut self) {
+        self.cancel();
+    }
+}
+
+/// Preserves the bridge failure's structured detail through the existing native error mapping.
+fn bridge_failure(error: BridgeError, event: &'static str) -> SdkError {
+    CoreError::Api {
+        code: error.error_code(),
+        message: error.to_failure_body(event).to_string(),
+    }
+    .into()
+}

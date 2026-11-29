@@ -41,6 +41,17 @@ sdk/
 
 ### 2.1 新增 UDL（节选）
 
+原生 `mp-sdk-ffi` 的 `host` feature 提供平台 `MpSdkBuilder`、`MpSdk` 和 `AppSession`。宿主提供设备 Ed25519 公钥与 `PlatformDeviceSigner`，独立 Noise 密钥通过可选的 `MpWire2Config` 传入。`build` 复用 Rust Foundation 的实例注册表，设备登记从 `prepareLaunch` 开始。原生桥接回调在 SDK 工作线程运行，可取消 `Subscription`，或随票据关闭结束。
+
+```swift
+let builder = try MpSdkBuilder(config: config, signer: deviceSigner)
+let sdk = try await builder.build()
+let plan = try await sdk.prepareLaunch(appId: appId)
+if let ticket = plan.ticket {
+    try sdk.verifyLaunchTicket(ticket: ticket, appId: appId)
+}
+```
+
 ```webidl
 dictionary MpConfig {
   string host_key; string host_secret; string base_url; string? auth_issuer; string locale; u64 store_limit_bytes;

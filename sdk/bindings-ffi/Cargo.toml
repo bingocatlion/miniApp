@@ -26,6 +26,8 @@ default = ["native-tls", "im", "animation"]
 
 # Messaging client (core `im`); the UDL `@feature(im)` sections and src/messaging/* need it.
 im = ["mp-sdk-core/im", "dep:im-protocol"]
+# Platform application admission and its host device port.
+host = ["mp-sdk-core/updates"]
 # Animation player (core `animation`); UDL `@feature(animation)` section and src/animation.rs.
 animation = ["mp-sdk-core/animation"]
 
@@ -89,6 +91,7 @@ sha2 = { version = "0.10" }
 
 # Memory management
 zeroize = { version = "1.0", features = ["derive"] }
+tempfile = { workspace = true }
 
 # Platform-specific dependencies
 [target.'cfg(target_os = "android")'.dependencies]
@@ -101,5 +104,4 @@ uniffi = { version = "0.28", features = ["tokio", "bindgen", "build"] }
 chrono = { version = "0.4", features = ["serde"] }
 
 [dev-dependencies]
-tempfile = { workspace = true }
 proptest = { version = "1.4" }

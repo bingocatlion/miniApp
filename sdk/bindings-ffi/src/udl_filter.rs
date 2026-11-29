@@ -19,7 +19,7 @@
 use std::collections::BTreeSet;
 
 /// Features whose sections `build.rs` filters (each maps to `CARGO_FEATURE_<NAME>`).
-pub const FILTERED_FEATURES: [&str; 3] = ["im", "p2p", "animation"];
+pub const FILTERED_FEATURES: [&str; 4] = ["im", "host", "p2p", "animation"];
 
 /// Returns the feature name when `trimmed` is `// @feature(<name>) <kind>`.
 fn parse_marker<'a>(trimmed: &'a str, kind: &str) -> Option<&'a str> {
@@ -157,6 +157,31 @@ mod tests {
         assert!(filtered
             .lines()
             .all(|line| !line.trim().starts_with("// @feature(")));
+    }
+
+    /// Ensures the platform host is present in the requested binding configurations.
+    #[test]
+    fn real_udl_filters_the_native_host_facade() {
+        let only_im = filter_udl(include_str!("api.udl"), &set(&["im"])).unwrap();
+        let with_host = filter_udl(include_str!("api.udl"), &set(&["im", "host"])).unwrap();
+        for name in [
+            "interface MpSdkBuilder",
+            "interface MpSdk",
+            "interface AppSession",
+            "prepare_launch(",
+            "verify_launch_ticket(",
+            "bridge_invoke(",
+            "bridge_subscribe(",
+        ] {
+            assert!(
+                !only_im.contains(name),
+                "{name} leaked into the legacy binding"
+            );
+            assert!(
+                with_host.contains(name),
+                "{name} missing from the native host"
+            );
+        }
     }
 
     #[test]

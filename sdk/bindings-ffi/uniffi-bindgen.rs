@@ -5,7 +5,7 @@ use uniffi::{
     generate_bindings_library_mode, CargoMetadataConfigSupplier, KotlinBindingGenerator,
     SwiftBindingGenerator,
 };
-use uniffi_bindgen::generate_bindings;
+use uniffi_bindgen::{generate_bindings, guess_crate_root};
 
 fn main() {
     if let Err(err) = run() {
@@ -82,11 +82,6 @@ fn run() -> Result<()> {
 
     let out_dir = Utf8PathBuf::from(out_dir);
 
-    let metadata = MetadataCommand::new()
-        .exec()
-        .context("error running cargo metadata")?;
-    let config_supplier = CargoMetadataConfigSupplier::from(metadata);
-
     if let Some(udl_file) = udl_file {
         let udl_file = Utf8PathBuf::from(udl_file);
         // The feature-filtered UDL lives in OUT_DIR (build.rs), away from this crate's uniffi.toml: default the
@@ -95,11 +90,21 @@ fn run() -> Result<()> {
             Utf8PathBuf::from(config_file.unwrap_or_else(|| {
                 concat!(env!("CARGO_MANIFEST_DIR"), "/uniffi.toml").to_string()
             }));
+        let staged = if guess_crate_root(&udl_file).is_err() {
+            Some(stage_external_udl(&udl_file)?)
+        } else {
+            None
+        };
+        let udl = staged.as_ref().map(|(_, path)| path).unwrap_or(&udl_file);
         for language in languages {
-            generate_udl_bindings(&udl_file, &config_file, &out_dir, language.as_str())?;
+            generate_udl_bindings(udl, &config_file, &out_dir, language.as_str())?;
         }
     } else {
         let library_path = Utf8PathBuf::from(library_path.context("--library is required")?);
+        let metadata = MetadataCommand::new()
+            .exec()
+            .context("error running cargo metadata")?;
+        let config_supplier = CargoMetadataConfigSupplier::from(metadata);
         for language in languages {
             generate_library_bindings(
                 &library_path,
@@ -111,6 +116,21 @@ fn run() -> Result<()> {
     }
 
     Ok(())
+}
+
+/// Gives UniFFI's UDL parser the crate layout it expects for files from Cargo OUT_DIR.
+fn stage_external_udl(udl: &Utf8Path) -> Result<(tempfile::TempDir, Utf8PathBuf)> {
+    let temporary = tempfile::tempdir().context("create temporary UDL crate")?;
+    let root = Utf8Path::from_path(temporary.path()).context("temporary UDL path is not UTF-8")?;
+    let source = root.join("src");
+    std::fs::create_dir(&source)?;
+    std::fs::write(
+        root.join("Cargo.toml"),
+        "[package]\nname = \"mp-sdk-ffi\"\nversion = \"0.0.0\"\n",
+    )?;
+    let path = source.join(udl.file_name().context("UDL source requires a filename")?);
+    std::fs::copy(udl, &path).context("stage filtered UDL for foreign bindings")?;
+    Ok((temporary, path))
 }
 
 fn generate_udl_bindings(
