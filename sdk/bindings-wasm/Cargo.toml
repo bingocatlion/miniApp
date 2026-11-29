@@ -19,7 +19,8 @@ default = ["indexeddb", "js", "single-threaded", "client-storage-indexeddb", "im
 # Platform host facade and launch/bridge APIs, also usable without IM.
 host = ["mp-sdk-core/updates", "mp-sdk-core/request", "indexeddb", "dep:send_wrapper"]
 # Messaging client (core `im`): src/messaging.rs, src/messaging_impl/* and the IM SdkClient.
-im = ["mp-sdk-core/im", "dep:im-protocol", "dep:prost-reflect", "dep:send_wrapper"]
+# Legacy MessagingClient includes group and channel operations.
+im = ["mp-sdk-core/im-group", "dep:im-protocol", "dep:prost-reflect", "dep:send_wrapper"]
 # Animation player (core `animation`): src/animation.rs.
 animation = ["mp-sdk-core/animation"]
 indexeddb = ["mp-sdk-core/indexeddb"]

@@ -15,7 +15,7 @@ use std::sync::{
     atomic::{AtomicI64, Ordering},
     Arc,
 };
-#[cfg(test)]
+#[cfg(all(test, feature = "im-group"))]
 use std::sync::Mutex;
 use async_trait::async_trait;
 use base64::{
@@ -25,63 +25,41 @@ use base64::{
     Engine as _,
 };
 use im_protocol::protocol::{
-    self, account_tmp_password, bot_command, bot_command_scope, data_json,
-    emoji_list, encrypted_file, input_check_password_srp, input_document, input_folder_peer,
-    input_media, input_single_media, input_sticker_set, input_stickered_media,
-    messages_all_stickers, messages_archived_stickers, messages_emoji_groups,
-    messages_faved_stickers, messages_featured_stickers, messages_found_sticker_sets,
-    messages_peer_dialogs, messages_peer_settings, messages_reactions, messages_recent_stickers,
-    messages_saved_dialogs, messages_saved_gifs, messages_sticker_set, reaction,
-    send_message_action, sticker_pack, AccountConfirmPasswordEmailRequest,
+    self, account_tmp_password, bot_command, bot_command_scope, data_json, emoji_list,
+    encrypted_file, input_check_password_srp, input_document, input_folder_peer,
+    input_single_media, input_sticker_set, input_stickered_media, messages_all_stickers,
+    messages_archived_stickers, messages_emoji_groups, messages_faved_stickers,
+    messages_featured_stickers, messages_found_sticker_sets, messages_peer_dialogs,
+    messages_peer_settings, messages_reactions, messages_recent_stickers, messages_saved_dialogs,
+    messages_saved_gifs, messages_sticker_set, sticker_pack, AccountConfirmPasswordEmailRequest,
     AccountConfirmPasswordEmailResponse, AccountGetTmpPasswordRequest,
     AccountGetTmpPasswordResponse, AccountResendPasswordEmailRequest,
-    AccountResendPasswordEmailResponse, AccountTmpPasswordCtor, ApiMethodId,
-    BotCommand, BotCommandCtor, BotCommandScope, BotCommandScopeDefaultCtor,
-    BotsGetBotCommandsRequest, BotsGetBotCommandsResponse, BotsSendCustomRequestRequest,
-    BotsSendCustomRequestResponse, ChannelsDeleteChannelRequest, ChannelsDeleteMessagesRequest,
-    ChannelsEditAdminRequest, ChannelsEditBannedRequest, ChannelsEditTitleRequest,
-    ChannelsInviteToChannelRequest, ChannelsJoinChannelRequest, ChannelsLeaveChannelRequest,
-    ChannelsReportAntiSpamFalsePositiveRequest, ChannelsReportAntiSpamFalsePositiveResponse,
-    ChannelsReportSpamRequest, ChannelsReportSpamResponse, ChannelsSetStickersRequest,
-    ChannelsToggleForumRequest, ChannelsToggleJoinRequestRequest, ChannelsToggleSlowModeRequest,
-    ChatAdminRights as UkChatAdminRights, ChatAdminRightsCtor,
-    ChatBannedRights as UkChatBannedRights, ChatBannedRightsCtor, DataJson, DataJsonCtor,
-    FeedContentKindValue, FeedSourceRef, InputChannel, InputChannelCtor, InputChatlist,
+    AccountResendPasswordEmailResponse, AccountTmpPasswordCtor, ApiMethodId, BotCommand,
+    BotCommandCtor, BotCommandScope, BotCommandScopeDefaultCtor, BotsGetBotCommandsRequest,
+    BotsGetBotCommandsResponse, BotsSendCustomRequestRequest, BotsSendCustomRequestResponse,
+    DataJson, DataJsonCtor, FeedContentKindValue, InputChannel, InputChannelCtor, InputChatlist,
     InputChatlistDialogFilterCtor, InputCheckPasswordEmptyCtor, InputCheckPasswordSrp,
     InputDialogPeer, InputDialogPeerCtor, InputDocument, InputDocumentCtor, InputEncryptedChat,
     InputEncryptedChatCtor, InputEncryptedFile, InputEncryptedFileUploadedCtor, InputFolderPeer,
-    InputFolderPeerCtor, InputMedia, InputMediaFeedCtor, InputPeer, InputPeerChannelCtor,
-    InputPeerChatCtor, InputPeerUserCtor, InputSingleMedia, InputStickerSet,
-    InputStickerSetShortNameCtor, InputStickeredMedia, InputStickeredMediaDocumentCtor, InputUser,
-    InputUserCtor, MatchmakingActionRequest as UkMatchmakingActionRequest,
-    MatchmakingActionResponse as UkMatchmakingActionResponse,
-    MatchmakingCardSettings as UkMatchmakingCardSettings,
-    MatchmakingCreateRequest as UkMatchmakingCreateRequest,
+    InputFolderPeerCtor, InputPeer, InputPeerChannelCtor, InputPeerChatCtor, InputPeerUserCtor,
+    InputSingleMedia, InputStickerSet, InputStickerSetShortNameCtor, InputStickeredMedia,
+    InputStickeredMediaDocumentCtor, MatchmakingActionResponse as UkMatchmakingActionResponse,
     MatchmakingCreateResponse as UkMatchmakingCreateResponse,
-    MatchmakingGetRequest as UkMatchmakingGetRequest,
     MatchmakingGetResponse as UkMatchmakingGetResponse,
-    MatchmakingSearchRequest as UkMatchmakingSearchRequest,
-    MatchmakingSearchResponse as UkMatchmakingSearchResponse,
-    MatchmakingSortValue as UkMatchmakingSortValue,
-    MatchmakingStatusValue as UkMatchmakingStatusValue, MessagesAddChatUserRequest,
-    MessagesClearAllDraftsRequest, MessagesClearRecentReactionsRequest,
-    MessagesClearRecentStickersRequest, MessagesCreateForumTopicRequest, MessagesDeleteChatRequest,
-    MessagesDeleteChatUserRequest, MessagesDeleteMessagesRequest,
-    MessagesDeleteTopicHistoryRequest, MessagesEditChatAboutRequest, MessagesEditChatAdminRequest,
-    MessagesEditChatTitleRequest, MessagesEditForumTopicRequest, MessagesEditMessageRequest,
-    MessagesForwardMessagesRequest, MessagesGetAllStickersRequest, MessagesGetAllStickersResponse,
+    MatchmakingSearchResponse as UkMatchmakingSearchResponse, MessagesClearAllDraftsRequest,
+    MessagesClearRecentReactionsRequest, MessagesClearRecentStickersRequest,
+    MessagesGetAllStickersRequest, MessagesGetAllStickersResponse,
     MessagesGetArchivedStickersRequest, MessagesGetArchivedStickersResponse,
     MessagesGetAttachedStickersRequest, MessagesGetAttachedStickersResponse,
     MessagesGetChatsRequest, MessagesGetCustomEmojiDocumentsRequest,
     MessagesGetCustomEmojiDocumentsResponse, MessagesGetDefaultTagReactionsRequest,
-    MessagesGetDiscussionMessageRequest, MessagesGetDiscussionMessageResponse,
-    MessagesGetEmojiGroupsRequest, MessagesGetEmojiStatusGroupsRequest,
-    MessagesGetEmojiStickersRequest, MessagesGetEmojiStickersResponse,
-    MessagesGetFavedStickersRequest, MessagesGetFavedStickersResponse,
-    MessagesGetFeaturedEmojiStickersRequest, MessagesGetFeaturedStickersRequest,
-    MessagesGetFeaturedStickersResponse, MessagesGetForumTopicsByIdRequest,
-    MessagesGetForumTopicsRequest, MessagesGetFullChatRequest, MessagesGetMaskStickersRequest,
-    MessagesGetMaskStickersResponse, MessagesGetMessagesRequest, MessagesGetMessagesViewsRequest,
+    MessagesGetDiscussionMessageRequest, MessagesGetEmojiGroupsRequest,
+    MessagesGetEmojiStatusGroupsRequest, MessagesGetEmojiStickersRequest,
+    MessagesGetEmojiStickersResponse, MessagesGetFavedStickersRequest,
+    MessagesGetFavedStickersResponse, MessagesGetFeaturedEmojiStickersRequest,
+    MessagesGetFeaturedStickersRequest, MessagesGetFeaturedStickersResponse,
+    MessagesGetFullChatRequest, MessagesGetMaskStickersRequest, MessagesGetMaskStickersResponse,
+    MessagesGetMessagesRequest, MessagesGetMessagesViewsRequest,
     MessagesGetOldFeaturedStickersRequest, MessagesGetPeerDialogsRequest,
     MessagesGetPeerDialogsResponse, MessagesGetPeerSettingsRequest,
     MessagesGetPeerSettingsResponse, MessagesGetPinnedSavedDialogsRequest,
@@ -93,28 +71,21 @@ use im_protocol::protocol::{
     MessagesGetStickerSetResponse, MessagesGetTopReactionsRequest,
     MessagesGetUnreadMentionsRequest, MessagesGetUnreadMentionsResponse,
     MessagesMarkDialogUnreadRequest, MessagesMarkDialogUnreadResponse,
-    MessagesReadDiscussionRequest, MessagesReadDiscussionResponse,
-    MessagesReadFeaturedStickersRequest, MessagesReadHistoryRequest, MessagesReadMentionsRequest,
-    MessagesReadMentionsResponse, MessagesReadMessageContentsRequest,
-    MessagesReceivedMessagesRequest, MessagesReorderPinnedSavedDialogsRequest,
-    MessagesSaveRecentStickerRequest, MessagesSearchStickerSetsRequest,
-    MessagesSearchStickerSetsResponse, MessagesSendMediaRequest, MessagesSendMessageRequest,
-    MessagesSendMultiMediaRequest, MessagesSendReactionRequest, MessagesSetTypingRequest,
-    MessagesToggleSavedDialogPinRequest, MessagesUpdatePinnedForumTopicRequest,
-    MessagesUpdatePinnedMessageRequest, MessagesUploadEncryptedFileRequest,
-    MessagesUploadEncryptedFileResponse, Reaction, ReactionEmojiCtor, SendMessageAction,
-    SendMessageCancelActionCtor, SendMessageTypingActionCtor,
+    MessagesReadDiscussionRequest, MessagesReadFeaturedStickersRequest,
+    MessagesReadMentionsRequest, MessagesReadMentionsResponse,
+    MessagesReorderPinnedSavedDialogsRequest, MessagesSaveRecentStickerRequest,
+    MessagesSearchStickerSetsRequest, MessagesSearchStickerSetsResponse,
+    MessagesSendMultiMediaRequest, MessagesToggleSavedDialogPinRequest,
+    MessagesUploadEncryptedFileRequest, MessagesUploadEncryptedFileResponse, Reaction,
 };
 use prost::Message;
 use serde::{Deserialize, Serialize};
-use tracing::{debug, info, warn};
+use tracing::info;
 
 use crate::errors::{Result, SdkError};
 use crate::im::adapter::ProtocolClientRuntime;
 
 const UK_METHOD_MESSAGES_SENDMESSAGE: i32 = ApiMethodId::ApiMessagesSendmessage as i32;
-const UK_METHOD_MESSAGES_SENDMEDIA: i32 = ApiMethodId::ApiMessagesSendmedia as i32;
-const UK_METHOD_MESSAGES_FORWARDMESSAGES: i32 = ApiMethodId::ApiMessagesForwardmessages as i32;
 const API_METHOD_MESSAGES_GETMESSAGES: i32 = ApiMethodId::ApiMessagesGetmessages as i32;
 const API_METHOD_MESSAGES_GETMESSAGESVIEWS: i32 = ApiMethodId::ApiMessagesGetmessagesviews as i32;
 const API_METHOD_MESSAGES_GETCHATS: i32 = ApiMethodId::ApiMessagesGetchats as i32;
@@ -439,46 +410,7 @@ const API_METHOD_MESSAGES_READDISCUSSION: i32 = ApiMethodId::ApiMessagesReaddisc
 const API_METHOD_MESSAGES_SENDMULTIMEDIA: i32 = ApiMethodId::ApiMessagesSendmultimedia as i32;
 const API_METHOD_MESSAGES_GETFULLCHAT: i32 = ApiMethodId::ApiMessagesGetfullchat as i32;
 const API_METHOD_MESSAGES_SETTYPING: i32 = ApiMethodId::ApiMessagesSettyping as i32;
-const UK_METHOD_MESSAGES_EDITCHATTITLE: i32 = ApiMethodId::ApiMessagesEditchattitle as i32;
-const UK_METHOD_MESSAGES_EDITCHATABOUT: i32 = ApiMethodId::ApiMessagesEditchatabout as i32;
-const UK_METHOD_MESSAGES_ADDCHATUSER: i32 = ApiMethodId::ApiMessagesAddchatuser as i32;
-const UK_METHOD_MESSAGES_DELETECHATUSER: i32 = ApiMethodId::ApiMessagesDeletechatuser as i32;
-const UK_METHOD_MESSAGES_EDITCHATADMIN: i32 = ApiMethodId::ApiMessagesEditchatadmin as i32;
-const UK_METHOD_MESSAGES_DELETECHAT: i32 = ApiMethodId::ApiMessagesDeletechat as i32;
-const UK_METHOD_MESSAGES_EDITMESSAGE: i32 = ApiMethodId::ApiMessagesEditmessage as i32;
-const UK_METHOD_MESSAGES_DELETEMESSAGES: i32 = ApiMethodId::ApiMessagesDeletemessages as i32;
-const UK_METHOD_MESSAGES_UPDATEPINNEDMESSAGE: i32 =
-    ApiMethodId::ApiMessagesUpdatepinnedmessage as i32;
-const UK_METHOD_MESSAGES_UPDATEPINNEDFORUMTOPIC: i32 =
-    ApiMethodId::ApiMessagesUpdatepinnedforumtopic as i32;
-const UK_METHOD_MESSAGES_GETFORUMTOPICS: i32 = ApiMethodId::ApiMessagesGetforumtopics as i32;
-const UK_METHOD_MESSAGES_GETFORUMTOPICSBYID: i32 =
-    ApiMethodId::ApiMessagesGetforumtopicsbyid as i32;
-const UK_METHOD_MESSAGES_EDITFORUMTOPIC: i32 = ApiMethodId::ApiMessagesEditforumtopic as i32;
-const UK_METHOD_MESSAGES_CREATEFORUMTOPIC: i32 = ApiMethodId::ApiMessagesCreateforumtopic as i32;
-const UK_METHOD_MESSAGES_DELETETOPICHISTORY: i32 =
-    ApiMethodId::ApiMessagesDeletetopichistory as i32;
-const UK_METHOD_MESSAGES_READHISTORY: i32 = ApiMethodId::ApiMessagesReadhistory as i32;
-const UK_METHOD_MESSAGES_RECEIVEDMESSAGES: i32 = ApiMethodId::ApiMessagesReceivedmessages as i32;
-const UK_METHOD_MESSAGES_READMESSAGECONTENTS: i32 =
-    ApiMethodId::ApiMessagesReadmessagecontents as i32;
-const UK_METHOD_MESSAGES_SENDREACTION: i32 = ApiMethodId::ApiMessagesSendreaction as i32;
 
-const UK_METHOD_CHANNELS_JOINCHANNEL: i32 = ApiMethodId::ApiChannelsJoinchannel as i32;
-const UK_METHOD_CHANNELS_READHISTORY: i32 = ApiMethodId::ApiChannelsReadhistory as i32;
-const UK_METHOD_CHANNELS_READMESSAGECONTENTS: i32 =
-    ApiMethodId::ApiChannelsReadmessagecontents as i32;
-const UK_METHOD_CHANNELS_LEAVECHANNEL: i32 = ApiMethodId::ApiChannelsLeavechannel as i32;
-const UK_METHOD_CHANNELS_EDITTITLE: i32 = ApiMethodId::ApiChannelsEdittitle as i32;
-const UK_METHOD_CHANNELS_INVITETOCHANNEL: i32 = ApiMethodId::ApiChannelsInvitetochannel as i32;
-const UK_METHOD_CHANNELS_EDITADMIN: i32 = ApiMethodId::ApiChannelsEditadmin as i32;
-const UK_METHOD_CHANNELS_EDITBANNED: i32 = ApiMethodId::ApiChannelsEditbanned as i32;
-const UK_METHOD_CHANNELS_TOGGLESLOWMODE: i32 = ApiMethodId::ApiChannelsToggleslowmode as i32;
-const UK_METHOD_CHANNELS_TOGGLEJOINREQUEST: i32 = ApiMethodId::ApiChannelsTogglejoinrequest as i32;
-const UK_METHOD_CHANNELS_TOGGLEFORUM: i32 = ApiMethodId::ApiChannelsToggleforum as i32;
-const UK_METHOD_CHANNELS_DELETECHANNEL: i32 = ApiMethodId::ApiChannelsDeletechannel as i32;
-const UK_METHOD_CHANNELS_DELETEMESSAGES: i32 = ApiMethodId::ApiChannelsDeletemessages as i32;
-const UK_METHOD_CHANNELS_SETSTICKERS: i32 = ApiMethodId::ApiChannelsSetstickers as i32;
 const UK_METHOD_CHANNELS_CREATECHANNEL: i32 = ApiMethodId::ApiChannelsCreatechannel as i32;
 const UK_METHOD_CHANNELS_GETCHANNELS: i32 = ApiMethodId::ApiChannelsGetchannels as i32;
 const UK_METHOD_CHANNELS_GETFULLCHANNEL: i32 = ApiMethodId::ApiChannelsGetfullchannel as i32;
@@ -538,9 +470,6 @@ const UK_METHOD_CHANNELS_GETADMINLOG: i32 = ApiMethodId::ApiChannelsGetadminlog 
 const UK_METHOD_CHANNELS_SETDISCUSSIONGROUP: i32 =
     ApiMethodId::ApiChannelsSetdiscussiongroup as i32;
 const UK_METHOD_CHANNELS_TOGGLEANTISPAM: i32 = ApiMethodId::ApiChannelsToggleantispam as i32;
-const UK_METHOD_CHANNELS_REPORTSPAM: i32 = ApiMethodId::ApiChannelsReportspam as i32;
-const UK_METHOD_CHANNELS_REPORTANTISPAMFALSEPOSITIVE: i32 =
-    ApiMethodId::ApiChannelsReportantispamfalsepositive as i32;
 const API_METHOD_CHAT_CREATE: i32 = ApiMethodId::ApiChatCreate as i32;
 #[allow(dead_code)]
 const API_METHOD_CHAT_GET_LIST: i32 = ApiMethodId::ApiChatGetList as i32;
@@ -817,13 +746,6 @@ const API_METHOD_E2EE_GET_KEY_BUNDLE: i32 = ApiMethodId::ApiE2eeGetkeybundle as 
 const API_METHOD_E2EE_GET_PREKEY_COUNT: i32 = ApiMethodId::ApiE2eeGetprekeycount as i32;
 const API_METHOD_E2EE_GET_DEVICES: i32 = ApiMethodId::ApiE2eeGetdevices as i32;
 
-const API_METHOD_MATCHMAKING_CREATE: i32 = ApiMethodId::ApiMatchmakingCreate as i32;
-const API_METHOD_MATCHMAKING_JOIN: i32 = ApiMethodId::ApiMatchmakingJoin as i32;
-const API_METHOD_MATCHMAKING_LEAVE: i32 = ApiMethodId::ApiMatchmakingLeave as i32;
-const API_METHOD_MATCHMAKING_FINISH: i32 = ApiMethodId::ApiMatchmakingFinish as i32;
-const API_METHOD_MATCHMAKING_CANCEL: i32 = ApiMethodId::ApiMatchmakingCancel as i32;
-const API_METHOD_MATCHMAKING_GET: i32 = ApiMethodId::ApiMatchmakingGet as i32;
-const API_METHOD_MATCHMAKING_SEARCH: i32 = ApiMethodId::ApiMatchmakingSearch as i32;
 
 static NEXT_LOCAL_REQUEST_ID: AtomicI64 = AtomicI64::new(1);
 static NEXT_RANDOM_ID: AtomicI64 = AtomicI64::new(1);
@@ -1005,32 +927,7 @@ fn next_random_id() -> i64 {
     NEXT_RANDOM_ID.fetch_add(1, Ordering::SeqCst)
 }
 
-fn build_emoji_reactions(emojis: &[&str]) -> Result<Vec<Reaction>> {
-    let mut reactions = Vec::with_capacity(emojis.len());
-    for emoji in emojis {
-        let normalized = emoji.trim();
-        if normalized.is_empty() {
-            return Err(SdkError::InternalError(
-                "reaction emoji cannot be empty".into(),
-            ));
-        }
-        reactions.push(Reaction {
-            kind: Some(reaction::Kind::ReactionEmoji(ReactionEmojiCtor {
-                emoticon: normalized.to_string(),
-            })),
-        });
-    }
-    Ok(reactions)
-}
 
-fn build_typing_action(is_typing: bool) -> SendMessageAction {
-    let kind = if is_typing {
-        send_message_action::Kind::SendMessageTypingAction(SendMessageTypingActionCtor {})
-    } else {
-        send_message_action::Kind::SendMessageCancelAction(SendMessageCancelActionCtor {})
-    };
-    SendMessageAction { kind: Some(kind) }
-}
 
 fn normalized_peer_app_id(app_id: i64) -> Option<i64> {
     if app_id == 0 {
@@ -1184,15 +1081,6 @@ fn input_channel(channel_id: i64, access_hash: i64) -> InputChannel {
     }
 }
 
-fn input_user(user_id: i64) -> InputUser {
-    InputUser {
-        kind: Some(protocol::input_user::Kind::InputUser(InputUserCtor {
-            user_id,
-            access_hash: 0,
-            app_id: None,
-        })),
-    }
-}
 
 fn input_check_password_empty() -> InputCheckPasswordSrp {
     InputCheckPasswordSrp {
@@ -2958,61 +2846,7 @@ fn extract_uploaded_encrypted_file_id(
     Ok(id)
 }
 
-fn to_uk_admin_rights(rights: ChatAdminRights) -> UkChatAdminRights {
-    UkChatAdminRights {
-        kind: Some(protocol::chat_admin_rights::Kind::ChatAdminRights(
-            ChatAdminRightsCtor {
-                change_info: rights.change_info.then_some(true),
-                post_messages: rights.post_messages.then_some(true),
-                edit_messages: rights.edit_messages.then_some(true),
-                delete_messages: rights.delete_messages.then_some(true),
-                ban_users: rights.ban_users.then_some(true),
-                invite_users: rights.invite_users.then_some(true),
-                pin_messages: rights.pin_messages.then_some(true),
-                add_admins: rights.add_admins.then_some(true),
-                anonymous: None,
-                manage_call: None,
-                other: None,
-                manage_topics: rights.manage_topics.then_some(true),
-                post_stories: None,
-                edit_stories: None,
-                delete_stories: None,
-                manage_direct_messages: None,
-            },
-        )),
-    }
-}
 
-fn to_uk_banned_rights(banned: bool) -> UkChatBannedRights {
-    let restricted = banned.then_some(true);
-    UkChatBannedRights {
-        kind: Some(protocol::chat_banned_rights::Kind::ChatBannedRights(
-            ChatBannedRightsCtor {
-                view_messages: restricted,
-                send_messages: restricted,
-                send_media: restricted,
-                send_stickers: restricted,
-                send_gifs: restricted,
-                send_games: restricted,
-                send_inline: restricted,
-                embed_links: restricted,
-                send_polls: restricted,
-                change_info: restricted,
-                invite_users: restricted,
-                pin_messages: restricted,
-                manage_topics: restricted,
-                send_photos: restricted,
-                send_videos: restricted,
-                send_roundvideos: restricted,
-                send_audios: restricted,
-                send_voices: restricted,
-                send_docs: restricted,
-                send_plain: restricted,
-                until_date: 0,
-            },
-        )),
-    }
-}
 
 // ============================================================================
 // Peer 类型
@@ -3049,6 +2883,7 @@ pub struct FeedMediaPublishOptions {
     pub source_message_id: Option<i64>,
 }
 
+#[cfg(feature = "im-group")]
 impl FeedMediaPublishOptions {
     fn normalize(self) -> Result<Self> {
         let feed_id = self.feed_id.trim().to_string();
@@ -3166,42 +3001,8 @@ pub type MatchmakingActionResponse = UkMatchmakingActionResponse;
 pub type MatchmakingGetResponse = UkMatchmakingGetResponse;
 pub type MatchmakingSearchResponse = UkMatchmakingSearchResponse;
 
-fn to_proto_matchmaking_status(status: MatchmakingStatusFilter) -> i32 {
-    match status {
-        MatchmakingStatusFilter::Waiting => {
-            UkMatchmakingStatusValue::MatchmakingStatusWaiting as i32
-        }
-        MatchmakingStatusFilter::InProgress => {
-            UkMatchmakingStatusValue::MatchmakingStatusInProgress as i32
-        }
-        MatchmakingStatusFilter::Finished => {
-            UkMatchmakingStatusValue::MatchmakingStatusFinished as i32
-        }
-        MatchmakingStatusFilter::Cancelled => {
-            UkMatchmakingStatusValue::MatchmakingStatusCancelled as i32
-        }
-    }
-}
 
-fn to_proto_matchmaking_sort(sort: MatchmakingSortOption) -> i32 {
-    match sort {
-        MatchmakingSortOption::Recent => UkMatchmakingSortValue::MatchmakingSortRecent as i32,
-        MatchmakingSortOption::StartTime => UkMatchmakingSortValue::MatchmakingSortStartTime as i32,
-        MatchmakingSortOption::OpenSeats => UkMatchmakingSortValue::MatchmakingSortOpenSeats as i32,
-        MatchmakingSortOption::Recommended => {
-            UkMatchmakingSortValue::MatchmakingSortRecommended as i32
-        }
-    }
-}
 
-fn normalize_preferred_creator_ids(values: Vec<i64>) -> Vec<i64> {
-    let mut seen = HashSet::new();
-    values
-        .into_iter()
-        .filter(|value| *value > 0)
-        .filter(|value| seen.insert(*value))
-        .collect()
-}
 
 // ============================================================================
 // AccountSession（账户安全辅助）

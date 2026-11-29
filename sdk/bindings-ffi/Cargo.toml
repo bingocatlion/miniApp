@@ -25,7 +25,8 @@ path = "uniffi-bindgen.rs"
 default = ["native-tls", "im", "animation"]
 
 # Messaging client (core `im`); the UDL `@feature(im)` sections and src/messaging/* need it.
-im = ["mp-sdk-core/im", "dep:im-protocol"]
+# Legacy MessagingClient includes group and channel operations.
+im = ["mp-sdk-core/im-group", "dep:im-protocol"]
 # Platform application admission and its host device port.
 host = ["mp-sdk-core/updates", "mp-sdk-core/request"]
 # Animation player (core `animation`); UDL `@feature(animation)` section and src/animation.rs.

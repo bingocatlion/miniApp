@@ -739,6 +739,7 @@ impl IntegratedSdkService {
     /// * `chat_id`           – 群聊 ID
     /// * `title`             – 群标题
     /// * `participant_count` – 当前成员数
+    #[cfg(feature = "im-group")]
     pub fn create_group_session(
         &self,
         chat_id: i64,
@@ -781,6 +782,7 @@ impl IntegratedSdkService {
     /// * `access_hash`  – 访问哈希
     /// * `title`        – 频道标题
     /// * `is_megagroup` – 是否为超级群（而非广播频道）
+    #[cfg(feature = "im-group")]
     pub fn create_channel_session(
         &self,
         channel_id: i64,

@@ -122,6 +122,8 @@ IM 源码位于 `sdk/core/src/im/`。`client` 管理消息客户端，`session` 
 
 核心 + file + media + store(redb) + updates + request ≈ 6.4 MB，落在架构估计 6–9 MB 内；首版实测后更新。CI 对每个 feature 产出 `E-SZ` 报告。
 
+Rust 宿主启用 `im-group` 后使用 `GroupSession`、`ChannelSession` 和 `PeerSession`。账号及共享 RPC 类型由 `im` 提供。旧原生和 Web `MessagingClient` 使用 `im-group` 提供原有的群组与频道操作。
+
 ## 4. 对外 trait（宿主 / 绑定层实现）
 
 ```rust

@@ -1058,3 +1058,8 @@
 
 - Native SDK 模式在本地清除设备会话、应用凭据和启动票据后，调用 Auth 登出。Auth 只撤销当前原生设备的会话和 OAuth 族，另一设备、公钥与清单令牌保留。
 - 受限 PG17 设备会话和设备公钥合同各 3 项通过。SDK 绑定会话 37 项与 Foundation 合同 4 项通过。生成的 Swift、Kotlin JVM 示例与 Web Host 均通过编译。F6 4.9 完成，总体进度 37/73。Native 注册和登录端口由 F6 4.7 跟踪。 [登出回归](../bugfix/BugFix-20261129-native-device-logout.md)
+
+## 2026-11-29 · F6 2.5 群组与频道门控
+
+- 群组、频道和对等会话在 Rust 中由 `im-group` 导出。IM 单独构建可访问账号与共享 RPC。旧原生和 Web `MessagingClient` 接线启用群组与频道。
+- 原生仅 IM 的库测试 902 项通过，启用 `im-group,p2p,animation` 的库测试 1,121 项通过。Rust 导出探针验证两种构建，原生 FFI 与 WASM Host 通过编译。F6 2.5 完成，总体进度 38/73。

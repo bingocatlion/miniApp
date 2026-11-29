@@ -137,7 +137,7 @@ pub use im::{
     group as group_channel_session, transport,
 };
 
-#[cfg(all(test, feature = "im"))]
+#[cfg(all(test, feature = "im-group"))]
 mod group_channel_session_tests;
 
 #[cfg(feature = "im")]
@@ -199,17 +199,19 @@ pub use group_channel_session::{
     AccountSession, AllStickerSummary, ArchivedStickerSummary, AssistantCommandOptions,
     AssistantCommandResponse, AttachedStickerSetSummary, BotCommandInfo,
     ChannelForwardMessagesOptions, ChannelParticipantSummary, ChannelParticipantsSummary,
-    ChannelSession, ChatAdminRights, ChatListSummary, CustomEmojiDocumentSummary,
-    DialogFilterSummary, DialogUnreadMarkSummary, DiscussionSummary, EmojiGroupSummary,
-    EmojiListDocumentSummary, FavedStickerSummary, FeaturedStickerSummary, FeedMediaPublishOptions,
-    GroupSession, MatchmakingActionResponse, MatchmakingCardOptions, MatchmakingCreateOptions,
+    ChatAdminRights, ChatListSummary, CustomEmojiDocumentSummary, DialogFilterSummary,
+    DialogUnreadMarkSummary, DiscussionSummary, EmojiGroupSummary, EmojiListDocumentSummary,
+    FavedStickerSummary, FeaturedStickerSummary, FeedMediaPublishOptions,
+    MatchmakingActionResponse, MatchmakingCardOptions, MatchmakingCreateOptions,
     MatchmakingCreateResponse, MatchmakingGetResponse, MatchmakingSearchOptions,
     MatchmakingSearchResponse, MatchmakingSortOption, MatchmakingStatusFilter, MessageViewSummary,
-    PeerDialogSummary, PeerId, PeerSession, PeerSettingsSummary, PeerType, ReactionSummary,
+    PeerDialogSummary, PeerId, PeerSettingsSummary, PeerType, ReactionSummary,
     RecentLocationSummary, RecentStickerSummary, ReplySummary, SavedDialogSummary, SavedGifSummary,
     SlowMode, StickerSetDocumentSummary, StickerSetSearchSummary, SuggestedDialogFilterSummary,
     TmpPasswordToken, UnreadMentionSummary,
 };
+#[cfg(feature = "im-group")]
+pub use group_channel_session::{ChannelSession, GroupSession, PeerSession};
 #[cfg(feature = "im")]
 pub use im_protocol_adapter::{
     FileProtocolRpcTransport, FileProtocolRuntime, FileRuntimeDiagnostic,

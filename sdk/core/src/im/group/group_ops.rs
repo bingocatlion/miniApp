@@ -69,6 +69,7 @@ impl ChatAdminRights {
 ///
 /// 用于 ≤200 人的写扩散群聊。
 /// 所有方法最终通过 im-protocol client RPC 发出请求。
+#[cfg(feature = "im-group")]
 pub struct GroupSession {
     /// 群 ID
     chat_id: i64,
@@ -84,6 +85,7 @@ pub struct GroupSession {
     rpc_transport: Arc<dyn SessionRpcTransport>,
 }
 
+#[cfg(feature = "im-group")]
 impl GroupSession {
     pub fn new(chat_id: i64, user_id: i64, title: String, participant_count: i32) -> Self {
         Self::new_with_app_id(chat_id, user_id, 0, title, participant_count)
