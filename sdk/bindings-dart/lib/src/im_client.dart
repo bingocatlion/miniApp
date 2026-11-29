@@ -8,6 +8,7 @@ import 'package:ffi/ffi.dart';
 import 'bindings.dart' as bindings;
 import 'error.dart';
 import 'library_loader.dart';
+import 'native_async.dart';
 
 /// Requested encryption mode for a platform IM session.
 enum ImEncryption { plain, e2ee }
@@ -226,32 +227,15 @@ final class ImClient {
 
   /// Transfers a single native completion back to this Dart isolate.
   Future<String?> _nativeRequest(
-      int Function(bindings.ImOutboxCallbackPointer) start) async {
+      int Function(bindings.StringResultCallbackPointer) start) async {
     _ensureOpen();
-    final result = Completer<String?>();
-    final callback =
-        ffi.NativeCallable<bindings.ImOutboxCallbackNative>.listener(
-      (int code, ffi.Pointer<ffi.Char> value) {
-        try {
-          final payload =
-              value == ffi.nullptr ? null : value.cast<Utf8>().toDartString();
-          if (code != bindings.SdkError.SDK_ERROR_NONE) {
-            _throwError(code, payload ?? 'Native IM operation failed');
-          }
-          result.complete(payload);
-        } catch (error, trace) {
-          result.completeError(error, trace);
-        } finally {
-          if (value != ffi.nullptr) _bindings.mp_sdk_ffi_free_string(value);
-        }
-      },
-    );
-    try {
-      _check(_bindings, start(callback.nativeFunction));
-      return await result.future;
-    } finally {
-      callback.close();
-    }
+    return awaitNativeString(_bindings, start, (code, payload) {
+      if (payload == null) {
+        _check(_bindings, code);
+      } else if (code != bindings.SdkError.SDK_ERROR_NONE) {
+        _throwError(code, payload);
+      }
+    });
   }
 
   /// Register or replace the token for this app, device and provider.

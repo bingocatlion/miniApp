@@ -406,6 +406,8 @@ export function registerMpExtModules(app: DMPApp, sdk: MpSdk): void {
 
 保留 [搬: acp/sdk/bindings-ffi/src/dart_c_abi.rs] 的 `uakweb_sdk_ffi_*` 机制，改名前缀 `mp_sdk_ffi_*`，函数集与 §6 头文件一致（同一份 `c_abi` 模块在 bindings-ffi 与 bindings-harmony 共用，放到 `sdk/c-abi-core/`）。删除 E2EE / messaging raw / feed compat 等 40+ 个 UakWeb 专用导出。Dart 侧用 `NativeCallable.listener` 接收回调。Flutter 宿主若同时嵌 dimina，ext 注册在 Android/iOS 原生侧完成（§3/§4），Dart 只用强类型 API。
 
+F6 3.4 的认证操作通过 `mp_sdk_ffi_auth_manager_*_async` 提交到实例执行器。每次提交使用独立的完成回调。成功提交后，回调传回状态和可选的 UTF-8 字符串。Dart 读取后调用 `mp_sdk_ffi_free_string`，并将失败状态和详情映射为类型化异常。同一 `AuthManager` 按提交顺序处理会话操作；释放开始后，已提交的操作继续完成。Dart 包及原生库须配套更新。 [C 接口](../../../sdk/bindings-dart/lib/src/mp_sdk_ffi.h)
+
 ## 8. PlatformMediaProcessor 原生实现
 
 接口不变（`probe_capabilities_json` / `process_video_upload_json` / `cancel_media_task`），请求 JSON 即 `MediaTaskRequest`（[搬: media/types.rs]）：`{op, input:{kind:"local_file", local_path}, output:{container, width, height, bitrate_kbps}, options:{quality}}`；返回 `{task_id, status, output_path, width, height, duration_ms, size}`。进度通过 SDK 传入的 `task_id` 用 `ProgressListener` 回报。

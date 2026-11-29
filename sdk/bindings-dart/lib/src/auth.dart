@@ -5,6 +5,7 @@ import 'package:ffi/ffi.dart';
 import 'bindings.dart' as bindings;
 import 'error.dart';
 import 'library_loader.dart';
+import 'native_async.dart';
 
 /// Authentication manager for the Owl SDK
 ///
@@ -33,6 +34,7 @@ class AuthManager {
   /// Whether this instance has been disposed
   bool _disposed = false;
   String? _token;
+  Future<void> _pending = Future<void>.value();
   final StreamController<bool> _authStateController =
       StreamController<bool>.broadcast();
 
@@ -68,31 +70,27 @@ class AuthManager {
 
   /// Restore a Backend-issued access token for authenticated SDK operations.
   Future<void> loginWithToken(String token) async {
-    _checkDisposed();
-    final normalizedToken = token.trim();
-    if (normalizedToken.isEmpty) {
-      throw InvalidInputError('Access token cannot be empty');
-    }
-    if (!LibraryLoader.hasExplicitLibraryPath) {
-      throw const ConfigurationError(
-        'Native SDK library path is not configured. Set '
-        'MP_SDK_FFI_LIB_PATH before using AuthManager.',
-      );
-    }
-
-    return _runInIsolate(() {
-      final tokenPtr = normalizedToken.toNativeUtf8();
-      try {
-        final result = _bindings.mp_sdk_ffi_auth_manager_login_with_token(
-          _nativePtr!,
-          tokenPtr.cast(),
-        );
-        _checkError(result);
-        _token = normalizedToken;
-        _authStateController.add(true);
-      } finally {
-        malloc.free(tokenPtr);
+    return _run(() async {
+      final normalizedToken = token.trim();
+      if (normalizedToken.isEmpty || normalizedToken.contains('\u0000')) {
+        throw InvalidInputError('Invalid access token');
       }
+      _requireNativeLibrary();
+
+      await _request((callback) {
+        final tokenPtr = normalizedToken.toNativeUtf8();
+        try {
+          return _bindings.mp_sdk_ffi_auth_manager_login_with_token_async(
+            _nativePtr!,
+            tokenPtr.cast(),
+            callback,
+          );
+        } finally {
+          _clearNativeString(tokenPtr);
+        }
+      });
+      _token = normalizedToken;
+      if (!_disposed) _authStateController.add(true);
     });
   }
 
@@ -100,8 +98,7 @@ class AuthManager {
   void _initializeNative() {
     final apiEndpointPtr = apiEndpoint.toNativeUtf8();
     try {
-      _nativePtr =
-          _bindings.mp_sdk_ffi_auth_manager_new(apiEndpointPtr.cast());
+      _nativePtr = _bindings.mp_sdk_ffi_auth_manager_new(apiEndpointPtr.cast());
       if (_nativePtr == ffi.nullptr) {
         throw InternalError('Failed to create native AuthManager');
       }
@@ -118,9 +115,9 @@ class AuthManager {
   }
 
   /// Convert FFI error code to Dart exception
-  void _checkError(int errorCode) {
+  void _checkError(int errorCode, String? completionDetail) {
     String withNativeDetail(String fallback) {
-      final detail = _takeNativeLastError();
+      final detail = completionDetail ?? _takeNativeLastError();
       if (detail == null || detail.trim().isEmpty) {
         return fallback;
       }
@@ -164,122 +161,72 @@ class AuthManager {
     }
   }
 
-  /// Login with username and password
-  ///
-  /// Performs asynchronous login operation with proper error handling.
-  /// Throws [AuthenticationError] if credentials are invalid.
-  /// Throws [NetworkError] if network operation fails.
-  Future<void> login(String username, String password) async {
-    _checkDisposed();
-
-    return _runInIsolate(() {
-      if (!LibraryLoader.hasExplicitLibraryPath) {
-        throw ConfigurationError(
-          'Native SDK library path is not configured. Set '
-          'MP_SDK_FFI_LIB_PATH before using AuthManager.',
-        );
-      }
-      final usernamePtr = username.toNativeUtf8();
-      final passwordPtr = password.toNativeUtf8();
-
-      try {
-        final result = _bindings.mp_sdk_ffi_auth_manager_login(
-          _nativePtr!,
-          usernamePtr.cast(),
-          passwordPtr.cast(),
-        );
-        _checkError(result);
-      } finally {
-        malloc.free(usernamePtr);
-        malloc.free(passwordPtr);
-      }
-    });
-  }
-
-  /// Logout and clear tokens
-  ///
-  /// Performs asynchronous logout operation with proper cleanup.
-  Future<void> logout() async {
-    _checkDisposed();
-
-    return _runInIsolate(() {
-      if (!LibraryLoader.hasExplicitLibraryPath) {
-        _token = null;
-        _authStateController.add(false);
-        return;
-      }
-      final result = _bindings.mp_sdk_ffi_auth_manager_logout(_nativePtr!);
-      _checkError(result);
-      _token = null;
-      _authStateController.add(false);
-    });
-  }
-
-  /// Get the current authentication token
-  ///
-  /// Returns the current access token or null if not authenticated.
-  /// The returned string is automatically managed for memory safety.
-  Future<String?> getToken() async {
-    _checkDisposed();
-
-    return _runInIsolate(() {
-      if (!LibraryLoader.hasExplicitLibraryPath) {
-        return _token;
-      }
-      final tokenPtr =
-          _bindings.mp_sdk_ffi_auth_manager_get_token(_nativePtr!);
-
-      if (tokenPtr == ffi.nullptr) {
-        return _token;
-      }
-
-      try {
-        return tokenPtr.cast<Utf8>().toDartString();
-      } finally {
-        // Free the string returned by the native library
-        _bindings.mp_sdk_ffi_free_string(tokenPtr);
-      }
-    });
-  }
-
-  /// Check if the user is authenticated
-  ///
-  /// Returns true if the user has a valid authentication token.
-  Future<bool> isAuthenticated() async {
-    _checkDisposed();
-
-    return _runInIsolate(() {
-      if (!LibraryLoader.hasExplicitLibraryPath) {
-        return _token != null;
-      }
-      if (_token != null) {
-        return true;
-      }
-      return _bindings
-          .mp_sdk_ffi_auth_manager_is_authenticated(_nativePtr!);
-    });
-  }
-
-  /// Refresh the authentication token
-  ///
-  /// Attempts to refresh the current authentication token.
-  /// Throws [AuthenticationError] if refresh fails.
-  Future<void> refreshToken() async {
-    _checkDisposed();
-
-    return _runInIsolate(() {
-      if (!LibraryLoader.hasExplicitLibraryPath) {
-        if (_token == null) {
-          throw AuthenticationError('Cannot refresh without a token');
+  /// Login with username and password on the native SDK executor.
+  Future<void> login(String username, String password) => _run(() async {
+        _requireNativeLibrary();
+        if (username.contains('\u0000') || password.contains('\u0000')) {
+          throw InvalidInputError('Invalid authentication credentials');
         }
-        _token = 'refreshed_test_token';
-        return;
-      }
-      final result =
-          _bindings.mp_sdk_ffi_auth_manager_refresh_token(_nativePtr!);
-      _checkError(result);
-    });
-  }
+        await _request((callback) {
+          final usernamePtr = username.toNativeUtf8();
+          final passwordPtr = password.toNativeUtf8();
+          try {
+            return _bindings.mp_sdk_ffi_auth_manager_login_async(
+              _nativePtr!,
+              usernamePtr.cast(),
+              passwordPtr.cast(),
+              callback,
+            );
+          } finally {
+            malloc.free(usernamePtr);
+            _clearNativeString(passwordPtr);
+          }
+        });
+      });
+
+  /// Revoke the current session and clear the locally cached token on success.
+  Future<void> logout() => _run(() async {
+        final ptr = _nativePtr;
+        if (ptr != null) {
+          await _request((callback) =>
+              _bindings.mp_sdk_ffi_auth_manager_logout_async(ptr, callback));
+        }
+        _token = null;
+        if (!_disposed) _authStateController.add(false);
+      });
+
+  /// Get the current authentication token, or null when there is no token.
+  Future<String?> getToken() => _run(() async {
+        final ptr = _nativePtr;
+        if (ptr == null) return _token;
+        return await _request((callback) => _bindings
+                .mp_sdk_ffi_auth_manager_get_token_async(ptr, callback)) ??
+            _token;
+      });
+
+  /// Check if the user has a valid authentication token.
+  Future<bool> isAuthenticated() => _run(() async {
+        if (_token != null) return true;
+        final ptr = _nativePtr;
+        if (ptr == null) return false;
+        final value = await _request((callback) => _bindings
+            .mp_sdk_ffi_auth_manager_is_authenticated_async(ptr, callback));
+        return value == 'true';
+      });
+
+  /// Attempt to refresh the current authentication token.
+  Future<void> refreshToken() => _run(() async {
+        final ptr = _nativePtr;
+        if (ptr == null) {
+          if (_token == null) {
+            throw AuthenticationError('Cannot refresh without a token');
+          }
+          _token = 'refreshed_test_token';
+          return;
+        }
+        await _request((callback) => _bindings
+            .mp_sdk_ffi_auth_manager_refresh_token_async(ptr, callback));
+      });
 
   /// Get current user identifier
   ///
@@ -296,29 +243,52 @@ class AuthManager {
     return 'current_user';
   }
 
-  /// Run operation in isolate for async support
-  ///
-  /// Native pointers and DynamicLibrary handles are not transferable across
-  /// isolates, so FFI calls must execute on the owning isolate.
-  Future<T> _runInIsolate<T>(T Function() operation) async {
-    return operation();
+  /// Serializes access to the shared session in the order calls were submitted.
+  Future<T> _run<T>(Future<T> Function() operation) async {
+    _checkDisposed();
+    final result = _pending.then((_) => operation());
+    // A failed call must still release the next queued operation.
+    _pending = result.then<void>((_) {}, onError: (Object _, StackTrace __) {});
+    return result;
   }
 
-  /// Dispose of native resources
-  ///
-  /// This method must be called to properly clean up native memory.
-  /// After calling dispose(), this AuthManager instance cannot be used.
+  /// Dispatches an owned asynchronous request to the native manager.
+  Future<String?> _request(
+    int Function(bindings.StringResultCallbackPointer) submit,
+  ) =>
+      awaitNativeString(_bindings, submit, _checkError);
+
+  /// Auth operations that contact the backend require a configured library.
+  void _requireNativeLibrary() {
+    if (_nativePtr == null) {
+      throw const ConfigurationError(
+        'Native SDK library path is not configured. Set '
+        'MP_SDK_FFI_LIB_PATH before using AuthManager.',
+      );
+    }
+  }
+
+  /// Erases the Dart-owned FFI copy after the native bridge copies its input.
+  static void _clearNativeString(ffi.Pointer<Utf8> value) {
+    value.cast<ffi.Uint8>().asTypedList(value.length).fillRange(
+          0,
+          value.length,
+          0,
+        );
+    malloc.free(value);
+  }
+
+  /// Rejects new operations and releases the handle after accepted work drains.
   void dispose() {
-    if (_disposed) {
-      return;
-    }
-
-    if (_nativePtr != null && _nativePtr != ffi.nullptr) {
-      _bindings.mp_sdk_ffi_auth_manager_free(_nativePtr!);
-      _nativePtr = null;
-    }
-    _authStateController.close();
-
+    if (_disposed) return;
     _disposed = true;
+    unawaited(_authStateController.close());
+    final ptr = _nativePtr;
+    if (ptr != null) {
+      unawaited(_pending.then((_) {
+        _bindings.mp_sdk_ffi_auth_manager_free(ptr);
+        _nativePtr = null;
+      }));
+    }
   }
 }

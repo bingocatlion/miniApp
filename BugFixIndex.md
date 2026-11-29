@@ -345,3 +345,4 @@
 | 2026-11-29 | BF-20261129-60 | 非 Tokio 异步宿主调用旧版群聊时 panic | UniFFI 旧版兼容接口 | 兼容会话嵌套进入 futures 执行器 | 本地请求 ID、跨执行器错误详情、全部消息同步等待清零 | [详情](docs/bugfix/BugFix-20261129-uniffi-async-legacy-compat.md) |
 | 2026-11-29 | BF-20261129-61 | 认证测试嵌套进入 futures 执行器时 panic | UniFFI 属性测试 | 测试用例通过同步等候调用异步 API | 认证状态、文件校验和、随机生成及反例缩减 | [详情](docs/bugfix/BugFix-20261129-async-ffi-properties.md) |
 | 2026-11-29 | BF-20261129-62 | Dart 原始 Wire2 连接和推送操作同步等待 | Dart IM 生命周期 | C ABI 在 isolate 线程等待协议 Future | 异步连接、登记和退出、错误回传、C 回调资源所有权 | [详情](docs/bugfix/BugFix-20261129-dart-async-wire2.md) |
+| 2026-11-29 | BF-20261129-63 | Dart 认证等待阻塞 isolate 的 HTTP 事件 | Dart 认证 C ABI | 同步等待包在 Dart Future 内 | 实例回调、会话顺序、已经受理的调用与资源释放 | [详情](docs/bugfix/BugFix-20261129-dart-async-auth.md) |

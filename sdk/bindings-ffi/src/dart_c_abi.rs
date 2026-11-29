@@ -1237,91 +1237,126 @@ pub unsafe extern "C" fn mp_sdk_ffi_auth_manager_free(auth: *mut AuthManager) {
     }
 }
 
+/// Completes an accepted operation and transfers any result or error string to the caller.
+type StringResultCallback = unsafe extern "C" fn(code: i32, payload: *mut c_char);
+
+/// Runs an owned operation on its SDK executor and posts its result to the caller.
+fn spawn_string_action(
+    executor: &tokio::runtime::Handle,
+    callback: StringResultCallback,
+    operation: impl Future<Output = FfiResult<Option<String>>> + Send + 'static,
+) {
+    executor.spawn(async move {
+        let (result, detail) = capture_async_result(operation).await;
+        let (code, payload) = match result {
+            Ok(payload) => (SDK_ERROR_NONE, payload),
+            Err(error) => {
+                let detail = detail.unwrap_or_else(|| error.to_string());
+                let code = map_error(error);
+                clear_last_error();
+                (code, Some(detail))
+            }
+        };
+        let payload = payload
+            .and_then(|text| CString::new(text).ok())
+            .map_or(ptr::null_mut(), CString::into_raw);
+        // The callback originates from the caller and owns the heap-allocated payload.
+        unsafe { callback(code, payload) };
+    });
+}
+
+/// Retains the auth manager for the full duration of an accepted operation.
+unsafe fn start_auth_action<F>(
+    auth: *mut AuthManager,
+    callback: Option<StringResultCallback>,
+    action: impl FnOnce(Arc<AuthManager>) -> F,
+) -> i32
+where
+    F: Future<Output = FfiResult<Option<String>>> + Send + 'static,
+{
+    clear_last_error();
+    let (Ok(auth), Some(callback)) = (auth_arc(auth), callback) else {
+        return SDK_ERROR_INVALID_INPUT;
+    };
+    spawn_string_action(auth.executor(), callback, action(auth.clone()));
+    SDK_ERROR_NONE
+}
+
+/// Submits username and password authentication on the owning SDK executor.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_auth_manager_login(
+pub unsafe extern "C" fn mp_sdk_ffi_auth_manager_login_async(
     auth: *mut AuthManager,
     username: *const c_char,
     password: *const c_char,
+    callback: Option<StringResultCallback>,
 ) -> i32 {
-    let auth = match auth_arc(auth) {
-        Ok(value) => value,
-        Err(code) => return code,
+    clear_last_error();
+    let (Ok(username), Ok(password)) = (cstr_to_string(username), cstr_to_string(password)) else {
+        return SDK_ERROR_INVALID_INPUT;
     };
-    let username = match cstr_to_string(username) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-    let password = match cstr_to_string(password) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-
-    futures::executor::block_on(auth.login(username, password))
-        .map(|_| SDK_ERROR_NONE)
-        .unwrap_or_else(map_error)
+    start_auth_action(auth, callback, |auth| async move {
+        auth.login(username, password).await.map(|_| None)
+    })
 }
 
+/// Copies and restores an issued access token on the owning SDK executor.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_auth_manager_login_with_token(
+pub unsafe extern "C" fn mp_sdk_ffi_auth_manager_login_with_token_async(
     auth: *mut AuthManager,
     token: *const c_char,
+    callback: Option<StringResultCallback>,
 ) -> i32 {
-    let auth = match auth_arc(auth) {
-        Ok(value) => value,
-        Err(code) => return code,
+    clear_last_error();
+    let Ok(token) = cstr_to_string(token) else {
+        return SDK_ERROR_INVALID_INPUT;
     };
-    let token = match cstr_to_string(token) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-
-    futures::executor::block_on(auth.login_with_token(token))
-        .map(|_| SDK_ERROR_NONE)
-        .unwrap_or_else(map_error)
+    start_auth_action(auth, callback, |auth| async move {
+        auth.login_with_token(token).await.map(|_| None)
+    })
 }
 
+/// Submits current-session revocation and token cleanup.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_auth_manager_logout(auth: *mut AuthManager) -> i32 {
-    let auth = match auth_arc(auth) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-
-    futures::executor::block_on(auth.logout())
-        .map(|_| SDK_ERROR_NONE)
-        .unwrap_or_else(map_error)
+pub unsafe extern "C" fn mp_sdk_ffi_auth_manager_logout_async(
+    auth: *mut AuthManager,
+    callback: Option<StringResultCallback>,
+) -> i32 {
+    start_auth_action(auth, callback, |auth| async move {
+        auth.logout().await.map(|_| None)
+    })
 }
 
+/// Returns a snapshot of the manager's current access token through the callback.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_auth_manager_get_token(auth: *mut AuthManager) -> *mut c_char {
-    let auth = match auth_arc(auth) {
-        Ok(value) => value,
-        Err(_) => return ptr::null_mut(),
-    };
-
-    futures::executor::block_on(auth.get_access_token())
-        .and_then(|token| CString::new(token).ok())
-        .map(CString::into_raw)
-        .unwrap_or(ptr::null_mut())
+pub unsafe extern "C" fn mp_sdk_ffi_auth_manager_get_token_async(
+    auth: *mut AuthManager,
+    callback: Option<StringResultCallback>,
+) -> i32 {
+    start_auth_action(auth, callback, |auth| async move {
+        Ok(auth.get_access_token().await)
+    })
 }
 
+/// Returns the current authentication status as a JSON boolean through the callback.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_auth_manager_is_authenticated(auth: *mut AuthManager) -> bool {
-    auth_arc(auth)
-        .map(|auth| futures::executor::block_on(auth.is_authenticated()))
-        .unwrap_or(false)
+pub unsafe extern "C" fn mp_sdk_ffi_auth_manager_is_authenticated_async(
+    auth: *mut AuthManager,
+    callback: Option<StringResultCallback>,
+) -> i32 {
+    start_auth_action(auth, callback, |auth| async move {
+        Ok(Some(auth.is_authenticated().await.to_string()))
+    })
 }
 
+/// Submits a refresh using the manager's current refresh token.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_auth_manager_refresh_token(auth: *mut AuthManager) -> i32 {
-    let auth = match auth_arc(auth) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-
-    futures::executor::block_on(auth.refresh_token())
-        .map(|_| SDK_ERROR_NONE)
-        .unwrap_or_else(map_error)
+pub unsafe extern "C" fn mp_sdk_ffi_auth_manager_refresh_token_async(
+    auth: *mut AuthManager,
+    callback: Option<StringResultCallback>,
+) -> i32 {
+    start_auth_action(auth, callback, |auth| async move {
+        auth.refresh_token().await.map(|_| None)
+    })
 }
 
 #[no_mangle]

@@ -68,10 +68,10 @@ typedef ImPlatformOpenCallbackNative = ffi.Void Function(
 typedef ImPlatformOpenCallbackPointer
     = ffi.Pointer<ffi.NativeFunction<ImPlatformOpenCallbackNative>>;
 
-typedef ImOutboxCallbackNative = ffi.Void Function(
+typedef StringResultCallbackNative = ffi.Void Function(
     ffi.Int32, ffi.Pointer<ffi.Char>);
-typedef ImOutboxCallbackPointer
-    = ffi.Pointer<ffi.NativeFunction<ImOutboxCallbackNative>>;
+typedef StringResultCallbackPointer
+    = ffi.Pointer<ffi.NativeFunction<StringResultCallbackNative>>;
 
 final class FileClient extends ffi.Opaque {}
 
@@ -160,42 +160,42 @@ class MpSdkBindings {
   late final mp_sdk_ffi_im_client_register_push_token_async =
       _library.lookupFunction<
           ffi.Int32 Function(ffi.Pointer<ImClient>, ffi.Int32,
-              ffi.Pointer<ffi.Char>, ImOutboxCallbackPointer),
+              ffi.Pointer<ffi.Char>, StringResultCallbackPointer),
           int Function(ffi.Pointer<ImClient>, int, ffi.Pointer<ffi.Char>,
-              ImOutboxCallbackPointer)>(
+              StringResultCallbackPointer)>(
     'mp_sdk_ffi_im_client_register_push_token_async',
   );
 
   late final mp_sdk_ffi_im_client_on_host_logout_async =
       _library.lookupFunction<
-          ffi.Int32 Function(ffi.Pointer<ImClient>, ImOutboxCallbackPointer),
-          int Function(ffi.Pointer<ImClient>, ImOutboxCallbackPointer)>(
+          ffi.Int32 Function(ffi.Pointer<ImClient>, StringResultCallbackPointer),
+          int Function(ffi.Pointer<ImClient>, StringResultCallbackPointer)>(
     'mp_sdk_ffi_im_client_on_host_logout_async',
   );
 
   late final mp_sdk_ffi_im_client_configure_outbox = _library.lookupFunction<
       ffi.Int32 Function(ffi.Pointer<ImClient>, ffi.Pointer<ffi.Char>,
-          ImOutboxCallbackPointer),
+          StringResultCallbackPointer),
       int Function(ffi.Pointer<ImClient>, ffi.Pointer<ffi.Char>,
-          ImOutboxCallbackPointer)>('mp_sdk_ffi_im_client_configure_outbox');
+          StringResultCallbackPointer)>('mp_sdk_ffi_im_client_configure_outbox');
 
   late final mp_sdk_ffi_im_client_send = _library.lookupFunction<
       ffi.Int32 Function(ffi.Pointer<ImClient>, ffi.Pointer<ffi.Char>,
-          ffi.Pointer<ffi.Char>, ffi.Pointer<ffi.Char>, ImOutboxCallbackPointer),
+          ffi.Pointer<ffi.Char>, ffi.Pointer<ffi.Char>, StringResultCallbackPointer),
       int Function(ffi.Pointer<ImClient>, ffi.Pointer<ffi.Char>,
           ffi.Pointer<ffi.Char>, ffi.Pointer<ffi.Char>,
-          ImOutboxCallbackPointer)>('mp_sdk_ffi_im_client_send');
+          StringResultCallbackPointer)>('mp_sdk_ffi_im_client_send');
 
   late final mp_sdk_ffi_im_client_send_status = _library.lookupFunction<
       ffi.Int32 Function(ffi.Pointer<ImClient>, ffi.Pointer<ffi.Char>,
-          ImOutboxCallbackPointer),
+          StringResultCallbackPointer),
       int Function(ffi.Pointer<ImClient>, ffi.Pointer<ffi.Char>,
-          ImOutboxCallbackPointer)>('mp_sdk_ffi_im_client_send_status');
+          StringResultCallbackPointer)>('mp_sdk_ffi_im_client_send_status');
 
   late final mp_sdk_ffi_im_client_disconnect = _library.lookupFunction<
-      ffi.Int32 Function(ffi.Pointer<ImClient>, ImOutboxCallbackPointer),
+      ffi.Int32 Function(ffi.Pointer<ImClient>, StringResultCallbackPointer),
       int Function(ffi.Pointer<ImClient>,
-          ImOutboxCallbackPointer)>('mp_sdk_ffi_im_client_disconnect');
+          StringResultCallbackPointer)>('mp_sdk_ffi_im_client_disconnect');
 
   late final mp_sdk_ffi_create_client = _library.lookupFunction<
       ffi.Pointer<SdkClient> Function(SdkConfig),
@@ -1133,51 +1133,74 @@ class MpSdkBindings {
     'mp_sdk_ffi_auth_manager_free',
   );
 
-  late final mp_sdk_ffi_auth_manager_login = _library.lookupFunction<
+  late final mp_sdk_ffi_auth_manager_login_async = _library.lookupFunction<
       ffi.Int32 Function(
         ffi.Pointer<AuthManager>,
         ffi.Pointer<ffi.Char>,
         ffi.Pointer<ffi.Char>,
+        StringResultCallbackPointer,
       ),
       int Function(
         ffi.Pointer<AuthManager>,
         ffi.Pointer<ffi.Char>,
         ffi.Pointer<ffi.Char>,
-      )>('mp_sdk_ffi_auth_manager_login');
+        StringResultCallbackPointer,
+      )>('mp_sdk_ffi_auth_manager_login_async');
 
-  late final mp_sdk_ffi_auth_manager_login_with_token =
+  late final mp_sdk_ffi_auth_manager_login_with_token_async =
       _library.lookupFunction<
           ffi.Int32 Function(
             ffi.Pointer<AuthManager>,
             ffi.Pointer<ffi.Char>,
+            StringResultCallbackPointer,
           ),
           int Function(
             ffi.Pointer<AuthManager>,
             ffi.Pointer<ffi.Char>,
-          )>('mp_sdk_ffi_auth_manager_login_with_token');
+            StringResultCallbackPointer,
+          )>('mp_sdk_ffi_auth_manager_login_with_token_async');
 
-  late final mp_sdk_ffi_auth_manager_logout = _library.lookupFunction<
-      ffi.Int32 Function(ffi.Pointer<AuthManager>),
-      int Function(
-          ffi.Pointer<AuthManager>)>('mp_sdk_ffi_auth_manager_logout');
-
-  late final mp_sdk_ffi_auth_manager_get_token = _library.lookupFunction<
-      ffi.Pointer<ffi.Char> Function(ffi.Pointer<AuthManager>),
-      ffi.Pointer<ffi.Char> Function(
+  late final mp_sdk_ffi_auth_manager_logout_async = _library.lookupFunction<
+      ffi.Int32 Function(
         ffi.Pointer<AuthManager>,
-      )>('mp_sdk_ffi_auth_manager_get_token');
+        StringResultCallbackPointer,
+      ),
+      int Function(
+        ffi.Pointer<AuthManager>,
+        StringResultCallbackPointer,
+      )>('mp_sdk_ffi_auth_manager_logout_async');
 
-  late final mp_sdk_ffi_auth_manager_is_authenticated =
-      _library.lookupFunction<ffi.Bool Function(ffi.Pointer<AuthManager>),
-          bool Function(ffi.Pointer<AuthManager>)>(
-    'mp_sdk_ffi_auth_manager_is_authenticated',
-  );
+  late final mp_sdk_ffi_auth_manager_get_token_async = _library.lookupFunction<
+      ffi.Int32 Function(
+        ffi.Pointer<AuthManager>,
+        StringResultCallbackPointer,
+      ),
+      int Function(
+        ffi.Pointer<AuthManager>,
+        StringResultCallbackPointer,
+      )>('mp_sdk_ffi_auth_manager_get_token_async');
 
-  late final mp_sdk_ffi_auth_manager_refresh_token =
-      _library.lookupFunction<ffi.Int32 Function(ffi.Pointer<AuthManager>),
-          int Function(ffi.Pointer<AuthManager>)>(
-    'mp_sdk_ffi_auth_manager_refresh_token',
-  );
+  late final mp_sdk_ffi_auth_manager_is_authenticated_async =
+      _library.lookupFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<AuthManager>,
+            StringResultCallbackPointer,
+          ),
+          int Function(
+            ffi.Pointer<AuthManager>,
+            StringResultCallbackPointer,
+          )>('mp_sdk_ffi_auth_manager_is_authenticated_async');
+
+  late final mp_sdk_ffi_auth_manager_refresh_token_async =
+      _library.lookupFunction<
+          ffi.Int32 Function(
+            ffi.Pointer<AuthManager>,
+            StringResultCallbackPointer,
+          ),
+          int Function(
+            ffi.Pointer<AuthManager>,
+            StringResultCallbackPointer,
+          )>('mp_sdk_ffi_auth_manager_refresh_token_async');
 
   late final mp_sdk_ffi_messaging_client_new = _library.lookupFunction<
       ffi.Pointer<MessagingClient> Function(

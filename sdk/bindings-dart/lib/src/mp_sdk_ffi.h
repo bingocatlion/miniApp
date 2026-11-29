@@ -95,12 +95,16 @@ FileManager* mp_sdk_ffi_client_get_file_manager(SdkClient* client);
 // Auth Manager functions
 AuthManager* mp_sdk_ffi_auth_manager_new(const char* api_endpoint);
 void mp_sdk_ffi_auth_manager_free(AuthManager* auth);
-SdkError mp_sdk_ffi_auth_manager_login(AuthManager* auth, const char* username, const char* password);
-SdkError mp_sdk_ffi_auth_manager_login_with_token(AuthManager* auth, const char* token);
-SdkError mp_sdk_ffi_auth_manager_logout(AuthManager* auth);
-const char* mp_sdk_ffi_auth_manager_get_token(AuthManager* auth);
-bool mp_sdk_ffi_auth_manager_is_authenticated(AuthManager* auth);
-SdkError mp_sdk_ffi_auth_manager_refresh_token(AuthManager* auth);
+// A successful submission invokes the completion once. Free a non-null payload
+// with mp_sdk_ffi_free_string. Error completions carry diagnostics. Successful
+// get_token carries the token, and is_authenticated carries a JSON boolean.
+typedef void (*MpSdkStringResultCallback)(int32_t code, char* payload);
+SdkError mp_sdk_ffi_auth_manager_login_async(AuthManager* auth, const char* username, const char* password, MpSdkStringResultCallback callback);
+SdkError mp_sdk_ffi_auth_manager_login_with_token_async(AuthManager* auth, const char* token, MpSdkStringResultCallback callback);
+SdkError mp_sdk_ffi_auth_manager_logout_async(AuthManager* auth, MpSdkStringResultCallback callback);
+SdkError mp_sdk_ffi_auth_manager_get_token_async(AuthManager* auth, MpSdkStringResultCallback callback);
+SdkError mp_sdk_ffi_auth_manager_is_authenticated_async(AuthManager* auth, MpSdkStringResultCallback callback);
+SdkError mp_sdk_ffi_auth_manager_refresh_token_async(AuthManager* auth, MpSdkStringResultCallback callback);
 
 // File Manager functions
 FileManager* mp_sdk_ffi_file_manager_new(FileClient* file_client);

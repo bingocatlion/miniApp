@@ -7,7 +7,7 @@ This document describes the comprehensive Dart FFI bindings implementation for t
 The enhanced FFI bindings provide:
 
 - **Type-Safe API**: All operations use proper Dart types with automatic conversion to/from native types
-- **Async Support**: All operations return `Future<T>` with proper isolate-based execution
+- **Async Support**: Authentication futures complete through native callbacks on the owning Dart isolate
 - **Memory Management**: Automatic cleanup of native resources with finalizers and explicit disposal
 - **Stream Support**: Modern Stream-based APIs for real-time events
 - **Error Handling**: Comprehensive error handling with specific exception types
@@ -69,27 +69,20 @@ final isAuth = await client.authManager.isAuthenticated(); // Returns bool
 
 ### 2. Async Operation Support
 
-All operations are asynchronous and use isolates to prevent blocking:
+Authentication runs on the native SDK executor and returns results through an
+owned Dart callback. Operations on one manager are processed in submission order.
+Pair this Dart package with the matching native library.
 
 ```dart
-// All operations return Future<T>
-Future<void> login(String username, String password) async {
-  return _runInIsolate(() {
-    final usernamePtr = username.toNativeUtf8();
-    final passwordPtr = password.toNativeUtf8();
-    
-    try {
-      final result = _bindings.mp_sdk_ffi_auth_manager_login(
-        _nativePtr!,
-        usernamePtr.cast(),
-        passwordPtr.cast(),
-      );
-      _checkError(result);
-    } finally {
-      malloc.free(usernamePtr);
-      malloc.free(passwordPtr);
-    }
-  });
+final auth = AuthManager(apiEndpoint);
+try {
+  await auth.login(username, password);
+  final isAuthenticated = await auth.isAuthenticated();
+  if (isAuthenticated) {
+    await auth.logout();
+  }
+} finally {
+  auth.dispose();
 }
 ```
 
