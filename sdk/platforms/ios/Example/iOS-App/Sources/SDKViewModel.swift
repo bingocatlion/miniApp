@@ -243,7 +243,7 @@ class SDKViewModel: ObservableObject {
             let fileManager = try await sdkClient.getFileManager()
             let fileResourceFacade = await MpFileResourceFacade(fileManager: fileManager)
             try Task.checkCancellation()
-            let messagingClient = try MessagingClient(
+            let messagingClient = try await MessagingClient.create(
                 apiEndpoint: config.messagingServerUrl ?? config.apiEndpoint,
                 authManager: authManager
             )
@@ -665,7 +665,7 @@ class SDKViewModel: ObservableObject {
                 statusMessage = "P2P auth manager unavailable"
                 return
             }
-            let messagingClient = try MessagingClient(apiEndpoint: endpoint, authManager: authManager)
+            let messagingClient = try await MessagingClient.create(apiEndpoint: endpoint, authManager: authManager)
             await messagingClient.setMessageListener(listener: messageListener)
             await messagingClient.setConnectionStateListener(listener: connectionListener)
             self.messagingClient = messagingClient

@@ -2,6 +2,7 @@ package co.mp.sdk
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -31,7 +32,7 @@ class RealBackendDifferenceHarnessInstrumentedTest {
                 requireTooLongListener = args.getString("smokeMode") == "offline_difference_too_long_listener",
             )
 
-        val result = RealBackendDifferenceHarness.run(config)
+        val result = runBlocking { RealBackendDifferenceHarness.run(config) }
 
         assertEquals(config.senderUserId, result.peerId)
         assertEquals(config.expectedText, result.text)

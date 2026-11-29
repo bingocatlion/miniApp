@@ -1422,7 +1422,7 @@ class AndroidExampleActivity : AppCompatActivity() {
             val client = initializeClient(config)
             sdkClient = client
             val authManager = client.getAuthManager()
-            val messagingClient = MessagingClient(resolvedEndpoint, authManager)
+            val messagingClient = MessagingClient.create(resolvedEndpoint, authManager)
 
             p2pAuthManager = authManager
             p2pMessagingClient = messagingClient

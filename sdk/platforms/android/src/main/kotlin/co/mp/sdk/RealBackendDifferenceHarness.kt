@@ -1,5 +1,7 @@
 package co.mp.sdk
 
+import kotlinx.coroutines.delay
+
 data class RealBackendDifferenceHarnessConfig(
     val apiEndpoint: String,
     val appId: Long,
@@ -38,7 +40,8 @@ data class RealBackendDifferenceHarnessResult(
 )
 
 object RealBackendDifferenceHarness {
-    fun run(config: RealBackendDifferenceHarnessConfig): RealBackendDifferenceHarnessResult {
+    /** Runs the configured operation after awaiting native client initialization. */
+    suspend fun run(config: RealBackendDifferenceHarnessConfig): RealBackendDifferenceHarnessResult {
         if (config.requireE2eeQtsFailureMetrics) {
             return runE2eeQtsFailureMetrics(config)
         }
@@ -144,7 +147,7 @@ object RealBackendDifferenceHarness {
         }
     }
 
-    private fun waitForTooLongRecoveryEvents(listener: RecordingSdkUpdateListener): List<String> {
+    private suspend fun waitForTooLongRecoveryEvents(listener: RecordingSdkUpdateListener): List<String> {
         repeat(50) {
             val events = listener.snapshot()
             val hasHistoryInvalidated =
@@ -163,7 +166,7 @@ object RealBackendDifferenceHarness {
                     }
                     .map { it.kind }
             }
-            Thread.sleep(100)
+            delay(100)
         }
         error(
             "missing Android tooLong recovery events: " +
@@ -178,7 +181,7 @@ object RealBackendDifferenceHarness {
             "AUTH_JSON:${config.receiverAuthJson}"
         }
 
-    private fun runE2eeQtsFailureMetrics(
+    private suspend fun runE2eeQtsFailureMetrics(
         config: RealBackendDifferenceHarnessConfig,
     ): RealBackendDifferenceHarnessResult {
         val authManager = AuthManager(config.apiEndpoint)
@@ -257,7 +260,7 @@ object RealBackendDifferenceHarness {
         }
     }
 
-    private fun runModeration501(
+    private suspend fun runModeration501(
         config: RealBackendDifferenceHarnessConfig,
     ): RealBackendDifferenceHarnessResult {
         val authManager = AuthManager(config.apiEndpoint)
@@ -300,7 +303,7 @@ object RealBackendDifferenceHarness {
         }
     }
 
-    private fun runAuthorizationTtl(
+    private suspend fun runAuthorizationTtl(
         config: RealBackendDifferenceHarnessConfig,
     ): RealBackendDifferenceHarnessResult {
         val authManager = AuthManager(config.apiEndpoint)
@@ -353,7 +356,7 @@ object RealBackendDifferenceHarness {
         }
     }
 
-    private fun runInitConnectionForbidden(
+    private suspend fun runInitConnectionForbidden(
         config: RealBackendDifferenceHarnessConfig,
     ): RealBackendDifferenceHarnessResult {
         val authManager = AuthManager(config.apiEndpoint)

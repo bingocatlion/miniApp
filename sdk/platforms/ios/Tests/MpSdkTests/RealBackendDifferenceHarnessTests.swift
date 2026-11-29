@@ -9,7 +9,7 @@ final class RealBackendDifferenceHarnessTests: XCTestCase {
         )
     }
 
-    func testAppFacingDifferenceHarnessAgainstRealBackendWhenConfigured() throws {
+    func testAppFacingDifferenceHarnessAgainstRealBackendWhenConfigured() async throws {
         let env = try harnessEnvironment()
         guard let apiEndpoint = env["IOS_API_ENDPOINT"], !apiEndpoint.isEmpty else {
             throw XCTSkip("IOS_API_ENDPOINT is not configured")
@@ -35,7 +35,7 @@ final class RealBackendDifferenceHarnessTests: XCTestCase {
 
         let result: RealBackendDifferenceHarnessResult
         do {
-            result = try RealBackendDifferenceHarness.run(config)
+            result = try await RealBackendDifferenceHarness.run(config)
         } catch {
             print("ios_real_backend_difference_harness sdk_error: endpoint=\(config.apiEndpoint) error=\(String(reflecting: error))")
             throw error

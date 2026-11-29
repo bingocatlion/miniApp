@@ -5818,16 +5818,7 @@ open class MessagingClient:
     public func uniffiClonePointer() -> UnsafeMutableRawPointer {
         return try! rustCall { uniffi_mp_sdk_ffi_fn_clone_messagingclient(self.pointer, $0) }
     }
-public convenience init(apiEndpoint: String, authManager: AuthManager)throws  {
-    let pointer =
-        try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_constructor_messagingclient_new(
-        FfiConverterString.lower(apiEndpoint),
-        FfiConverterTypeAuthManager.lower(authManager),$0
-    )
-}
-    self.init(unsafeFromRawPointer: pointer)
-}
+    // No primary constructor declared for this class.
 
     deinit {
         guard let pointer = pointer else {
@@ -5838,15 +5829,34 @@ public convenience init(apiEndpoint: String, authManager: AuthManager)throws  {
     }
 
     
-public static func newWithStorageConfig(apiEndpoint: String, authManager: AuthManager, preferredStorageBackend: StorageBackendType?, storagePath: String?)throws  -> MessagingClient {
-    return try  FfiConverterTypeMessagingClient.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_constructor_messagingclient_newwithstorageconfig(
-        FfiConverterString.lower(apiEndpoint),
-        FfiConverterTypeAuthManager.lower(authManager),
-        FfiConverterOptionTypeStorageBackendType.lower(preferredStorageBackend),
-        FfiConverterOptionString.lower(storagePath),$0
-    )
-})
+public static func create(apiEndpoint: String, authManager: AuthManager)async throws  -> MessagingClient {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_constructor_messagingclient_create(FfiConverterString.lower(apiEndpoint),FfiConverterTypeAuthManager.lower(authManager)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_pointer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_pointer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_pointer,
+            liftFunc: FfiConverterTypeMessagingClient.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
+}
+
+public static func newWithStorageConfig(apiEndpoint: String, authManager: AuthManager, preferredStorageBackend: StorageBackendType?, storagePath: String?)async throws  -> MessagingClient {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_constructor_messagingclient_newwithstorageconfig(FfiConverterString.lower(apiEndpoint),FfiConverterTypeAuthManager.lower(authManager),FfiConverterOptionTypeStorageBackendType.lower(preferredStorageBackend),FfiConverterOptionString.lower(storagePath)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_pointer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_pointer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_pointer,
+            liftFunc: FfiConverterTypeMessagingClient.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
 
@@ -16546,10 +16556,10 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_constructor_imclient_from_platform_with_encryption() != 47472) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_constructor_messagingclient_new() != 12243) {
+    if (uniffi_mp_sdk_ffi_checksum_constructor_messagingclient_create() != 41617) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_constructor_messagingclient_newwithstorageconfig() != 2479) {
+    if (uniffi_mp_sdk_ffi_checksum_constructor_messagingclient_newwithstorageconfig() != 55147) {
         return InitializationResult.apiChecksumMismatch
     }
 

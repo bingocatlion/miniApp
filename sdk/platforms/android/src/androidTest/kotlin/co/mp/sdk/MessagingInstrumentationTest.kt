@@ -1,6 +1,7 @@
 package co.mp.sdk
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -10,9 +11,9 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class MessagingInstrumentationTest {
     @Test
-    fun scopedHistoryMetricsAndRecoveryBindingsAreReachableOnAndroid() {
+    fun scopedHistoryMetricsAndRecoveryBindingsAreReachableOnAndroid() = runBlocking {
         val authManager = AuthManager("https://api.example.com")
-        val messagingClient = MessagingClient("https://api.example.com", authManager)
+        val messagingClient = MessagingClient.create("https://api.example.com", authManager)
         val scopedHistory:
             (MessagingClient, UInt, String?, String?) -> List<Message> =
             MessagingClient::`getMessageHistoryWithCursor`

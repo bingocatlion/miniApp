@@ -85,7 +85,7 @@ final class SwiftBindingsTests: XCTestCase {
     }
 
     func testMessagingStorageRuntimeApiSurfaceIsReachable() {
-        let constructor: (String, AuthManager, StorageBackendType?, String?) throws -> MessagingClient =
+        let constructor: (String, AuthManager, StorageBackendType?, String?) async throws -> MessagingClient =
             MessagingClient.newWithStorageConfig
         let configure: (MessagingClient) -> (String, String, String?, StorageBackendType?, String?) throws -> Void =
             MessagingClient.configureProtocolRuntimeWithStorage
@@ -122,7 +122,7 @@ final class SwiftBindingsTests: XCTestCase {
     }
 
     func testSdkUpdateListenerRecoveryEventSurfaceIsReachable() {
-        let setListener: (SdkClient) -> (SdkUpdateListener?) throws -> Void =
+        let setListener: (SdkClient) -> (SdkUpdateListener?) async throws -> Void =
             SdkClient.setUpdateListener
         let listener = RecordingSdkUpdateListener()
         let historyInvalidated = SdkUpdateEvent(
@@ -157,7 +157,7 @@ final class SwiftBindingsTests: XCTestCase {
             requireE2eeQtsFailureMetrics: true,
             e2eeChatId: 7007
         )
-        let run: (RealBackendDifferenceHarnessConfig) throws -> RealBackendDifferenceHarnessResult =
+        let run: (RealBackendDifferenceHarnessConfig) async throws -> RealBackendDifferenceHarnessResult =
             RealBackendDifferenceHarness.run
 
         XCTAssertEqual(config.preferredStorageBackend, .sqlite)

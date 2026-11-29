@@ -64,7 +64,7 @@ class AndroidSdkFlowsInstrumentationTest {
     @Test
     fun messagingFlowSmoke() = runBlocking {
         val auth = AuthManager("http://127.0.0.1:1")
-        val messaging = MessagingClient("ws://127.0.0.1:1/ws", auth)
+        val messaging = MessagingClient.create("ws://127.0.0.1:1/ws", auth)
         try {
             assertInvocable(runCatching { messaging.`connect`() })
             assertInvocable(runCatching { messaging.`sendMessage`("hello", "demo-recipient") })

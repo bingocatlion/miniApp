@@ -144,9 +144,9 @@ impl MessagingClient {
         &self.inner
     }
 
-    /// Create a new messaging client (UDL constructor)
-    pub fn new(api_endpoint: String, auth_manager: Arc<AuthManager>) -> FfiResult<Self> {
-        Self::new_with_storage_config(api_endpoint, auth_manager, None, None)
+    /// Creates a messaging client with the default updates storage configuration.
+    pub async fn create(api_endpoint: String, auth_manager: Arc<AuthManager>) -> FfiResult<Self> {
+        Self::create_with_storage_config(api_endpoint, auth_manager, None, None).await
     }
 
     /// Create a new messaging client with explicit updates storage config.
@@ -154,28 +154,31 @@ impl MessagingClient {
     /// `storage_path` is a storage directory `D` (D-SDK-FFI-01): updates live in
     /// `D/updates_storage.db` and `D` is created when missing. A database file path fails with
     /// `ConfigurationError` ("storage_path must be a directory").
-    pub fn new_with_storage_config(
+    pub async fn create_with_storage_config(
         api_endpoint: String,
         auth_manager: Arc<AuthManager>,
         preferred_storage_backend: Option<StorageBackendType>,
         storage_path: Option<String>,
     ) -> FfiResult<Self> {
-        prepare_ffi_storage_dir(storage_path.as_deref())?;
+        let path_for_setup = storage_path.clone();
+        let runtime = auth_manager.runtime();
+        runtime
+            .run_blocking(move || prepare_ffi_storage_dir(path_for_setup.as_deref()))
+            .await??;
+        tracing::debug!("initializing legacy SDK messaging client");
         let endpoint_for_init = api_endpoint.clone();
-        let messaging_client = auth_manager.executor().block_on(async move {
-            let mut client = CoreMessagingClient::new()
-                .await
-                .map_err(map_channel_session_error)?;
-            let config = CoreMessagingClientConfig {
-                server_url: endpoint_for_init,
-                ..CoreMessagingClientConfig::default()
-            };
-            client
-                .initialize(config)
-                .await
-                .map_err(map_channel_session_error)?;
-            Ok::<_, crate::error::SdkError>(client)
-        })?;
+        let messaging_client = runtime
+            .run(async move {
+                let mut client = CoreMessagingClient::new().await?;
+                let config = CoreMessagingClientConfig {
+                    server_url: endpoint_for_init,
+                    ..CoreMessagingClientConfig::default()
+                };
+                client.initialize(config).await?;
+                Ok::<_, CoreSessionError>(client)
+            })
+            .await?
+            .map_err(map_channel_session_error)?;
 
         Ok(Self {
             api_endpoint,
@@ -195,19 +198,21 @@ impl MessagingClient {
         })
     }
 
+    /// Exposes the existing named storage factory to Swift and Kotlin.
     #[allow(non_snake_case)]
-    pub fn newWithStorageConfig(
+    pub async fn newWithStorageConfig(
         api_endpoint: String,
         auth_manager: Arc<AuthManager>,
         preferred_storage_backend: Option<StorageBackendType>,
         storage_path: Option<String>,
     ) -> FfiResult<Self> {
-        Self::new_with_storage_config(
+        Self::create_with_storage_config(
             api_endpoint,
             auth_manager,
             preferred_storage_backend,
             storage_path,
         )
+        .await
     }
 
     /// Configure protocol runtime and import auth token for raw protocol calls.
@@ -2826,16 +2831,18 @@ mod tests {
     use super::*;
     use mp_sdk_core::errors::SdkError as CoreSessionError;
 
+    /// Creates a fixture for tests whose remaining legacy RPC methods are synchronous.
+    fn create_sync_test_client(endpoint: String, auth: Arc<AuthManager>) -> MessagingClient {
+        futures::executor::block_on(MessagingClient::create(endpoint, auth))
+            .expect("create messaging client")
+    }
+
     /// Legacy connection state can be queried on an asynchronous host.
     #[tokio::test]
     async fn should_query_legacy_messaging_connection_on_foreign_executor() {
-        let client = tokio::task::spawn_blocking(|| {
-            let endpoint = "https://example.test".to_owned();
-            let auth = Arc::new(AuthManager::new(endpoint.clone()).unwrap());
-            MessagingClient::new(endpoint, auth).unwrap()
-        })
-        .await
-        .unwrap();
+        let endpoint = "https://example.test".to_owned();
+        let auth = Arc::new(AuthManager::new(endpoint.clone()).unwrap());
+        let client = MessagingClient::create(endpoint, auth).await.unwrap();
 
         let write_guard = client.inner.write().await;
         let mut state = Box::pin(client.get_connection_state());
@@ -2868,11 +2875,11 @@ mod tests {
 
     /// Messaging shares its authentication executor, while local P2P services own theirs.
     #[cfg(feature = "p2p")]
-    #[test]
-    fn should_scope_messaging_and_p2p_to_their_instance_executors() {
+    #[tokio::test]
+    async fn should_scope_messaging_and_p2p_to_their_instance_executors() {
         let endpoint = "https://example.test".to_owned();
         let auth = Arc::new(AuthManager::new(endpoint.clone()).unwrap());
-        let client = MessagingClient::new(endpoint, auth.clone()).unwrap();
+        let client = MessagingClient::create(endpoint, auth.clone()).await.unwrap();
         let chat = crate::P2pChatService::new(1, 10, 100, None);
         let discovery = crate::P2pDiscoveryService::new(1, 10, 100, None);
         assert_eq!(client.executor().id(), auth.executor().id());
@@ -2881,11 +2888,8 @@ mod tests {
 
         let worker = chat.executor().spawn(std::future::pending::<()>());
         drop(chat);
-        assert!(discovery.executor().block_on(worker).unwrap_err().is_cancelled());
-        assert_eq!(
-            discovery.executor().block_on(discovery.executor().spawn(async { 42 })).unwrap(),
-            42
-        );
+        assert!(worker.await.unwrap_err().is_cancelled());
+        assert_eq!(discovery.executor().spawn(async { 42 }).await.unwrap(), 42);
     }
 
     /// Stateless compatibility calls can run in a host task with no SDK runtime.
@@ -3189,8 +3193,7 @@ mod tests {
             crate::auth::AuthManager::new("http://127.0.0.1:8081".to_string())
                 .expect("create auth manager"),
         );
-        let client = MessagingClient::new("ws://127.0.0.1:8081".to_string(), auth)
-            .expect("create messaging client");
+        let client = create_sync_test_client("ws://127.0.0.1:8081".to_string(), auth);
 
         let invalid = client.account_set_authorization_ttl_raw(vec![0xFF, 0xFF, 0xFF]);
         assert!(matches!(
@@ -3214,8 +3217,7 @@ mod tests {
             crate::auth::AuthManager::new("http://127.0.0.1:8081".to_string())
                 .expect("create auth manager"),
         );
-        let client = MessagingClient::new("ws://127.0.0.1:8081".to_string(), auth)
-            .expect("create messaging client");
+        let client = create_sync_test_client("ws://127.0.0.1:8081".to_string(), auth);
 
         let invalid = client.init_connection_raw(vec![0xFF, 0xFF, 0xFF]);
         assert!(matches!(
@@ -3242,8 +3244,7 @@ mod tests {
             crate::auth::AuthManager::new("http://127.0.0.1:8081".to_string())
                 .expect("create auth manager"),
         );
-        let client = MessagingClient::new("ws://127.0.0.1:8081".to_string(), auth)
-            .expect("create messaging client");
+        let client = create_sync_test_client("ws://127.0.0.1:8081".to_string(), auth);
 
         let result = client.messages_get_dh_config_raw(vec![0xFF, 0xFF, 0xFF]);
 
@@ -3269,8 +3270,7 @@ mod tests {
             crate::auth::AuthManager::new("http://127.0.0.1:8081".to_string())
                 .expect("create auth manager"),
         );
-        let client = MessagingClient::new("ws://127.0.0.1:1".to_string(), auth)
-            .expect("create messaging client");
+        let client = create_sync_test_client("ws://127.0.0.1:1".to_string(), auth);
         client
             .configure_protocol_runtime_with_storage_and_app_id(
                 "1001".to_string(),
@@ -3299,8 +3299,7 @@ mod tests {
             crate::auth::AuthManager::new("http://127.0.0.1:8081".to_string())
                 .expect("create auth manager"),
         );
-        let client = MessagingClient::new("ws://127.0.0.1:8081".to_string(), auth)
-            .expect("create messaging client");
+        let client = create_sync_test_client("ws://127.0.0.1:8081".to_string(), auth);
 
         let invalid_user = client.configure_protocol_runtime(
             "abc".to_string(),
@@ -3344,33 +3343,40 @@ mod tests {
         assert!(matches!(backend, UpdatesStorageBackend::IndexedDb { .. }));
     }
 
-    #[test]
-    fn test_messaging_client_storage_config_is_visible_for_platform_bindings() {
+    #[tokio::test]
+    async fn test_messaging_client_storage_config_is_visible_for_platform_bindings() {
         let auth = Arc::new(
             crate::auth::AuthManager::new("http://127.0.0.1:8081".to_string())
                 .expect("create auth manager"),
         );
         // `storage_path` is a storage directory (D-SDK-FFI-01).
         let dir = tempfile::tempdir().expect("tempdir");
-        let client = MessagingClient::new_with_storage_config(
+        let storage_path = dir.path().join("new-storage-root");
+        let client = MessagingClient::newWithStorageConfig(
             "ws://127.0.0.1:8081".to_string(),
             auth,
             Some(StorageBackendType::Sqlite),
-            Some(dir.path().to_string_lossy().to_string()),
+            Some(storage_path.to_string_lossy().to_string()),
         )
+        .await
         .expect("create messaging client");
+        #[cfg(not(target_arch = "wasm32"))]
+        assert!(storage_path.is_dir());
+        let backend = tokio::task::spawn_blocking(move || client.get_updates_storage_backend_name())
+            .await
+            .unwrap();
 
         #[cfg(not(target_arch = "wasm32"))]
-        assert_eq!(client.get_updates_storage_backend_name(), "rusqlite");
+        assert_eq!(backend, "rusqlite");
 
         #[cfg(target_arch = "wasm32")]
-        assert_eq!(client.get_updates_storage_backend_name(), "sqlite_wasm");
+        assert_eq!(backend, "sqlite_wasm");
     }
 
     /// D-SDK-FFI-01: the messaging client rejects a database file as `storage_path`.
     #[cfg(not(target_arch = "wasm32"))]
-    #[test]
-    fn test_messaging_client_rejects_file_storage_path() {
+    #[tokio::test]
+    async fn test_messaging_client_rejects_file_storage_path() {
         let auth = Arc::new(
             crate::auth::AuthManager::new("http://127.0.0.1:8081".to_string())
                 .expect("create auth manager"),
@@ -3378,12 +3384,13 @@ mod tests {
         let root = tempfile::tempdir().expect("tempdir");
         let file = root.path().join("legacy-updates");
         std::fs::write(&file, b"x").expect("write file");
-        let err = MessagingClient::new_with_storage_config(
+        let err = MessagingClient::create_with_storage_config(
             "ws://127.0.0.1:8081".to_string(),
             auth,
             Some(StorageBackendType::Sqlite),
             Some(file.to_string_lossy().to_string()),
         )
+        .await
         .err()
         .expect("file storage_path must be rejected");
         assert!(matches!(err, crate::error::SdkError::ConfigurationError));
@@ -3400,8 +3407,7 @@ mod tests {
             crate::auth::AuthManager::new("http://127.0.0.1:8081".to_string())
                 .expect("create auth manager"),
         );
-        let client = MessagingClient::new("ws://127.0.0.1:8081".to_string(), auth)
-            .expect("create messaging client");
+        let client = create_sync_test_client("ws://127.0.0.1:8081".to_string(), auth);
 
         let metrics = client.get_hole_metrics_snapshot();
         assert_eq!(metrics.hole_open_total, 0);
@@ -3416,8 +3422,7 @@ mod tests {
             crate::auth::AuthManager::new("http://127.0.0.1:8081".to_string())
                 .expect("create auth manager"),
         );
-        let client = MessagingClient::new("ws://127.0.0.1:8081".to_string(), auth)
-            .expect("create messaging client");
+        let client = create_sync_test_client("ws://127.0.0.1:8081".to_string(), auth);
 
         let metrics = client.get_e2ee_metrics_snapshot();
         assert_eq!(metrics.e2ee_sync_batch_total, 0);

@@ -525,14 +525,14 @@ pub(crate) fn ffi_storage_layout(
 
 /// Validates an FFI `storage_path` as a directory and creates it on native platforms.
 ///
-/// A database file path fails with `ConfigurationError`; the last-error detail says
-/// "storage_path must be a directory".
-pub(crate) fn prepare_ffi_storage_dir(storage_path: Option<&str>) -> FfiResult<()> {
-    let layout = mp_sdk_core::storage_layout::StorageLayout::parse(storage_path)
-        .map_err(crate::error::SdkError::from)?;
+/// Retains the core error so async callers can lower it after the blocking work.
+pub(crate) fn prepare_ffi_storage_dir(
+    storage_path: Option<&str>,
+) -> mp_sdk_core::error::SdkResult<()> {
+    let layout = mp_sdk_core::storage_layout::StorageLayout::parse(storage_path)?;
     #[cfg(not(target_arch = "wasm32"))]
     if let Some(layout) = layout.as_ref() {
-        layout.prepare().map_err(crate::error::SdkError::from)?;
+        layout.prepare()?;
     }
     tracing::debug!(input = ?storage_path, output = ?layout, "prepare_ffi_storage_dir");
     Ok(())

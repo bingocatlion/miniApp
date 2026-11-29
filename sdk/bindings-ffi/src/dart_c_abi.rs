@@ -1282,7 +1282,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_new(
         Err(_) => return ptr::null_mut(),
     };
 
-    match MessagingClient::new(endpoint, auth) {
+    match futures::executor::block_on(MessagingClient::create(endpoint, auth)) {
         Ok(client) => Box::into_raw(Box::new(Arc::new(client))) as *mut MessagingClient,
         Err(_) => ptr::null_mut(),
     }
@@ -1313,7 +1313,12 @@ pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_new_with_storage_config(
         Err(_) => return ptr::null_mut(),
     };
 
-    match MessagingClient::new_with_storage_config(endpoint, auth, backend, storage_path) {
+    match futures::executor::block_on(MessagingClient::create_with_storage_config(
+        endpoint,
+        auth,
+        backend,
+        storage_path,
+    )) {
         Ok(client) => Box::into_raw(Box::new(Arc::new(client))) as *mut MessagingClient,
         Err(_) => ptr::null_mut(),
     }

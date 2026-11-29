@@ -73,7 +73,7 @@ class MpSdkInstrumentationTest {
     @Test
     fun testMessagingClientUsesCurrentGeneratedConstructors() = runBlocking {
         val authManager = AuthManager("https://api.example.com")
-        val messagingClient = MessagingClient("https://api.example.com", authManager)
+        val messagingClient = MessagingClient.create("https://api.example.com", authManager)
 
         assertNotNull(messagingClient)
         assertEquals(ConnectionState.DISCONNECTED, messagingClient.getConnectionState())

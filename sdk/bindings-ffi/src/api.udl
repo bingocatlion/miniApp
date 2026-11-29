@@ -1454,11 +1454,11 @@ interface ImClient {
 };
 
 interface MessagingClient {
-    [Throws=SdkError]
+    [Name=create, Async, Throws=SdkError]
     constructor(string api_endpoint, AuthManager auth_manager);
 
     // storage_path is a storage DIRECTORY; updates use <storage_path>/updates_storage.db.
-    [Name=newWithStorageConfig, Throws=SdkError]
+    [Name=newWithStorageConfig, Async, Throws=SdkError]
     constructor(
         string api_endpoint,
         AuthManager auth_manager,

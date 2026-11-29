@@ -71,22 +71,23 @@ public struct RealBackendDifferenceHarnessResult {
 }
 
 public enum RealBackendDifferenceHarness {
-    public static func run(_ config: RealBackendDifferenceHarnessConfig) throws -> RealBackendDifferenceHarnessResult {
+    /// Runs the configured recovery and RPC assertions after awaiting client initialization.
+    public static func run(_ config: RealBackendDifferenceHarnessConfig) async throws -> RealBackendDifferenceHarnessResult {
         if config.requireE2eeQtsFailureMetrics {
-            return try runE2eeQtsFailureMetrics(config)
+            return try await runE2eeQtsFailureMetrics(config)
         }
         if config.requireModeration501 {
-            return try runModeration501(config)
+            return try await runModeration501(config)
         }
         if config.requireAuthorizationTtl {
-            return try runAuthorizationTtl(config)
+            return try await runAuthorizationTtl(config)
         }
         if config.requireInitConnectionForbidden {
-            return try runInitConnectionForbidden(config)
+            return try await runInitConnectionForbidden(config)
         }
 
         let authManager = try AuthManager(apiEndpoint: config.apiEndpoint)
-        let messagingClient = try MessagingClient.newWithStorageConfig(
+        let messagingClient = try await MessagingClient.newWithStorageConfig(
             apiEndpoint: config.apiEndpoint,
             authManager: authManager,
             preferredStorageBackend: config.preferredStorageBackend,
@@ -139,7 +140,7 @@ public enum RealBackendDifferenceHarness {
                         "before=\(before.holeCloseTotal) after=\(after.holeCloseTotal)"
                 )
             }
-            let recoveryEvents = try waitForTooLongRecoveryEvents(listener)
+            let recoveryEvents = try await waitForTooLongRecoveryEvents(listener)
             return RealBackendDifferenceHarnessResult(
                 peerId: config.senderUserId,
                 messageId: nil,
@@ -188,9 +189,9 @@ public enum RealBackendDifferenceHarness {
 
     private static func runE2eeQtsFailureMetrics(
         _ config: RealBackendDifferenceHarnessConfig
-    ) throws -> RealBackendDifferenceHarnessResult {
+    ) async throws -> RealBackendDifferenceHarnessResult {
         let authManager = try AuthManager(apiEndpoint: config.apiEndpoint)
-        let messagingClient = try MessagingClient.newWithStorageConfig(
+        let messagingClient = try await MessagingClient.newWithStorageConfig(
             apiEndpoint: config.apiEndpoint,
             authManager: authManager,
             preferredStorageBackend: config.preferredStorageBackend,
@@ -281,9 +282,9 @@ public enum RealBackendDifferenceHarness {
 
     private static func runModeration501(
         _ config: RealBackendDifferenceHarnessConfig
-    ) throws -> RealBackendDifferenceHarnessResult {
+    ) async throws -> RealBackendDifferenceHarnessResult {
         let authManager = try AuthManager(apiEndpoint: config.apiEndpoint)
-        let messagingClient = try MessagingClient.newWithStorageConfig(
+        let messagingClient = try await MessagingClient.newWithStorageConfig(
             apiEndpoint: config.apiEndpoint,
             authManager: authManager,
             preferredStorageBackend: config.preferredStorageBackend,
@@ -326,9 +327,9 @@ public enum RealBackendDifferenceHarness {
 
     private static func runAuthorizationTtl(
         _ config: RealBackendDifferenceHarnessConfig
-    ) throws -> RealBackendDifferenceHarnessResult {
+    ) async throws -> RealBackendDifferenceHarnessResult {
         let authManager = try AuthManager(apiEndpoint: config.apiEndpoint)
-        let messagingClient = try MessagingClient.newWithStorageConfig(
+        let messagingClient = try await MessagingClient.newWithStorageConfig(
             apiEndpoint: config.apiEndpoint,
             authManager: authManager,
             preferredStorageBackend: config.preferredStorageBackend,
@@ -371,9 +372,9 @@ public enum RealBackendDifferenceHarness {
 
     private static func runInitConnectionForbidden(
         _ config: RealBackendDifferenceHarnessConfig
-    ) throws -> RealBackendDifferenceHarnessResult {
+    ) async throws -> RealBackendDifferenceHarnessResult {
         let authManager = try AuthManager(apiEndpoint: config.apiEndpoint)
-        let client = try MessagingClient.newWithStorageConfig(
+        let client = try await MessagingClient.newWithStorageConfig(
             apiEndpoint: config.apiEndpoint,
             authManager: authManager,
             preferredStorageBackend: config.preferredStorageBackend,
@@ -434,7 +435,7 @@ public enum RealBackendDifferenceHarness {
         throw HarnessError.assertionFailed("\(operation) unexpectedly succeeded; expected API 501")
     }
 
-    private static func waitForTooLongRecoveryEvents(_ listener: RecordingSdkUpdateListener) throws -> [String] {
+    private static func waitForTooLongRecoveryEvents(_ listener: RecordingSdkUpdateListener) async throws -> [String] {
         for _ in 0..<50 {
             let events = listener.snapshot()
             let hasHistoryInvalidated = events.contains { event in
@@ -452,7 +453,7 @@ public enum RealBackendDifferenceHarness {
                     }
                     .map(\.kind)
             }
-            Thread.sleep(forTimeInterval: 0.1)
+            try await Task.sleep(nanoseconds: 100_000_000)
         }
         let observed = listener.snapshot().map { "\($0.kind):\($0.payloadJson)" }
         throw HarnessError.assertionFailed("missing iOS tooLong recovery events: \(observed)")

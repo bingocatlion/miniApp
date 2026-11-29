@@ -18,7 +18,7 @@ class RealBackendDifferenceHarnessTest {
                 expectedText = "android-app-facing-difference",
             )
         val run:
-            (RealBackendDifferenceHarnessConfig) -> RealBackendDifferenceHarnessResult =
+            suspend (RealBackendDifferenceHarnessConfig) -> RealBackendDifferenceHarnessResult =
             RealBackendDifferenceHarness::run
 
         assertEquals(StorageBackendType.SQLITE, config.preferredStorageBackend)

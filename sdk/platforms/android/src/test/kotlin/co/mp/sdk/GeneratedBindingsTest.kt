@@ -35,7 +35,7 @@ class GeneratedBindingsTest {
     @Test
     fun `messaging storage runtime api surface is reachable`() {
         val constructor:
-            (String, AuthManager, StorageBackendType?, String?) -> MessagingClient =
+            suspend (String, AuthManager, StorageBackendType?, String?) -> MessagingClient =
             MessagingClient.Companion::`newWithStorageConfig`
         val configure:
             (MessagingClient, String, String, String?, StorageBackendType?, String?) -> Unit =
@@ -74,7 +74,7 @@ class GeneratedBindingsTest {
 
     @Test
     fun `sdk update listener recovery event surface is reachable`() {
-        val setListener: (SdkClient, SdkUpdateListener?) -> Unit =
+        val setListener: suspend (SdkClient, SdkUpdateListener?) -> Unit =
             SdkClient::`setUpdateListener`
         val receivedEvents = mutableListOf<SdkUpdateEvent>()
         val listener = object : SdkUpdateListener {

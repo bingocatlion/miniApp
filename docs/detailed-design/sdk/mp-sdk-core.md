@@ -326,6 +326,8 @@ Rust 宿主通过 `MpSdk::shutdown().await` 关闭 Foundation。关闭开始后�
 
 旧版 UniFFI `MessagingClient` 提供可等待的连接、重连、断开、连接快照及消息与连接监听登记。连接和重连先检查认证，同一个实例在核心客户端锁内变更连接。Swift 可用 `await messaging.setConnectionStateListener(listener: listener)`，再 `try await messaging.connect()`。需要确认关闭结果时，可等待 `messaging.disconnect()` 后读取 `getConnectionState()`。
 
+旧版消息客户端创建可用 Swift `try await MessagingClient.create(apiEndpoint: endpoint, authManager: auth)` 或 Kotlin 协程中的 `MessagingClient.create(endpoint, auth)`。指定更新存储时，等待 `MessagingClient.newWithStorageConfig`。原生存储目录由阻塞线程验证和创建。Rust 调用点保留路径错误详情，Swift 与 Kotlin 可处理 `ConfigurationError`。客户端继续使用该认证实例的执行器。
+
 UniFFI `P2pDiscoveryService` 的启动、停止、已发现设备查询和发现事件提取使用异步调用。实例按顺序处理生命周期和后端事件。宿主结束等待后，已接收的生命周期命令会完成，轮询取得的事件保留在 SDK 队列。Swift 可用 `try await discovery.start()` 启动，再调用 `try await discovery.discoveredPeersJson()`；Kotlin 在协程中调用对应方法。`localAdvertisementJson()` 从本地配置立即生成。
 
 UniFFI `P2pChatService` 的启停、设备票据登记、发送与收件箱读取同样可等待。已接收的启停命令按顺序完成。收件箱先把传输包交给实例缓存，再由当前读取者提取。Swift 宿主可用 `try await chat.registerDiscoveryPeerJson(peerJson: peerJson)` 登记发现结果，通过 `try await chat.sendTextToPeer(accountId: accountId, deviceId: deviceId, content: text, endpointTicket: ticket)` 等待发送回执。

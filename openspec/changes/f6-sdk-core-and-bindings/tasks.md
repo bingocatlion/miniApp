@@ -70,6 +70,7 @@
   - P2P LAN 发现的生命周期、设备列表和事件提取已异步。原生示例按顺序等待同一实例的操作，验证 SDK 本地事件在并发提取时只交付一次。 [发现回归](../../../docs/bugfix/BugFix-20261129-uniffi-async-p2p-discovery.md)
   - P2P 聊天的启停、登记、发送和收件箱已异步。验证连接启停顺序、登记后发送和并发读取只提取一次。Android 收件箱由随宿主生命周期结束的协程轮询。 [聊天回归](../../../docs/bugfix/BugFix-20261129-uniffi-async-p2p-chat.md)
   - 旧版 `MessagingClient` 的连接生命周期、状态查询及消息与连接监听登记已异步。宿主执行器回归覆盖锁等待让出、认证拒绝和断开后的状态。 [连接回归](../../../docs/bugfix/BugFix-20261129-uniffi-async-legacy-connection.md)
+  - 旧版消息的默认和自定义存储工厂使用异步初始化。覆盖宿主直接创建、创建存储目录和错误详情。Swift/Kotlin 恢复验收工具等待构造和轮询。 [创建回归](../../../docs/bugfix/BugFix-20261129-uniffi-async-legacy-create.md)
 - [x] 3.5 删除 `api_client.rs` 同步 `ureq` 路径与 `ureq` 依赖；验证 `cargo tree -i ureq` 在默认与 `im,p2p` 组合均为空
   - 已将原生文件配置接到异步 Reqwest，实现原生 `HttpClient`。回环验证取消关闭连接、成功配置保留、错误映射与拒绝重定向。 [回归记录](../../../docs/bugfix/BugFix-20261129-file-config-request-cancellation.md)
   - 原生文件详情和 Range 已复用异步传输。回环验证取消和重开续传、异常范围、同文件并发、解密重试。 [回归记录](../../../docs/bugfix/BugFix-20261129-async-file-range-resume.md)

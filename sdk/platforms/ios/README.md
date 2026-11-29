@@ -172,7 +172,7 @@ Native compression is available on iOS/tvOS targets through AVFoundation. The fa
 ### Messaging
 
 ```swift
-let messagingClient = MessagingClient(apiEndpoint: "https://your-api-endpoint.com", authManager: authManager)
+let messagingClient = try await MessagingClient.create(apiEndpoint: "https://your-api-endpoint.com", authManager: authManager)
 
 // Set up listeners
 class MyMessageListener: MessageListener {
