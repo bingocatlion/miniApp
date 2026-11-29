@@ -1,5 +1,7 @@
 //! Shared metadata and application scope rules for IM RPC dispatch.
 
+pub mod update_state;
+
 use im_protocol::{
     rpc_context::RpcContext, wire2::control::error_code, ProtocolError, ProtocolResult,
 };

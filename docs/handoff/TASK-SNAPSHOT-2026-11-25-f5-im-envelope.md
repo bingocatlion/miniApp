@@ -1406,3 +1406,9 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 
 - 授权策略写入、事件 outbox 与过期处理使用基线迁移提供的表和索引。IM worker 补齐缺失排期或提前未来排期并保留既有租约，核心刷新会话按 ADR-0007 保持独立。
 - PG17.12、Redis 与 Wire2 五个目标共 29 项通过。受限登录复现并修复 schema 权限失败，双进程验证策略事件送达、会话撤销和两条撤销通知最终送达。F5 为 44/58，正式预发待验收。 [修复记录](../bugfix/BugFix-20261129-im-authorization-policy-runtime-ddl.md)
+
+### 2026-11-29 · 独立 IM 网关与 Updates 状态
+
+- 内存 Updates 状态和既有 219 项状态测试迁入 `mp-im/routing`。独立调用方可注入默认应用解析器，宿主继续通过现有入口使用平台配置。
+- `mp-im/server` 通过 528 项测试。宿主 32 项通过，包含 PostgreSQL、Redis、实际 NATS JetStream、G3、G4 和意外断线后补齐五条消息。独立 crate 的生产依赖图排除 `mp-server`。
+- F5 加入 1.6 独立可执行产物和镜像门禁，进度为 44/59。保留当前 `im.protocol`；首个小程序 Wire2 业务方法使用独立 `api.proto`、`types.proto`、package 与描述符。 [独立网关设计](../../openspec/changes/f5-im-p2p-runtime/design.md#d11-独立网关与业务协议包)

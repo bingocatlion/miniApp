@@ -14,6 +14,7 @@
   - 2026-11-29 PostgreSQL Updates 生产后端、旧适配器、配置、推送端点标识与失败记录已迁至 `mp-im`。独立 PostgreSQL 配置通过 304 项，加入实际 Redis 后通过 319 项。服务端 PG17 和 Wire2 五个目标共 55 项通过。ScyllaDB 实库、消费装配和网关继续跟踪。
   - 2026-11-29 ScyllaDB Updates 适配器已迁至 `mp-im/scylla-backend`，沿用原有宿主工厂。独立套件 324 项通过，包含 26 项 Scylla 契约。宿主 Scylla runtime 和双库 parity 两个测试目标编译通过，适配器迁移后的 ScyllaDB 实库回归待跑。
   - 2026-11-29 基础存储工厂、计数器和共享仓储组装已迁至 `mp-im`。宿主复用工厂装配 Basu 或 NATS。独立套件 354 项通过，宿主在实际 PG17、Redis 和 NATS 上通过 52 项。
+  - 2026-11-29 内存 Updates 状态迁入 `mp-im/routing`，默认应用解析由宿主注入，保留 219 项既有状态回归。独立 crate 528 项通过，宿主 PG17、Redis、NATS 及 OAuth/WSS 32 项通过，包含双宿主收发与断线补齐。
 - [ ] 1.2 `mp-server` 增加 feature `im = ["dep:mp-im", "mp-im/server"]`，`main.rs` 只保留一处 `#[cfg(feature="im")]` 装配（`mp_im::start / stop`），feature 关闭时 `/v1/open/im` 与 `/oauth2/im:credentials` 走 fallback 返回 3800；验证 L0 用例 `should_return_3800_when_im_feature_disabled` 通过
   - 2026-11-29 默认构建实测整段 `/v1/open/im` 路径、通知发送和凭据入口返回 3800。启用 IM 后凭据入口仍校验认证。两种构建各通过 6 项严格回归，默认二进制的路由清单排除回退方法。独立 crate 的启动与关闭装配仍待 1.1。 [回归记录](../../../docs/bugfix/BugFix-20261129-open-im-disabled-fallback.md)
   - 2026-11-29 `mp-server/im` 已选择可选的 `mp-im/server`。默认与仅开启 Redis 的服务依赖树均排除 `mp-im` 和协议 crate。统一启停装配继续跟踪。
@@ -22,6 +23,7 @@
 - [ ] 1.4 按 design D10 删除或 `cfg(any())` 屏蔽 `channel_*`、`matchmaking_*`、`feed_handlers`、`bot_assistant_handlers`、`contacts_users_handlers`、`*stickers_handlers`、`saved_gifs_handlers`、`legacy_secret_chat_handlers`、`e2ee_handlers`，并删除 `docs/migration/im-legacy-keep.md` 所列 f2 暂留文件（billing、assistant、社交仓储）及该清单，重建 IM 验收证据后恢复或删除 `rpc_stub_inventory_contract_test` 中 `#[cfg(any())]` 屏蔽的用例；同时处理 f2 任务 6.15 以 `cfg(any())` 屏蔽的用例（`db_connection_test` 的两个 matchmaking 用例、`im_alignment_repository_postgres_contract_test` 的 c04）与 `schema_im.rs` 中 `matchmaking` / `matchmaking_templates` 的编译占位表；验证 `cargo check -p mp-server --features im` 无告警，`rg -i 'billing|matchmaking' crates/mp-server/src crates/mp-im/src` 输出为空
 - [ ] 1.5 CI 增加 `im`、`im,scylla-backend`、`im,mq-nats` 编译与测试组合，以及 `cargo tree -p mp-server -i mp-im-protocol` 默认 feature 为空的断言；验证 CI 对应 job 绿。依赖：f1 任务 2.6（CI 编译矩阵）
   - 2026-11-25 已加入三种 feature 的编译与 RPC 合同矩阵和默认依赖树断言。三个组合在本机各通过 19 项。GitHub Rust workflow 处于手动禁用状态，等待远端验收。
+- [ ] 1.6 交付独立 IM 网关可执行产物和镜像，生产依赖图排除 `mp-server`。用独立 Auth、两网关、迁移后的 PostgreSQL 和 Redis 验证就绪、跨节点消息送达及网关切换后的恢复和补差。约束见 design D1.1，兼容角色入口继续验收。
 
 ## 2. 上游测试移植（第 2–6 周，BE3）
 

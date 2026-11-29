@@ -31,6 +31,14 @@
 - 理由：F 已经要求 IM 运行态，继续把 22 万行留在 `mp-server` 内会让 MVP5 再搬一次；拆 crate 也让 `cargo tree` 反向断言简单。
 - 备选：保持 `cfg` 门控留在 `mp-server`、MVP5 再拆（`backend-copy-plan.md` 原计划）——拒绝，原因同上。
 
+#### D1.1 独立网关与业务协议包
+
+独立 IM 网关是由 `mp-im` 运行时组成的可执行产物和镜像。生产依赖图排除 `mp-server`，平台服务通过适配器提供 JWT 授权、租户与应用映射、证书和推送凭据。首个版本继续使用当前 PostgreSQL IM 迁移、Redis 集群和 Auth 签发接口。网关保持 8081、WSS 与现有就绪检查，`MP_ROLE=im` 在迁移期间继续可用。
+
+现有 `proto/api.proto`、`proto/types.proto`、`proto/base.proto` 和 `proto/message_envelope.proto` 属于 `im.protocol`。`base.proto` 包含历史 IM 消息框架，Wire2 通用帧、握手、认证和流式响应规则由 `src/wire2` 提供。
+
+首个小程序 Wire2 业务方法加入时，在 `proto/miniapp/v1/` 增加 `api.proto` 和 `types.proto`，采用 `mp.miniapp.v1` package。生成独立 Rust 模块和描述符。两个业务包分别拥有请求、响应与实体；同一 Wire2 网关分发的 ID 在现有方法清单内保持唯一。旧 IM 路径、全限定名、方法号与字段编号保持兼容。
+
 ### D2. 服务端 P2P 归入 feature `im`，不新增服务端 `p2p` feature
 - 做法：`messaging/p2p_{peer,call,mailbox}_handlers.rs` 与 `p2p/` 保留并移入 `mp-im/src/p2p`，随 `im` 编译；删除上游 `[[test]] required-features=["p2p"]`，改为 `required-features=["im"]`。
 - 理由：`ids-time-config.md` §4 的 `mp-server` feature 清单没有 `p2p`；P2P 信令依赖 IM 协议连接，单独 feature 没有意义。

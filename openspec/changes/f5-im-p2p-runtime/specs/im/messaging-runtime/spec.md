@@ -23,7 +23,7 @@
 - **THEN** 服务返回已提交的位置，且重试不会重复生成消息或同步事件
 
 ### Requirement: IM 运行态受 feature 与角色双重门控
-`mp-server` 默认构建 MUST NOT 链接 `mp-im-protocol`；只有以 `--features im` 构建且 `MP_ROLE` 含 `im` 的实例 SHALL 在 `PROTOCOL_SERVER_PORT`（默认 8081）监听 wire2 协议服务。feature 关闭时所有 `/v1/open/im/*` 与 IM 相关路由 SHALL 统一返回 3800 `ImDisabled`。
+`mp-server` 默认构建 MUST NOT 链接 `mp-im-protocol`。在 `mp-server` 的兼容运行方式中，以 `--features im` 构建且 `MP_ROLE` 含 `im` 的实例 SHALL 在 `PROTOCOL_SERVER_PORT`（默认 8081）监听 wire2 协议服务。feature 关闭时所有 `/v1/open/im/*` 与 IM 相关路由 SHALL 统一返回 3800 `ImDisabled`。
 
 #### Scenario: 默认构建不含 IM 协议依赖
 - **WHEN** 执行 `cargo tree -p mp-server -i mp-im-protocol`（默认 feature）
@@ -44,6 +44,22 @@
 #### Scenario: feature 关闭时 IM 接口返回 3800
 - **WHEN** 默认构建的实例收到 `POST /oauth2/im:credentials`
 - **THEN** 返回 HTTP 404、`code=3800`、`error_key=error.im.disabled`
+
+### Requirement: IM 网关可独立构建和部署
+
+IM 网关 SHALL 提供独立的可执行产物和镜像，生产依赖不包含 `mp-server`。独立进程使用已配置的身份适配器、应用映射及存储，对客户端保留 Wire2 认证、收发、恢复与就绪行为。
+
+#### Scenario: 平台 Auth 与 IM 网关分开运行
+- **WHEN** Auth 签发有效的 IM 设备凭据，两个独立网关实例共用已迁移的 PostgreSQL 及 Redis
+- **THEN** 两节点通过就绪检查，客户端可以分别在不同节点认证并收发私聊，网关切换后可恢复连接并补齐离线消息
+
+### Requirement: IM 与小程序的 Wire2 业务协议各自演进
+
+IM 方法、类型及描述符 SHALL 保留在 `im.protocol`。小程序新增 Wire2 业务协议时 SHALL 使用单独的 `api.proto`、`types.proto`、版本化 protobuf package、生成模块和描述符。共享网关分发的方法号 MUST 在 Wire2 方法清单中唯一。
+
+#### Scenario: 首个小程序业务协议加入
+- **WHEN** 构建新增小程序协议的版本
+- **THEN** 两组描述符可独立加载，小程序类型不进入 `im.protocol`，既有 IM 方法号、protobuf 字段号和全限定名保持兼容
 
 ### Requirement: IM 连接凭据只能由平台身份换取
 `oauth.im.credentials`（`POST /oauth2/im:credentials`）SHALL 接受已绑定用户的设备会话 `Authorization: Device mpdv_…`，或 scope 含 `im.session` 的用户 token `mpat_`，并签发协议连接凭据 `{protocol_token, expires_in, im_app_id, im_user_id, im_device_id, endpoint, wire_major, server_static_key, device_certificate}`。`expires_in` 默认 900 秒（`IM_CREDENTIAL_TTL_SECS`）。设备证书依 ADR-0003 签发。
