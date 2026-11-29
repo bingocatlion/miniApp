@@ -5415,7 +5415,7 @@ public protocol MessagingClientProtocol : AnyObject {
     
     func addParticipant(conversationId: String, userId: String) throws 
     
-    func addReaction(messageId: String, reaction: String) throws 
+    func addReaction(messageId: String, reaction: String) async throws
     
     func clearAllDrafts() throws  -> Bool
     
@@ -5441,7 +5441,7 @@ public protocol MessagingClientProtocol : AnyObject {
     
     func deleteChat(chatId: Int64, hardDelete: Bool?) throws  -> Bool
     
-    func deleteMessage(messageId: String) throws 
+    func deleteMessage(messageId: String) async throws
     
     func deletePeerMessages(peer: PeerId, messageIds: [Int64], revoke: Bool) throws 
     
@@ -5469,11 +5469,11 @@ public protocol MessagingClientProtocol : AnyObject {
     
     func e2eeUploadSignedPrekey(deviceId: String, keyId: UInt32, publicKey: [UInt8], signature: [UInt8], timestamp: Int64) throws  -> String
     
-    func editMessage(messageId: String, newContent: String) throws 
+    func editMessage(messageId: String, newContent: String) async throws
     
     func editPeerMessage(peer: PeerId, messageId: Int64, newContent: String) throws 
     
-    func exportMessageHistory(filePath: String) throws 
+    func exportMessageHistory(filePath: String) async throws
     
     func forwardMessagesBetweenPeers(fromPeer: PeerId, toPeer: PeerId, messageIds: [Int64]) throws  -> String
     
@@ -5497,9 +5497,9 @@ public protocol MessagingClientProtocol : AnyObject {
     
     func getConnectionState() async  -> ConnectionState
     
-    func getConversationMessages(conversationId: String, limit: UInt32?, cursor: String?) throws  -> [Message]
+    func getConversationMessages(conversationId: String, limit: UInt32?, cursor: String?) async throws  -> [Message]
     
-    func getConversations() throws  -> [String]
+    func getConversations() async throws  -> [String]
     
     func getCustomEmojiDocumentsCount(documentIds: [Int64]) throws  -> Int32
     
@@ -5565,11 +5565,11 @@ public protocol MessagingClientProtocol : AnyObject {
     
     func getMaxMessageSize()  -> UInt32
     
-    func getMessage(messageId: String) throws  -> Message?
+    func getMessage(messageId: String) async throws  -> Message?
     
-    func getMessageHistory(limit: UInt32) throws  -> [Message]
+    func getMessageHistory(limit: UInt32) async throws  -> [Message]
     
-    func getMessageHistoryWithCursor(limit: UInt32, cursor: String?, conversationId: String?) throws  -> [Message]
+    func getMessageHistoryWithCursor(limit: UInt32, cursor: String?, conversationId: String?) async throws  -> [Message]
     
     func getMessageReactions(messageId: String) throws  -> [String]
     
@@ -5653,17 +5653,17 @@ public protocol MessagingClientProtocol : AnyObject {
     
     func getTopReactionsSummary(limit: Int32, hash: Int64) throws  -> String
     
-    func getTotalMessageCount()  -> UInt32
+    func getTotalMessageCount() async  -> UInt32
     
-    func getUnreadMessageCount()  -> UInt32
+    func getUnreadMessageCount() async  -> UInt32
     
-    func getUnreadMessages() throws  -> [Message]
+    func getUnreadMessages() async throws  -> [Message]
     
     func getUpdatesStorageBackendName() async  -> String
     
     func getUserPresence(userId: String) throws  -> String
     
-    func importMessageHistory(filePath: String) throws 
+    func importMessageHistory(filePath: String) async throws
     
     func initConnectionRaw(requestBytes: [UInt8]) throws  -> [UInt8]
     
@@ -5675,9 +5675,9 @@ public protocol MessagingClientProtocol : AnyObject {
     
     func leaveConversation(conversationId: String) throws 
     
-    func markAllMessagesAsRead(conversationId: String?) throws 
+    func markAllMessagesAsRead(conversationId: String?) async throws
     
-    func markMessageAsRead(messageId: String) throws 
+    func markMessageAsRead(messageId: String) async throws
     
     func markPeerDialogUnread(peer: PeerId, unread: Bool) throws  -> Bool
     
@@ -5717,7 +5717,7 @@ public protocol MessagingClientProtocol : AnyObject {
     
     func searchCustomEmojiSummary(emoticon: String, hash: Int64) throws  -> String
     
-    func searchMessages(query: String, limit: UInt32?, conversationId: String?) throws  -> [Message]
+    func searchMessages(query: String, limit: UInt32?, conversationId: String?) async throws  -> [Message]
     
     func searchStickerSetsCount(query: String, excludeFeatured: Bool, hash: Int64) throws  -> Int32
     
@@ -5727,15 +5727,15 @@ public protocol MessagingClientProtocol : AnyObject {
     
     func sendFeedMediaToPeer(peer: PeerId, feedId: String, contentKind: Int32, title: String?, summary: String?, caption: String?, payload: [UInt8]?, sourceChannelId: Int64?, sourceMessageId: Int64?) throws  -> String
     
-    func sendFileMessage(fileId: String, recipient: String, caption: String?) throws  -> String
+    func sendFileMessage(fileId: String, recipient: String, caption: String?) async throws  -> String
     
-    func sendMessage(content: String, recipient: String) throws  -> String
+    func sendMessage(content: String, recipient: String) async throws  -> String
     
     func sendMessageToPeer(peer: PeerId, content: String) throws  -> String
     
-    func sendMessageWithMetadata(content: String, recipient: String, metadata: [String: String]?) throws  -> String
+    func sendMessageWithMetadata(content: String, recipient: String, metadata: [String: String]?) async throws  -> String
     
-    func sendReply(content: String, originalMessageId: String) throws  -> String
+    func sendReply(content: String, originalMessageId: String) async throws  -> String
     
     func sendTypingIndicator(recipient: String, isTyping: Bool) throws 
     
@@ -5877,12 +5877,21 @@ open func addParticipant(conversationId: String, userId: String)throws  {try rus
 }
 }
     
-open func addReaction(messageId: String, reaction: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_messagingclient_add_reaction(self.uniffiClonePointer(),
-        FfiConverterString.lower(messageId),
-        FfiConverterString.lower(reaction),$0
-    )
-}
+open func addReaction(messageId: String, reaction: String)async throws  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_messagingclient_add_reaction(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(messageId),FfiConverterString.lower(reaction)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
 open func clearAllDrafts()throws  -> Bool {
@@ -6021,11 +6030,21 @@ open func deleteChat(chatId: Int64, hardDelete: Bool?)throws  -> Bool {
 })
 }
     
-open func deleteMessage(messageId: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_messagingclient_delete_message(self.uniffiClonePointer(),
-        FfiConverterString.lower(messageId),$0
-    )
-}
+open func deleteMessage(messageId: String)async throws  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_messagingclient_delete_message(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(messageId)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
 open func deletePeerMessages(peer: PeerId, messageIds: [Int64], revoke: Bool)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
@@ -6152,12 +6171,21 @@ open func e2eeUploadSignedPrekey(deviceId: String, keyId: UInt32, publicKey: [UI
 })
 }
     
-open func editMessage(messageId: String, newContent: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_messagingclient_edit_message(self.uniffiClonePointer(),
-        FfiConverterString.lower(messageId),
-        FfiConverterString.lower(newContent),$0
-    )
-}
+open func editMessage(messageId: String, newContent: String)async throws  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_messagingclient_edit_message(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(messageId),FfiConverterString.lower(newContent)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
 open func editPeerMessage(peer: PeerId, messageId: Int64, newContent: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
@@ -6169,11 +6197,21 @@ open func editPeerMessage(peer: PeerId, messageId: Int64, newContent: String)thr
 }
 }
     
-open func exportMessageHistory(filePath: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_messagingclient_export_message_history(self.uniffiClonePointer(),
-        FfiConverterString.lower(filePath),$0
-    )
-}
+open func exportMessageHistory(filePath: String)async throws  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_messagingclient_export_message_history(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(filePath)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
 open func forwardMessagesBetweenPeers(fromPeer: PeerId, toPeer: PeerId, messageIds: [Int64])throws  -> String {
@@ -6289,21 +6327,38 @@ open func getConnectionState()async  -> ConnectionState {
         )
 }
     
-open func getConversationMessages(conversationId: String, limit: UInt32?, cursor: String?)throws  -> [Message] {
-    return try  FfiConverterSequenceTypeMessage.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_messagingclient_get_conversation_messages(self.uniffiClonePointer(),
-        FfiConverterString.lower(conversationId),
-        FfiConverterOptionUInt32.lower(limit),
-        FfiConverterOptionString.lower(cursor),$0
-    )
-})
+open func getConversationMessages(conversationId: String, limit: UInt32?, cursor: String?)async throws  -> [Message] {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_messagingclient_get_conversation_messages(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(conversationId),FfiConverterOptionUInt32.lower(limit),FfiConverterOptionString.lower(cursor)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterSequenceTypeMessage.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
-open func getConversations()throws  -> [String] {
-    return try  FfiConverterSequenceString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_messagingclient_get_conversations(self.uniffiClonePointer(),$0
-    )
-})
+open func getConversations()async throws  -> [String] {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_messagingclient_get_conversations(
+                    self.uniffiClonePointer()
+
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterSequenceString.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
 open func getCustomEmojiDocumentsCount(documentIds: [Int64])throws  -> Int32 {
@@ -6602,30 +6657,55 @@ open func getMaxMessageSize() -> UInt32 {
 })
 }
     
-open func getMessage(messageId: String)throws  -> Message? {
-    return try  FfiConverterOptionTypeMessage.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_messagingclient_get_message(self.uniffiClonePointer(),
-        FfiConverterString.lower(messageId),$0
-    )
-})
+open func getMessage(messageId: String)async throws  -> Message? {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_messagingclient_get_message(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(messageId)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterOptionTypeMessage.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
-open func getMessageHistory(limit: UInt32)throws  -> [Message] {
-    return try  FfiConverterSequenceTypeMessage.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_messagingclient_get_message_history(self.uniffiClonePointer(),
-        FfiConverterUInt32.lower(limit),$0
-    )
-})
+open func getMessageHistory(limit: UInt32)async throws  -> [Message] {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_messagingclient_get_message_history(
+                    self.uniffiClonePointer(),
+                    FfiConverterUInt32.lower(limit)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterSequenceTypeMessage.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
-open func getMessageHistoryWithCursor(limit: UInt32, cursor: String?, conversationId: String?)throws  -> [Message] {
-    return try  FfiConverterSequenceTypeMessage.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_messagingclient_get_message_history_with_cursor(self.uniffiClonePointer(),
-        FfiConverterUInt32.lower(limit),
-        FfiConverterOptionString.lower(cursor),
-        FfiConverterOptionString.lower(conversationId),$0
-    )
-})
+open func getMessageHistoryWithCursor(limit: UInt32, cursor: String?, conversationId: String?)async throws  -> [Message] {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_messagingclient_get_message_history_with_cursor(
+                    self.uniffiClonePointer(),
+                    FfiConverterUInt32.lower(limit),FfiConverterOptionString.lower(cursor),FfiConverterOptionString.lower(conversationId)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterSequenceTypeMessage.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
 open func getMessageReactions(messageId: String)throws  -> [String] {
@@ -6990,25 +7070,57 @@ open func getTopReactionsSummary(limit: Int32, hash: Int64)throws  -> String {
 })
 }
     
-open func getTotalMessageCount() -> UInt32 {
-    return try!  FfiConverterUInt32.lift(try! rustCall() {
-    uniffi_mp_sdk_ffi_fn_method_messagingclient_get_total_message_count(self.uniffiClonePointer(),$0
-    )
-})
+open func getTotalMessageCount()async  -> UInt32 {
+    return
+        try!  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_messagingclient_get_total_message_count(
+                    self.uniffiClonePointer()
+
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_u32,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_u32,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_u32,
+            liftFunc: FfiConverterUInt32.lift,
+            errorHandler: nil
+
+        )
 }
     
-open func getUnreadMessageCount() -> UInt32 {
-    return try!  FfiConverterUInt32.lift(try! rustCall() {
-    uniffi_mp_sdk_ffi_fn_method_messagingclient_get_unread_message_count(self.uniffiClonePointer(),$0
-    )
-})
+open func getUnreadMessageCount()async  -> UInt32 {
+    return
+        try!  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_messagingclient_get_unread_message_count(
+                    self.uniffiClonePointer()
+
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_u32,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_u32,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_u32,
+            liftFunc: FfiConverterUInt32.lift,
+            errorHandler: nil
+
+        )
 }
     
-open func getUnreadMessages()throws  -> [Message] {
-    return try  FfiConverterSequenceTypeMessage.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_messagingclient_get_unread_messages(self.uniffiClonePointer(),$0
-    )
-})
+open func getUnreadMessages()async throws  -> [Message] {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_messagingclient_get_unread_messages(
+                    self.uniffiClonePointer()
+
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterSequenceTypeMessage.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
 open func getUpdatesStorageBackendName()async  -> String {
@@ -7037,11 +7149,21 @@ open func getUserPresence(userId: String)throws  -> String {
 })
 }
     
-open func importMessageHistory(filePath: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_messagingclient_import_message_history(self.uniffiClonePointer(),
-        FfiConverterString.lower(filePath),$0
-    )
-}
+open func importMessageHistory(filePath: String)async throws  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_messagingclient_import_message_history(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(filePath)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
 open func initConnectionRaw(requestBytes: [UInt8])throws  -> [UInt8] {
@@ -7091,18 +7213,38 @@ open func leaveConversation(conversationId: String)throws  {try rustCallWithErro
 }
 }
     
-open func markAllMessagesAsRead(conversationId: String?)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_messagingclient_mark_all_messages_as_read(self.uniffiClonePointer(),
-        FfiConverterOptionString.lower(conversationId),$0
-    )
-}
+open func markAllMessagesAsRead(conversationId: String?)async throws  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_messagingclient_mark_all_messages_as_read(
+                    self.uniffiClonePointer(),
+                    FfiConverterOptionString.lower(conversationId)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
-open func markMessageAsRead(messageId: String)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_messagingclient_mark_message_as_read(self.uniffiClonePointer(),
-        FfiConverterString.lower(messageId),$0
-    )
-}
+open func markMessageAsRead(messageId: String)async throws  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_messagingclient_mark_message_as_read(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(messageId)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
 open func markPeerDialogUnread(peer: PeerId, unread: Bool)throws  -> Bool {
@@ -7275,14 +7417,21 @@ open func searchCustomEmojiSummary(emoticon: String, hash: Int64)throws  -> Stri
 })
 }
     
-open func searchMessages(query: String, limit: UInt32?, conversationId: String?)throws  -> [Message] {
-    return try  FfiConverterSequenceTypeMessage.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_messagingclient_search_messages(self.uniffiClonePointer(),
-        FfiConverterString.lower(query),
-        FfiConverterOptionUInt32.lower(limit),
-        FfiConverterOptionString.lower(conversationId),$0
-    )
-})
+open func searchMessages(query: String, limit: UInt32?, conversationId: String?)async throws  -> [Message] {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_messagingclient_search_messages(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(query),FfiConverterOptionUInt32.lower(limit),FfiConverterOptionString.lower(conversationId)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterSequenceTypeMessage.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
 open func searchStickerSetsCount(query: String, excludeFeatured: Bool, hash: Int64)throws  -> Int32 {
@@ -7338,23 +7487,38 @@ open func sendFeedMediaToPeer(peer: PeerId, feedId: String, contentKind: Int32, 
 })
 }
     
-open func sendFileMessage(fileId: String, recipient: String, caption: String?)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_messagingclient_send_file_message(self.uniffiClonePointer(),
-        FfiConverterString.lower(fileId),
-        FfiConverterString.lower(recipient),
-        FfiConverterOptionString.lower(caption),$0
-    )
-})
+open func sendFileMessage(fileId: String, recipient: String, caption: String?)async throws  -> String {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_messagingclient_send_file_message(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(fileId),FfiConverterString.lower(recipient),FfiConverterOptionString.lower(caption)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterString.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
-open func sendMessage(content: String, recipient: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_messagingclient_send_message(self.uniffiClonePointer(),
-        FfiConverterString.lower(content),
-        FfiConverterString.lower(recipient),$0
-    )
-})
+open func sendMessage(content: String, recipient: String)async throws  -> String {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_messagingclient_send_message(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(content),FfiConverterString.lower(recipient)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterString.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
 open func sendMessageToPeer(peer: PeerId, content: String)throws  -> String {
@@ -7366,23 +7530,38 @@ open func sendMessageToPeer(peer: PeerId, content: String)throws  -> String {
 })
 }
     
-open func sendMessageWithMetadata(content: String, recipient: String, metadata: [String: String]?)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_messagingclient_send_message_with_metadata(self.uniffiClonePointer(),
-        FfiConverterString.lower(content),
-        FfiConverterString.lower(recipient),
-        FfiConverterOptionDictionaryStringString.lower(metadata),$0
-    )
-})
+open func sendMessageWithMetadata(content: String, recipient: String, metadata: [String: String]?)async throws  -> String {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_messagingclient_send_message_with_metadata(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(content),FfiConverterString.lower(recipient),FfiConverterOptionDictionaryStringString.lower(metadata)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterString.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
-open func sendReply(content: String, originalMessageId: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_messagingclient_send_reply(self.uniffiClonePointer(),
-        FfiConverterString.lower(content),
-        FfiConverterString.lower(originalMessageId),$0
-    )
-})
+open func sendReply(content: String, originalMessageId: String)async throws  -> String {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_messagingclient_send_reply(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(content),FfiConverterString.lower(originalMessageId)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterString.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
 open func sendTypingIndicator(recipient: String, isTyping: Bool)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
@@ -15861,7 +16040,7 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_add_participant() != 58187) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_add_reaction() != 47786) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_add_reaction() != 50093) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_clear_all_drafts() != 21879) {
@@ -15900,7 +16079,7 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_delete_chat() != 51183) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_delete_message() != 25648) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_delete_message() != 27137) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_delete_peer_messages() != 47327) {
@@ -15942,13 +16121,13 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_upload_signed_prekey() != 10932) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_edit_message() != 48936) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_edit_message() != 38464) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_edit_peer_message() != 13114) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_export_message_history() != 6842) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_export_message_history() != 29711) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_forward_messages_between_peers() != 57834) {
@@ -15984,10 +16163,10 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_connection_state() != 27281) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_conversation_messages() != 18164) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_conversation_messages() != 6286) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_conversations() != 9836) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_conversations() != 5138) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_custom_emoji_documents_count() != 2020) {
@@ -16086,13 +16265,13 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_max_message_size() != 31574) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_message() != 36228) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_message() != 59833) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_message_history() != 4705) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_message_history() != 63913) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_message_history_with_cursor() != 61370) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_message_history_with_cursor() != 11253) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_message_reactions() != 37382) {
@@ -16218,13 +16397,13 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_top_reactions_summary() != 53901) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_total_message_count() != 264) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_total_message_count() != 48931) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_unread_message_count() != 35993) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_unread_message_count() != 64024) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_unread_messages() != 10386) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_unread_messages() != 33980) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_updates_storage_backend_name() != 33560) {
@@ -16233,7 +16412,7 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_user_presence() != 60095) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_import_message_history() != 32459) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_import_message_history() != 15525) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_init_connection_raw() != 54807) {
@@ -16251,10 +16430,10 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_leave_conversation() != 47912) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_mark_all_messages_as_read() != 24422) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_mark_all_messages_as_read() != 59635) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_mark_message_as_read() != 60891) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_mark_message_as_read() != 19868) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_mark_peer_dialog_unread() != 63644) {
@@ -16314,7 +16493,7 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_search_custom_emoji_summary() != 50223) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_search_messages() != 21226) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_search_messages() != 17684) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_search_sticker_sets_count() != 41815) {
@@ -16329,19 +16508,19 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_send_feed_media_to_peer() != 35298) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_send_file_message() != 27690) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_send_file_message() != 37139) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_send_message() != 26377) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_send_message() != 18954) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_send_message_to_peer() != 26077) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_send_message_with_metadata() != 44944) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_send_message_with_metadata() != 2482) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_send_reply() != 34817) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_send_reply() != 27620) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_send_typing_indicator() != 12604) {

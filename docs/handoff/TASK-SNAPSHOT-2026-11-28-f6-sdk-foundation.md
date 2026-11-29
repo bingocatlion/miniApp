@@ -839,3 +839,8 @@
 
 - 协议配置和更新监听迁移为异步。存储、账号、SDK API 和原始 RPC 传输一起发布。回归验证配置拒绝后保留前一会话，以及重新配置和监听摘除并发时回收两份 API 的引用。
 - 原生 IM/P2P 绑定通过 177 项。iOS Simulator SDK、示例及测试源通过类型检查，Android SDK、示例、单测及设备测试源通过编译。macOS Swift 链接实际静态库验证协议配置和会话查询。F6 3.4 继续跟踪消息操作和 Dart C ABI。总体进度 24/73。 [回归记录](../bugfix/BugFix-20261129-uniffi-async-legacy-protocol.md)
+
+## 2026-11-29 · F6 3.4 旧版消息发送与历史
+
+- 消息发送、回复、文件消息、已读、删除、历史查询与本地编辑已异步。发送将本地消息与其元数据一起提交，导入和导出的文件读写使用阻塞线程。回归核对持久化发送请求和临时文件往返恢复回复。
+- 原生 IM/P2P 绑定通过 178 项。iOS Simulator SDK、示例和测试源通过类型检查，Android SDK、示例、单测及设备测试源通过编译。F6 3.4 继续跟踪本地会话和设置、其余兼容 RPC 及 Dart C ABI。总体进度 24/73。 [回归记录](../bugfix/BugFix-20261129-uniffi-async-legacy-message-flow.md)

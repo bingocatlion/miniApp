@@ -15,7 +15,7 @@ class MessagingInstrumentationTest {
         val authManager = AuthManager("https://api.example.com")
         val messagingClient = MessagingClient.create("https://api.example.com", authManager)
         val scopedHistory:
-            (MessagingClient, UInt, String?, String?) -> List<Message> =
+            suspend (MessagingClient, UInt, String?, String?) -> List<Message> =
             MessagingClient::`getMessageHistoryWithCursor`
         val holeMetrics: suspend (MessagingClient) -> HoleMetricsSnapshot =
             MessagingClient::`getHoleMetricsSnapshot`

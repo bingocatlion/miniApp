@@ -332,6 +332,8 @@ Rust 宿主通过 `MpSdk::shutdown().await` 关闭 Foundation。关闭开始后�
 
 旧版消息的协议配置和更新监听可等待。实例先在阻塞线程打开更新存储，再初始化协议，成功后一起发布账号、SDK API 和原始 RPC 传输。协议切换与监听更新顺序执行，切换时从旧协议摘除已迁移的监听。Swift 可先调用 `try await messaging.setUpdateListener(listener: listener)`，再等待 `configureProtocolRuntimeWithStorageAndAppId`。Dart 兼容入口暂用原 C ABI。
 
+旧版消息的发送、回复、文件消息、已读、历史查询与本地编辑使用异步入口。配置协议的发送返回本地持久化请求 ID。实例接收发送后继续更新本地消息、元数据和回复引用。历史保留现有游标与缓存规则，导入和导出的文件读写在阻塞线程执行。Swift 可调用 `try await messaging.sendMessage(content: text, recipient: recipient)`，再通过 `getMessage(messageId:)` 读取本地记录。
+
 UniFFI `P2pDiscoveryService` 的启动、停止、已发现设备查询和发现事件提取使用异步调用。实例按顺序处理生命周期和后端事件。宿主结束等待后，已接收的生命周期命令会完成，轮询取得的事件保留在 SDK 队列。Swift 可用 `try await discovery.start()` 启动，再调用 `try await discovery.discoveredPeersJson()`；Kotlin 在协程中调用对应方法。`localAdvertisementJson()` 从本地配置立即生成。
 
 UniFFI `P2pChatService` 的启停、设备票据登记、发送与收件箱读取同样可等待。已接收的启停命令按顺序完成。收件箱先把传输包交给实例缓存，再由当前读取者提取。Swift 宿主可用 `try await chat.registerDiscoveryPeerJson(peerJson: peerJson)` 登记发现结果，通过 `try await chat.sendTextToPeer(accountId: accountId, deviceId: deviceId, content: text, endpointTicket: ticket)` 等待发送回执。

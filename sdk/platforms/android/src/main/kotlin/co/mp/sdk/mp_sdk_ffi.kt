@@ -2509,8 +2509,8 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_mp_sdk_ffi_fn_method_messagingclient_add_participant(`ptr`: Pointer,`conversationId`: RustBuffer.ByValue,`userId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_add_reaction(`ptr`: Pointer,`messageId`: RustBuffer.ByValue,`reaction`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-    ): Unit
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_add_reaction(`ptr`: Pointer,`messageId`: RustBuffer.ByValue,`reaction`: RustBuffer.ByValue,
+    ): Long
     fun uniffi_mp_sdk_ffi_fn_method_messagingclient_clear_all_drafts(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
     fun uniffi_mp_sdk_ffi_fn_method_messagingclient_clear_conversation_history(`ptr`: Pointer,`conversationId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -2535,8 +2535,8 @@ internal interface UniffiLib : Library {
     ): Unit
     fun uniffi_mp_sdk_ffi_fn_method_messagingclient_delete_chat(`ptr`: Pointer,`chatId`: Long,`hardDelete`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_delete_message(`ptr`: Pointer,`messageId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-    ): Unit
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_delete_message(`ptr`: Pointer,`messageId`: RustBuffer.ByValue,
+    ): Long
     fun uniffi_mp_sdk_ffi_fn_method_messagingclient_delete_peer_messages(`ptr`: Pointer,`peer`: RustBuffer.ByValue,`messageIds`: RustBuffer.ByValue,`revoke`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     fun uniffi_mp_sdk_ffi_fn_method_messagingclient_disconnect(`ptr`: Pointer,
@@ -2563,12 +2563,12 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_mp_sdk_ffi_fn_method_messagingclient_e2ee_upload_signed_prekey(`ptr`: Pointer,`deviceId`: RustBuffer.ByValue,`keyId`: Int,`publicKey`: RustBuffer.ByValue,`signature`: RustBuffer.ByValue,`timestamp`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_edit_message(`ptr`: Pointer,`messageId`: RustBuffer.ByValue,`newContent`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-    ): Unit
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_edit_message(`ptr`: Pointer,`messageId`: RustBuffer.ByValue,`newContent`: RustBuffer.ByValue,
+    ): Long
     fun uniffi_mp_sdk_ffi_fn_method_messagingclient_edit_peer_message(`ptr`: Pointer,`peer`: RustBuffer.ByValue,`messageId`: Long,`newContent`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_export_message_history(`ptr`: Pointer,`filePath`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-    ): Unit
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_export_message_history(`ptr`: Pointer,`filePath`: RustBuffer.ByValue,
+    ): Long
     fun uniffi_mp_sdk_ffi_fn_method_messagingclient_forward_messages_between_peers(`ptr`: Pointer,`fromPeer`: RustBuffer.ByValue,`toPeer`: RustBuffer.ByValue,`messageIds`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_mp_sdk_ffi_fn_method_messagingclient_forward_messages_from_channel(`ptr`: Pointer,`fromChannelId`: Long,`fromAccessHash`: Long,`toChannelId`: Long,`toAccessHash`: Long,`messageIds`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -2591,10 +2591,10 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_connection_state(`ptr`: Pointer,
     ): Long
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_conversation_messages(`ptr`: Pointer,`conversationId`: RustBuffer.ByValue,`limit`: RustBuffer.ByValue,`cursor`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-    ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_conversations(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
-    ): RustBuffer.ByValue
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_conversation_messages(`ptr`: Pointer,`conversationId`: RustBuffer.ByValue,`limit`: RustBuffer.ByValue,`cursor`: RustBuffer.ByValue,
+    ): Long
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_conversations(`ptr`: Pointer,
+    ): Long
     fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_custom_emoji_documents_count(`ptr`: Pointer,`documentIds`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
     fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_custom_emoji_documents_summary(`ptr`: Pointer,`documentIds`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -2659,12 +2659,12 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_max_message_size(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_message(`ptr`: Pointer,`messageId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-    ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_message_history(`ptr`: Pointer,`limit`: Int,uniffi_out_err: UniffiRustCallStatus, 
-    ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_message_history_with_cursor(`ptr`: Pointer,`limit`: Int,`cursor`: RustBuffer.ByValue,`conversationId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-    ): RustBuffer.ByValue
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_message(`ptr`: Pointer,`messageId`: RustBuffer.ByValue,
+    ): Long
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_message_history(`ptr`: Pointer,`limit`: Int,
+    ): Long
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_message_history_with_cursor(`ptr`: Pointer,`limit`: Int,`cursor`: RustBuffer.ByValue,`conversationId`: RustBuffer.ByValue,
+    ): Long
     fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_message_reactions(`ptr`: Pointer,`messageId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_message_retention_days(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
@@ -2747,18 +2747,18 @@ internal interface UniffiLib : Library {
     ): Int
     fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_top_reactions_summary(`ptr`: Pointer,`limit`: Int,`hash`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_total_message_count(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
-    ): Int
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_unread_message_count(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
-    ): Int
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_unread_messages(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
-    ): RustBuffer.ByValue
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_total_message_count(`ptr`: Pointer,
+    ): Long
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_unread_message_count(`ptr`: Pointer,
+    ): Long
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_unread_messages(`ptr`: Pointer,
+    ): Long
     fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_updates_storage_backend_name(`ptr`: Pointer,
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_messagingclient_get_user_presence(`ptr`: Pointer,`userId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_import_message_history(`ptr`: Pointer,`filePath`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-    ): Unit
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_import_message_history(`ptr`: Pointer,`filePath`: RustBuffer.ByValue,
+    ): Long
     fun uniffi_mp_sdk_ffi_fn_method_messagingclient_init_connection_raw(`ptr`: Pointer,`requestBytes`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_mp_sdk_ffi_fn_method_messagingclient_is_connected(`ptr`: Pointer,
@@ -2769,10 +2769,10 @@ internal interface UniffiLib : Library {
     ): Unit
     fun uniffi_mp_sdk_ffi_fn_method_messagingclient_leave_conversation(`ptr`: Pointer,`conversationId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_mark_all_messages_as_read(`ptr`: Pointer,`conversationId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-    ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_mark_message_as_read(`ptr`: Pointer,`messageId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-    ): Unit
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_mark_all_messages_as_read(`ptr`: Pointer,`conversationId`: RustBuffer.ByValue,
+    ): Long
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_mark_message_as_read(`ptr`: Pointer,`messageId`: RustBuffer.ByValue,
+    ): Long
     fun uniffi_mp_sdk_ffi_fn_method_messagingclient_mark_peer_dialog_unread(`ptr`: Pointer,`peer`: RustBuffer.ByValue,`unread`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
     fun uniffi_mp_sdk_ffi_fn_method_messagingclient_messages_get_dh_config_raw(`ptr`: Pointer,`requestBytes`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -2811,8 +2811,8 @@ internal interface UniffiLib : Library {
     ): Int
     fun uniffi_mp_sdk_ffi_fn_method_messagingclient_search_custom_emoji_summary(`ptr`: Pointer,`emoticon`: RustBuffer.ByValue,`hash`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_search_messages(`ptr`: Pointer,`query`: RustBuffer.ByValue,`limit`: RustBuffer.ByValue,`conversationId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-    ): RustBuffer.ByValue
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_search_messages(`ptr`: Pointer,`query`: RustBuffer.ByValue,`limit`: RustBuffer.ByValue,`conversationId`: RustBuffer.ByValue,
+    ): Long
     fun uniffi_mp_sdk_ffi_fn_method_messagingclient_search_sticker_sets_count(`ptr`: Pointer,`query`: RustBuffer.ByValue,`excludeFeatured`: Byte,`hash`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
     fun uniffi_mp_sdk_ffi_fn_method_messagingclient_search_sticker_sets_summary(`ptr`: Pointer,`query`: RustBuffer.ByValue,`excludeFeatured`: Byte,`hash`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -2821,16 +2821,16 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_mp_sdk_ffi_fn_method_messagingclient_send_feed_media_to_peer(`ptr`: Pointer,`peer`: RustBuffer.ByValue,`feedId`: RustBuffer.ByValue,`contentKind`: Int,`title`: RustBuffer.ByValue,`summary`: RustBuffer.ByValue,`caption`: RustBuffer.ByValue,`payload`: RustBuffer.ByValue,`sourceChannelId`: RustBuffer.ByValue,`sourceMessageId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_send_file_message(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`recipient`: RustBuffer.ByValue,`caption`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-    ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_send_message(`ptr`: Pointer,`content`: RustBuffer.ByValue,`recipient`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-    ): RustBuffer.ByValue
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_send_file_message(`ptr`: Pointer,`fileId`: RustBuffer.ByValue,`recipient`: RustBuffer.ByValue,`caption`: RustBuffer.ByValue,
+    ): Long
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_send_message(`ptr`: Pointer,`content`: RustBuffer.ByValue,`recipient`: RustBuffer.ByValue,
+    ): Long
     fun uniffi_mp_sdk_ffi_fn_method_messagingclient_send_message_to_peer(`ptr`: Pointer,`peer`: RustBuffer.ByValue,`content`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_send_message_with_metadata(`ptr`: Pointer,`content`: RustBuffer.ByValue,`recipient`: RustBuffer.ByValue,`metadata`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-    ): RustBuffer.ByValue
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_send_reply(`ptr`: Pointer,`content`: RustBuffer.ByValue,`originalMessageId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-    ): RustBuffer.ByValue
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_send_message_with_metadata(`ptr`: Pointer,`content`: RustBuffer.ByValue,`recipient`: RustBuffer.ByValue,`metadata`: RustBuffer.ByValue,
+    ): Long
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_send_reply(`ptr`: Pointer,`content`: RustBuffer.ByValue,`originalMessageId`: RustBuffer.ByValue,
+    ): Long
     fun uniffi_mp_sdk_ffi_fn_method_messagingclient_send_typing_indicator(`ptr`: Pointer,`recipient`: RustBuffer.ByValue,`isTyping`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     fun uniffi_mp_sdk_ffi_fn_method_messagingclient_set_auto_reconnect(`ptr`: Pointer,`enabled`: Byte,uniffi_out_err: UniffiRustCallStatus, 
@@ -4724,7 +4724,7 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_add_participant() != 58187.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_add_reaction() != 47786.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_add_reaction() != 50093.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_clear_all_drafts() != 21879.toShort()) {
@@ -4763,7 +4763,7 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_delete_chat() != 51183.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_delete_message() != 25648.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_delete_message() != 27137.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_delete_peer_messages() != 47327.toShort()) {
@@ -4805,13 +4805,13 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_e2ee_upload_signed_prekey() != 10932.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_edit_message() != 48936.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_edit_message() != 38464.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_edit_peer_message() != 13114.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_export_message_history() != 6842.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_export_message_history() != 29711.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_forward_messages_between_peers() != 57834.toShort()) {
@@ -4847,10 +4847,10 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_connection_state() != 27281.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_conversation_messages() != 18164.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_conversation_messages() != 6286.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_conversations() != 9836.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_conversations() != 5138.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_custom_emoji_documents_count() != 2020.toShort()) {
@@ -4949,13 +4949,13 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_max_message_size() != 31574.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_message() != 36228.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_message() != 59833.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_message_history() != 4705.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_message_history() != 63913.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_message_history_with_cursor() != 61370.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_message_history_with_cursor() != 11253.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_message_reactions() != 37382.toShort()) {
@@ -5081,13 +5081,13 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_top_reactions_summary() != 53901.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_total_message_count() != 264.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_total_message_count() != 48931.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_unread_message_count() != 35993.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_unread_message_count() != 64024.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_unread_messages() != 10386.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_unread_messages() != 33980.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_updates_storage_backend_name() != 33560.toShort()) {
@@ -5096,7 +5096,7 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_user_presence() != 60095.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_import_message_history() != 32459.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_import_message_history() != 15525.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_init_connection_raw() != 54807.toShort()) {
@@ -5114,10 +5114,10 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_leave_conversation() != 47912.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_mark_all_messages_as_read() != 24422.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_mark_all_messages_as_read() != 59635.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_mark_message_as_read() != 60891.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_mark_message_as_read() != 19868.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_mark_peer_dialog_unread() != 63644.toShort()) {
@@ -5177,7 +5177,7 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_search_custom_emoji_summary() != 50223.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_search_messages() != 21226.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_search_messages() != 17684.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_search_sticker_sets_count() != 41815.toShort()) {
@@ -5192,19 +5192,19 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_send_feed_media_to_peer() != 35298.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_send_file_message() != 27690.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_send_file_message() != 37139.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_send_message() != 26377.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_send_message() != 18954.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_send_message_to_peer() != 26077.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_send_message_with_metadata() != 44944.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_send_message_with_metadata() != 2482.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_send_reply() != 34817.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_send_reply() != 27620.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_send_typing_indicator() != 12604.toShort()) {
@@ -12442,7 +12442,7 @@ public interface MessagingClientInterface {
     
     fun `addParticipant`(`conversationId`: kotlin.String, `userId`: kotlin.String)
     
-    fun `addReaction`(`messageId`: kotlin.String, `reaction`: kotlin.String)
+    suspend fun `addReaction`(`messageId`: kotlin.String, `reaction`: kotlin.String)
     
     fun `clearAllDrafts`(): kotlin.Boolean
     
@@ -12468,7 +12468,7 @@ public interface MessagingClientInterface {
     
     fun `deleteChat`(`chatId`: kotlin.Long, `hardDelete`: kotlin.Boolean?): kotlin.Boolean
     
-    fun `deleteMessage`(`messageId`: kotlin.String)
+    suspend fun `deleteMessage`(`messageId`: kotlin.String)
     
     fun `deletePeerMessages`(`peer`: PeerId, `messageIds`: List<kotlin.Long>, `revoke`: kotlin.Boolean)
     
@@ -12496,11 +12496,11 @@ public interface MessagingClientInterface {
     
     fun `e2eeUploadSignedPrekey`(`deviceId`: kotlin.String, `keyId`: kotlin.UInt, `publicKey`: List<kotlin.UByte>, `signature`: List<kotlin.UByte>, `timestamp`: kotlin.Long): kotlin.String
     
-    fun `editMessage`(`messageId`: kotlin.String, `newContent`: kotlin.String)
+    suspend fun `editMessage`(`messageId`: kotlin.String, `newContent`: kotlin.String)
     
     fun `editPeerMessage`(`peer`: PeerId, `messageId`: kotlin.Long, `newContent`: kotlin.String)
     
-    fun `exportMessageHistory`(`filePath`: kotlin.String)
+    suspend fun `exportMessageHistory`(`filePath`: kotlin.String)
     
     fun `forwardMessagesBetweenPeers`(`fromPeer`: PeerId, `toPeer`: PeerId, `messageIds`: List<kotlin.Long>): kotlin.String
     
@@ -12524,9 +12524,9 @@ public interface MessagingClientInterface {
     
     suspend fun `getConnectionState`(): ConnectionState
     
-    fun `getConversationMessages`(`conversationId`: kotlin.String, `limit`: kotlin.UInt?, `cursor`: kotlin.String?): List<Message>
+    suspend fun `getConversationMessages`(`conversationId`: kotlin.String, `limit`: kotlin.UInt?, `cursor`: kotlin.String?): List<Message>
     
-    fun `getConversations`(): List<kotlin.String>
+    suspend fun `getConversations`(): List<kotlin.String>
     
     fun `getCustomEmojiDocumentsCount`(`documentIds`: List<kotlin.Long>): kotlin.Int
     
@@ -12592,11 +12592,11 @@ public interface MessagingClientInterface {
     
     fun `getMaxMessageSize`(): kotlin.UInt
     
-    fun `getMessage`(`messageId`: kotlin.String): Message?
+    suspend fun `getMessage`(`messageId`: kotlin.String): Message?
     
-    fun `getMessageHistory`(`limit`: kotlin.UInt): List<Message>
+    suspend fun `getMessageHistory`(`limit`: kotlin.UInt): List<Message>
     
-    fun `getMessageHistoryWithCursor`(`limit`: kotlin.UInt, `cursor`: kotlin.String?, `conversationId`: kotlin.String?): List<Message>
+    suspend fun `getMessageHistoryWithCursor`(`limit`: kotlin.UInt, `cursor`: kotlin.String?, `conversationId`: kotlin.String?): List<Message>
     
     fun `getMessageReactions`(`messageId`: kotlin.String): List<kotlin.String>
     
@@ -12680,17 +12680,17 @@ public interface MessagingClientInterface {
     
     fun `getTopReactionsSummary`(`limit`: kotlin.Int, `hash`: kotlin.Long): kotlin.String
     
-    fun `getTotalMessageCount`(): kotlin.UInt
+    suspend fun `getTotalMessageCount`(): kotlin.UInt
     
-    fun `getUnreadMessageCount`(): kotlin.UInt
+    suspend fun `getUnreadMessageCount`(): kotlin.UInt
     
-    fun `getUnreadMessages`(): List<Message>
+    suspend fun `getUnreadMessages`(): List<Message>
     
     suspend fun `getUpdatesStorageBackendName`(): kotlin.String
     
     fun `getUserPresence`(`userId`: kotlin.String): kotlin.String
     
-    fun `importMessageHistory`(`filePath`: kotlin.String)
+    suspend fun `importMessageHistory`(`filePath`: kotlin.String)
     
     fun `initConnectionRaw`(`requestBytes`: List<kotlin.UByte>): List<kotlin.UByte>
     
@@ -12702,9 +12702,9 @@ public interface MessagingClientInterface {
     
     fun `leaveConversation`(`conversationId`: kotlin.String)
     
-    fun `markAllMessagesAsRead`(`conversationId`: kotlin.String?)
+    suspend fun `markAllMessagesAsRead`(`conversationId`: kotlin.String?)
     
-    fun `markMessageAsRead`(`messageId`: kotlin.String)
+    suspend fun `markMessageAsRead`(`messageId`: kotlin.String)
     
     fun `markPeerDialogUnread`(`peer`: PeerId, `unread`: kotlin.Boolean): kotlin.Boolean
     
@@ -12744,7 +12744,7 @@ public interface MessagingClientInterface {
     
     fun `searchCustomEmojiSummary`(`emoticon`: kotlin.String, `hash`: kotlin.Long): kotlin.String
     
-    fun `searchMessages`(`query`: kotlin.String, `limit`: kotlin.UInt?, `conversationId`: kotlin.String?): List<Message>
+    suspend fun `searchMessages`(`query`: kotlin.String, `limit`: kotlin.UInt?, `conversationId`: kotlin.String?): List<Message>
     
     fun `searchStickerSetsCount`(`query`: kotlin.String, `excludeFeatured`: kotlin.Boolean, `hash`: kotlin.Long): kotlin.Int
     
@@ -12754,15 +12754,15 @@ public interface MessagingClientInterface {
     
     fun `sendFeedMediaToPeer`(`peer`: PeerId, `feedId`: kotlin.String, `contentKind`: kotlin.Int, `title`: kotlin.String?, `summary`: kotlin.String?, `caption`: kotlin.String?, `payload`: List<kotlin.UByte>?, `sourceChannelId`: kotlin.Long?, `sourceMessageId`: kotlin.Long?): kotlin.String
     
-    fun `sendFileMessage`(`fileId`: kotlin.String, `recipient`: kotlin.String, `caption`: kotlin.String?): kotlin.String
+    suspend fun `sendFileMessage`(`fileId`: kotlin.String, `recipient`: kotlin.String, `caption`: kotlin.String?): kotlin.String
     
-    fun `sendMessage`(`content`: kotlin.String, `recipient`: kotlin.String): kotlin.String
+    suspend fun `sendMessage`(`content`: kotlin.String, `recipient`: kotlin.String): kotlin.String
     
     fun `sendMessageToPeer`(`peer`: PeerId, `content`: kotlin.String): kotlin.String
     
-    fun `sendMessageWithMetadata`(`content`: kotlin.String, `recipient`: kotlin.String, `metadata`: Map<kotlin.String, kotlin.String>?): kotlin.String
+    suspend fun `sendMessageWithMetadata`(`content`: kotlin.String, `recipient`: kotlin.String, `metadata`: Map<kotlin.String, kotlin.String>?): kotlin.String
     
-    fun `sendReply`(`content`: kotlin.String, `originalMessageId`: kotlin.String): kotlin.String
+    suspend fun `sendReply`(`content`: kotlin.String, `originalMessageId`: kotlin.String): kotlin.String
     
     fun `sendTypingIndicator`(`recipient`: kotlin.String, `isTyping`: kotlin.Boolean)
     
@@ -12916,16 +12916,26 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     
 
     
-    @Throws(SdkException::class)override fun `addReaction`(`messageId`: kotlin.String, `reaction`: kotlin.String)
-        = 
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_add_reaction(
-        it, FfiConverterString.lower(`messageId`),FfiConverterString.lower(`reaction`),_status)
-}
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `addReaction`(`messageId`: kotlin.String, `reaction`: kotlin.String) {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_add_reaction(
+                thisPtr,
+                FfiConverterString.lower(`messageId`),FfiConverterString.lower(`reaction`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_void(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_void(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_void(future) },
+        // lift function
+        { Unit },
+
+        // Error FFI converter
+        SdkException.ErrorHandler,
+    )
     }
-    
-    
 
     
     @Throws(SdkException::class)override fun `clearAllDrafts`(): kotlin.Boolean {
@@ -13126,16 +13136,26 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     
 
     
-    @Throws(SdkException::class)override fun `deleteMessage`(`messageId`: kotlin.String)
-        = 
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_delete_message(
-        it, FfiConverterString.lower(`messageId`),_status)
-}
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `deleteMessage`(`messageId`: kotlin.String) {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_delete_message(
+                thisPtr,
+                FfiConverterString.lower(`messageId`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_void(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_void(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_void(future) },
+        // lift function
+        { Unit },
+
+        // Error FFI converter
+        SdkException.ErrorHandler,
+    )
     }
-    
-    
 
     
     @Throws(SdkException::class)override fun `deletePeerMessages`(`peer`: PeerId, `messageIds`: List<kotlin.Long>, `revoke`: kotlin.Boolean)
@@ -13310,16 +13330,26 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     
 
     
-    @Throws(SdkException::class)override fun `editMessage`(`messageId`: kotlin.String, `newContent`: kotlin.String)
-        = 
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_edit_message(
-        it, FfiConverterString.lower(`messageId`),FfiConverterString.lower(`newContent`),_status)
-}
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `editMessage`(`messageId`: kotlin.String, `newContent`: kotlin.String) {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_edit_message(
+                thisPtr,
+                FfiConverterString.lower(`messageId`),FfiConverterString.lower(`newContent`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_void(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_void(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_void(future) },
+        // lift function
+        { Unit },
+
+        // Error FFI converter
+        SdkException.ErrorHandler,
+    )
     }
-    
-    
 
     
     @Throws(SdkException::class)override fun `editPeerMessage`(`peer`: PeerId, `messageId`: kotlin.Long, `newContent`: kotlin.String)
@@ -13334,16 +13364,26 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     
 
     
-    @Throws(SdkException::class)override fun `exportMessageHistory`(`filePath`: kotlin.String)
-        = 
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_export_message_history(
-        it, FfiConverterString.lower(`filePath`),_status)
-}
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `exportMessageHistory`(`filePath`: kotlin.String) {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_export_message_history(
+                thisPtr,
+                FfiConverterString.lower(`filePath`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_void(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_void(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_void(future) },
+        // lift function
+        { Unit },
+
+        // Error FFI converter
+        SdkException.ErrorHandler,
+    )
     }
-    
-    
 
     
     @Throws(SdkException::class)override fun `forwardMessagesBetweenPeers`(`fromPeer`: PeerId, `toPeer`: PeerId, `messageIds`: List<kotlin.Long>): kotlin.String {
@@ -13495,30 +13535,46 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
 
     
-    @Throws(SdkException::class)override fun `getConversationMessages`(`conversationId`: kotlin.String, `limit`: kotlin.UInt?, `cursor`: kotlin.String?): List<Message> {
-            return FfiConverterSequenceTypeMessage.lift(
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_get_conversation_messages(
-        it, FfiConverterString.lower(`conversationId`),FfiConverterOptionalUInt.lower(`limit`),FfiConverterOptionalString.lower(`cursor`),_status)
-}
-    }
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `getConversationMessages`(`conversationId`: kotlin.String, `limit`: kotlin.UInt?, `cursor`: kotlin.String?) : List<Message> {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_get_conversation_messages(
+                thisPtr,
+                FfiConverterString.lower(`conversationId`),FfiConverterOptionalUInt.lower(`limit`),FfiConverterOptionalString.lower(`cursor`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterSequenceTypeMessage.lift(it) },
+        // Error FFI converter
+        SdkException.ErrorHandler,
     )
     }
-    
 
     
-    @Throws(SdkException::class)override fun `getConversations`(): List<kotlin.String> {
-            return FfiConverterSequenceString.lift(
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_get_conversations(
-        it, _status)
-}
-    }
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `getConversations`() : List<kotlin.String> {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_get_conversations(
+                thisPtr,
+
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterSequenceString.lift(it) },
+        // Error FFI converter
+        SdkException.ErrorHandler,
     )
     }
-    
 
     
     @Throws(SdkException::class)override fun `getCustomEmojiDocumentsCount`(`documentIds`: List<kotlin.Long>): kotlin.Int {
@@ -13972,43 +14028,67 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     
 
     
-    @Throws(SdkException::class)override fun `getMessage`(`messageId`: kotlin.String): Message? {
-            return FfiConverterOptionalTypeMessage.lift(
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_get_message(
-        it, FfiConverterString.lower(`messageId`),_status)
-}
-    }
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `getMessage`(`messageId`: kotlin.String) : Message? {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_get_message(
+                thisPtr,
+                FfiConverterString.lower(`messageId`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterOptionalTypeMessage.lift(it) },
+        // Error FFI converter
+        SdkException.ErrorHandler,
     )
     }
-    
 
     
-    @Throws(SdkException::class)override fun `getMessageHistory`(`limit`: kotlin.UInt): List<Message> {
-            return FfiConverterSequenceTypeMessage.lift(
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_get_message_history(
-        it, FfiConverterUInt.lower(`limit`),_status)
-}
-    }
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `getMessageHistory`(`limit`: kotlin.UInt) : List<Message> {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_get_message_history(
+                thisPtr,
+                FfiConverterUInt.lower(`limit`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterSequenceTypeMessage.lift(it) },
+        // Error FFI converter
+        SdkException.ErrorHandler,
     )
     }
-    
 
     
-    @Throws(SdkException::class)override fun `getMessageHistoryWithCursor`(`limit`: kotlin.UInt, `cursor`: kotlin.String?, `conversationId`: kotlin.String?): List<Message> {
-            return FfiConverterSequenceTypeMessage.lift(
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_get_message_history_with_cursor(
-        it, FfiConverterUInt.lower(`limit`),FfiConverterOptionalString.lower(`cursor`),FfiConverterOptionalString.lower(`conversationId`),_status)
-}
-    }
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `getMessageHistoryWithCursor`(`limit`: kotlin.UInt, `cursor`: kotlin.String?, `conversationId`: kotlin.String?) : List<Message> {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_get_message_history_with_cursor(
+                thisPtr,
+                FfiConverterUInt.lower(`limit`),FfiConverterOptionalString.lower(`cursor`),FfiConverterOptionalString.lower(`conversationId`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterSequenceTypeMessage.lift(it) },
+        // Error FFI converter
+        SdkException.ErrorHandler,
     )
     }
-    
 
     
     @Throws(SdkException::class)override fun `getMessageReactions`(`messageId`: kotlin.String): List<kotlin.String> {
@@ -14541,42 +14621,66 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     }
     
 
-    override fun `getTotalMessageCount`(): kotlin.UInt {
-            return FfiConverterUInt.lift(
-    callWithPointer {
-    uniffiRustCall() { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_get_total_message_count(
-        it, _status)
-}
-    }
-    )
-    }
-    
 
-    override fun `getUnreadMessageCount`(): kotlin.UInt {
-            return FfiConverterUInt.lift(
-    callWithPointer {
-    uniffiRustCall() { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_get_unread_message_count(
-        it, _status)
-}
-    }
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `getTotalMessageCount`() : kotlin.UInt {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_get_total_message_count(
+                thisPtr,
+
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_u32(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_u32(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_u32(future) },
+        // lift function
+        { FfiConverterUInt.lift(it) },
+        // Error FFI converter
+        UniffiNullRustCallStatusErrorHandler,
     )
     }
-    
+
+
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `getUnreadMessageCount`() : kotlin.UInt {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_get_unread_message_count(
+                thisPtr,
+
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_u32(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_u32(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_u32(future) },
+        // lift function
+        { FfiConverterUInt.lift(it) },
+        // Error FFI converter
+        UniffiNullRustCallStatusErrorHandler,
+    )
+    }
 
     
-    @Throws(SdkException::class)override fun `getUnreadMessages`(): List<Message> {
-            return FfiConverterSequenceTypeMessage.lift(
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_get_unread_messages(
-        it, _status)
-}
-    }
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `getUnreadMessages`() : List<Message> {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_get_unread_messages(
+                thisPtr,
+
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterSequenceTypeMessage.lift(it) },
+        // Error FFI converter
+        SdkException.ErrorHandler,
     )
     }
-    
 
 
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
@@ -14612,16 +14716,26 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     
 
     
-    @Throws(SdkException::class)override fun `importMessageHistory`(`filePath`: kotlin.String)
-        = 
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_import_message_history(
-        it, FfiConverterString.lower(`filePath`),_status)
-}
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `importMessageHistory`(`filePath`: kotlin.String) {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_import_message_history(
+                thisPtr,
+                FfiConverterString.lower(`filePath`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_void(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_void(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_void(future) },
+        // lift function
+        { Unit },
+
+        // Error FFI converter
+        SdkException.ErrorHandler,
+    )
     }
-    
-    
 
     
     @Throws(SdkException::class)override fun `initConnectionRaw`(`requestBytes`: List<kotlin.UByte>): List<kotlin.UByte> {
@@ -14693,28 +14807,48 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     
 
     
-    @Throws(SdkException::class)override fun `markAllMessagesAsRead`(`conversationId`: kotlin.String?)
-        = 
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_mark_all_messages_as_read(
-        it, FfiConverterOptionalString.lower(`conversationId`),_status)
-}
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `markAllMessagesAsRead`(`conversationId`: kotlin.String?) {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_mark_all_messages_as_read(
+                thisPtr,
+                FfiConverterOptionalString.lower(`conversationId`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_void(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_void(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_void(future) },
+        // lift function
+        { Unit },
+
+        // Error FFI converter
+        SdkException.ErrorHandler,
+    )
     }
-    
-    
 
     
-    @Throws(SdkException::class)override fun `markMessageAsRead`(`messageId`: kotlin.String)
-        = 
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_mark_message_as_read(
-        it, FfiConverterString.lower(`messageId`),_status)
-}
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `markMessageAsRead`(`messageId`: kotlin.String) {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_mark_message_as_read(
+                thisPtr,
+                FfiConverterString.lower(`messageId`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_void(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_void(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_void(future) },
+        // lift function
+        { Unit },
+
+        // Error FFI converter
+        SdkException.ErrorHandler,
+    )
     }
-    
-    
 
     
     @Throws(SdkException::class)override fun `markPeerDialogUnread`(`peer`: PeerId, `unread`: kotlin.Boolean): kotlin.Boolean {
@@ -14964,17 +15098,25 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     
 
     
-    @Throws(SdkException::class)override fun `searchMessages`(`query`: kotlin.String, `limit`: kotlin.UInt?, `conversationId`: kotlin.String?): List<Message> {
-            return FfiConverterSequenceTypeMessage.lift(
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_search_messages(
-        it, FfiConverterString.lower(`query`),FfiConverterOptionalUInt.lower(`limit`),FfiConverterOptionalString.lower(`conversationId`),_status)
-}
-    }
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `searchMessages`(`query`: kotlin.String, `limit`: kotlin.UInt?, `conversationId`: kotlin.String?) : List<Message> {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_search_messages(
+                thisPtr,
+                FfiConverterString.lower(`query`),FfiConverterOptionalUInt.lower(`limit`),FfiConverterOptionalString.lower(`conversationId`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterSequenceTypeMessage.lift(it) },
+        // Error FFI converter
+        SdkException.ErrorHandler,
     )
     }
-    
 
     
     @Throws(SdkException::class)override fun `searchStickerSetsCount`(`query`: kotlin.String, `excludeFeatured`: kotlin.Boolean, `hash`: kotlin.Long): kotlin.Int {
@@ -15029,30 +15171,46 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     
 
     
-    @Throws(SdkException::class)override fun `sendFileMessage`(`fileId`: kotlin.String, `recipient`: kotlin.String, `caption`: kotlin.String?): kotlin.String {
-            return FfiConverterString.lift(
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_send_file_message(
-        it, FfiConverterString.lower(`fileId`),FfiConverterString.lower(`recipient`),FfiConverterOptionalString.lower(`caption`),_status)
-}
-    }
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `sendFileMessage`(`fileId`: kotlin.String, `recipient`: kotlin.String, `caption`: kotlin.String?) : kotlin.String {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_send_file_message(
+                thisPtr,
+                FfiConverterString.lower(`fileId`),FfiConverterString.lower(`recipient`),FfiConverterOptionalString.lower(`caption`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterString.lift(it) },
+        // Error FFI converter
+        SdkException.ErrorHandler,
     )
     }
-    
 
     
-    @Throws(SdkException::class)override fun `sendMessage`(`content`: kotlin.String, `recipient`: kotlin.String): kotlin.String {
-            return FfiConverterString.lift(
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_send_message(
-        it, FfiConverterString.lower(`content`),FfiConverterString.lower(`recipient`),_status)
-}
-    }
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `sendMessage`(`content`: kotlin.String, `recipient`: kotlin.String) : kotlin.String {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_send_message(
+                thisPtr,
+                FfiConverterString.lower(`content`),FfiConverterString.lower(`recipient`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterString.lift(it) },
+        // Error FFI converter
+        SdkException.ErrorHandler,
     )
     }
-    
 
     
     @Throws(SdkException::class)override fun `sendMessageToPeer`(`peer`: PeerId, `content`: kotlin.String): kotlin.String {
@@ -15068,30 +15226,46 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     
 
     
-    @Throws(SdkException::class)override fun `sendMessageWithMetadata`(`content`: kotlin.String, `recipient`: kotlin.String, `metadata`: Map<kotlin.String, kotlin.String>?): kotlin.String {
-            return FfiConverterString.lift(
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_send_message_with_metadata(
-        it, FfiConverterString.lower(`content`),FfiConverterString.lower(`recipient`),FfiConverterOptionalMapStringString.lower(`metadata`),_status)
-}
-    }
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `sendMessageWithMetadata`(`content`: kotlin.String, `recipient`: kotlin.String, `metadata`: Map<kotlin.String, kotlin.String>?) : kotlin.String {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_send_message_with_metadata(
+                thisPtr,
+                FfiConverterString.lower(`content`),FfiConverterString.lower(`recipient`),FfiConverterOptionalMapStringString.lower(`metadata`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterString.lift(it) },
+        // Error FFI converter
+        SdkException.ErrorHandler,
     )
     }
-    
 
     
-    @Throws(SdkException::class)override fun `sendReply`(`content`: kotlin.String, `originalMessageId`: kotlin.String): kotlin.String {
-            return FfiConverterString.lift(
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_send_reply(
-        it, FfiConverterString.lower(`content`),FfiConverterString.lower(`originalMessageId`),_status)
-}
-    }
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `sendReply`(`content`: kotlin.String, `originalMessageId`: kotlin.String) : kotlin.String {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_send_reply(
+                thisPtr,
+                FfiConverterString.lower(`content`),FfiConverterString.lower(`originalMessageId`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterString.lift(it) },
+        // Error FFI converter
+        SdkException.ErrorHandler,
     )
     }
-    
 
     
     @Throws(SdkException::class)override fun `sendTypingIndicator`(`recipient`: kotlin.String, `isTyping`: kotlin.Boolean)

@@ -1350,8 +1350,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_send_message(
         Err(code) => return code,
     };
 
-    client
-        .send_message(content, recipient)
+    futures::executor::block_on(client.send_message(content, recipient))
         .map(|_| SDK_ERROR_NONE)
         .unwrap_or_else(map_error)
 }
@@ -1748,8 +1747,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_get_message_history_json(
         Err(code) => return code,
     };
 
-    match client
-        .get_message_history(limit)
+    match futures::executor::block_on(client.get_message_history(limit))
         .and_then(|messages| messages_to_json(messages).map_err(|_| SdkError::Internal))
     {
         Ok(json) => write_c_string(json, result),
@@ -1778,9 +1776,12 @@ pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_get_message_history_with_cu
         Err(code) => return code,
     };
 
-    match client
-        .get_message_history_with_cursor(limit, cursor, conversation_id)
-        .and_then(|messages| messages_to_json(messages).map_err(|_| SdkError::Internal))
+    match futures::executor::block_on(client.get_message_history_with_cursor(
+        limit,
+        cursor,
+        conversation_id,
+    ))
+    .and_then(|messages| messages_to_json(messages).map_err(|_| SdkError::Internal))
     {
         Ok(json) => write_c_string(json, result),
         Err(error) => map_error(error),
@@ -1872,7 +1873,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_mark_as_read(
         Err(code) => return code,
     };
 
-    match client.mark_as_read(peer_type, peer_id, max_message_id) {
+    match futures::executor::block_on(client.mark_as_read(peer_type, peer_id, max_message_id)) {
         Ok(()) => SDK_ERROR_NONE,
         Err(error) => map_error(error),
     }
@@ -1897,7 +1898,12 @@ pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_delete_messages(
     }
     let message_ids = slice::from_raw_parts(message_ids, message_ids_len).to_vec();
 
-    match client.delete_messages(peer_type, peer_id, message_ids, revoke) {
+    match futures::executor::block_on(client.delete_messages(
+        peer_type,
+        peer_id,
+        message_ids,
+        revoke,
+    )) {
         Ok(request_id) => write_c_string(request_id, result),
         Err(error) => map_error(error),
     }

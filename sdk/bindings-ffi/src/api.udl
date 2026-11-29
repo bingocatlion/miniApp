@@ -1573,20 +1573,20 @@ interface MessagingClient {
     boolean is_connected();
     
     // Message operations
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     string send_message(string content, string recipient);
     
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     string send_message_with_metadata(
         string content,
         string recipient,
         record<string, string>? metadata
     );
     
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     string send_reply(string content, string original_message_id);
     
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     string send_file_message(
         string file_id,
         string recipient,
@@ -2335,49 +2335,50 @@ interface MessagingClient {
     record<string, string> get_feed_compat_usage_stats();
     void reset_feed_compat_usage_stats();
     
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void edit_message(string message_id, string new_content);
     
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void delete_message(string message_id);
     
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void mark_message_as_read(string message_id);
     
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void mark_all_messages_as_read(string? conversation_id);
     
     // Message history and search
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     sequence<Message> get_message_history(u32 limit);
     
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     sequence<Message> get_message_history_with_cursor(
         u32 limit,
         string? cursor,
         string? conversation_id
     );
     
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     sequence<Message> search_messages(
         string query,
         u32? limit,
         string? conversation_id
     );
     
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     Message? get_message(string message_id);
     
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     sequence<Message> get_unread_messages();
     
+    [Async]
     u32 get_unread_message_count();
     
     // Conversation management
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     sequence<string> get_conversations();
     
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     sequence<Message> get_conversation_messages(
         string conversation_id,
         u32? limit,
@@ -2401,7 +2402,7 @@ interface MessagingClient {
     void send_typing_indicator(string recipient, boolean is_typing);
     
     // Message reactions and status
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void add_reaction(string message_id, string reaction);
     
     [Throws=SdkError]
@@ -2430,6 +2431,7 @@ interface MessagingClient {
     // Statistics and monitoring
     NetworkStats get_network_stats();
     
+    [Async]
     u32 get_total_message_count();
     u64 get_last_activity_timestamp();
     
@@ -2440,10 +2442,10 @@ interface MessagingClient {
     [Throws=SdkError]
     void clear_conversation_history(string conversation_id);
     
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void export_message_history(string file_path);
     
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void import_message_history(string file_path);
 };
 // @feature(im) end

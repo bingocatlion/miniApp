@@ -646,167 +646,124 @@ impl MessagingClient {
         matches!(self.get_connection_state().await, ConnectionState::Connected)
     }
 
-    /// Send a message
-    pub fn send_message(&self, content: String, recipient: String) -> FfiResult<String> {
-        let normalized_content = content.trim().to_string();
-        if normalized_content.is_empty() {
-            return Err(crate::error::SdkError::InvalidInput);
-        }
+    /// Submits a text message and returns the local SDK request identifier.
+    pub async fn send_message(&self, content: String, recipient: String) -> FfiResult<String> {
+        self.submit_outgoing_message(content, recipient, None, None)
+            .await
+    }
 
+    /// Publishes the accepted message and its local annotations in one state change.
+    async fn submit_outgoing_message(
+        &self,
+        content: String,
+        recipient: String,
+        metadata: Option<HashMap<String, String>>,
+        reply_to_id: Option<String>,
+    ) -> FfiResult<String> {
+        let content = content.trim().to_string();
         let recipient_id = parse_user_id(&recipient).ok_or(crate::error::SdkError::InvalidInput)?;
-
-        let local_state = Arc::clone(&self.local_state);
-        let max_message_size = self.executor().block_on(async {
-            let state = local_state.read().await;
-            state.settings.max_message_size
-        });
-        if normalized_content.len() as u32 > max_message_size {
+        let max_message_size = self.local_state.read().await.settings.max_message_size;
+        if content.is_empty() || content.len() > max_message_size as usize {
             return Err(crate::error::SdkError::InvalidInput);
         }
 
-        let protocol_runtime = self.executor().block_on(async {
-            self.protocol.read().await.session.as_ref()
-                .map(|session| (session.api.clone(), session.user_id))
-        });
-
-        if let Some((sdk_api, protocol_user_id)) = protocol_runtime {
-            return self.executor().block_on(async move {
-                let started_at = Instant::now();
-                let result = sdk_api
-                    .send_message(CORE_PEER_TYPE_USER, recipient_id, &normalized_content)
-                    .await;
-                match result {
-                    Ok(message_id) => {
-                        let ffi_message_id = message_id.to_string();
-                        let now = now_millis();
-                        let message = Message {
-                            id: ffi_message_id.clone(),
-                            content: normalized_content.clone(),
-                            sender: protocol_user_id.to_string(),
-                            recipient: recipient_id.to_string(),
-                            timestamp: now,
-                            message_type: None,
-                            metadata: None,
-                            is_encrypted: false,
-                            reply_to_id: None,
-                            attachments: None,
-                            expires_at: None,
-                            is_read: false,
-                            is_delivered: true,
-                        };
-                        {
-                            let mut state = local_state.write().await;
-                            state.local_messages.insert(ffi_message_id.clone(), message);
-                            state.last_activity_at = now;
-                        }
-                        record_network_state(
-                            &local_state,
-                            normalized_content.len() as u64,
-                            0,
-                            started_at,
-                            true,
-                        )
-                        .await;
-                        Ok(ffi_message_id)
-                    }
-                    Err(error) => {
-                        record_network_state(
-                            &local_state,
-                            normalized_content.len() as u64,
-                            0,
-                            started_at,
-                            false,
-                        )
-                        .await;
-                        Err(map_channel_session_error(error))
-                    }
-                }
-            });
-        }
-
-        if !futures::executor::block_on(self.auth_manager.is_authenticated()) {
-            return Err(crate::error::SdkError::AuthenticationError);
-        }
-
-        let sender_id = futures::executor::block_on(self.auth_manager.get_session_info())
-            .map(|session| session.user_id)
-            .filter(|value| !value.trim().is_empty())
-            .unwrap_or_else(|| "0".to_string());
-
-        let inner = Arc::clone(&self.inner);
-        let local_state = Arc::clone(&self.local_state);
-        self.executor().block_on(async move {
-            let started_at = Instant::now();
-            let mut client = inner.write().await;
-            let result = client.send_message(recipient_id, &normalized_content).await;
-            match result {
-                Ok(message_id) => {
-                    let now = now_millis();
-                    let ffi_message_id = message_id.to_string();
-                    let message = Message {
-                        id: ffi_message_id.clone(),
-                        content: normalized_content.clone(),
-                        sender: sender_id,
-                        recipient: recipient_id.to_string(),
-                        timestamp: now,
-                        message_type: None,
-                        metadata: None,
-                        is_encrypted: false,
-                        reply_to_id: None,
-                        attachments: None,
-                        expires_at: None,
-                        is_read: false,
-                        is_delivered: true,
-                    };
-
-                    {
-                        let mut state = local_state.write().await;
-                        state.local_messages.insert(ffi_message_id.clone(), message);
-                        state.last_activity_at = now;
-                    }
-                    record_network_state(
-                        &local_state,
-                        normalized_content.len() as u64,
-                        0,
-                        started_at,
-                        true,
-                    )
-                    .await;
-                    Ok(ffi_message_id)
-                }
-                Err(error) => {
-                    record_network_state(
-                        &local_state,
-                        normalized_content.len() as u64,
-                        0,
-                        started_at,
-                        false,
-                    )
-                    .await;
-                    Err(map_channel_session_error(error))
-                }
+        let session = self.protocol.read().await.session.clone();
+        let sender = if let Some(session) = session.as_ref() {
+            session.user_id.to_string()
+        } else {
+            if !self.auth_manager.is_authenticated().await {
+                return Err(crate::error::SdkError::AuthenticationError);
             }
-        })
+            self.auth_manager
+                .get_session_info()
+                .await
+                .map(|session| session.user_id)
+                .filter(|value| !value.trim().is_empty())
+                .unwrap_or_else(|| "0".to_string())
+        };
+
+        let inner = self.inner.clone();
+        let local_state = self.local_state.clone();
+        let bytes_sent = content.len() as u64;
+        tracing::debug!(bytes = bytes_sent, "submitting legacy SDK message");
+        self.auth_manager
+            .runtime()
+            .run_local_to_completion(move || async move {
+                let started_at = Instant::now();
+                let result = if let Some(session) = session {
+                    session
+                        .api
+                        .send_message(CORE_PEER_TYPE_USER, recipient_id, &content)
+                        .await
+                } else {
+                    inner
+                        .write()
+                        .await
+                        .send_message(recipient_id, &content)
+                        .await
+                };
+                let now = now_millis();
+                let mut state = local_state.write().await;
+                state.network.record(
+                    bytes_sent,
+                    0,
+                    started_at.elapsed().as_secs_f64() * 1000.0,
+                    result.is_ok(),
+                );
+                state.last_activity_at = now;
+                let id = result?.to_string();
+
+                if let Some(metadata) = metadata.as_ref() {
+                    state
+                        .message_overrides
+                        .entry(id.clone())
+                        .or_default()
+                        .metadata = Some(metadata.clone());
+                }
+                let message = Message {
+                    id: id.clone(),
+                    content,
+                    sender,
+                    recipient: recipient_id.to_string(),
+                    timestamp: now,
+                    message_type: None,
+                    metadata,
+                    is_encrypted: false,
+                    reply_to_id,
+                    attachments: None,
+                    expires_at: None,
+                    is_read: false,
+                    is_delivered: true,
+                };
+                state.local_messages.insert(id.clone(), message);
+                Ok(id)
+            })
+            .await?
+            .map_err(map_channel_session_error)
     }
 
     /// Mark a dialog as read through the configured SDK protocol runtime.
-    pub fn mark_as_read(&self, peer_type: i32, peer_id: i64, max_message_id: i64) -> FfiResult<()> {
+    pub async fn mark_as_read(
+        &self,
+        peer_type: i32,
+        peer_id: i64,
+        max_message_id: i64,
+    ) -> FfiResult<()> {
         if peer_type <= 0 || peer_id <= 0 || max_message_id <= 0 {
             return Err(crate::error::SdkError::InvalidInput);
         }
-        let sdk_api = self.executor()
-            .block_on(self.updates_api())?;
-
-        self.executor().block_on(async move {
-            sdk_api
-                .mark_as_read(peer_type, peer_id, max_message_id)
-                .await
-                .map_err(map_channel_session_error)
-        })
+        let api = self.updates_api().await?;
+        self.auth_manager
+            .runtime()
+            .run_local_to_completion(move || async move {
+                api.mark_as_read(peer_type, peer_id, max_message_id).await
+            })
+            .await?
+            .map_err(map_channel_session_error)
     }
 
     /// Delete messages through the configured SDK protocol runtime.
-    pub fn delete_messages(
+    pub async fn delete_messages(
         &self,
         peer_type: i32,
         peer_id: i64,
@@ -819,87 +776,67 @@ impl MessagingClient {
         if message_ids.is_empty() || message_ids.iter().any(|id| *id <= 0) {
             return Err(crate::error::SdkError::InvalidInput);
         }
-        let sdk_api = self.executor()
-            .block_on(self.updates_api())?;
-
-        self.executor().block_on(async move {
-            sdk_api
-                .delete_messages(peer_type, peer_id, &message_ids, revoke)
-                .await
-                .map(|request_id| request_id.to_string())
-                .map_err(map_channel_session_error)
-        })
+        let api = self.updates_api().await?;
+        self.auth_manager
+            .runtime()
+            .run_local_to_completion(move || async move {
+                api.delete_messages(peer_type, peer_id, &message_ids, revoke)
+                    .await
+            })
+            .await?
+            .map(|request_id| request_id.to_string())
+            .map_err(map_channel_session_error)
     }
 
-    /// Send message with metadata
-    pub fn send_message_with_metadata(
+    /// Submits the message and retains its non-empty metadata in the local cache.
+    pub async fn send_message_with_metadata(
         &self,
         content: String,
         recipient: String,
         metadata: Option<HashMap<String, String>>,
     ) -> FfiResult<String> {
-        let message_id = self.send_message(content, recipient)?;
-        if let Some(metadata_value) = metadata {
-            if !metadata_value.is_empty() {
-                let local_state = Arc::clone(&self.local_state);
-                let message_id_clone = message_id.clone();
-                self.executor().block_on(async move {
-                    let mut state = local_state.write().await;
-                    if let Some(message) = state.local_messages.get_mut(&message_id_clone) {
-                        message.metadata = Some(metadata_value.clone());
-                    }
-                    let override_state =
-                        state.message_overrides.entry(message_id_clone).or_default();
-                    override_state.metadata = Some(metadata_value);
-                    state.last_activity_at = now_millis();
-                });
-            }
-        }
-        Ok(message_id)
+        self.submit_outgoing_message(
+            content,
+            recipient,
+            metadata.filter(|value| !value.is_empty()),
+            None,
+        )
+        .await
     }
 
-    /// Send reply message
-    pub fn send_reply(&self, content: String, original_message_id: String) -> FfiResult<String> {
+    /// Resolves the original message and submits a reply with its local reference.
+    pub async fn send_reply(
+        &self,
+        content: String,
+        original_message_id: String,
+    ) -> FfiResult<String> {
         let original = self
-            .get_message(original_message_id.clone())?
+            .get_message(original_message_id.clone())
+            .await?
             .ok_or(crate::error::SdkError::NotFound)?;
-        let sender_id = futures::executor::block_on(self.auth_manager.get_session_info())
+        let sender_id = self
+            .auth_manager
+            .get_session_info()
+            .await
             .map(|session| session.user_id)
             .unwrap_or_default();
         let target_recipient = if !sender_id.is_empty() && original.sender == sender_id {
-            original.recipient.clone()
+            original.recipient
         } else {
-            original.sender.clone()
+            original.sender
         };
-        if parse_user_id(&target_recipient).is_none() {
-            return Err(crate::error::SdkError::InvalidInput);
-        }
-
-        let mut metadata = HashMap::new();
-        metadata.insert("reply_to_id".to_string(), original_message_id.clone());
-        let reply_message_id =
-            self.send_message_with_metadata(content, target_recipient, Some(metadata))?;
-        let local_state = Arc::clone(&self.local_state);
-        let reply_message_id_clone = reply_message_id.clone();
-        self.executor().block_on(async move {
-            let mut state = local_state.write().await;
-            if let Some(message) = state.local_messages.get_mut(&reply_message_id_clone) {
-                message.reply_to_id = Some(original_message_id.clone());
-            }
-            state
-                .message_overrides
-                .entry(reply_message_id_clone)
-                .or_default()
-                .metadata
-                .get_or_insert_with(HashMap::new)
-                .insert("reply_to_id".to_string(), original_message_id);
-            state.last_activity_at = now_millis();
-        });
-        Ok(reply_message_id)
+        let metadata = HashMap::from([("reply_to_id".to_string(), original_message_id.clone())]);
+        self.submit_outgoing_message(
+            content,
+            target_recipient,
+            Some(metadata),
+            Some(original_message_id),
+        )
+        .await
     }
 
-    /// Send file message
-    pub fn send_file_message(
+    /// Submits the legacy file message with its local attachment metadata.
+    pub async fn send_file_message(
         &self,
         file_id: String,
         recipient: String,
@@ -918,6 +855,7 @@ impl MessagingClient {
             metadata.insert("caption".to_string(), caption.clone());
         }
         self.send_message_with_metadata(content, recipient, Some(metadata))
+            .await
     }
 
     /// Send feed media message (channel-oriented).
@@ -1964,7 +1902,8 @@ impl MessagingClient {
         FEED_COMPAT_FORWARD_CALLS.store(0, Ordering::Relaxed);
     }
 
-    fn load_merged_history(
+    /// Loads remote or cached history and updates the local merge state.
+    async fn load_merged_history(
         &self,
         fetch_limit: usize,
         conversation_id: Option<String>,
@@ -1973,40 +1912,39 @@ impl MessagingClient {
         let inner = Arc::clone(&self.inner);
         let local_state = Arc::clone(&self.local_state);
         let protocol = Arc::clone(&self.protocol);
-        self.executor().block_on(async move {
-            let started_at = Instant::now();
-            let conversation_filter = conversation_id
-                .as_deref()
-                .and_then(sanitize_conversation_id);
-            let user_id = conversation_filter
-                .as_deref()
-                .and_then(parse_user_id)
-                .unwrap_or(0);
+        self.auth_manager
+            .runtime()
+            .run_local_to_completion(move || async move {
+                let started_at = Instant::now();
+                let conversation_filter = conversation_id
+                    .as_deref()
+                    .and_then(sanitize_conversation_id);
+                let user_id = conversation_filter
+                    .as_deref()
+                    .and_then(parse_user_id)
+                    .unwrap_or(0);
 
-            let hole_aware_runtime = protocol.read().await.session.as_ref()
-                .map(|session| (session.api.clone(), session.user_id));
+                let hole_aware_runtime = protocol
+                    .read()
+                    .await
+                    .session
+                    .as_ref()
+                    .map(|session| (session.api.clone(), session.user_id));
 
-            let result = if user_id > 0 {
-                if let Some((sdk_api, protocol_user_id)) = hole_aware_runtime {
-                    let top_message_id = sdk_api
-                        .get_dialog_top_message(CORE_PEER_TYPE_USER, user_id)
-                        .await
-                        .map_err(map_channel_session_error)?
-                        .unwrap_or(i32::MAX as i64);
-                    sdk_api
-                        .ensure_dialog_holes_initialized(
+                let result =
+                    if let Some((api, own_user_id)) = hole_aware_runtime.filter(|_| user_id > 0) {
+                        let top_message_id = api
+                            .get_dialog_top_message(CORE_PEER_TYPE_USER, user_id)
+                            .await?
+                            .unwrap_or(i32::MAX as i64);
+                        api.ensure_dialog_holes_initialized(
                             CORE_PEER_TYPE_USER,
                             user_id,
                             top_message_id,
                         )
-                        .await
-                        .map_err(map_channel_session_error)?;
-                    sdk_api
-                        .trigger_updates_sync_once()
-                        .await
-                        .map_err(map_channel_session_error)?;
-                    sdk_api
-                        .get_local_messages_backward(
+                        .await?;
+                        api.trigger_updates_sync_once().await?;
+                        api.get_local_messages_backward(
                             CORE_PEER_TYPE_USER,
                             user_id,
                             i64::MAX,
@@ -2016,60 +1954,58 @@ impl MessagingClient {
                         .map(|messages| {
                             messages
                                 .into_iter()
-                                .map(|message| {
-                                    ffi_message_from_local_message(message, protocol_user_id)
-                                })
+                                .map(|message| ffi_message_from_local_message(message, own_user_id))
                                 .collect::<Vec<_>>()
                         })
-                        .map_err(map_channel_session_error)
-                } else {
-                    let client = inner.read().await;
-                    client
-                        .get_message_history(user_id, fetch_limit)
-                        .await
-                        .map(|messages| messages.into_iter().map(Message::from).collect())
-                        .map_err(map_channel_session_error)
-                }
-            } else {
-                let client = inner.read().await;
-                client
-                    .get_message_history(user_id, fetch_limit)
-                    .await
-                    .map(|messages| messages.into_iter().map(Message::from).collect())
-                    .map_err(map_channel_session_error)
-            };
-
-            match result {
-                Ok(ffi_messages) => {
-                    let bytes_received = ffi_messages
-                        .iter()
-                        .map(|message| message.content.len() as u64)
-                        .sum::<u64>();
-                    cache_messages_in_state(&local_state, &ffi_messages).await;
-                    let merged = {
-                        let state = local_state.read().await;
-                        merge_messages(ffi_messages, &state, conversation_filter.as_deref(), None)
-                    };
-                    record_network_state(&local_state, 0, bytes_received, started_at, true).await;
-                    Ok(merged)
-                }
-                Err(error) => {
-                    let local_only = {
-                        let state = local_state.read().await;
-                        merge_messages(Vec::new(), &state, conversation_filter.as_deref(), None)
-                    };
-                    record_network_state(&local_state, 0, 0, started_at, false).await;
-                    if local_only.is_empty() {
-                        Err(error)
                     } else {
-                        Ok(local_only)
+                        inner
+                            .read()
+                            .await
+                            .get_message_history(user_id, fetch_limit)
+                            .await
+                            .map(|messages| messages.into_iter().map(Message::from).collect())
+                    };
+
+                match result {
+                    Ok(ffi_messages) => {
+                        let bytes_received = ffi_messages
+                            .iter()
+                            .map(|message| message.content.len() as u64)
+                            .sum::<u64>();
+                        cache_messages_in_state(&local_state, &ffi_messages).await;
+                        let merged = {
+                            let state = local_state.read().await;
+                            merge_messages(
+                                ffi_messages,
+                                &state,
+                                conversation_filter.as_deref(),
+                                None,
+                            )
+                        };
+                        record_network_state(&local_state, 0, bytes_received, started_at, true)
+                            .await;
+                        Ok(merged)
+                    }
+                    Err(error) => {
+                        let local_only = {
+                            let state = local_state.read().await;
+                            merge_messages(Vec::new(), &state, conversation_filter.as_deref(), None)
+                        };
+                        record_network_state(&local_state, 0, 0, started_at, false).await;
+                        if local_only.is_empty() {
+                            Err(error)
+                        } else {
+                            Ok(local_only)
+                        }
                     }
                 }
-            }
-        })
+            })
+            .await?
+            .map_err(map_channel_session_error)
     }
 
-    fn load_paged_history(
+    /// Decodes the existing offset cursor and slices the merged history.
+    async fn load_paged_history(
         &self,
         limit: u32,
         cursor: Option<String>,
@@ -2080,7 +2016,9 @@ impl MessagingClient {
         }
         let offset = decode_history_cursor_offset(cursor.as_deref())?;
         let fetch_limit = offset.saturating_add(limit as usize).saturating_add(1);
-        let merged = self.load_merged_history(fetch_limit, conversation_id)?;
+        let merged = self
+            .load_merged_history(fetch_limit, conversation_id)
+            .await?;
         if offset >= merged.len() {
             return Ok(Vec::new());
         }
@@ -2089,79 +2027,93 @@ impl MessagingClient {
     }
 
     /// Edit message
-    pub fn edit_message(&self, message_id: String, new_content: String) -> FfiResult<()> {
+    pub async fn edit_message(&self, message_id: String, new_content: String) -> FfiResult<()> {
         let normalized_message_id = message_id.trim().to_string();
         let normalized_content = new_content.trim().to_string();
         if normalized_message_id.is_empty() || normalized_content.is_empty() {
             return Err(crate::error::SdkError::InvalidInput);
         }
-        if self.get_message(normalized_message_id.clone())?.is_none() {
+        if self
+            .get_message(normalized_message_id.clone())
+            .await?
+            .is_none()
+        {
             return Err(crate::error::SdkError::NotFound);
         }
 
         let local_state = Arc::clone(&self.local_state);
         let listener_holder = Arc::clone(&self.message_listener);
-        self.executor().block_on(async move {
-            let mut state = local_state.write().await;
-            if let Some(message) = state.local_messages.get_mut(&normalized_message_id) {
-                message.content = normalized_content.clone();
-            }
-            let entry = state
-                .message_overrides
-                .entry(normalized_message_id.clone())
-                .or_default();
-            entry.edited_content = Some(normalized_content.clone());
-            state.last_activity_at = now_millis();
-            drop(state);
-
-            if let Some(listener) = listener_holder.read().await.clone() {
-                let maybe_message = {
-                    let state = local_state.read().await;
-                    state
-                        .local_messages
-                        .get(&normalized_message_id)
-                        .and_then(|message| apply_override(message, &state))
-                };
-                if let Some(message) = maybe_message {
-                    listener.on_message_updated(message);
+        self.auth_manager
+            .runtime()
+            .run_to_completion(async move {
+                let mut state = local_state.write().await;
+                if let Some(message) = state.local_messages.get_mut(&normalized_message_id) {
+                    message.content = normalized_content.clone();
                 }
-            }
-        });
+                let entry = state
+                    .message_overrides
+                    .entry(normalized_message_id.clone())
+                    .or_default();
+                entry.edited_content = Some(normalized_content.clone());
+                state.last_activity_at = now_millis();
+                drop(state);
+
+                if let Some(listener) = listener_holder.read().await.clone() {
+                    let maybe_message = {
+                        let state = local_state.read().await;
+                        state
+                            .local_messages
+                            .get(&normalized_message_id)
+                            .and_then(|message| apply_override(message, &state))
+                    };
+                    if let Some(message) = maybe_message {
+                        listener.on_message_updated(message);
+                    }
+                }
+            })
+            .await?;
         Ok(())
     }
 
     /// Delete message
-    pub fn delete_message(&self, message_id: String) -> FfiResult<()> {
+    pub async fn delete_message(&self, message_id: String) -> FfiResult<()> {
         let normalized_message_id = message_id.trim().to_string();
         if normalized_message_id.is_empty() {
             return Err(crate::error::SdkError::InvalidInput);
         }
-        if self.get_message(normalized_message_id.clone())?.is_none() {
+        if self
+            .get_message(normalized_message_id.clone())
+            .await?
+            .is_none()
+        {
             return Err(crate::error::SdkError::NotFound);
         }
 
         let local_state = Arc::clone(&self.local_state);
         let listener_holder = Arc::clone(&self.message_listener);
-        self.executor().block_on(async move {
-            let mut state = local_state.write().await;
-            state.local_messages.remove(&normalized_message_id);
-            let entry = state
-                .message_overrides
-                .entry(normalized_message_id.clone())
-                .or_default();
-            entry.deleted = true;
-            state.last_activity_at = now_millis();
-            drop(state);
+        self.auth_manager
+            .runtime()
+            .run_to_completion(async move {
+                let mut state = local_state.write().await;
+                state.local_messages.remove(&normalized_message_id);
+                let entry = state
+                    .message_overrides
+                    .entry(normalized_message_id.clone())
+                    .or_default();
+                entry.deleted = true;
+                state.last_activity_at = now_millis();
+                drop(state);
 
-            if let Some(listener) = listener_holder.read().await.clone() {
-                listener.on_message_deleted(normalized_message_id);
-            }
-        });
+                if let Some(listener) = listener_holder.read().await.clone() {
+                    listener.on_message_deleted(normalized_message_id);
+                }
+            })
+            .await?;
         Ok(())
     }
 
     /// Mark message as read
-    pub fn mark_message_as_read(&self, message_id: String) -> FfiResult<()> {
+    pub async fn mark_message_as_read(&self, message_id: String) -> FfiResult<()> {
         let normalized_message_id = message_id.trim().to_string();
         if normalized_message_id.is_empty() {
             return Err(crate::error::SdkError::InvalidInput);
@@ -2169,73 +2121,91 @@ impl MessagingClient {
 
         let local_state = Arc::clone(&self.local_state);
         let listener_holder = Arc::clone(&self.message_listener);
-        let reader_user_id = futures::executor::block_on(self.auth_manager.get_session_info())
+        let reader_user_id = self
+            .auth_manager
+            .get_session_info()
+            .await
             .map(|session| session.user_id)
             .unwrap_or_default();
         let read_at = now_millis();
-        self.executor().block_on(async move {
-            let mut state = local_state.write().await;
-            if let Some(message) = state.local_messages.get_mut(&normalized_message_id) {
-                message.is_read = true;
-            }
-            let entry = state
-                .message_overrides
-                .entry(normalized_message_id.clone())
-                .or_default();
-            entry.read = Some(true);
-            state.last_activity_at = read_at;
-            drop(state);
+        self.auth_manager
+            .runtime()
+            .run_to_completion(async move {
+                let mut state = local_state.write().await;
+                if let Some(message) = state.local_messages.get_mut(&normalized_message_id) {
+                    message.is_read = true;
+                }
+                let entry = state
+                    .message_overrides
+                    .entry(normalized_message_id.clone())
+                    .or_default();
+                entry.read = Some(true);
+                state.last_activity_at = read_at;
+                drop(state);
 
-            if let Some(listener) = listener_holder.read().await.clone() {
-                listener.on_message_read_receipt(normalized_message_id, reader_user_id, read_at);
-            }
-        });
+                if let Some(listener) = listener_holder.read().await.clone() {
+                    listener.on_message_read_receipt(
+                        normalized_message_id,
+                        reader_user_id,
+                        read_at,
+                    );
+                }
+            })
+            .await?;
         Ok(())
     }
 
     /// Mark all messages as read
-    pub fn mark_all_messages_as_read(&self, conversation_id: Option<String>) -> FfiResult<()> {
-        let messages =
-            self.load_merged_history(DEFAULT_HISTORY_FETCH_LIMIT, conversation_id.clone())?;
+    pub async fn mark_all_messages_as_read(
+        &self,
+        conversation_id: Option<String>,
+    ) -> FfiResult<()> {
+        let messages = self
+            .load_merged_history(DEFAULT_HISTORY_FETCH_LIMIT, conversation_id.clone())
+            .await?;
         if messages.is_empty() {
             return Ok(());
         }
         let target_ids: HashSet<String> = messages.into_iter().map(|message| message.id).collect();
         let local_state = Arc::clone(&self.local_state);
-        self.executor().block_on(async move {
-            let mut state = local_state.write().await;
-            for message_id in &target_ids {
-                if let Some(message) = state.local_messages.get_mut(message_id) {
-                    message.is_read = true;
+        self.auth_manager
+            .runtime()
+            .run_to_completion(async move {
+                let mut state = local_state.write().await;
+                for message_id in &target_ids {
+                    if let Some(message) = state.local_messages.get_mut(message_id) {
+                        message.is_read = true;
+                    }
+                    state
+                        .message_overrides
+                        .entry(message_id.clone())
+                        .or_default()
+                        .read = Some(true);
                 }
-                state
-                    .message_overrides
-                    .entry(message_id.clone())
-                    .or_default()
-                    .read = Some(true);
-            }
-            state.last_activity_at = now_millis();
-        });
+                state.last_activity_at = now_millis();
+            })
+            .await?;
         Ok(())
     }
 
     /// Get message history
-    pub fn get_message_history(&self, limit: u32) -> FfiResult<Vec<Message>> {
-        self.load_paged_history(limit, None, None)
+    pub async fn get_message_history(&self, limit: u32) -> FfiResult<Vec<Message>> {
+        self.load_paged_history(limit, None, None).await
     }
 
     /// Get message history with cursor
-    pub fn get_message_history_with_cursor(
+    pub async fn get_message_history_with_cursor(
         &self,
         limit: u32,
         cursor: Option<String>,
         conversation_id: Option<String>,
     ) -> FfiResult<Vec<Message>> {
         self.load_paged_history(limit, cursor, conversation_id)
+            .await
     }
 
     /// Search messages
-    pub fn search_messages(
+    pub async fn search_messages(
         &self,
         query: String,
         limit: Option<u32>,
@@ -2249,7 +2219,9 @@ impl MessagingClient {
         let fetch_limit = result_limit
             .saturating_mul(4)
             .min(DEFAULT_HISTORY_FETCH_LIMIT.saturating_mul(4));
-        let mut messages = self.load_merged_history(fetch_limit, conversation_id)?;
+        let mut messages = self
+            .load_merged_history(fetch_limit, conversation_id)
+            .await?;
         messages.retain(|message| {
             let content_match = message.content.to_lowercase().contains(&normalized_query);
             let metadata_match = message.metadata.as_ref().is_some_and(|metadata| {
@@ -2264,36 +2236,35 @@ impl MessagingClient {
     }
 
     /// Get specific message
-    pub fn get_message(&self, message_id: String) -> FfiResult<Option<Message>> {
+    pub async fn get_message(&self, message_id: String) -> FfiResult<Option<Message>> {
         let normalized_message_id = message_id.trim().to_string();
         if normalized_message_id.is_empty() {
             return Err(crate::error::SdkError::InvalidInput);
         }
 
-        let local_state = Arc::clone(&self.local_state);
-        let lookup_message_id = normalized_message_id.clone();
-        let local_hit = self.executor().block_on(async move {
-            let state = local_state.read().await;
+        let local_hit = {
+            let state = self.local_state.read().await;
             state
                 .local_messages
-                .get(&lookup_message_id)
+                .get(&normalized_message_id)
                 .and_then(|message| apply_override(message, &state))
-        });
+        };
         if local_hit.is_some() {
             return Ok(local_hit);
         }
 
         let fetch_limit = DEFAULT_HISTORY_FETCH_LIMIT.saturating_mul(2);
-        let messages = self.load_merged_history(fetch_limit, None)?;
+        let messages = self.load_merged_history(fetch_limit, None).await?;
         Ok(messages
             .into_iter()
             .find(|message| message.id == normalized_message_id))
     }
 
     /// Get unread messages
-    pub fn get_unread_messages(&self) -> FfiResult<Vec<Message>> {
+    pub async fn get_unread_messages(&self) -> FfiResult<Vec<Message>> {
         let mut unread = self
-            .load_merged_history(DEFAULT_HISTORY_FETCH_LIMIT, None)?
+            .load_merged_history(DEFAULT_HISTORY_FETCH_LIMIT, None)
+            .await?
             .into_iter()
             .filter(|message| !message.is_read)
             .collect::<Vec<_>>();
@@ -2302,24 +2273,26 @@ impl MessagingClient {
     }
 
     /// Get unread message count
-    pub fn get_unread_message_count(&self) -> u32 {
+    pub async fn get_unread_message_count(&self) -> u32 {
         self.get_unread_messages()
+            .await
             .map(|messages| messages.len() as u32)
             .unwrap_or(0)
     }
 
     /// Get conversations
-    pub fn get_conversations(&self) -> FfiResult<Vec<String>> {
-        let messages = self.load_merged_history(DEFAULT_HISTORY_FETCH_LIMIT, None)?;
-        let local_state = Arc::clone(&self.local_state);
-        let mut conversations = self.executor().block_on(async move {
-            let state = local_state.read().await;
-            state
-                .conversation_participants
-                .keys()
-                .cloned()
-                .collect::<HashSet<_>>()
-        });
+    pub async fn get_conversations(&self) -> FfiResult<Vec<String>> {
+        let messages = self
+            .load_merged_history(DEFAULT_HISTORY_FETCH_LIMIT, None)
+            .await?;
+        let mut conversations = self
+            .local_state
+            .read()
+            .await
+            .conversation_participants
+            .keys()
+            .cloned()
+            .collect::<HashSet<_>>();
         for message in messages {
             conversations.insert(derive_conversation_id(&message));
         }
@@ -2329,7 +2302,7 @@ impl MessagingClient {
     }
 
     /// Get conversation messages
-    pub fn get_conversation_messages(
+    pub async fn get_conversation_messages(
         &self,
         conversation_id: String,
         limit: Option<u32>,
@@ -2342,6 +2315,7 @@ impl MessagingClient {
             cursor,
             Some(normalized_conversation_id),
         )
+        .await
     }
 
     /// Create conversation
@@ -2462,26 +2436,33 @@ impl MessagingClient {
     }
 
     /// Add reaction to message
-    pub fn add_reaction(&self, message_id: String, reaction: String) -> FfiResult<()> {
+    pub async fn add_reaction(&self, message_id: String, reaction: String) -> FfiResult<()> {
         let normalized_message_id = message_id.trim().to_string();
         let normalized_reaction = reaction.trim().to_string();
         if normalized_message_id.is_empty() || normalized_reaction.is_empty() {
             return Err(crate::error::SdkError::InvalidInput);
         }
-        if self.get_message(normalized_message_id.clone())?.is_none() {
+        if self
+            .get_message(normalized_message_id.clone())
+            .await?
+            .is_none()
+        {
             return Err(crate::error::SdkError::NotFound);
         }
         let local_state = Arc::clone(&self.local_state);
-        self.executor().block_on(async move {
-            let mut state = local_state.write().await;
-            state
-                .message_overrides
-                .entry(normalized_message_id)
-                .or_default()
-                .reactions
-                .insert(normalized_reaction);
-            state.last_activity_at = now_millis();
-        });
+        self.auth_manager
+            .runtime()
+            .run_to_completion(async move {
+                let mut state = local_state.write().await;
+                state
+                    .message_overrides
+                    .entry(normalized_message_id)
+                    .or_default()
+                    .reactions
+                    .insert(normalized_reaction);
+                state.last_activity_at = now_millis();
+            })
+            .await?;
         Ok(())
     }
 
@@ -2639,16 +2620,13 @@ impl MessagingClient {
     }
 
     /// Get total message count
-    pub fn get_total_message_count(&self) -> u32 {
-        match self.load_merged_history(DEFAULT_HISTORY_FETCH_LIMIT, None) {
+    pub async fn get_total_message_count(&self) -> u32 {
+        match self
+            .load_merged_history(DEFAULT_HISTORY_FETCH_LIMIT, None)
+            .await
+        {
             Ok(messages) => messages.len() as u32,
-            Err(_) => {
-                let local_state = Arc::clone(&self.local_state);
-                self.executor().block_on(async move {
-                    let state = local_state.read().await;
-                    state.local_messages.len() as u32
-                })
-            }
+            Err(_) => self.local_state.read().await.local_messages.len() as u32,
         }
     }
 
@@ -2699,54 +2677,72 @@ impl MessagingClient {
     }
 
     /// Export message history
-    pub fn export_message_history(&self, file_path: String) -> FfiResult<()> {
+    pub async fn export_message_history(&self, file_path: String) -> FfiResult<()> {
         let normalized_path = file_path.trim().to_string();
         if normalized_path.is_empty() {
             return Err(crate::error::SdkError::InvalidInput);
         }
 
-        let messages = self.load_merged_history(DEFAULT_HISTORY_FETCH_LIMIT, None)?;
-        let payload = serde_json::json!({
-            "version": 1,
-            "exported_at": now_millis(),
-            "messages": messages.iter().map(message_to_json_value).collect::<Vec<_>>()
-        });
-        let serialized = serde_json::to_vec_pretty(&payload)
-            .map_err(|_| crate::error::SdkError::SerializationError)?;
-        fs::write(normalized_path, serialized)
-            .map_err(|_| crate::error::SdkError::FileOperationError)
+        let messages = self
+            .load_merged_history(DEFAULT_HISTORY_FETCH_LIMIT, None)
+            .await?;
+        self.auth_manager
+            .runtime()
+            .run_blocking(move || {
+                let payload = serde_json::json!({
+                    "version": 1,
+                    "exported_at": now_millis(),
+                    "messages": messages.iter().map(message_to_json_value).collect::<Vec<_>>()
+                });
+                let serialized = serde_json::to_vec_pretty(&payload)
+                    .map_err(|_| crate::error::SdkError::SerializationError)?;
+                fs::write(normalized_path, serialized)
+                    .map_err(|_| crate::error::SdkError::FileOperationError)
+            })
+            .await?
     }
 
     /// Import message history
-    pub fn import_message_history(&self, file_path: String) -> FfiResult<()> {
+    pub async fn import_message_history(&self, file_path: String) -> FfiResult<()> {
         let normalized_path = file_path.trim().to_string();
         if normalized_path.is_empty() {
             return Err(crate::error::SdkError::InvalidInput);
         }
-        let raw_bytes =
-            fs::read(normalized_path).map_err(|_| crate::error::SdkError::FileOperationError)?;
-        let payload: JsonValue = serde_json::from_slice(&raw_bytes)
-            .map_err(|_| crate::error::SdkError::SerializationError)?;
-        let imported_messages = payload
-            .get("messages")
-            .and_then(|messages| messages.as_array())
-            .ok_or(crate::error::SdkError::InvalidInput)?
-            .iter()
-            .filter_map(message_from_json_value)
-            .collect::<Vec<_>>();
+        let imported_messages = self
+            .auth_manager
+            .runtime()
+            .run_blocking(move || {
+                let raw_bytes = fs::read(normalized_path)
+                    .map_err(|_| crate::error::SdkError::FileOperationError)?;
+                let payload: JsonValue = serde_json::from_slice(&raw_bytes)
+                    .map_err(|_| crate::error::SdkError::SerializationError)?;
+                Ok::<_, crate::error::SdkError>(
+                    payload
+                        .get("messages")
+                        .and_then(|messages| messages.as_array())
+                        .ok_or(crate::error::SdkError::InvalidInput)?
+                        .iter()
+                        .filter_map(message_from_json_value)
+                        .collect::<Vec<_>>(),
+                )
+            })
+            .await??;
 
         if imported_messages.is_empty() {
             return Ok(());
         }
 
         let local_state = Arc::clone(&self.local_state);
-        self.executor().block_on(async move {
-            let mut state = local_state.write().await;
-            for message in imported_messages {
-                state.local_messages.insert(message.id.clone(), message);
-            }
-            state.last_activity_at = now_millis();
-        });
+        self.auth_manager
+            .runtime()
+            .run_to_completion(async move {
+                let mut state = local_state.write().await;
+                for message in imported_messages {
+                    state.local_messages.insert(message.id.clone(), message);
+                }
+                state.last_activity_at = now_millis();
+            })
+            .await?;
         Ok(())
     }
 }
@@ -2760,6 +2756,111 @@ mod tests {
     fn create_sync_test_client(endpoint: String, auth: Arc<AuthManager>) -> MessagingClient {
         futures::executor::block_on(MessagingClient::create(endpoint, auth))
             .expect("create messaging client")
+    }
+
+    /// Sends initiated by an async host still check the current authentication state.
+    #[tokio::test]
+    async fn should_send_legacy_message_from_foreign_executor() {
+        let endpoint = "ws://127.0.0.1:1".to_owned();
+        let auth = Arc::new(AuthManager::new(endpoint.clone()).unwrap());
+        let client = MessagingClient::create(endpoint.clone(), auth.clone())
+            .await
+            .unwrap();
+        assert!(matches!(
+            client.send_message("hello".into(), "1002".into()).await,
+            Err(crate::error::SdkError::AuthenticationError)
+        ));
+        assert!(matches!(
+            client.mark_as_read(1, 1002, 20).await,
+            Err(crate::error::SdkError::NotInitialized)
+        ));
+        assert!(matches!(
+            client.delete_messages(1, 1002, vec![0], false).await,
+            Err(crate::error::SdkError::InvalidInput)
+        ));
+
+        let storage = UpdatesStorageFactory::create(&UpdatesStorageBackend::Memory, 42).unwrap();
+        let transport = Arc::new(TextAuthWsRpcTransport {
+            url: endpoint.clone(),
+            auth_json: r#"{"type":"auth"}"#.into(),
+            app_id: 42,
+            pts_total_limit_override: None,
+        });
+        let api = mp_sdk_core::sdk_api::SdkApi::with_updates_runtime(
+            storage.clone(),
+            transport.clone(),
+            &UpdatesConfig::default(),
+        )
+        .with_app_id(42);
+        client.protocol.write().await.session = Some(LegacyProtocolSession {
+            api: Arc::new(api),
+            user_id: 1001,
+            transport,
+        });
+        let metadata = HashMap::from([("label".to_string(), "fixture".to_string())]);
+        let id = client
+            .send_message_with_metadata("  hello ".into(), "1002".into(), Some(metadata.clone()))
+            .await
+            .unwrap();
+        let sent = client.get_message(id.clone()).await.unwrap().unwrap();
+        assert_eq!(sent.content, "hello");
+        assert_eq!(sent.sender, "1001");
+        assert_eq!(sent.recipient, "1002");
+        assert_eq!(sent.metadata, Some(metadata));
+
+        let requests = storage.get_pending_requests().await.unwrap();
+        let pending = requests
+            .iter()
+            .find(|request| request.local_request_id.to_string() == id)
+            .unwrap();
+        let request = im_protocol::protocol::MessagesSendMessageRequest::decode(
+            pending.params_data.as_slice(),
+        )
+        .unwrap();
+        assert_eq!(request.message, "hello");
+        assert!(matches!(
+            request.peer.and_then(|peer| peer.kind),
+            Some(im_protocol::protocol::input_peer::Kind::InputPeerUser(peer)) if peer.user_id == 1002
+        ));
+
+        let mut inbound = sent;
+        inbound.id = "inbound-fixture".into();
+        inbound.sender = "1002".into();
+        inbound.recipient = "1001".into();
+        client
+            .local_state
+            .write()
+            .await
+            .local_messages
+            .insert(inbound.id.clone(), inbound);
+        let reply_id = client
+            .send_reply("reply".into(), "inbound-fixture".into())
+            .await
+            .unwrap();
+        let reply = client.get_message(reply_id.clone()).await.unwrap().unwrap();
+        assert_eq!(reply.reply_to_id.as_deref(), Some("inbound-fixture"));
+        assert_eq!(reply.recipient, "1002");
+        assert_eq!(reply.metadata.unwrap()["reply_to_id"], "inbound-fixture");
+
+        let file_id = client
+            .send_file_message("asset-1".into(), "1002".into(), None)
+            .await
+            .unwrap();
+        let file = client.get_message(file_id).await.unwrap().unwrap();
+        assert_eq!(file.content, "File: asset-1");
+        assert_eq!(file.metadata.unwrap()["file_id"], "asset-1");
+
+        let directory = tempfile::tempdir().unwrap();
+        let export = directory
+            .path()
+            .join("history.json")
+            .to_string_lossy()
+            .into_owned();
+        client.export_message_history(export.clone()).await.unwrap();
+        let reopened = MessagingClient::create(endpoint, auth).await.unwrap();
+        reopened.import_message_history(export).await.unwrap();
+        let restored = reopened.get_message(reply_id).await.unwrap().unwrap();
+        assert_eq!(restored.reply_to_id.as_deref(), Some("inbound-fixture"));
     }
 
     /// Configures a legacy update transport directly from an asynchronous host.

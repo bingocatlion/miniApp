@@ -114,7 +114,7 @@ public enum RealBackendDifferenceHarness {
         }
 
         let before = await messagingClient.getHoleMetricsSnapshot()
-        let messages = try messagingClient.getMessageHistoryWithCursor(
+        let messages = try await messagingClient.getMessageHistoryWithCursor(
             limit: 20,
             cursor: nil,
             conversationId: String(config.senderUserId)
