@@ -2385,61 +2385,69 @@ interface MessagingClient {
         string? cursor
     );
     
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void create_conversation(sequence<string> participants);
     
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void add_participant(string conversation_id, string user_id);
     
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void remove_participant(string conversation_id, string user_id);
     
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void leave_conversation(string conversation_id);
     
     // Typing indicators
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void send_typing_indicator(string recipient, boolean is_typing);
     
     // Message reactions and status
     [Async, Throws=SdkError]
     void add_reaction(string message_id, string reaction);
     
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void remove_reaction(string message_id, string reaction);
     
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     sequence<string> get_message_reactions(string message_id);
     
     // Presence and status
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void set_presence_status(string status);
     
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     string get_user_presence(string user_id);
     
     // Configuration and settings
+    [Async]
     void set_auto_reconnect(boolean enabled);
+    [Async]
     boolean get_auto_reconnect();
     
+    [Async]
     void set_message_retention_days(u32 days);
+    [Async]
     u32 get_message_retention_days();
     
+    [Async]
     void set_max_message_size(u32 max_size_bytes);
+    [Async]
     u32 get_max_message_size();
     
     // Statistics and monitoring
+    [Async]
     NetworkStats get_network_stats();
     
     [Async]
     u32 get_total_message_count();
+    [Async]
     u64 get_last_activity_timestamp();
     
     // Utility methods
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void clear_message_history();
     
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void clear_conversation_history(string conversation_id);
     
     [Async, Throws=SdkError]

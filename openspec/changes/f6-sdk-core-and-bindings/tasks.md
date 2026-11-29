@@ -74,6 +74,7 @@
   - 旧版消息的更新存储查询、诊断快照、会话分页与查找、显式差量同步使用异步入口。会话的原生结构和 Dart JSON 共用读取路径。 [更新查询回归](../../../docs/bugfix/BugFix-20261129-uniffi-async-legacy-updates.md)
   - 旧版协议配置及更新监听使用异步入口。账号、API 和传输一起发布，切换时迁移监听。验证失败后保留上一次配置及并发摘除监听。 [协议配置回归](../../../docs/bugfix/BugFix-20261129-uniffi-async-legacy-protocol.md)
   - 旧版直接发送、文件消息、回复、读写历史与编辑操作已异步，导入导出移至阻塞线程。验证写入持久化发送队列及本地元数据和回复恢复。 [消息收发回归](../../../docs/bugfix/BugFix-20261129-uniffi-async-legacy-message-flow.md)
+  - 旧版本地会话、输入状态、反应、在线状态、设置、统计及缓存清理可异步调用。回归覆盖并发成员更新及消息句柄之间的状态隔离。 [本地状态回归](../../../docs/bugfix/BugFix-20261129-uniffi-async-legacy-local-state.md)
 - [x] 3.5 删除 `api_client.rs` 同步 `ureq` 路径与 `ureq` 依赖；验证 `cargo tree -i ureq` 在默认与 `im,p2p` 组合均为空
   - 已将原生文件配置接到异步 Reqwest，实现原生 `HttpClient`。回环验证取消关闭连接、成功配置保留、错误映射与拒绝重定向。 [回归记录](../../../docs/bugfix/BugFix-20261129-file-config-request-cancellation.md)
   - 原生文件详情和 Range 已复用异步传输。回环验证取消和重开续传、异常范围、同文件并发、解密重试。 [回归记录](../../../docs/bugfix/BugFix-20261129-async-file-range-resume.md)

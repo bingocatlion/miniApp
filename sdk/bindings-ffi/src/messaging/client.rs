@@ -2319,7 +2319,7 @@ impl MessagingClient {
     }
 
     /// Create conversation
-    pub fn create_conversation(&self, participants: Vec<String>) -> FfiResult<()> {
+    pub async fn create_conversation(&self, participants: Vec<String>) -> FfiResult<()> {
         let mut normalized_participants = participants
             .into_iter()
             .filter_map(|participant| {
@@ -2338,100 +2338,95 @@ impl MessagingClient {
         } else {
             format!("group:{}", normalized_participants.join(","))
         };
-        let local_state = Arc::clone(&self.local_state);
-        self.executor().block_on(async move {
-            let mut state = local_state.write().await;
-            state.conversation_participants.insert(
-                conversation_id,
-                normalized_participants.into_iter().collect::<HashSet<_>>(),
-            );
-            state.last_activity_at = now_millis();
-        });
+        let mut state = self.local_state.write().await;
+        state.conversation_participants.insert(
+            conversation_id,
+            normalized_participants.into_iter().collect::<HashSet<_>>(),
+        );
+        state.last_activity_at = now_millis();
         Ok(())
     }
 
     /// Add participant to conversation
-    pub fn add_participant(&self, conversation_id: String, user_id: String) -> FfiResult<()> {
+    pub async fn add_participant(&self, conversation_id: String, user_id: String) -> FfiResult<()> {
         let normalized_conversation_id = sanitize_conversation_id(&conversation_id)
             .ok_or(crate::error::SdkError::InvalidInput)?;
         let normalized_user_id = user_id.trim().to_string();
         if normalized_user_id.is_empty() {
             return Err(crate::error::SdkError::InvalidInput);
         }
-        let local_state = Arc::clone(&self.local_state);
-        self.executor().block_on(async move {
-            let mut state = local_state.write().await;
-            state
-                .conversation_participants
-                .entry(normalized_conversation_id)
-                .or_default()
-                .insert(normalized_user_id);
-            state.last_activity_at = now_millis();
-        });
+        let mut state = self.local_state.write().await;
+        state
+            .conversation_participants
+            .entry(normalized_conversation_id)
+            .or_default()
+            .insert(normalized_user_id);
+        state.last_activity_at = now_millis();
         Ok(())
     }
 
     /// Remove participant from conversation
-    pub fn remove_participant(&self, conversation_id: String, user_id: String) -> FfiResult<()> {
+    pub async fn remove_participant(
+        &self,
+        conversation_id: String,
+        user_id: String,
+    ) -> FfiResult<()> {
         let normalized_conversation_id = sanitize_conversation_id(&conversation_id)
             .ok_or(crate::error::SdkError::InvalidInput)?;
         let normalized_user_id = user_id.trim().to_string();
         if normalized_user_id.is_empty() {
             return Err(crate::error::SdkError::InvalidInput);
         }
-        let local_state = Arc::clone(&self.local_state);
-        self.executor().block_on(async move {
-            let mut state = local_state.write().await;
-            if let Some(participants) = state
-                .conversation_participants
-                .get_mut(&normalized_conversation_id)
-            {
-                participants.remove(&normalized_user_id);
-                if participants.is_empty() {
-                    state
-                        .conversation_participants
-                        .remove(&normalized_conversation_id);
-                }
+        let mut state = self.local_state.write().await;
+        if let Some(participants) = state
+            .conversation_participants
+            .get_mut(&normalized_conversation_id)
+        {
+            participants.remove(&normalized_user_id);
+            if participants.is_empty() {
+                state
+                    .conversation_participants
+                    .remove(&normalized_conversation_id);
             }
-            state.last_activity_at = now_millis();
-        });
+        }
+        state.last_activity_at = now_millis();
         Ok(())
     }
 
     /// Leave conversation
-    pub fn leave_conversation(&self, conversation_id: String) -> FfiResult<()> {
+    pub async fn leave_conversation(&self, conversation_id: String) -> FfiResult<()> {
         let normalized_conversation_id = sanitize_conversation_id(&conversation_id)
             .ok_or(crate::error::SdkError::InvalidInput)?;
-        let local_state = Arc::clone(&self.local_state);
-        self.executor().block_on(async move {
-            let mut state = local_state.write().await;
-            state
-                .conversation_participants
-                .remove(&normalized_conversation_id);
-            state.last_activity_at = now_millis();
-        });
+        let mut state = self.local_state.write().await;
+        state
+            .conversation_participants
+            .remove(&normalized_conversation_id);
+        state.last_activity_at = now_millis();
         Ok(())
     }
 
     /// Send typing indicator
-    pub fn send_typing_indicator(&self, recipient: String, is_typing: bool) -> FfiResult<()> {
+    pub async fn send_typing_indicator(&self, recipient: String, is_typing: bool) -> FfiResult<()> {
         let normalized_recipient = recipient.trim().to_string();
         if normalized_recipient.is_empty() {
             return Err(crate::error::SdkError::InvalidInput);
         }
         let local_state = Arc::clone(&self.local_state);
         let listener_holder = Arc::clone(&self.message_listener);
-        self.executor().block_on(async move {
-            let mut state = local_state.write().await;
-            state
-                .typing_state
-                .insert(normalized_recipient.clone(), is_typing);
-            state.last_activity_at = now_millis();
-            drop(state);
-            if let Some(listener) = listener_holder.read().await.clone() {
-                listener.on_typing_indicator(normalized_recipient, is_typing);
-            }
-        });
+        self.auth_manager
+            .runtime()
+            .run_to_completion(async move {
+                let mut state = local_state.write().await;
+                state
+                    .typing_state
+                    .insert(normalized_recipient.clone(), is_typing);
+                state.last_activity_at = now_millis();
+                drop(state);
+                if let Some(listener) = listener_holder.read().await.clone() {
+                    listener.on_typing_indicator(normalized_recipient, is_typing);
+                }
+            })
+            .await?;
         Ok(())
     }
 
@@ -2467,98 +2462,82 @@ impl MessagingClient {
     }
 
     /// Remove reaction from message
-    pub fn remove_reaction(&self, message_id: String, reaction: String) -> FfiResult<()> {
+    pub async fn remove_reaction(&self, message_id: String, reaction: String) -> FfiResult<()> {
         let normalized_message_id = message_id.trim().to_string();
         let normalized_reaction = reaction.trim().to_string();
         if normalized_message_id.is_empty() || normalized_reaction.is_empty() {
             return Err(crate::error::SdkError::InvalidInput);
         }
-        let local_state = Arc::clone(&self.local_state);
-        self.executor().block_on(async move {
-            let mut state = local_state.write().await;
-            if let Some(entry) = state.message_overrides.get_mut(&normalized_message_id) {
-                entry.reactions.remove(&normalized_reaction);
-            }
-            state.last_activity_at = now_millis();
-        });
+        let mut state = self.local_state.write().await;
+        if let Some(entry) = state.message_overrides.get_mut(&normalized_message_id) {
+            entry.reactions.remove(&normalized_reaction);
+        }
+        state.last_activity_at = now_millis();
         Ok(())
     }
 
     /// Get message reactions
-    pub fn get_message_reactions(&self, message_id: String) -> FfiResult<Vec<String>> {
+    pub async fn get_message_reactions(&self, message_id: String) -> FfiResult<Vec<String>> {
         let normalized_message_id = message_id.trim().to_string();
         if normalized_message_id.is_empty() {
             return Err(crate::error::SdkError::InvalidInput);
         }
-        let local_state = Arc::clone(&self.local_state);
-        let mut reactions = self.executor().block_on(async move {
-            let state = local_state.read().await;
+        let mut reactions = {
+            let state = self.local_state.read().await;
             state
                 .message_overrides
                 .get(&normalized_message_id)
                 .map(|entry| entry.reactions.iter().cloned().collect::<Vec<_>>())
                 .unwrap_or_default()
-        });
+        };
         reactions.sort();
         Ok(reactions)
     }
 
     /// Set presence status
-    pub fn set_presence_status(&self, status: String) -> FfiResult<()> {
+    pub async fn set_presence_status(&self, status: String) -> FfiResult<()> {
         let normalized_status = status.trim().to_lowercase();
         if normalized_status.is_empty() {
             return Err(crate::error::SdkError::InvalidInput);
         }
-        let local_state = Arc::clone(&self.local_state);
-        self.executor().block_on(async move {
-            let mut state = local_state.write().await;
-            state
-                .presence_by_user
-                .insert("self".to_string(), normalized_status);
-            state.last_activity_at = now_millis();
-        });
+        let mut state = self.local_state.write().await;
+        state
+            .presence_by_user
+            .insert("self".to_string(), normalized_status);
+        state.last_activity_at = now_millis();
         Ok(())
     }
 
     /// Get user presence
-    pub fn get_user_presence(&self, user_id: String) -> FfiResult<String> {
+    pub async fn get_user_presence(&self, user_id: String) -> FfiResult<String> {
         let normalized_user_id = user_id.trim().to_string();
         if normalized_user_id.is_empty() {
             return Err(crate::error::SdkError::InvalidInput);
         }
-        let local_state = Arc::clone(&self.local_state);
-        Ok(self.executor().block_on(async move {
-            let state = local_state.read().await;
-            state
-                .presence_by_user
-                .get(&normalized_user_id)
-                .cloned()
-                .or_else(|| state.presence_by_user.get("self").cloned())
-                .unwrap_or_else(|| "offline".to_string())
-        }))
+        let state = self.local_state.read().await;
+        Ok(state
+            .presence_by_user
+            .get(&normalized_user_id)
+            .cloned()
+            .or_else(|| state.presence_by_user.get("self").cloned())
+            .unwrap_or_else(|| "offline".to_string()))
     }
 
     /// Set auto reconnect
-    pub fn set_auto_reconnect(&self, enabled: bool) {
-        let local_state = Arc::clone(&self.local_state);
-        self.executor().block_on(async move {
-            let mut state = local_state.write().await;
-            state.settings.auto_reconnect = enabled;
-            state.last_activity_at = now_millis();
-        });
+    pub async fn set_auto_reconnect(&self, enabled: bool) {
+        let mut state = self.local_state.write().await;
+        state.settings.auto_reconnect = enabled;
+        state.last_activity_at = now_millis();
     }
 
     /// Get auto reconnect setting
-    pub fn get_auto_reconnect(&self) -> bool {
-        let local_state = Arc::clone(&self.local_state);
-        self.executor().block_on(async move {
-            let state = local_state.read().await;
-            state.settings.auto_reconnect
-        })
+    pub async fn get_auto_reconnect(&self) -> bool {
+        let state = self.local_state.read().await;
+        state.settings.auto_reconnect
     }
 
     /// Set message retention days
-    pub fn set_message_retention_days(&self, days: u32) {
+    pub async fn set_message_retention_days(&self, days: u32) {
         let normalized_days = days.max(1);
         let retention_ms = (normalized_days as u64)
             .saturating_mul(24)
@@ -2566,57 +2545,42 @@ impl MessagingClient {
             .saturating_mul(60)
             .saturating_mul(1000);
         let cutoff = now_millis().saturating_sub(retention_ms);
-        let local_state = Arc::clone(&self.local_state);
-        self.executor().block_on(async move {
-            let mut state = local_state.write().await;
-            state.settings.message_retention_days = normalized_days;
-            state
-                .local_messages
-                .retain(|_, message| message.timestamp >= cutoff);
-            let retained_message_ids = state.local_messages.keys().cloned().collect::<HashSet<_>>();
-            state
-                .message_overrides
-                .retain(|message_id, _| retained_message_ids.contains(message_id));
-            state.last_activity_at = now_millis();
-        });
+        let mut state = self.local_state.write().await;
+        state.settings.message_retention_days = normalized_days;
+        state
+            .local_messages
+            .retain(|_, message| message.timestamp >= cutoff);
+        let retained_message_ids = state.local_messages.keys().cloned().collect::<HashSet<_>>();
+        state
+            .message_overrides
+            .retain(|message_id, _| retained_message_ids.contains(message_id));
+        state.last_activity_at = now_millis();
     }
 
     /// Get message retention days
-    pub fn get_message_retention_days(&self) -> u32 {
-        let local_state = Arc::clone(&self.local_state);
-        self.executor().block_on(async move {
-            let state = local_state.read().await;
-            state.settings.message_retention_days
-        })
+    pub async fn get_message_retention_days(&self) -> u32 {
+        let state = self.local_state.read().await;
+        state.settings.message_retention_days
     }
 
     /// Set max message size
-    pub fn set_max_message_size(&self, max_size_bytes: u32) {
+    pub async fn set_max_message_size(&self, max_size_bytes: u32) {
         let normalized = max_size_bytes.max(1);
-        let local_state = Arc::clone(&self.local_state);
-        self.executor().block_on(async move {
-            let mut state = local_state.write().await;
-            state.settings.max_message_size = normalized;
-            state.last_activity_at = now_millis();
-        });
+        let mut state = self.local_state.write().await;
+        state.settings.max_message_size = normalized;
+        state.last_activity_at = now_millis();
     }
 
     /// Get max message size
-    pub fn get_max_message_size(&self) -> u32 {
-        let local_state = Arc::clone(&self.local_state);
-        self.executor().block_on(async move {
-            let state = local_state.read().await;
-            state.settings.max_message_size
-        })
+    pub async fn get_max_message_size(&self) -> u32 {
+        let state = self.local_state.read().await;
+        state.settings.max_message_size
     }
 
     /// Get network statistics
-    pub fn get_network_stats(&self) -> NetworkStats {
-        let local_state = Arc::clone(&self.local_state);
-        self.executor().block_on(async move {
-            let state = local_state.read().await;
-            state.network.snapshot()
-        })
+    pub async fn get_network_stats(&self) -> NetworkStats {
+        let state = self.local_state.read().await;
+        state.network.snapshot()
     }
 
     /// Get total message count
@@ -2631,48 +2595,37 @@ impl MessagingClient {
     }
 
     /// Get last activity timestamp
-    pub fn get_last_activity_timestamp(&self) -> u64 {
-        let local_state = Arc::clone(&self.local_state);
-        self.executor().block_on(async move {
-            let state = local_state.read().await;
-            state.last_activity_at.max(state.network.last_activity_at)
-        })
+    pub async fn get_last_activity_timestamp(&self) -> u64 {
+        let state = self.local_state.read().await;
+        state.last_activity_at.max(state.network.last_activity_at)
     }
 
     /// Clear message history
-    pub fn clear_message_history(&self) -> FfiResult<()> {
-        let local_state = Arc::clone(&self.local_state);
-        self.executor().block_on(async move {
-            let mut state = local_state.write().await;
-            state.local_messages.clear();
-            state.message_overrides.clear();
-            state.typing_state.clear();
-            state.last_activity_at = now_millis();
-        });
+    pub async fn clear_message_history(&self) -> FfiResult<()> {
+        let mut state = self.local_state.write().await;
+        state.local_messages.clear();
+        state.message_overrides.clear();
+        state.typing_state.clear();
+        state.last_activity_at = now_millis();
         Ok(())
     }
 
     /// Clear conversation history
-    pub fn clear_conversation_history(&self, conversation_id: String) -> FfiResult<()> {
+    pub async fn clear_conversation_history(&self, conversation_id: String) -> FfiResult<()> {
         let normalized_conversation_id = sanitize_conversation_id(&conversation_id)
             .ok_or(crate::error::SdkError::InvalidInput)?;
-        let local_state = Arc::clone(&self.local_state);
-        self.executor().block_on(async move {
-            let mut state = local_state.write().await;
-            let remove_ids: HashSet<String> = state
-                .local_messages
-                .values()
-                .filter(|message| {
-                    message_matches_conversation(message, &normalized_conversation_id)
-                })
-                .map(|message| message.id.clone())
-                .collect();
-            for message_id in &remove_ids {
-                state.local_messages.remove(message_id);
-                state.message_overrides.remove(message_id);
-            }
-            state.last_activity_at = now_millis();
-        });
+        let mut state = self.local_state.write().await;
+        let remove_ids: HashSet<String> = state
+            .local_messages
+            .values()
+            .filter(|message| message_matches_conversation(message, &normalized_conversation_id))
+            .map(|message| message.id.clone())
+            .collect();
+        for message_id in &remove_ids {
+            state.local_messages.remove(message_id);
+            state.message_overrides.remove(message_id);
+        }
+        state.last_activity_at = now_millis();
         Ok(())
     }
 
@@ -2756,6 +2709,129 @@ mod tests {
     fn create_sync_test_client(endpoint: String, auth: Arc<AuthManager>) -> MessagingClient {
         futures::executor::block_on(MessagingClient::create(endpoint, auth))
             .expect("create messaging client")
+    }
+
+    /// Local settings can be read and updated by a host that is already async.
+    #[tokio::test]
+    async fn should_update_legacy_message_state_from_foreign_executor() {
+        let endpoint = "ws://127.0.0.1:1".to_owned();
+        let auth = Arc::new(AuthManager::new(endpoint.clone()).unwrap());
+        let client = MessagingClient::create(endpoint.clone(), auth.clone())
+            .await
+            .unwrap();
+        let isolated = MessagingClient::create(endpoint, auth).await.unwrap();
+        assert!(matches!(
+            client.create_conversation(vec!["  ".into()]).await,
+            Err(crate::error::SdkError::InvalidInput)
+        ));
+        client
+            .create_conversation(vec!["2".into(), " 1".into(), "2".into()])
+            .await
+            .unwrap();
+        let conversation = "group:1,2";
+        let (first, second) = tokio::join!(
+            client.add_participant(conversation.into(), "3".into()),
+            client.add_participant(conversation.into(), "4".into()),
+        );
+        first.unwrap();
+        second.unwrap();
+        client
+            .remove_participant(conversation.into(), "2".into())
+            .await
+            .unwrap();
+        assert_eq!(
+            client.local_state.read().await.conversation_participants[conversation],
+            HashSet::from(["1".into(), "3".into(), "4".into()])
+        );
+        client
+            .leave_conversation(conversation.into())
+            .await
+            .unwrap();
+        assert!(client
+            .local_state
+            .read()
+            .await
+            .conversation_participants
+            .is_empty());
+
+        for (id, peer, timestamp) in [(1, 2, 1), (2, 3, now_millis() as i64)] {
+            let message = Message::from(CoreMessage {
+                id,
+                content: "fixture".into(),
+                from_user: 1,
+                to_user: peer,
+                timestamp,
+                message_type: 1,
+                is_read: false,
+            });
+            client
+                .local_state
+                .write()
+                .await
+                .local_messages
+                .insert(message.id.clone(), message);
+        }
+        client
+            .add_reaction("2".into(), "saved".into())
+            .await
+            .unwrap();
+        assert_eq!(
+            client.get_message_reactions("2".into()).await.unwrap(),
+            ["saved"]
+        );
+        client
+            .remove_reaction("2".into(), "saved".into())
+            .await
+            .unwrap();
+        assert!(client
+            .get_message_reactions("2".into())
+            .await
+            .unwrap()
+            .is_empty());
+        client.set_message_retention_days(0).await;
+        assert_eq!(client.get_message_retention_days().await, 1);
+        assert!(!client
+            .local_state
+            .read()
+            .await
+            .local_messages
+            .contains_key("1"));
+        assert!(client
+            .local_state
+            .read()
+            .await
+            .local_messages
+            .contains_key("2"));
+        client
+            .clear_conversation_history("dm:1:3".into())
+            .await
+            .unwrap();
+        assert!(client.local_state.read().await.local_messages.is_empty());
+
+        client
+            .send_typing_indicator("3".into(), true)
+            .await
+            .unwrap();
+        assert!(client.local_state.read().await.typing_state["3"]);
+        client.clear_message_history().await.unwrap();
+        assert!(client.local_state.read().await.typing_state.is_empty());
+        client.set_presence_status(" ONLINE ".into()).await.unwrap();
+        assert_eq!(
+            client.get_user_presence("self".into()).await.unwrap(),
+            "online"
+        );
+        assert_eq!(
+            isolated.get_user_presence("self".into()).await.unwrap(),
+            "offline"
+        );
+        client.set_auto_reconnect(false).await;
+        assert!(!client.get_auto_reconnect().await);
+        assert!(isolated.get_auto_reconnect().await);
+        client.set_max_message_size(0).await;
+        assert_eq!(client.get_max_message_size().await, 1);
+        assert!(isolated.get_max_message_size().await > 1);
+        assert_eq!(client.get_network_stats().await.bytes_sent, 0);
+        assert!(client.get_last_activity_timestamp().await > 0);
     }
 
     /// Sends initiated by an async host still check the current authentication state.
