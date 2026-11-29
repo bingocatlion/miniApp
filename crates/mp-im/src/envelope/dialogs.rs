@@ -9,10 +9,11 @@ use im_protocol::protocol::{
     MessagesGetDialogsResponse, MessagesGetPeerDialogsResponse, SyncState,
 };
 
-use super::envelope_history::project_stored_message;
-use super::envelope_send::dm_conversation_id;
-use super::envelope_sync::{read_sync_positions_in_scope, with_envelope_scope};
-use crate::repository::{AuthSessionScope, RepositoryError};
+use super::history::project_stored_message;
+use super::send::dm_conversation_id;
+use super::sync::{read_sync_positions_in_scope, with_envelope_scope};
+use super::EnvelopeStorageError;
+use crate::protocol::auth_scope::AuthSessionScope;
 
 #[derive(QueryableByName)]
 struct DialogSnapshotRow {
@@ -48,7 +49,7 @@ struct DialogSnapshotRow {
 
 impl DialogSnapshotRow {
     /// Converts one visible dialog and its current top envelope at full protocol width.
-    fn into_item(self, owner_id: i64) -> Result<DialogItem, RepositoryError> {
+    fn into_item(self, owner_id: i64) -> Result<DialogItem, EnvelopeStorageError> {
         let top_date_ms = self.top_date.map_or(0, |date| date.timestamp_millis());
         let top_message = self
             .top_envelope
@@ -87,11 +88,11 @@ impl DialogSnapshotRow {
 }
 
 /// Reads positions first, then serves a keyset page from the same tenant snapshot.
-pub(super) fn read_dialog_page(
+pub fn read_dialog_page(
     conn: &mut PgConnection,
     scope: &AuthSessionScope,
     request: &MessagesGetDialogsRequest,
-) -> Result<MessagesGetDialogsResponse, RepositoryError> {
+) -> Result<MessagesGetDialogsResponse, EnvelopeStorageError> {
     let folder_id = request.folder_id.unwrap_or_default();
     if request.limit < 0 || folder_id < 0 {
         return Err(invalid_page());
@@ -152,12 +153,12 @@ pub(super) fn read_dialog_page(
 }
 
 /// Reads private dialogs by peers or push reference using the same owner scope as a list page.
-pub(super) fn read_peer_dialogs(
+pub fn read_peer_dialogs(
     conn: &mut PgConnection,
     scope: &AuthSessionScope,
     peer_ids: &[i64],
     push_ref: Option<uuid::Uuid>,
-) -> Result<MessagesGetPeerDialogsResponse, RepositoryError> {
+) -> Result<MessagesGetPeerDialogsResponse, EnvelopeStorageError> {
     let conversation_ids = peer_ids
         .iter()
         .map(|&peer_id| dm_conversation_id(scope.user_id, peer_id))
@@ -200,7 +201,7 @@ fn read_dialog_snapshot(
     conn: &mut PgConnection,
     scope: &AuthSessionScope,
     select: impl FnOnce(&mut PgConnection) -> QueryResult<Vec<DialogSnapshotRow>>,
-) -> Result<(SyncState, Vec<DialogSnapshotRow>), RepositoryError> {
+) -> Result<(SyncState, Vec<DialogSnapshotRow>), EnvelopeStorageError> {
     conn.build_transaction()
         .read_only()
         .repeatable_read()
@@ -222,7 +223,7 @@ fn read_dialog_snapshot(
 fn project_dialog_rows(
     rows: Vec<DialogSnapshotRow>,
     owner_id: i64,
-) -> Result<Vec<DialogItem>, RepositoryError> {
+) -> Result<Vec<DialogItem>, EnvelopeStorageError> {
     rows.into_iter()
         .map(|row| row.into_item(owner_id))
         .collect()
@@ -292,6 +293,6 @@ fn decode_cursor(cursor: &str, owner_id: i64) -> Option<(DateTime<Utc>, String)>
 }
 
 /// Uses the dialog-list validation error defined for invalid paging parameters.
-fn invalid_page() -> RepositoryError {
-    RepositoryError::Validation("LIMIT_INVALID".into())
+fn invalid_page() -> EnvelopeStorageError {
+    EnvelopeStorageError::Validation("LIMIT_INVALID".into())
 }

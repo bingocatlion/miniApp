@@ -6,12 +6,33 @@ use diesel::sql_types::{BigInt, Binary, Bool, Integer, Text, Timestamptz, Uuid};
 use im_protocol::protocol::{MessageAnnotations, MessageEnvelope, MessageKey, StoredMessage};
 use prost::Message;
 
-use super::envelope_send::dm_conversation_id;
-use super::envelope_sync::with_envelope_scope;
-use crate::repository::{
-    AuthSessionScope, EnvelopeHistoryPage, EnvelopeHistoryPosition, EnvelopeHistoryQuery,
-    RepositoryError,
-};
+use super::{send::dm_conversation_id, sync::with_envelope_scope, EnvelopeStorageError};
+use crate::protocol::auth_scope::AuthSessionScope;
+
+/// The position of one canonical conversation page, using full-width sequence numbers.
+#[derive(Debug, Clone, Copy)]
+pub enum EnvelopeHistoryPosition {
+    Latest,
+    Before(i64),
+    After(i64),
+    Around(i64),
+}
+
+/// A validated history query for one private peer in the authenticated host.
+#[derive(Debug, Clone)]
+pub struct EnvelopeHistoryQuery {
+    pub scope: AuthSessionScope,
+    pub peer_id: i64,
+    pub position: EnvelopeHistoryPosition,
+    pub limit: i64,
+}
+
+/// The canonical messages and conversation head captured in one read snapshot.
+#[derive(Debug, Default)]
+pub struct EnvelopeHistoryPage {
+    pub top_conv_seq: i64,
+    pub messages: Vec<StoredMessage>,
+}
 
 #[derive(QueryableByName)]
 struct VisibleHead {
@@ -36,10 +57,10 @@ struct HistoryMessage {
 }
 
 /// Captures the conversation head before reading the selected messages in the same snapshot.
-pub(super) fn read_page(
+pub fn read_page(
     conn: &mut PgConnection,
     query: &EnvelopeHistoryQuery,
-) -> Result<EnvelopeHistoryPage, RepositoryError> {
+) -> Result<EnvelopeHistoryPage, EnvelopeStorageError> {
     let scope = &query.scope;
     let conversation_id = dm_conversation_id(scope.user_id, query.peer_id);
     conn.build_transaction()
@@ -64,7 +85,7 @@ pub(super) fn read_page(
                     return Ok(EnvelopeHistoryPage::default());
                 };
                 if !head.plain {
-                    return Err(RepositoryError::Validation(
+                    return Err(EnvelopeStorageError::Validation(
                         "IM_HISTORY_POLICY_UNSUPPORTED".into(),
                     ));
                 }
@@ -171,9 +192,9 @@ pub(super) fn project_stored_message(
     reader_id: i64,
     reply_count: i32,
     as_of_conv_seq: i64,
-) -> Result<StoredMessage, RepositoryError> {
+) -> Result<StoredMessage, EnvelopeStorageError> {
     let envelope = MessageEnvelope::decode(data)
-        .map_err(|error| RepositoryError::Serialization(error.to_string()))?;
+        .map_err(|error| EnvelopeStorageError::Serialization(error.to_string()))?;
     let out = envelope.sender_user_id == reader_id;
     Ok(StoredMessage {
         key: Some(MessageKey {

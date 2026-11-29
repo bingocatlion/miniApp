@@ -772,7 +772,9 @@ impl MessageRepository for DieselMessageRepository {
             let pool = self.pool.clone();
             tokio::task::spawn_blocking(move || {
                 let mut conn = pool.get()?;
-                super::envelope_history::read_page(&mut conn, &query).map(Some)
+                Ok(Some(mp_im::envelope::history::read_page(
+                    &mut conn, &query,
+                )?))
             })
             .await
             .map_err(|error| RepositoryError::Internal(error.to_string()))?

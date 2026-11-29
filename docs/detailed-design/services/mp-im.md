@@ -61,7 +61,7 @@ P0 搬迁第一刀：原 `crates/backend` 中 IM 代码只加 `#[cfg(feature = "
 
 `Wire2WebSocketGateway` 接收已注册业务处理器的 `MessageServer`、`Wire2SessionAuth`、网关运行时句柄及传输设置。Actix 应用以 `web::Data` 提供实例，并调用 `Wire2WebSocketGateway::<S>::configure` 挂载 `/ws/integrated` 和 `GET /v2/wire/keyset`。HTTP 监听停止后调用 `drain`，等待断连注销和恢复快照完成。`cargo test -p mp-im --features websocket --lib protocol::websocket::gateway::tests` 在真实回环监听器上验证签名密钥发现、加密 RPC 和断连清理。
 
-启用 `websocket,postgres` 后，`with_postgres_envelope(pool, config, check_quota, publish)` 在独立网关注册发送、收件箱读取与确认、首次同步和差量。连接认证后登记授权活动，首次同步响应入队后释放对应的 `DeviceReady` 作业。发布回调只接收已提交的 PTS。投递端调用 `deliver_committed_pts`，按当前宿主和账号选择连接，并沿用设备级投递 ID。独立进程需要提供发布与消费通道。
+启用 `websocket,postgres` 后，`with_postgres_envelope(pool, config, check_quota, publish)` 在独立网关注册发送、收件箱读取与确认、首次同步、差量、会话列表和私聊历史。连接认证后登记授权活动，首次同步响应入队后释放对应的 `DeviceReady` 作业。发布回调只接收已提交的 PTS。投递端调用 `deliver_committed_pts`，按当前宿主和账号选择连接，并沿用设备级投递 ID。独立进程需要提供发布与消费通道。
 
 再启用 `redis-cache` 可使用 `with_redis_envelope(pool, config, check_quota, cache, node_id)`。调用方提供部署的 `CacheClient` 和集群节点 ID，并持有返回的 `RedisEnvelopeRelay` 直到关闭。网关把已提交的私聊 PTS 交给本机投递，并通过独立队列发布到 `mp:im:cluster:push`。兼容网关和独立网关共用 Redis 事件格式，订阅端忽略本节点回环。同一订阅在 Redis 恢复后自动接回。客户端按 PostgreSQL 中持久化的 PTS 补齐停机期间遗漏的更新。
 
@@ -344,6 +344,8 @@ SDK 在完成协商连接的最后一片账号差量后，使用 `messages.getDi
 `messages.getHistory` 接受规范私聊的 `ConversationRef` 和三个可选的 64 位位置。省略位置返回最新消息。使用 `before_conv_seq` 读取比当前位置更早的一页，使用 `after_conv_seq` 读取位置之后最接近的一页，响应按位置降序。使用 `around_conv_seq` 时，以目标位置为界，目标及更早消息占一半向上取整，更晚消息占一半向下取整。默认 50 条，最大 100 条。同一请求最多填写一个位置。
 
 服务端先验证已认证的租户、宿主、私聊参与者和首次同步闸门，再从同一只读 PostgreSQL 快照读取会话头和消息。返回 `top_conv_seq` 及带服务器时间和发送方向的 `StoredMessage`。不存在的私聊对返回空页。旧客户端和旧发送入口使用 `peer` 与原来的协议消息 ID。
+
+独立网关与兼容网关共用 `mp-im` 的会话及历史快照。接入方完成 `updates.getState` 和账号补差后，先用 `messages.getDialogs` 取得当前会话，再将响应项的 `conversation` 与 `top_conv_seq` 分别用作 `messages.getHistory` 的会话和 `before_conv_seq`，获取头消息之前的一页。
 
 Rust SDK 可调用 `AccountSession::messages_get_history`，在请求里传入 `conversation` 和所需的规范位置。例如收到位置 9,007,199,254,741,000 后，把它作为 `before_conv_seq` 即可排除当前消息并继续往前翻页。响应返回发送者的协议用户 ID 引用。当前仓储提供 PLAIN 私聊时间线，消息注解、历史清理边界和 E2EE 切换点随对应的规范写入任务接入。
 

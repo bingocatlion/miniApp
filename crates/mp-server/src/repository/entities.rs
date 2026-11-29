@@ -631,33 +631,10 @@ pub struct PrivateHistoryQuery {
     pub limit: u32,
 }
 
-/// The position of one canonical conversation page, using full-width sequence numbers.
 #[cfg(feature = "im")]
-#[derive(Debug, Clone, Copy)]
-pub enum EnvelopeHistoryPosition {
-    Latest,
-    Before(i64),
-    After(i64),
-    Around(i64),
-}
-
-/// A validated history query for one private peer in the authenticated host.
-#[cfg(feature = "im")]
-#[derive(Debug, Clone)]
-pub struct EnvelopeHistoryQuery {
-    pub scope: AuthSessionScope,
-    pub peer_id: i64,
-    pub position: EnvelopeHistoryPosition,
-    pub limit: i64,
-}
-
-/// The canonical messages and conversation head captured in one read snapshot.
-#[cfg(feature = "im")]
-#[derive(Debug, Default)]
-pub struct EnvelopeHistoryPage {
-    pub top_conv_seq: i64,
-    pub messages: Vec<im_protocol::protocol::StoredMessage>,
-}
+pub use mp_im::envelope::history::{
+    EnvelopeHistoryPage, EnvelopeHistoryPosition, EnvelopeHistoryQuery,
+};
 
 /// Immutable native storage boundary for deleting one peer's message history.
 ///

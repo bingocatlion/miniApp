@@ -22,8 +22,9 @@ use im_protocol::{
     ProtocolError, ProtocolResult,
 };
 
-use super::{envelope_dialogs, envelope_read, envelope_state};
+use super::{envelope_read, envelope_state};
 use crate::repository::AuthSessionScope;
+use mp_im::envelope::dialogs as envelope_dialogs;
 // ─── Row 定义 ──────────────────────────────────────────────────────────────
 
 /// Stored owner of a conversation-wide (shared chat/channel) dialog: upstream wrote NULL, ab_im.dialogs.owner_user_id
@@ -279,7 +280,11 @@ impl DialogRepository for DieselDialogRepository {
         self.pool
             .get()
             .map_err(RepositoryError::from)
-            .and_then(|mut conn| envelope_dialogs::read_dialog_page(&mut conn, scope, request))
+            .and_then(|mut conn| {
+                Ok(envelope_dialogs::read_dialog_page(
+                    &mut conn, scope, request,
+                )?)
+            })
             .map(Some)
             .map_err(|error| envelope_snapshot_error(scope, error))
     }
@@ -295,7 +300,9 @@ impl DialogRepository for DieselDialogRepository {
             .get()
             .map_err(RepositoryError::from)
             .and_then(|mut conn| {
-                envelope_dialogs::read_peer_dialogs(&mut conn, scope, peer_ids, push_ref)
+                Ok(envelope_dialogs::read_peer_dialogs(
+                    &mut conn, scope, peer_ids, push_ref,
+                )?)
             })
             .map(Some)
             .map_err(|error| envelope_snapshot_error(scope, error))

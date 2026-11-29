@@ -4,22 +4,8 @@
 
 use super::*;
 use crate::messaging::auth_handlers::auth_session_scope_from_context;
-use crate::repository::{AuthSessionScope, PrivateHistoryQuery};
-
-/// Selects the verified Wire2 scope once the connection has opened its sync gate.
-fn dialog_snapshot_scope(context: &RpcContext) -> ProtocolResult<Option<AuthSessionScope>> {
-    if !context.message_envelope_v2() {
-        return Ok(None);
-    }
-    let scope = auth_session_scope_from_context(context)?;
-    if !context.envelope_sync_gate_open() {
-        return Err(ProtocolError::RpcError {
-            code: 428,
-            message: "SYNC_BASELINE_REQUIRED".into(),
-        });
-    }
-    Ok(Some(scope))
-}
+use crate::repository::PrivateHistoryQuery;
+use mp_im::envelope::rpc::read::dialog_snapshot_scope;
 
 pub struct MessagesGetDialogsHandler {
     pub(super) dialog_repo: Arc<dyn DialogRepository>,

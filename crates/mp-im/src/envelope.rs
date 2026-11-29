@@ -1,6 +1,8 @@
 //! PostgreSQL message envelope v2 runtime.
 
+pub mod dialogs;
 pub mod difference;
+pub mod history;
 pub mod inbox;
 pub mod rpc;
 pub mod send;

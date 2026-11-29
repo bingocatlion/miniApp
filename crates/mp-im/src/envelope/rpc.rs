@@ -9,6 +9,7 @@ use im_protocol::{ProtocolError, ProtocolResult};
 use super::difference::EnvelopeQueue;
 
 mod inbox;
+pub mod read;
 mod send;
 pub mod sync;
 
@@ -34,6 +35,14 @@ pub fn inbox_handlers(pool: PgPool) -> [Box<dyn RpcHandler>; 2] {
     [
         Box::new(inbox::MessagesGetInboxHandler::new(pool.clone())),
         Box::new(inbox::MessagesAckInboxHandler::new(pool)),
+    ]
+}
+
+/// Creates the negotiated dialog snapshot and canonical history RPCs.
+pub fn read_handlers(pool: PgPool) -> [Box<dyn RpcHandler>; 2] {
+    [
+        Box::new(read::GetDialogs(pool.clone())),
+        Box::new(read::GetHistory(pool)),
     ]
 }
 

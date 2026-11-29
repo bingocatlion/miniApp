@@ -12,6 +12,7 @@ use futures_util::{Sink, SinkExt, Stream};
 use im_protocol::protocol::{
     api_response, message_content, message_envelope, uk_update, uk_updates, updates_difference,
     ApiMethodId, ApiRequest, ConversationKind, ConversationRef, MessageContent, MessageEnvelope,
+    MessagesGetDialogsResponse, MessagesGetHistoryRequest, MessagesGetHistoryResponse,
     MessagesSendRequest, MessagesSendResponse, TextContent, UkUpdate, UpdatesGetDifferenceRequest,
     UpdatesGetDifferenceResponse, UpdatesGetStateResponse,
 };
@@ -569,6 +570,67 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
             .collect::<Vec<_>>()
     );
 
+    let dialogs: MessagesGetDialogsResponse = rpc(
+        &mut resumed_socket,
+        &resume_wire,
+        2,
+        ApiMethodId::ApiMessagesGetdialogs,
+        Vec::new(),
+    )
+    .await;
+    assert_eq!(dialogs.state.unwrap().pts, from + 5);
+    assert_eq!(dialogs.items.len(), 1);
+    let dialog = &dialogs.items[0];
+    let head = offline
+        .results
+        .last()
+        .unwrap()
+        .key
+        .as_ref()
+        .unwrap()
+        .conv_seq;
+    assert_eq!(dialog.top_conv_seq, head);
+    assert_eq!(dialog.unread_count, 6);
+    assert_eq!(
+        dialog
+            .top_message
+            .as_ref()
+            .unwrap()
+            .key
+            .as_ref()
+            .unwrap()
+            .author_user_id,
+        sender_id
+    );
+    let history: MessagesGetHistoryResponse = rpc(
+        &mut resumed_socket,
+        &resume_wire,
+        3,
+        ApiMethodId::ApiMessagesGethistory,
+        MessagesGetHistoryRequest {
+            conversation: dialog.conversation.clone(),
+            before_conv_seq: head,
+            limit: 2,
+            ..Default::default()
+        }
+        .encode_to_vec(),
+    )
+    .await;
+    assert_eq!(history.top_conv_seq, head);
+    assert_eq!(
+        history
+            .messages
+            .iter()
+            .map(|message| (
+                message.key.as_ref().unwrap().conv_seq,
+                message.key.as_ref().unwrap().author_user_id,
+                message.out,
+            ))
+            .collect::<Vec<_>>(),
+        [(head - 1, sender_id, false), (head - 2, sender_id, false)]
+    );
+    println!("STANDALONE_CONVERSATION_VIEW_PASS dialogs=1 history=2");
+
     let cache =
         CacheClient::open(&redis, CacheKeyspace::new("test", Some(&prefix)).unwrap()).unwrap();
     cache
@@ -582,7 +644,7 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
     let still_active: UpdatesGetStateResponse = rpc(
         &mut resumed_socket,
         &resume_wire,
-        2,
+        4,
         ApiMethodId::ApiUpdatesGetstate,
         Vec::new(),
     )

@@ -1,7 +1,7 @@
 //! PostgreSQL envelope RPCs and lifecycle on an independent Wire2 listener.
 
 use super::{GatewayConnection, Wire2WebSocketGateway};
-use crate::envelope::rpc::{message_handlers, sync_handlers, PgPool};
+use crate::envelope::rpc::{message_handlers, read_handlers, sync_handlers, PgPool};
 use crate::envelope::sync::{
     record_sync_authentication, refresh_main_connection_activity, release_device_ready,
 };
@@ -17,7 +17,7 @@ use im_protocol::server::{ConnectionContext, ConnectionRole, ServerStorage};
 use im_protocol::ProtocolResult;
 
 impl<S: ServerStorage + 'static> Wire2WebSocketGateway<S> {
-    /// Registers v2 send, inbox and sync RPCs using the serving pool and host policies.
+    /// Registers v2 send, inbox, sync and conversation reads using the serving pool.
     pub fn with_postgres_envelope(
         mut self,
         pool: PgPool,
@@ -29,6 +29,7 @@ impl<S: ServerStorage + 'static> Wire2WebSocketGateway<S> {
         for handler in message_handlers(pool.clone(), check_quota, publish)
             .into_iter()
             .chain(sync_handlers(pool.clone(), config))
+            .chain(read_handlers(pool.clone()))
         {
             rpc.register_handler(handler);
         }
