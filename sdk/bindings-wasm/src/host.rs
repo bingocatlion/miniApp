@@ -263,6 +263,22 @@ impl MpSdk {
             .await
     }
 
+    /// Exchanges the host's refreshed token for the current device account.
+    #[wasm_bindgen(js_name = updateHostUserToken)]
+    pub async fn update_host_user_token(&self, token: String) -> Result<(), JsValue> {
+        self.state
+            .run(|sdk| async move { sdk.update_host_user_token(token).await.map_err(sdk_failure) })
+            .await
+    }
+
+    /// Clears the host account and all bound app credentials on this device.
+    #[wasm_bindgen(js_name = onHostLogout)]
+    pub async fn on_host_logout(&self) -> Result<(), JsValue> {
+        self.state
+            .run(|sdk| async move { sdk.on_host_logout().await.map_err(sdk_failure) })
+            .await
+    }
+
     /// Routes one JSON bridge call with its trusted container app ID if available.
     #[wasm_bindgen(js_name = bridgeInvoke)]
     pub async fn bridge_invoke(

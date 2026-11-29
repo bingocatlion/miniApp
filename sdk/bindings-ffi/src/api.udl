@@ -95,6 +95,9 @@ interface MpSdk {
     void unbind_app(string app_id, boolean keep_data);
 
     [Async, Throws=SdkError]
+    void update_host_user_token(string token);
+
+    [Async, Throws=SdkError]
     void on_host_logout();
 
     [Throws=SdkError]

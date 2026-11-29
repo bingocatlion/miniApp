@@ -242,6 +242,15 @@ impl MpSdk {
             .await??)
     }
 
+    /// Exchanges the host's refreshed token on this instance's executor.
+    pub async fn update_host_user_token(&self, token: String) -> FfiResult<()> {
+        let core = self.core.clone();
+        Ok(self
+            .runtime
+            .run_local(move || async move { core.update_host_user_token(token).await })
+            .await??)
+    }
+
     /// Revokes the current host account and its bound applications.
     pub async fn on_host_logout(&self) -> FfiResult<()> {
         let core = self.core.clone();

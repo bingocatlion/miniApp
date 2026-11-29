@@ -707,6 +707,21 @@ impl ApplicationBindings {
         Ok(())
     }
 
+    /// Records a verified host refresh only when it matches the existing principal.
+    fn accept_host_refresh(&self, user_ref: &str) -> SdkResult<bool> {
+        let mut state = self.state.lock().map_err(|_| registry_unavailable())?;
+        if state.closed {
+            return Err(SdkError::NotInitialized);
+        }
+        match state.account.as_deref() {
+            Some(current) => Ok(current == user_ref),
+            None => {
+                state.account = Some(user_ref.to_owned());
+                Ok(true)
+            }
+        }
+    }
+
     /// Invalidates all bindings and prevents an in-flight account operation from republishing them.
     pub(crate) fn close(&self) -> SdkResult<()> {
         let mut state = self.state.lock().map_err(|_| registry_unavailable())?;
@@ -730,6 +745,7 @@ impl ApplicationBindings {
 struct PendingAccount<'a> {
     sdk: &'a MpSdk,
     failed_state: Option<AccountState>,
+    keep_account_on_reauth: bool,
 }
 
 impl PendingAccount<'_> {
@@ -745,7 +761,9 @@ impl Drop for PendingAccount<'_> {
     fn drop(&mut self) {
         if let Some(account) = self.failed_state {
             if let Ok(mut state) = self.sdk.bindings.state.lock() {
-                state.account = None;
+                if account != AccountState::ReauthRequired || !self.keep_account_on_reauth {
+                    state.account = None;
+                }
                 state.epochs.clear();
             }
             self.sdk.set_account_state(account);
@@ -883,6 +901,7 @@ impl MpSdk {
             } else {
                 AccountState::Unbound
             }),
+            keep_account_on_reauth: false,
         };
         let authenticated = match device.current(host_user_token).await {
             Ok(session) => session,
@@ -909,6 +928,45 @@ impl MpSdk {
             epoch,
             ticket,
         })
+    }
+
+    /// Exchanges a refreshed host token for a device session for the current mapped account.
+    ///
+    /// An account change retires the old launches and requires a fresh bind.
+    pub async fn update_host_user_token(&self, token: String) -> SdkResult<()> {
+        let token = zeroize::Zeroizing::new(token);
+        let _turn = self.bindings.device_gate.lock().await;
+        self.ensure_open()?;
+        if !matches!(
+            self.readiness.borrow().account,
+            AccountState::Authenticated | AccountState::ReauthRequired
+        ) {
+            return Err(bridge_account_not_bound());
+        }
+        OpaqueToken::presented_hash(TokenPrefix::HostUser, &token)
+            .ok_or_else(|| SdkError::AuthenticationError("invalid host user token".into()))?;
+        let device = self.device_sessions()?;
+        let mut pending = PendingAccount {
+            sdk: self,
+            failed_state: Some(AccountState::ReauthRequired),
+            keep_account_on_reauth: true,
+        };
+        let receipt = device.current(Some(&token)).await?;
+        let user_ref = receipt.user_ref().ok_or_else(bridge_account_not_bound)?;
+        if !self.bindings.accept_host_refresh(user_ref)? {
+            pending.failed_state = Some(AccountState::Unbound);
+            drop(pending);
+            drop(device.take_session().await);
+            let _launches = self.launch_gate.lock().await;
+            self.tickets.revoke_all()?;
+            return Err(SdkError::Api {
+                code: 3414,
+                message: "host account changed during device session refresh".into(),
+            });
+        }
+        pending.authenticated();
+        tracing::debug!("platform host account credential refreshed");
+        Ok(())
     }
 
     /// Clears local account authority and removes the exiting account's device push tokens.

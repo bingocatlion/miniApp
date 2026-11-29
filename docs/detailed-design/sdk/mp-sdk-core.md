@@ -202,7 +202,7 @@ impl MpSdk {
     /// Native：复用已绑定设备会话，否则 ConsentUi.show_login → oauth.native.otp / register / login
     pub async fn bind_app(&self, app_id: &str, opts: BindOptions) -> SdkResult<AppSession>;
     pub async fn unbind_app(&self, app_id: &str, keep_data: bool) -> SdkResult<()>;  // 停请求、取消订阅、关 scope；keep_data=false 清本 namespace
-    pub fn update_host_user_token(&self, token: String);        // 宿主刷新后推送；触发 reauth 恢复
+    pub async fn update_host_user_token(&self, token: String) -> SdkResult<()>;  // 宿主提交已刷新的映射令牌
     pub async fn on_host_logout(&self) -> SdkResult<()>;         // 本地清除全部 appId 的 .sdk token 与 mpdv_；Native 另调 oauth.session.logout；Mapped 的服务端吊销由宿主服务端调 dist.host_sessions.revoke
     /// 启动前置（R27、R28）：device 登记 → launch.check → 票据 → 清单 URL；allowed=false 返回 LaunchPlan{allowed:false, reason, action}
     pub async fn prepare_launch(&self, app_id: &str) -> SdkResult<LaunchPlan>;   // LaunchPlan{allowed, reason, action, ticket, manifest_url, entry_path}
@@ -234,6 +234,18 @@ async fn foundation(
     .build()
     .await
 }
+```
+
+### 宿主映射账号续期
+
+宿主获取新的 `mphu_` 后，等待 `update_host_user_token` 完成。SDK 与绑定、解绑和登出串行执行，使用已登记的设备签署 Auth 挑战，并校验签发的设备会话属于当前账号。并发提交相同令牌时复用签发结果。同账号正常续期保留已绑定应用。签发失败进入 `ReauthRequired` 并退役旧应用句柄。在此状态成功续期后，可使用已签发的设备会话重新绑定应用。认证返回其他账号时，SDK 清除旧应用、设备会话和启动票据，调用返回 3414。登出后再次提交续期令牌返回 9011。
+
+Swift 和 Kotlin 生成的 `MpSdk`，以及 Web 的 `MpSdk`，均提供异步 `updateHostUserToken` 和 `onHostLogout`。映射宿主的远程撤销由宿主服务端使用 `dist.host_sessions.revoke` 完成。
+
+```rust,ignore
+sdk.update_host_user_token(refreshed_mapped_token).await?;
+// 宿主退出时调用
+sdk.on_host_logout().await?;
 ```
 
 `AppSession` 是每个 appId 的句柄，所有模块 facade 从它派生，天然带 namespace：

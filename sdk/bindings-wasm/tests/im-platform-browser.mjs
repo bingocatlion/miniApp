@@ -98,6 +98,16 @@ try {
   stage = 'bind';
   const bound = await sdk.bindApp(appId, plan.ticket, fixture.hostUserToken);
   check(bound.readiness().account === 'authenticated', 'device account is not bound');
+  stage = 'refresh';
+  const rotationBytes = crypto.getRandomValues(new Uint8Array(32));
+  // This fixture Auth route accepts the signed challenge and reuses its seeded device receipt.
+  const refreshed = 'mphu_' + btoa(String.fromCharCode(...rotationBytes))
+    .replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
+  const beforeRefresh = signatures;
+  await Promise.all([sdk.updateHostUserToken(refreshed), sdk.updateHostUserToken(refreshed)]);
+  const hostRefreshProofs = signatures - beforeRefresh;
+  check(hostRefreshProofs === 1, 'concurrent host refresh must use one signed challenge');
+  check(bound.readiness().account === 'authenticated', 'host refresh invalidated the bound app');
   stage = 'request';
   const envelope = { v: 1, appId, ticket: plan.ticket, rid: fixture.requestId };
   const expectRequestFailure = async (url, code) => {
@@ -149,6 +159,16 @@ try {
   await waitFor(packet => packet.type === 'end' && packet.sub === sub);
   subscription.cancel();
   subscription.free();
+  stage = 'logout';
+  await sdk.onHostLogout();
+  const accountAfterLogout = sdk.readiness().account;
+  check(accountAfterLogout === 'unbound', 'logout did not clear the host account');
+  try {
+    await sdk.updateHostUserToken(refreshed);
+    throw new Error('logged out host accepted a credential refresh');
+  } catch (error) {
+    check(error.code === 9011, 'logged out host must reject refresh with 9011');
+  }
   await sdk.shutdown();
   try {
     bound.readiness();
@@ -157,7 +177,7 @@ try {
     check(error.code === 9010, 'closed host must reject with 9010');
   }
   check(signatures >= 2, 'device challenge and Wire2 proof must both be signed');
-  await fetch('/result', { method: 'POST', body: JSON.stringify({ signatures, packets: packets.length, offlineRequestCode }) });
+  await fetch('/result', { method: 'POST', body: JSON.stringify({ signatures, packets: packets.length, offlineRequestCode, hostRefreshProofs, accountAfterLogout }) });
 } catch (error) {
   await fetch('/result', { method: 'POST', body: JSON.stringify({ stage, code: error?.code, error: error?.message }) });
 }

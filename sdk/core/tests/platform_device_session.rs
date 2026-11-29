@@ -390,6 +390,12 @@ impl AppBindingFixture {
 
     /// Check the enrollment proof and respond with the requested Auth outcome.
     async fn reply_to_binding(&self, status: &str, response: Value) {
+        self.reply_to_host_binding(self.host_user.expose(), status, response)
+            .await;
+    }
+
+    /// Checks that the device signed a fresh challenge for the supplied host account token.
+    async fn reply_to_host_binding(&self, host_user_token: &str, status: &str, response: Value) {
         let raw = [22; 32];
         let challenge = URL_SAFE_NO_PAD.encode(raw);
         let request = exchange(
@@ -412,7 +418,7 @@ impl AppBindingFixture {
         .await;
         assert_eq!(request.body["device_key_ref"], self.device_ref);
         assert_eq!(request.body["challenge"], challenge);
-        assert!(request.body["host_user_token"] == self.host_user.expose());
+        assert!(request.body["host_user_token"] == host_user_token);
         let mut message = raw.to_vec();
         message.extend_from_slice(b"https://127.0.0.1");
         let signature = URL_SAFE_NO_PAD
@@ -456,6 +462,135 @@ impl AppBindingFixture {
         );
         session.unwrap()
     }
+}
+
+/// A refreshed host token is accepted only for the current account and never after logout.
+#[cfg(feature = "updates")]
+#[tokio::test]
+async fn should_refresh_the_mapped_host_account_without_rebinding_its_apps() {
+    use mp_sdk_core::readiness::AccountState;
+
+    let fixture = AppBindingFixture::new().await;
+    let device = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+    let first = fixture.bind_launch(Some(&device), &[]).await;
+    let second = fixture.bind_launch(None, &[]).await;
+    let rotated = OpaqueToken::generate(TokenPrefix::HostUser).unwrap();
+    let rotated_session = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+    let result = tokio::time::timeout(Duration::from_secs(5), async {
+        let refresh = || {
+            fixture
+                .sdk
+                .update_host_user_token(rotated.expose().to_owned())
+        };
+        tokio::join!(
+            refresh(),
+            refresh(),
+            fixture.reply_to_host_binding(
+                rotated.expose(),
+                "200 OK",
+                json!({"code": 0, "data": {
+                    "device_session": rotated_session.expose(), "expires_in": 86400,
+                    "user_ref": fixture.user_ref,
+                }}),
+            ),
+        )
+    })
+    .await
+    .unwrap();
+    result.0.unwrap();
+    result.1.unwrap();
+    assert_eq!(first.user_ref().unwrap(), fixture.user_ref);
+    assert_eq!(second.user_ref().unwrap(), fixture.user_ref);
+    assert_eq!(fixture.sdk.readiness().account, AccountState::Authenticated);
+    let current = fixture
+        .sdk
+        .device_sessions()
+        .unwrap()
+        .current(Some(rotated.expose()));
+    let current = tokio::time::timeout(Duration::from_secs(1), current)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(current.token() == rotated_session.expose());
+
+    fixture.sdk.on_host_logout().await.unwrap();
+    assert_eq!(fixture.sdk.readiness().account, AccountState::Unbound);
+    assert!(first.user_ref().is_err());
+    assert!(second.user_ref().is_err());
+    assert_eq!(
+        fixture
+            .sdk
+            .update_host_user_token(rotated.expose().to_owned())
+            .await
+            .unwrap_err()
+            .error_code(),
+        9011
+    );
+    assert!(
+        tokio::time::timeout(Duration::from_millis(50), fixture.server.accept())
+            .await
+            .is_err()
+    );
+}
+
+/// A changed principal requires another launch instead of inheriting approved tickets.
+#[cfg(feature = "updates")]
+#[tokio::test]
+async fn should_revoke_existing_launches_when_a_refresh_changes_the_host_account() {
+    use mp_sdk_core::readiness::AccountState;
+
+    let fixture = AppBindingFixture::new().await;
+    let device = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+    let bound = fixture.bind_launch(Some(&device), &[]).await;
+    let ticket = fixture.authorize_with_capabilities(false, &[]).await;
+    let replacement = OpaqueToken::generate(TokenPrefix::HostUser).unwrap();
+    let replacement_session = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+    let other_user = PublicIdKind::EndUser.encode(uuid::Uuid::now_v7().as_u128());
+    let (rejected, ()) = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(
+            fixture
+                .sdk
+                .update_host_user_token(replacement.expose().to_owned()),
+            fixture.reply_to_host_binding(
+                replacement.expose(),
+                "401 Unauthorized",
+                json!({"code": 3414, "message": "host token rejected"}),
+            ),
+        )
+    })
+    .await
+    .unwrap();
+    assert_eq!(rejected.unwrap_err().error_code(), 3414);
+    assert_eq!(
+        fixture.sdk.readiness().account,
+        AccountState::ReauthRequired
+    );
+    assert!(bound.user_ref().is_err());
+
+    let (result, ()) = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(
+            fixture
+                .sdk
+                .update_host_user_token(replacement.expose().to_owned()),
+            fixture.reply_to_host_binding(
+                replacement.expose(),
+                "200 OK",
+                json!({"code": 0, "data": {
+                    "device_session": replacement_session.expose(), "expires_in": 86400,
+                    "user_ref": other_user,
+                }}),
+            ),
+        )
+    })
+    .await
+    .unwrap();
+    assert_eq!(result.unwrap_err().error_code(), 3414);
+    assert!(bound.user_ref().is_err());
+    assert!(fixture
+        .sdk
+        .verify_launch_ticket(&ticket, &fixture.app_id)
+        .is_err());
+    assert_eq!(fixture.sdk.readiness().account, AccountState::Unbound);
 }
 
 /// A host can record a distribution event while the platform origin is unreachable.
@@ -1278,13 +1413,15 @@ async fn should_allow_only_auth_bridge_calls_when_device_requires_reauthenticati
         assert_eq!(event["payload"]["scopes"], json!([]));
 
         let device = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
-        let (rebound, ()) = tokio::join!(
+        let rotated = OpaqueToken::generate(TokenPrefix::HostUser).unwrap();
+        let (refreshed, ()) = tokio::join!(
             biased;
-            bind(),
+            fixture.sdk.update_host_user_token(rotated.expose().to_owned()),
             async {
                 assert_eq!(info().unwrap_err().error_code(), 9011);
                 fixture
-                    .reply_to_binding(
+                    .reply_to_host_binding(
+                        rotated.expose(),
                         "200 OK",
                         json!({"code": 0, "data": {
                             "device_session": device.expose(), "expires_in": 86400,
@@ -1294,7 +1431,21 @@ async fn should_allow_only_auth_bridge_calls_when_device_requires_reauthenticati
                     .await;
             },
         );
-        assert_eq!(rebound.unwrap().user_ref().unwrap(), fixture.user_ref);
+        refreshed.unwrap();
+        let event = serde_json::to_value(events.next().await.unwrap()).unwrap();
+        assert_eq!(event["payload"]["account_state"], "unbound");
+        let rebound = fixture
+            .sdk
+            .bind_app(
+                &fixture.app_id,
+                BindOptions {
+                    launch_ticket: &ticket,
+                    host_user_token: Some(rotated.expose()),
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(rebound.user_ref().unwrap(), fixture.user_ref);
         assert_eq!(fixture.sdk.readiness().account, AccountState::Authenticated);
         let event = serde_json::to_value(events.next().await.unwrap()).unwrap();
         assert_eq!(event["payload"]["account_state"], "authenticated");
