@@ -115,6 +115,9 @@ impl Node {
             )
             .env("EXTERNAL_PUSH_RETRY_WORKER_INTERVAL_SECONDS", "1")
             .env("EXTERNAL_PUSH_RETRY_WORKER_BATCH_SIZE", "1");
+        if let Some(image) = std::env::var_os("MP_TEST_STANDALONE_GATEWAY_IMAGE") {
+            command.env("MP_TEST_STANDALONE_GATEWAY_IMAGE", image);
+        }
         if let Some(vault) = options.vault {
             command
                 .env("DEVICE_TOKEN_KEY_PROVIDER", "vault")

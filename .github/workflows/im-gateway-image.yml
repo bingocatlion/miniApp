@@ -1,0 +1,108 @@
+name: im-gateway-image
+
+on:
+  push:
+    branches: [master, 'feature/**']
+    paths:
+      - '.github/workflows/im-gateway-image.yml'
+      - 'Cargo.*'
+      - 'rust-toolchain.toml'
+      - 'crates/**'
+      - 'db/**'
+      - 'deploy/staging/im/Dockerfile*'
+      - 'docs/contracts/catalog.json'
+      - 'scripts/test/im-gateway-container-node*'
+      - 'scripts/test/run-cargo-test-strict.sh'
+      - 'sdk/**'
+      - 'tools/mp-migrate/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      IM_GATEWAY_IMAGE: mp-im-gateway:sha-${{ github.sha }}
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_PASSWORD: im-image-fixture
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 20
+      redis:
+        image: redis:7
+        ports:
+          - 6379/tcp
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@1.96.0
+      - name: Install test build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends libpq-dev
+      - name: Build the Linux image
+        run: |
+          python3 scripts/test/im-gateway-container-node-test.py
+          docker build --pull --platform linux/amd64 \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --file deploy/staging/im/Dockerfile --tag "$IM_GATEWAY_IMAGE" .
+          test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$IM_GATEWAY_IMAGE")" = linux/amd64
+          test "$(docker image inspect --format '{{.Config.User}}' "$IM_GATEWAY_IMAGE")" = 10001:10001
+      - name: Verify Auth and two image replicas with PostgreSQL and Redis
+        shell: bash
+        env:
+          TEST_DATABASE_URL: postgresql://postgres:im-image-fixture@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/postgres
+          MP_TEST_REDIS_URL: redis://127.0.0.1:${{ job.services.redis.ports['6379'] }}/
+          MP_TEST_STANDALONE_P2P: '1'
+        run: |
+          export MP_TEST_STANDALONE_GATEWAY_BIN="$GITHUB_WORKSPACE/scripts/test/im-gateway-container-node.sh"
+          export MP_TEST_STANDALONE_GATEWAY_IMAGE="$IM_GATEWAY_IMAGE"
+          scripts/test/run-cargo-test-strict.sh --skip-pattern 'Skipping|skipping|skip real' --label im-gateway-image -- \
+            cargo test --locked -p mp-server --features im,redis-cache,mq-nats --test im_platform_device_id_postgres_test \
+              -- --exact standalone_process::standalone_delivery::should_deliver_and_catch_up_with_separate_auth_and_gateway_processes \
+              --ignored --nocapture --test-threads=1 | tee "$RUNNER_TEMP/im-gateway-test.log"
+          grep -Fx 'STANDALONE_AUTH_REDIS_WSS_DELIVERY_PASS live=1 caught_up=5' "$RUNNER_TEMP/im-gateway-test.log"
+          grep -F 'STANDALONE_P2P_PEER_REVOCATION_PASS' "$RUNNER_TEMP/im-gateway-test.log"
+      - name: Collect failing test nodes
+        if: failure()
+        run: |
+          while read -r node; do
+            docker logs "$node" || true
+            docker rm --force "$node"
+          done < <(docker ps --all --quiet --filter label=mp.im-image-test=true)
+      - name: Export the tested image and receipt
+        run: |
+          cd "$RUNNER_TEMP"
+          docker save "$IM_GATEWAY_IMAGE" | gzip -1 > mp-im-gateway-linux-amd64.tar.gz
+          sha256sum mp-im-gateway-linux-amd64.tar.gz > mp-im-gateway-linux-amd64.tar.gz.sha256
+          docker image inspect --format '{{.Id}}' "$IM_GATEWAY_IMAGE" > mp-im-gateway.image-id
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mp-im-gateway-linux-amd64-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/mp-im-gateway-linux-amd64.tar.gz
+            ${{ runner.temp }}/mp-im-gateway-linux-amd64.tar.gz.sha256
+            ${{ runner.temp }}/mp-im-gateway.image-id
+            ${{ runner.temp }}/im-gateway-test.log
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30

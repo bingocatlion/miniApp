@@ -221,6 +221,15 @@ PostgreSQL 服务登录用于 IM 授权策略事件和到期 worker 时，沿用
 
 #### 独立 IM 网关
 
+镜像工作流通过后，下载对应提交的 `mp-im-gateway-linux-amd64-<commit>` 产物。解压下载包后验证归档并导入镜像。
+
+```sh
+sha256sum -c mp-im-gateway-linux-amd64.tar.gz.sha256
+docker load -i mp-im-gateway-linux-amd64.tar.gz
+```
+
+打包清单包含本地镜像 ID 和验收日志。推送至部署使用的镜像仓库后，用仓库返回的 manifest digest 设置 Kustomize 的镜像引用。 [Linux 镜像工作流](../../../.github/workflows/im-gateway-image.yml)
+
 `im-standalone` 使用独立的 `mp-im-gateway` 镜像。容器使用镜像入口以 UID 和 GID 10001 启动，在 8081 提供 HTTP 供 TLS Ingress 转发。两种清单管理同名的 Deployment、Service 和 Ingress，每个环境选择一个部署入口。发布配置需指定实际镜像版本、Ingress 域名和 TLS Secret。 [独立部署清单](../../../deploy/staging/im-standalone/kustomization.yaml)
 
 ```sh

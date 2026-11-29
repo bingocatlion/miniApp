@@ -10,6 +10,7 @@
 !sdk/**
 !tools/
 !tools/**
+!docs/contracts/catalog.json
 **/node_modules
 **/target
 **/.env

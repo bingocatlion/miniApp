@@ -85,11 +85,13 @@ cargo build --locked --release -p mp-im --features gateway-bin --bin mp-im-gatew
 docker build -f deploy/staging/im/Dockerfile -t mp-im-gateway:local .
 ```
 
+独立镜像工作流在 Linux 构建 `linux/amd64` 镜像。它以镜像默认的 UID 10001 启动网关，将测试用签名密钥、Wire2 密钥集和 TLS 文件只读挂载。独立 Auth 和两台镜像网关通过真实 PostgreSQL 17 与 Redis 验证就绪、跨节点实时送达、节点退出和五条 PTS 补齐，并验证 P2P 证书吊销。验收通过后打包同一镜像的 Docker 归档、归档 SHA-256、镜像 ID 和测试回执。 [镜像工作流](../../../.github/workflows/im-gateway-image.yml)
+
 `mp-im-gateway` 从 `IM_JWT_KEY_FILE` 读取由密钥提供方挂载的 32 字节 IM JWT 签名密钥，与平台 Auth 使用同一份密钥。Auth 继续通过 `JWT_SECRET_IM` 和 KMS 信封取得密钥。网关从 `MP_WIRE2_SERVER_STATIC_KEYS` 加载 Noise 密钥，用 `MP_WIRE2_SIGNED_KEYSET` 指向离线签名的密钥文档，并使用 `MP_WIRE2_ENVELOPE_V2_HOSTS` 指定宿主范围。宿主映射须与 PostgreSQL 一致。
 
 独立网关与控制台可使用 Vault Transit 读写宿主推送凭据。控制台经 `KmsEnvelope::wrap` 加密，网关按当前宿主、供应商和凭据版本读取密文，再用相同包装引用解封。例如 `KMS_PUSH_CREDENTIAL_WRAP_REF=vault:im-push` 对应已建好的 Transit 加密密钥。网关仅需解密权限。 [部署配置](../ops/deployment.md#vault-transit)
 
-用 `DATABASE_URL` 以 `ab_im_app` 连接已迁移数据库。默认端点 outbox 派发需要登录能在事务内切换到 `ab_im_worker`。网关验证当前角色、迁移和 IM 表搜索路径后启动监听。`REDIS_URL` 和 `REDIS_KEY_PREFIX` 指定共享 Redis。每台网关使用各自的 `UPDATES_CLUSTER_NODE_ID`，也可从 `MP_IM_POD_UID` 派生。`SERVER_HOST` 与 `SERVER_PORT` 默认 `127.0.0.1` 和 `8081`。设置 `APP_TLS_ENABLED=true`、`TLS_CERT_PATH` 和 `TLS_KEY_PATH` 可在进程内终止 WSS。部署在 TLS Ingress 后时，进程使用内部 HTTP。
+用 `DATABASE_URL` 以 `ab_im_app` 连接已迁移数据库。P2P 吊销扫描和本地端点 outbox 派发需要登录能在事务内切换到 `ab_im_worker`。网关验证当前角色、迁移和 IM 表搜索路径后启动监听。`REDIS_URL` 和 `REDIS_KEY_PREFIX` 指定共享 Redis。每台网关使用各自的 `UPDATES_CLUSTER_NODE_ID`，也可从 `MP_IM_POD_UID` 派生。`SERVER_HOST` 与 `SERVER_PORT` 默认 `127.0.0.1` 和 `8081`。设置 `APP_TLS_ENABLED=true`、`TLS_CERT_PATH` 和 `TLS_KEY_PATH` 可在进程内终止 WSS。部署在 TLS Ingress 后时，进程使用内部 HTTP。
 
 健康入口沿用 `/api/v1/health/live` 与 `/api/v1/health/ready`。PostgreSQL 可用时就绪返回 200，Redis 订阅不可用时标为 `degraded`。进程收到终止信号后等待断连快照提交，并注销 Redis 节点。
 

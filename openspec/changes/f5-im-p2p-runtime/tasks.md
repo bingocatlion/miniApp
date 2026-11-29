@@ -54,6 +54,7 @@
   - 2026-11-30 独立 Auth 角色与两个 WSS 可执行进程共用迁移后的 PG17.12 和 Redis。Auth 为两名宿主用户签发绑定 Noise 的凭据。客户端实测跨节点实时收到一条，接收网关退出后在另一节点恢复并按连续 PTS 补齐五条。Docker 守护进程复查仍超时，镜像验收待完成。
   - 2026-11-30 兼容与独立网关共用在线撤销任务。独立三进程合同验证真实 Redis 通知及 PostgreSQL 定时复查分别触发加密终态和 1008 关闭，并验证只有 Redis 提示时连接可继续调用。 [回归记录](../../../docs/bugfix/BugFix-20261130-standalone-im-online-revocation.md)
   - 2026-11-30 独立镜像的 Kustomize 清单使用原生入口、只读签名密钥文件和 Pod UID 节点标识。三个渲染合同通过，核对挂载权限、双副本、健康探针和两个 Ingress 路径。三个本地 WSS 进程合同使用签名文件和 Pod UID，验证两种凭据、Redis 注册与注销、跨节点收发、补差和撤销。镜像与真实集群仍待验收。 [独立部署清单](../../../deploy/staging/im-standalone/kustomization.yaml)
+  - 2026-11-30 新增独立 Linux 镜像工作流，直接以同一镜像启动两个网关，复用三进程 WSS 合同和真实 PG17、Redis。通过后导出镜像归档、SHA-256、镜像 ID 和验收日志。 [镜像工作流](../../../.github/workflows/im-gateway-image.yml)
 
 ## 2. 上游测试移植（第 2–6 周，BE3）
 

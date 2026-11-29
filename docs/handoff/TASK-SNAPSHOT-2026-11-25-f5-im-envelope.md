@@ -1597,3 +1597,8 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 独立 Auth、双 WSS、PG17.12 与 Redis 验证换钥后跨节点通知、发现记录清理、旧证书拒绝和租户隔离。迁移 0134 在上一版数据库上完成升级、回滚和重放验证。
 - 独立套件 633 项和兼容入口 10 项通过。文件 KMS 与 TLS Vault 两轮实库均通过。
 - F5 为 44/59。独立镜像、预发双副本、G3 与移动端联调继续跟踪。 [回归记录](../bugfix/BugFix-20261130-standalone-im-p2p-peer-revocation.md)
+
+### 2026-11-30 · 独立 IM 镜像验收工作流
+
+- 独立 GitHub Actions 工作流以 Linux 默认非 root 用户启动镜像中的两个网关，通用测试继续使用原生可执行入口。镜像合同共用独立 Auth、真实 PostgreSQL 和 Redis，以及收发、切换补齐和设备吊销断言。
+- 验收后保存同一个镜像的归档、SHA-256、镜像 ID 和日志。镜像导入后的预发部署继续使用独立网关 Kustomize 清单。 [运行与产物说明](../detailed-design/ops/deployment.md#独立-im-网关)
