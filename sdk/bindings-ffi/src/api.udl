@@ -132,6 +132,9 @@ interface AppSession {
     [Async, Throws=SdkError]
     ImClient im();
 
+    [Throws=SdkError]
+    Subscription subscribe_im_messages(ImMessageListener listener);
+
     [Async, Throws=SdkError]
     void register_push_token(ImPushTokenProvider provider, string token);
     // @feature(im) end
@@ -146,6 +149,22 @@ interface AppSession {
 interface EventListener {
     void on_event(string event_json);
 };
+
+// @feature(im) begin
+dictionary ImMessageEvent {
+    string conversation;
+    i64 conv_seq;
+    i64 author_user_id;
+    boolean outgoing;
+    string? text;
+};
+
+[Trait, WithForeign]
+interface ImMessageListener {
+    void on_message(ImMessageEvent message);
+    void on_history_required(u64 skipped);
+};
+// @feature(im) end
 
 interface Subscription {
     void cancel();

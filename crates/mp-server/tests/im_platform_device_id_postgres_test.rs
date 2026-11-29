@@ -3308,6 +3308,15 @@ async fn verify_bound_native_im(
     use mp_server::messaging::push_bridge::ConnectionManagerPushBridge;
     use std::{sync::Arc, time::Duration};
 
+    let (first_tx, mut first_events) = tokio::sync::mpsc::unbounded_channel();
+    let _first_watch = first
+        .subscribe_im_messages(Arc::new(NativeImListener(first_tx)))
+        .unwrap();
+    let (peer_tx, mut peer_events) = tokio::sync::mpsc::unbounded_channel();
+    let peer_watch = second
+        .subscribe_im_messages(Arc::new(NativeImListener(peer_tx)))
+        .unwrap();
+
     let attached = first.im().await.unwrap();
     let peer = second.im().await.unwrap();
     let users = diesel::sql_query(
@@ -3359,6 +3368,29 @@ async fn verify_bound_native_im(
         .await
         .unwrap();
     let first_seq = wait_for_native_im_send(&attached, &online).await;
+    let consumer = protocol
+        .updates_manager()
+        .build_event_consumer()
+        .unwrap()
+        .with_push_delivery(Arc::new(ConnectionManagerPushBridge::new(
+            protocol.message_server().clone(),
+        )));
+    assert!(consumer.consume_once_async(32).await > 0);
+    let live = native_incoming_message(&mut peer_events).await;
+    assert_eq!(
+        (live.conversation.as_str(), live.conv_seq),
+        (conversation.as_str(), first_seq)
+    );
+    assert_eq!(live.text.as_deref(), Some("first online"));
+    peer_watch.cancel();
+    peer_watch.cancel();
+    assert!(
+        tokio::time::timeout(Duration::from_secs(5), peer_events.recv())
+            .await
+            .unwrap()
+            .is_none()
+    );
+
     let original = attached
         .history(conversation.clone(), latest(10))
         .await
@@ -3421,14 +3453,16 @@ async fn verify_bound_native_im(
     let replayed = wait_for_native_im_send(&replacement, &offline).await;
     assert_eq!(replayed, first_seq + 6);
     // The outbox receipt and the verified history head are committed separately.
-    let consumer = protocol
-        .updates_manager()
-        .build_event_consumer()
-        .unwrap()
-        .with_push_delivery(Arc::new(ConnectionManagerPushBridge::new(
-            protocol.message_server().clone(),
-        )));
     assert!(consumer.consume_once_async(32).await > 0);
+    for index in 1..=5 {
+        let incoming = native_incoming_message(&mut first_events).await;
+        assert_eq!(
+            (incoming.conversation.as_str(), incoming.conv_seq),
+            (conversation.as_str(), first_seq + index)
+        );
+        assert_ne!(incoming.author_user_id, live.author_user_id);
+        assert_eq!(incoming.text, Some(format!("peer offline {index}")));
+    }
     let query = || ImHistoryQuery {
         before_conv_seq: Some(replayed),
         ..latest(5)
@@ -3494,6 +3528,13 @@ async fn verify_bound_native_im(
 
     left.on_host_logout().await.unwrap();
     assert_eq!(push_owners(seed), 0);
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while let Some(after) = first_events.recv().await {
+            assert!(after.outgoing, "duplicate incoming notification {after:?}");
+        }
+    })
+    .await
+    .expect("logout ended the native message subscription");
     assert!(matches!(
         active.send_status(offline).await,
         Err(SdkError::ApiError)
@@ -3512,6 +3553,37 @@ async fn verify_bound_native_im(
     );
     left.shutdown().await.unwrap();
     right.shutdown().await.unwrap();
+}
+
+/// Captures committed messages through the foreign callback interface.
+struct NativeImListener(tokio::sync::mpsc::UnboundedSender<mp_sdk_ffi::ImMessageEvent>);
+
+impl mp_sdk_ffi::ImMessageListener for NativeImListener {
+    /// Forwards emitted values to the integration test.
+    fn on_message(&self, event: mp_sdk_ffi::ImMessageEvent) {
+        let _ = self.0.send(event);
+    }
+
+    /// The small integration fixture must fit in the queue.
+    fn on_history_required(&self, skipped: u64) {
+        panic!("native listener unexpectedly skipped {skipped} messages");
+    }
+}
+
+/// Receives the next message sent by the other authenticated account.
+async fn native_incoming_message(
+    receiver: &mut tokio::sync::mpsc::UnboundedReceiver<mp_sdk_ffi::ImMessageEvent>,
+) -> mp_sdk_ffi::ImMessageEvent {
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        loop {
+            let event = receiver.recv().await.expect("native listener closed");
+            if !event.outgoing {
+                break event;
+            }
+        }
+    })
+    .await
+    .expect("native listener did not receive a private message")
 }
 
 /// Waits for Wire2 to commit a native submission and return its canonical sequence.

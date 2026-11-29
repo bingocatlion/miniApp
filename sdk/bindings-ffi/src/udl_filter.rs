@@ -84,6 +84,24 @@ pub fn filter_udl(udl: &str, enabled: &BTreeSet<&str>) -> Result<String, String>
 mod tests {
     use super::*;
 
+    /// The platform message stream belongs to the app, across replacement IM transports.
+    #[test]
+    fn real_udl_exposes_message_subscription_on_host_app_session() {
+        let source = include_str!("api.udl");
+        let native_im = filter_udl(source, &set(&["host", "im"])).unwrap();
+        let (_, app_session) = native_im.split_once("interface AppSession {").unwrap();
+        let (methods, _) = app_session.split_once("\n};").unwrap();
+        assert!(
+            methods.contains("Subscription subscribe_im_messages(ImMessageListener listener)"),
+            "bound native AppSession lacks a message subscription"
+        );
+        for features in [set(&["host"]), set(&["im"])] {
+            assert!(!filter_udl(source, &features)
+                .unwrap()
+                .contains("ImMessageListener"));
+        }
+    }
+
     /// History levels and cursors are exported on the bound native IM client.
     #[test]
     fn real_udl_exposes_history_only_in_the_native_host_im_build() {

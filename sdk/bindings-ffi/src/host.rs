@@ -12,6 +12,8 @@ use zeroize::Zeroizing;
 
 use crate::{error::FfiResult, runtime::InstanceRuntime, SdkError};
 
+#[cfg(feature = "im")]
+pub use mp_sdk_core::im::session::AppImMessage as ImMessageEvent;
 pub use mp_sdk_core::mini_updates::launch::LaunchPlan;
 
 /// Host configuration accepted by the native SDK.
@@ -346,6 +348,52 @@ impl MpSdk {
 }
 
 impl AppSession {
+    /// Receives committed private messages for the same launch across Wire2 reconnects.
+    #[cfg(feature = "im")]
+    pub fn subscribe_im_messages(
+        &self,
+        listener: Arc<dyn ImMessageListener>,
+    ) -> FfiResult<Arc<Subscription>> {
+        use mp_sdk_core::im::session::AppImMessageEvent;
+        use tokio_util::sync::CancellationToken;
+
+        let mut messages = self.core.subscribe_im_messages()?;
+        let cancel = CancellationToken::new();
+        let stopped = cancel.clone();
+        let app = self.core.clone();
+        self.runtime.executor().spawn(async move {
+            loop {
+                let event = tokio::select! {
+                    biased;
+                    () = stopped.cancelled() => break,
+                    event = messages.next() => event,
+                };
+                let Some(event) = event else { break };
+                let (stopped, app, listener) = (stopped.clone(), app.clone(), listener.clone());
+                if tokio::task::spawn_blocking(move || {
+                    if stopped.is_cancelled() || app.user_ref().is_err() {
+                        return;
+                    }
+                    match event {
+                        AppImMessageEvent::Message(message) => listener.on_message(message),
+                        AppImMessageEvent::HistoryRequired { skipped } => {
+                            listener.on_history_required(skipped);
+                        }
+                    }
+                })
+                .await
+                .is_err()
+                {
+                    tracing::debug!("native IM message callback failed");
+                    break;
+                }
+            }
+        });
+        Ok(Arc::new(Subscription {
+            cancel: Box::new(move || cancel.cancel()),
+        }))
+    }
+
     /// Opens the PLAIN Wire2 channel and its persistent outbox for this launch.
     #[cfg(feature = "im")]
     pub async fn im(&self) -> FfiResult<Arc<crate::ImClient>> {
@@ -405,7 +453,17 @@ pub trait EventListener: Send + Sync {
     fn on_event(&self, event_json: String);
 }
 
-/// Releases the logical bridge watches when cancelled or dropped.
+/// Listener for committed private messages on the SDK's callback worker.
+#[cfg(feature = "im")]
+pub trait ImMessageListener: Send + Sync {
+    /// Receives the committed message and its canonical history position.
+    fn on_message(&self, message: ImMessageEvent);
+
+    /// Requests a local history refresh when this listener falls behind.
+    fn on_history_required(&self, skipped: u64);
+}
+
+/// Releases the host subscription when cancelled or dropped.
 pub struct Subscription {
     cancel: Box<dyn Fn() + Send + Sync>,
 }

@@ -104,6 +104,8 @@ fn should_generate_native_host_bindings_offline_from_filtered_udl() {
         ("class ImClient", "class ImClient"),
         ("struct MpWire2Config", "class MpWire2Config"),
         ("func im() async throws", "suspend fun im(): ImClient"),
+        ("func subscribeImMessages(", "fun subscribeImMessages("),
+        ("protocol ImMessageListener", "interface ImMessageListener"),
         (
             "func history(conversation:",
             "suspend fun history(conversation:",

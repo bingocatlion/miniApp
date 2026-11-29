@@ -81,13 +81,13 @@ pub use helpers::{
     DialogId, DialogPeerType, E2eePrivateStoreBackendType, FileRuntimeDiagnostic, PeerId, PeerType,
     SdkClient, SdkConfig, SdkUpdateEvent, SdkUpdateListener,
 };
-#[cfg(all(feature = "host", feature = "im"))]
-pub use host::MpWire2Config;
 #[cfg(feature = "host")]
 pub use host::{
     AppSession, BindOptions, EventListener, LaunchPlan, MpConfig, MpSdk, MpSdkBuilder,
     PlatformDeviceSigner, Subscription,
 };
+#[cfg(all(feature = "host", feature = "im"))]
+pub use host::{ImMessageEvent, ImMessageListener, MpWire2Config};
 #[cfg(feature = "im")]
 pub use im_client::{
     ImClient, ImEncryption, ImPushTokenProvider, ImSendState, ImSendStatus, PlatformImDeviceSigner,

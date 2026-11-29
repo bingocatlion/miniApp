@@ -73,6 +73,16 @@ let page = try await im.history(conversation: conversation, query: query)
 
 Swift 和 Kotlin 保留完整的 64 位会话序号和消息 ID。`text` 提供编辑后的显示文本。`messageJson` 使用 Wire2 `StoredMessage` 的 ProtoJSON，保留位置、附件、回复和注解等字段。
 
+宿主可以在连接前调用 `AppSession.subscribeImMessages`，接收当前应用的私聊消息。消息写入本地事务后，回调提供会话引用、64 位会话位置、作者和可用的文本。应用通过同一票据重连时继续使用原订阅。已存在的消息通过 `history` 读取。
+
+```swift
+let messages = try appSession.subscribeImMessages(listener: listener)
+let im = try await appSession.im()
+// Retain messages while the screen is active, then call messages.cancel().
+```
+
+监听器运行在 SDK 回调工作线程。更新界面时，Swift 宿主切到 `MainActor`，Kotlin 宿主切到 `Dispatchers.Main`。订阅缓冲最近 64 条通知。接收速度落后时，`onHistoryRequired` 提供跳过的事件数，宿主通过历史页重新同步。取消、释放订阅或关闭应用票据会停止后续调度。已经开始的回调可以执行完毕。
+
 原生 `p2p` feature 启用平台宿主 `AppSession.p2p()`。绑定导出在线发现、`onPeer` 订阅和带显式确认的邮箱同步。额外启用 `p2p-iroh` 时，`listen`、`connect`、`send` 和 `receive` 使用设备证书认证的 Iroh 传输。`send` 接收宿主提供的密文字节并返回 `sent` 或 `queued`。
 
 ```swift

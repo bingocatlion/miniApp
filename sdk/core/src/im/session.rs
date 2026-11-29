@@ -21,6 +21,11 @@ use tokio_util::sync::{CancellationToken, DropGuard};
 use zeroize::Zeroizing;
 
 #[cfg(not(target_arch = "wasm32"))]
+mod messages;
+#[cfg(not(target_arch = "wasm32"))]
+pub use messages::{AppImMessage, AppImMessageEvent, AppImMessages};
+
+#[cfg(not(target_arch = "wasm32"))]
 use super::adapter::AccountSendQueue;
 use super::adapter::ProtocolClientRuntime;
 use super::credentials::{CredentialExchange, ImCredentialProvider, ImCredentials};
@@ -274,6 +279,17 @@ impl AccountSendQueue for AppImSession {
 }
 
 impl AppSession {
+    /// Subscribes to committed private messages for this launch before or after opening Wire2.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn subscribe_im_messages(&self) -> SdkResult<AppImMessages> {
+        let (_, slot) = self.im_context()?;
+        slot.lease.check()?;
+        Ok(AppImMessages::new(
+            slot.lease.clone(),
+            slot.messages.subscribe(),
+        ))
+    }
+
     /// Opens or reuses the PLAIN Wire2 channel for this admitted application container.
     pub async fn im(&self) -> SdkResult<Arc<AppImSession>> {
         self.im_with_encryption(ImEncryption::Plain).await
@@ -633,6 +649,11 @@ async fn attach_account(
     )
     .with_app_id(scope.app_id);
     updates.register_update_listener(Arc::new(SyncReadiness(slot.changed.clone())))?;
+    #[cfg(not(target_arch = "wasm32"))]
+    updates.register_update_listener(Arc::new(messages::AppMessageDispatch::new(
+        user_id,
+        slot.messages.clone(),
+    )))?;
     tracing::debug!(
         app_id = scope.app_id,
         "application IM updates storage attached"
@@ -834,6 +855,8 @@ pub(crate) struct ImSlot {
     #[cfg(all(feature = "p2p-iroh", not(target_arch = "wasm32")))]
     p2p_listener: Mutex<Option<P2pListener>>,
     changed: watch::Sender<()>,
+    #[cfg(not(target_arch = "wasm32"))]
+    messages: tokio::sync::broadcast::Sender<AppImMessage>,
     watches: Arc<crate::bridge::BridgeWatches>,
 }
 
@@ -857,6 +880,8 @@ impl ImSlot {
             #[cfg(all(feature = "p2p-iroh", not(target_arch = "wasm32")))]
             p2p_listener: Mutex::new(None),
             changed: watch::Sender::new(()),
+            #[cfg(not(target_arch = "wasm32"))]
+            messages: messages::channel(),
             watches,
         }
     }
