@@ -338,3 +338,4 @@
 | 2026-11-29 | BF-20261129-53 | 异步宿主读取旧版 IM 连接状态时 panic | UniFFI 旧版消息连接 | 进入实例 Tokio 同步等待核心状态锁 | 外部执行器让出、认证拒绝、监听登记及异步断开 | [详情](docs/bugfix/BugFix-20261129-uniffi-async-legacy-connection.md) |
 | 2026-11-29 | BF-20261129-54 | 异步宿主创建旧版 IM 客户端时 panic | UniFFI 旧版消息创建 | 构造器同步进入认证实例 Tokio | 原生异步创建、存储目录、文件路径拒绝和错误详情 | [详情](docs/bugfix/BugFix-20261129-uniffi-async-legacy-create.md) |
 | 2026-11-29 | BF-20261129-55 | 异步宿主读取旧版消息诊断时 panic | UniFFI 旧版消息更新 | 诊断与更新读取同步进入认证实例 Tokio | 宿主协程、会话分页、JSON 与原生一致、未初始化错误 | [详情](docs/bugfix/BugFix-20261129-uniffi-async-legacy-updates.md) |
+| 2026-11-29 | BF-20261129-56 | 异步宿主配置旧版消息协议时 panic | UniFFI 旧版消息协议 | 协议装配同步进入认证实例 Tokio | 异步配置、账号及传输一致发布、无效令牌、监听迁移和摘除 | [详情](docs/bugfix/BugFix-20261129-uniffi-async-legacy-protocol.md) |

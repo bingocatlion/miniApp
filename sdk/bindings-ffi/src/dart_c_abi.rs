@@ -1530,10 +1530,13 @@ pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_configure_protocol_runtime(
         Err(code) => return code,
     };
 
-    client
-        .configure_protocol_runtime(user_id, access_token, server_url)
-        .map(|_| SDK_ERROR_NONE)
-        .unwrap_or_else(map_error)
+    futures::executor::block_on(client.configure_protocol_runtime(
+        user_id,
+        access_token,
+        server_url,
+    ))
+    .map(|_| SDK_ERROR_NONE)
+    .unwrap_or_else(map_error)
 }
 
 #[no_mangle]
@@ -1571,16 +1574,15 @@ pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_configure_protocol_runtime_
         Err(code) => return code,
     };
 
-    client
-        .configure_protocol_runtime_with_storage(
-            user_id,
-            access_token,
-            server_url,
-            backend,
-            storage_path,
-        )
-        .map(|_| SDK_ERROR_NONE)
-        .unwrap_or_else(map_error)
+    futures::executor::block_on(client.configure_protocol_runtime_with_storage(
+        user_id,
+        access_token,
+        server_url,
+        backend,
+        storage_path,
+    ))
+    .map(|_| SDK_ERROR_NONE)
+    .unwrap_or_else(map_error)
 }
 
 #[no_mangle]
@@ -1620,17 +1622,16 @@ pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_configure_protocol_runtime_
     };
     let app_id = if app_id > 0 { Some(app_id) } else { None };
 
-    client
-        .configure_protocol_runtime_with_storage_and_app_id(
-            user_id,
-            access_token,
-            server_url,
-            backend,
-            storage_path,
-            app_id,
-        )
-        .map(|_| SDK_ERROR_NONE)
-        .unwrap_or_else(map_error)
+    futures::executor::block_on(client.configure_protocol_runtime_with_storage_and_app_id(
+        user_id,
+        access_token,
+        server_url,
+        backend,
+        storage_path,
+        app_id,
+    ))
+    .map(|_| SDK_ERROR_NONE)
+    .unwrap_or_else(map_error)
 }
 
 #[no_mangle]
@@ -1667,8 +1668,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_set_update_listener(
         }) as Arc<dyn SdkUpdateListener>
     });
 
-    client
-        .set_update_listener(listener)
+    futures::executor::block_on(client.set_update_listener(listener))
         .map(|_| SDK_ERROR_NONE)
         .unwrap_or_else(map_error)
 }
@@ -1682,8 +1682,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_clear_update_listener(
         Err(code) => return code,
     };
 
-    client
-        .set_update_listener(None)
+    futures::executor::block_on(client.set_update_listener(None))
         .map(|_| SDK_ERROR_NONE)
         .unwrap_or_else(map_error)
 }

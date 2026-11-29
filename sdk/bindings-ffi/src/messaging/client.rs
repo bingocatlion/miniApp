@@ -6,12 +6,30 @@ pub struct MessagingClient {
     message_listener: Arc<tokio::sync::RwLock<Option<Arc<dyn MessageListener>>>>,
     connection_listener: Arc<tokio::sync::RwLock<Option<Arc<dyn ConnectionStateListener>>>>,
     local_state: Arc<tokio::sync::RwLock<MessagingLocalState>>,
-    sdk_api: Arc<tokio::sync::RwLock<Option<Arc<mp_sdk_core::sdk_api::SdkApi>>>>,
+    protocol: Arc<tokio::sync::RwLock<LegacyProtocolState>>,
+    protocol_change: Arc<tokio::sync::Mutex<()>>,
     update_listener: Arc<tokio::sync::RwLock<Option<Arc<CoreUpdateListenerAdapter>>>>,
     callback_dispatch_enabled: Arc<AtomicBool>,
-    protocol_user_id: Arc<tokio::sync::RwLock<Option<i64>>>,
-    raw_rpc_transport: Arc<tokio::sync::RwLock<Option<Arc<dyn SessionRpcTransport>>>>,
-    updates_storage_backend: Arc<tokio::sync::RwLock<UpdatesStorageBackend>>,
+}
+
+/// Publishes the storage configuration and authenticated transport together.
+struct LegacyProtocolState {
+    backend: UpdatesStorageBackend,
+    session: Option<LegacyProtocolSession>,
+}
+
+/// Captures the SDK API, account and raw RPC transport for one configured app.
+#[derive(Clone)]
+struct LegacyProtocolSession {
+    api: Arc<mp_sdk_core::sdk_api::SdkApi>,
+    user_id: i64,
+    transport: Arc<dyn SessionRpcTransport>,
+}
+
+/// The supported legacy protocol bootstrap formats.
+enum LegacyProtocolAuthorization {
+    TextJson { auth_json: String, pts_total_limit_override: Option<i32> },
+    WebToken { api_id: i32, token: String },
 }
 
 impl MessagingClient {
@@ -20,123 +38,42 @@ impl MessagingClient {
         self.auth_manager.executor()
     }
 
-    fn configure_protocol_runtime_internal(
-        &self,
+    /// Connects the legacy core client or opens the configured text RPC transport.
+    async fn open_protocol_transport(
+        inner: Arc<tokio::sync::RwLock<CoreMessagingClient>>,
         app_id: i64,
-        protocol_user_id: i64,
-        access_token: String,
-        resolved_server_url: String,
-        updates_storage_backend: UpdatesStorageBackend,
-    ) -> FfiResult<(
-        Arc<mp_sdk_core::sdk_api::SdkApi>,
-        Arc<dyn SessionRpcTransport>,
-    )> {
-        let inner = Arc::clone(&self.inner);
-        let update_listener = Arc::clone(&self.update_listener);
-        self.executor().block_on(async move {
-            if let Some((auth_json, pts_total_limit_override)) =
-                parse_auth_json_token(&access_token)?
-            {
-                let mut updates_config = UpdatesConfig::default();
-                updates_config.reconnect_get_difference = false;
-                let updates_storage =
-                    UpdatesStorageFactory::create(&updates_storage_backend, app_id)
-                        .map_err(map_channel_session_error)?;
-                let rpc = Arc::new(TextAuthWsRpcTransport {
-                    url: resolved_server_url,
-                    auth_json: auth_json.to_string(),
+        user_id: i64,
+        endpoint: String,
+        authorization: LegacyProtocolAuthorization,
+    ) -> Result<Option<Arc<dyn SessionRpcTransport>>, CoreSessionError> {
+        match authorization {
+            LegacyProtocolAuthorization::TextJson { auth_json, pts_total_limit_override } => {
+                Ok(Some(Arc::new(TextAuthWsRpcTransport {
+                    url: endpoint,
+                    auth_json,
                     app_id,
                     pts_total_limit_override,
-                });
-                let raw_rpc_transport: Arc<dyn SessionRpcTransport> = rpc.clone();
-                let sdk_api = Arc::new(
-                    mp_sdk_core::sdk_api::SdkApi::with_updates_runtime(
-                        updates_storage,
-                        rpc,
-                        &updates_config,
-                    )
-                    .with_app_id(app_id),
-                );
-                Self::register_pending_update_listener(&sdk_api, &update_listener).await?;
-                sdk_api
-                    .handle_connection_state_changed(CoreConnectionState::Authenticated)
-                    .await
-                    .map_err(map_channel_session_error)?;
-                return Ok((sdk_api, raw_rpc_transport));
+                })))
             }
-
-            let mut client = inner.write().await;
-            client
-                .connect(&resolved_server_url)
-                .await
-                .map_err(map_channel_session_error)?;
-
-            let runtime = client
-                .protocol_runtime()
-                .ok_or(crate::error::SdkError::NotInitialized)?;
-
-            let account_session = AccountSession::from_runtime(protocol_user_id, &runtime);
-            let api_id = i32::try_from(app_id).map_err(|_| {
-                crate::error::set_last_error_detail(
-                    "app_id must fit into protocol int32 api_id".to_string(),
-                );
-                crate::error::SdkError::InvalidInput
-            })?;
-            account_session
-                .auth_import_web_token_authorization(
-                    im_protocol::protocol::AuthImportWebTokenAuthorizationRequest {
-                        api_id,
-                        api_hash: "ffi".to_string(),
-                        web_auth_token: access_token,
-                    },
-                )
-                .await
-                .map_err(map_channel_session_error)?;
-
-            let (sdk_api, raw_rpc_transport) = {
-                let mut updates_config = UpdatesConfig::default();
-                updates_config.reconnect_get_difference = false;
-                let updates_storage =
-                    UpdatesStorageFactory::create(&updates_storage_backend, app_id)
-                        .map_err(map_channel_session_error)?;
-                let rpc = Arc::new(ProtocolClientRpcTransport::from_runtime(&runtime));
-                let raw_rpc_transport: Arc<dyn SessionRpcTransport> = rpc.clone();
-                let sdk_api = Arc::new(
-                    mp_sdk_core::sdk_api::SdkApi::with_updates_runtime(
-                        updates_storage,
-                        rpc,
-                        &updates_config,
+            LegacyProtocolAuthorization::WebToken { api_id, token } => {
+                let mut client = inner.write().await;
+                client.connect(&endpoint).await?;
+                let Some(runtime) = client.protocol_runtime() else {
+                    return Ok(None);
+                };
+                AccountSession::from_runtime(user_id, &runtime)
+                    .auth_import_web_token_authorization(
+                        im_protocol::protocol::AuthImportWebTokenAuthorizationRequest {
+                            api_id,
+                            api_hash: "ffi".to_string(),
+                            web_auth_token: token,
+                        },
                     )
-                    .with_app_id(app_id),
-                );
-                (sdk_api, raw_rpc_transport)
-            };
-
-            client
-                .authenticate(protocol_user_id, "ffi-runtime")
-                .await
-                .map_err(map_channel_session_error)?;
-            Self::register_pending_update_listener(&sdk_api, &update_listener).await?;
-            sdk_api
-                .handle_connection_state_changed(CoreConnectionState::Authenticated)
-                .await
-                .map_err(map_channel_session_error)?;
-
-            Ok((sdk_api, raw_rpc_transport))
-        })
-    }
-
-    async fn register_pending_update_listener(
-        sdk_api: &Arc<mp_sdk_core::sdk_api::SdkApi>,
-        update_listener: &Arc<tokio::sync::RwLock<Option<Arc<CoreUpdateListenerAdapter>>>>,
-    ) -> FfiResult<()> {
-        if let Some(adapter) = update_listener.read().await.clone() {
-            let adapter_trait: Arc<dyn mp_sdk_core::updates::UpdateListener> = adapter;
-            sdk_api
-                .register_update_listener(adapter_trait)
-                .map_err(map_channel_session_error)?;
+                    .await?;
+                client.authenticate(user_id, "ffi-runtime").await?;
+                Ok(Some(Arc::new(ProtocolClientRpcTransport::from_runtime(&runtime))))
+            }
         }
-        Ok(())
     }
 
     /// Get access to the inner MessagingClient
@@ -187,14 +124,13 @@ impl MessagingClient {
             message_listener: Arc::new(tokio::sync::RwLock::new(None)),
             connection_listener: Arc::new(tokio::sync::RwLock::new(None)),
             local_state: Arc::new(tokio::sync::RwLock::new(MessagingLocalState::default())),
-            sdk_api: Arc::new(tokio::sync::RwLock::new(None)),
+            protocol: Arc::new(tokio::sync::RwLock::new(LegacyProtocolState {
+                backend: ffi_updates_storage_backend(preferred_storage_backend, storage_path),
+                session: None,
+            })),
+            protocol_change: Arc::default(),
             update_listener: Arc::new(tokio::sync::RwLock::new(None)),
             callback_dispatch_enabled: Arc::new(AtomicBool::new(true)),
-            protocol_user_id: Arc::new(tokio::sync::RwLock::new(None)),
-            raw_rpc_transport: Arc::new(tokio::sync::RwLock::new(None)),
-            updates_storage_backend: Arc::new(tokio::sync::RwLock::new(
-                ffi_updates_storage_backend(preferred_storage_backend, storage_path),
-            )),
         })
     }
 
@@ -216,17 +152,18 @@ impl MessagingClient {
     }
 
     /// Configure protocol runtime and import auth token for raw protocol calls.
-    pub fn configure_protocol_runtime(
+    pub async fn configure_protocol_runtime(
         &self,
         user_id: String,
         access_token: String,
         server_url: Option<String>,
     ) -> FfiResult<()> {
         self.configure_protocol_runtime_with_storage(user_id, access_token, server_url, None, None)
+            .await
     }
 
     /// Configure protocol runtime with explicit persistent updates storage.
-    pub fn configure_protocol_runtime_with_storage(
+    pub async fn configure_protocol_runtime_with_storage(
         &self,
         user_id: String,
         access_token: String,
@@ -242,10 +179,11 @@ impl MessagingClient {
             storage_path,
             None,
         )
+        .await
     }
 
     /// Configure protocol runtime with explicit persistent updates storage and app partition.
-    pub fn configure_protocol_runtime_with_storage_and_app_id(
+    pub async fn configure_protocol_runtime_with_storage_and_app_id(
         &self,
         user_id: String,
         access_token: String,
@@ -254,9 +192,8 @@ impl MessagingClient {
         storage_path: Option<String>,
         app_id: Option<i64>,
     ) -> FfiResult<()> {
-        let protocol_user_id =
-            parse_user_id(&user_id).ok_or(crate::error::SdkError::InvalidInput)?;
-        let app_id = app_id.unwrap_or(protocol_user_id);
+        let user_id = parse_user_id(&user_id).ok_or(crate::error::SdkError::InvalidInput)?;
+        let app_id = app_id.unwrap_or(user_id);
         if app_id <= 0 {
             return Err(crate::error::SdkError::InvalidInput);
         }
@@ -265,34 +202,86 @@ impl MessagingClient {
             return Err(crate::error::SdkError::InvalidInput);
         }
         let endpoint = server_url.unwrap_or_else(|| self.api_endpoint.clone());
-        let resolved_server_url = resolve_protocol_ws_url(&endpoint)?;
-        prepare_ffi_storage_dir(storage_path.as_deref())?;
-        let updates_storage_backend =
-            if preferred_storage_backend.is_some() || storage_path.is_some() {
-                ffi_updates_storage_backend(preferred_storage_backend, storage_path)
-            } else {
-                self.executor().block_on(async { self.updates_storage_backend.read().await.clone() })
-            };
-        let (sdk_api, raw_rpc_transport) = self.configure_protocol_runtime_internal(
-            app_id,
-            protocol_user_id,
-            access_token,
-            resolved_server_url,
-            updates_storage_backend.clone(),
-        )?;
-        self.executor().block_on(async {
-            *self.sdk_api.write().await = Some(sdk_api);
-            *self.protocol_user_id.write().await = Some(protocol_user_id);
-            *self.raw_rpc_transport.write().await = Some(raw_rpc_transport);
-            *self.updates_storage_backend.write().await = updates_storage_backend;
-        });
-        Ok(())
+        let endpoint = resolve_protocol_ws_url(&endpoint)?;
+        let authorization = match parse_auth_json_token(&access_token)? {
+            Some((auth_json, pts_total_limit_override)) => LegacyProtocolAuthorization::TextJson {
+                auth_json: auth_json.to_string(),
+                pts_total_limit_override,
+            },
+            None => {
+                let api_id = i32::try_from(app_id).map_err(|_| {
+                    crate::error::set_last_error_detail("app_id must fit into protocol int32 api_id");
+                    crate::error::SdkError::InvalidInput
+                })?;
+                LegacyProtocolAuthorization::WebToken { api_id, token: access_token }
+            }
+        };
+
+        let change = self.protocol_change.clone().lock_owned().await;
+        let runtime = self.auth_manager.runtime();
+        let path_for_setup = storage_path.clone();
+        runtime
+            .run_blocking(move || prepare_ffi_storage_dir(path_for_setup.as_deref()))
+            .await??;
+        let backend = if preferred_storage_backend.is_some() || storage_path.is_some() {
+            ffi_updates_storage_backend(preferred_storage_backend, storage_path)
+        } else {
+            self.protocol.read().await.backend.clone()
+        };
+        let backend_for_storage = backend.clone();
+        let storage = runtime
+            .run_blocking(move || UpdatesStorageFactory::create(&backend_for_storage, app_id))
+            .await?
+            .map_err(map_channel_session_error)?;
+
+        let protocol = self.protocol.clone();
+        let inner = self.inner.clone();
+        let listener = self.update_listener.read().await.clone();
+        let previous_api = protocol
+            .read()
+            .await
+            .session
+            .as_ref()
+            .map(|session| session.api.clone());
+        tracing::debug!(app_id, "configuring legacy SDK messaging protocol");
+        let configured = runtime
+            .run_local_to_completion(move || async move {
+                let _change = change;
+                let Some(transport) =
+                    Self::open_protocol_transport(inner, app_id, user_id, endpoint, authorization).await?
+                else {
+                    return Ok(None);
+                };
+                let mut config = UpdatesConfig::default();
+                config.reconnect_get_difference = false;
+                let api = Arc::new(
+                    mp_sdk_core::sdk_api::SdkApi::with_updates_runtime(storage, transport.clone(), &config)
+                        .with_app_id(app_id),
+                );
+                if let Some(listener) = listener.as_ref() {
+                    let listener: Arc<dyn mp_sdk_core::updates::UpdateListener> = listener.clone();
+                    api.register_update_listener(listener)?;
+                }
+                api.handle_connection_state_changed(CoreConnectionState::Authenticated).await?;
+                if let (Some(previous), Some(listener)) = (previous_api, listener) {
+                    let listener: Arc<dyn mp_sdk_core::updates::UpdateListener> = listener;
+                    previous.unregister_update_listener(&listener)?;
+                }
+                *protocol.write().await = LegacyProtocolState {
+                    backend,
+                    session: Some(LegacyProtocolSession { api, user_id, transport }),
+                };
+                Ok::<_, CoreSessionError>(Some(()))
+            })
+            .await?
+            .map_err(map_channel_session_error)?;
+        configured.ok_or(crate::error::SdkError::NotInitialized)
     }
 
     /// Return the configured updates storage backend for diagnostics and tests.
     pub async fn get_updates_storage_backend_name(&self) -> String {
-        let backend = self.updates_storage_backend.read().await;
-        match &*backend {
+        let protocol = self.protocol.read().await;
+        match &protocol.backend {
             UpdatesStorageBackend::Memory => "memory".to_string(),
             #[cfg(not(target_arch = "wasm32"))]
             UpdatesStorageBackend::Rusqlite { .. } => "rusqlite".to_string(),
@@ -305,62 +294,64 @@ impl MessagingClient {
         }
     }
 
-    /// Set or clear the SDK updates listener for this messaging runtime.
-    pub fn set_update_listener(
+    /// Set or clear the SDK updates listener for the configured runtime.
+    pub async fn set_update_listener(
         &self,
         listener: Option<Arc<dyn crate::helpers::SdkUpdateListener>>,
     ) -> FfiResult<()> {
-        let sdk_api_state = Arc::clone(&self.sdk_api);
-        let update_listener = Arc::clone(&self.update_listener);
-        let callback_dispatch_enabled = Arc::clone(&self.callback_dispatch_enabled);
-        self.executor().block_on(async move {
-            let sdk_api = sdk_api_state.read().await.clone();
-            let mut listener_guard = update_listener.write().await;
-            if let Some(existing) = listener_guard.take() {
-                if let Some(sdk_api) = sdk_api.as_ref() {
-                    let existing_trait: Arc<dyn mp_sdk_core::updates::UpdateListener> =
-                        existing.clone();
-                    sdk_api
-                        .unregister_update_listener(&existing_trait)
-                        .map_err(map_channel_session_error)?;
+        let change = self.protocol_change.clone().lock_owned().await;
+        let api = self.protocol.read().await.session.as_ref().map(|session| session.api.clone());
+        let update_listener = self.update_listener.clone();
+        let callback_dispatch_enabled = self.callback_dispatch_enabled.clone();
+        self.auth_manager
+            .runtime()
+            .run_to_completion(async move {
+                let _change = change;
+                let mut listener_guard = update_listener.write().await;
+                if let (Some(api), Some(existing)) = (&api, listener_guard.as_ref()) {
+                    let existing: Arc<dyn mp_sdk_core::updates::UpdateListener> = existing.clone();
+                    api.unregister_update_listener(&existing)?;
                 }
-            }
 
-            if let Some(listener_value) = listener {
-                let adapter = Arc::new(CoreUpdateListenerAdapter::new(
-                    listener_value,
-                    callback_dispatch_enabled,
-                ));
-                if let Some(sdk_api) = sdk_api.as_ref() {
-                    let adapter_trait: Arc<dyn mp_sdk_core::updates::UpdateListener> =
-                        adapter.clone();
-                    sdk_api
-                        .register_update_listener(adapter_trait)
-                        .map_err(map_channel_session_error)?;
-                }
-                *listener_guard = Some(adapter);
-            }
-            Ok(())
-        })
+                *listener_guard = match listener {
+                    Some(listener) => {
+                        let adapter = Arc::new(CoreUpdateListenerAdapter::new(
+                            listener,
+                            callback_dispatch_enabled,
+                        ));
+                        if let Some(api) = api {
+                            let listener: Arc<dyn mp_sdk_core::updates::UpdateListener> = adapter.clone();
+                            api.register_update_listener(listener)?;
+                        }
+                        Some(adapter)
+                    }
+                    None => None,
+                };
+                Ok::<_, CoreSessionError>(())
+            })
+            .await?
+            .map_err(map_channel_session_error)
     }
 
     /// Return SDK hole-aware history metrics for diagnostics and tests.
     pub async fn get_hole_metrics_snapshot(&self) -> HoleMetricsSnapshot {
-        self.sdk_api
+        self.protocol
             .read()
             .await
+            .session
             .as_ref()
-            .map(|api| HoleMetricsSnapshot::from(api.hole_metrics_snapshot()))
+            .map(|session| HoleMetricsSnapshot::from(session.api.hole_metrics_snapshot()))
             .unwrap_or_default()
     }
 
     /// Return SDK E2EE/QTS sync metrics for diagnostics and tests.
     pub async fn get_e2ee_metrics_snapshot(&self) -> E2eeMetricsSnapshot {
-        self.sdk_api
+        self.protocol
             .read()
             .await
+            .session
             .as_ref()
-            .map(|api| E2eeMetricsSnapshot::from(api.e2ee_metrics_snapshot()))
+            .map(|session| E2eeMetricsSnapshot::from(session.api.e2ee_metrics_snapshot()))
             .unwrap_or_default()
     }
 
@@ -420,10 +411,12 @@ impl MessagingClient {
 
     /// Snapshots the configured SDK API for an independent update or storage operation.
     async fn updates_api(&self) -> FfiResult<Arc<mp_sdk_core::sdk_api::SdkApi>> {
-        self.sdk_api
+        self.protocol
             .read()
             .await
-            .clone()
+            .session
+            .as_ref()
+            .map(|session| session.api.clone())
             .ok_or(crate::error::SdkError::NotInitialized)
     }
 
@@ -672,9 +665,8 @@ impl MessagingClient {
         }
 
         let protocol_runtime = self.executor().block_on(async {
-            let sdk_api = self.sdk_api.read().await.clone();
-            let protocol_user_id = *self.protocol_user_id.read().await;
-            sdk_api.zip(protocol_user_id)
+            self.protocol.read().await.session.as_ref()
+                .map(|session| (session.api.clone(), session.user_id))
         });
 
         if let Some((sdk_api, protocol_user_id)) = protocol_runtime {
@@ -803,8 +795,7 @@ impl MessagingClient {
             return Err(crate::error::SdkError::InvalidInput);
         }
         let sdk_api = self.executor()
-            .block_on(async { self.sdk_api.read().await.clone() })
-            .ok_or(crate::error::SdkError::NotInitialized)?;
+            .block_on(self.updates_api())?;
 
         self.executor().block_on(async move {
             sdk_api
@@ -829,8 +820,7 @@ impl MessagingClient {
             return Err(crate::error::SdkError::InvalidInput);
         }
         let sdk_api = self.executor()
-            .block_on(async { self.sdk_api.read().await.clone() })
-            .ok_or(crate::error::SdkError::NotInitialized)?;
+            .block_on(self.updates_api())?;
 
         self.executor().block_on(async move {
             sdk_api
@@ -1050,13 +1040,8 @@ impl MessagingClient {
             return Err(crate::error::SdkError::InvalidInput);
         }
 
-        let sdk_api = Arc::clone(&self.sdk_api);
         self.executor().block_on(async move {
-            let api = sdk_api
-                .read()
-                .await
-                .clone()
-                .ok_or(crate::error::SdkError::NotInitialized)?;
+            let api = self.updates_api().await?;
             api.report_channel_spam(peer.id, peer.access_hash, target_user_id, &message_ids)
                 .await
                 .map_err(map_channel_session_error)
@@ -1077,13 +1062,8 @@ impl MessagingClient {
             return Err(crate::error::SdkError::InvalidInput);
         }
 
-        let sdk_api = Arc::clone(&self.sdk_api);
         self.executor().block_on(async move {
-            let api = sdk_api
-                .read()
-                .await
-                .clone()
-                .ok_or(crate::error::SdkError::NotInitialized)?;
+            let api = self.updates_api().await?;
             api.report_channel_antispam_false_positive(peer.id, peer.access_hash, message_id)
                 .await
                 .map_err(map_channel_session_error)
@@ -1171,13 +1151,8 @@ impl MessagingClient {
         let request = decode_raw_request::<
             im_protocol::protocol::AccountSetAuthorizationTtlRequest,
         >("account.setAuthorizationTTL", request_bytes.as_slice())?;
-        let sdk_api = Arc::clone(&self.sdk_api);
         self.executor().block_on(async move {
-            let sdk_api = sdk_api
-                .read()
-                .await
-                .clone()
-                .ok_or(crate::error::SdkError::NotInitialized)?;
+            let sdk_api = self.updates_api().await?;
             let result = sdk_api
                 .account_set_authorization_ttl(request.authorization_ttl_days)
                 .await
@@ -1195,19 +1170,10 @@ impl MessagingClient {
             "initConnection",
             request_bytes.as_slice(),
         )?;
-        let protocol_user_id = Arc::clone(&self.protocol_user_id);
-        let raw_rpc_transport = Arc::clone(&self.raw_rpc_transport);
         self.executor().block_on(async move {
-            let user_id = protocol_user_id
-                .read()
-                .await
+            let session = self.protocol.read().await.session.clone()
                 .ok_or(crate::error::SdkError::NotInitialized)?;
-            let rpc_transport = raw_rpc_transport
-                .read()
-                .await
-                .clone()
-                .ok_or(crate::error::SdkError::NotInitialized)?;
-            let response = AccountSession::with_transport(user_id, rpc_transport)
+            let response = AccountSession::with_transport(session.user_id, session.transport)
                 .init_connection(request)
                 .await
                 .map_err(map_channel_session_error)?;
@@ -1221,19 +1187,10 @@ impl MessagingClient {
             "messages.getDhConfig",
             request_bytes.as_slice(),
         )?;
-        let protocol_user_id = Arc::clone(&self.protocol_user_id);
-        let raw_rpc_transport = Arc::clone(&self.raw_rpc_transport);
         self.executor().block_on(async move {
-            let user_id = protocol_user_id
-                .read()
-                .await
+            let session = self.protocol.read().await.session.clone()
                 .ok_or(crate::error::SdkError::NotInitialized)?;
-            let rpc_transport = raw_rpc_transport
-                .read()
-                .await
-                .clone()
-                .ok_or(crate::error::SdkError::NotInitialized)?;
-            let response = AccountSession::with_transport(user_id, rpc_transport)
+            let response = AccountSession::with_transport(session.user_id, session.transport)
                 .messages_get_dh_config(request)
                 .await
                 .map_err(map_channel_session_error)?;
@@ -2015,8 +1972,7 @@ impl MessagingClient {
         let fetch_limit = fetch_limit.max(1);
         let inner = Arc::clone(&self.inner);
         let local_state = Arc::clone(&self.local_state);
-        let sdk_api_state = Arc::clone(&self.sdk_api);
-        let protocol_user_id_state = Arc::clone(&self.protocol_user_id);
+        let protocol = Arc::clone(&self.protocol);
         self.executor().block_on(async move {
             let started_at = Instant::now();
             let conversation_filter = conversation_id
@@ -2027,11 +1983,8 @@ impl MessagingClient {
                 .and_then(parse_user_id)
                 .unwrap_or(0);
 
-            let hole_aware_runtime = {
-                let sdk_api = sdk_api_state.read().await.clone();
-                let protocol_user_id = *protocol_user_id_state.read().await;
-                sdk_api.zip(protocol_user_id)
-            };
+            let hole_aware_runtime = protocol.read().await.session.as_ref()
+                .map(|session| (session.api.clone(), session.user_id));
 
             let result = if user_id > 0 {
                 if let Some((sdk_api, protocol_user_id)) = hole_aware_runtime {
@@ -2809,6 +2762,64 @@ mod tests {
             .expect("create messaging client")
     }
 
+    /// Configures a legacy update transport directly from an asynchronous host.
+    #[tokio::test]
+    async fn should_configure_legacy_protocol_from_foreign_executor() {
+        let endpoint = "ws://127.0.0.1:1".to_owned();
+        let auth = Arc::new(AuthManager::new(endpoint.clone()).unwrap());
+        let client = MessagingClient::create(endpoint, auth).await.unwrap();
+        struct UpdateSink;
+        impl crate::helpers::SdkUpdateListener for UpdateSink {
+            /// Accept updates while accounting for the registration lifetime.
+            fn on_update(&self, _event: crate::helpers::SdkUpdateEvent) {}
+        }
+        let listener = Arc::new(UpdateSink);
+        client.set_update_listener(Some(listener.clone())).await.unwrap();
+        client
+            .configure_protocol_runtime_with_storage_and_app_id(
+                "1001".into(),
+                r#"AUTH_JSON:{"type":"auth"}"#.into(),
+                None,
+                Some(StorageBackendType::Memory),
+                None,
+                Some(42),
+            )
+            .await
+            .unwrap();
+        assert_eq!(client.get_updates_storage_backend_name().await, "memory");
+        assert!(client.get_local_dialogs_page(0, 1, 0).await.unwrap().dialogs.is_empty());
+        let previous_api = client.updates_api().await.unwrap();
+        let invalid = client.configure_protocol_runtime_with_storage_and_app_id(
+            "1002".into(),
+            r#"AUTH_JSON_PTS_TOTAL_LIMIT:0:{"type":"auth"}"#.into(),
+            None,
+            None,
+            None,
+            Some(43),
+        ).await;
+        assert!(matches!(invalid, Err(crate::error::SdkError::InvalidInput)));
+        assert!(Arc::ptr_eq(&previous_api, &client.updates_api().await.unwrap()));
+
+        let (configured, listener_cleared) = tokio::join!(
+            client.configure_protocol_runtime_with_storage_and_app_id(
+                "1002".into(),
+                r#"AUTH_JSON:{"type":"auth"}"#.into(),
+                None,
+                None,
+                None,
+                Some(43),
+            ),
+            client.set_update_listener(None),
+        );
+        configured.unwrap();
+        listener_cleared.unwrap();
+        let session = client.protocol.read().await.session.clone().unwrap();
+        assert_eq!(session.user_id, 1002);
+        assert!(!Arc::ptr_eq(&previous_api, &session.api));
+        assert_eq!(client.get_updates_storage_backend_name().await, "memory");
+        assert_eq!(Arc::strong_count(&listener), 1);
+    }
+
     /// Legacy connection state can be queried on an asynchronous host.
     #[tokio::test]
     async fn should_query_legacy_messaging_connection_on_foreign_executor() {
@@ -3236,13 +3247,15 @@ mod tests {
         ));
     }
 
-    #[test]
-    fn init_connection_raw_uses_auth_json_runtime_transport() {
+    #[tokio::test]
+    async fn init_connection_raw_uses_auth_json_runtime_transport() {
         let auth = Arc::new(
             crate::auth::AuthManager::new("http://127.0.0.1:8081".to_string())
                 .expect("create auth manager"),
         );
-        let client = create_sync_test_client("ws://127.0.0.1:1".to_string(), auth);
+        let client = MessagingClient::create("ws://127.0.0.1:1".to_string(), auth)
+            .await
+            .unwrap();
         client
             .configure_protocol_runtime_with_storage_and_app_id(
                 "1001".to_string(),
@@ -3252,6 +3265,7 @@ mod tests {
                 None,
                 Some(9),
             )
+            .await
             .expect("configure AUTH_JSON runtime");
 
         let request = im_protocol::protocol::InitConnectionRequest {
@@ -3261,23 +3275,27 @@ mod tests {
             ..Default::default()
         };
 
-        let result = client.init_connection_raw(request.encode_to_vec());
+        let result = tokio::task::spawn_blocking(move || client.init_connection_raw(request.encode_to_vec()))
+            .await
+            .unwrap();
         assert!(matches!(result, Err(crate::error::SdkError::NetworkError)));
     }
 
-    #[test]
-    fn test_configure_protocol_runtime_rejects_invalid_input() {
+    #[tokio::test]
+    async fn test_configure_protocol_runtime_rejects_invalid_input() {
         let auth = Arc::new(
             crate::auth::AuthManager::new("http://127.0.0.1:8081".to_string())
                 .expect("create auth manager"),
         );
-        let client = create_sync_test_client("ws://127.0.0.1:8081".to_string(), auth);
+        let client = MessagingClient::create("ws://127.0.0.1:8081".to_string(), auth)
+            .await
+            .unwrap();
 
         let invalid_user = client.configure_protocol_runtime(
             "abc".to_string(),
             "token".to_string(),
             Some("ws://127.0.0.1:8081".to_string()),
-        );
+        ).await;
         assert!(matches!(
             invalid_user,
             Err(crate::error::SdkError::InvalidInput)
@@ -3287,7 +3305,7 @@ mod tests {
             "1001".to_string(),
             "   ".to_string(),
             Some("ws://127.0.0.1:8081".to_string()),
-        );
+        ).await;
         assert!(matches!(
             invalid_token,
             Err(crate::error::SdkError::InvalidInput)
@@ -3297,7 +3315,7 @@ mod tests {
             "1001".to_string(),
             "token".to_string(),
             Some("example.com".to_string()),
-        );
+        ).await;
         assert!(matches!(
             invalid_url,
             Err(crate::error::SdkError::InvalidInput)
@@ -3436,10 +3454,14 @@ mod tests {
         });
         let api = mp_sdk_core::sdk_api::SdkApi::with_updates_runtime(
             storage,
-            rpc,
+            rpc.clone(),
             &UpdatesConfig::default(),
         );
-        *client.sdk_api.write().await = Some(Arc::new(api.with_app_id(42)));
+        client.protocol.write().await.session = Some(LegacyProtocolSession {
+            api: Arc::new(api.with_app_id(42)),
+            user_id: 1001,
+            transport: rpc,
+        });
 
         let page = client.get_local_dialogs_page(0, 1, 0).await.unwrap();
         assert_eq!(page.next_offset, Some(1));

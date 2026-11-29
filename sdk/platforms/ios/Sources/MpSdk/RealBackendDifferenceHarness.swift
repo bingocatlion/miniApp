@@ -96,10 +96,10 @@ public enum RealBackendDifferenceHarness {
 
         let listener = RecordingSdkUpdateListener()
         if config.requireTooLongListener {
-            try messagingClient.setUpdateListener(listener: listener)
+            try await messagingClient.setUpdateListener(listener: listener)
         }
 
-        try messagingClient.configureProtocolRuntimeWithStorageAndAppId(
+        try await messagingClient.configureProtocolRuntimeWithStorageAndAppId(
             userId: String(config.receiverUserId),
             accessToken: accessToken(for: config),
             serverUrl: config.apiEndpoint,
@@ -199,7 +199,7 @@ public enum RealBackendDifferenceHarness {
         )
 
         try await runStep("configureProtocolRuntimeWithStorageAndAppId") {
-            try messagingClient.configureProtocolRuntimeWithStorageAndAppId(
+            try await messagingClient.configureProtocolRuntimeWithStorageAndAppId(
                 userId: String(config.receiverUserId),
                 accessToken: "AUTH_JSON:\(config.receiverAuthJson)",
                 serverUrl: config.apiEndpoint,
@@ -290,7 +290,7 @@ public enum RealBackendDifferenceHarness {
             preferredStorageBackend: config.preferredStorageBackend,
             storagePath: config.storageDir
         )
-        try messagingClient.configureProtocolRuntimeWithStorageAndAppId(
+        try await messagingClient.configureProtocolRuntimeWithStorageAndAppId(
             userId: String(config.receiverUserId),
             accessToken: "AUTH_JSON:\(config.receiverAuthJson)",
             serverUrl: config.apiEndpoint,
@@ -335,7 +335,7 @@ public enum RealBackendDifferenceHarness {
             preferredStorageBackend: config.preferredStorageBackend,
             storagePath: config.storageDir
         )
-        try messagingClient.configureProtocolRuntimeWithStorageAndAppId(
+        try await messagingClient.configureProtocolRuntimeWithStorageAndAppId(
             userId: String(config.receiverUserId),
             accessToken: "AUTH_JSON:\(config.receiverAuthJson)",
             serverUrl: config.apiEndpoint,
@@ -380,7 +380,7 @@ public enum RealBackendDifferenceHarness {
             preferredStorageBackend: config.preferredStorageBackend,
             storagePath: config.storageDir
         )
-        try client.configureProtocolRuntimeWithStorageAndAppId(
+        try await client.configureProtocolRuntimeWithStorageAndAppId(
             userId: String(config.receiverUserId),
             accessToken: "AUTH_JSON:\(config.receiverAuthJson)",
             serverUrl: config.apiEndpoint,

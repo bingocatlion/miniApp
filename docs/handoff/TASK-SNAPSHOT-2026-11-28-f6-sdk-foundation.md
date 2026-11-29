@@ -834,3 +834,8 @@
 
 - 更新存储、诊断快照、会话分页和查找、显式差量同步使用异步入口。宿主执行器回归覆盖未初始化、同一条会话的原生与 JSON 结果、分页、缺失项和错误详情。
 - 原生 IM/P2P 绑定通过 176 项。iOS Simulator SDK、示例及测试源通过类型检查，Android SDK、示例、单测及设备测试源通过编译。F6 3.4 继续跟踪协议配置、消息操作和 Dart C ABI。总体进度 24/73。 [回归记录](../bugfix/BugFix-20261129-uniffi-async-legacy-updates.md)
+
+## 2026-11-29 · F6 3.4 旧版协议配置
+
+- 协议配置和更新监听迁移为异步。存储、账号、SDK API 和原始 RPC 传输一起发布。回归验证配置拒绝后保留前一会话，以及重新配置和监听摘除并发时回收两份 API 的引用。
+- 原生 IM/P2P 绑定通过 177 项。iOS Simulator SDK、示例及测试源通过类型检查，Android SDK、示例、单测及设备测试源通过编译。macOS Swift 链接实际静态库验证协议配置和会话查询。F6 3.4 继续跟踪消息操作和 Dart C ABI。总体进度 24/73。 [回归记录](../bugfix/BugFix-20261129-uniffi-async-legacy-protocol.md)

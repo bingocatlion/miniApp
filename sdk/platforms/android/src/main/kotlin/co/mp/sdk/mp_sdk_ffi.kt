@@ -2521,12 +2521,12 @@ internal interface UniffiLib : Library {
     ): Byte
     fun uniffi_mp_sdk_ffi_fn_method_messagingclient_clear_recent_stickers(`ptr`: Pointer,`attached`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_configure_protocol_runtime(`ptr`: Pointer,`userId`: RustBuffer.ByValue,`accessToken`: RustBuffer.ByValue,`serverUrl`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-    ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_configure_protocol_runtime_with_storage(`ptr`: Pointer,`userId`: RustBuffer.ByValue,`accessToken`: RustBuffer.ByValue,`serverUrl`: RustBuffer.ByValue,`preferredStorageBackend`: RustBuffer.ByValue,`storagePath`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-    ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_configure_protocol_runtime_with_storage_and_app_id(`ptr`: Pointer,`userId`: RustBuffer.ByValue,`accessToken`: RustBuffer.ByValue,`serverUrl`: RustBuffer.ByValue,`preferredStorageBackend`: RustBuffer.ByValue,`storagePath`: RustBuffer.ByValue,`appId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-    ): Unit
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_configure_protocol_runtime(`ptr`: Pointer,`userId`: RustBuffer.ByValue,`accessToken`: RustBuffer.ByValue,`serverUrl`: RustBuffer.ByValue,
+    ): Long
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_configure_protocol_runtime_with_storage(`ptr`: Pointer,`userId`: RustBuffer.ByValue,`accessToken`: RustBuffer.ByValue,`serverUrl`: RustBuffer.ByValue,`preferredStorageBackend`: RustBuffer.ByValue,`storagePath`: RustBuffer.ByValue,
+    ): Long
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_configure_protocol_runtime_with_storage_and_app_id(`ptr`: Pointer,`userId`: RustBuffer.ByValue,`accessToken`: RustBuffer.ByValue,`serverUrl`: RustBuffer.ByValue,`preferredStorageBackend`: RustBuffer.ByValue,`storagePath`: RustBuffer.ByValue,`appId`: RustBuffer.ByValue,
+    ): Long
     fun uniffi_mp_sdk_ffi_fn_method_messagingclient_connect(`ptr`: Pointer,
     ): Long
     fun uniffi_mp_sdk_ffi_fn_method_messagingclient_connect_with_options(`ptr`: Pointer,`connectionOptions`: RustBuffer.ByValue,
@@ -2849,8 +2849,8 @@ internal interface UniffiLib : Library {
     ): Unit
     fun uniffi_mp_sdk_ffi_fn_method_messagingclient_set_presence_status(`ptr`: Pointer,`status`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_set_update_listener(`ptr`: Pointer,`listener`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-    ): Unit
+    fun uniffi_mp_sdk_ffi_fn_method_messagingclient_set_update_listener(`ptr`: Pointer,`listener`: RustBuffer.ByValue,
+    ): Long
     fun uniffi_mp_sdk_ffi_fn_method_messagingclient_toggle_channel_forum(`ptr`: Pointer,`peer`: RustBuffer.ByValue,`enabled`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     fun uniffi_mp_sdk_ffi_fn_method_messagingclient_toggle_channel_join_request(`ptr`: Pointer,`peer`: RustBuffer.ByValue,`enabled`: Byte,uniffi_out_err: UniffiRustCallStatus, 
@@ -4742,13 +4742,13 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_clear_recent_stickers() != 62834.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_configure_protocol_runtime() != 59177.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_configure_protocol_runtime() != 29724.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_configure_protocol_runtime_with_storage() != 24532.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_configure_protocol_runtime_with_storage() != 7918.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_configure_protocol_runtime_with_storage_and_app_id() != 7563.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_configure_protocol_runtime_with_storage_and_app_id() != 4526.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_connect() != 23640.toShort()) {
@@ -5234,7 +5234,7 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_set_presence_status() != 41600.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_set_update_listener() != 58946.toShort()) {
+    if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_set_update_listener() != 24778.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_mp_sdk_ffi_checksum_method_messagingclient_toggle_channel_forum() != 21820.toShort()) {
@@ -12454,11 +12454,11 @@ public interface MessagingClientInterface {
     
     fun `clearRecentStickers`(`attached`: kotlin.Boolean): kotlin.Boolean
     
-    fun `configureProtocolRuntime`(`userId`: kotlin.String, `accessToken`: kotlin.String, `serverUrl`: kotlin.String?)
+    suspend fun `configureProtocolRuntime`(`userId`: kotlin.String, `accessToken`: kotlin.String, `serverUrl`: kotlin.String?)
     
-    fun `configureProtocolRuntimeWithStorage`(`userId`: kotlin.String, `accessToken`: kotlin.String, `serverUrl`: kotlin.String?, `preferredStorageBackend`: StorageBackendType?, `storagePath`: kotlin.String?)
+    suspend fun `configureProtocolRuntimeWithStorage`(`userId`: kotlin.String, `accessToken`: kotlin.String, `serverUrl`: kotlin.String?, `preferredStorageBackend`: StorageBackendType?, `storagePath`: kotlin.String?)
     
-    fun `configureProtocolRuntimeWithStorageAndAppId`(`userId`: kotlin.String, `accessToken`: kotlin.String, `serverUrl`: kotlin.String?, `preferredStorageBackend`: StorageBackendType?, `storagePath`: kotlin.String?, `appId`: kotlin.Long?)
+    suspend fun `configureProtocolRuntimeWithStorageAndAppId`(`userId`: kotlin.String, `accessToken`: kotlin.String, `serverUrl`: kotlin.String?, `preferredStorageBackend`: StorageBackendType?, `storagePath`: kotlin.String?, `appId`: kotlin.Long?)
     
     suspend fun `connect`()
     
@@ -12782,7 +12782,7 @@ public interface MessagingClientInterface {
     
     fun `setPresenceStatus`(`status`: kotlin.String)
     
-    fun `setUpdateListener`(`listener`: SdkUpdateListener?)
+    suspend fun `setUpdateListener`(`listener`: SdkUpdateListener?)
     
     fun `toggleChannelForum`(`peer`: PeerId, `enabled`: kotlin.Boolean)
     
@@ -12991,40 +12991,70 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     
 
     
-    @Throws(SdkException::class)override fun `configureProtocolRuntime`(`userId`: kotlin.String, `accessToken`: kotlin.String, `serverUrl`: kotlin.String?)
-        = 
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_configure_protocol_runtime(
-        it, FfiConverterString.lower(`userId`),FfiConverterString.lower(`accessToken`),FfiConverterOptionalString.lower(`serverUrl`),_status)
-}
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `configureProtocolRuntime`(`userId`: kotlin.String, `accessToken`: kotlin.String, `serverUrl`: kotlin.String?) {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_configure_protocol_runtime(
+                thisPtr,
+                FfiConverterString.lower(`userId`),FfiConverterString.lower(`accessToken`),FfiConverterOptionalString.lower(`serverUrl`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_void(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_void(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_void(future) },
+        // lift function
+        { Unit },
+
+        // Error FFI converter
+        SdkException.ErrorHandler,
+    )
     }
-    
-    
 
     
-    @Throws(SdkException::class)override fun `configureProtocolRuntimeWithStorage`(`userId`: kotlin.String, `accessToken`: kotlin.String, `serverUrl`: kotlin.String?, `preferredStorageBackend`: StorageBackendType?, `storagePath`: kotlin.String?)
-        = 
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_configure_protocol_runtime_with_storage(
-        it, FfiConverterString.lower(`userId`),FfiConverterString.lower(`accessToken`),FfiConverterOptionalString.lower(`serverUrl`),FfiConverterOptionalTypeStorageBackendType.lower(`preferredStorageBackend`),FfiConverterOptionalString.lower(`storagePath`),_status)
-}
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `configureProtocolRuntimeWithStorage`(`userId`: kotlin.String, `accessToken`: kotlin.String, `serverUrl`: kotlin.String?, `preferredStorageBackend`: StorageBackendType?, `storagePath`: kotlin.String?) {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_configure_protocol_runtime_with_storage(
+                thisPtr,
+                FfiConverterString.lower(`userId`),FfiConverterString.lower(`accessToken`),FfiConverterOptionalString.lower(`serverUrl`),FfiConverterOptionalTypeStorageBackendType.lower(`preferredStorageBackend`),FfiConverterOptionalString.lower(`storagePath`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_void(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_void(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_void(future) },
+        // lift function
+        { Unit },
+
+        // Error FFI converter
+        SdkException.ErrorHandler,
+    )
     }
-    
-    
 
     
-    @Throws(SdkException::class)override fun `configureProtocolRuntimeWithStorageAndAppId`(`userId`: kotlin.String, `accessToken`: kotlin.String, `serverUrl`: kotlin.String?, `preferredStorageBackend`: StorageBackendType?, `storagePath`: kotlin.String?, `appId`: kotlin.Long?)
-        = 
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_configure_protocol_runtime_with_storage_and_app_id(
-        it, FfiConverterString.lower(`userId`),FfiConverterString.lower(`accessToken`),FfiConverterOptionalString.lower(`serverUrl`),FfiConverterOptionalTypeStorageBackendType.lower(`preferredStorageBackend`),FfiConverterOptionalString.lower(`storagePath`),FfiConverterOptionalLong.lower(`appId`),_status)
-}
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `configureProtocolRuntimeWithStorageAndAppId`(`userId`: kotlin.String, `accessToken`: kotlin.String, `serverUrl`: kotlin.String?, `preferredStorageBackend`: StorageBackendType?, `storagePath`: kotlin.String?, `appId`: kotlin.Long?) {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_configure_protocol_runtime_with_storage_and_app_id(
+                thisPtr,
+                FfiConverterString.lower(`userId`),FfiConverterString.lower(`accessToken`),FfiConverterOptionalString.lower(`serverUrl`),FfiConverterOptionalTypeStorageBackendType.lower(`preferredStorageBackend`),FfiConverterOptionalString.lower(`storagePath`),FfiConverterOptionalLong.lower(`appId`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_void(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_void(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_void(future) },
+        // lift function
+        { Unit },
+
+        // Error FFI converter
+        SdkException.ErrorHandler,
+    )
     }
-    
-    
 
     
     @Throws(SdkException::class)
@@ -15187,16 +15217,26 @@ open class MessagingClient: Disposable, AutoCloseable, MessagingClientInterface 
     
 
     
-    @Throws(SdkException::class)override fun `setUpdateListener`(`listener`: SdkUpdateListener?)
-        = 
-    callWithPointer {
-    uniffiRustCallWithError(SdkException) { _status ->
-    UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_set_update_listener(
-        it, FfiConverterOptionalTypeSdkUpdateListener.lower(`listener`),_status)
-}
+    @Throws(SdkException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `setUpdateListener`(`listener`: SdkUpdateListener?) {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_mp_sdk_ffi_fn_method_messagingclient_set_update_listener(
+                thisPtr,
+                FfiConverterOptionalTypeSdkUpdateListener.lower(`listener`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_poll_void(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_complete_void(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_mp_sdk_ffi_rust_future_free_void(future) },
+        // lift function
+        { Unit },
+
+        // Error FFI converter
+        SdkException.ErrorHandler,
+    )
     }
-    
-    
 
     
     @Throws(SdkException::class)override fun `toggleChannelForum`(`peer`: PeerId, `enabled`: kotlin.Boolean)

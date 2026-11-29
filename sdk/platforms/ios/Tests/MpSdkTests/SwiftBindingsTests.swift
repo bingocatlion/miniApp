@@ -87,7 +87,7 @@ final class SwiftBindingsTests: XCTestCase {
     func testMessagingStorageRuntimeApiSurfaceIsReachable() {
         let constructor: (String, AuthManager, StorageBackendType?, String?) async throws -> MessagingClient =
             MessagingClient.newWithStorageConfig
-        let configure: (MessagingClient) -> (String, String, String?, StorageBackendType?, String?) throws -> Void =
+        let configure: (MessagingClient) -> (String, String, String?, StorageBackendType?, String?) async throws -> Void =
             MessagingClient.configureProtocolRuntimeWithStorage
         let backendName: (MessagingClient) -> () async -> String =
             MessagingClient.getUpdatesStorageBackendName

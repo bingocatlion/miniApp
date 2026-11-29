@@ -5427,11 +5427,11 @@ public protocol MessagingClientProtocol : AnyObject {
     
     func clearRecentStickers(attached: Bool) throws  -> Bool
     
-    func configureProtocolRuntime(userId: String, accessToken: String, serverUrl: String?) throws 
+    func configureProtocolRuntime(userId: String, accessToken: String, serverUrl: String?) async throws
     
-    func configureProtocolRuntimeWithStorage(userId: String, accessToken: String, serverUrl: String?, preferredStorageBackend: StorageBackendType?, storagePath: String?) throws 
+    func configureProtocolRuntimeWithStorage(userId: String, accessToken: String, serverUrl: String?, preferredStorageBackend: StorageBackendType?, storagePath: String?) async throws
     
-    func configureProtocolRuntimeWithStorageAndAppId(userId: String, accessToken: String, serverUrl: String?, preferredStorageBackend: StorageBackendType?, storagePath: String?, appId: Int64?) throws 
+    func configureProtocolRuntimeWithStorageAndAppId(userId: String, accessToken: String, serverUrl: String?, preferredStorageBackend: StorageBackendType?, storagePath: String?, appId: Int64?) async throws
     
     func connect() async throws
     
@@ -5755,7 +5755,7 @@ public protocol MessagingClientProtocol : AnyObject {
     
     func setPresenceStatus(status: String) throws 
     
-    func setUpdateListener(listener: SdkUpdateListener?) throws 
+    func setUpdateListener(listener: SdkUpdateListener?) async throws
     
     func toggleChannelForum(peer: PeerId, enabled: Bool) throws 
     
@@ -5920,36 +5920,55 @@ open func clearRecentStickers(attached: Bool)throws  -> Bool {
 })
 }
     
-open func configureProtocolRuntime(userId: String, accessToken: String, serverUrl: String?)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_messagingclient_configure_protocol_runtime(self.uniffiClonePointer(),
-        FfiConverterString.lower(userId),
-        FfiConverterString.lower(accessToken),
-        FfiConverterOptionString.lower(serverUrl),$0
-    )
-}
-}
-    
-open func configureProtocolRuntimeWithStorage(userId: String, accessToken: String, serverUrl: String?, preferredStorageBackend: StorageBackendType?, storagePath: String?)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_messagingclient_configure_protocol_runtime_with_storage(self.uniffiClonePointer(),
-        FfiConverterString.lower(userId),
-        FfiConverterString.lower(accessToken),
-        FfiConverterOptionString.lower(serverUrl),
-        FfiConverterOptionTypeStorageBackendType.lower(preferredStorageBackend),
-        FfiConverterOptionString.lower(storagePath),$0
-    )
-}
+open func configureProtocolRuntime(userId: String, accessToken: String, serverUrl: String?)async throws  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_messagingclient_configure_protocol_runtime(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(userId),FfiConverterString.lower(accessToken),FfiConverterOptionString.lower(serverUrl)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
-open func configureProtocolRuntimeWithStorageAndAppId(userId: String, accessToken: String, serverUrl: String?, preferredStorageBackend: StorageBackendType?, storagePath: String?, appId: Int64?)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_messagingclient_configure_protocol_runtime_with_storage_and_app_id(self.uniffiClonePointer(),
-        FfiConverterString.lower(userId),
-        FfiConverterString.lower(accessToken),
-        FfiConverterOptionString.lower(serverUrl),
-        FfiConverterOptionTypeStorageBackendType.lower(preferredStorageBackend),
-        FfiConverterOptionString.lower(storagePath),
-        FfiConverterOptionInt64.lower(appId),$0
-    )
+open func configureProtocolRuntimeWithStorage(userId: String, accessToken: String, serverUrl: String?, preferredStorageBackend: StorageBackendType?, storagePath: String?)async throws  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_messagingclient_configure_protocol_runtime_with_storage(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(userId),FfiConverterString.lower(accessToken),FfiConverterOptionString.lower(serverUrl),FfiConverterOptionTypeStorageBackendType.lower(preferredStorageBackend),FfiConverterOptionString.lower(storagePath)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
+    
+open func configureProtocolRuntimeWithStorageAndAppId(userId: String, accessToken: String, serverUrl: String?, preferredStorageBackend: StorageBackendType?, storagePath: String?, appId: Int64?)async throws  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_messagingclient_configure_protocol_runtime_with_storage_and_app_id(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(userId),FfiConverterString.lower(accessToken),FfiConverterOptionString.lower(serverUrl),FfiConverterOptionTypeStorageBackendType.lower(preferredStorageBackend),FfiConverterOptionString.lower(storagePath),FfiConverterOptionInt64.lower(appId)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
 open func connect()async throws  {
@@ -7454,11 +7473,21 @@ open func setPresenceStatus(status: String)throws  {try rustCallWithError(FfiCon
 }
 }
     
-open func setUpdateListener(listener: SdkUpdateListener?)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_messagingclient_set_update_listener(self.uniffiClonePointer(),
-        FfiConverterOptionTypeSdkUpdateListener.lower(listener),$0
-    )
-}
+open func setUpdateListener(listener: SdkUpdateListener?)async throws  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_messagingclient_set_update_listener(
+                    self.uniffiClonePointer(),
+                    FfiConverterOptionTypeSdkUpdateListener.lower(listener)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
 open func toggleChannelForum(peer: PeerId, enabled: Bool)throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
@@ -15850,13 +15879,13 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_clear_recent_stickers() != 62834) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_configure_protocol_runtime() != 59177) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_configure_protocol_runtime() != 29724) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_configure_protocol_runtime_with_storage() != 24532) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_configure_protocol_runtime_with_storage() != 7918) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_configure_protocol_runtime_with_storage_and_app_id() != 7563) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_configure_protocol_runtime_with_storage_and_app_id() != 4526) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_connect() != 23640) {
@@ -16342,7 +16371,7 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_set_presence_status() != 41600) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_set_update_listener() != 58946) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_set_update_listener() != 24778) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_toggle_channel_forum() != 21820) {

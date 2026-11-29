@@ -1481,14 +1481,14 @@ interface MessagingClient {
 
     // Configure protocol runtime for raw protocol calls.
     // server_url accepts ws/wss/http/https (http(s) auto-converts to ws(s)).
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void configure_protocol_runtime(
         string user_id,
         string access_token,
         string? server_url
     );
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void configure_protocol_runtime_with_storage(
         string user_id,
         string access_token,
@@ -1497,7 +1497,7 @@ interface MessagingClient {
         string? storage_path
     );
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void configure_protocol_runtime_with_storage_and_app_id(
         string user_id,
         string access_token,
@@ -1557,7 +1557,7 @@ interface MessagingClient {
         sequence<i64> peer_user_ids
     );
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void set_update_listener(SdkUpdateListener? listener);
     
     [Async]

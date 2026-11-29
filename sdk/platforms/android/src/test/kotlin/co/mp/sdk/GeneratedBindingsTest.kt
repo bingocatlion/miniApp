@@ -38,7 +38,7 @@ class GeneratedBindingsTest {
             suspend (String, AuthManager, StorageBackendType?, String?) -> MessagingClient =
             MessagingClient.Companion::`newWithStorageConfig`
         val configure:
-            (MessagingClient, String, String, String?, StorageBackendType?, String?) -> Unit =
+            suspend (MessagingClient, String, String, String?, StorageBackendType?, String?) -> Unit =
             MessagingClient::`configureProtocolRuntimeWithStorage`
         val backendName: suspend (MessagingClient) -> String =
             MessagingClient::`getUpdatesStorageBackendName`
