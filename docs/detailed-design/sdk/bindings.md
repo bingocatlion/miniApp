@@ -83,6 +83,28 @@ let im = try await appSession.im()
 
 监听器运行在 SDK 回调工作线程。更新界面时，Swift 宿主切到 `MainActor`，Kotlin 宿主切到 `Dispatchers.Main`。订阅缓冲最近 64 条通知。接收速度落后时，`onHistoryRequired` 提供跳过的事件数，宿主通过历史页重新同步。取消、释放订阅或关闭应用票据会停止后续调度。已经开始的回调可以执行完毕。
 
+#### Swift 私聊实库合同
+
+在 macOS 上使用同一次 `host,im` 构建输出的 `OUT_DIR/api.udl` 与静态库。以下命令中的 `SDK_BUILD_OUT` 指向该 `OUT_DIR`，`SDK_STATIC_LIB` 指向静态库。测试使用 `TEST_DATABASE_URL` 指定的 PostgreSQL 测试实例。
+
+```sh
+probe_dir="$(mktemp -d)"
+CARGO_NET_OFFLINE=true target/debug/uniffi-bindgen generate "$SDK_BUILD_OUT/api.udl" \
+  --config "$PWD/sdk/bindings-ffi/uniffi.toml" --language swift --out-dir "$probe_dir"
+swiftc -parse-as-library -module-name MpSdk -I "$probe_dir" \
+  -Xcc "-fmodule-map-file=$probe_dir/MpSdkFFI.modulemap" \
+  "$probe_dir/MpSdk.swift" sdk/bindings-ffi/tests/im_platform_probe.swift \
+  "$SDK_STATIC_LIB" -framework Security -framework SystemConfiguration \
+  -framework CoreFoundation -lresolv -liconv -Xlinker -dead_strip \
+  -o "$probe_dir/ImPlatformProbe"
+MP_TEST_F6_IM_SWIFT="$probe_dir/ImPlatformProbe" \
+  cargo test --locked -p mp-server --features im \
+  --test im_platform_device_id_postgres_test \
+  -- --exact should_reconnect_bound_swift_im_over_wss --include-ignored --nocapture
+```
+
+合同启动两个独立的 Swift 进程。网关先验证在线双向私聊，再切断一端的 TCP 连接。SDK 报告离线后，对端提交五条消息。恢复连接后，原订阅按序收到消息，历史页返回相同位置。成功回执为 `BOUND_SWIFT_IM_PASS`。
+
 原生 `p2p` feature 启用平台宿主 `AppSession.p2p()`。绑定导出在线发现、`onPeer` 订阅和带显式确认的邮箱同步。额外启用 `p2p-iroh` 时，`listen`、`connect`、`send` 和 `receive` 使用设备证书认证的 Iroh 传输。`send` 接收宿主提供的密文字节并返回 `sent` 或 `queued`。
 
 ```swift

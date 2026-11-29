@@ -260,6 +260,7 @@
   - Rust `MPUpdate.watch` 和 `bridge_subscribe` 已从同一真实断链夹具收到在线、断线、追平和结束事件。平台绑定与预发验收继续跟踪。
   - 原生绑定可分页读取 PLAIN 历史。实际断链后仍能读取已覆盖的 SQLite 范围。恢复后核对五条顺序消息与 PTS 增量，退出使活跃和暂停句柄同时失效。F5 预发仍待验收。 [历史读取合同](../../../docs/bugfix/BugFix-20261129-native-im-history.md)
   - 原生 `AppSession.subscribeImMessages` 跨同一票据重连。双宿主在本地 Auth、PG17 与 WSS 核对在线通知和五条离线消息的顺序回调，取消或退出会结束订阅。 [原生订阅合同](../../../docs/bugfix/BugFix-20261129-native-im-message-subscription.md)
+  - 两个生成绑定的 Swift 进程通过本地实库合同。网关切断收件端 TCP，Swift 经 `MPUpdate.watch` 观察离线。原订阅在重连后按序收到五条私聊，历史页的位置一致。 [Swift 合同](../../../docs/detailed-design/sdk/bindings.md#swift-私聊实库合同)
 
 - [x] 9.6 `encryption=e2ee` 返回 9012；验证单测通过
   - Rust `AppSession::im_with_encryption` 对 `E2ee` 返回 9012。真实 WSS 合同覆盖首次连接前、已有 PLAIN 会话时的拒绝，以及显式 `Plain` 与原 `im()` 的同票据复用。发送阶段仍拒绝 sealed 批次。
@@ -316,6 +317,7 @@
   - Swift 与 Kotlin 生成异步 `AppSession.im()`。两个原生绑定实例经本地 Auth、PG17 和 WSS 获得会话，验证双向发送回执、断线入队、同绑定重开后的重放和幂等。 [原生宿主合同](../../../docs/bugfix/BugFix-20261129-native-bound-im-client.md)
   - Swift 与 Kotlin 的 `ImClient.history` 已接入。同一双宿主合同通过原生接口读取重连前的五条离线私聊，以及暂停连接后已覆盖的同一页。移动宿主演示与预发仍待联调。 [历史读取合同](../../../docs/bugfix/BugFix-20261129-native-im-history.md)
   - Swift 与 Kotlin 的原生消息订阅已生成并通过调用样例编译。双宿主合同以同一订阅读取在线以及重连补齐的消息。 [原生订阅合同](../../../docs/bugfix/BugFix-20261129-native-im-message-subscription.md)
+  - macOS 运行两个静态链接生成 SDK 的 Swift 宿主，分别签名换凭据后双向发送。真实 TCP 断链再重连，核对五条回调、五条历史和退出后拒绝旧读取。iOS、Android 真机与预发依旧按本项验收。 [Swift 合同](../../../docs/detailed-design/sdk/bindings.md#swift-私聊实库合同)
 - [ ] 12.2 推送端到端：三端 demo 登记推送 token，离线收到通知并点击后补齐消息；验证真机记录入库。依赖：f5 任务 8.2
 - [ ] 12.3 P2P 端到端：两台原生设备证书认证直连收发、离线走邮箱；验证联调记录入库。依赖：f5 任务 8.3
 - [ ] 12.4 G4 闸口：SDK 零 `block_on`、体积在预算内、IM / P2P 客户端端到端完成（F 退出标准第 8 条及第 7 条客户端部分）；验证 G4 检查表 f6 项全部勾选并附 CI 与联调证据链接。依赖：任务 3.8、11.1、11.3、12.1–12.3
