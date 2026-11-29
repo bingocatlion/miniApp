@@ -69,3 +69,11 @@ Future<Uint8List?> awaitNativeBytes(
     callback.close();
   }
 }
+
+/// Erases a temporary UTF-8 credential after the native bridge copies it.
+void freeNativeSecret(ffi.Pointer<Utf8> value) {
+  if (value == ffi.nullptr) return;
+  final length = value.length;
+  value.cast<ffi.Uint8>().asTypedList(length).fillRange(0, length, 0);
+  malloc.free(value);
+}

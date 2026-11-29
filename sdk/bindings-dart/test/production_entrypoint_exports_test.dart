@@ -446,11 +446,11 @@ void main() {
       expect(sdkClientSource, contains('triggerUpdatesSyncOnce'));
       expect(
         nativeBindingsSource,
-        contains('mp_sdk_ffi_client_sync_p2p_mailbox_once_json'),
+        contains('mp_sdk_ffi_client_sync_p2p_mailbox_once_json_async'),
       );
       expect(
         nativeBindingsSource,
-        contains('mp_sdk_ffi_client_trigger_updates_sync_once'),
+        contains('mp_sdk_ffi_client_trigger_updates_sync_once_async'),
       );
       expect(sdkClientSource, contains('recordP2pCallMediaCommandsJson'));
       expect(

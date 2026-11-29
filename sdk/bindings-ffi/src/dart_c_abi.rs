@@ -826,27 +826,23 @@ pub unsafe extern "C" fn mp_sdk_ffi_client_get_pending_requests_json_async(
     })
 }
 
+/// Pulls, persists and acknowledges one P2P mailbox batch on the SDK instance.
 #[cfg(feature = "p2p")]
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_client_sync_p2p_mailbox_once_json(
+pub unsafe extern "C" fn mp_sdk_ffi_client_sync_p2p_mailbox_once_json_async(
     client: *mut SdkClient,
     account_id: i64,
     device_id: i64,
     limit: i32,
     now_ms: u64,
-    result: *mut *mut c_char,
+    callback: Option<StringResultCallback>,
 ) -> i32 {
-    let client = match sdk_client_arc(client) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-
-    match futures::executor::block_on(
-        client.sync_p2p_mailbox_once(account_id, device_id, limit, now_ms),
-    ) {
-        Ok(summary) => write_c_string(p2p_mailbox_sync_summary_to_json(summary), result),
-        Err(error) => map_error(error),
-    }
+    start_sdk_action(client, callback, |client| async move {
+        let summary = client
+            .sync_p2p_mailbox_once(account_id, device_id, limit, now_ms)
+            .await?;
+        Ok(Some(p2p_mailbox_sync_summary_to_json(summary)))
+    })
 }
 
 #[cfg(feature = "p2p")]
@@ -870,48 +866,39 @@ pub unsafe extern "C" fn mp_sdk_ffi_record_p2p_call_media_commands_json(
     }
 }
 
+/// Starts one updates synchronization pass on the configured protocol runtime.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_client_trigger_updates_sync_once(
+pub unsafe extern "C" fn mp_sdk_ffi_client_trigger_updates_sync_once_async(
     client: *mut SdkClient,
+    callback: Option<StringResultCallback>,
 ) -> i32 {
-    let client = match sdk_client_arc(client) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-
-    futures::executor::block_on(client.trigger_updates_sync_once())
-        .map(|_| SDK_ERROR_NONE)
-        .unwrap_or_else(map_error)
+    start_sdk_action(client, callback, |client| async move {
+        client.trigger_updates_sync_once().await.map(|_| None)
+    })
 }
 
+/// Returns the native core metrics snapshot through the completion callback.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_client_get_e2ee_metrics_snapshot_json(
+pub unsafe extern "C" fn mp_sdk_ffi_client_get_e2ee_metrics_snapshot_json_async(
     client: *mut SdkClient,
-    result: *mut *mut c_char,
+    callback: Option<StringResultCallback>,
 ) -> i32 {
-    let client = match sdk_client_arc(client) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-
-    match futures::executor::block_on(client.get_e2ee_metrics_snapshot()) {
-        Ok(metrics) => {
-            let payload = serde_json::json!({
+    start_sdk_action(client, callback, |client| async move {
+        let metrics = client.get_e2ee_metrics_snapshot().await?;
+        Ok(Some(
+            serde_json::json!({
                 "e2ee_sync_batch_total": metrics.e2ee_sync_batch_total,
                 "e2ee_sync_rollback_total": metrics.e2ee_sync_rollback_total,
                 "decrypt_failure_total": metrics.decrypt_failure_total,
-            });
-            match serde_json::to_string(&payload) {
-                Ok(json) => write_c_string(json, result),
-                Err(_) => SDK_ERROR_UNKNOWN,
-            }
-        }
-        Err(error) => map_error(error),
-    }
+            })
+            .to_string(),
+        ))
+    })
 }
 
+/// Copies protocol configuration and rewires the native SDK transport on its executor.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_client_configure_protocol_runtime_with_storage_and_app_id(
+pub unsafe extern "C" fn mp_sdk_ffi_client_configure_protocol_runtime_with_storage_and_app_id_async(
     client: *mut SdkClient,
     user_id: *const c_char,
     access_token: *const c_char,
@@ -919,44 +906,36 @@ pub unsafe extern "C" fn mp_sdk_ffi_client_configure_protocol_runtime_with_stora
     preferred_storage_backend: i32,
     storage_path: *const c_char,
     app_id: i64,
+    callback: Option<StringResultCallback>,
 ) -> i32 {
-    let client = match sdk_client_arc(client) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-    let user_id = match cstr_to_string(user_id) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-    let access_token = match cstr_to_string(access_token) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-    let server_url = match cstr_to_optional_string(server_url) {
-        Ok(value) => value,
-        Err(code) => return code,
+    clear_last_error();
+    let (Ok(user_id), Ok(access_token), Ok(server_url), Ok(storage_path)) = (
+        cstr_to_string(user_id),
+        cstr_to_string(access_token),
+        cstr_to_optional_string(server_url),
+        cstr_to_optional_string(storage_path),
+    ) else {
+        return SDK_ERROR_INVALID_INPUT;
     };
     let backend = match storage_backend_from_i32(preferred_storage_backend) {
         Some(value) => Some(value),
         None if preferred_storage_backend == -1 => None,
         None => return SDK_ERROR_INVALID_INPUT,
     };
-    let storage_path = match cstr_to_optional_string(storage_path) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-    let app_id = if app_id > 0 { Some(app_id) } else { None };
-
-    futures::executor::block_on(client.configure_protocol_runtime_with_storage_and_app_id(
-        user_id,
-        access_token,
-        server_url,
-        backend,
-        storage_path,
-        app_id,
-    ))
-    .map(|_| SDK_ERROR_NONE)
-    .unwrap_or_else(map_error)
+    let app_id = (app_id > 0).then_some(app_id);
+    start_sdk_action(client, callback, |client| async move {
+        client
+            .configure_protocol_runtime_with_storage_and_app_id(
+                user_id,
+                access_token,
+                server_url,
+                backend,
+                storage_path,
+                app_id,
+            )
+            .await
+            .map(|_| None)
+    })
 }
 
 /// Starts retry processing and reports the number of requests submitted.
@@ -1006,23 +985,18 @@ pub unsafe extern "C" fn mp_sdk_ffi_client_clear_update_listener(client: *mut Sd
         .unwrap_or_else(map_error)
 }
 
+/// Drains the file runtime diagnostics through a JSON completion.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_client_drain_file_runtime_diagnostics_json(
+pub unsafe extern "C" fn mp_sdk_ffi_client_drain_file_runtime_diagnostics_json_async(
     client: *mut SdkClient,
-    result: *mut *mut c_char,
+    callback: Option<StringResultCallback>,
 ) -> i32 {
-    let client = match sdk_client_arc(client) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-
-    match futures::executor::block_on(client.drain_file_runtime_diagnostics()) {
-        Ok(diagnostics) => match file_runtime_diagnostics_to_json(diagnostics) {
-            Ok(json) => write_c_string(json, result),
-            Err(code) => code,
-        },
-        Err(error) => map_error(error),
-    }
+    start_sdk_action(client, callback, |client| async move {
+        let diagnostics = client.drain_file_runtime_diagnostics().await?;
+        file_runtime_diagnostics_to_json(diagnostics)
+            .map(Some)
+            .map_err(|_| SdkError::Unknown)
+    })
 }
 
 #[no_mangle]

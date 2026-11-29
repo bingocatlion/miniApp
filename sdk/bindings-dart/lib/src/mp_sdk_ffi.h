@@ -86,7 +86,12 @@ SdkError mp_sdk_ffi_record_p2p_call_media_commands_json(const char* input_json, 
 SdkError mp_sdk_ffi_client_retry_all_failed_requests_async(SdkClient* client, MpSdkStringResultCallback callback);
 SdkError mp_sdk_ffi_client_set_update_listener(SdkClient* client, void* context, void (*callback)(void* context, char* kind, char* payload_json));
 SdkError mp_sdk_ffi_client_clear_update_listener(SdkClient* client);
-SdkError mp_sdk_ffi_client_drain_file_runtime_diagnostics_json(SdkClient* client, char** result);
+SdkError mp_sdk_ffi_client_trigger_updates_sync_once_async(SdkClient* client, MpSdkStringResultCallback callback);
+SdkError mp_sdk_ffi_client_get_e2ee_metrics_snapshot_json_async(SdkClient* client, MpSdkStringResultCallback callback);
+SdkError mp_sdk_ffi_client_configure_protocol_runtime_with_storage_and_app_id_async(SdkClient* client, const char* user_id, const char* access_token, const char* server_url, int32_t backend, const char* storage_path, int64_t app_id, MpSdkStringResultCallback callback);
+SdkError mp_sdk_ffi_client_drain_file_runtime_diagnostics_json_async(SdkClient* client, MpSdkStringResultCallback callback);
+// Available when the native SDK is built with the p2p feature.
+SdkError mp_sdk_ffi_client_sync_p2p_mailbox_once_json_async(SdkClient* client, int64_t account_id, int64_t device_id, int32_t limit, uint64_t now_ms, MpSdkStringResultCallback callback);
 SdkError mp_sdk_ffi_client_e2ee_runtime_capabilities_json(SdkClient* client, char** result);
 SdkError mp_sdk_ffi_client_e2ee_init_private_runtime(SdkClient* client, int64_t user_id, const char* device_id, int32_t store_backend, const char* store_path, const char* storage_key_hex);
 SdkError mp_sdk_ffi_client_e2ee_attach_private_runtime_to_updates(SdkClient* client);

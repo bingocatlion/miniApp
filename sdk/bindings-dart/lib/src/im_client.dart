@@ -75,7 +75,7 @@ final class ImClient {
           callback,
         );
       } finally {
-        _clearNativeString(credentials);
+        freeNativeSecret(credentials);
         malloc.free(url);
       }
     });
@@ -129,8 +129,8 @@ final class ImClient {
         } finally {
           key.asTypedList(32).fillRange(0, 32, 0);
           calloc.free(key);
-          _clearNativeString(device);
-          _clearNativeString(access);
+          freeNativeSecret(device);
+          freeNativeSecret(access);
           malloc.free(app);
           malloc.free(origin);
         }
@@ -254,7 +254,7 @@ final class ImClient {
             callback,
           ));
     } finally {
-      _clearNativeString(value);
+      freeNativeSecret(value);
     }
   }
 
@@ -383,11 +383,3 @@ final class _PlatformSigner {
 /// Rejects values that would be silently truncated in a native byte buffer.
 bool _isByteList(List<int> value) =>
     value.every((byte) => 0 <= byte && byte <= 255);
-
-/// Releases a temporary native copy of a platform credential.
-void _clearNativeString(ffi.Pointer<Utf8> value) {
-  if (value == ffi.nullptr) return;
-  final length = value.length;
-  value.cast<ffi.Uint8>().asTypedList(length).fillRange(0, length, 0);
-  malloc.free(value);
-}

@@ -374,6 +374,7 @@ fn default_invoke_layer() -> i32 {
 }
 
 fn map_core_runtime_error(error: core::errors::SdkError) -> crate::error::SdkError {
+    crate::error::set_last_error_detail(error.to_string());
     match error.error_type() {
         "NetworkError" => crate::error::SdkError::NetworkError,
         "AuthenticationError" => crate::error::SdkError::AuthenticationError,

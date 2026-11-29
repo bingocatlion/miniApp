@@ -110,6 +110,19 @@ final draft = await product.kvGet('draft');
 final pending = await product.pendingUpdateRequests();
 ```
 
+Configure the protocol runtime before requesting a synchronization pass.
+Protocol configuration, synchronization and metrics all return futures.
+
+```dart
+await client.configureProtocolRuntimeWithStorage(
+  userId: userId,
+  accessToken: protocolCredential,
+  serverUrl: serverUrl,
+);
+await client.triggerUpdatesSyncOnce();
+final syncMetrics = await client.getE2eeMetricsSnapshot();
+```
+
 ### 3. Memory Management
 
 Automatic memory management with proper cleanup:

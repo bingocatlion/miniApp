@@ -86,7 +86,7 @@ class AuthManager {
             callback,
           );
         } finally {
-          _clearNativeString(tokenPtr);
+          freeNativeSecret(tokenPtr);
         }
       });
       _token = normalizedToken;
@@ -179,7 +179,7 @@ class AuthManager {
             );
           } finally {
             malloc.free(usernamePtr);
-            _clearNativeString(passwordPtr);
+            freeNativeSecret(passwordPtr);
           }
         });
       });
@@ -266,16 +266,6 @@ class AuthManager {
         'MP_SDK_FFI_LIB_PATH before using AuthManager.',
       );
     }
-  }
-
-  /// Erases the Dart-owned FFI copy after the native bridge copies its input.
-  static void _clearNativeString(ffi.Pointer<Utf8> value) {
-    value.cast<ffi.Uint8>().asTypedList(value.length).fillRange(
-          0,
-          value.length,
-          0,
-        );
-    malloc.free(value);
   }
 
   /// Rejects new operations and releases the handle after accepted work drains.

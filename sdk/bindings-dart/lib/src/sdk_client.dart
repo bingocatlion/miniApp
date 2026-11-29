@@ -404,116 +404,115 @@ class SdkClient {
   ///
   /// This is a diagnostic and recovery hook for app-level reconnect flows. The
   /// native core SDK persists returned messages and closes ordinary history holes.
-  void triggerUpdatesSyncOnce() {
-    _checkReady();
-    _checkError(
-      _bindingsInstance.mp_sdk_ffi_client_trigger_updates_sync_once(
-        nativePtr,
-      ),
-      'trigger updates sync once',
-    );
-  }
+  Future<void> triggerUpdatesSyncOnce() => _runSdkOperation(() async {
+        _checkInitialized();
+        await _nativeStringRequest(
+          _bindingsInstance.mp_sdk_ffi_client_trigger_updates_sync_once_async,
+          'trigger updates sync once',
+        );
+      });
 
   /// Drain diagnostic events emitted by file-transfer-only runtimes.
-  List<FileRuntimeDiagnostic> drainFileRuntimeDiagnostics() {
-    final jsonText = _readNativeString(
-      (resultPtr) => _bindingsInstance
-          .mp_sdk_ffi_client_drain_file_runtime_diagnostics_json(
-        nativePtr,
-        resultPtr,
-      ),
-      'drain file runtime diagnostics',
-    );
-    final decoded = jsonDecode(jsonText);
-    if (decoded is List<dynamic>) {
-      return decoded
-          .whereType<Map<String, dynamic>>()
-          .map(FileRuntimeDiagnostic.fromMap)
-          .toList(growable: false);
-    }
-    throw InternalError('Native file diagnostics payload is not a JSON array');
-  }
+  Future<List<FileRuntimeDiagnostic>> drainFileRuntimeDiagnostics() =>
+      _runSdkOperation(() async {
+        _checkInitialized();
+        final jsonText = await _nativeStringRequest(
+          _bindingsInstance
+              .mp_sdk_ffi_client_drain_file_runtime_diagnostics_json_async,
+          'drain file runtime diagnostics',
+        );
+        final decoded = jsonDecode(jsonText ?? '');
+        if (decoded is List<dynamic>) {
+          return decoded
+              .whereType<Map<String, dynamic>>()
+              .map(FileRuntimeDiagnostic.fromMap)
+              .toList(growable: false);
+        }
+        throw InternalError(
+            'Native file diagnostics payload is not a JSON array');
+      });
 
   /// Return SDK E2EE/QTS sync metrics from the native core runtime.
-  E2eeMetricsSnapshot getE2eeMetricsSnapshot() {
-    final jsonText = _readNativeString(
-      (resultPtr) => _bindingsInstance
-          .mp_sdk_ffi_client_get_e2ee_metrics_snapshot_json(
-        nativePtr,
-        resultPtr,
-      ),
-      'get SDK E2EE metrics snapshot',
-    );
-    final decoded = jsonDecode(jsonText);
-    if (decoded is Map<String, dynamic>) {
-      return E2eeMetricsSnapshot.fromJson(decoded);
-    }
-    return const E2eeMetricsSnapshot.zero();
-  }
+  Future<E2eeMetricsSnapshot> getE2eeMetricsSnapshot() =>
+      _runSdkOperation(() async {
+        _checkInitialized();
+        final jsonText = await _nativeStringRequest(
+          _bindingsInstance
+              .mp_sdk_ffi_client_get_e2ee_metrics_snapshot_json_async,
+          'get SDK E2EE metrics snapshot',
+        );
+        final decoded = jsonDecode(jsonText ?? '');
+        if (decoded is Map<String, dynamic>) {
+          return E2eeMetricsSnapshot.fromJson(decoded);
+        }
+        return const E2eeMetricsSnapshot.zero();
+      });
 
   /// Rewire the native SDK API runtime to a real protocol websocket transport.
   ///
   /// This App-facing hook is used by reconnect/recovery diagnostics before
   /// calling [triggerUpdatesSyncOnce]. It currently supports the smoke-test
   /// `AUTH_JSON:<json>` token format used by backend service process harnesses.
-  void configureProtocolRuntimeWithStorage({
+  Future<void> configureProtocolRuntimeWithStorage({
     required String userId,
     required String accessToken,
     String? serverUrl,
     StorageBackendType? preferredStorageBackend,
     String? storagePath,
     int? appId,
-  }) {
-    _checkReady();
-    final normalizedUserId = userId.trim();
-    final normalizedAccessToken = accessToken.trim();
-    if (normalizedUserId.isEmpty) {
-      throw InvalidInputError('userId must not be empty');
-    }
-    if (normalizedAccessToken.isEmpty) {
-      throw InvalidInputError('accessToken must not be empty');
-    }
-
-    final userIdPtr = normalizedUserId.toNativeUtf8();
-    final accessTokenPtr = normalizedAccessToken.toNativeUtf8();
-    final serverUrlPtr = serverUrl?.toNativeUtf8();
-    final storagePathPtr = storagePath?.toNativeUtf8();
-    try {
-      final backend =
-          preferredStorageBackend ?? _config.preferredStorageBackend;
-      _checkError(
-        _bindingsInstance
-            .mp_sdk_ffi_client_configure_protocol_runtime_with_storage_and_app_id(
-          nativePtr,
-          userIdPtr.cast(),
-          accessTokenPtr.cast(),
-          serverUrlPtr?.cast() ?? nullptr,
-          backend.ffiValue,
-          storagePathPtr?.cast() ?? nullptr,
-          appId ?? _config.appId,
-        ),
-        'configure SDK protocol runtime',
-      );
-    } finally {
-      malloc.free(userIdPtr);
-      malloc.free(accessTokenPtr);
-      if (serverUrlPtr != null) {
-        malloc.free(serverUrlPtr);
-      }
-      if (storagePathPtr != null) {
-        malloc.free(storagePathPtr);
-      }
-    }
-  }
+  }) =>
+      _runSdkOperation(() async {
+        _checkInitialized();
+        final normalizedUserId = userId.trim();
+        final normalizedAccessToken = accessToken.trim();
+        if (normalizedUserId.isEmpty) {
+          throw InvalidInputError('userId must not be empty');
+        }
+        if (normalizedAccessToken.isEmpty) {
+          throw InvalidInputError('accessToken must not be empty');
+        }
+        if ([normalizedUserId, normalizedAccessToken, serverUrl, storagePath]
+            .whereType<String>()
+            .any((value) => value.contains('\u0000'))) {
+          throw InvalidInputError(
+              'SDK protocol configuration contains a NUL character');
+        }
+        await _nativeStringRequest((client, callback) {
+          final userIdPtr = normalizedUserId.toNativeUtf8();
+          final accessTokenPtr = normalizedAccessToken.toNativeUtf8();
+          final serverUrlPtr = serverUrl?.toNativeUtf8();
+          final storagePathPtr = storagePath?.toNativeUtf8();
+          try {
+            final backend =
+                preferredStorageBackend ?? _config.preferredStorageBackend;
+            return _bindingsInstance
+                .mp_sdk_ffi_client_configure_protocol_runtime_with_storage_and_app_id_async(
+              client,
+              userIdPtr.cast(),
+              accessTokenPtr.cast(),
+              serverUrlPtr?.cast() ?? nullptr,
+              backend.ffiValue,
+              storagePathPtr?.cast() ?? nullptr,
+              appId ?? _config.appId,
+              callback,
+            );
+          } finally {
+            malloc.free(userIdPtr);
+            freeNativeSecret(accessTokenPtr);
+            if (serverUrlPtr != null) malloc.free(serverUrlPtr);
+            if (storagePathPtr != null) malloc.free(storagePathPtr);
+          }
+        }, 'configure SDK protocol runtime');
+      });
 
   /// Pull P2P mailbox envelopes, persist locally, then ack-delete server rows.
-  P2pMailboxSyncSummary syncP2pMailboxOnce({
+  Future<P2pMailboxSyncSummary> syncP2pMailboxOnce({
     required int accountId,
     required int deviceId,
     int limit = 100,
     required int nowMs,
-  }) {
-    final jsonText = syncP2pMailboxOnceJson(
+  }) async {
+    final jsonText = await syncP2pMailboxOnceJson(
       accountId: accountId,
       deviceId: deviceId,
       limit: limit,
@@ -527,25 +526,28 @@ class SdkClient {
   }
 
   /// Raw JSON summary for one P2P mailbox sync transaction.
-  String syncP2pMailboxOnceJson({
+  Future<String> syncP2pMailboxOnceJson({
     required int accountId,
     required int deviceId,
     int limit = 100,
     required int nowMs,
-  }) {
-    return _readNativeString(
-      (resultPtr) =>
-          _bindingsInstance.mp_sdk_ffi_client_sync_p2p_mailbox_once_json(
-        nativePtr,
-        accountId,
-        deviceId,
-        limit,
-        nowMs,
-        resultPtr,
-      ),
-      'sync P2P mailbox once',
-    );
-  }
+  }) =>
+      _runSdkOperation(() async {
+        _checkInitialized();
+        return await _nativeStringRequest(
+              (client, callback) => _bindingsInstance
+                  .mp_sdk_ffi_client_sync_p2p_mailbox_once_json_async(
+                client,
+                accountId,
+                deviceId,
+                limit,
+                nowMs,
+                callback,
+              ),
+              'sync P2P mailbox once',
+            ) ??
+            '';
+      });
 
   /// Broadcast stream for native SDK update events.
   Stream<SdkUpdateEvent> get updatesStream => _updatesController.stream;

@@ -412,6 +412,8 @@ F6 3.4 的认证操作通过 `mp_sdk_ffi_auth_manager_*_async` 提交到实例�
 
 应用 KV 和待处理请求也通过 SDK 实例的回调执行。`ProductSdkFacade` 的对应接口返回 Future；同一实例在关闭前按提交顺序完成已受理的读写。KV 回调将二进制结果交给 Dart 复制，随后释放原生内存。
 
+协议运行时配置、更新同步、E2EE 指标与文件运行时诊断采用同样的完成回调。先等待 `configureProtocolRuntimeWithStorage()` 再使用更新同步。P2P 邮箱同步由启用 `p2p` 的原生库提供。
+
 ## 8. PlatformMediaProcessor 原生实现
 
 接口不变（`probe_capabilities_json` / `process_video_upload_json` / `cancel_media_task`），请求 JSON 即 `MediaTaskRequest`（[搬: media/types.rs]）：`{op, input:{kind:"local_file", local_path}, output:{container, width, height, bitrate_kbps}, options:{quality}}`；返回 `{task_id, status, output_path, width, height, duration_ms, size}`。进度通过 SDK 传入的 `task_id` 用 `ProgressListener` 回报。

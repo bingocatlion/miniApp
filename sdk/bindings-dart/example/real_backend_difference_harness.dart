@@ -121,7 +121,7 @@ Future<void> main() async {
     );
     await client.initialize();
     try {
-      client.configureProtocolRuntimeWithStorage(
+      await client.configureProtocolRuntimeWithStorage(
         userId: receiverUserId.toString(),
         accessToken: 'AUTH_JSON:$receiverAuthJson',
         serverUrl: apiEndpoint,
@@ -136,16 +136,16 @@ Future<void> main() async {
       client.e2eeAttachPrivateRuntimeToUpdates();
       client.e2eeSetChatPeerMapping(chatId, peerUserId);
 
-      final before = client.getE2eeMetricsSnapshot();
+      final before = await client.getE2eeMetricsSnapshot();
       var syncFailed = false;
       var after = before;
       for (var attempt = 0; attempt < 5; attempt++) {
         try {
-          client.triggerUpdatesSyncOnce();
+          await client.triggerUpdatesSyncOnce();
         } catch (_) {
           syncFailed = true;
         }
-        after = client.getE2eeMetricsSnapshot();
+        after = await client.getE2eeMetricsSnapshot();
         if (after.e2eeSyncRollbackTotal > before.e2eeSyncRollbackTotal &&
             after.decryptFailureTotal > before.decryptFailureTotal) {
           break;
