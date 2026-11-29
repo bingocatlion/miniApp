@@ -53,6 +53,7 @@ jobs:
       - run: |
           if [ ! -f sdk/core/Cargo.toml ]; then echo NOT_YET_PRESENT sdk/core; cargo build -p mp-contract --example sdk_stub; exit 0; fi
           cargo test -p mp-sdk-core --features management
+          cargo test --locked -p mp-sdk-core --features animation
 
   sdk-wasm:
     runs-on: ubuntu-24.04

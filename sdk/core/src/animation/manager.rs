@@ -79,7 +79,7 @@ impl AnimationManager {
         self.assets
             .insert(prepared.source_hash.clone(), metadata.clone());
         self.touch_asset(&prepared.source_hash);
-        self.evict_parsed_assets();
+        self.evict_parsed_assets(Some(&prepared.source_hash));
         Ok((metadata, prepared))
     }
 
@@ -165,10 +165,13 @@ impl AnimationManager {
         Ok(player.snapshot())
     }
 
+    /// Releases a player and makes its asset available for eviction.
     pub fn release_player(&mut self, player_id: &str) -> SdkResult<()> {
-        self.players.remove(player_id).map(|_| ()).ok_or_else(|| {
+        self.players.remove(player_id).ok_or_else(|| {
             SdkError::invalid_input(format!("animation player not found: {player_id}"))
-        })
+        })?;
+        self.evict_parsed_assets(None);
+        Ok(())
     }
 
     /// Advance visible playing players and render frames for players whose frame changed.
@@ -269,20 +272,19 @@ impl AnimationManager {
         self.asset_lru.push(asset_id.to_string());
     }
 
-    fn evict_parsed_assets(&mut self) {
+    /// Evicts idle assets oldest first, keeping the current load available to create a player.
+    fn evict_parsed_assets(&mut self, keep_asset: Option<&str>) {
         while self.assets.len() > self.config.max_parsed_assets {
-            let Some(asset_id) = self.asset_lru.first().cloned() else {
+            let Some(index) = self.asset_lru.iter().position(|candidate| {
+                Some(candidate.as_str()) != keep_asset
+                    && self
+                        .players
+                        .values()
+                        .all(|player| player.asset_id != *candidate)
+            }) else {
                 break;
             };
-            self.asset_lru.remove(0);
-            if self
-                .players
-                .values()
-                .any(|player| player.asset_id == asset_id)
-            {
-                self.touch_asset(&asset_id);
-                break;
-            }
+            let asset_id = self.asset_lru.remove(index);
             self.assets.remove(&asset_id);
             let _ = self.backend.release_asset(&asset_id);
         }
@@ -346,5 +348,76 @@ mod tests {
         let second = manager.render_current_frame(&player.player_id).unwrap();
         assert_eq!(first, second);
         assert_eq!(manager.cache_stats().frame_cache_hits, 1);
+    }
+
+    #[test]
+    fn evicts_the_oldest_unused_asset_even_when_the_first_asset_is_playing() {
+        let mut manager = AnimationManager::new(
+            AnimationManagerConfig {
+                max_parsed_assets: 2,
+                ..AnimationManagerConfig::default()
+            },
+            Arc::new(MockAnimationRendererBackend),
+        );
+        let pinned = manager
+            .load_animation(AnimationSource::from_bytes(MINIMAL_LOTTIE))
+            .unwrap();
+        let player = manager
+            .create_player(
+                &pinned.asset_id,
+                AnimationPlayerOptions {
+                    autoplay: true,
+                    initially_visible: true,
+                    ..AnimationPlayerOptions::default()
+                },
+            )
+            .unwrap();
+        let unused = manager
+            .load_animation(AnimationSource::from_bytes(br#"{"w":16,"h":16}"#))
+            .unwrap();
+        let incoming = manager
+            .load_animation(AnimationSource::from_bytes(br#"{"w":24,"h":16}"#))
+            .unwrap();
+
+        assert_eq!(manager.cache_stats().parsed_assets, 2);
+        assert!(manager
+            .create_player(&unused.asset_id, AnimationPlayerOptions::default())
+            .is_err());
+        manager
+            .create_player(&incoming.asset_id, AnimationPlayerOptions::default())
+            .unwrap();
+        assert_eq!(
+            manager
+                .render_current_frame(&player.player_id)
+                .unwrap()
+                .asset_id,
+            pinned.asset_id
+        );
+    }
+
+    #[test]
+    fn releasing_a_player_evicts_its_asset_when_over_capacity() {
+        let mut manager = AnimationManager::new(
+            AnimationManagerConfig {
+                max_parsed_assets: 1,
+                ..AnimationManagerConfig::default()
+            },
+            Arc::new(MockAnimationRendererBackend),
+        );
+        let pinned = manager
+            .load_animation(AnimationSource::from_bytes(MINIMAL_LOTTIE))
+            .unwrap();
+        let player = manager
+            .create_player(&pinned.asset_id, AnimationPlayerOptions::default())
+            .unwrap();
+        let incoming = manager
+            .load_animation(AnimationSource::from_bytes(br#"{"w":16,"h":16}"#))
+            .unwrap();
+        assert_eq!(manager.cache_stats().parsed_assets, 2);
+
+        manager.release_player(&player.player_id).unwrap();
+        assert_eq!(manager.cache_stats().parsed_assets, 1);
+        assert!(manager.asset(&pinned.asset_id).is_err());
+        assert!(manager.asset(&incoming.asset_id).is_ok());
     }
 }

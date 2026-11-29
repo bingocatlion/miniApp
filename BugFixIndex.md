@@ -382,3 +382,4 @@
 | 2026-11-29 | BF-20261129-97 | Android 实库探针无法用桌面 Ed25519 提供器签名 | Android IM 测试 APK | 模拟器缺少桌面使用的 Ed25519 KeyFactory | Android 测试 APK 使用独立签名回调，双宿主复用同一套收发和重连断言 | [详情](docs/bugfix/BugFix-20261129-android-wire2-im-contract.md) |
 | 2026-11-29 | BF-20261129-98 | Android CI 缺少三 ABI AAR 验收 | SDK 发布流水线 | 旧作业只编译核心 Rust 库 | 打包并校验 AAR 的 ELF、JNI 导出、Kotlin 类和 Maven 版本 | [详情](docs/bugfix/BugFix-20261129-android-release-aar-gate.md) |
 | 2026-11-29 | BF-20261129-99 | 平台 OAuth 推送令牌缺少双库合同 | Wire2 与端点仓储 | 旧 Scylla 合同使用协议侧登录会话 | 在同一平台授权夹具验证端点换绑、重试与退出隔离 | [详情](docs/bugfix/BugFix-20261129-platform-push-lifecycle.md) |
+| 2026-11-29 | BF-20261129-100 | 动画推进丢帧与缓存超限 | SDK animation | 逐帧浮点减法累积误差，最旧资源被引用时停止清理 | 整段时间计算帧位置，按顺序清理空闲资源 | [详情](docs/bugfix/BugFix-20261129-animation-clock-and-cache.md) |

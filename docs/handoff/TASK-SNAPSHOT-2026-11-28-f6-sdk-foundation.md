@@ -1127,3 +1127,8 @@
 
 - WSS 合同使用 PostgreSQL 平台授权，分别接入 PostgreSQL 或 ScyllaDB 端点仓储。两名宿主经 `AppSession.im()` 验证登记、换绑、幂等、断线退出和设备隔离。
 - PostgreSQL 专项和默认合同组通过，默认组 23 项通过。Scylla feature 编译通过，Docker Engine 无响应，双库实测仍待执行。F6 为 38/73。 [验收记录](../bugfix/BugFix-20261129-platform-push-lifecycle.md)
+
+## 2026-11-29 · F6 8.1 与 8.2 动画门控和测试
+
+- 修正动画时钟推进和解析缓存回收。动画专项 14 项通过，SDK 套件 391 项通过，51 项沿用原有忽略配置。公开动画产物含播放器符号，`nm` 无 rlottie 命中。
+- Kotlin 绑定验证动画 feature 的开关。8.1 和 8.2 完成，F6 为 40/73。APNG 与媒体门面仍由 8.3 跟踪。 [验收记录](../bugfix/BugFix-20261129-animation-clock-and-cache.md)
