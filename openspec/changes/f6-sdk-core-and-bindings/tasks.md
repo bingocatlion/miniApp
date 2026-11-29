@@ -35,6 +35,7 @@
   - 进展（2026-11-02）：lib.rs `#[cfg(feature = "e2ee")] compile_error!`（“feature `e2ee` is reserved until MVP5 (D15)…”）；`animation-rlottie = ["animation"]` 为内部 feature，只门控上游已清空的 `animation/rlottie_backend.rs`，不进 UDL。`cargo check -p mp-sdk-core --features e2ee` 以预留说明失败。
 - [ ] 2.9 迁移并修订 `sdk/scripts/verify-feature-matrix.sh`，覆盖 `sdk-fork-plan.md` §5 全部组合与反向断言；验证脚本退出码 0
   - 进展（2026-11-02）：脚本已重写（新 crate 名 / feature；REQUIRED 编译行、`management-*` native 与 `e2ee` 的必败行、非 im 的 `cargo tree -i mp-im-protocol` 反向断言（host / android / ios / ohos / wasm）与 im 对照、SC-04 `-e features` 无 management；缺目标或 NDK / iphoneos SDK / OHOS NDK 时 SKIP）。本机结果：31 passed、0 failed、5 skipped（core 与 ffi 的 android / ios、core ohos：无 NDK / Xcode）、4 pending（`mp-sdk-wasm` 的 console-* 与非 im 的 ffi，归第 7 组），退出码 0。fork-plan §5 wasm host 行含 `client-storage-indexeddb`，按 §1 它隐含 `im`，所以脚本另加非 im 的 `host-non-im` 行（`indexeddb` 代替）；host 行定义待定。移动端行与 pending 行需 CI 补齐后勾选。
+  - 进展（2026-11-29）：原生 FFI 无 IM 的编译与 `mp-im-protocol` 依赖树反向断言均通过。本条继续跟踪移动端与 console 构建矩阵。
 - [ ] 2.10 G2 闸口（第 6 周）：`aarch64-linux-android`、`aarch64-apple-ios`、`wasm32-unknown-unknown`（host 与 console-dev/tenant/ops）、主机四目标矩阵在 CI 全绿；验证 G2 检查表 f6 项勾选并附 CI 链接
 
 ## 3. 每实例 runtime 与纯异步（第 3–8 周，C1）
@@ -196,6 +197,7 @@
 
 - [ ] 7.1 `udl_filter` 改为通用 `@feature(<name>)`，可过滤 `im`、`im-group`、`p2p`、`animation`、`e2ee`，保留不成对拒绝，并为每个名生成 `real_udl_without_<f>_has_no_<f>_api`；验证 BD-01 全部用例通过且全组合 UDL 不含 `management`
 - [ ] 7.2 按 `bindings.md` §2.1 重写 `api.udl`（`MpConfig`、`MpSdkBuilder`、`MpSdk`、`AppSession`、`AuthClient`、`StoreClient`、`Subscription`、各 `[Trait, WithForeign]` 端口），IM 段移入 `api_im.udl`，保留 `PlatformMediaProcessor` 签名；验证生成成功且不含 `SdkClient`、`create_client`
+  - 进展（2026-11-29）：原生无 IM 构建可独立生成 Swift 与 Kotlin 并启动、停止宿主。生成产物排除 `SdkClient`、`createClient`、`ImClient` 和 Wire2 配置，保留媒体端口。强类型应用门面、独立 IM UDL 和启用 IM 时的旧接口迁移仍由本项跟踪。 [构建与验收记录](../../../docs/bugfix/BugFix-20261129-sdk-native-host-without-im.md)
 - [ ] 7.3 Kotlin 绑定生成与 `co.mp:mp-sdk` 打包（三个 ABI、`KeystoreSecureStorage` 骨架）；验证 `./gradlew :mp-sdk:test` 通过且 `build`、`bindApp` 为 `suspend`
   - 决定（2026-11-02）：本机只构建 arm64-v8a；armeabi-v7a 与 x86_64 进入任务 7.9 的发布流水线。
   - 进展（2026-11-02）：arm64-v8a `.so` 由 cargo ndk 构建（`android,im,animation`）；Kotlin 绑定从过滤后的 UDL 生成（`co.mp.sdk`）；`./gradlew assembleRelease` 产出 `mp-sdk-android-release.aar`，`testReleaseUnitTest` 53 个用例 52 通过、1 个忽略（`demos/demos_video.mov` 夹具缺失，上游同样缺失）。未完成：armeabi-v7a / x86_64 两个 ABI、`KeystoreSecureStorage` 骨架、`build` / `bindApp` 为 `suspend`（依赖第 4 组 MpSdk 门面）。

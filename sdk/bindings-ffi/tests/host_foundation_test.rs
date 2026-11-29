@@ -29,6 +29,7 @@ async fn should_initialize_and_close_the_native_host_without_network() {
         platform: "ios".into(),
         device_public_key: vec![2; 32],
         virtual_file_prefix: None,
+        #[cfg(feature = "im")]
         im: None,
     };
     let builder = MpSdkBuilder::new(config.clone(), Arc::new(NoNetworkSigner)).unwrap();
@@ -97,6 +98,26 @@ fn should_generate_native_host_bindings_offline_from_filtered_udl() {
             "Kotlin missing {entry}"
         );
     }
+    for (swift_entry, kotlin_entry) in [
+        ("class SdkClient", "class SdkClient"),
+        ("func createClient(", "fun createClient("),
+        ("class ImClient", "class ImClient"),
+        ("struct MpWire2Config", "class MpWire2Config"),
+        ("func registerPushToken(", "fun registerPushToken("),
+    ] {
+        assert_eq!(
+            swift.contains(swift_entry),
+            cfg!(feature = "im"),
+            "{swift_entry}"
+        );
+        assert_eq!(
+            kotlin.contains(kotlin_entry),
+            cfg!(feature = "im"),
+            "{kotlin_entry}"
+        );
+    }
+    assert!(swift.contains("protocol PlatformMediaProcessor"));
+    assert!(kotlin.contains("interface PlatformMediaProcessor"));
     for entry in [
         "class P2pClient",
         "class P2pPeerSubscription",

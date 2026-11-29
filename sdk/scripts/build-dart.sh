@@ -321,11 +321,11 @@ build_target() {
             fi
             
             # Use cargo-ndk for Android builds
-            cargo ndk --target "$target" --platform 21 build --release --no-default-features --features "$(feature_list android)"
+            cargo ndk --target "$target" --platform 21 build --release --no-default-features --features "$(feature_list android,im)"
             ;;
         *apple-ios*)
             # iOS builds - disable OpenSSL, use native TLS
-            cargo build $build_args --no-default-features --features "$(feature_list bundled-sqlite,rustls-tls)"
+            cargo build $build_args --no-default-features --features "$(feature_list bundled-sqlite,rustls-tls,im)"
             ;;
         *windows*)
             # Windows builds

@@ -192,6 +192,28 @@ mod tests {
         }
     }
 
+    /// Checks the native host surface when the integrated IM client is disabled.
+    #[test]
+    fn real_udl_with_host_without_im_excludes_integrated_client() {
+        let filtered = filter_udl(include_str!("api.udl"), &set(&["host"])).unwrap();
+        for api in [
+            "interface SdkClient",
+            "create_client(",
+            "dictionary SdkConfig",
+            "interface SdkUpdateListener",
+            "register_push_token(",
+        ] {
+            assert!(!filtered.contains(api), "host-only bindings expose {api}");
+        }
+        for api in [
+            "interface MpSdkBuilder",
+            "interface AppSession",
+            "interface PlatformMediaProcessor",
+        ] {
+            assert!(filtered.contains(api), "host-only bindings omit {api}");
+        }
+    }
+
     #[test]
     fn real_udl_without_im_or_animation_drops_messaging_and_animation() {
         let filtered = filter_udl(include_str!("api.udl"), &set(&[])).expect("markers");

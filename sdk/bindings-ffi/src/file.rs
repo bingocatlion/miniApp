@@ -4,10 +4,11 @@
 
 use crate::auth::AuthManager;
 use crate::error::{convert_result, FfiResult};
+#[cfg(feature = "im")]
+use crate::helpers::FileRuntimeDiagnostic;
 use crate::helpers::{
-    FileInfo, FileOperation, FileOperationStatus, FileRuntimeDiagnostic, FileSendRecord,
-    FileTransferKind, FileTransferStatus, FileTransferTask, MediaTask, MediaTaskStatus,
-    NetworkStats, StorageStats,
+    FileInfo, FileOperation, FileOperationStatus, FileSendRecord, FileTransferKind,
+    FileTransferStatus, FileTransferTask, MediaTask, MediaTaskStatus, NetworkStats, StorageStats,
 };
 use crate::runtime::InstanceRuntime;
 use mp_sdk_core::file::{
@@ -530,6 +531,7 @@ impl FileClient {
     }
 
     /// Drain diagnostic events captured by the dedicated file-transfer runtime.
+    #[cfg(feature = "im")]
     pub fn drain_file_runtime_diagnostics(&self) -> FfiResult<Vec<FileRuntimeDiagnostic>> {
         Ok(self
             .inner
@@ -997,6 +999,7 @@ impl FileManager {
     }
 
     /// Drain diagnostic events captured by the dedicated file-transfer runtime.
+    #[cfg(feature = "im")]
     pub fn drain_file_runtime_diagnostics(&self) -> FfiResult<Vec<FileRuntimeDiagnostic>> {
         Ok(self
             .inner
@@ -2791,15 +2794,21 @@ mod tests {
             Err(crate::error::SdkError::NotFound)
         ));
     }
+    #[cfg(feature = "im")]
     use async_trait::async_trait;
+    #[cfg(feature = "im")]
     use im_protocol::protocol::{
         ApiInvokeModeValue, ApiMethodId, ApiRequest, FileDownloadRequest, FileDownloadResponse,
         FileGetFsConfigResponse, FileIdFormatValue, FileStorageModeValue, FileUploadRequest,
         FileUploadResponse,
     };
+    #[cfg(feature = "im")]
     use mp_sdk_core::errors::SdkError as CoreRuntimeError;
+    #[cfg(feature = "im")]
     use mp_sdk_core::group_channel_session::SessionRpcTransport;
+    #[cfg(feature = "im")]
     use prost::Message;
+    #[cfg(feature = "im")]
     use std::path::Path;
     use std::sync::Mutex as StdMutex;
 
@@ -3043,6 +3052,7 @@ mod tests {
     }
 
     /// A foreign async caller can initialize file handles before transferring data.
+    #[cfg(feature = "im")]
     #[tokio::test]
     async fn ffi_file_runtime_diagnostics_empty_without_file_runtime() {
         let auth = Arc::new(
@@ -3066,11 +3076,13 @@ mod tests {
             .is_empty());
     }
 
+    #[cfg(feature = "im")]
     struct RecordingFileRpcTransport {
         requests: StdMutex<Vec<ApiRequest>>,
         file_id: String,
     }
 
+    #[cfg(feature = "im")]
     impl RecordingFileRpcTransport {
         fn new() -> Self {
             Self {
@@ -3084,6 +3096,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "im")]
     #[async_trait(?Send)]
     impl SessionRpcTransport for RecordingFileRpcTransport {
         async fn call(
@@ -3161,6 +3174,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "im")]
     fn start_auth_mock_server() -> String {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind auth mock");
         let addr = listener.local_addr().expect("auth mock addr");
@@ -3182,6 +3196,7 @@ mod tests {
     }
 
     /// Authenticates and creates a client with the recording file RPC transport.
+    #[cfg(feature = "im")]
     async fn file_rpc_fixture() -> (FileClient, Arc<RecordingFileRpcTransport>) {
         let endpoint = "http://127.0.0.1:1".to_owned();
         let auth = Arc::new(AuthManager::new(start_auth_mock_server()).unwrap());
@@ -3237,6 +3252,7 @@ mod tests {
     }
 
     /// A foreign task can download to disk, reuse cache and batch requests.
+    #[cfg(feature = "im")]
     #[tokio::test]
     async fn should_download_via_file_manager_from_a_foreign_executor() {
         let (client, transport) = file_rpc_fixture().await;
@@ -3309,6 +3325,7 @@ mod tests {
     }
 
     /// A foreign task can upload files and retain compatibility metadata.
+    #[cfg(feature = "im")]
     #[tokio::test]
     async fn should_upload_via_file_manager_from_a_foreign_executor() {
         let (client, transport) = file_rpc_fixture().await;
@@ -3384,6 +3401,7 @@ mod tests {
     }
 
     /// A foreign task can inspect and clean an isolated on-disk cache.
+    #[cfg(feature = "im")]
     #[tokio::test]
     async fn should_manage_file_cache_from_a_foreign_executor() {
         let (client, _) = file_rpc_fixture().await;
@@ -3571,6 +3589,7 @@ mod tests {
     }
 
     /// A foreign async caller can upload and download through the file RPC executor.
+    #[cfg(feature = "im")]
     #[tokio::test]
     async fn should_transfer_files_via_rpc_from_a_foreign_executor() {
         let (files, transport) = file_rpc_fixture().await;
@@ -3617,6 +3636,7 @@ mod tests {
     }
 
     /// An async host can upload a filesystem path and reuse its cached handle.
+    #[cfg(feature = "im")]
     #[tokio::test]
     async fn should_upload_paths_and_cached_files_from_a_foreign_executor() {
         let (client, transport) = file_rpc_fixture().await;
@@ -3652,6 +3672,7 @@ mod tests {
     }
 
     /// A foreign async host can upload bytes and open the cached server file.
+    #[cfg(feature = "im")]
     #[tokio::test]
     async fn should_upload_bytes_and_resolve_usable_file_from_a_foreign_executor() {
         let (client, _) = file_rpc_fixture().await;
@@ -3686,6 +3707,7 @@ mod tests {
     }
 
     /// Media resources and video validation are safe on a foreign async host.
+    #[cfg(feature = "im")]
     #[tokio::test]
     async fn should_resolve_media_and_validate_video_from_a_foreign_executor() {
         let (client, _) = file_rpc_fixture().await;
@@ -3734,6 +3756,7 @@ mod tests {
     }
 
     /// Completing locally staged chunks sends them in order and verifies the result asynchronously.
+    #[cfg(feature = "im")]
     #[tokio::test]
     async fn should_complete_chunks_and_check_integrity_from_a_foreign_executor() {
         let (files, transport) = file_rpc_fixture().await;
@@ -3774,6 +3797,7 @@ mod tests {
     }
 
     /// Checks that the async file binding uses Wire2 file RPC without updates.
+    #[cfg(feature = "im")]
     #[tokio::test]
     async fn ffi_file_upload_routes_through_core_file_rpc_without_updates_request() {
         let (file_client, transport) = file_rpc_fixture().await;

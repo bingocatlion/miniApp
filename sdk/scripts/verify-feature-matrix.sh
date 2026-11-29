@@ -117,10 +117,10 @@ check_fails() {
     fi
 }
 
-# no_im_protocol NAME TARGET|host -- cargo-tree-args...   (reverse assertion)
+# no_im_protocol NAME TARGET|host PACKAGE -- cargo-tree-args...   (reverse assertion)
 no_im_protocol() {
-    local name="$1" target="$2"
-    shift 3
+    local name="$1" target="$2" package="$3"
+    shift 4
     selected "$name" || return 0
     if ! target_installed "$target"; then
         record_skip "$name" "rustup target $target not installed"
@@ -128,9 +128,9 @@ no_im_protocol() {
     fi
     local target_args=()
     [[ "$target" != "host" ]] && target_args=(--target "$target")
-    log "RUN     $name: cargo tree -p mp-sdk-core ${target_args[*]:-} $* -i mp-im-protocol"
+    log "RUN     $name: cargo tree -p $package ${target_args[*]:-} $* -i mp-im-protocol"
     local out status
-    out="$(cargo tree -q -p mp-sdk-core ${target_args[@]+"${target_args[@]}"} "$@" -i mp-im-protocol 2>&1)"
+    out="$(cargo tree -q -p "$package" ${target_args[@]+"${target_args[@]}"} "$@" -i mp-im-protocol 2>&1)"
     status=$?
     if grep -q 'did not match any packages' <<<"$out" || [[ $status -eq 0 && -z "$out" ]]; then
         record_pass "$name"
@@ -186,13 +186,13 @@ check_fails "core/host/management-dev-must-fail" "management-* features are wasm
 check_fails "core/host/e2ee-must-fail" "feature \`e2ee\` is reserved until MVP5 (D15)" host -- -p mp-sdk-core --features e2ee
 
 # ---- reverse assertions: non-IM builds do not link mp-im-protocol ----------------------------
-no_im_protocol "tree/host/default" host --
-no_im_protocol "tree/host/non-im" host -- --no-default-features --features "$NON_IM_CORE"
-no_im_protocol "tree/android/non-im" aarch64-linux-android -- --no-default-features --features "$NON_IM_CORE"
-no_im_protocol "tree/ios/non-im" aarch64-apple-ios -- --no-default-features --features "$NON_IM_CORE"
-no_im_protocol "tree/ohos/non-im" aarch64-unknown-linux-ohos -- --no-default-features --features "$NON_IM_CORE"
-no_im_protocol "tree/wasm/non-im" "$WASM" -- --no-default-features --features "$NON_IM_CORE,indexeddb,js"
-no_im_protocol "tree/wasm/console-dev" "$WASM" -- --no-default-features --features management-dev,js
+no_im_protocol "tree/host/default" host mp-sdk-core --
+no_im_protocol "tree/host/non-im" host mp-sdk-core -- --no-default-features --features "$NON_IM_CORE"
+no_im_protocol "tree/android/non-im" aarch64-linux-android mp-sdk-core -- --no-default-features --features "$NON_IM_CORE"
+no_im_protocol "tree/ios/non-im" aarch64-apple-ios mp-sdk-core -- --no-default-features --features "$NON_IM_CORE"
+no_im_protocol "tree/ohos/non-im" aarch64-unknown-linux-ohos mp-sdk-core -- --no-default-features --features "$NON_IM_CORE"
+no_im_protocol "tree/wasm/non-im" "$WASM" mp-sdk-core -- --no-default-features --features "$NON_IM_CORE,indexeddb,js"
+no_im_protocol "tree/wasm/console-dev" "$WASM" mp-sdk-core -- --no-default-features --features management-dev,js
 # Control: the assertion must see mp-im-protocol when `im` is on.
 if selected "tree/host/im-control"; then
     if cargo tree -q -p mp-sdk-core --features im -i mp-im-protocol 2>/dev/null | grep -q '^mp-im-protocol'; then
@@ -224,6 +224,8 @@ fi
 
 # ---- bindings --------------------------------------------------------------------------------
 check "bindings-ffi/host/default" host -- -p mp-sdk-ffi
+check "bindings-ffi/host/non-im" host -- -p mp-sdk-ffi --no-default-features --features host,rustls-tls
+no_im_protocol "tree/bindings-ffi/host/non-im" host mp-sdk-ffi -- --no-default-features --features host,rustls-tls
 check "bindings-ffi/host/im-only" host -- -p mp-sdk-ffi --no-default-features --features native-tls,im
 check "bindings-ffi/host/client-storage-redb" host -- -p mp-sdk-ffi --no-default-features --features native-tls,client-storage-redb
 check "bindings-ffi/host/client-storage-sqlite" host -- -p mp-sdk-ffi --no-default-features --features native-tls,client-storage-sqlite
@@ -235,9 +237,6 @@ for console in console-dev console-tenant console-ops; do
     selected "bindings-wasm/$console" \
         && record_pending "bindings-wasm/$console" "mp-sdk-wasm console-* features and management exports land in f6 group 7"
 done
-selected "bindings-ffi/host/non-im" \
-    && record_pending "bindings-ffi/host/non-im" "the ffi SdkClient wraps the IM client until the MpSdk facade (f6 groups 4 / 7)"
-
 END_TS="$(date +%s)"
 log "summary: ${PASS} passed, ${FAIL} failed, ${SKIP} skipped, ${PENDING} pending in $((END_TS - START_TS))s"
 if [[ $FAIL -ne 0 ]]; then

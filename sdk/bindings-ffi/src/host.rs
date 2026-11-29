@@ -26,10 +26,12 @@ pub struct MpConfig {
     pub platform: String,
     pub device_public_key: Vec<u8>,
     pub virtual_file_prefix: Option<String>,
+    #[cfg(feature = "im")]
     pub im: Option<MpWire2Config>,
 }
 
 /// Optional Wire2 configuration for the application's IM and P2P channels.
+#[cfg(feature = "im")]
 #[derive(Clone)]
 pub struct MpWire2Config {
     pub app_ref: String,
@@ -85,6 +87,7 @@ pub struct MpSdkBuilder {
     platform: String,
     signer: Arc<NativeDeviceSigner>,
     virtual_file_prefix: Option<String>,
+    #[cfg(feature = "im")]
     im: Option<(String, Zeroizing<[u8; 32]>)>,
     runtime: InstanceRuntime,
 }
@@ -98,6 +101,7 @@ impl MpSdkBuilder {
     /// Validates port key lengths and retains device credentials in zeroizing storage.
     pub fn new(config: MpConfig, signer: Arc<dyn PlatformDeviceSigner>) -> FfiResult<Self> {
         let host_secret = Zeroizing::new(config.host_secret);
+        #[cfg(feature = "im")]
         let im = config
             .im
             .map(|im| {
@@ -129,6 +133,7 @@ impl MpSdkBuilder {
                 callback: signer,
             }),
             virtual_file_prefix: config.virtual_file_prefix,
+            #[cfg(feature = "im")]
             im,
             runtime: InstanceRuntime::default(),
         })
@@ -171,6 +176,7 @@ impl MpSdkBuilder {
         if let Some(prefix) = &self.virtual_file_prefix {
             builder = builder.virtual_file_prefix(prefix);
         }
+        #[cfg(feature = "im")]
         if let Some((app_ref, key)) = &self.im {
             builder = builder.im_wire2(app_ref, **key);
         }

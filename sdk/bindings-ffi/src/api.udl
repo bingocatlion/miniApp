@@ -22,17 +22,21 @@ namespace mp_sdk_ffi {
     string sdk_version();
     string sdk_git_sha();
     
+// @feature(im) begin
     // Create a new SDK client with the given configuration
     SdkClient create_client(SdkConfig config);
+// @feature(im) end
 
     // Plugin package crypto verification JSON APIs.
 };
 
 // @feature(host) begin
+// @feature(im) begin
 dictionary MpWire2Config {
     string app_ref;
     bytes noise_private_key;
 };
+// @feature(im) end
 
 dictionary MpConfig {
     string host_key;
@@ -44,7 +48,9 @@ dictionary MpConfig {
     string platform;
     bytes device_public_key;
     string? virtual_file_prefix;
+    // @feature(im) begin
     MpWire2Config? im;
+    // @feature(im) end
 };
 
 dictionary BindOptions {
@@ -336,6 +342,7 @@ dictionary FileTransferConnectionConfig {
     u64 request_timeout_ms;
 };
 
+// @feature(im) begin
 dictionary FileRuntimeDiagnostic {
     string connection_id;
     string reason;
@@ -430,6 +437,7 @@ dictionary SdkConfig {
     // - all build types: false (require explicit runtime wiring by default)
     boolean allow_placeholder_rpc_transport;
 };
+// @feature(im) end
 
 // Comprehensive error type with detailed error information
 [Error]
@@ -762,10 +770,12 @@ dictionary P2pTransportCapability {
 };
 // @feature(p2p) end
 
+// @feature(im) begin
 dictionary SdkUpdateEvent {
     string kind;
     string payload_json;
 };
+// @feature(im) end
 
 // @feature(im) begin
 dictionary PeerId {
@@ -775,11 +785,13 @@ dictionary PeerId {
 };
 // @feature(im) end
 
+// @feature(im) begin
 dictionary DialogId {
     i64 app_id;
     DialogPeerType peer_type;
     i64 peer_id;
 };
+// @feature(im) end
 
 // @feature(im) begin
 dictionary SdkDialogId {
@@ -911,11 +923,13 @@ interface AuthEventListener {
     void on_logout();
 };
 
+// @feature(im) begin
 // SDK updates listener trait
 [Trait, WithForeign]
 interface SdkUpdateListener {
     void on_update(SdkUpdateEvent event);
 };
+// @feature(im) end
 
 // Enhanced Authentication Manager with comprehensive auth features
 interface AuthManager {
@@ -1003,8 +1017,10 @@ interface FileClient {
 
     i64 app_id();
 
+// @feature(im) begin
     [Throws=SdkError]
     sequence<FileRuntimeDiagnostic> drain_file_runtime_diagnostics();
+// @feature(im) end
     
     // Basic upload/download operations
     [Async, Throws=SdkError]
@@ -1115,8 +1131,10 @@ interface FileManager {
     [Async, Name=create, Throws=SdkError]
     constructor(FileClient file_client);
 
+// @feature(im) begin
     [Throws=SdkError]
     sequence<FileRuntimeDiagnostic> drain_file_runtime_diagnostics();
+// @feature(im) end
     
     // Large file operations with resumable uploads
     [Async, Throws=SdkError]
@@ -1586,8 +1604,8 @@ interface FileManager {
     void set_file_operation_listener(FileOperationListener? listener);
 };
 
-// Enhanced Messaging Client with comprehensive messaging features
 // @feature(im) begin
+// Enhanced Messaging Client with comprehensive messaging features
 enum ImPushTokenProvider {
     "Apns",
     "ApnsSandbox",
@@ -2673,6 +2691,7 @@ interface MessagingClient {
 };
 // @feature(im) end
 
+// @feature(im) begin
 // Enhanced integrated SDK Client with comprehensive functionality
 interface SdkClient {
     [Async, Throws=SdkError]
@@ -2899,3 +2918,4 @@ interface SdkClient {
     [Async, Throws=SdkError]
     void reset_to_defaults();
 };
+// @feature(im) end

@@ -7,22 +7,15 @@
 #![allow(unused_qualifications, clippy::new_without_default)]
 #![allow(clippy::empty_line_after_doc_comments)]
 
-// The FFI `SdkClient` (src/helpers.rs) and the Dart C ABI still wrap the upstream IM all-in-one
-// client, so this crate needs `im` until the MpSdk facade replaces them (f6 groups 4 and 7).
-// The UDL messaging sections are already filtered by `im` (src/udl_filter.rs).
-#[cfg(not(feature = "im"))]
-compile_error!(
-    "mp-sdk-ffi currently requires feature `im`: its SdkClient wraps the IM client until the \
-     MpSdk facade lands (f6 tasks 4.1 / 7.x)"
-);
-
 #[cfg(feature = "animation")]
 mod animation;
 #[cfg(feature = "p2p")]
 mod app_p2p;
 mod auth;
+#[cfg(feature = "im")]
 #[allow(dead_code)]
 mod callbacks;
+#[cfg(feature = "im")]
 mod dart_c_abi;
 mod error;
 mod file;
@@ -78,17 +71,22 @@ pub use file::{
 #[cfg(feature = "p2p")]
 pub use helpers::P2pMailboxSyncSummary;
 pub use helpers::{
-    AuthStatus, AuthToken, DialogId, DialogPeerType, E2eePrivateStoreBackendType, FileInfo,
-    FileOperation, FileOperationStatus, FileRuntimeDiagnostic, FileSendRecord,
+    AuthStatus, AuthToken, FileInfo, FileOperation, FileOperationStatus, FileSendRecord,
     FileTransferConnectionConfig, FileTransferKind, FileTransferStatus, FileTransferTask,
-    FileTransportMode, LogLevel, MediaTask, MediaTaskStatus, NetworkStats, PeerId, PeerType,
-    SdkClient, SdkConfig, SdkUpdateEvent, SdkUpdateListener, SessionInfo, StorageBackendType,
-    StorageStats,
+    FileTransportMode, LogLevel, MediaTask, MediaTaskStatus, NetworkStats, SessionInfo,
+    StorageBackendType, StorageStats,
 };
+#[cfg(feature = "im")]
+pub use helpers::{
+    DialogId, DialogPeerType, E2eePrivateStoreBackendType, FileRuntimeDiagnostic, PeerId, PeerType,
+    SdkClient, SdkConfig, SdkUpdateEvent, SdkUpdateListener,
+};
+#[cfg(all(feature = "host", feature = "im"))]
+pub use host::MpWire2Config;
 #[cfg(feature = "host")]
 pub use host::{
     AppSession, BindOptions, EventListener, LaunchPlan, MpConfig, MpSdk, MpSdkBuilder,
-    MpWire2Config, PlatformDeviceSigner, Subscription,
+    PlatformDeviceSigner, Subscription,
 };
 #[cfg(feature = "im")]
 pub use im_client::{
@@ -170,6 +168,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_free_string(ptr: *mut std::os::raw::c_char) 
 }
 
 /// Create a new SDK client with the given configuration
+#[cfg(feature = "im")]
 pub fn create_client(config: SdkConfig) -> std::sync::Arc<SdkClient> {
     std::sync::Arc::new(SdkClient::new(config))
 }
@@ -194,6 +193,7 @@ mod tests {
         init_logging(LogLevel::Debug);
     }
 
+    #[cfg(feature = "im")]
     #[tokio::test]
     async fn test_create_client() {
         let config = SdkConfig::default();

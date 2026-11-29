@@ -10,6 +10,7 @@ thread_local! {
     static LAST_ERROR_DETAIL: RefCell<Option<String>> = const { RefCell::new(None) };
 }
 
+#[cfg(feature = "im")]
 pub(crate) fn clear_last_error_detail() {
     LAST_ERROR_DETAIL.with(|detail| {
         *detail.borrow_mut() = None;
@@ -22,6 +23,7 @@ pub(crate) fn set_last_error_detail(message: impl Into<String>) {
     });
 }
 
+#[cfg(feature = "im")]
 pub(crate) fn last_error_detail() -> Option<String> {
     LAST_ERROR_DETAIL.with(|detail| detail.borrow().clone())
 }

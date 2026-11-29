@@ -60,6 +60,7 @@ impl InstanceRuntime {
     }
 
     /// Finishes a pinned protocol command after accepting its durable state change.
+    #[cfg(any(feature = "im", test))]
     pub(crate) async fn run_local_to_completion<F, Fut>(&self, spawn: F) -> FfiResult<Fut::Output>
     where
         F: FnOnce() -> Fut + Send + 'static,

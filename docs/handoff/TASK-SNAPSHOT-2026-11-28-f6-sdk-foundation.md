@@ -1070,3 +1070,8 @@
 - Chrome 在同一 Auth、PG17 和 WSS 夹具验证端点归属从 1 变为 0，退出后的旧会话返回 9010。原生 Core IM 的实际 WSS 登记和退出回归通过。生成的 Swift 和 Kotlin JVM 调用样例通过编译。
 - Web Host 无 IM 构建通过。原生 FFI 无 IM 构建仍触发旧 `SdkClient` 的编译门槛，由 F6 2.9 和 7.2 跟踪。
 - 平台 ScyllaDB 与真机推送继续按 F6 9.7 和 F5 8.2 跟踪。F6 已完成 38/73。
+
+## 2026-11-29 · F6 7.2 原生宿主无 IM 构建
+
+- 原生 FFI 的 `host,rustls-tls` 可单独启用。该产物提供 `MpSdkBuilder`、`AppSession` 和媒体端口。旧集成客户端、Dart 兼容 ABI、Wire2 配置及文件协议诊断随 IM feature 编译。
+- 无 IM 的 68 项库测试和 2 项宿主合同通过。生成的 Swift 和 Kotlin JVM 均通过实际动态库启动与停止探针。原生产物编译和依赖树反向断言通过。F6 仍为 38/73，7.2 继续跟踪强类型门面与旧 API 迁移。 [构建与验收记录](../bugfix/BugFix-20261129-sdk-native-host-without-im.md)

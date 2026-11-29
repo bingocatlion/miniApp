@@ -43,6 +43,8 @@ sdk/
 
 原生 `mp-sdk-ffi` 的 `host` feature 提供平台 `MpSdkBuilder`、`MpSdk` 和 `AppSession`。宿主提供设备 Ed25519 公钥与 `PlatformDeviceSigner`，独立 Noise 密钥通过可选的 `MpWire2Config` 传入。`build` 复用 Rust Foundation 的实例注册表，设备登记从 `prepareLaunch` 开始。原生桥接回调在 SDK 工作线程运行，可取消 `Subscription`，或随票据关闭结束。
 
+使用 `cargo build -p mp-sdk-ffi --no-default-features --features host,rustls-tls` 构建无 IM 的原生宿主。从该构建的 `OUT_DIR/api.udl` 生成 Swift 和 Kotlin 绑定。`MpConfig` 在此组合下省略 `im` 字段。启用 `im` 时，生成的 `MpConfig` 可接收 Wire2 配置，Dart 兼容包的构建脚本也选用该 feature。
+
 ```swift
 let builder = try MpSdkBuilder(config: config, signer: deviceSigner)
 let sdk = try await builder.build()
