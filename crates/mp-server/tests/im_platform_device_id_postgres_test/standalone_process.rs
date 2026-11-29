@@ -111,18 +111,8 @@ impl Node {
     }
 }
 
-/// Exercises real platform JWT authentication, durable baseline and cross-process WSS resume.
-pub(super) async fn verify(
-    binary: OsString,
-    database: &str,
-    jwt_key: &[u8; 32],
-    app_ref: &str,
-    app_id: i64,
-    tenant: Uuid,
-    mut handshake: ClientHandshakeConfig,
-    credential: &str,
-) {
-    let redis = std::env::var("MP_TEST_REDIS_URL").expect("isolated Redis for standalone gateway");
+/// Generates a trusted loopback TLS fixture and mounts the gateway's Auth key.
+async fn prepare_tls(jwt_key: &[u8; 32]) -> (tempfile::TempDir, reqwest::Client, awc::Client) {
     let directory = tempfile::tempdir().unwrap();
     let key_path = directory.path().join("im-jwt");
     let mut key = std::fs::OpenOptions::new();
@@ -176,6 +166,41 @@ pub(super) async fn verify(
         .connector(awc::Connector::new().rustls_0_23(Arc::new(tls)))
         .finish();
 
+    (directory, https, wss)
+}
+
+/// Validates a node's advertised Noise key using the fixture's pinned root.
+async fn discover(
+    https: &reqwest::Client,
+    node: &Node,
+    root: &ed25519_dalek::VerifyingKey,
+) -> im_protocol::wire2::PinnedServerKey {
+    let keys: SignedKeySet = https
+        .get(format!("https://{}/v2/wire/keyset", node.address))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    keys.select_active(root, now_us()).unwrap()
+}
+
+/// Exercises real platform JWT authentication, durable baseline and cross-process WSS resume.
+pub(super) async fn verify(
+    binary: OsString,
+    database: &str,
+    jwt_key: &[u8; 32],
+    app_ref: &str,
+    app_id: i64,
+    tenant: Uuid,
+    mut handshake: ClientHandshakeConfig,
+    credential: &str,
+) {
+    let redis = std::env::var("MP_TEST_REDIS_URL").expect("isolated Redis for standalone gateway");
+    let (directory, https, wss) = prepare_tls(jwt_key).await;
     let prefix = format!("mp:test-standalone-{}:", Uuid::now_v7());
     let hosts =
         serde_json::json!([{"app_ref":app_ref,"app_id":app_id,"tenant_id":tenant}]).to_string();
@@ -207,24 +232,7 @@ pub(super) async fn verify(
         nodes.contains_key("129") && nodes.contains_key("131"),
         "distinct standalone node IDs"
     );
-    let root_key = root.verifying_key();
-    let discover = |address: String| {
-        let https = https.clone();
-        async move {
-            let keys: SignedKeySet = https
-                .get(format!("https://{address}/v2/wire/keyset"))
-                .send()
-                .await
-                .unwrap()
-                .error_for_status()
-                .unwrap()
-                .json()
-                .await
-                .unwrap();
-            keys.select_active(&root_key, now_us()).unwrap()
-        }
-    };
-    handshake.server_key = discover(origin.address.clone()).await;
+    handshake.server_key = discover(&https, &origin, &root.verifying_key()).await;
     let (_, mut socket) = wss
         .ws(format!("wss://{}/ws/integrated", origin.address))
         .connect()
@@ -277,7 +285,7 @@ pub(super) async fn verify(
         .hash_entries(&node_key)
         .unwrap()
         .contains_key("129"));
-    let new_key = discover(target.address.clone()).await;
+    let new_key = discover(&https, &target, &root.verifying_key()).await;
     assert_ne!(handshake.server_key.key_id, new_key.key_id);
     handshake.server_key = new_key;
     let (_, mut socket) = wss
@@ -301,3 +309,6 @@ pub(super) async fn verify(
     assert!(observer.hash_entries(&node_key).unwrap().is_empty());
     println!("STANDALONE_PLATFORM_WSS_PROCESS_PASS");
 }
+
+#[path = "standalone_delivery.rs"]
+mod standalone_delivery;

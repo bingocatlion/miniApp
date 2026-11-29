@@ -1,0 +1,570 @@
+//! End-to-end contract across the deployed Auth and Wire2 executables.
+
+use super::{discover, prepare_tls, wire2_socket, Node};
+use base64::{engine::general_purpose::STANDARD, Engine as _};
+use diesel::{connection::SimpleConnection, Connection, PgConnection};
+use ed25519_dalek::{Signer, SigningKey};
+use futures_util::{Sink, SinkExt, Stream};
+use im_protocol::protocol::{
+    api_response, message_content, message_envelope, uk_update, uk_updates, updates_difference,
+    ApiMethodId, ApiRequest, ConversationKind, ConversationRef, MessageContent, MessageEnvelope,
+    MessagesSendRequest, MessagesSendResponse, TextContent, UkUpdate, UpdatesGetDifferenceRequest,
+    UpdatesGetDifferenceResponse, UpdatesGetStateResponse,
+};
+use im_protocol::wire2::control::{session_state, ClientAuth, ClientOffer, MESSAGE_ENVELOPE_V2};
+use im_protocol::wire2::{
+    keys::x25519_public, uk, ClientHandshakeConfig, Fields, PinnedServerKey, SessionHandle,
+    TransportKind, WireMessage,
+};
+use mp_kernel::ids::{OpaqueToken, TokenPrefix};
+use mp_server::repository::diesel_impl::{
+    device_binding::DeviceBindingRepository,
+    device_key::DeviceScope,
+    host_session::{HostSessionRepository, HostSessionRequest},
+};
+use mp_server::security::kms::{KmsEnvelope, LocalKmsEnvelope};
+use prost::Message;
+use serde::Deserialize;
+use std::{net::TcpListener, path::Path, process::Stdio, time::Duration};
+use tokio::process::{Child, Command};
+use uuid::Uuid;
+
+const APP_ID: i64 = 714;
+const APP_REF: &str = "standalone-process-delivery";
+const WRAP_REF: &str = "fixture-im-jwt";
+type Ws = awc::ws::Message;
+
+struct Account {
+    private: [u8; 32],
+    signer: SigningKey,
+    device_session: OpaqueToken,
+}
+
+impl Account {
+    /// Seeds a bound account using the platform repositories and a distinct Noise key.
+    fn seed(db: &mut PgConnection, scope: DeviceScope, label: &str, seed: u8) -> Self {
+        let signer = SigningKey::from_bytes(&[seed; 32]);
+        let public = signer.verifying_key().to_bytes();
+        let device = Uuid::now_v7();
+        db.batch_execute(&format!(
+            "INSERT INTO mp_auth.device_key (id,tenant_id,host_app_id,device_hash,public_key)
+             VALUES ('{device}','{}','{}',decode(repeat('{seed:02x}',32),'hex'),decode('{}','hex'))",
+            scope.tenant_id, scope.host_app_id, hex::encode(public)
+        )).unwrap();
+        let now = chrono::Utc::now() - chrono::Duration::seconds(1);
+        let host = HostSessionRepository::issue(
+            db,
+            scope,
+            HostSessionRequest {
+                host_user_id: label,
+                profile: None,
+                ttl_secs: None,
+            },
+            now,
+        )
+        .unwrap();
+        let session = DeviceBindingRepository::issue(
+            db,
+            scope,
+            device,
+            &public,
+            Some(&host.token.hash()),
+            now,
+        )
+        .unwrap();
+        assert!(session.user_id.is_some());
+        Self {
+            private: [seed + 0x10; 32],
+            signer,
+            device_session: session.token,
+        }
+    }
+
+    /// Obtains an IM credential from the Auth process using the production proof format.
+    async fn issue(
+        &self,
+        client: &reqwest::Client,
+        auth: &Auth,
+        endpoint: &str,
+        key: &PinnedServerKey,
+    ) -> Credential {
+        let public = x25519_public(&self.private);
+        let token = self.device_session.expose();
+        let digest = OpaqueToken::presented_hash(TokenPrefix::DeviceSession, token).unwrap();
+        let proof = mp_kernel::im_device_proof::signing_input(&digest, &public);
+        let response = client
+            .post(format!("{}/oauth2/im:credentials", auth.origin))
+            .header("Authorization", format!("Device {token}"))
+            .header("X-Wire2-Device-Key", hex::encode(public))
+            .header(
+                "X-Wire2-Device-Proof",
+                hex::encode(self.signer.sign(&proof).to_bytes()),
+            )
+            .json(&serde_json::json!({}))
+            .send()
+            .await
+            .unwrap();
+        let status = response.status();
+        let body: serde_json::Value = response.json().await.unwrap();
+        assert_eq!(
+            status.as_u16(),
+            200,
+            "Auth credential rejected: {}",
+            body["code"]
+        );
+        let data = &body["data"];
+        assert_eq!(data["endpoint"], endpoint);
+        assert_eq!(data["server_static_key"], hex::encode(key.public));
+        assert_eq!(data["im_app_id"], APP_ID.to_string());
+        serde_json::from_value(data.clone()).unwrap()
+    }
+
+    /// Reuses the same device key when switching servers.
+    fn handshake(&self, server_key: PinnedServerKey) -> ClientHandshakeConfig {
+        ClientHandshakeConfig {
+            server_key,
+            app_ref: APP_REF.into(),
+            client_build: APP_REF.into(),
+            transport: TransportKind::Wss,
+            client_static_private: self.private,
+            offer: ClientOffer {
+                capabilities: vec![MESSAGE_ENVELOPE_V2.into()],
+                ..Default::default()
+            },
+            rekey: Default::default(),
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct Credential {
+    im_user_id: String,
+    protocol_token: String,
+}
+
+struct Auth {
+    process: Child,
+    origin: String,
+}
+
+impl Auth {
+    /// Starts the production Auth role using a restricted login and local wrapping fixture.
+    async fn start(
+        directory: &Path,
+        database: &str,
+        secret: &[u8; 32],
+        endpoint: &str,
+        key: &PinnedServerKey,
+    ) -> Self {
+        let wrapping = directory.join("wrap-key");
+        let signer = directory.join("device-cert-key");
+        std::fs::write(&wrapping, [0x19; 32]).unwrap();
+        std::fs::write(&signer, [0x21; 32]).unwrap();
+        let encrypted = LocalKmsEnvelope::from_file("development", &wrapping)
+            .unwrap()
+            .wrap(WRAP_REF, secret)
+            .await
+            .unwrap();
+        let crate_root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        std::fs::create_dir(directory.join("locales")).unwrap();
+        for name in ["zh-CN.toml", "en-US.toml", "ja-JP.toml"] {
+            std::fs::copy(
+                crate_root.join("locales").join(name),
+                directory.join("locales").join(name),
+            )
+            .unwrap();
+        }
+        let port = TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let process = Command::new(env!("CARGO_BIN_EXE_mp-server"))
+            .current_dir(directory)
+            .env_clear()
+            .env("RUN_MODE", "development")
+            .env("MP_ROLE", "auth")
+            .env("DATABASE_URL", database)
+            .env("RUST_LOG", "warn")
+            .env("LOG_FILE_ENABLED", "false")
+            .env("CASBIN_MODEL_PATH", crate_root.join("casbin/model.conf"))
+            .env("KMS_BACKEND", "local")
+            .env("KMS_LOCAL_KEY_FILE", wrapping)
+            .env("KMS_TENANT_KEY_WRAP_REF", "fixture-tenant-wrap")
+            .env(
+                "DEVICE_CERT_SIGNING_KEY_REF",
+                format!("local:{}", signer.display()),
+            )
+            .env("IM_JWT_WRAP_KEY_REF", WRAP_REF)
+            .env("JWT_SECRET_IM", STANDARD.encode(encrypted))
+            .env("IM_WIRE2_ENDPOINT", endpoint)
+            .env("IM_WIRE2_SERVER_PUBLIC_KEY", hex::encode(key.public))
+            .args(["serve", "--host", "127.0.0.1", "--port", &port.to_string()])
+            .stdout(Stdio::null())
+            .stderr(Stdio::inherit())
+            .kill_on_drop(true)
+            .spawn()
+            .unwrap();
+        Self {
+            process,
+            origin: format!("http://127.0.0.1:{port}"),
+        }
+    }
+
+    /// Waits for the actual HTTP listener and observes startup exits.
+    async fn wait_live(&mut self, client: &reqwest::Client) {
+        tokio::time::timeout(Duration::from_secs(12), async {
+            loop {
+                assert!(
+                    self.process.try_wait().unwrap().is_none(),
+                    "Auth process exited before listening"
+                );
+                if client
+                    .get(format!("{}/api/v1/health/live", self.origin))
+                    .send()
+                    .await
+                    .is_ok_and(|r| r.status().is_success())
+                {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+        })
+        .await
+        .expect("separate Auth process listening");
+    }
+}
+
+struct Login {
+    name: String,
+    admin: String,
+    url: String,
+}
+
+impl Login {
+    /// Creates a unique, non-owner Auth role on the disposable PostgreSQL cluster.
+    fn create(admin: &str, db: &mut PgConnection) -> Self {
+        let name = format!("im_auth_{}", Uuid::new_v4().simple());
+        let password = Uuid::new_v4().simple().to_string();
+        db.batch_execute(&format!(
+            "CREATE ROLE {name} LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD '{password}';
+             GRANT mp_auth_app, mp_auth_worker, mp_identity_app, mp_audit_app, mp_file_app, mp_ops_readonly TO {name}"
+        )).unwrap();
+        let mut url = url::Url::parse(admin).unwrap();
+        url.set_username(&name).unwrap();
+        url.set_password(Some(&password)).unwrap();
+        Self {
+            name,
+            admin: admin.into(),
+            url: url.to_string(),
+        }
+    }
+}
+
+impl Drop for Login {
+    /// Removes the generated fixture role after the Auth child has exited.
+    fn drop(&mut self) {
+        if let Ok(mut db) = PgConnection::establish(&self.admin) {
+            let _ = db.batch_execute(&format!("DROP ROLE {}", self.name));
+        }
+    }
+}
+
+/// Receives an application message and handles Wire2-generated replies.
+async fn next_message<S, E>(socket: &mut S, session: &SessionHandle) -> WireMessage
+where
+    S: Sink<Ws> + Stream<Item = Result<awc::ws::Frame, E>> + Unpin,
+    S::Error: std::fmt::Debug,
+    E: std::fmt::Debug,
+{
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let opened = session
+                .open(&wire2_socket::read_binary(socket).await)
+                .unwrap();
+            for frame in opened.outbound {
+                socket.send(Ws::Binary(frame.into())).await.unwrap();
+            }
+            if let Some(message) = opened.messages.into_iter().next() {
+                return message;
+            }
+        }
+    })
+    .await
+    .expect("Wire2 application message in time")
+}
+
+/// Sends a scoped encrypted request and decodes its reply, allowing push frames to interleave.
+async fn rpc<S, E, T>(
+    socket: &mut S,
+    session: &SessionHandle,
+    id: u64,
+    method: ApiMethodId,
+    params: Vec<u8>,
+) -> T
+where
+    S: Sink<Ws> + Stream<Item = Result<awc::ws::Frame, E>> + Unpin,
+    S::Error: std::fmt::Debug,
+    E: std::fmt::Debug,
+    T: Message + Default,
+{
+    let request = uk::request_message(
+        id,
+        &ApiRequest {
+            request_id: id as i64,
+            method_id: method as i32,
+            app_id: APP_ID,
+            params,
+            ..Default::default()
+        },
+        5_000,
+    );
+    for frame in session.seal(&request).unwrap() {
+        socket.send(Ws::Binary(frame.into())).await.unwrap();
+    }
+    loop {
+        let reply = next_message(socket, session).await;
+        match reply.fields {
+            Fields::Response { request_id, .. } if request_id == id => {
+                let response = uk::decode_response(&reply).unwrap();
+                let Some(api_response::Result::Data(bytes)) = response.result else {
+                    panic!("standalone RPC failed: {response:?}");
+                };
+                return T::decode(bytes.as_slice()).unwrap();
+            }
+            Fields::Push { .. } => {}
+            _ => panic!("unexpected Wire2 response: {:?}", reply.fields),
+        }
+    }
+}
+
+/// Builds canonical batches for the same direct conversation.
+fn batch(left: i64, right: i64, positions: std::ops::RangeInclusive<i64>) -> Vec<u8> {
+    let conversation = ConversationRef {
+        kind: ConversationKind::Dm as i32,
+        user_lo: left.min(right),
+        user_hi: left.max(right),
+        ..Default::default()
+    };
+    MessagesSendRequest {
+        envelopes: positions
+            .map(|position| MessageEnvelope {
+                version: 1,
+                conversation: Some(conversation.clone()),
+                random_id: 100 + position,
+                payload: Some(message_envelope::Payload::Plain(MessageContent {
+                    kind: Some(message_content::Kind::Text(TextContent {
+                        text: format!("standalone-message-{position}"),
+                        ..Default::default()
+                    })),
+                    ..Default::default()
+                })),
+                ..Default::default()
+            })
+            .collect(),
+        e2ee: None,
+    }
+    .encode_to_vec()
+}
+
+/// Reads position and content from either a Redis-routed or a stored update.
+fn position(update: &UkUpdate) -> (i64, String) {
+    let Some(uk_update::Kind::UpdateMessage(update)) = &update.kind else {
+        panic!("expected canonical update");
+    };
+    let Some(message_envelope::Payload::Plain(content)) = update
+        .message
+        .as_ref()
+        .and_then(|message| message.envelope.as_ref())
+        .and_then(|envelope| envelope.payload.as_ref())
+    else {
+        panic!("expected plaintext envelope");
+    };
+    let Some(message_content::Kind::Text(text)) = &content.kind else {
+        panic!("expected text payload");
+    };
+    (update.pts, text.text.clone())
+}
+
+/// Exercises the platform Auth route, cross-node delivery and durable catch-up in separate processes.
+#[actix_web::test]
+#[ignore = "requires a built MP_TEST_STANDALONE_GATEWAY_BIN and isolated PostgreSQL and Redis"]
+async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() {
+    let binary = std::env::var_os("MP_TEST_STANDALONE_GATEWAY_BIN").expect("build the gateway");
+    let redis = std::env::var("MP_TEST_REDIS_URL").expect("isolated Redis");
+    let database = super::super::pg_test_db::fresh_database_url_with_runner("im_process_delivery");
+    let mut db = PgConnection::establish(&database).unwrap();
+    let login = Login::create(&database, &mut db);
+    let tenant = Uuid::now_v7();
+    let host = Uuid::now_v7();
+    db.batch_execute(&format!(
+        "INSERT INTO public.tenants(id,name,domain) VALUES ('{tenant}','Standalone E2E','standalone.example');
+         INSERT INTO mp_identity.host_app(id,tenant_id,host_ref,name,platforms)
+         VALUES ('{host}','{tenant}','hosts_standalone_e2e','Standalone E2E',ARRAY['web']);
+         INSERT INTO ab_im.tenant_app_id_mappings (tenant_id, app_id, ab_app_id, environment)
+         VALUES ('{tenant}', {APP_ID}, '{host}', 'production');
+         INSERT INTO mp_saas.tenant_settings (tenant_id, auth_policy)
+         VALUES ('{tenant}', '{{\"disabled_scopes\":[\"p2p\"]}}');"
+    )).unwrap();
+    let scope = DeviceScope {
+        tenant_id: tenant,
+        host_app_id: host,
+    };
+    let sender = Account::seed(&mut db, scope, "standalone-sender", 0x42);
+    let receiver = Account::seed(&mut db, scope, "standalone-receiver", 0x43);
+    let secret = [0x29; 32];
+    let (directory, https, wss) = prepare_tls(&secret).await;
+    let prefix = format!("mp:test-standalone-{}:", Uuid::now_v7());
+    let hosts = serde_json::json!([{ "app_ref": APP_REF, "app_id": APP_ID, "tenant_id": tenant }])
+        .to_string();
+    let root = SigningKey::from_bytes(&[0x72; 32]);
+    let gateway_db = format!("{database}&options=-c%20role%3Dab_im_app");
+    let start = |seed| {
+        Node::start(
+            &binary,
+            directory.path(),
+            &gateway_db,
+            &redis,
+            &prefix,
+            &hosts,
+            seed,
+            &root,
+        )
+    };
+    let mut left = start(0x81);
+    let mut right = start(0x83);
+    left.wait_ready(&https).await;
+    right.wait_ready(&https).await;
+    let left_key = discover(&https, &left, &root.verifying_key()).await;
+    let right_key = discover(&https, &right, &root.verifying_key()).await;
+    assert_ne!(left_key.key_id, right_key.key_id);
+    let left_url = format!("wss://{}/ws/integrated", left.address);
+    let right_url = format!("wss://{}/ws/integrated", right.address);
+    let mut auth = Auth::start(directory.path(), &login.url, &secret, &left_url, &left_key).await;
+    auth.wait_live(&https).await;
+    let sending = sender.issue(&https, &auth, &left_url, &left_key).await;
+    let receiving = receiver.issue(&https, &auth, &left_url, &left_key).await;
+    let sender_id = sending.im_user_id.parse().unwrap();
+    let receiver_id = receiving.im_user_id.parse().unwrap();
+    assert_ne!(sender_id, receiver_id);
+    let (_, mut send_socket) = wss.ws(left_url.as_str()).connect().await.unwrap();
+    let (status, session, send_wire) = wire2_socket::open_wire_with_state(
+        &mut send_socket,
+        sender.handshake(left_key.clone()),
+        ClientAuth {
+            access_token: sending.protocol_token,
+            ..Default::default()
+        },
+    )
+    .await;
+    assert_eq!(status, session_state::AUTHENTICATED, "{:?}", session.reason);
+    let (_, mut recv_socket) = wss.ws(right_url.as_str()).connect().await.unwrap();
+    let (status, receiver_open, recv_wire) = wire2_socket::open_wire_with_state(
+        &mut recv_socket,
+        receiver.handshake(right_key),
+        ClientAuth {
+            access_token: receiving.protocol_token,
+            ..Default::default()
+        },
+    )
+    .await;
+    assert_eq!(
+        status,
+        session_state::AUTHENTICATED,
+        "{:?}",
+        receiver_open.reason
+    );
+
+    let send_start: UpdatesGetStateResponse = rpc(
+        &mut send_socket,
+        &send_wire,
+        1,
+        ApiMethodId::ApiUpdatesGetstate,
+        Vec::new(),
+    )
+    .await;
+    let recv_start: UpdatesGetStateResponse = rpc(
+        &mut recv_socket,
+        &recv_wire,
+        1,
+        ApiMethodId::ApiUpdatesGetstate,
+        Vec::new(),
+    )
+    .await;
+    let mut local = recv_start.sync_state.unwrap();
+    let first: MessagesSendResponse = rpc(
+        &mut send_socket,
+        &send_wire,
+        2,
+        ApiMethodId::ApiMessagesSend,
+        batch(sender_id, receiver_id, 1..=1),
+    )
+    .await;
+    assert_eq!(first.results[0].pts, send_start.sync_state.unwrap().pts + 1);
+    let live = next_message(&mut recv_socket, &recv_wire).await;
+    assert!(matches!(live.fields, Fields::Push { .. }));
+    let Some(uk_updates::Kind::Updates(packet)) = uk::decode_push(&live).unwrap().kind else {
+        panic!("expected a Redis-routed update packet");
+    };
+    local.pts += 1;
+    assert_eq!(
+        packet.updates.iter().map(position).collect::<Vec<_>>(),
+        [(local.pts, "standalone-message-1".into())]
+    );
+
+    recv_socket.send(Ws::Close(None)).await.unwrap();
+    drop(recv_socket);
+    right.stop().await;
+    let offline: MessagesSendResponse = rpc(
+        &mut send_socket,
+        &send_wire,
+        3,
+        ApiMethodId::ApiMessagesSend,
+        batch(sender_id, receiver_id, 2..=6),
+    )
+    .await;
+    assert_eq!(offline.results.len(), 5);
+    let (_, mut resumed_socket) = wss.ws(left_url.as_str()).connect().await.unwrap();
+    let (status, resumed, resume_wire) = wire2_socket::open_wire_with_state(
+        &mut resumed_socket,
+        receiver.handshake(left_key),
+        ClientAuth {
+            resume_token: receiver_open.resume_token,
+            ..Default::default()
+        },
+    )
+    .await;
+    assert_eq!(status, session_state::RESUMED, "{:?}", resumed.reason);
+    let from = local.pts;
+    let difference: UpdatesGetDifferenceResponse = rpc(
+        &mut resumed_socket,
+        &resume_wire,
+        1,
+        ApiMethodId::ApiUpdatesGetdifference,
+        UpdatesGetDifferenceRequest {
+            from_state: Some(local),
+            ..Default::default()
+        }
+        .encode_to_vec(),
+    )
+    .await;
+    assert_eq!(difference.sync_state.unwrap().pts, from + 5);
+    let Some(updates_difference::Kind::UpdatesDifference(page)) = difference.result.unwrap().kind
+    else {
+        panic!("expected a complete difference");
+    };
+    assert_eq!(
+        page.other_updates.iter().map(position).collect::<Vec<_>>(),
+        (1..=5)
+            .map(|i| (from + i, format!("standalone-message-{}", i + 1)))
+            .collect::<Vec<_>>()
+    );
+
+    for socket in [&mut send_socket, &mut resumed_socket] {
+        socket.send(Ws::Close(None)).await.unwrap();
+    }
+    drop((send_socket, resumed_socket));
+    left.stop().await;
+    auth.process.kill().await.unwrap();
+    println!("STANDALONE_AUTH_REDIS_WSS_DELIVERY_PASS live=1 caught_up=5");
+}

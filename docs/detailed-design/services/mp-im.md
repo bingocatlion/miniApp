@@ -86,6 +86,15 @@ MP_TEST_STANDALONE_GATEWAY_BIN="$PWD/target/release/mp-im-gateway" \
   --test im_platform_device_id_postgres_test should_issue_im_credentials_when_device_session_bound
 ```
 
+在同一测试环境运行三进程合同。它启动独立 Auth 和两台 WSS 网关，通过 OAuth 为两个账号换取凭据，验证跨节点在线送达。接收节点退出后，客户端换节点恢复并用 PostgreSQL 中的 PTS 补齐五条消息。
+
+```sh
+MP_TEST_STANDALONE_GATEWAY_BIN="$PWD/target/release/mp-im-gateway" \
+  cargo test --locked -p mp-server --features im,redis-cache,mq-nats \
+  --test im_platform_device_id_postgres_test \
+  should_deliver_and_catch_up_with_separate_auth_and_gateway_processes -- --ignored --nocapture
+```
+
 签名密钥集使用同一个 `MessageServer` 的 Noise 密钥管理器。运维通过 `MP_WIRE2_SIGNED_KEYSET` 提供离线签名的 JSON 或文件路径，嵌入方也可用 `with_signed_keyset` 显式指定。客户端用预置的 Ed25519 根公钥验证文档后选择当前密钥。端点返回 ETag 和 300 秒缓存期，匹配 `If-None-Match` 时返回 304。预发 Ingress 将两个路径映射到 `mp-im` Service 的 `http-wire2` 端口。
 
 `mp-im::protocol::websocket::registry` 负责登记临时 Noise 设备、安装已验证授权和加密推送连接、恢复会话角色及推送权限。传输关闭后，调用方在连接锁内调用 `detach` 注销该连接，并在发送锁内保存恢复快照。兼容宿主另行维护平台在线事件和消息路由索引。`cargo test -p mp-im --features websocket --lib protocol::websocket::registry::tests` 覆盖设备替换和同步权限恢复。
