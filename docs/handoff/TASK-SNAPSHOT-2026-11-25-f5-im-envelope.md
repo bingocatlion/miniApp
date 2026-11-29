@@ -1603,3 +1603,10 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 独立 GitHub Actions 工作流以 Linux 默认非 root 用户启动镜像中的两个网关，通用测试继续使用原生可执行入口。镜像合同共用独立 Auth、真实 PostgreSQL 和 Redis，以及收发、切换补齐和设备吊销断言。
 - 验收后保存同一个镜像的归档、SHA-256、镜像 ID 和日志。镜像导入后的预发部署继续使用独立网关 Kustomize 清单。 [运行与产物说明](../detailed-design/ops/deployment.md#独立-im-网关)
 - 本地启动脚本合同 2 项、Kustomize 合同 5 项、双网关实库合同和工作流静态检查通过。远端运行因账户付款或支出限额未启动，未生成镜像产物。F5 为 44/59。 [远端运行回执](https://github.com/bingocatlion/miniApp/actions/runs/46311534844)
+
+### 2026-11-30 · 兼容 IM 平台装配
+
+- `mp-server` 主程序统一委托 `ImHost` 管理 IM 角色、Auth 与控制台凭据依赖、路由和后台任务。平台仍先停止协议与集群，再等待 HTTP 工作者完成及套接字恢复快照。
+- 默认构建通过 6 项 3800 与路由回归，生产依赖树排除 `mp-im` 和协议 crate。启用 IM、Redis 和 NATS 时通过 6 项路径与鉴权合同、4 项 PostgreSQL 就绪合同。两个兼容网关在 SIGTERM 后分别验证 Redis 节点注销。
+- 独立 Auth 与双 WSS 网关用文件 KMS 和 TLS Vault 完成实库复验。Vault 并行测试曾有一次 Redis 撤销回执超时，串行重跑验证到回执及加密关闭。Scylla feature 组合通过编译检查。
+- F5 为 44/59。兼容装配已集中到一个平台入口，`mp-im` 共享生命周期和剩余宿主适配继续跟踪。 [装配与关停说明](../detailed-design/services/mp-server.md#10-优雅关停)

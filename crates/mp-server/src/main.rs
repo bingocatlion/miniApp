@@ -127,7 +127,6 @@ mod tracing_setup;
 #[cfg(test)]
 mod test_support;
 
-#[cfg(feature = "im")]
 mod im_bootstrap;
 
 use actix_web::{web, App, HttpServer};
@@ -145,12 +144,6 @@ use std::sync::Arc;
 use tokio::sync::RwLock;
 
 use rustls::pki_types::CertificateDer;
-
-/// IM HTTP / WebSocket routes; empty without feature `im` (backend-copy-plan §4).
-fn configure_im_routes(_cfg: &mut web::ServiceConfig) {
-    #[cfg(feature = "im")]
-    im_bootstrap::configure_routes(_cfg);
-}
 
 fn collect_port_owners(port: u16) -> Vec<String> {
     let mut owners = Vec::new();
@@ -557,17 +550,14 @@ async fn main() -> std::io::Result<()> {
     #[cfg(feature = "diesel-backend")]
     let db_pool = db_manager.diesel_pool().cloned();
 
-    #[cfg(all(feature = "diesel-backend", feature = "im"))]
-    let platform_pg_pool = if role_set.runs_im() && env::var_os("JWT_SECRET_IM").is_some() {
-        Some(im_bootstrap::platform_authority_pool(db_pool.as_ref())?)
-    } else {
-        None
-    };
-    #[cfg(all(feature = "diesel-backend", not(feature = "im")))]
-    let platform_pg_pool: Option<crate::db::DbPool> = None;
+    let mut im_host = im_bootstrap::ImHost::new(
+        role_set.runs_im(),
+        #[cfg(feature = "diesel-backend")]
+        db_pool.as_ref(),
+    )?;
     // PostgreSQL remains the authority for audit and platform IM when repositories use ScyllaDB.
     #[cfg(feature = "diesel-backend")]
-    let postgres_pool = db_pool.as_ref().or(platform_pg_pool.as_ref()).cloned();
+    let postgres_pool = db_pool.as_ref().or(im_host.platform_pool()).cloned();
 
     // 初始化审计日志管理器
     #[cfg(feature = "diesel-backend")]
@@ -624,12 +614,7 @@ async fn main() -> std::io::Result<()> {
             .with_user_repository(db_manager.user_repository())
             .with_refresh_session_repository(db_manager.auth_refresh_session_repository())
             .with_auth_session_outbox_repository(db_manager.auth_session_outbox_repository());
-        // IM 会话授权策略（backend-copy-plan §2.3 gate im）
-        #[cfg(feature = "im")]
-        {
-            service = service
-                .with_authorization_policy_repository(db_manager.authorization_policy_repository());
-        }
+        service = im_bootstrap::ImHost::prepare_auth(service, &db_manager);
         #[cfg(feature = "diesel-backend")]
         if let Some(pool) = db_pool.clone() {
             service = service.with_session_pool(pool);
@@ -643,11 +628,7 @@ async fn main() -> std::io::Result<()> {
         Arc::new(service)
     };
 
-    // 协议用户 ID 分配器（feature `im`）；默认构建回退时间戳 ID
-    #[cfg(feature = "im")]
-    let user_id_allocator = im_bootstrap::user_id_allocator(&db_manager).await;
-    #[cfg(not(feature = "im"))]
-    let user_id_allocator = None;
+    let user_id_allocator = im_bootstrap::ImHost::user_id_allocator(&db_manager).await;
 
     // 初始化用户服务（统一通过 Repository 选路，避免运行时写死 Diesel）
     let user_service = Arc::new(services::UserService::new(
@@ -757,64 +738,21 @@ async fn main() -> std::io::Result<()> {
         (Arc::new(RwLock::new(file_svc)), file_storage)
     };
 
-    // IM runtime（backend-copy-plan §4 / §9）：默认构建不启动、不注册任何 IM app_data；
-    // feature `im` 下只在角色含 `im`（或 `all`）时启动（mp-server.md §3 step 16）
-    #[cfg(feature = "im")]
-    let im_runtime = if role_set.runs_im() {
-        #[cfg(feature = "diesel-backend")]
-        let platform_session_authenticator = if let Some(pool) = platform_pg_pool {
-            let kms = _kms_envelope.as_deref().ok_or_else(|| {
-                std::io::Error::new(
-                    ErrorKind::InvalidInput,
-                    "platform Wire2 credentials require KMS",
-                )
-            })?;
-            let secret = services::im_credentials::load_im_jwt_secret(kms).await?;
-            Some(Arc::new(
-                messaging::wire2_auth::PlatformSessionAuthenticator::new(
-                    pool,
-                    &secret,
-                    Arc::new(worker::SystemClock),
-                ),
-            ))
-        } else {
-            None
-        };
-        #[cfg(feature = "diesel-backend")]
-        let push_credentials = postgres_pool.as_ref().map(|pool| {
-            let wrapping = _kms_envelope.clone().zip(
-                app_config
-                    .kms
-                    .push_credential_wrap_ref
-                    .clone()
-                    .filter(|key_ref| !key_ref.trim().is_empty()),
-            );
-            Arc::new(
-                crate::updates::push::credential_source::PostgresCredentialSource::new(
-                    pool.clone(),
-                    wrapping,
-                ),
-            ) as Arc<dyn crate::updates::push::provider::CredentialSource>
-        });
-        im_bootstrap::bootstrap_im(
-            db_manager,
-            &host,
-            port,
-            system_metrics.clone(),
-            file_service.clone(),
-            audit_manager.clone(),
+    im_host
+        .start(im_bootstrap::ImLaunch {
+            database: db_manager,
+            bind: (&host, port),
+            metrics: system_metrics.clone(),
+            files: file_service.clone(),
+            audit: audit_manager.clone(),
             #[cfg(feature = "diesel-backend")]
-            platform_session_authenticator,
+            postgres: postgres_pool.as_ref(),
             #[cfg(feature = "diesel-backend")]
-            push_credentials,
-        )
-        .await
-        .map(Arc::new)
-    } else {
-        None
-    };
-    #[cfg(feature = "im")]
-    let im_routes_enabled = role_set.runs_im();
+            kms: _kms_envelope.as_ref(),
+            #[cfg(feature = "diesel-backend")]
+            kms_config: &app_config.kms,
+        })
+        .await?;
 
     // Role-selected HTTP routes (mp-server.md §4). The upstream `api::configure` routes are console routes
     // (api role); the per-surface scopes (public / dist / oauth / open) arrive with f2 group 5. Health and
@@ -872,24 +810,7 @@ async fn main() -> std::io::Result<()> {
                 .with_analytics_outbox_policy(analytics_outbox),
             ),
         ];
-        #[cfg(feature = "im")]
-        available.push(Arc::new(p2p::mailbox::P2pMailboxCleaner::new(Arc::new(
-            worker::SystemClock,
-        ))));
-        #[cfg(feature = "im")]
-        if let Some(cleaner) =
-            p2p::call_cleanup::P2pCallStateCleaner::from_env(Arc::new(worker::SystemClock))
-        {
-            available.push(Arc::new(cleaner));
-        }
-        #[cfg(feature = "im")]
-        available.push(Arc::new(
-            p2p::peer_revocation::P2pPeerRevocationWorker::default(),
-        ));
-        #[cfg(feature = "im")]
-        available.push(Arc::new(
-            messaging::device_ready::DeviceReadyHooks::default().into_worker(),
-        ));
+        im_bootstrap::ImHost::extend_workers(&mut available);
         if let Some(mirror) =
             audit::AuditMirrorWorker::from_config(&app_config.audit).map_err(|_| {
                 std::io::Error::new(
@@ -1025,8 +946,6 @@ async fn main() -> std::io::Result<()> {
     let audit_manager_data = audit_manager.clone();
     let analytics_manager_data = analytics_manager.clone();
     let analytics_query_data = analytics_query_service.clone();
-    #[cfg(feature = "im")]
-    let im_runtime_data = im_runtime.clone();
     let auth_service_data = auth_service.clone();
     let tenant_service_data = tenant_service.clone();
     let menu_service_data = menu_service.clone();
@@ -1074,21 +993,7 @@ async fn main() -> std::io::Result<()> {
         #[cfg(any(feature = "search-typesense", feature = "search-meilisearch"))]
         probes.push(startup::search_readiness_probe(search_client.clone()));
         probes.push(analytics_runtime.readiness_probe());
-        #[cfg(feature = "im")]
-        match im_runtime.clone() {
-            Some(im) => probes.push(Arc::new(health::FnProbe::new("im", move || {
-                let im = im.clone();
-                Box::pin(async move {
-                    match im.integrated_messaging.readiness().await {
-                        Ok(()) => health::ProbeState::Ok,
-                        Err(reason) => health::ProbeState::Down(reason.into()),
-                    }
-                })
-            }))),
-            None => probes.push(health::disabled_probe("im")),
-        }
-        #[cfg(not(feature = "im"))]
-        probes.push(health::disabled_probe("im"));
+        probes.push(im_host.readiness_probe());
         health::HealthProbes(probes)
     };
     log::info!(
@@ -1130,21 +1035,6 @@ async fn main() -> std::io::Result<()> {
         features: surfaces::disabled::FeatureSwitches::from_config(&app_config),
         idempotency: idempotency_deps,
     };
-    #[cfg(all(feature = "diesel-backend", feature = "im"))]
-    let push_credential_runtime = db_pool
-        .clone()
-        .filter(|_| served_surfaces.contains(&roles::Surface::Console))
-        .zip(_kms_envelope.clone())
-        .zip(app_config.kms.push_credential_wrap_ref.as_deref())
-        .filter(|(_, key_ref)| !key_ref.trim().is_empty())
-        .map(|((pool, kms), key_ref)| {
-            web::Data::new(surfaces::push_credentials::PushCredentialRuntime::new(
-                pool,
-                kms,
-                key_ref,
-                Arc::new(worker::SystemClock),
-            ))
-        });
     #[cfg(feature = "diesel-backend")]
     let serves_dist = served_surfaces.contains(&roles::Surface::Dist);
     #[cfg(feature = "diesel-backend")]
@@ -1317,32 +1207,16 @@ async fn main() -> std::io::Result<()> {
             Arc::new(worker::SystemClock),
         ))
     });
-    #[cfg(all(feature = "im", feature = "diesel-backend"))]
-    let im_credentials_runtime = if let Some(pool) = db_pool.clone().filter(|_| serves_oauth) {
-        let local_server_key = match im_runtime.as_ref() {
-            Some(runtime) => runtime
-                .integrated_messaging
-                .protocol_server()
-                .message_server()
-                .read()
-                .await
-                .key_manager()
-                .pinned_key()
-                .map(|key| key.public),
-            None => None,
-        };
-        services::im_credentials::ImCredentialService::configured(
-            pool,
-            _kms_envelope.clone(),
+    #[cfg(feature = "diesel-backend")]
+    im_host
+        .prepare_surfaces(
+            &served_surfaces,
+            db_pool.as_ref(),
+            _kms_envelope.as_ref(),
             &app_config.kms,
             kms_run_mode,
-            local_server_key,
         )
-        .await?
-        .map(web::Data::new)
-    } else {
-        None
-    };
+        .await?;
     #[cfg(feature = "diesel-backend")]
     let jwks_runtime = db_pool
         .clone()
@@ -1359,6 +1233,7 @@ async fn main() -> std::io::Result<()> {
     let shutdown_drain = std::time::Duration::from_secs(app_config.shutdown.drain_secs);
     let shutdown_state = shutdown::ShutdownState::default();
     let http_shutdown_state = shutdown_state.clone();
+    let im_http = im_host.clone();
     let server = HttpServer::new(move || {
         let mut app = App::new()
             .app_data(web::Data::from(app_state.clone()))
@@ -1385,10 +1260,6 @@ async fn main() -> std::io::Result<()> {
         if let Some(rotation) = &manifest_rotation_runtime {
             app = app.app_data(rotation.clone());
         }
-        #[cfg(all(feature = "diesel-backend", feature = "im"))]
-        if let Some(runtime) = &push_credential_runtime {
-            app = app.app_data(runtime.clone());
-        }
         #[cfg(all(feature = "diesel-backend", feature = "redis-cache"))]
         if let Some(challenge) = &device_challenge_runtime {
             app = app.app_data(challenge.clone());
@@ -1396,10 +1267,6 @@ async fn main() -> std::io::Result<()> {
         #[cfg(feature = "diesel-backend")]
         if let Some(verifier) = &device_session_verifier {
             app = app.app_data(verifier.clone());
-        }
-        #[cfg(all(feature = "im", feature = "diesel-backend"))]
-        if let Some(runtime) = &im_credentials_runtime {
-            app = app.app_data(runtime.clone());
         }
         #[cfg(feature = "diesel-backend")]
         if let Some(runtime) = &jwks_runtime {
@@ -1454,18 +1321,6 @@ async fn main() -> std::io::Result<()> {
             app = app.app_data(web::Data::new(analytics_query.clone()));
         }
 
-        // IM app_data（feature `im`）
-        #[cfg(feature = "im")]
-        if let Some(ref im) = im_runtime_data {
-            app = app
-                .app_data(web::Data::new(im.connection_manager.clone()))
-                .app_data(web::Data::new(im.msg_auth_service.clone()))
-                .app_data(web::Data::new(im.integrated_messaging.clone()));
-            if let Some(ref runtime) = im.cluster_runtime {
-                app = app.app_data(web::Data::new(runtime.clone()));
-            }
-        }
-
         app
             // actix 先执行最后一个 wrap。RequestId → HttpObservability → SecurityHeaders → Cors →
             // SDK 版本门 → IP 限流 → I18n → 上游 Auth → 上游 TenantIsolation（仅旧路由
@@ -1507,15 +1362,7 @@ async fn main() -> std::io::Result<()> {
             .configure(|cfg| {
                 surfaces::configure(cfg, &served_surfaces, &surface_chains, surfaces::mount_all)
             })
-            // Integrated messaging + WebSocket routes (feature `im`, im / all 角色)
-            .configure(|cfg| {
-                #[cfg(feature = "im")]
-                if im_routes_enabled {
-                    configure_im_routes(cfg);
-                }
-                #[cfg(not(feature = "im"))]
-                configure_im_routes(cfg);
-            })
+            .configure(|cfg| im_http.configure_http(cfg))
             // 健康面：GET /api/v1/version（所有角色）
             .configure(|cfg| version::configure(cfg, min_sdk_version))
             .default_service(web::to(surfaces::not_mounted))
@@ -1604,21 +1451,13 @@ async fn main() -> std::io::Result<()> {
         shutdown_drain,
         worker_shutdown,
         worker_handles,
-        async {
-            #[cfg(feature = "im")]
-            if let Some(im) = &im_runtime {
-                im.shutdown().await;
-            }
-        },
+        im_host.stop(),
         server_handle,
     )
     .await;
     server_task.await.map_err(std::io::Error::other)??;
 
-    #[cfg(feature = "im")]
-    if let Some(im) = &im_runtime {
-        im.drain_socket_cleanup().await;
-    }
+    im_host.drain_socket_cleanup().await;
 
     #[cfg(feature = "otel")]
     tracing_setup::shutdown_otel();

@@ -460,6 +460,8 @@ async fn should_register_both_im_replicas_in_shared_redis() {
                 ("REDIS_KEY_PREFIX", &prefix),
                 ("UPDATES_CLUSTER_TOTAL_SHARDS", "2"),
                 ("MP_IM_POD_UID", &uid.to_string()),
+                ("SHUTDOWN_DRAIN_SECS", "0"),
+                ("SHUTDOWN_TIMEOUT_SECS", "2"),
             ],
         )
         .await;
@@ -543,12 +545,35 @@ async fn should_register_both_im_replicas_in_shared_redis() {
     })
     .await
     .expect("real replica workers deliver the policy change and expire the core session");
-    for (_, mut child, port) in replicas {
+    for (index, (dir, mut child, port)) in replicas.into_iter().enumerate() {
         let address = format!("http://127.0.0.1:{port}");
         assert!(
             nodes.values().any(|entry| entry.contains(&address)),
             "missing {address}"
         );
-        child.kill().await.unwrap();
+        if cfg!(unix) {
+            assert!(Command::new("kill")
+                .args(["-TERM", &child.id().unwrap().to_string()])
+                .status()
+                .await
+                .unwrap()
+                .success());
+            let status = tokio::time::timeout(Duration::from_secs(15), child.wait())
+                .await
+                .expect("gateway shutdown completes")
+                .unwrap();
+            assert!(
+                status.success(),
+                "gateway shutdown exited {status}\n{}",
+                fs::read_to_string(dir.path().join("runtime.log")).unwrap()
+            );
+            let remaining = redis
+                .hash_entries(&format!("{prefix}im:cluster:nodes"))
+                .unwrap();
+            assert_eq!(remaining.len(), 1 - index, "only this replica unregisters");
+            assert!(remaining.values().all(|entry| !entry.contains(&address)));
+        } else {
+            child.kill().await.unwrap();
+        }
     }
 }

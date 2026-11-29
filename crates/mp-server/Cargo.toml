@@ -45,6 +45,7 @@ analytics-clickhouse = ["dep:clickhouse"]
 # there is no separate `p2p` feature any more).
 im = [
     "dep:mp-im",
+    "mp-im/server",
     "mp-im/external-push",
     "mp-im/websocket",
     "dep:im-protocol",

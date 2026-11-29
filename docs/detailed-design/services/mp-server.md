@@ -308,11 +308,13 @@ async fn receive_hint(bus: &MqClient, apply: impl FnOnce(&[u8]) -> bool) -> MqRe
 
 实现入口为 `main.rs` 的信号处理和 `shutdown::graceful_shutdown`。
 
+兼容 IM 入口由 `im_bootstrap::ImHost` 装配。它选择运行网关的角色并提供就绪探针、Wire2 路由、平台凭据、推送凭据和维护任务。Auth 角色可单独签发凭据，`im` 或 `all` 角色才启动兼容网关。关闭 feature 时，适配器报告 `checks.im=disabled`，公开面仍由原路由返回 3800。 [装配入口](../../../crates/mp-server/src/im_bootstrap.rs)
+
 1. SIGINT / SIGTERM → `ready=false`（`/ready` 立即 503，LB 摘流）；等待 `SHUTDOWN_DRAIN_SECS`（默认 5s）。
 2. `cancel` 所有 worker（§8 第 5 步）。运行中的 tick 最多等待 25 秒，剩余时间释放租约。整个 worker 阶段最多 30 秒。数据库无法在期限内删除租约时，由租约 TTL 兜底。
-3. feature `im`：`integrated_messaging.stop()` [搬]。
+3. `ImHost::stop()` 停止兼容 IM 协议服务，并注销当前 Redis 集群节点。
 4. `server.stop(graceful=true)` 等待在途请求，上限 15s [搬]。
-5. 释放 Redis 连接、flush tracing；退出码 0。
+5. `ImHost::drain_socket_cleanup()` 等待 HTTP 结束后的断连清理与恢复快照。释放 Redis 连接，flush tracing，正常退出。
 
 ## 11. 配置键（本文件新增部分）
 

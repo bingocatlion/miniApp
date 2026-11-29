@@ -1,311 +1,298 @@
-//! IM runtime bootstrap (feature `im`).
-//!
-//! backend-copy-plan §4 / §9: the protocol-id allocator, cluster runtime, connection manager, message
-//! auth and integrated messaging service blocks of `main.rs` live here so that a build without `im`
-//! registers no IM `app_data`, route or shutdown step. P1 moves this file to `crates/mp-im`.
+//! Platform ports and role selection for the embedded IM services.
 
-use std::env;
 use std::sync::Arc;
 
 use actix_web::web;
 use tokio::sync::RwLock;
 
-use crate::audit::AuditLogManager;
-use crate::cluster::ClusterRuntime;
-use crate::messaging::connection_adapter::ConnectionAdapterConfig;
-use crate::messaging::connection_manager::ConnectionManager;
-use crate::messaging::integration::{configure_integrated_messaging, IntegratedMessagingService};
-use crate::messaging::message_router::MessageRouterConfig;
-use crate::messaging::permission_integrator::{PermissionIntegrator, PermissionIntegratorConfig};
-use crate::messaging::protocol_server::ProtocolServerConfig;
-use crate::messaging::repository_manager::{RepositoryManager, RepositoryManagerConfig};
-use crate::monitoring::SystemMetrics;
-use crate::repository::DatabaseManager;
-use crate::services::message_auth::MessageAuthService;
-use crate::services::user::UserIdAllocator;
-use crate::services::FileService;
+use crate::{
+    audit::AuditLogManager,
+    health::{self, ReadinessProbe},
+    monitoring::SystemMetrics,
+    repository::DatabaseManager,
+    services::{user::UserIdAllocator, AuthService, FileService},
+};
 
-/// Parses the deployment's optional Wire2 v2 host allowlist before starting IM.
-fn wire2_envelope_hosts() -> Result<Vec<crate::messaging::wire2_auth::Wire2EnvelopeHost>, String> {
-    const VARIABLE: &str = "MP_WIRE2_ENVELOPE_V2_HOSTS";
-    let raw = match env::var(VARIABLE) {
-        Ok(raw) => raw,
-        Err(env::VarError::NotPresent) => return Ok(Vec::new()),
-        Err(error) => return Err(format!("{VARIABLE}: {error}")),
-    };
-    serde_json::from_str(&raw).map_err(|error| format!("{VARIABLE}: {error}"))
-}
-
-/// Resolves the PostgreSQL authority for a platform IM gateway.
 #[cfg(feature = "diesel-backend")]
-pub(super) fn platform_authority_pool(
-    repository_pool: Option<&crate::db::DbPool>,
-) -> std::io::Result<crate::db::DbPool> {
-    if let Some(pool) = repository_pool {
-        return Ok(pool.clone());
-    }
-    crate::db::establish_connection_pool().map_err(std::io::Error::other)
-}
+use crate::{config::KmsConfig, db::DbPool, roles::Surface, security::kms::KmsEnvelope};
+#[cfg(feature = "diesel-backend")]
+use std::collections::BTreeSet;
 
-/// IM services shared with the HTTP app and the shutdown sequence.
-pub struct ImRuntime {
-    pub connection_manager: Arc<ConnectionManager>,
-    pub msg_auth_service: Arc<MessageAuthService>,
-    pub integrated_messaging: Arc<IntegratedMessagingService>,
-    pub cluster_runtime: Option<Arc<ClusterRuntime>>,
-}
+#[cfg(feature = "im")]
+mod runtime;
 
-/// Protocol user-id allocator for `UserService` (former `main.rs` 411–438).
-pub async fn user_id_allocator(db_manager: &DatabaseManager) -> Option<Arc<dyn UserIdAllocator>> {
-    match crate::messaging::protocol_id_allocator::ProtocolIdAllocator::from_database_manager(
-        db_manager,
-    ) {
-        Ok(allocator) => {
-            let allocator = Arc::new(allocator);
-            if let Err(err) = allocator
-                .ensure_schema(crate::config::get_default_app_id())
-                .await
-            {
-                log::warn!("Failed to ensure user id allocator schema: {}", err);
-            }
-            Some(allocator)
-        }
-        Err(err) => {
-            log::warn!(
-                "User id allocator disabled for current backend, fallback to timestamp id: {}",
-                err
-            );
-            None
-        }
-    }
-}
+#[cfg(all(feature = "im", feature = "diesel-backend"))]
+use crate::{
+    services::im_credentials::ImCredentialService,
+    surfaces::push_credentials::PushCredentialRuntime,
+};
 
-/// Start the IM runtime (former `main.rs` 501–635). Exits the process when the integrated messaging
-/// service cannot start, as before.
-pub async fn bootstrap_im(
-    db_manager: DatabaseManager,
-    host: &str,
-    port: u16,
-    system_metrics: Arc<SystemMetrics>,
-    file_service: Arc<RwLock<FileService>>,
-    audit_manager: Option<Arc<AuditLogManager>>,
-    #[cfg(feature = "diesel-backend")] platform_session_authenticator: Option<
-        Arc<crate::messaging::wire2_auth::PlatformSessionAuthenticator>,
-    >,
-    #[cfg(feature = "diesel-backend")] push_credentials: Option<
-        Arc<dyn crate::updates::push::provider::CredentialSource>,
-    >,
-) -> Option<ImRuntime> {
-    #[cfg(all(feature = "diesel-backend", feature = "redis-cache"))]
-    let platform_auth = platform_session_authenticator.is_some();
-    let updates_config = crate::updates::config::UpdatesConfig::from_env();
-    let connection_manager = Arc::new(ConnectionManager::new_with_metrics(system_metrics.clone()));
-
-    // 消息域权限服务：基于业务仓储与连接订阅关系，不依赖 Casbin
-    let msg_auth_service = Arc::new(MessageAuthService::from_domain_context(
-        db_manager.user_repository(),
-        db_manager.chat_participant_repository(),
-        db_manager.channel_participant_repository(),
-        connection_manager.clone(),
-    ));
-
-    // Initialize integrated messaging service
-    let protocol_config = ProtocolServerConfig {
-        max_devices_per_user: Some(10),
-        session_key_ttl: std::time::Duration::from_secs(24 * 3600), // 24 hours
-        bind_address: env::var("PROTOCOL_SERVER_HOST").unwrap_or_else(|_| "127.0.0.1".to_string()),
-        port: env::var("PROTOCOL_SERVER_PORT")
-            .unwrap_or_else(|_| "8081".to_string())
-            .parse()
-            .unwrap_or(8081),
-        debug_logging: env::var("PROTOCOL_DEBUG")
-            .unwrap_or_else(|_| "false".to_string())
-            .parse()
-            .unwrap_or(false),
-        updates_state_store_path: env::var("UPDATES_STATE_STORE_PATH").ok(),
-        wire2_envelope_hosts: wire2_envelope_hosts()
-            .expect("Invalid IM envelope host configuration"),
-        #[cfg(feature = "diesel-backend")]
-        platform_session_authenticator,
-    };
-
-    let router_config = MessageRouterConfig::default();
-    let connection_config = ConnectionAdapterConfig::default();
-
-    // Create permission integrator
-    let permission_integrator = Arc::new(
-        PermissionIntegrator::new(
-            PermissionIntegratorConfig::default(),
-            msg_auth_service.clone(),
-        )
-        .await
-        .expect("Failed to create permission integrator"),
-    );
-
-    // Create repository manager
-    let repository_manager = Arc::new(
-        RepositoryManager::new(db_manager, RepositoryManagerConfig::default())
-            .await
-            .expect("Failed to create repository manager"),
-    );
-
-    // Create integrated messaging service
-    let integrated_messaging = Arc::new(
-        IntegratedMessagingService::new(
-            protocol_config,
-            router_config,
-            connection_config,
-            connection_manager.clone(),
-            msg_auth_service.clone(),
-            permission_integrator,
-            repository_manager,
-            file_service,
-            audit_manager,
-        )
-        .await
-        .expect("Failed to create integrated messaging service"),
-    );
-    integrated_messaging
-        .protocol_server()
-        .set_updates_system_metrics(system_metrics);
+/// Resources already opened by the platform, moved into the embedded gateway on startup.
+#[cfg_attr(not(feature = "im"), allow(dead_code))]
+pub(super) struct ImLaunch<'a> {
+    pub database: DatabaseManager,
+    pub bind: (&'a str, u16),
+    pub metrics: Arc<SystemMetrics>,
+    pub files: Arc<RwLock<FileService>>,
+    pub audit: Option<Arc<AuditLogManager>>,
     #[cfg(feature = "diesel-backend")]
-    if let Some(source) = push_credentials {
-        integrated_messaging
-            .protocol_server()
-            .set_host_push_credentials(source);
+    pub postgres: Option<&'a DbPool>,
+    #[cfg(feature = "diesel-backend")]
+    pub kms: Option<&'a Arc<dyn KmsEnvelope>>,
+    #[cfg(feature = "diesel-backend")]
+    pub kms_config: &'a KmsConfig,
+}
+
+/// Owns the platform-facing IM gateway and the optional surfaces that use it.
+#[derive(Clone, Default)]
+pub(super) struct ImHost {
+    #[cfg(feature = "im")]
+    serves_im: bool,
+    #[cfg(feature = "im")]
+    gateway: Option<Arc<runtime::ImRuntime>>,
+    #[cfg(all(feature = "im", feature = "diesel-backend"))]
+    platform_pool: Option<DbPool>,
+    #[cfg(all(feature = "im", feature = "diesel-backend"))]
+    credentials: Option<web::Data<ImCredentialService>>,
+    #[cfg(all(feature = "im", feature = "diesel-backend"))]
+    push_credentials: Option<web::Data<PushCredentialRuntime>>,
+}
+
+impl ImHost {
+    /// Resolves the platform PostgreSQL fallback only for a gateway using platform credentials.
+    pub fn new(
+        _serves_im: bool,
+        #[cfg(feature = "diesel-backend")] _repository_pool: Option<&DbPool>,
+    ) -> std::io::Result<Self> {
+        #[cfg(all(feature = "im", feature = "diesel-backend"))]
+        let platform_pool = if _serves_im && std::env::var_os("JWT_SECRET_IM").is_some() {
+            Some(runtime::platform_authority_pool(_repository_pool)?)
+        } else {
+            None
+        };
+        Ok(Self {
+            #[cfg(feature = "im")]
+            serves_im: _serves_im,
+            #[cfg(all(feature = "im", feature = "diesel-backend"))]
+            platform_pool,
+            ..Self::default()
+        })
     }
-    let nats_needs_shared_presence = cfg!(feature = "redis-cache")
-        && integrated_messaging
-            .protocol_server()
-            .updates_manager()
-            .uses_nats_event_bus();
-    let cluster_runtime = if updates_config.cluster_total_shards > 1 || nats_needs_shared_presence {
-        Some(Arc::new(ClusterRuntime::start_configured(
-            updates_config.cluster_node_id,
-            format!("http://{}:{}", host, port),
-            updates_config.cluster_total_shards as u32,
-            updates_config.heartbeat_interval_seconds,
-            updates_config.heartbeat_timeout_multiplier,
-            #[cfg(feature = "redis-cache")]
-            crate::config::redis_cache_keyspace,
-        )))
-    } else {
+
+    /// Returns the extra authority pool when the repository backend supplies no PostgreSQL pool.
+    #[cfg(feature = "diesel-backend")]
+    pub fn platform_pool(&self) -> Option<&DbPool> {
+        #[cfg(feature = "im")]
+        return self.platform_pool.as_ref();
+        #[cfg(not(feature = "im"))]
         None
-    };
-    if let Some(runtime) = &cluster_runtime {
-        log::info!(
-            "Cluster runtime enabled: node_id={} total_shards={}",
-            runtime.local_node_id,
-            updates_config.cluster_total_shards
-        );
     }
 
-    #[cfg(feature = "redis-cache")]
-    if let Some(cache) = im_redis_cache() {
-        let server = integrated_messaging.protocol_server();
-        #[cfg(feature = "diesel-backend")]
-        if platform_auth {
-            server.set_platform_revocation_cache(cache.clone());
-        }
-        if let Some(cluster) = cluster_runtime.as_ref() {
-            server.set_redis_cluster_push(cluster.local_node_id, cache, cluster.registry.clone());
-        }
-    } else if cluster_runtime.is_some() {
-        log::warn!("IM cluster push Redis configuration is unavailable");
+    /// Attaches IM authorization policy support to the shared platform auth service.
+    pub fn prepare_auth(service: AuthService, _database: &DatabaseManager) -> AuthService {
+        #[cfg(feature = "im")]
+        return service
+            .with_authorization_policy_repository(_database.authorization_policy_repository());
+        #[cfg(not(feature = "im"))]
+        service
     }
 
-    // Start the integrated messaging service
-    if let Err(e) = integrated_messaging.start().await {
-        log::error!("Failed to start integrated messaging service: {}", e);
-        std::process::exit(1);
+    /// Opens the existing protocol user allocator for builds that compile IM.
+    pub async fn user_id_allocator(
+        _database: &DatabaseManager,
+    ) -> Option<Arc<dyn UserIdAllocator>> {
+        #[cfg(feature = "im")]
+        return runtime::user_id_allocator(_database).await;
+        #[cfg(not(feature = "im"))]
+        None
     }
-    log::info!("Integrated messaging service started successfully");
 
-    Some(ImRuntime {
-        connection_manager,
-        msg_auth_service,
-        integrated_messaging,
-        cluster_runtime,
-    })
-}
-
-/// Opens the shared Redis namespace for IM notifications, presence and peer delivery.
-#[cfg(feature = "redis-cache")]
-fn im_redis_cache() -> Option<mp_infra::cache::CacheClient> {
-    use mp_infra::{cache::CacheClient, redis_runtime::RedisConfig};
-
-    crate::config::redis_cache_keyspace()
-        .ok()
-        .zip(RedisConfig::from_platform_env().ok())
-        .and_then(|(keys, topology)| CacheClient::from_topology(topology, keys).ok())
-}
-
-/// IM HTTP / WebSocket routes (former `main.rs` 781–783).
-pub fn configure_routes(cfg: &mut web::ServiceConfig) {
-    cfg.configure(configure_integrated_messaging)
-        // WebSocket 路由
-        .service(crate::api::messages::send_message);
-}
-
-impl ImRuntime {
-    /// Lets the protocol executor finish socket detachments after Actix drains its workers.
-    pub async fn drain_socket_cleanup(&self) {
-        let protocol = self.integrated_messaging.protocol_server();
-        if !protocol
-            .drain_socket_cleanup(std::time::Duration::from_secs(5))
+    /// Starts the protocol stack only on a hosted gateway role.
+    pub async fn start(&mut self, _launch: ImLaunch<'_>) -> std::io::Result<()> {
+        #[cfg(feature = "im")]
+        if self.serves_im {
+            #[cfg(feature = "diesel-backend")]
+            let auth = match self.platform_pool.clone() {
+                Some(pool) => {
+                    let kms = _launch.kms.ok_or_else(|| {
+                        std::io::Error::new(
+                            std::io::ErrorKind::InvalidInput,
+                            "platform Wire2 credentials require KMS",
+                        )
+                    })?;
+                    let secret =
+                        crate::services::im_credentials::load_im_jwt_secret(kms.as_ref()).await?;
+                    Some(Arc::new(
+                        crate::messaging::wire2_auth::PlatformSessionAuthenticator::new(
+                            pool,
+                            &secret,
+                            Arc::new(crate::worker::SystemClock),
+                        ),
+                    ))
+                }
+                None => None,
+            };
+            #[cfg(feature = "diesel-backend")]
+            let push_credentials = _launch.postgres.map(|pool| {
+                let wrapping = _launch.kms.cloned().zip(
+                    _launch
+                        .kms_config
+                        .push_credential_wrap_ref
+                        .clone()
+                        .filter(|key| !key.trim().is_empty()),
+                );
+                Arc::new(
+                    crate::updates::push::credential_source::PostgresCredentialSource::new(
+                        pool.clone(),
+                        wrapping,
+                    ),
+                ) as Arc<dyn crate::updates::push::provider::CredentialSource>
+            });
+            self.gateway = runtime::bootstrap_im(
+                _launch.database,
+                _launch.bind.0,
+                _launch.bind.1,
+                _launch.metrics,
+                _launch.files,
+                _launch.audit,
+                #[cfg(feature = "diesel-backend")]
+                auth,
+                #[cfg(feature = "diesel-backend")]
+                push_credentials,
+            )
             .await
+            .map(Arc::new);
+        }
+        Ok(())
+    }
+
+    /// Prepares OAuth credential issuance and console provider settings for their respective roles.
+    #[cfg(feature = "diesel-backend")]
+    pub async fn prepare_surfaces(
+        &mut self,
+        _surfaces: &BTreeSet<Surface>,
+        _repository_pool: Option<&DbPool>,
+        _kms: Option<&Arc<dyn KmsEnvelope>>,
+        _config: &KmsConfig,
+        _run_mode: &str,
+    ) -> std::io::Result<()> {
+        #[cfg(feature = "im")]
+        if let Some(pool) = _repository_pool {
+            if _surfaces.contains(&Surface::Console) {
+                self.push_credentials = _kms
+                    .cloned()
+                    .zip(_config.push_credential_wrap_ref.as_deref())
+                    .filter(|(_, key_ref)| !key_ref.trim().is_empty())
+                    .map(|(kms, key_ref)| {
+                        web::Data::new(PushCredentialRuntime::new(
+                            pool.clone(),
+                            kms,
+                            key_ref,
+                            Arc::new(crate::worker::SystemClock),
+                        ))
+                    });
+            }
+            if _surfaces.contains(&Surface::OAuth) {
+                let local_key = match &self.gateway {
+                    Some(gateway) => gateway
+                        .integrated_messaging
+                        .protocol_server()
+                        .message_server()
+                        .read()
+                        .await
+                        .key_manager()
+                        .pinned_key()
+                        .map(|key| key.public),
+                    None => None,
+                };
+                self.credentials = ImCredentialService::configured(
+                    pool.clone(),
+                    _kms.cloned(),
+                    _config,
+                    _run_mode,
+                    local_key,
+                )
+                .await?
+                .map(web::Data::new);
+            }
+        }
+        Ok(())
+    }
+
+    /// Registers platform-scheduled IM maintenance. The worker dispatcher applies the role policy.
+    #[cfg(feature = "diesel-backend")]
+    pub fn extend_workers(_workers: &mut Vec<Arc<dyn crate::worker::Worker>>) {
+        #[cfg(feature = "im")]
         {
-            log::warn!("IM socket cleanup exceeded the shutdown deadline");
+            use crate::{messaging::device_ready::DeviceReadyHooks, p2p, worker::SystemClock};
+            _workers.push(Arc::new(p2p::mailbox::P2pMailboxCleaner::new(Arc::new(
+                SystemClock,
+            ))));
+            if let Some(cleaner) =
+                p2p::call_cleanup::P2pCallStateCleaner::from_env(Arc::new(SystemClock))
+            {
+                _workers.push(Arc::new(cleaner));
+            }
+            _workers.push(Arc::new(
+                p2p::peer_revocation::P2pPeerRevocationWorker::default(),
+            ));
+            _workers.push(Arc::new(DeviceReadyHooks::default().into_worker()));
         }
     }
 
-    /// IM part of the graceful shutdown (former `main.rs` 862–870).
-    pub async fn shutdown(&self) {
-        log::info!("Shutting down integrated messaging service...");
-        if let Err(e) = self.integrated_messaging.stop().await {
-            log::error!("Error stopping integrated messaging service: {}", e);
+    /// Exposes gateway readiness and reports disabled on roles that have no gateway.
+    pub fn readiness_probe(&self) -> Arc<dyn ReadinessProbe> {
+        #[cfg(feature = "im")]
+        if let Some(gateway) = self.gateway.clone() {
+            return Arc::new(health::FnProbe::new("im", move || {
+                let gateway = gateway.clone();
+                Box::pin(async move {
+                    match gateway.integrated_messaging.readiness().await {
+                        Ok(()) => health::ProbeState::Ok,
+                        Err(reason) => health::ProbeState::Down(reason.into()),
+                    }
+                })
+            }));
         }
+        health::disabled_probe("im")
+    }
 
-        if let Some(runtime) = &self.cluster_runtime {
-            log::info!("Shutting down cluster runtime...");
-            runtime.stop();
+    /// Installs IM dependencies and Wire2 routes in the role-selected HTTP application.
+    pub fn configure_http(&self, _cfg: &mut web::ServiceConfig) {
+        #[cfg(all(feature = "im", feature = "diesel-backend"))]
+        {
+            if let Some(credentials) = &self.credentials {
+                _cfg.app_data(credentials.clone());
+            }
+            if let Some(credentials) = &self.push_credentials {
+                _cfg.app_data(credentials.clone());
+            }
+        }
+        #[cfg(feature = "im")]
+        if let Some(gateway) = &self.gateway {
+            _cfg.app_data(web::Data::new(gateway.connection_manager.clone()))
+                .app_data(web::Data::new(gateway.msg_auth_service.clone()))
+                .app_data(web::Data::new(gateway.integrated_messaging.clone()));
+            if let Some(cluster) = &gateway.cluster_runtime {
+                _cfg.app_data(web::Data::new(cluster.clone()));
+            }
+            runtime::configure_routes(_cfg);
         }
     }
-}
 
-#[cfg(all(test, feature = "diesel-backend", feature = "scylla-backend"))]
-mod tests {
-    use diesel::{sql_types::Integer, QueryableByName, RunQueryDsl};
-
-    /// A backend with no PostgreSQL repository pool can still check platform authority.
-    #[test]
-    #[ignore = "requires a disposable PostgreSQL DATABASE_URL and MP_LIB_TESTS_USE_DB=1"]
-    fn should_open_platform_authority_pool_without_a_postgres_repository() {
-        #[derive(QueryableByName)]
-        struct Probe {
-            #[diesel(sql_type = Integer)]
-            answer: i32,
+    /// Signals the gateway before the HTTP server starts draining workers.
+    pub async fn stop(&self) {
+        #[cfg(feature = "im")]
+        if let Some(gateway) = &self.gateway {
+            gateway.shutdown().await;
         }
+    }
 
-        let pool = super::platform_authority_pool(None).expect("platform authority pool");
-        let mut conn = pool.get().unwrap();
-        let probe: Probe = diesel::sql_query("SELECT 1 AS answer")
-            .get_result(&mut conn)
-            .unwrap();
-        assert_eq!(probe.answer, 1);
-        let primary = diesel::r2d2::Pool::builder()
-            .max_size(1)
-            .build(diesel::r2d2::ConnectionManager::new(
-                std::env::var("DATABASE_URL").unwrap(),
-            ))
-            .unwrap();
-        let checked_out = primary.get().unwrap();
-        let reused = super::platform_authority_pool(Some(&primary)).unwrap();
-        assert!(
-            reused.try_get().is_none(),
-            "the one connection is checked out"
-        );
-        drop(checked_out);
-        assert!(reused.try_get().is_some(), "the shared connection is idle");
+    /// Awaits outstanding detachments once the last HTTP worker has stopped.
+    pub async fn drain_socket_cleanup(&self) {
+        #[cfg(feature = "im")]
+        if let Some(gateway) = &self.gateway {
+            gateway.drain_socket_cleanup().await;
+        }
     }
 }
