@@ -745,6 +745,10 @@ PostgreSQL 的旧版会话接口按宿主映射进入 `TenantTx::run_for_app`。
 
 例如设备 B 用 Auth 签发的证书和设备私钥对端点 ID 签名，在网关 2 调用 `p2p.peerRegister`。服务同时提交端点和证书。相同宿主的设备 A 可在网关 1 按 B 的 IM 账号和设备查到端点。若替换端点 ID 后沿用原签名，注册返回 `PERMISSION_DENIED`。B 解除登记后，A 的下一次查询返回离线。
 
+独立网关注册五个 `p2p.mailbox*` 方法，沿用同一个 PostgreSQL 租户事务和发送方授权。例如设备 A 把密文提交到网关 1，目标设备 B 从网关 2 或重连后的任一副本拉取。设备按已认证的账号和设备 ID 拉取，未确认的条目可重投。确认请求返回本次实际删除的 ID，重复确认返回未命中。服务使用密文字节数计量配额。
+
+独立网关启动时及此后每 60 秒按配置的租户和宿主各清理最多 1,000 条过期记录，使用 `ab_im_app` 的租户事务。并发副本跳过已被锁定的行，平台 worker 继续使用相同的批量删除语句和原有工作租约。
+
 服务端 `p2p/**`、`messaging/p2p_*` 处理器由 feature `im` 管理。`0105_ab_im_p2p` 迁移为 `ab_im.p2p_peers`、`ab_im.p2p_mailbox_items` 建立租户绑定与 RLS。PostgreSQL 仓储根据请求的协议 app 解析租户。全局邮箱过期清理由 `ab_im_worker` 执行。设备证书校验见 OpenSpec `f3-identity-base` 的 `identity/device-certificate`。行为规格见 `f5-im-p2p-runtime` 的 `p2p/peer-connectivity`。
 
 对等端和邮箱按 app 读取、计算配额或删除时，查询同时绑定同一 `TenantTx` 解析出的 `tenant_id`。插入由映射触发器设置租户并通过 RLS 写检查。受限 PG17 契约以 Diesel Instrumentation 检查实际发出的 SQL。

@@ -10,7 +10,9 @@ use im_protocol::server::{
 };
 use mp_im::cluster::ClusterRuntime;
 use mp_im::envelope::rpc::PgPool;
+use mp_im::p2p::mailbox::{postgres::DieselP2pMailboxStore, P2pMailboxService};
 use mp_im::p2p::peer::postgres::register_postgres_peer_handlers;
+use mp_im::p2p::rpc::p2p_mailbox_handlers::register_p2p_mailbox_handlers;
 use mp_im::protocol::platform_auth::PlatformSessionAuthenticator;
 use mp_im::protocol::websocket::{
     gateway::{RedisEnvelopeRelay, Wire2WebSocketConfig, Wire2WebSocketGateway},
@@ -328,6 +330,14 @@ async fn serve(settings: Settings, pool: PgPool) -> io::Result<()> {
     );
     register_postgres_peer_handlers(server.rpc_server_mut(), pool.clone(), Arc::new(SystemClock))
         .map_err(|_| io::Error::other("IM peer registry startup failed"))?;
+    let mailbox = DieselP2pMailboxStore::new(pool.clone())
+        .map_err(|_| io::Error::other("IM mailbox startup failed"))?;
+    let rpc = server.rpc_server_mut();
+    register_p2p_mailbox_handlers(
+        |_, handler| rpc.register_handler(handler),
+        || 0,
+        Arc::new(P2pMailboxService::new(mailbox.clone())),
+    );
     let updates = settings.updates;
     let (push_tx, push_events) = tokio::sync::mpsc::channel(OFFLINE_PUSH_QUEUE_CAPACITY);
     let (gateway, relay) = Gateway::new(
@@ -402,7 +412,20 @@ async fn serve(settings: Settings, pool: PgPool) -> io::Result<()> {
     .await
     .map_err(|_| io::Error::other("IM cluster startup failed"))?;
     let (worker_shutdown, _) = tokio::sync::broadcast::channel(1);
-    let mut background = Vec::new();
+    let mailbox_hosts = settings
+        .hosts
+        .iter()
+        .map(|host| (host.tenant_id, host.app_id))
+        .collect();
+    let mailbox_shutdown = worker_shutdown.subscribe();
+    let mut background = vec![(
+        "mailbox expiry",
+        tokio::spawn(async move {
+            mailbox
+                .run_expiry_until_shutdown(mailbox_hosts, mailbox_shutdown)
+                .await;
+        }),
+    )];
     let offline = if local_endpoint_outbox {
         let seq_ttl =
             Duration::from_secs((updates.seq_cache_ttl_hours.max(1) as u64).saturating_mul(3600));

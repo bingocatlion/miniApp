@@ -18,10 +18,14 @@ use im_protocol::protocol::{
     MessageContent, MessageEnvelope, MessagesGetDialogsResponse, MessagesGetHistoryRequest,
     MessagesGetHistoryResponse, MessagesGetPeerDialogsRequest, MessagesGetPeerDialogsResponse,
     MessagesReadHistoryRequest, MessagesReadHistoryResponse, MessagesSendRequest,
-    MessagesSendResponse, P2pDevicePeer, P2pEndpointInfo, P2pPeerGetEndpointRequest,
+    MessagesSendResponse, P2pDevicePeer, P2pEndpointInfo, P2pMailboxAckDeleteRequest,
+    P2pMailboxAckDeleteResponse, P2pMailboxGetStateRequest, P2pMailboxGetStateResponse,
+    P2pMailboxItem, P2pMailboxPullRequest, P2pMailboxPullResponse, P2pMailboxPutBatchRequest,
+    P2pMailboxPutBatchResponse, P2pPayloadTypeValue, P2pPeerGetEndpointRequest,
     P2pPeerGetEndpointResponse, P2pPeerListRequest, P2pPeerListResponse, P2pPeerRegisterRequest,
-    P2pPeerRegisterResponse, P2pPeerUnregisterRequest, P2pPeerUnregisterResponse, TextContent,
-    UkUpdate, UpdatesGetDifferenceRequest, UpdatesGetDifferenceResponse, UpdatesGetStateResponse,
+    P2pPeerRegisterResponse, P2pPeerUnregisterRequest, P2pPeerUnregisterResponse, P2pRouteValue,
+    TextContent, UkUpdate, UpdatesGetDifferenceRequest, UpdatesGetDifferenceResponse,
+    UpdatesGetStateResponse,
 };
 use im_protocol::wire2::control::{
     error_code, session_state, ClientAuth, ClientOffer, MESSAGE_ENVELOPE_V2,
@@ -469,26 +473,200 @@ fn replay_endpoint(
     }
 }
 
-/// Registers a signed endpoint on one gateway and discovers it through another.
-async fn verify_peer_registry<S, E>(
-    left: (&mut S, &SessionHandle),
-    right: (&mut S, &SessionHandle),
-    (account_id, device_id): (i64, i64),
-    certificate: String,
-    signer: &SigningKey,
+/// Builds an encrypted mailbox item with independent sender and target device scopes.
+fn mailbox_item(id: &str, sender: (i64, i64), target: (i64, i64)) -> P2pMailboxItem {
+    let timestamp = chrono::Utc::now().timestamp_millis();
+    P2pMailboxItem {
+        item_id: id.into(),
+        app_id: APP_ID,
+        sender_account_id: sender.0,
+        sender_device_id: sender.1,
+        target_account_id: target.0,
+        target_device_id: target.1,
+        payload_type: P2pPayloadTypeValue::P2pPayloadEncryptedMessage as i32,
+        route: P2pRouteValue::P2pRouteMailbox as i32,
+        encrypted_payload: vec![0x91, 0x19, 0x32, 0xF2],
+        size_bytes: 1,
+        created_at: timestamp,
+        expires_at: timestamp + 60_000,
+        ..Default::default()
+    }
+}
+
+/// Seeds expired, active and unserved rows before a gateway starts its first sweep.
+fn seed_mailbox_expiry(db: &mut PgConnection, tenant: Uuid, unserved: (Uuid, i64)) {
+    let now = chrono::Utc::now().timestamp_millis();
+    for (id, tenant, app, expiry) in [
+        ("standalone-expiry-due", tenant, APP_ID, now - 1),
+        ("standalone-expiry-live", tenant, APP_ID, now + 120_000),
+        (
+            "standalone-expiry-unserved",
+            unserved.0,
+            unserved.1,
+            now - 1,
+        ),
+    ] {
+        diesel::sql_query(
+            "INSERT INTO ab_im.p2p_mailbox_items (
+                tenant_id, app_id, item_id, sender_account_id, sender_device_id,
+                target_account_id, target_device_id, payload_type, encrypted_payload,
+                size_bytes, route, delivery_state, trace_id, created_at, expires_at)
+             VALUES ($1,$2,$3,901,902,903,904,1,'\\x01',1,3,0,'expiry-fixture',$4,$5)",
+        )
+        .bind::<diesel::sql_types::Uuid, _>(tenant)
+        .bind::<diesel::sql_types::BigInt, _>(app)
+        .bind::<diesel::sql_types::Text, _>(id)
+        .bind::<diesel::sql_types::BigInt, _>(now - 2)
+        .bind::<diesel::sql_types::BigInt, _>(expiry)
+        .execute(db)
+        .unwrap();
+    }
+}
+
+/// Expects automatic deletion of the due row in the gateway's configured host only.
+async fn verify_mailbox_expiry(db: &mut PgConnection) {
+    #[derive(diesel::QueryableByName)]
+    struct ExpiryItem {
+        #[diesel(sql_type = diesel::sql_types::Text)]
+        item_id: String,
+    }
+    let remaining = tokio::time::timeout(Duration::from_secs(4), async {
+        loop {
+            let rows = diesel::sql_query(
+                "SELECT item_id FROM ab_im.p2p_mailbox_items
+                 WHERE item_id LIKE 'standalone-expiry-%' ORDER BY item_id",
+            )
+            .load::<ExpiryItem>(db)
+            .unwrap();
+            let ids: Vec<_> = rows.into_iter().map(|row| row.item_id).collect();
+            if !ids.iter().any(|id| id == "standalone-expiry-due") {
+                break ids;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("standalone mailbox expiry worker removed the due item");
+    assert_eq!(
+        remaining,
+        ["standalone-expiry-live", "standalone-expiry-unserved"]
+    );
+}
+
+/// Checks exact-device reads, redelivery before acknowledgement and duplicate acknowledgement.
+async fn verify_mailbox_delivery<S, E>(
+    socket: &mut S,
+    wire: &SessionHandle,
+    first: u64,
+    item: &P2pMailboxItem,
 ) where
     S: Sink<Ws> + Stream<Item = Result<awc::ws::Frame, E>> + Unpin,
     S::Error: std::fmt::Debug,
     E: std::fmt::Debug,
 {
-    let (left, left_wire) = left;
-    let (right, right_wire) = right;
-    let endpoint_id = "standalone-p2p-endpoint";
-    let registration = P2pPeerRegisterRequest {
+    let size = item.encrypted_payload.len() as i64;
+    let state: P2pMailboxGetStateResponse = rpc(
+        socket,
+        wire,
+        first,
+        ApiMethodId::ApiP2pMailboxgetstate,
+        P2pMailboxGetStateRequest {
+            app_id: item.app_id,
+            account_id: item.target_account_id,
+            device_id: item.target_device_id,
+        }
+        .encode_to_vec(),
+    )
+    .await;
+    let state = state.state.unwrap();
+    assert_eq!((state.pending_count, state.total_size_bytes), (1, size));
+    let pull = P2pMailboxPullRequest {
+        app_id: item.app_id,
+        account_id: item.target_account_id,
+        device_id: item.target_device_id,
+        ..Default::default()
+    };
+    let denied = rpc_response(
+        socket,
+        wire,
+        first + 1,
+        ApiMethodId::ApiP2pMailboxpull,
+        P2pMailboxPullRequest {
+            device_id: pull.device_id.wrapping_add(1),
+            ..pull.clone()
+        }
+        .encode_to_vec(),
+    )
+    .await;
+    assert!(
+        matches!(denied.result, Some(api_response::Result::Error(err))
+        if err.code == error_code::PERMISSION_DENIED)
+    );
+    for id in [first + 2, first + 3] {
+        let received: P2pMailboxPullResponse = rpc(
+            socket,
+            wire,
+            id,
+            ApiMethodId::ApiP2pMailboxpull,
+            pull.encode_to_vec(),
+        )
+        .await;
+        assert_eq!(received.items.len(), 1);
+        let actual = &received.items[0];
+        assert_eq!(actual.item_id, item.item_id);
+        assert_eq!(actual.sender_device_id, item.sender_device_id);
+        assert_eq!(actual.encrypted_payload, item.encrypted_payload);
+        assert_eq!(actual.size_bytes, size);
+    }
+    let ack = P2pMailboxAckDeleteRequest {
+        app_id: item.app_id,
+        account_id: item.target_account_id,
+        device_id: item.target_device_id,
+        item_ids: vec![item.item_id.clone(), item.item_id.clone()],
+    };
+    let deleted: P2pMailboxAckDeleteResponse = rpc(
+        socket,
+        wire,
+        first + 4,
+        ApiMethodId::ApiP2pMailboxackdelete,
+        ack.encode_to_vec(),
+    )
+    .await;
+    assert_eq!(deleted.deleted_item_ids, [item.item_id.clone()]);
+    assert!(deleted.missing_item_ids.is_empty());
+    let repeated: P2pMailboxAckDeleteResponse = rpc(
+        socket,
+        wire,
+        first + 5,
+        ApiMethodId::ApiP2pMailboxackdelete,
+        ack.encode_to_vec(),
+    )
+    .await;
+    assert!(repeated.deleted_item_ids.is_empty());
+    assert_eq!(repeated.missing_item_ids, [item.item_id.clone()]);
+    let empty: P2pMailboxPullResponse = rpc(
+        socket,
+        wire,
+        first + 6,
+        ApiMethodId::ApiP2pMailboxpull,
+        pull.encode_to_vec(),
+    )
+    .await;
+    assert!(empty.items.is_empty());
+}
+
+/// Constructs the endpoint-bound device proof for a fixture registration.
+fn peer_registration(
+    account: (i64, i64),
+    endpoint_id: &str,
+    certificate: String,
+    signer: &SigningKey,
+) -> P2pPeerRegisterRequest {
+    P2pPeerRegisterRequest {
         peer: Some(P2pDevicePeer {
             app_id: APP_ID,
-            account_id,
-            device_id,
+            account_id: account.0,
+            device_id: account.1,
             endpoint: Some(P2pEndpointInfo {
                 endpoint_id: endpoint_id.into(),
                 endpoint_ticket: "standalone-p2p-ticket".into(),
@@ -499,7 +677,26 @@ async fn verify_peer_registry<S, E>(
         ttl_seconds: 60,
         device_cert: certificate,
         endpoint_sig: signer.sign(endpoint_id.as_bytes()).to_bytes().to_vec(),
-    };
+    }
+}
+
+/// Registers a signed endpoint on one gateway and discovers it through another.
+async fn verify_peer_registry<S, E>(
+    left: (&mut S, &SessionHandle),
+    right: (&mut S, &SessionHandle),
+    (account_id, device_id): (i64, i64),
+    target: (i64, i64),
+    certificate: String,
+    signer: &SigningKey,
+) where
+    S: Sink<Ws> + Stream<Item = Result<awc::ws::Frame, E>> + Unpin,
+    S::Error: std::fmt::Debug,
+    E: std::fmt::Debug,
+{
+    let (left, left_wire) = left;
+    let (right, right_wire) = right;
+    let endpoint_id = "standalone-p2p-endpoint";
+    let registration = peer_registration((account_id, device_id), endpoint_id, certificate, signer);
     let saved: P2pPeerRegisterResponse = rpc(
         right,
         right_wire,
@@ -584,10 +781,24 @@ async fn verify_peer_registry<S, E>(
         found.endpoint.unwrap().endpoint_ticket,
         "standalone-p2p-ticket"
     );
-    let removed: P2pPeerUnregisterResponse = rpc(
+    let item = mailbox_item("p2p-across-gateways", (account_id, device_id), target);
+    let placed: P2pMailboxPutBatchResponse = rpc(
         right,
         right_wire,
         4,
+        ApiMethodId::ApiP2pMailboxputbatch,
+        P2pMailboxPutBatchRequest {
+            items: vec![item.clone()],
+        }
+        .encode_to_vec(),
+    )
+    .await;
+    assert!(placed.success);
+    assert_eq!(placed.accepted_item_ids, [item.item_id.clone()]);
+    let removed: P2pPeerUnregisterResponse = rpc(
+        right,
+        right_wire,
+        5,
         ApiMethodId::ApiP2pPeerunregister,
         P2pPeerUnregisterRequest {
             app_id: APP_ID,
@@ -609,6 +820,7 @@ async fn verify_peer_registry<S, E>(
     .await;
     assert!(!absent.online);
     assert!(absent.endpoint.is_none());
+    verify_mailbox_delivery(left, left_wire, 6, &item).await;
 }
 
 impl Drop for Login {
@@ -924,6 +1136,7 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
     let sending = sender.issue(&https, &auth, &left_url, &left_key).await;
     let receiving = receiver.issue(&https, &auth, &left_url, &left_key).await;
     let sender_id = sending.im_user_id.parse().unwrap();
+    let sender_device = sending.im_device_id.parse().unwrap();
     let receiver_id = receiving.im_user_id.parse().unwrap();
     let receiver_device = receiving.im_device_id.parse().unwrap();
     assert_ne!(sender_id, receiver_id);
@@ -977,6 +1190,7 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
             (&mut send_socket, &send_wire),
             (&mut recv_socket, &recv_wire),
             (receiver_id, receiver_device),
+            (sender_id, sender_device),
             receiving.device_certificate.unwrap(),
             &receiver.signer,
         )
@@ -1083,7 +1297,7 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
     let unrelated: AccountUnregisterDeviceResponse = rpc(
         &mut send_socket,
         &send_wire,
-        6,
+        13,
         ApiMethodId::ApiAccountUnregisterdevice,
         AccountUnregisterDeviceRequest {
             token_type: 2,
@@ -1148,7 +1362,7 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
     let first: MessagesSendResponse = rpc(
         &mut send_socket,
         &send_wire,
-        7,
+        14,
         ApiMethodId::ApiMessagesSend,
         batch(sender_id, receiver_id, 1..=1),
     )
@@ -1220,7 +1434,7 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
     let sender_dialogs: MessagesGetDialogsResponse = rpc(
         &mut send_socket,
         &send_wire,
-        8,
+        15,
         ApiMethodId::ApiMessagesGetdialogs,
         Vec::new(),
     )
@@ -1248,10 +1462,44 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
     let disconnected = probe_peer_presence(&cache, APP_ID, receiver_id, 1).await;
     assert!(disconnected.values().all(HashSet::is_empty));
     println!("STANDALONE_PEER_PRESENCE_PASS peers=2 remote_devices=1 scope_isolated=1 stopped=1");
+    let offline_mailbox = mailbox_item(
+        "p2p-offline-after-node-shutdown",
+        (sender_id, sender_device),
+        (receiver_id, receiver_device),
+    );
+    if p2p_enabled {
+        let registration: P2pPeerRegisterResponse = rpc(
+            &mut send_socket,
+            &send_wire,
+            16,
+            ApiMethodId::ApiP2pPeerregister,
+            peer_registration(
+                (sender_id, sender_device),
+                "standalone-p2p-offline-sender",
+                sending.device_certificate.unwrap(),
+                &sender.signer,
+            )
+            .encode_to_vec(),
+        )
+        .await;
+        assert!(registration.success);
+        let queued: P2pMailboxPutBatchResponse = rpc(
+            &mut send_socket,
+            &send_wire,
+            17,
+            ApiMethodId::ApiP2pMailboxputbatch,
+            P2pMailboxPutBatchRequest {
+                items: vec![offline_mailbox.clone()],
+            }
+            .encode_to_vec(),
+        )
+        .await;
+        assert_eq!(queued.accepted_item_ids, [offline_mailbox.item_id.clone()]);
+    }
     let offline: MessagesSendResponse = rpc(
         &mut send_socket,
         &send_wire,
-        9,
+        18,
         ApiMethodId::ApiMessagesSend,
         batch(sender_id, receiver_id, 2..=6),
     )
@@ -1397,8 +1645,14 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
     .schedule_retry(retry_event_id(local.pts + 2), now);
     let stale_key = stale.failure_key();
     retry_store.enqueue_retry(stale).unwrap();
+    if p2p_enabled {
+        seed_mailbox_expiry(&mut db, tenant, (other_tenant, other_app));
+    }
     let mut restarted = start(0x83, true);
     restarted.wait_ready(&https).await;
+    if p2p_enabled {
+        verify_mailbox_expiry(&mut db).await;
+    }
     assert_eq!(
         wait_for_retry_status(&mut db, &key, "terminal:device_online").await,
         2
@@ -1703,6 +1957,9 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
     )
     .await;
     assert_eq!(still_active.sync_state.unwrap().pts, from + 5);
+    if p2p_enabled {
+        verify_mailbox_delivery(&mut resumed_socket, &resume_wire, 12, &offline_mailbox).await;
+    }
 
     let mut receipts = cache.subscribe(IM_REVOCATION_CHANNEL).await.unwrap();
     let (worker, context) = attach_revocation_worker(&login.url, cache).await;
@@ -1759,7 +2016,7 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
     let unaffected: UpdatesGetStateResponse = rpc(
         &mut send_socket,
         &send_wire,
-        10,
+        19,
         ApiMethodId::ApiUpdatesGetstate,
         Vec::new(),
     )

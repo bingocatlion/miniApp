@@ -2,6 +2,8 @@
 
 pub mod cleanup;
 pub mod memory;
+#[cfg(feature = "postgres")]
+pub mod postgres;
 pub mod quota;
 pub mod service;
 pub mod traits;

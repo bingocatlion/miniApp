@@ -43,6 +43,8 @@
 
 独立与兼容入口共用 `mp-im` 的对等端处理器、PostgreSQL 仓储和证书授权。对等端授权使用已认证的 Wire2 租户、宿主、账号和设备，调用平台授予的宿主映射、证书验签公钥与当前状态查询。注册事务同时持久化端点和用于通话授权的证明。
 
+离线邮箱处理器、PostgreSQL 仓储以及过期批量删除均由 `mp-im` 提供。独立网关只清理其配置的租户和宿主，在受限事务内处理；平台 worker 以原有租约运行。两个入口的清理都会跳过其他事务持有行锁的条目。
+
 ### D2. 服务端 P2P 归入 feature `im`，不新增服务端 `p2p` feature
 - 做法：`messaging/p2p_{peer,call,mailbox}_handlers.rs` 与 `p2p/` 保留并移入 `mp-im/src/p2p`，随 `im` 编译；删除上游 `[[test]] required-features=["p2p"]`，改为 `required-features=["im"]`。
 - 理由：`ids-time-config.md` §4 的 `mp-server` feature 清单没有 `p2p`；P2P 信令依赖 IM 协议连接，单独 feature 没有意义。

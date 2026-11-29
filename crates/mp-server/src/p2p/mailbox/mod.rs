@@ -1,7 +1,7 @@
 //! Platform adapters for the IM crate's P2P mailbox.
 
 #[cfg(feature = "diesel-backend")]
-pub mod diesel;
+pub use mp_im::p2p::mailbox::postgres as diesel;
 #[cfg(feature = "diesel-backend")]
 mod worker;
 

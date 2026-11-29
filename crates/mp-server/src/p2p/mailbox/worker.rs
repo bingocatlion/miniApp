@@ -1,7 +1,6 @@
+use super::diesel::expire_mailbox_batch;
 use crate::worker::{Clock, Worker, WorkerCtx, WorkerError, DEFAULT_BATCH_LIMIT};
 use async_trait::async_trait;
-use diesel::sql_types::BigInt;
-use diesel::{sql_query, RunQueryDsl};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -39,24 +38,12 @@ impl Worker for P2pMailboxCleaner {
         let cutoff = self.clock.now().timestamp_millis();
         tracing::debug!(worker = ctx.name, cutoff, "starting mailbox expiry batch");
         ctx.tx_blocking(move |conn| {
-            Ok(sql_query(
-                "WITH expired AS (
-                    SELECT app_id, target_account_id, target_device_id, item_id
-                    FROM ab_im.p2p_mailbox_items
-                    WHERE expires_at <= $1
-                    ORDER BY expires_at
-                    LIMIT $2 FOR UPDATE SKIP LOCKED
-                )
-                DELETE FROM ab_im.p2p_mailbox_items AS mailbox
-                USING expired
-                WHERE mailbox.app_id = expired.app_id
-                  AND mailbox.target_account_id = expired.target_account_id
-                  AND mailbox.target_device_id = expired.target_device_id
-                  AND mailbox.item_id = expired.item_id",
-            )
-            .bind::<BigInt, _>(cutoff)
-            .bind::<BigInt, _>(DEFAULT_BATCH_LIMIT as i64)
-            .execute(conn)?)
+            Ok(expire_mailbox_batch(
+                conn,
+                cutoff,
+                DEFAULT_BATCH_LIMIT,
+                None,
+            )?)
         })
         .await
     }
