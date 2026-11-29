@@ -14,7 +14,6 @@
 #![allow(dead_code)]
 
 use actix_web::{get, post, web, Error, HttpRequest, HttpResponse};
-use actix_web_actors::ws;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::Arc;
@@ -2431,7 +2430,6 @@ pub struct ProtocolServerStats {
 /// * `req` - HTTP request
 /// * `stream` - WebSocket payload stream
 /// * `messaging_service` - Integrated messaging service
-/// * `authenticated_user` - Authenticated user from middleware
 ///
 /// # Returns
 /// * `Ok(HttpResponse)` - WebSocket upgrade response
@@ -2444,30 +2442,12 @@ pub async fn integrated_websocket_route(
     req: HttpRequest,
     stream: web::Payload,
     messaging_service: web::Data<Arc<IntegratedMessagingService>>,
-    // Note: In a real implementation, you would extract the authenticated user from middleware
-    // authenticated_user: AuthenticatedUser,
 ) -> Result<HttpResponse, Error> {
     info!("New integrated WebSocket connection request");
 
-    // Extract remote address
-    let remote_addr = req
-        .connection_info()
-        .realip_remote_addr()
-        .map(|s| s.to_string());
-
-    // For now, we'll skip authentication check since we don't have the middleware setup
-    // In a real implementation, you would check permissions here:
-    // let permitted = messaging_service.message_auth_service
-    //     .can_connect_websocket(authenticated_user.id).await;
-    // if !permitted {
-    //     return Ok(HttpResponse::Forbidden().json("Permission denied"));
-    // }
-
-    // Create integrated WebSocket handler
-    let handler = messaging_service.create_websocket_handler(remote_addr);
-
-    // Start WebSocket connection
-    match ws::start(handler, &req, stream) {
+    match mp_im::protocol::websocket::upgrade(&req, stream, |remote_addr| {
+        messaging_service.create_websocket_handler(remote_addr)
+    }) {
         Ok(response) => {
             info!("Integrated WebSocket connection established");
             Ok(response)

@@ -16,7 +16,6 @@ use actix::{Actor, ActorContext, AsyncContext, Handler, StreamHandler};
 use actix_web_actors::ws;
 use async_trait::async_trait;
 use parking_lot::{Mutex as ParkingMutex, RwLock as ParkingRwLock};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::{mpsc, Mutex as TokioMutex, RwLock as TokioRwLock};
@@ -31,6 +30,7 @@ use im_protocol::wire2::{
     uk, Fields, ServerEndpoint, ServerEvent, SessionHandle, TransportKind, WireMessage,
 };
 use im_protocol::{transport::Connection, ProtocolError, ProtocolResult};
+use mp_im::protocol::websocket::{SocketLifetime, WsOutboundConnection};
 
 #[cfg(test)]
 use crate::messaging::models::MessageTarget;
@@ -389,66 +389,6 @@ async fn install_secure_binding(
     Ok(())
 }
 
-struct WsOutboundConnection {
-    connection_id: String,
-    remote_addr: Option<String>,
-    tx: mpsc::UnboundedSender<Vec<u8>>,
-    connected: Arc<AtomicBool>,
-}
-
-impl WsOutboundConnection {
-    fn new(
-        connection_id: String,
-        remote_addr: Option<String>,
-        tx: mpsc::UnboundedSender<Vec<u8>>,
-    ) -> Self {
-        Self {
-            connection_id,
-            remote_addr,
-            tx,
-            connected: Arc::new(AtomicBool::new(true)),
-        }
-    }
-}
-
-#[async_trait]
-impl Connection for WsOutboundConnection {
-    async fn send(&mut self, data: &[u8]) -> ProtocolResult<()> {
-        if !self.connected.load(Ordering::SeqCst) {
-            return Err(ProtocolError::InternalError(
-                "Connection is closed".to_string(),
-            ));
-        }
-        self.tx
-            .send(data.to_vec())
-            .map_err(|e| ProtocolError::InternalError(format!("Failed to send data: {}", e)))?;
-        Ok(())
-    }
-
-    async fn receive(&mut self) -> ProtocolResult<Vec<u8>> {
-        Err(ProtocolError::InternalError(
-            "Receive not supported on outbound connection".to_string(),
-        ))
-    }
-
-    async fn close(&mut self) -> ProtocolResult<()> {
-        self.connected.store(false, Ordering::SeqCst);
-        Ok(())
-    }
-
-    fn is_connected(&self) -> bool {
-        self.connected.load(Ordering::SeqCst)
-    }
-
-    fn connection_id(&self) -> String {
-        self.connection_id.clone()
-    }
-
-    fn remote_addr(&self) -> Option<String> {
-        self.remote_addr.clone()
-    }
-}
-
 impl ConnectionMetadata {
     /// Creates new connection metadata with a unique ID
     pub fn new(remote_addr: Option<String>) -> Self {
@@ -571,7 +511,7 @@ pub struct WsConnectionHandler {
     /// wire2 handshake / session state of this WebSocket (ADR-0019)
     wire2: SharedWire2Link,
     /// Releases the protocol shutdown wait after the detached link has been saved.
-    lifetime: Option<tokio_util::task::task_tracker::TaskTrackerToken>,
+    lifetime: Option<SocketLifetime>,
 }
 
 impl WsConnectionHandler {
@@ -698,7 +638,7 @@ impl Actor for WsConnectionHandler {
     type Context = ws::WebsocketContext<Self>;
 
     fn started(&mut self, ctx: &mut Self::Context) {
-        self.lifetime = Some(self.protocol_server.track_socket_lifetime());
+        self.lifetime = Some(self.protocol_server.socket_cleanup().track());
         let connection_id = self.connection_id.clone();
 
         info!("WebSocket connection {} established", connection_id);
@@ -759,8 +699,8 @@ impl Actor for WsConnectionHandler {
         let protocol_server = self.protocol_server.clone();
         let connection_manager = self.connection_manager.clone();
         let lifetime = self.lifetime.take();
-        self.protocol_server.spawn_socket_cleanup(async move {
-            let _lifetime = lifetime;
+        let cleanup = self.protocol_server.socket_cleanup();
+        cleanup.finish(lifetime, async move {
             let resume = async {
                 let link = wire2.lock().await;
                 let context = protocol_server

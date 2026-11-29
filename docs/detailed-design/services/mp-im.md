@@ -23,9 +23,9 @@
 ## 2a. 模块树与 feature 门控
 
 ```text
-mp-im/                      # crate 整体 optional：mp-server 的 feature im = ["dep:mp-im", "mp-im/server"]
+mp-im/                      # crate 整体 optional：mp-server/im 通过 mp-im/websocket 启用 server
   src/lib.rs                pub fn configure(cfg: &mut ServiceConfig, state: &ImServices)；pub async fn start(...)/stop()
-  src/protocol/             [已搬: Wire2 会话装配、信封协商、平台鉴权、PostgreSQL 跨节点恢复；待搬: 网关监听与宿主装配]
+  src/protocol/             [已搬: Wire2 会话装配、信封协商、平台鉴权、跨节点恢复、WebSocket 升级与清理；待搬: 独立监听与 RPC 装配]
   src/routing/              [已搬: 更新状态；待搬: messaging/{message_router.rs, ordering_deduplication.rs, offline_handler.rs}]
   src/cluster/              [已搬: 节点注册、心跳、分片路由、故障转移]
   src/updates/              [已搬: 类型与契约、计算、计数缓存、内存、Redis、PostgreSQL、ScyllaDB、Basu、写入]
@@ -56,6 +56,8 @@ P0 搬迁第一刀：原 `crates/backend` 中 IM 代码只加 `#[cfg(feature = "
 `mp-im/postgres` 通过 `ab_im.app_tenant_id` 解析协议应用，绑定 `ab.tenant_id` 后执行仓储操作。服务端保留 `TenantTx::run_for_app` 的入口与错误类型。邮箱的 PostgreSQL 仓储和后台清理适配器仍位于 `mp-server`，复用独立 crate 提供的仓储契约与配额规则。
 
 `mp-im::protocol::platform_auth::PlatformSessionAuthenticator` 验证平台签发的 IM JWT、Noise 设备绑定和宿主应用范围，并通过租户事务检查 PostgreSQL 会话、续期凭据、在线撤销及推送设备。Auth 签发方复用该模块的 JWT 声明结构。宿主提供签名密钥、受限数据库连接池和时钟。
+
+`mp-im/websocket` 提供 HTTP 升级、出站帧队列和 `SocketCleanup`。兼容宿主的 `/ws/integrated` 注入连接 actor 和协议运行时。宿主停止 HTTP 监听后调用 `drain`，等待断连注销及恢复快照完成。独立入口可通过 `cargo test -p mp-im --features websocket --lib protocol::websocket::tests` 验证升级和跨运行时清理契约。
 
 `mp-im/server` 提供 P2P 对等端发现、通话生命周期、信令投递和证书授权接口。宿主通过 `P2pCallRelay` 接入在线连接。PostgreSQL 适配器继续调用宿主的证书服务，并在同一事务提交通话终态和离线邮箱记录。
 

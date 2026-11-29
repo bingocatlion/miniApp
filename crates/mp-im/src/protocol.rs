@@ -20,6 +20,8 @@ pub mod platform_auth;
 mod postgres_resume;
 #[cfg(feature = "postgres")]
 pub use postgres_resume::PostgresResumeStore;
+#[cfg(feature = "websocket")]
+pub mod websocket;
 
 /// Status for an auth store outage (retryable; never the internal cause).
 pub fn auth_unavailable() -> Status {

@@ -17,6 +17,7 @@
   - 2026-11-29 内存 Updates 状态迁入 `mp-im/routing`，默认应用解析由宿主注入，保留 219 项既有状态回归。独立 crate 528 项通过，宿主 PG17、Redis、NATS 及 OAuth/WSS 32 项通过，包含双宿主收发与断线补齐。
   - 2026-11-29 Wire2 会话装配、信封协商与 PostgreSQL 共享恢复仓储迁入 `mp-im/protocol`。宿主注入凭据验证器与连接池。独立配置 535 项通过，宿主 13 项通过，包含受限 PG17 的跨节点单次兑换、角色恢复与推送重放，以及实际 OAuth/WSS 的双宿主收发和断线补齐。
   - 2026-11-29 平台 IM JWT 验证、宿主应用范围、续期和在线授权检查迁入 `mp-im/protocol/platform_auth`。Auth 签发方复用声明结构，网关注入密钥、时钟和受限 PostgreSQL 连接池。独立配置 536 项与宿主 23 项通过，覆盖 OAuth/WSS 凭据续期、推送令牌换绑和撤销、在线会话撤销、双网关转发及断线后补齐 5 条消息。
+  - 2026-11-29 HTTP 升级、出站帧队列和连接清理迁入 `mp-im/websocket`。现有 `/ws/integrated` 注入宿主 actor，停止监听后由协议运行时收尾。独立套件 538 项与宿主 8 项通过，覆盖 HTTP 101/400、HTTP worker 强制退出后的 PostgreSQL 恢复快照、OAuth/WSS 收发及断线后补齐 5 条消息。
 - [ ] 1.2 `mp-server` 增加 feature `im = ["dep:mp-im", "mp-im/server"]`，`main.rs` 只保留一处 `#[cfg(feature="im")]` 装配（`mp_im::start / stop`），feature 关闭时 `/v1/open/im` 与 `/oauth2/im:credentials` 走 fallback 返回 3800；验证 L0 用例 `should_return_3800_when_im_feature_disabled` 通过
   - 2026-11-29 默认构建实测整段 `/v1/open/im` 路径、通知发送和凭据入口返回 3800。启用 IM 后凭据入口仍校验认证。两种构建各通过 6 项严格回归，默认二进制的路由清单排除回退方法。独立 crate 的启动与关闭装配仍待 1.1。 [回归记录](../../../docs/bugfix/BugFix-20261129-open-im-disabled-fallback.md)
   - 2026-11-29 `mp-server/im` 已选择可选的 `mp-im/server`。默认与仅开启 Redis 的服务依赖树均排除 `mp-im` 和协议 crate。统一启停装配继续跟踪。
