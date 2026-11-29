@@ -45,7 +45,7 @@ analytics-clickhouse = ["dep:clickhouse"]
 # there is no separate `p2p` feature any more).
 im = [
     "dep:mp-im",
-    "mp-im/push-tokens",
+    "mp-im/external-push",
     "mp-im/websocket",
     "dep:im-protocol",
     "dep:prost",
@@ -67,7 +67,7 @@ actix = { version = "0.13", optional = true }
 actix-web = { version = "4.0", features = ["rustls-0_23"] }
 mp-contract = { path = "../mp-contract", features = ["server"] }
 mp-dist = { path = "../mp-dist", optional = true }
-mp-kernel = { path = "../mp-kernel" }
+mp-kernel = { path = "../mp-kernel", features = ["clock", "kms"] }
 mp-im = { path = "../mp-im", optional = true }
 mp-infra = { path = "../infra", features = ["redis"], optional = true }
 mp-observability = { path = "../infra/observability" }

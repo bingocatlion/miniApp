@@ -4,7 +4,6 @@
 //! proves the user's tenant owns that app before exposing a scoped token to a
 //! provider. Raw token material remains inside this delivery boundary.
 
-use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -19,26 +18,13 @@ use crate::repository::{
     DeviceTokenEndpointRepository, DeviceTokenOwnerRelation, Pagination, RepositoryError,
     TenantAppMappingFilter, TenantAppMappingRepository, UserRepository,
 };
-use crate::services::device_token_envelope::{
-    self, DeviceTokenEnvelopeError, DeviceTokenEnvelopeKeyProvider, DeviceTokenMaterialKind,
-};
-use crate::services::device_token_registration::resolve_device_push_registration_mode;
+use crate::services::device_token_envelope::DeviceTokenEnvelopeKeyProvider;
+use crate::services::device_token_registration::HostEndpointStore;
+use mp_im::push::token_targets::DeviceTokenEndpointPushResolver as SharedResolver;
+pub use mp_im::push::token_targets::ResolvedDeviceTokenEndpoint;
 
-/// Endpoint metadata and encrypted material selected for one provider call.
-#[derive(Clone)]
-pub struct ResolvedDeviceTokenEndpoint {
-    pub key: crate::repository::DeviceTokenEndpointKey,
-    pub owner: DeviceTokenOwnerRelation,
-    pub provider: DevicePushProvider,
-    pub app_sandbox: bool,
-    pub apns_voip: bool,
-    pub no_muted: bool,
-    pub version: u64,
-    owner_snapshot: BTreeSet<DeviceTokenOwnerRelation>,
-    encrypted_token: Vec<u8>,
-    encrypted_secret: Option<Vec<u8>>,
-    key_provider: Arc<dyn DeviceTokenEnvelopeKeyProvider>,
-}
+#[cfg(test)]
+use crate::services::device_token_envelope::{self, DeviceTokenMaterialKind};
 
 /// Delivery target that keeps endpoint ciphertext opaque until provider send.
 #[derive(Clone)]
@@ -145,232 +131,29 @@ pub(crate) async fn visible_endpoints(
         .await
 }
 
-impl std::fmt::Debug for ResolvedDeviceTokenEndpoint {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("ResolvedDeviceTokenEndpoint")
-            .field("key", &self.key)
-            .field("owner", &self.owner)
-            .field("provider", &self.provider)
-            .field("app_sandbox", &self.app_sandbox)
-            .field("apns_voip", &self.apns_voip)
-            .field("no_muted", &self.no_muted)
-            .field("version", &self.version)
-            .finish_non_exhaustive()
-    }
-}
-
-impl ResolvedDeviceTokenEndpoint {
-    #[cfg(test)]
-    pub(crate) fn test_endpoint(provider: DevicePushProvider, token: &str) -> Self {
-        Self::test_endpoint_with_identity(provider, token, "test-token-hash", 1)
-    }
-
-    #[cfg(test)]
-    pub(crate) fn test_endpoint_with_identity(
-        provider: DevicePushProvider,
-        token: &str,
-        token_hash: &str,
-        version: u64,
-    ) -> Self {
-        let key = crate::repository::DeviceTokenEndpointKey {
-            tenant_id: Uuid::new_v4(),
-            app_id: 1,
-            token_type: match provider {
-                DevicePushProvider::Fcm => 2,
-                DevicePushProvider::Apns => 1,
-                DevicePushProvider::Harmony => {
-                    crate::services::device_token_registration::HARMONY_TOKEN_TYPE
-                }
-            },
-            app_sandbox: false,
-            token_hash: token_hash.to_string(),
-        };
-        let owner = DeviceTokenOwnerRelation {
-            user_id: 1,
-            device_id: 1,
-        };
-        let context = device_token_envelope::DeviceTokenEnvelopeContext {
-            scope: DevicePushTokenScope {
-                tenant_id: key.tenant_id,
-                app_id: key.app_id,
-                user_id: owner.user_id,
-                device_id: owner.device_id,
-            },
-            token_type: key.token_type,
-            app_sandbox: key.app_sandbox,
-            token_hash: key.token_hash.clone(),
-        };
-        let encrypted_token = device_token_envelope::seal(
-            &TestEndpointKeyProvider,
-            &context,
-            DeviceTokenMaterialKind::Token,
-            token.as_bytes(),
-        )
-        .expect("test endpoint token should seal");
-
-        Self {
-            key,
-            owner,
-            provider,
-            app_sandbox: false,
-            apns_voip: false,
-            no_muted: false,
-            version,
-            owner_snapshot: BTreeSet::from([owner]),
-            encrypted_token,
-            encrypted_secret: None,
-            key_provider: Arc::new(TestEndpointKeyProvider),
-        }
-    }
-
-    fn envelope_context(&self) -> device_token_envelope::DeviceTokenEnvelopeContext {
-        device_token_envelope::DeviceTokenEnvelopeContext {
-            scope: DevicePushTokenScope {
-                tenant_id: self.key.tenant_id,
-                app_id: self.key.app_id,
-                user_id: self.owner.user_id,
-                device_id: self.owner.device_id,
-            },
-            token_type: self.key.token_type,
-            app_sandbox: self.key.app_sandbox,
-            token_hash: self.key.token_hash.clone(),
-        }
-    }
-
-    /// Open the token only at the provider boundary.
-    pub(crate) fn open_token(&self) -> Result<Vec<u8>, DeviceTokenEnvelopeError> {
-        device_token_envelope::open(
-            self.key_provider.as_ref(),
-            &self.envelope_context(),
-            DeviceTokenMaterialKind::Token,
-            &self.encrypted_token,
-        )
-    }
-
-    /// Open optional provider secret only at the provider boundary.
-    pub(crate) fn open_secret(&self) -> Result<Option<Vec<u8>>, DeviceTokenEnvelopeError> {
-        self.encrypted_secret
-            .as_deref()
-            .map(|encrypted_secret| {
-                device_token_envelope::open(
-                    self.key_provider.as_ref(),
-                    &self.envelope_context(),
-                    DeviceTokenMaterialKind::Secret,
-                    encrypted_secret,
-                )
-            })
-            .transpose()
-    }
-
-    /// Remove this exact physical endpoint if its version and owner snapshot are current.
-    pub(crate) async fn remove_if_current(
-        &self,
-        repository: &dyn DeviceTokenEndpointRepository,
-    ) -> Result<bool, RepositoryError> {
-        repository
-            .unregister(
-                &self.key,
-                self.owner,
-                self.owner_snapshot.clone(),
-                Some(self.version),
-            )
-            .await
-    }
-}
-
-#[cfg(test)]
-#[derive(Debug)]
-struct TestEndpointKeyProvider;
-
-#[cfg(test)]
-impl DeviceTokenEnvelopeKeyProvider for TestEndpointKeyProvider {
-    fn current_key(
-        &self,
-    ) -> Result<(u32, [u8; 32]), crate::services::device_token_envelope::DeviceTokenEnvelopeKeyError>
-    {
-        Ok((1, [0x42; 32]))
-    }
-
-    fn resolve_key(
-        &self,
-        key_version: u32,
-    ) -> Result<[u8; 32], crate::services::device_token_envelope::DeviceTokenEnvelopeKeyError> {
-        (key_version == 1)
-            .then_some([0x42; 32])
-            .ok_or(crate::services::device_token_envelope::DeviceTokenEnvelopeKeyError::Unavailable)
-    }
-}
-
-/// Native endpoint resolver for the Push delivery boundary.
-#[derive(Clone)]
-pub struct DeviceTokenEndpointPushResolver {
-    repository: Arc<dyn DeviceTokenEndpointRepository>,
-    key_provider: Arc<dyn DeviceTokenEnvelopeKeyProvider>,
-}
-
-impl std::fmt::Debug for DeviceTokenEndpointPushResolver {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("DeviceTokenEndpointPushResolver")
-            .finish_non_exhaustive()
-    }
-}
+/// Adapts the host's native repository to shared encrypted endpoint selection.
+#[derive(Debug, Clone)]
+pub struct DeviceTokenEndpointPushResolver(Arc<SharedResolver<RepositoryError>>);
 
 impl DeviceTokenEndpointPushResolver {
+    /// Uses the host's existing endpoint repository and Vault configuration.
     pub fn new(
         repository: Arc<dyn DeviceTokenEndpointRepository>,
         key_provider: Arc<dyn DeviceTokenEnvelopeKeyProvider>,
     ) -> Self {
-        Self {
-            repository,
+        Self(Arc::new(SharedResolver::new(
+            Arc::new(HostEndpointStore(repository)),
             key_provider,
-        }
+        )))
     }
 
-    /// Resolve owner-scoped endpoints and apply visible/muted eligibility.
+    /// Selects eligible device endpoints for the verified owner.
     pub async fn list_for_notification(
         &self,
         scope: DeviceTokenEndpointOwnerScope,
         class: PushDeliveryClass,
     ) -> Result<Vec<ResolvedDeviceTokenEndpoint>, RepositoryError> {
-        scope.validate().map_err(RepositoryError::Validation)?;
-        let endpoints = self.repository.list_for_owner(&scope).await?;
-        endpoints
-            .into_iter()
-            .filter(|endpoint| class == PushDeliveryClass::Visible || !endpoint.no_muted)
-            .map(|endpoint| {
-                endpoint
-                    .key
-                    .validate()
-                    .map_err(RepositoryError::Validation)?;
-                let mode = resolve_device_push_registration_mode(
-                    endpoint.key.token_type,
-                    endpoint.key.app_sandbox,
-                    endpoint
-                        .encrypted_secret
-                        .as_deref()
-                        .map_or(&[][..], |_| &[1u8][..]),
-                    endpoint.no_muted,
-                )
-                .map_err(|error| {
-                    RepositoryError::Validation(format!(
-                        "invalid device-token endpoint provider mode: {error:?}"
-                    ))
-                })?;
-                Ok(ResolvedDeviceTokenEndpoint {
-                    key: endpoint.key,
-                    owner: scope.owner,
-                    provider: mode.provider,
-                    app_sandbox: mode.app_sandbox,
-                    apns_voip: mode.apns_voip,
-                    no_muted: endpoint.no_muted,
-                    version: endpoint.version,
-                    owner_snapshot: endpoint.owner_snapshot,
-                    encrypted_token: endpoint.encrypted_token,
-                    encrypted_secret: endpoint.encrypted_secret,
-                    key_provider: Arc::clone(&self.key_provider),
-                })
-            })
-            .collect()
+        self.0.list_for_notification(scope, class).await
     }
 }
 
@@ -635,7 +418,9 @@ impl ExternalPushTokenResolver for EndpointExternalPushTokenResolver {
         &self,
         endpoint: &ResolvedDeviceTokenEndpoint,
     ) -> Result<bool, RepositoryError> {
-        endpoint.remove_if_current(self.endpoints.as_ref()).await
+        endpoint
+            .remove_if_current(&HostEndpointStore(self.endpoints.as_ref()))
+            .await
     }
 }
 
@@ -1057,7 +842,7 @@ mod tests {
             .expect("APNS endpoint");
 
         let removed = resolved_apns
-            .remove_if_current(repository.as_ref())
+            .remove_if_current(&HostEndpointStore(repository.as_ref()))
             .await
             .expect("invalid-token cleanup");
 
@@ -1237,5 +1022,96 @@ mod tests {
             endpoints[0].open_token(),
             Err(DeviceTokenEnvelopeError::KeyUnavailable)
         );
+    }
+}
+
+#[cfg(test)]
+pub(super) fn test_endpoint_with_identity(
+    provider: DevicePushProvider,
+    token: &str,
+    token_hash: &str,
+    version: u64,
+) -> ResolvedDeviceTokenEndpoint {
+    let key = crate::repository::DeviceTokenEndpointKey {
+        tenant_id: Uuid::new_v4(),
+        app_id: 1,
+        token_type: match provider {
+            DevicePushProvider::Fcm => 2,
+            DevicePushProvider::Apns => 1,
+            DevicePushProvider::Harmony => {
+                crate::services::device_token_registration::HARMONY_TOKEN_TYPE
+            }
+        },
+        app_sandbox: false,
+        token_hash: token_hash.to_string(),
+    };
+    let owner = DeviceTokenOwnerRelation {
+        user_id: 1,
+        device_id: 1,
+    };
+    let context = device_token_envelope::DeviceTokenEnvelopeContext {
+        scope: DevicePushTokenScope {
+            tenant_id: key.tenant_id,
+            app_id: key.app_id,
+            user_id: owner.user_id,
+            device_id: owner.device_id,
+        },
+        token_type: key.token_type,
+        app_sandbox: key.app_sandbox,
+        token_hash: key.token_hash.clone(),
+    };
+    let encrypted_token = device_token_envelope::seal(
+        &TestEndpointKeyProvider,
+        &context,
+        DeviceTokenMaterialKind::Token,
+        token.as_bytes(),
+    )
+    .expect("test endpoint token should seal");
+
+    let scope = DeviceTokenEndpointOwnerScope {
+        tenant_id: key.tenant_id,
+        app_id: key.app_id,
+        owner,
+    };
+    let now = chrono::Utc::now();
+    ResolvedDeviceTokenEndpoint::from_persisted(
+        crate::repository::DeviceTokenEndpoint {
+            key,
+            encrypted_token,
+            token_key_version: 1,
+            encrypted_secret: None,
+            secret_key_version: None,
+            no_muted: false,
+            owner_snapshot: [owner].into(),
+            version,
+            created_at: now,
+            updated_at: now,
+        },
+        scope,
+        Arc::new(TestEndpointKeyProvider),
+    )
+    .unwrap()
+}
+
+#[cfg(test)]
+#[derive(Debug)]
+struct TestEndpointKeyProvider;
+
+#[cfg(test)]
+impl DeviceTokenEnvelopeKeyProvider for TestEndpointKeyProvider {
+    fn current_key(
+        &self,
+    ) -> Result<(u32, [u8; 32]), crate::services::device_token_envelope::DeviceTokenEnvelopeKeyError>
+    {
+        Ok((1, [0x42; 32]))
+    }
+
+    fn resolve_key(
+        &self,
+        key_version: u32,
+    ) -> Result<[u8; 32], crate::services::device_token_envelope::DeviceTokenEnvelopeKeyError> {
+        (key_version == 1)
+            .then_some([0x42; 32])
+            .ok_or(crate::services::device_token_envelope::DeviceTokenEnvelopeKeyError::Unavailable)
     }
 }

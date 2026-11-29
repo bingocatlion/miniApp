@@ -5,7 +5,11 @@ pub mod ids;
 pub mod im_device_proof;
 pub mod im_push;
 pub mod im_session;
+#[cfg(feature = "kms")]
+pub mod kms;
 
+#[cfg(feature = "clock")]
+pub mod clock;
 pub mod host_key;
 pub mod host_signature;
 pub mod identity_derivation;

@@ -28,7 +28,6 @@ use crate::repository::diesel_impl::TenantTx;
 use crate::repository::RepositoryError;
 use crate::roles::RoleSet;
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
 use diesel::connection::Connection;
 use diesel::pg::PgConnection;
 use std::sync::Arc;
@@ -46,21 +45,7 @@ pub const DRAIN_TIMEOUT: Duration = Duration::from_secs(25);
 pub const BACKOFF_START: Duration = Duration::from_secs(1);
 pub const BACKOFF_MAX: Duration = Duration::from_secs(30);
 
-/// Injectable UTC time for background maintenance.
-pub trait Clock: Send + Sync {
-    /// Returns the current instant.
-    fn now(&self) -> DateTime<Utc>;
-}
-
-/// Uses the host's system clock.
-pub struct SystemClock;
-
-impl Clock for SystemClock {
-    /// Reads the current UTC time.
-    fn now(&self) -> DateTime<Utc> {
-        Utc::now()
-    }
-}
+pub use mp_kernel::clock::{Clock, SystemClock};
 
 /// Failure of one tick.
 #[derive(Debug, thiserror::Error)]

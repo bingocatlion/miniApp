@@ -397,3 +397,4 @@
 | 2026-11-30 | BF-20261130-05 | 独立 IM 缺少设备推送令牌登记和解绑 | Wire2 / Vault / PostgreSQL | 两条 RPC 及密钥封装只由兼容网关装配 | 独立 Auth 和双 WSS 网关验证密文登记、CAS、跨账号隔离与跨网关退出 | [详情](docs/bugfix/BugFix-20261130-standalone-im-device-tokens.md) |
 | 2026-11-30 | BF-20261130-06 | 独立 IM 的端点变更事件停在待确认 | IM 设备端点 outbox | 独立网关未启动归属复核和派发 | 受限 PG17 双网关确认、授权撤销清理及租户隔离合同 | [详情](docs/bugfix/BugFix-20261130-standalone-im-endpoint-outbox.md) |
 | 2026-11-30 | BF-20261130-07 | 独立 IM 网关不回复 Redis 设备在线查询 | IM Redis 在线视图 | 独立 Redis 订阅只解析消息投递事件 | 独立双 WSS 网关回包、宿主隔离及 Redis 分区恢复 | [详情](docs/bugfix/BugFix-20261130-standalone-im-device-presence.md) |
+| 2026-11-30 | BF-20261130-08 | 独立 IM 网关未评估已提交私聊的离线端点 | Wire2 / 宿主外推 | 提交后只装配实时转发 | 独立双网关、受限 PG17、宿主凭据选择和首发失败合同 | [详情](docs/bugfix/BugFix-20261130-standalone-im-first-offline-push.md) |

@@ -33,6 +33,7 @@
   - 2026-11-30 独立网关接入 `account.registerDevice` 和 `account.unregisterDevice`。两种网关共用平台授权复核、Vault 密文、版本校验及端点事务。独立入口使用受限 PostgreSQL，兼容入口继续通过 PostgreSQL 或 ScyllaDB 适配器执行。独立外推消费与剩余宿主装配继续跟踪。 [回归记录](../../../docs/bugfix/BugFix-20261130-standalone-im-device-tokens.md)
   - 2026-11-30 独立进程接入设备端点 outbox。共享派发器按租约确认事件，复查发现授权已失效时，按端点版本清理。独立入口只领取配置内租户与宿主的事件。默认 Redis 部署使用本地确认，共享 broker 部署保留 broker 回执。 [回归记录](../../../docs/bugfix/BugFix-20261130-standalone-im-endpoint-outbox.md)
   - 2026-11-30 兼容及独立进程共用 Redis 在线设备查询。独立进程按应用和账号回复，查询端在完成节点快照后收齐回复，缺少成员响应时返回超时。独立供应商首次调用与重试接线继续跟踪。 [回归记录](../../../docs/bugfix/BugFix-20261130-standalone-im-device-presence.md)
+  - 2026-11-30 初次离线派发接入独立进程。规范私聊路由、端点解析、宿主凭据和三家供应商适配器迁入 `mp-im/external-push`。暂时失败写入原 PostgreSQL 重试仓储。独立重试消费、非本地 KMS 与真机验收继续跟踪。 [回归记录](../../../docs/bugfix/BugFix-20261130-standalone-im-first-offline-push.md)
 - [ ] 1.2 `mp-server` 增加 feature `im = ["dep:mp-im", "mp-im/server"]`，`main.rs` 只保留一处 `#[cfg(feature="im")]` 装配（`mp_im::start / stop`），feature 关闭时 `/v1/open/im` 与 `/oauth2/im:credentials` 走 fallback 返回 3800；验证 L0 用例 `should_return_3800_when_im_feature_disabled` 通过
   - 2026-11-29 默认构建实测整段 `/v1/open/im` 路径、通知发送和凭据入口返回 3800。启用 IM 后凭据入口仍校验认证。两种构建各通过 6 项严格回归，默认二进制的路由清单排除回退方法。独立 crate 的启动与关闭装配仍待 1.1。 [回归记录](../../../docs/bugfix/BugFix-20261129-open-im-disabled-fallback.md)
   - 2026-11-29 `mp-server/im` 已选择可选的 `mp-im/server`。默认与仅开启 Redis 的服务依赖树均排除 `mp-im` 和协议 crate。统一启停装配继续跟踪。

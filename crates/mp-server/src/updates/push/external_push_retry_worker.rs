@@ -1,7 +1,6 @@
 //! 外部 push 失败重试 worker。
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use tokio::sync::watch;
 use uuid::Uuid;
@@ -16,69 +15,9 @@ use crate::updates::push::{ExternalPushTokenResolver, ResolvedExternalPushTarget
 use crate::updates::traits::push_delivery::PushDeliveryBridge;
 use crate::updates::types::UpdatesStorageError;
 
-/// 外部 push 重试 worker 配置。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ExternalPushRetryWorkerConfig {
-    pub batch_size: usize,
-    pub max_attempts: u32,
-    pub base_backoff_seconds: i64,
-}
-
-impl Default for ExternalPushRetryWorkerConfig {
-    fn default() -> Self {
-        Self {
-            batch_size: 100,
-            max_attempts: 3,
-            base_backoff_seconds: 60,
-        }
-    }
-}
-
-/// 外部 push retry worker 后台循环配置。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ExternalPushRetryRuntimeConfig {
-    pub enabled: bool,
-    pub interval: Duration,
-}
-
-impl Default for ExternalPushRetryRuntimeConfig {
-    fn default() -> Self {
-        Self {
-            enabled: true,
-            interval: Duration::from_secs(30),
-        }
-    }
-}
-
-impl ExternalPushRetryRuntimeConfig {
-    pub fn from_env() -> Self {
-        let default = Self::default();
-        Self {
-            enabled: env_bool("EXTERNAL_PUSH_RETRY_WORKER_ENABLED", default.enabled),
-            interval: Duration::from_secs(env_u64(
-                "EXTERNAL_PUSH_RETRY_WORKER_INTERVAL_SECONDS",
-                default.interval.as_secs(),
-            )),
-        }
-    }
-}
-
-impl ExternalPushRetryWorkerConfig {
-    pub fn from_env() -> Self {
-        let default = Self::default();
-        Self {
-            batch_size: env_usize("EXTERNAL_PUSH_RETRY_WORKER_BATCH_SIZE", default.batch_size),
-            max_attempts: env_u32(
-                "EXTERNAL_PUSH_RETRY_WORKER_MAX_ATTEMPTS",
-                default.max_attempts,
-            ),
-            base_backoff_seconds: env_i64(
-                "EXTERNAL_PUSH_RETRY_WORKER_BASE_BACKOFF_SECONDS",
-                default.base_backoff_seconds,
-            ),
-        }
-    }
-}
+pub use mp_im::push::retry_config::{
+    ExternalPushRetryRuntimeConfig, ExternalPushRetryWorkerConfig,
+};
 
 /// 单轮重试执行结果。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -523,55 +462,18 @@ fn current_unix_seconds() -> i64 {
         .as_secs() as i64
 }
 
-fn env_bool(key: &str, default: bool) -> bool {
-    std::env::var(key)
-        .ok()
-        .map(|value| matches!(value.as_str(), "1" | "true" | "TRUE" | "yes" | "on"))
-        .unwrap_or(default)
-}
-
-fn env_u64(key: &str, default: u64) -> u64 {
-    std::env::var(key)
-        .ok()
-        .and_then(|value| value.parse::<u64>().ok())
-        .filter(|value| *value > 0)
-        .unwrap_or(default)
-}
-
-fn env_usize(key: &str, default: usize) -> usize {
-    std::env::var(key)
-        .ok()
-        .and_then(|value| value.parse::<usize>().ok())
-        .filter(|value| *value > 0)
-        .unwrap_or(default)
-}
-
-fn env_u32(key: &str, default: u32) -> u32 {
-    std::env::var(key)
-        .ok()
-        .and_then(|value| value.parse::<u32>().ok())
-        .filter(|value| *value > 0)
-        .unwrap_or(default)
-}
-
-fn env_i64(key: &str, default: i64) -> i64 {
-    std::env::var(key)
-        .ok()
-        .and_then(|value| value.parse::<i64>().ok())
-        .filter(|value| *value > 0)
-        .unwrap_or(default)
-}
-
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Mutex;
+    use std::time::Duration;
 
     use super::*;
     use crate::repository::{DevicePushTokenScope, RepositoryError};
     use crate::updates::push::external_push_failure_store::{
         ExternalPushFailureStatus, InMemoryExternalPushFailureStore,
     };
+    use crate::updates::push::external_push_token_resolver::test_endpoint_with_identity;
     use crate::updates::push::ResolvedDeviceTokenEndpoint;
     use crate::updates::push::{
         test_resolved_device_push_token, ExternalPushTokenResolver,
@@ -739,14 +641,14 @@ mod tests {
 
     #[tokio::test]
     async fn endpoint_resolution_applies_muted_delivery_class_filter() {
-        let mut muted = ResolvedDeviceTokenEndpoint::test_endpoint_with_identity(
+        let mut muted = test_endpoint_with_identity(
             crate::repository::DevicePushProvider::Fcm,
             "muted-token",
             "muted-hash",
             1,
         );
         muted.no_muted = true;
-        let visible = ResolvedDeviceTokenEndpoint::test_endpoint_with_identity(
+        let visible = test_endpoint_with_identity(
             crate::repository::DevicePushProvider::Fcm,
             "visible-token",
             "visible-hash",
@@ -839,13 +741,13 @@ mod tests {
     #[tokio::test]
     async fn retry_worker_selects_recorded_provider_when_endpoints_have_multiple_modes() {
         let store = Arc::new(InMemoryExternalPushFailureStore::new(10));
-        let apns = ResolvedDeviceTokenEndpoint::test_endpoint_with_identity(
+        let apns = test_endpoint_with_identity(
             crate::repository::DevicePushProvider::Apns,
             "apns-token",
             "apns-hash",
             1,
         );
-        let fcm = ResolvedDeviceTokenEndpoint::test_endpoint_with_identity(
+        let fcm = test_endpoint_with_identity(
             crate::repository::DevicePushProvider::Fcm,
             "fcm-token",
             "fcm-hash",
@@ -885,13 +787,13 @@ mod tests {
     #[tokio::test]
     async fn retry_worker_fences_same_provider_endpoint_replacement() {
         let store = Arc::new(InMemoryExternalPushFailureStore::new(10));
-        let replacement = ResolvedDeviceTokenEndpoint::test_endpoint_with_identity(
+        let replacement = test_endpoint_with_identity(
             crate::repository::DevicePushProvider::Fcm,
             "replacement-token",
             "replacement-hash",
             4,
         );
-        let recorded = ResolvedDeviceTokenEndpoint::test_endpoint_with_identity(
+        let recorded = test_endpoint_with_identity(
             crate::repository::DevicePushProvider::Fcm,
             "old-token",
             "old-hash",
@@ -938,13 +840,13 @@ mod tests {
     #[tokio::test]
     async fn retry_worker_marks_stale_endpoint_identity_when_provider_endpoint_is_replaced() {
         let store = Arc::new(InMemoryExternalPushFailureStore::new(10));
-        let replacement = ResolvedDeviceTokenEndpoint::test_endpoint_with_identity(
+        let replacement = test_endpoint_with_identity(
             crate::repository::DevicePushProvider::Fcm,
             "replacement-token",
             "replacement-hash",
             4,
         );
-        let recorded = ResolvedDeviceTokenEndpoint::test_endpoint_with_identity(
+        let recorded = test_endpoint_with_identity(
             crate::repository::DevicePushProvider::Fcm,
             "old-token",
             "old-hash",

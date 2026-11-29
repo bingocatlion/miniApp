@@ -987,6 +987,46 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
     )
     .await;
     assert_eq!(offline.results.len(), 5);
+    #[derive(diesel::QueryableByName)]
+    struct OfflineAttempt {
+        #[diesel(sql_type = diesel::sql_types::Text)]
+        next_retry_at_or_status: String,
+        #[diesel(sql_type = diesel::sql_types::Text)]
+        provider_error: String,
+    }
+    use diesel::{
+        sql_types::{BigInt, Uuid as SqlUuid},
+        OptionalExtension,
+    };
+    let attempt = tokio::time::timeout(Duration::from_secs(4), async {
+        loop {
+            let attempt = diesel::sql_query(
+                "SELECT next_retry_at_or_status, provider_error
+                 FROM ab_im.external_push_failures
+                 WHERE tenant_id = $1 AND app_id = $2 AND user_id = $3 AND device_id = $4
+                   AND provider = 'fcm' AND endpoint_identity IS NOT NULL",
+            )
+            .bind::<SqlUuid, _>(tenant)
+            .bind::<BigInt, _>(APP_ID)
+            .bind::<BigInt, _>(receiver_id)
+            .bind::<BigInt, _>(receiver_device)
+            .get_result::<OfflineAttempt>(&mut db)
+            .optional()
+            .unwrap();
+            if let Some(attempt) = attempt {
+                break attempt;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("independent gateway assessed the offline device's host provider");
+    assert_eq!(
+        attempt.next_retry_at_or_status,
+        "terminal:provider_unavailable"
+    );
+    assert_eq!(attempt.provider_error, "host push provider unconfigured");
+
     let (_, mut resumed_socket) = wss.ws(left_url.as_str()).connect().await.unwrap();
     let (status, resumed, resume_wire) = wire2_socket::open_wire_with_state(
         &mut resumed_socket,

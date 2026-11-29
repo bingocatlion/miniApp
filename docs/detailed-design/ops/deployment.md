@@ -240,6 +240,8 @@ python3 scripts/test/im-staging-manifest-test.py
 
 预发和生产使用 HTTPS Vault 地址。默认密钥文档位于 KV v2 的 `secret/data/mp/device-token-envelope`。为网关凭据授予该路径的读取权限。密钥不可用时，登记返回 503 并保留已有绑定。显式解绑与退出清理仍可使用。
 
+宿主供应商凭据与设备令牌分别解密。开发环境可在独立进程配置 `KMS_BACKEND=local`、`KMS_LOCAL_KEY_FILE` 和 `KMS_PUSH_CREDENTIAL_WRAP_REF`。Auth 或控制台的凭据写入端须使用同一包装密钥和引用。预发和生产仍需注入已接入的非本地 `KmsEnvelope`。宿主凭据不可用时，独立派发器记录供应商不可用结果。
+
 独立网关使用 PostgreSQL 的租约处理设备端点 outbox。数据库连接在日常请求中以 `ab_im_app` 执行，在领取和确认事件的事务内切换身份。以下示例使用 `im_service_login` 代表实际网关登录。
 
 ```sql

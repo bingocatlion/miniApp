@@ -92,10 +92,24 @@ impl<S: ServerStorage + 'static> Wire2WebSocketGateway<S> {
         cache: CacheClient,
         node_id: u64,
     ) -> (Arc<Self>, RedisEnvelopeRelay) {
+        self.with_redis_envelope_observer(pool, config, check_quota, cache, node_id, |_| {})
+    }
+
+    /// Attaches a nonblocking observer for locally committed updates alongside Redis delivery.
+    pub fn with_redis_envelope_observer(
+        self,
+        pool: PgPool,
+        config: UpdatesConfig,
+        check_quota: impl Fn(i64) -> ProtocolResult<()> + Send + Sync + 'static,
+        cache: CacheClient,
+        node_id: u64,
+        observe: impl Fn(&UpdateMessage) + Send + Sync + 'static,
+    ) -> (Arc<Self>, RedisEnvelopeRelay) {
         let (sender, pending) = mpsc::channel(QUEUE_CAPACITY);
         let gateway =
             Arc::new(
                 self.with_postgres_envelope(pool, config, check_quota, move |message| {
+                    observe(message);
                     sender.try_send(message.clone()).map_err(|_| {
                         UpdatesStorageError::Unavailable(
                             "IM envelope delivery queue unavailable".into(),

@@ -16,12 +16,19 @@ use mp_im::protocol::websocket::{
     keyset::{resolve_key_set_document, SIGNED_KEYSET_ENV},
 };
 use mp_im::protocol::{PostgresResumeStore, Wire2EnvelopeHost, Wire2Gateway};
+use mp_im::push::credential_source::PostgresCredentialSource;
 use mp_im::push::endpoint_outbox::{configured_poll_interval, DeviceTokenEndpointOutboxDispatcher};
+use mp_im::push::plain_dm;
+use mp_im::push::plain_dm_dispatch::PlainDmPushDispatcher;
 use mp_im::push::postgres_endpoints::PostgresDeviceTokenEndpoints;
 use mp_im::push::token_envelope::configured_device_token_envelope_key_provider;
 use mp_im::push::token_rpc::register_postgres_device_token_handlers;
 use mp_im::updates::config::{EventBusBackend, UpdatesConfig};
+use mp_im::updates::{
+    backends::diesel_unified_backend::DieselUpdatesBackend, types::UpdateMessage,
+};
 use mp_infra::cache::{CacheClient, CacheKeyspace};
+use mp_kernel::kms::{KmsEnvelope, LocalKmsEnvelope};
 use serde_json::json;
 use std::env;
 use std::fs::File;
@@ -32,6 +39,8 @@ use std::time::Duration;
 use zeroize::Zeroizing;
 
 type Gateway = Wire2WebSocketGateway<InMemoryServerStorage>;
+type PushWrapping = Option<(Arc<dyn KmsEnvelope>, String)>;
+const OFFLINE_PUSH_QUEUE_CAPACITY: usize = 256;
 
 struct Settings {
     database: String,
@@ -45,6 +54,7 @@ struct Settings {
     node_id: u64,
     tls: Option<rustls::ServerConfig>,
     updates: UpdatesConfig,
+    push_wrapping: PushWrapping,
 }
 
 impl Settings {
@@ -89,6 +99,7 @@ impl Settings {
             node_id,
             tls: load_tls()?,
             updates: UpdatesConfig::from_env(),
+            push_wrapping: push_wrapping_from_env()?,
         })
     }
 
@@ -109,6 +120,25 @@ fn required(name: &'static str) -> io::Result<String> {
         .ok()
         .filter(|value| !value.trim().is_empty())
         .ok_or_else(|| invalid(format!("{name} must be configured")))
+}
+
+/// Opens the platform's existing development wrapping provider when explicitly configured.
+fn push_wrapping_from_env() -> io::Result<PushWrapping> {
+    let Some(reference) = env::var("KMS_PUSH_CREDENTIAL_WRAP_REF")
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+    else {
+        return Ok(None);
+    };
+    if env::var("KMS_BACKEND").as_deref() != Ok("local") {
+        tracing::warn!("configured IM push wrapping backend is unavailable");
+        return Ok(None);
+    }
+    let mode = env::var("RUN_MODE").unwrap_or_default();
+    let path = required("KMS_LOCAL_KEY_FILE")?;
+    let provider = LocalKmsEnvelope::from_file(&mode, std::path::Path::new(&path))
+        .map_err(|error| invalid(error.to_string()))?;
+    Ok(Some((Arc::new(provider), reference)))
 }
 
 /// Reads the same 32-byte signing secret provisioned to the platform Auth issuer.
@@ -259,6 +289,7 @@ async fn serve(settings: Settings, pool: PgPool) -> io::Result<()> {
     auth.set_shared_resume(Arc::new(PostgresResumeStore::new(pool.clone())));
     let authority =
         PlatformSessionAuthenticator::new(pool.clone(), &settings.secret, chrono::Utc::now);
+    let envelope_keys = configured_device_token_envelope_key_provider();
     let auth = auth.session_auth(|policy| Arc::new(authority.with_application_policy(policy)));
     let mut server = MessageServer::with_key_manager(
         Arc::new(InMemoryServerStorage::new()),
@@ -269,9 +300,10 @@ async fn serve(settings: Settings, pool: PgPool) -> io::Result<()> {
         server.rpc_server_mut(),
         pool.clone(),
         authority.clone(),
-        configured_device_token_envelope_key_provider(),
+        Arc::clone(&envelope_keys),
     );
     let updates = settings.updates;
+    let (push_tx, push_events) = tokio::sync::mpsc::channel(OFFLINE_PUSH_QUEUE_CAPACITY);
     let (gateway, relay) = Gateway::new(
         server,
         auth,
@@ -282,13 +314,26 @@ async fn serve(settings: Settings, pool: PgPool) -> io::Result<()> {
         },
     )
     .with_signed_keyset(settings.signed_keyset)
-    .with_redis_envelope(
+    .with_redis_envelope_observer(
         pool.clone(),
         updates.clone(),
         |_| Ok(()),
         settings.cache.clone(),
         settings.node_id,
+        move |message: &UpdateMessage| {
+            if local_endpoint_outbox
+                && plain_dm::incoming(&message.update, message.user_id, message.pts).is_some()
+                && push_tx.try_send(message.clone()).is_err()
+            {
+                tracing::warn!(
+                    app_id = message.app_id,
+                    pts = message.pts,
+                    "IM offline push queue unavailable"
+                );
+            }
+        },
     );
+    let presence = relay.device_presence();
     let health = web::Data::new(Health {
         pool: pool.clone(),
         relay,
@@ -330,6 +375,27 @@ async fn serve(settings: Settings, pool: PgPool) -> io::Result<()> {
     })
     .await
     .map_err(|_| io::Error::other("IM cluster startup failed"))?;
+    let offline = if local_endpoint_outbox {
+        let seq_ttl =
+            Duration::from_secs((updates.seq_cache_ttl_hours.max(1) as u64).saturating_mul(3600));
+        let dispatcher = PlainDmPushDispatcher::new(
+            pool.clone(),
+            envelope_keys,
+            Arc::new(PostgresCredentialSource::new(
+                pool.clone(),
+                settings.push_wrapping,
+            )),
+            Arc::new(DieselUpdatesBackend::new(pool.clone(), seq_ttl)),
+            authority.clone(),
+            presence,
+            cluster.registry.clone(),
+        );
+        Some(tokio::spawn(
+            async move { dispatcher.run(push_events).await },
+        ))
+    } else {
+        None
+    };
     let (outbox_shutdown, _) = tokio::sync::broadcast::channel(1);
     let outbox = if local_endpoint_outbox {
         let hosts = settings
@@ -357,6 +423,9 @@ async fn serve(settings: Settings, pool: PgPool) -> io::Result<()> {
     let revocations = gateway.start_platform_revocations(authority, Some(settings.cache));
     tracing::info!(node_id, port = settings.bind_port, "IM gateway listening");
     let result = server.run().await;
+    if let Some(offline) = offline {
+        offline.abort();
+    }
     drop(outbox_shutdown);
     drop(revocations);
     if !gateway.drain(Duration::from_secs(5)).await {

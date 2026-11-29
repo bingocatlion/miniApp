@@ -1,15 +1,35 @@
 //! External push domain and persistence contracts.
 
+#[cfg(feature = "external-push")]
+pub mod apns;
 #[cfg(feature = "redis-cache")]
 pub mod cluster;
+#[cfg(all(feature = "external-push", feature = "postgres"))]
+pub mod credential_source;
 pub mod device_presence;
 pub mod endpoint;
 pub mod endpoint_contract;
 #[cfg(feature = "push-tokens")]
 pub mod endpoint_outbox;
 pub mod external_push_failure_store;
+#[cfg(feature = "external-push")]
+pub mod external_push_policy;
+#[cfg(feature = "external-push")]
+pub mod fcm;
+#[cfg(feature = "external-push")]
+pub mod harmony;
+#[cfg(feature = "external-push")]
+pub mod plain_dm;
+#[cfg(all(feature = "external-push", feature = "postgres"))]
+pub mod plain_dm_dispatch;
 #[cfg(feature = "postgres")]
 pub mod postgres_endpoints;
+#[cfg(feature = "external-push")]
+pub mod provider;
+#[cfg(feature = "external-push")]
+pub mod retry_config;
+#[cfg(all(test, feature = "external-push"))]
+mod test_http;
 #[cfg(feature = "push-tokens")]
 pub mod token_envelope;
 #[cfg(feature = "push-tokens")]
@@ -18,3 +38,5 @@ pub mod token_key_retirement;
 pub mod token_registration;
 #[cfg(feature = "push-tokens")]
 pub mod token_rpc;
+#[cfg(feature = "external-push")]
+pub mod token_targets;

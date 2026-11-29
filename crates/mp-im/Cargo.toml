@@ -15,6 +15,10 @@ server = [
 ]
 postgres = ["server", "dep:diesel", "dep:jsonwebtoken", "dep:serde_json"]
 push-tokens = ["server", "dep:aes-gcm", "dep:rand", "dep:reqwest", "dep:serde_json"]
+external-push = [
+    "push-tokens", "mp-kernel/clock", "mp-kernel/kms", "dep:jsonwebtoken", "dep:moka",
+    "dep:rustls-pemfile", "dep:x509-parser", "dep:zeroize", "reqwest/http2",
+]
 scylla-backend = ["server", "dep:scylla", "dep:serde_json", "tokio/rt-multi-thread"]
 redis-cache = ["server", "dep:mp-infra", "dep:serde_json"]
 websocket = [
@@ -22,7 +26,7 @@ websocket = [
     "dep:hex", "dep:serde_json", "dep:tokio-util",
 ]
 gateway-bin = [
-    "websocket", "postgres", "push-tokens", "redis-cache", "actix-web/rustls-0_23",
+    "websocket", "postgres", "external-push", "redis-cache", "actix-web/rustls-0_23",
     "dep:mp-migrations", "dep:rustls", "dep:rustls-pemfile", "dep:tracing-subscriber", "dep:zeroize",
 ]
 otel = []
@@ -43,6 +47,7 @@ hex = { workspace = true, optional = true }
 im-protocol = { package = "mp-im-protocol", path = "../mp-im-protocol", default-features = false, features = ["server"], optional = true }
 jsonwebtoken = { version = "9.0", optional = true }
 log = { version = "0.4", optional = true }
+moka = { version = "0.12", features = ["sync"], optional = true }
 mp-infra = { path = "../infra", features = ["redis"], optional = true }
 mp-kernel = { path = "../mp-kernel", optional = true }
 mp-migrations = { path = "../infra/migrations", features = ["im"], optional = true }
@@ -63,10 +68,14 @@ tokio-util = { workspace = true, features = ["rt"], optional = true }
 tracing = { workspace = true, optional = true }
 tracing-subscriber = { workspace = true, optional = true }
 uuid = { workspace = true, optional = true }
+x509-parser = { version = "0.17", optional = true }
 zeroize = { workspace = true, optional = true }
 
 [dev-dependencies]
 awc = "3.5.1"
+aws-lc-rs = "1"
+rstest.workspace = true
+tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 
 [[bin]]
