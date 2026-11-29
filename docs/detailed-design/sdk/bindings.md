@@ -52,6 +52,17 @@ if let ticket = plan.ticket {
 }
 ```
 
+原生 `p2p` feature 启用平台宿主 `AppSession.p2p()`。绑定导出在线发现、`onPeer` 订阅和带显式确认的邮箱同步。额外启用 `p2p-iroh` 时，`listen`、`connect`、`send` 和 `receive` 使用设备证书认证的 Iroh 传输。`send` 接收宿主提供的密文字节并返回 `sent` 或 `queued`。
+
+```swift
+let p2p = try appSession.p2p()
+_ = try await p2p.listen()
+if let peer = try await p2p.discover().first {
+    let link = try await p2p.connect(peer: peer.id)
+    let receipt = try await link.send(encryptedPayload: ciphertext)
+}
+```
+
 ```webidl
 dictionary MpConfig {
   string host_key; string host_secret; string base_url; string? auth_issuer; string locale; u64 store_limit_bytes;

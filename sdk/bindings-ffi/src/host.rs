@@ -180,6 +180,8 @@ pub struct MpSdk {
 /// An admitted native application on the current host.
 pub struct AppSession {
     core: CoreAppSession,
+    #[cfg(feature = "p2p")]
+    runtime: InstanceRuntime,
 }
 
 impl MpSdk {
@@ -224,7 +226,11 @@ impl MpSdk {
                 .await
             })
             .await??;
-        Ok(Arc::new(AppSession { core }))
+        Ok(Arc::new(AppSession {
+            core,
+            #[cfg(feature = "p2p")]
+            runtime: self.runtime.clone(),
+        }))
     }
 
     /// Ends an application binding and optionally clears its local data.
@@ -306,6 +312,15 @@ impl MpSdk {
 }
 
 impl AppSession {
+    /// Opens the approved application's P2P client.
+    #[cfg(feature = "p2p")]
+    pub fn p2p(&self) -> FfiResult<Arc<crate::app_p2p::P2pClient>> {
+        Ok(Arc::new(crate::app_p2p::P2pClient::new(
+            self.core.p2p()?,
+            self.runtime.clone(),
+        )))
+    }
+
     /// Returns the canonical application ID.
     pub fn app_id(&self) -> String {
         self.core.namespace().app_id().to_owned()

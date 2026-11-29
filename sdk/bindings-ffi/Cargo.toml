@@ -39,7 +39,7 @@ native-tls = ["mp-sdk-core/native-tls"]
 rustls-tls = ["mp-sdk-core/rustls-tls"]
 # SDK P2P: kept but disabled by default (user decision 2026-10-27). Off in `default` and `android`;
 # without it the P2P sections of src/api.udl and the P2P C ABI are not built.
-p2p = ["im", "mp-sdk-core/p2p"]
+p2p = ["im", "host", "mp-sdk-core/p2p"]
 p2p-iroh = ["p2p", "mp-sdk-core/p2p-iroh"]
 client-storage-redb = ["im", "mp-sdk-core/client-storage-redb"]
 client-storage-indexeddb = ["im", "mp-sdk-core/client-storage-indexeddb"]

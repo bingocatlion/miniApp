@@ -1033,3 +1033,8 @@
 
 - UniFFI 的 `host` feature 提供原生构建、启动与绑定、四个宿主桥入口及设备签名回调。Foundation 首次初始化使用网络为零，成功后释放构建器持有的原始宿主密钥。重复构建复用同一宿主。
 - 两项原生测试及八项 UDL 门控通过。Swift 与 Kotlin JVM 生成调用样例编译通过。当前 WASM 包在真实 Chrome 调用四个入口，Auth、PG17 与 WSS 返回五个桥事件和两次设备签名。F6 4.10 完成，总体进度 33/73。 [生成回归](../bugfix/BugFix-20261129-sdk-uniffi-filtered-udl.md)
+
+## 2026-11-29 · F6 10.4 原生宿主 P2P 导出
+
+- `@feature(p2p)` 将 `AppSession.p2p()`、发现、监听、连接、发送、接收、设备订阅和邮箱批次接入原生宿主。Iroh 直连由 `p2p-iroh` 提供。
+- Kotlin JVM 调用样例编译通过。由 UDL 生成并链接原生 SDK 的 Swift 夹具在本地 Auth、PG17、WSS 和 Iroh 环境中用两个进程完成 1 KiB 收发与 Found/Lost，再验证 `queued=1 received=1 replayed=1`。F6 10.4 完成，总体进度 34/73。

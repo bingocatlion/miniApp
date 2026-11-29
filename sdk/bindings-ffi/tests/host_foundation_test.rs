@@ -97,4 +97,31 @@ fn should_generate_native_host_bindings_offline_from_filtered_udl() {
             "Kotlin missing {entry}"
         );
     }
+    for entry in [
+        "class P2pClient",
+        "class P2pPeerSubscription",
+        "class P2pMailboxBatch",
+    ] {
+        assert_eq!(
+            swift.contains(entry),
+            cfg!(feature = "p2p"),
+            "Swift {entry} gate"
+        );
+        assert_eq!(
+            kotlin.contains(entry),
+            cfg!(feature = "p2p"),
+            "Kotlin {entry} gate"
+        );
+    }
+    #[cfg(feature = "p2p")]
+    for entry in ["onPeer", "mailboxSync"] {
+        assert!(
+            swift.contains(&format!("func {entry}(")),
+            "Swift missing {entry}"
+        );
+        assert!(
+            kotlin.contains(&format!("fun {entry}(")),
+            "Kotlin missing {entry}"
+        );
+    }
 }

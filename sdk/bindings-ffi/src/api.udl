@@ -115,6 +115,11 @@ interface AppSession {
 
     [Throws=SdkError]
     string user_ref();
+
+    // @feature(p2p) begin
+    [Throws=SdkError]
+    P2pClient p2p();
+    // @feature(p2p) end
 };
 
 [Trait, WithForeign]
@@ -126,6 +131,106 @@ interface Subscription {
     void cancel();
 };
 // @feature(host) end
+
+// @feature(p2p) begin
+dictionary P2pPeerId {
+    i64 app_id;
+    i64 account_id;
+    i64 device_id;
+    string endpoint_id;
+};
+
+dictionary P2pPeer {
+    P2pPeerId id;
+    string display_name;
+    boolean same_user;
+};
+
+enum P2pPeerState {
+    "Found",
+    "Lost",
+};
+
+dictionary P2pPeerEvent {
+    P2pPeerState state;
+    P2pPeer peer;
+};
+
+enum P2pDelivery {
+    "Sent",
+    "Queued",
+};
+
+dictionary P2pSendReceipt {
+    string trace_id;
+    P2pDelivery delivery;
+};
+
+dictionary P2pReceivedMessage {
+    string trace_id;
+    string endpoint_id;
+    string user_ref;
+    string device_key_ref;
+    bytes encrypted_payload;
+};
+
+dictionary P2pMailboxItem {
+    string item_id;
+    string trace_id;
+    i64 sender_account_id;
+    i64 sender_device_id;
+    i32 payload_type;
+    bytes encrypted_payload;
+    sequence<string> encrypted_file_refs;
+    i64 created_at;
+    i64 expires_at;
+};
+
+dictionary P2pMailboxAcknowledgement {
+    sequence<string> deleted_item_ids;
+    sequence<string> missing_item_ids;
+};
+
+interface P2pClient {
+    [Async, Throws=SdkError]
+    sequence<P2pPeer> discover();
+
+    [Async, Throws=SdkError]
+    P2pPeerId listen();
+
+    [Async, Throws=SdkError]
+    P2pConnection connect(P2pPeerId peer);
+
+    [Async, Throws=SdkError]
+    sequence<P2pReceivedMessage> receive();
+
+    [Throws=SdkError]
+    P2pPeerSubscription on_peer();
+
+    [Async, Throws=SdkError]
+    P2pMailboxBatch mailbox_sync(u16? limit);
+};
+
+interface P2pConnection {
+    [Async, Throws=SdkError]
+    P2pSendReceipt send(bytes encrypted_payload);
+};
+
+interface P2pPeerSubscription {
+    [Async, Throws=SdkError]
+    P2pPeerEvent next();
+
+    void cancel();
+};
+
+interface P2pMailboxBatch {
+    u32 received();
+    sequence<P2pMailboxItem> items();
+
+    [Async, Throws=SdkError]
+    P2pMailboxAcknowledgement acknowledge();
+};
+// @feature(p2p) end
 
 // Logging level enumeration
 enum LogLevel {

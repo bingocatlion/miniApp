@@ -136,6 +136,9 @@ mod tests {
             "P2pMailboxSyncSummary",
             "P2pDeliveryAck",
             "P2pTransportCapability",
+            "P2pClient",
+            "P2pPeerSubscription",
+            "P2pMailboxBatch",
             "sync_p2p_mailbox_once",
         ] {
             assert!(!filtered.contains(name), "default UDL still exposes {name}");
@@ -149,9 +152,14 @@ mod tests {
 
     #[test]
     fn real_udl_with_p2p_keeps_p2p_api() {
-        let filtered = filter_udl(include_str!("api.udl"), &set(&["im", "p2p", "animation"]))
-            .expect("balanced markers");
+        let filtered = filter_udl(
+            include_str!("api.udl"),
+            &set(&["im", "p2p", "host", "animation"]),
+        )
+        .expect("balanced markers");
         assert!(filtered.contains("interface P2pChatService"));
+        assert!(filtered.contains("interface P2pClient"));
+        assert!(filtered.contains("P2pClient p2p()"));
         assert!(filtered.contains("P2pMailboxSyncSummary sync_p2p_mailbox_once"));
         // Marker lines themselves are dropped (the file header only mentions them in prose).
         assert!(filtered

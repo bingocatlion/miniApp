@@ -18,6 +18,8 @@ compile_error!(
 
 #[cfg(feature = "animation")]
 mod animation;
+#[cfg(feature = "p2p")]
+mod app_p2p;
 mod auth;
 #[allow(dead_code)]
 mod callbacks;
@@ -61,6 +63,12 @@ mod p2p_property_tests;
 // Re-export all the types that are used in the UDL
 #[cfg(feature = "animation")]
 pub use animation::AnimationManager;
+#[cfg(feature = "p2p")]
+pub use app_p2p::{
+    P2pClient, P2pConnection, P2pDelivery, P2pMailboxAcknowledgement, P2pMailboxBatch,
+    P2pMailboxItem, P2pPeer, P2pPeerEvent, P2pPeerId, P2pPeerState, P2pPeerSubscription,
+    P2pReceivedMessage, P2pSendReceipt,
+};
 pub use auth::{AuthEventListener, AuthManager};
 pub use error::SdkError;
 pub use file::{

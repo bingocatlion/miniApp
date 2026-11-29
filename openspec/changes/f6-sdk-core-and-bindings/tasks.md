@@ -281,12 +281,13 @@
   - 原生 `AppSession::register_p2p_endpoint` 要求票据批准 P2P，使用当前 IM 通道、平台设备证书及登记的签名端口。再次登记会签发并登记新证书。真实本地 Auth、PG17 与 WSS 合同验证成功登记、篡改拒绝和策略停用。预发回执待验收。 [回归记录](../../../docs/bugfix/BugFix-20261129-sdk-certified-peer-registration.md)
 - [x] 10.3 iroh 连接 ALPN `mp-p2p/1` 首帧证书交换与校验（签名、有效期、同租户同宿主、挑战签名）；验证跨宿主与重放证书两用例被拒
   - 原生证书传输在首个双向流核对平台证书与双向持钥证明。真实 Iroh 回环验证 1 KiB 载荷、跨宿主拒绝、端点 ID 与票据一致性及上一连接的证明重放拒绝。应用客户端装配继续由 10.4 跟踪。 [回归记录](../../../docs/bugfix/BugFix-20261129-sdk-iroh-device-handshake.md)
-- [ ] 10.4 `discover`、`connect`、`send`（`delivery=sent|queued`）、`onPeer` 接口与 UDL `@feature(p2p)` 导出；验证两进程本地直连收发用例通过
+- [x] 10.4 `discover`、`connect`、`send`（`delivery=sent|queued`）、`onPeer` 接口与 UDL `@feature(p2p)` 导出；验证两进程本地直连收发用例通过
   - 原生绑定应用使用已配置 Auth origin 的 JWKS 生成直连身份。真实本地 Auth、PG17 与 WSS 验证当前设备可生成身份，JWKS 缺少签发公钥或租户停用 P2P 时拒绝。 [回归记录](../../../docs/bugfix/BugFix-20261129-sdk-p2p-issuer-identity.md)
   - 原生 `P2pClient::discover` 接入实际 WSS 在线目录。两实例验证在线登记与续期同步、排除当前设备、启动能力与租户权限拒绝，以及解绑后句柄失效。
   - 原生 `P2pClient::listen` 在所属 SDK 执行器上启动认证 Iroh，并用同一设备证书登记端点。独立进程经实际 Auth、PG17 和 WSS 验证并发复用、目录发现及解绑失效。
   - 原生 `P2pClient::connect` 核对在线登记后打开认证连接，`P2pConnection::send` 接受加密字节并等待传输回执，`receive` 返回证书认证的发送者标识。两独立进程经实际 Auth、PG17、WSS 和 Iroh 验证 1 KiB 载荷及同一 trace ID。 [回归记录](../../../docs/bugfix/BugFix-20261129-sdk-p2p-stream-receipt.md)
   - 原生 `P2pClient::on_peer` 监听在线目录变更。双进程合同验证已登记设备的 Found、目录项到期后的 Lost，以及解绑结束等待。宿主 UDL 导出继续跟踪。
+  - UniFFI 在 `@feature(p2p)` 导出平台客户端。Kotlin JVM 调用样例编译通过，生成的 Swift 绑定链接实际原生库，在两个独立进程中完成认证直连、1 KiB 收发、Found/Lost 及离线邮箱的确认前重拉。
 - [x] 10.5 邮箱回退与同步（未确认重拉）；验证对端离线写入、上线同步 `received=1` 用例通过。依赖：f5 任务 7.6
   - `P2pConnection::send` 在已认证直连失联后复用原密文和 trace ID 写入目标设备邮箱。接收设备重启并重新绑定后通过 `mailbox_sync` 读取，处理后显式确认。实际 Auth、PG17、WSS 和 Iroh 验证 `queued=1 received=1 replayed=1`、发送端隔离、重复确认和确认后的空邮箱。
 - [x] 10.6 迁移上游 SDK P2P 测试（`p2p_*_tests`，排除 `p2p_e2ee_tests`）；验证 `cargo test -p mp-sdk-core --features p2p,p2p-iroh` 全绿
