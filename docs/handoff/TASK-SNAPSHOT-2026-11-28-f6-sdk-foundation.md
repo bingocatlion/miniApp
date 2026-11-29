@@ -1122,3 +1122,8 @@
 
 - CI 已接入三 ABI 构建、Kotlin 单测、ELF 与 JNI 导出检查、Rust 与 Maven 版本核对及产物上传。Gradle 复用原生编译的 NDK 路径和版本。
 - 本机 ARM64 AAR 及 POM 通过检查，四项发布校验回归通过。GitHub SDK 工作流仍处于手动停用状态。三 ABI 的远程验收与各平台发布仍待完成，F6 为 38/73。 [验收记录](../bugfix/BugFix-20261129-android-release-aar-gate.md)
+
+## 2026-11-29 · F6 9.7 平台推送令牌双库合同
+
+- WSS 合同使用 PostgreSQL 平台授权，分别接入 PostgreSQL 或 ScyllaDB 端点仓储。两名宿主经 `AppSession.im()` 验证登记、换绑、幂等、断线退出和设备隔离。
+- PostgreSQL 专项和默认合同组通过，默认组 23 项通过。Scylla feature 编译通过，Docker Engine 无响应，双库实测仍待执行。F6 为 38/73。 [验收记录](../bugfix/BugFix-20261129-platform-push-lifecycle.md)

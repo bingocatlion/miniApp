@@ -287,6 +287,7 @@
   - 修复本地 `scylla-init` 挂载路径及空迁移目录的错误退出。Compose 配置与脚本合同通过，实际双库运行待复验。 [修复记录](../../../docs/bugfix/BugFix-20261128-scylla-compose-migrations.md)
   - Kotlin、Swift 和 Web 宿主的绑定 `AppSession` 提供 `registerPushToken`。生成的 Swift 和 Kotlin JVM 调用样例通过编译。Chrome 经本地 Auth、PG17 和 WSS 验证登记后产生 1 条端点归属，退出后归属清除，旧会话再次登记返回 9010。平台 ScyllaDB 与真机送达待验收。
   - Kotlin 与 Swift 的 `AppSession.im()` 可通过共享 IM 会话登记推送令牌。原生绑定在真实本地 WSS、Auth 和 PG17 验证端点登记与宿主退出清理。 [原生宿主合同](../../../docs/bugfix/BugFix-20261129-native-bound-im-client.md)
+  - 新增 PostgreSQL 与 ScyllaDB 端点仓储共用的真实 WSS 合同，覆盖两宿主、换绑幂等、断线退出和隔离清理。Scylla 运行时仍待真实服务验收。 [双库合同](../../../docs/bugfix/BugFix-20261129-platform-push-lifecycle.md)
 
 ## 10. P2P 客户端运行态（第 10–13 周，C1）
 

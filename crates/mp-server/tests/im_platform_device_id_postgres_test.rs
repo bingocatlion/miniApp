@@ -647,6 +647,27 @@ async fn should_open_and_close_bound_app_session_im_over_wss() {
     .await;
 }
 
+/// Uses PostgreSQL for both platform authority and the endpoint repository.
+#[actix_web::test]
+async fn should_rotate_and_clear_platform_push_tokens_in_postgres() {
+    run_platform_wss_case(
+        "should_rotate_and_clear_platform_push_tokens_in_postgres",
+        Some(BoundAppCase::PushTokens(PushEndpointStore::Postgres)),
+    )
+    .await;
+}
+
+/// Retains PostgreSQL platform authority while mutating endpoints in real ScyllaDB.
+#[cfg(feature = "scylla-backend")]
+#[actix_web::test]
+async fn should_rotate_and_clear_platform_push_tokens_in_scylla() {
+    run_platform_wss_case(
+        "should_rotate_and_clear_platform_push_tokens_in_scylla",
+        Some(BoundAppCase::PushTokens(PushEndpointStore::Scylla)),
+    )
+    .await;
+}
+
 /// The native host binding opens the app's Wire2 link and retains its offline queue.
 #[actix_web::test]
 async fn should_reconnect_bound_native_im_over_wss() {
@@ -725,6 +746,7 @@ async fn should_emit_bound_im_readiness_in_a_browser_host() {
 enum BoundAppCase {
     Full,
     NativeBinding,
+    PushTokens(PushEndpointStore),
     GeneratedIm {
         program_env: &'static str,
         runtime: &'static str,
@@ -737,6 +759,14 @@ enum BoundAppCase {
         observation_secs: u64,
         credential_ttl_secs: i64,
     },
+}
+
+/// Selects which native repository stores the platform-authorized push endpoints.
+#[derive(Clone, Copy, Debug)]
+enum PushEndpointStore {
+    Postgres,
+    #[cfg(feature = "scylla-backend")]
+    Scylla,
 }
 
 /// Stopping the HTTP worker must persist its still-authenticated Wire2 link on the protocol runtime.
@@ -859,6 +889,7 @@ async fn run_platform_wss_case(case: &str, bound_app: Option<BoundAppCase>) {
                 || line.starts_with("BOUND_SWIFT_IM_PASS ")
                 || line.starts_with("BOUND_KOTLIN_IM_PASS ")
                 || line.starts_with("BOUND_ANDROID_IM_PASS ")
+                || line.starts_with("PLATFORM_PUSH_LIFECYCLE_PASS ")
         })
     {
         println!("{line}");
@@ -1278,9 +1309,16 @@ async fn exercise_bound_platform_credentials(
             .unwrap()
     };
     let connections = Arc::new(mp_server::messaging::connection_manager::ConnectionManager::new());
+    let gateway_services = match bound_app {
+        #[cfg(feature = "scylla-backend")]
+        Some(BoundAppCase::PushTokens(PushEndpointStore::Scylla)) => {
+            Arc::new(Box::pin(scylla_push_gateway(tenant, app_id)).await)
+        }
+        _ => Arc::new(DatabaseManager::with_diesel_pool(service_pool)),
+    };
     wire2_socket::register_public_gateway_with_connections(
         &mut protocol,
-        Arc::new(DatabaseManager::with_diesel_pool(service_pool)),
+        Arc::clone(&gateway_services),
         connections.clone(),
     )
     .await;
@@ -1341,6 +1379,7 @@ async fn exercise_bound_platform_credentials(
             Some(
                 BoundAppCase::Resume
                 | BoundAppCase::GeneratedIm { .. }
+                | BoundAppCase::PushTokens(_)
                 | BoundAppCase::GatewayShutdown
                 | BoundAppCase::PeerRegistration,
             ) => 900,
@@ -1821,6 +1860,36 @@ async fn exercise_bound_platform_credentials(
                 mp_sdk_core::readiness::ConnectionState::Online
             );
             wait_for_readiness_event(&mut events, Connection::Online, Im::CaughtUp).await;
+            if let Some(BoundAppCase::PushTokens(store)) = bound_app {
+                // The shared WSS fixture is close to the test thread's stack limit.
+                Box::pin(async {
+                    let (peer_sdk, peer_bound) = bind_im_peer(
+                        peer.unwrap(),
+                        &origin,
+                        &app_ref,
+                        &miniapp_id,
+                        keys.path().join("push-peer-sdk"),
+                    )
+                    .await;
+                    let peer_im = peer_bound.im().await.unwrap();
+                    let endpoints = gateway_services.device_token_endpoint_repository().unwrap();
+                    verify_platform_push_token_lifecycle(
+                        endpoints.as_ref(),
+                        (tenant, app_id),
+                        (&sdk, &im),
+                        (&peer_sdk, &peer_im),
+                    )
+                    .await;
+                })
+                .await;
+                println!("PLATFORM_PUSH_LIFECYCLE_PASS backend={store:?} hosts=2 rotations=1 logged_out=2");
+                gateway.stop(false).await;
+                gateway_task.await.unwrap().unwrap();
+                socket_server.stop().await;
+                http_handle.stop(false).await;
+                http_task.await.unwrap().unwrap();
+                return;
+            }
             if matches!(bound_app, Some(BoundAppCase::GatewayShutdown)) {
                 use sha2::{Digest, Sha256};
 
@@ -3277,6 +3346,143 @@ async fn observe_bound_im_readiness(
         started.elapsed().as_secs(),
         confirmed.len()
     );
+}
+
+/// Opens a disposable Scylla endpoint store while the fixture's Auth remains in PostgreSQL.
+#[cfg(feature = "scylla-backend")]
+async fn scylla_push_gateway(tenant: Uuid, app_id: i64) -> mp_server::repository::DatabaseManager {
+    use mp_server::repository::{
+        scylla_impl::{self, ScyllaTenantAppMappingRepository, ScyllaTenantRepository},
+        DatabaseManager, NewTenantEntity, TenantAppMappingRepository, TenantRepository,
+    };
+    use scylla::client::session_builder::SessionBuilder;
+    use std::sync::Arc;
+
+    let points = std::env::var("SCYLLA_CONTACT_POINTS").expect("requires SCYLLA_CONTACT_POINTS");
+    let keyspace = std::env::var("SCYLLA_KEYSPACE").expect("requires SCYLLA_KEYSPACE");
+    let session = Arc::new(
+        SessionBuilder::new()
+            .known_nodes(&points.split(',').collect::<Vec<_>>())
+            .use_keyspace(keyspace, true)
+            .build()
+            .await
+            .expect("connect to the platform push test keyspace"),
+    );
+    scylla_impl::init_schema(&session).await.unwrap();
+    ScyllaTenantRepository::new(Arc::clone(&session))
+        .create(NewTenantEntity {
+            id: tenant,
+            name: "Platform IM push fixture".into(),
+            domain: format!("platform-im-{tenant}.example"),
+            config: None,
+            status: Some("active".into()),
+        })
+        .await
+        .unwrap();
+    ScyllaTenantAppMappingRepository::new(Arc::clone(&session))
+        .upsert(tenant, app_id, None)
+        .await
+        .unwrap();
+    DatabaseManager::with_scylla_session(session)
+}
+
+/// Gets the endpoint owner from the authenticated Wire2 connection instead of the fixture inputs.
+fn platform_push_owner(
+    (tenant_id, app_id): (Uuid, i64),
+    im: &mp_sdk_core::im::app_runtime::AppImSession,
+) -> mp_server::repository::DeviceTokenEndpointOwnerScope {
+    use mp_server::repository::{DeviceTokenEndpointOwnerScope, DeviceTokenOwnerRelation};
+
+    let (user, device) = im
+        .runtime()
+        .unwrap()
+        .client()
+        .authenticated_account_device_refs()
+        .unwrap();
+    DeviceTokenEndpointOwnerScope {
+        tenant_id,
+        app_id,
+        owner: DeviceTokenOwnerRelation {
+            user_id: user.strip_prefix("acct_").unwrap().parse().unwrap(),
+            device_id: device.strip_prefix("dev_").unwrap().parse().unwrap(),
+        },
+    }
+}
+
+/// Requires one active endpoint for the signed account and device.
+async fn platform_push_endpoint(
+    repository: &dyn mp_server::repository::DeviceTokenEndpointRepository,
+    scope: &mp_server::repository::DeviceTokenEndpointOwnerScope,
+) -> mp_server::repository::DeviceTokenEndpoint {
+    let [endpoint] = repository
+        .list_for_owner(scope)
+        .await
+        .unwrap()
+        .try_into()
+        .expect("expected one active platform endpoint");
+    assert_eq!(endpoint.owner_snapshot, [scope.owner].into());
+    endpoint
+}
+
+/// Verifies rotation and revocation against the same repository that serves the Wire2 RPCs.
+async fn verify_platform_push_token_lifecycle(
+    repository: &dyn mp_server::repository::DeviceTokenEndpointRepository,
+    scope: (Uuid, i64),
+    (sdk, im): (
+        &mp_sdk_core::MpSdk,
+        &mp_sdk_core::im::app_runtime::AppImSession,
+    ),
+    (peer_sdk, peer_im): (
+        &mp_sdk_core::MpSdk,
+        &mp_sdk_core::im::app_runtime::AppImSession,
+    ),
+) {
+    use mp_sdk_core::PushTokenProvider;
+
+    let left = platform_push_owner(scope, im);
+    let right = platform_push_owner(scope, peer_im);
+    assert_ne!(left.owner, right.owner);
+    im.register_push_token(
+        PushTokenProvider::Fcm,
+        format!("original-{}", Uuid::new_v4()),
+    )
+    .await
+    .unwrap();
+    peer_im
+        .register_push_token(PushTokenProvider::Fcm, format!("peer-{}", Uuid::new_v4()))
+        .await
+        .unwrap();
+    let original = platform_push_endpoint(repository, &left).await;
+    let peer = platform_push_endpoint(repository, &right).await;
+    let next_token = format!("rotated-{}", Uuid::new_v4());
+    im.register_push_token(PushTokenProvider::Fcm, next_token.clone())
+        .await
+        .unwrap();
+    let rotated = platform_push_endpoint(repository, &left).await;
+    assert_ne!(original.key, rotated.key);
+    assert!(repository.find(&original.key).await.unwrap().is_none());
+    im.register_push_token(PushTokenProvider::Fcm, next_token)
+        .await
+        .unwrap();
+    let retry = platform_push_endpoint(repository, &left).await;
+    assert_eq!((retry.key, retry.version), (rotated.key, rotated.version));
+
+    im.runtime().unwrap().disconnect().await.unwrap();
+    sdk.on_host_logout().await.unwrap();
+    assert!(repository.list_for_owner(&left).await.unwrap().is_empty());
+    assert_eq!(
+        platform_push_endpoint(repository, &right).await.key,
+        peer.key
+    );
+    assert_eq!(
+        im.register_push_token(PushTokenProvider::Fcm, "after-logout".into())
+            .await
+            .unwrap_err()
+            .error_code(),
+        9010,
+    );
+    peer_sdk.on_host_logout().await.unwrap();
+    assert!(repository.list_for_owner(&right).await.unwrap().is_empty());
 }
 
 /// Launches the other demo account in its own SDK instance and data directory.
