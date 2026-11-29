@@ -61,7 +61,7 @@ changes: [f2-server-skeleton, f5-im-p2p-runtime]
 ## 后果
 
 - f5 的新迁移接在 0100 之后，使用 0101 及以后的编号：`ab_im_p2p`（任务 7.1）、`mp_im`（任务 3.1）。
-- IM 授权策略到期投影不再由核心表上的触发器维护。上游运行时 `ensure_schema` 仍会尝试安装该触发器（`authorization_policy_postgres.rs`），由 f5 决定改为在 IM 自己的路径上重算。
+- IM 授权策略到期投影由 IM worker 维护。F5 移除上游运行时 `ensure_schema`，并在领取到期批次前校正已经到期的核心会话范围。核心刷新会话无需安装 IM 触发器。 [运行态设计](../detailed-design/services/mp-im.md#postgresql-会话授权策略到期)
 - 以 `ab_im_app` / `ab_im_worker` 以外的角色运行 IM 代码时，需要显式设置 `search_path`（f5）。
 - 基线与上游最终状态的 `pg_dump` 对比只有以下差异，均为本 ADR 有意为之：
   - 去掉的表；

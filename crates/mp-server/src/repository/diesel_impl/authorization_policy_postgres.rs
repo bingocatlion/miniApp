@@ -164,7 +164,6 @@ impl AuthorizationPolicyExpiryRepository for PostgresAuthorizationPolicyExpiryRe
         let owner = lease_owner.to_owned();
         tokio::task::spawn_blocking(move || {
             let mut connection = pool.get()?;
-            ensure_schema(&mut connection)?;
             let expires_at = now
                 .checked_add_signed(
                     chrono::Duration::from_std(lease_duration)
@@ -172,6 +171,7 @@ impl AuthorizationPolicyExpiryRepository for PostgresAuthorizationPolicyExpiryRe
                 )
                 .ok_or_else(|| RepositoryError::Validation("expiry lease overflow".into()))?;
             connection.transaction::<_, RepositoryError, _>(|connection| {
+                reconcile_expired_scopes(connection, now, limit)?;
                 let candidates = diesel::sql_query(
                     "SELECT tenant_id::text AS tenant_id, app_id, user_id, policy_version, due_at_ms, \
                             lease_owner, lease_token::text AS lease_token, lease_expires_at_ms \
@@ -232,7 +232,6 @@ impl AuthorizationPolicyExpiryRepository for PostgresAuthorizationPolicyExpiryRe
         let claim = claim.clone();
         tokio::task::spawn_blocking(move || {
             let mut connection = pool.get()?;
-            ensure_schema(&mut connection)?;
             connection.transaction::<_, RepositoryError, _>(|connection| {
                 process_policy_expiry_claim(connection, &claim, now)
             })
@@ -240,6 +239,39 @@ impl AuthorizationPolicyExpiryRepository for PostgresAuthorizationPolicyExpiryRe
         .await
         .map_err(join_error)?
     }
+}
+
+/// Repairs missing or late queue entries for overdue core sessions, preserving claimed leases.
+fn reconcile_expired_scopes(
+    connection: &mut crate::db::DbConnection,
+    now: DateTime<Utc>,
+    limit: usize,
+) -> Result<(), RepositoryError> {
+    diesel::sql_query(
+        "INSERT INTO authorization_policy_expiry (tenant_id, app_id, user_id, policy_version, due_at_ms) \
+         SELECT p.tenant_id, p.app_id, p.user_id, p.version, \
+                floor(extract(epoch FROM min(s.last_seen_at + p.authorization_ttl_days * interval '1 day')) * 1000)::bigint AS due_at_ms \
+         FROM public.auth_refresh_sessions s \
+         JOIN authorization_policies p USING (tenant_id, app_id, user_id) \
+         WHERE s.revoked_at IS NULL AND s.expires_at > $1::timestamptz \
+           AND s.last_seen_at <= $1::timestamptz - interval '1 day' \
+           AND s.last_seen_at + p.authorization_ttl_days * interval '1 day' <= $1::timestamptz \
+           AND NOT EXISTS (SELECT 1 FROM authorization_policy_expiry e \
+               WHERE e.tenant_id = p.tenant_id AND e.app_id = p.app_id AND e.user_id = p.user_id \
+                 AND (e.due_at_ms <= $3 OR e.lease_token IS NOT NULL)) \
+         GROUP BY p.tenant_id, p.app_id, p.user_id, p.version \
+         ORDER BY due_at_ms, p.tenant_id, p.app_id, p.user_id LIMIT $2 \
+         ON CONFLICT (tenant_id, app_id, user_id) DO UPDATE \
+         SET policy_version = EXCLUDED.policy_version, due_at_ms = EXCLUDED.due_at_ms \
+         WHERE authorization_policy_expiry.lease_token IS NULL \
+           AND authorization_policy_expiry.policy_version <= EXCLUDED.policy_version \
+           AND authorization_policy_expiry.due_at_ms > $3",
+    )
+    .bind::<Text, _>(now.to_rfc3339())
+    .bind::<BigInt, _>(limit as i64)
+    .bind::<BigInt, _>(now.timestamp_millis())
+    .execute(connection)?;
+    Ok(())
 }
 
 #[async_trait]
@@ -258,7 +290,7 @@ impl AuthorizationPolicyEventOutboxRepository for PostgresAuthorizationPolicyEve
         let pool = self.pool.clone();
         let scope = scope.clone();
         tokio::task::spawn_blocking(move || {
-            let mut c = pool.get()?; ensure_schema(&mut c)?;
+            let mut c = pool.get()?;
             diesel::sql_query("SELECT event_id::text AS event_id, tenant_id::text AS tenant_id, app_id, user_id, policy_version, status, retry_count, next_attempt_at_ms, lease_owner, lease_token::text AS lease_token, lease_expires_at_ms, last_error, delivered_at_ms FROM authorization_policy_event_outbox WHERE tenant_id = $1::uuid AND app_id = $2 AND user_id = $3 AND policy_version = $4 ORDER BY event_id")
                 .bind::<Text,_>(scope.tenant_id.to_string()).bind::<BigInt,_>(scope.app_id).bind::<BigInt,_>(scope.user_id).bind::<BigInt,_>(policy_version)
                 .load::<PolicyEventOutboxRow>(&mut c)?.into_iter().map(policy_event_entity).collect()
@@ -280,7 +312,7 @@ impl AuthorizationPolicyEventOutboxRepository for PostgresAuthorizationPolicyEve
         let owner = lease_owner.to_string();
         let pool = self.pool.clone();
         tokio::task::spawn_blocking(move || {
-            let mut c = pool.get()?; ensure_schema(&mut c)?;
+            let mut c = pool.get()?;
             let expires = now.checked_add_signed(chrono::Duration::from_std(lease_duration).map_err(|e| RepositoryError::Validation(e.to_string()))?).ok_or_else(|| RepositoryError::Validation("lease expiry overflow".into()))?;
             c.transaction::<_, RepositoryError, _>(|c| {
                 let candidates = diesel::sql_query("SELECT event_id::text AS event_id FROM authorization_policy_event_outbox WHERE (status = 'pending' AND next_attempt_at_ms <= $1) OR (status = 'leased' AND lease_expires_at_ms <= $1) ORDER BY next_attempt_at_ms, event_id FOR UPDATE SKIP LOCKED LIMIT $2")
@@ -368,7 +400,6 @@ impl AuthorizationPolicyRepository for PostgresAuthorizationPolicyRepository {
         let scope = scope.clone();
         tokio::task::spawn_blocking(move || {
             let mut connection = pool.get()?;
-            ensure_schema(&mut connection)?;
             connection.transaction::<_, RepositoryError, _>(|connection| {
                 compare_and_set_in_transaction(
                     connection,
@@ -396,7 +427,6 @@ impl AuthorizationPolicyRepository for PostgresAuthorizationPolicyRepository {
         let scope = scope.clone();
         tokio::task::spawn_blocking(move || {
             let mut connection = pool.get()?;
-            ensure_schema(&mut connection)?;
             connection.transaction::<_, RepositoryError, _>(|connection| {
                 set_policy_and_revoke_expired_sessions_in_transaction(
                     connection,
@@ -411,88 +441,6 @@ impl AuthorizationPolicyRepository for PostgresAuthorizationPolicyRepository {
         .await
         .map_err(join_error)?
     }
-}
-
-fn ensure_schema(connection: &mut crate::db::DbConnection) -> Result<(), RepositoryError> {
-    diesel::sql_query(
-        "CREATE TABLE IF NOT EXISTS authorization_policies (\
-            tenant_id UUID NOT NULL,\
-            app_id BIGINT NOT NULL,\
-            user_id BIGINT NOT NULL,\
-            authorization_ttl_days INTEGER NOT NULL CHECK (authorization_ttl_days > 0),\
-            version BIGINT NOT NULL CHECK (version > 0),\
-            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),\
-            updated_by_session_id UUID NOT NULL,\
-            PRIMARY KEY (tenant_id, app_id, user_id)\
-        )",
-    )
-    .execute(connection)?;
-    diesel::sql_query(
-        "CREATE TABLE IF NOT EXISTS authorization_policy_audit (\
-            event_id UUID PRIMARY KEY,\
-            tenant_id UUID NOT NULL,\
-            app_id BIGINT NOT NULL,\
-            user_id BIGINT NOT NULL,\
-            old_ttl_days INTEGER,\
-            new_ttl_days INTEGER NOT NULL,\
-            policy_version BIGINT NOT NULL,\
-            actor_session_id UUID NOT NULL,\
-            occurred_at TIMESTAMPTZ NOT NULL DEFAULT NOW()\
-        )",
-    )
-    .execute(connection)?;
-    diesel::sql_query(
-        "CREATE TABLE IF NOT EXISTS authorization_policy_event_outbox (\
-            event_id UUID PRIMARY KEY, tenant_id UUID NOT NULL, app_id BIGINT NOT NULL,\
-            user_id BIGINT NOT NULL, policy_version BIGINT NOT NULL, status TEXT NOT NULL,\
-            retry_count INTEGER NOT NULL DEFAULT 0, next_attempt_at_ms BIGINT NOT NULL,\
-            lease_owner TEXT, lease_token UUID, lease_expires_at_ms BIGINT, last_error TEXT,\
-            delivered_at_ms BIGINT, UNIQUE (tenant_id, app_id, user_id, policy_version)\
-        )",
-    )
-    .execute(connection)?;
-    diesel::sql_query("CREATE INDEX IF NOT EXISTS idx_authorization_policy_event_outbox_due ON authorization_policy_event_outbox (status, next_attempt_at_ms, lease_expires_at_ms)").execute(connection)?;
-    diesel::sql_query(
-        "CREATE TABLE IF NOT EXISTS authorization_policy_expiry (\
-            tenant_id UUID NOT NULL, app_id BIGINT NOT NULL, user_id BIGINT NOT NULL,\
-            policy_version BIGINT NOT NULL, due_at_ms BIGINT NOT NULL,\
-            lease_owner TEXT, lease_token UUID, lease_expires_at_ms BIGINT,\
-            PRIMARY KEY (tenant_id, app_id, user_id)\
-        )",
-    )
-    .execute(connection)?;
-    diesel::sql_query(
-        "CREATE INDEX IF NOT EXISTS idx_authorization_policy_expiry_due \
-         ON authorization_policy_expiry (due_at_ms, lease_expires_at_ms)",
-    )
-    .execute(connection)?;
-    diesel::sql_query(
-        "CREATE OR REPLACE FUNCTION refresh_authorization_policy_expiry() RETURNS trigger \
-         LANGUAGE plpgsql SET search_path FROM CURRENT AS $$ \
-         BEGIN \
-           DELETE FROM authorization_policy_expiry WHERE tenant_id = NEW.tenant_id AND app_id = NEW.app_id AND user_id = NEW.user_id; \
-           INSERT INTO authorization_policy_expiry (tenant_id, app_id, user_id, policy_version, due_at_ms) \
-           SELECT p.tenant_id, p.app_id, p.user_id, p.version, \
-                  FLOOR(EXTRACT(EPOCH FROM MIN(s.last_seen_at + p.authorization_ttl_days * INTERVAL '1 day')) * 1000)::bigint \
-           FROM authorization_policies p JOIN public.auth_refresh_sessions s \
-             ON s.tenant_id = p.tenant_id AND s.app_id = p.app_id AND s.user_id = p.user_id \
-           WHERE p.tenant_id = NEW.tenant_id AND p.app_id = NEW.app_id AND p.user_id = NEW.user_id \
-             AND s.revoked_at IS NULL AND s.expires_at > NOW() \
-           GROUP BY p.tenant_id, p.app_id, p.user_id; \
-           RETURN NEW; END $$",
-    )
-    .execute(connection)?;
-    diesel::sql_query(
-        "DROP TRIGGER IF EXISTS authorization_policy_expiry_after_session_write ON auth_refresh_sessions",
-    )
-    .execute(connection)?;
-    diesel::sql_query(
-        "CREATE TRIGGER authorization_policy_expiry_after_session_write \
-         AFTER INSERT OR UPDATE OF last_seen_at ON auth_refresh_sessions \
-         FOR EACH ROW EXECUTE FUNCTION refresh_authorization_policy_expiry()",
-    )
-    .execute(connection)?;
-    Ok(())
 }
 
 fn validate_update(
@@ -986,7 +934,7 @@ async fn update_policy_event_lease(
     let token = token.to_string();
     let error = error.map(str::to_string);
     tokio::task::spawn_blocking(move || {
-        let mut c = pool.get()?; ensure_schema(&mut c)?;
+        let mut c = pool.get()?;
         if delivered {
             let changed = diesel::sql_query("UPDATE authorization_policy_event_outbox SET status = 'delivered', delivered_at_ms = $1, lease_owner = NULL, lease_token = NULL, lease_expires_at_ms = NULL WHERE event_id = $2::uuid AND status = 'leased' AND lease_owner = $3 AND lease_token = $4::uuid")
                 .bind::<BigInt,_>(Utc::now().timestamp_millis()).bind::<Text,_>(event_id.to_string()).bind::<Text,_>(&owner).bind::<Text,_>(&token).execute(&mut c)?;

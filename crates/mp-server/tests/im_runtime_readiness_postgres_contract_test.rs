@@ -20,8 +20,9 @@ use mp_server::{
         protocol_storage::{build_protocol_storage, ProtocolStorageBackend, ProtocolStorageConfig},
     },
     repository::{
-        diesel_impl::PostgresAuthorizationPolicyRepository, AuthorizationPolicyRepository,
-        AuthorizationPolicyScope, DatabaseManager,
+        diesel_impl::PostgresAuthorizationPolicyRepository,
+        AuthorizationPolicyEventOutboxRepository, AuthorizationPolicyExpiryRepository,
+        AuthorizationPolicyRepository, AuthorizationPolicyScope, DatabaseManager,
     },
     security::kms::{KmsEnvelope, LocalKmsEnvelope},
 };
@@ -247,6 +248,97 @@ async fn should_read_authorization_policy_without_schema_create_grants() {
     assert!(policies.get(&missing_scope).await.unwrap().is_none());
 }
 
+/// Polls both queues concurrently and discovers the session written without IM side effects.
+#[tokio::test]
+async fn should_dispatch_authorization_policies_without_runtime_ddl() {
+    let url = pg_test_db::fresh_database_url("im_policy_runtime_no_ddl");
+    let mut admin = PgConnection::establish(&url).unwrap();
+    record_migrations(&mut admin);
+    let login = runtime_url(&mut admin, &url);
+    let scoped_url = format!("{login}&options=-c%20search_path%3Dab_im,public");
+    let mut runtime = PgConnection::establish(&scoped_url).unwrap();
+    assert_no_runtime_ddl(&mut runtime);
+    let pool = DbPool::builder()
+        .max_size(4)
+        .build(ConnectionManager::new(scoped_url))
+        .unwrap();
+    let policies = PostgresAuthorizationPolicyRepository::new(pool);
+    let events = policies.policy_event_outbox_repository();
+    let expiry = policies.policy_expiry_repository();
+    let scope = AuthorizationPolicyScope {
+        tenant_id: Uuid::new_v4(),
+        app_id: 1,
+        user_id: 904,
+    };
+    let now = chrono::Utc::now();
+    let outcome = policies
+        .set_policy_and_revoke_expired_sessions(&scope, None, 1, Uuid::new_v4(), now)
+        .await
+        .expect("write policy under the restricted login")
+        .expect("new scope has no policy");
+    assert_eq!(outcome.policy.version, 1);
+    assert!(outcome.revoked_sessions.is_empty());
+
+    let session = Uuid::new_v4();
+    runtime
+        .batch_execute(&format!(
+            "BEGIN; SET LOCAL ROLE mp_identity_app;
+             SELECT set_config('ab.tenant_id', '{tenant}', true);
+             INSERT INTO public.auth_refresh_sessions
+                 (token_hash, tenant_id, app_id, user_id, device_id, protocol_session_id,
+                  auth_session_id, token_prefix, last_seen_at, expires_at)
+             VALUES ('im-expiry-fixture', '{tenant}', 1, 904, 73, 94, '{session}', 'test',
+                     now() - interval '2 days', now() + interval '7 days');
+             COMMIT;",
+            tenant = scope.tenant_id,
+        ))
+        .unwrap();
+    #[derive(QueryableByName)]
+    struct QueueState {
+        #[diesel(sql_type = Bool)]
+        empty: bool,
+    }
+    let queue = diesel::sql_query(
+        "SELECT NOT EXISTS (SELECT 1 FROM ab_im.authorization_policy_expiry) AS empty",
+    )
+    .get_result::<QueueState>(&mut runtime)
+    .unwrap();
+    assert!(queue.empty, "the core write leaves expiry scheduling to IM");
+
+    let lease = Duration::from_secs(30);
+    let (first, second) = tokio::join!(
+        events.claim_due("replica-a", now, lease, 1),
+        events.claim_due("replica-b", now, lease, 1),
+    );
+    let event_claims: Vec<_> = first.unwrap().into_iter().chain(second.unwrap()).collect();
+    let [event] = event_claims.as_slice() else {
+        panic!("the policy change must be claimed exactly once");
+    };
+    assert_eq!(event.scope, scope);
+    events
+        .mark_delivered(
+            event.event_id,
+            event.lease_owner.as_deref().unwrap(),
+            &event.lease_token.unwrap().to_string(),
+        )
+        .await
+        .unwrap();
+
+    let (first, second) = tokio::join!(
+        expiry.claim_due("replica-a", now, lease, 1),
+        expiry.claim_due("replica-b", now, lease, 1),
+    );
+    let expiry_claims: Vec<_> = first.unwrap().into_iter().chain(second.unwrap()).collect();
+    let [claim] = expiry_claims.as_slice() else {
+        panic!("the refresh session must be scheduled and claimed exactly once");
+    };
+    assert_eq!(claim.scope, scope);
+    let retired = expiry.process_claim(claim, now).await.unwrap();
+    assert_eq!(retired.revoked_sessions.len(), 1);
+    assert_eq!(retired.revoked_sessions[0].auth_session_id, session);
+    assert!(retired.next_due_at.is_none());
+}
+
 /// Validates canonical storage, a persisted allocator floor and role-aware process readiness.
 #[tokio::test]
 async fn should_serve_im_readiness_without_schema_create_grants() {
@@ -406,6 +498,51 @@ async fn should_register_both_im_replicas_in_shared_redis() {
     })
     .await
     .expect("both ready gateways subscribe to cross-node delivery");
+
+    let tenant = Uuid::new_v4();
+    let session = Uuid::new_v4();
+    admin
+        .batch_execute(&format!(
+            "INSERT INTO ab_im.authorization_policies
+                (tenant_id, app_id, user_id, authorization_ttl_days, version, updated_by_session_id)
+             VALUES ('{tenant}', 1, 906, 1, 1, '{session}');
+             INSERT INTO ab_im.authorization_policy_event_outbox
+                (event_id, tenant_id, app_id, user_id, policy_version, status, next_attempt_at_ms)
+             VALUES ('{session}', '{tenant}', 1, 906, 1, 'pending', 0);
+             INSERT INTO public.auth_refresh_sessions
+                (token_hash, tenant_id, app_id, user_id, device_id, protocol_session_id,
+                 auth_session_id, token_prefix, last_seen_at, expires_at)
+             VALUES ('im-replica-expiry-fixture', '{tenant}', 1, 906, 73, 94, '{session}', 'test',
+                     now() - interval '2 days', now() + interval '7 days');"
+        ))
+        .unwrap();
+    #[derive(QueryableByName)]
+    struct WorkerProgress {
+        #[diesel(sql_type = Bool)]
+        delivered_and_revoked: bool,
+    }
+    let worker_progress = format!(
+        "SELECT EXISTS (SELECT 1 FROM ab_im.authorization_policy_event_outbox
+                        WHERE event_id = '{session}' AND status = 'delivered')
+            AND EXISTS (SELECT 1 FROM public.auth_refresh_sessions
+                        WHERE auth_session_id = '{session}' AND revoked_at IS NOT NULL)
+            AND (SELECT count(*) FROM public.auth_session_outbox
+                 WHERE auth_session_id = '{session}' AND status = 'delivered') = 2 AS delivered_and_revoked"
+    );
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            if diesel::sql_query(&worker_progress)
+                .get_result::<WorkerProgress>(&mut admin)
+                .unwrap()
+                .delivered_and_revoked
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("real replica workers deliver the policy change and expire the core session");
     for (_, mut child, port) in replicas {
         let address = format!("http://127.0.0.1:{port}");
         assert!(

@@ -388,3 +388,4 @@
 | 2026-11-29 | BF-20261129-103 | G3 验收回执混入协议日志 | IM 验收脚本 | 协议默认日志与 JSON 共用标准输出 | G3 和 G4 将日志写入标准错误，逐个解析完整回执 | [详情](docs/bugfix/BugFix-20261129-im-gate-stdout.md) |
 | 2026-11-29 | BF-20261129-104 | Wire2 认证后设备重复登记、断开后出口残留 | IM 在线索引 | 同一连接切换设备号及断开时未同步设备索引 | 检查同设备连接接续、万连接设备峰值和断开后清零 | [详情](docs/bugfix/BugFix-20261129-im-device-registry-rebind.md) |
 | 2026-11-29 | BF-20261129-105 | IM 两副本共享注册表只有一个节点 | IM 集群部署 | 两副本使用同一个默认节点号，后启动覆盖先启动 | 分片配置、Pod UID 派生和真实双进程 Redis 注册合同 | [详情](docs/bugfix/BugFix-20261129-im-replica-identity.md) |
+| 2026-11-29 | BF-20261129-106 | 授权策略和过期 worker 在运行时执行 DDL | PostgreSQL IM 授权策略 | 仓储反复安装基线表、索引和核心会话触发器 | 受限登录双副本领取、事件确认和到期会话逐批补齐 | [详情](docs/bugfix/BugFix-20261129-im-authorization-policy-runtime-ddl.md) |

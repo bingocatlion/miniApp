@@ -598,6 +598,10 @@ export MP_WIRE2_ENVELOPE_V2_HOSTS='[{"app_ref":"app_demo_sandbox","app_id":91,"t
 
 例如，宿主调用 `dist.host_sessions.revoke` 清除用户 A 的会话。用户 A 的在线连接收到 `SESSION_REVOKED`，同宿主用户 B 的连接继续处理 RPC。关闭目标为撤销提交后 60 秒内。
 
+### PostgreSQL 会话授权策略到期
+
+授权策略、变更 outbox 和到期队列使用 IM 基线迁移中的表和索引。按 ADR-0007，核心刷新会话的写入保持独立。IM 到期 worker 领取前读取已提交的活跃会话，分批处理已经越过 `last_seen_at + TTL` 的租户、应用与账号。它补入缺少的队列记录，也提前仍未领取的未来排期。两个副本发现同一范围时依靠主键合并，现有租约保留。领取后在事务中复核当前策略和会话活动，撤销过期会话并登记对应通知。
+
 ## 8. 延后项（不在 v1）
 
 群组 / 频道（`im-group`）、媒体消息、已读回执与撤回、E2EE（D15，P7 后评审）、联系人 / 好友、贴纸（feature `animation`）、多宿主同时投递、IM 内搜索、消息导出。

@@ -6,4 +6,4 @@
 
 本地启动两个实际 `MP_ROLE=im` 进程，使用同一个受限 PG17 登录及 Redis 命名空间。两个就绪探针通过，Redis 中存在两个不同节点，转发频道收到两个订阅。另一个合同通过实际 OAuth 和 Wire2 将发送方与收件方接到不同网关，由协议后台消费者和 Redis 投递已提交的私聊。Kustomize 渲染检查通过。
 
-跨网关私聊合同期间，授权策略 outbox 在并发运行 `ensure_schema` 时出现 `tuple concurrently updated`。该路径仍有启动 DDL，后续需按迁移管理表和索引。
+跨网关私聊合同期间，授权策略 outbox 在并发运行 `ensure_schema` 时出现 `tuple concurrently updated`。后续已切换为基线迁移管理表和索引。 [修复记录](BugFix-20261129-im-authorization-policy-runtime-ddl.md)
