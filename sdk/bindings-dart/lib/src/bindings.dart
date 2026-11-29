@@ -73,6 +73,11 @@ typedef StringResultCallbackNative = ffi.Void Function(
 typedef StringResultCallbackPointer
     = ffi.Pointer<ffi.NativeFunction<StringResultCallbackNative>>;
 
+typedef BytesResultCallbackNative = ffi.Void Function(
+    ffi.Int32, ffi.Pointer<ffi.Uint8>, ffi.Size, ffi.Pointer<ffi.Char>);
+typedef BytesResultCallbackPointer
+    = ffi.Pointer<ffi.NativeFunction<BytesResultCallbackNative>>;
+
 final class FileClient extends ffi.Opaque {}
 
 typedef DartUpdateCallbackNative = ffi.Void Function(
@@ -240,56 +245,65 @@ class MpSdkBindings {
     'mp_sdk_ffi_client_get_lifecycle_state_async',
   );
 
-  late final mp_sdk_ffi_client_kv_set = _library.lookupFunction<
+  late final mp_sdk_ffi_client_kv_set_async = _library.lookupFunction<
       ffi.Int32 Function(
         ffi.Pointer<SdkClient>,
         ffi.Pointer<ffi.Char>,
         ffi.Pointer<ffi.Uint8>,
         ffi.Size,
+        StringResultCallbackPointer,
       ),
       int Function(
         ffi.Pointer<SdkClient>,
         ffi.Pointer<ffi.Char>,
         ffi.Pointer<ffi.Uint8>,
         int,
-      )>('mp_sdk_ffi_client_kv_set');
+        StringResultCallbackPointer,
+      )>('mp_sdk_ffi_client_kv_set_async');
 
-  late final mp_sdk_ffi_client_kv_get = _library.lookupFunction<
+  late final mp_sdk_ffi_client_kv_get_async = _library.lookupFunction<
       ffi.Int32 Function(
         ffi.Pointer<SdkClient>,
         ffi.Pointer<ffi.Char>,
-        ffi.Pointer<ffi.Pointer<ffi.Uint8>>,
-        ffi.Pointer<ffi.Size>,
+        BytesResultCallbackPointer,
       ),
       int Function(
         ffi.Pointer<SdkClient>,
         ffi.Pointer<ffi.Char>,
-        ffi.Pointer<ffi.Pointer<ffi.Uint8>>,
-        ffi.Pointer<ffi.Size>,
-      )>('mp_sdk_ffi_client_kv_get');
+        BytesResultCallbackPointer,
+      )>('mp_sdk_ffi_client_kv_get_async');
 
-  late final mp_sdk_ffi_client_kv_delete = _library.lookupFunction<
-      ffi.Int32 Function(ffi.Pointer<SdkClient>, ffi.Pointer<ffi.Char>),
-      int Function(ffi.Pointer<SdkClient>, ffi.Pointer<ffi.Char>)>(
-    'mp_sdk_ffi_client_kv_delete',
-  );
+  late final mp_sdk_ffi_client_kv_delete_async = _library.lookupFunction<
+      ffi.Int32 Function(
+        ffi.Pointer<SdkClient>,
+        ffi.Pointer<ffi.Char>,
+        StringResultCallbackPointer,
+      ),
+      int Function(
+        ffi.Pointer<SdkClient>,
+        ffi.Pointer<ffi.Char>,
+        StringResultCallbackPointer,
+      )>('mp_sdk_ffi_client_kv_delete_async');
 
-  late final mp_sdk_ffi_client_pending_request_count =
-      _library.lookupFunction<ffi.Uint64 Function(ffi.Pointer<SdkClient>),
-          int Function(ffi.Pointer<SdkClient>)>(
-    'mp_sdk_ffi_client_pending_request_count',
-  );
+  late final mp_sdk_ffi_client_pending_request_count_async = _library.lookupFunction<
+      ffi.Int32 Function(
+        ffi.Pointer<SdkClient>,
+        StringResultCallbackPointer,
+      ),
+      int Function(
+        ffi.Pointer<SdkClient>,
+        StringResultCallbackPointer,
+      )>('mp_sdk_ffi_client_pending_request_count_async');
 
-  late final mp_sdk_ffi_client_get_pending_requests_json =
-      _library.lookupFunction<
-          ffi.Int32 Function(
-            ffi.Pointer<SdkClient>,
-            ffi.Pointer<ffi.Pointer<ffi.Char>>,
-          ),
-          int Function(
-            ffi.Pointer<SdkClient>,
-            ffi.Pointer<ffi.Pointer<ffi.Char>>,
-          )>('mp_sdk_ffi_client_get_pending_requests_json');
+  late final mp_sdk_ffi_client_get_pending_requests_json_async = _library.lookupFunction<
+      ffi.Int32 Function(
+        ffi.Pointer<SdkClient>,
+        StringResultCallbackPointer,
+      ),
+      int Function(
+        ffi.Pointer<SdkClient>,
+        StringResultCallbackPointer,
+      )>('mp_sdk_ffi_client_get_pending_requests_json_async');
 
   late final mp_sdk_ffi_client_sync_p2p_mailbox_once_json =
       _library.lookupFunction<
@@ -361,11 +375,15 @@ class MpSdkBindings {
     'mp_sdk_ffi_client_configure_protocol_runtime_with_storage_and_app_id',
   );
 
-  late final mp_sdk_ffi_client_retry_all_failed_requests =
-      _library.lookupFunction<ffi.Uint32 Function(ffi.Pointer<SdkClient>),
-          int Function(ffi.Pointer<SdkClient>)>(
-    'mp_sdk_ffi_client_retry_all_failed_requests',
-  );
+  late final mp_sdk_ffi_client_retry_all_failed_requests_async = _library.lookupFunction<
+      ffi.Int32 Function(
+        ffi.Pointer<SdkClient>,
+        StringResultCallbackPointer,
+      ),
+      int Function(
+        ffi.Pointer<SdkClient>,
+        StringResultCallbackPointer,
+      )>('mp_sdk_ffi_client_retry_all_failed_requests_async');
 
   late final mp_sdk_ffi_client_set_update_listener =
       _library.lookupFunction<

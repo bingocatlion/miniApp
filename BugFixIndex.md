@@ -347,3 +347,4 @@
 | 2026-11-29 | BF-20261129-62 | Dart 原始 Wire2 连接和推送操作同步等待 | Dart IM 生命周期 | C ABI 在 isolate 线程等待协议 Future | 异步连接、登记和退出、错误回传、C 回调资源所有权 | [详情](docs/bugfix/BugFix-20261129-dart-async-wire2.md) |
 | 2026-11-29 | BF-20261129-63 | Dart 认证等待阻塞 isolate 的 HTTP 事件 | Dart 认证 C ABI | 同步等待包在 Dart Future 内 | 实例回调、会话顺序、已经受理的调用与资源释放 | [详情](docs/bugfix/BugFix-20261129-dart-async-auth.md) |
 | 2026-11-29 | BF-20261129-64 | Dart SDK 生命周期在调用线程等待磁盘及后台任务 | Dart SDK C ABI | 生命周期入口同步等内核操作 | 按序完成回调、即时就绪读取和幂等关闭 | [详情](docs/bugfix/BugFix-20261129-dart-async-sdk-lifecycle.md) |
+| 2026-11-29 | BF-20261129-65 | Dart SDK KV 阻塞调用线程 | Dart SDK 持久存储 C ABI | C 入口同步等待 KV 和待处理请求 | 二进制完成回调、SQLite 持久化、关闭时按序完成 | [详情](docs/bugfix/BugFix-20261129-dart-async-sdk-kv.md) |

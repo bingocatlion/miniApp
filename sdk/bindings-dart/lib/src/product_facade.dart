@@ -555,17 +555,17 @@ class ProductSdkFacade {
 
   Stream<SdkUpdateEvent> get updates => _client.updatesStream;
 
-  int pendingUpdateRequestCount() => _client.pendingRequestCount();
+  Future<int> pendingUpdateRequestCount() => _client.pendingRequestCount();
 
-  List<dynamic> pendingUpdateRequests() => _client.getPendingRequests();
+  Future<List<dynamic>> pendingUpdateRequests() => _client.getPendingRequests();
 
-  int retryFailedUpdateRequests() => _client.retryAllFailedRequests();
+  Future<int> retryFailedUpdateRequests() => _client.retryAllFailedRequests();
 
-  void kvSet(String key, Uint8List value) => _client.kvSet(key, value);
+  Future<void> kvSet(String key, Uint8List value) => _client.kvSet(key, value);
 
-  Uint8List? kvGet(String key) => _client.kvGet(key);
+  Future<Uint8List?> kvGet(String key) => _client.kvGet(key);
 
-  void kvDelete(String key) => _client.kvDelete(key);
+  Future<void> kvDelete(String key) => _client.kvDelete(key);
 
   Map<String, String> e2eeRuntimeCapabilities() =>
       _client.e2eeRuntimeCapabilities();

@@ -65,6 +65,8 @@ typedef enum {
 // A successful submission invokes completion once. Free a non-null payload
 // with mp_sdk_ffi_free_string. Error completions carry diagnostic text.
 typedef void (*MpSdkStringResultCallback)(int32_t code, char* payload);
+// Free non-null bytes with mp_sdk_ffi_free_bytes and detail with mp_sdk_ffi_free_string.
+typedef void (*MpSdkBytesResultCallback)(int32_t code, uint8_t* data, size_t data_len, char* detail);
 
 // Function declarations
 SdkClient* mp_sdk_ffi_create_client(SdkConfig config);
@@ -75,13 +77,13 @@ SdkError mp_sdk_ffi_client_shutdown_async(SdkClient* client, MpSdkStringResultCa
 SdkError mp_sdk_ffi_client_on_app_background_async(SdkClient* client, MpSdkStringResultCallback callback);
 SdkError mp_sdk_ffi_client_on_app_foreground_async(SdkClient* client, MpSdkStringResultCallback callback);
 SdkError mp_sdk_ffi_client_get_lifecycle_state_async(SdkClient* client, MpSdkStringResultCallback callback);
-SdkError mp_sdk_ffi_client_kv_set(SdkClient* client, const char* key, const uint8_t* value, size_t value_len);
-SdkError mp_sdk_ffi_client_kv_get(SdkClient* client, const char* key, uint8_t** result, size_t* result_len);
-SdkError mp_sdk_ffi_client_kv_delete(SdkClient* client, const char* key);
-uint64_t mp_sdk_ffi_client_pending_request_count(SdkClient* client);
-SdkError mp_sdk_ffi_client_get_pending_requests_json(SdkClient* client, char** result);
+SdkError mp_sdk_ffi_client_kv_set_async(SdkClient* client, const char* key, const uint8_t* value, size_t value_len, MpSdkStringResultCallback callback);
+SdkError mp_sdk_ffi_client_kv_get_async(SdkClient* client, const char* key, MpSdkBytesResultCallback callback);
+SdkError mp_sdk_ffi_client_kv_delete_async(SdkClient* client, const char* key, MpSdkStringResultCallback callback);
+SdkError mp_sdk_ffi_client_pending_request_count_async(SdkClient* client, MpSdkStringResultCallback callback);
+SdkError mp_sdk_ffi_client_get_pending_requests_json_async(SdkClient* client, MpSdkStringResultCallback callback);
 SdkError mp_sdk_ffi_record_p2p_call_media_commands_json(const char* input_json, char** result);
-uint32_t mp_sdk_ffi_client_retry_all_failed_requests(SdkClient* client);
+SdkError mp_sdk_ffi_client_retry_all_failed_requests_async(SdkClient* client, MpSdkStringResultCallback callback);
 SdkError mp_sdk_ffi_client_set_update_listener(SdkClient* client, void* context, void (*callback)(void* context, char* kind, char* payload_json));
 SdkError mp_sdk_ffi_client_clear_update_listener(SdkClient* client);
 SdkError mp_sdk_ffi_client_drain_file_runtime_diagnostics_json(SdkClient* client, char** result);

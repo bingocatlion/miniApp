@@ -742,106 +742,88 @@ pub unsafe extern "C" fn mp_sdk_ffi_client_get_lifecycle_state_async(
     })
 }
 
+/// Copies a key and its binary value and submits a write to the SDK instance.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_client_kv_set(
+pub unsafe extern "C" fn mp_sdk_ffi_client_kv_set_async(
     client: *mut SdkClient,
     key: *const c_char,
     value: *const u8,
     value_len: usize,
+    callback: Option<StringResultCallback>,
 ) -> i32 {
-    if value.is_null() && value_len > 0 {
+    clear_last_error();
+    if (value.is_null() && value_len != 0) || value_len > isize::MAX as usize {
         return SDK_ERROR_INVALID_INPUT;
     }
-    let client = match sdk_client_arc(client) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-    let key = match cstr_to_string(key) {
-        Ok(value) => value,
-        Err(code) => return code,
+    let Ok(key) = cstr_to_string(key) else {
+        return SDK_ERROR_INVALID_INPUT;
     };
     let value = if value_len == 0 {
         Vec::new()
     } else {
         slice::from_raw_parts(value, value_len).to_vec()
     };
-
-    futures::executor::block_on(client.kv_set(key, value))
-        .map(|_| SDK_ERROR_NONE)
-        .unwrap_or_else(map_error)
+    start_sdk_action(client, callback, |client| async move {
+        client.kv_set(key, value).await.map(|_| None)
+    })
 }
 
+/// Reads a key and transfers its binary value to the caller.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_client_kv_get(
+pub unsafe extern "C" fn mp_sdk_ffi_client_kv_get_async(
     client: *mut SdkClient,
     key: *const c_char,
-    result: *mut *mut u8,
-    result_len: *mut usize,
+    callback: Option<BytesResultCallback>,
 ) -> i32 {
-    if result.is_null() || result_len.is_null() {
+    clear_last_error();
+    let (Ok(client), Ok(key), Some(callback)) =
+        (sdk_client_arc(client), cstr_to_string(key), callback)
+    else {
         return SDK_ERROR_INVALID_INPUT;
-    }
-    let client = match sdk_client_arc(client) {
-        Ok(value) => value,
-        Err(code) => return code,
     };
-    let key = match cstr_to_string(key) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-
-    match futures::executor::block_on(client.kv_get(key)) {
-        Ok(Some(bytes)) => write_bytes(bytes, result, result_len),
-        Ok(None) => {
-            *result = ptr::null_mut();
-            *result_len = 0;
-            SDK_ERROR_NONE
-        }
-        Err(error) => map_error(error),
-    }
+    let client = client.clone();
+    let executor = client.executor().clone();
+    spawn_bytes_action(&executor, callback, async move { client.kv_get(key).await });
+    SDK_ERROR_NONE
 }
 
+/// Submits deletion of an application-scoped key.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_client_kv_delete(
+pub unsafe extern "C" fn mp_sdk_ffi_client_kv_delete_async(
     client: *mut SdkClient,
     key: *const c_char,
+    callback: Option<StringResultCallback>,
 ) -> i32 {
-    let client = match sdk_client_arc(client) {
-        Ok(value) => value,
-        Err(code) => return code,
+    clear_last_error();
+    let Ok(key) = cstr_to_string(key) else {
+        return SDK_ERROR_INVALID_INPUT;
     };
-    let key = match cstr_to_string(key) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-
-    futures::executor::block_on(client.kv_delete(key))
-        .map(|_| SDK_ERROR_NONE)
-        .unwrap_or_else(map_error)
+    start_sdk_action(client, callback, |client| async move {
+        client.kv_delete(key).await.map(|_| None)
+    })
 }
 
+/// Returns the pending update count, preserving the existing zero fallback.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_client_pending_request_count(client: *mut SdkClient) -> u64 {
-    sdk_client_arc(client)
-        .ok()
-        .and_then(|client| futures::executor::block_on(client.pending_request_count()).ok())
-        .unwrap_or(0)
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_client_get_pending_requests_json(
+pub unsafe extern "C" fn mp_sdk_ffi_client_pending_request_count_async(
     client: *mut SdkClient,
-    result: *mut *mut c_char,
+    callback: Option<StringResultCallback>,
 ) -> i32 {
-    let client = match sdk_client_arc(client) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
+    start_sdk_action(client, callback, |client| async move {
+        let count = client.pending_request_count().await.unwrap_or_default();
+        Ok(Some((count as i64).to_string()))
+    })
+}
 
-    match futures::executor::block_on(client.get_pending_requests_json()) {
-        Ok(json) => write_c_string(json, result),
-        Err(error) => map_error(error),
-    }
+/// Returns the native pending requests snapshot as JSON.
+#[no_mangle]
+pub unsafe extern "C" fn mp_sdk_ffi_client_get_pending_requests_json_async(
+    client: *mut SdkClient,
+    callback: Option<StringResultCallback>,
+) -> i32 {
+    start_sdk_action(client, callback, |client| async move {
+        client.get_pending_requests_json().await.map(Some)
+    })
 }
 
 #[cfg(feature = "p2p")]
@@ -977,14 +959,16 @@ pub unsafe extern "C" fn mp_sdk_ffi_client_configure_protocol_runtime_with_stora
     .unwrap_or_else(map_error)
 }
 
+/// Starts retry processing and reports the number of requests submitted.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_client_retry_all_failed_requests(
+pub unsafe extern "C" fn mp_sdk_ffi_client_retry_all_failed_requests_async(
     client: *mut SdkClient,
-) -> u32 {
-    sdk_client_arc(client)
-        .ok()
-        .and_then(|client| futures::executor::block_on(client.retry_all_failed_requests()).ok())
-        .unwrap_or(0)
+    callback: Option<StringResultCallback>,
+) -> i32 {
+    start_sdk_action(client, callback, |client| async move {
+        let count = client.retry_all_failed_requests().await.unwrap_or_default();
+        Ok(Some(count.to_string()))
+    })
 }
 
 #[no_mangle]
@@ -1256,6 +1240,24 @@ pub unsafe extern "C" fn mp_sdk_ffi_auth_manager_free(auth: *mut AuthManager) {
 /// Completes an accepted operation and transfers any result or error string to the caller.
 type StringResultCallback = unsafe extern "C" fn(code: i32, payload: *mut c_char);
 
+/// Transfers one binary value or an owned error string to the caller.
+type BytesResultCallback =
+    unsafe extern "C" fn(code: i32, bytes: *mut u8, len: usize, error: *mut c_char);
+
+/// Allocates an owned C string for a callback payload.
+fn into_c_string(text: Option<String>) -> *mut c_char {
+    text.and_then(|text| CString::new(text).ok())
+        .map_or(ptr::null_mut(), CString::into_raw)
+}
+
+/// Formats an error on the SDK thread and moves its detail into the callback.
+fn async_error_payload(error: SdkError, detail: Option<String>) -> (i32, *mut c_char) {
+    let detail = detail.unwrap_or_else(|| error.to_string());
+    let code = map_error(error);
+    clear_last_error();
+    (code, into_c_string(Some(detail)))
+}
+
 /// Runs an owned operation on its SDK executor and posts its result to the caller.
 fn spawn_string_action(
     executor: &tokio::runtime::Handle,
@@ -1265,19 +1267,33 @@ fn spawn_string_action(
     executor.spawn(async move {
         let (result, detail) = capture_async_result(operation).await;
         let (code, payload) = match result {
-            Ok(payload) => (SDK_ERROR_NONE, payload),
-            Err(error) => {
-                let detail = detail.unwrap_or_else(|| error.to_string());
-                let code = map_error(error);
-                clear_last_error();
-                (code, Some(detail))
-            }
+            Ok(payload) => (SDK_ERROR_NONE, into_c_string(payload)),
+            Err(error) => async_error_payload(error, detail),
         };
-        let payload = payload
-            .and_then(|text| CString::new(text).ok())
-            .map_or(ptr::null_mut(), CString::into_raw);
         // The callback originates from the caller and owns the heap-allocated payload.
         unsafe { callback(code, payload) };
+    });
+}
+
+/// Runs a binary operation and transfers its owned allocation to the caller.
+fn spawn_bytes_action(
+    executor: &tokio::runtime::Handle,
+    callback: BytesResultCallback,
+    operation: impl Future<Output = FfiResult<Option<Vec<u8>>>> + Send + 'static,
+) {
+    executor.spawn(async move {
+        let (result, detail) = capture_async_result(operation).await;
+        let mut bytes = ptr::null_mut();
+        let mut len = 0;
+        let (code, error) = match result {
+            Ok(value) => (
+                write_bytes(value.unwrap_or_default(), &mut bytes, &mut len),
+                ptr::null_mut(),
+            ),
+            Err(error) => async_error_payload(error, detail),
+        };
+        // The SDK caller frees the transferred bytes or error after reading it.
+        unsafe { callback(code, bytes, len, error) };
     });
 }
 

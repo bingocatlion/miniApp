@@ -88,7 +88,7 @@ class SdkClient {
 
   bool _initialized = false;
   bool _disposed = false;
-  Future<void> _lifecycleTail = Future<void>.value();
+  Future<void> _operationTail = Future<void>.value();
   Future<void>? _shutdown;
 
   /// Return the native SDK version when the FFI library is available.
@@ -133,7 +133,7 @@ class SdkClient {
   SdkConfig get config => _config;
 
   /// Initializes the SDK and awaits its native resources.
-  Future<void> initialize() => _runLifecycle(() async {
+  Future<void> initialize() => _runSdkOperation(() async {
         if (_initialized) return;
         if (!LibraryLoader.hasExplicitLibraryPath) {
           throw ConfigurationError(
@@ -142,7 +142,7 @@ class SdkClient {
           );
         }
         _ensureNativeClient();
-        await _nativeLifecycle(
+        await _nativeStringRequest(
           _bindingsInstance.mp_sdk_ffi_client_initialize_async,
           'initialize SDK client',
         );
@@ -198,13 +198,13 @@ class SdkClient {
   /// Check if the SDK has been disposed.
   bool get isDisposed => _disposed;
 
-  /// Stops accepting lifecycle operations and then releases native resources.
+  /// Stops accepting SDK operations and then releases native resources.
   Future<void> shutdown() {
     _disposed = true;
-    return _shutdown ??= _queueLifecycle(_finishShutdown);
+    return _shutdown ??= _queueOperation(_finishShutdown);
   }
 
-  /// Completes teardown after previously accepted lifecycle operations finish.
+  /// Completes teardown after previously accepted operations finish.
   Future<void> _finishShutdown() async {
     final ptr = _nativePtr;
     try {
@@ -213,7 +213,7 @@ class SdkClient {
         _fileManager?.dispose();
         _fileClient?.dispose();
         _authManager?.dispose();
-        await _nativeLifecycle(
+        await _nativeStringRequest(
           _bindingsInstance.mp_sdk_ffi_client_shutdown_async,
           'shut down SDK client',
         );
@@ -237,27 +237,27 @@ class SdkClient {
   }
 
   /// Waits for the host background transition to complete.
-  Future<void> onAppBackground() => _runLifecycle(() async {
+  Future<void> onAppBackground() => _runSdkOperation(() async {
         _checkInitialized();
-        await _nativeLifecycle(
+        await _nativeStringRequest(
           _bindingsInstance.mp_sdk_ffi_client_on_app_background_async,
           'move SDK client to background',
         );
       });
 
   /// Waits for the host foreground transition to complete.
-  Future<void> onAppForeground() => _runLifecycle(() async {
+  Future<void> onAppForeground() => _runSdkOperation(() async {
         _checkInitialized();
-        await _nativeLifecycle(
+        await _nativeStringRequest(
           _bindingsInstance.mp_sdk_ffi_client_on_app_foreground_async,
           'move SDK client to foreground',
         );
       });
 
   /// Reads the current native lifecycle state, including automatic transitions.
-  Future<String> get lifecycleState => _runLifecycle(() async {
+  Future<String> get lifecycleState => _runSdkOperation(() async {
         _checkInitialized();
-        final state = await _nativeLifecycle(
+        final state = await _nativeStringRequest(
           _bindingsInstance.mp_sdk_ffi_client_get_lifecycle_state_async,
           'read SDK lifecycle state',
         );
@@ -267,24 +267,24 @@ class SdkClient {
         return state;
       });
 
-  /// Rejects new lifecycle operations when shutdown has been requested.
-  Future<T> _runLifecycle<T>(Future<T> Function() operation) async {
+  /// Rejects new SDK operations when shutdown has been requested.
+  Future<T> _runSdkOperation<T>(Future<T> Function() operation) async {
     if (_disposed) {
       throw StateError('SDK client has been disposed');
     }
-    return _queueLifecycle(operation);
+    return _queueOperation(operation);
   }
 
-  /// Preserves submission order for this SDK's lifecycle transitions and reads.
-  Future<T> _queueLifecycle<T>(Future<T> Function() operation) {
-    final result = _lifecycleTail.then((_) => operation());
-    _lifecycleTail =
+  /// Preserves submission order for stateful commands and reads.
+  Future<T> _queueOperation<T>(Future<T> Function() operation) {
+    final result = _operationTail.then((_) => operation());
+    _operationTail =
         result.then<void>((_) {}, onError: (Object _, StackTrace __) {});
     return result;
   }
 
-  /// Submits a lifecycle operation to the native SDK executor.
-  Future<String?> _nativeLifecycle(
+  /// Submits a string or status request to the native SDK executor.
+  Future<String?> _nativeStringRequest(
     int Function(Pointer<bindings.SdkClient>, bindings.StringResultCallbackPointer)
         submit,
     String operation,
@@ -295,88 +295,85 @@ class SdkClient {
         (code, detail) => _checkError(code, operation, detail),
       );
 
-  /// Store an application-scoped KV value.
-  void kvSet(String key, Uint8List value) {
-    _checkReady();
-    final keyPtr = key.toNativeUtf8();
-    final dataPtr = malloc<Uint8>(value.length);
-    try {
-      dataPtr.asTypedList(value.length).setAll(0, value);
-      _checkError(
-        _bindingsInstance.mp_sdk_ffi_client_kv_set(
-          nativePtr,
-          keyPtr.cast(),
-          dataPtr,
-          value.length,
-        ),
-        'set SDK KV value',
-      );
-    } finally {
-      malloc.free(keyPtr);
-      malloc.free(dataPtr);
-    }
+  /// Store a snapshot of an application-scoped binary value.
+  Future<void> kvSet(String key, Uint8List value) {
+    final snapshot = Uint8List.fromList(value);
+    return _runSdkOperation(() async {
+      _checkInitialized();
+      await _nativeStringRequest((client, callback) {
+        final data = snapshot.isEmpty ? nullptr : malloc<Uint8>(snapshot.length);
+        try {
+          if (data != nullptr) {
+            data.asTypedList(snapshot.length).setAll(0, snapshot);
+          }
+          return _submitKvKey(
+            key,
+            (keyPtr) => _bindingsInstance.mp_sdk_ffi_client_kv_set_async(
+              client, keyPtr, data, snapshot.length, callback,
+            ),
+          );
+        } finally {
+          if (data != nullptr) malloc.free(data);
+        }
+      }, 'set SDK KV value');
+    });
   }
 
-  /// Read an application-scoped KV value.
-  Uint8List? kvGet(String key) {
-    _checkReady();
-    final keyPtr = key.toNativeUtf8();
-    final resultPtr = malloc<Pointer<Uint8>>();
-    final resultLen = malloc<Size>();
-    try {
-      resultPtr.value = nullptr;
-      resultLen.value = 0;
-      _checkError(
-        _bindingsInstance.mp_sdk_ffi_client_kv_get(
-          nativePtr,
-          keyPtr.cast(),
-          resultPtr,
-          resultLen,
-        ),
-        'get SDK KV value',
-      );
-      if (resultPtr.value == nullptr || resultLen.value == 0) {
-        return null;
-      }
-      return Uint8List.fromList(resultPtr.value.asTypedList(resultLen.value));
-    } finally {
-      if (resultPtr.value != nullptr) {
-        _bindingsInstance.mp_sdk_ffi_free_bytes(resultPtr.value);
-      }
-      malloc.free(keyPtr);
-      malloc.free(resultPtr);
-      malloc.free(resultLen);
-    }
-  }
+  /// Read an application-scoped value into Dart-owned memory.
+  Future<Uint8List?> kvGet(String key) => _runSdkOperation(() {
+        _checkInitialized();
+        return awaitNativeBytes(
+          _bindingsInstance,
+          (callback) => _submitKvKey(
+            key,
+            (keyPtr) => _bindingsInstance.mp_sdk_ffi_client_kv_get_async(
+              nativePtr, keyPtr, callback,
+            ),
+          ),
+          (code, detail) => _checkError(code, 'get SDK KV value', detail),
+        );
+      });
 
   /// Delete an application-scoped KV value.
-  void kvDelete(String key) {
-    _checkReady();
+  Future<void> kvDelete(String key) => _runSdkOperation(() async {
+        _checkInitialized();
+        await _nativeStringRequest(
+          (client, callback) => _submitKvKey(
+            key,
+            (keyPtr) => _bindingsInstance.mp_sdk_ffi_client_kv_delete_async(
+              client, keyPtr, callback,
+            ),
+          ),
+          'delete SDK KV value',
+        );
+      });
+
+  /// Allocates a key for submission. The C ABI copies it before returning.
+  static int _submitKvKey(String key, int Function(Pointer<Char>) submit) {
+    if (key.contains('\u0000')) {
+      throw InvalidInputError('SDK KV keys cannot contain a NUL character');
+    }
     final keyPtr = key.toNativeUtf8();
     try {
-      _checkError(
-        _bindingsInstance.mp_sdk_ffi_client_kv_delete(
-          nativePtr,
-          keyPtr.cast(),
-        ),
-        'delete SDK KV value',
-      );
+      return submit(keyPtr.cast());
     } finally {
       malloc.free(keyPtr);
     }
   }
 
   /// Number of pending update requests known to the native SDK runtime.
-  int pendingRequestCount() {
-    _checkReady();
-    return _bindingsInstance
-        .mp_sdk_ffi_client_pending_request_count(nativePtr);
-  }
+  Future<int> pendingRequestCount() => _runSdkOperation(() async {
+        _checkInitialized();
+        final count = await _nativeStringRequest(
+          _bindingsInstance.mp_sdk_ffi_client_pending_request_count_async,
+          'count pending update requests',
+        );
+        return int.parse(count ?? '0');
+      });
 
   /// Pending update requests as decoded JSON objects.
-  List<dynamic> getPendingRequests() {
-    final jsonText = getPendingRequestsJson();
-    final decoded = jsonDecode(jsonText);
+  Future<List<dynamic>> getPendingRequests() async {
+    final decoded = jsonDecode(await getPendingRequestsJson());
     if (decoded is List<dynamic>) {
       return decoded;
     }
@@ -384,36 +381,24 @@ class SdkClient {
   }
 
   /// Pending update requests as raw JSON.
-  String getPendingRequestsJson() {
-    _checkReady();
-    final resultPtr = malloc<Pointer<Char>>();
-    try {
-      resultPtr.value = nullptr;
-      _checkError(
-        _bindingsInstance.mp_sdk_ffi_client_get_pending_requests_json(
-          nativePtr,
-          resultPtr,
-        ),
-        'get pending update requests',
-      );
-      if (resultPtr.value == nullptr) {
-        return '[]';
-      }
-      return resultPtr.value.cast<Utf8>().toDartString();
-    } finally {
-      if (resultPtr.value != nullptr) {
-        _bindingsInstance.mp_sdk_ffi_free_string(resultPtr.value);
-      }
-      malloc.free(resultPtr);
-    }
-  }
+  Future<String> getPendingRequestsJson() => _runSdkOperation(() async {
+        _checkInitialized();
+        return await _nativeStringRequest(
+              _bindingsInstance.mp_sdk_ffi_client_get_pending_requests_json_async,
+              'get pending update requests',
+            ) ??
+            '[]';
+      });
 
   /// Retry all failed pending update requests.
-  int retryAllFailedRequests() {
-    _checkReady();
-    return _bindingsInstance
-        .mp_sdk_ffi_client_retry_all_failed_requests(nativePtr);
-  }
+  Future<int> retryAllFailedRequests() => _runSdkOperation(() async {
+        _checkInitialized();
+        final count = await _nativeStringRequest(
+          _bindingsInstance.mp_sdk_ffi_client_retry_all_failed_requests_async,
+          'retry failed update requests',
+        );
+        return int.parse(count ?? '0');
+      });
 
   /// Trigger one native `updates.getDifference` sync cycle.
   ///

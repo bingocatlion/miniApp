@@ -93,11 +93,21 @@ readiness snapshot. Await shutdown before removing the SDK storage directory.
 await client.initialize();
 try {
   await client.onAppBackground();
-  final pausedState = await client.lifecycleState;
+  print(await client.lifecycleState);
   await client.onAppForeground();
 } finally {
   await client.shutdown();
 }
+```
+
+Application KV and pending requests are also awaitable through the client or
+its product facade.
+
+```dart
+final product = client.product;
+await product.kvSet('draft', Uint8List.fromList([0, 255, 0]));
+final draft = await product.kvGet('draft');
+final pending = await product.pendingUpdateRequests();
 ```
 
 ### 3. Memory Management

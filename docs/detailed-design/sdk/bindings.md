@@ -410,6 +410,8 @@ F6 3.4 的认证操作通过 `mp_sdk_ffi_auth_manager_*_async` 提交到实例�
 
 `SdkClient` 的初始化、前后台切换、生命周期读取和关闭也通过完成回调。宿主应等待 `onAppBackground()`、`onAppForeground()` 和 `lifecycleState`，在删除应用存储前等待 `shutdown()`。`isReady` 供 UI 同步读取，返回原生实例的即时状态。多个关闭调用共用一个 Future。
 
+应用 KV 和待处理请求也通过 SDK 实例的回调执行。`ProductSdkFacade` 的对应接口返回 Future；同一实例在关闭前按提交顺序完成已受理的读写。KV 回调将二进制结果交给 Dart 复制，随后释放原生内存。
+
 ## 8. PlatformMediaProcessor 原生实现
 
 接口不变（`probe_capabilities_json` / `process_video_upload_json` / `cancel_media_task`），请求 JSON 即 `MediaTaskRequest`（[搬: media/types.rs]）：`{op, input:{kind:"local_file", local_path}, output:{container, width, height, bitrate_kbps}, options:{quality}}`；返回 `{task_id, status, output_path, width, height, duration_ms, size}`。进度通过 SDK 传入的 `task_id` 用 `ProgressListener` 回报。

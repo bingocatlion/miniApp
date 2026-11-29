@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:ffi' as ffi;
+import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
 
@@ -24,6 +25,40 @@ Future<String?> awaitNativeString(
         result.completeError(error, trace);
       } finally {
         if (ptr != ffi.nullptr) sdk.mp_sdk_ffi_free_string(ptr);
+      }
+    },
+  );
+  try {
+    checkError(submit(callback.nativeFunction), null);
+    return await result.future;
+  } finally {
+    callback.close();
+  }
+}
+
+/// Copies native bytes to Dart memory and releases the transferred allocation.
+Future<Uint8List?> awaitNativeBytes(
+  bindings.MpSdkBindings sdk,
+  int Function(bindings.BytesResultCallbackPointer) submit,
+  void Function(int, String?) checkError,
+) async {
+  final result = Completer<Uint8List?>();
+  final callback =
+      ffi.NativeCallable<bindings.BytesResultCallbackNative>.listener(
+    (int code, ffi.Pointer<ffi.Uint8> data, int len,
+        ffi.Pointer<ffi.Char> err) {
+      try {
+        final detail =
+            err == ffi.nullptr ? null : err.cast<Utf8>().toDartString();
+        checkError(code, detail);
+        result.complete(data == ffi.nullptr || len == 0
+            ? null
+            : Uint8List.fromList(data.asTypedList(len)));
+      } catch (error, trace) {
+        result.completeError(error, trace);
+      } finally {
+        if (data != ffi.nullptr) sdk.mp_sdk_ffi_free_bytes(data);
+        if (err != ffi.nullptr) sdk.mp_sdk_ffi_free_string(err);
       }
     },
   );
