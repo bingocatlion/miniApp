@@ -2050,18 +2050,15 @@ async fn exercise_bound_platform_credentials(
         });
         let ffi_device_session = session.token.expose().to_owned();
         let ffi_access_token = access.as_ref().map(|token| token.expose().to_owned());
-        let ffi = tokio::task::spawn_blocking(move || {
-            mp_sdk_ffi::ImClient::from_platform(
-                origin,
-                app_ref,
-                ffi_device_session,
-                ffi_access_token,
-                noise_private.to_vec(),
-                ffi_signer,
-            )
-        })
+        let ffi = mp_sdk_ffi::ImClient::from_platform(
+            origin,
+            app_ref,
+            ffi_device_session,
+            ffi_access_token,
+            noise_private.to_vec(),
+            ffi_signer,
+        )
         .await
-        .unwrap()
         .unwrap();
         assert_eq!(ffi_signatures.load(Ordering::SeqCst), 1);
         tokio::time::timeout(std::time::Duration::from_secs(4), async {
@@ -3572,17 +3569,13 @@ async fn verify_native_host_outbox(
         assert_eq!(stored.total, 1);
     }
 
-    let native = tokio::task::spawn_blocking(move || {
-        connected
-            .register_push_token(
-                mp_sdk_ffi::ImPushTokenProvider::Fcm,
-                format!("native-{}", Uuid::new_v4()),
-            )
-            .expect("a native client carrying platform authorization registers a push token");
-        connected
-    })
-    .await
-    .unwrap();
+    connected
+        .register_push_token(
+            mp_sdk_ffi::ImPushTokenProvider::Fcm,
+            format!("native-{}", Uuid::new_v4()),
+        )
+        .await
+        .expect("a native client carrying platform authorization registers a push token");
     let registered = |db: &mut PgConnection| {
         diesel::sql_query(format!(
             "SELECT count(*) AS total FROM ab_im.device_token_endpoint_owners
@@ -3593,20 +3586,19 @@ async fn verify_native_host_outbox(
         .total
     };
     assert_eq!(registered(db), 1);
-    tokio::task::spawn_blocking(move || {
-        native
-            .on_host_logout()
-            .expect("platform host logout removes the endpoint and closes the connected client");
-        assert!(matches!(
-            native.register_push_token(
+    connected
+        .on_host_logout()
+        .await
+        .expect("platform host logout removes the endpoint and closes the connected client");
+    assert!(matches!(
+        connected
+            .register_push_token(
                 mp_sdk_ffi::ImPushTokenProvider::Fcm,
                 "after-logout".to_owned()
-            ),
-            Err(mp_sdk_ffi::SdkError::NotInitialized)
-        ));
-    })
-    .await
-    .unwrap();
+            )
+            .await,
+        Err(mp_sdk_ffi::SdkError::NotInitialized)
+    ));
     assert_eq!(registered(db), 0);
 }
 

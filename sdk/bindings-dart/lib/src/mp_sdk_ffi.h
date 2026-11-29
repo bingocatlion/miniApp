@@ -167,12 +167,14 @@ typedef enum {
     IM_PUSH_PROVIDER_HARMONY = 4,
 } ImPushTokenProvider;
 
-SdkError mp_sdk_ffi_im_client_new(int64_t app_id, const char* server_url, const char* credentials_json, ImClient** out);
 typedef struct DartPlatformImSigner DartPlatformImSigner;
 /* The listener enqueues a notice and returns immediately. Read the proof from the isolate. */
 typedef void (*ImPlatformProofCallback)(uint64_t request_id, size_t proof_size);
 /* An accepted open invokes this once. Release error with mp_sdk_ffi_free_string. */
 typedef void (*ImPlatformOpenCallback)(int32_t code, ImClient* client, char* error);
+SdkError mp_sdk_ffi_im_client_new_async(
+    int64_t app_id, const char* server_url, const char* credentials_json,
+    ImPlatformOpenCallback callback);
 DartPlatformImSigner* mp_sdk_ffi_im_platform_signer_new(ImPlatformProofCallback callback);
 void mp_sdk_ffi_im_platform_signer_close(DartPlatformImSigner* signer);
 SdkError mp_sdk_ffi_im_platform_signer_read(const DartPlatformImSigner* signer, uint64_t id, uint8_t* output, size_t length);
@@ -182,10 +184,11 @@ SdkError mp_sdk_ffi_im_client_from_platform(
     const char* app_access_token, const uint8_t* noise_key, size_t noise_key_length,
     const DartPlatformImSigner* signer, ImPlatformOpenCallback callback);
 void mp_sdk_ffi_im_client_free(ImClient* client);
-SdkError mp_sdk_ffi_im_client_register_push_token(const ImClient* client, int32_t provider, const char* token);
-SdkError mp_sdk_ffi_im_client_on_host_logout(const ImClient* client);
 /* An accepted request invokes its callback once. Release a non-null payload with mp_sdk_ffi_free_string. */
 typedef void (*ImOutboxCallback)(int32_t code, char* payload);
+SdkError mp_sdk_ffi_im_client_register_push_token_async(
+    const ImClient* client, int32_t provider, const char* token, ImOutboxCallback callback);
+SdkError mp_sdk_ffi_im_client_on_host_logout_async(const ImClient* client, ImOutboxCallback callback);
 SdkError mp_sdk_ffi_im_client_configure_outbox(const ImClient* client, const char* storage_root, ImOutboxCallback callback);
 SdkError mp_sdk_ffi_im_client_send(const ImClient* client, const char* conversation, const char* client_message_id, const char* text, ImOutboxCallback callback);
 SdkError mp_sdk_ffi_im_client_send_status(const ImClient* client, const char* client_message_id, ImOutboxCallback callback);

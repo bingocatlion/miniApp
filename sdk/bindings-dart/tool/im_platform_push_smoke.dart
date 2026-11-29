@@ -67,7 +67,7 @@ Future<void> main() async {
       final request = input.current;
       switch (request['action']) {
         case 'register':
-          client.registerPushToken(
+          await client.registerPushToken(
               ImPushTokenProvider.fcm, request['token'] as String);
           stdout.writeln('IM_HOST_RESULT registered');
           await stdout.flush();
@@ -76,9 +76,10 @@ Future<void> main() async {
           stdout.writeln('IM_HOST_RESULT renewed');
           await stdout.flush();
         case 'logout':
-          client.onHostLogout();
+          await client.onHostLogout();
           try {
-            client.registerPushToken(ImPushTokenProvider.fcm, 'after-logout');
+            await client.registerPushToken(
+                ImPushTokenProvider.fcm, 'after-logout');
             throw StateError('Platform IM accepted a token after logout');
           } on OperationCancelledError {
             // The native host no longer owns an authenticated session.

@@ -13,12 +13,12 @@ Future<void> main() async {
     throw const FormatException('Missing Wire2 host configuration');
   }
   final config = jsonDecode(lines.current) as Map<String, dynamic>;
-  ImClient connect() => ImClient(
+  Future<ImClient> connect() => ImClient.create(
         appId: config['appId'] as int,
         serverUrl: config['serverUrl'] as String,
         credentialsJson: jsonEncode(config['credentials']),
       );
-  var client = connect();
+  var client = await connect();
   Directory? storage;
   try {
     stdout.writeln('IM_HOST_RESULT ready');
@@ -46,7 +46,7 @@ Future<void> main() async {
           throw StateError(
               'A submitted status callback must retain the native handle');
         }
-        client = connect();
+        client = await connect();
         await client.configureOutbox(root.path);
         var previous = 0;
         for (final entry in entries.entries) {
@@ -83,7 +83,7 @@ Future<void> main() async {
         continue;
       }
       if (request['action'] == 'logout') {
-        client.onHostLogout();
+        await client.onHostLogout();
         if (storage != null) {
           try {
             await client.sendStatus('019a0000-0000-7000-8000-000000000001');
@@ -99,7 +99,7 @@ Future<void> main() async {
       if (request['action'] != 'register') {
         throw const FormatException('Expected register or logout');
       }
-      client.registerPushToken(
+      await client.registerPushToken(
         ImPushTokenProvider.fcm,
         request['token'] as String,
       );

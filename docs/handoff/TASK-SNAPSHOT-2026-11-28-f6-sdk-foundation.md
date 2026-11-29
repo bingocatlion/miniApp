@@ -864,3 +864,8 @@
 
 - 认证和文件属性用例等待实际 SDK 操作，保留 100 个随机输入与反例缩减。非 Tokio 执行器验证认证状态读取。原生 IM/P2P 绑定通过 179 项。
 - F6 3.4 的同步等待仅剩 Dart C ABI。总体进度 24/73。 [回归记录](../bugfix/BugFix-20261129-async-ffi-properties.md)
+
+## 2026-11-29 · F6 3.4 Dart Wire2 生命周期
+
+- Dart 通过 `ImClient.create` 等待原始凭据建连，通过完成回调等待推送登记和退出。与平台凭据共用 C 回调协议。修正 Rust 集成夹具的异步调用。
+- 原生 IM/P2P 绑定通过 179 项，Dart 分析及 2 项专项测试通过。真实 PostgreSQL 17、Dart 与 WS/WSS 验证平台续期、原始凭据建连、离线出站重放、推送令牌轮换及退出解绑。F6 3.4 继续跟踪其余 Dart C ABI。总体进度 24/73。 [回归记录](../bugfix/BugFix-20261129-dart-async-wire2.md)

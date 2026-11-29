@@ -953,6 +953,8 @@ SDK 将令牌登记与宿主账号切换串行化。退出会使全部应用绑�
 
 Dart 和 Flutter 宿主可异步调用 `ImClient.fromPlatform`，把设备证明交给宿主密钥库。签名回调接收待签名的完整字节，在首次交换和续期时返回 64 字节 Ed25519 签名。
 
+持有 Wire2 凭据的 Dart 宿主使用 `await ImClient.create(appId: appId, serverUrl: url, credentialsJson: credentialsJson)`。连接、推送登记和退出均以回调唤醒 Dart isolate。Dart 包应与同版本的原生库配套。
+
 `encryption` 默认为 `ImEncryption.plain`。传入 `ImEncryption.e2ee` 时，入口会在加载原生库、调用宿主签名和交换凭据前抛出 `ApiError`，错误码为 9012。
 
 ```dart
@@ -966,8 +968,8 @@ final im = await ImClient.fromPlatform(
   encryption: ImEncryption.plain,
 );
 try {
-  im.registerPushToken(ImPushTokenProvider.fcm, systemToken);
-  im.onHostLogout();
+  await im.registerPushToken(ImPushTokenProvider.fcm, systemToken);
+  await im.onHostLogout();
 } finally {
   im.dispose();
 }

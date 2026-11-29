@@ -112,11 +112,11 @@ class MpSdkBindings {
 
   final ffi.DynamicLibrary _library;
 
-  late final mp_sdk_ffi_im_client_new = _library.lookupFunction<
+  late final mp_sdk_ffi_im_client_new_async = _library.lookupFunction<
       ffi.Int32 Function(ffi.Int64, ffi.Pointer<ffi.Char>,
-          ffi.Pointer<ffi.Char>, ffi.Pointer<ffi.Pointer<ImClient>>),
+          ffi.Pointer<ffi.Char>, ImPlatformOpenCallbackPointer),
       int Function(int, ffi.Pointer<ffi.Char>, ffi.Pointer<ffi.Char>,
-          ffi.Pointer<ffi.Pointer<ImClient>>)>('mp_sdk_ffi_im_client_new');
+          ImPlatformOpenCallbackPointer)>('mp_sdk_ffi_im_client_new_async');
 
   late final mp_sdk_ffi_im_platform_signer_new = _library.lookupFunction<
       ffi.Pointer<DartPlatformImSigner> Function(ImPlatformProofCallbackPointer),
@@ -157,15 +157,21 @@ class MpSdkBindings {
       ffi.Void Function(ffi.Pointer<ImClient>),
       void Function(ffi.Pointer<ImClient>)>('mp_sdk_ffi_im_client_free');
 
-  late final mp_sdk_ffi_im_client_register_push_token = _library.lookupFunction<
-      ffi.Int32 Function(ffi.Pointer<ImClient>, ffi.Int32, ffi.Pointer<ffi.Char>),
-      int Function(ffi.Pointer<ImClient>, int, ffi.Pointer<ffi.Char>)>(
-    'mp_sdk_ffi_im_client_register_push_token',
+  late final mp_sdk_ffi_im_client_register_push_token_async =
+      _library.lookupFunction<
+          ffi.Int32 Function(ffi.Pointer<ImClient>, ffi.Int32,
+              ffi.Pointer<ffi.Char>, ImOutboxCallbackPointer),
+          int Function(ffi.Pointer<ImClient>, int, ffi.Pointer<ffi.Char>,
+              ImOutboxCallbackPointer)>(
+    'mp_sdk_ffi_im_client_register_push_token_async',
   );
 
-  late final mp_sdk_ffi_im_client_on_host_logout = _library.lookupFunction<
-      ffi.Int32 Function(ffi.Pointer<ImClient>),
-      int Function(ffi.Pointer<ImClient>)>('mp_sdk_ffi_im_client_on_host_logout');
+  late final mp_sdk_ffi_im_client_on_host_logout_async =
+      _library.lookupFunction<
+          ffi.Int32 Function(ffi.Pointer<ImClient>, ImOutboxCallbackPointer),
+          int Function(ffi.Pointer<ImClient>, ImOutboxCallbackPointer)>(
+    'mp_sdk_ffi_im_client_on_host_logout_async',
+  );
 
   late final mp_sdk_ffi_im_client_configure_outbox = _library.lookupFunction<
       ffi.Int32 Function(ffi.Pointer<ImClient>, ffi.Pointer<ffi.Char>,

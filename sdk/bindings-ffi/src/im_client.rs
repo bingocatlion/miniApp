@@ -137,7 +137,7 @@ struct HostImState {
 
 impl ImClient {
     /// Allocates a native handle before the connection is opened.
-    fn new_instance() -> FfiResult<Self> {
+    pub(crate) fn new_instance() -> FfiResult<Self> {
         Ok(Self {
             state: Arc::new(Mutex::new(HostImState::default())),
             runtime: InstanceRuntime::try_new()?,
@@ -147,6 +147,11 @@ impl ImClient {
     /// Returns the executor used by this handle.
     pub(crate) fn executor(&self) -> &tokio::runtime::Handle {
         self.runtime.executor()
+    }
+
+    /// Keeps the executor alive through a native completion callback.
+    pub(crate) fn runtime(&self) -> &InstanceRuntime {
+        &self.runtime
     }
 
     /// Opens this authenticated host's persistent queue.
@@ -393,11 +398,23 @@ impl ImClient {
         server_url: String,
         credentials_json: String,
     ) -> FfiResult<Self> {
+        let credentials_json = Zeroizing::new(credentials_json);
+        Self::new_instance()?
+            .open_wire2_on_runtime(app_id, server_url, credentials_json)
+            .await
+    }
+
+    /// Connects using copied Wire2 credentials on the allocated instance's executor.
+    pub(crate) async fn open_wire2_on_runtime(
+        self,
+        app_id: i64,
+        server_url: String,
+        credentials_json: Zeroizing<String>,
+    ) -> FfiResult<Self> {
         if app_id <= 0 {
             return Err(SdkError::InvalidInput);
         }
         let url = resolve_protocol_ws_url(&server_url)?;
-        let credentials_json = Zeroizing::new(credentials_json);
         let credentials =
             serde_json::from_str(&credentials_json).map_err(|_| SdkError::InvalidInput)?;
         let settings =
@@ -409,8 +426,7 @@ impl ImClient {
             .wire_client_config(now_us())
             .map_err(map_channel_session_error)?;
         wire.capabilities.push(MESSAGE_ENVELOPE_V2.into());
-        let client = Self::new_instance()?;
-        let executor = client.runtime.clone();
+        let executor = self.runtime.clone();
         let result = executor
             .run(async move {
                 let runtime = ProtocolClientRuntime::connect_with_client_config(
@@ -447,7 +463,7 @@ impl ImClient {
                 };
                 runtime.start_receive_loop();
                 tracing::debug!(app_id, "native IM session connected");
-                Ok(client.connected(
+                Ok(self.connected(
                     runtime,
                     api,
                     vec!["wire2".into(), url],

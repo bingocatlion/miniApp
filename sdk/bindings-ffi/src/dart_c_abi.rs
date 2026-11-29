@@ -7,7 +7,9 @@
 mod im_platform;
 
 use crate::auth::AuthManager;
-use crate::error::{clear_last_error_detail, last_error_detail, set_last_error_detail, SdkError};
+use crate::error::{
+    clear_last_error_detail, last_error_detail, set_last_error_detail, FfiResult, SdkError,
+};
 use crate::file::{FileClient, FileManager};
 use crate::helpers::{
     E2eePrivateStoreBackendType, FileSendRecord, FileTransferKind, FileTransferStatus,
@@ -18,10 +20,12 @@ use crate::im_client::{ImClient, ImPushTokenProvider};
 use crate::messaging::{Message, MessagingClient};
 use std::cell::RefCell;
 use std::ffi::{c_void, CStr, CString};
+use std::future::Future;
 use std::os::raw::c_char;
 use std::ptr;
 use std::slice;
 use std::sync::Arc;
+use zeroize::Zeroizing;
 
 type DartUpdateCallback =
     unsafe extern "C" fn(context: *mut c_void, kind: *mut c_char, payload_json: *mut c_char);
@@ -135,34 +139,83 @@ pub unsafe extern "C" fn mp_sdk_ffi_last_error_message() -> *mut c_char {
         .unwrap_or(ptr::null_mut())
 }
 
-/// Create one host-owned Wire2 session. On success the caller owns the output handle.
+/// Captures diagnostics from the poll that completes an accepted native call.
+async fn capture_async_result<T>(
+    operation: impl Future<Output = FfiResult<T>>,
+) -> (FfiResult<T>, Option<String>) {
+    futures::pin_mut!(operation);
+    futures::future::poll_fn(|context| {
+        clear_last_error_detail();
+        operation.as_mut().poll(context).map(|result| {
+            let detail = result.as_ref().err().and_then(|_| last_error_detail());
+            clear_last_error_detail();
+            (result, detail)
+        })
+    })
+    .await
+}
+
+/// Transfers an owned IM handle or an owned error string to the requesting isolate.
+type ImOpenCallback = unsafe extern "C" fn(code: i32, client: *mut ImClient, error: *mut c_char);
+
+/// Reports one accepted open using the callback's handle and string ownership rules.
+unsafe fn complete_im_open(
+    callback: ImOpenCallback,
+    result: FfiResult<ImClient>,
+    detail: Option<String>,
+) {
+    match result {
+        Ok(client) => callback(
+            SDK_ERROR_NONE,
+            Arc::into_raw(Arc::new(client)).cast_mut(),
+            ptr::null_mut(),
+        ),
+        Err(error) => {
+            let detail = detail.unwrap_or_else(|| error.to_string());
+            let message = CString::new(detail).map_or(ptr::null_mut(), CString::into_raw);
+            let code = map_error(error);
+            clear_last_error();
+            callback(code, ptr::null_mut(), message);
+        }
+    }
+}
+
+/// Accepts copied credentials, then reports the connection to the requesting isolate.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_im_client_new(
+pub unsafe extern "C" fn mp_sdk_ffi_im_client_new_async(
     app_id: i64,
     server_url: *const c_char,
     credentials_json: *const c_char,
-    out: *mut *mut ImClient,
+    callback: Option<ImOpenCallback>,
 ) -> i32 {
     clear_last_error();
-    let Some(out) = out.as_mut() else {
+    let Some(callback) = callback else {
         return SDK_ERROR_INVALID_INPUT;
     };
-    *out = ptr::null_mut();
     let server_url = match cstr_to_string(server_url) {
         Ok(value) => value,
         Err(code) => return code,
     };
-    let credentials_json = match cstr_to_string(credentials_json) {
+    let credentials_json = match cstr_to_string(credentials_json).map(Zeroizing::new) {
         Ok(value) => value,
         Err(code) => return code,
     };
-    match futures::executor::block_on(ImClient::create(app_id, server_url, credentials_json)) {
-        Ok(client) => {
-            *out = Arc::into_raw(Arc::new(client)).cast_mut();
-            SDK_ERROR_NONE
-        }
-        Err(error) => map_error(error),
-    }
+    let client = match ImClient::new_instance() {
+        Ok(client) => client,
+        Err(error) => return map_error(error),
+    };
+    let owner = client.runtime().clone();
+    client.executor().clone().spawn(async move {
+        let _owner = owner;
+        let (result, detail) = capture_async_result(client.open_wire2_on_runtime(
+            app_id,
+            server_url,
+            credentials_json,
+        ))
+        .await;
+        complete_im_open(callback, result, detail);
+    });
+    SDK_ERROR_NONE
 }
 
 /// Release the single owned handle created by the native IM constructor.
@@ -177,7 +230,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_im_client_free(client: *mut ImClient) {
 type ImOutboxCallback = unsafe extern "C" fn(code: i32, payload: *mut c_char);
 
 /// Schedules the action off the Dart isolate and retains the opaque native handle until completion.
-unsafe fn start_im_outbox_action<F>(
+unsafe fn start_im_action<F>(
     client: *const ImClient,
     callback: Option<ImOutboxCallback>,
     action: impl FnOnce(Arc<ImClient>) -> F + Send + 'static,
@@ -193,16 +246,19 @@ where
     let client = Arc::from_raw(client);
     let executor = client.executor().clone();
     executor.spawn(async move {
-        let (code, payload) = match action(client).await {
+        let (result, detail) = capture_async_result(action(client.clone())).await;
+        let (code, payload) = match result {
             Ok(payload) => (SDK_ERROR_NONE, payload),
             Err(SdkError::AlreadyExists) => (
                 SDK_ERROR_API,
                 Some("API error: 409 - an IM value with this identity already exists".into()),
             ),
             Err(error) => {
-                let detail = error.to_string();
+                let detail = detail.unwrap_or_else(|| error.to_string());
                 clear_last_error();
-                (map_error(error), Some(detail))
+                let code = map_error(error);
+                clear_last_error();
+                (code, Some(detail))
             }
         };
         let payload = payload
@@ -225,7 +281,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_im_client_configure_outbox(
         Ok(value) => value,
         Err(code) => return code,
     };
-    start_im_outbox_action(client, callback, |client| async move {
+    start_im_action(client, callback, |client| async move {
         client.configure_outbox(storage_root).await.map(|()| None)
     })
 }
@@ -247,7 +303,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_im_client_send(
     ) else {
         return SDK_ERROR_INVALID_INPUT;
     };
-    start_im_outbox_action(client, callback, |client| async move {
+    start_im_action(client, callback, |client| async move {
         client.send(conversation, id, text).await.map(|()| None)
     })
 }
@@ -264,7 +320,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_im_client_send_status(
         Ok(value) => value,
         Err(code) => return code,
     };
-    start_im_outbox_action(client, callback, |client| async move {
+    start_im_action(client, callback, |client| async move {
         client
             .send_status(client_message_id)
             .await?
@@ -279,22 +335,20 @@ pub unsafe extern "C" fn mp_sdk_ffi_im_client_disconnect(
     client: *const ImClient,
     callback: Option<ImOutboxCallback>,
 ) -> i32 {
-    start_im_outbox_action(client, callback, |client| async move {
+    start_im_action(client, callback, |client| async move {
         client.disconnect().await.map(|()| None)
     })
 }
 
 /// Register a token using a provider value declared in the C header.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_im_client_register_push_token(
+pub unsafe extern "C" fn mp_sdk_ffi_im_client_register_push_token_async(
     client: *const ImClient,
     provider: i32,
     token: *const c_char,
+    callback: Option<ImOutboxCallback>,
 ) -> i32 {
     clear_last_error();
-    let Some(client) = client.as_ref() else {
-        return SDK_ERROR_INVALID_INPUT;
-    };
     let provider = match provider {
         1 => ImPushTokenProvider::Apns,
         2 => ImPushTokenProvider::ApnsSandbox,
@@ -306,21 +360,23 @@ pub unsafe extern "C" fn mp_sdk_ffi_im_client_register_push_token(
         Ok(value) => value,
         Err(code) => return code,
     };
-    futures::executor::block_on(client.register_push_token(provider, token))
-        .map(|_| SDK_ERROR_NONE)
-        .unwrap_or_else(map_error)
+    start_im_action(client, callback, move |client| async move {
+        client
+            .register_push_token(provider, token)
+            .await
+            .map(|()| None)
+    })
 }
 
 /// Unbind the session's current token before invalidating its authorization.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_im_client_on_host_logout(client: *const ImClient) -> i32 {
-    clear_last_error();
-    let Some(client) = client.as_ref() else {
-        return SDK_ERROR_INVALID_INPUT;
-    };
-    futures::executor::block_on(client.on_host_logout())
-        .map(|_| SDK_ERROR_NONE)
-        .unwrap_or_else(map_error)
+pub unsafe extern "C" fn mp_sdk_ffi_im_client_on_host_logout_async(
+    client: *const ImClient,
+    callback: Option<ImOutboxCallback>,
+) -> i32 {
+    start_im_action(client, callback, |client| async move {
+        client.on_host_logout().await.map(|()| None)
+    })
 }
 
 fn transfer_kind_to_json(kind: FileTransferKind) -> &'static str {

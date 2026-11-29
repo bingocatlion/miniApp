@@ -1,13 +1,14 @@
 //! Asynchronous Dart constructor and device-proof signer for platform IM.
 
 use super::{
-    clear_last_error, cstr_to_optional_string, cstr_to_string, map_error, ImClient, SdkError,
-    SDK_ERROR_INVALID_INPUT, SDK_ERROR_NONE, SDK_ERROR_OPERATION_CANCELLED,
+    clear_last_error, complete_im_open, cstr_to_optional_string, cstr_to_string, map_error,
+    ImClient, ImOpenCallback, SdkError, SDK_ERROR_INVALID_INPUT, SDK_ERROR_NONE,
+    SDK_ERROR_OPERATION_CANCELLED,
 };
 use crate::error::FfiResult;
 use crate::im_client::PlatformImDeviceSigner;
 use std::{
-    ffi::{c_char, CString},
+    ffi::c_char,
     ptr,
     sync::{mpsc, Arc, Mutex},
     time::Duration,
@@ -15,7 +16,6 @@ use std::{
 use zeroize::Zeroizing;
 
 type ProofCallback = unsafe extern "C" fn(request_id: u64, proof_size: usize);
-type OpenCallback = unsafe extern "C" fn(code: i32, client: *mut ImClient, error: *mut c_char);
 
 struct Proof {
     id: u64,
@@ -174,7 +174,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_im_client_from_platform(
     noise_key: *const u8,
     noise_key_length: usize,
     signer: *const DartPlatformImSigner,
-    callback: Option<OpenCallback>,
+    callback: Option<ImOpenCallback>,
 ) -> i32 {
     clear_last_error();
     let Some(callback) =
@@ -200,21 +200,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_im_client_from_platform(
         app_access_token,
         key,
         signer,
-        move |result| {
-            let (code, client, error) = match result {
-                Ok(client) => (
-                    SDK_ERROR_NONE,
-                    Arc::into_raw(Arc::new(client)).cast_mut(),
-                    ptr::null_mut(),
-                ),
-                Err(error) => {
-                    let message =
-                        CString::new(error.to_string()).map_or(ptr::null_mut(), CString::into_raw);
-                    (map_error(error), ptr::null_mut(), message)
-                }
-            };
-            callback(code, client, error);
-        },
+        move |result| complete_im_open(callback, result, None),
     );
     match started {
         Ok(()) => SDK_ERROR_NONE,
@@ -225,6 +211,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_im_client_from_platform(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::ffi::CString;
     use std::{sync::OnceLock, thread};
 
     static NOTICES: OnceLock<mpsc::Sender<(u64, usize)>> = OnceLock::new();

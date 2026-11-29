@@ -2665,8 +2665,10 @@ impl PushLifecycleFixture {
         .to_string();
         let address = server.url("/ws");
         let app_id = self.db.app_id;
-        let client = tokio::task::spawn_blocking(move || {
-            mp_sdk_ffi::ImClient::new(app_id, address, credentials).unwrap()
+        let client = tokio::spawn(async move {
+            mp_sdk_ffi::ImClient::create(app_id, address, credentials)
+                .await
+                .unwrap()
         })
         .await
         .unwrap();
@@ -3000,8 +3002,10 @@ async fn should_unregister_rotated_push_token_via_sdk_before_wire2_logout() {
     })
     .to_string();
     let address = server.url("/ws");
-    let host = tokio::task::spawn_blocking(move || {
-        mp_sdk_ffi::ImClient::new(app_id, address, credentials).unwrap()
+    let host = tokio::spawn(async move {
+        mp_sdk_ffi::ImClient::create(app_id, address, credentials)
+            .await
+            .unwrap()
     })
     .await
     .unwrap();
@@ -3016,8 +3020,9 @@ async fn should_unregister_rotated_push_token_via_sdk_before_wire2_logout() {
     };
     let register = |token: &'static str| {
         let host = host.clone();
-        tokio::task::spawn_blocking(move || {
+        tokio::spawn(async move {
             host.register_push_token(mp_sdk_ffi::ImPushTokenProvider::Fcm, token.into())
+                .await
                 .unwrap();
         })
     };
@@ -3038,11 +3043,12 @@ async fn should_unregister_rotated_push_token_via_sdk_before_wire2_logout() {
         format!("{:x}", Sha256::digest(b"native-host-current-token"))
     );
     assert!(repository.find(&first.key).await.unwrap().is_none());
-    tokio::task::spawn_blocking(move || {
-        host.on_host_logout().unwrap();
-        host.on_host_logout().unwrap();
+    tokio::spawn(async move {
+        host.on_host_logout().await.unwrap();
+        host.on_host_logout().await.unwrap();
         assert!(matches!(
-            host.register_push_token(mp_sdk_ffi::ImPushTokenProvider::Fcm, "after-logout".into()),
+            host.register_push_token(mp_sdk_ffi::ImPushTokenProvider::Fcm, "after-logout".into())
+                .await,
             Err(mp_sdk_ffi::SdkError::NotInitialized)
         ));
     })
@@ -3076,8 +3082,12 @@ async fn should_unregister_rotated_push_token_via_sdk_before_wire2_logout() {
             "wire2_server_public_key": hex::encode(pinned.public),
         })
         .to_string();
-        tokio::task::spawn_blocking(move || {
-            Arc::new(mp_sdk_ffi::ImClient::new(app_id, address, credentials).unwrap())
+        tokio::spawn(async move {
+            Arc::new(
+                mp_sdk_ffi::ImClient::create(app_id, address, credentials)
+                    .await
+                    .unwrap(),
+            )
         })
     };
     let primary = connect_host(issue_test_login(refresh.as_ref(), &primary_scope).await)
@@ -3091,8 +3101,9 @@ async fn should_unregister_rotated_push_token_via_sdk_before_wire2_logout() {
         ..owner
     };
     let register_shared = |host: Arc<mp_sdk_ffi::ImClient>, provider, token: &'static str| {
-        tokio::task::spawn_blocking(move || {
+        tokio::spawn(async move {
             host.register_push_token(provider, token.into())
+                .await
                 .expect("the SDK must use the server-verified same-device owners");
         })
     };
@@ -3148,7 +3159,7 @@ async fn should_unregister_rotated_push_token_via_sdk_before_wire2_logout() {
     .await
     .unwrap();
 
-    tokio::task::spawn_blocking(move || primary.on_host_logout().unwrap())
+    tokio::spawn(async move { primary.on_host_logout().await.unwrap() })
         .await
         .unwrap();
     assert!(repository.list_for_owner(&owner).await.unwrap().is_empty());
@@ -3167,7 +3178,7 @@ async fn should_unregister_rotated_push_token_via_sdk_before_wire2_logout() {
         .await
         .unwrap()
         .is_some());
-    tokio::task::spawn_blocking(move || sibling.on_host_logout().unwrap())
+    tokio::spawn(async move { sibling.on_host_logout().await.unwrap() })
         .await
         .unwrap();
     assert!(repository.find(&shared.key).await.unwrap().is_none());
@@ -3341,7 +3352,7 @@ async fn should_unregister_rotated_push_token_via_sdk_before_wire2_logout() {
             .unwrap()
             .is_some());
         // This native account only inherited the binding through Dart and never registered locally.
-        tokio::task::spawn_blocking(move || dart_sibling.on_host_logout().unwrap())
+        tokio::spawn(async move { dart_sibling.on_host_logout().await.unwrap() })
             .await
             .unwrap();
         assert!(repository.find(&current.key).await.unwrap().is_none());
@@ -3632,7 +3643,11 @@ async fn should_not_restore_logged_out_owner_when_wire2_registration_was_in_flig
             "wire2_server_public_key": hex::encode(pinned.public),
         })
         .to_string();
-        tokio::task::spawn_blocking(move || ImClient::new(app_id, address, credentials).unwrap())
+        tokio::spawn(async move {
+            ImClient::create(app_id, address, credentials)
+                .await
+                .unwrap()
+        })
     };
     let departing_scope = scope(RECIPIENT);
     let keeping_scope = scope(SENDER);
@@ -3642,9 +3657,10 @@ async fn should_not_restore_logged_out_owner_when_wire2_registration_was_in_flig
     let keeping = connect(issue_test_login(refresh.as_ref(), &keeping_scope).await)
         .await
         .unwrap();
-    let keeping = tokio::task::spawn_blocking(move || {
+    let keeping = tokio::spawn(async move {
         keeping
             .register_push_token(ImPushTokenProvider::Fcm, "shared-original".into())
+            .await
             .unwrap();
         keeping
     })
@@ -3668,9 +3684,10 @@ async fn should_not_restore_logged_out_owner_when_wire2_registration_was_in_flig
         ))
         .execute(&mut blocker)
         .unwrap();
-    let rotation = tokio::task::spawn_blocking(move || {
+    let rotation = tokio::spawn(async move {
         keeping
             .register_push_token(ImPushTokenProvider::Fcm, "shared-rotated".into())
+            .await
             .unwrap();
         keeping
     });
@@ -3692,7 +3709,7 @@ async fn should_not_restore_logged_out_owner_when_wire2_registration_was_in_flig
     })
     .await
     .expect("the real PostgreSQL rotation reached the device slot after verifying its owners");
-    tokio::task::spawn_blocking(move || departing.on_host_logout().unwrap())
+    tokio::spawn(async move { departing.on_host_logout().await.unwrap() })
         .await
         .unwrap();
     assert!(refresh
@@ -3716,7 +3733,7 @@ async fn should_not_restore_logged_out_owner_when_wire2_registration_was_in_flig
         .await
         .unwrap()
         .is_empty());
-    tokio::task::spawn_blocking(move || keeping.on_host_logout().unwrap())
+    tokio::spawn(async move { keeping.on_host_logout().await.unwrap() })
         .await
         .unwrap();
     server.stop().await;
@@ -3759,9 +3776,10 @@ async fn should_remove_owner_when_wire2_rotation_finishes_before_revocation() {
             device_id: departing_scope.device_id,
         },
     };
-    let keeping = tokio::task::spawn_blocking(move || {
+    let keeping = tokio::spawn(async move {
         keeping
             .register_push_token(ImPushTokenProvider::Fcm, "shared-original".into())
+            .await
             .unwrap();
         keeping
     })
@@ -3793,7 +3811,7 @@ async fn should_remove_owner_when_wire2_rotation_finishes_before_revocation() {
         .unwrap(),
         1
     );
-    let logout = tokio::task::spawn_blocking(move || departing.on_host_logout().unwrap());
+    let logout = tokio::spawn(async move { departing.on_host_logout().await.unwrap() });
     timeout(Duration::from_secs(3), async {
         loop {
             let state: LockState = diesel::sql_query(
@@ -3812,9 +3830,10 @@ async fn should_remove_owner_when_wire2_rotation_finishes_before_revocation() {
     })
     .await
     .expect("the host exit must reach the refresh session row locked by the fixture");
-    let keeping = tokio::task::spawn_blocking(move || {
+    let keeping = tokio::spawn(async move {
         keeping
             .register_push_token(ImPushTokenProvider::Fcm, "shared-while-exiting".into())
+            .await
             .unwrap();
         keeping
     })
@@ -3847,7 +3866,7 @@ async fn should_remove_owner_when_wire2_rotation_finishes_before_revocation() {
         .await
         .unwrap()
         .is_empty());
-    tokio::task::spawn_blocking(move || keeping.on_host_logout().unwrap())
+    tokio::spawn(async move { keeping.on_host_logout().await.unwrap() })
         .await
         .unwrap();
     other_server.stop().await;
@@ -3879,9 +3898,10 @@ async fn should_recover_push_unbind_from_pending_session_logout() {
             device_id: departing_scope.device_id,
         },
     };
-    let keeping = tokio::task::spawn_blocking(move || {
+    let keeping = tokio::spawn(async move {
         keeping
             .register_push_token(ImPushTokenProvider::Fcm, "shared-pending-cleanup".into())
+            .await
             .unwrap();
         keeping
     })
@@ -3950,7 +3970,7 @@ async fn should_recover_push_unbind_from_pending_session_logout() {
     assert_eq!(owners[0].owner_snapshot, [owner(SENDER).owner].into());
     assert_eq!(dispatcher.dispatch_due(retry_at, 8).await.unwrap(), 0);
     drop(departing);
-    tokio::task::spawn_blocking(move || keeping.on_host_logout().unwrap())
+    tokio::spawn(async move { keeping.on_host_logout().await.unwrap() })
         .await
         .unwrap();
     fixture.server.stop().await;
@@ -3969,9 +3989,10 @@ async fn should_preserve_replacement_login_when_replaying_device_logout() {
     let fixture = push_lifecycle_fixture("sdk_push_replacement_login").await;
     let key = [0x71; 32];
     let (old_scope, old_client) = fixture.open_native(&fixture.server, RECIPIENT, key).await;
-    tokio::task::spawn_blocking(move || {
+    tokio::spawn(async move {
         old_client
             .register_push_token(ImPushTokenProvider::Fcm, "before-relogin".into())
+            .await
             .unwrap();
     })
     .await
@@ -3984,9 +4005,10 @@ async fn should_preserve_replacement_login_when_replaying_device_logout() {
     let (replacement_scope, replacement) =
         fixture.open_native(&fixture.server, RECIPIENT, key).await;
     assert_ne!(old_scope.auth_session_id, replacement_scope.auth_session_id);
-    let replacement = tokio::task::spawn_blocking(move || {
+    let replacement = tokio::spawn(async move {
         replacement
             .register_push_token(ImPushTokenProvider::Fcm, "replacement-login".into())
+            .await
             .unwrap();
         replacement
     })
@@ -4011,7 +4033,7 @@ async fn should_preserve_replacement_login_when_replaying_device_logout() {
         fixture.endpoints.list_for_owner(&owner).await.unwrap(),
         before_replay
     );
-    tokio::task::spawn_blocking(move || replacement.on_host_logout().unwrap())
+    tokio::spawn(async move { replacement.on_host_logout().await.unwrap() })
         .await
         .unwrap();
     fixture.server.stop().await;
@@ -4054,12 +4076,13 @@ async fn should_recover_stale_registration_from_endpoint_outbox() {
             device_id: departing_scope.device_id,
         },
     };
-    let keeping = tokio::task::spawn_blocking(move || {
+    let keeping = tokio::spawn(async move {
         keeping
             .register_push_token(
                 ImPushTokenProvider::Fcm,
                 "shared-before-registration-interruption".into(),
             )
+            .await
             .unwrap();
         keeping
     })
@@ -4128,7 +4151,7 @@ async fn should_recover_stale_registration_from_endpoint_outbox() {
     assert!(reconciled.version > stale.version);
     assert_eq!(auth_dispatcher.dispatch_due(now, 8).await.unwrap(), 0);
     drop(departing);
-    tokio::task::spawn_blocking(move || keeping.on_host_logout().unwrap())
+    tokio::spawn(async move { keeping.on_host_logout().await.unwrap() })
         .await
         .unwrap();
     fixture.server.stop().await;

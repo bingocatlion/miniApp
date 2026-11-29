@@ -1,7 +1,18 @@
+import 'dart:io';
+
 import 'package:mp_sdk/mp_sdk.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('raw Wire2 construction reports invalid app through a future', () async {
+    final result = ImClient.create(
+      appId: 0,
+      serverUrl: 'ws://127.0.0.1:1/ws',
+      credentialsJson: '{}',
+    );
+    await expectLater(result, throwsA(isA<InvalidInputError>()));
+  }, skip: !Platform.environment.containsKey('MP_SDK_FFI_LIB_PATH'));
+
   test('platform IM rejects E2EE before loading native code or signing',
       () async {
     var signCalls = 0;

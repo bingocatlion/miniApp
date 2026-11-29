@@ -53,31 +53,32 @@ final class ImClient {
   ImClient._(this._bindings, this._handle, [this._platformSigner]);
 
   /// Open a Wire2 session using the host's issued credentials and pinned trust.
-  factory ImClient({
+  static Future<ImClient> create({
     required int appId,
     required String serverUrl,
     required String credentialsJson,
-  }) {
+  }) async {
+    if ([serverUrl, credentialsJson]
+        .any((value) => value.contains(String.fromCharCode(0)))) {
+      throw const InvalidInputError('Invalid Wire2 IM credentials');
+    }
     final native = bindings.MpSdkBindings(LibraryLoader.library);
-    final url = serverUrl.toNativeUtf8();
-    final credentials = credentialsJson.toNativeUtf8();
-    final handle = calloc<ffi.Pointer<bindings.ImClient>>();
-    try {
-      _check(
-        native,
-        native.mp_sdk_ffi_im_client_new(
+    final handle = await _openNative(native, (callback) {
+      final url = serverUrl.toNativeUtf8();
+      final credentials = credentialsJson.toNativeUtf8();
+      try {
+        return native.mp_sdk_ffi_im_client_new_async(
           appId,
           url.cast(),
           credentials.cast(),
-          handle,
-        ),
-      );
-      return ImClient._(native, handle.value);
-    } finally {
-      calloc.free(handle);
-      malloc.free(credentials);
-      malloc.free(url);
-    }
+          callback,
+        );
+      } finally {
+        _clearNativeString(credentials);
+        malloc.free(url);
+      }
+    });
+    return ImClient._(native, handle);
   }
 
   /// Open an authenticated session using platform credentials and a host signer.
@@ -105,6 +106,46 @@ final class ImClient {
 
     final native = bindings.MpSdkBindings(LibraryLoader.library);
     final signer = _PlatformSigner(native, signDeviceProof);
+    try {
+      final handle = await _openNative(native, (callback) {
+        final origin = authOrigin.toNativeUtf8();
+        final app = wireAppRef.toNativeUtf8();
+        final device = deviceSession.toNativeUtf8();
+        final access = appAccessToken?.toNativeUtf8() ?? ffi.nullptr;
+        final key = calloc<ffi.Uint8>(32);
+        try {
+          key.asTypedList(32).setAll(0, noisePrivateKey);
+          return native.mp_sdk_ffi_im_client_from_platform(
+            origin.cast(),
+            app.cast(),
+            device.cast(),
+            access.cast(),
+            key,
+            32,
+            signer.handle,
+            callback,
+          );
+        } finally {
+          key.asTypedList(32).fillRange(0, 32, 0);
+          calloc.free(key);
+          _clearNativeString(device);
+          _clearNativeString(access);
+          malloc.free(app);
+          malloc.free(origin);
+        }
+      });
+      return ImClient._(native, handle, signer);
+    } catch (_) {
+      signer.close();
+      rethrow;
+    }
+  }
+
+  /// Awaits one native open and takes ownership of the returned handle.
+  static Future<ffi.Pointer<bindings.ImClient>> _openNative(
+    bindings.MpSdkBindings native,
+    int Function(bindings.ImPlatformOpenCallbackPointer) start,
+  ) async {
     final opened = Completer<ffi.Pointer<bindings.ImClient>>();
     final completion =
         ffi.NativeCallable<bindings.ImPlatformOpenCallbackNative>.listener(
@@ -113,7 +154,7 @@ final class ImClient {
         try {
           if (code != bindings.SdkError.SDK_ERROR_NONE) {
             final detail = error == ffi.nullptr
-                ? 'Platform IM connection failed'
+                ? 'Native IM connection failed'
                 : error.cast<Utf8>().toDartString();
             _throwError(code, detail);
           }
@@ -128,38 +169,8 @@ final class ImClient {
       },
     );
     try {
-      final origin = authOrigin.toNativeUtf8();
-      final app = wireAppRef.toNativeUtf8();
-      final device = deviceSession.toNativeUtf8();
-      final access = appAccessToken?.toNativeUtf8() ?? ffi.nullptr;
-      final key = calloc<ffi.Uint8>(32);
-      try {
-        key.asTypedList(32).setAll(0, noisePrivateKey);
-        _check(
-          native,
-          native.mp_sdk_ffi_im_client_from_platform(
-            origin.cast(),
-            app.cast(),
-            device.cast(),
-            access.cast(),
-            key,
-            32,
-            signer.handle,
-            completion.nativeFunction,
-          ),
-        );
-      } finally {
-        key.asTypedList(32).fillRange(0, 32, 0);
-        calloc.free(key);
-        _clearNativeString(device);
-        _clearNativeString(access);
-        malloc.free(app);
-        malloc.free(origin);
-      }
-      return ImClient._(native, await opened.future, signer);
-    } catch (_) {
-      signer.close();
-      rethrow;
+      _check(native, start(completion.nativeFunction));
+      return await opened.future;
     } finally {
       completion.close();
     }
@@ -169,7 +180,7 @@ final class ImClient {
   Future<void> configureOutbox(String storageRoot) async {
     final path = storageRoot.toNativeUtf8();
     try {
-      await _outboxRequest((callback) =>
+      await _nativeRequest((callback) =>
           _bindings.mp_sdk_ffi_im_client_configure_outbox(
               _handle, path.cast(), callback));
     } finally {
@@ -184,7 +195,7 @@ final class ImClient {
     final id = clientMessageId.toNativeUtf8();
     final message = text.toNativeUtf8();
     try {
-      await _outboxRequest((callback) => _bindings.mp_sdk_ffi_im_client_send(
+      await _nativeRequest((callback) => _bindings.mp_sdk_ffi_im_client_send(
           _handle, peer.cast(), id.cast(), message.cast(), callback));
     } finally {
       malloc.free(message);
@@ -197,7 +208,7 @@ final class ImClient {
   Future<ImSendStatus?> sendStatus(String clientMessageId) async {
     final id = clientMessageId.toNativeUtf8();
     try {
-      final payload = await _outboxRequest((callback) => _bindings
+      final payload = await _nativeRequest((callback) => _bindings
           .mp_sdk_ffi_im_client_send_status(_handle, id.cast(), callback));
       return payload == null
           ? null
@@ -209,12 +220,12 @@ final class ImClient {
 
   /// Close the Wire2 connection while keeping access to local submissions.
   Future<void> disconnect() async {
-    await _outboxRequest((callback) =>
+    await _nativeRequest((callback) =>
         _bindings.mp_sdk_ffi_im_client_disconnect(_handle, callback));
   }
 
   /// Transfers a single native completion back to this Dart isolate.
-  Future<String?> _outboxRequest(
+  Future<String?> _nativeRequest(
       int Function(bindings.ImOutboxCallbackPointer) start) async {
     _ensureOpen();
     final result = Completer<String?>();
@@ -225,7 +236,7 @@ final class ImClient {
           final payload =
               value == ffi.nullptr ? null : value.cast<Utf8>().toDartString();
           if (code != bindings.SdkError.SDK_ERROR_NONE) {
-            _throwError(code, payload ?? 'Native IM outbox operation failed');
+            _throwError(code, payload ?? 'Native IM operation failed');
           }
           result.complete(payload);
         } catch (error, trace) {
@@ -244,27 +255,29 @@ final class ImClient {
   }
 
   /// Register or replace the token for this app, device and provider.
-  void registerPushToken(ImPushTokenProvider provider, String token) {
-    _ensureOpen();
+  Future<void> registerPushToken(
+      ImPushTokenProvider provider, String token) async {
+    if (token.contains(String.fromCharCode(0))) {
+      throw const InvalidInputError('Invalid IM push token');
+    }
     final value = token.toNativeUtf8();
     try {
-      _check(
-        _bindings,
-        _bindings.mp_sdk_ffi_im_client_register_push_token(
-          _handle,
-          provider._native,
-          value.cast(),
-        ),
-      );
+      await _nativeRequest((callback) =>
+          _bindings.mp_sdk_ffi_im_client_register_push_token_async(
+            _handle,
+            provider._native,
+            value.cast(),
+            callback,
+          ));
     } finally {
-      malloc.free(value);
+      _clearNativeString(value);
     }
   }
 
   /// Remove the token and then invalidate the current IM authorization.
-  void onHostLogout() {
-    _ensureOpen();
-    _check(_bindings, _bindings.mp_sdk_ffi_im_client_on_host_logout(_handle));
+  Future<void> onHostLogout() async {
+    await _nativeRequest((callback) =>
+        _bindings.mp_sdk_ffi_im_client_on_host_logout_async(_handle, callback));
     _platformSigner?.close();
   }
 
