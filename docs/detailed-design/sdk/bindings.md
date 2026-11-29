@@ -416,6 +416,8 @@ F6 3.4 的认证操作通过 `mp_sdk_ffi_auth_manager_*_async` 提交到实例�
 
 宿主等待 `setUpdateListener()` 或 `clearUpdateListener()` 完成后，即可视为注册更换或清理已生效。旧 Dart 回调在原生取消注册后关闭。SDK 在硬暂停时解除对当前内核的监听，恢复或更换协议运行时后重新注册仍有效的监听器。
 
+`FileClient` 的直接上传、下载和取消在认证实例的执行器提交。Dart 上传的数据在提交时复制，下载数据通过二进制完成回调返回。释放 Dart 句柄后，原生任务持有必要的文件和认证实例直到返回结果。
+
 ## 8. PlatformMediaProcessor 原生实现
 
 接口不变（`probe_capabilities_json` / `process_video_upload_json` / `cancel_media_task`），请求 JSON 即 `MediaTaskRequest`（[搬: media/types.rs]）：`{op, input:{kind:"local_file", local_path}, output:{container, width, height, bitrate_kbps}, options:{quality}}`；返回 `{task_id, status, output_path, width, height, duration_ms, size}`。进度通过 SDK 传入的 `task_id` 用 `ProgressListener` 回报。

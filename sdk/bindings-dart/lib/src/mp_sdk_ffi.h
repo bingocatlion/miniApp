@@ -166,9 +166,9 @@ FileClient* mp_sdk_ffi_file_client_new(const char* api_endpoint, AuthManager* au
 void mp_sdk_ffi_file_client_free(FileClient* client);
 SdkError mp_sdk_ffi_file_client_set_app_id(FileClient* client, int64_t app_id);
 int64_t mp_sdk_ffi_file_client_get_app_id(FileClient* client);
-SdkError mp_sdk_ffi_file_client_upload_with_progress(FileClient* client, const uint8_t* file_data, size_t data_len, const char* filename, char** result);
-SdkError mp_sdk_ffi_file_client_download_with_progress(FileClient* client, const char* file_id, uint8_t** result, size_t* result_len);
-SdkError mp_sdk_ffi_file_client_cancel_operation(FileClient* client, const char* operation_id);
+SdkError mp_sdk_ffi_file_client_upload_with_progress_async(FileClient* client, const uint8_t* file_data, size_t data_len, const char* filename, MpSdkStringResultCallback callback);
+SdkError mp_sdk_ffi_file_client_download_with_progress_async(FileClient* client, const char* file_id, MpSdkBytesResultCallback callback);
+SdkError mp_sdk_ffi_file_client_cancel_operation_async(FileClient* client, const char* operation_id, MpSdkStringResultCallback callback);
 SdkError mp_sdk_ffi_file_client_drain_file_runtime_diagnostics_json(FileClient* client, char** result);
 
 // Host-owned Wire2 IM session

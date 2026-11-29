@@ -134,6 +134,14 @@ try {
 }
 ```
 
+Direct file requests return futures. Accepted transfers retain their native
+resources until completion.
+
+```dart
+final fileId = await client.fileClient.uploadWithProgress(bytes, filename);
+final content = await client.fileClient.downloadWithProgress(fileId);
+```
+
 ### 3. Memory Management
 
 Automatic memory management with proper cleanup:

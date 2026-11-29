@@ -570,44 +570,48 @@ class MpSdkBindings {
     'mp_sdk_ffi_file_client_get_app_id',
   );
 
-  late final mp_sdk_ffi_file_client_upload_with_progress =
+  late final mp_sdk_ffi_file_client_upload_with_progress_async =
       _library.lookupFunction<
           ffi.Int32 Function(
             ffi.Pointer<FileClient>,
             ffi.Pointer<ffi.Uint8>,
             ffi.Size,
             ffi.Pointer<ffi.Char>,
-            ffi.Pointer<ffi.Pointer<ffi.Char>>,
+            StringResultCallbackPointer,
           ),
           int Function(
             ffi.Pointer<FileClient>,
             ffi.Pointer<ffi.Uint8>,
             int,
             ffi.Pointer<ffi.Char>,
-            ffi.Pointer<ffi.Pointer<ffi.Char>>,
-          )>('mp_sdk_ffi_file_client_upload_with_progress');
+            StringResultCallbackPointer,
+          )>('mp_sdk_ffi_file_client_upload_with_progress_async');
 
-  late final mp_sdk_ffi_file_client_download_with_progress =
+  late final mp_sdk_ffi_file_client_download_with_progress_async =
       _library.lookupFunction<
           ffi.Int32 Function(
             ffi.Pointer<FileClient>,
             ffi.Pointer<ffi.Char>,
-            ffi.Pointer<ffi.Pointer<ffi.Uint8>>,
-            ffi.Pointer<ffi.Size>,
+            BytesResultCallbackPointer,
           ),
           int Function(
             ffi.Pointer<FileClient>,
             ffi.Pointer<ffi.Char>,
-            ffi.Pointer<ffi.Pointer<ffi.Uint8>>,
-            ffi.Pointer<ffi.Size>,
-          )>('mp_sdk_ffi_file_client_download_with_progress');
+            BytesResultCallbackPointer,
+          )>('mp_sdk_ffi_file_client_download_with_progress_async');
 
-  late final mp_sdk_ffi_file_client_cancel_operation =
+  late final mp_sdk_ffi_file_client_cancel_operation_async =
       _library.lookupFunction<
-          ffi.Int32 Function(ffi.Pointer<FileClient>, ffi.Pointer<ffi.Char>),
-          int Function(ffi.Pointer<FileClient>, ffi.Pointer<ffi.Char>)>(
-    'mp_sdk_ffi_file_client_cancel_operation',
-  );
+          ffi.Int32 Function(
+            ffi.Pointer<FileClient>,
+            ffi.Pointer<ffi.Char>,
+            StringResultCallbackPointer,
+          ),
+          int Function(
+            ffi.Pointer<FileClient>,
+            ffi.Pointer<ffi.Char>,
+            StringResultCallbackPointer,
+          )>('mp_sdk_ffi_file_client_cancel_operation_async');
 
   late final mp_sdk_ffi_file_client_drain_file_runtime_diagnostics_json =
       _library.lookupFunction<

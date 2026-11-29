@@ -8,6 +8,7 @@ import 'auth.dart';
 import 'bindings.dart' as ffi_bindings;
 import 'error.dart';
 import 'library_loader.dart';
+import 'native_async.dart';
 import 'types.dart' show FileInfo, FileRuntimeDiagnostic, ProgressInfo;
 
 /// Progress callback for file operations.
@@ -517,8 +518,9 @@ class FileClient {
     }
   }
 
-  void _checkError(int errorCode) {
-    _checkFileError(errorCode, 'file operation');
+  /// Maps callback and synchronous errors to the file client's typed errors.
+  void _checkError(int errorCode, [String? detail]) {
+    _checkFileError(errorCode, 'file operation', detail);
   }
 
   void _setAppId(int appId) {
@@ -539,89 +541,80 @@ class FileClient {
     return _bindings.mp_sdk_ffi_file_client_get_app_id(nativePtr);
   }
 
+  /// Starts a direct file upload and resolves with its native file ID.
   Future<String> uploadWithProgress(
     Uint8List fileData,
     String filename, {
     ProgressCallback? progressCallback,
   }) async {
-    _checkDisposed();
-    final filenamePtr = filename.toNativeUtf8();
-    final resultPtr = malloc<ffi.Pointer<ffi.Char>>();
-    final dataPtr = malloc<ffi.Uint8>(fileData.length);
-    dataPtr.asTypedList(fileData.length).setAll(0, fileData);
-
-    try {
-      final result = _bindings.mp_sdk_ffi_file_client_upload_with_progress(
-        nativePtr,
-        dataPtr,
-        fileData.length,
-        filenamePtr.cast(),
-        resultPtr,
-      );
-      _checkError(result);
-      final fileIdPtr = resultPtr.value;
-      if (fileIdPtr == ffi.nullptr) {
-        throw FileOperationError('Upload failed - no file ID returned');
-      }
-      try {
-        return fileIdPtr.cast<Utf8>().toDartString();
-      } finally {
-        _bindings.mp_sdk_ffi_free_string(fileIdPtr);
-      }
-    } finally {
-      malloc.free(filenamePtr);
-      malloc.free(dataPtr);
-      malloc.free(resultPtr);
+    final client = nativePtr;
+    final fileId = await awaitNativeString(_bindings, (callback) {
+      return _submitFileString(filename, (filenamePtr) {
+        final dataPtr =
+            fileData.isEmpty ? ffi.nullptr : malloc<ffi.Uint8>(fileData.length);
+        try {
+          if (dataPtr != ffi.nullptr) {
+            dataPtr.asTypedList(fileData.length).setAll(0, fileData);
+          }
+          return _bindings.mp_sdk_ffi_file_client_upload_with_progress_async(
+            client,
+            dataPtr,
+            fileData.length,
+            filenamePtr,
+            callback,
+          );
+        } finally {
+          if (dataPtr != ffi.nullptr) malloc.free(dataPtr);
+        }
+      });
+    }, _checkError);
+    if (fileId == null) {
+      throw FileOperationError('Upload failed - no file ID returned');
     }
+    return fileId;
   }
 
+  /// Starts a direct download and copies the returned bytes to Dart memory.
   Future<Uint8List> downloadWithProgress(
     String fileId, {
     ProgressCallback? progressCallback,
   }) async {
-    _checkDisposed();
-    final fileIdPtr = fileId.toNativeUtf8();
-    final resultPtr = malloc<ffi.Pointer<ffi.Uint8>>();
-    final resultLenPtr = malloc<ffi.Size>();
-
-    try {
-      final result =
-          _bindings.mp_sdk_ffi_file_client_download_with_progress(
-        nativePtr,
-        fileIdPtr.cast(),
-        resultPtr,
-        resultLenPtr,
-      );
-      _checkError(result);
-      final dataPtr = resultPtr.value;
-      final dataLen = resultLenPtr.value;
-      if (dataPtr == ffi.nullptr || dataLen == 0) {
-        throw FileOperationError('Download failed - no data returned');
-      }
-      try {
-        return Uint8List.fromList(dataPtr.asTypedList(dataLen));
-      } finally {
-        _bindings.mp_sdk_ffi_free_bytes(dataPtr);
-      }
-    } finally {
-      malloc.free(fileIdPtr);
-      malloc.free(resultPtr);
-      malloc.free(resultLenPtr);
+    final client = nativePtr;
+    final bytes = await awaitNativeBytes(
+      _bindings,
+      (callback) => _submitFileString(
+        fileId,
+        (fileIdPtr) =>
+            _bindings.mp_sdk_ffi_file_client_download_with_progress_async(
+          client,
+          fileIdPtr,
+          callback,
+        ),
+      ),
+      _checkError,
+    );
+    if (bytes == null) {
+      throw FileOperationError('Download failed - no data returned');
     }
+    return bytes;
   }
 
+  /// Requests cancellation of the supplied native operation ID.
   Future<void> cancelOperation(String operationId) async {
-    _checkDisposed();
-    final operationIdPtr = operationId.toNativeUtf8();
-    try {
-      final result = _bindings.mp_sdk_ffi_file_client_cancel_operation(
-        nativePtr,
-        operationIdPtr.cast(),
-      );
-      _checkError(result);
-    } finally {
-      malloc.free(operationIdPtr);
-    }
+    final client = nativePtr;
+    await awaitNativeString(
+      _bindings,
+      (callback) => _submitFileString(
+        operationId,
+        (operationIdPtr) =>
+            _bindings.mp_sdk_ffi_file_client_cancel_operation_async(
+          client,
+          operationIdPtr,
+          callback,
+        ),
+      ),
+      _checkError,
+    );
   }
 
   List<FileRuntimeDiagnostic> drainFileRuntimeDiagnostics() {
@@ -1662,23 +1655,40 @@ List<FileRuntimeDiagnostic> _readDiagnostics(
   }
 }
 
-void _checkFileError(int errorCode, String operation) {
+/// Holds a UTF-8 input only for the native submission that copies it.
+int _submitFileString(String value, int Function(ffi.Pointer<ffi.Char>) submit) {
+  if (value.contains('\u0000')) {
+    throw InvalidInputError('File parameters cannot contain a NUL character');
+  }
+  final ptr = value.toNativeUtf8();
+  try {
+    return submit(ptr.cast());
+  } finally {
+    malloc.free(ptr);
+  }
+}
+
+/// Maps native file status and optional callback diagnostics to Dart errors.
+void _checkFileError(int errorCode, String operation, [String? detail]) {
+  String message(String fallback) =>
+      detail == null || detail.isEmpty ? fallback : '$fallback: $detail';
+
   switch (errorCode) {
     case 0:
       return;
     case 1:
-      throw NetworkError('Network error during $operation');
+      throw NetworkError(message('Network error during $operation'));
     case 2:
-      throw AuthenticationError('Authentication required for $operation');
+      throw AuthenticationError(message('Authentication required for $operation'));
     case 3:
-      throw FileOperationError('File operation failed during $operation');
+      throw FileOperationError(message('File operation failed during $operation'));
     case 4:
-      throw InvalidInputError('Invalid file operation parameters');
+      throw InvalidInputError(message('Invalid file operation parameters'));
     case 5:
       throw OperationCancelledError();
     case 6:
-      throw StorageError('Storage error during $operation');
+      throw StorageError(message('Storage error during $operation'));
     default:
-      throw UnknownError('Unknown file operation error: $errorCode');
+      throw UnknownError(message('Unknown file operation error: $errorCode'));
   }
 }

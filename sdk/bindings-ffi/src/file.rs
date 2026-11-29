@@ -491,7 +491,7 @@ pub struct FileClient {
 
 impl FileClient {
     /// Returns the executor shared with the authentication manager.
-    fn executor(&self) -> &tokio::runtime::Handle {
+    pub(crate) fn executor(&self) -> &tokio::runtime::Handle {
         self.runtime.executor()
     }
 

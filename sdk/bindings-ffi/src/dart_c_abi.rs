@@ -2104,75 +2104,82 @@ pub unsafe extern "C" fn mp_sdk_ffi_file_client_get_app_id(client: *mut FileClie
     client.app_id()
 }
 
+/// Copies an upload and retains the file client through completion.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_file_client_upload_with_progress(
+pub unsafe extern "C" fn mp_sdk_ffi_file_client_upload_with_progress_async(
     client: *mut FileClient,
     file_data: *const u8,
     data_len: usize,
     filename: *const c_char,
-    result: *mut *mut c_char,
+    callback: Option<StringResultCallback>,
 ) -> i32 {
-    if file_data.is_null() {
+    clear_last_error();
+    let (Ok(client), Ok(filename), Some(callback)) =
+        (file_client_arc(client), cstr_to_string(filename), callback)
+    else {
+        return SDK_ERROR_INVALID_INPUT;
+    };
+    if (file_data.is_null() && data_len != 0) || data_len > isize::MAX as usize {
         return SDK_ERROR_INVALID_INPUT;
     }
-    let client = match file_client_arc(client) {
-        Ok(value) => value,
-        Err(code) => return code,
+    let data = if data_len == 0 {
+        Vec::new()
+    } else {
+        slice::from_raw_parts(file_data, data_len).to_vec()
     };
-    let filename = match cstr_to_string(filename) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-    let data = slice::from_raw_parts(file_data, data_len).to_vec();
-
-    match futures::executor::block_on(client.upload_with_progress(data, filename, None)) {
-        Ok(file_id) => write_c_string(file_id, result),
-        Err(error) => map_error(error),
-    }
+    let client = client.clone();
+    let executor = client.executor().clone();
+    spawn_string_action(&executor, callback, async move {
+        client
+            .upload_with_progress(data, filename, None)
+            .await
+            .map(Some)
+    });
+    SDK_ERROR_NONE
 }
 
+/// Downloads and transfers an owned byte buffer to the calling isolate.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_file_client_download_with_progress(
+pub unsafe extern "C" fn mp_sdk_ffi_file_client_download_with_progress_async(
     client: *mut FileClient,
     file_id: *const c_char,
-    result: *mut *mut u8,
-    result_len: *mut usize,
+    callback: Option<BytesResultCallback>,
 ) -> i32 {
-    if result.is_null() || result_len.is_null() {
+    clear_last_error();
+    let (Ok(client), Ok(file_id), Some(callback)) =
+        (file_client_arc(client), cstr_to_string(file_id), callback)
+    else {
         return SDK_ERROR_INVALID_INPUT;
-    }
-    let client = match file_client_arc(client) {
-        Ok(value) => value,
-        Err(code) => return code,
     };
-    let file_id = match cstr_to_string(file_id) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-
-    match futures::executor::block_on(client.download_with_progress(file_id, None)) {
-        Ok(bytes) => write_bytes(bytes, result, result_len),
-        Err(error) => map_error(error),
-    }
+    let client = client.clone();
+    let executor = client.executor().clone();
+    spawn_bytes_action(&executor, callback, async move {
+        client.download_with_progress(file_id, None).await.map(Some)
+    });
+    SDK_ERROR_NONE
 }
 
+/// Requests cancellation without waiting for another transfer to complete.
 #[no_mangle]
-pub unsafe extern "C" fn mp_sdk_ffi_file_client_cancel_operation(
+pub unsafe extern "C" fn mp_sdk_ffi_file_client_cancel_operation_async(
     client: *mut FileClient,
     operation_id: *const c_char,
+    callback: Option<StringResultCallback>,
 ) -> i32 {
-    let client = match file_client_arc(client) {
-        Ok(value) => value,
-        Err(code) => return code,
+    clear_last_error();
+    let (Ok(client), Ok(operation_id), Some(callback)) = (
+        file_client_arc(client),
+        cstr_to_string(operation_id),
+        callback,
+    ) else {
+        return SDK_ERROR_INVALID_INPUT;
     };
-    let operation_id = match cstr_to_string(operation_id) {
-        Ok(value) => value,
-        Err(code) => return code,
-    };
-
-    futures::executor::block_on(client.cancel_operation(operation_id))
-        .map(|_| SDK_ERROR_NONE)
-        .unwrap_or_else(map_error)
+    let client = client.clone();
+    let executor = client.executor().clone();
+    spawn_string_action(&executor, callback, async move {
+        client.cancel_operation(operation_id).await.map(|_| None)
+    });
+    SDK_ERROR_NONE
 }
 
 #[no_mangle]

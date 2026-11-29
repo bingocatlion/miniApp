@@ -350,3 +350,4 @@
 | 2026-11-29 | BF-20261129-65 | Dart SDK KV 阻塞调用线程 | Dart SDK 持久存储 C ABI | C 入口同步等待 KV 和待处理请求 | 二进制完成回调、SQLite 持久化、关闭时按序完成 | [详情](docs/bugfix/BugFix-20261129-dart-async-sdk-kv.md) |
 | 2026-11-29 | BF-20261129-66 | Dart SDK 协议同步占用调用 isolate | Dart SDK 协议 C ABI | 同步等待 WebSocket、磁盘及诊断操作 | 实例完成回调、网络和配置错误详情、P2P feature 边界 | [详情](docs/bugfix/BugFix-20261129-dart-async-sdk-protocol.md) |
 | 2026-11-29 | BF-20261129-67 | Dart SDK 更新监听切换先关闭旧回调 | Dart SDK 更新 C ABI | Dart 关闭回调早于原生解除注册 | 异步注册、原生解除后释放、暂停期间清理 | [详情](docs/bugfix/BugFix-20261129-dart-async-sdk-listener.md) |
+| 2026-11-29 | BF-20261129-68 | Dart 直接文件传输同步等待网络 | Dart FileClient C ABI | 上传、下载和取消在调用线程等待 | 传输完成回调、二进制拷贝与在途资源保留 | [详情](docs/bugfix/BugFix-20261129-dart-async-file-client.md) |
