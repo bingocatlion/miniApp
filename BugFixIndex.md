@@ -386,3 +386,4 @@
 | 2026-11-29 | BF-20261129-101 | IM 编译关闭时部分路径返回 1002 | Open API 回退路由 | 仅覆盖已登记的发送路径 | 按 IM 子 scope 回退并登记通知方法 | [详情](docs/bugfix/BugFix-20261129-open-im-disabled-fallback.md) |
 | 2026-11-29 | BF-20261129-102 | 推送桥交接异步任务时栈溢出 | IM 推送与 Wire2 恢复 | 线程交接搬移已构造的异步任务 | 在执行线程构造任务，真实 WSS 回归五条离线消息补齐 | [详情](docs/bugfix/BugFix-20261129-im-push-bridge-stack.md) |
 | 2026-11-29 | BF-20261129-103 | G3 验收回执混入协议日志 | IM 验收脚本 | 协议默认日志与 JSON 共用标准输出 | G3 和 G4 将日志写入标准错误，逐个解析完整回执 | [详情](docs/bugfix/BugFix-20261129-im-gate-stdout.md) |
+| 2026-11-29 | BF-20261129-104 | Wire2 认证后设备重复登记、断开后出口残留 | IM 在线索引 | 同一连接切换设备号及断开时未同步设备索引 | 检查同设备连接接续、万连接设备峰值和断开后清零 | [详情](docs/bugfix/BugFix-20261129-im-device-registry-rebind.md) |

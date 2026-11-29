@@ -289,7 +289,7 @@ scripts/gates/im-load.sh < "$IM_LOAD_DEVICE_INPUT" > im-load-receipt.json
 
 脚本逐批通过 Auth 和 Noise XK 建立连接，两台采样端运行完整 SDK，其余设备的协议收包共享四个线程。采样从所有设备完成认证后开始，期间检查同一批 Noise 会话保持在线。`rampSeconds` 单独记录建连爬升。`deliveryP95Ms` 从发送请求提交开始计时，到收件 SDK 提交更新并触发回调结束。消息均匀分布在保持窗口，每条还会核对发送回执和历史页。
 
-本地单实例合同可由一次性 PG17 夹具生成真实绑定设备，默认两台。较大连接数会保持 30 秒并采样 50 条消息。合同同时记录网关已认证连接峰值和成功 WebSocket `push.enqueue` 跨度的 p95。
+本地单实例合同可由一次性 PG17 夹具生成真实绑定设备，默认两台。较大连接数会保持 30 秒并采样 50 条消息。合同记录网关的已认证连接峰值、设备登记峰值和成功 WebSocket `push.enqueue` 跨度的 p95，并在压测客户端退出后验证两种计数都归零。
 
 ```sh
 MP_TEST_IM_LOAD_CONNECTIONS=10000 scripts/migrate/test-env.sh run -- \
@@ -300,7 +300,7 @@ MP_TEST_IM_LOAD_CONNECTIONS=10000 scripts/migrate/test-env.sh run -- \
 
 在目标环境运行时将 Auth 的 WSS 地址指向一个 IM 实例。从客户端 JSON 和该实例的 `push.enqueue` 追踪收集容量及延迟。 [客户端入口](../../../scripts/gates/im-load.sh)
 
-本地 PG17.12 单网关实测保持 10,000 条已认证连接约 30 秒。50 条私聊送达 p95 为 38.80 ms，100 个成功 WebSocket 入队跨度的 p95 为 0.63 ms。报告记录运行平台、建连时间和采样口径。 [实测基线](../../../perf/baseline/im.json)
+本地 PG17.12 单网关实测保持 10,000 条已认证连接和 10,000 台登记设备约 30 秒，断开后两项均归零。50 条私聊送达 p95 为 37.72 ms，100 个成功 WebSocket 入队跨度的 p95 为 0.54 ms。报告记录运行平台、建连时间和采样口径。 [实测基线](../../../perf/baseline/im.json)
 
 ## 4. mp-server 角色、扩缩与规格
 

@@ -984,6 +984,7 @@ async fn run_im_gate(
     let load_gate = load_connections.is_some();
     let enqueue = im_load_spans::PushEnqueueSamples::default();
     let peak_connections = Cell::new(0);
+    let peak_devices = Cell::new(0);
     let pump = async {
         let mut last_snapshot = Instant::now();
         loop {
@@ -992,6 +993,8 @@ async fn run_im_gate(
                 if last_snapshot.elapsed() >= Duration::from_millis(250) {
                     let online = connections.get_connection_count().await;
                     peak_connections.set(peak_connections.get().max(online));
+                    let (devices, _) = protocol.get_stats().await;
+                    peak_devices.set(peak_devices.get().max(devices));
                     last_snapshot = Instant::now();
                 }
             }
@@ -1017,11 +1020,34 @@ async fn run_im_gate(
         String::from_utf8_lossy(&output.stderr)
     );
     let mut receipt: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    if load_gate {
+    if let Some(connections) = load_connections {
         let (count, p95) = enqueue.summary();
         receipt["pushEnqueueSamples"] = serde_json::json!(count);
         receipt["pushEnqueueP95Ms"] = serde_json::json!(p95);
         receipt["peakAuthenticatedConnections"] = serde_json::json!(peak_connections.get());
+        receipt["peakRegisteredDevices"] = serde_json::json!(peak_devices.get());
+        let authenticated = Cell::new(0);
+        let devices = Cell::new(0);
+        tokio::time::timeout(Duration::from_secs(20), async {
+            loop {
+                authenticated.set(connections.get_connection_count().await);
+                devices.set(protocol.get_stats().await.0);
+                if authenticated.get() == 0 && devices.get() == 0 {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+        })
+        .await
+        .unwrap_or_else(|_| {
+            panic!(
+                "IM connections did not drain: {} authenticated connections, {} registered devices",
+                authenticated.get(),
+                devices.get()
+            );
+        });
+        receipt["authenticatedConnectionsAfterDisconnect"] = serde_json::json!(authenticated.get());
+        receipt["registeredDevicesAfterDisconnect"] = serde_json::json!(devices.get());
     }
     receipt
 }
@@ -1725,6 +1751,7 @@ async fn exercise_bound_platform_credentials(
                 assert_eq!(receipt["appId"], app_id);
                 assert_eq!(receipt["authenticatedConnections"], target_connections);
                 assert_eq!(receipt["peakAuthenticatedConnections"], target_connections);
+                assert_eq!(receipt["peakRegisteredDevices"], target_connections);
                 assert_eq!(receipt["sampleCount"], sample_count);
                 assert!(receipt["holdSeconds"].as_f64().unwrap() >= hold_seconds as f64);
                 assert!(receipt["deliveryP95Ms"].as_f64().unwrap() > 0.0);

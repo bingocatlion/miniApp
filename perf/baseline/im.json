@@ -25,14 +25,17 @@
   "receipt": {
     "appId": 2,
     "authenticatedConnections": 10000,
-    "checkedAt": "2026-11-29T12:56:52.030859+00:00",
-    "deliveryP95Ms": 38.803083,
+    "authenticatedConnectionsAfterDisconnect": 0,
+    "checkedAt": "2026-11-29T13:13:48.139985+00:00",
+    "deliveryP95Ms": 37.71558400000001,
     "gate": "im-load",
-    "holdSeconds": 30.004131291,
+    "holdSeconds": 30.006266042,
     "peakAuthenticatedConnections": 10000,
-    "pushEnqueueP95Ms": 0.625458,
+    "peakRegisteredDevices": 10000,
+    "pushEnqueueP95Ms": 0.5435420000000001,
     "pushEnqueueSamples": 100,
-    "rampSeconds": 44.656320833,
+    "rampSeconds": 39.880386917,
+    "registeredDevicesAfterDisconnect": 0,
     "sampleCount": 50
   }
 }

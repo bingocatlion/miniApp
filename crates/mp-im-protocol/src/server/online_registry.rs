@@ -315,21 +315,87 @@ impl OnlineDeviceRegistry {
             &context,
         );
         connection.negotiated_message_envelope_v2 = message_envelope_v2;
-        self.register_connection_context(connection);
+        let mut contexts = self.connection_contexts.write();
+        self.replace_connection_context(&mut contexts, connection);
+        let previous_user = self
+            .device_registry
+            .get_device_context(context.device_id)
+            .and_then(|device| device.user_id);
+        if let Some(user_id) = previous_user.filter(|user| Some(*user) != context.user_id) {
+            self.user_registry
+                .remove_user_device(user_id, context.device_id);
+        }
+        if let Some(user_id) = context.user_id {
+            self.user_registry
+                .add_user_device(user_id, context.device_id);
+        }
         self.device_registry.register_device(context);
     }
 
     /// Registers a connection-level context without replacing other same-device connections.
     pub fn register_connection_context(&self, context: ConnectionContext) {
-        let connection_id = context.connection_id.clone();
-        if let Some(old_context) = self
-            .connection_contexts
-            .write()
-            .insert(connection_id.clone(), context.clone())
-        {
-            self.remove_connection_indexes(&old_context);
+        self.replace_connection_context(&mut self.connection_contexts.write(), context);
+    }
+
+    /// Updates both indexes under the connection write lock, including a Wire2 device ID change.
+    fn replace_connection_context(
+        &self,
+        contexts: &mut HashMap<String, ConnectionContext>,
+        context: ConnectionContext,
+    ) {
+        let previous = contexts.insert(context.connection_id.clone(), context.clone());
+        if let Some(previous) = &previous {
+            self.remove_connection_indexes(previous);
         }
         self.add_connection_indexes(&context);
+        if let Some(previous) = previous {
+            self.refresh_device_context(contexts, &previous);
+        }
+    }
+
+    /// Promotes a surviving connection for the same device or removes the unused device entry.
+    fn refresh_device_context(
+        &self,
+        contexts: &HashMap<String, ConnectionContext>,
+        removed: &ConnectionContext,
+    ) {
+        let Some(mut device) = self.device_registry.get_device_context(removed.device_id) else {
+            return;
+        };
+        if device.connection_id != removed.connection_id {
+            return;
+        }
+        let siblings = self.device_connections.read();
+        let replacement = siblings
+            .get(&removed.device_id)
+            .into_iter()
+            .flatten()
+            .filter_map(|id| contexts.get(id))
+            .max_by(|left, right| {
+                left.connected_at
+                    .cmp(&right.connected_at)
+                    .then_with(|| left.connection_id.cmp(&right.connection_id))
+            });
+        if let Some(connection) = replacement {
+            // A platform authorization belongs to its connection, even when that connection
+            // becomes the device's outbound sink. Keep the existing legacy ownership.
+            device.connection_id.clone_from(&connection.connection_id);
+            device.connection = Arc::clone(&connection.connection);
+            device.connected_at = connection.connected_at;
+            device.last_activity = connection.last_activity;
+            self.device_registry.register_device(device);
+        } else {
+            self.remove_device_context(removed.device_id);
+        }
+    }
+
+    /// Removes the legacy device entry together with its device-level user membership.
+    fn remove_device_context(&self, device_id: i64) -> Option<DeviceContext> {
+        let device = self.device_registry.remove_device(device_id)?;
+        if let Some(user_id) = device.user_id {
+            self.user_registry.remove_user_device(user_id, device_id);
+        }
+        Some(device)
     }
 
     /// Updates the user_id for a device after successful login.
@@ -364,11 +430,19 @@ impl OnlineDeviceRegistry {
     // Public registry API returns Err(()) for "not found"; changing the error type is an API change.
     #[allow(clippy::result_unit_err)]
     pub fn update_user_id(&self, device_id: i64, user_id: i64) -> Result<Option<i64>, ()> {
-        // First, update the DeviceContext with the user_id
+        let mut contexts = self.connection_contexts.write();
+        let previous = self
+            .device_registry
+            .get_device_context(device_id)
+            .ok_or(())?;
         if !self.device_registry.update_user_id(device_id, user_id) {
-            return Err(()); // Device not found
+            return Err(());
         }
-        self.update_connection_user_id_for_device(device_id, user_id);
+        if let Some(previous_user_id) = previous.user_id.filter(|&old| old != user_id) {
+            self.user_registry
+                .remove_user_device(previous_user_id, device_id);
+        }
+        self.update_connection_user_id_for_device(&mut contexts, device_id, user_id);
 
         // Check if we need to enforce max devices limit
         let mut disconnected_device_id = None;
@@ -381,7 +455,7 @@ impl OnlineDeviceRegistry {
                 if let Some(oldest_device_id) = self.find_oldest_device_for_user(user_id) {
                     // Don't disconnect the device we're currently adding
                     if oldest_device_id != device_id {
-                        self.disconnect_device(oldest_device_id);
+                        self.disconnect_device_with_contexts(&mut contexts, oldest_device_id);
                         disconnected_device_id = Some(oldest_device_id);
                     }
                 }
@@ -406,10 +480,15 @@ impl OnlineDeviceRegistry {
     // Public registry API returns Err(()) for "not found"; changing the error type is an API change.
     #[allow(clippy::result_unit_err)]
     pub fn update_app_id(&self, device_id: i64, app_id: i64) -> Result<(), ()> {
+        let mut contexts = self.connection_contexts.write();
         if !self.device_registry.update_app_id(device_id, app_id) {
             return Err(());
         }
-        self.update_connection_app_id_for_device(device_id, app_id);
+        for connection_id in self.connection_ids_for_device(device_id) {
+            if let Some(context) = contexts.get_mut(&connection_id) {
+                context.app_id = (app_id > 0).then_some(app_id);
+            }
+        }
         Ok(())
     }
 
@@ -463,26 +542,30 @@ impl OnlineDeviceRegistry {
     /// // let removed = registry.disconnect_device(device_id);
     /// ```
     pub fn disconnect_device(&self, device_id: i64) -> Option<DeviceContext> {
-        // Get the context before removing to check user_id
-        let context = self.device_registry.get_device_context(device_id)?;
+        self.disconnect_device_with_contexts(&mut self.connection_contexts.write(), device_id)
+    }
 
-        // Remove from user registry if the device has a user_id
-        if let Some(user_id) = context.user_id {
-            self.user_registry.remove_user_device(user_id, device_id);
-        }
-
+    /// Removes all the device's connections while registration and teardown are serialized.
+    fn disconnect_device_with_contexts(
+        &self,
+        contexts: &mut HashMap<String, ConnectionContext>,
+        device_id: i64,
+    ) -> Option<DeviceContext> {
+        let device = self.remove_device_context(device_id)?;
         for connection_id in self.connection_ids_for_device(device_id) {
-            self.unregister_connection(&connection_id);
+            if let Some(context) = contexts.remove(&connection_id) {
+                self.remove_connection_indexes(&context);
+            }
         }
-
-        // Remove from device registry
-        self.device_registry.remove_device(device_id)
+        Some(device)
     }
 
     /// Removes a single connection by id while preserving other same-device connections.
     pub fn unregister_connection(&self, connection_id: &str) -> Option<ConnectionContext> {
-        let removed = self.connection_contexts.write().remove(connection_id)?;
+        let mut contexts = self.connection_contexts.write();
+        let removed = contexts.remove(connection_id)?;
         self.remove_connection_indexes(&removed);
+        self.refresh_device_context(&contexts, &removed);
         Some(removed)
     }
 
@@ -570,44 +653,31 @@ impl OnlineDeviceRegistry {
             return Err(());
         }
 
-        let old_user_id = {
-            let mut contexts = self.connection_contexts.write();
-            let context = contexts.get_mut(connection_id).ok_or(())?;
-            if context.device_id != device_id
-                || (context.session_id != 0 && context.session_id != session_id)
-                || context.user_id.is_some_and(|existing| existing != user_id)
-                || context.app_id.is_some_and(|existing| existing != app_id)
-                || context
-                    .auth_session_id
-                    .as_deref()
-                    .is_some_and(|existing| existing != auth_session_id)
-                || context
-                    .tenant_id
-                    .as_deref()
-                    .is_some_and(|existing| existing != tenant_id)
-            {
-                return Err(());
-            }
-            let old_user_id = context.user_id;
-            context.session_id = session_id;
-            context.user_id = Some(user_id);
-            context.app_id = Some(app_id);
-            context.auth_session_id = Some(auth_session_id);
-            context.tenant_id = Some(tenant_id);
-            context.last_activity = Instant::now();
-            old_user_id
-        };
+        let mut contexts = self.connection_contexts.write();
+        let context = contexts.get_mut(connection_id).ok_or(())?;
+        if context.device_id != device_id
+            || (context.session_id != 0 && context.session_id != session_id)
+            || context.user_id.is_some_and(|existing| existing != user_id)
+            || context.app_id.is_some_and(|existing| existing != app_id)
+            || context
+                .auth_session_id
+                .as_deref()
+                .is_some_and(|existing| existing != auth_session_id)
+            || context
+                .tenant_id
+                .as_deref()
+                .is_some_and(|existing| existing != tenant_id)
+        {
+            return Err(());
+        }
+        let old_user_id = context.user_id.replace(user_id);
+        context.session_id = session_id;
+        context.app_id = Some(app_id);
+        context.auth_session_id = Some(auth_session_id);
+        context.tenant_id = Some(tenant_id);
+        context.last_activity = Instant::now();
 
-        if old_user_id != Some(user_id) {
-            if let Some(old_user_id) = old_user_id {
-                let mut user_connections = self.user_connections.write();
-                if let Some(ids) = user_connections.get_mut(&old_user_id) {
-                    ids.remove(connection_id);
-                    if ids.is_empty() {
-                        user_connections.remove(&old_user_id);
-                    }
-                }
-            }
+        if old_user_id.is_none() {
             self.user_connections
                 .write()
                 .entry(user_id)
@@ -646,17 +716,9 @@ impl OnlineDeviceRegistry {
             })
     }
 
+    /// Returns the user's live connections that accept updates.
     pub fn normal_connections_for_user(&self, user_id: i64) -> Vec<ConnectionContext> {
-        let ids = self
-            .user_connections
-            .read()
-            .get(&user_id)
-            .cloned()
-            .unwrap_or_default();
-        self.connection_contexts_for_ids(ids)
-            .into_iter()
-            .filter(ConnectionContext::accepts_updates)
-            .collect()
+        self.indexed_normal_connections(&self.user_connections, user_id)
     }
 
     /// Returns normal update connections bound to one verified application.
@@ -674,17 +736,9 @@ impl OnlineDeviceRegistry {
             .collect()
     }
 
+    /// Returns the device's live connections that accept updates.
     pub fn normal_connections_for_device(&self, device_id: i64) -> Vec<ConnectionContext> {
-        let ids = self
-            .device_connections
-            .read()
-            .get(&device_id)
-            .cloned()
-            .unwrap_or_default();
-        self.connection_contexts_for_ids(ids)
-            .into_iter()
-            .filter(ConnectionContext::accepts_updates)
-            .collect()
+        self.indexed_normal_connections(&self.device_connections, device_id)
     }
 
     fn connection_ids_for_device(&self, device_id: i64) -> Vec<String> {
@@ -695,10 +749,21 @@ impl OnlineDeviceRegistry {
             .unwrap_or_default()
     }
 
-    fn connection_contexts_for_ids(&self, ids: HashSet<String>) -> Vec<ConnectionContext> {
+    /// Takes a consistent snapshot while preventing connection IDs from changing ownership.
+    fn indexed_normal_connections(
+        &self,
+        index: &RwLock<HashMap<i64, HashSet<String>>>,
+        key: i64,
+    ) -> Vec<ConnectionContext> {
         let contexts = self.connection_contexts.read();
-        ids.into_iter()
-            .filter_map(|connection_id| contexts.get(&connection_id).cloned())
+        let index = index.read();
+        index
+            .get(&key)
+            .into_iter()
+            .flatten()
+            .filter_map(|connection_id| contexts.get(connection_id))
+            .filter(|context| context.accepts_updates())
+            .cloned()
             .collect()
     }
 
@@ -738,20 +803,20 @@ impl OnlineDeviceRegistry {
         }
     }
 
-    fn update_connection_user_id_for_device(&self, device_id: i64, user_id: i64) {
+    /// Updates the connection-level user index while the caller holds the connection write lock.
+    fn update_connection_user_id_for_device(
+        &self,
+        contexts: &mut HashMap<String, ConnectionContext>,
+        device_id: i64,
+        user_id: i64,
+    ) {
         for connection_id in self.connection_ids_for_device(device_id) {
-            let old_user_id = {
-                let mut contexts = self.connection_contexts.write();
-                if let Some(context) = contexts.get_mut(&connection_id) {
-                    let old = context.user_id;
-                    context.user_id = Some(user_id);
-                    old
-                } else {
-                    continue;
-                }
+            let Some(context) = contexts.get_mut(&connection_id) else {
+                continue;
             };
-            if let Some(old_user_id) = old_user_id {
-                let mut user_connections = self.user_connections.write();
+            let old_user_id = context.user_id.replace(user_id);
+            let mut user_connections = self.user_connections.write();
+            if let Some(old_user_id) = old_user_id.filter(|&old| old != user_id) {
                 if let Some(ids) = user_connections.get_mut(&old_user_id) {
                     ids.remove(&connection_id);
                     if ids.is_empty() {
@@ -759,19 +824,10 @@ impl OnlineDeviceRegistry {
                     }
                 }
             }
-            self.user_connections
-                .write()
+            user_connections
                 .entry(user_id)
                 .or_default()
                 .insert(connection_id);
-        }
-    }
-
-    fn update_connection_app_id_for_device(&self, device_id: i64, app_id: i64) {
-        for connection_id in self.connection_ids_for_device(device_id) {
-            if let Some(context) = self.connection_contexts.write().get_mut(&connection_id) {
-                context.app_id = (app_id > 0).then_some(app_id);
-            }
         }
     }
 
@@ -1204,6 +1260,53 @@ mod tests {
         assert_eq!(registry.user_count(), 0);
     }
 
+    /// Replacing the handshake device ID keeps exactly one device for the same socket.
+    #[test]
+    fn should_remove_provisional_device_when_connection_rebinds() {
+        let registry = OnlineDeviceRegistry::default();
+        registry.register_device(create_test_context(42));
+
+        registry.register_device(DeviceContext::new(
+            84,
+            MockConnection::new("conn-42".to_string()),
+        ));
+
+        assert_eq!(registry.device_count(), 1);
+        assert!(!registry.contains_device(42));
+        assert_eq!(
+            registry
+                .get_connection_context("conn-42")
+                .unwrap()
+                .device_id,
+            84
+        );
+    }
+
+    /// The device lookup follows a surviving sibling and is empty when it closes.
+    #[test]
+    fn should_retain_only_live_device_sink_when_sibling_disconnects() {
+        let registry = OnlineDeviceRegistry::default();
+        registry.register_device(create_test_context(42));
+        registry.register_device(DeviceContext::new(
+            42,
+            MockConnection::new("conn-42-file".to_string()),
+        ));
+        registry.update_user_id(42, 700).unwrap();
+        registry.update_app_id(42, 900).unwrap();
+
+        registry.unregister_connection("conn-42-file").unwrap();
+
+        let remaining = registry.get_device_context(42).unwrap();
+        assert_eq!(remaining.connection_id, "conn-42");
+        assert_eq!(remaining.user_id, Some(700));
+        assert_eq!(remaining.app_id, Some(900));
+        assert_eq!(registry.get_user_devices(700), [42]);
+
+        registry.unregister_connection("conn-42").unwrap();
+        assert_eq!(registry.device_count(), 0);
+        assert!(!registry.contains_user(700));
+    }
+
     #[test]
     fn same_device_can_have_normal_and_file_connections() {
         let registry = OnlineDeviceRegistry::new(OnlineRegistryConfig::default());
@@ -1223,7 +1326,7 @@ mod tests {
             ConnectionRole::FileTransferOnly,
             &file_context,
         ));
-        registry.update_connection_user_id_for_device(42, 700);
+        registry.update_user_id(42, 700).unwrap();
 
         let normal_for_user = registry.normal_connections_for_user(700);
         assert_eq!(normal_for_user.len(), 1);
@@ -1265,8 +1368,8 @@ mod tests {
             ConnectionRole::FileTransferOnly,
             &file_context,
         ));
-        registry.update_connection_user_id_for_device(42, 700);
-        registry.update_connection_app_id_for_device(42, 900);
+        registry.update_user_id(42, 700).unwrap();
+        registry.update_app_id(42, 900).unwrap();
 
         let file = registry
             .connection_metadata("conn-42-file")
@@ -1297,7 +1400,7 @@ mod tests {
             ConnectionRole::FileTransferOnly,
             &file_context,
         ));
-        registry.update_connection_user_id_for_device(42, 700);
+        registry.update_user_id(42, 700).unwrap();
 
         let removed = registry.unregister_connection("conn-42-file");
         assert!(removed.is_some());
