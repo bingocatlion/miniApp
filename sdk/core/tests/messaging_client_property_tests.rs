@@ -16,8 +16,12 @@ mod wire2_delivery;
 #[path = "support/wire2_fixture.rs"]
 mod wire2_fixture;
 
+#[path = "../../tests/support/async_property.rs"]
+mod async_property;
+
 #[cfg(test)]
 mod property_tests {
+    use crate::async_property::async_proptest;
     use std::time::Duration;
 
     use im_protocol::client::ClientConfig;
@@ -146,68 +150,60 @@ mod property_tests {
         prop::string::string_regex(r"[a-zA-Z0-9_]{1,50}").unwrap()
     }
 
-    proptest! {
+    async_proptest! {
         #![proptest_config(ProptestConfig::with_cases(20))]
 
         /// Independently authenticated SDKs send PLAIN messages, observe live delivery and read history.
-        #[test]
-        fn property_api_exposure_and_functionality(
+        #[tokio::test]
+        async fn property_api_exposure_and_functionality(
             messages in prop::collection::vec(message_content_strategy(), 2..=5),
             history_limit in 1i32..=6,
         ) {
-            let rt = tokio::runtime::Runtime::new().unwrap();
-            rt.block_on(async {
-                timeout(Duration::from_secs(8), verify_public_messaging_api(&messages, history_limit))
-                    .await
-                    .expect("loopback Wire2 messaging API timed out");
-            });
+            timeout(Duration::from_secs(8), verify_public_messaging_api(&messages, history_limit))
+                .await
+                .expect("loopback Wire2 messaging API timed out");
+            Ok(())
         }
 
         /// Closing and reopening a channel keeps the device identity bound to its host key.
-        #[test]
-        fn property_device_management_api_consistency(
+        #[tokio::test]
+        async fn property_device_management_api_consistency(
             user_id in user_id_strategy(),
             device_key in any::<[u8; 32]>(),
         ) {
-            let rt = tokio::runtime::Runtime::new().unwrap();
-            rt.block_on(async {
-                timeout(Duration::from_secs(5), verify_device_management(user_id, device_key))
-                    .await
-                    .expect("loopback Wire2 device management timed out");
-            });
+            timeout(Duration::from_secs(5), verify_device_management(user_id, device_key))
+                .await
+                .expect("loopback Wire2 device management timed out");
+            Ok(())
         }
 
         /// Credentials control account authentication and renewal on the device's Noise channel.
-        #[test]
-        fn property_authentication_api_integration(
+        #[tokio::test]
+        async fn property_authentication_api_integration(
             user_id in user_id_strategy(),
             device_key in any::<[u8; 32]>(),
             token_suffix in credentials_strategy(),
         ) {
-            let rt = tokio::runtime::Runtime::new().unwrap();
-            rt.block_on(async {
-                timeout(Duration::from_secs(5), verify_authentication(user_id, device_key, &token_suffix))
-                    .await
-                    .expect("loopback Wire2 authentication timed out");
-            });
+            timeout(Duration::from_secs(5), verify_authentication(user_id, device_key, &token_suffix))
+                .await
+                .expect("loopback Wire2 authentication timed out");
+            Ok(())
         }
 
         /// Native transport and authenticated Wire2 each select their configured carrier.
-        #[test]
-        fn property_platform_appropriate_transport_selection(
+        #[tokio::test]
+        async fn property_platform_appropriate_transport_selection(
             device_key in any::<[u8; 32]>(),
             payload in message_content_strategy(),
         ) {
-            let rt = tokio::runtime::Runtime::new().unwrap();
-            rt.block_on(async {
-                timeout(Duration::from_secs(10), async {
-                    verify_native_tcp_selection(payload.as_bytes()).await;
-                    verify_wire2_upgrade_failure(device_key).await;
-                    verify_delivery(&[payload], &[], 0).await;
-                })
-                .await
-                .expect("loopback transport checks timed out");
-            });
+            timeout(Duration::from_secs(10), async {
+                verify_native_tcp_selection(payload.as_bytes()).await;
+                verify_wire2_upgrade_failure(device_key).await;
+                verify_delivery(&[payload], &[], 0).await;
+            })
+            .await
+            .expect("loopback transport checks timed out");
+            Ok(())
         }
     }
 }

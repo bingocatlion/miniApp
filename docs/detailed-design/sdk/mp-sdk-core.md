@@ -308,7 +308,7 @@ pub struct ReadinessVector {
 | 规则 | 实现 |
 |---|---|
 | 每个 `MpSdk` 实例一个 `tokio::runtime::Runtime`（多线程，线程数 `min(4, cores)`，线程名 `mp-sdk-{instance}`） | [参: acp/sdk/bindings-ffi/src/runtime.rs] 的全局 `RUNTIME: Lazy` 改为实例字段；`MpSdkBuilder::runtime` 注入时只持 `Handle` |
-| 绑定层异步到底 | UniFFI `async fn`（Kotlin 协程 / Swift async）；Dart 用 port 回调；wasm 用 Promise；**禁止** `block_on` 出现在 bindings 的导出函数中（CI grep 断言） |
+| 绑定层异步到底 | UniFFI `async fn`（Kotlin 协程 / Swift async）、Dart port 回调、wasm Promise。SDK 的第一方代码由 `node scripts/ci/sdk-static.mjs` 检查，出现 `block_on` 时报告文件、行号并以 1 退出。 |
 | 回调线程 | SDK 在 runtime 线程调用 `ProgressCallback` / 监听器；绑定层负责切到平台主线程（Kotlin `withContext(Main)`、Swift `MainActor`） |
 | 阻塞 IO | 文件读写、sqlite 用 `spawn_blocking`；wasm 下单线程，大文件分块 yield |
 | shutdown | `Runtime::shutdown_timeout(5s)`；未完成的上传任务写回持久队列 |
