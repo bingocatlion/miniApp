@@ -108,18 +108,18 @@ public enum RealBackendDifferenceHarness {
             appId: config.appId
         )
 
-        let backendName = messagingClient.getUpdatesStorageBackendName()
+        let backendName = await messagingClient.getUpdatesStorageBackendName()
         guard backendName == "rusqlite" else {
             throw HarnessError.assertionFailed("expected rusqlite updates storage, got \(backendName)")
         }
 
-        let before = messagingClient.getHoleMetricsSnapshot()
+        let before = await messagingClient.getHoleMetricsSnapshot()
         let messages = try messagingClient.getMessageHistoryWithCursor(
             limit: 20,
             cursor: nil,
             conversationId: String(config.senderUserId)
         )
-        let after = messagingClient.getHoleMetricsSnapshot()
+        let after = await messagingClient.getHoleMetricsSnapshot()
 
         guard after.holeOpenTotal > before.holeOpenTotal else {
             throw HarnessError.assertionFailed(
@@ -198,7 +198,7 @@ public enum RealBackendDifferenceHarness {
             storagePath: config.storageDir
         )
 
-        try runStep("configureProtocolRuntimeWithStorageAndAppId") {
+        try await runStep("configureProtocolRuntimeWithStorageAndAppId") {
             try messagingClient.configureProtocolRuntimeWithStorageAndAppId(
                 userId: String(config.receiverUserId),
                 accessToken: "AUTH_JSON:\(config.receiverAuthJson)",
@@ -208,7 +208,7 @@ public enum RealBackendDifferenceHarness {
                 appId: config.appId
             )
         }
-        try runStep("e2eeInitPrivateRuntime") {
+        try await runStep("e2eeInitPrivateRuntime") {
             try messagingClient.e2eeInitPrivateRuntime(
                 userId: config.receiverUserId,
                 deviceId: "ios-service-smoke-receiver-device",
@@ -217,28 +217,28 @@ public enum RealBackendDifferenceHarness {
                 storageKeyHex: nil
             )
         }
-        try runStep("e2eeAttachPrivateRuntimeToUpdates") {
+        try await runStep("e2eeAttachPrivateRuntimeToUpdates") {
             try messagingClient.e2eeAttachPrivateRuntimeToUpdates()
         }
-        try runStep("e2eeSetChatPeerMapping") {
+        try await runStep("e2eeSetChatPeerMapping") {
             try messagingClient.e2eeSetChatPeerMapping(
                 chatId: config.e2eeChatId,
                 peerUserId: config.senderUserId
             )
         }
 
-        let before = messagingClient.getE2eeMetricsSnapshot()
+        let before = await messagingClient.getE2eeMetricsSnapshot()
         var after = before
         var syncReturnedError = false
         for _ in 0..<5 {
             do {
-                try runStep("triggerUpdatesSyncOnce") {
-                    try messagingClient.triggerUpdatesSyncOnce()
+                try await runStep("triggerUpdatesSyncOnce") {
+                    try await messagingClient.triggerUpdatesSyncOnce()
                 }
             } catch {
                 syncReturnedError = true
             }
-            after = messagingClient.getE2eeMetricsSnapshot()
+            after = await messagingClient.getE2eeMetricsSnapshot()
             if after.e2eeSyncRollbackTotal > before.e2eeSyncRollbackTotal &&
                 after.decryptFailureTotal > before.decryptFailureTotal {
                 break
@@ -467,9 +467,9 @@ public enum RealBackendDifferenceHarness {
         return "AUTH_JSON_PTS_TOTAL_LIMIT:\(limit):\(config.receiverAuthJson)"
     }
 
-    private static func runStep(_ name: String, _ operation: () throws -> Void) throws {
+    private static func runStep(_ name: String, _ operation: () async throws -> Void) async throws {
         do {
-            try operation()
+            try await operation()
         } catch {
             throw HarnessError.assertionFailed("\(name) failed: \(String(reflecting: error))")
         }

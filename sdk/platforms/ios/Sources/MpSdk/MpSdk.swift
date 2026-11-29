@@ -5517,7 +5517,7 @@ public protocol MessagingClientProtocol : AnyObject {
     
     func getDialogUnreadMarksSummary() throws  -> String
     
-    func getE2eeMetricsSnapshot()  -> E2eeMetricsSnapshot
+    func getE2eeMetricsSnapshot() async  -> E2eeMetricsSnapshot
     
     func getEmojiGroupsCount(hash: Int32) throws  -> Int32
     
@@ -5549,15 +5549,15 @@ public protocol MessagingClientProtocol : AnyObject {
     
     func getFeedCompatUsageStats()  -> [String: String]
     
-    func getHoleMetricsSnapshot()  -> HoleMetricsSnapshot
+    func getHoleMetricsSnapshot() async  -> HoleMetricsSnapshot
     
     func getLastActivityTimestamp()  -> UInt64
     
-    func getLocalDialog(peerType: Int32, peerId: Int64) throws  -> SdkDialogSummary?
+    func getLocalDialog(peerType: Int32, peerId: Int64) async throws  -> SdkDialogSummary?
     
-    func getLocalDialogById(dialogId: SdkDialogId) throws  -> SdkDialogSummary?
+    func getLocalDialogById(dialogId: SdkDialogId) async throws  -> SdkDialogSummary?
     
-    func getLocalDialogsPage(folderId: Int32, limit: UInt32, offset: UInt32) throws  -> SdkDialogPage
+    func getLocalDialogsPage(folderId: Int32, limit: UInt32, offset: UInt32) async throws  -> SdkDialogPage
     
     func getMaskStickersCount(hash: Int64) throws  -> Int32
     
@@ -5659,7 +5659,7 @@ public protocol MessagingClientProtocol : AnyObject {
     
     func getUnreadMessages() throws  -> [Message]
     
-    func getUpdatesStorageBackendName()  -> String
+    func getUpdatesStorageBackendName() async  -> String
     
     func getUserPresence(userId: String) throws  -> String
     
@@ -5765,7 +5765,7 @@ public protocol MessagingClientProtocol : AnyObject {
     
     func togglePeerSavedDialogPin(peer: PeerId, pinned: Bool) throws  -> Bool
     
-    func triggerUpdatesSyncOnce() throws 
+    func triggerUpdatesSyncOnce() async throws
     
     func updateChatSettings(chatId: Int64, title: String?, description: String?, mute: Bool?, pinned: Bool?, archived: Bool?) throws  -> Bool
     
@@ -6347,11 +6347,22 @@ open func getDialogUnreadMarksSummary()throws  -> String {
 })
 }
     
-open func getE2eeMetricsSnapshot() -> E2eeMetricsSnapshot {
-    return try!  FfiConverterTypeE2eeMetricsSnapshot.lift(try! rustCall() {
-    uniffi_mp_sdk_ffi_fn_method_messagingclient_get_e2ee_metrics_snapshot(self.uniffiClonePointer(),$0
-    )
-})
+open func getE2eeMetricsSnapshot()async  -> E2eeMetricsSnapshot {
+    return
+        try!  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_messagingclient_get_e2ee_metrics_snapshot(
+                    self.uniffiClonePointer()
+
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterTypeE2eeMetricsSnapshot.lift,
+            errorHandler: nil
+
+        )
 }
     
 open func getEmojiGroupsCount(hash: Int32)throws  -> Int32 {
@@ -6473,11 +6484,22 @@ open func getFeedCompatUsageStats() -> [String: String] {
 })
 }
     
-open func getHoleMetricsSnapshot() -> HoleMetricsSnapshot {
-    return try!  FfiConverterTypeHoleMetricsSnapshot.lift(try! rustCall() {
-    uniffi_mp_sdk_ffi_fn_method_messagingclient_get_hole_metrics_snapshot(self.uniffiClonePointer(),$0
-    )
-})
+open func getHoleMetricsSnapshot()async  -> HoleMetricsSnapshot {
+    return
+        try!  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_messagingclient_get_hole_metrics_snapshot(
+                    self.uniffiClonePointer()
+
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterTypeHoleMetricsSnapshot.lift,
+            errorHandler: nil
+
+        )
 }
     
 open func getLastActivityTimestamp() -> UInt64 {
@@ -6487,31 +6509,55 @@ open func getLastActivityTimestamp() -> UInt64 {
 })
 }
     
-open func getLocalDialog(peerType: Int32, peerId: Int64)throws  -> SdkDialogSummary? {
-    return try  FfiConverterOptionTypeSdkDialogSummary.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_messagingclient_get_local_dialog(self.uniffiClonePointer(),
-        FfiConverterInt32.lower(peerType),
-        FfiConverterInt64.lower(peerId),$0
-    )
-})
+open func getLocalDialog(peerType: Int32, peerId: Int64)async throws  -> SdkDialogSummary? {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_messagingclient_get_local_dialog(
+                    self.uniffiClonePointer(),
+                    FfiConverterInt32.lower(peerType),FfiConverterInt64.lower(peerId)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterOptionTypeSdkDialogSummary.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
-open func getLocalDialogById(dialogId: SdkDialogId)throws  -> SdkDialogSummary? {
-    return try  FfiConverterOptionTypeSdkDialogSummary.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_messagingclient_get_local_dialog_by_id(self.uniffiClonePointer(),
-        FfiConverterTypeSdkDialogId.lower(dialogId),$0
-    )
-})
+open func getLocalDialogById(dialogId: SdkDialogId)async throws  -> SdkDialogSummary? {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_messagingclient_get_local_dialog_by_id(
+                    self.uniffiClonePointer(),
+                    FfiConverterTypeSdkDialogId.lower(dialogId)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterOptionTypeSdkDialogSummary.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
-open func getLocalDialogsPage(folderId: Int32, limit: UInt32, offset: UInt32)throws  -> SdkDialogPage {
-    return try  FfiConverterTypeSdkDialogPage.lift(try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_messagingclient_get_local_dialogs_page(self.uniffiClonePointer(),
-        FfiConverterInt32.lower(folderId),
-        FfiConverterUInt32.lower(limit),
-        FfiConverterUInt32.lower(offset),$0
-    )
-})
+open func getLocalDialogsPage(folderId: Int32, limit: UInt32, offset: UInt32)async throws  -> SdkDialogPage {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_messagingclient_get_local_dialogs_page(
+                    self.uniffiClonePointer(),
+                    FfiConverterInt32.lower(folderId),FfiConverterUInt32.lower(limit),FfiConverterUInt32.lower(offset)
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterTypeSdkDialogPage.lift,
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
 open func getMaskStickersCount(hash: Int64)throws  -> Int32 {
@@ -6946,11 +6992,22 @@ open func getUnreadMessages()throws  -> [Message] {
 })
 }
     
-open func getUpdatesStorageBackendName() -> String {
-    return try!  FfiConverterString.lift(try! rustCall() {
-    uniffi_mp_sdk_ffi_fn_method_messagingclient_get_updates_storage_backend_name(self.uniffiClonePointer(),$0
-    )
-})
+open func getUpdatesStorageBackendName()async  -> String {
+    return
+        try!  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_messagingclient_get_updates_storage_backend_name(
+                    self.uniffiClonePointer()
+
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_rust_buffer,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_rust_buffer,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterString.lift,
+            errorHandler: nil
+
+        )
 }
     
 open func getUserPresence(userId: String)throws  -> String {
@@ -7437,10 +7494,21 @@ open func togglePeerSavedDialogPin(peer: PeerId, pinned: Bool)throws  -> Bool {
 })
 }
     
-open func triggerUpdatesSyncOnce()throws  {try rustCallWithError(FfiConverterTypeSdkError.lift) {
-    uniffi_mp_sdk_ffi_fn_method_messagingclient_trigger_updates_sync_once(self.uniffiClonePointer(),$0
-    )
-}
+open func triggerUpdatesSyncOnce()async throws  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_mp_sdk_ffi_fn_method_messagingclient_trigger_updates_sync_once(
+                    self.uniffiClonePointer()
+
+                )
+            },
+            pollFunc: ffi_mp_sdk_ffi_rust_future_poll_void,
+            completeFunc: ffi_mp_sdk_ffi_rust_future_complete_void,
+            freeFunc: ffi_mp_sdk_ffi_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeSdkError.lift
+        )
 }
     
 open func updateChatSettings(chatId: Int64, title: String?, description: String?, mute: Bool?, pinned: Bool?, archived: Bool?)throws  -> Bool {
@@ -15917,7 +15985,7 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_dialog_unread_marks_summary() != 49863) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_e2ee_metrics_snapshot() != 49663) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_e2ee_metrics_snapshot() != 29958) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_emoji_groups_count() != 28808) {
@@ -15965,19 +16033,19 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_feed_compat_usage_stats() != 8395) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_hole_metrics_snapshot() != 48402) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_hole_metrics_snapshot() != 61714) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_last_activity_timestamp() != 48711) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_local_dialog() != 61795) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_local_dialog() != 50643) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_local_dialog_by_id() != 60707) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_local_dialog_by_id() != 17209) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_local_dialogs_page() != 40903) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_local_dialogs_page() != 675) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_mask_stickers_count() != 51217) {
@@ -16130,7 +16198,7 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_unread_messages() != 10386) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_updates_storage_backend_name() != 3188) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_updates_storage_backend_name() != 33560) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_get_user_presence() != 60095) {
@@ -16289,7 +16357,7 @@ private var initializationResult: InitializationResult = {
     if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_toggle_peer_saved_dialog_pin() != 25273) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_trigger_updates_sync_once() != 62875) {
+    if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_trigger_updates_sync_once() != 18419) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_mp_sdk_ffi_checksum_method_messagingclient_update_chat_settings() != 41062) {

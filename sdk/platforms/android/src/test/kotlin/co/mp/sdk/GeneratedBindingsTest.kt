@@ -40,11 +40,11 @@ class GeneratedBindingsTest {
         val configure:
             (MessagingClient, String, String, String?, StorageBackendType?, String?) -> Unit =
             MessagingClient::`configureProtocolRuntimeWithStorage`
-        val backendName: (MessagingClient) -> String =
+        val backendName: suspend (MessagingClient) -> String =
             MessagingClient::`getUpdatesStorageBackendName`
-        val holeMetrics: (MessagingClient) -> HoleMetricsSnapshot =
+        val holeMetrics: suspend (MessagingClient) -> HoleMetricsSnapshot =
             MessagingClient::`getHoleMetricsSnapshot`
-        val e2eeMetrics: (MessagingClient) -> E2eeMetricsSnapshot =
+        val e2eeMetrics: suspend (MessagingClient) -> E2eeMetricsSnapshot =
             MessagingClient::`getE2eeMetricsSnapshot`
         val zeroMetrics = HoleMetricsSnapshot(
             holeOpenTotal = 0UL,

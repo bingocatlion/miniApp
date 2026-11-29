@@ -1507,27 +1507,30 @@ interface MessagingClient {
         i64? app_id
     );
 
+    [Async]
     string get_updates_storage_backend_name();
+    [Async]
     HoleMetricsSnapshot get_hole_metrics_snapshot();
+    [Async]
     E2eeMetricsSnapshot get_e2ee_metrics_snapshot();
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     SdkDialogPage get_local_dialogs_page(
         i32 folder_id,
         u32 limit,
         u32 offset
     );
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     SdkDialogSummary? get_local_dialog(
         i32 peer_type,
         i64 peer_id
     );
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     SdkDialogSummary? get_local_dialog_by_id(SdkDialogId dialog_id);
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void trigger_updates_sync_once();
 
     [Throws=SdkError]

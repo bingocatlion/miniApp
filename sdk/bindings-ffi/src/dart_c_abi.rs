@@ -1639,7 +1639,12 @@ pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_get_updates_storage_backend
 ) -> *mut c_char {
     messaging_client_arc(client)
         .ok()
-        .and_then(|client| CString::new(client.get_updates_storage_backend_name()).ok())
+        .and_then(|client| {
+            CString::new(futures::executor::block_on(
+                client.get_updates_storage_backend_name(),
+            ))
+            .ok()
+        })
         .map(CString::into_raw)
         .unwrap_or(ptr::null_mut())
 }
@@ -1692,7 +1697,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_get_hole_metrics_snapshot_j
         Ok(value) => value,
         Err(code) => return code,
     };
-    let metrics = client.get_hole_metrics_snapshot();
+    let metrics = futures::executor::block_on(client.get_hole_metrics_snapshot());
     let payload = serde_json::json!({
         "hole_open_total": metrics.hole_open_total,
         "hole_hit_total": metrics.hole_hit_total,
@@ -1714,7 +1719,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_get_e2ee_metrics_snapshot_j
         Ok(value) => value,
         Err(code) => return code,
     };
-    let metrics = client.get_e2ee_metrics_snapshot();
+    let metrics = futures::executor::block_on(client.get_e2ee_metrics_snapshot());
     let payload = serde_json::json!({
         "e2ee_sync_batch_total": metrics.e2ee_sync_batch_total,
         "e2ee_sync_rollback_total": metrics.e2ee_sync_rollback_total,
@@ -1796,7 +1801,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_get_dialogs_page_json(
         Err(code) => return code,
     };
 
-    match client.get_dialogs_page_json(folder_id, limit, offset) {
+    match futures::executor::block_on(client.get_dialogs_page_json(folder_id, limit, offset)) {
         Ok(json) => write_c_string(json, result),
         Err(error) => map_error(error),
     }
@@ -1814,7 +1819,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_get_dialog_json(
         Err(code) => return code,
     };
 
-    match client.get_dialog_json(peer_type, peer_id) {
+    match futures::executor::block_on(client.get_dialog_json(peer_type, peer_id)) {
         Ok(json) => write_c_string(json, result),
         Err(error) => map_error(error),
     }
@@ -1835,7 +1840,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_get_dialog_by_id_json(
         Err(code) => return code,
     };
 
-    match client.get_dialog_by_id_json(dialog_id) {
+    match futures::executor::block_on(client.get_dialog_by_id_json(dialog_id)) {
         Ok(json) => write_c_string(json, result),
         Err(error) => map_error(error),
     }
@@ -1850,7 +1855,7 @@ pub unsafe extern "C" fn mp_sdk_ffi_messaging_client_trigger_updates_sync_once(
         Err(code) => return code,
     };
 
-    match client.trigger_updates_sync_once() {
+    match futures::executor::block_on(client.trigger_updates_sync_once()) {
         Ok(()) => 0,
         Err(error) => map_error(error),
     }

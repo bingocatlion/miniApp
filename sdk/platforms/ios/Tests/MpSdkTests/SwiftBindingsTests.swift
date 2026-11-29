@@ -89,11 +89,11 @@ final class SwiftBindingsTests: XCTestCase {
             MessagingClient.newWithStorageConfig
         let configure: (MessagingClient) -> (String, String, String?, StorageBackendType?, String?) throws -> Void =
             MessagingClient.configureProtocolRuntimeWithStorage
-        let backendName: (MessagingClient) -> () -> String =
+        let backendName: (MessagingClient) -> () async -> String =
             MessagingClient.getUpdatesStorageBackendName
-        let holeMetrics: (MessagingClient) -> () -> HoleMetricsSnapshot =
+        let holeMetrics: (MessagingClient) -> () async -> HoleMetricsSnapshot =
             MessagingClient.getHoleMetricsSnapshot
-        let e2eeMetrics: (MessagingClient) -> () -> E2eeMetricsSnapshot =
+        let e2eeMetrics: (MessagingClient) -> () async -> E2eeMetricsSnapshot =
             MessagingClient.getE2eeMetricsSnapshot
         let zeroMetrics = HoleMetricsSnapshot(
             holeOpenTotal: 0,

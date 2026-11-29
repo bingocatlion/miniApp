@@ -290,9 +290,9 @@ impl MessagingClient {
     }
 
     /// Return the configured updates storage backend for diagnostics and tests.
-    pub fn get_updates_storage_backend_name(&self) -> String {
-        let backend = self.executor().block_on(async { self.updates_storage_backend.read().await.clone() });
-        match backend {
+    pub async fn get_updates_storage_backend_name(&self) -> String {
+        let backend = self.updates_storage_backend.read().await;
+        match &*backend {
             UpdatesStorageBackend::Memory => "memory".to_string(),
             #[cfg(not(target_arch = "wasm32"))]
             UpdatesStorageBackend::Rusqlite { .. } => "rusqlite".to_string(),
@@ -345,134 +345,69 @@ impl MessagingClient {
     }
 
     /// Return SDK hole-aware history metrics for diagnostics and tests.
-    pub fn get_hole_metrics_snapshot(&self) -> HoleMetricsSnapshot {
-        let sdk_api = Arc::clone(&self.sdk_api);
-        self.executor().block_on(async move {
-            sdk_api
-                .read()
-                .await
-                .as_ref()
-                .map(|api| HoleMetricsSnapshot::from(api.hole_metrics_snapshot()))
-                .unwrap_or_default()
-        })
+    pub async fn get_hole_metrics_snapshot(&self) -> HoleMetricsSnapshot {
+        self.sdk_api
+            .read()
+            .await
+            .as_ref()
+            .map(|api| HoleMetricsSnapshot::from(api.hole_metrics_snapshot()))
+            .unwrap_or_default()
     }
 
     /// Return SDK E2EE/QTS sync metrics for diagnostics and tests.
-    pub fn get_e2ee_metrics_snapshot(&self) -> E2eeMetricsSnapshot {
-        let sdk_api = Arc::clone(&self.sdk_api);
-        self.executor().block_on(async move {
-            sdk_api
-                .read()
-                .await
-                .as_ref()
-                .map(|api| E2eeMetricsSnapshot::from(api.e2ee_metrics_snapshot()))
-                .unwrap_or_default()
-        })
+    pub async fn get_e2ee_metrics_snapshot(&self) -> E2eeMetricsSnapshot {
+        self.sdk_api
+            .read()
+            .await
+            .as_ref()
+            .map(|api| E2eeMetricsSnapshot::from(api.e2ee_metrics_snapshot()))
+            .unwrap_or_default()
     }
 
     /// Return a stable local dialog summary page from the configured SDK runtime.
-    pub fn get_local_dialogs_page(
+    pub async fn get_local_dialogs_page(
         &self,
         folder_id: i32,
         limit: u32,
         offset: u32,
     ) -> FfiResult<SdkDialogPage> {
-        let sdk_api = Arc::clone(&self.sdk_api);
-        self.executor().block_on(async move {
-            let api = sdk_api
-                .read()
-                .await
-                .clone()
-                .ok_or(crate::error::SdkError::NotInitialized)?;
-            let page = api
-                .get_dialogs_page(folder_id, limit as usize, offset as usize)
-                .await
-                .map_err(map_channel_session_error)?;
-            SdkDialogPage::try_from(page)
-        })
+        SdkDialogPage::try_from(self.read_dialogs_page(folder_id, limit, offset).await?)
     }
 
     /// Return one local dialog summary by numeric peer coordinates.
-    pub fn get_local_dialog(
+    pub async fn get_local_dialog(
         &self,
         peer_type: i32,
         peer_id: i64,
     ) -> FfiResult<Option<SdkDialogSummary>> {
-        let sdk_api = Arc::clone(&self.sdk_api);
-        self.executor().block_on(async move {
-            let api = sdk_api
-                .read()
-                .await
-                .clone()
-                .ok_or(crate::error::SdkError::NotInitialized)?;
-            api.get_dialog(peer_type, peer_id)
-                .await
-                .map(|dialog| dialog.map(SdkDialogSummary::from))
-                .map_err(map_channel_session_error)
-        })
+        Ok(self.read_dialog(peer_type, peer_id).await?.map(SdkDialogSummary::from))
     }
 
     /// Return one local dialog summary by canonical dialog id.
-    pub fn get_local_dialog_by_id(
+    pub async fn get_local_dialog_by_id(
         &self,
         dialog_id: SdkDialogId,
     ) -> FfiResult<Option<SdkDialogSummary>> {
-        let dialog_id = dialog_id.to_core()?;
-        let sdk_api = Arc::clone(&self.sdk_api);
-        self.executor().block_on(async move {
-            let api = sdk_api
-                .read()
-                .await
-                .clone()
-                .ok_or(crate::error::SdkError::NotInitialized)?;
-            api.get_dialog_by_id(dialog_id)
-                .await
-                .map(|dialog| dialog.map(SdkDialogSummary::from))
-                .map_err(map_channel_session_error)
-        })
+        Ok(self.read_dialog_by_id(dialog_id.to_core()?).await?.map(SdkDialogSummary::from))
     }
 
-    /// Return a stable local dialog summary page from the configured SDK runtime.
-    pub fn get_dialogs_page_json(
+    /// Return the same local dialog page using the Dart JSON encoding.
+    pub async fn get_dialogs_page_json(
         &self,
         folder_id: i32,
         limit: u32,
         offset: u32,
     ) -> FfiResult<String> {
-        let sdk_api = Arc::clone(&self.sdk_api);
-        self.executor().block_on(async move {
-            let api = sdk_api
-                .read()
-                .await
-                .clone()
-                .ok_or(crate::error::SdkError::NotInitialized)?;
-            let page = api
-                .get_dialogs_page(folder_id, limit as usize, offset as usize)
-                .await
-                .map_err(map_channel_session_error)?;
-            dialog_page_to_json(page)
-        })
+        dialog_page_to_json(self.read_dialogs_page(folder_id, limit, offset).await?)
     }
 
-    /// Return one local dialog summary by numeric peer coordinates.
-    pub fn get_dialog_json(&self, peer_type: i32, peer_id: i64) -> FfiResult<String> {
-        let sdk_api = Arc::clone(&self.sdk_api);
-        self.executor().block_on(async move {
-            let api = sdk_api
-                .read()
-                .await
-                .clone()
-                .ok_or(crate::error::SdkError::NotInitialized)?;
-            let dialog = api
-                .get_dialog(peer_type, peer_id)
-                .await
-                .map_err(map_channel_session_error)?;
-            optional_dialog_summary_to_json(dialog)
-        })
+    /// Return one local dialog summary by numeric peer coordinates as JSON.
+    pub async fn get_dialog_json(&self, peer_type: i32, peer_id: i64) -> FfiResult<String> {
+        optional_dialog_summary_to_json(self.read_dialog(peer_type, peer_id).await?)
     }
 
-    /// Return one local dialog summary by canonical dialog id.
-    pub fn get_dialog_by_id_json(&self, dialog_id: String) -> FfiResult<String> {
+    /// Return one local dialog summary by canonical dialog id as JSON.
+    pub async fn get_dialog_by_id_json(&self, dialog_id: String) -> FfiResult<String> {
         let dialog_id = dialog_id
             .trim()
             .parse::<mp_sdk_core::dialog_id::DialogId>()
@@ -480,34 +415,71 @@ impl MessagingClient {
                 crate::error::set_last_error_detail(detail);
                 crate::error::SdkError::InvalidInput
             })?;
-        let sdk_api = Arc::clone(&self.sdk_api);
-        self.executor().block_on(async move {
-            let api = sdk_api
-                .read()
-                .await
-                .clone()
-                .ok_or(crate::error::SdkError::NotInitialized)?;
-            let dialog = api
-                .get_dialog_by_id(dialog_id)
-                .await
-                .map_err(map_channel_session_error)?;
-            optional_dialog_summary_to_json(dialog)
-        })
+        optional_dialog_summary_to_json(self.read_dialog_by_id(dialog_id).await?)
+    }
+
+    /// Snapshots the configured SDK API for an independent update or storage operation.
+    async fn updates_api(&self) -> FfiResult<Arc<mp_sdk_core::sdk_api::SdkApi>> {
+        self.sdk_api
+            .read()
+            .await
+            .clone()
+            .ok_or(crate::error::SdkError::NotInitialized)
+    }
+
+    /// Reads the storage-backed dialog page on the owning SDK instance.
+    async fn read_dialogs_page(
+        &self,
+        folder_id: i32,
+        limit: u32,
+        offset: u32,
+    ) -> FfiResult<mp_sdk_core::sdk_api::SdkDialogPage> {
+        let api = self.updates_api().await?;
+        self.auth_manager
+            .runtime()
+            .run_local(move || async move {
+                api.get_dialogs_page(folder_id, limit as usize, offset as usize).await
+            })
+            .await?
+            .map_err(map_channel_session_error)
+    }
+
+    /// Reads a persisted dialog by peer coordinates.
+    async fn read_dialog(
+        &self,
+        peer_type: i32,
+        peer_id: i64,
+    ) -> FfiResult<Option<mp_sdk_core::sdk_api::SdkDialogSummary>> {
+        let api = self.updates_api().await?;
+        self.auth_manager
+            .runtime()
+            .run_local(move || async move { api.get_dialog(peer_type, peer_id).await })
+            .await?
+            .map_err(map_channel_session_error)
+    }
+
+    /// Reads a persisted dialog after validating its app partition.
+    async fn read_dialog_by_id(
+        &self,
+        dialog_id: mp_sdk_core::dialog_id::DialogId,
+    ) -> FfiResult<Option<mp_sdk_core::sdk_api::SdkDialogSummary>> {
+        let api = self.updates_api().await?;
+        self.auth_manager
+            .runtime()
+            .run_local(move || async move { api.get_dialog_by_id(dialog_id).await })
+            .await?
+            .map_err(map_channel_session_error)
     }
 
     /// Trigger one updates.getDifference cycle through this client's configured SDK runtime.
-    pub fn trigger_updates_sync_once(&self) -> FfiResult<()> {
-        let sdk_api = Arc::clone(&self.sdk_api);
-        self.executor().block_on(async move {
-            let api = sdk_api
-                .read()
-                .await
-                .clone()
-                .ok_or(crate::error::SdkError::NotInitialized)?;
-            api.trigger_updates_sync_once()
-                .await
-                .map_err(map_channel_session_error)
-        })
+    pub async fn trigger_updates_sync_once(&self) -> FfiResult<()> {
+        let api = self.updates_api().await?;
+        tracing::debug!("triggering legacy SDK updates sync");
+        self.auth_manager
+            .runtime()
+            .run_local_to_completion(move || async move { api.trigger_updates_sync_once().await })
+            .await?
+            .map_err(map_channel_session_error)
     }
 
     /// Initialize an in-memory private E2EE runtime for encrypted updates decryption.
@@ -3362,9 +3334,7 @@ mod tests {
         .expect("create messaging client");
         #[cfg(not(target_arch = "wasm32"))]
         assert!(storage_path.is_dir());
-        let backend = tokio::task::spawn_blocking(move || client.get_updates_storage_backend_name())
-            .await
-            .unwrap();
+        let backend = client.get_updates_storage_backend_name().await;
 
         #[cfg(not(target_arch = "wasm32"))]
         assert_eq!(backend, "rusqlite");
@@ -3401,33 +3371,103 @@ mod tests {
         );
     }
 
-    #[test]
-    fn test_messaging_client_hole_metrics_snapshot_defaults_to_zero() {
+    #[tokio::test]
+    async fn test_messaging_client_hole_metrics_snapshot_defaults_to_zero() {
         let auth = Arc::new(
             crate::auth::AuthManager::new("http://127.0.0.1:8081".to_string())
                 .expect("create auth manager"),
         );
-        let client = create_sync_test_client("ws://127.0.0.1:8081".to_string(), auth);
+        let client = MessagingClient::create("ws://127.0.0.1:8081".to_string(), auth)
+            .await
+            .expect("create messaging client");
 
-        let metrics = client.get_hole_metrics_snapshot();
+        let metrics = client.get_hole_metrics_snapshot().await;
         assert_eq!(metrics.hole_open_total, 0);
         assert_eq!(metrics.hole_hit_total, 0);
         assert_eq!(metrics.hole_close_total, 0);
         assert_eq!(metrics.history_fetch_total, 0);
     }
 
-    #[test]
-    fn test_messaging_client_e2ee_metrics_snapshot_defaults_to_zero() {
+    #[tokio::test]
+    async fn test_messaging_client_e2ee_metrics_snapshot_defaults_to_zero() {
         let auth = Arc::new(
             crate::auth::AuthManager::new("http://127.0.0.1:8081".to_string())
                 .expect("create auth manager"),
         );
-        let client = create_sync_test_client("ws://127.0.0.1:8081".to_string(), auth);
+        let client = MessagingClient::create("ws://127.0.0.1:8081".to_string(), auth)
+            .await
+            .expect("create messaging client");
 
-        let metrics = client.get_e2ee_metrics_snapshot();
+        let metrics = client.get_e2ee_metrics_snapshot().await;
         assert_eq!(metrics.e2ee_sync_batch_total, 0);
         assert_eq!(metrics.e2ee_sync_rollback_total, 0);
         assert_eq!(metrics.decrypt_failure_total, 0);
+    }
+
+    /// Native summaries and Dart JSON can read the same persisted app-scoped dialog.
+    #[tokio::test]
+    async fn should_read_legacy_dialogs_on_foreign_executor() {
+        let endpoint = "ws://127.0.0.1:1".to_owned();
+        let auth = Arc::new(AuthManager::new(endpoint.clone()).unwrap());
+        let client = MessagingClient::create(endpoint.clone(), auth).await.unwrap();
+        assert!(matches!(
+            client.trigger_updates_sync_once().await,
+            Err(crate::error::SdkError::NotInitialized)
+        ));
+        assert!(matches!(
+            client.get_local_dialogs_page(0, 20, 0).await,
+            Err(crate::error::SdkError::NotInitialized)
+        ));
+
+        let storage = UpdatesStorageFactory::create(&UpdatesStorageBackend::Memory, 42).unwrap();
+        let mut dialog = mp_sdk_core::updates::LocalDialog::from_proto(
+            &im_protocol::protocol::DialogCtor::default(),
+        );
+        dialog.app_id = 42;
+        dialog.peer_type = 1;
+        dialog.peer_id = 99;
+        dialog.top_message = 500;
+        storage.upsert_dialog(&dialog).await.unwrap();
+        let rpc = Arc::new(TextAuthWsRpcTransport {
+            url: endpoint,
+            auth_json: r#"{"type":"auth"}"#.into(),
+            app_id: 42,
+            pts_total_limit_override: None,
+        });
+        let api = mp_sdk_core::sdk_api::SdkApi::with_updates_runtime(
+            storage,
+            rpc,
+            &UpdatesConfig::default(),
+        );
+        *client.sdk_api.write().await = Some(Arc::new(api.with_app_id(42)));
+
+        let page = client.get_local_dialogs_page(0, 1, 0).await.unwrap();
+        assert_eq!(page.next_offset, Some(1));
+        let summary = &page.dialogs[0];
+        assert_eq!((summary.app_id, summary.peer_id, summary.top_message), (42, 99, 500));
+        assert_eq!(client.get_local_dialog(1, 99).await.unwrap().as_ref(), Some(summary));
+        assert_eq!(
+            client.get_local_dialog_by_id(summary.dialog_id.clone()).await.unwrap().as_ref(),
+            Some(summary)
+        );
+
+        let json_page: JsonValue = serde_json::from_str(
+            &client.get_dialogs_page_json(0, 1, 0).await.unwrap(),
+        ).unwrap();
+        let json_dialog = client.get_dialog_json(1, 99).await.unwrap();
+        assert_eq!(serde_json::from_str::<JsonValue>(&json_dialog).unwrap(), json_page["dialogs"][0]);
+        assert_eq!(
+            client.get_dialog_by_id_json(summary.dialog_id.key.clone()).await.unwrap(),
+            json_dialog
+        );
+        assert_eq!(client.get_dialog_json(1, 100).await.unwrap(), "null");
+        assert!(client.get_local_dialog(1, 100).await.unwrap().is_none());
+        assert!(matches!(
+            client.get_local_dialogs_page(0, 0, 0).await,
+            Err(crate::error::SdkError::InvalidInput)
+        ));
+        assert!(crate::error::last_error_detail().unwrap().contains("limit must be greater than zero"));
+        crate::error::clear_last_error_detail();
     }
 
     fn sample_local_message(

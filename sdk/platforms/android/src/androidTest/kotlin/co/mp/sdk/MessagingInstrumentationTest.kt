@@ -17,9 +17,9 @@ class MessagingInstrumentationTest {
         val scopedHistory:
             (MessagingClient, UInt, String?, String?) -> List<Message> =
             MessagingClient::`getMessageHistoryWithCursor`
-        val holeMetrics: (MessagingClient) -> HoleMetricsSnapshot =
+        val holeMetrics: suspend (MessagingClient) -> HoleMetricsSnapshot =
             MessagingClient::`getHoleMetricsSnapshot`
-        val e2eeMetrics: (MessagingClient) -> E2eeMetricsSnapshot =
+        val e2eeMetrics: suspend (MessagingClient) -> E2eeMetricsSnapshot =
             MessagingClient::`getE2eeMetricsSnapshot`
 
         assertNotNull(messagingClient)
