@@ -9,6 +9,9 @@ use std::io::Read;
 use std::path::Path;
 use zeroize::Zeroizing;
 
+#[cfg(feature = "kms-vault")]
+pub mod vault;
+
 const KEY_BYTES: usize = 32;
 const NONCE_BYTES: usize = 12;
 const TAG_BYTES: usize = 16;
@@ -41,6 +44,8 @@ pub enum KmsEnvelopeError {
     InvalidLocalCertificateKeyFile,
     #[error("configured KMS backend is unavailable in this build")]
     BackendUnavailable,
+    #[error("invalid Vault KMS configuration")]
+    InvalidVaultConfiguration,
     #[error("KMS encryption unavailable")]
     EncryptionUnavailable,
     #[error("KMS envelope authentication failed")]

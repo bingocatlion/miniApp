@@ -14,6 +14,12 @@ spec:
         - name: gateway
           image: mp-im-gateway:staging-placeholder
           args: null
+          envFrom:
+            - configMapRef:
+                name: mp-im-config
+            - secretRef:
+                name: mp-im-push-kms
+                optional: true
           env:
             - name: MP_ROLE
               $patch: delete

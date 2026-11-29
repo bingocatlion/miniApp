@@ -453,7 +453,7 @@ async fn main() -> std::io::Result<()> {
         _ => &cli.env,
     };
     let _kms_envelope = match app_config.kms.open(kms_run_mode) {
-        Ok(provider) => provider.map(Arc::new),
+        Ok(provider) => provider,
         Err(error) => {
             eprintln!("startup failed: {error}");
             std::process::exit(2);
@@ -782,16 +782,13 @@ async fn main() -> std::io::Result<()> {
         };
         #[cfg(feature = "diesel-backend")]
         let push_credentials = postgres_pool.as_ref().map(|pool| {
-            let wrapping = _kms_envelope
-                .clone()
-                .map(|kms| kms as Arc<dyn security::kms::KmsEnvelope>)
-                .zip(
-                    app_config
-                        .kms
-                        .push_credential_wrap_ref
-                        .clone()
-                        .filter(|key_ref| !key_ref.trim().is_empty()),
-                );
+            let wrapping = _kms_envelope.clone().zip(
+                app_config
+                    .kms
+                    .push_credential_wrap_ref
+                    .clone()
+                    .filter(|key_ref| !key_ref.trim().is_empty()),
+            );
             Arc::new(
                 crate::updates::push::credential_source::PostgresCredentialSource::new(
                     pool.clone(),
@@ -1280,9 +1277,7 @@ async fn main() -> std::io::Result<()> {
         let signer = surfaces::manifest::delivery_signer(
             &app_config.dist,
             file_storage.backend(),
-            _kms_envelope
-                .as_deref()
-                .map(|kms| kms as &dyn security::kms::KmsEnvelope),
+            _kms_envelope.as_deref(),
         )
         .await?;
         let runtime = surfaces::manifest::ManifestRuntime::new(
@@ -1338,9 +1333,7 @@ async fn main() -> std::io::Result<()> {
         };
         services::im_credentials::ImCredentialService::configured(
             pool,
-            _kms_envelope
-                .clone()
-                .map(|kms| kms as Arc<dyn security::kms::KmsEnvelope>),
+            _kms_envelope.clone(),
             &app_config.kms,
             kms_run_mode,
             local_server_key,

@@ -1565,3 +1565,10 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 独立 Auth、双 WSS、PG17.12 和 Redis 实测重启接管、跳过已上线设备、终止旧版本任务和保留其他租户及旧格式任务。批次大小为 1，旧任务排在前面，验证范围筛选在限制批次前生效。
 - 独立套件 632 项通过，其中 Redis 并发合同使用真实 Redis 单独运行。兼容外推套件 30 项通过。独立网关生产依赖图排除 `mp-server`。
 - F5 为 44/59。非本地 KMS 装配、独立镜像、预发验收和真机推送继续跟踪。 [回归记录](../bugfix/BugFix-20261130-standalone-im-offline-retry.md)
+
+### 2026-11-30 · Vault Transit 包装及设备证书签名
+
+- 平台和独立网关共用可选 Transit 适配器。平台可封装宿主推送凭据并为租户派生密钥、IM JWT 解封，Auth 按固定版本签发设备证书。独立网关以单独的 Vault 令牌解封宿主推送凭据。
+- 真实 Vault 1.21.4 使用 TLS 与私有 CA。独立 Auth 和双 WSS 配合 PG17.12 与 Redis 通过签名、收发、断线补差和宿主凭据解封。控制台写入与独立读取的实库套件通过 16 项，KMS 内核套件 25 项、配置合同 15 项、部署清单合同 5 项通过。 [部署配置](../detailed-design/ops/deployment.md#vault-transit)
+- 文件 KMS 的独立 Auth 和双网关链路复跑通过。独立套件累计 632 项通过，含单独运行的真实 Redis 合同。生产依赖图排除 `mp-server`。
+- F5 为 44/59。镜像、实际预发及真机推送仍按原门禁验收。 [回归记录](../bugfix/BugFix-20261130-im-vault-transit-kms.md)

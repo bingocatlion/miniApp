@@ -30,6 +30,7 @@ use mp_im::updates::{
     backends::diesel_unified_backend::DieselUpdatesBackend, types::UpdateMessage,
 };
 use mp_infra::cache::{CacheClient, CacheKeyspace};
+use mp_kernel::kms::vault::VaultTransit;
 use mp_kernel::kms::{KmsEnvelope, LocalKmsEnvelope};
 use serde_json::json;
 use std::env;
@@ -124,7 +125,7 @@ fn required(name: &'static str) -> io::Result<String> {
         .ok_or_else(|| invalid(format!("{name} must be configured")))
 }
 
-/// Opens the platform's existing development wrapping provider when explicitly configured.
+/// Opens the same wrapping provider used to write the host's push credentials.
 fn push_wrapping_from_env() -> io::Result<PushWrapping> {
     let Some(reference) = env::var("KMS_PUSH_CREDENTIAL_WRAP_REF")
         .ok()
@@ -132,15 +133,34 @@ fn push_wrapping_from_env() -> io::Result<PushWrapping> {
     else {
         return Ok(None);
     };
-    if env::var("KMS_BACKEND").as_deref() != Ok("local") {
-        tracing::warn!("configured IM push wrapping backend is unavailable");
-        return Ok(None);
-    }
     let mode = env::var("RUN_MODE").unwrap_or_default();
-    let path = required("KMS_LOCAL_KEY_FILE")?;
-    let provider = LocalKmsEnvelope::from_file(&mode, std::path::Path::new(&path))
-        .map_err(|error| invalid(error.to_string()))?;
-    Ok(Some((Arc::new(provider), reference)))
+    let provider: Arc<dyn KmsEnvelope> = match required("KMS_BACKEND")?.as_str() {
+        "local" => Arc::new(
+            LocalKmsEnvelope::from_file(
+                &mode,
+                std::path::Path::new(&required("KMS_LOCAL_KEY_FILE")?),
+            )
+            .map_err(|error| invalid(error.to_string()))?,
+        ),
+        "vault" => {
+            let token = Zeroizing::new(required("KMS_VAULT_TOKEN")?);
+            Arc::new(
+                VaultTransit::new(
+                    &mode,
+                    &required("KMS_VAULT_ADDR")?,
+                    &token,
+                    env::var("KMS_VAULT_MOUNT").ok().as_deref(),
+                    env::var("KMS_VAULT_NAMESPACE").ok().as_deref(),
+                    env::var_os("KMS_VAULT_CA_FILE")
+                        .as_deref()
+                        .map(std::path::Path::new),
+                )
+                .map_err(|error| invalid(error.to_string()))?,
+            )
+        }
+        _ => return Err(invalid("unsupported KMS_BACKEND for IM push wrapping")),
+    };
+    Ok(Some((provider, reference)))
 }
 
 /// Reads the same 32-byte signing secret provisioned to the platform Auth issuer.

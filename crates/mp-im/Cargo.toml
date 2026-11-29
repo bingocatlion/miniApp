@@ -28,6 +28,7 @@ websocket = [
 gateway-bin = [
     "websocket", "postgres", "external-push", "redis-cache", "actix-web/rustls-0_23",
     "dep:mp-migrations", "dep:rustls", "dep:rustls-pemfile", "dep:tracing-subscriber", "dep:zeroize",
+    "mp-kernel/kms-vault",
 ]
 otel = []
 

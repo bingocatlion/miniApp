@@ -1,6 +1,6 @@
 //! End-to-end contract across the deployed Auth and Wire2 executables.
 
-use super::{discover, prepare_tls, wire2_socket, Node, NodeOptions};
+use super::{discover, prepare_tls, wire2_socket, Node, NodeOptions, TransitFixture};
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use diesel::{
     connection::SimpleConnection,
@@ -144,6 +144,17 @@ impl Account {
         assert_eq!(data["endpoint"], endpoint);
         assert_eq!(data["server_static_key"], hex::encode(key.public));
         assert_eq!(data["im_app_id"], APP_ID.to_string());
+        if let Some(key) = &auth.transit_certificate_key {
+            let certificate = mp_kernel::device_certificate::SignedDeviceCertificate::decode(
+                data["device_certificate"].as_str().unwrap(),
+            )
+            .unwrap();
+            key.verify_strict(
+                &certificate.payload.signing_input(),
+                &ed25519_dalek::Signature::from_bytes(&certificate.signature),
+            )
+            .unwrap();
+        }
         serde_json::from_value(data.clone()).unwrap()
     }
 
@@ -174,26 +185,53 @@ struct Credential {
 struct Auth {
     process: Child,
     origin: String,
+    transit_certificate_key: Option<ed25519_dalek::VerifyingKey>,
 }
 
 impl Auth {
-    /// Starts the production Auth role using a restricted login and local wrapping fixture.
+    /// Starts the Auth role using restricted database login and its configured KMS.
     async fn start(
         directory: &Path,
         database: &str,
         secret: &[u8; 32],
         endpoint: &str,
         key: &PinnedServerKey,
+        transit: Option<&TransitFixture>,
     ) -> Self {
-        let wrapping = directory.join("wrap-key");
-        let signer = directory.join("device-cert-key");
-        std::fs::write(&wrapping, [0x19; 32]).unwrap();
-        std::fs::write(&signer, [0x21; 32]).unwrap();
-        let encrypted = LocalKmsEnvelope::from_file("development", &wrapping)
-            .unwrap()
-            .wrap(WRAP_REF, secret)
-            .await
-            .unwrap();
+        let mut command = Command::new(env!("CARGO_BIN_EXE_mp-server"));
+        command.env_clear();
+        let (encrypted, jwt_ref, transit_certificate_key) = if let Some(transit) = transit {
+            let writer = transit.writer();
+            let jwt_ref = "vault:im-jwt";
+            transit.configure(&mut command, &transit.writer_token);
+            command
+                .env("KMS_TENANT_KEY_WRAP_REF", "vault:im-tenant")
+                .env("DEVICE_CERT_SIGNING_KEY_REF", "vault:im-device-cert#1");
+            let public_key = writer
+                .ed25519_public_key("im-device-cert", 1)
+                .await
+                .unwrap();
+            (
+                writer.wrap(jwt_ref, secret).await.unwrap(),
+                jwt_ref,
+                Some(ed25519_dalek::VerifyingKey::from_bytes(&public_key).unwrap()),
+            )
+        } else {
+            let wrapping = directory.join("wrap-key");
+            let signer = directory.join("device-cert-key");
+            std::fs::write(&wrapping, [0x19; 32]).unwrap();
+            std::fs::write(&signer, [0x21; 32]).unwrap();
+            command
+                .env("KMS_BACKEND", "local")
+                .env("KMS_LOCAL_KEY_FILE", &wrapping)
+                .env("KMS_TENANT_KEY_WRAP_REF", "fixture-tenant-wrap")
+                .env(
+                    "DEVICE_CERT_SIGNING_KEY_REF",
+                    format!("local:{}", signer.display()),
+                );
+            let kms = LocalKmsEnvelope::from_file("development", &wrapping).unwrap();
+            (kms.wrap(WRAP_REF, secret).await.unwrap(), WRAP_REF, None)
+        };
         let crate_root = Path::new(env!("CARGO_MANIFEST_DIR"));
         std::fs::create_dir(directory.join("locales")).unwrap();
         for name in ["zh-CN.toml", "en-US.toml", "ja-JP.toml"] {
@@ -208,23 +246,15 @@ impl Auth {
             .local_addr()
             .unwrap()
             .port();
-        let process = Command::new(env!("CARGO_BIN_EXE_mp-server"))
+        let process = command
             .current_dir(directory)
-            .env_clear()
             .env("RUN_MODE", "development")
             .env("MP_ROLE", "auth")
             .env("DATABASE_URL", database)
             .env("RUST_LOG", "warn")
             .env("LOG_FILE_ENABLED", "false")
             .env("CASBIN_MODEL_PATH", crate_root.join("casbin/model.conf"))
-            .env("KMS_BACKEND", "local")
-            .env("KMS_LOCAL_KEY_FILE", wrapping)
-            .env("KMS_TENANT_KEY_WRAP_REF", "fixture-tenant-wrap")
-            .env(
-                "DEVICE_CERT_SIGNING_KEY_REF",
-                format!("local:{}", signer.display()),
-            )
-            .env("IM_JWT_WRAP_KEY_REF", WRAP_REF)
+            .env("IM_JWT_WRAP_KEY_REF", jwt_ref)
             .env("JWT_SECRET_IM", STANDARD.encode(encrypted))
             .env("IM_WIRE2_ENDPOINT", endpoint)
             .env("IM_WIRE2_SERVER_PUBLIC_KEY", hex::encode(key.public))
@@ -237,6 +267,7 @@ impl Auth {
         Self {
             process,
             origin: format!("http://127.0.0.1:{port}"),
+            transit_certificate_key,
         }
     }
 
@@ -615,6 +646,7 @@ fn position(update: &UkUpdate) -> (i64, String) {
 #[actix_web::test]
 #[ignore = "requires a built MP_TEST_STANDALONE_GATEWAY_BIN and isolated PostgreSQL and Redis"]
 async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() {
+    let transit = TransitFixture::from_env();
     let binary = std::env::var_os("MP_TEST_STANDALONE_GATEWAY_BIN").expect("build the gateway");
     let redis = std::env::var("MP_TEST_REDIS_URL").expect("isolated Redis");
     let database = super::super::pg_test_db::fresh_database_url_with_runner("im_process_delivery");
@@ -623,6 +655,11 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
     let im_login = Login::create_im(&database, &mut db);
     let tenant = Uuid::now_v7();
     let host = Uuid::now_v7();
+    let auth_policy = if transit.is_some() {
+        "{}"
+    } else {
+        r#"{"disabled_scopes":["p2p"]}"#
+    };
     db.batch_execute(&format!(
         "INSERT INTO public.tenants(id,name,domain) VALUES ('{tenant}','Standalone E2E','standalone.example');
          INSERT INTO mp_identity.host_app(id,tenant_id,host_ref,name,platforms)
@@ -630,8 +667,20 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
          INSERT INTO ab_im.tenant_app_id_mappings (tenant_id, app_id, ab_app_id, environment)
          VALUES ('{tenant}', {APP_ID}, '{host}', 'production');
          INSERT INTO mp_saas.tenant_settings (tenant_id, auth_policy)
-         VALUES ('{tenant}', '{{\"disabled_scopes\":[\"p2p\"]}}');"
+         VALUES ('{tenant}', '{auth_policy}');"
     )).unwrap();
+    if let Some(transit) = &transit {
+        // An invalid provider document proves decryption without an outbound vendor request.
+        let ciphertext = transit.writer().wrap("vault:im-push", b"{}").await.unwrap();
+        diesel::sql_query(
+            "INSERT INTO mp_identity.push_credential (host_app_id, provider, credential_enc)
+             VALUES ($1, 'fcm', $2)",
+        )
+        .bind::<diesel::sql_types::Uuid, _>(host)
+        .bind::<diesel::sql_types::Binary, _>(ciphertext)
+        .execute(&mut db)
+        .unwrap();
+    }
     let scope = DeviceScope {
         tenant_id: tenant,
         host_app_id: host,
@@ -687,6 +736,7 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
             NodeOptions {
                 vault: (seed == 0x83).then_some(vault_origin.as_str()),
                 retry_enabled,
+                transit: transit.as_ref(),
             },
         )
     };
@@ -699,7 +749,15 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
     assert_ne!(left_key.key_id, right_key.key_id);
     let left_url = format!("wss://{}/ws/integrated", left.address);
     let right_url = format!("wss://{}/ws/integrated", right.address);
-    let mut auth = Auth::start(directory.path(), &login.url, &secret, &left_url, &left_key).await;
+    let mut auth = Auth::start(
+        directory.path(),
+        &login.url,
+        &secret,
+        &left_url,
+        &left_key,
+        transit.as_ref(),
+    )
+    .await;
     auth.wait_live(&https).await;
     let sending = sender.issue(&https, &auth, &left_url, &left_key).await;
     let receiving = receiver.issue(&https, &auth, &left_url, &left_key).await;
@@ -1065,7 +1123,16 @@ async fn should_deliver_and_catch_up_with_separate_auth_and_gateway_processes() 
         attempt.next_retry_at_or_status,
         "terminal:provider_unavailable"
     );
-    assert_eq!(attempt.provider_error, "host push provider unconfigured");
+    if transit.is_some() {
+        assert!(
+            attempt.provider_error.contains("credential format"),
+            "{}",
+            attempt.provider_error
+        );
+        println!("STANDALONE_VAULT_TRANSIT_PASS tls=1 device_cert=1 scoped_push_decryption=1");
+    } else {
+        assert_eq!(attempt.provider_error, "host push provider unconfigured");
+    }
 
     let (_, mut resumed_socket) = wss.ws(left_url.as_str()).connect().await.unwrap();
     let (status, resumed, resume_wire) = wire2_socket::open_wire_with_state(

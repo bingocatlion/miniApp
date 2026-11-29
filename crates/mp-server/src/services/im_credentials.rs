@@ -155,16 +155,14 @@ impl ImCredentialService {
             .filter(|value| !value.trim().is_empty())
             .ok_or_else(|| config_error("IM credentials require KMS_TENANT_KEY_WRAP_REF"))?;
         let certificate_signer = config
-            .open_device_certificate_key(run_mode)
+            .open_configured_device_certificate_key(run_mode)
+            .await
             .map_err(|_| config_error("IM device certificate signing key unavailable"))?
             .ok_or_else(|| config_error("IM credentials require DEVICE_CERT_SIGNING_KEY_REF"))?;
         let clock: Arc<dyn Clock> = Arc::new(SystemClock);
         let tenant_keys = TenantKeyService::new(pool.clone(), kms, tenant_ref);
-        let certificates = DeviceCertificateService::new(
-            pool.clone(),
-            Arc::new(certificate_signer),
-            clock.clone(),
-        );
+        let certificates =
+            DeviceCertificateService::new(pool.clone(), certificate_signer, clock.clone());
         Ok(Some(Self::new(
             pool,
             tenant_keys,

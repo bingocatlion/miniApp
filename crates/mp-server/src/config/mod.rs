@@ -9,9 +9,10 @@ use mp_observability::types::Secret;
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
-use crate::security::kms::{KmsEnvelopeError, LocalKmsEnvelope};
+use crate::security::kms::{KmsEnvelope, KmsEnvelopeError, LocalKmsEnvelope};
+use mp_kernel::kms::vault::VaultTransit;
 
 /// 全局配置实例
 static CONFIG: OnceLock<AppConfig> = OnceLock::new();
@@ -106,6 +107,11 @@ pub const ENV_ALIASES: &[(&str, &str)] = &[
     ("MP_INSTANCE_COUNT", "runtime.instance_count"),
     ("KMS_BACKEND", "kms.backend"),
     ("KMS_LOCAL_KEY_FILE", "kms.local_key_file"),
+    ("KMS_VAULT_ADDR", "kms.vault_addr"),
+    ("KMS_VAULT_TOKEN", "kms.vault_token"),
+    ("KMS_VAULT_MOUNT", "kms.vault_mount"),
+    ("KMS_VAULT_NAMESPACE", "kms.vault_namespace"),
+    ("KMS_VAULT_CA_FILE", "kms.vault_ca_file"),
     (
         "DEVICE_CERT_SIGNING_KEY_REF",
         "kms.device_cert_signing_key_ref",
@@ -259,6 +265,12 @@ pub struct KmsConfig {
     pub backend: Option<String>,
     /// A binary 32-byte key file for the development backend.
     pub local_key_file: Option<PathBuf>,
+    /// Vault origin, authentication, mount and optional TLS trust root.
+    pub vault_addr: Option<String>,
+    pub vault_token: Option<Secret<String>>,
+    pub vault_mount: Option<String>,
+    pub vault_namespace: Option<String>,
+    pub vault_ca_file: Option<PathBuf>,
     /// KMS reference used to open host HMAC key envelopes.
     pub host_key_wrap_ref: Option<String>,
     /// KMS reference used to protect stable tenant derivation keys.
@@ -278,6 +290,26 @@ pub struct OauthConfig {
 }
 
 impl KmsConfig {
+    /// Opens the shared wrapping and signing transport for an explicitly selected Vault backend.
+    fn open_vault(&self, run_mode: &str) -> Result<VaultTransit, KmsEnvelopeError> {
+        let address = self
+            .vault_addr
+            .as_deref()
+            .ok_or(KmsEnvelopeError::InvalidVaultConfiguration)?;
+        let token = self
+            .vault_token
+            .as_ref()
+            .ok_or(KmsEnvelopeError::InvalidVaultConfiguration)?;
+        VaultTransit::new(
+            run_mode,
+            address,
+            token.expose(),
+            self.vault_mount.as_deref(),
+            self.vault_namespace.as_deref(),
+            self.vault_ca_file.as_deref(),
+        )
+    }
+
     /// Opens an explicitly configured certificate key for local verification and issue.
     #[cfg(feature = "diesel-backend")]
     pub fn open_device_certificate_key(
@@ -299,8 +331,31 @@ impl KmsConfig {
             .map(Some)
     }
 
+    /// Opens the configured device certificate signer before the Auth listener starts.
+    #[cfg(feature = "diesel-backend")]
+    pub async fn open_configured_device_certificate_key(
+        &self,
+        run_mode: &str,
+    ) -> Result<Option<Arc<dyn crate::security::kms::DeviceCertificateSigningKey>>, KmsEnvelopeError>
+    {
+        if self.backend.as_deref() == Some("vault") {
+            let Some(reference) = self.device_cert_signing_key_ref.as_deref() else {
+                return Ok(None);
+            };
+            let signer = crate::security::kms::VaultDeviceCertificateSigningKey::open(
+                self.open_vault(run_mode)?,
+                reference,
+            )
+            .await?;
+            return Ok(Some(Arc::new(signer)));
+        }
+        Ok(self
+            .open_device_certificate_key(run_mode)?
+            .map(|key| Arc::new(key) as Arc<dyn crate::security::kms::DeviceCertificateSigningKey>))
+    }
+
     /// Loads a selected KMS and rejects unsupported configurations at startup.
-    pub fn open(&self, run_mode: &str) -> Result<Option<LocalKmsEnvelope>, KmsEnvelopeError> {
+    pub fn open(&self, run_mode: &str) -> Result<Option<Arc<dyn KmsEnvelope>>, KmsEnvelopeError> {
         match self.backend.as_deref() {
             None => Ok(None),
             Some("local") if run_mode != "development" => Err(KmsEnvelopeError::LocalForbidden),
@@ -309,8 +364,9 @@ impl KmsConfig {
                     .local_key_file
                     .as_deref()
                     .ok_or(KmsEnvelopeError::InvalidLocalKeyFile)?;
-                LocalKmsEnvelope::from_file(run_mode, path).map(Some)
+                Ok(Some(Arc::new(LocalKmsEnvelope::from_file(run_mode, path)?)))
             }
+            Some("vault") => Ok(Some(Arc::new(self.open_vault(run_mode)?))),
             Some(_) => Err(KmsEnvelopeError::BackendUnavailable),
         }
     }

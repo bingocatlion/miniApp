@@ -22,6 +22,51 @@ struct Node {
 struct NodeOptions<'a> {
     vault: Option<&'a str>,
     retry_enabled: bool,
+    transit: Option<&'a TransitFixture>,
+}
+
+struct TransitFixture {
+    address: String,
+    ca_file: std::path::PathBuf,
+    writer_token: String,
+    reader_token: String,
+}
+
+impl TransitFixture {
+    /// Enables the real TLS Transit contract when the local fixture is provisioned.
+    fn from_env() -> Option<Self> {
+        let address = std::env::var("MP_TEST_VAULT_TRANSIT_ADDR").ok()?;
+        Some(Self {
+            address,
+            ca_file: std::env::var_os("MP_TEST_VAULT_TRANSIT_CA_FILE")
+                .unwrap()
+                .into(),
+            writer_token: std::env::var("MP_TEST_VAULT_TRANSIT_WRITER").unwrap(),
+            reader_token: std::env::var("MP_TEST_VAULT_TRANSIT_READER").unwrap(),
+        })
+    }
+
+    /// Configures only the token assigned to this child process.
+    fn configure(&self, command: &mut Command, token: &str) {
+        command
+            .env("KMS_BACKEND", "vault")
+            .env("KMS_VAULT_ADDR", &self.address)
+            .env("KMS_VAULT_CA_FILE", &self.ca_file)
+            .env("KMS_VAULT_TOKEN", token);
+    }
+
+    /// Uses the writer policy to prepare durable test credentials.
+    fn writer(&self) -> mp_kernel::kms::vault::VaultTransit {
+        mp_kernel::kms::vault::VaultTransit::new(
+            "staging",
+            &self.address,
+            &self.writer_token,
+            None,
+            None,
+            Some(&self.ca_file),
+        )
+        .unwrap()
+    }
 }
 
 impl Node {
@@ -75,6 +120,10 @@ impl Node {
                 .env("DEVICE_TOKEN_KEY_PROVIDER", "vault")
                 .env("DEVICE_TOKEN_VAULT_ADDR", vault)
                 .env("DEVICE_TOKEN_VAULT_TOKEN", "fixture-vault-token");
+        }
+        if let Some(transit) = options.transit {
+            transit.configure(&mut command, &transit.reader_token);
+            command.env("KMS_PUSH_CREDENTIAL_WRAP_REF", "vault:im-push");
         }
         let process = command
             .stderr(Stdio::inherit())

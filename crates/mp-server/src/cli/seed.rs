@@ -126,9 +126,9 @@ pub(super) async fn execute(
     } = command;
     let mode = seed_mode(cli_mode, std::env::var_os("RUN_MODE").as_deref())?;
     let config = &get_config().kms;
-    let kms = Arc::new(config.open(mode)?.ok_or(SeedError::Setup(
+    let kms = config.open(mode)?.ok_or(SeedError::Setup(
         "KMS_BACKEND is required for seed sample-app",
-    ))?);
+    ))?;
     let tenant_key_ref = config
         .tenant_key_wrap_ref
         .as_deref()

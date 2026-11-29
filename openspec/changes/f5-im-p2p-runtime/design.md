@@ -35,6 +35,8 @@
 
 独立 IM 网关是由 `mp-im` 运行时组成的可执行产物和镜像。生产依赖图排除 `mp-server`，平台服务通过适配器提供 JWT 授权、租户与应用映射、证书和推送凭据。首个版本继续使用当前 PostgreSQL IM 迁移、Redis 集群和 Auth 签发接口。网关保持 8081、WSS 与现有就绪检查，`MP_ROLE=im` 在迁移期间继续可用。
 
+预发可通过 `KMS_BACKEND=vault` 使用 Vault Transit。平台写入的宿主推送凭据和独立网关读取的凭据使用同一个 `vault:<key>` 引用，Vault 密钥及版本由 Vault 保存。KMS 验证绑定引用的附加认证数据，使用 HTTPS 并禁止重定向。独立网关只需该推送密钥的解密权限，设备令牌 KV 密钥与 Transit 权限分别配置。Auth 设备证书签名以 `vault:<key>#<version>` 固定 Ed25519 公钥版本，启动时读取公钥，每次签发请求同一版本。 [Vault Transit 接口](https://developer.hashicorp.com/vault/api-docs/secret/transit)
+
 现有 `proto/api.proto`、`proto/types.proto`、`proto/base.proto` 和 `proto/message_envelope.proto` 属于 `im.protocol`。`base.proto` 包含历史 IM 消息框架，Wire2 通用帧、握手、认证和流式响应规则由 `src/wire2` 提供。
 
 首个小程序 Wire2 业务方法加入时，在 `proto/miniapp/v1/` 增加 `api.proto` 和 `types.proto`，采用 `mp.miniapp.v1` package。生成独立 Rust 模块和描述符。两个业务包分别拥有请求、响应与实体；同一 Wire2 网关分发的 ID 在现有方法清单内保持唯一。旧 IM 路径、全限定名、方法号与字段编号保持兼容。

@@ -235,12 +235,13 @@ python3 scripts/test/im-staging-manifest-test.py
 | Secret `mp-im-runtime` | `DATABASE_URL` 以 `ab_im_app` 访问已迁移数据库且使用 `search_path=ab_im,public`。默认端点 outbox 派发的登录需具备事务内切换到 `ab_im_worker` 的权限。该 Secret 还提供 `REDIS_URL` 和 `MP_WIRE2_SERVER_STATIC_KEYS` |
 | Secret `mp-im-gateway-signing` | `im-jwt.key` 的内容为 Auth 签发服务使用的同一份 32 字节原始签名密钥。文件由 Secret 投影至 `/run/secrets/mp-im/im-jwt.key`，权限为 `0440` |
 | 可选 Secret `mp-im-device-token-vault` | 设置 `DEVICE_TOKEN_KEY_PROVIDER=vault`、`DEVICE_TOKEN_VAULT_ADDR` 和 `DEVICE_TOKEN_VAULT_TOKEN` 启用设备令牌登记。若使用自定义 KV 挂载、路径或命名空间，可另设 `DEVICE_TOKEN_VAULT_MOUNT`、`DEVICE_TOKEN_VAULT_PATH` 和 `VAULT_NAMESPACE` |
+| 可选 Secret `mp-im-push-kms` | 提供 `KMS_BACKEND=vault`、`KMS_VAULT_ADDR`、`KMS_VAULT_TOKEN` 和 `KMS_PUSH_CREDENTIAL_WRAP_REF`。网关令牌只需该 Transit 密钥的解密权限 |
 | ConfigMap `mp-im-wire-keyset` | `keyset.json` 为覆盖活动 Noise 公钥的离线签名文档，挂载至 `/etc/mp-im/wire2/keyset.json` |
 | ConfigMap `mp-im-config` | `MP_WIRE2_ENVELOPE_V2_HOSTS` 与数据库中的宿主映射一致。若显式设置 `REDIS_KEY_PREFIX`，须与 Auth 撤销 worker 使用同一命名空间 |
 
 预发和生产使用 HTTPS Vault 地址。默认密钥文档位于 KV v2 的 `secret/data/mp/device-token-envelope`。为网关凭据授予该路径的读取权限。密钥不可用时，登记返回 503 并保留已有绑定。显式解绑与退出清理仍可使用。
 
-宿主供应商凭据与设备令牌分别解密。开发环境可在独立进程配置 `KMS_BACKEND=local`、`KMS_LOCAL_KEY_FILE` 和 `KMS_PUSH_CREDENTIAL_WRAP_REF`。Auth 或控制台的凭据写入端须使用同一包装密钥和引用。预发和生产仍需注入已接入的非本地 `KmsEnvelope`。宿主凭据不可用时，独立派发器记录供应商不可用结果。
+宿主供应商凭据与设备令牌分别解密。控制台和网关使用同一个 `KMS_PUSH_CREDENTIAL_WRAP_REF` 指向 Transit 包装密钥。已配置包装引用的网关在配置无效时退出。宿主凭据不可用时，独立派发器记录供应商不可用结果。开发环境亦可使用文件后端。 [Vault Transit 配置](#vault-transit)
 
 独立网关使用 PostgreSQL 的租约处理设备端点 outbox 和规范私聊推送重试。数据库连接在日常请求中以 `ab_im_app` 执行，在领取和确认事件的事务内切换身份。以下示例使用 `im_service_login` 代表实际网关登录。
 
@@ -459,7 +460,25 @@ CDN：源站 `mp-packages`；签名算法以 `services/mp-dist.md` §6 为准：
 
 密钥：引导凭据（`DATABASE_URL`、`REDIS_URL`、S3、`JWT_SECRET_*`、`CRON_AUTH_TOKEN`、日志 HMAC key）由 external-secrets 同步为 K8s Secret 挂环境变量；业务密钥（`OAUTH_SIGNING_KEY_REF`、`CDN_SIGN_KEY_REF`、`tenant_key`、TOTP DEK）只存 KMS 引用，进程运行时经 `SecretPort` 解封；镜像与 values 文件中禁止明文（CI gitleaks）。启动时校验所有必填键，缺失即退出（fail-fast）。
 
-本地开发可用 `KMS_BACKEND=local` 和 `KMS_LOCAL_KEY_FILE=/secure/path/development-kms.key` 启用文件 KMS。密钥是恰好 32 字节的原始二进制文件，可用 `umask 077` 和 `openssl rand -out development-kms.key 32` 在仓库外的私有目录生成。保留同一文件以便重启后解开已有密文。配置也接受 `[kms]` 下的 `backend` 与 `local_key_file`，以及优先级更高的 `APP__KMS__BACKEND` 与 `APP__KMS__LOCAL_KEY_FILE`。显式设置的 `RUN_MODE` 和 `--env` 均须为 `development`，否则服务在读取密钥文件和连接依赖前退出。当前构建实现了 `local`，选择尚未接入的后端会导致启动失败。
+本地开发可用 `KMS_BACKEND=local` 和 `KMS_LOCAL_KEY_FILE=/secure/path/development-kms.key` 启用文件 KMS。密钥是恰好 32 字节的原始二进制文件，可用 `umask 077` 和 `openssl rand -out development-kms.key 32` 在仓库外的私有目录生成。保留同一文件以便重启后解开已有密文。配置也接受 `[kms]` 下的 `backend` 与 `local_key_file`，以及优先级更高的 `APP__KMS__BACKEND` 与 `APP__KMS__LOCAL_KEY_FILE`。显式设置的 `RUN_MODE` 和 `--env` 均须为 `development`，否则服务在读取密钥文件和连接依赖前退出。
+
+#### Vault Transit
+
+预发和生产可选择 `KMS_BACKEND=vault`。下面是使用独立密钥的配置示例，`KMS_VAULT_TOKEN` 由部署 Secret 注入。
+
+```dotenv
+KMS_BACKEND=vault
+KMS_VAULT_ADDR=https://vault.example.internal
+KMS_PUSH_CREDENTIAL_WRAP_REF=vault:im-push
+KMS_TENANT_KEY_WRAP_REF=vault:im-tenant
+IM_JWT_WRAP_KEY_REF=vault:im-jwt
+DEVICE_CERT_SIGNING_KEY_REF=vault:im-device-cert#1
+```
+
+- 加密密钥预创建为 `aes256-gcm96`，签名密钥为 `ed25519`。控制台令牌需要 `transit/encrypt/im-push` 的 `update` 权限。独立 IM 网关令牌只需要 `transit/decrypt/im-push` 的 `update` 权限。
+- Auth 令牌需要解封 IM JWT、加解封租户派生密钥所对应的权限，以及 `transit/keys/im-device-cert` 的 `read` 和 `transit/sign/im-device-cert` 的 `update` 权限。JWT 签发方和独立网关以现有方式分别取得同一份 HS256 密钥。
+- 默认挂载为 `transit`。可用 `KMS_VAULT_MOUNT` 和 `KMS_VAULT_NAMESPACE` 指定挂载及企业命名空间。使用私有 CA 时，将 PEM 文件挂载到进程可读路径并设置 `KMS_VAULT_CA_FILE`。发布模式要求 HTTPS。
+- Vault 保留密文的密钥版本。已有文件 KMS 密文切换到 Vault 前，需要通过原密钥解封，再通过 Vault 重封装。证书签名固定具体 Ed25519 版本，变更版本时同步更新证书验证方的信任配置。 [Vault Transit 接口](https://developer.hashicorp.com/vault/api-docs/secret/transit)
 
 设备注册使用 `KMS_HOST_KEY_WRAP_REF` 解封宿主签名密钥，并用 `KMS_TENANT_KEY_WRAP_REF` 封装租户派生密钥。开发环境可分别用 `local:host-signing` 和 `local:tenant-derivation`，宿主签发方须用同一个宿主引用。两个字段也支持 `[kms]` 及 `APP__KMS__` 配置层。引用和相应密钥须保留，供服务重启后解封。
 

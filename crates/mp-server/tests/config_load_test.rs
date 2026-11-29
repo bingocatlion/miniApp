@@ -6,7 +6,6 @@ use std::fs;
 use mp_server::{
     config::{adapters, AppConfig, StorageModeConfig},
     roles::RoleSet,
-    security::kms::KmsEnvelope,
     storage::{CdnSignError, CdnSigner, ObjectKey},
 };
 
@@ -17,6 +16,30 @@ fn load(dir: &std::path::Path, pairs: &[(&str, &str)]) -> AppConfig {
         .map(|(key, value)| (key.to_string(), value.to_string()))
         .collect();
     AppConfig::load_from(dir, &env).unwrap()
+}
+
+/// A release process can select a remote Vault provider without reading a local key file.
+#[test]
+fn should_open_vault_kms_in_staging() {
+    let directory = tempfile::tempdir().unwrap();
+    let config = load(
+        directory.path(),
+        &[
+            ("RUN_MODE", "staging"),
+            ("KMS_BACKEND", "vault"),
+            ("KMS_VAULT_ADDR", "https://vault.example.invalid"),
+            ("KMS_VAULT_TOKEN", "fixture-vault-token"),
+            ("KMS_LOCAL_KEY_FILE", "/nonexistent/local.key"),
+        ],
+    );
+
+    let result = config.kms.open("staging");
+
+    assert!(
+        matches!(result, Ok(Some(_))),
+        "Vault KMS unavailable: {:?}",
+        result.err()
+    );
 }
 
 /// The configured CDN reference binds both startup configuration and KMS decryption.
@@ -58,7 +81,7 @@ async fn should_open_cdn_key_using_the_configured_kms_reference() {
     let key_ref = config.dist.cdn_sign_key_ref.as_deref().unwrap();
 
     // when
-    let signer = CdnSigner::from_kms(base, &kms, key_ref, &envelope)
+    let signer = CdnSigner::from_kms(base, kms.as_ref(), key_ref, &envelope)
         .await
         .unwrap();
 
@@ -76,7 +99,7 @@ async fn should_open_cdn_key_using_the_configured_kms_reference() {
     assert!(matches!(
         CdnSigner::from_kms(
             base,
-            &kms,
+            kms.as_ref(),
             overridden.dist.cdn_sign_key_ref.as_deref().unwrap(),
             &envelope,
         )

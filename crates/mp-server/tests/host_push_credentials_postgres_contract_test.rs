@@ -118,13 +118,21 @@ struct Fixture {
     owner: PgConnection,
     database_url: String,
     chains: surfaces::SurfaceChains,
-    kms: Arc<LocalKmsEnvelope>,
+    kms: Arc<dyn KmsEnvelope>,
     runtime: web::Data<PushCredentialRuntime>,
 }
 
 impl Fixture {
     /// Creates a migrated database, tenant console scope and restricted identity pool.
     fn new() -> Self {
+        let key = tempfile::NamedTempFile::new().unwrap();
+        std::fs::write(key.path(), [82; 32]).unwrap();
+        let kms = Arc::new(LocalKmsEnvelope::from_file("development", key.path()).unwrap());
+        Self::with_kms(kms, WRAPPING_KEY_REF)
+    }
+
+    /// Uses the same tenant writer and database roles with a selected wrapping backend.
+    fn with_kms(kms: Arc<dyn KmsEnvelope>, reference: &str) -> Self {
         let url = pg_test_db::fresh_database_url("host_push_credentials");
         let mut owner = PgConnection::establish(&url).unwrap();
         let tenant = console_doubles::TENANT;
@@ -154,16 +162,13 @@ impl Fixture {
             .collect(),
             ..Default::default()
         }));
-        let key = tempfile::NamedTempFile::new().unwrap();
-        std::fs::write(key.path(), [82; 32]).unwrap();
-        let kms = Arc::new(LocalKmsEnvelope::from_file("development", key.path()).unwrap());
         let role_url = format!("{url}&options=-c%20role%3Dmp_identity_app");
         let pool = Pool::builder()
             .max_size(1)
             .build(ConnectionManager::new(role_url))
             .unwrap();
         let runtime =
-            PushCredentialRuntime::new(pool, kms.clone(), WRAPPING_KEY_REF, Arc::new(SystemClock));
+            PushCredentialRuntime::new(pool, kms.clone(), reference, Arc::new(SystemClock));
         Self {
             owner,
             database_url: url,
@@ -192,6 +197,58 @@ impl Fixture {
         )
         .await
     }
+}
+
+/// The console writes through one policy and the independent credential source reads through another.
+#[actix_web::test]
+#[ignore = "requires isolated PostgreSQL and MP_TEST_VAULT_TRANSIT_* TLS fixture settings"]
+async fn should_round_trip_vault_backed_push_credential_between_roles() {
+    use mp_kernel::kms::vault::VaultTransit;
+
+    let address = std::env::var("MP_TEST_VAULT_TRANSIT_ADDR").unwrap();
+    let ca_file =
+        std::path::PathBuf::from(std::env::var_os("MP_TEST_VAULT_TRANSIT_CA_FILE").unwrap());
+    let connect = |name| -> Arc<dyn KmsEnvelope> {
+        let token = std::env::var(name).unwrap();
+        Arc::new(
+            VaultTransit::new("staging", &address, &token, None, None, Some(&ca_file)).unwrap(),
+        )
+    };
+    let reference = "vault:im-push";
+    let writer = connect("MP_TEST_VAULT_TRANSIT_WRITER");
+    let reader = connect("MP_TEST_VAULT_TRANSIT_READER");
+    assert!(reader.wrap(reference, b"synthetic secret").await.is_err());
+    let mut fixture = Fixture::with_kms(writer, reference);
+    assert_eq!(
+        fixture.send(put("fixture-push-host", "apns")).await["data"]["revision"],
+        1
+    );
+    fixture
+        .owner
+        .batch_execute(
+            "INSERT INTO ab_im.tenant_app_id_mappings (tenant_id, app_id, ab_app_id, environment)
+         SELECT tenant_id, 740, id, 'production' FROM mp_identity.host_app
+         WHERE host_ref = 'fixture-push-host'",
+        )
+        .unwrap();
+    let stored = diesel::sql_query("SELECT credential_enc FROM mp_identity.push_credential")
+        .get_result::<StoredCredential>(&mut fixture.owner)
+        .unwrap();
+    assert!(stored.credential_enc.starts_with(b"vault:v"));
+    let pool = Pool::builder()
+        .max_size(1)
+        .build(ConnectionManager::new(format!(
+            "{}&options=-c%20role%3Dab_im_app",
+            fixture.database_url,
+        )))
+        .unwrap();
+    let source = PostgresCredentialSource::new(pool, Some((reader, reference.into())));
+    configured(
+        source
+            .resolve(console_doubles::TENANT, 740, DevicePushProvider::Apns)
+            .await
+            .unwrap(),
+    );
 }
 
 /// Extracts a provider created from a real host credential for identity comparisons.

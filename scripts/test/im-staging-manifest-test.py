@@ -129,6 +129,16 @@ class GatewayManifestTest(unittest.TestCase):
                 )
                 self.assertNotIn("value", self.env[name])
 
+    def test_standalone_push_kms_uses_a_separate_optional_secret(self):
+        """Transit permissions and device-token KV permissions have independent credentials."""
+        self.assertEqual(
+            self.gateway["envFrom"],
+            [
+                {"configMapRef": {"name": "mp-im-config"}},
+                {"secretRef": {"name": "mp-im-push-kms", "optional": True}},
+            ],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
