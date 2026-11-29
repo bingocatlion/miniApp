@@ -424,6 +424,38 @@ impl AppBindingFixture {
             .verify_strict(&message, &Signature::from_slice(&signature).unwrap())
             .unwrap();
     }
+
+    /// Requests a fresh launch, optionally enrolling and authenticating the fixture device.
+    async fn bind_launch(
+        &self,
+        device: Option<&OpaqueToken>,
+        capabilities: &[&str],
+    ) -> mp_sdk_core::app_session::AppSession {
+        let ticket = self
+            .authorize_with_capabilities(device.is_some(), capabilities)
+            .await;
+        let start = self.sdk.bind_app(
+            &self.app_id,
+            mp_sdk_core::app_session::BindOptions {
+                launch_ticket: &ticket,
+                host_user_token: Some(self.host_user.expose()),
+            },
+        );
+        let Some(device) = device else {
+            return start.await.unwrap();
+        };
+        let ((), session) = tokio::join!(
+            self.reply_to_binding(
+                "200 OK",
+                json!({"code": 0, "data": {
+                    "device_session": device.expose(), "expires_in": 86400,
+                    "user_ref": self.user_ref,
+                }})
+            ),
+            start,
+        );
+        session.unwrap()
+    }
 }
 
 /// A host can record a distribution event while the platform origin is unreachable.
@@ -1182,62 +1214,30 @@ async fn should_allow_only_auth_bridge_calls_when_device_requires_reauthenticati
 #[cfg(all(feature = "updates", feature = "store"))]
 #[tokio::test]
 async fn should_isolate_app_session_kv_across_apps_and_foundations() {
-    use mp_sdk_core::app_session::{AppSession, BindOptions};
-
-    /// Opens an independently signed launch and binds it to the fixture account.
-    async fn bind(fixture: &AppBindingFixture, enroll: bool) -> AppSession {
-        let ticket = fixture
-            .authorize_with_capabilities(enroll, &["store"])
-            .await;
-        let start = fixture.sdk.bind_app(
-            &fixture.app_id,
-            BindOptions {
-                launch_ticket: &ticket,
-                host_user_token: Some(fixture.host_user.expose()),
-            },
-        );
-        if !enroll {
-            return start.await.unwrap();
-        }
-        let device = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
-        let ((), session) = tokio::join!(
-            fixture.reply_to_binding(
-                "200 OK",
-                json!({"code": 0, "data": {
-                    "device_session": device.expose(), "expires_in": 86400,
-                    "user_ref": fixture.user_ref,
-                }})
-            ),
-            start,
-        );
-        session.unwrap()
-    }
-
     tokio::time::timeout(Duration::from_secs(8), async {
         let mut first = AppBindingFixture::new().await;
         let second = AppBindingFixture::new().await;
         let first_app = first.app_id.clone();
-        let a = bind(&first, true).await.store().unwrap();
-        let c = bind(&second, true).await.store().unwrap();
+        let first_device = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+        let second_device = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+        let a = first
+            .bind_launch(Some(&first_device), &["store"])
+            .await
+            .store()
+            .unwrap();
+        let c = second
+            .bind_launch(Some(&second_device), &["store"])
+            .await
+            .store()
+            .unwrap();
         first.app_id = PublicIdKind::MiniApp.encode(434);
-        let sibling = bind(&first, false).await;
+        let sibling = first.bind_launch(None, &["store"]).await;
         assert_eq!(
             sibling.readiness().unwrap().store,
             mp_sdk_core::readiness::StoreState::Ready
         );
         let b = sibling.store().unwrap();
-        let restricted_ticket = first.authorize_with_capabilities(false, &[]).await;
-        let restricted = first
-            .sdk
-            .bind_app(
-                &first.app_id,
-                BindOptions {
-                    launch_ticket: &restricted_ticket,
-                    host_user_token: Some(first.host_user.expose()),
-                },
-            )
-            .await
-            .unwrap();
+        let restricted = first.bind_launch(None, &[]).await;
         assert_eq!(
             restricted.readiness().unwrap().store,
             mp_sdk_core::readiness::StoreState::Disabled
@@ -1271,20 +1271,14 @@ async fn should_isolate_app_session_kv_across_apps_and_foundations() {
         first.sdk.unbind_app(&first_app, true).await.unwrap();
         assert_eq!(a.get(key).await.unwrap_err().error_code(), 9010);
         first.app_id = first_app.clone();
-        let reopened = bind(&first, false).await.store().unwrap();
+        let reopened = first.bind_launch(None, &["store"]).await.store().unwrap();
         assert_eq!(
             reopened.get(key).await.unwrap().as_deref(),
             Some(b"first-a".as_slice())
         );
         first.sdk.unbind_app(&first_app, false).await.unwrap();
-        assert!(bind(&first, false)
-            .await
-            .store()
-            .unwrap()
-            .get(key)
-            .await
-            .unwrap()
-            .is_none());
+        let cleared = first.bind_launch(None, &["store"]).await.store().unwrap();
+        assert!(cleared.get(key).await.unwrap().is_none());
         assert_eq!(
             b.get(key).await.unwrap().as_deref(),
             Some(b"first-b".as_slice())
@@ -1296,6 +1290,113 @@ async fn should_isolate_app_session_kv_across_apps_and_foundations() {
     })
     .await
     .expect("the isolated storage operations should finish");
+}
+
+/// An identical OAuth scope is independently granted and cached by app and instance.
+#[cfg(feature = "updates")]
+#[tokio::test]
+async fn should_isolate_equal_scope_tokens_across_applications_and_foundations() {
+    use mp_sdk_core::app_token::{AppAccessToken, AppTokenProvider};
+
+    /// Serves one PKCE exchange for a specific app and device session.
+    async fn grant(
+        fixture: &AppBindingFixture,
+        provider: &AppTokenProvider,
+        app_id: &str,
+        device: &OpaqueToken,
+    ) -> Arc<AppAccessToken> {
+        let code = OpaqueToken::generate(TokenPrefix::AuthorizationCode).unwrap();
+        let access = OpaqueToken::generate(TokenPrefix::AccessToken).unwrap();
+        let client_id = format!("{app_id}.sdk");
+        let authorization = format!("Device {}", device.expose());
+        let peer = async {
+            let (mut stream, headers, bytes) =
+                read_request(&fixture.server, "/oauth2/authorize").await;
+            assert!(headers["authorization"] == authorization);
+            let body: Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(body["client_id"], client_id);
+            assert_eq!(body["scope"], "openid");
+            reply(
+                &mut stream,
+                "200 OK",
+                json!({"code": 0, "data": {
+                    "status": "code", "code": code.expose(), "expires_in": 60,
+                }}),
+            )
+            .await;
+            let (mut stream, headers, bytes) = read_request(&fixture.server, "/oauth2/token").await;
+            assert!(headers["authorization"] == authorization);
+            let fields: HashMap<_, _> = url::form_urlencoded::parse(&bytes).into_owned().collect();
+            assert_eq!(fields["client_id"], client_id);
+            assert!(fields["code"] == code.expose());
+            assert_eq!(
+                URL_SAFE_NO_PAD.encode(Sha256::digest(&fields["code_verifier"])),
+                body["code_challenge"]
+            );
+            reply(
+                &mut stream,
+                "200 OK",
+                json!({
+                    "access_token": access.expose(), "token_type": "Bearer",
+                    "scope": "openid", "expires_in": 900,
+                }),
+            )
+            .await;
+        };
+        let ((), receipt) = tokio::join!(peer, provider.current());
+        let receipt = receipt.unwrap();
+        assert!(receipt.access_token() == access.expose());
+        receipt
+    }
+
+    tokio::time::timeout(Duration::from_secs(8), async {
+        let mut first = AppBindingFixture::new().await;
+        let second = AppBindingFixture::new().await;
+        let canonical = first.app_id.clone();
+        let first_device = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+        let second_device = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+        let a = first
+            .bind_launch(Some(&first_device), &[])
+            .await
+            .token_provider(&["openid"])
+            .unwrap();
+        let c = second
+            .bind_launch(Some(&second_device), &[])
+            .await
+            .token_provider(&["openid"])
+            .unwrap();
+        first.app_id = PublicIdKind::MiniApp.encode(434);
+        let b = first
+            .bind_launch(None, &[])
+            .await
+            .token_provider(&["openid"])
+            .unwrap();
+        let token_a = grant(&first, &a, &canonical, &first_device).await;
+        let token_b = grant(&first, &b, &first.app_id, &first_device).await;
+        let token_c = grant(&second, &c, &canonical, &second_device).await;
+
+        assert!(Arc::ptr_eq(&a.current().await.unwrap(), &token_a));
+        assert!(Arc::ptr_eq(&b.current().await.unwrap(), &token_b));
+        assert!(Arc::ptr_eq(&c.current().await.unwrap(), &token_c));
+        for other in [&b, &c] {
+            assert_eq!(
+                other
+                    .refresh_expired(&token_a)
+                    .await
+                    .unwrap_err()
+                    .error_code(),
+                9010
+            );
+        }
+        first.sdk.unbind_app(&canonical, true).await.unwrap();
+        assert_eq!(a.current().await.unwrap_err().error_code(), 9010);
+        assert!(Arc::ptr_eq(&b.current().await.unwrap(), &token_b));
+        first.sdk.on_host_logout().await.unwrap();
+        assert_eq!(b.current().await.unwrap_err().error_code(), 9010);
+        assert!(Arc::ptr_eq(&c.current().await.unwrap(), &token_c));
+    })
+    .await
+    .expect("independent credential exchanges should finish");
 }
 
 /// Reads the build handshake and release receipt through the actual authorized bridge.

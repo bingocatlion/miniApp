@@ -422,6 +422,8 @@ store.delete("theme").await?;
 
 同一进程两个 `MpSdk`（不同 host_key / base_url）互不共享 provider、Store 路径、token（`P-ENV-ISO`）。
 
+应用 OAuth 回执由实例内的应用绑定和 scope 集合持有。即使同一进程中 app ID 和 scope 同时相同，另一实例的 SDK 子客户端仍需用自己的设备授权请求凭据。解绑使指定应用代数的凭据门面失效，退出清除当前实例剩余应用的授权缓存。
+
 **AuthClient（OAuth 2.0 授权码 + PKCE）**：
 
 ```rust

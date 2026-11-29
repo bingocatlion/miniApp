@@ -141,10 +141,11 @@
   - 共享宿主桥已验证就绪事件、禁用 IM 及重新认证门控。设备会话返回 3414 时，调用与订阅只放行 `MPAuth`，已有授权流收到 `reauth_required`。重新绑定成功恢复其他模块。 [回归记录](../../../docs/bugfix/BugFix-20261129-sdk-bridge-reauth-readiness.md)
 - [x] 4.4 实现 `bind_app` 单飞、`AppSession{ns, epoch}`、`unbind_app`，1206 → `account=Unbound`；验证并发 5 次只发一次 `oauth.device.session` 与 1206 用例通过（mock 服务端）
   - 五路相同绑定共享签发结果或 1206 拒绝。解绑作废旧句柄和票据。重新启动并绑定后得到新代数。已绑定设备可复用平台账户，交互式登录及用户令牌续期由 4.7 跟踪。
-- [ ] 4.5 实现 `AppNamespace`（kv 前缀、文件目录、IM 域、token 键）与跨实例隔离；验证 SC-02 与 `P-ENV-ISO` 双实例用例通过
+- [x] 4.5 实现 `AppNamespace`（kv 前缀、文件目录、IM 域、token 键）与跨实例隔离；验证 SC-02 与 `P-ENV-ISO` 双实例用例通过
   - 原生 `unbind_app` 已验证保留或清除当前应用目录，两种模式均保护相邻应用的文件。应用级 KV、令牌与 IM 持久化仍待装配。
   - 进展（2026-11-28）：`AppNamespace` 使用共享 Crockford UUID 校验并派生 KV、目录、IM 和 token 范围。Rust `AppKv` 复用原有序列化和 TTL，通过同存储跨应用、不同存储同应用、旧数字 ID 兼容及定向删除用例。仍需用实际 `AppSession`、凭据和 IM 持久化完成 SC-02 全链路。
-  - `AppSession::store()` 接入原生 SQLite 与浏览器 IndexedDB。实际绑定合同覆盖同键跨应用及跨实例、票据能力约束、解绑后旧句柄失效、保留与清理。凭据缓存和 IM 持久化的组合验收继续跟踪。 [存储回归](../../../docs/bugfix/BugFix-20261129-sdk-bound-store.md)
+  - `AppSession::store()` 接入原生 SQLite 与浏览器 IndexedDB。实际绑定合同覆盖同键跨应用及跨实例、票据能力约束、解绑后旧句柄失效、保留与清理。 [存储回归](../../../docs/bugfix/BugFix-20261129-sdk-bound-store.md)
+  - 同 scope 的三次签名 HTTP 授权核对不同 app 子客户端及不同环境的设备凭据。解绑清除目标 app 缓存，宿主退出清除其余缓存，另一实例继续复用原凭据。实际 PG17/WSS 验证两套宿主实例的 IM 存储、解绑与断线差量落盘。
 - [x] 4.6 实现 `DeviceSessionProvider` 与 `ManifestTokenProvider`（过期前 1h 或 3414 重做挑战；`mpmt_` 到期前 7 天轮换）；验证 SC-08 续期用例（可推进时钟）通过。依赖：f3 任务 7.5、7.6、7.7（设备挑战与设备会话）
   - 证据（2026-11-28）：SDK 通过签名 HTTP 合同验证登记、独立 Auth origin 的 Ed25519 证明、五路并发复用、时钟推进至 23 小时和 3414 触发的续期，以及清单令牌进入 7 天窗口后的单次轮换。实际清单轮换路由见 F3 11.7。应用绑定及 1206 就绪状态由 4.4 跟踪。
 - [ ] 4.7 实现 `HostMappedProvider` / `NativeAccountProvider` 接口与 `AppTokenProvider` 单飞刷新；验证 SC-03（10 并发 1101 只刷新一次）通过
