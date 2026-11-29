@@ -51,7 +51,7 @@ test('the IM feature gate runs device readiness, peer certificate and mailbox co
 test('the independent IM crate exercises the in-memory and Redis cluster registries', () => {
   const section = job('test-features');
   assert.match(section, /cargo test --locked -p mp-im --features server\n/);
-  assert.match(section, /--label im-cluster-redis[\s\S]*cargo test --locked -p mp-im --features server,redis-cache -- --include-ignored/);
+  assert.match(section, /--label im-cluster-redis[\s\S]*cargo test --locked -p mp-im --features postgres,redis-cache -- --include-ignored/);
 });
 
 test('analytics parity provisions both stores and runs strict integration contracts', () => {

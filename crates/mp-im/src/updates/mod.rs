@@ -2,6 +2,7 @@
 
 pub mod backends;
 pub mod computation;
+pub mod config;
 pub mod event_bus;
 pub mod traits;
 pub mod types;

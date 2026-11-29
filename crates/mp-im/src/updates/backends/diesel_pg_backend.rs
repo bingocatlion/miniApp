@@ -3,39 +3,24 @@
 //! **DEPRECATED**: 请使用 `diesel_unified_backend::DieselUpdatesBackend` 替代。
 //! 本文件保留作为参考，将在后续版本中删除。
 
-#[cfg(feature = "diesel")]
 use std::sync::Arc;
-#[cfg(feature = "diesel")]
 use std::time::Duration;
-#[cfg(feature = "diesel")]
 use std::time::{SystemTime, UNIX_EPOCH};
 
-#[cfg(feature = "diesel")]
 use diesel::r2d2::{ConnectionManager, Pool, PooledConnection};
-#[cfg(feature = "diesel")]
 use diesel::sql_types::{BigInt, Bytea, Int4, Nullable, Text};
-#[cfg(feature = "diesel")]
 use diesel::{sql_query, QueryableByName, RunQueryDsl};
-#[cfg(feature = "diesel")]
 use im_protocol::protocol::UkUpdate;
-#[cfg(feature = "diesel")]
 use prost::Message as ProstMessage;
 
-#[cfg(feature = "diesel")]
 use crate::updates::traits::cleanup::CleanupTaskStore;
-#[cfg(feature = "diesel")]
 use crate::updates::traits::counters::{PtsCounter, QtsCounter, SeqCounter};
-#[cfg(feature = "diesel")]
 use crate::updates::traits::delivery_msg_id_map::{DeliveryMsgIdMapStore, DeliveryMsgIdMapping};
-#[cfg(feature = "diesel")]
 use crate::updates::traits::message_stores::{
     ChannelMessageStore, PtsMessageStore, QtsMessageStore,
 };
-#[cfg(feature = "diesel")]
 use crate::updates::traits::push_progress::DevicePushProgress;
-#[cfg(feature = "diesel")]
 use crate::updates::traits::seq_queue::SeqQueueStore;
-#[cfg(feature = "diesel")]
 use crate::updates::types::{
     CleanupTask, CleanupTaskType, TaskStatus, UpdateMessage, UpdatePartitionKey,
     UpdatesStorageError,
@@ -43,21 +28,17 @@ use crate::updates::types::{
 
 // ─── PG Connection 类型 ───────────────────────────────────────
 
-#[cfg(feature = "diesel")]
 type PgPool = Pool<ConnectionManager<diesel::pg::PgConnection>>;
-#[cfg(feature = "diesel")]
 type PgPooledConn = PooledConnection<ConnectionManager<diesel::pg::PgConnection>>;
 
 // ─── Row 映射 ─────────────────────────────────────────────────
 
-#[cfg(feature = "diesel")]
 #[derive(Debug, QueryableByName)]
 struct CounterValueRow {
     #[diesel(sql_type = BigInt)]
     counter_value: i64,
 }
 
-#[cfg(feature = "diesel")]
 #[derive(Debug, QueryableByName)]
 struct PtsMessageRow {
     #[diesel(sql_type = BigInt)]
@@ -87,7 +68,6 @@ struct PtsMessageRow {
     event_id: Option<String>,
 }
 
-#[cfg(feature = "diesel")]
 #[derive(Debug, QueryableByName)]
 struct QtsMessageRow {
     #[diesel(sql_type = BigInt)]
@@ -114,7 +94,6 @@ struct QtsMessageRow {
     delivery_seq: Option<i64>,
 }
 
-#[cfg(feature = "diesel")]
 #[derive(Debug, QueryableByName)]
 struct ChannelMessageRow {
     #[diesel(sql_type = BigInt)]
@@ -141,7 +120,6 @@ struct ChannelMessageRow {
     delivery_seq: Option<i64>,
 }
 
-#[cfg(feature = "diesel")]
 #[derive(Debug, QueryableByName)]
 struct SeqQueueRow {
     #[diesel(sql_type = BigInt, column_name = id)]
@@ -168,7 +146,6 @@ struct SeqQueueRow {
     delivery_seq: Option<i64>,
 }
 
-#[cfg(feature = "diesel")]
 #[derive(Debug, QueryableByName)]
 struct CleanupTaskRow {
     #[diesel(sql_type = Text)]
@@ -197,14 +174,12 @@ struct CleanupTaskRow {
     error_message: Option<String>,
 }
 
-#[cfg(feature = "diesel")]
 #[derive(Debug, QueryableByName)]
 struct PartitionKeyRow {
     #[diesel(sql_type = Text)]
     partition_key: String,
 }
 
-#[cfg(feature = "diesel")]
 #[derive(Debug, QueryableByName)]
 struct DeliveryMsgIdMappingRow {
     #[diesel(sql_type = BigInt)]
@@ -226,14 +201,12 @@ struct DeliveryMsgIdMappingRow {
 // ─── 核心结构 ─────────────────────────────────────────────────
 
 /// PostgreSQL Diesel 后端（使用迁移创建的 updates_* 表）。
-#[cfg(feature = "diesel")]
 #[derive(Debug, Clone)]
 pub struct DieselPgUpdatesBackend {
     pool: PgPool,
     seq_queue_ttl: Duration,
 }
 
-#[cfg(feature = "diesel")]
 impl DieselPgUpdatesBackend {
     /// 从已有的 PG 连接池创建后端实例。
     pub fn new(pool: PgPool) -> Self {
@@ -952,13 +925,11 @@ impl DieselPgUpdatesBackend {
 // ─── Trait Implementations ────────────────────────────────────
 
 /// PostgreSQL 计数器门面（实现 Pts/Seq/Qts trait）。
-#[cfg(feature = "diesel")]
 #[derive(Debug, Clone)]
 pub struct DieselPgCounters {
     backend: Arc<DieselPgUpdatesBackend>,
 }
 
-#[cfg(feature = "diesel")]
 impl DieselPgCounters {
     /// 从共享后端创建计数器。
     pub fn new(backend: Arc<DieselPgUpdatesBackend>) -> Self {
@@ -966,7 +937,6 @@ impl DieselPgCounters {
     }
 }
 
-#[cfg(feature = "diesel")]
 impl PtsCounter for DieselPgCounters {
     fn next_pts(&self, key: UpdatePartitionKey) -> Result<i64, UpdatesStorageError> {
         self.backend.next_pts_internal(key)
@@ -1002,7 +972,6 @@ impl PtsCounter for DieselPgCounters {
     }
 }
 
-#[cfg(feature = "diesel")]
 impl SeqCounter for DieselPgCounters {
     fn next_seq(&self, key: UpdatePartitionKey) -> Result<i64, UpdatesStorageError> {
         self.backend.next_seq_internal(key)
@@ -1017,7 +986,6 @@ impl SeqCounter for DieselPgCounters {
     }
 }
 
-#[cfg(feature = "diesel")]
 impl QtsCounter for DieselPgCounters {
     fn next_qts(&self, key: UpdatePartitionKey) -> Result<i64, UpdatesStorageError> {
         self.backend.next_qts_internal(key)
@@ -1065,7 +1033,6 @@ impl QtsCounter for DieselPgCounters {
     }
 }
 
-#[cfg(feature = "diesel")]
 impl PtsMessageStore for DieselPgUpdatesBackend {
     fn append_pts_message(
         &self,
@@ -1188,7 +1155,6 @@ impl PtsMessageStore for DieselPgUpdatesBackend {
     }
 }
 
-#[cfg(feature = "diesel")]
 impl QtsMessageStore for DieselPgUpdatesBackend {
     fn append_qts_message(
         &self,
@@ -1267,7 +1233,6 @@ impl QtsMessageStore for DieselPgUpdatesBackend {
     }
 }
 
-#[cfg(feature = "diesel")]
 impl ChannelMessageStore for DieselPgUpdatesBackend {
     fn append_channel_message(
         &self,
@@ -1333,7 +1298,6 @@ impl ChannelMessageStore for DieselPgUpdatesBackend {
     }
 }
 
-#[cfg(feature = "diesel")]
 impl SeqQueueStore for DieselPgUpdatesBackend {
     fn enqueue(
         &self,
@@ -1469,7 +1433,6 @@ impl SeqQueueStore for DieselPgUpdatesBackend {
     }
 }
 
-#[cfg(feature = "diesel")]
 impl CleanupTaskStore for DieselPgUpdatesBackend {
     fn save_task(&self, task: CleanupTask) -> Result<(), UpdatesStorageError> {
         self.save_task_internal(task)
@@ -1640,7 +1603,6 @@ impl CleanupTaskStore for DieselPgUpdatesBackend {
     }
 }
 
-#[cfg(feature = "diesel")]
 impl DevicePushProgress for DieselPgUpdatesBackend {
     fn get_last_pushed_seq(&self, key: UpdatePartitionKey) -> Result<i64, UpdatesStorageError> {
         self.get_last_pushed_seq_internal(key)
@@ -1663,7 +1625,6 @@ impl DevicePushProgress for DieselPgUpdatesBackend {
     }
 }
 
-#[cfg(feature = "diesel")]
 impl DeliveryMsgIdMapStore for DieselPgUpdatesBackend {
     fn put_mapping(&self, mapping: DeliveryMsgIdMapping) -> Result<(), UpdatesStorageError> {
         let mut conn = self.connection()?;
@@ -1763,7 +1724,6 @@ impl DeliveryMsgIdMapStore for DieselPgUpdatesBackend {
 
 // ─── 辅助函数 ─────────────────────────────────────────────────
 
-#[cfg(feature = "diesel")]
 fn unix_ts() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -1771,7 +1731,6 @@ fn unix_ts() -> i64 {
         .unwrap_or(0)
 }
 
-#[cfg(feature = "diesel")]
 fn delivery_msg_id_mapping_from_row(row: DeliveryMsgIdMappingRow) -> DeliveryMsgIdMapping {
     DeliveryMsgIdMapping {
         app_id: row.app_id,
@@ -1784,7 +1743,6 @@ fn delivery_msg_id_mapping_from_row(row: DeliveryMsgIdMappingRow) -> DeliveryMsg
     }
 }
 
-#[cfg(feature = "diesel")]
 fn pts_row_to_message(row: PtsMessageRow) -> Result<UpdateMessage, UpdatesStorageError> {
     decode_uk_update(&row.message_data).map(|update| UpdateMessage {
         app_id: row.app_id,
@@ -1804,7 +1762,6 @@ fn pts_row_to_message(row: PtsMessageRow) -> Result<UpdateMessage, UpdatesStorag
     })
 }
 
-#[cfg(feature = "diesel")]
 fn qts_row_to_message(row: QtsMessageRow) -> Result<UpdateMessage, UpdatesStorageError> {
     decode_uk_update(&row.message_data).map(|update| UpdateMessage {
         app_id: row.app_id,
@@ -1824,7 +1781,6 @@ fn qts_row_to_message(row: QtsMessageRow) -> Result<UpdateMessage, UpdatesStorag
     })
 }
 
-#[cfg(feature = "diesel")]
 fn channel_row_to_message(row: ChannelMessageRow) -> Result<UpdateMessage, UpdatesStorageError> {
     decode_uk_update(&row.message_data).map(|update| UpdateMessage {
         app_id: row.app_id,
@@ -1844,7 +1800,6 @@ fn channel_row_to_message(row: ChannelMessageRow) -> Result<UpdateMessage, Updat
     })
 }
 
-#[cfg(feature = "diesel")]
 fn seq_row_to_message(row: SeqQueueRow) -> Result<UpdateMessage, UpdatesStorageError> {
     decode_uk_update(&row.message_data).map(|update| UpdateMessage {
         app_id: row.app_id,
@@ -1864,18 +1819,15 @@ fn seq_row_to_message(row: SeqQueueRow) -> Result<UpdateMessage, UpdatesStorageE
     })
 }
 
-#[cfg(feature = "diesel")]
 fn encode_uk_update(update: &UkUpdate) -> Vec<u8> {
     update.encode_to_vec()
 }
 
-#[cfg(feature = "diesel")]
 fn decode_uk_update(raw: &[u8]) -> Result<UkUpdate, UpdatesStorageError> {
     UkUpdate::decode(raw)
         .map_err(|err| UpdatesStorageError::Codec(format!("decode UkUpdate payload failed: {err}")))
 }
 
-#[cfg(feature = "diesel")]
 fn task_type_to_str(t: CleanupTaskType) -> &'static str {
     match t {
         CleanupTaskType::PtsTimeCleanup => "pts_time",
@@ -1891,7 +1843,6 @@ fn task_type_to_str(t: CleanupTaskType) -> &'static str {
     }
 }
 
-#[cfg(feature = "diesel")]
 fn task_type_from_str(s: &str) -> CleanupTaskType {
     match s {
         "pts_time" => CleanupTaskType::PtsTimeCleanup,
@@ -1908,7 +1859,6 @@ fn task_type_from_str(s: &str) -> CleanupTaskType {
     }
 }
 
-#[cfg(feature = "diesel")]
 fn status_to_str(s: TaskStatus) -> &'static str {
     match s {
         TaskStatus::Pending => "pending",
@@ -1918,7 +1868,6 @@ fn status_to_str(s: TaskStatus) -> &'static str {
     }
 }
 
-#[cfg(feature = "diesel")]
 fn status_from_str(s: &str) -> TaskStatus {
     match s {
         "pending" => TaskStatus::Pending,
@@ -1929,7 +1878,7 @@ fn status_from_str(s: &str) -> TaskStatus {
     }
 }
 
-#[cfg(all(test, feature = "diesel"))]
+#[cfg(test)]
 mod tests {
     use super::*;
 

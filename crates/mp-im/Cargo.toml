@@ -13,7 +13,7 @@ server = [
     "dep:log", "dep:parking_lot", "dep:prost", "dep:rmp-serde", "dep:serde", "dep:sha2", "dep:thiserror",
     "dep:tokio", "dep:tracing", "dep:uuid",
 ]
-postgres = ["server", "dep:diesel"]
+postgres = ["server", "dep:diesel", "dep:serde_json"]
 redis-cache = ["server", "dep:mp-infra", "dep:serde_json"]
 otel = []
 
@@ -22,7 +22,7 @@ async-trait = { workspace = true, optional = true }
 base64 = { version = "0.22.1", optional = true }
 chrono = { workspace = true, optional = true }
 dashmap = { version = "5.0", optional = true }
-diesel = { version = "2.3.5", features = ["postgres", "uuid"], optional = true }
+diesel = { version = "2.3.5", features = ["postgres", "r2d2", "uuid"], optional = true }
 futures-util = { version = "0.3", optional = true }
 im-protocol = { package = "mp-im-protocol", path = "../mp-im-protocol", default-features = false, features = ["server"], optional = true }
 log = { version = "0.4", optional = true }

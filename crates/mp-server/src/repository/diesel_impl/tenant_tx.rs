@@ -147,6 +147,10 @@ impl TenantTx {
         conn: &mut PgConnection,
         domain: &'static str,
     ) -> Result<(), RepositoryError> {
+        #[cfg(feature = "im")]
+        if domain == "ab_im" {
+            return Ok(mp_im::tenancy::enter_im_worker_role(conn)?);
+        }
         let role = SystemScope::Worker(domain).role()?;
         conn.batch_execute(&format!("SET LOCAL ROLE {role}"))?;
         tracing::debug!(target: "repository.tenant_tx", %role, "worker role entered");

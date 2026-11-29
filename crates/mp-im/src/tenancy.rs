@@ -1,6 +1,6 @@
 //! Tenant-scoped PostgreSQL transactions for protocol applications.
 
-use diesel::connection::Connection;
+use diesel::connection::{Connection, SimpleConnection};
 use diesel::pg::PgConnection;
 use diesel::sql_types::{BigInt, Nullable, Text, Uuid as SqlUuid};
 use diesel::RunQueryDsl;
@@ -10,6 +10,13 @@ use uuid::Uuid;
 struct TenantRow {
     #[diesel(sql_type = Nullable<SqlUuid>)]
     tenant_id: Option<Uuid>,
+}
+
+/// Enters the IM worker role for a previously opened PostgreSQL transaction.
+pub fn enter_im_worker_role(conn: &mut PgConnection) -> Result<(), diesel::result::Error> {
+    conn.batch_execute("SET LOCAL ROLE ab_im_worker")?;
+    tracing::debug!(target: "repository.tenant_tx", role = "ab_im_worker", "worker role entered");
+    Ok(())
 }
 
 /// Resolves a protocol application through the database's tenant binding.

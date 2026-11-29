@@ -1,6 +1,10 @@
 //! Shared adapters for Updates storage contracts.
 
 pub mod counter_cache;
+#[cfg(feature = "postgres")]
+pub mod diesel_pg_backend;
+#[cfg(feature = "postgres")]
+pub mod diesel_unified_backend;
 pub mod memory;
 #[cfg(feature = "redis-cache")]
 pub mod redis_counter;

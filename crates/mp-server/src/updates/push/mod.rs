@@ -13,7 +13,7 @@
 pub mod apns;
 #[cfg(feature = "diesel-backend")]
 pub mod credential_source;
-pub mod external_push_failure_store;
+pub use mp_im::push::external_push_failure_store;
 pub mod external_push_policy;
 pub mod external_push_retry_worker;
 pub mod external_push_runtime;

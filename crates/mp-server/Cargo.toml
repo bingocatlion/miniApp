@@ -58,7 +58,7 @@ im = [
     "mp-migrations/im",
 ]
 
-protocol-storage-postgres = ["diesel"]
+protocol-storage-postgres = ["diesel", "mp-im?/postgres"]
 
 [dependencies]
 # IM-only (feature `im`)

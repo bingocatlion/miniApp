@@ -7,7 +7,7 @@ use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 
-use crate::repository::DeviceTokenEndpointKey;
+use super::endpoint::DeviceTokenEndpointKey;
 use crate::updates::types::{PushType, UpdatesStorageError};
 
 /// 外部推送失败记录状态。
@@ -51,7 +51,7 @@ impl ExternalPushEndpointIdentity {
     }
 
     /// Adds the stable physical endpoint scope without binding an event to a token version.
-    pub(crate) fn scope_event_id(&self, event_id: &mut String) {
+    pub fn scope_event_id(&self, event_id: &mut String) {
         use sha2::{Digest, Sha256};
         let key = &self.key;
         let scope = format!("{}:{}:{}", key.token_type, key.app_sandbox, key.token_hash);
@@ -128,7 +128,7 @@ impl ExternalPushFailureRecord {
     }
 
     /// Schedules the first retry under a stable message and endpoint identity.
-    pub(crate) fn schedule_retry(mut self, mut event_id: String, due: i64) -> Self {
+    pub fn schedule_retry(mut self, mut event_id: String, due: i64) -> Self {
         if let Some(endpoint) = &self.endpoint_identity {
             endpoint.scope_event_id(&mut event_id);
         }

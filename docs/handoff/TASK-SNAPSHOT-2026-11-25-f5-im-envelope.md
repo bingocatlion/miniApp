@@ -1352,3 +1352,9 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 内存仓储、Redis 计数及 SEQ 队列、PTS/QTS/SEQ 与频道写入移入 `mp-im`。原服务端导入路径继续连到相同实现。
 - 设备退出清理和 QTS 确认组合测试归入服务端 `updates_write_storage_contract_test`，并接入 IM CI 矩阵。独立配置通过 289 项，Redis 与追踪配置通过 304 项。
 - 服务端五个目标合计 33 项通过，包含 PG17 实库、Redis 队列和真实 NATS JetStream 双节点。F5 为 44/58。数据库适配、消费运行态、协议网关及统一启停继续跟踪。 [模块边界](../detailed-design/services/mp-im.md#2a-模块树与-feature-门控)
+
+### 2026-11-29 · F5 1.1 PostgreSQL Updates 后端
+
+- `mp-im/postgres` 接管 PostgreSQL Updates 生产后端和旧适配器。配置、推送端点标识和失败记录一并迁移，宿主继续使用原导入路径与事务授权。
+- 独立 PostgreSQL 配置 304 项、结合实际 Redis 的配置 319 项通过。服务端 PG17 和 Wire2 五个目标共 55 项通过，覆盖普通应用写入、受限 worker 读取重试记录及消息与计数的原子性。
+- `mp-server` 的 `im,scylla-backend` 配置通过编译，ScyllaDB 实库尚待验收。F5 为 44/58。Updates 消费装配、协议网关和统一启停继续跟踪。 [模块边界](../detailed-design/services/mp-im.md#2a-模块树与-feature-门控)

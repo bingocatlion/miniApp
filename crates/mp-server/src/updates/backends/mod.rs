@@ -27,8 +27,8 @@ use counter_cache::{
 };
 
 pub use mp_im::updates::backends::{counter_cache, memory};
-pub mod diesel_pg_backend;
-pub mod diesel_unified_backend;
+#[cfg(feature = "diesel")]
+pub use mp_im::updates::backends::{diesel_pg_backend, diesel_unified_backend};
 #[cfg(feature = "redis-cache")]
 pub use mp_im::updates::backends::{redis_counter, redis_seq_queue};
 #[cfg(feature = "scylla-backend")]

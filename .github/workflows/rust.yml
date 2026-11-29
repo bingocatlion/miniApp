@@ -159,7 +159,7 @@ jobs:
         run: |
           cargo test --locked -p mp-im --features server
           scripts/migrate/test-env.sh run -- scripts/test/run-cargo-test-strict.sh --label im-cluster-redis -- \
-            cargo test --locked -p mp-im --features server,redis-cache -- --include-ignored
+            cargo test --locked -p mp-im --features postgres,redis-cache -- --include-ignored
       - name: Run IM PostgreSQL contracts
         if: matrix.name == 'im'
         run: |
