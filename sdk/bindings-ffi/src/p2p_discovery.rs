@@ -20,6 +20,7 @@ use mp_sdk_core::p2p::{
 };
 use serde::Serialize;
 use std::sync::Arc;
+use tokio::sync::{Mutex, OwnedMutexGuard};
 
 /// SDK-local LAN discovery service exposed through UniFFI.
 pub struct P2pDiscoveryService {
@@ -29,12 +30,14 @@ pub struct P2pDiscoveryService {
     device_id: i64,
     endpoint_id: String,
     service: Arc<P2pService>,
+    operation: Arc<Mutex<()>>,
     #[cfg(test)]
     test_backend: Option<TestDiscoveryBackend>,
 }
 
 impl P2pDiscoveryService {
     /// Returns the executor used by this peer service.
+    #[cfg(test)]
     pub(crate) fn executor(&self) -> &tokio::runtime::Handle {
         self.runtime.executor()
     }
@@ -51,16 +54,30 @@ impl P2pDiscoveryService {
     }
 
     /// Start LAN discovery advertise and browse.
-    pub fn start(&self) -> FfiResult<()> {
-        self.executor()
-            .block_on(self.service.start())
+    pub async fn start(&self) -> FfiResult<()> {
+        let operation = self.operation.clone().lock_owned().await;
+        let service = self.service.clone();
+        tracing::debug!("starting SDK LAN discovery");
+        self.runtime
+            .run_local_to_completion(move || async move {
+                let _operation = operation;
+                service.start().await
+            })
+            .await?
             .map_err(map_core_error)
     }
 
     /// Stop LAN discovery. Repeated calls are safe.
-    pub fn stop(&self) -> FfiResult<()> {
-        self.executor()
-            .block_on(self.service.stop())
+    pub async fn stop(&self) -> FfiResult<()> {
+        let operation = self.operation.clone().lock_owned().await;
+        let service = self.service.clone();
+        tracing::debug!("stopping SDK LAN discovery");
+        self.runtime
+            .run_local_to_completion(move || async move {
+                let _operation = operation;
+                service.stop().await
+            })
+            .await?
             .map_err(map_core_error)
     }
 
@@ -71,8 +88,8 @@ impl P2pDiscoveryService {
     }
 
     /// Return currently discovered peers as a JSON array.
-    pub fn discovered_peers_json(&self) -> FfiResult<String> {
-        self.poll_discovery_events_now()?;
+    pub async fn discovered_peers_json(&self) -> FfiResult<String> {
+        let _operation = self.poll_discovery_events_now().await?;
         let peers = self
             .service
             .list_discovered_peers(self.app_id)
@@ -83,8 +100,8 @@ impl P2pDiscoveryService {
     }
 
     /// Drain SDK-local discovery Updates as a JSON array.
-    pub fn drain_updates_json(&self) -> FfiResult<String> {
-        self.poll_discovery_events_now()?;
+    pub async fn drain_updates_json(&self) -> FfiResult<String> {
+        let _operation = self.poll_discovery_events_now().await?;
         let updates = self
             .service
             .drain_discovery_updates()
@@ -94,11 +111,20 @@ impl P2pDiscoveryService {
         serde_json::to_string(&updates).map_err(|_| SdkError::SerializationError)
     }
 
-    fn poll_discovery_events_now(&self) -> FfiResult<()> {
-        self.executor()
-            .block_on(self.service.poll_discovery_events(now_ms_i64()))
-            .map(|_| ())
-            .map_err(map_core_error)
+    /// Poll and retain the operation guard through the resulting snapshot or drain.
+    async fn poll_discovery_events_now(&self) -> FfiResult<OwnedMutexGuard<()>> {
+        let operation = self.operation.clone().lock_owned().await;
+        let service = self.service.clone();
+        let (result, operation) = self
+            .runtime
+            .run_local_to_completion(move || async move {
+                let result = service.poll_discovery_events(now_ms_i64()).await;
+                (result, operation)
+            })
+            .await?;
+        let events = result.map_err(map_core_error)?;
+        tracing::debug!(events = events.len(), "polled SDK LAN discovery");
+        Ok(operation)
     }
 
     fn with_backend(
@@ -129,6 +155,7 @@ impl P2pDiscoveryService {
             device_id,
             endpoint_id,
             service,
+            operation: Arc::new(Mutex::new(())),
             #[cfg(test)]
             test_backend: None,
         }

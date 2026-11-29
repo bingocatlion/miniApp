@@ -62,12 +62,14 @@ import co.mp.sdk.media.nativecompressor.MpNativeVideoCompressor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import org.json.JSONArray
 import java.io.File
@@ -396,6 +398,7 @@ class AndroidExampleActivity : AppCompatActivity() {
     private var p2pMessageListener: MessageListener? = null
     private var p2pConnectionStateListener: ConnectionStateListener? = null
     private var p2pDiscoveryService: P2pDiscoveryService? = null
+    private val p2pDiscoveryMutex = Mutex()
     private var p2pMulticastLock: WifiManager.MulticastLock? = null
     private var p2pAutoDiscoveryMode = false
     private var p2pRuntimeReady = false
@@ -587,20 +590,28 @@ class AndroidExampleActivity : AppCompatActivity() {
         }
         val p2pStartLanDiscoveryButton = secondaryButton("Restart Discovery").apply {
             setOnClickListener {
-                startLanDiscovery(
-                    appIdText = p2pAppId.text.toString(),
-                    localAccountText = p2pLocalAccount.text.toString(),
-                    localDeviceText = p2pLocalDevice.text.toString(),
-                    status = p2pDiscoveryStatus,
-                    peerList = p2pDiscoveryPeers,
-                )
+                sdkScope.launch {
+                    startLanDiscovery(
+                        appIdText = p2pAppId.text.toString(),
+                        localAccountText = p2pLocalAccount.text.toString(),
+                        localDeviceText = p2pLocalDevice.text.toString(),
+                        status = p2pDiscoveryStatus,
+                        peerList = p2pDiscoveryPeers,
+                    )
+                }
             }
         }
         val p2pStopLanDiscoveryButton = secondaryButton("Stop LAN").apply {
-            setOnClickListener { stopLanDiscovery(p2pDiscoveryStatus) }
+            setOnClickListener { sdkScope.launch { stopLanDiscovery(p2pDiscoveryStatus) } }
         }
         val p2pRefreshLanDiscoveryButton = secondaryButton("Refresh LAN").apply {
-            setOnClickListener { refreshLanDiscovery(p2pDiscoveryStatus, p2pDiscoveryPeers) }
+            setOnClickListener {
+                sdkScope.launch {
+                    p2pDiscoveryMutex.withLock {
+                        refreshLanDiscovery(p2pDiscoveryStatus, p2pDiscoveryPeers)
+                    }
+                }
+            }
         }
 
         val animationSection = sectionContainer()
@@ -1659,13 +1670,14 @@ class AndroidExampleActivity : AppCompatActivity() {
         messages.text = "Recent messages:\n" + p2pRecentMessages.joinToString("\n")
     }
 
-    private fun startLanDiscovery(
+    /** Starts the requested instance after the previous discovery operation finishes. */
+    private suspend fun startLanDiscovery(
         appIdText: String,
         localAccountText: String,
         localDeviceText: String,
         status: TextView,
         peerList: LinearLayout,
-    ) {
+    ): Unit = p2pDiscoveryMutex.withLock {
         val appId = appIdText.trim().toLongOrNull()
         if (appId == null) {
             status.text = "LAN discovery invalid: numeric app ID is required"
@@ -1693,9 +1705,9 @@ class AndroidExampleActivity : AppCompatActivity() {
             val endpointId = p2pChatService?.localEndpointTicket()
                 ?: createLocalP2pDemoEndpointId(appId, localAccountId, localDeviceId)
             val service = P2pDiscoveryService(appId, localAccountId, localDeviceId, endpointId)
+            p2pDiscoveryService = service
             acquireP2pMulticastLock()
             service.start()
-            p2pDiscoveryService = service
             p2pLocalAppId = appId
             p2pDiscoveryUpdates.clear()
             p2pLanDiscoveredPeers.clear()
@@ -1704,6 +1716,9 @@ class AndroidExampleActivity : AppCompatActivity() {
             status.text =
                 "LAN discovery running: appId=${local.getLong("app_id")} account=$localAccountId device=$localDeviceId endpoint=${local.getString("endpoint_id")}"
             refreshLanDiscovery(status, peerList)
+        } catch (cancelled: CancellationException) {
+            closeP2pDiscoveryService()
+            throw cancelled
         } catch (t: Throwable) {
             closeP2pDiscoveryService()
             status.text = "LAN discovery start failed: ${t.message}"
@@ -1746,12 +1761,14 @@ class AndroidExampleActivity : AppCompatActivity() {
         return generated
     }
 
-    private fun stopLanDiscovery(status: TextView) {
+    /** Waits for shutdown before updating the controls. */
+    private suspend fun stopLanDiscovery(status: TextView): Unit = p2pDiscoveryMutex.withLock {
         closeP2pDiscoveryService()
         status.text = "LAN discovery stopped"
     }
 
-    private fun refreshLanDiscovery(status: TextView, peerList: LinearLayout) {
+    /** Reads the peer and event snapshot while the caller holds the discovery mutex. */
+    private suspend fun refreshLanDiscovery(status: TextView, peerList: LinearLayout) {
         try {
             val service = p2pDiscoveryService ?: throw IllegalStateException("Start LAN discovery first")
             val updates = JSONArray(service.drainUpdatesJson())
@@ -1787,6 +1804,8 @@ class AndroidExampleActivity : AppCompatActivity() {
             } else {
                 "LAN updates:\n" + p2pDiscoveryUpdates.joinToString("\n")
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (t: Throwable) {
             status.text = "LAN discovery refresh failed: ${t.message}"
             Log.e(TAG, "Failed to refresh P2P LAN discovery updates", t)
@@ -1818,15 +1837,20 @@ class AndroidExampleActivity : AppCompatActivity() {
         p2pMulticastLock = null
     }
 
-    private fun closeP2pDiscoveryService() {
-        try {
-            p2pDiscoveryService?.stop()
-            p2pDiscoveryService?.close()
-        } catch (_: Throwable) {
-            // Best effort cleanup in example app.
-        }
+    /** Releases the discovery handle and Wi-Fi lock even when the Activity is destroyed. */
+    private suspend fun closeP2pDiscoveryService() {
+        val service = p2pDiscoveryService
         p2pDiscoveryService = null
-        releaseP2pMulticastLock()
+        withContext(NonCancellable) {
+            try {
+                service?.stop()
+            } catch (error: Exception) {
+                Log.w(TAG, "LAN discovery stop failed", error)
+            } finally {
+                releaseP2pMulticastLock()
+                service?.close()
+            }
+        }
     }
 
     private fun closeP2pChatClient() {
@@ -2376,8 +2400,9 @@ class AndroidExampleActivity : AppCompatActivity() {
         sdkScope.cancel()
         val client = sdkClient
         sdkClient = null
-        if (client != null) {
-            CoroutineScope(Dispatchers.Main.immediate).launch {
+        CoroutineScope(Dispatchers.Main.immediate).launch {
+            p2pDiscoveryMutex.withLock { closeP2pDiscoveryService() }
+            if (client != null) {
                 try {
                     client.shutdown()
                 } catch (error: Exception) {
@@ -2403,7 +2428,6 @@ class AndroidExampleActivity : AppCompatActivity() {
         try {
             nativeVideoCompressionHandle?.cancel()
             stopP2pInboxAutoRefresh()
-            closeP2pDiscoveryService()
             closeP2pChatClient()
             mediaDemoFileManager?.close()
             mediaDemoFileClient?.close()

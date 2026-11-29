@@ -67,6 +67,7 @@
   - 更新监听、请求队列、更新同步、文件诊断及 KV 全部异步。平台入口在线程中登记 JVM/Context，四个指定模块同步等待零命中。认证与文件属性测试模块共 9 项通过。 [请求与 KV 回归](../../../docs/bugfix/BugFix-20261129-uniffi-async-sdk-requests.md)
 - [ ] 3.4 绑定 `messaging/*`、`messaging.rs`、`p2p.rs`、`p2p_discovery.rs` 改异步；验证 `sdk/bindings-ffi/src` 全目录 `block_on` 零命中、`messaging_property_tests` / `p2p_property_tests` 绿
   - 原生 Wire2 `ImClient` 的创建、平台凭据交换、推送登记和退出使用异步入口。验证外部执行器调用、错误详情和 9012。后续迁移旧版 `MessagingClient`、P2P 及 Dart C ABI 中的同步等待。 [IM 宿主回归](../../../docs/bugfix/BugFix-20261129-uniffi-async-im-host.md)
+  - P2P LAN 发现的生命周期、设备列表和事件提取已异步。原生示例按顺序等待同一实例的操作，验证 SDK 本地事件在并发提取时只交付一次。 [发现回归](../../../docs/bugfix/BugFix-20261129-uniffi-async-p2p-discovery.md)
 - [x] 3.5 删除 `api_client.rs` 同步 `ureq` 路径与 `ureq` 依赖；验证 `cargo tree -i ureq` 在默认与 `im,p2p` 组合均为空
   - 已将原生文件配置接到异步 Reqwest，实现原生 `HttpClient`。回环验证取消关闭连接、成功配置保留、错误映射与拒绝重定向。 [回归记录](../../../docs/bugfix/BugFix-20261129-file-config-request-cancellation.md)
   - 原生文件详情和 Range 已复用异步传输。回环验证取消和重开续传、异常范围、同文件并发、解密重试。 [回归记录](../../../docs/bugfix/BugFix-20261129-async-file-range-resume.md)

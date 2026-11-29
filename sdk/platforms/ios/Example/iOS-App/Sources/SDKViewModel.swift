@@ -13,6 +13,7 @@ class SDKViewModel: ObservableObject {
     private var messagingClient: MessagingClient?
     private var p2pChatService: P2pChatService?
     private var p2pDiscoveryService: P2pDiscoveryService?
+    private var lanDiscoveryTask: Task<Void, Never>?
     private var p2pAutoDiscoveryMode = false
     private var p2pLocalAppId: Int64 = 0
     private var p2pLanDiscoveredPeersByAccount: [Int64: [String: Any]] = [:]
@@ -766,7 +767,33 @@ class SDKViewModel: ObservableObject {
         }
     }
 
+    /// Queues a LAN discovery start after any pending discovery operation.
     func startLanDiscovery() {
+        enqueueLanDiscovery { await $0.startLanDiscoveryNow() }
+    }
+
+    /// Queues a stop without blocking the SwiftUI action.
+    func stopLanDiscovery() {
+        enqueueLanDiscovery { await $0.stopLanDiscoveryNow() }
+    }
+
+    /// Queues a peer and event refresh on the active discovery instance.
+    func refreshLanDiscoveryUpdates() {
+        enqueueLanDiscovery { await $0.refreshLanDiscoveryUpdatesNow() }
+    }
+
+    /// Preserves button order while each binding operation suspends.
+    private func enqueueLanDiscovery(_ operation: @escaping @MainActor (SDKViewModel) async -> Void) {
+        let previous = lanDiscoveryTask
+        lanDiscoveryTask = Task { [weak self] in
+            await previous?.value
+            guard let self else { return }
+            await operation(self)
+        }
+    }
+
+    /// Starts discovery for the local identity currently configured in the example.
+    private func startLanDiscoveryNow() async {
         let runtimeStatus = MpIOSRuntime.initialize()
         p2pRuntimeStatus = runtimeStatus.isReadyForLanDiscovery
             ? "iOS runtime ready for LAN discovery"
@@ -787,16 +814,15 @@ class SDKViewModel: ObservableObject {
         }
 
         do {
-            try? p2pDiscoveryService?.stop()
-            p2pDiscoveryService = nil
+            try? await p2pDiscoveryService?.stop()
             let service = P2pDiscoveryService(
                 appId: appId,
                 accountId: localAccountId,
                 deviceId: localDeviceId,
                 endpointId: "ios-demo"
             )
-            try service.start()
             p2pDiscoveryService = service
+            try await service.start()
             p2pLocalAppId = appId
             p2pLanDiscoveryUpdates.removeAll()
             p2pLanDiscoveredPeersByAccount.removeAll()
@@ -804,28 +830,30 @@ class SDKViewModel: ObservableObject {
             let local = try parseJsonObject(service.localAdvertisementJson())
             let endpointId = local["endpoint_id"] as? String ?? "ios-demo"
             p2pLanDiscoveryStatus = "LAN discovery running: appId=\(appId) account=\(localAccountId) device=\(localDeviceId) endpoint=\(endpointId)"
-            refreshLanDiscoveryUpdates()
+            await refreshLanDiscoveryUpdatesNow()
         } catch {
-            try? p2pDiscoveryService?.stop()
+            try? await p2pDiscoveryService?.stop()
             p2pDiscoveryService = nil
             p2pLanDiscoveryStatus = "LAN discovery start failed: \(error.localizedDescription)"
         }
     }
 
-    func stopLanDiscovery() {
-        try? p2pDiscoveryService?.stop()
+    /// Stops the current instance before clearing the example's handle.
+    private func stopLanDiscoveryNow() async {
+        try? await p2pDiscoveryService?.stop()
         p2pDiscoveryService = nil
         p2pLanDiscoveryStatus = "LAN discovery stopped"
     }
 
-    func refreshLanDiscoveryUpdates() {
+    /// Displays an awaited snapshot from the active instance.
+    private func refreshLanDiscoveryUpdatesNow() async {
         guard let service = p2pDiscoveryService else {
             p2pLanDiscoveryStatus = "Start LAN discovery first"
             return
         }
 
         do {
-            let updates = try parseJsonArray(service.drainUpdatesJson())
+            let updates = try parseJsonArray(await service.drainUpdatesJson())
             for item in updates {
                 guard let payloadJson = item["payload_json"] as? String else { continue }
                 let payload = try parseJsonObject(payloadJson)
@@ -840,7 +868,7 @@ class SDKViewModel: ObservableObject {
                 p2pLanDiscoveryUpdates.removeFirst(p2pLanDiscoveryUpdates.count - 6)
             }
 
-            let peers = try parseJsonArray(service.discoveredPeersJson())
+            let peers = try parseJsonArray(await service.discoveredPeersJson())
             p2pLanDiscoveredPeersByAccount.removeAll()
             p2pLanDiscoveryPeers = peers.map { peer in
                 let appId = (peer["app_id"] as? NSNumber)?.int64Value ?? 0
@@ -1717,10 +1745,13 @@ class SDKViewModel: ObservableObject {
     
     deinit {
         nativeVideoCompressionHandle?.cancel()
-        try? p2pDiscoveryService?.stop()
+        let discoveryTask = lanDiscoveryTask
+        let discovery = p2pDiscoveryService
         let update = appLifecycleUpdate
         let client = sdkClient
         Task {
+            await discoveryTask?.value
+            try? await discovery?.stop()
             await update?.value
             try? await client?.shutdown()
         }

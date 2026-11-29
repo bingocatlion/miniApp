@@ -393,19 +393,19 @@ interface P2pChatService {
 interface P2pDiscoveryService {
     constructor(i64 app_id, i64 account_id, i64 device_id, string? endpoint_id);
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void start();
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     void stop();
 
     [Throws=SdkError]
     string local_advertisement_json();
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     string discovered_peers_json();
 
-    [Throws=SdkError]
+    [Async, Throws=SdkError]
     string drain_updates_json();
 };
 // @feature(p2p) end
