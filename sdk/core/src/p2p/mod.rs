@@ -72,7 +72,7 @@ pub use storage::{
 };
 pub use sync_space::{P2pSyncItem, P2pSyncItemKind, P2pSyncItemStatus, P2pSyncSpace};
 #[cfg(all(feature = "p2p-iroh", not(target_arch = "wasm32")))]
-pub use transport::IrohNativeP2pTransport;
+pub use transport::{IrohNativeP2pTransport, P2pCertificateIdentity};
 pub use transport::{
     MockP2pTransport, P2pDeliveryAck, P2pTransport, P2pTransportCapability, P2pTransportEnvelope,
 };

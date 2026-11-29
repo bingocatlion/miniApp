@@ -1,10 +1,16 @@
-use super::{P2pDeliveryAck, P2pTransport, P2pTransportCapability, P2pTransportEnvelope};
+use super::{
+    certificate, P2pCertificateIdentity, P2pDeliveryAck, P2pTransport, P2pTransportCapability,
+    P2pTransportEnvelope,
+};
 use crate::errors::{Result, SdkError};
 use crate::lock::Mutex;
 use crate::p2p::{P2pDevicePeer, P2pLocalIdentity};
 use async_trait::async_trait;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
-use iroh::{endpoint::presets, Endpoint, EndpointAddr, SecretKey};
+use iroh::{
+    endpoint::{presets, VarInt},
+    Endpoint, EndpointAddr, SecretKey,
+};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::task::JoinHandle;
@@ -15,6 +21,7 @@ const IROH_TICKET_PREFIX: &str = "mp-iroh-v1:";
 const MAX_ENVELOPE_BYTES: usize = 16 * 1024 * 1024;
 const MAX_INBOUND_ENVELOPES: usize = 1024;
 const DELIVERY_CONFIRM_TIMEOUT: Duration = Duration::from_secs(30);
+const DEVICE_AUTH_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Native iroh-backed P2P transport.
 ///
@@ -25,6 +32,7 @@ pub struct IrohNativeP2pTransport {
     endpoint: Mutex<Option<Endpoint>>,
     inbound: Arc<Mutex<Vec<P2pTransportEnvelope>>>,
     accept_task: Mutex<Option<JoinHandle<()>>>,
+    certificate_identity: Option<Arc<P2pCertificateIdentity>>,
 }
 
 impl IrohNativeP2pTransport {
@@ -34,7 +42,24 @@ impl IrohNativeP2pTransport {
             endpoint: Mutex::new(None),
             inbound: Arc::new(Mutex::new(Vec::new())),
             accept_task: Mutex::new(None),
+            certificate_identity: None,
         }
+    }
+
+    /// Creates a transport that authenticates both platform devices before exchanging payloads.
+    pub fn with_certificate_identity(identity: P2pCertificateIdentity) -> Self {
+        Self {
+            certificate_identity: Some(Arc::new(identity)),
+            ..Self::new()
+        }
+    }
+
+    /// Returns the running endpoint's iroh identity for registration.
+    pub fn endpoint_id(&self) -> Option<String> {
+        self.endpoint
+            .lock()
+            .as_ref()
+            .map(|endpoint| endpoint.id().to_string())
     }
 
     /// Return this endpoint's local addressing material when running.
@@ -94,10 +119,12 @@ impl IrohNativeP2pTransport {
     fn spawn_accept_loop(
         endpoint: Endpoint,
         inbound: Arc<Mutex<Vec<P2pTransportEnvelope>>>,
+        certificate_identity: Option<Arc<P2pCertificateIdentity>>,
     ) -> JoinHandle<()> {
         tokio::spawn(async move {
             while let Some(incoming) = endpoint.accept().await {
                 let inbound = Arc::clone(&inbound);
+                let identity = certificate_identity.clone();
                 tokio::spawn(async move {
                     let accepting = match incoming.accept() {
                         Ok(accepting) => accepting,
@@ -113,6 +140,19 @@ impl IrohNativeP2pTransport {
                             return;
                         }
                     };
+                    if let Some(identity) = identity {
+                        let proved = timeout(
+                            DEVICE_AUTH_TIMEOUT,
+                            certificate::accept(&connection, &identity),
+                        )
+                        .await;
+                        if !matches!(proved, Ok(Ok(()))) {
+                            tracing::debug!("iroh inbound device authentication rejected");
+                            connection.close(VarInt::from_u32(1), b"device authentication failed");
+                            return;
+                        }
+                        tracing::debug!("iroh inbound device authenticated");
+                    }
 
                     loop {
                         let mut stream = match connection.accept_uni().await {
@@ -184,7 +224,8 @@ impl P2pTransport for IrohNativeP2pTransport {
             })?;
         let accept_endpoint = endpoint.clone();
         let inbound = Arc::clone(&self.inbound);
-        let accept_task = Self::spawn_accept_loop(accept_endpoint, inbound);
+        let accept_task =
+            Self::spawn_accept_loop(accept_endpoint, inbound, self.certificate_identity.clone());
         *self.endpoint.lock() = Some(endpoint);
         *self.accept_task.lock() = Some(accept_task);
         Ok(())
@@ -211,6 +252,11 @@ impl P2pTransport for IrohNativeP2pTransport {
             SdkError::NotConnected("iroh p2p transport is not running".to_string())
         })?;
         let addr = Self::parse_peer_addr(peer)?;
+        if self.certificate_identity.is_some() && addr.id.to_string() != peer.endpoint.endpoint_id {
+            return Err(SdkError::Auth(
+                "P2P endpoint does not match the registered identity".into(),
+            ));
+        }
         let bytes = serde_json::to_vec(&envelope).map_err(|e| {
             SdkError::Serialization(format!("failed to encode p2p transport envelope: {e}"))
         })?;
@@ -220,6 +266,18 @@ impl P2pTransport for IrohNativeP2pTransport {
                 peer.account_id, peer.device_id
             ))
         })?;
+        if let Some(identity) = &self.certificate_identity {
+            let proved = timeout(
+                DEVICE_AUTH_TIMEOUT,
+                certificate::initiate(&connection, identity),
+            )
+            .await;
+            if !matches!(proved, Ok(Ok(()))) {
+                connection.close(VarInt::from_u32(1), b"device authentication failed");
+                return Err(SdkError::Auth("P2P device authentication failed".into()));
+            }
+            tracing::debug!("iroh outbound device authenticated");
+        }
         let mut stream = connection.open_uni().await.map_err(|e| {
             SdkError::ConnectionError(format!("failed to open iroh send stream: {e}"))
         })?;

@@ -278,7 +278,8 @@
   - Chrome 的 `host,im,p2p` 产物可以创建宿主并读取旧版邮箱存储。带已批准 P2P 能力的启动票据调用宿主 `MPP2P.discover` 返回 9012。平台原生客户端的门控合同继续跟踪。 [回归记录](../../../docs/bugfix/BugFix-20261129-sdk-wasm-mailbox-affinity.md)
 - [ ] 10.2 设备证书获取与续签，`peerRegister` 附证书与经 `SecureStorage` 签名的 `endpoint_sig`；验证对 f5 staging 注册成功、篡改签名被拒。依赖：f3 任务 10.1、10.2（设备证书）；f5 任务 7.2
   - 原生 `AppSession::register_p2p_endpoint` 要求票据批准 P2P，使用当前 IM 通道、平台设备证书及登记的签名端口。再次登记会签发并登记新证书。真实本地 Auth、PG17 与 WSS 合同验证成功登记、篡改拒绝和策略停用。预发回执待验收。 [回归记录](../../../docs/bugfix/BugFix-20261129-sdk-certified-peer-registration.md)
-- [ ] 10.3 iroh 连接 ALPN `mp-p2p/1` 首帧证书交换与校验（签名、有效期、同租户同宿主、挑战签名）；验证跨宿主与重放证书两用例被拒
+- [x] 10.3 iroh 连接 ALPN `mp-p2p/1` 首帧证书交换与校验（签名、有效期、同租户同宿主、挑战签名）；验证跨宿主与重放证书两用例被拒
+  - 原生证书传输在首个双向流核对平台证书与双向持钥证明。真实 Iroh 回环验证 1 KiB 载荷、跨宿主拒绝、端点 ID 与票据一致性及上一连接的证明重放拒绝。应用客户端装配继续由 10.4 跟踪。 [回归记录](../../../docs/bugfix/BugFix-20261129-sdk-iroh-device-handshake.md)
 - [ ] 10.4 `discover`、`connect`、`send`（`delivery=sent|queued`）、`onPeer` 接口与 UDL `@feature(p2p)` 导出；验证两进程本地直连收发用例通过
 - [ ] 10.5 邮箱回退与同步（未确认重拉）；验证对端离线写入、上线同步 `received=1` 用例通过。依赖：f5 任务 7.6
 - [ ] 10.6 迁移上游 SDK P2P 测试（`p2p_*_tests`，排除 `p2p_e2ee_tests`）；验证 `cargo test -p mp-sdk-core --features p2p,p2p-iroh` 全绿
