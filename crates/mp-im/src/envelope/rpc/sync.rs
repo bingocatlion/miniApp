@@ -7,13 +7,22 @@ use im_protocol::protocol::{
     UpdatesDifferenceTooLongCtor, UpdatesGetDifferenceResponse,
 };
 
-use crate::repository::diesel_impl::envelope_difference::{
-    EnvelopeDifferenceRead, EnvelopePositions, EnvelopeQueue,
+use crate::envelope::difference::{
+    read_envelope_difference, EnvelopeDifferenceLimits, EnvelopeDifferenceRead, EnvelopePositions,
+    EnvelopeQueue,
 };
+use crate::envelope::sync::{begin_envelope_sync, has_sync_baseline, refresh_sync_activity};
+use crate::envelope::EnvelopeStorageError;
+use crate::protocol::auth_scope::{auth_session_scope_from_context, AuthSessionScope};
 use crate::updates::computation::{build_updates_difference_empty, build_updates_state};
+use crate::updates::config::UpdatesConfig;
+use im_protocol::protocol::UpdatesGetDifferenceRequest;
+use im_protocol::RpcContext;
+
+use super::{rpc_error, sync_position_ahead_error, PgPool};
 
 /// Maps one scoped difference read to the appropriate v2 wire constructor.
-pub(super) fn compose(
+fn compose(
     read: EnvelopeDifferenceRead,
     from: &SyncState,
     date: i64,
@@ -99,29 +108,6 @@ pub(super) fn compose(
     })
 }
 
-/// Reports an authoritative queue head in the shared Wire2 position-error format.
-pub(super) fn sync_position_ahead_error(
-    queue: EnvelopeQueue,
-    client: i64,
-    server: i64,
-) -> ProtocolError {
-    let queue = match queue {
-        EnvelopeQueue::Pts => "pts",
-        EnvelopeQueue::Seq => "seq",
-        EnvelopeQueue::Qts => "qts",
-    };
-    ProtocolError::RpcErrorWithDetails {
-        code: 400,
-        message: "SYNC_POSITION_AHEAD".to_owned(),
-        details: serde_json::json!({
-            "queue": queue,
-            "client": client.to_string(),
-            "server": server.to_string(),
-        })
-        .to_string(),
-    }
-}
-
 /// Carries the captured positions at their full wire width.
 fn sync_state(positions: EnvelopePositions, date: i64) -> SyncState {
     SyncState {
@@ -151,4 +137,100 @@ fn split_new_messages(updates: Vec<UkUpdate>) -> (Vec<UkMessage>, Vec<UkUpdate>)
         }
     }
     (messages, other_updates)
+}
+
+/// Reads the three positions in the authenticated tenant scope and records its baseline.
+pub fn state(pool: Option<&PgPool>, context: &RpcContext) -> ProtocolResult<SyncState> {
+    let scope = auth_session_scope_from_context(context)?;
+    context.open_envelope_sync_gate()?;
+    let pool = pool.ok_or_else(envelope_unavailable)?;
+    let mut conn = pool.get().map_err(|_| envelope_unavailable())?;
+    let positions = begin_envelope_sync(&mut conn, &scope).map_err(|error| match error {
+        EnvelopeStorageError::Validation(_)
+        | EnvelopeStorageError::Database(diesel::result::Error::NotFound) => {
+            ProtocolError::RpcError {
+                code: 401,
+                message: "IM_ENVELOPE_SYNC_SCOPE_INVALID".to_owned(),
+            }
+        }
+        _ => envelope_unavailable(),
+    })?;
+    if !positions.established_baseline {
+        refresh_envelope_activity(&mut conn, &scope);
+    }
+    Ok(SyncState {
+        pts: positions.pts,
+        seq: positions.seq,
+        qts: positions.acked_qts,
+        date: chrono::Utc::now().timestamp(),
+    })
+}
+
+/// Reads the negotiated difference from authenticated, tenant-scoped storage.
+pub fn difference(
+    pool: Option<&PgPool>,
+    config: &UpdatesConfig,
+    context: &RpcContext,
+    request: &UpdatesGetDifferenceRequest,
+    from: &SyncState,
+) -> ProtocolResult<UpdatesGetDifferenceResponse> {
+    let scope = auth_session_scope_from_context(context)?;
+    let limits = EnvelopeDifferenceLimits {
+        pts: request.pts_limit,
+        seq: request.seq_limit,
+        qts: request.qts_limit,
+    };
+    limits
+        .validate(from)
+        .map_err(|reason| ProtocolError::RpcError {
+            code: 400,
+            message: reason.to_owned(),
+        })?;
+    let _difference_guard = context.begin_envelope_difference()?;
+    let pool = pool.ok_or_else(envelope_unavailable)?;
+    let mut conn = pool.get().map_err(|_| envelope_unavailable())?;
+    let map_error = |error| match error {
+        EnvelopeStorageError::Validation(reason)
+            if matches!(
+                reason.as_str(),
+                "PERSISTENT_TIMESTAMP_INVALID" | "LIMIT_INVALID"
+            ) =>
+        {
+            ProtocolError::RpcError {
+                code: 400,
+                message: reason,
+            }
+        }
+        EnvelopeStorageError::Validation(_)
+        | EnvelopeStorageError::Database(diesel::result::Error::NotFound) => {
+            ProtocolError::RpcError {
+                code: 401,
+                message: "IM_ENVELOPE_SYNC_SCOPE_INVALID".to_owned(),
+            }
+        }
+        _ => envelope_unavailable(),
+    };
+    let difference = if has_sync_baseline(&mut conn, &scope).map_err(map_error)? {
+        // The repeatable-read snapshot must begin after live delivery is eligible.
+        context.open_envelope_sync_gate()?;
+        read_envelope_difference(&mut conn, &scope, from, limits, config).map_err(map_error)?
+    } else {
+        EnvelopeDifferenceRead::BaselineRequired
+    };
+    let response = compose(difference, from, chrono::Utc::now().timestamp())?;
+    refresh_envelope_activity(&mut conn, &scope);
+    Ok(response)
+}
+
+/// Report a storage failure without exposing database details in the RPC response.
+fn envelope_unavailable() -> ProtocolError {
+    tracing::debug!("IM envelope sync storage unavailable");
+    rpc_error(503, "IM_ENVELOPE_SYNC_UNAVAILABLE")
+}
+
+/// Records sync activity on a separate write after the successful synchronization read.
+fn refresh_envelope_activity(conn: &mut diesel::PgConnection, scope: &AuthSessionScope) {
+    if refresh_sync_activity(conn, scope).is_err() {
+        tracing::warn!(app_id = scope.app_id, "IM sync activity refresh failed");
+    }
 }

@@ -82,6 +82,21 @@ impl From<serde_json::Error> for RepositoryError {
     }
 }
 
+#[cfg(all(feature = "im", feature = "diesel-backend"))]
+impl From<mp_im::envelope::EnvelopeStorageError> for RepositoryError {
+    /// Preserves the platform repository error contract for shared IM operations.
+    fn from(error: mp_im::envelope::EnvelopeStorageError) -> Self {
+        use mp_im::envelope::EnvelopeStorageError;
+
+        match error {
+            EnvelopeStorageError::Validation(reason) => Self::Validation(reason),
+            EnvelopeStorageError::Serialization(reason) => Self::Serialization(reason),
+            EnvelopeStorageError::Internal(reason) => Self::Internal(reason),
+            EnvelopeStorageError::Database(error) => error.into(),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

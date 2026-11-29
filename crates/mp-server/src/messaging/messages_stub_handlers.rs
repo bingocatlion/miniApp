@@ -45,16 +45,8 @@ pub fn register_messages_with_envelope_inbox(
     registry: &mut MethodRegistry,
     pool: crate::db::DbPool,
 ) {
-    use super::envelope_inbox_handlers::{MessagesAckInboxHandler, MessagesGetInboxHandler};
-
-    let get_inbox = MessagesGetInboxHandler::new(pool.clone());
-    let ack_inbox = MessagesAckInboxHandler::new(pool);
-    register_messages_handlers(
-        registry,
-        None,
-        Some(Box::new(get_inbox)),
-        Some(Box::new(ack_inbox)),
-    );
+    let [get_inbox, ack_inbox] = mp_im::envelope::rpc::inbox_handlers(pool);
+    register_messages_handlers(registry, None, Some(get_inbox), Some(ack_inbox));
 }
 
 /// Registers the complete negotiated message runtime over the production IM pool.
@@ -65,19 +57,23 @@ pub fn register_messages_with_envelope_runtime(
     updates: std::sync::Arc<crate::updates::manager::UpdatesManager>,
     billing: std::sync::Arc<dyn crate::services::billing_checker::BillingChecker>,
 ) {
-    use super::envelope_inbox_handlers::{MessagesAckInboxHandler, MessagesGetInboxHandler};
-    use super::envelope_send_handler::MessagesSendHandler;
+    use super::message_ops_handlers::block_on_billing;
+    use crate::services::billing_checker::quota_error_to_protocol_error;
 
-    register_messages_handlers(
-        registry,
-        Some(Box::new(MessagesSendHandler::new(
-            pool.clone(),
-            updates,
-            billing,
-        ))),
-        Some(Box::new(MessagesGetInboxHandler::new(pool.clone()))),
-        Some(Box::new(MessagesAckInboxHandler::new(pool))),
+    let [send, get_inbox, ack_inbox] = mp_im::envelope::rpc::message_handlers(
+        pool,
+        move |app_id| {
+            block_on_billing(billing.check_message_quota(app_id)).map_err(|error| {
+                quota_error_to_protocol_error(
+                    error
+                        .with_scope(app_id.to_string())
+                        .with_resource("message_send"),
+                )
+            })
+        },
+        move |update| updates.publish_pts_push(update),
     );
+    register_messages_handlers(registry, Some(send), Some(get_inbox), Some(ack_inbox));
 }
 
 /// Registers explicit unavailable responses for message methods that lack business handlers.

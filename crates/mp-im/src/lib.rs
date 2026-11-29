@@ -2,6 +2,8 @@
 
 #[cfg(feature = "server")]
 pub mod cluster;
+#[cfg(feature = "postgres")]
+pub mod envelope;
 #[cfg(feature = "server")]
 pub mod p2p;
 #[cfg(feature = "server")]

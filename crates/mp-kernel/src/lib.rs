@@ -3,6 +3,7 @@
 pub mod device_certificate;
 pub mod ids;
 pub mod im_device_proof;
+pub mod im_session;
 
 pub mod host_key;
 pub mod host_signature;

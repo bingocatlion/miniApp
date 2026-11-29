@@ -11,24 +11,21 @@ use im_protocol::rpc_context::RpcContext;
 use im_protocol::server::rpc::RpcHandler;
 use prost::Message;
 
-use crate::db::DbPool;
-use crate::repository::diesel_impl::envelope_difference::EnvelopeQueue;
-use crate::repository::diesel_impl::envelope_inbox::{
-    ack_device_inbox, read_device_inbox_for_sync, DeviceInboxRead,
-};
-use crate::repository::{AuthSessionScope, RepositoryError};
+use crate::envelope::difference::EnvelopeQueue;
+use crate::envelope::inbox::{ack_device_inbox, read_device_inbox_for_sync, DeviceInboxRead};
+use crate::envelope::EnvelopeStorageError;
+use crate::protocol::auth_scope::{auth_session_scope_from_context, AuthSessionScope};
 
-use super::auth_handlers::auth_session_scope_from_context;
-use super::envelope_difference_response::sync_position_ahead_error;
+use super::{rpc_error, sync_position_ahead_error, PgPool};
 
 /// Serves an inbox page after the main connection has received its sync baseline.
 pub(super) struct MessagesGetInboxHandler {
-    pool: DbPool,
+    pool: PgPool,
 }
 
 impl MessagesGetInboxHandler {
     /// Uses the existing IM serving pool for tenant-scoped reads.
-    pub(super) fn new(pool: DbPool) -> Self {
+    pub(super) fn new(pool: PgPool) -> Self {
         Self { pool }
     }
 }
@@ -77,12 +74,12 @@ impl RpcHandler for MessagesGetInboxHandler {
 
 /// Confirms only the device inbox position already delivered on this connection.
 pub(super) struct MessagesAckInboxHandler {
-    pool: DbPool,
+    pool: PgPool,
 }
 
 impl MessagesAckInboxHandler {
     /// Uses the existing IM serving pool for tenant-scoped acknowledgement.
-    pub(super) fn new(pool: DbPool) -> Self {
+    pub(super) fn new(pool: PgPool) -> Self {
         Self { pool }
     }
 }
@@ -130,9 +127,9 @@ fn synchronized_inbox_scope(
 }
 
 /// Maps repository failures to the inbox contract without exposing database details.
-fn inbox_repository_error(error: RepositoryError) -> ProtocolError {
+fn inbox_repository_error(error: EnvelopeStorageError) -> ProtocolError {
     match error {
-        RepositoryError::Validation(reason)
+        EnvelopeStorageError::Validation(reason)
             if matches!(
                 reason.as_str(),
                 "PERSISTENT_TIMESTAMP_INVALID" | "LIMIT_INVALID" | "QTS_ACK_BEYOND_DELIVERED"
@@ -140,7 +137,8 @@ fn inbox_repository_error(error: RepositoryError) -> ProtocolError {
         {
             rpc_error(400, reason)
         }
-        RepositoryError::Validation(_) | RepositoryError::NotFound(_) => {
+        EnvelopeStorageError::Validation(_)
+        | EnvelopeStorageError::Database(diesel::result::Error::NotFound) => {
             rpc_error(401, "IM_ENVELOPE_SYNC_SCOPE_INVALID")
         }
         _ => inbox_unavailable(),
@@ -151,12 +149,4 @@ fn inbox_repository_error(error: RepositoryError) -> ProtocolError {
 fn inbox_unavailable() -> ProtocolError {
     tracing::debug!("IM envelope inbox storage unavailable");
     rpc_error(503, "IM_ENVELOPE_SYNC_UNAVAILABLE")
-}
-
-/// Construct the domain error carried by the existing RPC envelope.
-fn rpc_error(code: i32, message: impl Into<String>) -> ProtocolError {
-    ProtocolError::RpcError {
-        code,
-        message: message.into(),
-    }
 }

@@ -57,9 +57,7 @@ use crate::messaging::gateway::method_registry::{MethodMeta, MethodRegistry};
 #[cfg(test)]
 use crate::messaging::protocol_storage::SharedServerStorage;
 use crate::messaging::tenant_app_scope::require_tenant_app_scope;
-use crate::repository::{
-    AuthSessionScope, AuthorizationPolicyScope, RepositoryError, TenantAppMappingRepository,
-};
+use crate::repository::{AuthorizationPolicyScope, RepositoryError, TenantAppMappingRepository};
 use crate::services::{account_security::AccountSecurityService, AuthService};
 
 #[cfg(test)]
@@ -229,50 +227,7 @@ fn map_error_code(err: ErrorCode) -> ProtocolError {
     }
 }
 
-/// Convert only the gateway-verified RPC identity into a durable auth scope.
-/// Missing or malformed fields fail closed instead of falling back to defaults.
-pub(crate) fn auth_session_scope_from_context(
-    context: &RpcContext,
-) -> ProtocolResult<AuthSessionScope> {
-    let tenant_id = context
-        .tenant_id()
-        .and_then(|value| Uuid::parse_str(value).ok())
-        .ok_or_else(|| ProtocolError::RpcError {
-            code: 401,
-            message: "AUTH_SESSION_TENANT_REQUIRED".to_string(),
-        })?;
-    let auth_session_id = context
-        .auth_session_id()
-        .and_then(|value| Uuid::parse_str(value).ok())
-        .ok_or_else(|| ProtocolError::RpcError {
-            code: 401,
-            message: "AUTH_SESSION_ID_REQUIRED".to_string(),
-        })?;
-    let app_id = context.app_id().ok_or_else(|| ProtocolError::RpcError {
-        code: 401,
-        message: "AUTH_SESSION_APP_REQUIRED".to_string(),
-    })?;
-    let user_id = context.user_id().ok_or_else(|| ProtocolError::RpcError {
-        code: 401,
-        message: "AUTH_SESSION_USER_REQUIRED".to_string(),
-    })?;
-    let device_id = context.device_id();
-    let protocol_session_id = context.session_id();
-    if app_id <= 0 || user_id <= 0 || device_id <= 0 || protocol_session_id <= 0 {
-        return Err(ProtocolError::RpcError {
-            code: 401,
-            message: "AUTH_SESSION_SCOPE_INVALID".to_string(),
-        });
-    }
-    Ok(AuthSessionScope {
-        tenant_id,
-        app_id,
-        user_id,
-        device_id,
-        protocol_session_id,
-        auth_session_id,
-    })
-}
+pub(crate) use mp_im::protocol::auth_scope::auth_session_scope_from_context;
 
 fn authorization_policy_scope_from_context(
     context: &RpcContext,

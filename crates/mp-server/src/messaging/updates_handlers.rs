@@ -6,7 +6,7 @@ use prost::Message;
 use im_protocol::error::{ProtocolError, ProtocolResult};
 use im_protocol::protocol::{
     input_channel, updates_difference, updates_state, ApiMethodId, InputChannel,
-    InputExtendedChannelCtor, SyncState, UpdatesDifference, UpdatesGetChannelDifferenceRequest,
+    InputExtendedChannelCtor, UpdatesDifference, UpdatesGetChannelDifferenceRequest,
     UpdatesGetChannelDifferenceResponse, UpdatesGetDifferenceRequest, UpdatesGetDifferenceResponse,
     UpdatesGetStateResponse,
 };
@@ -32,7 +32,7 @@ fn record_updates_request_observability(started_at: Instant, slow_request_ms: u6
 }
 
 #[cfg(test)]
-use im_protocol::protocol::{dialog, UpdatesChannelDifference, UpdatesState};
+use im_protocol::protocol::{dialog, SyncState, UpdatesChannelDifference, UpdatesState};
 
 fn normalized_context_app_id(context: &RpcContext) -> i64 {
     context
@@ -63,49 +63,10 @@ impl UpdatesGetStateHandler {
         self.envelope_pool = Some(pool);
         self
     }
-
-    /// Reads the three positions in the authenticated tenant scope and records its baseline.
-    #[cfg(feature = "diesel-backend")]
-    fn envelope_state(&self, context: &RpcContext) -> ProtocolResult<SyncState> {
-        use crate::messaging::auth_handlers::auth_session_scope_from_context;
-        use crate::repository::diesel_impl::envelope_sync::begin_envelope_sync;
-        use crate::repository::RepositoryError;
-
-        let scope = auth_session_scope_from_context(context)?;
-        context.open_envelope_sync_gate()?;
-        let pool = self
-            .envelope_pool
-            .as_ref()
-            .ok_or_else(envelope_unavailable)?;
-        let mut conn = pool.get().map_err(|_| envelope_unavailable())?;
-        let positions = begin_envelope_sync(&mut conn, &scope).map_err(|error| match error {
-            RepositoryError::Validation(_) | RepositoryError::NotFound(_) => {
-                ProtocolError::RpcError {
-                    code: 401,
-                    message: "IM_ENVELOPE_SYNC_SCOPE_INVALID".to_owned(),
-                }
-            }
-            _ => envelope_unavailable(),
-        })?;
-        if !positions.established_baseline {
-            refresh_envelope_activity(&mut conn, &scope);
-        }
-        Ok(SyncState {
-            pts: positions.pts,
-            seq: positions.seq,
-            qts: positions.acked_qts,
-            date: chrono::Utc::now().timestamp(),
-        })
-    }
-
-    /// Reports unavailable v2 storage on builds without the PostgreSQL backend.
-    #[cfg(not(feature = "diesel-backend"))]
-    fn envelope_state(&self, _context: &RpcContext) -> ProtocolResult<SyncState> {
-        Err(envelope_unavailable())
-    }
 }
 
-/// Report a storage failure without exposing database details in the RPC response.
+/// Reports absent v2 storage while preserving the legacy updates handlers.
+#[cfg(not(feature = "diesel-backend"))]
 fn envelope_unavailable() -> ProtocolError {
     tracing::debug!("IM envelope sync storage unavailable");
     ProtocolError::RpcError {
@@ -114,17 +75,10 @@ fn envelope_unavailable() -> ProtocolError {
     }
 }
 
-/// Records sync activity on a separate write after the successful synchronization read.
-#[cfg(feature = "diesel-backend")]
-fn refresh_envelope_activity(
-    conn: &mut crate::db::DbConnection,
-    scope: &crate::repository::AuthSessionScope,
-) {
-    use crate::repository::diesel_impl::envelope_sync::refresh_sync_activity;
-
-    if refresh_sync_activity(conn, scope).is_err() {
-        tracing::warn!(app_id = scope.app_id, "IM sync activity refresh failed");
-    }
+/// Preserves the v2 state response type on builds without the PostgreSQL backend.
+#[cfg(not(feature = "diesel-backend"))]
+fn envelope_state_unavailable() -> ProtocolResult<im_protocol::protocol::SyncState> {
+    Err(envelope_unavailable())
 }
 
 impl RpcHandler for UpdatesGetStateHandler {
@@ -145,7 +99,11 @@ impl RpcHandler for UpdatesGetStateHandler {
             .updates_manager
             .compute_get_state_protocol(app_id, user_id, device_id);
         let sync_state = if context.message_envelope_v2() {
-            let positions = self.envelope_state(context)?;
+            #[cfg(feature = "diesel-backend")]
+            let positions =
+                mp_im::envelope::rpc::sync::state(self.envelope_pool.as_ref(), context)?;
+            #[cfg(not(feature = "diesel-backend"))]
+            let positions = envelope_state_unavailable()?;
             if let Some(updates_state::Kind::UpdatesState(legacy)) = &mut state.kind {
                 legacy.has_im_state = true;
             }
@@ -203,93 +161,6 @@ impl UpdatesGetDifferenceHandler {
             envelope_pool: None,
         }
     }
-
-    /// Reads the negotiated difference from authenticated, tenant-scoped storage.
-    #[cfg(feature = "diesel-backend")]
-    fn envelope_difference(
-        &self,
-        context: &RpcContext,
-        request: &UpdatesGetDifferenceRequest,
-        from: &SyncState,
-    ) -> ProtocolResult<UpdatesGetDifferenceResponse> {
-        use crate::messaging::auth_handlers::auth_session_scope_from_context;
-        use crate::repository::diesel_impl::envelope_difference::{
-            read_envelope_difference, EnvelopeDifferenceLimits, EnvelopeDifferenceRead,
-        };
-        use crate::repository::diesel_impl::envelope_sync::has_sync_baseline;
-        use crate::repository::RepositoryError;
-
-        let scope = auth_session_scope_from_context(context)?;
-        let limits = EnvelopeDifferenceLimits {
-            pts: request.pts_limit,
-            seq: request.seq_limit,
-            qts: request.qts_limit,
-        };
-        limits
-            .validate(from)
-            .map_err(|reason| ProtocolError::RpcError {
-                code: 400,
-                message: reason.to_owned(),
-            })?;
-        let _difference_guard = context.begin_envelope_difference()?;
-        let pool = self
-            .envelope_pool
-            .as_ref()
-            .ok_or_else(envelope_unavailable)?;
-        let mut conn = pool.get().map_err(|_| envelope_unavailable())?;
-        let map_error = |error| match error {
-            RepositoryError::Validation(reason)
-                if matches!(
-                    reason.as_str(),
-                    "PERSISTENT_TIMESTAMP_INVALID" | "LIMIT_INVALID"
-                ) =>
-            {
-                ProtocolError::RpcError {
-                    code: 400,
-                    message: reason,
-                }
-            }
-            RepositoryError::Validation(_) | RepositoryError::NotFound(_) => {
-                ProtocolError::RpcError {
-                    code: 401,
-                    message: "IM_ENVELOPE_SYNC_SCOPE_INVALID".to_owned(),
-                }
-            }
-            _ => envelope_unavailable(),
-        };
-        let difference = if has_sync_baseline(&mut conn, &scope).map_err(map_error)? {
-            // The repeatable-read snapshot must begin after live delivery is eligible.
-            context.open_envelope_sync_gate()?;
-            read_envelope_difference(
-                &mut conn,
-                &scope,
-                from,
-                limits,
-                &self.updates_manager.config(),
-            )
-            .map_err(map_error)?
-        } else {
-            EnvelopeDifferenceRead::BaselineRequired
-        };
-        let response = super::envelope_difference_response::compose(
-            difference,
-            from,
-            chrono::Utc::now().timestamp(),
-        )?;
-        refresh_envelope_activity(&mut conn, &scope);
-        Ok(response)
-    }
-
-    /// Reports unavailable v2 storage on builds without the PostgreSQL backend.
-    #[cfg(not(feature = "diesel-backend"))]
-    fn envelope_difference(
-        &self,
-        _context: &RpcContext,
-        _request: &UpdatesGetDifferenceRequest,
-        _from: &SyncState,
-    ) -> ProtocolResult<UpdatesGetDifferenceResponse> {
-        Err(envelope_unavailable())
-    }
 }
 
 impl RpcHandler for UpdatesGetDifferenceHandler {
@@ -319,7 +190,17 @@ impl RpcHandler for UpdatesGetDifferenceHandler {
 
         let response = match request.from_state.as_ref() {
             Some(from) if context.message_envelope_v2() => {
-                self.envelope_difference(context, &request, from)
+                #[cfg(feature = "diesel-backend")]
+                let difference = mp_im::envelope::rpc::sync::difference(
+                    self.envelope_pool.as_ref(),
+                    &self.updates_manager.config(),
+                    context,
+                    &request,
+                    from,
+                );
+                #[cfg(not(feature = "diesel-backend"))]
+                let difference = Err(envelope_unavailable());
+                difference
             }
             Some(_) => Err(ProtocolError::RpcError {
                 code: 501,

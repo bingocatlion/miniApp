@@ -24,6 +24,7 @@
   - 2026-11-29 WebSocket actor、心跳、写入顺序、关闭和指标事件迁入 `mp-im/protocol/websocket::actor`。独立套件 542 项、宿主 22 项通过。回环 TCP 验证 HTTP 升级、Noise 认证、加密 RPC、文本拒绝与断连注销。兼容宿主验证真实 WSS 收发、撤销、心跳、指标、流结束和退出响应先于关闭。
   - 2026-11-30 `Wire2WebSocketGateway` 提供独立 `/ws/integrated` 装配、授权绑定、RPC 分发和断连收尾。独立套件 542 项通过。Auth 签发的设备会话和 Bearer 凭据两项均通过两个独立回环监听器，使用受限 PG17 校验平台授权，强制停止来源监听器后在另一网关兑换并验证同一令牌不可重放。
   - 2026-11-30 独立与兼容网关共用 `GET /v2/wire/keyset`。独立套件 546 项通过，实际客户端取得离线签名密钥、验证根签名和 ETag，再用发现的密钥完成 Noise 认证与加密 RPC。设备会话和 Bearer 两项实库合同使用不同 Noise 密钥的回环监听器，验证重新发现密钥、PG17 跨网关恢复及拒绝重放。预发 Ingress 渲染包含两个 Wire2 路径。
+  - 2026-11-30 v2 私聊批次、收件箱分页与确认、首次同步及三队列差量的 PostgreSQL 事务迁入 `mp-im/envelope`。共享 RPC 接收配额及提交后投递回调，兼容宿主使用相同的业务处理器。独立套件通过 547 项，生产依赖图排除 `mp-server`。受限 PG17 与兼容合同共 25 项通过，覆盖批次重试及失败回滚、同设备 QTS 确认、三队列差量和租户隔离。
 - [ ] 1.2 `mp-server` 增加 feature `im = ["dep:mp-im", "mp-im/server"]`，`main.rs` 只保留一处 `#[cfg(feature="im")]` 装配（`mp_im::start / stop`），feature 关闭时 `/v1/open/im` 与 `/oauth2/im:credentials` 走 fallback 返回 3800；验证 L0 用例 `should_return_3800_when_im_feature_disabled` 通过
   - 2026-11-29 默认构建实测整段 `/v1/open/im` 路径、通知发送和凭据入口返回 3800。启用 IM 后凭据入口仍校验认证。两种构建各通过 6 项严格回归，默认二进制的路由清单排除回退方法。独立 crate 的启动与关闭装配仍待 1.1。 [回归记录](../../../docs/bugfix/BugFix-20261129-open-im-disabled-fallback.md)
   - 2026-11-29 `mp-server/im` 已选择可选的 `mp-im/server`。默认与仅开启 Redis 的服务依赖树均排除 `mp-im` 和协议 crate。统一启停装配继续跟踪。

@@ -1,6 +1,5 @@
 //! Negotiated messages.send for PLAIN private conversations.
 
-use std::sync::Arc;
 use std::time::Duration;
 
 use im_protocol::error::{ProtocolError, ProtocolResult};
@@ -9,38 +8,36 @@ use im_protocol::rpc_context::RpcContext;
 use im_protocol::server::rpc::RpcHandler;
 use prost::Message;
 
-use super::auth_handlers::auth_session_scope_from_context;
-use super::message_ops_handlers::block_on_billing;
-use crate::db::DbPool;
-use crate::repository::diesel_impl::envelope_send::{
-    send_plain_dm, PlainDmBatch, PlainSendOutcome,
-};
-use crate::repository::RepositoryError;
-use crate::services::billing_checker::{quota_error_to_protocol_error, BillingChecker};
-use crate::updates::manager::UpdatesManager;
+use crate::envelope::send::{send_plain_dm, PlainDmBatch, PlainSendOutcome};
+use crate::envelope::EnvelopeStorageError;
+use crate::protocol::auth_scope::auth_session_scope_from_context;
+use crate::updates::types::{UpdateMessage, UpdatesStorageError};
 
-pub(super) struct MessagesSendHandler {
-    pool: DbPool,
-    updates: Arc<UpdatesManager>,
-    billing: Arc<dyn BillingChecker>,
+use super::{rpc_error, PgPool};
+
+/// Stores a negotiated plain message batch and publishes committed PTS updates.
+pub(super) struct MessagesSendHandler<Q, P> {
+    pool: PgPool,
+    check_quota: Q,
+    publish: P,
 }
 
-impl MessagesSendHandler {
-    /// Uses the same IM pool and post-commit push pipeline as the serving runtime.
-    pub(super) fn new(
-        pool: DbPool,
-        updates: Arc<UpdatesManager>,
-        billing: Arc<dyn BillingChecker>,
-    ) -> Self {
+impl<Q, P> MessagesSendHandler<Q, P> {
+    /// Receives the host quota policy and post-commit delivery adapter.
+    pub(super) fn new(pool: PgPool, check_quota: Q, publish: P) -> Self {
         Self {
             pool,
-            updates,
-            billing,
+            check_quota,
+            publish,
         }
     }
 }
 
-impl RpcHandler for MessagesSendHandler {
+impl<Q, P> RpcHandler for MessagesSendHandler<Q, P>
+where
+    Q: Fn(i64) -> ProtocolResult<()> + Send + Sync,
+    P: Fn(&UpdateMessage) -> Result<(), UpdatesStorageError> + Send + Sync,
+{
     /// Accepts a PLAIN DM batch and publishes online notifications after commit.
     fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
         if !context.message_envelope_v2() {
@@ -53,13 +50,7 @@ impl RpcHandler for MessagesSendHandler {
         let request = MessagesSendRequest::decode(params)
             .map_err(|error| ProtocolError::DecodingError(error.to_string()))?;
         let batch = PlainDmBatch::prepare(&scope, request).map_err(repository_error)?;
-        block_on_billing(self.billing.check_message_quota(scope.app_id)).map_err(|error| {
-            quota_error_to_protocol_error(
-                error
-                    .with_scope(scope.app_id.to_string())
-                    .with_resource("message_send"),
-            )
-        })?;
+        (self.check_quota)(scope.app_id)?;
         let mut conn = self
             .pool
             .get()
@@ -84,7 +75,7 @@ impl RpcHandler for MessagesSendHandler {
             }
         };
         for update in updates {
-            if self.updates.publish_pts_push(&update).is_err() {
+            if (self.publish)(&update).is_err() {
                 tracing::warn!(
                     app_id = update.app_id,
                     pts = update.pts,
@@ -107,18 +98,18 @@ impl RpcHandler for MessagesSendHandler {
 }
 
 /// Maps business failures without exposing database errors.
-fn repository_error(error: RepositoryError) -> ProtocolError {
+fn repository_error(error: EnvelopeStorageError) -> ProtocolError {
     match error {
-        RepositoryError::Validation(reason) if reason == "SYNC_BASELINE_REQUIRED" => {
+        EnvelopeStorageError::Validation(reason) if reason == "SYNC_BASELINE_REQUIRED" => {
             rpc_error(428, &reason)
         }
-        RepositoryError::Validation(reason) if reason == "CONTENT_KIND_FORBIDDEN" => {
+        EnvelopeStorageError::Validation(reason) if reason == "CONTENT_KIND_FORBIDDEN" => {
             rpc_error(403, &reason)
         }
-        RepositoryError::Validation(reason) if reason == "MESSAGE_NOT_FOUND" => {
+        EnvelopeStorageError::Validation(reason) if reason == "MESSAGE_NOT_FOUND" => {
             rpc_error(404, &reason)
         }
-        RepositoryError::Validation(reason)
+        EnvelopeStorageError::Validation(reason)
             if matches!(
                 reason.as_str(),
                 "ENVELOPE_INVALID"
@@ -135,18 +126,10 @@ fn repository_error(error: RepositoryError) -> ProtocolError {
         {
             rpc_error(400, &reason)
         }
-        RepositoryError::Validation(_) => rpc_error(401, "IM_ENVELOPE_SYNC_SCOPE_INVALID"),
+        EnvelopeStorageError::Validation(_) => rpc_error(401, "IM_ENVELOPE_SYNC_SCOPE_INVALID"),
         _ => {
             tracing::debug!("PLAIN DM transaction failed");
             rpc_error(503, "IM_SEND_UNAVAILABLE")
         }
-    }
-}
-
-/// Returns the existing RPC error envelope with a fixed public reason.
-fn rpc_error(code: i32, message: &str) -> ProtocolError {
-    ProtocolError::RpcError {
-        code,
-        message: message.into(),
     }
 }

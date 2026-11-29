@@ -5146,6 +5146,7 @@ dependencies = [
  "log",
  "mp-im-protocol",
  "mp-infra",
+ "mp-kernel",
  "parking_lot 0.12.5",
  "prost 0.12.6",
  "rmp-serde",
@@ -5242,6 +5243,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "thiserror 1.0.69",
+ "uuid",
  "zeroize",
 ]
 

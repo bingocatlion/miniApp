@@ -14,6 +14,7 @@ use im_protocol::wire2::{prologue::Prologue, AcceptPolicy, DefaultAcceptPolicy, 
 use im_protocol::{ProtocolError, ProtocolResult};
 use uuid::Uuid;
 
+pub mod auth_scope;
 pub mod connection;
 #[cfg(feature = "postgres")]
 pub mod platform_auth;
