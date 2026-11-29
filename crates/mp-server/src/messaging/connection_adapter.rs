@@ -23,13 +23,16 @@ use tracing::{debug, error, info, warn};
 use uuid::Uuid;
 
 use im_protocol::protocol::ApiMethodId;
-use im_protocol::server::session_auth::{AuthenticatedIdentity, ChannelFacts};
-use im_protocol::wire2::channel::{now_us, SealingConnection};
+use im_protocol::server::session_auth::{AuthenticatedIdentity, Wire2SessionAuth};
+use im_protocol::wire2::channel::SealingConnection;
 use im_protocol::wire2::resume::ResumeGate;
-use im_protocol::wire2::{
-    uk, Fields, ServerEndpoint, ServerEvent, SessionHandle, TransportKind, WireMessage,
-};
+use im_protocol::wire2::{uk, Fields, ServerEndpoint, SessionHandle, TransportKind, WireMessage};
 use im_protocol::{transport::Connection, ProtocolError, ProtocolResult};
+#[cfg(feature = "diesel-backend")]
+use mp_im::protocol::connection::CLOSE_AFTER_PLATFORM_REVOCATION;
+use mp_im::protocol::connection::{
+    Wire2Connection, Wire2ConnectionHost, Wire2TransportEvent, CLOSE_AFTER_CREDENTIAL_REJECTION,
+};
 use mp_im::protocol::websocket::{SocketLifetime, WsOutboundConnection};
 
 #[cfg(test)]
@@ -205,22 +208,11 @@ async fn sync_connection_role_from_protocol(
     }
 }
 
-/// Per-connection wire2 state (ADR-0019): the server endpoint (Noise XK handshake, AEAD records) and, once the
-/// handshake finished, the shared session used by every outbound frame of this WebSocket.
+/// Wire2 channel and the platform sink attached to its verified identity.
 #[derive(Default)]
 pub(crate) struct Wire2Link {
-    endpoint: Option<ServerEndpoint>,
-    session: Option<SessionHandle>,
+    channel: Wire2Connection,
     push_registered: bool,
-    /// Identity verified by msg3 `ClientAuth` / `wire.Authenticate` / resume (never by client claims).
-    identity: Option<AuthenticatedIdentity>,
-    /// A revoked link no longer dispatches inbound application records while close is queued.
-    #[cfg(feature = "diesel-backend")]
-    revoked: bool,
-    /// Device Noise static key proven in msg3.
-    client_static: [u8; 32],
-    /// Prologue app_ref.
-    app_ref: String,
 }
 
 /// Shared per-connection wire2 state.
@@ -242,18 +234,14 @@ impl PlatformSocket {
         let link = tokio::time::timeout(std::time::Duration::from_secs(1), link.lock())
             .await
             .ok()?;
-        link.identity
-            .clone()
+        link.channel
+            .identity()
+            .cloned()
             .filter(|identity| identity.platform_binding.is_some())
     }
 
     /// Queues the terminal SESSION and close in nonce order if the checked identity is still bound.
     pub(super) async fn revoke(&self, expected: &AuthenticatedIdentity) -> bool {
-        use im_protocol::wire2::{
-            auth,
-            control::{error_code, session_state, SessionState, Status},
-        };
-
         let (Some(link), Some(outbound)) = (self.link.upgrade(), self.outbound.upgrade()) else {
             return false;
         };
@@ -262,39 +250,7 @@ impl PlatformSocket {
         else {
             return false;
         };
-        if link.identity.as_ref() != Some(expected) {
-            return false;
-        }
-        let Some(session) = link.session.clone() else {
-            return false;
-        };
-        let Ok(_order) =
-            tokio::time::timeout(std::time::Duration::from_secs(1), session.send_lock.lock()).await
-        else {
-            return false;
-        };
-        link.revoked = true;
-        link.session = None;
-        link.identity = None;
-        let message = auth::session_message(
-            session_state::REVOKED,
-            &SessionState {
-                device_ref: auth::device_ref(expected.device_id),
-                reason: Some(Status {
-                    code: error_code::AUTH_REQUIRED,
-                    safe_message: im_protocol::wire2::WireReason::SessionRevoked
-                        .name()
-                        .to_owned(),
-                    ..Default::default()
-                }),
-                ..Default::default()
-            },
-        );
-        if let Ok(frames) = session.seal(&message) {
-            enqueue_frames(&outbound, frames);
-        }
-        let _ = outbound.send(CLOSE_AFTER_PLATFORM_REVOCATION.to_vec());
-        true
+        link.channel.revoke(expected, &outbound).await
     }
 }
 
@@ -302,19 +258,17 @@ impl PlatformSocket {
 /// authenticated (the handshake always precedes authentication: credentials only travel in msg3 or a sealed
 /// `wire.Authenticate`). The caller holds the link lock.
 async fn install_secure_binding(
-    link: &mut Wire2Link,
+    push_registered: &mut bool,
+    session: &SessionHandle,
     metadata: &Arc<TokioRwLock<ConnectionMetadata>>,
     protocol_server: &Arc<ProtocolServer>,
     ws_outbound_tx: mpsc::UnboundedSender<Vec<u8>>,
     initial_role: ConnectionRole,
     resume_gate: Option<ResumeGate>,
 ) -> Result<(), String> {
-    if link.push_registered {
+    if *push_registered {
         return Ok(());
     }
-    let Some(session) = link.session.clone() else {
-        return Ok(());
-    };
     let (
         connection_id,
         device_id,
@@ -379,7 +333,7 @@ async fn install_secure_binding(
         }
     }
     session.set_authenticated(true);
-    link.push_registered = true;
+    *push_registered = true;
     info!(
         "wire2 secure binding installed: connection_id={} device_id={} app_scope={}",
         connection_id,
@@ -709,7 +663,8 @@ impl Actor for WsConnectionHandler {
                     .await
                     .online_registry()
                     .unregister_connection(&connection_id);
-                if let (Some(session), Some(_)) = (&link.session, &link.identity) {
+                if let (Some(session), Some(_)) = (link.channel.session(), link.channel.identity())
+                {
                     let gate = context
                         .as_ref()
                         .map_or(ResumeGate::Pending, |context| context.resume_gate());
@@ -891,11 +846,6 @@ impl ProtocolMessage {
     }
 }
 
-/// Queue marker ordered after the Wire2 credential rejection frame. A Wire2 frame is longer.
-const CLOSE_AFTER_CREDENTIAL_REJECTION: [u8; 1] = [0];
-#[cfg(feature = "diesel-backend")]
-const CLOSE_AFTER_PLATFORM_REVOCATION: [u8; 1] = [1];
-
 /// Close notifications queued after the final protocol response.
 #[derive(actix::Message)]
 #[rtype(result = "()")]
@@ -977,7 +927,7 @@ async fn seal_and_enqueue(
     Ok(())
 }
 
-/// Shared per-connection collaborators of the wire2 handlers.
+/// Connects the shared Wire2 state machine to the platform connection registry and RPC handlers.
 struct Wire2Ctx<'a> {
     connection_id: &'a str,
     metadata: &'a Arc<TokioRwLock<ConnectionMetadata>>,
@@ -985,21 +935,81 @@ struct Wire2Ctx<'a> {
     connection_manager: &'a Arc<ConnectionManager>,
     tx: &'a mpsc::UnboundedSender<Vec<u8>>,
     addr: &'a actix::Addr<WsConnectionHandler>,
+    push_registered: &'a mut bool,
 }
 
-/// Enqueue already sealed frames (callers hold the session send lock).
-fn enqueue_frames(tx: &mpsc::UnboundedSender<Vec<u8>>, frames: Vec<Vec<u8>>) {
-    for frame in frames {
-        let _ = tx.send(frame);
+#[async_trait]
+impl Wire2ConnectionHost for Wire2Ctx<'_> {
+    async fn endpoint(&self) -> ServerEndpoint {
+        let server = self.protocol_server.message_server().read().await;
+        server.key_manager().endpoint(TransportKind::Wss)
+    }
+
+    fn session_auth(&self) -> Arc<Wire2SessionAuth> {
+        self.protocol_server.wire2_session_auth()
+    }
+
+    fn requires_platform_credentials(&self) -> bool {
+        self.protocol_server.requires_platform_wire2_credentials()
+    }
+
+    fn unavailable_methods(&self) -> &'static [u32] {
+        super::auth_handlers::RETIRED_AUTH_METHODS
+    }
+
+    async fn register_pending(&mut self, device_id: i64, session: &SessionHandle) {
+        {
+            let mut meta = self.metadata.write().await;
+            meta.device_id = Some(device_id);
+            meta.session_id = Some(CLIENT_SESSION_ID);
+        }
+        let server = self.protocol_server.message_server().read().await;
+        let sink = SealingConnection::new(
+            WsOutboundConnection::new(self.connection_id.to_string(), None, self.tx.clone()),
+            session.clone(),
+        );
+        if let Err(error) = server.register_device_connection(device_id, sink).await {
+            warn!(connection_id = self.connection_id, %error, "wire2 pending connection registration failed");
+        }
+    }
+
+    async fn install_identity(
+        &mut self,
+        identity: &AuthenticatedIdentity,
+        session: &SessionHandle,
+        resume_gate: Option<ResumeGate>,
+    ) -> Result<(), String> {
+        apply_wire2_identity(identity, session, self, resume_gate).await
+    }
+
+    async fn dispatch(
+        &self,
+        message: WireMessage,
+        session: &SessionHandle,
+        identity: Option<&AuthenticatedIdentity>,
+    ) {
+        handle_wire2_message(message, session, identity, self).await;
+    }
+
+    fn notify(&self, event: Wire2TransportEvent) {
+        match event {
+            Wire2TransportEvent::HandshakeRejected(frame) => {
+                self.addr.do_send(ProtocolMessage::new(frame))
+            }
+            Wire2TransportEvent::Close(reason) => self.addr.do_send(Wire2Close { reason }),
+            Wire2TransportEvent::Authentication { authenticated } => {
+                self.addr.do_send(Wire2AuthOutcome { authenticated })
+            }
+        }
     }
 }
 
 /// Apply a verified identity to this WebSocket: metadata, push sink + registry binding, connection manager entry
 /// and the device-online event. Replaces the retired JSON text `auth` control.
 async fn apply_wire2_identity(
-    link: &mut Wire2Link,
     identity: &AuthenticatedIdentity,
-    cx: &Wire2Ctx<'_>,
+    session: &SessionHandle,
+    cx: &mut Wire2Ctx<'_>,
     resume_gate: Option<ResumeGate>,
 ) -> Result<(), String> {
     let protocol_user_id = if identity.platform_binding.is_some() {
@@ -1027,15 +1037,14 @@ async fn apply_wire2_identity(
     }
     let initial_role = if let Some(gate) = resume_gate {
         im_protocol::server::ConnectionRole::from(gate).into()
-    } else if link.session.as_ref().is_some_and(|session| {
-        session.has_capability(im_protocol::wire2::control::MESSAGE_ENVELOPE_V2)
-    }) {
+    } else if session.has_capability(im_protocol::wire2::control::MESSAGE_ENVELOPE_V2) {
         ConnectionRole::Pending
     } else {
         ConnectionRole::Normal
     };
     install_secure_binding(
-        link,
+        cx.push_registered,
+        session,
         cx.metadata,
         cx.protocol_server,
         cx.tx.clone(),
@@ -1073,10 +1082,6 @@ async fn apply_wire2_identity(
         identity.device_id,
         identity.tenant_id.parse().ok(),
     );
-    link.identity = Some(identity.clone());
-    cx.addr.do_send(Wire2AuthOutcome {
-        authenticated: true,
-    });
     info!(
         "wire2 channel authenticated: connection_id={} device_id={} app_scope={}",
         cx.connection_id,
@@ -1090,9 +1095,7 @@ async fn apply_wire2_identity(
     Ok(())
 }
 
-/// Handle one inbound binary WebSocket message: drive the wire2 endpoint (handshake, records), authenticate the
-/// channel from msg3 / `wire.Authenticate` / resume, and dispatch REQUESTs. Fatal wire errors (MCAV, tamper,
-/// replay, oversize, …) close the socket.
+/// Serializes inbound connection state and supplies the platform gateway hooks.
 #[allow(clippy::too_many_arguments)]
 async fn handle_wire2_binary(
     bin: &[u8],
@@ -1104,248 +1107,21 @@ async fn handle_wire2_binary(
     tx: &mpsc::UnboundedSender<Vec<u8>>,
     addr: &actix::Addr<WsConnectionHandler>,
 ) {
-    let cx = Wire2Ctx {
+    let mut link = wire2.lock().await;
+    let Wire2Link {
+        channel,
+        push_registered,
+    } = &mut *link;
+    let mut ctx = Wire2Ctx {
         connection_id,
         metadata,
         protocol_server,
         connection_manager,
         tx,
         addr,
+        push_registered,
     };
-    let mut link = wire2.lock().await;
-    #[cfg(feature = "diesel-backend")]
-    if link.revoked {
-        return;
-    }
-    if link.endpoint.is_none() {
-        let server = protocol_server.message_server().read().await;
-        link.endpoint = Some(server.key_manager().endpoint(TransportKind::Wss));
-    }
-    let send_lock = link.session.as_ref().map(|s| Arc::clone(&s.send_lock));
-    let order = match &send_lock {
-        Some(lock) => Some(lock.lock().await),
-        None => None,
-    };
-    let step = link
-        .endpoint
-        .as_mut()
-        .expect("endpoint initialized above")
-        .on_frame(bin, now_us());
-    let (event, frames) = match step {
-        Ok(step) => step,
-        Err(failure) => {
-            drop(order);
-            warn!(
-                "wire2 connection closed: connection_id={} reason={} bytes={}",
-                connection_id,
-                failure.error.reason,
-                bin.len()
-            );
-            if let Some(reject) = failure.reject_frame {
-                addr.do_send(ProtocolMessage::new(reject));
-            }
-            addr.do_send(Wire2Close {
-                reason: failure.error.reason,
-            });
-            return;
-        }
-    };
-    enqueue_frames(tx, frames);
-    drop(order);
-
-    match event {
-        ServerEvent::Offered { prologue, .. } => {
-            debug!(
-                "wire2 HS_INIT accepted: connection_id={} client_build={}",
-                connection_id, prologue.client_build
-            );
-        }
-        ServerEvent::Established {
-            session,
-            device_id,
-            client_static,
-            auth,
-            app_ref,
-        } => {
-            info!(
-                "wire2 session established: connection_id={} device_id={} static_key_hash={} credentials={}",
-                connection_id,
-                device_id,
-                hex::encode(&im_protocol::wire2::endpoint::static_key_hash(&client_static)[..8]),
-                !auth.access_token.is_empty() || !auth.resume_token.is_empty()
-            );
-            session.set_unavailable_methods(super::auth_handlers::RETIRED_AUTH_METHODS);
-            link.session = Some(session.clone());
-            link.client_static = client_static;
-            link.app_ref = app_ref;
-            {
-                let mut meta = metadata.write().await;
-                meta.device_id = Some(device_id);
-                meta.session_id = Some(CLIENT_SESSION_ID);
-            }
-            {
-                // pre-auth RPCs (wire allowlist) need a connection context; pushes only reach Normal connections
-                let server = protocol_server.message_server().read().await;
-                let sink = SealingConnection::new(
-                    WsOutboundConnection::new(connection_id.to_string(), None, tx.clone()),
-                    session.clone(),
-                );
-                if let Err(error) = server.register_device_connection(device_id, sink).await {
-                    warn!(
-                        "wire2 pending connection registration failed: connection_id={} error={}",
-                        connection_id, error
-                    );
-                }
-            }
-            let session_auth = protocol_server.wire2_session_auth();
-            let facts = ChannelFacts {
-                connection_id,
-                client_static: &client_static,
-                app_ref: &link.app_ref.clone(),
-            };
-            let step = {
-                // seal + enqueue the SESSION (and replayed PUSHes) under the send lock; pushes sealed after the
-                // binding below therefore follow them on the wire
-                let _order = session.send_lock.lock().await;
-                match session_auth.on_established(facts, &auth, &session).await {
-                    Ok(mut step) => {
-                        enqueue_frames(tx, std::mem::take(&mut step.frames));
-                        step
-                    }
-                    Err(error) => {
-                        warn!(
-                            "wire2 SESSION not sealed: connection_id={} {}",
-                            connection_id, error
-                        );
-                        addr.do_send(Wire2Close {
-                            reason: error.reason,
-                        });
-                        return;
-                    }
-                }
-            };
-            if let Some(rejection) = &step.rejection {
-                info!(
-                    "wire2 msg3 credential not accepted: connection_id={} reason={}",
-                    connection_id, rejection.safe_message
-                );
-                addr.do_send(Wire2AuthOutcome {
-                    authenticated: false,
-                });
-                if rejection.code == im_protocol::wire2::control::error_code::AUTH_REQUIRED
-                    && protocol_server.requires_platform_wire2_credentials()
-                {
-                    link.session = None;
-                    let _ = tx.send(CLOSE_AFTER_CREDENTIAL_REJECTION.to_vec());
-                    return;
-                }
-            }
-            if let Some(identity) = step.identity.clone() {
-                if let Err(message) =
-                    apply_wire2_identity(&mut link, &identity, &cx, step.resume_gate).await
-                {
-                    warn!(
-                        "wire2 secure binding failed: connection_id={} {}",
-                        connection_id, message
-                    );
-                    addr.do_send(Wire2Close {
-                        reason: im_protocol::wire2::WireReason::SessionRevoked,
-                    });
-                }
-            }
-        }
-        ServerEvent::Messages(messages) => {
-            let Some(session) = link.session.clone() else {
-                return;
-            };
-            for message in messages {
-                if let Fields::Request {
-                    request_id,
-                    method_id,
-                    ..
-                } = message.fields
-                {
-                    if method_id == im_protocol::wire2::auth::WIRE_AUTHENTICATE_METHOD_ID {
-                        wire2_authenticate(&mut link, request_id, &message, &session, &cx).await;
-                        continue;
-                    }
-                }
-                handle_wire2_message(message, &session, link.identity.as_ref(), &cx).await;
-            }
-        }
-    }
-}
-
-/// `wire.Authenticate` on a pending (or already authenticated, same account) channel.
-async fn wire2_authenticate(
-    link: &mut Wire2Link,
-    request_id: u64,
-    message: &WireMessage,
-    session: &SessionHandle,
-    cx: &Wire2Ctx<'_>,
-) {
-    let order = session.send_lock.lock().await;
-    let request = match im_protocol::wire2::auth::decode_authenticate_request(message) {
-        Ok((_, request)) => request,
-        Err(error) => {
-            let reply = im_protocol::wire2::session::request_error(
-                request_id,
-                im_protocol::wire2::auth::WIRE_AUTHENTICATE_METHOD_ID,
-                error.reason,
-                0,
-            );
-            if let Ok(frames) = session.seal(&reply) {
-                enqueue_frames(cx.tx, frames);
-            }
-            return;
-        }
-    };
-    let client_static = link.client_static;
-    let app_ref = link.app_ref.clone();
-    let facts = ChannelFacts {
-        connection_id: cx.connection_id,
-        client_static: &client_static,
-        app_ref: &app_ref,
-    };
-    let was_authenticated = link.identity.is_some();
-    let step = match cx
-        .protocol_server
-        .wire2_session_auth()
-        .on_authenticate_request(facts, request_id, &request, link.identity.as_ref(), session)
-        .await
-    {
-        Ok(step) => step,
-        Err(error) => {
-            warn!(
-                "wire.Authenticate reply not sealed: connection_id={} {}",
-                cx.connection_id, error
-            );
-            cx.addr.do_send(Wire2Close {
-                reason: error.reason,
-            });
-            return;
-        }
-    };
-    enqueue_frames(cx.tx, step.frames);
-    drop(order);
-    if let Some(identity) = step.identity {
-        if was_authenticated {
-            if identity.platform_binding.is_some() {
-                link.identity = Some(identity);
-            }
-        } else {
-            if let Err(message) = apply_wire2_identity(link, &identity, cx, step.resume_gate).await
-            {
-                warn!(
-                    "wire2 secure binding failed: connection_id={} {}",
-                    cx.connection_id, message
-                );
-                cx.addr.do_send(Wire2Close {
-                    reason: im_protocol::wire2::WireReason::SessionRevoked,
-                });
-            }
-        }
-    }
+    channel.receive(connection_id, bin, tx, &mut ctx).await;
 }
 
 /// Dispatch one application message of an established wire2 session (unary Uk request or server stream).

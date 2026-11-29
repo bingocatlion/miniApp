@@ -25,7 +25,7 @@
 ```text
 mp-im/                      # crate 整体 optional：mp-server/im 通过 mp-im/websocket 启用 server
   src/lib.rs                pub fn configure(cfg: &mut ServiceConfig, state: &ImServices)；pub async fn start(...)/stop()
-  src/protocol/             [已搬: Wire2 会话装配、信封协商、平台鉴权、跨节点恢复、WebSocket 升级与清理；待搬: 独立监听与 RPC 装配]
+  src/protocol/             [已搬: Wire2 会话装配、Noise 入站处理、平台鉴权、跨节点恢复、WebSocket 升级与清理；待搬: 独立监听与 RPC 装配]
   src/routing/              [已搬: 更新状态；待搬: messaging/{message_router.rs, ordering_deduplication.rs, offline_handler.rs}]
   src/cluster/              [已搬: 节点注册、心跳、分片路由、故障转移]
   src/updates/              [已搬: 类型与契约、计算、计数缓存、内存、Redis、PostgreSQL、ScyllaDB、Basu、写入]
@@ -58,6 +58,8 @@ P0 搬迁第一刀：原 `crates/backend` 中 IM 代码只加 `#[cfg(feature = "
 `mp-im::protocol::platform_auth::PlatformSessionAuthenticator` 验证平台签发的 IM JWT、Noise 设备绑定和宿主应用范围，并通过租户事务检查 PostgreSQL 会话、续期凭据、在线撤销及推送设备。Auth 签发方复用该模块的 JWT 声明结构。宿主提供签名密钥、受限数据库连接池和时钟。
 
 `mp-im/websocket` 提供 HTTP 升级、出站帧队列和 `SocketCleanup`。兼容宿主的 `/ws/integrated` 注入连接 actor 和协议运行时。宿主停止 HTTP 监听后调用 `drain`，等待断连注销及恢复快照完成。独立入口可通过 `cargo test -p mp-im --features websocket --lib protocol::websocket::tests` 验证升级和跨运行时清理契约。
+
+`mp-im::protocol::connection::Wire2Connection` 持有 Noise 端点、现行身份和恢复所需的宿主应用范围。调用方按连接串行调用 `receive`，通过 `Wire2ConnectionHost` 提供密钥端点、设备登记、身份装配和 RPC 分发。协议运行时按 nonce 顺序发送握手、SESSION 和重放帧，并在在线撤销时先提交加密的 `SESSION(REVOKED)`。当前 Actix actor 将共享运行时的关闭通知转成 WebSocket 关闭帧。用 `cargo test -p mp-im --features postgres,websocket --lib protocol::connection::tests` 可验证独立 Noise 客户端握手和授权绑定。
 
 `mp-im/server` 提供 P2P 对等端发现、通话生命周期、信令投递和证书授权接口。宿主通过 `P2pCallRelay` 接入在线连接。PostgreSQL 适配器继续调用宿主的证书服务，并在同一事务提交通话终态和离线邮箱记录。
 
