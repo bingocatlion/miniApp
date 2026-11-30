@@ -163,6 +163,18 @@ let stats = migrator.migrate_partitions(&[UpdatePartitionKey::User { app_id, use
 
 `mp-im::updates::event_bus::dead_letter_replay_worker::DeadLetterReplayWorker` 接受宿主提供的 `DeadLetterStore`、Updates 仓储和重放配置。设备 SEQ 的重放需要通过 `new_with_runtime_parts` 传入事件生产者。宿主可用 `run_once(now)` 执行一次扫描，或持有 `spawn` 返回的关闭句柄运行周期任务。调用方可使用 `InMemoryDeadLetterStore`，或启用 `postgres` 后通过 `dead_letter_postgres::new_sql_store(pool)` 打开已迁移的 `ab_im.updates_dead_letters`。兼容入口仍通过原配置选择仓储。
 
+`mp-im::updates::event_bus::batch::process_batch` 提供控制事件排序、分区内 PTS/QTS 写入顺序与重试。兼容消费者把应用事件与保存死信作为回调传入，平台继续记录队列指标。新死信 ID 采用 `dlq:<UUID>`，重放按存储的原 ID 查找历史记录。
+
+```rust
+use mp_im::updates::event_bus::batch::process_batch;
+
+process_batch(events, max_retries, apply_event, |record| {
+    if let Err(error) = dead_letters.save(record) {
+        tracing::error!(%error, "failed to persist Updates dead letter");
+    }
+});
+```
+
 PostgreSQL 写入在事件所属租户内提交。自动重放需要账号可在事务内切换为 `ab_im_worker`，使用 `WITH INHERIT FALSE, SET TRUE` 授权。普通列表、取出和清理按连接原有的 RLS 权限执行。运行时账号无需 schema `CREATE` 权限。 [数据库角色配置](../ops/deployment.md#独立-im-网关)
 
 自动重放调用 `list_replay_due` 获取到期记录，在 `claim_replay` 成功后执行，并以 `finish_replay` 条件提交结果。自定义仓储需实现条件领取和写回。120 秒后其他 worker 可接管中断的领取；已被接管的旧领取再写回时返回未更新。

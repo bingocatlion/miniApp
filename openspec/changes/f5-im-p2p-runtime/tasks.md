@@ -55,6 +55,7 @@
   - 2026-11-30 死信重放采用条件领取和 120 秒租约。PG17.12 双连接竞争同一条记录时只有一方成功。期限届满后可接管，旧租约提交和重复完成均返回未更新。PG17 运行态 14 项、迁移合同 7 项通过。 [回归记录](../../../docs/bugfix/BugFix-20261130-im-dead-letter-replay-claim.md)
   - 2026-11-30 提交 `b043dcbd` 在隔离 Alpine Linux ARM64 上通过 ScyllaDB 5.4.9 实库验收。两条独立连接验证旧任务回填、原子领取、重试、分片和归档。 [回归记录](../../../docs/bugfix/BugFix-20261130-im-scylla-cleanup-row.md)
   - 2026-11-30 Updates 配置中心和跨存储迁移工具移入 `mp-im`。真实 Redis 验证同进程的独立配置中心各收到一次更新，释放后订阅退出。独立库在 Redis 组合下通过 650 项，包含 9 个迁移用例。兼容事件消费与宿主集成继续拆分。 [接口与示例](../../../docs/detailed-design/services/mp-im.md) · [Redis 回归](../../../docs/bugfix/BugFix-20261130-im-redis-config-subscriptions.md)
+  - 2026-11-30 同步和异步兼容消费者共用 `mp-im` 的事件批处理，保持控制事件到达顺序、分区内写入顺序、重试上限与死信记录。新死信 ID 支持多进程共享仓储。独立 `server` 库测试通过 632 项。实际存储写入和推送的宿主适配继续拆分。 [接口与示例](../../../docs/detailed-design/services/mp-im.md) · [死信回归](../../../docs/bugfix/BugFix-20261130-im-dead-letter-id-scope.md)
 - [x] 1.2 `mp-server` 增加 feature `im = ["dep:mp-im", "mp-im/server"]`，`main.rs` 只保留一处 `#[cfg(feature="im")]` 装配（`mp_im::start / stop`），feature 关闭时 `/v1/open/im` 与 `/oauth2/im:credentials` 走 fallback 返回 3800；验证 L0 用例 `should_return_3800_when_im_feature_disabled` 通过
   - 2026-11-29 默认构建实测整段 `/v1/open/im` 路径、通知发送和凭据入口返回 3800。启用 IM 后凭据入口仍校验认证。两种构建各通过 6 项严格回归，默认二进制的路由清单排除回退方法。独立 crate 的启动与关闭装配仍待 1.1。 [回归记录](../../../docs/bugfix/BugFix-20261129-open-im-disabled-fallback.md)
   - 2026-11-29 `mp-server/im` 已选择可选的 `mp-im/server`。默认与仅开启 Redis 的服务依赖树均排除 `mp-im` 和协议 crate。统一启停装配继续跟踪。

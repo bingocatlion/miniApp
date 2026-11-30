@@ -44,6 +44,7 @@ use crate::updates::types::{
 };
 use crate::updates::write::seq_deliverer::SeqDeliverer;
 use crate::updates::write::seq_drain::SeqDrainer;
+use mp_im::updates::event_bus::batch::process_batch;
 use tracing::{instrument::WithSubscriber, Instrument};
 #[cfg(feature = "otel")]
 use tracing_opentelemetry::OpenTelemetrySpanExt;
@@ -351,63 +352,12 @@ where
                 metrics.record_updates_event_bus_consumed();
             }
         }
-        let mut pts_batches: HashMap<(i64, i64), Vec<UpdateMessage>> = HashMap::new();
-        let mut qts_batches: HashMap<(i64, i64, i64), Vec<UpdateMessage>> = HashMap::new();
-        let mut channel_batches: HashMap<(i64, i64), Vec<UpdateMessage>> = HashMap::new();
-
-        for event in events {
-            match event {
-                UpdatesEvent::WritePts(message) => {
-                    pts_batches
-                        .entry((message.app_id, message.user_id))
-                        .or_default()
-                        .push(message);
-                }
-                UpdatesEvent::WriteQts(message) => {
-                    qts_batches
-                        .entry((message.app_id, message.user_id, message.device_id))
-                        .or_default()
-                        .push(message);
-                }
-                UpdatesEvent::WriteChannel(message) => {
-                    if let Some(channel_id) = message.channel_id {
-                        channel_batches
-                            .entry((message.app_id, channel_id))
-                            .or_default()
-                            .push(message);
-                    } else {
-                        self.process_with_retry(UpdatesEvent::WriteChannel(message), || {
-                            Err("CHANNEL_ID_REQUIRED".to_string())
-                        });
-                    }
-                }
-                other => {
-                    self.process_with_retry(other.clone(), || self.handle_event(other.clone()))
-                }
-            }
-        }
-
-        for mut messages in pts_batches.into_values() {
-            messages.sort_by_key(|message| message.pts);
-            for message in messages {
-                let event = UpdatesEvent::WritePts(message.clone());
-                self.process_with_retry(event, || self.apply_write_pts_message(&message));
-            }
-        }
-        for mut messages in qts_batches.into_values() {
-            messages.sort_by_key(|message| message.qts);
-            for message in messages {
-                let event = UpdatesEvent::WriteQts(message.clone());
-                self.process_with_retry(event, || self.apply_write_qts_message(&message));
-            }
-        }
-        for mut messages in channel_batches.into_values() {
-            messages.sort_by_key(|message| message.pts);
-            for message in messages {
-                let event = UpdatesEvent::WriteChannel(message.clone());
-                self.process_with_retry(event, || self.apply_write_channel_message(&message));
-            }
-        }
+        process_batch(
+            events,
+            self.max_retries,
+            |event| self.handle_event(event),
+            |record| self.save_dead_letter(record),
+        );
         if let (Some(metrics), Some(backlog)) =
             (&self.metrics, self.event_consumer.pending_events_len())
         {
@@ -416,34 +366,9 @@ where
         count
     }
 
-    fn process_with_retry<F>(&self, event: UpdatesEvent, mut apply: F)
-    where
-        F: FnMut() -> Result<(), String>,
-    {
-        for attempt in 0..=self.max_retries {
-            match apply() {
-                Ok(()) => return,
-                Err(reason) => {
-                    if reason.contains("claim_status=claimed") {
-                        self.save_dead_letter(event.clone(), attempt, reason);
-                        return;
-                    }
-                    if attempt == self.max_retries {
-                        self.save_dead_letter(event.clone(), self.max_retries, reason);
-                    }
-                }
-            }
-        }
-    }
-
-    fn save_dead_letter(&self, event: UpdatesEvent, retry_count: usize, reason: String) {
-        let record = DeadLetterRecord::pending(
-            build_dead_letter_id(),
-            event.clone(),
-            retry_count,
-            reason,
-            now_unix_ts(),
-        );
+    /// Persists the shared dead-letter record and updates platform observability.
+    fn save_dead_letter(&self, record: DeadLetterRecord) {
+        let is_delete = self.metrics.is_some() && is_delete_message_write_event(&record.event);
         if let Err(e) = self.dead_letter_store.save(record) {
             log::error!("failed to persist dead letter event: {}", e);
         }
@@ -456,7 +381,7 @@ where
                     labels.backend,
                 );
             }
-            if is_delete_message_write_event(&event) {
+            if is_delete {
                 metrics.record_im_dialog_delete_update_write_failed();
             }
         }
@@ -599,11 +524,12 @@ where
         }
     }
 
-    fn handle_event(&self, event: UpdatesEvent) -> Result<(), String> {
+    /// Applies one ordered event through the compatibility host's storage and delivery services.
+    fn handle_event(&self, event: &UpdatesEvent) -> Result<(), String> {
         match event {
-            UpdatesEvent::WritePts(message) => self.apply_write_pts_message(&message),
-            UpdatesEvent::WriteQts(message) => self.apply_write_qts_message(&message),
-            UpdatesEvent::WriteChannel(message) => self.apply_write_channel_message(&message),
+            UpdatesEvent::WritePts(message) => self.apply_write_pts_message(message),
+            UpdatesEvent::WriteQts(message) => self.apply_write_qts_message(message),
+            UpdatesEvent::WriteChannel(message) => self.apply_write_channel_message(message),
             UpdatesEvent::WriteDeviceSeqUpdate {
                 app_id,
                 user_id,
@@ -611,45 +537,51 @@ where
                 date,
                 event_id,
                 updates,
-            } => self
-                .apply_write_device_seq_update(app_id, user_id, device_id, date, event_id, updates),
+            } => self.apply_write_device_seq_update(
+                *app_id,
+                *user_id,
+                *device_id,
+                *date,
+                event_id.clone(),
+                updates.clone(),
+            ),
             UpdatesEvent::QtsConfirmed {
                 app_id,
                 user_id,
                 device_id,
                 confirmed_qts,
-            } => self.handle_qts_confirmed(app_id, user_id, device_id, confirmed_qts),
+            } => self.handle_qts_confirmed(*app_id, *user_id, *device_id, *confirmed_qts),
             UpdatesEvent::PushNotification(notification) => {
-                self.handle_push_notification(&notification)
+                self.handle_push_notification(notification)
             }
             UpdatesEvent::TracedPushNotification {
                 notification,
                 traceparent,
-            } => self.handle_push_notification_with_parent(&notification, Some(&traceparent)),
+            } => self.handle_push_notification_with_parent(notification, Some(traceparent)),
             UpdatesEvent::DeviceOnline {
                 app_id,
                 user_id,
                 device_id,
-            } => self.handle_device_online(app_id, user_id, device_id),
+            } => self.handle_device_online(*app_id, *user_id, *device_id),
             UpdatesEvent::DeviceOffline {
                 app_id,
                 user_id,
                 device_id,
-            } => self.handle_device_offline(app_id, user_id, device_id),
+            } => self.handle_device_offline(*app_id, *user_id, *device_id),
             UpdatesEvent::DeviceLogout {
                 app_id,
                 user_id,
                 device_id,
-            } => self.handle_device_logout(app_id, user_id, device_id),
+            } => self.handle_device_logout(*app_id, *user_id, *device_id),
             UpdatesEvent::AdminDisconnectUserConnections {
                 app_id,
                 user_id,
                 request_id,
                 origin_node_id,
             } => self.handle_admin_disconnect_user_connections(
-                app_id,
-                user_id,
-                &request_id,
+                *app_id,
+                *user_id,
+                request_id,
                 origin_node_id.as_deref(),
             ),
             UpdatesEvent::AuthorizationSessionRevoked {
@@ -659,10 +591,10 @@ where
                 request_id,
                 origin_node_id,
             } => self.handle_authorization_session_revoked(
-                app_id,
-                user_id,
-                &auth_session_id,
-                &request_id,
+                *app_id,
+                *user_id,
+                auth_session_id,
+                request_id,
                 origin_node_id.as_deref(),
             ),
             UpdatesEvent::AuthorizationPolicyChanged {
@@ -673,11 +605,11 @@ where
                 request_id,
                 origin_node_id,
             } => self.handle_authorization_policy_changed(
-                &tenant_id,
-                app_id,
-                user_id,
-                policy_version,
-                &request_id,
+                tenant_id,
+                *app_id,
+                *user_id,
+                *policy_version,
+                request_id,
                 origin_node_id.as_deref(),
             ),
             UpdatesEvent::ModerationReportCreated {
@@ -689,13 +621,13 @@ where
                 report_status,
                 event_id,
             } => self.handle_moderation_report_created(
-                &tenant_id,
-                app_id,
-                report_id,
-                &target_type,
+                tenant_id,
+                *app_id,
+                *report_id,
+                target_type,
                 target_id.as_deref(),
-                &report_status,
-                &event_id,
+                report_status,
+                event_id,
             ),
         }
     }
@@ -1833,14 +1765,6 @@ fn default_dead_letter_store() -> Arc<dyn DeadLetterStore> {
     {
         crate::updates::event_bus::dead_letter_store::global_dead_letter_store()
     }
-}
-
-fn build_dead_letter_id() -> String {
-    use std::sync::atomic::{AtomicU64, Ordering};
-
-    static SEQ: AtomicU64 = AtomicU64::new(1);
-    let seq = SEQ.fetch_add(1, Ordering::Relaxed);
-    format!("dlq:{}:{}", now_unix_ts(), seq)
 }
 
 #[cfg(test)]

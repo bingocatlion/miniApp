@@ -427,3 +427,4 @@
 | 2026-11-30 | BF-20261130-35 | 两个 worker 重复重放同一条死信 | Updates / 死信重放 | 状态更新只按记录 ID 写入 | 双连接条件领取、期限接管和旧结果拒绝 | [详情](docs/bugfix/BugFix-20261130-im-dead-letter-replay-claim.md) |
 | 2026-11-30 | BF-20261130-36 | 独立 IM 镜像构建缺少 RLS 豁免清单 | 独立镜像 / 迁移 | Docker 构建上下文遗漏编译时嵌入的 JSON | 将文件纳入构建上下文和 CI 触发路径 | [详情](docs/bugfix/BugFix-20261130-im-image-rls-context.md) |
 | 2026-11-30 | BF-20261130-37 | Redis 配置中心漏收同进程变更，释放后仍订阅 | IM Updates / Redis | 来源标识碰撞，监听线程持有强发送端 | 单次本地通知、其他中心收到变更、释放后 watcher 和 Redis 订阅关闭 | [详情](docs/bugfix/BugFix-20261130-im-redis-config-subscriptions.md) |
+| 2026-11-30 | BF-20261130-38 | Updates 死信 ID 会在不同副本间冲突 | IM Updates / 死信 | 秒级时间和每进程序号组合成主键 | 新死信用 UUID，历史 ID 保持可查 | [详情](docs/bugfix/BugFix-20261130-im-dead-letter-id-scope.md) |

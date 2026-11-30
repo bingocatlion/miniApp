@@ -1,6 +1,7 @@
 //! Updates event bus backends.
 
 pub mod basu;
+pub mod batch;
 #[cfg(feature = "postgres")]
 pub mod dead_letter_postgres;
 pub mod dead_letter_replay_worker;

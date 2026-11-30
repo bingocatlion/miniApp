@@ -1781,3 +1781,10 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 真实 Redis 确认两个同进程实例都能收到变更，来源实例只通知一次。释放中心后，watcher 关闭，Redis 上的空闲订阅退出。独立 `redis-cache` 库测试共 650 项全绿，包含显式执行的 Redis 夹具。
 - 独立网关与平台 `im,redis-cache,mq-nats,scylla-backend` 构建检查通过。生产依赖树确认独立网关无 `mp-server` 依赖，平台默认构建排除两个 IM crate。
 - F5 为 48/59。任务 1.1 的兼容事件消费和宿主集成继续拆分。 [回归记录](../bugfix/BugFix-20261130-im-redis-config-subscriptions.md)
+
+### 2026-11-30 · Updates 批处理与死信记录拆分
+
+- `mp-im` 统一处理控制事件顺序、账号 PTS、设备 QTS 与频道写入排序。兼容宿主提供事件执行、死信仓储和指标。已领取后写入失败直接进入死信。
+- 新记录使用 `dlq:<UUID>`。历史 ID 继续按字符串读取。独立 `server` 库 632 项全绿，覆盖有序应用、缺失频道 ID、重试耗尽和已领取失败。
+- 兼容事件总线通过 72 项。真实 PostgreSQL 17.12、Redis 和 NATS JetStream 的 4 个合同目标共 27 项通过，零失败、忽略、过滤或跳过。包含授权广播、审核 outbox 投递、死信重放和跨节点差量。
+- F5 为 48/59，剩余 11 项。任务 1.1 的 Updates 存储写入、投递与宿主集成继续拆分。 [死信回归](../bugfix/BugFix-20261130-im-dead-letter-id-scope.md)
