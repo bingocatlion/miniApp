@@ -422,3 +422,4 @@
 | 2026-11-30 | BF-20261130-30 | 设备 ACK 重试遗漏已确认队列项 | 兼容 Wire2 / Updates | 游标提交后清理失败，重复确认跳过删除 | 重试清理旧记录，保留游标之后的记录，重复重试幂等 | [详情](docs/bugfix/BugFix-20261130-im-delivery-ack-cleanup-retry.md) |
 | 2026-11-30 | BF-20261130-31 | 清理任务状态写入失败仍执行删除 | Updates 保留清理 | 协调器忽略 `Running` 写入错误 | 跳过该任务，保持同批任务推进，下一轮处理仍为待处理的任务 | [详情](docs/bugfix/BugFix-20261130-im-cleanup-start-state.md) |
 | 2026-11-30 | BF-20261130-32 | 清理任务被重复领取，失败重试无法推进 | Updates 保留清理 / PostgreSQL / 内存 | 无条件写入状态，重试复用已存在任务的插入接口 | 两协调器只执行一次，重复入队保留状态，重试次数写入并限制 | [详情](docs/bugfix/BugFix-20261130-im-cleanup-attempts.md) |
+| 2026-11-30 | BF-20261130-33 | ScyllaDB 清理状态切换跨分区搬行 | Updates 清理 / ScyllaDB | 旧表用状态作为分区键 | 回填到按任务 ID 定位的行，领取与重试用轻量事务 | [详情](docs/bugfix/BugFix-20261130-im-scylla-cleanup-row.md) |

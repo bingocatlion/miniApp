@@ -10,7 +10,8 @@ use async_trait::async_trait;
 use im_protocol::protocol::UkUpdate;
 use mp_server::repository::DevicePushProvider;
 use mp_server::updates::backends::scylla_backend::{
-    ensure_updates_schema, ScyllaUpdatesBackend, DEFAULT_UPDATES_SCYLLA_KEYSPACE,
+    ensure_updates_schema, updates_schema_cql_statements, ScyllaUpdatesBackend,
+    DEFAULT_UPDATES_SCYLLA_KEYSPACE,
 };
 use mp_server::updates::push::{
     test_resolved_device_push_token, ExternalPushFailureRecord, ExternalPushFailureStatus,
@@ -18,6 +19,7 @@ use mp_server::updates::push::{
     ExternalPushRetryWorkerConfig, ExternalPushTokenResolver, InMemoryExternalPushTokenResolver,
     PushPayload, PushResult,
 };
+use mp_server::updates::traits::cleanup::CleanupTaskStore;
 use mp_server::updates::traits::counters::{
     AccountSeqCounter, DeliverySeqCounter, PtsCounter, QtsCounter, SeqCounter,
 };
@@ -30,7 +32,7 @@ use mp_server::updates::traits::message_stores::{
 };
 use mp_server::updates::traits::push_progress::DevicePushProgress;
 use mp_server::updates::traits::seq_queue::SeqQueueStore;
-use mp_server::updates::types::{UpdateMessage, UpdatePartitionKey};
+use mp_server::updates::types::{TaskStatus, UpdateMessage, UpdatePartitionKey};
 use scylla::client::execution_profile::ExecutionProfile;
 use scylla::client::session::Session;
 use scylla::client::session_builder::SessionBuilder;
@@ -163,6 +165,163 @@ async fn scylla_session() -> Option<(Arc<Session>, String)> {
 async fn scylla_backend() -> Option<ScyllaUpdatesBackend> {
     let (session, keyspace) = scylla_session().await?;
     Some(ScyllaUpdatesBackend::new(session, keyspace).expect("create scylla updates backend"))
+}
+
+/// Exercises legacy import, atomic ownership, retries and retention on a real CQL server.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn scylla_cleanup_imports_legacy_rows_and_claims_each_attempt_once() {
+    let Some((session, _)) = scylla_session().await else {
+        return;
+    };
+    let keyspace = format!("mp_cleanup_{}", uuid::Uuid::new_v4().simple());
+    session.query_unpaged(
+        format!("CREATE KEYSPACE {keyspace} WITH replication = {{'class': 'SimpleStrategy', 'replication_factor': 1}}"),
+        (),
+    ).await.unwrap();
+    let cleanup_prefix = format!("CREATE TABLE IF NOT EXISTS {keyspace}.cleanup_tasks");
+    for ddl in updates_schema_cql_statements(&keyspace)
+        .unwrap()
+        .into_iter()
+        .filter(|statement| statement.starts_with(&cleanup_prefix))
+    {
+        session.query_unpaged(ddl, ()).await.unwrap();
+    }
+    let primary = ScyllaUpdatesBackend::new(session.clone(), &keyspace).unwrap();
+    let error = primary
+        .pending_tasks(7, 1)
+        .expect_err("the copy must complete before polling");
+    assert!(error
+        .to_string()
+        .contains("cleanup legacy copy has not completed"));
+    let created = chrono::DateTime::from_timestamp(1_700_000_000, 0).unwrap();
+    let partition = UpdatePartitionKey::Device {
+        app_id: 91,
+        user_id: 17,
+        device_id: 32,
+    };
+    for (status, id, completed) in [
+        ("pending", "legacy", None),
+        ("pending", "finished", None),
+        ("completed", "finished", Some(1_700_000_001_i64)),
+    ] {
+        session.query_unpaged(
+            format!("INSERT INTO {keyspace}.cleanup_tasks (status, created_at, id, partition_key, task_type, shard_id, parameters, retry_count, scheduled_at, completed_at)
+                VALUES (?, ?, ?, ?, 'qts_device_logout', 7, '{{}}', 0, 0, ?)"),
+            (status, created, id, partition.to_db_key(), completed),
+        ).await.unwrap();
+    }
+
+    ensure_updates_schema(&session, &keyspace).await.unwrap();
+    let (other_session, _) = scylla_session().await.expect("open another driver session");
+    let secondary = ScyllaUpdatesBackend::new(other_session, &keyspace).unwrap();
+    let snapshot = primary.get_by_id("legacy").unwrap().expect("imported task");
+    assert_eq!(snapshot.created_at, created.timestamp());
+    assert_eq!(snapshot.partition, partition);
+    assert_eq!(
+        secondary.get_by_id("finished").unwrap().unwrap().status,
+        TaskStatus::Completed
+    );
+    assert_eq!(primary.pending_tasks(7, 1).unwrap()[0].id, snapshot.id);
+    assert_eq!(
+        secondary.count_by_status(7, TaskStatus::Pending).unwrap(),
+        1
+    );
+
+    let start = Arc::new(std::sync::Barrier::new(2));
+    let claim = |worker: ScyllaUpdatesBackend| {
+        let start = start.clone();
+        let snapshot = snapshot.clone();
+        tokio::spawn(async move {
+            start.wait();
+            worker.claim_pending(&snapshot).unwrap()
+        })
+    };
+    let (left, right) = tokio::join!(claim(primary.clone()), claim(secondary.clone()));
+    assert_ne!(
+        left.unwrap(),
+        right.unwrap(),
+        "one worker must own the attempt"
+    );
+    secondary.save_task(snapshot.clone()).unwrap();
+    assert_eq!(
+        primary.get_by_id("legacy").unwrap().unwrap().status,
+        TaskStatus::Running
+    );
+
+    primary
+        .update_status("legacy", TaskStatus::Failed, Some("attempt failed".into()))
+        .unwrap();
+    let failed = secondary.get_by_id("legacy").unwrap().unwrap();
+    assert_eq!(secondary.get_failed_tasks(7, 1).unwrap()[0].retry_count, 0);
+    assert!(primary.requeue_failed(&failed, 1).unwrap());
+    assert!(!secondary.requeue_failed(&failed, 1).unwrap());
+    assert!(!secondary.claim_pending(&snapshot).unwrap());
+    let retried = secondary.get_by_id("legacy").unwrap().unwrap();
+    assert_eq!(retried.retry_count, 1);
+    assert_eq!(retried.started_at, None);
+    assert_eq!(retried.completed_at, None);
+    assert_eq!(retried.error_message, None);
+    primary.update_shard_id("legacy", 8).unwrap();
+    assert!(!secondary.claim_pending(&retried).unwrap());
+    let moved = secondary.get_by_id("legacy").unwrap().unwrap();
+    assert_eq!(moved.shard_id, 8);
+    assert!(secondary.claim_pending(&moved).unwrap());
+    secondary
+        .update_status("legacy", TaskStatus::Failed, None)
+        .unwrap();
+    assert!(!primary
+        .requeue_failed(&primary.get_by_id("legacy").unwrap().unwrap(), 1)
+        .unwrap());
+    primary
+        .update_status("legacy", TaskStatus::Completed, None)
+        .unwrap();
+    assert_eq!(primary.delete_completed_before(i64::MAX).unwrap(), 2);
+    assert!(secondary.get_by_id("legacy").unwrap().is_none());
+
+    // Replaying a legacy copy cannot resurrect rows pruned by the canonical store.
+    session
+        .query_unpaged(
+            format!("DELETE FROM {keyspace}.cleanup_tasks_migration WHERE version = 1"),
+            (),
+        )
+        .await
+        .unwrap();
+    ensure_updates_schema(&session, &keyspace).await.unwrap();
+    let restarted = ScyllaUpdatesBackend::new(session.clone(), &keyspace).unwrap();
+    assert!(restarted.get_by_id("legacy").unwrap().is_none());
+    assert!(restarted.get_by_id("finished").unwrap().is_none());
+
+    let fresh = mp_server::updates::types::CleanupTask {
+        id: "fresh".into(),
+        ..snapshot.clone()
+    };
+    restarted.save_task(fresh).unwrap();
+    restarted.delete_task("fresh").unwrap();
+    let rows = session
+        .query_unpaged(
+            format!("SELECT id FROM {keyspace}.cleanup_tasks_by_id WHERE id = 'fresh'"),
+            (),
+        )
+        .await
+        .unwrap()
+        .into_rows_result()
+        .unwrap();
+    assert_eq!(rows.maybe_first_row::<(String,)>().unwrap(), None);
+    let next = mp_server::updates::types::CleanupTask {
+        created_at: snapshot.created_at + 1,
+        ..snapshot
+    };
+    restarted.save_task(next).unwrap();
+    assert_eq!(
+        restarted.get_by_id("legacy").unwrap().unwrap().status,
+        TaskStatus::Pending
+    );
+    restarted.delete_task("legacy").unwrap();
+    assert!(restarted.get_by_id("legacy").unwrap().is_none());
+    session
+        .query_unpaged(format!("DROP KEYSPACE {keyspace}"), ())
+        .await
+        .unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

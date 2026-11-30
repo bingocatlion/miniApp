@@ -17,7 +17,6 @@ use crate::push::external_push_failure_store::{
     ExternalPushEndpointIdentity, ExternalPushFailureRecord, ExternalPushFailureStatus,
     ExternalPushFailureStore,
 };
-use crate::updates::traits::cleanup::CleanupTaskStore;
 use crate::updates::traits::counters::{
     AccountSeqCounter, DeliverySeqCounter, PtsCounter, QtsCounter, SeqCounter,
 };
@@ -29,8 +28,7 @@ use crate::updates::traits::message_stores::{
 use crate::updates::traits::push_progress::DevicePushProgress;
 use crate::updates::traits::seq_queue::SeqQueueStore;
 use crate::updates::types::{
-    CleanupTask, CleanupTaskType, PushType, TaskStatus, UpdateMessage, UpdatePartitionKey,
-    UpdatesStorageError,
+    CleanupTaskType, PushType, TaskStatus, UpdateMessage, UpdatePartitionKey, UpdatesStorageError,
 };
 
 const COUNTERS_TABLE: &str = "updates_counters";
@@ -38,6 +36,7 @@ const PTS_TABLE: &str = "pts_messages";
 const QTS_TABLE: &str = "qts_messages";
 const CHANNEL_TABLE: &str = "channel_messages";
 const SEQ_QUEUE_TABLE: &str = "seq_queue";
+mod cleanup;
 const CLEANUP_TABLE: &str = "cleanup_tasks";
 const PUSH_PROGRESS_TABLE: &str = "push_progress";
 const DELIVERY_MSG_ID_MAP_TABLE: &str = "delivery_msg_id_map";
@@ -108,6 +107,7 @@ pub struct ScyllaUpdatesBackend {
     keyspace: String,
     seq_queue_ttl: Duration,
     lwt_max_retries: usize,
+    cleanup_migrated: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl std::fmt::Debug for ScyllaUpdatesBackend {
@@ -328,6 +328,7 @@ impl ScyllaUpdatesBackend {
             keyspace,
             seq_queue_ttl,
             lwt_max_retries: lwt_max_retries.max(1),
+            cleanup_migrated: Arc::default(),
         })
     }
 
@@ -970,175 +971,6 @@ impl ScyllaUpdatesBackend {
         .map_err(|err| UpdatesStorageError::QueryFailed(format!("dequeue seq queue failed: {err}")))
     }
 
-    fn save_cleanup_task_internal(&self, task: CleanupTask) -> Result<(), UpdatesStorageError> {
-        let table = self.table_name(CLEANUP_TABLE);
-        let session = Arc::clone(&self.session);
-        self.run_async(async move {
-            let statuses = [
-                task_status_to_db_value(TaskStatus::Pending),
-                task_status_to_db_value(TaskStatus::Running),
-                task_status_to_db_value(TaskStatus::Completed),
-                task_status_to_db_value(TaskStatus::Failed),
-            ];
-
-            let mut created_at = None::<DateTime<Utc>>;
-            for status in statuses {
-                let select_result = session
-                    .query_unpaged(
-                        format!(
-                            "SELECT created_at FROM {table} WHERE status = ? AND id = ? ALLOW FILTERING"
-                        ),
-                        (status, task.id.as_str()),
-                    )
-                    .await
-                    .map_err(|err| format!("select existing cleanup task failed: {err}"))?;
-                let rows = select_result
-                    .into_rows_result()
-                    .map_err(|err| format!("decode existing cleanup task rows failed: {err}"))?;
-                let iter = rows
-                    .rows::<(DateTime<Utc>,)>()
-                    .map_err(|err| format!("typed decode existing cleanup task rows failed: {err}"))?;
-                for row in iter {
-                    let (existing_created_at,) =
-                        row.map_err(|err| format!("decode existing cleanup task row failed: {err}"))?;
-                    created_at = Some(match created_at {
-                        Some(prev) => prev.min(existing_created_at),
-                        None => existing_created_at,
-                    });
-                    session
-                        .query_unpaged(
-                            format!(
-                                "DELETE FROM {table} WHERE status = ? AND created_at = ? AND id = ?"
-                            ),
-                            (status, existing_created_at, task.id.as_str()),
-                        )
-                        .await
-                        .map_err(|err| format!("delete existing cleanup task failed: {err}"))?;
-                }
-            }
-
-            let now = Utc::now();
-            let created_at = created_at.unwrap_or(now);
-            session
-                .query_unpaged(
-                    format!(
-                        "INSERT INTO {table} \
-                         (status, created_at, id, partition_key, task_type, shard_id, parameters, retry_count, scheduled_at, started_at, completed_at, error_message, updated_at) \
-                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
-                    ),
-                    (
-                        task_status_to_db_value(task.status),
-                        created_at,
-                        task.id,
-                        task.partition.to_db_key(),
-                        cleanup_task_type_to_db_value(task.task_type),
-                        task.shard_id,
-                        task.parameters,
-                        task.retry_count,
-                        task.scheduled_at,
-                        task.started_at,
-                        task.completed_at,
-                        task.error_message,
-                        now,
-                    ),
-                )
-                .await
-                .map_err(|err| format!("insert cleanup task failed: {err}"))?;
-            Ok(())
-        })
-        .map_err(|err| UpdatesStorageError::QueryFailed(format!("save cleanup task failed: {err}")))
-    }
-
-    fn pending_cleanup_tasks_internal(
-        &self,
-        shard_id: i32,
-        limit: usize,
-    ) -> Result<Vec<CleanupTask>, UpdatesStorageError> {
-        let table = self.table_name(CLEANUP_TABLE);
-        let fetch_limit = limit.max(1) as i32;
-        let session = Arc::clone(&self.session);
-        self.run_async(async move {
-            let result = session
-                .query_unpaged(
-                    format!(
-                        "SELECT id, partition_key, task_type, status, shard_id, parameters, retry_count, created_at, scheduled_at, started_at, completed_at, error_message \
-                         FROM {table} WHERE status = ? AND shard_id = ? LIMIT ? ALLOW FILTERING"
-                    ),
-                    (
-                        task_status_to_db_value(TaskStatus::Pending),
-                        shard_id,
-                        fetch_limit,
-                    ),
-                )
-                .await
-                .map_err(|err| format!("select pending cleanup tasks failed: {err}"))?;
-            let rows = result
-                .into_rows_result()
-                .map_err(|err| format!("decode pending cleanup rows failed: {err}"))?;
-            let iter = rows
-                .rows::<(
-                    String,
-                    String,
-                    String,
-                    String,
-                    i32,
-                    String,
-                    i32,
-                    DateTime<Utc>,
-                    i64,
-                    Option<i64>,
-                    Option<i64>,
-                    Option<String>,
-                )>()
-                .map_err(|err| format!("typed decode pending cleanup rows failed: {err}"))?;
-
-            let mut tasks = Vec::new();
-            for row in iter {
-                let (
-                    id,
-                    partition_key,
-                    task_type,
-                    status,
-                    row_shard_id,
-                    parameters,
-                    retry_count,
-                    created_at,
-                    scheduled_at,
-                    started_at,
-                    completed_at,
-                    error_message,
-                ) =
-                    row.map_err(|err| format!("decode pending cleanup row failed: {err}"))?;
-                if let Some(partition) = UpdatePartitionKey::from_db_key(&partition_key) {
-                    tasks.push((
-                        created_at,
-                        CleanupTask {
-                            id,
-                            partition,
-                            task_type: cleanup_task_type_from_db_value(&task_type),
-                            status: task_status_from_db_value(&status),
-                            shard_id: row_shard_id,
-                            parameters,
-                            retry_count,
-                            created_at: created_at.timestamp(),
-                            scheduled_at,
-                            started_at,
-                            completed_at,
-                            error_message,
-                        },
-                    ));
-                }
-            }
-            tasks.sort_by(|lhs, rhs| lhs.0.cmp(&rhs.0).then(lhs.1.id.cmp(&rhs.1.id)));
-            Ok(tasks
-                .into_iter()
-                .take(limit.max(1))
-                .map(|(_, task)| task)
-                .collect())
-        })
-        .map_err(|err| UpdatesStorageError::QueryFailed(format!("list pending cleanup tasks failed: {err}")))
-    }
-
     fn get_last_pushed_seq_internal(
         &self,
         key: UpdatePartitionKey,
@@ -1638,313 +1470,6 @@ impl ScyllaUpdatesBackend {
         .map_err(|err| UpdatesStorageError::QueryFailed(format!("persist seq_queue failed: {err}")))
     }
 
-    fn get_cleanup_by_id_internal(
-        &self,
-        task_id: &str,
-    ) -> Result<Option<CleanupTask>, UpdatesStorageError> {
-        let table = self.table_name(CLEANUP_TABLE);
-        let session = Arc::clone(&self.session);
-        let task_id = task_id.to_string();
-        self.run_async(async move {
-            let statuses = [
-                task_status_to_db_value(TaskStatus::Pending),
-                task_status_to_db_value(TaskStatus::Running),
-                task_status_to_db_value(TaskStatus::Completed),
-                task_status_to_db_value(TaskStatus::Failed),
-            ];
-
-            for status in statuses {
-                let result = session
-                    .query_unpaged(
-                        format!(
-                            "SELECT id, partition_key, task_type, status, shard_id, parameters, retry_count, created_at, scheduled_at, started_at, completed_at, error_message \
-                             FROM {table} WHERE status = ? AND id = ? ALLOW FILTERING"
-                        ),
-                        (status, task_id.as_str()),
-                    )
-                    .await
-                    .map_err(|err| format!("select cleanup by id failed: {err}"))?;
-                let rows = result
-                    .into_rows_result()
-                    .map_err(|err| format!("decode cleanup by id rows failed: {err}"))?;
-                let row = rows
-                    .maybe_first_row::<(
-                        String,
-                        String,
-                        String,
-                        String,
-                        i32,
-                        String,
-                        i32,
-                        DateTime<Utc>,
-                        i64,
-                        Option<i64>,
-                        Option<i64>,
-                        Option<String>,
-                    )>()
-                    .map_err(|err| format!("decode cleanup by id first row failed: {err}"))?;
-
-                if let Some((id, partition_key, task_type, row_status, shard_id, parameters, retry_count, created_at, scheduled_at, started_at, completed_at, error_message)) = row {
-                    if let Some(partition) = UpdatePartitionKey::from_db_key(&partition_key) {
-                        return Ok(Some(CleanupTask {
-                            id,
-                            partition,
-                            task_type: cleanup_task_type_from_db_value(&task_type),
-                            status: task_status_from_db_value(&row_status),
-                            shard_id,
-                            parameters,
-                            retry_count,
-                            created_at: created_at.timestamp(),
-                            scheduled_at,
-                            started_at,
-                            completed_at,
-                            error_message,
-                        }));
-                    }
-                }
-            }
-
-            Ok(None)
-        })
-        .map_err(|err| UpdatesStorageError::QueryFailed(format!("get cleanup by id failed: {err}")))
-    }
-
-    fn update_cleanup_status_internal(
-        &self,
-        task_id: &str,
-        status: TaskStatus,
-        error: Option<String>,
-    ) -> Result<(), UpdatesStorageError> {
-        let mut task = self.get_cleanup_by_id_internal(task_id)?.ok_or_else(|| {
-            UpdatesStorageError::QueryFailed(format!("cleanup task not found: {task_id}"))
-        })?;
-        task.status = status;
-        task.error_message = error;
-        let now = current_unix_timestamp_seconds();
-        if status == TaskStatus::Running {
-            task.started_at = Some(now);
-        }
-        if matches!(status, TaskStatus::Completed | TaskStatus::Failed) {
-            task.completed_at = Some(now);
-        }
-        self.save_cleanup_task_internal(task)
-    }
-
-    fn delete_cleanup_task_internal(&self, task_id: &str) -> Result<(), UpdatesStorageError> {
-        let table = self.table_name(CLEANUP_TABLE);
-        let session = Arc::clone(&self.session);
-        let task_id = task_id.to_string();
-        self.run_async(async move {
-            let statuses = [
-                task_status_to_db_value(TaskStatus::Pending),
-                task_status_to_db_value(TaskStatus::Running),
-                task_status_to_db_value(TaskStatus::Completed),
-                task_status_to_db_value(TaskStatus::Failed),
-            ];
-
-            for status in statuses {
-                let result = session
-                    .query_unpaged(
-                        format!(
-                            "SELECT created_at FROM {table} WHERE status = ? AND id = ? ALLOW FILTERING"
-                        ),
-                        (status, task_id.as_str()),
-                    )
-                    .await
-                    .map_err(|err| format!("select cleanup task for delete failed: {err}"))?;
-                let rows = result
-                    .into_rows_result()
-                    .map_err(|err| format!("decode cleanup delete rows failed: {err}"))?;
-                let iter = rows
-                    .rows::<(DateTime<Utc>,)>()
-                    .map_err(|err| format!("typed decode cleanup delete rows failed: {err}"))?;
-                for row in iter {
-                    let (created_at,) =
-                        row.map_err(|err| format!("decode cleanup delete row failed: {err}"))?;
-                    session
-                        .query_unpaged(
-                            format!(
-                                "DELETE FROM {table} WHERE status = ? AND created_at = ? AND id = ?"
-                            ),
-                            (status, created_at, task_id.as_str()),
-                        )
-                        .await
-                        .map_err(|err| format!("delete cleanup task row failed: {err}"))?;
-                }
-            }
-            Ok(())
-        })
-        .map_err(|err| UpdatesStorageError::QueryFailed(format!("delete cleanup task failed: {err}")))
-    }
-
-    fn count_cleanup_by_status_internal(
-        &self,
-        shard_id: i32,
-        status: TaskStatus,
-    ) -> Result<u64, UpdatesStorageError> {
-        let table = self.table_name(CLEANUP_TABLE);
-        let session = Arc::clone(&self.session);
-        self.run_async(async move {
-            let result = session
-                .query_unpaged(
-                    format!(
-                        "SELECT COUNT(*) FROM {table} WHERE status = ? AND shard_id = ? ALLOW FILTERING"
-                    ),
-                    (task_status_to_db_value(status), shard_id),
-                )
-                .await
-                .map_err(|err| format!("count cleanup by status failed: {err}"))?;
-            let rows = result
-                .into_rows_result()
-                .map_err(|err| format!("count cleanup by status rows decode failed: {err}"))?;
-            let row = rows
-                .maybe_first_row::<(i64,)>()
-                .map_err(|err| format!("count cleanup by status first row decode failed: {err}"))?;
-            Ok(row.map(|(count,)| count.max(0) as u64).unwrap_or(0))
-        })
-        .map_err(|err| UpdatesStorageError::QueryFailed(format!("count cleanup by status failed: {err}")))
-    }
-
-    fn get_failed_cleanup_tasks_internal(
-        &self,
-        shard_id: i32,
-        limit: usize,
-    ) -> Result<Vec<CleanupTask>, UpdatesStorageError> {
-        let table = self.table_name(CLEANUP_TABLE);
-        let fetch_limit = limit.max(1) as i32;
-        let session = Arc::clone(&self.session);
-        self.run_async(async move {
-            let result = session
-                .query_unpaged(
-                    format!(
-                        "SELECT id, partition_key, task_type, status, shard_id, parameters, retry_count, created_at, scheduled_at, started_at, completed_at, error_message \
-                         FROM {table} WHERE status = ? AND shard_id = ? LIMIT ? ALLOW FILTERING"
-                    ),
-                    (
-                        task_status_to_db_value(TaskStatus::Failed),
-                        shard_id,
-                        fetch_limit,
-                    ),
-                )
-                .await
-                .map_err(|err| format!("select failed cleanup tasks failed: {err}"))?;
-            let rows = result
-                .into_rows_result()
-                .map_err(|err| format!("decode failed cleanup rows failed: {err}"))?;
-            let iter = rows
-                .rows::<(
-                    String,
-                    String,
-                    String,
-                    String,
-                    i32,
-                    String,
-                    i32,
-                    DateTime<Utc>,
-                    i64,
-                    Option<i64>,
-                    Option<i64>,
-                    Option<String>,
-                )>()
-                .map_err(|err| format!("typed decode failed cleanup rows failed: {err}"))?;
-
-            let mut tasks = Vec::new();
-            for row in iter {
-                let (id, partition_key, task_type, status, row_shard_id, parameters, retry_count, created_at, scheduled_at, started_at, completed_at, error_message) =
-                    row.map_err(|err| format!("decode failed cleanup row failed: {err}"))?;
-                if let Some(partition) = UpdatePartitionKey::from_db_key(&partition_key) {
-                    tasks.push((
-                        created_at,
-                        CleanupTask {
-                            id,
-                            partition,
-                            task_type: cleanup_task_type_from_db_value(&task_type),
-                            status: task_status_from_db_value(&status),
-                            shard_id: row_shard_id,
-                            parameters,
-                            retry_count,
-                            created_at: created_at.timestamp(),
-                            scheduled_at,
-                            started_at,
-                            completed_at,
-                            error_message,
-                        },
-                    ));
-                }
-            }
-            tasks.sort_by(|lhs, rhs| lhs.0.cmp(&rhs.0).then(lhs.1.id.cmp(&rhs.1.id)));
-            Ok(tasks
-                .into_iter()
-                .take(limit.max(1))
-                .map(|(_, task)| task)
-                .collect())
-        })
-        .map_err(|err| UpdatesStorageError::QueryFailed(format!("get failed cleanup tasks failed: {err}")))
-    }
-
-    fn delete_completed_before_internal(&self, before: i64) -> Result<u64, UpdatesStorageError> {
-        let table = self.table_name(CLEANUP_TABLE);
-        let session = Arc::clone(&self.session);
-        let before_dt = DateTime::<Utc>::from_timestamp(before, 0).ok_or_else(|| {
-            UpdatesStorageError::QueryFailed(format!("invalid before timestamp: {before}"))
-        })?;
-        self.run_async(async move {
-            let result = session
-                .query_unpaged(
-                    format!(
-                        "SELECT created_at, id FROM {table} WHERE status = ? AND created_at < ?"
-                    ),
-                    (task_status_to_db_value(TaskStatus::Completed), before_dt),
-                )
-                .await
-                .map_err(|err| format!("select completed cleanup tasks failed: {err}"))?;
-            let rows = result
-                .into_rows_result()
-                .map_err(|err| format!("decode completed cleanup rows failed: {err}"))?;
-            let iter = rows
-                .rows::<(DateTime<Utc>, String)>()
-                .map_err(|err| format!("typed decode completed cleanup rows failed: {err}"))?;
-
-            let mut deleted = 0_u64;
-            for row in iter {
-                let (created_at, id) =
-                    row.map_err(|err| format!("decode completed cleanup row failed: {err}"))?;
-                session
-                    .query_unpaged(
-                        format!(
-                            "DELETE FROM {table} WHERE status = ? AND created_at = ? AND id = ?"
-                        ),
-                        (
-                            task_status_to_db_value(TaskStatus::Completed),
-                            created_at,
-                            id,
-                        ),
-                    )
-                    .await
-                    .map_err(|err| format!("delete completed cleanup row failed: {err}"))?;
-                deleted = deleted.saturating_add(1);
-            }
-            Ok(deleted)
-        })
-        .map_err(|err| {
-            UpdatesStorageError::QueryFailed(format!(
-                "delete completed cleanup tasks failed: {err}"
-            ))
-        })
-    }
-
-    fn update_cleanup_shard_id_internal(
-        &self,
-        task_id: &str,
-        new_shard_id: i32,
-    ) -> Result<(), UpdatesStorageError> {
-        let mut task = self.get_cleanup_by_id_internal(task_id)?.ok_or_else(|| {
-            UpdatesStorageError::QueryFailed(format!("cleanup task not found: {task_id}"))
-        })?;
-        task.shard_id = new_shard_id;
-        self.save_cleanup_task_internal(task)
-    }
-
     fn delete_progress_internal(&self, key: UpdatePartitionKey) -> Result<(), UpdatesStorageError> {
         let partition_key = key.to_db_key();
         let table = self.table_name(PUSH_PROGRESS_TABLE);
@@ -2287,90 +1812,6 @@ impl SeqQueueStore for ScyllaUpdatesBackend {
 
     fn exists(&self, key: UpdatePartitionKey) -> Result<bool, UpdatesStorageError> {
         self.count_seq_queue_internal(key).map(|count| count > 0)
-    }
-}
-
-impl CleanupTaskStore for ScyllaUpdatesBackend {
-    fn save_task(&self, task: CleanupTask) -> Result<(), UpdatesStorageError> {
-        self.save_cleanup_task_internal(task)
-    }
-
-    fn pending_tasks(
-        &self,
-        shard_id: i32,
-        limit: usize,
-    ) -> Result<Vec<CleanupTask>, UpdatesStorageError> {
-        self.pending_cleanup_tasks_internal(shard_id, limit)
-    }
-
-    fn claim_pending(&self, task: &CleanupTask) -> Result<bool, UpdatesStorageError> {
-        // The legacy schema moves rows across status partitions. Recheck the
-        // snapshot before the existing move while the atomic format is pending.
-        let Some(current) = self.get_cleanup_by_id_internal(&task.id)? else {
-            return Ok(false);
-        };
-        if !current.matches_attempt(task, TaskStatus::Pending) {
-            return Ok(false);
-        }
-        self.update_cleanup_status_internal(&task.id, TaskStatus::Running, None)?;
-        Ok(true)
-    }
-
-    fn requeue_failed(
-        &self,
-        task: &CleanupTask,
-        max_retries: i32,
-    ) -> Result<bool, UpdatesStorageError> {
-        let Some(mut current) = self.get_cleanup_by_id_internal(&task.id)? else {
-            return Ok(false);
-        };
-        if !current.matches_attempt(task, TaskStatus::Failed) || !current.prepare_retry(max_retries)
-        {
-            return Ok(false);
-        }
-        self.save_cleanup_task_internal(current)?;
-        Ok(true)
-    }
-
-    fn update_status(
-        &self,
-        task_id: &str,
-        status: TaskStatus,
-        error: Option<String>,
-    ) -> Result<(), UpdatesStorageError> {
-        self.update_cleanup_status_internal(task_id, status, error)
-    }
-
-    fn delete_task(&self, task_id: &str) -> Result<(), UpdatesStorageError> {
-        self.delete_cleanup_task_internal(task_id)
-    }
-
-    fn get_by_id(&self, task_id: &str) -> Result<Option<CleanupTask>, UpdatesStorageError> {
-        self.get_cleanup_by_id_internal(task_id)
-    }
-
-    fn count_by_status(
-        &self,
-        shard_id: i32,
-        status: TaskStatus,
-    ) -> Result<u64, UpdatesStorageError> {
-        self.count_cleanup_by_status_internal(shard_id, status)
-    }
-
-    fn get_failed_tasks(
-        &self,
-        shard_id: i32,
-        limit: usize,
-    ) -> Result<Vec<CleanupTask>, UpdatesStorageError> {
-        self.get_failed_cleanup_tasks_internal(shard_id, limit)
-    }
-
-    fn delete_completed_before(&self, before: i64) -> Result<u64, UpdatesStorageError> {
-        self.delete_completed_before_internal(before)
-    }
-
-    fn update_shard_id(&self, task_id: &str, new_shard_id: i32) -> Result<(), UpdatesStorageError> {
-        self.update_cleanup_shard_id_internal(task_id, new_shard_id)
     }
 }
 
@@ -2913,7 +2354,7 @@ pub fn updates_schema_cql_statements(keyspace: &str) -> Result<Vec<String>, Stri
     if !validate_keyspace_name(keyspace) {
         return Err(format!("invalid scylla keyspace name: {keyspace}"));
     }
-    Ok(vec![
+    let mut statements = vec![
         format!(
             "CREATE TABLE IF NOT EXISTS {keyspace}.{COUNTERS_TABLE} (\
              partition_key text PRIMARY KEY,\
@@ -3096,7 +2537,9 @@ pub fn updates_schema_cql_statements(keyspace: &str) -> Result<Vec<String>, Stri
              PRIMARY KEY ((failure_shard), last_failed_at, failure_id) \
              WITH CLUSTERING ORDER BY (last_failed_at DESC, failure_id ASC)"
         ),
-    ])
+    ];
+    statements.extend(cleanup::schema_cql(keyspace));
+    Ok(statements)
 }
 
 /// Scylla 分区键策略：直接复用 `UpdatePartitionKey` 稳定编码。
@@ -3166,7 +2609,7 @@ pub async fn ensure_updates_schema(session: &Session, keyspace: &str) -> Result<
             .await
             .map_err(|err| format!("create updates schema table failed: {err}"))?;
     }
-    Ok(())
+    cleanup::migrate_legacy_tasks(session, keyspace).await
 }
 
 fn parse_lwt_applied(result: scylla::response::query_result::QueryResult) -> Result<bool, String> {
@@ -3624,13 +3067,16 @@ mod tests {
     fn updates_schema_contains_expected_table_count_and_primary_keys() {
         let statements =
             updates_schema_cql_statements("uak_updates").expect("schema must be valid");
-        assert_eq!(statements.len(), 12);
+        assert_eq!(statements.len(), 15);
         assert!(statements[0].contains("updates_counters"));
         assert!(statements[0].contains("partition_key text PRIMARY KEY"));
         assert!(statements[1].contains("PRIMARY KEY ((partition_key), pts)"));
         assert!(statements[2].contains("PRIMARY KEY ((partition_key), qts)"));
         assert!(statements[4].contains("PRIMARY KEY ((partition_key), seq, nonce)"));
         assert!(statements[6].contains("push_progress"));
+        assert!(statements[12].contains("cleanup_tasks_by_id"));
+        assert!(statements[13].starts_with("CREATE INDEX"));
+        assert!(statements[14].contains("cleanup_tasks_migration"));
     }
 
     #[test]
@@ -3920,6 +3366,23 @@ mod tests {
         assert!(cql.contains("WHERE partition_key = ?"));
         assert!(cql.contains("IF delivery_seq = ?"));
         assert!(!cql.contains("SET seq = ?"));
+    }
+
+    #[test]
+    fn scylla_cleanup_has_an_immutable_task_id_key_and_a_status_index() {
+        let schema = updates_schema_cql_statements("cleanup_contract").unwrap();
+        let table = schema
+            .iter()
+            .find(|statement| {
+                statement
+                    .starts_with("CREATE TABLE IF NOT EXISTS cleanup_contract.cleanup_tasks_by_id ")
+            })
+            .expect("cleanup storage with a stable task identity");
+        assert!(table.contains("id text PRIMARY KEY"));
+        assert!(table.contains("status text"));
+        assert!(schema.iter().any(
+            |statement| statement.contains("ON cleanup_contract.cleanup_tasks_by_id (status)")
+        ));
     }
 
     #[test]
