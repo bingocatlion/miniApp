@@ -42,10 +42,15 @@ pub fn inbox_handlers(pool: PgPool) -> [Box<dyn RpcHandler>; 2] {
 /// Creates the negotiated dialog snapshot, peer dialog and canonical history RPCs.
 pub fn read_handlers(pool: PgPool) -> [Box<dyn RpcHandler>; 3] {
     [
-        Box::new(read::GetDialogs(pool.clone())),
+        dialog_snapshot_handler(pool.clone()),
         Box::new(read::GetPeerDialogs(pool.clone())),
         Box::new(read::GetHistory(pool)),
     ]
+}
+
+/// Creates the canonical dialog snapshot handler for a negotiated v2 connection.
+pub fn dialog_snapshot_handler(pool: PgPool) -> Box<dyn RpcHandler> {
+    Box::new(read::GetDialogs(pool))
 }
 
 /// Creates the canonical private read receipt RPC with a committed account update publisher.

@@ -946,7 +946,18 @@ async fn should_open_and_close_bound_app_session_im_over_wss() {
 async fn should_complete_g4_im_gate_for_two_bound_hosts() {
     run_platform_wss_case(
         "should_complete_g4_im_gate_for_two_bound_hosts",
-        Some(BoundAppCase::Gate),
+        Some(BoundAppCase::Gate(GatewayRepository::Postgres)),
+    )
+    .await;
+}
+
+/// Keeps bound SDK messaging on the PostgreSQL authority when native repositories use ScyllaDB.
+#[cfg(feature = "scylla-backend")]
+#[actix_web::test]
+async fn should_deliver_and_resume_bound_im_with_scylla_repositories() {
+    run_platform_wss_case(
+        "should_deliver_and_resume_bound_im_with_scylla_repositories",
+        Some(BoundAppCase::Gate(GatewayRepository::Scylla)),
     )
     .await;
 }
@@ -966,7 +977,7 @@ async fn should_measure_im_delivery_with_authenticated_wire2_connections() {
 async fn should_rotate_and_clear_platform_push_tokens_in_postgres() {
     run_platform_wss_case(
         "should_rotate_and_clear_platform_push_tokens_in_postgres",
-        Some(BoundAppCase::PushTokens(PushEndpointStore::Postgres)),
+        Some(BoundAppCase::PushTokens(GatewayRepository::Postgres)),
     )
     .await;
 }
@@ -977,7 +988,7 @@ async fn should_rotate_and_clear_platform_push_tokens_in_postgres() {
 async fn should_rotate_and_clear_platform_push_tokens_in_scylla() {
     run_platform_wss_case(
         "should_rotate_and_clear_platform_push_tokens_in_scylla",
-        Some(BoundAppCase::PushTokens(PushEndpointStore::Scylla)),
+        Some(BoundAppCase::PushTokens(GatewayRepository::Scylla)),
     )
     .await;
 }
@@ -1059,10 +1070,10 @@ async fn should_emit_bound_im_readiness_in_a_browser_host() {
 #[derive(Clone, Copy)]
 enum BoundAppCase {
     Full,
-    Gate,
+    Gate(GatewayRepository),
     LoadGate,
     NativeBinding,
-    PushTokens(PushEndpointStore),
+    PushTokens(GatewayRepository),
     GeneratedIm {
         program_env: &'static str,
         runtime: &'static str,
@@ -1077,9 +1088,9 @@ enum BoundAppCase {
     },
 }
 
-/// Selects which native repository stores the platform-authorized push endpoints.
+/// Selects the gateway's native repository backend independently of platform identity.
 #[derive(Clone, Copy, Debug)]
-enum PushEndpointStore {
+enum GatewayRepository {
     Postgres,
     #[cfg(feature = "scylla-backend")]
     Scylla,
@@ -1577,8 +1588,10 @@ async fn exercise_bound_platform_credentials(
 
     let use_standalone = std::env::var_os("MP_TEST_STANDALONE_GATEWAY_BIN")
         .filter(|_| demo_user.is_none() && wss.is_none());
-    let packaged_gate = matches!(bound_app, Some(BoundAppCase::Gate))
-        && std::env::var_os("MP_TEST_STANDALONE_AUTH_BIN").is_some();
+    let packaged_gate = matches!(
+        bound_app,
+        Some(BoundAppCase::Gate(GatewayRepository::Postgres))
+    ) && std::env::var_os("MP_TEST_STANDALONE_AUTH_BIN").is_some();
     let url = if use_standalone.is_some() || packaged_gate {
         pg_test_db::fresh_database_url_with_runner("im_credentials_oauth")
     } else {
@@ -1769,7 +1782,6 @@ async fn exercise_bound_platform_credentials(
     if app_session || browser_package.is_some() {
         protocol.set_device_token_key_provider(Arc::new(FixturePushKey));
     }
-    protocol.set_device_profile_pool(gateway_pool.clone());
     let service_pool = if app_session {
         gateway_pool.clone()
     } else {
@@ -1781,9 +1793,10 @@ async fn exercise_bound_platform_credentials(
     let connections = Arc::new(mp_server::messaging::connection_manager::ConnectionManager::new());
     let gateway_services = match bound_app {
         #[cfg(feature = "scylla-backend")]
-        Some(BoundAppCase::PushTokens(PushEndpointStore::Scylla)) => {
-            Arc::new(Box::pin(scylla_push_gateway(tenant, app_id)).await)
-        }
+        Some(
+            BoundAppCase::Gate(GatewayRepository::Scylla)
+            | BoundAppCase::PushTokens(GatewayRepository::Scylla),
+        ) => Arc::new(Box::pin(scylla_push_gateway(tenant, app_id)).await),
         _ => Arc::new(DatabaseManager::with_diesel_pool(service_pool)),
     };
     wire2_socket::register_public_gateway_with_connections(
@@ -2004,7 +2017,7 @@ async fn exercise_bound_platform_credentials(
     let http_handle = http.handle();
     let http_task = actix_web::rt::spawn(http);
     let noise_private = [0x7a; 32];
-    if matches!(bound_app, Some(BoundAppCase::Gate))
+    if matches!(bound_app, Some(BoundAppCase::Gate(_)))
         && (packaged_gate || std::env::var_os("MP_TEST_G3_IM_GATE").is_none())
     {
         let (peer_host, peer_signer, peer_token) = peer.unwrap();
@@ -2347,22 +2360,22 @@ async fn exercise_bound_platform_credentials(
                 .await
                 .unwrap();
             if peer_registration {
-                let (peer_sdk, peer_bound) = bind_im_peer(
+                let (peer_sdk, peer_bound) = Box::pin(bind_im_peer(
                     peer.unwrap(),
                     &origin,
                     &app_ref,
                     &miniapp_id,
                     keys.path().join("peer-sdk"),
-                )
+                ))
                 .await;
-                verify_sdk_peer_registration(
+                Box::pin(verify_sdk_peer_registration(
                     &bound,
                     &peer_bound,
                     &mut seed,
                     tenant,
                     app_id,
                     &publish_foreign_key,
-                )
+                ))
                 .await;
                 let discovery = peer_bound.p2p().unwrap();
                 peer_sdk.unbind_app(&miniapp_id, true).await.unwrap();

@@ -462,3 +462,4 @@
 | 2026-12-01 | BF-20261201-07 | 独立 IM 网关停机遗失首次外推结果 | IM 离线推送 / 生命周期 | HTTP 停止后直接取消派发任务 | 关闭输入队列，在关停期限内等待已接收任务写回 | [详情](docs/bugfix/BugFix-20261201-standalone-im-offline-push-drain.md) |
 | 2026-12-01 | BF-20261201-08 | IM 源码包的 ScyllaDB 构建缺少 CQL | IM 源码导出 | 迁移目录漏出导出清单 | 随包携带迁移并检验移动后的可选 feature 组合 | [详情](docs/bugfix/BugFix-20261201-im-source-bundle-scylla-cql.md) |
 | 2026-12-01 | BF-20261201-09 | ScyllaDB 空库无法启动兼容 IM 宿主 | ScyllaDB 迁移 / Casbin | 版本化 CQL 缺少启动时读取的策略表 | 空 keyspace 迁移后读取策略表，启动包内宿主并验证 WSS 升级 | [详情](docs/bugfix/BugFix-20261201-im-scylla-casbin-migration.md) |
+| 2026-12-01 | BF-20261201-10 | ScyllaDB 兼容宿主的 V2 会话初始化失败 | Wire2 / PostgreSQL 授权池 | 网关按主仓储选择会话快照和信封处理器 | 双 SDK 换凭据、在线收发和离线补齐 | [详情](docs/bugfix/BugFix-20261201-im-scylla-envelope-authority.md) |

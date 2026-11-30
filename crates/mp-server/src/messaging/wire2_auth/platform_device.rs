@@ -25,6 +25,11 @@ impl PlatformSessionAuthenticator {
         Self(SharedAuthenticator::new(pool, secret, move || clock.now()))
     }
 
+    /// Returns the authority pool for this connection's PostgreSQL-backed IM state.
+    pub(in crate::messaging) fn postgres_pool(&self) -> &DbPool {
+        self.0.postgres_pool()
+    }
+
     /// Installs the gateway's host mapping on the shared verifier.
     pub(super) fn with_application_policy(
         &self,

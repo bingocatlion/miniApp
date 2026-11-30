@@ -197,6 +197,11 @@ impl PlatformSessionAuthenticator {
         }
     }
 
+    /// Shares the platform database with services that persist the verified session's state.
+    pub fn postgres_pool(&self) -> &PgPool {
+        &self.pool
+    }
+
     /// Shares the verifier with the exact host scopes configured for one Wire2 gateway.
     pub fn with_application_policy(&self, policy: Option<Arc<Wire2EnvelopePolicy>>) -> Self {
         Self {

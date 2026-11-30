@@ -2105,3 +2105,8 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 
 - 隔离 Linux 夹具恢复，ScyllaDB 5.4.9 在空 keyspace 应用原 11 条版本化 CQL 后，包内兼容宿主报 `unconfigured table casbin_rule`。增加 `000039`，测试环境按宿主读取所需列验证迁移。 [空库回归](../bugfix/BugFix-20261201-im-scylla-casbin-migration.md)
 - PostgreSQL 17.12 上的 92 条 `core,im` 迁移经包内工具应用。包内兼容宿主启用 ScyllaDB Updates、Redis 节点登记和 NATS 事件总线，HTTPS 就绪成功，WSS 升级返回 101。F5 为 48/59。预发的已认证收发继续由任务 6.2 验收。
+
+### 2026-12-01 · ScyllaDB 兼容宿主接通 V2 已认证收发
+
+- 两套 SDK 换取平台凭据后，修复前 `messages.getDialogs` 返回 9999，联调超时。兼容网关从凭据校验器继承 PostgreSQL 池，接通 V2 会话快照、私聊、收件箱、同步和恢复。 [回归记录](../bugfix/BugFix-20261201-im-scylla-envelope-authority.md)
+- PostgreSQL 17.12 与 ScyllaDB 5.4.9 环境下，在线位置 1–2 和重连补齐的 3–7 逐条匹配，PTS 增量 5。回执 `01a22e00-c887-7342-be00-cc95d4e99659`。F5 为 48/59，远端 CI 和预发仍由原任务验收。

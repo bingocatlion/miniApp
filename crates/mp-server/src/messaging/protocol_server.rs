@@ -13,7 +13,7 @@
 //! - 1.5: Compatibility with existing Actix Web infrastructure
 
 use actix_web::web;
-#[cfg(test)]
+#[cfg(any(test, all(feature = "diesel-backend", feature = "scylla-backend")))]
 use im_protocol::server::rpc::RpcHandler;
 use mp_im::protocol::websocket::SocketCleanup;
 use mp_im::push::endpoint_outbox::{
@@ -328,6 +328,35 @@ async fn upsert_protocol_device_profile(
     .map_err(|err| err.to_string())?
 }
 
+/// Keeps legacy dialogs on their native backend while negotiated snapshots use PostgreSQL.
+#[cfg(all(feature = "diesel-backend", feature = "scylla-backend"))]
+struct ScyllaDialogSnapshot {
+    legacy: Box<dyn RpcHandler>,
+    envelope: Box<dyn RpcHandler>,
+}
+
+#[cfg(all(feature = "diesel-backend", feature = "scylla-backend"))]
+impl RpcHandler for ScyllaDialogSnapshot {
+    /// Reads only the dialog format negotiated on the authenticated socket.
+    fn handle(&self, context: &im_protocol::RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
+        if context.message_envelope_v2() {
+            self.envelope.handle(context, params)
+        } else {
+            self.legacy.handle(context, params)
+        }
+    }
+
+    /// Preserves the registered dialog method number.
+    fn method_id(&self) -> i32 {
+        self.legacy.method_id()
+    }
+
+    /// Preserves the compatibility RPC deadline.
+    fn timeout(&self) -> std::time::Duration {
+        self.legacy.timeout()
+    }
+}
+
 /// Configuration for the ProtocolServer
 #[derive(Debug, Clone)]
 pub struct ProtocolServerConfig {
@@ -575,8 +604,16 @@ impl ProtocolServer {
         let message_server = MessageServer::new(storage.clone(), server_config);
         let mut wire2_gateway = super::wire2_auth::Wire2Gateway::default();
         #[cfg(feature = "diesel-backend")]
-        {
+        let platform_pool = {
             wire2_gateway.platform = config.platform_session_authenticator.clone();
+            wire2_gateway
+                .platform
+                .as_ref()
+                .map(|authority| authority.postgres_pool().clone())
+        };
+        #[cfg(all(feature = "im", feature = "diesel-backend"))]
+        if let Some(pool) = &platform_pool {
+            wire2_gateway.set_resume_pool(pool.clone());
         }
         wire2_gateway
             .install_envelope_policy(&config.wire2_envelope_hosts, message_server.key_manager())?;
@@ -680,7 +717,7 @@ impl ProtocolServer {
             #[cfg(feature = "diesel-backend")]
             host_push_credentials: parking_lot::RwLock::new(None),
             #[cfg(feature = "diesel-backend")]
-            device_profile_pool: None,
+            device_profile_pool: platform_pool,
             security_isolation,
             performance_optimizer,
             updates_manager,
@@ -918,6 +955,18 @@ impl ProtocolServer {
             db_manager.tenant_app_mapping_repository(),
         );
         for (meta, handler) in msg_op_entries {
+            #[cfg(all(feature = "diesel-backend", feature = "scylla-backend"))]
+            let handler = match self.envelope_activity_pool().filter(|_| {
+                db_manager.backend() == DatabaseBackend::ScyllaDB
+                    && meta.method_id
+                        == im_protocol::protocol::ApiMethodId::ApiMessagesGetdialogs as i32
+            }) {
+                Some(pool) => Box::new(ScyllaDialogSnapshot {
+                    legacy: handler,
+                    envelope: mp_im::envelope::rpc::dialog_snapshot_handler(pool.clone()),
+                }),
+                None => handler,
+            };
             registry.register_catalogued("message_ops_handlers", meta, handler);
         }
         register_messages_received_queue_handler(&mut registry, self.updates_manager.clone());
@@ -927,7 +976,10 @@ impl ProtocolServer {
             db_manager.tenant_app_mapping_repository(),
         );
         #[cfg(feature = "diesel-backend")]
-        match db_manager.diesel_pool() {
+        match self
+            .envelope_activity_pool()
+            .or_else(|| db_manager.diesel_pool())
+        {
             Some(pool) => {
                 crate::messaging::messages_stub_handlers::register_messages_with_envelope_runtime(
                     &mut registry,

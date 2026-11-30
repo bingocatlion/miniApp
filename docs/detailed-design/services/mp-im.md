@@ -700,6 +700,8 @@ let protocol_user_id = allocator.allocate_user_id(app_id).await?;
 
 启用平台 Wire2 凭据的 `im` 角色在启动时从 PostgreSQL 获取授权池。选择 `DATABASE_BACKEND=scylla` 时，端点仓储使用 ScyllaDB，平台设备授权从 `DATABASE_URL` 打开同一角色的 PostgreSQL 池。该地址先经过迁移及服务角色检查。平台 Wire2、宿主推送凭据、审计与 PostgreSQL 就绪探针共用该池。OAuth 凭据签发由接入 PostgreSQL 的 Auth 角色负责。
 
+在此组合中，协商为信封 V2 的连接使用授权池读取会话快照，提交私聊和确认收件箱。同步水位与 Wire2 恢复也使用该池。旧协议的会话列表继续由 ScyllaDB 仓储提供。
+
 IM 的凭据查找调用 `mp_im.read_host_push_credential(tenant_id, app_id, provider)`。例如宿主 740 的 APNs 查找先进入宿主所属租户事务，再使用该宿主的协议映射读取密文和版本。宿主或租户暂停时，函数只返回停用状态。未设置租户、跨租户或无对应宿主映射时返回零行。`ab_im_app` 的访问权限限于该函数。
 
 PostgreSQL 端点实体及仓储位于 `mp-im`。`PostgresDeviceTokenEndpoints` 接收 IM 连接池，提供按所有者查询、设备令牌轮换、解绑、密钥版本保护和 outbox 租约。轮换与解绑使用当前租户的端点版本，并在同一事务记录失效事件。平台仓储适配器继续提供原有方法及错误类型。
