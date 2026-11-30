@@ -90,6 +90,69 @@ impl SeqDrainer {
         Ok(messages)
     }
 
+    /// Loads the unacknowledged part of an already enqueued device delivery batch.
+    ///
+    /// A missing row must not be replaced by a later row. The transport receipt
+    /// covers the batch end, so the caller can only send a complete suffix.
+    pub fn pending_delivery_batch(
+        &self,
+        progress: &dyn DevicePushProgress,
+        key: UpdatePartitionKey,
+        first: i64,
+        last: i64,
+    ) -> Result<Vec<UpdateMessage>, UpdatesStorageError> {
+        let UpdatePartitionKey::Device {
+            app_id,
+            user_id,
+            device_id,
+        } = key
+        else {
+            return Err(UpdatesStorageError::QueryFailed(
+                "expected a device queue for L1 delivery".into(),
+            ));
+        };
+        if first <= 0 || last < first {
+            return Err(UpdatesStorageError::QueryFailed(
+                "invalid L1 batch range".into(),
+            ));
+        }
+        let mut after = (first - 1).max(progress.get_last_pushed_seq(key)?);
+        let mut messages = Vec::new();
+        while after < last {
+            let limit =
+                DEFAULT_DRAIN_BATCH_SIZE.min(usize::try_from(last - after).unwrap_or(usize::MAX));
+            let page = self.store.get_after(key, after, limit)?;
+            if page.is_empty() || page.len() > limit {
+                return Err(UpdatesStorageError::QueryFailed(
+                    "incomplete L1 delivery batch".into(),
+                ));
+            }
+            for message in page {
+                after += 1;
+                if message.delivery_seq != Some(after)
+                    || (message.app_id, message.user_id, message.device_id)
+                        != (app_id, user_id, device_id)
+                    || message
+                        .target_device_id
+                        .is_some_and(|target| target != device_id)
+                {
+                    return Err(UpdatesStorageError::QueryFailed(
+                        "incomplete or mismatched L1 delivery batch".into(),
+                    ));
+                }
+                messages.push(message);
+            }
+        }
+        tracing::debug!(
+            ?key,
+            first,
+            last,
+            fetched = messages.len(),
+            "loaded L1 delivery batch"
+        );
+        Ok(messages)
+    }
+
     /// 设备重连时：破坏性取出最早的一批排队消息（消费后删除）。
     #[cfg_attr(feature = "otel", tracing::instrument(skip_all, fields(key = ?key)))]
     pub fn drain_consume(
@@ -231,7 +294,7 @@ impl SeqDrainer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::updates::backends::memory::MemorySeqQueueStore;
+    use crate::updates::backends::memory::{MemoryDevicePushProgress, MemorySeqQueueStore};
     use im_protocol::protocol::UkUpdate;
 
     fn make_message(app_id: i64, user_id: i64, seq: i64) -> UpdateMessage {
@@ -274,6 +337,59 @@ mod tests {
 
         // Non-destructive: queue still has all 3
         assert_eq!(store.count(key).unwrap(), 3);
+    }
+
+    /// Rebuilds a persisted suffix in position order even when writers committed out of order.
+    #[test]
+    fn pending_delivery_batch_reads_the_unacknowledged_suffix_in_order() {
+        let store: Arc<dyn SeqQueueStore> = Arc::new(MemorySeqQueueStore::default());
+        let drainer = SeqDrainer::new(Arc::clone(&store));
+        let progress = MemoryDevicePushProgress::default();
+        let key = UpdatePartitionKey::Device {
+            app_id: 9,
+            user_id: 42,
+            device_id: 1,
+        };
+        progress.set_last_pushed_seq(key, 1).unwrap();
+        // More than one page, with a later batch already visible before this one.
+        let last = DEFAULT_DRAIN_BATCH_SIZE as i64 + 3;
+        for position in (2..=last + 1).rev() {
+            store.enqueue(key, make_message(9, 42, position)).unwrap();
+        }
+        let pending = drainer
+            .pending_delivery_batch(&progress, key, 1, last)
+            .unwrap();
+        assert_eq!(
+            pending.iter().map(|row| row.seq).collect::<Vec<_>>(),
+            (2..=last).collect::<Vec<_>>()
+        );
+        assert_eq!(store.count(key).unwrap(), last as u64);
+        progress.set_last_pushed_seq(key, last).unwrap();
+        assert!(drainer
+            .pending_delivery_batch(&progress, key, 1, last)
+            .unwrap()
+            .is_empty());
+    }
+
+    /// A later queued position cannot stand in for a missing row in an L1 packet.
+    #[test]
+    fn pending_delivery_batch_rejects_a_gap_without_moving_the_cursor() {
+        let store: Arc<dyn SeqQueueStore> = Arc::new(MemorySeqQueueStore::default());
+        let drainer = SeqDrainer::new(Arc::clone(&store));
+        let progress = MemoryDevicePushProgress::default();
+        let key = UpdatePartitionKey::Device {
+            app_id: 9,
+            user_id: 42,
+            device_id: 1,
+        };
+        for position in [1, 3] {
+            store.enqueue(key, make_message(9, 42, position)).unwrap();
+        }
+        assert!(drainer
+            .pending_delivery_batch(&progress, key, 1, 2)
+            .is_err());
+        assert_eq!(store.count(key).unwrap(), 2);
+        assert_eq!(progress.get_last_pushed_seq(key).unwrap(), 0);
     }
 
     #[test]

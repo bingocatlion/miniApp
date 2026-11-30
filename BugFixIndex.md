@@ -469,3 +469,4 @@
 | 2026-12-01 | BF-20261201-14 | IM 专用宿主仍挂载清单令牌轮换 | IM 迁移 / 小程序分发 | 轮换接口随 `diesel-backend` 注册 | 路由和签名轮换仓储随 `miniapp-distribution` 装配，设备注册沿用原响应 | [详情](docs/bugfix/BugFix-20261201-im-manifest-rotation-boundary.md) |
 | 2026-12-01 | BF-20261201-15 | IM 专用宿主仍接收小程序 SDK 事件 | IM 迁移 / 分发分析 | 事件路由、写入服务和专用配额随 `diesel-backend` 装配 | `miniapp-distribution` 控制入口，事件校验迁入 `mp-miniapp` | [详情](docs/bugfix/BugFix-20261201-im-distribution-events-boundary.md) |
 | 2026-12-01 | BF-20261201-16 | 并发设备投递批次的序号重叠 | IM L1 队列 | 逐条领号后按首号推算整段 | 共享投递器及缓存租约按批原子预留，四种计数后端支持该契约 | [详情](docs/bugfix/BugFix-20261201-im-delivery-seq-ranges.md) |
+| 2026-12-01 | BF-20261201-17 | 设备批次回执可能清理未发送的更新 | IM L1 投递与回执 | 推送只携带首条，回执却指向批次末尾 | 从设备队列重建完整待发范围，修复内存及 ScyllaDB 分页 | [详情](docs/bugfix/BugFix-20261201-im-delivery-batch-ack.md) |

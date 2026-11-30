@@ -8,8 +8,11 @@ use im_protocol::server::{MessageServer, ServerStorage};
 use tokio::sync::RwLock;
 
 use super::device_presence::{local_online_update_devices, LocalDevicePresence};
+use crate::updates::computation::push_builder::build_updates_combined_packet;
 use crate::updates::traits::push_delivery::PushDeliveryBridge;
-use crate::updates::types::{PushNotification, PushType, UpdateMessage, UpdatesStorageError};
+use crate::updates::types::{
+    PushNotification, PushType, UpdateMessage, UpdatePartitionKey, UpdatesStorageError,
+};
 
 /// Whether the local protocol server can answer presence for the whole account.
 #[derive(Clone, Copy)]
@@ -23,12 +26,18 @@ pub enum PushPresenceCoverage {
 pub type DeliveryReceiptRegistrar =
     dyn Fn(i64, i64, i64, i64, i64) -> Result<(), UpdatesStorageError> + Send + Sync;
 
+/// Reads the pending suffix of a queued L1 batch scoped to one device.
+pub type DeliveryBatchLoader = dyn Fn(UpdatePartitionKey, i64, i64) -> Result<Vec<UpdateMessage>, UpdatesStorageError>
+    + Send
+    + Sync;
+
 /// Delivers packets through the protocol server's authenticated connection registry.
 pub struct ProtocolPushBridge<S: ServerStorage> {
     message_server: Arc<RwLock<MessageServer<S>>>,
     normalize_app_id: fn(i64) -> i64,
     presence: PushPresenceCoverage,
     register_receipt: Option<Arc<DeliveryReceiptRegistrar>>,
+    load_delivery_batch: Option<Arc<DeliveryBatchLoader>>,
 }
 
 impl<S: ServerStorage> ProtocolPushBridge<S> {
@@ -44,7 +53,78 @@ impl<S: ServerStorage> ProtocolPushBridge<S> {
             normalize_app_id,
             presence,
             register_receipt,
+            load_delivery_batch: None,
         }
+    }
+
+    /// Adds a queue reader so one transport receipt can cover every update in a batch.
+    pub fn with_delivery_batch_loader(mut self, loader: Arc<DeliveryBatchLoader>) -> Self {
+        self.load_delivery_batch = Some(loader);
+        self
+    }
+
+    /// Builds the complete packet, or skips an already acknowledged delivery batch.
+    fn packet_for_push(
+        &self,
+        notification: &PushNotification,
+        app_id: i64,
+    ) -> Result<Option<UkUpdates>, String> {
+        let (
+            PushType::DeviceSeqUpdate,
+            Some(
+                first_row @ UpdateMessage {
+                    delivery_seq: Some(first),
+                    ..
+                },
+            ),
+            Some(last),
+        ) = (
+            notification.push_type,
+            notification.update_message.as_ref(),
+            notification.seq,
+        )
+        else {
+            return Ok(Some(build_push_updates(notification)));
+        };
+        if *first <= 0 || last < *first {
+            return Err("DEVICE_SEQ_BATCH_INVALID_RANGE".into());
+        }
+        if *first == last {
+            return Ok(Some(build_push_updates(notification)));
+        }
+        let [device_id] = notification.device_ids.as_slice() else {
+            return Err("DEVICE_SEQ_BATCH_TARGET_REQUIRED".into());
+        };
+        if (first_row.app_id, first_row.user_id, first_row.device_id)
+            != (app_id, notification.user_id, *device_id)
+        {
+            return Err("DEVICE_SEQ_BATCH_SCOPE_MISMATCH".into());
+        }
+        let load = self
+            .load_delivery_batch
+            .as_ref()
+            .ok_or("DEVICE_SEQ_BATCH_LOADER_REQUIRED")?;
+        let key = UpdatePartitionKey::Device {
+            app_id,
+            user_id: notification.user_id,
+            device_id: *device_id,
+        };
+        let messages = load(key, *first, last)
+            .map_err(|error| format!("DEVICE_SEQ_BATCH_READ_FAILED: {error}"))?;
+        if messages.is_empty() {
+            return Ok(None);
+        }
+        let updates = messages
+            .into_iter()
+            .map(|message| message.update)
+            .filter(|update| update.kind.is_some())
+            .collect();
+        Ok(Some(build_updates_combined_packet(
+            updates,
+            chrono::Utc::now().timestamp(),
+            0,
+            0,
+        )))
     }
 }
 
@@ -96,10 +176,22 @@ impl<S: ServerStorage> PushDeliveryBridge for ProtocolPushBridge<S> {
             error.type = tracing::field::Empty
         );
         let _deliver_guard = deliver_span.enter();
-        let updates = build_push_updates(notification);
+        let app_id = (self.normalize_app_id)(notification.app_id);
+        let updates = match self.packet_for_push(notification, app_id) {
+            Ok(Some(updates)) => updates,
+            Ok(None) => {
+                deliver_span.record("status", "skipped");
+                deliver_span.record("error.type", "none");
+                return Ok(());
+            }
+            Err(error) => {
+                deliver_span.record("status", "error");
+                deliver_span.record("error.type", "device_seq_batch");
+                return Err(error);
+            }
+        };
         let message_server = Arc::clone(&self.message_server);
         let register_receipt = self.register_receipt.clone();
-        let app_id = (self.normalize_app_id)(notification.app_id);
         let notification = notification.clone();
         let has_update_payload = notification
             .update_message

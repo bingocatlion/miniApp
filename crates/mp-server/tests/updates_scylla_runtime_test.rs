@@ -792,6 +792,21 @@ async fn scylla_four_layer_fields_round_trip_skips_without_env() {
     assert_eq!(stored_seq[0].target_device_id, Some(device_id));
     assert_eq!(stored_seq[0].delivery_seq, Some(30));
     assert_eq!(stored_seq[0].event_id.as_deref(), seq.event_id.as_deref());
+
+    // The limit applies to live rows after the delivery cursor, even when
+    // older retained rows or a legacy clustering position precede the page.
+    for position in [25, 26, 31] {
+        let mut row = seq.clone();
+        row.seq = position;
+        row.delivery_seq = Some(position);
+        row.event_id = Some(format!("scylla-seq-{suffix_text}-{position}"));
+        backend.enqueue(device_key, row).unwrap();
+    }
+    let page = backend.get_after(device_key, 29, 2).unwrap();
+    assert_eq!(
+        page.iter().map(|row| row.delivery_seq).collect::<Vec<_>>(),
+        [Some(30), Some(31)]
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

@@ -766,6 +766,24 @@ impl UpdatesManager {
         })
     }
 
+    /// Reads a queued L1 batch for the protocol bridge using the configured shared stores.
+    pub(crate) fn pending_device_delivery_batch(
+        &self,
+        partition: UpdatePartitionKey,
+        first: i64,
+        last: i64,
+    ) -> Result<Vec<UpdateMessage>, UpdatesStorageError> {
+        let backend = self.new_backend.as_ref().ok_or_else(|| {
+            UpdatesStorageError::Unavailable("device delivery batch requires a queue".into())
+        })?;
+        SeqDrainer::new(Arc::clone(&backend.seq_queue_store)).pending_delivery_batch(
+            backend.device_push_progress.as_ref(),
+            partition,
+            first,
+            last,
+        )
+    }
+
     /// 重放 L1 设备定向投递队列中的未确认消息。
     ///
     /// 该入口用于设备上线或 SDK 主动恢复时，从 `SeqQueueStore(Device)` 按

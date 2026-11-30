@@ -483,9 +483,9 @@ pub struct PushNotification {
     /// 目标设备 ID 列表（空列表 = 所有设备）。
     pub device_ids: Vec<i64>,
     pub push_type: PushType,
-    /// 携带的更新消息。
+    /// Single update, or the first queued row of an L1 device batch.
     pub update_message: Option<UpdateMessage>,
-    /// 批量推送时的 seq 值。
+    /// For an L1 device batch, the inclusive end of the queued delivery range.
     pub seq: Option<i64>,
 }
 

@@ -801,16 +801,18 @@ impl MemorySeqQueueStore {
         };
         let now = Instant::now();
         entries.retain(|entry| entry.expire_at > now);
-        entries
+        let mut pending: Vec<_> = entries
             .iter()
-            .filter(|entry| {
-                entry
-                    .message
-                    .delivery_seq
-                    .is_some_and(|seq| seq > after_seq)
+            .filter_map(|entry| {
+                let position = entry.message.delivery_seq?;
+                (position > after_seq).then_some((position, &entry.message))
             })
+            .collect();
+        pending.sort_by_key(|(position, _)| *position);
+        pending
+            .into_iter()
             .take(limit)
-            .map(|entry| entry.message.clone())
+            .map(|(_, message)| message.clone())
             .collect()
     }
 

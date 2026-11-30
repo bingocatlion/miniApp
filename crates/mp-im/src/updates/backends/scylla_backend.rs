@@ -1248,13 +1248,17 @@ impl ScyllaUpdatesBackend {
         let projection = scylla_seq_queue_projection();
         let session = Arc::clone(&self.session);
         self.run_async(async move {
+            // Filter before LIMIT so retained rows before the cursor cannot fill
+            // the page. Legacy rows can have a clustering seq != delivery_seq.
+            let now = Utc::now();
             let result = session
                 .query_unpaged(
                     format!(
                         "SELECT {projection} \
-                         FROM {table} WHERE partition_key = ? LIMIT ?"
+                         FROM {table} WHERE partition_key = ? AND delivery_seq > ? \
+                         AND expires_at > ? LIMIT ? ALLOW FILTERING"
                     ),
-                    (partition_key, fetch_limit),
+                    (partition_key, after_seq, now, fetch_limit),
                 )
                 .await
                 .map_err(|err| format!("get seq_queue after failed: {err}"))?;
@@ -1264,7 +1268,6 @@ impl ScyllaUpdatesBackend {
             let iter = rows
                 .rows::<SeqQueueRow>()
                 .map_err(|err| format!("get seq_queue after typed rows decode failed: {err}"))?;
-            let now = Utc::now();
             let mut out = Vec::new();
             for row in iter {
                 let row =

@@ -2160,3 +2160,8 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 
 - 启动票据格式、有效期和摘要计算进入 `mp-miniapp`。签发及查询仓储随 `miniapp-distribution` 装配。宿主使用原事务复核授权，只持久化摘要，并保留到期清理。 [业务库接入](../detailed-design/services/mp-miniapp.md#21-分发规则的独立接入)
 - 独立库 5 项通过。PostgreSQL 17.12 上的设备授权、票据仓储与过期清理共 4 项通过，带 Redis 的别名启动接口通过。IM 宿主的无默认 feature 编译检查通过，依赖合同双向验证业务库和 IM 宿主各自的生产依赖。F5 为 48/59。 [迁移边界](../detailed-design/services/mp-server.md#postgresql-im-源码迁移)
+
+### 2026-12-01 · Wire2 设备投递批次与回执对齐
+
+- 共享推送桥从同设备队列重建批次。Wire2 回归验证同帧发送两条更新、收到 ACK 才清理，以及重发事件的幂等性。内存跨页和 ScyllaDB 游标读取通过。 [回归记录](../bugfix/BugFix-20261201-im-delivery-batch-ack.md)
+- 独立库 676 项、兼容宿主与四种本地服务 118 项通过。F5 为 48/59。GitHub Rust 和 SDK 工作流仍为 `disabled_manually`，当前环境没有预发 Kubernetes context。
