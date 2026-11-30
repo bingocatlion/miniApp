@@ -378,6 +378,59 @@ impl Clock for CleanupClock {
     }
 }
 
+/// Bounds a gateway sweep even while another transaction updates an expired call.
+#[tokio::test]
+async fn should_expire_one_unlocked_batch_when_gateway_cleans_call_states() {
+    // given
+    let (database_url, tenant, other_tenant) = postgres_fixture("p2p_gateway_call_cleanup");
+    let mut owner = PgConnection::establish(&database_url).unwrap();
+    owner
+        .batch_execute(&format!(
+            "INSERT INTO ab_im.p2p_call_states
+                (app_id, call_id, caller_account_id, caller_device_id, targets_proto,
+                 state, updated_at, tenant_id)
+             SELECT 710, 'expired-' || record_id, 41, 1001, ''::bytea, 'ended', record_id, '{tenant}'::uuid
+             FROM generate_series(1, 1002) AS record_id
+             UNION ALL
+             SELECT app_id, 'untouched', 41, 1001, ''::bytea, 'ringing', updated_at, tenant_id
+             FROM (VALUES (710, 1003, '{tenant}'::uuid), (711, 10, '{other_tenant}'::uuid))
+                  AS fixture(app_id, updated_at, tenant_id);",
+        ))
+        .unwrap();
+    owner
+        .batch_execute(
+            "BEGIN;
+             SELECT 1 FROM ab_im.p2p_call_states
+             WHERE app_id = 710 AND call_id = 'expired-1' FOR UPDATE;",
+        )
+        .unwrap();
+    let pool = app_pool(&database_url, 1);
+    pool.get()
+        .unwrap()
+        .batch_execute("SET statement_timeout = '2s'")
+        .unwrap();
+    let store = DieselP2pCallStateStore::new(pool)
+        .unwrap()
+        .with_cleanup_hosts([(710, tenant)].into());
+
+    // when
+    let deleted = store.clear_expired_call_states(710, 1003).await;
+
+    // then
+    owner.batch_execute("COMMIT").unwrap();
+    assert_eq!(deleted.expect("gateway should skip the locked row"), 1000);
+    assert_sql(
+        &mut owner,
+        "(SELECT array_agg(call_id::text ORDER BY call_id)
+           = ARRAY['expired-1', 'expired-1002', 'untouched']
+         FROM ab_im.p2p_call_states WHERE app_id = 710)",
+    );
+    assert_sql(
+        &mut owner,
+        "(SELECT count(*) = 1 FROM ab_im.p2p_call_states WHERE app_id = 711)",
+    );
+}
+
 /// Sweeps expired state from both positive host app IDs through the production lease runner.
 #[tokio::test]
 async fn should_expire_call_state_across_positive_host_apps_when_worker_runs() {

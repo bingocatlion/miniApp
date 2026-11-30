@@ -3,7 +3,7 @@
 use std::{sync::Arc, time::Duration};
 
 use async_trait::async_trait;
-use diesel::{sql_query, sql_types::BigInt, RunQueryDsl};
+use mp_im::p2p::call::postgres::expire_call_state_batch;
 
 use super::call::P2pCallCleanupWorkerConfig;
 use crate::worker::{Clock, Worker, WorkerCtx, WorkerError};
@@ -67,32 +67,8 @@ impl Worker for P2pCallStateCleaner {
             .now()
             .timestamp_millis()
             .saturating_sub(retention_ms);
-        let batch_limit = self.batch_limit() as i64;
-        tracing::debug!(
-            worker = ctx.name,
-            cutoff,
-            batch_limit,
-            "starting call state expiry batch"
-        );
-        ctx.tx_blocking(move |conn| {
-            Ok(sql_query(
-                "WITH expired AS (
-                    SELECT tenant_id, app_id, call_id
-                    FROM ab_im.p2p_call_states
-                    WHERE updated_at < $1
-                    ORDER BY updated_at, app_id, call_id
-                    LIMIT $2 FOR UPDATE SKIP LOCKED
-                )
-                DELETE FROM ab_im.p2p_call_states AS call
-                USING expired
-                WHERE call.tenant_id = expired.tenant_id
-                  AND call.app_id = expired.app_id
-                  AND call.call_id = expired.call_id",
-            )
-            .bind::<BigInt, _>(cutoff)
-            .bind::<BigInt, _>(batch_limit)
-            .execute(conn)?)
-        })
-        .await
+        let batch_limit = self.batch_limit();
+        ctx.tx_blocking(move |conn| Ok(expire_call_state_batch(conn, cutoff, batch_limit, None)?))
+            .await
     }
 }

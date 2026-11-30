@@ -18,11 +18,12 @@ use crate::p2p::mailbox::{
 use crate::envelope::rpc::PgPool;
 use crate::tenancy;
 use diesel::r2d2::{ConnectionManager, PooledConnection};
-use diesel::sql_types::{BigInt, Text, Uuid as SqlUuid};
+use diesel::sql_types::{BigInt, Nullable, Text, Uuid as SqlUuid};
 use diesel::PgConnection as DbConnection;
 use diesel::{sql_query, OptionalExtension, QueryableByName, RunQueryDsl};
 
 type PooledConn = PooledConnection<ConnectionManager<DbConnection>>;
+const EXPIRY_BATCH_LIMIT: usize = 1_000;
 type CallStatePayloadSqlType = diesel::sql_types::Bytea;
 
 #[derive(Debug, QueryableByName)]
@@ -235,6 +236,7 @@ impl P2pCallStateStore for DieselP2pCallStateStore {
         .await
     }
 
+    /// Removes one bounded batch of expired call states for the authorized app.
     async fn clear_expired_call_states(
         &self,
         app_id: i64,
@@ -247,11 +249,12 @@ impl P2pCallStateStore for DieselP2pCallStateStore {
         }
         self.run_blocking("clear expired p2p call states", move |store| {
             let delete = |conn: &mut DbConnection, tenant| {
-                sql_query(delete_expired_call_states_sql())
-                    .bind::<BigInt, _>(app_id)
-                    .bind::<BigInt, _>(updated_before_ms)
-                    .bind::<SqlUuid, _>(tenant)
-                    .execute(conn)
+                expire_call_state_batch(
+                    conn,
+                    updated_before_ms,
+                    EXPIRY_BATCH_LIMIT,
+                    Some((tenant, app_id)),
+                )
             };
             if let Some(hosts) = &store.cleanup_hosts {
                 let Some(&tenant) = hosts.get(&app_id) else {
@@ -266,6 +269,39 @@ impl P2pCallStateStore for DieselP2pCallStateStore {
         })
         .await
     }
+}
+
+/// Deletes one expiry batch in an authorized host transaction or a fenced worker transaction.
+///
+/// The host scope is required on ordinary IM connections. A leased worker transaction may sweep
+/// all rows visible to its database role by omitting the scope.
+pub fn expire_call_state_batch(
+    conn: &mut DbConnection,
+    cutoff: i64,
+    limit: usize,
+    host: Option<(Uuid, i64)>,
+) -> Result<usize, diesel::result::Error> {
+    tracing::debug!(app_id = ?host.map(|(_, app)| app), cutoff, limit, "starting call state expiry batch");
+    let deleted = sql_query(
+        "WITH expired AS (
+             SELECT tenant_id, app_id, call_id
+             FROM ab_im.p2p_call_states
+             WHERE updated_at < $1 AND ($3 IS NULL OR (tenant_id = $3 AND app_id = $4))
+             ORDER BY updated_at, app_id, call_id
+             LIMIT $2 FOR UPDATE SKIP LOCKED
+         )
+         DELETE FROM ab_im.p2p_call_states AS call USING expired
+         WHERE call.tenant_id = expired.tenant_id
+           AND call.app_id = expired.app_id
+           AND call.call_id = expired.call_id",
+    )
+    .bind::<BigInt, _>(cutoff)
+    .bind::<BigInt, _>(i64::try_from(limit).unwrap_or(i64::MAX))
+    .bind::<Nullable<SqlUuid>, _>(host.map(|(tenant, _)| tenant))
+    .bind::<Nullable<BigInt>, _>(host.map(|(_, app)| app))
+    .execute(conn)?;
+    tracing::debug!(deleted, "finished call state expiry batch");
+    Ok(deleted)
 }
 
 /// Finds one call in its mapped app and tenant.
@@ -344,12 +380,6 @@ fn select_call_state_sql() -> &'static str {
         "SELECT app_id, call_id, caller_account_id, caller_device_id,\
             targets_proto, state, updated_at FROM ab_im.p2p_call_states \
             WHERE app_id = $1 AND call_id = $2 AND tenant_id = $3"
-    }
-}
-
-fn delete_expired_call_states_sql() -> &'static str {
-    {
-        "DELETE FROM ab_im.p2p_call_states WHERE app_id = $1 AND updated_at < $2 AND tenant_id = $3"
     }
 }
 
