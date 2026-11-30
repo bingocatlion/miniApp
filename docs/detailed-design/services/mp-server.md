@@ -322,6 +322,8 @@ async fn receive_hint(bus: &MqClient, apply: impl FnOnce(&[u8]) -> bool) -> MqRe
 
 迁移时将 `mp-server` 与 `mp-im`、`mp-im-protocol` 及源码包中的公共依赖一起带走。`mp-server` 提供 HTTP 宿主、设备会话和 IM 凭据。`mp-im` 提供消息、同步和 P2P，并可用 `mp-im-gateway` 单独部署。现有 `mp-miniapp` 库承载清单及启动分发规则，平台构建通过 `miniapp-distribution` 装配 HTTP 路由和持久化适配器。 [小程序业务边界](mp-miniapp.md#21-分发规则的独立接入)
 
+新增的小程序分发规则放在 `mp-miniapp`，由平台宿主注入授权、仓储和外部服务。当前 IM 源码包携带完整的 `core,im` 数据库迁移，其中 `core` 会建立 `mp_miniapp` 等平台 schema。 [现有 core 迁移](../../../db/migrations/core/2026-10-30-000005_0005_mp_miniapp/up.sql)
+
 `mp-im-protocol/proto/api.proto` 和 `types.proto` 属于 `im.protocol`。新增小程序平台的 Protobuf API 时，使用独立 protobuf package 及自己的 `api.proto` 和 `types.proto`。平台现有 HTTP 契约位于 `mp-contract`。 [IM 协议](../../../crates/mp-im-protocol/proto/api.proto)
 
 在原工作区执行 `bash scripts/test/im-host-source-bundle-test.sh --runtime` 可运行源码包的实际联调。`DATABASE_URL` 指向可创建测试数据库的隔离 PostgreSQL，`MP_TEST_REDIS_URL` 指向隔离 Redis。移动导出目录后，用包内的 `mp-migrate` 建表、用包内 `mp-server` 的 Auth 角色签发凭据，再验收独立 WSS 网关的双节点收发和 SDK 双宿主重连。 [数据库夹具](../../../scripts/migrate/test-env.sh)
