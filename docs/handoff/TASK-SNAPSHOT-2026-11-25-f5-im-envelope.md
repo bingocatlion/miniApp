@@ -2100,3 +2100,8 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 
 - 从 `2b844f63` 压缩包解压，使用 `--no-default-features --features diesel-backend,im,scylla-backend,redis-cache,mq-nats` 完成 `mp-server` 链接。包内二进制的 `routes --json` 保留 `oauth.im.credentials` 与 `dist.device.register`，清单和启动检查由原平台构建提供。PostgreSQL IM 宿主的依赖边界复验通过。 [宿主依赖合同](../../scripts/test/im-host-dependency-boundary.sh)
 - 本轮的 Alpine 测试机未通过 SSH 认证，已关闭。ScyllaDB 实库启动和运行继续待验。F5 为 48/59。
+
+### 2026-12-01 · ScyllaDB 空库启动补齐 Casbin 迁移
+
+- 隔离 Linux 夹具恢复，ScyllaDB 5.4.9 在空 keyspace 应用原 11 条版本化 CQL 后，包内兼容宿主报 `unconfigured table casbin_rule`。增加 `000039`，测试环境按宿主读取所需列验证迁移。 [空库回归](../bugfix/BugFix-20261201-im-scylla-casbin-migration.md)
+- PostgreSQL 17.12 上的 92 条 `core,im` 迁移经包内工具应用。包内兼容宿主启用 ScyllaDB Updates、Redis 节点登记和 NATS 事件总线，HTTPS 就绪成功，WSS 升级返回 101。F5 为 48/59。预发的已认证收发继续由任务 6.2 验收。

@@ -94,6 +94,9 @@ start_scylla() {
         docker exec -i "${SCYLLA_NAME}" cqlsh 127.0.0.1 "${cql}" -k mp_test < "${m}" >/dev/null \
           || { log "scylla migration failed: ${m#"${ROOT}"/}"; exit 1; }
       done
+      docker exec "${SCYLLA_NAME}" cqlsh 127.0.0.1 "${cql}" -k mp_test -e \
+        'SELECT ptype, v0, v1, v2, v3, v4, v5 FROM casbin_rule LIMIT 1' >/dev/null \
+        || { log 'scylla migrations did not provision the host policy table'; exit 1; }
       return 0
     fi
     sleep 1

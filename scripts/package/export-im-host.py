@@ -163,11 +163,12 @@ cargo build --locked -p mp-server --no-default-features \\
 ```
 
 Keep the PostgreSQL database for platform identity and credential issuance.
-Create the selected ScyllaDB keyspace and apply the CQL files under
-`crates/mp-server/scylla/migrations` in version order. Select ScyllaDB on the
-compatibility IM host with `DATABASE_BACKEND=scylla` and supply the deployment's
-`SCYLLA_CONTACT_POINTS` and `SCYLLA_KEYSPACE`. The standalone gateway uses
-PostgreSQL and Redis.
+Create the selected ScyllaDB keyspace and apply every `up.scylla.cql` under
+`crates/mp-server/scylla/migrations` in version order, including the Casbin
+policy table used at startup. Set `DATABASE_BACKEND=scylla`,
+`SCYLLA_CONTACT_POINTS` and `SCYLLA_KEYSPACE` on the compatibility host. Set
+`UPDATES_STORAGE_BACKEND=scylla` to use ScyllaDB for Updates as well. The
+standalone gateway uses PostgreSQL and Redis.
 
 `SOURCE_REVISION` records the committed source. Workspace manifests select
 production targets and the locked dependencies used by this source bundle.
