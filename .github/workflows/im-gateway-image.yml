@@ -11,6 +11,7 @@ on:
       - 'db/**'
       - 'deploy/staging/im/Dockerfile*'
       - 'docs/contracts/catalog.json'
+      - 'docs/detailed-design/db/rls-exempt.json'
       - 'scripts/test/im-gateway-container-node*'
       - 'scripts/test/run-cargo-test-strict.sh'
       - 'sdk/**'

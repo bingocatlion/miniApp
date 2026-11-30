@@ -83,6 +83,7 @@
   - 2026-11-30 新增独立 Linux 镜像工作流，直接以同一镜像启动两个网关，复用三进程 WSS 合同和真实 PG17、Redis。通过后导出镜像归档、SHA-256、镜像 ID 和验收日志。 [镜像工作流](../../../.github/workflows/im-gateway-image.yml)
   - 2026-11-30 本地启动脚本合同 2 项、部署清单 5 项和原生双网关实库合同通过。GitHub Actions 因账户付款或支出限额未分配 runner，运行步骤和产物均为 0。Docker 守护进程仍超时，Linux 镜像验收待完成。 [远端运行回执](https://github.com/bingocatlion/miniApp/actions/runs/46311534844)
   - 2026-11-30 提交 `c5a28722` 的 macOS 原生三进程复验通过。PG17.12 和 Redis 下，独立 Auth 与两台 WSS 网关实测跨节点送达 1 条、换节点补齐 5 条、P2P 吊销和平台连接撤销。该提交的 Linux 镜像作业未分配 runner，执行步骤为 0。 [远端运行回执](https://github.com/bingocatlion/miniApp/actions/runs/46361290945)
+  - 2026-11-30 Linux ARM64 全量发布构建发现迁移 crate 依赖的 RLS 豁免 JSON 被镜像上下文排除。精确放行文件并补工作流触发路径，最小容器构建复验通过。完整镜像和双网关继续验收。 [回归记录](../../../docs/bugfix/BugFix-20261130-im-image-rls-context.md)
 
 ## 2. 上游测试移植（第 2–6 周，BE3）
 

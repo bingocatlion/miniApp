@@ -425,3 +425,4 @@
 | 2026-11-30 | BF-20261130-33 | ScyllaDB 清理状态切换跨分区搬行 | Updates 清理 / ScyllaDB | 旧表用状态作为分区键 | 回填到按任务 ID 定位的行，领取与重试用轻量事务 | [详情](docs/bugfix/BugFix-20261130-im-scylla-cleanup-row.md) |
 | 2026-11-30 | BF-20261130-34 | 受限账号无法使用 PostgreSQL 死信仓储 | Updates / PostgreSQL | 运行期建表，写入缺少租户事务 | 读取迁移表，校验租户绑定、事务内 worker 角色和撤销 | [详情](docs/bugfix/BugFix-20261130-im-dead-letter-postgres.md) |
 | 2026-11-30 | BF-20261130-35 | 两个 worker 重复重放同一条死信 | Updates / 死信重放 | 状态更新只按记录 ID 写入 | 双连接条件领取、期限接管和旧结果拒绝 | [详情](docs/bugfix/BugFix-20261130-im-dead-letter-replay-claim.md) |
+| 2026-11-30 | BF-20261130-36 | 独立 IM 镜像构建缺少 RLS 豁免清单 | 独立镜像 / 迁移 | Docker 构建上下文遗漏编译时嵌入的 JSON | 将文件纳入构建上下文和 CI 触发路径 | [详情](docs/bugfix/BugFix-20261130-im-image-rls-context.md) |
