@@ -1,10 +1,28 @@
 #!/usr/bin/env bash
-# Check that the exported sources resolve and build outside the platform workspace.
+# Check the exported build and optionally run its binaries against PostgreSQL and Redis.
 set -euo pipefail
+
+runtime=false
+case "$#:${1-}" in
+    0:) ;;
+    1:--runtime)
+        runtime=true
+        : "${MP_TEST_REDIS_URL:?--runtime requires an isolated Redis URL}"
+        if [[ -z ${DATABASE_URL:-${TEST_DATABASE_URL:-}} ]]; then
+            echo '--runtime requires an isolated PostgreSQL URL that can create test databases' >&2
+            exit 2
+        fi
+        ;;
+    *) echo 'usage: im-host-source-bundle-test.sh [--runtime]' >&2; exit 2 ;;
+esac
 
 repo_root=$(cd "$(dirname "$0")/../.." && pwd)
 fixture=$(mktemp -d "${TMPDIR:-/tmp}/im-host-source-test.XXXXXX")
 trap 'rm -rf -- "$fixture"' EXIT
+if [[ -n ${CARGO_TARGET_DIR:-} && "$CARGO_TARGET_DIR" != /* ]]; then
+    export CARGO_TARGET_DIR="$PWD/$CARGO_TARGET_DIR"
+fi
+checkout_target=${CARGO_TARGET_DIR:-$repo_root/target}
 export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$fixture/target}
 python3 "$repo_root/scripts/package/export-im-host.py" "$fixture/host"
 cd "$fixture/host"
@@ -24,9 +42,10 @@ fi
 cargo build --locked -p mp-server -p mp-im -p mp-migrate --no-default-features \
     --features mp-server/diesel-backend,mp-server/im,mp-im/gateway-bin,mp-migrate/im \
     --bins --message-format=json-render-diagnostics > "$fixture/build.jsonl"
-python3 - "$fixture/build.jsonl" <<'PY'
+python3 - "$fixture/build.jsonl" "$fixture/runtime-bin" "$runtime" <<'PY'
 import json
 import os
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -36,9 +55,15 @@ for line in Path(sys.argv[1]).read_text().splitlines():
     event = json.loads(line)
     if event["reason"] == "compiler-artifact" and event.get("executable"):
         artifacts[event["target"]["name"]] = event
+runtime_dir = Path(sys.argv[2]) if sys.argv[3] == "true" else None
+if runtime_dir is not None:
+    runtime_dir.mkdir()
 for binary in ("mp-server", "mp-im-gateway", "mp-migrate"):
     path = Path(artifacts[binary]["executable"])
     assert path.is_file() and os.access(path, os.X_OK), path
+    if runtime_dir is not None:
+        # Building the checkout's client fixtures may replace Cargo's binary paths.
+        shutil.copy2(path, runtime_dir / binary)
 
 server = artifacts["mp-server"]
 assert {"diesel-backend", "im"}.issubset(server["features"])
@@ -54,3 +79,39 @@ cd "$fixture"
 mv host relocated
 cd relocated
 cargo check --locked -p mp-migrate --features im
+
+if [[ "$runtime" == true ]]; then
+    export MP_TEST_STANDALONE_AUTH_SOURCE_DIR="$PWD/crates/mp-server"
+    export MP_TEST_STANDALONE_AUTH_BIN="$fixture/runtime-bin/mp-server"
+    export MP_TEST_STANDALONE_GATEWAY_BIN="$fixture/runtime-bin/mp-im-gateway"
+    export MP_TEST_MIGRATE_BIN="$fixture/runtime-bin/mp-migrate"
+    export CARGO_TARGET_DIR="$checkout_target"
+    cd "$repo_root"
+    cargo test --locked -p mp-server --features im,redis-cache,mq-nats --no-run \
+        --test im_platform_device_id_postgres_test --message-format=json-render-diagnostics > "$fixture/test-build.jsonl"
+    test_binary=$(python3 - "$fixture/test-build.jsonl" <<'PY'
+import json
+from pathlib import Path
+import sys
+
+records = (json.loads(line) for line in Path(sys.argv[1]).read_text().splitlines())
+binaries = [record["executable"] for record in records
+            if record["reason"] == "compiler-artifact" and record.get("executable")
+            and record["target"]["name"] == "im_platform_device_id_postgres_test"]
+assert len(binaries) == 1, binaries
+print(binaries[0])
+PY
+    )
+    run_runtime_case() {
+        local name=$1 receipt=$2
+        shift 2
+        "$test_binary" "$name" --exact --nocapture --test-threads=1 "$@" | tee "$fixture/runtime-result.log"
+        grep -Fq "$receipt" "$fixture/runtime-result.log"
+    }
+    run_runtime_case \
+        standalone_process::standalone_delivery::should_deliver_and_catch_up_with_separate_auth_and_gateway_processes \
+        STANDALONE_AUTH_REDIS_WSS_DELIVERY_PASS --ignored
+    run_runtime_case \
+        should_issue_im_credentials_when_device_session_bound::case_1_device_session \
+        STANDALONE_PLATFORM_WSS_PROCESS_PASS
+fi

@@ -309,6 +309,8 @@ fn fresh_database_with(label: &str, use_runner: bool) -> String {
 
 /// Prepares the disposable database owner and lets Diesel execute and record each migration.
 fn migrate_with_runner(url: &str, name: &str, conn: &mut PgConnection) {
+    use mp_migrations::runner::{up, MigrationSet};
+
     conn.batch_execute(&format!(
         "DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='mp_migrator') THEN
            CREATE ROLE mp_migrator NOLOGIN CREATEROLE;
@@ -317,10 +319,22 @@ fn migrate_with_runner(url: &str, name: &str, conn: &mut PgConnection) {
          CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public;"
     ))
     .expect("prepare throwaway migration owner");
+    let set = MigrationSet::compiled();
+    if let Some(executable) = std::env::var_os("MP_TEST_MIGRATE_BIN") {
+        let group = match set {
+            MigrationSet::Core => "core",
+            MigrationSet::CoreIm => "core,im",
+        };
+        let status = std::process::Command::new(executable)
+            .args(["up", "--set", group, "--url", url])
+            .status()
+            .expect("start the packaged migration executable");
+        assert!(status.success(), "packaged migrations failed with {status}");
+        return;
+    }
     let url = url.to_owned();
     std::thread::spawn(move || {
-        use mp_migrations::runner::{up, MigrationSet};
-        up(&url, MigrationSet::compiled()).expect("apply recorded platform migrations");
+        up(&url, set).expect("apply recorded platform migrations");
     })
     .join()
     .expect("recorded migrations finished");

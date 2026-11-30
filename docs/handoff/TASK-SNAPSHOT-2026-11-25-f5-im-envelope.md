@@ -2026,3 +2026,10 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 独立网关用有界内存队列和 Redis Pub/Sub 投递给在线对端。本机优先处理已提交 PTS，发布队列为持久更新和控制事件保留容量。排队输入信号在三秒后丢弃。
 - 真实双 WSS 验证跨节点输入状态、零账号 SEQ、接收端 PTS 保持及 403/404 宿主隔离。P2P 开启和关闭各通过一轮。网关套件 783 项、隔离 Redis 4 项及兼容读状态 45 项通过。
 - F5 为 48/59，剩余兼容宿主装配由任务 1.1 跟踪。 [回归记录](../bugfix/BugFix-20261201-standalone-im-typing.md)
+
+### 2026-12-01 · 独立源码包运行验收
+
+- `785a3e94` 导出 9 个生产 package。包内 `mp-server`、`mp-im-gateway` 和 `mp-migrate` 联合构建通过，移动源码目录后迁移检查通过。
+- `--runtime` 用两个隔离数据库验收了包内 `mp-migrate`，各应用 92 条 `core,im` 迁移。独立 Auth 进程使用包内二进制、语言资源和 Casbin 配置。真实 WSS 验证凭据签发、双节点收发、补齐五条消息、资料查询、输入状态、撤销和引导恢复。
+- 归档 `postgres-im-source-785a3e94.tar.gz` 包含 997 个文件，总计 2,839,064 字节。SHA-256 为 `f9727bd0135bedf31aac29c11250b5e7cb97060b7eec59c6e6ff56d356c47da1`。
+- F5 为 48/59。运行验收使用本地 PostgreSQL 17.12 和 Redis。预发与真机验收继续按原任务跟踪。 [源码迁移](../detailed-design/services/mp-server.md#postgresql-im-源码迁移)

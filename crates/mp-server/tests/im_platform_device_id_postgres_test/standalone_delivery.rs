@@ -224,7 +224,9 @@ impl Auth {
         transit: Option<&TransitFixture>,
         http_requests_per_window: Option<usize>,
     ) -> Self {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_mp-server"));
+        let executable = std::env::var_os("MP_TEST_STANDALONE_AUTH_BIN")
+            .unwrap_or_else(|| env!("CARGO_BIN_EXE_mp-server").into());
+        let mut command = Command::new(executable);
         command.env_clear();
         if let Some(limit) = http_requests_per_window {
             command.env("HTTP_RATE_LIMIT_MAX_REQUESTS", limit.to_string());
@@ -261,7 +263,9 @@ impl Auth {
             let kms = LocalKmsEnvelope::from_file("development", &wrapping).unwrap();
             (kms.wrap(WRAP_REF, secret).await.unwrap(), WRAP_REF, None)
         };
-        let crate_root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let crate_root = std::env::var_os("MP_TEST_STANDALONE_AUTH_SOURCE_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| env!("CARGO_MANIFEST_DIR").into());
         std::fs::create_dir(directory.join("locales")).unwrap();
         for name in ["zh-CN.toml", "en-US.toml", "ja-JP.toml"] {
             std::fs::copy(
