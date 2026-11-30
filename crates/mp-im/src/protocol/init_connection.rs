@@ -1,13 +1,19 @@
 //! Policy, decoding and cooperative dispatch for the IM connection bootstrap.
 
+use std::sync::{Arc, RwLock, Weak};
 use std::time::Duration;
 
-use im_protocol::protocol::{ApiMethodId, ApiRequest, InitConnectionRequest};
+use im_protocol::protocol::{
+    ApiMethodId, ApiRequest, InitConnectionRequest, InitConnectionResponse,
+};
 use im_protocol::rpc_context::RpcContext;
-use im_protocol::server::rpc::{RpcCancellationToken, RpcHandlerFuture};
+use im_protocol::server::rpc::{RpcCancellationToken, RpcHandler, RpcHandlerFuture};
 use im_protocol::{ProtocolError, ProtocolResult};
 use prost::Message;
 use uuid::Uuid;
+
+#[cfg(test)]
+mod tests;
 
 pub const MAX_NESTED_QUERY_BYTES: usize = 64 * 1024;
 pub const MAX_NESTED_DEPTH: u8 = 1;
@@ -133,6 +139,111 @@ pub trait NestedQueryDispatcher: Sync {
         params: &'a [u8],
         cancellation: RpcCancellationToken,
     ) -> RpcHandlerFuture<'a>;
+}
+
+/// Writes bounded device metadata for a successfully dispatched connection bootstrap.
+#[async_trait::async_trait]
+pub trait InitConnectionProfileWriter: Send + Sync {
+    /// Persist the report within the original server-issued scope after checking cancellation.
+    async fn write(
+        &self,
+        context: &RpcContext,
+        request: &InitConnectionRequest,
+        cancellation: RpcCancellationToken,
+    ) -> ProtocolResult<()>;
+}
+
+/// Late binding to the owning registry without keeping it alive through its handler.
+pub type InitConnectionRegistryBinding<D> = Arc<RwLock<Weak<D>>>;
+
+/// Authenticated connection bootstrap with host-provided dispatch and persistence.
+pub struct InitConnectionHandler<D> {
+    registry: InitConnectionRegistryBinding<D>,
+    writer: Arc<dyn InitConnectionProfileWriter>,
+    policies: Vec<NestedMethodPolicy>,
+    deadline: Duration,
+}
+
+impl<D: NestedQueryDispatcher + Send> InitConnectionHandler<D> {
+    /// Construct the handler before the final registry is available.
+    pub fn new_deferred(
+        writer: Arc<dyn InitConnectionProfileWriter>,
+        policies: Vec<NestedMethodPolicy>,
+        deadline: Duration,
+    ) -> (Self, InitConnectionRegistryBinding<D>) {
+        let binding = Arc::new(RwLock::new(Weak::new()));
+        (
+            Self {
+                registry: Arc::clone(&binding),
+                writer,
+                policies,
+                deadline,
+            },
+            binding,
+        )
+    }
+
+    /// Bind the registry once it owns the handler.
+    pub fn bind_registry(binding: &InitConnectionRegistryBinding<D>, registry: &Arc<D>) {
+        *binding
+            .write()
+            .expect("initConnection registry binding lock") = Arc::downgrade(registry);
+    }
+}
+
+impl<D: NestedQueryDispatcher + Send> RpcHandler for InitConnectionHandler<D> {
+    fn handle(&self, _context: &RpcContext, _params: &[u8]) -> ProtocolResult<Vec<u8>> {
+        Err(ProtocolError::InternalError(
+            "initConnection requires asynchronous dispatch".to_string(),
+        ))
+    }
+
+    fn supports_async_dispatch(&self) -> bool {
+        true
+    }
+
+    fn handle_async<'a>(
+        &'a self,
+        context: &'a RpcContext,
+        params: &'a [u8],
+        cancellation: RpcCancellationToken,
+    ) -> RpcHandlerFuture<'a> {
+        Box::pin(async move {
+            let request = decode_init_connection(context, params, &self.policies)?;
+            let registry = self
+                .registry
+                .read()
+                .expect("initConnection registry binding lock")
+                .upgrade()
+                .ok_or_else(|| {
+                    ProtocolError::InternalError("initConnection registry unavailable".to_string())
+                })?;
+            let nested = dispatch_nested_read_only_query(
+                registry.as_ref(),
+                context,
+                &request.query,
+                MAX_NESTED_DEPTH,
+                &self.policies,
+                cancellation.clone(),
+                self.deadline,
+            )
+            .await?;
+            self.writer.write(context, &request, cancellation).await?;
+            tracing::debug!(
+                request_id = context.request_id(),
+                "IM connection bootstrap completed"
+            );
+            Ok(InitConnectionResponse { result: nested }.encode_to_vec())
+        })
+    }
+
+    fn method_id(&self) -> i32 {
+        ApiMethodId::ApiInitconnection as i32
+    }
+
+    fn timeout(&self) -> Duration {
+        self.deadline
+    }
 }
 
 /// Runs a bounded nested query with the original authenticated context and a child cancellation token.

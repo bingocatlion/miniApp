@@ -4,11 +4,10 @@
 //! declared below; all other nested methods remain fail-closed.
 
 use im_protocol::error::{ProtocolError, ProtocolResult};
-use im_protocol::protocol::{ApiMethodId, InitConnectionRequest, InitConnectionResponse};
+use im_protocol::protocol::InitConnectionRequest;
 use im_protocol::rpc_context::RpcContext;
 use im_protocol::server::rpc::{RpcCancellationToken, RpcHandler, RpcHandlerFuture};
-use prost::Message;
-use std::sync::{Arc, RwLock, Weak};
+use std::sync::Arc;
 use std::time::Duration;
 use uuid::Uuid;
 
@@ -17,25 +16,24 @@ use crate::repository::{
     DeviceProfileEntity, DeviceProfileRepository, DeviceProfileScope, NewDeviceProfileEntity,
 };
 
-use mp_im::protocol::init_connection::{decode_init_connection, NestedQueryDispatcher};
 pub use mp_im::protocol::init_connection::{
     decode_nested_read_only_query, production_nested_method_policies, NestedMethodPolicy,
     MAX_NESTED_DEPTH, MAX_NESTED_QUERY_BYTES, NESTED_QUERY_DEADLINE,
 };
+use mp_im::protocol::init_connection::{
+    InitConnectionHandler as SharedInitConnectionHandler, InitConnectionProfileWriter,
+    InitConnectionRegistryBinding, NestedQueryDispatcher,
+};
 
 /// Registered by the protocol server for live InitConnection RPC handling.
 pub struct InitConnectionHandler {
-    registry: Arc<RwLock<Weak<MethodRegistry>>>,
+    shared: SharedInitConnectionHandler<MethodRegistry>,
     #[cfg(test)]
     _registry_guard: Option<Arc<MethodRegistry>>,
-    repository: Arc<dyn DeviceProfileRepository>,
-    policies: Vec<NestedMethodPolicy>,
-    platform: String,
-    capabilities: Vec<String>,
-    deadline: Duration,
 }
 
 impl InitConnectionHandler {
+    /// Build a handler for an existing platform registry.
     pub fn new(
         registry: Arc<MethodRegistry>,
         repository: Arc<dyn DeviceProfileRepository>,
@@ -43,16 +41,14 @@ impl InitConnectionHandler {
         platform: impl Into<String>,
         capabilities: Vec<String>,
     ) -> Self {
-        Self {
-            registry: Arc::new(RwLock::new(Arc::downgrade(&registry))),
-            #[cfg(test)]
-            _registry_guard: Some(registry),
+        Self::with_deadline(
+            registry,
             repository,
             policies,
-            platform: platform.into(),
+            platform,
             capabilities,
-            deadline: NESTED_QUERY_DEADLINE,
-        }
+            NESTED_QUERY_DEADLINE,
+        )
     }
 
     /// Construct a handler before the final registry `Arc` exists.
@@ -61,32 +57,25 @@ impl InitConnectionHandler {
         policies: Vec<NestedMethodPolicy>,
         platform: impl Into<String>,
         capabilities: Vec<String>,
-    ) -> (Self, Arc<RwLock<Weak<MethodRegistry>>>) {
-        let binding = Arc::new(RwLock::new(Weak::new()));
-        let handler = Self {
-            registry: Arc::clone(&binding),
-            #[cfg(test)]
-            _registry_guard: None,
+    ) -> (Self, InitConnectionRegistryBinding<MethodRegistry>) {
+        Self::new_deferred_with_deadline(
             repository,
             policies,
-            platform: platform.into(),
+            platform,
             capabilities,
-            deadline: NESTED_QUERY_DEADLINE,
-        };
-        (handler, binding)
+            NESTED_QUERY_DEADLINE,
+        )
     }
 
     /// Bind the registry after the handler has been registered in it.
     pub fn bind_registry(
-        binding: &Arc<RwLock<Weak<MethodRegistry>>>,
+        binding: &InitConnectionRegistryBinding<MethodRegistry>,
         registry: &Arc<MethodRegistry>,
     ) {
-        *binding
-            .write()
-            .expect("initConnection registry binding lock") = Arc::downgrade(registry);
+        SharedInitConnectionHandler::bind_registry(binding, registry);
     }
 
-    #[cfg(test)]
+    /// Build and bind a handler with the selected nested dispatch deadline.
     fn with_deadline(
         registry: Arc<MethodRegistry>,
         repository: Arc<dyn DeviceProfileRepository>,
@@ -95,28 +84,54 @@ impl InitConnectionHandler {
         capabilities: Vec<String>,
         deadline: Duration,
     ) -> Self {
-        Self {
-            registry: Arc::new(RwLock::new(Arc::downgrade(&registry))),
-            #[cfg(test)]
-            _registry_guard: Some(registry),
+        let (handler, binding) = Self::new_deferred_with_deadline(
             repository,
             policies,
-            platform: platform.into(),
+            platform,
             capabilities,
             deadline,
+        );
+        Self::bind_registry(&binding, &registry);
+        Self {
+            shared: handler.shared,
+            #[cfg(test)]
+            _registry_guard: Some(registry),
         }
+    }
+
+    /// Create the shared handler with the platform's native repository adapter.
+    fn new_deferred_with_deadline(
+        repository: Arc<dyn DeviceProfileRepository>,
+        policies: Vec<NestedMethodPolicy>,
+        platform: impl Into<String>,
+        capabilities: Vec<String>,
+        deadline: Duration,
+    ) -> (Self, InitConnectionRegistryBinding<MethodRegistry>) {
+        let writer = Arc::new(PlatformConnectionProfileWriter {
+            repository,
+            platform: platform.into(),
+            capabilities,
+        });
+        let (shared, binding) =
+            SharedInitConnectionHandler::new_deferred(writer, policies, deadline);
+        (
+            Self {
+                shared,
+                #[cfg(test)]
+                _registry_guard: None,
+            },
+            binding,
+        )
     }
 }
 
 impl RpcHandler for InitConnectionHandler {
-    fn handle(&self, _context: &RpcContext, _params: &[u8]) -> ProtocolResult<Vec<u8>> {
-        Err(ProtocolError::InternalError(
-            "initConnection requires asynchronous dispatch".to_string(),
-        ))
+    fn handle(&self, context: &RpcContext, params: &[u8]) -> ProtocolResult<Vec<u8>> {
+        self.shared.handle(context, params)
     }
 
     fn supports_async_dispatch(&self) -> bool {
-        true
+        self.shared.supports_async_dispatch()
     }
 
     fn handle_async<'a>(
@@ -125,43 +140,41 @@ impl RpcHandler for InitConnectionHandler {
         params: &'a [u8],
         cancellation: RpcCancellationToken,
     ) -> RpcHandlerFuture<'a> {
-        Box::pin(async move {
-            let request = decode_init_connection(context, params, &self.policies)?;
-            let registry = self
-                .registry
-                .read()
-                .expect("initConnection registry binding lock")
-                .upgrade()
-                .ok_or_else(|| {
-                    ProtocolError::InternalError("initConnection registry unavailable".to_string())
-                })?;
-            let nested = dispatch_nested_read_only_query_with_deadline(
-                registry,
-                context,
-                &request.query,
-                1,
-                &self.policies,
-                cancellation.clone(),
-                self.deadline,
-            )
-            .await?;
-            let profile = device_profile_from_init_connection(
-                context,
-                &request,
-                &self.platform,
-                self.capabilities.clone(),
-            )?;
-            persist_device_profile(Arc::clone(&self.repository), profile, cancellation).await?;
-            Ok(InitConnectionResponse { result: nested }.encode_to_vec())
-        })
+        self.shared.handle_async(context, params, cancellation)
     }
 
     fn method_id(&self) -> i32 {
-        ApiMethodId::ApiInitconnection as i32
+        self.shared.method_id()
     }
 
     fn timeout(&self) -> Duration {
-        self.deadline
+        self.shared.timeout()
+    }
+}
+
+/// Maps the validated bootstrap request to the platform's bounded metadata record.
+struct PlatformConnectionProfileWriter {
+    repository: Arc<dyn DeviceProfileRepository>,
+    platform: String,
+    capabilities: Vec<String>,
+}
+
+#[async_trait::async_trait]
+impl InitConnectionProfileWriter for PlatformConnectionProfileWriter {
+    async fn write(
+        &self,
+        context: &RpcContext,
+        request: &InitConnectionRequest,
+        cancellation: RpcCancellationToken,
+    ) -> ProtocolResult<()> {
+        let profile = device_profile_from_init_connection(
+            context,
+            request,
+            &self.platform,
+            self.capabilities.clone(),
+        )?;
+        persist_device_profile(Arc::clone(&self.repository), profile, cancellation).await?;
+        Ok(())
     }
 }
 
@@ -310,9 +323,11 @@ mod tests {
     use crate::repository::RepositoryError;
     use chrono::Utc;
     use im_protocol::protocol::{
-        messages_dh_config, ApiRequest, MessagesGetDhConfigRequest, MessagesGetDhConfigResponse,
+        messages_dh_config, ApiMethodId, ApiRequest, InitConnectionResponse,
+        MessagesGetDhConfigRequest, MessagesGetDhConfigResponse,
     };
     use im_protocol::server::rpc::{RpcHandler, RpcHandlerFuture};
+    use prost::Message;
     use std::sync::atomic::{AtomicBool, Ordering};
 
     #[cfg(feature = "diesel-backend")]

@@ -1997,3 +1997,10 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 独立工作区联合构建 `mp-server`、`mp-im-gateway` 和 `mp-migrate`。实际 `routes --json` 保留设备注册和 IM 凭据。源码目录换址后复用 Cargo 目标目录，迁移工具检查通过。
 - 导出的工具在 PostgreSQL 17.12 执行 92 条 `core,im` 迁移，角色和 RLS 检查通过，待应用迁移为零。导出的兼容宿主使用受限登录和进程内集群登记运行，`/api/v1/health/ready` 返回 200，`db`、`im`、`migrations` 和 `storage` 均为 `ok`。
 - F5 为 48/59。源码包继续携带平台身份兼容所需 `core,im` 迁移。 [源码迁移](../detailed-design/services/mp-server.md#postgresql-im-源码迁移)
+
+### 2026-12-01 · 共享 `initConnection` 执行器
+
+- `mp-im` 持有完整 `initConnection` 处理器。处理器以外层认证上下文调用只读嵌套方法，成功后写入设备资料并编码响应。注册表通过弱引用绑定。兼容宿主继续映射平台资料字段，使用原有 `DeviceProfileRepository`。
+- 独立接入测试先触发未实现桩，再通过宿主注入的注册表和资料写入器验证调用顺序、认证范围和响应。`mp-im/server` 通过 672 项单元、10 项集成和 1 项文档测试。另有 1 项既有文档示例标记为忽略。
+- 兼容入口通过 20 项 `initConnection` 测试、3 项 PostgreSQL 17.12 仓储合同和 17 项 RPC 清单合同。验证含数据库落库、取消时停止写入、受限登录 RLS 和进程重启后查询。
+- F5 为 48/59。任务 1.1 继续跟踪独立网关的 RPC 注册、资料仓储接入和其余兼容宿主装配。 [接入说明](../detailed-design/services/mp-im.md#2a-模块树与-feature-门控)

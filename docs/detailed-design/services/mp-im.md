@@ -288,7 +288,9 @@ let due = dead_letters.list_due(now_unix_seconds, 100)?;
 
 宿主可以用 `protocol::dh_config::MessagesGetDhConfigHandler::new(check_scope)` 注册 `messages.getDhConfig`。例如，兼容宿主把 `check_scope` 接到 `routing::tenant_scope::require_tenant_app_scope`，先从已认证连接取账号、租户和宿主，再查询平台映射。共享处理器只有在映射校验成功后才解码参数。已缓存版本 1 且请求 256 字节随机数据时，返回携带 256 字节数据的 `MessagesDhConfigNotModified`。
 
-`protocol::init_connection` 提供 `initConnection` 的授权范围检查、64 KiB 请求上限和只读嵌套策略。生产白名单仅包含 `messages.getDhConfig`。兼容宿主通过 `NestedQueryDispatcher` 接入原注册表，嵌套查询使用父请求的认证上下文和独立取消令牌。成功返回后由宿主写入设备资料。
+`protocol::init_connection::InitConnectionHandler` 负责 `initConnection` 的授权范围检查、64 KiB 请求上限、只读嵌套调用和响应编码。生产白名单仅包含 `messages.getDhConfig`。嵌套查询使用外层请求的认证上下文和独立取消令牌。查询成功后，处理器调用 `InitConnectionProfileWriter` 写入设备资料，再返回嵌套响应。
+
+宿主用 `InitConnectionHandler::new_deferred` 注入资料写入器、白名单和超时。注册 RPC 后，将最终注册表的 `Arc` 交给 `bind_registry`。处理器只持有注册表的弱引用。兼容宿主通过 `NestedQueryDispatcher` 复用原注册表，并通过 `DeviceProfileRepository` 校验及写入资料。 [独立接入示例](../../../crates/mp-im/src/protocol/init_connection/tests.rs)
 
 `mp-server` 的 `MP_ROLE=im` 提供兼容入口。独立可执行文件 `mp-im-gateway` 装配 Wire2、PostgreSQL 平台授权和 Redis 投递。兼容入口的统一启停与独立镜像继续按 F5 验收。 [F5 D1.1](../../../openspec/changes/f5-im-p2p-runtime/design.md#d11-独立网关与业务协议包)
 

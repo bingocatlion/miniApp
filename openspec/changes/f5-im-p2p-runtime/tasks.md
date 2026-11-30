@@ -82,6 +82,7 @@
   - 2026-11-30 小程序分发规则迁入独立 `mp-miniapp` 库。清单可见性、灰度选版和启动许可由业务库持有，`mp-server` 当前继续装配分发与身份接口。 [业务库接入](../../../docs/detailed-design/services/mp-miniapp.md#21-分发规则的独立接入)
   - 2026-11-30 `mp-server` 的 `miniapp-distribution` 负责挂载清单和启动检查。PostgreSQL IM 宿主可省略该 feature 并继续提供凭据和设备注册。依赖边界与路由目录加入 Rust 矩阵。 [构建合同](../../../scripts/test/im-host-dependency-boundary.sh)
   - 2026-12-01 增加 PostgreSQL IM 源码导出和隔离构建验收。源码包包括 `mp-server`、`mp-im`、公共依赖和迁移工具。导出清单排除分发库、SDK 和测试专用依赖。 [源码迁移](../../../docs/detailed-design/services/mp-server.md#postgresql-im-源码迁移)
+  - 2026-12-01 `initConnection` 的完整 RPC 执行迁入 `mp-im`。共享处理器编排嵌套调用、资料保存和响应编码。兼容宿主保留注册表及设备资料仓储适配。共享套件 683 项及兼容入口、PostgreSQL 仓储和 RPC 清单合同共 40 项通过。独立进程的 RPC 注册和仓储接入继续跟踪。 [接入说明](../../../docs/detailed-design/services/mp-im.md#2a-模块树与-feature-门控)
 - [x] 1.2 `mp-server` 增加 feature `im = ["dep:mp-im", "mp-im/server"]`，`main.rs` 只保留一处 `#[cfg(feature="im")]` 装配（`mp_im::start / stop`），feature 关闭时 `/v1/open/im` 与 `/oauth2/im:credentials` 走 fallback 返回 3800；验证 L0 用例 `should_return_3800_when_im_feature_disabled` 通过
   - 2026-11-29 默认构建实测整段 `/v1/open/im` 路径、通知发送和凭据入口返回 3800。启用 IM 后凭据入口仍校验认证。两种构建各通过 6 项严格回归，默认二进制的路由清单排除回退方法。独立 crate 的启动与关闭装配仍待 1.1。 [回归记录](../../../docs/bugfix/BugFix-20261129-open-im-disabled-fallback.md)
   - 2026-11-29 `mp-server/im` 已选择可选的 `mp-im/server`。默认与仅开启 Redis 的服务依赖树均排除 `mp-im` 和协议 crate。统一启停装配继续跟踪。
