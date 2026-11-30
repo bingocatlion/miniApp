@@ -1120,6 +1120,17 @@ enum GatewayRepository {
     Scylla,
 }
 
+impl GatewayRepository {
+    /// Selects a relocated process only when the matching package fixture was requested.
+    fn uses_packaged_gateway(self) -> bool {
+        match self {
+            Self::Postgres => std::env::var_os("MP_TEST_STANDALONE_AUTH_BIN").is_some(),
+            #[cfg(feature = "scylla-backend")]
+            Self::Scylla => std::env::var_os("MP_TEST_PACKAGED_SCYLLA_BIN").is_some(),
+        }
+    }
+}
+
 /// Stopping the HTTP worker must persist its still-authenticated Wire2 link on the protocol runtime.
 #[actix_web::test]
 async fn should_persist_bound_im_resume_when_the_gateway_worker_stops() {
@@ -1612,10 +1623,13 @@ async fn exercise_bound_platform_credentials(
 
     let use_standalone = std::env::var_os("MP_TEST_STANDALONE_GATEWAY_BIN")
         .filter(|_| demo_user.is_none() && wss.is_none());
-    let packaged_gate = matches!(
-        bound_app,
-        Some(BoundAppCase::Gate(GatewayRepository::Postgres))
-    ) && std::env::var_os("MP_TEST_STANDALONE_AUTH_BIN").is_some();
+    let packaged_backend = match bound_app {
+        Some(BoundAppCase::Gate(repository)) if repository.uses_packaged_gateway() => {
+            Some(repository)
+        }
+        _ => None,
+    };
+    let packaged_gate = packaged_backend.is_some();
     let url = if use_standalone.is_some() || packaged_gate {
         pg_test_db::fresh_database_url_with_runner("im_credentials_oauth")
     } else {
@@ -1772,11 +1786,11 @@ async fn exercise_bound_platform_credentials(
         )))
         .unwrap();
     let app_ref = format!("test-platform-im-{app_id}");
-    let packaged_g4 = if packaged_gate {
+    let packaged_g4 = if let Some(repository) = packaged_backend {
         // Keep packaged-only futures out of the shared WSS fixture's stack frame.
         Some(
             Box::pin(standalone_process::PackagedG4::start(
-                &url, tenant, app_id, &app_ref, &secret,
+                repository, &url, tenant, app_id, &app_ref, &secret,
             ))
             .await,
         )
@@ -1822,7 +1836,7 @@ async fn exercise_bound_platform_credentials(
             | BoundAppCase::PushTokens(GatewayRepository::Scylla)
             | BoundAppCase::PeerRegistration(GatewayRepository::Scylla)
             | BoundAppCase::ScyllaEnvelopeReads,
-        ) => Arc::new(Box::pin(scylla_push_gateway(tenant, app_id)).await),
+        ) if !packaged_gate => Arc::new(Box::pin(scylla_push_gateway(tenant, app_id)).await),
         _ => Arc::new(DatabaseManager::with_diesel_pool(service_pool)),
     };
     wire2_socket::register_public_gateway_with_connections(

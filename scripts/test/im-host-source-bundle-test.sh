@@ -1,19 +1,26 @@
 #!/usr/bin/env bash
-# Check the exported build and optionally run its binaries against PostgreSQL and Redis.
+# Check the exported build and optionally run the standalone and ScyllaDB process contracts.
 set -euo pipefail
 
 runtime=false
+scylla_runtime=false
 case "$#:${1-}" in
     0:) ;;
-    1:--runtime)
+    1:--runtime|1:--runtime-scylla)
         runtime=true
-        : "${MP_TEST_REDIS_URL:?--runtime requires an isolated Redis URL}"
+        : "${MP_TEST_REDIS_URL:?runtime checks require an isolated Redis URL}"
         if [[ -z ${DATABASE_URL:-${TEST_DATABASE_URL:-}} ]]; then
-            echo '--runtime requires an isolated PostgreSQL URL that can create test databases' >&2
+            echo 'runtime checks require an isolated PostgreSQL URL that can create test databases' >&2
             exit 2
         fi
+        if [[ "$1" == --runtime-scylla ]]; then
+            scylla_runtime=true
+            : "${MP_TEST_NATS_URL:?--runtime-scylla requires isolated NATS JetStream}"
+            : "${SCYLLA_CONTACT_POINTS:?--runtime-scylla requires isolated ScyllaDB contact points}"
+            : "${SCYLLA_KEYSPACE:?--runtime-scylla requires a test keyspace initialized with the shipped CQL}"
+        fi
         ;;
-    *) echo 'usage: im-host-source-bundle-test.sh [--runtime]' >&2; exit 2 ;;
+    *) echo 'usage: im-host-source-bundle-test.sh [--runtime|--runtime-scylla]' >&2; exit 2 ;;
 esac
 
 repo_root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -91,17 +98,40 @@ cd "$fixture"
 mv host relocated
 cd relocated
 cargo check --locked -p mp-migrate --features im
-cargo check --locked -p mp-server --no-default-features \
-    --features diesel-backend,im,scylla-backend,redis-cache,mq-nats --bin mp-server
+if [[ "$scylla_runtime" == false ]]; then
+    cargo check --locked -p mp-server --no-default-features \
+        --features diesel-backend,im,scylla-backend,redis-cache,mq-nats --bin mp-server
+fi
 
 if [[ "$runtime" == true ]]; then
+    test_features=diesel-backend,im,redis-cache,mq-nats
+    if [[ "$scylla_runtime" == true ]]; then
+        cargo build --locked -p mp-server --no-default-features \
+            --features diesel-backend,im,scylla-backend,redis-cache,mq-nats --bin mp-server \
+            --message-format=json-render-diagnostics > "$fixture/scylla-build.jsonl"
+        python3 - "$fixture/scylla-build.jsonl" "$fixture/runtime-bin/mp-server-scylla" <<'PY'
+import json
+from pathlib import Path
+import shutil
+import sys
+
+records = (json.loads(line) for line in Path(sys.argv[1]).read_text().splitlines())
+[host] = [record for record in records
+          if record["reason"] == "compiler-artifact" and record.get("executable")
+          and record["target"]["name"] == "mp-server"]
+assert {"scylla-backend", "redis-cache", "mq-nats"}.issubset(host["features"])
+assert "miniapp-distribution" not in host["features"]
+shutil.copy2(host["executable"], sys.argv[2])
+PY
+        test_features+=,scylla-backend
+    fi
     export MP_TEST_STANDALONE_AUTH_SOURCE_DIR="$PWD/crates/mp-server"
     export MP_TEST_STANDALONE_AUTH_BIN="$fixture/runtime-bin/mp-server"
     export MP_TEST_STANDALONE_GATEWAY_BIN="$fixture/runtime-bin/mp-im-gateway"
     export MP_TEST_MIGRATE_BIN="$fixture/runtime-bin/mp-migrate"
     export CARGO_TARGET_DIR="$checkout_target"
     cd "$repo_root"
-    cargo test --locked -p mp-server --features im,redis-cache,mq-nats --no-run \
+    cargo test --locked -p mp-server --no-default-features --features "$test_features" --no-run \
         --test im_platform_device_id_postgres_test --message-format=json-render-diagnostics > "$fixture/test-build.jsonl"
     test_binary=$(python3 - "$fixture/test-build.jsonl" <<'PY'
 import json
@@ -134,4 +164,9 @@ PY
     run_runtime_case \
         should_complete_g4_im_gate_for_two_bound_hosts \
         '"gatewayMode":"packaged"'
+    if [[ "$scylla_runtime" == true ]]; then
+        MP_TEST_PACKAGED_SCYLLA_BIN="$fixture/runtime-bin/mp-server-scylla" run_runtime_case \
+            should_deliver_and_resume_bound_im_with_scylla_repositories \
+            '"gatewayMode":"packaged-scylla"'
+    fi
 fi

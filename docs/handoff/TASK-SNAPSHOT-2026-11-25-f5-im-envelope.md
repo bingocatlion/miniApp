@@ -2126,3 +2126,9 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 从 `ed7fe921` 导出 `im-host-source-ed7fe921.tar.gz` 并解压到新目录。归档 SHA-256 为 `e93bb55183b66d0800bd9aba09e1e4ef1d04ac5dc517fde2e32450d74ed02a4e`。常规 IM 宿主、独立网关、迁移工具和 ScyllaDB 兼容宿主均完成链接。路由合同确认设备注册和 IM 凭据可用，清单与启动检查留在平台构建。 [迁移边界](../detailed-design/services/mp-server.md#postgresql-im-源码迁移)
 - 用包内迁移工具在 PostgreSQL 17.12 应用 92 条 `core,im` 迁移，在 ScyllaDB 5.4.9 应用包内 12 条 CQL。兼容宿主验证 HTTPS 就绪、WSS 升级、Redis 节点登记和 NATS JetStream 更新总线。兼容宿主的正式预发验收仍按原任务执行。F5 为 48/59。
 - PostgreSQL 与 Redis 的包内进程验收 4 项通过，覆盖凭据签发、双节点收发和重连、已读回执、在线撤销及停机外推。双 SDK 回执 `01a22e28-2c07-73ee-a261-1e4fdd413d79` 确认 `gatewayMode=packaged`，在线 2 条、离线补齐 5 条、PTS 增量 5。 [运行合同](../../scripts/test/im-host-source-bundle-test.sh)
+
+### 2026-12-01 · 包内 ScyllaDB 兼容宿主的已认证收发
+
+- 验收在旧夹具上复现未使用兼容宿主进程。新增运行模式从迁移目录链接兼容宿主并启动包内 Auth，通过 HTTPS 校验签名发现，通过 WSS 运行实际双 SDK 联调。 [运行检查](../../scripts/test/im-host-source-bundle-test.sh)
+- `ed7fe921` 归档在 PostgreSQL 17.12、ScyllaDB 5.4.9、Redis 和 NATS JetStream 环境通过。`packaged-scylla` 回执 `01a22e2d-8c11-749f-b7bc-e6155f9816c5` 验证在线 2 条、重连补齐 5 条和 PTS 增量 5。F5 为 48/59。预发、远端 CI 与真机证据继续由原任务验收。 [回归记录](../bugfix/BugFix-20261201-im-scylla-source-runtime.md)
+- 完整脚本通过 5 项进程合同。迁移目录下新构建的 ScyllaDB 进程复验回执为 `01a22e37-75c5-7041-a831-b278287c697f`。 [验收入口](../../scripts/test/im-host-source-bundle-test.sh)

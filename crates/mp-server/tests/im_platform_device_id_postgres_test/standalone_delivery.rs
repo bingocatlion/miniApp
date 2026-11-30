@@ -1,7 +1,7 @@
 //! End-to-end contract across the deployed Auth and Wire2 executables.
 
 use super::{discover, prepare_tls, wire2_socket, Node, NodeOptions, TransitFixture};
-use crate::{FIXTURE_TENANT_WRAP_KEY, FIXTURE_TENANT_WRAP_REF};
+use crate::{GatewayRepository, FIXTURE_TENANT_WRAP_KEY, FIXTURE_TENANT_WRAP_REF};
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use diesel::{
     connection::SimpleConnection,
@@ -86,50 +86,80 @@ type Ws = awc::ws::Message;
 mod g3;
 #[path = "standalone_delivery/load.rs"]
 mod load;
+#[cfg(feature = "scylla-backend")]
+#[path = "standalone_delivery/scylla.rs"]
+mod scylla;
 
 /// Runs G4 with the relocated Auth and Wire2 executables.
 pub(crate) struct PackagedG4 {
     directory: tempfile::TempDir,
     auth: Auth,
     node: Node,
+    gateway_mode: &'static str,
     _logins: [Login; 2],
 }
 
 impl PackagedG4 {
     /// Starts both packaged services against the same disposable database and Redis.
     pub(crate) async fn start(
+        repository: GatewayRepository,
         database: &str,
         tenant: Uuid,
         app_id: i64,
         app_ref: &str,
         secret: &[u8; 32],
     ) -> Self {
-        let binary = std::env::var_os("MP_TEST_STANDALONE_GATEWAY_BIN")
-            .expect("packaged G4 requires the exported gateway binary");
+        assert!(
+            std::env::var_os("MP_TEST_STANDALONE_AUTH_BIN").is_some(),
+            "packaged G4 requires the exported Auth binary"
+        );
         let redis = std::env::var("MP_TEST_REDIS_URL").expect("isolated Redis");
         let mut db = PgConnection::establish(database).unwrap();
         let auth_login = Login::create(database, &mut db);
-        let im_login = Login::create_im(database, &mut db);
         let (directory, https, _) = prepare_tls(secret).await;
         let hosts =
             serde_json::json!([{ "app_ref": app_ref, "app_id": app_id, "tenant_id": tenant }]);
-        let gateway_db = format!(
-            "{}&options=-c%20role%3Dab_im_app%20-c%20search_path%3Dab_im%2Cpublic",
-            im_login.url
-        );
         let root = SigningKey::from_bytes(&[0x72; 32]);
-        let mut node = Node::start(
-            &binary,
-            directory.path(),
-            &gateway_db,
-            &redis,
-            &format!("mp:test-packaged-g4-{}:", Uuid::now_v7()),
-            &hosts.to_string(),
-            0x81,
-            &root,
-            NodeOptions::default(),
-        );
-        node.wait_ready(&https).await;
+        let prefix = format!("mp:test-packaged-g4-{}:", Uuid::now_v7());
+        let (mut node, im_login, gateway_mode, readiness) = match repository {
+            GatewayRepository::Postgres => {
+                let binary = std::env::var_os("MP_TEST_STANDALONE_GATEWAY_BIN")
+                    .expect("packaged G4 requires the exported gateway binary");
+                let im_login = Login::create_im(database, &mut db);
+                let gateway_db = format!(
+                    "{}&options=-c%20role%3Dab_im_app%20-c%20search_path%3Dab_im%2Cpublic",
+                    im_login.url
+                );
+                let node = Node::start(
+                    &binary,
+                    directory.path(),
+                    &gateway_db,
+                    &redis,
+                    &prefix,
+                    &hosts.to_string(),
+                    0x81,
+                    &root,
+                    NodeOptions::default(),
+                );
+                (node, im_login, "packaged", "redis")
+            }
+            #[cfg(feature = "scylla-backend")]
+            GatewayRepository::Scylla => {
+                let (node, login) = scylla::start(
+                    database,
+                    &mut db,
+                    directory.path(),
+                    &redis,
+                    &prefix,
+                    &hosts,
+                    &root,
+                    secret,
+                )
+                .await;
+                (node, login, "packaged-scylla", "mq")
+            }
+        };
+        node.wait_ready_for(&https, readiness).await;
         let key = discover(&https, &node, &root.verifying_key()).await;
         let endpoint = format!("wss://{}/ws/integrated", node.address);
         let mut auth = Auth::start(
@@ -147,6 +177,7 @@ impl PackagedG4 {
             directory,
             auth,
             node,
+            gateway_mode,
             _logins: [auth_login, im_login],
         }
     }
@@ -168,7 +199,7 @@ impl PackagedG4 {
             load::probe_diagnostic(&output.stderr)
         );
         let mut receipt: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-        receipt["gatewayMode"] = serde_json::json!("packaged");
+        receipt["gatewayMode"] = serde_json::json!(self.gateway_mode);
         receipt
     }
 }

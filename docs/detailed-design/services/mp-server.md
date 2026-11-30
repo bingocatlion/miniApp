@@ -328,6 +328,8 @@ async fn receive_hint(bus: &MqClient, apply: impl FnOnce(&[u8]) -> bool) -> MqRe
 
 在原工作区执行 `bash scripts/test/im-host-source-bundle-test.sh --runtime` 可运行源码包的实际联调。`DATABASE_URL` 指向可创建测试数据库的隔离 PostgreSQL，`MP_TEST_REDIS_URL` 指向隔离 Redis。移动导出目录后，用包内的 `mp-migrate` 建表、用包内 `mp-server` 的 Auth 角色签发凭据，再验收独立 WSS 网关的双节点收发和 SDK 双宿主重连。 [数据库夹具](../../../scripts/migrate/test-env.sh)
 
+用 `--runtime-scylla` 时，额外提供 `SCYLLA_CONTACT_POINTS`、已应用包内 CQL 的隔离 `SCYLLA_KEYSPACE` 和隔离的 `MP_TEST_NATS_URL`。脚本从迁移后的目录链接兼容宿主，通过 HTTPS 读取并验证签名密钥。两个 SDK 向包内 Auth 换凭据，再通过 WSS 复验在线互发及断线补齐。该路径的回执为 `gatewayMode=packaged-scylla`。 [运行检查](../../../scripts/test/im-host-source-bundle-test.sh)
+
 1. SIGINT / SIGTERM → `ready=false`（`/ready` 立即 503，LB 摘流）；等待 `SHUTDOWN_DRAIN_SECS`（默认 5s）。
 2. `cancel` 所有 worker（§8 第 5 步）。运行中的 tick 最多等待 25 秒，剩余时间释放租约。整个 worker 阶段最多 30 秒。数据库无法在期限内删除租约时，由租约 TTL 兜底。
 3. `ImHost::stop()` 通过 `mp_im::stop` 停止兼容 IM 协议服务，并注销当前 Redis 集群节点。协议停止报错时仍执行节点注销。

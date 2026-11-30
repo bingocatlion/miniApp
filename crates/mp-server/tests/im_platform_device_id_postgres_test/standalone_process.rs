@@ -152,11 +152,16 @@ impl Node {
 
     /// Waits for both PostgreSQL and the Redis subscription before attempting WSS.
     async fn wait_ready(&mut self, client: &reqwest::Client) {
+        self.wait_ready_for(client, "redis").await;
+    }
+
+    /// Checks that the IM runtime and its selected transport dependency are ready.
+    async fn wait_ready_for(&mut self, client: &reqwest::Client, dependency: &str) {
         tokio::time::timeout(Duration::from_secs(12), async {
             loop {
                 assert!(
                     self.process.try_wait().unwrap().is_none(),
-                    "standalone gateway exited before readiness"
+                    "gateway exited before readiness"
                 );
                 if let Ok(response) = client
                     .get(format!("https://{}/api/v1/health/ready", self.address))
@@ -165,7 +170,7 @@ impl Node {
                 {
                     if let Ok(body) = response.json::<serde_json::Value>().await {
                         if body["checks"]["im"]["status"] == "ok"
-                            && body["checks"]["redis"]["status"] == "ok"
+                            && body["checks"][dependency]["status"] == "ok"
                         {
                             return;
                         }
@@ -175,7 +180,7 @@ impl Node {
             }
         })
         .await
-        .expect("standalone WSS readiness");
+        .expect("gateway WSS readiness");
     }
 
     /// Waits for controlled shutdown and for the process to finish persisting detached sockets.
