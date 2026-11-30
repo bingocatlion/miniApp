@@ -1050,7 +1050,18 @@ async fn should_reconnect_bound_android_im_over_wss() {
 async fn should_register_a_certified_p2p_endpoint_from_the_bound_sdk() {
     run_platform_wss_case(
         "should_register_a_certified_p2p_endpoint_from_the_bound_sdk",
-        Some(BoundAppCase::PeerRegistration),
+        Some(BoundAppCase::PeerRegistration(GatewayRepository::Postgres)),
+    )
+    .await;
+}
+
+/// Keeps certified P2P state in PostgreSQL when the gateway uses ScyllaDB repositories.
+#[cfg(feature = "scylla-backend")]
+#[actix_web::test]
+async fn should_persist_bound_p2p_with_scylla_repositories() {
+    run_platform_wss_case(
+        "should_persist_bound_p2p_with_scylla_repositories",
+        Some(BoundAppCase::PeerRegistration(GatewayRepository::Scylla)),
     )
     .await;
 }
@@ -1078,7 +1089,7 @@ enum BoundAppCase {
         program_env: &'static str,
         runtime: &'static str,
     },
-    PeerRegistration,
+    PeerRegistration(GatewayRepository),
     BrowserHost,
     Resume,
     GatewayShutdown,
@@ -1148,13 +1159,13 @@ async fn run_platform_wss_case(case: &str, bound_app: Option<BoundAppCase>) {
     const TLS_DIR_ENV: &str = "MP_TEST_IM_WSS_TLS_DIR";
     if let Some(dir) = std::env::var_os(TLS_DIR_ENV) {
         let directory = std::path::PathBuf::from(dir);
-        exercise_bound_platform_credentials(
+        Box::pin(exercise_bound_platform_credentials(
             true,
             Some("sample-bob"),
             false,
             Some(&directory),
             bound_app,
-        )
+        ))
         .await;
         return;
     }
@@ -1634,7 +1645,7 @@ async fn exercise_bound_platform_credentials(
         .max_size(3)
         .build(PoolManager::new(restricted))
         .unwrap();
-    let peer_registration = matches!(bound_app, Some(BoundAppCase::PeerRegistration));
+    let peer_registration = matches!(bound_app, Some(BoundAppCase::PeerRegistration(_)));
     let live_clock = packaged_gate
         || soak
         || peer_registration
@@ -1795,7 +1806,8 @@ async fn exercise_bound_platform_credentials(
         #[cfg(feature = "scylla-backend")]
         Some(
             BoundAppCase::Gate(GatewayRepository::Scylla)
-            | BoundAppCase::PushTokens(GatewayRepository::Scylla),
+            | BoundAppCase::PushTokens(GatewayRepository::Scylla)
+            | BoundAppCase::PeerRegistration(GatewayRepository::Scylla),
         ) => Arc::new(Box::pin(scylla_push_gateway(tenant, app_id)).await),
         _ => Arc::new(DatabaseManager::with_diesel_pool(service_pool)),
     };
@@ -1867,7 +1879,7 @@ async fn exercise_bound_platform_credentials(
                 | BoundAppCase::GeneratedIm { .. }
                 | BoundAppCase::PushTokens(_)
                 | BoundAppCase::GatewayShutdown
-                | BoundAppCase::PeerRegistration,
+                | BoundAppCase::PeerRegistration(_),
             ) => 900,
             _ if wss.is_some() => 121,
             _ => 900,
@@ -2375,6 +2387,13 @@ async fn exercise_bound_platform_credentials(
                     tenant,
                     app_id,
                     &publish_foreign_key,
+                    match bound_app {
+                        #[cfg(feature = "scylla-backend")]
+                        Some(BoundAppCase::PeerRegistration(GatewayRepository::Scylla)) => {
+                            Some(protocol.as_ref())
+                        }
+                        _ => None,
+                    },
                 ))
                 .await;
                 let discovery = peer_bound.p2p().unwrap();
@@ -5884,6 +5903,7 @@ async fn verify_sdk_peer_registration(
     tenant: Uuid,
     app_id: i64,
     publish_foreign_key: &std::sync::atomic::AtomicBool,
+    durability_gateway: Option<&mp_server::messaging::protocol_server::ProtocolServer>,
 ) {
     use diesel::sql_types::Text;
     use im_protocol::protocol::P2pEndpointInfo;
@@ -5895,15 +5915,17 @@ async fn verify_sdk_peer_registration(
         #[diesel(sql_type = Text)]
         certificate: String,
     }
+    let caller = platform_push_owner((tenant, app_id), &Box::pin(bound.im()).await.unwrap()).owner;
     let stored = |connection: &mut PgConnection| {
         diesel::sql_query(
             "SELECT p.endpoint_id::text, c.certificate
              FROM ab_im.p2p_peers p JOIN ab_im.p2p_call_certificates c
              USING (tenant_id, app_id, account_id, device_id)
-             WHERE p.tenant_id = $1 AND p.app_id = $2",
+             WHERE p.tenant_id = $1 AND p.app_id = $2 AND p.account_id = $3",
         )
         .bind::<SqlUuid, _>(tenant)
         .bind::<BigInt, _>(app_id)
+        .bind::<BigInt, _>(caller.user_id)
         .get_result::<Registration>(connection)
         .unwrap()
     };
@@ -5914,8 +5936,8 @@ async fn verify_sdk_peer_registration(
     };
 
     let local = bound.p2p().unwrap();
-    let other = other.p2p().unwrap();
-    assert!(other.discover().await.unwrap().is_empty());
+    let remote = other.p2p().unwrap();
+    assert!(Box::pin(remote.discover()).await.unwrap().is_empty());
     bound
         .p2p_certificate_identity()
         .await
@@ -5957,12 +5979,23 @@ async fn verify_sdk_peer_registration(
     let renewed = stored(seed);
     assert_eq!(renewed.endpoint_id, "renewed-peer");
     assert!(renewed.certificate != initial.certificate);
-    assert!(local.discover().await.unwrap().is_empty());
-    let listed = other.discover().await.unwrap();
+    assert!(Box::pin(local.discover()).await.unwrap().is_empty());
+    let listed = Box::pin(remote.discover()).await.unwrap();
     assert_eq!(listed.len(), 1);
     assert_eq!(listed[0].id.app_id, app_id);
     assert_eq!(listed[0].id.endpoint_id, "renewed-peer");
     assert!(!listed[0].same_user);
+
+    if let Some(gateway) = durability_gateway {
+        Box::pin(verify_sdk_durable_offline_call(
+            gateway,
+            bound,
+            other,
+            seed,
+            (tenant, app_id),
+        ))
+        .await;
+    }
 
     diesel::sql_query(
         "INSERT INTO mp_saas.tenant_settings (tenant_id, auth_policy)
@@ -5992,7 +6025,143 @@ async fn verify_sdk_peer_registration(
     );
     assert!(im.runtime().is_ok());
     assert_eq!(stored(seed).endpoint_id, "renewed-peer");
-    assert_eq!(other.discover().await.unwrap_err().error_code(), 2);
+    assert_eq!(
+        Box::pin(remote.discover()).await.unwrap_err().error_code(),
+        2
+    );
+}
+
+/// Sends an authenticated offline offer and verifies its state and mailbox on a new DB connection.
+async fn verify_sdk_durable_offline_call(
+    gateway: &mp_server::messaging::protocol_server::ProtocolServer,
+    sender: &mp_sdk_core::app_session::AppSession,
+    recipient: &mp_sdk_core::app_session::AppSession,
+    seed: &mut PgConnection,
+    scope: (Uuid, i64),
+) {
+    use diesel::sql_types::Text;
+    use im_protocol::protocol::{
+        ApiMethodId, P2pCallDeviceTarget, P2pCallRequestRequest, P2pCallRequestResponse,
+        P2pCallSignal, P2pDevicePeer, P2pEndpointInfo, P2pPayloadTypeValue, P2pRouteValue,
+    };
+    use mp_sdk_core::im::group::{ProtocolClientRpcTransport, SessionRpcTransport};
+    use prost::Message;
+
+    #[derive(QueryableByName)]
+    struct CallState {
+        #[diesel(sql_type = Text)]
+        state: String,
+    }
+
+    recipient
+        .register_p2p_endpoint(
+            P2pEndpointInfo {
+                endpoint_id: "durable-call-recipient".into(),
+                endpoint_ticket: "test-native-peer-ticket".into(),
+                ..Default::default()
+            },
+            60,
+        )
+        .await
+        .unwrap();
+    let sender_im = sender.im().await.unwrap();
+    let recipient_im = recipient.im().await.unwrap();
+    let caller = platform_push_owner(scope, &sender_im).owner;
+    let target = platform_push_owner(scope, &recipient_im).owner;
+    recipient_im.disconnect().await.unwrap();
+    let (tenant, app_id) = scope;
+    let server = gateway.message_server();
+    tokio::time::timeout(std::time::Duration::from_secs(3), async {
+        loop {
+            let server = server.read().await;
+            if !mp_im::p2p::call::socket::is_call_device_online(
+                &server,
+                app_id,
+                target.user_id,
+                target.device_id,
+            ) {
+                break;
+            }
+            drop(server);
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("recipient stops accepting live call signals");
+
+    let call_id = "scylla-authority-offline-call";
+    let request = P2pCallRequestRequest {
+        app_id,
+        call_id: call_id.into(),
+        caller_account_id: caller.user_id,
+        caller_device_id: caller.device_id,
+        targets: vec![P2pCallDeviceTarget {
+            peer: Some(P2pDevicePeer {
+                app_id,
+                account_id: target.user_id,
+                device_id: target.device_id,
+                ..Default::default()
+            }),
+            ..Default::default()
+        }],
+        encrypted_offer: vec![0xb1, 0x0d, 0xf0, 0x17],
+    };
+    let transport = ProtocolClientRpcTransport::from_runtime(sender_im.runtime().unwrap());
+    let bytes = transport
+        .call_with_response(
+            ApiMethodId::ApiP2pCallrequest as i32,
+            request.encode_to_vec(),
+        )
+        .await
+        .unwrap();
+    let response = P2pCallRequestResponse::decode(bytes.as_slice()).unwrap();
+    assert!(response.success);
+    let [delivery] = response.delivery_acks.as_slice() else {
+        panic!("expected one delivery receipt");
+    };
+    assert_eq!(delivery.route, P2pRouteValue::P2pRouteMailbox as i32);
+    let persisted = diesel::sql_query(
+        "SELECT state FROM ab_im.p2p_call_states WHERE tenant_id = $1 AND app_id = $2 AND call_id = $3",
+    )
+    .bind::<SqlUuid, _>(tenant)
+    .bind::<BigInt, _>(app_id)
+    .bind::<Text, _>(call_id)
+    .get_result::<CallState>(seed)
+    .unwrap();
+    assert_eq!(persisted.state, "ringing");
+    let count = diesel::sql_query(
+        "SELECT count(*) AS total FROM ab_im.p2p_mailbox_items
+         WHERE tenant_id = $1 AND app_id = $2 AND target_account_id = $3 AND target_device_id = $4",
+    )
+    .bind::<SqlUuid, _>(tenant)
+    .bind::<BigInt, _>(app_id)
+    .bind::<BigInt, _>(target.user_id)
+    .bind::<BigInt, _>(target.device_id)
+    .get_result::<AllocationCount>(seed)
+    .unwrap();
+    assert_eq!(count.total, 1);
+
+    let remote = recipient.p2p().unwrap();
+    let batch = Box::pin(remote.mailbox_sync(None)).await.unwrap();
+    let [item] = batch.items() else {
+        panic!("expected one offline invitation after reconnect");
+    };
+    assert_eq!(
+        item.payload_type,
+        P2pPayloadTypeValue::P2pPayloadCallSignal as i32
+    );
+    let signal = P2pCallSignal::decode(item.encrypted_payload.as_slice()).unwrap();
+    assert_eq!(signal.call_id, call_id);
+    assert_eq!(signal.encrypted_signal, request.encrypted_offer);
+    assert_eq!(
+        batch.acknowledge().await.unwrap().deleted_item_ids,
+        [item.item_id.clone()]
+    );
+    assert!(Box::pin(remote.mailbox_sync(None))
+        .await
+        .unwrap()
+        .items()
+        .is_empty());
 }
 
 /// Admits the SDK to the PostgreSQL device seeded by the IM gateway fixture.

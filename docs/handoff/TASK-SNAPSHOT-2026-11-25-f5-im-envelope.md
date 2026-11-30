@@ -2110,3 +2110,8 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 
 - 两套 SDK 换取平台凭据后，修复前 `messages.getDialogs` 返回 9999，联调超时。兼容网关从凭据校验器继承 PostgreSQL 池，接通 V2 会话快照、私聊、收件箱、同步和恢复。 [回归记录](../bugfix/BugFix-20261201-im-scylla-envelope-authority.md)
 - PostgreSQL 17.12 与 ScyllaDB 5.4.9 环境下，在线位置 1–2 和重连补齐的 3–7 逐条匹配，PTS 增量 5。回执 `01a22e00-c887-7342-be00-cc95d4e99659`。F5 为 48/59，远端 CI 和预发仍由原任务验收。
+
+### 2026-12-01 · ScyllaDB 兼容宿主接入平台 P2P 持久化
+
+- 兼容宿主从平台凭据校验器取得 PostgreSQL 池，用于证书、对等端、邮箱、通话状态和吊销投递。用 PostgreSQL 宿主映射解析通话清理范围。 [双库配置](../detailed-design/services/mp-im.md)
+- ScyllaDB 5.4.9 与 PostgreSQL 17.12 的双 SDK 回归确认有效证书注册、端点续签、离线邀请状态落库、设备重连获取密文和确认删除。F5 为 48/59，双真机直连仍由任务 8.3 验收。 [回归记录](../bugfix/BugFix-20261201-im-scylla-p2p-authority.md)

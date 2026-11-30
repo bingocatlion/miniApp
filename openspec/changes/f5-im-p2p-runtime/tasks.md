@@ -96,6 +96,7 @@
   - 2026-12-01 从 `2b844f63` 的源码压缩包解压并链接 ScyllaDB、Redis、NATS 组合的 `mp-server`。实际二进制的路由清单保留 `oauth.im.credentials` 与 `dist.device.register`。清单及启动检查留在原平台构建，ScyllaDB 实库待验。 [迁移边界](../../../docs/detailed-design/services/mp-server.md#postgresql-im-源码迁移)
   - 2026-12-01 ScyllaDB 5.4.9 空库启动发现 Casbin 策略表缺失。补齐 `000039` 后，包内兼容 IM 宿主连通 PostgreSQL 17.12、ScyllaDB、Redis 与 NATS JetStream。HTTPS 就绪通过，`/ws/integrated` 返回 101。 [实库回归](../../../docs/bugfix/BugFix-20261201-im-scylla-casbin-migration.md)
   - 2026-12-01 兼容网关从平台凭据校验器取得 PostgreSQL 池。ScyllaDB 组合的 V2 会话快照、消息、收件箱及恢复接入同一个池。本机双 SDK 完成在线收发和五条补齐，回执 `01a22e00-c887-7342-be00-cc95d4e99659`。已加入 ScyllaDB CI 用例，远端待运行。 [回归记录](../../../docs/bugfix/BugFix-20261201-im-scylla-envelope-authority.md)
+  - 2026-12-01 ScyllaDB 兼容宿主的 P2P 证书、对等端、邮箱和通话状态共用 PostgreSQL 授权池。本机双 SDK 验证证书续签、离线邀请入库、重连拉取和确认删除。已加入 ScyllaDB CI 作业。 [回归记录](../../../docs/bugfix/BugFix-20261201-im-scylla-p2p-authority.md)
 - [x] 1.2 `mp-server` 增加 feature `im = ["dep:mp-im", "mp-im/server"]`，`main.rs` 只保留一处 `#[cfg(feature="im")]` 装配（`mp_im::start / stop`），feature 关闭时 `/v1/open/im` 与 `/oauth2/im:credentials` 走 fallback 返回 3800；验证 L0 用例 `should_return_3800_when_im_feature_disabled` 通过
   - 2026-11-29 默认构建实测整段 `/v1/open/im` 路径、通知发送和凭据入口返回 3800。启用 IM 后凭据入口仍校验认证。两种构建各通过 6 项严格回归，默认二进制的路由清单排除回退方法。独立 crate 的启动与关闭装配仍待 1.1。 [回归记录](../../../docs/bugfix/BugFix-20261129-open-im-disabled-fallback.md)
   - 2026-11-29 `mp-server/im` 已选择可选的 `mp-im/server`。默认与仅开启 Redis 的服务依赖树均排除 `mp-im` 和协议 crate。统一启停装配继续跟踪。

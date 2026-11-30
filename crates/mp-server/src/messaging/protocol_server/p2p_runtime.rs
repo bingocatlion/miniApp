@@ -38,7 +38,7 @@ use crate::p2p::peer_certificate::PostgresPeerRegistrationAuthority;
 #[cfg(feature = "diesel-backend")]
 use crate::p2p::peer_revocation::{recent_revocations_for_app, P2pPeerRevocationEvent};
 use crate::repository::traits::TenantAppMappingRepository;
-use crate::repository::{DatabaseBackend, DatabaseManager};
+use crate::repository::DatabaseManager;
 #[cfg(feature = "diesel-backend")]
 use mp_im::p2p::peer_revocation::delivery::{run_peer_revocation_delivery, PeerRevocationHost};
 
@@ -306,8 +306,7 @@ impl P2pCallCleanupAppScopeResolver {
 }
 
 impl ProtocolServer {
-    /// Registers the `p2p.peer.*`, `p2p.mailbox.*` and `p2p.call.*` handlers and the call-state cleanup
-    /// worker for the active storage backend (SQL stores when a diesel pool exists, memory otherwise).
+    /// Registers P2P handlers against the same PostgreSQL authority as the platform sessions.
     pub(super) fn register_p2p_handlers(
         &self,
         registry: &mut MethodRegistry,
@@ -315,109 +314,72 @@ impl ProtocolServer {
         _connection_manager: Arc<ConnectionManager>,
     ) -> ProtocolResult<()> {
         debug!(backend = ?db_manager.backend(), "registering optional P2P handlers");
-        match db_manager.backend() {
-            #[cfg(feature = "diesel-backend")]
-            DatabaseBackend::Diesel | DatabaseBackend::MySql | DatabaseBackend::Sqlite => {
-                if let Some(pool) = db_manager.diesel_pool().cloned() {
-                    let authority = PostgresPeerRegistrationAuthority::new(
-                        pool.clone(),
-                        Arc::new(crate::worker::SystemClock),
-                    );
-                    let store = DieselP2pPeerStore::new(pool)
-                        .map_err(|e| ProtocolError::InternalError(e.to_string()))?;
-                    register_p2p_peer_handlers(
-                        registry,
-                        Arc::new(P2pPeerService::new(store)),
-                        Some(Arc::new(authority)),
-                    );
-                } else {
-                    warn!("P2P peer SQL pool unavailable; using non-persistent memory store");
-                    register_p2p_peer_handlers(
-                        registry,
-                        Arc::new(P2pPeerService::new(MemoryP2pPeerStore::default())),
-                        None,
-                    );
-                }
-            }
-            _ => {
-                warn!(
-                        "P2P peer persistent store is not implemented for {:?}; using non-persistent memory store",
-                        db_manager.backend()
-                    );
-                register_p2p_peer_handlers(
-                    registry,
-                    Arc::new(P2pPeerService::new(MemoryP2pPeerStore::default())),
-                    None,
-                );
-            }
+        #[cfg(feature = "diesel-backend")]
+        if let Some(pool) = self
+            .wire2_gateway
+            .platform
+            .as_ref()
+            .map(|authority| authority.postgres_pool())
+            .or_else(|| db_manager.diesel_pool())
+        {
+            let peer_store = DieselP2pPeerStore::new(pool.clone())
+                .map_err(|error| ProtocolError::InternalError(error.to_string()))?;
+            let mailbox_store = DieselP2pMailboxStore::new(pool.clone())
+                .map_err(|error| ProtocolError::InternalError(error.to_string()))?;
+            let call_state_store = DieselP2pCallStateStore::new(pool.clone())
+                .map_err(|error| ProtocolError::InternalError(error.to_string()))?;
+            let authority = Arc::new(PostgresPeerRegistrationAuthority::new(
+                pool.clone(),
+                Arc::new(crate::worker::SystemClock),
+            ));
+            register_p2p_peer_handlers(
+                registry,
+                Arc::new(P2pPeerService::new(peer_store)),
+                Some(authority.clone()),
+            );
+            let mailbox = Arc::new(P2pMailboxService::new(mailbox_store));
+            register_p2p_mailbox_handlers(registry, Arc::clone(&mailbox));
+            self.register_p2p_call_cleanup_worker_with_scope_resolver(
+                call_state_store.clone(),
+                P2pCallCleanupAppScopeResolver::with_tenant_app_mapping_repository(
+                    self.resolved_local_app_id(),
+                    DatabaseManager::with_diesel_pool(pool.clone()).tenant_app_mapping_repository(),
+                ),
+            );
+            register_p2p_call_handlers_with_authority(
+                registry,
+                Arc::new(
+                    P2pCallService::with_state_store(
+                        mailbox,
+                        P2pCallIceServerConfig::from_env(),
+                        call_state_store,
+                    )
+                    .with_relay(self.p2p_call_relay.clone()),
+                ),
+                Some(authority),
+            );
+            self.register_p2p_peer_revocation_delivery(pool.clone(), _connection_manager);
+            return Ok(());
         }
 
-        match db_manager.backend() {
-            #[cfg(feature = "diesel-backend")]
-            DatabaseBackend::Diesel | DatabaseBackend::MySql | DatabaseBackend::Sqlite => {
-                if let Some(pool) = db_manager.diesel_pool().cloned() {
-                    let store = DieselP2pMailboxStore::new(pool.clone())
-                        .map_err(|e| ProtocolError::InternalError(e.to_string()))?;
-                    let call_state_store = DieselP2pCallStateStore::new(pool.clone())
-                        .map_err(|e| ProtocolError::InternalError(e.to_string()))?;
-                    self.register_p2p_call_cleanup_worker_with_scope_resolver(
-                        call_state_store.clone(),
-                        P2pCallCleanupAppScopeResolver::with_tenant_app_mapping_repository(
-                            self.resolved_local_app_id(),
-                            db_manager.tenant_app_mapping_repository(),
-                        ),
-                    );
-                    let authority = Arc::new(PostgresPeerRegistrationAuthority::new(
-                        pool.clone(),
-                        Arc::new(crate::worker::SystemClock),
-                    ));
-                    self.register_p2p_peer_revocation_delivery(pool, _connection_manager);
-                    let service = Arc::new(P2pMailboxService::new(store));
-                    register_p2p_mailbox_handlers(registry, Arc::clone(&service));
-                    register_p2p_call_handlers_with_authority(
-                        registry,
-                        Arc::new(
-                            P2pCallService::with_state_store(
-                                service,
-                                P2pCallIceServerConfig::from_env(),
-                                call_state_store,
-                            )
-                            .with_relay(self.p2p_call_relay.clone()),
-                        ),
-                        Some(authority),
-                    );
-                } else {
-                    warn!("P2P mailbox SQL pool unavailable; using non-persistent memory store");
-                    let service =
-                        Arc::new(P2pMailboxService::new(MemoryP2pMailboxStore::default()));
-                    register_p2p_mailbox_handlers(registry, Arc::clone(&service));
-                    register_p2p_call_handlers(
-                        registry,
-                        Arc::new(P2pCallService::new(
-                            service,
-                            P2pCallIceServerConfig::from_env(),
-                        )),
-                    );
-                }
-            }
-            // Keep the fail-closed memory fallback for partial feature builds. When every
-            // native backend is compiled, the preceding arms are exhaustive.
-            _ => {
-                warn!(
-                        "P2P mailbox persistent store is not implemented for {:?}; using non-persistent memory store",
-                        db_manager.backend()
-                    );
-                let service = Arc::new(P2pMailboxService::new(MemoryP2pMailboxStore::default()));
-                register_p2p_mailbox_handlers(registry, Arc::clone(&service));
-                register_p2p_call_handlers(
-                    registry,
-                    Arc::new(P2pCallService::new(
-                        service,
-                        P2pCallIceServerConfig::from_env(),
-                    )),
-                );
-            }
-        }
+        warn!(
+            backend = ?db_manager.backend(),
+            "P2P PostgreSQL pool unavailable; using non-persistent stores"
+        );
+        register_p2p_peer_handlers(
+            registry,
+            Arc::new(P2pPeerService::new(MemoryP2pPeerStore::default())),
+            None,
+        );
+        let mailbox = Arc::new(P2pMailboxService::new(MemoryP2pMailboxStore::default()));
+        register_p2p_mailbox_handlers(registry, Arc::clone(&mailbox));
+        register_p2p_call_handlers(
+            registry,
+            Arc::new(P2pCallService::new(
+                mailbox,
+                P2pCallIceServerConfig::from_env(),
+            )),
+        );
         Ok(())
     }
 
