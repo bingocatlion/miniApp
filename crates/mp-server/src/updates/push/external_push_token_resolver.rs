@@ -20,6 +20,7 @@ use crate::repository::{
 };
 use crate::services::device_token_envelope::DeviceTokenEnvelopeKeyProvider;
 use crate::services::device_token_registration::HostEndpointStore;
+use mp_im::push::dispatch::{DispatchTarget, DispatchTargets};
 use mp_im::push::token_targets::DeviceTokenEndpointPushResolver as SharedResolver;
 pub use mp_im::push::token_targets::ResolvedDeviceTokenEndpoint;
 
@@ -47,13 +48,6 @@ impl ResolvedExternalPushTarget {
         match self {
             Self::Legacy(token) => token.provider,
             Self::Endpoint(endpoint) => endpoint.provider,
-        }
-    }
-
-    pub(crate) fn device_id(&self) -> i64 {
-        match self {
-            Self::Legacy(token) => token.scope.device_id,
-            Self::Endpoint(endpoint) => endpoint.owner.device_id,
         }
     }
 
@@ -99,6 +93,82 @@ impl ResolvedExternalPushTarget {
             Self::Legacy(token) => token.remove_if_current(resolver).await,
             Self::Endpoint(endpoint) => resolver.remove_invalid_endpoint(endpoint).await,
         }
+    }
+}
+
+#[async_trait]
+impl DispatchTarget for ResolvedExternalPushTarget {
+    /// Returns the fixed owner scope associated with the resolved address.
+    fn scope(&self) -> DevicePushTokenScope {
+        match self {
+            Self::Legacy(token) => token.scope.clone(),
+            Self::Endpoint(endpoint) => DevicePushTokenScope {
+                tenant_id: endpoint.key.tenant_id,
+                app_id: endpoint.key.app_id,
+                user_id: endpoint.owner.user_id,
+                device_id: endpoint.owner.device_id,
+            },
+        }
+    }
+
+    /// Reuses the vendor selection used by the retry worker.
+    fn provider(&self) -> DevicePushProvider {
+        self.provider()
+    }
+
+    /// Retains the version fence used by the retry worker.
+    fn endpoint_identity(&self) -> Option<ExternalPushEndpointIdentity> {
+        self.endpoint_identity()
+    }
+
+    /// Sends without exposing endpoint ciphertext to the Updates consumer.
+    async fn send(
+        &self,
+        provider: &dyn super::provider::ExternalPushProvider,
+        payload: &super::provider::PushPayload,
+    ) -> super::provider::PushResult {
+        self.send(provider, payload).await
+    }
+}
+
+#[async_trait]
+impl DispatchTargets for dyn ExternalPushTokenResolver + '_ {
+    type Target = ResolvedExternalPushTarget;
+
+    /// Uses verified endpoint queries where available and the legacy resolver for older storage.
+    async fn resolve(
+        &self,
+        tenant: Option<Uuid>,
+        app_id: i64,
+        user_id: i64,
+        device_ids: &[i64],
+    ) -> Result<Vec<Self::Target>, String> {
+        if let Some(endpoints) = visible_endpoints(self, tenant, app_id, user_id, device_ids)
+            .await
+            .map_err(|error| error.to_string())?
+        {
+            return Ok(endpoints
+                .into_iter()
+                .map(ResolvedExternalPushTarget::Endpoint)
+                .collect());
+        }
+        self.list_for_notification(app_id, user_id, device_ids)
+            .await
+            .map(|tokens| {
+                tokens
+                    .into_iter()
+                    .map(ResolvedExternalPushTarget::Legacy)
+                    .collect()
+            })
+            .map_err(|error| error.to_string())
+    }
+
+    /// Cleans up only the rejected address and leaves replacements active.
+    async fn remove_invalid(&self, target: &Self::Target) -> Result<bool, String> {
+        target
+            .remove_invalid(self)
+            .await
+            .map_err(|error| error.to_string())
     }
 }
 

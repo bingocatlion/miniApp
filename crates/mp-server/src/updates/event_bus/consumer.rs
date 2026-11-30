@@ -10,28 +10,21 @@ use crate::messaging::update_state::UpdateStateManager;
 use crate::monitoring::SystemMetrics;
 #[cfg(feature = "otel")]
 use crate::observability::tracing::remote_parent_context;
-use crate::observability::tracing::{
-    normalize_im_status, normalize_push_type, PUSH_ENQUEUE_SPAN, PUSH_TERMINAL_FAILURE_SPAN,
-};
+use crate::observability::tracing::{normalize_im_status, normalize_push_type, PUSH_ENQUEUE_SPAN};
 #[cfg(test)]
 use crate::updates::backends::memory::MemoryDeliveryMsgIdMapStore;
 use crate::updates::backends::UpdatesTraitBundle;
 #[cfg(test)]
 use crate::updates::event_bus::dead_letter_store::InMemoryDeadLetterStore;
-use crate::updates::event_bus::dead_letter_store::{
-    now_unix_ts, DeadLetterRecord, DeadLetterStore,
-};
+use crate::updates::event_bus::dead_letter_store::{DeadLetterRecord, DeadLetterStore};
+use crate::updates::push::external_push_failure_store::ExternalPushFailureStore;
 #[cfg(test)]
 use crate::updates::push::external_push_failure_store::InMemoryExternalPushFailureStore;
-use crate::updates::push::external_push_failure_store::{
-    ExternalPushFailureRecord, ExternalPushFailureStore,
-};
 use crate::updates::push::external_push_policy::{
     evaluate_external_push, ExternalPushDecision, VisibleMessagePushSummary,
 };
-use crate::updates::push::external_push_token_resolver::visible_endpoints;
-use crate::updates::push::provider::{ExternalPushProvider, PushPayload, PushResult};
-use crate::updates::push::{ExternalPushTokenResolver, ResolvedExternalPushTarget};
+use crate::updates::push::provider::{ExternalPushProvider, PushPayload};
+use crate::updates::push::ExternalPushTokenResolver;
 use crate::updates::traits::cleanup::CleanupTaskStore;
 use crate::updates::traits::counters::QtsCounter;
 #[cfg(test)]
@@ -41,6 +34,7 @@ use crate::updates::traits::push_delivery::PushDeliveryBridge;
 #[cfg(test)]
 use crate::updates::types::CleanupTaskType;
 use crate::updates::types::{PushNotification, PushType, UpdatePartitionKey, UpdatesEvent};
+use mp_im::push::dispatch::{DispatchRequest, ExternalPushDispatch};
 use mp_im::updates::event_bus::batch::process_batch;
 use mp_im::updates::event_bus::device_lifecycle::{confirm_qts, DeviceLifecycle};
 use mp_im::updates::event_bus::write_events::{WriteEventApplier, WriteEventStorage};
@@ -768,256 +762,28 @@ where
                     return;
                 }
             };
-            let mut targets: Vec<ResolvedExternalPushTarget> = match visible_endpoints(
-                token_resolver.as_ref(),
-                tenant,
-                notification.app_id,
-                notification.user_id,
-                &device_ids,
-            )
-            .await
-            {
-                Ok(Some(endpoints)) => endpoints
-                    .into_iter()
-                    .map(ResolvedExternalPushTarget::Endpoint)
-                    .collect(),
-                Ok(None) => match token_resolver
-                    .list_for_notification(notification.app_id, notification.user_id, &device_ids)
-                    .await
-                {
-                    Ok(tokens) => tokens
-                        .into_iter()
-                        .map(ResolvedExternalPushTarget::Legacy)
-                        .collect(),
-                    Err(error) => {
-                        log::warn!(
-                            "external push token resolution failed: app_id={}, user_id={}, error={}",
-                            notification.app_id,
-                            notification.user_id,
-                            error,
-                        );
-                        return;
+            ExternalPushDispatch {
+                targets: token_resolver.as_ref(),
+                providers: &providers,
+                bridge: bridge.as_deref(),
+                failures: failure_store.as_deref(),
+            }
+            .deliver(
+                DispatchRequest {
+                    notification: &notification,
+                    payload: &payload,
+                    event_id: &event_id,
+                    tenant,
+                    device_ids: &device_ids,
+                    websocket_delivered,
+                },
+                |provider| {
+                    if let Some(metrics) = &metrics {
+                        metrics.im.record_push_credential_invalid(provider);
                     }
                 },
-                Err(error) => {
-                    log::warn!(
-                        "external push token resolution failed: app_id={}, user_id={}, error={}",
-                        notification.app_id,
-                        notification.user_id,
-                        error,
-                    );
-                    return;
-                }
-            };
-            if let Some(tenant) = tenant {
-                targets.retain(|target| target.tenant_id() == tenant);
-            }
-            if targets.is_empty() {
-                log::debug!(
-                    "external push skipped: no device tokens for app_id={}, user_id={}",
-                    notification.app_id,
-                    notification.user_id,
-                );
-                return;
-            }
-            let presence = match &bridge {
-                Some(bridge) => {
-                    bridge
-                        .online_update_devices(notification.app_id, notification.user_id)
-                        .await
-                }
-                None => Ok(None),
-            };
-            let online_devices = match presence {
-                Ok(None) if websocket_delivered => return,
-                Ok(devices) => devices,
-                Err(stage) => {
-                    tracing::debug!(
-                        app_id = notification.app_id,
-                        stage,
-                        "IM device presence unavailable"
-                    );
-                    return;
-                }
-            };
-            if let Some(devices) = online_devices {
-                targets.retain(|target| !devices.contains(&target.device_id()));
-                if targets.is_empty() {
-                    return;
-                }
-            }
-            for target in targets {
-                let platform_name = target.provider().as_str();
-
-                // 查找匹配的提供者
-                let provider = providers
-                    .iter()
-                    .find(|p| p.name() == platform_name && p.is_available());
-
-                if let Some(provider) = provider {
-                    // 同步上下文中无法直接 await，使用 tokio::spawn 进行异步外推
-                    let provider = Arc::clone(provider);
-                    let payload_clone = payload.clone();
-                    let app_id = notification.app_id;
-                    let user_id = notification.user_id;
-                    let device_id = target.device_id();
-                    let device_ids = notification.device_ids.clone();
-                    let push_type = notification.push_type;
-                    let token_resolver_clone = Arc::clone(&token_resolver);
-                    let failure_store = failure_store.clone();
-                    let metrics = metrics.clone();
-                    let resolved_target = target.clone();
-                    let event_id = event_id.clone();
-                    let bridge = bridge.clone();
-
-                    let deliver = async move {
-                        let endpoint_identity = resolved_target.endpoint_identity();
-                        if let Some(bridge) = bridge {
-                            let mut delivery_key = format!(
-                                "{app_id}:{user_id}:{device_id}:{push_type:?}:{}:{}:{event_id}",
-                                resolved_target.tenant_id(),
-                                provider.name(),
-                            );
-                            if let Some(endpoint) = &endpoint_identity {
-                                endpoint.scope_event_id(&mut delivery_key);
-                            }
-                            match bridge.claim_external_push(&delivery_key).await {
-                                Ok(true) => {}
-                                Ok(false) => return,
-                                Err(stage) => {
-                                    tracing::debug!(
-                                        app_id,
-                                        stage,
-                                        "IM vendor push claim unavailable"
-                                    );
-                                    return;
-                                }
-                            }
-                        }
-                        let external_span = tracing::info_span!(
-                            PUSH_ENQUEUE_SPAN,
-                            delivery.stage = "push_enqueue",
-                            push.type = %normalize_push_type(push_type),
-                            push.channel = %provider.name(),
-                            status = tracing::field::Empty,
-                            error.type = tracing::field::Empty
-                        );
-                        let result = resolved_target
-                            .send(provider.as_ref(), &payload_clone)
-                            .instrument(external_span.clone())
-                            .await;
-                        let transient = matches!(result, PushResult::Transient(_));
-                        let (reason, error) = match result {
-                            PushResult::Sent => {
-                                external_span.record("status", "delivered");
-                                external_span.record("error.type", "none");
-                                return;
-                            }
-                            PushResult::InvalidToken => {
-                                external_span.record("status", "error");
-                                external_span.record("error.type", "invalid_token");
-                                if let Err(error) = resolved_target
-                                    .remove_invalid(token_resolver_clone.as_ref())
-                                    .instrument(external_span.clone())
-                                    .await
-                                {
-                                    log::warn!(
-                                        "external push invalid-token cleanup failed: app_id={app_id}, error={error}",
-                                    );
-                                }
-                                return;
-                            }
-                            PushResult::Transient(error) => ("transient", error),
-                            PushResult::Unavailable(error) => ("provider_unavailable", error),
-                            PushResult::CredentialRejected => (
-                                "credential_rejected",
-                                "upstream credentials rejected".into(),
-                            ),
-                        };
-                        let observed_at = now_unix_ts();
-                        let mut failure = ExternalPushFailureRecord::terminal(
-                            app_id,
-                            user_id,
-                            device_ids,
-                            Some(device_id),
-                            push_type,
-                            provider.name(),
-                            error,
-                            observed_at,
-                            reason,
-                        );
-                        failure.endpoint_identity = endpoint_identity;
-                        if transient {
-                            let config =
-                                crate::updates::push::ExternalPushRetryWorkerConfig::from_env();
-                            let due =
-                                observed_at.saturating_add(config.base_backoff_seconds.max(1));
-                            let outcome = failure_store.as_deref().map(|store| {
-                                store.enqueue_retry(failure.schedule_retry(event_id, due))
-                            });
-                            match outcome {
-                                Some(Ok(())) => {
-                                    log::debug!(
-                                        "external push retry queued: app_id={app_id}, provider={}",
-                                        provider.name()
-                                    );
-                                    external_span.record("status", "pending");
-                                    external_span.record("error.type", reason);
-                                }
-                                _ => {
-                                    log::warn!("external push retry queue unavailable: app_id={app_id}, provider={}", provider.name());
-                                    external_span.record("status", "error");
-                                    external_span.record("error.type", "retry_queue_unavailable");
-                                }
-                            }
-                            return;
-                        }
-                        record_external_push_failure(failure_store.as_deref(), failure);
-                        if reason == "credential_rejected" {
-                            if let Some(metrics) = &metrics {
-                                metrics
-                                    .im
-                                    .record_push_credential_invalid(resolved_target.provider());
-                            }
-                        }
-                        record_push_terminal_failure_span(push_type, provider.name(), reason);
-                    };
-                    tokio::spawn(deliver.in_current_span().with_current_subscriber());
-                } else {
-                    let context = format_external_push_failure_context(
-                        notification.app_id,
-                        notification.user_id,
-                        &notification.device_ids,
-                        notification.push_type,
-                        "none",
-                        &format!("no provider for platform={platform_name}"),
-                        now_unix_ts(),
-                        "terminal:no_available_provider",
-                    );
-                    log::debug!(
-                        "no available external push provider: {context}, device_id={}",
-                        target.device_id()
-                    );
-                    let mut failure = ExternalPushFailureRecord::terminal(
-                        notification.app_id,
-                        notification.user_id,
-                        notification.device_ids.clone(),
-                        Some(target.device_id()),
-                        notification.push_type,
-                        "none",
-                        format!("no provider for platform={platform_name}"),
-                        now_unix_ts(),
-                        "no_available_provider",
-                    );
-                    failure.endpoint_identity = target.endpoint_identity();
-                    record_push_terminal_failure_span(
-                        notification.push_type,
-                        "none",
-                        "no_available_provider",
-                    );
-                    record_external_push_failure(failure_store.as_deref(), failure);
-                }
-            }
+            )
+            .await;
         };
         tokio::spawn(dispatch.in_current_span().with_current_subscriber());
     }
@@ -1163,47 +929,6 @@ fn should_attempt_external_push(notification: &PushNotification) -> bool {
         evaluate_external_push(notification),
         ExternalPushDecision::AllowVisibleMessage(_) | ExternalPushDecision::AllowPlainDm(_)
     )
-}
-
-// Established signature; bundling these parameters into a struct would change its API.
-#[allow(clippy::too_many_arguments)]
-fn format_external_push_failure_context(
-    app_id: i64,
-    user_id: i64,
-    device_ids: &[i64],
-    push_type: PushType,
-    provider: &str,
-    provider_error: &str,
-    first_failed_at: i64,
-    next_retry_at_or_status: &str,
-) -> String {
-    format!(
-        "app_id={app_id}, user_id={user_id}, device_ids={device_ids:?}, push_type={push_type:?}, provider={provider}, provider_error={provider_error}, first_failed_at={first_failed_at}, next_retry_at_or_status={next_retry_at_or_status}"
-    )
-}
-
-fn record_external_push_failure(
-    store: Option<&dyn ExternalPushFailureStore>,
-    record: ExternalPushFailureRecord,
-) {
-    if let Some(store) = store {
-        if let Err(error) = store.save_failure(record) {
-            log::warn!("external push failure record save failed: {error}");
-        }
-    }
-}
-
-fn record_push_terminal_failure_span(push_type: PushType, push_channel: &str, error_type: &str) {
-    let span = tracing::info_span!(
-        PUSH_TERMINAL_FAILURE_SPAN,
-        delivery.stage = "push_terminal_failure",
-        push.type = %normalize_push_type(push_type),
-        push.channel = %push_channel,
-        status = %normalize_im_status("error"),
-        error.type = %error_type,
-    );
-    let _guard = span.enter();
-    tracing::info!("external push terminal failure observed");
 }
 
 fn should_count_push_bridge_failure(reason: &str) -> bool {
@@ -4485,29 +4210,6 @@ mod tests {
             seq: Some(10),
         };
         assert!(should_attempt_external_push(&notification));
-    }
-
-    #[test]
-    fn external_push_failure_context_contains_required_fields() {
-        let context = format_external_push_failure_context(
-            9,
-            42,
-            &[1, 2],
-            PushType::PtsUpdate,
-            "fcm",
-            "FCM_DOWN",
-            1_700_000_000,
-            "terminal:provider_unavailable",
-        );
-
-        assert!(context.contains("app_id=9"));
-        assert!(context.contains("user_id=42"));
-        assert!(context.contains("device_ids=[1, 2]"));
-        assert!(context.contains("push_type=PtsUpdate"));
-        assert!(context.contains("provider=fcm"));
-        assert!(context.contains("provider_error=FCM_DOWN"));
-        assert!(context.contains("first_failed_at=1700000000"));
-        assert!(context.contains("next_retry_at_or_status=terminal:provider_unavailable"));
     }
 
     #[tokio::test(flavor = "current_thread")]

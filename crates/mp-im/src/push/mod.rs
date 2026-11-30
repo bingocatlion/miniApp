@@ -8,6 +8,8 @@ pub mod cluster;
 pub mod credential_source;
 pub mod delivery_bridge;
 pub mod device_presence;
+#[cfg(feature = "external-push")]
+pub mod dispatch;
 pub mod endpoint;
 pub mod endpoint_contract;
 #[cfg(feature = "push-tokens")]

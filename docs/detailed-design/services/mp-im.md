@@ -74,6 +74,8 @@ let online = presence.online_devices(&cluster.registry, app_id, user_id).await?;
 
 `mp-im/external-push` 提供 APNs、FCM、Harmony、密文端点解析和宿主凭据选择。独立网关在 Redis 默认模式下，从已提交的私聊 PTS 事件发起离线派发。派发器重新读取未读状态及端点，确认目标设备离线且平台授权仍有效，再按宿主凭据选择供应商。消息正文继续留在 IM 存储。供应商收到通用通知和会话引用。
 
+兼容 Updates 消费者把首推需要的通知、载荷、事件标识和设备范围交给 `ExternalPushDispatch::deliver`。宿主实现 `DispatchTargets`，提供版本化端点解析及失效清理。共享代码在查询在线状态前复核解析结果的租户、应用、账号和设备，复用原供应商选择、去重键和失败状态。 [兼容调用示例](../../../crates/mp-server/src/updates/event_bus/consumer.rs)
+
 首次供应商调用出现暂时故障时，派发器通过原有 PostgreSQL 失败仓储保存重试意图。重试锚定原始 PTS、设备和端点版本。网关的实时转发与外推使用不同队列。独立进程的定时重试消费继续由 F5 跟踪。
 
 使用平台凭据的嵌入方调用 `start_platform_revocations(authority, Some(cache))`，持有返回的任务句柄直到监听停止。启用 `postgres` 即可运行每 30 秒一次的授权复查。启用 `redis-cache` 时可传入与 OAuth 撤销 worker 同命名空间的缓存，收到通知即触发一轮 PostgreSQL 复查。两种网关共用授权检查。确认失效的连接先收到加密的 `SESSION(REVOKED)`，随后收到 WebSocket 1008 关闭帧。
