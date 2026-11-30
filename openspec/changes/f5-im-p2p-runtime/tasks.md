@@ -87,6 +87,7 @@
   - 2026-12-01 独立网关装配 `users.getFullUser`。与兼容宿主共用平台昵称读取和响应编码。双进程 WSS 验证同宿主昵称更新立即可见，同租户其他宿主的资料返回 404。 [回归记录](../../../docs/bugfix/BugFix-20261201-standalone-im-user-profile.md)
   - 2026-12-01 独立网关装配私聊 `messages.setTyping`。同宿主在线对端通过 Redis 收到零 SEQ 输入状态。双进程 WSS 验证 PTS 保持、显式应用不一致被拒和另一宿主账号隔离。 [回归记录](../../../docs/bugfix/BugFix-20261201-standalone-im-typing.md)
   - 2026-12-01 刷新 `785a3e94` 源码包。运行验收使用包内迁移 CLI、Auth 进程、资源和双独立网关。通过 PostgreSQL 17.12、Redis、凭据签发、消息收发补差和最新 Wire2 方法回归。 [运行验收](../../../scripts/test/im-host-source-bundle-test.sh)
+  - 2026-12-01 兼容连接目录及 15 项回归迁入 `mp-im/websocket`。目录负责角色隔离、按应用查询在线账号和按授权解绑。平台通过指标适配器保留原调用入口。独立库在真实 Redis 上通过 802 项，PG17、Redis 和 WSS 的平台联调通过 34 项。 [接入说明](../../../docs/detailed-design/services/mp-im.md#2a-模块树与-feature-门控)
 - [x] 1.2 `mp-server` 增加 feature `im = ["dep:mp-im", "mp-im/server"]`，`main.rs` 只保留一处 `#[cfg(feature="im")]` 装配（`mp_im::start / stop`），feature 关闭时 `/v1/open/im` 与 `/oauth2/im:credentials` 走 fallback 返回 3800；验证 L0 用例 `should_return_3800_when_im_feature_disabled` 通过
   - 2026-11-29 默认构建实测整段 `/v1/open/im` 路径、通知发送和凭据入口返回 3800。启用 IM 后凭据入口仍校验认证。两种构建各通过 6 项严格回归，默认二进制的路由清单排除回退方法。独立 crate 的启动与关闭装配仍待 1.1。 [回归记录](../../../docs/bugfix/BugFix-20261129-open-im-disabled-fallback.md)
   - 2026-11-29 `mp-server/im` 已选择可选的 `mp-im/server`。默认与仅开启 Redis 的服务依赖树均排除 `mp-im` 和协议 crate。统一启停装配继续跟踪。

@@ -282,6 +282,8 @@ let due = dead_letters.list_due(now_unix_seconds, 100)?;
 
 `routing::router::MessageRouter::new(config, host)` 接受 `Arc<dyn MessageRouterHost>`。宿主提供连接目录、协议账号映射、授权与投递。比如发送到角色 `support` 时，路由合并 `support` 与 `role:support` 的订阅者。接收权限与实际投递共用映射后的协议账号，首条消息经排序去重后立即投递。释放路由时取消队列清理任务。
 
+`routing::connection_manager::ConnectionManager` 随 `mp-im/websocket` 提供兼容连接目录。宿主可用 `ConnectionManager::<()>::new()` 创建目录，或通过 `new_with_metrics` 注入 `ConnectionMetricsSink`。`register_connection_entry` 接收由宿主填入的连接、设备和角色，`with_authorization_session` 接收已验证的应用和授权。按应用查询只返回有有效授权的正常连接。关闭一条授权时按应用、账号和授权 UUID 匹配，保留同设备上的其他授权。 [平台指标接入示例](../../../crates/mp-server/src/messaging/connection_manager.rs)
+
 宿主通过 `prepare_user_delivery` 记录更新，再用 `send_user_delivery` 在已选应用内发送同一包。离线时路由在进程内保存应用、原协议账号及更新包。重投复用包内 PTS 和 SEQ。连接账号重新绑定时，新的映射无法取得旧账号的待发送记录。
 
 路由每秒检查待重投队列。到达退避时间后，`MessageRouterHost::user_delivery_is_ready` 确认原应用和账号有可推送的连接。兼容宿主复用 Wire2 注册表的正常连接筛选和 v2 同步门禁。离线及未就绪的记录继续等待。宿主停止协议服务前回收重投任务。`process_queued_messages` 仍提供显式尝试入口。

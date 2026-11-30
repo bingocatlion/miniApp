@@ -1521,7 +1521,7 @@ mod tests {
 
         assert_eq!(consumer.consume_once(10), 1);
         assert_eq!(
-            manager.connection_ids_for_user_for_test(42),
+            manager.connection_ids_for_user(42),
             vec!["cluster-session-b"]
         );
         assert!(consumer.dead_letters().is_empty());

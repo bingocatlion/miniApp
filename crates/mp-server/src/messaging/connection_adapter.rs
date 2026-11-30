@@ -11201,7 +11201,7 @@ mod tests {
         send_ws_auth_and_expect_success(&mut framed, protocol_user_id, protocol_user_id).await;
         assert_eq!(connection_manager.get_connection_count().await, 1);
         let connection_id = connection_manager
-            .connection_ids_for_user_for_test(protocol_user_id)
+            .connection_ids_for_user(protocol_user_id)
             .pop()
             .expect("authenticated websocket should register one connection");
         assert!(connection_manager
@@ -24097,7 +24097,7 @@ mod tests {
         send_ws_auth_and_expect_success(&mut framed, protocol_user_id, protocol_user_id).await;
         assert_eq!(connection_manager.get_connection_count().await, 1);
         let connection_id = connection_manager
-            .connection_ids_for_user_for_test(protocol_user_id)
+            .connection_ids_for_user(protocol_user_id)
             .into_iter()
             .next()
             .expect("authenticated socket should retain its connection id");
@@ -24808,7 +24808,7 @@ mod tests {
         send_ws_auth_and_expect_success(&mut framed, 0, protocol_user_id).await;
         assert_eq!(connection_manager.get_connection_count().await, 1);
         let connection_id = connection_manager
-            .connection_ids_for_user_for_test(protocol_user_id)
+            .connection_ids_for_user(protocol_user_id)
             .into_iter()
             .next()
             .expect("authenticated socket should register in its verified app scope");
@@ -25473,12 +25473,7 @@ mod tests {
         );
         assert_eq!(body.resume_ttl_ms, 300_000);
         assert_eq!(connection_manager.get_connection_count().await, 1);
-        assert_eq!(
-            connection_manager
-                .connection_ids_for_user_for_test(9401)
-                .len(),
-            1
-        );
+        assert_eq!(connection_manager.connection_ids_for_user(9401).len(), 1);
         assert_eq!(protocol_server.wire2_session_auth().resume_store().len(), 1);
         let _ = framed.send(WsMessage::Close(None)).await;
     }
@@ -25602,11 +25597,7 @@ mod tests {
             assert_eq!(session.has_capability(MESSAGE_ENVELOPE_V2), v2);
             let connection_id = timeout(Duration::from_secs(3), async {
                 loop {
-                    if let Some(id) = manager
-                        .connection_ids_for_user_for_test(user)
-                        .into_iter()
-                        .next()
-                    {
+                    if let Some(id) = manager.connection_ids_for_user(user).into_iter().next() {
                         break id;
                     }
                     tokio::task::yield_now().await;
@@ -25984,11 +25975,7 @@ mod tests {
             async move {
                 timeout(Duration::from_secs(3), async {
                     loop {
-                        if let Some(id) = manager
-                            .connection_ids_for_user_for_test(user)
-                            .into_iter()
-                            .next()
-                        {
+                        if let Some(id) = manager.connection_ids_for_user(user).into_iter().next() {
                             break id;
                         }
                         sleep(Duration::from_millis(10)).await;

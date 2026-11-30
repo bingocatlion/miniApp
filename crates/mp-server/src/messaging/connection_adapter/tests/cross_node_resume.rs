@@ -274,7 +274,7 @@ async fn should_resume_on_another_node_once_with_the_verified_role_and_push_stat
         let id = timeout(Duration::from_secs(3), async {
             loop {
                 if let Some(id) = target_manager
-                    .connection_ids_for_user_for_test(scope.user_id)
+                    .connection_ids_for_user(scope.user_id)
                     .into_iter()
                     .next()
                 {
