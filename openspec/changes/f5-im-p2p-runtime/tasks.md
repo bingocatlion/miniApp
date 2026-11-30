@@ -92,6 +92,7 @@
   - 2026-12-01 两种网关共用认证及恢复后的缺行补写、主角色活动刷新和首同步回执后的 `DeviceReady` 释放。PG17 实测源节点活动写入失败后，目标节点在首个同步 RPC 前补齐原授权行。共享库 802 项、兼容宿主 60 项及独立进程 4 项通过。 [跨节点回归](../../../docs/bugfix/BugFix-20261201-im-resume-sync-activity.md)
   - 2026-12-01 兼容 Updates 的首推策略、旧版载荷和去重键、v2 私聊持久化路由迁入 `mp-im`。宿主注入在线状态、供应商、失败仓储和指标。共享库 802 项及兼容宿主 100 项通过，含 PostgreSQL 同步、推送观测和 NATS 双节点回归。 [接入说明](../../../docs/detailed-design/services/mp-im.md#2a-模块树与-feature-门控)
   - 2026-12-01 Updates 的 MQ 分区、批次解码和确认顺序迁入 `mp-im`。兼容宿主在流结束后按原主题和消费组重新订阅。事件总线 73 项和 NATS 双节点 11 项通过。 [回归记录](../../../docs/bugfix/BugFix-20261201-im-mq-subscription-end.md)
+  - 2026-12-01 IM 源码包补齐全部 12 个 ScyllaDB CQL 文件。移动导出目录后，兼容宿主的 ScyllaDB、Redis 和 NATS 组合编译通过。包内保留 PostgreSQL 身份及独立网关构建配置。 [打包回归](../../../docs/bugfix/BugFix-20261201-im-source-bundle-scylla-cql.md)
 - [x] 1.2 `mp-server` 增加 feature `im = ["dep:mp-im", "mp-im/server"]`，`main.rs` 只保留一处 `#[cfg(feature="im")]` 装配（`mp_im::start / stop`），feature 关闭时 `/v1/open/im` 与 `/oauth2/im:credentials` 走 fallback 返回 3800；验证 L0 用例 `should_return_3800_when_im_feature_disabled` 通过
   - 2026-11-29 默认构建实测整段 `/v1/open/im` 路径、通知发送和凭据入口返回 3800。启用 IM 后凭据入口仍校验认证。两种构建各通过 6 项严格回归，默认二进制的路由清单排除回退方法。独立 crate 的启动与关闭装配仍待 1.1。 [回归记录](../../../docs/bugfix/BugFix-20261129-open-im-disabled-fallback.md)
   - 2026-11-29 `mp-server/im` 已选择可选的 `mp-im/server`。默认与仅开启 Redis 的服务依赖树均排除 `mp-im` 和协议 crate。统一启停装配继续跟踪。
@@ -291,6 +292,7 @@
   - 2026-11-29 修复推送桥线程交接栈溢出。本地实际 Auth、PG17 与 WSS 在默认线程栈复验双宿主互发 2 条、重连补齐 5 条、PTS 增量 5。首连、续期和网关停止持久化一并通过。 [回归记录](../../../docs/bugfix/BugFix-20261129-im-push-bridge-stack.md)
   - 2026-11-29 增加 `scripts/gates/g4-im.sh`。两个 SDK 实例经 `AppSession.im()` 绑定、在线双向投递、挂起收件端并重新连接。实际 Auth、PG17 与 WSS 复验在线位置 1–2、离线位置 3–7、PTS 增量 5。预发回执继续跟踪。 [双宿主检查](../../../docs/detailed-design/ops/deployment.md#33-双宿主-im-收发与重连验收)
   - 2026-12-01 用 `785a3e94` 源码包的 `mp-migrate`、Auth 和独立 WSS 网关执行 SDK 双宿主检查。回执 `01a22d80-c933-77b8-bbef-76a47162212c` 验证在线位置 1–2、离线位置 3–7、PTS 增量 5。设备绑定、启动和 SDK OAuth 授权使用本地夹具，正式预发回执继续跟踪。 [源码包验收](../../../scripts/test/im-host-source-bundle-test.sh)
+  - 2026-12-01 刷新源码包后复验双宿主 SDK。回执 `01a22dda-0f86-7262-8557-d2f665cc51df` 记录 `gatewayMode=packaged`，在线双向收发 2 条、重连补齐 5 条、PTS 增量 5。正式预发回执待补。 [打包回归](../../../docs/bugfix/BugFix-20261201-im-source-bundle-scylla-cql.md)
 - [ ] 8.2 离线推送真机：iOS、Android（FCM）、Harmony 三台设备离线时收到通知，写入到通知 p95 ≤ 10s；验证真机测试记录（含截图与时间戳）入库。依赖：f6 任务 9.7；f7 任务 3.2–3.5、11.1（四端 demo 宿主）
   - 2026-12-01 独立网关停机关闭首次外推队列并等待已接收任务写回。真实 WSS、PG17 与 Redis 在供应商配置查询阻塞时发出 SIGTERM，解锁后验证持久化结果。复验跨节点收发、补齐、离线重试和撤销。三通道真机回执继续跟踪。 [停机回归](../../../docs/bugfix/BugFix-20261201-standalone-im-offline-push-drain.md)
 - [ ] 8.3 P2P 端到端：两台原生设备完成证书认证直连并收发、一端离线时走邮箱并在上线后同步、中继抓包无明文；验证联调记录与抓包文件入库。依赖：f6 任务 10.5

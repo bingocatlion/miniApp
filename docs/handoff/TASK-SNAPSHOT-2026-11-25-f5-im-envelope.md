@@ -2089,3 +2089,9 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - SDK 测试使用同一证书握手和传输实现，只配置真实 Iroh Relay 0.98.0 回环路径。接收端完整收到 1 KiB 合成消息。采集两条中继下行 WebSocket 流，共 27,045 字节及 42 个未掩码二进制帧，消息和应用 trace 标记均不可见。 [采集回执和原始字节](../gates/G4-f2.md#f5-任务-83-本机-iroh-中继验证)
 - SDK 证书与 Iroh 专项 4 项、P2P 定向单测 2 项和中继专用回归 1 项通过。真实 Auth、PG17、Redis 和 WSS 上的两台原生 SDK 进程通过认证直连、离线邮箱接收和未确认重拉。 [双进程回执](../gates/evidence/f5-p2p-loopback-relay-20261201/receipt.json)
 - F5 为 48/59。8.3 和 F6 12.3 继续跟踪正式双设备验收。
+
+### 2026-12-01 · IM 源码包补齐 ScyllaDB 构建输入
+
+- 导出清单加入 12 个版本化 CQL 文件，修复设备槽位和令牌引用版本的嵌入资源缺失。移动源码包后，`mp-server` 的 PostgreSQL、ScyllaDB、Redis 与 NATS feature 组合通过编译。包内 `mp-server`、`mp-im-gateway`、`mp-migrate` 三个目标完成链接及路由和依赖合同。 [打包回归](../bugfix/BugFix-20261201-im-source-bundle-scylla-cql.md)
+- 包内程序在 PostgreSQL 17.12 和 Redis 上通过双节点送达与五条补齐、停机外推结果和授权凭据合同。磁盘不足损坏首轮播种程序，重建后 G4 单独通过。回执 `01a22dda-0f86-7262-8557-d2f665cc51df` 核对在线位置 1–2 与离线位置 3–7、PTS 增量 5。
+- F5 为 48/59。此阶段验收隔离源码包和本机 PostgreSQL 运行。ScyllaDB 实库、预发及真机继续由原任务验收。 [源码迁移说明](../detailed-design/services/mp-server.md#postgresql-im-源码迁移)

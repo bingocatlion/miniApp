@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Export the PostgreSQL IM host sources from a committed workspace revision."""
+"""Export reusable IM host sources from a committed workspace revision."""
 
 import argparse
 from pathlib import Path, PurePosixPath
@@ -40,6 +40,7 @@ BUILD_INPUTS = (
     "crates/mp-server/build.rs",
     "crates/mp-server/casbin",
     "crates/mp-server/locales",
+    "crates/mp-server/scylla/migrations",
     "crates/mp-server/config/default.toml",
     "crates/mp-server/config/development.toml",
     "crates/mp-server/config/production.toml",
@@ -137,7 +138,7 @@ def prepare_build(export, revision):
         check=True,
     )
     (export / "SOURCE_REVISION").write_text(f"{revision}\n")
-    (export / "README.md").write_text('''# PostgreSQL IM source bundle
+    (export / "README.md").write_text('''# IM host source bundle
 
 Use Rust 1.96 and a local PostgreSQL development library. Build from this directory.
 
@@ -152,6 +153,21 @@ standalone gateway serves Wire2. Apply the bundled `core,im` PostgreSQL migratio
 with `mp-migrate` before starting either server. The compatibility host reads
 `config/`, `locales/` and `casbin/` under `crates/mp-server` when started there.
 Supply the deployment's own database, identity, Redis and signing configuration.
+
+Use the following build for ScyllaDB, Redis clustering and NATS in the
+compatibility host.
+
+```sh
+cargo build --locked -p mp-server --no-default-features \\
+  --features diesel-backend,im,scylla-backend,redis-cache,mq-nats --bin mp-server
+```
+
+Keep the PostgreSQL database for platform identity and credential issuance.
+Create the selected ScyllaDB keyspace and apply the CQL files under
+`crates/mp-server/scylla/migrations` in version order. Select ScyllaDB on the
+compatibility IM host with `DATABASE_BACKEND=scylla` and supply the deployment's
+`SCYLLA_CONTACT_POINTS` and `SCYLLA_KEYSPACE`. The standalone gateway uses
+PostgreSQL and Redis.
 
 `SOURCE_REVISION` records the committed source. Workspace manifests select
 production targets and the locked dependencies used by this source bundle.

@@ -31,6 +31,18 @@ test ! -e crates/mp-miniapp
 test ! -e crates/mp-dist
 test ! -e sdk
 test "$(cat SOURCE_REVISION)" = "$(git -C "$repo_root" rev-parse HEAD)"
+if [[ ! -d crates/mp-server/scylla/migrations ]]; then
+    echo 'exported IM host is missing the ScyllaDB migrations' >&2
+    exit 1
+fi
+scylla_migrations=$(git -C "$repo_root" ls-tree -r --name-only "$(cat SOURCE_REVISION)" \
+    -- crates/mp-server/scylla/migrations)
+while IFS= read -r path; do
+    if [[ ! -f "$path" ]]; then
+        printf 'exported IM host is missing CQL file %s\n' "$path" >&2
+        exit 1
+    fi
+done <<< "$scylla_migrations"
 deps=$(cargo tree --locked -p mp-server --no-default-features --features diesel-backend,im \
     --edges normal,build --prefix none --format '{p}')
 grep -Eq '^mp-im ' <<< "$deps"
@@ -79,6 +91,8 @@ cd "$fixture"
 mv host relocated
 cd relocated
 cargo check --locked -p mp-migrate --features im
+cargo check --locked -p mp-server --no-default-features \
+    --features diesel-backend,im,scylla-backend,redis-cache,mq-nats --bin mp-server
 
 if [[ "$runtime" == true ]]; then
     export MP_TEST_STANDALONE_AUTH_SOURCE_DIR="$PWD/crates/mp-server"

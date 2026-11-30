@@ -460,3 +460,4 @@
 | 2026-12-01 | BF-20261201-05 | 兼容网关恢复后缺少同步会话行 | Wire2 / 信封 v2 | 首次活动写入失败后，兼容入口在跨节点恢复时跳过补写 | 两种入口按已验证授权共用幂等补写和首同步回执释放 | [详情](docs/bugfix/BugFix-20261201-im-resume-sync-activity.md) |
 | 2026-12-01 | BF-20261201-06 | Updates 在 broker 流结束后收不到事件 | IM Updates / MQ | 缓存关闭的订阅，持续轮询旧流 | 返回已有批次并在下轮按原消费组重新订阅 | [详情](docs/bugfix/BugFix-20261201-im-mq-subscription-end.md) |
 | 2026-12-01 | BF-20261201-07 | 独立 IM 网关停机遗失首次外推结果 | IM 离线推送 / 生命周期 | HTTP 停止后直接取消派发任务 | 关闭输入队列，在关停期限内等待已接收任务写回 | [详情](docs/bugfix/BugFix-20261201-standalone-im-offline-push-drain.md) |
+| 2026-12-01 | BF-20261201-08 | IM 源码包的 ScyllaDB 构建缺少 CQL | IM 源码导出 | 迁移目录漏出导出清单 | 随包携带迁移并检验移动后的可选 feature 组合 | [详情](docs/bugfix/BugFix-20261201-im-source-bundle-scylla-cql.md) |
