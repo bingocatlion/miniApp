@@ -20,9 +20,6 @@ pub type DbConnection = PgConnection;
 /// 数据库连接池类型
 pub type DbPool = Pool<ConnectionManager<DbConnection>>;
 
-#[cfg(all(feature = "diesel-backend", feature = "im"))]
-pub(crate) use mp_im::protocol::storage::im_schema_installed;
-
 #[derive(Debug, Default, Clone, Copy)]
 struct SqlPoolGaugeSnapshot {
     open: u64,

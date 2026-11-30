@@ -107,6 +107,7 @@ P2P 证书复核、精确版本失效和事件编码由 `mp-im` 提供。独立�
 
 ### D5. IM 标识派生
 - `im_user_id`：复用协议 ID 分配器表，用全局平台用户计数器分配。首次请求校验有效租户与 `mp_auth.mp_user`，同一用户的并发请求串行后复用 `mp_im.user_map` 的已提交映射。已有协议 ID 保持稳定。
+- 按应用分配的兼容协议 ID 由 `mp-im::protocol::id_allocator` 管理。宿主注入 PostgreSQL 连接池或已选定 keyspace 的 ScyllaDB 会话。两个后端共用 ID 范围，并在条件更新成功后返回 ID。平台 Auth 通过既有租户事务及 `mp_im.allocate_protocol_user` 分配平台用户 ID。
 - 2026-11-27 确认 IM 资料按需读取 `mp_auth.mp_user`。沿用 ADR-0007 的核心账号表布局。IM 只通过受限查询读取当前租户和宿主内的协议用户资料，资料变更不需要重复投影。
 - `im_device_id` 按 ADR-0001 使用 `HMAC-SHA256(tenant_key, "imdev\0" ‖ device_key.id)`。UUID 使用 16 字节网络序，取 MAC 前 8 字节按大端解释，清最高位，为 0 时取 1。凭据服务通过 f3 的 `TenantKeyService` 获取已认证设备所属租户的 32 字节密钥。
 - 现有设备表的可空 `device_key_id` 标记平台来源。同一 UUID 重复登记读取原绑定，兼容初期已登记的设备 ID。空占位或其他来源占用派生 ID 时拒绝写入。删除平台设备密钥会清除来源字段，保留协议 ID 占位。

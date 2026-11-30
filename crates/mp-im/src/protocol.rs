@@ -19,6 +19,8 @@ pub mod auth_scope;
 pub mod connection;
 pub mod delivery_ack;
 pub mod dh_config;
+#[cfg(any(feature = "postgres", feature = "scylla-backend"))]
+pub mod id_allocator;
 pub mod init_connection;
 #[cfg(feature = "postgres")]
 pub mod platform_auth;

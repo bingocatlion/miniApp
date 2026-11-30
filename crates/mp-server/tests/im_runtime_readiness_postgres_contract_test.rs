@@ -370,6 +370,48 @@ async fn should_reopen_shared_migrated_protocol_storage_without_ddl() {
     assert!(reopened.device_id_exists(432).await.unwrap());
 }
 
+/// Independent allocator instances share the persisted counter under a restricted PostgreSQL login.
+#[tokio::test]
+async fn should_allocate_distinct_shared_protocol_ids_from_the_persisted_floor() {
+    use mp_im::protocol::id_allocator::ProtocolIdAllocator as SharedAllocator;
+
+    // given
+    let url = pg_test_db::fresh_database_url("shared_protocol_id_allocator");
+    let mut admin = PgConnection::establish(&url).unwrap();
+    record_migrations(&mut admin);
+    let url = format!(
+        "{}&options=-c%20search_path%3Dpublic",
+        runtime_url(&mut admin, &url)
+    );
+    assert_no_runtime_ddl(&mut PgConnection::establish(&url).unwrap());
+    admin
+        .batch_execute(
+            "INSERT INTO ab_im.protocol_id_allocators(app_id, peer_type, next_id, min_id, max_id)
+             VALUES (912, 'user', 67000, 65536, 1099511627775)",
+        )
+        .unwrap();
+    let pool = || {
+        DbPool::builder()
+            .max_size(1)
+            .build(ConnectionManager::new(url.clone()))
+            .unwrap()
+    };
+    let first = SharedAllocator::from_postgres(pool());
+    let second = SharedAllocator::from_postgres(pool());
+
+    // when
+    let (left, right) = tokio::join!(first.allocate_user_id(912), second.allocate_user_id(912));
+
+    // then
+    let mut allocated = [left.unwrap(), right.unwrap()];
+    allocated.sort_unstable();
+    assert_eq!(allocated, [67_000, 67_001]);
+    drop((first, second));
+    let reopened = SharedAllocator::from_postgres(pool());
+    assert_eq!(reopened.allocate_user_id(912).await.unwrap(), 67_002);
+    assert_eq!(reopened.allocate_user_id(913).await.unwrap(), 65_536);
+}
+
 /// Validates canonical storage, a persisted allocator floor and role-aware process readiness.
 #[tokio::test]
 async fn should_serve_im_readiness_without_schema_create_grants() {

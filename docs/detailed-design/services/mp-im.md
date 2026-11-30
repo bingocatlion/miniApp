@@ -642,6 +642,15 @@ use mp_im::protocol::storage::{open_migrated_postgres, SharedServerStorage};
 let storage = SharedServerStorage::new(open_migrated_postgres(&database_url)?);
 ```
 
+宿主可用 `mp_im::protocol::id_allocator::ProtocolIdAllocator` 分配应用内协议 ID。PostgreSQL 使用 `from_postgres` 注入连接池，ScyllaDB 使用 `from_scylla` 注入已选定 keyspace 的会话。已迁移的 PostgreSQL 使用 `ab_im.protocol_id_allocators`，应用计数器随数据库持久化。
+
+```rust
+use mp_im::protocol::id_allocator::ProtocolIdAllocator;
+
+let allocator = ProtocolIdAllocator::from_postgres(im_pool);
+let protocol_user_id = allocator.allocate_user_id(app_id).await?;
+```
+
 启用平台 Wire2 凭据的 `im` 角色在启动时从 PostgreSQL 获取授权池。选择 `DATABASE_BACKEND=scylla` 时，端点仓储使用 ScyllaDB，平台设备授权从 `DATABASE_URL` 打开同一角色的 PostgreSQL 池。该地址先经过迁移及服务角色检查。平台 Wire2、宿主推送凭据、审计与 PostgreSQL 就绪探针共用该池。OAuth 凭据签发由接入 PostgreSQL 的 Auth 角色负责。
 
 IM 的凭据查找调用 `mp_im.read_host_push_credential(tenant_id, app_id, provider)`。例如宿主 740 的 APNs 查找先进入宿主所属租户事务，再使用该宿主的协议映射读取密文和版本。宿主或租户暂停时，函数只返回停用状态。未设置租户、跨租户或无对应宿主映射时返回零行。`ab_im_app` 的访问权限限于该函数。
