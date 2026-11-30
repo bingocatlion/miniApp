@@ -1762,3 +1762,9 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 
 - Linux ARM64 构建进入 release 编译后，`mp-migrations` 缺少它嵌入的 RLS 豁免 JSON。独立镜像的允许清单与 CI 触发路径现已包含该文件。
 - 实际容器 `COPY` 最小回归先失败再通过。完整镜像及同一镜像的双节点合同继续验收。F5 为 46/59。 [回归记录](../bugfix/BugFix-20261130-im-image-rls-context.md)
+
+### 2026-11-30 · 独立 Linux ARM64 网关镜像交付
+
+- 使用生产 Dockerfile 构建源提交 `92724669`。两个实际 WSS 网关从相同镜像 ID 启动，以 UID 10001 运行。独立 Auth 为两名用户签发凭据，PG17.12 和 Redis 验证实时跨节点送达 1 条、节点切换后补齐 5 条及 P2P 证书吊销。
+- 导出 Linux ARM64 ELF 及 Docker 镜像归档，验证 SHA-256。归档在独立镜像存储重新导入后保留原镜像 ID 和运行 UID。
+- 任务 1.6 完成。F5 为 47/59。标准 AMD64 CI 作业的 runner、预发和真机门禁继续跟踪。 [验收记录](../bugfix/BugFix-20261130-im-image-rls-context.md)

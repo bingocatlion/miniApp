@@ -74,7 +74,7 @@
   - 2026-11-30 收尾退役社交仓储及 F2 暂留清单。按设计 Risks 保留旧消息读写和鉴权实际使用的 PostgreSQL 联系人及 ScyllaDB 联系人、群聊与频道仓储。历史 SQL 行与共享快照的原始字段保留，频道主题解析迁入 `mp-im`。`im` 和 `im,scylla-backend` 编译通过，源码检索为空。PG17、Redis 及 NATS JetStream 的 93 项集成合同通过，含 C04、C09、两类快照与 17 项 RPC 清单。 [回归记录](../../../docs/bugfix/BugFix-20261130-retired-im-social-storage.md)
 - [ ] 1.5 CI 增加 `im`、`im,scylla-backend`、`im,mq-nats` 编译与测试组合，以及 `cargo tree -p mp-server -i mp-im-protocol` 默认 feature 为空的断言；验证 CI 对应 job 绿。依赖：f1 任务 2.6（CI 编译矩阵）
   - 2026-11-25 已加入三种 feature 的编译与 RPC 合同矩阵和默认依赖树断言。三个组合在本机各通过 19 项。GitHub Rust workflow 处于手动禁用状态，等待远端验收。
-- [ ] 1.6 交付独立 IM 网关可执行产物和镜像，生产依赖图排除 `mp-server`。用独立 Auth、两网关、迁移后的 PostgreSQL 和 Redis 验证就绪、跨节点消息送达及网关切换后的恢复和补差。约束见 design D1.1，兼容角色入口继续验收。
+- [x] 1.6 交付独立 IM 网关可执行产物和镜像，生产依赖图排除 `mp-server`。用独立 Auth、两网关、迁移后的 PostgreSQL 和 Redis 验证就绪、跨节点消息送达及网关切换后的恢复和补差。约束见 design D1.1，兼容角色入口继续验收。
   - 2026-11-30 独立网关的 v2 私聊使用现有 Redis 频道和消息格式。两个回环监听器在 PG17 和真实 Redis 上通过跨节点推送、Redis 分区时本机投递、恢复订阅和四条 PTS 补差。夹具注入测试凭据。独立套件共通过 564 项，实库与兼容套件共通过 28 项。独立进程、镜像和平台 Auth 双进程 WSS 仍待验收。
   - 2026-11-30 `mp-im-gateway` 已独立编译和启动，生产依赖图排除 `mp-server`。两条实库合同使用真实平台 Auth 签发的设备会话与 Bearer 凭据。各启动两个 WSS 进程，验证签名密钥发现、受限 PG17、Redis 节点登记与退出注销、`getState` 和跨进程恢复。独立套件 564 项通过。镜像构建遇到 Docker 守护进程无响应，平台 Auth 独立部署及同一次双进程收发补差仍待验收。
   - 2026-11-30 独立 Auth 角色与两个 WSS 可执行进程共用迁移后的 PG17.12 和 Redis。Auth 为两名宿主用户签发绑定 Noise 的凭据。客户端实测跨节点实时收到一条，接收网关退出后在另一节点恢复并按连续 PTS 补齐五条。Docker 守护进程复查仍超时，镜像验收待完成。
@@ -84,6 +84,7 @@
   - 2026-11-30 本地启动脚本合同 2 项、部署清单 5 项和原生双网关实库合同通过。GitHub Actions 因账户付款或支出限额未分配 runner，运行步骤和产物均为 0。Docker 守护进程仍超时，Linux 镜像验收待完成。 [远端运行回执](https://github.com/bingocatlion/miniApp/actions/runs/46311534844)
   - 2026-11-30 提交 `c5a28722` 的 macOS 原生三进程复验通过。PG17.12 和 Redis 下，独立 Auth 与两台 WSS 网关实测跨节点送达 1 条、换节点补齐 5 条、P2P 吊销和平台连接撤销。该提交的 Linux 镜像作业未分配 runner，执行步骤为 0。 [远端运行回执](https://github.com/bingocatlion/miniApp/actions/runs/46361290945)
   - 2026-11-30 Linux ARM64 全量发布构建发现迁移 crate 依赖的 RLS 豁免 JSON 被镜像上下文排除。精确放行文件并补工作流触发路径，最小容器构建复验通过。完整镜像和双网关继续验收。 [回归记录](../../../docs/bugfix/BugFix-20261130-im-image-rls-context.md)
+  - 2026-11-30 提交 `92724669` 通过生产 Dockerfile 的 Linux ARM64 完整构建。同一镜像 ID 的非 root 网关与独立 Auth、PG17.12 和 Redis 通过 WSS 就绪、跨节点实时送达 1 条、换节点补齐 5 条及 P2P 吊销。已导出 ELF 和镜像归档，验证 SHA-256 并在独立存储重新导入，镜像 ID 与 UID 10001 一致。AMD64 CI 运行步骤为 0，预发和远端门禁继续跟踪。 [产物回执](../../../docs/bugfix/BugFix-20261130-im-image-rls-context.md)
 
 ## 2. 上游测试移植（第 2–6 周，BE3）
 
