@@ -32,11 +32,28 @@ const scyllaTargets = [
   'device_token_wire2_scylla_contract_test',
 ];
 
+const compatibilityTargets = [
+  'authorization_policy_cluster_invalidation_contract_test',
+  'authorization_policy_event_nats_two_node_contract_test',
+  'authorization_policy_event_outbox_dispatcher_contract_test',
+  'authorization_policy_event_outbox_factory_postgres_contract_test',
+  'authorization_policy_expiry_dispatcher_contract_test',
+  'authorization_policy_repository_postgres_contract_test',
+  'authorization_policy_repository_scylla_contract_test',
+  'file_v5_protocol_rpc_test',
+  'moderation_report_outbox_postgres_nats_two_node_contract_test',
+  'protocol_id_allocator_scylla_contract_test',
+  'protocol_message_migration_contract_test',
+  'protocol_server_scylla_repair_dispatcher_test',
+  'rpc_stub_inventory_contract_test',
+];
+
 /** Selects the f5 migration inventory for the supplied test services. */
 export function imContractTargets(mode) {
   if (mode === 'all') return [...nativeTargets, ...scyllaTargets];
   if (mode === 'native') return [...nativeTargets];
-  throw new Error('Usage: node scripts/test/run-im-contracts.mjs [all|native]');
+  if (mode === 'compatibility') return [...compatibilityTargets];
+  throw new Error('Usage: node scripts/test/run-im-contracts.mjs [all|native|compatibility]');
 }
 
 /** Counts nonempty target runs with every case executed, including opted-in cases. */
@@ -64,7 +81,7 @@ export function summarizeImContracts(output, targets) {
 function testEnvironment(mode) {
   const env = { ...process.env };
   const required = ['DATABASE_URL', 'REDIS_URL', 'MP_TEST_NATS_URL'];
-  if (mode === 'all') required.push('SCYLLA_CONTACT_POINTS', 'SCYLLA_KEYSPACE');
+  if (mode !== 'native') required.push('SCYLLA_CONTACT_POINTS', 'SCYLLA_KEYSPACE');
   for (const key of required) {
     if (!env[key]?.trim()) throw new Error(`Missing test fixture environment variable ${key}`);
   }
@@ -72,10 +89,17 @@ function testEnvironment(mode) {
   env.UPDATES_POSTGRES_URL = env.DATABASE_URL;
   env.UPDATES_REDIS_URL = env.REDIS_URL;
   env.MP_TEST_REDIS_URL ||= env.REDIS_URL;
-  if (mode === 'all') {
+  if (mode !== 'native') {
     env.UPDATES_SCYLLA_CONTACT_POINTS = env.SCYLLA_CONTACT_POINTS;
     env.UPDATES_SCYLLA_KEYSPACE = env.SCYLLA_KEYSPACE;
     env.STORAGE_PARITY_SCYLLA_REQUIRED = '1';
+  }
+  if (mode === 'compatibility') {
+    env.EVENT_BUS_NATS_URL = env.MP_TEST_NATS_URL;
+    env.AUTHORIZATION_POLICY_POSTGRES_REQUIRED = '1';
+    env.AUTHORIZATION_POLICY_SCYLLA_REQUIRED = '1';
+    env.PROTOCOL_ID_ALLOCATOR_SCYLLA_REQUIRED = '1';
+    env.PROTOCOL_SERVER_SCYLLA_REQUIRED = '1';
   }
   return env;
 }
@@ -84,11 +108,11 @@ function testEnvironment(mode) {
 function runContracts(mode) {
   const targets = imContractTargets(mode);
   const env = testEnvironment(mode);
-  const features = mode === 'all' ? 'im,redis-cache,mq-nats,scylla-backend' : 'im,redis-cache,mq-nats';
+  const features = mode === 'native' ? 'im,redis-cache,mq-nats' : 'im,redis-cache,mq-nats,scylla-backend';
   const child = spawnSync('scripts/test/run-cargo-test-strict.sh', [
     '--label', `f5-im-contracts-${mode}`,
-    '--skip-pattern', '⚠️ Skipping|Skipping|skip real .*test:',
-    '--', 'cargo', 'test', '-p', 'mp-server', '--color', 'never',
+    '--skip-pattern', 'Skipping|skipping (real|PostgreSQL|Scylla)|skip real .*test:|skip: SCYLLA_',
+    '--', 'cargo', 'test', '--locked', '-p', 'mp-server', '--color', 'never',
     '--features', features, '--no-fail-fast',
     ...targets.flatMap((name) => ['--test', name]),
     '--', '--include-ignored', '--nocapture', '--test-threads=1',

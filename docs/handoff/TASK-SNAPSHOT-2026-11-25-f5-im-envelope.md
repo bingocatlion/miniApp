@@ -1768,3 +1768,9 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 使用生产 Dockerfile 构建源提交 `92724669`。两个实际 WSS 网关从相同镜像 ID 启动，以 UID 10001 运行。独立 Auth 为两名用户签发凭据，PG17.12 和 Redis 验证实时跨节点送达 1 条、节点切换后补齐 5 条及 P2P 证书吊销。
 - 导出 Linux ARM64 ELF 及 Docker 镜像归档，验证 SHA-256。归档在独立镜像存储重新导入后保留原镜像 ID 和运行 UID。
 - 任务 1.6 完成。F5 为 47/59。标准 AMD64 CI 作业的 runner、预发和真机门禁继续跟踪。 [验收记录](../bugfix/BugFix-20261130-im-image-rls-context.md)
+
+### 2026-11-30 · F5 兼容合同实库验收
+
+- CI 的 `im-runtime-contracts` 在原 25 个目标之外执行 13 个兼容目标。严格脚本校验夹具和用例结果，并显式执行两个慢速 JetStream 用例。
+- 本机连通 PostgreSQL 17.12、Redis、NATS JetStream 和隔离 Linux 的 ScyllaDB 5.4.9。11 条 CQL 迁移按 CI 顺序应用，`compatibility` 退出 0，13 个目标共 66 例，零失败、忽略、过滤或跳过。
+- 任务 2.6 完成。F5 为 48/59，剩余 11 项。GitHub Rust workflow 仍为 `disabled_manually`。 [验收记录与复现命令](../gates/G4-f2.md#f5-任务-26-本地合同)

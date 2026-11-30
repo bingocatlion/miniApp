@@ -14,6 +14,27 @@ test('the complete matrix includes all 25 IM contracts exactly once', () => {
   assert.ok(full.includes('updates_store_parity_contract_test'));
 });
 
+test('compatibility runs every remaining F5 authorization and protocol target exactly once', () => {
+  const targets = imContractTargets('compatibility');
+  assert.deepEqual([...targets].sort(), [
+    'authorization_policy_cluster_invalidation_contract_test',
+    'authorization_policy_event_nats_two_node_contract_test',
+    'authorization_policy_event_outbox_dispatcher_contract_test',
+    'authorization_policy_event_outbox_factory_postgres_contract_test',
+    'authorization_policy_expiry_dispatcher_contract_test',
+    'authorization_policy_repository_postgres_contract_test',
+    'authorization_policy_repository_scylla_contract_test',
+    'file_v5_protocol_rpc_test',
+    'moderation_report_outbox_postgres_nats_two_node_contract_test',
+    'protocol_id_allocator_scylla_contract_test',
+    'protocol_message_migration_contract_test',
+    'protocol_server_scylla_repair_dispatcher_test',
+    'rpc_stub_inventory_contract_test',
+  ]);
+  const base = new Set(imContractTargets('all'));
+  assert.ok(targets.every((name) => !base.has(name)));
+});
+
 test('only completed, nonempty contract targets count toward the matrix', () => {
   const run = [
     '     Running tests/restart.rs (target/debug/deps/restart)',

@@ -19,7 +19,11 @@ test('the IM runtime gate uses real NATS and Scylla fixtures for the full invent
   const section = job('im-runtime-contracts');
   assert.match(section, /MP_TEST_ENV_NATS: ['"]1['"]/);
   assert.match(section, /MP_TEST_ENV_SCYLLA: ['"]1['"]/);
-  assert.match(section, /scripts\/migrate\/test-env\.sh run -- node scripts\/test\/run-im-contracts\.mjs all/);
+  assert.match(section, /node --test scripts\/test\/run-im-contracts\.test\.mjs/);
+  assert.match(
+    section,
+    /scripts\/migrate\/test-env\.sh run -- bash -c 'node scripts\/test\/run-im-contracts\.mjs all && node scripts\/test\/run-im-contracts\.mjs compatibility'/,
+  );
 });
 
 test('the IM feature combinations run RPC contracts and the default server excludes the protocol', () => {

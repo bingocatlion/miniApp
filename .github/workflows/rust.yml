@@ -272,7 +272,10 @@ jobs:
         with:
           node-version: 22
       - uses: Swatinem/rust-cache@v2
-      - run: scripts/migrate/test-env.sh run -- node scripts/test/run-im-contracts.mjs all
+      - name: Run the IM migration and compatibility contracts
+        run: |
+          node --test scripts/test/run-im-contracts.test.mjs
+          scripts/migrate/test-env.sh run -- bash -c 'node scripts/test/run-im-contracts.mjs all && node scripts/test/run-im-contracts.mjs compatibility'
 
   analytics-parity:
     runs-on: ubuntu-24.04

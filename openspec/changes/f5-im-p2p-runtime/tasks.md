@@ -105,8 +105,9 @@
   - 2026-11-24 两个目标通过 4 例。对话仓储慢查询断言采用数据库内延迟，覆盖真实 SQL。累计 24 个目标仍待其余组验证。
   - 2026-11-24 已接入 `im-runtime-contracts` 作业。计数脚本在本机实际输出 `21/21 passed`。仓库 Rust workflow 仍处于手动禁用状态，完整 `24/24 passed` 待 Scylla 验收。
   - 2026-11-27 完整实库矩阵以计数脚本输出 `24/24 passed`，共 159 例、零失败及跳过。 [验收记录](../../../docs/gates/G4-f2.md)
-- [ ] 2.6 移植其余 `im` 门控测试（`authorization_policy_*`、`protocol_*`、`rpc_stub_inventory_contract_test`、`file_v5_protocol_rpc_test`、`moderation_report_outbox_postgres_nats_two_node_contract_test`），测试夹具改用 `test_support` 直接造 IM 用户（design Risks）；验证 `run-cargo-test-strict.sh --features im` 无 Skipping、退出码 0
+- [x] 2.6 移植其余 `im` 门控测试（`authorization_policy_*`、`protocol_*`、`rpc_stub_inventory_contract_test`、`file_v5_protocol_rpc_test`、`moderation_report_outbox_postgres_nats_two_node_contract_test`），测试夹具改用 `test_support` 直接造 IM 用户（design Risks）；验证 `run-cargo-test-strict.sh --features im` 无 Skipping、退出码 0
   - 2026-11-24 带 `im,redis-cache,mq-nats` 在本机严格运行 10 个目标，58 例通过。两项 JetStream 测试声明 `mq-nats` 并显式执行。Scylla 目标、任务 1.4 的旧证据处理和全量 IM 严格回归仍待完成。
+  - 2026-11-30 `compatibility` 模式在 PostgreSQL 17.12、Redis、NATS JetStream 和 ScyllaDB 5.4.9 下输出 `13/13 passed`。66 例均执行，零失败、忽略、过滤或跳过。文件 RPC 直接注入用户仓储夹具，授权测试直接写会话或策略仓储，均无需旧 IM 登录入口。两个需显式启用的 NATS 合同已执行。远端 CI 回执由 2.7 跟踪。 [验收命令](../../../docs/gates/G4-f2.md#f5-任务-26-本地合同)
 - [ ] 2.7 G2 闸口（第 6 周）：提交 `--features im` 编译矩阵与上述测试的 CI 运行链接，确认无 `#[ignore]` 绕过；验证 G2 检查表中 f5 项勾选
 
 ## 3. 平台身份接入（第 4–8 周，BE3）
