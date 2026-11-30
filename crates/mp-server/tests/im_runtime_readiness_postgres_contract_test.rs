@@ -339,6 +339,37 @@ async fn should_dispatch_authorization_policies_without_runtime_ddl() {
     assert!(retired.next_due_at.is_none());
 }
 
+/// Opens shared protocol storage with a restricted caller whose default path omits IM.
+#[tokio::test]
+async fn should_reopen_shared_migrated_protocol_storage_without_ddl() {
+    use mp_im::protocol::storage::open_migrated_postgres;
+
+    // given
+    let url = pg_test_db::fresh_database_url("shared_protocol_storage");
+    let mut admin = PgConnection::establish(&url).unwrap();
+    record_migrations(&mut admin);
+    let url = format!(
+        "{}&options=-c%20search_path%3Dpublic",
+        runtime_url(&mut admin, &url)
+    );
+    assert_no_runtime_ddl(&mut PgConnection::establish(&url).unwrap());
+    admin
+        .batch_execute(
+            "INSERT INTO ab_im.device_ids(device_id, created_at, updated_at) VALUES (431, 1, 1)",
+        )
+        .unwrap();
+
+    // when
+    let storage = open_migrated_postgres(&url).unwrap();
+    assert!(storage.device_id_exists(431).await.unwrap());
+    storage.store_device_id(432).await.unwrap();
+    drop(storage);
+
+    // then
+    let reopened = open_migrated_postgres(&url).unwrap();
+    assert!(reopened.device_id_exists(432).await.unwrap());
+}
+
 /// Validates canonical storage, a persisted allocator floor and role-aware process readiness.
 #[tokio::test]
 async fn should_serve_im_readiness_without_schema_create_grants() {

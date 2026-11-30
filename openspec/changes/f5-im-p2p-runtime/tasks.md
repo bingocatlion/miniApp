@@ -66,6 +66,7 @@
   - 2026-11-30 兼容外推重试复用共享定时任务。关停后继续写回已领取任务，在领取下一条前退出。宿主等待任务退出再关闭 Redis 转发。真实 Redis 和外推组合通过 730 项。 [停机回归](../../../docs/bugfix/BugFix-20261130-im-push-retry-shutdown.md)
   - 2026-11-30 兼容死信重放和 Updates 清理由共享定时任务持有。同步仓储调用进入阻塞池。宿主等当前操作写回后关闭 Redis 投递。两条回归验证取消等待后可继续停机，下一条任务保持待处理。共享外推及 Redis 组合通过 732 项。 [停机回归](../../../docs/bugfix/BugFix-20261130-im-maintenance-shutdown.md)
   - 2026-11-30 兼容设备令牌端点 outbox 改由 `mp-im` 定时任务管理，停机等待当前批次完成 broker 派发和租约写回。兼容派发器和协议服务共 47 项与实库合同 4 项通过。 [回归记录](../../../docs/bugfix/BugFix-20261130-im-endpoint-outbox-shutdown.md)
+  - 2026-11-30 协议设备与握手存储迁入 `mp-im::protocol::storage`，兼容宿主保留原导出。共享迁移库入口在受限 PostgreSQL 上读写 `ab_im` 并重开；原有读写与清理合同在旧库和迁移库分别通过。共享库实库套件 766 项、兼容网关运行合同 5 项通过。 [接口与示例](../../../docs/detailed-design/services/mp-im.md#7-部署与运行)
 - [x] 1.2 `mp-server` 增加 feature `im = ["dep:mp-im", "mp-im/server"]`，`main.rs` 只保留一处 `#[cfg(feature="im")]` 装配（`mp_im::start / stop`），feature 关闭时 `/v1/open/im` 与 `/oauth2/im:credentials` 走 fallback 返回 3800；验证 L0 用例 `should_return_3800_when_im_feature_disabled` 通过
   - 2026-11-29 默认构建实测整段 `/v1/open/im` 路径、通知发送和凭据入口返回 3800。启用 IM 后凭据入口仍校验认证。两种构建各通过 6 项严格回归，默认二进制的路由清单排除回退方法。独立 crate 的启动与关闭装配仍待 1.1。 [回归记录](../../../docs/bugfix/BugFix-20261129-open-im-disabled-fallback.md)
   - 2026-11-29 `mp-server/im` 已选择可选的 `mp-im/server`。默认与仅开启 Redis 的服务依赖树均排除 `mp-im` 和协议 crate。统一启停装配继续跟踪。

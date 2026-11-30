@@ -33,6 +33,8 @@
 
 共享投递模型、进程内排序去重、离线队列和同步 RPC 租户范围校验由 `mp-im/server` 提供。兼容入口注入原消息仓储和租户映射查询。排序和离线队列的后台任务由组件持有，释放实例时取消。Actix 消息适配随 `websocket` feature 启用。
 
+协议设备记录与握手状态的存储由 `mp-im::protocol::storage` 提供。兼容网关保留原存储配置和调用路径。可复用的 `open_migrated_postgres` 为专用连接池固定 `ab_im` 搜索路径，用运行账号校验已迁移的设备和握手表。平台凭据签发继续在 Auth 的租户事务中分配标识。
+
 Updates 配置中心和跨存储迁移工具由 `mp-im/server` 提供。Redis 配置中心随 `redis-cache` 启用，保留原键名、版本和通知格式。每个实例有独立的通知来源标识，释放实例后结束其订阅。迁移工具接收源与目标 `UpdatesTraitBundle` 及调用方选定的分区。平台兼容入口继续导出原路径。
 
 兼容消息路由由 `mp-im::routing::router` 提供。宿主通过 `MessageRouterHost` 提供连接目录、授权查询和协议投递。频道地址中的 app ID 同时传给权限检查和频道投递。路由持有进程内队列、排序及清理任务，共享实现可以用基础 `server` feature 独立构建。

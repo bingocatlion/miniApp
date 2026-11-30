@@ -634,6 +634,14 @@ pub enum ModerationVerdict { Allow, Block { reason: String }, Review }
 - 推送凭据（APNs key、FCM service account、Harmony）按宿主 App 配置：`mp_identity.push_credential(host_app_id, provider, credential_enc)`，经 `tenant.host_apps.push_credentials.put/delete` 配置（属主 `mp-identity.md` §11）。
 - wire2 版本：`wire_major` 当前与上一主版并存 18 个月（api-conventions §8）。
 
+协议设备记录与握手状态的内存和 PostgreSQL 后端由 `mp-im::protocol::storage` 提供。已有宿主可继续使用 `mp_server::messaging::protocol_storage`。新宿主启用 `mp-im/postgres` 后可直接打开已迁移的存储。连接池将查询固定在 `ab_im`，启动只需读取已迁移表的权限。
+
+```rust
+use mp_im::protocol::storage::{open_migrated_postgres, SharedServerStorage};
+
+let storage = SharedServerStorage::new(open_migrated_postgres(&database_url)?);
+```
+
 启用平台 Wire2 凭据的 `im` 角色在启动时从 PostgreSQL 获取授权池。选择 `DATABASE_BACKEND=scylla` 时，端点仓储使用 ScyllaDB，平台设备授权从 `DATABASE_URL` 打开同一角色的 PostgreSQL 池。该地址先经过迁移及服务角色检查。平台 Wire2、宿主推送凭据、审计与 PostgreSQL 就绪探针共用该池。OAuth 凭据签发由接入 PostgreSQL 的 Auth 角色负责。
 
 IM 的凭据查找调用 `mp_im.read_host_push_credential(tenant_id, app_id, provider)`。例如宿主 740 的 APNs 查找先进入宿主所属租户事务，再使用该宿主的协议映射读取密文和版本。宿主或租户暂停时，函数只返回停用状态。未设置租户、跨租户或无对应宿主映射时返回零行。`ab_im_app` 的访问权限限于该函数。
