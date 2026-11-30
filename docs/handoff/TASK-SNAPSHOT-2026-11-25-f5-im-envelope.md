@@ -1919,3 +1919,9 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 同一个 SDK 压测客户端通过独立 Auth 获得真实凭据并连接单台独立网关。登录后保持 10,000 条 WSS Noise XK 会话 30.005 秒，设备登记峰值为 10,000，断开后归零。
 - 50 条私聊送达 p95 为 15.346 ms，100 个本机 WebSocket 入队样本 p95 为 0.188 ms。实测 JSON 新增独立进程记录。
 - F5 为 48/59，任务 8.4 等待 PR 评审。 [复现与采样口径](../detailed-design/ops/deployment.md#34-im-长连接和消息延迟基线)
+
+### 2026-11-30 · G3 预期 WSS 地址验收
+
+- G3 的 `expectedEndpoint` 在凭据交换之后、连接之前校验。两端完成实际私聊和历史核对后才输出 `verifiedEndpoint`。
+- 独立 Auth、PG17、Redis 和原生独立网关验证地址不符时退出且标准输出为空。匹配时回执记录 Wire2 版本 2、应用 714 和会话位置 1。
+- F5 为 48/59，6.2 等待实际预发环境与种子设备会话。 [回归记录](../bugfix/BugFix-20261130-g3-expected-im-endpoint.md)

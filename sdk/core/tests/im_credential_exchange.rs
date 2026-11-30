@@ -16,6 +16,25 @@ use mp_kernel::{
 };
 use mp_sdk_core::im::credentials::ImCredentialProvider;
 
+/// Rejects an expected gateway URL with an unsafe scheme or extra routing components.
+#[test]
+fn should_reject_invalid_expected_gateway_before_exchange() {
+    for endpoint in [
+        "ws://im.example.test/ws",
+        "wss://alice@im.example.test/ws",
+        "wss://im.example.test/ws?redirect=other",
+        "wss://im.example.test/ws#fragment",
+    ] {
+        let result = ImCredentialProvider::new("https://auth.example.test")
+            .unwrap()
+            .with_expected_gateway(endpoint.parse().unwrap());
+        assert!(matches!(
+            result,
+            Err(mp_sdk_core::errors::SdkError::Config(_))
+        ));
+    }
+}
+
 /// Reads the credential request headers from a short-lived loopback connection.
 fn read_headers(socket: &mut std::net::TcpStream) -> String {
     socket

@@ -50,6 +50,7 @@ mod native {
     };
     use serde::{de::DeserializeOwned, Deserialize, Serialize};
     use tokio::sync::mpsc;
+    use url::Url;
     use uuid::Uuid;
     use zeroize::Zeroizing;
 
@@ -58,6 +59,7 @@ mod native {
     struct GateInput {
         auth_origin: String,
         wire_app_ref: String,
+        expected_endpoint: Option<Url>,
         sender: DeviceInput,
         recipient: DeviceInput,
     }
@@ -188,6 +190,8 @@ mod native {
         message_ref: Uuid,
         conv_seq: i64,
         checked_at: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        verified_endpoint: Option<Url>,
     }
 
     /// Forwards the matching committed private message from the recipient's updates manager.
@@ -422,6 +426,7 @@ mod native {
                     message_ref,
                     conv_seq: key.conv_seq,
                     checked_at: chrono::Utc::now().to_rfc3339(),
+                    verified_endpoint: None,
                 },
                 delivered_at.duration_since(start),
             ))
@@ -431,8 +436,13 @@ mod native {
     /// Runs the gate under the established SDK connection and teardown lifecycle.
     async fn run(input: GateInput) -> Result<GateReceipt> {
         input.validate()?;
-        let provider = ImCredentialProvider::new(&input.auth_origin)
+        let mut provider = ImCredentialProvider::new(&input.auth_origin)
             .map_err(|error| stage_error("Auth origin", error))?;
+        if let Some(endpoint) = &input.expected_endpoint {
+            provider = provider
+                .with_expected_gateway(endpoint.clone())
+                .map_err(|error| stage_error("expected WSS endpoint", error))?;
+        }
         let sender_device = SeedDevice::parse(input.sender).context("sender configuration")?;
         let recipient_device =
             SeedDevice::parse(input.recipient).context("recipient configuration")?;
@@ -457,8 +467,9 @@ mod native {
         }
         .await;
         let closed = sender.disconnect().await;
-        let report = result?;
+        let mut report = result?;
         closed.map_err(|error| stage_error("sender disconnect", error))?;
+        report.verified_endpoint = input.expected_endpoint;
         Ok(report)
     }
 
@@ -507,6 +518,7 @@ mod native {
             let input = GateInput {
                 auth_origin: "https://auth.example.test".into(),
                 wire_app_ref: "example".into(),
+                expected_endpoint: None,
                 sender: device(),
                 recipient: device(),
             };

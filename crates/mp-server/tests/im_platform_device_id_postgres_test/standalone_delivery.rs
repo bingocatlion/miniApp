@@ -76,6 +76,8 @@ const ONLINE_CALL_ID: &str = "standalone-certified-call";
 const OFFLINE_CALL_ID: &str = "standalone-offline-call";
 type Ws = awc::ws::Message;
 
+#[path = "standalone_delivery/g3.rs"]
+mod g3;
 #[path = "standalone_delivery/load.rs"]
 mod load;
 

@@ -39,6 +39,7 @@ pub trait ImDeviceSigner: Send + Sync {
 #[derive(Clone)]
 pub struct ImCredentialProvider {
     endpoint: Url,
+    expected_gateway: Option<Url>,
     #[cfg(not(target_arch = "wasm32"))]
     http: reqwest::Client,
 }
@@ -265,9 +266,21 @@ impl ImCredentialProvider {
         };
         Ok(Self {
             endpoint,
+            expected_gateway: None,
             #[cfg(not(target_arch = "wasm32"))]
             http,
         })
+    }
+
+    /// Checks that Auth announces this WSS endpoint before opening or renewing a Wire2 session.
+    pub fn with_expected_gateway(mut self, endpoint: Url) -> Result<Self> {
+        if endpoint.scheme() != "wss" || !is_endpoint(&endpoint) {
+            return Err(SdkError::Config(
+                "expected IM gateway must be a WSS endpoint".into(),
+            ));
+        }
+        self.expected_gateway = Some(endpoint);
+        Ok(self)
     }
 
     /// Exchanges a bound device session, optionally paired with a mini-app access token.
@@ -335,6 +348,15 @@ impl ImCredentialProvider {
             noise_private_key,
             requested_at,
         )?;
+        if self
+            .expected_gateway
+            .as_ref()
+            .is_some_and(|endpoint| endpoint != &credentials.endpoint)
+        {
+            return Err(SdkError::Config(
+                "platform IM credentials point to a different gateway".into(),
+            ));
+        }
         tracing::debug!(
             app_id = credentials.app_id,
             "received platform IM credentials"

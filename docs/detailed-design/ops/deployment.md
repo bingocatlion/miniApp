@@ -277,6 +277,7 @@ scripts/gates/g3-im.sh < "$G3_IM_SEED_INPUT" > g3-im-receipt.json
 {
   "authOrigin": "https://auth.staging.example.com",
   "wireAppRef": "sample-host",
+  "expectedEndpoint": "wss://im.staging.example.com/ws/integrated",
   "sender": {
     "deviceSession": "<sender device session>",
     "ed25519SeedHex": "<sender enrolled signing seed>",
@@ -290,7 +291,7 @@ scripts/gates/g3-im.sh < "$G3_IM_SEED_INPUT" > g3-im-receipt.json
 }
 ```
 
-检查使用 Auth 返回的 WSS 端点和服务端固定公钥完成 Noise XK，验证两个账号属于同一 IM App 并建立增量同步基线。发送方提交一条 PLAIN 消息，收件方的实时更新和历史页必须匹配同一个回执。成功退出码为 0，输出包含 `appId`、`messageRef`、`convSeq`、`wireMajor` 和核验时间。失败时标准错误显示失败阶段与错误类别。
+预发输入的 `expectedEndpoint` 填写已发布的 WSS 入口。探针先比对两份 Auth 凭据中的地址，再使用 Auth 固定公钥完成 Noise XK。两个账号须在同一 IM App 建立增量同步基线。发送方提交一条 PLAIN 消息，收件方的实时更新和历史页须匹配同一个回执。成功退出码为 0，输出包含 `verifiedEndpoint`、`appId`、`messageRef`、`convSeq`、`wireMajor` 和核验时间。失败时标准错误显示失败阶段与错误类别。本地夹具可省略 `expectedEndpoint`。
 
 ### 3.3 双宿主 IM 收发与重连验收
 

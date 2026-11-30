@@ -223,6 +223,7 @@
 - [ ] 6.2 G3 检查：在 staging 以种子宿主的设备会话调用 `oauth.im.credentials`，用协议客户端完成 Noise_XK 握手、认证并收发一条消息；验证检查脚本 `scripts/gates/g3-im.sh` 退出码 0 并附运行记录。依赖：f3 任务 12.2、12.3、13.3（启动检查与种子，G3 同期交付）
   - 本地真实 WSS 关闭合同复现 Actix worker 退出时丢失恢复快照。协议服务现负责执行断开清理，HTTP worker 停止后可等待 PG17 提交快照。预发 G3 回执继续跟踪。
   - `scripts/gates/g3-im.sh` 已实现。受限 PG17、本地真实 OAuth 与 WSS 网关用两个种子设备验证凭据交换、Noise XK、发送回执、收件方回调及历史。脚本正常时输出 JSON，复用同一设备会话时退出 1 且标准输出为空。实际 staging 仍待环境与种子设备会话。
+  - 2026-11-30 G3 预发输入声明预期 WSS 地址。独立 Auth、PG17、Redis 和真实独立网关验证，地址不符时在 Noise 握手前退出，匹配时完成私聊和历史校验并写入 `verifiedEndpoint`。预发回执待补。 [回归记录](../../../docs/bugfix/BugFix-20261130-g3-expected-im-endpoint.md)
 
 ## 7. P2P 服务端（第 9–12 周，BE3）
 
