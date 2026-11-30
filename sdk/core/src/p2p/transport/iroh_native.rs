@@ -8,7 +8,7 @@ use crate::p2p::{P2pDevicePeer, P2pLocalIdentity};
 use async_trait::async_trait;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use iroh::{
-    endpoint::{presets, Connection, VarInt},
+    endpoint::{presets, Builder, Connection, VarInt},
     Endpoint, EndpointAddr, SecretKey,
 };
 use std::sync::Arc;
@@ -69,6 +69,28 @@ impl IrohNativeP2pTransport {
             certificate_identity: Some(Arc::new(identity)),
             ..Self::new()
         }
+    }
+
+    /// Binds the carrier and starts accepting streams with the configured certificate identity.
+    async fn start_endpoint(&self, builder: Builder) -> Result<()> {
+        if self.endpoint.lock().is_some() {
+            return Ok(());
+        }
+        let endpoint = builder
+            .secret_key(SecretKey::generate())
+            .alpns(vec![MP_P2P_ALPN.to_vec()])
+            .bind()
+            .await
+            .map_err(|e| {
+                SdkError::ConnectionError(format!("failed to start iroh endpoint: {e}"))
+            })?;
+        let accept_endpoint = endpoint.clone();
+        let inbound = Arc::clone(&self.inbound);
+        let accept_task =
+            Self::spawn_accept_loop(accept_endpoint, inbound, self.certificate_identity.clone());
+        *self.endpoint.lock() = Some(endpoint);
+        *self.accept_task.lock() = Some(accept_task);
+        Ok(())
     }
 
     /// Returns the running endpoint's iroh identity for registration.
@@ -314,26 +336,7 @@ impl P2pTransport for IrohNativeP2pTransport {
     }
 
     async fn start(&self, _identity: &P2pLocalIdentity) -> Result<()> {
-        if self.endpoint.lock().is_some() {
-            return Ok(());
-        }
-
-        let secret_key = SecretKey::generate();
-        let endpoint = Endpoint::builder(presets::N0)
-            .secret_key(secret_key)
-            .alpns(vec![MP_P2P_ALPN.to_vec()])
-            .bind()
-            .await
-            .map_err(|e| {
-                SdkError::ConnectionError(format!("failed to start iroh endpoint: {e}"))
-            })?;
-        let accept_endpoint = endpoint.clone();
-        let inbound = Arc::clone(&self.inbound);
-        let accept_task =
-            Self::spawn_accept_loop(accept_endpoint, inbound, self.certificate_identity.clone());
-        *self.endpoint.lock() = Some(endpoint);
-        *self.accept_task.lock() = Some(accept_task);
-        Ok(())
+        self.start_endpoint(Endpoint::builder(presets::N0)).await
     }
 
     async fn stop(&self) -> Result<()> {
@@ -359,6 +362,10 @@ impl P2pTransport for IrohNativeP2pTransport {
         Ok(IrohNativeP2pTransport::drain_inbound_envelopes(self))
     }
 }
+
+#[cfg(test)]
+#[path = "iroh_native/relay_capture_tests.rs"]
+mod relay_capture_tests;
 
 impl IrohPeerConnection {
     /// Sends one envelope on the authenticated link and waits for QUIC stream receipt.

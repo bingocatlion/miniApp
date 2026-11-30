@@ -1,0 +1,32 @@
+{
+  "format": "iroh-relay-server-to-peer-websocket",
+  "relayVersion": "iroh-relay 0.98.0",
+  "transportPath": "loopback-relay-only",
+  "payloadBytes": 1024,
+  "visibleMarkers": 0,
+  "test": "p2p::transport::iroh_native::relay_capture_tests::should_hide_certified_payload_from_the_iroh_relay",
+  "captures": [
+    {
+      "file": "relay-to-peer-0.bin",
+      "wireBytes": 11298,
+      "sha256": "42568f14f10522812b1177362199588ed6e4f3d7581e7f268a342db10f57d866",
+      "unmaskedWebSocketFrames": 20,
+      "binaryFrames": 20
+    },
+    {
+      "file": "relay-to-peer-1.bin",
+      "wireBytes": 15747,
+      "sha256": "ee758e69d8b36d2ce1ba9193e47518a23ab7b313ad5ae6a8024d7e6ad8e42cfb",
+      "unmaskedWebSocketFrames": 22,
+      "binaryFrames": 22
+    }
+  ],
+  "sourceBase": "8f247b7997d6603d7e30b3ef32c2bea1668ff04d",
+  "testSourceSha256": "43802cda721d8cea84381f3994f6f391f7149f9093a201b3d524c9c7882028ad",
+  "nativeWssPostgresReceipt": "BOUND_P2P_LISTENER_PASS endpoints=2 peer_processes=2 bytes=1024 peer_events=2 queued=1 received=1 replayed=1",
+  "nativeProcessEnvironment": {
+    "postgres": "17.12",
+    "redis": "8.12.0",
+    "scope": "loopback"
+  }
+}
