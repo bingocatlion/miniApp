@@ -5,6 +5,7 @@ pub mod ids;
 #[cfg(feature = "clock")]
 pub mod im_device_profile;
 pub mod im_device_proof;
+pub mod im_file_id;
 pub mod im_push;
 pub mod im_session;
 #[cfg(feature = "kms")]

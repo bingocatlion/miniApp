@@ -2201,3 +2201,9 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 
 - 两端的 `AppSession.im()` 比较 Auth 返回的 WSS 地址。相同约束用于首次连接、重连、续期和退出时的清理。地址错误的真实 HTTP 合同校验目标收到 0 个 TCP 连接。SDK 单测及三个定向合同共 950 项通过。 [错误地址回归](../bugfix/BugFix-20261201-g4-expected-im-endpoint.md)
 - 兼容和独立进程的两份本机回执均记录实际 `verifiedEndpoint`、在线 2 条、断线补齐 5 条及 PTS 增量 5。F5 为 48/59，8.1 的预发验证仍待对应环境运行。 [G4 输入示例](../detailed-design/ops/deployment.md#33-双宿主-im-收发与重连验收)
+
+### 2026-12-01 · 宿主与 SDK 共用 IM 附件 ID 解码
+
+- `mp-kernel::im_file_id` 统一 V3、V4、V5 和历史分隔布局。宿主与 SDK 各自保留文件格式选择顺序、对外枚举和 UUID 表达。原始 V5 样例包含四个下划线，测试核对桶、UUID 和媒体关系，旧样例保留不透明文本。 [布局合同](../../crates/mp-kernel/tests/im_file_id.rs)
+- 新合同先触发未实现桩。完成后 `mp-kernel` 24 项、原生 SDK 903 项及 V5 上传下载 RPC 合同通过。WASM `file,im,updates` 编译与宿主依赖边界检查通过。F5 为 48/59。
+- `0eb3ac6f` 的独立镜像作业未获分配 runner，执行步骤为 0。GitHub 注释给出的原因是账户付款或支出限额。远端 Rust 和 SDK workflow 仍为手动禁用状态。 [镜像运行记录](https://github.com/bingocatlion/miniApp/actions/runs/46538390075)

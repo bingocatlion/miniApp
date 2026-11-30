@@ -920,6 +920,8 @@ async fn handle_device_ready(
 
 协商 v2 的 WebSocket 完成认证后以 `Pending` 登记。例如首个请求是 `invokeWithoutUpdates(file.getFsConfig)`，该连接成为 `FileTransferOnly`，后续非文件请求返回 403。首个合法非文件请求会选定 `Normal`，后续文件请求返回 403。流式入口也遵守同一角色规则和推送闸门。
 
+文件协议宿主和 SDK 共用 `mp_kernel::im_file_id` 读取附件标识。`parse_binary_file_id` 返回 V3、V4 或 V5 的应用、文件和桶坐标，V5 还提供媒体关联字段。`parse_legacy_file_id` 保留旧式标识的哈希和文件 UUID 文本。迁移后的宿主用共享字段生成原 RPC 元数据，并沿用自己的文件授权和存储服务。 [格式示例](../../../crates/mp-kernel/tests/im_file_id.rs)
+
 断线恢复使用原连接脱离时的角色和推送闸门。已打开闸门的主连接在 `SESSION(RESUMED)` 后重放未确认的 wire2 推送，随后可收实时推送。媒体连接恢复为 `FileTransferOnly`。其余 v2 连接以 `Pending` 重新选择角色并同步。更改 `im.envelope.v2` 协商结果时，原恢复令牌返回 `RESUME_BINDING_MISMATCH`，客户端可以用访问令牌重新认证。
 
 配置同一 IM PostgreSQL 的节点共享 `ab_im.wire2_resume_sessions`。v2 连接脱离并提交快照后，另一节点可以在五分钟内用同一应用引用和 Noise 设备公钥兑换令牌。数据库按三个绑定值原子取走记录，随后服务端按原授权重新验证。错误应用或设备得到拒绝，原绑定仍可兑换。令牌只保存 SHA-256 哈希。共享存储故障时，客户端可用访问令牌重新认证并续拉。

@@ -5,6 +5,7 @@
 //! 文件ID格式: 时间戳_用户哈希_附件类型_文件类型_uuid
 
 use chrono::{DateTime, Utc};
+use mp_kernel::im_file_id::{parse_binary_file_id, parse_legacy_file_id, BinaryFileIdVersion};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -667,106 +668,53 @@ pub fn generate_file_id_v5(
     URL_SAFE_NO_PAD.encode(bytes)
 }
 
-fn parse_legacy_file_id_meta(file_id: &str, parts: &[&str]) -> Option<ParsedFileIdMeta> {
-    let timestamp = parts[0].parse::<i64>().ok()?;
-    let user_hash_hex = parts[1].to_string();
-    let encrypt_type = AttachmentEncryptType::from_u8(parts[2].parse::<u8>().ok()?);
-    let content_type = FileContentType::from_u8(parts[3].parse::<u8>().ok()?);
-    let file_uuid_hex = parts[4].to_string();
-    Some(ParsedFileIdMeta {
-        file_id: file_id.to_string(),
-        format: FileIdFormat::LegacyV1Underscore,
-        timestamp,
-        app_id: 0,
-        user_hash_hex,
-        encrypt_type,
-        content_type,
-        bucket_fingerprint: 0,
-        file_uuid_hex,
-        media_role: None,
-        relation_flags: None,
-        variant_type: None,
-        variant_param_hash: None,
-        source_uuid: None,
-    })
-}
-
-fn parse_base64_file_id_meta(file_id: &str, bytes: &[u8]) -> Option<ParsedFileIdMeta> {
-    if bytes.len() != 40 && bytes.len() != 48 && bytes.len() != 78 {
-        return None;
-    }
-
-    let timestamp = i64::from_be_bytes(bytes[0..8].try_into().ok()?);
-    let app_id = i64::from_be_bytes(bytes[8..16].try_into().ok()?);
-    let user_hash_hex = hex::encode(&bytes[16..22]);
-    let encrypt_type = AttachmentEncryptType::from_u8(bytes[22]);
-    let content_type = FileContentType::from_u8(bytes[23]);
-    let (bucket_fingerprint_value, uuid_start, format) = match bytes.len() {
-        40 => (0, 24, FileIdFormat::SdkV3Base64Url40bAppId),
-        48 => {
-            let bucket_fp = u64::from_be_bytes(bytes[24..32].try_into().ok()?);
-            (bucket_fp, 32, FileIdFormat::SdkV4Base64Url48bAppIdBucket)
-        }
-        78 => {
-            let bucket_fp = u64::from_be_bytes(bytes[24..32].try_into().ok()?);
-            (bucket_fp, 32, FileIdFormat::SdkV5Media)
-        }
-        _ => unreachable!(),
-    };
-    let file_uuid_hex = hex::encode(&bytes[uuid_start..uuid_start + 16]);
-
-    let (media_role, relation_flags, variant_type, variant_param_hash, source_uuid) =
-        if bytes.len() == 78 {
-            let media_role = FileMediaRole::from_u8(bytes[48]);
-            let relation_flags = u32::from_be_bytes(bytes[49..53].try_into().ok()?);
-            let variant_type = FileVariantType::from_u8(bytes[53]);
-            let variant_param_hash = u64::from_be_bytes(bytes[54..62].try_into().ok()?);
-            let source_uuid = Uuid::from_slice(&bytes[62..78]).ok()?.to_string();
-            (
-                Some(media_role),
-                Some(relation_flags),
-                Some(variant_type),
-                Some(variant_param_hash),
-                Some(source_uuid),
-            )
-        } else {
-            (None, None, None, None, None)
-        };
-
-    Some(ParsedFileIdMeta {
-        file_id: file_id.to_string(),
-        format,
-        timestamp,
-        app_id,
-        user_hash_hex,
-        encrypt_type,
-        content_type,
-        bucket_fingerprint: bucket_fingerprint_value,
-        file_uuid_hex,
-        media_role,
-        relation_flags,
-        variant_type,
-        variant_param_hash,
-        source_uuid,
-    })
-}
-
 /// 解析文件 ID，返回结构化元信息。
 pub fn parse_file_id_meta(file_id: &str) -> Option<ParsedFileIdMeta> {
-    let parts: Vec<&str> = file_id.split('_').collect();
-    if parts.len() == 5 {
-        if let Some(meta) = parse_legacy_file_id_meta(file_id, &parts) {
-            return Some(meta);
-        }
+    if let Some(id) = parse_legacy_file_id(file_id) {
+        return Some(ParsedFileIdMeta {
+            file_id: file_id.into(),
+            format: FileIdFormat::LegacyV1Underscore,
+            timestamp: id.timestamp,
+            app_id: 0,
+            user_hash_hex: id.user_hash.into(),
+            encrypt_type: AttachmentEncryptType::from_u8(id.encrypt_type),
+            content_type: FileContentType::from_u8(id.content_type),
+            bucket_fingerprint: 0,
+            file_uuid_hex: id.file_uuid.into(),
+            media_role: None,
+            relation_flags: None,
+            variant_type: None,
+            variant_param_hash: None,
+            source_uuid: None,
+        });
     }
 
-    if let Ok(bytes) = URL_SAFE_NO_PAD.decode(file_id) {
-        if let Some(meta) = parse_base64_file_id_meta(file_id, &bytes) {
-            return Some(meta);
-        }
-    }
-
-    None
+    let id = parse_binary_file_id(file_id)?;
+    let format = match id.version {
+        BinaryFileIdVersion::V3 => FileIdFormat::SdkV3Base64Url40bAppId,
+        BinaryFileIdVersion::V4 => FileIdFormat::SdkV4Base64Url48bAppIdBucket,
+        BinaryFileIdVersion::V5 => FileIdFormat::SdkV5Media,
+    };
+    Some(ParsedFileIdMeta {
+        file_id: file_id.into(),
+        format,
+        timestamp: id.timestamp,
+        app_id: id.app_id,
+        user_hash_hex: hex::encode(id.user_hash),
+        encrypt_type: AttachmentEncryptType::from_u8(id.encrypt_type),
+        content_type: FileContentType::from_u8(id.content_type),
+        bucket_fingerprint: id.bucket_fingerprint,
+        file_uuid_hex: hex::encode(id.file_uuid.as_bytes()),
+        media_role: id
+            .media
+            .map(|media| FileMediaRole::from_u8(media.media_role)),
+        relation_flags: id.media.map(|media| media.relation_flags),
+        variant_type: id
+            .media
+            .map(|media| FileVariantType::from_u8(media.variant_type)),
+        variant_param_hash: id.media.map(|media| media.variant_param_hash),
+        source_uuid: id.media.map(|media| media.source_uuid.to_string()),
+    })
 }
 
 /// 解析文件ID

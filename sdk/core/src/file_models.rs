@@ -3,6 +3,7 @@
 //! 包含文件上传下载、加密解密相关的类型定义
 
 use chrono::{DateTime, Utc};
+use mp_kernel::im_file_id::{parse_binary_file_id, parse_legacy_file_id, V5_FILE_ID_BASE64_LEN};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -204,9 +205,6 @@ pub struct ParsedFileIdV5Media {
     pub source_uuid: String,
 }
 
-/// Length of a V5 file id: 78 bytes encoded as unpadded base64url.
-const V5_FILE_ID_BASE64_LEN: usize = 104;
-
 impl ParsedFileId {
     /// 从文件ID字符串解析
     ///
@@ -233,106 +231,32 @@ impl ParsedFileId {
         parsed
     }
 
-    /// Parses a legacy `ts_hash_enc_content_uuid` id; `None` unless it has exactly five parts
-    /// and numeric timestamp / encrypt / content fields.
+    /// Converts the legacy fields to SDK file metadata.
     fn parse_legacy(file_id: &str) -> Option<Self> {
-        let parts: Vec<&str> = file_id.split('_').collect();
-        if parts.len() != 5 {
-            return None;
-        }
-        let timestamp = parts[0].parse().ok()?;
-        let encrypt_type = EncryptType::from_u8(parts[2].parse().ok()?);
-        let content_type = ContentType::from_u8(parts[3].parse().ok()?);
+        let id = parse_legacy_file_id(file_id)?;
         Some(Self {
-            timestamp,
+            timestamp: id.timestamp,
             app_id: 0,
-            user_hash: parts[1].to_string(),
-            encrypt_type,
-            content_type,
+            user_hash: id.user_hash.into(),
+            encrypt_type: EncryptType::from_u8(id.encrypt_type),
+            content_type: ContentType::from_u8(id.content_type),
             bucket_fingerprint: 0,
-            file_uuid: parts[4].to_string(),
+            file_uuid: id.file_uuid.into(),
         })
     }
 
-    /// Parses a base64url binary id (V5 78 bytes, V4 48 bytes, V3 40 bytes).
+    /// Converts the shared binary layout to SDK file metadata.
     fn parse_binary(file_id: &str) -> Option<Self> {
-        if let Ok(bytes) = URL_SAFE_NO_PAD.decode(file_id) {
-            if bytes.len() == 48 {
-                // Timestamp (8 bytes BE)
-                if let Ok(ts_bytes) = bytes[0..8].try_into() {
-                    let timestamp = i64::from_be_bytes(ts_bytes);
-                    let app_id_bytes: [u8; 8] = bytes[8..16].try_into().ok()?;
-                    let app_id = i64::from_be_bytes(app_id_bytes);
-
-                    // User Hash (6 bytes -> hex)
-                    let user_hash = hex::encode(&bytes[16..22]);
-
-                    // Encrypt Type
-                    let encrypt_type = EncryptType::from_u8(bytes[22]);
-
-                    // Content Type
-                    let content_type = ContentType::from_u8(bytes[23]);
-
-                    // Bucket fingerprint
-                    let bucket_fp_bytes: [u8; 8] = bytes[24..32].try_into().ok()?;
-                    let bucket_fingerprint = u64::from_be_bytes(bucket_fp_bytes);
-
-                    // File UUID (16 bytes -> hex)
-                    let file_uuid = hex::encode(&bytes[32..48]);
-
-                    return Some(Self {
-                        timestamp,
-                        app_id,
-                        user_hash,
-                        encrypt_type,
-                        content_type,
-                        bucket_fingerprint,
-                        file_uuid,
-                    });
-                }
-            } else if bytes.len() == 78 {
-                let timestamp = i64::from_be_bytes(bytes[0..8].try_into().ok()?);
-                let app_id = i64::from_be_bytes(bytes[8..16].try_into().ok()?);
-                let user_hash = hex::encode(&bytes[16..22]);
-                let encrypt_type = EncryptType::from_u8(bytes[22]);
-                let content_type = ContentType::from_u8(bytes[23]);
-                let bucket_fingerprint = u64::from_be_bytes(bytes[24..32].try_into().ok()?);
-                let file_uuid = hex::encode(&bytes[32..48]);
-                return Some(Self {
-                    timestamp,
-                    app_id,
-                    user_hash,
-                    encrypt_type,
-                    content_type,
-                    bucket_fingerprint,
-                    file_uuid,
-                });
-            } else if bytes.len() == 40 {
-                // V3: Timestamp(8)+AppId(8)+UserHash(6)+Encrypt(1)+Content(1)+Uuid(16)
-                if let Ok(ts_bytes) = bytes[0..8].try_into() {
-                    let timestamp = i64::from_be_bytes(ts_bytes);
-                    let app_id_bytes: [u8; 8] = bytes[8..16].try_into().ok()?;
-                    let app_id = i64::from_be_bytes(app_id_bytes);
-
-                    let user_hash = hex::encode(&bytes[16..22]);
-                    let encrypt_type = EncryptType::from_u8(bytes[22]);
-                    let content_type = ContentType::from_u8(bytes[23]);
-                    let file_uuid = hex::encode(&bytes[24..40]);
-
-                    return Some(Self {
-                        timestamp,
-                        app_id,
-                        user_hash,
-                        encrypt_type,
-                        content_type,
-                        bucket_fingerprint: 0,
-                        file_uuid,
-                    });
-                }
-            }
-        }
-
-        None
+        let id = parse_binary_file_id(file_id)?;
+        Some(Self {
+            timestamp: id.timestamp,
+            app_id: id.app_id,
+            user_hash: hex::encode(id.user_hash),
+            encrypt_type: EncryptType::from_u8(id.encrypt_type),
+            content_type: ContentType::from_u8(id.content_type),
+            bucket_fingerprint: id.bucket_fingerprint,
+            file_uuid: hex::encode(id.file_uuid.as_bytes()),
+        })
     }
 
     /// 生成文件ID字符串 (New Format Preference)
@@ -428,16 +352,13 @@ impl ParsedFileId {
 
     /// 解析 V5 媒体扩展字段；非 V5 文件 ID 返回 None。
     pub fn parse_v5_media(file_id: &str) -> Option<ParsedFileIdV5Media> {
-        let bytes = URL_SAFE_NO_PAD.decode(file_id).ok()?;
-        if bytes.len() != 78 {
-            return None;
-        }
+        let media = parse_binary_file_id(file_id)?.media?;
         Some(ParsedFileIdV5Media {
-            media_role: bytes[48],
-            relation_flags: u32::from_be_bytes(bytes[49..53].try_into().ok()?),
-            variant_type: bytes[53],
-            variant_param_hash: u64::from_be_bytes(bytes[54..62].try_into().ok()?),
-            source_uuid: hex::encode(&bytes[62..78]),
+            media_role: media.media_role,
+            relation_flags: media.relation_flags,
+            variant_type: media.variant_type,
+            variant_param_hash: media.variant_param_hash,
+            source_uuid: hex::encode(media.source_uuid.as_bytes()),
         })
     }
 
