@@ -46,16 +46,20 @@ use crate::updates::types::{
     CleanupTask, CleanupTaskType, GetStateContext, PushNotification, PushType, TaskStatus,
     UpdateMessage, UpdatePartitionKey, UpdatesEvent, UpdatesStorageError, WritePtsResult,
 };
+#[cfg(test)]
+use crate::updates::write::build_write_pts_event;
 use crate::updates::write::channel_writer::{ChannelWriter, SupergroupDispatchMode};
 use crate::updates::write::seq_deliverer::SeqDeliverer;
 use crate::updates::write::seq_drain::SeqDrainer;
 use crate::updates::write::supergroup_member_cache::SupergroupMemberCountCache;
 use crate::updates::write::{
-    build_write_channel_event, build_write_pts_event, build_write_qts_event,
-    delivery_class_for_update, pts_count_for_update, qts_count_for_update, UpdateDeliveryClass,
+    build_write_channel_event, build_write_qts_event, delivery_class_for_update,
+    pts_count_for_update, qts_count_for_update, requires_immediate_difference_visibility,
+    UpdateDeliveryClass,
 };
 use mp_im::updates::event_bus::device_lifecycle::confirm_qts;
 use mp_im::updates::read::UpdatesReader;
+use mp_im::updates::write::account::AccountPtsWriter;
 
 /// L1 设备定向投递写入结果。
 /// Key of the transitional L1 ACK map (transport msg_id -> delivery_seq).
@@ -442,162 +446,49 @@ impl UpdatesManager {
         update: UkUpdate,
     ) {
         let (app_id, device_id) = normalize_scope_ids(app_id, device_id);
-        match delivery_class_for_update(&update) {
-            UpdateDeliveryClass::RealtimeOnly => {}
-            UpdateDeliveryClass::Unknown => {
+        let message = match AccountPtsWriter::prepare(
+            WritePtsResult {
+                app_id,
+                user_id,
+                device_id,
+                pts,
+                seq,
+            },
+            update,
+        ) {
+            Ok(message) => message,
+            Err(class) => {
                 tracing::error!(
-                    target: "updates.manager",
-                    app_id,
-                    user_id,
-                    device_id,
-                    "record_user_update_for_app_device rejected unclassified update kind"
-                );
-                return;
-            }
-            UpdateDeliveryClass::AccountPts => {}
-            rejected_class => {
-                tracing::error!(
-                    target: "updates.manager",
-                    app_id,
-                    user_id,
-                    device_id,
-                    ?rejected_class,
+                    target: "updates.manager", app_id, user_id, device_id, ?class,
                     "record_user_update_for_app_device rejected update class for user PTS entry"
                 );
                 return;
             }
-        }
-        if delivery_class_for_update(&update) == UpdateDeliveryClass::RealtimeOnly {
-            tracing::error!(
-                target: "updates.manager",
-                app_id,
-                user_id,
-                device_id,
-                "record_user_update_for_app_device rejected realtime-only update; use explicit realtime push entrypoint"
-            );
-            return;
-        }
+        };
         self.record_updates_pts_write_metric();
-        self.record_updates_pts_advance_count_metric(pts_count_for_update(&update).max(0) as u64);
-        let mut event = build_write_pts_event(app_id, user_id, device_id, pts, seq, update.clone());
-        if let UpdatesEvent::WritePts(message) = &mut event {
-            message.account_seq = None;
-        }
-        let force_sync_visible = Self::requires_immediate_difference_visibility(&update);
-        if self.should_route_write_event_async() {
-            if force_sync_visible {
-                if let UpdatesEvent::WritePts(message) = &event {
-                    if let Err(e) = self.append_pts_message_for_sync_visibility(message) {
-                        if Self::is_delete_message_update(&update) {
-                            self.record_im_dialog_delete_update_sync_visibility_write_failed_metric();
-                        }
-                        tracing::error!(
-                            target: "updates.manager",
-                            "append_pts_message failed for sync visibility: {e}"
-                        );
-                    }
+        self.record_updates_pts_advance_count_metric(message.pts_count.max(0) as u64);
+        let asynchronous = self.should_route_write_event_async();
+        if let Err(e) = self.account_pts_writer().record(&message, asynchronous) {
+            if Self::is_delete_message_update(&message.update) {
+                if asynchronous {
+                    self.record_im_dialog_delete_update_sync_visibility_write_failed_metric();
                 } else {
-                    self.legacy_state.record_update_for_app_user(
-                        app_id,
-                        user_id,
-                        pts,
-                        update.clone(),
-                    );
-                }
-                tracing::debug!(
-                    target: "updates.manager",
-                    app_id,
-                    user_id,
-                    device_id,
-                    pts,
-                    seq,
-                    "record_user_update_for_app_device routed async + forced sync visibility write"
-                );
-            } else {
-                tracing::debug!(
-                    target: "updates.manager",
-                    app_id,
-                    user_id,
-                    device_id,
-                    pts,
-                    seq,
-                    "record_user_update_for_app_device routed to async write event path"
-                );
-            }
-        } else if let Some(backend) = &self.new_backend {
-            let key = UpdatePartitionKey::User { app_id, user_id };
-            let pts_count = pts_count_for_update(&update);
-            if pts_count > 0 {
-                let message = match build_write_pts_event(
-                    app_id,
-                    user_id,
-                    device_id,
-                    pts,
-                    seq,
-                    update.clone(),
-                ) {
-                    UpdatesEvent::WritePts(message) => message,
-                    _ => unreachable!("build_write_pts_event must return WritePts"),
-                };
-                if let Err(e) = backend.pts_message_store.append_pts_message(key, message) {
-                    if Self::is_delete_message_update(&update) {
-                        self.record_im_dialog_delete_update_write_failed_metric();
-                    }
-                    tracing::error!(target: "updates.manager", "append_pts_message failed: {e}");
+                    self.record_im_dialog_delete_update_write_failed_metric();
                 }
             }
-        } else {
-            self.legacy_state
-                .record_update_for_app_user(app_id, user_id, pts, update);
+            tracing::error!(target: "updates.manager", asynchronous, "append_pts_message failed: {e}");
         }
         self.enqueue_l2_retention_cleanup_if_needed(
             UpdatePartitionKey::User { app_id, user_id },
             Some(pts),
             None,
         );
-        self.publish_event_best_effort(event);
-        tracing::debug!(
-            target: "updates.manager",
-            app_id,
-            user_id,
-            device_id,
-            pts,
-            seq,
-            "record_user_update_for_app_device finished"
-        );
+        self.publish_event_best_effort(UpdatesEvent::WritePts(message));
     }
 
-    fn append_pts_message_for_sync_visibility(
-        &self,
-        message: &UpdateMessage,
-    ) -> Result<(), UpdatesStorageError> {
-        if message.pts_count <= 0 {
-            return Ok(());
-        }
-        if let Some(backend) = &self.new_backend {
-            let key = UpdatePartitionKey::User {
-                app_id: message.app_id,
-                user_id: message.user_id,
-            };
-            backend.pts_counter.advance_pts_to(key, message.pts)?;
-            backend
-                .pts_message_store
-                .append_pts_message(key, message.clone())?;
-            if let Some(event_id) = message.event_id.as_deref() {
-                let expires_at = current_unix_timestamp_seconds() + 7 * 24 * 60 * 60;
-                backend
-                    .event_dedup_store
-                    .claim_event(event_id, expires_at)?;
-            }
-        } else {
-            self.legacy_state.record_update_for_app_user(
-                message.app_id,
-                message.user_id,
-                message.pts,
-                message.update.clone(),
-            );
-        }
-        Ok(())
+    /// Borrows the same write storage selected by the host's Updates runtime.
+    fn account_pts_writer(&self) -> AccountPtsWriter<'_> {
+        AccountPtsWriter::new(&self.legacy_state, self.new_backend.as_ref())
     }
 
     /// 统一 PTS 写入入口（用于消息发送路径）。
@@ -643,63 +534,39 @@ impl UpdatesManager {
         );
         let _span_guard = span.enter();
         let (app_id, device_id) = normalize_scope_ids(app_id, device_id);
-        if let Some(backend) = &self.new_backend {
-            let key = UpdatePartitionKey::User { app_id, user_id };
-            let pts_count = pts_count_for_update(&update);
-            if pts_count > 0 {
-                let result = (|| {
-                    let allocated_pts = if pts > 0 {
-                        backend.pts_counter.advance_pts_to(key, pts)?;
-                        pts
-                    } else {
-                        backend.pts_counter.advance_pts(key, pts_count)?
-                    };
-                    let account_seq = if seq > 0 {
-                        seq
-                    } else {
-                        backend.account_seq_counter.next_account_seq(key)?
-                    };
-                    let message = match build_write_pts_event(
-                        app_id,
-                        user_id,
-                        device_id,
-                        allocated_pts,
-                        account_seq,
-                        update.clone(),
-                    ) {
-                        UpdatesEvent::WritePts(message) => message,
-                        _ => unreachable!("build_write_pts_event must return WritePts"),
-                    };
-                    backend
-                        .pts_message_store
-                        .append_pts_message(key, message.clone())?;
-                    self.publish_pts_push(&message)?;
-                    Ok(WritePtsResult {
-                        app_id,
-                        user_id,
-                        device_id,
-                        pts: allocated_pts,
-                        seq: account_seq,
-                    })
-                })();
-                span.record(
-                    "status",
-                    tracing::field::display(normalize_im_status(if result.is_ok() {
-                        "ok"
-                    } else {
-                        "error"
-                    })),
-                );
-                span.record(
-                    "push.type",
-                    tracing::field::display(normalize_push_type(PushType::PtsUpdate)),
-                );
-                span.record(
-                    "error.type",
-                    tracing::field::display(error_type_from_result(&result)),
-                );
-                return result;
-            }
+        let position = WritePtsResult {
+            app_id,
+            user_id,
+            device_id,
+            pts,
+            seq,
+        };
+        if let Some(persisted) = self.account_pts_writer().persist(position, &update) {
+            let result = persisted.and_then(|message| {
+                self.publish_pts_push(&message)?;
+                Ok(WritePtsResult {
+                    pts: message.pts,
+                    seq: message.seq,
+                    ..position
+                })
+            });
+            span.record(
+                "status",
+                tracing::field::display(normalize_im_status(if result.is_ok() {
+                    "ok"
+                } else {
+                    "error"
+                })),
+            );
+            span.record(
+                "push.type",
+                tracing::field::display(normalize_push_type(PushType::PtsUpdate)),
+            );
+            span.record(
+                "error.type",
+                tracing::field::display(error_type_from_result(&result)),
+            );
+            return result;
         }
         self.record_user_update_for_app_device(app_id, user_id, device_id, pts, seq, update);
         span.record(
@@ -1341,7 +1208,7 @@ impl UpdatesManager {
         );
         let event =
             build_write_channel_event(app_id, channel_id, device_id, pts, seq, update.clone());
-        let force_sync_visible = Self::requires_immediate_difference_visibility(&update);
+        let force_sync_visible = requires_immediate_difference_visibility(&update);
         if self.should_route_write_event_async() {
             if force_sync_visible {
                 if let Some(backend) = &self.new_backend {
@@ -2389,24 +2256,6 @@ impl UpdatesManager {
             "async_write_enabled=true but no instantiated event bus, fallback to sync write path"
         );
         false
-    }
-
-    fn requires_immediate_difference_visibility(update: &UkUpdate) -> bool {
-        matches!(
-            update.kind,
-            Some(uk_update::Kind::UpdateNewMessage(_))
-                | Some(uk_update::Kind::UpdateDeleteMessages(_))
-                | Some(uk_update::Kind::UpdateDeleteChannelMessages(_))
-                | Some(uk_update::Kind::UpdateUserTyping(_))
-                | Some(uk_update::Kind::UpdateChatUserTyping(_))
-                | Some(uk_update::Kind::UpdateChannelUserTyping(_))
-                | Some(uk_update::Kind::UpdateMessageReactions(_))
-                | Some(uk_update::Kind::UpdateDialogUnreadMark(_))
-                | Some(uk_update::Kind::UpdateDialogPinned(_))
-                | Some(uk_update::Kind::UpdatePinnedDialogs(_))
-                | Some(uk_update::Kind::UpdateFolderPeers(_))
-                | Some(uk_update::Kind::UpdatePtsChanged(_))
-        )
     }
 
     /// 判断是否使用新后端路径（Diesel 等非 Memory 后端）。
@@ -4509,7 +4358,7 @@ mod tests {
 
         for update in whitelist_cases {
             assert!(
-                UpdatesManager::requires_immediate_difference_visibility(&update),
+                requires_immediate_difference_visibility(&update),
                 "expected immediate visibility for {:?}",
                 update.kind
             );
@@ -4593,7 +4442,7 @@ mod tests {
 
         for update in non_whitelist_cases {
             assert!(
-                !UpdatesManager::requires_immediate_difference_visibility(&update),
+                !requires_immediate_difference_visibility(&update),
                 "expected async-safe visibility for {:?}",
                 update.kind
             );

@@ -1,5 +1,6 @@
 //! Updates 写入层基础逻辑。
 
+pub mod account;
 pub mod channel_writer;
 pub mod pts_writer;
 pub mod qts_writer;
@@ -57,6 +58,25 @@ pub fn delivery_class_for_update(update: &UkUpdate) -> UpdateDeliveryClass {
         | Some(uk_update::Kind::UpdateFolderPeers(_)) => UpdateDeliveryClass::AccountPts,
         _ => UpdateDeliveryClass::Unknown,
     }
+}
+
+/// Compatibility updates that must be readable before asynchronous event consumption.
+pub fn requires_immediate_difference_visibility(update: &UkUpdate) -> bool {
+    matches!(
+        update.kind,
+        Some(uk_update::Kind::UpdateNewMessage(_))
+            | Some(uk_update::Kind::UpdateDeleteMessages(_))
+            | Some(uk_update::Kind::UpdateDeleteChannelMessages(_))
+            | Some(uk_update::Kind::UpdateUserTyping(_))
+            | Some(uk_update::Kind::UpdateChatUserTyping(_))
+            | Some(uk_update::Kind::UpdateChannelUserTyping(_))
+            | Some(uk_update::Kind::UpdateMessageReactions(_))
+            | Some(uk_update::Kind::UpdateDialogUnreadMark(_))
+            | Some(uk_update::Kind::UpdateDialogPinned(_))
+            | Some(uk_update::Kind::UpdatePinnedDialogs(_))
+            | Some(uk_update::Kind::UpdateFolderPeers(_))
+            | Some(uk_update::Kind::UpdatePtsChanged(_))
+    )
 }
 
 /// 从 TL update 中提取 PTS 推进步长。
@@ -139,8 +159,22 @@ pub fn build_write_pts_event(
     seq: i64,
     update: UkUpdate,
 ) -> UpdatesEvent {
+    UpdatesEvent::WritePts(build_account_pts_message(
+        app_id, user_id, device_id, pts, seq, update,
+    ))
+}
+
+/// Builds the common repository and event representation of an account update.
+fn build_account_pts_message(
+    app_id: i64,
+    user_id: i64,
+    device_id: i64,
+    pts: i64,
+    seq: i64,
+    update: UkUpdate,
+) -> UpdateMessage {
     let pts_count = pts_count_for_update(&update);
-    UpdatesEvent::WritePts(UpdateMessage {
+    UpdateMessage {
         app_id,
         channel_id: None,
         user_id,
@@ -155,7 +189,7 @@ pub fn build_write_pts_event(
         delivery_seq: None,
         event_id: Some(build_pts_event_id(app_id, user_id, device_id, pts, seq)),
         update,
-    })
+    }
 }
 
 /// 构建频道维度 `WriteChannel` 事件。

@@ -76,6 +76,7 @@
   - 2026-11-30 首同步 `DeviceReady` 活动的消费载荷校验、欢迎消息键和钩子调度迁入 `mp-im/server`。平台适配器负责领取、租约和重试。共享运行测试 669 项及 PG17、Redis 和 Wire2 合同 40 项通过。 [回归记录](../../../docs/bugfix/BugFix-20261130-im-device-ready-shared.md)
   - 2026-11-30 内存账号状态和 PTS 队列在 `mp-im` 按应用与账号隔离。兼容宿主的分配、同步写入、事件消费和补差使用同一应用范围。 [回归记录](../../../docs/bugfix/BugFix-20261130-im-legacy-account-scope.md)
   - 2026-11-30 兼容状态、账号差量和频道差量读取编排迁至 `mp-im::updates::read`。共用仓储选择、设备 QTS 起点和消息覆盖步长。宿主提供应用解析、未读回调、监控及超长清理。 [接口与示例](../../../docs/detailed-design/services/mp-im.md#2a-模块树与-feature-门控)
+  - 2026-11-30 兼容账号 PTS 写入迁至 `mp-im::updates::write::account`。同步分配与仓储写入、兼容事件构造及异步补差可见性共用实现。宿主保留追踪、事件发布及保留清理。 [接口与示例](../../../docs/detailed-design/services/mp-im.md#2a-模块树与-feature-门控)
 - [x] 1.2 `mp-server` 增加 feature `im = ["dep:mp-im", "mp-im/server"]`，`main.rs` 只保留一处 `#[cfg(feature="im")]` 装配（`mp_im::start / stop`），feature 关闭时 `/v1/open/im` 与 `/oauth2/im:credentials` 走 fallback 返回 3800；验证 L0 用例 `should_return_3800_when_im_feature_disabled` 通过
   - 2026-11-29 默认构建实测整段 `/v1/open/im` 路径、通知发送和凭据入口返回 3800。启用 IM 后凭据入口仍校验认证。两种构建各通过 6 项严格回归，默认二进制的路由清单排除回退方法。独立 crate 的启动与关闭装配仍待 1.1。 [回归记录](../../../docs/bugfix/BugFix-20261129-open-im-disabled-fallback.md)
   - 2026-11-29 `mp-server/im` 已选择可选的 `mp-im/server`。默认与仅开启 Redis 的服务依赖树均排除 `mp-im` 和协议 crate。统一启停装配继续跟踪。

@@ -169,6 +169,10 @@ let snapshot = reader.get_state(
 );
 ```
 
+`mp_im::updates::write::account::AccountPtsWriter` 处理同一范围内的兼容账号写入。嵌入方传入已验证的应用、账号和设备，以及已分配的位置。仓储直写入口 `persist` 也可在位置为零时分配新 PTS 和账号 SEQ。成功后返回存储携带的完整更新，供调用方发布。内存和零步长更新使用兼容事件路径。
+
+例如启用异步消费的宿主先用 `AccountPtsWriter::prepare` 构造删除消息事件，再调用 `record(&message, true)`。仓储先让这一更新对补差可见，再登记事件 ID。后续发布仍用同一条事件，消费端按 ID 去重。兼容宿主继续负责指标、追踪和保留清理。
+
 `mp-im/postgres` 持有 PostgreSQL Updates 生产后端及旧适配器。推送失败记录通过应用绑定写入，重试 worker 在事务内使用 `ab_im_worker`。推送端点标识和失败状态在独立 crate 内定义，宿主沿用原有导入路径。
 
 `mp-im/scylla-backend` 提供 ScyllaDB Updates 适配器。宿主同时启用 `im` 和 `scylla-backend` 时转发此 feature。启动工厂沿用原有连接和 keyspace 配置。`ScyllaUpdatesBackend::connect` 持有独立驱动 runtime，调用方也可通过 `new` 注入已建立的驱动会话。
