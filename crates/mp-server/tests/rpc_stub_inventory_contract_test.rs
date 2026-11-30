@@ -864,7 +864,8 @@ fn generated_method_manifest_is_complete_and_matches_inventory() {
 fn manifest_is_compiled_into_the_gateway_build_input() {
     let build_script = read("build.rs");
     let descriptor_module = read("src/messaging/gateway/method_descriptor.rs");
-    let registry = read("src/messaging/gateway/method_registry.rs");
+    let bindings = read("src/messaging/gateway/method_registry.rs");
+    let registry = read("../mp-im/src/routing/rpc_registry.rs");
 
     assert!(
         build_script.contains("rpc_method_manifest.json"),
@@ -873,6 +874,10 @@ fn manifest_is_compiled_into_the_gateway_build_input() {
     assert!(
         descriptor_module.contains("METHOD_DESCRIPTORS"),
         "the build output must expose typed descriptors"
+    );
+    assert!(
+        bindings.contains("SharedMethodRegistry::new") && bindings.contains("METHOD_DESCRIPTORS"),
+        "the platform must supply its generated catalog to the shared registry"
     );
     for policy in [
         "manifest wire_name mismatch",
@@ -1317,7 +1322,7 @@ fn device_token_public_gate_passed() -> bool {
 
 #[test]
 fn registry_duplicate_owner_is_a_startup_failure() {
-    let registry = read("src/messaging/gateway/method_registry.rs");
+    let registry = read("../mp-im/src/routing/rpc_registry.rs");
     assert!(
         registry.contains("duplicate rpc handler registration:"),
         "registry must expose duplicate owner diagnostics"

@@ -71,6 +71,7 @@
   - 2026-11-30 两种网关的 P2P 证书事件轮询、回扫和去重迁入 `mp-im`。真实 PostgreSQL 逆序提交时，兼容网关补发迟交的较小 ID。兼容 Wire2 8 项、独立 Auth 与多网关证书吊销合同 1 项、共享库 766 项通过。 [回归记录](../../../docs/bugfix/BugFix-20261130-p2p-revocation-commit-order.md)
   - 2026-11-30 在线信封授权刷新及过期 Wire2 恢复快照清理迁入 `mp-im`，兼容和独立入口均采用共享任务。真实 Wire2 安静连接在一小时后刷新，同设备的离线授权保持原时间。501 条过期快照分批清理，有效快照保留。信封实库合同 16 项、共享库 766 项通过。 [回归记录](../../../docs/bugfix/BugFix-20261130-im-online-envelope-maintenance.md)
   - 2026-11-30 P2P 通话状态过期清理迁入 `mp-im` 的共享 PostgreSQL 批处理。两种网关按宿主执行，每批最多 1,000 条并跳过已有行锁。平台 worker 复用查询并保留原租约。PG17 实库合同 10 项与通话处理器 22 项通过。 [回归记录](../../../docs/bugfix/BugFix-20261130-p2p-call-expiry-batches.md)
+  - 2026-11-30 IM RPC 注册、准入和审计迁入 `mp-im/routing`。平台注入生成目录、频控和指标。兼容网关 18 项、嵌套查询 20 项、异步转发 1 项、Redis 频控 2 项、RPC 目录合同 17 项和共享库 768 项通过。本地双宿主互发两条、重连补齐五条。 [接口与装配示例](../../../docs/detailed-design/services/mp-im.md#2a-模块树与-feature-门控)
 - [x] 1.2 `mp-server` 增加 feature `im = ["dep:mp-im", "mp-im/server"]`，`main.rs` 只保留一处 `#[cfg(feature="im")]` 装配（`mp_im::start / stop`），feature 关闭时 `/v1/open/im` 与 `/oauth2/im:credentials` 走 fallback 返回 3800；验证 L0 用例 `should_return_3800_when_im_feature_disabled` 通过
   - 2026-11-29 默认构建实测整段 `/v1/open/im` 路径、通知发送和凭据入口返回 3800。启用 IM 后凭据入口仍校验认证。两种构建各通过 6 项严格回归，默认二进制的路由清单排除回退方法。独立 crate 的启动与关闭装配仍待 1.1。 [回归记录](../../../docs/bugfix/BugFix-20261129-open-im-disabled-fallback.md)
   - 2026-11-29 `mp-server/im` 已选择可选的 `mp-im/server`。默认与仅开启 Redis 的服务依赖树均排除 `mp-im` 和协议 crate。统一启停装配继续跟踪。

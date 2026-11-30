@@ -17,14 +17,7 @@ use std::time::SystemTime;
 use log::warn;
 use parking_lot::Mutex;
 
-/// 频控判定结果
-#[derive(Debug, Clone)]
-pub enum RateLimitResult {
-    /// 放行
-    Allowed,
-    /// 限流，剩余冷却时间
-    Limited { retry_after: Duration },
-}
+pub use mp_im::routing::rpc_registry::RateLimitResult;
 
 /// 频控配置
 #[derive(Debug, Clone)]
@@ -237,6 +230,13 @@ impl RateLimiter {
     /// 当前活跃窗口数（监控用）
     pub fn active_window_count(&self) -> usize {
         self.windows.lock().len()
+    }
+}
+
+impl mp_im::routing::rpc_registry::RpcRateLimiter for RateLimiter {
+    /// Uses the platform's configured in-memory or Redis sliding window.
+    fn check(&self, user_id: i64, method_id: i32) -> RateLimitResult {
+        RateLimiter::check(self, user_id, method_id)
     }
 }
 

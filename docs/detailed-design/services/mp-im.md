@@ -26,7 +26,7 @@
 mp-im/                      # crate 整体 optional：mp-server/im 通过 mp-im/websocket 启用 server
   src/lib.rs                pub fn configure(cfg: &mut ServiceConfig, state: &ImServices)；pub async fn start(...)/stop()
   src/protocol/             [已搬: Wire2 会话装配、Noise 入站、平台鉴权、跨节点恢复、WebSocket 路由与设备生命周期、RPC 分发]
-  src/routing/              [已搬: 消息模型、消息路由、排序去重、离线队列、更新状态和 RPC 租户范围]
+  src/routing/              [已搬: 消息模型、消息路由、排序去重、离线队列、更新状态、RPC 注册与准入]
   src/cluster/              [已搬: 节点注册、心跳、分片路由、故障转移]
   src/updates/              [已搬: 类型与契约、计算、计数缓存、内存、Redis、PostgreSQL、ScyllaDB、Basu、写入]
   src/handlers/             [搬: messaging/{auth_handlers.rs, account_handlers.rs, chat_handlers.rs, message_ops_handlers*, updates_handlers.rs, device_token_handlers.rs}]
@@ -48,6 +48,8 @@ mp-im/                      # crate 整体 optional：mp-server/im 通过 mp-im/
 #[cfg(feature = "im")] { if roles.has(Role::Im) { state.im = Some(mp_im::start(&cfg, &state).await?); } }
 #[cfg(not(feature = "im"))] cfg.default_service_for("/v1/open/im", im_disabled_handler); // 统一 3800
 ```
+
+`mp_im::routing::rpc_registry::MethodRegistry::new` 接收频控实现、审计接收端和宿主方法清单。宿主调用 `register_catalogued` 声明清单中的方法归属，再用 `validate_manifest_factory_coverage` 校验注册完整性。同步与异步分发使用相同的认证和频控规则。平台包装器接入生成的方法清单及 `SystemMetrics`。 [兼容网关装配示例](../../../crates/mp-server/src/messaging/gateway/method_registry.rs)
 
 P0 搬迁第一刀：原 `crates/backend` 中 IM 代码只加 `#[cfg(feature = "im")]`，不删除（架构 §R），P7 前再移动到 `mp-im` crate。
 
