@@ -84,6 +84,8 @@ let online = presence.online_devices(&cluster.registry, app_id, user_id).await?;
 
 `mp_im::stop` 先等待宿主停止服务，再注销当前节点。停止服务返回错误时仍执行注销。集群注册与注销使用阻塞执行池，并发或重复停止只会注销一次。宿主继续掌握 HTTP 接受连接、后台任务和套接字清理的顺序。独立入口在 HTTP 结束后停止后台任务并收尾套接字。兼容入口先停止协议服务和集群，再让 HTTP 工作者退出并等待断连快照。 [独立入口示例](../../../crates/mp-im/src/bin/mp-im-gateway.rs) [平台入口示例](../../../crates/mp-server/src/im_bootstrap/runtime.rs)
 
+`mp_im::PeriodicTask::spawn` 接收周期和异步批次回调。每次执行等上一批结束后才开始。拥有者先用 `request_stop` 停止取新批次，再用 `shutdown` 等待当前批次。在兼容入口中，连接监控与 Updates 消费随每轮协议启停创建和回收。退出时先等 Updates 批次完成，再关闭 Redis 投递。 [平台装配示例](../../../crates/mp-server/src/messaging/protocol_server.rs)
+
 ```sh
 cargo build --locked --release -p mp-im --features gateway-bin --bin mp-im-gateway
 docker build -f deploy/staging/im/Dockerfile -t mp-im-gateway:local .

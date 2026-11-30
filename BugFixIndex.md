@@ -432,3 +432,4 @@
 | 2026-11-30 | BF-20261130-40 | QTS 已确认但清理任务在重试中遗漏 | IM Updates / QTS 清理 | 仅在水位前进时入队，RPC 忽略存储错误 | 同水位重试补齐任务，已清理位置无需重排 | [详情](docs/bugfix/BugFix-20261130-im-qts-cleanup-retry.md) |
 | 2026-11-30 | BF-20261130-41 | 设备 SEQ 缺少明确目标时会广播 | IM WebSocket / Redis / 外推 | 设备事件沿用普通广播规则 | 拒绝空目标、广播值及队列设备冲突，仅向合法设备投递 | [详情](docs/bugfix/BugFix-20261130-im-device-seq-push-target.md) |
 | 2026-11-30 | BF-20261130-42 | Redis 同伴停机遗留本机投递 | IM Redis 转发 / 生命周期 | 取消订阅无法停止已启动的同步发送 | 停止 Redis 收发并等待已开始投递，再清理连接 | [详情](docs/bugfix/BugFix-20261130-im-redis-peer-shutdown.md) |
+| 2026-11-30 | BF-20261130-43 | 协议服务停机后旧轮询任务仍可运行 | IM Updates / 生命周期 | 周期任务丢弃句柄，共用可重置的运行标记 | 启停串行，每轮任务先停止轮询再等待当前批次 | [详情](docs/bugfix/BugFix-20261130-im-periodic-worker-shutdown.md) |

@@ -15,6 +15,7 @@
 use actix_web::web;
 use im_protocol::server::rpc::RpcHandler;
 use mp_im::protocol::websocket::SocketCleanup;
+use mp_im::PeriodicTask;
 
 #[cfg(feature = "diesel-backend")]
 use crate::db::DbPool;
@@ -478,8 +479,6 @@ pub struct ProtocolServer {
     redis_cluster_push: parking_lot::RwLock<Option<redis_cluster::RedisPushConfig>>,
     #[cfg(feature = "redis-cache")]
     redis_push_tasks: parking_lot::Mutex<Option<Arc<redis_cluster::RedisPushTasks>>>,
-    #[cfg(feature = "redis-cache")]
-    shutdown_gate: tokio::sync::Mutex<()>,
     p2p_call_relay: Arc<p2p_runtime::GatewayCallRelay>,
 
     /// Shared protocol storage (used by gateway handlers that require durable key-value state)
@@ -582,8 +581,11 @@ pub struct ProtocolServer {
     #[cfg(test)]
     external_push_runtime_parts_for_test: Arc<parking_lot::Mutex<Option<ExternalPushRuntimeParts>>>,
 
+    /// Serializes startup and shutdown and owns this cycle's periodic workers.
+    periodic_tasks: tokio::sync::Mutex<Vec<PeriodicTask>>,
+
     /// Server state tracking
-    is_running: Arc<RwLock<bool>>,
+    is_running: RwLock<bool>,
 
     /// Shutdown signal sender
     shutdown_tx: Option<tokio::sync::broadcast::Sender<()>>,
@@ -746,8 +748,6 @@ impl ProtocolServer {
             redis_cluster_push: parking_lot::RwLock::new(None),
             #[cfg(feature = "redis-cache")]
             redis_push_tasks: parking_lot::Mutex::new(None),
-            #[cfg(feature = "redis-cache")]
-            shutdown_gate: tokio::sync::Mutex::new(()),
             gateway_registry: None,
             default_handlers_registered: false,
             system_metrics: Arc::new(parking_lot::RwLock::new(None)),
@@ -764,7 +764,8 @@ impl ProtocolServer {
             updates_cleanup_shutdown: Arc::new(parking_lot::Mutex::new(None)),
             #[cfg(test)]
             external_push_runtime_parts_for_test: Arc::new(parking_lot::Mutex::new(None)),
-            is_running: Arc::new(RwLock::new(false)),
+            periodic_tasks: tokio::sync::Mutex::new(Vec::new()),
+            is_running: RwLock::new(false),
             shutdown_tx: Some(shutdown_tx),
         })
     }
@@ -1597,84 +1598,49 @@ impl ProtocolServer {
     /// Integrated service owns `ProtocolServer` behind `Arc`, so startup must use
     /// the server's internal locks instead of requiring `&mut self`.
     pub async fn start_shared(&self) -> ProtocolResult<()> {
+        let mut periodic_tasks = self.periodic_tasks.lock().await;
         info!(
             "Starting ProtocolServer on {}:{}",
             self.config.bind_address, self.config.port
         );
 
-        // Check if already running
-        {
-            let running = self.is_running.read().await;
-            if *running {
-                return Err(ProtocolError::InternalError(
-                    "Server is already running".to_string(),
-                ));
-            }
+        let mut running = self.is_running.write().await;
+        if *running {
+            return Err(ProtocolError::InternalError(
+                "Server is already running".to_string(),
+            ));
         }
-
-        // Mark as running
-        {
-            let mut running = self.is_running.write().await;
-            *running = true;
-        }
-
-        // Start background tasks
-        self.start_background_tasks().await?;
+        self.start_background_tasks(&mut periodic_tasks);
+        *running = true;
 
         info!("ProtocolServer started successfully");
         Ok(())
     }
 
-    /// Starts background tasks for the protocol server
-    ///
-    /// This includes:
-    /// - Connection listener task
-    /// - Heartbeat monitoring task
-    /// - Cleanup tasks for expired sessions
-    async fn start_background_tasks(&self) -> ProtocolResult<()> {
+    /// Starts host adapters for the current protocol lifecycle.
+    fn start_background_tasks(&self, periodic_tasks: &mut Vec<PeriodicTask>) {
         debug!("Starting background tasks");
 
-        // Clone necessary data for background tasks
-        let is_running = Arc::clone(&self.is_running);
-        let message_server = Arc::clone(&self.message_server);
-        let config = self.config.clone();
         let external_push_runtime_parts = self.build_external_push_runtime_parts();
 
-        // Start connection monitoring task
-        let _monitoring_task = tokio::spawn(async move {
-            let mut interval = tokio::time::interval(Duration::from_secs(30));
-
-            loop {
-                interval.tick().await;
-
-                // Check if server is still running
-                {
-                    let running = is_running.read().await;
-                    if !*running {
-                        break;
-                    }
-                }
-
-                // Log server statistics
-                {
-                    let server = message_server.read().await;
-                    let device_count = server.online_device_count();
-                    let user_count = server.online_user_count();
-
-                    if config.debug_logging {
+        if self.config.debug_logging {
+            let message_server = Arc::clone(&self.message_server);
+            periodic_tasks.push(PeriodicTask::spawn(
+                "connection-monitor",
+                Duration::from_secs(30),
+                move || {
+                    let message_server = Arc::clone(&message_server);
+                    async move {
+                        let server = message_server.read().await;
                         debug!(
                             "Server stats: {} devices, {} users online",
-                            device_count, user_count
+                            server.online_device_count(),
+                            server.online_user_count(),
                         );
                     }
-                }
-            }
-
-            debug!("Connection monitoring task stopped");
-        });
-
-        // Store task handle for cleanup (in a real implementation)
-        // self.background_tasks.push(monitoring_task);
+                },
+            ));
+        }
 
         let bridge = self.start_push_delivery();
         // Start event bus consumer task
@@ -1697,40 +1663,30 @@ impl ProtocolServer {
                 consumer = consumer.with_metrics(Arc::clone(metrics));
             }
 
-            let is_running_consumer = Arc::clone(&self.is_running);
             let updates_config = self.updates_manager.config();
-            let consumer = consumer.with_total_shards(updates_config.cluster_total_shards);
+            let consumer =
+                Arc::new(consumer.with_total_shards(updates_config.cluster_total_shards));
             let batch_size = updates_config.consumer_batch_size;
             let poll_interval = Duration::from_millis(updates_config.consumer_poll_interval_ms);
-            let _consumer_task = tokio::spawn(async move {
-                let mut interval = tokio::time::interval(poll_interval);
-
-                loop {
-                    interval.tick().await;
-
-                    {
-                        let running = is_running_consumer.read().await;
-                        if !*running {
-                            break;
+            periodic_tasks.push(PeriodicTask::spawn(
+                "updates-consumer",
+                poll_interval,
+                move || {
+                    let consumer = Arc::clone(&consumer);
+                    let system_metrics = system_metrics.clone();
+                    async move {
+                        let processed = consumer.consume_once_async(batch_size).await;
+                        if processed > 0 {
+                            debug!("Event bus consumer processed {} events", processed);
+                        }
+                        if let Some(metrics) = system_metrics {
+                            metrics.set_updates_event_bus_dead_letter_queue_size(
+                                consumer.dead_letter_count(),
+                            );
                         }
                     }
-
-                    let processed = consumer.consume_once_async(batch_size).await;
-                    if processed > 0 {
-                        debug!("Event bus consumer processed {} events", processed);
-                    }
-
-                    if let Some(metrics) = &system_metrics {
-                        metrics.set_updates_event_bus_dead_letter_queue_size(
-                            consumer.dead_letter_count(),
-                        );
-                    }
-                }
-
-                debug!("Event bus consumer task stopped");
-            });
-
-            debug!("Event bus consumer task started");
+                },
+            ));
         } else {
             debug!("No event bus available, skipping event bus consumer task");
         }
@@ -1751,7 +1707,6 @@ impl ProtocolServer {
         self.start_platform_revocations();
 
         debug!("Background tasks started");
-        Ok(())
     }
 
     /// Installs a local bridge and optional Redis peer forwarding for this start cycle.
@@ -2123,8 +2078,7 @@ impl ProtocolServer {
     ///
     /// 发送关闭信号、标记 is_running=false 并清理安全内存。
     pub async fn request_shutdown(&self) -> ProtocolResult<()> {
-        #[cfg(feature = "redis-cache")]
-        let _shutdown = self.shutdown_gate.lock().await;
+        let mut periodic_tasks = self.periodic_tasks.lock().await;
         info!("Stopping ProtocolServer gracefully");
 
         // Check if running
@@ -2139,6 +2093,9 @@ impl ProtocolServer {
         // Send shutdown signal
         if let Some(ref tx) = self.shutdown_tx {
             let _ = tx.send(());
+        }
+        for task in &mut *periodic_tasks {
+            task.request_stop();
         }
         *self.auth_session_outbox_worker_started.lock() = false;
         *self.authorization_policy_event_outbox_worker_started.lock() = false;
@@ -2160,6 +2117,11 @@ impl ProtocolServer {
         if let Some(shutdown) = self.updates_cleanup_shutdown.lock().take() {
             let _ = shutdown.send(());
         }
+        // Finish the batch while its push bridge and connection registry are still active.
+        for task in &mut *periodic_tasks {
+            task.shutdown().await;
+        }
+        periodic_tasks.clear();
         #[cfg(feature = "redis-cache")]
         {
             self.p2p_call_relay.set_cluster(None);

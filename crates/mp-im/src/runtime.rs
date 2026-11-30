@@ -4,9 +4,115 @@ use std::{
     future::Future,
     io,
     sync::{Arc, Once},
+    time::Duration,
 };
 
+use tokio::{sync::oneshot, task::JoinHandle};
+
 use crate::cluster::ClusterRuntime;
+
+/// Owns a periodic gateway task for one start cycle.
+pub struct PeriodicTask {
+    name: &'static str,
+    stop: Option<oneshot::Sender<()>>,
+    worker: Option<JoinHandle<()>>,
+}
+
+impl PeriodicTask {
+    /// Starts a task that awaits each tick before taking more work.
+    pub fn spawn<F: Future<Output = ()> + Send>(
+        name: &'static str,
+        interval: Duration,
+        mut tick: impl FnMut() -> F + Send + 'static,
+    ) -> Self {
+        let (stop, mut stopped) = oneshot::channel();
+        let worker = tokio::spawn(async move {
+            let mut interval = tokio::time::interval(interval);
+            tracing::debug!(task = name, "Periodic IM worker started");
+            loop {
+                tokio::select! {
+                    biased;
+                    _ = &mut stopped => break,
+                    _ = interval.tick() => tick().await,
+                }
+            }
+            tracing::debug!(task = name, "Periodic IM worker stopped");
+        });
+        Self {
+            name,
+            stop: Some(stop),
+            worker: Some(worker),
+        }
+    }
+
+    /// Signals the worker to stop taking ticks.
+    pub fn request_stop(&mut self) {
+        drop(self.stop.take());
+    }
+
+    /// Stops the worker and waits for the current tick to finish.
+    pub async fn shutdown(&mut self) {
+        self.request_stop();
+        if let Some(worker) = &mut self.worker {
+            if let Err(error) = worker.await {
+                tracing::warn!(task = self.name, %error, "Periodic IM worker exited unexpectedly");
+            }
+            self.worker = None;
+        }
+    }
+}
+
+#[cfg(test)]
+mod periodic_task_tests {
+    use std::{
+        future::ready,
+        sync::{
+            atomic::{AtomicUsize, Ordering},
+            Arc,
+        },
+        time::Duration,
+    };
+
+    use tokio::sync::Notify;
+
+    use super::PeriodicTask;
+
+    /// A cancelled stop waiter leaves the worker available to drain on retry.
+    #[tokio::test(start_paused = true)]
+    async fn should_stop_after_in_flight_tick_even_when_waiter_is_cancelled() {
+        let started = Arc::new(Notify::new());
+        let release = Arc::new(Notify::new());
+        let ticks = Arc::new(AtomicUsize::new(0));
+        let mut task = PeriodicTask::spawn("updates", Duration::from_secs(1), {
+            let (started, release, ticks) = (started.clone(), release.clone(), ticks.clone());
+            move || {
+                let (started, release, ticks) = (started.clone(), release.clone(), ticks.clone());
+                async move {
+                    ticks.fetch_add(1, Ordering::Relaxed);
+                    started.notify_one();
+                    release.notified().await;
+                }
+            }
+        });
+        tokio::time::timeout(Duration::from_secs(1), started.notified())
+            .await
+            .expect("initial poll starts without waiting a full interval");
+
+        for _ in 0..2 {
+            tokio::select! {
+                biased;
+                () = task.shutdown() => panic!("shutdown returned before the batch completed"),
+                () = ready(()) => {}
+            }
+        }
+        tokio::time::advance(Duration::from_secs(3)).await;
+        release.notify_one();
+        tokio::time::timeout(Duration::from_secs(1), task.shutdown())
+            .await
+            .expect("shutdown finishes when the active batch is released");
+        assert_eq!(ticks.load(Ordering::Relaxed), 1, "no further batch starts");
+    }
+}
 
 /// The cluster registration owned by a running IM gateway.
 pub struct Runtime {

@@ -15,7 +15,7 @@ pub mod routing;
 #[cfg(feature = "server")]
 mod runtime;
 #[cfg(feature = "server")]
-pub use runtime::{start, stop, Runtime};
+pub use runtime::{start, stop, PeriodicTask, Runtime};
 #[cfg(feature = "postgres")]
 pub mod tenancy;
 #[cfg(feature = "server")]
