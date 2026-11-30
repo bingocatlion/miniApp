@@ -1,5 +1,7 @@
 //! Shared adapters for Updates storage contracts.
 
+#[cfg(feature = "postgres")]
+mod cleanup_pg;
 pub mod counter_cache;
 #[cfg(feature = "postgres")]
 pub mod diesel_pg_backend;

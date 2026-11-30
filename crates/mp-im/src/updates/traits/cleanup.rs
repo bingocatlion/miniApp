@@ -19,6 +19,16 @@ pub trait CleanupTaskStore: Send + Sync {
         limit: usize,
     ) -> Result<Vec<CleanupTask>, UpdatesStorageError>;
 
+    /// Starts the pending attempt if its task, shard and retry generation still match.
+    fn claim_pending(&self, task: &CleanupTask) -> Result<bool, UpdatesStorageError>;
+
+    /// Requeues the matching failed attempt and increments its retry count up to the limit.
+    fn requeue_failed(
+        &self,
+        task: &CleanupTask,
+        max_retries: i32,
+    ) -> Result<bool, UpdatesStorageError>;
+
     /// 更新任务状态，可选附带错误信息。
     fn update_status(
         &self,

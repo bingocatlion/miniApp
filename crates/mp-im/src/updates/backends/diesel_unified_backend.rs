@@ -1043,15 +1043,11 @@ impl DieselUpdatesBackend {
 
     fn save_task_internal(&self, task: CleanupTask) -> Result<(), UpdatesStorageError> {
         let pk = task.partition.to_db_key();
-        let _now = unix_ts();
 
         let sql = "INSERT INTO cleanup_tasks \
             (id, partition_key, task_type, status, shard_id, parameters, retry_count, created_at, scheduled_at, started_at, completed_at, error_message) \
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) \
-            ON CONFLICT (id) DO UPDATE SET \
-            partition_key = excluded.partition_key, task_type = excluded.task_type, \
-            status = excluded.status, shard_id = excluded.shard_id, \
-            parameters = excluded.parameters";
+            ON CONFLICT (id) DO NOTHING";
 
         self.with_conn("save_task", |conn| {
             sql_query(sql)
@@ -1941,6 +1937,20 @@ impl CleanupTaskStore for DieselUpdatesBackend {
         limit: usize,
     ) -> Result<Vec<CleanupTask>, UpdatesStorageError> {
         self.pending_tasks_internal(shard_id, limit)
+    }
+    fn claim_pending(&self, task: &CleanupTask) -> Result<bool, UpdatesStorageError> {
+        self.with_conn("claim_pending", |conn| {
+            super::cleanup_pg::claim_pending(conn, task, unix_ts())
+        })
+    }
+    fn requeue_failed(
+        &self,
+        task: &CleanupTask,
+        max_retries: i32,
+    ) -> Result<bool, UpdatesStorageError> {
+        self.with_conn("requeue_failed", |conn| {
+            super::cleanup_pg::requeue_failed(conn, task, max_retries)
+        })
     }
     fn update_status(
         &self,

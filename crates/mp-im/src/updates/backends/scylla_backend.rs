@@ -2303,6 +2303,35 @@ impl CleanupTaskStore for ScyllaUpdatesBackend {
         self.pending_cleanup_tasks_internal(shard_id, limit)
     }
 
+    fn claim_pending(&self, task: &CleanupTask) -> Result<bool, UpdatesStorageError> {
+        // The legacy schema moves rows across status partitions. Recheck the
+        // snapshot before the existing move while the atomic format is pending.
+        let Some(current) = self.get_cleanup_by_id_internal(&task.id)? else {
+            return Ok(false);
+        };
+        if !current.matches_attempt(task, TaskStatus::Pending) {
+            return Ok(false);
+        }
+        self.update_cleanup_status_internal(&task.id, TaskStatus::Running, None)?;
+        Ok(true)
+    }
+
+    fn requeue_failed(
+        &self,
+        task: &CleanupTask,
+        max_retries: i32,
+    ) -> Result<bool, UpdatesStorageError> {
+        let Some(mut current) = self.get_cleanup_by_id_internal(&task.id)? else {
+            return Ok(false);
+        };
+        if !current.matches_attempt(task, TaskStatus::Failed) || !current.prepare_retry(max_retries)
+        {
+            return Ok(false);
+        }
+        self.save_cleanup_task_internal(current)?;
+        Ok(true)
+    }
+
     fn update_status(
         &self,
         task_id: &str,

@@ -548,6 +548,30 @@ pub struct CleanupTask {
     pub error_message: Option<String>,
 }
 
+impl CleanupTask {
+    /// Compares the persisted identity and state that authorize a transition.
+    pub(crate) fn matches_attempt(&self, snapshot: &Self, status: TaskStatus) -> bool {
+        self.id == snapshot.id
+            && self.created_at == snapshot.created_at
+            && self.shard_id == snapshot.shard_id
+            && self.retry_count == snapshot.retry_count
+            && self.status == status
+    }
+
+    /// Prepares the next attempt after matching the persisted failed state.
+    pub(crate) fn prepare_retry(&mut self, max_retries: i32) -> bool {
+        if self.retry_count >= max_retries {
+            return false;
+        }
+        self.status = TaskStatus::Pending;
+        self.retry_count += 1;
+        self.started_at = None;
+        self.completed_at = None;
+        self.error_message = None;
+        true
+    }
+}
+
 /// Updates 存储层统一错误类型。
 #[derive(Debug, Clone)]
 pub enum UpdatesStorageError {

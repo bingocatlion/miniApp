@@ -17,6 +17,7 @@ use im_protocol::protocol::{
 };
 use mp_server::messaging::update_state::UpdateStateManager;
 use mp_server::repository::DevicePushProvider;
+use mp_server::updates::backends::diesel_pg_backend::DieselPgUpdatesBackend;
 use mp_server::updates::backends::diesel_unified_backend::{
     DieselCountersFacade, DieselUpdatesBackend,
 };
@@ -32,6 +33,7 @@ use mp_server::updates::push::{
     ExternalPushRetryWorkerConfig, ExternalPushTokenResolver, InMemoryExternalPushTokenResolver,
     PushPayload, PushResult,
 };
+use mp_server::updates::traits::cleanup::CleanupTaskStore;
 use mp_server::updates::traits::counters::{PtsCounter, QtsCounter};
 use mp_server::updates::traits::delivery_msg_id_map::{
     DeliveryMsgIdMapStore, DeliveryMsgIdMapping,
@@ -44,7 +46,8 @@ use mp_server::updates::traits::message_stores::{
 use mp_server::updates::traits::push_progress::DevicePushProgress;
 use mp_server::updates::traits::seq_queue::SeqQueueStore;
 use mp_server::updates::types::{
-    PushNotification, PushType, UpdateMessage, UpdatePartitionKey, UpdatesEvent,
+    CleanupTask, CleanupTaskType, PushNotification, PushType, TaskStatus, UpdateMessage,
+    UpdatePartitionKey, UpdatesEvent,
 };
 
 /// Protocol apps the cases below write under; IM rows need a tenant-bound app (S4-C02).
@@ -75,6 +78,98 @@ fn updates_postgres_url() -> Option<String> {
             None
         }
     }
+}
+
+/// Verifies ownership and the retry budget with two PostgreSQL connections to the same task.
+#[test]
+fn postgres_cleanup_owns_one_attempt_and_preserves_state_on_duplicate_enqueue() {
+    let url = fresh_updates_postgres_url("updates_cleanup_attempts");
+    let primary = open_postgres_backend(&url);
+    let secondary = DieselPgUpdatesBackend::from_url(&url).expect("open second adapter");
+    let task = CleanupTask {
+        id: "cleanup-attempt-contract".into(),
+        partition: UpdatePartitionKey::Device {
+            app_id: TEST_APPS[0],
+            user_id: 13,
+            device_id: 17,
+        },
+        task_type: CleanupTaskType::QtsDeviceLogout,
+        status: TaskStatus::Pending,
+        shard_id: 3,
+        parameters: "{}".into(),
+        retry_count: 0,
+        created_at: 1_700_000_000,
+        scheduled_at: 0,
+        started_at: None,
+        completed_at: None,
+        error_message: None,
+    };
+    primary.save_task(task.clone()).unwrap();
+    let left = primary
+        .pending_tasks(task.shard_id, 1)
+        .unwrap()
+        .pop()
+        .unwrap();
+    let right = secondary
+        .pending_tasks(task.shard_id, 1)
+        .unwrap()
+        .pop()
+        .unwrap();
+    let start = std::sync::Barrier::new(2);
+    let (claimed_left, claimed_right) = std::thread::scope(|threads| {
+        let first = threads.spawn(|| {
+            start.wait();
+            primary.claim_pending(&left).unwrap()
+        });
+        let second = threads.spawn(|| {
+            start.wait();
+            secondary.claim_pending(&right).unwrap()
+        });
+        (first.join().unwrap(), second.join().unwrap())
+    });
+    assert_ne!(claimed_left, claimed_right);
+
+    secondary.save_task(task.clone()).unwrap();
+    let running = primary.get_by_id(&task.id).unwrap().unwrap();
+    assert_eq!(running.status, TaskStatus::Running);
+    assert!(running.started_at.is_some());
+    assert!(!primary.claim_pending(&task).unwrap());
+
+    primary
+        .update_status(&task.id, TaskStatus::Failed, Some("fixture failure".into()))
+        .unwrap();
+    let failed = secondary
+        .get_failed_tasks(task.shard_id, 1)
+        .unwrap()
+        .pop()
+        .unwrap();
+    assert!(secondary.requeue_failed(&failed, 1).unwrap());
+    assert!(!primary.requeue_failed(&failed, 1).unwrap());
+    assert!(!primary.claim_pending(&task).unwrap());
+    let retry = primary
+        .pending_tasks(task.shard_id, 1)
+        .unwrap()
+        .pop()
+        .unwrap();
+    assert_eq!(retry.retry_count, 1);
+    assert_eq!(retry.started_at, None);
+    assert_eq!(retry.completed_at, None);
+    assert_eq!(retry.error_message, None);
+    assert!(secondary.claim_pending(&retry).unwrap());
+    secondary
+        .update_status(&task.id, TaskStatus::Failed, Some("second failure".into()))
+        .unwrap();
+    let exhausted = primary
+        .get_failed_tasks(task.shard_id, 1)
+        .unwrap()
+        .pop()
+        .unwrap();
+    assert!(!primary.requeue_failed(&exhausted, 1).unwrap());
+    primary.save_task(task.clone()).unwrap();
+    let stored = secondary.get_by_id(&task.id).unwrap().unwrap();
+    assert_eq!(stored.status, TaskStatus::Failed);
+    assert_eq!(stored.retry_count, 1);
+    assert_eq!(stored.error_message.as_deref(), Some("second failure"));
 }
 
 fn unique_suffix(test_name: &str) -> String {

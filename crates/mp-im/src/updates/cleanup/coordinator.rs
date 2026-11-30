@@ -224,13 +224,13 @@ impl CleanupCoordinator {
             {
                 Ok(tasks) => {
                     for task in tasks {
-                        // Persist the running state before invoking the cleanup target.
-                        if let Err(error) =
-                            self.task_store
-                                .update_status(&task.id, TaskStatus::Running, None)
-                        {
-                            warn!(task_id = %task.id, %error, "could not start cleanup task");
-                            continue;
+                        match self.task_store.claim_pending(&task) {
+                            Ok(true) => {}
+                            Ok(false) => continue,
+                            Err(error) => {
+                                warn!(task_id = %task.id, %error, "could not start cleanup task");
+                                continue;
+                            }
                         }
 
                         match self.executor.execute(&task) {
@@ -275,15 +275,17 @@ impl CleanupCoordinator {
                 Ok(tasks) => {
                     for task in tasks {
                         if task.retry_count < self.config.max_retries {
-                            // 重入队列
-                            let mut retried = task.clone();
-                            retried.status = TaskStatus::Pending;
-                            retried.retry_count += 1;
-                            retried.error_message = None;
-                            if let Err(e) = self.task_store.save_task(retried) {
-                                error!("failed to requeue task {}: {}", task.id, e);
-                            } else {
-                                self.stats.tasks_retried.fetch_add(1, Ordering::Relaxed);
+                            match self
+                                .task_store
+                                .requeue_failed(&task, self.config.max_retries)
+                            {
+                                Ok(true) => {
+                                    self.stats.tasks_retried.fetch_add(1, Ordering::Relaxed);
+                                }
+                                Ok(false) => {}
+                                Err(error) => {
+                                    error!(task_id = %task.id, %error, "could not requeue cleanup task")
+                                }
                             }
                         }
                     }
@@ -322,10 +324,11 @@ impl CleanupCoordinator {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::updates::backends::memory::MemoryCleanupTaskStore;
     use crate::updates::types::{
         CleanupTask, CleanupTaskType, TaskStatus, UpdatePartitionKey, UpdatesStorageError,
     };
-    use std::sync::Mutex;
+    use std::sync::{Barrier, Mutex};
 
     // ── Mock CleanupTaskStore ──
 
@@ -333,6 +336,7 @@ mod tests {
     struct MockTaskStore {
         tasks: Mutex<Vec<CleanupTask>>,
         fail_start_once: Mutex<HashSet<String>>,
+        pending_barrier: Option<Barrier>,
     }
 
     impl CleanupTaskStore for MockTaskStore {
@@ -345,26 +349,55 @@ mod tests {
             shard_id: i32,
             limit: usize,
         ) -> Result<Vec<CleanupTask>, UpdatesStorageError> {
-            let guard = self.tasks.lock().unwrap();
-            Ok(guard
+            let tasks = self
+                .tasks
+                .lock()
+                .unwrap()
                 .iter()
                 .filter(|t| t.shard_id == shard_id && t.status == TaskStatus::Pending)
                 .take(limit)
                 .cloned()
-                .collect())
+                .collect();
+            if let Some(barrier) = &self.pending_barrier {
+                barrier.wait();
+            }
+            Ok(tasks)
         }
+        fn claim_pending(&self, task: &CleanupTask) -> Result<bool, UpdatesStorageError> {
+            if self.fail_start_once.lock().unwrap().remove(&task.id) {
+                return Err(UpdatesStorageError::Unavailable(
+                    "cannot persist Running".into(),
+                ));
+            }
+            let mut tasks = self.tasks.lock().unwrap();
+            let Some(current) = tasks
+                .iter_mut()
+                .find(|current| current.matches_attempt(task, TaskStatus::Pending))
+            else {
+                return Ok(false);
+            };
+            current.status = TaskStatus::Running;
+            Ok(true)
+        }
+
+        fn requeue_failed(
+            &self,
+            task: &CleanupTask,
+            max_retries: i32,
+        ) -> Result<bool, UpdatesStorageError> {
+            let mut tasks = self.tasks.lock().unwrap();
+            Ok(tasks
+                .iter_mut()
+                .find(|current| current.matches_attempt(task, TaskStatus::Failed))
+                .is_some_and(|current| current.prepare_retry(max_retries)))
+        }
+
         fn update_status(
             &self,
             task_id: &str,
             status: TaskStatus,
             error: Option<String>,
         ) -> Result<(), UpdatesStorageError> {
-            if status == TaskStatus::Running && self.fail_start_once.lock().unwrap().remove(task_id)
-            {
-                return Err(UpdatesStorageError::Unavailable(
-                    "cannot persist Running".into(),
-                ));
-            }
             let mut guard = self.tasks.lock().unwrap();
             for t in guard.iter_mut() {
                 if t.id == task_id {
@@ -595,6 +628,39 @@ mod tests {
     }
 
     #[test]
+    fn two_coordinators_execute_the_same_pending_snapshot_once() {
+        let store = Arc::new(MockTaskStore {
+            pending_barrier: Some(Barrier::new(2)),
+            ..Default::default()
+        });
+        let scanner = Arc::new(MockScanner::new(store.clone()));
+        let executor = Arc::new(MockExecutor::new());
+        store
+            .save_task(make_task("shared", 0, TaskStatus::Pending))
+            .unwrap();
+        let first = build_coordinator(
+            store.clone(),
+            scanner.clone(),
+            executor.clone(),
+            HashSet::from([0]),
+        );
+        let second = build_coordinator(store.clone(), scanner, executor, HashSet::from([0]));
+
+        std::thread::scope(|threads| {
+            threads.spawn(|| first.tick());
+            threads.spawn(|| second.tick());
+        });
+
+        let executed =
+            first.stats().snapshot().tasks_executed + second.stats().snapshot().tasks_executed;
+        assert_eq!(executed, 1);
+        assert_eq!(
+            store.get_by_id("shared").unwrap().unwrap().status,
+            TaskStatus::Completed
+        );
+    }
+
+    #[test]
     fn tick_ignores_unowned_shards() {
         let store = Arc::new(MockTaskStore::default());
         let scanner = Arc::new(MockScanner::new(store.clone()));
@@ -620,9 +686,9 @@ mod tests {
         let scanner = Arc::new(MockScanner::new(store.clone()));
         let executor = Arc::new(MockExecutor::new());
 
-        store
-            .save_task(make_task("t3", 0, TaskStatus::Pending))
-            .unwrap();
+        let mut last_attempt = make_task("t3", 0, TaskStatus::Pending);
+        last_attempt.retry_count = 3;
+        store.save_task(last_attempt).unwrap();
         executor.set_fail("t3");
 
         let coord = build_coordinator(store.clone(), scanner, executor, HashSet::from([0]));
@@ -656,6 +722,43 @@ mod tests {
         assert!(retried.is_some());
         assert_eq!(retried.unwrap().retry_count, 2);
         assert_eq!(coord.stats().tasks_retried.load(Ordering::Relaxed), 1);
+    }
+
+    #[test]
+    fn memory_failed_attempt_requeues_once_and_respects_the_retry_limit() {
+        let store = Arc::new(MemoryCleanupTaskStore::default());
+        let scanner = Arc::new(MockScanner::new(store.clone()));
+        let executor = Arc::new(MockExecutor::new());
+        executor.set_fail("failing");
+        store
+            .save_task(make_task("failing", 0, TaskStatus::Pending))
+            .unwrap();
+        let coordinator = CleanupCoordinator::new(
+            CleanupCoordinatorConfig {
+                max_retries: 1,
+                ..Default::default()
+            },
+            store.clone(),
+            scanner,
+            executor,
+            HashSet::from([0]),
+        );
+
+        coordinator.tick();
+        let retry = store.get_by_id("failing").unwrap().unwrap();
+        assert_eq!(retry.status, TaskStatus::Pending);
+        assert_eq!(retry.retry_count, 1);
+        assert_eq!(retry.started_at, None);
+        assert_eq!(retry.completed_at, None);
+        assert_eq!(retry.error_message, None);
+
+        coordinator.tick();
+        coordinator.tick();
+        let exhausted = store.get_by_id("failing").unwrap().unwrap();
+        assert_eq!(exhausted.status, TaskStatus::Failed);
+        assert_eq!(exhausted.retry_count, 1);
+        assert_eq!(coordinator.stats().snapshot().tasks_failed, 2);
+        assert_eq!(coordinator.stats().snapshot().tasks_retried, 1);
     }
 
     #[test]

@@ -956,6 +956,33 @@ impl CleanupTaskStore for MemoryCleanupTaskStore {
             .collect())
     }
 
+    fn claim_pending(&self, task: &CleanupTask) -> Result<bool, UpdatesStorageError> {
+        let mut tasks = self.tasks.write();
+        let Some(current) = tasks
+            .iter_mut()
+            .find(|current| current.matches_attempt(task, TaskStatus::Pending))
+        else {
+            return Ok(false);
+        };
+        current.status = TaskStatus::Running;
+        current.started_at = Some(current_unix_timestamp_seconds());
+        current.completed_at = None;
+        current.error_message = None;
+        Ok(true)
+    }
+
+    fn requeue_failed(
+        &self,
+        task: &CleanupTask,
+        max_retries: i32,
+    ) -> Result<bool, UpdatesStorageError> {
+        let mut tasks = self.tasks.write();
+        Ok(tasks
+            .iter_mut()
+            .find(|current| current.matches_attempt(task, TaskStatus::Failed))
+            .is_some_and(|current| current.prepare_retry(max_retries)))
+    }
+
     fn update_status(
         &self,
         task_id: &str,
