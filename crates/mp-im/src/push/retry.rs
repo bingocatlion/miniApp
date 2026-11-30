@@ -14,6 +14,7 @@ use super::provider::{ExternalPushProvider, PushPayload, PushResult};
 use super::retry_config::{
     claim_due_retry, next_retry_at, ExternalPushRetryRuntimeConfig, ExternalPushRetryWorkerConfig,
 };
+use crate::runtime::stop_requested;
 use crate::updates::event_bus::dead_letter_store::now_unix_ts;
 use crate::updates::traits::push_delivery::PushDeliveryBridge;
 use crate::updates::types::UpdatesStorageError;
@@ -165,7 +166,7 @@ where
         };
 
         for record in due_records {
-            if stop.is_some_and(|stop| stop.has_changed().unwrap_or(true)) {
+            if stop_requested(stop) {
                 break;
             }
             self.retry_record(record, now_unix_seconds, &mut report)

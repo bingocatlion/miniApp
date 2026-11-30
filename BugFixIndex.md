@@ -436,3 +436,4 @@
 | 2026-11-30 | BF-20261130-44 | 首次外推可接收范围不匹配的设备目标 | IM Updates / 外推 | 派发器只复核已知租户 | 按应用、账号和设备复核解析结果，再查询在线状态及领取发送 | [详情](docs/bugfix/BugFix-20261130-im-external-push-dispatch-scope.md) |
 | 2026-11-30 | BF-20261130-45 | 重试可向同版本端点的错误设备发送 | IM 外推重试 | 旧 worker 只复核端点版本和已知租户 | 复核原应用、账号、设备、租户和供应商后再发送 | [详情](docs/bugfix/BugFix-20261130-im-push-retry-target-scope.md) |
 | 2026-11-30 | BF-20261130-46 | 网关停机早于外推重试写回 | IM 外推重试 / 生命周期 | 宿主只发送停止信号，重试批次继续运行 | 在领取前检查停机并等当前任务写回后断开投递 | [详情](docs/bugfix/BugFix-20261130-im-push-retry-shutdown.md) |
+| 2026-11-30 | BF-20261130-47 | Updates 后台维护未纳入网关停机等待 | IM 死信重放 / 清理 | 宿主释放停止发送端后继续关闭，批次内继续领取 | 共享任务句柄负责停止领取及等待写回 | [详情](docs/bugfix/BugFix-20261130-im-maintenance-shutdown.md) |

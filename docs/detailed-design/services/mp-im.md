@@ -92,6 +92,8 @@ let online = presence.online_devices(&cluster.registry, app_id, user_id).await?;
 
 `mp_im::PeriodicTask::spawn` 接收周期和异步批次回调。每次执行等上一批结束后才开始。拥有者先用 `request_stop` 停止取新批次，再用 `shutdown` 等待当前批次。在兼容入口中，连接监控与 Updates 消费随每轮协议启停创建和回收。退出时先等 Updates 批次完成，再关闭 Redis 投递。 [平台装配示例](../../../crates/mp-server/src/messaging/protocol_server.rs)
 
+兼容宿主使用 `CleanupCoordinator::spawn_managed` 和 `DeadLetterReplayWorker::spawn_managed` 持有维护任务。两者在阻塞池执行同步仓储操作，并在领取新任务前检查停机信号。停机等待当前清理或重放写回，然后关闭 Redis 投递。 [启动与停机示例](../../../crates/mp-server/src/messaging/protocol_server.rs)
+
 ```sh
 cargo build --locked --release -p mp-im --features gateway-bin --bin mp-im-gateway
 docker build -f deploy/staging/im/Dockerfile -t mp-im-gateway:local .

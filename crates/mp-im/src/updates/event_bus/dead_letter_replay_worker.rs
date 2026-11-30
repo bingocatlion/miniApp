@@ -9,10 +9,12 @@ use tokio::sync::watch;
 use super::dead_letter_store::{
     now_unix_ts, DeadLetterRecord, DeadLetterReplayOutcome, DeadLetterStore,
 };
+use crate::runtime::stop_requested;
 use crate::updates::backends::storage::UpdatesTraitBundle;
 use crate::updates::traits::event_bus::UpdatesEventProducer;
 use crate::updates::types::{UpdateMessage, UpdatePartitionKey, UpdatesEvent, UpdatesStorageError};
 use crate::updates::write::seq_deliverer::SeqDeliverer;
+use crate::PeriodicTask;
 
 const REPLAY_LEASE_SECONDS: i64 = 120;
 
@@ -187,45 +189,29 @@ impl DeadLetterReplayWorker {
         self: Arc<Self>,
         runtime_config: DeadLetterReplayRuntimeConfig,
     ) -> watch::Sender<()> {
-        let (shutdown_tx, shutdown_rx) = watch::channel(());
         if !runtime_config.enabled {
-            return shutdown_tx;
+            return watch::channel(()).0;
         }
-
-        tokio::spawn(async move {
-            self.run_loop(runtime_config, shutdown_rx).await;
-        });
-
-        shutdown_tx
+        self.spawn_managed(runtime_config.interval).stop_signal()
     }
 
-    async fn run_loop(
-        self: Arc<Self>,
-        runtime_config: DeadLetterReplayRuntimeConfig,
-        mut shutdown_rx: watch::Receiver<()>,
-    ) {
-        let mut interval = tokio::time::interval(runtime_config.interval);
-        interval.tick().await;
-        loop {
-            tokio::select! {
-                _ = interval.tick() => {
-                    let now = now_unix_ts();
-                    match self.run_once(now).await {
-                        Ok(report) => {
-                            if let Some(metrics) = &self.metrics {
-                                metrics.record_dead_letter_replay_report(report);
-                            }
-                        }
-                        Err(error) => {
-                            log::warn!("dead letter replay worker tick failed: {error}");
-                        }
+    /// Starts scheduled replay under a handle that can wait for settlement.
+    pub fn spawn_managed(self: Arc<Self>, interval: Duration) -> PeriodicTask {
+        PeriodicTask::spawn_blocking_with_stop(
+            "dead-letter-replay",
+            interval,
+            interval,
+            move |stop| match self.replay_batch(now_unix_ts(), Some(&stop)) {
+                Ok(report) => {
+                    if let Some(metrics) = &self.metrics {
+                        metrics.record_dead_letter_replay_report(report);
                     }
                 }
-                _ = shutdown_rx.changed() => {
-                    break;
+                Err(error) => {
+                    log::warn!("dead letter replay worker tick failed: {error}");
                 }
-            }
-        }
+            },
+        )
     }
 
     /// Processes one batch whose retry time has elapsed.
@@ -233,6 +219,18 @@ impl DeadLetterReplayWorker {
         &self,
         now_unix_seconds: i64,
     ) -> Result<DeadLetterReplayWorkerReport, UpdatesStorageError> {
+        self.replay_batch(now_unix_seconds, None)
+    }
+
+    /// Replays each owned record to completion, checking shutdown before the next claim.
+    fn replay_batch(
+        &self,
+        now_unix_seconds: i64,
+        stop: Option<&watch::Receiver<()>>,
+    ) -> Result<DeadLetterReplayWorkerReport, UpdatesStorageError> {
+        if stop_requested(stop) {
+            return Ok(DeadLetterReplayWorkerReport::default());
+        }
         let started = Instant::now();
         let due_records = self
             .store
@@ -242,18 +240,21 @@ impl DeadLetterReplayWorker {
             ..DeadLetterReplayWorkerReport::default()
         };
         for record in due_records {
+            if stop_requested(stop) {
+                break;
+            }
             let elapsed = i64::try_from(started.elapsed().as_secs()).unwrap_or(i64::MAX);
             self.replay_record(
                 record,
                 now_unix_seconds.saturating_add(elapsed),
                 &mut report,
-            )
-            .await?;
+            )?;
         }
         Ok(report)
     }
 
-    async fn replay_record(
+    /// Claims, applies and settles the record in the current storage batch.
+    fn replay_record(
         &self,
         record: DeadLetterRecord,
         now_unix_seconds: i64,
@@ -646,6 +647,88 @@ mod tests {
         )
     }
 
+    struct BlockingReplayProducer {
+        started: tokio::sync::Notify,
+        release: std::sync::Mutex<std::sync::mpsc::Receiver<()>>,
+    }
+
+    impl UpdatesEventProducer for BlockingReplayProducer {
+        /// Holds the first replay between queue append and durable replay settlement.
+        fn publish(&self, event: UpdatesEvent) -> Result<(), UpdatesStorageError> {
+            assert!(
+                matches!(event, UpdatesEvent::PushNotification(push) if push.device_ids == [7])
+            );
+            self.started.notify_one();
+            self.release
+                .lock()
+                .unwrap()
+                .recv_timeout(Duration::from_secs(5))
+                .unwrap();
+            Ok(())
+        }
+    }
+
+    /// A stop request settles the replay in flight without taking the next due record.
+    #[tokio::test]
+    async fn dead_letter_shutdown_settles_the_claimed_replay_only() {
+        let store = Arc::new(InMemoryDeadLetterStore::new(10));
+        for (id, device_id, due) in [("active", 7, 0), ("next", 8, 1)] {
+            store
+                .save(dead_letter(
+                    id,
+                    UpdatesEvent::WriteDeviceSeqUpdate {
+                        app_id: 9,
+                        user_id: 42,
+                        device_id,
+                        date: 100,
+                        event_id: Some(id.into()),
+                        updates: vec![UkUpdate { kind: None }],
+                    },
+                    due,
+                ))
+                .unwrap();
+        }
+        let (release, held) = std::sync::mpsc::channel();
+        let producer = Arc::new(BlockingReplayProducer {
+            started: tokio::sync::Notify::new(),
+            release: std::sync::Mutex::new(held),
+        });
+        let worker = DeadLetterReplayWorker::new_with_runtime_parts(
+            store.clone(),
+            shared_memory_bundle(),
+            Some(producer.clone()),
+            DeadLetterReplayWorkerConfig {
+                allowed_types: DeadLetterReplayAllowedTypes::from_csv("WriteDeviceSeqUpdate"),
+                ..Default::default()
+            },
+            None,
+        );
+        let task = Arc::new(worker).spawn_managed(Duration::from_millis(1));
+        tokio::time::timeout(Duration::from_secs(2), producer.started.notified())
+            .await
+            .expect("replay claims and queues the first event");
+        let waiting = tokio::select! {
+            biased;
+            () = task.shutdown() => false,
+            () = std::future::ready(()) => true,
+        };
+        release.send(()).unwrap();
+        tokio::time::timeout(Duration::from_secs(2), task.shutdown())
+            .await
+            .expect("replay shutdown follows settlement");
+
+        assert!(waiting, "shutdown must wait for the claimed replay");
+        let records = store.list(10).unwrap();
+        assert!(records.iter().any(|record| {
+            record.id == "active" && record.status == DeadLetterStatus::Resolved
+        }));
+        assert!(records.iter().any(|record| {
+            record.id == "next"
+                && record.status == DeadLetterStatus::Pending
+                && record.attempt_count == 0
+        }));
+    }
+
     /// Both workers observe the same due snapshot before either commits its result.
     #[tokio::test]
     async fn dead_letter_replay_worker_rejects_a_second_worker_with_a_stale_snapshot() {
@@ -670,11 +753,9 @@ mod tests {
         let mut second = DeadLetterReplayWorkerReport::default();
         first_worker
             .replay_record(observed_by_first, 100, &mut first)
-            .await
             .unwrap();
         second_worker
             .replay_record(observed_by_second, 100, &mut second)
-            .await
             .unwrap();
 
         assert_eq!(first.replayed, 1);

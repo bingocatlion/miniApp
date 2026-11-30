@@ -60,8 +60,25 @@ impl PeriodicTask {
         }
     }
 
-    /// Provides the stop-only sender for callers using the legacy retry startup API.
-    #[cfg(feature = "external-push")]
+    /// Runs synchronous storage work on the blocking pool and joins it before shutdown.
+    pub(crate) fn spawn_blocking_with_stop(
+        name: &'static str,
+        interval: Duration,
+        delay: Duration,
+        tick: impl Fn(watch::Receiver<()>) + Send + Sync + 'static,
+    ) -> Self {
+        let tick = Arc::new(tick);
+        Self::spawn_with_stop(name, interval, delay, move |stop| {
+            let tick = Arc::clone(&tick);
+            async move {
+                if let Err(error) = tokio::task::spawn_blocking(move || tick(stop)).await {
+                    tracing::warn!(task = name, %error, "Periodic IM blocking batch failed");
+                }
+            }
+        })
+    }
+
+    /// Provides the stop-only sender for callers using a legacy startup API.
     pub(crate) fn stop_signal(&self) -> watch::Sender<()> {
         self.stop.clone()
     }
@@ -82,6 +99,11 @@ impl PeriodicTask {
             *worker = None;
         }
     }
+}
+
+/// Treats a stop signal or the loss of the task owner as a request to stop taking work.
+pub(crate) fn stop_requested(stop: Option<&watch::Receiver<()>>) -> bool {
+    stop.is_some_and(|stop| stop.has_changed().unwrap_or(true))
 }
 
 #[cfg(test)]

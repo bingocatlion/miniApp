@@ -573,10 +573,10 @@ pub struct ProtocolServer {
     online_envelope_activity_task: parking_lot::Mutex<Option<tokio::task::JoinHandle<()>>>,
     /// 外部 push retry worker 句柄；必须持有到服务关闭，避免后台任务失控。
     external_push_retry_handle: parking_lot::Mutex<Option<Arc<ExternalPushRuntimeHandle>>>,
-    /// Dead letter replay worker 关闭句柄；必须持有到服务关闭。
-    dead_letter_replay_shutdown: Arc<parking_lot::Mutex<Option<tokio::sync::watch::Sender<()>>>>,
-    /// Updates cleanup coordinator 关闭句柄；必须持有到服务关闭。
-    updates_cleanup_shutdown: Arc<parking_lot::Mutex<Option<tokio::sync::watch::Sender<()>>>>,
+    /// Owned dead-letter replay task for this start cycle.
+    dead_letter_replay_task: parking_lot::Mutex<Option<Arc<PeriodicTask>>>,
+    /// Owned Updates cleanup task for this start cycle.
+    updates_cleanup_task: parking_lot::Mutex<Option<Arc<PeriodicTask>>>,
     /// 测试注入的外部 push runtime 依赖，避免服务器生命周期测试依赖真实 provider/env/SQL。
     #[cfg(test)]
     external_push_runtime_parts_for_test: Arc<parking_lot::Mutex<Option<ExternalPushRuntimeParts>>>,
@@ -760,8 +760,8 @@ impl ProtocolServer {
             #[cfg(all(feature = "im", feature = "diesel-backend"))]
             online_envelope_activity_task: parking_lot::Mutex::new(None),
             external_push_retry_handle: parking_lot::Mutex::new(None),
-            dead_letter_replay_shutdown: Arc::new(parking_lot::Mutex::new(None)),
-            updates_cleanup_shutdown: Arc::new(parking_lot::Mutex::new(None)),
+            dead_letter_replay_task: parking_lot::Mutex::new(None),
+            updates_cleanup_task: parking_lot::Mutex::new(None),
             #[cfg(test)]
             external_push_runtime_parts_for_test: Arc::new(parking_lot::Mutex::new(None)),
             periodic_tasks: tokio::sync::Mutex::new(Vec::new()),
@@ -1406,12 +1406,12 @@ impl ProtocolServer {
 
     #[cfg(test)]
     fn dead_letter_replay_handle_is_some_for_test(&self) -> bool {
-        self.dead_letter_replay_shutdown.lock().is_some()
+        self.dead_letter_replay_task.lock().is_some()
     }
 
     #[cfg(test)]
     fn updates_cleanup_handle_is_some_for_test(&self) -> bool {
-        self.updates_cleanup_shutdown.lock().is_some()
+        self.updates_cleanup_task.lock().is_some()
     }
 
     #[cfg(test)]
@@ -2012,7 +2012,7 @@ impl ProtocolServer {
     }
 
     fn start_dead_letter_replay_worker(&self) {
-        if self.dead_letter_replay_shutdown.lock().is_some() {
+        if self.dead_letter_replay_task.lock().is_some() {
             warn!("dead letter replay worker already started; skipping duplicate start");
             return;
         }
@@ -2040,13 +2040,13 @@ impl ProtocolServer {
             worker_config,
             None,
         ));
-        let shutdown = worker.spawn(runtime_config);
-        *self.dead_letter_replay_shutdown.lock() = Some(shutdown);
+        let task = worker.spawn_managed(runtime_config.interval);
+        *self.dead_letter_replay_task.lock() = Some(Arc::new(task));
         info!("dead letter replay worker started");
     }
 
     fn start_updates_cleanup_coordinator(&self) {
-        if self.updates_cleanup_shutdown.lock().is_some() {
+        if self.updates_cleanup_task.lock().is_some() {
             warn!("updates cleanup coordinator already started; skipping duplicate start");
             return;
         }
@@ -2054,8 +2054,7 @@ impl ProtocolServer {
             info!("updates cleanup coordinator not started: reason=disabled_or_missing_backend");
             return;
         };
-        let shutdown = coordinator.spawn();
-        *self.updates_cleanup_shutdown.lock() = Some(shutdown);
+        *self.updates_cleanup_task.lock() = Some(Arc::new(coordinator.spawn_managed()));
         info!("updates cleanup coordinator started");
     }
 
@@ -2112,11 +2111,10 @@ impl ProtocolServer {
         if let Some(handle) = &retry_worker {
             handle.shutdown();
         }
-        if let Some(shutdown) = self.dead_letter_replay_shutdown.lock().take() {
-            let _ = shutdown.send(());
-        }
-        if let Some(shutdown) = self.updates_cleanup_shutdown.lock().take() {
-            let _ = shutdown.send(());
+        let maintenance_slots = [&self.dead_letter_replay_task, &self.updates_cleanup_task];
+        let maintenance = maintenance_slots.map(|slot| slot.lock().clone());
+        for task in maintenance.iter().flatten() {
+            task.request_stop();
         }
         // Finish the batch while its push bridge and connection registry are still active.
         for task in &*periodic_tasks {
@@ -2127,6 +2125,12 @@ impl ProtocolServer {
             // Keep the same worker available if the shutdown waiter is cancelled.
             handle.drain().await;
             self.external_push_retry_handle.lock().take();
+        }
+        for (slot, task) in maintenance_slots.into_iter().zip(maintenance) {
+            if let Some(task) = task {
+                task.shutdown().await;
+                slot.lock().take();
+            }
         }
         #[cfg(feature = "redis-cache")]
         {

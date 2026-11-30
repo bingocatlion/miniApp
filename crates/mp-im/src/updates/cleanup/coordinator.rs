@@ -14,8 +14,10 @@ use std::time::Duration;
 use tokio::sync::watch;
 use tracing::{debug, error, info, warn};
 
+use crate::runtime::stop_requested;
 use crate::updates::traits::cleanup::{CleanupExecutor, CleanupScanner, CleanupTaskStore};
 use crate::updates::types::TaskStatus;
+use crate::PeriodicTask;
 
 // ── 配置 ──────────────────────────────────────────────────
 
@@ -150,54 +152,35 @@ impl CleanupCoordinator {
     ///
     /// 调用方通过 `tx.send(())` 或 drop `tx` 来终止循环。
     pub fn spawn(self) -> watch::Sender<()> {
-        let (shutdown_tx, shutdown_rx) = watch::channel(());
-        let scan_interval = self.config.scan_interval;
-
-        tokio::spawn(async move {
-            self.run(shutdown_rx).await;
-        });
-
-        info!(
-            "CleanupCoordinator started: scan_interval={:?}",
-            scan_interval
-        );
-
-        shutdown_tx
+        self.spawn_managed().stop_signal()
     }
 
-    /// 主循环。
-    async fn run(self, mut shutdown_rx: watch::Receiver<()>) {
-        let mut interval = tokio::time::interval(self.config.scan_interval);
-        interval.tick().await; // 第一次立即触发
-
-        loop {
-            tokio::select! {
-                _ = interval.tick() => {
-                    self.tick();
-                }
-                _ = shutdown_rx.changed() => {
-                    info!("CleanupCoordinator shutting down");
-                    break;
-                }
-            }
-        }
+    /// Runs the coordinator under a handle that can wait for task settlement.
+    pub fn spawn_managed(self) -> PeriodicTask {
+        let interval = self.config.scan_interval;
+        PeriodicTask::spawn_blocking_with_stop("updates-cleanup", interval, interval, move |stop| {
+            self.tick_until_stopped(Some(&stop));
+        })
     }
 
     /// 单次 tick：扫描 → 执行 pending → 重试失败 → 清理已完成。
     pub fn tick(&self) {
+        self.tick_until_stopped(None);
+    }
+
+    /// Checks the stop signal between storage phases and lets the current task write back.
+    fn tick_until_stopped(&self, stop: Option<&watch::Receiver<()>>) {
+        if stop_requested(stop) {
+            return;
+        }
         self.stats.ticks.fetch_add(1, Ordering::Relaxed);
 
-        // 1. 扫描新任务
         self.run_scan();
-
-        // 2. 执行 pending 任务（按拥有的分片）
-        self.run_pending();
-
-        // 3. 重试失败任务
-        self.run_failed_retry();
-
-        // 4. 清理已完成任务
-        self.run_purge_completed();
+        self.run_pending(stop);
+        self.run_failed_retry(stop);
+        if !stop_requested(stop) {
+            self.run_purge_completed();
+        }
     }
 
     /// 阶段 1：调用 Scanner 产生新清理任务。
@@ -215,15 +198,21 @@ impl CleanupCoordinator {
     }
 
     /// 阶段 2：拉取并执行本节点拥有分片的 pending 任务。
-    fn run_pending(&self) {
+    fn run_pending(&self, stop: Option<&watch::Receiver<()>>) {
         let shards = self.current_owned_shards();
         for shard_id in &shards {
+            if stop_requested(stop) {
+                return;
+            }
             match self
                 .task_store
                 .pending_tasks(*shard_id, self.config.batch_size)
             {
                 Ok(tasks) => {
                     for task in tasks {
+                        if stop_requested(stop) {
+                            return;
+                        }
                         match self.task_store.claim_pending(&task) {
                             Ok(true) => {}
                             Ok(false) => continue,
@@ -265,15 +254,21 @@ impl CleanupCoordinator {
     }
 
     /// 阶段 3：重试失败任务（retry_count < max_retries → 重设为 Pending）。
-    fn run_failed_retry(&self) {
+    fn run_failed_retry(&self, stop: Option<&watch::Receiver<()>>) {
         let shards = self.current_owned_shards();
         for shard_id in &shards {
+            if stop_requested(stop) {
+                return;
+            }
             match self
                 .task_store
                 .get_failed_tasks(*shard_id, self.config.failed_batch_size)
             {
                 Ok(tasks) => {
                     for task in tasks {
+                        if stop_requested(stop) {
+                            return;
+                        }
                         if task.retry_count < self.config.max_retries {
                             match self
                                 .task_store
@@ -569,6 +564,75 @@ mod tests {
     }
 
     // ── 测试用例 ──
+
+    struct BlockingExecutor {
+        started: tokio::sync::Notify,
+        release: Mutex<std::sync::mpsc::Receiver<()>>,
+    }
+
+    impl CleanupExecutor for BlockingExecutor {
+        /// Keeps the claimed task running until the shutdown wait has been polled.
+        fn execute(&self, task: &CleanupTask) -> Result<(), UpdatesStorageError> {
+            assert_eq!(task.id, "active");
+            self.started.notify_one();
+            self.release
+                .lock()
+                .unwrap()
+                .recv_timeout(Duration::from_secs(5))
+                .unwrap();
+            Ok(())
+        }
+    }
+
+    /// Stopping a cleanup tick finishes its active task and leaves the following job pending.
+    #[tokio::test]
+    async fn cleanup_shutdown_settles_the_claimed_task_only() {
+        let store = Arc::new(MockTaskStore::default());
+        for id in ["active", "next"] {
+            store
+                .save_task(make_task(id, 0, TaskStatus::Pending))
+                .unwrap();
+        }
+        let (release, held) = std::sync::mpsc::channel();
+        let executor = Arc::new(BlockingExecutor {
+            started: tokio::sync::Notify::new(),
+            release: Mutex::new(held),
+        });
+        let task = CleanupCoordinator::new(
+            CleanupCoordinatorConfig {
+                scan_interval: Duration::from_millis(1),
+                ..Default::default()
+            },
+            store.clone(),
+            Arc::new(MockScanner::new(store.clone())),
+            executor.clone(),
+            HashSet::from([0]),
+        )
+        .spawn_managed();
+
+        tokio::time::timeout(Duration::from_secs(2), executor.started.notified())
+            .await
+            .expect("cleanup claims the first task");
+        let waiting = tokio::select! {
+            biased;
+            () = task.shutdown() => false,
+            () = std::future::ready(()) => true,
+        };
+        release.send(()).unwrap();
+        tokio::time::timeout(Duration::from_secs(2), task.shutdown())
+            .await
+            .expect("cleanup shutdown follows writeback");
+
+        assert!(waiting, "shutdown must wait for the claimed cleanup task");
+        assert_eq!(
+            store.get_by_id("active").unwrap().unwrap().status,
+            TaskStatus::Completed
+        );
+        assert_eq!(
+            store.get_by_id("next").unwrap().unwrap().status,
+            TaskStatus::Pending
+        );
+    }
 
     #[test]
     fn tick_executes_pending_tasks() {
