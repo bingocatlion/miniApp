@@ -1,6 +1,7 @@
 //! PostgreSQL envelope RPCs and lifecycle on an independent Wire2 listener.
 
 use super::{GatewayConnection, Wire2WebSocketGateway};
+use crate::envelope::activity::spawn_online_envelope_activity;
 use crate::envelope::rpc::{
     message_handlers, read_handlers, read_receipt_handler, sync_handlers, PgPool,
 };
@@ -20,6 +21,13 @@ use im_protocol::ProtocolResult;
 use std::sync::Arc;
 
 impl<S: ServerStorage + 'static> Wire2WebSocketGateway<S> {
+    /// Starts periodic activity maintenance for authorized v2 connections on this gateway.
+    pub async fn start_online_envelope_activity(&self) -> Option<crate::PeriodicTask> {
+        let pool = self.envelope_pool.clone()?;
+        let registry = self.server.read().await.online_registry().clone();
+        Some(spawn_online_envelope_activity(pool, registry))
+    }
+
     /// Registers v2 send, inbox, sync, conversation reads and read receipts using the serving pool.
     pub fn with_postgres_envelope(
         mut self,

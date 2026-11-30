@@ -3,7 +3,7 @@
 use std::{sync::Arc, time::Duration};
 
 use mp_kernel::im_push::DevicePushProvider;
-use tokio::sync::watch;
+use tokio::{sync::watch, time::MissedTickBehavior};
 use uuid::Uuid;
 
 use super::dispatch::{matches_scope, DispatchTarget, DispatchTargets};
@@ -126,21 +126,27 @@ where
 
     /// Starts polling after one interval and owns the worker through its final settlement.
     pub fn spawn_managed(self: Arc<Self>, interval: Duration) -> PeriodicTask {
-        PeriodicTask::spawn_with_stop("external-push-retry", interval, interval, move |stop| {
-            let worker = Arc::clone(&self);
-            async move {
-                match worker.run_batch(now_unix_ts(), Some(&stop)).await {
-                    Ok(report) => {
-                        if let Some(metrics) = &worker.metrics {
-                            metrics.record_external_push_retry_report(report);
+        PeriodicTask::spawn_with_stop(
+            "external-push-retry",
+            interval,
+            interval,
+            MissedTickBehavior::Burst,
+            move |stop| {
+                let worker = Arc::clone(&self);
+                async move {
+                    match worker.run_batch(now_unix_ts(), Some(&stop)).await {
+                        Ok(report) => {
+                            if let Some(metrics) = &worker.metrics {
+                                metrics.record_external_push_retry_report(report);
+                            }
+                        }
+                        Err(error) => {
+                            log::warn!("external push retry worker tick failed: {error}");
                         }
                     }
-                    Err(error) => {
-                        log::warn!("external push retry worker tick failed: {error}");
-                    }
                 }
-            }
-        })
+            },
+        )
     }
 
     /// Claims and executes the due batch for the supplied time.

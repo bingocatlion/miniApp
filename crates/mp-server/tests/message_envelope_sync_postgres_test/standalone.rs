@@ -392,6 +392,123 @@ async fn wait_for_subscriptions(left: &Listener, right: &Listener, subscribed: b
     .expect("Redis subscription state changed");
 }
 
+/// Maintains quiet Wire2 authorizations and resume state at the hourly scan deadline.
+#[actix_web::test]
+async fn should_refresh_idle_standalone_envelope_connection_on_the_hour() {
+    use diesel::sql_types::{BigInt, Bool, Uuid as SqlUuid};
+
+    #[derive(QueryableByName)]
+    struct Activity {
+        #[diesel(sql_type = Bool)]
+        refreshed: bool,
+    }
+
+    // given
+    let device = device_id_for_static_key(&x25519_public(&SENDER_KEY));
+    let (url, tenant, _) = first_sync_fixture("standalone_online_activity", device);
+    let mut db = PgConnection::establish(&url).unwrap();
+    let sender = identity(tenant, 10, SENDER_KEY);
+    let authorization = Uuid::parse_str(&sender.auth_session_id).unwrap();
+    let disconnected = Uuid::new_v4();
+    let authority = Arc::new(Authority {
+        sender,
+        recipient: identity(tenant, 20, RECIPIENT_KEY),
+    });
+    let (publish, _events) = mpsc::channel(4);
+    let listener = Listener::start(
+        0x54,
+        envelope_test_pool(&url),
+        authority,
+        tenant,
+        DeliveryFixture::InProcess(publish),
+    );
+    let client = awc::Client::new();
+    let (_, mut socket) = client.ws(listener.url.as_str()).connect().await.unwrap();
+    let (status, _, wire) = wire2_socket::open_wire_with_state(
+        &mut socket,
+        listener.handshake(SENDER_KEY),
+        ClientAuth {
+            access_token: "sender".into(),
+            ..Default::default()
+        },
+    )
+    .await;
+    assert_eq!(status, session_state::AUTHENTICATED);
+    let _: UpdatesGetStateResponse = decode(
+        request(
+            &mut socket,
+            &wire,
+            1,
+            ApiMethodId::ApiUpdatesGetstate,
+            Vec::new(),
+        )
+        .await,
+    );
+
+    // Replace the current timestamps with old fixture rows after the connection finishes its baseline.
+    db.batch_execute(&format!(
+        "DELETE FROM ab_im.im_sync_sessions WHERE tenant_id='{tenant}' AND app_id={APP_ID}
+           AND user_id=10 AND device_id={device} AND auth_session_id='{authorization}';
+         INSERT INTO ab_im.im_sync_sessions
+             (tenant_id, app_id, user_id, device_id, auth_session_id, created_at, first_state_at, last_seen_at)
+         VALUES ('{tenant}',{APP_ID},10,{device},'{authorization}',now()-interval '3 days',now()-interval '2 days',now()-interval '2 days'),
+                ('{tenant}',{APP_ID},10,{device},'{disconnected}',now()-interval '3 days',now()-interval '2 days',now()-interval '2 days');
+         INSERT INTO ab_im.wire2_resume_sessions (token_hash, app_ref, static_key_hash, tenant_id,
+             app_id, user_id, device_id, protocol_session_id, auth_session_id, account_ref,
+             session_expires_at_us, gate, push_state, expires_at)
+         SELECT decode(lpad(to_hex(i),64,'0'),'hex'),'{APP_REF}',decode(repeat('ab',32),'hex'),
+             '{tenant}',{APP_ID},10,{device},50,'{disconnected}','acct_10',1,2,decode('','hex'),
+             now() + CASE WHEN i <= 501 THEN interval '-1 hour' ELSE interval '1 hour' END
+         FROM generate_series(1,502) i;"
+    )).unwrap();
+    let refreshed = |db: &mut PgConnection, auth| {
+        diesel::sql_query("SELECT last_seen_at > now() - interval '1 day' AS refreshed
+            FROM ab_im.im_sync_sessions
+            WHERE tenant_id=$1 AND app_id=$2 AND user_id=10 AND device_id=$3 AND auth_session_id=$4")
+            .bind::<SqlUuid, _>(tenant)
+            .bind::<BigInt, _>(APP_ID)
+            .bind::<BigInt, _>(device)
+            .bind::<SqlUuid, _>(auth)
+            .get_result::<Activity>(db).unwrap().refreshed
+    };
+    let pruned = |db: &mut PgConnection| {
+        diesel::sql_query(
+            "SELECT count(*) = 1 AND min(expires_at) > now() AS refreshed
+            FROM ab_im.wire2_resume_sessions WHERE auth_session_id=$1",
+        )
+        .bind::<SqlUuid, _>(disconnected)
+        .get_result::<Activity>(db)
+        .unwrap()
+        .refreshed
+    };
+    tokio::time::pause();
+    let maintenance = listener
+        .gateway
+        .start_online_envelope_activity()
+        .await
+        .unwrap();
+    tokio::task::yield_now().await;
+    tokio::time::advance(Duration::from_secs(3599)).await;
+    assert!(!refreshed(&mut db, authorization));
+
+    // when
+    tokio::time::advance(Duration::from_millis(1002)).await;
+
+    // then
+    let deadline = std::time::Instant::now() + Duration::from_secs(3);
+    while !refreshed(&mut db, authorization) || !pruned(&mut db) {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the hourly scan refreshes the live authorization and prunes expired resume rows"
+        );
+        tokio::task::yield_now().await;
+    }
+    assert!(!refreshed(&mut db, disconnected));
+    maintenance.shutdown().await;
+    tokio::time::resume();
+    listener.stop().await;
+}
+
 /// Runs the same plaintext send and sync contract through both delivery configurations.
 async fn exercise_delivery(use_redis: bool) {
     let device = device_id_for_static_key(&x25519_public(&SENDER_KEY));

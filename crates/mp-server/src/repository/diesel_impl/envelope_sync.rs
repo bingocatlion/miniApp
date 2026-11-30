@@ -6,7 +6,6 @@ use mp_im::envelope::sync as shared;
 use crate::repository::{AuthSessionScope, RepositoryError};
 use crate::updates::config::UpdatesConfig;
 
-pub(crate) use shared::SyncSessionKey;
 pub(super) use shared::{has_sync_baseline_in_scope, with_envelope_scope};
 pub use shared::{AccountPtsDifference, AccountStateDifference, InitialSyncPositions};
 
@@ -71,18 +70,6 @@ pub(crate) fn refresh_main_connection_activity(
     scope: &AuthSessionScope,
 ) -> Result<(), RepositoryError> {
     Ok(shared::refresh_main_connection_activity(conn, scope)?)
-}
-
-/// Refreshes the stale online sessions in one tenant-scoped batch.
-pub(crate) fn refresh_online_sync_activity(
-    conn: &mut PgConnection,
-    tenant_id: uuid::Uuid,
-    app_id: i64,
-    keys: &[SyncSessionKey],
-) -> Result<(), RepositoryError> {
-    Ok(shared::refresh_online_sync_activity(
-        conn, tenant_id, app_id, keys,
-    )?)
 }
 
 /// Records first sync and reports whether this call established the baseline.

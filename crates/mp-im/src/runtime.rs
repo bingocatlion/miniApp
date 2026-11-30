@@ -10,6 +10,7 @@ use std::{
 use tokio::{
     sync::{watch, Mutex},
     task::JoinHandle,
+    time::MissedTickBehavior,
 };
 
 use crate::cluster::ClusterRuntime;
@@ -29,7 +30,13 @@ impl PeriodicTask {
         interval: Duration,
         mut tick: impl FnMut() -> F + Send + 'static,
     ) -> Self {
-        Self::spawn_with_stop(name, interval, Duration::ZERO, move |_| tick())
+        Self::spawn_with_stop(
+            name,
+            interval,
+            Duration::ZERO,
+            MissedTickBehavior::Burst,
+            move |_| tick(),
+        )
     }
 
     /// Starts after the given delay and lets the active batch check for shutdown between items.
@@ -37,12 +44,14 @@ impl PeriodicTask {
         name: &'static str,
         interval: Duration,
         delay: Duration,
+        missed_ticks: MissedTickBehavior,
         mut tick: impl FnMut(watch::Receiver<()>) -> F + Send + 'static,
     ) -> Self {
         let (stop, mut stopped) = watch::channel(());
         let worker = tokio::spawn(async move {
             let mut interval =
                 tokio::time::interval_at(tokio::time::Instant::now() + delay, interval);
+            interval.set_missed_tick_behavior(missed_ticks);
             tracing::debug!(task = name, "Periodic IM worker started");
             loop {
                 tokio::select! {
@@ -68,14 +77,20 @@ impl PeriodicTask {
         tick: impl Fn(watch::Receiver<()>) + Send + Sync + 'static,
     ) -> Self {
         let tick = Arc::new(tick);
-        Self::spawn_with_stop(name, interval, delay, move |stop| {
-            let tick = Arc::clone(&tick);
-            async move {
-                if let Err(error) = tokio::task::spawn_blocking(move || tick(stop)).await {
-                    tracing::warn!(task = name, %error, "Periodic IM blocking batch failed");
+        Self::spawn_with_stop(
+            name,
+            interval,
+            delay,
+            MissedTickBehavior::Burst,
+            move |stop| {
+                let tick = Arc::clone(&tick);
+                async move {
+                    if let Err(error) = tokio::task::spawn_blocking(move || tick(stop)).await {
+                        tracing::warn!(task = name, %error, "Periodic IM blocking batch failed");
+                    }
                 }
-            }
-        })
+            },
+        )
     }
 
     /// Provides the stop-only sender for callers using a legacy startup API.

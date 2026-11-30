@@ -32,8 +32,6 @@ fn local_app_id_from_config() -> i64 {
     crate::config::get_default_app_id()
 }
 
-#[cfg(all(feature = "im", feature = "diesel-backend"))]
-mod envelope_activity;
 /// Optional P2P runtime wiring (handlers, call-state cleanup worker); compiled only with feature `p2p`.
 #[cfg(feature = "im")]
 mod p2p_runtime;
@@ -571,9 +569,6 @@ pub struct ProtocolServer {
     p2p_runtime_tasks: Arc<parking_lot::Mutex<Vec<tokio::task::JoinHandle<()>>>>,
     #[cfg(feature = "im")]
     p2p_call_cleanup_stats: Arc<parking_lot::RwLock<P2pCallCleanupStats>>,
-    /// Node-local scan of pushable envelope connections.
-    #[cfg(all(feature = "im", feature = "diesel-backend"))]
-    online_envelope_activity_task: parking_lot::Mutex<Option<tokio::task::JoinHandle<()>>>,
     /// 外部 push retry worker 句柄；必须持有到服务关闭，避免后台任务失控。
     external_push_retry_handle: parking_lot::Mutex<Option<Arc<ExternalPushRuntimeHandle>>>,
     /// Owned dead-letter replay task for this start cycle.
@@ -759,8 +754,6 @@ impl ProtocolServer {
             p2p_call_cleanup_stats: Arc::new(parking_lot::RwLock::new(
                 P2pCallCleanupStats::default(),
             )),
-            #[cfg(all(feature = "im", feature = "diesel-backend"))]
-            online_envelope_activity_task: parking_lot::Mutex::new(None),
             external_push_retry_handle: parking_lot::Mutex::new(None),
             dead_letter_replay_task: parking_lot::Mutex::new(None),
             updates_cleanup_task: parking_lot::Mutex::new(None),
@@ -1606,10 +1599,24 @@ impl ProtocolServer {
             self.config.bind_address, self.config.port
         );
 
-        let mut running = self.is_running.write().await;
-        if *running {
+        if *self.is_running.read().await {
             return Err(ProtocolError::InternalError(
                 "Server is already running".to_string(),
+            ));
+        }
+        #[cfg(all(feature = "im", feature = "diesel-backend"))]
+        let activity = match self.device_profile_pool.clone() {
+            Some(pool) => Some((
+                pool,
+                self.message_server.read().await.online_registry().clone(),
+            )),
+            None => None,
+        };
+        let mut running = self.is_running.write().await;
+        #[cfg(all(feature = "im", feature = "diesel-backend"))]
+        if let Some((pool, registry)) = activity {
+            periodic_tasks.push(mp_im::envelope::activity::spawn_online_envelope_activity(
+                pool, registry,
             ));
         }
         self.start_background_tasks(&mut periodic_tasks);
@@ -1706,8 +1713,6 @@ impl ProtocolServer {
             periodic_tasks.push(dispatcher.spawn_managed(configured_poll_interval(), 64));
             info!("device-token endpoint outbox dispatcher started");
         }
-        #[cfg(all(feature = "im", feature = "diesel-backend"))]
-        self.start_online_envelope_activity();
         #[cfg(feature = "diesel-backend")]
         self.start_platform_revocations();
 
@@ -2126,8 +2131,6 @@ impl ProtocolServer {
                 }
             }
         }
-        #[cfg(all(feature = "im", feature = "diesel-backend"))]
-        self.drain_online_envelope_activity().await;
         #[cfg(feature = "diesel-backend")]
         self.stop_platform_revocations();
         #[cfg(feature = "im")]

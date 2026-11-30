@@ -454,6 +454,16 @@ async fn serve(settings: Settings, pool: PgPool) -> io::Result<()> {
                 .await;
         }),
     )];
+    if let Some(maintenance) = gateway.start_online_envelope_activity().await {
+        let mut shutdown = worker_shutdown.subscribe();
+        background.push((
+            "online envelope activity",
+            tokio::spawn(async move {
+                let _ = shutdown.recv().await;
+                maintenance.shutdown().await;
+            }),
+        ));
+    }
     let hosts = settings
         .hosts
         .iter()
