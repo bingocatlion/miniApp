@@ -49,6 +49,8 @@
   - 2026-11-30 Updates 清理协调器、扫描器、执行器、失败恢复组件和存储组装迁入 `mp-im`。兼容网关接入原存储、配置和指标。协调器在写入 `Running` 失败时跳过该任务，继续执行同批任务。基础套件 610 项、网关与 Redis 701 项、兼容入口与实库合同 33 项通过。 [回归记录](../../../docs/bugfix/BugFix-20261130-im-cleanup-start-state.md)
   - 2026-11-30 PostgreSQL 和内存清理仓储支持条件领取与失败重入队。重复入队保留已有状态，重试次数在状态切换时更新。基础套件 612 项、网关与 Redis 703 项、兼容存储与本地链路 19 项通过。ScyllaDB 原子状态切换仍待迁移。 [回归记录](../../../docs/bugfix/BugFix-20261130-im-cleanup-attempts.md)
   - 2026-11-30 ScyllaDB 清理任务按 ID 存储，通过轻量事务更新状态，并在 schema 初始化分页回填旧任务。基础套件 612 项、Scylla 功能套件 639 项通过，隔离 Cassandra 5.0.9 验证真实 CQL 并发、回填和重试。实际 ScyllaDB 验收继续跟踪。 [回归记录](../../../docs/bugfix/BugFix-20261130-im-scylla-cleanup-row.md)
+  - 2026-11-30 ScyllaDB 5.4.9 的 ARM64 官方镜像清单与镜像层在隔离 Linux 上完成校验和导入。数据库就绪查询期间宿主存储耗尽，虚拟磁盘报写入错误，XFS 停止服务。该次未取得 CQL 结果，已停止并清理隔离环境。
+  - 2026-11-30 死信记录、内存仓储和重放 worker 迁入 `mp-im`。兼容宿主提供既有 PostgreSQL 适配器，继续调用原公开入口。独立 `server` 套件通过 610 项，独立网关含真实 Redis 通过 712 项，兼容事件总线通过 73 项。Updates PostgreSQL 运行态 12 项和共享 MQ 11 项全部通过，含 7 项真实 JetStream 用例。`im,scylla-backend` 编译通过，两种独立配置的生产依赖图均排除 `mp-server`。 [接口与示例](../../../docs/detailed-design/services/mp-im.md)
 - [x] 1.2 `mp-server` 增加 feature `im = ["dep:mp-im", "mp-im/server"]`，`main.rs` 只保留一处 `#[cfg(feature="im")]` 装配（`mp_im::start / stop`），feature 关闭时 `/v1/open/im` 与 `/oauth2/im:credentials` 走 fallback 返回 3800；验证 L0 用例 `should_return_3800_when_im_feature_disabled` 通过
   - 2026-11-29 默认构建实测整段 `/v1/open/im` 路径、通知发送和凭据入口返回 3800。启用 IM 后凭据入口仍校验认证。两种构建各通过 6 项严格回归，默认二进制的路由清单排除回退方法。独立 crate 的启动与关闭装配仍待 1.1。 [回归记录](../../../docs/bugfix/BugFix-20261129-open-im-disabled-fallback.md)
   - 2026-11-29 `mp-server/im` 已选择可选的 `mp-im/server`。默认与仅开启 Redis 的服务依赖树均排除 `mp-im` 和协议 crate。统一启停装配继续跟踪。
@@ -77,6 +79,7 @@
   - 2026-11-30 独立镜像的 Kustomize 清单使用原生入口、只读签名密钥文件和 Pod UID 节点标识。三个渲染合同通过，核对挂载权限、双副本、健康探针和两个 Ingress 路径。三个本地 WSS 进程合同使用签名文件和 Pod UID，验证两种凭据、Redis 注册与注销、跨节点收发、补差和撤销。镜像与真实集群仍待验收。 [独立部署清单](../../../deploy/staging/im-standalone/kustomization.yaml)
   - 2026-11-30 新增独立 Linux 镜像工作流，直接以同一镜像启动两个网关，复用三进程 WSS 合同和真实 PG17、Redis。通过后导出镜像归档、SHA-256、镜像 ID 和验收日志。 [镜像工作流](../../../.github/workflows/im-gateway-image.yml)
   - 2026-11-30 本地启动脚本合同 2 项、部署清单 5 项和原生双网关实库合同通过。GitHub Actions 因账户付款或支出限额未分配 runner，运行步骤和产物均为 0。Docker 守护进程仍超时，Linux 镜像验收待完成。 [远端运行回执](https://github.com/bingocatlion/miniApp/actions/runs/46311534844)
+  - 2026-11-30 提交 `c5a28722` 的 macOS 原生三进程复验通过。PG17.12 和 Redis 下，独立 Auth 与两台 WSS 网关实测跨节点送达 1 条、换节点补齐 5 条、P2P 吊销和平台连接撤销。该提交的 Linux 镜像作业未分配 runner，执行步骤为 0。 [远端运行回执](https://github.com/bingocatlion/miniApp/actions/runs/46361290945)
 
 ## 2. 上游测试移植（第 2–6 周，BE3）
 

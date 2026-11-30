@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use tokio::sync::watch;
 
-use crate::updates::backends::UpdatesTraitBundle;
-use crate::updates::event_bus::dead_letter_store::{DeadLetterRecord, DeadLetterStore};
+use super::dead_letter_store::{now_unix_ts, DeadLetterRecord, DeadLetterStore};
+use crate::updates::backends::storage::UpdatesTraitBundle;
 use crate::updates::traits::event_bus::UpdatesEventProducer;
 use crate::updates::types::{UpdateMessage, UpdatePartitionKey, UpdatesEvent, UpdatesStorageError};
 use crate::updates::write::seq_deliverer::SeqDeliverer;
@@ -133,6 +133,7 @@ pub trait DeadLetterReplayMetricsSink: Send + Sync {
     fn record_dead_letter_replay_report(&self, report: DeadLetterReplayWorkerReport);
 }
 
+/// Replays due Updates records through the storage and event producer supplied by the host.
 pub struct DeadLetterReplayWorker {
     store: Arc<dyn DeadLetterStore>,
     backend: UpdatesTraitBundle,
@@ -151,6 +152,7 @@ impl std::fmt::Debug for DeadLetterReplayWorker {
 }
 
 impl DeadLetterReplayWorker {
+    /// Creates a worker that can be ticked directly without an event producer.
     pub fn new(
         store: Arc<dyn DeadLetterStore>,
         backend: UpdatesTraitBundle,
@@ -159,6 +161,7 @@ impl DeadLetterReplayWorker {
         Self::new_with_runtime_parts(store, backend, None, config, None)
     }
 
+    /// Attaches optional device SEQ publishing and runtime metrics.
     pub fn new_with_runtime_parts(
         store: Arc<dyn DeadLetterStore>,
         backend: UpdatesTraitBundle,
@@ -175,6 +178,7 @@ impl DeadLetterReplayWorker {
         }
     }
 
+    /// Starts the configured loop. Sending or dropping the returned handle stops it.
     pub fn spawn(
         self: Arc<Self>,
         runtime_config: DeadLetterReplayRuntimeConfig,
@@ -201,7 +205,7 @@ impl DeadLetterReplayWorker {
         loop {
             tokio::select! {
                 _ = interval.tick() => {
-                    let now = current_unix_seconds();
+                    let now = now_unix_ts();
                     match self.run_once(now).await {
                         Ok(report) => {
                             if let Some(metrics) = &self.metrics {
@@ -220,6 +224,7 @@ impl DeadLetterReplayWorker {
         }
     }
 
+    /// Processes one batch whose retry time has elapsed.
     pub async fn run_once(
         &self,
         now_unix_seconds: i64,
@@ -463,13 +468,6 @@ fn next_retry_at(now_unix_seconds: i64, base_backoff_seconds: i64, attempt: u32)
     now_unix_seconds + base_backoff_seconds.max(1).saturating_mul(multiplier)
 }
 
-fn current_unix_seconds() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs() as i64
-}
-
 fn env_bool(key: &str, default: bool) -> bool {
     std::env::var(key)
         .ok()
@@ -516,16 +514,16 @@ mod tests {
     use im_protocol::protocol::UkUpdate;
 
     use super::*;
+    use crate::push::external_push_failure_store::InMemoryExternalPushFailureStore;
     use crate::updates::backends::memory::{
         MemoryChannelMessageStore, MemoryCleanupTaskStore, MemoryDeliveryMsgIdMapStore,
         MemoryDevicePushProgress, MemoryEventDedupStore, MemoryPtsCounter, MemoryPtsMessageStore,
         MemoryQtsCounter, MemoryQtsMessageStore, MemorySeqCounter, MemorySeqQueueStore,
     };
-    use crate::updates::backends::UpdatesTraitBundle;
+    use crate::updates::backends::storage::UpdatesTraitBundle;
     use crate::updates::event_bus::dead_letter_store::{
         DeadLetterRecord, DeadLetterStatus, DeadLetterStore, InMemoryDeadLetterStore,
     };
-    use crate::updates::push::external_push_failure_store::InMemoryExternalPushFailureStore;
     use crate::updates::traits::cleanup::CleanupTaskStore;
     use crate::updates::traits::counters::{
         AccountSeqCounter, DeliverySeqCounter, PtsCounter, QtsCounter, SeqCounter,
@@ -566,9 +564,7 @@ mod tests {
             event_dedup_store: Arc::new(MemoryEventDedupStore::default())
                 as Arc<dyn EventDedupStore>,
             external_push_failure_store: Some(Arc::new(InMemoryExternalPushFailureStore::new(100))
-                as Arc<
-                    dyn crate::updates::push::external_push_failure_store::ExternalPushFailureStore,
-                >),
+                as Arc<dyn crate::push::external_push_failure_store::ExternalPushFailureStore>),
         }
     }
 
