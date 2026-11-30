@@ -2,6 +2,8 @@
 
 use im_protocol::protocol::{UkUpdate, UkUpdates};
 
+use crate::routing::update_state::UpdateStateManager;
+use crate::updates::backends::storage::UpdatesTraitBundle;
 use crate::updates::computation::push_builder::build_updates_packet;
 use crate::updates::traits::counters::{AccountSeqCounter, QtsCounter};
 use crate::updates::traits::event_bus::UpdatesEventProducer;
@@ -10,7 +12,82 @@ use crate::updates::types::{
     PushNotification, PushType, UpdateMessage, UpdatePartitionKey, UpdatesEvent,
     UpdatesStorageError, WriteQtsResult,
 };
-use crate::updates::write::{build_qts_event_id, qts_count_for_update};
+
+use super::{build_device_qts_message, qts_count_for_update};
+
+/// Records positioned device updates through shared Updates storage.
+pub struct DeviceQtsWriter<'a> {
+    legacy: &'a UpdateStateManager,
+    backend: Option<&'a UpdatesTraitBundle>,
+}
+
+impl<'a> DeviceQtsWriter<'a> {
+    /// Borrows the storage selected by the caller's Updates reader.
+    pub fn new(legacy: &'a UpdateStateManager, backend: Option<&'a UpdatesTraitBundle>) -> Self {
+        Self { legacy, backend }
+    }
+
+    /// Preserves the device, QTS and account SEQ of an already positioned update.
+    pub fn prepare(position: WriteQtsResult, update: UkUpdate) -> UpdateMessage {
+        build_device_qts_message(position, update)
+    }
+
+    /// Records the positioned update for the direct compatibility path.
+    pub fn record(&self, message: &UpdateMessage) -> Result<(), UpdatesStorageError> {
+        let (app_id, user_id, device_id, qts) = (
+            message.app_id,
+            message.user_id,
+            message.device_id,
+            message.qts,
+        );
+        if let Some(backend) = self.backend {
+            let partition = UpdatePartitionKey::Device {
+                app_id,
+                user_id,
+                device_id,
+            };
+            if let Err(error) = backend.qts_counter.advance_qts_to(partition, qts) {
+                tracing::error!(app_id, user_id, device_id, qts, %error, "advance device QTS failed");
+            }
+            backend
+                .qts_message_store
+                .append_qts_message(partition, message.clone())?;
+        } else {
+            self.legacy.record_qts_update_for_app_device(
+                app_id,
+                user_id,
+                device_id,
+                qts,
+                message.update.clone(),
+            );
+        }
+        tracing::debug!(
+            app_id,
+            user_id,
+            device_id,
+            qts,
+            "recorded device QTS update"
+        );
+        Ok(())
+    }
+
+    /// Converts a write event into the existing device-targeted online push shape.
+    pub fn into_notification(mut message: UpdateMessage) -> PushNotification {
+        message.pts_count = 1;
+        message.qts_count = 0;
+        message.target_device_id = None;
+        message.account_seq = None;
+        message.event_id = None;
+        PushNotification {
+            app_id: message.app_id,
+            user_id: message.user_id,
+            device_ids: vec![message.device_id],
+            push_type: PushType::QtsUpdate,
+            seq: Some(message.seq),
+            update_message: Some(message),
+        }
+    }
+}
 
 /// QTS 写入输出。
 #[derive(Debug, Clone)]
@@ -90,22 +167,15 @@ where
             "write_qts_update allocated counters"
         );
 
-        let message = UpdateMessage {
+        let result = WriteQtsResult {
             app_id,
-            channel_id: None,
             user_id,
             device_id,
-            pts: 0,
             qts,
             seq,
-            pts_count: 0,
-            qts_count,
-            target_device_id: Some(device_id),
-            account_seq: Some(seq),
-            delivery_seq: None,
-            event_id: Some(build_qts_event_id(app_id, user_id, device_id, qts, seq)),
-            update: update.clone(),
         };
+        let mut message = build_device_qts_message(result, update.clone());
+        message.account_seq = Some(seq);
         self.qts_store
             .append_qts_message(qts_partition, message.clone())?;
 
@@ -132,13 +202,7 @@ where
         );
 
         Ok(QtsWriteOutput {
-            result: WriteQtsResult {
-                app_id,
-                user_id,
-                device_id,
-                qts,
-                seq,
-            },
+            result,
             message,
             packet,
         })
@@ -151,6 +215,8 @@ mod tests {
     use crate::updates::backends::memory::{
         MemoryQtsCounter, MemoryQtsMessageStore, MemorySeqCounter,
     };
+    use crate::updates::backends::storage::UpdatesStorage;
+    use crate::updates::config::{UpdatesConfig, UpdatesStorageBackend};
     use crate::updates::event_bus::InMemoryBasuEventBus;
     use crate::updates::traits::counters::SeqCounter;
     use crate::updates::traits::event_bus::UpdatesEventConsumer;
@@ -158,6 +224,76 @@ mod tests {
     use im_protocol::protocol::{
         uk_update, uk_updates, UpdateNewEncryptedMessageCtor, UpdateUserTypingCtor,
     };
+
+    /// Direct persistence uses the full event and the device's exact scope.
+    #[test]
+    fn should_record_positioned_qts_without_the_platform_server() {
+        let state = UpdateStateManager::new();
+        let backend = UpdatesStorage::new(UpdatesConfig {
+            storage_backend: UpdatesStorageBackend::Memory,
+            ..Default::default()
+        })
+        .build_trait_bundle()
+        .unwrap();
+        let writer = DeviceQtsWriter::new(&state, Some(&backend));
+        let update = qts_update();
+        let message = DeviceQtsWriter::prepare(
+            WriteQtsResult {
+                app_id: 9,
+                user_id: 42,
+                device_id: 7,
+                qts: 1,
+                seq: 15,
+            },
+            update.clone(),
+        );
+        let partition = UpdatePartitionKey::Device {
+            app_id: 9,
+            user_id: 42,
+            device_id: 7,
+        };
+
+        writer.record(&message).unwrap();
+
+        assert_eq!(backend.qts_counter.current_qts(partition).unwrap(), 1);
+        let stored = backend
+            .qts_message_store
+            .list_qts_messages_since(partition, 0)
+            .unwrap();
+        assert_eq!(stored.len(), 1);
+        let stored = &stored[0];
+        assert_eq!((stored.qts, stored.seq, stored.qts_count), (1, 15, 1));
+        assert_eq!(stored.target_device_id, Some(7));
+        assert_eq!(stored.account_seq, Some(15));
+        assert_eq!(stored.event_id.as_deref(), Some("qts:9:42:7:1:15"));
+        assert_eq!(stored.update, update);
+
+        let other = UpdatePartitionKey::Device {
+            app_id: 10,
+            user_id: 42,
+            device_id: 7,
+        };
+        assert_eq!(backend.qts_counter.current_qts(other).unwrap(), 0);
+        assert!(backend
+            .qts_message_store
+            .list_qts_messages_since(other, 0)
+            .unwrap()
+            .is_empty());
+
+        let notification = DeviceQtsWriter::into_notification(message);
+        assert_eq!(notification.push_type, PushType::QtsUpdate);
+        assert_eq!(notification.device_ids, vec![7]);
+        assert_eq!(notification.seq, Some(15));
+        let payload = notification.update_message.unwrap();
+        assert_eq!(
+            (payload.qts, payload.pts_count, payload.qts_count),
+            (1, 1, 0)
+        );
+        assert_eq!(payload.target_device_id, None);
+        assert_eq!(payload.account_seq, None);
+        assert_eq!(payload.event_id, None);
+        assert_eq!(payload.update, update);
+    }
 
     #[derive(Debug, Clone, Copy)]
     struct FailingEventProducer;

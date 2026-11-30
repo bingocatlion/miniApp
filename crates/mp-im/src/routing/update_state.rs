@@ -372,6 +372,23 @@ impl UpdateStateManager {
         }
     }
 
+    /// Records a consumed device event before advancing its local QTS watermark.
+    pub fn apply_qts_update_for_app_device(
+        &self,
+        app_id: i64,
+        user_id: i64,
+        device_id: i64,
+        qts: i64,
+        update: UkUpdate,
+    ) {
+        self.record_qts_update_for_app_device(app_id, user_id, device_id, qts, update);
+        if qts > 0 {
+            let mut heads = self.qts_state.write();
+            let head = heads.entry((app_id, user_id, device_id)).or_default();
+            *head = (*head).max(qts);
+        }
+    }
+
     pub fn record_channel_update(&self, channel_id: i64, pts: i64, update: UkUpdate) {
         self.record_channel_update_for_app((self.default_app_id)(), channel_id, pts, update)
     }

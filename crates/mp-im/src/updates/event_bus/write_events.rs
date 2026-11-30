@@ -109,7 +109,7 @@ impl<'a> WriteEventApplier<'a> {
         }
         match self.storage {
             WriteEventStorage::Legacy(state) => {
-                state.record_qts_update_for_app_device(
+                state.apply_qts_update_for_app_device(
                     message.app_id,
                     message.user_id,
                     message.device_id,
@@ -460,6 +460,71 @@ mod tests {
             assert_eq!(result.other_updates, vec![update]);
         }
         assert!(legacy.get_channel_state(channel_id).is_none());
+    }
+
+    /// A receiving node can serve QTS difference without allocating a position locally.
+    #[test]
+    fn should_expose_consumed_qts_at_the_device_watermark() {
+        use im_protocol::protocol::{
+            uk_update, updates_difference, UpdateNewEncryptedMessageCtor,
+            UpdatesGetDifferenceRequest,
+        };
+
+        use crate::updates::{
+            backends::memory::MemoryQtsCounter, read::UpdatesReader, types::GetStateContext,
+            write::build_write_qts_event,
+        };
+
+        let legacy = UpdateStateManager::new();
+        let applier = WriteEventApplier::new(WriteEventStorage::Legacy(&legacy), None, &|_| {});
+        let progress = MemoryQtsCounter::default();
+        let reader = UpdatesReader::new(&legacy, None, &progress);
+        let scope = GetStateContext {
+            app_id: 9,
+            user_id: 42,
+            device_id: 7,
+        };
+        let update = UkUpdate {
+            kind: Some(uk_update::Kind::UpdateNewEncryptedMessage(
+                UpdateNewEncryptedMessageCtor {
+                    message: None,
+                    qts: 1,
+                },
+            )),
+        };
+        let UpdatesEvent::WriteQts(message) = build_write_qts_event(9, 42, 7, 1, 0, update.clone())
+        else {
+            unreachable!("device QTS write");
+        };
+
+        applier.write_qts(&message).unwrap();
+
+        let snapshot = reader.get_state(scope, |_| 0).state;
+        assert_eq!((snapshot.pts, snapshot.seq, snapshot.qts), (0, 0, 1));
+        let difference = reader
+            .get_difference(scope, &UpdatesGetDifferenceRequest::default(), |_| 0)
+            .unwrap();
+        let Some(updates_difference::Kind::UpdatesDifference(difference)) = difference.kind else {
+            panic!("expected the device's consumed update");
+        };
+        assert_eq!(difference.other_updates, vec![update]);
+
+        for other in [
+            GetStateContext {
+                app_id: 10,
+                ..scope
+            },
+            GetStateContext {
+                device_id: 8,
+                ..scope
+            },
+        ] {
+            assert_eq!(reader.get_state(other, |_| 0).state.qts, 0);
+            assert!(legacy
+                .qts_updates_since_for_app_device(other.app_id, other.user_id, other.device_id, 0)
+                .updates
+                .is_empty());
+        }
     }
 
     /// Checks account, device and channel scopes, including validation before claiming an ID.

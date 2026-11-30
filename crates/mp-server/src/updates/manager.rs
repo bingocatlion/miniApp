@@ -45,20 +45,18 @@ use crate::updates::traits::event_bus::{UpdatesEventConsumer, UpdatesEventProduc
 use crate::updates::types::{
     CleanupTask, CleanupTaskType, GetStateContext, PushNotification, PushType, TaskStatus,
     UpdateMessage, UpdatePartitionKey, UpdatesEvent, UpdatesStorageError, WriteChannelResult,
-    WritePtsResult,
+    WritePtsResult, WriteQtsResult,
 };
 use crate::updates::write::channel_writer::{
     ChannelUpdatesWriter, ChannelWriter, SupergroupDispatchMode,
 };
+use crate::updates::write::qts_writer::DeviceQtsWriter;
 use crate::updates::write::seq_deliverer::SeqDeliverer;
 use crate::updates::write::seq_drain::SeqDrainer;
 use crate::updates::write::supergroup_member_cache::SupergroupMemberCountCache;
 #[cfg(test)]
 use crate::updates::write::{build_write_pts_event, requires_immediate_difference_visibility};
-use crate::updates::write::{
-    build_write_qts_event, delivery_class_for_update, pts_count_for_update, qts_count_for_update,
-    UpdateDeliveryClass,
-};
+use crate::updates::write::{delivery_class_for_update, pts_count_for_update, UpdateDeliveryClass};
 use mp_im::updates::event_bus::device_lifecycle::confirm_qts;
 use mp_im::updates::read::UpdatesReader;
 use mp_im::updates::write::account::AccountPtsWriter;
@@ -1382,38 +1380,33 @@ impl UpdatesManager {
         update: UkUpdate,
     ) {
         let (app_id, device_id) = normalize_scope_ids(app_id, device_id);
+        let position = WriteQtsResult {
+            app_id,
+            user_id,
+            device_id,
+            qts,
+            seq,
+        };
+        self.record_prepared_qts_update(DeviceQtsWriter::prepare(position, update));
+    }
+
+    /// Routes a prepared QTS update through the configured host transport.
+    fn record_prepared_qts_update(&self, message: UpdateMessage) {
+        let (app_id, user_id, device_id, qts, seq) = (
+            message.app_id,
+            message.user_id,
+            message.device_id,
+            message.qts,
+            message.seq,
+        );
         self.record_updates_qts_write_metric();
-        self.record_updates_qts_advance_count_metric(qts_count_for_update(&update).max(0) as u64);
-        let event = build_write_qts_event(app_id, user_id, device_id, qts, seq, update.clone());
-        if self.should_route_write_event_async() {
-            tracing::debug!(
-                target: "updates.manager",
-                app_id,
-                user_id,
-                device_id,
-                qts,
-                seq,
-                "record_qts_update_for_app_device routed to async write event path"
-            );
-        } else if let Some(backend) = &self.new_backend {
-            let key = UpdatePartitionKey::Device {
-                app_id,
-                user_id,
-                device_id,
-            };
-            let msg = match &event {
-                UpdatesEvent::WriteQts(message) => message.clone(),
-                _ => unreachable!("build_write_qts_event must return WriteQts"),
-            };
-            if let Err(e) = backend.qts_counter.advance_qts_to(key, qts) {
-                tracing::error!(target: "updates.manager", "advance_qts_to failed: {e}");
+        self.record_updates_qts_advance_count_metric(message.qts_count.max(0) as u64);
+        let asynchronous = self.should_route_write_event_async();
+        if !asynchronous {
+            let writer = DeviceQtsWriter::new(&self.legacy_state, self.new_backend.as_ref());
+            if let Err(error) = writer.record(&message) {
+                tracing::error!(target: "updates.manager", app_id, user_id, device_id, qts, %error, "append_qts_message failed");
             }
-            if let Err(e) = backend.qts_message_store.append_qts_message(key, msg) {
-                tracing::error!(target: "updates.manager", "append_qts_message failed: {e}");
-            }
-        } else {
-            self.legacy_state
-                .record_qts_update_for_app_device(app_id, user_id, device_id, qts, update);
         }
         self.enqueue_l2_retention_cleanup_if_needed(
             UpdatePartitionKey::Device {
@@ -1424,7 +1417,7 @@ impl UpdatesManager {
             None,
             Some(qts),
         );
-        self.publish_event_best_effort(event);
+        self.publish_event_best_effort(UpdatesEvent::WriteQts(message));
         tracing::debug!(
             target: "updates.manager",
             app_id,
@@ -1432,6 +1425,7 @@ impl UpdatesManager {
             device_id,
             qts,
             seq,
+            asynchronous,
             "record_qts_update_for_app_device finished"
         );
     }
@@ -1447,32 +1441,18 @@ impl UpdatesManager {
         update: UkUpdate,
     ) {
         let (app_id, device_id) = normalize_scope_ids(app_id, device_id);
-        self.record_qts_update_for_app_device(app_id, user_id, device_id, qts, seq, update.clone());
-        let update_message = UpdateMessage {
+        let position = WriteQtsResult {
             app_id,
-            channel_id: None,
             user_id,
             device_id,
-            pts: 0,
             qts,
             seq,
-            event_id: None,
-            update,
-
-            pts_count: 1,
-            qts_count: 0,
-            target_device_id: None,
-            account_seq: None,
-            delivery_seq: None,
         };
-        self.publish_event_best_effort(UpdatesEvent::PushNotification(PushNotification {
-            app_id,
-            user_id,
-            device_ids: vec![device_id],
-            push_type: PushType::QtsUpdate,
-            update_message: Some(update_message),
-            seq: Some(seq),
-        }));
+        let message = DeviceQtsWriter::prepare(position, update);
+        self.record_prepared_qts_update(message.clone());
+        self.publish_event_best_effort(UpdatesEvent::PushNotification(
+            DeviceQtsWriter::into_notification(message),
+        ));
     }
 
     /// 账户级 L0 在线实时投递。

@@ -10,7 +10,7 @@ pub mod supergroup_member_cache;
 
 use im_protocol::protocol::{uk_update, UkUpdate};
 
-use crate::updates::types::{UpdateMessage, UpdatesEvent};
+use crate::updates::types::{UpdateMessage, UpdatesEvent, WriteQtsResult};
 
 /// 更新投递层分类。
 ///
@@ -243,8 +243,27 @@ pub fn build_write_qts_event(
     seq: i64,
     update: UkUpdate,
 ) -> UpdatesEvent {
+    let position = WriteQtsResult {
+        app_id,
+        user_id,
+        device_id,
+        qts,
+        seq,
+    };
+    UpdatesEvent::WriteQts(build_device_qts_message(position, update))
+}
+
+/// Builds the stored and published representation of a positioned device update.
+fn build_device_qts_message(position: WriteQtsResult, update: UkUpdate) -> UpdateMessage {
+    let WriteQtsResult {
+        app_id,
+        user_id,
+        device_id,
+        qts,
+        seq,
+    } = position;
     let qts_count = qts_count_for_update(&update);
-    UpdatesEvent::WriteQts(UpdateMessage {
+    UpdateMessage {
         app_id,
         channel_id: None,
         user_id,
@@ -259,7 +278,7 @@ pub fn build_write_qts_event(
         delivery_seq: None,
         event_id: Some(build_qts_event_id(app_id, user_id, device_id, qts, seq)),
         update,
-    })
+    }
 }
 
 #[cfg(test)]

@@ -205,6 +205,10 @@ IM 方法、类型及描述符 SHALL 保留在 `im.protocol`。小程序新增 W
 - **WHEN** 两个应用使用相同频道 ID，分别直接写入频道更新或消费总线事件
 - **THEN** `updates.getChannelDifference` 只使用认证连接所在应用的频道 PTS 和更新队列
 
+#### Scenario: 兼容内存路径消费远端设备更新
+- **WHEN** 节点消费指定应用、账号和设备的 QTS 事件，且本机没有为该事件分配位置
+- **THEN** `updates.getState` 报告该设备当前 QTS，`updates.getDifference` 可返回对应更新，其他设备和应用的位置保持独立
+
 ### Requirement: 多实例集群注册与跨实例路由
 每个 `im` 角色实例 SHALL 通过 Redis 注册到 `ClusterRuntime` 并每 30 秒心跳；90 秒无心跳判定为可疑，150 秒判定为死亡并触发故障转移。发往连接在另一实例上的用户的消息 MUST 经节点总线路由到该实例投递。
 
