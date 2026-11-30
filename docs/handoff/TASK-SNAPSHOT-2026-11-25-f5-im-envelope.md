@@ -2150,3 +2150,8 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 从归档解压的新目录构建常规 IM 宿主、独立网关、迁移工具及 ScyllaDB 兼容宿主。两种宿主均保留设备注册和 IM 凭据入口。小程序清单、轮换、启动及事件上报由原平台构建装配。 [路由合同](../../scripts/test/im-host-source-bundle-test.sh)
 - 从同一归档构建的进程通过 5 项实库联调。PostgreSQL 17.12 和 Redis 上覆盖 Auth 凭据、独立网关跨节点送达、撤销和停机外推。ScyllaDB 5.4.9 配合 PostgreSQL 身份、Redis 和 NATS JetStream 通过兼容宿主验收。
 - 双 SDK 回执分别为 `01a22e58-96c8-7636-a568-364d115e823e`（`packaged`）和 `01a22e58-adcc-753f-87e3-425b46ab475b`（`packaged-scylla`）。两条回执均记录在线位置 1–2、离线位置 3–7 和 PTS 增量 5。F5 为 48/59，正式预发由原任务验收。 [运行合同](../../scripts/test/im-host-source-bundle-test.sh)
+
+### 2026-12-01 · 设备投递批次原子预留序号
+
+- 定序回归复现两个写入者重叠使用投递序号 2。共享 `SeqDeliverer` 改用批量预留接口，内存、PostgreSQL、ScyllaDB 和 Redis 各自原子推进。缓存回退使用实占区间。 [回归记录](../bugfix/BugFix-20261201-im-delivery-seq-ranges.md)
+- `mp-im/server` 674 项及三种实库上的 48 项回归通过。F5 为 48/59，远端 CI 继续由原门禁验收。 [并发合同](../../crates/mp-server/tests/updates_store_parity_contract_test.rs)

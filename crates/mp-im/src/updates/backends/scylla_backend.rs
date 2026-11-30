@@ -584,7 +584,7 @@ impl ScyllaUpdatesBackend {
         &self,
         key: UpdatePartitionKey,
         column: CounterColumn,
-        count: i32,
+        count: i64,
     ) -> Result<i64, UpdatesStorageError> {
         if count <= 0 {
             return Err(UpdatesStorageError::QueryFailed(format!(
@@ -598,7 +598,9 @@ impl ScyllaUpdatesBackend {
 
         for _ in 0..self.lwt_max_retries {
             let current = self.current_counter(key, column)?;
-            let next = current.saturating_add(count as i64);
+            let next = current.checked_add(count).ok_or_else(|| {
+                UpdatesStorageError::QueryFailed(format!("{} counter overflow", column.as_cql()))
+            })?;
 
             let session = Arc::clone(&self.session);
             let table = self.table_name(COUNTERS_TABLE);
@@ -1500,7 +1502,7 @@ impl PtsCounter for ScyllaUpdatesBackend {
     }
 
     fn advance_pts(&self, key: UpdatePartitionKey, count: i32) -> Result<i64, UpdatesStorageError> {
-        self.advance_counter_lwt(key, CounterColumn::Pts, count)
+        self.advance_counter_lwt(key, CounterColumn::Pts, i64::from(count))
     }
 
     fn advance_pts_to(
@@ -1561,6 +1563,14 @@ impl DeliverySeqCounter for ScyllaUpdatesBackend {
         self.increment_counter_lwt(key, CounterColumn::DeliverySeq)
     }
 
+    fn advance_delivery_seq(
+        &self,
+        key: UpdatePartitionKey,
+        count: i64,
+    ) -> Result<i64, UpdatesStorageError> {
+        self.advance_counter_lwt(key, CounterColumn::DeliverySeq, count)
+    }
+
     fn current_delivery_seq(&self, key: UpdatePartitionKey) -> Result<i64, UpdatesStorageError> {
         self.current_counter(key, CounterColumn::DeliverySeq)
     }
@@ -1580,7 +1590,7 @@ impl QtsCounter for ScyllaUpdatesBackend {
     }
 
     fn advance_qts(&self, key: UpdatePartitionKey, count: i32) -> Result<i64, UpdatesStorageError> {
-        self.advance_counter_lwt(key, CounterColumn::Qts, count)
+        self.advance_counter_lwt(key, CounterColumn::Qts, i64::from(count))
     }
 
     fn advance_qts_to(

@@ -102,6 +102,7 @@
   - 2026-12-01 清单令牌轮换的路由、运行时及专用仓储随 `miniapp-distribution` 装配。IM 专用构建仍提供设备注册和 IM 凭据，默认平台与 IM 构建各通过 6 项实库和路由合同。 [回归记录](../../../docs/bugfix/BugFix-20261201-im-manifest-rotation-boundary.md)
   - 2026-12-01 小程序 SDK 事件的校验与批次上限迁入 `mp-miniapp`，HTTP、专用配额和写入服务随分发 feature 装配。IM 专用构建的 21 项配置、路由和实库回归通过，签名上报在通用配额下返回 404 / 1002，收件箱和 outbox 均无写入。 [回归记录](../../../docs/bugfix/BugFix-20261201-im-distribution-events-boundary.md)
   - 2026-12-01 从 `efe77925` 的交付归档解压并链接常规 IM 宿主、独立网关、迁移工具及 ScyllaDB 兼容宿主。两种宿主的实际路由均保留设备注册和 IM 凭据。清单、轮换、启动和事件入口随平台分发构建装配。 [迁移包复验](../../../docs/handoff/TASK-SNAPSHOT-2026-11-25-f5-im-envelope.md#2026-12-01--小程序分发拆分后的-im-迁移包)
+  - 2026-12-01 `mp-im` 的 L1 设备投递器及缓存号段按批预留连续位置。内存、PostgreSQL、ScyllaDB 和 Redis 支持批量更新，两个并发写者的批次范围互不重叠。 [回归记录](../../../docs/bugfix/BugFix-20261201-im-delivery-seq-ranges.md)
 - [x] 1.2 `mp-server` 增加 feature `im = ["dep:mp-im", "mp-im/server"]`，`main.rs` 只保留一处 `#[cfg(feature="im")]` 装配（`mp_im::start / stop`），feature 关闭时 `/v1/open/im` 与 `/oauth2/im:credentials` 走 fallback 返回 3800；验证 L0 用例 `should_return_3800_when_im_feature_disabled` 通过
   - 2026-11-29 默认构建实测整段 `/v1/open/im` 路径、通知发送和凭据入口返回 3800。启用 IM 后凭据入口仍校验认证。两种构建各通过 6 项严格回归，默认二进制的路由清单排除回退方法。独立 crate 的启动与关闭装配仍待 1.1。 [回归记录](../../../docs/bugfix/BugFix-20261129-open-im-disabled-fallback.md)
   - 2026-11-29 `mp-server/im` 已选择可选的 `mp-im/server`。默认与仅开启 Redis 的服务依赖树均排除 `mp-im` 和协议 crate。统一启停装配继续跟踪。
@@ -144,6 +145,7 @@
   - 2026-11-27 四种服务组合下七个本地目标共 59 例通过，包括真实 Scylla runtime 与 PostgreSQL/Scylla 两侧的 parity。远端 `rust.yml` 仍为 `disabled_manually`，对应 CI job 尚待验收。
   - 2026-11-27 真实 `ProtocolServer` 工厂已验证在 Tokio 中启动 ScyllaDB，并在服务对象释放后继续读写。Scylla runtime、NATS 双节点和双库 parity 复核 34 例通过。
   - 2026-11-30 提交 `b043dcbd` 的 ScyllaDB 5.4.9 runtime 12 项、PG17.12 与 Scylla 双库 parity 12 项通过。LWT 诊断和后端重开测试均显式执行。远端 CI 回执继续跟踪。 [回归记录](../../../docs/bugfix/BugFix-20261130-im-scylla-cleanup-row.md)
+  - 2026-12-01 PostgreSQL 17.12、ScyllaDB 5.4.9 和 Redis 通过 15 项 parity 合同，包含三种后端的并发预留。与这次修改相关的运行态、Redis 队列和确认用例共 48 项通过。 [回归记录](../../../docs/bugfix/BugFix-20261201-im-delivery-seq-ranges.md)
 - [x] 2.3 移植推送 3 个测试（`push_bridge_delivery_test`、`push_observability_runtime_test`、`external_push_native_repository_contract_test`）；验证全绿
   - 2026-11-24 本地带 `im` feature 按严格脚本执行，三个目标分别通过 6、9、1 例，无失败或跳过。证据见 `docs/gates/G4-f2.md`。
 - [x] 2.4 移植设备 token 7 个测试（`admin_device_token_repository_contract_test`、`device_token_endpoint_{outbox_postgres_nats,repository_factory,repository_postgres,repository_scylla,sql_schema}_contract_test`、`device_token_repository_factory_contract_test`）；验证全绿

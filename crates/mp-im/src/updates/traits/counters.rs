@@ -103,6 +103,33 @@ pub trait DeliverySeqCounter: Send + Sync {
     /// 原子自增并返回新的 L1 投递 seq。
     fn next_delivery_seq(&self, key: UpdatePartitionKey) -> Result<i64, UpdatesStorageError>;
 
+    /// Reserves `count` contiguous delivery positions and returns the inclusive end.
+    /// Native stores reserve the range atomically. Older custom stores can only return
+    /// success when each individually allocated position is consecutive.
+    fn advance_delivery_seq(
+        &self,
+        key: UpdatePartitionKey,
+        count: i64,
+    ) -> Result<i64, UpdatesStorageError> {
+        if count <= 0 {
+            return Err(UpdatesStorageError::QueryFailed(
+                "delivery sequence count must be positive".into(),
+            ));
+        }
+        let first = self.next_delivery_seq(key)?;
+        let end = first.checked_add(count - 1).ok_or_else(|| {
+            UpdatesStorageError::QueryFailed("delivery sequence range overflow".into())
+        })?;
+        for offset in 1..count {
+            if self.next_delivery_seq(key)? != first + offset {
+                return Err(UpdatesStorageError::QueryFailed(
+                    "delivery sequence reservation was not contiguous".into(),
+                ));
+            }
+        }
+        Ok(end)
+    }
+
     /// 获取当前 L1 投递 seq（不自增）。
     fn current_delivery_seq(&self, key: UpdatePartitionKey) -> Result<i64, UpdatesStorageError>;
 
@@ -113,6 +140,14 @@ pub trait DeliverySeqCounter: Send + Sync {
 impl DeliverySeqCounter for Arc<dyn DeliverySeqCounter> {
     fn next_delivery_seq(&self, key: UpdatePartitionKey) -> Result<i64, UpdatesStorageError> {
         self.as_ref().next_delivery_seq(key)
+    }
+
+    fn advance_delivery_seq(
+        &self,
+        key: UpdatePartitionKey,
+        count: i64,
+    ) -> Result<i64, UpdatesStorageError> {
+        self.as_ref().advance_delivery_seq(key, count)
     }
 
     fn current_delivery_seq(&self, key: UpdatePartitionKey) -> Result<i64, UpdatesStorageError> {

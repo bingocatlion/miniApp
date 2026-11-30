@@ -197,6 +197,14 @@ impl DeliverySeqCounter for RedisCounterStore {
         self.incr_counter(key, "delivery_seq")
     }
 
+    fn advance_delivery_seq(
+        &self,
+        key: UpdatePartitionKey,
+        count: i64,
+    ) -> Result<i64, UpdatesStorageError> {
+        self.incr_counter_by(key, "delivery_seq", count)
+    }
+
     fn current_delivery_seq(&self, key: UpdatePartitionKey) -> Result<i64, UpdatesStorageError> {
         self.current_counter(key, "delivery_seq")
     }

@@ -1685,6 +1685,15 @@ impl DeliverySeqCounter for DieselDeliverySeqCounterFacade {
         self.backend.next_counter(DELIVERY_SEQ_COUNTERS_TABLE, key)
     }
 
+    fn advance_delivery_seq(
+        &self,
+        key: UpdatePartitionKey,
+        count: i64,
+    ) -> Result<i64, UpdatesStorageError> {
+        self.backend
+            .advance_counter(DELIVERY_SEQ_COUNTERS_TABLE, key, count)
+    }
+
     fn current_delivery_seq(&self, key: UpdatePartitionKey) -> Result<i64, UpdatesStorageError> {
         self.backend
             .current_counter(DELIVERY_SEQ_COUNTERS_TABLE, key)

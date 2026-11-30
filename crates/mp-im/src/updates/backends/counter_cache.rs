@@ -165,10 +165,14 @@ impl CounterSegmentStore for FollowStorageCounterSegmentStore {
                 })
             }
             CounterKind::DeliverySeq => {
-                let current = self.delivery_seq.current_delivery_seq(key)?;
-                Self::lease_by_loop(current, requested, || {
-                    self.delivery_seq.next_delivery_seq(key)
-                })
+                let end = self.delivery_seq.advance_delivery_seq(key, requested)?;
+                let start = end
+                    .checked_sub(requested - 1)
+                    .filter(|start| *start > 0)
+                    .ok_or_else(|| {
+                        UpdatesStorageError::QueryFailed("invalid delivery sequence segment".into())
+                    })?;
+                Ok(CounterSegment { start, end })
             }
             CounterKind::Qts => {
                 let current = self.qts.current_qts(key)?;
@@ -253,7 +257,9 @@ impl CounterCache for InMemoryCounterCache {
             )));
         }
         let mut entry = self.values.entry(key.to_owned()).or_insert(0);
-        *entry += count;
+        *entry = entry.checked_add(count).ok_or_else(|| {
+            UpdatesStorageError::QueryFailed("counter cache increment overflow".into())
+        })?;
         Ok(*entry)
     }
 
@@ -405,7 +411,10 @@ fn allocate_from_segment(
         }
         Ok(limit) => limit.unwrap_or(current),
     };
-    if current + count > limit {
+    let target = current.checked_add(count).ok_or_else(|| {
+        UpdatesStorageError::QueryFailed(format!("{} counter overflow", kind.as_str()))
+    })?;
+    if target > limit {
         let requested = normalize_segment_size(segment_size).max(count);
         let segment = segment_store.lease_segment(kind, key, requested)?;
         let expected_start = current.saturating_add(1);
@@ -459,7 +468,9 @@ fn allocate_durable_segment(
     );
     let requested = normalize_segment_size(segment_size).max(count);
     let segment = segment_store.lease_segment(kind, key, requested)?;
-    let allocated = segment.start + count - 1;
+    let allocated = segment.start.checked_add(count - 1).ok_or_else(|| {
+        UpdatesStorageError::QueryFailed(format!("{} fallback segment overflow", kind.as_str()))
+    })?;
     if allocated > segment.end {
         return Err(UpdatesStorageError::QueryFailed(format!(
             "{} fallback segment too small: allocated={allocated}, end={}",
@@ -784,13 +795,21 @@ impl CachedDeliverySeqCounter {
 
 impl DeliverySeqCounter for CachedDeliverySeqCounter {
     fn next_delivery_seq(&self, key: UpdatePartitionKey) -> Result<i64, UpdatesStorageError> {
+        self.advance_delivery_seq(key, 1)
+    }
+
+    fn advance_delivery_seq(
+        &self,
+        key: UpdatePartitionKey,
+        count: i64,
+    ) -> Result<i64, UpdatesStorageError> {
         allocate_from_segment(
             self.cache.as_ref(),
             self.segment_store.as_ref(),
             self.key_prefix.as_str(),
             CounterKind::DeliverySeq,
             key,
-            1,
+            count,
             self.segment_size,
         )
     }
@@ -1230,6 +1249,48 @@ mod tests {
         fn advance_to(&self, _key: &str, _target: i64) -> Result<i64, UpdatesStorageError> {
             Err(UpdatesStorageError::QueryFailed(self.reason.to_string()))
         }
+    }
+
+    /// A cache outage and a healthy cache reserve adjacent ranges from one durable counter.
+    #[test]
+    fn should_keep_delivery_ranges_disjoint_when_one_cache_fails() {
+        use crate::updates::backends::memory::MemorySeqCounter;
+
+        let storage = Arc::new(MemorySeqCounter::default());
+        let segments = test_segment_store(
+            Arc::new(MockPtsBase::new(0)),
+            storage.clone(),
+            storage.clone(),
+            storage.clone(),
+            Arc::new(MockQtsBase::new(0)),
+        );
+        let fallback = CachedDeliverySeqCounter::new(
+            Arc::new(FailingCounterCache {
+                reason: "unavailable",
+            }),
+            storage.clone(),
+            segments.clone(),
+            "delivery",
+        )
+        .with_segment_size(1);
+        let cached = CachedDeliverySeqCounter::new(
+            Arc::new(InMemoryCounterCache::new()),
+            storage.clone(),
+            segments,
+            "delivery",
+        )
+        .with_segment_size(1);
+        let key = UpdatePartitionKey::Device {
+            app_id: 9,
+            user_id: 42,
+            device_id: 3,
+        };
+
+        assert_eq!(fallback.advance_delivery_seq(key, 2).unwrap(), 2);
+        assert_eq!(cached.advance_delivery_seq(key, 3).unwrap(), 5);
+        assert_eq!(fallback.advance_delivery_seq(key, 2).unwrap(), 7);
+        assert!(storage.advance_delivery_seq(key, i64::MAX).is_err());
+        assert_eq!(storage.current_delivery_seq(key).unwrap(), 7);
     }
 
     struct LeaseFailingSegmentStore;

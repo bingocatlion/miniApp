@@ -20,6 +20,9 @@ mod postgres {
     use mp_server::updates::backends::diesel_pg_backend::{
         DieselPgCounters, DieselPgUpdatesBackend,
     };
+    use mp_server::updates::backends::diesel_unified_backend::{
+        DieselDeliverySeqCounterFacade, DieselUpdatesBackend,
+    };
     use std::sync::Arc;
 
     /// PG Updates backend on a fresh migrated database.
@@ -33,6 +36,14 @@ mod postgres {
     fn postgres_updates_counters_contract() {
         let counters = DieselPgCounters::new(backend("upd_counters"));
         contract::counters_contract(&counters, &counters, &counters);
+    }
+
+    /// The production PostgreSQL allocator reserves the whole batch in one increment.
+    #[test]
+    fn postgres_delivery_seq_ranges_contract() {
+        let url = pg_test_db::fresh_database_url("upd_delivery_range");
+        let backend = Arc::new(DieselUpdatesBackend::from_url(&url).expect("open Updates backend"));
+        contract::delivery_seq_ranges_contract(&DieselDeliverySeqCounterFacade::new(backend));
     }
 
     #[test]
@@ -103,6 +114,15 @@ mod scylla {
         contract::counters_contract(&backend, &backend, &backend);
     }
 
+    /// A concurrent lease on ScyllaDB cannot reuse any position of another batch.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn scylla_delivery_seq_ranges_contract() {
+        let Some(backend) = backend("delivery_range").await else {
+            return;
+        };
+        contract::delivery_seq_ranges_contract(&backend);
+    }
+
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn scylla_updates_pts_message_store_contract() {
         let Some(backend) = backend("pts").await else {
@@ -141,5 +161,27 @@ mod scylla {
             return;
         };
         contract::delivery_msg_id_map_contract(&backend);
+    }
+}
+
+#[cfg(feature = "redis-cache")]
+mod redis {
+    use super::contract;
+    use mp_server::updates::backends::redis_counter::RedisCounterStore;
+
+    /// Redis allocates each delivery batch using one increment on its device key.
+    #[test]
+    fn redis_delivery_seq_ranges_contract() {
+        let url = match std::env::var("UPDATES_REDIS_URL") {
+            Ok(url) => url,
+            Err(_) if std::env::var("STORAGE_PARITY_REDIS_REQUIRED").as_deref() == Ok("1") => {
+                panic!("UPDATES_REDIS_URL is required for the Redis delivery range contract")
+            }
+            Err(_) => return,
+        };
+        let counter =
+            RedisCounterStore::new(&url, format!("updates:parity:{}", contract::unique_id()))
+                .expect("connect Redis counter");
+        contract::delivery_seq_ranges_contract(&counter);
     }
 }

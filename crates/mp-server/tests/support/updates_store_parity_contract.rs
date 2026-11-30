@@ -9,7 +9,9 @@
 #![allow(dead_code)]
 
 use im_protocol::protocol::UkUpdate;
-use mp_server::updates::traits::counters::{PtsCounter, QtsCounter, SeqCounter};
+use mp_server::updates::traits::counters::{
+    DeliverySeqCounter, PtsCounter, QtsCounter, SeqCounter,
+};
 use mp_server::updates::traits::delivery_msg_id_map::{
     DeliveryMsgIdMapStore, DeliveryMsgIdMapping,
 };
@@ -23,6 +25,36 @@ use uuid::Uuid;
 /// Positive id from a fresh UUID so repeated runs on one store never collide.
 pub fn unique_id() -> i64 {
     (Uuid::new_v4().as_u128() as i64 & 0x0000_FFFF_FFFF_FFFF).max(1)
+}
+
+/// Competing writers reserve disjoint, contiguous ranges of the same device counter.
+pub fn delivery_seq_ranges_contract(counter: &dyn DeliverySeqCounter) {
+    let key = UpdatePartitionKey::Device {
+        app_id: 71,
+        user_id: unique_id(),
+        device_id: unique_id(),
+    };
+    let barrier = std::sync::Barrier::new(2);
+    let reserve = |count| {
+        barrier.wait();
+        let end = counter
+            .advance_delivery_seq(key, count)
+            .expect("reserve batch");
+        (end - count + 1, end)
+    };
+    let mut ranges = std::thread::scope(|scope| {
+        let first = scope.spawn(|| reserve(3));
+        let second = scope.spawn(|| reserve(2));
+        [first.join().unwrap(), second.join().unwrap()]
+    });
+    assert_eq!(ranges[0].1 - ranges[0].0 + 1, 3);
+    assert_eq!(ranges[1].1 - ranges[1].0 + 1, 2);
+    ranges.sort_unstable();
+    assert_eq!(ranges[0].0, 1);
+    assert_eq!(ranges[0].1 + 1, ranges[1].0);
+    assert_eq!(ranges[1].1, 5);
+    assert!(counter.advance_delivery_seq(key, 0).is_err());
+    assert_eq!(counter.next_delivery_seq(key).unwrap(), 6);
 }
 
 /// One update with the stream positions the stores index by.

@@ -76,12 +76,17 @@ where
             user_id,
             device_id,
         };
-        let updates_len = updates.len() as i64;
-        let seq_start = self.seq_counter.next_delivery_seq(device_partition)?;
-        for _ in 1..updates_len {
-            let _ = self.seq_counter.next_delivery_seq(device_partition)?;
-        }
-        let seq = seq_start + updates_len - 1;
+        let updates_len = i64::try_from(updates.len())
+            .map_err(|_| UpdatesStorageError::QueryFailed("too many updates in batch".into()))?;
+        let seq = self
+            .seq_counter
+            .advance_delivery_seq(device_partition, updates_len)?;
+        let seq_start = seq
+            .checked_sub(updates_len - 1)
+            .filter(|start| *start > 0)
+            .ok_or_else(|| {
+                UpdatesStorageError::QueryFailed("invalid delivery sequence range".into())
+            })?;
 
         tracing::debug!(
             target: "updates.write.seq_deliverer",
@@ -168,6 +173,68 @@ mod tests {
     use crate::updates::traits::event_bus::UpdatesEventConsumer;
     use crate::updates::types::UpdatesEvent;
     use im_protocol::protocol::{uk_update, uk_updates, UpdateUserTypingCtor};
+    use std::sync::atomic::{AtomicI64, Ordering};
+
+    /// Models a second writer taking the next ID after the first reservation.
+    #[derive(Default)]
+    struct InterleavedCounter {
+        counter: MemorySeqCounter,
+        competing_seq: AtomicI64,
+    }
+
+    impl DeliverySeqCounter for InterleavedCounter {
+        fn next_delivery_seq(&self, key: UpdatePartitionKey) -> Result<i64, UpdatesStorageError> {
+            let seq = self.counter.next_delivery_seq(key)?;
+            if seq == 1 {
+                self.competing_seq
+                    .store(self.counter.next_delivery_seq(key)?, Ordering::Relaxed);
+            }
+            Ok(seq)
+        }
+
+        fn advance_delivery_seq(
+            &self,
+            key: UpdatePartitionKey,
+            count: i64,
+        ) -> Result<i64, UpdatesStorageError> {
+            let end = self.counter.advance_delivery_seq(key, count)?;
+            self.competing_seq
+                .store(self.counter.next_delivery_seq(key)?, Ordering::Relaxed);
+            Ok(end)
+        }
+
+        fn current_delivery_seq(
+            &self,
+            key: UpdatePartitionKey,
+        ) -> Result<i64, UpdatesStorageError> {
+            self.counter.current_delivery_seq(key)
+        }
+
+        fn reset_delivery_seq(&self, key: UpdatePartitionKey) -> Result<(), UpdatesStorageError> {
+            self.counter.reset_delivery_seq(key)
+        }
+    }
+
+    /// A batch cannot write a delivery sequence already reserved by a competing writer.
+    #[test]
+    fn should_reserve_the_batch_before_a_competing_device_writer() {
+        let deliverer = SeqDeliverer::new(
+            InterleavedCounter::default(),
+            MemorySeqQueueStore::default(),
+            InMemoryBasuEventBus::new(),
+        );
+        let output = deliverer
+            .deliver(9, 42, 3, 100, vec![UkUpdate { kind: None }; 2])
+            .unwrap();
+        let competing = deliverer.seq_counter.competing_seq.load(Ordering::Relaxed);
+        assert!(competing > 0);
+        assert!(
+            !(output.seq_start..=output.seq).contains(&competing),
+            "batch range {}..={} overlaps competing sequence {competing}",
+            output.seq_start,
+            output.seq,
+        );
+    }
 
     #[derive(Debug, Clone, Copy)]
     struct FailingEventProducer;

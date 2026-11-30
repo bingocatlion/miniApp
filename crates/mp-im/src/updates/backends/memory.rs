@@ -129,8 +129,28 @@ impl AccountSeqCounter for MemorySeqCounter {
 
 impl DeliverySeqCounter for MemorySeqCounter {
     fn next_delivery_seq(&self, key: UpdatePartitionKey) -> Result<i64, UpdatesStorageError> {
+        self.advance_delivery_seq(key, 1)
+    }
+
+    fn advance_delivery_seq(
+        &self,
+        key: UpdatePartitionKey,
+        count: i64,
+    ) -> Result<i64, UpdatesStorageError> {
+        if count <= 0 {
+            return Err(UpdatesStorageError::QueryFailed(
+                "delivery sequence count must be positive".into(),
+            ));
+        }
         let mut counters = self.delivery_seq_counters.write();
-        let next = counters.get(&key).copied().unwrap_or(0) + 1;
+        let next = counters
+            .get(&key)
+            .copied()
+            .unwrap_or(0)
+            .checked_add(count)
+            .ok_or_else(|| {
+                UpdatesStorageError::QueryFailed("delivery sequence range overflow".into())
+            })?;
         counters.insert(key, next);
         Ok(next)
     }

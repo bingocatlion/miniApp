@@ -657,6 +657,8 @@ WebSocket 推送桥使用 `PushNotification.app_id` 选择宿主，缺省值沿�
 
 `SeqDrainer::confirm_delivery` 先保存确认游标，再从该设备的 L1 队列删除已确认的记录。例如，游标 2 已保存且清理失败时，重试同一 ACK 会删除第 1、2 条，保留第 3 条。重复确认已清理的范围会返回删除 0 条。
 
+`SeqDeliverer` 在入队前按应用、账号和设备一次预留整批 L1 投递序号。`DeliverySeqCounter::advance_delivery_seq` 返回闭区间末尾，调用方用批次长度计算开始位置。内存、PostgreSQL、ScyllaDB 和 Redis 各自通过一次原子更新推进计数器。缓存写入和回退租约沿用同一个预留契约。 [并发示例](../../../crates/mp-server/tests/support/updates_store_parity_contract.rs)
+
 `mp_im::updates::cleanup::from_backend(&config, stores, metrics)` 按 Updates 配置装配保留扫描、任务协调和清理执行。兼容宿主传入原存储和可选的 `CleanupMetrics`。启用清理后，宿主可以通过协调器的 `spawn` 启动循环，通过返回的关闭通道停止。协调器收到持久化 `Running` 的错误时跳过该任务，并继续处理同批其他任务。仍为 `Pending` 的任务由下一轮扫描处理。
 
 清理仓储按任务 ID、分片、创建时间和重试次数条件领取。比如两个网关同时读到重试次数为 0 的同一任务，只有一个能写入 `Running`。重复入队保留原状态。若执行失败，`requeue_failed` 仅更新匹配的失败尝试，持久化增加后的重试次数并清除上次的运行字段。
