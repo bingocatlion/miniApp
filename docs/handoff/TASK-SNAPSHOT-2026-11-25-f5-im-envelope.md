@@ -2095,3 +2095,8 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 导出清单加入 12 个版本化 CQL 文件，修复设备槽位和令牌引用版本的嵌入资源缺失。移动源码包后，`mp-server` 的 PostgreSQL、ScyllaDB、Redis 与 NATS feature 组合通过编译。包内 `mp-server`、`mp-im-gateway`、`mp-migrate` 三个目标完成链接及路由和依赖合同。 [打包回归](../bugfix/BugFix-20261201-im-source-bundle-scylla-cql.md)
 - 包内程序在 PostgreSQL 17.12 和 Redis 上通过双节点送达与五条补齐、停机外推结果和授权凭据合同。磁盘不足损坏首轮播种程序，重建后 G4 单独通过。回执 `01a22dda-0f86-7262-8557-d2f665cc51df` 核对在线位置 1–2 与离线位置 3–7、PTS 增量 5。
 - F5 为 48/59。此阶段验收隔离源码包和本机 PostgreSQL 运行。ScyllaDB 实库、预发及真机继续由原任务验收。 [源码迁移说明](../detailed-design/services/mp-server.md#postgresql-im-源码迁移)
+
+### 2026-12-01 · 可选后端的源码包宿主通过原生链接
+
+- 从 `2b844f63` 压缩包解压，使用 `--no-default-features --features diesel-backend,im,scylla-backend,redis-cache,mq-nats` 完成 `mp-server` 链接。包内二进制的 `routes --json` 保留 `oauth.im.credentials` 与 `dist.device.register`，清单和启动检查由原平台构建提供。PostgreSQL IM 宿主的依赖边界复验通过。 [宿主依赖合同](../../scripts/test/im-host-dependency-boundary.sh)
+- 本轮的 Alpine 测试机未通过 SSH 认证，已关闭。ScyllaDB 实库启动和运行继续待验。F5 为 48/59。
