@@ -922,7 +922,7 @@ fn inventory_generator_keeps_initconnection_authenticated_and_mutating() {
 #[test]
 fn initconnection_production_registration_uses_the_bounded_nested_allowlist() {
     let protocol_server = read("src/messaging/protocol_server.rs");
-    let init_handler = read("src/messaging/init_connection_handler.rs");
+    let init_policy = read("../mp-im/src/protocol/init_connection.rs");
 
     assert!(
         protocol_server.contains("production_nested_method_policies()"),
@@ -938,7 +938,7 @@ fn initconnection_production_registration_uses_the_bounded_nested_allowlist() {
         "production InitConnection must not silently disable every nested query"
     );
     assert!(
-        init_handler.contains("ApiMethodId::ApiMessagesGetdhconfig as i32"),
+        init_policy.contains("ApiMethodId::ApiMessagesGetdhconfig as i32"),
         "the production allowlist must name the authenticated read-only DH query"
     );
 }

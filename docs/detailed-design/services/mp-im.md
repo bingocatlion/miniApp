@@ -148,7 +148,9 @@ Updates 编解码、差量、状态计算和写入在 `mp-im` 内运行。独立
 
 路由每秒检查待重投队列。到达退避时间后，`MessageRouterHost::user_delivery_is_ready` 确认原应用和账号有可推送的连接。兼容宿主复用 Wire2 注册表的正常连接筛选和 v2 同步门禁。离线及未就绪的记录继续等待。宿主停止协议服务前回收重投任务。`process_queued_messages` 仍提供显式尝试入口。
 
-同步 IM 方法可以在解码请求前调用 `routing::tenant_scope::require_tenant_app_scope`。例如，兼容的 `messages.getDhConfig` 先读取已认证连接的账号、租户和宿主，再通过平台注入的查询检查映射。查询结果不匹配时，拒绝请求并保留原 RPC 错误语义。
+宿主可以用 `protocol::dh_config::MessagesGetDhConfigHandler::new(check_scope)` 注册 `messages.getDhConfig`。例如，兼容宿主把 `check_scope` 接到 `routing::tenant_scope::require_tenant_app_scope`，先从已认证连接取账号、租户和宿主，再查询平台映射。共享处理器只有在映射校验成功后才解码参数。已缓存版本 1 且请求 256 字节随机数据时，返回携带 256 字节数据的 `MessagesDhConfigNotModified`。
+
+`protocol::init_connection` 提供 `initConnection` 的授权范围检查、64 KiB 请求上限和只读嵌套策略。生产白名单仅包含 `messages.getDhConfig`。兼容宿主通过 `NestedQueryDispatcher` 接入原注册表，嵌套查询使用父请求的认证上下文和独立取消令牌。成功返回后由宿主写入设备资料。
 
 `mp-server` 的 `MP_ROLE=im` 提供兼容入口。独立可执行文件 `mp-im-gateway` 装配 Wire2、PostgreSQL 平台授权和 Redis 投递。兼容入口的统一启停与独立镜像继续按 F5 验收。 [F5 D1.1](../../../openspec/changes/f5-im-p2p-runtime/design.md#d11-独立网关与业务协议包)
 

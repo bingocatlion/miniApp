@@ -1,0 +1,189 @@
+//! Policy, decoding and cooperative dispatch for the IM connection bootstrap.
+
+use std::time::Duration;
+
+use im_protocol::protocol::{ApiMethodId, ApiRequest, InitConnectionRequest};
+use im_protocol::rpc_context::RpcContext;
+use im_protocol::server::rpc::{RpcCancellationToken, RpcHandlerFuture};
+use im_protocol::{ProtocolError, ProtocolResult};
+use prost::Message;
+use uuid::Uuid;
+
+pub const MAX_NESTED_QUERY_BYTES: usize = 64 * 1024;
+pub const MAX_NESTED_DEPTH: u8 = 1;
+pub const NESTED_QUERY_DEADLINE: Duration = Duration::from_secs(5);
+
+/// Returns the production allowlist for authenticated, read-only nested queries.
+pub fn production_nested_method_policies() -> Vec<NestedMethodPolicy> {
+    vec![NestedMethodPolicy {
+        method_id: ApiMethodId::ApiMessagesGetdhconfig as i32,
+        mutating: false,
+    }]
+}
+
+/// Decode the outer message only after verifying the server-issued scope and policy.
+pub fn decode_init_connection(
+    context: &RpcContext,
+    params: &[u8],
+    policies: &[NestedMethodPolicy],
+) -> ProtocolResult<InitConnectionRequest> {
+    ensure_init_connection_scope(context)?;
+    if policies.is_empty() {
+        return Err(ProtocolError::RpcError {
+            code: 501,
+            message: "ApiInitconnection not implemented".to_string(),
+        });
+    }
+    if params.len() > MAX_NESTED_QUERY_BYTES {
+        return Err(ProtocolError::RpcError {
+            code: 413,
+            message: "INIT_CONNECTION_PAYLOAD_TOO_LARGE".to_string(),
+        });
+    }
+    InitConnectionRequest::decode(params)
+        .map_err(|error| ProtocolError::DecodingError(error.to_string()))
+}
+
+/// Require the server-issued authorization scope before the fail-closed policy gate.
+fn ensure_init_connection_scope(context: &RpcContext) -> ProtocolResult<()> {
+    let tenant_id = context
+        .tenant_id()
+        .ok_or_else(|| ProtocolError::AuthenticationFailed("tenant scope required".into()))?;
+    if tenant_id.parse::<Uuid>().is_err()
+        || context.auth_session_id().is_none()
+        || context.app_id().is_none_or(|value| value <= 0)
+        || context.user_id().is_none_or(|value| value <= 0)
+        || context.device_id() <= 0
+    {
+        return Err(ProtocolError::AuthenticationFailed(
+            "complete authorization scope required".into(),
+        ));
+    }
+    Ok(())
+}
+
+/// Host-provided policy for admitting a nested method.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NestedMethodPolicy {
+    pub method_id: i32,
+    pub mutating: bool,
+}
+
+/// Decode and validate a nested read-only query before any dispatch or side effect.
+pub fn decode_nested_read_only_query(
+    query: &[u8],
+    depth: u8,
+    policies: &[NestedMethodPolicy],
+) -> ProtocolResult<ApiRequest> {
+    if query.len() > MAX_NESTED_QUERY_BYTES {
+        return Err(ProtocolError::RpcError {
+            code: 413,
+            message: "INIT_CONNECTION_QUERY_TOO_LARGE".to_string(),
+        });
+    }
+    if depth != MAX_NESTED_DEPTH {
+        return Err(ProtocolError::RpcError {
+            code: 400,
+            message: "INIT_CONNECTION_NESTED_DEPTH_INVALID".to_string(),
+        });
+    }
+
+    let request = ApiRequest::decode(query)
+        .map_err(|error| ProtocolError::DecodingError(error.to_string()))?;
+    if request.request_id <= 0 || request.method.trim().is_empty() || request.method_id == 0 {
+        return Err(ProtocolError::RpcError {
+            code: 400,
+            message: "INIT_CONNECTION_NESTED_REQUEST_INVALID".to_string(),
+        });
+    }
+    if request.method_id == ApiMethodId::ApiInitconnection as i32 {
+        return Err(ProtocolError::RpcError {
+            code: 400,
+            message: "INIT_CONNECTION_NESTED_RECURSION".to_string(),
+        });
+    }
+
+    let policy = policies
+        .iter()
+        .find(|policy| policy.method_id == request.method_id)
+        .ok_or_else(|| ProtocolError::RpcError {
+            code: 403,
+            message: "INIT_CONNECTION_NESTED_METHOD_NOT_ALLOWED".to_string(),
+        })?;
+    if policy.mutating {
+        return Err(ProtocolError::RpcError {
+            code: 403,
+            message: "INIT_CONNECTION_NESTED_WRITE_NOT_ALLOWED".to_string(),
+        });
+    }
+
+    Ok(request)
+}
+
+/// Host registry that dispatches nested calls without replacing the outer authorization context.
+pub trait NestedQueryDispatcher: Sync {
+    /// Checks that a method participates in cooperative cancellation.
+    fn supports_async_dispatch(&self, method_id: i32) -> bool;
+
+    /// Dispatches through the host's existing async admission and handler path.
+    fn dispatch<'a>(
+        &'a self,
+        context: &'a RpcContext,
+        method_id: i32,
+        params: &'a [u8],
+        cancellation: RpcCancellationToken,
+    ) -> RpcHandlerFuture<'a>;
+}
+
+/// Runs a bounded nested query with the original authenticated context and a child cancellation token.
+pub async fn dispatch_nested_read_only_query(
+    registry: &impl NestedQueryDispatcher,
+    context: &RpcContext,
+    query: &[u8],
+    depth: u8,
+    policies: &[NestedMethodPolicy],
+    parent_cancellation: RpcCancellationToken,
+    deadline: Duration,
+) -> ProtocolResult<Vec<u8>> {
+    let request = decode_nested_read_only_query(query, depth, policies)?;
+    if parent_cancellation.is_cancelled() {
+        return Err(ProtocolError::RpcError {
+            code: 408,
+            message: "RPC_CANCELLED".to_string(),
+        });
+    }
+    if !registry.supports_async_dispatch(request.method_id) {
+        return Err(ProtocolError::InternalError(
+            "nested method does not support asynchronous dispatch".to_string(),
+        ));
+    }
+
+    let nested_cancellation = RpcCancellationToken::default();
+    let dispatch = registry.dispatch(
+        context,
+        request.method_id,
+        &request.params,
+        nested_cancellation.clone(),
+    );
+    tokio::pin!(dispatch);
+
+    tokio::select! {
+        result = &mut dispatch => result,
+        _ = parent_cancellation.cancelled() => {
+            nested_cancellation.cancel();
+            let _ = tokio::time::timeout(Duration::from_millis(100), &mut dispatch).await;
+            Err(ProtocolError::RpcError {
+                code: 408,
+                message: "RPC_CANCELLED".to_string(),
+            })
+        }
+        _ = tokio::time::sleep(deadline) => {
+            nested_cancellation.cancel();
+            let _ = tokio::time::timeout(Duration::from_millis(100), &mut dispatch).await;
+            Err(ProtocolError::RpcError {
+                code: 408,
+                message: "RPC_DEADLINE_EXCEEDED".to_string(),
+            })
+        }
+    }
+}

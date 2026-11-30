@@ -17,6 +17,8 @@ use uuid::Uuid;
 
 pub mod auth_scope;
 pub mod connection;
+pub mod dh_config;
+pub mod init_connection;
 #[cfg(feature = "postgres")]
 pub mod platform_auth;
 #[cfg(feature = "postgres")]
