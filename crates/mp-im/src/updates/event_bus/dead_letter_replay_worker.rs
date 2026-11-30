@@ -2,15 +2,19 @@
 
 use std::collections::HashSet;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tokio::sync::watch;
 
-use super::dead_letter_store::{now_unix_ts, DeadLetterRecord, DeadLetterStore};
+use super::dead_letter_store::{
+    now_unix_ts, DeadLetterRecord, DeadLetterReplayOutcome, DeadLetterStore,
+};
 use crate::updates::backends::storage::UpdatesTraitBundle;
 use crate::updates::traits::event_bus::UpdatesEventProducer;
 use crate::updates::types::{UpdateMessage, UpdatePartitionKey, UpdatesEvent, UpdatesStorageError};
 use crate::updates::write::seq_deliverer::SeqDeliverer;
+
+const REPLAY_LEASE_SECONDS: i64 = 120;
 
 /// Dead-letter replay worker runtime loop config.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -229,16 +233,22 @@ impl DeadLetterReplayWorker {
         &self,
         now_unix_seconds: i64,
     ) -> Result<DeadLetterReplayWorkerReport, UpdatesStorageError> {
+        let started = Instant::now();
         let due_records = self
             .store
-            .list_due(now_unix_seconds, self.config.batch_size)?;
+            .list_replay_due(now_unix_seconds, self.config.batch_size)?;
         let mut report = DeadLetterReplayWorkerReport {
             due: due_records.len(),
             ..DeadLetterReplayWorkerReport::default()
         };
         for record in due_records {
-            self.replay_record(record, now_unix_seconds, &mut report)
-                .await?;
+            let elapsed = i64::try_from(started.elapsed().as_secs()).unwrap_or(i64::MAX);
+            self.replay_record(
+                record,
+                now_unix_seconds.saturating_add(elapsed),
+                &mut report,
+            )
+            .await?;
         }
         Ok(report)
     }
@@ -249,41 +259,58 @@ impl DeadLetterReplayWorker {
         now_unix_seconds: i64,
         report: &mut DeadLetterReplayWorkerReport,
     ) -> Result<(), UpdatesStorageError> {
+        let expires_at = now_unix_seconds.saturating_add(REPLAY_LEASE_SECONDS);
+        let Some(lease) = self
+            .store
+            .claim_replay(&record, now_unix_seconds, expires_at)?
+        else {
+            return Ok(());
+        };
         let event_type = event_type_name(&record.event);
         if !self.config.allowed_types.allows(event_type) {
-            self.store
-                .mark_terminal(&record.id, "unsupported_replay_event_type")?;
-            report.terminal += 1;
+            let finished = self.store.finish_replay(
+                &lease,
+                DeadLetterReplayOutcome::Terminal("unsupported_replay_event_type"),
+            )?;
+            report.terminal += usize::from(finished);
             return Ok(());
         }
 
-        let attempt = record.attempt_count.saturating_add(1);
-        let next_retry_at =
-            next_retry_at(now_unix_seconds, self.config.base_backoff_seconds, attempt);
-        self.store
-            .mark_retrying(&record.id, attempt, now_unix_seconds)?;
         report.retrying += 1;
 
-        if attempt > self.config.max_attempts {
-            self.store
-                .mark_terminal(&record.id, "retry_attempts_exhausted")?;
-            report.terminal += 1;
+        if record.attempt_count >= self.config.max_attempts {
+            let finished = self.store.finish_replay(
+                &lease,
+                DeadLetterReplayOutcome::Terminal("retry_attempts_exhausted"),
+            )?;
+            report.terminal += usize::from(finished);
             return Ok(());
         }
 
         match self.replay_event(&record.event) {
-            Ok(ReplayDecision::ResolvedExisting) => {
-                self.store.mark_resolved(&record.id, now_unix_seconds)?;
-                report.resolved += 1;
-            }
-            Ok(ReplayDecision::Replayed) => {
-                self.store.mark_resolved(&record.id, now_unix_seconds)?;
-                report.replayed += 1;
+            Ok(decision) => {
+                let finished = self
+                    .store
+                    .finish_replay(&lease, DeadLetterReplayOutcome::Resolved(now_unix_seconds))?;
+                match decision {
+                    ReplayDecision::ResolvedExisting => report.resolved += usize::from(finished),
+                    ReplayDecision::Replayed => report.replayed += usize::from(finished),
+                }
             }
             Err(error) => {
-                self.store
-                    .append_attempt(&record.id, &error, Some(next_retry_at))?;
-                report.rescheduled += 1;
+                let next_retry_at = next_retry_at(
+                    now_unix_seconds,
+                    self.config.base_backoff_seconds,
+                    lease.attempt_count,
+                );
+                let finished = self.store.finish_replay(
+                    &lease,
+                    DeadLetterReplayOutcome::Retry {
+                        next_retry_at,
+                        error: &error,
+                    },
+                )?;
+                report.rescheduled += usize::from(finished);
                 report.error += 1;
             }
         }
@@ -465,7 +492,7 @@ fn event_type_name(event: &UpdatesEvent) -> &'static str {
 fn next_retry_at(now_unix_seconds: i64, base_backoff_seconds: i64, attempt: u32) -> i64 {
     let exponent = attempt.saturating_sub(1).min(10);
     let multiplier = 2_i64.saturating_pow(exponent);
-    now_unix_seconds + base_backoff_seconds.max(1).saturating_mul(multiplier)
+    now_unix_seconds.saturating_add(base_backoff_seconds.max(1).saturating_mul(multiplier))
 }
 
 fn env_bool(key: &str, default: bool) -> bool {
@@ -617,6 +644,47 @@ mod tests {
                 ),
             },
         )
+    }
+
+    /// Both workers observe the same due snapshot before either commits its result.
+    #[tokio::test]
+    async fn dead_letter_replay_worker_rejects_a_second_worker_with_a_stale_snapshot() {
+        let store = Arc::new(InMemoryDeadLetterStore::new(10));
+        let mut message = update_message("concurrent-replay");
+        message.pts = 1;
+        let key = UpdatePartitionKey::User {
+            app_id: message.app_id,
+            user_id: message.user_id,
+        };
+        store
+            .save(dead_letter("shared", UpdatesEvent::WritePts(message), 100))
+            .unwrap();
+
+        let observed_by_first = store.list_due(100, 10).unwrap().pop().unwrap();
+        let observed_by_second = store.list_due(100, 10).unwrap().pop().unwrap();
+        let first_backend = shared_memory_bundle();
+        let second_backend = shared_memory_bundle();
+        let first_worker = worker(store.clone(), first_backend.clone());
+        let second_worker = worker(store.clone(), second_backend.clone());
+        let mut first = DeadLetterReplayWorkerReport::default();
+        let mut second = DeadLetterReplayWorkerReport::default();
+        first_worker
+            .replay_record(observed_by_first, 100, &mut first)
+            .await
+            .unwrap();
+        second_worker
+            .replay_record(observed_by_second, 100, &mut second)
+            .await
+            .unwrap();
+
+        assert_eq!(first.replayed, 1);
+        assert_eq!(second.replayed, 0, "a stale snapshot cannot replay again");
+        assert_eq!(first_backend.pts_message_store.count_pts(key).unwrap(), 1);
+        assert_eq!(second_backend.pts_message_store.count_pts(key).unwrap(), 0);
+        assert_eq!(
+            store.list(10).unwrap()[0].status,
+            DeadLetterStatus::Resolved
+        );
     }
 
     #[tokio::test]

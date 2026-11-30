@@ -15,6 +15,7 @@ use im_protocol::protocol::{
     peer, uk_message, uk_update, MessageZymixCtor, Peer, PeerUserCtor, UkMessage, UkUpdate,
     UpdateNewMessageCtor,
 };
+use mp_im::updates::event_bus::dead_letter_store::DeadLetterReplayOutcome;
 use mp_server::messaging::update_state::UpdateStateManager;
 use mp_server::repository::DevicePushProvider;
 use mp_server::updates::backends::diesel_pg_backend::DieselPgUpdatesBackend;
@@ -880,6 +881,68 @@ fn postgres_dead_letter_store_uses_migrated_table_with_restricted_login() {
         .unwrap();
     let error = store.list_due(110, 10).unwrap_err();
     assert!(error.to_string().contains("permission denied to set role"));
+}
+
+/// Two database pools compete for a record, then recover it after the winner stops.
+#[test]
+fn postgres_dead_letter_replay_recovers_expired_claim_and_rejects_stale_result() {
+    let url = fresh_updates_postgres_url("dead_letter_replay_ownership");
+    let open = || {
+        let pool = Pool::builder()
+            .max_size(1)
+            .build(ConnectionManager::new(&url))
+            .unwrap();
+        new_sql_store(pool).unwrap()
+    };
+    let first = open();
+    let second = open();
+    let id = "concurrent-dead-letter";
+    first.save(postgres_dead_letter_record(id, 100)).unwrap();
+    let observed_by_first = first.list_replay_due(100, 10).unwrap().pop().unwrap();
+    let observed_by_second = second.list_replay_due(100, 10).unwrap().pop().unwrap();
+    let barrier = std::sync::Barrier::new(2);
+    let (left, right) = std::thread::scope(|threads| {
+        let left = threads.spawn(|| {
+            barrier.wait();
+            first.claim_replay(&observed_by_first, 100, 220).unwrap()
+        });
+        let right = threads.spawn(|| {
+            barrier.wait();
+            second.claim_replay(&observed_by_second, 100, 220).unwrap()
+        });
+        (left.join().unwrap(), right.join().unwrap())
+    });
+    assert_ne!(
+        left.is_some(),
+        right.is_some(),
+        "only one database session may own the record"
+    );
+    let original_lease = left.or(right).unwrap();
+    assert_eq!(original_lease.attempt_count, 1);
+    assert!(first.list_replay_due(219, 10).unwrap().is_empty());
+    assert!(second.list_due(220, 10).unwrap().is_empty());
+
+    let interrupted = second.list_replay_due(220, 10).unwrap().pop().unwrap();
+    assert_eq!(interrupted.status, DeadLetterStatus::Retrying);
+    let replacement = second
+        .claim_replay(&interrupted, 220, 340)
+        .unwrap()
+        .unwrap();
+    assert_eq!(replacement.attempt_count, 2);
+    assert!(!first
+        .finish_replay(&original_lease, DeadLetterReplayOutcome::Resolved(221))
+        .unwrap());
+    assert!(second
+        .finish_replay(&replacement, DeadLetterReplayOutcome::Resolved(222))
+        .unwrap());
+    assert!(!second
+        .finish_replay(&replacement, DeadLetterReplayOutcome::Terminal("stale"))
+        .unwrap());
+    let resolved = first.list(10).unwrap().pop().unwrap();
+    assert_eq!(resolved.status, DeadLetterStatus::Resolved);
+    assert_eq!(resolved.resolved_at, Some(222));
+    assert_eq!(resolved.attempt_count, 2);
+    assert!(first.list_replay_due(340, 10).unwrap().is_empty());
 }
 
 #[test]

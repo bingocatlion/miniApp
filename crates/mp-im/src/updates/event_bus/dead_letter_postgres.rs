@@ -6,9 +6,12 @@ use base64::{engine::general_purpose::STANDARD as BASE64_STANDARD, Engine as _};
 use diesel::pg::PgConnection;
 use diesel::prelude::*;
 use diesel::r2d2::{ConnectionManager, Pool, PooledConnection};
-use diesel::sql_types::{BigInt, Bool, Nullable, Text};
+use diesel::sql_types::{Array, BigInt, Bool, Nullable, Text};
 
-use super::dead_letter_store::{DeadLetterRecord, DeadLetterStatus, DeadLetterStore};
+use super::dead_letter_store::{
+    DeadLetterRecord, DeadLetterReplayLease, DeadLetterReplayOutcome, DeadLetterStatus,
+    DeadLetterStore,
+};
 use crate::tenancy;
 use crate::updates::types::{decode_event_msgpack, encode_event_msgpack, UpdatesStorageError};
 
@@ -158,6 +161,29 @@ impl SqlDeadLetterStore {
         }
         Ok(())
     }
+
+    /// Reads eligible records in deadline order under the replay role.
+    fn list_due_records(
+        &self,
+        statuses: &[&str],
+        now: i64,
+        limit: usize,
+    ) -> Result<Vec<DeadLetterRecord>, UpdatesStorageError> {
+        let rows: Vec<DeadLetterRow> =
+            self.with_replay_connection("list due dead letters failed", |conn| {
+                diesel::sql_query(format!(
+                    "SELECT {} FROM ab_im.updates_dead_letters
+                     WHERE status = ANY($1) AND next_retry_at <= $2
+                     ORDER BY next_retry_at, created_at, id LIMIT $3",
+                    Self::selected_columns_sql()
+                ))
+                .bind::<Array<Text>, _>(statuses)
+                .bind::<BigInt, _>(now)
+                .bind::<BigInt, _>(limit.max(1) as i64)
+                .load(conn)
+            })?;
+        rows.into_iter().map(Self::decode_record).collect()
+    }
 }
 
 impl DeadLetterStore for SqlDeadLetterStore {
@@ -292,22 +318,75 @@ impl DeadLetterStore for SqlDeadLetterStore {
         now_unix_seconds: i64,
         limit: usize,
     ) -> Result<Vec<DeadLetterRecord>, UpdatesStorageError> {
-        let rows: Vec<DeadLetterRow> =
-            self.with_replay_connection("list due dead letters failed", |conn| {
-                diesel::sql_query(format!(
-                    "SELECT {} FROM ab_im.updates_dead_letters \
-             WHERE status = $1 AND next_retry_at IS NOT NULL AND next_retry_at <= $2 \
-             ORDER BY next_retry_at ASC, created_at ASC \
-             LIMIT $3",
-                    Self::selected_columns_sql()
-                ))
-                .bind::<Text, _>(Self::encode_status(DeadLetterStatus::Pending))
-                .bind::<BigInt, _>(now_unix_seconds)
-                .bind::<BigInt, _>(limit.max(1) as i64)
-                .load(conn)
-            })?;
+        self.list_due_records(&["pending"], now_unix_seconds, limit)
+    }
 
-        rows.into_iter().map(Self::decode_record).collect()
+    fn list_replay_due(
+        &self,
+        now: i64,
+        limit: usize,
+    ) -> Result<Vec<DeadLetterRecord>, UpdatesStorageError> {
+        self.list_due_records(&["pending", "retrying"], now, limit)
+    }
+
+    fn claim_replay(
+        &self,
+        candidate: &DeadLetterRecord,
+        now: i64,
+        expires_at: i64,
+    ) -> Result<Option<DeadLetterReplayLease>, UpdatesStorageError> {
+        let Some(lease) = DeadLetterReplayLease::from_candidate(candidate, now, expires_at) else {
+            return Ok(None);
+        };
+        let changed = self.with_replay_connection("claim dead letter for replay", |conn| {
+            diesel::sql_query(
+                "UPDATE ab_im.updates_dead_letters
+                 SET status = 'retrying', attempt_count = $1, retry_count = $1,
+                     last_attempt_at = $2, next_retry_at = $3
+                 WHERE id = $4 AND app_id = $5 AND created_at = $6
+                   AND status = $7 AND attempt_count = $8 AND next_retry_at = $9",
+            )
+            .bind::<BigInt, _>(i64::from(lease.attempt_count))
+            .bind::<BigInt, _>(now)
+            .bind::<BigInt, _>(lease.expires_at)
+            .bind::<Text, _>(&lease.id)
+            .bind::<BigInt, _>(lease.app_id)
+            .bind::<BigInt, _>(lease.created_at)
+            .bind::<Text, _>(Self::encode_status(candidate.status))
+            .bind::<BigInt, _>(i64::from(candidate.attempt_count))
+            .bind::<Nullable<BigInt>, _>(candidate.next_retry_at)
+            .execute(conn)
+        })?;
+        Ok((changed == 1).then_some(lease))
+    }
+
+    fn finish_replay(
+        &self,
+        lease: &DeadLetterReplayLease,
+        outcome: DeadLetterReplayOutcome<'_>,
+    ) -> Result<bool, UpdatesStorageError> {
+        let (status, resolved_at, retry_at, last_error, attempt_count) = outcome.transition(lease);
+        let changed = self.with_replay_connection("finish dead letter replay", |conn| {
+            diesel::sql_query(
+                "UPDATE ab_im.updates_dead_letters
+                 SET status = $1, resolved_at = $2, next_retry_at = $3,
+                     last_error = COALESCE($4, last_error), attempt_count = $5, retry_count = $5
+                 WHERE id = $6 AND app_id = $7 AND created_at = $8
+                   AND status = 'retrying' AND attempt_count = $9 AND next_retry_at = $10",
+            )
+            .bind::<Text, _>(Self::encode_status(status))
+            .bind::<Nullable<BigInt>, _>(resolved_at)
+            .bind::<Nullable<BigInt>, _>(retry_at)
+            .bind::<Nullable<Text>, _>(last_error)
+            .bind::<BigInt, _>(i64::from(attempt_count))
+            .bind::<Text, _>(&lease.id)
+            .bind::<BigInt, _>(lease.app_id)
+            .bind::<BigInt, _>(lease.created_at)
+            .bind::<BigInt, _>(i64::from(lease.attempt_count))
+            .bind::<BigInt, _>(lease.expires_at)
+            .execute(conn)
+        })?;
+        Ok(changed == 1)
     }
 
     fn mark_retrying(

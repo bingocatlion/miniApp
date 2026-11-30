@@ -61,6 +61,85 @@ impl DeadLetterRecord {
             replayed_from_event_id: None,
         }
     }
+
+    /// Tests pending records and interrupted replays against the same deadline.
+    pub(super) fn replay_due(&self, now: i64) -> bool {
+        matches!(
+            self.status,
+            DeadLetterStatus::Pending | DeadLetterStatus::Retrying
+        ) && self.next_retry_at.is_some_and(|deadline| deadline <= now)
+    }
+}
+
+/// Identifies one replay claim, including the deadline for recovering an interrupted worker.
+#[derive(Debug)]
+pub struct DeadLetterReplayLease {
+    pub id: String,
+    pub app_id: i64,
+    pub created_at: i64,
+    pub attempt_count: u32,
+    pub expires_at: i64,
+}
+
+impl DeadLetterReplayLease {
+    /// Builds the candidate lease used by both stores before their conditional write.
+    pub fn from_candidate(record: &DeadLetterRecord, now: i64, expires_at: i64) -> Option<Self> {
+        (expires_at > now && record.replay_due(now)).then(|| Self {
+            id: record.id.clone(),
+            app_id: record.event.app_id(),
+            created_at: record.created_at,
+            attempt_count: record.attempt_count.saturating_add(1),
+            expires_at,
+        })
+    }
+}
+
+/// State to persist when the current replay owner has finished.
+pub enum DeadLetterReplayOutcome<'a> {
+    Resolved(i64),
+    Terminal(&'a str),
+    Retry { next_retry_at: i64, error: &'a str },
+}
+
+impl<'a> DeadLetterReplayOutcome<'a> {
+    /// Derives the state stored by both the in-memory and PostgreSQL implementations.
+    pub(super) fn transition(
+        self,
+        lease: &DeadLetterReplayLease,
+    ) -> (
+        DeadLetterStatus,
+        Option<i64>,
+        Option<i64>,
+        Option<&'a str>,
+        u32,
+    ) {
+        match self {
+            Self::Resolved(at) => (
+                DeadLetterStatus::Resolved,
+                Some(at),
+                None,
+                None,
+                lease.attempt_count,
+            ),
+            Self::Terminal(error) => (
+                DeadLetterStatus::Terminal,
+                None,
+                None,
+                Some(error),
+                lease.attempt_count,
+            ),
+            Self::Retry {
+                next_retry_at,
+                error,
+            } => (
+                DeadLetterStatus::Pending,
+                None,
+                Some(next_retry_at),
+                Some(error),
+                lease.attempt_count.saturating_add(1),
+            ),
+        }
+    }
 }
 
 /// DLQ storage trait.
@@ -73,6 +152,39 @@ pub trait DeadLetterStore: Send + Sync {
     fn is_empty(&self) -> Result<bool, UpdatesStorageError> {
         Ok(self.len()? == 0)
     }
+
+    /// Lists due pending records and expired replay claims.
+    fn list_replay_due(
+        &self,
+        now: i64,
+        limit: usize,
+    ) -> Result<Vec<DeadLetterRecord>, UpdatesStorageError> {
+        self.list_due(now, limit)
+    }
+
+    /// Claims the observed record if its lifecycle state and schedule still match.
+    fn claim_replay(
+        &self,
+        _candidate: &DeadLetterRecord,
+        _now: i64,
+        _expires_at: i64,
+    ) -> Result<Option<DeadLetterReplayLease>, UpdatesStorageError> {
+        Err(UpdatesStorageError::Unavailable(
+            "atomic dead-letter replay is not implemented for this backend".to_string(),
+        ))
+    }
+
+    /// Applies the outcome if this lease still owns the record.
+    fn finish_replay(
+        &self,
+        _lease: &DeadLetterReplayLease,
+        _outcome: DeadLetterReplayOutcome<'_>,
+    ) -> Result<bool, UpdatesStorageError> {
+        Err(UpdatesStorageError::Unavailable(
+            "atomic dead-letter replay is not implemented for this backend".to_string(),
+        ))
+    }
+
     fn list_due(
         &self,
         _now_unix_seconds: i64,
@@ -202,6 +314,73 @@ impl DeadLetterStore for InMemoryDeadLetterStore {
             .collect())
     }
 
+    fn list_replay_due(
+        &self,
+        now: i64,
+        limit: usize,
+    ) -> Result<Vec<DeadLetterRecord>, UpdatesStorageError> {
+        let guard = self.records.lock().map_err(|_| {
+            UpdatesStorageError::Unavailable("dlq memory lock poisoned".to_string())
+        })?;
+        Ok(guard
+            .iter()
+            .filter(|record| record.replay_due(now))
+            .take(limit.max(1))
+            .cloned()
+            .collect())
+    }
+
+    fn claim_replay(
+        &self,
+        candidate: &DeadLetterRecord,
+        now: i64,
+        expires_at: i64,
+    ) -> Result<Option<DeadLetterReplayLease>, UpdatesStorageError> {
+        let Some(lease) = DeadLetterReplayLease::from_candidate(candidate, now, expires_at) else {
+            return Ok(None);
+        };
+        let claimed = self.update_replay(&lease, |record| {
+            if record.status != candidate.status
+                || record.attempt_count != candidate.attempt_count
+                || record.next_retry_at != candidate.next_retry_at
+            {
+                return false;
+            }
+            record.status = DeadLetterStatus::Retrying;
+            record.attempt_count = lease.attempt_count;
+            record.retry_count = lease.attempt_count as usize;
+            record.last_attempt_at = Some(now);
+            record.next_retry_at = Some(lease.expires_at);
+            true
+        })?;
+        Ok(claimed.then_some(lease))
+    }
+
+    fn finish_replay(
+        &self,
+        lease: &DeadLetterReplayLease,
+        outcome: DeadLetterReplayOutcome<'_>,
+    ) -> Result<bool, UpdatesStorageError> {
+        let (status, resolved_at, retry_at, last_error, attempt_count) = outcome.transition(lease);
+        self.update_replay(lease, |record| {
+            if record.status != DeadLetterStatus::Retrying
+                || record.attempt_count != lease.attempt_count
+                || record.next_retry_at != Some(lease.expires_at)
+            {
+                return false;
+            }
+            record.status = status;
+            record.resolved_at = resolved_at;
+            record.next_retry_at = retry_at;
+            record.attempt_count = attempt_count;
+            record.retry_count = attempt_count as usize;
+            if let Some(error) = last_error {
+                record.last_error = Some(error.to_owned());
+            }
+            true
+        })
+    }
+
     fn mark_retrying(
         &self,
         id: &str,
@@ -251,6 +430,25 @@ impl DeadLetterStore for InMemoryDeadLetterStore {
 }
 
 impl InMemoryDeadLetterStore {
+    /// Checks the row identity under the mutex before applying an ownership transition.
+    fn update_replay(
+        &self,
+        lease: &DeadLetterReplayLease,
+        update: impl FnOnce(&mut DeadLetterRecord) -> bool,
+    ) -> Result<bool, UpdatesStorageError> {
+        let mut records = self.records.lock().map_err(|_| {
+            UpdatesStorageError::Unavailable("dlq memory lock poisoned".to_string())
+        })?;
+        Ok(records
+            .iter_mut()
+            .find(|record| {
+                record.id == lease.id
+                    && record.created_at == lease.created_at
+                    && record.event.app_id() == lease.app_id
+            })
+            .is_some_and(update))
+    }
+
     fn update_record<F>(&self, id: &str, update: F) -> Result<(), UpdatesStorageError>
     where
         F: FnOnce(&mut DeadLetterRecord),
