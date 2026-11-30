@@ -1,0 +1,187 @@
+#!/usr/bin/env python3
+"""Export the PostgreSQL IM host sources from a committed workspace revision."""
+
+import argparse
+from pathlib import Path, PurePosixPath
+import re
+import subprocess
+import tarfile
+import tempfile
+
+
+MEMBERS = (
+    "crates/mp-server",
+    "crates/mp-im",
+    "crates/mp-im-protocol",
+    "crates/mp-contract",
+    "crates/mp-kernel",
+    "crates/infra",
+    "crates/infra/migrations",
+    "crates/infra/observability",
+    "tools/mp-migrate",
+)
+
+BUILD_INPUTS = (
+    "Cargo.toml",
+    "Cargo.lock",
+    "rust-toolchain.toml",
+    "db/migrations",
+    "db/migrations.lock.json",
+    "db/roles.sql",
+    "db/rls.sql",
+    "docs/contracts/catalog.json",
+    "docs/contracts/log-fields.json",
+    "docs/detailed-design/db/rls-exempt.json",
+    "docs/server/README.md",
+    "crates/infra/migrations/build.rs",
+    "crates/mp-contract/build.rs",
+    "crates/mp-im-protocol/build.rs",
+    "crates/mp-im-protocol/proto",
+    "crates/mp-server/build.rs",
+    "crates/mp-server/casbin",
+    "crates/mp-server/locales",
+    "crates/mp-server/config/default.toml",
+    "crates/mp-server/config/development.toml",
+    "crates/mp-server/config/production.toml",
+    "crates/mp-server/config/retired_im_menu_paths.txt",
+    "crates/mp-server/config/rpc_method_manifest.json",
+    "crates/mp-server/config/rpc_message_envelope_manifest.json",
+    "crates/mp-server/config/prometheus/alerts.backend.rules.yml",
+    "crates/mp-server/config/monitoring/alerts.updates.rules.yml",
+)
+
+
+def copy_committed_sources(repo, revision, staging):
+    """Copy only committed build inputs and reject links in the source archive."""
+    package_paths = [f"{member}/{part}" for member in MEMBERS for part in ("Cargo.toml", "src")]
+    archive = staging / "sources.tar"
+    subprocess.run(
+        [
+            "git", "archive", "--format=tar", f"--output={archive}", revision, "--",
+            *BUILD_INPUTS, *package_paths,
+        ],
+        cwd=repo,
+        check=True,
+    )
+    export = staging / "workspace"
+    export.mkdir()
+    with tarfile.open(archive) as source:
+        for entry in source.getmembers():
+            relative = PurePosixPath(entry.name)
+            if relative.is_absolute() or ".." in relative.parts or not (entry.isfile() or entry.isdir()):
+                raise ValueError(f"unsupported archive entry: {entry.name}")
+        source.extractall(export)
+    return export
+
+
+def replace_definition(text, pattern, replacement):
+    """Fail when a projected Cargo field has changed shape or appears twice."""
+    projected, changes = re.subn(pattern, replacement, text, flags=re.MULTILINE)
+    if changes != 1:
+        raise ValueError(f"expected one manifest definition matching {pattern}, found {changes}")
+    return projected
+
+
+def project_workspace(export):
+    """Keep the workspace settings and select only the shipped packages."""
+    manifest = export / "Cargo.toml"
+    members = "members = [\n" + "".join(f'    "{member}",\n' for member in MEMBERS) + "]"
+    text = replace_definition(manifest.read_text(encoding="utf-8"), r"^members = \[\n(?:[^\n]*\n)*?\]$", members)
+    text = replace_definition(
+        text, r'^ws_stream_wasm = \{ path = "sdk/third_party/ws_stream_wasm" \}\n', ""
+    )
+    manifest.write_text(text, encoding="utf-8")
+
+
+def production_manifest(text, member):
+    """Keep the package features, production dependencies and serving binaries."""
+    sections = re.split(r"(?m)(?=^\[)", text)
+    kept = []
+    for section in sections:
+        header = section.partition("\n")[0]
+        if header.endswith("dev-dependencies]") or header in {"[[test]]", "[[example]]", "[[bench]]"}:
+            continue
+        if header == "[[bin]]" and member == "crates/mp-server":
+            continue
+        kept.append(section)
+    projected = "".join(kept).rstrip() + "\n"
+    if member != "crates/mp-server":
+        return projected
+    projected = replace_definition(
+        projected, r'^default = \["miniapp-distribution",', 'default = ["diesel-backend",'
+    )
+    projected = replace_definition(projected, r'^miniapp-distribution = \[[^\n]*\]\n', "")
+    projected = replace_definition(projected, r'^mp-miniapp = \{[^\n]*\}\n', "")
+    projected = replace_definition(projected, r'^\[package\]$', "[package]\nautobins = false")
+    # The shared Rust source has cfgs for the platform profile. Cargo still checks all other features.
+    return projected + '''
+[[bin]]
+name = "mp-server"
+path = "src/main.rs"
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("miniapp-distribution"))'] }
+'''
+
+
+def prepare_build(export, revision):
+    """Project release manifests and prune the copied lockfile through Cargo."""
+    project_workspace(export)
+    for member in MEMBERS:
+        manifest = export / member / "Cargo.toml"
+        manifest.write_text(production_manifest(manifest.read_text(encoding="utf-8"), member), encoding="utf-8")
+    subprocess.run(
+        ["cargo", "tree", "-p", "mp-server", "--no-default-features", "--features", "diesel-backend,im"],
+        cwd=export,
+        stdout=subprocess.DEVNULL,
+        check=True,
+    )
+    (export / "SOURCE_REVISION").write_text(f"{revision}\n")
+    (export / "README.md").write_text('''# PostgreSQL IM source bundle
+
+Use Rust 1.96 and a local PostgreSQL development library. Build from this directory.
+
+```sh
+cargo build --locked -p mp-server --no-default-features --features diesel-backend,im --bin mp-server
+cargo build --locked -p mp-im --features gateway-bin --bin mp-im-gateway
+cargo build --locked -p mp-migrate --features im
+```
+
+The compatibility host serves the existing device and IM credential APIs. The
+standalone gateway serves Wire2. Apply the bundled `core,im` PostgreSQL migrations
+with `mp-migrate` before starting either server. The compatibility host reads
+`config/`, `locales/` and `casbin/` under `crates/mp-server` when started there.
+Supply the deployment's own database, identity, Redis and signing configuration.
+
+`SOURCE_REVISION` records the committed source. Workspace manifests select
+production targets and the locked dependencies used by this source bundle.
+''')
+
+
+def main():
+    """Build a source bundle beside its destination and publish it only on success."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("destination", type=Path)
+    args = parser.parse_args()
+    repo = Path(__file__).resolve().parents[2]
+    destination = args.destination.absolute()
+    if destination.exists() or destination.is_symlink():
+        parser.error(f"destination already exists: {destination}")
+    revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip()
+    try:
+        with tempfile.TemporaryDirectory(prefix=".im-source-", dir=destination.parent) as staging:
+            export = copy_committed_sources(repo, revision, Path(staging))
+            prepare_build(export, revision)
+            destination.mkdir()
+            try:
+                export.rename(destination)
+            except OSError:
+                destination.rmdir()
+                raise
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        parser.exit(1, f"export failed: {error}\n")
+    print(destination)
+
+
+if __name__ == "__main__":
+    main()

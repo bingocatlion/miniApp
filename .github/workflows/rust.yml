@@ -164,6 +164,11 @@ jobs:
           bash scripts/test/im-host-dependency-boundary.sh
           read -r -a args <<< "$CARGO_CHECK_ARGS"
           cargo test --locked -p mp-server "${args[@]}" --test surface_chains_test
+      - name: Build the exported IM source workspace
+        if: matrix.name == 'im-postgres-base'
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/target
+        run: bash scripts/test/im-host-source-bundle-test.sh
       - name: Test the independent IM crate
         if: matrix.name == 'im'
         run: |

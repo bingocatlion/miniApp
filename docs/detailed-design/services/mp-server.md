@@ -312,6 +312,12 @@ async fn receive_hint(bus: &MqClient, apply: impl FnOnce(&[u8]) -> bool) -> MqRe
 
 默认构建开启 `miniapp-distribution`。选择 `--no-default-features --features diesel-backend,im` 时，PostgreSQL IM 宿主保留设备会话和 IM 凭据接入，`dist.manifest.get` 与 `dist.launch.check` 按未挂载路由返回 404 / 1002。清单、启动、发布快照仓储及对应运行时由 `miniapp-distribution` 接入。 [业务库接入](mp-miniapp.md#21-分发规则的独立接入)
 
+### PostgreSQL IM 源码迁移
+
+在平台工作区运行 `python3 scripts/package/export-im-host.py output/im-host-source`，从当前 Git 提交导出到新目录。导出目录是独立 Cargo workspace，包含 `mp-server`、`mp-im`、协议、公共库、`mp-migrate`、PostgreSQL 迁移和编译所需的契约。目录内的 `README.md` 记录构建命令，`SOURCE_REVISION` 记录源提交。 [导出器](../../../scripts/package/export-im-host.py)
+
+导出清单只选择生产目标，排除 `mp-miniapp`、`mp-dist`、SDK 和测试专用工作区成员。兼容宿主继续使用现有平台身份、设备、租户映射和 `core,im` 迁移。接入自有身份的项目使用各网关已有的身份和配置接入点。 [隔离构建合同](../../../scripts/test/im-host-source-bundle-test.sh)
+
 1. SIGINT / SIGTERM → `ready=false`（`/ready` 立即 503，LB 摘流）；等待 `SHUTDOWN_DRAIN_SECS`（默认 5s）。
 2. `cancel` 所有 worker（§8 第 5 步）。运行中的 tick 最多等待 25 秒，剩余时间释放租约。整个 worker 阶段最多 30 秒。数据库无法在期限内删除租约时，由租约 TTL 兜底。
 3. `ImHost::stop()` 通过 `mp_im::stop` 停止兼容 IM 协议服务，并注销当前 Redis 集群节点。协议停止报错时仍执行节点注销。

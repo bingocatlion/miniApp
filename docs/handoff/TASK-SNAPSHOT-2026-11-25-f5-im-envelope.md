@@ -1988,3 +1988,12 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 分发关闭的构建通过 14 项路由和仓储合同，以及 8 项 PostgreSQL、Redis、OAuth 和 Wire2 运行合同，包含跨节点送达、P2P 信令和撤销。默认平台构建通过 43 项合同，包含进程级清单与启动检查。
 - `cargo check --locked --offline -p mp-server --no-default-features --features diesel-backend,im --bin mp-server` 无警告通过。本地依赖合同、两种实际二进制路由清单与 OpenSpec 严格校验通过。远端 Rust workflow 仍手动停用。
 - F5 为 48/59。平台身份、运行时配置和迁移依赖继续按宿主边界拆分。 [构建合同](../../scripts/test/im-host-dependency-boundary.sh)
+
+### 2026-12-01 · PostgreSQL IM 独立源码工作区
+
+- 导出器从提交生成 9 个生产 package 的 Cargo workspace，保留协议、服务契约、配置和迁移输入。Cargo 基于现有锁文件更新依赖范围，导出物记录源提交。
+- 迁移构建读取当前 `CARGO_MANIFEST_DIR`。实际复用脚本可执行文件时，编译路径不存在仍能读取本次构建目录。 [迁移回归](../bugfix/BugFix-20261130-migrations-build-relocation.md)
+- 两种网关在同次 Cargo 构建时各自选择 Redis 或本地适配器。兼容宿主使用固定入口选择本地限流、撤销扫描与节点登记。集群 39 项、本地限流 4 项及隔离 Redis 2 项通过。 [联合构建回归](../bugfix/BugFix-20261130-im-host-feature-unification.md)
+- 独立工作区联合构建 `mp-server`、`mp-im-gateway` 和 `mp-migrate`。实际 `routes --json` 保留设备注册和 IM 凭据。源码目录换址后复用 Cargo 目标目录，迁移工具检查通过。
+- 导出的工具在 PostgreSQL 17.12 执行 92 条 `core,im` 迁移，角色和 RLS 检查通过，待应用迁移为零。导出的兼容宿主使用受限登录和进程内集群登记运行，`/api/v1/health/ready` 返回 200，`db`、`im`、`migrations` 和 `storage` 均为 `ok`。
+- F5 为 48/59。源码包继续携带平台身份兼容所需 `core,im` 迁移。 [源码迁移](../detailed-design/services/mp-server.md#postgresql-im-源码迁移)
