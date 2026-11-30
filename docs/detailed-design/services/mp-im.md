@@ -26,7 +26,7 @@
 mp-im/                      # crate 整体 optional：mp-server/im 通过 mp-im/websocket 启用 server
   src/lib.rs                pub fn configure(cfg: &mut ServiceConfig, state: &ImServices)；pub async fn start(...)/stop()
   src/protocol/             [已搬: Wire2 会话装配、Noise 入站、平台鉴权、跨节点恢复、WebSocket 路由与设备生命周期、RPC 分发]
-  src/routing/              [已搬: 消息模型、排序去重、离线队列、更新状态和 RPC 租户范围；兼容路由装配仍在 mp-server]
+  src/routing/              [已搬: 消息模型、消息路由、排序去重、离线队列、更新状态和 RPC 租户范围]
   src/cluster/              [已搬: 节点注册、心跳、分片路由、故障转移]
   src/updates/              [已搬: 类型与契约、计算、计数缓存、内存、Redis、PostgreSQL、ScyllaDB、Basu、写入]
   src/handlers/             [搬: messaging/{auth_handlers.rs, account_handlers.rs, chat_handlers.rs, message_ops_handlers*, updates_handlers.rs, device_token_handlers.rs}]
@@ -141,6 +141,8 @@ Updates 编解码、差量、状态计算和写入在 `mp-im` 内运行。独立
 `routing::update_state::UpdateStateManager` 维护内存中的账号 PTS/SEQ、设备 QTS 和频道 PTS。调用方可注入默认应用的解析器。`mp-server` 的兼容入口继续使用平台配置，Rust 调用路径和已有范围语义随适配器保留。
 
 `routing::models` 提供兼容投递消息。`routing::ordering::MessageOrderingManager` 管理进程内排序、去重和定期清理。`routing::offline::OfflineMessageHandler` 通过 `OfflineMessageStore` 加载、写入、更新和删除持久队列记录。两个组件释放时取消各自的后台任务。兼容的构造入口接受原有 PostgreSQL 或 ScyllaDB 消息仓储。
+
+`routing::router::MessageRouter::new(config, host)` 接受 `Arc<dyn MessageRouterHost>`。宿主提供连接目录、协议账号映射、授权与投递。比如发送到角色 `support` 时，路由合并 `support` 与 `role:support` 的订阅者，使用映射后的协议账号检查接收权限。排序释放该消息时，路由调用宿主的投递接口。宿主返回离线时，路由将消息加入该收件人的队列。释放路由时取消队列清理任务。
 
 同步 IM 方法可以在解码请求前调用 `routing::tenant_scope::require_tenant_app_scope`。例如，兼容的 `messages.getDhConfig` 先读取已认证连接的账号、租户和宿主，再通过平台注入的查询检查映射。查询结果不匹配时，拒绝请求并保留原 RPC 错误语义。
 

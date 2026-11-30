@@ -41,6 +41,7 @@
   - 2026-11-30 通话 PostgreSQL 状态、七个 Wire2 方法、设备级套接字和 Redis 回执接入独立网关。真实双节点验证密文邀请、应答、ICE、离线回退、挂断恢复与按宿主清理。独立证书吊销事件继续跟踪。 [回归记录](../../../docs/bugfix/BugFix-20261130-standalone-im-p2p-call-signaling.md)
   - 2026-11-30 证书复核、精确版本失效和事件编码迁入 `mp-im`。独立 Auth 与双网关实测换钥后对端收到通知，旧端点移除，旧证明登记与邮箱写入均被拒绝。迁移 0134 的受限清理及升级回滚通过。 [回归记录](../../../docs/bugfix/BugFix-20261130-standalone-im-p2p-peer-revocation.md)
   - 2026-11-30 投递模型、排序去重、离线队列与同步 RPC 租户范围校验迁入 `mp-im/routing`。平台注入存储和映射查询，组件释放时取消后台任务。基础套件 545 项、独立网关及 Redis 647 项、兼容入口 45 项通过。本地双宿主复验在线互发 2 条并补齐 5 条。兼容路由及剩余宿主装配继续迁移。 [回归记录](../../../docs/bugfix/BugFix-20261130-im-routing-worker-ownership.md)
+  - 2026-11-30 兼容消息路由迁入 `mp-im/routing/router.rs`。连接目录、授权和广播经宿主适配，路由释放时取消队列清理。基础套件 554 项、独立网关及 Redis 656 项、平台兼容回归 24 项通过。剩余协议与宿主装配继续迁移。 [回归记录](../../../docs/bugfix/BugFix-20261130-im-message-router-ownership.md)
 - [x] 1.2 `mp-server` 增加 feature `im = ["dep:mp-im", "mp-im/server"]`，`main.rs` 只保留一处 `#[cfg(feature="im")]` 装配（`mp_im::start / stop`），feature 关闭时 `/v1/open/im` 与 `/oauth2/im:credentials` 走 fallback 返回 3800；验证 L0 用例 `should_return_3800_when_im_feature_disabled` 通过
   - 2026-11-29 默认构建实测整段 `/v1/open/im` 路径、通知发送和凭据入口返回 3800。启用 IM 后凭据入口仍校验认证。两种构建各通过 6 项严格回归，默认二进制的路由清单排除回退方法。独立 crate 的启动与关闭装配仍待 1.1。 [回归记录](../../../docs/bugfix/BugFix-20261129-open-im-disabled-fallback.md)
   - 2026-11-29 `mp-server/im` 已选择可选的 `mp-im/server`。默认与仅开启 Redis 的服务依赖树均排除 `mp-im` 和协议 crate。统一启停装配继续跟踪。

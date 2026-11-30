@@ -3,6 +3,7 @@
 pub mod models;
 pub mod offline;
 pub mod ordering;
+pub mod router;
 pub mod tenant_scope;
 pub mod topic;
 pub mod update_state;
