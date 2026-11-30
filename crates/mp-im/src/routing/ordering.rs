@@ -438,16 +438,18 @@ impl MessageOrderingManager {
 
         // Check for messages that have waited too long and should be delivered out of order
         let max_wait_time = self.config.max_wait_time;
+        let immediate = max_wait_time.is_zero();
         let mut out_of_order_messages = Vec::new();
 
         user_state
             .pending_messages
             .retain(|&sequence, ordered_message| {
-                if ordered_message
-                    .received_at
-                    .elapsed()
-                    .unwrap_or(Duration::from_secs(0))
-                    > max_wait_time
+                if immediate
+                    || ordered_message
+                        .received_at
+                        .elapsed()
+                        .unwrap_or(Duration::from_secs(0))
+                        > max_wait_time
                 {
                     // Deliver out of order
                     out_of_order_messages.push((sequence, ordered_message.clone()));
@@ -459,14 +461,16 @@ impl MessageOrderingManager {
 
         // Add out-of-order messages to deliverable list
         for (sequence, mut ordered_message) in out_of_order_messages {
-            warn!(
-                "Delivering message out of order: sequence={}, waited={:?}",
-                sequence,
-                ordered_message
-                    .received_at
-                    .elapsed()
-                    .unwrap_or(Duration::from_secs(0))
-            );
+            if !immediate {
+                warn!(
+                    "Delivering message out of order: sequence={}, waited={:?}",
+                    sequence,
+                    ordered_message
+                        .received_at
+                        .elapsed()
+                        .unwrap_or(Duration::from_secs(0))
+                );
+            }
 
             // Mark as delivered for deduplication
             user_state
@@ -477,13 +481,9 @@ impl MessageOrderingManager {
             deliverable.push(ordered_message);
 
             // Update statistics
-            tokio::spawn({
-                let stats = Arc::clone(&self.stats);
-                async move {
-                    let mut stats = stats.write().await;
-                    stats.messages_delivered_out_of_order += 1;
-                }
-            });
+            if !immediate {
+                self.stats.write().await.messages_delivered_out_of_order += 1;
+            }
         }
 
         sort_ordered_messages_for_delivery(&mut deliverable);

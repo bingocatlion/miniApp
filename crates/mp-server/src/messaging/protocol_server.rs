@@ -2741,6 +2741,37 @@ impl ProtocolServer {
         Ok(successful_broadcasts)
     }
 
+    /// Records a routed notice once and preserves its scope and update positions for delivery.
+    pub(crate) fn prepare_routed_user_delivery(
+        &self,
+        protocol_user_id: i64,
+        message_content: &str,
+    ) -> ProtocolResult<mp_im::routing::router::PreparedUserDelivery> {
+        let app_id = self.resolved_local_app_id();
+        let state = self
+            .updates_manager
+            .try_next_user_state_for_app(app_id, protocol_user_id)
+            .map_err(|error| ProtocolError::InternalError(error.to_string()))?;
+        let (updates, update, pts) =
+            build_updates_for_push(protocol_user_id, message_content, state)?;
+        if let Some(update) = update {
+            self.updates_manager.record_user_update_for_app_device(
+                app_id,
+                protocol_user_id,
+                0,
+                pts,
+                state.seq,
+                update,
+            );
+        }
+
+        Ok(mp_im::routing::router::PreparedUserDelivery {
+            app_id,
+            protocol_user_id,
+            updates,
+        })
+    }
+
     /// Broadcasts a channel message to multiple users using channel PTS
     pub async fn broadcast_channel_message(
         &self,
