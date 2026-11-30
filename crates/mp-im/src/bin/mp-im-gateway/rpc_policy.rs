@@ -1,6 +1,21 @@
 //! Unary RPC methods exposed by the independent IM process.
 
-use im_protocol::{protocol::ApiMethodId, server::rpc::RpcServer};
+use im_protocol::{
+    protocol::{ApiMethodId, InitConnectionRequest},
+    server::rpc::{RpcCancellationToken, RpcServer},
+    ProtocolError, ProtocolResult, RpcContext,
+};
+use mp_im::envelope::rpc::PgPool;
+use mp_im::protocol::{
+    auth_scope::auth_session_scope_from_context,
+    device_profile_postgres::PostgresDeviceProfileStore,
+    dh_config::MessagesGetDhConfigHandler,
+    init_connection::{
+        device_profile_from_init_connection, production_nested_method_policies,
+        InitConnectionHandler, InitConnectionProfileWriter, NESTED_QUERY_DEADLINE,
+    },
+    Wire2EnvelopeHost,
+};
 use mp_im::routing::{
     rate_limiter::RateLimiter,
     rpc_audit::{GatewayAuditLogger, TracingAuditSink},
@@ -14,6 +29,8 @@ use ApiMethodId::*;
 
 const OWNER: &str = "standalone_im";
 const METHODS: &[MethodDescriptor] = &[
+    method(ApiInitconnection, "initConnection", true),
+    method(ApiMessagesGetdhconfig, "messages.getDhConfig", false),
     method(ApiAccountRegisterdevice, "account.registerDevice", true),
     method(ApiAccountUnregisterdevice, "account.unregisterDevice", true),
     method(ApiMessagesSend, "messages.send", true),
@@ -56,7 +73,22 @@ const fn method(id: ApiMethodId, wire_name: &'static str, mutating: bool) -> Met
 }
 
 /// Installs the shared admission policy after business registration and before WSS listens.
-pub(super) fn install(rpc: &mut RpcServer, limiter: Arc<RateLimiter>) -> io::Result<()> {
+pub(super) fn install(
+    rpc: &mut RpcServer,
+    limiter: Arc<RateLimiter>,
+    pool: PgPool,
+    hosts: &[Wire2EnvelopeHost],
+) -> io::Result<()> {
+    let registered_hosts = hosts.to_vec();
+    rpc.register_handler(Box::new(MessagesGetDhConfigHandler::new(
+        move |context: &RpcContext| require_bootstrap_host(context, &registered_hosts),
+    )));
+    let (bootstrap, binding) = InitConnectionHandler::new_deferred(
+        Arc::new(GatewayProfileWriter(PostgresDeviceProfileStore::new(pool))),
+        production_nested_method_policies(),
+        NESTED_QUERY_DEADLINE,
+    );
+    rpc.register_handler(Box::new(bootstrap));
     let mut audit = GatewayAuditLogger::new();
     audit.add_sink(Arc::new(TracingAuditSink));
     let mut registry = MethodRegistry::new(limiter, Arc::new(audit), METHODS);
@@ -84,6 +116,7 @@ pub(super) fn install(rpc: &mut RpcServer, limiter: Arc<RateLimiter>) -> io::Res
     }
     registry.validate_manifest_factory_coverage();
     let registry = Arc::new(registry);
+    InitConnectionHandler::bind_registry(&binding, &registry);
     tracing::debug!(
         methods = methods.len(),
         "Installed independent IM RPC policy"
@@ -96,4 +129,50 @@ pub(super) fn install(rpc: &mut RpcServer, limiter: Arc<RateLimiter>) -> io::Res
         )));
     }
     Ok(())
+}
+
+/// Matches server-authenticated scope to a locally served host before decoding the DH query.
+fn require_bootstrap_host(
+    context: &RpcContext,
+    hosts: &[Wire2EnvelopeHost],
+) -> ProtocolResult<i64> {
+    let scope = auth_session_scope_from_context(context)?;
+    if !hosts
+        .iter()
+        .any(|host| host.app_id == scope.app_id && host.tenant_id == scope.tenant_id)
+    {
+        return Err(ProtocolError::AuthenticationFailed(
+            "TENANT_APP_SCOPE_MISMATCH".to_string(),
+        ));
+    }
+    Ok(scope.app_id)
+}
+
+/// Persists bootstrap metadata in the gateway's restricted pool.
+struct GatewayProfileWriter(PostgresDeviceProfileStore);
+
+#[async_trait::async_trait]
+impl InitConnectionProfileWriter for GatewayProfileWriter {
+    async fn write(
+        &self,
+        context: &RpcContext,
+        request: &InitConnectionRequest,
+        cancellation: RpcCancellationToken,
+    ) -> ProtocolResult<()> {
+        let profile = device_profile_from_init_connection(context, request, "backend", Vec::new())?;
+        if cancellation.is_cancelled() {
+            return Err(ProtocolError::RpcError {
+                code: 408,
+                message: "RPC_CANCELLED".to_string(),
+            });
+        }
+        self.0.upsert(profile).await.map_err(|_| {
+            tracing::warn!(
+                request_id = context.request_id(),
+                "device profile write failed"
+            );
+            ProtocolError::InternalError("device profile write failed".to_string())
+        })?;
+        Ok(())
+    }
 }

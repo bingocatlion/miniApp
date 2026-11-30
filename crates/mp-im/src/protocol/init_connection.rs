@@ -9,6 +9,7 @@ use im_protocol::protocol::{
 use im_protocol::rpc_context::RpcContext;
 use im_protocol::server::rpc::{RpcCancellationToken, RpcHandler, RpcHandlerFuture};
 use im_protocol::{ProtocolError, ProtocolResult};
+use mp_kernel::im_device_profile::{DeviceProfileScope, NewDeviceProfileEntity};
 use prost::Message;
 use uuid::Uuid;
 
@@ -66,6 +67,62 @@ fn ensure_init_connection_scope(context: &RpcContext) -> ProtocolResult<()> {
         ));
     }
     Ok(())
+}
+
+/// Build the bounded metadata record from server-issued scope and client
+/// display fields. `platform` and `capabilities` are supplied by trusted
+/// server-side adapters; proxy, params, query and `api_id` are intentionally
+/// ignored.
+pub fn device_profile_from_init_connection(
+    context: &RpcContext,
+    request: &InitConnectionRequest,
+    platform: &str,
+    capabilities: Vec<String>,
+) -> ProtocolResult<NewDeviceProfileEntity> {
+    let tenant_id = context
+        .tenant_id()
+        .ok_or_else(|| ProtocolError::AuthenticationFailed("tenant scope required".into()))?
+        .parse::<Uuid>()
+        .map_err(|_| ProtocolError::AuthenticationFailed("tenant scope invalid".into()))?;
+    if context.auth_session_id().is_none()
+        || context.app_id().is_none_or(|value| value <= 0)
+        || context.user_id().is_none_or(|value| value <= 0)
+        || context.device_id() <= 0
+    {
+        return Err(ProtocolError::AuthenticationFailed(
+            "complete authorization scope required".into(),
+        ));
+    }
+
+    let locale = non_empty_or_fallback(&request.lang_code, &request.system_lang_code);
+    let profile = NewDeviceProfileEntity {
+        scope: DeviceProfileScope {
+            tenant_id,
+            app_id: context.app_id().expect("validated app scope"),
+            user_id: context.user_id().expect("validated user scope"),
+            device_id: context.device_id(),
+        },
+        platform: platform.trim().to_string(),
+        device_model: request.device_model.trim().to_string(),
+        system_version: request.system_version.trim().to_string(),
+        app_version: request.app_version.trim().to_string(),
+        locale,
+        capabilities,
+    };
+    profile
+        .validate()
+        .map_err(|message| ProtocolError::RpcError { code: 400, message })?;
+    Ok(profile)
+}
+
+/// Prefer the requested locale, then fall back to the system locale.
+fn non_empty_or_fallback(primary: &str, fallback: &str) -> String {
+    let primary = primary.trim();
+    if primary.is_empty() {
+        fallback.trim().to_string()
+    } else {
+        primary.to_string()
+    }
 }
 
 /// Host-provided policy for admitting a nested method.
@@ -139,6 +196,22 @@ pub trait NestedQueryDispatcher: Sync {
         params: &'a [u8],
         cancellation: RpcCancellationToken,
     ) -> RpcHandlerFuture<'a>;
+}
+
+impl NestedQueryDispatcher for crate::routing::rpc_registry::MethodRegistry {
+    fn supports_async_dispatch(&self, method_id: i32) -> bool {
+        self.supports_async_dispatch(method_id)
+    }
+
+    fn dispatch<'a>(
+        &'a self,
+        context: &'a RpcContext,
+        method_id: i32,
+        params: &'a [u8],
+        cancellation: RpcCancellationToken,
+    ) -> RpcHandlerFuture<'a> {
+        Box::pin(self.handle_request_async(context, method_id, params, cancellation))
+    }
 }
 
 /// Writes bounded device metadata for a successfully dispatched connection bootstrap.

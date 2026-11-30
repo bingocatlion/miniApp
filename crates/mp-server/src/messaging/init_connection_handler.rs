@@ -9,16 +9,16 @@ use im_protocol::rpc_context::RpcContext;
 use im_protocol::server::rpc::{RpcCancellationToken, RpcHandler, RpcHandlerFuture};
 use std::sync::Arc;
 use std::time::Duration;
+#[cfg(test)]
 use uuid::Uuid;
 
 use crate::messaging::gateway::method_registry::MethodRegistry;
-use crate::repository::{
-    DeviceProfileEntity, DeviceProfileRepository, DeviceProfileScope, NewDeviceProfileEntity,
-};
+use crate::repository::{DeviceProfileEntity, DeviceProfileRepository, NewDeviceProfileEntity};
 
 pub use mp_im::protocol::init_connection::{
-    decode_nested_read_only_query, production_nested_method_policies, NestedMethodPolicy,
-    MAX_NESTED_DEPTH, MAX_NESTED_QUERY_BYTES, NESTED_QUERY_DEADLINE,
+    decode_nested_read_only_query, device_profile_from_init_connection,
+    production_nested_method_policies, NestedMethodPolicy, MAX_NESTED_DEPTH,
+    MAX_NESTED_QUERY_BYTES, NESTED_QUERY_DEADLINE,
 };
 use mp_im::protocol::init_connection::{
     InitConnectionHandler as SharedInitConnectionHandler, InitConnectionProfileWriter,
@@ -178,52 +178,6 @@ impl InitConnectionProfileWriter for PlatformConnectionProfileWriter {
     }
 }
 
-/// Build the bounded metadata record from server-issued scope and client
-/// display fields. `platform` and `capabilities` are supplied by trusted
-/// server-side adapters; proxy, params, query and `api_id` are intentionally
-/// ignored.
-pub fn device_profile_from_init_connection(
-    context: &RpcContext,
-    request: &InitConnectionRequest,
-    platform: &str,
-    capabilities: Vec<String>,
-) -> ProtocolResult<NewDeviceProfileEntity> {
-    let tenant_id = context
-        .tenant_id()
-        .ok_or_else(|| ProtocolError::AuthenticationFailed("tenant scope required".into()))?
-        .parse::<Uuid>()
-        .map_err(|_| ProtocolError::AuthenticationFailed("tenant scope invalid".into()))?;
-    if context.auth_session_id().is_none()
-        || context.app_id().is_none_or(|value| value <= 0)
-        || context.user_id().is_none_or(|value| value <= 0)
-        || context.device_id() <= 0
-    {
-        return Err(ProtocolError::AuthenticationFailed(
-            "complete authorization scope required".into(),
-        ));
-    }
-
-    let locale = non_empty_or_fallback(&request.lang_code, &request.system_lang_code);
-    let profile = NewDeviceProfileEntity {
-        scope: DeviceProfileScope {
-            tenant_id,
-            app_id: context.app_id().expect("validated app scope"),
-            user_id: context.user_id().expect("validated user scope"),
-            device_id: context.device_id(),
-        },
-        platform: platform.trim().to_string(),
-        device_model: request.device_model.trim().to_string(),
-        system_version: request.system_version.trim().to_string(),
-        app_version: request.app_version.trim().to_string(),
-        locale,
-        capabilities,
-    };
-    profile
-        .validate()
-        .map_err(|message| ProtocolError::RpcError { code: 400, message })?;
-    Ok(profile)
-}
-
 /// Persist validated metadata only after the parent cancellation token is clear.
 /// The repository call itself must provide the backend's atomic upsert contract.
 pub async fn persist_device_profile(
@@ -242,15 +196,6 @@ pub async fn persist_device_profile(
         .upsert(profile)
         .await
         .map_err(|error| ProtocolError::InternalError(error.to_string()))
-}
-
-fn non_empty_or_fallback(primary: &str, fallback: &str) -> String {
-    let primary = primary.trim();
-    if primary.is_empty() {
-        fallback.trim().to_string()
-    } else {
-        primary.to_string()
-    }
 }
 
 /// Dispatch a validated nested query through the existing async gateway path.
@@ -320,7 +265,7 @@ mod tests {
     use super::*;
     use crate::messaging::gateway::audit::GatewayAuditLogger;
     use crate::messaging::gateway::rate_limiter::{RateLimitConfig, RateLimiter};
-    use crate::repository::RepositoryError;
+    use crate::repository::{DeviceProfileScope, RepositoryError};
     use chrono::Utc;
     use im_protocol::protocol::{
         messages_dh_config, ApiMethodId, ApiRequest, InitConnectionResponse,

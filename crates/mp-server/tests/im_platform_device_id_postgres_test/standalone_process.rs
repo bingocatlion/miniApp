@@ -3,7 +3,10 @@
 use super::wire2_socket;
 use awc::ws::Message as WsMessage;
 use futures_util::SinkExt;
-use im_protocol::protocol::{api_response, ApiMethodId, ApiRequest, UpdatesGetStateResponse};
+use im_protocol::protocol::{
+    api_response, ApiMethodId, ApiRequest, InitConnectionRequest, InitConnectionResponse,
+    MessagesGetDhConfigRequest, MessagesGetDhConfigResponse, UpdatesGetStateResponse,
+};
 use im_protocol::server::ServerKeyManager;
 use im_protocol::wire2::channel::now_us;
 use im_protocol::wire2::control::{session_state, ClientAuth};
@@ -358,6 +361,90 @@ pub(super) async fn verify(
         .unwrap()
         .sync_state
         .is_some());
+
+    let init = InitConnectionRequest {
+        api_id: 1,
+        device_model: "standalone-wss-fixture".into(),
+        system_version: "17.1".into(),
+        app_version: "1.0".into(),
+        lang_code: "zh-CN".into(),
+        query: ApiRequest {
+            request_id: 91,
+            method_id: ApiMethodId::ApiMessagesGetdhconfig as i32,
+            method: "messages.getDhConfig".into(),
+            app_id: app_id + 1,
+            params: MessagesGetDhConfigRequest {
+                version: 1,
+                random_length: 16,
+            }
+            .encode_to_vec(),
+            ..Default::default()
+        }
+        .encode_to_vec(),
+        ..Default::default()
+    };
+    let request = uk::request_message(
+        2,
+        &ApiRequest {
+            request_id: 2,
+            method_id: ApiMethodId::ApiInitconnection as i32,
+            method: "initConnection".into(),
+            app_id,
+            params: init.encode_to_vec(),
+            ..Default::default()
+        },
+        5_000,
+    );
+    for frame in session.seal(&request).unwrap() {
+        socket.send(WsMessage::Binary(frame.into())).await.unwrap();
+    }
+    let received = session
+        .open(&wire2_socket::read_binary(&mut socket).await)
+        .unwrap();
+    let response = uk::decode_response(&received.messages[0]).unwrap();
+    let Some(api_response::Result::Data(bytes)) = response.result else {
+        panic!("standalone initConnection failed: {response:?}");
+    };
+    let init = InitConnectionResponse::decode(bytes.as_slice()).unwrap();
+    let dh = MessagesGetDhConfigResponse::decode(init.result.as_slice()).unwrap();
+    let Some(im_protocol::protocol::messages_dh_config::Kind::MessagesDhConfigNotModified(dh)) =
+        dh.result.and_then(|config| config.kind)
+    else {
+        panic!("standalone nested DH query must honor the cached version");
+    };
+    assert_eq!(dh.random.len(), 16);
+
+    let pool = diesel::r2d2::Pool::builder()
+        .max_size(1)
+        .build(diesel::r2d2::ConnectionManager::<mp_server::db::DbConnection>::new(database))
+        .unwrap();
+    let repository = mp_server::repository::DatabaseManager::with_diesel_pool(pool)
+        .device_profile_repository()
+        .unwrap();
+    let scope = mp_server::repository::DeviceProfileScope {
+        tenant_id: tenant,
+        app_id,
+        user_id: established
+            .account_ref
+            .strip_prefix("acct_")
+            .unwrap()
+            .parse()
+            .unwrap(),
+        device_id: established
+            .device_ref
+            .strip_prefix("dev_")
+            .unwrap()
+            .parse()
+            .unwrap(),
+    };
+    let profile = repository
+        .find_exact(&scope)
+        .await
+        .unwrap()
+        .expect("profile persisted by the standalone gateway");
+    assert_eq!(profile.device_model, "standalone-wss-fixture");
+    assert_eq!(profile.locale, "zh-CN");
+    assert_eq!(profile.version, 1);
 
     socket.send(WsMessage::Close(None)).await.unwrap();
     drop(socket);

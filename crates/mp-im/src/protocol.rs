@@ -18,6 +18,8 @@ use uuid::Uuid;
 pub mod auth_scope;
 pub mod connection;
 pub mod delivery_ack;
+#[cfg(feature = "postgres")]
+pub mod device_profile_postgres;
 pub mod dh_config;
 #[cfg(any(feature = "postgres", feature = "scylla-backend"))]
 pub mod id_allocator;

@@ -292,6 +292,8 @@ let due = dead_letters.list_due(now_unix_seconds, 100)?;
 
 宿主用 `InitConnectionHandler::new_deferred` 注入资料写入器、白名单和超时。注册 RPC 后，将最终注册表的 `Arc` 交给 `bind_registry`。处理器只持有注册表的弱引用。兼容宿主通过 `NestedQueryDispatcher` 复用原注册表，并通过 `DeviceProfileRepository` 校验及写入资料。 [独立接入示例](../../../crates/mp-im/src/protocol/init_connection/tests.rs)
 
+`mp-im-gateway` 在共享 RPC 注册表装配 `initConnection` 和 `messages.getDhConfig`。两个方法要求已认证的 Wire2 会话。DH 查询用会话中的租户和应用匹配启动时验证的宿主列表。客户端嵌套请求中的 `app_id` 只保留在报文里。 [真实 WSS 接入示例](../../../crates/mp-server/tests/im_platform_device_id_postgres_test/standalone_process.rs)
+
 `mp-server` 的 `MP_ROLE=im` 提供兼容入口。独立可执行文件 `mp-im-gateway` 装配 Wire2、PostgreSQL 平台授权和 Redis 投递。兼容入口的统一启停与独立镜像继续按 F5 验收。 [F5 D1.1](../../../openspec/changes/f5-im-p2p-runtime/design.md#d11-独立网关与业务协议包)
 
 `mp-im::protocol::Wire2Gateway` 应用同一份宿主映射完成 Noise 能力协商，再把映射交给调用方的凭据验证器。每个网关持有一个会话编排器和本地恢复缓存。启用 `postgres` 时可以注入 `PostgresResumeStore`，通过租户事务保存已断开的 v2 会话，并借助迁移定义的函数完成一次性兑换与过期清理。`mp-server` 仍负责选择平台或旧版凭据验证器，并提供 PostgreSQL 连接池。
@@ -784,7 +786,7 @@ Redis 跨节点推送频道使用逻辑地址 `mp:im:cluster:push`。例如节�
 
 健康检查只有在对应节点记录仍与读取时一致的情况下才更新状态和报告变更。心跳和显式状态更新也按单节点比较后写入，冲突时重新读取。查询节点所持分片时从共享分片映射生成结果，分片变更只更新分片键。例如分片 2 从节点 10 转给节点 20 后，两个实例的节点查询均按新映射返回分片 2 的归属。
 
-InitConnection 从已认证的 RPC 上下文取得租户、app、用户与设备标识。PostgreSQL 设备资料读写在租户事务内访问 `ab_im.device_profile_records`。更新元数据后在同一事务读取版本和回执。
+`initConnection` 从已认证的 RPC 上下文取得租户、应用、用户与设备标识。独立与兼容宿主共用 `protocol::device_profile_postgres::PostgresDeviceProfileStore`。它在租户事务中访问 `ab_im.device_profile_records`。原生 `INSERT … RETURNING` 返回本次写入的设备资料和版本。冲突更新保留 `created_at`，推进 `last_seen_at` 和 `version`。兼容宿主也可通过原有 ScyllaDB 仓储接入相同资料模型。
 
 消息信封 v2 的 `begin_envelope_sync` 使用已认证授权范围读取账号 `pts`、`seq` 和设备 `acked_qts`，并在同一租户事务建立首次同步基线。`pts` 按现有宿主与账号分区从 `pts_counters` 读取。设备已确认 `qts=17`，队列最新位置是 `qts=24` 时，首次同步给出 17，客户端从该位置继续补齐。新设备的确认位置为 0，账号的 `pts` 和 `seq` 按同一宿主和用户共享。相同授权会话换连接后沿用既有基线。
 

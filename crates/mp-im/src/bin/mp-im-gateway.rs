@@ -398,7 +398,7 @@ async fn serve(settings: Settings, pool: PgPool) -> io::Result<()> {
                 Arc::new(SystemClock),
             ))),
         );
-        rpc_policy::install(rpc, rpc_limiter.clone())?;
+        rpc_policy::install(rpc, rpc_limiter.clone(), pool.clone(), &settings.hosts)?;
     }
     let presence = relay.device_presence();
     let health = web::Data::new(Health {
