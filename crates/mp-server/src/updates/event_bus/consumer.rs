@@ -20,10 +20,7 @@ use crate::updates::event_bus::dead_letter_store::{DeadLetterRecord, DeadLetterS
 use crate::updates::push::external_push_failure_store::ExternalPushFailureStore;
 #[cfg(test)]
 use crate::updates::push::external_push_failure_store::InMemoryExternalPushFailureStore;
-use crate::updates::push::external_push_policy::{
-    evaluate_external_push, ExternalPushDecision, VisibleMessagePushSummary,
-};
-use crate::updates::push::provider::{ExternalPushProvider, PushPayload};
+use crate::updates::push::provider::ExternalPushProvider;
 use crate::updates::push::ExternalPushTokenResolver;
 use crate::updates::traits::cleanup::CleanupTaskStore;
 use crate::updates::traits::counters::QtsCounter;
@@ -34,7 +31,8 @@ use crate::updates::traits::push_delivery::PushDeliveryBridge;
 #[cfg(test)]
 use crate::updates::types::CleanupTaskType;
 use crate::updates::types::{PushNotification, PushType, UpdatePartitionKey, UpdatesEvent};
-use mp_im::push::dispatch::{DispatchRequest, ExternalPushDispatch};
+use mp_im::push::dispatch::ExternalPushDispatch;
+use mp_im::push::event_delivery::ExternalPushWork;
 use mp_im::updates::event_bus::batch::process_batch;
 use mp_im::updates::event_bus::device_lifecycle::{confirm_qts, DeviceLifecycle};
 use mp_im::updates::event_bus::write_events::{WriteEventApplier, WriteEventStorage};
@@ -66,35 +64,6 @@ pub trait AuthorizationPolicyCacheInvalidator: Send + Sync {
 /// (tenant, app, user) scope key for accepted authorization policy versions.
 type PolicyVersionScope = (String, i64, i64);
 
-enum ExternalPushWork {
-    Legacy {
-        payload: PushPayload,
-        event_id: String,
-    },
-    PlainDm(i64),
-}
-
-impl ExternalPushWork {
-    /// Preserves the historical payload and retry identity for legacy message events.
-    fn legacy(notification: &PushNotification, summary: &VisibleMessagePushSummary) -> Self {
-        let event_id = notification
-            .update_message
-            .as_ref()
-            .and_then(|update| update.event_id.clone())
-            .unwrap_or_else(|| {
-                let pts = notification
-                    .update_message
-                    .as_ref()
-                    .map_or(0, |message| message.pts);
-                format!("message:{}:pts:{pts}", summary.message_id)
-            });
-        Self::Legacy {
-            payload: PushPayload::from_visible_message_summary(notification, summary),
-            event_id,
-        }
-    }
-}
-
 /// Basu 事件消费者（消费写入与确认事件并落入当前内存后端）。
 #[derive(Clone)]
 pub struct WriteEventConsumer<EC> {
@@ -116,8 +85,7 @@ pub struct WriteEventConsumer<EC> {
     external_push_token_resolver: Option<Arc<dyn ExternalPushTokenResolver>>,
     /// 外部推送失败记录存储。
     external_push_failure_store: Option<Arc<dyn ExternalPushFailureStore>>,
-    #[cfg(feature = "diesel-backend")]
-    plain_dm_push_pool: Option<crate::db::DbPool>,
+    plain_dm_push_pool: Option<mp_im::envelope::rpc::PgPool>,
     /// 集群分片总数（单机模式为 1）。
     total_shards: usize,
     max_retries: usize,
@@ -151,7 +119,6 @@ where
             external_push_providers: Vec::new(),
             external_push_token_resolver: None,
             external_push_failure_store: None,
-            #[cfg(feature = "diesel-backend")]
             plain_dm_push_pool: None,
             total_shards: 1,
             max_retries: 3,
@@ -182,7 +149,6 @@ where
             external_push_providers: Vec::new(),
             external_push_token_resolver: None,
             external_push_failure_store: None,
-            #[cfg(feature = "diesel-backend")]
             plain_dm_push_pool: None,
             total_shards: 1,
             max_retries: 3,
@@ -664,24 +630,15 @@ where
             push_span.record("error.type", tracing::field::display("bridge_missing"));
         }
 
-        match evaluate_external_push(notification) {
-            ExternalPushDecision::AllowVisibleMessage(summary) => {
-                self.try_external_push(
-                    notification,
-                    ExternalPushWork::legacy(notification, &summary),
-                    delivered,
-                );
-            }
-            ExternalPushDecision::AllowPlainDm(pts) => {
-                self.try_external_push(notification, ExternalPushWork::PlainDm(pts), delivered);
-            }
-            ExternalPushDecision::Skip(_reason) if !delivered => {
+        match ExternalPushWork::for_notification(notification) {
+            Some(work) => self.try_external_push(work, delivered),
+            None if !delivered => {
                 log::info!(
                     "external push skipped by policy: push_type={:?}",
                     notification.push_type,
                 );
             }
-            ExternalPushDecision::Skip(_) => {}
+            None => {}
         }
 
         // 推送投递失败不进入死信队列
@@ -689,12 +646,7 @@ where
     }
 
     /// 尝试通过外部推送服务（FCM/APNS）发送离线通知。
-    fn try_external_push(
-        &self,
-        notification: &PushNotification,
-        work: ExternalPushWork,
-        websocket_delivered: bool,
-    ) {
+    fn try_external_push(&self, work: ExternalPushWork, websocket_delivered: bool) {
         let token_resolver = match &self.external_push_token_resolver {
             Some(resolver) => Arc::clone(resolver),
             None => return,
@@ -702,87 +654,24 @@ where
         if self.external_push_providers.is_empty() {
             return;
         }
-        #[cfg(feature = "diesel-backend")]
         let plain_dm_pool = self.plain_dm_push_pool.clone();
         let providers = self.external_push_providers.clone();
-        let notification = notification.clone();
         let bridge = self.push_delivery.clone();
         let failure_store = self.external_push_failure_store.clone();
         let metrics = self.metrics.clone();
 
         let dispatch = async move {
-            let (payload, event_id, tenant, device_ids) = match work {
-                ExternalPushWork::Legacy { payload, event_id } => {
-                    (payload, event_id, None, notification.device_ids.clone())
-                }
-                #[cfg(feature = "diesel-backend")]
-                ExternalPushWork::PlainDm(pts) => {
-                    let Some(pool) = plain_dm_pool else {
-                        return;
-                    };
-                    use crate::updates::push::plain_dm;
-                    let route = match plain_dm::read_route(
-                        pool,
-                        notification.app_id,
-                        notification.user_id,
-                        pts,
-                    )
-                    .await
-                    {
-                        Ok(Some(route)) => route,
-                        Ok(None) => return,
-                        Err(_) => {
-                            tracing::warn!(
-                                app_id = notification.app_id,
-                                pts,
-                                "could not read IM push route"
-                            );
-                            return;
-                        }
-                    };
-                    let requested = &notification.device_ids;
-                    let devices = if requested.is_empty() || requested.iter().any(|id| *id <= 0) {
-                        route.device_ids
-                    } else {
-                        requested.clone()
-                    };
-                    if devices.is_empty() {
-                        return;
-                    }
-                    (
-                        route.payload,
-                        plain_dm::retry_event_id(pts),
-                        Some(route.tenant_id),
-                        devices,
-                    )
-                }
-                #[cfg(not(feature = "diesel-backend"))]
-                ExternalPushWork::PlainDm(pts) => {
-                    tracing::debug!(pts, "canonical IM push route requires PostgreSQL");
-                    return;
-                }
-            };
-            ExternalPushDispatch {
+            let dispatcher = ExternalPushDispatch {
                 targets: token_resolver.as_ref(),
                 providers: &providers,
                 bridge: bridge.as_deref(),
                 failures: failure_store.as_deref(),
-            }
-            .deliver(
-                DispatchRequest {
-                    notification: &notification,
-                    payload: &payload,
-                    event_id: &event_id,
-                    tenant,
-                    device_ids: &device_ids,
-                    websocket_delivered,
-                },
-                |provider| {
-                    if let Some(metrics) = &metrics {
-                        metrics.im.record_push_credential_invalid(provider);
-                    }
-                },
-            )
+            };
+            work.deliver(dispatcher, websocket_delivered, plain_dm_pool, |provider| {
+                if let Some(metrics) = &metrics {
+                    metrics.im.record_push_credential_invalid(provider);
+                }
+            })
             .await;
         };
         tokio::spawn(dispatch.in_current_span().with_current_subscriber());
@@ -925,10 +814,7 @@ where
 
 #[cfg(test)]
 fn should_attempt_external_push(notification: &PushNotification) -> bool {
-    matches!(
-        evaluate_external_push(notification),
-        ExternalPushDecision::AllowVisibleMessage(_) | ExternalPushDecision::AllowPlainDm(_)
-    )
+    ExternalPushWork::for_notification(notification).is_some()
 }
 
 fn should_count_push_bridge_failure(reason: &str) -> bool {

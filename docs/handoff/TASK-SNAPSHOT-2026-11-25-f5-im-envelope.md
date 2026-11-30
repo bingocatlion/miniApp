@@ -2064,3 +2064,9 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 兼容网关在源节点活动写入失败后仍允许认证和保存恢复令牌。新增回归验证目标节点在首个同步 RPC 前补齐缺失的授权行。已有行保留原时间与首次同步状态。
 - 两种入口只注入受限 PostgreSQL 连接池。`mp-im` 按已绑定的 v2 范围处理认证补写、主角色活动刷新和首同步回执入队后的 `DeviceReady` 释放。单独开启 `websocket` 和 `postgres` 的构建均通过。
 - 隔离 Redis 上共享库 802 项通过，网关启动合同 1 项通过。兼容宿主 60 项通过，原配置忽略 9 项。两个独立网关及 Auth 完成 4 项实库检查，包含跨节点送达与补齐和双 SDK `AppSession.im()`。回执 `01a22da2-4d99-76ad-a2ec-a674973ef0a8` 确认在线位置 1–2、断线期间位置 3–7、PTS 增量 5。F5 为 48/59。 [回归记录](../bugfix/BugFix-20261201-im-resume-sync-activity.md)
+
+### 2026-12-01 · 兼容 Updates 首次外推迁入共享库
+
+- `mp-im::push::event_delivery::ExternalPushWork` 从同一份通知确定外推资格、旧版载荷和重试身份。v2 私聊按收件人 PTS 回查 PostgreSQL 未读状态、设备范围和 `session_ref`。`mp-server` 注入在线设备查询、供应商、失败仓储和指标，继续调度派发任务。 [调用示例](../../crates/mp-server/src/updates/event_bus/consumer.rs)
+- 迁移前后消费者的 56 项回归均通过。迁移后另外通过 16 项信封同步、17 项推送观测和 11 项双节点 MQ 回归，显式执行原先默认忽略的 7 项 NATS 用例。实库使用 PostgreSQL 17.12、Redis 8.12 和 NATS JetStream 2.10.26。隔离 Redis 下共享库 802 项通过。
+- `mp-im` 仅启用 `external-push` 可独立编译。PostgreSQL IM 宿主依赖边界合同通过。F5 为 48/59，任务 1.1 继续跟踪兼容宿主装配。 [宿主依赖合同](../../scripts/test/im-host-dependency-boundary.sh)

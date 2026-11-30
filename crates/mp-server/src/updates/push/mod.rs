@@ -20,7 +20,6 @@ pub mod external_push_runtime;
 pub mod external_push_token_resolver;
 pub mod fcm;
 pub mod harmony;
-pub(crate) mod plain_dm;
 pub mod provider;
 pub mod token_store;
 

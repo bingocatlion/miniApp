@@ -14,6 +14,8 @@ pub mod endpoint;
 pub mod endpoint_contract;
 #[cfg(feature = "push-tokens")]
 pub mod endpoint_outbox;
+#[cfg(feature = "external-push")]
+pub mod event_delivery;
 pub mod external_push_failure_store;
 #[cfg(feature = "external-push")]
 pub mod external_push_policy;
