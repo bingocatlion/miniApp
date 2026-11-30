@@ -157,7 +157,7 @@ groups:
         annotations:
           summary: Authorization-policy event outbox deliveries are failing
           description: Durable authorization-policy event delivery failures have occurred within the last 10 minutes.
-          runbook: backend/docs/P1-2_AccountSecurityState_设计_2026-08-04.md
+          runbook: docs/detailed-design/services/mp-im.md#im-session-outbox-alerts
 
       - alert: AuthorizationPolicyEventOutboxDeliveryStalled
         expr: |
@@ -170,7 +170,7 @@ groups:
         annotations:
           summary: Authorization-policy event outbox delivery has stalled
           description: Policy-event delivery previously succeeded but has not acknowledged an intent for more than 15 minutes.
-          runbook: backend/docs/P1-2_AccountSecurityState_设计_2026-08-04.md
+          runbook: docs/detailed-design/services/mp-im.md#im-session-outbox-alerts
 
       - alert: AuthSessionOutboxFailures
         expr: increase(auth_session_outbox_failures_total[10m]) > 0
@@ -181,7 +181,7 @@ groups:
         annotations:
           summary: Authorization-session outbox deliveries are failing
           description: Durable authorization-session logout side-effect deliveries have failed within the last 10 minutes.
-          runbook: backend/docs/Backend_RPC_Stub清理测试验收文档_2026-07-14.md
+          runbook: docs/detailed-design/services/mp-im.md#im-session-outbox-alerts
 
       - alert: AuthSessionOutboxDeliveryStalled
         expr: |
@@ -194,7 +194,7 @@ groups:
         annotations:
           summary: Authorization-session outbox delivery has stalled
           description: Logout side-effect delivery previously succeeded but has not acknowledged an intent for more than 15 minutes.
-          runbook: backend/docs/Backend_RPC_Stub清理测试验收文档_2026-07-14.md
+          runbook: docs/detailed-design/services/mp-im.md#im-session-outbox-alerts
 
   - name: backend.infrastructure
     interval: 30s

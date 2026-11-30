@@ -19,7 +19,7 @@ tests:
             exp_annotations:
               summary: Authorization-policy event outbox deliveries are failing
               description: Durable authorization-policy event delivery failures have occurred within the last 10 minutes.
-              runbook: backend/docs/P1-2_AccountSecurityState_设计_2026-08-04.md
+              runbook: docs/detailed-design/services/mp-im.md#im-session-outbox-alerts
       - eval_time: 35m
         alertname: AuthorizationPolicyEventOutboxFailures
         exp_alerts: []
@@ -41,7 +41,7 @@ tests:
             exp_annotations:
               summary: Authorization-policy event outbox delivery has stalled
               description: Policy-event delivery previously succeeded but has not acknowledged an intent for more than 15 minutes.
-              runbook: backend/docs/P1-2_AccountSecurityState_设计_2026-08-04.md
+              runbook: docs/detailed-design/services/mp-im.md#im-session-outbox-alerts
       - eval_time: 40m
         alertname: AuthorizationPolicyEventOutboxDeliveryStalled
         exp_alerts: []

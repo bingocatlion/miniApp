@@ -6,14 +6,6 @@ fn backend_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
 
-#[cfg(any())] // used only by the compiled-out evidence test below
-fn workspace_root() -> PathBuf {
-    backend_root()
-        .parent()
-        .expect("backend has a workspace parent")
-        .to_path_buf()
-}
-
 fn read(relative_path: &str) -> String {
     fs::read_to_string(backend_root().join(relative_path))
         .unwrap_or_else(|error| panic!("read {relative_path}: {error}"))
@@ -68,69 +60,105 @@ fn normalized_sql_column_name(line: &str) -> Option<String> {
     )
 }
 
-// Not compiled: config/rpc_acceptance_evidence.json cites upstream evidence outside the migrated scope
-// (backend/docs/*.md, sdk-workspace/bindings-*, SDK smoke runners, removed non-PG backends). f5 task 1.4 rebuilds
-// the IM acceptance evidence and re-enables or deletes this test; data left unchanged to keep provenance.
-#[cfg(any())]
+/// Verifies current platform acceptance records and their generated checklist projection.
 #[test]
 fn implemented_rpc_terminal_gates_require_versioned_acceptance_evidence() {
-    let evidence_path = backend_root().join("config/rpc_acceptance_evidence.json");
-    let evidence: Value = serde_json::from_str(
-        &fs::read_to_string(&evidence_path)
-            .unwrap_or_else(|error| panic!("read {}: {error}", evidence_path.display())),
-    )
-    .expect("RPC acceptance evidence must be valid JSON");
+    use std::collections::BTreeSet;
+    use std::path::{Component, Path};
 
-    for method in ["API_ACCOUNT_SETAUTHORIZATIONTTL", "API_UK_AUTH_LOGOUT"] {
-        let gates = &evidence["methods"][method]["gates"];
-        assert!(
-            gates.is_object(),
-            "{method} must declare terminal gate evidence"
+    let evidence: Value =
+        serde_json::from_str(&read("config/rpc_acceptance_evidence.json")).unwrap();
+    let inventory: Value =
+        serde_json::from_str(&read("docs/Backend_RPC_Stub方法清单_2026-07-14.json")).unwrap();
+    let workspace = backend_root().join("../..");
+    let method_names = ["API_ACCOUNT_SETAUTHORIZATIONTTL", "API_UK_AUTH_LOGOUT"];
+    let gate_names = [
+        "postgresql",
+        "scylladb",
+        "updates_pts_qts_seq_verified",
+        "native_sdk_verified",
+        "wasm_sdk_verified",
+        "ios_android_flutter_web_bindings_verified",
+        "single_node_and_cluster_verified",
+        "observability_and_sensitive_logging_verified",
+        "acceptance_evidence_recorded",
+    ];
+    let evidence_methods = evidence["platform"]["im_session_rpcs"]["methods"]
+        .as_object()
+        .expect("current platform session RPC evidence is missing");
+    assert_eq!(
+        evidence_methods
+            .keys()
+            .map(String::as_str)
+            .collect::<BTreeSet<_>>(),
+        method_names.into_iter().collect()
+    );
+
+    for (method, entry) in evidence_methods {
+        let gates = entry["gates"].as_object().expect("expected gate evidence");
+        assert_eq!(
+            gates.keys().map(String::as_str).collect::<BTreeSet<_>>(),
+            gate_names.into_iter().collect(),
+            "invalid platform acceptance scope for {method}"
         );
-        for gate in [
-            "six_native_database_backends_verified",
-            "native_sdk_verified",
-            "wasm_sdk_verified",
-            "ios_android_flutter_web_bindings_verified",
-            "single_node_and_cluster_verified",
-            "observability_and_sensitive_logging_verified",
-            "acceptance_evidence_recorded",
-        ] {
-            let records = gates[gate]
+        let checklist = &inventory["methods"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|entry| entry["name"] == method.as_str())
+            .expect("expected runtime method in the inventory")["checklist"];
+
+        let passed = |gate: &str| {
+            gates[gate]
                 .as_array()
-                .unwrap_or_else(|| panic!("{method}.{gate} must list evidence records"));
-            assert!(
-                !records.is_empty(),
-                "{method}.{gate} must not be enabled without evidence"
-            );
+                .unwrap()
+                .iter()
+                .all(|entry| entry["status"] == "passed")
+        };
+        for (gate, records) in gates {
+            let records = records.as_array().expect("gate must list evidence records");
+            assert!(!records.is_empty(), "{method}.{gate} has no evidence");
             for record in records {
-                let status = record["status"]
-                    .as_str()
-                    .unwrap_or_else(|| panic!("{method}.{gate} evidence must declare a status"));
-                assert!(
-                    matches!(status, "passed" | "pending"),
-                    "{method}.{gate} evidence status must be passed or pending"
-                );
-                let source = record["source"]
-                    .as_str()
-                    .unwrap_or_else(|| panic!("{method}.{gate} evidence must name a source file"));
-                assert!(
-                    workspace_root().join(source).is_file(),
-                    "{method}.{gate} evidence source {source} must exist"
-                );
-                let detail_field = if status == "passed" {
-                    "verification"
-                } else {
-                    "reason"
+                let status = record["status"].as_str().unwrap();
+                let detail_field = match status {
+                    "passed" => "verification",
+                    "pending" => "reason",
+                    _ => panic!("{method}.{gate} evidence has invalid status {status}"),
                 };
+                let source = Path::new(record["source"].as_str().expect("evidence source path"));
+                assert!(
+                    source
+                        .components()
+                        .all(|component| matches!(component, Component::Normal(_)))
+                        && workspace.join(source).is_file(),
+                    "{method}.{gate} source {} must be a versioned project path",
+                    source.display()
+                );
                 assert!(
                     record[detail_field]
                         .as_str()
                         .is_some_and(|detail| !detail.trim().is_empty()),
-                    "{method}.{gate} {status} evidence must include {detail_field}"
+                    "{method}.{gate} {status} evidence lacks {detail_field}"
+                );
+            }
+            if !matches!(
+                gate.as_str(),
+                "postgresql" | "scylladb" | "acceptance_evidence_recorded"
+            ) {
+                assert_eq!(
+                    checklist[gate],
+                    passed(gate),
+                    "{method}.{gate} checklist drift"
                 );
             }
         }
+        assert_eq!(
+            checklist["platform_database_backends_verified"],
+            passed("postgresql") && passed("scylladb"),
+            "{method} database checklist must reflect both supported backends"
+        );
+        assert_eq!(checklist["six_native_database_backends_verified"], false);
+        assert_eq!(checklist["acceptance_evidence_recorded"], false);
     }
 }
 
@@ -153,6 +181,42 @@ fn init_connection_must_not_retain_a_sql_only_device_metadata_bypass() {
         !protocol_server.contains("fn update_protocol_device_metadata("),
         "InitConnection metadata must not bypass the native DeviceProfileRepository contract"
     );
+}
+
+/// Keeps the generated inventory aligned with the retirement table used by both Wire2 gateways.
+#[test]
+fn retired_wire2_inventory_matches_the_shared_gateway_policy() {
+    use im_protocol::protocol::ApiMethodId;
+    use std::collections::BTreeMap;
+
+    let inventory: Value =
+        serde_json::from_str(&read("docs/Backend_RPC_Stub方法清单_2026-07-14.json")).unwrap();
+    let records = inventory["retired_wire2_methods"]
+        .as_array()
+        .expect("Wire2 retirement inventory is missing");
+    let mut actual = BTreeMap::new();
+    for record in records {
+        let id = i32::try_from(record["method_id"].as_i64().unwrap()).unwrap();
+        assert!(
+            actual
+                .insert(id, record["name"].as_str().unwrap())
+                .is_none(),
+            "duplicate retired method ID {id}"
+        );
+    }
+    let retired = mp_im::protocol::RETIRED_UPSTREAM_METHODS;
+    let expected = retired
+        .iter()
+        .map(|id| {
+            let signed_id = *id as i32;
+            (
+                signed_id,
+                ApiMethodId::try_from(signed_id).unwrap().as_str_name(),
+            )
+        })
+        .collect::<BTreeMap<_, _>>();
+    assert_eq!(retired.len(), expected.len());
+    assert_eq!(actual, expected);
 }
 
 /// Locks the removed account entry points while keeping their protocol IDs reserved.
@@ -284,32 +348,6 @@ fn rpc_stub_inventory_tracks_implemented_account_security_routes() {
         true
     );
     assert_eq!(
-        authorization_ttl["checklist"]["updates_pts_qts_seq_verified"],
-        true
-    );
-    assert_eq!(
-        authorization_ttl["checklist"]["six_native_database_backends_verified"],
-        true
-    );
-    assert_eq!(
-        authorization_ttl["checklist"]["single_node_and_cluster_verified"],
-        true
-    );
-    assert_eq!(
-        authorization_ttl["checklist"]["observability_and_sensitive_logging_verified"],
-        true
-    );
-    for gate in [
-        "native_sdk_verified",
-        "wasm_sdk_verified",
-        "ios_android_flutter_web_bindings_verified",
-    ] {
-        assert_eq!(
-            authorization_ttl["checklist"][gate], true,
-            "{gate} has recorded evidence"
-        );
-    }
-    assert_eq!(
         authorization_ttl["checklist"]["acceptance_evidence_recorded"], false,
         "final acceptance remains pending while the fixed RPC scope is incomplete"
     );
@@ -368,23 +406,6 @@ fn rpc_stub_inventory_tracks_implemented_account_security_routes() {
         "implemented"
     );
     assert_eq!(tl_logout["checklist"]["real_business_handler"], true);
-    for gate in [
-        "updates_pts_qts_seq_verified",
-        "six_native_database_backends_verified",
-        "native_sdk_verified",
-        "wasm_sdk_verified",
-        "ios_android_flutter_web_bindings_verified",
-        "single_node_and_cluster_verified",
-    ] {
-        assert_eq!(
-            tl_logout["checklist"][gate], true,
-            "{gate} has recorded evidence"
-        );
-    }
-    assert_eq!(
-        tl_logout["checklist"]["observability_and_sensitive_logging_verified"], true,
-        "Logout observability has dedicated firing/recovery evidence"
-    );
     assert_eq!(
         tl_logout["checklist"]["acceptance_evidence_recorded"], false,
         "final acceptance remains pending until the global remediation exit gate closes"

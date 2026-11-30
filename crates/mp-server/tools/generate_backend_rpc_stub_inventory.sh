@@ -21,34 +21,53 @@ if [[ ! -f "${CATALOG}" || ! -f "${BASELINE}" || ! -f "${EVIDENCE}" ]]; then
   exit 1
 fi
 
-retired_auth_methods="$(
+# Map retired Rust variants and reserved numeric IDs back to the wire enum.
+retired_methods="$(
   awk '
     FNR == NR {
-      if ($1 ~ /^API_AUTH_/ && $2 == "=") {
+      if ($0 ~ /^enum ApiMethodId[[:space:]]*\{/) in_enum = 1
+      if ($0 ~ /^\}/) in_enum = 0
+      if (in_enum && $1 ~ /^API_/ && $2 == "=") {
         name = tolower($1)
         gsub(/_/, "", name)
-        sub(/;$/, "", $3)
-        ids[name] = $3
+        id = $3
+        sub(/;$/, "", id)
+        ids[name] = id
+        names[id] = $1
       }
       next
     }
     /^pub const RETIRED_UPSTREAM_METHODS:/ { retired = 1; next }
     retired && /^];/ { exit }
-    retired && $1 ~ /^ApiMethodId::ApiAuth/ {
-      name = tolower($1)
-      sub(/^apimethodid::/, "", name)
-      if (!(name in ids)) {
-        print "missing protocol ID for " $1 > "/dev/stderr"
+    retired && NF && $1 !~ /^\/\// {
+      value = $1
+      if (value ~ /^ApiMethodId::/) {
+        sub(/^ApiMethodId::/, "", value)
+        id = ids[tolower(value)]
+      } else {
+        sub(/,$/, "", value)
+        id = value
+      }
+      if (!(id in names)) {
+        print "missing protocol ID for retired entry " $1 > "/dev/stderr"
         exit 1
       }
-      print $NF "\t" ids[name]
+      if (names[id] ~ /^API_AUTH_/) {
+        if ($NF !~ /^auth\./) {
+          print "missing auth wire name for " $1 > "/dev/stderr"
+          exit 1
+        }
+        print names[id] "\t" id "\t" $NF
+      } else {
+        print names[id] "\t" id
+      }
     }
-  ' "${API_PROTO}" "${RETIRED_METHODS}" |
-    jq -Rn '[inputs | split("\t") | { wire_name: .[0], method_id: (.[1] | tonumber) }] | sort_by(.wire_name)'
+  ' "$API_PROTO" "$RETIRED_METHODS" |
+    jq -Rn '[inputs | split("\t") | {name: .[0], method_id: (.[1] | tonumber), auth_wire_name: .[2]}] | sort_by(.name)'
 )"
 
 inventory="$(jq --slurpfile baseline "${BASELINE}" --slurpfile evidence "${EVIDENCE}" \
-  --argjson retired_auth_methods "${retired_auth_methods}" '
+  --argjson retired_methods "${retired_methods}" '
   def device_platform:
     ($evidence[0].platform.im_device_token // {});
   def is_device_token:
@@ -91,7 +110,7 @@ inventory="$(jq --slurpfile baseline "${BASELINE}" --slurpfile evidence "${EVIDE
   def behavior_class:
     "explicit_unsupported";
   def method_evidence:
-    ($evidence[0].methods[.name] // {});
+    ($evidence[0].platform.im_session_rpcs.methods[.name] // {});
   def gate_passed($gate):
     ((method_evidence.gates[$gate] // []) | length > 0)
     and ((method_evidence.gates[$gate] // []) | all(.status == "passed"));
@@ -153,7 +172,7 @@ inventory="$(jq --slurpfile baseline "${BASELINE}" --slurpfile evidence "${EVIDE
       sdk_used,
       sdk_reference_count: (.sdk_reference_count // ([.sdk_references[]? | select(.production == true)] | length)),
       api_method_id_persisted: false,
-      checklist: {
+      checklist: ({
         fixed_method_id_verified: true,
         request_response_mapping_verified: true,
         sdk_production_reference_verified: .sdk_used,
@@ -163,7 +182,7 @@ inventory="$(jq --slurpfile baseline "${BASELINE}" --slurpfile evidence "${EVIDE
         app_id_isolation_verified: has_runtime_handler,
         repository_side_effect_verified: has_runtime_handler,
         updates_pts_qts_seq_verified: (if is_implemented then gate_passed("updates_pts_qts_seq_verified") else false end),
-        six_native_database_backends_verified: (if is_implemented then gate_passed("six_native_database_backends_verified") else false end),
+        six_native_database_backends_verified: false,
         native_sdk_verified: (if is_device_token then device_platform.gates.native_sdk.status == "passed"
           elif is_implemented then gate_passed("native_sdk_verified") else false end),
         wasm_sdk_verified: (if is_device_token then device_platform.gates.wasm_sdk.status == "passed"
@@ -172,7 +191,16 @@ inventory="$(jq --slurpfile baseline "${BASELINE}" --slurpfile evidence "${EVIDE
         single_node_and_cluster_verified: (if is_implemented then gate_passed("single_node_and_cluster_verified") else false end),
         observability_and_sensitive_logging_verified: (if is_implemented then gate_passed("observability_and_sensitive_logging_verified") else false end),
         acceptance_evidence_recorded: (if is_implemented then gate_passed("acceptance_evidence_recorded") else false end)
-      }
+      } + (
+        if is_device_token then
+          {platform_database_backends_verified: (
+            device_platform.gates.postgresql.status == "passed"
+            and device_platform.gates.scylladb.status == "passed"
+          )}
+        elif (method_evidence | length) > 0 then
+          {platform_database_backends_verified: (gate_passed("postgresql") and gate_passed("scylladb"))}
+        else {} end
+      ))
     }
   ] as $items |
   ($items | all(.runtime_registration == "implemented_handler")) as $global_acceptance |
@@ -189,7 +217,10 @@ inventory="$(jq --slurpfile baseline "${BASELINE}" --slurpfile evidence "${EVIDE
     source_catalog: "graphify-out/mp-codegraph/api-method-catalog.json",
     remediation_baseline: "backend/config/rpc_stub_remediation_baseline.json",
     scope: "Fixed historical RPC stub remediation scope with current CodeGraph implementation evidence",
-    retired_auth_methods: $retired_auth_methods,
+    retired_auth_methods: ($retired_methods
+      | map(select(.auth_wire_name != null) | {wire_name: .auth_wire_name, method_id})
+      | sort_by(.wire_name)),
+    retired_wire2_methods: ($retired_methods | map(del(.auth_wire_name))),
     accounting: {
       stub_catalog_members: ($final_items | length),
       effective_runtime_soft_success_stubs: 0,
@@ -231,6 +262,7 @@ if [[ -f "${MD_OUT}" ]]; then
   echo "- 运行时明确 unsupported：$(jq -r '.accounting.effective_runtime_unsupported' "${JSON_OUT}")"
   echo "- 部分实现 handler：$(jq -r '.accounting.partial_runtime_handlers' "${JSON_OUT}")"
   echo "- 被先注册真实 handler 覆盖的重复 stub：$(jq -r '.accounting.overridden_duplicate_stubs' "${JSON_OUT}")"
+  echo "- 平台已退役 Wire2 编号：$(jq -r '.retired_wire2_methods | length' "${JSON_OUT}")"
   echo "- SDK 生产源码引用：$(jq -r '.accounting.sdk_used' "${JSON_OUT}")"
   echo "- 非 204 静态库存的已注册入口 \`messages.sendReaction\`（\`-754091820\`）、\`messages.editMessage\`（\`1374175969\`）、六条普通 Chat 写入、\`channels.createChannel\`（\`-1862244601\`）及 \`channels.join/leaveChannel\` 已单独审计为 authenticated/mutating \`501\`；不计入上述统计，详见清理 Checklist。"
   echo

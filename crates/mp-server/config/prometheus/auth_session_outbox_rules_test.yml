@@ -19,7 +19,7 @@ tests:
             exp_annotations:
               summary: Authorization-session outbox deliveries are failing
               description: Durable authorization-session logout side-effect deliveries have failed within the last 10 minutes.
-              runbook: backend/docs/Backend_RPC_Stub清理测试验收文档_2026-07-14.md
+              runbook: docs/detailed-design/services/mp-im.md#im-session-outbox-alerts
       - eval_time: 35m
         alertname: AuthSessionOutboxFailures
         exp_alerts: []
@@ -30,8 +30,11 @@ tests:
       - series: 'auth_session_outbox_delivered_total'
         values: '1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1'
       - series: 'auth_session_outbox_last_success_timestamp_seconds'
-        values: '0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1500 1500 1500 1500 1500 1500 1500 1500 1500 1500 1500 1500 1500 1500 1500 1500 1500 1500 1500'
+        values: '1+0x25 1560+0x14'
     alert_rule_test:
+      - eval_time: 20m
+        alertname: AuthSessionOutboxDeliveryStalled
+        exp_alerts: []
       - eval_time: 25m
         alertname: AuthSessionOutboxDeliveryStalled
         exp_alerts:
@@ -41,7 +44,10 @@ tests:
             exp_annotations:
               summary: Authorization-session outbox delivery has stalled
               description: Logout side-effect delivery previously succeeded but has not acknowledged an intent for more than 15 minutes.
-              runbook: backend/docs/Backend_RPC_Stub清理测试验收文档_2026-07-14.md
+              runbook: docs/detailed-design/services/mp-im.md#im-session-outbox-alerts
+      - eval_time: 26m
+        alertname: AuthSessionOutboxDeliveryStalled
+        exp_alerts: []
       - eval_time: 40m
         alertname: AuthSessionOutboxDeliveryStalled
         exp_alerts: []

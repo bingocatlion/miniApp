@@ -2460,50 +2460,32 @@ mod tests {
         Arc::new(RwLock::new(enforcer))
     }
 
-    #[cfg(feature = "diesel-backend")]
-    fn initialize_postgres_admin_reports_schema(
-        db_manager: &crate::repository::DatabaseManager,
-        tenant_id: Uuid,
-    ) {
-        let pool = db_manager
-            .diesel_pool()
-            .expect("PostgreSQL database manager must expose a pool");
-        let mut connection = pool
-            .get()
-            .expect("admin reports PostgreSQL test should get a connection");
-        for migration in [
-            include_str!("../../migrations/2026-05-05-000025_create_auth_refresh_sessions/up.sql"),
-            include_str!("../../migrations-im/2026-08-04-000025_create_authorization_policies/up.sql"),
-            include_str!(
-                "../../migrations-im/2026-08-06-000026_create_authorization_policy_event_outbox/up.sql"
-            ),
-            include_str!("../../migrations-im/2026-02-16-000006_create_moderation_reports/up.sql"),
-            include_str!("../../migrations-im/2026-07-23-000001_scope_moderation_reports/up.sql"),
-            include_str!(
-                "../../migrations-im/2026-07-25-000001_create_moderation_report_outbox/up.sql"
-            ),
-        ] {
-            connection
-                .batch_execute(migration)
-                .expect("admin reports PostgreSQL migration should apply");
-        }
-        connection
-            .batch_execute(&format!(
-                "CREATE TABLE IF NOT EXISTS public.tenants (id UUID PRIMARY KEY, name VARCHAR(100) NOT NULL, domain VARCHAR(100) UNIQUE NOT NULL, config JSONB NOT NULL DEFAULT '{{}}'::jsonb, status VARCHAR(20) NOT NULL DEFAULT 'active', created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW());\
-                 CREATE TABLE IF NOT EXISTS tenant_app_id_mappings (tenant_id UUID NOT NULL, app_id BIGINT NOT NULL, label VARCHAR(128), created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), PRIMARY KEY (tenant_id, app_id));\
-                 INSERT INTO tenants (id, name, domain, config, status) VALUES ('{tenant_id}'::uuid, 'PostgreSQL Moderation HTTP Tenant', 'postgres-moderation-http-{tenant_id}', '{{}}'::jsonb, 'active') ON CONFLICT (id) DO NOTHING;"
-            ))
-            .expect("admin reports PostgreSQL tenant schema should initialize");
-    }
-
+    /// Uses the migrated PostgreSQL layout for public TTL and moderation contracts.
     #[cfg(feature = "diesel-backend")]
     async fn create_postgres_admin_reports_service(
         tenant_id: Uuid,
     ) -> Arc<IntegratedMessagingService> {
-        let db_manager = crate::repository::DatabaseManager::from_env()
-            .await
-            .expect("create isolated PostgreSQL database manager");
-        initialize_postgres_admin_reports_schema(&db_manager, tenant_id);
+        use diesel::r2d2::{ConnectionManager as PoolConnectionManager, Pool};
+
+        let base_url = crate::test_support::database_url("PostgreSQL IM gateway contracts");
+        let mut scoped_url = url::Url::parse(&base_url).expect("parse test PostgreSQL URL");
+        scoped_url
+            .query_pairs_mut()
+            .append_pair("options", "-csearch_path=ab_im,public");
+        let pool = Pool::builder()
+            .max_size(4)
+            .build(PoolConnectionManager::<crate::db::DbConnection>::new(
+                scoped_url.to_string(),
+            ))
+            .expect("connect to migrated PostgreSQL test database");
+        pool.get()
+            .expect("checkout PostgreSQL tenant seed connection")
+            .batch_execute(&format!(
+                "INSERT INTO public.tenants (id, name, domain)
+                 VALUES ('{tenant_id}', 'PostgreSQL IM contract tenant', 'im-contract-{tenant_id}')"
+            ))
+            .expect("seed tenant in migrated PostgreSQL database");
+        let db_manager = crate::repository::DatabaseManager::with_diesel_pool(pool);
 
         let message_auth_enforcer = Arc::new(
             casbin::Enforcer::new(
@@ -2557,13 +2539,14 @@ mod tests {
     #[cfg(feature = "diesel-backend")]
     async fn create_postgres_public_ttl_service(
         tenant_id: Uuid,
+        app_id: i64,
     ) -> (Arc<IntegratedMessagingService>, AuthSessionScope, String) {
         let service = create_postgres_admin_reports_service(tenant_id).await;
         let database_manager = service.repository_manager().database_manager();
         let refresh_sessions = database_manager.auth_refresh_session_repository();
         let scope = AuthSessionScope {
             tenant_id,
-            app_id: 8_703,
+            app_id,
             user_id: 8_704,
             device_id: integrated_test_device_id(),
             protocol_session_id: 8_706,
@@ -2633,7 +2616,8 @@ mod tests {
         }
 
         let tenant_id = Uuid::new_v4();
-        let (service, scope, access_token) = create_postgres_public_ttl_service(tenant_id).await;
+        let (service, scope, access_token) =
+            create_postgres_public_ttl_service(tenant_id, 8_703).await;
         let policy_repository = service
             .repository_manager()
             .database_manager()
@@ -2750,7 +2734,8 @@ mod tests {
         }
 
         let tenant_id = Uuid::new_v4();
-        let (service, scope, access_token) = create_postgres_public_ttl_service(tenant_id).await;
+        let (service, scope, access_token) =
+            create_postgres_public_ttl_service(tenant_id, 8_713).await;
         let policy_repository = service
             .repository_manager()
             .database_manager()

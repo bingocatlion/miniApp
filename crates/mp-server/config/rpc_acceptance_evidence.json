@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "evidence_date": "2026-08-13",
+  "upstream_evidence_date": "2026-08-13",
   "platform": {
     "im_device_token": {
       "methods": ["API_ACCOUNT_REGISTERDEVICE", "API_ACCOUNT_UNREGISTERDEVICE"],
@@ -26,9 +26,164 @@
           "verification": "Headless Chrome loaded the wasm-bindgen Web package and used the production Wire2 registrar for two accounts on one device. PostgreSQL verified shared ownership, versioned replacement, sibling retention, repeated logout, final removal and revocation. Both browser handles required new authentication after logout."
         }
       }
+    },
+    "im_session_rpcs": {
+      "evidence_date": "2026-11-30",
+      "scope": "Retained compatibility gateway session RPCs",
+      "methods": {
+        "API_ACCOUNT_SETAUTHORIZATIONTTL": {
+          "gates": {
+            "postgresql": [
+              {
+                "status": "passed",
+                "source": "crates/mp-server/src/messaging/integration.rs",
+                "verification": "Authenticated Wire2 persisted thirty days and version one, isolated the sibling app, and rejected zero days without writing a policy."
+              },
+              {
+                "status": "passed",
+                "source": "crates/mp-server/tests/authorization_policy_repository_postgres_contract_test.rs",
+                "verification": "PostgreSQL rolled back policy, audit, and session revocation when the outbox insert failed."
+              }
+            ],
+            "scylladb": [
+              {
+                "status": "pending",
+                "source": "crates/mp-server/tests/authorization_policy_repository_scylla_contract_test.rs",
+                "reason": "Current ScyllaDB policy and public Wire2 acceptance has not been recorded."
+              }
+            ],
+            "updates_pts_qts_seq_verified": [
+              {
+                "status": "pending",
+                "source": "crates/mp-server/tests/authorization_policy_event_nats_two_node_contract_test.rs",
+                "reason": "The policy-event contract does not assert all three client update cursors."
+              }
+            ],
+            "native_sdk_verified": [
+              {
+                "status": "pending",
+                "source": "sdk/core/src/sdk_api/tests.rs",
+                "reason": "The native SDK transport contract has not been extended to a deployed compatibility gateway."
+              }
+            ],
+            "wasm_sdk_verified": [
+              {
+                "status": "pending",
+                "source": "sdk/bindings-wasm/src/messaging_impl/tests.rs",
+                "reason": "The Web binding validates malformed input. Successful authenticated TTL mutation from a browser remains to be verified."
+              }
+            ],
+            "ios_android_flutter_web_bindings_verified": [
+              {
+                "status": "pending",
+                "source": "openspec/changes/f5-im-p2p-runtime/tasks.md",
+                "reason": "The current platform has no complete app-facing TTL receipt for this binding matrix."
+              }
+            ],
+            "single_node_and_cluster_verified": [
+              {
+                "status": "passed",
+                "source": "crates/mp-server/tests/authorization_policy_event_nats_two_node_contract_test.rs",
+                "verification": "Independent JetStream consumer groups received the policy change and rejected stale versions for the target scope."
+              }
+            ],
+            "observability_and_sensitive_logging_verified": [
+              {
+                "status": "passed",
+                "source": "crates/mp-server/config/prometheus/authorization_policy_event_rules_test.yml",
+                "verification": "Promtool verified delivery failure and stall alerts firing and recovering using the current runbook path."
+              },
+              {
+                "status": "pending",
+                "source": "crates/mp-server/src/messaging/integration.rs",
+                "reason": "Sanitized request-level logs still require a platform acceptance receipt."
+              }
+            ],
+            "acceptance_evidence_recorded": [
+              {
+                "status": "pending",
+                "source": "openspec/changes/f5-im-p2p-runtime/tasks.md",
+                "reason": "The platform coverage above and global fixed-scope exit gate remain open."
+              }
+            ]
+          }
+        },
+        "API_UK_AUTH_LOGOUT": {
+          "gates": {
+            "postgresql": [
+              {
+                "status": "passed",
+                "source": "crates/mp-server/tests/support/envelope_sdk_acceptance.rs",
+                "verification": "PostgreSQL and a real Wire2 socket verified a successful SDK logout, durable revocation, and isolated device push-token removal."
+              }
+            ],
+            "scylladb": [
+              {
+                "status": "pending",
+                "source": "crates/mp-server/tests/auth_session_outbox_scylla_contract_test.rs",
+                "reason": "Current ScyllaDB public logout acceptance has not been recorded for this retained RPC."
+              }
+            ],
+            "updates_pts_qts_seq_verified": [
+              {
+                "status": "pending",
+                "source": "crates/mp-server/tests/support/envelope_sdk_acceptance.rs",
+                "reason": "Durable revocation is covered. Client PTS, QTS and SEQ invariants require separate assertions."
+              }
+            ],
+            "native_sdk_verified": [
+              {
+                "status": "passed",
+                "source": "crates/mp-server/tests/support/envelope_sdk_acceptance.rs",
+                "verification": "Native ImClient decoded the public Wire2 logout acknowledgement after removing the rotated push token."
+              }
+            ],
+            "wasm_sdk_verified": [
+              {
+                "status": "passed",
+                "source": "crates/mp-server/tests/support/envelope_sdk_acceptance.rs",
+                "verification": "Headless Chromium exercised two users on a shared device and verified owner-specific revocation after public Wire2 logout."
+              }
+            ],
+            "ios_android_flutter_web_bindings_verified": [
+              {
+                "status": "pending",
+                "source": "openspec/changes/f5-im-p2p-runtime/tasks.md",
+                "reason": "The complete app-facing binding matrix for the retained logout RPC is pending."
+              }
+            ],
+            "single_node_and_cluster_verified": [
+              {
+                "status": "passed",
+                "source": "crates/mp-server/tests/auth_session_outbox_postgres_nats_two_node_contract_test.rs",
+                "verification": "Two PostgreSQL-backed gateway nodes used JetStream to retry and close only the revoked session."
+              }
+            ],
+            "observability_and_sensitive_logging_verified": [
+              {
+                "status": "passed",
+                "source": "crates/mp-server/config/prometheus/auth_session_outbox_rules_test.yml",
+                "verification": "Promtool verified both delivery alerts, including pending, firing, and recovered stall conditions."
+              },
+              {
+                "status": "pending",
+                "source": "crates/mp-server/tests/auth_session_outbox_postgres_nats_two_node_contract_test.rs",
+                "reason": "The end-to-end sanitized logging receipt remains open."
+              }
+            ],
+            "acceptance_evidence_recorded": [
+              {
+                "status": "pending",
+                "source": "openspec/changes/f5-im-p2p-runtime/tasks.md",
+                "reason": "The platform coverage above and global fixed-scope exit gate remain open."
+              }
+            ]
+          }
+        }
+      }
     }
   },
-  "methods": {
+  "upstream_historical_methods": {
     "API_ACCOUNT_SETAUTHORIZATIONTTL": {
       "gates": {
         "updates_pts_qts_seq_verified": [

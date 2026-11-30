@@ -114,6 +114,548 @@
       "method_id": 104
     }
   ],
+  "retired_wire2_methods": [
+    {
+      "name": "API_AUTH_ACCEPTLOGINTOKEN",
+      "method_id": -392909491
+    },
+    {
+      "name": "API_AUTH_BINDTEMPAUTHKEY",
+      "method_id": -841733627
+    },
+    {
+      "name": "API_AUTH_CANCELCODE",
+      "method_id": 520357240
+    },
+    {
+      "name": "API_AUTH_CHECKPAIDAUTH",
+      "method_id": 1457889180
+    },
+    {
+      "name": "API_AUTH_CHECKPASSWORD",
+      "method_id": -779399914
+    },
+    {
+      "name": "API_AUTH_CHECKRECOVERYPASSWORD",
+      "method_id": 221691769
+    },
+    {
+      "name": "API_AUTH_DROPTEMPAUTHKEYS",
+      "method_id": -1907842680
+    },
+    {
+      "name": "API_AUTH_EXPORTLOGINTOKEN",
+      "method_id": -1210022402
+    },
+    {
+      "name": "API_AUTH_FINISHPASSKEYLOGIN",
+      "method_id": -1739084537
+    },
+    {
+      "name": "API_AUTH_IMPORTAUTHORIZATION",
+      "method_id": -1518699091
+    },
+    {
+      "name": "API_AUTH_IMPORTBOTAUTHORIZATION",
+      "method_id": 1738800940
+    },
+    {
+      "name": "API_AUTH_IMPORTLOGINTOKEN",
+      "method_id": -1783866140
+    },
+    {
+      "name": "API_AUTH_IMPORTWEBTOKENAUTHORIZATION",
+      "method_id": 767062953
+    },
+    {
+      "name": "API_AUTH_INITPASSKEYLOGIN",
+      "method_id": 1368051895
+    },
+    {
+      "name": "API_AUTH_LOGIN",
+      "method_id": 101
+    },
+    {
+      "name": "API_AUTH_RECOVERPASSWORD",
+      "method_id": 923364464
+    },
+    {
+      "name": "API_AUTH_REFRESH_TOKEN",
+      "method_id": 103
+    },
+    {
+      "name": "API_AUTH_REGISTER",
+      "method_id": 100
+    },
+    {
+      "name": "API_AUTH_REPORTMISSINGCODE",
+      "method_id": -878841866
+    },
+    {
+      "name": "API_AUTH_REQUESTFIREBASESMS",
+      "method_id": -1908857314
+    },
+    {
+      "name": "API_AUTH_REQUESTPASSWORDRECOVERY",
+      "method_id": -661144474
+    },
+    {
+      "name": "API_AUTH_RESENDCODE",
+      "method_id": -890997469
+    },
+    {
+      "name": "API_AUTH_RESETLOGINEMAIL",
+      "method_id": 2123760019
+    },
+    {
+      "name": "API_AUTH_SENDCODE",
+      "method_id": -1502141361
+    },
+    {
+      "name": "API_AUTH_SIGNIN",
+      "method_id": -1923962543
+    },
+    {
+      "name": "API_AUTH_SIGNUP",
+      "method_id": -1429752041
+    },
+    {
+      "name": "API_AUTH_VERIFY_DEVICE",
+      "method_id": 104
+    },
+    {
+      "name": "API_BOTS_ADDPREVIEWMEDIA",
+      "method_id": 397326170
+    },
+    {
+      "name": "API_BOTS_ALLOWSENDMESSAGE",
+      "method_id": -248323089
+    },
+    {
+      "name": "API_BOTS_ANSWERWEBHOOKJSONQUERY",
+      "method_id": -434028723
+    },
+    {
+      "name": "API_BOTS_CANSENDMESSAGE",
+      "method_id": 324662502
+    },
+    {
+      "name": "API_BOTS_CHECKDOWNLOADFILEPARAMS",
+      "method_id": 1342666121
+    },
+    {
+      "name": "API_BOTS_DELETEPREVIEWMEDIA",
+      "method_id": 755054003
+    },
+    {
+      "name": "API_BOTS_EDITPREVIEWMEDIA",
+      "method_id": -2061148049
+    },
+    {
+      "name": "API_BOTS_GETADMINEDBOTS",
+      "method_id": -1334764157
+    },
+    {
+      "name": "API_BOTS_GETBOTCOMMANDS",
+      "method_id": -481554986
+    },
+    {
+      "name": "API_BOTS_GETBOTINFO",
+      "method_id": -589753091
+    },
+    {
+      "name": "API_BOTS_GETBOTMENUBUTTON",
+      "method_id": -1671369944
+    },
+    {
+      "name": "API_BOTS_GETBOTRECOMMENDATIONS",
+      "method_id": -1581840363
+    },
+    {
+      "name": "API_BOTS_GETPOPULARAPPBOTS",
+      "method_id": -1034878574
+    },
+    {
+      "name": "API_BOTS_GETPREVIEWINFO",
+      "method_id": 1111143341
+    },
+    {
+      "name": "API_BOTS_GETPREVIEWMEDIAS",
+      "method_id": -1566222003
+    },
+    {
+      "name": "API_BOTS_INVOKEWEBVIEWCUSTOMMETHOD",
+      "method_id": 142591463
+    },
+    {
+      "name": "API_BOTS_REORDERPREVIEWMEDIAS",
+      "method_id": -1238895702
+    },
+    {
+      "name": "API_BOTS_REORDERUSERNAMES",
+      "method_id": -1760972350
+    },
+    {
+      "name": "API_BOTS_RESETBOTCOMMANDS",
+      "method_id": 1032708345
+    },
+    {
+      "name": "API_BOTS_SENDCUSTOMREQUEST",
+      "method_id": -1440257555
+    },
+    {
+      "name": "API_BOTS_SETBOTBROADCASTDEFAULTADMINRIGHTS",
+      "method_id": 2021942497
+    },
+    {
+      "name": "API_BOTS_SETBOTCOMMANDS",
+      "method_id": 85399130
+    },
+    {
+      "name": "API_BOTS_SETBOTGROUPDEFAULTADMINRIGHTS",
+      "method_id": -1839281686
+    },
+    {
+      "name": "API_BOTS_SETBOTINFO",
+      "method_id": 282013987
+    },
+    {
+      "name": "API_BOTS_SETBOTMENUBUTTON",
+      "method_id": 1157944655
+    },
+    {
+      "name": "API_BOTS_SETCUSTOMVERIFICATION",
+      "method_id": -1953898563
+    },
+    {
+      "name": "API_BOTS_TOGGLEUSEREMOJISTATUSPERMISSION",
+      "method_id": 115237778
+    },
+    {
+      "name": "API_BOTS_TOGGLEUSERNAME",
+      "method_id": 87861619
+    },
+    {
+      "name": "API_BOTS_UPDATESTARREFPROGRAM",
+      "method_id": 2005621427
+    },
+    {
+      "name": "API_BOTS_UPDATEUSEREMOJISTATUS",
+      "method_id": -308334395
+    },
+    {
+      "name": "API_CONTACTS_ACCEPTCONTACT",
+      "method_id": -130964977
+    },
+    {
+      "name": "API_CONTACTS_ADDCONTACT",
+      "method_id": -642109868
+    },
+    {
+      "name": "API_CONTACTS_BLOCKFROMREPLIES",
+      "method_id": 698914348
+    },
+    {
+      "name": "API_CONTACTS_DELETEBYPHONES",
+      "method_id": 269745566
+    },
+    {
+      "name": "API_CONTACTS_EDITCLOSEFRIENDS",
+      "method_id": -1167653392
+    },
+    {
+      "name": "API_CONTACTS_EXPORTCONTACTTOKEN",
+      "method_id": -127582169
+    },
+    {
+      "name": "API_CONTACTS_GETBIRTHDAYS",
+      "method_id": -621959068
+    },
+    {
+      "name": "API_CONTACTS_GETCONTACTIDS",
+      "method_id": 2061264541
+    },
+    {
+      "name": "API_CONTACTS_GETLOCATED",
+      "method_id": -750207932
+    },
+    {
+      "name": "API_CONTACTS_GETSAVED",
+      "method_id": -2098076769
+    },
+    {
+      "name": "API_CONTACTS_GETSPONSOREDPEERS",
+      "method_id": -1228356717
+    },
+    {
+      "name": "API_CONTACTS_GETTOPPEERS",
+      "method_id": -1758168906
+    },
+    {
+      "name": "API_CONTACTS_IMPORTCONTACTTOKEN",
+      "method_id": 318789512
+    },
+    {
+      "name": "API_CONTACTS_RESETSAVED",
+      "method_id": -2020263951
+    },
+    {
+      "name": "API_CONTACTS_RESETTOPPEERRATING",
+      "method_id": 451113900
+    },
+    {
+      "name": "API_CONTACTS_RESOLVEPHONE",
+      "method_id": -1963375804
+    },
+    {
+      "name": "API_CONTACTS_RESOLVEUSERNAME",
+      "method_id": 1918565308
+    },
+    {
+      "name": "API_CONTACTS_SEARCH",
+      "method_id": 301470424
+    },
+    {
+      "name": "API_CONTACTS_SETBLOCKED",
+      "method_id": -1798939530
+    },
+    {
+      "name": "API_CONTACTS_TOGGLETOPPEERS",
+      "method_id": -2062238246
+    },
+    {
+      "name": "API_CONTACTS_UPDATECONTACTNOTE",
+      "method_id": 329212923
+    },
+    {
+      "name": "API_E2EE_CHECKIDENTITYKEY",
+      "method_id": 524959313
+    },
+    {
+      "name": "API_E2EE_GETDEVICES",
+      "method_id": -719961374
+    },
+    {
+      "name": "API_E2EE_GETKEYBUNDLE",
+      "method_id": 612490588
+    },
+    {
+      "name": "API_E2EE_GETPREKEYCOUNT",
+      "method_id": 448945012
+    },
+    {
+      "name": "API_E2EE_UPLOADIDENTITYKEY",
+      "method_id": 537693224
+    },
+    {
+      "name": "API_E2EE_UPLOADONETIMEPREKEYS",
+      "method_id": 989196317
+    },
+    {
+      "name": "API_E2EE_UPLOADSIGNEDPREKEY",
+      "method_id": 1231213114
+    },
+    {
+      "name": "API_FEED_BIND_MESSAGE",
+      "method_id": 620
+    },
+    {
+      "name": "API_FEED_GET_INTERACTION",
+      "method_id": 622
+    },
+    {
+      "name": "API_FEED_GET_MESSAGE_REF",
+      "method_id": 621
+    },
+    {
+      "name": "API_FEED_SET_FAVORITE",
+      "method_id": 623
+    },
+    {
+      "name": "API_MATCHMAKING_CANCEL",
+      "method_id": 504
+    },
+    {
+      "name": "API_MATCHMAKING_CREATE",
+      "method_id": 500
+    },
+    {
+      "name": "API_MATCHMAKING_FINISH",
+      "method_id": 503
+    },
+    {
+      "name": "API_MATCHMAKING_GET",
+      "method_id": 505
+    },
+    {
+      "name": "API_MATCHMAKING_JOIN",
+      "method_id": 501
+    },
+    {
+      "name": "API_MATCHMAKING_LEAVE",
+      "method_id": 502
+    },
+    {
+      "name": "API_MATCHMAKING_SEARCH",
+      "method_id": 506
+    },
+    {
+      "name": "API_MESSAGES_CLEARRECENTSTICKERS",
+      "method_id": -1986437075
+    },
+    {
+      "name": "API_MESSAGES_DISCARDENCRYPTION",
+      "method_id": -208425312
+    },
+    {
+      "name": "API_MESSAGES_GETALLSTICKERS",
+      "method_id": -1197432408
+    },
+    {
+      "name": "API_MESSAGES_GETARCHIVEDSTICKERS",
+      "method_id": 1475442322
+    },
+    {
+      "name": "API_MESSAGES_GETATTACHEDSTICKERS",
+      "method_id": -866424884
+    },
+    {
+      "name": "API_MESSAGES_GETEMOJISTICKERS",
+      "method_id": -67329649
+    },
+    {
+      "name": "API_MESSAGES_GETFAVEDSTICKERS",
+      "method_id": 82946729
+    },
+    {
+      "name": "API_MESSAGES_GETFEATUREDEMOJISTICKERS",
+      "method_id": 248473398
+    },
+    {
+      "name": "API_MESSAGES_GETFEATUREDSTICKERS",
+      "method_id": 1685588756
+    },
+    {
+      "name": "API_MESSAGES_GETMASKSTICKERS",
+      "method_id": 1678738104
+    },
+    {
+      "name": "API_MESSAGES_GETOLDFEATUREDSTICKERS",
+      "method_id": 2127598753
+    },
+    {
+      "name": "API_MESSAGES_GETRECENTSTICKERS",
+      "method_id": -1649852357
+    },
+    {
+      "name": "API_MESSAGES_GETSAVEDGIFS",
+      "method_id": 1559270965
+    },
+    {
+      "name": "API_MESSAGES_GETSTICKERSET",
+      "method_id": -928977804
+    },
+    {
+      "name": "API_MESSAGES_READENCRYPTEDHISTORY",
+      "method_id": 2135648522
+    },
+    {
+      "name": "API_MESSAGES_READFEATUREDSTICKERS",
+      "method_id": 1527873830
+    },
+    {
+      "name": "API_MESSAGES_SAVERECENTSTICKER",
+      "method_id": 958863608
+    },
+    {
+      "name": "API_MESSAGES_SEARCHSTICKERSETS",
+      "method_id": 896555914
+    },
+    {
+      "name": "API_MESSAGES_SENDENCRYPTED",
+      "method_id": 1157265941
+    },
+    {
+      "name": "API_MESSAGES_SENDENCRYPTEDFILE",
+      "method_id": 1431914525
+    },
+    {
+      "name": "API_MESSAGES_SENDENCRYPTEDSERVICE",
+      "method_id": 852769188
+    },
+    {
+      "name": "API_MESSAGES_SETENCRYPTEDTYPING",
+      "method_id": 2031374829
+    },
+    {
+      "name": "API_STICKERS_ADDSTICKERTOSET",
+      "method_id": -2041315650
+    },
+    {
+      "name": "API_STICKERS_CHANGESTICKER",
+      "method_id": -179077444
+    },
+    {
+      "name": "API_STICKERS_CHANGESTICKERPOSITION",
+      "method_id": -4795190
+    },
+    {
+      "name": "API_STICKERS_CHECKSHORTNAME",
+      "method_id": 676017721
+    },
+    {
+      "name": "API_STICKERS_CREATESTICKERSET",
+      "method_id": -1876841625
+    },
+    {
+      "name": "API_STICKERS_DELETESTICKERSET",
+      "method_id": -2022685804
+    },
+    {
+      "name": "API_STICKERS_REMOVESTICKERFROMSET",
+      "method_id": -143257775
+    },
+    {
+      "name": "API_STICKERS_RENAMESTICKERSET",
+      "method_id": 306912256
+    },
+    {
+      "name": "API_STICKERS_REPLACESTICKER",
+      "method_id": 1184253338
+    },
+    {
+      "name": "API_STICKERS_SETSTICKERSETTHUMB",
+      "method_id": -1486204014
+    },
+    {
+      "name": "API_STICKERS_SUGGESTSHORTNAME",
+      "method_id": 1303364867
+    },
+    {
+      "name": "API_USERS_GETREQUIREMENTSTOCONTACT",
+      "method_id": -660962397
+    },
+    {
+      "name": "API_USERS_GETSAVEDMUSIC",
+      "method_id": 2022539235
+    },
+    {
+      "name": "API_USERS_GETSAVEDMUSICBYID",
+      "method_id": 1970513129
+    },
+    {
+      "name": "API_USERS_GETUSERS",
+      "method_id": 227648840
+    },
+    {
+      "name": "API_USERS_SETSECUREVALUEERRORS",
+      "method_id": -1865902923
+    },
+    {
+      "name": "API_USERS_SUGGESTBIRTHDAY",
+      "method_id": -61656206
+    }
+  ],
   "accounting": {
     "stub_catalog_members": 204,
     "effective_runtime_soft_success_stubs": 0,
@@ -6470,14 +7012,15 @@
         "auth_and_permission_verified": true,
         "app_id_isolation_verified": true,
         "repository_side_effect_verified": true,
-        "updates_pts_qts_seq_verified": true,
-        "six_native_database_backends_verified": true,
+        "updates_pts_qts_seq_verified": false,
+        "six_native_database_backends_verified": false,
         "native_sdk_verified": true,
         "wasm_sdk_verified": true,
-        "ios_android_flutter_web_bindings_verified": true,
+        "ios_android_flutter_web_bindings_verified": false,
         "single_node_and_cluster_verified": true,
-        "observability_and_sensitive_logging_verified": true,
-        "acceptance_evidence_recorded": false
+        "observability_and_sensitive_logging_verified": false,
+        "acceptance_evidence_recorded": false,
+        "platform_database_backends_verified": false
       }
     },
     {
@@ -6519,7 +7062,8 @@
         "ios_android_flutter_web_bindings_verified": false,
         "single_node_and_cluster_verified": false,
         "observability_and_sensitive_logging_verified": false,
-        "acceptance_evidence_recorded": false
+        "acceptance_evidence_recorded": false,
+        "platform_database_backends_verified": true
       }
     },
     {
@@ -6561,7 +7105,8 @@
         "ios_android_flutter_web_bindings_verified": false,
         "single_node_and_cluster_verified": false,
         "observability_and_sensitive_logging_verified": false,
-        "acceptance_evidence_recorded": false
+        "acceptance_evidence_recorded": false,
+        "platform_database_backends_verified": true
       }
     },
     {
@@ -6848,14 +7393,15 @@
         "auth_and_permission_verified": true,
         "app_id_isolation_verified": true,
         "repository_side_effect_verified": true,
-        "updates_pts_qts_seq_verified": true,
-        "six_native_database_backends_verified": true,
-        "native_sdk_verified": true,
-        "wasm_sdk_verified": true,
-        "ios_android_flutter_web_bindings_verified": true,
+        "updates_pts_qts_seq_verified": false,
+        "six_native_database_backends_verified": false,
+        "native_sdk_verified": false,
+        "wasm_sdk_verified": false,
+        "ios_android_flutter_web_bindings_verified": false,
         "single_node_and_cluster_verified": true,
-        "observability_and_sensitive_logging_verified": true,
-        "acceptance_evidence_recorded": false
+        "observability_and_sensitive_logging_verified": false,
+        "acceptance_evidence_recorded": false,
+        "platform_database_backends_verified": false
       }
     },
     {

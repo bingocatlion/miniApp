@@ -208,21 +208,8 @@ fn should_serve_and_close_a_wire2_socket_without_the_platform_host() {
                 connect([0x73; 32], ClientAuth::default()).await;
             assert_eq!(status, session_state::PENDING_AUTH);
             let session = pending.session().unwrap();
-            for (index, method) in [
-                ApiMethodId::ApiMatchmakingCreate,
-                ApiMethodId::ApiBotsGetbotcommands,
-                ApiMethodId::ApiE2eeGetdevices,
-                ApiMethodId::ApiMessagesSendencrypted,
-                ApiMethodId::ApiBotsAddpreviewmedia,
-                ApiMethodId::ApiStickersCreatestickerset,
-                ApiMethodId::ApiMessagesGetsavedgifs,
-                ApiMethodId::ApiMessagesGetstickerset,
-                ApiMethodId::ApiContactsAcceptcontact,
-                ApiMethodId::ApiFeedBindMessage,
-            ]
-            .into_iter()
-            .enumerate()
-            {
+            for (index, &wire_id) in crate::protocol::RETIRED_UPSTREAM_METHODS.iter().enumerate() {
+                let method = ApiMethodId::try_from(wire_id as i32).unwrap();
                 let request = ApiRequest {
                     request_id: index as i64 + 1,
                     method_id: method as i32,
@@ -245,7 +232,8 @@ fn should_serve_and_close_a_wire2_socket_without_the_platform_host() {
                 };
                 assert_eq!(
                     uk::decode_status(&messages[0]).unwrap().code,
-                    error_code::METHOD_NOT_SUPPORTED
+                    error_code::METHOD_NOT_SUPPORTED,
+                    "retired Wire2 method {method:?}"
                 );
             }
             pending_socket.send(Message::Close(None)).await.unwrap();

@@ -718,6 +718,13 @@ export MP_WIRE2_ENVELOPE_V2_HOSTS='[{"app_ref":"app_demo_sandbox","app_id":91,"t
 
 授权策略、变更 outbox 和到期队列使用 IM 基线迁移中的表和索引。按 ADR-0007，核心刷新会话的写入保持独立。IM 到期 worker 领取前读取已提交的活跃会话，分批处理已经越过 `last_seen_at + TTL` 的租户、应用与账号。它补入缺少的队列记录，也提前仍未领取的未来排期。两个副本发现同一范围时依靠主键合并，现有租约保留。领取后在事务中复核当前策略和会话活动，撤销过期会话并登记对应通知。
 
+<a id="im-session-outbox-alerts"></a>
+
+### 会话 outbox 告警
+
+- `AuthSessionOutboxFailures` 和 `AuthorizationPolicyEventOutboxFailures` 根据最近 10 分钟失败增量告警。检查相应 worker 的重试出队、数据库写入及消息总线回执。
+- `AuthSessionOutboxDeliveryStalled` 和 `AuthorizationPolicyEventOutboxDeliveryStalled` 在上次确认距今超过 15 分钟且条件持续 5 分钟时触发。先确认队列有待处理记录，再核对租约、重试时间与总线连接。新的成功确认会清除告警。
+
 ## 8. 延后项（不在 v1）
 
 群组 / 频道（`im-group`）、媒体消息、已读回执与撤回、E2EE（D15，P7 后评审）、联系人 / 好友、贴纸（feature `animation`）、多宿主同时投递、IM 内搜索、消息导出。

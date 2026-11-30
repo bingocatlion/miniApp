@@ -360,170 +360,14 @@ async fn should_report_method_not_supported_when_pending_wire2_calls_legacy_sign
         "../docs/Backend_RPC_Stub方法清单_2026-07-14.json"
     ))
     .unwrap();
-    let mut methods = inventory["retired_auth_methods"]
-        .as_array()
-        .unwrap()
-        .clone();
-    assert_eq!(methods.len(), 27);
-    methods.extend(
-        [
-            (ApiMethodId::ApiMatchmakingCreate, "matchmaking.create"),
-            (ApiMethodId::ApiMatchmakingJoin, "matchmaking.join"),
-            (ApiMethodId::ApiMatchmakingLeave, "matchmaking.leave"),
-            (ApiMethodId::ApiMatchmakingFinish, "matchmaking.finish"),
-            (ApiMethodId::ApiMatchmakingCancel, "matchmaking.cancel"),
-            (ApiMethodId::ApiMatchmakingGet, "matchmaking.get"),
-            (ApiMethodId::ApiMatchmakingSearch, "matchmaking.search"),
-            (
-                ApiMethodId::ApiBotsSendcustomrequest,
-                "bots.sendCustomRequest",
-            ),
-            (ApiMethodId::ApiBotsGetbotcommands, "bots.getBotCommands"),
-            (
-                ApiMethodId::ApiE2eeUploadidentitykey,
-                "e2ee.uploadIdentityKey",
-            ),
-            (
-                ApiMethodId::ApiE2eeCheckidentitykey,
-                "e2ee.checkIdentityKey",
-            ),
-            (
-                ApiMethodId::ApiE2eeUploadsignedprekey,
-                "e2ee.uploadSignedPreKey",
-            ),
-            (
-                ApiMethodId::ApiE2eeUploadonetimeprekeys,
-                "e2ee.uploadOneTimePreKeys",
-            ),
-            (ApiMethodId::ApiE2eeGetkeybundle, "e2ee.getKeyBundle"),
-            (ApiMethodId::ApiE2eeGetprekeycount, "e2ee.getPreKeyCount"),
-            (ApiMethodId::ApiE2eeGetdevices, "e2ee.getDevices"),
-            (
-                ApiMethodId::ApiMessagesDiscardencryption,
-                "messages.discardEncryption",
-            ),
-            (
-                ApiMethodId::ApiMessagesSetencryptedtyping,
-                "messages.setEncryptedTyping",
-            ),
-            (
-                ApiMethodId::ApiMessagesReadencryptedhistory,
-                "messages.readEncryptedHistory",
-            ),
-            (
-                ApiMethodId::ApiMessagesSendencrypted,
-                "messages.sendEncrypted",
-            ),
-            (
-                ApiMethodId::ApiMessagesSendencryptedfile,
-                "messages.sendEncryptedFile",
-            ),
-            (
-                ApiMethodId::ApiMessagesSendencryptedservice,
-                "messages.sendEncryptedService",
-            ),
-        ]
-        .map(|(method, name)| serde_json::json!({"method_id": method as i32, "wire_name": name})),
-    );
-    methods.extend(
-        [
-            ApiMethodId::ApiBotsAddpreviewmedia,
-            ApiMethodId::ApiBotsAllowsendmessage,
-            ApiMethodId::ApiBotsAnswerwebhookjsonquery,
-            ApiMethodId::ApiBotsCansendmessage,
-            ApiMethodId::ApiBotsCheckdownloadfileparams,
-            ApiMethodId::ApiBotsDeletepreviewmedia,
-            ApiMethodId::ApiBotsEditpreviewmedia,
-            ApiMethodId::ApiBotsGetadminedbots,
-            ApiMethodId::ApiBotsGetbotinfo,
-            ApiMethodId::ApiBotsGetbotmenubutton,
-            ApiMethodId::ApiBotsGetbotrecommendations,
-            ApiMethodId::ApiBotsGetpopularappbots,
-            ApiMethodId::ApiBotsGetpreviewinfo,
-            ApiMethodId::ApiBotsGetpreviewmedias,
-            ApiMethodId::ApiBotsInvokewebviewcustommethod,
-            ApiMethodId::ApiBotsReorderpreviewmedias,
-            ApiMethodId::ApiBotsReorderusernames,
-            ApiMethodId::ApiBotsResetbotcommands,
-            ApiMethodId::ApiBotsSetbotbroadcastdefaultadminrights,
-            ApiMethodId::ApiBotsSetbotcommands,
-            ApiMethodId::ApiBotsSetbotgroupdefaultadminrights,
-            ApiMethodId::ApiBotsSetbotinfo,
-            ApiMethodId::ApiBotsSetbotmenubutton,
-            ApiMethodId::ApiBotsSetcustomverification,
-            ApiMethodId::ApiBotsToggleuseremojistatuspermission,
-            ApiMethodId::ApiBotsToggleusername,
-            ApiMethodId::ApiBotsUpdatestarrefprogram,
-            ApiMethodId::ApiBotsUpdateuseremojistatus,
-            ApiMethodId::ApiStickersAddstickertoset,
-            ApiMethodId::ApiStickersChangesticker,
-            ApiMethodId::ApiStickersChangestickerposition,
-            ApiMethodId::ApiStickersCheckshortname,
-            ApiMethodId::ApiStickersCreatestickerset,
-            ApiMethodId::ApiStickersDeletestickerset,
-            ApiMethodId::ApiStickersRemovestickerfromset,
-            ApiMethodId::ApiStickersRenamestickerset,
-            ApiMethodId::ApiStickersReplacesticker,
-            ApiMethodId::ApiStickersSetstickersetthumb,
-            ApiMethodId::ApiStickersSuggestshortname,
-            ApiMethodId::ApiMessagesGetallstickers,
-            ApiMethodId::ApiMessagesGetfavedstickers,
-            ApiMethodId::ApiMessagesGetfeaturedstickers,
-            ApiMethodId::ApiMessagesGetrecentstickers,
-            ApiMethodId::ApiMessagesGetsavedgifs,
-            ApiMethodId::ApiMessagesSearchstickersets,
-            ApiMethodId::ApiMessagesGetoldfeaturedstickers,
-            ApiMethodId::ApiMessagesGetarchivedstickers,
-            ApiMethodId::ApiMessagesReadfeaturedstickers,
-            ApiMethodId::ApiMessagesGetmaskstickers,
-            ApiMethodId::ApiMessagesGetemojistickers,
-            ApiMethodId::ApiMessagesGetfeaturedemojistickers,
-            ApiMethodId::ApiMessagesGetstickerset,
-            ApiMethodId::ApiMessagesSaverecentsticker,
-            ApiMethodId::ApiMessagesGetattachedstickers,
-            ApiMethodId::ApiMessagesClearrecentstickers,
-        ]
-        .map(|method| serde_json::json!({"method_id": method as i32, "wire_name": method.as_str_name()})),
-    );
-    methods.extend(
-        [
-            ApiMethodId::ApiContactsAcceptcontact,
-            ApiMethodId::ApiContactsAddcontact,
-            ApiMethodId::ApiContactsBlockfromreplies,
-            ApiMethodId::ApiContactsDeletebyphones,
-            ApiMethodId::ApiContactsEditclosefriends,
-            ApiMethodId::ApiContactsExportcontacttoken,
-            ApiMethodId::ApiContactsGetbirthdays,
-            ApiMethodId::ApiContactsGetcontactids,
-            ApiMethodId::ApiContactsGetlocated,
-            ApiMethodId::ApiContactsGetsaved,
-            ApiMethodId::ApiContactsGetsponsoredpeers,
-            ApiMethodId::ApiContactsGettoppeers,
-            ApiMethodId::ApiContactsImportcontacttoken,
-            ApiMethodId::ApiContactsResetsaved,
-            ApiMethodId::ApiContactsResettoppeerrating,
-            ApiMethodId::ApiContactsResolvephone,
-            ApiMethodId::ApiContactsResolveusername,
-            ApiMethodId::ApiContactsSearch,
-            ApiMethodId::ApiContactsSetblocked,
-            ApiMethodId::ApiContactsToggletoppeers,
-            ApiMethodId::ApiContactsUpdatecontactnote,
-            ApiMethodId::ApiUsersGetrequirementstocontact,
-            ApiMethodId::ApiUsersGetsavedmusic,
-            ApiMethodId::ApiUsersGetsavedmusicbyid,
-            ApiMethodId::ApiUsersGetusers,
-            ApiMethodId::ApiUsersSetsecurevalueerrors,
-            ApiMethodId::ApiUsersSuggestbirthday,
-            ApiMethodId::ApiFeedBindMessage,
-            ApiMethodId::ApiFeedGetMessageRef,
-            ApiMethodId::ApiFeedGetInteraction,
-            ApiMethodId::ApiFeedSetFavorite,
-        ]
-        .map(|method| serde_json::json!({"method_id": method as i32, "wire_name": method.as_str_name()})),
+    let methods = inventory["retired_wire2_methods"].as_array().unwrap();
+    assert_eq!(
+        methods.len(),
+        mp_im::protocol::RETIRED_UPSTREAM_METHODS.len()
     );
     let pinned = {
         let server = protocol.message_server().read().await;
-        for method in &methods {
+        for method in methods {
             let id = i32::try_from(method["method_id"].as_i64().unwrap()).unwrap();
             assert!(
                 !server.rpc_server().has_handler(id),
@@ -537,6 +381,7 @@ async fn should_report_method_not_supported_when_pending_wire2_calls_legacy_sign
         for method in [
             ApiMethodId::ApiAuthLogout,
             ApiMethodId::ApiUkAuthLogout,
+            ApiMethodId::ApiAccountSetauthorizationttl,
             ApiMethodId::ApiMessagesGetdhconfig,
             ApiMethodId::ApiUpdatesGetstate,
             ApiMethodId::ApiUsersGetfulluser,
