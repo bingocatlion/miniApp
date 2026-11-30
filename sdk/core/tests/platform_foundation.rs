@@ -86,6 +86,51 @@ async fn should_isolate_deployments_and_resolve_storage_root_aliases() {
     assert!(build(other_url, root).await.is_ok());
 }
 
+/// Changing the trusted IM destination cannot reuse an existing SDK instance.
+#[cfg(all(feature = "im", feature = "updates"))]
+#[tokio::test]
+async fn should_include_the_expected_im_endpoint_in_foundation_identity() {
+    let temp = tempfile::tempdir().unwrap();
+    let credentials = GeneratedHostKey::generate().unwrap();
+    let builder = || {
+        MpSdkBuilder::new(MpConfig {
+            host_key: credentials.host_key.clone(),
+            host_secret: credentials.secret.clone(),
+            base_url: "https://platform.example.test".into(),
+            storage_root: temp.path().join("sdk"),
+        })
+    };
+    let configured = |endpoint: &str| {
+        builder().im_wire2_with_expected_gateway("sample-host", [27; 32], endpoint.parse().unwrap())
+    };
+    let first = configured("wss://first.example.test/ws")
+        .unwrap()
+        .build()
+        .await
+        .unwrap();
+    let repeated = configured("wss://first.example.test:443/ws")
+        .unwrap()
+        .build()
+        .await
+        .unwrap();
+    assert!(Arc::ptr_eq(&first, &repeated));
+    assert!(matches!(
+        configured("wss://second.example.test/ws")
+            .unwrap()
+            .build()
+            .await,
+        Err(SdkError::AlreadyInitialized)
+    ));
+    assert!(matches!(
+        builder().im_wire2("sample-host", [27; 32]).build().await,
+        Err(SdkError::AlreadyInitialized)
+    ));
+    assert!(matches!(
+        configured("wss://first.example.test/ws?extra=true"),
+        Err(SdkError::ConfigurationError(_))
+    ));
+}
+
 /// Interleaved initialization does not reuse the host runtime or poison it on drop.
 #[tokio::test]
 async fn should_hold_the_requested_runtime_for_each_foundation() {

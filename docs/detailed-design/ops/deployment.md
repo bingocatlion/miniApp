@@ -307,6 +307,7 @@ scripts/gates/g4-im.sh < "$G4_IM_SEED_INPUT" > g4-im-receipt.json
   "authOrigin": "https://auth.staging.example.com",
   "appId": "<published miniapp ID>",
   "wireAppRef": "sample-host",
+  "expectedEndpoint": "wss://im.staging.example.com/ws/integrated",
   "sender": {
     "hostKey": "<demo host key>",
     "hostSecret": "<demo host secret>",
@@ -325,6 +326,8 @@ scripts/gates/g4-im.sh < "$G4_IM_SEED_INPUT" > g4-im-receipt.json
 ```
 
 平台与 Auth 使用同一地址时可省略 `authOrigin`。脚本从标准输入读取凭据，用两个独立 SDK 实例启动并绑定小程序。两端通过 `AppSession.im()` 连接，分别发送并观察对方收到一条在线消息。收件端挂起连接后，发件端再提交五条。
+
+验收指定环境时，把部署公布的 WSS 地址填入 `expectedEndpoint`。两端的凭据交换会在打开套接字前校验该地址，重连和续期沿用校验。地址不符时脚本退出 1，标准输出为空。完成验收后回执包含 `verifiedEndpoint`。兼容输入可以省略此字段。
 
 收件端重新连接同一账号并报告 `CaughtUp` 后，脚本从本地缓存核对五条连续位置、按顺序送达的回调和 PTS 变化。成功回执记录 `runRef`、两段消息位置、消息数和 `ptsDelta`。探针消息会留在两个 demo 账号的会话中。 [双宿主检查入口](../../../scripts/gates/g4-im.sh)
 

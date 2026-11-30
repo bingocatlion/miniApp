@@ -274,11 +274,7 @@ impl ImCredentialProvider {
 
     /// Checks that Auth announces this WSS endpoint before opening or renewing a Wire2 session.
     pub fn with_expected_gateway(mut self, endpoint: Url) -> Result<Self> {
-        if endpoint.scheme() != "wss" || !is_endpoint(&endpoint) {
-            return Err(SdkError::Config(
-                "expected IM gateway must be a WSS endpoint".into(),
-            ));
-        }
+        validate_expected_gateway(&endpoint)?;
         self.expected_gateway = Some(endpoint);
         Ok(self)
     }
@@ -613,6 +609,16 @@ fn is_transient(error: &SdkError) -> bool {
                 ..
             }
         )
+}
+
+/// Requires a secure WSS destination without credentials, query parameters or fragments.
+pub(super) fn validate_expected_gateway(endpoint: &Url) -> Result<()> {
+    if endpoint.scheme() != "wss" || !is_endpoint(endpoint) {
+        return Err(SdkError::Config(
+            "expected IM gateway must be a WSS endpoint".into(),
+        ));
+    }
+    Ok(())
 }
 
 /// Rejects credentials and URL components that are outside the endpoint contract.

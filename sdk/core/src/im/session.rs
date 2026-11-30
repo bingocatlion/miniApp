@@ -18,6 +18,7 @@ use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 use tokio::sync::{watch, Mutex};
 use tokio_util::sync::{CancellationToken, DropGuard};
+use url::Url;
 use zeroize::Zeroizing;
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -28,7 +29,9 @@ pub use messages::{AppImMessage, AppImMessageEvent, AppImMessages};
 #[cfg(not(target_arch = "wasm32"))]
 use super::adapter::AccountSendQueue;
 use super::adapter::ProtocolClientRuntime;
-use super::credentials::{CredentialExchange, ImCredentialProvider, ImCredentials};
+use super::credentials::{
+    validate_expected_gateway, CredentialExchange, ImCredentialProvider, ImCredentials,
+};
 use super::encryption_disabled;
 use super::group::{AccountSession, ProtocolClientRpcTransport, SessionRpcTransport};
 pub use super::outbox::AppOutboxStatus;
@@ -60,6 +63,7 @@ const MIN_ACCESS_LIFETIME: Duration = Duration::from_secs(135);
 pub(crate) struct AppImConfig {
     app_ref: String,
     noise: Zeroizing<[u8; 32]>,
+    expected_gateway: Option<Url>,
 }
 
 impl AppImConfig {
@@ -68,6 +72,23 @@ impl AppImConfig {
         Self {
             app_ref: app_ref.into(),
             noise: Zeroizing::new(noise),
+            expected_gateway: None,
+        }
+    }
+
+    /// Validates the trusted endpoint before SDK initialization.
+    pub(crate) fn with_expected_gateway(mut self, endpoint: Url) -> SdkResult<Self> {
+        validate_expected_gateway(&endpoint)?;
+        self.expected_gateway = Some(endpoint);
+        Ok(self)
+    }
+
+    /// Applies the same endpoint check to every credential exchange for this SDK.
+    fn credential_provider(&self, auth_origin: &Url) -> SdkResult<ImCredentialProvider> {
+        let provider = ImCredentialProvider::new(auth_origin.as_str())?;
+        match &self.expected_gateway {
+            Some(endpoint) => Ok(provider.with_expected_gateway(endpoint.clone())?),
+            None => Ok(provider),
         }
     }
 
@@ -86,6 +107,7 @@ impl PartialEq for AppImConfig {
     /// Compares SDK initialization settings without exposing the supplied key.
     fn eq(&self, other: &Self) -> bool {
         self.app_ref == other.app_ref
+            && self.expected_gateway == other.expected_gateway
             && bool::from(self.noise.as_slice().ct_eq(other.noise.as_slice()))
     }
 }
@@ -328,7 +350,7 @@ impl AppSession {
             im.runtime.reader_shutdown().cancelled().await;
         }
         let config = sdk.app_im.clone().ok_or_else(surface_disabled)?;
-        let provider = ImCredentialProvider::new(sdk.auth_issuer().as_str())?;
+        let provider = config.credential_provider(sdk.auth_issuer())?;
         let signer = sdk.device_sessions()?.signer();
         let source = Arc::new(BoundImExchange {
             provider: provider.clone(),
@@ -537,7 +559,7 @@ pub(crate) async fn unregister_device_on_host_logout(
     let Some(config) = sdk.app_im.as_ref().filter(|_| device.user_ref().is_some()) else {
         return Ok(());
     };
-    let provider = ImCredentialProvider::new(sdk.auth_issuer().as_str())?;
+    let provider = config.credential_provider(sdk.auth_issuer())?;
     let signer = sdk.device_sessions()?.signer();
     let exchange_config = config.clone();
     let exchange_provider = provider.clone();

@@ -450,6 +450,20 @@ impl MpSdkBuilder {
         self
     }
 
+    /// Configures Wire2 with the WSS endpoint expected from platform Auth.
+    #[cfg(all(feature = "im", feature = "updates"))]
+    pub fn im_wire2_with_expected_gateway(
+        mut self,
+        app_ref: &str,
+        noise_key: [u8; 32],
+        endpoint: Url,
+    ) -> SdkResult<Self> {
+        let config = crate::im::app_runtime::AppImConfig::new(app_ref, noise_key)
+            .with_expected_gateway(endpoint)?;
+        self.app_im = Some(Arc::new(config));
+        Ok(self)
+    }
+
     /// Use a host executor in place of an SDK-owned native runtime.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn runtime(mut self, runtime: Handle) -> Self {

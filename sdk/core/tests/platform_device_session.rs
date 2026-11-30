@@ -2599,6 +2599,63 @@ async fn should_deliver_readiness_overflow_and_resume_on_the_same_host_callback(
     .expect("bridge events should arrive and release the closed ticket");
 }
 
+/// An Auth receipt for the wrong WSS gateway must fail before the SDK opens a socket.
+#[cfg(all(feature = "updates", feature = "im"))]
+#[tokio::test]
+async fn should_reject_a_different_im_gateway_before_opening_a_socket() {
+    use mp_sdk_core::{app_session::BindOptions, SdkError};
+
+    let wrong_gateway = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let announced = format!(
+        "wss://{}/ws/integrated",
+        wrong_gateway.local_addr().unwrap()
+    );
+    let expected = "wss://im.example.test/ws/integrated".parse().unwrap();
+    let fixture = AppBindingFixture::with_builder(|builder| {
+        builder
+            .im_wire2_with_expected_gateway("mp_fixture", [24; 32], expected)
+            .unwrap()
+    })
+    .await;
+    let ticket = fixture.authorize(true).await;
+    let device = OpaqueToken::generate(TokenPrefix::DeviceSession).unwrap();
+
+    tokio::time::timeout(Duration::from_secs(5), async {
+        let ((), session) = tokio::join!(
+            fixture.reply_to_binding("200 OK", json!({"code":0,"data":{
+                "device_session":device.expose(), "expires_in":86400, "user_ref":fixture.user_ref
+            }})),
+            fixture.sdk.bind_app(&fixture.app_id, BindOptions {
+                launch_ticket: &ticket,
+                host_user_token: Some(fixture.host_user.expose()),
+            })
+        );
+        let session = session.unwrap();
+        let code = OpaqueToken::generate(TokenPrefix::AuthorizationCode).unwrap();
+        let access = OpaqueToken::generate(TokenPrefix::AccessToken).unwrap();
+        let auth = async {
+            let (mut wire, _, _) = read_request(&fixture.server, "/oauth2/authorize").await;
+            reply(&mut wire, "200 OK", json!({"code":0,"data":{
+                "status":"code", "code":code.expose(), "expires_in":60
+            }})).await;
+            let (mut wire, _, _) = read_request(&fixture.server, "/oauth2/token").await;
+            reply(&mut wire, "200 OK", json!({"access_token":access.expose(),"token_type":"Bearer","scope":"im.session","expires_in":900})).await;
+            let (mut wire, headers, _) = read_request(&fixture.server, "/oauth2/im:credentials").await;
+            assert!(headers["authorization"] == format!("Bearer {}", access.expose()));
+            reply(&mut wire, "200 OK", json!({"code":0,"data":{
+                "endpoint":announced, "expires_in":900, "im_app_id":"42", "im_user_id":"314",
+                "im_device_id":"27", "protocol_token":"fixture-protocol-token",
+                "server_static_key":hex::encode([0x55; 32]), "wire_major":"2"
+            }})).await;
+        };
+        let ((), result) = tokio::join!(auth, session.im());
+        assert!(matches!(result, Err(SdkError::ConfigurationError(ref message))
+            if message == "platform IM credentials point to a different gateway"));
+        assert!(tokio::time::timeout(Duration::from_millis(25), wrong_gateway.accept()).await.is_err());
+    }).await.unwrap();
+    fixture.sdk.shutdown().await.unwrap();
+}
+
 /// A real credentials denial is sent to the IM stream for its originating launch only.
 #[cfg(all(feature = "updates", feature = "im"))]
 #[tokio::test]

@@ -187,6 +187,11 @@ impl PackagedG4 {
         format!("{}/oauth2/im:credentials", self.auth.origin)
     }
 
+    /// Identifies the actual Wire2 listener used by the packaged gate.
+    pub(crate) fn gateway_endpoint(&self) -> String {
+        format!("wss://{}/ws/integrated", self.node.address)
+    }
+
     /// Runs the operator probe with the gateway's TLS trust and then stops both processes.
     pub(crate) async fn run(self, fixture: serde_json::Value) -> serde_json::Value {
         let output = load::execute_probe(self.directory.path(), "g4-im.sh", fixture).await;

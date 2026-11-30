@@ -2073,10 +2073,16 @@ async fn exercise_bound_platform_credentials(
                 "noisePrivateKeyHex": hex::encode(noise),
             })
         };
+        let expected_endpoint = packaged_g4
+            .as_ref()
+            .map(|gate| gate.gateway_endpoint())
+            .or_else(|| endpoint.cloned())
+            .expect("G4 exercises a specific WSS listener");
         let fixture = serde_json::json!({
             "platformOrigin": origin,
             "appId": miniapp_id,
             "wireAppRef": app_ref,
+            "expectedEndpoint": expected_endpoint,
             "sender": account(host_config.unwrap(), &host_token.token, &device_signer, noise_private),
             "recipient": account(peer_host, &peer_token, &peer_signer, [0x7b; 32]),
         });
@@ -2090,6 +2096,7 @@ async fn exercise_bound_platform_credentials(
             receipt
         };
         assert_eq!(receipt["gate"], "g4-im");
+        assert_eq!(receipt["verifiedEndpoint"], expected_endpoint);
         assert_eq!(receipt["wireAppId"], app_id);
         assert_eq!(receipt["onlinePositions"], serde_json::json!([1, 2]));
         assert_eq!(

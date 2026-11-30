@@ -2196,3 +2196,8 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 
 - 兼容网关注入通用 Wire2 消息服务，使用 `mp-im` 切换本机和 Redis 中继。已经注册的 RPC 在卸载 Redis 中继后恢复本机投递。共享吊销广播保留按应用的接收范围。 [独立调用示例](../../crates/mp-im/tests/p2p_call_relay_contract.rs)
 - 新增合同先触发未实现桩。独立套件共 717 项通过，包含单独用真实 Redis 运行的 4 项。兼容宿主的 22 项处理器合同和 8 项 PostgreSQL、Redis、Wire2 联调通过，覆盖单网关及双网关通话、证书撤销和乱序提交的吊销事件。基础 `server` feature 编译通过。F5 为 48/59。
+
+### 2026-12-01 · 双宿主 G4 回执记录预期 IM 地址
+
+- 两端的 `AppSession.im()` 比较 Auth 返回的 WSS 地址。相同约束用于首次连接、重连、续期和退出时的清理。地址错误的真实 HTTP 合同校验目标收到 0 个 TCP 连接。SDK 单测及三个定向合同共 950 项通过。 [错误地址回归](../bugfix/BugFix-20261201-g4-expected-im-endpoint.md)
+- 兼容和独立进程的两份本机回执均记录实际 `verifiedEndpoint`、在线 2 条、断线补齐 5 条及 PTS 增量 5。F5 为 48/59，8.1 的预发验证仍待对应环境运行。 [G4 输入示例](../detailed-design/ops/deployment.md#33-双宿主-im-收发与重连验收)

@@ -605,6 +605,8 @@ let runtime = im.runtime()?;
 let renewals = im.subscribe_renewals();
 ```
 
+部署有固定 WSS 地址时，宿主可用 `builder.im_wire2_with_expected_gateway(wire_app_ref, noise_private_key, expected_url)?`。SDK 在首次连接、重连和续期时校验 Auth 给出的地址。地址配置也参与 SDK 实例复用判断。 [真实 HTTP 合同](../../../sdk/core/tests/platform_device_session.rs)
+
 Rust 宿主需要显式选择加密模式时，可调用 `session.im_with_encryption(ImEncryption::Plain)`。`ImEncryption::E2ee` 返回 9012，请求会在申请凭据和打开 Wire2 通道之前结束。已打开的 PLAIN 会话仍可继续使用。
 
 同一应用绑定及容器票据共享连接。续期重新取得适用的 `mpat_` 和设备会话，仍沿用 Noise 通道。网关重查新旧授权，要求同一租户、账号、已登记设备及 OAuth 客户端。关闭票据、票据到期或解绑会停止读取、续期和底层传输。

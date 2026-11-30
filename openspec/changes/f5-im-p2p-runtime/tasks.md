@@ -315,6 +315,7 @@
   - 2026-12-01 从 `ed7fe921` 源码归档构建的 Auth、迁移工具与独立网关通过 4 项进程联调。双 SDK 回执 `01a22e28-2c07-73ee-a261-1e4fdd413d79` 记录 `gatewayMode=packaged`、在线 2 条、断线补齐 5 条、PTS 增量 5。正式预发回执待补。 [源码包验收](../../../scripts/test/im-host-source-bundle-test.sh)
   - 2026-12-01 `--runtime-scylla` 完整通过 5 项进程合同。两个 SDK 使用包内 Auth 和 ScyllaDB 兼容进程，回执 `01a22e37-75c5-7041-a831-b278287c697f` 确认 `gatewayMode=packaged-scylla`、在线 2 条、断线补齐 5 条和 PTS 增量 5。正式预发须运行同一双宿主检查。 [验收回归](../../../docs/bugfix/BugFix-20261201-im-scylla-source-runtime.md)
   - 2026-12-01 对 `efe77925` 的交付归档复验 5 项包内进程合同。PostgreSQL 独立网关和 ScyllaDB 兼容宿主的双 SDK 回执均确认在线 2 条、断线补齐 5 条、PTS 增量 5。 [迁移包回执](../../../docs/handoff/TASK-SNAPSHOT-2026-11-25-f5-im-envelope.md#2026-12-01--小程序分发拆分后的-im-迁移包)
+  - 2026-12-01 G4 探针支持校验预发 WSS 地址并在成功回执写入 `verifiedEndpoint`。两端均使用 `AppSession.im()` 的凭据通路完成校验，重连和续期使用同一地址约束。 [错误地址回归](../../../docs/bugfix/BugFix-20261201-g4-expected-im-endpoint.md)
 - [ ] 8.2 离线推送真机：iOS、Android（FCM）、Harmony 三台设备离线时收到通知，写入到通知 p95 ≤ 10s；验证真机测试记录（含截图与时间戳）入库。依赖：f6 任务 9.7；f7 任务 3.2–3.5、11.1（四端 demo 宿主）
   - 2026-12-01 独立网关停机关闭首次外推队列并等待已接收任务写回。真实 WSS、PG17 与 Redis 在供应商配置查询阻塞时发出 SIGTERM，解锁后验证持久化结果。复验跨节点收发、补齐、离线重试和撤销。三通道真机回执继续跟踪。 [停机回归](../../../docs/bugfix/BugFix-20261201-standalone-im-offline-push-drain.md)
 - [ ] 8.3 P2P 端到端：两台原生设备完成证书认证直连并收发、一端离线时走邮箱并在上线后同步、中继抓包无明文；验证联调记录与抓包文件入库。依赖：f6 任务 10.5

@@ -472,3 +472,4 @@
 | 2026-12-01 | BF-20261201-17 | 设备批次回执可能清理未发送的更新 | IM L1 投递与回执 | 推送只携带首条，回执却指向批次末尾 | 从设备队列重建完整待发范围，修复内存及 ScyllaDB 分页 | [详情](docs/bugfix/BugFix-20261201-im-delivery-batch-ack.md) |
 | 2026-12-01 | BF-20261201-18 | 确认后一批会清理尚未发送的前一批 | IM Wire2 回执 | transport ID 只记录末尾位置并触发累计删除 | 持久化帧范围，限定精确删除并保留待重放记录 | [详情](docs/bugfix/BugFix-20261201-im-delivery-ack-ranges.md) |
 | 2026-12-01 | BF-20261201-19 | 客户端立即确认时找不到 Wire2 回执 | IM Wire2 套接字 | 发送后才提交 transport ID | 帧编码后先登记回执，仓储失败时保留队列 | [详情](docs/bugfix/BugFix-20261201-im-delivery-ack-registration.md) |
+| 2026-12-01 | BF-20261201-20 | 双宿主 G4 回执无法证明连接到指定环境 | IM 验收 / SDK 凭据 | G4 跟随 Auth 返回的 WSS 地址 | 两端在接入前校验预期地址，成功回执记录 WSS | [详情](docs/bugfix/BugFix-20261201-g4-expected-im-endpoint.md) |

@@ -39,6 +39,7 @@ mod native {
         MpConfig, MpSdk, MpSdkBuilder, SdkError, SdkResult,
     };
     use serde::{Deserialize, Serialize};
+    use url::Url;
     use uuid::Uuid;
     use zeroize::Zeroizing;
 
@@ -51,6 +52,7 @@ mod native {
         auth_origin: Option<String>,
         app_id: String,
         wire_app_ref: String,
+        expected_endpoint: Option<Url>,
         sender: HostInput,
         recipient: HostInput,
     }
@@ -60,6 +62,7 @@ mod native {
         auth_origin: Option<String>,
         app_id: String,
         wire_app_ref: String,
+        expected_endpoint: Option<Url>,
     }
 
     #[derive(Deserialize)]
@@ -99,6 +102,8 @@ mod native {
         offline_positions: Vec<i64>,
         pts_delta: i64,
         checked_at: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        verified_endpoint: Option<Url>,
     }
 
     /// Retains the public SDK error code without exposing platform credentials.
@@ -154,11 +159,16 @@ mod native {
             base_url: input.platform_origin.clone(),
             storage_root: storage_root.to_owned(),
         })
-        .device(&device_id, "ios", Arc::new(signer))
-        .im_wire2(&input.wire_app_ref, *noise);
+        .device(&device_id, "ios", Arc::new(signer));
         if let Some(origin) = &input.auth_origin {
             builder = builder.auth_issuer(origin);
         }
+        builder = match &input.expected_endpoint {
+            Some(endpoint) => builder
+                .im_wire2_with_expected_gateway(&input.wire_app_ref, *noise, endpoint.clone())
+                .map_err(stage_error("expected WSS endpoint"))?,
+            None => builder.im_wire2(&input.wire_app_ref, *noise),
+        };
         let sdk = builder
             .build()
             .await
@@ -513,6 +523,7 @@ mod native {
             offline_positions,
             pts_delta,
             checked_at: chrono::Utc::now().to_rfc3339(),
+            verified_endpoint: None,
         })
     }
 
@@ -523,6 +534,7 @@ mod native {
             auth_origin,
             app_id,
             wire_app_ref,
+            expected_endpoint,
             sender: sender_input,
             recipient: recipient_input,
         } = input;
@@ -531,6 +543,7 @@ mod native {
             auth_origin,
             app_id,
             wire_app_ref,
+            expected_endpoint,
         };
         ensure!(
             sender_input.host_user_token != recipient_input.host_user_token,
@@ -556,8 +569,9 @@ mod native {
         }
         .await;
         let closed = sender_sdk.shutdown().await;
-        let receipt = result?;
+        let mut receipt = result?;
         closed.map_err(stage_error("close sender SDK"))?;
+        receipt.verified_endpoint = platform.expected_endpoint;
         Ok(receipt)
     }
 
