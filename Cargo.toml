@@ -5,6 +5,7 @@ resolver = "2"
 members = [
     "crates/mp-contract",
     "crates/mp-dist",
+    "crates/mp-miniapp",
     "crates/mp-kernel",
     "crates/mp-server",
     "crates/mp-im",

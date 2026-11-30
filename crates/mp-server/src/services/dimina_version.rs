@@ -2,8 +2,8 @@
 
 use std::time::Duration;
 
-use mp_dist::DiminaVersion;
 use mp_infra::cache::{CacheClient, CacheOperationError};
+use mp_miniapp::distribution::DiminaVersion;
 use uuid::Uuid;
 
 const CACHE_TIMEOUT: Duration = Duration::from_millis(500);

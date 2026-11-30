@@ -10,6 +10,7 @@
 
 ```text
 mp-miniapp/src/
+  distribution.rs    发布快照、清单可见性、灰度选版、启动许可
   registry.rs        [新] MiniAppService：create/update/delete/suspend/unsuspend/secret_rotate/i18n_put/capabilities_request
   ids.rs             [新] app_id 生成、alias 校验
   version.rs         [新] VersionService：upload/list/get/download/withdraw（submit 由 mp-review 调用）
@@ -24,6 +25,14 @@ mp-miniapp/src/
 ```
 
 存储复用 [搬: `crates/backend/src/storage/traits.rs` `StorageBackend`：`upload_stream`:39、`download_stream`:52、`get_metadata`:79、`generate_presigned_download_url`:150、`delete`:70]；`FileService` 的校验与配额思路 [参: `services/file.rs:513 validate_upload`]。
+
+### 2.1 分发规则的独立接入
+
+`mp-miniapp::distribution` 提供发布快照和分发规则。调用方从已授权的租户范围读取 `ReleaseSnapshot`，将快照、宿主 ID 和设备分桶摘要交给该库。`mp-dist` 提供分桶与发布槽位的基础类型和算法。
+
+例如清单入口依次调用 `check_manifest_visibility(&snapshot, host_id)`、`select_manifest_slot(&snapshot, &device_hash)` 和 `compatible_manifest_slot(&snapshot, selected, reported.as_ref())`。启动入口用 `decide_launch` 传入实时租户状态，获得启动许可或业务拒绝。宿主根据结果映射 HTTP 错误或签发启动票据。 [独立调用示例](../../../crates/mp-miniapp/tests/launch_policy.rs)
+
+当前 `mp-server` 的 PostgreSQL 宿主仍装配分发路由、鉴权、缓存和票据仓储。宿主继续使用已有 API 和发布快照 JSON。独立 `mp-im-gateway` 使用自己的接线。
 
 ## 3. app_id 与别名
 

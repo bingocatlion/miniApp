@@ -5298,6 +5298,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "mp-miniapp"
+version = "0.1.0"
+dependencies = [
+ "mp-dist",
+ "serde",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
 name = "mp-observability"
 version = "0.1.0"
 dependencies = [
@@ -5528,6 +5538,7 @@ dependencies = [
  "mp-infra",
  "mp-kernel",
  "mp-migrations",
+ "mp-miniapp",
  "mp-observability",
  "mp-sdk-core",
  "mp-sdk-ffi",

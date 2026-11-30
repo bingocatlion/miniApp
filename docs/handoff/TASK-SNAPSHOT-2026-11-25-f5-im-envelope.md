@@ -1972,3 +1972,10 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 原消费者只向设备队列追加更新。远端节点收到 QTS 1 时，回归在 `getState` 读到 QTS 0。现在消费端先写队列，再单调推进原应用、账号和设备的本机 QTS，其他范围维持独立。
 - 共享库运行测试 680 项、兼容层 280 项、异步补差 5 项及 PostgreSQL 17.12 Updates 合同 15 项通过。共享构建检查及 OpenSpec 严格校验通过，生产依赖图确认独立网关和平台默认 IM 门控。
 - 任务 1.1 继续拆分兼容宿主的其余装配。F5 为 48/59。 [回归记录](../bugfix/BugFix-20261130-im-legacy-qts-watermark.md)
+
+### 2026-11-30 · 小程序分发规则迁入独立业务库
+
+- `mp-miniapp::distribution` 持有发布快照、清单可见性、灰度选版、稳定版回落和启动许可。它复用 `mp-dist` 分桶算法。`mp-server` 的现有入口继续读取快照、鉴权、映射 HTTP 错误及签发票据。
+- 只复制 `mp-miniapp` 和 `mp-dist` 到临时 workspace 后，独立启动与选版测试通过。独立网关依赖图不包含小程序业务库，Rust 矩阵加入相同依赖检查。
+- 分发和独立业务库 7 项、宿主启动判定 14 项、PostgreSQL 17.12 与 Redis 发布快照及真实 HTTP 合同 12 项通过。独立业务库 Clippy、workspace 格式校验和 OpenSpec 严格校验通过。Rust 远端矩阵仍停用。
+- F5 为 48/59。启用 PostgreSQL 平台适配的 `mp-server` 仍装配小程序路由和仓储，通用服务与平台装配继续拆分。 [业务库接入示例](../detailed-design/services/mp-miniapp.md#21-分发规则的独立接入)

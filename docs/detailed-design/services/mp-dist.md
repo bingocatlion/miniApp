@@ -124,7 +124,7 @@ let manifest = WithCredential::new(handler, verifier);
 | 本设备将命中的版本（§4 分桶）`min_dimina` 高于上报版本，且无可回落 stable | false | `dimina_too_old` | `keep` |
 | 其他 | true | — | — |
 
-判定函数 `services::launch_check::decide_launch` 接收实时鉴权得到的租户状态及租户范围内的发布快照。暂停租户先判定。比对 dimina 版本时，启动检查与清单服务共用同一套选槽和稳定版回落规则。
+判定函数 `mp_miniapp::distribution::decide_launch` 接收实时鉴权得到的租户状态及租户范围内的发布快照。暂停租户先判定。启动检查与清单服务共用同一套选槽和稳定版回落规则。`mp-server` 的原有服务入口调用该库，并负责 HTTP 错误映射和票据签发。
 
 分发角色用当前租户事务、认证宿主和设备引用读取该设备的分桶摘要。读取只接受活跃设备和活跃宿主。租户暂停的业务判定继续使用认证上下文。
 

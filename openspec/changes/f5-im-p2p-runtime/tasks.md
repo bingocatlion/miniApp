@@ -79,6 +79,7 @@
   - 2026-11-30 兼容账号 PTS 写入迁至 `mp-im::updates::write::account`。同步分配与仓储写入、兼容事件构造及异步补差可见性共用实现。宿主保留追踪、事件发布及保留清理。 [接口与示例](../../../docs/detailed-design/services/mp-im.md#2a-模块树与-feature-门控)
   - 2026-11-30 兼容频道 PTS 写入迁至 `mp-im::updates::write::channel_writer`。兼容直写和异步消费使用事件所属应用的频道队列和位置，并保留原仓储行和事件格式。 [回归记录](../../../docs/bugfix/BugFix-20261130-im-legacy-channel-scope.md)
   - 2026-11-30 兼容设备 QTS 写入和在线通知构造迁至 `mp-im::updates::write::qts_writer`。异步消费在写入本机队列后推进该设备的可读位置，让接收节点从补差入口返回更新。 [回归记录](../../../docs/bugfix/BugFix-20261130-im-legacy-qts-watermark.md)
+  - 2026-11-30 小程序分发规则迁入独立 `mp-miniapp` 库。清单可见性、灰度选版和启动许可由业务库持有，`mp-server` 当前继续装配分发与身份接口。 [业务库接入](../../../docs/detailed-design/services/mp-miniapp.md#21-分发规则的独立接入)
 - [x] 1.2 `mp-server` 增加 feature `im = ["dep:mp-im", "mp-im/server"]`，`main.rs` 只保留一处 `#[cfg(feature="im")]` 装配（`mp_im::start / stop`），feature 关闭时 `/v1/open/im` 与 `/oauth2/im:credentials` 走 fallback 返回 3800；验证 L0 用例 `should_return_3800_when_im_feature_disabled` 通过
   - 2026-11-29 默认构建实测整段 `/v1/open/im` 路径、通知发送和凭据入口返回 3800。启用 IM 后凭据入口仍校验认证。两种构建各通过 6 项严格回归，默认二进制的路由清单排除回退方法。独立 crate 的启动与关闭装配仍待 1.1。 [回归记录](../../../docs/bugfix/BugFix-20261129-open-im-disabled-fallback.md)
   - 2026-11-29 `mp-server/im` 已选择可选的 `mp-im/server`。默认与仅开启 Redis 的服务依赖树均排除 `mp-im` 和协议 crate。统一启停装配继续跟踪。

@@ -12,8 +12,8 @@ use mp_contract::{
     server::{mount_scoped_resource, Handle},
     DistLaunchCheck, DistLaunchCheckRequest, DistLaunchCheckResponse,
 };
-use mp_dist::DiminaVersion;
 use mp_kernel::ids::PublicIdKind;
+use mp_miniapp::distribution::DiminaVersion;
 use serde_json::json;
 use uuid::Uuid;
 

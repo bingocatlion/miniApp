@@ -10,7 +10,7 @@ use mp_contract::{
     server::{mount_scoped, Handle, Wrap},
     DistManifestGet, DistManifestGetRequest,
 };
-use mp_dist::DiminaVersion;
+use mp_miniapp::distribution::DiminaVersion;
 use serde::Serialize;
 use uuid::Uuid;
 

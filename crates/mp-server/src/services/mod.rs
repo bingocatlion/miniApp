@@ -30,7 +30,7 @@ pub mod authorization_policy_event_outbox_dispatcher;
 pub mod authorization_policy_expiry_dispatcher;
 #[cfg(feature = "diesel-backend")]
 pub mod device_certificate;
-#[cfg(feature = "redis-cache")]
+#[cfg(all(feature = "diesel-backend", feature = "redis-cache"))]
 pub mod dimina_version;
 #[cfg(feature = "diesel-backend")]
 pub(crate) mod dist_events;

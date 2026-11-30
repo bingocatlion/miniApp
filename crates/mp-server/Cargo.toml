@@ -14,7 +14,7 @@ publish = false
 default = ["diesel-backend", "protocol-storage-postgres", "s3-storage"]
 # 通用数据库 feature，启用任何数据库后端时自动启用
 database = []
-diesel-backend = ["diesel", "database", "dep:ed25519-dalek", "dep:mp-dist", "dep:parquet", "dep:tempfile", "moka/future", "mp-im?/postgres"]
+diesel-backend = ["diesel", "database", "dep:ed25519-dalek", "dep:mp-miniapp", "dep:parquet", "dep:tempfile", "moka/future", "mp-im?/postgres"]
 # Optional ScyllaDB repository backend (ADR-0022, user decision 2026-10-27). OFF by default;
 # PostgreSQL stays the authoritative store. Select at runtime with DATABASE_BACKEND=scylla.
 scylla-backend = ["scylla", "database", "mp-im?/scylla-backend"]
@@ -67,7 +67,7 @@ protocol-storage-postgres = ["diesel", "mp-im?/postgres"]
 actix = { version = "0.13", optional = true }
 actix-web = { version = "4.0", features = ["rustls-0_23"] }
 mp-contract = { path = "../mp-contract", features = ["server"] }
-mp-dist = { path = "../mp-dist", optional = true }
+mp-miniapp = { path = "../mp-miniapp", optional = true }
 mp-kernel = { path = "../mp-kernel", features = ["clock", "kms-vault"] }
 mp-im = { path = "../mp-im", optional = true }
 mp-infra = { path = "../infra", features = ["redis"], optional = true }
@@ -181,6 +181,7 @@ opentelemetry-proto = { version = "0.29", optional = true }
 tracing-opentelemetry = { version = "0.30", optional = true }
 
 [dev-dependencies]
+mp-dist = { path = "../mp-dist" }
 rstest.workspace = true
 yaml-rust = "0.4"
 # Integration tests always run with the tenant SQL audit (f2 tasks 7.3 / 7.4).

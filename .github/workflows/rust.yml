@@ -157,6 +157,11 @@ jobs:
       - name: Test the independent IM crate
         if: matrix.name == 'im'
         run: |
+          deps=$(cargo tree --locked -p mp-im --features gateway-bin --prefix none --edges normal,build --format '{p}')
+          if grep -Eq '^mp-(server|miniapp|dist) ' <<< "$deps"; then
+            echo 'Platform crates are present in the standalone IM gateway' >&2
+            exit 1
+          fi
           cargo test --locked -p mp-im --features server
           scripts/migrate/test-env.sh run -- scripts/test/run-cargo-test-strict.sh --label im-cluster-redis -- \
             cargo test --locked -p mp-im --features postgres,redis-cache -- --include-ignored

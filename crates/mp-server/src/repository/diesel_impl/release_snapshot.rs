@@ -1,65 +1,16 @@
 //! Tenant-scoped PostgreSQL read model for distribution.
 
-use std::collections::{HashMap, HashSet};
-
 use diesel::sql_types::{BigInt, Jsonb, Nullable, Text, Uuid as SqlUuid};
 use diesel::{OptionalExtension, PgConnection, QueryableByName, RunQueryDsl};
-pub use mp_dist::ReleaseSlot;
+pub use mp_miniapp::distribution::{
+    ListingState, MiniAppState, ReleaseSlot, ReleaseSnapshot, TenantState,
+};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::repository::RepositoryError;
 
 use super::tenant_tx::TenantTx;
-
-/// Miniapp state used by manifest and launch decisions.
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum MiniAppState {
-    Draft,
-    Active,
-    Suspended,
-    Tombstoned,
-}
-
-/// Tenant state carried by the same scoped snapshot.
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum TenantState {
-    Pending,
-    Active,
-    Suspended,
-    Tombstoned,
-}
-
-/// Listing state used by manifest and launch decisions.
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ListingState {
-    Unlisted,
-    Listed,
-    Delisted,
-    TenantOffline,
-    PlatformOffline,
-}
-
-/// All fields needed to evaluate a miniapp's manifest and launch state.
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-pub struct ReleaseSnapshot {
-    pub tenant_id: Uuid,
-    pub miniapp_id: Uuid,
-    pub state: MiniAppState,
-    pub listing: ListingState,
-    pub tenant_state: TenantState,
-    pub default_locale: String,
-    pub stable: Option<ReleaseSlot>,
-    pub candidate: Option<ReleaseSlot>,
-    pub host_ids: HashSet<Uuid>,
-    pub i18n_names: HashMap<String, String>,
-    pub default_name: String,
-    pub capabilities: Vec<String>,
-    pub approved_scopes: Vec<String>,
-}
 
 /// Network domains allowed for each SDK capability in the host key's environment.
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
