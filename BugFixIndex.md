@@ -420,3 +420,4 @@
 | 2026-11-30 | BF-20261130-28 | 首条兼容角色通知搁置，失败重试丢包 | IM 排序与投递 | 首条等待后续输入，重试在标记尝试后错误检查退避 | 即时去重投递、退避到期后复用原应用和更新位置 | [详情](docs/bugfix/BugFix-20261130-im-role-notification-retry.md) |
 | 2026-11-30 | BF-20261130-29 | 兼容通知在接收端恢复后仍等待显式重投 | IM 路由 / Wire2 同步门禁 | 正常运行缺少到期队列处理任务 | 仅对原应用可推送连接重试凭据绑定的原更新包 | [详情](docs/bugfix/BugFix-20261130-im-notification-ready-retry.md) |
 | 2026-11-30 | BF-20261130-30 | 设备 ACK 重试遗漏已确认队列项 | 兼容 Wire2 / Updates | 游标提交后清理失败，重复确认跳过删除 | 重试清理旧记录，保留游标之后的记录，重复重试幂等 | [详情](docs/bugfix/BugFix-20261130-im-delivery-ack-cleanup-retry.md) |
+| 2026-11-30 | BF-20261130-31 | 清理任务状态写入失败仍执行删除 | Updates 保留清理 | 协调器忽略 `Running` 写入错误 | 跳过该任务，保持同批任务推进，下一轮处理仍为待处理的任务 | [详情](docs/bugfix/BugFix-20261130-im-cleanup-start-state.md) |

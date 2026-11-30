@@ -224,10 +224,14 @@ impl CleanupCoordinator {
             {
                 Ok(tasks) => {
                     for task in tasks {
-                        // 标记为 Running
-                        let _ = self
-                            .task_store
-                            .update_status(&task.id, TaskStatus::Running, None);
+                        // Persist the running state before invoking the cleanup target.
+                        if let Err(error) =
+                            self.task_store
+                                .update_status(&task.id, TaskStatus::Running, None)
+                        {
+                            warn!(task_id = %task.id, %error, "could not start cleanup task");
+                            continue;
+                        }
 
                         match self.executor.execute(&task) {
                             Ok(()) => {
@@ -328,6 +332,7 @@ mod tests {
     #[derive(Default)]
     struct MockTaskStore {
         tasks: Mutex<Vec<CleanupTask>>,
+        fail_start_once: Mutex<HashSet<String>>,
     }
 
     impl CleanupTaskStore for MockTaskStore {
@@ -354,6 +359,12 @@ mod tests {
             status: TaskStatus,
             error: Option<String>,
         ) -> Result<(), UpdatesStorageError> {
+            if status == TaskStatus::Running && self.fail_start_once.lock().unwrap().remove(task_id)
+            {
+                return Err(UpdatesStorageError::Unavailable(
+                    "cannot persist Running".into(),
+                ));
+            }
             let mut guard = self.tasks.lock().unwrap();
             for t in guard.iter_mut() {
                 if t.id == task_id {
@@ -544,6 +555,43 @@ mod tests {
         let t = store.get_by_id("t1").unwrap().unwrap();
         assert_eq!(t.status, TaskStatus::Completed);
         assert_eq!(coord.stats().tasks_executed.load(Ordering::Relaxed), 1);
+    }
+
+    #[test]
+    fn tick_leaves_task_pending_when_saving_running_fails_and_retries_next_tick() {
+        let store = Arc::new(MockTaskStore::default());
+        let scanner = Arc::new(MockScanner::new(store.clone()));
+        let executor = Arc::new(MockExecutor::new());
+        store
+            .save_task(make_task("unavailable", 0, TaskStatus::Pending))
+            .unwrap();
+        store
+            .save_task(make_task("ready", 0, TaskStatus::Pending))
+            .unwrap();
+        store
+            .fail_start_once
+            .lock()
+            .unwrap()
+            .insert("unavailable".into());
+        let coord = build_coordinator(store.clone(), scanner, executor, HashSet::from([0]));
+
+        coord.tick();
+        assert_eq!(
+            store.get_by_id("unavailable").unwrap().unwrap().status,
+            TaskStatus::Pending
+        );
+        assert_eq!(
+            store.get_by_id("ready").unwrap().unwrap().status,
+            TaskStatus::Completed
+        );
+        assert_eq!(coord.stats().snapshot().tasks_executed, 1);
+
+        coord.tick();
+        assert_eq!(
+            store.get_by_id("unavailable").unwrap().unwrap().status,
+            TaskStatus::Completed
+        );
+        assert_eq!(coord.stats().snapshot().tasks_executed, 2);
     }
 
     #[test]

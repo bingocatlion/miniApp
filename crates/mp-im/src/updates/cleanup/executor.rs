@@ -3,7 +3,6 @@
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::monitoring::SystemMetrics;
 use crate::updates::traits::cleanup::CleanupExecutor;
 use crate::updates::traits::event_dedup::EventDedupStore;
 use crate::updates::types::{
@@ -59,11 +58,23 @@ pub trait RetentionCursorResolver: Send + Sync {
     fn resolve_cutoff(&self, partition: UpdatePartitionKey) -> Option<(i64, i64)>;
 }
 
+/// Reports cleanup outcomes and lag to the host's metric registry.
+pub trait CleanupMetrics: Send + Sync {
+    /// Records a successful cleanup.
+    fn record_updates_cleanup_executed(&self);
+
+    /// Records a failed cleanup.
+    fn record_updates_cleanup_failed(&self);
+
+    /// Records the age of a successful device queue cleanup.
+    fn set_updates_l1_gc_lag_seconds(&self, seconds: u64);
+}
+
 /// Cleanup 执行器（Retention + QtsConfirmed）。
 pub struct RetentionCleanupExecutor {
     target: Arc<dyn RetentionCleanupTarget>,
     resolver: Arc<dyn RetentionCursorResolver>,
-    system_metrics: Option<Arc<SystemMetrics>>,
+    system_metrics: Option<Arc<dyn CleanupMetrics>>,
     event_dedup_store: Option<Arc<dyn EventDedupStore>>,
 }
 
@@ -83,7 +94,7 @@ impl RetentionCleanupExecutor {
     pub fn new_with_metrics(
         target: Arc<dyn RetentionCleanupTarget>,
         resolver: Arc<dyn RetentionCursorResolver>,
-        system_metrics: Arc<SystemMetrics>,
+        system_metrics: Arc<dyn CleanupMetrics>,
     ) -> Self {
         Self {
             target,
@@ -428,14 +439,45 @@ fn parse_now_unix_seconds(task: &CleanupTask) -> Result<i64, UpdatesStorageError
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
-    use std::sync::atomic::Ordering;
+    use std::sync::atomic::{AtomicU64, Ordering};
     use std::sync::Mutex;
 
     use super::*;
-    use crate::monitoring::SystemMetrics;
     use crate::updates::backends::memory::MemoryEventDedupStore;
     use crate::updates::traits::event_dedup::EventDedupStore;
     use crate::updates::types::{TaskStatus, UpdatePartitionKey};
+
+    #[derive(Default)]
+    struct RecordingCleanupMetrics {
+        updates: CleanupMetricValues,
+    }
+
+    #[derive(Default)]
+    struct CleanupMetricValues {
+        cleanup_executed_total: AtomicU64,
+        cleanup_failed_total: AtomicU64,
+        l1_gc_lag_seconds: AtomicU64,
+    }
+
+    impl CleanupMetrics for RecordingCleanupMetrics {
+        fn record_updates_cleanup_executed(&self) {
+            self.updates
+                .cleanup_executed_total
+                .fetch_add(1, Ordering::Relaxed);
+        }
+
+        fn record_updates_cleanup_failed(&self) {
+            self.updates
+                .cleanup_failed_total
+                .fetch_add(1, Ordering::Relaxed);
+        }
+
+        fn set_updates_l1_gc_lag_seconds(&self, seconds: u64) {
+            self.updates
+                .l1_gc_lag_seconds
+                .store(seconds, Ordering::Relaxed);
+        }
+    }
 
     #[derive(Default)]
     struct MockTarget {
@@ -1361,7 +1403,7 @@ mod tests {
         let target = Arc::new(MockTarget::default());
         let resolver = Arc::new(MockResolver::default());
         resolver.insert(partition, 100, 70);
-        let metrics = Arc::new(SystemMetrics::default());
+        let metrics = Arc::new(RecordingCleanupMetrics::default());
         let executor =
             RetentionCleanupExecutor::new_with_metrics(target, resolver, metrics.clone());
 
@@ -1398,7 +1440,7 @@ mod tests {
         };
         let target = Arc::new(MockTarget::default());
         let resolver = Arc::new(MockResolver::default());
-        let metrics = Arc::new(SystemMetrics::default());
+        let metrics = Arc::new(RecordingCleanupMetrics::default());
         let executor =
             RetentionCleanupExecutor::new_with_metrics(target, resolver, metrics.clone());
         let now = SystemTime::now()
@@ -1432,7 +1474,7 @@ mod tests {
         };
         let target = Arc::new(MockTarget::default());
         let resolver = Arc::new(MockResolver::default());
-        let metrics = Arc::new(SystemMetrics::default());
+        let metrics = Arc::new(RecordingCleanupMetrics::default());
         metrics.set_updates_l1_gc_lag_seconds(5);
         let executor =
             RetentionCleanupExecutor::new_with_metrics(target, resolver, metrics.clone());

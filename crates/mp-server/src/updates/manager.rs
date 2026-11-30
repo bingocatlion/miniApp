@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use im_protocol::error::{ProtocolError, ProtocolResult};
 use im_protocol::protocol::{
@@ -23,11 +23,8 @@ use crate::updates::backends::{
     create_updates_backend_runtime, UpdatesBackendRuntime, UpdatesBackendSelection,
     UpdatesTraitBundle,
 };
-use crate::updates::cleanup::coordinator::{CleanupCoordinator, CleanupCoordinatorConfig};
-use crate::updates::cleanup::executor::{
-    RetentionCleanupExecutor, RetentionCleanupTarget, RetentionCursorResolver,
-};
-use crate::updates::cleanup::scanner::{PtsRetentionCandidateProvider, RetentionCleanupScanner};
+use crate::updates::cleanup::coordinator::CleanupCoordinator;
+use crate::updates::cleanup::executor::CleanupMetrics;
 use crate::updates::computation::get_channel_difference::compute_get_channel_difference_with_fetcher;
 use crate::updates::computation::get_difference::compute_get_difference_with_fetchers;
 use crate::updates::computation::get_state::{
@@ -80,116 +77,6 @@ pub struct WriteDeviceSeqResult {
 }
 
 pub use crate::updates::types::ConfirmDeliveryResult;
-
-#[derive(Clone)]
-struct TraitBundleCleanupTarget {
-    backend: UpdatesTraitBundle,
-}
-
-impl RetentionCleanupTarget for TraitBundleCleanupTarget {
-    fn delete_pts_up_to(&self, partition: UpdatePartitionKey, max_pts: i64) -> usize {
-        self.backend
-            .pts_message_store
-            .delete_pts_before(partition, max_pts.saturating_add(1))
-            .unwrap_or(0) as usize
-    }
-
-    fn delete_pts_created_before(
-        &self,
-        partition: UpdatePartitionKey,
-        cutoff_unix_seconds: i64,
-    ) -> usize {
-        self.backend
-            .pts_message_store
-            .delete_pts_created_before(partition, cutoff_unix_seconds)
-            .unwrap_or(0) as usize
-    }
-
-    fn delete_qts_up_to(&self, partition: UpdatePartitionKey, max_qts: i64) -> usize {
-        self.backend
-            .qts_message_store
-            .delete_qts_before(partition, max_qts.saturating_add(1))
-            .unwrap_or(0) as usize
-    }
-
-    fn update_deleted_pts(&self, partition: UpdatePartitionKey, deleted_pts: i64) {
-        let _ = self
-            .backend
-            .pts_counter
-            .set_deleted_pts(partition, deleted_pts);
-    }
-
-    fn update_deleted_qts(&self, partition: UpdatePartitionKey, deleted_qts: i64) {
-        let _ = self
-            .backend
-            .qts_counter
-            .set_deleted_qts(partition, deleted_qts);
-    }
-
-    fn delete_seq_queue(&self, partition: UpdatePartitionKey) {
-        let _ = self.backend.seq_queue_store.delete_all(partition);
-    }
-
-    fn delete_seq_before(&self, partition: UpdatePartitionKey, before_seq: i64) -> usize {
-        self.backend
-            .seq_queue_store
-            .delete_before(partition, before_seq)
-            .unwrap_or(0) as usize
-    }
-
-    fn clear_push_progress(&self, partition: UpdatePartitionKey) {
-        let _ = self.backend.device_push_progress.delete_progress(partition);
-    }
-
-    fn delete_all_pts(&self, partition: UpdatePartitionKey) -> usize {
-        self.backend
-            .pts_message_store
-            .delete_all_pts(partition)
-            .unwrap_or(0) as usize
-    }
-
-    fn delete_all_qts(&self, partition: UpdatePartitionKey) -> usize {
-        self.backend
-            .qts_message_store
-            .delete_all_qts(partition)
-            .unwrap_or(0) as usize
-    }
-
-    fn delete_all_channel_messages(&self, partition: UpdatePartitionKey) -> usize {
-        self.backend
-            .channel_message_store
-            .delete_all_channel(partition)
-            .unwrap_or(0) as usize
-    }
-
-    fn delete_channel_before(&self, partition: UpdatePartitionKey, before_pts: i64) -> usize {
-        self.backend
-            .channel_message_store
-            .delete_channel_before(partition, before_pts)
-            .unwrap_or(0) as usize
-    }
-}
-
-#[derive(Clone)]
-struct TraitBundleRetentionCursorResolver {
-    backend: UpdatesTraitBundle,
-}
-
-impl RetentionCursorResolver for TraitBundleRetentionCursorResolver {
-    fn resolve_cutoff(&self, partition: UpdatePartitionKey) -> Option<(i64, i64)> {
-        let deleted_pts = self
-            .backend
-            .pts_counter
-            .get_deleted_pts(partition)
-            .unwrap_or(0);
-        let deleted_qts = self
-            .backend
-            .qts_counter
-            .get_deleted_qts(partition)
-            .unwrap_or(0);
-        Some((deleted_pts, deleted_qts))
-    }
-}
 
 /// Updates 管理器。
 ///
@@ -2380,59 +2267,10 @@ impl UpdatesManager {
     /// 扫描器基于 PTS 消息写入时间 metadata 产生 L2 PTS 时间保留任务，
     /// executor 继续消费写入侧投递的 L1/L2/L3 清理任务。
     pub fn build_cleanup_coordinator(&self) -> Option<CleanupCoordinator> {
-        if !self.config.cleanup_enabled {
-            return None;
-        }
-        let backend = self.trait_bundle()?;
-        let config = CleanupCoordinatorConfig {
-            scan_interval: Duration::from_secs(
-                (self.config.cleanup_scan_interval_minutes.max(1) as u64).saturating_mul(60),
-            ),
-            task_timeout: Duration::from_secs(
-                self.config.cleanup_task_timeout_seconds.max(1) as u64
-            ),
-            batch_size: self.config.cleanup_batch_size.max(1) as usize,
-            failed_batch_size: self.config.cleanup_batch_size.max(1) as usize,
-            max_retries: self.config.cleanup_task_retry_limit.max(0),
-            completed_retention_seconds: (self.config.failed_task_retention_days.max(1) as i64)
-                .saturating_mul(86_400),
-        };
-        let scanner = Arc::new(RetentionCleanupScanner::new(
-            Arc::new(PtsRetentionCandidateProvider::new(Arc::clone(
-                &backend.pts_message_store,
-            ))),
-            Arc::clone(&backend.cleanup_task_store),
-            (self.config.pts_retention_days.max(1) as i64).saturating_mul(86_400),
-            self.config.cleanup_batch_size.max(1) as usize,
-        ));
-        let target = Arc::new(TraitBundleCleanupTarget {
-            backend: backend.clone(),
-        });
-        let resolver = Arc::new(TraitBundleRetentionCursorResolver {
-            backend: backend.clone(),
-        });
-        let mut executor = RetentionCleanupExecutor::new(target, resolver);
-        if let Some(metrics) = self.cloned_system_metrics() {
-            executor = RetentionCleanupExecutor::new_with_metrics(
-                Arc::new(TraitBundleCleanupTarget {
-                    backend: backend.clone(),
-                }),
-                Arc::new(TraitBundleRetentionCursorResolver {
-                    backend: backend.clone(),
-                }),
-                metrics,
-            );
-        }
-        let owned_shards: HashSet<i32> = (0..self.config.cluster_total_shards.max(1))
-            .map(|shard| shard as i32)
-            .collect();
-        Some(CleanupCoordinator::new(
-            config,
-            Arc::clone(&backend.cleanup_task_store),
-            scanner,
-            Arc::new(executor),
-            owned_shards,
-        ))
+        let metrics = self
+            .cloned_system_metrics()
+            .map(|metrics| -> Arc<dyn CleanupMetrics> { metrics });
+        crate::updates::cleanup::from_backend(&self.config, self.trait_bundle()?, metrics)
     }
 
     /// 返回当前 runtime 的外部 push 失败持久 store。
@@ -3034,6 +2872,9 @@ mod tests {
         MemoryDevicePushProgress, MemoryPtsCounter, MemoryPtsMessageStore, MemoryQtsCounter,
         MemoryQtsMessageStore, MemorySeqCounter, MemorySeqQueueStore,
     };
+    use crate::updates::cleanup::scanner::{
+        PtsRetentionCandidateProvider, RetentionCleanupScanner,
+    };
     use crate::updates::config::{
         CounterCacheBackend, CounterMode, EventBusBackend, EventBusConfig, UpdatesStorageBackend,
     };
@@ -3063,6 +2904,7 @@ mod tests {
     };
     use serde_json::Value;
     use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Duration;
 
     fn shared_memory_trait_bundle() -> UpdatesTraitBundle {
         let legacy_seq_counter = Arc::new(MemorySeqCounter::default());

@@ -46,6 +46,7 @@
   - 2026-11-30 兼容通知由共享路由自动处理到期队列。Wire2 待同步时保留队列，原应用连接恢复可推送后沿用原 PTS/SEQ 重投。基础套件 557 项、独立网关及 Redis 659 项、兼容平台 26 项通过。 [回归记录](../../../docs/bugfix/BugFix-20261130-im-notification-ready-retry.md)
   - 2026-11-30 DH 配置 RPC 处理器及 `initConnection` 的授权范围、嵌套请求白名单和取消传播迁入 `mp-im/protocol`。兼容宿主注入租户映射查询和异步注册表，负责保存设备资料。基础套件 569 项、独立网关与 Redis 660 项、兼容处理器和集成合同 49 项通过，含本地双宿主在线互发 2 条及断线补齐 5 条。剩余协议和宿主装配继续迁移。 [接口说明](../../../docs/detailed-design/services/mp-im.md)
   - 2026-11-30 兼容的 `messages.msgsAck` 和 `messages.receivedQueue` 处理器及 L1 确认清理迁入 `mp-im`。宿主注入应用范围和存储。修复游标先提交时的重复 ACK 清理。基础套件 569 项、网关与 Redis 660 项、兼容 WebSocket 和实库合同 51 项通过。 [回归记录](../../../docs/bugfix/BugFix-20261130-im-delivery-ack-cleanup-retry.md)
+  - 2026-11-30 Updates 清理协调器、扫描器、执行器、失败恢复组件和存储组装迁入 `mp-im`。兼容网关接入原存储、配置和指标。协调器在写入 `Running` 失败时跳过该任务，继续执行同批任务。基础套件 610 项、网关与 Redis 701 项、兼容入口与实库合同 33 项通过。 [回归记录](../../../docs/bugfix/BugFix-20261130-im-cleanup-start-state.md)
 - [x] 1.2 `mp-server` 增加 feature `im = ["dep:mp-im", "mp-im/server"]`，`main.rs` 只保留一处 `#[cfg(feature="im")]` 装配（`mp_im::start / stop`），feature 关闭时 `/v1/open/im` 与 `/oauth2/im:credentials` 走 fallback 返回 3800；验证 L0 用例 `should_return_3800_when_im_feature_disabled` 通过
   - 2026-11-29 默认构建实测整段 `/v1/open/im` 路径、通知发送和凭据入口返回 3800。启用 IM 后凭据入口仍校验认证。两种构建各通过 6 项严格回归，默认二进制的路由清单排除回退方法。独立 crate 的启动与关闭装配仍待 1.1。 [回归记录](../../../docs/bugfix/BugFix-20261129-open-im-disabled-fallback.md)
   - 2026-11-29 `mp-server/im` 已选择可选的 `mp-im/server`。默认与仅开启 Redis 的服务依赖树均排除 `mp-im` 和协议 crate。统一启停装配继续跟踪。

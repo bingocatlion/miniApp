@@ -509,6 +509,8 @@ WebSocket 推送桥使用 `PushNotification.app_id` 选择宿主，缺省值沿�
 
 `SeqDrainer::confirm_delivery` 先保存确认游标，再从该设备的 L1 队列删除已确认的记录。例如，游标 2 已保存且清理失败时，重试同一 ACK 会删除第 1、2 条，保留第 3 条。重复确认已清理的范围会返回删除 0 条。
 
+`mp_im::updates::cleanup::from_backend(&config, stores, metrics)` 按 Updates 配置装配保留扫描、任务协调和清理执行。兼容宿主传入原存储和可选的 `CleanupMetrics`。启用清理后，宿主可以通过协调器的 `spawn` 启动循环，通过返回的关闭通道停止。协调器收到持久化 `Running` 的错误时跳过该任务，并继续处理同批其他任务。仍为 `Pending` 的任务由下一轮扫描处理。
+
 ## 6. 内容审核钩子
 
 ```rust
