@@ -457,12 +457,13 @@ async fn start_server(
     (server, origin)
 }
 
-/// A distribution-only process rotates the scoped device token and preserves one predecessor.
+/// The distribution feature controls signed rotation of an existing device's manifest token.
 #[tokio::test]
-async fn should_rotate_manifest_token_within_7_days_of_expiry() {
+async fn should_expose_signed_manifest_rotation_only_with_distribution() {
     use ed25519_dalek::{Signer, SigningKey};
     use mp_kernel::ids::{OpaqueToken, TokenPrefix};
     use mp_server::repository::diesel_impl::manifest_token::ManifestTokenRepository;
+    use mp_server::repository::diesel_impl::manifest_token::ManifestTokenStatus;
 
     let initialized = adapter_startup::serving_database("manifest_rotation_process");
     let mut database = reqwest::Url::parse(&initialized).unwrap();
@@ -541,6 +542,22 @@ async fn should_rotate_manifest_token_within_7_days_of_expiry() {
         .header("X-Device-Sign", signature)
     };
     let first = send(0, 0, &device_signer).send().await.unwrap();
+    if !cfg!(feature = "miniapp-distribution") {
+        assert_eq!(first.status().as_u16(), 404);
+        let response: Value = first.json().await.unwrap();
+        assert_eq!(response["code"], 1002);
+        let untouched = diesel::sql_query(
+            "SELECT count(*) = 1 AND bool_and(expires_at = $2 AND revoked_at IS NULL) AS ok
+             FROM mp_dist.manifest_token WHERE device_key_id = $1",
+        )
+        .bind::<SqlUuid, _>(device)
+        .bind::<Timestamptz, _>(original.expires_at)
+        .get_result::<Check>(&mut owner)
+        .unwrap();
+        assert!(untouched.ok);
+        server.kill().await.unwrap();
+        return;
+    }
     assert_eq!(first.status().as_u16(), 200);
     assert_eq!(first.headers()["Cache-Control"], "no-store");
     let first: Value = first.json().await.unwrap();
@@ -557,7 +574,6 @@ async fn should_rotate_manifest_token_within_7_days_of_expiry() {
     let status = |conn: &mut PgConnection, digest| {
         ManifestTokenRepository::lookup(conn, &digest, clock).unwrap()
     };
-    use mp_server::repository::diesel_impl::manifest_token::ManifestTokenStatus;
     assert!(
         matches!(status(&mut owner, original.token.hash()), ManifestTokenStatus::Active(binding) if binding.expires_at == original.expires_at)
     );

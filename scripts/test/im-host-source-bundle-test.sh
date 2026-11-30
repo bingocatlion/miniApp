@@ -91,7 +91,7 @@ assert {"gateway-bin", "redis-cache"}.issubset(artifacts["mp-im-gateway"]["featu
 routes = json.loads(subprocess.check_output([server["executable"], "routes", "--json"]))
 ids = {route["id"] for route in routes}
 assert {"dist.device.register", "oauth.im.credentials"}.issubset(ids)
-assert {"dist.manifest.get", "dist.launch.check"}.isdisjoint(ids)
+assert {"dist.manifest.get", "dist.launch.check", "dist.manifest_token.rotate"}.isdisjoint(ids), ids
 PY
 
 cd "$fixture"
@@ -113,6 +113,7 @@ if [[ "$runtime" == true ]]; then
 import json
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 
 records = (json.loads(line) for line in Path(sys.argv[1]).read_text().splitlines())
@@ -121,6 +122,10 @@ records = (json.loads(line) for line in Path(sys.argv[1]).read_text().splitlines
           and record["target"]["name"] == "mp-server"]
 assert {"scylla-backend", "redis-cache", "mq-nats"}.issubset(host["features"])
 assert "miniapp-distribution" not in host["features"]
+routes = json.loads(subprocess.check_output([host["executable"], "routes", "--json"]))
+ids = {route["id"] for route in routes}
+assert {"dist.device.register", "oauth.im.credentials"}.issubset(ids), ids
+assert {"dist.manifest.get", "dist.launch.check", "dist.manifest_token.rotate"}.isdisjoint(ids), ids
 shutil.copy2(host["executable"], sys.argv[2])
 PY
         test_features+=,scylla-backend

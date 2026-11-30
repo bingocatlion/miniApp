@@ -2132,3 +2132,8 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 验收在旧夹具上复现未使用兼容宿主进程。新增运行模式从迁移目录链接兼容宿主并启动包内 Auth，通过 HTTPS 校验签名发现，通过 WSS 运行实际双 SDK 联调。 [运行检查](../../scripts/test/im-host-source-bundle-test.sh)
 - `ed7fe921` 归档在 PostgreSQL 17.12、ScyllaDB 5.4.9、Redis 和 NATS JetStream 环境通过。`packaged-scylla` 回执 `01a22e2d-8c11-749f-b7bc-e6155f9816c5` 验证在线 2 条、重连补齐 5 条和 PTS 增量 5。F5 为 48/59。预发、远端 CI 与真机证据继续由原任务验收。 [回归记录](../bugfix/BugFix-20261201-im-scylla-source-runtime.md)
 - 完整脚本通过 5 项进程合同。迁移目录下新构建的 ScyllaDB 进程复验回执为 `01a22e37-75c5-7041-a831-b278287c697f`。 [验收入口](../../scripts/test/im-host-source-bundle-test.sh)
+
+### 2026-12-01 · 清单令牌轮换归入小程序分发
+
+- IM 专用宿主的路由清单排除清单令牌轮换。轮换的 HTTP 模块、启动接线及签名轮换仓储随 `miniapp-distribution` 启用。共享设备注册保持响应字段与初始令牌签发契约。 [API 说明](../detailed-design/api/catalog.md)
+- 默认平台和 IM 专用构建在 PostgreSQL 17.12 与 Redis 上各通过 6 项。关闭分发时，有效签名请求返回 404 / 1002，原令牌状态及有效期保留。开启分发时验证实际轮换和设备密钥替换。F5 为 48/59。 [回归记录](../bugfix/BugFix-20261201-im-manifest-rotation-boundary.md)

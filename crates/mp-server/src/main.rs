@@ -1113,7 +1113,7 @@ async fn main() -> std::io::Result<()> {
     } else {
         None
     };
-    #[cfg(feature = "diesel-backend")]
+    #[cfg(feature = "miniapp-distribution")]
     let manifest_rotation_runtime = db_pool
         .clone()
         .filter(|_| serves_dist && host_signature_verifier.is_some())
@@ -1254,7 +1254,7 @@ async fn main() -> std::io::Result<()> {
         if let Some(registration) = &registration_runtime {
             app = app.app_data(registration.clone());
         }
-        #[cfg(feature = "diesel-backend")]
+        #[cfg(feature = "miniapp-distribution")]
         if let Some(rotation) = &manifest_rotation_runtime {
             app = app.app_data(rotation.clone());
         }

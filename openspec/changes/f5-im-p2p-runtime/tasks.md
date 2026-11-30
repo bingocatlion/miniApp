@@ -99,6 +99,7 @@
   - 2026-12-01 ScyllaDB 兼容宿主的 P2P 证书、对等端、邮箱和通话状态共用 PostgreSQL 授权池。本机双 SDK 验证证书续签、离线邀请入库、重连拉取和确认删除。已加入 ScyllaDB CI 作业。 [回归记录](../../../docs/bugfix/BugFix-20261201-im-scylla-p2p-authority.md)
   - 2026-12-01 ScyllaDB 兼容宿主复用 PostgreSQL 的 V2 历史分页、通知会话和已读水位。双 SDK 通过实际 Wire2 请求验证位置一致、`conv_…` 与用户选择器同会话，以及未读数归零。已纳入 ScyllaDB CI 作业。 [回归记录](../../../docs/bugfix/BugFix-20261201-im-scylla-envelope-reads.md)
   - 2026-12-01 从 `ed7fe921` 源码包解压构建 IM 宿主、独立网关、迁移工具和 ScyllaDB 兼容宿主。IM 入口保留设备注册与凭据签发，小程序分发由原平台构建挂载。隔离 ScyllaDB 5.4.9 应用包内 CQL，兼容宿主通过 HTTPS 就绪和 WSS 升级。 [源码迁移](../../../docs/detailed-design/services/mp-server.md#postgresql-im-源码迁移)
+  - 2026-12-01 清单令牌轮换的路由、运行时及专用仓储随 `miniapp-distribution` 装配。IM 专用构建仍提供设备注册和 IM 凭据，默认平台与 IM 构建各通过 6 项实库和路由合同。 [回归记录](../../../docs/bugfix/BugFix-20261201-im-manifest-rotation-boundary.md)
 - [x] 1.2 `mp-server` 增加 feature `im = ["dep:mp-im", "mp-im/server"]`，`main.rs` 只保留一处 `#[cfg(feature="im")]` 装配（`mp_im::start / stop`），feature 关闭时 `/v1/open/im` 与 `/oauth2/im:credentials` 走 fallback 返回 3800；验证 L0 用例 `should_return_3800_when_im_feature_disabled` 通过
   - 2026-11-29 默认构建实测整段 `/v1/open/im` 路径、通知发送和凭据入口返回 3800。启用 IM 后凭据入口仍校验认证。两种构建各通过 6 项严格回归，默认二进制的路由清单排除回退方法。独立 crate 的启动与关闭装配仍待 1.1。 [回归记录](../../../docs/bugfix/BugFix-20261129-open-im-disabled-fallback.md)
   - 2026-11-29 `mp-server/im` 已选择可选的 `mp-im/server`。默认与仅开启 Redis 的服务依赖树均排除 `mp-im` 和协议 crate。统一启停装配继续跟踪。

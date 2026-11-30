@@ -29,7 +29,7 @@ mod issuer_host;
 pub mod launch;
 #[cfg(feature = "miniapp-distribution")]
 pub mod manifest;
-#[cfg(feature = "diesel-backend")]
+#[cfg(feature = "miniapp-distribution")]
 pub mod manifest_rotation;
 #[cfg(feature = "miniapp-distribution")]
 pub mod manifest_token;
@@ -208,8 +208,8 @@ pub fn mount_all(surface: Surface, scope_prefix: &str, _cfg: &mut web::ServiceCo
         {
             launch::mount(_cfg, scope_prefix);
             manifest::mount(_cfg, scope_prefix);
+            manifest_rotation::mount(_cfg, scope_prefix);
         }
-        manifest_rotation::mount(_cfg, scope_prefix);
         device_registration::mount(_cfg, scope_prefix);
         dist_events::mount(_cfg, scope_prefix);
         host_session::mount(_cfg, scope_prefix);

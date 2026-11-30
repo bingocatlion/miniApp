@@ -233,7 +233,11 @@ async fn route_catalog_applies_the_miniapp_distribution_feature() {
     let entries = routes.as_array().unwrap();
     let mounted = |id: &str| entries.iter().any(|route| route["id"] == id);
 
-    for id in ["dist.launch.check", "dist.manifest.get"] {
+    for id in [
+        "dist.launch.check",
+        "dist.manifest.get",
+        "dist.manifest_token.rotate",
+    ] {
         assert_eq!(mounted(id), cfg!(feature = "miniapp-distribution"), "{id}");
     }
     assert_eq!(

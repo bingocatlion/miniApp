@@ -10,7 +10,9 @@ use uuid::Uuid;
 
 use crate::repository::RepositoryError;
 
-use super::{device_key::DeviceScope, TenantTx};
+#[cfg(feature = "miniapp-distribution")]
+use super::device_key::DeviceScope;
+use super::TenantTx;
 
 /// A credential issued to the authenticated device and its exact expiry.
 #[derive(Debug)]
@@ -57,6 +59,7 @@ pub struct ManifestAuthContext {
 pub struct ManifestTokenRepository;
 
 /// A rotation could not authorize the presented device proof.
+#[cfg(feature = "miniapp-distribution")]
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum ManifestRotationError {
     #[error("no active device in the host scope")]
@@ -67,6 +70,7 @@ pub(crate) enum ManifestRotationError {
     Repository(#[from] RepositoryError),
 }
 
+#[cfg(feature = "miniapp-distribution")]
 impl From<diesel::result::Error> for ManifestRotationError {
     /// Preserve the database error for failure classification within the server.
     fn from(value: diesel::result::Error) -> Self {
@@ -74,6 +78,7 @@ impl From<diesel::result::Error> for ManifestRotationError {
     }
 }
 
+#[cfg(feature = "miniapp-distribution")]
 #[derive(QueryableByName)]
 struct RotationKey {
     #[diesel(sql_type = Nullable<Binary>)]
@@ -272,6 +277,7 @@ impl ManifestTokenRepository {
     }
 
     /// Verify the current public key under the same locks that protect rotation.
+    #[cfg(feature = "miniapp-distribution")]
     pub(crate) fn rotate_verified(
         conn: &mut PgConnection,
         scope: DeviceScope,

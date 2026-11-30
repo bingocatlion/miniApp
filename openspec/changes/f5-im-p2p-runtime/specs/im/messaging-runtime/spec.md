@@ -55,8 +55,9 @@ IM 网关 SHALL 提供独立的可执行产物和镜像，生产依赖不包含 
 
 #### Scenario: PostgreSQL IM 宿主选择分发能力
 - **WHEN** `mp-server` 禁用默认 feature，并启用 `diesel-backend,im`
-- **THEN** 生产依赖不含 `mp-miniapp` 和 `mp-dist`，IM 凭据和设备注册仍注册，清单与启动检查按未挂载路由响应
-- **AND** 默认平台构建继续注册清单和启动检查
+- **THEN** 生产依赖不含 `mp-miniapp` 和 `mp-dist`，IM 凭据和设备注册仍注册，清单、清单令牌轮换与启动检查按未挂载路由响应
+- **AND** 默认平台构建继续注册清单、清单令牌轮换和启动检查
+- **AND** 两种构建的设备注册沿用同一个响应格式和首次令牌签发行为
 
 #### Scenario: 将 PostgreSQL IM 宿主源码迁入独立工作区
 - **WHEN** 从提交生成源码工作区，目标目录与平台工作区分开

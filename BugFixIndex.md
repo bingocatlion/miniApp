@@ -466,3 +466,4 @@
 | 2026-12-01 | BF-20261201-11 | ScyllaDB 兼容宿主无法使用平台 P2P | Wire2 / P2P 持久化 | 已启用平台凭据的网关仍注册内存 P2P 适配器 | 双 SDK 证书注册、离线通话入库、重连拉取及确认 | [详情](docs/bugfix/BugFix-20261201-im-scylla-p2p-authority.md) |
 | 2026-12-01 | BF-20261201-12 | ScyllaDB 兼容宿主无法读取规范私聊 | Wire2 / 历史与会话 | V2 历史、会话和已读方法仍访问原生仓储 | 双 SDK 历史分页、通知引用跳转及已读水位 | [详情](docs/bugfix/BugFix-20261201-im-scylla-envelope-reads.md) |
 | 2026-12-01 | BF-20261201-13 | ScyllaDB 的源码包联调误用进程内网关 | IM 源码包 / 双 SDK | 包内网关模式只判断 PostgreSQL 用例 | 联调要求包内兼容进程、签名发现和 `packaged-scylla` 回执 | [详情](docs/bugfix/BugFix-20261201-im-scylla-source-runtime.md) |
+| 2026-12-01 | BF-20261201-14 | IM 专用宿主仍挂载清单令牌轮换 | IM 迁移 / 小程序分发 | 轮换接口随 `diesel-backend` 注册 | 路由和签名轮换仓储随 `miniapp-distribution` 装配，设备注册沿用原响应 | [详情](docs/bugfix/BugFix-20261201-im-manifest-rotation-boundary.md) |
