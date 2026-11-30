@@ -1,6 +1,6 @@
 //! PostgreSQL envelope RPCs and lifecycle on an independent Wire2 listener.
 
-use super::{GatewayConnection, Wire2WebSocketGateway};
+use super::Wire2WebSocketGateway;
 use crate::envelope::activity::spawn_online_envelope_activity;
 use crate::envelope::rpc::{
     message_handlers, read_handlers, read_receipt_handler, sync_handlers, PgPool,
@@ -81,19 +81,18 @@ impl<S: ServerStorage + 'static> Wire2WebSocketGateway<S> {
     }
 }
 
-impl<S: ServerStorage + 'static> GatewayConnection<'_, S> {
+impl<S: ServerStorage + 'static> Wire2WebSocketGateway<S> {
     /// Persists activity only for authenticated v2 sessions on this listener.
-    pub(super) async fn observe_authentication(&self) {
-        if self.gateway.envelope_pool.is_none() {
+    pub(super) async fn observe_authentication(&self, connection_id: &str) {
+        if self.envelope_pool.is_none() {
             return;
         }
         let context = self
-            .gateway
             .server
             .read()
             .await
             .online_registry()
-            .get_connection_context(&self.link.connection_id);
+            .get_connection_context(connection_id);
         if let Some(context) = context {
             self.record_activity(&context, record_sync_authentication)
                 .await;
@@ -107,7 +106,7 @@ impl<S: ServerStorage + 'static> GatewayConnection<'_, S> {
         action: fn(&mut PgConnection, &AuthSessionScope) -> Result<(), EnvelopeStorageError>,
     ) {
         let (Some(pool), Some(scope)) = (
-            self.gateway.envelope_pool.clone(),
+            self.envelope_pool.clone(),
             envelope_scope_of_connection(context),
         ) else {
             return;
@@ -125,7 +124,7 @@ impl<S: ServerStorage + 'static> GatewayConnection<'_, S> {
 }
 
 #[async_trait]
-impl<S: ServerStorage + 'static> Wire2RpcObserver for GatewayConnection<'_, S> {
+impl<S: ServerStorage + 'static> Wire2RpcObserver for Wire2WebSocketGateway<S> {
     /// Refreshes activity when this connection first assumes the main role.
     async fn role_selected(&self, previous: Option<ConnectionRole>, context: &ConnectionContext) {
         if previous == Some(ConnectionRole::Pending) && context.role == ConnectionRole::Normal {

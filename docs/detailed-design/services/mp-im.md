@@ -63,6 +63,8 @@ P0 搬迁第一刀：原 `crates/backend` 中 IM 代码只加 `#[cfg(feature = "
 
 `mp-im/websocket` 提供 HTTP 升级、出站帧队列、共享 `Wire2WebSocket` actor 和 `SocketCleanup`。actor 串行接收入站二进制帧，维护心跳、出站顺序与关闭原因，并把断连处理移交给网关运行时。兼容宿主的 `/ws/integrated` 通过 `Wire2WebSocketHost` 注入协议处理、在线事件和指标。
 
+两个入口的 `Wire2WebSocketHost::input` 调用 `Wire2WebSocketLink::receive`。宿主用 `Wire2SocketRuntime` 提供消息服务、凭据与恢复验证器以及退役方法清单。共享接线在同一连接锁内处理 Noise、临时设备登记、已验证身份绑定和 RPC 分发。兼容宿主通过 `protocol_user_id` 应用原账号映射，并在 `authenticated` 中登记在线目录及发布设备事件。该回调在协议推送目标绑定成功后执行。关闭连接时，两种入口调用 `Wire2WebSocketLink::detach` 注销并保存恢复快照。 [独立网关接线](../../../crates/mp-im/src/protocol/websocket/gateway.rs) [兼容宿主接线](../../../crates/mp-server/src/messaging/connection_adapter.rs)
+
 `Wire2WebSocketGateway` 接收已注册业务处理器的 `MessageServer`、`Wire2SessionAuth`、网关运行时句柄及传输设置。Actix 应用以 `web::Data` 提供实例，并调用 `Wire2WebSocketGateway::<S>::configure` 挂载 `/ws/integrated` 和 `GET /v2/wire/keyset`。HTTP 监听停止后调用 `drain`，等待断连注销和恢复快照完成。`cargo test -p mp-im --features websocket --lib protocol::websocket::gateway::tests` 在真实回环监听器上验证签名密钥发现、加密 RPC 和断连清理。
 
 启用 `websocket,postgres` 后，`with_postgres_envelope(pool, config, check_quota, publish)` 在独立网关注册发送、收件箱读取与确认、首次同步、差量、会话列表、指定会话查询、私聊历史和私聊已读。连接认证后登记授权活动，首次同步响应入队后释放对应的 `DeviceReady` 作业。发布回调只接收已提交的 PTS。投递端调用 `deliver_committed_pts`，按当前宿主和账号选择连接，并沿用设备级投递 ID。独立进程需要提供发布与消费通道。

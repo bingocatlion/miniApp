@@ -2052,3 +2052,9 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - `mp-im/websocket` 提供连接登记、账号映射、主题订阅、角色过滤和授权级注销。`mp-server` 保留原有导入路径，为共享目录注入 `SystemMetrics`。
 - `mp-im/server` 独立编译通过。独立网关配置在隔离 Redis 上通过 802 项，包含迁入的 15 项目录回归。PG17、Redis、NATS 和 WSS 的平台实库复验通过 34 项，包含双账号收发、重连补齐、P2P 注册和两个兼容网关的 Redis 就绪。WSS 认证连接打开与关闭指标复验通过。原配置中 9 项设备、浏览器和长时用例继续由各自入口运行。
 - F5 为 48/59，连接目录迁移属于任务 1.1 的阶段进展。 [共享目录接入](../detailed-design/services/mp-im.md#2a-模块树与-feature-门控)
+
+### 2026-12-01 · 统一兼容和独立网关的 Wire2 接线
+
+- 两种网关使用 `Wire2WebSocketLink::receive` 和 `detach`。共享代码负责 Noise 端点、临时设备登记、已验证推送绑定、RPC 分发和断连快照。平台通过运行时及观察回调接入账号映射、设备在线事件和会话活动。
+- 仅启用 `mp-im/websocket` 的编译检查通过。网关配置在隔离 Redis 上通过 802 项。平台通过 7 项连接生命周期回归、28 项凭据及 WSS 集成用例、6 项就绪用例和 16 项信封同步事务用例。原平台凭据套件的 9 项忽略配置继续保留。
+- 本次构建的独立网关与 Auth 在 PostgreSQL 17.12 和 Redis 上通过双节点实时送达 1 条、换节点补齐 5 条、在线撤销及两种凭据。双 SDK 的 `AppSession.im()` 回执 `01a22d97-c918-75ee-8ea7-d4a3c043bd0b` 确认在线位置 1–2 和补齐位置 3–7。F5 为 48/59，暂未取得正式预发回执。 [实际接线](../../crates/mp-im/src/protocol/websocket/runtime.rs)

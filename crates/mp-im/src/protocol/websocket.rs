@@ -17,6 +17,7 @@ mod metadata;
 #[cfg(feature = "postgres")]
 pub mod platform_revocation;
 pub mod registry;
+pub mod runtime;
 
 pub use metadata::{ConnectionMetadata, AUTHENTICATED_FALLBACK_DEVICE_ID, CLIENT_SESSION_ID};
 pub use tokio_util::task::task_tracker::TaskTrackerToken as SocketLifetime;

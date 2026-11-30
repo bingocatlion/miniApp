@@ -26,28 +26,28 @@ use tracing::{debug, info, warn};
 use uuid::Uuid;
 
 use im_protocol::server::session_auth::{AuthenticatedIdentity, Wire2SessionAuth};
-use im_protocol::wire2::resume::ResumeGate;
 #[cfg(test)]
-use im_protocol::wire2::{uk, Fields};
-use im_protocol::wire2::{ServerEndpoint, SessionHandle, TransportKind, WireMessage};
+use im_protocol::wire2::{
+    resume::ResumeGate, uk, Fields, SessionHandle, TransportKind, WireMessage,
+};
 use im_protocol::{transport::Connection, ProtocolError, ProtocolResult};
-use mp_im::protocol::connection::{Wire2ConnectionHost, Wire2TransportEvent};
-use mp_im::protocol::rpc::{Wire2RpcDispatcher, Wire2RpcObserver};
+use mp_im::protocol::rpc::Wire2RpcObserver;
 use mp_im::protocol::websocket::actor::{
     Wire2SocketMetric, Wire2SocketOutput, Wire2WebSocket, Wire2WebSocketHost, Wire2WebSocketLink,
 };
 #[cfg(feature = "diesel-backend")]
 use mp_im::protocol::websocket::platform_revocation::PlatformSocket;
-use mp_im::protocol::websocket::registry::{self, Wire2Socket, Wire2SocketBinding};
+use mp_im::protocol::websocket::runtime::{Wire2SocketRegistration, Wire2SocketRuntime};
 pub use mp_im::protocol::websocket::ConnectionMetadata;
 use mp_im::protocol::websocket::SocketCleanup;
 #[cfg(test)]
 use mp_im::protocol::websocket::{AUTHENTICATED_FALLBACK_DEVICE_ID, CLIENT_SESSION_ID};
 
+use crate::messaging::protocol_storage::SharedServerStorage;
 #[cfg(test)]
-use crate::messaging::models::MessageTarget;
+use crate::messaging::{connection_manager::ConnectionRole, models::MessageTarget};
 use crate::messaging::{
-    connection_manager::{Connection as ActixConnection, ConnectionManager, ConnectionRole},
+    connection_manager::{Connection as ActixConnection, ConnectionManager},
     models::{is_admin_disconnect_command, Message},
     protocol_server::ProtocolServer,
 };
@@ -266,34 +266,17 @@ impl Wire2WebSocketHost for PlatformWebSocketHost {
         else {
             return;
         };
-        let mut state = link.state.lock().await;
-        let Wire2Socket { channel, binding } = &mut *state;
-        let mut ctx = Wire2Ctx {
-            connection_id: &link.connection_id,
-            metadata: &link.metadata,
-            protocol_server: &self.protocol_server,
-            connection_manager: &self.connection_manager,
-            tx,
-            output,
+        let runtime = PlatformSocketRuntime {
+            host: self,
             legacy_recipient: &legacy_recipient,
-            binding,
         };
-        channel
-            .receive(&link.connection_id, bin, tx, &mut ctx)
-            .await;
+        link.receive(bin, tx, output, &runtime).await;
     }
 
     async fn disconnected(&self, link: &Wire2WebSocketLink) {
-        let resume = async {
-            let state = link.state.lock().await;
-            registry::detach(
-                self.protocol_server.message_server(),
-                &link.connection_id,
-                &state.channel,
-                || self.protocol_server.wire2_session_auth(),
-            )
-            .await;
-        };
+        let resume = link.detach(self.protocol_server.message_server(), || {
+            self.protocol_server.wire2_session_auth()
+        });
         let offline = async {
             let meta = link.metadata.read().await;
             if let Some(protocol_user_id) = meta.protocol_user_id {
@@ -310,101 +293,126 @@ impl Wire2WebSocketHost for PlatformWebSocketHost {
                     .unregister_connection_for_user_by_id(protocol_user_id, &link.connection_id);
             }
         };
-        tokio::join!(resume, offline);
+        let _ = tokio::join!(resume, offline);
     }
 }
 
-/// Connects the shared Wire2 state machine to the platform connection registry and RPC handlers.
-struct Wire2Ctx<'a> {
-    connection_id: &'a str,
-    metadata: &'a Arc<TokioRwLock<ConnectionMetadata>>,
-    protocol_server: &'a Arc<ProtocolServer>,
-    connection_manager: &'a Arc<ConnectionManager>,
-    tx: &'a mpsc::UnboundedSender<Vec<u8>>,
-    output: &'a Recipient<Wire2SocketOutput>,
+/// Supplies platform account mapping and events to the shared socket runtime.
+struct PlatformSocketRuntime<'a> {
+    host: &'a PlatformWebSocketHost,
     legacy_recipient: &'a Recipient<Message>,
-    binding: &'a mut Wire2SocketBinding,
 }
 
 #[async_trait]
-impl Wire2ConnectionHost for Wire2Ctx<'_> {
-    async fn endpoint(&self) -> ServerEndpoint {
-        let server = self.protocol_server.message_server().read().await;
-        server.key_manager().endpoint(TransportKind::Wss)
+impl Wire2SocketRuntime for PlatformSocketRuntime<'_> {
+    type Storage = SharedServerStorage;
+
+    /// Provides the platform's protocol registry.
+    fn message_server(&self) -> &TokioRwLock<im_protocol::server::MessageServer<Self::Storage>> {
+        self.host.protocol_server.message_server()
     }
 
+    /// Reads the platform's current credential authority.
     fn session_auth(&self) -> Arc<Wire2SessionAuth> {
-        self.protocol_server.wire2_session_auth()
+        self.host.protocol_server.wire2_session_auth()
     }
 
+    /// Enforces the deployment's platform-credential policy.
     fn requires_platform_credentials(&self) -> bool {
-        self.protocol_server.requires_platform_wire2_credentials()
+        self.host
+            .protocol_server
+            .requires_platform_wire2_credentials()
     }
 
+    /// Exposes the compatibility gateway's retired method list.
     fn unavailable_methods(&self) -> &'static [u32] {
         mp_im::protocol::RETIRED_UPSTREAM_METHODS
     }
 
-    async fn register_pending(&mut self, device_id: i64, session: &SessionHandle) {
-        if let Err(error) = registry::register_pending(
-            self.protocol_server.message_server(),
-            self.metadata,
-            self.connection_id,
-            self.tx,
-            device_id,
-            session,
-        )
-        .await
-        {
-            warn!(connection_id = self.connection_id, %error, "wire2 pending connection registration failed");
+    /// Uses the verified platform account or resolves the legacy account mapping.
+    fn protocol_user_id(&self, identity: &AuthenticatedIdentity) -> i64 {
+        if identity.platform_binding.is_some() {
+            identity.user_id
+        } else {
+            self.host
+                .connection_manager
+                .get_protocol_user_id(&identity.user_id)
+                .unwrap_or(identity.user_id)
         }
     }
 
-    async fn install_identity(
-        &mut self,
-        identity: &AuthenticatedIdentity,
-        session: &SessionHandle,
-        resume_gate: Option<ResumeGate>,
-    ) -> Result<(), String> {
-        apply_wire2_identity(identity, session, self, resume_gate).await
-    }
-
-    async fn dispatch(
+    /// Mirrors a verified Wire2 binding into the compatibility directory and publishes device presence.
+    async fn authenticated(
         &self,
-        message: WireMessage,
-        session: &SessionHandle,
-        identity: Option<&AuthenticatedIdentity>,
+        link: &Wire2WebSocketLink,
+        identity: &AuthenticatedIdentity,
+        registration: Wire2SocketRegistration,
     ) {
-        let runtime_ids = self.metadata.read().await.protocol_runtime_ids();
-        Wire2RpcDispatcher::new(
-            self.protocol_server.message_server(),
-            self.connection_id,
-            self.tx,
-        )
-        .dispatch(message, session, identity, runtime_ids, self)
-        .await;
-    }
-
-    fn notify(&self, event: Wire2TransportEvent) {
-        self.output.do_send(event.into());
+        let protocol_user_id = registration.protocol_user_id;
+        let server = &self.host.protocol_server;
+        #[cfg(feature = "diesel-backend")]
+        if registration.role == im_protocol::server::ConnectionRole::Pending
+            && !registration.resumed
+        {
+            if let Some(mut scope) = super::wire2_auth::scope_of(identity) {
+                scope.user_id = protocol_user_id;
+                server
+                    .observe_envelope_activity(
+                        scope,
+                        super::protocol_server::EnvelopeActivityObservation::Authenticated,
+                    )
+                    .await;
+            }
+        }
+        let directory = &self.host.connection_manager;
+        directory.set_protocol_user_id(identity.user_id, protocol_user_id);
+        directory.register_connection_entry(
+            protocol_user_id,
+            ActixConnection::new_with_metadata(
+                link.connection_id.clone(),
+                identity.device_id,
+                registration.role.into(),
+                self.legacy_recipient.clone(),
+            )
+            .with_authorization_session(identity.app_id, registration.auth_session_id),
+        );
+        server.publish_device_online_event_with_tenant(
+            identity.app_id,
+            protocol_user_id,
+            identity.device_id,
+            identity.tenant_id.parse().ok(),
+        );
+        info!(
+            connection_id = link.connection_id,
+            device_id = identity.device_id,
+            app_scope = if identity.app_id > 0 {
+                "tenant"
+            } else {
+                "default"
+            },
+            "wire2 channel authenticated"
+        );
     }
 }
 
 #[async_trait]
-impl Wire2RpcObserver for Wire2Ctx<'_> {
+impl Wire2RpcObserver for PlatformSocketRuntime<'_> {
+    /// Mirrors role selection and records the first main-connection activity.
     async fn role_selected(
         &self,
         _previous: Option<im_protocol::server::ConnectionRole>,
         context: &im_protocol::server::ConnectionContext,
     ) {
-        self.connection_manager
-            .mark_connection_role(self.connection_id, context.role.into());
+        self.host
+            .connection_manager
+            .mark_connection_role(&context.connection_id, context.role.into());
         #[cfg(feature = "diesel-backend")]
         if _previous == Some(im_protocol::server::ConnectionRole::Pending)
             && context.role == im_protocol::server::ConnectionRole::Normal
         {
             if let Some(scope) = super::wire2_auth::envelope_scope_of_connection(context) {
-                self.protocol_server
+                self.host
+                    .protocol_server
                     .observe_envelope_activity(
                         scope,
                         super::protocol_server::EnvelopeActivityObservation::SelectedMain,
@@ -414,10 +422,12 @@ impl Wire2RpcObserver for Wire2Ctx<'_> {
         }
     }
 
+    /// Releases the DeviceReady job when the first-sync response is queued.
     #[cfg(feature = "diesel-backend")]
     async fn sync_response_enqueued(&self, context: &im_protocol::server::ConnectionContext) {
         if let Some(scope) = super::wire2_auth::envelope_scope_of_connection(context) {
-            self.protocol_server
+            self.host
+                .protocol_server
                 .observe_envelope_activity(
                     scope,
                     super::protocol_server::EnvelopeActivityObservation::SyncResponseEnqueued,
@@ -425,80 +435,6 @@ impl Wire2RpcObserver for Wire2Ctx<'_> {
                 .await;
         }
     }
-}
-
-/// Apply a verified identity to this WebSocket: metadata, push sink + registry binding, connection manager entry
-/// and the device-online event. Replaces the retired JSON text `auth` control.
-async fn apply_wire2_identity(
-    identity: &AuthenticatedIdentity,
-    session: &SessionHandle,
-    cx: &mut Wire2Ctx<'_>,
-    resume_gate: Option<ResumeGate>,
-) -> Result<(), String> {
-    let protocol_user_id = if identity.platform_binding.is_some() {
-        identity.user_id
-    } else {
-        cx.connection_manager
-            .get_protocol_user_id(&identity.user_id)
-            .unwrap_or(identity.user_id)
-    };
-    let auth_session_uuid = cx
-        .metadata
-        .write()
-        .await
-        .authenticate_wire2(identity, protocol_user_id)?;
-    let initial_role: ConnectionRole = cx
-        .binding
-        .bind(
-            cx.protocol_server.message_server(),
-            cx.metadata,
-            cx.tx,
-            session,
-            resume_gate,
-        )
-        .await?
-        .into();
-    #[cfg(all(feature = "im", feature = "diesel-backend"))]
-    if initial_role == ConnectionRole::Pending && resume_gate.is_none() {
-        if let Some(mut scope) = super::wire2_auth::scope_of(identity) {
-            scope.user_id = protocol_user_id;
-            cx.protocol_server
-                .observe_envelope_activity(
-                    scope,
-                    super::protocol_server::EnvelopeActivityObservation::Authenticated,
-                )
-                .await;
-        }
-    }
-    cx.connection_manager
-        .set_protocol_user_id(identity.user_id, protocol_user_id);
-    cx.connection_manager.register_connection_entry(
-        protocol_user_id,
-        ActixConnection::new_with_metadata(
-            cx.connection_id.to_string(),
-            identity.device_id,
-            initial_role,
-            cx.legacy_recipient.clone(),
-        )
-        .with_authorization_session(identity.app_id, auth_session_uuid),
-    );
-    cx.protocol_server.publish_device_online_event_with_tenant(
-        identity.app_id,
-        protocol_user_id,
-        identity.device_id,
-        identity.tenant_id.parse().ok(),
-    );
-    info!(
-        "wire2 channel authenticated: connection_id={} device_id={} app_scope={}",
-        cx.connection_id,
-        identity.device_id,
-        if identity.app_id > 0 {
-            "tenant"
-        } else {
-            "default"
-        }
-    );
-    Ok(())
 }
 
 impl Handler<Message> for WsConnectionHandler {

@@ -4,25 +4,26 @@ use super::actor::{Wire2SocketOutput, Wire2WebSocket, Wire2WebSocketHost, Wire2W
 use super::keyset::serve_current_key_set;
 #[cfg(feature = "postgres")]
 use super::platform_revocation::{PlatformRevocations, PlatformSocket, PlatformSockets};
-use super::registry::{self, Wire2Socket, Wire2SocketBinding};
+#[cfg(feature = "postgres")]
+use super::runtime::Wire2SocketRegistration;
+use super::runtime::Wire2SocketRuntime;
 use super::SocketCleanup;
-use crate::protocol::connection::{Wire2ConnectionHost, Wire2TransportEvent};
 #[cfg(feature = "postgres")]
 use crate::protocol::platform_auth::PlatformSessionAuthenticator;
-use crate::protocol::rpc::Wire2RpcDispatcher;
+#[cfg(not(feature = "postgres"))]
+use crate::protocol::rpc::Wire2RpcObserver;
 use actix::Recipient;
 use actix_web::{web, Error, HttpRequest, HttpResponse};
 use async_trait::async_trait;
-use im_protocol::server::session_auth::{AuthenticatedIdentity, Wire2SessionAuth};
+#[cfg(feature = "postgres")]
+use im_protocol::server::session_auth::AuthenticatedIdentity;
+use im_protocol::server::session_auth::Wire2SessionAuth;
 use im_protocol::server::{MessageServer, ServerStorage};
-use im_protocol::wire2::resume::ResumeGate;
-use im_protocol::wire2::{ServerEndpoint, SessionHandle, TransportKind, WireMessage};
 use std::{sync::Arc, time::Duration};
 use tokio::{
     runtime::Handle,
     sync::{mpsc, RwLock},
 };
-use tracing::warn;
 
 #[cfg(feature = "postgres")]
 mod envelope;
@@ -185,123 +186,50 @@ impl<S: ServerStorage + 'static> Wire2WebSocketHost for Wire2WebSocketGateway<S>
         outbound: &mpsc::UnboundedSender<Vec<u8>>,
         output: &Recipient<Wire2SocketOutput>,
     ) {
-        let mut state = link.state.lock().await;
-        let Wire2Socket { channel, binding } = &mut *state;
-        let mut connection = GatewayConnection {
-            gateway: self,
-            link,
-            outbound,
-            output,
-            binding,
-        };
-        channel
-            .receive(&link.connection_id, frame, outbound, &mut connection)
-            .await;
+        link.receive(frame, outbound, output, self).await;
     }
 
     async fn disconnected(&self, link: &Wire2WebSocketLink) {
-        let state = link.state.lock().await;
-        registry::detach(&self.server, &link.connection_id, &state.channel, || {
-            self.auth.clone()
-        })
-        .await;
+        link.detach(&self.server, || self.auth.clone()).await;
     }
 }
 
-/// Connects the Wire2 state machine to the independent gateway's online registry and dispatch.
-struct GatewayConnection<'a, S: ServerStorage + 'static> {
-    gateway: &'a Wire2WebSocketGateway<S>,
-    link: &'a Wire2WebSocketLink,
-    outbound: &'a mpsc::UnboundedSender<Vec<u8>>,
-    output: &'a Recipient<Wire2SocketOutput>,
-    binding: &'a mut Wire2SocketBinding,
-}
+#[cfg(not(feature = "postgres"))]
+impl<S: ServerStorage + 'static> Wire2RpcObserver for Wire2WebSocketGateway<S> {}
 
 #[async_trait]
-impl<S: ServerStorage + 'static> Wire2ConnectionHost for GatewayConnection<'_, S> {
-    async fn endpoint(&self) -> ServerEndpoint {
-        self.gateway
-            .server
-            .read()
-            .await
-            .key_manager()
-            .endpoint(TransportKind::Wss)
+impl<S: ServerStorage + 'static> Wire2SocketRuntime for Wire2WebSocketGateway<S> {
+    type Storage = S;
+
+    /// Provides the standalone gateway's protocol registry.
+    fn message_server(&self) -> &RwLock<MessageServer<S>> {
+        &self.server
     }
 
+    /// Provides the standalone gateway's session authority.
     fn session_auth(&self) -> Arc<Wire2SessionAuth> {
-        self.gateway.auth.clone()
+        self.auth.clone()
     }
 
+    /// Reads the deployment's platform-credential policy.
     fn requires_platform_credentials(&self) -> bool {
-        self.gateway.config.platform_credentials_only
+        self.config.platform_credentials_only
     }
 
+    /// Reads the deployment's retired method list.
     fn unavailable_methods(&self) -> &'static [u32] {
-        self.gateway.config.unavailable_methods
+        self.config.unavailable_methods
     }
 
-    async fn register_pending(&mut self, device_id: i64, session: &SessionHandle) {
-        if let Err(error) = registry::register_pending(
-            &self.gateway.server,
-            &self.link.metadata,
-            &self.link.connection_id,
-            self.outbound,
-            device_id,
-            session,
-        )
-        .await
-        {
-            warn!(connection_id = self.link.connection_id, %error, "wire2 pending connection registration failed");
-        }
-    }
-
-    async fn install_identity(
-        &mut self,
-        identity: &AuthenticatedIdentity,
-        session: &SessionHandle,
-        resume_gate: Option<ResumeGate>,
-    ) -> Result<(), String> {
-        self.link
-            .metadata
-            .write()
-            .await
-            .authenticate_wire2(identity, identity.user_id)?;
-        self.binding
-            .bind(
-                &self.gateway.server,
-                &self.link.metadata,
-                self.outbound,
-                session,
-                resume_gate,
-            )
-            .await?;
-        #[cfg(feature = "postgres")]
-        self.observe_authentication().await;
-        Ok(())
-    }
-
-    async fn dispatch(
+    /// Records authentication activity after installing the registered connection.
+    #[cfg(feature = "postgres")]
+    async fn authenticated(
         &self,
-        message: WireMessage,
-        session: &SessionHandle,
-        identity: Option<&AuthenticatedIdentity>,
+        link: &Wire2WebSocketLink,
+        _identity: &AuthenticatedIdentity,
+        _registration: Wire2SocketRegistration,
     ) {
-        let runtime_ids = self.link.metadata.read().await.protocol_runtime_ids();
-        #[cfg(feature = "postgres")]
-        let observer = self;
-        #[cfg(not(feature = "postgres"))]
-        let observer = &();
-        Wire2RpcDispatcher::new(
-            &self.gateway.server,
-            &self.link.connection_id,
-            self.outbound,
-        )
-        .dispatch(message, session, identity, runtime_ids, observer)
-        .await;
-    }
-
-    fn notify(&self, event: Wire2TransportEvent) {
-        self.output.do_send(event.into());
+        self.observe_authentication(&link.connection_id).await;
     }
 }
 
