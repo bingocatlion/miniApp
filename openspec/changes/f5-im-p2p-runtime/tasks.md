@@ -53,6 +53,7 @@
   - 2026-11-30 死信记录、内存仓储和重放 worker 迁入 `mp-im`。兼容宿主提供既有 PostgreSQL 适配器，继续调用原公开入口。独立 `server` 套件通过 610 项，独立网关含真实 Redis 通过 712 项，兼容事件总线通过 73 项。Updates PostgreSQL 运行态 12 项和共享 MQ 11 项全部通过，含 7 项真实 JetStream 用例。`im,scylla-backend` 编译通过，两种独立配置的生产依赖图均排除 `mp-server`。 [接口与示例](../../../docs/detailed-design/services/mp-im.md)
   - 2026-11-30 死信 PostgreSQL 适配器迁入 `mp-im/postgres`。受限 PG17 登录在 `search_path=public` 下打开迁移表、按事件租户写入，并通过事务内 worker 角色扫描和修改状态。普通列表和取出仍执行 RLS，撤销 worker 授权后自动扫描失败。PG17 运行态 13 项和迁移合同 7 项通过。多副本原子领取仍待跟踪。 [回归记录](../../../docs/bugfix/BugFix-20261130-im-dead-letter-postgres.md)
   - 2026-11-30 死信重放采用条件领取和 120 秒租约。PG17.12 双连接竞争同一条记录时只有一方成功。期限届满后可接管，旧租约提交和重复完成均返回未更新。PG17 运行态 14 项、迁移合同 7 项通过。 [回归记录](../../../docs/bugfix/BugFix-20261130-im-dead-letter-replay-claim.md)
+  - 2026-11-30 提交 `b043dcbd` 在隔离 Alpine Linux ARM64 上通过 ScyllaDB 5.4.9 实库验收。两条独立连接验证旧任务回填、原子领取、重试、分片和归档。 [回归记录](../../../docs/bugfix/BugFix-20261130-im-scylla-cleanup-row.md)
 - [x] 1.2 `mp-server` 增加 feature `im = ["dep:mp-im", "mp-im/server"]`，`main.rs` 只保留一处 `#[cfg(feature="im")]` 装配（`mp_im::start / stop`），feature 关闭时 `/v1/open/im` 与 `/oauth2/im:credentials` 走 fallback 返回 3800；验证 L0 用例 `should_return_3800_when_im_feature_disabled` 通过
   - 2026-11-29 默认构建实测整段 `/v1/open/im` 路径、通知发送和凭据入口返回 3800。启用 IM 后凭据入口仍校验认证。两种构建各通过 6 项严格回归，默认二进制的路由清单排除回退方法。独立 crate 的启动与关闭装配仍待 1.1。 [回归记录](../../../docs/bugfix/BugFix-20261129-open-im-disabled-fallback.md)
   - 2026-11-29 `mp-server/im` 已选择可选的 `mp-im/server`。默认与仅开启 Redis 的服务依赖树均排除 `mp-im` 和协议 crate。统一启停装配继续跟踪。
@@ -92,6 +93,7 @@
   - 2026-11-24 本地 PostgreSQL、Redis 7、NATS JetStream 组合验证六个目标共 41 例。Scylla updates runtime 和 parity 的 Scylla 侧待验证。
   - 2026-11-27 四种服务组合下七个本地目标共 59 例通过，包括真实 Scylla runtime 与 PostgreSQL/Scylla 两侧的 parity。远端 `rust.yml` 仍为 `disabled_manually`，对应 CI job 尚待验收。
   - 2026-11-27 真实 `ProtocolServer` 工厂已验证在 Tokio 中启动 ScyllaDB，并在服务对象释放后继续读写。Scylla runtime、NATS 双节点和双库 parity 复核 34 例通过。
+  - 2026-11-30 提交 `b043dcbd` 的 ScyllaDB 5.4.9 runtime 12 项、PG17.12 与 Scylla 双库 parity 12 项通过。LWT 诊断和后端重开测试均显式执行。远端 CI 回执继续跟踪。 [回归记录](../../../docs/bugfix/BugFix-20261130-im-scylla-cleanup-row.md)
 - [x] 2.3 移植推送 3 个测试（`push_bridge_delivery_test`、`push_observability_runtime_test`、`external_push_native_repository_contract_test`）；验证全绿
   - 2026-11-24 本地带 `im` feature 按严格脚本执行，三个目标分别通过 6、9、1 例，无失败或跳过。证据见 `docs/gates/G4-f2.md`。
 - [x] 2.4 移植设备 token 7 个测试（`admin_device_token_repository_contract_test`、`device_token_endpoint_{outbox_postgres_nats,repository_factory,repository_postgres,repository_scylla,sql_schema}_contract_test`、`device_token_repository_factory_contract_test`）；验证全绿

@@ -1751,3 +1751,9 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - PG17.12 双连接回归验证同时竞争仅一个获胜、期限接管及旧写回拒绝。PG17 运行态 14 项和迁移合同 7 项通过。 [回归记录](../bugfix/BugFix-20261130-im-dead-letter-replay-claim.md)
 - 独立网关含真实 Redis 套件 713 项通过，基础 `server` feature 编译通过。
 - F5 为 46/59。剩余事件总线装配、当前 ScyllaDB 实库回归和 Linux 镜像验收继续跟踪。
+
+### 2026-11-30 · ScyllaDB 5.4.9 实库回归
+
+- 隔离 Alpine Linux ARM64 使用校验过的官方 Scylla 镜像。容器内二进制返回 5.4.9，CQL 兼容字段返回 3.0.8。通过受限 SSH 转发连接两个 CQL 端口。
+- 提交 `b043dcbd` 的 Scylla 运行态 12 项和 PG17.12／Scylla 双库合同 12 项通过。清理任务迁移合同验证旧状态回填、并发领取、重试、分片和归档。 [回归记录](../bugfix/BugFix-20261130-im-scylla-cleanup-row.md)
+- F5 为 46/59。任务 2.2 的远端 CI 回执及独立 Linux 网关镜像验收继续跟踪。

@@ -9,4 +9,6 @@
 ## 验证
 
 - `mp-im` 基础套件 612 项和 Scylla 功能套件 639 项通过。
-- 本地 Cassandra 5.0.9 实际执行 CQL。两条独立驱动连接验证就绪门禁、旧任务与重复状态回填、并发领取、重试上限、换分片、归档重跑和物理删除。需要在 ScyllaDB 实例继续验收。
+- 本地 Cassandra 5.0.9 实际执行 CQL。两条独立驱动连接验证就绪门禁、旧任务与重复状态回填、并发领取、重试上限、换分片、归档重跑和物理删除。
+- 提交 `b043dcbd` 在隔离 Linux ARM64 上通过 ScyllaDB 5.4.9 实库复验。官方 ARM64 镜像清单为 `sha256:c525d20455a528c05fd47d5fbe7fb7075bfd53fb734f03cbf130c285e12d270c`。容器内 `scylla --version` 为 `5.4.9-0.20240703.fdcbbb85adcd`，CQL 的 `system.local.release_version` 返回兼容值 `3.0.8`。
+- `updates_scylla_runtime_test` 的 12 项均实际执行，包括显式运行的 LWT 诊断和重开后恢复。旧任务迁移合同独立运行及全套复跑均过。`updates_store_parity_contract_test` 在 PG17.12 和 Scylla 上各通过 6 项。
