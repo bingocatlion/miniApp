@@ -2033,3 +2033,9 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - `--runtime` 用两个隔离数据库验收了包内 `mp-migrate`，各应用 92 条 `core,im` 迁移。独立 Auth 进程使用包内二进制、语言资源和 Casbin 配置。真实 WSS 验证凭据签发、双节点收发、补齐五条消息、资料查询、输入状态、撤销和引导恢复。
 - 归档 `postgres-im-source-785a3e94.tar.gz` 包含 997 个文件，总计 2,839,064 字节。SHA-256 为 `f9727bd0135bedf31aac29c11250b5e7cb97060b7eec59c6e6ff56d356c47da1`。
 - F5 为 48/59。运行验收使用本地 PostgreSQL 17.12 和 Redis。预发与真机验收继续按原任务跟踪。 [源码迁移](../detailed-design/services/mp-server.md#postgresql-im-源码迁移)
+
+### 2026-12-01 · 迁移源码包复测 1 万认证连接
+
+- 压测使用 `785a3e94` 源码包构建的 Auth、独立网关和迁移工具。包内 `mp-migrate` 在隔离 PostgreSQL 17.12 应用了 92 条迁移，SDK 通过真实凭据和 WSS Noise XK 建连。
+- 单个网关的 12 个监听 worker 保持 10,000 条认证连接 30.006 秒，爬升用时 34.413 秒。服务器设备登记峰值为 10,000，退出后归零。50 条远端送达样本 p95 为 16.223 ms，100 个本机 WebSocket 入队样本 p95 为 0.213 ms。
+- 基线保留了源码提交、归档 SHA-256、测试夹具提交和本机环境。爬升期间观测到同机 Cargo 构建。F5 为 48/59，任务 8.4 保留 PR 评审。 [源码包回执](../../perf/baseline/im.json)

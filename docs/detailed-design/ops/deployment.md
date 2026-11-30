@@ -361,9 +361,13 @@ MP_TEST_IM_LOAD_CONNECTIONS=10000 scripts/migrate/test-env.sh run -- \
   --exact --include-ignored --nocapture
 ```
 
+复测可迁移源码包时，仍从原工作区运行同一压测合同。把 `MP_TEST_STANDALONE_GATEWAY_BIN`、`MP_TEST_STANDALONE_AUTH_BIN` 和 `MP_TEST_MIGRATE_BIN` 分别指向从同一导出工作区构建的 `mp-im-gateway`、`mp-server` 和 `mp-migrate`。`MP_TEST_STANDALONE_AUTH_SOURCE_DIR` 指向解包目录中的 `crates/mp-server`，用于加载语言资源和 Casbin 配置。源码包性能回执记录源提交和归档 SHA-256。 [源码包构建](../services/mp-server.md#postgresql-im-源码迁移)
+
 本地 PG17.12 兼容网关保持 10,000 条已认证连接和 10,000 台登记设备约 30 秒，断开后两项均归零。50 条私聊送达 p95 为 37.72 ms，100 个成功 WebSocket 入队跨度的 p95 为 0.54 ms。报告记录运行平台、建连时间和采样口径。 [实测基线](../../../perf/baseline/im.json)
 
 独立网关在本机以 12 个监听 worker 保持 10,000 条已认证连接 30.005 秒。设备登记峰值为 10,000，断开后归零。50 条私聊送达 p95 为 15.35 ms，100 个本机 WebSocket 入队样本的 p95 为 0.188 ms。 [独立进程实测基线](../../../perf/baseline/im.json)
+
+源码包 `785a3e94` 复测的建连爬升为 34.413 秒。10,000 条认证连接保持 30.006 秒。50 条私聊送达 p95 为 16.223 ms，100 个本机 WebSocket 入队样本的 p95 为 0.213 ms。爬升期间观测到同机另有 Cargo 构建。 [源码包实测回执](../../../perf/baseline/im.json)
 
 ## 4. mp-server 角色、扩缩与规格
 

@@ -80,5 +80,55 @@
       "registeredDevicesAfterDisconnect": 0,
       "sampleCount": 50
     }
+  },
+  "portableStandaloneGateway": {
+    "scope": "local_single_instance",
+    "sourceRevision": "785a3e944181240ff41b26800310bb4e238e1c77",
+    "sourceBundleSha256": "f9727bd0135bedf31aac29c11250b5e7cb97060b7eec59c6e6ff56d356c47da1",
+    "testHarnessRevision": "222edbcaf8817bad61c2db709cbe83bd9757102c",
+    "environment": {
+      "hostModel": "Mac16,8",
+      "architecture": "arm64",
+      "logicalCpuCount": 12,
+      "memoryBytes": 25769803776,
+      "postgresVersion": "17.12",
+      "redisVersion": "8.12.0",
+      "buildProfile": "dev",
+      "debugSymbols": false,
+      "softFileDescriptorLimit": 65536,
+      "concurrentCargoBuildDuringRampObserved": true
+    },
+    "fixture": {
+      "gateway": "mp-im-gateway",
+      "wire2Gateways": 1,
+      "wire2GatewayWorkers": 12,
+      "authProcesses": 1,
+      "transport": "WSS Noise XK",
+      "authorization": "platform OAuth im.credentials",
+      "authHttpRequestsPerWindow": 10032,
+      "eventBus": "local committed PTS queue with Redis peer relay",
+      "pushEnqueueScope": "local WebSocket outbound queue",
+      "fullSdkConnections": 2,
+      "backgroundReaderThreads": 4,
+      "rampParallelism": 16,
+      "p2pEnabled": false,
+      "targetHoldSeconds": 30
+    },
+    "receipt": {
+      "appId": 714,
+      "authFixtureHttpRateLimit": 10032,
+      "authenticatedConnections": 10000,
+      "checkedAt": "2026-11-30T17:12:29.904792+00:00",
+      "deliveryP95Ms": 16.223375,
+      "gate": "im-load",
+      "gatewayWorkers": 12,
+      "holdSeconds": 30.006350416,
+      "peakRegisteredDevices": 10000,
+      "pushEnqueueP95Ms": 0.212792,
+      "pushEnqueueSamples": 100,
+      "rampSeconds": 34.413045,
+      "registeredDevicesAfterDisconnect": 0,
+      "sampleCount": 50
+    }
   }
 }
