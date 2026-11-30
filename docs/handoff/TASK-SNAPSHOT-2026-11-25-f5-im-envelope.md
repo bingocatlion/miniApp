@@ -2143,3 +2143,10 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 事件类型、应用 ID、时间窗口和版本校验进入 `mp-miniapp`。宿主继续处理验签、配额、租户范围及收件箱和 outbox 的同事务写入。 [业务库说明](../detailed-design/services/mp-miniapp.md#21-分发规则的独立接入)
 - 关闭分发后，实际签名上报走通用配额并返回 404 / 1002，两张目标表均无写入。IM 专用构建通过 21 项配置、路由与实库回归。F5 为 48/59。 [回归记录](../bugfix/BugFix-20261201-im-distribution-events-boundary.md)
 - 默认平台通过 37 项配置、路由及实库回归，覆盖 SDK 投递、幂等、越租户过滤、事务回滚及专用配额。独立业务库通过 3 项。 [独立事件规则](../../crates/mp-miniapp/tests/event_ingestion.rs)
+
+### 2026-12-01 · 小程序分发拆分后的 IM 迁移包
+
+- 从 `efe77925` 导出 `im-host-source-efe77925.tar.gz`。归档含 1,013 个普通文件，SHA-256 为 `7b2a82a0ef65acbde7ca21e6f1eed51c124f5e9966e1f2bb984abdcd2a01ea7e`。ScyllaDB 迁移与源提交逐文件核对，共 12 条正向 CQL。 [源码迁移](../detailed-design/services/mp-server.md#postgresql-im-源码迁移)
+- 从归档解压的新目录构建常规 IM 宿主、独立网关、迁移工具及 ScyllaDB 兼容宿主。两种宿主均保留设备注册和 IM 凭据入口。小程序清单、轮换、启动及事件上报由原平台构建装配。 [路由合同](../../scripts/test/im-host-source-bundle-test.sh)
+- 从同一归档构建的进程通过 5 项实库联调。PostgreSQL 17.12 和 Redis 上覆盖 Auth 凭据、独立网关跨节点送达、撤销和停机外推。ScyllaDB 5.4.9 配合 PostgreSQL 身份、Redis 和 NATS JetStream 通过兼容宿主验收。
+- 双 SDK 回执分别为 `01a22e58-96c8-7636-a568-364d115e823e`（`packaged`）和 `01a22e58-adcc-753f-87e3-425b46ab475b`（`packaged-scylla`）。两条回执均记录在线位置 1–2、离线位置 3–7 和 PTS 增量 5。F5 为 48/59，正式预发由原任务验收。 [运行合同](../../scripts/test/im-host-source-bundle-test.sh)
