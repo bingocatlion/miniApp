@@ -38,12 +38,11 @@ use crate::updates::traits::counters::QtsCounter;
 use crate::updates::traits::delivery_msg_id_map::DeliveryMsgIdMapStore;
 use crate::updates::traits::event_bus::{UpdatesEventConsumer, UpdatesEventProducer};
 use crate::updates::traits::push_delivery::PushDeliveryBridge;
-use crate::updates::types::{
-    CleanupTask, CleanupTaskType, PushNotification, PushType, TaskStatus, UpdatePartitionKey,
-    UpdatesEvent,
-};
-use crate::updates::write::seq_drain::SeqDrainer;
+#[cfg(test)]
+use crate::updates::types::CleanupTaskType;
+use crate::updates::types::{PushNotification, PushType, UpdatePartitionKey, UpdatesEvent};
 use mp_im::updates::event_bus::batch::process_batch;
+use mp_im::updates::event_bus::device_lifecycle::{confirm_qts, DeviceLifecycle};
 use mp_im::updates::event_bus::write_events::{WriteEventApplier, WriteEventStorage};
 use tracing::{instrument::WithSubscriber, Instrument};
 #[cfg(feature = "otel")]
@@ -341,10 +340,15 @@ where
         };
         let observe_claim = |outcome| self.observe_write_claim(outcome);
         let writes = WriteEventApplier::new(storage, self.event_producer.as_ref(), &observe_claim);
+        let lifecycle = DeviceLifecycle::new(
+            self.new_backend.as_ref(),
+            self.cleanup_task_store.as_ref(),
+            self.total_shards,
+        );
         process_batch(
             events,
             self.max_retries,
-            |event| self.handle_event(&writes, event),
+            |event| self.handle_event(&writes, &lifecycle, event),
             |record| self.save_dead_letter(record),
         );
         if let (Some(metrics), Some(backlog)) =
@@ -391,6 +395,7 @@ where
     fn handle_event(
         &self,
         writes: &WriteEventApplier<'_>,
+        lifecycle: &DeviceLifecycle<'_>,
         event: &UpdatesEvent,
     ) -> Result<(), String> {
         match event {
@@ -429,17 +434,30 @@ where
                 app_id,
                 user_id,
                 device_id,
-            } => self.handle_device_online(*app_id, *user_id, *device_id),
+            } => lifecycle.online(
+                *app_id,
+                *user_id,
+                *device_id,
+                self.metrics.as_ref().map(|metrics| {
+                    move |replayed, queue_size| {
+                        metrics.record_updates_l1_replay(replayed as u64);
+                        if let Some(size) = queue_size {
+                            metrics.set_updates_l1_queue_size(size);
+                        }
+                    }
+                }),
+                |notification| self.handle_push_notification(notification),
+            ),
             UpdatesEvent::DeviceOffline {
                 app_id,
                 user_id,
                 device_id,
-            } => self.handle_device_offline(*app_id, *user_id, *device_id),
+            } => lifecycle.offline(*app_id, *user_id, *device_id),
             UpdatesEvent::DeviceLogout {
                 app_id,
                 user_id,
                 device_id,
-            } => self.handle_device_logout(*app_id, *user_id, *device_id),
+            } => lifecycle.logout(*app_id, *user_id, *device_id),
             UpdatesEvent::AdminDisconnectUserConnections {
                 app_id,
                 user_id,
@@ -1004,6 +1022,7 @@ where
         tokio::spawn(dispatch.in_current_span().with_current_subscriber());
     }
 
+    /// Ensures cleanup for the durable device acknowledgment using the host's repositories.
     fn handle_qts_confirmed(
         &self,
         app_id: i64,
@@ -1014,200 +1033,20 @@ where
         if confirmed_qts < 0 {
             return Err("CONFIRMED_QTS_INVALID".to_string());
         }
-        let partition = UpdatePartitionKey::Device {
-            app_id,
-            user_id,
-            device_id,
-        };
-        let previous_confirmed = self.qts_counter.get_confirmed_qts(partition).unwrap_or(0);
-        let _ = self
-            .qts_counter
-            .update_confirmed_qts(partition, confirmed_qts);
-        let current_confirmed = self.qts_counter.get_confirmed_qts(partition).unwrap_or(0);
-
-        if current_confirmed > previous_confirmed {
-            self.cleanup_task_store
-                .save_task(CleanupTask {
-                    id: build_qts_confirmed_cleanup_task_id(
-                        app_id,
-                        user_id,
-                        device_id,
-                        current_confirmed,
-                    ),
-                    partition,
-                    task_type: CleanupTaskType::QtsConfirmedCleanup,
-                    status: TaskStatus::Pending,
-                    shard_id: partition.shard_id(self.total_shards) as i32,
-                    parameters: format!(r#"{{"confirmed_qts":{}}}"#, current_confirmed),
-                    retry_count: 0,
-                    created_at: 0,
-                    scheduled_at: 0,
-                    started_at: None,
-                    completed_at: None,
-                    error_message: None,
-                })
-                .map_err(|e| e.to_string())?;
-        }
-        Ok(())
-    }
-
-    /// 处理设备上线事件：恢复 L1 队列并补投未确认的设备级更新。
-    fn handle_device_online(
-        &self,
-        app_id: i64,
-        user_id: i64,
-        device_id: i64,
-    ) -> Result<(), String> {
-        let partition = UpdatePartitionKey::Device {
-            app_id,
-            user_id,
-            device_id,
-        };
-        if let Some(backend) = &self.new_backend {
-            let drainer = SeqDrainer::new(Arc::clone(&backend.seq_queue_store));
-            drainer
-                .on_device_online(partition)
-                .map_err(|e| e.to_string())?;
-            let last_seq = backend
-                .device_push_progress
-                .get_last_pushed_seq(partition)
-                .map_err(|e| e.to_string())?;
-            let pending = drainer
-                .drain_pending(partition, last_seq)
-                .map_err(|e| e.to_string())?;
-            if let Some(metrics) = &self.metrics {
-                metrics.record_updates_l1_replay(pending.len() as u64);
-                if let Ok(size) = backend.seq_queue_store.count(partition) {
-                    metrics.set_updates_l1_queue_size(size);
-                }
-            }
-            log::debug!(
-                "device_online: app_id={}, user_id={}, device_id={}, recovered_last_seq={}, replay_pending={}",
+        confirm_qts(
+            self.qts_counter.as_ref(),
+            UpdatePartitionKey::Device {
                 app_id,
                 user_id,
                 device_id,
-                last_seq,
-                pending.len(),
-            );
-            for message in pending {
-                let seq = message.delivery_seq.unwrap_or(message.seq);
-                let notification = PushNotification {
-                    app_id,
-                    user_id,
-                    device_ids: vec![device_id],
-                    push_type: PushType::DeviceSeqUpdate,
-                    update_message: Some(message),
-                    seq: Some(seq),
-                };
-                self.handle_push_notification(&notification)?;
-            }
-        } else {
-            log::debug!(
-                "device_online(legacy): app_id={}, user_id={}, device_id={}",
-                app_id,
-                user_id,
-                device_id,
-            );
-        }
-        Ok(())
-    }
-
-    /// 处理设备离线事件：为 L1 队列设置 TTL，保留最后推送进度。
-    fn handle_device_offline(
-        &self,
-        app_id: i64,
-        user_id: i64,
-        device_id: i64,
-    ) -> Result<(), String> {
-        let partition = UpdatePartitionKey::Device {
-            app_id,
-            user_id,
-            device_id,
-        };
-        if let Some(backend) = &self.new_backend {
-            SeqDrainer::new(Arc::clone(&backend.seq_queue_store))
-                .on_device_offline(partition)
-                .map_err(|e| e.to_string())?;
-            let last_seq = backend
-                .device_push_progress
-                .get_last_pushed_seq(partition)
-                .map_err(|e| e.to_string())?;
-            log::debug!(
-                "device_offline: app_id={}, user_id={}, device_id={}, persisted_last_seq={}",
-                app_id,
-                user_id,
-                device_id,
-                last_seq,
-            );
-        } else {
-            log::debug!(
-                "device_offline(legacy): app_id={}, user_id={}, device_id={}",
-                app_id,
-                user_id,
-                device_id,
-            );
-        }
-        Ok(())
-    }
-
-    /// 处理设备登出事件：清理 L1 队列/推送进度并创建 QtsDeviceLogout 清理任务。
-    fn handle_device_logout(
-        &self,
-        app_id: i64,
-        user_id: i64,
-        device_id: i64,
-    ) -> Result<(), String> {
-        let partition = UpdatePartitionKey::Device {
-            app_id,
-            user_id,
-            device_id,
-        };
-        let task_id = build_device_logout_cleanup_task_id(app_id, user_id, device_id);
-        let now = current_unix_timestamp_seconds();
-        if let Some(backend) = &self.new_backend {
-            let deleted = SeqDrainer::new(Arc::clone(&backend.seq_queue_store))
-                .flush(partition)
-                .map_err(|e| e.to_string())?;
-            backend
-                .device_push_progress
-                .delete_progress(partition)
-                .map_err(|e| e.to_string())?;
-            log::info!(
-                "device_logout: cleared L1 queue for app_id={}, user_id={}, device_id={}, deleted={}",
-                app_id,
-                user_id,
-                device_id,
-                deleted,
-            );
-        }
-
-        self.cleanup_task_store
-            .save_task(CleanupTask {
-                id: task_id,
-                partition,
-                task_type: CleanupTaskType::QtsDeviceLogout,
-                status: TaskStatus::Pending,
-                shard_id: partition.shard_id(self.total_shards) as i32,
-                parameters: format!(
-                    r#"{{"app_id":{},"user_id":{},"device_id":{}}}"#,
-                    app_id, user_id, device_id
-                ),
-                retry_count: 0,
-                created_at: now,
-                scheduled_at: now,
-                started_at: None,
-                completed_at: None,
-                error_message: None,
-            })
-            .map_err(|e| e.to_string())?;
-
-        log::info!(
-            "device_logout: enqueued QtsDeviceLogout cleanup task for app_id={}, user_id={}, device_id={}",
-            app_id,
-            user_id,
-            device_id,
-        );
-        Ok(())
+            },
+            confirmed_qts,
+            self.total_shards,
+            0,
+            |task| self.cleanup_task_store.save_task(task),
+        )
+        .map(|_| ())
+        .map_err(|error| error.to_string())
     }
 
     fn handle_admin_disconnect_user_connections(
@@ -1393,26 +1232,6 @@ fn is_delete_message_write_event(event: &UpdatesEvent) -> bool {
         Some(uk_update::Kind::UpdateDeleteMessages(_))
             | Some(uk_update::Kind::UpdateDeleteChannelMessages(_))
     )
-}
-
-fn build_qts_confirmed_cleanup_task_id(
-    app_id: i64,
-    user_id: i64,
-    device_id: i64,
-    confirmed_qts: i64,
-) -> String {
-    format!("qts-confirmed:{app_id}:{user_id}:{device_id}:{confirmed_qts}")
-}
-
-fn build_device_logout_cleanup_task_id(app_id: i64, user_id: i64, device_id: i64) -> String {
-    format!("device-logout:{app_id}:{user_id}:{device_id}")
-}
-
-fn current_unix_timestamp_seconds() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs() as i64
 }
 
 fn default_dead_letter_store() -> Arc<dyn DeadLetterStore> {

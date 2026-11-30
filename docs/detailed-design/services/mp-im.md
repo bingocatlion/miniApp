@@ -184,6 +184,16 @@ let writes = WriteEventApplier::new(WriteEventStorage::Repository(&bundle), Some
 writes.write_pts(&message)?;
 ```
 
+`mp-im::updates::event_bus::device_lifecycle::DeviceLifecycle` 负责设备队列的上线恢复、离线 TTL 和登出清理。宿主为 `online` 提供通知投递与可选的队列观测回调。`confirm_qts` 由 RPC 与事件消费者共用，依据已确认和已删除水位为设备安排幂等清理任务。
+
+```rust
+use mp_im::updates::event_bus::device_lifecycle::confirm_qts;
+
+let confirmed = confirm_qts(qts_counter, device_partition, qts, total_shards, now, |task| {
+    cleanup_store.save_task(task)
+})?;
+```
+
 PostgreSQL 写入在事件所属租户内提交。自动重放需要账号可在事务内切换为 `ab_im_worker`，使用 `WITH INHERIT FALSE, SET TRUE` 授权。普通列表、取出和清理按连接原有的 RLS 权限执行。运行时账号无需 schema `CREATE` 权限。 [数据库角色配置](../ops/deployment.md#独立-im-网关)
 
 自动重放调用 `list_replay_due` 获取到期记录，在 `claim_replay` 成功后执行，并以 `finish_replay` 条件提交结果。自定义仓储需实现条件领取和写回。120 秒后其他 worker 可接管中断的领取；已被接管的旧领取再写回时返回未更新。

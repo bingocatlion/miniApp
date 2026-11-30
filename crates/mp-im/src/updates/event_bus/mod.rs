@@ -6,6 +6,7 @@ pub mod batch;
 pub mod dead_letter_postgres;
 pub mod dead_letter_replay_worker;
 pub mod dead_letter_store;
+pub mod device_lifecycle;
 pub mod write_events;
 
 pub use basu::{BasuEventBus, InMemoryBasuEventBus};

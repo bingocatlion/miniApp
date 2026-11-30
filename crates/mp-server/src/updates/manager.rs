@@ -60,6 +60,7 @@ use crate::updates::write::{
     build_write_channel_event, build_write_pts_event, build_write_qts_event,
     delivery_class_for_update, pts_count_for_update, qts_count_for_update, UpdateDeliveryClass,
 };
+use mp_im::updates::event_bus::device_lifecycle::confirm_qts;
 
 /// L1 设备定向投递写入结果。
 /// Key of the transitional L1 ACK map (transport msg_id -> delivery_seq).
@@ -1795,7 +1796,7 @@ impl UpdatesManager {
     /// 语义：
     /// 1. `confirmed_qts` 必须为非负；
     /// 2. confirmed_qts 只增不减；
-    /// 3. 当确认位置前进时，生成 `QtsConfirmedCleanup` 任务。
+    /// 3. 确保尚未清理的确认位置拥有 `QtsConfirmedCleanup` 任务。
     pub fn confirm_qts_for_app_device(
         &self,
         app_id: i64,
@@ -1816,17 +1817,18 @@ impl UpdatesManager {
             device_id,
         };
 
-        let previous_confirmed = self
-            .qts_confirmed_tracker
-            .get_confirmed_qts(partition)
-            .unwrap_or(0);
-        let _ = self
-            .qts_confirmed_tracker
-            .update_confirmed_qts(partition, confirmed_qts);
-        let current_confirmed = self
-            .qts_confirmed_tracker
-            .get_confirmed_qts(partition)
-            .unwrap_or(0);
+        let current_confirmed = confirm_qts(
+            self.qts_confirmed_tracker.as_ref(),
+            partition,
+            confirmed_qts,
+            self.config.cluster_total_shards,
+            current_unix_timestamp_seconds(),
+            |task| self.cleanup_task_store.save_task(task),
+        )
+        .map_err(|error| {
+            log::warn!("QTS confirmation storage failed: {error}");
+            ProtocolError::InternalError("QTS_CONFIRMATION_STORAGE_UNAVAILABLE".into())
+        })?;
 
         self.publish_event_best_effort(UpdatesEvent::QtsConfirmed {
             app_id,
@@ -1835,27 +1837,6 @@ impl UpdatesManager {
             confirmed_qts: current_confirmed,
         });
 
-        if current_confirmed > previous_confirmed {
-            let _ = self.cleanup_task_store.save_task(CleanupTask {
-                id: build_qts_confirmed_cleanup_task_id(
-                    app_id,
-                    user_id,
-                    device_id,
-                    current_confirmed,
-                ),
-                partition,
-                task_type: CleanupTaskType::QtsConfirmedCleanup,
-                status: TaskStatus::Pending,
-                shard_id: partition.shard_id(self.config.cluster_total_shards) as i32,
-                parameters: format!("{{\"confirmed_qts\":{}}}", current_confirmed),
-                retry_count: 0,
-                created_at: current_unix_timestamp_seconds(),
-                scheduled_at: 0,
-                started_at: None,
-                completed_at: None,
-                error_message: None,
-            });
-        }
         self.refresh_cleanup_pending_queue_metric();
 
         Ok(())
@@ -2828,15 +2809,6 @@ fn normalize_device_id(device_id: i64) -> i64 {
 
 fn normalize_scope_ids(app_id: i64, device_id: i64) -> (i64, i64) {
     (normalize_app_id(app_id), normalize_device_id(device_id))
-}
-
-fn build_qts_confirmed_cleanup_task_id(
-    app_id: i64,
-    user_id: i64,
-    device_id: i64,
-    confirmed_qts: i64,
-) -> String {
-    format!("qts-confirmed:{app_id}:{user_id}:{device_id}:{confirmed_qts}")
 }
 
 fn build_difference_too_long_cleanup_task_id(partition: UpdatePartitionKey) -> String {

@@ -1795,3 +1795,10 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 缺少生产者的设备 SEQ 事件在领取前返回错误，原事件可在补齐配置后重试。独立 `server` 库 634 项通过，覆盖分区、重复写入和缺失依赖恢复。
 - 兼容事件总线 73 项通过，含死信原事件重投。PostgreSQL 17.12、Redis、NATS JetStream 和设备生命周期的 4 个合同目标共 31 项通过，零失败、忽略、过滤或跳过。生产依赖树保持单向。
 - F5 为 48/59。任务 1.1 的投递和宿主集成继续拆分。 [设备 SEQ 回归](../bugfix/BugFix-20261130-im-device-seq-missing-producer.md)
+
+### 2026-11-30 · 设备队列生命周期和 QTS 清理拆分
+
+- `mp-im` 管理设备队列上线补投、离线 TTL 和登出清理。兼容消费者提供通知投递、指标与原有仓储。RPC 与事件消费共用 QTS 确认和任务生成。
+- 注入计数器提交后任务入队失败，确认重试可补建任务；同水位已完成清理后重复确认不再创建任务。独立库 635 项全绿。
+- 平台事件总线、Updates 管理器和 `messages.receivedQueue`／`messages.msgsAck` 共 82 项通过。PostgreSQL 17.12、Redis、JetStream 与设备生命周期集成合同共 31 项通过。
+- F5 为 48/59。平台推送和连接适配继续拆分。 [QTS 回归](../bugfix/BugFix-20261130-im-qts-cleanup-retry.md)
