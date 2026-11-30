@@ -1802,3 +1802,10 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 注入计数器提交后任务入队失败，确认重试可补建任务；同水位已完成清理后重复确认不再创建任务。独立库 635 项全绿。
 - 平台事件总线、Updates 管理器和 `messages.receivedQueue`／`messages.msgsAck` 共 82 项通过。PostgreSQL 17.12、Redis、JetStream 与设备生命周期集成合同共 31 项通过。
 - F5 为 48/59。平台推送和连接适配继续拆分。 [QTS 回归](../bugfix/BugFix-20261130-im-qts-cleanup-retry.md)
+
+### 2026-11-30 · 协议推送桥和设备目标校验
+
+- `mp-im` 持有兼容协议推送桥、协议包和回执写入回调。平台注入 `ServerStorage`、宿主解析、在线状态范围和 ACK 映射。
+- 设备 SEQ 的明确目标在 WebSocket、Redis 入队和外推前校验。广播占位值或队列目标冲突时拒绝。普通通知沿用原广播规则。
+- 独立库在 `external-push` 下通过 705 项。平台推送桥、事件总线和 ACK 通过 91 项。协议投递、真实 Redis 和 JetStream 合同通过 30 项。
+- F5 为 48/59。宿主的协议服务装配和 Redis 生命周期继续拆分。 [设备范围回归](../bugfix/BugFix-20261130-im-device-seq-push-target.md)

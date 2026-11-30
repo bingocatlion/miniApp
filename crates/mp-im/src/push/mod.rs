@@ -6,6 +6,7 @@ pub mod apns;
 pub mod cluster;
 #[cfg(all(feature = "external-push", feature = "postgres"))]
 pub mod credential_source;
+pub mod delivery_bridge;
 pub mod device_presence;
 pub mod endpoint;
 pub mod endpoint_contract;

@@ -1,352 +1,88 @@
-//! im-protocol MessageServer 推送投递桥接实现。
-//!
-//! 将 updates 模块的 `PushNotification` 事件转换为标准 `UkUpdates`，
-//! 通过 im-protocol MessageServer 直接投递到目标用户在线设备。
+//! Platform adapters for the shared protocol push bridge.
 
 use std::collections::HashSet;
-use std::future::Future;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use im_protocol::protocol::{uk_updates, UkUpdate, UkUpdates, UpdateShortCtor, UpdatesCtor};
-use mp_im::push::device_presence::local_online_update_devices;
+use im_protocol::server::MessageServer;
+use mp_im::push::delivery_bridge::{ProtocolPushBridge, PushPresenceCoverage};
 #[cfg(feature = "redis-cache")]
 use mp_im::push::device_presence::LocalDevicePresence;
+use tokio::sync::RwLock;
 
 use crate::messaging::protocol_storage::SharedServerStorage;
-use crate::observability::tracing::{
-    normalize_im_status, normalize_push_type, WEBSOCKET_DELIVER_SPAN,
-};
 use crate::updates::manager::{normalize_app_id, UpdatesManager};
 use crate::updates::traits::push_delivery::PushDeliveryBridge;
-use crate::updates::types::{PushNotification, PushType, UpdateMessage};
+use crate::updates::types::PushNotification;
 
 #[cfg(feature = "redis-cache")]
 pub(super) mod redis_cluster;
 
-/// 基于 MessageServer 的推送投递实现。
-///
-/// 语义：
-/// - `device_ids` 为空/包含 `0`：广播到目标用户在该应用的全部在线设备。
-/// - `device_ids` 非空且不含 `0`：仅投递到在该应用绑定的指定在线设备。
-pub struct ConnectionManagerPushBridge {
-    message_server:
-        Arc<tokio::sync::RwLock<im_protocol::server::MessageServer<SharedServerStorage>>>,
-    updates_manager: Option<Arc<UpdatesManager>>,
-    local_presence_complete: bool,
-    nats_presence_required: bool,
-}
+/// Applies platform receipt storage and presence configuration to the shared bridge.
+pub struct ConnectionManagerPushBridge(ProtocolPushBridge<SharedServerStorage>);
 
 impl ConnectionManagerPushBridge {
-    /// Constructs a standalone delivery bridge for a single protocol server.
-    pub fn new(
-        message_server: Arc<
-            tokio::sync::RwLock<im_protocol::server::MessageServer<SharedServerStorage>>,
-        >,
-    ) -> Self {
-        Self {
+    /// Constructs a bridge for a single protocol server.
+    pub fn new(message_server: Arc<RwLock<MessageServer<SharedServerStorage>>>) -> Self {
+        Self(ProtocolPushBridge::new(
             message_server,
-            updates_manager: None,
-            local_presence_complete: true,
-            nats_presence_required: false,
-        }
+            normalize_app_id,
+            PushPresenceCoverage::Local,
+            None,
+        ))
     }
 
-    /// Adds durable SEQ receipts and honors the configured event-bus delivery scope.
+    /// Adds durable SEQ receipts and honors the configured event-bus presence scope.
     pub fn new_with_updates_manager(
-        message_server: Arc<
-            tokio::sync::RwLock<im_protocol::server::MessageServer<SharedServerStorage>>,
-        >,
+        message_server: Arc<RwLock<MessageServer<SharedServerStorage>>>,
         updates_manager: Arc<UpdatesManager>,
     ) -> Self {
-        let config = updates_manager.config();
-        let local_presence_complete =
-            config.cluster_total_shards == 1 && updates_manager.basu_event_bus().is_some();
-        let nats_presence_required = updates_manager.uses_nats_event_bus();
-        Self {
+        let presence = if updates_manager.config().cluster_total_shards == 1
+            && updates_manager.basu_event_bus().is_some()
+        {
+            PushPresenceCoverage::Local
+        } else if updates_manager.uses_nats_event_bus() {
+            PushPresenceCoverage::ClusterRequired
+        } else {
+            PushPresenceCoverage::Partial
+        };
+        let register = move |app_id, user_id, device_id, msg_id, delivery_seq| {
+            updates_manager
+                .register_delivery_msg_id(app_id, user_id, device_id, msg_id, delivery_seq)
+                .map(|_| ())
+        };
+        Self(ProtocolPushBridge::new(
             message_server,
-            updates_manager: Some(updates_manager),
-            local_presence_complete,
-            nats_presence_required,
-        }
-    }
-
-    /// Returns the devices accepting updates on this node for one application and account.
-    async fn local_online_update_devices(&self, app_id: i64, user_id: i64) -> HashSet<i64> {
-        let devices =
-            local_online_update_devices(&self.message_server, normalize_app_id(app_id), user_id)
-                .await;
-        tracing::debug!(
-            app_id,
-            online_devices = devices.len(),
-            "checked IM device presence"
-        );
-        devices
+            normalize_app_id,
+            presence,
+            Some(Arc::new(register)),
+        ))
     }
 }
 
 #[cfg(feature = "redis-cache")]
 #[async_trait]
 impl LocalDevicePresence for ConnectionManagerPushBridge {
-    /// Preserves the host's normal connection and legacy app normalization rules.
+    /// Reads only this platform node when the cluster relay requests a presence reply.
     async fn devices(&self, app_id: i64, user_id: i64) -> Result<HashSet<i64>, &'static str> {
-        Ok(self.local_online_update_devices(app_id, user_id).await)
+        self.0.devices(app_id, user_id).await
     }
 }
 
 #[async_trait]
 impl PushDeliveryBridge for ConnectionManagerPushBridge {
-    /// Uses local presence for single-node delivery.
+    /// Resolves presence only when the selected runtime covers the delivery scope.
     async fn online_update_devices(
         &self,
         app_id: i64,
         user_id: i64,
     ) -> Result<Option<HashSet<i64>>, &'static str> {
-        if self.local_presence_complete {
-            Ok(Some(
-                self.local_online_update_devices(app_id, user_id).await,
-            ))
-        } else if self.nats_presence_required {
-            Err("NATS push requires shared device presence")
-        } else {
-            Ok(None)
-        }
+        self.0.online_update_devices(app_id, user_id).await
     }
 
-    /// Delivers updates to the connections matching the requested app, user and devices.
+    /// Sends the notification using the shared application and device routing policy.
     fn deliver_push(&self, notification: &PushNotification) -> Result<(), String> {
-        let deliver_span = tracing::info_span!(
-            WEBSOCKET_DELIVER_SPAN,
-            delivery.stage = "websocket",
-            push.type = %normalize_push_type(notification.push_type),
-            delivery.target = if notification.device_ids.is_empty()
-                || notification.device_ids.iter().any(|device_id| *device_id <= 0)
-            {
-                "all_devices"
-            } else {
-                "target_devices"
-            },
-            status = tracing::field::Empty,
-            error.type = tracing::field::Empty
-        );
-        let _deliver_guard = deliver_span.enter();
-        let updates = build_push_updates(notification);
-        let message_server = Arc::clone(&self.message_server);
-        let updates_manager = self.updates_manager.clone();
-        let notification = notification.clone();
-        let update_kind = notification
-            .update_message
-            .as_ref()
-            .map(UpdateMessage::kind_for_delivery_log)
-            .unwrap_or_else(|| "None".to_string());
-
-        let result = run_async_bridge(move || async move {
-            let server = message_server.read().await;
-            let app_id = normalize_app_id(notification.app_id);
-            let target_all_devices = notification.device_ids.is_empty()
-                || notification
-                    .device_ids
-                    .iter()
-                    .any(|device_id| *device_id <= 0);
-            let device_target = if target_all_devices {
-                "all_devices"
-            } else {
-                "target_devices"
-            };
-            let requested_devices = notification
-                .device_ids
-                .iter()
-                .copied()
-                .filter(|device_id| *device_id > 0)
-                .count();
-            log::info!(
-                "push_bridge deliver_push start: app_scope={}, device_target={}, requested_devices={}, push_type={:?}, update_kind={}",
-                if notification.app_id > 0 { "tenant" } else { "default" },
-                device_target,
-                requested_devices,
-                notification.push_type,
-                update_kind,
-            );
-
-            if target_all_devices {
-                let delivered = server
-                    .broadcast_update_to_user_for_app_with_msg_ids(
-                        notification.user_id,
-                        app_id,
-                        updates,
-                    )
-                    .await
-                    .map_err(|error| format!("BROADCAST_FAILED: {error}"))?;
-                log::info!(
-                    "push_bridge broadcast_update_to_user result: app_scope={}, device_target=all_devices, delivered={}, push_type={:?}",
-                    if notification.app_id > 0 { "tenant" } else { "default" },
-                    delivered,
-                    notification.push_type,
-                );
-                if delivered == 0 {
-                    return Err("USER_NOT_CONNECTED: target_offline".to_string());
-                }
-                return Ok(());
-            }
-
-            let mut delivered = 0usize;
-            for device_id in notification.device_ids.iter().copied().filter(|id| *id > 0) {
-                if let Ok(msg_id) = server
-                    .send_update_to_device_for_app_with_msg_id(
-                        notification.user_id,
-                        app_id,
-                        device_id,
-                        updates.clone(),
-                    )
-                    .await
-                {
-                    if notification.push_type == PushType::DeviceSeqUpdate {
-                        if let (Some(updates_manager), Some(delivery_seq)) =
-                            (updates_manager.as_ref(), notification.seq)
-                        {
-                            updates_manager
-                                .register_delivery_msg_id(
-                                    app_id,
-                                    notification.user_id,
-                                    device_id,
-                                    msg_id,
-                                    delivery_seq,
-                                )
-                                .map_err(|_error| {
-                                    format!(
-                                        "DELIVERY_MSG_ID_REGISTER_FAILED: app_scope={} error_type=storage_error",
-                                        if notification.app_id > 0 { "tenant" } else { "default" }
-                                    )
-                                })?;
-                        }
-                    }
-                    delivered += 1;
-                }
-            }
-            log::info!(
-                "push_bridge send_update_to_device result: app_scope={}, device_target=target_devices, requested_devices={}, delivered={}, push_type={:?}",
-                if notification.app_id > 0 { "tenant" } else { "default" },
-                requested_devices,
-                delivered,
-                notification.push_type,
-            );
-
-            if delivered == 0 {
-                Err("DEVICE_NOT_CONNECTED: target_offline".to_string())
-            } else {
-                Ok(())
-            }
-        });
-        match &result {
-            Ok(_) => {
-                deliver_span.record(
-                    "status",
-                    tracing::field::display(normalize_im_status("delivered")),
-                );
-                deliver_span.record("error.type", tracing::field::display("none"));
-            }
-            Err(reason) => {
-                deliver_span.record(
-                    "status",
-                    tracing::field::display(normalize_im_status("offline")),
-                );
-                let error_type = if reason.starts_with("USER_NOT_CONNECTED:") {
-                    "user_not_connected"
-                } else if reason.starts_with("DEVICE_NOT_CONNECTED:") {
-                    "device_not_connected"
-                } else {
-                    "delivery_error"
-                };
-                deliver_span.record("error.type", tracing::field::display(error_type));
-            }
-        }
-        result
-    }
-}
-
-fn build_push_updates(notification: &PushNotification) -> UkUpdates {
-    if let Some(update_message) = notification.update_message.as_ref() {
-        return update_message_to_uk_updates(update_message);
-    }
-
-    let update = UkUpdate { kind: None };
-    let now = chrono::Utc::now().timestamp() as i32;
-    UkUpdates {
-        kind: Some(uk_updates::Kind::UpdateShort(UpdateShortCtor {
-            update: Some(update),
-            date: now,
-        })),
-    }
-}
-
-fn update_message_to_uk_updates(message: &UpdateMessage) -> UkUpdates {
-    if message.update.kind.is_some() {
-        let seq = if message.delivery_seq.is_some() {
-            0
-        } else {
-            notification_seq_or_zero(message.seq)
-        };
-        let now = chrono::Utc::now().timestamp() as i32;
-        return UkUpdates {
-            kind: Some(uk_updates::Kind::Updates(UpdatesCtor {
-                updates: vec![message.update.clone()],
-                users: Vec::new(),
-                chats: Vec::new(),
-                date: now,
-                seq,
-            })),
-        };
-    }
-
-    let seq = if message.delivery_seq.is_some() {
-        0
-    } else {
-        notification_seq_or_zero(message.seq)
-    };
-    UkUpdates {
-        kind: Some(uk_updates::Kind::Updates(UpdatesCtor {
-            updates: Vec::new(),
-            users: Vec::new(),
-            chats: Vec::new(),
-            date: chrono::Utc::now().timestamp() as i32,
-            seq,
-        })),
-    }
-}
-
-fn notification_seq_or_zero(seq: i64) -> i32 {
-    if seq <= 0 {
-        0
-    } else if seq > i32::MAX as i64 {
-        i32::MAX
-    } else {
-        seq as i32
-    }
-}
-
-/// Creates the delivery future on the thread that polls it, keeping the handoff small.
-fn run_async_bridge<MakeFuture, F, T>(make_future: MakeFuture) -> Result<T, String>
-where
-    MakeFuture: FnOnce() -> F + Send,
-    F: Future<Output = Result<T, String>>,
-    T: Send,
-{
-    let run = || {
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .map_err(|error| format!("DELIVERY_RUNTIME_UNAVAILABLE: {error}"))?;
-        runtime.block_on(make_future())
-    };
-
-    if tokio::runtime::Handle::try_current().is_ok() {
-        let joined = std::thread::scope(|scope| scope.spawn(run).join());
-        match joined {
-            Ok(result) => result,
-            Err(_) => Err("DELIVERY_RUNTIME_PANIC: bridge thread panicked".to_string()),
-        }
-    } else {
-        run()
+        self.0.deliver_push(notification)
     }
 }
 
@@ -355,13 +91,16 @@ mod tests {
     use super::*;
     use crate::messaging::messages_received_queue_handler::MessagesMsgsAckHandler;
     use crate::messaging::update_state::UpdateStateManager;
+    use crate::observability::tracing::WEBSOCKET_DELIVER_SPAN;
     use crate::updates::manager::UpdatesManager;
     use crate::updates::types::PushType;
+    use crate::updates::types::UpdateMessage;
     use async_trait::async_trait;
     use im_protocol::protocol::{
         message, uk_update, ApiMethodId, MessagesMsgsAckRequest, MessagesMsgsAckResponse,
         UpdateUserTypingCtor,
     };
+    use im_protocol::protocol::{uk_updates, UkUpdate};
     use im_protocol::rpc_context::RpcContext;
     use im_protocol::server::{
         rpc::RpcHandler, DeviceContext, DeviceRecord, InMemoryServerStorage, MessageServer,
@@ -400,100 +139,6 @@ mod tests {
                 .lock()
                 .unwrap()
                 .push(attrs.metadata().name().to_string());
-        }
-    }
-
-    #[test]
-    fn update_message_to_uk_updates_wraps_updates() {
-        let message = UpdateMessage {
-            app_id: 1,
-            channel_id: None,
-            user_id: 42,
-            device_id: 0,
-            pts: 10,
-            qts: 0,
-            seq: 11,
-            event_id: None,
-            update: UkUpdate {
-                kind: Some(uk_update::Kind::UpdateUserTyping(UpdateUserTypingCtor {
-                    user_id: 7,
-                    top_msg_id: Some(88),
-                    action: None,
-                })),
-            },
-
-            pts_count: 1,
-            qts_count: 1,
-            target_device_id: None,
-            account_seq: None,
-            delivery_seq: None,
-        };
-        let updates = update_message_to_uk_updates(&message);
-        match updates.kind {
-            Some(uk_updates::Kind::Updates(inner)) => {
-                assert_eq!(inner.updates.len(), 1);
-                assert_eq!(inner.seq, 11);
-                assert!(inner.date > 0);
-            }
-            other => panic!("unexpected updates kind: {:?}", other),
-        }
-    }
-
-    #[test]
-    fn update_message_to_uk_updates_does_not_expose_l1_delivery_seq() {
-        let message = UpdateMessage {
-            app_id: 1,
-            channel_id: None,
-            user_id: 42,
-            device_id: 1001,
-            pts: 0,
-            qts: 0,
-            seq: 77,
-            event_id: None,
-            update: UkUpdate {
-                kind: Some(uk_update::Kind::UpdateUserTyping(UpdateUserTypingCtor {
-                    user_id: 42,
-                    top_msg_id: Some(88),
-                    action: None,
-                })),
-            },
-            pts_count: 0,
-            qts_count: 0,
-            target_device_id: Some(1001),
-            account_seq: None,
-            delivery_seq: Some(77),
-        };
-
-        let updates = update_message_to_uk_updates(&message);
-        match updates.kind {
-            Some(uk_updates::Kind::Updates(inner)) => {
-                assert_eq!(inner.updates.len(), 1);
-                assert_eq!(
-                    inner.seq, 0,
-                    "L1 delivery_seq must not be exposed as protocol Updates.seq"
-                );
-            }
-            other => panic!("unexpected updates kind: {:?}", other),
-        }
-    }
-
-    #[test]
-    fn build_push_updates_falls_back_to_update_short_none() {
-        let notification = PushNotification {
-            app_id: 1,
-            user_id: 42,
-            device_ids: vec![0],
-            push_type: PushType::Realtime,
-            update_message: None,
-            seq: None,
-        };
-        let updates = build_push_updates(&notification);
-        match updates.kind {
-            Some(uk_updates::Kind::UpdateShort(inner)) => {
-                assert!(inner.date > 0);
-                assert!(inner.update.is_some());
-            }
-            other => panic!("unexpected updates kind: {:?}", other),
         }
     }
 
@@ -774,6 +419,49 @@ mod tests {
             .deliver_push(&notification(42, vec![1001]))
             .expect("targeted delivery should reach online device");
 
+        assert_eq!(target_sent.load(Ordering::Relaxed), 1);
+        assert_eq!(other_sent.load(Ordering::Relaxed), 0);
+    }
+
+    /// An invalid queued device delivery never reaches any online socket.
+    #[test]
+    fn device_seq_push_rejects_broadcast_and_conflicting_devices() {
+        let (server, storage) = test_message_server();
+        let target_sent = Arc::new(AtomicUsize::new(0));
+        let other_sent = Arc::new(AtomicUsize::new(0));
+        block_on_test(register_online_device(
+            &server,
+            &storage,
+            42,
+            1001,
+            Arc::clone(&target_sent),
+        ));
+        block_on_test(register_online_device(
+            &server,
+            &storage,
+            42,
+            1002,
+            Arc::clone(&other_sent),
+        ));
+        let bridge = ConnectionManagerPushBridge::new(server);
+        let mut update = notification(42, vec![0]);
+        update.push_type = PushType::DeviceSeqUpdate;
+        update.update_message.as_mut().unwrap().target_device_id = Some(1001);
+
+        assert_eq!(
+            bridge.deliver_push(&update).unwrap_err(),
+            "DEVICE_SEQ_TARGET_REQUIRED"
+        );
+        update.device_ids = vec![1001, 1002];
+        assert_eq!(
+            bridge.deliver_push(&update).unwrap_err(),
+            "DEVICE_SEQ_TARGET_MISMATCH"
+        );
+        assert_eq!(target_sent.load(Ordering::Relaxed), 0);
+        assert_eq!(other_sent.load(Ordering::Relaxed), 0);
+
+        update.device_ids = vec![1001];
+        bridge.deliver_push(&update).unwrap();
         assert_eq!(target_sent.load(Ordering::Relaxed), 1);
         assert_eq!(other_sent.load(Ordering::Relaxed), 0);
     }

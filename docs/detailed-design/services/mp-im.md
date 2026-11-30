@@ -194,6 +194,16 @@ let confirmed = confirm_qts(qts_counter, device_partition, qts, total_shards, no
 })?;
 ```
 
+`mp-im::push::delivery_bridge::ProtocolPushBridge` 接受任意 `ServerStorage` 的协议服务。调用方提供默认应用解析、设备在线状态覆盖范围和可选的设备 SEQ 回执存储。设备 SEQ 发送前校验明确设备及队列目标。Redis 入队和外推使用同一校验。
+
+```rust
+use mp_im::push::delivery_bridge::{ProtocolPushBridge, PushPresenceCoverage};
+use mp_im::updates::traits::push_delivery::PushDeliveryBridge;
+
+let bridge = ProtocolPushBridge::new(message_server, normalize_app, PushPresenceCoverage::Local, receipt_store);
+bridge.deliver_push(&notification)?;
+```
+
 PostgreSQL 写入在事件所属租户内提交。自动重放需要账号可在事务内切换为 `ab_im_worker`，使用 `WITH INHERIT FALSE, SET TRUE` 授权。普通列表、取出和清理按连接原有的 RLS 权限执行。运行时账号无需 schema `CREATE` 权限。 [数据库角色配置](../ops/deployment.md#独立-im-网关)
 
 自动重放调用 `list_replay_due` 获取到期记录，在 `claim_replay` 成功后执行，并以 `finish_replay` 条件提交结果。自定义仓储需实现条件领取和写回。120 秒后其他 worker 可接管中断的领取；已被接管的旧领取再写回时返回未更新。

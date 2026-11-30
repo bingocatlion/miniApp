@@ -50,6 +50,9 @@ pub enum ExternalPushDecision {
 
 /// 根据通知内容判断是否允许外推。
 pub fn evaluate_external_push(notification: &PushNotification) -> ExternalPushDecision {
+    if super::delivery_bridge::push_targets(notification).is_err() {
+        return ExternalPushDecision::Skip("invalid_device_seq_target");
+    }
     if notification.push_type == PushType::Realtime {
         return ExternalPushDecision::Skip("realtime");
     }
@@ -214,6 +217,28 @@ mod tests {
             }),
             seq: None,
         }
+    }
+
+    /// A malformed device-only notification never reaches vendor token selection.
+    #[test]
+    fn evaluate_rejects_device_seq_with_invalid_targets() {
+        let mut notification =
+            build_base_notification(PushType::DeviceSeqUpdate, UkUpdate::default());
+        assert_eq!(
+            evaluate_external_push(&notification),
+            ExternalPushDecision::Skip("invalid_device_seq_target")
+        );
+
+        notification.device_ids = vec![22, 23];
+        notification
+            .update_message
+            .as_mut()
+            .unwrap()
+            .target_device_id = Some(22);
+        assert_eq!(
+            evaluate_external_push(&notification),
+            ExternalPushDecision::Skip("invalid_device_seq_target")
+        );
     }
 
     #[test]

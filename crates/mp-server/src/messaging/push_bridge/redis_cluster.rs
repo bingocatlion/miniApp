@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use mp_im::push::cluster::{publish_peer_payload, ClusterPush, PUSH_CHANNEL as CHANNEL};
+use mp_im::push::delivery_bridge::push_targets;
 use mp_im::push::device_presence::{ClusterDevicePresence, PresenceEvent};
 use mp_infra::cache::{CacheClient, CacheConnection};
 use sha2::{Digest, Sha256};
@@ -96,6 +97,7 @@ impl P2pCallRelay for RedisClusterPushBridge {
 impl PushDeliveryBridge for RedisClusterPushBridge {
     /// Enqueues peer work without delaying local delivery or changing its result.
     fn deliver_push(&self, notification: &PushNotification) -> Result<(), String> {
+        push_targets(notification)?;
         if !matches!(self.routing, PeerPushRouting::Nats(None))
             && self
                 .publish
