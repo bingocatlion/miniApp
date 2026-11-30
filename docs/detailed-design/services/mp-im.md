@@ -1052,6 +1052,8 @@ let request = P2pPeerRegisterRequest {
 
 ### 通话信令与邮箱
 
+嵌入宿主可用 `mp_im::p2p::call::relay::GatewayCallRelay` 将现有 Wire2 `MessageServer` 接入通话 RPC。初始使用本机已认证设备连接。启用 Redis 后，宿主将 `local()` 提供给集群订阅端，并以 `set_cluster(Some(bridge))` 接通跨节点投递。集群停止时，`set_cluster(None)` 让已注册的处理器恢复本机投递。 [独立调用示例](../../../crates/mp-im/tests/p2p_call_relay_contract.rs)
+
 进入离线邮箱的通话信令使用服务端接收时间，60 秒后查询即隐藏该条信令。下发确认的 `acked_at` 与该记录的创建时间一致。
 
 `p2p.callRequest` 先生成所有目标设备的离线邀请，再以一次邮箱批量写入提交。任一目标触发配额失败时，整个邀请批次回滚。回执按请求目标顺序返回。

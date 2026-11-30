@@ -2,7 +2,6 @@
 
 #[cfg(feature = "diesel-backend")]
 pub use mp_im::p2p::call::postgres::DieselP2pCallStateStore;
-pub(crate) use mp_im::p2p::call::P2pCallRelay;
 pub use mp_im::p2p::call::{
     IssuedP2pCallIceServers, MemoryP2pCallStateStore, P2pCallCleanupRunSummary,
     P2pCallCleanupService, P2pCallCleanupStats, P2pCallCleanupWorker, P2pCallCleanupWorkerConfig,

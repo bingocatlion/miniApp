@@ -5,6 +5,7 @@ use std::{
     time::Duration,
 };
 
+use im_protocol::server::{MessageServer, ServerStorage};
 use tokio::{
     sync::broadcast,
     time::{Instant, MissedTickBehavior},
@@ -52,6 +53,28 @@ impl RevocationCursor {
                 .retain(|_, sent| now.duration_since(*sent) < DEDUP_WINDOW);
         }
     }
+}
+
+/// Delivers a peer revocation using connection-level app isolation.
+pub async fn deliver_peer_revocation<S: ServerStorage>(
+    server: &MessageServer<S>,
+    recipients: Vec<i64>,
+    event: &P2pPeerRevocationEvent,
+) -> usize {
+    let mut delivered = 0;
+    for user in recipients {
+        match server
+            .broadcast_update_to_user_for_app(user, event.app_id, event.update_for(user))
+            .await
+        {
+            Ok(count) => delivered += count,
+            Err(_) => tracing::debug!(
+                app_id = event.app_id,
+                "peer revocation recipient could not be reached"
+            ),
+        }
+    }
+    delivered
 }
 
 /// Provides the authorized recipient scope and transport for one gateway.

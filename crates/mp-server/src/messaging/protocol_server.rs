@@ -34,7 +34,7 @@ fn local_app_id_from_config() -> i64 {
     crate::config::get_default_app_id()
 }
 
-/// Optional P2P runtime wiring (handlers, call-state cleanup worker); compiled only with feature `p2p`.
+/// Optional P2P runtime wiring for handlers and call-state cleanup.
 #[cfg(feature = "im")]
 mod p2p_runtime;
 #[cfg(feature = "diesel-backend")]
@@ -133,6 +133,7 @@ use crate::updates::push::{
 #[cfg(feature = "diesel-backend")]
 use crate::updates::push::{credential_source::HostScopedPushProvider, provider::CredentialSource};
 use crate::updates::traits::push_delivery::PushDeliveryBridge;
+use mp_im::p2p::call::relay::GatewayCallRelay;
 #[cfg(feature = "redis-cache")]
 use mp_im::push::redis_cluster;
 
@@ -500,7 +501,7 @@ pub struct ProtocolServer {
     redis_cluster_push: parking_lot::RwLock<Option<redis_cluster::RedisPushConfig>>,
     #[cfg(feature = "redis-cache")]
     redis_push_tasks: parking_lot::Mutex<Option<Arc<redis_cluster::RedisPushTasks>>>,
-    p2p_call_relay: Arc<p2p_runtime::GatewayCallRelay>,
+    p2p_call_relay: Arc<GatewayCallRelay>,
 
     /// Shared protocol storage (used by gateway handlers that require durable key-value state)
     storage: Arc<SharedServerStorage>,
@@ -734,7 +735,7 @@ impl ProtocolServer {
             #[cfg(feature = "diesel-backend")]
             platform_revocation_tasks: parking_lot::Mutex::new(None),
             config,
-            p2p_call_relay: Arc::new(p2p_runtime::GatewayCallRelay::new(message_server.clone())),
+            p2p_call_relay: Arc::new(GatewayCallRelay::new(message_server.clone())),
             message_server,
             socket_cleanup: SocketCleanup::new(socket_cleanup_runtime),
             storage,

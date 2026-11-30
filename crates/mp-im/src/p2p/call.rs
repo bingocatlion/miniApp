@@ -24,6 +24,7 @@ use super::mailbox::{P2pMailboxError, P2pMailboxItem, P2pMailboxService, P2pMail
 pub mod postgres;
 #[cfg(feature = "redis-cache")]
 pub mod redis;
+pub mod relay;
 pub mod socket;
 
 const DEFAULT_CALL_SIGNAL_TTL_SECONDS: i64 = 60;

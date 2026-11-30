@@ -1,4 +1,4 @@
-//! Optional P2P runtime wiring for [`ProtocolServer`] (cargo feature `p2p`, OFF by default).
+//! Optional P2P runtime wiring for [`ProtocolServer`] under the `im` feature.
 //!
 //! User decision 2026-10-27: P2P is kept but disabled by default. With the feature off this module,
 //! the `p2p.*` RPC handlers, the P2P call-state cleanup worker and its metrics are not compiled,
@@ -7,9 +7,9 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+#[cfg(feature = "diesel-backend")]
 use im_protocol::server::{MessageServer, ServerStorage};
 use im_protocol::{ProtocolError, ProtocolResult};
-use mp_im::p2p::call::socket::{deliver_local_call, is_call_device_online};
 use tracing::{debug, info, warn};
 
 use super::ProtocolServer;
@@ -25,7 +25,7 @@ use crate::messaging::{
 use crate::p2p::call::DieselP2pCallStateStore;
 use crate::p2p::call::{
     P2pCallCleanupService, P2pCallCleanupWorker, P2pCallCleanupWorkerConfig,
-    P2pCallIceServerConfig, P2pCallRelay, P2pCallService, P2pCallStateStore,
+    P2pCallIceServerConfig, P2pCallService, P2pCallStateStore,
 };
 #[cfg(feature = "diesel-backend")]
 use crate::p2p::mailbox::DieselP2pMailboxStore;
@@ -40,120 +40,9 @@ use crate::p2p::peer_revocation::{recent_revocations_for_app, P2pPeerRevocationE
 use crate::repository::traits::TenantAppMappingRepository;
 use crate::repository::DatabaseManager;
 #[cfg(feature = "diesel-backend")]
-use mp_im::p2p::peer_revocation::delivery::{run_peer_revocation_delivery, PeerRevocationHost};
-
-/// Routes P2P signaling through the active Wire2 connections of this gateway.
-struct LocalCallRelay<S: ServerStorage>(Arc<tokio::sync::RwLock<MessageServer<S>>>);
-
-#[async_trait::async_trait]
-impl<S: ServerStorage + 'static> P2pCallRelay for LocalCallRelay<S> {
-    /// Checks the exact device using the runtime's authenticated connection registry.
-    async fn is_online(&self, app_id: i64, account_id: i64, device_id: i64) -> bool {
-        let server = self.0.read().await;
-        is_call_device_online(&server, app_id, account_id, device_id)
-    }
-
-    /// Delivers through the shared local call socket path.
-    async fn send(
-        &self,
-        app_id: i64,
-        account_id: i64,
-        device_id: i64,
-        expires_at: i64,
-        update: im_protocol::protocol::uk_update::Kind,
-    ) -> bool {
-        let server = self.0.read().await;
-        deliver_local_call(&server, app_id, account_id, device_id, expires_at, update).await
-    }
-}
-
-/// Keeps handlers linked to the active relay through gateway startup and shutdown.
-pub(super) struct GatewayCallRelay {
-    local: Arc<dyn P2pCallRelay>,
-    #[cfg(feature = "redis-cache")]
-    cluster: parking_lot::RwLock<Option<Arc<dyn P2pCallRelay>>>,
-}
-
-impl GatewayCallRelay {
-    /// Builds the local relay before RPC registration or cluster startup.
-    pub(super) fn new(
-        server: Arc<
-            tokio::sync::RwLock<
-                MessageServer<crate::messaging::protocol_storage::SharedServerStorage>,
-            >,
-        >,
-    ) -> Self {
-        Self {
-            local: Arc::new(LocalCallRelay(server)),
-            #[cfg(feature = "redis-cache")]
-            cluster: parking_lot::RwLock::new(None),
-        }
-    }
-
-    /// Provides the local-only destination for cluster subscribers.
-    #[cfg(feature = "redis-cache")]
-    pub(super) fn local(&self) -> Arc<dyn P2pCallRelay> {
-        self.local.clone()
-    }
-
-    /// Changes the active transport with the existing Redis push lifecycle.
-    #[cfg(feature = "redis-cache")]
-    pub(super) fn set_cluster(&self, cluster: Option<Arc<dyn P2pCallRelay>>) {
-        *self.cluster.write() = cluster;
-    }
-
-    /// Clones the active relay before touching any async dependencies.
-    fn active(&self) -> Arc<dyn P2pCallRelay> {
-        #[cfg(feature = "redis-cache")]
-        if let Some(cluster) = self.cluster.read().clone() {
-            return cluster;
-        }
-        self.local.clone()
-    }
-}
-
-#[async_trait::async_trait]
-impl P2pCallRelay for GatewayCallRelay {
-    async fn is_online(&self, app_id: i64, account_id: i64, device_id: i64) -> bool {
-        self.active().is_online(app_id, account_id, device_id).await
-    }
-
-    async fn send(
-        &self,
-        app_id: i64,
-        account_id: i64,
-        device_id: i64,
-        expires_at: i64,
-        update: im_protocol::protocol::uk_update::Kind,
-    ) -> bool {
-        self.active()
-            .send(app_id, account_id, device_id, expires_at, update)
-            .await
-    }
-}
-
-/// Delivers a peer revocation using connection-level app isolation.
-#[cfg(feature = "diesel-backend")]
-async fn deliver_peer_revocation<S: ServerStorage>(
-    server: &MessageServer<S>,
-    recipients: Vec<i64>,
-    event: &P2pPeerRevocationEvent,
-) -> usize {
-    let mut delivered = 0;
-    for user in recipients {
-        match server
-            .broadcast_update_to_user_for_app(user, event.app_id, event.update_for(user))
-            .await
-        {
-            Ok(count) => delivered += count,
-            Err(_) => debug!(
-                app_id = event.app_id,
-                "peer revocation recipient could not be reached"
-            ),
-        }
-    }
-    delivered
-}
+use mp_im::p2p::peer_revocation::delivery::{
+    deliver_peer_revocation, run_peer_revocation_delivery, PeerRevocationHost,
+};
 
 /// Connects the platform's live app registry and scoped PostgreSQL reads to the shared poller.
 #[cfg(feature = "diesel-backend")]
