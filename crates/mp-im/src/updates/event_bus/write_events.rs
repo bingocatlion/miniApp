@@ -1,0 +1,486 @@
+//! Applies ordered Updates writes using shared storage or the legacy state bridge.
+
+use std::sync::Arc;
+
+use im_protocol::protocol::UkUpdate;
+
+use super::dead_letter_store::now_unix_ts;
+use crate::routing::update_state::UpdateStateManager;
+use crate::updates::backends::storage::UpdatesTraitBundle;
+use crate::updates::traits::event_bus::UpdatesEventProducer;
+use crate::updates::types::{UpdateMessage, UpdatePartitionKey};
+use crate::updates::write::seq_deliverer::SeqDeliverer;
+
+/// Chooses the storage used by the batch consumer.
+#[derive(Clone, Copy)]
+pub enum WriteEventStorage<'a> {
+    Legacy(&'a UpdateStateManager),
+    Repository(&'a UpdatesTraitBundle),
+}
+
+/// Applies PTS, QTS and device SEQ events within the supplied storage scope.
+pub struct WriteEventApplier<'a> {
+    storage: WriteEventStorage<'a>,
+    producer: Option<&'a Arc<dyn UpdatesEventProducer>>,
+    observe_claim: &'a dyn Fn(Result<bool, ()>),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum EventClaimStatus {
+    NoEventId,
+    Claimed,
+    Duplicate,
+}
+
+impl EventClaimStatus {
+    /// Encodes the status used by the existing dead-letter diagnostic and retry policy.
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::NoEventId => "no_event_id",
+            Self::Claimed => "claimed",
+            Self::Duplicate => "duplicate",
+        }
+    }
+}
+
+impl<'a> WriteEventApplier<'a> {
+    /// Receives storage, optional device SEQ publication and the host's dedup metric callback.
+    /// The observer receives newly claimed (`Ok(true)`), duplicate (`Ok(false)`) or failed claims.
+    pub fn new(
+        storage: WriteEventStorage<'a>,
+        producer: Option<&'a Arc<dyn UpdatesEventProducer>>,
+        observe_claim: &'a dyn Fn(Result<bool, ()>),
+    ) -> Self {
+        Self {
+            storage,
+            producer,
+            observe_claim,
+        }
+    }
+
+    /// Advances the account PTS and records its associated update.
+    pub fn write_pts(&self, message: &UpdateMessage) -> Result<(), String> {
+        if message.pts <= 0 {
+            return Err("PTS_INVALID".to_string());
+        }
+        match self.storage {
+            WriteEventStorage::Legacy(state) => {
+                state.advance_state_for_user(message.user_id, message.pts, message.seq);
+                state.record_update(message.user_id, message.pts, message.update.clone());
+                Ok(())
+            }
+            WriteEventStorage::Repository(backend) => {
+                let claim = self
+                    .claim(backend, message.event_id.as_deref())
+                    .map_err(|reason| format_pts_claim_failure(message, reason))?;
+                if claim == EventClaimStatus::Duplicate {
+                    return Ok(());
+                }
+                let key = UpdatePartitionKey::User {
+                    app_id: message.app_id,
+                    user_id: message.user_id,
+                };
+                backend
+                    .pts_counter
+                    .advance_pts_to(key, message.pts)
+                    .map_err(|error| format_pts_write_failure(message, claim, error.to_string()))?;
+                backend
+                    .pts_message_store
+                    .append_pts_message(key, message.clone())
+                    .map_err(|error| format_pts_write_failure(message, claim, error.to_string()))
+            }
+        }
+    }
+
+    /// Advances the device QTS and records its associated update.
+    pub fn write_qts(&self, message: &UpdateMessage) -> Result<(), String> {
+        if message.qts < 0 {
+            return Err("QTS_INVALID".to_string());
+        }
+        match self.storage {
+            WriteEventStorage::Legacy(state) => {
+                state.record_qts_update_for_app_device(
+                    message.app_id,
+                    message.user_id,
+                    message.device_id,
+                    message.qts,
+                    message.update.clone(),
+                );
+                Ok(())
+            }
+            WriteEventStorage::Repository(backend) => {
+                let claim = self
+                    .claim(backend, message.event_id.as_deref())
+                    .map_err(|reason| format_qts_claim_failure(message, reason))?;
+                if claim == EventClaimStatus::Duplicate {
+                    return Ok(());
+                }
+                let key = UpdatePartitionKey::Device {
+                    app_id: message.app_id,
+                    user_id: message.user_id,
+                    device_id: message.device_id,
+                };
+                backend
+                    .qts_counter
+                    .advance_qts_to(key, message.qts)
+                    .map_err(|error| format_qts_write_failure(message, claim, error.to_string()))?;
+                backend
+                    .qts_message_store
+                    .append_qts_message(key, message.clone())
+                    .map_err(|error| format_qts_write_failure(message, claim, error.to_string()))
+            }
+        }
+    }
+
+    /// Advances the channel PTS and records its associated update.
+    pub fn write_channel(&self, message: &UpdateMessage) -> Result<(), String> {
+        let channel_id = message
+            .channel_id
+            .ok_or_else(|| "CHANNEL_ID_REQUIRED".to_string())?;
+        if message.pts <= 0 {
+            return Err("PTS_INVALID".to_string());
+        }
+        match self.storage {
+            WriteEventStorage::Legacy(state) => {
+                state.record_channel_update(channel_id, message.pts, message.update.clone());
+                Ok(())
+            }
+            WriteEventStorage::Repository(backend) => {
+                let claim = self
+                    .claim(backend, message.event_id.as_deref())
+                    .map_err(|reason| format_channel_claim_failure(message, reason))?;
+                if claim == EventClaimStatus::Duplicate {
+                    return Ok(());
+                }
+                let key = UpdatePartitionKey::Channel {
+                    app_id: message.app_id,
+                    channel_id,
+                };
+                backend
+                    .pts_counter
+                    .advance_pts_to(key, message.pts)
+                    .map_err(|error| {
+                        format_channel_write_failure(message, claim, error.to_string())
+                    })?;
+                backend
+                    .channel_message_store
+                    .append_channel_message(key, message.clone())
+                    .map_err(|error| {
+                        format_channel_write_failure(message, claim, error.to_string())
+                    })
+            }
+        }
+    }
+
+    /// Enqueues device-only updates and publishes a delivery notification.
+    pub fn write_device_seq(
+        &self,
+        app_id: i64,
+        user_id: i64,
+        device_id: i64,
+        date: i64,
+        event_id: Option<&str>,
+        updates: &[UkUpdate],
+    ) -> Result<(), String> {
+        let WriteEventStorage::Repository(backend) = self.storage else {
+            return Err("NEW_BACKEND_REQUIRED_FOR_DEVICE_SEQ_UPDATE".to_string());
+        };
+        let producer = self
+            .producer
+            .ok_or_else(|| "EVENT_PRODUCER_REQUIRED_FOR_DEVICE_SEQ_UPDATE".to_string())?;
+        let claim = self.claim(backend, event_id).map_err(|reason| {
+            format_device_seq_claim_failure(app_id, user_id, device_id, event_id, reason)
+        })?;
+        if claim == EventClaimStatus::Duplicate {
+            return Ok(());
+        }
+        SeqDeliverer::new(
+            Arc::clone(&backend.delivery_seq_counter),
+            Arc::clone(&backend.seq_queue_store),
+            Arc::clone(producer),
+        )
+        .deliver(app_id, user_id, device_id, date, updates.to_vec())
+        .map(|_| ())
+        .map_err(|error| {
+            format_device_seq_write_failure(
+                app_id,
+                user_id,
+                device_id,
+                event_id,
+                claim,
+                error.to_string(),
+            )
+        })
+    }
+
+    /// Claims an event for seven days and reports a bounded outcome to the caller.
+    fn claim(
+        &self,
+        backend: &UpdatesTraitBundle,
+        event_id: Option<&str>,
+    ) -> Result<EventClaimStatus, String> {
+        let Some(event_id) = event_id else {
+            return Ok(EventClaimStatus::NoEventId);
+        };
+        let expires_at = now_unix_ts() + 7 * 24 * 60 * 60;
+        let result = backend.event_dedup_store.claim_event(event_id, expires_at);
+        (self.observe_claim)(result.as_ref().copied().map_err(|_| ()));
+        match result {
+            Ok(true) => Ok(EventClaimStatus::Claimed),
+            Ok(false) => Ok(EventClaimStatus::Duplicate),
+            Err(error) => Err(error.to_string()),
+        }
+    }
+}
+
+/// Records a account PTS claim failure before advancing storage.
+fn format_pts_claim_failure(message: &UpdateMessage, reason: String) -> String {
+    format!(
+        "event_type=WritePts event_id={} app_id={} user_id={} pts={} \
+         claim_status=error watermark_may_have_advanced=false reason={}",
+        message.event_id.as_deref().unwrap_or("<none>"),
+        message.app_id,
+        message.user_id,
+        message.pts,
+        reason,
+    )
+}
+
+/// Records a account PTS write failure and marks its position as potentially advanced.
+fn format_pts_write_failure(
+    message: &UpdateMessage,
+    claim_status: EventClaimStatus,
+    reason: String,
+) -> String {
+    format!(
+        "event_type=WritePts event_id={} app_id={} user_id={} pts={} \
+         claim_status={} watermark_may_have_advanced=true reason={}",
+        message.event_id.as_deref().unwrap_or("<none>"),
+        message.app_id,
+        message.user_id,
+        message.pts,
+        claim_status.as_str(),
+        reason,
+    )
+}
+
+/// Records a device QTS claim failure before advancing storage.
+fn format_qts_claim_failure(message: &UpdateMessage, reason: String) -> String {
+    format!(
+        "event_type=WriteQts event_id={} app_id={} user_id={} device_id={} qts={} \
+         claim_status=error watermark_may_have_advanced=false reason={}",
+        message.event_id.as_deref().unwrap_or("<none>"),
+        message.app_id,
+        message.user_id,
+        message.device_id,
+        message.qts,
+        reason,
+    )
+}
+
+/// Records a device QTS write failure and marks its position as potentially advanced.
+fn format_qts_write_failure(
+    message: &UpdateMessage,
+    claim_status: EventClaimStatus,
+    reason: String,
+) -> String {
+    format!(
+        "event_type=WriteQts event_id={} app_id={} user_id={} device_id={} qts={} \
+         claim_status={} watermark_may_have_advanced=true reason={}",
+        message.event_id.as_deref().unwrap_or("<none>"),
+        message.app_id,
+        message.user_id,
+        message.device_id,
+        message.qts,
+        claim_status.as_str(),
+        reason,
+    )
+}
+
+/// Records a channel PTS claim failure before advancing storage.
+fn format_channel_claim_failure(message: &UpdateMessage, reason: String) -> String {
+    format!(
+        "event_type=WriteChannel event_id={} app_id={} channel_id={} pts={} \
+         claim_status=error watermark_may_have_advanced=false reason={}",
+        message.event_id.as_deref().unwrap_or("<none>"),
+        message.app_id,
+        message.channel_id.unwrap_or_default(),
+        message.pts,
+        reason,
+    )
+}
+
+/// Records a channel PTS write failure and marks its position as potentially advanced.
+fn format_channel_write_failure(
+    message: &UpdateMessage,
+    claim_status: EventClaimStatus,
+    reason: String,
+) -> String {
+    format!(
+        "event_type=WriteChannel event_id={} app_id={} channel_id={} pts={} \
+         claim_status={} watermark_may_have_advanced=true reason={}",
+        message.event_id.as_deref().unwrap_or("<none>"),
+        message.app_id,
+        message.channel_id.unwrap_or_default(),
+        message.pts,
+        claim_status.as_str(),
+        reason,
+    )
+}
+
+/// Records a device SEQ claim failure before advancing storage.
+fn format_device_seq_claim_failure(
+    app_id: i64,
+    user_id: i64,
+    device_id: i64,
+    event_id: Option<&str>,
+    reason: String,
+) -> String {
+    format!(
+        "event_type=WriteDeviceSeqUpdate event_id={} app_id={} user_id={} device_id={} \
+         claim_status=error delivery_seq_may_have_advanced=false reason={}",
+        event_id.unwrap_or("<none>"),
+        app_id,
+        user_id,
+        device_id,
+        reason,
+    )
+}
+
+/// Records a device SEQ write failure and marks its position as potentially advanced.
+fn format_device_seq_write_failure(
+    app_id: i64,
+    user_id: i64,
+    device_id: i64,
+    event_id: Option<&str>,
+    claim_status: EventClaimStatus,
+    reason: String,
+) -> String {
+    format!(
+        "event_type=WriteDeviceSeqUpdate event_id={} app_id={} user_id={} device_id={} \
+         claim_status={} delivery_seq_may_have_advanced=true reason={}",
+        event_id.unwrap_or("<none>"),
+        app_id,
+        user_id,
+        device_id,
+        claim_status.as_str(),
+        reason,
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::RefCell;
+
+    use crate::updates::backends::storage::UpdatesStorage;
+    use crate::updates::config::{UpdatesConfig, UpdatesStorageBackend};
+    use crate::updates::event_bus::InMemoryBasuEventBus;
+    use crate::updates::traits::event_bus::UpdatesEventConsumer;
+    use crate::updates::types::{UpdatePartitionKey, UpdatesEvent};
+
+    /// Opens an independent backend and exercises the same repository bundle as the host.
+    fn bundle() -> UpdatesTraitBundle {
+        UpdatesStorage::new(UpdatesConfig {
+            storage_backend: UpdatesStorageBackend::Memory,
+            ..UpdatesConfig::default()
+        })
+        .build_trait_bundle()
+        .expect("memory repositories")
+    }
+
+    /// Checks account, device and channel scopes, including validation before claiming an ID.
+    #[test]
+    fn repository_writes_advance_the_selected_partitions_and_skip_duplicates() {
+        let backend = bundle();
+        let claims = RefCell::new(Vec::new());
+        let observe = |result| claims.borrow_mut().push(result);
+        let applier =
+            WriteEventApplier::new(WriteEventStorage::Repository(&backend), None, &observe);
+        let mut message =
+            UpdateMessage::with_legacy_defaults(7, None, 10, 22, 0, -1, 3, UkUpdate::default());
+        message.event_id = Some("account".into());
+        assert_eq!(applier.write_pts(&message).unwrap_err(), "PTS_INVALID");
+        assert_eq!(applier.write_qts(&message).unwrap_err(), "QTS_INVALID");
+        assert_eq!(
+            applier.write_channel(&message).unwrap_err(),
+            "CHANNEL_ID_REQUIRED"
+        );
+        assert!(claims.borrow().is_empty());
+
+        message.pts = 4;
+        applier.write_pts(&message).unwrap();
+        message.pts = 8;
+        applier.write_pts(&message).unwrap();
+        let account = UpdatePartitionKey::User {
+            app_id: 7,
+            user_id: 10,
+        };
+        let rows = backend
+            .pts_message_store
+            .list_pts_messages_since(account, 0)
+            .unwrap();
+        assert_eq!(rows.iter().map(|row| row.pts).collect::<Vec<_>>(), [4]);
+
+        message.event_id = Some("device".into());
+        message.qts = 6;
+        applier.write_qts(&message).unwrap();
+        let device = UpdatePartitionKey::Device {
+            app_id: 7,
+            user_id: 10,
+            device_id: 22,
+        };
+        let rows = backend
+            .qts_message_store
+            .list_qts_messages_since(device, 0)
+            .unwrap();
+        assert_eq!(rows.iter().map(|row| row.qts).collect::<Vec<_>>(), [6]);
+
+        message.event_id = Some("channel".into());
+        message.channel_id = Some(95);
+        applier.write_channel(&message).unwrap();
+        let channel = UpdatePartitionKey::Channel {
+            app_id: 7,
+            channel_id: 95,
+        };
+        let rows = backend
+            .channel_message_store
+            .list_channel_messages_since(channel, 0)
+            .unwrap();
+        assert_eq!(rows.iter().map(|row| row.pts).collect::<Vec<_>>(), [8]);
+        assert_eq!(
+            &*claims.borrow(),
+            &[Ok(true), Ok(false), Ok(true), Ok(true)]
+        );
+    }
+
+    /// A missing producer leaves the durable event eligible when configuration becomes available.
+    #[test]
+    fn missing_producer_leaves_device_seq_write_eligible_for_retry() {
+        let backend = bundle();
+        let claims = RefCell::new(Vec::new());
+        let observe = |result| claims.borrow_mut().push(result);
+        let updates = [UkUpdate::default()];
+        let apply = |producer| {
+            WriteEventApplier::new(WriteEventStorage::Repository(&backend), producer, &observe)
+                .write_device_seq(7, 10, 22, 100, Some("device-seq"), &updates)
+        };
+        assert_eq!(
+            apply(None).unwrap_err(),
+            "EVENT_PRODUCER_REQUIRED_FOR_DEVICE_SEQ_UPDATE"
+        );
+        assert!(
+            claims.borrow().is_empty(),
+            "dependency failure must not reserve the event ID"
+        );
+        let bus = Arc::new(InMemoryBasuEventBus::new());
+        let producer: Arc<dyn UpdatesEventProducer> = bus.clone();
+        apply(Some(&producer)).unwrap();
+        apply(Some(&producer)).unwrap();
+        let events = bus.poll_batch(10).unwrap();
+        assert!(
+            matches!(events.as_slice(), [UpdatesEvent::PushNotification(note)] if note.device_ids == [22] && note.seq == Some(1))
+        );
+        assert_eq!(&*claims.borrow(), &[Ok(true), Ok(false)]);
+    }
+}

@@ -175,6 +175,15 @@ process_batch(events, max_retries, apply_event, |record| {
 });
 ```
 
+`mp-im::updates::event_bus::write_events::WriteEventApplier` 应用四类写入事件。它接受 Updates 仓储组合或旧状态、设备 SEQ 生产者和去重观测回调。设备 SEQ 在占用事件 ID 前检查生产者。仓储一旦领取事件，后续写入失败仍由批处理进入死信。
+
+```rust
+use mp_im::updates::event_bus::write_events::{WriteEventApplier, WriteEventStorage};
+
+let writes = WriteEventApplier::new(WriteEventStorage::Repository(&bundle), Some(&producer), &observe_claim);
+writes.write_pts(&message)?;
+```
+
 PostgreSQL 写入在事件所属租户内提交。自动重放需要账号可在事务内切换为 `ab_im_worker`，使用 `WITH INHERIT FALSE, SET TRUE` 授权。普通列表、取出和清理按连接原有的 RLS 权限执行。运行时账号无需 schema `CREATE` 权限。 [数据库角色配置](../ops/deployment.md#独立-im-网关)
 
 自动重放调用 `list_replay_due` 获取到期记录，在 `claim_replay` 成功后执行，并以 `finish_replay` 条件提交结果。自定义仓储需实现条件领取和写回。120 秒后其他 worker 可接管中断的领取；已被接管的旧领取再写回时返回未更新。

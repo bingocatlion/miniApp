@@ -39,12 +39,12 @@ use crate::updates::traits::delivery_msg_id_map::DeliveryMsgIdMapStore;
 use crate::updates::traits::event_bus::{UpdatesEventConsumer, UpdatesEventProducer};
 use crate::updates::traits::push_delivery::PushDeliveryBridge;
 use crate::updates::types::{
-    CleanupTask, CleanupTaskType, PushNotification, PushType, TaskStatus, UpdateMessage,
-    UpdatePartitionKey, UpdatesEvent,
+    CleanupTask, CleanupTaskType, PushNotification, PushType, TaskStatus, UpdatePartitionKey,
+    UpdatesEvent,
 };
-use crate::updates::write::seq_deliverer::SeqDeliverer;
 use crate::updates::write::seq_drain::SeqDrainer;
 use mp_im::updates::event_bus::batch::process_batch;
+use mp_im::updates::event_bus::write_events::{WriteEventApplier, WriteEventStorage};
 use tracing::{instrument::WithSubscriber, Instrument};
 #[cfg(feature = "otel")]
 use tracing_opentelemetry::OpenTelemetrySpanExt;
@@ -55,13 +55,6 @@ pub struct DeadLetterEvent {
     pub event: UpdatesEvent,
     pub retry_count: usize,
     pub reason: String,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum EventClaimStatus {
-    NoEventId,
-    Claimed,
-    Duplicate,
 }
 
 /// Invalidates the local authorization-policy cache after a newer cluster
@@ -75,16 +68,6 @@ pub trait AuthorizationPolicyCacheInvalidator: Send + Sync {
         user_id: i64,
         policy_version: i64,
     );
-}
-
-impl EventClaimStatus {
-    fn as_str(self) -> &'static str {
-        match self {
-            Self::NoEventId => "no_event_id",
-            Self::Claimed => "claimed",
-            Self::Duplicate => "duplicate",
-        }
-    }
 }
 
 /// (tenant, app, user) scope key for accepted authorization policy versions.
@@ -352,10 +335,16 @@ where
                 metrics.record_updates_event_bus_consumed();
             }
         }
+        let storage = match &self.new_backend {
+            Some(backend) => WriteEventStorage::Repository(backend),
+            None => WriteEventStorage::Legacy(&self.legacy_state),
+        };
+        let observe_claim = |outcome| self.observe_write_claim(outcome);
+        let writes = WriteEventApplier::new(storage, self.event_producer.as_ref(), &observe_claim);
         process_batch(
             events,
             self.max_retries,
-            |event| self.handle_event(event),
+            |event| self.handle_event(&writes, event),
             |record| self.save_dead_letter(record),
         );
         if let (Some(metrics), Some(backlog)) =
@@ -364,6 +353,17 @@ where
             metrics.set_updates_backlog_current(backlog);
         }
         count
+    }
+
+    /// Records claim outcomes in the platform's Updates counters.
+    fn observe_write_claim(&self, outcome: Result<bool, ()>) {
+        if let Some(metrics) = &self.metrics {
+            match outcome {
+                Ok(true) => metrics.record_updates_event_dedup_claimed(),
+                Ok(false) => metrics.record_updates_event_dedup_duplicate(),
+                Err(()) => metrics.record_updates_event_dedup_error(),
+            }
+        }
     }
 
     /// Persists the shared dead-letter record and updates platform observability.
@@ -387,149 +387,16 @@ where
         }
     }
 
-    fn apply_write_pts_message(&self, message: &UpdateMessage) -> Result<(), String> {
-        if message.pts <= 0 {
-            return Err("PTS_INVALID".to_string());
-        }
-        let claim_status = self
-            .claim_message_event_status(message)
-            .map_err(|reason| format_pts_claim_failure(message, reason))?;
-        if claim_status == EventClaimStatus::Duplicate {
-            return Ok(());
-        }
-        if let Some(backend) = &self.new_backend {
-            let key = UpdatePartitionKey::User {
-                app_id: message.app_id,
-                user_id: message.user_id,
-            };
-            backend
-                .pts_counter
-                .advance_pts_to(key, message.pts)
-                .map_err(|e| format_pts_write_failure(message, claim_status, e.to_string()))?;
-            backend
-                .pts_message_store
-                .append_pts_message(key, message.clone())
-                .map_err(|e| format_pts_write_failure(message, claim_status, e.to_string()))?;
-        } else {
-            self.legacy_state
-                .advance_state_for_user(message.user_id, message.pts, message.seq);
-            self.legacy_state
-                .record_update(message.user_id, message.pts, message.update.clone());
-        }
-        Ok(())
-    }
-
-    fn apply_write_qts_message(&self, message: &UpdateMessage) -> Result<(), String> {
-        if message.qts < 0 {
-            return Err("QTS_INVALID".to_string());
-        }
-        let claim_status = self
-            .claim_message_event_status(message)
-            .map_err(|reason| format_qts_claim_failure(message, reason))?;
-        if claim_status == EventClaimStatus::Duplicate {
-            return Ok(());
-        }
-        if let Some(backend) = &self.new_backend {
-            let key = UpdatePartitionKey::Device {
-                app_id: message.app_id,
-                user_id: message.user_id,
-                device_id: message.device_id,
-            };
-            backend
-                .qts_counter
-                .advance_qts_to(key, message.qts)
-                .map_err(|e| format_qts_write_failure(message, claim_status, e.to_string()))?;
-            backend
-                .qts_message_store
-                .append_qts_message(key, message.clone())
-                .map_err(|e| format_qts_write_failure(message, claim_status, e.to_string()))
-        } else {
-            self.legacy_state.record_qts_update_for_app_device(
-                message.app_id,
-                message.user_id,
-                message.device_id,
-                message.qts,
-                message.update.clone(),
-            );
-            Ok(())
-        }
-    }
-
-    fn apply_write_channel_message(&self, message: &UpdateMessage) -> Result<(), String> {
-        let channel_id = message
-            .channel_id
-            .ok_or_else(|| "CHANNEL_ID_REQUIRED".to_string())?;
-        if message.pts <= 0 {
-            return Err("PTS_INVALID".to_string());
-        }
-        let claim_status = self
-            .claim_message_event_status(message)
-            .map_err(|reason| format_channel_claim_failure(message, reason))?;
-        if claim_status == EventClaimStatus::Duplicate {
-            return Ok(());
-        }
-        if let Some(backend) = &self.new_backend {
-            let key = UpdatePartitionKey::Channel {
-                app_id: message.app_id,
-                channel_id,
-            };
-            backend
-                .pts_counter
-                .advance_pts_to(key, message.pts)
-                .map_err(|e| format_channel_write_failure(message, claim_status, e.to_string()))?;
-            backend
-                .channel_message_store
-                .append_channel_message(key, message.clone())
-                .map_err(|e| format_channel_write_failure(message, claim_status, e.to_string()))
-        } else {
-            self.legacy_state.record_channel_update(
-                channel_id,
-                message.pts,
-                message.update.clone(),
-            );
-            Ok(())
-        }
-    }
-
-    fn claim_message_event_status(
-        &self,
-        message: &UpdateMessage,
-    ) -> Result<EventClaimStatus, String> {
-        let Some(event_id) = message.event_id.as_deref() else {
-            return Ok(EventClaimStatus::NoEventId);
-        };
-        let Some(backend) = &self.new_backend else {
-            return Ok(EventClaimStatus::NoEventId);
-        };
-        let expires_at = now_unix_ts() + 7 * 24 * 60 * 60;
-        let claimed = backend
-            .event_dedup_store
-            .claim_event(event_id, expires_at)
-            .map_err(|e| {
-                if let Some(metrics) = &self.metrics {
-                    metrics.record_updates_event_dedup_error();
-                }
-                e.to_string()
-            })?;
-        if claimed {
-            if let Some(metrics) = &self.metrics {
-                metrics.record_updates_event_dedup_claimed();
-            }
-            Ok(EventClaimStatus::Claimed)
-        } else {
-            if let Some(metrics) = &self.metrics {
-                metrics.record_updates_event_dedup_duplicate();
-            }
-            Ok(EventClaimStatus::Duplicate)
-        }
-    }
-
     /// Applies one ordered event through the compatibility host's storage and delivery services.
-    fn handle_event(&self, event: &UpdatesEvent) -> Result<(), String> {
+    fn handle_event(
+        &self,
+        writes: &WriteEventApplier<'_>,
+        event: &UpdatesEvent,
+    ) -> Result<(), String> {
         match event {
-            UpdatesEvent::WritePts(message) => self.apply_write_pts_message(message),
-            UpdatesEvent::WriteQts(message) => self.apply_write_qts_message(message),
-            UpdatesEvent::WriteChannel(message) => self.apply_write_channel_message(message),
+            UpdatesEvent::WritePts(message) => writes.write_pts(message),
+            UpdatesEvent::WriteQts(message) => writes.write_qts(message),
+            UpdatesEvent::WriteChannel(message) => writes.write_channel(message),
             UpdatesEvent::WriteDeviceSeqUpdate {
                 app_id,
                 user_id,
@@ -537,13 +404,13 @@ where
                 date,
                 event_id,
                 updates,
-            } => self.apply_write_device_seq_update(
+            } => writes.write_device_seq(
                 *app_id,
                 *user_id,
                 *device_id,
                 *date,
-                event_id.clone(),
-                updates.clone(),
+                event_id.as_deref(),
+                updates,
             ),
             UpdatesEvent::QtsConfirmed {
                 app_id,
@@ -667,86 +534,6 @@ where
             "moderation report creation observed"
         );
         Ok(())
-    }
-
-    fn apply_write_device_seq_update(
-        &self,
-        app_id: i64,
-        user_id: i64,
-        device_id: i64,
-        date: i64,
-        event_id: Option<String>,
-        updates: Vec<im_protocol::protocol::UkUpdate>,
-    ) -> Result<(), String> {
-        let backend = self
-            .new_backend
-            .as_ref()
-            .ok_or_else(|| "NEW_BACKEND_REQUIRED_FOR_DEVICE_SEQ_UPDATE".to_string())?;
-        let claim_status = self
-            .claim_raw_event_status(event_id.as_deref())
-            .map_err(|reason| {
-                format_device_seq_claim_failure(
-                    app_id,
-                    user_id,
-                    device_id,
-                    event_id.as_deref(),
-                    reason,
-                )
-            })?;
-        if claim_status == EventClaimStatus::Duplicate {
-            return Ok(());
-        }
-        let event_producer = self
-            .event_producer
-            .as_ref()
-            .ok_or_else(|| "EVENT_PRODUCER_REQUIRED_FOR_DEVICE_SEQ_UPDATE".to_string())?;
-        SeqDeliverer::new(
-            Arc::clone(&backend.delivery_seq_counter),
-            Arc::clone(&backend.seq_queue_store),
-            Arc::clone(event_producer),
-        )
-        .deliver(app_id, user_id, device_id, date, updates)
-        .map(|_| ())
-        .map_err(|e| {
-            format_device_seq_write_failure(
-                app_id,
-                user_id,
-                device_id,
-                event_id.as_deref(),
-                claim_status,
-                e.to_string(),
-            )
-        })
-    }
-
-    fn claim_raw_event_status(&self, event_id: Option<&str>) -> Result<EventClaimStatus, String> {
-        let Some(event_id) = event_id else {
-            return Ok(EventClaimStatus::NoEventId);
-        };
-        let Some(backend) = &self.new_backend else {
-            return Ok(EventClaimStatus::NoEventId);
-        };
-        let expires_at = now_unix_ts() + 7 * 24 * 60 * 60;
-        let claimed = backend
-            .event_dedup_store
-            .claim_event(event_id, expires_at)
-            .map_err(|e| {
-                if let Some(metrics) = &self.metrics {
-                    metrics.record_updates_event_dedup_error();
-                }
-                e.to_string()
-            })?;
-        if claimed {
-            if let Some(metrics) = &self.metrics {
-                metrics.record_updates_event_dedup_claimed();
-            }
-            Ok(EventClaimStatus::Claimed)
-        } else {
-            if let Some(metrics) = &self.metrics {
-                metrics.record_updates_event_dedup_duplicate();
-            }
-            Ok(EventClaimStatus::Duplicate)
-        }
     }
 
     /// 处理推送通知事件：投递到 WebSocket 连接。
@@ -1593,133 +1380,6 @@ fn is_visible_message_notification(notification: &PushNotification) -> bool {
         Some(uk_update::Kind::UpdateNewMessage(_))
             | Some(uk_update::Kind::UpdateNewChannelMessage(_))
             | Some(uk_update::Kind::UpdateNewEncryptedMessage(_))
-    )
-}
-
-fn format_pts_claim_failure(message: &UpdateMessage, reason: String) -> String {
-    format!(
-        "event_type=WritePts event_id={} app_id={} user_id={} pts={} \
-         claim_status=error watermark_may_have_advanced=false reason={}",
-        message.event_id.as_deref().unwrap_or("<none>"),
-        message.app_id,
-        message.user_id,
-        message.pts,
-        reason,
-    )
-}
-
-fn format_pts_write_failure(
-    message: &UpdateMessage,
-    claim_status: EventClaimStatus,
-    reason: String,
-) -> String {
-    format!(
-        "event_type=WritePts event_id={} app_id={} user_id={} pts={} \
-         claim_status={} watermark_may_have_advanced=true reason={}",
-        message.event_id.as_deref().unwrap_or("<none>"),
-        message.app_id,
-        message.user_id,
-        message.pts,
-        claim_status.as_str(),
-        reason,
-    )
-}
-
-fn format_qts_claim_failure(message: &UpdateMessage, reason: String) -> String {
-    format!(
-        "event_type=WriteQts event_id={} app_id={} user_id={} device_id={} qts={} \
-         claim_status=error watermark_may_have_advanced=false reason={}",
-        message.event_id.as_deref().unwrap_or("<none>"),
-        message.app_id,
-        message.user_id,
-        message.device_id,
-        message.qts,
-        reason,
-    )
-}
-
-fn format_qts_write_failure(
-    message: &UpdateMessage,
-    claim_status: EventClaimStatus,
-    reason: String,
-) -> String {
-    format!(
-        "event_type=WriteQts event_id={} app_id={} user_id={} device_id={} qts={} \
-         claim_status={} watermark_may_have_advanced=true reason={}",
-        message.event_id.as_deref().unwrap_or("<none>"),
-        message.app_id,
-        message.user_id,
-        message.device_id,
-        message.qts,
-        claim_status.as_str(),
-        reason,
-    )
-}
-
-fn format_channel_claim_failure(message: &UpdateMessage, reason: String) -> String {
-    format!(
-        "event_type=WriteChannel event_id={} app_id={} channel_id={} pts={} \
-         claim_status=error watermark_may_have_advanced=false reason={}",
-        message.event_id.as_deref().unwrap_or("<none>"),
-        message.app_id,
-        message.channel_id.unwrap_or_default(),
-        message.pts,
-        reason,
-    )
-}
-
-fn format_channel_write_failure(
-    message: &UpdateMessage,
-    claim_status: EventClaimStatus,
-    reason: String,
-) -> String {
-    format!(
-        "event_type=WriteChannel event_id={} app_id={} channel_id={} pts={} \
-         claim_status={} watermark_may_have_advanced=true reason={}",
-        message.event_id.as_deref().unwrap_or("<none>"),
-        message.app_id,
-        message.channel_id.unwrap_or_default(),
-        message.pts,
-        claim_status.as_str(),
-        reason,
-    )
-}
-
-fn format_device_seq_claim_failure(
-    app_id: i64,
-    user_id: i64,
-    device_id: i64,
-    event_id: Option<&str>,
-    reason: String,
-) -> String {
-    format!(
-        "event_type=WriteDeviceSeqUpdate event_id={} app_id={} user_id={} device_id={} \
-         claim_status=error delivery_seq_may_have_advanced=false reason={}",
-        event_id.unwrap_or("<none>"),
-        app_id,
-        user_id,
-        device_id,
-        reason,
-    )
-}
-
-fn format_device_seq_write_failure(
-    app_id: i64,
-    user_id: i64,
-    device_id: i64,
-    event_id: Option<&str>,
-    claim_status: EventClaimStatus,
-    reason: String,
-) -> String {
-    format!(
-        "event_type=WriteDeviceSeqUpdate event_id={} app_id={} user_id={} device_id={} \
-         claim_status={} delivery_seq_may_have_advanced=true reason={}",
-        event_id.unwrap_or("<none>"),
-        app_id,
-        user_id,
-        device_id,
-        claim_status.as_str(),
-        reason,
     )
 }
 
@@ -3613,6 +3273,52 @@ mod tests {
             consumer.dead_letters().is_empty(),
             "first-entry duplicate channel event should be an idempotent skip, not DLQ"
         );
+    }
+
+    /// Replaying an event from the dead-letter sink works once the producer is configured.
+    #[test]
+    fn consumer_can_retry_device_seq_from_dead_letter_after_producer_configuration() {
+        use mp_im::updates::backends::storage::UpdatesStorage;
+        use mp_im::updates::config::{UpdatesConfig, UpdatesStorageBackend};
+
+        let backend = UpdatesStorage::new(UpdatesConfig {
+            storage_backend: UpdatesStorageBackend::Memory,
+            ..UpdatesConfig::default()
+        })
+        .build_trait_bundle()
+        .unwrap();
+        let bus = InMemoryBasuEventBus::new();
+        let consumer = WriteEventConsumer::with_backend(
+            bus.clone(),
+            Arc::new(UpdateStateManager::new()),
+            backend.clone(),
+            Arc::clone(&backend.qts_counter),
+        );
+        bus.publish(UpdatesEvent::WriteDeviceSeqUpdate {
+            app_id: 9,
+            user_id: 42,
+            device_id: 3,
+            date: 100,
+            event_id: Some("missing-device-seq-producer".into()),
+            updates: vec![UkUpdate::default()],
+        })
+        .unwrap();
+
+        assert_eq!(consumer.consume_once(10), 1);
+        let mut records = consumer.dead_letters();
+        assert_eq!(records.len(), 1);
+        let record = records.pop().unwrap();
+        assert_eq!(
+            record.reason,
+            "EVENT_PRODUCER_REQUIRED_FOR_DEVICE_SEQ_UPDATE"
+        );
+
+        let configured = consumer.with_event_producer(Arc::new(bus.clone()));
+        bus.publish(record.event).unwrap();
+        assert_eq!(configured.consume_once(10), 1);
+        assert!(matches!(bus.poll_batch(10).unwrap().as_slice(),
+            [UpdatesEvent::PushNotification(note)] if note.device_ids == [3] && note.seq == Some(1)
+        ));
     }
 
     #[test]
