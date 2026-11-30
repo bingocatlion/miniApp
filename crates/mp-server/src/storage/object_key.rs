@@ -19,7 +19,7 @@ impl ObjectKey {
     }
 
     /// Parse a stored package key only when it belongs to the resolved tenant and miniapp.
-    #[cfg(feature = "diesel-backend")]
+    #[cfg(any(test, feature = "miniapp-distribution"))]
     pub(crate) fn stored_package(key: &str, tenant_id: Uuid, miniapp_id: Uuid) -> Option<Self> {
         let (_, filename) = key.rsplit_once('/')?;
         let id = filename.strip_suffix(".zip")?;
@@ -28,7 +28,7 @@ impl ObjectKey {
     }
 
     /// Derive the web directory for an already validated package key.
-    #[cfg(feature = "diesel-backend")]
+    #[cfg(any(test, feature = "miniapp-distribution"))]
     pub(crate) fn web_prefix(&self) -> Option<String> {
         self.0.strip_suffix(".zip").map(|key| format!("{key}/web/"))
     }
@@ -105,7 +105,6 @@ mod tests {
             ["packages", &tenant_text, &miniapp_text, &version_file].join("/")
         );
         assert_ne!(package, ObjectKey::package(other, miniapp, version));
-        #[cfg(feature = "diesel-backend")]
         {
             assert_eq!(
                 ObjectKey::stored_package(package.as_str(), tenant, miniapp),

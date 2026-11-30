@@ -53,6 +53,11 @@ IM 网关 SHALL 提供独立的可执行产物和镜像，生产依赖不包含 
 - **WHEN** Auth 签发有效的 IM 设备凭据，两个独立网关实例共用已迁移的 PostgreSQL 及 Redis
 - **THEN** 两节点通过就绪检查，客户端可以分别在不同节点认证并收发私聊，网关切换后可恢复连接并补齐离线消息
 
+#### Scenario: PostgreSQL IM 宿主选择分发能力
+- **WHEN** `mp-server` 禁用默认 feature，并启用 `diesel-backend,im`
+- **THEN** 生产依赖不含 `mp-miniapp` 和 `mp-dist`，IM 凭据和设备注册仍注册，清单与启动检查按未挂载路由响应
+- **AND** 默认平台构建继续注册清单和启动检查
+
 ### Requirement: IM 与小程序的 Wire2 业务协议各自演进
 
 IM 方法、类型及描述符 SHALL 保留在 `im.protocol`。小程序新增 Wire2 业务协议时 SHALL 使用单独的 `api.proto`、`types.proto`、版本化 protobuf package、生成模块和描述符。共享网关分发的方法号 MUST 在 Wire2 方法清单中唯一。

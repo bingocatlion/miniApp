@@ -225,3 +225,23 @@ async fn routes_json_lists_mounted_methods_for_coverage_report() {
     // Shape read by scripts/contract/coverage.mjs: objects with exactly surface + id.
     assert!(entries.iter().all(|e| e.as_object().unwrap().len() == 2));
 }
+
+/// The PostgreSQL IM profile keeps identity routes independently of the distribution feature.
+#[actix_web::test]
+async fn route_catalog_applies_the_miniapp_distribution_feature() {
+    let routes = surfaces::collect_routes(&SurfaceChains::offline());
+    let entries = routes.as_array().unwrap();
+    let mounted = |id: &str| entries.iter().any(|route| route["id"] == id);
+
+    for id in ["dist.launch.check", "dist.manifest.get"] {
+        assert_eq!(mounted(id), cfg!(feature = "miniapp-distribution"), "{id}");
+    }
+    assert_eq!(
+        mounted("dist.device.register"),
+        cfg!(feature = "diesel-backend")
+    );
+    assert_eq!(
+        mounted("oauth.im.credentials"),
+        cfg!(all(feature = "diesel-backend", feature = "im"))
+    );
+}

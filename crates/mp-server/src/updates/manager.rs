@@ -56,7 +56,7 @@ use crate::updates::write::seq_drain::SeqDrainer;
 use crate::updates::write::supergroup_member_cache::SupergroupMemberCountCache;
 #[cfg(test)]
 use crate::updates::write::{build_write_pts_event, requires_immediate_difference_visibility};
-use crate::updates::write::{delivery_class_for_update, pts_count_for_update, UpdateDeliveryClass};
+use crate::updates::write::{delivery_class_for_update, UpdateDeliveryClass};
 use mp_im::updates::event_bus::device_lifecycle::confirm_qts;
 use mp_im::updates::read::UpdatesReader;
 use mp_im::updates::write::account::AccountPtsWriter;

@@ -1979,3 +1979,12 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 - 只复制 `mp-miniapp` 和 `mp-dist` 到临时 workspace 后，独立启动与选版测试通过。独立网关依赖图不包含小程序业务库，Rust 矩阵加入相同依赖检查。
 - 分发和独立业务库 7 项、宿主启动判定 14 项、PostgreSQL 17.12 与 Redis 发布快照及真实 HTTP 合同 12 项通过。独立业务库 Clippy、workspace 格式校验和 OpenSpec 严格校验通过。Rust 远端矩阵仍停用。
 - F5 为 48/59。启用 PostgreSQL 平台适配的 `mp-server` 仍装配小程序路由和仓储，通用服务与平台装配继续拆分。 [业务库接入示例](../detailed-design/services/mp-miniapp.md#21-分发规则的独立接入)
+
+### 2026-11-30 · PostgreSQL IM 宿主可独立选择分发能力
+
+- 依赖合同在旧构建实测失败，原因是 `diesel-backend,im` 链接了两组分发 crate。现在 `miniapp-distribution` 独立控制业务库、清单、启动检查与发布快照装配，默认平台仍启用。
+- 分发关闭时保留设备注册、令牌轮换、事件限流和 IM 凭据。二进制路由清单包含 `dist.device.register` 与 `oauth.im.credentials`。清单请求实测返回 404 / 1002。
+- 清单路径在分发关闭时走通用 HTTP 限流。真实进程回归先复现缺少限流响应头，再验证返回。 [限流回归](../bugfix/BugFix-20261130-disabled-manifest-rate-limit.md)
+- 分发关闭的构建通过 14 项路由和仓储合同，以及 8 项 PostgreSQL、Redis、OAuth 和 Wire2 运行合同，包含跨节点送达、P2P 信令和撤销。默认平台构建通过 43 项合同，包含进程级清单与启动检查。
+- `cargo check --locked --offline -p mp-server --no-default-features --features diesel-backend,im --bin mp-server` 无警告通过。本地依赖合同、两种实际二进制路由清单与 OpenSpec 严格校验通过。远端 Rust workflow 仍手动停用。
+- F5 为 48/59。平台身份、运行时配置和迁移依赖继续按宿主边界拆分。 [构建合同](../../scripts/test/im-host-dependency-boundary.sh)

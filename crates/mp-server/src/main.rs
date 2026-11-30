@@ -1136,12 +1136,12 @@ async fn main() -> std::io::Result<()> {
                 Arc::new(worker::SystemClock),
             ))
         });
-    #[cfg(feature = "diesel-backend")]
+    #[cfg(feature = "miniapp-distribution")]
     let dist_snapshots = db_pool
         .clone()
         .filter(|_| serves_dist)
         .map(services::snapshot_reader::SnapshotReader::new);
-    #[cfg(feature = "diesel-backend")]
+    #[cfg(feature = "miniapp-distribution")]
     let launch_runtime = db_pool
         .clone()
         .zip(dist_snapshots.clone())
@@ -1160,7 +1160,7 @@ async fn main() -> std::io::Result<()> {
             };
             web::Data::new(runtime)
         });
-    #[cfg(feature = "diesel-backend")]
+    #[cfg(feature = "miniapp-distribution")]
     let manifest_runtime = if let (Some(pool), Some(snapshots)) = (db_pool.clone(), dist_snapshots)
     {
         let signer = surfaces::manifest::delivery_signer(
@@ -1189,9 +1189,8 @@ async fn main() -> std::io::Result<()> {
         None
     };
     #[cfg(feature = "diesel-backend")]
-    let dist_quota = manifest_runtime
-        .as_ref()
-        .map(|_| {
+    let dist_quota = (serves_dist && db_pool.is_some())
+        .then(|| {
             middleware::rate_limit::dist_rate_limit::DistRateLimit::from_env(
                 &app_config.dist,
                 system_metrics.clone(),
@@ -1271,11 +1270,11 @@ async fn main() -> std::io::Result<()> {
         if let Some(runtime) = &jwks_runtime {
             app = app.app_data(runtime.clone());
         }
-        #[cfg(feature = "diesel-backend")]
+        #[cfg(feature = "miniapp-distribution")]
         if let Some(runtime) = &manifest_runtime {
             app = app.app_data(runtime.clone());
         }
-        #[cfg(feature = "diesel-backend")]
+        #[cfg(feature = "miniapp-distribution")]
         if let Some(runtime) = &launch_runtime {
             app = app.app_data(runtime.clone());
         }

@@ -30,7 +30,7 @@ pub mod authorization_policy_event_outbox_dispatcher;
 pub mod authorization_policy_expiry_dispatcher;
 #[cfg(feature = "diesel-backend")]
 pub mod device_certificate;
-#[cfg(all(feature = "diesel-backend", feature = "redis-cache"))]
+#[cfg(all(feature = "miniapp-distribution", feature = "redis-cache"))]
 pub mod dimina_version;
 #[cfg(feature = "diesel-backend")]
 pub(crate) mod dist_events;
@@ -43,9 +43,9 @@ pub mod host_app;
 pub(crate) mod host_key_cache;
 #[cfg(all(feature = "im", feature = "diesel-backend"))]
 pub mod im_credentials;
-#[cfg(feature = "diesel-backend")]
+#[cfg(feature = "miniapp-distribution")]
 pub mod launch_check;
-#[cfg(feature = "diesel-backend")]
+#[cfg(feature = "miniapp-distribution")]
 pub mod manifest_release;
 pub mod menu;
 #[cfg(feature = "im")]
@@ -54,7 +54,7 @@ pub mod message;
 pub mod moderation_report_outbox_dispatcher;
 #[cfg(all(feature = "scylla-backend", feature = "im"))]
 pub mod scylla_authorization_policy_repair_dispatcher;
-#[cfg(feature = "diesel-backend")]
+#[cfg(feature = "miniapp-distribution")]
 pub mod snapshot_reader;
 pub mod tenant;
 #[cfg(feature = "diesel-backend")]

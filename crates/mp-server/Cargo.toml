@@ -11,10 +11,12 @@ publish = false
 # mq-kafka, mq-redpanda, mq-fluvio, mq-iggy, mq-robustmq, rabbitmq-backend,
 # search-embedding-fastembed, search-embedding-embed-anything (see upstream module map Q4/Q5/Q8/Q9).
 # backend-copy-plan §3: IM / updates / cluster / P2P code is behind `im` (OFF by default).
-default = ["diesel-backend", "protocol-storage-postgres", "s3-storage"]
+default = ["miniapp-distribution", "protocol-storage-postgres", "s3-storage"]
 # 通用数据库 feature，启用任何数据库后端时自动启用
 database = []
-diesel-backend = ["diesel", "database", "dep:ed25519-dalek", "dep:mp-miniapp", "dep:parquet", "dep:tempfile", "moka/future", "mp-im?/postgres"]
+diesel-backend = ["diesel", "database", "dep:ed25519-dalek", "dep:parquet", "dep:tempfile", "moka/future", "mp-im?/postgres"]
+# Platform manifest and launch serving backed by PostgreSQL release snapshots.
+miniapp-distribution = ["diesel-backend", "dep:mp-miniapp"]
 # Optional ScyllaDB repository backend (ADR-0022, user decision 2026-10-27). OFF by default;
 # PostgreSQL stays the authoritative store. Select at runtime with DATABASE_BACKEND=scylla.
 scylla-backend = ["scylla", "database", "mp-im?/scylla-backend"]
@@ -620,4 +622,12 @@ required-features = ["im", "redis-cache"]
 
 [[test]]
 name = "dimina_version_cache_contract_test"
-required-features = ["redis-cache"]
+required-features = ["miniapp-distribution", "redis-cache"]
+
+[[test]]
+name = "launch_check_decision_test"
+required-features = ["miniapp-distribution"]
+
+[[test]]
+name = "release_snapshot_postgres_contract_test"
+required-features = ["miniapp-distribution"]

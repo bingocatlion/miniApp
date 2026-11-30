@@ -25,13 +25,13 @@ pub mod idempotent;
 mod im_credentials;
 #[cfg(feature = "diesel-backend")]
 mod issuer_host;
-#[cfg(feature = "diesel-backend")]
+#[cfg(feature = "miniapp-distribution")]
 pub mod launch;
-#[cfg(feature = "diesel-backend")]
+#[cfg(feature = "miniapp-distribution")]
 pub mod manifest;
 #[cfg(feature = "diesel-backend")]
 pub mod manifest_rotation;
-#[cfg(feature = "diesel-backend")]
+#[cfg(feature = "miniapp-distribution")]
 pub mod manifest_token;
 pub mod oauth;
 #[cfg(feature = "diesel-backend")]
@@ -204,8 +204,11 @@ pub fn configure(
 pub fn mount_all(surface: Surface, scope_prefix: &str, _cfg: &mut web::ServiceConfig) {
     #[cfg(feature = "diesel-backend")]
     if surface == Surface::Dist {
-        launch::mount(_cfg, scope_prefix);
-        manifest::mount(_cfg, scope_prefix);
+        #[cfg(feature = "miniapp-distribution")]
+        {
+            launch::mount(_cfg, scope_prefix);
+            manifest::mount(_cfg, scope_prefix);
+        }
         manifest_rotation::mount(_cfg, scope_prefix);
         device_registration::mount(_cfg, scope_prefix);
         dist_events::mount(_cfg, scope_prefix);

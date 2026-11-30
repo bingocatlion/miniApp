@@ -1393,9 +1393,21 @@ async fn should_be_idempotent_when_same_public_key() {
             .send()
             .await
             .unwrap();
-        assert_eq!(old_token.status().as_u16(), 401);
+        let status = old_token.status().as_u16();
+        if !cfg!(feature = "miniapp-distribution") {
+            assert!(
+                old_token.headers().contains_key("ratelimit-limit"),
+                "an unmounted manifest route must still use the generic quota"
+            );
+        }
         let old_token: Value = old_token.json().await.unwrap();
-        assert_eq!(old_token["code"], 3404);
-        assert_eq!(old_token["details"]["reason"], "revoked");
+        if cfg!(feature = "miniapp-distribution") {
+            assert_eq!(status, 401);
+            assert_eq!(old_token["code"], 3404);
+            assert_eq!(old_token["details"]["reason"], "revoked");
+        } else {
+            assert_eq!(status, 404);
+            assert_eq!(old_token["code"], 1002);
+        }
     }
 }

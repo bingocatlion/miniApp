@@ -101,6 +101,8 @@ Updates 死信的记录、存储契约、内存与 PostgreSQL 仓储、重放 wo
 
 小程序业务规则放在独立 `mp-miniapp` 库。发布快照、清单可见性、灰度选版与启动许可先迁入 `distribution`，复用 `mp-dist` 的分桶规则。平台宿主处理认证、快照读取、票据签发和 HTTP 错误映射。后续把平台宿主装配作为上层入口，支持其他项目独立复用通用服务和 IM 接口。 [业务库接入](../../../docs/detailed-design/services/mp-miniapp.md#21-分发规则的独立接入)
 
+`mp-server` 的 `miniapp-distribution` feature 控制清单、启动检查、发布快照仓储和缓存。默认平台构建开启它。`diesel-backend,im` 可独立选择 PostgreSQL、IM、设备注册和凭据装配。两种构建共用 API 目录，各自只注册已启用的路由。分发事件仍使用 PostgreSQL 宿主的原限流入口。
+
 独立与兼容入口共用 `mp-im` 的对等端处理器、PostgreSQL 仓储和证书授权。对等端授权使用已认证的 Wire2 租户、宿主、账号和设备，调用平台授予的宿主映射、证书验签公钥与当前状态查询。注册事务同时持久化端点和用于通话授权的证明。
 
 离线邮箱处理器、PostgreSQL 仓储以及过期批量删除均由 `mp-im` 提供。独立网关只清理其配置的租户和宿主，在受限事务内处理；平台 worker 以原有租约运行。两个入口的清理都会跳过其他事务持有行锁的条目。

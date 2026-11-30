@@ -1,6 +1,7 @@
 //! PostgreSQL contracts for manifest credentials (CT-31).
 #![cfg(feature = "diesel-backend")]
 
+#[cfg(feature = "miniapp-distribution")]
 #[path = "support/adapter_startup.rs"]
 mod adapter_startup;
 
@@ -29,6 +30,7 @@ struct Device {
 }
 
 /// The served distribution scope claims the manifest route and rejects requests without a token.
+#[cfg(feature = "miniapp-distribution")]
 #[actix_web::test]
 async fn should_require_manifest_token_on_the_served_distribution_route() {
     use actix_web::{http::header::CACHE_CONTROL, test, App};
@@ -55,6 +57,7 @@ async fn should_require_manifest_token_on_the_served_distribution_route() {
 }
 
 /// Seed a real miniapp and canonical artifact for the production manifest route.
+#[cfg(feature = "miniapp-distribution")]
 fn seed_manifest_release(
     admin: &mut PgConnection,
     device: &Device,
@@ -112,6 +115,7 @@ fn seed_manifest_release(
 }
 
 /// Build the runtime used by the serving binary, with a restricted PostgreSQL login.
+#[cfg(feature = "miniapp-distribution")]
 fn manifest_runtime(
     pool: mp_server::db::DbPool,
     signer: mp_server::storage::CdnSigner,
@@ -132,6 +136,7 @@ fn manifest_runtime(
 }
 
 /// Mount only the production distribution surface.
+#[cfg(feature = "miniapp-distribution")]
 fn mount_distribution(cfg: &mut actix_web::web::ServiceConfig) {
     use mp_server::{roles::Surface, surfaces};
     surfaces::configure(
@@ -143,6 +148,7 @@ fn mount_distribution(cfg: &mut actix_web::web::ServiceConfig) {
 }
 
 /// The production route resolves an alias and issues a scoped ticket with runtime policy.
+#[cfg(feature = "miniapp-distribution")]
 #[tokio::test]
 async fn should_authorize_alias_launch_with_ticket_and_runtime_settings() {
     use mp_kernel::{
@@ -508,6 +514,7 @@ async fn should_authorize_alias_launch_with_ticket_and_runtime_settings() {
 }
 
 /// MF-07 and MF-17 exercise real tenant scoping and a signed package served by the origin.
+#[cfg(feature = "miniapp-distribution")]
 #[actix_web::test]
 async fn should_serve_scoped_manifest_and_download_its_package() {
     use actix_web::{http::header, test, web, App};
@@ -718,6 +725,7 @@ async fn should_serve_scoped_manifest_and_download_its_package() {
 
 /// MF-10 through MF-12 exercise Web paths and trusted Redis versions through the served route.
 #[cfg(feature = "redis-cache")]
+#[cfg(feature = "miniapp-distribution")]
 #[actix_web::test]
 async fn should_apply_reported_dimina_and_sign_web_assets_through_cdn() {
     use actix_web::{http::header::CACHE_CONTROL, test, web, App};
@@ -883,6 +891,7 @@ async fn should_apply_reported_dimina_and_sign_web_assets_through_cdn() {
 }
 
 /// Exercise the shipping API process and its configured signing dependencies over HTTP.
+#[cfg(feature = "miniapp-distribution")]
 #[actix_web::test]
 async fn should_serve_manifest_with_configured_signer_in_api_process() {
     use mp_server::{
@@ -1048,6 +1057,7 @@ async fn should_serve_manifest_with_configured_signer_in_api_process() {
 }
 
 /// Verify aggregate quotas across real credentials and source addresses on the catalog route.
+#[cfg(feature = "miniapp-distribution")]
 #[actix_web::test]
 async fn should_limit_manifest_by_source_and_verified_host() {
     use actix_web::{http::header, test, web, App};
@@ -1228,6 +1238,7 @@ async fn should_limit_manifest_by_source_and_verified_host() {
 }
 
 /// MF-08 exercises the real credential decorator on the generated manifest route.
+#[cfg(feature = "miniapp-distribution")]
 #[actix_web::test]
 async fn should_accept_manifest_with_mt_only_and_ignore_ts_sign() {
     use actix_web::{test, App, HttpMessage, HttpRequest};
@@ -1332,6 +1343,7 @@ async fn should_accept_manifest_with_mt_only_and_ignore_ts_sign() {
 }
 
 /// MF-09 preserves the contract reasons through generated routing and the authentication decorator.
+#[cfg(feature = "miniapp-distribution")]
 #[actix_web::test]
 async fn should_reject_manifest_when_mt_revoked_or_expired() {
     use actix_web::{test, App, HttpRequest};

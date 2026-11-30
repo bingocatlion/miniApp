@@ -104,6 +104,8 @@ jobs:
           - name: im
             args: --features im
             im_tests: true
+          - name: im-postgres-base
+            args: --no-default-features --features diesel-backend,im
           - name: im-scylla
             args: --features im,scylla-backend
             im_tests: true
@@ -154,6 +156,14 @@ jobs:
             echo 'IM is present in the default mp-server dependency graph' >&2
             exit 1
           fi
+      - name: Verify the PostgreSQL IM host without miniapp distribution
+        if: matrix.name == 'im-postgres-base'
+        env:
+          CARGO_CHECK_ARGS: ${{ matrix.args }}
+        run: |
+          bash scripts/test/im-host-dependency-boundary.sh
+          read -r -a args <<< "$CARGO_CHECK_ARGS"
+          cargo test --locked -p mp-server "${args[@]}" --test surface_chains_test
       - name: Test the independent IM crate
         if: matrix.name == 'im'
         run: |

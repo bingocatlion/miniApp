@@ -34,6 +34,8 @@ mp-miniapp/src/
 
 当前 `mp-server` 的 PostgreSQL 宿主仍装配分发路由、鉴权、缓存和票据仓储。宿主继续使用已有 API 和发布快照 JSON。独立 `mp-im-gateway` 使用自己的接线。
 
+默认平台构建开启 `miniapp-distribution`，提供清单与启动检查。仅需 PostgreSQL IM 宿主时，可用 `cargo build --locked -p mp-server --no-default-features --features diesel-backend,im --bin mp-server`。该组合保留设备注册与 IM 凭据入口，清单和启动检查按未挂载路由返回。其他适配器按部署需要启用。 [IM 宿主构建合同](../../../scripts/test/im-host-dependency-boundary.sh)
+
 ## 3. app_id 与别名
 
 - `app_id = "mp_app_" + crockford_base32(miniapp.id)`（uuid v7 → 26 字符，总长 33）；与 `ids-time-config.md` §1 一致，小写输出，解析时大小写不敏感。

@@ -835,7 +835,7 @@ where
             let fut = self.service.call(req);
             return Box::pin(async move { Ok(fut.await?.map_into_left_body()) });
         }
-        #[cfg(feature = "diesel-backend")]
+        #[cfg(feature = "miniapp-distribution")]
         if dist_rate_limit::has_manifest_quota(req.request()) {
             let fut = self.service.call(req);
             return Box::pin(async move {

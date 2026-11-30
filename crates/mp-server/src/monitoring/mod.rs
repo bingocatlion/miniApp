@@ -10,7 +10,7 @@ pub mod file_metrics;
 pub mod http_metrics;
 #[cfg(feature = "im")]
 pub mod im_metrics;
-#[cfg(feature = "diesel-backend")]
+#[cfg(feature = "miniapp-distribution")]
 mod launch_metrics;
 pub mod mq_metrics;
 pub mod redis_metrics;
@@ -110,7 +110,7 @@ pub struct SystemMetrics {
     pub mq: MqObservabilityMetrics,
     pub redis: RedisMetrics,
     dimina_version_missing_total: AtomicU64,
-    #[cfg(feature = "diesel-backend")]
+    #[cfg(feature = "miniapp-distribution")]
     launch: launch_metrics::LaunchMetrics,
     host_sig_replay_skipped_total: AtomicU64,
     #[cfg(feature = "im")]
@@ -186,7 +186,7 @@ impl Default for SystemMetrics {
             mq: MqObservabilityMetrics::default(),
             redis: RedisMetrics::default(),
             dimina_version_missing_total: AtomicU64::new(0),
-            #[cfg(feature = "diesel-backend")]
+            #[cfg(feature = "miniapp-distribution")]
             launch: launch_metrics::LaunchMetrics::default(),
             host_sig_replay_skipped_total: AtomicU64::new(0),
             #[cfg(feature = "im")]
@@ -290,7 +290,7 @@ impl SystemMetrics {
     }
 
     /// Count a completed launch decision.
-    #[cfg(feature = "diesel-backend")]
+    #[cfg(feature = "miniapp-distribution")]
     pub(crate) fn record_launch_check(
         &self,
         decision: crate::services::launch_check::LaunchDecision,
@@ -997,7 +997,7 @@ impl SystemMetrics {
     }
 
     fn append_prometheus_metrics(&self, output: &mut String) {
-        #[cfg(feature = "diesel-backend")]
+        #[cfg(feature = "miniapp-distribution")]
         self.launch.append(output);
         write_prometheus_metric(
             output,

@@ -1,12 +1,16 @@
 //! Distribution route quotas using the configured HTTP limiter backend.
 
+#[cfg(feature = "miniapp-distribution")]
+use std::net::IpAddr;
 use std::{
-    net::IpAddr,
     sync::Arc,
     time::{Duration, Instant},
 };
 
-use actix_web::{dev::ServiceResponse, http::Method, web, HttpMessage, HttpRequest};
+#[cfg(feature = "miniapp-distribution")]
+use actix_web::http::Method;
+use actix_web::{dev::ServiceResponse, web, HttpMessage, HttpRequest};
+#[cfg(feature = "miniapp-distribution")]
 use mp_contract::{DistManifestGet, MethodSpec};
 use parking_lot::Mutex;
 use uuid::Uuid;
@@ -18,29 +22,39 @@ use crate::{
 };
 
 use super::{
-    add_rate_limit_headers, add_retry_after_header, credential_rate_limit_policy,
-    http_rate_limit_backend_from_env, CredentialKind, CredentialRateLimitRule,
-    HttpRateLimitBackend, HttpRateLimitConfig, RateLimitBackendResult, RateLimitCredential,
-    RateLimitDecision,
+    add_rate_limit_headers, add_retry_after_header, http_rate_limit_backend_from_env,
+    HttpRateLimitBackend, HttpRateLimitConfig, RateLimitBackendResult, RateLimitDecision,
+};
+#[cfg(feature = "miniapp-distribution")]
+use super::{
+    credential_rate_limit_policy, CredentialKind, CredentialRateLimitRule, RateLimitCredential,
 };
 
 const WINDOW: Duration = Duration::from_secs(60);
 
-/// One process-wide limiter for manifest and launch routes.
+/// One process-wide limiter for distribution routes.
 pub struct DistRateLimit {
     backend: Arc<dyn HttpRateLimitBackend>,
     metrics: Arc<SystemMetrics>,
+    #[cfg(feature = "miniapp-distribution")]
+    manifest: ManifestQuota,
+    last_cleanup: Mutex<Instant>,
+}
+
+/// Limits and trusted proxy state used by manifest and launch routes.
+#[cfg(feature = "miniapp-distribution")]
+struct ManifestQuota {
     ip_limit: HttpRateLimitConfig,
     token_limit: HttpRateLimitConfig,
     host_limit: HttpRateLimitConfig,
     launch_device_limit: HttpRateLimitConfig,
     trusted_proxies: Vec<IpAddr>,
-    last_cleanup: Mutex<Instant>,
 }
 
-impl DistRateLimit {
-    /// Open the shared limiter backend and validate the manifest policy.
-    pub fn from_env(config: &DistConfig, metrics: Arc<SystemMetrics>) -> std::io::Result<Self> {
+#[cfg(feature = "miniapp-distribution")]
+impl ManifestQuota {
+    /// Validates the policy for the installed manifest and launch endpoints.
+    fn new(config: &DistConfig) -> std::io::Result<Self> {
         use std::io::{Error, ErrorKind};
 
         let limits = [
@@ -73,8 +87,6 @@ impl DistRateLimit {
         });
         let launch = credential_rate_limit_policy(CredentialRateLimitRule::LaunchCheckDevice);
         Ok(Self {
-            backend: http_rate_limit_backend_from_env(),
-            metrics,
             ip_limit,
             token_limit,
             host_limit,
@@ -83,11 +95,26 @@ impl DistRateLimit {
                 max_requests: launch.max_requests,
             },
             trusted_proxies,
+        })
+    }
+}
+
+impl DistRateLimit {
+    /// Opens the shared limiter backend and validates the enabled route policies.
+    pub fn from_env(config: &DistConfig, metrics: Arc<SystemMetrics>) -> std::io::Result<Self> {
+        #[cfg(not(feature = "miniapp-distribution"))]
+        let _ = config;
+        Ok(Self {
+            #[cfg(feature = "miniapp-distribution")]
+            manifest: ManifestQuota::new(config)?,
+            backend: http_rate_limit_backend_from_env(),
+            metrics,
             last_cleanup: Mutex::new(Instant::now()),
         })
     }
 
     /// Check the source before token verification or release lookup.
+    #[cfg(feature = "miniapp-distribution")]
     pub(crate) async fn check_ip(
         limiter: web::Data<Self>,
         req: &HttpRequest,
@@ -99,7 +126,7 @@ impl DistRateLimit {
             limiter.cleanup_if_due();
             limiter.check(
                 &format!("dist:manifest:ip:{source}"),
-                &limiter.ip_limit,
+                &limiter.manifest.ip_limit,
                 "ip",
             )
         })
@@ -109,6 +136,7 @@ impl DistRateLimit {
     }
 
     /// Check verified identities before the handler loads application data.
+    #[cfg(feature = "miniapp-distribution")]
     pub(crate) async fn check_credentials(
         limiter: web::Data<Self>,
         req: &HttpRequest,
@@ -123,7 +151,7 @@ impl DistRateLimit {
         let decision = tokio::task::spawn_blocking(move || {
             let token_decision = limiter.check(
                 &format!("dist:manifest:token:{token}"),
-                &limiter.token_limit,
+                &limiter.manifest.token_limit,
                 "token",
             )?;
             if token_decision.result.is_err() {
@@ -131,7 +159,7 @@ impl DistRateLimit {
             }
             let host_decision = limiter.check(
                 &format!("dist:manifest:host:{host}"),
-                &limiter.host_limit,
+                &limiter.manifest.host_limit,
                 "host",
             )?;
             Ok(more_restrictive(token_decision, host_decision))
@@ -142,6 +170,7 @@ impl DistRateLimit {
     }
 
     /// Count launch requests only after the request device has been authenticated.
+    #[cfg(feature = "miniapp-distribution")]
     pub(crate) async fn check_launch(
         limiter: web::Data<Self>,
         req: &HttpRequest,
@@ -151,7 +180,7 @@ impl DistRateLimit {
             limiter.cleanup_if_due();
             limiter.check(
                 &format!("dist:launch:device:{device}"),
-                &limiter.launch_device_limit,
+                &limiter.manifest.launch_device_limit,
                 "device",
             )
         })
@@ -183,9 +212,10 @@ impl DistRateLimit {
     }
 
     /// Resolve the nearest untrusted address in the chain reported by a known proxy.
+    #[cfg(feature = "miniapp-distribution")]
     fn source_ip(&self, req: &HttpRequest) -> Option<IpAddr> {
         let peer = req.peer_addr()?.ip().to_canonical();
-        if !self.trusted_proxies.contains(&peer) {
+        if !self.manifest.trusted_proxies.contains(&peer) {
             return Some(peer);
         }
 
@@ -201,7 +231,7 @@ impl DistRateLimit {
                 return Some(peer);
             };
             let address = address.to_canonical();
-            if !self.trusted_proxies.contains(&address) {
+            if !self.manifest.trusted_proxies.contains(&address) {
                 return Some(address);
             }
         }
@@ -255,6 +285,7 @@ impl DistRateLimit {
 }
 
 /// Defer the generic IP limiter only when a manifest policy will run on this catalog route.
+#[cfg(feature = "miniapp-distribution")]
 pub(crate) fn has_manifest_quota(req: &HttpRequest) -> bool {
     req.method() == Method::GET
         && req.app_data::<web::Data<DistRateLimit>>().is_some()
