@@ -32,7 +32,7 @@ pub mod authorization_policy_expiry_dispatcher;
 pub mod device_certificate;
 #[cfg(all(feature = "miniapp-distribution", feature = "redis-cache"))]
 pub mod dimina_version;
-#[cfg(feature = "diesel-backend")]
+#[cfg(feature = "miniapp-distribution")]
 pub(crate) mod dist_events;
 pub mod file;
 #[cfg(feature = "diesel-backend")]

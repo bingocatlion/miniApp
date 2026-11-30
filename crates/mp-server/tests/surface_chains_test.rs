@@ -237,6 +237,7 @@ async fn route_catalog_applies_the_miniapp_distribution_feature() {
         "dist.launch.check",
         "dist.manifest.get",
         "dist.manifest_token.rotate",
+        "dist.events.batch",
     ] {
         assert_eq!(mounted(id), cfg!(feature = "miniapp-distribution"), "{id}");
     }

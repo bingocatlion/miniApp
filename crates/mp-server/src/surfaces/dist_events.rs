@@ -5,6 +5,7 @@ use mp_contract::{
     server::{mount_scoped_resource, Handle},
     DistEventsBatch, DistEventsBatchRequest, DistEventsBatchResponse,
 };
+use mp_miniapp::events::MAX_EVENTS_PER_BATCH;
 use serde_json::json;
 
 use crate::{
@@ -18,8 +19,6 @@ use super::{
     host_signature::{verify_configured, HostContext},
     Envelope,
 };
-
-const MAX_EVENTS_PER_BATCH: usize = 500;
 
 /// Mounts the catalog method behind raw-body Host signature verification.
 pub(super) fn mount(cfg: &mut web::ServiceConfig, prefix: &str) {

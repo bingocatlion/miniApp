@@ -17,7 +17,7 @@ use futures_util::future::{ok, LocalBoxFuture, Ready};
 
 use crate::config::DistConfig;
 
-#[cfg(feature = "diesel-backend")]
+#[cfg(feature = "miniapp-distribution")]
 #[path = "dist_rate_limit.rs"]
 pub mod dist_rate_limit;
 
@@ -866,7 +866,7 @@ where
                 let window = self.limiter.config.window.as_secs();
                 Box::pin(async move {
                     let mut res = fut.await?;
-                    #[cfg(feature = "diesel-backend")]
+                    #[cfg(feature = "miniapp-distribution")]
                     if dist_rate_limit::apply_dist_headers(&mut res) {
                         return Ok(res.map_into_left_body());
                     }

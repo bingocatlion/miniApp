@@ -142,6 +142,14 @@ async fn events_batch_test() {
             ("KMS_HOST_KEY_WRAP_REF", HOST_WRAP_REF),
             ("KMS_TENANT_KEY_WRAP_REF", TENANT_WRAP_REF),
             ("HTTP_RATE_LIMIT_MAX_REQUESTS", "1000"),
+            (
+                "DIST_MANIFEST_RPM_PER_HOST",
+                if cfg!(feature = "miniapp-distribution") {
+                    "20000"
+                } else {
+                    "0"
+                },
+            ),
         ],
     )
     .await;
@@ -171,6 +179,20 @@ async fn events_batch_test() {
     let accepted = send(&batch(500)).send().await.unwrap();
 
     // then
+    if !cfg!(feature = "miniapp-distribution") {
+        assert_eq!(accepted.status().as_u16(), 404);
+        assert_eq!(accepted.headers()["ratelimit-limit"], "1000");
+        assert_eq!(accepted.json::<Value>().await.unwrap()["code"], 1002);
+        let empty = diesel::sql_query(
+            "SELECT NOT EXISTS (SELECT 1 FROM mp_dist.sdk_event_inbox)
+                AND NOT EXISTS (SELECT 1 FROM mp_analytics.analytics_outbox) AS ok",
+        )
+        .get_result::<Check>(&mut owner)
+        .unwrap();
+        assert!(empty.ok);
+        server.kill().await.unwrap();
+        return;
+    }
     let status = accepted.status();
     let body: Value = accepted.json().await.unwrap();
     assert_eq!(status.as_u16(), 200, "{body}");

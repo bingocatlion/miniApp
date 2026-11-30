@@ -310,7 +310,7 @@ async fn receive_hint(bus: &MqClient, apply: impl FnOnce(&[u8]) -> bool) -> MqRe
 
 兼容 IM 入口由 `im_bootstrap::ImHost` 装配。它选择运行网关的角色并提供就绪探针、Wire2 路由、平台凭据、推送凭据和维护任务。Auth 角色可单独签发凭据，`im` 或 `all` 角色才启动兼容网关。关闭 feature 时，适配器报告 `checks.im=disabled`，公开面仍由原路由返回 3800。 [装配入口](../../../crates/mp-server/src/im_bootstrap.rs)
 
-默认构建开启 `miniapp-distribution`，装配清单、清单令牌轮换、启动检查和发布快照仓储。选择 `--no-default-features --features diesel-backend,im` 时，IM 宿主保留设备注册、设备会话和 IM 凭据接入，清单、轮换和启动检查返回 404 / 1002。设备注册仍按现有契约返回首个清单令牌。 [业务库接入](mp-miniapp.md#21-分发规则的独立接入)
+默认构建开启 `miniapp-distribution`，装配清单、清单令牌轮换、启动检查、发布快照仓储和 SDK 事件上报。选择 `--no-default-features --features diesel-backend,im` 时，IM 宿主保留设备注册、设备会话和 IM 凭据接入。清单、轮换、启动检查和事件上报返回 404 / 1002，并使用通用 HTTP 配额。设备注册仍按现有契约返回首个清单令牌。 [业务库接入](mp-miniapp.md#21-分发规则的独立接入)
 
 ### PostgreSQL IM 源码迁移
 

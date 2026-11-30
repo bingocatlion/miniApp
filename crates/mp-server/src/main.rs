@@ -1188,7 +1188,7 @@ async fn main() -> std::io::Result<()> {
     } else {
         None
     };
-    #[cfg(feature = "diesel-backend")]
+    #[cfg(feature = "miniapp-distribution")]
     let dist_quota = (serves_dist && db_pool.is_some())
         .then(|| {
             middleware::rate_limit::dist_rate_limit::DistRateLimit::from_env(
@@ -1278,7 +1278,7 @@ async fn main() -> std::io::Result<()> {
         if let Some(runtime) = &launch_runtime {
             app = app.app_data(runtime.clone());
         }
-        #[cfg(feature = "diesel-backend")]
+        #[cfg(feature = "miniapp-distribution")]
         if let Some(quota) = &dist_quota {
             app = app.app_data(quota.clone());
         }

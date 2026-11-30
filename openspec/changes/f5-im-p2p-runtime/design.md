@@ -109,7 +109,7 @@ Updates 死信的记录、存储契约、内存与 PostgreSQL 仓储、重放 wo
 
 小程序业务规则放在独立 `mp-miniapp` 库。发布快照、清单可见性、灰度选版与启动许可先迁入 `distribution`，复用 `mp-dist` 的分桶规则。平台宿主处理认证、快照读取、票据签发和 HTTP 错误映射。后续把平台宿主装配作为上层入口，支持其他项目独立复用通用服务和 IM 接口。 [业务库接入](../../../docs/detailed-design/services/mp-miniapp.md#21-分发规则的独立接入)
 
-`mp-server` 的 `miniapp-distribution` feature 控制清单、清单令牌轮换、启动检查、发布快照仓储和缓存。默认平台构建开启它。`diesel-backend,im` 可独立选择 PostgreSQL、IM、设备注册和凭据装配。两种构建共用 API 目录，各自只注册已启用的路由。设备注册保留首次清单令牌，分发事件继续使用 PostgreSQL 宿主的原限流入口。
+`mp-server` 的 `miniapp-distribution` feature 控制清单、清单令牌轮换、启动检查、发布快照仓储及缓存、SDK 事件上报。默认平台构建开启它。`diesel-backend,im` 可独立选择 PostgreSQL、IM、设备注册和凭据装配。两种构建共用 API 目录，各自只注册已启用的路由。设备注册保留首次清单令牌。启用分发时，`mp-miniapp` 校验 SDK 事件，PostgreSQL 宿主执行原有限流和写入事务。
 
 源码交付以已提交版本生成独立 Cargo workspace。导出器选择服务宿主、IM、协议、运行时公共库、迁移 CLI 和构建契约。导出清单排除小程序分发库和 SDK，锁文件由 Cargo 基于源锁更新。复用 Cargo 目标目录时，迁移脚本以当前工作区定位同一批迁移输入。运行合同从导出目录验收 `core,im` 迁移、平台凭据和双独立网关 WSS。 [源码迁移](../../../docs/detailed-design/services/mp-server.md#postgresql-im-源码迁移)
 

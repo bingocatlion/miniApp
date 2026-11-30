@@ -2,13 +2,13 @@
 
 use std::collections::HashSet;
 
-use chrono::{DateTime, Duration, Utc};
+use chrono::{DateTime, Utc};
 use diesel::{
     sql_types::{Array, Jsonb, Timestamptz, Uuid as SqlUuid},
     PgConnection, QueryableByName, RunQueryDsl,
 };
 use mp_contract::{DistEventsBatchRequest, DistEventsBatchRequestEvents};
-use mp_kernel::ids::PublicIdKind;
+use mp_miniapp::events::SdkEvent;
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -29,39 +29,21 @@ struct MiniAppId {
 }
 
 struct Candidate<'a> {
-    app_id: Uuid,
-    name: &'static str,
-    ts: DateTime<Utc>,
+    parsed: SdkEvent,
     event: &'a DistEventsBatchRequestEvents,
 }
 
 impl<'a> Candidate<'a> {
-    /// Accepts supported event types, canonical app IDs and in-range SDK timestamps.
+    /// Keeps the original wire fields needed for the analytics payload and retry key.
     fn parse(event: &'a DistEventsBatchRequestEvents, now: DateTime<Utc>) -> Option<Self> {
-        let name = match event.r#type.as_str() {
-            "launch" => "MiniAppLaunch",
-            "update_check" => "UpdateCheck",
-            "update_downloaded" => "UpdateDownloaded",
-            "update_applied" => "UpdateApplied",
-            "update_failed" => "UpdateFailed",
-            _ => return None,
-        };
-        let app_id = PublicIdKind::MiniApp
-            .decode(&event.app_id)
-            .map(Uuid::from_u128)?;
-        let ts = DateTime::parse_from_rfc3339(&event.ts)
-            .ok()?
-            .with_timezone(&Utc);
-        if ts < now - Duration::days(7) || ts > now + Duration::minutes(5) || event.version_code < 0
-        {
-            return None;
-        }
-        Some(Self {
-            app_id,
-            name,
-            ts,
-            event,
-        })
+        let parsed = SdkEvent::parse(
+            &event.r#type,
+            &event.app_id,
+            &event.ts,
+            event.version_code,
+            now,
+        )?;
+        Some(Self { parsed, event })
     }
 
     /// Builds a bounded analytics intent with a stable retry key and no raw device identifier.
@@ -78,17 +60,17 @@ impl<'a> Candidate<'a> {
             &batch.dimina,
             &batch.os,
         );
-        payload["app_id"] = json!(self.app_id);
+        payload["app_id"] = json!(self.parsed.app_id);
         payload["host_app_id"] = json!(host);
         payload["version_code"] = json!(self.event.version_code);
         payload["device_hash"] = json!(hex::encode(device));
         if matches!(
-            self.name,
+            self.parsed.name,
             "UpdateDownloaded" | "UpdateApplied" | "UpdateFailed"
         ) {
             payload["target_version_code"] = json!(self.event.version_code);
         }
-        if self.name == "UpdateFailed" {
+        if self.parsed.name == "UpdateFailed" {
             let reason = match self.event.reason.as_deref() {
                 Some(reason @ ("network" | "sha_mismatch" | "unzip" | "disk")) => reason,
                 _ => "other",
@@ -107,12 +89,12 @@ impl<'a> Candidate<'a> {
             digest.update(reference.as_bytes());
         } else {
             digest.update(self.event.r#type.as_bytes());
-            digest.update(self.app_id.as_bytes());
-            digest.update(self.ts.timestamp_millis().to_be_bytes());
+            digest.update(self.parsed.app_id.as_bytes());
+            digest.update(self.parsed.timestamp.timestamp_millis().to_be_bytes());
         }
         NewAnalyticsOutbox {
-            event: self.name.into(),
-            ts: self.ts,
+            event: self.parsed.name.into(),
+            ts: self.parsed.timestamp,
             payload,
             dedup_key: Some(hex::encode(digest.finalize())),
         }
@@ -135,7 +117,7 @@ pub(crate) fn write_batch(
         .iter()
         .filter_map(|event| Candidate::parse(event, now))
         .collect();
-    let app_ids: Vec<_> = candidates.iter().map(|event| event.app_id).collect();
+    let app_ids: Vec<_> = candidates.iter().map(|event| event.parsed.app_id).collect();
     let writer = PostgresOutboxWriter;
     TenantTx::run_outbox(connection, scope.tenant_id, |tx| {
         let apps: HashSet<_> = diesel::sql_query(
@@ -149,7 +131,7 @@ pub(crate) fn write_batch(
         .collect();
         let mut accepted = 0;
         for candidate in candidates {
-            if apps.contains(&candidate.app_id) {
+            if apps.contains(&candidate.parsed.app_id) {
                 writer.write_analytics(
                     tx,
                     candidate.into_intent(scope.host_app_id, device, &batch),

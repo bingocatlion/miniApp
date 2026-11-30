@@ -5301,7 +5301,9 @@ dependencies = [
 name = "mp-miniapp"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "mp-dist",
+ "mp-kernel",
  "serde",
  "tracing",
  "uuid",

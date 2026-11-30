@@ -91,7 +91,7 @@ assert {"gateway-bin", "redis-cache"}.issubset(artifacts["mp-im-gateway"]["featu
 routes = json.loads(subprocess.check_output([server["executable"], "routes", "--json"]))
 ids = {route["id"] for route in routes}
 assert {"dist.device.register", "oauth.im.credentials"}.issubset(ids)
-assert {"dist.manifest.get", "dist.launch.check", "dist.manifest_token.rotate"}.isdisjoint(ids), ids
+assert {"dist.manifest.get", "dist.launch.check", "dist.manifest_token.rotate", "dist.events.batch"}.isdisjoint(ids), ids
 PY
 
 cd "$fixture"
@@ -125,7 +125,7 @@ assert "miniapp-distribution" not in host["features"]
 routes = json.loads(subprocess.check_output([host["executable"], "routes", "--json"]))
 ids = {route["id"] for route in routes}
 assert {"dist.device.register", "oauth.im.credentials"}.issubset(ids), ids
-assert {"dist.manifest.get", "dist.launch.check", "dist.manifest_token.rotate"}.isdisjoint(ids), ids
+assert {"dist.manifest.get", "dist.launch.check", "dist.manifest_token.rotate", "dist.events.batch"}.isdisjoint(ids), ids
 shutil.copy2(host["executable"], sys.argv[2])
 PY
         test_features+=,scylla-backend

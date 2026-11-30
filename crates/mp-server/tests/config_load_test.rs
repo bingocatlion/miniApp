@@ -201,7 +201,7 @@ fn should_load_manifest_quota_settings_and_proxy_addresses() {
     assert_eq!(selected.manifest_rpm_per_host, 1500);
     assert_eq!(selected.trusted_proxies, "10.0.0.3,10.0.0.4");
 
-    #[cfg(feature = "diesel-backend")]
+    #[cfg(feature = "miniapp-distribution")]
     for invalid in [
         ("DIST_MANIFEST_RPM_PER_HOST", "0"),
         ("TRUSTED_PROXIES", "unlisted.example.test"),

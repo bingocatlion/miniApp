@@ -24,7 +24,7 @@ mod models;
 mod runtime;
 mod traits;
 
-#[cfg(feature = "diesel-backend")]
+#[cfg(feature = "miniapp-distribution")]
 pub(crate) use catalog::dist_event_metadata;
 pub use catalog::NormalizedAnalyticsEvent;
 #[cfg(feature = "analytics-clickhouse")]

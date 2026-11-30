@@ -1,16 +1,12 @@
 //! Distribution route quotas using the configured HTTP limiter backend.
 
-#[cfg(feature = "miniapp-distribution")]
-use std::net::IpAddr;
 use std::{
+    net::IpAddr,
     sync::Arc,
     time::{Duration, Instant},
 };
 
-#[cfg(feature = "miniapp-distribution")]
-use actix_web::http::Method;
-use actix_web::{dev::ServiceResponse, web, HttpMessage, HttpRequest};
-#[cfg(feature = "miniapp-distribution")]
+use actix_web::{dev::ServiceResponse, http::Method, web, HttpMessage, HttpRequest};
 use mp_contract::{DistManifestGet, MethodSpec};
 use parking_lot::Mutex;
 use uuid::Uuid;
@@ -22,12 +18,10 @@ use crate::{
 };
 
 use super::{
-    add_rate_limit_headers, add_retry_after_header, http_rate_limit_backend_from_env,
-    HttpRateLimitBackend, HttpRateLimitConfig, RateLimitBackendResult, RateLimitDecision,
-};
-#[cfg(feature = "miniapp-distribution")]
-use super::{
-    credential_rate_limit_policy, CredentialKind, CredentialRateLimitRule, RateLimitCredential,
+    add_rate_limit_headers, add_retry_after_header, credential_rate_limit_policy,
+    http_rate_limit_backend_from_env, CredentialKind, CredentialRateLimitRule,
+    HttpRateLimitBackend, HttpRateLimitConfig, RateLimitBackendResult, RateLimitCredential,
+    RateLimitDecision,
 };
 
 const WINDOW: Duration = Duration::from_secs(60);
@@ -36,13 +30,11 @@ const WINDOW: Duration = Duration::from_secs(60);
 pub struct DistRateLimit {
     backend: Arc<dyn HttpRateLimitBackend>,
     metrics: Arc<SystemMetrics>,
-    #[cfg(feature = "miniapp-distribution")]
     manifest: ManifestQuota,
     last_cleanup: Mutex<Instant>,
 }
 
 /// Limits and trusted proxy state used by manifest and launch routes.
-#[cfg(feature = "miniapp-distribution")]
 struct ManifestQuota {
     ip_limit: HttpRateLimitConfig,
     token_limit: HttpRateLimitConfig,
@@ -51,7 +43,6 @@ struct ManifestQuota {
     trusted_proxies: Vec<IpAddr>,
 }
 
-#[cfg(feature = "miniapp-distribution")]
 impl ManifestQuota {
     /// Validates the policy for the installed manifest and launch endpoints.
     fn new(config: &DistConfig) -> std::io::Result<Self> {
@@ -102,10 +93,7 @@ impl ManifestQuota {
 impl DistRateLimit {
     /// Opens the shared limiter backend and validates the enabled route policies.
     pub fn from_env(config: &DistConfig, metrics: Arc<SystemMetrics>) -> std::io::Result<Self> {
-        #[cfg(not(feature = "miniapp-distribution"))]
-        let _ = config;
         Ok(Self {
-            #[cfg(feature = "miniapp-distribution")]
             manifest: ManifestQuota::new(config)?,
             backend: http_rate_limit_backend_from_env(),
             metrics,
@@ -114,7 +102,6 @@ impl DistRateLimit {
     }
 
     /// Check the source before token verification or release lookup.
-    #[cfg(feature = "miniapp-distribution")]
     pub(crate) async fn check_ip(
         limiter: web::Data<Self>,
         req: &HttpRequest,
@@ -136,7 +123,6 @@ impl DistRateLimit {
     }
 
     /// Check verified identities before the handler loads application data.
-    #[cfg(feature = "miniapp-distribution")]
     pub(crate) async fn check_credentials(
         limiter: web::Data<Self>,
         req: &HttpRequest,
@@ -170,7 +156,6 @@ impl DistRateLimit {
     }
 
     /// Count launch requests only after the request device has been authenticated.
-    #[cfg(feature = "miniapp-distribution")]
     pub(crate) async fn check_launch(
         limiter: web::Data<Self>,
         req: &HttpRequest,
@@ -212,7 +197,6 @@ impl DistRateLimit {
     }
 
     /// Resolve the nearest untrusted address in the chain reported by a known proxy.
-    #[cfg(feature = "miniapp-distribution")]
     fn source_ip(&self, req: &HttpRequest) -> Option<IpAddr> {
         let peer = req.peer_addr()?.ip().to_canonical();
         if !self.manifest.trusted_proxies.contains(&peer) {
@@ -285,7 +269,6 @@ impl DistRateLimit {
 }
 
 /// Defer the generic IP limiter only when a manifest policy will run on this catalog route.
-#[cfg(feature = "miniapp-distribution")]
 pub(crate) fn has_manifest_quota(req: &HttpRequest) -> bool {
     req.method() == Method::GET
         && req.app_data::<web::Data<DistRateLimit>>().is_some()

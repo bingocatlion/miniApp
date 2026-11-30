@@ -2137,3 +2137,9 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 
 - IM 专用宿主的路由清单排除清单令牌轮换。轮换的 HTTP 模块、启动接线及签名轮换仓储随 `miniapp-distribution` 启用。共享设备注册保持响应字段与初始令牌签发契约。 [API 说明](../detailed-design/api/catalog.md)
 - 默认平台和 IM 专用构建在 PostgreSQL 17.12 与 Redis 上各通过 6 项。关闭分发时，有效签名请求返回 404 / 1002，原令牌状态及有效期保留。开启分发时验证实际轮换和设备密钥替换。F5 为 48/59。 [回归记录](../bugfix/BugFix-20261201-im-manifest-rotation-boundary.md)
+
+### 2026-12-01 · 小程序 SDK 事件归入分发模块
+
+- 事件类型、应用 ID、时间窗口和版本校验进入 `mp-miniapp`。宿主继续处理验签、配额、租户范围及收件箱和 outbox 的同事务写入。 [业务库说明](../detailed-design/services/mp-miniapp.md#21-分发规则的独立接入)
+- 关闭分发后，实际签名上报走通用配额并返回 404 / 1002，两张目标表均无写入。IM 专用构建通过 21 项配置、路由与实库回归。F5 为 48/59。 [回归记录](../bugfix/BugFix-20261201-im-distribution-events-boundary.md)
+- 默认平台通过 37 项配置、路由及实库回归，覆盖 SDK 投递、幂等、越租户过滤、事务回滚及专用配额。独立业务库通过 3 项。 [独立事件规则](../../crates/mp-miniapp/tests/event_ingestion.rs)
