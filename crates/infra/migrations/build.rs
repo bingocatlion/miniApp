@@ -3,10 +3,12 @@
 //! RLS exemption contract `docs/detailed-design/db/rls-exempt.json`. diesel's `embed_migrations!` embeds the same
 //! directories for running (`im` only with the `im` feature).
 use std::fmt::Write as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+    let manifest_dir =
+        std::env::var_os("CARGO_MANIFEST_DIR").expect("Cargo sets CARGO_MANIFEST_DIR");
+    let root = PathBuf::from(manifest_dir)
         .join("../../..")
         .canonicalize()?;
     let db = root.join("db");
