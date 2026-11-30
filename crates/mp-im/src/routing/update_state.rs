@@ -262,17 +262,27 @@ impl UpdateStateManager {
     }
 
     pub fn next_channel_state_for_app(&self, app_id: i64, channel_id: i64) -> ChannelStateSnapshot {
-        let app_id = self.normalize_app_id(app_id);
+        self.update_channel_state_for_app(app_id, channel_id, |current| current.saturating_add(1))
+    }
+
+    /// Changes one channel head using its application-scoped state key.
+    fn update_channel_state_for_app(
+        &self,
+        app_id: i64,
+        channel_id: i64,
+        update_pts: impl FnOnce(i64) -> i64,
+    ) -> ChannelStateSnapshot {
+        let key = (self.normalize_app_id(app_id), channel_id);
         let mut guard = self.channel_states.write();
-        let state = match guard.entry((app_id, channel_id)) {
+        let state = match guard.entry(key) {
             std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
             std::collections::hash_map::Entry::Vacant(entry) => {
-                let loaded = self.load_channel_state_from_store(channel_id);
+                let loaded = self.load_channel_state_from_store(key);
                 entry.insert(loaded.unwrap_or_default())
             }
         };
 
-        state.pts = state.pts.saturating_add(1);
+        state.pts = update_pts(state.pts);
         state.date = current_timestamp_secs();
 
         let snapshot = ChannelStateSnapshot {
@@ -280,7 +290,7 @@ impl UpdateStateManager {
             date: state.date,
         };
 
-        self.persist_channel_state(channel_id, snapshot);
+        self.persist_channel_state(key, snapshot);
         snapshot
     }
 
@@ -304,7 +314,7 @@ impl UpdateStateManager {
         }
 
         drop(guard);
-        self.load_channel_state_from_store(channel_id)
+        self.load_channel_state_from_store((app_id, channel_id))
             .map(|state| ChannelStateSnapshot {
                 pts: state.pts,
                 date: state.date,
@@ -381,6 +391,20 @@ impl UpdateStateManager {
         queue.push_back(StoredUpdate { pts, update });
         while queue.len() > MAX_UPDATES_PER_CHANNEL {
             queue.pop_front();
+        }
+    }
+
+    /// Makes an already allocated update visible before advancing its host's channel head.
+    pub fn apply_channel_update_for_app(
+        &self,
+        app_id: i64,
+        channel_id: i64,
+        pts: i64,
+        update: UkUpdate,
+    ) {
+        self.record_channel_update_for_app(app_id, channel_id, pts, update);
+        if pts > 0 {
+            self.update_channel_state_for_app(app_id, channel_id, |current| current.max(pts));
         }
     }
 
@@ -579,13 +603,13 @@ impl UpdateStateManager {
         None
     }
 
-    fn load_channel_state_from_store(&self, _channel_id: i64) -> Option<ChannelState> {
+    fn load_channel_state_from_store(&self, _scope: ChannelScopeKey) -> Option<ChannelState> {
         None
     }
 
     fn persist_state(&self, _scope: AccountScopeKey, _snapshot: UpdateStateSnapshot) {}
 
-    fn persist_channel_state(&self, _channel_id: i64, _snapshot: ChannelStateSnapshot) {}
+    fn persist_channel_state(&self, _scope: ChannelScopeKey, _snapshot: ChannelStateSnapshot) {}
 }
 
 impl Default for UpdateStateManager {

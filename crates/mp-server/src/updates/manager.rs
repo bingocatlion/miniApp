@@ -44,17 +44,19 @@ use crate::updates::traits::delivery_msg_id_map::{
 use crate::updates::traits::event_bus::{UpdatesEventConsumer, UpdatesEventProducer};
 use crate::updates::types::{
     CleanupTask, CleanupTaskType, GetStateContext, PushNotification, PushType, TaskStatus,
-    UpdateMessage, UpdatePartitionKey, UpdatesEvent, UpdatesStorageError, WritePtsResult,
+    UpdateMessage, UpdatePartitionKey, UpdatesEvent, UpdatesStorageError, WriteChannelResult,
+    WritePtsResult,
 };
-#[cfg(test)]
-use crate::updates::write::build_write_pts_event;
-use crate::updates::write::channel_writer::{ChannelWriter, SupergroupDispatchMode};
+use crate::updates::write::channel_writer::{
+    ChannelUpdatesWriter, ChannelWriter, SupergroupDispatchMode,
+};
 use crate::updates::write::seq_deliverer::SeqDeliverer;
 use crate::updates::write::seq_drain::SeqDrainer;
 use crate::updates::write::supergroup_member_cache::SupergroupMemberCountCache;
+#[cfg(test)]
+use crate::updates::write::{build_write_pts_event, requires_immediate_difference_visibility};
 use crate::updates::write::{
-    build_write_channel_event, build_write_qts_event, delivery_class_for_update,
-    pts_count_for_update, qts_count_for_update, requires_immediate_difference_visibility,
+    build_write_qts_event, delivery_class_for_update, pts_count_for_update, qts_count_for_update,
     UpdateDeliveryClass,
 };
 use mp_im::updates::event_bus::device_lifecycle::confirm_qts;
@@ -1187,10 +1189,16 @@ impl UpdatesManager {
         update: UkUpdate,
     ) {
         let (app_id, device_id) = normalize_scope_ids(app_id, device_id);
-        match delivery_class_for_update(&update) {
-            UpdateDeliveryClass::ChannelPts => {}
-            UpdateDeliveryClass::Unknown if update.kind.is_none() => {}
-            rejected_class => {
+        let position = WriteChannelResult {
+            app_id,
+            channel_id,
+            device_id,
+            pts,
+            seq,
+        };
+        let message = match ChannelUpdatesWriter::prepare(position, update) {
+            Ok(message) => message,
+            Err(rejected_class) => {
                 tracing::error!(
                     target: "updates.manager",
                     app_id,
@@ -1201,109 +1209,27 @@ impl UpdatesManager {
                 );
                 return;
             }
-        }
+        };
         self.record_updates_channel_write_metric();
-        self.record_updates_channel_pts_advance_count_metric(
-            pts_count_for_update(&update).max(0) as u64
-        );
-        let event =
-            build_write_channel_event(app_id, channel_id, device_id, pts, seq, update.clone());
-        let force_sync_visible = requires_immediate_difference_visibility(&update);
-        if self.should_route_write_event_async() {
-            if force_sync_visible {
-                if let Some(backend) = &self.new_backend {
-                    let key = UpdatePartitionKey::Channel { app_id, channel_id };
-                    let msg = UpdateMessage {
-                        app_id,
-                        user_id: 0,
-                        device_id,
-                        pts,
-                        qts: 0,
-                        seq,
-                        channel_id: Some(channel_id),
-                        event_id: None,
-                        update: update.clone(),
-
-                        pts_count: pts_count_for_update(&update),
-                        qts_count: 0,
-                        target_device_id: None,
-                        account_seq: None,
-                        delivery_seq: None,
-                    };
-                    if let Err(e) = backend
-                        .channel_message_store
-                        .append_channel_message(key, msg)
-                    {
-                        if Self::is_delete_message_update(&update) {
-                            self.record_im_dialog_delete_update_sync_visibility_write_failed_metric();
-                        }
-                        tracing::error!(target: "updates.manager", "append_channel_message failed: {e}");
-                    }
+        self.record_updates_channel_pts_advance_count_metric(message.pts_count.max(0) as u64);
+        let asynchronous = self.should_route_write_event_async();
+        let writer = ChannelUpdatesWriter::new(&self.legacy_state, self.new_backend.as_ref());
+        if let Err(error) = writer.record(&message, asynchronous) {
+            if Self::is_delete_message_update(&message.update) {
+                if asynchronous {
+                    self.record_im_dialog_delete_update_sync_visibility_write_failed_metric();
                 } else {
-                    self.legacy_state
-                        .record_channel_update(channel_id, pts, update.clone());
-                }
-                tracing::debug!(
-                    target: "updates.manager",
-                    app_id,
-                    channel_id,
-                    device_id,
-                    pts,
-                    seq,
-                    "record_channel_update_for_app_device routed async + forced sync visibility write"
-                );
-            } else {
-                tracing::debug!(
-                    target: "updates.manager",
-                    app_id,
-                    channel_id,
-                    device_id,
-                    pts,
-                    seq,
-                    "record_channel_update_for_app_device routed to async write event path"
-                );
-            }
-        } else if let Some(backend) = &self.new_backend {
-            let key = UpdatePartitionKey::Channel { app_id, channel_id };
-            let msg = UpdateMessage {
-                app_id,
-                user_id: 0,
-                device_id,
-                pts,
-                qts: 0,
-                seq,
-                channel_id: Some(channel_id),
-                event_id: None,
-                update: update.clone(),
-
-                pts_count: pts_count_for_update(&update),
-                qts_count: 0,
-                target_device_id: None,
-                account_seq: None,
-                delivery_seq: None,
-            };
-            if let Err(e) = backend.pts_counter.advance_pts_to(key, pts) {
-                tracing::error!(target: "updates.manager", "advance channel pts failed: {e}");
-            }
-            if let Err(e) = backend
-                .channel_message_store
-                .append_channel_message(key, msg)
-            {
-                if Self::is_delete_message_update(&update) {
                     self.record_im_dialog_delete_update_write_failed_metric();
                 }
-                tracing::error!(target: "updates.manager", "append_channel_message failed: {e}");
             }
-        } else {
-            self.legacy_state
-                .record_channel_update(channel_id, pts, update);
+            tracing::error!(target: "updates.manager", app_id, channel_id, pts, %error, "append_channel_message failed");
         }
         self.enqueue_channel_retention_cleanup_if_needed(
             UpdatePartitionKey::Channel { app_id, channel_id },
             pts,
             true,
         );
-        self.publish_event_best_effort(event);
+        self.publish_event_best_effort(UpdatesEvent::WriteChannel(message));
         tracing::debug!(
             target: "updates.manager",
             app_id,
@@ -1311,6 +1237,7 @@ impl UpdatesManager {
             device_id,
             pts,
             seq,
+            asynchronous,
             "record_channel_update_for_app_device finished"
         );
     }
@@ -5637,7 +5564,7 @@ mod tests {
             qts_state.seq,
             UkUpdate { kind: None },
         );
-        let channel_state = manager.next_channel_state(channel_id);
+        let channel_state = manager.next_channel_state_for_app(app_id, channel_id);
         manager.record_channel_update_for_app_device(
             app_id,
             channel_id,
@@ -5663,7 +5590,7 @@ mod tests {
             .is_empty());
         assert!(manager
             .legacy_state
-            .channel_updates_since(channel_id, 0)
+            .channel_updates_since_for_app(app_id, channel_id, 0)
             .updates
             .is_empty());
 
@@ -5696,7 +5623,7 @@ mod tests {
         assert_eq!(
             manager
                 .legacy_state
-                .channel_updates_since(channel_id, 0)
+                .channel_updates_since_for_app(app_id, channel_id, 0)
                 .updates
                 .len(),
             1
@@ -5728,7 +5655,7 @@ mod tests {
         assert_eq!(updates_count, 1);
 
         let channel_difference = manager
-            .compute_get_channel_difference(channel_id, 0, 10)
+            .compute_get_channel_difference_for_app(app_id, channel_id, 0, 10)
             .expect("channel difference should succeed");
         match channel_difference.kind {
             Some(updates_channel_difference::Kind::UpdatesChannelDifference(value)) => {

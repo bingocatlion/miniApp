@@ -2,12 +2,97 @@
 
 use im_protocol::protocol::UkUpdate;
 
+use crate::routing::update_state::UpdateStateManager;
+use crate::updates::backends::storage::UpdatesTraitBundle;
 use crate::updates::traits::counters::PtsCounter;
 use crate::updates::traits::message_stores::ChannelMessageStore;
 use crate::updates::types::{
     UpdateMessage, UpdatePartitionKey, UpdatesStorageError, WriteChannelResult,
 };
-use crate::updates::write::{build_channel_event_id, pts_count_for_update};
+
+use super::{
+    build_channel_pts_message, delivery_class_for_update, pts_count_for_update,
+    requires_immediate_difference_visibility, UpdateDeliveryClass,
+};
+
+/// Records positioned channel updates over shared Updates storage.
+pub struct ChannelUpdatesWriter<'a> {
+    legacy: &'a UpdateStateManager,
+    backend: Option<&'a UpdatesTraitBundle>,
+}
+
+impl<'a> ChannelUpdatesWriter<'a> {
+    /// Borrows the same storage as the caller's Updates reader.
+    pub fn new(legacy: &'a UpdateStateManager, backend: Option<&'a UpdatesTraitBundle>) -> Self {
+        Self { legacy, backend }
+    }
+
+    /// Validates the compatibility update class and preserves its publication metadata.
+    pub fn prepare(
+        position: WriteChannelResult,
+        update: UkUpdate,
+    ) -> Result<UpdateMessage, UpdateDeliveryClass> {
+        match delivery_class_for_update(&update) {
+            UpdateDeliveryClass::ChannelPts => {}
+            UpdateDeliveryClass::Unknown if update.kind.is_none() => {}
+            rejected => return Err(rejected),
+        }
+        Ok(build_channel_pts_message(
+            position.app_id,
+            position.channel_id,
+            position.device_id,
+            position.pts,
+            position.seq,
+            update,
+        ))
+    }
+
+    /// Records a compatibility event when it is required on the caller's write path.
+    pub fn record(
+        &self,
+        message: &UpdateMessage,
+        asynchronous: bool,
+    ) -> Result<(), UpdatesStorageError> {
+        let channel_id = message.channel_id.ok_or_else(|| {
+            UpdatesStorageError::QueryFailed("channel update requires a channel ID".into())
+        })?;
+        if asynchronous && !requires_immediate_difference_visibility(&message.update) {
+            return Ok(());
+        }
+
+        let app_id = message.app_id;
+        let pts = message.pts;
+        if let Some(backend) = self.backend {
+            let key = UpdatePartitionKey::Channel { app_id, channel_id };
+            if !asynchronous {
+                if let Err(error) = backend.pts_counter.advance_pts_to(key, pts) {
+                    tracing::error!(app_id, channel_id, pts, %error, "advance channel PTS failed");
+                }
+            }
+            let mut stored = message.clone();
+            stored.event_id = None;
+            stored.account_seq = None;
+            backend
+                .channel_message_store
+                .append_channel_message(key, stored)?;
+        } else {
+            self.legacy.record_channel_update_for_app(
+                app_id,
+                channel_id,
+                pts,
+                message.update.clone(),
+            );
+        }
+        tracing::debug!(
+            app_id,
+            channel_id,
+            pts,
+            asynchronous,
+            "recorded channel PTS update"
+        );
+        Ok(())
+    }
+}
 
 /// 超级群实时分发阈值（成员数 < 2000 走实时推送）。
 pub const SUPERGROUP_REALTIME_THRESHOLD: usize = 2000;
@@ -141,22 +226,7 @@ where
             "write_channel_update allocated pts"
         );
 
-        let message = UpdateMessage {
-            app_id,
-            channel_id: Some(channel_id),
-            user_id: 0,
-            device_id,
-            pts,
-            qts: 0,
-            seq: 0,
-            pts_count,
-            qts_count: 0,
-            target_device_id: None,
-            account_seq: None,
-            delivery_seq: None,
-            event_id: Some(build_channel_event_id(app_id, channel_id, device_id, pts)),
-            update,
-        };
+        let message = build_channel_pts_message(app_id, channel_id, device_id, pts, 0, update);
         self.channel_store
             .append_channel_message(partition, message.clone())?;
 
@@ -186,7 +256,121 @@ where
 mod tests {
     use super::*;
     use crate::updates::backends::memory::{MemoryChannelMessageStore, MemoryPtsCounter};
-    use im_protocol::protocol::{uk_update, UpdateNewMessageCtor};
+    use crate::updates::backends::storage::UpdatesStorage;
+    use crate::updates::config::{UpdatesConfig, UpdatesStorageBackend};
+    use im_protocol::protocol::{uk_update, UpdateDeleteChannelMessagesCtor, UpdateNewMessageCtor};
+
+    /// Immediate writes use the selected repository, keeping the publication metadata on the event.
+    #[test]
+    fn should_record_async_channel_deletion_in_its_app_before_consumption() {
+        let state = UpdateStateManager::new();
+        let backend = UpdatesStorage::new(UpdatesConfig {
+            storage_backend: UpdatesStorageBackend::Memory,
+            ..Default::default()
+        })
+        .build_trait_bundle()
+        .unwrap();
+        let writer = ChannelUpdatesWriter::new(&state, Some(&backend));
+        let partition = UpdatePartitionKey::Channel {
+            app_id: 9,
+            channel_id: 95,
+        };
+        let pts = backend.pts_counter.next_pts(partition).unwrap();
+        let update = UkUpdate {
+            kind: Some(uk_update::Kind::UpdateDeleteChannelMessages(
+                UpdateDeleteChannelMessagesCtor {
+                    channel_id: 95,
+                    messages: vec![42],
+                    pts: pts as i32,
+                    pts_count: 1,
+                },
+            )),
+        };
+        let message = ChannelUpdatesWriter::prepare(
+            WriteChannelResult {
+                app_id: 9,
+                channel_id: 95,
+                device_id: 7,
+                pts,
+                seq: 12,
+            },
+            update.clone(),
+        )
+        .unwrap();
+
+        writer.record(&message, true).unwrap();
+
+        let stored = backend
+            .channel_message_store
+            .list_channel_messages_since(partition, 0)
+            .unwrap();
+        assert_eq!(stored.len(), 1);
+        assert_eq!(stored[0].update, update);
+        assert_eq!((stored[0].pts, stored[0].seq), (pts, 12));
+        assert_eq!(stored[0].event_id, None);
+        assert_eq!(stored[0].account_seq, None);
+        assert_eq!(message.event_id.as_deref(), Some("channel:9:95:7:1"));
+        assert_eq!(message.account_seq, Some(12));
+        assert!(backend
+            .channel_message_store
+            .list_channel_messages_since(
+                UpdatePartitionKey::Channel {
+                    app_id: 10,
+                    channel_id: 95,
+                },
+                0,
+            )
+            .unwrap()
+            .is_empty());
+    }
+
+    /// Direct and immediate writes use the same channel scope even when host IDs share a channel ID.
+    #[test]
+    fn should_expose_legacy_channel_writes_only_in_their_app() {
+        let state = UpdateStateManager::with_default_app_id(|| 1);
+        let writer = ChannelUpdatesWriter::new(&state, None);
+        let channel_id = 95;
+
+        for (app_id, asynchronous) in [(9, false), (10, true)] {
+            let position = state.next_channel_state_for_app(app_id, channel_id);
+            let update = UkUpdate {
+                kind: Some(uk_update::Kind::UpdateDeleteChannelMessages(
+                    UpdateDeleteChannelMessagesCtor {
+                        channel_id,
+                        messages: vec![app_id as i32],
+                        pts: position.pts as i32,
+                        pts_count: 1,
+                    },
+                )),
+            };
+            let message = ChannelUpdatesWriter::prepare(
+                WriteChannelResult {
+                    app_id,
+                    channel_id,
+                    device_id: 7,
+                    pts: position.pts,
+                    seq: 0,
+                },
+                update.clone(),
+            )
+            .unwrap();
+            writer.record(&message, asynchronous).unwrap();
+
+            let head = state.get_channel_state_for_app(app_id, channel_id).unwrap();
+            assert_eq!(head.pts, 1);
+            assert_eq!(
+                state
+                    .channel_updates_since_for_app(app_id, channel_id, 0)
+                    .updates,
+                vec![update]
+            );
+        }
+        assert!(state.get_channel_state(channel_id).is_none());
+        assert!(state
+            .channel_updates_since(channel_id, 0)
+            .updates
+            .is_empty());
+    }
 
     fn channel_update_with_pts_count(pts_count: i32) -> UkUpdate {
         UkUpdate {

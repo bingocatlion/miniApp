@@ -1778,7 +1778,11 @@ mod tests {
         assert_eq!(qts_slice.updates.len(), 1);
         assert_eq!(qts_slice.earliest_pts, Some(1));
 
-        let channel_slice = legacy_state.channel_updates_since(777, 0);
+        assert!(legacy_state
+            .channel_updates_since_for_app(10, 777, 0)
+            .updates
+            .is_empty());
+        let channel_slice = legacy_state.channel_updates_since_for_app(9, 777, 0);
         assert_eq!(channel_slice.updates.len(), 1);
         assert_eq!(channel_slice.earliest_pts, Some(1));
     }

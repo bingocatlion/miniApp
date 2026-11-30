@@ -201,8 +201,22 @@ pub fn build_write_channel_event(
     seq: i64,
     update: UkUpdate,
 ) -> UpdatesEvent {
+    UpdatesEvent::WriteChannel(build_channel_pts_message(
+        app_id, channel_id, device_id, pts, seq, update,
+    ))
+}
+
+/// Builds the common representation of a channel update at a known position.
+fn build_channel_pts_message(
+    app_id: i64,
+    channel_id: i64,
+    device_id: i64,
+    pts: i64,
+    seq: i64,
+    update: UkUpdate,
+) -> UpdateMessage {
     let pts_count = pts_count_for_update(&update);
-    UpdatesEvent::WriteChannel(UpdateMessage {
+    UpdateMessage {
         app_id,
         channel_id: Some(channel_id),
         user_id: 0,
@@ -217,7 +231,7 @@ pub fn build_write_channel_event(
         delivery_seq: None,
         event_id: Some(build_channel_event_id(app_id, channel_id, device_id, pts)),
         update,
-    })
+    }
 }
 
 /// 构建 QTS 维度 `WriteQts` 事件。

@@ -152,7 +152,12 @@ impl<'a> WriteEventApplier<'a> {
         }
         match self.storage {
             WriteEventStorage::Legacy(state) => {
-                state.record_channel_update(channel_id, message.pts, message.update.clone());
+                state.apply_channel_update_for_app(
+                    message.app_id,
+                    channel_id,
+                    message.pts,
+                    message.update.clone(),
+                );
                 Ok(())
             }
             WriteEventStorage::Repository(backend) => {
@@ -397,6 +402,64 @@ mod tests {
         })
         .build_trait_bundle()
         .expect("memory repositories")
+    }
+
+    /// A node consuming a remote event exposes its channel head and payload in that host only.
+    #[test]
+    fn should_apply_legacy_channel_events_to_the_host_used_for_difference() {
+        use im_protocol::protocol::{
+            uk_update, updates_channel_difference, UpdateDeleteChannelMessagesCtor,
+        };
+
+        use crate::updates::{
+            backends::memory::MemoryQtsCounter, read::UpdatesReader,
+            write::build_write_channel_event,
+        };
+
+        let legacy = UpdateStateManager::with_default_app_id(|| 1);
+        let applier = WriteEventApplier::new(WriteEventStorage::Legacy(&legacy), None, &|_| {});
+        let channel_id = 95;
+        let progress = MemoryQtsCounter::default();
+        let reader = UpdatesReader::new(&legacy, None, &progress);
+        for (app_id, id) in [(9, 101), (10, 102)] {
+            let update = UkUpdate {
+                kind: Some(uk_update::Kind::UpdateDeleteChannelMessages(
+                    UpdateDeleteChannelMessagesCtor {
+                        channel_id,
+                        messages: vec![id],
+                        pts: 1,
+                        pts_count: 1,
+                    },
+                )),
+            };
+            let UpdatesEvent::WriteChannel(message) =
+                build_write_channel_event(app_id, channel_id, 7, 1, 0, update.clone())
+            else {
+                unreachable!("channel write");
+            };
+            applier.write_channel(&message).unwrap();
+            assert!(legacy
+                .channel_updates_since(channel_id, 0)
+                .updates
+                .is_empty());
+            assert_eq!(
+                legacy
+                    .get_channel_state_for_app(app_id, channel_id)
+                    .unwrap()
+                    .pts,
+                1
+            );
+            let result = reader
+                .get_channel_difference(app_id, channel_id, 0, 10)
+                .unwrap();
+            let Some(updates_channel_difference::Kind::UpdatesChannelDifference(result)) =
+                result.kind
+            else {
+                panic!("remote event must be visible in its host's channel difference");
+            };
+            assert_eq!(result.other_updates, vec![update]);
+        }
+        assert!(legacy.get_channel_state(channel_id).is_none());
     }
 
     /// Checks account, device and channel scopes, including validation before claiming an ID.
