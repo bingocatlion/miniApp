@@ -75,9 +75,11 @@ zeroize = { workspace = true, optional = true }
 [dev-dependencies]
 awc = "3.5.1"
 aws-lc-rs = "1"
+proptest.workspace = true
+rand = "0.8"
 rstest.workspace = true
 tempfile.workspace = true
-tokio = { workspace = true, features = ["test-util"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "test-util"] }
 
 [[bin]]
 name = "mp-im-gateway"

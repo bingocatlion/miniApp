@@ -9,7 +9,7 @@
 #[cfg(test)]
 mod property_tests {
     use super::super::models::{Message, MessageTarget, MessageType};
-    use super::super::ordering_deduplication::{
+    use super::super::ordering::{
         MessageOrderingManager, OrderedMessage, OrderingConfig, TransportType,
     };
     use chrono::Utc;

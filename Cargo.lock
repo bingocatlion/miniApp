@@ -5153,6 +5153,7 @@ dependencies = [
  "mp-kernel",
  "mp-migrations",
  "parking_lot 0.12.5",
+ "proptest",
  "prost 0.12.6",
  "rand 0.8.8",
  "reqwest 0.12.28",

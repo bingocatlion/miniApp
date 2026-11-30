@@ -51,12 +51,6 @@ pub mod wire2_streams;
 pub mod protocol_server_property_tests;
 
 #[cfg(test)]
-pub mod offline_handler_property_tests;
-
-#[cfg(test)]
-pub mod ordering_deduplication_property_tests;
-
-#[cfg(test)]
 pub mod cross_platform_consistency_property_tests;
 
 #[cfg(test)]

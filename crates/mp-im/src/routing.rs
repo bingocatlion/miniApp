@@ -1,7 +1,16 @@
 //! Shared metadata and application scope rules for IM RPC dispatch.
 
+pub mod models;
+pub mod offline;
+pub mod ordering;
+pub mod tenant_scope;
 pub mod topic;
 pub mod update_state;
+
+#[cfg(test)]
+mod offline_property_tests;
+#[cfg(test)]
+mod ordering_property_tests;
 
 use im_protocol::{
     protocol::{input_peer, InputPeer, PeerUserCtor},

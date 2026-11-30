@@ -1,76 +1,34 @@
-//! Shared decode-before authorization boundary for tenant-scoped RPC handlers.
-
-use std::future::Future;
+//! Platform tenant mapping repository adapter for IM RPC scope validation.
 
 use im_protocol::error::{ProtocolError, ProtocolResult};
 use im_protocol::rpc_context::RpcContext;
-use uuid::Uuid;
 
 use crate::repository::{
     Pagination, RepositoryError, TenantAppMappingFilter, TenantAppMappingRepository,
 };
 
-/// Requires an authenticated user and an app owned by the context tenant before payload decoding.
+/// Adapts the platform tenant mapping repository to the shared RPC scope check.
 pub fn require_tenant_app_scope(
     context: &RpcContext,
     tenant_app_mappings: &dyn TenantAppMappingRepository,
 ) -> ProtocolResult<i64> {
-    context
-        .user_id()
-        .filter(|user_id| *user_id > 0)
-        .ok_or_else(|| ProtocolError::RpcError {
-            code: 401,
-            message: "AUTH_KEY_UNREGISTERED".to_string(),
-        })?;
-    let app_id = context
-        .app_id()
-        .filter(|app_id| *app_id > 0)
-        .ok_or_else(|| ProtocolError::RpcError {
-            code: 400,
-            message: "APP_ID_REQUIRED".to_string(),
-        })?;
-    let tenant_id = context
-        .tenant_id()
-        .ok_or_else(|| ProtocolError::AuthenticationFailed("tenant required".to_string()))?
-        .parse::<Uuid>()
-        .map_err(|_| ProtocolError::AuthenticationFailed("invalid tenant".to_string()))?;
-    let mappings = block_on_repo(tenant_app_mappings.list(
-        TenantAppMappingFilter {
-            tenant_id: Some(tenant_id),
-            app_id: Some(app_id),
-            search: None,
+    mp_im::routing::tenant_scope::require_tenant_app_scope(
+        context,
+        |tenant_id, app_id| async move {
+            let mappings = tenant_app_mappings
+                .list(
+                    TenantAppMappingFilter {
+                        tenant_id: Some(tenant_id),
+                        app_id: Some(app_id),
+                        search: None,
+                    },
+                    Pagination::new(1, 1),
+                )
+                .await
+                .map_err(map_repository_error)?;
+            Ok(!mappings.items.is_empty())
         },
-        Pagination::new(1, 1),
-    ))?;
-    if mappings.items.is_empty() {
-        return Err(ProtocolError::AuthenticationFailed(
-            "TENANT_APP_SCOPE_MISMATCH".to_string(),
-        ));
-    }
-    Ok(app_id)
-}
-
-/// Bridges synchronous RPC handlers to the repository async trait without nesting runtimes.
-fn block_on_repo<F, T>(future: F) -> ProtocolResult<T>
-where
-    F: Future<Output = Result<T, RepositoryError>> + Send,
-    T: Send,
-{
-    let run = || {
-        tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .map_err(|error| ProtocolError::InternalError(error.to_string()))?
-            .block_on(future)
-            .map_err(map_repository_error)
-    };
-    if tokio::runtime::Handle::try_current().is_ok() {
-        std::thread::scope(|scope| scope.spawn(run).join()).map_err(|_| {
-            ProtocolError::InternalError("tenant-app repository bridge panicked".to_string())
-        })?
-    } else {
-        run()
-    }
+    )
 }
 
 /// Maps repository failures without converting an unavailable authorization source into success.

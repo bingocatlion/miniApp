@@ -25,8 +25,8 @@
 ```text
 mp-im/                      # crate 整体 optional：mp-server/im 通过 mp-im/websocket 启用 server
   src/lib.rs                pub fn configure(cfg: &mut ServiceConfig, state: &ImServices)；pub async fn start(...)/stop()
-  src/protocol/             [已搬: Wire2 会话装配、Noise 入站、平台鉴权、跨节点恢复、WebSocket 路由与设备生命周期、RPC 分发；待接入: 独立进程和生产业务处理器]
-  src/routing/              [已搬: 更新状态；待搬: messaging/{message_router.rs, ordering_deduplication.rs, offline_handler.rs}]
+  src/protocol/             [已搬: Wire2 会话装配、Noise 入站、平台鉴权、跨节点恢复、WebSocket 路由与设备生命周期、RPC 分发]
+  src/routing/              [已搬: 消息模型、排序去重、离线队列、更新状态和 RPC 租户范围；兼容路由装配仍在 mp-server]
   src/cluster/              [已搬: 节点注册、心跳、分片路由、故障转移]
   src/updates/              [已搬: 类型与契约、计算、计数缓存、内存、Redis、PostgreSQL、ScyllaDB、Basu、写入]
   src/handlers/             [搬: messaging/{auth_handlers.rs, account_handlers.rs, chat_handlers.rs, message_ops_handlers*, updates_handlers.rs, device_token_handlers.rs}]
@@ -35,7 +35,7 @@ mp-im/                      # crate 整体 optional：mp-server/im 通过 mp-im/
   src/p2p/{call,peer,peer_certificate}.rs
                             [已搬: 通话、对等端发现、内存仓储和证书授权接口]
   src/p2p/rpc/              [已搬: 通话、对等端和邮箱的 Wire2 RPC 处理器]
-  src/tenancy.rs            [已搬: app_id 解析与租户事务；待搬: messaging/tenant_app_scope.rs]
+  src/tenancy.rs            [已搬: PostgreSQL app_id 解析与租户事务]
   src/mapping.rs            [新] user_map、miniapp_bot、host_app ↔ 协议 app 分配
   src/open_api.rs           [新] /v1/open/im/messages:send、/v1/open/notify:send
   src/moderation.rs         [新] ModerationHook + 默认关键词实现
@@ -139,6 +139,10 @@ Updates 编解码、差量、状态计算和写入在 `mp-im` 内运行。独立
 `updates::backends::storage::UpdatesStorage::new(config)` 根据 `UpdatesConfig` 创建内存、PostgreSQL 或 ScyllaDB 实例，并组合同一组计数器和仓储。`build_trait_bundle` 返回共享句柄。宿主复用该入口，再装配 Basu 或 NATS 事件总线及监控。
 
 `routing::update_state::UpdateStateManager` 维护内存中的账号 PTS/SEQ、设备 QTS 和频道 PTS。调用方可注入默认应用的解析器。`mp-server` 的兼容入口继续使用平台配置，Rust 调用路径和已有范围语义随适配器保留。
+
+`routing::models` 提供兼容投递消息。`routing::ordering::MessageOrderingManager` 管理进程内排序、去重和定期清理。`routing::offline::OfflineMessageHandler` 通过 `OfflineMessageStore` 加载、写入、更新和删除持久队列记录。两个组件释放时取消各自的后台任务。兼容的构造入口接受原有 PostgreSQL 或 ScyllaDB 消息仓储。
+
+同步 IM 方法可以在解码请求前调用 `routing::tenant_scope::require_tenant_app_scope`。例如，兼容的 `messages.getDhConfig` 先读取已认证连接的账号、租户和宿主，再通过平台注入的查询检查映射。查询结果不匹配时，拒绝请求并保留原 RPC 错误语义。
 
 `mp-server` 的 `MP_ROLE=im` 提供兼容入口。独立可执行文件 `mp-im-gateway` 装配 Wire2、PostgreSQL 平台授权和 Redis 投递。兼容入口的统一启停与独立镜像继续按 F5 验收。 [F5 D1.1](../../../openspec/changes/f5-im-p2p-runtime/design.md#d11-独立网关与业务协议包)
 

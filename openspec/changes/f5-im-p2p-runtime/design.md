@@ -31,6 +31,8 @@
 - 理由：F 已经要求 IM 运行态，继续把 22 万行留在 `mp-server` 内会让 MVP5 再搬一次；拆 crate 也让 `cargo tree` 反向断言简单。
 - 备选：保持 `cfg` 门控留在 `mp-server`、MVP5 再拆（`backend-copy-plan.md` 原计划）——拒绝，原因同上。
 
+共享投递模型、进程内排序去重、离线队列和同步 RPC 租户范围校验由 `mp-im/server` 提供。兼容入口注入原消息仓储和租户映射查询。排序和离线队列的后台任务由组件持有，释放实例时取消。Actix 消息适配随 `websocket` feature 启用。
+
 #### D1.1 独立网关与业务协议包
 
 独立 IM 网关是由 `mp-im` 运行时组成的可执行产物和镜像。生产依赖图排除 `mp-server`，平台服务通过适配器提供 JWT 授权、租户与应用映射、证书和推送凭据。首个版本继续使用当前 PostgreSQL IM 迁移、Redis 集群和 Auth 签发接口。网关保持 8081、WSS 与现有就绪检查，`MP_ROLE=im` 在迁移期间继续可用。

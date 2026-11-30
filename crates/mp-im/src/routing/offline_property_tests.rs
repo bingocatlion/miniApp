@@ -9,10 +9,8 @@
 #[cfg(test)]
 mod property_tests {
     use super::super::models::{Message, MessageTarget, MessageType};
-    use super::super::offline_handler::{
-        OfflineHandlerConfig, OfflineMessage, OfflineMessageHandler,
-    };
-    use crate::repository::mock_message_repository::MockMessageRepository;
+    use super::super::offline::test_support::MemoryOfflineStore;
+    use super::super::offline::{OfflineHandlerConfig, OfflineMessage, OfflineMessageHandler};
     use chrono::Utc;
     use proptest::prelude::*;
     use std::sync::Arc;
@@ -129,7 +127,7 @@ mod property_tests {
             let rt = tokio::runtime::Runtime::new().unwrap();
             rt.block_on(async {
                 // Test 1: Handler creation should succeed with any valid configuration
-                let mock_repo = Arc::new(MockMessageRepository::new());
+                let mock_repo = Arc::new(MemoryOfflineStore::default());
                 let handler = OfflineMessageHandler::new(config.clone(), mock_repo.clone()).await;
                 assert!(handler.is_ok(), "OfflineMessageHandler creation should succeed with valid config");
                 let handler = handler.unwrap();
@@ -375,7 +373,7 @@ mod property_tests {
 
             let rt = tokio::runtime::Runtime::new().unwrap();
             rt.block_on(async {
-                let mock_repo = Arc::new(MockMessageRepository::new());
+                let mock_repo = Arc::new(MemoryOfflineStore::default());
                 let handler = OfflineMessageHandler::new(config, mock_repo.clone()).await;
                 assert!(handler.is_ok(), "Handler creation with persistence should succeed");
                 let handler = handler.unwrap();
@@ -410,7 +408,7 @@ mod property_tests {
         ) {
             let rt = tokio::runtime::Runtime::new().unwrap();
             rt.block_on(async {
-                let mock_repo = Arc::new(MockMessageRepository::new());
+                let mock_repo = Arc::new(MemoryOfflineStore::default());
                 let handler = OfflineMessageHandler::new(config.clone(), mock_repo).await.unwrap();
 
                 // Queue a message
