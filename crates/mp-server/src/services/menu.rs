@@ -2,7 +2,7 @@
 
 //! 菜单服务模块 (迁移自 gf-vben logic/user/user.go:Menu 和 logic/router/)
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use casbin::{CoreApi, Enforcer};
@@ -114,7 +114,53 @@ impl MenuService {
 
         menus.sort_by(|a, b| a.order_no.cmp(&b.order_no).then(a.id.cmp(&b.id)));
 
-        Ok(menus.into_iter().map(Self::to_model).collect())
+        let menus = menus.into_iter().map(Self::to_model).collect();
+        Ok(Self::without_retired_menus(menus))
+    }
+
+    /// Matches a retired console route or one of its slash-delimited children.
+    pub(crate) fn is_retired_menu_path(path: &str) -> bool {
+        include_str!("../../config/retired_im_menu_paths.txt")
+            .lines()
+            .any(|root| {
+                path.strip_prefix(root)
+                    .is_some_and(|suffix| suffix.is_empty() || suffix.starts_with('/'))
+            })
+    }
+
+    /// Excludes retired rows and descendants from navigation and menu policy synchronization.
+    fn without_retired_menus(mut menus: Vec<Router>) -> Vec<Router> {
+        let full_paths = Self::resolve_menu_full_paths(&menus);
+        let mut pending = Vec::new();
+        let mut children_by_parent = HashMap::<i32, Vec<i32>>::new();
+        for menu in &menus {
+            children_by_parent
+                .entry(menu.parent_id)
+                .or_default()
+                .push(menu.id);
+            if full_paths
+                .get(&menu.id)
+                .is_some_and(|path| Self::is_retired_menu_path(path))
+            {
+                pending.push(menu.id);
+            }
+        }
+
+        let mut retired = HashSet::new();
+        while let Some(id) = pending.pop() {
+            if retired.insert(id) {
+                if let Some(children) = children_by_parent.remove(&id) {
+                    pending.extend(children);
+                }
+            }
+        }
+        menus.retain(|menu| !retired.contains(&menu.id));
+        tracing::debug!(
+            retired = retired.len(),
+            visible = menus.len(),
+            "filtered navigation menus"
+        );
+        menus
     }
 
     /// 构建菜单树 (迁移自 menu.BuildRouter 来自 gf-utility)
@@ -155,7 +201,8 @@ impl MenuService {
             .collect()
     }
 
-    fn normalize_menu_path(path: &str) -> String {
+    /// Canonicalizes a menu route before navigation or Casbin compares it.
+    pub(crate) fn normalize_menu_path(path: &str) -> String {
         let trimmed = path.trim();
         if trimmed.is_empty() || trimmed == "/" {
             return "/".to_string();
@@ -171,6 +218,57 @@ impl MenuService {
             .collect::<Vec<_>>()
             .join("/");
         format!("/{}", compact)
+    }
+
+    /// Resolves absolute navigation paths for persisted menus and relative child routes.
+    pub(crate) fn resolve_menu_full_paths(menus: &[Router]) -> HashMap<i32, String> {
+        let index: HashMap<i32, &Router> = menus.iter().map(|item| (item.id, item)).collect();
+        let mut cache = HashMap::<i32, String>::new();
+
+        fn resolve_node_path(
+            menu_id: i32,
+            index: &HashMap<i32, &Router>,
+            cache: &mut HashMap<i32, String>,
+            visiting: &mut HashSet<i32>,
+        ) -> String {
+            if let Some(path) = cache.get(&menu_id) {
+                return path.clone();
+            }
+
+            let Some(current) = index.get(&menu_id) else {
+                return "/".to_string();
+            };
+
+            if !visiting.insert(menu_id) {
+                // 出现循环父子关系时，降级为当前路径，避免递归爆栈。
+                let fallback = MenuService::normalize_menu_path(&current.path);
+                cache.insert(menu_id, fallback.clone());
+                return fallback;
+            }
+
+            let current_path = current.path.trim();
+            let resolved = if current.parent_id == 0 || current_path.starts_with('/') {
+                MenuService::normalize_menu_path(current_path)
+            } else {
+                let parent_path = resolve_node_path(current.parent_id, index, cache, visiting);
+                if parent_path == "/" {
+                    MenuService::normalize_menu_path(&format!("/{}", current_path))
+                } else {
+                    MenuService::normalize_menu_path(&format!("{}/{}", parent_path, current_path))
+                }
+            };
+
+            visiting.remove(&menu_id);
+            cache.insert(menu_id, resolved.clone());
+            resolved
+        }
+
+        for menu in menus {
+            let mut visiting = HashSet::new();
+            let _ = resolve_node_path(menu.id, &index, &mut cache, &mut visiting);
+        }
+
+        cache
     }
 
     fn resolve_full_menu_path(parent_path: &str, current_path: &str) -> String {

@@ -14,82 +14,12 @@ use crate::errors::{ErrorCode, ErrorResponse, PagedResponse, SuccessResponse};
 use crate::i18n::I18n;
 use crate::middleware::i18n::get_locale;
 use crate::middleware::{AuthenticatedUser, Permission, TenantContext};
-use crate::models::{NewRouter, Router, RouterQuery, UpdateRouter};
+use crate::models::{NewRouter, RouterQuery, UpdateRouter};
 use crate::repository::{CasbinFilter, DelegatingCasbinRepository};
 use crate::services::casbin::{AddPolicyRequest, CasbinService, RemovePolicyRequest};
 use crate::services::{MenuService, TenantService};
 
 mod seeds;
-
-fn normalize_menu_path(path: &str) -> String {
-    let trimmed = path.trim();
-    if trimmed.is_empty() || trimmed == "/" {
-        return "/".to_string();
-    }
-
-    let with_leading = if trimmed.starts_with('/') {
-        trimmed.to_string()
-    } else {
-        format!("/{}", trimmed)
-    };
-
-    let compact = with_leading
-        .split('/')
-        .filter(|segment| !segment.is_empty())
-        .collect::<Vec<_>>()
-        .join("/");
-    format!("/{}", compact)
-}
-
-fn resolve_menu_full_paths(menus: &[Router]) -> HashMap<i32, String> {
-    let index: HashMap<i32, &Router> = menus.iter().map(|item| (item.id, item)).collect();
-    let mut cache = HashMap::<i32, String>::new();
-
-    fn resolve_node_path(
-        menu_id: i32,
-        index: &HashMap<i32, &Router>,
-        cache: &mut HashMap<i32, String>,
-        visiting: &mut HashSet<i32>,
-    ) -> String {
-        if let Some(path) = cache.get(&menu_id) {
-            return path.clone();
-        }
-
-        let Some(current) = index.get(&menu_id) else {
-            return "/".to_string();
-        };
-
-        if !visiting.insert(menu_id) {
-            // 出现循环父子关系时，降级为当前路径，避免递归爆栈。
-            let fallback = normalize_menu_path(&current.path);
-            cache.insert(menu_id, fallback.clone());
-            return fallback;
-        }
-
-        let current_path = current.path.trim();
-        let resolved = if current.parent_id == 0 || current_path.starts_with('/') {
-            normalize_menu_path(current_path)
-        } else {
-            let parent_path = resolve_node_path(current.parent_id, index, cache, visiting);
-            if parent_path == "/" {
-                normalize_menu_path(&format!("/{}", current_path))
-            } else {
-                normalize_menu_path(&format!("{}/{}", parent_path, current_path))
-            }
-        };
-
-        visiting.remove(&menu_id);
-        cache.insert(menu_id, resolved.clone());
-        resolved
-    }
-
-    for menu in menus {
-        let mut visiting = HashSet::new();
-        let _ = resolve_node_path(menu.id, &index, &mut cache, &mut visiting);
-    }
-
-    cache
-}
 
 #[derive(Debug, Deserialize)]
 pub struct SyncMenuPoliciesBody {
@@ -429,7 +359,7 @@ pub async fn sync_menu_policies(
         }
     };
 
-    let full_paths = resolve_menu_full_paths(&menus);
+    let full_paths = MenuService::resolve_menu_full_paths(&menus);
     let resources: Vec<String> = menus
         .iter()
         .filter(|item| item.status == status)
@@ -591,7 +521,7 @@ pub async fn sync_admin_feature_menus(
     let mut existing_by_path = HashMap::new();
     let mut path_to_id = HashMap::<String, i32>::new();
     for item in existing {
-        let key = normalize_menu_path(&item.path);
+        let key = MenuService::normalize_menu_path(&item.path);
         path_to_id.insert(key.clone(), item.id);
         existing_by_path.insert(key, item);
     }
@@ -620,11 +550,11 @@ pub async fn sync_admin_feature_menus(
     let mut skipped = 0usize;
 
     for seed in seeds {
-        let path = normalize_menu_path(&seed.path);
+        let path = MenuService::normalize_menu_path(&seed.path);
         let parent_id = seed
             .parent_path
             .as_deref()
-            .map(normalize_menu_path)
+            .map(MenuService::normalize_menu_path)
             .and_then(|parent_path| path_to_id.get(&parent_path).copied())
             .unwrap_or(0);
 

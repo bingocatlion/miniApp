@@ -1,0 +1,7 @@
+/admin/assistant
+/admin/bots
+/admin/feed
+/admin/matchmaking
+/admin/operations/diagnostics/stickers
+/admin/stickers
+/system/billing

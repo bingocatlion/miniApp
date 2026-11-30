@@ -73,20 +73,34 @@ pub(super) fn admin_feature_menu_seeds() -> Vec<AdminFeatureMenuSeed> {
 mod tests {
     use super::*;
 
-    /// SHA-256 of the compact JSON serialization of the legacy hand-written builder output
-    /// (122 seeds), captured when the seeds moved to the data file.
-    const LEGACY_SEEDS_SHA256: &str =
-        "7258bf66c19c2ad8de73ac2b4845255fc6bfa743b579b0cf6277b382c807c7cf";
+    /// SHA-256 of the original builder output after removing the 29 retired IM entries.
+    const ACTIVE_SEEDS_SHA256: &str =
+        "426e3603711b4af85175a849781a85d4a09646b964cad906e0112fa050eb6c76";
 
-    /// Golden fingerprint: the loaded seeds serialize to exactly the legacy builder's output.
+    /// Preserves the exact payload and order of the retained console menus.
     #[test]
-    fn admin_feature_menu_seeds_match_legacy_fingerprint() {
+    fn admin_feature_menu_seeds_keep_retained_routes_and_exclude_retired_routes() {
         use sha2::{Digest, Sha256};
         let seeds = admin_feature_menu_seeds();
-        assert_eq!(seeds.len(), 122);
+        assert_eq!(seeds.len(), 93);
+        for seed in &seeds {
+            for path in [
+                Some(seed.path.as_str()),
+                seed.parent_path.as_deref(),
+                seed.redirect.as_deref(),
+            ]
+            .into_iter()
+            .flatten()
+            {
+                assert!(
+                    !crate::services::MenuService::is_retired_menu_path(path),
+                    "retired route in menu seed: {path}"
+                );
+            }
+        }
         let compact = serde_json::to_string(&seeds).expect("seeds serialize");
         let digest = hex::encode(Sha256::digest(compact.as_bytes()));
-        assert_eq!(digest, LEGACY_SEEDS_SHA256);
+        assert_eq!(digest, ACTIVE_SEEDS_SHA256);
     }
 
     /// Unknown fields and malformed data are rejected instead of silently producing seeds.

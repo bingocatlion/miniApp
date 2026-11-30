@@ -8,6 +8,7 @@ mod pg_test_db;
 
 use mp_server::repository::diesel_impl::DieselMenuRepository;
 use mp_server::repository::{MenuRepository, NewMenuEntity};
+use mp_server::services::MenuService;
 use std::io::{self, Write};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -83,6 +84,71 @@ const SETUP_SQL: &str = r#"
 fn pg_pool() -> mp_server::db::DbPool {
     // max_size(1) is kept so slow-query tests can hold the only connection.
     pg_test_db::fresh_pool_with_setup("menu_repository_post", 1, SETUP_SQL)
+}
+
+/// Existing platform and tenant menus must not advertise retired IM features.
+#[tokio::test]
+async fn should_exclude_retired_im_routes_from_existing_navigation() {
+    /// Stores a menu in the same repository used by the console.
+    async fn add_menu(
+        repo: &DieselMenuRepository,
+        tenant_id: Option<Uuid>,
+        parent_id: i32,
+        path: &str,
+    ) -> i32 {
+        repo.create(NewMenuEntity {
+            tenant_id,
+            parent_id,
+            path: path.into(),
+            name: path.into(),
+            component: None,
+            redirect: None,
+            title: path.into(),
+            icon: None,
+            order_no: 1,
+            status: 1,
+            hide_menu: false,
+            hide_breadcrumb: false,
+            hide_children_in_menu: false,
+            affix: false,
+            frame_src: None,
+            permission_code: None,
+        })
+        .await
+        .unwrap()
+        .id
+    }
+
+    let repo = Arc::new(DieselMenuRepository::new(pg_pool()));
+    let tenant = Uuid::now_v7();
+    let admin = add_menu(&repo, None, 0, "/admin").await;
+    let operations = add_menu(&repo, None, admin, "operations").await;
+    let feed = add_menu(&repo, None, admin, " //admin//feed/ ").await;
+    let retired_ids = [
+        feed,
+        add_menu(&repo, Some(tenant), feed, "posts").await,
+        add_menu(&repo, Some(tenant), feed, "/tenant/feed-alias").await,
+        add_menu(&repo, None, admin, "/admin/matchmaking/templates").await,
+        add_menu(&repo, None, 0, "/system/billing").await,
+        add_menu(&repo, None, admin, "assistant").await,
+        add_menu(&repo, None, admin, "bots").await,
+        add_menu(&repo, None, admin, "stickers").await,
+        add_menu(&repo, None, operations, "diagnostics/stickers").await,
+    ];
+    let tenant_page = add_menu(&repo, Some(tenant), admin, "feed-insights").await;
+    let service = MenuService::new(repo.clone());
+
+    for scope in [None, Some(tenant)] {
+        let menus = service.get_all_menus(scope).await.unwrap();
+        let ids: Vec<_> = menus.iter().map(|menu| menu.id).collect();
+        assert!(ids.contains(&admin));
+        assert!(ids.contains(&operations));
+        assert_eq!(ids.contains(&tenant_page), scope.is_some());
+        for id in retired_ids {
+            assert!(!ids.contains(&id), "retired console menu {id} was returned");
+        }
+    }
+    assert!(repo.find_by_id(feed).await.unwrap().is_some());
 }
 
 #[test]

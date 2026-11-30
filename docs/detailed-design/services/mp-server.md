@@ -472,6 +472,10 @@ pub trait ApprovalExecutor: Send + Sync {
 - `public.locales.get` → `{supported = platform_settings.locales, default = 'zh-CN'}`；`public.announcements.list` 读 `platform_settings.announcements`（数组 ≤ 50 条 `{id, title_i18n, body_i18n, published_at, expires_at}`，只返回未过期），按 `published_at DESC` 分页，Redis 缓存 60s。
 - `admin.system.health`：本实例 `/ready` 结果 + `worker_lease` 全表（持有者、到期）+ 各 outbox 积压数；`admin.system.metrics`：本实例指标注册表中 `mp_outbox_*`、`mp_worker_*`、`mp_http_*` 的当前值快照（JSON）。
 
+#### 控制台退役菜单
+
+`POST /api/v1/menu/sync-admin-features` 使用当前功能种子。导航树与菜单策略同步按规范化路径跳过退役的 Feed、匹配、计费、助手、机器人和贴纸菜单及其子树。菜单管理列表保留对已有记录的查看能力。比如退役路径 `/admin/feed/posts` 会隐藏，同级自定义路径 `/admin/feed-insights` 可以继续使用。
+
 ## 15. 模块归属表（catalog 方法与表的唯一属主）
 
 规则：每个 catalog 方法 ID（§1–§8b）恰有一个属主文档；属主负责 handler、守卫、审计与测试，其他模块只通过属主的 service trait 调用。表的属主负责迁移与仓储；其他模块的写入经属主 service（outbox 表除外，见 §7）。
