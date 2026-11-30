@@ -88,6 +88,8 @@ impl RevocationNotifications {
                 connection
             }
         };
+        // Complete a round trip so libpq receives pending notifications before polling.
+        connection.batch_execute("SELECT 1")?;
         let receipts = read_committed_receipts(&mut connection)?;
         *listener = Some(connection);
         Ok(receipts)

@@ -359,3 +359,101 @@ async fn should_publish_only_committed_revocation_receipts() {
             .is_err()
     );
 }
+
+/// Holds listener traffic until its next client command to reproduce a late PostgreSQL delivery.
+#[cfg(feature = "redis-cache")]
+async fn gate_listener_input(database_url: &str) -> (String, tokio::sync::watch::Sender<bool>) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::{TcpListener, TcpStream};
+
+    let mut url = reqwest::Url::parse(database_url).unwrap();
+    let host = url.host_str().unwrap().to_owned();
+    let port = url.port().unwrap_or(5432);
+    let proxy = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    url.set_host(Some("127.0.0.1")).unwrap();
+    url.set_port(Some(proxy.local_addr().unwrap().port()))
+        .unwrap();
+    let (hold, mut held) = tokio::sync::watch::channel(false);
+    let release = hold.clone();
+    tokio::spawn(async move {
+        let (client, _) = proxy.accept().await.unwrap();
+        let postgres = TcpStream::connect((host.as_str(), port)).await.unwrap();
+        let (mut read_client, mut write_client) = client.into_split();
+        let (mut read_postgres, mut write_postgres) = postgres.into_split();
+        let to_postgres = async move {
+            let mut buffer = [0; 8192];
+            loop {
+                let length = read_client.read(&mut buffer).await.unwrap();
+                if length == 0 {
+                    break;
+                }
+                release.send_replace(false);
+                write_postgres.write_all(&buffer[..length]).await.unwrap();
+            }
+        };
+        let to_client = async move {
+            let mut buffer = [0; 8192];
+            loop {
+                let length = read_postgres.read(&mut buffer).await.unwrap();
+                if length == 0 || held.wait_for(|hold| !*hold).await.is_err() {
+                    break;
+                }
+                write_client.write_all(&buffer[..length]).await.unwrap();
+            }
+        };
+        tokio::select! {
+            () = to_postgres => {}
+            () = to_client => {}
+        }
+    });
+    (url.to_string(), hold)
+}
+
+/// Forwards a committed receipt even when the listener's input is delayed past an idle socket read.
+#[cfg(feature = "redis-cache")]
+#[tokio::test]
+async fn should_sync_listener_before_reading_a_delayed_revocation_receipt() {
+    use mp_infra::cache::{CacheClient, CacheKeyspace};
+    use serde_json::{json, Value};
+
+    let database = pg_test_db::fresh_database_url("oauth_revocation_delayed_notification");
+    let mut owner = PgConnection::establish(&database).unwrap();
+    let (pool, worker_url) = worker_pool(&mut owner, &database);
+    let (listener_url, hold) = gate_listener_input(&worker_url).await;
+    let redis_url = std::env::var("MP_TEST_REDIS_URL").expect("an isolated Redis is required");
+    let namespace = Uuid::new_v4().simple().to_string();
+    let cache = CacheClient::open(
+        &redis_url,
+        CacheKeyspace::new("test", Some(&namespace)).unwrap(),
+    )
+    .unwrap();
+    let mut subscriber = cache
+        .subscribe(mp_server::oauth_revocation::IM_REVOCATION_CHANNEL)
+        .await
+        .unwrap();
+    let worker = OAuthRevocationWorker::new(Arc::new(FixedClock(Utc::now())))
+        .with_notifications(listener_url, cache);
+    let context = take_lease(&worker, &pool, "revocation-delayed-notification");
+    assert_eq!(worker.tick(&context).await.unwrap(), 0);
+    hold.send_replace(true);
+    let tenant = Uuid::new_v4();
+    owner
+        .batch_execute(&format!(
+            "INSERT INTO public.tenants(id,name,domain) VALUES
+            ('{tenant}','Delayed notification','oauth-delayed-notification.example');
+         INSERT INTO mp_auth.revocation_job(id,tenant_id,reason,scope,state,done_at)
+         VALUES (904,'{tenant}','host_session_revoked','{{}}','done',now());"
+        ))
+        .unwrap();
+
+    assert_eq!(worker.tick(&context).await.unwrap(), 0);
+    let payload = tokio::time::timeout(Duration::from_secs(2), subscriber.next_payload())
+        .await
+        .expect("a committed revocation is forwarded on this tick")
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&payload).unwrap(),
+        json!({ "job_id": 904, "reason": "host_session_revoked" })
+    );
+}
