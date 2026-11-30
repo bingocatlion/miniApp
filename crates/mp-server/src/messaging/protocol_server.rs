@@ -339,12 +339,11 @@ struct ScyllaEnvelopeRpc {
 impl ScyllaEnvelopeRpc {
     /// Recognizes explicit history coordinates and private dialogs in a negotiated V2 request.
     fn selects_envelope(&self, params: &[u8]) -> ProtocolResult<bool> {
-        use crate::messaging::message_ops_handlers::{
-            selects_canonical_history, selects_canonical_read_receipt,
-        };
+        use crate::messaging::message_ops_handlers::selects_canonical_read_receipt;
         use im_protocol::protocol::{
             input_dialog_peer, input_peer, ApiMethodId, MessagesGetPeerDialogsRequest,
         };
+        use mp_im::routing::history::selects_canonical_history;
 
         /// Decodes enough of the request to choose an existing RPC handler.
         fn decode<M: prost::Message + Default>(params: &[u8]) -> ProtocolResult<M> {

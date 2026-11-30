@@ -109,6 +109,7 @@
   - 2026-12-01 Wire2 在首个套接字写入前登记帧回执。立即到达的确认可以读取映射，仓储失败时帧留待重放。 [回归记录](../../../docs/bugfix/BugFix-20261201-im-delivery-ack-registration.md)
   - 2026-12-01 兼容会话快照、消息状态更新、已读水位和列表分页迁入 `mp-im`。宿主通过原路径调用同一规则并持久化结果。 [独立调用示例](../../../crates/mp-im/tests/dialog_state_contract.rs)
   - 2026-12-01 兼容 Updates RPC 的连接范围、请求校验、差量分派和响应编码迁入 `mp-im`。宿主注入默认应用、读取仓储及计时回调。 [独立调用示例](../../../crates/mp-im/tests/updates_rpc_contract.rs)
+  - 2026-12-01 旧版对端解析、历史分页和应答编码迁入 `mp-im`。私聊仓储、群组及频道历史、回复和未读提及复用分页坐标。 [独立调用示例](../../../crates/mp-im/tests/legacy_history_contract.rs)
 - [x] 1.2 `mp-server` 增加 feature `im = ["dep:mp-im", "mp-im/server"]`，`main.rs` 只保留一处 `#[cfg(feature="im")]` 装配（`mp_im::start / stop`），feature 关闭时 `/v1/open/im` 与 `/oauth2/im:credentials` 走 fallback 返回 3800；验证 L0 用例 `should_return_3800_when_im_feature_disabled` 通过
   - 2026-11-29 默认构建实测整段 `/v1/open/im` 路径、通知发送和凭据入口返回 3800。启用 IM 后凭据入口仍校验认证。两种构建各通过 6 项严格回归，默认二进制的路由清单排除回退方法。独立 crate 的启动与关闭装配仍待 1.1。 [回归记录](../../../docs/bugfix/BugFix-20261129-open-im-disabled-fallback.md)
   - 2026-11-29 `mp-server/im` 已选择可选的 `mp-im/server`。默认与仅开启 Redis 的服务依赖树均排除 `mp-im` 和协议 crate。统一启停装配继续跟踪。

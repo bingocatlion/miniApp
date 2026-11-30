@@ -546,6 +546,8 @@ SDK 在完成协商连接的最后一片账号差量后，使用 `messages.getDi
 
 独立网关与兼容网关共用 `mp-im` 的会话及历史快照。接入方完成 `updates.getState` 和账号补差后，先用 `messages.getDialogs` 取得当前会话，再将响应项的 `conversation` 与 `top_conv_seq` 分别用作 `messages.getHistory` 的会话和 `before_conv_seq`，获取头消息之前的一页。
 
+兼容历史入口可调用 `mp_im::routing::resolve_input_peer_with_default` 解析对端，再由宿主检查当前应用和成员权限。`LegacyHistoryWindow::new(15, 8, 12, 1)` 表示先选取消息 ID 大于 8 且小于 12 的行，再跳过第一条。私聊将同一组坐标传给仓储，群组和频道在按消息 ID 排序后应用窗口。回复与未读提及沿用相同的分页规则。 [独立调用示例](../../../crates/mp-im/tests/legacy_history_contract.rs)
+
 Rust SDK 可调用 `AccountSession::messages_get_history`，在请求里传入 `conversation` 和所需的规范位置。例如收到位置 9,007,199,254,741,000 后，把它作为 `before_conv_seq` 即可排除当前消息并继续往前翻页。响应返回发送者的协议用户 ID 引用。当前仓储提供 PLAIN 私聊时间线，消息注解、历史清理边界和 E2EE 切换点随对应的规范写入任务接入。
 
 迁移 0118 为规范私聊行保存 `reply_count` 和 64 位 `as_of_conv_seq`。`getHistory`、`getDialogs` 与 `getPeerDialogs` 从各自只读快照读取这两个字段，返回在 `StoredMessage.annotations` 中。例如，消息位置 `9007199254741003` 的回复数为 2，最后一次注解位置可为 `9007199254741004`。旧行的两个字段默认都是 0，此时 `annotations` 省略。其他注解由相应写入任务跟踪。

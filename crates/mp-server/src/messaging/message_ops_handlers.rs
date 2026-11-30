@@ -29,6 +29,7 @@ use std::{
 use std::{collections::BTreeSet, future::Future};
 
 use base64::Engine;
+use mp_im::routing::resolve_input_peer_with_default;
 use prost::Message;
 use tracing::{debug, error, info, warn};
 
@@ -93,9 +94,9 @@ use im_protocol::protocol::{
     MessagesGetDiscussionMessageResponse, MessagesGetEmojiGroupsRequest,
     MessagesGetEmojiProfilePhotoGroupsRequest, MessagesGetEmojiStatusGroupsRequest,
     MessagesGetFullChatRequest, MessagesGetFullChatResponse, MessagesGetHistoryRequest,
-    MessagesGetHistoryResponse, MessagesGetMessagesRequest, MessagesGetMessagesResponse,
-    MessagesGetMessagesViewsRequest, MessagesGetMessagesViewsResponse,
-    MessagesGetPeerDialogsRequest, MessagesGetPeerDialogsResponse, MessagesGetPeerSettingsRequest,
+    MessagesGetMessagesRequest, MessagesGetMessagesResponse, MessagesGetMessagesViewsRequest,
+    MessagesGetMessagesViewsResponse, MessagesGetPeerDialogsRequest,
+    MessagesGetPeerDialogsResponse, MessagesGetPeerSettingsRequest,
     MessagesGetPinnedDialogsRequest, MessagesGetPinnedSavedDialogsRequest,
     MessagesGetRecentLocationsRequest, MessagesGetRecentLocationsResponse,
     MessagesGetRecentReactionsRequest, MessagesGetRepliesRequest, MessagesGetRepliesResponse,
@@ -1509,31 +1510,6 @@ fn message_is_recent_location(message: &MessageEntity) -> bool {
     message.content.to_ascii_lowercase().contains("[location]")
 }
 
-fn apply_message_window(
-    mut messages: Vec<MessageEntity>,
-    max_id: i32,
-    min_id: i32,
-    offset_id: i32,
-    add_offset: i32,
-) -> Vec<MessageEntity> {
-    if max_id > 0 {
-        messages.retain(|item| protocol_message_id_from_entity(item) < max_id);
-    }
-    if min_id > 0 {
-        messages.retain(|item| protocol_message_id_from_entity(item) > min_id);
-    }
-    if offset_id > 0 {
-        messages.retain(|item| protocol_message_id_from_entity(item) < offset_id);
-    }
-    if add_offset > 0 {
-        return messages
-            .into_iter()
-            .skip(add_offset as usize)
-            .collect::<Vec<_>>();
-    }
-    messages
-}
-
 fn load_target_messages(
     message_repo: &Arc<dyn MessageRepository>,
     app_id: i64,
@@ -2086,37 +2062,12 @@ fn legacy_dialogs_result(
     MessagesDialogs { kind: Some(kind) }
 }
 
-/// Distinguishes explicit V2 history coordinates from the legacy peer and message IDs.
-pub(super) fn selects_canonical_history(request: &MessagesGetHistoryRequest) -> bool {
-    request.conversation.is_some()
-        || request.before_conv_seq != 0
-        || request.after_conv_seq != 0
-        || request.around_conv_seq != 0
-}
-
 /// Distinguishes V2 read receipts from the legacy peer and max message ID.
 pub(super) fn selects_canonical_read_receipt(request: &MessagesReadHistoryRequest) -> bool {
     request.conversation.is_some()
         || request.max_conv_seq != 0
         || request.still_unread.is_some()
         || request.max_hlc != 0
-}
-
-fn history_response(messages: Vec<UkMessage>, chats: Vec<Chat>) -> Vec<u8> {
-    MessagesGetHistoryResponse {
-        result: Some(MessagesMessages {
-            kind: Some(messages_messages::Kind::MessagesMessages(
-                MessagesMessagesCtor {
-                    messages,
-                    topics: vec![],
-                    chats,
-                    users: vec![],
-                },
-            )),
-        }),
-        ..Default::default()
-    }
-    .encode_to_vec()
 }
 
 fn replies_response(messages: Vec<UkMessage>, chats: Vec<Chat>) -> Vec<u8> {
@@ -3636,95 +3587,6 @@ fn required_context_tenant_id(context: &RpcContext) -> ProtocolResult<uuid::Uuid
         .ok_or_else(|| ProtocolError::AuthenticationFailed("tenant required".to_string()))?
         .parse()
         .map_err(|_| ProtocolError::AuthenticationFailed("invalid tenant".to_string()))
-}
-
-fn resolve_input_peer_with_default(
-    input: &InputPeer,
-    caller_id: i64,
-    default_app_id: Option<i64>,
-) -> ProtocolResult<(Peer, bool)> {
-    let default_app_id = normalize_optional_app_id(default_app_id);
-    if let Some(user) = mp_im::routing::resolve_user_peer(input, caller_id, default_app_id)? {
-        return Ok((
-            Peer {
-                kind: Some(peer::Kind::PeerUser(user)),
-            },
-            false,
-        ));
-    }
-    match input.kind.as_ref() {
-        Some(input_peer::Kind::InputPeerChat(peer_chat)) => Ok((
-            Peer {
-                kind: Some(peer::Kind::PeerChat(PeerChatCtor {
-                    chat_id: peer_chat.chat_id,
-                    app_id: normalize_optional_app_id(peer_chat.app_id).or(default_app_id),
-                })),
-            },
-            false,
-        )),
-        Some(input_peer::Kind::InputPeerExtendedChat(peer_chat)) => {
-            let chat_id =
-                peer_chat
-                    .chat_id
-                    .parse::<i64>()
-                    .map_err(|_| ProtocolError::RpcError {
-                        code: 400,
-                        message: "invalid peer chat id".to_string(),
-                    })?;
-
-            Ok((
-                Peer {
-                    kind: Some(peer::Kind::PeerChat(PeerChatCtor {
-                        chat_id,
-                        app_id: default_app_id,
-                    })),
-                },
-                false,
-            ))
-        }
-        Some(input_peer::Kind::InputPeerChannel(peer_channel)) => Ok((
-            Peer {
-                kind: Some(peer::Kind::PeerChannel(PeerChannelCtor {
-                    channel_id: peer_channel.channel_id,
-                    app_id: normalize_optional_app_id(peer_channel.app_id).or(default_app_id),
-                })),
-            },
-            true,
-        )),
-        Some(input_peer::Kind::InputPeerChannelFromMessage(peer_channel)) => Ok((
-            Peer {
-                kind: Some(peer::Kind::PeerChannel(PeerChannelCtor {
-                    channel_id: peer_channel.channel_id,
-                    app_id: default_app_id,
-                })),
-            },
-            true,
-        )),
-        Some(input_peer::Kind::InputPeerExtendedChannel(peer_channel)) => {
-            let channel_id =
-                peer_channel
-                    .channel_id
-                    .parse::<i64>()
-                    .map_err(|_| ProtocolError::RpcError {
-                        code: 400,
-                        message: "invalid peer channel id".to_string(),
-                    })?;
-
-            Ok((
-                Peer {
-                    kind: Some(peer::Kind::PeerChannel(PeerChannelCtor {
-                        channel_id,
-                        app_id: default_app_id,
-                    })),
-                },
-                true,
-            ))
-        }
-        _ => Err(ProtocolError::RpcError {
-            code: 400,
-            message: "invalid or missing peer".to_string(),
-        }),
-    }
 }
 
 fn clamp_i64_to_i32(value: i64) -> i32 {

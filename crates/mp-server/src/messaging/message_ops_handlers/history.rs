@@ -5,6 +5,7 @@
 use super::*;
 use crate::repository::PrivateHistoryQuery;
 use mp_im::envelope::rpc::read::read_canonical_history;
+use mp_im::routing::history::{history_response, selects_canonical_history, LegacyHistoryWindow};
 
 pub struct MessagesGetHistoryHandler {
     pub(super) chat_repo: Arc<dyn ChatRepository>,
@@ -58,6 +59,8 @@ impl RpcHandler for MessagesGetHistoryHandler {
         let (peer, _) = resolve_input_peer_with_default(peer_input, caller_id, Some(app_id))?;
 
         let limit = req.limit.clamp(1, 100) as usize;
+        let window =
+            LegacyHistoryWindow::new(req.max_id, req.min_id, req.offset_id, req.add_offset);
         let (chats, target_type, target_id, peer_for_messages) =
             resolve_messages_peer_scope_for_app(
                 app_id,
@@ -70,25 +73,22 @@ impl RpcHandler for MessagesGetHistoryHandler {
             )?;
 
         if let Some(peer::Kind::PeerUser(user)) = peer.kind {
-            let messages = block_on_repo(
-                self.message_repo.read_private_history(PrivateHistoryQuery {
+            let messages =
+                block_on_repo(self.message_repo.read_private_history(PrivateHistoryQuery {
                     tenant_id,
                     app_id,
                     caller_id,
                     peer_id: user.user_id,
-                    before_id: [req.offset_id, req.max_id]
-                        .into_iter()
-                        .filter(|id| *id > 0)
-                        .min(),
-                    after_id: req.min_id,
-                    skip: req.add_offset.max(0) as u32,
+                    before_id: window.before_id,
+                    after_id: window.after_id,
+                    skip: window.skip,
                     limit: limit as u32,
-                }),
-            )?
-            .ok_or_else(|| ProtocolError::RpcError {
-                code: 501,
-                message: "messages.getHistory private dialog source is not implemented".to_string(),
-            })?;
+                }))?
+                .ok_or_else(|| ProtocolError::RpcError {
+                    code: 501,
+                    message: "messages.getHistory private dialog source is not implemented"
+                        .to_string(),
+                })?;
             debug!(
                 app_id,
                 returned = messages.len(),
@@ -104,7 +104,7 @@ impl RpcHandler for MessagesGetHistoryHandler {
         }
 
         let fetch_limit = (limit.saturating_mul(4)).clamp(20, 400);
-        let mut messages = load_target_messages(
+        let messages = load_target_messages(
             &self.message_repo,
             app_id,
             target_type,
@@ -112,24 +112,8 @@ impl RpcHandler for MessagesGetHistoryHandler {
             fetch_limit,
         )?;
 
-        if req.max_id > 0 {
-            messages.retain(|item| protocol_message_id_from_entity(item) < req.max_id);
-        }
-        if req.min_id > 0 {
-            messages.retain(|item| protocol_message_id_from_entity(item) > req.min_id);
-        }
-        if req.offset_id > 0 {
-            messages.retain(|item| protocol_message_id_from_entity(item) < req.offset_id);
-        }
-        if req.add_offset > 0 {
-            messages = messages
-                .into_iter()
-                .skip(req.add_offset as usize)
-                .collect::<Vec<_>>();
-        }
-
-        let result_messages = messages
-            .into_iter()
+        let result_messages = window
+            .select(messages, protocol_message_id_from_entity)
             .take(limit)
             .filter_map(|item| {
                 uk_message_zymix_from_entity(&item, peer_for_messages.clone(), Some(app_id))
@@ -225,13 +209,9 @@ impl RpcHandler for MessagesGetRepliesHandler {
             (limit.saturating_mul(6)).clamp(30, 600),
         )?;
         messages.retain(|item| message_is_reply_to(item, req.msg_id));
-        messages = apply_message_window(
-            messages,
-            req.max_id,
-            req.min_id,
-            req.offset_id,
-            req.add_offset,
-        );
+        messages = LegacyHistoryWindow::new(req.max_id, req.min_id, req.offset_id, req.add_offset)
+            .select(messages, protocol_message_id_from_entity)
+            .collect();
 
         let result_messages = messages
             .into_iter()
@@ -472,13 +452,9 @@ impl RpcHandler for MessagesGetUnreadMentionsHandler {
         if let Some(top_msg_id) = req.top_msg_id.filter(|value| *value > 0) {
             messages.retain(|item| protocol_message_id_from_entity(item) <= top_msg_id);
         }
-        messages = apply_message_window(
-            messages,
-            req.max_id,
-            req.min_id,
-            req.offset_id,
-            req.add_offset,
-        );
+        messages = LegacyHistoryWindow::new(req.max_id, req.min_id, req.offset_id, req.add_offset)
+            .select(messages, protocol_message_id_from_entity)
+            .collect();
 
         let result_messages = messages
             .into_iter()

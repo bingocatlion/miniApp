@@ -3,6 +3,7 @@
 #[cfg(feature = "websocket")]
 pub mod connection_manager;
 pub mod dialog_state;
+pub mod history;
 pub mod models;
 pub mod offline;
 pub mod ordering;
@@ -21,7 +22,7 @@ mod offline_property_tests;
 mod ordering_property_tests;
 
 use im_protocol::{
-    protocol::{input_peer, InputPeer, PeerUserCtor},
+    protocol::{input_peer, peer, InputPeer, Peer, PeerChannelCtor, PeerChatCtor, PeerUserCtor},
     rpc_context::RpcContext,
     wire2::control::error_code,
     ProtocolError, ProtocolResult,
@@ -87,4 +88,95 @@ pub fn enforce_user_peer_app(peer: &PeerUserCtor, app_id: i64) -> ProtocolResult
         });
     }
     Ok(())
+}
+
+/// Resolves a legacy message peer and reports whether it identifies a channel.
+pub fn resolve_input_peer_with_default(
+    input: &InputPeer,
+    caller_id: i64,
+    default_app_id: Option<i64>,
+) -> ProtocolResult<(Peer, bool)> {
+    let normalize_optional_app_id = |app_id: Option<i64>| app_id.filter(|value| *value > 0);
+    let default_app_id = normalize_optional_app_id(default_app_id);
+    if let Some(user) = resolve_user_peer(input, caller_id, default_app_id)? {
+        return Ok((
+            Peer {
+                kind: Some(peer::Kind::PeerUser(user)),
+            },
+            false,
+        ));
+    }
+    match input.kind.as_ref() {
+        Some(input_peer::Kind::InputPeerChat(peer_chat)) => Ok((
+            Peer {
+                kind: Some(peer::Kind::PeerChat(PeerChatCtor {
+                    chat_id: peer_chat.chat_id,
+                    app_id: normalize_optional_app_id(peer_chat.app_id).or(default_app_id),
+                })),
+            },
+            false,
+        )),
+        Some(input_peer::Kind::InputPeerExtendedChat(peer_chat)) => {
+            let chat_id =
+                peer_chat
+                    .chat_id
+                    .parse::<i64>()
+                    .map_err(|_| ProtocolError::RpcError {
+                        code: 400,
+                        message: "invalid peer chat id".to_string(),
+                    })?;
+
+            Ok((
+                Peer {
+                    kind: Some(peer::Kind::PeerChat(PeerChatCtor {
+                        chat_id,
+                        app_id: default_app_id,
+                    })),
+                },
+                false,
+            ))
+        }
+        Some(input_peer::Kind::InputPeerChannel(peer_channel)) => Ok((
+            Peer {
+                kind: Some(peer::Kind::PeerChannel(PeerChannelCtor {
+                    channel_id: peer_channel.channel_id,
+                    app_id: normalize_optional_app_id(peer_channel.app_id).or(default_app_id),
+                })),
+            },
+            true,
+        )),
+        Some(input_peer::Kind::InputPeerChannelFromMessage(peer_channel)) => Ok((
+            Peer {
+                kind: Some(peer::Kind::PeerChannel(PeerChannelCtor {
+                    channel_id: peer_channel.channel_id,
+                    app_id: default_app_id,
+                })),
+            },
+            true,
+        )),
+        Some(input_peer::Kind::InputPeerExtendedChannel(peer_channel)) => {
+            let channel_id =
+                peer_channel
+                    .channel_id
+                    .parse::<i64>()
+                    .map_err(|_| ProtocolError::RpcError {
+                        code: 400,
+                        message: "invalid peer channel id".to_string(),
+                    })?;
+
+            Ok((
+                Peer {
+                    kind: Some(peer::Kind::PeerChannel(PeerChannelCtor {
+                        channel_id,
+                        app_id: default_app_id,
+                    })),
+                },
+                true,
+            ))
+        }
+        _ => Err(ProtocolError::RpcError {
+            code: 400,
+            message: "invalid or missing peer".to_string(),
+        }),
+    }
 }

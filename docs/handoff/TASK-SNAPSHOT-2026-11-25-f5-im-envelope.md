@@ -2185,3 +2185,9 @@ zymi-windows 的补充设计来自 `6e3c868` 中的消息信封、服务端与�
 
 - `mp-im::updates::rpc` 处理 `getState`、`getDifference` 和 `getChannelDifference` 的连接范围、请求校验、同步路径选择和 Protobuf 响应。宿主提供现有仓储、默认应用、方法注册及耗时记录。 [独立调用示例](../../crates/mp-im/tests/updates_rpc_contract.rs)
 - 独立差量合同先触发未实现桩，再验证认证应用优先、账号和设备范围、旧差量及未协商的 v2 游标。独立套件 693 项通过。兼容宿主单测 37 项、异步差量 5 项、PostgreSQL 同步 16 项和 PostgreSQL Updates 15 项通过，包含单独执行的推送重试慢测。F5 为 48/59。
+
+### 2026-12-01 · 旧版历史分页和对端解析归入 IM 基座
+
+- 私聊的仓储查询以及群组、频道、回复和未读提及共用 `LegacyHistoryWindow`。共享对端解析保留 64 位 ID、显式 app 和缺省规则。兼容宿主继续校验租户和成员权限，并用共享选择器识别 v2 历史坐标。 [独立调用示例](../../crates/mp-im/tests/legacy_history_contract.rs)
+- 新增合同先触发窗口计算未实现桩。完成后独立套件 695 项、兼容宿主消息 RPC 单测 299 项、PostgreSQL 租户和信封同步合同 25 项通过。宿主使用 PostgreSQL、ScyllaDB、Redis 与 NATS feature 组合构建。F5 为 48/59。
+- 本地磁盘不足曾使宿主测试链接及剥离调试信息失败。确认停用的测试夹具和未被占用的构建缓存后，清理旧数据及失败产物，再用一个构建任务完成宿主复验。
