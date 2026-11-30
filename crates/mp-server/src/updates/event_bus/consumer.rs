@@ -1766,7 +1766,11 @@ mod tests {
 
         assert_eq!(consumer.consume_once(10), 3);
 
-        let user_slice = legacy_state.updates_since(42, 0);
+        assert!(legacy_state
+            .updates_since_for_app_user(10, 42, 0)
+            .updates
+            .is_empty());
+        let user_slice = legacy_state.updates_since_for_app_user(9, 42, 0);
         assert_eq!(user_slice.updates.len(), 1);
         assert_eq!(user_slice.earliest_pts, Some(1));
 
@@ -1847,7 +1851,10 @@ mod tests {
             )
             .unwrap()
             .is_empty());
-        assert!(legacy_state.updates_since(user_id, 0).updates.is_empty());
+        assert!(legacy_state
+            .updates_since_for_app_user(app_id, user_id, 0)
+            .updates
+            .is_empty());
         assert!(legacy_state
             .qts_updates_since_for_app_device(app_id, user_id, device_id, 0)
             .updates
@@ -1937,7 +1944,11 @@ mod tests {
         }
 
         assert_eq!(consumer.consume_once(10), 3);
-        let slice = legacy_state.updates_since(42, 0);
+        assert!(legacy_state
+            .updates_since_for_app_user(10, 42, 0)
+            .updates
+            .is_empty());
+        let slice = legacy_state.updates_since_for_app_user(9, 42, 0);
         assert_eq!(slice.earliest_pts, Some(1));
         assert!(!slice.has_gap);
         assert_eq!(slice.updates.len(), 3);

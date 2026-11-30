@@ -65,8 +65,18 @@ impl<'a> WriteEventApplier<'a> {
         }
         match self.storage {
             WriteEventStorage::Legacy(state) => {
-                state.advance_state_for_user(message.user_id, message.pts, message.seq);
-                state.record_update(message.user_id, message.pts, message.update.clone());
+                state.advance_state_for_app_user(
+                    message.app_id,
+                    message.user_id,
+                    message.pts,
+                    message.seq,
+                );
+                state.record_update_for_app_user(
+                    message.app_id,
+                    message.user_id,
+                    message.pts,
+                    message.update.clone(),
+                );
                 Ok(())
             }
             WriteEventStorage::Repository(backend) => {

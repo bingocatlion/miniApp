@@ -43,6 +43,7 @@ struct StoredQtsUpdate {
 }
 
 type QtsScopeKey = (i64, i64, i64);
+type AccountScopeKey = (i64, i64);
 type ChannelScopeKey = (i64, i64);
 
 fn qts_scope_candidates(app_id: i64, user_id: i64, device_id: i64) -> Vec<QtsScopeKey> {
@@ -73,8 +74,8 @@ pub struct UpdateSlice {
 #[derive(Clone)]
 pub struct UpdateStateManager {
     default_app_id: Arc<dyn Fn() -> i64 + Send + Sync>,
-    inner: Arc<RwLock<HashMap<i64, UpdateState>>>,
-    updates: Arc<RwLock<HashMap<i64, VecDeque<StoredUpdate>>>>,
+    inner: Arc<RwLock<HashMap<AccountScopeKey, UpdateState>>>,
+    updates: Arc<RwLock<HashMap<AccountScopeKey, VecDeque<StoredUpdate>>>>,
     qts_state: Arc<RwLock<HashMap<QtsScopeKey, i64>>>,
     qts_updates: Arc<RwLock<HashMap<QtsScopeKey, VecDeque<StoredQtsUpdate>>>>,
     channel_states: Arc<RwLock<HashMap<ChannelScopeKey, ChannelState>>>,
@@ -109,12 +110,19 @@ impl UpdateStateManager {
         }
     }
 
+    /// Allocates account state in the configured default application.
     pub fn next_state_for_user(&self, user_id: i64) -> UpdateStateSnapshot {
+        self.next_state_for_app_user((self.default_app_id)(), user_id)
+    }
+
+    /// Allocates an independent PTS and SEQ for this application and account.
+    pub fn next_state_for_app_user(&self, app_id: i64, user_id: i64) -> UpdateStateSnapshot {
+        let key = (self.normalize_app_id(app_id), user_id);
         let mut guard = self.inner.write();
-        let state = match guard.entry(user_id) {
+        let state = match guard.entry(key) {
             std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
             std::collections::hash_map::Entry::Vacant(entry) => {
-                let loaded = self.load_state_from_store(user_id);
+                let loaded = self.load_state_from_store(key);
                 entry.insert(loaded.unwrap_or_default())
             }
         };
@@ -130,7 +138,7 @@ impl UpdateStateManager {
             date: state.date,
         };
 
-        self.persist_state(user_id, snapshot);
+        self.persist_state(key, snapshot);
         snapshot
     }
 
@@ -157,11 +165,12 @@ impl UpdateStateManager {
             *value
         };
 
+        let account_key = (self.normalize_app_id(app_id), user_id);
         let mut guard = self.inner.write();
-        let state = match guard.entry(user_id) {
+        let state = match guard.entry(account_key) {
             std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
             std::collections::hash_map::Entry::Vacant(entry) => {
-                let loaded = self.load_state_from_store(user_id);
+                let loaded = self.load_state_from_store(account_key);
                 entry.insert(loaded.unwrap_or_default())
             }
         };
@@ -175,7 +184,7 @@ impl UpdateStateManager {
             date: state.date,
         };
 
-        self.persist_state(user_id, snapshot);
+        self.persist_state(account_key, snapshot);
         snapshot
     }
 
@@ -193,25 +202,18 @@ impl UpdateStateManager {
         user_id: i64,
         device_id: i64,
     ) -> Option<UpdateStateSnapshot> {
+        let key = (self.normalize_app_id(app_id), user_id);
+        let cached = self.inner.read().get(&key).copied();
         let qts = self.read_qts_with_legacy_fallback(app_id, user_id, device_id);
-        let guard = self.inner.read();
-        if let Some(state) = guard.get(&user_id) {
-            return Some(UpdateStateSnapshot {
-                pts: state.pts,
-                seq: state.seq,
-                qts,
-                date: state.date,
-            });
-        }
-
-        drop(guard);
-        self.load_state_from_store(user_id)
-            .map(|state| UpdateStateSnapshot {
-                pts: state.pts,
-                seq: state.seq,
-                qts,
-                date: state.date,
-            })
+        let state = cached
+            .or_else(|| self.load_state_from_store(key))
+            .or_else(|| qts.map(|_| UpdateState::default()))?;
+        Some(UpdateStateSnapshot {
+            pts: state.pts,
+            seq: state.seq,
+            qts: qts.unwrap_or(0),
+            date: state.date,
+        })
     }
 
     /// 将跨节点消费到的 PTS/SEQ 写入单调收敛到本节点状态。
@@ -219,11 +221,23 @@ impl UpdateStateManager {
     /// 该方法用于 MQ/事件总线消费者：事件携带的 PTS/SEQ 已由写入节点分配，
     /// 消费节点只允许前进本地 getState 可见状态，不能为重复或乱序事件回退状态。
     pub fn advance_state_for_user(&self, user_id: i64, pts: i64, seq: i64) -> UpdateStateSnapshot {
+        self.advance_state_for_app_user((self.default_app_id)(), user_id, pts, seq)
+    }
+
+    /// Applies an already allocated PTS and SEQ monotonically in their own application.
+    pub fn advance_state_for_app_user(
+        &self,
+        app_id: i64,
+        user_id: i64,
+        pts: i64,
+        seq: i64,
+    ) -> UpdateStateSnapshot {
+        let key = (self.normalize_app_id(app_id), user_id);
         let mut guard = self.inner.write();
-        let state = match guard.entry(user_id) {
+        let state = match guard.entry(key) {
             std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
             std::collections::hash_map::Entry::Vacant(entry) => {
-                let loaded = self.load_state_from_store(user_id);
+                let loaded = self.load_state_from_store(key);
                 entry.insert(loaded.unwrap_or_default())
             }
         };
@@ -239,7 +253,7 @@ impl UpdateStateManager {
             date: state.date,
         };
 
-        self.persist_state(user_id, snapshot);
+        self.persist_state(key, snapshot);
         snapshot
     }
 
@@ -297,11 +311,24 @@ impl UpdateStateManager {
             })
     }
 
+    /// Adds a PTS update to the configured default application's account queue.
     pub fn record_update(&self, user_id: i64, pts: i64, update: UkUpdate) {
+        self.record_update_for_app_user((self.default_app_id)(), user_id, pts, update)
+    }
+
+    /// Adds a PTS update to this application's account queue.
+    pub fn record_update_for_app_user(
+        &self,
+        app_id: i64,
+        user_id: i64,
+        pts: i64,
+        update: UkUpdate,
+    ) {
         const MAX_UPDATES_PER_USER: usize = 1024;
 
+        let key = (self.normalize_app_id(app_id), user_id);
         let mut guard = self.updates.write();
-        let queue = guard.entry(user_id).or_default();
+        let queue = guard.entry(key).or_default();
         queue.push_back(StoredUpdate { pts, update });
         while queue.len() > MAX_UPDATES_PER_USER {
             queue.pop_front();
@@ -357,9 +384,21 @@ impl UpdateStateManager {
         }
     }
 
+    /// Reads the configured default application's PTS queue.
     pub fn updates_since(&self, user_id: i64, from_pts: i64) -> UpdateSlice {
+        self.updates_since_for_app_user((self.default_app_id)(), user_id, from_pts)
+    }
+
+    /// Reads the contiguous PTS slice for this host and account.
+    pub fn updates_since_for_app_user(
+        &self,
+        app_id: i64,
+        user_id: i64,
+        from_pts: i64,
+    ) -> UpdateSlice {
+        let key = (self.normalize_app_id(app_id), user_id);
         let guard = self.updates.read();
-        let queue = match guard.get(&user_id) {
+        let queue = match guard.get(&key) {
             Some(queue) => queue,
             None => {
                 return UpdateSlice {
@@ -497,7 +536,7 @@ impl UpdateStateManager {
         }
     }
 
-    /// Uses the host default when a legacy channel request omits its application ID.
+    /// Uses the host default when a legacy request omits its application ID.
     fn normalize_app_id(&self, app_id: i64) -> i64 {
         if app_id > 0 {
             app_id
@@ -506,14 +545,19 @@ impl UpdateStateManager {
         }
     }
 
-    fn read_qts_with_legacy_fallback(&self, app_id: i64, user_id: i64, device_id: i64) -> i64 {
+    fn read_qts_with_legacy_fallback(
+        &self,
+        app_id: i64,
+        user_id: i64,
+        device_id: i64,
+    ) -> Option<i64> {
         let guard = self.qts_state.read();
         for key in qts_scope_candidates(app_id, user_id, device_id) {
             if let Some(value) = guard.get(&key) {
-                return *value;
+                return Some(*value);
             }
         }
-        0
+        None
     }
 
     fn read_qts_updates_queue_with_legacy_fallback<'a>(
@@ -531,7 +575,7 @@ impl UpdateStateManager {
         None
     }
 
-    fn load_state_from_store(&self, _user_id: i64) -> Option<UpdateState> {
+    fn load_state_from_store(&self, _scope: AccountScopeKey) -> Option<UpdateState> {
         None
     }
 
@@ -539,7 +583,7 @@ impl UpdateStateManager {
         None
     }
 
-    fn persist_state(&self, _user_id: i64, _snapshot: UpdateStateSnapshot) {}
+    fn persist_state(&self, _scope: AccountScopeKey, _snapshot: UpdateStateSnapshot) {}
 
     fn persist_channel_state(&self, _channel_id: i64, _snapshot: ChannelStateSnapshot) {}
 }
@@ -561,6 +605,19 @@ fn current_timestamp_secs() -> i64 {
 mod tests {
     use super::*;
 
+    /// An account can participate in two host applications with independent cursors.
+    #[test]
+    fn should_isolate_the_legacy_account_cursor_by_host_application() {
+        let state = UpdateStateManager::with_default_app_id(|| 41);
+        let user_id = 99;
+        let default = state.next_state_for_user(user_id);
+        assert_eq!((default.pts, default.seq), (1, 1));
+        assert_eq!(state.get_state_for_app_user(42, user_id), None);
+        let second = state.next_qts_for_app_user_device(42, user_id, 7);
+        assert_eq!((second.pts, second.seq, second.qts), (0, 0, 1));
+        assert_eq!(state.get_state(user_id), Some(default));
+    }
+
     /// Both implicit legacy paths resolve the app for this state manager.
     #[test]
     fn should_use_the_host_default_for_channel_and_device_state() {
@@ -571,7 +628,7 @@ mod tests {
         assert_eq!(state.get_channel_state_for_app(1, 101), None);
         assert_eq!(state.next_qts_for_user(99).qts, 1);
         assert_eq!(state.get_state_for_app_user(77, 99).unwrap().qts, 1);
-        assert_eq!(state.get_state_for_app_user(1, 99).unwrap().qts, 0);
+        assert_eq!(state.get_state_for_app_user(1, 99), None);
     }
 
     #[test]

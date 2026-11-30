@@ -247,6 +247,8 @@ let due = dead_letters.list_due(now_unix_seconds, 100)?;
 
 `routing::update_state::UpdateStateManager` 维护内存中的账号 PTS/SEQ、设备 QTS 和频道 PTS。调用方可注入默认应用的解析器。`mp-server` 的兼容入口继续使用平台配置，Rust 调用路径和已有范围语义随适配器保留。
 
+内存账号状态和 PTS 队列按应用 ID 与账号 ID 隔离。发起方在同一应用调用 `next_state_for_app_user`、`record_update_for_app_user` 及 `updates_since_for_app_user`。异步消费者用事件自带的应用 ID 推进位置。例如账号 75 在应用 9 产生两条更新，在应用 10 产生一条更新。两端的 PTS 分别为 2 和 1，差量各自只返回本应用的更新。
+
 `routing::models` 提供兼容投递消息。`routing::ordering::MessageOrderingManager` 管理进程内排序、去重和定期清理。`routing::offline::OfflineMessageHandler` 通过 `OfflineMessageStore` 加载、写入、更新和删除持久队列记录。两个组件释放时取消各自的后台任务。兼容的构造入口接受原有 PostgreSQL 或 ScyllaDB 消息仓储。
 
 `routing::router::MessageRouter::new(config, host)` 接受 `Arc<dyn MessageRouterHost>`。宿主提供连接目录、协议账号映射、授权与投递。比如发送到角色 `support` 时，路由合并 `support` 与 `role:support` 的订阅者。接收权限与实际投递共用映射后的协议账号，首条消息经排序去重后立即投递。释放路由时取消队列清理任务。

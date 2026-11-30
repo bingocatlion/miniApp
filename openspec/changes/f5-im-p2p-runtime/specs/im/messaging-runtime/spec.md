@@ -197,6 +197,10 @@ IM 方法、类型及描述符 SHALL 保留在 `im.protocol`。小程序新增 W
 - **WHEN** B 在线但某条实时推送因节点总线故障丢失，后续推送的 `pts` 出现跳号
 - **THEN** 客户端检测到缺口并拉取差量，补齐缺失消息
 
+#### Scenario: 兼容内存路径按宿主读取账号补差
+- **WHEN** 同一协议账号参加两个应用，两侧分别分配 PTS、账号 SEQ 并写入更新
+- **THEN** `updates.getState` 与 `updates.getDifference` 只使用认证连接所在应用的账号位置和更新队列
+
 ### Requirement: 多实例集群注册与跨实例路由
 每个 `im` 角色实例 SHALL 通过 Redis 注册到 `ClusterRuntime` 并每 30 秒心跳；90 秒无心跳判定为可疑，150 秒判定为死亡并触发故障转移。发往连接在另一实例上的用户的消息 MUST 经节点总线路由到该实例投递。
 

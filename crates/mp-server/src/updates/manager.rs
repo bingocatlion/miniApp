@@ -421,7 +421,7 @@ impl UpdatesManager {
                 date: current_unix_timestamp_seconds(),
             }
         } else {
-            self.legacy_state.next_state_for_user(user_id)
+            self.legacy_state.next_state_for_app_user(app_id, user_id)
         };
         tracing::debug!(target: "updates.manager", app_id, user_id, pts = state.pts, seq = state.seq, "user state allocated");
         Ok(state)
@@ -515,8 +515,12 @@ impl UpdatesManager {
                         );
                     }
                 } else {
-                    self.legacy_state
-                        .record_update(user_id, pts, update.clone());
+                    self.legacy_state.record_update_for_app_user(
+                        app_id,
+                        user_id,
+                        pts,
+                        update.clone(),
+                    );
                 }
                 tracing::debug!(
                     target: "updates.manager",
@@ -561,7 +565,8 @@ impl UpdatesManager {
                 }
             }
         } else {
-            self.legacy_state.record_update(user_id, pts, update);
+            self.legacy_state
+                .record_update_for_app_user(app_id, user_id, pts, update);
         }
         self.enqueue_l2_retention_cleanup_if_needed(
             UpdatePartitionKey::User { app_id, user_id },
@@ -603,8 +608,12 @@ impl UpdatesManager {
                     .claim_event(event_id, expires_at)?;
             }
         } else {
-            self.legacy_state
-                .record_update(message.user_id, message.pts, message.update.clone());
+            self.legacy_state.record_update_for_app_user(
+                message.app_id,
+                message.user_id,
+                message.pts,
+                message.update.clone(),
+            );
         }
         Ok(())
     }
@@ -1959,7 +1968,9 @@ impl UpdatesManager {
                 }
             }
         } else {
-            let slice = self.legacy_state.updates_since(user_id, from_pts);
+            let slice = self
+                .legacy_state
+                .updates_since_for_app_user(app_id, user_id, from_pts);
             Self::map_legacy_slice_to_fetched_fields(slice)
         }
     }
@@ -3236,12 +3247,22 @@ mod tests {
                 ..UpdatesConfig::default()
             },
         );
-        manager.record_user_update_for_app_device(9, 42, 3, 11, 21, pts_update(11, 1));
+        let update = UkUpdate {
+            kind: Some(uk_update::Kind::UpdateMessage(
+                im_protocol::protocol::UpdateMessageCtor {
+                    pts: 11,
+                    pts_count: 1,
+                    ..Default::default()
+                },
+            )),
+        };
+        manager.record_user_update_for_app_device(9, 42, 3, 11, 21, update);
 
-        let stored = manager.legacy_state.updates_since(42, 0);
-        assert!(
-            stored.updates.is_empty(),
-            "async mode should not write into legacy state directly"
+        let stored = manager.legacy_state.updates_since_for_app_user(9, 42, 0);
+        assert!(stored.updates.is_empty());
+        assert_eq!(
+            stored.earliest_pts, None,
+            "the async-only event must not be stored immediately"
         );
 
         let bus = manager
@@ -4524,7 +4545,7 @@ mod tests {
         let user_id = 42;
         let device_id = 3;
 
-        let seeded = manager.next_user_state(user_id);
+        let seeded = manager.next_user_state_for_app(app_id, user_id);
         let _ = manager.write_pts_update(
             app_id,
             user_id,
@@ -5668,9 +5689,10 @@ mod tests {
                 ..UpdatesConfig::default()
             },
         );
-        let seeded = manager.next_user_state(42);
+        let app_id = 9;
+        let seeded = manager.next_user_state_for_app(app_id, 42);
         manager.record_user_update_for_app_device(
-            9,
+            app_id,
             42,
             3,
             seeded.pts,
@@ -5678,7 +5700,7 @@ mod tests {
             pts_update(seeded.pts as i32, 1),
         );
         assert_eq!(
-            manager.legacy_state.updates_since(42, 0).updates.len(),
+            manager.legacy_state.updates_since_for_app_user(app_id, 42, 0).updates.len(),
             1,
             "PTS updates are synchronously visible to getDifference even when async write is enabled"
         );
@@ -5696,7 +5718,7 @@ mod tests {
 
         let difference = manager
             .compute_get_difference(
-                9,
+                app_id,
                 42,
                 3,
                 &UpdatesGetDifferenceRequest {
@@ -5963,7 +5985,7 @@ mod tests {
         let device_id = 3;
         let channel_id = 777;
 
-        let user_state = manager.next_user_state(user_id);
+        let user_state = manager.next_user_state_for_app(app_id, user_id);
         manager.record_user_update_for_app_device(
             app_id,
             user_id,
@@ -5994,7 +6016,11 @@ mod tests {
         );
 
         assert_eq!(
-            manager.legacy_state.updates_since(user_id, 0).updates.len(),
+            manager
+                .legacy_state
+                .updates_since_for_app_user(app_id, user_id, 0)
+                .updates
+                .len(),
             1,
             "PTS updates are synchronously visible while the write event remains published"
         );
@@ -6020,7 +6046,11 @@ mod tests {
         );
         assert_eq!(consumer.consume_once(10), 3);
         assert_eq!(
-            manager.legacy_state.updates_since(user_id, 0).updates.len(),
+            manager
+                .legacy_state
+                .updates_since_for_app_user(app_id, user_id, 0)
+                .updates
+                .len(),
             1
         );
         assert_eq!(
@@ -6434,6 +6464,56 @@ mod tests {
         assert_eq!(fields.updates.len(), 1);
     }
 
+    /// The compatibility RPC path uses one app for allocation, storage and difference.
+    #[test]
+    fn should_return_legacy_pts_only_from_the_requested_host() {
+        let manager = UpdatesManager::in_memory_legacy(Arc::new(UpdateStateManager::new()));
+        let user_id = 75;
+        let app_a = local_default_app_id();
+        let app_b = app_a + 1;
+        let mut expected = Vec::new();
+        for (app_id, ids) in [(app_a, vec![101, 102]), (app_b, vec![201])] {
+            let mut updates = Vec::new();
+            for message_id in ids {
+                let state = manager.next_user_state_for_app(app_id, user_id);
+                let update = UkUpdate {
+                    kind: Some(uk_update::Kind::UpdateDeleteMessages(
+                        im_protocol::protocol::UpdateDeleteMessagesCtor {
+                            messages: vec![message_id],
+                            pts: state.pts as i32,
+                            pts_count: 1,
+                            ..Default::default()
+                        },
+                    )),
+                };
+                manager.record_user_update_for_app_device(
+                    app_id,
+                    user_id,
+                    0,
+                    state.pts,
+                    state.seq,
+                    update.clone(),
+                );
+                updates.push(update);
+            }
+            expected.push((app_id, updates));
+        }
+        for (app_id, updates) in expected {
+            let state = manager.compute_get_state(app_id, user_id, 0);
+            assert_eq!(
+                (state.pts, state.seq),
+                (updates.len() as i64, updates.len() as i64)
+            );
+            let diff = manager
+                .compute_get_difference(app_id, user_id, 0, &UpdatesGetDifferenceRequest::default())
+                .unwrap();
+            let Some(updates_difference::Kind::UpdatesDifference(diff)) = diff.kind else {
+                panic!("expected a complete host-local difference");
+            };
+            assert_eq!(diff.other_updates, updates);
+        }
+    }
+
     #[test]
     fn manager_fetch_channel_slice_fields_maps_legacy_slice_fields() {
         let manager = UpdatesManager::in_memory_legacy(Arc::new(UpdateStateManager::new()));
@@ -6813,7 +6893,7 @@ mod tests {
         let device_id = 3;
 
         for _ in 0..1025 {
-            let snapshot = manager.next_user_state(user_id);
+            let snapshot = manager.next_user_state_for_app(app_id, user_id);
             manager.record_user_update_for_app_device(
                 app_id,
                 user_id,

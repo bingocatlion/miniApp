@@ -447,3 +447,4 @@
 | 2026-11-30 | BF-20261130-55 | G3 可能验证 Auth 指向的旧入口 | IM 部署 / Auth | 使用凭据前未比对部署声明的 WSS 地址 | 握手前校验双方凭据的目标地址，成功回执记录入口 | [详情](docs/bugfix/BugFix-20261130-g3-expected-im-endpoint.md) |
 | 2026-11-30 | BF-20261130-56 | 独立 IM 接入方无法复用首同步消费逻辑 | IM 首次同步 / worker | 事件校验、幂等键及钩子调度由平台队列适配器实现 | 迁入 `mp-im`，平台继续提供任务租约和重试 | [详情](docs/bugfix/BugFix-20261130-im-device-ready-shared.md) |
 | 2026-11-30 | BF-20261130-57 | Redis 恢复后原 IM 网关未重新登记 | IM 共享集群注册 / 心跳 | 启动失败时固定使用内存注册表，断开后保留旧连接 | 原注册表用心跳恢复共享登记并保留现有分片归属 | [详情](docs/bugfix/BugFix-20261130-im-redis-registry-recovery.md) |
+| 2026-11-30 | BF-20261130-58 | 兼容内存 Updates 共享不同宿主的账号位置和队列 | IM 账号 PTS/SEQ | 账号状态与 PTS 队列只用账号 ID | 分配、写入、消费及补差使用应用与账号组合 | [详情](docs/bugfix/BugFix-20261130-im-legacy-account-scope.md) |
